@@ -33,7 +33,8 @@ export function withoutGradeParts(parts: readonly string[]): string[] {
  * koddan sonra metin yoksa olduğu gibi kalır.
  */
 export function withoutOutcomeCode(label: string): string {
-  const stripped = label.replace(/^[A-ZÇĞİÖŞÜ]{1,4}(?:\.[A-ZÇĞİÖŞÜ0-9]{1,4})*\.\d+(?:\.\d+)*\.?\s+(?=\S)/u, "");
+  // Sondaki küçük harfli alt madde de kodun parçası ("KPSS.GC.TR.1.a Konu", 29 Kasım 2026).
+  const stripped = label.replace(/^[A-ZÇĞİÖŞÜ]{1,4}(?:\.[A-ZÇĞİÖŞÜ0-9]{1,4})*\.\d+(?:\.\d+)*(?:\.[a-zçğıöşü]{1,2})?\.?\s+(?=\S)/u, "");
   return stripped.trim() ? stripped : label;
 }
 

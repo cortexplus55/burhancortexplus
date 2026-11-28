@@ -9,10 +9,12 @@ import type { FirstTopicSummary } from "@/components/parity/exam-node/gates";
 import Link from "next/link";
 import { HOLIDAY_BADGE, turkishHolidayOn } from "@/lib/learning/tr-calendar";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isPrepView, PREP_VIEW_EVENT, PREP_VIEW_LABEL, type PrepView } from "@/lib/learning/prep-view";
 import { createPortal } from "react-dom";
 import {
   AudioLines,
+  CalendarClock,
   Check,
   ChevronDown,
   CircleDashed,
@@ -22,6 +24,7 @@ import {
   Flag,
   Flame,
   FolderOpen,
+  Gauge,
   Layers,
   LineChart,
   Lock,
@@ -314,8 +317,19 @@ export function ExamPrepHome({
   firstTopicLock = null,
   officialNote = null,
   radioItems = [],
+  analysis = null,
+  program = null,
+  pathFooter = null,
 }: {
   prepId: string;
+  /**
+   * Resmî müfredat hazırlığında "Analiz & Pekiştirme" ve "Kişisel Program" sekmeleri (29 Kasım 2026). Verilmezse
+   * sekme de yok (belgeli hazırlık). Önce bu bloklar yolun üstünde birkaç ekran yer kaplıyordu.
+   */
+  analysis?: ReactNode;
+  program?: ReactNode;
+  /** Çalışma Yolu sekmesinin sonunda (ör. kamp teklifi); ilk ekranda yolun önüne geçmez. */
+  pathFooter?: ReactNode;
   /** Sınav Radyosu (Faz 7): sesi önbellekte olan kayıtlı podcast bölümleri, sırayla; boşsa düğme yok. */
   radioItems?: RadioItem[];
   /** Resmî müfredattan kurulduysa kaynak notu (sunucuda kayıttan üretilir). */
@@ -439,7 +453,23 @@ export function ExamPrepHome({
     null;
   const [shared, setShared] = useState(initialShared);
   const [sharing, setSharing] = useState(false);
-  const [view, setView] = useState<"yol" | "ilerleme">("yol");
+  const [view, setView] = useState<PrepView>("yol");
+  const views: PrepView[] = ["yol", ...(program ? (["program"] as const) : []), ...(analysis ? (["analiz"] as const) : []), "ilerleme"];
+  // Sekme içindeki bir bileşen başka sekmeye geçmek isteyebilir ("Seviyeyi ölç" → yol); sayfa olayla dinler.
+  useEffect(() => {
+    const onView = (event: Event) => {
+      const next = (event as CustomEvent<unknown>).detail;
+      if (!isPrepView(next)) return;
+      setView(next);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    window.addEventListener(PREP_VIEW_EVENT, onView);
+    return () => window.removeEventListener(PREP_VIEW_EVENT, onView);
+  }, []);
+  // Altta sabit "Devam et" kartının gerçek yüksekliği: sayfanın sonu kartın altında kalmasın (kart iki satır düğmeyle
+  // 104 px'i aşabiliyor). Ölçü CSS değişkeniyle alt boşluğa yazılır.
+  const layoutRef = useRef<HTMLDivElement | null>(null);
+  const [nextCardHeight, setNextCardHeight] = useState<number | null>(null);
   const [topSlot, setTopSlot] = useState<HTMLElement | null>(null);
   // Üst çubuk yuvası (`cp-sor-top-slot`) Kasım 2026 kabuğunda yok: simgeler sayfanın başında kalır. Sunucu çiziminde
   // de görünür (Faz 12B: önce "üst çubuğa taşınacak" diye gizleniyor, hidrasyondan sonra yerinde belirip yol kartını
@@ -474,6 +504,18 @@ export function ExamPrepHome({
     observer.observe(hero);
     return () => observer.disconnect();
   }, []);
+  useEffect(() => {
+    const card = layoutRef.current?.querySelector<HTMLElement>(".cp-path-next");
+    if (!card || typeof ResizeObserver === "undefined") {
+      setNextCardHeight(null);
+      return;
+    }
+    const measure = () => setNextCardHeight(Math.ceil(card.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [view, donePick, lockedPick, nodes.length]);
   /**
    * Seviye tespiti yolun ilk düğümü (3 Ekim 2026). Eskiden yolun üstünde
    * "Seviyeni henüz ölçmedik" bandıydı; kıyas ürününün yolunda bant yok.
@@ -701,7 +743,12 @@ export function ExamPrepHome({
   const lastNode = lastResult ? nodes.find((node) => node.id === lastResult.nodeId) ?? null : null;
 
   return (
-    <div className="cp-exam-page cp-exam-trail-page cp-prep-layout">
+    <div
+      ref={layoutRef}
+      className="cp-exam-page cp-exam-trail-page cp-prep-layout"
+      data-view={view}
+      style={nextCardHeight ? ({ "--cp-next-h": `${nextCardHeight}px` } as CSSProperties) : undefined}
+    >
       {topSlot ? createPortal(toolbar, topSlot) : toolbar}
 
       {/* kıyas ürünü (17 Ekim 2026): geniş ekranda solda sabit bilgi kartı (başlık, özet, sekmeler,
@@ -713,29 +760,34 @@ export function ExamPrepHome({
         <p className={cn("cp-prep-tabbar-title", heroVisible && "is-hidden")} aria-hidden={heroVisible}>
           {title}
         </p>
-        <div className="cp-prep-tabs" role="tablist" aria-label="Hazırlık görünümü">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "yol"}
-            className={cn(view === "yol" && "is-active cx-glass")}
-            onClick={() => setView("yol")}
-          >
-            <Route className="cp-prep-tab-icon" aria-hidden />
-            {PREP_HOME_COPY.path}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "ilerleme"}
-            className={cn(view === "ilerleme" && "is-active cx-glass")}
-            onClick={() => setView("ilerleme")}
-          >
-            <LineChart className="cp-prep-tab-icon" aria-hidden />
-            {PREP_HOME_COPY.progress}
-            {/* Sekmenin sayısı içindeki "Hazırlık puanı"nın kendisi; ayrı bir konu oranı yazılmaz (Paket I #7). */}
-            <span className="cp-prep-tabs-pct">%{progress.scorePct}</span>
-          </button>
+        <div
+          className={cn("cp-prep-tabs", views.length > 2 && "cp-prep-tabs--many")}
+          role="tablist"
+          aria-label="Hazırlık görünümü"
+          data-count={views.length}
+        >
+          {views.map((key) => {
+            const Icon = key === "yol" ? Route : key === "program" ? CalendarClock : key === "analiz" ? Gauge : LineChart;
+            const label = PREP_VIEW_LABEL[key].full;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={`cp-prep-tab-${key}`}
+                aria-selected={view === key}
+                aria-controls="cp-prep-panel"
+                data-tab={key}
+                className={cn(view === key && "is-active cx-glass")}
+                onClick={() => setView(key)}
+              >
+                <Icon className="cp-prep-tab-icon" aria-hidden />
+                {label}
+                {/* Sekmenin sayısı içindeki "Hazırlık puanı"nın kendisi; ayrı bir konu oranı yazılmaz (Paket I #7). */}
+                {key === "ilerleme" ? <span className="cp-prep-tabs-pct">%{progress.scorePct}</span> : null}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -833,7 +885,7 @@ export function ExamPrepHome({
       </header>
       </aside>
 
-      <div className="cp-prep-main">
+      <div className="cp-prep-main" id="cp-prep-panel" role="tabpanel" aria-labelledby={`cp-prep-tab-${view}`}>
       {/* Hızlı başlatma (31 Ekim 2026): kurulumdan sonra okunmakta olan belgeler arkada okunup yoluna eklenir. */}
       {/* Her zaman bağlı: ekleme bitince sayfa yenilense de "eklendi" bildirimi görünür kalsın; bekleyen yoksa çizmez. */}
       <PendingMaterialsBanner prepId={prepId} initialPending={pendingMaterials} />
@@ -857,6 +909,19 @@ export function ExamPrepHome({
           prepId={prepId}
           doneCount={nodes.filter((node) => node.status === "done" && FREE_RESTUDY_KINDS.has(node.kind)).length}
         />
+      ) : null}
+
+      {view === "program" && program ? (
+        <div className="cp-prep-panel" data-testid="prep-panel-program">
+          <h2 className="cp-prep-panel-title">{PREP_VIEW_LABEL.program.full}</h2>
+          {program}
+        </div>
+      ) : null}
+      {view === "analiz" && analysis ? (
+        <div className="cp-prep-panel" data-testid="prep-panel-analiz">
+          <h2 className="cp-prep-panel-title">{PREP_VIEW_LABEL.analiz.full}</h2>
+          {analysis}
+        </div>
       ) : null}
 
       {view === "ilerleme" ? (
@@ -923,6 +988,7 @@ export function ExamPrepHome({
           {/* 8 Kasım 2026 (ürün sahibinin onayı: "yol önce"): sınav sabahı kâğıdı yolun altında; önce yolun üstündeydi,
               telefonda yol ancak ikinci ekranda başlıyordu. Sınıfla paylaşım 20 Kasım 2026'dan beri üst simgelerde. */}
           <PrepShareTools prepId={prepId} cramSheetLocked={shareTools?.cramSheetLocked ?? false} />
+          {pathFooter}
         </>
       ) : null}
 

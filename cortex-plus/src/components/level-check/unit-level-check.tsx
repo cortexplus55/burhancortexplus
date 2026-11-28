@@ -7,6 +7,7 @@ import { foldResponses, masteryLabel } from "@/lib/level-check/mastery";
 import { ReinforceBox } from "@/components/level-check/reinforce-box";
 import { isWeakOutcome } from "@/lib/mastery-map/plan";
 import { httpLevelApi, type LevelApi } from "@/lib/level-check/types";
+import { withoutOutcomeCode } from "@/lib/learning/path-labels";
 import "@/styles/level-check.css";
 
 type OutcomeLine = { code: string; text: string; right: number; total: number; label: string; weak: boolean };
@@ -19,7 +20,7 @@ function outcomeLines(results: LevelResult[]): OutcomeLine[] {
     const label = masteryLabel(state);
     return {
       code: list[0]!.item.outcomeCode,
-      text: list[0]!.item.outcomeText,
+      text: withoutOutcomeCode(list[0]!.item.outcomeText ?? ""),
       right: list.filter((r) => r.correct).length,
       total: list.length,
       label: label.kind === "no_data" ? label.text : `${label.text}, ustalık ≈ %${Math.round(label.mastery * 100)}`,
@@ -37,27 +38,42 @@ export function UnitLevelCheck({
   unitId,
   unitTitle,
   api = httpLevelApi,
+  autoStart = false,
+  onClose,
 }: {
   prepId: string;
   unitId: string;
   unitTitle: string;
   api?: LevelApi;
+  /** "Seviyeyi ölç" düğmesinden açıldı: öneri ekranı atlanır, kontrol hemen başlar; "Atla" kalıcı gizlemez. */
+  autoStart?: boolean;
+  /** Kontrol kapanınca (atla, soru yok, sonuç kapatıldı) çağıran kendi görünümüne döner. */
+  onClose?: () => void;
 }) {
   const router = useRouter();
   const skipKey = `cp-unit-check-skip:${prepId}:${unitId}`;
-  const [phase, setPhase] = useState<"offer" | "run" | "result" | "hidden" | "empty">("offer");
+  const [phase, setPhaseState] = useState<"offer" | "run" | "result" | "hidden" | "empty">(autoStart ? "run" : "offer");
+  const setPhase = (next: "offer" | "run" | "result" | "hidden" | "empty") => {
+    setPhaseState(next);
+    if (next === "hidden") onClose?.();
+  };
   const [lines, setLines] = useState<OutcomeLine[]>([]);
   const [saved, setSaved] = useState(true);
 
   useEffect(() => {
+    if (autoStart) return;
     try {
-      if (window.localStorage.getItem(skipKey)) setPhase("hidden");
+      if (window.localStorage.getItem(skipKey)) setPhaseState("hidden");
     } catch {
       /* depolama yok: öneri görünür kalır */
     }
-  }, [skipKey]);
+  }, [skipKey, autoStart]);
 
   function skip() {
+    if (autoStart) {
+      setPhase("hidden");
+      return;
+    }
     try {
       window.localStorage.setItem(skipKey, "1");
     } catch {
@@ -107,8 +123,8 @@ export function UnitLevelCheck({
           <p className="lc-kicker">Ünite Seviye Kontrolü · sonuç</p>
           <ul className="lc-results" data-testid="unit-check-result">
             {lines.map((l) => (
-              <li key={l.code}>
-                <b>{l.code}</b> {l.text ? `${l.text.slice(0, 90)}${l.text.length > 90 ? "…" : ""}` : ""}: {l.total} sorudan {l.right} doğru ({l.label})
+              <li key={l.code} data-code={l.code}>
+                {l.text ? `${l.text.slice(0, 90)}${l.text.length > 90 ? "…" : ""}` : "Kazanım"}: {l.total} sorudan {l.right} doğru ({l.label})
               </li>
             ))}
           </ul>
