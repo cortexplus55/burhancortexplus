@@ -420,6 +420,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   const [clientRequestId, setClientRequestId] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [tutorMessages, setTutorMessages] = useState<CoachMessage[]>([]);
+  // "Eğitmene Sor" çekmecesi (29 Kasım 2026): açık/kapalı burada; sohbet kapatılıp açılınca da soruya bağlı kalır.
+  const [coachOpen, setCoachOpen] = useState(false);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [flipped, setFlipped] = useState(false);
   /** Cevabı en az bir kez görülen kartın sırası — değerlendirme ancak ondan sonra açılır. */
@@ -2021,6 +2023,15 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     payload.type !== "voice" &&
     payload.type !== "podcast" &&
     !cinematicLesson;
+  /** Eğitmenin baktığı soru (kartlarda tekrar sırası) ve o sorunun konuşması var mı (düğmedeki etkinlik noktası). */
+  const coachQuestion = payload.type === "cards" ? cardIndex : index;
+  const coachHasThread = tutorMessages.some(
+    (message) => message.role !== "marker" && (typeof message.q === "number" ? message.q : 0) === coachQuestion,
+  );
+  // Eğitmen bu aşamada yoksa (sonuç ekranı, süreli deneme) çekmece kapanır.
+  useEffect(() => {
+    if (!showCoach) setCoachOpen(false);
+  }, [showCoach]);
 
   /**
    * Eğitmen cevap verdi: soru henüz kilitlenmediyse bu soru ipuçlu sayılır (20 Ekim 2026). Testte
@@ -2329,6 +2340,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     heroScore,
     heroTotal,
     showCoach,
+    coachOpen,
+    setCoachOpen,
+    coachQuestion,
+    coachHasThread,
     markHint,
   };
 }

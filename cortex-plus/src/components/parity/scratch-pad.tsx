@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { PencilLine } from "lucide-react";
 
 type Pen = "white" | "blue" | "red" | "erase";
@@ -12,7 +12,7 @@ const COLORS: Record<Exclude<Pen, "erase">, string> = {
 };
 
 /** Soru sırasında karalama. Sunucuya gitmez, kredi düşmez. */
-export function ScratchPad() {
+export function ScratchPad({ aside = null }: { aside?: ReactNode } = {}) {
   const [open, setOpen] = useState(false);
   const [pen, setPen] = useState<Pen>("white");
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -90,11 +90,15 @@ export function ScratchPad() {
   return (
     // İkincil düğme (28 Kasım 2026, telefon): ana düğme biçimindeki parlayan "İşlem Tahtası" sayaca yapışık duruyor ve
     // ekranda "Kontrol et"le yarışıyordu. Zayıf dolgu, 44 px dokunma alanı, sayaçtan 12 px ayrık (`.cp-scratch`).
+    // "Eğitmene Sor" (29 Kasım 2026) aynı satırda, İşlem Tahtası'nın yanında (`aside`).
     <div className="cp-scratch">
-      <button type="button" className="cp-scratch-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <PencilLine aria-hidden className="h-4 w-4" />
-        İşlem Tahtası
-      </button>
+      <div className="cp-scratch-row">
+        <button type="button" className="cp-scratch-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          <PencilLine aria-hidden className="h-4 w-4" />
+          İşlem Tahtası
+        </button>
+        {aside}
+      </div>
       {open ? (
         <div className="mt-2 rounded-2xl border border-[var(--cp-border)] bg-[var(--cp-surface)] p-3">
           <div className="mb-2 flex flex-wrap gap-2" role="toolbar" aria-label="Kalem">

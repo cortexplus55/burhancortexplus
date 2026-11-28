@@ -61,6 +61,8 @@ function renderQuiz() {
 }
 
 async function askCoach() {
+  // 29 Kasım 2026: eğitmen "Eğitmene Sor" çekmecesinde; önce açılır.
+  fireEvent.click(screen.getByRole("button", { name: "Eğitmene Sor" }));
   fireEvent.click(screen.getByRole("button", { name: "Bilmiyorum, sen anlat" }));
   await screen.findByText("Kuvvetin alana oranını düşün.");
 }

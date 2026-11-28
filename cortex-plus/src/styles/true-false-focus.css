@@ -105,6 +105,13 @@
   text-align: center;
 }
 
+/* Klavye ipucu yalnız klavyeli ve fareli ekranda (29 Kasım 2026): telefonda ve dokunmatik tablette yer kaplamasın. */
+@media (max-width: 767px), (hover: none), (pointer: coarse) {
+  .tf-focus-hint {
+    display: none;
+  }
+}
+
 .tf-focus-feedback {
   display: flex;
   flex-direction: column;

@@ -1,7 +1,10 @@
 "use client";
 
 /** Oturumun çerçevesi: kayıt durumu, tek çıkış ×, çıkış özeti, bekleme ekranları, eğitmen, kredi kapısı. */
+import { X } from "lucide-react";
 import { ExamNodeCoach } from "@/components/parity/exam-node-coach";
+import { CoachAskButton, CoachDrawer } from "@/components/parity/coach-drawer";
+import { ScratchPad } from "@/components/parity/scratch-pad";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/lib/ui/use-dismiss";
@@ -39,8 +42,9 @@ export function StudyBar({ life }: { life: NodeLifecycle }) {
             ⏱ {formatTimer(timeLeft)}
           </span>
         ) : null}
-        <button type="button" className="cp-back-pill" aria-label="Etkinliği kapat" title="Etkinliği kapat" onClick={requestExit}>
-          ×
+        {/* × yazı karakteri değil, çizim (29 Kasım 2026): yazı tipinin "×"i kutunun ortasına oturmuyordu. */}
+        <button type="button" className="cp-back-pill cp-session-close" aria-label="Etkinliği kapat" title="Etkinliği kapat" onClick={requestExit}>
+          <X aria-hidden className="cp-session-close-icon" />
         </button>
       </div>
       )}
@@ -136,21 +140,42 @@ export function WaitScreens({ life }: { life: NodeLifecycle }) {
   );
 }
 
+/**
+ * Soru araçları satırı (29 Kasım 2026): "İşlem Tahtası" ve yanında "Eğitmene Sor". `scratch` yoksa (kart, sözlü)
+ * yalnız eğitmen düğmesi. Eğitmen yoksa (süreli deneme, sonuç) düğme çizilmez.
+ */
+export function SessionTools({ life, scratch = false }: { life: NodeLifecycle; scratch?: boolean }) {
+  const { showCoach, coachItem, coachOpen, setCoachOpen, coachHasThread } = life;
+  const ask =
+    showCoach && coachItem ? (
+      <CoachAskButton expanded={coachOpen} active={coachHasThread} onClick={() => setCoachOpen(true)} />
+    ) : null;
+  if (scratch) return <ScratchPad aside={ask} />;
+  return ask ? <div className="cp-session-tools">{ask}</div> : null;
+}
+
 export function SessionCoach({ life }: { life: NodeLifecycle }) {
-  const { prepId, nodeId, payload, index, tutorMessages, setTutorMessages, cardIndex, coachItem, showCoach, markHint } = life;
+  const { prepId, nodeId, payload, tutorMessages, setTutorMessages, coachItem, showCoach, markHint, coachOpen, setCoachOpen, coachQuestion } = life;
   return (
     <>
       {showCoach && coachItem ? (
-        <ExamNodeCoach
-          prepId={prepId}
-          nodeId={nodeId}
-          itemText={coachItem}
-          returnPath={`/deneme-sinavlari/${prepId}`}
-          onUsed={markHint}
-          messages={tutorMessages}
-          onMessagesChange={setTutorMessages}
-          questionIndex={payload.type === "cards" ? cardIndex : index}
-        />
+        <CoachDrawer
+          open={coachOpen}
+          onClose={() => setCoachOpen(false)}
+          title={`Eğitmen • ${payload.type === "cards" ? "Kart" : "Soru"} ${coachQuestion + 1}`}
+        >
+          <ExamNodeCoach
+            embedded
+            prepId={prepId}
+            nodeId={nodeId}
+            itemText={coachItem}
+            returnPath={`/deneme-sinavlari/${prepId}`}
+            onUsed={markHint}
+            messages={tutorMessages}
+            onMessagesChange={setTutorMessages}
+            questionIndex={coachQuestion}
+          />
+        </CoachDrawer>
       ) : null}
     </>
   );

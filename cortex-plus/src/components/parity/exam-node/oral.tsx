@@ -8,6 +8,7 @@ import { parseExaminerVibe, vibeGivesHints } from "@/lib/learning/examiner-vibe"
 import { ORAL_ALL_TOPICS, minutesForOralLength, oralFirstAnswerKey, oralFollowQuestionKey, type OralProbeKind } from "@/lib/learning/oral-exam";
 import { NodeGenerationProgress } from "@/components/parity/node-generation-progress";
 import { oralPendingTarget, type NodeLifecycle } from "./use-node-lifecycle";
+import { SessionTools } from "./chrome";
 
 export function OralSetup({ life }: { life: NodeLifecycle }) {
   const { prepId, router, topicLabel, isOral, stage, setStage, setMood, setDifficulty, setVoiceMode, oralSelected, setOralSelected, oralMoodId, setOralMoodId, oralLength, setOralLength, oralPreflight, setOralPreflight, loading, generationError, start, oralRows } = life;
@@ -86,6 +87,8 @@ export function OralPlay({ life }: { life: NodeLifecycle }) {
         <OralNextPending />
       ) : null}
       {stage === "play" && payload.type === "oral" && questions[index] ? (
+        <>
+        <SessionTools life={life} />
         <OralAnswerDesk
           index={index}
           total={total}
@@ -111,6 +114,7 @@ export function OralPlay({ life }: { life: NodeLifecycle }) {
             void finish(next);
           }}
         />
+        </>
       ) : null}
     </>
   );

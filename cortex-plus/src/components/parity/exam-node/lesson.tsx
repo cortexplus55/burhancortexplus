@@ -11,6 +11,7 @@ import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import { lessonLevelLabel } from "@/lib/learning/lesson-brief";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import type { NodeLifecycle } from "./use-node-lifecycle";
+import { SessionTools } from "./chrome";
 
 export function LessonPlay({ life }: { life: NodeLifecycle }) {
   const { prepId, language, sources, activityMinutes, router, stage, loading, payload, attemptId, finish, structuredLesson, lessonBuilding, gradeLessonCheck, reexplainStep, reexplainBadge, familiarity, startedBefore } = life;
@@ -71,6 +72,7 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
           </>
         ) : (
           <section>
+            <SessionTools life={life} />
             <h1>{payload.title}</h1>
             <ExamLessonBodyLazy content={payload.contentMd ?? ""} />
             <button type="button" className="cp-exam-continue cp-exam-continue--primary" disabled={loading} aria-busy={loading} onClick={() => void finish()}>

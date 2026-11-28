@@ -2,7 +2,7 @@
 
 /** Test (konu testi, zayıf nokta, son kontrol, yazılı deneme): soru soru. */
 import { useState } from "react";
-import { ScratchPad } from "@/components/parity/scratch-pad";
+import { SessionTools } from "./chrome";
 import { ExamQuizPlay } from "@/components/parity/exam-quiz-play";
 import { sanitizeStudentCopy } from "@/lib/learning/student-copy";
 import { NodeSources } from "@/components/parity/node-sources";
@@ -42,7 +42,7 @@ export function QuizPlay({ life }: { life: NodeLifecycle }) {
               Şu konular bu turda yok: {payload.uncoveredTopics.join(", ")}.
             </p>
           ) : null}
-          <ScratchPad />
+          <SessionTools life={life} scratch />
           <ExamQuizPlay
             questions={questions.map((question) => ({
               text: sanitizeStudentCopy(question.text ?? ""),
