@@ -252,10 +252,14 @@ describe("uygulama içi bildirim yazılınca telefona", () => {
       from(table: string) {
         tables.push(table);
         if (table === "in_app_notifications") {
-          return {
-            upsert: () => ({ select: async () => ({ data: insertedReturn, error: null }) }),
-            insert: async () => ({ error: null }),
-          };
+          // 29 Kasım 2026: anahtarlı yazım önce var olan anahtarları okur; `insertedReturn` boşsa anahtar zaten yazılmış.
+          const existing = insertedReturn.length ? [] : [{ user_id: USER, dedupe_key: "video:1" }];
+          const read: Record<string, unknown> = {};
+          read.select = () => read;
+          read.in = () => read;
+          read.then = (resolve: (value: unknown) => void) => resolve({ data: existing, error: null });
+          read.insert = async () => ({ error: null });
+          return read;
         }
         const chain: Record<string, unknown> = {};
         for (const op of ["select", "eq", "in", "delete"]) chain[op] = () => chain;
@@ -312,7 +316,7 @@ describe("uygulama içi bildirim yazılınca telefona", () => {
   it("kimlik bilgisi yoksa bildirim yazımı eskisi gibi; cihaz tablosuna bakılmaz", async () => {
     const { service, tables } = notifyService([{ id: "n1", user_id: USER, dedupe_key: "video:1" }]);
     await notifyInApp(service as never, { userId: USER, kind: "video_ready", title: "T", body: "B", dedupeKey: "video:1" });
-    expect(tables).toEqual(["in_app_notifications"]);
+    expect([...new Set(tables)]).toEqual(["in_app_notifications"]);
   });
 });
 
