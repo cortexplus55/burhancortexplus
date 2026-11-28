@@ -180,9 +180,10 @@ describe("abonelikten çıkma ve bağlantılar", () => {
       from(table: string) {
         if (table === "in_app_notifications") {
           const q = chain(tableMissing ? { error: { code: "42P01", message: 'relation "in_app_notifications" does not exist' } } : { error: null, count: 0 });
-          q.upsert = (rows: unknown[]) => {
+          // 29 Kasım 2026: anahtarlı yazım önce var olan anahtarları okur (boş), sonra yalnız yenileri ekler.
+          q.insert = (rows: unknown[]) => {
             writes.push(...rows);
-            return { select: () => Promise.resolve({ data: rows.map((_, i) => ({ id: String(i) })), error: null }) };
+            return Promise.resolve({ error: null });
           };
           return q;
         }

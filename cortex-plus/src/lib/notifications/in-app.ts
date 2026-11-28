@@ -160,20 +160,59 @@ async function insertRows(
     inserted.push(...plain);
   }
   if (keyed.length) {
-    const { data, error } = await service
-      .from("in_app_notifications")
-      .upsert(keyed, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true })
-      .select("id, user_id, dedupe_key");
-    if (error) {
-      if (!missingRelation(error)) throw new Error(error.message);
+    const result = await insertKeyed(service, keyed);
+    if (result === "missing") {
       return { written: written + (await insertLegacy(service, keyed)), inserted: [...inserted, ...keyed] };
     }
-    const returned = (data ?? []) as { user_id?: string; dedupe_key?: string | null }[];
-    written += returned.length;
-    const fresh = new Set(returned.map((item) => `${item.user_id ?? ""}|${item.dedupe_key ?? ""}`));
-    inserted.push(...keyed.filter((row) => fresh.has(`${row.user_id}|${row.dedupe_key ?? ""}`)));
+    written += result.length;
+    inserted.push(...result);
   }
   return { written, inserted };
+}
+
+/** Bir istekte okunan kullanıcı sayısı: kimlikler adrese yazılır, adres kısa kalsın. */
+const KEY_READ_CHUNK = 100;
+
+const pairKey = (row: { user_id?: string | null; dedupe_key?: string | null }) => `${row.user_id ?? ""}|${row.dedupe_key ?? ""}`;
+
+/**
+ * Anahtarlı bildirimler (29 Kasım 2026 düzeltmesi). Tekilleştirme dizini kısmi (`WHERE dedupe_key IS NOT NULL`); Postgres
+ * kısmi dizini koşulsuz `ON CONFLICT (user_id, dedupe_key)` hedefi saymıyor ve PostgREST'in `upsert`i koşul yazamıyor.
+ * 20 Kasım'dan beri anahtarlı her bildirim ("there is no unique or exclusion constraint matching the ON CONFLICT
+ * specification") düşüyordu. Şimdi: var olan anahtarlar okunur, yalnız yeniler eklenir; aynı anda başka bir iş aynı
+ * anahtarı yazarsa (23505) satırlar tek tek eklenir, çakışan atlanır. Göç gerekmez.
+ */
+async function insertKeyed(service: SupabaseClient, rows: InsertedRow[]): Promise<InsertedRow[] | "missing"> {
+  // Aynı istekte aynı kullanıcı + anahtar iki kez gelirse ilki kalır.
+  const unique = [...new Map(rows.map((row) => [pairKey(row), row])).values()];
+  const existing = new Set<string>();
+  for (let from = 0; from < unique.length; from += KEY_READ_CHUNK) {
+    const chunk = unique.slice(from, from + KEY_READ_CHUNK);
+    const { data, error } = await service
+      .from("in_app_notifications")
+      .select("user_id, dedupe_key")
+      .in("user_id", [...new Set(chunk.map((row) => row.user_id))])
+      .in("dedupe_key", [...new Set(chunk.map((row) => row.dedupe_key as string))]);
+    if (error) {
+      if (missingRelation(error)) return "missing";
+      throw new Error(error.message);
+    }
+    for (const item of (data ?? []) as { user_id?: string; dedupe_key?: string | null }[]) existing.add(pairKey(item));
+  }
+  const fresh = unique.filter((row) => !existing.has(pairKey(row)));
+  if (!fresh.length) return [];
+  const { error } = await service.from("in_app_notifications").insert(fresh);
+  if (!error) return fresh;
+  if (missingRelation(error)) return "missing";
+  if (error.code !== "23505") throw new Error(error.message);
+  // Yarış: araya giren satır toplu eklemeyi düşürdü; kalanlar tek tek, çakışan atlanır.
+  const written: InsertedRow[] = [];
+  for (const row of fresh) {
+    const single = await service.from("in_app_notifications").insert(row);
+    if (!single.error) written.push(row);
+    else if (single.error.code !== "23505") throw new Error(single.error.message);
+  }
+  return written;
 }
 
 /** Göç öncesi: eski tablo (başlık ve gövde; tür ve bağlantı yok). Tekilleştirme anahtarı orada tutulamaz. */
