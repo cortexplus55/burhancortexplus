@@ -3355,3 +3355,22 @@ kural değişmedi. Yeniden açmayın:
 Bekçi: `hazirlik-sekmeler.test.tsx`, `mastery-map/*.test.tsx`; e2e `hazirlik-sekmeler.spec.ts` (390×844 ve 1280 px: sekmeler,
 kodsuz metin, 5 satır sınırı, boş durum, alt boşluk, üç sekmenin ekran görüntüsü; fikstür `/e2e/hazirlik-sekmeler`, `?veri=yok`,
 `?kontrol=1`), `hakimiyet.spec.ts`.
+
+## "Eğitmene Sor" çekmecesi (29 Kasım 2026) — sabit eğitmen kartı kalktı
+
+Ürün sahibi: "test, doğru/yanlış, kart ve pratik ekranının altındaki sabit Eğitmen kartını kaldır; İşlem Tahtası'nın
+yanında 'Eğitmene Sor' düğmesi; telefonda alttan sayfa, masaüstünde sağda panel; sohbet soruya özel kalsın". İstek, ücret,
+ipucu sayımı ve hızlı istekler değişmedi. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Eğitmen yalnız çekmecede (`CoachDrawer` + `ExamNodeCoach embedded`); sayfanın altında kart yok. Düğme "Eğitmene Sor" (kep simgesi, 44 px, ince çivit/mor çerçeve, ikincil): testte ve doğru/yanlışta İşlem Tahtası'nın yanında (`ScratchPad aside`), kartta, sözlüde ve eski dersde araç satırında (`SessionTools`). Bu soruda konuşma varsa düğmede nokta; ad hep "Eğitmene Sor", sohbet bilgisi açıklama (`aria-describedby`) | `coach-drawer.tsx`, `exam-node/chrome.tsx` |
+| Açık/kapalı yaşam döngüsü kancasında (`coachOpen`); çizim bileşenleri durum tutmaz kuralı aynen. Eğitmen o aşamada yoksa (sonuç, süreli deneme) çekmece kapanır | `use-node-lifecycle.ts` |
+| **1024 px altı alttan sayfa** (tutamak, karartma, dışarı dokunuş ve Escape kapatır, odak içeride döner, arka sayfa kaymaz, yazma alanı klavyenin üstünde: `visualViewport`); **üstü sağda yan panel** (soru solda açık ve tıklanabilir, karartma yok, Escape kapatır). İkisinde de kapanınca odak düğmeye döner | `coach-drawer.tsx`, `coach-drawer.css` |
+| Çekmece kapalıyken de DOM'da (`hidden`): yazılan mesaj, bekleyen cevap ve sohbet kaybolmaz. Başlık "Eğitmen • Soru N" (kartta "Kart N"); sonraki soruda o sorunun konuşması | aynı |
+| Oturumun × çıkışı yazı karakteri değil çizim, 44 px kutunun tam ortasında (`cp-session-close`) | `exam-node/chrome.tsx` |
+| Doğru/yanlışın klavye ipucu ("Dokun ya da klavyede ← Doğru · → Yanlış") telefonda ve dokunmatikte gizli | `true-false-focus.css` |
+
+Bekçi: `egitmene-sor.test.tsx`, `exam-node-hints.test.tsx`; e2e `egitmene-sor.spec.ts` (390×844 dokunmatik ve 1280 px: düğme yeri,
+açma/kapama, sohbetin kalması, sonraki soru, ortalı ×, D/Y ipucu, kapalı ve açık ekran görüntüleri; fikstür `/e2e/egitmene-sor`,
+`?tur=dy`).

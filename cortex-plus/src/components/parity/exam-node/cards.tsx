@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { NodeSources } from "@/components/parity/node-sources";
 import { NEW_DECK_LABEL, SAVED_DECK_LABEL } from "@/lib/learning/free-restudy";
 import type { NodeLifecycle } from "./use-node-lifecycle";
+import { SessionTools } from "./chrome";
 import "@/styles/report-card.css";
 
 /** Kartın çevrilmeden önceki yönergesi: önce hatırla, sonra bak. */
@@ -92,6 +93,7 @@ export function CardsPlay({ life }: { life: NodeLifecycle }) {
         */
         <section className="cp-exam-card-stage">
           {savedDeck ? <SavedDeckBar regenerateHref={regenerateHref} /> : null}
+          <SessionTools life={life} />
           <CardProgress
             label={cardRepeat ? "Tekrar" : null}
             position={cardRepeat ? cardRepeat.pos + 1 : index + 1}

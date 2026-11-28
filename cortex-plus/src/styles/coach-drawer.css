@@ -1,0 +1,324 @@
+/*
+  "Eğitmene Sor" (29 Kasım 2026). Renkler tasarım sistemi belirteçlerinden (--cx-*, iki tema). Düğme ikincil:
+  zayıf dolgu + ince çivit/mor çerçeve; ekrandaki tek ana vurgu yine "Kontrol et". Çekmece: telefonda ve tablette
+  alttan sayfa (tutamak, ortalı ×, karartma), masaüstünde (≥1024 px) sağda yan panel; soru açık kalır.
+*/
+
+/* ---------- Soru araçları satırı ---------- */
+
+.cp-scratch-row,
+.cp-session-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-session-tools {
+  margin-bottom: 12px;
+}
+
+.cp-coach-ask {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--cx-violet) 55%, var(--cx-border));
+  background: color-mix(in srgb, var(--cx-brand) 9%, var(--cx-bg-2));
+  color: var(--cx-text-primary);
+  font: var(--t-body-14);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.cp-coach-ask:hover {
+  border-color: var(--cx-violet);
+  background: color-mix(in srgb, var(--cx-brand) 16%, var(--cx-bg-2));
+}
+
+.cp-coach-ask[aria-expanded="true"] {
+  border-color: var(--cx-brand);
+  background: color-mix(in srgb, var(--cx-brand) 20%, var(--cx-bg-2));
+}
+
+.cp-coach-ask:focus-visible {
+  outline: 2px solid var(--cx-focus);
+  outline-offset: 2px;
+}
+
+.cp-coach-ask-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--cx-text-brand);
+}
+
+/* Bu soruda sohbet var: köşede küçük nokta. */
+.cp-coach-ask-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--cx-violet);
+  box-shadow: 0 0 0 2px var(--cx-bg-0);
+}
+
+/* ---------- Oturumun tek çıkışı ×: tam ortalı çizim ---------- */
+
+.cp-back-pill.cp-session-close {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  line-height: 0;
+}
+
+.cp-session-close-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- Çekmece ---------- */
+
+.cp-coach-layer[hidden] {
+  display: none !important;
+}
+
+.cp-coach-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+}
+
+.cp-coach-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--cx-dim);
+  pointer-events: auto;
+  animation: cp-coach-fade 0.18s ease both;
+}
+
+.cp-coach-panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+  pointer-events: auto;
+  outline: none;
+}
+
+.cp-coach-panel-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 10px 16px;
+}
+
+.cp-coach-panel-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--cx-brand-weak);
+  color: var(--cx-text-brand);
+}
+
+.cp-coach-panel-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cp-coach-panel-title {
+  margin: 0;
+  min-width: 0;
+  font: var(--t-body-16, inherit);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-coach-close {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+  line-height: 0;
+  cursor: pointer;
+}
+
+.cp-coach-close svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.cp-coach-close:hover {
+  background: var(--cx-bg-3);
+}
+
+.cp-coach-close:focus-visible {
+  outline: 2px solid var(--cx-focus);
+  outline-offset: 2px;
+}
+
+.cp-coach-panel-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 16px 16px;
+}
+
+/* Eğitmen kutusu çekmecede: çerçevesiz, konuşma yüksekliği doldurur, istekler ve yazma alanı altta. */
+.cp-exam-coach.cp-exam-coach--embedded {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  gap: 12px;
+}
+
+.cp-coach-intro {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--cx-text-secondary);
+}
+
+.cp-exam-coach--embedded .cp-exam-coach-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+/* Hızlı istekler ve yazma alanı her zaman altta (sohbet boşken de). */
+.cp-exam-coach--embedded .cp-coach-asks {
+  margin-top: auto;
+}
+
+.cp-exam-coach--embedded .cp-coach-asks .cp-exam-coach-chip,
+.cp-exam-coach--embedded .cp-exam-coach-form button {
+  min-height: 44px;
+}
+
+.cp-exam-coach--embedded .cp-exam-coach-form button {
+  width: 44px;
+  height: 44px;
+}
+
+/* Telefon ve tablet: alttan sayfa. */
+.cp-coach-layer[data-layout="sheet"] .cp-coach-panel {
+  left: 0;
+  right: 0;
+  bottom: var(--cp-coach-kb, 0px);
+  /* Sohbet boşken kısa (soru üstte görünür kalır), konuşma uzadıkça büyür, sonra içeride kayar. */
+  max-height: min(82dvh, calc(var(--cp-coach-vh, 100dvh) - 24px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 24px 24px 0 0;
+  box-shadow: var(--cx-shadow-sheet);
+  animation: cp-coach-rise 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 640px) {
+  .cp-coach-layer[data-layout="sheet"] .cp-coach-panel {
+    left: 50%;
+    right: auto;
+    width: min(40rem, 100%);
+    translate: -50% 0;
+  }
+}
+
+.cp-coach-handle {
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: 10px auto 2px;
+  border-radius: 999px;
+  background: var(--cx-bg-4);
+}
+
+/* Masaüstü: sağda yan panel; soru solda açık ve tıklanabilir kalır. */
+:root {
+  --cp-coach-w: clamp(340px, 32vw, 420px);
+}
+
+.cp-coach-layer[data-layout="side"] .cp-coach-panel {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--cp-coach-w);
+  padding-top: max(12px, env(safe-area-inset-top, 0px));
+  box-shadow: -1px 0 0 var(--cx-border), -18px 0 40px -18px rgba(0, 0, 0, 0.45);
+  animation: cp-coach-slide 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 1024px) {
+  /* Panel açıkken soru sütunu panelin solunda kalır. */
+  :root.cx-coach-side-open .cp-exam-page.cp-exam-node {
+    width: auto;
+    max-width: min(56rem, calc(100% - var(--cp-coach-w) - 2rem));
+    margin-left: max(1rem, calc((100% - var(--cp-coach-w) - 56rem) / 2));
+    margin-right: calc(var(--cp-coach-w) + 1rem);
+  }
+}
+
+/* Sayfa açıkken arkadaki sayfa kaymasın. */
+:root.cx-coach-sheet-open,
+:root.cx-coach-sheet-open body {
+  overflow: hidden;
+}
+
+@keyframes cp-coach-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cp-coach-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes cp-coach-slide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-coach-scrim,
+  .cp-coach-layer .cp-coach-panel {
+    animation: none;
+  }
+}

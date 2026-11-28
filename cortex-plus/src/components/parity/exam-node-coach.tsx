@@ -47,7 +47,13 @@ export function ExamNodeCoach({
   messages,
   onMessagesChange,
   questionIndex,
+  embedded = false,
 }: {
+  /**
+   * "Eğitmene Sor" çekmecesinin içinde (29 Kasım 2026): başlığı çekmece taşır; burada yalnız tek satırlık açıklama,
+   * konuşma çekmecenin yüksekliğini doldurur, hızlı istekler ve yazma alanı altta.
+   */
+  embedded?: boolean;
   prepId: string;
   nodeId: string;
   itemText: string;
@@ -110,16 +116,20 @@ export function ExamNodeCoach({
   }
 
   return (
-    <section className="cp-exam-coach" aria-label="Eğitmen">
-      <header className="cp-coach-head">
-        <span className="cp-coach-avatar" aria-hidden>
-          <GraduationCap className="h-4 w-4" />
-        </span>
-        <span className="cp-coach-head-text">
-          <strong>Eğitmen</strong>
-          <span>Soru {questionIndex + 1} hakkında sor; cevabı söylemeden adım adım anlatır.</span>
-        </span>
-      </header>
+    <section className={embedded ? "cp-exam-coach cp-exam-coach--embedded" : "cp-exam-coach"} aria-label="Eğitmen">
+      {embedded ? (
+        <p className="cp-coach-intro">Soru {questionIndex + 1} hakkında sor; cevabı söylemeden adım adım anlatır.</p>
+      ) : (
+        <header className="cp-coach-head">
+          <span className="cp-coach-avatar" aria-hidden>
+            <GraduationCap className="h-4 w-4" />
+          </span>
+          <span className="cp-coach-head-text">
+            <strong>Eğitmen</strong>
+            <span>Soru {questionIndex + 1} hakkında sor; cevabı söylemeden adım adım anlatır.</span>
+          </span>
+        </header>
+      )}
 
       {thread.length || loading ? (
         <ol className="cp-exam-coach-log" ref={logRef} aria-live="polite">

@@ -1,7 +1,7 @@
 "use client";
 
 /** Doğru/yanlış: odak kartı. */
-import { ScratchPad } from "@/components/parity/scratch-pad";
+import { SessionTools } from "./chrome";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { TrueFalseFocusCard } from "@/components/learning/true-false-focus-card";
 import { trueFalseExplanation } from "@/lib/learning/true-false-quality";
@@ -19,7 +19,7 @@ export function TrueFalsePlay({ life }: { life: NodeLifecycle }) {
     <>
       {stage === "play" && payload.type === "true_false" && items[index] ? (
         <section>
-          <ScratchPad />
+          <SessionTools life={life} scratch />
           {/* Odak kartı (28 Ekim 2026): geniş önerme, tek dokunuşla cevap, ← / → / Enter klavye akışı. */}
           <TrueFalseFocusCard
             index={index}
