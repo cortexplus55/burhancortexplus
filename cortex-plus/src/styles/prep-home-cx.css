@@ -864,3 +864,38 @@
   font-size: 0.78rem;
   color: var(--cp-muted, inherit);
 }
+
+/* =============================================================================
+   Hazırlık sekmeleri (29 Kasım 2026): Çalışma Yolu · Kişisel Program · Analiz & Pekiştirme · İlerleme.
+   Dört sekmede 2×2 ızgara (kartın içinde, telefonda da); iki sekmede bugünkü iki sütun.
+   ============================================================================= */
+.cp-prep-layout .cp-prep-aside .cp-prep-tabs--many button {
+  min-height: 52px;
+  font: var(--cx-t-label-13);
+  font-weight: 600;
+  text-align: center;
+}
+.cp-prep-layout .cp-prep-aside .cp-prep-tabs[data-count="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Sekme paneli: başlık + içerik; yolun dışındaki sekmelerde altta sabit kart yok. */
+.cp-prep-layout .cp-prep-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cx-space-16);
+  margin-top: var(--cx-space-24);
+}
+.cp-prep-layout .cp-prep-panel-title {
+  margin: 0;
+  font: var(--cx-t-title-l);
+  letter-spacing: var(--cx-ls-heading);
+  color: var(--cx-text-primary);
+}
+
+/* Altta sabit "Devam et" kartının ölçülen yüksekliği kadar alt boşluk (kart iki satır düğmeyle 104 px'i aşabiliyor). */
+@media (max-width: 767px) {
+  .cp-prep-layout:has(.cp-path-next) {
+    padding-bottom: calc(var(--cp-next-h, 104px) + var(--cx-space-32));
+  }
+}

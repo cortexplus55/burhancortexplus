@@ -22,15 +22,22 @@ test.describe("Hakimiyet Haritası + Kişisel Program", { tag: ["@public"] }, ()
     await expect(outcomes).toHaveCount(2);
     await expect(outcomes.nth(0)).toContainText("Bu konuya %75 hakimsin · tahmini");
     // Canlı hata (3 Kasım 2026): satır düğmesi o satırın kazanımını taşır; öneri düğmeleri kendi kazanımını etiketler.
+    // 29 Kasım 2026: kazanım kodu ekranda yazılmaz; düğme kodu yalnız `data-code`da, kazanımın adını etiketinde taşır.
     for (let i = 0; i < 2; i += 1) {
-      const code = await outcomes.nth(i).getAttribute("data-code");
-      await expect(outcomes.nth(i).getByTestId("mm-new-test")).toHaveAttribute("data-code", code ?? "");
-      await expect(outcomes.nth(i).getByTestId("mm-new-test")).toHaveAttribute("aria-label", new RegExp(`: ${(code ?? "").replace(/\./g, "\\.")} `));
+      const code = (await outcomes.nth(i).getAttribute("data-code")) ?? "";
+      const name = ((await outcomes.nth(i).locator(".mm-outcome-text").textContent()) ?? "").trim();
+      await expect(outcomes.nth(i)).not.toContainText(code);
+      const button = outcomes.nth(i).getByTestId("mm-new-test");
+      await expect(button).toHaveAttribute("data-code", code);
+      expect(await button.getAttribute("aria-label")).toContain(`: ${name.slice(0, 20)}`);
     }
     for (const btn of await page.getByTestId("mm-weak-new-test").all()) {
       const code = (await btn.getAttribute("data-code")) ?? "";
-      await expect(btn.locator("xpath=..")).toContainText(code);
-      await expect(btn.locator("xpath=..").getByTestId("mm-weak-outcome-text")).not.toBeEmpty();
+      expect(code).not.toBe("");
+      await expect(btn).toHaveText("Çalış");
+      const row = btn.locator("xpath=ancestor::li[1]");
+      await expect(row).not.toContainText(code);
+      await expect(row.getByTestId("mm-weak-outcome-text")).not.toBeEmpty();
     }
 
     await expect(page.getByTestId("plan-totals")).toHaveText("Planın 4 saat, senin 3 saatin var.");
@@ -38,7 +45,7 @@ test.describe("Hakimiyet Haritası + Kişisel Program", { tag: ["@public"] }, ()
     await expect(page.getByTestId("plan-list").locator("li").first()).toContainText("Fikstür Ünitesi B");
     await expect(page.getByTestId("plan-list").locator("li").nth(1)).toContainText("Fikstür Ünitesi D");
     const later = page.getByTestId("plan-if-time");
-    await expect(map).toContainText("Zaman kalırsa");
+    await expect(page.getByTestId("personal-plan")).toContainText("Zaman kalırsa");
     await expect(later.locator("li")).toHaveCount(2);
     await expect(later.locator("li").first()).toContainText("Fikstür Ünitesi A");
     await expect(later.locator("li").nth(1)).toContainText("Fikstür Ünitesi C");
@@ -70,7 +77,9 @@ test.describe("Hakimiyet Haritası + Kişisel Program", { tag: ["@public"] }, ()
     await page.goto("/e2e/hakimiyet-tyt");
     const map = page.getByTestId("mastery-map");
     const weak = map.getByTestId("mm-unit").filter({ hasText: "Ünite A" });
-    await expect(weak).toContainText("Henüz yeterli veri yok");
+    // 29 Kasım 2026: hiç yanıt yokken 11 boş ünite yerine tek yönlendirme kartı; harita ilk yanıttan sonra gelir.
+    await expect(page.getByTestId("analysis-empty")).toBeVisible();
+    await expect(weak).toHaveCount(0);
     await expect(page.getByTestId("plan-totals")).toHaveText("Planın 34 saat, senin 5 saatin var.");
     const plan = page.getByTestId("plan-list").locator("li");
     await expect(plan).toHaveCount(2);
@@ -80,7 +89,7 @@ test.describe("Hakimiyet Haritası + Kişisel Program", { tag: ["@public"] }, ()
     await expect(plan.nth(1)).toContainText("16 kazanımdan en zayıf 3 kazanım");
     const later = page.getByTestId("plan-if-time").locator("li");
     await expect(later.first()).toContainText("Üçgenler");
-    await expect(later.first()).toContainText("kalan 13 kazanım");
+    await expect(later.first()).toContainText(/kalan 13 kazanım/i);
     await expect(later.last()).toContainText("Ünite K");
     await expect(page.getByTestId("plan-if-time")).not.toContainText("Ünite A");
     await expect(page.getByTestId("plan-list")).not.toContainText("Ünite K");
@@ -125,8 +134,9 @@ test.describe("Hakimiyet Haritası + Kişisel Program", { tag: ["@public"] }, ()
     await expect(page.getByTestId("mm-note")).toContainText("ortalamasıdır");
 
     await expect(page.getByTestId("mm-no-extra")).toBeVisible();
-    // Ek soru kalmasa da her zayıf kazanımda "🔥 Yeni Pekiştirme Testi" (havuz → yoksa üretim + v14).
-    await expect(page.getByTestId("mm-weak-new-test").first()).toHaveText("🔥 Bu Alt Konudan Yeni Pekiştirme Testi Aç");
+    // Ek soru kalmasa da her zayıf kazanımda yeni pekiştirme testi (havuz → yoksa üretim + v14); düğme sade "Çalış".
+    await expect(page.getByTestId("mm-weak-new-test").first()).toHaveText("Çalış");
+    await expect(page.getByTestId("mm-weak-new-test").first()).toHaveAttribute("aria-label", /Yeni Pekiştirme Testi/);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });

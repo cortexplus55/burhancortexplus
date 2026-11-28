@@ -7,9 +7,8 @@ import { requestPrepPrefetch } from "@/lib/learning/lesson-prefetch";
 import { reindexEvictedForPrep } from "@/lib/documents/vector-lifecycle";
 import { embedTexts } from "@/lib/rag/pipeline";
 import { ParitySorShell } from "@/components/parity/sor-shell";
-import { UnitLevelCheck } from "@/components/level-check/unit-level-check";
 import { unitCheckOffer } from "@/lib/level-check/unit-offer";
-import { MasteryMap } from "@/components/level-check/mastery-map";
+import { MasteryAnalysis, PersonalPlanPanel } from "@/components/level-check/mastery-map";
 import { loadMapInputs } from "@/lib/mastery-map/load";
 import { prepNetEstimate } from "@/lib/mastery-map/net-load";
 import { ExamPrepHome, type LearningTrackingView } from "@/components/parity/exam-prep-home";
@@ -790,28 +789,30 @@ export default async function ExamPrepDetailPage({
 
   return (
     <ParitySorShell {...shell} chrome="focus" backHref="/deneme-sinavlari" minimalTop>
-      {camp ? (
-        <div style={{ width: "min(40rem, 100%)", margin: "0 auto", padding: "0 1rem" }}>
-          <CampCard offer={camp} />
-        </div>
-      ) : null}
-      {unitCheck ? (
-        <div style={{ width: "min(40rem, 100%)", margin: "0 auto", padding: "0 1rem" }}>
-          <UnitLevelCheck prepId={prep.id as string} unitId={unitCheck.unitId} unitTitle={unitCheck.unitTitle} />
-        </div>
-      ) : null}
-      {mapUnits?.length ? (
-        <div style={{ width: "min(40rem, 100%)", margin: "0 auto", padding: "0 1rem" }}>
-          <MasteryMap
-            prepId={prep.id as string}
-            units={mapUnits}
-            daysLeft={prep.exam_date ? (examPassed ? 0 : daysUntilExam(prep.exam_date as string)) : null}
-            dailyMinutes={typeof prep.daily_minutes === "number" ? prepDailyMinutes(prep.daily_minutes) : null}
-            net={prepNet ?? undefined}
-          />
-        </div>
-      ) : null}
+      {/* 29 Kasım 2026: ilk ekran hazırlığın başlığı, özeti ve çalışma yolu. Ünite seviye kontrolü, hakimiyet haritası,
+          pekiştirme önerisi ve kişisel program önce yolun üstünde birkaç ekran yer kaplıyordu; kendi sekmelerinde.
+          Kamp teklifi yolun sonunda. */}
       <ExamPrepHome
+        analysis={
+          mapUnits?.length ? (
+            <MasteryAnalysis
+              prepId={prep.id as string}
+              units={mapUnits}
+              net={prepNet ?? undefined}
+              unitCheck={unitCheck ? { unitId: unitCheck.unitId, unitTitle: unitCheck.unitTitle } : null}
+            />
+          ) : null
+        }
+        program={
+          mapUnits?.length ? (
+            <PersonalPlanPanel
+              units={mapUnits}
+              daysLeft={prep.exam_date ? (examPassed ? 0 : daysUntilExam(prep.exam_date as string)) : null}
+              dailyMinutes={typeof prep.daily_minutes === "number" ? prepDailyMinutes(prep.daily_minutes) : null}
+            />
+          ) : null
+        }
+        pathFooter={camp ? <CampCard offer={camp} /> : null}
         prepId={prep.id}
         officialNote={officialPlanNote(prep.learning_preferences) ?? officialSourceNote(readCurriculumRef(prep.learning_preferences))}
         shareTools={{

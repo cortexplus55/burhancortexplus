@@ -3335,3 +3335,23 @@ ilerletilir), `canli-defter-hareket.test.tsx` (hareket azaltma; hareket azaltma 
 (390×844 ve 1280 px: yazım sürerken Gece ve Defter ekran görüntüleri, kalem, ham "$" yok, taşma ve üst üste binme yok, şerit
 düğmeleri 44 px ve telefonda tek satır, kapanış, Defter kâğıt rengi ve mürekkep karşıtlığı, pencere, geri dönülen adım, başlanmış
 ders, hareket azaltma; `/api/` isteği yok; fikstür `/e2e/canli-defter`, `?durum=baslanmis`).
+
+## Hazırlık sayfası sekmeleri (29 Kasım 2026) — ilk ekran yol, analiz ve program kendi sekmesinde
+
+Ürün sahibi: "İlk ekranda yalnız başlık, özet ve çalışma yolu; seviye kontrolü, net getirecek konular, pekiştirme
+önerisi ve kişisel program sekmelere; ham kazanım kodu hiçbir yerde görünmesin". Yalnız görünüm; veritabanı, uç ve
+kural değişmedi. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Hazır müfredat hazırlığında dört sekme: **Çalışma Yolu** (varsayılan), Kişisel Program, Analiz & Pekiştirme, İlerleme; belgeli hazırlıkta (harita verisi yok) eskisi gibi iki. Sekme içinden yola dönüş olayla (`requestPrepView`, `cp:prep-view`); sayfa sekmeyi yeniden çizerken sunucuya gitmez | `prep-view.ts`, `exam-prep-home.tsx` (`analysis`, `program`, `pathFooter`) |
+| Hazırlık sayfası yolun üstüne blok koymaz: Ünite Seviye Kontrolü önerisi analiz sekmesinin başında, kamp teklifi yolun sonunda (`pathFooter`) | `[prepId]/page.tsx` |
+| **Kazanım kodu ekranda yazılmaz** (`withoutOutcomeCode`; "KPSS.GC.TR.1.a" gibi çok parçalı kodlar da): öneri satırı, haritanın kazanım listesi, pekiştirme kutusu, ünite kontrolü sonucu. Kod yalnız `data-code`da | `path-labels.ts`, `mastery-map.tsx`, `reinforce-box.tsx`, `unit-level-check.tsx` |
+| Pekiştirme önerisi: en düşük ustalık önce, ilk **5** satır (`REINFORCE_VISIBLE`), kalanı "Tüm önerileri gör (N)"; satırda tek küçük ikincil "Çalış" düğmesi (etiketi yeni pekiştirme testini adıyla söyler) | `weakSuggestions`, `MasteryAnalysis` |
+| Hiç yanıt yokken boş ünite ızgarası yerine tek kart ve tek "Seviyeyi ölç": ünite kontrolü önerisi varsa onu başlatır (`autoStart`), yoksa Çalışma Yolu sekmesine döner | `MasteryAnalysis` (`analysis-empty`) |
+| Kişisel Program: dört kutulu özet şeridi (toplam plan, senin zamanın, kalan hedef, ünite) + hizalı satırlar; cümle (`plan-totals`) aynen | `PersonalPlanPanel` |
+| Telefonda sabit "Devam et" kartının ölçülen yüksekliği (`--cp-next-h`, ResizeObserver) kadar alt boşluk; son satır kartın altında kalmaz | `prep-home-cx.css` |
+
+Bekçi: `hazirlik-sekmeler.test.tsx`, `mastery-map/*.test.tsx`; e2e `hazirlik-sekmeler.spec.ts` (390×844 ve 1280 px: sekmeler,
+kodsuz metin, 5 satır sınırı, boş durum, alt boşluk, üç sekmenin ekran görüntüsü; fikstür `/e2e/hazirlik-sekmeler`, `?veri=yok`,
+`?kontrol=1`), `hakimiyet.spec.ts`.

@@ -96,7 +96,8 @@ describe("post-PDF wizard order", () => {
     expect(home).toContain("PREP_HOME_COPY.materials");
     // Konular ve kaynaklar ayrı sekme değil: konular İlerleme'de, kaynaklar "⋮" menüsünde.
     expect(home).not.toContain('view === "konular"');
-    expect(home).toContain('useState<"yol" | "ilerleme">');
+    // 29 Kasım 2026: hazır müfredat hazırlığında Kişisel Program ve Analiz & Pekiştirme sekmeleri de var (prep-view.ts).
+    expect(home).toContain('useState<PrepView>("yol")');
     expect(home).toContain("groupNodesByPhase");
     expect(home).not.toContain("Konuyu değiştir");
     expect(home).not.toContain("Planın {topicCount}");

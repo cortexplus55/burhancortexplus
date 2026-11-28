@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LevelCheckRunner, type LevelResult } from "@/components/level-check/level-check-runner";
 import { httpLevelApi, type LevelApi, type LevelStartResponse, type MissingOutcome, type OfferOutcome } from "@/lib/level-check/types";
+import { withoutOutcomeCode } from "@/lib/learning/path-labels";
 import "@/styles/level-check.css";
 
 export const NO_EXTRA_TEXT = "Bu kazanım için ek soru hazır değil";
@@ -18,10 +19,16 @@ export function newTestNotice(status: string, limit?: number): string {
   return "Yeni sorular şu an hazırlanamadı; biraz sonra yeniden dene.";
 }
 
-/** Yeni pekiştirme testi başlığı: kazanım kodu + (varsa) kısaltılmış kazanım metni. */
-export function newTestTitle(code: string, text?: string): string {
-  if (!text) return `Yeni pekiştirme · ${code}`;
-  return `Yeni pekiştirme · ${code} · ${text.length > 90 ? `${text.slice(0, 90)}…` : text}`;
+/** Öğrenciye giden kazanım adı: müfredat kodu görünmez (29 Kasım 2026). */
+function cleanName(text: string | undefined, max = 90): string {
+  const name = withoutOutcomeCode((text ?? "").trim());
+  return name.length > max ? `${name.slice(0, max)}…` : name;
+}
+
+/** Yeni pekiştirme testi başlığı: (varsa) kısaltılmış kazanım metni; kazanım kodu görünmez. */
+export function newTestTitle(_code: string, text?: string): string {
+  const name = cleanName(text);
+  return name ? `Yeni pekiştirme · ${name}` : "Yeni pekiştirme";
 }
 
 /**
@@ -49,6 +56,7 @@ export function ReinforceBox({
 }) {
   const [phase, setPhase] = useState<"loading" | "offer" | "run" | "result" | "empty" | "hidden">(initialCode ? "run" : "loading");
   const [newCode, setNewCode] = useState<string | null>(initialCode ?? null);
+  const [newText, setNewText] = useState<string | undefined>(outcomeText);
   const [notice, setNotice] = useState<string | null>(null);
   const [offer, setOffer] = useState<{ list: OfferOutcome[]; total: number } | null>(null);
 
@@ -98,7 +106,8 @@ export function ReinforceBox({
 
   if (phase === "hidden") return null;
 
-  const openNew = (code: string) => {
+  const openNew = (code: string, text?: string) => {
+    setNewText(text);
     setNotice(null);
     fillRef.current = null;
     setRound(0);
@@ -109,9 +118,9 @@ export function ReinforceBox({
   const missingList = missing.length ? (
     <ul className="lc-results" data-testid="reinforce-missing">
       {missing.map((m) => (
-        <li key={m.code}>
-          <b>{m.code}</b>: {NO_EXTRA_TEXT}.
-          <button type="button" className="lc-cta lc-cta--new" data-testid="reinforce-new" onClick={() => openNew(m.code)}>
+        <li key={m.code} data-code={m.code}>
+          {cleanName(m.text) || "Bu kazanım"}: {NO_EXTRA_TEXT}.
+          <button type="button" className="mm-go" data-testid="reinforce-new" onClick={() => openNew(m.code, m.text)}>
             {NEW_TEST_LABEL}
           </button>
         </li>
@@ -135,8 +144,8 @@ export function ReinforceBox({
           </p>
           <ul className="lc-results" data-testid="reinforce-offer-list">
             {offer.list.map((o) => (
-              <li key={o.code}>
-                <b>{o.code}</b>: {o.count} soru
+              <li key={o.code} data-code={o.code}>
+                {cleanName(o.text) || "Kazanım"}: {o.count} soru
               </li>
             ))}
           </ul>
@@ -152,7 +161,7 @@ export function ReinforceBox({
           api={roundApi}
           key={`${newCode ?? "reinforce"}:${round}`}
           request={newCode ? { mode: "reinforce_new", unit: unitId, prepId, code: newCode } : { mode: "reinforce", unit: unitId, prepId }}
-          title={newCode ? newTestTitle(newCode, newCode === initialCode ? outcomeText : undefined) : "Pekiştirme"}
+          title={newCode ? newTestTitle(newCode, newText) : "Pekiştirme"}
           onStarted={(res) => {
             if (newCode) {
               if (res.status === "ok" && res.more && !fillRef.current) {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MasteryMap, NetCard, NET_TOP_TITLE } from "@/components/level-check/mastery-map";
+import { MasteryMap, NetCard, NET_TOP_TITLE, STUDY_LABEL } from "@/components/level-check/mastery-map";
 import { NEW_TEST_LABEL } from "@/components/level-check/reinforce-box";
 import { estimateGainOnly } from "@/lib/mastery-map/net";
 import type { LevelApi } from "@/lib/level-check/types";
@@ -24,7 +24,9 @@ describe("🔥 Yeni Pekiştirme Testi butonu", () => {
     const api = { start, answer: vi.fn() } as unknown as LevelApi;
     render(<MasteryMap prepId="11111111-1111-1111-1111-111111111111" units={units as never} daysLeft={null} dailyMinutes={null} api={api} />);
     const btns = screen.getAllByTestId("mm-weak-new-test");
-    expect(btns[0].textContent).toBe(NEW_TEST_LABEL);
+    // 29 Kasım 2026: satırda küçük ikincil "Çalış" düğmesi; uzun ad erişilebilir adda.
+    expect(btns[0].textContent).toBe(STUDY_LABEL);
+    expect(btns[0].getAttribute("aria-label")).toContain(NEW_TEST_LABEL);
     fireEvent.click(btns[0]);
     await screen.findByTestId("reinforce-new-notice");
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ mode: "reinforce_new", code: "T.1", unit: "kpss-2026-deep-tarih#1" }));
@@ -74,16 +76,19 @@ describe("buton doğru kazanımı açar (canlı hata: açık ünitede indeks 5 �
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ mode: "reinforce_new", code: "KPSS.DKTR.5.B", unit: "u-osm" }));
     const row = rowBtns[1].closest("li")!;
     expect(row.querySelector('[data-testid="reinforce"]')).not.toBeNull();
-    expect(row.textContent).toContain("Yeni pekiştirme · KPSS.DKTR.5.B · Gerileme dönemi");
+    expect(row.textContent).toContain("Yeni pekiştirme · Gerileme dönemi");
+    // Kazanım kodu öğrenciye görünmez (yalnız data-code özniteliğinde).
+    expect(row.textContent).not.toContain("KPSS.DKTR.5.B");
   });
-  it("Pekiştirme önerisi butonları kendi zayıf kazanım adını görünür etiketler", () => {
+  it("Pekiştirme önerisi satırları kazanımın temiz adını gösterir; kod görünmez", () => {
     render(<MasteryMap prepId="p" units={two as never} daysLeft={null} dailyMinutes={null} api={{ start: vi.fn(async () => new Promise(() => {})) } as never} />);
     const weakBtns = screen.getAllByTestId("mm-weak-new-test");
     for (const b of weakBtns) {
       const li = b.closest("li")!;
       const code = b.getAttribute("data-code")!;
-      expect(li.textContent).toContain(code);
-      expect(b.getAttribute("aria-label")).toContain(code);
+      expect(li.textContent).not.toContain(code);
+      expect(b.getAttribute("aria-label")).not.toContain(code);
+      expect(li.querySelector('[data-testid="mm-weak-outcome-text"]')!.textContent).not.toBe("");
     }
     expect(weakBtns[0].closest("li")!.textContent).toContain("Karahanlı ve Gazneli");
   });

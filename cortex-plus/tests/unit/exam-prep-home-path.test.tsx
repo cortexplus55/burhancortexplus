@@ -135,7 +135,7 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
     const tabs = screen.getAllByRole("tab").filter((tab) =>
       tab.closest("[aria-label=\"Hazırlık görünümü\"]"),
     );
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Çalışma yolu", "İlerleme%0"]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Çalışma Yolu", "İlerleme%0"]);
   });
 
   it("lists source documents under Kaynaklar in the options menu", () => {
@@ -275,7 +275,7 @@ describe("hazırlık sayfası: kıyas ürünü düzeni (17 Ekim 2026)", () => {
     expect(progress.querySelector(".cp-radar-svg")).toBeTruthy();
     expect(progress.querySelector(".cp-forecast-svg")).toBeTruthy();
     expect(container.querySelector(".cp-prep-goal .cp-radar-svg")).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Çalışma yolu" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Çalışma Yolu" }));
     // 30 Ekim 2026 (Paket I #12): pencere açmadan doğrudan deneme kurulumu.
     expect(screen.getByRole("link", { name: /Deneme sınavı oluştur/ }).getAttribute("href")).toMatch(
       /^\/deneme-sinavlari\/[^/]+\/deneme\/kurulum$/,

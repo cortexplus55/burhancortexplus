@@ -43,8 +43,10 @@ describe("hazırlık ana sayfası tazelenir (tam gezinti gerekmez)", () => {
     render(<ReinforceBox prepId="p" unitId="e2e-prog#2" unitTitle="B" api={fakeLevelApi({ guest: false })} onDone={onDone} />);
     // Sunucu sayımı: 2 zayıf kazanımdan yalnız E2E.1'in 2 sorusu var → öneri 1 kazanım, 2 soru (yanlış "toplam 4" yok).
     expect((await screen.findByTestId("reinforce-offer")).textContent).toContain("zorlandığın 1 kazanım için doğrulanmış havuzdan 2 ek soru.");
-    expect(screen.getByTestId("reinforce-offer-list").textContent).toContain("E2E.1: 2 soru");
-    expect(screen.getByTestId("reinforce-offer-list").textContent).not.toContain("E2E.2");
+    // Kazanım kodu görünmez; satır kazanımın adını yazar (29 Kasım 2026).
+    expect(screen.getByTestId("reinforce-offer-list").textContent).toContain(": 2 soru");
+    expect(screen.getByTestId("reinforce-offer-list").textContent).not.toContain("E2E.");
+    expect(screen.getByTestId("reinforce-offer-list").querySelectorAll("li")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Ek soruları çöz" }));
     await answerAll(2, () => false);
     await screen.findByTestId("reinforce-result");
