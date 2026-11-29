@@ -29,8 +29,10 @@ import {
   scoreTopicMastery,
   topicMasteryView,
   weakOrStaleTopicKeys,
+  withStepCoverage,
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
+import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-coverage";
 import { countOpenMisconceptions } from "@/lib/learning/misconception-store";
 
 export const metadata = { title: "Sınav öncesi değerlendirme" };
@@ -92,7 +94,23 @@ export default async function ExamPrepAssessmentPage({
   // Yalnız çözülmemiş yanılgılar (20 Ekim 2026); sütun yoksa hepsi açık sayılır.
   const misconceptionCount = await countOpenMisconceptions(supabase, { prepId });
 
-  const topics: TopicMasterySnapshot[] = ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow);
+  const skipKinds = await pathSkipKinds(service, user.id);
+  // Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk (29 Kasım 2026, P0): kapsam yolun taze düğümlerinden.
+  const stepShares = topicStepShares(
+    topicStepCounts(
+      nodes,
+      (topicRows ?? []).map((row) => ({
+        id: String(row.id ?? ""),
+        label: String(row.label ?? ""),
+        documentTopicNodeId: (row.document_topic_node_id as string | null | undefined) ?? null,
+      })),
+      { skipKinds },
+    ),
+  );
+  const topics: TopicMasterySnapshot[] = withStepCoverage(
+    ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow),
+    stepShares,
+  );
 
   const plannedTopicKeys = (topicRows ?? [])
     .map((t) => String(t.label ?? "").trim())
@@ -131,16 +149,11 @@ export default async function ExamPrepAssessmentPage({
 
   // Sayı okunamadıysa (null) 0 sanılmaz: "Hazırsın" kapalı kalır; yönlendirme için 0.
   const openMisconceptions = misconceptionCount ?? 0;
-  const skipKinds = await pathSkipKinds(service, user.id);
   const indicators = buildLearningIndicators({
     nodes,
     topics,
     plannedTopicKeys,
-    coverageTopics: (topicRows ?? []).map((row) => ({
-      id: String(row.id ?? ""),
-      label: String(row.label ?? ""),
-      documentTopicNodeId: (row.document_topic_node_id as string | null | undefined) ?? null,
-    })),
+    topicStepCoverage: stepShares,
     skipKinds,
     mockScorePct,
     targetScore: typeof prep.target_score === "number" ? prep.target_score : null,

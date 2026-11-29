@@ -8,7 +8,10 @@ import {
   masteryByPlannedTopic,
   masterySnapshotFromRow,
   topicMasteryView,
+  withStepCoverage,
 } from "@/lib/learning/learning-tracking";
+import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-coverage";
+import { pathSkipKindsForView } from "@/lib/billing/node-free-meter";
 import { attemptTopicFields, buildPrepProgressView, solvedQuestions } from "@/lib/learning/prep-progress-view";
 import { loadPrepMockResults } from "@/lib/learning/prep-mock-results";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -81,7 +84,7 @@ async function loadInsights(
   }
   if (!prep?.id) return null;
 
-  const [{ data: nodeRows }, { data: attemptRows }, { data: topicRows }, { data: masteryRows }] = await Promise.all([
+  const [{ data: nodeRows }, { data: attemptRows }, { data: topicRows }, { data: masteryRows }, skipKinds] = await Promise.all([
     supabase
       .from("exam_prep_nodes")
       .select("id, kind, title, status, session_meta")
@@ -102,6 +105,8 @@ async function loadInsights(
       .select(MASTERY_ROW_COLUMNS)
       .eq("user_id", userId)
       .eq("exam_prep_id", prep.id),
+    // Ücretsiz hesapta açılamayan Plus adımı konunun erişilebilir adımı sayılmaz (hazırlık sayfasıyla aynı karar).
+    pathSkipKindsForView(createServiceClient(), userId, supabase),
   ]);
 
   const nodes = (nodeRows ?? []).map((row) => ({
@@ -111,9 +116,21 @@ async function loadInsights(
     status: row.status as "locked" | "ready" | "done",
     sessionMeta:
       row.session_meta && typeof row.session_meta === "object"
-        ? (row.session_meta as { topicTitle?: string; durationMinutes?: number })
+        ? (row.session_meta as { topicTitle?: string; topicId?: string; durationMinutes?: number })
         : null,
   }));
+  // Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk (29 Kasım 2026): hazırlık sayfasıyla aynı taze kapsam.
+  const stepShares = topicStepShares(
+    topicStepCounts(
+      nodes,
+      (topicRows ?? []).map((row) => ({
+        id: String(row.id ?? ""),
+        label: String(row.label ?? ""),
+        documentTopicNodeId: (row.document_topic_node_id as string | null | undefined) ?? null,
+      })),
+      { skipKinds },
+    ),
+  );
 
   const topicLabels = (topicRows ?? [])
     .map((row) => String(row.label ?? "").trim())
@@ -125,7 +142,10 @@ async function loadInsights(
   // Hâkimiyet konuya tek eşleştiriciyle bağlanır (`masteryByPlannedTopic`, 30 Ekim 2026): hazırlık sayfasıyla aynı sayı.
   // "Sağlam / Çalışılacak" ana sayfadaki özette de aynı kaynaktan (29 Ekim 2026).
   const target = typeof prep.target_score === "number" ? prep.target_score : null;
-  const byTopic = masteryByPlannedTopic(topicLabels, measuredRows.map(masterySnapshotFromRow));
+  const byTopic = masteryByPlannedTopic(
+    topicLabels,
+    withStepCoverage(measuredRows.map(masterySnapshotFromRow), stepShares),
+  );
   const topicMastery = topicLabels.map((label) => {
     const snapshot = byTopic.get(label);
     const view = snapshot ? topicMasteryView(snapshot, target) : null;

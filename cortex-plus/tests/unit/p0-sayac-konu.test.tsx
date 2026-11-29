@@ -4,12 +4,25 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildLearningIndicators,
   computeExamReadiness,
+  holdTrackingOnSuccess,
+  MASTERY_FORMULA_VERSION,
+  masterySnapshotFromRow,
+  parsePersistedTracking,
+  toPersistedTracking,
+  topicAccuracyPercent,
+  topicBadge,
   topicMasteryGain,
   topicMasteryPercent,
-  topicStepCoverage,
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
-import { computeTopicPolicy, policyDisplayPct, type PolicyEvidence } from "@/lib/learning/mastery-policy";
+import {
+  computeTopicPolicy,
+  policyDisplayPct,
+  readTopicPolicy,
+  stepCoverage,
+  type PolicyEvidence,
+} from "@/lib/learning/mastery-policy";
+import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-coverage";
 import { pathCompletion } from "@/lib/learning/prep-metrics";
 import { scoreLessonFromAnswers } from "@/lib/learning/lesson-play";
 import { BUILD_STALE_AFTER_WRITING_MS, BUILD_STALE_MS, isStaleBuild } from "@/lib/learning/lesson-build";
@@ -61,56 +74,199 @@ function snapshot(topicKey: string, rows: PolicyEvidence[]): TopicMasterySnapsho
 
 const firstStep = [0, 1, 2].map((minute) => evidence("lesson_check", true, "lesson-1", minute));
 
-describe("P0 · ilerleme yüzdeleri gerçekçi", () => {
-  it("tek dersin 3 sorusu 3/3 doğru: konu hâkimiyeti %100 değil, güven payıyla %30", () => {
-    const topic = snapshot("konu-a", firstStep);
+/** 8 adımlık bir konunun yolu: ders, test, doğru/yanlış, kartlar, soru-cevap, podcast, sözlü, ikinci test. */
+function unitNodes(done: number, topicId = "t-1") {
+  const kinds = ["lesson", "quiz", "true_false", "spaced", "qa", "podcast", "oral", "quiz"];
+  return kinds.map((kind, index) => ({
+    id: `n-${topicId}-${index}`,
+    kind,
+    status: index < done ? "done" : index === done ? "ready" : "locked",
+    sessionMeta: { topicId, topicTitle: "Konu A" },
+  }));
+}
+
+/** Doğruluğu verilmiş politikalı konu (düzeltilmiş yüzde `pct`). */
+function withAccuracy(topic: TopicMasterySnapshot, pct: number): TopicMasterySnapshot {
+  return { ...topic, policy: { ...topic.policy!, pct } };
+}
+
+describe("P0 · Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk", () => {
+  it("8 adımlık konunun 1. adımında 3/3 doğru: hâkimiyet %13 (12,5), %100 ya da %30 değil", () => {
+    const topic = { ...snapshot("Konu A", firstStep), stepCoverage: 1 / 8 };
     expect(topic.policy?.pct).toBe(100);
-    expect(policyDisplayPct(topic.policy!)).toBe(30);
-    expect(topicMasteryPercent(topic)).toBe(30);
+    expect(policyDisplayPct(topic.policy!, 1 / 8)).toBe(13);
+    expect(topicMasteryPercent(topic)).toBe(13);
+    expect(topicAccuracyPercent(topic)).toBe(100);
   });
 
-  it("bitiş kartı: '+%100 kazandın / Konu hâkimiyeti %100' yerine '+%30'", () => {
-    const folded = snapshot("konu-a", firstStep);
-    const gain = topicMasteryGain({ prior: [], folded: [folded], evidenceKeys: ["konu-a"], topicLabel: "konu-a" });
-    expect(gain).toMatchObject({ before: 0, after: 30 });
+  it("konunun bütün adımları bitmeden %100 olmaz; bütün adımlar %100 doğrulukla → 100, %80 doğrulukla → 80", () => {
+    const base = snapshot("Konu A", firstStep);
+    for (let done = 1; done < 8; done += 1) {
+      expect(topicMasteryPercent({ ...base, stepCoverage: done / 8 })).toBeLessThan(100);
+    }
+    expect(topicMasteryPercent({ ...base, stepCoverage: 1 })).toBe(100);
+    expect(topicMasteryPercent({ ...withAccuracy(base, 80), stepCoverage: 1 })).toBe(80);
+    expect(topicMasteryPercent({ ...withAccuracy(base, 80), stepCoverage: 4 / 8 })).toBe(40);
   });
 
-  it("kanıt yeterli olunca (ders + konu testi, ipucusuz ≥4 doğru) yüzde doğruluğun kendisi; Öğrendin kuralı aynen", () => {
-    const rows = [...firstStep, ...[10, 11, 12, 13, 14].map((minute) => evidence("quiz", true, "quiz-1", minute))];
-    expect(topicMasteryPercent(snapshot("konu-a", rows))).toBe(100);
+  it("soru taşımayan adım (okuma, dinleme) kapsamı artırır, doğruluğu değiştirmez", () => {
+    const base = snapshot("Konu A", firstStep);
+    const afterLesson = { ...base, stepCoverage: 1 / 8 };
+    const afterPodcast = { ...base, stepCoverage: 2 / 8 };
+    expect(topicAccuracyPercent(afterPodcast)).toBe(topicAccuracyPercent(afterLesson));
+    expect(topicMasteryPercent(afterLesson)).toBe(13);
+    expect(topicMasteryPercent(afterPodcast)).toBe(25);
   });
 
-  it("hazırlık konunun yol adımlarının biten payıyla: 8 adımlık ünitenin 1. adımı → %13, %99 değil", () => {
-    const topic = snapshot("konu-a", firstStep);
-    const unpaced = computeExamReadiness({ programPct: 6, topics: [topic], plannedTopicKeys: ["konu-a"] });
-    const paced = computeExamReadiness({
-      programPct: 6,
-      topics: [topic],
-      plannedTopicKeys: ["konu-a"],
-      topicStepCoverage: { "konu-a": 1 / 8 },
+  it("ölçülmemiş konu (3 cevaptan az) 0; adımı bilinmeyen eski kayıtta yedek: doğruluk × kanıt payı", () => {
+    expect(topicMasteryPercent({ ...snapshot("Konu A", firstStep.slice(0, 2)), stepCoverage: 1 })).toBe(0);
+    expect(topicMasteryPercent(snapshot("Konu A", firstStep))).toBe(30);
+  });
+
+  it("adım sayısı kararın yanında saklanır (`policy.steps`) ve yolu okumayan ekran da aynı sayıyı gösterir; taze kapsam kayıtlıdan önce gelir", () => {
+    const topic = snapshot("Konu A", firstStep);
+    const stored = readTopicPolicy({ ...topic.policy, steps: { done: 1, total: 8 } });
+    expect(stored?.steps).toEqual({ done: 1, total: 8 });
+    expect(stepCoverage(stored?.steps)).toBe(1 / 8);
+    const row = masterySnapshotFromRow({
+      topic_key: "Konu A",
+      evidence_count: 3,
+      first_attempt_correct: 3,
+      first_attempt_total: 3,
+      independent_correct: 3,
+      independent_total: 3,
+      policy: { ...topic.policy, steps: { done: 1, total: 8 } },
     });
-    expect(unpaced.pct).toBe(30);
-    expect(paced.pct).toBe(13);
+    expect(topicMasteryPercent(row)).toBe(13);
+    expect(topicMasteryPercent({ ...row, stepCoverage: 2 / 8 })).toBe(25);
+    // Bozuk ya da eksik adım kaydı okunmaz.
+    expect(readTopicPolicy({ ...topic.policy, steps: { done: 3, total: 0 } })?.steps).toBeUndefined();
+    expect(readTopicPolicy({ ...topic.policy, steps: { done: 9, total: 8 } })?.steps).toEqual({ done: 8, total: 8 });
   });
 
-  it("düğümler konuya kimlikle ya da adla bağlanır; 'Hazırsın' ve açılamayan Plus adımı sayılmaz", () => {
-    const nodes = [
-      { kind: "lesson", status: "done", sessionMeta: { topicId: "t-1" } },
-      ...Array.from({ length: 6 }, () => ({ kind: "quiz", status: "locked", sessionMeta: { topicTitle: "Konu A" } })),
-      { kind: "podcast", status: "locked", sessionMeta: { topicId: "t-1" } },
-      { kind: "readiness", status: "locked", sessionMeta: null },
-    ];
-    const topics = [{ id: "t-1", label: "Konu A" }];
-    expect(topicStepCoverage(nodes, topics)).toEqual({ "konu a": 1 / 8 });
-    expect(topicStepCoverage(nodes, topics, new Set(["podcast"]))).toEqual({ "konu a": 1 / 7 });
+  it("'Öğrendin' ekrandaki hâkimiyet hedefteyken: kanıtı yeterli ama adımların çoğu bitmemiş konu Gelişiyor", () => {
+    const rows = [...firstStep, ...[10, 11, 12, 13, 14].map((minute) => evidence("quiz", true, "quiz-1", minute))];
+    const topic = snapshot("Konu A", rows);
+    expect(topicBadge({ ...topic, stepCoverage: 2 / 8 }, 70)).toBe("developing");
+    expect(topicBadge({ ...topic, stepCoverage: 6 / 8 }, 70)).toBe("learned");
+    expect(topicBadge({ ...topic, stepCoverage: 1 }, 70)).toBe("learned");
+  });
 
+  it("bitiş kartı: '+%100 kazandın / Konu hâkimiyeti %100' yerine adım payı kadar ('+%13')", () => {
+    const folded = { ...snapshot("Konu A", firstStep), stepCoverage: 1 / 8 };
+    const gain = topicMasteryGain({ prior: [], folded: [folded], evidenceKeys: ["Konu A"], topicLabel: "Konu A" });
+    expect(gain).toMatchObject({ before: 0, after: 13 });
+    const before = { ...snapshot("Konu A", firstStep), stepCoverage: 1 / 8 };
+    const after = { ...snapshot("Konu A", firstStep), stepCoverage: 2 / 8 };
+    expect(
+      topicMasteryGain({ prior: [before], folded: [after], evidenceKeys: ["Konu A"], topicLabel: "Konu A" }),
+    ).toMatchObject({ before: 13, after: 25 });
+  });
+});
+
+describe("P0 · Genel Hazırlık = konu hâkimiyetlerinin ortalaması", () => {
+  const labels = Array.from({ length: 20 }, (_, index) => `Konu ${index + 1}`);
+
+  it("20 konuluk hazırlıkta 1. konu %60, öbür 19 konu %0 → Genel Hazırlık tam %3", () => {
+    const first = { ...withAccuracy(snapshot("Konu 1", firstStep), 60), stepCoverage: 1 };
+    expect(topicMasteryPercent(first)).toBe(60);
+    const readiness = computeExamReadiness({ programPct: 5, topics: [first], plannedTopicKeys: labels });
+    expect(readiness.pct).toBe(3);
+  });
+
+  it("1. konu %100 olunca Genel Hazırlık tam %5", () => {
+    const first = { ...snapshot("Konu 1", firstStep), stepCoverage: 1 };
+    expect(topicMasteryPercent(first)).toBe(100);
+    const readiness = computeExamReadiness({ programPct: 5, topics: [first], plannedTopicKeys: labels });
+    expect(readiness.pct).toBe(5);
+  });
+
+  it("aynı sayılar adım kapsamı haritasıyla da (`topicStepCoverage`) ve gösterge özetinde", () => {
+    const first = withAccuracy(snapshot("Konu 1", firstStep), 60);
+    const readiness = computeExamReadiness({
+      programPct: 5,
+      topics: [first],
+      plannedTopicKeys: labels,
+      topicStepCoverage: { "konu 1": 1 },
+    });
+    expect(readiness.pct).toBe(3);
+  });
+
+  it("tek konulu hazırlık, 8 adımlık ünitenin 1. adımı 3/3 doğru → Genel Hazırlık %13, %99 değil", () => {
+    const nodes = unitNodes(1);
+    const topics = [{ id: "t-1", label: "Konu A" }];
+    const shares = topicStepShares(topicStepCounts(nodes, topics));
+    expect(shares).toEqual({ "konu a": 1 / 8 });
     const indicators = buildLearningIndicators({
       nodes: nodes as never,
       topics: [snapshot("Konu A", firstStep)],
       plannedTopicKeys: ["Konu A"],
-      coverageTopics: topics,
+      topicStepCoverage: shares,
     });
     expect(indicators.examReadiness.pct).toBe(13);
+    expect(indicators.topicMastery.pct).toBe(13);
+  });
+
+  it("eski formülle yazılmış %99 yeni formülün sayısını ezmez; aynı formülde başarılı adım yüzdeyi düşürmez", () => {
+    const indicators = buildLearningIndicators({
+      nodes: unitNodes(1) as never,
+      topics: [snapshot("Konu A", firstStep)],
+      plannedTopicKeys: ["Konu A"],
+      topicStepCoverage: { "konu a": 1 / 8 },
+    });
+    const next = toPersistedTracking(indicators);
+    expect(next.formula).toBe(MASTERY_FORMULA_VERSION);
+    const legacy = { ...next, formula: undefined, examReadinessPct: 99, topicMasteryPct: 100, programProgressPct: 6 };
+    const held = holdTrackingOnSuccess(legacy, next, true);
+    expect(held.examReadinessPct).toBe(13);
+    expect(held.topicMasteryPct).toBe(13);
+    expect(held.programProgressPct).toBe(next.programProgressPct);
+    const sameFormula = holdTrackingOnSuccess({ ...next, examReadinessPct: 20 }, next, true);
+    expect(sameFormula.examReadinessPct).toBe(20);
+    expect(parsePersistedTracking(next)?.formula).toBe(MASTERY_FORMULA_VERSION);
+  });
+});
+
+describe("P0 · konunun erişilebilir adımları", () => {
+  it("düğüm konuya kimlikle (konu ya da belge konu düğümü) ya da adla bağlanır", () => {
+    const nodes = [
+      { kind: "lesson", status: "done", sessionMeta: { topicId: "t-1" } },
+      { kind: "quiz", status: "ready", sessionMeta: { topicId: "doc-1" } },
+      { kind: "true_false", status: "locked", sessionMeta: { topicTitle: "Konu A" } },
+      { kind: "quiz", status: "locked", sessionMeta: { topicTitle: "Başka konu" } },
+      { kind: "quiz", status: "locked", sessionMeta: null },
+    ];
+    const topics = [{ id: "t-1", label: "Konu A", documentTopicNodeId: "doc-1" }];
+    expect(topicStepCounts(nodes, topics)).toEqual({ "konu a": { done: 1, total: 3 } });
+  });
+
+  it("hazırlık geneli final adımları, tarihli tekrar/ara kontrol ve 'Hazırsın' konunun adımı değildir", () => {
+    const meta = { topicId: "t-1" };
+    const nodes = [
+      ...unitNodes(2),
+      { kind: "written_exam", status: "locked", sessionMeta: meta },
+      { kind: "final_check", status: "locked", sessionMeta: meta },
+      { kind: "readiness", status: "locked", sessionMeta: meta },
+      { kind: "spaced", status: "locked", sessionMeta: { ...meta, longReview: 21 } },
+      { kind: "focused", status: "locked", sessionMeta: { ...meta, checkpoint: "2026-12-10" } },
+      // Uyarlamalı odaklı pratik konunun kendi adımıdır.
+      { kind: "focused", status: "locked", sessionMeta: { ...meta, adaptive: "low" } },
+    ];
+    expect(topicStepCounts(nodes, [{ id: "t-1", label: "Konu A" }])).toEqual({ "konu a": { done: 2, total: 9 } });
+  });
+
+  it("ücretsiz hesapta açılamayan Plus adımı (bitmemişse) erişilebilir adım sayılmaz; bitmişse sayılır", () => {
+    const topics = [{ id: "t-1", label: "Konu A" }];
+    const skip = new Set(["podcast", "oral"]);
+    expect(topicStepCounts(unitNodes(1), topics, { skipKinds: skip })).toEqual({ "konu a": { done: 1, total: 6 } });
+    expect(topicStepCounts(unitNodes(7), topics, { skipKinds: skip })).toEqual({ "konu a": { done: 7, total: 8 } });
+  });
+
+  it("'önce' sayısı az önce biten adım bitmemiş sayılarak hesaplanır (kazanç kartının farkı)", () => {
+    const nodes = unitNodes(2);
+    const topics = [{ id: "t-1", label: "Konu A" }];
+    expect(topicStepCounts(nodes, topics, { undoneNodeId: "n-t-1-1" })).toEqual({ "konu a": { done: 1, total: 8 } });
+    expect(topicStepCounts(nodes, topics)).toEqual({ "konu a": { done: 2, total: 8 } });
   });
 
   it("Tamamlama: açılamayan Plus adımı (bitmemişse) paydaya girmez; 'Hazırsın' hiç girmez", () => {

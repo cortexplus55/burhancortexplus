@@ -43,6 +43,7 @@ import {
   buildLearningIndicators,
   MASTERY_ROW_COLUMNS,
   masterySnapshotFromRow,
+  withStepCoverage,
   freePathUnblockIds,
   masteryByPlannedTopic,
   preferNextNodeForTracking,
@@ -50,6 +51,7 @@ import {
   weakOrStaleTopicKeys,
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
+import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-coverage";
 import { countOpenMisconceptions, withOpenMisconceptions } from "@/lib/learning/misconception-store";
 import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { examTimeFromPreferences } from "@/lib/learning/exam-time";
@@ -443,7 +445,18 @@ export default async function ExamPrepDetailPage({
     openMisconceptions = openCount ?? 0;
     openMisconceptionsKnown = openCount != null;
 
-    masterySnapshots = ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow);
+    // Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk (29 Kasım 2026, P0): kapsam yolun taze düğümlerinden.
+    const stepShares = topicStepShares(
+      topicStepCounts(
+        nodes,
+        prepTopics.map((topic) => ({ id: topic.id, label: topic.label, documentTopicNodeId: topic.documentTopicNodeId ?? null })),
+        { skipKinds },
+      ),
+    );
+    masterySnapshots = withStepCoverage(
+      ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow),
+      stepShares,
+    );
     const topics = masterySnapshots;
 
     // Planlanan konular konu listesinden (ayrı exam_prep_topics okuması yok).
@@ -465,12 +478,8 @@ export default async function ExamPrepDetailPage({
       nodes,
       topics,
       plannedTopicKeys,
-      // Hazırlık konunun yol adımlarının biten payıyla (29 Kasım 2026, P0): tek adım %99'a sıçratmaz.
-      coverageTopics: prepTopics.map((topic) => ({
-        id: topic.id,
-        label: topic.label,
-        documentTopicNodeId: topic.documentTopicNodeId ?? null,
-      })),
+      // Genel Hazırlık = konu hâkimiyetlerinin ortalaması (29 Kasım 2026, P0): tek adım %99'a sıçratmaz.
+      topicStepCoverage: stepShares,
       skipKinds,
       mockScorePct,
       targetScore: typeof prep.target_score === "number" ? prep.target_score : null,

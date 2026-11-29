@@ -8,10 +8,18 @@
  *   hamYüzde = round(Σ doğruEA / Σ toplamEA × 100)
  *   düzeltilmişYüzde = max(0, hamYüzde − sonYanlışSayısı × 8)
  *
+ * Ekrandaki konu yüzdesi (29 Kasım 2026, ürün sahibinin iki katmanlı formülü):
+ *   Konu Hâkimiyeti = (konuda biten adım / konudaki erişilebilir adım) × düzeltilmişYüzde
+ *   Genel Hazırlık  = konu hâkimiyetlerinin toplamı / konu sayısı (çalışılmamış ve ölçülmemiş konu 0)
+ * 8 adımlık konunun 1. adımında 3/3 doğru %13'tür; bütün adımlar yüksek doğrulukla bitmeden %100 olmaz. Soru taşımayan
+ * adım (okuma, dinleme) kapsamı artırır, doğruluğu değiştirmez. Adım sayıları konunun kendi yol adımlarıdır
+ * (`topic-step-coverage.ts`) ve her bitişte kararın yanına yazılır (`steps`). Adımı bilinmeyen konuda (yolu
+ * olmayan eski kayıt) yedek: düzeltilmişYüzde × kanıt payı (`policyConfidence`).
+ *
  * Rozet: Öğrendin (zümrüt) / Gelişiyor (kobalt) / Zayıf (mercan) / Ölçülmedi (gri).
  *   Ölçüldü: en az 3 kanıt (MASTERY_EVIDENCE_FLOOR).
  *   Öğrendin: ölçüldü + en az 1 nesnel kaynak + ipucusuz en az 4 doğru + en az 2 ayrı değerlendirme adımı (takvim günü
- *   şartı yok) + düzeltilmiş yüzde hedefte (yoksa 70). Kartlar tek başına Öğrendin açamaz.
+ *   şartı yok) + konu hâkimiyeti (ekrandaki yüzde) hedefte (yoksa 70). Kartlar tek başına Öğrendin açamaz.
  *   Gelişiyor: ölçüldü, Öğrendin değil, düzeltilmiş yüzde ≥ 55. Altı Zayıf.
  *
  * Öğrenciye kod adı (kaynak türü, iç sinyal adı) gösterilmez: ekran yalnız rozet, yüzde ve sabit metinleri okur.
@@ -83,7 +91,7 @@ export type GuidanceSignal = "illusion_of_competence" | "fragile_mastery";
 /** Kayıtlı politika kararı (`exam_prep_topic_mastery.policy`). Rozet okurken hedefle yeniden değerlendirilir. */
 export type TopicPolicy = {
   version: 1;
-  /** Düzeltilmiş doğruluk yüzdesi. Ekrandaki sayı bunun güven payıyla çarpımı (`policyDisplayPct`). */
+  /** Düzeltilmiş (ipucusuz) doğruluk yüzdesi. Ekrandaki sayı bunun adım kapsamıyla çarpımı (`policyDisplayPct`). */
   pct: number;
   rawPct: number;
   measured: boolean;
@@ -95,14 +103,36 @@ export type TopicPolicy = {
   hintAssisted: number;
   cards: { knew: number; hard: number; miss: number };
   guidance: GuidanceSignal | null;
+  /** Konunun kendi yol adımları (son adım bitişinde yazılır); yoksa adım bilinmiyor. */
+  steps?: TopicSteps | null;
 };
 
 /**
- * Güven payı (29 Kasım 2026, P0): ekrandaki konu yüzdesi, konu en az bu kadar bağımsız cevapla ölçülene kadar cevap
- * sayısıyla orantılı büyür. Canlı denemede tek dersin 3 sorusu 3/3 doğru gelince "+%100 kazandın · Konu hâkimiyeti
- * %100" yazıyor, tek konulu hazırlık %0'dan %99'a sıçrıyordu: 3 cevap konunun tamamına dair hüküm değildir. Doğruluk
- * (`pct`) kayıtta aynen durur; "Gelişiyor / Zayıf" ayrımı ona bakar, "Öğrendin" ve yüzde güvenle çarpılmış sayıya.
- * 10 cevap ≈ bir dersin soruları + bir konu testi.
+ * Konu hâkimiyeti (29 Kasım 2026, P0; ürün sahibinin formülü):
+ *
+ *   Konu Hâkimiyeti = (konuda biten adım / konudaki erişilebilir adım) × (konudaki ipucusuz doğruluk)
+ *
+ * Canlı denemede tek dersin 3 sorusu 3/3 doğru gelince "+%100 kazandın · Konu hâkimiyeti %100" yazıyor, tek konulu
+ * hazırlık %0'dan %99'a sıçrıyordu. 8 adımlık konunun 1. adımında 3/3 doğru artık %13'tür (1/8 × %100); konu, bütün
+ * adımları yüksek doğrulukla bitmeden %100 olmaz. Soru taşımayan adım (dinleme, okuma) kapsamı büyütür, doğruluğa
+ * dokunmaz. Doğruluk (`pct`) kayıtta aynen durur: "Gelişiyor / Zayıf" ayrımı ona, yüzde ve "Öğrendin" çarpıma bakar.
+ *
+ * Adım sayıları konunun kendi yol adımlarıdır (`topic-step-coverage.ts`: ünite kartındaki "N adım"; sınav finali,
+ * aralıklı tekrar, "Hazırsın" ve ücretsiz hesapta açılamayan Plus adımı sayılmaz). Her adım bitişinde kayda yazılır
+ * (`steps`); yolu okuyan sayfalar taze sayıyı verir.
+ */
+export type TopicSteps = { done: number; total: number };
+
+/** 0–1 adım kapsamı; adımı bilinmeyen konuda null. */
+export function stepCoverage(steps: TopicSteps | null | undefined): number | null {
+  if (!steps || !(steps.total > 0)) return null;
+  return Math.max(0, Math.min(1, steps.done / steps.total));
+}
+
+/**
+ * Adımı bilinmeyen konunun yedeği (yolu olmayan hazırlık, plan dışı konu, adım sayısı henüz yazılmamış eski kayıt):
+ * doğruluk, konu bu kadar ipucusuz cevapla ölçülene kadar cevap sayısıyla orantılı sayılır. Adımı bilinen konuda
+ * kullanılmaz.
  */
 export const MASTERY_FULL_EVIDENCE = 10;
 
@@ -113,7 +143,7 @@ type ConfidenceFields = Pick<
 
 /**
  * Kanıt yeterli mi: "Öğrendin"in kanıt şartları (en az bir nesnel kaynak, ipucusuz en az 4 doğru, en az 2 ayrı
- * değerlendirme adımı; Faz 4 kararı). Yeterliyse yüzde doğruluğun kendisidir.
+ * değerlendirme adımı; Faz 4 kararı).
  */
 export function evidenceSufficient(policy: Partial<ConfidenceFields>): boolean {
   return (
@@ -123,18 +153,25 @@ export function evidenceSufficient(policy: Partial<ConfidenceFields>): boolean {
   );
 }
 
-/** 0–1: konunun yüzdesine ne kadar güvenildiği (ipuçlu cevaplar sayılmaz; kayıtlı politikadan, yeniden hesap yok). */
+/** Yedek güven payı (yalnız adımı bilinmeyen konuda): kanıt yeterliyse 1, değilse ipucusuz cevap / 10. */
 export function policyConfidence(policy: Pick<TopicPolicy, "evidenceCount" | "hintAssisted"> & Partial<ConfidenceFields>): number {
   if (evidenceSufficient(policy)) return 1;
   const independent = Math.max(0, policy.evidenceCount - Math.max(0, policy.hintAssisted ?? 0));
   return Math.min(1, independent / MASTERY_FULL_EVIDENCE);
 }
 
-/** Ekrandaki konu yüzdesi: doğruluk × güven payı (bütün ekranlar `topicMasteryPercent` ile bunu okur). */
+/**
+ * Ekrandaki konu yüzdesi (bütün ekranlar `topicMasteryPercent` ile bunu okur): adım kapsamı × doğruluk; adımı
+ * bilinmeyen konuda doğruluk × yedek güven payı. `coverage` verilirse (yolu okuyan sayfanın taze sayısı) kayıttaki
+ * adım sayısının yerine geçer.
+ */
 export function policyDisplayPct(
-  policy: Pick<TopicPolicy, "pct" | "evidenceCount" | "hintAssisted"> & Partial<ConfidenceFields>,
+  policy: Pick<TopicPolicy, "pct" | "evidenceCount" | "hintAssisted"> & Partial<ConfidenceFields> & { steps?: TopicSteps | null },
+  coverage?: number | null,
 ): number {
-  return Math.max(0, Math.min(100, Math.round(policy.pct * policyConfidence(policy))));
+  const share = coverage ?? stepCoverage(policy.steps);
+  const factor = share == null ? policyConfidence(policy) : Math.max(0, Math.min(1, share));
+  return Math.max(0, Math.min(100, Math.round(policy.pct * factor)));
 }
 
 export function evidenceDecay(ageDays: number): number {
@@ -235,10 +272,14 @@ function finiteTarget(target: number | null | undefined): number {
 }
 
 /** Rozet: kayıtlı sayılar + bugünkü hedef (hedef değişirse rozet de değişir). */
-export function policyBadge(policy: TopicPolicy | null | undefined, target: number | null | undefined): MasteryBadge {
+export function policyBadge(
+  policy: TopicPolicy | null | undefined,
+  target: number | null | undefined,
+  coverage?: number | null,
+): MasteryBadge {
   if (!policy || !policy.measured) return "unmeasured";
-  // Faz 4 kuralı aynen: kanıt yeterliyse (`evidenceSufficient`) ekrandaki yüzde doğruluğun kendisidir, rozetle çelişmez.
-  const learned = evidenceSufficient(policy) && policy.pct >= finiteTarget(target);
+  // Faz 4 kanıt şartları aynen; hedefe ekrandaki yüzde (adım kapsamı × doğruluk) bakar: rozet sayıyla çelişmez.
+  const learned = evidenceSufficient(policy) && policyDisplayPct(policy, coverage) >= finiteTarget(target);
   if (learned) return "learned";
   // Gelişiyor / Zayıf doğruluğa bakar: az cevapla hepsi doğru olan öğrenci "Zayıf" görmez.
   return policy.pct >= DEVELOPING_MIN_SCORE ? "developing" : "weak";
@@ -284,6 +325,11 @@ export function readTopicPolicy(value: unknown): TopicPolicy | null {
   };
   const cards = (row.cards && typeof row.cards === "object" ? row.cards : {}) as Record<string, unknown>;
   const guidance = row.guidance === "illusion_of_competence" || row.guidance === "fragile_mastery" ? row.guidance : null;
+  const rawSteps = (row.steps && typeof row.steps === "object" ? row.steps : null) as Record<string, unknown> | null;
+  const stepsTotal = rawSteps ? Math.floor(Number(rawSteps.total)) : 0;
+  const stepsDone = rawSteps ? Math.floor(Number(rawSteps.done)) : 0;
+  const steps: TopicSteps | null =
+    stepsTotal > 0 && Number.isFinite(stepsDone) ? { done: Math.max(0, Math.min(stepsTotal, stepsDone)), total: stepsTotal } : null;
   return {
     version: 1,
     pct: Math.max(0, Math.min(100, Math.round(num("pct")))),
@@ -297,5 +343,6 @@ export function readTopicPolicy(value: unknown): TopicPolicy | null {
     hintAssisted: num("hintAssisted"),
     cards: { knew: Number(cards.knew) || 0, hard: Number(cards.hard) || 0, miss: Number(cards.miss) || 0 },
     guidance,
+    ...(steps ? { steps } : {}),
   };
 }
