@@ -264,8 +264,9 @@ const snapshot = (over: Partial<TopicMasterySnapshot>): TopicMasterySnapshot => 
 describe("Paket C · dört ekranda tek sayı", () => {
   it("yüzde, durum ve çözülen sayı tek fonksiyondan; Hazırsın ekranı aynı durumu verir", () => {
     // Faz 4: "Öğrendin" en az 4 ipucusuz doğru ister (`mastery-policy.ts`); 3 doğruyla %75 "Gelişiyor".
+    // 29 Kasım 2026 güven payı: kanıt yetersizken doğruluk (%75) 4/10 ile çarpılır → %30; rozet doğruluktan.
     const developing = topicMasteryView(snapshot({}), 70);
-    expect(developing).toEqual({ percent: 75, state: "needs_work", badge: "developing", tone: "cobalt", label: "Gelişiyor", text: "%75", solved: 4 });
+    expect(developing).toEqual({ percent: 30, state: "needs_work", badge: "developing", tone: "cobalt", label: "Gelişiyor", text: "%30", solved: 4 });
     const strong = snapshot({ evidenceCount: 5, firstAttemptCorrect: 4, firstAttemptTotal: 5, independentCorrect: 4, independentTotal: 5 });
     const view = topicMasteryView(strong, 70);
     expect(view).toEqual({ percent: 80, state: "ready", badge: "learned", tone: "emerald", label: "Öğrendin", text: "%80", solved: 5 });

@@ -105,7 +105,9 @@ async function expectAboveBottomChrome(page: Page, box: { y: number; height: num
   const tops = await page.evaluate(() =>
     [".cp-sor-bottomnav", ".cp-prep-layout .cp-path-next"]
       .map((selector) => document.querySelector<HTMLElement>(selector))
+      // Yalnız ekrana sabit parçalar (29 Kasım 2026'dan beri "Devam et" kartı akışta, yolun başında).
       .filter((element): element is HTMLElement => Boolean(element && element.getBoundingClientRect().height > 0))
+      .filter((element) => ["fixed", "sticky"].includes(getComputedStyle(element).position))
       .map((element) => element.getBoundingClientRect().top),
   );
   expect(tops.length).toBeGreaterThan(0);

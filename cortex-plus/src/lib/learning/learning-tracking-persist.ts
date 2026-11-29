@@ -21,6 +21,7 @@ import {
   toPersistedTracking,
   topicMasteryGain,
   weakOrStaleTopicKeys,
+  withStepCoverage,
   type TopicGain,
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
@@ -29,6 +30,7 @@ import {
   resolveMisconceptionsAfterEvidence,
 } from "@/lib/learning/misconception-store";
 import { createTopicIndex } from "@/lib/learning/topic-identity";
+import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-coverage";
 import { computeTopicPolicy, type PolicyEvidence, type TopicPolicy } from "@/lib/learning/mastery-policy";
 
 /** Bir hazırlığın politika için okunan kanıt tavanı (en yeni satırlar). */
@@ -124,7 +126,7 @@ export async function recordLearningTrackingAfterComplete(
 
   const { data: topicRows } = await service
     .from("exam_prep_topics")
-    .select("id, label")
+    .select("id, label, document_topic_node_id")
     .eq("exam_prep_id", input.prepId);
 
   const plannedTopicKeys = (topicRows ?? [])
@@ -208,7 +210,48 @@ export async function recordLearningTrackingAfterComplete(
     .eq("user_id", input.userId)
     .eq("exam_prep_id", input.prepId);
 
-  const prior: TopicMasterySnapshot[] = ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow);
+  const { data: nodeRows } = await service
+    .from("exam_prep_nodes")
+    .select("id, kind, status, sort_order, session_meta")
+    .eq("exam_prep_id", input.prepId)
+    .order("sort_order");
+
+  const nodes = (nodeRows ?? []).map((row) => ({
+    id: row.id as string,
+    kind: row.kind as PlanNodeKind,
+    status: row.status as NodeStatus,
+    sortOrder: row.sort_order as number,
+    sessionMeta:
+      row.session_meta && typeof row.session_meta === "object"
+        ? (row.session_meta as { topicTitle?: string; topicId?: string })
+        : null,
+  }));
+
+  // Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk (29 Kasım 2026, P0). Adım sayıları konunun kendi yol
+  // adımları; "önce" az önce biten adım bitmemiş sayılarak hesaplanır ("+%X kazandın" kartının farkı).
+  const coverageTopics = (topicRows ?? []).map((row) => ({
+    id: String(row.id ?? ""),
+    label: String(row.label ?? ""),
+    documentTopicNodeId: (row.document_topic_node_id as string | null | undefined) ?? null,
+  }));
+  const stepsAfter = topicStepCounts(nodes, coverageTopics, { skipKinds: input.skipKinds });
+  const stepsBefore =
+    input.nodeId && isFirstAttempt
+      ? topicStepCounts(nodes, coverageTopics, { skipKinds: input.skipKinds, undoneNodeId: input.nodeId })
+      : stepsAfter;
+  const sharesAfter = topicStepShares(stepsAfter);
+  /** Kayda adım sayısını ve taze kapsamı yazar; yüzde ve seviye yeni kapsamla yeniden hesaplanır. */
+  const withSteps = (topic: TopicMasterySnapshot): TopicMasterySnapshot => {
+    const key = normalizeTopicKey(topic.topicKey);
+    const steps = stepsAfter[key];
+    const policy = topic.policy && steps ? { ...topic.policy, steps } : topic.policy;
+    return scoreTopicMastery({ ...topic, policy, stepCoverage: sharesAfter[key] ?? null });
+  };
+
+  const prior: TopicMasterySnapshot[] = withStepCoverage(
+    ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow),
+    topicStepShares(stepsBefore),
+  );
   // Faz 4: konu başına akıllı kavrama kararı — bu bitişin kanıtı dahil bütün kanıttan.
   const policies = await loadTopicPolicies(service, { userId: input.userId, prepId: input.prepId, canonicalKey });
 
@@ -240,7 +283,7 @@ export async function recordLearningTrackingAfterComplete(
     }
     return out;
   };
-  const folded = holdMasteryOnSuccess(prior, withPolicy(foldTopicMastery(evidence, prior)), succeeded);
+  const folded = holdMasteryOnSuccess(prior, withPolicy(foldTopicMastery(evidence, prior)).map(withSteps), succeeded);
   // "+%X kazandın" kartı (19 Ekim 2026): bu etkinliğin kanıtıyla değişen konunun güveni.
   // Zayıf konuya yönelen hazırlık geneli düğümde (20 Ekim 2026) kartın adı sorulan konu.
   const tested = (input.payload as { testedTopic?: unknown } | null)?.testedTopic;
@@ -288,23 +331,6 @@ export async function recordLearningTrackingAfterComplete(
     }
   }
 
-  const { data: nodeRows } = await service
-    .from("exam_prep_nodes")
-    .select("id, kind, status, sort_order, session_meta")
-    .eq("exam_prep_id", input.prepId)
-    .order("sort_order");
-
-  const nodes = (nodeRows ?? []).map((row) => ({
-    id: row.id as string,
-    kind: row.kind as PlanNodeKind,
-    status: row.status as NodeStatus,
-    sortOrder: row.sort_order as number,
-    sessionMeta:
-      row.session_meta && typeof row.session_meta === "object"
-        ? (row.session_meta as { topicTitle?: string })
-        : null,
-  }));
-
   // Yalnız açık (çözülmemiş) yanılgılar; sütun yoksa hepsi açık sayılır.
   const misconceptionCount = await countOpenMisconceptions(service, {
     userId: input.userId,
@@ -333,6 +359,8 @@ export async function recordLearningTrackingAfterComplete(
     nodes,
     topics: folded,
     plannedTopicKeys,
+    topicStepCoverage: sharesAfter,
+    skipKinds: input.skipKinds,
     mockScorePct,
     targetScore: input.targetScore,
     openMisconceptions: misconceptionCount ?? 0,
@@ -443,8 +471,10 @@ export async function refreshTopicPolicies(
     }),
   );
   const now = (input.now ?? new Date()).toISOString();
-  const rows = [...policies].map(([key, policy]) => {
+  const rows = [...policies].map(([key, fresh]) => {
     const prior = byKey.get(key);
+    // Konunun adım sayısı (son adım bitişinde yazıldı) kararla birlikte kalır: tekrar cevabı yolu değiştirmez.
+    const policy = prior?.policy?.steps ? { ...fresh, steps: prior.policy.steps } : fresh;
     const scored = scoreTopicMastery({
       topicKey: prior?.topicKey ?? key,
       measured: prior?.measured ?? false,

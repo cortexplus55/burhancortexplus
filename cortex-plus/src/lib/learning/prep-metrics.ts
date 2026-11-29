@@ -47,9 +47,18 @@ function counted(node: StepLike): boolean {
   return !node.kind || !COMPLETION_EXCLUDED_KINDS.has(node.kind as PlanNodeKind);
 }
 
-/** Tamamlama: biten adım / yolun adımları. */
-export function pathCompletion(nodes: readonly StepLike[]): { done: number; total: number; pct: number } {
-  const steps = nodes.filter(counted);
+/**
+ * Tamamlama: biten adım / yolun adımları. `skipKinds` (ücretsiz hesapta Plus adımları, `pathSkipKinds`) bitmemişse
+ * paydaya girmez (29 Kasım 2026): öğrencinin açamadığı adım yüzdeyi hiç %100'e ulaştırmıyordu. Ekran "N / M adım"
+ * yazar; payda yolun bütün bölümleri (ünite, aralıklı tekrar, sınav finali), yalnız açık bölüm değil.
+ */
+export function pathCompletion(
+  nodes: readonly StepLike[],
+  skipKinds?: ReadonlySet<string>,
+): { done: number; total: number; pct: number } {
+  const steps = nodes.filter(
+    (node) => counted(node) && (node.status === "done" || !skipKinds?.has(String(node.kind ?? ""))),
+  );
   const done = steps.filter((node) => node.status === "done").length;
   const total = steps.length;
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };

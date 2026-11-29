@@ -485,21 +485,28 @@ export function scoreLessonFromAnswers(
 
   const rawAnswers = answers.lessonAnswers;
   if (rawAnswers && typeof rawAnswers === "object" && !Array.isArray(rawAnswers)) {
+    // Yalnız cevaplanan sorular sayılır (29 Kasım 2026, P0). Öğrenci gördüğü her soruyu cevaplamadan ilerleyemez;
+    // cevapsız soru hiç gösterilmemiştir ("Okuduklarımla bitir", ya da yazım uzayınca istemcide kesilen dersin
+    // sonradan kayda eklenen ekranları). Önce paydaya ve "ilk denemede yanlış"a giriyordu: 3/3 doğru cevaplanan
+    // derste "DOĞRU CEVAPLAR 3/6 · %50 · 3 soru ilk denemede yanlıştı" yazıyordu.
     let score = 0;
+    let answered = 0;
     for (const index of checked) {
       const check = asCheck(sections[index]?.check);
       if (!check) continue;
       const entry = (rawAnswers as Record<string, LessonCheckAnswer>)[String(index)] ??
         (rawAnswers as Record<string, LessonCheckAnswer>)[index as unknown as string];
       if (!entry) continue;
+      answered += 1;
       const graded = gradeSectionCheck(check, entry);
       if (graded.correct || graded.half) score += graded.half ? 0.5 : 1;
     }
-    const missed = checked.length - Math.floor(score);
+    // Hiç soru gösterilmeden biten ders soru içermeyen ders gibi: ölçüm yok.
+    if (!answered) return { score: 1, total: 1, retried: 0 };
     return {
       score: Math.round(score),
-      total: checked.length,
-      retried: Math.max(0, missed),
+      total: answered,
+      retried: Math.max(0, answered - Math.floor(score)),
     };
   }
 

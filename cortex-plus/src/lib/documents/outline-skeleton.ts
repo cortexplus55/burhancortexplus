@@ -326,12 +326,61 @@ function classifyLine(raw: string, slideTitle: boolean): LineHeading | null {
  * İçindekiler satırı gövdede bir başlıkla eşleşirse ("toc" kaynağı) başlık güçlenir; eşleşmeyen satır
  * iskelete girmez (sayfasını kod uydurmaz).
  */
+const ROMAN_VALUE: Record<string, number> = { i: 1, v: 5, x: 10 };
+
+function romanToNumber(text: string): number | null {
+  const chars = text.toLowerCase().replace(/ı/g, "i").split("");
+  if (!chars.length || chars.some((char) => !(char in ROMAN_VALUE))) return null;
+  let total = 0;
+  chars.forEach((char, index) => {
+    const value = ROMAN_VALUE[char]!;
+    const next = ROMAN_VALUE[chars[index + 1] ?? ""] ?? 0;
+    total += value < next ? -value : value;
+  });
+  return total > 0 && total < 40 ? total : null;
+}
+
+/** "Bölüm 2: Hücre", "ÜNİTE III – Kalıtım", "Chapter 4. Cells" (ad ayraçtan sonra). Biçim sözcükleri, ders terimi değil. */
+/** Türkçe küçük harfe çevrilmiş satırda aranır ("ÜNİTE" büyük İ yüzünden `i` bayrağıyla eşleşmiyor); ad özgün satırdan. */
+const SECTION_WORD_LINE =
+  /^(?:bölüm|bolum|ünite|unite|kısım|kisim|konu|chapter|section|unit|part)\s+(\d{1,2}|[ıivx]{1,4})\s*[:.)\-–—]\s*(?=\S.{1,110}$)/u;
+/** "1.Hücre zarı" (numaradan sonra boşluk yok, ardından büyük harf). */
+const TIGHT_NUMBER_LINE = /^(\d{1,2})\.(\p{Lu}\p{Ll}.{0,110})$/u;
+
+/**
+ * Bölüm başlığı satırlarını iskeletin okuduğu numaralı biçime çevirir (29 Kasım 2026, P0): "Bölüm 2: Hücre" ve
+ * "1.Hücre" başlık sayılmıyordu; 5 bölümlü ders notu tek konuya iniyordu. Yalnız satırın tamamı bir başlıksa; adın ilk
+ * harfi büyütülür. Gövde metnine dokunulmaz.
+ */
+export function normalizeSectionHeadings(text: string): string {
+  return text
+    .split("\n")
+    .map((raw) => {
+      const line = raw.trim();
+      const lower = line.toLocaleLowerCase("tr");
+      const word = lower.length === line.length ? SECTION_WORD_LINE.exec(lower) : null;
+      if (word) {
+        const number = /^\d+$/.test(word[1]!) ? Number(word[1]) : romanToNumber(word[1]!);
+        const rest = line.slice(word[0].length).trim();
+        const name = rest.replace(/:\s*$/u, "").trim();
+        // Noktayla biten satır başlık değil cümledir ("Bölüm 2: … burada biter.").
+        if (number && name && !/[.?!]$/u.test(rest)) {
+          return `${number}. ${name.charAt(0).toLocaleUpperCase("tr")}${name.slice(1)}`;
+        }
+      }
+      const tight = TIGHT_NUMBER_LINE.exec(line);
+      if (tight && !/[.?!]$/u.test(tight[2]!)) return `${tight[1]}. ${tight[2]}`;
+      return raw;
+    })
+    .join("\n");
+}
+
 export function buildDocumentSkeleton(files: SkeletonFile[]): DocumentSkeleton {
   const headings: SkeletonHeading[] = [];
   files.forEach((file, position) => {
     const fileIndex = file.fileIndex ?? position;
     const pages = [...file.pages]
-      .map((page) => ({ ...page, text: decodeGlyphIdText(page.text ?? "") }))
+      .map((page) => ({ ...page, text: normalizeSectionHeadings(decodeGlyphIdText(page.text ?? "")) }))
       .sort((a, b) => a.pageNumber - b.pageNumber);
     const body = pages.filter((page) => !isTocPage(page) && (page.text ?? "").trim());
     if (!body.length) return;
@@ -530,6 +579,19 @@ export function headingNamedIn(heading: string, titles: Iterable<string>): boole
 }
 
 /**
+ * Başlık ile konu adının ortak kelime payı (0–1, iki yönün büyüğü). Aynı sayfadaki iki konudan hangisinin bölümün
+ * sahibi olduğuna karar verir (29 Kasım 2026, P0): "Osmanlı Kuruluş Dönemi" başlığı "Osmanlı Yükselme Dönemi"ne de %60
+ * uyuyor diye kuruluş konusu kopya sayılıp düşüyordu; şimdi başlığa daha iyi uyan konu sahibidir.
+ */
+export function headingMatchScore(heading: string, topicTitle: string): number {
+  const a = matchWords(heading);
+  const b = matchWords(topicTitle);
+  if (!a.length || !b.length) return 0;
+  const share = (from: string[], to: string[]) => from.filter((word) => to.some((item) => sameWordStem(word, item))).length / from.length;
+  return Math.max(share(a, b), share(b, a));
+}
+
+/**
  * Konu adı bu bölümü anıyor mu. Başlık satırında `headingNamedIn`; numaralı madde bölümünde ("2. <konu> … cümlesi.")
  * başlık bir cümledir, o yüzden konu adı maddenin öznesini (ilk ayırt edici kelimesini) taşıyorsa anmış sayılır.
  */
@@ -641,8 +703,19 @@ export function skeletonPromptBlock(
     return `- ${heading.label} [d${heading.fileIndex + 1} s.${start === end ? start : `${start}-${end}`}]`;
   });
   const fits = measured.length <= options.maxTopics;
+  // Aynı sayfada birden çok bölüm (yapıştırılan uzun metin, kısa not): "sayfa aralıkları ayrıktır" kuralı burada
+  // bölümleri tek konuya itiyordu (29 Kasım 2026, P0). Bu durumda konular aynı sayfayı paylaşır.
+  const sharedPage = measured.some((heading, index) =>
+    measured.some(
+      (other, otherIndex) =>
+        otherIndex !== index && other.fileIndex === heading.fileIndex && other.pages.some((page) => heading.pages.includes(page)),
+    ),
+  );
+  const shared = sharedPage
+    ? " Aynı sayfadaki farklı bölüm başlıkları da ayrı konudur: bu konuların sayfa aralığı aynı sayfayı paylaşabilir (ayrık sayfa kuralının tek istisnası)."
+    : "";
   const rule = fits
-    ? "Her biri ayrı bir konu olsun (kendi sayfa aralığıyla); bir başlığı başka konunun içinde eritme."
+    ? `Her biri ayrı bir konu olsun (kendi sayfa aralığıyla); bir başlığı başka konunun içinde eritme.${shared}`
     : `Başlık sayısı konu sınırından (${options.maxTopics}) fazla: aynı ünitedeki komşu başlıkları tek konuda birleştir. Konu adı kısa ve doğal olsun (en çok 8 kelime, noktalı virgül yok, başlıkları uç uca ekleme) ama birleştirdiğin başlıkların ana kelimelerini taşısın.`;
   return `\n\nBELGENİN KENDİ BAŞLIKLARI (kod belgeden çıkardı; kendi öğretimi olan bölümler, belge sırasıyla):\n${lines.join("\n")}\n${rule} Sayfa aralıklarını bu listeyle ve [d? s.N] işaretleriyle doğrula. Listede olmayan başlık da konu olabilir.`;
 }

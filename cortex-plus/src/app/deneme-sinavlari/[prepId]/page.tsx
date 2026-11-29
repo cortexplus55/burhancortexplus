@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { MasteryBadge } from "@/lib/learning/mastery-policy";
 import { officialPlanNote, officialSourceNote, readCurriculumRef } from "@/lib/curriculum/registry";
 import { notFound } from "next/navigation";
@@ -42,6 +43,7 @@ import {
   buildLearningIndicators,
   MASTERY_ROW_COLUMNS,
   masterySnapshotFromRow,
+  withStepCoverage,
   freePathUnblockIds,
   masteryByPlannedTopic,
   preferNextNodeForTracking,
@@ -49,6 +51,7 @@ import {
   weakOrStaleTopicKeys,
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
+import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-coverage";
 import { countOpenMisconceptions, withOpenMisconceptions } from "@/lib/learning/misconception-store";
 import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { examTimeFromPreferences } from "@/lib/learning/exam-time";
@@ -427,7 +430,7 @@ export default async function ExamPrepDetailPage({
   ]);
 
   // Tamamlama tek işlevden (Paket I #7, prep-metrics.ts): "Hazırsın" karar ekranı adım sayılmaz.
-  const progress = pathCompletion(nodes);
+  const progress = pathCompletion(nodes, skipKinds);
   let ready = nodes.find((node) => node.status === "ready" && !skipKinds.has(node.kind));
   const hasTopic = Boolean(activeTopicId);
   const needsIntro = false;
@@ -442,7 +445,18 @@ export default async function ExamPrepDetailPage({
     openMisconceptions = openCount ?? 0;
     openMisconceptionsKnown = openCount != null;
 
-    masterySnapshots = ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow);
+    // Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk (29 Kasım 2026, P0): kapsam yolun taze düğümlerinden.
+    const stepShares = topicStepShares(
+      topicStepCounts(
+        nodes,
+        prepTopics.map((topic) => ({ id: topic.id, label: topic.label, documentTopicNodeId: topic.documentTopicNodeId ?? null })),
+        { skipKinds },
+      ),
+    );
+    masterySnapshots = withStepCoverage(
+      ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow),
+      stepShares,
+    );
     const topics = masterySnapshots;
 
     // Planlanan konular konu listesinden (ayrı exam_prep_topics okuması yok).
@@ -464,6 +478,9 @@ export default async function ExamPrepDetailPage({
       nodes,
       topics,
       plannedTopicKeys,
+      // Genel Hazırlık = konu hâkimiyetlerinin ortalaması (29 Kasım 2026, P0): tek adım %99'a sıçratmaz.
+      topicStepCoverage: stepShares,
+      skipKinds,
       mockScorePct,
       targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
       openMisconceptions,
@@ -547,6 +564,7 @@ export default async function ExamPrepDetailPage({
   }
   const progressView = buildPrepProgressView({
     nodes,
+    skipKinds,
     attempts: (attemptRows ?? []).map((row) => ({
       nodeId: row.node_id as string,
       score: typeof row.score === "number" ? row.score : null,
@@ -827,6 +845,7 @@ export default async function ExamPrepDetailPage({
         daysLabel={prep.exam_date ? `${daysUntilExam(prep.exam_date)} gün kaldı` : ""}
         progressPct={progress.pct}
         nodes={pathNodes}
+        renderId={randomUUID()}
         lessonPreview={lessonPreview && previewNode ? { nodeId: previewNode.id, preview: lessonPreview } : null}
         firstTopicLock={firstTopicLocks?.summary ?? null}
         hasTopic={hasTopic}

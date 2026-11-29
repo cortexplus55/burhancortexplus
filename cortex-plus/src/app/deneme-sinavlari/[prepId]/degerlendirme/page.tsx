@@ -29,8 +29,10 @@ import {
   scoreTopicMastery,
   topicMasteryView,
   weakOrStaleTopicKeys,
+  withStepCoverage,
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
+import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-coverage";
 import { countOpenMisconceptions } from "@/lib/learning/misconception-store";
 
 export const metadata = { title: "Sınav öncesi değerlendirme" };
@@ -75,7 +77,7 @@ export default async function ExamPrepAssessmentPage({
     status: row.status as "locked" | "ready" | "done",
     sessionMeta:
       row.session_meta && typeof row.session_meta === "object"
-        ? (row.session_meta as { role?: string; topicTitle?: string })
+        ? (row.session_meta as { role?: string; topicTitle?: string; topicId?: string })
         : null,
   }));
 
@@ -86,13 +88,29 @@ export default async function ExamPrepAssessmentPage({
 
   const { data: topicRows } = await supabase
     .from("exam_prep_topics")
-    .select("label")
+    .select("id, label, document_topic_node_id")
     .eq("exam_prep_id", prepId);
 
   // Yalnız çözülmemiş yanılgılar (20 Ekim 2026); sütun yoksa hepsi açık sayılır.
   const misconceptionCount = await countOpenMisconceptions(supabase, { prepId });
 
-  const topics: TopicMasterySnapshot[] = ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow);
+  const skipKinds = await pathSkipKinds(service, user.id);
+  // Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk (29 Kasım 2026, P0): kapsam yolun taze düğümlerinden.
+  const stepShares = topicStepShares(
+    topicStepCounts(
+      nodes,
+      (topicRows ?? []).map((row) => ({
+        id: String(row.id ?? ""),
+        label: String(row.label ?? ""),
+        documentTopicNodeId: (row.document_topic_node_id as string | null | undefined) ?? null,
+      })),
+      { skipKinds },
+    ),
+  );
+  const topics: TopicMasterySnapshot[] = withStepCoverage(
+    ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow),
+    stepShares,
+  );
 
   const plannedTopicKeys = (topicRows ?? [])
     .map((t) => String(t.label ?? "").trim())
@@ -135,6 +153,8 @@ export default async function ExamPrepAssessmentPage({
     nodes,
     topics,
     plannedTopicKeys,
+    topicStepCoverage: stepShares,
+    skipKinds,
     mockScorePct,
     targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
     openMisconceptions,
@@ -143,7 +163,6 @@ export default async function ExamPrepAssessmentPage({
 
   const hasTopic = Boolean(prep.active_topic_id);
   const needsIntro = hasTopic && needsExamIntro(prep.intro_completed_at, nodes, prep.intro_deferred_at);
-  const skipKinds = await pathSkipKinds(service, user.id);
   const ready =
     preferNextNodeForTracking(nodes, {
       openMisconceptions,

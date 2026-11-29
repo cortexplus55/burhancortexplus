@@ -18,6 +18,7 @@ import {
 import { replaceTopicNodes } from "@/lib/documents/topic-map-refold";
 import {
   cleanOcrPageText,
+  markdownHeadingsToBold,
   flattenOutlineUnits,
   type OutlineUnitDraft,
 } from "@/lib/documents/outline-clean";
@@ -277,7 +278,8 @@ async function loadPageTexts(
       .in("page_number", chunk);
     if (error) throw new Error("page_load_failed");
     for (const row of data ?? []) {
-      out.set(row.page_number as number, cleanOcrPageText((row.text_content as string | null) ?? ""));
+      // Markdown başlıkları kalın satıra çevrilir (iskelet başlığı tanısın, 29 Kasım 2026).
+      out.set(row.page_number as number, cleanOcrPageText(markdownHeadingsToBold((row.text_content as string | null) ?? "")));
     }
   }
   return out;

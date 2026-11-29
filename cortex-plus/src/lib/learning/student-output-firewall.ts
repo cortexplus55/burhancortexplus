@@ -1,4 +1,5 @@
 import { PODCAST_SPEAKERS, SPEAKER_ROLE_WORDS } from "@/lib/learning/podcast-speakers";
+import { stripHtmlTags } from "@/lib/text/html-tags";
 
 /**
  * Öğrenciye giden metnin tek süzgeci (29 Ekim 2026).
@@ -106,7 +107,8 @@ function tidy(text: string): string {
 /** İç etiket, ürün adı, konuşmacı öneki ve uydurma anı dahil bütün sızıntılar. */
 export function studentOutputText(text: string): string {
   if (!text) return text;
-  let out = sanitizeStudentContent(text);
+  // Ham HTML etiketi (29 Kasım 2026, P0): model anlatıma `<span …>` yazınca ekranda düz yazı olarak görünüyordu.
+  let out = sanitizeStudentContent(stripHtmlTags(text));
   for (const pattern of LEAKS) out = out.replace(pattern, "");
   out = out.replace(/\bemerging\b/gi, "Gelişiyor");
   // "İpucu:" / "İpucu," ham öneki her yerde düşer (26 Ekim 2026 bekçisi): not kutusunun etiketi başlıktan gelir, metinden değil.

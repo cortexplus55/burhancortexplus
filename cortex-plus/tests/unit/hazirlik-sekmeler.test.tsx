@@ -207,8 +207,9 @@ describe("hazırlık sayfası kaynağı", () => {
     expect(page).toMatch(/pathFooter=\{camp \?/);
   });
 
-  it("altta sabit kartın ölçülen yüksekliği kadar alt boşluk", () => {
+  it("sıradaki adım kartı telefonda da akışta: sabit değil, ölçülen yükseklik ve alt pay yok (29 Kasım 2026)", () => {
     const css = readFileSync("src/styles/prep-home-cx.css", "utf8");
-    expect(css).toMatch(/padding-bottom: calc\(var\(--cp-next-h, 104px\)/);
+    expect(css).not.toMatch(/--cp-next-h/);
+    expect(css).not.toMatch(/\.cp-path-next--locked \{\s*position: fixed;/);
   });
 });

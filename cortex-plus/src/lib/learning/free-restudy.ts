@@ -10,6 +10,9 @@ import { seededOrder } from "@/lib/learning/seeded-order";
 export const FREE_RESTUDY_KINDS: ReadonlySet<string> = new Set([
   "lesson",
   "quiz",
+  // Soru-Cevap Turu da kayıtlı çoktan seçmeli test (`generate.ts`, tür "quiz"): yolun dönen etkinliği olunca
+  // "N bitmiş adımı yeniden çöz" sayacı bu adımı saymıyordu (29 Kasım 2026, P0). Sözlü sayılmaz: hakem modeli ister.
+  "qa",
   "true_false",
   "flashcards",
   "spaced",

@@ -24,8 +24,11 @@ import {
   DEFAULT_TARGET_SCORE,
   DEVELOPING_MIN_SCORE,
   MASTERY_EVIDENCE_FLOOR,
+  MASTERY_FULL_EVIDENCE,
   policyBadge,
+  policyDisplayPct,
   policySource,
+  stepCoverage,
   readTopicPolicy,
   type MasteryBadge,
   type TopicPolicy,
@@ -63,6 +66,11 @@ export type TopicMasterySnapshot = {
    * ölçüm ve rozet buradan okunur; eski satırda yok (eski sayımdan hesaplanır).
    */
   policy?: TopicPolicy | null;
+  /**
+   * Konunun adım kapsamı (0–1), yolu okuyan sayfanın taze hesabı (`withStepCoverage`). Yoksa kayıttaki sayı
+   * (`policy.steps`) okunur (`topicCoverage`).
+   */
+  stepCoverage?: number | null;
 };
 
 export type LearningIndicators = {
@@ -105,7 +113,16 @@ export type TrackingPersisted = {
   measuredTopicCount: number;
   unmeasuredTopicCount: number;
   openMisconceptions: number;
+  /** Yüzdelerin hesaplandığı formülün sürümü (`MASTERY_FORMULA_VERSION`); eski kayıtta yok. */
+  formula?: number;
 };
+
+/**
+ * Konu hâkimiyeti ve hazırlık formülünün sürümü. 2 = adım kapsamı × ipucusuz doğruluk; hazırlık konu
+ * hâkimiyetlerinin ortalaması (29 Kasım 2026). "Başarılı adım yüzdeyi düşürmez" tutması yalnız aynı sürümle yazılmış
+ * kayda uygulanır: eski formülün %99'u yeni formülün sayısını ezmesin.
+ */
+export const MASTERY_FORMULA_VERSION = 2;
 
 const STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -467,19 +484,60 @@ export function topicSuccessRate(topic: TopicMasterySnapshot): number {
  */
 export function topicMasteryPercent(topic: TopicMasterySnapshot): number {
   if (!isMeasuredTopic(topic)) return 0;
-  // Faz 4: ağırlıklı, sönümlü ve son yanlış cezalı yüzde (`mastery-policy.ts`) — bütün ekranlarda aynı sayı.
+  // 29 Kasım 2026 (P0): Konu Hâkimiyeti = adım kapsamı × ipucusuz doğruluk (`mastery-policy.ts`). 8 adımlık konunun
+  // 1. adımında 3/3 doğru %13'tür, %100 değil. Adımı bilinmeyen konuda doğruluk × yedek güven payı.
+  const coverage = topicCoverage(topic);
+  if (topic.policy) return policyDisplayPct(topic.policy, coverage);
+  const factor = coverage ?? topicEvidenceConfidence(topic);
+  return Math.max(0, Math.min(100, Math.round(topicAccuracyPercent(topic) * factor)));
+}
+
+/**
+ * Konunun adım kapsamı (0–1): yolu okuyan sayfanın taze sayısı (`stepCoverage`, `withStepCoverage`), yoksa kayıtta
+ * son adım bitişinde yazılan sayı (`policy.steps`). İkisi de yoksa null (adım bilinmiyor).
+ */
+export function topicCoverage(topic: Pick<TopicMasterySnapshot, "stepCoverage" | "policy">): number | null {
+  if (typeof topic.stepCoverage === "number" && Number.isFinite(topic.stepCoverage)) {
+    return Math.max(0, Math.min(1, topic.stepCoverage));
+  }
+  return stepCoverage(topic.policy?.steps);
+}
+
+/** Konu anahtarı → adım kapsamı haritasını (`topicStepShares`) kayıtlara yazar; haritada olmayan konu aynen kalır. */
+export function withStepCoverage(
+  topics: readonly TopicMasterySnapshot[],
+  coverage: Readonly<Record<string, number>> | null | undefined,
+): TopicMasterySnapshot[] {
+  if (!coverage) return [...topics];
+  return topics.map((topic) => {
+    const share = coverage[normalizeTopicKey(topic.topicKey)];
+    return typeof share === "number" ? { ...topic, stepCoverage: share } : topic;
+  });
+}
+
+/** Konunun doğruluğu (kapsamla çarpılmadan); politika varsa onun düzeltilmiş yüzdesi. Ölçülmemişse 0. */
+export function topicAccuracyPercent(topic: TopicMasterySnapshot): number {
+  if (!isMeasuredTopic(topic)) return 0;
   if (topic.policy) return topic.policy.pct;
   return Math.max(0, Math.min(100, Math.round(topicSuccessRate(topic) * 100)));
 }
 
+/**
+ * Politikası olmayan eski satırın yedek güven payı (yalnız adımı bilinmeyen konuda): eski "Öğrendin" kanıt şartı
+ * (ipucusuz en az 4 doğru) varsa 1, yoksa kayıtlı cevap sayısı / `MASTERY_FULL_EVIDENCE`.
+ */
+function topicEvidenceConfidence(topic: TopicMasterySnapshot): number {
+  if (topic.independentCorrect >= 4) return 1;
+  return Math.min(1, Math.max(0, topic.evidenceCount) / MASTERY_FULL_EVIDENCE);
+}
+
 /** Faz 4 rozeti: Öğrendin / Gelişiyor / Zayıf / Ölçülmedi. Politika yoksa eski sayımdan aynı eşiklerle. */
 export function topicBadge(topic: TopicMasterySnapshot, target: number | null | undefined): MasteryBadge {
-  if (topic.policy) return policyBadge(topic.policy, target);
+  if (topic.policy) return policyBadge(topic.policy, target, topicCoverage(topic));
   if (!isMeasuredTopic(topic)) return "unmeasured";
-  const pct = topicMasteryPercent(topic);
-  // Eski satır (politika yazılmadan önce): ayrı adım bilinmiyor; bağımsız doğru ve yüzde ile.
-  if (topic.independentCorrect >= 4 && pct >= effectiveTarget(target)) return "learned";
-  return pct >= DEVELOPING_MIN_SCORE ? "developing" : "weak";
+  // Eski satır (politika yazılmadan önce): ayrı adım bilinmiyor; bağımsız doğru ve ekrandaki yüzde ile.
+  if (topic.independentCorrect >= 4 && topicMasteryPercent(topic) >= effectiveTarget(target)) return "learned";
+  return topicAccuracyPercent(topic) >= DEVELOPING_MIN_SCORE ? "developing" : "weak";
 }
 
 /**
@@ -620,9 +678,13 @@ export function masteryByPlannedTopic(
         : prev.policy && snapshot.policy
           ? (prev.policy.evidenceCount >= snapshot.policy.evidenceCount ? prev.policy : snapshot.policy)
           : (prev.policy ?? snapshot.policy ?? null);
+    // Adım sayısı planlı adın satırında yazılıdır; seçilen kararda yoksa öbür satırınki taşınır.
+    const steps = policy?.steps ?? prev.policy?.steps ?? snapshot.policy?.steps ?? null;
     merged.set(row.label, {
       ...prev,
-      policy,
+      policy: policy && steps && !policy.steps ? { ...policy, steps } : policy,
+      // Adım kapsamı planlı adın satırında durur; ad varyantı satırı önce gelse de kaybolmaz.
+      stepCoverage: prev.stepCoverage ?? snapshot.stepCoverage ?? null,
       measured: prev.measured || snapshot.measured,
       evidenceCount: prev.evidenceCount + snapshot.evidenceCount,
       firstAttemptCorrect: prev.firstAttemptCorrect + snapshot.firstAttemptCorrect,
@@ -642,8 +704,9 @@ export function masteryByPlannedTopic(
  */
 export function computeProgramProgress(
   nodes: { status: NodeStatus; kind?: PlanNodeKind | string | null }[],
+  skipKinds?: ReadonlySet<string>,
 ): LearningIndicators["programProgress"] {
-  const progress = pathCompletion(nodes);
+  const progress = pathCompletion(nodes, skipKinds);
   let label = "Henüz başlamadın";
   if (progress.pct >= 100) label = "Planlanan etkinlikler tamamlandı";
   else if (progress.pct >= 80) label = "Etkinliklerin çoğu tamamlandı";
@@ -702,6 +765,11 @@ export function computeExamReadiness(input: {
   topics: TopicMasterySnapshot[];
   /** Planned topic keys from schedule / topic map; unlisted evidence still counts. */
   plannedTopicKeys?: string[];
+  /**
+   * Konu anahtarı → adım kapsamı (`topicStepShares`). Kayıtlara yazılır (`withStepCoverage`); hazırlık konu
+   * hâkimiyetlerinin ortalamasıdır (29 Kasım 2026, P0): 20 konudan biri %60 ise hazırlık %3.
+   */
+  topicStepCoverage?: Record<string, number>;
   mockScorePct?: number | null;
   targetScore?: number | null;
   openMisconceptions?: number;
@@ -709,7 +777,7 @@ export function computeExamReadiness(input: {
   openMisconceptionsKnown?: boolean;
 }): LearningIndicators["examReadiness"] {
   const planned = (input.plannedTopicKeys ?? []).map(normalizeTopicKey);
-  const byKey = new Map(input.topics.map((t) => [normalizeTopicKey(t.topicKey), t]));
+  const byKey = new Map(withStepCoverage(input.topics, input.topicStepCoverage).map((t) => [normalizeTopicKey(t.topicKey), t]));
   const keys =
     planned.length > 0
       ? [...new Set([...planned, ...byKey.keys()])]
@@ -726,6 +794,7 @@ export function computeExamReadiness(input: {
   for (const key of plannedKeys) {
     const t = byKey.get(key);
     const scored = t ? scoreTopicMastery(t) : null;
+    // Genel Hazırlık = konu hâkimiyetlerinin toplamı / konu sayısı (çalışılmamış ve ölçülmemiş konu 0).
     const confidence = scored ? topicMasteryPercent(scored) : 0;
     confidenceSum += confidence;
     // Faz 4: kutlama ve "Hazırsın" yalnız bütün planlı konular "Öğrendin" olunca.
@@ -877,14 +946,17 @@ export function buildLearningIndicators(input: {
   nodes: { kind: PlanNodeKind; status: NodeStatus }[];
   topics: TopicMasterySnapshot[];
   plannedTopicKeys?: string[];
+  /** Konu anahtarı → adım kapsamı (`topicStepShares`, `topic-step-coverage.ts`); konu yüzdeleri bununla çarpılır. */
+  topicStepCoverage?: Record<string, number>;
+  skipKinds?: ReadonlySet<string>;
   mockScorePct?: number | null;
   targetScore?: number | null;
   openMisconceptions?: number;
   openMisconceptionsKnown?: boolean;
 }): LearningIndicators {
-  const programProgress = computeProgramProgress(input.nodes);
+  const programProgress = computeProgramProgress(input.nodes, input.skipKinds);
   const topicMastery = computeTopicMasterySummary(
-    input.topics,
+    withStepCoverage(input.topics, input.topicStepCoverage),
     input.plannedTopicKeys,
   );
   const examReadiness = computeExamReadiness({
@@ -913,6 +985,7 @@ export function toPersistedTracking(
     measuredTopicCount: indicators.topicMastery.measuredCount,
     unmeasuredTopicCount: indicators.topicMastery.unmeasuredCount,
     openMisconceptions: indicators.examReadiness.components.openMisconceptions,
+    formula: MASTERY_FORMULA_VERSION,
   };
 }
 
@@ -931,6 +1004,7 @@ export function parsePersistedTracking(raw: unknown): TrackingPersisted | null {
     measuredTopicCount: Number(o.measuredTopicCount ?? 0),
     unmeasuredTopicCount: Number(o.unmeasuredTopicCount ?? 0),
     openMisconceptions: Number(o.openMisconceptions ?? 0),
+    ...(typeof o.formula === "number" ? { formula: o.formula } : {}),
   };
 }
 
@@ -1084,6 +1158,10 @@ export function holdTrackingOnSuccess(
   succeeded: boolean,
 ): TrackingPersisted {
   if (!succeeded || !previous) return next;
+  // Başka formülle yazılmış hâkimiyet ve hazırlık tutulmaz; tamamlama (biten adım) formülden bağımsızdır.
+  if (previous.formula !== next.formula) {
+    return { ...next, programProgressPct: Math.max(next.programProgressPct, previous.programProgressPct) };
+  }
   return {
     ...next,
     programProgressPct: Math.max(next.programProgressPct, previous.programProgressPct),

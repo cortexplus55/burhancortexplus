@@ -1,6 +1,6 @@
 "use client";
 
-import { TWIN_EXAM_LABEL } from "@/lib/learning/mock-exam/past-questions";
+import { TWIN_EXAM_PLAIN_LABEL } from "@/lib/learning/mock-exam/past-questions";
 import { markNodeClick } from "@/lib/learning/node-open-click";
 import { primeInstantLesson, type LessonPreview } from "@/lib/learning/instant-lesson";
 import { gradeOfLabel, topicOnlyLabel } from "@/lib/learning/path-labels";
@@ -9,7 +9,7 @@ import type { FirstTopicSummary } from "@/components/parity/exam-node/gates";
 import Link from "next/link";
 import { HOLIDAY_BADGE, turkishHolidayOn } from "@/lib/learning/tr-calendar";
 import { useRouter } from "next/navigation";
-import { type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isPrepView, NEXT_MORE_LABEL, PREP_TOOLS_LABEL, PREP_VIEW_EVENT, PREP_VIEW_LABEL, type PrepView } from "@/lib/learning/prep-view";
 import { createPortal } from "react-dom";
 import {
@@ -266,6 +266,20 @@ export type LearningTrackingView = {
   retentionPct?: number | null;
 };
 
+/** Bu sekmede gösterilmiş sunucu çizimleri: aynısı yeniden takılırsa istemci önbelleğinden gelmiştir. */
+const shownRenders = new Set<string>();
+
+/** Önbellekten geri gelen çizimi sunucudan yeniler (geri/ileri hareketi istemci önbelleğini kullanır). */
+export function useFreshOnRestore(renderId: string | undefined, router: { refresh: () => void }) {
+  const handled = useRef(false);
+  useEffect(() => {
+    if (!renderId || handled.current) return;
+    handled.current = true;
+    if (shownRenders.has(renderId)) router.refresh();
+    else shownRenders.add(renderId);
+  }, [renderId, router]);
+}
+
 export function ExamPrepHome({
   prepId,
   title,
@@ -274,6 +288,7 @@ export function ExamPrepHome({
   daysLabel,
   progressPct,
   nodes,
+  renderId,
   lessonPreview = null,
   hasTopic,
   activeTopicLabel,
@@ -353,6 +368,12 @@ export function ExamPrepHome({
   daysLabel: string;
   progressPct: number;
   nodes: HomeNode[];
+  /**
+   * Sunucu çiziminin kimliği (29 Kasım 2026, P0): telefonun geri hareketiyle dönülünce sayfa istemci önbelleğinden
+   * eski verisiyle geliyordu; 2. adım bitmişken "1 bitmiş adımı yeniden çöz" yazıyordu. Aynı kimlik ikinci kez
+   * görülürse sayfa sunucudan yenilenir (`useFreshOnRestore`).
+   */
+  renderId?: string;
   /** Sıradaki havuz dersinin ilk ekranı (anında açılış, `instant-lesson.ts`). */
   lessonPreview?: { nodeId: string; preview: LessonPreview } | null;
   hasTopic: boolean;
@@ -422,6 +443,7 @@ export function ExamPrepHome({
   nodeDoneOn?: Record<string, string>;
 }) {
   const router = useRouter();
+  useFreshOnRestore(renderId, router);
   /** Yolda seçilen kilitli adım: kart "şimdi başlat" der. */
   const [lockedPick, setLockedPick] = useState<HomeNode | null>(
     () => nodes.find((node) => node.id === lockedPickId && nodeNeedsStudentUnlock(node.status)) ?? null,
@@ -468,10 +490,6 @@ export function ExamPrepHome({
     window.addEventListener(PREP_VIEW_EVENT, onView);
     return () => window.removeEventListener(PREP_VIEW_EVENT, onView);
   }, []);
-  // Altta sabit "Devam et" kartının gerçek yüksekliği: sayfanın sonu kartın altında kalmasın (kart iki satır düğmeyle
-  // 104 px'i aşabiliyor). Ölçü CSS değişkeniyle alt boşluğa yazılır.
-  const layoutRef = useRef<HTMLDivElement | null>(null);
-  const [nextCardHeight, setNextCardHeight] = useState<number | null>(null);
   const [topSlot, setTopSlot] = useState<HTMLElement | null>(null);
   // Üst çubuk yuvası (`cp-sor-top-slot`) Kasım 2026 kabuğunda yok: simgeler sayfanın başında kalır. Sunucu çiziminde
   // de görünür (Faz 12B: önce "üst çubuğa taşınacak" diye gizleniyor, hidrasyondan sonra yerinde belirip yol kartını
@@ -506,18 +524,6 @@ export function ExamPrepHome({
     observer.observe(hero);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    const card = layoutRef.current?.querySelector<HTMLElement>(".cp-path-next");
-    if (!card || typeof ResizeObserver === "undefined") {
-      setNextCardHeight(null);
-      return;
-    }
-    const measure = () => setNextCardHeight(Math.ceil(card.getBoundingClientRect().height));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, [view, donePick, lockedPick, nodes.length]);
   /**
    * Seviye tespiti yolun ilk düğümü (3 Ekim 2026). Eskiden yolun üstünde
    * "Seviyeni henüz ölçmedik" bandıydı; kıyas ürününün yolunda bant yok.
@@ -749,10 +755,8 @@ export function ExamPrepHome({
 
   return (
     <div
-      ref={layoutRef}
       className="cp-exam-page cp-exam-trail-page cp-prep-layout"
       data-view={view}
-      style={nextCardHeight ? ({ "--cp-next-h": `${nextCardHeight}px` } as CSSProperties) : undefined}
     >
       {topSlot ? createPortal(toolbar, topSlot) : toolbar}
 
@@ -809,6 +813,12 @@ export function ExamPrepHome({
             <span className="cp-prep-progress-pct">
               {METRIC_LABEL.completion}: %{progress.completionPct}
             </span>
+            {/* Yüzdenin iki sayısı (29 Kasım 2026): payda yolun bütün bölümleri; "8 adımlık ünitede %6" sorusu kalmasın. */}
+            {progress.completionTotal ? (
+              <span data-testid="prep-progress-steps">
+                {progress.completionDone} / {progress.completionTotal} adım
+              </span>
+            ) : null}
             <span>
               <Check className="h-4 w-4" aria-hidden />
               {progress.lessonsDone ? `${progress.lessonsDone} ders tamamlandı` : "Henüz ders tamamlanmadı"}
@@ -1051,10 +1061,9 @@ export function ExamPrepHome({
             aria-labelledby="prep-sheet-title"
             onClick={(event) => event.stopPropagation()}
           >
-            <header className="cp-oral-bar">
-              {optionsPane === "menu" ? (
-                <span />
-              ) : (
+            {/* Ana menüde "Geri" yok: başlık kartla ve listelerle aynı sol kenarda (boş yer tutucu başlığı içeri itiyordu). */}
+            <header className="cp-oral-bar cp-prep-sheet-bar" data-pane={optionsPane}>
+              {optionsPane === "menu" ? null : (
                 <button
                   type="button"
                   className="cp-oral-icon"
@@ -1138,7 +1147,7 @@ export function ExamPrepHome({
                   <li>
                     <Link href={examPrepTwinExamHref(prepId)} data-testid="prep-twin-entry">
                       <Target className="h-4 w-4" aria-hidden />
-                      {TWIN_EXAM_LABEL}
+                      {TWIN_EXAM_PLAIN_LABEL}
                     </Link>
                   </li>
                   {nextSketchHref ? (

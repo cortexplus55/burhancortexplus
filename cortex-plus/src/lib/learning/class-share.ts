@@ -22,7 +22,9 @@ export const CLONE_REWARD_MONTHLY_CAP = 5;
 /** Faz 8 (20 Kasım 2026): aynı IP'den (klonlayan istek) İstanbul gününde en çok bu kadar ödül; katı "aynı IP" engelinin yerine. */
 export const CLONE_REWARD_IP_DAILY_CAP = 3;
 
-export const CLASS_SHARE_LABEL = "📲 Sınıfla Paylaş";
+/** Simgeli menü satırları için emojisiz ad ("Araçlar" penceresi). */
+export const CLASS_SHARE_PLAIN_LABEL = "Sınıfla Paylaş";
+export const CLASS_SHARE_LABEL = `📲 ${CLASS_SHARE_PLAIN_LABEL}`;
 export const CLONE_BUTTON_LABEL = "Bu Çalışma Yolunu Hesabıma Klonla (1. Ünite Ücretsiz)";
 export const CLONE_REWARD_TITLE = `Arkadaşın 1. üniteyi bitirdi · +${CLONE_REWARD_CREDITS} Bonus Kredi`;
 export const CLONE_REWARD_BODY = `Paylaştığın çalışma yolunu klonlayan arkadaşın 1. ünitenin konu testini bitirdi; +${CLONE_REWARD_CREDITS} Bonus Kredi hesabına eklendi.`;
