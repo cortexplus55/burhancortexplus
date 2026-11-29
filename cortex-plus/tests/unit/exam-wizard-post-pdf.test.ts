@@ -92,7 +92,7 @@ describe("post-PDF wizard order", () => {
     expect(PREP_HOME_COPY.masterySuffix).toBe("% hakimiyet");
     expect(PREP_HOME_COPY.noPractice).toBe("Henüz alıştırma yapılmadı.");
     expect(PREP_HOME_COPY.createLesson).toBe("Ders oluştur");
-    expect(home).toContain("/ ${topicCount} konu");
+    expect(home).toContain("/ ${topicCount} konu tamamlandı");
     expect(home).toContain("PREP_HOME_COPY.materials");
     // Konular ve kaynaklar ayrı sekme değil: konular İlerleme'de, kaynaklar "⋮" menüsünde.
     expect(home).not.toContain('view === "konular"');

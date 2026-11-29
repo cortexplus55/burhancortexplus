@@ -52,6 +52,11 @@ export type ReadinessScreen = {
   topics: ReadinessTopicRow[];
   actions: ReadinessAction[];
   mockLine: string;
+  /**
+   * Giriş cümlesi deneme puanını zaten söylüyor mu (29 Kasım 2026): ekran "Yazılı denemede %92 aldın; hedefin %75."
+   * ile "Yazılı deneme skoru %92. Hedef %75." cümlesini alt alta yazıyordu. Doğruysa deneme satırı çizilmez.
+   */
+  leadHasMock?: boolean;
   /** Faz 4 Akıllı Kavrama Karnesi: "X / Y Konuyu Öğrendin". */
   hero: { learned: number; total: number; line: string };
   /** Kehribar uyarı şeridi (tuzak konu yoksa null). */
@@ -220,13 +225,14 @@ export function buildReadinessScreen(input: {
 
   let headline = "Henüz hazırsın diyemeyiz";
   let lead = "Bu ekran kayıtlı cevaplarından hesaplanır.";
+  let leadHasMock = false;
   if (ready) {
     headline = READY_HEADLINE;
     const mock = input.mockScorePct;
-    lead =
-      mock != null && mock >= target
-        ? `Yazılı denemede %${Math.round(mock)} aldın; hedefin %${target}.`
-        : `Genel hazırlık skorun %${verdict.pct}; hedefin %${target}.`;
+    leadHasMock = mock != null && mock >= target;
+    lead = leadHasMock
+      ? `Yazılı denemede %${Math.round(mock!)} aldın; hedefin %${target}.`
+      : `Genel hazırlık skorun %${verdict.pct}; hedefin %${target}.`;
     if (needsWork.length) {
       lead += ` İstersen ${needsWork.length} konuyu bir tur daha pekiştirebilirsin.`;
     }
@@ -293,6 +299,7 @@ export function buildReadinessScreen(input: {
     topics,
     actions,
     mockLine,
+    leadHasMock,
     hero: { learned, total: topics.length, line: REPORT_CARD_COPY.heroLine(learned, topics.length) },
     trap: trapCount
       ? { count: trapCount, line: REPORT_CARD_COPY.trapLine(trapCount), action: { label: REPORT_CARD_COPY.trapAction, href: targetedHref } }

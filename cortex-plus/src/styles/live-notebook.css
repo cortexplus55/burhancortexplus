@@ -182,7 +182,31 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  margin: 0 0 var(--sp-3, 0.75rem);
+  /* Sayfa en üstteyken üst çubuğa değmez (29 Kasım 2026); bir yere kaydırılınca çubuğun altında kalmaz. */
+  margin: var(--sp-2, 0.5rem) 0 var(--sp-3, 0.75rem);
+  scroll-margin-top: 7.5rem;
+}
+
+/*
+  Üst ilerleme çubuğu (29 Kasım 2026, canlı denetim): %92 opak ve bulanıktı; kaydırınca kontrol şeridi altına girerken
+  içinden görünüyor, kenarı keskin bir çizgiyle kesiliyordu ("değiyor / örtüyor"). Canlı derste çubuk tam opak ve altında
+  kısa bir yumuşak geçiş var: içerik çubuğun altına süzülerek girer. Defter görünümünde kâğıt renginde.
+*/
+.als.als-live .als-top {
+  /* Geçişten (0,75 rem) geniş pay: sayfa en üstteyken altındaki ilk satır ("Ders özeti" ya da kontrol şeridi) örtülmez. */
+  margin-bottom: 1.25rem;
+  background: var(--cp-bg, var(--c-bg));
+}
+
+.als.als-live .als-top::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 0.75rem;
+  background: linear-gradient(to bottom, var(--cp-bg, var(--c-bg)), transparent);
+  pointer-events: none;
 }
 
 .lw-controls-play,
@@ -415,7 +439,11 @@
   margin-inline: calc(-1 * var(--lw-sheet-pad));
   padding-inline: var(--lw-sheet-pad);
   border-radius: 1.25rem 1.25rem 0 0;
-  background: color-mix(in srgb, var(--lw-paper) 96%, transparent);
+  background: var(--lw-paper);
+}
+
+.als.als-live[data-gorunum="defter"] .als-top::after {
+  background: linear-gradient(to bottom, var(--lw-paper), transparent);
 }
 
 /* Defterde metin doğrudan kareli kâğıda yazılır: anlatım kartının zemini, kenarı ve ışığı kalkar. */

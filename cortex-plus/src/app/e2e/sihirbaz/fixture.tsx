@@ -32,7 +32,7 @@ function account(): StudentAccountContext {
   } as StudentAccountContext;
 }
 
-function seed(step: string, topicCount: number) {
+function seed(step: string, topicCount: number, withDocs = false) {
   setExamWizardDraftOwner(OWNER);
   const key = examWizardDraftKey(OWNER);
   if (!key || typeof window === "undefined") return;
@@ -55,7 +55,7 @@ function seed(step: string, topicCount: number) {
     equalFocus: true,
     focusTopics: [],
     materials:
-      index > 3
+      index > 3 || withDocs
         ? [
             { id: "11111111-1111-4111-8111-111111111111", fileName: "Ders notu.pdf", sizeBytes: 2_400_000, pageCount: 24 },
             { id: "22222222-2222-4222-8222-222222222222", fileName: "Çıkmış sorular.pdf", sizeBytes: 900_000, pageCount: 8 },
@@ -86,8 +86,17 @@ function seed(step: string, topicCount: number) {
 }
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1): kurulum sihirbazı, öğrenci kabuğunun içinde. */
-export function SihirbazFixture({ step, topicCount = TOPICS.length }: { step: string; topicCount?: number }) {
-  if (typeof window !== "undefined") seed(step, Math.max(1, Math.min(TOPICS.length, topicCount)));
+export function SihirbazFixture({
+  step,
+  topicCount = TOPICS.length,
+  withDocs = false,
+}: {
+  step: string;
+  topicCount?: number;
+  /** Materyal adımında belgeler eklenmiş açılır (`?belge=1`). */
+  withDocs?: boolean;
+}) {
+  if (typeof window !== "undefined") seed(step, Math.max(1, Math.min(TOPICS.length, topicCount)), withDocs);
   return (
     <ParitySorShell userInitial="Ö" streak={0} account={account()}>
       <ExamCreateWizard recentSubjects={["Biyoloji", "Kimya"]} onUseChat={() => undefined} gradeLevel="11. sınıf" profileGoal="YKS hazırlık" />

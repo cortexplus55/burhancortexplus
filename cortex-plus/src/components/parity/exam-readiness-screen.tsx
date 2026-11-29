@@ -5,6 +5,32 @@ import { REPORT_CARD_COPY, type ReadinessScreen, type ReadinessTopicRow } from "
 import { BADGE_LABEL, ILLUSION_OF_COMPETENCE_LINE, type MasteryBadge } from "@/lib/learning/mastery-policy";
 import "@/styles/level-check.css";
 import "@/styles/report-card.css";
+import "@/styles/session-simplify.css";
+
+type ReportAction = { label: string; href?: string; onClick?: () => void; disabled?: boolean };
+
+/** İkincil (sakin) düğme sayısı (#751 standardı): ekranda 1 ana + en çok 2 ikincil; kalanlar "Diğer seçenekler"de. */
+export const REPORT_SECONDARY_MAX = 2;
+
+/**
+ * Alt eylemlerin sırası (29 Kasım 2026): ana düğme adımı bitiren "Devam et" (yoksa ilk
+ * öneri), sonra öneriler ("Çalışma yoluna dön", "Odaklı pratik: …") ve ücretsiz tekrarlar; hiçbir seçenek kalkmaz.
+ */
+export function reportActionPlan(
+  screen: Pick<ReadinessScreen, "actions" | "bar">,
+  options: { onContinue?: () => void; continuing?: boolean; nextHref?: string },
+): { primary: ReportAction | null; secondary: ReportAction[]; more: ReportAction[] } {
+  const suggestions: ReportAction[] = [...(screen.actions ?? []), ...(screen.bar ?? [])];
+  let primary: ReportAction | null = null;
+  if (options.onContinue) {
+    primary = { label: options.continuing ? "Kaydediliyor…" : "Devam et", onClick: options.onContinue, disabled: options.continuing };
+  } else if (options.nextHref) {
+    primary = { label: "Devam et", href: options.nextHref };
+  } else {
+    primary = suggestions.shift() ?? null;
+  }
+  return { primary, secondary: suggestions.slice(0, REPORT_SECONDARY_MAX), more: suggestions.slice(REPORT_SECONDARY_MAX) };
+}
 
 /** Konu haritasının grup sırası: önce çalışılacaklar, en sonda öğrenilenler. */
 const GROUP_ORDER: MasteryBadge[] = ["weak", "developing", "unmeasured", "learned"];
@@ -56,17 +82,7 @@ export function ExamReadinessScreen({
         </div>
         {screen.ready ? <p className="cp-report-celebrate">{screen.headline}</p> : <p className="cp-report-status">{screen.headline}</p>}
         <p className="cp-report-lead">{screen.lead}</p>
-        <ul className="cp-report-map" aria-label="Konu haritası">
-          {screen.topics.map((topic) => (
-            <li key={topic.topic} className={`cp-report-chip cp-report-chip--${topic.tone}`}>
-              <span className="cp-report-chip-name">{topic.topic}</span>
-              <span className="cp-report-chip-badge">
-                {topic.badgeLabel}
-                {topic.badge === "unmeasured" ? null : ` · %${topic.pct}`}
-              </span>
-            </li>
-          ))}
-        </ul>
+        {/* Konu listesi bir kez (29 Kasım 2026): üstteki çip listesi alttaki gruplarla aynı satırları tekrar ediyordu. */}
         {screen.net ? (
           <div className="cp-report-net lc-box mm">
             <NetCard net={screen.net} />
@@ -84,7 +100,7 @@ export function ExamReadinessScreen({
         </div>
       ) : null}
 
-      <p className="cp-report-mock">{screen.mockLine}</p>
+      {screen.mockLine && !screen.leadHasMock ? <p className="cp-report-mock">{screen.mockLine}</p> : null}
 
       {groups.map((group) => (
         <div key={group.badge} className="cp-report-group">
@@ -97,37 +113,49 @@ export function ExamReadinessScreen({
         </div>
       ))}
 
-      {screen.actions.length ? (
-        <div className="cp-readiness-actions cp-report-suggest">
-          {screen.actions.map((action) => (
-            <a key={action.href + action.label} href={action.href} className="cp-exam-continue">
-              {action.label}
-            </a>
+      <ReportActions plan={reportActionPlan(screen, { onContinue, continuing, nextHref })} />
+    </section>
+  );
+}
+
+function ActionControl({ action, className }: { action: ReportAction; className: string }) {
+  if (action.onClick) {
+    return (
+      <button type="button" className={className} disabled={action.disabled} aria-busy={action.disabled} onClick={action.onClick}>
+        {action.label}
+      </button>
+    );
+  }
+  return (
+    <a href={action.href} className={className}>
+      {action.label}
+    </a>
+  );
+}
+
+/** 1 baskın ana düğme + en çok 2 sakin ikincil + "Diğer seçenekler" (yerleşik details; bileşen durum tutmaz). */
+function ReportActions({ plan }: { plan: ReturnType<typeof reportActionPlan> }) {
+  return (
+    <nav className="cp-report-bar" aria-label="Sonraki adımlar" data-testid="report-actions">
+      {plan.primary ? <ActionControl action={plan.primary} className="cp-report-btn cp-report-btn--primary" /> : null}
+      {plan.secondary.length ? (
+        <div className="cp-report-secondary">
+          {plan.secondary.map((action) => (
+            <ActionControl key={(action.href ?? "") + action.label} action={action} className="cp-report-btn" />
           ))}
         </div>
       ) : null}
-
-      <nav className="cp-report-bar" aria-label="Sonraki adımlar">
-        {(screen.bar ?? []).map((action, index) => (
-          <a
-            key={action.href + action.label}
-            href={action.href}
-            className={index === (screen.bar?.length ?? 0) - 1 ? "cp-report-btn cp-report-btn--primary" : "cp-report-btn"}
-          >
-            {action.label}
-          </a>
-        ))}
-        {onContinue ? (
-          <button type="button" className="cp-report-btn cp-report-btn--quiet" disabled={continuing} onClick={onContinue}>
-            {continuing ? "Kaydediliyor…" : "Adımı tamamla"}
-          </button>
-        ) : nextHref ? (
-          <a href={nextHref} className="cp-report-btn cp-report-btn--quiet">
-            Devam et
-          </a>
-        ) : null}
-      </nav>
-    </section>
+      {plan.more.length ? (
+        <details className="cp-result-more cp-report-more" data-testid="report-more">
+          <summary className="cp-report-btn">Diğer seçenekler</summary>
+          <div className="cp-result-more-list" role="group" aria-label="Diğer seçenekler">
+            {plan.more.map((action) => (
+              <ActionControl key={(action.href ?? "") + action.label} action={action} className="cp-result-more-item" />
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </nav>
   );
 }
 

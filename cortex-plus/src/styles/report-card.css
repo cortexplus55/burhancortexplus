@@ -140,6 +140,12 @@
 }
 .cp-report-row-head strong { overflow-wrap: anywhere; min-width: 0; }
 .cp-readiness .cp-report-row-head span.cp-badge { display: inline-flex; margin: 0; }
+/* Rozet metni kendi tonunda (29 Kasım 2026): genel `.cp-readiness li span` kuralı soluk rengi açık rozet zeminine
+   basıyordu (koyu temada "Öğrendin · %100" ≈ 2:1 okunuyordu). */
+.cp-readiness .cp-report-row-head span.cp-badge--emerald { color: #065f46; }
+.cp-readiness .cp-report-row-head span.cp-badge--cobalt { color: #1e3a8a; }
+.cp-readiness .cp-report-row-head span.cp-badge--coral { color: #9f1239; }
+.cp-readiness .cp-report-row-head span.cp-badge--gray { color: #374151; }
 
 .cp-report-bar {
   display: flex;
@@ -174,10 +180,32 @@
 .cp-report-btn--quiet { background: transparent; color: inherit; border-color: var(--cp-border, #cbd5e1); }
 .cp-report-btn[disabled] { opacity: 0.6; cursor: progress; }
 
+/* Alt eylemler (29 Kasım 2026, #751 standardı): tam genişlik tek ana düğme, altında en çok 2 sakin ikincil, sonra
+   "Diğer seçenekler". */
+.cp-report-bar > .cp-report-btn--primary {
+  width: 100%;
+  min-height: 3.25rem;
+  border-color: transparent;
+  background: var(--c-action, #4353f3);
+  color: var(--c-on-action, #ffffff);
+}
+.cp-report-bar > .cp-report-btn--primary:hover { background: var(--c-action-hover, #4b5af4); }
+.cp-report-secondary { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.cp-report-secondary > .cp-report-btn { flex: 1 1 12rem; min-width: 0; }
+/* İkinciller sakin (zayıf dolgu, temadan): koyu temada beyaz düğme ana düğmeden parlak görünüyordu. */
+.cp-report-secondary > .cp-report-btn,
+.cp-report-more > summary.cp-report-btn {
+  border-color: transparent;
+  background: var(--cx-bg-2, #e6ebf2);
+  color: var(--cx-text-primary, #0b1220);
+}
+.cp-report-secondary > .cp-report-btn:hover,
+.cp-report-more > summary.cp-report-btn:hover { background: var(--cx-bg-3, #d9e0ea); }
+.cp-report-more > summary { width: 100%; list-style: none; }
+.cp-report-more > summary::-webkit-details-marker { display: none; }
+
 @media (min-width: 768px) {
   .cp-report-hero { padding: 1.6rem 1.6rem; }
-  .cp-report-bar { flex-direction: row; flex-wrap: wrap; }
-  .cp-report-bar .cp-report-btn { flex: 1 1 0; min-width: 12rem; }
   .cp-report-btn--trap { width: auto; }
 }
 

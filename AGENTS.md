@@ -3443,3 +3443,29 @@ Bekçi: `acik-bolum-uniteleri.test.ts`, `bolum-kapsami-kaynak-dilimi.test.ts` (3
 `deneme-sonrasi-hakimiyet.test.ts`, `dogru-yanlis-kalite-29-kasim.test.ts`, `icerik-kalite-29-kasim.test.ts`, `serbest-tekrar-29-kasim.test.tsx`;
 güncellenen: `p0-sayac-konu` (bitmemiş uyarlamalı adım paydada yok), `p1-final` (en az 5 soru), `teacher-practice` (ayrı kalıplar),
 `node-route-contract` (kanıt okumasında `question_index` sırası).
+
+## Son cila PR B (29 Kasım 2026) — "Hazırsın" ekranı, sınav sabahı kâğıdı, üç arayüz pürüzü
+
+PR A'nın ardından ürün sahibinin aynı canlı denetiminden kalan görsel ve metin pürüzleri. Model çağrısı, veritabanı ve
+istem değişikliği yok. Yeniden açmayın:
+
+| Kusur | Kural | Nerede |
+|---|---|---|
+| "Hazırsın" ekranında "Yazılı denemede %92 aldın; hedefin %75." ile "Yazılı deneme skoru %92. Hedef %75." alt alta | Giriş cümlesi deneme puanını söylüyorsa (`leadHasMock`) deneme satırı çizilmez | `readiness-screen.ts`, `exam-readiness-screen.tsx` |
+| Konu listesi iki kez (üstte çip haritası, altta gruplar) | Konular yalnız gruplarda, satır başına rozetiyle; çip haritası kalktı | `exam-readiness-screen.tsx` |
+| Altta yarışan düğmeler (öneriler + çubuk + soluk "Adımı tamamla") | #751 standardı: tek ana düğme "Devam et" (adımı bitirir; bağlantı yoksa ilk öneri, ör. "Çalışma yoluna dön"), en çok 2 sakin ikincil (`REPORT_SECONDARY_MAX`), kalanı yerleşik `<details>` "Diğer seçenekler"; hiçbir seçenek silinmez. Ana düğme `--c-action`, ikinciller `--cx-bg-2` (koyu temada beyaz düğme ana düğmeden parlaktı) | `reportActionPlan`, `report-card.css` |
+| Koyu temada "Öğrendin · %100" rozeti ≈ 2:1 okunuyordu | Genel `.cp-readiness li span` kuralı soluk rengi açık rozet zeminine basıyordu; rozet metni kendi tonunda | `report-card.css` |
+| Sınav sabahı kâğıdı yalnız işlenen konulardan derlendiğini söylemiyordu | Başlığın altında "X / Y konudan derlendi · Diğer konuları işledikçe özetin otomatik genişler" (planlı konulardan satırı girenler; tamsa yalnız sayı) | `cramCoverageLine`, `CramSheet.coverage` |
+| Tek formül kartı ve tek konu bölümü yarım genişlikte (boş sağ sütun) | Formül ızgarası `auto-fit`; tek bölümde sütun 1 (koyu görünüm, A4 ve baskı) | `cram-sheet.css` |
+| Formül özetteki formül konu bölümünde ikinci kez | "Tümü" görünümünde özette duran formül bölümden düşer, boşalan bölüm çizilmez | `cram-sheet-view.tsx` |
+| Tuzak satırı "Sık yapılan hata: Sakın: Öğrenci … düşünür" (çift ön ek, üçüncü şahıs) | Tek ön ek, ikinci şahıs: inanç fiili "Sakın … sanma", bilinen hata fiili olumsuz emir ("karıştırma", "unutma"), tanınmayan biçim tırnak içinde aynen; kod bilgi yazmaz, yalnız çerçeveyi değiştirir. Sınav tuzağı kartı da aynı işlevden | `cramTrapLine` |
+| QR notu "sesli podcastini ve 1 dk çizimli videosunu … ücretsiz" diyordu (bağlantı yalnız hazırlığın kopyasını açar; podcast ve video Plus'ta) | "Bu özetin interaktif testlerini ve çalışma yolunu telefonunda açmak için QR kodu okut." | `CRAM_QR_NOTE` |
+| Araçlar kartında "0 / 1 konu" | "0 / 1 konu tamamlandı" | `exam-prep-home.tsx` |
+| Kurulum 4/10: yukarı kaydırırken kartın üst kenarı yüzen "Devam et"in halkasında yarım kesik görünüyordu | Yapışkan düğmenin arkasında sayfa renginde opak taban (`--apw-dock`, gölge yayılımı), sayfanın yan boşluğuna kadar kırpılır (`clip-path`, yatay kayma yok); içerik düz bir çizgiyle girer | `exam-create-wizard.css` |
+| Canlı Defter: "1× / Hepsini göster / Gece-Defter" şeridi üst ilerleme çubuğuna değiyor, kaydırınca yarı saydam çubuğun içinden görünüyordu | Çubuk opak (`--cp-bg`; Defter'de kâğıt rengi), altında 0,75 rem yumuşak geçiş, ilk satırla arasında en az 8 px; şeridin `scroll-margin-top` payı | `live-notebook.css` |
+
+Fikstürler: `/e2e/hazirsin` (gerçek ekran derleyicisi, altı öğrenilmiş bölüm, deneme %92), `/e2e/sinav-sabahi?tek=1` (altı konudan
+biri işlenmiş), `/e2e/sihirbaz?adim=material&belge=1`. Bekçi: `cila-pr-b.test.tsx`, e2e `cila-pr-b.spec.ts` (390×844 dokunmatik ve
+1280 px; düğmenin üstündeki şerit piksel piksel sayfa renginde, çubuk opak ve kaydırınca şeridin üstünde); güncellenen:
+`faz4-ucretli-gorunum` (çip haritası yok), `paket-j3-sabah-paylas` (tuzak satırı), `exam-wizard-post-pdf` ("konu tamamlandı"),
+`misafir-turu` (formüller özette).

@@ -39,6 +39,13 @@
   color: var(--c-text-muted);
 }
 
+/* Kapsam şeffaflığı (29 Kasım 2026): "X / Y konudan derlendi …". */
+.cp-cram-coverage {
+  margin: 0;
+  font: var(--t-label-13, var(--t-body-14));
+  color: var(--c-text-muted);
+}
+
 .cp-cram-actions {
   display: flex;
   flex-wrap: wrap;
@@ -86,6 +93,11 @@
   .cp-cram-body {
     column-count: 2;
   }
+}
+
+/* Tek bölümde sağ sütun boş kalmasın (29 Kasım 2026): bölüm tam genişliğe yayılır. */
+.cp-cram-body:has(> :only-child) {
+  column-count: 1;
 }
 
 .cp-cram-section {
@@ -317,7 +329,8 @@
 
 .cp-cram-formula-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  /* auto-fit: tek formül kartı tam genişliğe yayılır (auto-fill boş sütun ayırıyordu, 29 Kasım 2026). */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -943,4 +956,9 @@
 }
 .cp-uni-math .cp-uni-fallback {
   font-size: 0.7em;
+}
+
+/* Tek bölüm (29 Kasım 2026): A4 önizlemesinde ve baskıda da tam genişlik (kâğıt görünümünün iki sütun kuralını geçer). */
+.cp-cram-sheet[data-view] .cp-cram-body:has(> :only-child) {
+  column-count: 1;
 }

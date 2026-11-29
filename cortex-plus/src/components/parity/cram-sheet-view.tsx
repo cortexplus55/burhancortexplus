@@ -18,6 +18,7 @@ import {
   CRAM_SIGNATURE,
   CRAM_TRAP_KINDS,
   CRAM_WEAK_HEADING,
+  cramCoverageLine,
   cramFocusNote,
   cramFormulaMarkup,
   cramSectionBadge,
@@ -92,8 +93,15 @@ export function CramSheetView({
         .map((section) => ({ ...section, items: section.items.filter((item) => CRAM_TRAP_KINDS.has(item.kind)) }))
         .filter((section) => section.items.length > 0);
     }
-    return filter === "all" ? sheet.sections : [];
-  }, [filter, sheet.sections]);
+    if (filter !== "all") return [];
+    // Formül özetinde duran formül konu bölümünde ikinci kez yazılmaz (29 Kasım 2026).
+    const summary = new Set((sheet.formulas ?? []).map((formula) => formula.text));
+    if (!summary.size) return sheet.sections;
+    return sheet.sections
+      .map((section) => ({ ...section, items: section.items.filter((item) => !(item.kind === "formula" && summary.has(item.text))) }))
+      .filter((section) => section.items.length > 0);
+  }, [filter, sheet.sections, sheet.formulas]);
+  const coverageLine = cramCoverageLine(sheet.coverage);
 
   const counts: Record<CramFilter, number> = {
     all: sheet.itemCount + sheet.weakSpots.length + teacherRules.length,
@@ -137,6 +145,12 @@ export function CramSheetView({
           Derslerinden derlendi: formüller, sınav ipuçları, tuzaklar ve en çok
           yanıldığın noktalar.
         </p>
+        {/* Kapsam şeffaflığı (29 Kasım 2026): kâğıt yalnız işlenen konulardan derlenir. */}
+        {coverageLine && !preview ? (
+          <p className="cp-cram-coverage" data-testid="cram-coverage">
+            {coverageLine}
+          </p>
+        ) : null}
         {sheet.empty || preview ? null : (
           <div className="cp-cram-actions">
             <CramPrintButton />
