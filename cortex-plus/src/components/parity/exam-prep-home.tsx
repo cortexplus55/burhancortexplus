@@ -1101,7 +1101,8 @@ export function ExamPrepHome({
                   <p className="cp-prep-sheet-kicker">{examType}</p>
                   <p className="cp-prep-sheet-title">{title}</p>
                   <p className="cp-prep-sheet-meta">
-                    {topicCount > 0 ? `${topicsDone} / ${topicCount} konu` : `${METRIC_LABEL.completion} %${progressPct}`}
+                    {/* Neyi saydığı açık (29 Kasım 2026): bitmiş konu / bütün konular. */}
+                    {topicCount > 0 ? `${topicsDone} / ${topicCount} konu tamamlandı` : `${METRIC_LABEL.completion} %${progressPct}`}
                     {examDate ? ` · sınav ${formatDayLong(examDate)}${examTime ? ` ${examTime}` : ""}` : ""}
                     {examPlace ? ` · ${examPlace}` : ""}
                     {daysLabel ? ` · ${daysLabel}` : ""}

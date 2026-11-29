@@ -487,7 +487,8 @@ describe("Plus önizlemeleri canlı çalışır, istek atmaz", () => {
     expect(paper.querySelector(".cp-cram-print")).toBeNull();
     // Baskı kurallarını tetikleyen sınıf önizlemede yok: ana sayfa yazdırılırken kâğıt sayfayı gizlemez.
     expect(container.querySelector(".cp-cram-sheet")).toBeNull();
-    expect(paper.querySelectorAll(".cp-cram-item").length).toBeGreaterThanOrEqual(3);
+    // Formüller özette durur, konu bölümünde ikinci kez yazılmaz (29 Kasım 2026); kâğıt yine dolu.
+    expect(paper.querySelectorAll(".cp-cram-item, .cp-cram-formula").length).toBeGreaterThanOrEqual(3);
   });
 });
 

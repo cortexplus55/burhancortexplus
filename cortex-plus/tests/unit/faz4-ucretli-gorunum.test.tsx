@@ -134,7 +134,9 @@ describe("Faz 4 — yol sonu Akıllı Kavrama Karnesi", () => {
     expect(html).toContain("Eksik &amp; Tuzak Soruları Çalış (Ücretsiz)");
     expect(html).toContain("Tüm Yolu Baştan Çöz — Karışık Sıra (Ücretsiz)");
     expect(html).toContain("Yeni Deneme Başlat (17 Kredi — Notlandırma Dahil)");
-    expect(html).toContain("cp-report-chip--emerald");
+    // Konu listesi bir kez (29 Kasım 2026): rozet satırda.
+    expect(html).toContain("cp-badge--emerald");
+    expect(html).not.toContain("cp-report-chip");
     // Öğrenciye iç kod adı gösterilmez.
     for (const code of ["illusion_of_competence", "claimFullyReady", "sourceKind"]) expect(html).not.toContain(code);
   });
@@ -151,7 +153,7 @@ describe("Faz 4 — yol sonu Akıllı Kavrama Karnesi", () => {
     });
     expect(screen.ready).toBe(false);
     const html = renderToStaticMarkup(createElement(ExamReadinessScreen, { screen }));
-    expect(html).toContain("cp-report-chip--gray");
+    expect(html).toContain("cp-badge--gray");
     expect(html).not.toContain(READY_HEADLINE);
   });
 

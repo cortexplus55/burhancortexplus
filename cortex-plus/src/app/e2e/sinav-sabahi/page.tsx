@@ -9,12 +9,42 @@ export const dynamic = "force-dynamic";
 /**
  * Uçtan uca fikstür (15 Kasım 2026, sınav sabahı kâğıdı paketi): gerçek bileşen ve gerçek derleyici, veritabanısız.
  * İçerik yer tutucu biçiminde; konuya özgü terim üretim koduna girmez (bu dosya yalnız fikstür).
+ * `?tek=1` (29 Kasım 2026, PR B): altı planlı konudan yalnız birinin dersi var; kâğıtta tek formül kartı ve tek
+ * bölüm (tam genişlik), kapsam satırı ("1 / 6 konudan derlendi …") ve dersin sık yapılan hatası.
  */
-export default async function E2eCramSheetPage() {
+export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string }> }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
+  const params = await searchParams;
   const lesson = (title: string, blocks: unknown[]) =>
     readLessonV3({ format: 3, title, screens: [{ heading: title, blocks }] })!;
-  const sheet = buildCramSheet({
+  const single = params.tek === "1";
+  const sheet = single
+    ? buildCramSheet({
+        topics: ["Birinci", "İkinci", "Üçüncü", "Dördüncü", "Beşinci", "Altıncı"].map((word, index) => ({
+          key: `t${index + 1}`,
+          label: `${word} konu`,
+        })),
+        lessons: [
+          {
+            topicKey: "t1",
+            lesson: readLessonV3({
+              format: 3,
+              title: "Birinci ders",
+              screens: [
+                {
+                  heading: "Birinci ders",
+                  blocks: [
+                    { type: "formula", formula: { title: "Birinci bağıntı", expression: "A = B \\cdot C" } },
+                    { type: "note", note: { title: "Akılda tut", body: "C sıfırsa A da sıfırdır.", tone: "remember" } },
+                  ],
+                },
+              ],
+              commonMistake: { claim: "Öğrenci A ile B'nin aynı büyüklük olduğunu düşünür.", correction: "A, B ile C'nin çarpımıdır." },
+            })!,
+          },
+        ],
+      })
+    : buildCramSheet({
     topics: [
       { key: "t1", label: "Birinci konu" },
       { key: "t2", label: "İkinci konu" },

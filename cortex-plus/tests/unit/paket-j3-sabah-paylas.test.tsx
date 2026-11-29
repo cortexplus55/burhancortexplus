@@ -129,7 +129,9 @@ describe("Paket J3 #14 · sınav sabahı kâğıdı", () => {
     expect(kinds).toEqual(["formula", "exam", "trap", "procedure", "hook", "mnemonic", "remember", "trap"]);
     expect(rows[0]!.text).toContain("v: hız (m/s)");
     expect(rows.find((row) => row.kind === "procedure")!.text).toBe("Hız farkını bul → Süreye böl");
-    expect(rows.at(-1)!.text).toBe("Sakın: Sabit hızda ivme vardır. · Doğrusu: Sabit hızda ivme sıfırdır.");
+    // 29 Kasım 2026: tek ön ek ve ikinci şahıs ("Sakın … sanma"); başlık yok, etiket "Sınav tuzağı".
+    expect(rows.at(-1)!.text).toBe("Sakın «Sabit hızda ivme vardır» sanma · Doğrusu: Sabit hızda ivme sıfırdır.");
+    expect(rows.at(-1)!.title).toBeNull();
     expect(rows.some((row) => row.text.includes("ışık"))).toBe(false);
     // Tür etiketi başlıkta ikinci kez yazılmaz (31 Ekim canlı deneme: "Sınav ipucu Sınav ipucu: …").
     expect(rows.find((row) => row.kind === "exam")!.title).toBeNull();

@@ -134,8 +134,20 @@ export function cramSectionBadge(section: Pick<CramSection, "reason" | "percent"
 /** Formül özetinin satırı: hangi konudan geldiği yazılır. */
 export type CramFormula = { topic: string; title: string | null; text: string };
 
+/** Kâğıdın kapsamı (29 Kasım 2026): planlı konulardan kaçının dersi ya da sınav maddesi kâğıda girdi. */
+export type CramCoverage = { covered: number; total: number };
+
+/** Kapsam satırı: "X / Y konudan derlendi · Diğer konuları işledikçe özetin otomatik genişler". */
+export function cramCoverageLine(coverage: CramCoverage | null | undefined): string | null {
+  if (!coverage || coverage.total <= 0) return null;
+  const head = `${coverage.covered} / ${coverage.total} konudan derlendi`;
+  return coverage.covered < coverage.total ? `${head} · Diğer konuları işledikçe özetin otomatik genişler` : head;
+}
+
 export type CramSheet = {
   sections: CramSection[];
+  /** Planlı konu yoksa null. */
+  coverage?: CramCoverage | null;
   weakSpots: CramWeakSpot[];
   focusTopics: CramFocusTopic[];
   /** Hazırlığın bütün formülleri, kâğıdın başında toplu (15 Kasım 2026). Bölümlerde de geçer. */
@@ -413,7 +425,7 @@ function blockItems(block: LessonBlock, fallbackTitle: string): CramItem[] {
     }
     case "exam_trap_card": {
       const { title, wrong, right } = block.trap;
-      const row = item("trap", title, `Sakın: ${clean(wrong)} · Doğrusu: ${clean(right)}`);
+      const row = item("trap", title, cramTrapLine(wrong, right));
       return row ? [row] : [];
     }
     case "memory_hook_card": {
@@ -433,14 +445,65 @@ export function collectLessonCram(lesson: LessonV3): CramItem[] {
     for (const block of screen.blocks) rows.push(...blockItems(block, fallback));
   }
   if (lesson.commonMistake) {
-    const row = item(
-      "trap",
-      "Sık yapılan hata",
-      `Sakın: ${clean(lesson.commonMistake.claim)} · Doğrusu: ${clean(lesson.commonMistake.correction)}`,
-    );
+    // Tek ön ek (29 Kasım 2026): satırın etiketi zaten "Sınav tuzağı"; "Sık yapılan hata: Sakın: Öğrenci …" çift ön
+    // ekti ve üçüncü şahıstı.
+    const row = item("trap", null, cramTrapLine(lesson.commonMistake.claim, lesson.commonMistake.correction));
     if (row) rows.push(row);
   }
   return rows;
+}
+
+/** Üçüncü şahıs çerçevesi: "Öğrenci(ler) …", "Çoğu öğrenci …", "Öğrencilerin çoğu …". */
+const LEARNER_FRAME =
+  /^(?:(?:çoğu|bazı|birçok|pek çok)\s+öğrenci(?:ler)?|öğrenciler(?:in)?\s+(?:çoğu|bir kısmı|büyük kısmı)|öğrenci(?:ler)?)\s*,?\s+/iu;
+/** İnanç fiili (üçüncü şahıs geniş zaman): "… olduğunu düşünür" → "… olduğunu sanma". */
+const BELIEF_VERB = /^(.+?)\s+(?:düşünür|sanır|zanneder|varsayar|inanır|kabul eder)(?:ler)?$/iu;
+/**
+ * Sık hata fiilleri (üçüncü şahıs geniş zaman → ikinci şahıs olumsuz emir). Liste kapalıdır: ünlüyle biten kökün
+ * ("atla-r") ve ünsüzle bitenin ("yaz-ar") ekini sözlüksüz ayırmak güvenli değil; listede olmayan fiil tırnak içinde
+ * aynen kalır.
+ */
+const ERROR_VERBS: readonly [RegExp, string][] = [
+  [/gözden kaçırır(?:lar)?$/iu, "gözden kaçırma"],
+  [/göz ardı eder(?:ler)?$/iu, "göz ardı etme"],
+  [/ihmal eder(?:ler)?$/iu, "ihmal etme"],
+  [/karıştırır(?:lar)?$/iu, "karıştırma"],
+  [/unutur(?:lar)?$/iu, "unutma"],
+  [/atlar(?:lar)?$/iu, "atlama"],
+  [/kullanır(?:lar)?$/iu, "kullanma"],
+  [/yazar(?:lar)?$/iu, "yazma"],
+  [/ekler(?:ler)?$/iu, "ekleme"],
+  [/çıkarır(?:lar)?$/iu, "çıkarma"],
+  [/hesaplar(?:lar)?$/iu, "hesaplama"],
+  [/uygular(?:lar)?$/iu, "uygulama"],
+];
+
+/** Yalnız sıradan sözcüğün baş harfi küçülür; özel ad, kısaltma ve formül başı ("ATP", "pH", "x²") korunur. */
+function lowerFirst(text: string): string {
+  if (!/^\p{Lu}\p{Ll}/u.test(text)) return text;
+  return `${text.charAt(0).toLocaleLowerCase("tr")}${text.slice(1)}`;
+}
+
+/**
+ * Sınav tuzağı satırı (29 Kasım 2026): tek ön ek, ikinci şahıs öğrenci dili. "Sakın <yanlış inanç> sanma · Doğrusu: …";
+ * yanlış bir eylemse ("Öğrenci A'yı B ile karıştırır") "Sakın A'yı B ile karıştırma". Kod bilgi yazmaz: yalnız çerçeveyi
+ * (özne ve fiil kipi) değiştirir; tanınmayan biçim tırnak içinde aynen kalır.
+ */
+export function cramTrapLine(wrong: unknown, right: unknown): string {
+  const correction = clean(right);
+  const tail = correction ? ` · Doğrusu: ${correction}` : "";
+  let belief = clean(wrong).replace(/[.!…]+$/u, "").replace(/^sakın\s*[:,]?\s*/iu, "").trim();
+  const framed = LEARNER_FRAME.test(belief);
+  belief = belief.replace(LEARNER_FRAME, "").trim();
+  if (!belief) return correction ? `Doğrusu: ${correction}` : "";
+  const thinks = BELIEF_VERB.exec(belief);
+  if (thinks) return `Sakın ${lowerFirst(thinks[1]!)} sanma${tail}`;
+  if (framed) {
+    for (const [verb, imperative] of ERROR_VERBS) {
+      if (verb.test(belief)) return `Sakın ${lowerFirst(belief.replace(verb, imperative))}${tail}`;
+    }
+  }
+  return `Sakın «${belief}» sanma${tail}`;
 }
 
 function rankOf(kind: CramKind): number {
@@ -459,7 +522,7 @@ type Bucket = { topic: string; key: string | null; candidates: CramItem[] };
 /** Kök kümesi (4+ harfli sözcüklerin ilk 5 harfi): aynı bilginin başka sözcüklerle yazılışını yakalar. */
 function stemSet(text: string): Set<string> {
   return new Set(
-    cramKey(text.replace(/(?:Sakın|Doğrusu)\s*:/gu, " "))
+    cramKey(text.replace(/(?:Sakın|Doğrusu)\s*:?|\bsanma\b/gu, " "))
       .split(" ")
       .filter((word) => word.length >= 4)
       .map((word) => word.slice(0, 5)),
@@ -664,8 +727,13 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
   }
 
   const itemCount = sections.reduce((sum, section) => sum + section.items.length, 0);
+  // Kapsam: yolun planlı konularından kâğıda satırı girenler (ders adıyla açılan ek bölüm sayılmaz).
+  const coverage: CramCoverage | null = buckets.length
+    ? { covered: buckets.filter((bucket) => bucket.candidates.length > 0).length, total: buckets.length }
+    : null;
   return {
     sections,
+    coverage,
     weakSpots,
     focusTopics,
     formulas,

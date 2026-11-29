@@ -2847,10 +2847,28 @@
   box-shadow: 0 0 0 6px var(--apw-page), inset 0 0 0 1px var(--apw-line-2);
 }
 
+/*
+  Yapışkan düğmenin tabanı (29 Kasım 2026, canlı denetim): belge eklenip yukarı kaydırılınca düğmeden önceki kartlar
+  (dosya listesi, "Ya da" seçenekleri, hızlı başlatma notu) düğmenin altına giriyor; yüzen hap ve 6 px'lik halkası kartın
+  üst kenarını yarım bir oyukla kesiyordu. Düğmenin arkasında sayfa genişliğinde opak bir taban var: sayfa renginde geniş
+  gölge, sayfanın yan boşluğuna kadar kırpılır (yatay kayma yok). Gölge düğmenin zemininin altında boyanır; içerik tabanın
+  altına düz bir çizgiyle girer, kart kenarı hapın çevresinde görünmez.
+*/
 .apw .apw-step > .apw-cta {
   position: sticky;
+  --apw-dock: 0 0 0 100vmax var(--apw-page);
   bottom: 1rem;
   z-index: 5;
+  clip-path: inset(-14px calc(-1 * clamp(1rem, 4vw, 1.5rem)) -12px);
+  box-shadow:
+    0 0 0 6px var(--apw-page),
+    0 14px 30px -14px color-mix(in srgb, var(--c-action, #4353f3) 85%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    var(--apw-dock);
+}
+
+.apw .apw-step > .apw-cta:disabled {
+  box-shadow: 0 0 0 6px var(--apw-page), inset 0 0 0 1px var(--apw-line-2), var(--apw-dock);
 }
 
 @media (max-width: 767px) {

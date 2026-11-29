@@ -32,8 +32,11 @@ export const CLASS_SHARE_NOTE =
   "Arkadaşın bağlantıyı açınca aynı çalışma yolu ve 1. ünitenin dersi kendi hesabına kopyalanır; senin notların ve sonuçların paylaşılmaz.";
 export const CLASS_SHARE_REWARD_NOTE = `Arkadaşın 1. ünitenin konu testini bitirince sana +${CLONE_REWARD_CREDITS} Bonus Kredi (ayda en çok ${CLONE_REWARD_MONTHLY_CAP} arkadaş). Davet hediyesi alan arkadaş için iki ödül birden verilmez.`;
 /** Sınav sabahı kâğıdının QR notu (ürün sahibinin metni). */
-export const CRAM_QR_NOTE =
-  "Bu özet kağıdının interaktif testini, sesli podcastini ve 1 dk çizimli videosunu kendi telefonunda ücretsiz çözmek için QR kodu okut";
+/**
+ * QR'ın çağrısı (29 Kasım 2026): eski metin "sesli podcastini ve 1 dk çizimli videosunu … ücretsiz" diyordu; bağlantı
+ * hazırlığın kopyasını açar (testler ve çalışma yolu), podcast ve video Plus'ta. Söz yalnız bağlantının yaptığı iş.
+ */
+export const CRAM_QR_NOTE = "Bu özetin interaktif testlerini ve çalışma yolunu telefonunda açmak için QR kodu okut.";
 
 /** Yeni kod (sunucu çağırır; `pick` test için rastgeleliği verir). */
 export function generateShareCode(pick: (alphabetSize: number) => number): string {
