@@ -54,9 +54,12 @@ import {
   STUDENT_LEAK_BAN,
   TEACHING_RUBRIC,
   THRESHOLD_OPTIONS_RULE,
+  TUTOR_RHYTHM_RULE,
   WHY_NOTE_RULE,
+  WRONG_OPTION_COACHING_RULE,
 } from "@/lib/learning/teaching-rubric";
 import { offKindDistractors } from "@/lib/learning/distractor-kind";
+import { markedNoteLines, markedNotesBlock, markedNotesVerifyBlock } from "@/lib/learning/note-emphasis";
 import { removableBlock } from "@/lib/learning/lesson-sanity";
 import { contentTokens, rootCoverage } from "@/lib/learning/lexical-overlap";
 import { splitTableCells } from "@/lib/learning/interval-text";
@@ -259,7 +262,7 @@ const SCHEMA = `{
       "blocks": [
         {"type": "text", "text": "formülün nasıl uygulanacağı, kısa"},
         {"type": "procedure", "procedure": {"title": "…", "steps": [{"label": "…", "detail": "kaynaktaki sayıyla"}]}},
-        {"type": "example", "example": {"prompt": "…", "givens": ["…"], "unknown": "…", "steps": ["…"], "result": "birimli sonuç", "solution": "…"}},
+        {"type": "example", "example": {"prompt": "…", "givens": ["…"], "unknown": "…", "steps": ["adımın işlemi"], "reasons": ["bu adımı neden attığın, tek kısa satır (steps ile aynı sırada)"], "result": "birimli sonuç", "solution": "…"}},
         {"type": "check", "check": {"type": "mcq", "prompt": "…", "options": ["…","…","…","…"], "answerIndex": 0, "explanation": "…", "optionWhy": ["…","…","…","…"], "review": {"prompt": "…", "options": ["…","…","…","…"], "answerIndex": 0, "explanation": "…"}}}
       ]
     },
@@ -443,6 +446,8 @@ export const TEACHER_SYSTEM =
   "Önce kavramın ne olduğunu, sonra neyle karıştırıldığını, sonra sınavda nasıl tanınacağını söyle. Zıtlıkla anlat (X böyledir, Y ise şöyle). " +
   // 6 Kasım 2026 (canlı sınav): günlük örnek kavramın sınıfını bozdu. Belgeli ve belgesiz istem bu bölümü paylaşır.
   `${EXAMPLE_CLASSIFICATION_RULE} ` +
+  // 29 Kasım 2026 (Özel Ders Hocası Yükseltmesi): sezgisel çapa, tahtada çözümlü örnek, hocanın fısıldadığı tuzak.
+  `${TUTOR_RHYTHM_RULE} ` +
   "SAYILAR: Kaynak bir sayı, eşik, aralık, oran ya da birim veriyorsa onu aynen yaz ('2 SD'nin altı', '%3', '13 cm'); " +
   "'yüksek', 'düşük', 'belirli bir değer' diye geçiştirme. Belgede olmayan standart müfredat sayısı yalnız " +
   "kavramın adını taşıyan genel bilgi kutusunda ve o kutunun çözümlü örneğinde yazılır.\n\n" +
@@ -512,7 +517,7 @@ export const TEACHER_SYSTEM =
   `öğrencinin gerçekten karıştırdığı ifadeler. ${SAME_KIND_DISTRACTOR_RULE} ${THRESHOLD_OPTIONS_RULE} ` +
   "Tek doğru şık. Soru cevabı vermesin; sayma sorusu ('kaç tür vardır') yok. " +
   "explanation doğru cevabın nedenini söyler VE her çeldiricinin gerçekte ne olduğunu söyler. optionWhy her şık için bir " +
-  "cümle (şık sayısı kadar). " +
+  `ya da iki cümle (şık sayısı kadar). ${WRONG_OPTION_COACHING_RULE} ` +
   // 29 Ekim 2026 (Paket H): kök tamlığı ve anahtar–açıklama kuralı ders, test ve deneme yazarında aynı metin.
   `${OPTION_ORDER_RULE} ${FUNCTION_NOTATION_RULE} ${SELF_CONTAINED_STEM_RULE} ${KEY_CONSISTENCY_RULE} ` +
   "review: öğrenci bu soruyu yanlış yaparsa ders sonunda sorulan ikinci sorudur; tam bir soru yaz (prompt, options, " +
@@ -660,6 +665,8 @@ export function teacherUserPrompt(input: TeacherLessonInput): string {
     input.previousTopic ? `ÖNCEKİ KONU (gerekirse tek cümleyle bağlan): ${input.previousTopic}` : "",
     input.learnerLine ? `ÖĞRENCİ: ${input.learnerLine}` : "",
     examPointsBlock(input.examPoints, "lesson"),
+    // 29 Kasım 2026 (Özel Ders Hocası Yükseltmesi): notta yıldızlı / "önemli" satırlar öncelikli sınav uyarısı.
+    input.mode === "topic" ? "" : markedNotesBlock(markedNoteLines(input.pages)),
     officialOutcomeBlock(input.officialOutcome, "lesson"),
     alternativeBlock(input.alternativeOf, lessonDepthForSubtopics(input.subtopics?.length ?? 0)),
     input.mode === "topic" ? "" : noteWarningsPromptLine(input.noteWarnings),
@@ -756,14 +763,20 @@ const RUBRIC_VERIFY =
   "ÖĞRETİM ÖLÇÜTÜ'ne (yazarın okuduğu metin aşağıda) uymayan ekran, kutu, soru ya da özet: tekrar, kaynağın kısaltmasını " +
   "açıklamadan aktarma, ilk geçtiği yerde açıklanmamış terim, boş cümle, döngüsel tanım, üstündeki cümleyi geri soran " +
   "soru, kavramı bilmeden çözülebilen soru (şıklardan yalnız biri sorulan kategoriden), en olası yanlışı ölçmeyen " +
-  "ikinci soru, kavramı düşüren özet. Bunlar 'medium'dur ('high' değil). " +
+  "ikinci soru, kavramı düşüren özet; ders kitabı ya da rapor diliyle ('…mektedir', 'gözlenir', 'değerlendirilir') " +
+  "yazılmış ya da yapmacık argo taşıyan metin; yanlış şıkkın optionWhy'ının koçluk yerine yalnız 'yanlış' demesi ya da " +
+  "öğrenciyi suçlaması; adımları olan çözümlü örnekte 'reasons' satırlarının olmaması. Bunlar 'medium'dur ('high' " +
+  "değil). " +
   TEACHING_RUBRIC +
+  ` Yazarın ritim ve koçluk kuralları (aynen): ${TUTOR_RHYTHM_RULE} ${WRONG_OPTION_COACHING_RULE}` +
   "\n";
 
 export const VERIFY_SYSTEM =
   "Sen titiz bir ders denetçisisin. Bir dersi, yazıldığı KAYNAK ile karşılaştırıyorsun. Şunları bul:\n" +
   "A) Kaynakta dayanağı olmayan olgu, tanım, sayı, tarih, kural ya da sınıflandırma. (Yeni bilgi taşımayan örnek " +
-  `vaka ya da benzetme sorun değildir. ${SOURCE_LINK_EXEMPTION} tone 'general' olan 'Genel bilgi' ve 'Neden böyle?' ` +
+  "vaka ya da benzetme sorun değildir; tahtada çözümlü örneğin kuralı göstermek için seçilmiş girdi değerleri de yeni " +
+  "bilgi değildir, ama sonucun kaynağın kuralından çıkmaması ya da örneğe yeni bir kural, eşik ya da sabit konması A'dır. " +
+  `${SOURCE_LINK_EXEMPTION} tone 'general' olan 'Genel bilgi' ve 'Neden böyle?' ` +
   "notu kaynakta olmayabilir; onu A'ya göre değil H'ye göre denetle.) Örnek, benzetme, örnek vaka ya da hafıza " +
   "çivisinde bir nesnenin, canlının ya da olayın ders kitabının koymadığı bir sınıfa konması A'dır ('high'). Yazarın " +
   `kuralı (aynen): ${EXAMPLE_CLASSIFICATION_RULE}\n` +
@@ -894,6 +907,7 @@ export function verifyPartUserPrompt(
   return [
     verifyUserPrompt(lesson, input),
     examPointsVerifyBlock(input.examPoints),
+    input.mode === "topic" ? "" : markedNotesVerifyBlock(markedNoteLines(input.pages)),
     input.mode === "topic" ? "" : lessonCorrectionVerifyLine(lessonCorrectionNow(input)),
     // Ünite dersi (20 Kasım 2026): kapsamı yargılayan denetçi yazarın okuduğu planı ve sözleşmeyi aynen okur.
     part.closing && input.subtopics?.length

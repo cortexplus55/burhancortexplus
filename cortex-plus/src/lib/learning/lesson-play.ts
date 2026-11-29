@@ -58,7 +58,7 @@ export const publicSectionCheckSchema = z.object({
   answerIndex: z.number().int().min(0).max(5).optional(),
   answer: z.string().min(1).max(80).optional(),
   expectedPoints: z.array(z.string().min(2).max(200)).min(1).max(4).optional(),
-  optionWhy: z.array(z.string().max(200)).max(6).optional(),
+  optionWhy: z.array(z.string().max(400)).max(6).optional(),
   whyRight: z.string().max(300).optional(),
   whyWrong: z.string().max(300).optional(),
   misconception: z.string().max(140).optional(),

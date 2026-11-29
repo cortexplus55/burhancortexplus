@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { FileText, X } from "lucide-react";
 import { DocumentPdfPreview } from "@/components/documents/document-pdf-preview";
+import type { SourceNoteTarget, SourcePreviewKind } from "@/lib/learning/source-preview";
 
 type Preview = {
   page: number;
@@ -106,6 +108,155 @@ export function SourcePageButton({
           </div>
         </div>
       ) : null}
+    </>
+  );
+}
+
+type NotePreview = Preview & { kind: SourcePreviewKind };
+
+/**
+ * "Kaynak notu gör" (29 Kasım 2026, Özel Ders Hocası Yükseltmesi): dersin araç satırında sade, ikincil düğme. Konunun
+ * geldiği kaynak sayfa ya da fotoğraf öğrencinin KENDİ yüklediği hâliyle açılır (sıfır uydurma görsel): PDF sayfası
+ * çizilir, fotoğraf kendisi gösterilir, slayt ve Word okunan metinle. Konu birden çok dosyadan geliyorsa pencerenin
+ * üstünde sayfa düğmeleri. Belgesiz ve hazır müfredat dersinde `targets` boştur ve düğme hiç çizilmez. Pencere gövdeye
+ * taşınır (portal): dersin yığın bağlamındaki sabit "Devam et" çubuğunun altında kalmasın.
+ */
+export function SourceNotesButton({
+  targets,
+  initialIndex = 0,
+}: {
+  targets: readonly SourceNoteTarget[];
+  initialIndex?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [previews, setPreviews] = useState<Record<string, NotePreview | "error">>({});
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const target = targets[Math.min(index, targets.length - 1)];
+  const key = target ? `${target.documentId}:${target.page}` : "";
+  const preview = key ? previews[key] : undefined;
+  const documentId = target?.documentId ?? "";
+  const page = target?.page ?? 0;
+  const fileName = target?.fileName ?? "";
+  const loaded = Boolean(key && previews[key]);
+
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !documentId || loaded) return;
+    let alive = true;
+    fetch(`/api/documents/${documentId}/page-preview?page=${page}`)
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as Partial<NotePreview> & { error?: string };
+        if (!alive) return;
+        if (!res.ok) {
+          setPreviews((have) => ({ ...have, [key]: "error" }));
+          return;
+        }
+        setPreviews((have) => ({
+          ...have,
+          [key]: {
+            page: data.page ?? page,
+            fileName: data.fileName ?? fileName,
+            signedUrl: data.signedUrl ?? null,
+            text: data.text ?? null,
+            kind: data.signedUrl ? (data.kind ?? "pdf") : "text",
+          },
+        }));
+      })
+      .catch(() => {
+        if (alive) setPreviews((have) => ({ ...have, [key]: "error" }));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, documentId, page, fileName, key, loaded]);
+
+  if (!targets.length || !target) return null;
+
+  function close() {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }
+
+  const dialog = (
+    <div className="als-source-drawer-back als-source-notes-back" role="presentation" onClick={close}>
+      <div
+        className="als-source-drawer als-source-notes-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-testid="source-notes"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header>
+          <h2 id={titleId}>{target.label}</h2>
+          <button ref={closeRef} type="button" className="als-source-drawer-close" aria-label="Kapat" onClick={close}>
+            <X className="h-4 w-4" />
+          </button>
+        </header>
+        {targets.length > 1 ? (
+          <div className="als-source-notes-tabs" role="group" aria-label="Kaynak sayfalar">
+            {targets.map((item, itemIndex) => (
+              <button
+                key={`${item.documentId}:${item.page}`}
+                type="button"
+                className="als-source-notes-tab"
+                aria-pressed={itemIndex === index}
+                onClick={() => setIndex(itemIndex)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="als-source-notes-stage">
+          {!preview ? <p className="als-source-notes-wait">Sayfa açılıyor…</p> : null}
+          {preview === "error" ? <p role="alert">Kaynak sayfa açılamadı.</p> : null}
+          {preview && preview !== "error" && preview.kind === "image" && preview.signedUrl ? (
+            // Öğrencinin kendi fotoğrafı: imzalı adres 10 dakika; boyutu bilinmeyen dış kaynak, düz resim.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="als-source-notes-image" src={preview.signedUrl} alt={`${target.label} (yüklediğin hâliyle)`} />
+          ) : null}
+          {preview && preview !== "error" && preview.kind === "pdf" && preview.signedUrl ? (
+            <DocumentPdfPreview signedUrl={preview.signedUrl} initialPage={preview.page} />
+          ) : null}
+          {preview && preview !== "error" && preview.kind === "text" ? (
+            <pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="als-source-notes"
+        aria-haspopup="dialog"
+        onClick={() => {
+          setIndex(Math.max(0, Math.min(initialIndex, targets.length - 1)));
+          setOpen(true);
+        }}
+      >
+        <FileText className="h-4 w-4" aria-hidden />
+        Kaynak notu gör
+      </button>
+      {open && typeof document !== "undefined" ? createPortal(dialog, document.body) : null}
     </>
   );
 }

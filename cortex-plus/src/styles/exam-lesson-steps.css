@@ -2391,3 +2391,157 @@
   outline: 1px solid var(--cx-focus);
   outline-offset: 3px;
 }
+
+/* Tahtada çözümlü örnek (29 Kasım 2026, Özel Ders Hocası Yükseltmesi): her adımın altında "Neden?" satırı. */
+/* Adım numarası metnin içinde ("1. …"); liste imi ikinci kez numara gibi görünmesin. */
+.als-board-steps {
+  list-style: none;
+  padding-left: 0;
+}
+
+.als-board-steps > li + li {
+  margin-top: var(--cx-space-8, 8px);
+}
+
+.als-board-why {
+  display: block;
+  margin-top: 0.2rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--cx-border-2, #334155);
+  color: var(--cx-text-secondary, #94a3b8);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.als-board-why-tag {
+  color: var(--cx-text-brand, #a5b4fc);
+  font-weight: 600;
+}
+
+/*
+  "Kaynak notu gör" (29 Kasım 2026, Özel Ders Hocası Yükseltmesi): araç satırında sade, ikincil düğme; öğrencinin kendi
+  yüklediği sayfa ya da fotoğraf pencerede büyüyerek açılır. Telefonda alttan sayfa, masaüstünde ortada pencere.
+*/
+.als-source-notes {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0 0.95rem;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+.als-source-notes:hover,
+.als-source-notes:focus-visible {
+  color: var(--cx-text-primary);
+  background: var(--cx-bg-3);
+}
+
+.als-source-notes:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+@media (max-width: 767px) {
+  .als-source-notes {
+    min-height: 44px;
+  }
+}
+
+.als-source-notes-back {
+  z-index: 60;
+}
+
+.als-source-notes-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(48rem, 100%);
+  min-height: min(60dvh, 560px);
+  max-height: min(88dvh, 900px);
+  background: var(--cx-bg-1, var(--cp-surface, #141414));
+  color: var(--cx-text-primary, #fff);
+  animation: als-source-notes-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes als-source-notes-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+.als-source-notes-dialog h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.als-source-notes-tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  padding-bottom: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.als-source-notes-tab {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0.85rem;
+  border: 1px solid var(--cx-border-2, #334155);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--cx-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.als-source-notes-tab[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--c-action, #4353f3);
+  color: var(--c-on-action, #fff);
+}
+
+.als-source-notes-stage {
+  min-height: 0;
+  overflow: auto;
+}
+
+.als-source-notes-image {
+  display: block;
+  width: 100%;
+  max-height: 68dvh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.als-source-notes-wait {
+  color: var(--cx-text-secondary);
+}
+
+@media (min-width: 768px) {
+  .als-source-notes-back {
+    align-items: center;
+    padding: 1.5rem;
+  }
+
+  .als-source-notes-dialog {
+    border-radius: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .als-source-notes-dialog {
+    animation: none;
+  }
+}

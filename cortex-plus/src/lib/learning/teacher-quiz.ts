@@ -14,6 +14,7 @@ import {
   STUDENT_LEAK_BAN,
   TEST_SET_RULE,
   THRESHOLD_OPTIONS_RULE,
+  WRONG_OPTION_COACHING_RULE,
 } from "@/lib/learning/teaching-rubric";
 import { contentTokens, rootCoverage, stemPhraseInAnswer } from "@/lib/learning/lexical-overlap";
 import { inventedKindSiblings, offKindDistractors } from "@/lib/learning/distractor-kind";
@@ -244,6 +245,7 @@ const design = (optionCount: OptionCount) =>
   `- ${FUNCTION_NOTATION_RULE}\n` +
   "- Yanlış şıkkın optionWhy'ı o şıkkın gerçekte neye karşılık geldiğini söyler ('(√2/2, √2/2) 45°'nin noktasıdır; " +
   "90°'nin noktası (0, 1)'dir'). Şıkkı tekrar edip yalnız 'olamaz / değildir' demek gerekçe değildir.\n" +
+  `- ${WRONG_OPTION_COACHING_RULE}\n` +
   "- İki şık aynı şeyi söylemez: aynı noktaları ya da öğeleri farklı sırayla ('(1, 0) ve (0, 1)' ile '(0, 1) ve " +
   "(1, 0)'), aynı değeri farklı yazımla ('1/2' ile '0,5').\n" +
   `- ${EQUIVALENT_OPTIONS_RULE}\n` +
@@ -529,7 +531,8 @@ const VERIFY_DOCUMENT =
   VERIFY_SET +
   "Kaynakta açıkça bozuk bir cümlenin kaynağın kendi örnekleriyle tutarlı anlamıyla kullanılması sorun değildir.\n" +
   MULTI_VERIFY +
-  "A-G 'high'. Şunlar 'low': kolay soru, uzun gerekçe.\n";
+  "A-G 'high'. Şunlar 'low': kolay soru, uzun gerekçe, yanlış şıkkın optionWhy'ının koçluk yerine yalnız hüküm " +
+  `vermesi (yazarın kuralı, aynen: ${WRONG_OPTION_COACHING_RULE}).\n`;
 
 const VERIFY_TOPIC =
   "Sen titiz bir sınav sorusu denetçisisin. Belgesi olmayan bir testi doğruluk açısından denetliyorsun. HER SORUYU ÖNCE " +
@@ -553,7 +556,8 @@ const VERIFY_TOPIC =
   `bir kavramdan ya da hastalıktan gelmesi (soru tahminle çözülüyor).${VERIFY_G_RULES}\n` +
   VERIFY_SET +
   MULTI_VERIFY +
-  "A-G 'high'. Şunlar 'low': kolay soru, uzun gerekçe.\n";
+  "A-G 'high'. Şunlar 'low': kolay soru, uzun gerekçe, yanlış şıkkın optionWhy'ının koçluk yerine yalnız hüküm " +
+  `vermesi (yazarın kuralı, aynen: ${WRONG_OPTION_COACHING_RULE}).\n`;
 
 const VERIFY_EXAM = VERIFY_DOCUMENT.replace(
   "C) Kaynakta dayanağı olmayan ya da kaynakla çelişen bilgi (kök, şık ya da gerekçede).\n",

@@ -42,7 +42,8 @@ export function FormulaCard({ formula }: { formula: NonNullable<LessonV2["sectio
 export function ExamTrapCard({ trap, topicHint }: { trap: LessonTrap; topicHint: string }) {
   return (
     <aside className="als-visual als-visual--trap" aria-label="Sınav tuzağı">
-      <p className="als-kicker als-kicker--trap">Sınav tuzağı</p>
+      {/* Hocanın fısıldadığı uyarı (29 Kasım 2026, Özel Ders Hocası Yükseltmesi): erişilebilir ad yine "Sınav tuzağı". */}
+      <p className="als-kicker als-kicker--trap">Sınav tuzağı · Çoğu kişi burada düşer</p>
       <p className="als-visual-title">{trap.title}</p>
       <p className="als-visual-wrong">
         <span className="als-tag als-tag--warn">Sakın</span>

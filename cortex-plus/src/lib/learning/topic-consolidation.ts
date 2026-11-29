@@ -39,6 +39,11 @@ export type ConsolidationTopic = {
    * bölümleri aşan model ünitesi bölünür, ayrı bölümler birleşmez, bant bölüm sayısına genişler. Yoksa null.
    */
   section?: string | null;
+  /**
+   * Konu haritasının önkoşul konu adları (29 Kasım 2026): çok belgeli kursta önkoşulu taşıyan ünite önce gelir
+   * (`orderByPrerequisites`). Verilmezse sıra yalnız öğrenme basamağından.
+   */
+  prerequisites?: readonly string[];
 };
 
 /** Modelin ünitesi; `topics` girdi konularının sırası (kurs sırası). Hiçbir üniteye girmeyen konu kendi ünitesidir. */
@@ -138,7 +143,7 @@ type Work = {
   title: string;
   items: Item[];
   examWeight: "high" | "medium" | "low";
-  /** null: basamağı bilinmeyen parça var (sıra değişmez). */
+  /** null: basamağı yazılmamış (çok belgeli kursta `DEFAULT_UNIT_STAGE` sayılır). */
   stage: UnitStage | null;
   /** Kurs sırasındaki yeri (ilk konusunun girdi sırası). */
   position: number;
@@ -179,6 +184,44 @@ function sameKey(left: string, right: string): boolean {
   const ta = new Set(a.split(" "));
   const tb = new Set(b.split(" "));
   return ta.size >= 2 && tb.size >= 2 && jaccard(ta, tb) >= 0.75;
+}
+
+/** Basamağı yazılmamış ünitenin basamağı: konu haritası istemindeki "emin değilsen 2" ile aynı. */
+export const DEFAULT_UNIT_STAGE: UnitStage = 2;
+
+/**
+ * Önkoşul sırası (29 Kasım 2026, Özel Ders Hocası Yükseltmesi): bir ünitenin konusu başka bir ünitedeki bir konuyu
+ * (ya da birleşmiş ünite adını) önkoşul sayıyorsa o ünite önce gelir. Kararlı topolojik sıra: hazır olanlar arasında
+ * mevcut sıra korunur; döngüde (karşılıklı önkoşul) kalanlar mevcut sırayla eklenir. Kod başlık yazmaz, ünite
+ * birleştirmez; yalnız sıralar. Önkoşul adı hiçbir üniteye oturmazsa yok sayılır.
+ */
+export function orderByPrerequisites<U extends { title: string; items: readonly { title: string }[] }>(
+  units: readonly U[],
+  topicsOf: (unit: U) => readonly { title: string; prerequisites?: readonly string[] }[],
+): U[] {
+  const titlesOf = units.map((unit) => [unit.title, ...unit.items.map((item) => item.title), ...topicsOf(unit).map((topic) => topic.title)]);
+  const owner = (title: string): number => titlesOf.findIndex((titles) => titles.some((have) => sameKey(have, title)));
+  const deps = units.map((unit, index) => {
+    const set = new Set<number>();
+    for (const topic of topicsOf(unit)) {
+      for (const prerequisite of topic.prerequisites ?? []) {
+        const from = owner(prerequisite);
+        if (from >= 0 && from !== index) set.add(from);
+      }
+    }
+    return set;
+  });
+  if (deps.every((set) => set.size === 0)) return [...units];
+  const placed = new Set<number>();
+  const order: number[] = [];
+  while (order.length < units.length) {
+    let next = units.findIndex((_, index) => !placed.has(index) && [...deps[index]!].every((dep) => placed.has(dep)));
+    // Döngü: önkoşulu karşılanamayan ilk ünite mevcut sırasıyla.
+    if (next < 0) next = units.findIndex((_, index) => !placed.has(index));
+    placed.add(next);
+    order.push(next);
+  }
+  return order.map((index) => units[index]!);
 }
 
 /**
@@ -495,16 +538,27 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
     work.sort((a, b) => a.position - b.position);
   }
 
-  // 8) Fotoğraf seti ya da çok belgeli kurs: öğrenme basamağına göre (kararlı). Basamağı eksik ünite varsa sıra kalır.
+  // 8) Fotoğraf seti ya da çok belgeli kurs (karma PDF + slayt + el yazısı): yükleme sırası değil öğrenme sırası. Önce
+  // öğrenme basamağı (kararlı); 29 Kasım 2026'dan beri basamağı yazılmamış ünite haritanın kendi varsayılanıyla 2 sayılır
+  // ("emin değilsen 2"; önceden tek eksik basamak bütün sıralamayı iptal ediyordu). Hiçbir ünite basamak taşımıyorsa
+  // (eski harita) basamak sıralaması yok. Sonra önkoşul: bir ünitenin konusu başka bir ünitedeki konuyu önkoşul
+  // sayıyorsa o ünite önce gelir (döngüde sıra kalır).
   const documentCount = new Set(work.flatMap((unit) => [...docsOf(unit)])).size;
   const photo = work.some((unit) => [...docsOf(unit)].some((documentId) => docs.get(documentId)?.kind === "photo"));
   const wantsStage = photo || documentCount > 1;
-  const stageOrdered = wantsStage && work.length > 1 && work.every((unit) => unit.stage != null);
+  const stageOrdered = wantsStage && work.length > 1 && work.some((unit) => unit.stage != null);
   if (stageOrdered) {
+    const stageOf = (unit: Work) => unit.stage ?? DEFAULT_UNIT_STAGE;
     work = work
       .map((unit, order) => ({ unit, order }))
-      .sort((a, b) => a.unit.stage! - b.unit.stage! || a.order - b.order)
+      .sort((a, b) => stageOf(a.unit) - stageOf(b.unit) || a.order - b.order)
       .map(({ unit }) => unit);
+  }
+  if (wantsStage && work.length > 1) {
+    work = orderByPrerequisites(
+      work,
+      (unit) => memberIndexes(unit).map((index) => input.topics[index]!),
+    );
   }
 
   const units = work.map((unit): MainUnit => {

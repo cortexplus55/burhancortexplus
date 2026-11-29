@@ -16,6 +16,11 @@ export type SourceDocRef = {
    * konmaz. Yardımcı kaynağın şekli, ders hiç anmadığı hâlde şema kartı oluyordu.
    */
   figureSupportOnly?: number[];
+  /**
+   * Konunun bu belgedeki sayfaları (kendi sayfaları, sonra yardımcı sayfalar; 29 Kasım 2026, "Kaynak notu gör"). Verilmezse
+   * `pages` metninin ilk sayısı.
+   */
+  pageList?: number[];
 };
 
 export type LessonSourceMatch = { documentId: string; page: number; fileName: string };
@@ -264,4 +269,65 @@ export function planFigureSources(
     plan.set(i, match);
   }
   return plan;
+}
+
+/* ───────────── Kaynak notu (29 Kasım 2026, Özel Ders Hocası Yükseltmesi) ───────────── */
+
+/** Önizlemenin biçimi: PDF sayfası çizilir, fotoğraf kendisi gösterilir; slayt, Word ve HEIC okunan metinle. */
+export type SourcePreviewKind = "pdf" | "image" | "text";
+
+/** Tarayıcının doğrudan çizebildiği resim türleri (HEIC değil). */
+const DRAWABLE_IMAGE = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]);
+
+export function previewKind(mime: string | null | undefined): SourcePreviewKind {
+  const value = (mime ?? "").toLocaleLowerCase("en");
+  if (value === "application/pdf") return "pdf";
+  if (DRAWABLE_IMAGE.has(value)) return "image";
+  return "text";
+}
+
+/** Kaynak notu penceresinde bir düğme: bir belgenin bir sayfası. */
+export type SourceNoteTarget = { documentId: string; page: number; fileName: string; label: string };
+
+/** Kaynak notu penceresinde en çok bu kadar sayfa düğmesi (uzun kitapta liste taşmasın). */
+export const SOURCE_NOTE_TARGETS_MAX = 12;
+
+/** Dosya adının türü: "Fotoğraf", "Slayt", "Belge" (yalnız uzantıdan; içerik okunmaz). */
+function fileKindWord(fileName: string): "Fotoğraf" | "Slayt" | "Sayfa" {
+  const ext = fileName.toLocaleLowerCase("en").split(".").pop() ?? "";
+  if (["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"].includes(ext)) return "Fotoğraf";
+  if (["ppt", "pptx", "key", "odp"].includes(ext)) return "Slayt";
+  return "Sayfa";
+}
+
+/**
+ * Konunun kaynak sayfaları, belge sırasıyla: her belgenin `pageList`'i (yoksa `pages` metninin ilk sayısı). Belgesiz
+ * ve hazır müfredat dersinde boş: düğme hiç görünmez. Etiket öğrencinin dilinde: "Ders notu.pdf · s.3", "Slayt 2",
+ * tek resimli fotoğrafta yalnız dosya adı.
+ */
+export function sourceNoteTargets(docs: readonly SourceDocRef[]): SourceNoteTarget[] {
+  const out: SourceNoteTarget[] = [];
+  for (const doc of docs) {
+    const pages = doc.pageList?.length ? doc.pageList : [firstPageNumber(doc.pages)].filter((page): page is number => page != null);
+    const list = pages.length ? [...new Set(pages)] : [1];
+    const kind = fileKindWord(doc.name);
+    for (const page of list) {
+      if (out.length >= SOURCE_NOTE_TARGETS_MAX) return out;
+      const label =
+        kind === "Fotoğraf" && list.length === 1
+          ? doc.name
+          : kind === "Slayt"
+            ? `${doc.name} · Slayt ${page}`
+            : `${doc.name} · s.${page}`;
+      out.push({ documentId: doc.id, page, fileName: doc.name, label });
+    }
+  }
+  return out;
+}
+
+/** Pencere açılınca seçili sayfa: adımın eşleşen kaynağı (şekil ya da künye) listede varsa o, yoksa ilki. */
+export function defaultSourceNoteIndex(targets: readonly SourceNoteTarget[], current: LessonSourceMatch | null): number {
+  if (!current) return 0;
+  const index = targets.findIndex((target) => target.documentId === current.documentId && target.page === current.page);
+  return index >= 0 ? index : 0;
 }

@@ -45,7 +45,58 @@ export const TEACHING_RUBRIC =
   "bilgiyi öğretmen gibi doğrudan söyle. Kaynak yalnız bir eşleşme veriyorsa ('Genel oy – 1934') eşleşmeyi doğal " +
   "yaz ('Genel oy: 1934'); terimin ne olduğunu kaynak tanımlamıyorsa onu yalnız bir 'Genel bilgi' kutusunda açıkla. " +
   "10) 'Örnek vaka' kutusu somut bir durumdur (kim, ne zaman, ne oldu) ve sonucu kavramdan çıkar; genel kuralı " +
-  "('Bir çocuğun ölçümleri eğride izlenir') yeniden söyleyen kutu vaka değildir.";
+  "('Bir çocuğun ölçümleri eğride izlenir') yeniden söyleyen kutu vaka değildir. " +
+  // 29 Kasım 2026 (Özel Ders Hocası Yükseltmesi, ürün sahibi): ders kitabı / rapor dili okunmuyordu.
+  "11) Canlı hoca sesi: öğrencinin karşısında oturan deneyimli bir özel ders hocası gibi doğrudan 'sen'e anlat. " +
+  "Ders kitabı ve rapor kalıbı yazma: '…mektedir / …maktadır' ekleri, 'gözlenir', 'değerlendirilir', 'belirtilir', " +
+  "'ifade edilir', 'söz konusudur', 'dikkat edilmelidir' yerine bilgiyi canlı ve etken söyle ('Burada X olur', 'Bunu " +
+  "şöyle ayırırsın'). Sıcak ama net ve özgüvenli: yapmacık genç dili ('kanka', 'abi', 'şampiyon', 'hadi bakalım', " +
+  "'efsane'), emoji ve abartılı övgü yok; kendinden ya da yapay zekâdan söz etme, 'harika bir soru' gibi kalıp yok. " +
+  "Terimin tanımı ('X'e Y denir') bu yasağa girmez.";
+
+/**
+ * Hoca sesinin kısa hâli (29 Kasım 2026): ölçütün 11. maddesiyle aynı yasak; adımı "Farklı anlat" ve test içi eğitmen
+ * gibi kısa istemler bunu okur.
+ */
+export const TUTOR_VOICE_LINE =
+  "SES: Karşısında oturan deneyimli bir özel ders hocası gibi doğrudan 'sen'e, sıcak ama net ve özgüvenli konuş. Ders " +
+  "kitabı ve rapor kalıbı ('…mektedir', 'gözlenir', 'değerlendirilir', 'söz konusudur') yok; yapmacık argo, emoji ve " +
+  "abartılı övgü yok; kendinden ya da yapay zekâdan söz etme.";
+
+/**
+ * Özel ders ritmi (29 Kasım 2026, Özel Ders Hocası Yükseltmesi, ürün sahibinin kararı): ders kuru bir özet gibi
+ * okunuyordu. Bir dersin içinde üç vuruş doğal biçimde durur: soyut kavramı açan sezgisel çapa, tahtada adım adım
+ * çözülen örnek (her adımın yanında "neden"), hocanın fısıldadığı sınav tuzağı. Ders YAZARI ve DENETÇİSİ bu metni
+ * aynen okur; kod (`lessonRhythm`) dördüncü vuruşla (yanlış şıkta koçluk) birlikte ölçer. Ders adı ya da sayı yok.
+ */
+export const TUTOR_RHYTHM_RULE =
+  "ÖZEL DERS RİTMİ (yalnız konunun kendi kaynağına dayanarak, dersin içine doğal biçimde yerleşir): " +
+  "(a) SEZGİSEL ÇAPA: Dersin en soyut bir-iki kavramının ilk anlatım metni (önce dene sorusunun ekranı değil) 'Şöyle " +
+  "düşün:' ile başlayan 2-3 cümlelik somut bir benzetme ya da gözde canlanan bir durumla açılır; sonra kavrama " +
+  "bağlanır. Çapa yeni sayı, kural ya da sonuç taşımaz ve ÖRNEĞİN SINIFLANDIRMASI kuralına uyar; her kavramı çapayla " +
+  "açma. (b) TAHTADA ÇÖZÜMLÜ ÖRNEK: 'example' bloğunda kuralı havada bırakma: kaynaktaki bir kuralı, formülü ya da " +
+  "mekanizmayı somut bir örnek üstünde adım adım çöz; 'steps' her adımın işlemini, aynı sıradaki 'reasons' o adımı " +
+  "NEDEN attığını tek kısa satırla söyler ('Önce birimleri eşitliyoruz, çünkü formül aynı birimle çalışır'). Örnek " +
+  "kaynağın kendi değerlerini kullanır; kaynakta değer yoksa yalnız kuralı göstermeye yarayan basit girdi değerleri " +
+  "seçebilirsin: girdi değeri örnektir, ama sonuç yalnız kaynağın kuralından çıkar ve yeni kural, eşik ya da sabit " +
+  "eklenmez. Sayısal olmayan konuda örnek, kaynaktaki kuralı somut bir durumda adım adım uygular (durum, hangi kural, " +
+  "neden, sonuç). (c) SINAV TUZAĞI: 'exam_trap_card' hocanın kulağına fısıldadığı uyarıdır: title sınavda çoğu " +
+  "kişinin düştüğü yeri adlandırır, wrong o yanlış inancın kendisi, right doğrusu, tell 'sen'e konuşan tek ayırt " +
+  "ettirici cümle ('Kökte … görürsen …'); en kritik istisnayı ya da en çok karıştırılan ikiliyi seç.";
+
+/**
+ * Yanlış şıkta koçluk (29 Kasım 2026, Özel Ders Hocası Yükseltmesi). Öğrenci yanlış şıkkı seçince ekran o şıkkın
+ * `optionWhy` satırını ilk sırada gösterir; satır yalnız "bu şık yanlış" diyordu. Ders ve test YAZARI ile DENETÇİSİ bu
+ * metni aynen okur. Model çağrısı yok: koçluk yazım anında, şık başına bir kez yazılır.
+ */
+export const WRONG_OPTION_COACHING_RULE =
+  "YANLIŞ ŞIKTA KOÇLUK: Yanlış şıkkın optionWhy'ı, o şıkkı seçen öğrenciye konuşan sıcak bir koçluk notudur (1-2 " +
+  "cümle, en çok 280 karakter): önce o seçimin neden mantıklı göründüğünü kısaca kabul et (hangi kavramla, hangi benzerlik yüzünden " +
+  "karıştırılır), sonra iki şeyi ayıran farkı ve şıkkın gerçekte neye karşılık geldiğini söyle ('Bu şıkka gitmen çok " +
+  "anlaşılır, X ile Y aynı birimi kullanır; ama burada sorulan Z, o yüzden …'). Her şıkta aynı kalıpla başlama; " +
+  "suçlama ('yanlış yaptın', 'dikkatsizlik') yok; şıkkı tekrar edip yalnız 'olamaz / değildir' demek koçluk değildir. " +
+  "Doğru şıkkın optionWhy'ı neden doğru olduğunu söyler. Doğru/yanlış sorusunda explanation yanlış cevaplayana da " +
+  "okunur: yanılgının neden çekici olduğunu yarım cümleyle kabul edip doğrusunu söyler.";
 
 /**
  * Blok rolleri (30 Ekim 2026, ürün sahibinin kararı). Canlı "Farklı anlat" dersinde kaynağın sınav ipucundaki sayısal

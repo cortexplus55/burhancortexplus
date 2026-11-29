@@ -396,7 +396,8 @@ export const sectionCheckSchema = z.object({
    * Her şık için bir cümle. Doğru şık gerekçeyi, çeldirici ise o yanılgının
    * neden uymaz olduğunu söyler. Uzunluk seçeneklerle aynı olmalıdır.
    */
-  optionWhy: z.array(z.string().max(200)).max(6).optional().catch(undefined),
+  // Koçluk satırı 1-2 cümle (29 Kasım 2026, yanlış şıkta koçluk): test sorusunun sınırıyla aynı (400).
+  optionWhy: z.array(z.string().max(400)).max(6).optional().catch(undefined),
   /**
    * Doğru/yanlış kontrolünde ifade yanlışsa doğru hâli, tek cümle. Cevaptan
    * sonra "Doğrusu" satırında gösterilir (9 Ekim 2026, Faz 5 kararı).
@@ -511,6 +512,11 @@ export const lessonExampleSchema = z.object({
   givens: z.array(z.string().min(1).max(160)).max(8).optional(),
   unknown: z.string().min(2).max(200).optional(),
   steps: z.array(z.string().min(2).max(400)).max(8).optional(),
+  /**
+   * Tahtada çözümlü örnek (29 Kasım 2026, Özel Ders Hocası Yükseltmesi): `steps` ile aynı sırada, her adımın "neden"i
+   * (tek kısa satır). İsteğe bağlı; bozuk ya da eksik dizi örneği düşürmez, yalnız gerekçeler gösterilmez.
+   */
+  reasons: z.array(z.string().max(240)).max(8).optional().catch(undefined),
   result: z.string().min(1).max(200).optional(),
 });
 
@@ -1304,7 +1310,7 @@ function checkTeachingFields(
     named.optionWhy.length === optionCount &&
     named.optionWhy.every((reason) => typeof reason === "string")
   ) {
-    out.optionWhy = (named.optionWhy as string[]).map((reason) => reason.trim().slice(0, 200));
+    out.optionWhy = (named.optionWhy as string[]).map((reason) => reason.trim().slice(0, 400));
   }
   return out;
 }

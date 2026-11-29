@@ -355,6 +355,10 @@ export default async function ExamNodePage({
     const figureHints = figureHintsByDoc.get(id);
     const ownPages = new Set(topicPages.get(id) ?? []);
     const supportOnly = topicPages.size ? (figureHints ?? []).map((hint) => hint.page).filter((page) => !ownPages.has(page)) : [];
+    // "Kaynak notu gör" (29 Kasım 2026): konunun kendi sayfaları, sonra yardımcı sayfalar; belge başına en çok 12.
+    const pageList = [
+      ...new Set([...[...ownPages].sort((a, b) => a - b), ...[...(supportPagesByDoc.get(id) ?? [])].sort((a, b) => a - b)]),
+    ].slice(0, 12);
     return row
       ? [
           {
@@ -366,6 +370,7 @@ export default async function ExamNodePage({
               ? { figurePages: figureHints.map((hint) => hint.page), figureHints }
               : {}),
             ...(supportOnly.length ? { figureSupportOnly: supportOnly } : {}),
+            ...(pageList.length ? { pageList } : {}),
           },
         ]
       : [];

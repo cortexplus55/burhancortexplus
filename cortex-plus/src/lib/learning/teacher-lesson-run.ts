@@ -53,6 +53,7 @@ import {
 } from "@/lib/learning/teacher-lesson";
 import { classifyAcademicDomain, type DomainClassification } from "@/lib/learning/visual-scenes/archetype";
 import { uncoveredSubtopics } from "@/lib/learning/lesson-subtopics";
+import { lessonRhythm } from "@/lib/learning/tutor-rhythm";
 
 /*
   Öğretmen ders motoru, akışlı (18 Ekim 2026, ürün sahibinin kararı: "ders ~10 sn'de açılsın,
@@ -847,6 +848,8 @@ export async function teacherLessonPipeline(
       }
     }
     const done = !lessonLevelStructureIssues(delivered, input).some(isCoverageIssue);
+    // Özel ders ritmi (29 Kasım 2026): dört vuruş ve soğuk kalıp sayısı yalnız günlüğe; metne dokunulmaz.
+    console.info("teacher_lesson_rhythm", lessonRhythm(delivered));
     return {
       lesson: stripLessonIssueTags(delivered),
       issues: lowIssues,
