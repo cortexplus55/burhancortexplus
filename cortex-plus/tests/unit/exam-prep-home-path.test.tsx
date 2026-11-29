@@ -61,7 +61,7 @@ function renderHome(overrides: Partial<Parameters<typeof ExamPrepHome>[0]> = {})
 }
 
 function openOptions() {
-  fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+  fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
 }
 
 describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => {
@@ -82,12 +82,16 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
     expect(container.querySelector(".cp-puck, .cp-path-beam")).toBeNull();
   });
 
-  it("kıyas ürünü sol kartı: başlık altında hazırlık ve tamamlanan ders özeti, Ders düğmesi, simgeli sekmeler", () => {
+  it("kıyas ürünü sol kartı: başlık altında tek ilerleme göstergesi ve tamamlanan ders özeti, simgeli sekmeler", () => {
     const { container } = renderHome({ nodes: [{ ...lesson, status: "done" }, { ...podcast, status: "ready" }], topicsDone: 1 });
     const aside = container.querySelector(".cp-prep-aside") as HTMLElement;
     expect(aside).toBeTruthy();
-    expect(aside.querySelector(".cp-prep-hero-meta")?.textContent).toMatch(/Hazırlık: %\d+1 ders tamamlandı/);
-    expect(aside.querySelector(".cp-prep-hero-action--lesson")?.textContent).toBe("Ders");
+    // 29 Kasım 2026 sadeleştirme: tek ilerleme göstergesi (Tamamlama + çubuk); Hazırlık puanı İlerleme sekmesinde.
+    expect(aside.querySelector(".cp-prep-hero-meta")?.textContent).toMatch(/Tamamlama: %\d+1 ders tamamlandı/);
+    expect(aside.querySelector(".cp-prep-hero-meta")?.textContent).not.toMatch(/Hazırlık:/);
+    expect(aside.querySelector('[role="progressbar"]')).toBeTruthy();
+    // Simgeli düğme satırı kalktı; araçlar "Araçlar" penceresinde.
+    expect(aside.querySelector(".cp-prep-hero-actions")).toBeNull();
     expect(aside.querySelectorAll(".cp-prep-tab-icon")).toHaveLength(2);
     expect(container.querySelector(".cp-prep-main .cp-path-next")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Bugün başla/ }).textContent).toMatch(/Tamamlandı/);
@@ -230,20 +234,21 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
 // 17 Ekim 2026, kıyas ürünüyle yan yana: başlık alanı, sıradaki etiketi, son sonuç kartı,
 // hazırlık düzeyi (radar + tahmin) ve "Deneme sınavı oluştur".
 describe("hazırlık sayfası: kıyas ürünü düzeni (17 Ekim 2026)", () => {
-  it("başlık alanında ders etiketi ve etiketli Düello / Daha fazla; üst çubukta sohbet ve +", () => {
+  it("başlık alanında ders etiketi; üst çubukta tek etiketli 'Araçlar'; araçlar pencerede etiketleriyle", () => {
     const { container } = renderHome({ canShare: true });
     expect(container.querySelector(".cp-prep-hero-kicker")?.textContent).toBe("Okul");
     expect(screen.getByRole("heading", { level: 1, name: "Termodinamik" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Düello/ }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/duello");
-    expect(screen.getByRole("button", { name: "Okulunla paylaş" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Hazırlık seçenekleri" }).textContent).toContain("Daha fazla");
+    // 29 Kasım 2026 sadeleştirme: üst çubukta Sınıfla Paylaş + üç etiketsiz simge yerine tek "Araçlar".
     const toolbar = screen.getByRole("toolbar", { name: "Hazırlık işlemleri" });
-    // 23 Ekim 2026: sohbet, soru çöz (ürün sahibinin kararı: hazırlık sayfasında da) ve +.
-    // 20 Kasım 2026 (Faz 7): başta "📲 Sınıfla Paylaş" (sınıfla paylaşımın tek girişi).
-    expect(toolbar.querySelectorAll("a, button")).toHaveLength(4);
-    expect(toolbar.querySelector("button")?.textContent).toBe("📲 Sınıfla Paylaş");
-    expect(screen.getByRole("link", { name: "Soru çöz" }).getAttribute("href")).toBe("/soru-coz?hazirlik=prep-1");
-    expect(screen.getByRole("button", { name: "Etkinlik oluştur" })).toBeTruthy();
+    expect(toolbar.querySelectorAll("a, button")).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: /Düello/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
+    expect(screen.getByRole("link", { name: /Düello/ }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/duello");
+    expect(screen.getByRole("button", { name: "Okulundaki arkadaşlarınla paylaş" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "📲 Sınıfla Paylaş" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Soru çöz/ }).getAttribute("href")).toBe("/soru-coz?hazirlik=prep-1");
+    expect(screen.getByRole("link", { name: /öğretmene sor/ }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/sohbet");
+    expect(screen.getByRole("button", { name: "Ders oluştur" })).toBeTruthy();
   });
 
   it("sıradaki düğümün yanında 'Sıradaki' ve konunun adı", () => {

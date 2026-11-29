@@ -1,5 +1,6 @@
 "use client";
 import "@/styles/node-generation-progress.css";
+import "@/styles/session-simplify.css";
 import { useNodeLifecycle, type ExamNodeSessionProps } from "@/components/parity/exam-node/use-node-lifecycle";
 import { ExitDialog, SaveStatus, SessionCoach, SessionCreditGate, StudyBar, WaitScreens } from "@/components/parity/exam-node/chrome";
 import { OpenSignals, SetupScreens } from "@/components/parity/exam-node/open-screens";

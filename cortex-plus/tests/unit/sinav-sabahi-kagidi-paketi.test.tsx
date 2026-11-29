@@ -217,9 +217,9 @@ describe("kâğıdın ekranı", () => {
 describe("bulunabilirlik ve baskı", () => {
   it("hazırlık sayfasında üst eylem ve Daha fazla menüsü; Çalışma Stüdyosu kartı", () => {
     const home = read("src/components/parity/exam-prep-home.tsx");
-    expect(home).toContain("Sabah kâğıdı");
+    // 29 Kasım 2026 sadeleştirme: üç giriş yerine tek giriş, "Araçlar" penceresinde ve etiketli.
     expect(home).toContain("Sınav Sabahı Kağıdı");
-    expect(home.match(/examPrepCramSheetHref\(prepId\)/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(home.match(/examPrepCramSheetHref\(prepId\)/g)?.length).toBe(1);
     const hub = read("src/components/parity/tools-hub.tsx");
     expect(hub).toContain("⚡ Sınav Sabahı Kağıdı");
     expect(read("src/app/araclar/page.tsx")).toContain("loadLatestPrep(supabase, user.id)");

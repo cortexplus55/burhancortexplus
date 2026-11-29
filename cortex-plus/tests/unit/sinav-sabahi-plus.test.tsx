@@ -179,7 +179,8 @@ describe("hazırlık sayfasındaki düğme", () => {
   it("hazırlık sayfası kilidi yolun Plus adımlarıyla aynı okumadan verir", () => {
     const page = read("src/app/deneme-sinavlari/[prepId]/page.tsx");
     expect(page).toContain("cramSheetLocked: skipKinds.size > 0");
-    expect(read("src/components/parity/exam-prep-home.tsx")).toContain("cramSheetLocked={shareTools?.cramSheetLocked ?? false}");
+    // 29 Kasım 2026: giriş "Araçlar" penceresinde; kilitliyse "Plus" rozeti (kapı kâğıdın sayfasında).
+    expect(read("src/components/parity/exam-prep-home.tsx")).toContain('{shareTools?.cramSheetLocked ? <span className="cp-prep-extra-plus">Plus</span> : null}');
   });
 });
 

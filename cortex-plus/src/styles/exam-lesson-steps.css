@@ -2340,3 +2340,54 @@
     transition: none;
   }
 }
+
+/* ===================== Sadeleştirme (29 Kasım 2026) ===================== */
+
+/* ---------- Ders içi: "Harika! Devam et" çubuğu "Farklı anlat"ın üstüne binmesin ---------- */
+
+.als:has(.als-feedback) .als-reexplain {
+  scroll-margin-bottom: calc(var(--als-fb-h, 5.5rem) + 1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Çubuk yapışkan; "Farklı anlat" satırının hemen altında ondan ayrık durur (yapışmadan önce de). */
+.als:has(.als-reexplain) .als-feedback {
+  margin-top: 1.5rem;
+}
+
+/* ---------- Ders bekleme kartı: noktalar ile "Okuduklarımla bitir" iç içe girmesin ---------- */
+
+.als-building {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.als-building .als-building-dots {
+  display: inline-flex;
+  margin: 1.25rem 0 0;
+}
+
+/* Sınıfı tanımsızdı: düğme biçimsiz, noktaların yanına yapışık çiziliyordu. */
+.als-building .als-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 1.25rem;
+  padding: 0 var(--cx-space-18, 18px);
+  border: 0;
+  border-radius: var(--cx-radius-max, 999px);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s, inherit);
+  cursor: pointer;
+}
+
+.als-building .als-primary:hover {
+  background: var(--cx-bg-3);
+}
+
+.als-building .als-primary:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}

@@ -21,7 +21,8 @@ type ShareLink = { mode: "clone" | "invite"; url: string; whatsappHref: string }
  * mutlak (`/davet/<kod>`); göç yokken bugünkü imzalı sınıf daveti (`mode: "invite"`, ödülsüz). WhatsApp ayrı bir
  * dokunuşla açılır (açılır pencere engeline takılmaz); kopyalama yedeği ve bağlantının kendisi pencerede durur.
  */
-export function ClassShareButton({ prepId }: { prepId: string }) {
+/** `row`: hazırlık sayfasının "Araçlar" penceresinde liste satırı (29 Kasım 2026); varsayılan hap. */
+export function ClassShareButton({ prepId, variant = "pill" }: { prepId: string; variant?: "pill" | "row" }) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [link, setLink] = useState<ShareLink | null>(null);
@@ -72,7 +73,7 @@ export function ClassShareButton({ prepId }: { prepId: string }) {
       <button
         ref={triggerRef}
         type="button"
-        className="cp-class-share-pill cx-glass"
+        className={variant === "row" ? "cp-class-share-row" : "cp-class-share-pill cx-glass"}
         aria-haspopup="dialog"
         onClick={() => {
           setOpen(true);

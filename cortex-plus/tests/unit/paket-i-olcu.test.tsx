@@ -128,7 +128,8 @@ describe("her ölçü tek modülden (prep-metrics.ts)", () => {
       />,
     );
     const meta = container.querySelector(".cp-prep-hero-meta")?.textContent ?? "";
-    expect(meta).toContain("Hazırlık: %12");
+    // 29 Kasım 2026 sadeleştirme: kahramanda tek ilerleme göstergesi (Tamamlama); Hazırlık puanı İlerleme sekmesinde.
+    expect(meta).not.toContain("Hazırlık:");
     // 4 bitmiş düğümden yalnız biri ders; Hazırsın ve test ders sayılmaz.
     expect(meta).toContain("1 ders tamamlandı");
     expect(meta).toContain("Tamamlama: %67");

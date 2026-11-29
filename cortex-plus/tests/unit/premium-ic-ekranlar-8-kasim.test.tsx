@@ -126,9 +126,13 @@ describe("Soru Çöz stüdyo dilinde", () => {
 });
 
 describe("hazırlık sayfası: yol önce", () => {
-  it("sınav sabahı kâğıdı ve paylaşım yolun altında", () => {
+  it("sınav sabahı kâğıdı ve paylaşım yolun önünde değil (29 Kasım 2026: 'Araçlar' penceresinde)", () => {
     const home = read("src/components/parity/exam-prep-home.tsx");
-    expect(home.indexOf("<PrepShareTools")).toBeGreaterThan(home.indexOf("<PathSections"));
+    expect(home).not.toContain("<PrepShareTools");
+    const sheet = home.indexOf('data-testid="prep-tools-list"');
+    expect(sheet).toBeGreaterThan(0);
+    expect(home.indexOf("examPrepCramSheetHref(prepId)")).toBeGreaterThan(sheet);
+    expect(home.indexOf('<ClassShareButton prepId={prepId} variant="row" />')).toBeGreaterThan(sheet);
   });
 });
 

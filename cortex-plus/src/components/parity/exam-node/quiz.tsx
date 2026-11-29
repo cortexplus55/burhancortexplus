@@ -72,6 +72,9 @@ export function QuizPlay({ life }: { life: NodeLifecycle }) {
             onContinue={() => {
               if (index + 1 < questions.length) {
                 setIndex(index + 1);
+                // Yeni soru en üstten (29 Kasım 2026): sayfa açıklamanın altında kalıyor, yeni sorunun metni ekran
+                // dışında açılıyordu (Soru-Cevap ve konu testi).
+                scrollToQuestionTop();
                 return;
               }
               if (quizBuilding) return;
@@ -144,4 +147,10 @@ export function QuizPlay({ life }: { life: NodeLifecycle }) {
       ) : null}
     </>
   );
+}
+
+/** Yeni soruya geçişte sayfa anında başa döner (yumuşak kaydırma yarıda kesilebiliyordu; yeni soru yeni ekran). */
+export function scrollToQuestionTop(): void {
+  if (typeof window === "undefined" || typeof window.scrollTo !== "function") return;
+  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
 }
