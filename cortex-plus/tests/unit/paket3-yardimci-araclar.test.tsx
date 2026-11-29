@@ -114,7 +114,9 @@ describe("#1 sınav sabahı: zayıf konu ve formül tekrarı", () => {
       ],
     });
     const rows = sheet.sections.flatMap((section) => section.items.filter((item) => item.kind === "formula").map((item) => item.text));
-    expect(rows).toEqual(["A = π × r²", "A = π·r²; Ç = 2·π·r", "Pₙ = P₀ · (1 + i)ⁿ"]);
+    // 29 Kasım 2026: birleşik kart (A ve Ç) tekil kartı (A) kapsar; tekil kart düşer, birleşik kart onun yerinde kalır.
+    expect(rows).toEqual(["A = π·r²; Ç = 2·π·r", "Pₙ = P₀ · (1 + i)ⁿ"]);
+    expect(sheet.formulas.map((formula) => formula.text)).toEqual(["A = π·r²; Ç = 2·π·r", "Pₙ = P₀ · (1 + i)ⁿ"]);
   });
 
   it("çelişki denetimi aynı normalizasyonu kullanır (davranış değişmedi)", () => {

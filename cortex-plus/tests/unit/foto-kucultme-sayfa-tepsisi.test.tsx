@@ -488,6 +488,7 @@ describe("kurulumun materyal adımında sayfa tepsisi", () => {
     expect(wizard).toContain("if (photoOnlySelection(picked)) tray.add(picked);");
     // Sürükle-bırak bugünkü gibi hemen.
     expect(wizard).toContain("void takeFiles(e.dataTransfer.files);");
-    expect(wizard).toContain("!checkingMaterials && !trayPending");
+    // Tepside sayfa varken kendiliğinden geçilmezdi; 29 Kasım 2026dan beri kendiliğinden devam hiç yok.
+    expect(wizard).not.toMatch(/autoArmedRef|autoCountdown/);
   });
 });

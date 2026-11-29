@@ -574,6 +574,61 @@ function makeDeduper() {
   };
 }
 
+/** Genel başlık ("Formül", "Temel bağıntı") bir formülün adı değildir: başlıkla tekilleştirmede sayılmaz. */
+const GENERIC_FORMULA_TITLE = /^(?:temel |ana |önemli )?(?:formül|formüller|formul|bağıntı|bağıntılar|denklem|denklemler|kural|kurallar|hesap|örnek|tanım)$/u;
+
+function relationSet(text: string): Set<string> {
+  return new Set(formulaRelationKeys(text.split(" — ")[0] ?? text));
+}
+
+function subsetOf(small: ReadonlySet<string>, large: ReadonlySet<string>): boolean {
+  if (!small.size) return false;
+  for (const key of small) if (!large.has(key)) return false;
+  return true;
+}
+
+/**
+ * Formül kartlarını tekilleştirir (29 Kasım 2026, canlı P1; saf, ders bağımsız). Canlı kâğıtta aynı formül hem birleşik
+ * kartta hem tekil kartta, ya da iki ayrı konuda aynı başlıkla basılıyordu. Kurallar:
+ *   - Bağıntıları başka bir kartın bağıntılarının alt kümesi olan kart düşer; birleşik (daha çok bağıntılı) kart kalır ve
+ *     düşen kartın yerine (önceki sıraya) geçer.
+ *   - Başlığı aynı (yazımdan bağımsız) iki karttan daha çok bağıntı taşıyan kalır; eşitse ilk gelen.
+ * Kod kartın metnini değiştirmez; yalnız hangisinin kalacağını seçer.
+ */
+export function dedupeFormulaCards<T extends { title?: string | null; text: string }>(cards: readonly T[]): { kept: T[]; dropped: Set<string> } {
+  const kept: { card: T; keys: Set<string>; title: string }[] = [];
+  const dropped = new Set<string>();
+  for (const card of cards) {
+    const keys = relationSet(card.text);
+    const rawTitle = cramKey(card.title ?? "");
+    const title = GENERIC_FORMULA_TITLE.test(rawTitle) ? "" : rawTitle;
+    const sameTitle = title ? kept.findIndex((row) => row.title === title) : -1;
+    if (sameTitle >= 0) {
+      const have = kept[sameTitle]!;
+      if (keys.size > have.keys.size) {
+        dropped.add(have.card.text);
+        kept[sameTitle] = { card, keys, title };
+      } else dropped.add(card.text);
+      continue;
+    }
+    if (kept.some((row) => subsetOf(keys, row.keys))) {
+      dropped.add(card.text);
+      continue;
+    }
+    const covered = kept.map((row, index) => (subsetOf(row.keys, keys) ? index : -1)).filter((index) => index >= 0);
+    if (covered.length) {
+      for (const index of covered) dropped.add(kept[index]!.card.text);
+      const first = covered[0]!;
+      kept[first] = { card, keys, title };
+      for (const index of covered.slice(1).reverse()) kept.splice(index, 1);
+      continue;
+    }
+    kept.push({ card, keys, title });
+  }
+  for (const row of kept) dropped.delete(row.card.text);
+  return { kept: kept.map((row) => row.card), dropped };
+}
+
 /** Türüne göre tam biten satır; sığmıyorsa null. */
 function fitItem(row: CramItem, storedMax?: number): CramItem | null {
   const text = fitCramText(row.text, { max: row.kind === "trap" ? CRAM_LIMITS.trap : CRAM_LIMITS.text, storedMax });
@@ -696,14 +751,22 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
     })
     .filter((section) => section.items.length > 0);
 
-  // Formül özeti (15 Kasım 2026): bölüme sığmayanlar dahil hazırlığın bütün formülleri, yolun sırasıyla.
-  const formulas: CramFormula[] = filled
-    .flatMap((bucket) =>
+  // Formül özeti (15 Kasım 2026): bölüme sığmayanlar dahil hazırlığın bütün formülleri, yolun sırasıyla. Aynı formül bir
+  // kez (29 Kasım 2026): birleşik kartın kapsadığı tekil kart ve iki konuda aynı başlıklı kart tekilleşir.
+  const formulaDedup = dedupeFormulaCards(
+    filled.flatMap((bucket) =>
       bucket.candidates
         .filter((row) => row.kind === "formula")
         .map((row) => ({ topic: bucket.topic, title: row.title, text: row.text })),
-    )
-    .slice(0, CRAM_LIMITS.formulas);
+    ),
+  );
+  const formulas: CramFormula[] = formulaDedup.kept.slice(0, CRAM_LIMITS.formulas);
+  // Özette yeri birleşik karta geçen tekil kart konu bölümünde de basılmaz (görünüm özetteki kartı bölümden zaten düşer).
+  if (formulaDedup.dropped.size) {
+    for (const section of sections) {
+      section.items = section.items.filter((item) => !(item.kind === "formula" && formulaDedup.dropped.has(item.text)));
+    }
+  }
 
   // Notun kendi kuralları: kâğıdın başında "Hoca uyarısı". Tam cümle değilse basılmaz.
   const freshRule = makeDeduper();

@@ -6,6 +6,7 @@ import {
   type MaterialLanguage,
   type StoredReview,
 } from "@/lib/learning/teacher-brain";
+import { withQuestionMark } from "@/lib/learning/question-mark";
 
 export type PracticeMisconception = {
   topicLabel?: string | null;
@@ -294,7 +295,8 @@ export function assembleFocusedPractice(input: {
     if (!wanted(reworded.topic)) return;
     if (!focusedQuestionAllowed(reworded, foldedStems([question.text]))) return;
     seen.add(key);
-    ranked.push({ question: reworded, rank });
+    // Gösterilen kök soru işaretiyle biter (29 Kasım 2026): yeniden yazılamayan kökte "?" düşüyordu.
+    ranked.push({ question: { ...reworded, text: withQuestionMark(reworded.text) }, rank });
   };
 
   for (const question of input.lessonQuestions) {

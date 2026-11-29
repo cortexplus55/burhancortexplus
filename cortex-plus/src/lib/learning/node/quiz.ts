@@ -13,7 +13,7 @@ import { sessionSignalsPrompt } from "@/lib/learning/session-signals";
 import { teachingActivityForKind } from "@/lib/learning/teaching-standards";
 import { quizOpenStagesLog } from "@/lib/learning/quiz-delivery";
 import { NodeGenerationError, actionForKind } from "./shared";
-import { prepTopicLabels, prepTopicScopeLine } from "@/lib/documents/generation-context";
+import { prepTopicScopeLine, prepTopicVocabulary } from "@/lib/documents/generation-context";
 import { excludedSiblingBoundaryBlock, siblingsOutsideBoundary } from "@/lib/learning/sibling-topics";
 import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { narrowPagesToTopic } from "@/lib/learning/topic-section";
@@ -42,8 +42,8 @@ export async function teacherQuizPayload(
   // Konu yalıtımı (6 Kasım 2026): yalnız tek konulu konu testi; tuzak testi (gaps) hazırlık geneli olabilir.
   const siblingsEarly =
     core && input.kind === "quiz" && input.prepId && input.topicLabel !== ALL_TOPICS_LABEL
-      ? prepTopicLabels(input.service, input.prepId).catch(() => [] as string[])
-      : Promise.resolve([] as string[]);
+      ? prepTopicVocabulary(input.service, input.prepId).catch(() => [] as { label: string; subtopics: string[] }[])
+      : Promise.resolve([] as { label: string; subtopics: string[] }[]);
   const edges = core ? await documentRunningHeaders(input.service, core.documentId) : [];
   const clean = core
     ? await ensureCleanPages(input.service, {
@@ -72,8 +72,11 @@ export async function teacherQuizPayload(
           topicId: input.topicId ?? null,
         })
       : [];
-  const siblings = await siblingsEarly;
-  const scoped = narrowPagesToTopic<{ page: number; text: string; label?: string }>(withSupport(clean, core), input.topicLabel, siblings);
+  const vocabulary = await siblingsEarly;
+  const siblings = vocabulary.map((entry) => entry.label);
+  const scoped = narrowPagesToTopic<{ page: number; text: string; label?: string }>(withSupport(clean, core), input.topicLabel, siblings, {
+    supportVocabulary: vocabulary,
+  });
   // Kardeş ünite sınırı (19 Kasım 2026, Faz 1-A §1): aynı kaynak sayfalarını paylaşan üniteler katı blokta; kapsam
   // satırı yalnız öbürlerini sayar.
   const excluded = core ? (input.excludedSiblingTopics ?? []) : [];

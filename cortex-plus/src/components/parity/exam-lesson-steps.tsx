@@ -889,10 +889,13 @@ function LessonPreface({
           {title}
         </Heading>
         <ul className="als-preface-badges" aria-label="Ders bilgisi">
-          <li>
-            <Clock className="h-3.5 w-3.5" aria-hidden />
-            {minutes == null ? "Hazırlanıyor" : `~${minutes} dk`}
-          </li>
+          {/* Süre bilinmiyorsa rozet çizilmez: takılı "Hazırlanıyor" yok (29 Kasım 2026). */}
+          {minutes != null ? (
+            <li>
+              <Clock className="h-3.5 w-3.5" aria-hidden />
+              ~{minutes} dk
+            </li>
+          ) : null}
           {levelLabel ? (
             <li>
               <Gauge className="h-3.5 w-3.5" aria-hidden />
@@ -1233,7 +1236,9 @@ export function ExamLessonSteps({
   // Ana yazım bittiyse (writingDone, 4 Kasım 2026 canlı: rozet ekler sürerken 49+ sn "hazırlanıyor" kaldı) süre ve
   // toplam bilinir: yazılan ekranlar gösterilir; kilit yine ders mühürlenince konur (ekler ekran ekleyebilir).
   const writing = building && !writingDone;
-  const readingMinutes: number | null = writing ? null : building ? computedMinutes : (lockedMinutesRef.current ?? computedMinutes);
+  // Planlanan süre (yol dersinin oturum süresi) baştan bilinir: yazım sürerken de gösterilir (29 Kasım 2026, canlı test:
+  // ders açıldıktan sonra üstteki rozet uzun süre "Hazırlanıyor" kalıyordu).
+  const readingMinutes: number | null = writing ? knownMinutes : building ? computedMinutes : (lockedMinutesRef.current ?? computedMinutes);
   // Payda yalnız mühürlü derste (6 Kasım 2026, Paket 4): ders `building` iken — ana yazım bitmiş olsa bile, ekler
   // ekran ekleyebilir — sayaç çıplak "Adım N", çubuk belirsiz. Ders mühürlenince ilk gerçek toplam kilitlenir.
   // Bekleme kartı (3 Kasım 2026): ana yazım bittiyse ya da öğrenci uzayan beklemede "okuduklarımla bitir" dediyse yok.
@@ -1787,7 +1792,7 @@ export function ExamLessonSteps({
               <span className="als-intro-tag">Ders</span>
               {/* Süre ana yazım bitince, adım sayısı yalnız mühürlü derste (ekler ekran ekleyebilir). */}
               {readingMinutes == null
-                ? "hazırlanıyor…"
+                ? null
                 : counter.indeterminate
                   ? `yaklaşık ${readingMinutes} dk`
                   : `yaklaşık ${readingMinutes} dk · ${progressMax} adım`}

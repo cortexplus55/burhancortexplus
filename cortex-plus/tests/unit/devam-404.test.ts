@@ -55,6 +55,9 @@ describe("silinmiş adım bağlantısı", () => {
     const prepPage = readFileSync(join(process.cwd(), "src/app/deneme-sinavlari/[prepId]/page.tsx"), "utf8");
     expect(prepPage).toContain('maybeRescheduleMissedDays(service, user.id, { prepId, reason: "missed_day" })');
     const apply = readFileSync(join(process.cwd(), "src/lib/learning/exam-prep-reschedule-apply.ts"), "utf8");
-    expect(apply).toContain("p_preserved_ids: protectedNodes.map((n) => n.id)");
+    // Bekleyen takvim adımları hâlâ silinip yeniden yazılıyor; korunan yalnız biten/başlanan ve takvim dışı adımlar
+    // (29 Kasım 2026: uyarlamalı telafi, öğrencinin eklediği etkinlik).
+    expect(apply).toContain("p_preserved_ids: preservedIds");
+    expect(apply).toContain("[...protectedNodes.map((n) => n.id), ...plan.keep.map((n) => n.id)]");
   });
 });

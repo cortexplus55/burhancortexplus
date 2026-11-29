@@ -32,6 +32,11 @@ export type ScheduleTopicInput = {
   pageNumbers?: number[];
   /** Measured diagnostic; unknown if unmeasured. */
   measuredLevel?: MeasuredLevel | null;
+  /**
+   * Konunun yoldaki asıl sırası (0'dan). Yeniden kurulum konuların yalnız bir kısmını kurar; etkileşim türü
+   * (podcast / soru-cevap / sözlü) alt kümedeki sıradan seçilince bekleyen adımın türü değişiyordu (29 Kasım 2026).
+   */
+  pathIndex?: number;
   /** Self-report hard topic — priority boost only, not measured. */
   selfHard?: boolean;
   /** Öz bildirim "Biliyorum" — ölçüm değil; yalnız süreyi hafifletir (resmî kurulum, 1 Kasım 2026). */
@@ -810,7 +815,7 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
       mark(topicIndex, 100);
       companion(day, topic, "true_false", BLOCK_TRUE_FALSE_MINUTES);
       mark(topicIndex, 110);
-      companion(day, topic, blockInteractiveKind(topicIndex, input.includeAudio !== false), BLOCK_INTERACTIVE_MINUTES);
+      companion(day, topic, blockInteractiveKind(topic.pathIndex ?? topicIndex, input.includeAudio !== false), BLOCK_INTERACTIVE_MINUTES);
       mark(topicIndex, 115);
       core.push({ learnDay: day, practiceDay: day });
     }
@@ -907,7 +912,7 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
       mark(topicIndex, 100);
       companion(practiceDay, topic, "true_false", BLOCK_TRUE_FALSE_MINUTES);
       mark(topicIndex, 110);
-      companion(practiceDay, topic, blockInteractiveKind(topicIndex, input.includeAudio !== false), BLOCK_INTERACTIVE_MINUTES);
+      companion(practiceDay, topic, blockInteractiveKind(topic.pathIndex ?? topicIndex, input.includeAudio !== false), BLOCK_INTERACTIVE_MINUTES);
       mark(topicIndex, 115);
     }
     core.push({ learnDay, practiceDay: Math.max(practiceDay, learnDay) });
@@ -1256,8 +1261,52 @@ export function nodeSessionIdentity(kind: string, meta: unknown): string | null 
 }
 
 /**
+ * Oturumun TARİHTEN BAĞIMSIZ iş anahtarı (29 Kasım 2026): yeniden kurulum aynı işi başka güne taşıyınca anahtar
+ * değişmez. Kimlikten (`sessionIdentityKey`) farkı: tarihe bağlı tekrar günüyle değil sırasıyla (`longReview`)
+ * anahtarlanır; ara kontrol kendi sınav gününde kalır.
+ */
+export function sessionWorkKey(s: Parameters<typeof sessionIdentityKey>[0]): string {
+  const variant = s.role === "practice" && s.kind === "quiz" ? `:v${Math.max(0, s.practiceVariant ?? 0)}` : "";
+  const base = `${s.topicId}:${s.role}:${s.kind}:${s.lessonPart ?? 0}${variant}`;
+  if (s.longReview != null) return `${base}:long:${s.longReview}`;
+  if (s.checkpoint) return `${base}:check:${s.checkpointDate ?? s.calendarDate}`;
+  return base;
+}
+
+/** Düğümün iş anahtarı (`session_meta`'dan); kimliği olmayan düğümde (uyarlamalı, eski) null. */
+export function nodeWorkKey(kind: string, meta: unknown): string | null {
+  if (!nodeSessionIdentity(kind, meta)) return null;
+  const m = meta as Record<string, unknown>;
+  const checkpoint = typeof m.checkpoint === "string" ? m.checkpoint : null;
+  const calendarDate = String(m.calendarDate).trim();
+  return sessionWorkKey({
+    topicId: String(m.topicId).trim(),
+    role: String(m.role).trim(),
+    kind,
+    lessonPart: typeof m.lessonPart === "number" ? m.lessonPart : null,
+    practiceVariant: typeof m.practiceVariant === "number" ? m.practiceVariant : null,
+    longReview: typeof m.longReview === "number" ? m.longReview : null,
+    checkpoint,
+    checkpointDate: checkpoint ? calendarDate : null,
+    calendarDate,
+  });
+}
+
+/**
+ * Yeniden kurulumun büyüme kuralı (29 Kasım 2026, canlı P0):
+ * - `redistribute` (kaçırılan gün, notlanan deneme, uyarlamalı yeniden plan): YENİ İŞ EKLENMEZ; yalnız yolda hâlâ
+ *   bekleyen işler günlere yeniden dağıtılır.
+ * - `replan` (öğrenci sınav tarihini, günlük süreyi ya da günleri değiştirdi): kalan süreye göre yeni iş eklenebilir.
+ * İkisinde de uyarlamalı yolun sildiği iş (takvimde var, yolda düğümü yok) geri gelmez.
+ */
+export type ScheduleGrowth = "redistribute" | "replan";
+
+/**
  * Missed days: keep completed sessions; redistribute remaining onto future study days.
  * Does not rewrite past calendar dates of completed work.
+ *
+ * `pendingWork`: yolda bitmemiş (uyarlamalı olmayan) düğümlerin iş anahtarları (`nodeWorkKey`). Verilmezse (eski,
+ * kimliksiz düğümler) eski davranış: takvimde bitmemiş görünen her oturum kalan iş sayılır.
  */
 export function redistributeRemainingSchedule(input: {
   previous: ScheduleBuildResult;
@@ -1268,6 +1317,8 @@ export function redistributeRemainingSchedule(input: {
   daysToExam: number;
   topics: ScheduleTopicInput[];
   targetScore?: number | null;
+  pendingWork?: readonly string[] | null;
+  growth?: ScheduleGrowth;
 }): ScheduleBuildResult {
   const completedKeys = new Set(
     input.completed.map((c) =>
@@ -1297,12 +1348,42 @@ export function redistributeRemainingSchedule(input: {
     ) ||
     completedKeys.has(`${session.calendarDate}:${session.sortOrder}`);
   const keptCompleted = input.previous.sessions.filter(sessionDone);
+  /*
+    29 Kasım 2026 canlı P0 (5 konulu hazırlık, yazılı deneme 92/100): %90+ sonuçta uyarlamalı yol konunun ek testlerini
+    DÜĞÜMLERDEN siliyor, takvim kaydı (`schedule_v2`) onları tutuyordu. Notlanan deneme takvimi zorla yeniden kurunca
+    bu oturumlar "kalan iş" sayılıyor, ayrıca kurulum kalan süreyi yeni ek testlerle dolduruyordu: yol 28 adımdan 43'e
+    çıktı, öğrenilmiş beş konunun paydası şişti (%100 → %57–59), Genel Hazırlık %85 → %53. Şimdi yolda düğümü kalmamış
+    oturum kalan iş değildir; `redistribute` kurulumu bekleyen işten fazlasını yazmaz.
+  */
+  const capped = Array.isArray(input.pendingWork);
+  const pendingCounts = new Map<string, number>();
+  for (const key of input.pendingWork ?? []) pendingCounts.set(key, (pendingCounts.get(key) ?? 0) + 1);
+  const stillPending = (session: ScheduleSession) => !capped || pendingCounts.has(sessionWorkKey(session));
+  const removedWork = new Set(
+    capped
+      ? input.previous.sessions
+          .filter((session) => !sessionDone(session) && !pendingCounts.has(sessionWorkKey(session)))
+          .map(sessionWorkKey)
+      : [],
+  );
+  const workLeft = new Map(pendingCounts);
+  const allowedAsNew = (session: ScheduleSession) => {
+    if (!capped) return true;
+    const key = sessionWorkKey(session);
+    if (input.growth === "replan") return !removedWork.has(key);
+    const left = workLeft.get(key) ?? 0;
+    if (left <= 0) return false;
+    workLeft.set(key, left - 1);
+    return true;
+  };
   const remainingTopicIds = new Set(
     input.previous.sessions
-      .filter((session) => !sessionDone(session))
+      .filter((session) => !sessionDone(session) && stillPending(session))
       .map((s) => s.topicId),
   );
-  const topics = input.topics.filter((t) => remainingTopicIds.has(t.id));
+  const topics = input.topics
+    .map((topic, index) => ({ ...topic, pathIndex: topic.pathIndex ?? index }))
+    .filter((t) => remainingTopicIds.has(t.id));
   // Ara sınav kontrolü korunur; bitirilmiş kontrol yeniden konmaz (28 Ekim 2026).
   const checkpoints = (input.previous.checkpoints ?? []).filter(
     (checkpoint) => !keptCompleted.some((session) => session.checkpointDate === checkpoint.date),
@@ -1345,6 +1426,7 @@ export function redistributeRemainingSchedule(input: {
     ...keptCompleted,
     ...rebuilt.sessions
       .filter((s) => !doneTopicRoles.has(doneKey(s)) && !(mockDone && s.role === "mock"))
+      .filter(allowedAsNew)
       .map((s, i) => ({
         ...s,
         sortOrder: completedMaxSort + 1 + i,

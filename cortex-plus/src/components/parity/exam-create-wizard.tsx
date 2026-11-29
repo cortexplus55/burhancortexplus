@@ -41,11 +41,8 @@ import {
   WIZARD_COPY,
   examHeavyBadgeVisible,
   WIZARD_STEP_ORDER,
-  AUTO_CONTINUE_HOLD,
-  AUTO_CONTINUE_SECONDS,
   MATERIAL_READY,
   focusStepNeeded,
-  autoContinueLine,
   batchUploadFailedLine,
   fileProgressLine,
   headMaterialLine,
@@ -463,9 +460,6 @@ export function ExamCreateWizard({
    */
   const intakeRef = useRef<{ key: string; state: "running" | "done" | "failed" } | null>(null);
   const stepRef = useRef<Step>("subject");
-  /** Yeni seçilen dosyalar için bir kez kendiliğinden devam (geri sayım); "Bekle" ya da devam sonrası kapanır. */
-  const autoArmedRef = useRef(false);
-  const [autoCountdown, setAutoCountdown] = useState<number | null>(null);
   /** Belge kümesi denetimi (Paket I): sürüm ve ilgisiz belge notu, materyal adımından çıkarken bir kez. */
   const [materialNotes, setMaterialNotes] = useState<MaterialNotes | null>(null);
   const [checkingMaterials, setCheckingMaterials] = useState(false);
@@ -830,11 +824,6 @@ export function ExamCreateWizard({
     void runIntake();
   }
 
-  function holdAutoContinue() {
-    autoArmedRef.current = false;
-    setAutoCountdown(null);
-  }
-
   function openPlan() {
     setPlanning(true);
     if (planTimer.current) window.clearTimeout(planTimer.current);
@@ -1104,33 +1093,6 @@ export function ExamCreateWizard({
     if (intakeRef.current?.key === documentKey) return;
     void runIntake({ background: true });
   }, [step, mapRetry, documentKey, runIntake]);
-
-  // İlk materyal hazır olunca kısa geri sayımla kendiliğinden devam (yeni seçilen dosyalarda bir kez; "Bekle" durdurur).
-  const continueFromMaterialRef = useRef(continueFromMaterial);
-  useEffect(() => {
-    continueFromMaterialRef.current = continueFromMaterial;
-  });
-  useEffect(() => {
-    // Tepside yüklenmemiş sayfa varken kendiliğinden geçilmez: öğrenci sayfalarını çekiyor.
-    const armed =
-      step === "material" && autoArmedRef.current && Boolean(documentKey) && !materialNotes && !checkingMaterials && !trayPending;
-    if (!armed) {
-      if (autoCountdown != null) setAutoCountdown(null);
-      return;
-    }
-    if (autoCountdown == null) {
-      setAutoCountdown(AUTO_CONTINUE_SECONDS);
-      return;
-    }
-    if (autoCountdown <= 0) {
-      autoArmedRef.current = false;
-      setAutoCountdown(null);
-      void continueFromMaterialRef.current();
-      return;
-    }
-    const timer = window.setTimeout(() => setAutoCountdown((current) => (current == null ? null : current - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [step, documentKey, materialNotes, checkingMaterials, autoCountdown, trayPending]);
 
   function rememberMaterial(material: WizardMaterial) {
     // Ana belge bitti: harita henüz kurulmadıysa baş kopyası yerine belgenin tamamı kullanılır; kurulduysa baş
@@ -1487,7 +1449,6 @@ export function ExamCreateWizard({
     if (!batch.length) return;
     const existing = new Set(materialsRef.current.map((material) => material.id));
     quietUploadRef.current = batch.length > 1;
-    autoArmedRef.current = true;
     // Tarama anı yalnız görsel: yükleme hemen aşağıda, anı beklemeden başlar.
     setScanBatch({ files: fileFindings(batch), before: [...existing] });
     scan.play();
@@ -1514,7 +1475,6 @@ export function ExamCreateWizard({
   const phoneBatch = useRef({ total: 0, done: 0, finished: 0, failed: [] as string[] });
 
   function takePhoneDocument(remote: { documentId: string; fileName: string }) {
-    autoArmedRef.current = true;
     phoneLimiter.current ??= createLimiter(paidUploads ? PARALLEL_UPLOADS : 1);
     const run = phoneLimiter.current;
     const batch = phoneBatch.current;
@@ -2251,14 +2211,9 @@ export function ExamCreateWizard({
             <>
               {/* Hızlı başlatma (31 Ekim 2026): okunmuş materyal varken kalanı beklemeden ilerlenir; kalan sayfalar
                   hazırlığa bekleyen olarak bağlanır ve hazırlık sayfasında arkada eklenir. */}
-              {autoCountdown != null ? (
-                <p className="apw-drop-hint apw-auto-continue" role="status">
-                  {autoContinueLine(autoCountdown)}{" "}
-                  <button type="button" className="apw-link" onClick={holdAutoContinue}>
-                    {AUTO_CONTINUE_HOLD}
-                  </button>
-                </p>
-              ) : uploading && documentIds.length ? (
+              {/* Kendiliğinden ilerleme yok (29 Kasım 2026, canlı test): öğrenci birden çok dosya yükleyebilsin, hazır
+                  olunca kendisi "Devam et"e bassın. */}
+              {uploading && documentIds.length ? (
                 <p className="apw-drop-hint" role="note">{WIZARD_COPY.continueEarlyHint}</p>
               ) : null}
               {readyNote !== null ? (

@@ -52,6 +52,7 @@ import { topicWeightsFromText } from "@/lib/learning/mock-exam/weights-from-text
 import { exclusionPhrases } from "@/lib/learning/cross-material-topics";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { keepAnswerKeyed, mockDraftHasAnswerKey } from "@/lib/learning/answer-key";
+import { narrowPagesToTopic, otherTopics } from "@/lib/learning/topic-section";
 
 export type CreateMockExamInput = {
   service: SupabaseClient;
@@ -400,6 +401,21 @@ type TopicGenInput = {
 type DraftBase = Pick<MockExamQuestionDraft, "topicId" | "topicLabel" | "source" | "difficulty">;
 
 /** Konunun kilit bilgisi ve alt başlığı, kota kadar ayrı noktaya bölünür. */
+/**
+ * Kâğıdın öbür konuları (29 Kasım 2026, canlı P1): aynı sayfayı paylaşan konular aynı kavramdan soru yazıyordu. Konu başına
+ * üretim bu satırı okur; yazara kâğıttaki öbür konular ve "bu konunun soruları ayrı kavramları yoklar" kuralı söylenir.
+ */
+export function mockTopicScopeLine(topicLabel: string, allTopics: readonly string[]): string {
+  const others = otherTopics(topicLabel, allTopics).slice(0, 16);
+  const own = `Bu konunun soruları birbirinden AYRI kavramları yoklar; aynı formül, aynı sabit ya da aynı tanım bu denemede bir kez sorulur.`;
+  if (!others.length) return own;
+  return (
+    `Kâğıtta şu konuların da ayrı soruları var: ${others.map((other) => `«${other}»`).join(", ")}. KAYNAK bloğunda onların ` +
+    `kısımları da geçebilir: onların kavramını, formülünü ya da örneğini sorma; yalnız «${topicLabel.trim()}» konusunun kendi ` +
+    `kavramlarından sor. ${own}`
+  );
+}
+
 function coverageBlock(block: string, topicLabel: string, count: number): string {
   const points = topicCoveragePoints([{ text: block }], topicLabel);
   const assigned = assignExamCoverage([{ topicLabel, count }], new Map([[topicLabel, points]]));
@@ -417,6 +433,8 @@ function readDraft(question: MockExamQuestionDraft): DeliveryItem {
     explanation: question.explanation,
     sourceLabel: question.source.label,
     modelAnswer: question.modelAnswer,
+    // Aynı kavram/formül denemede bir kez (29 Kasım 2026).
+    oneConcept: true,
   };
 }
 
@@ -798,8 +816,9 @@ async function choiceDrafts(
       "Soru doğru kalsın ve yalnız bu konudan olsun. Cümleyi aynen kopyalamak zorunda değilsin; aynı noktayı başka bağlamda, başka sayıyla ya da başka açıdan sorabilirsin. Yanlış olgu yazma.",
       "Aynı olguyu, aynı cevabı ya da aynı kökü ikinci kez sorma. Sıradaki soru farklı bir alt başlık ya da açı olsun.",
       coverageBlock(block, input.topic.topicLabel, slots.length),
+      mockTopicScopeLine(input.topic.topicLabel, input.allTopics.map((topic) => topic.label)),
       input.styleBrief ?? "",
-      avoidListBlock("KABUL EDİLMİŞ SORULAR (bununla örtüşen olgu, cevap ya da kök yazma):", input.avoid ?? []),
+      avoidListBlock("KABUL EDİLMİŞ SORULAR (bununla örtüşen olgu, kavram, formül, cevap ya da kök yazma):", input.avoid ?? []),
     ]
       .filter(Boolean)
       .join("\n"),
@@ -861,8 +880,9 @@ async function openDrafts(
             "Soru doğru kalsın ve bu konuda kalsın. Cümleyi aynen kopyalamak zorunda değilsin; aynı noktayı başka bağlamda, başka sayıyla ya da başka açıdan sorabilirsin.",
             "Aynı olguyu, aynı cevabı ya da aynı kökü ikinci kez sorma. Sıradaki soru farklı bir alt başlık ya da açı olsun.",
             coverageBlock(block, input.topic.topicLabel, slots.length),
+            mockTopicScopeLine(input.topic.topicLabel, input.allTopics.map((topic) => topic.label)),
             input.styleBrief ?? "",
-            avoidListBlock("KABUL EDİLMİŞ SORULAR (bununla örtüşen olgu, cevap ya da kök yazma):", input.avoid ?? []),
+            avoidListBlock("KABUL EDİLMİŞ SORULAR (bununla örtüşen olgu, kavram, formül, cevap ya da kök yazma):", input.avoid ?? []),
           ]
             .filter(Boolean)
             .join("\n"),
@@ -945,12 +965,25 @@ async function topicContext(
   const span = await loadTopicSpanContext(service, userId, docIds, topicLabel, {
     preferredNodeId: refs[0]?.nodeId ?? null,
   });
-  if (span?.block) return span;
-  return loadMergedTopicContext(service, userId, topicLabel, {
-    documentId,
-    pageNumbers: refs[0]?.pages,
-    allowSearch: true,
-  });
+  const ctx = span?.block
+    ? span
+    : await loadMergedTopicContext(service, userId, topicLabel, {
+        documentId,
+        pageNumbers: refs[0]?.pages,
+        allowSearch: true,
+      });
+  return scopeTopicBlock(ctx, topicLabel, topics.map((topic) => topic.label));
+}
+
+/**
+ * Konunun kaynak bloğu konunun bölümüne iner (29 Kasım 2026, canlı P1; sözlüdeki yöntem): öbür konunun başlığından sonraki
+ * kısım çıkar. Daraltma metnin çoğunu götürecekse blok olduğu gibi kalır (`narrowPagesToTopic`).
+ */
+export function scopeTopicBlock<T extends { block: string }>(ctx: T, topicLabel: string, siblings: readonly string[]): T {
+  if (!ctx.block.trim()) return ctx;
+  const narrowed = narrowPagesToTopic([{ page: 0, text: ctx.block }], topicLabel, siblings);
+  const text = narrowed.pages[0]?.text;
+  return narrowed.narrowed && text?.trim() ? { ...ctx, block: text } : ctx;
 }
 
 async function loadSyllabusSnippet(

@@ -112,7 +112,11 @@ export function TrueFalseFocusCard({
       </div>
       {revealed ? (
         <div className={cn("tf-focus-feedback", right ? "is-right" : "is-off")} role="status">
-          <p className="tf-focus-verdict">{right ? "✓ Doğru bildin" : "✕ Bu sefer olmadı"}</p>
+          {/* Simge SVG (29 Kasım 2026, canlı test): "✓/✕" karakteri bazı cihazların yazı tipinde yok, başlıkta kutu (▯) çıkıyordu. */}
+          <p className="tf-focus-verdict">
+            {right ? <Check className="tf-focus-verdict-icon" aria-hidden /> : <X className="tf-focus-verdict-icon" aria-hidden />}
+            <span>{right ? "Doğru bildin" : "Bu sefer olmadı"}</span>
+          </p>
           <CoachLine input={{ correct: right, streak: streakNow, mood }} className="tf-focus-coach" />
           <div className="tf-focus-explain">{explanation}</div>
           <button type="button" className="tf-focus-next" onClick={onNext}>

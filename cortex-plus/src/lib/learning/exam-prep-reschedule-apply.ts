@@ -5,11 +5,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   nodeSessionIdentity,
+  nodeWorkKey,
   redistributeRemainingSchedule,
   sessionIdentityKey,
   scheduleSessionsToNodeDrafts,
   type CompletedSessionRef,
   type ScheduleBuildResult,
+  type ScheduleGrowth,
   type ScheduleSession,
   type ScheduleTopicInput,
 } from "@/lib/learning/exam-schedule-v2";
@@ -19,6 +21,7 @@ import {
   type PlanNodeDraft,
   type PlanNodeKind,
 } from "@/lib/learning/exam-prep-plan";
+import { isBonusStep } from "@/lib/learning/topic-step-coverage";
 
 export type PrepNodeForReschedule = {
   id: string;
@@ -27,6 +30,39 @@ export type PrepNodeForReschedule = {
   status: string;
   session_meta: unknown;
 };
+
+/**
+ * Bitmemiş ve başlanmamış düğümlerden yeniden kurulumun girdisi (29 Kasım 2026, canlı P0):
+ * - `pendingWork`: takvimin işi olan bekleyen düğümlerin iş anahtarları. Yeniden kurulum bundan fazlasını yazmaz.
+ *   Hiçbir bekleyen düğüm kimlik taşımıyorsa (eski hazırlık) null: eski davranış.
+ * - `keep`: takvimin işi olmayan bekleyen düğümler (uyarlamalı telafi, öğrencinin eklediği etkinlik, "Materyal ekle"
+ *   dersi gibi kimliksiz düğüm). Yeniden kurulum onları SİLMEZ; eskiden takvimde olmadıkları için siliniyorlardı.
+ */
+export function pendingWorkPlan(pending: readonly PrepNodeForReschedule[]): {
+  pendingWork: string[] | null;
+  keep: PrepNodeForReschedule[];
+} {
+  const keys: string[] = [];
+  const keep: PrepNodeForReschedule[] = [];
+  let identified = 0;
+  for (const node of pending) {
+    const meta = node.session_meta && typeof node.session_meta === "object" ? (node.session_meta as Record<string, unknown>) : null;
+    if (isBonusStep(meta)) {
+      keep.push(node);
+      continue;
+    }
+    const key = nodeWorkKey(node.kind, meta);
+    if (key) {
+      identified += 1;
+      keys.push(key);
+    } else keep.push(node);
+  }
+  // Eski hazırlık: bekleyen düğümlerin hiçbiri takvim kimliği taşımıyor; yol eskisi gibi takvimden yeniden yazılır.
+  if (!identified && pending.length) {
+    return { pendingWork: null, keep: pending.filter((node) => isBonusStep(node.session_meta as never)) };
+  }
+  return { pendingWork: keys, keep };
+}
 
 export function completedRefsFromDoneNodes(nodes: PrepNodeForReschedule[]) {
   const refs: CompletedSessionRef[] = [];
@@ -122,12 +158,18 @@ export function replacementPlanForRebuild(input: {
   previousSessions: ScheduleSession[];
   preservedNodes: { kind: PlanNodeKind; sortOrder: number }[];
   insertSessions: ScheduleSession[];
+  /**
+   * Korunan ama takvimin işi olmayan bitmemiş düğümler (uyarlamalı telafi, öğrencinin eklediği etkinlik, "Materyal
+   * ekle" dersi): yalnız sıralamada sayılır; türleri şablon dolgusunu engellemez (bekleyen bir uyarlamalı odaklı
+   * pratik finaldeki odaklı pratiği yoldan düşürmesin).
+   */
+  keptPendingNodes?: { kind: PlanNodeKind; sortOrder: number }[];
 }): { sessions: ScheduleSession[]; drafts: PlanNodeDraft[] } {
   const preservedSessionSort = input.sessions.reduce((max, session) => {
     if (!input.previousSessions.includes(session)) return max;
     return Math.max(max, session.sortOrder);
   }, -1);
-  const preservedNodeSort = input.preservedNodes.reduce(
+  const preservedNodeSort = [...input.preservedNodes, ...(input.keptPendingNodes ?? [])].reduce(
     (max, node) => Math.max(max, node.sortOrder),
     -1,
   );
@@ -161,8 +203,10 @@ export async function rebuildPrepSchedule(
     nodes: PrepNodeForReschedule[];
     settings?: { hard_topics_self: string[]; learning_preferences: unknown };
     targetScore?: number | null;
+    /** Varsayılan `redistribute`: yeni iş eklenmez. Ayar değişikliği `replan` verir (bkz. `ScheduleGrowth`). */
+    growth?: ScheduleGrowth;
   },
-): Promise<{ ok: true; summary: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; summary: string; unchanged?: true } | { ok: false; error: string }> {
   const { data: attempts, error: attemptsError } = await service
     .from("exam_prep_node_attempts").select("node_id").eq("exam_prep_id", input.prepId);
   if (attemptsError) return { ok: false, error: "attempt_lookup_failed" };
@@ -173,6 +217,8 @@ export async function rebuildPrepSchedule(
   if (protectedNodes.some((n) => !completedRefsFromDoneNodes([n]).length)) {
     return { ok: false, error: "schedule_metadata_missing" };
   }
+  const plan = pendingWorkPlan(input.nodes.filter((n) => !protectedNodes.some((p) => p.id === n.id)));
+  const growth = input.growth ?? "redistribute";
   const completed = completedRefsFromDoneNodes(protectedNodes);
   const rebuilt = redistributeRemainingSchedule({
     previous: input.previous,
@@ -182,8 +228,16 @@ export async function rebuildPrepSchedule(
     daysToExam: daysUntilExam(input.examDate),
     topics: input.topics,
     targetScore: input.targetScore,
+    pendingWork: plan.pendingWork,
+    growth,
   });
 
+  const insertSessions = sessionsToInsert(rebuilt, protectedNodes);
+  // Taşınacak iş yoksa (öğrenci yolun sonuna geldi, ya da yeni iş yazılmıyor) yol olduğu gibi kalır: hiçbir bekleyen
+  // adım silinmez. Ayar değişikliği yine kaydedilir (aşağıda bütün düğümler korunur).
+  if (!insertSessions.length && growth === "redistribute") {
+    return { ok: true, summary: "Yolda taşınacak adım yok; plan olduğu gibi kaldı.", unchanged: true };
+  }
   const replacement = replacementPlanForRebuild({
     sessions: rebuilt.sessions,
     previousSessions: input.previous.sessions,
@@ -191,8 +245,12 @@ export async function rebuildPrepSchedule(
       kind: node.kind,
       sortOrder: node.sort_order,
     })),
-    insertSessions: sessionsToInsert(rebuilt, protectedNodes),
+    keptPendingNodes: plan.keep.map((node) => ({ kind: node.kind, sortOrder: node.sort_order })),
+    insertSessions,
   });
+  const preservedIds = replacement.drafts.length
+    ? [...protectedNodes.map((n) => n.id), ...plan.keep.map((n) => n.id)]
+    : input.nodes.map((n) => n.id);
   const { data, error } = await service.rpc("replace_exam_prep_schedule", {
     p_user_id: input.userId, p_prep_id: input.prepId,
     p_expected_schedule: input.previous,
@@ -202,7 +260,7 @@ export async function rebuildPrepSchedule(
     p_expected_nodes: input.nodes.map(({ id, sort_order, status, session_meta }) => ({
       id, sort_order, status, session_meta,
     })),
-    p_preserved_ids: protectedNodes.map((n) => n.id),
+    p_preserved_ids: preservedIds,
     p_schedule: { ...rebuilt, sessions: replacement.sessions },
     p_settings: { exam_date: input.examDate, daily_minutes: input.dailyMinutes,
       study_days: input.studyDays, ...(input.settings ?? {}) },

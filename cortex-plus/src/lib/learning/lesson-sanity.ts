@@ -1,6 +1,11 @@
 import type { LessonBlock, LessonScreen } from "@/lib/learning/lesson-v3";
 import { optionKey } from "@/lib/learning/question-integrity";
-import { BLOCK_ROLE_RULE, EXAMPLE_CLASSIFICATION_RULE, SAME_KIND_DISTRACTOR_RULE } from "@/lib/learning/teaching-rubric";
+import {
+  BLOCK_ROLE_RULE,
+  EXAMPLE_CLASSIFICATION_RULE,
+  SAME_KIND_DISTRACTOR_RULE,
+  TABLE_ALIGNMENT_RULE,
+} from "@/lib/learning/teaching-rubric";
 import type { FormulaTypo } from "@/lib/learning/formula-typos";
 
 /**
@@ -69,12 +74,19 @@ export function lessonSanitySystem(mode: "document" | "topic"): string {
     "3) SINIFLANDIRMA: Bir [çıkarılabilir] kutu (benzetme, hafıza çivisi, örnek vaka, kart, karşılaştırma) bir nesneyi, " +
     "canlıyı ya da olayı ders kitabının koymadığı bir sınıfa koyuyorsa çıkar (drop, why 'sınıflandırma: …'). Bir soru " +
     "böyle bir örneğe dayanıp yanlış anahtarlanmışsa 1. maddedeki gibi düzelt. Emin değilsen dokunma.\n" +
-    `${EXAMPLE_CLASSIFICATION_RULE}\n\n` +
+    `${EXAMPLE_CLASSIFICATION_RULE}\n` +
+    // 29 Kasım 2026 canlı P0: karşılaştırma tablosunda bir hücre komşu sütuna kaydı, asıl sütun "—" kaldı.
+    "4) TABLO: Her tablo satırını sütun başlıklarıyla oku (satır adı · sütun adı = hücre). Bir hücre başka bir sütunun " +
+    "durumunu anlatıyorsa ya da satırın hücre sayısı sütun sayısından azsa, o satırı sütun sayısı kadar hücreyle YENİDEN " +
+    "SIRALA: ilk hücre (satır adı) aynı kalır; hücreler yalnız aynı satırın kendi hücreleridir, doğru sütuna taşınır; değeri " +
+    "olmayan sütuna '—' yazılır. Yeni metin yazma, hücreyi değiştirme. Emin değilsen dokunma.\n" +
+    `${TABLE_ALIGNMENT_RULE}\n\n` +
     "Yalnız JSON. Değiştirdiğin her soru için bütün alanları yeniden yaz: options (aynı sayıda, aynı sırada), answerIndex " +
     "(doğru şıkkın 0'dan sıra numarası), optionWhy (her şık için bir cümle, aynı sırada), explanation (doğrunun nedeni; " +
     "şıklara harfle ya da sırayla gönderme yapma), why (neyi neden değiştirdin, kısa). Değişiklik yoksa boş listeler.\n" +
     '{"checks":[{"screen":0,"block":2,"options":["..."],"answerIndex":0,"optionWhy":["..."],"explanation":"...","why":"..."}],' +
-    '"drop":[{"screen":0,"block":3,"why":"..."}]}'
+    '"drop":[{"screen":0,"block":3,"why":"..."}],' +
+    '"tables":[{"screen":0,"block":1,"row":2,"cells":["satır adı","...","—"],"why":"..."}]}'
   );
 }
 
@@ -87,9 +99,45 @@ function blockLine(block: LessonBlock): string {
       typeof check.answerIndex === "number" ? ` || ANAHTAR: ${check.answerIndex}` : ""
     }`;
   }
+  if (block.type === "table") return tableLine(block.table);
   const { type: _type, ...rest } = block as LessonBlock & Record<string, unknown>;
   void _type;
   return JSON.stringify(rest).slice(0, 600);
+}
+
+type LessonTable = Extract<LessonBlock, { type: "table" }>["table"];
+
+/** Tablo satırları sütun adlarıyla ("satır 1: Özellik=… | Durum A=…"); eksik hücreli satır işaretlenir. */
+export function tableLine(table: LessonTable): string {
+  const rows = table.rows.map((row, index) => {
+    const cells = table.columns.map((column, col) => `${column}=${row[col] ?? "(boş)"}`).join(" | ");
+    const short = row.length < table.columns.length ? " [hücre eksik]" : row.length > table.columns.length ? " [hücre fazla]" : "";
+    return `satır ${index}: ${cells}${short}`;
+  });
+  return `TABLO${table.caption ? ` «${table.caption}»` : ""} (sütunlar: ${table.columns.join(" | ")})\n    ${rows.join("\n    ")}`.slice(0, 1600);
+}
+
+const PLACEHOLDER_CELL = /^\s*(?:—|–|-|yok|x)\s*$/iu;
+const cellKey = (text: string) => text.trim().toLocaleLowerCase("tr").replace(/\s+/g, " ");
+
+/**
+ * Tablo satırının yeniden sıralanışı geçerli mi (saf): hücre sayısı sütun sayısı, satır adı aynı, her dolu hücre aynı satırın
+ * eski bir hücresi (her eski hücre en çok bir kez), boş sütun '—'. Kod metin yazmaz; model yalnız hücrelerin yerini değiştirir.
+ */
+export function validRowRealignment(columns: readonly string[], row: readonly string[], cells: readonly string[]): boolean {
+  if (cells.length !== columns.length || !row.length) return false;
+  if (cells.some((cell) => typeof cell !== "string" || !cell.trim() || cell.length > 120)) return false;
+  if (cellKey(cells[0]!) !== cellKey(row[0]!)) return false;
+  const pool = row.slice(1).filter((cell) => !PLACEHOLDER_CELL.test(cell)).map(cellKey);
+  for (const cell of cells.slice(1)) {
+    if (PLACEHOLDER_CELL.test(cell)) continue;
+    const at = pool.indexOf(cellKey(cell));
+    if (at < 0) return false;
+    pool.splice(at, 1);
+  }
+  // Dolu hücre kaybolmaz.
+  if (pool.length) return false;
+  return cells.some((cell, index) => cellKey(cell) !== cellKey(row[index] ?? ""));
 }
 
 export type LessonSanityInput = {
@@ -139,6 +187,7 @@ type CheckPatch = {
   why?: unknown;
 };
 type DropPatch = { screen?: unknown; block?: unknown; why?: unknown };
+type TablePatch = { screen?: unknown; block?: unknown; row?: unknown; cells?: unknown; why?: unknown };
 
 const textList = (value: unknown): string[] | null =>
   Array.isArray(value) && value.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 200)
@@ -158,6 +207,8 @@ export type LessonSanityResult = {
   keyChanged: number;
   /** Çıkarılan tekrar kutuları. */
   dropped: number;
+  /** Sütununa taşınan tablo satırı (29 Kasım 2026). */
+  realigned: number;
   /** Geçersiz diye alınmayan yama ya da çıkarma isteği. */
   rejected: number;
   reasons: string[];
@@ -227,6 +278,32 @@ export function applyLessonSanity(screens: readonly LessonScreen[], raw: unknown
     if (typeof patch.why === "string" && patch.why.trim()) reasons.push(patch.why.trim().slice(0, 160));
   }
 
+  // Tablo hizası (29 Kasım 2026): çıkarmadan ÖNCE (kutu sırası henüz değişmedi).
+  let realigned = 0;
+  const seenRows = new Set<string>();
+  for (const patch of listOf<TablePatch>(raw, "tables")) {
+    const screenIndex = intOf(patch.screen);
+    const blockIndex = intOf(patch.block);
+    const rowIndex = intOf(patch.row);
+    const block = out[screenIndex]?.blocks[blockIndex];
+    const key = `${screenIndex}:${blockIndex}:${rowIndex}`;
+    const cells = Array.isArray(patch.cells) && patch.cells.every((cell) => typeof cell === "string") ? (patch.cells as string[]) : null;
+    if (!block || block.type !== "table" || seenRows.has(key) || !cells) {
+      rejected += 1;
+      continue;
+    }
+    const row = block.table.rows[rowIndex];
+    if (!row || !validRowRealignment(block.table.columns, row, cells)) {
+      rejected += 1;
+      continue;
+    }
+    seenRows.add(key);
+    const rows = block.table.rows.map((existing, index) => (index === rowIndex ? cells.map((cell) => cell.trim()) : existing));
+    out[screenIndex]!.blocks[blockIndex] = { type: "table", table: { ...block.table, rows } } as LessonBlock;
+    realigned += 1;
+    if (typeof patch.why === "string" && patch.why.trim()) reasons.push(patch.why.trim().slice(0, 160));
+  }
+
   const drops = new Map<number, Set<number>>();
   for (const patch of listOf<DropPatch>(raw, "drop")) {
     const screenIndex = intOf(patch.screen);
@@ -247,7 +324,7 @@ export function applyLessonSanity(screens: readonly LessonScreen[], raw: unknown
     out[screenIndex] = { ...screen, blocks: screen.blocks.filter((_, index) => !marked.has(index)) };
     dropped += marked.size;
   }
-  return { screens: out, patched, keyChanged, dropped, rejected, reasons };
+  return { screens: out, patched, keyChanged, dropped, realigned, rejected, reasons };
 }
 
 /** Dersin io'su: yazarla aynı çağrı (akış önemsiz). */
@@ -263,7 +340,7 @@ export async function runLessonSanity(
   timeoutMs = LESSON_SANITY_TIMEOUT_MS,
 ): Promise<LessonSanityResult & { ms: number; timedOut: boolean }> {
   const started = Date.now();
-  const unchanged = { screens: [...input.screens], patched: 0, keyChanged: 0, dropped: 0, rejected: 0, reasons: [] };
+  const unchanged = { screens: [...input.screens], patched: 0, keyChanged: 0, dropped: 0, realigned: 0, rejected: 0, reasons: [] };
   if (!input.screens.length) return { ...unchanged, ms: 0, timedOut: false };
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<"timeout">((resolve) => {

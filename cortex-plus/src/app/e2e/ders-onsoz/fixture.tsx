@@ -11,10 +11,13 @@ export function DersOnsozFixture({
   lesson,
   autoOpen,
   cramLocked,
+  writing = false,
 }: {
   lesson: PublicLessonV3;
   autoOpen: boolean;
   cramLocked: boolean;
+  /** Ders açıldı, kalan kavramlar yazılıyor (ana yazım bitmedi). */
+  writing?: boolean;
 }) {
   return (
     <main className="cp-exam-page cp-exam-node">
@@ -22,6 +25,8 @@ export function DersOnsozFixture({
         lesson={lesson}
         closeHref="/e2e/ders-onsoz"
         plannedMinutes={7}
+        building={writing}
+        writingDone={!writing}
         brief={{ autoOpen, levelLabel: "Temel", cramHref: "/deneme-sinavlari/fikstur/sinav-sabahi", cramLocked }}
       />
     </main>

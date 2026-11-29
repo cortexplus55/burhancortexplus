@@ -5,7 +5,7 @@ import { corePageRun } from "@/lib/learning/core-pages";
 import type { SupportPage } from "@/lib/learning/topic-support-load";
 import { excludedSiblingBoundaryBlock } from "@/lib/learning/sibling-topics";
 import { narrowPagesToTopic, topicPageWindow } from "@/lib/learning/topic-section";
-import { prepTopicLabels } from "@/lib/documents/generation-context";
+import { prepTopicVocabulary } from "@/lib/documents/generation-context";
 import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import type { NodePayloadInput } from "./generate";
 
@@ -33,8 +33,8 @@ export async function teacherPages(
 ) {
   const singleTopic = Boolean(core && input.prepId && input.topicLabel !== ALL_TOPICS_LABEL);
   const siblingsEarly = singleTopic
-    ? prepTopicLabels(input.service, input.prepId!).catch(() => [] as string[])
-    : Promise.resolve([] as string[]);
+    ? prepTopicVocabulary(input.service, input.prepId!).catch(() => [] as { label: string; subtopics: string[] }[])
+    : Promise.resolve([] as { label: string; subtopics: string[] }[]);
   const edges = core ? await documentRunningHeaders(input.service, core.documentId) : [];
   const clean = core
     ? await ensureCleanPages(input.service, {
@@ -48,7 +48,13 @@ export async function teacherPages(
     : [];
   const pages = withSupport(clean, core);
   if (!singleTopic) return { edges, pages };
-  const scoped = narrowPagesToTopic<{ page: number; text: string; label?: string }>(pages, input.topicLabel, await siblingsEarly);
+  const vocabulary = await siblingsEarly;
+  const scoped = narrowPagesToTopic<{ page: number; text: string; label?: string }>(
+    pages,
+    input.topicLabel,
+    vocabulary.map((entry) => entry.label),
+    { supportVocabulary: vocabulary },
+  );
   return { edges, pages: scoped.pages };
 }
 

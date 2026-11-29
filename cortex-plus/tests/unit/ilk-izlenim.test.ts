@@ -10,7 +10,6 @@ import { pdfOpenFailure } from "@/lib/documents/extract-text";
 import { processErrorLabel } from "@/lib/documents/error-labels";
 import { userMessageForProcessError } from "@/lib/documents/process-user-message";
 import { PENDING_DONE_VISIBLE_MS, pendingDoneLine, pendingDoneTitle } from "@/lib/learning/pending-materials-copy";
-import { AUTO_CONTINUE_SECONDS, autoContinueLine } from "@/lib/learning/exam-wizard-copy";
 
 const read = (relative: string) => readFileSync(join(process.cwd(), relative), "utf8");
 
@@ -111,12 +110,11 @@ describe("kalan sayfalar eklenince", () => {
 });
 
 describe("sihirbaz: ilk sayfalar hazır olunca bekletmez", () => {
-  it("kısa geri sayımla kendiliğinden ilerler, 'Bekle' durdurur, harita dil adımında arkada başlar", () => {
-    expect(AUTO_CONTINUE_SECONDS).toBeLessThanOrEqual(3);
-    expect(autoContinueLine(2)).toContain("2 sn içinde");
+  // 29 Kasım 2026 (canlı test, ürün sahibi): 4/10 adımında ilk belge işlenince "2 sn içinde devam ediyoruz" diye
+  // kendiliğinden 5/10a geçilmesi kalktı; öğrenci birden çok dosya yükleyebilsin, hazır olunca kendisi ilerlesin.
+  it("kendiliğinden ilerlemez; harita dil adımında arkada başlar", () => {
     const wizard = read("src/components/parity/exam-create-wizard.tsx");
-    expect(wizard).toContain("autoArmedRef.current = true;");
-    expect(wizard).toContain("function holdAutoContinue()");
+    expect(wizard).not.toMatch(/autoArmedRef|autoCountdown|holdAutoContinue|autoContinueLine/);
     expect(wizard).toContain('if (step !== "language" || mapRetry || !documentKey) return;');
     expect(wizard).toContain("if (intakeRef.current !== run) {");
   });
