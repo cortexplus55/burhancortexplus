@@ -3487,3 +3487,34 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+
+/* ---------- Sadeleştirme (29 Kasım 2026) ---------- */
+
+/* Ekleme paneli açıkken devam düğmesi yapışkan değil: panelin kendi düğmesinin ("Belge olarak ekle") üstüne biniyordu. */
+.apw .apw-step[data-panel-open] > .apw-cta {
+  position: static;
+}
+
+/* "Materyalin hazır." satır içinde (üstteki bildirim üst menünün üstüne biniyordu). */
+.apw-ready-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--cx-radius-m, 16px);
+  background: var(--cx-success-weak);
+  color: var(--cx-text-primary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.apw-ready-note svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--cx-success);
+}
+
+.apw-ready-note-detail {
+  color: var(--cx-text-secondary);
+}

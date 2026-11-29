@@ -32,7 +32,7 @@ function account(): StudentAccountContext {
   } as StudentAccountContext;
 }
 
-function seed(step: string) {
+function seed(step: string, topicCount: number) {
   setExamWizardDraftOwner(OWNER);
   const key = examWizardDraftKey(OWNER);
   if (!key || typeof window === "undefined") return;
@@ -66,10 +66,10 @@ function seed(step: string) {
     topicsDraft:
       index > 6
         ? {
-            topics: TOPICS,
-            topicPages: TOPICS.map((_, i) => [i * 3 + 1, i * 3 + 2]),
+            topics: TOPICS.slice(0, topicCount),
+            topicPages: TOPICS.slice(0, topicCount).map((_, i) => [i * 3 + 1, i * 3 + 2]),
             // Ana ünite modeli (Faz 10): her ünitenin altında küçük alt başlık listesi.
-            meta: TOPICS.map((_, i) => ({
+            meta: TOPICS.slice(0, topicCount).map((_, i) => ({
               sourceCount: 0,
               examHeavy: false,
               important: false,
@@ -86,8 +86,8 @@ function seed(step: string) {
 }
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1): kurulum sihirbazı, öğrenci kabuğunun içinde. */
-export function SihirbazFixture({ step }: { step: string }) {
-  if (typeof window !== "undefined") seed(step);
+export function SihirbazFixture({ step, topicCount = TOPICS.length }: { step: string; topicCount?: number }) {
+  if (typeof window !== "undefined") seed(step, Math.max(1, Math.min(TOPICS.length, topicCount)));
   return (
     <ParitySorShell userInitial="Ö" streak={0} account={account()}>
       <ExamCreateWizard recentSubjects={["Biyoloji", "Kimya"]} onUseChat={() => undefined} gradeLevel="11. sınıf" profileGoal="YKS hazırlık" />

@@ -1151,8 +1151,10 @@ export function ExamLessonSteps({
     if (!bar) return;
     const publish = () => root.style.setProperty("--als-fb-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
     publish();
+    // "Farklı anlat" satırı açıklamanın altında ve çubuğun hemen üstünde (29 Kasım 2026): çubuk onu örtüyordu; varsa
+    // kaydırma hedefi o satır, yoksa son açıklama.
     const explain = root.querySelectorAll<HTMLElement>(".als-explain");
-    const target = explain[explain.length - 1];
+    const target = root.querySelector<HTMLElement>(".als-reexplain") ?? explain[explain.length - 1];
     if (target && typeof target.scrollIntoView === "function") {
       const r = target.getBoundingClientRect();
       if (r.bottom > window.innerHeight - bar.getBoundingClientRect().height) target.scrollIntoView({ block: "nearest" });

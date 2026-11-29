@@ -2,7 +2,7 @@
 
 /** Sonuç: yıldız, yazılı deneme sonucu, "+%X kazandın" ve etkinliğin sonuç ekranı. */
 import { dedupePathLabels } from "@/lib/learning/path-labels";
-import { Star, Swords } from "lucide-react";
+import { MoreHorizontal, Star, Swords } from "lucide-react";
 import { ExamFinishButton } from "@/components/parity/exam-finish-button";
 import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
 import { PodcastStatusSteps, reportPodcastReady, usePodcastServerStatus } from "@/components/parity/podcast-status-steps";
@@ -184,44 +184,36 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
               </p>
             </div>
           ) : null}
-          {payload.type === "lesson" ? (
-            <div className="pm-card cp-exam-self-test">
-              <h2>Kendini test et</h2>
-              <p>Bu dersi hızlı bir bilgi kontrolüyle tamamla.</p>
-              <ExamFinishButton prepId={prepId} topicId={topicId} className="cp-exam-continue cp-exam-continue--primary" />
-            </div>
-          ) : null}
-          <div className="cp-exam-node-actions">
-            <button type="button" className="cp-exam-continue" onClick={() => {
-              setStage("setup");
-              setIndex(0);
-              setAnswers({});
-              setFeedback(null);
-              setCardOffer(null);
-              setCardRepeat(null);
-              setCardSummary(null);
-              setPodcastCheckOpen(false);
-              // Ders aynı haliyle yeniden açılır (anında, kredisiz). Faz 4: test, doğru/yanlış, kart ve podcast da
-              // kayıttan, karışık sırayla ve ücretsiz açılır; öbür etkinlikler yeniden kurulur.
-              if (kind === "lesson") void start({ replay: true });
-              else if (freeRestudy) void start({ review: true });
-            }}>
-              {freeRestudy ? RESTUDY_STEP_LABEL : replayLabel(kind)}
-            </button>
-            {CARD_DECK_KINDS.has(kind) && regenerateHref ? (
-              <a href={regenerateHref} className="cp-exam-continue">
-                {NEW_DECK_LABEL}
-              </a>
-            ) : null}
+          {/*
+            Sadeleştirme (29 Kasım 2026, ürün sahibi): bitiş kartında altı düğme yarışıyordu (Sınavla bitir, Dersi
+            tekrarla, Farklı anlat, Eğitmeninden geri bildirim, Şimdi dinle, Devam et). Şimdi tek baskın düğme
+            ("Sıradaki adıma geç"), yanında "Dersi tekrarla" ve öbürleri "Diğer seçenekler"de. Hiçbir seçenek kalkmadı.
+            Bu dosya durum tutmaz (oturum kuralı): açılır liste yerleşik `details`.
+          */}
+          <div className="cp-exam-node-actions cp-result-actions" data-testid="result-actions">
             {restudyNextHref ? (
               <a href={restudyNextHref} className="cp-exam-continue cp-exam-continue--primary">
                 {RESTUDY_NEXT_LABEL}
               </a>
-            ) : null}
-            {kind === "lesson" ? (
-              <button type="button" className="cp-exam-continue" disabled={rewritePending} aria-busy={rewritePending} onClick={() => {
-                // İlk tık yerinde başlar (3 Kasım 2026): aynı rotaya router.push ekranı yeniden kurmuyordu (sonuç
-                // ekranı kalıyor, akış ikinci tıka kadar başlamıyordu). Bekleme ekranı + istek aynı tıkta.
+            ) : topicGain ? (
+              // Konu hâkimiyeti arttıysa önce "+%X kazandın" kartı, sonra sıradaki adım (kıyas ürünü sırası).
+              <button
+                type="button"
+                className="cp-exam-continue cp-exam-continue--primary"
+                onClick={() => {
+                  setGainOpen(true);
+                  window.scrollTo({ top: 0 });
+                }}
+              >
+                Devam et
+              </button>
+            ) : (
+              <Link href={nextHref} className="cp-exam-continue cp-exam-continue--primary">
+                {payload.type === "lesson" ? "Sıradaki adıma geç" : "Devam et"}
+              </Link>
+            )}
+            <div className="cp-result-secondary">
+              <button type="button" className="cp-exam-continue" onClick={() => {
                 setStage("setup");
                 setIndex(0);
                 setAnswers({});
@@ -230,35 +222,81 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                 setCardRepeat(null);
                 setCardSummary(null);
                 setPodcastCheckOpen(false);
-                void beginRewrite(rewriteHref);
+                // Ders aynı haliyle yeniden açılır (anında, kredisiz). Faz 4: test, doğru/yanlış, kart ve podcast da
+                // kayıttan, karışık sırayla ve ücretsiz açılır; öbür etkinlikler yeniden kurulur.
+                if (kind === "lesson") void start({ replay: true });
+                else if (freeRestudy) void start({ review: true });
               }}>
-                {rewritePending ? "Açılıyor…" : "Farklı anlat"}
+                {freeRestudy ? RESTUDY_STEP_LABEL : replayLabel(kind)}
               </button>
-            ) : null}
-            {/* Podcast'te eğitmen notu yok: geri bildirim yalnız test ve doğru/yanlış cevaplarını okuyor
-                (dinleme kontrolü cevaplansa da). */}
-            {unscored || kind === "podcast" ? null : (
-              <button
-                type="button"
-                className="cp-exam-continue"
-                disabled={feedbackLoading}
-                onClick={() => void loadFeedback()}
-              >
-                {feedbackLoading ? "Yazıyor…" : "Eğitmeninden geri bildirim"}
-              </button>
-            )}
-            {/* Sesli tekrar dersin devamı: aynı bölümler, aynı örnek,
-                kulakla bir kez daha. Ders bitmeden önerilmiyor. */}
-            {kind === "lesson" && topicId && !lessonPodcast ? (
-              <button
-                type="button"
-                className="cp-exam-continue"
-                disabled={podcastLoading}
-                onClick={() => void loadLessonPodcast()}
-              >
-                {podcastLoading ? "Hazırlanıyor…" : "Şimdi dinle"}
-              </button>
-            ) : null}
+              <details className="cp-result-more" data-testid="result-more">
+                <summary className="cp-exam-continue">
+                  <MoreHorizontal className="h-4 w-4" aria-hidden />
+                  Diğer seçenekler
+                </summary>
+                <div className="cp-result-more-list" role="group" aria-label="Diğer seçenekler">
+                  {restudyNextHref ? (
+                    <Link href={nextHref} className="cp-result-more-item">
+                      {payload.type === "lesson" ? "Sıradaki adıma geç" : "Devam et"}
+                    </Link>
+                  ) : null}
+                  {payload.type === "lesson" ? (
+                    // "Kendini test et" (30 Ekim 2026): dersin kendi konu testi.
+                    <ExamFinishButton prepId={prepId} topicId={topicId} className="cp-result-more-item" label="Sınavla bitir (konu testi)" />
+                  ) : null}
+                  {kind === "lesson" ? (
+                    <button type="button" className="cp-result-more-item" disabled={rewritePending} aria-busy={rewritePending} onClick={() => {
+                      // İlk tık yerinde başlar (3 Kasım 2026): aynı rotaya router.push ekranı yeniden kurmuyordu (sonuç
+                      // ekranı kalıyor, akış ikinci tıka kadar başlamıyordu). Bekleme ekranı + istek aynı tıkta.
+                      setStage("setup");
+                      setIndex(0);
+                      setAnswers({});
+                      setFeedback(null);
+                      setCardOffer(null);
+                      setCardRepeat(null);
+                      setCardSummary(null);
+                      setPodcastCheckOpen(false);
+                      void beginRewrite(rewriteHref);
+                    }}>
+                      {rewritePending ? "Açılıyor…" : "Farklı anlat"}
+                    </button>
+                  ) : null}
+                  {/* Podcast'te eğitmen notu yok: geri bildirim yalnız test ve doğru/yanlış cevaplarını okuyor
+                      (dinleme kontrolü cevaplansa da). */}
+                  {unscored || kind === "podcast" ? null : (
+                    <button
+                      type="button"
+                      className="cp-result-more-item"
+                      disabled={feedbackLoading}
+                      onClick={() => void loadFeedback()}
+                    >
+                      {feedbackLoading ? "Yazıyor…" : "Eğitmeninden geri bildirim"}
+                    </button>
+                  )}
+                  {/* Sesli tekrar dersin devamı: aynı bölümler, aynı örnek, kulakla bir kez daha. */}
+                  {kind === "lesson" && topicId && !lessonPodcast ? (
+                    <button
+                      type="button"
+                      className="cp-result-more-item"
+                      disabled={podcastLoading}
+                      onClick={() => void loadLessonPodcast()}
+                    >
+                      {podcastLoading ? "Hazırlanıyor…" : "Şimdi dinle (sesli tekrar)"}
+                    </button>
+                  ) : null}
+                  {CARD_DECK_KINDS.has(kind) && regenerateHref ? (
+                    <a href={regenerateHref} className="cp-result-more-item">
+                      {NEW_DECK_LABEL}
+                    </a>
+                  ) : null}
+                  {/* kıyas ürünü her dersin sonunda "arkadaşına meydan oku" diyor (1 Ekim 2026). */}
+                  <Link href={`/deneme-sinavlari/${prepId}/duello`} className="cp-result-more-item">
+                    <Swords className="h-4 w-4 shrink-0" aria-hidden />
+                    Arkadaşına meydan oku (düello)
+                  </Link>
+                </div>
+              </details>
+            </div>
           </div>
           {/* Uzun üretimde ne olduğunu söyle (30 Ekim 2026, Paket I #9): konunun podcast'i hazırsa anında gelir.
               19 Kasım 2026 (Faz 1-A §4.2): sunucudaki gerçek adım (sıraya alındı → senaryo → ses → hazır). */}
@@ -344,32 +382,6 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
           {attemptId ? <LessonRatingCard attemptId={attemptId} kind={kind} /> : null}
           {/* Ders bitti (20 Kasım 2026, Faz 8): telefonda "Ana Ekrana Ekle" kartı; kararı kart verir (30 günde bir). */}
           {payload.type === "lesson" ? <InstallAppCard milestone="lesson_completed" placement="inline" /> : null}
-          {/* kıyas ürünü her dersin sonunda "arkadaşına meydan oku" diyor (1 Ekim
-              2026). Düello sayfasına gider; kurmak öğrencinin kararı. */}
-          <Link href={`/deneme-sinavlari/${prepId}/duello`} className="cp-exam-challenge">
-            <Swords className="h-5 w-5 shrink-0" aria-hidden />
-            <span>
-              <strong>Arkadaşına meydan oku</strong>
-              <em>Aynı konuda düello kur, bağlantıyı gönder. Arkadaşının hesap açması gerekmiyor.</em>
-            </span>
-          </Link>
-          {topicGain ? (
-            // Konu hâkimiyeti arttıysa önce "+%X kazandın" kartı, sonra sıradaki adım (kıyas ürünü sırası).
-            <button
-              type="button"
-              className="cp-exam-continue cp-exam-continue--primary"
-              onClick={() => {
-                setGainOpen(true);
-                window.scrollTo({ top: 0 });
-              }}
-            >
-              Devam et
-            </button>
-          ) : (
-            <Link href={nextHref} className="cp-exam-continue cp-exam-continue--primary">
-              {payload.type === "lesson" ? "Sıradaki adıma geç" : "Devam et"}
-            </Link>
-          )}
         </section>
       ) : null}
     </>

@@ -36,13 +36,34 @@ type Status = "loading" | "ready" | "error" | "empty" | "finished";
  * çubuğu. Yalnız sesi önbellekte olan kayıtlı bölümler (liste sunucuda süzülür), sırayla ve kendiliğinden ilerleyerek;
  * 0 kredi, yeni seslendirme yok (ses ucu yalnız önbellekten okur, önbellekte olmayan bölüm 409 ile atlanır).
  */
-export function PrepRadio({ prepId, prepTitle, items }: { prepId: string; prepTitle: string; items: RadioItem[] }) {
-  const [open, setOpen] = useState(false);
+export function PrepRadio({
+  prepId,
+  prepTitle,
+  items,
+  hideEntry = false,
+  open: openProp,
+  onOpenChange,
+}: {
+  prepId: string;
+  prepTitle: string;
+  items: RadioItem[];
+  /** Giriş düğmesi başka yerde (hazırlık sayfasının "Araçlar" penceresi, 29 Kasım 2026); burada yalnız çubuk. */
+  hideEntry?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (value: boolean) => {
+    if (openProp === undefined) setOwnOpen(value);
+    onOpenChange?.(value);
+  };
   const barId = useId();
   const entryRef = useRef<HTMLButtonElement | null>(null);
   if (!items.length) return null;
   return (
     <>
+      {hideEntry ? null : (
       <button
         ref={entryRef}
         type="button"
@@ -55,6 +76,7 @@ export function PrepRadio({ prepId, prepTitle, items }: { prepId: string; prepTi
         <span className="cp-prep-radio-entry-title">{PREP_RADIO_LABEL}</span>
         <span className="cp-prep-radio-entry-sub">{radioEntrySub(items.length)}</span>
       </button>
+      )}
       {open ? (
         <PrepRadioBar
           id={barId}
@@ -63,7 +85,7 @@ export function PrepRadio({ prepId, prepTitle, items }: { prepId: string; prepTi
           items={items}
           onClose={() => {
             setOpen(false);
-            entryRef.current?.focus();
+            (entryRef.current ?? document.querySelector<HTMLElement>("[data-testid=prep-tools-open]"))?.focus();
           }}
         />
       ) : null}

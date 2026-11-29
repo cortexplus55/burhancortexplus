@@ -7,6 +7,10 @@
 export type PrepView = "yol" | "program" | "analiz" | "ilerleme";
 
 export const PREP_VIEW_EVENT = "cp:prep-view";
+/** Hazırlık sayfasındaki tek araç düğmesi ve penceresi (29 Kasım 2026 sadeleştirme). */
+export const PREP_TOOLS_LABEL = "Araçlar";
+/** Sıradaki adım kartının ikincil seçimleri (görünür yazı "Diğer"). */
+export const NEXT_MORE_LABEL = "Diğer seçenekler";
 
 export const PREP_VIEW_LABEL: Record<PrepView, { full: string }> = {
   yol: { full: "Çalışma Yolu" },

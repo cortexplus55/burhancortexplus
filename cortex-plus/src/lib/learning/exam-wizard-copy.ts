@@ -100,6 +100,12 @@ export function autoContinueLine(seconds: number): string {
 }
 
 export const AUTO_CONTINUE_HOLD = "Bekle, dosya ekleyeceğim";
+/** Materyal adımında satır içi onay (29 Kasım 2026; önce üstte bildirimdi ve üst menünün üstüne biniyordu). */
+export const MATERIAL_READY = "Materyalin hazır.";
+/** Odak adımı yalnız birden çok konuda anlamlı (29 Kasım 2026): tek konuda adım atlanır. */
+export function focusStepNeeded(topicCount: number): boolean {
+  return topicCount > 1;
+}
 
 export const DOCUMENT_ANALYSIS_STAGES = [
   "Ekler okunuyor",

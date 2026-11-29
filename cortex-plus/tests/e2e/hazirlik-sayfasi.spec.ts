@@ -103,7 +103,7 @@ test("telefonda sayfanın sonu sabit kartın altında kalmaz", { tag: ["@public"
   expect(m.lastBottom).toBeLessThanOrEqual(m.cardTop);
 });
 
-test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, ⋯ + Devam et; menü ikincil eylemleri gösterir", { tag: ["@public"] }, async ({ page }) => {
+test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, 'Diğer' + Devam et; menü ikincil eylemleri gösterir", { tag: ["@public"] }, async ({ page }) => {
   await prepare(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/e2e/ic-ekran?ekran=yol");
@@ -132,12 +132,15 @@ test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, �
   expect(m.titleNowrap).toBe("nowrap");
   expect(m.titleEllipsis).toBe("ellipsis");
   expect(m.titleFont).toBe("16px");
-  expect(m.more).toEqual([44, 44, 0]);
+  // 29 Kasım 2026 sadeleştirme: çıplak "⋯" yerine yazılı "Diğer" (genişlik yazıyla büyür, yükseklik 44).
+  expect(m.more[0]).toBeGreaterThanOrEqual(44);
+  expect(m.more[1]).toBe(44);
+  expect(m.more[2]).toBe(0);
   expect(m.primary[0]).toBe(44);
   expect(Math.abs(m.primary[1] as number)).toBeLessThanOrEqual(1);
   expect(m.primary[2]).toBe(true);
   expect(m.brandText).toBe("Devam et");
-  expect(m.moreLabel).toBe("Daha fazla");
+  expect(m.moreLabel).toBe("Diğer seçenekler");
   // İkincil eylemler kapalıyken görünmez; ⋯ açar, etiketler aynı; Escape kapatır.
   await expect(card.getByRole("button", { name: "Başka birini seç" })).toBeHidden();
   await card.locator(".cx-next-more").click();
@@ -154,15 +157,23 @@ test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, �
   await expect(card.getByRole("button", { name: "Başka birini seç" })).toBeHidden();
 });
 
-test("masaüstünde sabit kart değişmedi: ⋯ yok, ikincil eylemler kartta", { tag: ["@public"] }, async ({ page }) => {
+test("masaüstünde kart yolun başında: 'Diğer' ikincil eylemleri açar, tek ana düğme", { tag: ["@public"] }, async ({ page }) => {
+  // 29 Kasım 2026 sadeleştirme: masaüstünde de tek baskın eylem; ikincil eylemler "Diğer" listesinde.
   await prepare(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/e2e/ic-ekran?ekran=yol");
   const card = page.locator(".cp-path-next");
   await expect(card.locator(".cp-prep-badge")).toHaveCount(2);
-  await expect(card.locator(".cx-next-more")).toBeHidden();
+  const more = card.locator(".cx-next-more");
+  await expect(more).toBeVisible();
+  await expect(more).toContainText("Diğer");
+  await expect(card.getByRole("button", { name: "Başka birini seç" })).toBeHidden();
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByRole("button", { name: "Başka birini seç" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Başka Bir Konu veya Etkinlik Seç" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card.getByRole("button", { name: "Başka birini seç" })).toBeHidden();
   const primaryHeight = await card.locator(".cp-exam-continue--primary").evaluate((element) => Math.round(element.getBoundingClientRect().height));
   expect(primaryHeight).toBe(52);
 });

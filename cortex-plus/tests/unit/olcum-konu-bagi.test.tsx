@@ -163,7 +163,7 @@ describe("hub ve seçici: konunun kendi düğümü, yoksa kurulur — başka kon
         ]}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     fireEvent.change(screen.getByLabelText("Konu seç"), { target: { value: "Anayasa" } });
     fireEvent.click(screen.getByRole("tab", { name: "Sınav" }));

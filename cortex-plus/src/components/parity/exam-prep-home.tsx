@@ -1,6 +1,6 @@
 "use client";
 
-import { TWIN_EXAM_LABEL, TWIN_EXAM_QUESTION_COUNT } from "@/lib/learning/mock-exam/past-questions";
+import { TWIN_EXAM_LABEL } from "@/lib/learning/mock-exam/past-questions";
 import { markNodeClick } from "@/lib/learning/node-open-click";
 import { primeInstantLesson, type LessonPreview } from "@/lib/learning/instant-lesson";
 import { gradeOfLabel, topicOnlyLabel } from "@/lib/learning/path-labels";
@@ -10,14 +10,13 @@ import Link from "next/link";
 import { HOLIDAY_BADGE, turkishHolidayOn } from "@/lib/learning/tr-calendar";
 import { useRouter } from "next/navigation";
 import { type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isPrepView, PREP_VIEW_EVENT, PREP_VIEW_LABEL, type PrepView } from "@/lib/learning/prep-view";
+import { isPrepView, NEXT_MORE_LABEL, PREP_TOOLS_LABEL, PREP_VIEW_EVENT, PREP_VIEW_LABEL, type PrepView } from "@/lib/learning/prep-view";
 import { createPortal } from "react-dom";
 import {
   AudioLines,
   CalendarClock,
   Check,
   ChevronDown,
-  CircleDashed,
   ClipboardCheck,
   Crosshair,
   FileText,
@@ -33,7 +32,6 @@ import {
   MessagesSquare,
   Mic,
   MoreHorizontal,
-  MoreVertical,
   Swords,
   PenLine,
   Plus,
@@ -46,9 +44,12 @@ import {
   Timer,
   X,
   Zap,
+  LayoutGrid,
+  Headphones,
+  Clapperboard,
 } from "lucide-react";
 import { toast } from "sonner";
-import { CRAM_SHEET_NAME, examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
+import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import {
   PLAN_NODE_META,
   type NodeStatus,
@@ -83,7 +84,7 @@ import { examDayLabel } from "@/lib/learning/exam-time";
 import { isLevelNode, LEVEL_NODE_ID, levelNodeAria } from "@/lib/learning/path-level";
 import { StudyToolsHub } from "@/components/parity/study-tools-hub";
 import { ExamPrepProgress } from "@/components/parity/exam-prep-progress";
-import { PrepDueReviewCard, PrepRestudyCard } from "@/components/parity/prep-review-card";
+import { PrepDueReviewCard } from "@/components/parity/prep-review-card";
 import { FREE_RESTUDY_KINDS } from "@/lib/learning/free-restudy";
 import {
   buildPrepProgressView,
@@ -108,11 +109,11 @@ import { TOPIC_ONLY_NOTICE } from "@/lib/learning/prep-source";
 import { PREP_HOME_COPY } from "@/lib/learning/exam-wizard-copy";
 import { PrepMaterialAdder } from "@/components/parity/prep-add-material";
 import { PendingMaterialsBanner } from "@/components/parity/pending-materials-banner";
-import { PrepShareTools } from "@/components/parity/prep-share-tools";
 import { ClassShareButton } from "@/components/parity/class-share-button";
 import { ExamResultCard, type ExamResultCardProps } from "@/components/parity/exam-result-card";
 import { PrepRadio } from "@/components/parity/prep-radio";
-import type { RadioItem } from "@/lib/learning/prep-radio";
+import { PREP_RADIO_NAME, type RadioItem } from "@/lib/learning/prep-radio";
+import { examPrepRestudyHref } from "@/lib/learning/exam-prep-hrefs";
 import "@/styles/prep-home-cx.css";
 import "@/styles/report-card.css";
 import { BADGE_LABEL, BADGE_TONE, type MasteryBadge } from "@/lib/learning/mastery-policy";
@@ -430,6 +431,7 @@ export function ExamPrepHome({
   /** Bitmiş adım: kayıtlı içeriği aç ya da sıradaki etkinliğe geç. */
   const [donePick, setDonePick] = useState<HomeNode | null>(null);
   const doneCardRef = useRef<HTMLDivElement | null>(null);
+  const lockedCardRef = useRef<HTMLDivElement | null>(null);
   const ready = nodes.find((node) => node.status === "ready");
   const hasProgress = nodes.some((node) => node.status === "done");
   const firstPlayable = nodes.find((node) => node.status !== "locked");
@@ -530,6 +532,7 @@ export function ExamPrepHome({
   };
   /** "⋮" — kıyas ürününün hazırlık menüsü: paylaş, ders oluştur, kaynaklar, ayarlar. */
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [radioOpen, setRadioOpen] = useState(false);
   const [optionsPane, setOptionsPane] = useState<"menu" | "kaynaklar" | "ayarlar">("menu");
   const [hubTopic, setHubTopic] = useState<string | null | undefined>(undefined);
   /** Pencerenin açılacağı sekme ("Deneme sınavı oluştur" 30 Ekim'den beri doğrudan kuruluma gider). */
@@ -590,6 +593,11 @@ export function ExamPrepHome({
     if (!donePick) return;
     doneCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }, [donePick]);
+  // Kart masaüstünde yolun başında (29 Kasım 2026): aşağıdaki kilitli bir adım seçilince kart görünür alana gelir.
+  useEffect(() => {
+    if (!lockedPick) return;
+    lockedCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }, [lockedPick]);
 
   // Kurulumda "Kendi belgeni de ekle" seçildiyse (?kaynak=ekle) kaynaklar paneli açık gelir.
   useEffect(() => {
@@ -700,45 +708,42 @@ export function ExamPrepHome({
     }
   }
 
-  // kıyas ürününün üst çubuğunda yalnız sohbet ve "+" (ders oluştur) var; düello, paylaş ve
-  // menü başlığın altında etiketli düğmeler (17 Ekim 2026, yan yana bakıldı). Kabuk
-  // "focus" başlığında yer açıyor; yer yoksa (test ortamı) simgeler sayfanın başında kalır.
+  /*
+    Sadeleştirme (29 Kasım 2026, ürün sahibi: "her ekranda tek baskın eylem; yardımcı araçlar tek 'Araçlar' menüsünde,
+    etiketsiz simge yok"). Önce aynı ekranda Sınıfla Paylaş, üç etiketsiz simge (sor, soru çöz, +), dört simgeli
+    düğme (Ders, Düello, Sabah kâğıdı, Daha fazla), İkiz Sınav kartı ve Sınav Radyosu yarışıyordu. Hepsi burada açılan
+    pencerede, etiketleriyle; ana eylem sıradaki adımın "Devam et"i.
+  */
   const toolbar = (
       <div
         className="cp-prep-actions"
         role="toolbar"
         aria-label="Hazırlık işlemleri"
       >
-        {/* Faz 7 (20 Kasım 2026): sınıfla paylaşımın tek girişi (yolun altındaki eski WhatsApp düğmesi buraya taşındı). */}
-        <ClassShareButton prepId={prepId} />
-        <Link
-          href={`/deneme-sinavlari/${prepId}/sohbet`}
-          className="cp-prep-icon"
-          aria-label="Bu sınav için sor"
-          title="Bu sınav için sor"
-        >
-          <MessageCircle className="h-4 w-4" aria-hidden />
-        </Link>
-        {/* Soru çöz (23 Ekim 2026): fotoğraf ya da yazılı soru; şıklı soru bu hazırlığın tekrar listesine eklenebilir. */}
-        <Link
-          href={`/soru-coz?hazirlik=${prepId}`}
-          className="cp-prep-icon"
-          aria-label="Soru çöz"
-          title="Soru çöz"
-        >
-          <Camera className="h-4 w-4" aria-hidden />
-        </Link>
         <button
           type="button"
-          className="cp-prep-icon"
-          aria-label="Etkinlik oluştur"
-          title="Etkinlik oluştur"
-          onClick={() => setHubTopic(nextNode?.sessionMeta?.topicTitle ?? null)}
+          className="cp-prep-tools-open cx-glass"
+          aria-haspopup="dialog"
+          aria-expanded={optionsOpen}
+          data-testid="prep-tools-open"
+          onClick={() => openOptions("menu")}
         >
-          <Plus className="h-4 w-4" aria-hidden />
+          <LayoutGrid className="h-4 w-4" aria-hidden />
+          {PREP_TOOLS_LABEL}
         </button>
       </div>
   );
+  // Sıradaki konunun 1 dakikalık çizimli videosu (menüde); bölümlerde de yerinde kalır.
+  const nextTopicTitle = nextNode?.sessionMeta?.topicTitle ?? "";
+  const nextTopicId = nextNode?.sessionMeta?.topicId ?? "";
+  const nextSketchHref = nextTopicId && nextTopicTitle
+    ? studySketchVideoHref(
+        prepId,
+        nextTopicTitle,
+        topicOptions.some((topic) => topic.id === nextTopicId) ? topicOptions : [...topicOptions, { id: nextTopicId, label: nextTopicTitle }],
+      )
+    : "";
+  const restudyCount = nodes.filter((node) => node.status === "done" && FREE_RESTUDY_KINDS.has(node.kind)).length;
 
   const lastNode = lastResult ? nodes.find((node) => node.id === lastResult.nodeId) ?? null : null;
 
@@ -797,19 +802,29 @@ export function ExamPrepHome({
         {/* Üç ölçü, üç ad, tek kaynak (30 Ekim 2026, Paket I #7, prep-metrics.ts): Hazırlık ölçülen başarı
             (yanlışla düşebilir), ders sayısı İlerleme'deki "ders" ile aynı ("Hazırsın" ekranı ders değil),
             Tamamlama biten adım oranı (düşmez). Eskiden burada bütün biten düğümler "ders" diye sayılıyordu. */}
-        <p className="cp-prep-hero-meta">
-          <span title={METRIC_HINT.readiness}>
-            <CircleDashed className="h-4 w-4" aria-hidden />
-            {METRIC_LABEL.readiness}: %{progress.scorePct}
-          </span>
-          <span>
-            <Check className="h-4 w-4" aria-hidden />
-            {progress.lessonsDone ? `${progress.lessonsDone} ders tamamlandı` : "Henüz ders tamamlanmadı"}
-          </span>
-          <span title={METRIC_HINT.completion}>
-            {METRIC_LABEL.completion}: %{progress.completionPct}
-          </span>
-        </p>
+        {/* Tek ilerleme göstergesi (29 Kasım 2026): "Hazırlık" ile "Tamamlama" yan yana iki yüzde kafa karıştırıyordu.
+            Burada yolun tamamlanan kısmı; ölçülen hazırlık puanı ve kırılımı İlerleme sekmesinde. */}
+        <div className="cp-prep-progress" data-testid="prep-progress" title={METRIC_HINT.completion}>
+          <p className="cp-prep-hero-meta">
+            <span className="cp-prep-progress-pct">
+              {METRIC_LABEL.completion}: %{progress.completionPct}
+            </span>
+            <span>
+              <Check className="h-4 w-4" aria-hidden />
+              {progress.lessonsDone ? `${progress.lessonsDone} ders tamamlandı` : "Henüz ders tamamlanmadı"}
+            </span>
+          </p>
+          <div
+            className="cp-prep-progress-bar"
+            role="progressbar"
+            aria-label="Çalışma yolunun tamamlanan kısmı"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progress.completionPct}
+          >
+            <span style={{ width: `${Math.max(0, Math.min(100, progress.completionPct))}%` }} />
+          </div>
+        </div>
         {/* Belgesiz hazırlıkta içerik konunun genel bilgisinden geliyor.
             Öğrenci bunu bilmezse "notumda bu varmış" diye okur. */}
         {documentId ? null : officialNote ? (
@@ -817,71 +832,6 @@ export function ExamPrepHome({
         ) : (
           <p className="cp-exam-source-note">{TOPIC_ONLY_NOTICE}</p>
         )}
-        <div className="cp-prep-hero-actions">
-          <button
-            type="button"
-            className="cp-prep-hero-action cp-prep-hero-action--lesson"
-            onClick={() => setHubTopic(nextNode?.sessionMeta?.topicTitle ?? null)}
-          >
-            <span className="cp-prep-hero-icon cx-glass" aria-hidden>
-              <Plus className="h-4 w-4" />
-            </span>
-            Ders
-          </button>
-          <Link href={`/deneme-sinavlari/${prepId}/duello`} className="cp-prep-hero-action">
-            <span className="cp-prep-hero-icon cx-glass" aria-hidden>
-              <Swords className="h-4 w-4" />
-            </span>
-            Düello
-          </Link>
-          {/* 15 Kasım 2026 (ürün sahibi): kâğıt yalnız yolun en altındaydı; üst eylemde de. Ücretsiz hesapta sayfa
-              Plus kapısını gösterir (karar sunucuda). */}
-          <Link
-            href={examPrepCramSheetHref(prepId)}
-            className="cp-prep-hero-action"
-            aria-label={shareTools?.cramSheetLocked ? `${CRAM_SHEET_NAME}, Plus'ta` : CRAM_SHEET_NAME}
-          >
-            <span className="cp-prep-hero-icon cx-glass" aria-hidden>
-              <Zap className="h-4 w-4" />
-            </span>
-            Sabah kâğıdı
-          </Link>
-          {canShare ? (
-            <button
-              type="button"
-              className={cn("cp-prep-hero-action", shared && "is-on")}
-              aria-pressed={shared}
-              aria-label={shared ? "Okulunla paylaşıldı" : "Okulunla paylaş"}
-              disabled={sharing}
-              onClick={() => void toggleShare()}
-            >
-              <span className="cp-prep-hero-icon cx-glass" aria-hidden>
-                <Share2 className="h-4 w-4" />
-              </span>
-              {shared ? "Paylaşıldı" : "Paylaş"}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="cp-prep-hero-action"
-            aria-haspopup="dialog"
-            aria-label="Hazırlık seçenekleri"
-            onClick={() => openOptions("menu")}
-          >
-            <span className="cp-prep-hero-icon cx-glass" aria-hidden>
-              <MoreVertical className="h-4 w-4" />
-            </span>
-            Daha fazla
-          </button>
-        </div>
-        {/* Faz 5 §3.2: "Hocanın İkiz Sınavı (20 Soru)" modu hazırlığın başlangıç ekranında; kurulum çıkmış soru yoksa
-            yükleme yolunu gösterir. */}
-        <Link href={examPrepTwinExamHref(prepId)} className="cp-prep-twin-entry" data-testid="prep-twin-entry">
-          <span className="cp-prep-twin-entry-title">{TWIN_EXAM_LABEL}</span>
-          <span className="cp-prep-twin-entry-sub">Hocanın çıkmış sorularının tarzında ve konu ağırlığında tam {TWIN_EXAM_QUESTION_COUNT} soru</span>
-        </Link>
-        {/* Sınav Radyosu (Faz 7, 20 Kasım 2026): hazır podcast bölümleri sırayla, 0 kredi; liste boşsa düğme yok. */}
-        <PrepRadio prepId={prepId} prepTitle={title} items={radioItems} />
       </header>
       </aside>
 
@@ -904,12 +854,7 @@ export function ExamPrepHome({
       ) : null}
 
       {view === "yol" ? <PrepDueReviewCard prepId={prepId} count={dueReviews} /> : null}
-      {view === "yol" ? (
-        <PrepRestudyCard
-          prepId={prepId}
-          doneCount={nodes.filter((node) => node.status === "done" && FREE_RESTUDY_KINDS.has(node.kind)).length}
-        />
-      ) : null}
+
 
       {view === "program" && program ? (
         <div className="cp-prep-panel" data-testid="prep-panel-program">
@@ -985,9 +930,6 @@ export function ExamPrepHome({
               Deneme sınavı oluştur
             </Link>
           </section>
-          {/* 8 Kasım 2026 (ürün sahibinin onayı: "yol önce"): sınav sabahı kâğıdı yolun altında; önce yolun üstündeydi,
-              telefonda yol ancak ikinci ekranda başlıyordu. Sınıfla paylaşım 20 Kasım 2026'dan beri üst simgelerde. */}
-          <PrepShareTools prepId={prepId} cramSheetLocked={shareTools?.cramSheetLocked ?? false} />
           {pathFooter}
         </>
       ) : null}
@@ -1021,7 +963,7 @@ export function ExamPrepHome({
           </NextCardActions>
         </div>
       ) : view === "yol" && nodes.length && lockedPick ? (
-        <div className="cp-exam-start-card cp-path-next cp-path-next--locked" role="status">
+        <div ref={lockedCardRef} className="cp-exam-start-card cp-path-next cp-path-next--locked" role="status">
           <div className="cp-prep-badges">
             <span className="cp-prep-badge">
               <Lock className="h-3 w-3" aria-hidden /> Kilitli
@@ -1127,7 +1069,7 @@ export function ExamPrepHome({
                   ? PREP_HOME_COPY.materials
                   : optionsPane === "ayarlar"
                     ? "Ayarlar"
-                    : "Hazırlık"}
+                    : PREP_TOOLS_LABEL}
               </h2>
               <button
                 type="button"
@@ -1159,15 +1101,8 @@ export function ExamPrepHome({
                     <p className="cp-prep-sheet-meta">Plan: {scheduleSummary}</p>
                   ) : null}
                 </div>
-                <ul className="cp-prep-sheet-list">
-                  {canShare ? (
-                    <li>
-                      <button type="button" disabled={sharing} onClick={() => void toggleShare()}>
-                        <Share2 className="h-4 w-4" aria-hidden />
-                        {shared ? "Okul paylaşımını kaldır" : "Sınıf arkadaşlarınla paylaş"}
-                      </button>
-                    </li>
-                  ) : null}
+                <h3 className="cp-prep-sheet-heading">Çalışma araçları</h3>
+                <ul className="cp-prep-sheet-list" data-testid="prep-tools-list">
                   <li>
                     <button
                       type="button"
@@ -1180,6 +1115,85 @@ export function ExamPrepHome({
                       {PREP_HOME_COPY.createLesson}
                     </button>
                   </li>
+                  <li>
+                    <Link href={`/deneme-sinavlari/${prepId}/sohbet`}>
+                      <MessageCircle className="h-4 w-4" aria-hidden />
+                      Bu sınav için öğretmene sor
+                    </Link>
+                  </li>
+                  {/* Soru çöz (23 Ekim 2026): fotoğraf ya da yazılı soru; şıklı soru bu hazırlığın tekrar listesine eklenebilir. */}
+                  <li>
+                    <Link href={`/soru-coz?hazirlik=${prepId}`}>
+                      <Camera className="h-4 w-4" aria-hidden />
+                      Soru çöz (fotoğraf ya da yazı)
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href={`/deneme-sinavlari/${prepId}/duello`}>
+                      <Swords className="h-4 w-4" aria-hidden />
+                      Düello
+                    </Link>
+                  </li>
+                  {/* Faz 5 §3.2: kurulum çıkmış soru yoksa yükleme yolunu gösterir. */}
+                  <li>
+                    <Link href={examPrepTwinExamHref(prepId)} data-testid="prep-twin-entry">
+                      <Target className="h-4 w-4" aria-hidden />
+                      {TWIN_EXAM_LABEL}
+                    </Link>
+                  </li>
+                  {nextSketchHref ? (
+                    <li>
+                      <Link href={nextSketchHref}>
+                        <Clapperboard className="h-4 w-4" aria-hidden />1 Dk Çizimli Video Özeti
+                      </Link>
+                    </li>
+                  ) : null}
+                  {radioItems.length ? (
+                    <li>
+                      <button
+                        type="button"
+                        data-testid="prep-radio-entry"
+                        onClick={() => {
+                          setOptionsOpen(false);
+                          setRadioOpen(true);
+                        }}
+                      >
+                        <Headphones className="h-4 w-4" aria-hidden />
+                        {PREP_RADIO_NAME} (ücretsiz dinle)
+                      </button>
+                    </li>
+                  ) : null}
+                  {restudyCount > 0 ? (
+                    <>
+                      <li>
+                        <Link href={examPrepRestudyHref(prepId, "path")}>
+                          <RotateCcw className="h-4 w-4" aria-hidden />
+                          {restudyCount} bitmiş adımı yeniden çöz (ücretsiz)
+                        </Link>
+                      </li>
+                      <li>
+                        <Link href={examPrepRestudyHref(prepId, "mixed")}>
+                          <RefreshCw className="h-4 w-4" aria-hidden />
+                          Karışık sırayla çöz (ücretsiz)
+                        </Link>
+                      </li>
+                    </>
+                  ) : null}
+                  <li>
+                    {/* Faz 7 (20 Kasım 2026): sınıfla paylaşımın tek girişi. */}
+                    <ClassShareButton prepId={prepId} variant="row" />
+                  </li>
+                  {canShare ? (
+                    <li>
+                      <button type="button" disabled={sharing} onClick={() => void toggleShare()}>
+                        <Share2 className="h-4 w-4" aria-hidden />
+                        {shared ? "Okul paylaşımını kaldır" : "Okulundaki arkadaşlarınla paylaş"}
+                      </button>
+                    </li>
+                  ) : null}
+                </ul>
+                <h3 className="cp-prep-sheet-heading">Hazırlık</h3>
+                <ul className="cp-prep-sheet-list">
                   <li>
                     <button type="button" onClick={() => setOptionsPane("kaynaklar")}>
                       <FolderOpen className="h-4 w-4" aria-hidden />
@@ -1273,6 +1287,9 @@ export function ExamPrepHome({
           </div>
         </div>
       ) : null}
+
+      {/* Sınav Radyosu (Faz 7): giriş "Araçlar"da; çubuk menü kapansa da açık kalsın diye burada bağlı. */}
+      <PrepRadio prepId={prepId} prepTitle={title} items={radioItems} hideEntry open={radioOpen} onOpenChange={setRadioOpen} />
 
       <FirstTopicLockCard
         prepId={prepId}
@@ -1374,15 +1391,17 @@ function NextCardActions({
       ref={ref}
       className={cn("cp-path-next-actions", stack && "cp-path-next-actions--stack", open && "is-more-open")}
     >
+      {/* Etiketli (29 Kasım 2026): yalnız "⋯" simgesiydi; ikincil seçimler masaüstünde de bu menüde. */}
       <button
         type="button"
         className="cx-next-more cx-glass"
-        aria-label="Daha fazla"
+        aria-label={NEXT_MORE_LABEL}
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
       >
         <MoreHorizontal aria-hidden />
+        <span className="cx-next-more-label">Diğer</span>
       </button>
       <div id={menuId} className="cx-next-secondary" onClick={() => setOpen(false)}>
         {children}
@@ -1588,11 +1607,6 @@ function PathSections({
               </span>
               <ChevronDown className={cn("cp-path-section-chevron", open && "is-open")} aria-hidden />
             </button>
-            {sketchHref ? (
-              <Link href={sketchHref} className="cp-path-sketch">
-                🎬 1 Dk Çizimli Video Özeti
-              </Link>
-            ) : null}
             {open ? (
               <StudyPath
                 nodes={section.nodes}
@@ -1610,6 +1624,11 @@ function PathSections({
                 weekday={shortPlan}
                 moment={moment}
               />
+            ) : null}
+            {open && sketchHref ? (
+              <Link href={sketchHref} className="cp-path-sketch">
+                🎬 1 Dk Çizimli Video Özeti
+              </Link>
             ) : null}
           </section>
         );
@@ -1791,6 +1810,12 @@ function StudyPath({
                 <span className="cp-path-when" aria-hidden title={holiday ?? undefined}>
                   {dayLabel}
                   {holiday ? " · 🇹🇷 Esnek gün" : null}
+                </span>
+              ) : null}
+              {node.status !== "done" && node.id !== currentId ? (
+                <span className="cp-path-node-title" aria-hidden data-testid="path-node-title">
+                  {level ? "Seviye tespiti" : meta.title}
+                  {node.planLocked ? " · Plus" : ""}
                 </span>
               ) : null}
               {node.status === "done" && node.id !== currentId ? (

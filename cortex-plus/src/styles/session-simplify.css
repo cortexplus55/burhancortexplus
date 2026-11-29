@@ -1,0 +1,142 @@
+/*
+  Sadeleştirme (29 Kasım 2026, ürün sahibi): oturum ekranlarında tek baskın eylem ve sıfır üst üste binme.
+  Renkler tasarım sistemi belirteçlerinden (--cx-*, iki tema).
+*/
+
+/* ---------- Ders / etkinlik bitiş kartı: 1 ana + en çok 2 ikincil ---------- */
+
+.cp-exam-node-result .cp-result-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--cx-space-12, 12px);
+  margin-top: var(--cx-space-8, 8px);
+}
+
+.cp-exam-node-result .cp-result-actions > .cp-exam-continue--primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+}
+
+.cp-result-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--cx-space-8, 8px);
+}
+
+/* İkincil düğmeler sakin (zayıf dolgu): ekrandaki tek mavi düğme "Sıradaki adıma geç". */
+.cp-exam-node-result .cp-result-secondary > .cp-exam-continue,
+.cp-exam-node-result .cp-result-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cx-space-8, 8px);
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+  padding: 0 var(--cx-space-18, 18px);
+  border: 0;
+  border-radius: var(--cx-radius-max, 999px);
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s, inherit);
+}
+
+.cp-exam-node-result .cp-result-secondary > .cp-exam-continue {
+  flex: 1 1 10rem;
+  width: auto;
+}
+
+.cp-exam-node-result .cp-result-secondary > .cp-exam-continue:hover,
+.cp-exam-node-result .cp-result-more > summary:hover {
+  background: var(--cx-bg-3);
+}
+
+.cp-result-more {
+  position: relative;
+  flex: 1 1 10rem;
+  display: block;
+}
+
+.cp-result-more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.cp-result-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cp-result-more > summary:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+.cp-result-more-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cx-space-2, 2px);
+  margin-top: var(--cx-space-8, 8px);
+  padding: var(--cx-space-8, 8px);
+  border: 1px solid var(--cx-border);
+  border-radius: var(--cx-radius-l, 24px);
+  background: var(--cx-bg-2);
+  text-align: left;
+}
+
+.cp-result-more-item {
+  display: flex;
+  align-items: center;
+  gap: var(--cx-space-8, 8px);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--cx-space-8, 8px) var(--cx-space-14, 14px);
+  border: 0;
+  border-radius: var(--cx-radius-inner, 12px);
+  background: transparent;
+  color: var(--cx-text-primary);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cp-result-more-item:hover,
+.cp-result-more-item:focus-visible {
+  background: var(--cx-bg-3);
+}
+
+.cp-result-more-item:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Açılınca liste iki ikincil düğmenin altında tam genişlik. */
+.cp-result-more[open] {
+  flex-basis: 100%;
+}
+
+
+/* ---------- Soru ekranı: sabit "Kontrol et" çubuğu "İki Şık Arasında Kaldım"ın üstüne binmesin ---------- */
+
+/* Çubuğun yüksekliği kadar alt boşluk: kaydırma sonunda hiçbir öğe çubuğun arkasında kalmaz. */
+.cp-written-review:has(.cp-quiz-action-bar) {
+  padding-bottom: var(--cx-space-8, 8px);
+}
+
+.cp-written-review .cp-two-chip,
+.cp-written-review .cp-two {
+  scroll-margin-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Çubuktan önceki son öğe ile çubuk arasında boşluk (çubuk yapışmadan önce de ayrık). */
+.cp-written-review .cp-quiz-action-bar {
+  margin-top: var(--cx-space-16, 16px);
+}

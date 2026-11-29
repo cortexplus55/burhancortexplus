@@ -43,6 +43,8 @@ import {
   WIZARD_STEP_ORDER,
   AUTO_CONTINUE_HOLD,
   AUTO_CONTINUE_SECONDS,
+  MATERIAL_READY,
+  focusStepNeeded,
   autoContinueLine,
   batchUploadFailedLine,
   fileProgressLine,
@@ -151,6 +153,8 @@ const COURSE_MAP_RETRIES = 6;
 const COURSE_MAP_RETRY_DELAY_MS = 2_500;
 /** Kurulumda yüklemesi süren dosyanın kimliği bu kadar beklenir (okuması değil); gelmezse kurulum onsuz sürer. */
 const UPLOAD_SETTLE_MS = 45_000;
+/** Yol açılmazsa tam sayfa geçişi (29 Kasım 2026: ilk tıklamada aynı ekranda kalıyordu). */
+const START_NAVIGATION_FALLBACK_MS = 4_000;
 const MODALITIES = STUDY_MODALITY_CHOICES;
 type ChosenModality = (typeof STUDY_MODALITY_CHOICES)[number]["id"];
 
@@ -430,9 +434,19 @@ export function ExamCreateWizard({
    */
   const scan = useScanMoment();
   const [scanBatch, setScanBatch] = useState<{ files: ScanFinding[]; before: string[] } | null>(null);
-  const [phoneOpen, setPhoneOpen] = useState(false);
-  /** Genişlik panelleri (29 Ekim 2026): metin yapıştır, bağlantı ekle, hazır müfredat. */
-  const [importPanel, setImportPanel] = useState<"none" | "paste" | "url" | "curriculum">("none");
+  /**
+   * Ekleme panelleri (29 Ekim 2026: metin, bağlantı, müfredat; telefon). 29 Kasım 2026: aynı anda yalnız biri açık —
+   * telefon paneli ayrı bir anahtardı, QR açıkken metin ya da bağlantı paneli de açılabiliyordu.
+   */
+  const [importPanel, setImportPanel] = useState<"none" | "phone" | "paste" | "url" | "curriculum">("none");
+  const togglePanel = (panel: "phone" | "paste" | "url" | "curriculum") =>
+    setImportPanel((current) => (current === panel ? "none" : panel));
+  /**
+   * "Materyalin hazır." (29 Kasım 2026): üst ortadaki bildirim üst menünün üstüne biniyordu; materyal adımında satır
+   * içinde, devam düğmesinin üstünde söylenir.
+   */
+  const [readyNote, setReadyNote] = useState<string | null>(null);
+  const readyTimer = useRef<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   /**
    * Sayfa tepsisi (20 Kasım 2026): yalnız fotoğraftan oluşan seçim ve kamerayla çekilen her sayfa yüklenmeden önce
@@ -525,6 +539,9 @@ export function ExamCreateWizard({
   const draftPushTimer = useRef<number | null>(null);
 
   const [starting, setStarting] = useState(false);
+  /** Aynı anda tek kurulum isteği (çift tıklama ikinci hazırlığı kurmasın). */
+  const startingRef = useRef(false);
+  const leaveTimer = useRef<number | null>(null);
   const [planning, setPlanning] = useState(false);
   const [paywall, setPaywall] = useState(false);
   const [paywallMessage, setPaywallMessage] = useState(
@@ -757,9 +774,16 @@ export function ExamCreateWizard({
       alive.current = false;
       if (planTimer.current) window.clearTimeout(planTimer.current);
       if (shapeTimer.current) window.clearTimeout(shapeTimer.current);
+      if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
+      if (readyTimer.current) window.clearTimeout(readyTimer.current);
     },
     [],
   );
+
+  // Taslaktan odak adımına dönülürse ve tek konu varsa doğrudan plan (29 Kasım 2026).
+  useEffect(() => {
+    if ("focus" === step && topics.length && !focusStepNeeded(topics.length)) setStep("plan");
+  }, [step, topics.length]);
 
   const resumePendingRef = useRef(false);
 
@@ -776,6 +800,10 @@ export function ExamCreateWizard({
     if (step === "building" || step === "shaping") {
       if (shapeTimer.current) window.clearTimeout(shapeTimer.current);
       setStep("familiarity");
+      return;
+    }
+    if ("plan" === step && !focusStepNeeded(topics.length)) {
+      setStep("topics");
       return;
     }
     const index = STEP_ORDER.indexOf(step);
@@ -1253,12 +1281,14 @@ export function ExamCreateWizard({
     // Toplu yüklemede dosya başına "hazır" bildirimi yok ("3/7 dosya hazır" satırı söylüyor); belgenin
     // kendi notu (ör. "ilk 5 sayfa işlendi") yine gösterilir.
     if (!quiet) {
-      toast.success("Materyalin hazır.", {
-        description: typeof processed.notice === "string" ? processed.notice : undefined,
-      });
+      setReadyNote(typeof processed.notice === "string" && processed.notice.trim() ? processed.notice.trim() : "");
+      if (readyTimer.current) window.clearTimeout(readyTimer.current);
+      readyTimer.current = window.setTimeout(() => {
+        if (alive.current) setReadyNote(null);
+      }, 6000);
     }
-    if (typeof processed.notice === "string" && processed.notice.trim()) {
-      toast.message(quiet ? `${input.fileName}: ${processed.notice.trim()}` : processed.notice.trim());
+    if (quiet && typeof processed.notice === "string" && processed.notice.trim()) {
+      toast.message(`${input.fileName}: ${processed.notice.trim()}`);
     }
     return true;
   }
@@ -1576,8 +1606,10 @@ export function ExamCreateWizard({
   }
 
   async function startPlan() {
-    if (!examDate || !topics.length) return;
+    if (!examDate || !topics.length || startingRef.current) return;
+    startingRef.current = true;
     setStarting(true);
+    let leaving = false;
     try {
       const mappedIds = mappedIdsRef.current?.length ? mappedIdsRef.current : documentIds;
       const pendingDocumentIds = await pendingUploadIds(mappedIds);
@@ -1629,12 +1661,26 @@ export function ExamCreateWizard({
       if (typeof payload.prepId === "string") {
         setFocusPrepCookieClient(payload.prepId);
       }
-      router.push(`/deneme-sinavlari/${payload.prepId}`);
-      router.refresh();
+      /*
+        Tek tıkla yola (29 Kasım 2026): ilk tıklamada "Kuruluyor…" deyip aynı ekranda kalıyordu. `push` sonrası hemen
+        `refresh` bulunduğumuz sayfayı yeniden çiziyordu ve `finally` düğmeyi hemen eski hâline döndürüyordu (ikinci
+        tıklama ikinci hazırlığı kurabiliyordu). Şimdi: yalnız `push`; düğme sayfa değişene kadar "Kuruluyor…" ve
+        kapalı kalır; yol 4 sn içinde açılmadıysa tam sayfa geçişi.
+      */
+      const href = `/deneme-sinavlari/${payload.prepId}`;
+      leaving = true;
+      router.push(href);
+      if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
+      leaveTimer.current = window.setTimeout(() => {
+        if (alive.current) window.location.assign(href);
+      }, START_NAVIGATION_FALLBACK_MS);
     } catch {
       toast.error("Bağlantı hatası.");
     } finally {
-      setStarting(false);
+      if (!leaving) {
+        startingRef.current = false;
+        setStarting(false);
+      }
       setStartNote(null);
     }
   }
@@ -1941,7 +1987,9 @@ export function ExamCreateWizard({
       ) : null}
 
       {step === "material" ? (
-        <section className="apw-step">
+        // Panel açıkken devam düğmesi yapışkan değil (29 Kasım 2026): panelin kendi düğmesinin ("Belge olarak ekle")
+        // üstüne biniyordu; düğme panellerin altında akışta durur.
+        <section className="apw-step" data-panel-open={importPanel !== "none" ? "true" : undefined}>
           <h1>Çalışma materyalini ekle</h1>
           <TeacherSay>
             Ders notunu, slaytını ya da defterinin fotoğrafını ver; konuları senin materyalinden çıkarayım.
@@ -2134,7 +2182,8 @@ export function ExamCreateWizard({
               type="button"
               className="apw-drop-pick"
               disabled={uploading}
-              onClick={() => setPhoneOpen(true)}
+              aria-expanded={importPanel === "phone"}
+              onClick={() => togglePanel("phone")}
             >
               <Smartphone className="h-4 w-4" aria-hidden />
               {WIZARD_COPY.uploadFromPhone}
@@ -2145,7 +2194,7 @@ export function ExamCreateWizard({
               className="apw-drop-pick"
               disabled={uploading}
               aria-expanded={importPanel === "paste"}
-              onClick={() => setImportPanel((current) => (current === "paste" ? "none" : "paste"))}
+              onClick={() => togglePanel("paste")}
             >
               <ClipboardPaste className="h-4 w-4" aria-hidden />
               {WIZARD_COPY.pasteText}
@@ -2155,16 +2204,16 @@ export function ExamCreateWizard({
               className="apw-drop-pick"
               disabled={uploading}
               aria-expanded={importPanel === "url"}
-              onClick={() => setImportPanel((current) => (current === "url" ? "none" : "url"))}
+              onClick={() => togglePanel("url")}
             >
               <Link2 className="h-4 w-4" aria-hidden />
               {WIZARD_COPY.addUrl}
             </button>
           </div>
 
-          {phoneOpen ? (
+          {importPanel === "phone" ? (
             <PhoneUploadPanel
-              onClose={() => setPhoneOpen(false)}
+              onClose={() => setImportPanel("none")}
               onReady={(remote) => takePhoneDocument(remote)}
             />
           ) : null}
@@ -2212,6 +2261,15 @@ export function ExamCreateWizard({
               ) : uploading && documentIds.length ? (
                 <p className="apw-drop-hint" role="note">{WIZARD_COPY.continueEarlyHint}</p>
               ) : null}
+              {readyNote !== null ? (
+                <p className="apw-ready-note" role="status" data-testid="material-ready">
+                  <Check className="h-4 w-4" aria-hidden />
+                  <span>
+                    {MATERIAL_READY}
+                    {readyNote ? <span className="apw-ready-note-detail"> {readyNote}</span> : null}
+                  </span>
+                </p>
+              ) : null}
               {/* Tek devam düğmesi (2 Kasım 2026): müfredat paneli açıkken kendi "Bu konularla devam et"i var;
                   belge yokken altta ikinci, devre dışı bir "Devam et" gösterilmez. Tepside yüklenmemiş sayfa varken
                   ekranın tek ana düğmesi tepsinin "Sayfaları yükle"si (20 Kasım 2026). */}
@@ -2235,7 +2293,7 @@ export function ExamCreateWizard({
             type="button"
             className="apw-drop-pick apw-curriculum-pick"
             aria-expanded={importPanel === "curriculum"}
-            onClick={() => setImportPanel((current) => (current === "curriculum" ? "none" : "curriculum"))}
+            onClick={() => togglePanel("curriculum")}
           >
             <span className="apw-official-entry-icon" aria-hidden>
               <BookOpen className="h-5 w-5" />
@@ -2391,7 +2449,7 @@ export function ExamCreateWizard({
             type="button"
             className="apw-cta"
             disabled={!topics.length}
-            onClick={() => setStep("focus")}
+            onClick={() => (focusStepNeeded(topics.length) ? setStep("focus") : openPlan())}
           >
             {WIZARD_COPY.continue}
           </button>
@@ -2461,8 +2519,9 @@ export function ExamCreateWizard({
         <section className="apw-step">
           <h1>{WIZARD_COPY.focusTitle}</h1>
           <TeacherSay>{WIZARD_COPY.focusLead}</TeacherSay>
-          {/* kıyas ürünündeki gibi: eşit odakta bütün konular işaretli; birinin işaretini kaldırınca
-              işaretli kalanlar öne çıkar. Hepsi ya da hiçbiri işaretliyse eşit odak. */}
+          {/* 29 Kasım 2026 (ürün sahibi): "Tüm konulara eşit odaklan" ile bir konu aynı anda işaretli görünmesin.
+              Eşit odakta konu satırları işaretsiz; bir konu seçilince eşit odak kalkar. Hiçbiri ya da hepsi seçiliyse
+              yine eşit odak. Tek konuda bu adım hiç açılmaz (`focusStepNeeded`). */}
           <div className="apw-choices" role="group" aria-label="Odak konular">
             <CheckRow
               on={equalFocus}
@@ -2473,14 +2532,14 @@ export function ExamCreateWizard({
               }}
             />
             {topics.map((topic) => {
-              const on = equalFocus || focusTopics.includes(topic);
+              const on = !equalFocus && focusTopics.includes(topic);
               return (
                 <CheckRow
                   key={topic}
                   on={on}
                   title={topic}
                   onToggle={() => {
-                    const current = equalFocus ? topics : focusTopics;
+                    const current = equalFocus ? [] : focusTopics;
                     const next = current.includes(topic)
                       ? current.filter((item) => item !== topic)
                       : [...current, topic];

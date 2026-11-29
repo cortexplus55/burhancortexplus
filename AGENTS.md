@@ -3375,3 +3375,26 @@ ipucu sayımı ve hızlı istekler değişmedi. Yeniden açmayın:
 Bekçi: `egitmene-sor.test.tsx`, `exam-node-hints.test.tsx`; e2e `egitmene-sor.spec.ts` (390×844 dokunmatik ve 1280 px: düğme yeri,
 açma/kapama, sohbetin kalması, sonraki soru, ortalı ×, D/Y ipucu, kapalı ve açık ekran görüntüleri; fikstür `/e2e/egitmene-sor`,
 `?tur=dy`).
+
+## Sadeleştirme (29 Kasım 2026) — ekranda tek baskın eylem, yardımcı araçlar tek menüde
+
+Ürün sahibinin canlı kullanıcı testinden: "Duolingo/Apple sadeliğinde; özellik silme, yalnız grupla; çıplak simge yok".
+Yalnız görünüm ve sıra; istek, ücret, kural ve veritabanı değişmedi. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Hazırlık sayfasında tek ilerleme** ("Tamamlama %X · N ders tamamlandı", bir çubuk); "Hazırlık" ile "Tamamlama" yan yana iki yüzde yok. Başarı yüzdesi İlerleme sekmesinde | `exam-prep-home.tsx` (`cp-prep-progress`) |
+| **Üst çubukta tek düğme: "Araçlar"** (etiketli, simge + yazı). Pencerede iki grup: "Çalışma araçları" (Ders oluştur, öğretmene sor, Soru çöz, Düello, İkiz Sınav, 1 Dk Çizimli Video Özeti, Sınav Radyosu, yeniden çalış bağlantıları, Sınıfla Paylaş, okul paylaşımı) ve "Hazırlık" (kaynaklar, konu, sınav sabahı kâğıdı, ayarlar, sil). Kahraman alanındaki eylem düğmeleri, ikiz sınav kartı, radyo girişi, yeniden çalış kartı ve yolun altındaki paylaşım araçları buraya taşındı; hiçbiri silinmedi. Pencere alt menünün üstünde (`z-index: 90`) | `exam-prep-home.tsx`, `prep-view.ts` (`PREP_TOOLS_LABEL`), `prep-home-cx.css` |
+| Sınav Radyosu girişsiz de çalışır (`hideEntry`, `open`, `onOpenChange`); kapanınca odak "Araçlar"a döner. Sınıfla Paylaş menü satırı biçiminde de çizilir (`variant="row"`) | `prep-radio.tsx`, `class-share-button.tsx` |
+| **Sıradaki kartı:** masaüstünde (≥768 px) akışta, yolun en başında (`order: -1`, `position: static`) — bölüm başlıklarının ("Aralıklı Tekrar ve Kontrol" dahil) üstüne binmez; telefonda sabit kalır, alt boşluk ölçülen yükseklik kadar. Tek ana düğme "Devam et"; ikinci düğme "Diğer" yazılı (`NEXT_MORE_LABEL` "Diğer seçenekler"), seçimler açılır liste. Üst çubuk her sayfada aynı (`kabuk.spec`): "Başla" cam ikincil düğme olarak durur | aynı |
+| **Yolda her adımın adı görünür:** bitmemiş ve sırası gelmemiş düğümün altında Türkçe başlık (`path-node-title`; seviye tespitinde "Seviye tespiti", Plus adımında "· Plus"). Bitmiş adım ve şu anki adım başlıksız (kart zaten söylüyor) | `exam-prep-home.tsx` |
+| **Ders bitiş kartı 1 + 2:** tek ana düğme "Sıradaki adıma geç" (yeniden çalış bağlantısı ya da kazanç kartı varsa onlar), ikincil "Dersi tekrarla" ve "Diğer seçenekler" açılır listesi (`<details>`: Sınavla bitir, Farklı anlat, Eğitmeninden geri bildirim, Şimdi dinle, yeni deste, Arkadaşına meydan oku). Çizim bileşeni durum tutmaz kuralı için yerli `<details>` | `exam-node/result.tsx`, `session-simplify.css` |
+| **Kurulum 4/10: aynı anda tek ekleme paneli** (`importPanel`: telefon / yapıştır / bağlantı / müfredat; birini açmak öbürünü kapatır). Panel açıkken "Devam et" yapışkan değil (`data-panel-open` → `position: static`): "Belge olarak ekle"nin üstüne binmez. "Materyalin hazır." bildirim balonu değil, adımın içinde 6 sn duran satır (`MATERIAL_READY`): üst menüyü örtmez | `exam-create-wizard.tsx`, `exam-create-wizard.css` |
+| **Kurulum 9/10: tek konuda odak adımı yok** (`focusStepNeeded`: konu sayısı > 1). Konulardan doğrudan plana; plandan geri konulara; taslak odak adımında açılsa da plana geçer. Eşit odak seçiliyken hiçbir konu işaretli görünmez | `exam-wizard-copy.ts`, `exam-create-wizard.tsx` |
+| **Kurulum 10/10: tek tıkla yola.** Başarıda yalnız `router.push` (ardından `refresh` yok); düğme sayfa değişene kadar "Kuruluyor…" ve kapalı (ikinci tıklama ikinci hazırlığı kurmaz); 4 sn'de yol açılmadıysa tam sayfa geçişi (`START_NAVIGATION_FALLBACK_MS`) | `exam-create-wizard.tsx` (`startPlan`) |
+| **Ders:** "Harika! Devam et" çubuğu "Farklı anlat"ın üstüne binmez (çubuk ondan sonra gelir, kaydırma hedefi `.als-reexplain`); bekleme noktaları ile "Okuduklarımla bitir" alt alta, düğme 44 px | `exam-lesson-steps.tsx`, `exam-lesson-steps.css` |
+| **Test:** "Kontrol et" "İki Şık Arasında Kaldım"ın üstüne binmez (çip ile eylem çubuğu arasında pay); "Devam et" ile yeni soruya geçince sayfa en üste (`scrollToQuestionTop`, `behavior: "auto"` — yumuşak kaydırma yarıda kesiliyordu) | `exam-node/quiz.tsx`, `session-simplify.css` |
+
+Fikstürler: `/e2e/sadelestirme?ekran=bitis|ders`, `/e2e/sihirbaz?adim=…&konu=N`. Bekçi: `sadelestirme.test.tsx`; e2e `sadelestirme.spec.ts`
+(390×844 dokunmatik ve 1280 px: 9/10 atlama, tek açık panel, tek tıkla yol, tek "Araçlar" ve tek ana düğme, sıradaki kartı ile bölüm
+başlıkları kesişmez, adım adları, bitiş kartı 1+2, ders ve test çakışmaları, soru geçişinde `scrollY` 0; ekran görüntüleri).

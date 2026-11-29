@@ -99,7 +99,7 @@ describe("study tools hub regression", () => {
     const oralOnPath = screen.getAllByRole("button", { name: /AI ile Sözlü Deneme, kilitli/ });
     expect(oralOnPath.length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     expect(screen.getByRole("dialog", { name: "Ders oluştur" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Konu seç"), { target: { value: "Gazlar" } });
@@ -156,7 +156,7 @@ describe("study tools hub regression", () => {
       node("oral-may", "oral", "locked", "Mayoz", 1, "AI ile Sözlü Deneme"),
     ];
     renderPrep("Biyoloji", biology, ["Mitoz", "Mayoz"], [{ id: "e", name: "hucre.pdf" }]);
-    fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     fireEvent.change(screen.getByLabelText("Konu seç"), { target: { value: "Mitoz" } });
     expect(screen.getByRole("link", { name: "Konu anlatımı" }).getAttribute("href")).toBe(
@@ -189,7 +189,7 @@ describe("ders oluştur: kıyas ürünü gibi üç sekme ve önerilen", () => {
 
   it("sıradaki etkinliğin sekmesinde açılır ve onu Önerilen diye işaretler", () => {
     renderPrep("Trigonometri", nodes, ["Birim Çember"], [{ id: "t", name: "trig.pdf" }]);
-    fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     expect(screen.getByRole("tab", { name: "Öğren" }).getAttribute("aria-selected")).toBe("true");
     const cards = screen.getByRole("link", { name: "Kartlar" });
@@ -202,7 +202,7 @@ describe("ders oluştur: kıyas ürünü gibi üç sekme ve önerilen", () => {
   it("açık yanılgı varsa Bilgi boşlukları açılır; hiçbir şey bitmemişse Tekrar kilitli", () => {
     const fresh = nodes.map((item) => ({ ...item, status: item.status === "done" ? ("ready" as const) : item.status }));
     renderPrep("Trigonometri", fresh, ["Birim Çember"], [{ id: "t", name: "trig.pdf" }], 2);
-    fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     tab("Öğren");
     expect(screen.getByRole("link", { name: "Bilgi boşlukları" }).getAttribute("href")).toBe(
@@ -215,7 +215,7 @@ describe("ders oluştur: kıyas ürünü gibi üç sekme ve önerilen", () => {
 
   it("pratik sekmesinde alıştırma ve tekrar kendi düğümünü, doğru/yanlış konu testini açar", () => {
     renderPrep("Trigonometri", nodes, ["Birim Çember"], [{ id: "t", name: "trig.pdf" }]);
-    fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     tab("Pratik yap");
     expect(screen.getByRole("link", { name: "Alıştırma" }).getAttribute("href")).toBe(studyToolHref("prep-1", "foc-1"));
@@ -239,7 +239,7 @@ describe("Başka birini seç: seçilen kilitli etkinlik açılır", () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     renderPrep("Kimya", chemistryNodes, ["Stokiyometri", "Gazlar"], [{ id: "a", name: "not-1.pdf" }]);
-    fireEvent.click(screen.getByRole("button", { name: "Hazırlık seçenekleri" }));
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     fireEvent.change(screen.getByLabelText("Konu seç"), { target: { value: "Gazlar" } });
     tab("Sınav");
