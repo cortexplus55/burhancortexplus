@@ -115,12 +115,13 @@ describe("çalışma yolu", () => {
     expect(titles).toContain("Seviye tespiti");
   });
 
-  it("kaynak: kart masaüstünde akışta (yapışkan değil), alt boşluk ölçülen kart yüksekliğinden; üst çubukta 'Başla' yok", () => {
+  it("kaynak: kart masaüstünde akışta (yapışkan değil), alt boşluk ölçülen kart yüksekliğinden; üst çubuk her sayfada aynı", () => {
     const css = read("src/styles/prep-home-cx.css");
     expect(css).toMatch(/@media \(min-width: 768px\) \{\s*\.cp-prep-layout \.cp-prep-main \{\s*display: flex;/);
     expect(css).toMatch(/order: -1;\s*position: static;/);
     expect(css).toMatch(/padding-bottom: calc\(var\(--cp-next-h, 104px\)/);
-    expect(css).toMatch(/\.cp-sor-root--minimal-top \.cx-home-start \{\s*display: none;/);
+    // Üst çubuk her sayfada aynı (kabuk.spec): "Başla" cam ikincil düğme, hazırlık sayfasında da durur.
+    expect(css).not.toMatch(/\.cp-sor-root--minimal-top \.cx-home-start/);
   });
 
   it("radyo girişi menüde; çubuk dışarıdan açılır", () => {

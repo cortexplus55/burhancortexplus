@@ -1071,10 +1071,6 @@
   }
 }
 
-/* Hazırlık sayfasında üst çubuğun "Başla"sı yok: ekranın eylemi sıradaki adım (sade üst çubuk, `minimalTop`). */
-.cp-sor-root--minimal-top .cx-home-start {
-  display: none;
-}
 /* "Araçlar" penceresi alt menünün de üstünde (telefonda son satır menünün arkasında kalıyordu). */
 .cp-oral-modal-back:has(.cp-prep-sheet) {
   z-index: 90;
