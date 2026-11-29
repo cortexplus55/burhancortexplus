@@ -145,7 +145,9 @@ export async function fillTopicQuestions(
       const key = normalizeTopicKey(question.topic);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    const complete = input.topics.every((topic) => (counts.get(normalizeTopicKey(topic)) ?? 0) >= input.perTopic);
+    // Her konu en az bir soru aldıysa set tamamdır (29 Kasım 2026): konu başına birden çok soru istenen son kontrolde
+    // tek konunun bir sorusu eksik kaldı diye bütün üretim düşüp ücret iade ediliyordu.
+    const complete = input.topics.every((topic) => (counts.get(normalizeTopicKey(topic)) ?? 0) >= Math.min(1, input.perTopic));
     if (!complete) {
       if (held) await refundCredits(service, held).catch(() => undefined);
       return { ok: false, status: 503, error: "generation_failed" };

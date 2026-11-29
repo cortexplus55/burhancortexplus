@@ -43,8 +43,21 @@ describe("doğru / yanlış", () => {
   });
 
   it("döngü: hem doğru hem yanlış önerme var mı söylenir", async () => {
+    // Her önerme ayrı kalıpta (29 Kasım 2026: aynı kalıp sette en çok iki kez).
+    const statements = [
+      "Yokluk, kurucu unsuru eksik işlemde görülür.",
+      "Butlan, emredici kurala aykırılıkta ortaya çıkar.",
+      "Tenkis davası saklı payı korumak için açılır.",
+      "Fesih bildirimi karşı tarafa ulaşınca hüküm doğurur.",
+      "Rücu hakkı borcu ödeyen müşterek borçluya tanınır.",
+      "İkale iki tarafın anlaşmasıyla sözleşmeyi sona erdirir.",
+      "Temlik için borçlunun rızası aranmaz.",
+      "Takas karşılıklı ve muaccel alacaklar arasında yapılır.",
+      "İbra sözleşmesi borcu tamamen ya da kısmen sona erdirir.",
+      "Tescil, taşınmaz mülkiyetinin kazanılmasında kurucudur."
+    ];
     const item = (index: number, correct: boolean) => ({
-      text: `Önerme ${index}: yokluk ile butlan ayrımı böyledir.`,
+      text: statements[index]!,
       correct,
       explanation: "Gerekçe cümlesi yeterince uzun.",
       ...(correct ? {} : { correctedStatement: `Önerme ${index} doğru hâli.` }),

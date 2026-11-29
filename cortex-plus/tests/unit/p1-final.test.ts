@@ -69,11 +69,13 @@ describe("P1-4 final bölümü", () => {
 });
 
 describe("P1-4 son kontrol", () => {
-  it("konu başına bir soru; havuzda sorusu olmayan konu eksik listesine düşer", () => {
+  it("önce konu başına bir soru; havuzda sorusu olmayan konu eksik listesine düşer; en aza konular ikinci soruyla tamamlanır", () => {
     const pool = [question("Hücre", "h1"), question("Hücre", "h2"), question("Mitoz")];
     const picked = finalCheckSelection(["Hücre", "Mitoz", "Mayoz", "hücre"], pool);
-    expect(picked.questions.map((item) => item.text)).toEqual(["h1", "Mitoz sorusu"]);
+    // 29 Kasım 2026: set en az FINAL_CHECK_MIN soru; Hücre ikinci sorusunu alır, gerisi üretimden.
+    expect(picked.questions.map((item) => item.text)).toEqual(["h1", "Mitoz sorusu", "h2"]);
     expect(picked.missingTopics).toEqual(["Mayoz"]);
+    expect(picked.shortBy).toBe(2);
   });
 
   it("en çok 12 konu", () => {

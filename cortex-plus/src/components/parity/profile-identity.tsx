@@ -92,6 +92,9 @@ const LIST = [
 
 export type ProfilePanelData = { dashboard: ProfileDashboard | null; stars: number | null };
 
+/** Panel verisi gelmezse yeniden deneme aralıkları (ms). */
+export const PROFILE_PANEL_RETRY_MS = [800, 2000] as const;
+
 /**
  * Profilin içeriği; yan panel ve /profil sayfası aynı bileşeni çizer. Veri gelene kadar ad, halka ve plan
  * kabuktan bilinir; okul, seri ve sayaçlar gelince dolar (sayı yerine "—").
@@ -106,6 +109,7 @@ export function ProfileCard({
   heading = "h2",
   aside,
   onLeave,
+  streak = null,
 }: {
   name: string;
   initial: string;
@@ -119,6 +123,11 @@ export function ProfileCard({
   aside?: ReactNode;
   /** Bir bağlantıya ya da pencereye geçilince (panel kapanır). */
   onLeave?: () => void;
+  /**
+   * Kabuğun canlı serisi (üst çubuktaki sayı, dondurma dahil). 29 Kasım 2026 canlı denetim: panel seriyi ayrı ve
+   * dondurmasız hesaplıyor, veri gelmeyince "—" bırakıyordu; üst çubukta seri görünürken panel boştu.
+   */
+  streak?: number | null;
 }) {
   const pathname = usePathname();
   const dashboard = data?.dashboard ?? null;
@@ -159,7 +168,7 @@ export function ProfileCard({
             <Flame className="cx-pp-stat-flame" aria-hidden />
           </span>
           <span className="cx-pp-stat-value">
-            <strong>{dashboard ? dashboard.currentStreak : "—"}</strong>
+            <strong>{streak ?? (dashboard ? dashboard.currentStreak : "—")}</strong>
             {dashboard ? <span className="cx-pp-stat-sub">En uzun {dashboard.longestStreak}</span> : null}
           </span>
         </button>
@@ -275,6 +284,7 @@ export function ProfileSidePanel({
   initial,
   identity,
   periodEndLabel,
+  streak = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -282,6 +292,8 @@ export function ProfileSidePanel({
   initial: string;
   identity: PlanIdentity;
   periodEndLabel?: string | null;
+  /** Üst çubuktaki seri (kabuk). */
+  streak?: number | null;
 }) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -291,14 +303,22 @@ export function ProfileSidePanel({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    fetch("/api/student/profile-panel", { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: ProfilePanelData | null) => {
-        if (!cancelled && body) setData(body);
-      })
-      .catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // Düşen istek yeniden denenir (29 Kasım 2026): önceden tek deneme düşünce sayılar panel kapanana kadar "—" kalıyordu.
+    const load = (attempt: number) => {
+      fetch("/api/student/profile-panel", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null)
+        .then((body: ProfilePanelData | null) => {
+          if (cancelled) return;
+          if (body) setData(body);
+          else if (attempt < PROFILE_PANEL_RETRY_MS.length) timer = setTimeout(() => load(attempt + 1), PROFILE_PANEL_RETRY_MS[attempt]);
+        });
+    };
+    load(0);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [open]);
 
@@ -318,6 +338,7 @@ export function ProfileSidePanel({
           identity={identity}
           data={data}
           periodEndLabel={periodEndLabel}
+          streak={streak}
           titleId={titleId}
           onLeave={onClose}
           aside={

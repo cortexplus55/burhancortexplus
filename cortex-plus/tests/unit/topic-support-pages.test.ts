@@ -159,9 +159,12 @@ describe("öğretmen motorunun kaynak metni", () => {
     const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
     // Ders kurucusu sayfaları önce adlandırır (`lessonPages`): sınav maddeleri aynı sayfalara göre süzülür.
     // Ders ve konu testi yardımcı sayfaları konu yalıtımından geçirir (6 Kasım 2026, `narrowPagesToTopic` yardımcı
-    // sayfaya dokunmaz); kalan iki motor doğrudan verir.
-    expect(route.split("pages: withSupport(clean, core)").length - 1).toBe(2);
+    // sayfaya dokunmaz). 29 Kasım 2026: Doğru/Yanlış ve kartların ortak kaynağı (`teacherPages`) da daraltır; yalnız
+    // podcast (kapsam satırıyla) doğrudan verir.
+    expect(route.split("pages: withSupport(clean, core)").length - 1).toBe(1);
     expect(route.split("narrowPagesToTopic<{ page: number; text: string; label?: string }>(withSupport(clean, core)").length - 1).toBe(2);
+    expect(route).toContain("const pages = withSupport(clean, core);");
+    expect(route).toContain("narrowPagesToTopic<{ page: number; text: string; label?: string }>(pages, input.topicLabel, await siblingsEarly)");
     expect(route).toContain("const lessonPages = scoped.pages;");
     expect(route).toContain("pages: lessonPages,");
     expect(route).toContain("pages: scoped.pages,");

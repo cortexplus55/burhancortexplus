@@ -6,7 +6,14 @@ import { singlePassItems } from "@/lib/learning/teacher-item-loop";
 import { examPointsBlock } from "@/lib/learning/exam-points";
 import { examinerVibeStyleLine, parseExaminerVibe, type ExaminerVibe } from "@/lib/learning/examiner-vibe";
 import { SOURCE_NUMBER_PRIORITY } from "@/lib/learning/teaching-rubric";
-import { sameTrueFalseFact, trueFalseExplanation } from "@/lib/learning/true-false-quality";
+import {
+  sameStatementFrame,
+  sameTrueFalseFact,
+  tautologicalExplanation,
+  TF_MAX_SAME_FRAME,
+  trueFalseExplanation,
+  wordOrderSwap,
+} from "@/lib/learning/true-false-quality";
 import { avoidListBlock } from "@/lib/learning/item-dedup";
 
 /**
@@ -114,6 +121,21 @@ export const TRUE_FALSE_PAIR_RULE =
   "tek önermedir: 'X, …-mesidir' doğru ve 'X, …-mesidir' yanlış iki önerme olmaz (yanlış tanımı bilen doğrusunu da " +
   "bilir). Her önerme başka bir alt bilgiyi ya da başka bir yanılgıyı yoklar.";
 
+/**
+ * Önerme kalitesi (29 Kasım 2026, canlı denetim: tablonun üç satırı üç kopya önerme oldu, önermeler belgenin başına
+ * yığıldı, iki sözcüğün yeri değiştirilip "Yanlış" denildi, açıklama önermeyi tekrar ediyordu). Yazar ve denetçi bu
+ * metni aynen okur; kod kalıp tekrarını, ucuz ters çevirmeyi ve döngüsel açıklamayı ayrıca reddeder.
+ */
+export const TRUE_FALSE_QUALITY_RULE =
+  `KALIP TEKRARI YOK: aynı cümle kalıbını sette en çok ${TF_MAX_SAME_FRAME} önermede kullan; bir tablonun satırlarını aynı ` +
+  "kalıpla ayrı ayrı önermeye çevirme (üç satır → üç kopya önerme olmaz; tablodan en çok bir önerme, tercihen iki " +
+  "satırı karşılaştıran). DAĞILIM: önermeler kaynağın başından, ortasından ve sonundan dengeli gelir; ilk bölüme " +
+  "yığılma. UCUZ TERS ÇEVİRME YOK: aynı sözcüklerin yalnız sırasını değiştirip (A, B'yi oluşturur → B, A'yı oluşturur) " +
+  "yanlış önerme kurma; yanlış önerme kavramsal bir yanılgı taşır (bir kavramın yerine kardeşini koymak, koşulu ya da " +
+  "istisnayı düşürmek, sonucu tersine çevirmek). AÇIKLAMA NEDEN SÖYLER: açıklama önermeyi ya da doğru hâlini yeniden " +
+  "söylemez; 1 cümlede 'neden?' sorusunu cevaplayan mekanizmayı verir (kuralın gerekçesi, sürecin işleyişi, sonucu " +
+  "belirleyen koşul). 'Çünkü öyledir', 'tanımı budur', 'kaynakta böyle yazar' gibi döngüsel açıklama yok.";
+
 function tfSystem(mode: TeacherLessonMode): string {
   return (
     "Sen Cortex Plus'ın usta öğretmenisin. Öğrencinin sınavı için doğru/yanlış önermeleri yazıyorsun. " +
@@ -125,9 +147,10 @@ function tfSystem(mode: TeacherLessonMode): string {
     "istisnayı düşürmek, sonucu tersine çevirmek. Bariz saçma önerme yok.\n" +
     "- Doğru ve yanlış önermeler yaklaşık yarı yarıya; her önerme farklı bir kavramı yoklar.\n" +
     `- ${TRUE_FALSE_PAIR_RULE}\n` +
+    `- ${TRUE_FALSE_QUALITY_RULE}\n` +
     "- 'Her zaman / asla / genelde' gibi belirsiz genelleme ve bağlamı eksik sayı yok.\n" +
-    "- explanation: neden doğru ya da yanlış olduğunu söyler; yanlışsa '✏️ Doğrusu: <doğru hâli>' ile başlar ve " +
-    "iddiayı çürütür. Yanlış önermede " +
+    "- explanation: neden doğru ya da yanlış olduğunu 1 cümlelik mekanizmayla söyler; yanlışsa '✏️ Doğrusu: <doğru hâli>' " +
+    "ile başlar (bir kez) ve iddiayı çürüten nedeni verir. Yanlış önermede " +
     "correctedStatement önermenin doğru hâlidir. misconceptionTag: yokladığı yanılgının kısa adı.\n\n" +
     "YAZMA: 'Kaynak:', sayfa numarası, 'metne göre', 'belgede'.\n\n" +
     `${CONTENT_STYLE}\n\n` +
@@ -152,7 +175,8 @@ export function trueFalseVerifySystem(mode: TeacherLessonMode = "document"): str
     "D) explanation ya da correctedStatement yanlış; yanlış önermede correctedStatement yok.\n" +
     "E) Bozuk, anlamsız ya da yarım Türkçe cümle.\n" +
     `F) Setteki başka bir önermeyle aynı alt bilgi. Yazarın kuralı (aynen): ${TRUE_FALSE_PAIR_RULE} Sonraki önermeyi yaz.\n` +
-    "A-F 'high'. 'low': kolay önerme.\n" +
+    `G) Kalıp tekrarı, ucuz ters çevirme ya da döngüsel açıklama. Yazarın kuralı (aynen): ${TRUE_FALSE_QUALITY_RULE}\n` +
+    "A-G 'high'. 'low': kolay önerme.\n" +
     VERIFY_JSON
   );
 }
@@ -198,7 +222,20 @@ export function trueFalseStructureIssues(item: TrueFalseItem): string[] {
   if (/kaynak\s*:|\bs\.\s?\d+|\bsayfa\s+\d+|\bpdf\b|metne göre|belgede/i.test(item.text)) {
     issues.push("Önermede kaynak/sayfa notu ya da 'metne göre' var; çıkar.");
   }
+  if (wordOrderSwap(item)) {
+    issues.push("Yanlış önerme doğru hâliyle aynı sözcükleri taşıyor, yalnız sıra değişmiş; kavramsal bir yanılgı kur.");
+  }
+  if (tautologicalExplanation(item)) {
+    issues.push("explanation önermeyi ya da doğru hâlini tekrar ediyor; 1 cümlede 'neden?' mekanizmasını yaz.");
+  }
   return issues;
+}
+
+/** Setteki iki önerme zaten bu kalıptaysa yenisi kabul edilmez (29 Kasım 2026). */
+export const TF_FRAME_ISSUE = `Aynı cümle kalıbı setteki ${TF_MAX_SAME_FRAME} önermede zaten var; başka bir alt bilgiyi başka kalıpla yokla.`;
+
+export function trueFalseFrameFull(item: { text: string }, kept: readonly { text: string }[]): boolean {
+  return kept.filter((other) => sameStatementFrame(item.text, other.text)).length >= TF_MAX_SAME_FRAME;
 }
 
 /** Setteki bir önermeyle aynı alt bilgiyi ya da yanılgıyı yoklayan önerme kabul edilmez (28 Ekim 2026). */
@@ -226,6 +263,7 @@ export async function teacherTrueFalseLoop(ask: AskJson, input: PracticeSource &
       if (problems.length) return problems;
       if (trueFalseKeyRepeatsSourceError(item, input.sourceCorrection)) return [`${SOURCE_CORRECTION_ISSUE}.`];
       if (kept.some((other) => sameTrueFalseFact(item, other))) return [TF_DUPLICATE_ISSUE];
+      if (trueFalseFrameFull(item, kept)) return [TF_FRAME_ISSUE];
       kept.push(item);
       return [];
     },

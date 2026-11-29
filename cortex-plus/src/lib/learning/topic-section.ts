@@ -130,11 +130,16 @@ export function narrowPagesToTopic<T extends Page>(
   };
   const lines = own.flatMap((page) => splitAppendix(page.text).body.split("\n"));
   const kinds = lines.map(classify);
-  if (!kinds.includes("other")) return unchanged;
+  // Bölüm sayfanın ortasında başlıyorsa (29 Kasım 2026): sayfalardaki ilk başlık bu konunun kendi başlığıysa ondan
+  // önceki metin önceki bölümün kuyruğudur; öbür konunun başlığı o sayfada görünmese de çıkar.
+  const firstHeading = kinds.findIndex((kind) => kind !== null);
+  const leadBeforeSelf =
+    firstHeading > 0 && kinds[firstHeading] === "self" && lines.slice(0, firstHeading).some((line) => line.trim());
+  if (!kinds.includes("other") && !leadBeforeSelf) return unchanged;
   // Konunun kendi başlığı hiç yoksa (harita konuya başlıktan başka bir ad vermiş), hiçbir konunun olmayan başlık
   // bu konunundur; varsa adsız başlık bulunduğu bölümün sahibine kalır (alt bölüm).
   const selfNamed = kinds.includes("self");
-  let owner: Owner = "self";
+  let owner: Owner = leadBeforeSelf ? "other" : "self";
   const dropped: string[] = [];
   let keptChars = 0;
   let totalChars = 0;
@@ -166,4 +171,30 @@ export function narrowPagesToTopic<T extends Page>(
   });
   if (keptChars < TOPIC_SECTION_MIN_CHARS || keptChars === totalChars) return unchanged;
   return { pages: narrowed.filter((page) => page.label || page.text.trim()), narrowed: true, dropped };
+}
+
+/**
+ * Konunun sayfa penceresi (29 Kasım 2026, canlı denetim). Ders, test, Doğru/Yanlış ve kartlar konunun en çok 6
+ * ardışık sayfasından yazılır (`corePageRun`). Konunun kaynak aralığı geniş geldiğinde (birleşen ünite, modelin geniş
+ * atfı) pencere aralığın BAŞINDAN seçiliyordu: belgenin son bölümünün etkinliğine belgenin baştaki sayfaları
+ * gidiyordu. Pencere artık konunun kendi başlığının geçtiği ilk sayfadan başlar; başlık bulunamazsa bugünkü seçim.
+ * Kod metin yazmaz, yalnız sayfa seçer. Saf.
+ */
+export function topicPageWindow(
+  pages: readonly number[],
+  pageTexts: Readonly<Record<number, string>>,
+  topic: string,
+  max = 6,
+  pick: (pages: number[], max: number) => number[] = (list, limit) => list.slice(0, limit),
+): number[] {
+  const sorted = [...new Set(pages.filter((page) => Number.isInteger(page) && page > 0))].sort((a, b) => a - b);
+  if (sorted.length <= max || !topic.trim()) return pick(sorted, max);
+  const start = sorted.find((page) =>
+    (pageTexts[page] ?? "").split(/\n+/).some((line) => {
+      const heading = headingOfLine(line);
+      return heading ? headingNamesTopic(heading, topic) : false;
+    }),
+  );
+  if (start == null) return pick(sorted, max);
+  return sorted.filter((page) => page >= start).slice(0, max);
 }

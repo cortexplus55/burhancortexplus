@@ -1,3 +1,4 @@
+import { normalizeSectionHeadings } from "@/lib/documents/section-headings";
 import {
   isCalloutLabel,
   isRunningHeader,
@@ -72,6 +73,13 @@ export function headingOfLine(line: string, options: { allowShort?: boolean } = 
   else if (bold) candidate = bold[1]!;
   else if (numbered) candidate = text;
   else if (capsLine(text)) candidate = text;
+  else {
+    // "Bölüm 6: <ad>" / "ÜNİTE III – <ad>" düz satırı (29 Kasım 2026, canlı denetim): başlık sayılmadığı için konu
+    // daraltması (`topic-section.ts`) çalışmıyor, yapıştırılan notun son bölümünün dersine notun başı gidiyordu.
+    // İskeletle aynı ölçü (`normalizeSectionHeadings`); yalnız öbür biçimler tutmayınca.
+    const section = normalizeSectionHeadings(text);
+    if (section !== text && NUMBERED.test(section)) candidate = section;
+  }
   if (!candidate) return null;
   const title = sentenceCase(normalizeTopicTitle(candidate.replace(/:\s*$/, "")));
   if (title.split(/\s+/).filter(Boolean).length > HEADING_MAX_WORDS) return null;

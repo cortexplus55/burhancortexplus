@@ -566,6 +566,7 @@ export function ParitySorShell({
           initial={initial}
           identity={identity}
           periodEndLabel={periodEndLabel}
+          streak={streakCount}
         />
       ) : null}
 

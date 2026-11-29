@@ -13,6 +13,9 @@ import type { TopicSteps } from "@/lib/learning/mastery-policy";
  * aralıklı tekrar / ara kontrol olmayan düğüm. "Hazırsın" karar ekranı ve ücretsiz hesapta açılamayan Plus adımı
  * (bitmemişse) erişilebilir adım sayılmaz. Düğüm konuya önce kimlikle (`exam_prep_topics.id` ya da belge konu düğümü),
  * yoksa adla bağlanır. Saf modül.
+ *
+ * Sonradan eklenen adım (zayıf sonuçtan sonraki uyarlamalı odaklı pratik, öğrencinin "+" ile eklediği etkinlik) yalnız
+ * bitince sayılır (29 Kasım 2026, canlı denetim): eklenmesi konunun yüzdesini düşürmez, bitirilmesi yükseltir.
  */
 
 export type CoverageNode = {
@@ -25,8 +28,14 @@ export type CoverageNode = {
     adaptive?: unknown;
     checkpoint?: unknown;
     longReview?: unknown;
+    studentPicked?: unknown;
   } | null;
 };
+
+/** Takvimin dışında sonradan eklenen adım: uyarlamalı telafi ya da öğrencinin eklediği etkinlik. */
+export function isBonusStep(meta: CoverageNode["sessionMeta"]): boolean {
+  return meta?.adaptive != null || meta?.studentPicked === true;
+}
 
 export type CoverageTopic = { id?: string | null; label: string; documentTopicNodeId?: string | null };
 
@@ -55,6 +64,7 @@ export function topicStepCounts(
     if (inFinalSection(kind as PlanNodeKind, meta) || isInterludeMeta(meta)) continue;
     const done = node.status === "done" && !(options.undoneNodeId && node.id === options.undoneNodeId);
     if (!done && options.skipKinds?.has(kind)) continue;
+    if (!done && isBonusStep(meta)) continue;
     const id = typeof meta?.topicId === "string" ? meta.topicId : null;
     const title = typeof meta?.topicTitle === "string" ? normalizeTopicKey(meta.topicTitle) : null;
     const key = (id ? byId.get(id) : undefined) ?? (title && byKey.has(title) ? title : undefined);

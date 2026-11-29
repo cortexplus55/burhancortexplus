@@ -5,6 +5,8 @@
  * tanıma hatası ve sayfa kenarı satırı.
  */
 
+import { normalizeSectionHeadings } from "@/lib/documents/section-headings";
+
 function digits(text: string): string[] {
   return text.match(/\d+(?:[.,]\d+)?/g) ?? [];
 }
@@ -47,7 +49,68 @@ export function acceptCleanPage(raw: string, cleaned: string): boolean {
     // Kenar dışında da küçük pay.
     if (kept / rawNumbers.length < MIN_NUMBER_KEEP && rawNumbers.length - kept > 2) return false;
   }
-  return true;
+  return keepsTail(raw, cleaned) && keepsSectionHeadings(raw, cleaned);
+}
+
+/** Sözcük kökleri (ilk 5 harf); rakamlar tek haneli de olsa kalır ("bölüm 6" ile "bölüm 5" ayrılsın). */
+const stemsOf = (text: string) =>
+  text
+    .toLocaleLowerCase("tr")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .split(/\s+/)
+    .filter((word) => word.length > 1 || /^\d$/.test(word))
+    .map((word) => word.slice(0, 5));
+
+/** Satırın kökleri temiz metinde AYNI SIRAYLA geçiyor mu (en az `share`). */
+function inOrder(line: string, cleaned: readonly string[], share: number): boolean {
+  const stems = stemsOf(line);
+  if (stems.length < 4) return true;
+  let at = 0;
+  let hit = 0;
+  for (const stem of stems) {
+    const found = cleaned.indexOf(stem, at);
+    if (found < 0) continue;
+    hit += 1;
+    at = found + 1;
+  }
+  return hit / stems.length >= share;
+}
+
+/** Başlık adının ayırt edici kökleri (3+ harf) temiz metinde var mı. */
+function nameKept(name: string, pool: Set<string>): boolean {
+  const stems = [...new Set(stemsOf(name).filter((stem) => stem.length >= 3))];
+  if (!stems.length) return true;
+  return stems.filter((stem) => pool.has(stem)).length / stems.length >= 0.75;
+}
+
+/**
+ * Sayfanın sonu korunmalı (29 Kasım 2026, canlı denetim). Uzunluk oranı tek başına yetmiyordu: tek "sayfa" olan uzun
+ * yapıştırılan notta model çıktısı sondan kesilince (son bölümler) temiz metin ham metnin %60'ını geçtiği için kabul
+ * ediliyordu; son bölümün dersi o bölümü hiç görmüyordu. Ham metnin son içerik satırı (sondaki kısa sayfa kenarı
+ * satırları — "Sayfa 14/30" — atlanır) temiz metinde de aynı sırayla geçmeli (köklerin en az %80'i).
+ */
+export function keepsTail(raw: string, cleaned: string): boolean {
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const last = [...lines].reverse().find((line) => stemsOf(line).length >= 6);
+  if (!last) return true;
+  return inOrder(last, stemsOf(cleaned), 0.8);
+}
+
+/**
+ * Ham metnin bölüm başlıkları ("Bölüm 6: …", "## …") temiz metinde de olmalı (29 Kasım 2026): başlığı düşen bölüm
+ * konu daraltmasında (`topic-section.ts`) bulunamıyor, ders notun başından yazılıyordu. Uzun sayfanın ilk ve son iki
+ * satırı sayılmaz: orada tekrar eden kitap/bölüm başlığı temizlikte atılır (`CLEAN_SYSTEM`).
+ */
+export function keepsSectionHeadings(raw: string, cleaned: string): boolean {
+  const pool = new Set(stemsOf(cleaned));
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const body = lines.length >= 8 ? lines.slice(2, -2) : lines;
+  return body.every((line) => {
+    const markdown = /^#{1,6}\s+(.+)$/u.exec(line);
+    const section = normalizeSectionHeadings(line);
+    const name = markdown ? markdown[1]! : section !== line ? section.replace(/^\d{1,2}\.\s+/u, "") : null;
+    return name == null || nameKept(name, pool);
+  });
 }
 
 function edgeKey(line: string): string {

@@ -15,8 +15,12 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const { supabase, userId } = guard.ctx;
 
+  // Her parça ayrı düşer (29 Kasım 2026): profil okuması düşse de yıldızlar gelir, panel "—" ile kalmaz.
   const [dashboard, stars] = await Promise.all([
-    loadProfileDashboard(supabase, userId),
+    loadProfileDashboard(supabase, userId).catch((error: unknown) => {
+      console.warn("profile_panel_dashboard_failed", { message: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
+      return null;
+    }),
     supabase.rpc("my_stars").then(
       (result) => (result.error ? null : toMyStars(result.data).all),
       () => null,

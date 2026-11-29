@@ -22,6 +22,7 @@ import {
   type UnitLessonPart,
 } from "@/lib/learning/topic-consolidation";
 import { splitExcludedTopics } from "@/lib/learning/topic-scope";
+import { leafSectionKeys } from "@/lib/learning/topic-sections";
 
 export type IntakeStudyUnit = {
   title: string;
@@ -221,15 +222,19 @@ export async function loadConsolidationDocuments(
     return documents.map(({ documentId, fileName }) => {
       const usablePages: number[] = [];
       const pageChars: Record<number, number> = {};
+      const pageTexts: Record<number, string> = {};
       for (const row of byDoc.get(documentId) ?? []) {
-        if (!pageUsableForLesson(row)) continue;
         const page = row.page_number as number;
         const text = String(row.text_content ?? "");
+        // Bölüm tespiti (`topic-sections.ts`) başlık slaytını da okur: sunuda "Bölüm N" çoğu zaman yalnız başlık taşıyan
+        // slayttadır ve o slayt ders sayfası sayılmaz.
+        if (text.trim()) pageTexts[page] = text;
+        if (!pageUsableForLesson(row)) continue;
         usablePages.push(page);
         const stored = typeof row.char_count === "number" ? row.char_count : 0;
         pageChars[page] = stored > 0 ? stored : text.trim().length;
       }
-      return { documentId, kind: documentKind(fileName), usablePages, pageChars };
+      return { documentId, kind: documentKind(fileName), usablePages, pageChars, pageTexts };
     });
   } catch {
     return null;
@@ -268,14 +273,20 @@ export async function loadIntakeMainUnits(
   const cited = new Set(
     leaves.flatMap((leaf) => leaf.sources.flatMap((source) => source.pages.map((page) => `${source.documentId}:${page}`))),
   );
+  // Belgenin açık ana bölümleri ("Bölüm 1: …" … "Bölüm 6: …"): her biri ayrı ünite kalır (29 Kasım 2026).
+  const sections = leafSectionKeys(
+    leaves.map((leaf) => ({ title: leaf.title, documentId: leaf.sources[0]?.documentId ?? "", pages: leaf.pages })),
+    (measured ?? []).map((doc) => ({ documentId: doc.documentId, pageTexts: doc.pageTexts ?? {} })),
+  );
   const consolidation = consolidateFragmentedTopics({
-    topics: leaves.map((leaf) => ({
+    topics: leaves.map((leaf, index) => ({
       title: leaf.title,
       documentId: leaf.sources[0]?.documentId ?? "",
       fileName: leaf.sources[0]?.fileName ?? "",
       nodeId: leaf.nodeIds[0] ?? null,
       pages: leaf.pages,
       examWeight: leaf.examHeavy ? "high" : leaf.importance === "less" ? "low" : "medium",
+      section: sections[index] ?? null,
     })),
     units: scoped.units.map((unit) => ({
       title: unit.title,

@@ -39,6 +39,7 @@ export default async function ProfilPage() {
           initial={initial}
           identity={planIdentity(account)}
           data={{ dashboard, stars }}
+          streak={shell.streak ?? null}
           heading="h1"
           periodEndLabel={account?.subscriptionPeriodEnd ? formatDate(account.subscriptionPeriodEnd) : null}
         />

@@ -2,6 +2,7 @@
  * Stage 6 persistence helpers — only called when pdf_learning_v2 is ON.
  */
 
+import { bestAttemptPct } from "@/lib/learning/best-attempt";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlanNodeKind, NodeStatus } from "@/lib/learning/exam-prep-plan";
 import {
@@ -50,6 +51,9 @@ export async function loadTopicPolicies(
     .eq("user_id", input.userId)
     .eq("exam_prep_id", input.prepId)
     .order("created_at", { ascending: false })
+    // Aynı anda yazılan satırlar (bir denemenin bütün soruları aynı `created_at`'i alır) soru sırasıyla gelsin:
+    // "son 5 cevap" penceresi rastgele değil, cevaplama sırasıyla (29 Kasım 2026).
+    .order("question_index", { ascending: true })
     .limit(POLICY_EVIDENCE_LIMIT);
   const out = new Map<string, TopicPolicy>();
   if (error) {
@@ -111,6 +115,8 @@ export async function recordLearningTrackingAfterComplete(
     targetScore: number | null;
     /** Sıradaki olarak seçilmeyecek adım türleri (ücretsiz hesapta Plus adımları, `pathSkipKinds`). */
     skipKinds?: ReadonlySet<string>;
+    /** Serbest tekrar (29 Kasım 2026): yalnız doğru cevaplar kanıt olur; hâkimiyet düşmez, yalnız yükselebilir. */
+    restudy?: boolean;
   },
 ): Promise<{ nextNodeId: string | null; tracking: ReturnType<typeof toPersistedTracking>; topicGain: TopicGain | null }> {
   const priorCount = input.nodeId
@@ -152,7 +158,9 @@ export async function recordLearningTrackingAfterComplete(
     topicLabel: input.topicLabel,
     sessionObjective: input.sessionObjective,
     isFirstAttempt,
-  }).map((row) => ({ ...row, topicKey: canonicalKey(row.topicKey) }));
+  })
+    .map((row) => ({ ...row, topicKey: canonicalKey(row.topicKey) }))
+    .filter((row) => !input.restudy || row.correct);
 
   if (input.attemptId) {
     await service
@@ -340,19 +348,15 @@ export async function recordLearningTrackingAfterComplete(
   const mockNode = nodes.find((n) => n.kind === "written_exam" && n.status === "done");
   let mockScorePct: number | null = null;
   if (mockNode) {
-    const { data: mockAttempt } = await service
+    // Serbest tekrarın düşük puanı deneme puanını düşürmez (29 Kasım 2026): adımın en yüksek bitişi sayılır.
+    const { data: mockAttempts } = await service
       .from("exam_prep_node_attempts")
       .select("score, total")
       .eq("node_id", mockNode.id)
       .eq("status", "completed")
       .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (mockAttempt?.total) {
-      mockScorePct = Math.round(
-        (Number(mockAttempt.score ?? 0) / Number(mockAttempt.total)) * 100,
-      );
-    }
+      .limit(10);
+    mockScorePct = bestAttemptPct(mockAttempts ?? []);
   }
 
   const indicators = buildLearningIndicators({
