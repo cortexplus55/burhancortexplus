@@ -92,14 +92,6 @@ export const WIZARD_STEP_ORDER = [
   "plan",
 ] as const;
 
-/** İlk materyal hazır olunca sihirbaz bu kadar saniye sonra kendiliğinden ilerler ("Bekle" ile durur). */
-export const AUTO_CONTINUE_SECONDS = 2;
-
-export function autoContinueLine(seconds: number): string {
-  return `⚡ İlk sayfaların hazır — ${seconds} sn içinde devam ediyoruz; kalanı arkada okunur.`;
-}
-
-export const AUTO_CONTINUE_HOLD = "Bekle, dosya ekleyeceğim";
 /** Materyal adımında satır içi onay (29 Kasım 2026; önce üstte bildirimdi ve üst menünün üstüne biniyordu). */
 export const MATERIAL_READY = "Materyalin hazır.";
 /** Odak adımı yalnız birden çok konuda anlamlı (29 Kasım 2026): tek konuda adım atlanır. */

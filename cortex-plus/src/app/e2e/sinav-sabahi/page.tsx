@@ -11,14 +11,36 @@ export const dynamic = "force-dynamic";
  * İçerik yer tutucu biçiminde; konuya özgü terim üretim koduna girmez (bu dosya yalnız fikstür).
  * `?tek=1` (29 Kasım 2026, PR B): altı planlı konudan yalnız birinin dersi var; kâğıtta tek formül kartı ve tek
  * bölüm (tam genişlik), kapsam satırı ("1 / 6 konudan derlendi …") ve dersin sık yapılan hatası.
+ * `?tekrar=1` (29 Kasım 2026): aynı bağıntı birinci konuda tekil, ikinci konuda birleşik kartta; aynı başlıklı formül
+ * üçüncü konuda bir daha. Formül özetinde her bağıntı bir kez çıkar.
  */
-export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string }> }) {
+export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string; tekrar?: string }> }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const params = await searchParams;
   const lesson = (title: string, blocks: unknown[]) =>
     readLessonV3({ format: 3, title, screens: [{ heading: title, blocks }] })!;
   const single = params.tek === "1";
-  const sheet = single
+  const repeated = params.tekrar === "1";
+  const sheet = repeated
+    ? buildCramSheet({
+        topics: [
+          { key: "t1", label: "Birinci konu" },
+          { key: "t2", label: "İkinci konu" },
+          { key: "t3", label: "Üçüncü konu" },
+        ],
+        lessons: [
+          { topicKey: "t1", lesson: lesson("Birinci ders", [{ type: "formula", formula: { title: "Birinci bağıntı", expression: "A = B \\cdot C" } }]) },
+          {
+            topicKey: "t2",
+            lesson: lesson("İkinci ders", [
+              { type: "formula", formula: { title: "Birleşik bağıntı", expression: "A = B \\cdot C; G = H + I" } },
+              { type: "formula", formula: { title: "İkinci bağıntı", expression: "D = E / F" } },
+            ]),
+          },
+          { topicKey: "t3", lesson: lesson("Üçüncü ders", [{ type: "formula", formula: { title: "İkinci Bağıntı", expression: "D = E \\div F" } }]) },
+        ],
+      })
+    : single
     ? buildCramSheet({
         topics: ["Birinci", "İkinci", "Üçüncü", "Dördüncü", "Beşinci", "Altıncı"].map((word, index) => ({
           key: `t${index + 1}`,

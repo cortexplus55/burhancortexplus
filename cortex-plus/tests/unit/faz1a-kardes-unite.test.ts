@@ -22,7 +22,12 @@ vi.mock("@/lib/documents/clean-pages", () => ({
 }));
 vi.mock("@/lib/documents/generation-context", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/documents/generation-context")>();
-  return { ...actual, prepTopicLabels: vi.fn(async () => ["Ünite 1", "Ünite 2", "Ünite 3"]) };
+  return {
+    ...actual,
+    prepTopicLabels: vi.fn(async () => ["Ünite 1", "Ünite 2", "Ünite 3"]),
+    // Konu testi ve ders kardeşleri sözlükten okur (29 Kasım 2026): ad + alt başlıklar.
+    prepTopicVocabulary: vi.fn(async () => ["Ünite 1", "Ünite 2", "Ünite 3"].map((label) => ({ label, subtopics: [] }))),
+  };
 });
 vi.mock("@/lib/learning/previous-items", () => ({ loadPreviousItems: vi.fn(async () => []) }));
 vi.mock("@/lib/curriculum/prep-outcome", () => ({ loadOfficialOutcome: vi.fn(async () => null) }));

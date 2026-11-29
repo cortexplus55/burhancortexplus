@@ -124,13 +124,14 @@ export async function fillUntilDelivered<T>(input: {
   ceiling = clampCeiling(ceiling);
   const overBudget = () => input.budgetMs != null && clock.now() - origin >= input.budgetMs;
   const capped = () => waveCap != null && completed >= waveCap;
+  // Bu konunun kabul edilmiş soruları, ardından öbür konularınki (29 Kasım 2026: paralel yazılan konular birbirinin
+  // sorusunu görmüyordu; yazılı denemede aynı kavram dört konuda soruldu).
   const avoidFor = (slots: readonly DeliverySlot[]) => {
-    const texts = items
-      .map((item) => input.read(item))
-      .filter((view) => slots.some((slot) => sameTopic(view, slot)))
-      .map((view) => view.text.trim())
-      .filter(Boolean);
-    return texts.slice(-20);
+    const views = items.map((item) => input.read(item));
+    const textOf = (list: DeliveryItem[]) => list.map((view) => view.text.trim()).filter(Boolean);
+    const own = textOf(views.filter((view) => slots.some((slot) => sameTopic(view, slot))));
+    const others = textOf(views.filter((view) => !slots.some((slot) => sameTopic(view, slot))));
+    return [...own.slice(-20), ...others.slice(-10)];
   };
   const reportWave = (planReplacement: boolean, promised: number) => {
     const tally = tallyDrafts(working, items, input.read);

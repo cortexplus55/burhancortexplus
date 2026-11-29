@@ -14,6 +14,8 @@ export const dynamic = "force-dynamic";
  * `?kaynak=havuz`: hazır müfredat dersi (`poolLessonV3` ile kurulur, havuzun biçimi). Varsayılan: not dersi.
  * `?durum=baslanmis`: ders daha önce başlanmış (önsöz kendiliğinden gelmez, "Ders özeti" ile açılır).
  * `?plan=ucretsiz`: Sınav Sabahı Kağıdı bağlantısında Plus rozeti.
+ * `?durum=yaziliyor` (29 Kasım 2026): ders açıldı, kalan kavramlar hâlâ yazılıyor; üstteki süre rozeti planlanan süreyi
+ *   gösterir ("Hazırlanıyor" takılı kalmaz).
  */
 const NOTE = {
   format: 3,
@@ -111,6 +113,7 @@ export default async function DersOnsozPage({ searchParams }: { searchParams: Pr
       lesson={sealLessonV3ForPlay(lesson)}
       autoOpen={params.durum !== "baslanmis"}
       cramLocked={params.plan === "ucretsiz"}
+      writing={params.durum === "yaziliyor"}
     />
   );
 }

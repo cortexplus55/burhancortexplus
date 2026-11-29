@@ -174,13 +174,20 @@ describe("3. konu yalıtımı: aynı sayfayı paylaşan öbür konunun bölümü
     expect(mayoz.pages[0]!.text).not.toContain("Şekil 2");
   });
 
-  it("öbür konunun başlığı yoksa, konu metni çok kısalırsa ya da yardımcı sayfada dokunulmaz", () => {
+  it("öbür konunun başlığı yoksa ya da konu metni çok kısalırsa dokunulmaz", () => {
     const alone = [{ page: 1, text: "1. Hücre Zarı\nHücre zarı seçici geçirgendir; madde geçişini denetler ve hücreyi çevreden ayırır." }];
     expect(narrowPagesToTopic(alone, "Hücre Zarı", siblings).narrowed).toBe(false);
     const tiny = [{ page: 2, text: "3. Mitoz Bölünme\nKısa.\n4. Mayoz Bölünme\n" + "Mayozda kromozom sayısı yarıya iner. ".repeat(6) }];
     expect(narrowPagesToTopic(tiny, "Mitoz Bölünme", siblings).narrowed).toBe(false);
+  });
+
+  it("yardımcı sayfa da konunun bölümüne iner (29 Kasım 2026: karma özet notu öbür konuların dersine sızıyordu)", () => {
     const support = [{ page: 9, text: sharedPage, label: "Ek kaynak · defter.jpg" }];
-    expect(narrowPagesToTopic(support, "Mitoz Bölünme", siblings).pages[0]!.text).toBe(sharedPage);
+    const scoped = narrowPagesToTopic(support, "Mitoz Bölünme", siblings);
+    expect(scoped.narrowed).toBe(true);
+    expect(scoped.pages[0]!.label).toBe("Ek kaynak · defter.jpg");
+    expect(scoped.pages[0]!.text).toContain("metafazda");
+    expect(scoped.pages[0]!.text).not.toContain("yarıya iner");
   });
 
   it("hiçbir konunun olmayan alt başlık bulunduğu bölümün sahibinde kalır", () => {

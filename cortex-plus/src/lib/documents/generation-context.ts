@@ -200,6 +200,26 @@ export async function prepTopicLabels(service: SupabaseClient, prepId: string): 
   return ((data ?? []) as { label: string | null }[]).map((row) => row.label ?? "").filter(Boolean);
 }
 
+/**
+ * Hazırlığın konu sözlüğü: konu adları ve (ana ünitede) alt başlık adları, konu başına (29 Kasım 2026). Yardımcı sayfanın
+ * hangi satırının öbür konuya ait olduğunu ölçmek için (`scopeSupportText`); kapsam satırına girmez. Alt başlık sütunu
+ * yoksa (göçsüz kurulum) yalnız adlar; okuma düşerse boş.
+ */
+export async function prepTopicVocabulary(service: SupabaseClient, prepId: string): Promise<{ label: string; subtopics: string[] }[]> {
+  const read = await service.from("exam_prep_topics").select("label, subtopics").eq("exam_prep_id", prepId).limit(80);
+  if (read.error) {
+    return (await prepTopicLabels(service, prepId)).map((label) => ({ label, subtopics: [] }));
+  }
+  return ((read.data ?? []) as { label: string | null; subtopics: unknown }[])
+    .map((row) => ({
+      label: row.label ?? "",
+      subtopics: Array.isArray(row.subtopics)
+        ? (row.subtopics as unknown[]).filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : [],
+    }))
+    .filter((row) => row.label);
+}
+
 export async function loadDocumentGenerationContext(
   service: SupabaseClient,
   userId: string,

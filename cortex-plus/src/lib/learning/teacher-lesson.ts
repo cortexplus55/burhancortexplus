@@ -57,6 +57,7 @@ import {
   TUTOR_RHYTHM_RULE,
   WHY_NOTE_RULE,
   WRONG_OPTION_COACHING_RULE,
+  TABLE_ALIGNMENT_RULE,
 } from "@/lib/learning/teaching-rubric";
 import { offKindDistractors } from "@/lib/learning/distractor-kind";
 import { markedNoteLines, markedNotesBlock, markedNotesVerifyBlock } from "@/lib/learning/note-emphasis";
@@ -137,6 +138,8 @@ export type TeacherLessonInput = {
   sanity?: boolean;
   /** Branşa özel görsel sahne çağrısı (Faz 1-B); varsayılan açık. Yalnız ölçüm betikleri ve yapı testleri kapatır. */
   visualScene?: boolean;
+  /** Özel ders ritmi tamamlaması (29 Kasım 2026); `false` kapatır (çağrı sayan testler, görsel sahnedeki gibi). */
+  rhythm?: boolean;
   /** false: ilk ekran denetim beklenerek yayımlanır (eski yol). Varsayılan stream-first (3 Kasım 2026). */
   streamFirst?: boolean;
   /**
@@ -215,7 +218,10 @@ export type TeacherLessonMode = "document" | "topic";
  * ikisine birden gider (19 Ekim 2026, 7 dosyalık sınav seti).
  */
 export const SUPPORT_SOURCE_NOTE =
-  "--- Ek kaynaklar: öğrencinin bu konuya ait başka dosyaları (defter, tahta, test, kart fotoğrafı, kısa not). Bunlar da kaynaktır. Test parçasında şıkkın sonundaki (işaretli) öğrencinin seçtiği şıktır; seçim yanlışsa ya da kâğıtta düzeltme notu varsa, o yanılgıyı ilgili yerde doğrusuyla açıkça ele al.";
+  "--- Ek kaynaklar: öğrencinin bu konuya ait başka dosyaları (defter, tahta, test, kart fotoğrafı, kısa not). Bunlar da kaynaktır. Test parçasında şıkkın sonundaki (işaretli) öğrencinin seçtiği şıktır; seçim yanlışsa ya da kâğıtta düzeltme notu varsa, o yanılgıyı ilgili yerde doğrusuyla açıkça ele al. " +
+  // 29 Kasım 2026 canlı P0: tek sayfalık karma özet notunun başka bölüme ait satırları öbür konuların dersine giriyordu.
+  "Ek kaynak tek sayfada birden çok bölümün satırını taşıyabilir: yalnız BU dersin konusuna ait satırları kullan; başka " +
+  "bölümün örneğini, sayısını ya da eşleştirmesini bu derse taşıma.";
 
 export function sourceText(pages: TeacherLessonInput["pages"]): string {
   const block = (items: TeacherLessonInput["pages"]) =>
@@ -448,6 +454,8 @@ export const TEACHER_SYSTEM =
   `${EXAMPLE_CLASSIFICATION_RULE} ` +
   // 29 Kasım 2026 (Özel Ders Hocası Yükseltmesi): sezgisel çapa, tahtada çözümlü örnek, hocanın fısıldadığı tuzak.
   `${TUTOR_RHYTHM_RULE} ` +
+  // 29 Kasım 2026 canlı P0: karşılaştırma tablosunda hücre komşu sütuna kaydı.
+  `${TABLE_ALIGNMENT_RULE} ` +
   "SAYILAR: Kaynak bir sayı, eşik, aralık, oran ya da birim veriyorsa onu aynen yaz ('2 SD'nin altı', '%3', '13 cm'); " +
   "'yüksek', 'düşük', 'belirli bir değer' diye geçiştirme. Belgede olmayan standart müfredat sayısı yalnız " +
   "kavramın adını taşıyan genel bilgi kutusunda ve o kutunun çözümlü örneğinde yazılır.\n\n" +
@@ -769,6 +777,8 @@ const RUBRIC_VERIFY =
   "değil). " +
   TEACHING_RUBRIC +
   ` Yazarın ritim ve koçluk kuralları (aynen): ${TUTOR_RHYTHM_RULE} ${WRONG_OPTION_COACHING_RULE}` +
+  // Tablo hücresi yanlış sütundaysa öğrenci yanlış bilgi okur: 'high'.
+  ` Tablo hizası (aynen; ihlali 'high'): ${TABLE_ALIGNMENT_RULE}` +
   "\n";
 
 export const VERIFY_SYSTEM =

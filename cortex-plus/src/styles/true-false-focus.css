@@ -134,6 +134,23 @@
 .tf-focus-verdict {
   font: var(--t-title-m);
   color: var(--cp-text);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tf-focus-verdict-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+.tf-focus-feedback.is-right .tf-focus-verdict-icon {
+  color: var(--cp-success, currentColor);
+}
+
+.tf-focus-feedback.is-off .tf-focus-verdict-icon {
+  color: var(--cp-danger, currentColor);
 }
 
 .tf-focus-explain {

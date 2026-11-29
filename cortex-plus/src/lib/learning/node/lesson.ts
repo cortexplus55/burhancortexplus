@@ -23,7 +23,7 @@ import {
   type SourceCorrectionWarning,
 } from "@/lib/learning/source-correction";
 import { loadOfficialOutcome } from "@/lib/curriculum/prep-outcome";
-import { prepTopicLabels } from "@/lib/documents/generation-context";
+import { prepTopicVocabulary } from "@/lib/documents/generation-context";
 import { poolSourceText } from "@/lib/content-pool/serve";
 import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { narrowPagesToTopic } from "@/lib/learning/topic-section";
@@ -94,7 +94,9 @@ export async function teacherLessonPayload(
   // Hazırlığın öbür konuları (belgeli, tek konulu ders) ve belgesiz derste konunun doğrulanmış havuz anlatımı; ikisi de
   // yalnız okuma, model çağrısı yok. Okunamazsa boş: ders bugünkü gibi yazılır.
   const siblingsEarly =
-    core && input.prepId && input.topicLabel !== ALL_TOPICS_LABEL ? prepTopicLabels(input.service, input.prepId).catch(() => []) : null;
+    core && input.prepId && input.topicLabel !== ALL_TOPICS_LABEL
+      ? prepTopicVocabulary(input.service, input.prepId).catch(() => [] as { label: string; subtopics: string[] }[])
+      : null;
   const approvedEarly = core
     ? Promise.resolve("")
     : poolSourceText(input.service, {
@@ -125,7 +127,8 @@ export async function teacherLessonPayload(
     cleanedByModelNow: clean.filter((item) => item.cleaned).length,
   });
   // Konu yalıtımı (6 Kasım 2026): aynı sayfayı paylaşan öbür konuların bölümleri kaynaktan çıkar, yazar kapsam satırını okur.
-  const prepSiblings = await (siblingsEarly ?? Promise.resolve([] as string[]));
+  const prepVocabulary = await (siblingsEarly ?? Promise.resolve([] as { label: string; subtopics: string[] }[]));
+  const prepSiblings = prepVocabulary.map((entry) => entry.label);
   // Ünite dersi (20 Kasım 2026, ürün sahibinin kararı): ders ünitenin alt konularının hepsini öğretir (bölünmüş ünitede
   // yalnız bu derse düşenleri). Öbür ünitelerin alt konuları kapsam satırına ve daraltmaya kardeş olarak, ünitenin öbür
   // derslerinin alt konuları dışarıda tutulacak ad olarak girer. Alt konu yoksa hepsi boş: ders bugünkü gibi.
@@ -146,7 +149,10 @@ export async function teacherLessonPayload(
     });
   }
   const narrowSiblings = unitLesson ? [...siblings, ...unitScope.excluded] : siblings;
-  const narrowOptions = unitLesson ? { selfNames: unitScope.subtopics } : undefined;
+  // Yardımcı sayfaların daraltması öbür konuların alt başlık adlarını da okur (29 Kasım 2026).
+  const narrowOptions = unitLesson
+    ? { selfNames: unitScope.subtopics, supportVocabulary: prepVocabulary }
+    : { supportVocabulary: prepVocabulary };
   const scoped = narrowPagesToTopic<{ page: number; text: string; label?: string }>(withSupport(clean, core), input.topicLabel, narrowSiblings, narrowOptions);
   if (scoped.narrowed) console.info("lesson_topic_scope", { topic: input.topicLabel.slice(0, 80), dropped: scoped.dropped.slice(0, 6) });
   const lessonPages = scoped.pages;

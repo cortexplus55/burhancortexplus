@@ -54,6 +54,15 @@ import {
 import { classifyAcademicDomain, type DomainClassification } from "@/lib/learning/visual-scenes/archetype";
 import { uncoveredSubtopics } from "@/lib/learning/lesson-subtopics";
 import { lessonRhythm } from "@/lib/learning/tutor-rhythm";
+import {
+  applyRhythmCompletion,
+  RHYTHM_COMPLETION_MS,
+  RHYTHM_COMPLETION_SYSTEM,
+  rhythmCompletionUserPrompt,
+  rhythmNeeded,
+  rhythmNeeds,
+  type RhythmNeeds,
+} from "@/lib/learning/tutor-rhythm-completion";
 
 /*
   Öğretmen ders motoru, akışlı (18 Ekim 2026, ürün sahibinin kararı: "ders ~10 sn'de açılsın,
@@ -123,6 +132,35 @@ export async function completeLessonDiagram(io: LessonIo, lesson: LessonV3, inpu
     ms: Date.now() - started,
   });
   return verdict;
+}
+
+/**
+ * Özel ders ritmi tamamlaması (29 Kasım 2026, canlı P1): "Şöyle düşün:" çapası ya da çözümlü örneğin "Neden?" satırları
+ * eksikse tek küçük çağrı (aynı LessonIo). Cevap ham döner; ders şema ve sahne eklendikten sonra uygulanır.
+ */
+export async function completeLessonRhythm(
+  io: LessonIo,
+  lesson: LessonV3,
+  input: TeacherLessonInput,
+): Promise<{ needs: RhythmNeeds; raw: unknown; ms: number; verdict: "asked" | "timeout" | "error" } | null> {
+  if (input.rhythm === false) return null;
+  const needs = rhythmNeeds(lesson);
+  if (!rhythmNeeded(needs)) return null;
+  const started = Date.now();
+  try {
+    const answer = await withDeadline(
+      io.write(
+        RHYTHM_COMPLETION_SYSTEM,
+        rhythmCompletionUserPrompt(lesson, needs, { topicLabel: input.topicLabel, source: sanitySource(input), mode: input.mode ?? "document" }),
+        () => undefined,
+      ),
+      RHYTHM_COMPLETION_MS,
+    );
+    if (!answer) return { needs, raw: null, ms: Date.now() - started, verdict: "timeout" };
+    return { needs, raw: parseModelJson(answer.text), ms: Date.now() - started, verdict: "asked" };
+  } catch {
+    return { needs, raw: null, ms: Date.now() - started, verdict: "error" };
+  }
 }
 
 /** Görsel sahne çağrısının tavanı (şema tamamlamasıyla paralel koşar). */
@@ -533,6 +571,7 @@ export async function teacherLessonPipeline(
           patched: sanity.patched,
           keyChanged: sanity.keyChanged,
           dropped: sanity.dropped,
+          realigned: sanity.realigned,
           rejected: sanity.rejected,
           timedOut: sanity.timedOut,
           ms: sanity.ms,
@@ -810,9 +849,11 @@ export async function teacherLessonPipeline(
     // (4) Faz 1-B: branşa özel görsel sahne; (3) ile paralel, sahne (3)'ün sonucuna eklenir.
     const domain = lessonDomain(input);
     const base = delivered;
-    const [diagram, scene] = await Promise.all([
+    // (5) Özel ders ritmi (29 Kasım 2026): eksik çapa ve gerekçe; (3) ve (4) ile paralel, en son uygulanır.
+    const [diagram, scene, rhythm] = await Promise.all([
       parametricDiagramIssue(base) ? completeLessonDiagram(io, base, input) : Promise.resolve(null),
       input.visualScene === false ? Promise.resolve(null) : completeLessonVisualScene(io, base, input, domain),
+      completeLessonRhythm(io, base, input),
     ]);
     if (diagram?.lesson) delivered = diagram.lesson;
     if (scene?.verdict === "added") {
@@ -832,6 +873,19 @@ export async function teacherLessonPipeline(
           }),
         };
       }
+    }
+    if (rhythm) {
+      const applied = rhythm.raw ? applyRhythmCompletion(delivered, rhythm.needs, rhythm.raw, sanitySource(input)) : null;
+      if (applied) delivered = applied.lesson;
+      console.info("teacher_lesson_rhythm_completion", {
+        verdict: rhythm.verdict,
+        wantedAnchor: rhythm.needs.anchor,
+        wantedReasons: rhythm.needs.examples.length,
+        anchor: applied?.anchor ?? false,
+        reasoned: applied?.reasoned ?? 0,
+        rejected: applied?.rejected ?? 0,
+        ms: rhythm.ms,
+      });
     }
     delivered = {
       ...delivered,

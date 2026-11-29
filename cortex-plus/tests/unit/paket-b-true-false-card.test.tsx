@@ -49,7 +49,10 @@ describe("Paket B · 3 doğru/yanlış odak kartı", () => {
     expect(props.onPick).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: "Enter" });
     expect(props.onNext).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("✕ Bu sefer olmadı")).toBeTruthy();
+    expect(screen.getByText("Bu sefer olmadı")).toBeTruthy();
+    // Simge SVG (29 Kasım 2026): başlıkta yazı tipine bağlı karakter yok.
+    expect(document.querySelector(".tf-focus-verdict")!.textContent).not.toMatch(/[✓✕✗]/u);
+    expect(document.querySelector(".tf-focus-verdict svg")).toBeTruthy();
     expect(screen.getByText("✏️ Doğrusu: …")).toBeTruthy();
     for (const button of screen.getAllByRole("button", { pressed: false }).concat(screen.getAllByRole("button", { pressed: true }))) {
       expect((button as HTMLButtonElement).disabled).toBe(true);

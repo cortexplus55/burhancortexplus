@@ -324,6 +324,7 @@ describe("writingDone rozeti (4 Kasım 2026 canlı)", () => {
     const { readFileSync } = await import("node:fs");
     const steps = readFileSync("src/components/parity/exam-lesson-steps.tsx", "utf8");
     expect(steps).toContain("const writing = building && !writingDone;");
-    expect(steps).toMatch(/readingMinutes: number \| null = writing \? null/);
+    // Yazım sürerken yalnız planlanan süre (oturumun süresi) gösterilir; hesaplanan süre ana yazım bitince (29 Kasım 2026).
+    expect(steps).toMatch(/readingMinutes: number \| null = writing \? knownMinutes/);
   });
 });

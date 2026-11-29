@@ -10,6 +10,7 @@ import { examFactOverlap, itemStems, nearDuplicate } from "@/lib/learning/item-d
 import { foldValidity, itemValidity, validityKind } from "@/lib/learning/item-validity";
 import { measurableTokens } from "@/lib/learning/source-quantities";
 import { sameAskedQuantity } from "@/lib/learning/asked-quantity";
+import { sameExamConcept } from "@/lib/learning/exam-concept";
 
 export type DeliverySlot = {
   topicId?: string | null;
@@ -32,6 +33,11 @@ export type DeliveryItem = {
   material?: string;
   /** Açık uçlu sorunun örnek cevabı: hesaplanan sonuç buradan okunur (`sameAskedQuantity`). */
   modelAnswer?: string | null;
+  /**
+   * Aynı kavram/formül bir kez (29 Kasım 2026, yazılı deneme): iki öğe de işaretliyse aynı bağıntıyı ya da aynı indisli
+   * sembolü soran ikincisi kopya sayılır (`sameExamConcept`).
+   */
+  oneConcept?: boolean;
 };
 
 export type DeliveryVerdict<T> = {
@@ -121,6 +127,7 @@ export function semanticDuplicate(left: DeliveryItem, right: DeliveryItem): bool
   if (leftAnswer && rightAnswer && leftAnswer === rightAnswer && nearDuplicate(left.text, right.text, 0.55)) return true;
   // Aynı durumda aynı büyüklük (6 Kasım 2026, Paket 2): kökler farklı yazılsa da aynı ara sonuç ikinci kez sorulmaz.
   if (sameAskedQuantity(left, right)) return true;
+  if (left.oneConcept && right.oneConcept && sameExamConcept(left.text, right.text)) return true;
   return false;
 }
 

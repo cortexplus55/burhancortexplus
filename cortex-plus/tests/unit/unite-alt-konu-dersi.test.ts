@@ -40,6 +40,7 @@ const BASE: TeacherLessonInput = {
   upcomingTopics: [],
   sanity: false,
   visualScene: false,
+  rhythm: false,
 };
 
 describe("derinlik: alt konu sayısından ekran aralığı", () => {

@@ -252,7 +252,8 @@ describe("C1 kurulumun materyal adımı", () => {
     expect(take.indexOf("scan.play()")).toBeLessThan(take.indexOf("await upload.run(batch)"));
     expect(take).not.toMatch(/await[^\n]*scan/);
     expect(wizard).toContain('className={dragOver ? "apw-drop apw-drop--over" : "apw-drop"}');
-    expect(wizard).toContain("autoContinueLine(autoCountdown)");
+    // Kendiliğinden devam kalktı (29 Kasım 2026): öğrenci "Devam et"e kendisi basar.
+    expect(wizard).not.toContain("autoContinueLine");
     expect(wizard).toContain("WIZARD_COPY.continueEarly");
     // Uyarılar an sırasında da görünür; yalnız ilerleme satırı ve çubuğu bekler.
     expect(wizard).toContain("processAlert={processAlert}");

@@ -107,6 +107,8 @@ export async function PATCH(request: Request) {
       topics,
       previous,
       settings: { hard_topics_self: nextHard, learning_preferences: nextPrefs },
+      // Öğrenci tarihi, süreyi ya da günleri değiştirdi: kalan süreye göre yeni iş eklenebilir (29 Kasım 2026).
+      growth: "replan",
       targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
       nodes: (nodeRows ?? []).map((n) => ({
         id: n.id as string,

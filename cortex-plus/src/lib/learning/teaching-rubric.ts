@@ -89,6 +89,17 @@ export const TUTOR_RHYTHM_RULE =
  * `optionWhy` satırını ilk sırada gösterir; satır yalnız "bu şık yanlış" diyordu. Ders ve test YAZARI ile DENETÇİSİ bu
  * metni aynen okur. Model çağrısı yok: koçluk yazım anında, şık başına bir kez yazılır.
  */
+/**
+ * Karşılaştırma tablosunun hizası (29 Kasım 2026, canlı P0). Canlı derste bir satırın hücresi komşu sütuna kaydı, asıl
+ * sütun "—" kaldı: öğrenci bir durumun sonucunu öbür durumun altında okudu. Ders YAZARI, DENETÇİSİ ve hafif doğrulayıcı bu
+ * metni aynen okur.
+ */
+export const TABLE_ALIGNMENT_RULE =
+  "TABLO HİZASI: 'table' bloğunda her satır TAM sütun sayısı kadar hücre taşır ve hücreler sütun sırasıyla yazılır; her " +
+  "hücre o satırın O SÜTUNDAKİ değeridir. Bir durumda değer gerçekten yoksa yalnız o sütunun hücresine '—' yaz; hücre " +
+  "kaydırma, satırı kısaltma. Yazdıktan sonra her hücreyi 'satır adı · sütun adı = hücre' diye oku: hücre başka bir " +
+  "sütunun durumunu anlatıyorsa yeri yanlıştır.";
+
 export const WRONG_OPTION_COACHING_RULE =
   "YANLIŞ ŞIKTA KOÇLUK: Yanlış şıkkın optionWhy'ı, o şıkkı seçen öğrenciye konuşan sıcak bir koçluk notudur (1-2 " +
   "cümle, en çok 280 karakter): önce o seçimin neden mantıklı göründüğünü kısaca kabul et (hangi kavramla, hangi benzerlik yüzünden " +

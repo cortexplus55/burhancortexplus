@@ -1,4 +1,5 @@
 import { headingNamedIn } from "@/lib/documents/outline-skeleton";
+import { foldTr } from "@/lib/text/math-normalize";
 import { FIGURE_APPENDIX_LABEL } from "@/lib/learning/figure-pages";
 import { headingOfLine } from "@/lib/learning/lesson-backbone";
 
@@ -114,13 +115,47 @@ export function narrowPagesToTopic<T extends Page>(
   pages: readonly T[],
   topic: string,
   siblings: readonly string[],
-  options: { selfNames?: readonly string[] } = {},
+  options: {
+    selfNames?: readonly string[];
+    /** Hazırlığın konu sözlüğü (ad + alt başlıklar); yalnız yardımcı sayfaların daraltmasında (`prepTopicVocabulary`). */
+    supportVocabulary?: readonly { label: string; subtopics: readonly string[] }[];
+  } = {},
 ): { pages: T[]; narrowed: boolean; dropped: string[] } {
   const unchanged = { pages: [...pages], narrowed: false, dropped: [] as string[] };
   const selfNames = (options.selfNames ?? []).filter((name) => name.trim());
   const selfKeys = new Set(selfNames.map(fold));
   const others = otherTopics(topic, siblings).filter((other) => !selfKeys.has(fold(other)));
   if (!others.length || !topic.trim()) return unchanged;
+  const ownKeys = new Set([fold(topic), ...selfKeys]);
+  const otherVocabulary = (options.supportVocabulary ?? [])
+    .filter((entry) => entry.label.trim() && !ownKeys.has(fold(entry.label)))
+    .map((entry) => [entry.label, ...entry.subtopics.filter((name) => !ownKeys.has(fold(name)))]);
+  const ownResult = narrowOwnPages(pages, topic, others, selfNames);
+  // Etiketli (yardımcı) sayfalar da konunun bölümüne iner (29 Kasım 2026, canlı P0): tek sayfalık karma özet notu
+  // birden çok bölümün satırını taşıyordu ve bütün hâliyle öbür konuların dersine giriyordu.
+  const ownText = ownResult.pages.filter((page) => !page.label).map((page) => page.text).join("\n");
+  const supportDropped: string[] = [];
+  let supportChanged = false;
+  const result = ownResult.pages.flatMap((page) => {
+    if (!page.label) return [page];
+    const scoped = scopeSupportText(page.text, { topic, selfNames, others, ownText, otherVocabulary });
+    if (!scoped.changed) return [page];
+    supportChanged = true;
+    supportDropped.push(...scoped.dropped);
+    return scoped.text ? [{ ...page, text: scoped.text }] : [];
+  });
+  if (!ownResult.narrowed && !supportChanged) return unchanged;
+  return { pages: result, narrowed: true, dropped: [...ownResult.dropped, ...supportDropped] };
+}
+
+/** Konunun kendi (etiketsiz) sayfaları: başlık sahipliğiyle; yardımcı sayfalar olduğu gibi geçer. */
+function narrowOwnPages<T extends Page>(
+  pages: readonly T[],
+  topic: string,
+  others: readonly string[],
+  selfNames: readonly string[],
+): { pages: T[]; narrowed: boolean; dropped: string[] } {
+  const unchanged = { pages: [...pages], narrowed: false, dropped: [] as string[] };
   const own = pages.filter((page) => !page.label);
   const classify = (line: string): Owner | "neutral" | null => {
     const heading = headingOfLine(line, { allowShort: true });
@@ -171,6 +206,150 @@ export function narrowPagesToTopic<T extends Page>(
   });
   if (keptChars < TOPIC_SECTION_MIN_CHARS || keptChars === totalChars) return unchanged;
   return { pages: narrowed.filter((page) => page.label || page.text.trim()), narrowed: true, dropped };
+}
+
+/** Yardımcı sayfanın konuya kalan kısmı bundan kısaysa sayfa hiç gitmez (yalnız bir şey çıkarıldıysa). */
+export const SUPPORT_SCOPE_MIN_CHARS = 40;
+
+/** Kapsam ölçüsünde sayılmayan genel sözcükler (katlanmış, ilk 5 harf). */
+const SCOPE_STOPWORDS = new Set([
+  "ve", "ile", "veya", "icin", "gibi", "olan", "olara", "bir", "bu", "su", "daha", "cok", "her", "ise", "ama", "kadar",
+  "sonra", "once", "konu", "konus", "bolum", "unite", "giris", "temel", "kavra", "nedir", "neden", "nasil", "ornek",
+  "ozet", "notu", "not", "the", "and", "of",
+]);
+
+function scopeStems(text: string): Set<string> {
+  return new Set(
+    foldTr(text)
+      .split(/[^a-z0-9]+/)
+      .filter((word) => word.length >= 3 && !/^\d+$/.test(word))
+      .map((word) => (word.length > 5 ? word.slice(0, 5) : word))
+      .filter((stem) => !SCOPE_STOPWORDS.has(stem)),
+  );
+}
+
+const LIST_LINE = /^\s*(?:[-–•·▪●*>]|\d{1,2}[.)]|[a-zA-ZçğıöşüÇĞİÖŞÜ][.)])\s+|→|->|=>|⇒/u;
+
+/**
+ * Yardımcı sayfanın bu konuya ait kısmı (29 Kasım 2026, canlı P0, ders bağımsız). Tek sayfalık karma not (el yazısı özet,
+ * slayt, kısa Word notu) birden çok bölümün satırını taşıyabilir; sayfa bir konuya bütün olarak bağlanınca öbür bölümün
+ * örneği bu konunun dersine sızıyordu. Kod metin yazmaz, yalnız keser:
+ *   1. Sayfadaki başlık satırları konu adlarıyla eşlenir (`headingNamesTopic`): öbür konunun başlığından sonraki kısım çıkar,
+ *      bu konunun başlığından sonraki kısım kalır. Sahiplik her sayfanın başında sıfırlanır (başka dosyanın sayfası).
+ *   2. Hiçbir başlığa bağlanmayan kısım satır satır (liste satırı) ya da paragraf paragraf ölçülür: öbür bir konunun ADININ
+ *      sözcükleri, bu konunun adı ve kendi sayfalarının sözcüklerinden ağır basıyorsa çıkar; belirsiz kısım kalır.
+ * Hiçbir şey çıkmadıysa metin aynen döner; konuya kalan kısım çok kısaysa sayfa hiç gitmez.
+ */
+export function scopeSupportText(
+  text: string,
+  context: {
+    topic: string;
+    selfNames?: readonly string[];
+    others: readonly string[];
+    ownText?: string;
+    /** Öbür konuların sözlüğü (konu başına ad + alt başlıklar); verilmezse yalnız öbür konuların adları. */
+    otherVocabulary?: readonly (readonly string[])[];
+  },
+): { text: string; changed: boolean; dropped: string[] } {
+  const same = { text, changed: false, dropped: [] as string[] };
+  const others = context.others.filter((other) => other.trim());
+  if (!others.length || !context.topic.trim() || !text.trim()) return same;
+  const selfNames = [context.topic, ...(context.selfNames ?? [])].filter((name) => name.trim());
+  const selfNameStems = new Set(selfNames.flatMap((name) => [...scopeStems(name)]));
+  const ownStems = scopeStems(context.ownText ?? "");
+  const vocabulary = [...others.map((name) => [name]), ...(context.otherVocabulary ?? [])];
+  const otherStems = vocabulary.map((names) => [
+    ...new Set(names.flatMap((name) => [...scopeStems(name)]).filter((stem) => !selfNameStems.has(stem))),
+  ]);
+
+  const { body, appendix } = splitAppendix(text);
+  const lines = body.split("\n");
+  type Segment = { owner: "self" | "other" | "open"; lines: string[] };
+  const segments: Segment[] = [{ owner: "open", lines: [] }];
+  const classify = (line: string): "self" | "other" | "neutral" | null => {
+    const heading = headingOfLine(line, { allowShort: true });
+    if (!heading) return null;
+    if (selfNames.some((name) => headingNamesTopic(heading, name))) return "self";
+    return others.some((other) => headingNamesTopic(heading, other)) ? "other" : "neutral";
+  };
+  const kinds = lines.map(classify);
+  const selfNamed = kinds.includes("self");
+  for (const [index, line] of lines.entries()) {
+    const kind = kinds[index];
+    const current = segments[segments.length - 1]!;
+    if (kind === "self" || kind === "other") segments.push({ owner: kind, lines: [line] });
+    // Adsız başlık: sayfada bu konunun başlığı varsa bulunduğu bölümün alt başlığıdır; yoksa ölçüyle karar verilir.
+    else if (kind === "neutral") segments.push({ owner: selfNamed ? current.owner : "open", lines: [line] });
+    else current.lines.push(line);
+  }
+
+  const dropped: string[] = [];
+  /** Birimin sahibi: bu konu, öbür konu ya da işaretsiz (hiçbir adın sözcüğü yok). */
+  const decide = (unit: string): "self" | "other" | "none" => {
+    const stems = scopeStems(unit);
+    let self = 0;
+    for (const stem of stems) self += selfNameStems.has(stem) ? 3 : ownStems.has(stem) ? 1 : 0;
+    const other = Math.max(0, ...otherStems.map((list) => 3 * list.filter((stem) => stems.has(stem)).length));
+    if (other > 0 && other > self) return "other";
+    return self > 0 ? "self" : "none";
+  };
+  /** Başlık gibi duran kısa satır (noktalamasız): sahipliği kendi işareti olmayan sonraki satırlara geçer. */
+  const titleLike = (line: string) => {
+    const text = line.trim();
+    return text.length <= 60 && !/[.!?;:,]$/u.test(text) && !LIST_LINE.test(text);
+  };
+  const kept: string[] = [];
+  for (const segment of segments) {
+    if (segment.owner === "self") {
+      kept.push(...segment.lines);
+      continue;
+    }
+    if (segment.owner === "other") {
+      const heading = segment.lines.find((line) => line.trim());
+      if (heading) dropped.push(headingOfLine(heading, { allowShort: true }) ?? heading.trim().slice(0, 80));
+      continue;
+    }
+    // Açık kısım: paragraflar; liste ya da kısa not satırları tek tek (el yazısı özet notu).
+    let paragraph: string[] = [];
+    let carried: "self" | "other" | null = null;
+    const flush = () => {
+      if (!paragraph.length) return;
+      const lines = paragraph.filter((line) => line.trim());
+      const shortLines = lines.filter((line) => line.trim().length <= 70).length;
+      const listy = lines.length > 1 && (paragraph.some((line) => LIST_LINE.test(line)) || shortLines * 5 >= lines.length * 3);
+      const units = listy ? paragraph.map((line) => [line]) : [paragraph];
+      for (const unit of units) {
+        const joined = unit.join("\n");
+        if (!joined.trim()) {
+          kept.push(...unit);
+          continue;
+        }
+        const verdict = decide(joined);
+        const owner = verdict === "none" ? carried : verdict;
+        if (verdict !== "none" && unit.length === 1 && titleLike(joined)) carried = verdict;
+        if (owner === "other") dropped.push(joined.trim().slice(0, 80));
+        else kept.push(...unit);
+      }
+      paragraph = [];
+    };
+    for (const line of segment.lines) {
+      if (!line.trim()) {
+        flush();
+        kept.push(line);
+      } else paragraph.push(line);
+    }
+    flush();
+  }
+  if (!dropped.length) return same;
+  const keptText = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const cited = figureNumbers(keptText);
+  const figures = appendix.filter((part) => {
+    const numbers = figureNumbers(part[0] ?? "");
+    return !numbers.size || [...numbers].some((number) => cited.has(number));
+  });
+  if (keptText.replace(/\s+/g, " ").length < SUPPORT_SCOPE_MIN_CHARS) return { text: "", changed: true, dropped };
+  const scoped = [keptText, figures.length ? [FIGURE_APPENDIX_LABEL, ...figures.flat()].join("\n") : ""].filter(Boolean).join("\n\n");
+  return { text: scoped, changed: true, dropped };
 }
 
 /**

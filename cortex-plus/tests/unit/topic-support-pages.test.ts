@@ -164,7 +164,9 @@ describe("öğretmen motorunun kaynak metni", () => {
     expect(route.split("pages: withSupport(clean, core)").length - 1).toBe(1);
     expect(route.split("narrowPagesToTopic<{ page: number; text: string; label?: string }>(withSupport(clean, core)").length - 1).toBe(2);
     expect(route).toContain("const pages = withSupport(clean, core);");
-    expect(route).toContain("narrowPagesToTopic<{ page: number; text: string; label?: string }>(pages, input.topicLabel, await siblingsEarly)");
+    // Yardımcı sayfalar daraltmaya kardeş konuların sözlüğüyle girer (29 Kasım 2026).
+    expect(route).toContain("narrowPagesToTopic<{ page: number; text: string; label?: string }>(");
+    expect(route).toContain("{ supportVocabulary: vocabulary }");
     expect(route).toContain("const lessonPages = scoped.pages;");
     expect(route).toContain("pages: lessonPages,");
     expect(route).toContain("pages: scoped.pages,");
