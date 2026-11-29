@@ -3,7 +3,7 @@ import "server-only";
 import { after } from "next/server";
 import { studentOptionCount } from "@/lib/learning/student-pedagogy";
 import { documentRunningHeaders, ensureCleanPages } from "@/lib/documents/clean-pages";
-import { corePageRun, unitLessonPages } from "@/lib/learning/core-pages";
+import { unitLessonPages } from "@/lib/learning/core-pages";
 import { runTeacherLesson, type PublishedLesson } from "@/lib/learning/teacher-lesson-run";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordLessonGenerationFailure } from "@/lib/learning/lesson-generation-failures";
@@ -32,7 +32,7 @@ import { APPROVED_FACTS_CHARS } from "@/lib/learning/teacher-lesson";
 import { NodeGenerationError, actionForKind, awaitLoggedWrite } from "./shared";
 import { guardLessonForCorrection } from "@/lib/learning/lesson-correction-guard";
 import { saveTopicLesson } from "./lesson-store";
-import { withSupport, type LessonCore } from "./teacher-pages";
+import { topicCorePages, withSupport, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
 
 /**
@@ -110,7 +110,10 @@ export async function teacherLessonPayload(
     ? await ensureCleanPages(input.service, {
         userId: input.userId,
         documentId: core.documentId,
-        pages: unitLessonEarly ? unitLessonPages(core.pages) : corePageRun(core.pages),
+        // Tek konulu derste pencere konunun kendi başlığından başlar (29 Kasım 2026, `topicCorePages`).
+        pages: unitLessonEarly
+          ? unitLessonPages(core.pages)
+          : await topicCorePages(input.service, core.documentId, core.pages, input.topicLabel),
         edges,
       })
     : [];

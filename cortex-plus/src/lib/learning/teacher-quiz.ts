@@ -299,6 +299,11 @@ export const TOPIC_TEST_RULE =
   // "kaynakta verilen uyarı" kökü, kökün cevabı vermesi ve kök-şık uyumsuzluğu.
   "- YUVA: 5 soruluk testte sorular 1'den 5'e ayrı yuvalardır. Her yuva konunun ayrı bir alt kavramını veya ayrı bir " +
   "soru tipini yoklar. Aynı formülü yalnız sayıları değiştirerek ikinci kez sorma.\n" +
+  // 29 Kasım 2026 canlı denetim: 5 sorunun 5'i düz tanım ezberiydi ("X nedir?").
+  "- DÜZEY: 5 sorudan en az 2'si (tercihen 3'ü) düz tanım ya da ad ezberi değildir: kaynaktaki bir kuralı yeni bir " +
+  "duruma uygulatan mini uygulama, bir koşul değişince sonucun ne olacağını soran koşul analizi ya da iki kardeş " +
+  "kavramı ayıran karşılaştırma. Bunlar da yalnız kaynaktaki bilgiyle çözülür; kaynakta olmayan sayı, kural ya da " +
+  "durum eklenmez.\n" +
   "- TEKRAR VE KURGU: Testte iki soru aynı bilgiyi aynı yoldan sormaz. 'Bir öğrenci … diyor / savunuyor / " +
   "yorumluyor' kalıbı vaka değildir; vakayı olayın kendisiyle kur. Kök kaynağı anmaz ('kaynakta verilen', 'notlarda " +
   "belirtilen'). Kök cevabın sözcüklerini taşımaz; şıklar kökün sorduğu türden olur (kök bir yaklaşım soruyorsa " +

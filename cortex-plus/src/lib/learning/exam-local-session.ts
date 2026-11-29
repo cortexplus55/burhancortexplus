@@ -12,7 +12,13 @@ import {
   rewordPracticeQuestion,
   type StoredLessonCheck,
 } from "@/lib/learning/focused-practice";
-import { FINAL_CHECK_LIMIT, finalCardTopics, finalCheckSelection } from "@/lib/learning/final-block";
+import {
+  FINAL_CHECK_LIMIT,
+  FINAL_CHECK_MIN,
+  finalCardTopics,
+  finalCheckPerTopic,
+  finalCheckSelection,
+} from "@/lib/learning/final-block";
 import { loadPreviousItems } from "@/lib/learning/previous-items";
 import { buildReadinessScreen } from "@/lib/learning/readiness-screen";
 import { examPrepNewMockHref, examPrepRestudyHref, examPrepTargetedReviewHref } from "@/lib/learning/exam-prep-hrefs";
@@ -474,24 +480,28 @@ export async function buildLocalSessionPayload(
     // Hazır soru yalnız her konuyu kapsıyorsa servis edilir (30 Ekim 2026, Paket I #8). Önceden tek hazır soru
     // bile yetiyordu: havuzda yalnız zayıf iki konunun sorusu olan son kontrol 5 soruyu o iki konudan soruyordu.
     // Eksik konu varsa hazır sorular tohum olur, eksik konulara konu başına bir soru yazılır.
-    if (selection.questions.length && !selection.missingTopics.length) {
+    // 29 Kasım 2026 (canlı denetim): her konu kapsansa da set en az FINAL_CHECK_MIN soru olur; tek konulu hazırlık
+    // 1 soruyla bitiyordu. Eksik soru eksik konulara (yoksa bütün konulara) paylaştırılarak üretilir.
+    if (selection.questions.length && !selection.missingTopics.length && !selection.shortBy) {
       return {
         action: "serve",
         payload: { type: "quiz", practice: input.kind, reused: true, questions: selection.questions, uncoveredTopics: [] },
       };
     }
     if (selection.questions.length) {
+      const fillTopics = selection.missingTopics.length ? selection.missingTopics : selection.topics;
+      const missingTotal = Math.max(selection.missingTopics.length, selection.shortBy);
       return {
         action: "generate",
-        topics: selection.missingTopics,
+        topics: fillTopics,
         fill: {
           seed: selection.questions,
-          perTopic: 1,
+          perTopic: finalCheckPerTopic(missingTotal, fillTopics.length),
           previousStems: [...seenStems, ...selection.questions.map((question) => question.text)],
         },
       };
     }
-    if (pool.length) {
+    if (pool.length >= FINAL_CHECK_MIN) {
       return {
         action: "serve",
         payload: {
@@ -507,13 +517,21 @@ export async function buildLocalSessionPayload(
       topicLabels.map((label) => ({ label, confidence: confidenceFor(mastery, label) })),
       2,
     );
+    const fillTopics = selection.missingTopics.length
+      ? selection.missingTopics
+      : fallbackTopics.length
+        ? fallbackTopics
+        : topicLabels.slice(0, 2);
+    // Havuzun konusu tutmayan birkaç sorusu tohum olur; set yine en az FINAL_CHECK_MIN soruya üretimle tamamlanır
+    // (29 Kasım 2026: tek konulu hazırlıkta havuz boşken konu başına 1 soru = 1 soruluk son kontrol).
+    const seed = [...selection.questions, ...pool.slice(0, FINAL_CHECK_MIN - selection.questions.length)];
     return {
       action: "generate",
-      topics: selection.missingTopics.length ? selection.missingTopics : fallbackTopics.length ? fallbackTopics : topicLabels.slice(0, 2),
+      topics: fillTopics,
       fill: {
-        seed: selection.questions,
-        perTopic: selection.missingTopics.length ? 1 : 5,
-        previousStems: [...seenStems, ...selection.questions.map((question) => question.text)],
+        seed,
+        perTopic: finalCheckPerTopic(Math.max(fillTopics.length, FINAL_CHECK_MIN - seed.length), fillTopics.length),
+        previousStems: [...seenStems, ...seed.map((question) => question.text)],
       },
     };
   }

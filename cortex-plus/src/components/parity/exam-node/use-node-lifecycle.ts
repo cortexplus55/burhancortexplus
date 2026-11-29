@@ -971,7 +971,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         data.payload.type === "true_false"
           ? Object.keys(nextAnswers).filter((key) => /^\d+$/.test(key) && typeof nextAnswers[key] === "boolean")
           : lockedKeys(nextAnswers);
-      if (reveal.length) void revealCheckedAnswers(data.attemptId, reveal.map(Number));
+      if (reveal.length) {
+        const questions = data.payload.type === "quiz" ? (data.payload.questions as { text?: string }[] | undefined) : undefined;
+        void revealCheckedAnswers(data.attemptId, reveal.map(Number), { answers: nextAnswers, questions });
+      }
     }
     if (typeof data.cursorIndex === "number" || nextAnswers !== serverAnswers || cursorFromDraft) {
       setIndex((current) => Math.max(current, nextCursor));
@@ -1694,13 +1697,50 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     }
   }
 
-  async function revealCheckedAnswers(forAttempt: string, indexes: number[]) {
+  async function revealCheckedAnswers(
+    forAttempt: string,
+    indexes: number[],
+    opened: { answers: Record<string, unknown>; questions?: readonly { text?: string }[] } = { answers: {} },
+  ) {
+    let revealed: Record<string, Record<string, unknown>> = {};
     try {
       const data = await postAnswerCheck({ attemptId: forAttempt, revealIndexes: indexes.slice(0, 60) });
-      if (data.revealed && Object.keys(data.revealed).length) mergeAnswerKeys(data.revealed);
+      revealed = data.revealed ?? {};
+      if (Object.keys(revealed).length) mergeAnswerKeys(revealed);
     } catch {
       // Açıklamalar gelmezse soru yine çözülür; not sunucuda.
+      return;
     }
+    // 29 Kasım 2026 (canlı denetim, serbest tekrar): cevaplanıp "Kontrol et"e basılan soruda sayfa yenilenince tarayıcı
+    // taslağı kilidi getiriyor ama kontrol isteği sunucuya ulaşmadan kesildiği için sunucuda kilit yok; sunucu yalnız
+    // kendi kilitlediği sorunun anahtarını verdiğinden ekran "Kontrol ediliyor…" ile "Devam et" arasında kalıyordu.
+    // Taslaktaki aynı cevap sunucuda kilitlenir ve anahtar o an gelir; kilitlenemezse soru yeniden cevaplanabilir.
+    for (const index of indexes) {
+      const key = String(index);
+      if (revealed[key] !== undefined || attemptIdRef.current !== forAttempt) continue;
+      const answer = opened.answers[key];
+      if (answer === undefined || answer === null || answer === "" || (Array.isArray(answer) && !answer.length)) continue;
+      const questionText = opened.questions?.[index]?.text;
+      try {
+        const data = await postAnswerCheck({ questionIndex: index, answer, ...(questionText ? { questionText } : {}) });
+        const answerKey = data.question ?? data.item;
+        if (answerKey) mergeAnswerKeys({ [key]: answerKey });
+      } catch {
+        unlockQuestion(key);
+      }
+    }
+  }
+
+  /** Kilidi sunucuda tutmayan soru yeniden cevaplanabilir olur (anahtar beklenip ekran takılmasın). */
+  function unlockQuestion(key: string) {
+    if (!revealedRef.current.has(key) && answersRef.current[key] === undefined) return;
+    revealedRef.current.delete(key);
+    restoredLocksRef.current.delete(key);
+    const next = { ...answersRef.current };
+    delete next[key];
+    next[ANSWER_LOCK_KEY] = [...revealedRef.current];
+    answersRef.current = next;
+    setAnswers(next);
   }
 
   /** D/Y: önerme seçilince cevap sunucuda kilitlenir, doğrusu gelince kart açılır. */

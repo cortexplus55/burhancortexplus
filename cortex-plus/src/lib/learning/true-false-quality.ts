@@ -155,19 +155,132 @@ export function dedupeTrueFalse<T extends TrueFalseLike>(items: readonly T[]): T
 export const TF_CORRECTION_PREFIX = "✏️ Doğrusu:";
 
 /**
+ * Modelin kendi "Doğrusu" girişi, her biçimiyle: kalemli/kalemsiz (U+270F, FE0F'li ya da değil), kalın ya da eğik
+ * ("**Doğrusu:**"), "Doğrusu şu:", büyük harf. Yalnız cümle başında (metnin başı ya da noktadan sonra): cümlenin
+ * ortasındaki "… önermenin doğrusu: …" sözüne dokunulmaz.
+ */
+const CORRECTION_LEAD =
+  /(?<=^|[.!?…\n]\s{0,3})[*_\s]{0,4}(?:✏\uFE0F?[*_\s]{0,4})?doğrusu(?:\s+(?:şu|şudur|budur|şöyledir))?[*_\s]{0,3}[:：][*_\s]{0,3}/giu;
+
+/** Arka arkaya gelen aynı cümle bir kez kalır (eski kayıtta iki kez yazılmış doğru hâl). */
+function collapseRepeatedSentences(text: string): string {
+  const parts = text.split(/(?<=[.!?…])\s+/u).filter((part) => part.trim());
+  const kept: string[] = [];
+  for (const part of parts) {
+    const prev = kept[kept.length - 1];
+    if (prev && fold(prev).replace(/[.,]+$/g, "") === fold(part).replace(/[.,]+$/g, "")) continue;
+    kept.push(part.trim());
+  }
+  return kept.join(" ");
+}
+
+/**
  * Yanlış önermenin açıklaması "✏️ Doğrusu: …" ile başlar (biçim, yeni bilgi değil): doğru hâl yazarın
- * kendi `correctedStatement`'ıdır. Açıklama zaten öyle başlıyorsa dokunulmaz; doğru önermeye dokunulmaz.
+ * kendi `correctedStatement`'ıdır. Doğru önermeye dokunulmaz.
+ *
+ * 29 Kasım 2026 canlı denetim: öğrenci "✏️ Doğrusu: …" satırını iki kez gördü. Yazar istemi açıklamayı zaten bu
+ * girişle başlatıyor; model kalemi FE0F'siz, kalın ("**Doğrusu:**") ya da "Doğrusu şu:" diye yazınca giriş tanınmıyor,
+ * kod önüne bir tane daha koyuyordu. Şimdi modelin her "Doğrusu" girişi silinir, tek giriş kod tarafından yazılır;
+ * işlem idempotent (kaydedilmiş açıklama ekranda yeniden geçince değişmez) ve eski çift kayıtları da tekler.
  */
 export function trueFalseExplanation(item: TrueFalseLike): string {
   const explanation = (item.explanation ?? "").trim();
   if (item.correct) return explanation;
-  const bare = explanation.replace(/^✏️\s*/u, "");
-  if (/^doğrusu\s*:/iu.test(bare)) return `${TF_CORRECTION_PREFIX}${bare.replace(/^doğrusu\s*:/iu, "")}`;
+  const leads = [...explanation.matchAll(new RegExp(CORRECTION_LEAD.source, CORRECTION_LEAD.flags))];
+  const body = collapseRepeatedSentences(
+    explanation.replace(CORRECTION_LEAD, (_match, offset: number) => (offset ? " " : "")).replace(/\s+/g, " ").trim(),
+  );
+  // Açıklama zaten "Doğrusu" ile başlıyorsa doğru hâl yazarın kendi cümlesidir: ikinci kez eklenmez.
+  if (leads[0]?.index === 0) return body ? `${TF_CORRECTION_PREFIX} ${body}` : TF_CORRECTION_PREFIX;
   const corrected = (item.correctedStatement ?? "").trim();
-  if (!corrected) return explanation;
+  if (!corrected) return leads.length ? (body ? `${TF_CORRECTION_PREFIX} ${body}` : TF_CORRECTION_PREFIX) : explanation;
   const sentence = /[.!…]$/u.test(corrected) ? corrected : `${corrected}.`;
-  if (fold(explanation).startsWith(fold(corrected))) {
-    return `${TF_CORRECTION_PREFIX} ${explanation}`;
-  }
-  return explanation ? `${TF_CORRECTION_PREFIX} ${sentence} ${explanation}` : `${TF_CORRECTION_PREFIX} ${sentence}`;
+  const target = fold(corrected).replace(/[.,]+$/g, "");
+  if (fold(body).startsWith(target)) return `${TF_CORRECTION_PREFIX} ${body}`;
+  // Doğru hâl açıklamanın ortasında da yazılmışsa orada silinir, başa bir kez konur.
+  const rest = body
+    .split(/(?<=[.!?…])\s+/u)
+    .filter((part) => part.trim() && fold(part).replace(/[.,]+$/g, "") !== target)
+    .join(" ")
+    .trim();
+  return rest ? `${TF_CORRECTION_PREFIX} ${sentence} ${rest}` : `${TF_CORRECTION_PREFIX} ${sentence}`;
+}
+
+/** Ek düşmüş sözcük kökleri (ilk 5 harf), kesme işaretinden sonrası atılır; sayılar ve tek harfler kalır. */
+function orderStems(text: string): string[] {
+  return fold(text.replace(/['’]\p{L}+/gu, ""))
+    .split(" ")
+    .map((word) => word.replace(/[.,%]+$/g, ""))
+    .filter((word) => word && !NEUTRAL.has(word))
+    .map((word) => (/^\d/.test(word) ? word : word.slice(0, 5)));
+}
+
+/**
+ * Ucuz ters çevirme (29 Kasım 2026, canlı denetim): yanlış önerme doğru hâliyle AYNI sözcükleri taşıyor, yalnız iki
+ * sözcüğün yeri değişmiş ("A, B'yi oluşturur" ↔ "B, A'yı oluşturur"). Öğrenciye kavram değil sıra yoklatır.
+ */
+export function wordOrderSwap(item: TrueFalseLike): boolean {
+  if (item.correct || !item.correctedStatement) return false;
+  const a = orderStems(item.text);
+  const b = orderStems(item.correctedStatement);
+  if (a.length < 3 || a.length !== b.length) return false;
+  if (a.join(" ") === b.join(" ")) return false;
+  return [...a].sort().join(" ") === [...b].sort().join(" ");
+}
+
+/**
+ * Döngüsel açıklama (29 Kasım 2026): "Doğrusu" girişinden sonra kalan açıklama önermeyi ya da doğru hâlini yeniden
+ * söylüyor, "neden?" sorusuna cevap vermiyor. Ölçü: açıklamanın her cümlesinin köklerinin %80'i önerme ile doğru
+ * hâlde zaten var.
+ */
+/** Hüküm sözcükleri ("doğrudur", "yanlıştır", "bu yüzden", "önerme"): açıklamaya neden katmaz. */
+const VERDICT_STEMS = new Set(["dogru", "yanli", "onerm", "cunku", "yuzde", "bunda", "zaten"]);
+
+export function tautologicalExplanation(item: TrueFalseLike): boolean {
+  const said = fold(`${item.text} ${item.correctedStatement ?? ""}`);
+  const pool = new Set(said.split(" ").map((word) => word.replace(/[.,%]+$/g, "")).filter(Boolean).map((word) => word.slice(0, 5)));
+  const rest = (item.explanation ?? "").replace(CORRECTION_LEAD, " ").trim();
+  const corrected = fold(item.correctedStatement ?? "").replace(/[.,]+$/g, "");
+  const sentences = rest
+    .split(/(?<=[.!?…])\s+/u)
+    .map((part) => part.trim())
+    .filter((part) => part && (!corrected || fold(part).replace(/[.,]+$/g, "") !== corrected));
+  if (!sentences.length) return true;
+  return sentences.every((sentence) => {
+    const stems = [
+      ...new Set(
+        fold(sentence)
+          .split(" ")
+          .map((word) => word.replace(/[.,%]+$/g, ""))
+          .filter((word) => word.length > 1 && !NEUTRAL.has(word))
+          .map((word) => word.slice(0, 5))
+          .filter((stem) => !VERDICT_STEMS.has(stem)),
+      ),
+    ];
+    if (stems.length < 2) return true;
+    return stems.filter((stem) => pool.has(stem)).length / stems.length >= 0.8;
+  });
+}
+
+/** Aynı cümle kalıbı (tablonun satırlarını aynı kalıpla önermeye çevirmek): bir sette en çok bu kadar önerme. */
+export const TF_MAX_SAME_FRAME = 2;
+
+/**
+ * İki önerme aynı kalıpta mı: sayılar ve kısa birim/kısaltma sözcükleri (mg, dL, kPa …) atıldıktan sonra aynı
+ * uzunlukta (±1) ve yalnız bir sözcükte (özne) ayrışıyor. "X'in kandaki normal değeri 10 mg/dL'dir" / "Y'nin kandaki
+ * normal değeri 3,5 mEq/L'dir" aynı kalıp: tablonun satırları.
+ */
+export function sameStatementFrame(a: string, b: string): boolean {
+  const frame = (text: string) => orderStems(text).filter((word) => !/^\d/.test(word) && word.length > 3);
+  const left = frame(a);
+  const right = frame(b);
+  if (left.length < 3 || right.length < 3 || Math.abs(left.length - right.length) > 1) return false;
+  const length = Math.max(left.length, right.length);
+  let same = 0;
+  for (let i = 0; i < Math.min(left.length, right.length); i += 1) if (left[i] === right[i]) same += 1;
+  // Sondan hizala (Türkçe yüklem sonda): özne uzunluğu farkı başı kaydırmasın.
+  let tail = 0;
+  for (let i = 1; i <= Math.min(left.length, right.length); i += 1) if (left[left.length - i] === right[right.length - i]) tail += 1;
+  const shared = Math.max(same, tail);
+  return shared >= length - 1 && shared / length >= 0.6;
 }

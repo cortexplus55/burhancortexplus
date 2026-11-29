@@ -32,6 +32,14 @@ export const NEW_DECK_LABEL = "Yeni 8 Kart Üret (8 Kredi)";
 export const RESTUDY_STEP_LABEL = "Yeniden Çöz (Ücretsiz)";
 export const RESTUDY_NEXT_LABEL = "Sıradaki Adım (Ücretsiz)";
 
+/**
+ * Serbest tekrarın sonuç notu (29 Kasım 2026): tekrar başarıyı yalnız yükseltir. Kod bunu yapar (`node/complete.ts`
+ * `restudy`): kanıta yalnız doğru cevaplar yazılır, adım ve deneme puanı en yüksek bitişten okunur (`best-attempt.ts`).
+ */
+export const RESTUDY_RESULT_NOTE =
+  "Bu tekrar başarını yalnız yükseltebilir: doğru cevapların konu hâkimiyetine eklenir, yanlışların hâkimiyetini ve " +
+  "adımın puanını düşürmez; yanlışların Yanlışlar Defteri'ne ve tekrar listene düşer.";
+
 /** Açık "inceleme / tekrar" bayrağı olmadan da kayıttan açılır mı (sunucu güvencesi). */
 export function reopensSavedByDefault(input: {
   kind: string;

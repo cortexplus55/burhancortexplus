@@ -1199,7 +1199,61 @@ export type CompletedSessionRef = {
   calendarDate: string;
   /** When set, only a session of this kind counts as the same work. */
   kind?: PlanNodeKind;
+  /**
+   * Bitmiş düğümün kendi kimliği (`nodeSessionIdentity`): konu + rol + tür + ders parçası (+ test varyantı, tarihli
+   * adımın günü). Sıra kaysa da (uyarlamalı ekleme, öğrencinin eklediği adım) aynı oturumu tanır (29 Kasım 2026).
+   */
+  identity?: string | null;
 };
+
+/**
+ * Oturumun iş kimliği: bitirilen iş yeniden kurulumda bununla tanınır. Konu + rol + tür + ders parçası; konunun
+ * ikinci/üçüncü testi varyantıyla ayrılır; tarihe bağlı adım (uzun aralıklı tekrar, ara kontrol) kendi günüyle.
+ */
+export function sessionIdentityKey(s: {
+  topicId: string;
+  role: string;
+  kind: string;
+  lessonPart?: number | null;
+  practiceVariant?: number | null;
+  longReview?: number | null;
+  checkpoint?: string | null;
+  checkpointDate?: string | null;
+  calendarDate: string;
+}): string {
+  const variant = s.role === "practice" && s.kind === "quiz" ? `:v${Math.max(0, s.practiceVariant ?? 0)}` : "";
+  const base = `${s.topicId}:${s.role}:${s.kind}:${s.lessonPart ?? 0}${variant}`;
+  if (s.longReview != null) return `${base}:long:${s.calendarDate}`;
+  if (s.checkpoint) return `${base}:check:${s.checkpointDate ?? s.calendarDate}`;
+  return base;
+}
+
+/**
+ * Bitmiş düğümün iş kimliği (`session_meta`'dan). Takvimden gelmeyen düğüm (uyarlamalı odaklı pratik, öğrencinin
+ * eklediği etkinlik) ya da konusu/rolü yazılmamış eski düğüm kimlik taşımaz: null (sıra eşleşmesine düşer).
+ */
+export function nodeSessionIdentity(kind: string, meta: unknown): string | null {
+  if (!meta || typeof meta !== "object") return null;
+  const m = meta as Record<string, unknown>;
+  if (m.adaptive != null || m.studentPicked === true) return null;
+  const topicId = typeof m.topicId === "string" ? m.topicId.trim() : "";
+  const role = typeof m.role === "string" ? m.role.trim() : "";
+  const calendarDate = typeof m.calendarDate === "string" ? m.calendarDate.trim() : "";
+  if (!topicId || !role || !calendarDate) return null;
+  const checkpoint = typeof m.checkpoint === "string" ? m.checkpoint : null;
+  return sessionIdentityKey({
+    topicId,
+    role,
+    kind,
+    lessonPart: typeof m.lessonPart === "number" ? m.lessonPart : null,
+    practiceVariant: typeof m.practiceVariant === "number" ? m.practiceVariant : null,
+    longReview: typeof m.longReview === "number" ? m.longReview : null,
+    checkpoint,
+    // Ara kontrolün düğümü kontrolün gününde durur; oturumun `checkpointDate`'i de odur.
+    checkpointDate: checkpoint ? calendarDate : null,
+    calendarDate,
+  });
+}
 
 /**
  * Missed days: keep completed sessions; redistribute remaining onto future study days.
@@ -1229,8 +1283,15 @@ export function redistributeRemainingSchedule(input: {
     kurulum her zaman bir deneme koyduğundan yola ikinci "Yazılı deneme" giriyordu.
   */
   const mockDone = input.completed.some((c) => c.kind === "written_exam");
+  // 29 Kasım 2026 canlı denetim: notlanan deneme takvimi zorla yeniden kuruyor; uyarlamalı ekleme sırayı kaydırdığı için
+  // bitmiş ders/test/D-Y adımları sıra eşleşmesini tutturamıyor, "kalan iş" sayılıp YENİ adım olarak geri geliyordu
+  // (konu hâkimiyeti 98 → 69). Bitmiş düğüm kendi kimliğiyle de tanınır.
+  const completedIdentities = new Set(
+    input.completed.map((c) => c.identity).filter((key): key is string => typeof key === "string" && key.length > 0),
+  );
   const sessionDone = (session: ScheduleSession) =>
     (mockDone && session.role === "mock") ||
+    completedIdentities.has(sessionIdentityKey(session)) ||
     completedKeys.has(
       `${session.calendarDate}:${session.sortOrder}:${session.kind}`,
     ) ||
@@ -1277,13 +1338,9 @@ export function redistributeRemainingSchedule(input: {
   // Tarihe bağlı adım (uzun aralıklı tekrar, ara kontrol) kendi günüyle anahtarlanır (30 Ekim 2026): dersin
   // ertesi günkü tekrarı bitti diye konunun 45 gün sonraki tekrarı, ilk aylık kontrol bitti diye
   // sonrakiler düşmesin.
-  const doneKey = (s: ScheduleSession) => {
-    const base = `${s.topicId}:${s.role}:${s.kind}:${s.lessonPart ?? 0}`;
-    if (s.longReview != null) return `${base}:long:${s.calendarDate}`;
-    if (s.checkpoint) return `${base}:check:${s.checkpointDate ?? s.calendarDate}`;
-    return base;
-  };
-  const doneTopicRoles = new Set(keptCompleted.map(doneKey));
+  // Konunun ikinci/üçüncü testi varyantıyla ayrı iş: birinci test bitti diye ikincisi plandan düşmez.
+  const doneKey = sessionIdentityKey;
+  const doneTopicRoles = new Set([...keptCompleted.map(doneKey), ...completedIdentities]);
   const merged = [
     ...keptCompleted,
     ...rebuilt.sessions

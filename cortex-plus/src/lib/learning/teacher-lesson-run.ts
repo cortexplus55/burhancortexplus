@@ -15,6 +15,7 @@ import { LESSON_V3_FORMAT, screenConcept, type LessonScreen, type LessonV3 } fro
 import { LessonStreamReader } from "@/lib/learning/lesson-stream";
 import { runLessonSanity } from "@/lib/learning/lesson-sanity";
 import { guardLessonForCorrection, guardScreensForCorrection } from "@/lib/learning/lesson-correction-guard";
+import { restoreSourceExpressionsDeep } from "@/lib/learning/source-expression-guard";
 import { levelFromCalibrationBlock, type PedagogicalLevel } from "@/lib/learning/pedagogical-profile";
 import {
   DIAGRAM_COMPLETION_SYSTEM,
@@ -433,9 +434,13 @@ export async function teacherLessonPipeline(
       onPublish: (item) =>
         rawPublish({
           ...item,
-          lesson: guardLessonForCorrection(item.lesson, mode === "topic" ? null : lessonCorrectionNow(input), {
-            keepScreens: true,
-          }).lesson,
+          // Kaynaktaki cebirsel ifade "N%" diye bozulduysa kaynağın yazımı geri konur (29 Kasım 2026).
+          lesson: restoreSourceExpressionsDeep(
+            guardLessonForCorrection(item.lesson, mode === "topic" ? null : lessonCorrectionNow(input), {
+              keepScreens: true,
+            }).lesson,
+            sanitySource(input),
+          ),
         }),
     };
   }
@@ -833,6 +838,7 @@ export async function teacherLessonPipeline(
       visualArchetype: scene?.verdict === "added" ? scene.archetype : domain.visualArchetype,
     };
     // Kapanış alanları ve sonradan eklenen ekranlar da (onarım, kapsam, şema) aynı bekçiden geçer.
+    delivered = restoreSourceExpressionsDeep(delivered, sanitySource(input));
     if (mode !== "topic") {
       const closing = guardLessonForCorrection(delivered, lessonCorrectionNow(input));
       if (closing.dropped) {

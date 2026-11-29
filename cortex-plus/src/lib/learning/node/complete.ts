@@ -123,6 +123,10 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     // konu seçtiyse (sözlü konu seçici, `?konu=`) içerik o konunun adını taşır. Önerilen pratik, yol uyarlaması, tekrar
     // ve Yanlışlar Defteri de o konuya gider; kayıt açılan düğümde kalır. Birden çok konuyu kapsayan içerikte konu yok.
     const spansTopics = contentSpansTopics(shownPayload);
+    // Serbest tekrar (29 Kasım 2026, canlı denetim): kayıtlı içeriğin yeniden çözümü (`reviewed`) başarıyı yalnız
+    // yükseltebilir. Yol değişmez, yeni yanılgı açılmaz, kanıta yalnız doğru cevaplar yazılır; yanlışlar Yanlışlar
+    // Defteri'ne ve günü gelen tekrara yine düşer.
+    const restudy = (attempt.payload as { reviewed?: unknown } | null)?.reviewed === true;
     const topicIndex = await loadPrepTopicIndex(service, prepId);
     const tested = spansTopics ? null : testedTopicRow(topicIndex, shownPayload, topic);
     const doneTopicLabel = spansTopics ? null : (tested?.label ?? contentTestedTopic(shownPayload) ?? topicLabel);
@@ -195,7 +199,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     // konunun kalan ek testleri kalkar. RPC'den önce: eklenen düğümü RPC sıradaki olarak açar.
     // Birden çok konuyu kapsayan içerik (sözlü "Tüm sınav" / çoklu seçim) tek konunun yolunu değiştirmez.
     const pathChange =
-      attempt.status !== "completed" && !spansTopics
+      attempt.status !== "completed" && !spansTopics && !restudy
         ? await adaptPathAfterResult(service, {
             prepId,
             node: {
@@ -279,7 +283,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
         topicLabel,
         language: prepLanguage(prep.learning_preferences),
       }).filter((draft) => draft.sourceKind === "oral");
-      if (drafts.length) {
+      if (drafts.length && !restudy) {
         await rememberMisconceptions(
           service,
           drafts.map((d) => ({
@@ -345,7 +349,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
         topicLabel: doneTopicLabel ?? topicLabel,
         language: prepLanguage(prep.learning_preferences),
       });
-      const fresh = await unseenLessonReviews(service, userId, prepId, drafts);
+      const fresh = restudy ? [] : await unseenLessonReviews(service, userId, prepId, drafts);
       if (fresh.length) {
         await rememberMisconceptions(
           service,
@@ -404,6 +408,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
           targetScore:
             typeof prep.target_score === "number" ? prep.target_score : null,
           skipKinds: await skipKinds(),
+          restudy,
         });
         learningTracking = tracked.tracking;
         topicGain = tracked.topicGain;
@@ -447,7 +452,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
 
     // Havuz konu testi (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na (item_responses + outcome_mastery).
     if (attempt.status !== "completed") {
-      const poolAnswers = poolQuizAnswers(shownPayload, mergedAnswers);
+      const poolAnswers = poolQuizAnswers(shownPayload, mergedAnswers).filter((answer) => !restudy || answer.correct);
       if (poolAnswers.length) {
         await recordPoolAnswers(service, {
           userId,
@@ -457,7 +462,9 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
         }).catch(onNodeFailure("node_complete_pool_answers_failed", { nodeId }, 0));
       }
       // Havuz dışı konu testi soruları: konu → resmî ünite → kazanım; yalnız outcome_mastery (karantina tablosu değil).
-      const ownAnswers = spansTopics ? [] : nonPoolQuizAnswers(shownPayload, mergedAnswers);
+      const ownAnswers = spansTopics
+        ? []
+        : nonPoolQuizAnswers(shownPayload, mergedAnswers).filter((answer) => !restudy || answer.correct);
       if (ownAnswers.length) {
         await recordAnswerEvidence(service, {
           userId,

@@ -85,6 +85,14 @@ const SCOPE_META_SENTENCE =
   // "işlen-" ve geniş zaman (-maz) yok: geniş zamanlı olumsuz kural cümlesi ("… bu bölümde … -maz") içerik kuralıdır, meta değil.
   /[^.!?\n]*(?:^|[^\p{L}])(?:bu|şu)\s+(?:anlatım|ders|bölüm|podcast|kısım|ünite|oturum)\p{L}*[^.!?\n]*?(?:ele\s+alın|değinil|anlatıl|yer\s+veril)(?:mıyor|miyor|mayacak|meyecek|mamış|memiş)\p{L}*[^.!?\n]*[.!?]?/giu;
 
+/**
+ * Kaynağın neyi belirtmediğini söyleyen iç yorum (29 Kasım 2026, canlı denetim: "kaynakta bunun için ayrı bir anlam
+ * belirtilmemiştir"). Öğrenciye bilgi vermez, yazımın iç notudur. Özne yalnız üçüncü kişili "kaynakta / kaynak metinde /
+ * metinde": sohbetin öğrenciye dönük "belgende / notunda geçmiyor" etiketi bilgidir, ona dokunulmaz.
+ */
+const SOURCE_ABSENCE_SENTENCE =
+  /[^.!?\n]*(?:^|[^\p{L}])(?:kaynakta|kaynak\s+metinde|metinde)\s[^.!?\n]*?(?:belirtil|tanımlan|açıklan|veril|yer\s+al|bulun|söz\s+edil|bahsedil)(?:m[ae](?:mış|miş|makta|mekte|z|dığı|diği)|m[ıiuü]yor)\p{L}*[^.!?\n]*[.!?]?/giu;
+
 const SOURCE_EXERCISE_REF = [
   /\s*\((?:Alıştırma|Problem|Egzersiz|Örnek)\s+\d+(?:[.,]\d+)*\)/giu,
   /^[ \t]*(?:Alıştırma|Problem|Egzersiz)\s+\d+(?:\.\d+)*\s*[:.)–-]\s*/gimu,
@@ -118,7 +126,7 @@ export function studentOutputText(text: string): string {
   out = out.replace(/^\s*kaynakta[:,]\s*/giu, "");
   out = out.replace(SPEAKER_PREFIX, "");
   out = out.replace(FABRICATED_MEMORY, " ");
-  out = out.replace(COLOR_KEY_SENTENCE, " ").replace(SCOPE_META_SENTENCE, " ");
+  out = out.replace(COLOR_KEY_SENTENCE, " ").replace(SCOPE_META_SENTENCE, " ").replace(SOURCE_ABSENCE_SENTENCE, " ");
   for (const pattern of SOURCE_EXERCISE_REF) out = out.replace(pattern, "");
   for (const pattern of INTERNAL_LABELS) out = out.replace(pattern, "");
   if (needsInternalFilter(out)) out = out.replace(INTERNAL_TAG, " ").replace(META_SENTENCE, " ");

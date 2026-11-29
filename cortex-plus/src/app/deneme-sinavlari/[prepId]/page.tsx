@@ -82,6 +82,7 @@ import { campOffer } from "@/lib/camp/offer";
 import { CampCard } from "@/components/camp/camp-card";
 import { InstallAppCard } from "@/components/pwa/install-app-card";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { bestAttemptPct } from "@/lib/learning/best-attempt";
 
 export const metadata = { title: "Sınav hazırlığı" };
 export const dynamic = "force-dynamic";
@@ -388,9 +389,13 @@ export default async function ExamPrepDetailPage({
 
   // Etkin konunun adı konu listesinden (ayrı okuma yok); listede yoksa (eski kayıt) bir kez okunur.
   const listedActiveTopic = activeTopicId ? prepTopics.find((topic) => topic.id === activeTopicId) : undefined;
-  // Deneme puanı ilerleme kayıtlarından: adımın en son tamamlanan kaydı (kayıtlar yeniden eskiye sıralı).
+  // Deneme puanı ilerleme kayıtlarından: adımın en yüksek bitişi (29 Kasım 2026: serbest tekrarın düşük puanı
+  // deneme puanını düşürmez, `bestAttemptPct`).
   const mockNode = trackingV2 ? nodes.find((n) => n.kind === "written_exam" && n.status === "done") : undefined;
-  const listedMockAttempt = mockNode ? (attemptRows ?? []).find((row) => row.node_id === mockNode.id) : undefined;
+  const listedMockRows = mockNode ? (attemptRows ?? []).filter((row) => row.node_id === mockNode.id) : [];
+  const listedMockPct = bestAttemptPct(listedMockRows);
+  const listedMockAttempt =
+    mockNode && listedMockPct != null ? { score: listedMockPct, total: 100 } : undefined;
 
   // Dalga 3: yazımlar ve (gerekirse) yedek okumalar aynı anda.
   const [, , activeTopicRead, mockAttempt] = await Promise.all([
@@ -533,13 +538,17 @@ export default async function ExamPrepDetailPage({
     const at = new Date(row.created_at);
     if (!Number.isNaN(at.getTime())) nodeDoneOn[id] = istanbulDay(at);
   }
-  const nodeScores: Record<string, number> = {};
+  // Serbest tekrar adımın yüzdesini düşürmez (29 Kasım 2026): adımın en yüksek bitişi yazılır (`bestAttemptPct`).
+  const attemptsByNode = new Map<string, { score?: unknown; total?: unknown }[]>();
   for (const row of attemptRows ?? []) {
     const id = typeof row.node_id === "string" ? row.node_id : null;
-    if (!id || id in nodeScores) continue;
-    if (typeof row.score === "number" && typeof row.total === "number" && row.total > 1) {
-      nodeScores[id] = Math.round((row.score / row.total) * 100);
-    }
+    if (!id) continue;
+    attemptsByNode.set(id, [...(attemptsByNode.get(id) ?? []), row]);
+  }
+  const nodeScores: Record<string, number> = {};
+  for (const [id, rows] of attemptsByNode) {
+    const best = bestAttemptPct(rows, 2);
+    if (best != null) nodeScores[id] = best;
   }
   const topicLabels = prepTopics.map((topic) => topic.label);
   // Konunun yüzdesi, durumu ve "N çözüldü" kanıttan ve tek eşleştiriciyle (30 Ekim 2026, `masteryByPlannedTopic`):

@@ -249,10 +249,12 @@ describe("P0 · konunun erişilebilir adımları", () => {
       { kind: "readiness", status: "locked", sessionMeta: meta },
       { kind: "spaced", status: "locked", sessionMeta: { ...meta, longReview: 21 } },
       { kind: "focused", status: "locked", sessionMeta: { ...meta, checkpoint: "2026-12-10" } },
-      // Uyarlamalı odaklı pratik konunun kendi adımıdır.
+      // Uyarlamalı odaklı pratik konunun kendi adımıdır ama bitmeden sayılmaz (29 Kasım 2026 canlı denetim: sonradan
+      // eklenen telafi adımı yüzdeyi düşürmez; `deneme-sonrasi-hakimiyet.test.ts`).
       { kind: "focused", status: "locked", sessionMeta: { ...meta, adaptive: "low" } },
+      { kind: "focused", status: "done", sessionMeta: { ...meta, adaptive: "low" } },
     ];
-    expect(topicStepCounts(nodes, [{ id: "t-1", label: "Konu A" }])).toEqual({ "konu a": { done: 2, total: 9 } });
+    expect(topicStepCounts(nodes, [{ id: "t-1", label: "Konu A" }])).toEqual({ "konu a": { done: 3, total: 9 } });
   });
 
   it("ücretsiz hesapta açılamayan Plus adımı (bitmemişse) erişilebilir adım sayılmaz; bitmişse sayılır", () => {

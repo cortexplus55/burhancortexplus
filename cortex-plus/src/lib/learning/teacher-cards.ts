@@ -33,6 +33,16 @@ export const CARD_META_RULE =
   "dönemi ya da kodu kart yapılmaz. Her kart konunun bir kavramını, kuralını ya da hesabını yoklar.";
 
 /**
+ * Sayısal ya da kurallı kartın arka yüzü çıplak sonuç değildir (29 Kasım 2026, canlı denetim: arka yüzlerde
+ * yalnız "25" gibi sonuçlar vardı). Yazar ve denetçi aynı metni okur.
+ */
+export const CARD_REASON_RULE =
+  "NEDENİYLE: Sayısal ya da kurallı bir kartın arka yüzü yalnız çıplak sonucu yazmaz; sonucun yanına 1 satırlık " +
+  "formülü ya da kuralın nedenini, kaynakta varsa kritik istisnasını ekler (toplam 1-2 cümle). Bilgi yine yalnız " +
+  "kaynaktan gelir; kaynakta nedeni olmayan sonuca neden uydurulmaz. Kaynakta neyin belirtilmediğini söyleyen cümle " +
+  "('kaynakta … belirtilmemiştir') yazılmaz; kaynakta bilgisi olmayan kart yazılmaz.";
+
+/**
  * Öğretmen kart motoru (2 Ekim 2026, ürün sahibinin kararı: tüm içerik yeni
  * motora). Kart: ön yüz öğrenciyi HATIRLAMAYA zorlayan bir ipucu, arka yüz
  * kısa ve kesin cevap. Taslak → her kartı belgeyle eşleyen model denetimi →
@@ -91,6 +101,7 @@ function system(mode: TeacherLessonMode, focus: TeacherCardsInput["focus"]): str
     "- Arka yüz kısa ve kesin: 1-2 cümle; ayırt ettiren noktayı söyler. Tek kart tek bilgi.\n" +
     `- ${CARD_DISTINCT_RULE}\n` +
     `- ${CARD_META_RULE}\n` +
+    `- ${CARD_REASON_RULE}\n` +
     "- Ön yüzün tek doğru cevabı olsun; birden fazla terim akla geliyorsa ipucunu daralt.\n" +
     "- difficulty: zor kartlar listenin başında.\n" +
     (focus === "spaced" ? "- ARALIKLI TEKRAR: konunun çekirdek tanımları ve formülleri önce gelsin.\n" : "") +
@@ -139,7 +150,8 @@ export function cardsVerifySystem(mode: TeacherLessonMode = "document"): string 
     "E) Bozuk, anlamsız ya da yarım Türkçe cümle.\n" +
     `F) Destedeki başka bir kartla aynı bilgi. Yazarın kuralı (aynen): ${CARD_DISTINCT_RULE} Sonraki kartı yaz.\n` +
     `G) Konunun bilgisi yerine sınavın ya da dersin üst bilgisini soran kart. Yazarın kuralı (aynen): ${CARD_META_RULE}\n` +
-    "A-G 'high'. Şunlar 'low': kolay kart.\n" +
+    `H) Sayısal ya da kurallı kartın arka yüzü yalnız çıplak sonuç; kaynaktaki formülü ya da nedeni yok. Yazarın kuralı (aynen): ${CARD_REASON_RULE}\n` +
+    "A-H 'high'. Şunlar 'low': kolay kart.\n" +
     'JSON döndür: {"issues":[{"item":0,"severity":"high","problem":"…","fix":"…"}]} — item, 0\'dan başlayan kart ' +
     "sırasıdır. Sorun yoksa issues boş dizi."
   );

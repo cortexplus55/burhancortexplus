@@ -18,7 +18,14 @@ import { LevelSuggestCard } from "@/components/parity/level-suggest-card";
 import { InstallAppCard } from "@/components/pwa/install-app-card";
 import { repeatedCardsLine } from "@/lib/learning/flashcard-round";
 import { replayLabel } from "@/lib/learning/feedback-copy";
-import { CARD_DECK_KINDS, FREE_RESTUDY_KINDS, NEW_DECK_LABEL, RESTUDY_NEXT_LABEL, RESTUDY_STEP_LABEL } from "@/lib/learning/free-restudy";
+import {
+  CARD_DECK_KINDS,
+  FREE_RESTUDY_KINDS,
+  NEW_DECK_LABEL,
+  RESTUDY_NEXT_LABEL,
+  RESTUDY_RESULT_NOTE,
+  RESTUDY_STEP_LABEL,
+} from "@/lib/learning/free-restudy";
 import Link from "next/link";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
@@ -147,10 +154,10 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                 : `${score.retried} soru ilk denemede yanlıştı. Tekrarlar ayrı durur ve bu sayıya eklenmez.`}
             </p>
           ) : null}
-          {unscored ? null : (
-            <p className="text-sm text-[var(--cp-muted)]">
-              Bu oturum skoru tamamlamadan ve hazırlık tahmininden ayrıdır.
-            </p>
+          {/* 29 Kasım 2026 (canlı denetim): eski cümle her sonuçta görünüyor ve doğru değildi (tekrarın yanlışı hâkimiyeti
+              düşürüyordu). Artık yalnız serbest tekrarda ve kodun gerçekten yaptığını söyler. */}
+          {unscored || (payload as { reviewed?: unknown }).reviewed !== true ? null : (
+            <p className="text-sm text-[var(--cp-muted)]">{RESTUDY_RESULT_NOTE}</p>
           )}
           {oralGrade?.items?.some((item) => !item.correct && item.gap) ? (
             <ul className="mt-2 space-y-1 text-sm">

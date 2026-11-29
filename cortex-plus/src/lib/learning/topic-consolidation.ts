@@ -23,6 +23,8 @@ export type ConsolidationDocument = {
   usablePages: readonly number[];
   /** Öğretilebilir sayfanın karakteri; verilmeyen sayfa ölçülmemiş sayılır (sayfa sayısıyla tartılır). */
   pageChars?: Readonly<Record<number, number>>;
+  /** Sayfa metni (açık ana bölümleri bulmak için, `topic-sections.ts`); yalnız başlık taşıyan slayt dahil. */
+  pageTexts?: Readonly<Record<number, string>>;
 };
 
 export type ConsolidationTopic = {
@@ -32,6 +34,11 @@ export type ConsolidationTopic = {
   nodeId: string | null;
   pages: readonly number[];
   examWeight?: "high" | "medium" | "low";
+  /**
+   * Belgenin açık ana bölümü (`topic-sections.ts`, `<belge>:<sıra>`). En az üç bölüm varsa her bölüm ayrı ünite kalır:
+   * bölümleri aşan model ünitesi bölünür, ayrı bölümler birleşmez, bant bölüm sayısına genişler. Yoksa null.
+   */
+  section?: string | null;
 };
 
 /** Modelin ünitesi; `topics` girdi konularının sırası (kurs sırası). Hiçbir üniteye girmeyen konu kendi ünitesidir. */
@@ -80,6 +87,8 @@ export type UnitCountBand = { min: number; max: number };
 
 /** Ana ünite sayısının sert tavanı. */
 export const MAX_MAIN_UNITS = 15;
+/** Belgede en az bu kadar açık ana bölüm varsa her biri ayrı ünitedir (`NUMBERED_SIBLING_MIN_RUN` ile aynı). */
+export const SECTION_UNIT_MIN = 3;
 /** Tek sayfalık ve bu kadar karakterden kısa ünite/konu kendi başına ders olmaz, en yakın üniteye katılır. */
 export const MICRO_UNIT_CHARS = 600;
 /** Bir dersin en çok öğretilebilir sayfası; daha büyük ünite alt başlık gruplarına göre ardışık derslere bölünür. */
@@ -205,7 +214,16 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
   const docs = new Map(input.documents.map((doc) => [doc.documentId, doc]));
   const usable = new Map(input.documents.map((doc) => [doc.documentId, new Set(doc.usablePages)]));
   const effective = input.effectivePageCount ?? effectivePageCount(input.documents);
-  const band = unitCountBand(effective);
+  // Açık ana bölümler (29 Kasım 2026): en az üç ve tavana sığıyorsa her biri ayrı ünitedir.
+  const sectionKeys = new Set(
+    input.topics.map((topic) => topic.section).filter((key): key is string => typeof key === "string" && key.length > 0),
+  );
+  const sectionMode = sectionKeys.size >= SECTION_UNIT_MIN && sectionKeys.size <= MAX_MAIN_UNITS;
+  const baseBand = unitCountBand(effective);
+  const band: UnitCountBand = sectionMode
+    ? { min: Math.max(baseBand.min, sectionKeys.size), max: Math.max(baseBand.max, sectionKeys.size) }
+    : baseBand;
+  const sectionOf = (index: number): string | null => (sectionMode ? input.topics[index]?.section ?? null : null);
 
   const usableOf = (index: number): { documentId: string; page: number }[] => {
     const topic = input.topics[index]!;
@@ -247,6 +265,37 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
   });
   work.sort((a, b) => a.position - b.position);
 
+  // 2b) Bölümleri aşan model ünitesi bölüm bölüm ayrılır (kurs sırası korunur; bölümsüz konu önündeki parçada kalır).
+  // Parçanın adı ilk konusunun adıdır: ad yine modelin, kod ad yazmaz.
+  if (sectionMode) {
+    work = work.flatMap((unit) => {
+      const keys = new Set(unit.items.flatMap((item) => (item.topic == null ? [] : [sectionOf(item.topic)])).filter(Boolean));
+      if (keys.size < 2) return [unit];
+      const pieces: Item[][] = [];
+      let current: string | null = null;
+      for (const item of unit.items) {
+        const key = item.topic == null ? null : sectionOf(item.topic);
+        if (!pieces.length || (key != null && current != null && key !== current)) pieces.push([]);
+        if (key != null) current = key;
+        pieces[pieces.length - 1]!.push(item);
+      }
+      return pieces.map((items) => {
+        const first = items.find((item) => item.topic != null)!;
+        return {
+          title: first.title,
+          items,
+          examWeight: items.reduce<Work["examWeight"]>(
+            (max, item) => (item.topic == null ? max : heavier(max, input.topics[item.topic]!.examWeight ?? "medium")),
+            "medium",
+          ),
+          stage: unit.stage,
+          position: first.topic!,
+        };
+      });
+    });
+    work.sort((a, b) => a.position - b.position);
+  }
+
   const memberIndexes = (unit: Work) => unit.items.flatMap((item) => (item.topic == null ? [] : [item.topic]));
   const measure = (unit: Work) => {
     const seen = new Set<string>();
@@ -268,6 +317,14 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
   const micro = (unit: Work) => {
     const measured = measure(unit);
     return measured.pages <= 1 && measured.chars < MICRO_UNIT_CHARS;
+  };
+  const sectionsOf = (unit: Work) =>
+    new Set(memberIndexes(unit).map(sectionOf).filter((key): key is string => key != null));
+  /** İki ünite belgenin ayrı açık bölümleri: birleşmez. */
+  const separateSections = (a: Work, b: Work) => {
+    const left = sectionsOf(a);
+    const right = sectionsOf(b);
+    return left.size > 0 && right.size > 0 && ![...left].some((key) => right.has(key));
   };
   const docsOf = (unit: Work) => new Set(memberIndexes(unit).map((index) => input.topics[index]!.documentId));
   const pagesIn = (unit: Work, documentId: string) =>
@@ -323,7 +380,7 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
     changed = false;
     outer: for (let i = 0; i < work.length; i += 1) {
       for (let j = i + 1; j < work.length; j += 1) {
-        if (!sameTheme(work[i]!, work[j]!)) continue;
+        if (separateSections(work[i]!, work[j]!) || !sameTheme(work[i]!, work[j]!)) continue;
         replacePair(i, j, merge(work[i]!, work[j]!));
         changed = true;
         break outer;
@@ -338,7 +395,7 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
       const key = partParentKey(work[i]!.title);
       if (!key) continue;
       for (let j = i + 1; j < work.length; j += 1) {
-        if (partParentKey(work[j]!.title) !== key) continue;
+        if (partParentKey(work[j]!.title) !== key || separateSections(work[i]!, work[j]!)) continue;
         replacePair(i, j, merge(work[i]!, work[j]!));
         changed = true;
         break outer;
@@ -350,7 +407,7 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
   const nearest = (index: number): number | null => {
     let best: { index: number; score: number } | null = null;
     for (let other = 0; other < work.length; other += 1) {
-      if (other === index) continue;
+      if (other === index || separateSections(work[index]!, work[other]!)) continue;
       const score =
         related(work[index]!, work[other]!) * 2 +
         (Math.abs(other - index) === 1 ? 0.3 : 0) +
@@ -364,10 +421,18 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
   // 5) Mikro ünite: tek kısa sayfa / slayt (< 600 karakter) kendi başına ders olmaz.
   for (let changed = true; changed && work.length > 1; ) {
     changed = false;
-    const index = work.findIndex(micro);
-    if (index < 0) break;
-    const target = nearest(index);
-    if (target == null) break;
+    // Katılabileceği ünitesi olan ilk mikro ünite (ayrı açık bölümler birbirine katılmaz).
+    let index = -1;
+    let target: number | null = null;
+    for (let at = 0; at < work.length; at += 1) {
+      if (!micro(work[at]!)) continue;
+      const near = nearest(at);
+      if (near == null) continue;
+      index = at;
+      target = near;
+      break;
+    }
+    if (index < 0 || target == null) break;
     replacePair(Math.min(index, target), Math.max(index, target), merge(work[target]!, work[index]!));
     changed = true;
   }
@@ -381,6 +446,7 @@ export function consolidateFragmentedTopics(input: ConsolidationInput): Consolid
       for (let j = i + 1; j < work.length; j += 1) {
         const a = work[i]!;
         const b = work[j]!;
+        if (separateSections(a, b)) continue;
         const cost =
           (size(a) + size(b)) / average -
           1.5 * related(a, b) -

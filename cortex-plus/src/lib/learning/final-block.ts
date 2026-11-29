@@ -33,16 +33,31 @@ export function inFinalSection(
 export const FINAL_CHECK_LIMIT = 12;
 
 /**
- * Son kontrol: konu başına bir soru, en çok 12. Konular zayıftan güçlüye sıralı gelir; 12'den fazlaysa ilk 12
- * konu birer hak alır. Öğrencinin daha önce cevapladığı kökle aynı bilgiyi soran madde alınmaz; havuzda
- * görülmemiş soru kalmadıysa konu `missingTopics`e düşer ve anında üretilir.
+ * Son kontrolün en az soru sayısı (29 Kasım 2026, canlı denetim: tek konulu hazırlıkta "Son Kontrol" 1 soruyla
+ * bitiyordu; konu başına bir soru kuralı konu sayısı kadar soru veriyordu). Konu azsa zayıftan güçlüye sırayla konular
+ * ikinci, üçüncü soruyu alır; havuz yetmezse eksik kadar üretilir.
+ */
+export const FINAL_CHECK_MIN = 5;
+
+/** Son kontrol için konu başına üretilecek soru: eksik toplamı konulara paylaştırır (en az 1). */
+export function finalCheckPerTopic(missingTotal: number, topicCount: number): number {
+  if (topicCount <= 0) return 1;
+  return Math.max(1, Math.ceil(Math.max(0, missingTotal) / topicCount));
+}
+
+/**
+ * Son kontrol: önce konu başına bir soru, en çok 12. Konular zayıftan güçlüye sıralı gelir; 12'den fazlaysa ilk 12
+ * konu birer hak alır. Toplam `FINAL_CHECK_MIN`'in altındaysa konular sırayla ikinci, üçüncü … soruyu alır (karma
+ * set). Öğrencinin daha önce cevapladığı kökle aynı bilgiyi soran madde alınmaz; havuzda görülmemiş soru kalmadıysa
+ * konu `missingTopics`e düşer ve anında üretilir; `shortBy` en aza ulaşmak için eksik soru sayısıdır.
  */
 export function finalCheckSelection(
   topics: readonly string[],
   pool: readonly QuizQuestion[],
   limit = FINAL_CHECK_LIMIT,
   seenStems: readonly string[] = [],
-): { questions: QuizQuestion[]; missingTopics: string[] } {
+  minTotal = FINAL_CHECK_MIN,
+): { questions: QuizQuestion[]; missingTopics: string[]; shortBy: number; topics: string[] } {
   const seen = new Set<string>();
   const wanted = topics
     .map((topic) => topic.trim())
@@ -61,16 +76,27 @@ export function finalCheckSelection(
   const picked = seenStems.map((stem) => stem.trim()).filter(Boolean);
   const questions: QuizQuestion[] = [];
   const missingTopics: string[] = [];
-  for (const topic of wanted) {
+  const take = (topic: string) => {
     const fresh = (byTopic.get(normalizeTopicKey(topic)) ?? []).find(
       (question) => !picked.some((stem) => nearDuplicate(question.text, stem)),
     );
-    if (fresh) {
-      questions.push({ ...fresh, topic });
-      picked.push(fresh.text);
-    } else missingTopics.push(topic);
+    if (!fresh) return false;
+    questions.push({ ...fresh, topic });
+    picked.push(fresh.text);
+    return true;
+  };
+  for (const topic of wanted) if (!take(topic)) missingTopics.push(topic);
+  // Konu azsa set en aza tamamlanır: konular sırayla bir soru daha alır, hiçbir konu soru vermeyince durur.
+  const floor = Math.min(Math.max(1, minTotal), Math.max(1, limit));
+  while (questions.length < floor) {
+    let added = false;
+    for (const topic of wanted) {
+      if (questions.length >= floor) break;
+      if (take(topic)) added = true;
+    }
+    if (!added) break;
   }
-  return { questions, missingTopics };
+  return { questions, missingTopics, shortBy: Math.max(0, floor - questions.length), topics: wanted };
 }
 
 export type TopicStrength = { label: string; confidence: number | null };

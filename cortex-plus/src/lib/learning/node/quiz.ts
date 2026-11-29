@@ -17,7 +17,7 @@ import { prepTopicLabels, prepTopicScopeLine } from "@/lib/documents/generation-
 import { excludedSiblingBoundaryBlock, siblingsOutsideBoundary } from "@/lib/learning/sibling-topics";
 import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { narrowPagesToTopic } from "@/lib/learning/topic-section";
-import { withSupport, type LessonCore } from "./teacher-pages";
+import { topicCorePages, withSupport, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
 
 /**
@@ -49,7 +49,11 @@ export async function teacherQuizPayload(
     ? await ensureCleanPages(input.service, {
         userId: input.userId,
         documentId: core.documentId,
-        pages: corePageRun(core.pages),
+        // Pencere konunun kendi başlığından başlar (29 Kasım 2026, `topicCorePages`).
+        pages:
+          input.topicLabel !== ALL_TOPICS_LABEL
+            ? await topicCorePages(input.service, core.documentId, core.pages, input.topicLabel)
+            : corePageRun(core.pages),
         edges,
       })
     : [];

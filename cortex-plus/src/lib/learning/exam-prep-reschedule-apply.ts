@@ -4,7 +4,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  nodeSessionIdentity,
   redistributeRemainingSchedule,
+  sessionIdentityKey,
   scheduleSessionsToNodeDrafts,
   type CompletedSessionRef,
   type ScheduleBuildResult,
@@ -36,10 +38,12 @@ export function completedRefsFromDoneNodes(nodes: PrepNodeForReschedule[]) {
         : null;
     const calendarDate = meta?.calendarDate?.trim();
     if (!calendarDate) continue;
+    const identity = nodeSessionIdentity(node.kind, node.session_meta);
     refs.push({
       sortOrder: node.sort_order,
       calendarDate,
       kind: node.kind,
+      ...(identity ? { identity } : {}),
     });
   }
   return refs;
@@ -52,8 +56,16 @@ export function sessionsToInsert(
   // Bitmiş yazılı deneme varken deneme oturumu yeni düğüm olmaz (20 Ekim 2026): sırası kaymış
   // olsa da (uyarlamalı ekleme) aynı iş; ikinci "Yazılı deneme" yazılmaz.
   const mockDone = doneNodes.some((node) => node.status === "done" && node.kind === "written_exam");
+  // Bitmiş düğüm kimliğiyle de tanınır (29 Kasım 2026): sırası kaymış bitmiş iş yeni düğüm olarak yazılmaz.
+  const doneIdentities = new Set(
+    doneNodes
+      .filter((node) => node.status === "done")
+      .map((node) => nodeSessionIdentity(node.kind, node.session_meta))
+      .filter((key): key is string => key != null),
+  );
   return schedule.sessions.filter((session) => {
     if (mockDone && session.role === "mock") return false;
+    if (doneIdentities.has(sessionIdentityKey(session))) return false;
     return !doneNodes.some((node) => {
       if (node.status !== "done" || node.kind !== session.kind) return false;
       const meta =

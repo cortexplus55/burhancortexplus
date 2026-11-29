@@ -123,7 +123,10 @@ export const SOURCE_NUMBER_PRIORITY =
   // 6 Kasım 2026 (Paket 2, canlı deneme): kaynak bir sabitin değerini açıkça verdiği hâlde sorular harfle hesaplattı.
   "Kaynak bir sabit ya da parametre için sayısal değer belirlemişse ('… alınacak', '… alınız', '… kabul edilir', " +
   "'… olarak kullanılır'), sorular, şıklar ve çözümler o harfi ya da sembolü bırakmaz, kaynağın değerini koyar; sonucu " +
-  "'… cinsinden' bırakma, sayıyla ve birimiyle ver. Kaynak değer vermemişse sembol kalır.";
+  "'… cinsinden' bırakma, sayıyla ve birimiyle ver. Kaynak değer vermemişse sembol kalır. " +
+  // 29 Kasım 2026 canlı denetim: kaynağın harf, sayı ve işlemden oluşan genel terim ifadesi derste "<sayı>%" oldu.
+  "Kaynaktaki cebirsel ifade ve genel terim (harf, sayı ve işlemden oluşan kalıp) aynen yazılır: harf sayıya ya da '%' " +
+  "işaretine çevrilmez, işlem sadeleştirilmez; '%' yalnız kaynakta yüzde olan değerde kullanılır.";
 
 /**
  * Eşdeğer iki doğru şık (28 Ekim 2026, Paket A). Tek doğru istenen soruda "örten olması" ile "tersinin fonksiyon
@@ -217,4 +220,4 @@ export const STUDENT_LEAK_BAN =
   // 30 Ekim 2026 (Paket I #5): derslere ekranın renk anahtarı, podcast'e "ele alınmıyor" cümlesi, örneklere uydurma
   // kişi adları ve kaynağın alıştırma numarası giriyordu. Podcast senarist istemi kısa kalmalı: kısa yazıldı.
   "Ekranın renklerini ve renk anahtarını anlatma; neyin ele alınmadığını söyleme; örnekte kişi adı uydurma " +
-  "(kaynaktaki ad kalır); kaynağın alıştırma numarasını yazma.";
+  "(kaynaktaki ad kalır); kaynağın alıştırma numarasını yazma; kaynakta neyin belirtilmediğini yazma.";

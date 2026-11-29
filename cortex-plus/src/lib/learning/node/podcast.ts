@@ -11,7 +11,7 @@ import { prepTopicLabels, prepTopicScopeLine } from "@/lib/documents/generation-
 import { siblingsOutsideBoundary } from "@/lib/learning/sibling-topics";
 import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { NodeGenerationError, actionForKind } from "./shared";
-import { siblingBoundaryLine, withSupport, type LessonCore } from "./teacher-pages";
+import { siblingBoundaryLine, topicCorePages, withSupport, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
 
 /**
@@ -30,7 +30,10 @@ export async function teacherPodcastEpisode(
     ? await ensureCleanPages(input.service, {
         userId: input.userId,
         documentId: core.documentId,
-        pages: corePageRun(core.pages),
+        pages:
+          input.topicLabel !== ALL_TOPICS_LABEL
+            ? await topicCorePages(input.service, core.documentId, core.pages, input.topicLabel)
+            : corePageRun(core.pages),
         edges,
       })
     : [];
