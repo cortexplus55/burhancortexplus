@@ -16785,3 +16785,22 @@ a.cp-exam-search {
 .cp-set-inline-link:disabled {
   opacity: 0.6;
 }
+
+/* Yanlış şıkta koçluk (29 Kasım 2026, Özel Ders Hocası Yükseltmesi): öğrencinin seçtiği şıkkın notu en başta. */
+.cp-quiz-coach {
+  padding: 0.75rem 0.875rem;
+  border-left: 3px solid var(--cx-text-brand, #a5b4fc);
+  border-radius: 0.75rem;
+  background: var(--cx-bg-2, #1e1813);
+  color: var(--cx-text-primary, #f7f1e8);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+.cp-quiz-coach > p + p { margin-top: 0.5rem; }
+.cp-quiz-coach-tag {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--cx-text-brand, #a5b4fc);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}

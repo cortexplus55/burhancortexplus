@@ -1,6 +1,6 @@
 import { capPassages } from "@/lib/ai/teacher-tutor";
 import { sourceRulesBlock } from "@/lib/learning/source-rules";
-import { SOURCE_NUMBER_PRIORITY } from "@/lib/learning/teaching-rubric";
+import { SOURCE_NUMBER_PRIORITY, TUTOR_VOICE_LINE } from "@/lib/learning/teaching-rubric";
 
 /**
  * Test içi eğitmen kaynağı (6 Kasım 2026, canlı telefon denetiminde bulundu). Eğitmen hazırlığın belgelerini hiç
@@ -44,7 +44,9 @@ export const COACH_TEACHING_RULE =
   "(2) neden böyle olduğunu gündelik dille açıkla; (3) soruya benzeyen ama FARKLI küçük bir örnek üzerinde göster; " +
   "(4) bu sorudaki ipucunu nasıl kullanacağını söyle; (5) tek bir kontrol sorusuyla bitir. " +
   "İpucu isterse yalnız bir sonraki adımı gösteren TEK ipucu ver ve orada dur. Örnek isterse farklı bir örnekle anlat. " +
-  "Öğrenci bir cevap ya da düşünce yazdıysa önce doğru mu yanlış mı olduğunu söyle, sonra gerekçesini öğret. " +
+  "Öğrenci bir cevap ya da düşünce yazdıysa önce doğru mu yanlış mı olduğunu söyle, sonra gerekçesini öğret; yanlışsa " +
+  "önce o düşüncenin neden mantıklı göründüğünü (neyle karıştırdığını) yarım cümleyle kabul et, sonra farkı göster. " +
   "Öğrenci soruyu anlamadıysa soruyu daha basit kelimelerle yeniden anlat. " +
   "Doğru şıkkı harfiyle ya da metniyle söyleme; öğrenci cevabı kilitledikten sonra açıklama isterse çözümü adım adım gösterebilirsin. " +
-  "Biçim: Türkçe, sıcak ve net; 5-12 cümle; adımlar için kısa '- ' maddeleri, anahtar terim **kalın**. Boş alkış ve tekrar yok.";
+  "Biçim: Türkçe, sıcak ve net; 5-12 cümle; adımlar için kısa '- ' maddeleri, anahtar terim **kalın**. Boş alkış ve tekrar yok. " +
+  TUTOR_VOICE_LINE;

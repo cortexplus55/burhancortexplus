@@ -10,6 +10,7 @@ import { CoachLine, StreakBadge } from "@/components/learning/coach-chrome";
 import type { Mood } from "@/lib/learning/session-signals";
 import { VOIDED_FIXED_LINE, VOIDED_LINE } from "@/lib/learning/question-report/copy";
 import { triggerHaptic } from "@/lib/platform/native";
+import { wrongPickCoaching } from "@/lib/learning/tutor-rhythm";
 import "@/styles/question-report.css";
 
 export function ExamQuizPlay({
@@ -136,6 +137,9 @@ export function ExamQuizPlay({
   const isCorrect = hasCorrect ? sameOptionSet(shownSelected, shownCorrect) : false;
   // Çok cevaplıda kısmi puan, kıyas ürünündeki gibi: (doğru seçilen − yanlış seçilen) / doğru sayısı.
   const partial = hasCorrect && question.multi ? multiPartialPercent(shownSelected, shownCorrect) : 0;
+  // Yanlış seçilen şıkkın koçluk satırı açıklamanın başında (29 Kasım 2026, Özel Ders Hocası Yükseltmesi).
+  const coaching = hasCorrect && !isCorrect && !question.voided ? wrongPickCoaching(question.options, question.optionWhy, shownSelected, shownCorrect) : [];
+  const coached = new Set(coaching.map((row) => row.option));
   // Seri: bu cevap dahil art arda doğru (yanlışta sıfırlanır; rozet kırılınca sessizce kaybolur, azar yok).
   const streakNow = isCorrect ? streakBefore + 1 : 0;
 
@@ -323,6 +327,15 @@ export function ExamQuizPlay({
             )}
           </div>
           {!question.voided ? <CoachLine input={{ correct: isCorrect, streak: streakNow, usedHint, partial, mood }} /> : null}
+          {coaching.length ? (
+            <div className="cp-quiz-coach" data-testid="quiz-coach">
+              {coaching.map((row) => (
+                <p key={row.option}>
+                  <span className="cp-quiz-coach-tag">Senin seçimin · {row.letter}</span> <RichBody text={row.why} />
+                </p>
+              ))}
+            </div>
+          ) : null}
           {question.explanation ? (
             <p className="text-sm text-[var(--cp-text)] leading-relaxed">
               <RichBody text={question.explanation} />
@@ -346,7 +359,7 @@ export function ExamQuizPlay({
           {question.optionWhy?.length ? (
             <ul className="space-y-1.5 text-sm text-[var(--cp-muted)]">
               {question.options.map((option, optionIndex) => {
-                if (shownCorrect.includes(option)) return null;
+                if (shownCorrect.includes(option) || coached.has(option)) return null;
                 const why = question.optionWhy?.[optionIndex];
                 if (!why) return null;
                 const letter = String.fromCharCode(65 + optionIndex);

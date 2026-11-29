@@ -1,5 +1,5 @@
 import { sourceCorrectionPromptBlock, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
-import { EXAMPLE_CLASSIFICATION_RULE } from "@/lib/learning/teaching-rubric";
+import { EXAMPLE_CLASSIFICATION_RULE, TUTOR_VOICE_LINE } from "@/lib/learning/teaching-rubric";
 
 /**
  * Ders adımını "farklı anlat" (10 Kasım 2026).
@@ -24,6 +24,8 @@ export const REEXPLAIN_RULE =
   "bilgi diye sunma.\n" +
   "BİÇİM: 4-8 cümle. Terimi ilk geçtiği yerde tek cümleyle açıkla, anahtar terim **kalın**. Varsa formülü olduğu " +
   "gibi bir kez yaz. Son satır 'Kısaca:' ile başlayan tek cümlelik özet. Soru sorma, test yazma, selam verme.\n" +
+  // 29 Kasım 2026 (Özel Ders Hocası Yükseltmesi): benzetmeyle açılan anlatım "Şöyle düşün:" diye başlayabilir.
+  `${TUTOR_VOICE_LINE} Benzetmeyle anlatıyorsan 'Şöyle düşün:' ile aç; benzetme ÖRNEĞİN SINIFLANDIRMASI kuralına uyar.\n` +
   // Faz 4 (19 Kasım 2026): ikinci denetçi çağrısı kalktı; denetçinin kuralları bu tek isteme gömülü. Ardından kod
   // deterministik olarak yeni sayı arar (`introducedNumbers`): adımda olmayan sayı gelen taslak reddedilir.
   "ÖZ DENETİM (göndermeden önce): (1) Yazdığın her sayı, birim, yüzde, eşik ve formül DEĞİŞMEZ OLGULAR listesinde ya " +

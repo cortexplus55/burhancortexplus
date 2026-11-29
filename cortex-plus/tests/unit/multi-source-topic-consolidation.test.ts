@@ -303,7 +303,9 @@ describe("sıra (c): tek düzenli belge kendi sırasında", () => {
     expect(result.units.map((unit) => unit.title)).toEqual(units.map((unit) => unit.title));
   });
 
-  it("basamağı eksik ünite varsa çok belgeli kursta da sıra değişmez", () => {
+  // 29 Kasım 2026 (Özel Ders Hocası Yükseltmesi): önceden tek eksik basamak bütün sıralamayı iptal ediyordu ve karma
+  // belgeli kurs yükleme sırasında kalıyordu. Basamağı yazılmamış ünite haritanın kendi varsayılanıyla 2 sayılır.
+  it("basamağı eksik ünite çok belgeli kursta 2 sayılır, sıra öğrenme basamağına göre", () => {
     const topics = [
       topic("topic-1", "doc-a", "doc-a.pdf", range(1, 8), "n1"),
       topic("topic-2", "slide-b", "slide-b.pptx", range(1, 8), "n2"),
@@ -323,8 +325,25 @@ describe("sıra (c): tek düzenli belge kendi sırasında", () => {
       units,
       documents: [doc("doc-a", "pdf", range(1, 24)), doc("slide-b", "office", range(1, 16))],
     });
+    expect(result.stageOrdered).toBe(true);
+    // Basamaklar: unit-1 3, unit-2 (yok → 2), unit-3 1, unit-4 2, unit-5 1; eşitlikte kurs sırası.
+    expect(result.units.map((unit) => unit.title)).toEqual(["unit-3", "unit-5", "unit-2", "unit-4", "unit-1"]);
+  });
+
+  it("hiçbir ünite basamak taşımıyorsa (eski harita) çok belgeli kursta da sıra değişmez", () => {
+    const topics = [
+      topic("topic-1", "doc-a", "doc-a.pdf", range(1, 8), "n1"),
+      topic("topic-2", "slide-b", "slide-b.pptx", range(1, 8), "n2"),
+      topic("topic-3", "doc-a", "doc-a.pdf", range(9, 16), "n3"),
+    ];
+    const units: ConsolidationUnit[] = topics.map((item, index) => ({ title: `unit-${index + 1}`, topics: [index] }));
+    const result = consolidateFragmentedTopics({
+      topics,
+      units,
+      documents: [doc("doc-a", "pdf", range(1, 16)), doc("slide-b", "office", range(1, 8))],
+    });
     expect(result.stageOrdered).toBe(false);
-    expect(result.units.map((unit) => unit.title)).toEqual(["unit-1", "unit-2", "unit-3", "unit-4", "unit-5"]);
+    expect(result.units.map((unit) => unit.title)).toEqual(["unit-1", "unit-2", "unit-3"]);
   });
 
   it("aynı üst başlığın numaralı parçaları birleşir (tabanın altına inmeden)", () => {

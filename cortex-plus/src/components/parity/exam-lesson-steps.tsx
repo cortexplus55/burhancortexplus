@@ -17,12 +17,20 @@ import { prepStars } from "@/lib/stars/rules";
 import { ComparisonCarousel, ExamTrapCard, FormulaCard, MemoryHookCard } from "@/components/parity/lesson-visual-cards";
 import type { LessonV2 } from "@/lib/learning/teaching-standards";
 import { displaySolution, isPromptEcho } from "@/lib/learning/oral-review";
+import { exampleStepRows } from "@/lib/learning/tutor-rhythm";
 import { cleanFeedbackText, feedbackKicker } from "@/lib/learning/feedback-copy";
 import { LessonDiagramView } from "@/components/parity/lesson-diagram";
 import { DiagramCard } from "@/components/parity/diagram-card";
 import { LessonVisualScene } from "@/components/learning/visual-scenes/LessonVisualScene";
-import { SourceFigureCard, SourcePageButton } from "@/components/parity/source-page-drawer";
-import { figureHintsFor, matchLessonSource, planFigureSources, type SourceDocRef } from "@/lib/learning/source-preview";
+import { SourceFigureCard, SourceNotesButton } from "@/components/parity/source-page-drawer";
+import {
+  defaultSourceNoteIndex,
+  figureHintsFor,
+  matchLessonSource,
+  planFigureSources,
+  sourceNoteTargets,
+  type SourceDocRef,
+} from "@/lib/learning/source-preview";
 import {
   calloutTone,
   checkPresentation,
@@ -244,7 +252,9 @@ function ExampleBlock({
   topicHint: string;
 }) {
   const [shown, setShown] = useState(false);
-  const stepTexts = (example.steps ?? []).filter((item) => !isPromptEcho(item, example.prompt));
+  // Gerekçe adımın kendi sırasındaki satırdır (29 Kasım 2026, tahtada çözümlü örnek): süzmeden önce eşlenir.
+  const stepRows = exampleStepRows(example);
+  const stepTexts = stepRows.map((row) => row.text);
   const solution = displaySolution(example.solution, example.prompt);
   return (
     <section className="als-example" aria-label="Çözümlü örnek">
@@ -277,10 +287,15 @@ function ExampleBlock({
         <div className="als-solution">
           <span className="als-tag">Çözüm</span>
           {stepTexts.length ? (
-            <ol className="als-list">
-              {stepTexts.map((item, stepIndex) => (
-                <li key={item}>
-                  {stepIndex + 1}. <RichBody text={item} topicHint={topicHint} />
+            <ol className="als-list als-board-steps">
+              {stepRows.map((row, stepIndex) => (
+                <li key={row.text}>
+                  {stepIndex + 1}. <RichBody text={row.text} topicHint={topicHint} />
+                  {row.reason ? (
+                    <span className="als-board-why">
+                      <span className="als-board-why-tag">Neden?</span> <RichBody text={row.reason} topicHint={topicHint} />
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ol>
@@ -1112,6 +1127,9 @@ export function ExamLessonSteps({
       ),
     [base, sourceDocs],
   );
+  // "Kaynak notu gör" (29 Kasım 2026): konunun kaynak sayfaları; belgesiz ve hazır müfredat dersinde boş, düğme yok.
+  const noteTargets = useMemo(() => sourceNoteTargets(sourceDocs), [sourceDocs]
+  );
   const [index, setIndex] = useState(0);
   // Sabit üst çubuk içeriği örtmesin: yüksekliği (mobilde iki satır) --als-top-h olarak yayınlanır,
   // adım değişince ders, yeni adımın başı çubuğun hemen altında olacak şekilde yukarı kaydırılır.
@@ -1563,7 +1581,7 @@ export function ExamLessonSteps({
   );
 
   const stepSpark = spark.forIndex === index ? spark.text : null;
-  const toolbarShown = Boolean(toolbar || (sourcePreview && !figureSource) || (prefaceOn && step.kind !== "overview"));
+  const toolbarShown = Boolean(toolbar || noteTargets.length || (prefaceOn && step.kind !== "overview"));
 
   return (
     <article
@@ -1628,13 +1646,8 @@ export function ExamLessonSteps({
             </button>
           ) : null}
           {toolbar}
-          {sourcePreview && !figureSource ? (
-            <SourcePageButton
-              documentId={sourcePreview.documentId}
-              page={sourcePreview.page}
-              fileName={sourcePreview.fileName}
-              compact
-            />
+          {noteTargets.length ? (
+            <SourceNotesButton targets={noteTargets} initialIndex={defaultSourceNoteIndex(noteTargets, figureSource ?? sourcePreview)} />
           ) : null}
         </div>
       ) : null}
@@ -2396,7 +2409,12 @@ function Explanation({
       {wrong ? (
         <>
           {wrongBody ? (
-            <p>
+            <p className={pickedWhy ? "als-coach-why" : undefined}>
+              {/* Yanlış şıkta koçluk (29 Kasım 2026): seçilen şıkkın notu en başta, "Senin seçimin" diye. */}
+              {pickedWhy && picked != null ? (
+                <span className="als-tag">Senin seçimin · {OPTION_LETTERS[picked] ?? picked + 1}</span>
+              ) : null}
+              {pickedWhy && picked != null ? " " : null}
               <RichBody text={wrongBody} topicHint={topicHint} />
             </p>
           ) : null}

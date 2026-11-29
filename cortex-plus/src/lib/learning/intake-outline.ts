@@ -287,6 +287,8 @@ export async function loadIntakeMainUnits(
       pages: leaf.pages,
       examWeight: leaf.examHeavy ? "high" : leaf.importance === "less" ? "low" : "medium",
       section: sections[index] ?? null,
+      // Önkoşul sırası (29 Kasım 2026): karma belgeli kursta önkoşulu taşıyan ünite önce.
+      prerequisites: leaf.prerequisites,
     })),
     units: scoped.units.map((unit) => ({
       title: unit.title,
