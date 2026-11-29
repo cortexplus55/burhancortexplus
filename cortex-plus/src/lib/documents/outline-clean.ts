@@ -145,6 +145,15 @@ export function foldOutlineKey(text: string): string {
     .trim();
 }
 
+/**
+ * Markdown başlığını (`## Hücre Zarı`) kalın satıra (`**Hücre Zarı**`) çevirir (29 Kasım 2026, P0): `cleanOcrPageText`
+ * `#` işaretini siliyordu; belge iskeleti başlığı düz yazı sanıp tanımıyor, çok bölümlü not tek konuya iniyordu. Kalın
+ * satır başlık olarak tanınır (`headingOfLine`). Yalnız kısa satırlar (başlık), içinde kalın işaret olmayanlar.
+ */
+export function markdownHeadingsToBold(text: string): string {
+  return (text ?? "").replace(/^[ \t]*#{1,6}[ \t]+([^\n*]{1,118}?)[ \t]*#*[ \t]*$/gm, "**$1**");
+}
+
 /** Strip OCR model formatting without touching LaTeX bodies. */
 export function cleanOcrPageText(text: string): string {
   // Eski kayıtlarda saklı glif numaralı metin okunurken çözülür (yeni yüklemeler çıkarmada çözülüyor).
@@ -171,7 +180,17 @@ export function isPracticePage(text: string): boolean {
   if (!lines.length) return false;
   const optionLines = lines.filter((line) => ANSWER_OPTION.test(line)).length;
   const questionStems = lines.filter((line) => looksLikeQuestionStem(line)).length;
-  if (optionLines >= 3 || questionStems >= 2) return true;
+  // Oranlı karar (29 Kasım 2026, P0): uzun ders notunda iki soru cümlesi ya da paragraflarla ayrılmış "A. …, B. …"
+  // bölüm başlıkları bütün sayfayı soru sayfası yapıyordu; iskelet ilk sorudan sonraki bölüm başlıklarını atıyor,
+  // 5 bölümlük not tek konuya iniyordu. Şıklar art arda gelir (en az iki satır) ve sayfanın belirgin bir payıdır.
+  let run = 0;
+  let longestRun = 0;
+  for (const line of lines) {
+    run = ANSWER_OPTION.test(line) ? run + 1 : 0;
+    longestRun = Math.max(longestRun, run);
+  }
+  if (optionLines >= 3 && longestRun >= 2 && optionLines * 5 >= lines.length) return true;
+  if (questionStems >= 2 && questionStems * 6 >= lines.length) return true;
   const head = lines.slice(0, 6).join(" ");
   if (PRACTICE_HEADING.test(head) && (optionLines >= 1 || questionStems >= 1 || /\d/.test(head))) {
     return true;

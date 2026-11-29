@@ -85,11 +85,26 @@ describe("çalışma yolu", () => {
     for (const label of [/Düello/, /Sınav Sabahı Kağıdı/, /İkiz Sınav/, /öğretmene sor/, /Soru çöz/, /yeniden çöz/]) {
       expect(dialog.textContent).toMatch(label);
     }
-    expect(screen.getByRole("button", { name: "📲 Sınıfla Paylaş" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sınıfla Paylaş" })).toBeTruthy();
     // Her satırın görünür yazısı var.
     for (const item of dialog.querySelectorAll(".cp-prep-sheet-list a, .cp-prep-sheet-list button")) {
       expect(item.textContent?.trim().length ?? 0).toBeGreaterThan(2);
     }
+  });
+
+  it("araçlar penceresi: her satırda tek SVG simge, emoji yok; başlık sola hizalı (boş yer tutucu yok)", () => {
+    home();
+    fireEvent.click(screen.getByRole("button", { name: PREP_TOOLS_LABEL }));
+    const dialog = screen.getByRole("dialog");
+    for (const item of dialog.querySelectorAll(".cp-prep-sheet-list a, .cp-prep-sheet-list button")) {
+      expect(item.textContent ?? "", item.textContent ?? "").not.toMatch(/\p{Extended_Pictographic}/u);
+      expect(item.querySelectorAll("svg"), item.textContent ?? "").toHaveLength(1);
+    }
+    const bar = dialog.querySelector(".cp-prep-sheet-bar")!;
+    expect(bar.getAttribute("data-pane")).toBe("menu");
+    expect(bar.firstElementChild?.tagName).toBe("H2");
+    const css = read("src/styles/prep-home-cx.css");
+    expect(css).toMatch(/\.cp-prep-sheet-bar\[data-pane="menu"\] h2 \{\s*margin: 0;\s*padding: 0;\s*text-align: left;/);
   });
 
   it("sıradaki kartında tek baskın 'Devam et'; ikincil seçimler görünür yazılı 'Diğer' menüsünde", () => {
@@ -115,11 +130,14 @@ describe("çalışma yolu", () => {
     expect(titles).toContain("Seviye tespiti");
   });
 
-  it("kaynak: kart masaüstünde akışta (yapışkan değil), alt boşluk ölçülen kart yüksekliğinden; üst çubuk her sayfada aynı", () => {
+  it("kaynak: kart her genişlikte akışta, yolun başında (yapışkan/sabit değil); üst çubuk her sayfada aynı", () => {
     const css = read("src/styles/prep-home-cx.css");
-    expect(css).toMatch(/@media \(min-width: 768px\) \{\s*\.cp-prep-layout \.cp-prep-main \{\s*display: flex;/);
+    // Kural medya sorgusunun dışında: telefonda da geçerli.
+    expect(css).toMatch(/\*\/\s*\.cp-prep-layout \.cp-prep-main \{\s*display: flex;\s*flex-direction: column;\s*\}/);
     expect(css).toMatch(/order: -1;\s*position: static;/);
-    expect(css).toMatch(/padding-bottom: calc\(var\(--cp-next-h, 104px\)/);
+    expect(css).not.toMatch(/position: fixed;\s*left: var\(--cx-gutter\)/);
+    expect(css).not.toMatch(/--cp-next-h/);
+    expect(read("src/components/parity/exam-prep-home.tsx")).not.toMatch(/ResizeObserver/);
     // Üst çubuk her sayfada aynı (kabuk.spec): "Başla" cam ikincil düğme, hazırlık sayfasında da durur.
     expect(css).not.toMatch(/\.cp-sor-root--minimal-top \.cx-home-start/);
   });

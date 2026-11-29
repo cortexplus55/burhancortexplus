@@ -110,7 +110,7 @@ for (const device of VIEWPORTS) {
       expect(creates).toBe(1);
     });
 
-    test("çalışma yolu: tek 'Araçlar', tek baskın 'Devam et'; sıradaki kartı yol başlıklarının üstüne binmez", async ({ page }) => {
+    test("çalışma yolu: tek 'Araçlar', tek baskın 'Devam et'; sıradaki kartı her genişlikte yolun başında, başlıkların üstüne binmez", async ({ page }) => {
       await page.goto("/e2e/ic-ekran?ekran=yol");
       const toolbar = page.getByRole("toolbar", { name: "Hazırlık işlemleri" });
       await expect(toolbar.locator("a, button")).toHaveCount(1);
@@ -119,27 +119,14 @@ for (const device of VIEWPORTS) {
       await expect(brand).toHaveCount(1);
       await expect(brand).toHaveText("Devam et");
       const card = page.locator(".cp-path-next").first();
-      if (device.name === "masaustu") {
-        // Akışta, yolun başında: hiçbir bölüm başlığıyla kesişmez.
-        expect(await card.evaluate((node) => getComputedStyle(node).position)).toBe("static");
-        const cardBox = await box(card);
-        for (const toggle of await page.locator(".cp-path-section-toggle").all()) {
-          expect(overlaps(cardBox, await box(toggle))).toBe(false);
-        }
-      } else {
-        // Telefonda sabit; sayfa sonunda son içerik kartın üstünde biter.
-        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        await page.waitForTimeout(300);
-        const cardTop = (await box(card)).y;
-        const lastBottom = await page.evaluate(() =>
-          Math.max(
-            ...[...document.querySelectorAll(".cp-prep-main > :not(.cp-path-next) button, .cp-prep-main > :not(.cp-path-next) a")]
-              .filter((node) => (node as HTMLElement).offsetParent !== null)
-              .map((node) => node.getBoundingClientRect().bottom),
-          ),
-        );
-        expect(lastBottom).toBeLessThanOrEqual(cardTop + 1);
+      // Her genişlikte akışta, yolun başında (29 Kasım 2026: telefonda da): hiçbir bölüm başlığıyla kesişmez ve
+      // telefonda alt sekme çubuğunun üstünde ikinci bir sabit katman yok.
+      expect(await card.evaluate((node) => getComputedStyle(node).position)).toBe("static");
+      const cardBox = await box(card);
+      for (const toggle of await page.locator(".cp-path-section-toggle").all()) {
+        expect(overlaps(cardBox, await box(toggle))).toBe(false);
       }
+      expect(cardBox.y + cardBox.height).toBeLessThanOrEqual((await box(page.locator(".cp-path-section").first())).y);
       // Kilitli bölümü aç: her adımın adı görünür.
       await page.locator(".cp-path-section-toggle", { hasText: "Kilitli" }).first().click();
       const titles = page.locator('[data-testid="path-node-title"]:visible');
@@ -157,6 +144,17 @@ for (const device of VIEWPORTS) {
       await expect(dialog).toBeVisible();
       for (const label of [/Düello/, /Sınav Sabahı Kağıdı/, /İkiz Sınav/, /Sınıfla Paylaş/, /öğretmene sor/, /Soru çöz/]) {
         await expect(dialog.getByText(label).first()).toBeVisible();
+      }
+      // Başlık kartla aynı sol kenarda; satırlarda tek SVG simge, emoji yok.
+      const titleLeft = (await box(dialog.locator("#prep-sheet-title"))).x;
+      const cardLeft = (await box(dialog.locator(".cp-prep-sheet-card"))).x;
+      expect(Math.abs(titleLeft - cardLeft)).toBeLessThanOrEqual(2);
+      const rows = await dialog.locator(".cp-prep-sheet-list a, .cp-prep-sheet-list button").evaluateAll((items) =>
+        items.map((item) => ({ text: item.textContent ?? "", svgs: item.querySelectorAll("svg").length })),
+      );
+      for (const row of rows) {
+        expect(row.text, row.text).not.toMatch(/\p{Extended_Pictographic}/u);
+        expect(row.svgs, row.text).toBe(1);
       }
       const last = dialog.locator(".cp-prep-sheet-list li").last();
       await last.scrollIntoViewIfNeeded();

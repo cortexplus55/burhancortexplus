@@ -3,7 +3,7 @@ import {
   effectiveTarget,
   isMeasuredTopic,
   normalizeTopicKey,
-  topicMasteryPercent,
+  topicAccuracyPercent,
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
 import { topicLabelsMatch } from "@/lib/learning/study-tools";
@@ -39,7 +39,7 @@ export type OpenMissRow = { topicLabel?: string | null };
 
 export type FinalTopicRank = {
   label: string;
-  /** Ölçülen başarı (`topicMasteryPercent`); ölçülmemişse null. */
+  /** Ölçülen başarı (doğruluk, `topicAccuracyPercent`); ölçülmemişse null. */
   percent: number | null;
   measured: boolean;
   openWrongs: number;
@@ -87,7 +87,8 @@ export function rankFinalStepTopics(input: {
       label,
       index,
       measured,
-      percent: measured && snapshot ? topicMasteryPercent(snapshot) : null,
+      // Zayıflık doğrulukla ölçülür (güven payı az kanıtlı konuyu "zayıf" yapmasın, 29 Kasım 2026).
+      percent: measured && snapshot ? topicAccuracyPercent(snapshot) : null,
       openWrongs: wrongs.get(label) ?? 0,
     };
   });
@@ -176,7 +177,7 @@ export function prepWideTargetTopic(input: {
   const pool = measured.length ? measured : practiced;
   const ordered = [...pool].sort(
     (a, b) =>
-      topicMasteryPercent(a.topic) - topicMasteryPercent(b.topic) ||
+      topicAccuracyPercent(a.topic) - topicAccuracyPercent(b.topic) ||
       practicedAt(a.topic) - practicedAt(b.topic) ||
       planned.indexOf(a.label) - planned.indexOf(b.label),
   );

@@ -17,7 +17,9 @@ export const PAST_MIN_QUESTIONS = 4;
  * Faz 5 §3.2 (19 Kasım 2026, harfiyen): mod adı ve kısa adı. Mod her zaman tam 20 soru üretir (sunucu zorlar:
  * `mock-exam` rotası ve `buildMockExamPlan`).
  */
-export const TWIN_EXAM_LABEL = "🎯 Çıkmış Sorulardan Hocanın İkiz Sınavı (20 Soru)";
+/** Simgeli menü satırları için emojisiz ad (29 Kasım 2026: "Araçlar"da simge yanında emoji ikinci simge oluyordu). */
+export const TWIN_EXAM_PLAIN_LABEL = "Çıkmış Sorulardan Hocanın İkiz Sınavı (20 Soru)";
+export const TWIN_EXAM_LABEL = `🎯 ${TWIN_EXAM_PLAIN_LABEL}`;
 export const TWIN_EXAM_SHORT_LABEL = "Hocanın İkiz Sınavı (20 Soru)";
 export const TWIN_EXAM_QUESTION_COUNT = 20;
 

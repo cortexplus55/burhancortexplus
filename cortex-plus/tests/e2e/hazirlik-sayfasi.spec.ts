@@ -42,9 +42,9 @@ for (const size of [
         const box = element.getBoundingClientRect();
         return box.width > 0 && style(element).backgroundImage.includes("rgb(79, 70, 229)");
       });
-      const card = document.querySelector(".cp-path-next")!.getBoundingClientRect();
-      const nav = document.querySelector(".cp-sor-bottomnav");
-      const navBox = nav && style(nav).display !== "none" ? nav.getBoundingClientRect() : null;
+      const cardElement = document.querySelector(".cp-path-next")!;
+      const card = cardElement.getBoundingClientRect();
+      const firstSection = document.querySelector(".cp-path-section")!.getBoundingClientRect();
       return {
         asideWidth: Math.round(asideBox.width),
         asideRadius: style(aside).borderTopLeftRadius,
@@ -57,7 +57,8 @@ for (const size of [
         nodes,
         brand: brand.map((element) => element.textContent?.trim()),
         cardBottom: Math.round(card.bottom),
-        navTop: navBox ? Math.round(navBox.top) : null,
+        cardPosition: style(cardElement).position,
+        firstSectionTop: Math.round(firstSection.top),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         puck: document.querySelectorAll(".cp-puck, .cp-path-beam, .cp-path-lines").length,
       };
@@ -80,30 +81,42 @@ for (const size of [
     }
     expect(m.puck).toBe(0);
     expect(m.brand).toEqual(["Devam et"]);
-    if (m.navTop != null) {
-      // Telefonda sabit kart alt sekme çubuğunun hemen üstünde.
-      expect(m.cardBottom).toBeLessThanOrEqual(m.navTop);
-      expect(m.navTop - m.cardBottom).toBeLessThanOrEqual(12);
-    }
+    // 29 Kasım 2026: kart her genişlikte akışta, yolun başında (telefonda alt çubuğun üstünde sabit katman yok).
+    expect(m.cardPosition).toBe("static");
+    expect(m.cardBottom).toBeLessThanOrEqual(m.firstSectionTop);
     await page.screenshot({ path: `test-results/hazirlik-${size.width}.png` });
   });
 }
 
-test("telefonda sayfanın sonu sabit kartın altında kalmaz", { tag: ["@public"] }, async ({ page }) => {
+test("telefonda kart akışta: sekmelerin hemen altında, yolun başında; sabit katman yok", { tag: ["@public"] }, async ({ page }) => {
+  // 29 Kasım 2026: telefonda alt çubuğun üstündeki sabit kart çift katman sıkışması yapıyordu.
   await prepare(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/e2e/ic-ekran?ekran=yol");
   await expect(page.locator(".cp-path-next")).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const m = await page.evaluate(() => {
-    const card = document.querySelector(".cp-path-next")!.getBoundingClientRect();
-    const items = [...document.querySelectorAll(".cp-prep-main > *")].filter((element) => !element.classList.contains("cp-path-next"));
-    return { cardTop: card.top, lastBottom: items[items.length - 1]!.getBoundingClientRect().bottom };
+    const card = document.querySelector(".cp-path-next")!;
+    const tabs = document.querySelector(".cp-prep-aside")!.getBoundingClientRect();
+    const firstSection = document.querySelector(".cp-path-section")!.getBoundingClientRect();
+    return {
+      position: getComputedStyle(card).position,
+      cardTop: card.getBoundingClientRect().top,
+      cardBottom: card.getBoundingClientRect().bottom,
+      asideBottom: tabs.bottom,
+      firstSectionTop: firstSection.top,
+    };
   });
-  expect(m.lastBottom).toBeLessThanOrEqual(m.cardTop);
+  expect(m.position).toBe("static");
+  expect(m.cardTop).toBeGreaterThanOrEqual(m.asideBottom);
+  expect(m.cardTop - m.asideBottom).toBeLessThanOrEqual(32);
+  expect(m.cardBottom).toBeLessThanOrEqual(m.firstSectionTop);
+  // Kaydırınca kart sayfayla birlikte gider (ekrana yapışmaz).
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const after = await page.locator(".cp-path-next").evaluate((card) => card.getBoundingClientRect().bottom);
+  expect(after).toBeLessThan(m.cardBottom);
 });
 
-test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, 'Diğer' + Devam et; menü ikincil eylemleri gösterir", { tag: ["@public"] }, async ({ page }) => {
+test("telefonda kart: rozetler görünür, ad en çok iki satır, 'Diğer' + Devam et; menü kartın altına açılır", { tag: ["@public"] }, async ({ page }) => {
   await prepare(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/e2e/ic-ekran?ekran=yol");
@@ -118,8 +131,6 @@ test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, '
     return {
       height: Math.round(element.getBoundingClientRect().height),
       badges: getComputedStyle(element.querySelector(".cp-prep-badges")!).display,
-      titleNowrap: getComputedStyle(title).whiteSpace,
-      titleEllipsis: getComputedStyle(title).textOverflow,
       titleFont: getComputedStyle(title).fontSize,
       more: [Math.round(more.width), Math.round(more.height), Math.round(more.left - actions.left)],
       primary: [Math.round(primary.height), Math.round(primary.right - actions.right), primary.left > more.right],
@@ -127,11 +138,9 @@ test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, '
       moreLabel: element.querySelector(".cx-next-more")!.getAttribute("aria-label"),
     };
   });
-  expect(m.height).toBeLessThanOrEqual(104);
-  expect(m.badges).toBe("none");
-  expect(m.titleNowrap).toBe("nowrap");
-  expect(m.titleEllipsis).toBe("ellipsis");
-  expect(m.titleFont).toBe("16px");
+  expect(m.height).toBeLessThanOrEqual(200);
+  expect(m.badges).not.toBe("none");
+  expect(m.titleFont).toBe("18px");
   // 29 Kasım 2026 sadeleştirme: çıplak "⋯" yerine yazılı "Diğer" (genişlik yazıyla büyür, yükseklik 44).
   expect(m.more[0]).toBeGreaterThanOrEqual(44);
   expect(m.more[1]).toBe(44);
@@ -149,7 +158,8 @@ test("telefonda sabit kart küçük: en çok 104 px, rozet yok, ad tek satır, '
   await expect(card.getByRole("button", { name: "Başka Bir Konu veya Etkinlik Seç" })).toBeVisible();
   const menuInView = await card.locator(".cx-next-secondary").evaluate((menu) => {
     const box = menu.getBoundingClientRect();
-    return box.top >= 0 && box.left >= 0 && box.right <= innerWidth;
+    const card = menu.closest(".cp-path-next")!.getBoundingClientRect();
+    return box.top >= card.top && box.left >= 0 && box.right <= innerWidth;
   });
   expect(menuInView).toBe(true);
   await page.screenshot({ path: "test-results/hazirlik-375-menu.png" });

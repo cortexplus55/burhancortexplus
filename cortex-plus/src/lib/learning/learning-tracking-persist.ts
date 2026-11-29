@@ -124,7 +124,7 @@ export async function recordLearningTrackingAfterComplete(
 
   const { data: topicRows } = await service
     .from("exam_prep_topics")
-    .select("id, label")
+    .select("id, label, document_topic_node_id")
     .eq("exam_prep_id", input.prepId);
 
   const plannedTopicKeys = (topicRows ?? [])
@@ -301,7 +301,7 @@ export async function recordLearningTrackingAfterComplete(
     sortOrder: row.sort_order as number,
     sessionMeta:
       row.session_meta && typeof row.session_meta === "object"
-        ? (row.session_meta as { topicTitle?: string })
+        ? (row.session_meta as { topicTitle?: string; topicId?: string })
         : null,
   }));
 
@@ -333,6 +333,12 @@ export async function recordLearningTrackingAfterComplete(
     nodes,
     topics: folded,
     plannedTopicKeys,
+    coverageTopics: (topicRows ?? []).map((row) => ({
+      id: String(row.id ?? ""),
+      label: String(row.label ?? ""),
+      documentTopicNodeId: (row.document_topic_node_id as string | null | undefined) ?? null,
+    })),
+    skipKinds: input.skipKinds,
     mockScorePct,
     targetScore: input.targetScore,
     openMisconceptions: misconceptionCount ?? 0,

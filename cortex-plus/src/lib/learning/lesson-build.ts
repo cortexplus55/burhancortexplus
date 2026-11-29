@@ -31,11 +31,21 @@ export function buildingPayload(payload: Record<string, unknown>, now = Date.now
   return { ...payload, building: true, builtAt: new Date(now).toISOString() };
 }
 
+/**
+ * Ana yazım bittikten sonra (`writingDone`) ekler (onarım, kapsam ve alt başlık ekranları, şema) kalp atışı olmadan
+ * sürer; kapsam turunun kendi sınırı 240 sn, fonksiyonun 300 sn. 29 Kasım 2026 (P0): 120 sn'de "takıldı" sayılıp
+ * kesilen ders öğrencide 5 ekranda kalıyor, yazım sonra soruları olan ek ekranlarla tam dersi kayda yazıyordu;
+ * gösterilmemiş sorular puanın paydasına giriyordu (3/3 doğru → "3/6"). Ekler sürerken fonksiyonun sınırı beklenir.
+ */
+export const BUILD_STALE_AFTER_WRITING_MS = 330_000;
+
 /** Son eklemeden beri yazım ilerlemedi: fonksiyon düşmüş sayılır. */
 export function isStaleBuild(payload: unknown, now = Date.now()): boolean {
   if (!isBuilding(payload)) return false;
-  const at = Date.parse(String((payload as BuildFlags).builtAt ?? ""));
-  return !Number.isFinite(at) || now - at > BUILD_STALE_MS;
+  const flags = payload as BuildFlags;
+  const at = Date.parse(String(flags.builtAt ?? ""));
+  const limit = flags.writingDone === true ? BUILD_STALE_AFTER_WRITING_MS : BUILD_STALE_MS;
+  return !Number.isFinite(at) || now - at > limit;
 }
 
 /** Ders olduğu kadarıyla kapanır: öğrenci okuduğunu kaybetmez, sonu özetsiz biter. */

@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { Copy, Share2, X } from "lucide-react";
+import { Copy, Share2, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
-import { CLASS_SHARE_LABEL, CLASS_SHARE_NOTE, CLASS_SHARE_REWARD_NOTE } from "@/lib/learning/class-share";
+import { CLASS_SHARE_LABEL, CLASS_SHARE_NOTE, CLASS_SHARE_PLAIN_LABEL, CLASS_SHARE_REWARD_NOTE } from "@/lib/learning/class-share";
 import { PREP_SHARE_NOTE } from "@/lib/learning/prep-share";
 import { isNativeApp, nativeShare } from "@/lib/platform/native";
 import "@/styles/confirm-dialog.css";
@@ -80,7 +80,15 @@ export function ClassShareButton({ prepId, variant = "pill" }: { prepId: string;
           if (!link) void load();
         }}
       >
-        {CLASS_SHARE_LABEL}
+        {variant === "row" ? (
+          // Menü satırı: öbür satırlar gibi tek SVG simge + emojisiz ad (29 Kasım 2026).
+          <>
+            <Users className="h-4 w-4" aria-hidden />
+            {CLASS_SHARE_PLAIN_LABEL}
+          </>
+        ) : (
+          CLASS_SHARE_LABEL
+        )}
       </button>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>

@@ -87,7 +87,7 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
     const aside = container.querySelector(".cp-prep-aside") as HTMLElement;
     expect(aside).toBeTruthy();
     // 29 Kasım 2026 sadeleştirme: tek ilerleme göstergesi (Tamamlama + çubuk); Hazırlık puanı İlerleme sekmesinde.
-    expect(aside.querySelector(".cp-prep-hero-meta")?.textContent).toMatch(/Tamamlama: %\d+1 ders tamamlandı/);
+    expect(aside.querySelector(".cp-prep-hero-meta")?.textContent).toMatch(/Tamamlama: %\d+\d+ \/ \d+ adım1 ders tamamlandı/);
     expect(aside.querySelector(".cp-prep-hero-meta")?.textContent).not.toMatch(/Hazırlık:/);
     expect(aside.querySelector('[role="progressbar"]')).toBeTruthy();
     // Simgeli düğme satırı kalktı; araçlar "Araçlar" penceresinde.
@@ -245,7 +245,7 @@ describe("hazırlık sayfası: kıyas ürünü düzeni (17 Ekim 2026)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     expect(screen.getByRole("link", { name: /Düello/ }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/duello");
     expect(screen.getByRole("button", { name: "Okulundaki arkadaşlarınla paylaş" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "📲 Sınıfla Paylaş" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sınıfla Paylaş" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Soru çöz/ }).getAttribute("href")).toBe("/soru-coz?hazirlik=prep-1");
     expect(screen.getByRole("link", { name: /öğretmene sor/ }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/sohbet");
     expect(screen.getByRole("button", { name: "Ders oluştur" })).toBeTruthy();

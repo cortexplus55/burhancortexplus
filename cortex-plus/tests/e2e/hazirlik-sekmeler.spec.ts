@@ -112,10 +112,10 @@ for (const viewport of VIEWPORTS) {
           .filter((el) => !el.closest(".cp-path-next") && (el as HTMLElement).offsetParent !== null);
         return Math.max(...items.map((el) => el.getBoundingClientRect().bottom));
       });
-      if (viewport.width < 768) {
-        // Telefonda kart sabit: son öğe kartın üstünde biter.
-        expect(lastBottom).toBeLessThanOrEqual(card!.y + 1);
-      }
+      // 29 Kasım 2026: kart her genişlikte akışta, yolun başında; sayfa sonuna kaydırınca son öğe kartın altında,
+      // kart ekranda değil (sabit katman yok).
+      expect(await page.locator(".cp-path-next").evaluate((node) => getComputedStyle(node).position)).toBe("static");
+      expect(lastBottom).toBeGreaterThan(card!.y + card!.height);
       await noOverflow(page);
     });
   });

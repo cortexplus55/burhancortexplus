@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MASTERY_FULL_EVIDENCE } from "@/lib/learning/mastery-policy";
 import { readFileSync } from "node:fs";
 import { readSource } from "./helpers/node-sources";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import {
   computeTopicMasterySummary,
   foldTopicMastery,
   isMeasuredTopic,
+  topicAccuracyPercent,
   topicMasteryPercent,
   topicMasteryView,
   type AnswerEvidenceDraft,
@@ -158,13 +160,15 @@ describe("her ölçü tek modülden (prep-metrics.ts)", () => {
 });
 
 describe("konu hâkimiyeti kapsamla; ölçülmemiş konu sayı göstermez", () => {
-  it("1/1 doğru '%33' değil 'Ölçülmedi'; 3 cevapla ölçülür ve yüzde x/y'nin kendisi", () => {
+  it("1/1 doğru '%33' değil 'Ölçülmedi'; 3 cevapla ölçülür; doğruluk x/y, ekrandaki yüzde güven paylı", () => {
     const one = snap("organik kimya", 1, 1);
     expect(isMeasuredTopic(one)).toBe(false);
     expect(topicMasteryView(one, 70)).toMatchObject({ state: "unmeasured", text: "Ölçülmedi" });
     const three = snap("organik kimya", 2, 3);
     expect(isMeasuredTopic(three)).toBe(true);
-    expect(topicMasteryPercent(three)).toBe(Math.round((2 / 3) * 100));
+    expect(topicAccuracyPercent(three)).toBe(Math.round((2 / 3) * 100));
+    // 29 Kasım 2026 güven payı: kanıt yetersizken (ipucusuz 4 doğru + 2 adım yok) yüzde cevap sayısıyla orantılı.
+    expect(topicMasteryPercent(three)).toBe(Math.round(Math.round((2 / 3) * 100) * (3 / MASTERY_FULL_EVIDENCE)));
     expect(masteryPercentText(null, false)).toBe("Ölçülmedi");
   });
 
@@ -245,7 +249,7 @@ describe("doğru / kısmen / yanlış / boş tek işlevden; yüzde ve x/y aynı 
       const topic = snap("veri yapıları", correct, total);
       const count = topicAnswerTally(topic);
       expect(count.correct + count.wrong).toBe(count.total);
-      expect(topicMasteryPercent(topic)).toBe(Math.round((count.correct / count.total) * 100));
+      expect(topicAccuracyPercent(topic)).toBe(Math.round((count.correct / count.total) * 100));
     }
   });
 });

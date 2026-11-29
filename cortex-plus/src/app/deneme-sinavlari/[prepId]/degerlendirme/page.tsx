@@ -75,7 +75,7 @@ export default async function ExamPrepAssessmentPage({
     status: row.status as "locked" | "ready" | "done",
     sessionMeta:
       row.session_meta && typeof row.session_meta === "object"
-        ? (row.session_meta as { role?: string; topicTitle?: string })
+        ? (row.session_meta as { role?: string; topicTitle?: string; topicId?: string })
         : null,
   }));
 
@@ -86,7 +86,7 @@ export default async function ExamPrepAssessmentPage({
 
   const { data: topicRows } = await supabase
     .from("exam_prep_topics")
-    .select("label")
+    .select("id, label, document_topic_node_id")
     .eq("exam_prep_id", prepId);
 
   // Yalnız çözülmemiş yanılgılar (20 Ekim 2026); sütun yoksa hepsi açık sayılır.
@@ -131,10 +131,17 @@ export default async function ExamPrepAssessmentPage({
 
   // Sayı okunamadıysa (null) 0 sanılmaz: "Hazırsın" kapalı kalır; yönlendirme için 0.
   const openMisconceptions = misconceptionCount ?? 0;
+  const skipKinds = await pathSkipKinds(service, user.id);
   const indicators = buildLearningIndicators({
     nodes,
     topics,
     plannedTopicKeys,
+    coverageTopics: (topicRows ?? []).map((row) => ({
+      id: String(row.id ?? ""),
+      label: String(row.label ?? ""),
+      documentTopicNodeId: (row.document_topic_node_id as string | null | undefined) ?? null,
+    })),
+    skipKinds,
     mockScorePct,
     targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
     openMisconceptions,
@@ -143,7 +150,6 @@ export default async function ExamPrepAssessmentPage({
 
   const hasTopic = Boolean(prep.active_topic_id);
   const needsIntro = hasTopic && needsExamIntro(prep.intro_completed_at, nodes, prep.intro_deferred_at);
-  const skipKinds = await pathSkipKinds(service, user.id);
   const ready =
     preferNextNodeForTracking(nodes, {
       openMisconceptions,

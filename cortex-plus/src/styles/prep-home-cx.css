@@ -519,25 +519,8 @@
 .cp-prep-layout .cp-prep-main .cp-path-next::after {
   content: none;
 }
-@media (max-width: 767px) {
-  /* Telefonda alt sekme çubuğunun hemen üstünde (çubuk: 8 + 56 + 8 px, güvenli alan). Yapışkan konum kartı kendi
-     sütununun içinde tutuyor, sayfa en üstteyken kart alt çubuğun arkasına düşüyordu: telefonda sabit konum; sayfanın
-     sonu kartın altında kalmasın diye alt pay. */
-  .cp-prep-layout .cp-prep-main .cp-path-next,
-  .cp-prep-layout .cp-prep-main .cp-path-next--focus,
-  .cp-prep-layout .cp-prep-main .cp-path-next--locked {
-    position: fixed;
-    left: var(--cx-gutter);
-    right: var(--cx-gutter);
-    bottom: calc(var(--cx-space-8) * 2 + var(--cx-space-48) + var(--cx-space-8) + env(safe-area-inset-bottom, 0px));
-    width: auto;
-    margin: 0;
-  }
-  .cp-prep-layout:has(.cp-path-next) {
-    /* Kart en çok 104 px + alt sekme çubuğuyla arası; sayfanın sonu kartın üstünde biter. */
-    padding-bottom: calc(104px + var(--cx-space-32));
-  }
-}
+/* Telefonda da akışta, yolun başında (29 Kasım 2026): alt sekme çubuğunun üstündeki sabit kart çift katman sıkışması
+   yapıyordu. Yerleşim aşağıdaki "Sadeleştirme" bölümünde, her genişlikte aynı. */
 .cp-prep-layout .cp-path-next .cp-path-next-title {
   margin: 0;
   font: var(--cx-t-title-l);
@@ -723,31 +706,24 @@
   display: contents;
 }
 
-/* ---------- Telefon (<768 px): küçük kart, en çok 104 px ---------- */
+/* ---------- Telefon (<768 px): kart akışta, yolun başında; kompakt dolgu ---------- */
 @media (max-width: 767px) {
   .cp-prep-layout .cp-prep-main .cp-path-next,
   .cp-prep-layout .cp-prep-main .cp-path-next--focus,
   .cp-prep-layout .cp-prep-main .cp-path-next--locked {
     gap: var(--cx-space-8);
-    max-height: 104px;
-    padding: var(--cx-space-12);
+    padding: var(--cx-space-16);
     overflow: visible;
   }
-  /* Rozetler, süre ve not bu genişlikte gizli; yalnız adım adı ve eylemler. */
-  .cp-prep-layout .cp-path-next .cp-prep-badges,
-  .cp-prep-layout .cp-path-next .cp-path-next-meta,
-  .cp-prep-layout .cp-path-next .cp-path-next-note {
-    display: none;
-  }
+  /* Kart akışta (alt çubukla yarışmıyor): rozetler ve süre görünür, ad iki satıra kadar sarar. */
   .cp-prep-layout .cp-path-next .cp-path-next-title {
     min-width: 0;
-    padding-inline: var(--cx-space-4);
-    font: var(--cx-t-title-s);
+    font: var(--cx-t-title-m);
     letter-spacing: var(--cx-ls-heading);
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    overflow-wrap: normal;
   }
   .cp-prep-layout .cp-path-next .cp-path-next-actions,
   .cp-prep-layout .cp-path-next .cp-path-next-actions--stack {
@@ -792,9 +768,9 @@
   }
   .cp-prep-layout .cp-path-next .is-more-open .cx-next-secondary {
     position: absolute;
-    left: 0;
-    /* Kartın üstünde: adım adı (20) + aralık (8) + iç dolgu (12) + 8 px boşluk. */
-    bottom: calc(100% + var(--cx-space-48));
+    right: 0;
+    /* Kart yolun başında: liste kartın altına açılır. */
+    top: calc(100% + var(--cx-space-8));
     z-index: 30;
     display: flex;
     flex-direction: column;
@@ -893,13 +869,6 @@
   color: var(--cx-text-primary);
 }
 
-/* Altta sabit "Devam et" kartının ölçülen yüksekliği kadar alt boşluk (kart iki satır düğmeyle 104 px'i aşabiliyor). */
-@media (max-width: 767px) {
-  .cp-prep-layout:has(.cp-path-next) {
-    padding-bottom: calc(var(--cp-next-h, 104px) + var(--cx-space-32));
-  }
-}
-
 /* ===================== Sadeleştirme (29 Kasım 2026) =====================
    Ürün sahibi: "her ekranda tek baskın eylem; yardımcı araçlar tek 'Araçlar' menüsünde; etiketsiz simge yok; sıradaki
    adım kartı yolun alt adımlarının ve bölüm başlıklarının üstüne binmesin". */
@@ -954,6 +923,16 @@
   background: var(--cx-gradient-signature);
 }
 
+/* Araçlar penceresi: ana menüde başlık kartla ve listelerle aynı sol kenarda (Geri düğmesi yalnız alt sayfalarda). */
+.cp-prep-sheet .cp-prep-sheet-bar[data-pane="menu"] {
+  grid-template-columns: minmax(0, 1fr) 2.5rem;
+}
+.cp-prep-sheet .cp-prep-sheet-bar[data-pane="menu"] h2 {
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
 /* Araçlar penceresi: iki grup başlığı. */
 .cp-prep-sheet-heading {
   margin: var(--cx-space-16) 0 var(--cx-space-8);
@@ -990,21 +969,29 @@
   }
 }
 
-/* Masaüstü ve tablet: sıradaki adım kartı yapışkan değil, yolun başında akışta. Yapışkan kart kaydırırken yolun alt
-   adımlarının ve "Aralıklı Tekrar ve Kontrol" gibi bölüm başlıklarının üstüne biniyordu. */
-@media (min-width: 768px) {
-  .cp-prep-layout .cp-prep-main {
-    display: flex;
-    flex-direction: column;
-  }
+/* Her genişlikte: sıradaki adım kartı yapışkan ya da sabit değil, yolun başında akışta. Yapışkan kart kaydırırken yolun
+   alt adımlarının ve "Aralıklı Tekrar ve Kontrol" gibi bölüm başlıklarının üstüne biniyordu; telefonda alt sekme
+   çubuğunun üstünde ikinci bir sabit katman oluyordu. Telefonda "Çalışma Yolu / İlerleme" sekmelerinin hemen altında. */
+.cp-prep-layout .cp-prep-main {
+  display: flex;
+  flex-direction: column;
+}
+.cp-prep-layout .cp-prep-main > .cp-path-next,
+.cp-prep-layout .cp-prep-main > .cp-path-next--focus,
+.cp-prep-layout .cp-prep-main > .cp-path-next--locked {
+  order: -1;
+  position: static;
+  margin: 0 0 var(--cx-space-24);
+  scroll-margin-top: var(--cx-space-24);
+}
+@media (max-width: 767px) {
   .cp-prep-layout .cp-prep-main > .cp-path-next,
   .cp-prep-layout .cp-prep-main > .cp-path-next--focus,
   .cp-prep-layout .cp-prep-main > .cp-path-next--locked {
-    order: -1;
-    position: static;
-    margin: 0 0 var(--cx-space-24);
-    scroll-margin-top: var(--cx-space-24);
+    margin-bottom: var(--cx-space-16);
   }
+}
+@media (min-width: 768px) {
   /* Ana kartta tek baskın düğme: ikincil seçimler "Diğer" menüsünde (seçilen adım kartlarında yığın kalır). */
   .cp-prep-layout .cp-path-next .cp-path-next-actions:not(.cp-path-next-actions--stack) {
     position: relative;

@@ -83,7 +83,7 @@ export type GuidanceSignal = "illusion_of_competence" | "fragile_mastery";
 /** Kayıtlı politika kararı (`exam_prep_topic_mastery.policy`). Rozet okurken hedefle yeniden değerlendirilir. */
 export type TopicPolicy = {
   version: 1;
-  /** Düzeltilmiş yüzde (ekrandaki sayı). */
+  /** Düzeltilmiş doğruluk yüzdesi. Ekrandaki sayı bunun güven payıyla çarpımı (`policyDisplayPct`). */
   pct: number;
   rawPct: number;
   measured: boolean;
@@ -96,6 +96,46 @@ export type TopicPolicy = {
   cards: { knew: number; hard: number; miss: number };
   guidance: GuidanceSignal | null;
 };
+
+/**
+ * Güven payı (29 Kasım 2026, P0): ekrandaki konu yüzdesi, konu en az bu kadar bağımsız cevapla ölçülene kadar cevap
+ * sayısıyla orantılı büyür. Canlı denemede tek dersin 3 sorusu 3/3 doğru gelince "+%100 kazandın · Konu hâkimiyeti
+ * %100" yazıyor, tek konulu hazırlık %0'dan %99'a sıçrıyordu: 3 cevap konunun tamamına dair hüküm değildir. Doğruluk
+ * (`pct`) kayıtta aynen durur; "Gelişiyor / Zayıf" ayrımı ona bakar, "Öğrendin" ve yüzde güvenle çarpılmış sayıya.
+ * 10 cevap ≈ bir dersin soruları + bir konu testi.
+ */
+export const MASTERY_FULL_EVIDENCE = 10;
+
+type ConfidenceFields = Pick<
+  TopicPolicy,
+  "evidenceCount" | "hintAssisted" | "objectiveCount" | "independentCorrect" | "distinctAttempts"
+>;
+
+/**
+ * Kanıt yeterli mi: "Öğrendin"in kanıt şartları (en az bir nesnel kaynak, ipucusuz en az 4 doğru, en az 2 ayrı
+ * değerlendirme adımı; Faz 4 kararı). Yeterliyse yüzde doğruluğun kendisidir.
+ */
+export function evidenceSufficient(policy: Partial<ConfidenceFields>): boolean {
+  return (
+    (policy.objectiveCount ?? 0) >= 1 &&
+    (policy.independentCorrect ?? 0) >= LEARNED_MIN_INDEPENDENT_CORRECT &&
+    (policy.distinctAttempts ?? 0) >= LEARNED_MIN_DISTINCT_ATTEMPTS
+  );
+}
+
+/** 0–1: konunun yüzdesine ne kadar güvenildiği (ipuçlu cevaplar sayılmaz; kayıtlı politikadan, yeniden hesap yok). */
+export function policyConfidence(policy: Pick<TopicPolicy, "evidenceCount" | "hintAssisted"> & Partial<ConfidenceFields>): number {
+  if (evidenceSufficient(policy)) return 1;
+  const independent = Math.max(0, policy.evidenceCount - Math.max(0, policy.hintAssisted ?? 0));
+  return Math.min(1, independent / MASTERY_FULL_EVIDENCE);
+}
+
+/** Ekrandaki konu yüzdesi: doğruluk × güven payı (bütün ekranlar `topicMasteryPercent` ile bunu okur). */
+export function policyDisplayPct(
+  policy: Pick<TopicPolicy, "pct" | "evidenceCount" | "hintAssisted"> & Partial<ConfidenceFields>,
+): number {
+  return Math.max(0, Math.min(100, Math.round(policy.pct * policyConfidence(policy))));
+}
 
 export function evidenceDecay(ageDays: number): number {
   return Math.pow(0.5, Math.max(0, ageDays) / EVIDENCE_HALF_LIFE_DAYS);
@@ -197,12 +237,10 @@ function finiteTarget(target: number | null | undefined): number {
 /** Rozet: kayıtlı sayılar + bugünkü hedef (hedef değişirse rozet de değişir). */
 export function policyBadge(policy: TopicPolicy | null | undefined, target: number | null | undefined): MasteryBadge {
   if (!policy || !policy.measured) return "unmeasured";
-  const learned =
-    policy.objectiveCount >= 1 &&
-    policy.independentCorrect >= LEARNED_MIN_INDEPENDENT_CORRECT &&
-    policy.distinctAttempts >= LEARNED_MIN_DISTINCT_ATTEMPTS &&
-    policy.pct >= finiteTarget(target);
+  // Faz 4 kuralı aynen: kanıt yeterliyse (`evidenceSufficient`) ekrandaki yüzde doğruluğun kendisidir, rozetle çelişmez.
+  const learned = evidenceSufficient(policy) && policy.pct >= finiteTarget(target);
   if (learned) return "learned";
+  // Gelişiyor / Zayıf doğruluğa bakar: az cevapla hepsi doğru olan öğrenci "Zayıf" görmez.
   return policy.pct >= DEVELOPING_MIN_SCORE ? "developing" : "weak";
 }
 

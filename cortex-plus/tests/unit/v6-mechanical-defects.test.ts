@@ -59,7 +59,8 @@ describe("Kusur 1 — tek yüzde, kanıt alt sınırı, çözüldü sayacı", ()
   it("yol, sözlü seçici, İlerleme ve Hazırsın aynı konu yüzdesini gösterir", () => {
     const label = "Fonksiyonlar";
     const expected = topicMasteryPercent(masterySnapshotFromRow(ROW));
-    expect(expected).toBe(75);
+    // 29 Kasım 2026 güven payı: 4 cevapta 3 doğru (%75) kanıt yetersizken 4/10 ile çarpılır → %30; bütün ekranlar aynı sayı.
+    expect(expected).toBe(30);
 
     // Sözlü konu seçici ve İlerleme (prep-insights-load) aynı okuyucu.
     const oral = topicPercentsByKey([ROW]).get(normalizeTopicKey(label));
@@ -127,7 +128,8 @@ describe("Kusur 1 — tek yüzde, kanıt alt sınırı, çözüldü sayacı", ()
     expect(screen.topics[0]?.state).not.toBe("ready");
 
     const three = snapshot({ evidenceCount: 3, firstAttemptCorrect: 3, firstAttemptTotal: 3 });
-    expect(topicMasteryPercent(three)).toBe(100);
+    // 29 Kasım 2026 güven payı: 3/3 doğru konunun tamamına dair hüküm değil (%100 değil, 3/10 → %30).
+    expect(topicMasteryPercent(three)).toBe(30);
     // Faz 4 (`LEARNED_MIN_INDEPENDENT_CORRECT` 4): üç doğru ölçülür ama henüz "Öğrendin" değildir.
     expect(topicState(three, 70)).toBe("needs_work");
     const four = snapshot({ evidenceCount: 4, firstAttemptCorrect: 4, firstAttemptTotal: 4, independentCorrect: 4, independentTotal: 4 });

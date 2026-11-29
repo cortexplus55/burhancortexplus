@@ -97,9 +97,30 @@ export function unitCountBand(effectivePages: number): UnitCountBand {
   return { min: 10, max: MAX_MAIN_UNITS };
 }
 
-/** Belgelerin öğretilebilir sayfalarının toplamı (kapak, boş, içindekiler, kaynakça, yalnız başlık sayılmaz). */
-export function effectivePageCount(documents: readonly Pick<ConsolidationDocument, "usablePages">[]): number {
-  return documents.reduce((sum, doc) => sum + new Set(doc.usablePages).size, 0);
+/**
+ * Fiziksel sayfası olmayan belgede (yapıştırılan metin, .txt, Word) bir "sayfa"nın karşılığı: yaklaşık bir PDF
+ * sayfasının metni. 29 Kasım 2026 (P0): 5 bölümlük uzun not tek sayfa sayılıyor, bant 1–3 üniteye iniyordu.
+ */
+export const TEXT_PAGE_EQUIVALENT_CHARS = 2_500;
+
+/**
+ * Belgelerin öğretilebilir sayfalarının toplamı (kapak, boş, içindekiler, kaynakça, yalnız başlık sayılmaz). PDF,
+ * fotoğraf ve sunu sayfası bir sayfadır; metin ve Word belgesinin sayfası metin hacmiyle tartılır.
+ */
+export function effectivePageCount(
+  documents: readonly (Pick<ConsolidationDocument, "usablePages"> & Partial<Pick<ConsolidationDocument, "kind" | "pageChars">>)[],
+): number {
+  return documents.reduce((sum, doc) => {
+    const pages = [...new Set(doc.usablePages)];
+    if (doc.kind !== "other" && doc.kind !== "office") return sum + pages.length;
+    return (
+      sum +
+      pages.reduce((count, page) => {
+        const chars = doc.pageChars?.[page];
+        return count + (typeof chars === "number" && chars > 0 ? Math.max(1, Math.ceil(chars / TEXT_PAGE_EQUIVALENT_CHARS)) : 1);
+      }, 0)
+    );
+  }, 0);
 }
 
 type Item = { title: string; topic: number | null };

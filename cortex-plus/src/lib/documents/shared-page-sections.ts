@@ -1,4 +1,4 @@
-import { headingBelongsTo, type DocumentSkeleton } from "@/lib/documents/outline-skeleton";
+import { headingBelongsTo, headingMatchScore, type DocumentSkeleton } from "@/lib/documents/outline-skeleton";
 
 /**
  * Aynı sayfadaki ayrı bölümler kayıtta düşmez (6 Kasım 2026, canlı telefon denetiminde bulundu).
@@ -35,8 +35,14 @@ export function restoreSectionLeaves<L extends Leaf>(cited: L[], kept: L[], skel
       (heading) =>
         heading.pages.some((page) => own.has(page)) &&
         headingBelongsTo(heading, leaf.topic.title) &&
-        // Başlık zaten kalan bir konunun bölümüyse bu konu onun kopyasıdır.
-        !owners.some((other) => headingBelongsTo(heading, other.topic.title)),
+        // Başlık zaten kalan bir konunun bölümüyse bu konu onun kopyasıdır. Başlığa kalan konu en az bu konu kadar
+        // iyi uymalı (29 Kasım 2026): tek dersli notta kardeş bölümler ortak kelimelerle birbirini "anıyordu".
+        !owners.some(
+          (other) =>
+            headingBelongsTo(heading, other.topic.title) &&
+            (heading.itemChars != null ||
+              headingMatchScore(heading.title, other.topic.title) >= headingMatchScore(heading.title, leaf.topic.title)),
+        ),
     );
     if (!section) continue;
     const shared = section.pages.filter((page) => own.has(page));

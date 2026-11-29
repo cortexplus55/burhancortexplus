@@ -121,6 +121,9 @@ export type PrepProgressView = {
   scoreBasis: string;
   /** Tamamlama (%): biten adım / yolun adımları (`pathCompletion`); "Hazırlık"tan ayrı ad, ayrı sayı. */
   completionPct: number;
+  /** Tamamlamanın iki sayısı: biten adım ve paydaki adım ("1 / 16 adım"). */
+  completionDone: number;
+  completionTotal: number;
   targetPct: number;
   /** Bu hafta biten etkinlik sayısı; kıyas ürününün "bu hafta" çipinin karşılığı. */
   weekActivities: number;
@@ -352,6 +355,8 @@ export function buildPrepProgressView(input: {
    * kayıtları aynı denemenin kopyası olduğu için listeye ikinci kez girmez.
    */
   mockResults?: PrepMockResult[];
+  /** Ücretsiz hesapta Plus adımları (bitmemişse Tamamlama paydasına girmez, `pathCompletion`). */
+  skipKinds?: ReadonlySet<string>;
   now?: Date;
 }): PrepProgressView {
   const now = (input.now ?? new Date()).getTime();
@@ -361,7 +366,7 @@ export function buildPrepProgressView(input: {
   const measured = input.measuredReadinessPct;
   // Ölçüm yoksa (eski yol) puan tamamlamanın kendisi (`pathCompletion`) — üçüncü bir ağırlıklı formül
   // (`readinessScore`) aynı "Hazırlık" adına başka sayı yazıyordu (30 Ekim 2026, Paket I #7).
-  const completion = pathCompletion(input.nodes);
+  const completion = pathCompletion(input.nodes, input.skipKinds);
   const scorePct =
     typeof measured === "number" ? Math.max(0, Math.min(100, Math.round(measured))) : completion.pct;
   const scoreBasis =
@@ -633,6 +638,8 @@ export function buildPrepProgressView(input: {
     scorePct,
     scoreBasis,
     completionPct: completion.pct,
+    completionDone: completion.done,
+    completionTotal: completion.total,
     targetPct,
     weekActivities,
     // Hedefteki konu ölçülmüş olmalı (Paket I #7 eşiği): ölçülmemiş konu hedefte sayılmaz.
