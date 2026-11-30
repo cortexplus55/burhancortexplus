@@ -144,6 +144,15 @@
   color: var(--cx-text-primary);
   white-space: nowrap;
 }
+/* Değer henüz bilinmiyor (bu tarayıcıda kayıt yok, sunucu cevabı bekleniyor): "Seçilmedi" yazmayan sessiz yer tutucu. */
+.cx-mood-pill-wait {
+  display: inline-block;
+  width: 64px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--cx-bg-3);
+  vertical-align: middle;
+}
 .cx-mood-pill-change {
   font: var(--cx-t-label-13, 600 13px/1.25 var(--cx-font-sans, inherit));
   color: var(--cx-text-brand);

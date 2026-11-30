@@ -36,6 +36,9 @@ export function mistakeRunRequested(message: string): boolean {
   return NOTEBOOK_RE.test(text) && RUN_RE.test(text);
 }
 
+/** Defter turunda kart gelene kadar yanıtın altında duran durum satırı (ham kart taslağı yerine). */
+export const MISTAKE_PENDING_LABEL = "Yanlışlar defterinden soru hazırlanıyor…";
+
 /** Öğrencinin "ilerlememi göster" de dediği tur. */
 export function progressRequested(message: string): boolean {
   return /ilerleme|ne\s+kadar\s+ilerle|durumum/u.test(fold(message));

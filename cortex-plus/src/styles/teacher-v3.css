@@ -309,6 +309,39 @@ html:has(.cx-v3-thread) body {
   letter-spacing: var(--cx-ls-label);
 }
 
+/* Soru kartı gelene kadar kartın yerinde duran durum satırı (ham kart taslağı yazılmaz; 30 Kasım 2026). */
+.cx-v3-card-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin: 12px 0 0;
+  padding: 12px 16px;
+  border-radius: var(--cx-radius-m, 16px);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font: 500 0.875rem / 1.4 var(--cx-font-sans);
+}
+.cx-v3-card-pending::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--cx-text-brand);
+  animation: cx-v3-card-pending 1.2s ease-in-out infinite;
+}
+@keyframes cx-v3-card-pending {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-v3-card-pending::before {
+    animation: none;
+  }
+}
+
 /* Kilit bilgi: hafif kalem izi. */
 .cx-v3 mark.cp-key {
   padding: 0.04em 0.22em;

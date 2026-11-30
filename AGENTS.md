@@ -3582,3 +3582,16 @@ Güncellenen: `ogretmen-v3-ekran`, `ogretmen-faz11-arayuz`, `magaza-uyumluluk-ek
 `sohbet-gecmisi-hazirlik-ui`, `ogretmen-materyal-baglantisi`, `ai-tutor-pedagogy`, `guven-duygu-kriz`, `mood-once-a-day`,
 `ogretmen-v2-pr1`, `ogretmen-v2-13a`; e2e `ogretmen-v3`, `ogretmen-faz11`, `ogretmen-v2`, `ogretmen-v3-konus`,
 `cozum-canli-kalem`, `sohbet-gecmisi`.
+
+**Canlı doğrulamadan sonra (30 Kasım 2026, #760 ve son cilalar).** Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Dosyayla açılan kurulum (`?documentId=`) yalnız AYNI dosyanın yarım taslağını sürdürür; başka dosyanın taslağına dönmez (önce eski "Çalışma planın hazır!" ekranı açılıyordu) | `exam-create-wizard.tsx` (`forThisFile`) |
+| Karşılama ekranında yazılan iş isteği (stüdyo aracı, özet, ders yolu, yanlışlar defteri, sırayla çözüm, "Daha fazla" komutu) ya da soru karşılama cevabı sayılmaz ("anlattığın için teşekkürler" demez) | `teacher/welcome-turn.ts`, `chat/route.ts` |
+| Profil panelindeki "Bugünkü ruh hali" ilk çizimde doğru: sekme belleği (ana ekranın sunucu değeri, baloncuk, seçim) ya da bu tarayıcının günlük kaydı; ikisi de yoksa "Seçilmedi" değil sessiz yer tutucu, sunucu cevabıyla yerleşir. Sunucu ve hidrasyon anlık görüntüsü "unknown" | `companion/daily-mood-store.ts` (`useSyncExternalStore`), `daily-mood-pill.tsx` |
+| Soru kartı (mini yoklama, yanlışlar defteri) ham alıntı olarak kelime kelime yazılmaz: akışta yoklama taslağı kesilir (`withoutQuickCheckDraft`), kesin yanıtta yalnız kartın öncesi açılır, kart tek parça çizilir; arada "Yanlışlar defterinden soru hazırlanıyor…" (defter turu) ya da "Soru hazırlanıyor…" | `teacher-v3-reply.tsx`, `quick-check.ts`, `mistake-run.ts` (`MISTAKE_PENDING_LABEL`) |
+| "Bu Konudan Ders Yolu Oluştur ve Aç" (`?istem=`) sohbetli kurulumu konuyu kendiliğinden gönderir; öğrenci ikinci kez "Gönder"e basmaz | `exam-create-entry.tsx` |
+| Sohbetle kurulumda "8. sınıf" (8.sınıf, 8 sınıf, sekizinci sınıf) yazılınca modelin genel seçimi (Okul, Serbest) LGS olur; öbür sınıflar, açık seçim (TYT …) ve "yazılı" geçen istek değişmez | `learning/grade-exam-type.ts`, `exam-prep/intake/route.ts` |
+
+Bekçi: `sor-orkestrasyon-canli.test.tsx`, `sor-ekrani-son-cilalar.test.tsx`.
