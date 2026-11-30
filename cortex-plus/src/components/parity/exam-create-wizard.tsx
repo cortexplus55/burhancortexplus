@@ -639,7 +639,12 @@ export function ExamCreateWizard({
     if (draftHydrated.current) return;
     draftHydrated.current = true;
     const pending = readPendingDocProcesses("exam-wizard")[0];
-    const local = readExamWizardDraft();
+    // Dosyayla açılış (30 Kasım 2026, canlı test: sohbetteki "Bu Dosyadan Ders Yolu Oluştur" kartı, Belgelerim): yalnız
+    // bu dosyayı içeren taslak sürdürülür. Önceden yarım kalmış başka bir kurulum açılıyor, yeni dosya hiç görünmüyordu.
+    const forThisFile = (draft: ExamWizardDraft | null | undefined) =>
+      !initialDocumentId || Boolean(draft?.materials.some((item) => item.id === initialDocumentId));
+    const stored = readExamWizardDraft();
+    const local = forThisFile(stored) ? stored : null;
 
     if (local) {
       applyDraft(local);
@@ -655,7 +660,7 @@ export function ExamCreateWizard({
     // Buradaki boş tarayıcı kopyası kıyasa girmez; girerse dolu sunucu kopyasını yener.
     let cancelled = false;
     void fetchExamWizardDraft().then((remote) => {
-      if (cancelled || draftResetAt.current || !startedDraft(remote)) return;
+      if (cancelled || draftResetAt.current || !startedDraft(remote) || !forThisFile(remote)) return;
       if (pickNewerDraft(startedDraft(local), remote) !== remote) return;
       applyDraft(remote!);
       writeExamWizardDraft(remote!);
@@ -663,7 +668,7 @@ export function ExamCreateWizard({
     return () => {
       cancelled = true;
     };
-  }, [applyDraft]);
+  }, [applyDraft, initialDocumentId]);
 
   useEffect(() => {
     if (!draftHydrated.current) return;

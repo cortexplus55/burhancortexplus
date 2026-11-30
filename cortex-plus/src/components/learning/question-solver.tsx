@@ -361,6 +361,11 @@ export type SolutionViewProps = {
   imageSrc?: string | null;
   /** Soru Çöz sayfası: görünüm değişince tercih saklanır (sohbet vermez). */
   onViewChange?: (view: SolveView) => void;
+  /**
+   * Sohbet sayfanın öbür sorularını kendisi teklif ediyor (30 Kasım 2026, "Bu sayfada N soru var" kartı): "fotoğrafı
+   * yeniden seç ve numarasını yaz" cümlesi çizilmez (iki yol birbirini söylemesin).
+   */
+  sequenced?: boolean;
 };
 
 /**
@@ -392,7 +397,7 @@ function CheckedSolutionView({ check, ...props }: SolutionViewProps & { check: S
         revealed={revealed}
         onReveal={() => setRevealed(true)}
       />
-      {solution.otherQuestions?.length ? (
+      {solution.otherQuestions?.length && !props.sequenced ? (
         <p className="cp-solver-note">
           {otherQuestionsLine({ questionNumber: solution.questionNumber, otherQuestions: solution.otherQuestions })}
         </p>
@@ -436,6 +441,7 @@ function FullSolutionView({
   onDiscuss,
   imageSrc,
   onViewChange,
+  sequenced = false,
   embedded = false,
 }: SolutionViewProps & {
   /** Kontrol kartının altında açılan doğru çözüm: soru başlığı, ek ve eylemler kartın kendisinde. */
@@ -530,7 +536,7 @@ function FullSolutionView({
       </header>
       )}
       {phase.note ? <p className="cp-solver-note">{phase.note}</p> : null}
-      {!embedded && solution.otherQuestions?.length ? (
+      {!embedded && !sequenced && solution.otherQuestions?.length ? (
         <p className="cp-solver-note">
           {otherQuestionsLine({ questionNumber: solution.questionNumber, otherQuestions: solution.otherQuestions })}
         </p>
