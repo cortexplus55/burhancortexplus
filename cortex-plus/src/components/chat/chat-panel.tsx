@@ -600,7 +600,39 @@ function ChatPanelSession({
   const [composerAssist, setComposerAssist] = useState<
     (typeof COMPOSER_MODES)[number]["id"] | null
   >(null);
+  const activeComposerMode = COMPOSER_MODES.find((mode) => mode.id === composerAssist) ?? null;
+  const composerToolbarRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  // Yanıt modu ve ruh hali menüleri: dışarıya dokunuş ve Esc kapatır; Esc'te odak açan düğmeye döner.
+  useEffect(() => {
+    if (!composerAssistOpen && !moodOpen) return;
+    const toggle = composerAssistOpen ? "mode" : "mood";
+    const close = () => {
+      setComposerAssistOpen(false);
+      setMoodOpen(false);
+    };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      const toolbar = composerToolbarRef.current;
+      if (!toolbar || !target) return;
+      const insideMenu = Boolean((target as Element).closest?.(".cp-composer-mode-menu"));
+      const onToggle = Boolean((target as Element).closest?.("[data-menu-toggle]"));
+      if (!insideMenu && !onToggle) close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      close();
+      composerToolbarRef.current?.querySelector<HTMLElement>(`[data-menu-toggle="${toggle}"]`)?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    // Yakalama aşamasında: geniş kutunun Esc'inden önce çalışır, `preventDefault` ile kutunun kapanmasını önler.
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [composerAssistOpen, moodOpen]);
   // Faz 3 (20 Kasım 2026): yazma alanı Safari ve Firefox'ta da büyüsün (CSS `field-sizing` yalnız Chrome'da).
   useAutoGrow(composerRef, input);
   // Faz 3: durum (`loading`) bir sonraki çizimde gelir; arada ikinci Enter / çift tık ikinci isteği göndermesin.
@@ -870,11 +902,14 @@ function ChatPanelSession({
     }
   }
 
+  // Ek gelince geniş yazma kutusu açılır (30 Kasım 2026): ana ekranın ince çubuğu önizleme ve "Soruyu çöz" seçimini
+  // göstermiyordu; ek ince çubukta görünmeden bekliyordu.
   function attachPending(file: File) {
     if (pendingPreview) URL.revokeObjectURL(pendingPreview);
     setPendingRemote(null);
     setPendingFile(file);
     setPendingPreview(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
+    setWideComposer(true);
   }
 
   function attachRemote(doc: { documentId: string; fileName: string }) {
@@ -882,6 +917,7 @@ function ChatPanelSession({
     setPendingFile(null);
     setPendingPreview(null);
     setPendingRemote(doc);
+    setWideComposer(true);
   }
 
   useEffect(() => {
@@ -889,12 +925,20 @@ function ChatPanelSession({
     return subscribeComposerAttach({
       attachFile: (file) => {
         attachPending(file);
-        toast.success("Eklendi — göndermek için mesajını yaz.");
+        toast.success(
+          file.type.startsWith("image/")
+            ? "Fotoğraf eklendi: \"Soruyu çöz\"e dokun ya da sorunu yaz."
+            : "Eklendi: göndermek için mesajını yaz.",
+        );
         composerRef.current?.focus();
       },
       attachRemote: (doc) => {
         attachRemote(doc);
-        toast.success("Telefon yüklemesi composer’a eklendi.");
+        toast.success(
+          isImageName(doc.fileName)
+            ? "Telefondaki fotoğraf geldi: \"Soruyu çöz\"e dokun ya da sorunu yaz."
+            : "Telefondaki dosya geldi: göndermek için mesajını yaz.",
+        );
         composerRef.current?.focus();
       },
     });
@@ -1062,11 +1106,21 @@ function ChatPanelSession({
     const file = pendingFile;
     const remote = pendingRemote;
     const text = input.trim();
+    // Boş ya da yalnız boşluk: hiçbir şey olmaz (30 Kasım 2026 stres testi). Önce "Bugün ne çalışıyoruz?" penceresi
+    // açılıyordu; Enter'a yanlışlıkla basan öğrenci yazdığı yerden koparılıyordu. Pencere "Başla" düğmesinde duruyor.
     if (!file && !remote && !text) {
-      setStartHubOpen(true);
+      if (input) setInput("");
       return;
     }
     typedRef.current = text;
+    // Telefondan (QR) gelen fotoğraf da soru çözücüye gider (30 Kasım 2026, stres testi P0): önceden belge sohbetine
+    // "dosyayı özetle" istemiyle gidiyordu, fotoğraftaki soru hiç çözülmüyordu. Belge (PDF, Word) eskisi gibi sohbete.
+    if (remote && isImageName(remote.fileName)) {
+      clearPending();
+      setInput("");
+      await solvePhoto(remote, text);
+      return;
+    }
     if (remote) {
       const prompt =
         text || "Yüklediğim dosyayı özetle ve sorularımı yanıtlamaya hazır ol.";
@@ -1131,7 +1185,13 @@ function ChatPanelSession({
     olarak çizilir ve sohbete metin olarak kaydedilir (sunucu); sonraki mesajlar onu bağlam olarak okur. Fotoğraf
     belgeye yüklenmez, sonraki mesajlarla da gitmez. İlk çözüm gelince yazma kutusu açılır; denetim arkada sürer.
   */
-  async function solvePhoto(file: File, note: string, intent?: "solve" | "check") {
+  async function solvePhoto(
+    source: File | { documentId: string; fileName: string },
+    note: string,
+    intent?: "solve" | "check",
+  ) {
+    const file = source instanceof File ? source : null;
+    const remoteDoc = source instanceof File ? null : source;
     const key = crypto.randomUUID();
     const controller = new AbortController();
     abortRef.current?.abort();
@@ -1143,7 +1203,7 @@ function ChatPanelSession({
     const label = intent === "check" ? "📷 Çözümümü kontrol et" : "📷 Fotoğraftaki soru";
     setMessages((prev) => [...prev, { role: "user", content: note ? `📷 ${note}` : label }]);
     let solveImage: string | undefined;
-    if (v2Main && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    if (file && v2Main && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
       solveImage = URL.createObjectURL(file);
       solveImageUrls.current.push(solveImage);
     }
@@ -1167,7 +1227,15 @@ function ChatPanelSession({
     };
     try {
       await requestSolve(
-        { file, text: note, toChat: true, conversationId: conversationId.current, signal: controller.signal, ...(v2Main && intent ? { intent } : {}) },
+        {
+          file,
+          ...(remoteDoc ? { documentId: remoteDoc.documentId } : {}),
+          text: note,
+          toChat: true,
+          conversationId: conversationId.current,
+          signal: controller.signal,
+          ...(v2Main && intent ? { intent } : {}),
+        },
         (event) => {
           if (event.type === "saved") {
             conversationId.current = event.conversationId;
@@ -1556,6 +1624,8 @@ function ChatPanelSession({
       setWideComposer(false);
     };
     const onKey = (event: KeyboardEvent) => {
+      // Açık menüyü kapatan Esc kutuyu da kapatmasın (menü kendi Esc'ini önce yakalar ve işaretler).
+      if (event.defaultPrevented) return;
       if (event.key !== "Escape" || input.trim() || pendingFile || pendingRemote || listening || transcribing) return;
       setWideComposer(false);
     };
@@ -1835,17 +1905,25 @@ function ChatPanelSession({
   /** Faz 11: eklenen fotoğrafla iki seçim; düz "Gönder" bugünkü gibi çözücüye gider ve sunucu kendisi karar verir. */
   async function sendPhotoIntent(intent: "solve" | "check") {
     const file = pendingFile;
-    if (!file || !file.type.startsWith("image/")) return;
+    const remote = pendingRemote;
+    const source =
+      file && file.type.startsWith("image/") ? file : remote && isImageName(remote.fileName) ? remote : null;
+    if (!source) return;
     if (!composerLock.tryAcquire()) return;
     try {
       const text = input.trim();
       clearPending();
       setInput("");
-      await solvePhoto(file, text, intent);
+      await solvePhoto(source, text, intent);
     } finally {
       composerLock.release();
     }
   }
+
+  /** Eklenen görsel (bilgisayardan ya da telefondan): "Soruyu çöz / Çözümümü kontrol et" seçimleri gösterilir. */
+  const pendingIsImage = Boolean(
+    pendingFile?.type.startsWith("image/") || (pendingRemote && isImageName(pendingRemote.fileName)),
+  );
 
   function appendTranscript(text: string) {
     if (!text.trim()) return;
@@ -2081,7 +2159,7 @@ function ChatPanelSession({
               </button>
             </span>
           )}
-          {pendingFile?.type.startsWith("image/") ? (
+          {pendingIsImage ? (
             <div className="cx-v3-photo-intents" role="group" aria-label="Fotoğrafla ne yapalım?">
               <button type="button" className="cx-v3-chip" disabled={loading} onClick={() => void sendPhotoIntent("solve")}>
                 Soruyu çöz
@@ -2795,7 +2873,7 @@ function ChatPanelSession({
                   )}
                   {/* Faz 11 (teacher.v2, ürün sahibinin kararı "kendiliğinden + düğme"): "Gönder" fotoğrafı bugünkü gibi
                       çözücüye yollar, sunucu kendisi karar verir; iki seçim isteği açıkça söyler. */}
-                  {v2Main && pendingFile?.type.startsWith("image/") ? (
+                  {v2Main && pendingIsImage ? (
                     <div className="cx-v2-photo-intents" role="group" aria-label="Fotoğrafla ne yapalım?">
                       <button type="button" className="cx-v2-chip" disabled={loading} onClick={() => void sendPhotoIntent("solve")}>
                         Soruyu çöz
@@ -2831,14 +2909,17 @@ function ChatPanelSession({
                   }
                 }}
               />
-              <div className="cp-sor-composer-toolbar">
-                <div className="cp-sor-composer-tools relative">
+              <div ref={composerToolbarRef} className="cp-sor-composer-toolbar relative">
+                {/* Araçlar yana kayan kutuda; açılır menüler bu kutunun DIŞINDA (aşağıda). İçerideyken kutunun taşma
+                    kırpması menüyü görünmez yapıyordu: "dört kare" ve "ayar" düğmeleri hiçbir şey açmıyor gibiydi. */}
+                <div className="cp-sor-composer-tools">
                   {(() => {
                     const imageButton = (
                       <button
                         type="button"
                         className="cp-sor-tool"
                         aria-label="Görsel ekle"
+                        title="Görsel ekle: soru fotoğrafı, PDF ya da belge"
                         disabled={loading}
                         onClick={() => {
                           if (typeof window !== "undefined") {
@@ -2858,6 +2939,7 @@ function ChatPanelSession({
                     type="button"
                     className="cp-sor-tool"
                     aria-label="Çizim tahtası"
+                    title="Çizim tahtası: elle çizip gönder"
                     disabled={loading}
                     onClick={() => openComposerDialog("sketch")}
                   >
@@ -2872,6 +2954,7 @@ function ChatPanelSession({
                     type="button"
                     className={cn("cp-sor-tool", mathOpen && "text-[var(--cp-subject)]")}
                     aria-label="Matematik simgeleri"
+                    title="Matematik simgeleri: √, π, kesir, üs"
                     aria-pressed={mathOpen}
                     disabled={loading}
                     onClick={() => {
@@ -2887,6 +2970,7 @@ function ChatPanelSession({
                     type="button"
                     className={cn("cp-sor-tool", tableOpen && "text-[var(--cp-subject)]")}
                     aria-label="Periyodik tablo"
+                    title="Periyodik tablo"
                     aria-haspopup="dialog"
                     onClick={() => {
                       setComposerAssistOpen(false);
@@ -2903,8 +2987,24 @@ function ChatPanelSession({
                       "cp-sor-tool",
                       composerAssistOpen && "text-[var(--cp-subject)]",
                     )}
-                    aria-label={examChrome ? "Araçlar" : "Mod seç"}
+                    aria-label={
+                      examChrome
+                        ? "Araçlar"
+                        : activeComposerMode
+                          ? `Yanıt modu: ${activeComposerMode.label}`
+                          : "Yanıt modu seç"
+                    }
+                    title={
+                      examChrome
+                        ? "Araçlar"
+                        : activeComposerMode
+                          ? `Yanıt modu: ${activeComposerMode.label} (değiştir)`
+                          : "Yanıt modu: Çözüm, Öneriler ya da Bugün"
+                    }
+                    aria-haspopup="menu"
                     aria-expanded={composerAssistOpen}
+                    aria-pressed={examChrome ? undefined : Boolean(activeComposerMode)}
+                    data-menu-toggle="mode"
                     disabled={loading}
                     onClick={() => {
                       setMathOpen(false);
@@ -2914,58 +3014,16 @@ function ChatPanelSession({
                   >
                     <LayoutGrid className="h-4 w-4" aria-hidden />
                   </button>
-                  {composerAssistOpen ? (
-                    <div className="cp-composer-mode-menu" role="menu">
-                      {COMPOSER_MODES.map((mode) => {
-                        const Icon = mode.icon;
-                        return (
-                          <button
-                            key={mode.id}
-                            type="button"
-                            role="menuitem"
-                            className={cn(
-                              "cp-composer-mode-item",
-                              composerAssist === mode.id && "cp-composer-mode-item--active",
-                            )}
-                            onClick={() => {
-                              setComposerAssist(mode.id);
-                              setComposerAssistOpen(false);
-                            }}
-                          >
-                            <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                            <span>
-                              <strong className="block text-sm">{mode.label}</strong>
-                              <span className="text-xs text-[var(--cp-muted)]">{mode.hint}</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                      {examChrome ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="cp-composer-mode-item"
-                          onClick={() => {
-                            setComposerAssistOpen(false);
-                            setMathOpen(true);
-                          }}
-                        >
-                          <PenLine className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                          <span>
-                            <strong className="block text-sm">Matematik</strong>
-                            <span className="text-xs text-[var(--cp-muted)]">Simge klavyesi</span>
-                          </span>
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
                   {/* kıyas ürünü gibi: ayar düğmesi önce bugünkü ruh halini sorar;
                       tüm ayarlar menünün sonunda (1 Ekim 2026). */}
                   <button
                     type="button"
                     className={cn("cp-sor-tool", moodOpen && "text-[var(--cp-subject)]")}
-                    aria-label="Ayarlar"
+                    aria-label="Ruh hali ve ayarlar"
+                    title="Bugünkü ruh hali ve ayarlar"
+                    aria-haspopup="menu"
                     aria-expanded={moodOpen}
+                    data-menu-toggle="mood"
                     onClick={() => {
                       setMathOpen(false);
                       setComposerAssistOpen(false);
@@ -2974,42 +3032,6 @@ function ChatPanelSession({
                   >
                     <SlidersHorizontal className="h-4 w-4" aria-hidden />
                   </button>
-                  {moodOpen ? (
-                    <div className="cp-composer-mode-menu cp-mood-menu" role="menu" aria-label="Bugünkü ruh hali">
-                      <p className="cp-mood-menu-title">Bugünkü ruh hali</p>
-                      <div className="cp-mood-menu-grid">
-                        {MOOD_OPTIONS.map((option) => (
-                          <button
-                            key={option.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={chatMood === option.id}
-                            className={cn("cp-mood-chip", chatMood === option.id && "is-on")}
-                            onClick={() => chooseMood(option.id)}
-                          >
-                            <span aria-hidden>{option.emoji}</span> {option.title}
-                          </button>
-                        ))}
-                      </div>
-                      {examChrome ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="cp-mood-menu-more"
-                          onClick={() => {
-                            setMoodOpen(false);
-                            openComposerDialog("profile");
-                          }}
-                        >
-                          Tüm ayarlar
-                        </button>
-                      ) : (
-                        <Link href="/ayarlar" role="menuitem" className="cp-mood-menu-more">
-                          Tüm ayarlar
-                        </Link>
-                      )}
-                    </div>
-                  ) : null}
                   {/* Besteci bölgesi transform'lu; sabit pencere ancak body'de
                       tam ekranı kaplar. */}
                   {tableOpen && typeof document !== "undefined"
@@ -3037,6 +3059,88 @@ function ChatPanelSession({
                       )
                     : null}
                 </div>
+                {composerAssistOpen ? (
+                  <div className="cp-composer-mode-menu" role="menu" aria-label={examChrome ? "Araçlar" : "Yanıt modu"}>
+                    {COMPOSER_MODES.map((mode) => {
+                      const Icon = mode.icon;
+                      const active = composerAssist === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          className={cn("cp-composer-mode-item", active && "cp-composer-mode-item--active")}
+                          onClick={() => {
+                            // Seçili moda yeniden dokunmak modu kapatır (mesaj olduğu gibi gider).
+                            setComposerAssist(active ? null : mode.id);
+                            setComposerAssistOpen(false);
+                            composerRef.current?.focus();
+                          }}
+                        >
+                          <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                          <span>
+                            <strong className="block text-sm">{mode.label}</strong>
+                            <span className="text-xs text-[var(--cp-muted)]">{mode.hint}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {examChrome ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="cp-composer-mode-item"
+                        onClick={() => {
+                          setComposerAssistOpen(false);
+                          setMathOpen(true);
+                        }}
+                      >
+                        <PenLine className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        <span>
+                          <strong className="block text-sm">Matematik</strong>
+                          <span className="text-xs text-[var(--cp-muted)]">Simge klavyesi</span>
+                        </span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {moodOpen ? (
+                  <div className="cp-composer-mode-menu cp-mood-menu" role="menu" aria-label="Bugünkü ruh hali">
+                    <p className="cp-mood-menu-title">Bugünkü ruh hali</p>
+                    <div className="cp-mood-menu-grid">
+                      {MOOD_OPTIONS.map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={chatMood === option.id}
+                          className={cn("cp-mood-chip", chatMood === option.id && "is-on")}
+                          onClick={() => chooseMood(option.id)}
+                        >
+                          <span aria-hidden>{option.emoji}</span> {option.title}
+                        </button>
+                      ))}
+                    </div>
+                    {examChrome ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="cp-mood-menu-more"
+                        onClick={() => {
+                          setMoodOpen(false);
+                          openComposerDialog("profile");
+                        }}
+                      >
+                        Tüm ayarlar
+                      </button>
+                    ) : (
+                      <Link href="/ayarlar" role="menuitem" className="cp-mood-menu-more">
+                        Tüm ayarlar
+                      </Link>
+                    )}
+                  </div>
+                ) : null}
                 <div className="cp-sor-composer-voice">
                   <button
                     type="button"
@@ -3053,6 +3157,7 @@ function ChatPanelSession({
                           ? "Sesin çözümleniyor"
                           : "Mikrofon"
                     }
+                    title={listening ? "Kaydı bitir" : "Sesle yaz: konuş, yazıya dökülsün"}
                     disabled={loading || transcribing}
                     onClick={startVoiceInput}
                   >
@@ -3092,6 +3197,7 @@ function ChatPanelSession({
                       type="button"
                       className="cp-send"
                       aria-label="Yanıtı durdur"
+                      title="Yanıtı durdur"
                       onClick={stopGeneration}
                     >
                       <Square className="h-3.5 w-3.5" aria-hidden />

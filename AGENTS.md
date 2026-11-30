@@ -3355,6 +3355,27 @@ Bekçi: `cozum-canli-kalem.test.tsx` (kelimeler, tek parça formül, sıra, "Hep
 azaltma, ipucu modunda açılan adım, kayan kutu), e2e `cozum-canli-kalem.spec.ts` (390 ve 1280 px sohbette fotoğraf çözümü: yazım
 başlar, kalem kapsülün üstünde görünür, cevap adımlardan sonra; çözüm sayfasında "Hepsini göster").
 
+### Sor ekranı stres testi (30 Kasım 2026) — fotoğraf akışı, yazma alanı, Soru Çöz
+
+/ogretmen ("Sor" çubuğu) ve /soru-coz stres testi. Canlıda ölçüldü: bilgisayardan seçilen 3,8 MB fotoğraf iki ekranda da
+çözülüyordu (Soru Çöz 29 sn, sohbet 14 sn, cevap doğru); bozuk olan telefondan (QR) gelen fotoğraftı. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Telefondan (QR) gelen fotoğraf soru çözücüye gider**: önce belge sohbetine "Yüklediğim dosyayı özetle" istemiyle gidiyordu, "Soruyu çöz" seçimi hiç çıkmıyordu. İstek dosya değil `documentId` taşır; sunucu belgeyi yalnız sahibine açar (`user_id`, silinmemiş, depo yolu sahibinin klasöründe), yalnız görüntü türü, ham boy 15 MB, HEIC JPEG'e çevrilir; bulunamazsa 400 `image_missing`. Telefondan gelen PDF/Word eskisi gibi sohbete. Görsel eklenince (bilgisayar ya da telefon) "Soruyu çöz / Çözümümü kontrol et" | `solve-document-image.ts`, `api/ai/solve/route.ts`, `chat-panel.tsx` (`pendingIsImage`, `solvePhoto(source)`) |
+| **Küçültme güvencesi**: tek küçültücüden sonra hâlâ 4 MB'ı aşan fotoğraf 1400 px %75, sonra 1024 px %70 denenir (`encodeImage`); hiçbiri olmazsa istek atılmaz, öğrenci "fotoğraf çok büyük" görür. Sunucunun 400'ü kendi cümlesiyle (`image_too_large`, `image_unsupported`, `image_missing`); genel 400'de eski "fotoğraf seç ya da soruyu yaz". HEIC'i çözemeyen tarayıcıda dosya olduğu gibi gider, sunucu çevirir. Sınırlar ve cümleler tek dosyada | `solve-image.ts`, `solve-client.ts` (`solveUploadFile`, `SolveImageError`) |
+| **Yazılı eksik soru** ("x kaçtır?") fotoğraf uyarısı almaz: `incomplete_text`, "Sorun eksik görünüyor; bilinenleri veya denklemi biraz daha net yazar mısın?"; fotoğraf sayacına yazılmaz | `solve-run.ts` |
+| **Yazma alanı menüleri** ("Yanıt modu", "Ruh hali ve ayarlar") araç kutusunun DIŞINDA, araç çubuğuna bağlı: araç kutusu yana kaydığı için (`overflow-x: auto`) içindeki menüyü kırpıyordu, iki düğme hiçbir şey açmıyor gibiydi. Esc ve dışarı dokunuş kapatır (Esc yakalama aşamasında, geniş kutuyu kapatmaz), odak düğmeye döner. Seçili yanıt modu düğmede (`aria-pressed`, ad "Yanıt modu: Öneriler"); seçili moda yeniden dokunmak kapatır. Altı aracın hepsinde Türkçe `title` ipucu | `chat-panel.tsx`, `parity-shell.css` |
+| Boş ya da yalnız boşluk + Enter hiçbir şey açmaz ve göndermez (önce "Bugün ne çalışıyoruz?" açılıyordu; pencere "Başla"da duruyor). Ek gelince geniş yazma kutusu açılır (ince çubukta ek görünmeden bekliyordu) | `chat-panel.tsx` (`sendComposerNow`, `attachPending`) |
+| Öğretmen v3 eylem düğmesi yalnız o anki kipin içeriğini çizer: iki içerik saydamlıkla değişirken yanıt başlayınca "Konuş" yazısı ■'nin üstünde görünüyordu | `teacher-v3-composer.tsx`, `teacher-v3.css` |
+| **Yükleme penceresi**: QR yuvası her durumda 10,5 rem kare (iskelet / kod / hata), kopyala düğmesi baştan yerinde ve hazır olana kadar kapalı (pencere 186 px zıplıyordu). Açık temada panel temanın yüzeyinde (koyu panelde lacivert yazıydı). Pencere açıkken ana ekranın davet şeridi gizli (`body:has([aria-modal="true"]) .cx-growth`): aynı adlı "Bağlantıyı kopyala ×" pencerenin parçası sanılıyordu | `upload-modal.tsx`, `parity-shell.css` |
+| **Soru Çöz**: görünüm ("Adım Adım Çözüm" / "Kendim Deneyeyim") gönderim formunda da seçilir ve bu tarayıcıda kalır (`cp:soru-coz:mod`, yoksa profilin anlatım tarzı). Ekrandaki çözüm sekmenin oturum deposunda (`cp:soru-coz:cozum`, 6 saat, fotoğrafın 720 px kopyası, hazırlık eşleşmeli): F5'te boyamadan önce geri gelir ve kalemle yeniden yazılmaz (`markSolutionWritten`); "Yeni Soru Yükle" siler. Çözüm gelince tanıtım başlığı ve rozetleri gizlenir (yalnız boş başlangıç ekranında) | `solve-mode-pref.ts`, `solve-session.ts`, `question-solver.tsx`, `question-solver.css` |
+| Kısa "Mantığı" (≤ 140 karakter) başlığın altında düz satır; uzun olan ince sol çizgiyle; kutu ve ampul yok. Kapalı "Çöz" dolu gri ve okunur (yarı saydam değil). Rozet "Çift Kontrollü Çözüm" ("Çift AI Sağlaması Yapıldı" değil) | `question-solver.tsx`, `question-solver.css` |
+
+Bekçi: `sor-ekrani-stres-testi.test.ts` (sınırlar, küçültme güvencesi, belge kimliğiyle istek, uç: sahiplik, HEIC, 400 cümleleri;
+yazılı eksik soru), `sor-ekrani-stres-testi-ui.test.tsx` (araç ipuçları, menüler kutunun dışında, boşluk Enter, telefon fotoğrafı
+çözücüye, v3 tek içerik, QR yuvası, Soru Çöz kalıcı görünüm ve F5), e2e `sor-ekrani.spec.ts` (390 ve 1280 px, iki tema).
+
 ## Hazırlık sayfası sekmeleri (29 Kasım 2026) — ilk ekran yol, analiz ve program kendi sekmesinde
 
 Ürün sahibi: "İlk ekranda yalnız başlık, özet ve çalışma yolu; seviye kontrolü, net getirecek konular, pekiştirme

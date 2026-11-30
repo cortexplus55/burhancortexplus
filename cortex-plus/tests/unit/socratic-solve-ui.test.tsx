@@ -51,7 +51,9 @@ describe("fotoğraftan çözüm Sokratik kalkan", () => {
     render(<SolutionView phase={done} initialTutorStyle="direct_solve" />);
     expect(screen.queryByRole("button", { name: "Çözüm Adımlarını Göster" })).toBeNull();
     expect(screen.getByText("Doğru cevap")).toBeTruthy();
-    expect(screen.getByText(/Çift AI Sağlaması/)).toBeTruthy();
+    // 30 Kasım 2026: "Çift AI Sağlaması Yapıldı" yerine sade ad.
+    expect(screen.getByText(/Çift Kontrollü Çözüm/)).toBeTruthy();
+    expect(screen.queryByText(/Çift AI/)).toBeNull();
     expect(screen.getByRole("link", { name: /Öğretmene Sor/ }).getAttribute("href")).toBe("/ogretmen");
   });
 });

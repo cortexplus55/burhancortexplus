@@ -11,6 +11,13 @@ import { signReviewToken, solutionReviewItem } from "@/lib/solve/solve-review";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
 import {
+  SOLVE_DOCUMENT_MISSING,
+  solveImageProblem,
+  solveImageProblemMessage,
+  type SolveImageProblem,
+} from "@/lib/solve/solve-image";
+import { loadSolveDocumentImage, solveUploadDataUrl } from "@/lib/solve/solve-document-image";
+import {
   CHECK_UNAVAILABLE_MESSAGE,
   checkIntentRefused,
   parseSolveIntent,
@@ -25,10 +32,14 @@ import {
 export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
-const MAX_BYTES = 4 * 1024 * 1024;
-const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MIN_TEXT = 8;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNCERTAIN_NOTE = "Emin değiliz: iki ayrı çözüm farklı sonuç verdi; cevabı kitabınla karşılaştır.";
+
+/** Fotoğraf sorunu kendi cümlesiyle (istemci "soruyu yaz" demesin). Sınır ve türler: `solve-image.ts`. */
+function imageProblem(problem: SolveImageProblem) {
+  return NextResponse.json({ error: solveImageProblemMessage(problem), code: `image_${problem}` }, { status: 400 });
+}
 
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "solve", limit: 8, trackSharing: true });
@@ -46,9 +57,15 @@ export async function POST(request: Request) {
   const conversationId = /^[0-9a-f-]{36}$/i.test(rawConversation) ? rawConversation : undefined;
   // Hazırlıktan açılan çözücü: şıklı soru tekrar listesine eklenebilir.
   const reviewable = form.get("review") === "1";
-  const hasFile = file instanceof File && file.size > 0;
-  if (hasFile && (file.size > MAX_BYTES || !ALLOWED.has(file.type))) return errorResponse(400, "invalid_input");
-  if (!hasFile && text.length < MIN_TEXT) return errorResponse(400, "invalid_input");
+  const uploaded = file instanceof File && file.size > 0 ? file : null;
+  // Telefondan (QR) yüklenen fotoğraf (30 Kasım 2026): dosya gövdede değil depoda; sahibini denetleyip sunucu okur.
+  const rawDocument = String(form.get("documentId") ?? "");
+  const documentId = !uploaded && UUID.test(rawDocument) ? rawDocument : undefined;
+  if (uploaded) {
+    const problem = solveImageProblem(uploaded);
+    if (problem) return imageProblem(problem);
+  }
+  if (!uploaded && !documentId && text.length < MIN_TEXT) return errorResponse(400, "invalid_input");
 
   // El yazısı çözüm kontrolü (21 Kasım 2026): `teacher.v2` açıkken fotoğrafta öğrencinin satırları görülürse kontrol
   // kendiliğinden açılır; açık "check" isteği yalnız bayrak açıkken kabul edilir. Bayrak kapalıyken çözücü bugünkü gibi.
@@ -57,9 +74,22 @@ export async function POST(request: Request) {
   if (checkIntentRefused(intent, checkEnabled)) {
     return NextResponse.json({ error: CHECK_UNAVAILABLE_MESSAGE, code: "check_unavailable" }, { status: 409 });
   }
+  let imageDataUrl: string | undefined;
+  if (uploaded) {
+    imageDataUrl = (await solveUploadDataUrl(uploaded)) ?? undefined;
+    if (!imageDataUrl) return imageProblem("unsupported");
+  } else if (documentId) {
+    const stored = await loadSolveDocumentImage(service, userId, documentId);
+    if (!stored.ok) {
+      if (stored.reason === "not_found") {
+        return NextResponse.json({ error: SOLVE_DOCUMENT_MISSING, code: "image_missing" }, { status: 400 });
+      }
+      return imageProblem(stored.reason === "too_large" ? "too_large" : "unsupported");
+    }
+    imageDataUrl = stored.dataUrl;
+  }
+  const hasFile = Boolean(imageDataUrl);
   const work = studentWorkMode({ intent, enabled: checkEnabled, image: hasFile });
-
-  const imageDataUrl = hasFile ? `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString("base64")}` : undefined;
 
   const verdict = await moderate({ text, imageUrls: imageDataUrl ? [imageDataUrl] : [] });
   if (verdict.action !== "allow") {

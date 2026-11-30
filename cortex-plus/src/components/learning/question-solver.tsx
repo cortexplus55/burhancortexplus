@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, ChevronsRight, ImageUp, ListPlus, RotateCcw, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import { CreditGate } from "@/components/paywall/credit-gate";
@@ -22,6 +22,18 @@ import { useLiveWriting } from "@/components/parity/live-notebook/use-live-writi
 import { useLivePrefs } from "@/components/parity/live-notebook/live-prefs";
 import { LIVE_COPY, LivePen } from "@/components/parity/live-notebook/live-controls";
 import { canAnimateLive } from "@/components/parity/live-notebook/live-engine";
+import {
+  solveViewFromTutorStyle,
+  tutorStyleForView,
+  useSolveView,
+  type SolveView,
+} from "@/lib/solve/solve-mode-pref";
+import {
+  clearActiveSolution,
+  loadActiveSolution,
+  saveActiveSolution,
+  solutionThumbnail,
+} from "@/lib/solve/solve-session";
 import "@/styles/live-notebook.css";
 import "@/styles/question-solver.css";
 
@@ -48,10 +60,40 @@ export function QuestionSolver({
   const [paywallMeter, setPaywallMeter] = useState<"photo" | "chat">("photo");
   const [paywallMessage, setPaywallMessage] = useState("Bu soru için bugünkü hakkın yetmiyor.");
   const [seconds, setSeconds] = useState(0);
+  // Sayfa yenilenince geri gelen çözümün fotoğrafı (küçük kopya); yeni seçilen fotoğraf varken o gösterilir.
+  const [restoredImage, setRestoredImage] = useState<string | null>(null);
+  const [view, setView] = useSolveView(solveViewFromTutorStyle(tutorStyle));
+  const thumbRef = useRef<Promise<string | null> | null>(null);
+  const prepId = prep?.id ?? null;
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => (previewUrl ? URL.revokeObjectURL(previewUrl) : undefined), [previewUrl]);
+
+  // F5 (30 Kasım 2026): ekrandaki çözüm bu sekmenin deposundan geri gelir, kalemle yeniden yazılmaz. Boyamadan önce
+  // (yerleşim etkisi): boş form bir an görünüp çözüme atlamasın.
+  useIsomorphicLayoutEffect(() => {
+    const saved = loadActiveSolution(prepId);
+    if (!saved) return;
+    markSolutionWritten(saved.phase.solution);
+    setPhase(saved.phase);
+    setText(saved.text);
+    setRestoredImage(saved.image);
+  }, [prepId]);
+
+  // Çözüm (ve denetimden sonraki düzeltmesi) her değiştiğinde saklanır.
+  useEffect(() => {
+    if (phase.kind !== "done") return;
+    let cancelled = false;
+    const done = phase;
+    void (thumbRef.current ?? Promise.resolve(null)).then((thumb) => {
+      if (cancelled) return;
+      saveActiveSolution({ phase: done, text, image: thumb ?? restoredImage, prepId });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, text, restoredImage, prepId]);
 
   useEffect(() => {
     if (phase.kind !== "solving") return;
@@ -77,6 +119,8 @@ export function QuestionSolver({
     if (!canSolve) return;
     setPhase({ kind: "solving", stage: "solving" });
     setReviewToken(null);
+    setRestoredImage(null);
+    thumbRef.current = file ? solutionThumbnail(file) : null;
     await requestSolve({ file, text, review: Boolean(prep) }, (event) => {
       if (event.type === "reviewable") {
         setReviewToken(event.token);
@@ -92,6 +136,9 @@ export function QuestionSolver({
   }
 
   function reset() {
+    clearActiveSolution();
+    thumbRef.current = null;
+    setRestoredImage(null);
     setReviewToken(null);
     setFile(null);
     setText("");
@@ -99,9 +146,30 @@ export function QuestionSolver({
   }
 
   return (
-    <div className="cp-solver">
+    <div className="cp-solver" data-state={phase.kind}>
       {phase.kind !== "done" ? (
         <div className="cp-solver-input">
+          {/* Görünüm göndermeden önce seçilir (30 Kasım 2026): önceden yalnız çözüm geldikten sonra değişiyordu. */}
+          <div className="cp-solver-modes cp-solver-modes--form" role="radiogroup" aria-label="Çözüm nasıl gelsin?">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view === "full"}
+              className={view === "full" ? "is-on" : undefined}
+              onClick={() => setView("full")}
+            >
+              ⚡ Adım Adım Çözüm
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view === "socratic"}
+              className={view === "socratic" ? "is-on" : undefined}
+              onClick={() => setView("socratic")}
+            >
+              💡 Kendim Deneyeyim (İpucu Modu)
+            </button>
+          </div>
           <div className="cp-solver-pickers">
             <button type="button" className="cp-solver-pick" onClick={() => cameraRef.current?.click()}>
               <Camera aria-hidden /> Fotoğraf çek
@@ -152,9 +220,10 @@ export function QuestionSolver({
       ) : (
         <SolutionView
           phase={phase}
-          imageSrc={previewUrl}
+          imageSrc={previewUrl ?? restoredImage}
           onReset={reset}
-          initialTutorStyle={tutorStyle}
+          initialTutorStyle={tutorStyleForView(view)}
+          onViewChange={setView}
           extra={prep && reviewToken ? <AddToReview key={reviewToken} prepId={prep.id} token={reviewToken} /> : null}
         />
       )}
@@ -211,7 +280,7 @@ function TrustBadge({
   }
   return (
     <span className="cp-solver-shield" title={status === "verified" ? "İki ayrı çözüm ve denetim aynı sonucu verdi" : "İki ayrı çözüm aynı sonucu verdi"}>
-      🛡️ Çift AI Sağlaması Yapıldı
+      🛡️ Çift Kontrollü Çözüm
     </span>
   );
 }
@@ -232,9 +301,21 @@ export function otherQuestionsLine(solution: { questionNumber?: string; otherQue
 */
 const writtenSolutions = new Set<string>();
 
+/** Bu boydan kısa "Mantığı" satır içi yazılır (kutusuz). */
+const SAY_INLINE_MAX = 140;
+
 export function solutionWriteKey(solution: { question: string; answer: { value?: string; text?: string } }, embedded: boolean): string {
   return `${embedded ? "e" : "f"}|${solution.question}|${solution.answer.value ?? solution.answer.text ?? ""}`;
 }
+
+/** Geri getirilen çözüm (F5) kalemle yeniden yazılmaz: yazılmış sayılır. */
+export function markSolutionWritten(solution: { question: string; answer: { value?: string; text?: string } }) {
+  writtenSolutions.add(solutionWriteKey(solution, false));
+  writtenSolutions.add(solutionWriteKey(solution, true));
+}
+
+/** Sunucuda çizilirken `useEffect`, tarayıcıda boyamadan önce (`useLayoutEffect`). */
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 function prefersReducedMotion(): boolean {
   try {
@@ -278,6 +359,8 @@ export type SolutionViewProps = {
   initialTutorStyle?: TutorStyle;
   onDiscuss?: (prompt: string) => void;
   imageSrc?: string | null;
+  /** Soru Çöz sayfası: görünüm değişince tercih saklanır (sohbet vermez). */
+  onViewChange?: (view: SolveView) => void;
 };
 
 /**
@@ -352,6 +435,7 @@ function FullSolutionView({
   initialTutorStyle,
   onDiscuss,
   imageSrc,
+  onViewChange,
   embedded = false,
 }: SolutionViewProps & {
   /** Kontrol kartının altında açılan doğru çözüm: soru başlığı, ek ve eylemler kartın kendisinde. */
@@ -394,6 +478,13 @@ function FullSolutionView({
   function openFull() {
     setView("full");
     setShown(steps.length);
+    if (!embedded) onViewChange?.("full");
+  }
+
+  function openSocratic() {
+    setView("socratic");
+    setShown(0);
+    if (!embedded) onViewChange?.("socratic");
   }
 
   function revealSteps() {
@@ -461,10 +552,7 @@ function FullSolutionView({
             role="tab"
             aria-selected={view === "socratic"}
             className={view === "socratic" ? "is-on" : undefined}
-            onClick={() => {
-              setView("socratic");
-              setShown(0);
-            }}
+            onClick={openSocratic}
           >
             💡 Kendim Deneyeyim (İpucu Modu)
           </button>
@@ -509,8 +597,10 @@ function FullSolutionView({
                 </h3>
                 {step.math ? <MathText text={step.math} className={live ? "cp-solver-math lw lw-atom" : "cp-solver-math"} /> : null}
                 {step.say ? (
-                  <p className="cp-solver-say">
-                    <span className={live ? "cp-solver-why lw lw-atom" : "cp-solver-why"}>💡 Mantığı:</span>{" "}
+                  // Sade satır (30 Kasım 2026): her adımda kutulu ve ampullü "Mantığı" ekranı kalabalıklaştırıyordu.
+                  // Kısa gerekçe satır içi; uzun gerekçe ince bir çizgiyle ayrılır.
+                  <p className={step.say.length <= SAY_INLINE_MAX ? "cp-solver-say cp-solver-say--inline" : "cp-solver-say"}>
+                    <span className={live ? "cp-solver-why lw lw-atom" : "cp-solver-why"}>Mantığı:</span>{" "}
                     <Words text={step.say} live={live} />
                   </p>
                 ) : null}

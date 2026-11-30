@@ -1005,21 +1005,24 @@ html:has(.cx-v3-thread) body {
   width: 18px;
   height: 18px;
 }
+/* Kipler arasında yalnız bir içerik var (bileşen yalnız o anki kipi çizer); yeni içerik genişlik değişirken belirir. */
+.cx-v3-action-talk,
+.cx-v3-action-icon {
+  animation: cx-v3-action-in var(--cx-dur-scale) var(--cx-ease-out) both;
+}
 .cx-v3-action-talk {
-  opacity: 0;
   white-space: nowrap;
   font: var(--cx-t-button-s);
+}
+@keyframes cx-v3-action-in {
+  from {
+    opacity: 0;
+  }
 }
 .cx-v3-action[data-mode="talk"] {
   width: 6.5rem;
   background: var(--cx-text-primary);
   color: var(--cx-bg-0);
-}
-.cx-v3-action[data-mode="talk"] .cx-v3-action-talk {
-  opacity: 1;
-}
-.cx-v3-action[data-mode="talk"] .cx-v3-action-icon {
-  opacity: 0;
 }
 .cx-v3-action[data-mode="stop"] {
   background: var(--cx-bg-3);
@@ -1486,6 +1489,10 @@ html:has(.cx-v3-thread) body {
   .cx-v3-sheet,
   .cx-v3-sheet-backdrop {
     transition: none;
+  }
+  .cx-v3-action-talk,
+  .cx-v3-action-icon {
+    animation: none;
   }
   .cx-v3-sheet[data-starting-style],
   .cx-v3-sheet[data-ending-style] {

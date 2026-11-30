@@ -116,9 +116,27 @@
   background: var(--c-action-hover);
 }
 
-.cp-solver-go:disabled {
-  opacity: 0.55;
+/* Kapalı "Çöz" okunur (30 Kasım 2026): yarı saydam renkli düğmede beyaz yazı silik kalıyordu. Kapalıyken dolu gri
+   zemin ve okunur yazı; çözüm sürerken aşama yazısı da bu hâlde okunur. */
+.cp-solver-go:disabled,
+.cp-solver-page .cp-solver-go:disabled {
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-surface-2);
+  color: var(--c-text-muted);
+  opacity: 1;
   cursor: default;
+}
+
+/* Görünüm seçimi gönderim formunda (30 Kasım 2026): soru göndermeden önce seçilir, tercih bu tarayıcıda kalır. */
+.cp-solver-modes--form {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* Çözüm gelince sayfanın tanıtım başlığı ("Fotoğraftan Çözüm", rozetler) gizlenir; yalnız boş başlangıç ekranında
+   görünür (30 Kasım 2026). */
+.cp-solver-page:has(.cp-solver[data-state="done"]) .cp-solver-hero {
+  display: none;
 }
 
 .cp-solver-secondary {
@@ -408,16 +426,23 @@
   white-space: pre-wrap;
 }
 
+/* "Mantığı" sade (30 Kasım 2026): kutu ve ampul her adımda ekranı kalabalıklaştırıyordu. Uzun gerekçe ince bir sol
+   çizgiyle ayrılır; kısa gerekçe başlığın altında düz bir satır. */
 .cp-solver-say {
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  border-radius: var(--r-lg, 0.75rem);
-  background: var(--c-surface-2);
+  margin: 6px 0 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--c-border-strong);
   font: var(--t-body-14);
   color: var(--c-text-muted);
 }
 
+.cp-solver-say--inline {
+  padding: 0;
+  border-left: 0;
+}
+
 .cp-solver-why {
+  font-weight: 600;
   color: var(--c-text-subtle);
 }
 
