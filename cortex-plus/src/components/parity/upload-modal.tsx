@@ -25,6 +25,7 @@ export function UploadModal({
   const [uploadUrl, setUploadUrl] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   onCloseRef.current = onClose;
   onRemoteRef.current = onRemote;
@@ -35,6 +36,7 @@ export function UploadModal({
       setUploadUrl(null);
       setQr(null);
       setPhoneError(null);
+      setCopied(false);
       return;
     }
 
@@ -81,6 +83,16 @@ export function UploadModal({
   }, [open]);
 
   if (!open) return null;
+
+  async function copyLink() {
+    if (!uploadUrl) return;
+    try {
+      await navigator.clipboard.writeText(uploadUrl);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   function takeFile(file: File | undefined) {
     if (!file) return;
@@ -150,24 +162,32 @@ export function UploadModal({
             <p className="cp-upload-hint">
               QR’ı telefonunla tara; kamera veya galeriden görseli gönder.
             </p>
-            {uploadUrl && qr ? (
-              <div className="cp-upload-qr">
-                {/* Sunucuda üretilen data URI — token dış servise gitmez. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={qr} alt="Yükleme QR kodu" width={168} height={168} />
-                <button
-                  type="button"
-                  className="cp-copy-link"
-                  onClick={() => void navigator.clipboard.writeText(uploadUrl)}
-                >
-                  Bağlantıyı kopyala
-                </button>
+            {/* QR yuvası sabit boyda (30 Kasım 2026): kod gelince pencere 186 px uzayıp zıplıyordu. Yerinde iskelet,
+                kopyala düğmesi baştan yerinde (hazır olana kadar kapalı). */}
+            <div className="cp-upload-qr" aria-busy={!qr && !phoneError}>
+              <div className="cp-upload-qr-box" data-state={qr && uploadUrl ? "ready" : phoneError ? "error" : "loading"}>
+                {qr && uploadUrl ? (
+                  /* Sunucuda üretilen data URI — token dış servise gitmez. */
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={qr} alt="Yükleme QR kodu" width={168} height={168} />
+                ) : phoneError ? (
+                  <p className="cp-upload-qr-error">{phoneError}</p>
+                ) : (
+                  <span className="cp-upload-qr-skeleton" aria-hidden />
+                )}
               </div>
-            ) : (
-              <p className="cp-upload-hint">
-                {phoneError ?? "QR hazırlanıyor…"}
-              </p>
-            )}
+              <button
+                type="button"
+                className="cp-copy-link"
+                disabled={!uploadUrl || Boolean(phoneError)}
+                onClick={() => void copyLink()}
+              >
+                {copied ? "Kopyalandı" : "Bağlantıyı kopyala"}
+              </button>
+              <span className="sr-only" role="status">
+                {phoneError ? "" : qr ? (copied ? "Bağlantı kopyalandı" : "QR hazır") : "QR hazırlanıyor"}
+              </span>
+            </div>
           </div>
         </div>
 

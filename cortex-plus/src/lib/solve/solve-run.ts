@@ -10,6 +10,7 @@ import { isPremiumUser } from "@/lib/billing/entitlements";
 import { commitCredits, recordUsage, refundCredits, refusalCode, reserveCredits, type ReservationResult } from "@/lib/credits/service";
 import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
 import { recordUnreadablePhoto } from "@/lib/billing/photo-abuse-guard";
+import { SOLVE_INCOMPLETE_TEXT, SOLVE_UNREADABLE_PHOTO } from "@/lib/solve/solve-image";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { studentPedagogyBlock, withStudentProfile } from "@/lib/learning/student-pedagogy";
 import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
@@ -94,7 +95,6 @@ const VERIFY_SYSTEM =
   'Yalnız JSON: {"approved":true|false,"issue":"yanlışsa bir cümle: neyin yanlış olduğu ve doğrusu"}';
 
 const VERIFY_DEADLINE_MS = 40_000;
-const UNREADABLE_MESSAGE = "Fotoğrafın bir kısmı okunmuyor. Soruyu kadraja tam alıp, ışıkta ve düz tutarak yeniden çek.";
 
 function userContent(input: SolveInput, text: string): ChatCompletionContentPart[] | string {
   if (!input.imageDataUrl) return `${text}\n\nSORU:\n${input.text ?? ""}`;
@@ -240,7 +240,14 @@ export async function runSolve(input: SolveInput, send: (event: SolveEvent) => v
           // Lansman zırhı (5 Kasım 2026): iade dürüst kalır, ama günde 3 okunamayan fotoğraftan sonra ücretsiz hesabın
           // fotoğraf denemesi durur (photo-abuse-guard) — bozuk fotoğrafla sonsuz görüntü çağrısı yaptırılamasın.
           if (image) await recordUnreadablePhoto(userId);
-          emit({ type: "error", code: "unreadable", message: UNREADABLE_MESSAGE, status: 422 });
+          // Yazılı soruda fotoğraf uyarısı gösterilmez (30 Kasım 2026): "x kaçtır?" gibi eksik soru "Fotoğrafın bir kısmı
+          // okunmuyor" diyordu; öğrenci fotoğraf göndermemişti.
+          emit({
+            type: "error",
+            code: image ? "unreadable" : "incomplete_text",
+            message: image ? SOLVE_UNREADABLE_PHOTO : SOLVE_INCOMPLETE_TEXT,
+            status: 422,
+          });
           return;
         }
         if (work !== "off") {

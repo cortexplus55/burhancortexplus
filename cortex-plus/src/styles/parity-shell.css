@@ -2184,6 +2184,21 @@
   margin-top: 0.75rem;
 }
 
+/* QR yuvası her durumda aynı boy: iskelet, kod ya da hata aynı kareyi kaplar (pencere zıplamaz). */
+.cp-upload-qr-box {
+  display: grid;
+  place-items: center;
+  width: 10.5rem;
+  height: 10.5rem;
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+.cp-upload-qr-box[data-state="error"] {
+  border: 1px dashed var(--cp-border);
+  padding: 0.75rem;
+}
+
 .cp-upload-qr img {
   width: 10.5rem;
   height: 10.5rem;
@@ -2192,14 +2207,54 @@
   padding: 0.4rem;
 }
 
+.cp-upload-qr-skeleton {
+  width: 100%;
+  height: 100%;
+  border-radius: 0.75rem;
+  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.08) 50%, transparent 65%), var(--c-surface-2, #1f1f1f);
+  background-size: 200% 100%, auto;
+  animation: cp-qr-shine 1.4s linear infinite;
+}
+
+@keyframes cp-qr-shine {
+  from { background-position: 150% 0, 0 0; }
+  to { background-position: -50% 0, 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-upload-qr-skeleton {
+    animation: none;
+  }
+}
+
+.cp-upload-qr-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--cp-muted);
+  text-align: center;
+}
+
 .cp-copy-link {
+  min-height: 40px;
   border: 0;
   background: transparent;
   color: var(--c-text);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   padding: 0;
   cursor: pointer;
+}
+
+.cp-copy-link:disabled {
+  color: var(--cp-muted);
+  cursor: default;
+}
+
+/* Açık pencere varken ana ekranın davet şeridi ("Bağlantıyı kopyala ×") arkadan görünmesin: aynı adlı ikinci düğme
+   pencerenin parçası sanılıyordu (30 Kasım 2026 stres testi). */
+body:has([aria-modal="true"]) .cx-growth {
+  visibility: hidden;
 }
 
 .cp-search {
@@ -2942,6 +2997,18 @@
   background: var(--c-surface-2);
   padding: 0.35rem;
   z-index: 20;
+}
+
+/* Menüler araçlar kutusunun dışında, araç çubuğuna bağlı (30 Kasım 2026): araçlar kutusu yana kaydığı için taşmayı
+   kırpıyor, içindeki menü hiç görünmüyordu. Menü araçların üstünde, sol kenardan açılır. */
+.cp-sor-composer-toolbar > .cp-composer-mode-menu {
+  left: 0;
+  right: auto;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+}
+
+.cp-sor-tool[aria-pressed="true"] {
+  color: var(--cp-subject, var(--c-action));
 }
 
 /* Yazı kutusundaki ayar düğmesi: bugünkü ruh hali (kıyas ürünü, 1 Ekim 2026). */
@@ -15637,10 +15704,25 @@ a.cp-exam-search {
 :root:not(.dark) :is(
   .cp-path-section, .cp-path-exam-day, .cp-path-section-more, .cp-exam-history-card, .cp-exam-history-search,
   .cp-exam-menu, .cp-exam-quiz-feedback, .cp-subject-panel, .cp-hub-foot-card, .cp-hub-tool, .cp-hub-scan,
-  .cp-exam-option
+  .cp-exam-option, .cp-upload-panel, .cp-hub-panel
 ) {
   background: var(--c-surface-1);
   color: var(--c-text);
+}
+
+/* Yükleme penceresi açık temada (30 Kasım 2026): koyu panelde lacivert yazı okunmuyordu. */
+:root:not(.dark) .cp-upload-drop {
+  border-color: var(--cp-border);
+}
+
+:root:not(.dark) .cp-upload-pick {
+  background: var(--c-text);
+  color: var(--c-surface-1);
+}
+
+:root:not(.dark) .cp-upload-qr-skeleton {
+  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.7) 50%, transparent 65%), var(--c-surface-2);
+  background-size: 200% 100%, auto;
 }
 
 :root:not(.dark) :is(

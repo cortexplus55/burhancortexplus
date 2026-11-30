@@ -209,7 +209,8 @@ describe("sohbet: ruh hali, periyodik tablo, ders etiketi", () => {
     }) as typeof fetch;
     try {
       renderExam();
-      fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
+      // 30 Kasım 2026: düğmenin adı ne açtığını söyler ("Ayarlar" yalnız menünün sonundaki bağlantı).
+      fireEvent.click(screen.getByRole("button", { name: "Ruh hali ve ayarlar" }));
       const menu = screen.getByRole("menu", { name: "Bugünkü ruh hali" });
       expect(menu.textContent).toContain("Nötr");
       expect(screen.getByRole("menuitemradio", { name: /Nötr/ }).getAttribute("aria-checked")).toBe("true");

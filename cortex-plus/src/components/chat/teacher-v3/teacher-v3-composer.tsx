@@ -112,6 +112,7 @@ export function TeacherV3Composer({
             className="cx-v3-action"
             data-mode={mode}
             aria-label={mode === "stop" ? "Yanıtı durdur" : mode === "talk" ? "Konuş" : "Gönder"}
+            title={mode === "stop" ? "Yanıtı durdur" : mode === "talk" ? "Öğretmenle sesli konuş" : "Gönder"}
             disabled={mode === "send" && !hasPayload}
             onClick={(event) => {
               if (mode === "stop") {
@@ -123,13 +124,18 @@ export function TeacherV3Composer({
               }
             }}
           >
-            <span className="cx-v3-action-talk" aria-hidden>
-              <Waves />
-              <span>Konuş</span>
-            </span>
-            <span className="cx-v3-action-icon" aria-hidden>
-              {mode === "stop" ? <Square /> : <ArrowUp />}
-            </span>
+            {/* Yalnız o anki kipin içeriği çizilir (30 Kasım 2026, stres testi): iki içerik üst üste durup saydamlıkla
+                değişiyordu; yanıt başlarken düğme daralırken "Konuş" yazısı ■ işaretinin üstünde görünüyordu. */}
+            {mode === "talk" ? (
+              <span className="cx-v3-action-talk" aria-hidden>
+                <Waves />
+                <span>Konuş</span>
+              </span>
+            ) : (
+              <span className="cx-v3-action-icon" aria-hidden>
+                {mode === "stop" ? <Square /> : <ArrowUp />}
+              </span>
+            )}
           </button>
         </div>
       </div>

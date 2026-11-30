@@ -157,7 +157,9 @@ describe("kartın stili", () => {
 
   it("fotoğraf tek küçültücüden gider (1600 piksel)", () => {
     const client = readFileSync("src/lib/solve/solve-client.ts", "utf8");
-    expect(client).toContain('import { SOLVE_IMAGE_TYPES, compressImageForUpload } from "@/lib/upload/compress-image";');
+    // 30 Kasım 2026: sınırı aşan fotoğrafın küçük boy denemesi de aynı küçültücüden (`encodeImage`); tuval kodu yok.
+    expect(client).toMatch(/import \{[^}]*\bcompressImageForUpload\b[^}]*\bencodeImage\b[^}]*\} from "@\/lib\/upload\/compress-image";/);
     expect(client).toContain("compressImageForUpload(file, { accepts: SOLVE_IMAGE_TYPES })");
+    expect(client).not.toMatch(/toBlob|getContext\(/);
   });
 });
