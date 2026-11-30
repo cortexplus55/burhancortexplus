@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, CheckCircle2, ImageUp, ListPlus, ShieldAlert, TriangleAlert, X } from "lucide-react";
+import { Camera, CheckCircle2, ChevronsRight, ImageUp, ListPlus, RotateCcw, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { MathText } from "@/components/learning/math-text";
@@ -17,6 +17,12 @@ import {
 import { parseTutorStyle, type TutorStyle } from "@/lib/learning/tutor-style";
 import { studentCheckDiscussPrompt, type StudentCheck } from "@/lib/solve/student-work";
 import { StudentWorkCheckCard } from "@/components/learning/student-work-check";
+import { splitLiveWords } from "@/lib/learning/live-writing";
+import { useLiveWriting } from "@/components/parity/live-notebook/use-live-writing";
+import { useLivePrefs } from "@/components/parity/live-notebook/live-prefs";
+import { LIVE_COPY, LivePen } from "@/components/parity/live-notebook/live-controls";
+import { canAnimateLive } from "@/components/parity/live-notebook/live-engine";
+import "@/styles/live-notebook.css";
 import "@/styles/question-solver.css";
 
 /*
@@ -217,6 +223,47 @@ export function otherQuestionsLine(solution: { questionNumber?: string; otherQue
   return `Fotoğrafta başka sorular da var (${others}). ${solved} çözdüm; başka birini istersen fotoğrafı yeniden seç ve nota numarasını yaz, örneğin "${solution.otherQuestions[0]}. soru".`;
 }
 
+/*
+  Canlı Defter (30 Kasım 2026, ürün sahibi: "diğer ekranda kalemle yazıyormuş hissi verdik, burada da aynı mantık"):
+  yeni gelen çözümde ipucu satırı, adımlar, doğru cevap kartı ve "Akılda kalsın" dersteki kalem motoruyla sırayla
+  yazılır. Okunan soru ("Soruyu böyle okudum"), mod anahtarı ve eylem düğmeleri hemen görünür. Kurallar dersle aynı:
+  ham TeX kelimeye bölünmez (formül tek parça), yazım yalnız bu sayfada ilk gösterimde ve hareket azaltma kapalıyken
+  olur; aynı çözüm yeniden çizilince (sohbet geçmişi, yeniden açılan kart) tam açık gelir. Model çağrısı yok.
+*/
+const writtenSolutions = new Set<string>();
+
+export function solutionWriteKey(solution: { question: string; answer: { value?: string; text?: string } }, embedded: boolean): string {
+  return `${embedded ? "e" : "f"}|${solution.question}|${solution.answer.value ?? solution.answer.text ?? ""}`;
+}
+
+function prefersReducedMotion(): boolean {
+  try {
+    return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  } catch {
+    return false;
+  }
+}
+
+/** Bu kart kalemle yazılacak mı: tarayıcı canlandırabiliyor, hareket azaltma kapalı ve çözüm bu sayfada yazılmamış. */
+export function shouldWriteSolution(key: string): boolean {
+  if (typeof window === "undefined" || !canAnimateLive()) return false;
+  return !prefersReducedMotion() && !writtenSolutions.has(key);
+}
+
+/** Yazımda kelime kelime; yazım yoksa düz metin (çıktı bugünküyle aynı). */
+function Words({ text, live }: { text: string; live: boolean }) {
+  if (!live) return <>{text}</>;
+  return (
+    <>
+      {splitLiveWords(text).map((word, index) => (
+        <span key={index} className="lw">
+          {word}
+        </span>
+      ))}
+    </>
+  );
+}
+
 function stepTitle(step: { title?: string; say: string; math?: string }, index: number): string {
   if (step.title?.trim()) return step.title.trim();
   const fromSay = step.say.trim().split(/[.?!]/)[0] ?? "";
@@ -321,6 +368,24 @@ function FullSolutionView({
   const locked = view === "socratic" && !allShown;
   const hint = socraticHint(solution);
 
+  const writeKey = solutionWriteKey(solution, embedded);
+  const [live] = useState(() => shouldWriteSolution(writeKey));
+  const scopeRef = useRef<HTMLDivElement | null>(null);
+  const penRef = useRef<HTMLSpanElement | null>(null);
+  const livePrefs = useLivePrefs();
+  const writing = useLiveWriting(scopeRef, penRef, {
+    enabled: live,
+    stepKey: writeKey,
+    typeable: true,
+    autoplay: live,
+    speed: livePrefs.speed,
+    reducedMotion: false,
+    follow: "nearest",
+  });
+  useEffect(() => {
+    if (live) writtenSolutions.add(writeKey);
+  }, [live, writeKey]);
+
   // Büyük fotoğraf (6 Kasım 2026 telefon denetimi): görünür × yoktu, yalnız arka plana dokununca
   // kapanıyordu. Esc kapatır; açılınca odak ×'te, kapanınca küçük resme döner (ortak kanca).
   const lightboxClose = useRef<HTMLButtonElement | null>(null);
@@ -404,11 +469,30 @@ function FullSolutionView({
             💡 Kendim Deneyeyim (İpucu Modu)
           </button>
         </div>
+        {live && writing.phase === "playing" ? (
+          <button type="button" className="lw-btn lw-btn--show cp-solver-live-btn" onClick={writing.showAll}>
+            <ChevronsRight className="h-4 w-4" aria-hidden />
+            {LIVE_COPY.showAll}
+          </button>
+        ) : null}
+        {live && writing.phase === "done" ? (
+          <button
+            type="button"
+            className="lw-btn lw-btn--icon cp-solver-live-btn"
+            aria-label={LIVE_COPY.replay}
+            title={LIVE_COPY.replay}
+            onClick={writing.replay}
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden />
+          </button>
+        ) : null}
       </div>
 
+      {/* Yazım alanı: kalem bu kutunun içinde dolaşır; içerik yazılırken yerini kaplar (kart kaymaz). */}
+      <div ref={scopeRef} className={live ? "cp-solver-flow cp-solver-live" : "cp-solver-flow"}>
       {view === "socratic" ? (
         <p className="cp-solver-hintline">
-          💡 {hint}
+          <Words text={`💡 ${hint}`} live={live} />
         </p>
       ) : null}
 
@@ -420,11 +504,14 @@ function FullSolutionView({
                 {index + 1}
               </span>
               <div className="cp-solver-step">
-                <h3>{stepTitle(step, index)}</h3>
-                {step.math ? <MathText text={step.math} className="cp-solver-math" /> : null}
+                <h3>
+                  <Words text={stepTitle(step, index)} live={live} />
+                </h3>
+                {step.math ? <MathText text={step.math} className={live ? "cp-solver-math lw lw-atom" : "cp-solver-math"} /> : null}
                 {step.say ? (
                   <p className="cp-solver-say">
-                    <span className="cp-solver-why">💡 Mantığı:</span> {step.say}
+                    <span className={live ? "cp-solver-why lw lw-atom" : "cp-solver-why"}>💡 Mantığı:</span>{" "}
+                    <Words text={step.say} live={live} />
                   </p>
                 ) : null}
               </div>
@@ -434,7 +521,8 @@ function FullSolutionView({
       ) : null}
 
       {view === "socratic" && !allShown ? (
-        <button type="button" className="cp-solver-next" onClick={revealSteps}>
+        // Öğrencinin düğmesi yazılmaz, hep görünür (data-lw-skip).
+        <button type="button" className="cp-solver-next" data-lw-skip onClick={revealSteps}>
           {shown === 0 ? "Çözüm Adımlarını Göster" : "Sonraki adım"}
         </button>
       ) : null}
@@ -462,6 +550,8 @@ function FullSolutionView({
       {/* Çözücünün "akılda kalacak kısa kuralı" (tip) üretiliyordu ama ekranda hiç gösterilmiyordu (8 Kasım 2026):
           sohbetteki "Akılda kalsın" kartıyla; kilit kısmı işaretliyse "Tekrarıma ekle". */}
       {!locked && solution.tip ? <RememberCard items={[solution.tip]} /> : null}
+      {live ? <LivePen ref={penRef} /> : null}
+      </div>
 
       {embedded ? null : extra}
       {embedded ? null : (

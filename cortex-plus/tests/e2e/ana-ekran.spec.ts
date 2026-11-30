@@ -155,7 +155,8 @@ test("Soru Çöz ve hazırlık yolu: tuzak kutusu, Akılda kalsın, renkli adım
   for (const size of [{ width: 375, height: 900 }, { width: 1280, height: 900 }]) {
     await page.setViewportSize(size);
     await page.goto("/e2e/ic-ekran?ekran=cozum");
-    await expect(page.locator(".cp-solver-callout.cp-callout--mistake")).toBeVisible();
+    // Canlı Defter (30 Kasım 2026): cevap kartı adımlar yazıldıktan sonra açılır.
+    await expect(page.locator(".cp-solver-callout.cp-callout--mistake")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator(".cp-remember")).toContainText("eşdeğer direnç");
 
     await page.goto("/e2e/ic-ekran?ekran=yol");

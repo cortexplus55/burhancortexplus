@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { liveAutoplay, type LiveSpeed } from "@/lib/learning/live-writing";
-import { canAnimateLive, createLiveEngine, type LiveEngine } from "./live-engine";
+import { canAnimateLive, createLiveEngine, type LiveEngine, type LiveFollow } from "./live-engine";
 
 /**
  * Canlı Defter yazımının yaşam döngüsü (28 Kasım 2026).
@@ -19,9 +19,18 @@ export type LivePhase = "off" | "playing" | "done" | "static";
 export function useLiveWriting(
   scopeRef: RefObject<HTMLElement | null>,
   penRef: RefObject<HTMLElement | null>,
-  options: { enabled: boolean; stepKey: string; typeable: boolean; autoplay: boolean; speed: LiveSpeed; reducedMotion: boolean },
+  options: {
+    enabled: boolean;
+    stepKey: string;
+    typeable: boolean;
+    autoplay: boolean;
+    speed: LiveSpeed;
+    reducedMotion: boolean;
+    /** Kalemin izlendiği kaydırma: ders penceresi (varsayılan) ya da en yakın kayan kutu (soru çözüm kartı). */
+    follow?: LiveFollow;
+  },
 ): { phase: LivePhase; showAll: () => void; replay: () => void } {
-  const { enabled, stepKey, typeable, autoplay, speed, reducedMotion } = options;
+  const { enabled, stepKey, typeable, autoplay, speed, reducedMotion, follow = "window" } = options;
   const [phase, setPhase] = useState<LivePhase>("off");
   const engineRef = useRef<LiveEngine | null>(null);
   const visitedRef = useRef(new Set<string>());
@@ -38,7 +47,7 @@ export function useLiveWriting(
       setPhase("off");
       return;
     }
-    const engine = createLiveEngine(scope, penRef.current, { speed: speedRef.current, onPhase: setPhase });
+    const engine = createLiveEngine(scope, penRef.current, { speed: speedRef.current, onPhase: setPhase, follow });
     engineRef.current = engine;
     if (!typeable) {
       engine.settle();
@@ -57,7 +66,7 @@ export function useLiveWriting(
       engine.destroy();
       if (engineRef.current === engine) engineRef.current = null;
     };
-  }, [enabled, stepKey, typeable, autoplay, reducedMotion, scopeRef, penRef]);
+  }, [enabled, stepKey, typeable, autoplay, reducedMotion, follow, scopeRef, penRef]);
 
   const showAll = useCallback(() => engineRef.current?.showAll(), []);
   const replay = useCallback(() => engineRef.current?.play(), []);

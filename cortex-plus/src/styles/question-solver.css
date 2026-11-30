@@ -271,7 +271,51 @@
 
 .cp-solver-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
+}
+
+/*
+  Canlı Defter (30 Kasım 2026): çözüm kalemle yazılır. Yazım alanı kartın dikey aralığını korur; kalem bu kutuya göre
+  konumlanır. Yazılırken "Hepsini göster", bitince aynı yerde "Tekrar oynat" (satır yüksekliği değişmez, kart kaymaz).
+*/
+.cp-solver-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.cp-solver-live {
+  position: relative;
+  --lw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --lw-pen-body: #c7d2fe;
+  --lw-pen-band: #6366f1;
+  --lw-pen-tip: #fbbf24;
+  --lw-pen-glow: rgba(99, 102, 241, 0.75);
+}
+
+:root:not(.dark) .cp-solver-live {
+  --lw-pen-body: #1e2a5a;
+  --lw-pen-band: #f59e0b;
+  --lw-pen-tip: #b45309;
+  --lw-pen-glow: rgba(30, 42, 90, 0.22);
+}
+
+.cp-solver-live-btn {
+  order: -1;
+  margin-right: auto;
+}
+
+/* Kutulu satırlar yazım oraya gelene kadar görünmez: boş "Mantığı" kutusu ve adımları bağlayan çizgi önden çıkmaz. */
+.lw-playing .cp-solver-say:not(:has(.lw.is-in)) {
+  visibility: hidden;
+}
+
+.lw-playing .cp-solver-timeline li:not(:has(.lw.is-in))::after {
+  visibility: hidden;
 }
 
 .cp-solver-modes {
@@ -543,6 +587,13 @@
   .cp-solver-modes button {
     flex: 1;
     min-height: 44px;
+  }
+
+  /* Telefonda mod anahtarı tam genişlik; yazım düğmesi altında sağa yaslı. */
+  .cp-solver-live-btn {
+    order: 0;
+    margin-right: 0;
+    margin-left: auto;
   }
 
   .cp-solver-answer-top {
