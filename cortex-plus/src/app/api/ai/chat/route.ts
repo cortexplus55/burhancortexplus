@@ -138,6 +138,7 @@ import {
 } from "@/lib/teacher/mistake-run";
 import { loadNotebookForTutor } from "@/lib/teacher/mistake-run-load";
 import { lessonPathAction, lessonPathRequested, lessonPathTurnLine } from "@/lib/teacher/lesson-path";
+import { welcomeAnswerApplies } from "@/lib/teacher/welcome-turn";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
 import { maybeWriteTutorNotes } from "@/lib/tutor/memory-notes";
 import { classifyIntent, directorTurnLine } from "@/lib/teacher/director";
@@ -526,7 +527,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       // Faz 13 PR-1: seans durumu yalnız ana sohbette ve yalnız bayrak açıkken. Bayrak kapalıyken bugünkü yol.
       const v2Chat = teacherV2 && !rest.prepId;
       v2MainChat = v2Chat;
-      welcomeTurn = v2Chat && rest.welcomeAnswer === true;
+      // İş isteği ya da soru karşılama cevabı sayılmaz ("anlattığın için teşekkürler" demesin).
+      welcomeTurn = v2Chat && rest.welcomeAnswer === true && welcomeAnswerApplies(message);
       // Faz 11: bayrak açıkken iki mod (Adım Adım Öğret, Hızlı Özet); eski seçimler eşlenir. Altındaki makine `base`.
       const teach = v2Chat ? resolveTeachModeV2({ requested: rest.tutorStyle, profile: profile?.tutor_style }) : null;
       const tutorStyle = teach

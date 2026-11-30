@@ -127,6 +127,27 @@ describe("2. sohbet kalanları teklif ederken eski cümle yok", () => {
   });
 });
 
+describe("4. karşılamada yazılan iş isteği 'anlattığın için teşekkürler' almaz", () => {
+  it("haplar ve kendini anlatma karşılama cevabıdır", async () => {
+    const { welcomeAnswerApplies } = await import("@/lib/teacher/welcome-turn");
+    expect(welcomeAnswerApplies("En iyi pratik yaparak öğreniyorum")).toBe(true);
+    expect(welcomeAnswerApplies("Bazı konularda zorlanıyorum")).toBe(true);
+    expect(welcomeAnswerApplies("Hocam nelere odaklanmamız gerektiğini söyledi")).toBe(true);
+    expect(welcomeAnswerApplies("Kısa adımlarla öğreniyorum, grafik sorularında zorlanıyorum")).toBe(true);
+  });
+
+  it("araç, ders yolu, defter, sırayla çözüm isteği ve soru karşılama cevabı değildir", async () => {
+    const { welcomeAnswerApplies } = await import("@/lib/teacher/welcome-turn");
+    expect(welcomeAnswerApplies("Fotosentez için 8 kavram kartı ve doğru yanlış hazırla")).toBe(false);
+    expect(welcomeAnswerApplies("Bu konunun özetini çıkar")).toBe(false);
+    expect(welcomeAnswerApplies("Bu PDF'i ders yoluna dönüştür")).toBe(false);
+    expect(welcomeAnswerApplies("Yanlışlar defterimdeki soruları çalıştır ve ilerlememi göster")).toBe(false);
+    expect(welcomeAnswerApplies("Soruları sırayla çöz")).toBe(false);
+    expect(welcomeAnswerApplies("Özdeşlik nedir?")).toBe(false);
+    expect(welcomeAnswerApplies("   ")).toBe(false);
+  });
+});
+
 describe("3. ana ekranda da arka kamera girişi var", () => {
   it("öğretmen v3 ana ekranı (mesaj yok): capture=environment girişi çizilir", () => {
     const { container } = render(
