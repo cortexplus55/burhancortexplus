@@ -2762,6 +2762,7 @@ function ChatPanelSession({
                           initialTutorStyle={replyStyle}
                           onDiscuss={(prompt) => void send(prompt)}
                           imageSrc={message.solveImage ?? null}
+                          sequenced={Boolean(message.solveLabel)}
                         />
                         {actions}
                       </article>
@@ -3777,6 +3778,22 @@ function ChatPanelSession({
             attachPending(file);
           }}
         />
+        {/* "+" menüsündeki "Fotoğraf çek" ana ekranda da arka kamerayı açar (30 Kasım 2026, canlı test: giriş yalnız
+            sohbet ekranında vardı, ana ekranda düğme hiçbir şey yapmıyordu). */}
+        {v3 ? (
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) attachPending(file);
+            }}
+          />
+        ) : null}
 
         {moodBubble}
         {/* Öğretmen v3 ana ekranında eski araç satırı yok: periyodik tablo "+" menüsünden, burada açılır. */}

@@ -100,7 +100,7 @@ describe("bayrak kapalıyken istem ve yanıt bugünkü (kaynak sözleşmeleri)",
 
   it("yeni işler yalnız v2 ana sohbette: takip sorusu ayrımı, kaynak işareti, başlık, karşılama, öğrenci bağlamı", () => {
     expect(route).toContain("const v2Chat = teacherV2 && !rest.prepId;\n      v2MainChat = v2Chat;");
-    expect(route).toContain("welcomeTurn = v2Chat && rest.welcomeAnswer === true;");
+    expect(route).toContain("welcomeTurn = v2Chat && rest.welcomeAnswer === true && welcomeAnswerApplies(message);");
     expect(route).toContain("const followSplit = v2MainChat ? extractFollowUps(drafted.text) : null;");
     expect(route).toContain("const rawDraft = followSplit ? followSplit.body : drafted.text;");
     expect(route).toContain("const titleAnswer = v2MainChat ? extractFollowUps(content).body : content;");
