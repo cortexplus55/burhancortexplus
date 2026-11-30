@@ -6,11 +6,11 @@ import {
   postStudio,
   StudioEntry,
   StudioFrame,
-  StudioLoading,
   StudioPaywall,
   StudioProgress,
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
+import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import {
   documentSuggestions,
   sourceNotice,
@@ -60,6 +60,7 @@ export function FlashcardStudio({
   const [known, setKnown] = useState(0);
   const [again, setAgain] = useState(0);
   const [paywall, setPaywall] = useState(false);
+  const wait = useStudioWait();
 
   const card = cards[index];
 
@@ -68,31 +69,35 @@ export function FlashcardStudio({
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
+    setTopic(topic);
     setPhase("loading");
+    const run = wait.begin();
     const result = await postStudio<{
       title?: string;
       cards?: Card[];
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>("/api/learning/flashcards/generate", {
-      topic,
-      count,
-      ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
-    });
+    }>(
+      "/api/learning/flashcards/generate",
+      {
+        topic,
+        count,
+        ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
+      },
+      { signal: run.signal },
+    );
+    // Yeniden denenen, zaman sınırına takılan ya da bırakılan isteğin cevabı ekranı değiştirmez.
+    if (!wait.isCurrent(run)) return;
     if ("paywall" in result) {
+      wait.finish();
       setPaywall(true);
       setPhase("entry");
       return;
     }
     if (!result.ok || !result.data.cards?.length) {
-      toast.error(
-        !result.ok && result.error === "document_not_ready"
-          ? "Belge henüz hazır değil ya da içi boş. Kredin düşmedi."
-          : "Yeniden dene.",
-      );
-      setPhase("entry");
+      wait.fail(studioFailureMessage(result.ok ? null : result.error));
       return;
     }
-    setTopic(topic);
+    wait.finish();
     setTitle(result.data.title ?? topic);
     setNotice(sourceNotice(result.data.source));
     setCards(result.data.cards);
@@ -143,7 +148,18 @@ export function FlashcardStudio({
       ) : null}
 
       {phase === "loading" ? (
-        <StudioLoading title="Desten kuruluyor" lead={`${count} kart${sourceDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`} />
+        <StudioWaiting
+          title="Desten kuruluyor"
+          lead={`${count} kart${sourceDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
+          topic={topic}
+          documentMode={Boolean(sourceDocument)}
+          state={wait.state}
+          onRetry={() => void start(topic)}
+          onBack={() => {
+            wait.cancel();
+            setPhase("entry");
+          }}
+        />
       ) : null}
 
       {phase === "play" && card ? (

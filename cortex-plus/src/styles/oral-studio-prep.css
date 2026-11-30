@@ -1,0 +1,50 @@
+/*
+  Sözlü Sınav: soruyu okuma payı (30 Kasım 2026). Soru görünür, 45 sn'lik cevap süresi henüz işlemez;
+  "Soruyu oku · 5" sayacı, ince bir azalan çubuk ve "Cevaba başla" (payı atlar). Renk stüdyonun kendi
+  vurgusu (`--ls-accent`); yazı ölçüsü `.ls-timer`'dan (yeni boyut yok).
+*/
+
+.ls-oral-prep {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ls-oral-prep-count {
+  margin: 0;
+}
+
+.ls-oral-prep-bar {
+  display: block;
+  width: min(100%, 10rem);
+  height: 4px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ls-accent) 20%, transparent);
+}
+
+.ls-oral-prep-bar::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--ls-accent);
+  transform-origin: left center;
+  animation: ls-oral-prep-drain var(--ls-prep-duration, 5s) linear forwards;
+}
+
+@keyframes ls-oral-prep-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Hareket azaltmada çubuk dolu durur; sayı yine saniye saniye azalır. */
+@media (prefers-reduced-motion: reduce) {
+  .ls-oral-prep-bar::after {
+    animation: none;
+  }
+}

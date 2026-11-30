@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Headphones, LoaderCircle, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { Headphones, LoaderCircle, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   PREP_RADIO_EMPTY,
@@ -16,7 +16,6 @@ import {
   locateRadioTime,
   nextRadioSpeed,
   radioEntrySub,
-  radioSpeedLabel,
   radioTimeline,
   type RadioItem,
   type RadioSpeed,
@@ -24,6 +23,7 @@ import {
 } from "@/lib/learning/prep-radio";
 import { bindRadioMediaSession, setRadioPlaybackState } from "@/lib/learning/radio-media-session";
 import { useNativeMediaControls } from "@/lib/platform/native-media";
+import { PodcastSeekButton, PodcastSpeedButton } from "@/components/parity/podcast-transport";
 import "@/styles/prep-radio.css";
 
 export const PREP_RADIO_URL = "/api/learning/exam-prep/radio";
@@ -496,15 +496,8 @@ export function PrepRadioBar({
         ) : null}
       </div>
       <div className="cp-prep-radio-controls" role="group" aria-label="Radyo denetimleri">
-        <button
-          type="button"
-          className="cp-prep-radio-btn cp-prep-radio-speed cx-glass"
-          aria-label={`Hız: ${radioSpeedLabel(speed)}`}
-          title="Hızı değiştir"
-          onClick={cycleSpeed}
-        >
-          {radioSpeedLabel(speed)}
-        </button>
+        {/* Hız ve 15 sn düğmeleri podcast oynatıcıları ve stüdyo ile ortak (`podcast-transport.tsx`, 30 Kasım 2026). */}
+        <PodcastSpeedButton speed={speed} className="cp-prep-radio-btn cp-prep-radio-speed" onClick={cycleSpeed} />
         <button
           type="button"
           className="cp-prep-radio-btn cx-glass"
@@ -515,17 +508,12 @@ export function PrepRadioBar({
         >
           <SkipBack aria-hidden />
         </button>
-        <button
-          type="button"
-          className="cp-prep-radio-btn cp-prep-radio-skip cx-glass"
-          aria-label="15 saniye geri"
-          title="15 saniye geri"
+        <PodcastSeekButton
+          direction="back"
+          className="cp-prep-radio-btn cp-prep-radio-skip"
           disabled={!ready}
           onClick={() => seekTo(positionRef.current - RADIO_SKIP_MS)}
-        >
-          <RotateCcw aria-hidden />
-          <span aria-hidden>15</span>
-        </button>
+        />
         <button
           ref={playButtonRef}
           type="button"
@@ -537,17 +525,12 @@ export function PrepRadioBar({
         >
           {status === "loading" ? <LoaderCircle className="cp-prep-radio-spin" aria-hidden /> : playing ? <Pause aria-hidden /> : <Play aria-hidden />}
         </button>
-        <button
-          type="button"
-          className="cp-prep-radio-btn cp-prep-radio-skip cx-glass"
-          aria-label="15 saniye ileri"
-          title="15 saniye ileri"
+        <PodcastSeekButton
+          direction="forward"
+          className="cp-prep-radio-btn cp-prep-radio-skip"
           disabled={!ready}
           onClick={() => seekTo(positionRef.current + RADIO_SKIP_MS)}
-        >
-          <RotateCw aria-hidden />
-          <span aria-hidden>15</span>
-        </button>
+        />
         <button
           type="button"
           className="cp-prep-radio-btn cx-glass"

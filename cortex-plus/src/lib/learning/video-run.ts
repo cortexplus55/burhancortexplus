@@ -16,6 +16,7 @@ import {
   sketchStructureIssues,
   sketchSystem,
   sketchVerifySystem,
+  sketchVerifyUserPrompt,
   speechText,
   videoFixUserPrompt,
   persistVideoStyle,
@@ -122,9 +123,8 @@ export async function sketchScriptLoop(
   if (!script) return { script: null, problems: ["Senaryo kurulamadı."] };
   const review = async (draft: SketchScript) => {
     const structural = sketchStructureIssues(draft, corpus);
-    const factual = parseIssues(
-      await ask(sketchVerifySystem(input.mode), `${videoUserPrompt(input)}\n\nSENARYO (JSON):\n${JSON.stringify(draft)}`),
-    );
+    // Çizim ölçüleri (`magnitude`) denetime gitmez: olgu değildir (1 Aralık 2026).
+    const factual = parseIssues(await ask(sketchVerifySystem(input.mode), sketchVerifyUserPrompt(draft, input)));
     const line = (issue: Issue) => `scenes[${issue.scene}]: ${issue.problem}${issue.fix ? ` → ${issue.fix}` : ""}`;
     return {
       high: [
@@ -272,9 +272,18 @@ export async function runVideoLesson(
     idempotencyKey: string;
     /** Paylaşımlı hazır ünite (2 Kasım 2026): kredi yok, maliyet bu kodla; dosyalar `video/shared/` altında. */
     sharedUsageCode?: UsageCode;
+    /** Gerçek aşama (1 Aralık 2026): sunucu iş kaydı ekrana bunu gösterir (süreyle ilerleyen tahmin değil). */
+    onStage?: (stage: "script" | "audio" | "saving") => void;
   },
 ): Promise<{ ok: true; videoId: string } | { ok: false; status: number; error: string; reasons: string[] }> {
   const sketch = input.renderMode === "sketch_reel";
+  const stage = (value: "script" | "audio" | "saving") => {
+    try {
+      input.onStage?.(value);
+    } catch {
+      /* aşama bildirimi üretimi durdurmaz */
+    }
+  };
   const outcome = await runWithTeacherModel(service, {
     userId: input.userId,
     actionCode: sketch ? "SKETCH_VIDEO_GENERATE" : "VIDEO_GENERATE",
@@ -285,10 +294,13 @@ export async function runVideoLesson(
     topic: input.topicLabel,
     work: async (ask) => {
       if (input.renderMode === "sketch_reel") {
+        stage("script");
         const { script, problems } = await sketchScriptLoop(ask, input);
         if (!script) return { ok: false, reasons: problems };
         const videoId = crypto.randomUUID();
+        stage("audio");
         const scenes = await synthesizeSketchReel(service, input, script, videoId);
+        stage("saving");
         const row = {
           id: videoId,
           user_id: input.userId,
@@ -309,8 +321,10 @@ export async function runVideoLesson(
         return { ok: true, result: videoId, log: { scenes: scenes.length, renderMode: "sketch_reel" } };
       }
 
+      stage("script");
       const { script, problems } = await videoScriptLoop(ask, input);
       if (!script) return { ok: false, reasons: problems };
+      stage("audio");
 
       const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 });
       const videoId = crypto.randomUUID();
@@ -341,6 +355,7 @@ export async function runVideoLesson(
         }),
       );
 
+      stage("saving");
       const { error } = await service.from("prep_videos").insert({
         id: videoId,
         user_id: input.userId,

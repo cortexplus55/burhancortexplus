@@ -14820,6 +14820,12 @@ a.cp-exam-search {
   color: var(--cp-muted);
 }
 
+/* Sınav sabahı kâğıdının hazırlığı (1 Aralık 2026): hazırlığın adı kalın ve metin renginde. */
+.tools-deck-text .tools-cram-prep b {
+  color: var(--cp-text, var(--cx-text-primary));
+  font-weight: 600;
+}
+
 .tools-deck-go {
   flex: none;
   display: inline-flex;

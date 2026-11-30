@@ -1,0 +1,15 @@
+import { notFound } from "next/navigation";
+import { PodcastOynaticiFixture } from "./fixture";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Uçtan uca fikstür (30 Kasım 2026): hazırlığın podcast oynatıcısı oturum kabuğunda (`?ekran=oynatici`, döküm uzun,
+ * ses ucu yanıt vermezse "Ses hazırlanıyor…"), Sınav Radyosu listesi (`?ekran=radyo`, `?ekran=radyo-bos`).
+ * Veritabanısız; ses uçları testte `page.route` ile karşılanır.
+ */
+export default async function E2ePodcastOynaticiPage({ searchParams }: { searchParams: Promise<{ ekran?: string }> }) {
+  if (process.env.E2E_FIXTURE !== "1") notFound();
+  const params = await searchParams;
+  return <PodcastOynaticiFixture screen={params.ekran ?? "oynatici"} />;
+}

@@ -107,7 +107,7 @@ function underAny(path: string, bases: readonly string[]): boolean {
  * Kütüphane (13 Kasım 2026, Faz 2; eski adı "Daha fazla"): öğrencinin kendi biriktirdikleri. Bu sayfalarda üst
  * çubukta ve telefonun alt çubuğunda Kütüphane etkin görünür, sekmelerden hiçbiri değil.
  */
-export const LIBRARY_PATHS = ["/dokumanlar", "/yanlislarim", "/siniflar", "/sohbetler"] as const;
+export const LIBRARY_PATHS = ["/dokumanlar", "/yanlislarim", "/sinav-radyosu", "/siniflar", "/sohbetler"] as const;
 
 export function isLibraryPath(path: string): boolean {
   return underAny(path, LIBRARY_PATHS);

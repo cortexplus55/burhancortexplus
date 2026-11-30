@@ -40,7 +40,8 @@ export async function POST(request: Request) {
   const { topic, explanation, documentId, probe } = parsed.data;
 
   // Üç kelimelik bir anlatımı modele göndermek hem parayı hem öğrencinin
-  // zamanını harcar; geri dönecek şey de "daha çok anlat" olurdu.
+  // zamanını harcar; geri dönecek şey de "daha çok anlat" olurdu. Eşik ekranla
+  // aynı sabitten (`MIN_WORDS`, 30 Kasım 2026'dan beri 6).
   if (!isLongEnough(explanation)) {
     return errorResponse(400, "too_short");
   }

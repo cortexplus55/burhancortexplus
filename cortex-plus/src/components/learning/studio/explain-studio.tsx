@@ -20,6 +20,7 @@ import {
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
 import {
+  EXPLAIN_TOO_SHORT_MESSAGE,
   MIN_WORDS,
   VERDICT_HINT,
   VERDICT_LABEL,
@@ -47,6 +48,9 @@ import {
  * öğreten şey nerede tökezlediğini görmek. Bu yüzden ekranın en altında bir
  * soru var ve o soru cevaplanmadan konu bitmiş sayılmıyor.
  */
+
+/** Çalışma Stüdyosu kartındaki adla aynı (`STUDIOS`, id "anlat"). */
+const EXPLAIN_STUDIO_NAME = "Anlatarak Öğren";
 
 const VERDICT_TONE: Record<string, string> = {
   anladin: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
@@ -125,7 +129,7 @@ export function ExplainStudio({
     if (!result.ok) {
       toast.error(
         result.error === "too_short"
-          ? "Anlatım çok kısa, biraz daha yaz."
+          ? EXPLAIN_TOO_SHORT_MESSAGE
           : result.error === "document_not_ready"
             ? "Belge henüz hazır değil ya da içi boş. Hakkın düşmedi."
             : "Anlatım değerlendirilemedi.",
@@ -174,12 +178,14 @@ export function ExplainStudio({
     />
   );
 
+  // Açılış ve bekleme de öbür stüdyolar gibi çerçevenin içinde (30 Kasım 2026 canlı test: ilk ekranda
+  // "← Çalışma Stüdyosu" geri çubuğu yoktu; yalnız yazma ve sonuç ekranı çerçevedeydi).
   if (phase === "entry") {
     return (
-      <>
+      <StudioFrame tool="anlat" kicker={EXPLAIN_STUDIO_NAME}>
         <StudioEntry
           tool="anlat"
-          title="Anlatarak öğren"
+          title={EXPLAIN_STUDIO_NAME}
           placeholder={sourceDocument ? "Belgendeki bir konu" : "Hangi konuyu anlatacaksın?"}
           submitLabel="Anlatmaya başla"
           creditCost={creditCost}
@@ -208,16 +214,18 @@ export function ExplainStudio({
         />
         {history.length ? <ExplainHistoryList attempts={history} /> : null}
         {paywallDialog}
-      </>
+      </StudioFrame>
     );
   }
 
   if (phase === "loading") {
     return (
-      <StudioLoading
-        title="Anlatımını okuyorum"
-        lead="Nerede bağ kurmuşsun, nerede atlamışsın — ikisine de bakıyorum."
-      />
+      <StudioFrame tool="anlat" kicker={topic || EXPLAIN_STUDIO_NAME}>
+        <StudioLoading
+          title="Anlatımını okuyorum"
+          lead="Nerede bağ kurmuşsun, nerede atlamışsın — ikisine de bakıyorum."
+        />
+      </StudioFrame>
     );
   }
 

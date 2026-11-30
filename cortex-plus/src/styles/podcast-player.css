@@ -1,0 +1,115 @@
+/* Hazırlığın podcast oynatıcısı: 30 Kasım 2026 canlı test düzeltmeleri (`exam-podcast-player.tsx`).
+   Temel kurallar `parity-shell.css`'te; buradakiler `.cp-pod.cx-pod` ile daha özgül, yükleme sırasından bağımsız.
+
+   - Alt çubuk tamamen opak. Önceden zemini yukarı doğru saydamlaşan bir geçişti: "Ses hazırlanıyor…" satırı çubuğun
+     saydam üst kenarına düşüyor, döküm açıkken satırlar düğmelerin ve bu satırın arkasından görünüyordu.
+   - Döküm açıkken üst çubuk (geri oku) ekranın üstüne yapışık; döküm altta çubuğun üstünde biter, kendiliğinden
+     kaydırılan şimdiki satır çubuğun altında kalmaz (`--cp-pod-dock-h` bileşende ölçülür).
+   - Açık tema: oynatıcı koyu tema için sabit renklerle yazılmıştı; çubuk ve döküm temanın değişkenleriyle okunur. */
+
+.cp-pod.cx-pod:not(.cp-pod--embed) > .cp-pod-dock {
+  background: var(--cp-bg, var(--cx-bg-0));
+  box-shadow: 0 -1px 0 var(--cx-border);
+  padding-top: var(--cx-space-10, 10px);
+}
+
+.cp-pod.cx-pod > .cp-pod-dock > .cp-pod-state {
+  margin: 0 0 var(--cx-space-10, 10px);
+  line-height: 1.4;
+}
+
+.cp-pod.cx-pod:not(.cp-pod--embed) > .cp-pod-top {
+  position: sticky;
+  top: 0;
+  z-index: 31;
+  background: var(--cp-bg, var(--cx-bg-0));
+}
+
+.cp-pod.cx-pod.cp-pod--script > .cp-pod-body {
+  padding-bottom: var(--cx-space-32, 32px);
+}
+
+.cp-pod.cx-pod.cp-pod--script :is(.cp-pod-line-jump, .cp-pod-chapter-jump) {
+  scroll-margin-top: 4rem;
+  scroll-margin-bottom: calc(var(--cp-pod-dock-h, 14rem) + var(--cx-space-12, 12px));
+}
+
+/* Önceki bölüm düğmesi de 44 px (15 sn düğmeleri ve hız ortak bileşende, `podcast-transport.css`). */
+.cp-pod.cx-pod .cp-pod-prev {
+  width: var(--cx-tap-min, 44px);
+  height: var(--cx-tap-min, 44px);
+  border-radius: var(--cx-radius-max, 9999px);
+}
+
+.cp-pod.cx-pod .cp-pod-tools {
+  align-items: center;
+}
+
+/* ---------- Açık tema ---------- */
+:root:not(.dark) .cp-pod.cx-pod {
+  color: var(--cx-text-primary);
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-top {
+  border-bottom-color: var(--cx-border);
+}
+
+:root:not(.dark) .cp-pod.cx-pod :is(.cp-pod-kicker, .cp-pod-state, .cp-pod-time, .cp-pod-line-meter, .cp-pod-excerpt, .cp-pod-script) {
+  color: var(--cx-text-secondary);
+}
+
+:root:not(.dark) .cp-pod.cx-pod :is(.cp-pod-script-title, .cp-pod-script h2, .cp-pod-prev) {
+  color: var(--cx-text-primary);
+}
+
+:root:not(.dark) .cp-pod.cx-pod :is(.cp-pod-x, .cp-pod-back, .cp-pod-script-btn, .cp-pod-chapter) {
+  border-color: var(--cx-border-2);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-chapter.is-on {
+  border-color: var(--cx-brand);
+  background: var(--cx-brand-weak);
+}
+
+:root:not(.dark) .cp-pod.cx-pod :is(.cp-pod-live-script, .cp-pod-script-lines) .cp-pod-line-jump {
+  background: var(--cx-bg-1);
+  color: var(--cx-text-reading);
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-line-jump.is-now {
+  color: var(--cx-text-primary);
+}
+
+:root:not(.dark) .cp-pod.cx-pod :is(.cp-pod-live-script, .cp-pod-script-lines) .cp-pod-line-jump.is-ada.is-now {
+  background: color-mix(in srgb, var(--cx-speaker-ada) 10%, var(--cx-bg-0));
+}
+
+:root:not(.dark) .cp-pod.cx-pod :is(.cp-pod-live-script, .cp-pod-script-lines) .cp-pod-line-jump.is-kerem.is-now {
+  background: color-mix(in srgb, var(--cx-speaker-kerem) 10%, var(--cx-bg-0));
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-line-jump.is-ada .cp-pod-line-who {
+  color: var(--cx-speaker-ada);
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-line-jump.is-kerem .cp-pod-line-who {
+  color: var(--cx-speaker-kerem);
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-who {
+  color: var(--cx-text-primary);
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-track input[type="range"] {
+  background: linear-gradient(
+    to right,
+    var(--cx-brand-strong) var(--cp-pod-pos, 0%),
+    var(--cx-bg-3) var(--cp-pod-pos, 0%)
+  );
+}
+
+:root:not(.dark) .cp-pod.cx-pod .cp-pod-finish:not(.is-heard) {
+  color: var(--cx-text-secondary);
+}

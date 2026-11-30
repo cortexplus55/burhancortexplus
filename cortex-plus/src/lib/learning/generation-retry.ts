@@ -44,13 +44,21 @@ export function isRetryableFailure(status: number, code: unknown): boolean {
 export async function postJsonWithRetry<T extends Record<string, unknown> = Record<string, unknown>>(
   url: string,
   body: () => unknown,
-  options: { delayMs?: number; busyDelayMs?: number; busyRetries?: number; onBusy?: () => void } = {},
+  options: {
+    delayMs?: number;
+    busyDelayMs?: number;
+    busyRetries?: number;
+    onBusy?: () => void;
+    /** Çağıran isteği kesebilsin (stüdyo bekleme ekranının zaman sınırı, 1 Aralık 2026). Kesilince fetch fırlatır. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<{ res: Response; data: T; retried: boolean }> {
   const once = async () => {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body()),
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     const data = (await res.json().catch(() => ({}))) as T;
     return { res, data };

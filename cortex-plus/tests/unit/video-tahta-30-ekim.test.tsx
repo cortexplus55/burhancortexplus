@@ -121,7 +121,11 @@ describe("çizimli video tahtası (30 Ekim 2026, canlı tur)", () => {
     expect(sketchSystem("document")).toContain(`toplam ${SKETCH_TARGET_WORDS.min}-${SKETCH_TARGET_WORDS.max} kelime`);
     expect(sketchSystem("document")).toContain("Sözle yazılan kuralda KaTeX komutu kullanma");
     const player = read("src/components/parity/video-lesson.tsx");
-    expect(player).toContain("Yaklaşık yarım dakika sürer.");
+    // 1 Aralık 2026 (canlı stres testi): "yarım dakika" sözü tutmadı (55+ sn); söz ölçülen süreyle ve sunucunun gerçek
+    // aşamasıyla (kalıcı iş, `video-job-view.ts`).
+    expect(player).toContain("VIDEO_WAIT_COPY.sketchTime");
+    expect(read("src/lib/learning/video-job-view.ts")).toContain("Genelde 1 dakika kadar sürer");
+    expect(player).not.toContain("Yaklaşık yarım dakika sürer.");
     expect(player).not.toContain("15–25 saniye");
   });
 });

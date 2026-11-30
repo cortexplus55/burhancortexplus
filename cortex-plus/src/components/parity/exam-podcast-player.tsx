@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { AlignLeft, ChevronLeft, Download, Pause, Play, SkipBack, X } from "lucide-react";
 import {
   SPEAKER_LABEL,
@@ -23,6 +24,13 @@ import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { mapWithConcurrency, type PodcastLength } from "@/lib/learning/podcast-formats";
 import { visibleSpeakers } from "@/lib/learning/podcast-speakers";
 import { useNativeMediaControls } from "@/lib/platform/native-media";
+import {
+  PodcastSeekButton,
+  PodcastSpeedButton,
+  SinavRadyosuLink,
+  prepIdFromPath,
+} from "@/components/parity/podcast-transport";
+import "@/styles/podcast-player.css";
 
 type AudioLine = {
   chapterIndex: number;
@@ -36,40 +44,8 @@ type AudioLine = {
 // Etiket ile atlama aynı olsun; 10 sn'lik eski adım chrome'da 15 gibi duruyordu.
 const SKIP_MS = 15_000;
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
-
-function SkipSeconds({ direction }: { direction: "back" | "forward" }) {
-  return (
-    <svg viewBox="0 0 40 40" className="h-9 w-9" aria-hidden>
-      <g transform={direction === "forward" ? "translate(40 0) scale(-1 1)" : undefined}>
-        <path
-          d="M26.5 13.2a10.2 10.2 0 1 0 1.6 7.2"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-        />
-        <path
-          d="M26.2 8.6v6.1h-6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </g>
-      <text
-        x="20"
-        y="23.2"
-        textAnchor="middle"
-        fontSize="9.5"
-        fontWeight="700"
-        fill="currentColor"
-      >
-        15
-      </text>
-    </svg>
-  );
-}
+// 15 sn düğmeleri ve hız düğmesi Araçlar'daki stüdyo ve Sınav Radyosu ile ortak (`podcast-transport.tsx`,
+// 30 Kasım 2026 canlı test): önceden üç yüzeyde üç ayrı çizim ve yazım vardı, buradaki düğmeler 36-40 px'ti.
 
 /** Bir bölümün ses isteği düşünce kendiliğinden yeniden deneme sayısı ve ilk bekleme (ikincide iki katı). */
 const AUDIO_AUTO_RETRIES = 2;
@@ -206,6 +182,27 @@ export function ExamPodcastPlayer({
   const [heard, setHeard] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [transcript, setTranscript] = useState(false);
+  // Sınav Radyosu bağlantısı hazırlığın adresinden: oynatıcı hazırlık sayfalarında çizilir, kimlik oradan okunur.
+  const radioPrepId = prepIdFromPath(usePathname());
+  /*
+    Alt çubuğun ölçülen yüksekliği (`--cp-pod-dock-h`, 30 Kasım 2026 canlı test): döküm açıkken şimdiki satır
+    kendiliğinden kaydırılır; satır çubuğun altında kalmasın diye kaydırma payı bu yükseklik (`podcast-player.css`).
+  */
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const hasChapters = normalized.length > 0;
+  useEffect(() => {
+    const section = sectionRef.current;
+    const dock = section?.querySelector<HTMLElement>(":scope > .cp-pod-dock");
+    if (!section || !dock) return;
+    const measure = () => {
+      section.style.setProperty("--cp-pod-dock-h", `${Math.ceil(dock.getBoundingClientRect().height)}px`);
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [hasChapters]);
 
   const elementRef = useRef<HTMLAudioElement | null>(null);
   const preloadRef = useRef<HTMLAudioElement | null>(null);
@@ -775,7 +772,7 @@ export function ExamPodcastPlayer({
   }));
 
   return (
-    <section className={cn("cp-pod", transcript && "cp-pod--script", embed && "cp-pod--embed")}>
+    <section ref={sectionRef} className={cn("cp-pod cx-pod", transcript && "cp-pod--script", embed && "cp-pod--embed")}>
       <header className="cp-pod-top">
         {transcript ? (
           <button
@@ -886,7 +883,7 @@ export function ExamPodcastPlayer({
             </div>
             {activeLine ? (
               <p className={cn("cp-pod-who", `is-${activeLine.speaker}`)} aria-live="polite">
-                {speakerLiveBadge(activeLine.speaker, activeLine.beat)}
+                {speakerLiveBadge(activeLine.speaker, activeLine.beat, activeLine.text)}
               </p>
             ) : null}
             {activeLine?.beat === "ask" ? <p className="cp-pod-beat">Dur ve düşün</p> : null}
@@ -949,6 +946,8 @@ export function ExamPodcastPlayer({
                 <Download className="h-3.5 w-3.5" aria-hidden />
                 İndir
               </button>
+              {/* Hazırlığın sesi hazır bölümleri sırayla, 0 kredi (30 Kasım 2026: radyo yalnız "Araçlar"daydı). */}
+              <SinavRadyosuLink prepId={radioPrepId} />
             </div>
           </>
         )}
@@ -956,7 +955,8 @@ export function ExamPodcastPlayer({
 
       <footer className="cp-pod-dock">
         {status === "loading" || (status === "ready" && progress.total > progress.ready) ? (
-          <p className="cp-pod-state">
+          // Çubuğun kendi satırında, opak zeminde (30 Kasım 2026: yarı saydam üst kenarda dökümün yazısına biniyordu).
+          <p className="cp-pod-state cp-pod-state--loading" role="status">
             Ses hazırlanıyor…{progress.total > 0 ? ` ${progress.ready}/${progress.total}` : ""}
             {stallRetrying ? " Yavaş gelen bir parça yeniden isteniyor." : ""}
           </p>
@@ -1020,15 +1020,12 @@ export function ExamPodcastPlayer({
           >
             <SkipBack className="h-5 w-5" aria-hidden />
           </button>
-          <button
-            type="button"
-            className="cp-pod-skip"
+          <PodcastSeekButton
+            direction="back"
             onClick={() => seekTo(positionMs - SKIP_MS)}
             disabled={!ready}
             aria-label="15 saniye geri"
-          >
-            <SkipSeconds direction="back" />
-          </button>
+          />
           <button
             type="button"
             className={cn("cp-pod-play", playing && "is-on")}
@@ -1042,24 +1039,13 @@ export function ExamPodcastPlayer({
               <Play className="h-6 w-6 translate-x-0.5" fill="currentColor" />
             )}
           </button>
-          <button
-            type="button"
-            className="cp-pod-skip"
+          <PodcastSeekButton
+            direction="forward"
             onClick={() => seekTo(positionMs + SKIP_MS)}
             disabled={!ready}
             aria-label="15 saniye ileri"
-          >
-            <SkipSeconds direction="forward" />
-          </button>
-          <button
-            type="button"
-            className="cp-pod-rate"
-            onClick={cycleSpeed}
-            disabled={!ready}
-            aria-label={`Oynatma hızı, şu an ${speed}x`}
-          >
-            {speed}x
-          </button>
+          />
+          <PodcastSpeedButton speed={speed} onClick={cycleSpeed} disabled={!ready} />
         </div>
 
         <div className="cp-pod-track">

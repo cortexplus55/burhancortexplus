@@ -123,7 +123,7 @@ test("Kütüphane her sayfada aynı paneli açar; Yıldızlar profil panelinden 
     if (!(await library.count())) await page.locator(".cx-home-nav .cx-home-more").click();
     await expect(library).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 30_000 });
-  await expect(library.locator(".cx-lib-row")).toHaveText(["Belgelerim", "Yanlışlarım", "Çalışma grupları", "Geçmiş konuşmalar"]);
+  await expect(library.locator(".cx-lib-row")).toHaveText(["Belgelerim", "Yanlışlarım", "Sınav Radyosu", "Çalışma grupları", "Geçmiş konuşmalar"]);
   for (const row of await library.locator(".cx-lib-row").all()) {
     expect(Math.round((await row.boundingBox())!.height)).toBe(60);
   }

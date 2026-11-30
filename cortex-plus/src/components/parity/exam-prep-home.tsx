@@ -1151,13 +1151,18 @@ export function ExamPrepHome({
                       {TWIN_EXAM_PLAIN_LABEL}
                     </Link>
                   </li>
-                  {nextSketchHref ? (
-                    <li>
-                      <Link href={nextSketchHref}>
-                        <Clapperboard className="h-4 w-4" aria-hidden />1 Dk Çizimli Video Özeti
-                      </Link>
-                    </li>
-                  ) : null}
+                  {/* 1 Aralık 2026: Çalışma Stüdyosu ile aynı envanter; Podcast da burada (konu seçimiyle açılır). */}
+                  <li>
+                    <Link href={`/deneme-sinavlari/${prepId}/podcast`}>
+                      <Headphones className="h-4 w-4" aria-hidden />
+                      Podcast
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href={nextSketchHref || `/deneme-sinavlari/${prepId}/video?mode=sketch_reel`}>
+                      <Clapperboard className="h-4 w-4" aria-hidden />1 Dk Çizimli Video Özeti
+                    </Link>
+                  </li>
                   {radioItems.length ? (
                     <li>
                       <button

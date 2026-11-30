@@ -7,10 +7,13 @@ import {
   postStudio,
   StudioEntry,
   StudioFrame,
-  StudioLoading,
   StudioPaywall,
   StudioProgress,
 } from "@/components/learning/studio/studio-shared";
+import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
+
+/** 20 soruluk test sunucuda 60-90 sn sürebiliyor: kesin durdurma 3 dk'da (uyarı yine 45 sn'de). */
+const QUIZ_TIMEOUT_MS = 180_000;
 import { playPlusTone } from "@/lib/learning/studio-sound";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
@@ -109,6 +112,7 @@ export function QuizStudio({
   const [grading, setGrading] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const isPlus = Boolean(useStudentShellAccount()?.isPremium);
+  const wait = useStudioWait({ timeoutMs: QUIZ_TIMEOUT_MS });
 
   const question = questions[index];
   const activeDocument =
@@ -121,33 +125,36 @@ export function QuizStudio({
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
+    setTopic(nextTopic);
     setPhase("loading");
+    const run = wait.begin();
     const result = await postStudio<{
       quizId?: string;
       title?: string;
       questions?: Question[];
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>("/api/learning/quiz/generate", {
-      topic: nextTopic,
-      count,
-      difficulty,
-      ...(activeDocument ? { documentId: activeDocument.id } : {}),
-    });
+    }>(
+      "/api/learning/quiz/generate",
+      {
+        topic: nextTopic,
+        count,
+        difficulty,
+        ...(activeDocument ? { documentId: activeDocument.id } : {}),
+      },
+      { signal: run.signal },
+    );
+    if (!wait.isCurrent(run)) return;
     if ("paywall" in result) {
+      wait.finish();
       setPaywall(true);
       setPhase("entry");
       return;
     }
     if (!result.ok || !result.data.questions?.length) {
-      const friendly =
-        !result.ok && result.error === "document_not_ready"
-          ? "Belge henüz hazır değil ya da içi boş. Kredin düşmedi."
-          : "Yeniden dene.";
-      toast.error(friendly);
-      setPhase("entry");
+      wait.fail(studioFailureMessage(result.ok ? null : result.error));
       return;
     }
-    setTopic(nextTopic);
+    wait.finish();
     setTitle(result.data.title ?? nextTopic);
     setNotice(sourceNotice(result.data.source));
     setQuizId(result.data.quizId ?? null);
@@ -282,9 +289,17 @@ export function QuizStudio({
       ) : null}
 
       {phase === "loading" ? (
-        <StudioLoading
+        <StudioWaiting
           title="Sorular hazırlanıyor"
-          lead="Kaynağına uygun sorular yazılıyor."
+          lead={`${count} soru${activeDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
+          topic={topic}
+          documentMode={Boolean(activeDocument)}
+          state={wait.state}
+          onRetry={() => void start(topic)}
+          onBack={() => {
+            wait.cancel();
+            setPhase("entry");
+          }}
         />
       ) : null}
 

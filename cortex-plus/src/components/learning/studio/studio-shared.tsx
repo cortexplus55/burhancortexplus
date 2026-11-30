@@ -26,6 +26,7 @@ export type { StudioToolId };
 export async function postStudio<T>(
   url: string,
   body: Record<string, unknown>,
+  options: { signal?: AbortSignal } = {},
 ): Promise<
   | { paywall: true; code?: string }
   | { ok: true; data: T }
@@ -33,7 +34,9 @@ export async function postStudio<T>(
 > {
   try {
     // Üretim düşünce bir kez kendiliğinden yeniden (19 Ekim 2026, "üretilemedi" görülmesin).
-    const { res, data: payload } = await postJsonWithRetry<T & { error?: string; code?: string }>(url, () => body);
+    const { res, data: payload } = await postJsonWithRetry<T & { error?: string; code?: string }>(url, () => body, {
+      signal: options.signal,
+    });
     /*
       402 iki ayrı sebeple geliyor ve ikisine farklı kapı açılıyor: kredisi
       biten aboneye "ay başında yenilenir", aboneliği olmayana "Plus'a geç".
@@ -46,6 +49,8 @@ export async function postStudio<T>(
     // Araçlar'ın her çıktısı aynı süzgeçten (29 Ekim 2026): kart, önerme, sözlü ve podcast metni.
     return { ok: true, data: studentOutputPayload(payload) };
   } catch {
+    // Kesilen istek (yeniden dene, zaman sınırı, sayfadan çıkış) bağlantı hatası değildir: çağıran `isCurrent` ile atar.
+    if (options.signal?.aborted) return { ok: false, error: "aborted" };
     return { ok: false, error: "Bağlantı hatası." };
   }
 }

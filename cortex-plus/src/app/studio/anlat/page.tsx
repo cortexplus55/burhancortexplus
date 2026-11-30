@@ -3,7 +3,7 @@ import { getCreditCost } from "@/lib/credits/rules";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadCompletedDocumentOptions } from "@/lib/documents/document-options";
 
-export const metadata = { title: "Anlatarak öğren" };
+export const metadata = { title: "Anlatarak Öğren" };
 export const dynamic = "force-dynamic";
 
 /** 24 Ekim 2026: belgeden de çalışır; anlatım öğrencinin kendi notuna göre değerlendirilir. */

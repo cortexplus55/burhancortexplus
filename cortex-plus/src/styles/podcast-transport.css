@@ -1,0 +1,102 @@
+/* Podcast denetimlerinin tek tasarımı (30 Kasım 2026 canlı test; `podcast-transport.tsx`): 15 sn geri/ileri ve hız.
+   Stüdyo, hazırlık oynatıcısı ve Sınav Radyosu aynı düğmeyi kullanır. Cam yüzey (`cx-glass`), en az 44×44 px dokunma
+   alanı, renkler temadan. Simgenin içindeki "15" simgenin parçası (yazı değil), bu yüzden 11 px. */
+
+.cx-pod-seek,
+.cx-pod-speed {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--cx-tap-min, 44px);
+  min-height: var(--cx-tap-min, 44px);
+  height: var(--cx-tap-min, 44px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--cx-radius-max, 9999px);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+  cursor: pointer;
+  transition: opacity var(--cx-dur-color, 160ms) ease;
+}
+
+.cx-pod-seek {
+  position: relative;
+  width: var(--cx-tap-min, 44px);
+}
+
+.cx-pod-seek svg {
+  width: 26px;
+  height: 26px;
+  opacity: 0.85;
+}
+
+.cx-pod-seek-num {
+  position: absolute;
+  font: 700 0.6875rem / 1 var(--cx-font-sans, inherit);
+  translate: 0 1px;
+  pointer-events: none;
+}
+
+.cx-pod-speed {
+  min-width: 56px;
+  padding: 0 var(--cx-space-10, 10px);
+  font-variant-numeric: tabular-nums;
+}
+
+.cx-pod-seek:focus-visible,
+.cx-pod-speed:focus-visible,
+.cx-radio-link:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+.cx-pod-seek:disabled,
+.cx-pod-speed:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Sınav Radyosu'na küçük ikincil bağlantı: zayıf dolgu, 44 px. */
+.cx-radio-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cx-space-6, 6px);
+  min-height: var(--cx-tap-min, 44px);
+  padding: 0 var(--cx-space-14, 14px);
+  border-radius: var(--cx-radius-max, 9999px);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+  text-decoration: none;
+  transition: background-color var(--cx-dur-color, 160ms) ease;
+}
+
+.cx-radio-link:hover {
+  background: var(--cx-bg-3);
+}
+
+.cx-radio-link svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--cx-text-brand);
+}
+
+/* Stüdyo: "Örnek bölümü dinle" ile Sınav Radyosu yan yana (dar ekranda alt alta), oynatıcının altında tek başına. */
+.ls-pod-sample-row--radio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cx-space-8, 8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-pod-seek,
+  .cx-pod-speed,
+  .cx-radio-link {
+    transition: none;
+  }
+}

@@ -70,6 +70,32 @@
   cursor: pointer;
 }
 
+/* Video hazırlanamadı ekranı (1 Aralık 2026): "Tekrar dene" + "Başka konu seç". */
+.cp-video-actions {
+  display: grid;
+  gap: 0.6rem;
+  width: 100%;
+}
+
+.cp-video-actions .cp-video-primary {
+  gap: 0.45rem;
+}
+
+.cp-video-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3rem;
+  border: 1px solid var(--cx-border-2, rgba(255, 255, 255, 0.16));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-text-primary, inherit);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .cp-video-locked {
   display: flex;
   flex-direction: column;

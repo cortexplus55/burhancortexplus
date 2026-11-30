@@ -21,18 +21,18 @@ export const STUDIO_NEXT: Record<
   ],
   flash: [
     { id: "quiz", href: "/studio/quiz", label: "Konu testi" },
-    { id: "sozlu", href: "/studio/sozlu", label: "Sözlü deneme" },
+    { id: "sozlu", href: "/studio/sozlu", label: "Sözlü Sınav" },
   ],
   podcast: [
     { id: "flash", href: "/studio/flashcard", label: "Kartlar" },
-    { id: "sozlu", href: "/studio/sozlu", label: "Sözlü deneme" },
+    { id: "sozlu", href: "/studio/sozlu", label: "Sözlü Sınav" },
   ],
   sozlu: [
     { id: "yazili", href: "/studio/yazili", label: "Yazılı deneme" },
     { id: "quiz", href: "/studio/quiz", label: "Konu testi" },
   ],
   yazili: [
-    { id: "sozlu", href: "/studio/sozlu", label: "Sözlü deneme" },
+    { id: "sozlu", href: "/studio/sozlu", label: "Sözlü Sınav" },
     { id: "flash", href: "/studio/flashcard", label: "Kartlar" },
   ],
   // Anlatmanın ardından sıradaki adım ölçmek: anlattığını gerçekten

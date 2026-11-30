@@ -3,7 +3,7 @@ import { getCreditCost } from "@/lib/credits/rules";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadCompletedDocumentOptions } from "@/lib/documents/document-options";
 
-export const metadata = { title: "Sözlü deneme" };
+export const metadata = { title: "Sözlü Sınav" };
 export const dynamic = "force-dynamic";
 
 /** 19 Ekim 2026: belgeden de çalışır (önce yalnız konu yazılıyordu). */

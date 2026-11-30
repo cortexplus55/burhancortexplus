@@ -28,11 +28,14 @@ export default async function AraclarPage() {
   const cram = latestPrep
     ? { href: examPrepCramSheetHref(latestPrep.id), prepTitle: latestPrep.title, locked: cramLocked }
     : null;
+  // 1 Dk Çizimli Video hazırlığın bir konusundan üretilir (1 Aralık 2026): kart son çalışılan hazırlığın video
+  // sayfasını konu seçimiyle açar; hazırlık yoksa Sınavlar'a (hazırlık seçimi) gider.
+  const studioHrefs = latestPrep ? { video: `/deneme-sinavlari/${latestPrep.id}/video?mode=sketch_reel` } : {};
 
   return (
     <ParitySorShell {...shell}>
       <UiScope keys={studyo ? ["studyo"] : []}>
-        <ToolsHub deck={{ dueCount: deck.dueCount, total: deck.total }} gated={studyo} cram={cram} />
+        <ToolsHub deck={{ dueCount: deck.dueCount, total: deck.total }} gated={studyo} cram={cram} studioHrefs={studioHrefs} />
       </UiScope>
     </ParitySorShell>
   );

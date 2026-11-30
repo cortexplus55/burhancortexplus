@@ -132,7 +132,8 @@ describe("kabuk", () => {
     expect(document.activeElement).toBe(capsule);
   });
 
-  it("Kütüphane: dört satır, Çıkış yap ve eski satırlar yok; yönetim satırı emojisiz simgeli", () => {
+  // 30 Kasım 2026: Sınav Radyosu Kütüphane'de (önce yalnız hazırlığın "Araçlar"ındaydı).
+  it("Kütüphane: beş satır, Çıkış yap ve eski satırlar yok; yönetim satırı emojisiz simgeli", () => {
     const { container } = render(
       <ParitySorShell userInitial="K" userName="Kurucu" streak={0} account={account({ isAdmin: true, adminPanel: true })}>
         <div>ana</div>
@@ -143,7 +144,7 @@ describe("kabuk", () => {
     fireEvent.click(trigger!);
     const dialog = screen.getByRole("dialog", { name: "Kütüphane" });
     const rows = [...dialog.querySelectorAll(".cx-lib-row")].map((row) => row.textContent?.trim());
-    expect(rows).toEqual(["Belgelerim", "Yanlışlarım", "Çalışma grupları", "Geçmiş konuşmalar", "Yönetim Paneli"]);
+    expect(rows).toEqual(["Belgelerim", "Yanlışlarım", "Sınav Radyosu", "Çalışma grupları", "Geçmiş konuşmalar", "Yönetim Paneli"]);
     for (const gone of ["Çıkış yap", "İlerleme", "Takvimim", "Kullanım limitleri", "Davet et", "Yıldızlar", "🛡️"]) {
       expect(dialog.textContent).not.toContain(gone);
     }

@@ -66,6 +66,8 @@ const PROTECTED_PREFIXES = [
   // yönlendirme. Korumalı sayılsaydı giriş ekranına emekli adresi taşırdık;
   // böylece "next" parametresi doğrudan gerçek hedefi gösteriyor.
   "/araclar",
+  // Sınav Radyosu (1 Aralık 2026): oturumsuz ziyaretçi girişe "next" ile gider, girince radyoya döner.
+  "/sinav-radyosu",
   "/ilerleme",
   "/krediler",
   "/siniflar",

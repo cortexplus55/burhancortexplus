@@ -1,0 +1,151 @@
+/* Sınav Radyosu sayfası (30 Kasım 2026; `radio-stations.tsx`): hazırlık başına bir satır, "Dinle" ile radyo çubuğu
+   (`prep-radio.css`) ekranın altında açılır. Kartlar kenarlıksız (bg-1), düğmeler 44 px, renkler temadan. Çubuk
+   açıkken listenin sonu çubuğun üstünde kalır (`html[data-cx-radio]`, yükseklik `--cx-radio-h` ölçülür). */
+
+.cx-radio-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cx-space-12, 12px);
+  min-width: 0;
+}
+
+html[data-cx-radio="open"] .cx-radio-page {
+  padding-bottom: calc(var(--cx-radio-h, 0px) + var(--cx-space-32, 32px));
+}
+
+.cx-radio-note {
+  margin: 0;
+  padding: var(--cx-space-12, 12px) var(--cx-space-16, 16px);
+  border-radius: var(--cx-radius-m, 16px);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.cx-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cx-space-10, 10px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-radio-station {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cx-space-12, 12px);
+  min-width: 0;
+  padding: var(--cx-space-14, 14px) var(--cx-space-16, 16px);
+  border-radius: var(--cx-radius-l, 24px);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+}
+
+.cx-radio-station.is-on {
+  background: var(--cx-bg-2);
+}
+
+.cx-radio-station-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cx-space-4, 4px);
+  min-width: 0;
+}
+
+.cx-radio-station-text p {
+  margin: 0;
+}
+
+.cx-radio-station-title {
+  overflow-wrap: anywhere;
+  font: var(--cx-t-title-s);
+  letter-spacing: var(--cx-ls-heading);
+}
+
+.cx-radio-station-sub {
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-13);
+}
+
+.cx-radio-station-topics {
+  overflow: hidden;
+  color: var(--cx-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-radio-station-live {
+  color: var(--cx-text-brand);
+  font: var(--cx-t-label-13);
+}
+
+.cx-radio-station-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--cx-space-4, 4px);
+}
+
+.cx-radio-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cx-space-6, 6px);
+  min-width: 96px;
+  min-height: var(--cx-tap-min, 44px);
+  padding: 0 var(--cx-space-16, 16px);
+  border: 0;
+  border-radius: var(--cx-radius-max, 9999px);
+  font: var(--cx-t-button-s);
+  cursor: pointer;
+}
+
+.cx-radio-play svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cx-radio-play:focus-visible,
+.cx-radio-go:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+.cx-radio-go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cx-space-2, 2px);
+  min-height: var(--cx-tap-min, 44px);
+  padding: 0 var(--cx-space-4, 4px);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-13);
+  text-decoration: none;
+}
+
+.cx-radio-go:hover {
+  color: var(--cx-text-primary);
+}
+
+.cx-radio-go svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 480px) {
+  .cx-radio-station {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cx-radio-station-actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
