@@ -133,10 +133,12 @@ import "@/styles/teacher-v3.css";
 import type { ChatAction } from "@/lib/ai/chat-material-link";
 import { DailyMoodBubble } from "@/components/companion/daily-mood-bubble";
 import { DAILY_MOOD_EVENT, parseDailyMood, storedFromDailyMood, type DailyMood } from "@/lib/companion/daily-mood";
+import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
 import { V3PathCard, V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
 import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3-composer";
 import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
 import { lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
+import { MISTAKE_PENDING_LABEL, mistakeRunRequested } from "@/lib/teacher/mistake-run";
 import {
   looksLikeQuestionSet,
   questionNote,
@@ -405,12 +407,15 @@ function ChatPanelSession({
   studentFirstName,
   fallbackPrep,
   dailyMoodAskedToday,
+  todayDailyMood,
 }: {
   /**
    * Günlük ruh hali baloncuğu (30 Kasım 2026, ürün sahibinin kararı: günde yalnız bir kez, ilk girişte). Sunucu bugün
    * ruh hali kaydı gördüyse true; verilmezse (misafir, fikstür, sınav sohbeti) baloncuk hiç çizilmez.
    */
   dailyMoodAskedToday?: boolean;
+  /** Sunucunun bugünkü ruh hali kaydı: profil panelindeki satır panel açılır açılmaz bunu gösterir (istek beklemez). */
+  todayDailyMood?: DailyMood | null;
   /**
    * Öğretmen v3 (teacher.v2 ana sohbeti): canlı sesli mod. Verilirse yazma kapsülünde yazı boşken "Konuş" düğmesi
    * durur ve bunu çağırır; verilmezse "Konuş" hiç çizilmez.
@@ -673,6 +678,10 @@ function ChatPanelSession({
     window.addEventListener(DAILY_MOOD_EVENT, onDailyMoodChange);
     return () => window.removeEventListener(DAILY_MOOD_EVENT, onDailyMoodChange);
   }, []);
+  // Sunucunun bugünkü kaydı sekme belleğine (profil panelindeki satır ilk karede doğru değeri çizer).
+  useEffect(() => {
+    if (todayDailyMood) rememberDailyMood(todayDailyMood);
+  }, [todayDailyMood]);
   useEffect(() => {
     if (!tableOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -2769,9 +2778,13 @@ function ChatPanelSession({
                     );
                   }
                   const next = messages[index + 1];
+                  const prev = messages[index - 1];
                   return (
                     <TeacherV3Turn
                       key={index}
+                      pendingCardLabel={
+                        message.streamed && prev?.role === "user" && mistakeRunRequested(prev.content) ? MISTAKE_PENDING_LABEL : null
+                      }
                       content={message.content}
                       streaming={loading && index === lastIndex}
                       animate={Boolean(message.streamed)}

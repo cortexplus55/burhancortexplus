@@ -36,6 +36,7 @@ import { loadInviteLink } from "@/lib/credits/invite-code";
 import "@/styles/ui-v2-buyume.css";
 import "@/styles/ui-v2-ogretmen.css";
 import { firstLessonStatus, freeTopicLocks } from "@/lib/billing/free-topic-gate";
+import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 
 export const metadata = { title: "Sor" };
 
@@ -279,6 +280,7 @@ export default async function OgretmenPage({
         fallbackPrep={teacherV2 && continueStep ? { id: continueStep.prepId, title: continueStep.prepTitle } : null}
         // Günlük ruh hali baloncuğu (30 Kasım 2026): günde yalnız bir kez; sunucu bugün kayıt gördüyse sorulmaz.
         dailyMoodAskedToday={teacherV2 ? todayMood != null : undefined}
+        todayDailyMood={teacherV2 && todayMood ? dailyMoodFromStored(todayMood) : null}
       />
   );
   const body = cockpit.length ? <HomeSelectionProvider preps={cockpit}>{panel}</HomeSelectionProvider> : panel;

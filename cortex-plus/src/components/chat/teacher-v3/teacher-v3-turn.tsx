@@ -23,7 +23,10 @@ export function TeacherV3Turn({
   onCheckAnswer,
   onFollowUp,
   actions,
+  pendingCardLabel,
 }: {
+  /** Sunucunun bu turun sonuna soru kartı ekleyeceği bekleniyor (yanlışlar defteri): kart gelene kadar durum satırı. */
+  pendingCardLabel?: string | null;
   content: string;
   /** Bu yanıt şu an akıyor mu. */
   streaming: boolean;
@@ -63,6 +66,7 @@ export function TeacherV3Turn({
           answeredWith={answeredWith}
           onCheckAnswer={onCheckAnswer}
           onRevealed={() => setRevealed(true)}
+          pendingCardLabel={pendingCardLabel}
         />
       ) : null}
       {settled ? actions : null}

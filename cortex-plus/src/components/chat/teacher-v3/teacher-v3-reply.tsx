@@ -10,7 +10,12 @@ import { TeacherQuickCheck } from "@/components/chat/teacher-quick-check";
 import { splitRememberBlock } from "@/lib/learning/remember-facts";
 import { splitTutorChrome } from "@/lib/learning/tutor-reply";
 import { maskStreamingMarkdown } from "@/lib/chat/stream-markdown-mask";
-import { parseQuickCheck, type QuickCheckOption } from "@/lib/teacher/quick-check";
+import {
+  QUICK_CHECK_PENDING_LABEL,
+  parseQuickCheck,
+  withoutQuickCheckDraft,
+  type QuickCheckOption,
+} from "@/lib/teacher/quick-check";
 import { chosenQuickCheckLetter } from "@/lib/teacher/reply-actions";
 import { GENERAL_NOTE_TEXT, cleanV3Reply, hidePartialMarkers, v3Segments } from "@/lib/teacher/v3-reply";
 import { useFreshFade, useSmoothReveal } from "@/components/chat/teacher-v3/use-smooth-reveal";
@@ -70,7 +75,13 @@ export function TeacherV3Reply({
   answeredWith,
   onCheckAnswer,
   onRevealed,
+  pendingCardLabel,
 }: {
+  /**
+   * Bu turun sonunda sunucunun ekleyeceği soru kartı bekleniyor (yanlışlar defteri). Kart gelene kadar yanıtın altında
+   * bu durum satırı durur; kart taslağı ham metin olarak hiç yazılmaz.
+   */
+  pendingCardLabel?: string | null;
   content: string;
   /** Akış sürüyor mu (yalnız son yanıt). */
   streaming: boolean;
@@ -85,11 +96,20 @@ export function TeacherV3Reply({
   onRevealed?: () => void;
 }) {
   const clean = useMemo(() => cleanV3Reply(content), [content]);
-  const reveal = useSmoothReveal(clean.body, { animate, streaming });
-  const visible = useMemo(() => {
-    if (reveal.done) return clean.body;
-    return hidePartialMarkers(maskStreamingMarkdown(reveal.text));
-  }, [reveal.done, reveal.text, clean.body]);
+  // Kesin yanıtta soru kartı varsa yalnız kartın ÖNCESİ kelime kelime açılır; kart (soru ve şıklar) açılış bitince
+  // tek parça çizilir. Önceden kartın satırları düz alıntı olarak yazılıp sonra karta dönüşüyordu (30 Kasım 2026).
+  const finalCheck = useMemo(() => (streaming ? null : parseQuickCheck(clean.body)), [streaming, clean.body]);
+  const revealTarget = finalCheck ? finalCheck.before : clean.body;
+  const reveal = useSmoothReveal(revealTarget, { animate, streaming });
+  const draft = useMemo(
+    () => (reveal.done ? { text: clean.body, cut: false } : withoutQuickCheckDraft(reveal.text)),
+    [reveal.done, reveal.text, clean.body],
+  );
+  const visible = useMemo(
+    () => (reveal.done ? clean.body : hidePartialMarkers(maskStreamingMarkdown(draft.text))),
+    [reveal.done, draft.text, clean.body],
+  );
+  const pendingCard = reveal.done ? null : pendingCardLabel || (finalCheck || draft.cut ? QUICK_CHECK_PENDING_LABEL : null);
   const view = useMemo(() => splitTutorChrome(visible), [visible]);
   const remember = useMemo(() => splitRememberBlock(view.body), [view.body]);
   const quickCheck = useMemo(() => (reveal.done ? parseQuickCheck(remember.body) : null), [reveal.done, remember.body]);
@@ -152,6 +172,11 @@ export function TeacherV3Reply({
         <SegmentedBody body={body} />
       ) : null}
       {remember.items.length && reveal.done ? <RememberCard items={remember.items} /> : null}
+      {pendingCard ? (
+        <p className="cx-v3-card-pending" role="status" data-v3-static>
+          {pendingCard}
+        </p>
+      ) : null}
       {quickCheck ? (
         <>
           <TeacherQuickCheck

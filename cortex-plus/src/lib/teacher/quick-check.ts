@@ -87,6 +87,31 @@ export function parseQuickCheck(text: string): QuickCheck | null {
   return null;
 }
 
+/** Akış sırasında kart yerinde duran durum satırı (ham alıntı yerine). */
+export const QUICK_CHECK_PENDING_LABEL = "Soru hazırlanıyor…";
+
+/**
+ * Akan (henüz tamamlanmamış) metindeki yoklama taslağı (30 Kasım 2026, canlı doğrulama): kart yalnız metin tamamen
+ * açılınca çizildiği için o ana kadar "> ❓ Yoklama: …" ve şık satırları düz alıntı olarak kelime kelime yazılıyor,
+ * sonra karta dönüşüyordu. Yoklama başlığıyla (ya da yarım yazılışıyla) başlayan alıntı satırından sonrası atılır;
+ * `cut` yalnız gerçek bir yoklama başlangıcı görülünce true (sondaki tek başına ">" de geçici olarak gizlenir ama
+ * yoklama sayılmaz: başka bir kutunun başı olabilir). Saf.
+ */
+export function withoutQuickCheckDraft(text: string): { text: string; cut: boolean } {
+  const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const inner = quoteLine(lines[index]!);
+    if (inner == null) continue;
+    const last = index === lines.length - 1;
+    const plain = inner.replace(/\*\*/g, "").trim();
+    const word = plain.replace(/^❓️?\s*/u, "").toLocaleLowerCase("tr");
+    const head = HEAD.test(inner) || plain.startsWith("❓") || (last && word.length > 0 && "yoklama:".startsWith(word));
+    if (head) return { text: lines.slice(0, index).join("\n").replace(/\s+$/u, ""), cut: true };
+    if (last && !plain) return { text: lines.slice(0, index).join("\n").replace(/\s+$/u, ""), cut: false };
+  }
+  return { text: lines.join("\n"), cut: false };
+}
+
 /** Öğrencinin şıkka dokununca göndereceği metin ("Cevabım: B) …"); öğretmenin cevap merdiveni bunu deneme sayar. */
 export function quickCheckAnswerPrompt(option: QuickCheckOption): string {
   return `Cevabım: ${option.letter}) ${option.text}`;

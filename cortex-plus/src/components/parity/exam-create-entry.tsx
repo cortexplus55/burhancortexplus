@@ -57,8 +57,9 @@ export function ExamCreateEntry({
           recentSubjects={recentSubjects}
           initialSubject={picked?.subject || initialSubject}
           initialPrompt={picked?.prompt ?? initialPrompt}
-          // Hazır müfredat seçimi (29 Ekim 2026): dolu istem kendiliğinden gönderilir.
-          autoStart={Boolean(picked?.prompt)}
+          // Hazır müfredat seçimi (29 Ekim 2026) ve sohbetin "Bu Konudan Ders Yolu Oluştur ve Aç" kartı (`?istem=`,
+          // 30 Kasım 2026): dolu istem kendiliğinden gönderilir; öğrenci ikinci kez "Gönder"e basmaz.
+          autoStart={picked ? Boolean(picked.prompt) : Boolean(initialPrompt)}
           initialExamDate={picked?.examDate || undefined}
           initialTarget={picked?.target}
           topicOnly={Boolean(picked)}

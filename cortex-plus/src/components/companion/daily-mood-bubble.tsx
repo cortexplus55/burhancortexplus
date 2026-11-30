@@ -10,6 +10,7 @@ import {
   writeDailyMoodCache,
   type DailyMood,
 } from "@/lib/companion/daily-mood";
+import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
 import "@/styles/daily-mood.css";
 
 /** Onay cümlesinin ekranda kaldığı süre. */
@@ -53,6 +54,8 @@ export function DailyMoodBubble({
 
   function choose(mood: DailyMood | "skip") {
     writeDailyMoodCache(typeof window === "undefined" ? null : window.localStorage, mood);
+    // Profil panelindeki satır bu sekmede hemen bilsin (panel açılınca istek beklemesin).
+    rememberDailyMood(mood === "skip" ? "none" : mood);
     onChoose(mood);
     if (mood === "skip") setOpen(false);
     else setAck(dailyMoodAck(mood));

@@ -41,6 +41,7 @@ import { loadIntakeMainUnits, type IntakeStudyUnit } from "@/lib/learning/intake
 import { supportFilesForTopics } from "@/lib/learning/topic-support-load";
 import { namePrepFromTopics } from "@/lib/learning/prep-title-run";
 import { prepTitleFromModel } from "@/lib/learning/prep-title";
+import { examTypeForGrade } from "@/lib/learning/grade-exam-type";
 
 const bodySchema = z.object({
   messages: z
@@ -535,6 +536,11 @@ ${transcript}`,
   if (!outcome.ok) return errorResponse(outcome.status, outcome.error);
 
   const draft = outcome.data;
+  // "8. sınıf" diyen öğrencinin sınavı LGS'dir; model genel "Okul" seçse de etiket LGS olur (30 Kasım 2026).
+  draft.examType = examTypeForGrade(
+    draft.examType,
+    parsed.data.messages.filter((message) => message.role === "user").map((message) => message.content).join("\n"),
+  );
   if (intakeMode === "v2" && merged.topics.length) {
     draft.topics = merged.topics;
   }

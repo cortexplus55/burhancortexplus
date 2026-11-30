@@ -176,7 +176,8 @@ describe("Paket D · hazır müfredattan başlangıç", () => {
     expect(WIZARD_COPY.pickCurriculum).toBe("Dosyam yok — resmî MEB / ÖSYM müfredatından seç");
     const entry = read("src/components/parity/exam-create-entry.tsx");
     expect(entry).toContain("initialPrompt={picked?.prompt ?? initialPrompt}");
-    expect(entry).toContain("autoStart={Boolean(picked?.prompt)}");
+    // 30 Kasım 2026: sohbetin "Bu Konudan Ders Yolu" kartı (`?istem=`) da kendiliğinden gönderir.
+    expect(entry).toContain("autoStart={picked ? Boolean(picked.prompt) : Boolean(initialPrompt)}");
     const chat = read("src/components/parity/exam-create-chat.tsx");
     expect(chat).toMatch(/if \(!autoStart \|\| !initialPrompt \|\| autoStarted\.current\) return;[\s\S]*void send\(\);/);
     const wizard = read("src/components/parity/exam-create-wizard.tsx");
