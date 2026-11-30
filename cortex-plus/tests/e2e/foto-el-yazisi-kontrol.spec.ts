@@ -105,7 +105,8 @@ for (const theme of ["dark", "light"] as const) {
         await expect(heading).toBeVisible({ timeout: 2000 });
       }).toPass({ timeout: 30_000 });
       await expect(heading).toBeFocused();
-      await expect(page.locator(".cp-solver-answer")).toBeVisible();
+      // Canlı Defter (30 Kasım 2026): doğru çözüm kalemle yazılır; cevap kartı adımlardan sonra açılır.
+      await expect(page.locator(".cp-solver-answer")).toBeVisible({ timeout: 15_000 });
       await expect(page.locator(".cp-solver-answer-value")).toHaveText("B) 6");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     });

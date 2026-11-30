@@ -3337,6 +3337,24 @@ ilerletilir), `canli-defter-hareket.test.tsx` (hareket azaltma; hareket azaltma 
 düğmeleri 44 px ve telefonda tek satır, kapanış, Defter kâğıt rengi ve mürekkep karşıtlığı, pencere, geri dönülen adım, başlanmış
 ders, hareket azaltma; `/api/` isteği yok; fikstür `/e2e/canli-defter`, `?durum=baslanmis`).
 
+### Soru çözüm kartında kalem (30 Kasım 2026)
+
+Ürün sahibi öğretmen sohbetindeki fotoğraf çözümü için: "diğer ekranda kalemle yazıyormuş hissi verdik, burada direkt
+açılıyor; burada da aynı mantığı istiyorum". Aynı motor, aynı kurallar; model çağrısı yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Yeni çözümde ipucu satırı, adım başlıkları ve "Mantığı" kelime kelime, formül tek parça (`lw-atom`), adım numarası, doğru cevap kartı ve "Akılda kalsın" tek kutu olarak sırayla yazılır; cevap adımlardan sonra açılır. Okunan soru ("Soruyu böyle okudum"), mod anahtarı ve eylem düğmeleri hemen görünür. Sohbet, `/soru-coz` ve kontrol kartındaki "Doğrusunu göster" aynı kart (`SolutionView`) | `question-solver.tsx` (`.cp-solver-flow`, `Words`) |
+| Yazım yalnız çözüm bu sayfada ilk kez çizilirken ve hareket azaltma kapalıyken (`shouldWriteSolution`, sayfa ömrünce `writtenSolutions`); yeniden çizilen kart tam açık ve düz metin (bugünkü DOM). Yazılırken "Hepsini göster", bitince aynı yerde "Tekrar oynat"; telefonda mod anahtarının altında sağa yaslı | aynı |
+| İpucu modunda öğrencinin açtığı adım da yazılır; "Çözüm Adımlarını Göster" / "Sonraki adım" hiç gizlenmez (`data-lw-skip`). Yeni içerik yazılmış cevap kartının ÖNÜNE girdiği için motor yazıma ilk açılmamış parçadan devam eder (önce anında açılıyordu; derste yeni içerik hep sona geldiği için ders etkilenmez) | `live-engine.ts` (gözlemci) |
+| Kalem izleme `follow: "nearest"`: sohbetin kendi kayan mesaj kutusu bulunur (yoksa pencere), alt kaydırma payı (yazma kapsülü) görünür sayılmaz, kalem görünür bandın üstünde kalırsa yukarı da kaydırılır; sohbet yeni mesajda kutuyu sona indirdiği için ilk izleme ~1 sn sonra. Ders `follow` vermez, bugünkü gibi yalnız pencereyi aşağı kaydırır | `live-engine.ts` (`nearestScroller`, `visibleBand`), `use-live-writing.ts` |
+| Boş "Mantığı" kutusu ve adımları bağlayan çizgi yazım oraya gelene kadar görünmez (`:has(.lw.is-in)`); kalem renkleri iki temada `.cp-solver-live` üstünde | `question-solver.css` |
+| Geliştirme sunucusunda (React StrictMode) efekt iki kez koştuğu için yazım hemen tam açılır (ders de öyle); doğrulama üretim derlemesiyle (`next build` + `cortex-plus-test-guvenli`) | — |
+
+Bekçi: `cozum-canli-kalem.test.tsx` (kelimeler, tek parça formül, sıra, "Hepsini göster"/"Tekrar oynat", yeniden çizim, hareket
+azaltma, ipucu modunda açılan adım, kayan kutu), e2e `cozum-canli-kalem.spec.ts` (390 ve 1280 px sohbette fotoğraf çözümü: yazım
+başlar, kalem kapsülün üstünde görünür, cevap adımlardan sonra; çözüm sayfasında "Hepsini göster").
+
 ## Hazırlık sayfası sekmeleri (29 Kasım 2026) — ilk ekran yol, analiz ve program kendi sekmesinde
 
 Ürün sahibi: "İlk ekranda yalnız başlık, özet ve çalışma yolu; seviye kontrolü, net getirecek konular, pekiştirme

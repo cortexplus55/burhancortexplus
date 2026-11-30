@@ -15,9 +15,13 @@ import {
  * - Yazım sürerken kapsam `lw-playing` taşır; açılmamış birim görünmez ama yerini kaplar (sayfa kaymaz).
  * - Öğrenci tekerlek, parmak ya da tuşla kaydırırsa izleme o an durur; kaydırma hiç kilitlenmez.
  * - Kapsama yeni içerik gelirse (önce dene sorusu cevaplanınca açılan anlatım) yazım kaldığı yerden sürer.
+ * - `follow: "nearest"` (30 Kasım 2026, soru çözüm kartı): kalem, kapsamı içeren en yakın kayan kutuda izlenir
+ *   (öğretmen sohbetinin mesaj kutusu; yoksa pencere) ve görünür alanın üstünde kalırsa yukarı da kaydırılır. Sohbet
+ *   yeni mesajda kutuyu sona indirdiği için ilk izleme biraz geç başlar. Ders bugünkü gibi yalnız pencereyi aşağı kaydırır.
  */
 
 export type LivePhaseChange = "playing" | "done";
+export type LiveFollow = "window" | "nearest";
 
 type Unit = { el: Element; cost: number };
 
@@ -28,6 +32,8 @@ const PEN_TIP = { x: 3, y: 21 };
 const FOLLOW_LIMIT = 0.78;
 const FOLLOW_TARGET = 0.55;
 const FOLLOW_EVERY_MS = 320;
+/** `nearest` izleme: sohbetin "yeni mesajda sona in" kaydırması bitmeden kalem kovalanmaz. */
+const NEAREST_FIRST_FOLLOW_MS = 700;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
 /** Açılış birimleri, DOM sırasıyla. Kelimesi olmayan kutu tek birim olur ve `lw lw-block` sınıfını alır. */
@@ -63,6 +69,27 @@ export function canAnimateLive(): boolean {
   return typeof window !== "undefined" && typeof window.requestAnimationFrame === "function";
 }
 
+/** Kapsamı içeren en yakın kayan kutu (taşan ve `overflow-y: auto|scroll`); yoksa `null` (pencere kayar). */
+export function nearestScroller(start: Element): HTMLElement | null {
+  let node = start.parentElement;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const style = window.getComputedStyle(node);
+    if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+/** Görünür alan: kutunun alt kaydırma payı (sohbette yazma alanının yüksekliği) görünür sayılmaz. */
+function visibleBand(scroller: HTMLElement | null): { top: number; height: number } {
+  if (!scroller) return { top: 0, height: window.innerHeight };
+  const rect = scroller.getBoundingClientRect();
+  const pad = parseFloat(window.getComputedStyle(scroller).scrollPaddingBottom) || 0;
+  const top = Math.max(0, rect.top);
+  const bottom = Math.min(window.innerHeight, rect.bottom - pad);
+  return { top, height: Math.max(120, bottom - top) };
+}
+
 export type LiveEngine = {
   /** Baştan yaz (ilk giriş ya da "Tekrar oynat"). */
   play(): void;
@@ -77,8 +104,10 @@ export type LiveEngine = {
 export function createLiveEngine(
   scope: HTMLElement,
   pen: HTMLElement | null,
-  options: { speed: LiveSpeed; onPhase: (phase: LivePhaseChange) => void },
+  options: { speed: LiveSpeed; onPhase: (phase: LivePhaseChange) => void; follow?: LiveFollow },
 ): LiveEngine {
+  const nearest = options.follow === "nearest";
+  let scroller: HTMLElement | null = null;
   let speed = options.speed;
   let units: Unit[] = [];
   let starts: number[] = [];
@@ -135,11 +164,22 @@ export function createLiveEngine(
   function followPen(now: number) {
     if (!follow || !pen || now - lastFollow < FOLLOW_EVERY_MS) return;
     lastFollow = now;
-    const bottom = pen.getBoundingClientRect().bottom;
-    const limit = window.innerHeight * FOLLOW_LIMIT;
-    if (bottom > limit) {
-      window.scrollTo({ top: window.scrollY + (bottom - window.innerHeight * FOLLOW_TARGET), behavior: "smooth" });
+    if (!nearest) {
+      const bottom = pen.getBoundingClientRect().bottom;
+      const limit = window.innerHeight * FOLLOW_LIMIT;
+      if (bottom > limit) {
+        window.scrollTo({ top: window.scrollY + (bottom - window.innerHeight * FOLLOW_TARGET), behavior: "smooth" });
+      }
+      return;
     }
+    const box = pen.getBoundingClientRect();
+    const band = visibleBand(scroller);
+    const below = box.bottom > band.top + band.height * FOLLOW_LIMIT;
+    const above = box.top < band.top + 8;
+    if (!below && !above) return;
+    const delta = box.bottom - (band.top + band.height * FOLLOW_TARGET);
+    if (scroller) scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + delta), behavior: "smooth" });
+    else window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior: "smooth" });
   }
 
   function reveal() {
@@ -198,6 +238,13 @@ export function createLiveEngine(
         reindexQueued = false;
         if (!scope.classList.contains("lw-playing")) return;
         index();
+        // Yeni içerik zaten açılmış bir parçanın ÖNÜNE gelebilir (çözüm kartında ipucu modunda açılan adım, yazılmış
+        // cevap kartının üstüne girer): yazım ilk açılmamış parçadan sürer; açılmış olanlar açık kalır.
+        const firstHidden = units.findIndex((unit) => !unit.el.classList.contains("is-in"));
+        if (firstHidden >= 0 && starts[firstHidden]! < progress) {
+          progress = starts[firstHidden]!;
+          shown = firstHidden;
+        }
         // Yeni içerik (önce dene sorusu cevaplanınca açılan anlatım): yazım kaldığı yerden sürer.
         if (progress < total && !frame) {
           follow = true;
@@ -221,6 +268,11 @@ export function createLiveEngine(
       shown = 0;
       follow = true;
       lastFollow = 0;
+      if (nearest) {
+        scroller = nearestScroller(scope);
+        // İlk izleme ~1 sn sonra: rAF zaman damgası `performance.now()` ile aynı saatte.
+        lastFollow = (typeof performance !== "undefined" ? performance.now() : 0) + NEAREST_FIRST_FOLLOW_MS;
+      }
       scope.classList.add("lw-playing");
       listen(true);
       observe(true);
