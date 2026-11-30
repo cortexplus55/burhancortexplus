@@ -1,4 +1,4 @@
-import { TEACH_MODE_SUMMARY, type TeachModeV2 } from "@/lib/learning/tutor-style";
+import { STEP_FULL_SOLUTION_PROMPT, TEACH_MODE_SUMMARY, type TeachModeV2 } from "@/lib/learning/tutor-style";
 import { parseQuickCheck } from "@/lib/teacher/quick-check";
 
 /*
@@ -30,6 +30,26 @@ export const EXPLANATION_CHIPS: readonly ReplyChip[] = [
   { id: "example", label: "💡 Günlük hayattan örnek ver", kind: "prompt", prompt: "Bunu günlük hayattan bir örnekle anlat." },
   { id: "expand", label: "❓ Burayı biraz daha aç", kind: "prompt", prompt: "Burayı biraz daha açar mısın?" },
 ];
+
+/**
+ * Öğretmen v3 (30 Kasım 2026, sadeleştirme): yanıt öğrenciye bir soruyla bitiyorsa takip soruları ("↳") çizilmez —
+ * öğretmenin sorusuyla yarışıyorlardı; yerine en çok üç doğrudan eylem. "Tam çözümü ver" Adım Adım Öğret'in cevabı açan
+ * isteğiyle aynı metin.
+ */
+export const ASKING_ACTION_CHIPS: readonly { id: string; label: string; prompt: string }[] = [
+  { id: "step", label: "Adımı göster", prompt: "Bu adımı göster." },
+  { id: "simpler", label: "Daha basit anlat", prompt: "Bunu daha basit anlat." },
+  { id: "full", label: "Tam çözümü ver", prompt: STEP_FULL_SOLUTION_PROMPT },
+];
+
+/** v3 yanıtının altı: soruyla biten (yoklama kartı olmayan) yanıtta eylemler, öbürlerinde takip soruları. */
+export function v3ChipMode(reply: string): "actions" | "questions" | "none" {
+  const body = replyBody(reply);
+  if (!body) return "none";
+  // Yoklama kartının şıkları zaten eylemdir.
+  if (parseQuickCheck(body)) return "none";
+  return endsWithQuestion(reply) ? "actions" : "questions";
+}
 
 /** Hızlı Özet: özet zaten eksiksiz; sıradaki doğal istek örnek ya da ayrıntı. */
 const SUMMARY_CHIP_IDS = ["example", "expand"] as const;

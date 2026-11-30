@@ -17,9 +17,9 @@ describe("ruh hali günde bir kez", () => {
     expect(moodAskedSince(new Date("2026-10-18T20:59:00Z"))).toBe("2026-10-17T21:00:00.000Z");
   });
 
-  it("açılış ekranı: aşinalık yoksa aşinalık; bugün ruh hali varsa doğrudan sonraki kart", () => {
+  it("açılış ekranı: aşinalık yoksa aşinalık; ruh hali derste sorulmaz (30 Kasım 2026: günde bir kez, ana ekranda)", () => {
     expect(openingStage("lesson", { familiarityKnown: false, moodToday: true })).toBe("familiarity");
-    expect(openingStage("lesson", { familiarityKnown: true, moodToday: false })).toBe("mood");
+    expect(openingStage("lesson", { familiarityKnown: true, moodToday: false })).toBe("setup");
     // 30 Ekim 2026: öneri kartı kalktı, açılış doğrudan kurulum kartı.
     expect(openingStage("lesson", { familiarityKnown: true, moodToday: true })).toBe("setup");
     expect(openingStage("quiz", { familiarityKnown: true, moodToday: true })).toBe("setup");

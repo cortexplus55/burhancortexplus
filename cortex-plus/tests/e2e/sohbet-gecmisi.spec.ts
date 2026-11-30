@@ -199,12 +199,18 @@ for (const width of [360, 390] as const) {
   });
 }
 
-test("masaüstü 1280 px: yan panel sütunu daraltmaz, daralır ve açılır", { tag: ["@public"] }, async ({ page }) => {
+test("masaüstü 1280 px: yan panel kapalı başlar; Geçmiş açar, sütunu daraltmaz, daralır", { tag: ["@public"] }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const calls = await serveHistory(page);
   await page.goto("/e2e/sohbet-gecmisi?durum=sohbet");
   const dock = page.getByRole("complementary", { name: "Sohbet geçmişi" });
-  await expect(dock).toBeVisible({ timeout: 30_000 });
+  // 30 Kasım 2026 (sadeleştirme): panel kapalı başlar; şeritteki yazılı "Geçmiş" açar.
+  const opener = page.getByRole("button", { name: "Sohbet geçmişi", exact: true });
+  await expect(opener).toBeVisible({ timeout: 30_000 });
+  await expect(dock).toBeHidden();
+  await expect(opener).toHaveText("Geçmiş");
+  await opener.click();
+  await expect(dock).toBeVisible();
   await expect(dock.getByRole("link", { name: "Mayoz ve krossing over" })).toHaveAttribute("aria-current", "page");
   expect(calls()).toBe(1);
   expect(await overflow(page)).toBeLessThanOrEqual(1);
@@ -233,7 +239,7 @@ test("masaüstü 1280 px: yan panel sütunu daraltmaz, daralır ve açılır", {
   expect(Math.round(collapsedComposer.left + collapsedComposer.width / 2)).toBe(640);
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 
-  // Tercih yenilemede korunur.
+  // Yenilemede de kapalı başlar.
   await page.reload();
   await expect(page.getByRole("button", { name: "Sohbet geçmişi", exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("complementary", { name: "Sohbet geçmişi" })).toBeHidden();

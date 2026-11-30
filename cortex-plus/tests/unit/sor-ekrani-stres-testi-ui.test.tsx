@@ -183,8 +183,10 @@ describe("sohbet yazma alanı", () => {
     await act(async () => {
       dispatchComposerAttach({ type: "remote", doc: { documentId: "11111111-2222-4333-8444-555555555555", fileName: "foto.jpeg" } });
     });
-    const group = screen.getByRole("group", { name: "Fotoğrafla ne yapalım?" });
-    expect(within(group).getByRole("button", { name: "Soruyu çöz" })).toBeTruthy();
+    // 30 Kasım 2026 (orkestrasyon): eklenen dosyada üç niyet; fotoğrafta "Soruları sırayla çöz" ilk sırada.
+    const group = screen.getByRole("group", { name: "Dosyayla ne yapalım?" });
+    expect(within(group).getByRole("button", { name: "Soruları sırayla çöz" })).toBeTruthy();
+    expect(within(group).getByRole("button", { name: "Çözümümü kontrol et" })).toBeTruthy();
   });
 
   it("menü ve davet şeridi kuralları CSS'te", () => {
@@ -203,11 +205,17 @@ describe("Öğretmen v3 eylem düğmesi", () => {
     placeholder: "Sor",
     hasPayload: false,
     onStop: () => undefined,
-    onAttach: () => undefined,
-    onCamera: () => undefined,
     mic: { listening: false, transcribing: false, onToggle: () => undefined },
     onLiveTalk: () => undefined,
-    onCommand: () => undefined,
+    plus: {
+      onUpload: () => undefined,
+      onCamera: () => undefined,
+      onDictate: () => undefined,
+      onTable: () => undefined,
+      onMath: () => undefined,
+      onSketch: () => undefined,
+      onCommand: () => undefined,
+    },
   };
 
   it("yanıt üretilirken yalnız ■ çizilir; 'Konuş' yazısı DOM'da yok", () => {

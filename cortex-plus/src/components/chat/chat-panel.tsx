@@ -97,7 +97,15 @@ import { LIVE_VOICE_GATE_NAME } from "@/lib/tutor/realtime/config";
 import type { RealtimeEndResult } from "@/lib/tutor/realtime/use-realtime-tutor";
 import { playTutorVoice, primeTutorVoice, stopTutorVoice, type TutorVoiceProblem } from "@/lib/teacher/tutor-voice";
 import { splitFinalQuestion } from "@/lib/learning/question-bubble";
-import { DEFAULT_TUTOR_STYLE, TEACH_MODE_TUTOR, parseTutorStyle, type TeachModeV2, type TutorStyle } from "@/lib/learning/tutor-style";
+import {
+  DEFAULT_TUTOR_STYLE,
+  TEACH_MODE_SUMMARY,
+  TEACH_MODE_TUTOR,
+  isTeachModeV2,
+  parseTutorStyle,
+  type TeachModeV2,
+  type TutorStyle,
+} from "@/lib/learning/tutor-style";
 import { quickCheckAnswerPrompt } from "@/lib/teacher/quick-check";
 import { v3PlainText } from "@/lib/teacher/v3-reply";
 import { lessonRecapItems } from "@/lib/teacher/lesson-recap";
@@ -122,6 +130,22 @@ import "@/styles/parity-sor.css";
 import "@/styles/parity-shell.css";
 import "@/styles/teacher-v2-sohbet.css";
 import "@/styles/teacher-v3.css";
+import type { ChatAction } from "@/lib/ai/chat-material-link";
+import { DailyMoodBubble } from "@/components/companion/daily-mood-bubble";
+import { DAILY_MOOD_EVENT, parseDailyMood, storedFromDailyMood, type DailyMood } from "@/lib/companion/daily-mood";
+import { V3PathCard, V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
+import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3-composer";
+import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
+import { lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
+import {
+  looksLikeQuestionSet,
+  questionNote,
+  remainingQuestionNumbers,
+  sequenceLabel,
+  sequenceOfferLine,
+  sequentialSolveRequested,
+  splitNumberedQuestions,
+} from "@/lib/solve/multi-question";
 
 /**
  * İsteğin anlatım alanı (`tutorStyle`): bayrak kapalıyken ya da hazırlık sohbetinde bugünkü üç stil. Bayrak açıkken ana
@@ -150,9 +174,46 @@ type Message = {
   local?: boolean;
   /** Öğretmen v3: bu oturumda akan yanıt (kelime kelime açılır). Kayıtlı mesajda yok. */
   streamed?: boolean;
-  /** Öğretmen v3: gönderimden ilk parçaya geçen gerçek süre ("💡 N sn düşündü"). Yalnız bu oturumda. */
+  /** Öğretmen v3: gönderimden ilk parçaya geçen gerçek süre (ekranda gösterilmez; yalnız bu oturumda). */
   thoughtMs?: number;
+  /** Çok sorulu sayfada çözüm kartının sırası ("Soru 2/3 · 2. soru"; 30 Kasım 2026). */
+  solveLabel?: string;
+  /** Yalnız ekranda duran kart (kaydedilmez, modele gitmez): ders yolu onayı ya da çok sorulu sayfa teklifi. */
+  card?: LocalCard;
 };
+
+/** Soru çözücüye giden kaynak: bilgisayardan seçilen dosya ya da telefondan gelen belge. */
+type SolveSource = File | { documentId: string; fileName: string };
+
+type LocalCard =
+  | { kind: "path"; text: string; action: ChatAction }
+  | {
+      kind: "sequence";
+      key: string;
+      line: string;
+      remaining: number;
+      nextNumber: string | null;
+      textMode: boolean;
+      done: boolean;
+      /** "Sohbette sor" seçilirse sohbete düz mesaj olarak giden metin (yalnız yazılı sorular). */
+      originalText?: string;
+    };
+
+/** Çok sorulu sayfanın sırası (istemcide, ekran kapanınca biter). */
+type SequenceState = {
+  total: number;
+  solved: number;
+  queue: { n: string; text?: string }[];
+  source: SolveSource | null;
+  textMode: boolean;
+};
+
+/** Soru PDF'inin okunmasını en çok bu kadar bekleriz; sonra belge sohbete gider. */
+const DOCUMENT_QUESTIONS_WAIT_MS = 90_000;
+/** "Özetle ve test et" niyetinin mesajı (öğrenci bir şey yazdıysa onunki gider). */
+const SUMMARIZE_AND_QUIZ_PROMPT = "Bu dosyayı kısaca özetle, sonra beni 3 soruluk mini bir testle yokla.";
+/** "+" menüsündeki anlatım tarzının bu tarayıcıdaki kaydı. */
+const TEACH_MODE_STORAGE_KEY = "cp:ogretmen:anlatim";
 
 function isImageName(name: string): boolean {
   return /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(name);
@@ -343,7 +404,13 @@ function ChatPanelSession({
   liveTalkSlot,
   studentFirstName,
   fallbackPrep,
+  dailyMoodAskedToday,
 }: {
+  /**
+   * Günlük ruh hali baloncuğu (30 Kasım 2026, ürün sahibinin kararı: günde yalnız bir kez, ilk girişte). Sunucu bugün
+   * ruh hali kaydı gördüyse true; verilmezse (misafir, fikstür, sınav sohbeti) baloncuk hiç çizilmez.
+   */
+  dailyMoodAskedToday?: boolean;
   /**
    * Öğretmen v3 (teacher.v2 ana sohbeti): canlı sesli mod. Verilirse yazma kapsülünde yazı boşken "Konuş" düğmesi
    * durur ve bunu çağırır; verilmezse "Konuş" hiç çizilmez.
@@ -454,10 +521,32 @@ function ChatPanelSession({
   const v3 = v2Main && !examChrome;
   /** "Neye baktım" yalnız bayrak açıkken ana sohbette (giriş yapmış öğrenci; misafirde dosya yok). */
   const dossierPanel = v2Main;
-  /** İsteğin stili: bayrak açıkken hep Adım Adım Öğret, değilse bugünkü stil. */
-  const activeStyle: TeachStyle = v2Main ? TEACH_MODE_TUTOR : tutorStyle;
+  /**
+   * Anlatım tarzı (30 Kasım 2026, sadeleştirme): "+" menüsünde "Adım Adım Öğret" / "Hızlı Özet". Varsayılan Adım Adım
+   * Öğret (21 Kasım kararı); seçim yalnız bu tarayıcıda saklanır, profile yazılmaz (hazırlık sohbetinin stili değişmesin).
+   */
+  const [teachMode, setTeachMode] = useState<TeachModeV2>(TEACH_MODE_TUTOR);
+  useEffect(() => {
+    if (!v2Main) return;
+    try {
+      const saved = window.localStorage.getItem(TEACH_MODE_STORAGE_KEY);
+      if (isTeachModeV2(saved)) setTeachMode(saved);
+    } catch {
+      // Depolama kapalıysa varsayılan kalır.
+    }
+  }, [v2Main]);
+  function chooseTeachMode(next: TeachModeV2) {
+    setTeachMode(next);
+    try {
+      window.localStorage.setItem(TEACH_MODE_STORAGE_KEY, next);
+    } catch {
+      // Yalnız bu açılış için geçerli.
+    }
+  }
+  /** İsteğin stili: bayrak açıkken "+" menüsündeki anlatım tarzı (varsayılan Adım Adım Öğret), değilse bugünkü stil. */
+  const activeStyle: TeachStyle = v2Main ? teachMode : tutorStyle;
   /** Yanıt görünümü: Adım Adım Öğret cevabı saklayan (Sokratik) makineyle çalışır (sunucudaki eşlemeyle aynı). */
-  const replyStyle: TutorStyle = v2Main ? "hints_first" : tutorStyle;
+  const replyStyle: TutorStyle = v2Main ? (teachMode === TEACH_MODE_SUMMARY ? "direct_solve" : "hints_first") : tutorStyle;
   /** Öğretmen v3: bekleme satırının başlangıcı (gönderim anı). */
   const [waitStartedAt, setWaitStartedAt] = useState<number | null>(null);
   /** Öğretmen v3: "Yanıtları sesli oku" (tarayıcıda saklanır, varsayılan kapalı). */
@@ -489,6 +578,11 @@ function ChatPanelSession({
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   /** Sohbette çözülen fotoğrafların önizlemeleri (kontrol kartının küçük resmi); bileşen kapanınca bırakılır. */
   const solveImageUrls = useRef<string[]>([]);
+  /** Çok sorulu sayfaların sırası (teklif kartının anahtarıyla) ve aynı anda tek sıra çözülsün diye kilit. */
+  const sequencesRef = useRef<Map<string, SequenceState>>(new Map());
+  const sequenceBusyRef = useRef(false);
+  /** "Öğretmenin bildikleri" paneli (öğretmen v3: "+" menüsünden açılır). */
+  const [dossierOpen, setDossierOpen] = useState(false);
   useEffect(
     () => () => {
       for (const url of solveImageUrls.current) URL.revokeObjectURL(url);
@@ -562,6 +656,22 @@ function ChatPanelSession({
     } catch {
       // Depolama kapalıysa Nötr kalır.
     }
+  }, []);
+  // Profil panelinden gün içinde değişen ruh hali açık sohbetin tonunu hemen değiştirir (30 Kasım 2026).
+  useEffect(() => {
+    const onDailyMoodChange = (event: Event) => {
+      const next = parseDailyMood((event as CustomEvent<unknown>).detail);
+      if (!next) return;
+      const stored = storedFromDailyMood(next);
+      setChatMood(stored);
+      try {
+        window.localStorage.setItem(CHAT_MOOD_KEY, JSON.stringify({ day: istanbulDay(), mood: stored }));
+      } catch {
+        // Yalnız bu oturum için geçerli.
+      }
+    };
+    window.addEventListener(DAILY_MOOD_EVENT, onDailyMoodChange);
+    return () => window.removeEventListener(DAILY_MOOD_EVENT, onDailyMoodChange);
   }, []);
   useEffect(() => {
     if (!tableOpen) return;
@@ -724,7 +834,8 @@ function ChatPanelSession({
    * Öğretmen v3 sohbet çerçevesi açık mı (mesaj var ya da "Başla"ya basıldı). Açıkken ekran yalnız ince şerit, sohbet
    * tuvali ve yazma kapsülü; uygulamanın üst ve alt çubukları gizli (teacher-v3.css). Ana ekranın kendisi bugünkü gibi.
    */
-  const v3Thread = v3 && isParitySor && (messages.length > 0 || loading);
+  // Ana ekrandaki kapsülden "Konuş" (30 Kasım 2026): sesli ders sohbet çerçevesinde açılır.
+  const v3Thread = v3 && isParitySor && (messages.length > 0 || loading || liveOn);
   // Aktif sohbet süresi Aktivitelerim'e yazılır; ders seçici yoksa ders adı boş.
   useLearningTimer("chat", showSubjectPicker ? subject : null, messages.length > 0);
 
@@ -1113,6 +1224,33 @@ function ChatPanelSession({
       return;
     }
     typedRef.current = text;
+    // Sor ekranı orkestrasyonu (30 Kasım 2026, yalnız öğretmen v3): yazılan istek eklenen dosyayla ne yapılacağını
+    // söylüyorsa ilgili yola gider; ek yoksa iki ya da daha çok numaralı soru teklif kartını açar.
+    if (v3 && (file || remote) && text) {
+      if (lessonPathRequested(text)) {
+        await attachToPath();
+        return;
+      }
+      const image = file ? file.type.startsWith("image/") : Boolean(remote && isImageName(remote.fileName));
+      if (!image && sequentialSolveRequested(text)) {
+        await solveAttachedInOrder();
+        return;
+      }
+    }
+    if (v3 && !file && !remote && text) {
+      const questions = splitNumberedQuestions(text);
+      if (questions.length >= 2 && (sequentialSolveRequested(text) || looksLikeQuestionSet(questions))) {
+        setInput("");
+        typedRef.current = null;
+        setMessages((prev) => [...prev, { role: "user", content: text }]);
+        openSequence(
+          { total: questions.length, solved: 0, queue: questions, source: null, textMode: true },
+          sequenceOfferLine(questions.length, questions.length, false),
+          text,
+        );
+        return;
+      }
+    }
     // Telefondan (QR) gelen fotoğraf da soru çözücüye gider (30 Kasım 2026, stres testi P0): önceden belge sohbetine
     // "dosyayı özetle" istemiyle gidiyordu, fotoğraftaki soru hiç çözülmüyordu. Belge (PDF, Word) eskisi gibi sohbete.
     if (remote && isImageName(remote.fileName)) {
@@ -1180,18 +1318,20 @@ function ChatPanelSession({
     );
   }
 
-  /*
-    Sohbetteki fotoğraf soru çözücüye gider (23 Ekim 2026): iki bağımsız çözüm, kod kontrolü, denetim. Cevap kart
-    olarak çizilir ve sohbete metin olarak kaydedilir (sunucu); sonraki mesajlar onu bağlam olarak okur. Fotoğraf
-    belgeye yüklenmez, sonraki mesajlarla da gitmez. İlk çözüm gelince yazma kutusu açılır; denetim arkada sürer.
-  */
-  async function solvePhoto(
-    source: File | { documentId: string; fileName: string },
-    note: string,
-    intent?: "solve" | "check",
-  ) {
+  /**
+   * Tek soruyu çözer ve kartı sohbete koyar. İlk çözüm ekrana düşünce döner (denetim arkada sürer); hata ya da durdurma
+   * olursa null. `bubble` null ise öğrencinin balonu eklenmez (çok sorulu sayfada sıradaki soru).
+   */
+  function solveOne(input: {
+    source: SolveSource | null;
+    note: string;
+    intent?: "solve" | "check";
+    bubble: string | null;
+    label?: string;
+  }): Promise<{ done: SolveDone; key: string } | null> {
+    const { source, note, intent, bubble, label } = input;
     const file = source instanceof File ? source : null;
-    const remoteDoc = source instanceof File ? null : source;
+    const remoteDoc = source && !(source instanceof File) ? source : null;
     const key = crypto.randomUUID();
     const controller = new AbortController();
     abortRef.current?.abort();
@@ -1199,16 +1339,18 @@ function ChatPanelSession({
     setLoading(true);
     setStatus(null);
     setSolveStage("solving");
-    // Faz 11 (teacher.v2): "Çözümümü kontrol et" seçildiyse öğrencinin balonu da bunu söyler; fotoğraf kontrol kartında küçük resim.
-    const label = intent === "check" ? "📷 Çözümümü kontrol et" : "📷 Fotoğraftaki soru";
-    setMessages((prev) => [...prev, { role: "user", content: note ? `📷 ${note}` : label }]);
+    if (bubble) setMessages((prev) => [...prev, { role: "user", content: bubble }]);
     let solveImage: string | undefined;
-    if (file && v2Main && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    if (file && bubble && v2Main && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
       solveImage = URL.createObjectURL(file);
       solveImageUrls.current.push(solveImage);
     }
     let phase: SolvePhase = { kind: "solving", stage: "solving" };
     let placed = false;
+    let settle: (value: { done: SolveDone; key: string } | null) => void = () => undefined;
+    const result = new Promise<{ done: SolveDone; key: string } | null>((resolve) => {
+      settle = resolve;
+    });
     const place = (done: SolveDone) => {
       const message: Message = {
         role: "assistant",
@@ -1216,71 +1358,319 @@ function ChatPanelSession({
         solve: done,
         solveKey: key,
         ...(solveImage ? { solveImage } : {}),
+        ...(label ? { solveLabel: label } : {}),
       };
       setMessages((prev) => {
         const at = prev.findIndex((m) => m.solveKey === key);
         if (at < 0) return [...prev, message];
         const copy = [...prev];
-        copy[at] = { ...copy[at], ...message, id: copy[at].id };
+        copy[at] = { ...copy[at], ...message, id: copy[at].id, solveLabel: copy[at].solveLabel ?? message.solveLabel };
         return copy;
       });
     };
-    try {
-      await requestSolve(
-        {
-          file,
-          ...(remoteDoc ? { documentId: remoteDoc.documentId } : {}),
-          text: note,
-          toChat: true,
-          conversationId: conversationId.current,
-          signal: controller.signal,
-          ...(v2Main && intent ? { intent } : {}),
-        },
-        (event) => {
-          if (event.type === "saved") {
-            conversationId.current = event.conversationId;
-            setMessages((prev) => prev.map((m) => (m.solveKey === key ? { ...m, id: event.messageId } : m)));
-            return;
-          }
-          if (event.type === "stage" && event.stage !== "verifying") setSolveStage(event.stage);
-          phase = solvePhaseAfter(phase, event);
-          if (phase.kind === "done") {
-            place(phase);
-            if (!placed) {
-              placed = true;
-              // Denetim arkada sürer; öğrenci bu arada yazabilir, yeni mesaj bu akışı kesmez.
-              if (abortRef.current === controller) abortRef.current = null;
-              setLoading(false);
-              setSolveStage(null);
+    void (async () => {
+      try {
+        await requestSolve(
+          {
+            file,
+            ...(remoteDoc ? { documentId: remoteDoc.documentId } : {}),
+            text: note,
+            toChat: true,
+            conversationId: conversationId.current,
+            signal: controller.signal,
+            ...(v2Main && intent ? { intent } : {}),
+          },
+          (event) => {
+            if (event.type === "saved") {
+              conversationId.current = event.conversationId;
+              setMessages((prev) => prev.map((m) => (m.solveKey === key ? { ...m, id: event.messageId } : m)));
+              return;
             }
-          } else if (phase.kind === "error") {
-            if (event.type === "error" && event.status === 402) {
-              // Faz 3B: fotoğraf notu silinmez; kapı ret kodundan (akışta gövde yok).
-              if (note) setInput(note);
-              if (!openFromRefusal({ gate: event.code ? gateFromRefusal(event.code) : null }, "photo.solve")) {
-                setPaywallCode(event.code);
-                setPaywall(true);
+            if (event.type === "stage" && event.stage !== "verifying") setSolveStage(event.stage);
+            phase = solvePhaseAfter(phase, event);
+            if (phase.kind === "done") {
+              place(phase);
+              if (!placed) {
+                placed = true;
+                // Denetim arkada sürer; öğrenci bu arada yazabilir, yeni mesaj bu akışı kesmez.
+                if (abortRef.current === controller) abortRef.current = null;
+                setLoading(false);
+                setSolveStage(null);
+                settle({ done: phase, key });
               }
+            } else if (phase.kind === "error") {
+              if (event.type === "error" && event.status === 402) {
+                // Faz 3B: fotoğraf notu silinmez; kapı ret kodundan (akışta gövde yok).
+                if (note && bubble) setInput(note);
+                if (!openFromRefusal({ gate: event.code ? gateFromRefusal(event.code) : null }, "photo.solve")) {
+                  setPaywallCode(event.code);
+                  setPaywall(true);
+                }
+              }
+              pushAssistantError(new Error(phase.message));
+              settle(null);
             }
-            pushAssistantError(new Error(phase.message));
-          }
+          },
+        );
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) pushAssistantError(error);
+        else if (!placed) {
+          setMessages((prev) => [...prev, { role: "assistant", content: "Çözüm durduruldu.", isError: true }]);
+        }
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        if (!placed) {
+          setLoading(false);
+          setSolveStage(null);
+        }
+        settle(null);
+      }
+    })();
+    return result;
+  }
+
+  /*
+    Sohbetteki fotoğraf soru çözücüye gider (23 Ekim 2026): iki bağımsız çözüm, kod kontrolü, denetim. Cevap kart
+    olarak çizilir ve sohbete metin olarak kaydedilir (sunucu); sonraki mesajlar onu bağlam olarak okur. Fotoğraf
+    belgeye yüklenmez, sonraki mesajlarla da gitmez. İlk çözüm gelince yazma kutusu açılır; denetim arkada sürer.
+
+    Çok sorulu sayfa (30 Kasım 2026, ürün sahibinin kararı: her soru ayrı sayılır): ilk çözüm fotoğraftaki öbür
+    soruların numaralarını verir; öğretmen "Bu sayfada N soru var · kalan K soru için K çözüm hakkı" der, öğrenci
+    hepsini ya da sıradakini seçer. Ek model çağrısı yok; kalanlar aynı fotoğraftan "N. soruyu çöz" notuyla istenir.
+  */
+  async function solvePhoto(source: SolveSource, note: string, intent?: "solve" | "check") {
+    const bubble = note ? `📷 ${note}` : intent === "check" ? "📷 Çözümümü kontrol et" : "📷 Fotoğraftaki soru";
+    const result = await solveOne({ source, note, intent, bubble });
+    if (!v3 || !result || intent === "check") return;
+    const solved = result.done.solution.questionNumber?.match(/\d{1,2}/)?.[0];
+    const rest = remainingQuestionNumbers(result.done.solution.otherQuestions, solved);
+    if (!rest.length) return;
+    const total = rest.length + 1;
+    setMessages((prev) =>
+      prev.map((m) => (m.solveKey === result.key ? { ...m, solveLabel: sequenceLabel(1, total, solved ?? null) } : m)),
+    );
+    openSequence(
+      { total, solved: 1, queue: rest.map((n) => ({ n })), source, textMode: false },
+      sequenceOfferLine(total, rest.length, true),
+    );
+  }
+
+  /** Sıradaki soruların teklif kartını ekler (sıra istemcide, `sequencesRef`). */
+  function openSequence(state: SequenceState, line: string, originalText?: string) {
+    const key = crypto.randomUUID();
+    sequencesRef.current.set(key, state);
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "assistant",
+        content: "",
+        card: {
+          kind: "sequence",
+          key,
+          line,
+          remaining: state.queue.length,
+          nextNumber: state.queue[0]?.n ?? null,
+          textMode: state.textMode,
+          done: false,
+          ...(originalText ? { originalText } : {}),
         },
-      );
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) pushAssistantError(error);
-      else if (!placed) {
-        setMessages((prev) => [...prev, { role: "assistant", content: "Çözüm durduruldu.", isError: true }]);
+      },
+    ]);
+  }
+
+  function closeSequenceCard(key: string) {
+    setMessages((prev) =>
+      prev.map((m) => (m.card?.kind === "sequence" && m.card.key === key ? { ...m, card: { ...m.card, done: true } } : m)),
+    );
+  }
+
+  /** Teklif kartındaki seçim: hepsini sırayla ya da yalnız sıradakini çözer; her soru ayrı çözüm hakkıdır. */
+  async function runSequence(key: string, mode: "all" | "next") {
+    const state = sequencesRef.current.get(key);
+    if (!state || sequenceBusyRef.current || loading) return;
+    sequenceBusyRef.current = true;
+    closeSequenceCard(key);
+    let failed = false;
+    try {
+      const count = mode === "all" ? state.queue.length : 1;
+      for (let i = 0; i < count; i += 1) {
+        const item = state.queue.shift();
+        if (!item) break;
+        const index = state.solved + 1;
+        const result = await solveOne({
+          source: state.textMode ? null : state.source,
+          note: state.textMode ? (item.text ?? "") : questionNote(item.n),
+          bubble: null,
+          label: sequenceLabel(index, state.total, item.n),
+        });
+        if (!result) {
+          state.queue.unshift(item);
+          failed = true;
+          break;
+        }
+        state.solved = index;
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      if (!placed) {
-        setLoading(false);
-        setSolveStage(null);
-      }
+      sequenceBusyRef.current = false;
+      sequencesRef.current.delete(key);
+    }
+    // Kalan soru varsa (yalnız sıradakini seçti) yeni teklif; hata ya da hak kapısında yeni kart açılmaz.
+    if (!failed && state.queue.length) {
+      openSequence(state, sequenceOfferLine(state.total, state.queue.length, true));
     }
   }
 
-  async function uploadAttachment(file: File): Promise<string | null> {
+  /** Yazılı sorular için "Sohbette sor": teklif ve balon kalkar, metin düz mesaj olarak gider. */
+  function sequenceToChat(key: string, text: string) {
+    sequencesRef.current.delete(key);
+    setMessages((prev) => {
+      const at = prev.findIndex((m) => m.card?.kind === "sequence" && m.card.key === key);
+      if (at < 0) return prev;
+      const copy = [...prev];
+      copy.splice(at, 1);
+      if (copy[at - 1]?.role === "user" && copy[at - 1]?.content === text) copy.splice(at - 1, 1);
+      return copy;
+    });
+    void send(text, false, undefined, false, { welcomeAnswer: false });
+  }
+
+  /**
+   * Soru PDF'i (ya da Word): sorular belge okunduktan sonra modelsiz ayrılır (`/api/ai/solve/questions`); en az iki
+   * soru bulunursa teklif kartı, bulunamazsa belge sohbete "soruları sırayla çöz" isteğiyle gider.
+   */
+  async function solveDocumentQuestions(source: SolveSource, fileName: string) {
+    setMessages((prev) => [...prev, { role: "user", content: `📄 ${fileName} · Soruları sırayla çöz` }]);
+    setLoading(true);
+    setStatus("Dosyadaki sorular okunuyor…");
+    let documentId: string | null = source instanceof File ? null : source.documentId;
+    let questions: { n: string; text: string }[] = [];
+    try {
+      if (source instanceof File) documentId = await uploadAttachment(source);
+      else {
+        // Telefondan gelen belge de işlenir (işlenmişse istek hemen döner); yoksa sorular hiç okunmazdı.
+        const remoteId = source.documentId;
+        void import("@/lib/documents/process-session")
+          .then(({ postDocumentProcess, requestDocumentProcessing }) =>
+            requestDocumentProcessing({ documentId: remoteId, post: postDocumentProcess }),
+          )
+          .catch(() => {});
+      }
+      if (!documentId) throw new Error("Dosya yüklenemedi.");
+      const deadline = Date.now() + DOCUMENT_QUESTIONS_WAIT_MS;
+      while (Date.now() < deadline) {
+        const response = await fetch("/api/ai/solve/questions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ documentId }),
+        });
+        const body = (await response.json().catch(() => ({}))) as { state?: string; questions?: { n: string; text: string }[] };
+        if (!response.ok || body.state === "failed") break;
+        if (body.state === "ready") {
+          questions = Array.isArray(body.questions) ? body.questions : [];
+          break;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      }
+    } catch (error) {
+      setLoading(false);
+      setStatus(null);
+      pushAssistantError(error);
+      return;
+    }
+    setLoading(false);
+    setStatus(null);
+    if (questions.length >= 2) {
+      openSequence(
+        { total: questions.length, solved: 0, queue: questions, source: null, textMode: true },
+        sequenceOfferLine(questions.length, questions.length, false),
+      );
+      return;
+    }
+    // Numaralı soru ayrılamadı: belge sohbete gider, öğretmen dosyadan çözer.
+    await send("Bu dosyadaki soruları sırayla çöz.", false, documentId ?? undefined, true, { welcomeAnswer: false });
+  }
+
+  /** "Ders yoluna dönüştür": dosya bir kez yüklenir, kurulum dosya ekli açılır (model çağrısı yok). */
+  async function attachToPath() {
+    const file = pendingFile;
+    const remote = pendingRemote;
+    if (!file && !remote) return;
+    const fileName = file?.name ?? remote?.fileName ?? null;
+    clearPending();
+    setInput("");
+    setMessages((prev) => [...prev, { role: "user", content: `📎 ${fileName ?? "Dosya"} · Ders yoluna dönüştür` }]);
+    let documentId = remote?.documentId ?? null;
+    if (!documentId && file) {
+      setLoading(true);
+      try {
+        documentId = await uploadAttachment(file, { process: true });
+      } catch (error) {
+        pushAssistantError(error);
+        return;
+      } finally {
+        setLoading(false);
+      }
+    }
+    if (!documentId) return;
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "assistant",
+        content: "",
+        card: {
+          kind: "path",
+          text: lessonPathCardText(fileName),
+          action: lessonPathAction({ documentId, fileName, message: "" }),
+        },
+      },
+    ]);
+  }
+
+  /** "Özetle ve test et": dosya sohbete özet + mini test isteğiyle gider. */
+  async function summarizeAndQuiz() {
+    const file = pendingFile;
+    const remote = pendingRemote;
+    if (!file && !remote) return;
+    const typed = input.trim();
+    const prompt = typed || SUMMARIZE_AND_QUIZ_PROMPT;
+    const image = file ? file.type.startsWith("image/") : Boolean(remote && isImageName(remote.fileName));
+    clearPending();
+    setInput("");
+    setLoading(true);
+    try {
+      const documentId = remote?.documentId ?? (file ? await uploadAttachment(file) : null);
+      await send(prompt, false, documentId ?? undefined, true, { welcomeAnswer: false });
+      // Görsel yalnız eklendiği mesajla gider (23 Ekim 2026).
+      if (image) activeDocumentId.current = undefined;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Dosya gönderilemedi.");
+      setLoading(false);
+    }
+  }
+
+  /** Eklenen dosyayla "Soruları sırayla çöz": fotoğraf çözücüye, belge soru listesine. */
+  async function solveAttachedInOrder() {
+    const file = pendingFile;
+    const remote = pendingRemote;
+    const text = input.trim();
+    if (!file && !remote) return;
+    clearPending();
+    setInput("");
+    const image = file ? file.type.startsWith("image/") : Boolean(remote && isImageName(remote.fileName));
+    const source: SolveSource = file ?? remote!;
+    if (image) {
+      // Açık istek: soru çözülür (el yazısı kontrolüne geçilmez); düz "Gönder" kararı sunucuya bırakır.
+      await solvePhoto(source, text, "solve");
+      return;
+    }
+    await solveDocumentQuestions(source, file?.name ?? remote?.fileName ?? "Dosya");
+  }
+
+  /**
+   * `process`: görsel de belge olarak işlenir (ders yoluna dönüştürülen not fotoğrafı). Verilmezse görsel yalnız bu
+   * mesajın ekidir ve işlenmez (bugünkü gibi).
+   */
+  async function uploadAttachment(file: File, options: { process?: boolean } = {}): Promise<string | null> {
     // Ortak yükleme motoru (31 Ekim 2026): ağ dalgalanmasında aynı dosya 3 kez denenir; yükleme sürerken ekran uyanık.
     const { uploadWithRetry } = await import("@/lib/documents/upload-engine");
     setAttaching((count) => count + 1);
@@ -1289,6 +1679,13 @@ function ChatPanelSession({
       uploaded = await uploadWithRetry(file);
     } finally {
       setAttaching((count) => count - 1);
+    }
+    if (options.process && file.type.startsWith("image/")) {
+      void import("@/lib/documents/process-session")
+        .then(({ postDocumentProcess, requestDocumentProcessing }) =>
+          requestDocumentProcessing({ documentId: uploaded.documentId, post: postDocumentProcess }),
+        )
+        .catch(() => {});
     }
     if (!file.type.startsWith("image/")) {
       // 19 Ekim 2026: sohbetten yüklenen belge, öğrenci Belgelerim'i açana kadar "İşleniyor"da
@@ -1609,7 +2006,8 @@ function ChatPanelSession({
   const showParityThread = isParitySor && (messages.length > 0 || loading);
   /** Ana ekran göstergesi (13 Kasım 2026): boş ekranda beş parça, yazma alanı ince çubuk. */
   const cockpitMode = Boolean(homeCockpit) && showParityEmpty && !examChrome;
-  const slimComposer = cockpitMode && !wideComposer;
+  // Öğretmen v3'te ana ekranda da sohbetin kapsülü (30 Kasım 2026, sadeleştirme): ince çubuk ve geniş kutu yok.
+  const slimComposer = cockpitMode && !wideComposer && !v3;
 
   // Geniş kutu açılınca yazma alanına odaklan; ince çubuk dışarı tıklanınca ve boşken geri döner.
   useEffect(() => {
@@ -1925,6 +2323,43 @@ function ChatPanelSession({
     pendingFile?.type.startsWith("image/") || (pendingRemote && isImageName(pendingRemote.fileName)),
   );
 
+  /** Niyet çipinin işi yazma kapsülüyle aynı kilitle (çift dokunuş iki istek açmasın). */
+  async function runIntent(task: () => Promise<void>) {
+    if (!composerLock.tryAcquire()) return;
+    try {
+      await task();
+    } finally {
+      composerLock.release();
+    }
+  }
+
+  /**
+   * Ek yüklenince üç niyet (30 Kasım 2026, Sor ekranı orkestrasyonu; yalnız öğretmen v3). Fotoğrafta: Soruları sırayla
+   * çöz, Çözümümü kontrol et, Ders yoluna dönüştür. Belgede: Soruları sırayla çöz, Ders yoluna dönüştür, Özetle ve test
+   * et. Düz "Gönder" bugünkü gibi (fotoğraf çözücüye, belge sohbete).
+   */
+  const intentChips =
+    pendingFile || pendingRemote ? (
+      <div className="cx-v3-photo-intents" role="group" aria-label="Dosyayla ne yapalım?">
+        <button type="button" className="cx-v3-chip" disabled={loading} onClick={() => void runIntent(solveAttachedInOrder)}>
+          Soruları sırayla çöz
+        </button>
+        {pendingIsImage ? (
+          <button type="button" className="cx-v3-chip" disabled={loading} onClick={() => void sendPhotoIntent("check")}>
+            Çözümümü kontrol et
+          </button>
+        ) : null}
+        <button type="button" className="cx-v3-chip" disabled={loading} onClick={() => void runIntent(attachToPath)}>
+          Ders yoluna dönüştür
+        </button>
+        {pendingIsImage ? null : (
+          <button type="button" className="cx-v3-chip" disabled={loading} onClick={() => void runIntent(summarizeAndQuiz)}>
+            Özetle ve test et
+          </button>
+        )}
+      </div>
+    ) : null;
+
   function appendTranscript(text: string) {
     if (!text.trim()) return;
     setInput((prev) => mergeTranscript(prev, text));
@@ -2129,6 +2564,106 @@ function ChatPanelSession({
     );
   }
 
+  /** Öğretmen v3: eklenen dosyanın önizlemesi ve niyet çipleri (ana ekranda ve sohbette aynı). */
+  const v3Preview =
+    pendingFile || pendingRemote ? (
+      <div className="cx-v3-preview">
+        {pendingPreview ? (
+          <span className="cx-v3-thumb">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={pendingPreview} alt="" />
+            <button type="button" aria-label="Kaldır" onClick={clearPending}>
+              <X aria-hidden />
+            </button>
+          </span>
+        ) : (
+          <span className="cx-v3-file">
+            <Paperclip aria-hidden />
+            <span className="cx-v3-file-name">{pendingFile?.name ?? pendingRemote?.fileName}</span>
+            <button type="button" aria-label="Kaldır" onClick={clearPending}>
+              <X aria-hidden />
+            </button>
+          </span>
+        )}
+        {intentChips}
+      </div>
+    ) : null;
+
+  /** Öğretmen v3 kapsülünün "+" menüsü (30 Kasım 2026, sadeleştirme; ana ekranda ve sohbette aynı). */
+  const v3Plus: PlusMenuActions = {
+    onUpload: () => setUploadOpen(true),
+    onCamera: () => cameraInputRef.current?.click(),
+    onDictate: startVoiceInput,
+    onTable: () => {
+      setMathOpen(false);
+      setTableOpen(true);
+    },
+    onMath: () => {
+      setMathOpen((open) => !open);
+      window.setTimeout(() => composerRef.current?.focus(), 0);
+    },
+    onSketch: () => openComposerDialog("sketch"),
+    ...(dossierPanel ? { onDossier: () => setDossierOpen(true) } : {}),
+    style: { value: teachMode, onChange: chooseTeachMode },
+    onCommand: (prompt) => void send(prompt, false, undefined, false, { welcomeAnswer: false }),
+  };
+  const mathKeyboard = mathOpen ? (
+    <MathKeyboard
+      onInsert={insertMath}
+      onBackspace={backspaceComposer}
+      onMoveCaret={moveComposerCaret}
+      onClose={() => setMathOpen(false)}
+    />
+  ) : null;
+  /** Periyodik tablo: sohbetten çıkmadan açılır (1 Ekim 2026); pencere gövdeye taşınır, tam ekranı kaplasın. */
+  const periodicTableModal =
+    tableOpen && typeof document !== "undefined"
+      ? createPortal(
+          <div className="cp-ptable-back" role="presentation" onClick={() => setTableOpen(false)}>
+            <div
+              className="cp-ptable-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Periyodik tablo"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button type="button" className="cp-ptable-close" aria-label="Kapat" onClick={() => setTableOpen(false)}>
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+              <PeriyodikTablo embedded />
+            </div>
+          </div>,
+          document.body,
+        )
+      : null;
+  /** Günlük ruh hali (30 Kasım 2026): seçim sohbetin ruh haline ve sunucuya yazılır; "Şimdi değil" de yazılır. */
+  function onDailyMood(choice: DailyMood | "skip") {
+    if (choice !== "skip") {
+      const stored = storedFromDailyMood(choice);
+      setChatMood(stored);
+      try {
+        window.localStorage.setItem(CHAT_MOOD_KEY, JSON.stringify({ day: istanbulDay(), mood: stored }));
+      } catch {
+        // Yalnız bu oturum için geçerli.
+      }
+    }
+    void fetch("/api/student/mood", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mood: choice }),
+    }).catch(() => undefined);
+  }
+  /** Kapsülün üst kenarına bağlı "Öğretmenin bildikleri" paneli (hap yok; menü yukarı açılır). */
+  const dossierAnchor = dossierPanel ? (
+    <div className="cx-v3-dossier-anchor">
+      <TeacherDossierPanel open={dossierOpen} onOpenChange={setDossierOpen} hideTrigger />
+    </div>
+  ) : null;
+  const moodBubble =
+    v3 && dailyMoodAskedToday !== undefined ? (
+      <DailyMoodBubble askedToday={dailyMoodAskedToday} firstName={studentFirstName ?? null} onChoose={onDailyMood} />
+    ) : null;
+
   /*
     Öğretmen v3 (teacher.v2 ana sohbeti, 21 Kasım 2026, ürün sahibi: "kalabalık, teknik damgalarla boğulmuş"): sohbet
     açıkken çerçevesiz tuval. Üstte tek 48 px şerit, ortada sohbet (karşılama ya da konuşma), altta tek yuvarlak kapsül.
@@ -2138,39 +2673,9 @@ function ChatPanelSession({
   if (v3Thread) {
     const welcomeOpen = !loading && liveEntries.length === 0 && messages.length > 0 && messages.every((item) => item.local);
     const lastIndex = messages.length - 1;
-    const pendingRow = loading && (messages.length === 0 || messages[lastIndex]?.role === "user");
-    const preview =
-      pendingFile || pendingRemote ? (
-        <div className="cx-v3-preview">
-          {pendingPreview ? (
-            <span className="cx-v3-thumb">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={pendingPreview} alt="" />
-              <button type="button" aria-label="Kaldır" onClick={clearPending}>
-                <X aria-hidden />
-              </button>
-            </span>
-          ) : (
-            <span className="cx-v3-file">
-              <Paperclip aria-hidden />
-              <span className="cx-v3-file-name">{pendingFile?.name ?? pendingRemote?.fileName}</span>
-              <button type="button" aria-label="Kaldır" onClick={clearPending}>
-                <X aria-hidden />
-              </button>
-            </span>
-          )}
-          {pendingIsImage ? (
-            <div className="cx-v3-photo-intents" role="group" aria-label="Fotoğrafla ne yapalım?">
-              <button type="button" className="cx-v3-chip" disabled={loading} onClick={() => void sendPhotoIntent("solve")}>
-                Soruyu çöz
-              </button>
-              <button type="button" className="cx-v3-chip" disabled={loading} onClick={() => void sendPhotoIntent("check")}>
-                Çözümümü kontrol et
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null;
+    // Çok sorulu sayfada sıradaki soru öğrenci balonu olmadan istenir: çözüm beklenirken de bekleme satırı görünür.
+    const pendingRow = loading && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
+    const preview = v3Preview;
 
     return (
       <>
@@ -2197,6 +2702,26 @@ function ChatPanelSession({
               ) : (
                 messages.map((message, index) => {
                   if (message.local) return null;
+                  if (message.card?.kind === "path") {
+                    return <V3PathCard key={index} text={message.card.text} action={message.card.action} />;
+                  }
+                  if (message.card?.kind === "sequence") {
+                    const card = message.card;
+                    return (
+                      <V3SequenceOffer
+                        key={index}
+                        line={card.line}
+                        remaining={card.remaining}
+                        nextNumber={card.nextNumber}
+                        busy={loading}
+                        done={card.done}
+                        textMode={card.textMode}
+                        onAll={() => void runSequence(card.key, "all")}
+                        onNext={() => void runSequence(card.key, "next")}
+                        onChat={card.originalText ? () => sequenceToChat(card.key, card.originalText!) : undefined}
+                      />
+                    );
+                  }
                   if (message.role === "user") {
                     return (
                       <div key={index} className="cx-v3-turn cx-v3-turn--student">
@@ -2231,6 +2756,7 @@ function ChatPanelSession({
                   if (message.solve) {
                     return (
                       <article key={index} className="cx-v3-turn cx-v3-turn--teacher cx-v3-turn--solve">
+                        {message.solveLabel ? <span className="cx-v3-solve-label">{message.solveLabel}</span> : null}
                         <SolutionView
                           phase={message.solve}
                           initialTutorStyle={replyStyle}
@@ -2310,6 +2836,7 @@ function ChatPanelSession({
             </button>
           ) : null}
           <div className="cx-v3-dock">
+            {liveTalkSlot || liveOn ? null : dossierAnchor}
             {liveTalkSlot ??
               (liveOn ? (
                 <RealtimeVoiceBar
@@ -2325,22 +2852,24 @@ function ChatPanelSession({
                 value={input}
                 onChange={setInput}
                 onSubmit={() => void sendComposer()}
-                // Öğretmen v3: kapsülün yazısı sabit (ürün sahibinin istemi); "Cevabını yaz" yalnız eski v2 düzeninde.
-                placeholder={placeholder ?? "Sor, konuş veya dosya gönder"}
+                // Öğretmen v3: kapsülün yazısı sabit ve ana ekranla aynı (30 Kasım 2026, sadeleştirme).
+                placeholder={V3_COMPOSER_PLACEHOLDER}
                 loading={loading}
                 hasPayload={hasComposerPayload}
                 onStop={stopGeneration}
-                onAttach={() => fileInputRef.current?.click()}
-                onCamera={() => cameraInputRef.current?.click()}
                 mic={{ listening, transcribing, onToggle: startVoiceInput }}
                 onLiveTalk={onLiveTalk ?? startLiveTalk}
-                onCommand={(prompt) => void send(prompt, false, undefined, false, { welcomeAnswer: false })}
+                plus={v3Plus}
                 preview={preview}
+                above={mathKeyboard}
                 quota={<MessageQuota variant="inline" />}
               />
               ))}
           </div>
         </div>
+        {moodBubble}
+        {periodicTableModal}
+        <UploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} onPick={attachPending} onRemote={attachRemote} />
 
         <input
           ref={fileInputRef}
@@ -2686,7 +3215,29 @@ function ChatPanelSession({
             style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
           >
             <div className="cp-sor-composer-main">
-            {slimComposer ? (
+            {v3 ? (
+              /* Öğretmen v3 (30 Kasım 2026, sadeleştirme: ürün sahibinin istemi): ilk mesajdan önce de sohbetteki AYNI
+                 kapsül. Solda "+", ortada yazı, sağda tek eylem; ruh hali ve yanıt modu simgeleri yok. */
+              <div className="cx-v3-dock cx-v3-home-dock">
+                {dossierAnchor}
+                <TeacherV3Composer
+                  textareaRef={composerRef}
+                  value={input}
+                  onChange={setInput}
+                  onSubmit={() => void sendComposer()}
+                  placeholder={V3_COMPOSER_PLACEHOLDER}
+                  loading={loading}
+                  hasPayload={hasComposerPayload}
+                  onStop={stopGeneration}
+                  mic={{ listening, transcribing, onToggle: startVoiceInput }}
+                  onLiveTalk={onLiveTalk ?? startLiveTalk}
+                  plus={v3Plus}
+                  preview={v3Preview}
+                  above={mathKeyboard}
+                  quota={<MessageQuota variant="inline" />}
+                />
+              </div>
+            ) : slimComposer ? (
               /* İnce yazma çubuğu (13 Kasım 2026, ürün sahibinin kararı): öğretmen düğmesi (boşken geniş kutuyu açar,
                  doluyken gönderir), araç tepsisi, alan (dokununca geniş kutu), mikrofon (dikte: geniş kutuyu açıp sesi yazıya
                  çevirir). Mikrofon simgesi her yerde dikte demektir; "Cortex Plus ile konuş" (sesli öğretmen) ses dalgası
@@ -3032,32 +3583,8 @@ function ChatPanelSession({
                   >
                     <SlidersHorizontal className="h-4 w-4" aria-hidden />
                   </button>
-                  {/* Besteci bölgesi transform'lu; sabit pencere ancak body'de
-                      tam ekranı kaplar. */}
-                  {tableOpen && typeof document !== "undefined"
-                    ? createPortal(
-                        <div className="cp-ptable-back" role="presentation" onClick={() => setTableOpen(false)}>
-                          <div
-                            className="cp-ptable-modal"
-                            role="dialog"
-                            aria-modal="true"
-                            aria-label="Periyodik tablo"
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              className="cp-ptable-close"
-                              aria-label="Kapat"
-                              onClick={() => setTableOpen(false)}
-                            >
-                              <X className="h-4 w-4" aria-hidden />
-                            </button>
-                            <PeriyodikTablo embedded />
-                          </div>
-                        </div>,
-                        document.body,
-                      )
-                    : null}
+                  {/* Besteci bölgesi transform'lu; sabit pencere ancak body'de tam ekranı kaplar. */}
+                  {periodicTableModal}
                 </div>
                 {composerAssistOpen ? (
                   <div className="cp-composer-mode-menu" role="menu" aria-label={examChrome ? "Araçlar" : "Yanıt modu"}>
@@ -3251,6 +3778,9 @@ function ChatPanelSession({
           }}
         />
 
+        {moodBubble}
+        {/* Öğretmen v3 ana ekranında eski araç satırı yok: periyodik tablo "+" menüsünden, burada açılır. */}
+        {v3 ? periodicTableModal : null}
         <StartHub
           open={startHubOpen}
           onClose={() => setStartHubOpen(false)}

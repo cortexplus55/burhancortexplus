@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Copy, Flag, RefreshCw, Square, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, Copy, Ellipsis, Flag, RefreshCw, Square, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
 import { plainTutorText } from "@/lib/learning/tutor-reply";
@@ -243,48 +243,35 @@ export function MessageActions({
   }
 
   if (layout === "v3") {
+    // Sadeleştirme (30 Kasım 2026, ürün sahibinin istemi): görünür yalnız "Sesli oku" ve "Kopyala"; beğen, beğenme ve
+    // "Bildir" (mağaza politikası, kalır) "···" menüsünde.
     return (
       <div className="cx-v3-acts" role="group" aria-label="Yanıt işlemleri">
-        {messageId ? (
-          <>
-            <button
-              type="button"
-              className="cx-v3-act"
-              data-on={rating === 1 || undefined}
-              onClick={onThumbUp}
-              aria-pressed={rating === 1}
-              aria-label={rating === 1 ? "Beğeniyi geri al" : "Faydalı"}
-              title={rating === 1 ? "Beğeniyi geri al" : "Faydalı"}
-            >
-              <ThumbsUp aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="cx-v3-act"
-              data-off={rating === -1 || undefined}
-              onClick={onThumbDown}
-              aria-pressed={rating === -1}
-              aria-label={rating === -1 ? "Oyu geri al" : "Faydalı değil"}
-              title={rating === -1 ? "Oyu geri al" : "Faydalı değil"}
-            >
-              <ThumbsDown aria-hidden />
-            </button>
-          </>
-        ) : null}
         <button
           type="button"
           className="cx-v3-act"
           data-on={speaking || undefined}
           onClick={toggleSpeech}
-          aria-label={speaking ? "Okumayı durdur" : "Sesli dinle"}
-          title={speaking ? "Okumayı durdur" : "Sesli dinle"}
+          aria-label={speaking ? "Okumayı durdur" : "Sesli oku"}
+          title={speaking ? "Okumayı durdur" : "Sesli oku"}
         >
           {speaking ? <Square aria-hidden /> : <Volume2 aria-hidden />}
         </button>
         <button type="button" className="cx-v3-act" onClick={copy} aria-label="Kopyala" title="Kopyala">
           {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
         </button>
-        {reportButton("cx-v3-act")}
+        <ReplyMoreMenu
+          rated={rating}
+          canRate={Boolean(messageId)}
+          reported={reported}
+          onUp={onThumbUp}
+          onDown={onThumbDown}
+          onReport={() => {
+            if (reported) return;
+            setAskReason(false);
+            setReportOpen(true);
+          }}
+        />
         {reportReasons("cx-v3-reasons", "cx-v3-reasons-hint", "cx-v3-reason")}
         {askReason && rating === -1 ? (
           <div className="cx-v3-reasons" role="group" aria-label="Sorun neydi?">
@@ -398,6 +385,97 @@ export function MessageActions({
               {item.label}
             </button>
           ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * "···" (öğretmen v3): beğen, beğenme ve "Bildir" tek küçük menüde. Esc ve dışarı dokunuş kapatır, odak düğmeye döner.
+ * Oy yalnız kaydedilmiş yanıtta (kimliği olmayan yanıtın oyu yazılacak satır yok); "Bildir" her yanıtta.
+ */
+function ReplyMoreMenu({
+  rated,
+  canRate,
+  reported,
+  onUp,
+  onDown,
+  onReport,
+}: {
+  rated: Rating;
+  canRate: boolean;
+  reported: boolean;
+  onUp: () => void;
+  onDown: () => void;
+  onReport: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    requestAnimationFrame(() => wrapRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+    const onPointer = (event: PointerEvent) => {
+      if (wrapRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const pick = (run: () => void) => () => {
+    setOpen(false);
+    run();
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+
+  return (
+    <div ref={wrapRef} className="cx-v3-act-more">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="cx-v3-act"
+        data-on={rated != null || reported || undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-label="Daha fazla işlem"
+        title="Daha fazla işlem"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Ellipsis aria-hidden />
+      </button>
+      {open ? (
+        <div id={menuId} className="cx-v3-act-menu" role="menu" aria-label="Yanıt için">
+          {canRate ? (
+            <>
+              <button type="button" role="menuitem" className="cx-v3-act-item" data-on={rated === 1 || undefined} onClick={pick(onUp)}>
+                <ThumbsUp aria-hidden />
+                <span>{rated === 1 ? "Beğeniyi geri al" : "Faydalı"}</span>
+              </button>
+              <button type="button" role="menuitem" className="cx-v3-act-item" data-off={rated === -1 || undefined} onClick={pick(onDown)}>
+                <ThumbsDown aria-hidden />
+                <span>{rated === -1 ? "Oyu geri al" : "Faydalı değil"}</span>
+              </button>
+            </>
+          ) : null}
+          <button type="button" role="menuitem" className="cx-v3-act-item" disabled={reported} onClick={pick(onReport)}>
+            <Flag aria-hidden />
+            <span>{reported ? "Bildirildi" : "Bildir"}</span>
+          </button>
         </div>
       ) : null}
     </div>

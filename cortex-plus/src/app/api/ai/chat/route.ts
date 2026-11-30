@@ -39,6 +39,7 @@ import {
   detectChatIntent,
   materialTurnLines,
   readTeacherTone,
+  requestedTopic,
   stripModelActionMarkers,
   type ChatAction,
   type ChatMaterialIndex,
@@ -124,6 +125,20 @@ import { settleVoice } from "@/lib/ai/teacher-voice";
 import { loadStudentDossier } from "@/lib/teacher/dossier-load";
 import { resolveTeachModeV2 } from "@/lib/teacher/tutor-pacing";
 import { buildTutorStudentContext, forgetTutorContext } from "@/lib/tutor/student-context";
+import {
+  MISTAKE_ACTIONS,
+  askableMistake,
+  mistakeForAnsweredCheck,
+  mistakeGradeTurnLine,
+  mistakeQuickCheckBlock,
+  mistakeRunRequested,
+  mistakeRunTurnLine,
+  progressRequested,
+  quickCheckAnswerText,
+} from "@/lib/teacher/mistake-run";
+import { loadNotebookForTutor } from "@/lib/teacher/mistake-run-load";
+import { lessonPathAction, lessonPathRequested, lessonPathTurnLine } from "@/lib/teacher/lesson-path";
+import { reviewMistake } from "@/lib/learning/mistake-notebook";
 import { maybeWriteTutorNotes } from "@/lib/tutor/memory-notes";
 import { classifyIntent, directorTurnLine } from "@/lib/teacher/director";
 import { ensureDocumentMap } from "@/lib/documents/document-map-load";
@@ -485,6 +500,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     let gradedForStore: GradedClaim | null = null;
     /** Cevabın altındaki gerçek stüdyo düğmeleri (sunucu ekler; model yazamaz). */
     let chatActions: ChatAction[] = [];
+    /** Yanlışlar defterinin sorusu (yoklama kartı): kayıttan birebir, yanıtın sonuna sunucu ekler. */
+    let mistakeCheckBlock = "";
     /** Tur bir stüdyo yönlendirmesi mi (test, kart, deneme isteği; özet değil). */
     let studioRedirect = false;
     /**
@@ -602,8 +619,16 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             linkLine: Boolean(material && (material.documentIds.length || material.searchAll || material.match.reason !== "context")),
           }),
         );
-        chatActions = material?.actions ?? buildChatActions({ intent, match: { preps: [], documents: [], reason: "none", materialCue: false }, nodesByPrep: new Map() });
+        // Hesapta materyal yoksa da istenen konu düğmenin konusu olur ("Mitoz bölünme için … Başlat").
+        chatActions = material?.actions ?? buildChatActions({ intent, match: { preps: [], documents: [], reason: "none", materialCue: false, foreignTopic: requestedTopic(message) }, nodesByPrep: new Map() });
         studioRedirect = Boolean(intent.tool) && !intent.summary;
+      }
+      // "Bu PDF'i ders yoluna dönüştür" (30 Kasım 2026): düz metin plan yerine kurulumu dosya ekli ya da konu yazılı açan
+      // tek düğme. Dosya sohbete ekliyse (öğrencinin kendi belgesi, sahiplik yukarıda denetlendi) onun kimliğiyle.
+      if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly && lessonPathRequested(message)) {
+        const pathDocumentId = documentAttached ? (rest.imageDocumentId ?? null) : null;
+        turnLines.push(lessonPathTurnLine(Boolean(pathDocumentId)));
+        chatActions = [lessonPathAction({ documentId: pathDocumentId, message }), ...chatActions.filter((action) => action.kind !== "path")];
       }
       // Faz 13 PR-4 (§5): yönlendirici. Yalnız "zorlanıyorum / ne çalışayım / sınavım yakın" turunda, öğrencinin
       // dosyasından TEK öneri; dosyada kayıt yoksa dürüst "seni daha tanımıyorum". Niyet modelsiz (kural). Kriz ve yalnız
@@ -648,6 +673,40 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           turnLines.push(...teacherV2SessionLines({ session: v2Session, style: teachStyle, plan: turn.plan, message, testRun: liveTurn.testRun }));
         }
         turnLines.push(...liveTurn.lines);
+      }
+      // Yanlışlar defteri (30 Kasım 2026): "defterimdeki soruları çalıştır" → ilk çözülmemiş soru kayıttan BİREBİR
+      // yoklama kartı olarak eklenir (model yazmaz); kartın cevabı ("Cevabım: B) …") defterin kendi değerlendirmesiyle
+      // modelsiz notlanır ve ilerleme güncellenir. Altında defter ve ilerleme raporu düğmeleri.
+      if (v2Session && !rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly) {
+        const answerText = quickCheckAnswerText(message);
+        const runTurn = mistakeRunRequested(message);
+        if (runTurn || answerText) {
+          const notebook = await loadNotebookForTutor(service, userId).catch(() => null);
+          if (notebook && runTurn) {
+            const first = notebook.rows.find(askableMistake) ?? null;
+            turnLines.push(mistakeRunTurnLine({ first, counts: notebook.counts, progress: progressRequested(message) }));
+            if (first) mistakeCheckBlock = mistakeQuickCheckBlock(first);
+            chatActions = [...MISTAKE_ACTIONS, ...chatActions.filter((action) => action.kind !== "mistakes" && action.kind !== "progress")];
+            followUpsAllowed = false;
+          } else if (notebook && answerText) {
+            const lastAssistant = [...history].reverse().find((item) => item.role === "assistant")?.content ?? "";
+            const row = mistakeForAnsweredCheck(String(lastAssistant), notebook.rows);
+            const outcome = row ? await reviewMistake(service, userId, row.id, answerText).catch(() => null) : null;
+            if (outcome) {
+              forgetTutorContext(userId);
+              turnLines.push(
+                mistakeGradeTurnLine({
+                  correct: outcome.correct,
+                  mastered: outcome.mastered,
+                  correctAnswer: outcome.correctAnswer,
+                  explanation: outcome.explanation,
+                  remaining: Math.max(0, notebook.counts.open - (outcome.mastered ? 1 : 0) - 1),
+                }),
+              );
+              chatActions = [...MISTAKE_ACTIONS];
+            }
+          }
+        }
       }
       const moodLine = turn.mood === "neutral" ? "" : ` ${moodPrompt(turn.mood)}`;
       // Dosya bloğu tur satırlarından önce (son söz turun kuralı); kriz ve yalnız duygu turunda yok. Faz 11: öğrenci
@@ -1130,6 +1189,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     } else if (citations.length) content += "\n\nKaynaklar:\n" + citations.map((c) =>
       // Numara metindeki `[n]` atfıyla aynı: öğrenci hangi atfın hangi sayfa olduğunu görür.
       `- [${c.reference}] [${c.documentName.replace(/[\\[\]()*<>]/g, "")} ${c.pageNumber ? `· s.${c.pageNumber}` : ""}](${citationHref(c)})`).join("\n");
+    if (charge && mistakeCheckBlock) content += `\n\n${mistakeCheckBlock}`;
     if (charge && chatActions.length) content += `\n\n${chatActions.map(actionMarker).join("\n")}`;
     // Öğretmen v3: takip soruları kayıttan önce tek normal işaret olarak yanıtın EN SONUNA. Model yazmadıysa yok; kriz,
     // yalnız duygu, karşılama ve test turunda yok. Yanıtın kendi sorusuyla aynı olan düşer.

@@ -171,12 +171,13 @@ describe("bayrak kapalıyken bugünkü çizim", () => {
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-describe("anlatım: öğretmen v3'te seçici yok, hep Adım Adım Öğret", () => {
+// 30 Kasım 2026 (sadeleştirme): anlatım tarzı "+" menüsünde; varsayılan Adım Adım Öğret, profil okunmaz ve yazılmaz.
+describe("anlatım: öğretmen v3'te eski anahtar yok, varsayılan Adım Adım Öğret", () => {
   it("bayrak açıkken ana sohbette anlatım anahtarı çizilmez; profil direct_solve olsa da istek tutor_steps gider, profil yazılmaz", async () => {
     const calls = mockFetch({ "/api/ai/chat": () => chatReply() });
     renderPanel({ teacherV2: true, initialTutorStyle: "direct_solve" });
     expect(screen.queryByRole("radiogroup", { name: "Anlatım modu" })).toBeNull();
-    const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
+    const box = screen.getByPlaceholderText("Sorunu yaz, fotoğraf veya PDF ekle...");
     fireEvent.change(box, { target: { value: "Fotosentez neden ışığa ihtiyaç duyar?" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
@@ -213,7 +214,7 @@ describe("akış: öğrenci yukarı kaydırınca", () => {
     let height = 2000;
     Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => height });
     Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 400 });
-    const box = screen.getByPlaceholderText(/Cevabını yaz|Sor, konuş/);
+    const box = screen.getByPlaceholderText(/Cevabını yaz|Sor, konuş|Sorunu yaz/);
     fireEvent.change(box, { target: { value: "Peki ısı nereye gider?" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
@@ -328,7 +329,7 @@ const CHECK_JSON = {
 };
 
 describe("fotoğraf: kendiliğinden + düğme", () => {
-  it("fotoğraf eklenince iki seçim; 'Çözümümü kontrol et' intent=check gönderir, sonuçta kontrol kartı", async () => {
+  it("fotoğraf eklenince üç niyet; 'Çözümümü kontrol et' intent=check gönderir, sonuçta kontrol kartı", async () => {
     mockFetch();
     const solution = withStudentCheck(parseSolution(CHECK_JSON)!, parseStudentWork(CHECK_JSON));
     expect(solution.studentCheck).toBeTruthy();
@@ -337,8 +338,13 @@ describe("fotoğraf: kendiliğinden + düğme", () => {
     });
     const { container } = renderPanel({ teacherV2: true });
     act(() => dispatchComposerAttach({ type: "file", file: new File(["x"], "defter.jpg", { type: "image/jpeg" }) }));
-    const group = await screen.findByRole("group", { name: "Fotoğrafla ne yapalım?" });
-    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["Soruyu çöz", "Çözümümü kontrol et"]);
+    // 30 Kasım 2026 (orkestrasyon): sırayla çöz, kontrol et, ders yoluna dönüştür.
+    const group = await screen.findByRole("group", { name: "Dosyayla ne yapalım?" });
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Soruları sırayla çöz",
+      "Çözümümü kontrol et",
+      "Ders yoluna dönüştür",
+    ]);
     await act(async () => {
       fireEvent.click(within(group).getByRole("button", { name: "Çözümümü kontrol et" }));
     });
@@ -348,12 +354,12 @@ describe("fotoğraf: kendiliğinden + düğme", () => {
     expect(container.querySelector(".cp-solver-check .cp-solver-thumb img")?.getAttribute("src")).toBe("blob:fotograf");
   });
 
-  it("'Soruyu çöz' intent=solve; düz Gönder sunucunun kararına bırakır (intent yok)", async () => {
+  it("'Soruları sırayla çöz' intent=solve; düz Gönder sunucunun kararına bırakır (intent yok)", async () => {
     mockFetch();
     renderPanel({ teacherV2: true });
     act(() => dispatchComposerAttach({ type: "file", file: new File(["x"], "soru.png", { type: "image/png" }) }));
     await act(async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Soruyu çöz" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Soruları sırayla çöz" }));
     });
     expect(vi.mocked(requestSolve).mock.calls[0]![0]).toMatchObject({ intent: "solve" });
     act(() => dispatchComposerAttach({ type: "file", file: new File(["y"], "soru2.png", { type: "image/png" }) }));
@@ -383,10 +389,9 @@ describe("Durdur ve Kopyala (öğretmen v3)", () => {
     const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderPanel({ teacherV2: true, showSubjectPicker: true });
-    // Ana ekranın yazma alanında ders seçimi: etiket "[Fizik]" mesajın başına eklenir.
-    fireEvent.click(screen.getByRole("button", { name: "Ders seç" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Fizik/ }));
-    const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
+    // 30 Kasım 2026 (sadeleştirme): öğretmen v3'te ana ekranda da ders seçici yok (kapsül tek: "+", yazı, eylem).
+    expect(screen.queryByRole("button", { name: "Ders seç" })).toBeNull();
+    const box = screen.getByPlaceholderText("Sorunu yaz, fotoğraf veya PDF ekle...");
     fireEvent.change(box, { target: { value: "İş nasıl hesaplanır?" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
@@ -398,7 +403,7 @@ describe("Durdur ve Kopyala (öğretmen v3)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
     });
-    expect(sent).toEqual(["[Fizik] İş nasıl hesaplanır?", "[Fizik] İş nasıl hesaplanır?"]);
+    expect(sent).toEqual(["İş nasıl hesaplanır?", "İş nasıl hesaplanır?"]);
     await waitFor(() => expect(screen.getByText(/çarpı yol/)).toBeTruthy());
     await waitFor(() => expect(screen.getByRole("button", { name: "Kopyala" })).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Yeniden üret" })).toBeNull();
@@ -419,6 +424,7 @@ describe("Durdur ve Kopyala (öğretmen v3)", () => {
     renderPanel({ teacherV2: false, showSubjectPicker: true });
     fireEvent.click(screen.getByRole("button", { name: "Ders seç" }));
     fireEvent.click(await screen.findByRole("button", { name: /Fizik/ }));
+    // Bayrak kapalıyken eski yazma alanı (prop'taki yazı).
     const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
     fireEvent.change(box, { target: { value: "İş nasıl hesaplanır?" } });
     await act(async () => {

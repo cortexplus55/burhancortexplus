@@ -6,6 +6,7 @@ import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import type { StudyNodeRef } from "@/lib/learning/study-tools";
 import {
   buildChatActions,
+  conversationTopic,
   detectChatIntent,
   matchChatMaterial,
   type ChatAction,
@@ -118,7 +119,9 @@ export async function resolveChatMaterial(
   let match = matchChatMaterial(message, index, { contextPrepId });
   // "Bu konudan test hazırla" (15 Kasım 2026, canlı): mesajda ad yoksa konuşmanın son öğrenci mesajlarında adı geçen
   // hazırlık geçerli; seçili hazırlık ancak onlarda da ad yoksa.
-  if (match.reason !== "named" && match.reason !== "days" && options.conversationId) {
+  // 30 Kasım 2026 (canlı test): mesaj açıkça başka bir konu istiyorsa (hiçbir hazırlığa uymayan) önceki mesajlardan
+  // ya da seçili hazırlıktan bağlam ÇEKİLMEZ; o hazırlığın adı ve bağlantısı sızıyordu.
+  if (match.reason !== "named" && match.reason !== "days" && !match.foreignTopic && options.conversationId) {
     const { data: recent } = await service
       .from("messages")
       .select("content")
@@ -127,11 +130,20 @@ export async function resolveChatMaterial(
       .eq("role", "user")
       .order("created_at", { ascending: false })
       .limit(3);
-    for (const row of recent ?? []) {
-      const earlier = matchChatMaterial(String(row.content ?? ""), index);
-      if (earlier.reason === "named" || earlier.reason === "days") {
-        match = { ...earlier, materialCue: match.materialCue || earlier.materialCue };
-        break;
+    const recentTexts = (recent ?? []).map((row) => String(row.content ?? ""));
+    // "Bu konudan podcast hazırla": konuşmanın konusu öğrencinin önceki mesajlarından; hiçbir hazırlığa uymuyorsa
+    // seçili hazırlığa düşülmez.
+    const topic = conversationTopic([...recentTexts].reverse());
+    const deictic = topic ? matchChatMaterial(message, index, { contextPrepId, conversationTopic: topic }) : null;
+    if (deictic && (deictic.foreignTopic || deictic.reason === "named")) {
+      match = { ...deictic, materialCue: match.materialCue || deictic.materialCue };
+    } else {
+      for (const text of recentTexts) {
+        const earlier = matchChatMaterial(text, index);
+        if (earlier.reason === "named" || earlier.reason === "days") {
+          match = { ...earlier, materialCue: match.materialCue || earlier.materialCue };
+          break;
+        }
       }
     }
   }

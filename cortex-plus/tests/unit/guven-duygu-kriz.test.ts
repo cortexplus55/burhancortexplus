@@ -107,8 +107,9 @@ describe("7a: mesajdaki duygu modelsiz tanınır", () => {
     expect(turnOf("Panik oldum. Hücre zarından geçiş çeşitleri nelerdir?").mood).toBe("stressed");
     expect(turnOf("Hücre zarından geçiş çeşitleri nelerdir?", [], "stressed").mood).toBe("stressed");
     expect(turnOf("Hücre zarından geçiş çeşitleri nelerdir?").mood).toBe("neutral");
-    expect(moodPrompt("ready")).toMatch(/zorlayıcı bir soruyla meydan oku/);
-    expect(moodPrompt("stressed")).toMatch(/önce sakinleştir/);
+    // 30 Kasım 2026: ruh hali satırı günlük ruh hali yönergesinden (`getDailyMoodPromptDirective`).
+    expect(moodPrompt("ready")).toMatch(/zorlayıcı bir pratik sorusu/);
+    expect(moodPrompt("stressed")).toMatch(/sakinleştirici bir açılış/);
   });
 });
 

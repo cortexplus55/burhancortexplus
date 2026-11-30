@@ -13,7 +13,7 @@ const routerRefresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: routerRefresh, push: vi.fn() }) }));
 
 const { SohbetlerList, prepBuckets } = await import("@/components/parity/sohbetler-list");
-const { TutorHistoryPanel, HISTORY_COLLAPSED_KEY, HISTORY_ENDPOINT } = await import("@/components/parity/tutor-history-panel");
+const { TutorHistoryPanel, HISTORY_ENDPOINT } = await import("@/components/parity/tutor-history-panel");
 const { GENERAL_GROUP_KEY, groupConversations } = await import("@/lib/tutor/conversation-groups");
 
 const NOW = "2026-11-21T12:00:00.000Z";
@@ -182,7 +182,7 @@ describe("öğretmen ekranı: geçmiş paneli", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("geniş ekranda açık sohbette yan panel daralır ve açılır; tercih tarayıcıda saklanır", async () => {
+  it("geniş ekranda açık sohbette yan panel KAPALI başlar; Geçmiş açar, daralt kapatır (30 Kasım 2026)", async () => {
     setWide(true);
     fetchMock.mockImplementation(() => json({ groups: GROUPS }));
     const messages = document.createElement("div");
@@ -190,16 +190,14 @@ describe("öğretmen ekranı: geçmiş paneli", () => {
     document.body.appendChild(messages);
     const { container } = render(<TutorHistoryPanel />);
     const root = container.querySelector(".cx-thist")!;
-    expect(root.getAttribute("data-collapsed")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "Geçmişi daralt" }));
     expect(root.getAttribute("data-collapsed")).toBe("true");
-    expect(window.localStorage.getItem(HISTORY_COLLAPSED_KEY)).toBe("1");
     fireEvent.click(screen.getByRole("button", { name: "Geçmiş" }));
     expect(root.getAttribute("data-collapsed")).toBe("false");
-    expect(window.localStorage.getItem(HISTORY_COLLAPSED_KEY)).toBeNull();
     // Yan panel açıldı; çekmece açılmadı.
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(await within(container.querySelector("aside")!).findByRole("link", { name: "Krossing over" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Geçmişi daralt" }));
+    expect(root.getAttribute("data-collapsed")).toBe("true");
   });
 
   it("geniş ekranda sohbet açılmadan (ana ekran) Geçmiş çekmeceyi açar", async () => {
@@ -210,17 +208,13 @@ describe("öğretmen ekranı: geçmiş paneli", () => {
     expect(await screen.findByRole("dialog", { name: "Sohbet geçmişi" })).toBeTruthy();
   });
 
-  it("daraltma tercihi açılışta okunur; okunamazsa panel açık başlar", () => {
+  it("tercih saklanmaz: her açılışta panel kapalı başlar", () => {
     setWide(true);
-    window.localStorage.setItem(HISTORY_COLLAPSED_KEY, "1");
-    const { container, unmount } = render(<TutorHistoryPanel />);
-    expect(container.querySelector(".cx-thist")!.getAttribute("data-collapsed")).toBe("true");
-    unmount();
-    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("kapalı depolama");
-    });
+    const first = render(<TutorHistoryPanel />);
+    expect(first.container.querySelector(".cx-thist")!.getAttribute("data-collapsed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Geçmiş" }));
+    first.unmount();
     const second = render(<TutorHistoryPanel />);
-    expect(second.container.querySelector(".cx-thist")!.getAttribute("data-collapsed")).toBe("false");
-    getItem.mockRestore();
+    expect(second.container.querySelector(".cx-thist")!.getAttribute("data-collapsed")).toBe("true");
   });
 });

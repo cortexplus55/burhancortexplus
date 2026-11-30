@@ -102,7 +102,7 @@ for (const width of [390, 1280]) {
 
     const bar = page.locator("section.cx-rv");
     await expect(bar).toHaveAttribute("data-status", "thinking");
-    await expect(page.getByPlaceholder("Sor, konuş veya dosya gönder")).toHaveCount(0);
+    await expect(page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...")).toHaveCount(0);
 
     await emit(page, { type: "conversation.item.added", item: { id: "u1", type: "message", role: "user" } });
     await emit(page, { type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "Hücre zarı ne işe yarar?" });
@@ -132,7 +132,7 @@ for (const width of [390, 1280]) {
     await page.getByRole("button", { name: "Dersi bitir" }).click();
 
     await expect(bar).toHaveCount(0);
-    await expect(page.getByPlaceholder("Sor, konuş veya dosya gönder")).toBeVisible();
+    await expect(page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...")).toBeVisible();
     await expect(page.locator(".cx-v3-turn--voice")).toHaveCount(0);
     await expect(page.locator(".cx-v3-turn--teacher").last()).toContainText("Hücreye giren ve çıkan maddeleri seçer.");
     await expect(page.locator(".cx-v3-turn--teacher").last()).toContainText("Seçici geçirgenlik");

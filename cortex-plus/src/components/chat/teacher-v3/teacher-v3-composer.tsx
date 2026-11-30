@@ -1,8 +1,11 @@
 "use client";
 
 import type { ReactNode, RefObject } from "react";
-import { ArrowUp, Camera, Loader2, Mic, Plus, Square } from "lucide-react";
-import { TeacherV3More } from "@/components/chat/teacher-v3/teacher-v3-more";
+import { ArrowUp, Loader2, Square } from "lucide-react";
+import { TeacherV3PlusMenu, type PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
+
+/** Yazma alanının sabit yazısı (ilk mesajdan önce ve sonra aynı; 30 Kasım 2026, sadeleştirme). */
+export const V3_COMPOSER_PLACEHOLDER = "Sorunu yaz, fotoğraf veya PDF ekle...";
 
 /** Ses dalgası: "Konuş" düğmesinin yanındaki küçük çizgiler (hareket azaltmada durur). */
 function Waves() {
@@ -17,128 +20,138 @@ function Waves() {
 }
 
 /**
- * Öğretmen v3 yazma kapsülü: tek yuvarlak kap. Sol üstte "⋮ Daha fazla", ortada 1–4 satır uzayan yazma alanı, altta
- * solda "+" (dosya) ve kamera, sağda mikrofon (dikte) ve tek eylem düğmesi: yazı boşken "Konuş" (yalnız sesli mod
- * verildiyse), yazınca yuvarlak "Gönder" (ekranın tek marka düğmesi), yanıt akarken "Durdur".
+ * Öğretmen v3 yazma kapsülü (30 Kasım 2026, sadeleştirme): ilk mesajdan önce ana ekranda ve sohbette AYNI üç parça.
+ * Solda tek "+" menüsü (dosya, fotoğraf çek, sesle yaz, periyodik tablo, matematik klavyesi, çizim, anlatım tarzı,
+ * hızlı komutlar), ortada 1–4 satır uzayan yazma alanı, sağda tek eylem: yazı boşken "Konuş" (yalnız sesli mod
+ * verildiyse), yazınca "Gönder", yanıt akarken "Durdur", dikte sürerken "Kaydı bitir".
  */
 export function TeacherV3Composer({
   textareaRef,
   value,
   onChange,
   onSubmit,
-  placeholder,
+  placeholder = V3_COMPOSER_PLACEHOLDER,
   loading,
   hasPayload,
   onStop,
-  onAttach,
-  onCamera,
   mic,
   onLiveTalk,
-  onCommand,
+  plus,
   preview,
+  above,
   quota,
+  onFocus,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
-  placeholder: string;
+  placeholder?: string;
   loading: boolean;
   /** Yazı ya da ek var mı (Gönder açık). */
   hasPayload: boolean;
   onStop: () => void;
-  onAttach: () => void;
-  onCamera: () => void;
+  /** Dikte durumu: kayıt sürerken eylem düğmesi "Kaydı bitir" olur. */
   mic: { listening: boolean; transcribing: boolean; onToggle: () => void };
   /** Canlı sesli mod. Verilmezse "Konuş" hiç çizilmez; yerinde Gönder durur. */
   onLiveTalk?: () => void;
-  onCommand: (prompt: string) => void;
-  /** Eklenen dosyanın önizlemesi (ve fotoğrafla iki seçim). */
+  plus: PlusMenuActions;
+  /** Eklenen dosyanın önizlemesi (ve niyet çipleri). */
   preview?: ReactNode;
+  /** Kapsülün içinde yazma alanının üstünde (ör. matematik klavyesi). */
+  above?: ReactNode;
   /** Ücretsiz hesapta "N mesaj kaldı". */
   quota?: ReactNode;
+  onFocus?: () => void;
 }) {
-  const mode: "stop" | "send" | "talk" = loading ? "stop" : hasPayload || !onLiveTalk ? "send" : "talk";
-  const micLabel = mic.listening ? "Kaydı bitir" : mic.transcribing ? "Sesin çözümleniyor" : "Mikrofon";
+  const dictating = mic.listening || mic.transcribing;
+  const mode: "stop" | "send" | "talk" | "dictate" = loading
+    ? "stop"
+    : dictating
+      ? "dictate"
+      : hasPayload || !onLiveTalk
+        ? "send"
+        : "talk";
+  const label =
+    mode === "stop"
+      ? "Yanıtı durdur"
+      : mode === "dictate"
+        ? mic.transcribing
+          ? "Sesin çözümleniyor"
+          : "Kaydı bitir"
+        : mode === "talk"
+          ? "Konuş"
+          : "Gönder";
   return (
     <form
       className="cx-v3-capsule"
+      data-dictating={dictating || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         if (mode === "send" && hasPayload) onSubmit();
       }}
     >
-      <TeacherV3More disabled={loading} onCommand={onCommand} />
       {preview}
-      <textarea
-        ref={textareaRef}
-        className="cx-v3-input"
-        value={value}
-        rows={1}
-        placeholder={placeholder}
-        aria-label="Mesajın"
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            if (!loading && hasPayload) onSubmit();
-          }
-        }}
-      />
-      <div className="cx-v3-row">
-        <div className="cx-v3-row-start">
-          <button type="button" className="cx-v3-tool-btn" aria-label="Dosya ekle" title="Dosya ya da PDF ekle" disabled={loading} onClick={onAttach}>
-            <Plus aria-hidden />
-          </button>
-          <button type="button" className="cx-v3-tool-btn" aria-label="Fotoğraf çek" title="Fotoğraf çek" disabled={loading} onClick={onCamera}>
-            <Camera aria-hidden />
-          </button>
-          {quota}
-        </div>
-        <div className="cx-v3-row-end">
-          <button
-            type="button"
-            className="cx-v3-tool-btn"
-            data-live={mic.listening || undefined}
-            aria-label={micLabel}
-            title={micLabel}
-            disabled={loading || mic.transcribing}
-            onClick={mic.onToggle}
-          >
-            {mic.transcribing ? <Loader2 className="cx-v3-spin" aria-hidden /> : <Mic aria-hidden />}
-          </button>
-          <button
-            type={mode === "send" ? "submit" : "button"}
-            className="cx-v3-action"
-            data-mode={mode}
-            aria-label={mode === "stop" ? "Yanıtı durdur" : mode === "talk" ? "Konuş" : "Gönder"}
-            title={mode === "stop" ? "Yanıtı durdur" : mode === "talk" ? "Öğretmenle sesli konuş" : "Gönder"}
-            disabled={mode === "send" && !hasPayload}
-            onClick={(event) => {
-              if (mode === "stop") {
-                event.preventDefault();
-                onStop();
-              } else if (mode === "talk") {
-                event.preventDefault();
-                onLiveTalk?.();
-              }
-            }}
-          >
-            {/* Yalnız o anki kipin içeriği çizilir (30 Kasım 2026, stres testi): iki içerik üst üste durup saydamlıkla
-                değişiyordu; yanıt başlarken düğme daralırken "Konuş" yazısı ■ işaretinin üstünde görünüyordu. */}
-            {mode === "talk" ? (
-              <span className="cx-v3-action-talk" aria-hidden>
-                <Waves />
-                <span>Konuş</span>
-              </span>
-            ) : (
-              <span className="cx-v3-action-icon" aria-hidden>
-                {mode === "stop" ? <Square /> : <ArrowUp />}
-              </span>
-            )}
-          </button>
-        </div>
+      {above}
+      <div className="cx-v3-line">
+        <TeacherV3PlusMenu disabled={loading} actions={plus} />
+        <textarea
+          ref={textareaRef}
+          className="cx-v3-input"
+          value={value}
+          rows={1}
+          placeholder={placeholder}
+          aria-label="Mesajın"
+          onFocus={onFocus}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              if (!loading && hasPayload) onSubmit();
+            }
+          }}
+        />
+        <button
+          type={mode === "send" ? "submit" : "button"}
+          className="cx-v3-action"
+          data-mode={mode}
+          aria-label={label}
+          title={mode === "talk" ? "Öğretmenle sesli konuş" : label}
+          disabled={(mode === "send" && !hasPayload) || (mode === "dictate" && mic.transcribing)}
+          onClick={(event) => {
+            if (mode === "stop") {
+              event.preventDefault();
+              onStop();
+            } else if (mode === "talk") {
+              event.preventDefault();
+              onLiveTalk?.();
+            } else if (mode === "dictate") {
+              event.preventDefault();
+              mic.onToggle();
+            }
+          }}
+        >
+          {/* Yalnız o anki kipin içeriği çizilir (30 Kasım 2026, stres testi): iki içerik üst üste durup saydamlıkla
+              değişiyordu; yanıt başlarken düğme daralırken "Konuş" yazısı ■ işaretinin üstünde görünüyordu. */}
+          {mode === "talk" ? (
+            <span className="cx-v3-action-talk" aria-hidden>
+              <Waves />
+              <span>Konuş</span>
+            </span>
+          ) : (
+            <span className="cx-v3-action-icon" aria-hidden>
+              {mode === "stop" || (mode === "dictate" && !mic.transcribing) ? (
+                <Square />
+              ) : mode === "dictate" ? (
+                <Loader2 className="cx-v3-spin" />
+              ) : (
+                <ArrowUp />
+              )}
+            </span>
+          )}
+        </button>
       </div>
+      {quota ? <div className="cx-v3-quota">{quota}</div> : null}
     </form>
   );
 }

@@ -4,11 +4,12 @@ import { useMemo, useState, type ReactNode } from "react";
 import { TeacherV3FollowUps, TeacherV3Reply } from "@/components/chat/teacher-v3/teacher-v3-reply";
 import { TeacherV3Status } from "@/components/chat/teacher-v3/teacher-v3-thinking";
 import { cleanV3Reply } from "@/lib/teacher/v3-reply";
+import { ASKING_ACTION_CHIPS, v3ChipMode } from "@/lib/teacher/reply-chips";
 import type { QuickCheckOption } from "@/lib/teacher/quick-check";
 
 /**
- * Öğretmenin bir sırası (öğretmen v3): üstte durum satırı (beklerken parıltılı aşama, bitince "💡 N sn düşündü"),
- * çerçevesiz yanıt, yanıt tamamen açılınca dört soluk simge ve (son yanıtta) sağa yaslı takip soruları.
+ * Öğretmenin bir sırası (öğretmen v3): üstte durum satırı (yalnız beklerken parıltılı aşama), çerçevesiz yanıt, yanıt
+ * tamamen açılınca "Sesli oku" + "Kopyala" (öbürleri "···" menüsünde) ve (son yanıtta) sağa yaslı takip soruları.
  */
 export function TeacherV3Turn({
   content,
@@ -40,19 +41,18 @@ export function TeacherV3Turn({
 }) {
   const [revealed, setRevealed] = useState(!animate);
   const questions = useMemo(() => cleanV3Reply(content).questions, [content]);
+  // Soruyla biten yanıtta takip soruları öğretmenin sorusuyla yarışmasın: yerine üç doğrudan eylem (30 Kasım 2026).
+  const chipMode = useMemo(() => v3ChipMode(content), [content]);
   const waiting = streaming && !content.trim();
   const settled = revealed && !streaming;
-  const showStatus = animate && (streaming || !revealed || thoughtMs != null);
+  // "💡 N sn düşündü" etiketi kalktı (30 Kasım 2026, sadeleştirme): durum satırı yalnız beklerken ve yanıt açılırken
+  // görünür, yanıt bitince yerini boşaltır. `thoughtMs` ölçümü kayıt için tutuluyor, ekranda gösterilmiyor.
+  void thoughtMs;
+  const showStatus = animate && (streaming || !revealed);
   if (!streaming && !content.trim()) return null;
   return (
     <article className="cx-v3-turn cx-v3-turn--teacher">
-      {showStatus ? (
-        <TeacherV3Status
-          startedAt={waitStartedAt}
-          writing={!waiting}
-          finishedMs={settled && thoughtMs != null ? thoughtMs : null}
-        />
-      ) : null}
+      {showStatus ? <TeacherV3Status startedAt={waitStartedAt} writing={!waiting} finishedMs={null} /> : null}
       {content.trim() ? (
         <TeacherV3Reply
           content={content}
@@ -66,7 +66,18 @@ export function TeacherV3Turn({
         />
       ) : null}
       {settled ? actions : null}
-      {settled && isLast ? <TeacherV3FollowUps questions={questions} onPick={onFollowUp} disabled={disabled} /> : null}
+      {settled && isLast && chipMode === "questions" ? (
+        <TeacherV3FollowUps questions={questions} onPick={onFollowUp} disabled={disabled} />
+      ) : null}
+      {settled && isLast && chipMode === "actions" ? (
+        <div className="cx-v3-step-chips" role="group" aria-label="Bu adım için">
+          {ASKING_ACTION_CHIPS.map((chip) => (
+            <button key={chip.id} type="button" className="cx-v3-chip" disabled={disabled} onClick={() => onFollowUp(chip.prompt)}>
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </article>
   );
 }

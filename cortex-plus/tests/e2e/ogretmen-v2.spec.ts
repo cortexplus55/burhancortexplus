@@ -19,7 +19,7 @@ for (const width of [360, 375, 768, 1280] as const) {
       await expect(page.getByRole("link", { name: "🎯 Bu konudan mini test aç" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Nasıl anlatayım/ })).toHaveCount(0);
       await expect(page.getByRole("radiogroup", { name: "Anlatım modu" })).toHaveCount(0);
-      const input = page.getByPlaceholder("Sor, konuş veya dosya gönder");
+      const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
       await expect(input).toBeVisible();
       const box = (await page.locator(".cx-v3-capsule").boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
@@ -53,9 +53,10 @@ for (const width of [360, 375, 1280] as const) {
         }),
       }),
     );
-    // Öğretmen v3: "Neye baktım" ana ekranın kontrol satırında (açık sohbet çerçevesiz, kontrol satırı yok).
+    // 30 Kasım 2026 (sadeleştirme): "Neye baktım" hapı kalktı; panel "+" menüsündeki "Öğretmenin bildikleri" ile açılır.
     await page.goto("/e2e/ana-ekran?ogretmen=v2");
-    await page.getByRole("button", { name: /Neye baktım/ }).click();
+    await page.getByRole("button", { name: "Ekle ve araçlar" }).click();
+    await page.getByRole("menuitem", { name: /Öğretmenin bildikleri/ }).click();
     const panel = page.getByRole("dialog", { name: "Öğretmenin bildikleri" });
     await expect(panel.getByText("En çok takıldığın: Mol kavramı (3 kez)")).toBeVisible();
     await expect(panel.getByRole("link", { name: "Yanlışlarım" })).toHaveAttribute("href", "/yanlislarim");

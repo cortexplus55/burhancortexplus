@@ -277,6 +277,8 @@ export default async function OgretmenPage({
         // sayfanın zaten okuduğu değerlerden (yeni sorgu yok).
         studentFirstName={teacherV2 ? companionSignals.firstName : undefined}
         fallbackPrep={teacherV2 && continueStep ? { id: continueStep.prepId, title: continueStep.prepTitle } : null}
+        // Günlük ruh hali baloncuğu (30 Kasım 2026): günde yalnız bir kez; sunucu bugün kayıt gördüyse sorulmaz.
+        dailyMoodAskedToday={teacherV2 ? todayMood != null : undefined}
       />
   );
   const body = cockpit.length ? <HomeSelectionProvider preps={cockpit}>{panel}</HomeSelectionProvider> : panel;

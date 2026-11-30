@@ -6,6 +6,8 @@ import { istanbulDay } from "@/lib/istanbul-day";
 import { studentCalibration } from "@/lib/learning/student-pedagogy";
 import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
 import { buildTutorStudentContext } from "@/lib/tutor/student-context";
+import { loadTodayMood } from "@/lib/companion/today-mood";
+import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 import { buildRealtimeInstructions, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import { REALTIME_MODEL, type RealtimeUsageSnapshot } from "@/lib/tutor/realtime/config";
 import { sttTermsFromPrep, type SttTopicRow } from "@/lib/tutor/realtime/stt-prompt";
@@ -126,7 +128,7 @@ export async function loadVoiceContext(
   // Terimlerin kaynağı: sahipliği doğrulanmış hazırlık; yoksa öğrencinin kendi en yeni hazırlığı.
   const termsPrep = prepId ? { id: prepId, title: prepTitle } : typeof latestPrep?.id === "string" ? { id: latestPrep.id, title: latestPrep.title } : null;
 
-  const [history, calibration, topicRows] = await Promise.all([
+  const [history, calibration, topicRows, todayMood] = await Promise.all([
     conversationId
       ? settle(
           Promise.resolve(
@@ -144,6 +146,8 @@ export async function loadVoiceContext(
       : Promise.resolve([] as Row[]),
     settle(studentCalibration(service, userId, "chat", { prepTitle: prepTitle || null }), null, "calibration"),
     termsPrep ? settle(loadPrepTopicRows(service, termsPrep.id), [] as SttTopicRow[], "stt_terms") : Promise.resolve([] as SttTopicRow[]),
+    // Günün ruh hali (30 Kasım 2026): sesli öğretmen de tonunu ve temposunu ona göre ayarlar.
+    settle(loadTodayMood(service, userId), null, "mood"),
   ]);
   const sttTerms = termsPrep ? sttTermsFromPrep(termsPrep.title, topicRows) : [];
 
@@ -160,6 +164,7 @@ export async function loadVoiceContext(
     history: turns,
     trial: input.trial,
     terms: sttTerms,
+    mood: todayMood ? dailyMoodFromStored(todayMood) : null,
   });
   return { instructions, conversationId, prepId, sttTerms };
 }

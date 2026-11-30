@@ -699,10 +699,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       setDifficulty(difficultyFromFamiliarity(saved.familiarity));
     }
     if (saved?.mood) setMood(parseMood(saved.mood));
+    // Ruh hali derste sorulmaz (30 Kasım 2026): aşinalık bilindiyse doğrudan kurulum.
     const familiarityDone = stage === "mood" || Boolean(saved?.familiarity);
-    const moodDone = Boolean(todayMood) || Boolean(saved?.mood);
-    if (signalsSkippedToday(window.localStorage) || (familiarityDone && moodDone)) setStage(stepAfterMood(kind));
-    else if (stage === "familiarity" && saved?.familiarity) setStage("mood");
+    if (signalsSkippedToday(window.localStorage) || familiarityDone) setStage(stepAfterMood(kind));
     // yalnız açılışta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

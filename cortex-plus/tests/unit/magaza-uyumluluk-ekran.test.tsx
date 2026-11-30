@@ -124,14 +124,31 @@ describe("Ayarlar'da kalıcı hesap silme", async () => {
 describe("öğretmen yanıtını bildir", async () => {
   const { MessageActions } = await import("@/components/chat/message-actions");
 
+  /** Öğretmen v3'te Bildir "···" menüsünde (30 Kasım 2026); eski görünümde doğrudan düğme. */
+  function openReport(layout: "default" | "v3") {
+    if (layout === "v3") {
+      fireEvent.click(screen.getByRole("button", { name: "Daha fazla işlem" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Bildir" }));
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Bildir" }));
+    }
+  }
+
   it("iki görünümde de tek dokunuşla açılır; kaydedilmemiş yanıtta da gönderilir", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     for (const layout of ["default", "v3"] as const) {
       const { unmount } = render(<MessageActions content="Yanıt metni" layout={layout} />);
-      fireEvent.click(screen.getByRole("button", { name: "Bildir" }));
+      openReport(layout);
       fireEvent.click(screen.getByRole("button", { name: "Uygunsuz ya da zararlı" }));
-      await waitFor(() => expect(screen.getByRole("button", { name: "Bildirildi" })).toBeTruthy());
+      if (layout === "v3") {
+        // Öğretmen v3 (30 Kasım 2026, sadeleştirme): Bildir "···" menüsünde; bildirilince menüde "Bildirildi".
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+        fireEvent.click(screen.getByRole("button", { name: "Daha fazla işlem" }));
+        await waitFor(() => expect((screen.getByRole("menuitem", { name: "Bildirildi" }) as HTMLButtonElement).disabled).toBe(true));
+      } else {
+        await waitFor(() => expect(screen.getByRole("button", { name: "Bildirildi" })).toBeTruthy());
+      }
       unmount();
     }
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -145,7 +162,7 @@ describe("öğretmen yanıtını bildir", async () => {
     vi.stubGlobal("fetch", fetchMock);
     const id = "11111111-2222-4333-8444-555555555555";
     render(<MessageActions content="Yanıt" messageId={id} layout="v3" />);
-    fireEvent.click(screen.getByRole("button", { name: "Bildir" }));
+    openReport("v3");
     fireEvent.click(screen.getByRole("button", { name: "Yanlış bilgi" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));

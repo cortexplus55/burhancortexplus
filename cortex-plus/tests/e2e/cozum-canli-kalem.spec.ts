@@ -60,11 +60,14 @@ for (const width of [390, 1280] as const) {
     await stub(page);
     await page.goto("/e2e/ana-ekran?durum=sohbet&ogretmen=v2");
     await expect(page.locator(".cx-v3-thread")).toBeVisible({ timeout: 30_000 });
+    // 30 Kasım 2026 (sadeleştirme): fotoğraf tek "+" menüsünden ("Fotoğraf çek" arka kamerayı açar). Klavyeyle basılır.
+    await page.getByRole("button", { name: "Ekle ve araçlar" }).focus();
+    await page.keyboard.press("Enter");
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Dosya ekle" }).focus();
+    await page.getByRole("menuitem", { name: /Fotoğraf çek/ }).focus();
     await page.keyboard.press("Enter");
     await (await chooser).setFiles({ name: "soru.png", mimeType: "image/png", buffer: PNG });
-    await page.getByRole("group", { name: "Fotoğrafla ne yapalım?" }).getByRole("button", { name: "Soruyu çöz" }).click();
+    await page.getByRole("group", { name: "Dosyayla ne yapalım?" }).getByRole("button", { name: "Soruları sırayla çöz" }).click();
 
     // Yazım başlar: kart hemen tam açılmaz (sohbetin varsayılanı ipucu modu: önce ipucu satırı yazılır).
     await expect(page.locator(".cp-solver-flow.lw-playing")).toBeAttached({ timeout: 20_000 });

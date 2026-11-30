@@ -54,13 +54,17 @@ export function moodAskedSince(now: Date = new Date()): string {
   return new Date(`${istanbulDay(now)}T00:00:00+03:00`).toISOString();
 }
 
-/** Aşinalık biliniyorsa açılışın ilk ekranı: bugün ruh hali verildiyse doğrudan sonraki ekran. */
+/**
+ * Açılışın ilk ekranı. Ruh hali derste SORULMAZ (30 Kasım 2026, ürün sahibinin kararı: "sadece günde tek bir kere ilk
+ * girişte sorulsun"): ana ekranın günlük baloncuğu sorar; ders günün kaydını okur, yoksa standart tempo.
+ * `moodToday` yalnız geriye uyum için alınır.
+ */
 export function openingStage(
   kind: string,
   signals: { familiarityKnown: boolean; moodToday: boolean },
 ): "familiarity" | "mood" | "recommend" | "setup" {
   if (!signals.familiarityKnown) return "familiarity";
-  return signals.moodToday ? stepAfterMood(kind) : "mood";
+  return stepAfterMood(kind);
 }
 
 /** Açılış kartı atlandıysa bugün yeniden sorulmaz (3 Kasım 2026): tarayıcıda Türkiye gününe bağlı işaret. */

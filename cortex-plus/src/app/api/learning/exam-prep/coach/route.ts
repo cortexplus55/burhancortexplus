@@ -8,6 +8,8 @@ import { answerFirstLine } from "@/lib/learning/tutor-answer";
 import { loadPrepChatGrounding } from "@/lib/learning/prep-chat-grounding";
 import { COACH_SOURCE_RULE, COACH_TEACHING_RULE, coachSourceBlock } from "@/lib/learning/coach-sources";
 import { SOURCE_NUMBER_PRIORITY } from "@/lib/learning/teaching-rubric";
+import { loadTodayMood } from "@/lib/companion/today-mood";
+import { dailyMoodFromStored, dailyMoodPromptLine } from "@/lib/companion/daily-mood";
 
 const bodySchema = z.object({
   prepId: z.string().uuid(),
@@ -66,6 +68,9 @@ export async function POST(request: Request) {
     .join("\n");
 
   const lastStudent = [...parsed.data.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  // Günün ruh hali (30 Kasım 2026): ders içi eğitmen de öğretmen sohbetiyle aynı tonu tutar. Okunamazsa standart tempo.
+  const todayMood = await loadTodayMood(service, userId).catch(() => null);
+  const moodLine = dailyMoodPromptLine(todayMood ? dailyMoodFromStored(todayMood) : null);
   // Ana hazırlık sohbetiyle aynı kaynak okuyucusu; düşerse eğitmen kaynaksız da cevap verir.
   const grounding = await loadPrepChatGrounding(
     service,
@@ -97,7 +102,8 @@ export async function POST(request: Request) {
     userPrompt: `${TUTOR_ANSWER_DISCIPLINE}
 ${answerFirstLine(lastStudent)}
 ${teacherPersona()}
-Öğrenci dersin içinde yardım istedi. Kavram sorusuna ilk cümlede doğrudan cevap ver; üzerindeki sorunun doğru şıkkını harfiyle söyleme. Yanlış denemesinde neyin tutmadığını söyle.
+${moodLine ? `${moodLine}
+` : ""}Öğrenci dersin içinde yardım istedi. Kavram sorusuna ilk cümlede doğrudan cevap ver; üzerindeki sorunun doğru şıkkını harfiyle söyleme. Yanlış denemesinde neyin tutmadığını söyle.
 ${COACH_TEACHING_RULE}
 Sınav: ${prep.title} (${prep.exam_type}). Konu: ${topic?.label ?? prep.title}.
 Üzerindeki madde: ${parsed.data.itemText}

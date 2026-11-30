@@ -17,7 +17,7 @@ import { VOICE_MODE_GATE } from "./gates";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
 export function OpenSignals({ life }: { life: NodeLifecycle }) {
-  const { prepId, kind, todayMood, reviewSaved, unitTitle, activityMinutes, topicLabel, meta, stage, setStage, familiarity, setFamiliarity, mood, setMood, setDifficulty, start } = life;
+  const { prepId, kind, reviewSaved, unitTitle, activityMinutes, topicLabel, meta, stage, setStage, familiarity, setFamiliarity, mood, setMood, setDifficulty, start } = life;
   return (
     <>
       {!reviewSaved && (stage === "familiarity" || stage === "mood") ? (
@@ -31,7 +31,8 @@ export function OpenSignals({ life }: { life: NodeLifecycle }) {
             setFamiliarity(level);
             setDifficulty(difficultyFromFamiliarity(level));
             saveSignalsChoice(typeof window === "undefined" ? null : window.localStorage, prepId, { familiarity: level });
-            setStage(todayMood ? stepAfterMood(kind) : "mood");
+            // Ruh hali derste sorulmaz (30 Kasım 2026): ana ekranın günlük baloncuğu sorar.
+            setStage(stepAfterMood(kind));
           }}
           onMood={(next) => {
             setMood(next);

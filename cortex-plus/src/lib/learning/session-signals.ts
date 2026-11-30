@@ -4,6 +4,7 @@
  * `tutor-style.ts` ile aynı desen — seçenek listesi, parse, prompt cümlesi.
  * Aşinalık zorluğu, ruh hali tonu belirler; ikisi de sistem mesajına eklenir.
  */
+import { dailyMoodFromStored, getDailyMoodPromptDirective } from "@/lib/companion/daily-mood";
 
 export type Familiarity = "new" | "heard" | "basics" | "good" | "confident";
 export type Mood =
@@ -65,23 +66,16 @@ export function familiarityPrompt(level: Familiarity): string {
   }
 }
 
-/** Ruh hali → anlatımın tonu, temposu ve parça büyüklüğü. */
+/**
+ * Ruh hali → anlatımın tonu, temposu ve parça büyüklüğü. 30 Kasım 2026'dan beri günlük ruh halinin dört seçeneğine
+ * eşlenir ve merkezi yönergeyi okur (`getDailyMoodPromptDirective`): sohbet, sözlü ve ders içi aynı cümle. Nötr ve
+ * sakin standart tempodur.
+ */
 export function moodPrompt(mood: Mood): string {
-  switch (mood) {
-    case "ready":
-      return "Öğrenci bugün 'hazırım' dedi: tempoyu yüksek tut, doğrudan ilerle, ısınma turu yapma; zorlayıcı bir soruyla meydan oku ve başardığında bunu açıkça söyle.";
-    case "curious":
-      return "Öğrenci bugün 'meraklı' dedi: 'neden böyle' sorularına yer ver, konuyu bağlamıyla anlat, merakını bir adım ileri taşıyan tek bir soru bırak.";
-    case "calm":
-      return "Öğrenci bugün 'sakin' dedi: ölçülü ve akıcı bir tonla, aceleye getirmeden anlat.";
-    case "low_energy":
-      return "Öğrenci bugün 'enerjim düşük' dedi: bir arkadaş gibi davran; cümleleri kısa tut, tek seferde tek şey iste, küçük ilerlemeyi gör ve söyle ('bu kadarı bugün için yeter'), uzun liste verme.";
-    case "stressed":
-      return "Öğrenci bugün 'stresli' dedi: önce sakinleştir (bir cümle, abartısız), sonra tek bir küçük adım ver; sınav baskısını, 'yetişemezsin' tonunu ve uzun planları kullanma; yanlışta azarlama, yolu göster.";
-    default:
-      return "Öğrenci nötr: dengeli, sıcak ve net bir tonla anlat.";
-  }
+  if (mood === "neutral" || mood === "calm") return "Öğrenci nötr: dengeli, sıcak ve net bir tonla anlat.";
+  return getDailyMoodPromptDirective(dailyMoodFromStored(mood));
 }
+
 
 /**
  * Sınav sorusunun zorluğu odak konusu ve tanı seviyesine göre kayar.

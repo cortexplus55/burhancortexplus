@@ -14,8 +14,8 @@ import "@/styles/conversation-history.css";
   `GET /api/teacher/conversations`'tan, yalnız panel görünür olunca istenir (sayfanın sunucu sorgu bütçesine girmez).
 
   - Geniş ekranda (≥1200 px) ve sohbet açıkken: sohbet sütununun solunda daraltılabilir yan panel. Sütun 48rem'in
-    altına inmez: panel açıkken içerik sağa kayar (yazma alanı dahil), üst çubuğa ve yazma alanına binmez. Daraltma
-    tercihi tarayıcıda saklanır; saklanamazsa panel açık başlar.
+    altına inmez: panel açıkken içerik sağa kayar (yazma alanı dahil), üst çubuğa ve yazma alanına binmez. Panel her
+    açılışta KAPALI başlar (30 Kasım 2026, sadeleştirme, ürün sahibinin istemi); şeritteki "Geçmiş" düğmesi açar.
   - Öbür durumlarda (telefon, tablet, sohbet açılmadan önceki ana ekran) küçük bir "Geçmiş" düğmesi çekmeceyi açar:
     odak içinde kalır, Esc kapatır, odak düğmeye döner; çekmece alttaki gezinme çubuğunun da üstündedir.
   - Konuşmaya dokununca bugün o konuşmayı açan adres (`/ogretmen?sohbet=…`, Geçmiş konuşmalar sayfasıyla aynı).
@@ -23,30 +23,11 @@ import "@/styles/conversation-history.css";
 */
 
 export const HISTORY_ENDPOINT = "/api/teacher/conversations";
-/** Daraltılmış yan panelin tarayıcıdaki kaydı (yalnız kolaylık; okunamazsa panel açık başlar). */
-export const HISTORY_COLLAPSED_KEY = "cp:sohbet-gecmisi:daraltildi";
 /** Yan panelin göründüğü genişlik (CSS ile aynı). */
 export const HISTORY_DOCK_MEDIA = "(min-width: 1200px)";
 const NO_TITLE = "Başlıksız sohbet";
 
 type Status = "idle" | "loading" | "ready" | "error";
-
-function readCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(HISTORY_COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeCollapsed(value: boolean) {
-  try {
-    if (value) window.localStorage.setItem(HISTORY_COLLAPSED_KEY, "1");
-    else window.localStorage.removeItem(HISTORY_COLLAPSED_KEY);
-  } catch {
-    // Gizli sekme ya da kapalı depolama: tercih yalnız bu açılışta geçerli.
-  }
-}
 
 /**
  * Sohbet açık mı (yan panel yalnız o zaman yerleşir). Sohbet ekranının mesaj listesi varsa açıktır; öğretmen v3'te
@@ -78,7 +59,8 @@ function isGroupList(value: unknown): value is ConversationGroup[] {
 export function TutorHistoryPanel({ activeConversationId }: { activeConversationId?: string | null }) {
   const [groups, setGroups] = useState<ConversationGroup[] | null>(null);
   const [status, setStatus] = useState<Status>("idle");
-  const [collapsed, setCollapsed] = useState(false);
+  // Panel her açılışta kapalı başlar (30 Kasım 2026, sadeleştirme); tercih saklanmaz.
+  const [collapsed, setCollapsed] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const toggleRef = useRef<HTMLButtonElement | null>(null);
@@ -112,10 +94,6 @@ export function TutorHistoryPanel({ activeConversationId }: { activeConversation
     }
   }, []);
 
-  useEffect(() => {
-    setCollapsed(readCollapsed());
-  }, []);
-
   // Yan panel yalnız görünür olunca (CSS: geniş ekran + açık sohbet) veriyi ister; gizliyken istek yok.
   useEffect(() => {
     const dock = dockRef.current;
@@ -142,7 +120,6 @@ export function TutorHistoryPanel({ activeConversationId }: { activeConversation
     if (dockable) {
       focusCollapse.current = true;
       setCollapsed(false);
-      writeCollapsed(false);
       if (status !== "loading") void load();
       return;
     }
@@ -162,7 +139,6 @@ export function TutorHistoryPanel({ activeConversationId }: { activeConversation
 
   function collapseDock() {
     setCollapsed(true);
-    writeCollapsed(true);
     // Daralt düğmesi kayboluyor: odak, paneli yeniden açan düğmeye geçer.
     requestAnimationFrame(() => reopenTarget()?.focus());
   }
