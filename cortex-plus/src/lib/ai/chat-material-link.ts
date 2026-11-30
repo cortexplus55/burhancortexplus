@@ -50,6 +50,11 @@ export type ChatMaterialMatch = {
   reason: "named" | "days" | "context" | "none";
   /** Mesaj öğrencinin kendi materyalinden söz ediyor ("yüklediğim not", "belgemden", "notumdan"). */
   materialCue: boolean;
+  /**
+   * Mesajın (ya da "bu konu" göndermesinde sohbetin) açıkça istediği konu öğrencinin hiçbir hazırlığına uymuyor
+   * (30 Kasım 2026, canlı test): seçili hazırlığa DÜŞÜLMEZ; araçlar bu konu için Çalışma Stüdyosu'nda açılır.
+   */
+  foreignTopic?: string | null;
 };
 
 const fold = (text: string) => text.toLocaleLowerCase("tr").normalize("NFC");
@@ -148,10 +153,24 @@ const MATERIAL_CUE_RE =
 export function matchChatMaterial(
   message: string,
   index: ChatMaterialIndex,
-  options: { contextPrepId?: string | null } = {},
+  options: {
+    contextPrepId?: string | null;
+    /** "Bu konudan …" göndermesinde sohbetin konusu (öğrencinin önceki mesajlarından, `conversationTopic`). */
+    conversationTopic?: string | null;
+  } = {},
 ): ChatMaterialMatch {
   const text = fold(message);
-  const messageWords = words(message);
+  // İstenen konu yalnız araç isteğinde aranır: "sınav için özet" gibi bir cümle belge bağlamını bozmasın.
+  const toolTurn = Boolean(detectChatIntent(message).tools?.length);
+  const asked = toolTurn
+    ? (requestedTopic(message) ?? (DEICTIC_TOPIC_RE.test(text) ? (options.conversationTopic ?? null) : null))
+    : null;
+  // Araç adları ad sayılmaz (30 Kasım 2026, canlı test): "doğru yanlış hazırla"daki "doğru" seçili hazırlığın "Doğru
+  // orantı" konusuyla eşleşip mitoz isteğini o hazırlığa bağlıyordu. Mesajda açıkça bir konu istendiyse yalnız o
+  // konunun sözcükleri eşlenir; konuya gönderme varsa ("bu konudan") sohbetin konusu da eklenir.
+  const stated = toolTurn ? requestedTopic(message) : null;
+  const toolFree = toolTurn ? withoutToolPhrases(message) : message;
+  const messageWords = stated ? words(stated) : asked ? [...words(toolFree), ...words(asked)] : words(toolFree);
   const materialCue = MATERIAL_CUE_RE.test(text);
 
   const weight = stemWeights([
@@ -204,16 +223,86 @@ export function matchChatMaterial(
 
   if (documents.length) return { preps: [], documents, reason: "named", materialCue };
 
+  // Açıkça istenen konu hiçbir hazırlığa uymuyorsa seçili hazırlığa düşülmez (o hazırlığın adı ve bağlantısı sızmasın).
+  if (asked) return { preps: [], documents: [], reason: "none", materialCue, foreignTopic: asked };
+
   const context = options.contextPrepId ? index.preps.find((prep) => prep.id === options.contextPrepId) : undefined;
   if (context) return { preps: [{ prep: context, topic: null }], documents: [], reason: "context", materialCue };
   return { preps: [], documents: [], reason: "none", materialCue };
+}
+
+/* ---------------- İstenen konu ---------------- */
+
+/** "Bu konudan / bu konuda / bu konu için": konuşmanın konusuna gönderme. */
+const DEICTIC_TOPIC_RE = /\b(?:bu|şu|aynı)\s+konu(?:dan|da|nun|ya|yu|\s+için|\s+hakkında)?\b/u;
+
+/**
+ * Konu sözcüğünün öncesi: "X konusunda / konusundan / konusu için / için / hakkında" + araç ya da üretim isteği.
+ * Modelsiz; ders ya da konu adı bilinmez (yalnız cümlenin biçimi). Yoksa null.
+ */
+const TOPIC_PHRASE_RE =
+  /(?:^|[.!?\n]\s*)(?:bana\s+)?([\p{L}\d][\p{L}\d\s'’\-]{1,60}?)\s+(?:konusunda|konusundan|konusuyla|konusu\s+için|konusuna|konusu\s+hakkında|hakkında|için)\s+/u;
+
+const TOPIC_NOISE = /^(?:bu|şu|o|aynı|bunun|şunun|bir|benim|ben|bana|beni|sen|lütfen|hadi|şimdi|tamam)$/u;
+/** Konu sayılmayan tek sözcükler: çalışma dilinin genel sözcükleri (ders ya da konu adı değil). */
+const NOT_A_TOPIC = /^(?:sınav|sınavım|yarın|bugün|ders|dersim|konu|test|ödev|çalışma|tekrar|ben|benim)$/u;
+
+function cleanTopic(raw: string): string | null {
+  const parts = raw
+    .replace(/[“”"'’]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  while (parts.length && TOPIC_NOISE.test(fold(parts[0]!))) parts.shift();
+  const topic = parts.join(" ").trim();
+  if (topic.length < 3 || /^\d+$/.test(topic)) return null;
+  if (parts.length === 1 && NOT_A_TOPIC.test(fold(topic))) return null;
+  // Sayı + araç sözcüğüyle başlayan ifade konu değil ("3 soru için").
+  if (/^\d+\s/.test(topic)) return null;
+  return topic;
+}
+
+/** Mesajın açıkça istediği konu ("Mitoz bölünme konusunda …", "Fotosentez için 5 soru …"); yoksa null. */
+export function requestedTopic(message: string): string | null {
+  const match = message.match(TOPIC_PHRASE_RE);
+  if (!match) return null;
+  const topic = cleanTopic(match[1] ?? "");
+  if (!topic) return null;
+  const folded = fold(topic);
+  if (DEICTIC_TOPIC_RE.test(folded) || /^(?:bu|şu|aynı)\b/u.test(folded)) return null;
+  return topic;
+}
+
+/** Sohbetin konusu: öğrencinin en yeni mesajından geriye, açıkça istenen ilk konu. Yoksa null. */
+export function conversationTopic(userMessages: readonly string[]): string | null {
+  for (let index = userMessages.length - 1; index >= 0; index -= 1) {
+    const topic = requestedTopic(userMessages[index] ?? "");
+    if (topic) return topic;
+  }
+  return null;
+}
+
+/** Düğme etiketinde konu: her sözcüğün baş harfi büyük (Türkçe). */
+export function topicTitle(topic: string): string {
+  return topic
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toLocaleUpperCase("tr") + word.slice(1))
+    .join(" ");
 }
 
 /* ---------------- Niyet ---------------- */
 
 export type ChatTool = "quiz" | "written" | "flashcards" | "true_false" | "podcast" | "oral" | "video" | "cram";
 
-export type ChatIntent = { summary: boolean; tool: ChatTool | null };
+/**
+ * `tool`: ilk istenen araç (eski çağıranlar için). `tools`: mesajda istenen BÜTÜN araçlar, cümledeki sırasıyla
+ * (30 Kasım 2026, canlı test: "3 kavram kartı ve 2 Doğru/Yanlış hazırla" yalnız Doğru/Yanlış'ı tanıyor, kartları
+ * düşürüyordu).
+ */
+export type ChatIntent = { summary: boolean; tool: ChatTool | null; tools?: ChatTool[] };
+
+/** Üretim fiili: "kart" gibi tek başına belirsiz sözcük ancak bir üretim isteğiyle araç sayılır. */
+const MAKE_RE = /hazırla|oluştur|üret|yap|ver|çıkar|başlat|çalış|istiyorum/u;
 
 const TOOL_PATTERNS: [ChatTool, RegExp][] = [
   ["cram", /sınav sabahı|son dakika kağıdı|son dakika kâğıdı/u],
@@ -222,23 +311,45 @@ const TOOL_PATTERNS: [ChatTool, RegExp][] = [
   ["podcast", /podcast/u],
   ["oral", /sözlü\s*(?:sınav|deneme|yap|sor|çalış)|beni\s+sözlü/u],
   ["video", /video|çizimli/u],
-  ["flashcards", /bilgi\s+kart|kart(?:lar)?(?:la|ı|ları)?\s+(?:çalış|tekrar|hazırla|oluştur|yap)|flash\s*card/u],
+  ["flashcards", /bilgi\s+kart|kavram\s+kart|ezber\s+kart|\d+\s*(?:tane\s+)?kart\b|kart(?:lar)?(?:la|ı|ları)?\s+(?:çalış|tekrar|hazırla|oluştur|yap)|flash\s*card/u],
   // "Beni test et" çipi sohbette tek soru ister (araç değil); araç isteği hazırla/oluştur ya da soru sayısıyla gelir.
-  ["quiz", /\d+\s*soruluk|test(?:i)?\s+(?:hazırla|oluştur|yap|başlat|çöz)|konu\s+testi|test\s+çözmek\s+istiyorum/u],
+  ["quiz", /\d+\s*soruluk|test(?:i)?\s+(?:hazırla|oluştur|yap|başlat|çöz)|konu\s+testi|mini\s+test|test\s+çözmek\s+istiyorum/u],
 ];
 
 const SUMMARY_RE = /özet|özetle|son\s+tekrar|toparla|sınav\s+öncesi\s+(?:tekrar|hatırlat)/u;
 
+/** Mesajdan araç adları çıkarılır (eşleştirme yalnız konu sözcükleriyle). */
+function withoutToolPhrases(message: string): string {
+  let text = fold(message);
+  for (const [, pattern] of TOOL_PATTERNS) {
+    text = text.replace(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`), " ");
+  }
+  return text;
+}
+
 export function detectChatIntent(message: string): ChatIntent {
   const text = fold(message);
-  const tool = TOOL_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
-  return { summary: SUMMARY_RE.test(text) && tool !== "cram", tool };
+  const found = TOOL_PATTERNS.map(([tool, pattern]) => ({ tool, at: text.search(pattern) }))
+    .filter((row) => row.at >= 0)
+    // Tek başına "kart" ancak bir üretim fiiliyle araç sayılır ("kredi kartım" araç değil).
+    .filter(
+      (row) =>
+        row.tool !== "flashcards" ||
+        MAKE_RE.test(text) ||
+        /bilgi\s+kart|kavram\s+kart|ezber\s+kart|flash|kart\p{L}*\s+(?:çalış|tekrar)/u.test(text),
+    )
+    .sort((a, b) => a.at - b.at)
+    .map((row) => row.tool);
+  const tools = [...new Set(found)];
+  const tool = tools[0] ?? null;
+  return { summary: SUMMARY_RE.test(text) && tool !== "cram", tool, tools };
 }
 
 /* ---------------- Düğmeler ---------------- */
 
 export type ChatAction = {
-  kind: ChatTool | "lesson";
+  /** Stüdyo araçları; 30 Kasım 2026'dan beri yanlışlar defteri, ilerleme raporu ve belgeden ders yolu kurulumu da. */
+  kind: ChatTool | "lesson" | "mistakes" | "progress" | "path";
   label: string;
   /** Hangi hazırlık / konu için (birden çok hazırlık eşleşince ayırt etmek için). */
   context: string;
@@ -246,6 +357,9 @@ export type ChatAction = {
 };
 
 const ACTION_LABEL: Record<ChatAction["kind"], string> = {
+  mistakes: "📕 Yanlışlar Defterini Aç",
+  progress: "📈 İlerleme Raporunu Gör",
+  path: "🧭 Bu Dosyadan Ders Yolu Oluştur",
   cram: "⚡ Sınav Sabahı Kağıdı'nı Aç",
   lesson: "📖 Konu Dersine Git",
   quiz: "🎯 Konu Testini Başlat",
@@ -308,23 +422,47 @@ function prepAction(
  * Cevabın altındaki düğmeler: özet isteğinde Sınav Sabahı Kağıdı + konu dersi + konu testi; araç isteğinde o aracı
  * açan düğme (her eşleşen hazırlık için ayrı). Hazırlık yoksa araç Çalışma Stüdyosu'nda açılır. En çok 6 düğme.
  */
+/** Başka konunun stüdyo düğmesi: "Mitoz Bölünme için Kavram Kartları Başlat". */
+const TOPIC_LAUNCH: Partial<Record<ChatTool, { icon: string; name: string }>> = {
+  quiz: { icon: "🎯", name: "Mini Test" },
+  flashcards: { icon: "🃏", name: "Kavram Kartları" },
+  true_false: { icon: "✅", name: "Doğru / Yanlış" },
+  podcast: { icon: "🎧", name: "Podcast" },
+  oral: { icon: "🎙️", name: "Sözlü Sınav" },
+  written: { icon: "📝", name: "Yazılı Deneme" },
+};
+
+function studioTopicAction(tool: ChatTool, topic: string | null): ChatAction | null {
+  const base = STUDIO_HREF[tool];
+  if (!base) return null;
+  if (!topic) return { kind: tool, label: ACTION_LABEL[tool], context: "Çalışma Stüdyosu", href: base };
+  const launch = TOPIC_LAUNCH[tool];
+  const title = topicTitle(topic);
+  return {
+    kind: tool,
+    label: launch ? `${launch.icon} ${title} için ${launch.name} Başlat` : ACTION_LABEL[tool],
+    context: `Çalışma Stüdyosu · ${title}`,
+    href: `${base}?topic=${encodeURIComponent(topic)}`,
+  };
+}
+
 export function buildChatActions(input: {
   intent: ChatIntent;
   match: ChatMaterialMatch;
   nodesByPrep: ReadonlyMap<string, readonly StudyNodeRef[]>;
 }): ChatAction[] {
-  const kinds: ChatAction["kind"][] = input.intent.tool
-    ? [input.intent.tool]
-    : input.intent.summary
-      ? ["cram", "lesson", "quiz"]
-      : [];
+  const tools = input.intent.tools?.length ? input.intent.tools : input.intent.tool ? [input.intent.tool] : [];
+  const kinds: ChatAction["kind"][] = tools.length ? tools : input.intent.summary ? ["cram", "lesson", "quiz"] : [];
   if (!kinds.length) return [];
   const actions: ChatAction[] = [];
   if (!input.match.preps.length) {
-    const tool = input.intent.tool;
-    const href = tool ? STUDIO_HREF[tool] : undefined;
-    if (tool && href) actions.push({ kind: tool, label: ACTION_LABEL[tool], context: "Çalışma Stüdyosu", href });
-    return actions;
+    // Hazırlık yok ya da istenen konu hiçbir hazırlığa uymuyor: her araç için ayrı Çalışma Stüdyosu düğmesi (konu
+    // adıyla); hiçbiri düşmez.
+    for (const tool of tools) {
+      const action = studioTopicAction(tool, input.match.foreignTopic ?? null);
+      if (action && !actions.some((item) => item.href === action.href)) actions.push(action);
+    }
+    return actions.slice(0, 6);
   }
   for (const match of input.match.preps) {
     const nodes = input.nodesByPrep.get(match.prep.id) ?? [];
@@ -342,10 +480,16 @@ export function actionMarker(action: ChatAction): string {
   return `[[arac:${action.kind}|${clean(action.label)}|${clean(action.context)}|${action.href}]]`;
 }
 
-const ACTION_KINDS = new Set<string>(["cram", "lesson", "quiz", "written", "flashcards", "true_false", "podcast", "oral", "video"]);
+const ACTION_KINDS = new Set<string>([
+  "cram", "lesson", "quiz", "written", "flashcards", "true_false", "podcast", "oral", "video", "mistakes", "progress", "path",
+]);
 const ACTION_RE = /\[\[arac:([a-z_]+)\|([^|\]]+)\|([^|\]]*)\|(\/[^\]\s]+)\]\]/g;
-/** Yalnız uygulama içi çalışma sayfaları (dış bağlantı ve başka yol kabul edilmez). */
-const SAFE_ACTION_HREF = /^\/(?:deneme-sinavlari\/[0-9a-f-]{36}\/|studio\/)[\w\-/?=&%.]*$/i;
+/**
+ * Yalnız uygulama içi çalışma sayfaları (dış bağlantı ve başka yol kabul edilmez): hazırlık adımları, stüdyolar,
+ * yanlışlar defteri, ilerleme raporu ve kurulum sihirbazı (belge kimliğiyle).
+ */
+const SAFE_ACTION_HREF =
+  /^\/(?:(?:deneme-sinavlari\/[0-9a-f-]{36}\/|studio\/)[\w\-/?=&%.]*|yanlislarim|ilerleme|deneme-sinavlari\/olustur(?:\?[\w\-=&%.]*)?)$/i;
 
 export function splitActionMarkers(content: string): { body: string; actions: ChatAction[] } {
   const actions: ChatAction[] = [];
@@ -402,12 +546,20 @@ const TOOL_NAME: Record<ChatTool, string> = {
   cram: "Sınav Sabahı Kağıdı",
 };
 
-export function studioToolLine(tool: ChatTool): string {
+export function studioToolLine(tool: ChatTool, options: { tools?: readonly ChatTool[]; foreignTopic?: string | null } = {}): string {
+  const tools = options.tools?.length ? options.tools : [tool];
+  const names = tools.map((item) => TOOL_NAME[item]);
+  const asked = names.length > 1 ? `${names.slice(0, -1).join(", ")} ve ${names.at(-1)}` : names[0];
+  const buttons = tools.length > 1 ? "her biri için ayrı bir düğme var" : "bu aracı doğrudan açan düğme var";
+  const foreign = options.foreignTopic
+    ? ` İstenen konu «${options.foreignTopic}»; bu konu öğrencinin seçili hazırlığının konusu değil. Seçili hazırlığın ` +
+      "adını ve konusunu ANMA; düğmeler bu konu için açılır."
+    : "";
   return (
-    `ÇALIŞMA ARACI — BU TUR (kesin): Öğrenci ${TOOL_NAME[tool]} istedi. Cevabın altında bu aracı doğrudan açan düğme var; ` +
+    `ÇALIŞMA ARACI — BU TUR (kesin): Öğrenci ${asked} istedi. Cevabın altında ${buttons}; ` +
     "araç kendi ekranında, tıklanabilir şıklarla ve puanlamayla çalışır. Sohbetin içine soru listesi, test, kart destesi " +
     "ya da metin YAZMA; 'cevaplarını 1-C, 2-A diye yaz' deme. İki-üç cümleyle aracın ne yapacağını söyle ve öğrenciyi " +
-    "düğmeye yönlendir."
+    `düğmeye yönlendir.${foreign}`
   );
 }
 
@@ -458,8 +610,9 @@ export function materialTurnLines(input: {
   if (input.match && input.linkLine && (input.hasEvidence || input.match.materialCue)) {
     lines.push(linkedMaterialLine(input.match, input.hasEvidence));
   }
-  if (input.intent.tool) lines.push(studioToolLine(input.intent.tool));
-  else if (input.intent.summary) lines.push(SUMMARY_TURN_LINE);
+  if (input.intent.tool) {
+    lines.push(studioToolLine(input.intent.tool, { tools: input.intent.tools, foreignTopic: input.match?.foreignTopic ?? null }));
+  } else if (input.intent.summary) lines.push(SUMMARY_TURN_LINE);
   if (input.tone.confused) lines.push(CONFUSED_TURN_LINE);
   if (input.tone.wantsWhy || input.tone.confused) lines.push(ANALOGY_TURN_LINE);
   lines.push(optionCountLine(input.optionCount));

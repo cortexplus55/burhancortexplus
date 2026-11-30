@@ -99,7 +99,8 @@ describe("niyet: özet ve sekiz çalışma aracı", () => {
     ["Çizimli video istiyorum", { summary: false, tool: "video" }],
     ["Sınav sabahı kağıdını aç", { summary: false, tool: "cram" }],
   ])("%s", (message, expected) => {
-    expect(detectChatIntent(message)).toEqual(expected);
+    // 30 Kasım 2026: niyet istenen bütün araçları da taşır (`tools`).
+    expect(detectChatIntent(message)).toMatchObject(expected);
   });
 
   it("'Beni test et' çipi sohbette tek soru ister: araç değil", () => {

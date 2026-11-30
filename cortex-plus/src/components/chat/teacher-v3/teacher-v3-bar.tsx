@@ -1,7 +1,7 @@
 "use client";
 
 import type { RefObject } from "react";
-import { ArrowLeft, History, SquarePen, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, SquarePen, Volume2, VolumeX } from "lucide-react";
 import { AUTO_SPEAK_LABEL } from "@/lib/teacher/auto-speak";
 
 /**
@@ -47,21 +47,22 @@ export function TeacherV3Bar({
             {voice.locked ? <span className="cx-v3-plus-dot" aria-hidden /> : null}
           </button>
         ) : null}
+        {/* Saat simgesi kalktı (30 Kasım 2026, sadeleştirme): geçmiş yazılı "Geçmiş" düğmesiyle açılır, panel kapalı başlar. */}
         <button
           ref={historyRef}
           type="button"
-          className="cx-v3-round"
+          className="cx-v3-new cx-v3-history"
           aria-label="Sohbet geçmişi"
           aria-haspopup="dialog"
           title="Sohbet geçmişi"
           data-tutor-history-opener=""
           onClick={onHistory}
         >
-          <History aria-hidden />
+          <span>Geçmiş</span>
         </button>
         <button type="button" className="cx-v3-new" onClick={onNewChat}>
           <SquarePen aria-hidden />
-          <span>Yeni sohbet</span>
+          <span>Yeni soru</span>
         </button>
       </div>
     </header>

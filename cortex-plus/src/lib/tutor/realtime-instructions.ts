@@ -1,5 +1,6 @@
 import { GENTLE_SUPPORT_RULE, ROBOTIC_PHRASE_BAN, WARM_OPENING_RULE, WARM_PRAISE_RULE } from "@/lib/teacher/tutor-pacing";
 import { BOARD_CARD_MAX, BOARD_TOOL_NAME, REALTIME_TRIAL_SECONDS } from "@/lib/tutor/realtime/config";
+import { dailyMoodPromptLine, type DailyMood } from "@/lib/companion/daily-mood";
 
 /*
   Canlı sesli öğretmenin talimatı (21 Kasım 2026). Yazışan öğretmenin kurallarından (`tutor-pacing.ts`, öğrenci bağlamı
@@ -88,6 +89,8 @@ export type VoiceInstructionInput = {
   trial: boolean;
   /** Öğrencinin hazırlığının konu başlıkları (yazıya döküm ipucuyla aynı liste); yoksa boş. */
   terms?: readonly string[];
+  /** Günün ruh hali (30 Kasım 2026, ana ekranın günlük baloncuğu); yoksa ya da normalse talimat değişmez. */
+  mood?: DailyMood | null;
 };
 
 /** Talimata giren terim sayısı (kısa tutulur; tam liste yazıya döküm ipucunda). */
@@ -144,6 +147,9 @@ export function buildRealtimeInstructions(input: VoiceInstructionInput): string 
     openingRule(input.name, input.prep, history.length > 0),
   ];
   if (input.trial) parts.push(trialRule());
+  // Günün ruh hali: sohbet ve ders içi eğitmenle aynı merkezi yönerge (sesli konuşmada da ton ve tempo değişir).
+  const moodLine = dailyMoodPromptLine(input.mood);
+  if (moodLine) parts.push(moodLine);
   if (input.calibration.trim()) parts.push(input.calibration.trim());
   if (input.prep) {
     const days =

@@ -49,7 +49,7 @@ for (const width of [360, 390, 1280] as const) {
       await expect(page.getByRole("button", { name: /Yanlışlar Defterime ekle/ })).toHaveCount(0);
       await expect(page.locator('[role="group"][aria-label="Devam önerileri"]')).toHaveCount(0);
 
-      await page.getByPlaceholder("Sor, konuş veya dosya gönder").fill("Bir sonraki adımı göster");
+      await page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...").fill("Bir sonraki adımı göster");
       await page.getByRole("button", { name: "Gönder" }).click();
       await expect.poll(() => bodies.length).toBe(1);
       expect(bodies[0]).toMatchObject({ message: "Bir sonraki adımı göster", tutorStyle: "tutor_steps" });
@@ -274,14 +274,15 @@ for (const width of [390, 1280] as const) {
     });
     await page.goto("/e2e/ana-ekran?durum=sohbet&ogretmen=v2");
     await expect(page.locator(".cx-v3-thread")).toBeVisible({ timeout: 30_000 });
-    // v3 kapsülünde "+" dosya seçiciyi doğrudan açar (yükleme paneli yok). Klavyeyle basılır: geliştirme sunucusunun
-    // sol alttaki göstergesi telefonda düğmenin üstüne biniyor (üretim derlemesinde yok).
+    // 30 Kasım 2026 (sadeleştirme): fotoğraf tek "+" menüsünden ("Fotoğraf çek" arka kamerayı açar). Klavyeyle basılır.
+    await page.getByRole("button", { name: "Ekle ve araçlar" }).focus();
+    await page.keyboard.press("Enter");
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Dosya ekle" }).focus();
+    await page.getByRole("menuitem", { name: /Fotoğraf çek/ }).focus();
     await page.keyboard.press("Enter");
     await (await chooser).setFiles({ name: "defter.png", mimeType: "image/png", buffer: PNG });
-    const group = page.getByRole("group", { name: "Fotoğrafla ne yapalım?" });
-    await expect(group.getByRole("button")).toHaveCount(2);
+    const group = page.getByRole("group", { name: "Dosyayla ne yapalım?" });
+    await expect(group.getByRole("button")).toHaveCount(3);
     for (const height of await heights(page, ".cx-v3-photo-intents .cx-v3-chip")) expect(height).toBeGreaterThanOrEqual(width <= 640 ? 44 : 40);
     expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
     await group.getByRole("button", { name: "Çözümümü kontrol et" }).click();

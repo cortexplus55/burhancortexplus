@@ -10,7 +10,9 @@
 export const QUICK_CHECK_MARK = "❓ Yoklama:";
 export const QUICK_CHECK_MIN_OPTIONS = 2;
 export const QUICK_CHECK_MAX_OPTIONS = 4;
-const LETTERS = ["A", "B", "C", "D"] as const;
+/** Ayrıştırıcı beş şıkkı da okur (yanlışlar defterinin soruları beş şıklı olabilir; 30 Kasım 2026). Kural 2-4 der. */
+export const QUICK_CHECK_PARSE_MAX = 5;
+const LETTERS = ["A", "B", "C", "D", "E"] as const;
 
 export const QUICK_CHECK_RULE =
   "MİNİ YOKLAMA (yalnız gerektiğinde): Bir kavramı anlattıktan sonra gerçekten oturup oturmadığını yoklaman gerekiyorsa " +
@@ -44,7 +46,7 @@ function quoteLine(line: string): string | null {
  * (ses kılavuzu soru cümlesindeki emojiyi siler, yoklama ayrı paragrafta değilse "❓" gidebilir).
  */
 const HEAD = /^(?:\*\*)?\s*(?:❓️?\s*)?(?:\*\*)?\s*Yoklama\s*:\s*(?:\*\*)?\s*(.+?)\s*(?:\*\*)?\s*$/u;
-const OPTION = /^(?:\*\*)?([A-D])\s*[)\.]\s*(?:\*\*)?\s*(.+?)\s*$/u;
+const OPTION = /^(?:\*\*)?([A-E])\s*[)\.]\s*(?:\*\*)?\s*(.+?)\s*$/u;
 
 /**
  * Metindeki mini yoklama: başlık satırı ve ardından 2-4 şık satırı (A'dan sırayla). Bulunamazsa ya da biçim
@@ -72,7 +74,7 @@ export function parseQuickCheck(text: string): QuickCheck | null {
       const body = option[2]!.replace(/\*\*/g, "").trim();
       if (!body) return null;
       options.push({ letter: option[1]!, text: body });
-      if (options.length > QUICK_CHECK_MAX_OPTIONS) return null;
+      if (options.length > QUICK_CHECK_PARSE_MAX) return null;
     }
     if (options.length < QUICK_CHECK_MIN_OPTIONS) return null;
     return {

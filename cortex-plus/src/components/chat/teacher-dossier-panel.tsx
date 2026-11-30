@@ -11,8 +11,26 @@ type Loaded = { lines: DossierLine[]; empty: boolean };
  * bildikleri"). Her satır kaynağına bağlı; kaydı oradan silmek bilgiyi siler (panel "Yenile" ile yeniden okur). Veri
  * açılınca okunur (sayfa açılışını bekletmez). Kayıt yoksa dürüst cümle. Bayrak kapalıyken çizilmez.
  */
-export function TeacherDossierPanel() {
-  const [open, setOpen] = useState(false);
+export function TeacherDossierPanel({
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
+}: {
+  /**
+   * Dışarıdan açılır (30 Kasım 2026, sadeleştirme): öğretmen v3 kapsülünde hap yok; "+" menüsündeki "Öğretmenin
+   * bildikleri" açar. Verilmezse bugünkü gibi kendi hapıyla.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+} = {}) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean | ((current: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(open) : next;
+    if (openProp === undefined) setOwnOpen(value);
+    onOpenChange?.(value);
+  };
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [data, setData] = useState<Loaded | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -61,18 +79,20 @@ export function TeacherDossierPanel() {
 
   return (
     <div className="cp-source-pill cp-dossier" ref={rootRef}>
-      <button
-        type="button"
-        className="cp-ctrl-pill"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label="Neye baktım: öğretmenin okuduğu kayıtlar"
-        onClick={() => setOpen((next) => !next)}
-      >
-        <span aria-hidden>🔎</span>
-        <span className="cp-ctrl-pill-label">Neye baktım</span>
-        <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
-      </button>
+      {hideTrigger ? null : (
+        <button
+          type="button"
+          className="cp-ctrl-pill"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label="Neye baktım: öğretmenin okuduğu kayıtlar"
+          onClick={() => setOpen((next) => !next)}
+        >
+          <span aria-hidden>🔎</span>
+          <span className="cp-ctrl-pill-label">Neye baktım</span>
+          <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
+        </button>
+      )}
       {open ? (
         <div className="cp-source-menu cp-dossier-panel" role="dialog" aria-label="Öğretmenin bildikleri" ref={menuRef}>
           <p className="cp-dossier-title">Öğretmenin bildikleri</p>

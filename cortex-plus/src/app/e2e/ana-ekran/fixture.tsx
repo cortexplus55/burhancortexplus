@@ -346,7 +346,10 @@ export function AnaEkranFixture({
   quota,
   growth = false,
   quickCheck = false,
+  moodBubble = false,
 }: {
+  /** `?ruh=1`: günlük ruh hali baloncuğu (bugün sorulmadı; 30 Kasım 2026). */
+  moodBubble?: boolean;
   /** `?ogretmen=v2`: öğretmen hissi bayrağı açık (öğretmen v3 ekranı). */
   teacherV2?: boolean;
   /** Öğretmen v3 karşılaması açık başlar (`&durum=karsilama`). */
@@ -421,6 +424,7 @@ export function AnaEkranFixture({
         initialTutorStyle="step_by_step"
         teacherV2={teacherV2}
         studentFirstName={teacherV2 ? "Öğrenci" : undefined}
+        dailyMoodAskedToday={teacherV2 && moodBubble ? false : undefined}
         feedbackEnabled={teacherV2}
         onLiveTalk={teacherV2 && liveTalk ? () => setTalking(true) : undefined}
         liveTalkSlot={teacherV2 && talking ? <FixtureLiveTalk onClose={() => setTalking(false)} /> : undefined}

@@ -25,7 +25,8 @@ import { loadTutorNotes, type TutorNote } from "@/lib/tutor/memory-notes";
   aynı anda; sonuç dosyanın süresiyle önbellekte. Bir kaynak düşerse o satır yoktur, bağlam yine kurulur.
 */
 
-export type TutorOpenMistake = { topicLabel: string | null; question: string; wrongCount: number };
+/** 30 Kasım 2026: öğrencinin o soruda verdiği yanlış cevap da (öğretmen yanılgıyı görsün; doğru cevap bağlama girmez). */
+export type TutorOpenMistake = { topicLabel: string | null; question: string; wrongCount: number; wrongAnswer?: string | null };
 
 export type TutorTopicState = {
   prepId: string;
@@ -223,7 +224,8 @@ export function composeTutorContext(input: { dossier: Dossier | null; extras: Tu
   if (signals.openMistakes.length) {
     const items = signals.openMistakes.map((row) => {
       const topic = clean(row.topicLabel);
-      return `«${clip(clean(row.question), 90)}»${topic ? ` (${clip(topic, 50)})` : ""}`;
+      const wrong = row.wrongAnswer ? clean(row.wrongAnswer) : "";
+      return `«${clip(clean(row.question), 90)}»${topic ? ` (${clip(topic, 50)})` : ""}${wrong ? ` · yanlış cevabı: ${clip(wrong, 40)}` : ""}`;
     });
     lines.push(`- Çözülmemiş son yanlışları: ${items.join("; ")}`);
   }
@@ -287,12 +289,12 @@ export async function readTutorContextExtras(service: SupabaseClient, userId: st
     settle(
       service
         .from("mistake_entries")
-        .select("topic_label, question_text, wrong_count")
+        .select("topic_label, question_text, wrong_count, first_wrong_answer")
         .eq("user_id", userId)
         .is("mastered_at", null)
         .order("created_at", { ascending: false })
         .limit(OPEN_MISTAKE_LIMIT) as unknown as PromiseLike<
-        Rows<{ topic_label: string | null; question_text: string | null; wrong_count: number | null }>
+        Rows<{ topic_label: string | null; question_text: string | null; wrong_count: number | null; first_wrong_answer?: string | null }>
       >,
       { data: [], error: null },
       "mistakes",
@@ -315,6 +317,7 @@ export async function readTutorContextExtras(service: SupabaseClient, userId: st
         topicLabel: row.topic_label ?? null,
         question: String(row.question_text ?? "").replace(/\s+/g, " ").trim(),
         wrongCount: Number(row.wrong_count ?? 1),
+        wrongAnswer: row.first_wrong_answer ?? null,
       }))
       .filter((row) => row.question),
     masteryRows: mastery.error ? [] : (mastery.data ?? []),

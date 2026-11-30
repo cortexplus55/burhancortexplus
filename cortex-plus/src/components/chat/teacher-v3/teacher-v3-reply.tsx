@@ -39,7 +39,7 @@ function SegmentedBody({ body }: { body: string }) {
 }
 
 /** Stüdyo düğmeleri (sunucunun işareti): sakin cam haplar; ekranın marka düğmesi yazma alanında kalır. */
-function V3StudioActions({ actions }: { actions: ChatAction[] }) {
+export function V3StudioActions({ actions }: { actions: ChatAction[] }) {
   if (!actions.length) return null;
   return (
     <nav className="cx-v3-tools" aria-label="Çalışma araçları">

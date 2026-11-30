@@ -35,6 +35,8 @@ Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scro
 window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
 
 const read = (file: string) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+/** Kapsülün sabit yazısı (30 Kasım 2026, sadeleştirme: ana ekranla aynı). */
+const V3_PH = "Sorunu yaz, fotoğraf veya PDF ekle...";
 const CONV = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 const mid = (n: number) => `0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c${String(n).padStart(2, "0")}`;
 
@@ -141,7 +143,7 @@ describe("bayrak kapalıyken bugünkü ekran", () => {
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 describe("aktif sohbet: çerçevesiz tuval", () => {
-  it("üstte yalnız geri, sesli yanıt, geçmiş ve Yeni sohbet; damgalar, seçiciler ve çipler yok", async () => {
+  it("üstte yalnız geri, sesli yanıt, yazılı Geçmiş ve Yeni soru; damgalar, seçiciler ve çipler yok", async () => {
     mockFetch();
     const { container } = renderPanel({ teacherV2: true, showSubjectPicker: true, hasDocuments: true, initialConversationId: CONV, initialMessages: THREAD, feedbackEnabled: true });
     const bar = container.querySelector(".cx-v3-bar")!;
@@ -149,7 +151,7 @@ describe("aktif sohbet: çerçevesiz tuval", () => {
       "Geri",
       "Yanıtları sesli oku",
       "Sohbet geçmişi",
-      "Yeni sohbet",
+      "Yeni soru",
     ]);
     const text = container.textContent ?? "";
     for (const stamp of ["Cortex öğretmen", "Belgeden", "Kaynaklar:", "[1]", "Genel bilgiden", "kaynak gösterilmez", "Biyoloji notu", "Benzer bir soru ver", "Sıra sende"]) {
@@ -167,15 +169,20 @@ describe("aktif sohbet: çerçevesiz tuval", () => {
   });
 
   // 26 Kasım 2026 (mağaza uyumluluğu, Google Play yapay zekâ içerik politikası): dört simgenin yanına "Bildir".
-  it("yanıtın altında beş simge: beğen, beğenme, sesli dinle, kopyala, bildir (yeniden üret yok)", () => {
+  // 30 Kasım 2026 (sadeleştirme): görünür yalnız "Sesli oku" ve "Kopyala"; beğen, beğenme ve Bildir "···" menüsünde.
+  it("yanıtın altında Sesli oku, Kopyala ve '···' (beğen, beğenme, Bildir menüde; yeniden üret yok)", () => {
     mockFetch();
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, feedbackEnabled: true });
     const acts = container.querySelector(".cx-v3-acts")!;
     expect(within(acts as HTMLElement).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Sesli oku",
+      "Kopyala",
+      "Daha fazla işlem",
+    ]);
+    fireEvent.click(within(acts as HTMLElement).getByRole("button", { name: "Daha fazla işlem" }));
+    expect(within(acts as HTMLElement).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Faydalı",
       "Faydalı değil",
-      "Sesli dinle",
-      "Kopyala",
       "Bildir",
     ]);
     expect(screen.queryByRole("button", { name: "Yeniden üret" })).toBeNull();
@@ -273,15 +280,15 @@ describe("karşılama", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Başla" }));
     });
-    const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
+    const box = screen.getByPlaceholderText(V3_PH);
     fireEvent.change(box, { target: { value: "Görsel örneklerle daha iyi anlıyorum" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
     });
     await waitFor(() => expect(screen.getByText("Anladım.")).toBeTruthy());
-    fireEvent.change(screen.getByPlaceholderText("Sor, konuş veya dosya gönder"), { target: { value: "Tamam, başlayalım" } });
+    fireEvent.change(screen.getByPlaceholderText(V3_PH), { target: { value: "Tamam, başlayalım" } });
     await act(async () => {
-      fireEvent.keyDown(screen.getByPlaceholderText("Sor, konuş veya dosya gönder"), { key: "Enter" });
+      fireEvent.keyDown(screen.getByPlaceholderText(V3_PH), { key: "Enter" });
     });
     const chats = calls.filter((call) => call.url.includes("/api/ai/chat"));
     expect(chats[0]!.body?.welcomeAnswer).toBe(true);
@@ -336,19 +343,22 @@ describe("karşılama", () => {
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 describe("yazma kapsülü", () => {
-  it("⋮ Daha fazla: yalnız altı komut (sesli okuma anahtarı üst çubukta); komut doğrudan gider, Esc kapatır ve odak hapa döner", async () => {
+  // 30 Kasım 2026 (sadeleştirme): "⋮ Daha fazla" kalktı; altı komut tek "+" menüsünün "Hızlı komutlar" sayfasında.
+  it("'+' → Hızlı komutlar: altı komut; komut doğrudan gider, Esc kapatır ve odak '+'ya döner", async () => {
     const calls = mockFetch({ "/api/ai/chat": () => chatReply("Peki, ilk soru geliyor.") });
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: true });
-    const trigger = screen.getByRole("button", { name: "Daha fazla" });
+    expect(screen.queryByRole("button", { name: "Daha fazla" })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Ekle ve araçlar" });
     fireEvent.click(trigger);
-    const menu = screen.getByRole("menu", { name: "Daha fazla" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Hızlı komutlar/ }));
+    const menu = screen.getByRole("menu", { name: "Ekle ve araçlar" });
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(MORE_COMMANDS.map((command) => `${command.label}▸`));
-    expect(within(menu).queryByRole("menuitemcheckbox")).toBeNull();
+    expect(items.slice(1).map((item) => item.textContent)).toEqual(MORE_COMMANDS.map((command) => command.label));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Hızlı komutlar/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole("menuitem", { name: /Konuyu ne kadar iyi anladığımı test et/ }));
     });
@@ -365,7 +375,7 @@ describe("yazma kapsülü", () => {
     expect(action.getAttribute("data-mode")).toBe("talk");
     fireEvent.click(action);
     expect(onLiveTalk).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByPlaceholderText("Sor, konuş veya dosya gönder"), { target: { value: "Neden?" } });
+    fireEvent.change(screen.getByPlaceholderText(V3_PH), { target: { value: "Neden?" } });
     const send = screen.getByRole("button", { name: "Gönder" });
     // Aynı düğme biçim değiştirir (pürüzsüz geçiş için tek öğe).
     expect(send).toBe(action);
@@ -382,7 +392,7 @@ describe("yazma kapsülü", () => {
       fireEvent.click(action);
     });
     expect(container.querySelector("section.cx-rv")).not.toBeNull();
-    expect(screen.queryByPlaceholderText("Sor, konuş veya dosya gönder")).toBeNull();
+    expect(screen.queryByPlaceholderText(V3_PH)).toBeNull();
   });
 
   it("ücretsiz hesapta Konuş görünür ama sesli ders açılmaz: Plus penceresi, mikrofon ve uç isteği yok (27 Kasım 2026)", async () => {
@@ -417,7 +427,7 @@ describe("yazma kapsülü", () => {
     expect(container.querySelector(".cx-v3-capsule")).toBeNull();
   });
 
-  it("kapsülün yazısı sabit: soruyla biten yanıttan sonra da 'Sor, konuş veya dosya gönder'", () => {
+  it("kapsülün yazısı sabit: soruyla biten yanıttan sonra da 'Sorunu yaz, fotoğraf veya PDF ekle...'", () => {
     mockFetch();
     renderPanel({
       teacherV2: true,
@@ -427,27 +437,34 @@ describe("yazma kapsülü", () => {
         { role: "assistant" as const, content: "Mol bir sayma birimidir. Sence 1 mol kaç tane tanecik içerir?", id: mid(2) },
       ],
     });
-    expect(screen.getByPlaceholderText("Sor, konuş veya dosya gönder")).toBeTruthy();
+    expect(screen.getByPlaceholderText(V3_PH)).toBeTruthy();
     expect(screen.queryByPlaceholderText("Cevabını yaz")).toBeNull();
   });
 
-  it("+ dosya seçicisini, kamera arka kamerayı açar; mikrofon dikte düğmesi", () => {
+  it("'+' menüsü: yükleme penceresi (fotoğraf, PDF, ders notu), arka kamera ve sesle yaz", () => {
     mockFetch();
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD });
     const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="file"]')];
     const clicks = inputs.map((input) => vi.spyOn(input, "click").mockImplementation(() => undefined));
-    fireEvent.click(screen.getByRole("button", { name: "Dosya ekle" }));
-    fireEvent.click(screen.getByRole("button", { name: "Fotoğraf çek" }));
-    expect(clicks[0]).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Ekle ve araçlar" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Fotoğraf, PDF veya ders notu yükle/ }));
+    expect(screen.getByRole("dialog", { name: "Fotoğraf, PDF veya ders notu yükle" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ekle ve araçlar" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Fotoğraf çek/ }));
     expect(clicks[1]).toHaveBeenCalledTimes(1);
     expect(inputs[1]!.getAttribute("capture")).toBe("environment");
-    expect(screen.getByRole("button", { name: "Mikrofon" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ekle ve araçlar" }));
+    expect(screen.getByRole("menuitem", { name: /Sesle yaz/ })).toBeTruthy();
+    // Kapsülde ayrı kamera, mikrofon ve "Daha fazla" simgesi yok.
+    expect(screen.queryByRole("button", { name: "Mikrofon" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fotoğraf çek" })).toBeNull();
   });
 });
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-describe("düşünme satırı ve N sn düşündü", () => {
+describe("düşünme satırı (N sn düşündü etiketi 30 Kasım 2026'da kalktı)", () => {
   it("bekleme: önce 'Bilgileri birleştiriyor', süre geçince 'Verileri analiz ediyor', ilk parçada 'Yanıtı yazıyor'", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     let pushChunk!: (text: string) => void;
@@ -463,7 +480,7 @@ describe("düşünme satırı ve N sn düşündü", () => {
       return new Response(stream, { status: 200, headers: { "X-Message-Id": mid(9) } });
     } });
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD });
-    const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
+    const box = screen.getByPlaceholderText(V3_PH);
     fireEvent.change(box, { target: { value: "Peki ya karanlıkta?" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
@@ -486,17 +503,18 @@ describe("düşünme satırı ve N sn düşündü", () => {
     await waitFor(() => expect(screen.getByRole("status", { name: THINKING_PHASES[2] })).toBeTruthy());
   });
 
-  it("yanıt bitince satır 'N sn düşündü' olur (N gerçek süre, en az 1); eski mesajda etiket yok", async () => {
+  it("yanıt bitince 'N sn düşündü' etiketi çizilmez (sadeleştirme)", async () => {
     mockFetch({ "/api/ai/chat": () => chatReply("Kuvvet çarpı yoldur.") });
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD });
     expect(container.querySelector(".cx-v3-thought")).toBeNull();
-    const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
+    const box = screen.getByPlaceholderText(V3_PH);
     fireEvent.change(box, { target: { value: "İş nedir?" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
     });
-    await waitFor(() => expect(container.querySelector(".cx-v3-thought")?.textContent).toBe("💡 1 sn düşündü"));
-    expect(container.querySelectorAll(".cx-v3-thought")).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText("Kuvvet çarpı yoldur.")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector(".cx-v3-thought")).toBeNull());
+    expect(container.textContent).not.toMatch(/sn düşündü/);
   });
 
   it("saf: aşama ve etiket", () => {
@@ -545,7 +563,7 @@ describe("ders sonu özeti", () => {
     mockFetch();
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: LESSON });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Yeni sohbet" }));
+      fireEvent.click(screen.getByRole("button", { name: /Yeni soru/ }));
     });
     const sheet = await screen.findByRole("dialog", { name: "Bugün öğrendiklerin" });
     await act(async () => {
@@ -652,7 +670,7 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     expect(screen.getByRole("button", { name: "Yanıtları sesli oku" }).getAttribute("aria-pressed")).toBe("true");
     // Açılmadan önceki yanıtlar okunmaz.
     expect(calls.some((call) => call.url.includes("/api/tutor/tts"))).toBe(false);
-    const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
+    const box = screen.getByPlaceholderText(V3_PH);
     fireEvent.change(box, { target: { value: "Özetle" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
@@ -664,9 +682,9 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     // Robot ses yok.
     expect(speak).not.toHaveBeenCalled();
     pause.mockClear();
-    fireEvent.change(screen.getByPlaceholderText("Sor, konuş veya dosya gönder"), { target: { value: "Devam" } });
+    fireEvent.change(screen.getByPlaceholderText(V3_PH), { target: { value: "Devam" } });
     await act(async () => {
-      fireEvent.keyDown(screen.getByPlaceholderText("Sor, konuş veya dosya gönder"), { key: "Enter" });
+      fireEvent.keyDown(screen.getByPlaceholderText(V3_PH), { key: "Enter" });
     });
     expect(pause).toHaveBeenCalled();
   });
@@ -675,14 +693,14 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     mockAudio();
     const calls = mockFetch({ "/api/tutor/tts": () => ttsReply() });
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: true });
-    const listen = screen.getByRole("button", { name: "Sesli dinle" });
+    const listen = screen.getByRole("button", { name: "Sesli oku" });
     await act(async () => {
       fireEvent.click(listen);
     });
     await waitFor(() => expect(screen.getByRole("button", { name: "Okumayı durdur" })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Okumayı durdur" }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Sesli dinle" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sesli oku" }));
     });
     expect(calls.filter((call) => call.url.includes("/api/tutor/tts"))).toHaveLength(1);
     cleanup();
@@ -690,7 +708,7 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     const free = mockFetch();
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: false });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Sesli dinle" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sesli oku" }));
     });
     expect(await screen.findByText(/Yanıtları sesli okuma Plus'ta/)).toBeTruthy();
     expect(free.some((call) => call.url.includes("/api/tutor/tts"))).toBe(false);
@@ -700,7 +718,7 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     const { speak } = mockSpeech();
     mockFetch({ "/api/ai/chat": () => chatReply("Kısa bir yanıt.") });
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: true });
-    const box = screen.getByPlaceholderText("Sor, konuş veya dosya gönder");
+    const box = screen.getByPlaceholderText(V3_PH);
     fireEvent.change(box, { target: { value: "Neden?" } });
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });

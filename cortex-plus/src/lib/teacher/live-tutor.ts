@@ -59,9 +59,19 @@ export const FORMULA_LATEX_RULE =
   "olabilir; formülün içine başka işaret koyma.";
 
 /** Tek hamle dilinin başlığı ve uzunluk satırı değişir; geri kalanı aynen; sonda formül ve takip soruları kuralları. */
+/**
+ * Odak kuralı (30 Kasım 2026, canlı stres testi): soru çözülürken yanıtın sonuna "Bugün vadesi gelen 5 dakikalık
+ * tekrarı da yapmanı öneririm" gibi bir satır ekleniyordu; öğrencinin dosyasındaki tekrar ve plan satırları her turda
+ * istemde durduğu için model onları yanıta iliştiriyordu. Öneri yalnız öğrenci ne çalışacağını sorduğunda.
+ */
+export const FOCUS_NO_SIDE_SUGGESTION_RULE =
+  "ODAK (kesin): Öğrenci bir soruyu çözerken ya da bir konuyu öğrenirken yanıtın sonuna tekrar, plan, 'bugün vadesi " +
+  "gelen tekrarı da yap' gibi başka bir etkinlik önerisi EKLEME. Öğrenci kayıtlarındaki tekrar ve plan satırlarını yalnız " +
+  "öğrenci ne çalışacağını sorduğunda ya da YÖNLENDİRİCİ satırı istediğinde kullan.";
+
 export const LIVE_TUTOR_MARKUP =
   ONE_MOVE_MARKUP.replace(ONE_MOVE_HEAD, LIVE_TUTOR_HEAD).replace(ONE_MOVE_LENGTH_RULE, LIVE_TUTOR_LENGTH_RULE + LIVE_TUTOR_IDENTITY) +
-  `\n${FORMULA_LATEX_RULE}\n${FOLLOW_UP_RULE}`;
+  `\n${FORMULA_LATEX_RULE}\n${FOCUS_NO_SIDE_SUGGESTION_RULE}\n${FOLLOW_UP_RULE}`;
 
 /* ---------------- Ad ve ilk temas ---------------- */
 

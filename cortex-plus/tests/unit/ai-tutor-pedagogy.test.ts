@@ -278,9 +278,11 @@ describe("mini yoklama", () => {
     expect(parseQuickCheck(settleOneMove(settleVoice(glued).text).text)?.question).toBe("subtopic-1 hangi durumda geçerlidir?");
   });
 
-  it("kurala uymayan blok düz metin kalır (tek şık, beş şık, sıra bozuk, başlıksız)", () => {
+  it("kurala uymayan blok düz metin kalır (tek şık, altı şık, sıra bozuk, başlıksız)", () => {
     expect(parseQuickCheck("> ❓ Yoklama: soru?\n> A) tek")).toBeNull();
-    expect(parseQuickCheck("> ❓ Yoklama: soru?\n> A) a\n> B) b\n> C) c\n> D) d\n> E) e")).toBeNull();
+    // 30 Kasım 2026: yanlışlar defterinin beş şıklı sorusu kart olarak okunur (A-E); altıncı şık okunmaz.
+    expect(parseQuickCheck("> ❓ Yoklama: soru?\n> A) a\n> B) b\n> C) c\n> D) d\n> E) e")?.options).toHaveLength(5);
+    expect(parseQuickCheck("> ❓ Yoklama: soru?\n> A) a\n> B) b\n> C) c\n> D) d\n> E) e\n> F) f")?.options.length ?? 0).not.toBe(6);
     expect(parseQuickCheck("> ❓ Yoklama: soru?\n> A) a\n> C) c")).toBeNull();
     expect(parseQuickCheck("> 💡 Benzetme: bir şey\n> A) a\n> B) b")).toBeNull();
     expect(parseQuickCheck("düz metin")).toBeNull();

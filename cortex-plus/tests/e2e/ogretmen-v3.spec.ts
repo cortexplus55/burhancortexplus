@@ -141,16 +141,16 @@ for (const size of [
         expect(hap.left).toBeGreaterThan(column.left + 20);
         expect(hap.height).toBeGreaterThanOrEqual(44);
       }
-      // Beğen, beğenme, sesli dinle, kopyala ve 26 Kasım 2026'dan beri Bildir (mağaza uyumluluğu).
+      // 30 Kasım 2026 (sadeleştirme): görünür Sesli oku ve Kopyala; beğen, beğenme ve Bildir "···" menüsünde.
       const acts = page.locator(".cx-v3-acts").getByRole("button");
-      await expect(acts).toHaveCount(5);
+      await expect(acts).toHaveCount(3);
       expect(await smallestTarget(page, ".cx-v3-acts")).toBeGreaterThanOrEqual(minTap);
       expect(await smallestTarget(page, ".cx-v3-bar")).toBeGreaterThanOrEqual(minTap);
-      expect(await smallestTarget(page, ".cx-v3-row")).toBeGreaterThanOrEqual(minTap);
+      expect(await smallestTarget(page, ".cx-v3-line")).toBeGreaterThanOrEqual(minTap);
       await page.screenshot({ path: `test-results/ogretmen-v3-takip-${size.width}.png` });
     });
 
-    test("Daha fazla: altı komut, sesli okuma anahtarı üst çubukta; ekranın içinde, Esc kapatır, komut gönderilir", { tag: ["@public"] }, async ({ page }) => {
+    test("'+' menüsü → Hızlı komutlar: altı komut; ekranın içinde, Esc kapatır, komut gönderilir", { tag: ["@public"] }, async ({ page }) => {
       await stubSideRequests(page);
       const sent: string[] = [];
       await page.route("**/api/ai/chat", async (route) => {
@@ -158,11 +158,14 @@ for (const size of [
         await route.fulfill({ status: 200, contentType: "text/plain; charset=utf-8", headers: { "X-Message-Id": "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c31" }, body: "Peki, ilk soru geliyor." });
       });
       await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=takip");
-      const trigger = page.getByRole("button", { name: "Daha fazla" });
+      await expect(page.getByRole("button", { name: "Daha fazla", exact: true })).toHaveCount(0);
+      const trigger = page.getByRole("button", { name: "Ekle ve araçlar" });
       await trigger.click();
-      const menu = page.getByRole("menu", { name: "Daha fazla" });
-      await expect(menu.getByRole("menuitem")).toHaveCount(6);
-      await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
+      const menu = page.getByRole("menu", { name: "Ekle ve araçlar" });
+      await expect(menu.getByRole("menuitemradio")).toHaveCount(2);
+      await menu.getByRole("menuitem", { name: /Hızlı komutlar/ }).click();
+      // Geri satırı + altı komut.
+      await expect(menu.getByRole("menuitem")).toHaveCount(7);
       // "Sesli yanıt" anahtarı üst çubukta, geçmiş düğmesinin yanında.
       await expect(page.locator(".cx-v3-bar").getByRole("button", { name: /Yanıtları sesli oku/ })).toBeVisible();
       const box = await rect(page, ".cx-v3-menu");
@@ -175,6 +178,7 @@ for (const size of [
       await expect(menu).toBeHidden();
       await expect(trigger).toBeFocused();
       await trigger.click();
+      await page.getByRole("menuitem", { name: /Hızlı komutlar/ }).click();
       await page.getByRole("menuitem", { name: /Eksik olduğum noktaları bul/ }).click();
       await expect.poll(() => sent.length).toBe(1);
       expect(sent[0]).toContain("Eksik olduğum noktaları bul");
@@ -207,10 +211,10 @@ for (const size of [
       await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=takip&konus=1");
       const talk = page.getByRole("button", { name: "Konuş" });
       await expect(talk).toBeVisible();
-      await page.getByPlaceholder("Sor, konuş veya dosya gönder").fill("Neden yeşil?");
+      await page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...").fill("Neden yeşil?");
       await expect(page.getByRole("button", { name: "Gönder" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Konuş" })).toHaveCount(0);
-      await page.getByPlaceholder("Sor, konuş veya dosya gönder").fill("");
+      await page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...").fill("");
       await page.getByRole("button", { name: "Konuş" }).click();
       await expect(page.getByTestId("fixture-live-talk")).toBeVisible();
       await expect(page.locator(".cx-v3-input")).toHaveCount(0);
@@ -218,7 +222,7 @@ for (const size of [
       await expect(page.locator(".cx-v3-input")).toBeVisible();
     });
 
-    test("düşünme satırı akış boyunca, bitince 'N sn düşündü'; yeni kelimeler yumuşak açılır", { tag: ["@public"] }, async ({ page }) => {
+    test("düşünme satırı akış boyunca; bitince 'N sn düşündü' yazmaz; yeni kelimeler yumuşak açılır", { tag: ["@public"] }, async ({ page }) => {
       await stubSideRequests(page);
       await page.route("**/api/ai/chat", async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 2400));
@@ -233,10 +237,10 @@ for (const size of [
       await page.getByRole("button", { name: "Klorofil neden yeşil görünür?", exact: true }).click();
       await expect(page.getByRole("status", { name: "Bilgileri birleştiriyor" })).toBeVisible();
       await expect(page.getByRole("status", { name: "Verileri analiz ediyor" })).toBeVisible({ timeout: 4000 });
-      await expect(page.locator(".cx-v3-thought").last()).toHaveText(/💡 \d+ sn düşündü/, { timeout: 15_000 });
-      const label = await page.locator(".cx-v3-thought").last().innerText();
-      expect(Number(/(\d+) sn/.exec(label)?.[1])).toBeGreaterThanOrEqual(2);
-      await expect(page.getByText(/kırmızı ve mavi ışığı soğurur/)).toBeVisible();
+      await expect(page.getByText(/kırmızı ve mavi ışığı soğurur/)).toBeVisible({ timeout: 15_000 });
+      // 30 Kasım 2026 (sadeleştirme): "N sn düşündü" etiketi yok.
+      await expect(page.locator(".cx-v3-thought")).toHaveCount(0, { timeout: 15_000 });
+      expect(await page.locator(".cx-v3").innerText()).not.toMatch(/sn düşündü/);
       // Ham işaret görünmez; yeni sorular sağa yaslı haplar.
       expect(await page.locator(".cx-v3").innerText()).not.toContain("[[");
       await expect(page.getByRole("group", { name: "Takip soruları" }).getByRole("button")).toHaveCount(2);
@@ -286,13 +290,13 @@ for (const theme of ["dark", "light"] as const) {
       ".cx-v3 mark.cp-key",
       ".cx-v3-hap",
       ".cx-v3-new",
-      ".cx-v3-more",
+      ".cx-v3-history",
       ".cx-v3-input",
     ];
     const contrast = await readContrast(page, selectors);
     expect(Object.keys(contrast)).toHaveLength(selectors.length);
     for (const [selector, ratio] of Object.entries(contrast)) expect(ratio, selector).toBeGreaterThanOrEqual(4.5);
-    await page.getByRole("button", { name: "Daha fazla" }).click();
+    await page.getByRole("button", { name: "Ekle ve araçlar" }).click();
     const menu = await readContrast(page, [".cx-v3-menu-item", ".cx-v3-plus"]);
     for (const [selector, ratio] of Object.entries(menu)) expect(ratio, selector).toBeGreaterThanOrEqual(4.5);
     await page.screenshot({ path: `test-results/ogretmen-v3-tema-${theme}.png` });

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { NativePushTokenField } from "@/components/native/native-push-token-field";
+import { DailyMoodPill } from "@/components/companion/daily-mood-pill";
 import { usePathname } from "next/navigation";
 import { forwardRef, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
@@ -182,6 +183,9 @@ export function ProfileCard({
           </span>
         </button>
       </div>
+
+      {/* Günlük ruh hali (30 Kasım 2026): baloncuk günde bir kez çıkar; gün içinde buradan değişir. */}
+      <DailyMoodPill />
 
       <div className="cx-pp-tiles">
         <Link href="/ilerleme" className="cx-pp-tile" onClick={onLeave}>

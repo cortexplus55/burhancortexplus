@@ -110,8 +110,9 @@ export function UploadModal({
     >
       <div className="cp-upload-panel" onClick={(e) => e.stopPropagation()}>
         <div className="cp-hub-head">
+          {/* 30 Kasım 2026 (Sor ekranı orkestrasyonu): pencere yalnız ödev resmi değil, PDF ve ders notu da alıyor. */}
           <h2 id="cp-upload-title" className="cp-hub-title">
-            Ödev resmini yükle
+            Fotoğraf, PDF veya ders notu yükle
           </h2>
           <button
             type="button"

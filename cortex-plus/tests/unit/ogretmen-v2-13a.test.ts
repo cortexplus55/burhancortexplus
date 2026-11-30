@@ -113,7 +113,9 @@ describe("ekran: en çok 3 çip", () => {
     // PR-1: koşul seçili anlatıma bakar (bayrak kapalıyken ya da hazırlık sohbetinde activeStyle = tutorStyle). Öğretmen
     // v3 (21 Kasım 2026): bayrak açıkken ana sohbette anlatım hep Adım Adım Öğret; yanıt çerçevesiz v3 ekranında çizilir.
     expect(panel).toContain('!(teacherV2 && activeStyle !== "direct_solve")');
-    expect(panel).toContain("const activeStyle: TeachStyle = v2Main ? TEACH_MODE_TUTOR : tutorStyle;");
+    // 30 Kasım 2026: anlatım tarzı "+" menüsünde (varsayılan Adım Adım Öğret, yalnız bu tarayıcıda; profile yazılmaz).
+    expect(panel).toContain("const activeStyle: TeachStyle = v2Main ? teachMode : tutorStyle;");
+    expect(panel).toContain("useState<TeachModeV2>(TEACH_MODE_TUTOR)");
     expect(read("src/components/chat/tutor-reply-view.tsx")).toContain("maxChips != null ? next.slice(0, maxChips) : next");
     expect(read("src/app/ogretmen/page.tsx")).toContain("teacherV2={teacherV2}");
   });
