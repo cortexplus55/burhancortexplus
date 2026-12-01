@@ -6,7 +6,7 @@
  * aynı iskeleti kullanır. İskeletlerdeki "…" yer tutucudur; örnek konu, formül ya da sayı yoktur (motor evrensel).
  */
 import { ARCHETYPE_LABEL, ACADEMIC_DOMAINS, CONCEPT_STRUCTURE_LABEL, DOMAIN_LABEL, VISUAL_ARCHETYPES, type AcademicDomain, type VisualArchetype } from "./archetype";
-import { PATHWAY_ROLE_LABEL, lawTreeNodes, lawTreeOf, type LawTreeNode, type ReelVisual, type VisualScene } from "./schema";
+import { pathwayRoleText, lawTreeNodes, lawTreeOf, type LawTreeNode, type ReelVisual, type VisualScene } from "./schema";
 
 /** Arketip başına: ne zaman, ne çizer, JSON iskeleti. */
 export const ARCHETYPE_SPEC: Record<VisualArchetype, { when: string; draws: string; json: string }> = {
@@ -14,10 +14,14 @@ export const ARCHETYPE_SPEC: Record<VisualArchetype, { when: string; draws: stri
     when: "Tıp, diş, eczacılık, biyoloji: mekanizma, yolak, fizyopatoloji, ilaç etkisi.",
     draws:
       "Hücre/doku/organ zemininde renk kodlu zincir: Tetikleyici → Reseptör → İkincil Haberci → Enzim/Hedef → Klinik Bulgu. " +
+      "role ekranda düğümün üstüne YAZILIR: trigger, receptor, messenger, target, finding yalnız adım biyolojik olarak " +
+      "gerçekten o rolse (sinyal yolağı, ilaç etkisi, fizyopatoloji zinciri); bir enzim reseptör, bir DNA/RNA bölgesi " +
+      "tetikleyici değildir. Sıralı bir süreç (sentez, döngü, evre, bölünme, sindirim …) anlatılıyorsa her adıma role " +
+      "\"step\" yaz; ekran onu \"1. Adım\", \"2. Adım\" diye çizer. Emin değilsen \"step\". " +
       "Bir adıma gelen ok aktivasyonsa effect \"activate\" (yeşil), inhibisyon/blokajsa \"inhibit\" (kırmızı [X]). " +
       "spotlight: sınavda en çok sorulan klinik nokta (TUS / Klinik Spotu rozeti).",
     json:
-      '{"archetype":"MEDICAL_BIOLOGY_PATHWAY","title":"…","layer":"cell|tissue|organ","steps":[{"role":"trigger|receptor|messenger|target|finding","label":"…","detail":"…","effect":"activate|inhibit"}],"spotlight":{"text":"…"}}',
+      '{"archetype":"MEDICAL_BIOLOGY_PATHWAY","title":"…","layer":"cell|tissue|organ","steps":[{"role":"trigger|receptor|messenger|target|finding|step","label":"…","detail":"…","effect":"activate|inhibit"}],"spotlight":{"text":"…"}}',
   },
   ENGINEERING_PHYSICS_MECHANICS: {
     when: "Fizik, mühendislik, kimya: kuvvet, alan, akış, devre, denge; kuvvet olmayan eğilim ve değişim yönleri de (setting trend).",
@@ -216,7 +220,7 @@ export function visualSceneText(scene: VisualScene): string {
   switch (scene.archetype) {
     case "MEDICAL_BIOLOGY_PATHWAY":
       return `${scene.title}: ${scene.steps
-        .map((step, index) => `${index > 0 ? (step.effect === "inhibit" ? "⊣ " : "→ ") : ""}${PATHWAY_ROLE_LABEL[step.role]}: ${step.label}${step.detail ? ` (${step.detail})` : ""}`)
+        .map((step, index) => `${index > 0 ? (step.effect === "inhibit" ? "⊣ " : "→ ") : ""}${pathwayRoleText(step.role, index)}: ${step.label}${step.detail ? ` (${step.detail})` : ""}`)
         .join(" ")} Klinik spot: ${scene.spotlight.text}`;
     case "ENGINEERING_PHYSICS_MECHANICS":
       return [

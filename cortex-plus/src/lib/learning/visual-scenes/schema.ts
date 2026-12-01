@@ -93,7 +93,13 @@ function looseArray<T extends z.ZodTypeAny>(item: T, min: number, max: number) {
 
 /* ───────── 1) Tıp / biyoloji mekanizma zinciri ───────── */
 
-export const PATHWAY_ROLES = ["trigger", "receptor", "messenger", "target", "finding"] as const;
+/**
+ * Rol etiketi ekranda düğümün üstüne yazılır. Sinyal yolağı rolleri (tetikleyici, reseptör, ikincil haberci, hedef,
+ * bulgu) yalnız adım gerçekten o rolse doğrudur; süreç adımları (bir sentez, bir döngü, bir evre) `step` alır ve
+ * "1. Adım" diye yazılır (1 Aralık 2026: bir enzim "Reseptör", bir DNA bölgesi "Tetikleyici" diye etiketlenmişti,
+ * denetçi videoyu haklı olarak düşürdü). Tanınmayan rol de `step` olur: yanlış bir biyolojik rol uydurulmaz.
+ */
+export const PATHWAY_ROLES = ["trigger", "receptor", "messenger", "target", "finding", "step"] as const;
 export type PathwayRole = (typeof PATHWAY_ROLES)[number];
 export const PATHWAY_ROLE_LABEL: Record<PathwayRole, string> = {
   trigger: "Tetikleyici",
@@ -101,7 +107,13 @@ export const PATHWAY_ROLE_LABEL: Record<PathwayRole, string> = {
   messenger: "İkincil Haberci",
   target: "Enzim / Hedef",
   finding: "Klinik Bulgu",
+  step: "Adım",
 };
+
+/** Düğümün ekrandaki rol yazısı: süreç adımı sırasıyla ("2. Adım"), öbürleri rolün adı. */
+export function pathwayRoleText(role: PathwayRole, index: number): string {
+  return role === "step" ? `${index + 1}. ${PATHWAY_ROLE_LABEL.step}` : PATHWAY_ROLE_LABEL[role];
+}
 
 export const medicalPathwaySchema = z.object({
   archetype: z.literal("MEDICAL_BIOLOGY_PATHWAY"),
@@ -110,7 +122,7 @@ export const medicalPathwaySchema = z.object({
   layer: z.enum(["cell", "tissue", "organ"]).catch("cell"),
   steps: looseArray(
     z.object({
-      role: z.enum(PATHWAY_ROLES).catch("target"),
+      role: z.enum(PATHWAY_ROLES).catch("step"),
       label: clampText(48),
       detail: optionalText(70),
       /** Bu adıma gelen ok: aktivasyon (yeşil) ya da inhibisyon / blokaj (kırmızı [X]). İlk adımda yok sayılır. */

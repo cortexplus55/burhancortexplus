@@ -13,7 +13,7 @@ import {
   type TextBox,
   type TextPlacer,
 } from "@/lib/learning/visual-scenes/layout";
-import { PATHWAY_ROLE_LABEL, type MedicalPathwayData } from "@/lib/learning/visual-scenes/schema";
+import { pathwayRoleText, type MedicalPathwayData } from "@/lib/learning/visual-scenes/schema";
 import { ArrowDefs, SceneBadge, SceneSvg, SceneText, delay, useSceneIds, type SceneCommonProps } from "./scene-kit";
 
 /**
@@ -38,6 +38,7 @@ export const MEDICAL_COLORS = {
     messenger: "#a78bfa",
     target: "#34d399",
     finding: "#fbbf24",
+    step: "#5eead4",
   },
 } as const;
 
@@ -95,7 +96,7 @@ function stepTexts(
     [1, 0],
   ];
   const build = (labelLines: number, detailLines: number) => {
-    const role = place(`step${index}-role`, PATHWAY_ROLE_LABEL[step.role].toLocaleUpperCase("tr"), x, y, {
+    const role = place(`step${index}-role`, pathwayRoleText(step.role, index).toLocaleUpperCase("tr"), x, y, {
       maxWidth,
       maxLines: 2,
       fontSize: 9.5,
