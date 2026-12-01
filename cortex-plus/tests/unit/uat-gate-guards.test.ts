@@ -164,7 +164,8 @@ describe("vercel.json fonksiyon bölgesi", () => {
 */
 describe("PDF önizleme worker yolu", () => {
   const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
-  const preview = read("src/components/documents/document-pdf-preview.tsx");
+  // 1 Aralık 2026'dan beri Belgelerim önizlemesi de ortak görüntüleyiciyi kullanır; pdf.js tek yerde.
+  const preview = read("src/components/parity/source-pdf-viewer.tsx");
   it("postinstall ve prebuild worker'ı kopyalar", () => {
     expect(pkg.scripts.postinstall).toContain("copy-pdf-worker");
     expect(pkg.scripts.prebuild).toContain("copy-pdf-worker");
