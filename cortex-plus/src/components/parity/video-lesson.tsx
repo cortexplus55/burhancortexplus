@@ -8,6 +8,13 @@ import { Expand, Loader2, Pause, Play, RotateCcw, RotateCw, Smartphone, X } from
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { postJsonWithRetry } from "@/lib/learning/generation-retry";
+import {
+  VIDEO_POLL_MS,
+  VIDEO_WAIT_COPY,
+  videoJobStages,
+  type VideoJobStageView,
+  type VideoJobView,
+} from "@/lib/learning/video-job-view";
 import { STARS_CHANGED_EVENT } from "@/components/parity/stars-dialog";
 import { DiagramCard } from "@/components/parity/diagram-card";
 // Çizimli videoda formül adımı içeriğin kendisi: KaTeX eşzamanlı kalır, biçimi de burada (6 Kasım 2026).
@@ -50,87 +57,178 @@ export function VideoLessonSetup({
 }) {
   const router = useRouter();
   const sketchEntry = initialMode === "sketch_reel";
-  const [step, setStep] = useState<"intro" | "style" | "topic" | "making">(
+  const [step, setStep] = useState<"intro" | "style" | "topic" | "making" | "failed">(
     sketchEntry && entitled && initialTopicId ? "making" : sketchEntry && entitled ? "topic" : "intro",
   );
   const [style, setStyle] = useState<VideoStyle>("cinematic");
-  const [sketchJob, setSketchJob] = useState(sketchEntry);
-  const [line, setLine] = useState(0);
-  const lines = sketchJob
-    ? ["Senaryo yazılıyor…", "Şema ve formül kuruluyor…", "Sesler birlikte üretiliyor…", "Video birleştiriliyor…"]
-    : ["Senaryo yazılıyor…", "Kaynakla karşılaştırılıyor…", "Sahneler çiziliyor…", "Seslendiriliyor…", "Video birleştiriliyor…"];
+  /** Takip edilen iş: konu ve tarz (durum sorusu bunlarla), sunucunun gerçek aşaması ve başlangıcı. */
+  const [job, setJob] = useState<{ topicId: string; chosen: VideoStyle | "sketch_reel"; stage: VideoJobStageView; startedAt: number } | null>(
+    sketchEntry && entitled && initialTopicId
+      ? { topicId: initialTopicId, chosen: "sketch_reel", stage: "queued", startedAt: Date.now() }
+      : null,
+  );
+  const [now, setNow] = useState(() => Date.now());
   const sketchStarted = useRef(false);
-
-  useEffect(() => {
-    if (step !== "making") return;
-    const id = window.setInterval(() => setLine((value) => Math.min(lines.length - 1, value + 1)), sketchJob ? 5000 : 9000);
-    return () => window.clearInterval(id);
-  }, [step, lines.length, sketchJob]);
+  const sketchJob = job?.chosen === "sketch_reel";
 
   useEffect(() => {
     if (!sketchEntry || !entitled || !initialTopicId || sketchStarted.current) return;
-    const lock = `cp-sketch:${prepId}:${initialTopicId}`;
-    const previous = Number(window.sessionStorage.getItem(lock) || 0);
-    if (Date.now() - previous < 15_000) return;
     sketchStarted.current = true;
-    window.sessionStorage.setItem(lock, String(Date.now()));
     void make(initialTopicId, "sketch_reel");
-    // Konu bağlantısı üretimi bir kez açar. Kısa kilit, katı modun ikinci kurulumunu keser.
+    // Konu bağlantısı üretimi bir kez açar; çalışan iş varsa yenisi başlamaz, ona bağlanılır (sunucu da korur).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sketchEntry, entitled, initialTopicId, prepId]);
 
+  const openVideo = useCallback(
+    (videoId: string) => router.replace(`/deneme-sinavlari/${prepId}/video?v=${videoId}`),
+    [router, prepId],
+  );
+
+  /** Sunucudaki iş: çalışıyor / bitti / düştü / yok. Salt okur. */
+  const readJob = useCallback(
+    async (topicId: string, chosen: VideoStyle | "sketch_reel"): Promise<VideoJobView | null | "error"> => {
+      const sketch = chosen === "sketch_reel";
+      const params = new URLSearchParams({ prepId, topicId, mode: sketch ? "sketch_reel" : "image", style: chosen });
+      try {
+        const res = await fetch(`/api/learning/exam-prep/video?${params.toString()}`, { cache: "no-store" });
+        if (!res.ok) return "error";
+        const body = (await res.json()) as { job?: VideoJobView | null };
+        return body.job ?? null;
+      } catch {
+        return "error";
+      }
+    },
+    [prepId],
+  );
+
+  // Kalıcı işi izle (1 Aralık 2026): sayfa açık kaldıkça birkaç saniyede bir sorar; bitince oynatıcı açılır.
+  useEffect(() => {
+    if (step !== "making" || !job) return;
+    let alive = true;
+    let misses = 0;
+    const tick = async () => {
+      const state = await readJob(job.topicId, job.chosen);
+      if (!alive) return;
+      if (state === "error") return;
+      if (state?.status === "done") {
+        openVideo(state.videoId);
+        return;
+      }
+      if (state?.status === "failed") {
+        setStep("failed");
+        return;
+      }
+      if (state?.status === "running") {
+        misses = 0;
+        setJob((prev) => (prev ? { ...prev, stage: state.stage, startedAt: state.startedAt || prev.startedAt } : prev));
+        return;
+      }
+      // İş kaydı yok: süresi doldu ya da işlev çöktü. Birkaç kez üst üste görülmezse hata ekranı ("Tekrar dene").
+      misses += 1;
+      if (misses >= 3) setStep("failed");
+    };
+    const timer = window.setInterval(() => void tick(), VIDEO_POLL_MS);
+    const clock = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.clearInterval(clock);
+    };
+  }, [step, job?.topicId, job?.chosen, readJob, openVideo]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function make(topicId: string, chosen: VideoStyle | "sketch_reel" = style) {
     const sketch = chosen === "sketch_reel";
-    setSketchJob(sketch);
+    setJob({ topicId, chosen, stage: "queued", startedAt: Date.now() });
     setStep("making");
-    setLine(0);
+    // Önce sor: çalışan ya da biten iş varsa yeniden başlatma (sayfadan çıkıp dönen öğrenci aynı işe bağlanır).
+    const existing = await readJob(topicId, chosen);
+    if (existing !== "error" && existing?.status === "done") {
+      openVideo(existing.videoId);
+      return;
+    }
+    if (existing !== "error" && existing?.status === "running") {
+      setJob({ topicId, chosen, stage: existing.stage, startedAt: existing.startedAt });
+      return;
+    }
     try {
-      // Üretim düşünce bir kez kendiliğinden, yeni istek kimliğiyle (19 Ekim 2026).
-      const { res, data: body } = await postJsonWithRetry<{ videoId?: string; error?: string; code?: string }>(
-        "/api/learning/exam-prep/video",
-        () => ({
-          prepId,
-          topicId,
-          style: chosen,
-          mode: sketch ? "sketch_reel" : "image",
-          clientRequestId: crypto.randomUUID(),
-        }),
-      );
+      const { res, data: body } = await postJsonWithRetry<{
+        videoId?: string;
+        error?: string;
+        code?: string;
+        pending?: boolean;
+        job?: VideoJobView;
+      }>("/api/learning/exam-prep/video", () => ({
+        prepId,
+        topicId,
+        style: chosen,
+        mode: sketch ? "sketch_reel" : "image",
+        clientRequestId: crypto.randomUUID(),
+        async: true,
+      }));
       // Koruma modu (Faz 13): günlük yapay zekâ bütçesi aşıldı; yeni video şimdilik üretilmiyor, hak düşmedi.
       if (res.status === 503 && body.code === "ai_budget_protection") {
-        if (sketch) window.sessionStorage.removeItem(`cp-sketch:${prepId}:${topicId}`);
         toast.error("Video üretimi şu an geçici olarak kapalı. Ders, test ve sohbet çalışıyor; biraz sonra yeniden dene. Hakkından düşülmedi.");
         setStep("topic");
         return;
       }
       if (res.status === 402) {
-        if (sketch) window.sessionStorage.removeItem(`cp-sketch:${prepId}:${topicId}`);
         toast.error(body.error === "insufficient_credits" ? "Bu ayki hakkın video için yetmiyor." : "Video ders Plus'ta.");
         setStep("intro");
         return;
       }
-      if (!res.ok || !body.videoId) throw new Error();
-      router.replace(`/deneme-sinavlari/${prepId}/video?v=${body.videoId}`);
+      if (res.ok && body.videoId) {
+        openVideo(body.videoId);
+        return;
+      }
+      if (res.status === 202 && body.job?.status === "running") {
+        setJob({ topicId, chosen, stage: body.job.stage, startedAt: body.job.startedAt });
+        return;
+      }
+      throw new Error();
     } catch {
-      if (sketch) window.sessionStorage.removeItem(`cp-sketch:${prepId}:${topicId}`);
-      toast.error("Video bu sefer gelmedi. İki kez denedik. Hakkın iade edildi, birkaç saniye sonra yeniden dene.");
-      setStep("topic");
+      setStep("failed");
     }
   }
 
-  if (step === "making") {
+  if (step === "making" && job) {
+    const stages = videoJobStages(sketchJob);
+    const active = Math.max(0, stages.findIndex((item) => item.stage === job.stage));
+    const elapsed = Math.max(0, Math.round((now - job.startedAt) / 1000));
     return (
       <section className="cp-video-setup cp-video-making" role="status" aria-live="polite">
         <Loader2 className="h-8 w-8 animate-spin" aria-hidden />
         <h1>Videon hazırlanıyor…</h1>
         <ul>
-          {lines.map((text, index) => (
-            <li key={text} className={cn(index < line && "is-done", index === line && "is-now")}>
-              {text}
+          {stages.map((item, index) => (
+            <li key={item.stage} className={cn(index < active && "is-done", index === active && "is-now")}>
+              {item.label}
             </li>
           ))}
         </ul>
-        <p>{sketchJob ? "Yaklaşık yarım dakika sürer." : "Bu işlem bir iki dakika sürebilir."}</p>
+        <p>
+          {sketchJob ? VIDEO_WAIT_COPY.sketchTime : VIDEO_WAIT_COPY.imageTime} · {elapsed} sn
+        </p>
+        <p className="cp-video-note">{VIDEO_WAIT_COPY.leaveOk}</p>
+      </section>
+    );
+  }
+
+  if (step === "failed") {
+    return (
+      <section className="cp-video-setup cp-video-making" role="alert">
+        <h1>{VIDEO_WAIT_COPY.failedTitle}</h1>
+        <p>{VIDEO_WAIT_COPY.failedBody}</p>
+        <div className="cp-video-actions">
+          {job ? (
+            <button type="button" className="cp-video-primary" onClick={() => void make(job.topicId, job.chosen)}>
+              <RotateCcw className="h-4 w-4" aria-hidden />
+              Tekrar dene
+            </button>
+          ) : null}
+          <button type="button" className="cp-video-secondary" onClick={() => setStep(topics.length ? "topic" : "intro")}>
+            Başka konu seç
+          </button>
+        </div>
       </section>
     );
   }

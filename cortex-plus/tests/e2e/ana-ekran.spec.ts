@@ -110,16 +110,16 @@ for (const size of SIZES) {
     await expect(page.getByRole("link", { name: "İlk testini çöz" })).toBeVisible();
   });
 
-  test(`Çalışma Stüdyosu ${size.width}×${size.height}: sekiz kart, taşma yok, kartlar tıklanır`, { tag: ["@public"] }, async ({ page }) => {
+  test(`Çalışma Stüdyosu ${size.width}×${size.height}: on kart, taşma yok, kartlar tıklanır`, { tag: ["@public"] }, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto("/e2e/studyo");
     await expect(page.getByRole("heading", { name: "Bugün nasıl çalışmak istersin?" })).toBeVisible();
     const tabName = size.width < 768 ? "Stüdyo" : "Çalışma Stüdyosu";
     await expect(page.getByRole("link", { name: tabName, exact: true }).first()).toBeAttached();
     const cards = page.locator(".sg-card");
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(10);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < 10; index += 1) {
       const card = cards.nth(index);
       await card.scrollIntoViewIfNeeded();
       const box = (await card.boundingBox())!;

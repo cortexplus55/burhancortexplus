@@ -95,13 +95,14 @@ describe("Çalışma Stüdyosu sekmesi", () => {
 
   it("sayfa stüdyolarla başlar; sekme, arama ve ders süzgeci kalktı", () => {
     const hub = read("src/components/parity/tools-hub.tsx");
-    expect(hub).toContain("<StudioGallery freeAccount={freeAccount} gated={gated} />");
+    expect(hub).toContain("<StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />");
     expect(hub.indexOf("<StudioGallery")).toBeLessThan(hub.indexOf("İnteraktif laboratuvarlar"));
     expect(hub).not.toContain("tools-tabs");
     expect(hub).not.toContain("tools-search");
   });
 
-  it("sekiz stüdyo, her biri kendi sayfasını açar; sayfalar depoda var", () => {
+  // 1 Aralık 2026: Sınav Radyosu ve 1 Dk Çizimli Video da Çalışma Stüdyosu kartı (envanter hazırlık "Araçlar"ıyla eşit).
+  it("on stüdyo, her biri kendi sayfasını açar; sayfalar depoda var", () => {
     render(<StudioGallery freeAccount={false} />);
     const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([
@@ -110,11 +111,13 @@ describe("Çalışma Stüdyosu sekmesi", () => {
       "/studio/flashcard",
       "/studio/dogru-yanlis",
       "/studio/podcast",
+      "/sinav-radyosu",
+      "/deneme-sinavlari",
       "/studio/sozlu",
       "/studio/yazili",
       "/studio/anlat",
     ]);
-    expect(screen.getAllByText("Başla")).toHaveLength(8);
+    expect(screen.getAllByText("Başla")).toHaveLength(10);
     for (const studio of STUDIOS) {
       const path = studio.href === "/soru-coz" ? "src/app/soru-coz/page.tsx" : `src/app${studio.href}/page.tsx`;
       expect(existsSync(path), studio.href).toBe(true);
@@ -131,12 +134,13 @@ describe("Çalışma Stüdyosu sekmesi", () => {
       "flashcard",
       "dogru-yanlis",
       "podcast",
+      "video",
       "sozlu",
       "yazili",
     ]);
-    expect(screen.getAllByText("Plus")).toHaveLength(6);
-    expect(screen.getAllByText("İncele")).toHaveLength(6);
-    expect(screen.getAllByText("Başla")).toHaveLength(2);
+    expect(screen.getAllByText("Plus")).toHaveLength(7);
+    expect(screen.getAllByText("İncele")).toHaveLength(7);
+    expect(screen.getAllByText("Başla")).toHaveLength(3);
     for (const studio of STUDIOS) {
       if (!studio.action) continue;
       expect(needsPlusOutsideFirstLesson(studio.action), studio.id).toBe(true);

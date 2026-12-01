@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileText, X } from "lucide-react";
-import { DocumentPdfPreview } from "@/components/documents/document-pdf-preview";
+import { SourcePdfViewer } from "@/components/parity/source-pdf-viewer";
 import type { SourceNoteTarget, SourcePreviewKind } from "@/lib/learning/source-preview";
 
 type Preview = {
@@ -30,6 +30,8 @@ export function SourcePageButton({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  /** PDF'te gezilen sayfa: başlık, sayaç ve çizim aynı sayıyı okur (30 Kasım 2026). */
+  const [pdfPage, setPdfPage] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -42,6 +44,7 @@ export function SourcePageButton({
 
   async function show() {
     setOpen(true);
+    setPdfPage(null);
     if (preview?.page === page && preview.fileName) return;
     setLoading(true);
     setError(null);
@@ -93,7 +96,7 @@ export function SourcePageButton({
           >
             <header>
               <h2 id="als-source-drawer-title">
-                {fileName} · Sayfa {page}
+                {fileName} · Sayfa {preview?.signedUrl ? (pdfPage ?? preview.page) : page}
               </h2>
               <button type="button" className="als-source-drawer-close" aria-label="Kapat" onClick={() => setOpen(false)}>
                 <X className="h-4 w-4" />
@@ -101,7 +104,9 @@ export function SourcePageButton({
             </header>
             {loading ? <p>Sayfa açılıyor…</p> : null}
             {error ? <p role="alert">{error}</p> : null}
-            {preview?.signedUrl ? <DocumentPdfPreview signedUrl={preview.signedUrl} initialPage={preview.page} /> : null}
+            {preview?.signedUrl ? (
+              <SourcePdfViewer signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
+            ) : null}
             {preview && !preview.signedUrl ? (
               <pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre>
             ) : null}
@@ -131,6 +136,12 @@ export function SourceNotesButton({
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [previews, setPreviews] = useState<Record<string, NotePreview | "error">>({});
+  /*
+    PDF'in içinde gezilen sayfa (30 Kasım 2026 canlı test): "Sonraki" sayacı "s.2 / 2" yapıyor, çizim 1. sayfada ve
+    başlık "s.1" kalıyordu. Sayfa artık burada tutulur; başlık, sayaç ve çizim aynı sayıyı okur. Sekme değişince
+    (başka belge ya da sayfa) sekmenin kendi sayfasına döner.
+  */
+  const [pdfPage, setPdfPage] = useState<number | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -191,6 +202,19 @@ export function SourceNotesButton({
     buttonRef.current?.focus();
   }
 
+  function selectTarget(next: number) {
+    setIndex(next);
+    setPdfPage(null);
+  }
+
+  // PDF açıksa gösterilen sayfa (gezildiyse o); başlık ve sekme vurgusu da bunu okur.
+  const pdfShown = preview && preview !== "error" && preview.kind === "pdf" && preview.signedUrl ? (pdfPage ?? preview.page) : null;
+  const heading = pdfShown != null ? `${target.fileName} · s.${pdfShown}` : target.label;
+  const pressedIndex =
+    pdfShown != null
+      ? targets.findIndex((item) => item.documentId === target.documentId && item.page === pdfShown)
+      : -1;
+
   const dialog = (
     <div className="als-source-drawer-back als-source-notes-back" role="presentation" onClick={close}>
       <div
@@ -202,7 +226,7 @@ export function SourceNotesButton({
         onClick={(event) => event.stopPropagation()}
       >
         <header>
-          <h2 id={titleId}>{target.label}</h2>
+          <h2 id={titleId}>{heading}</h2>
           <button ref={closeRef} type="button" className="als-source-drawer-close" aria-label="Kapat" onClick={close}>
             <X className="h-4 w-4" />
           </button>
@@ -214,8 +238,8 @@ export function SourceNotesButton({
                 key={`${item.documentId}:${item.page}`}
                 type="button"
                 className="als-source-notes-tab"
-                aria-pressed={itemIndex === index}
-                onClick={() => setIndex(itemIndex)}
+                aria-pressed={pressedIndex >= 0 ? itemIndex === pressedIndex : itemIndex === index}
+                onClick={() => selectTarget(itemIndex)}
               >
                 {item.label}
               </button>
@@ -231,7 +255,7 @@ export function SourceNotesButton({
             <img className="als-source-notes-image" src={preview.signedUrl} alt={`${target.label} (yüklediğin hâliyle)`} />
           ) : null}
           {preview && preview !== "error" && preview.kind === "pdf" && preview.signedUrl ? (
-            <DocumentPdfPreview signedUrl={preview.signedUrl} initialPage={preview.page} />
+            <SourcePdfViewer signedUrl={preview.signedUrl} page={pdfShown ?? preview.page} onPageChange={setPdfPage} />
           ) : null}
           {preview && preview !== "error" && preview.kind === "text" ? (
             <pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre>
@@ -249,7 +273,7 @@ export function SourceNotesButton({
         className="als-source-notes"
         aria-haspopup="dialog"
         onClick={() => {
-          setIndex(Math.max(0, Math.min(initialIndex, targets.length - 1)));
+          selectTarget(Math.max(0, Math.min(initialIndex, targets.length - 1)));
           setOpen(true);
         }}
       >
@@ -283,6 +307,7 @@ export function SourceFigureCard({
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [pdfPage, setPdfPage] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -329,7 +354,7 @@ export function SourceFigureCard({
       </figcaption>
       {preview?.signedUrl ? (
         <div className="als-source-figure-stage">
-          <DocumentPdfPreview signedUrl={preview.signedUrl} initialPage={preview.page} />
+          <SourcePdfViewer signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
         </div>
       ) : (
         (hintList ?? <p className="als-source-figure-wait">Şema yükleniyor…</p>)

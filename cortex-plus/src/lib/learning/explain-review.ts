@@ -47,8 +47,17 @@ export const VERDICT_HINT: Record<ExplainVerdict, string> = {
     "Cümleler doğru ama tanımların tekrarı gibi. Ezber, soru biraz değişince çöker — konuyu kendi kelimelerinle yeniden kurmayı dene.",
 };
 
-/** Anlatım için en az kelime. Altında değerlendirilecek bir şey yok. */
-export const MIN_WORDS = 15;
+/**
+ * Anlatım için en az kelime. Altında değerlendirilecek bir şey yok. Tek kaynak: ekran (sayaç, düğme, ipucu) ve uç
+ * (`isLongEnough`) bunu okur.
+ *
+ * 30 Kasım 2026 canlı test: eşik 15'ti; doğru ve kısa bir formül özeti ("P = F / A, basınç kuvvetin alana oranıdır")
+ * geri çevriliyordu. 6 kelime, bir formül ve bir cümleyi geçirir; iki-üç kelimelik boş cevabı yine durdurur.
+ */
+export const MIN_WORDS = 6;
+
+/** Ekrandaki ve uçtaki "kısa" uyarısı aynı sayıyı söyler. */
+export const EXPLAIN_TOO_SHORT_MESSAGE = `Anlatım çok kısa; en az ${MIN_WORDS} kelime yaz.`;
 
 export function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;

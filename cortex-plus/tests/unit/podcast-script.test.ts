@@ -154,11 +154,16 @@ describe("zaman çizelgesi", () => {
 });
 
 describe("speakerLiveBadge", () => {
-  it("Ada anlatır, Kerem sorar", () => {
+  // 30 Kasım 2026 canlı test: rol konuşmacının adından değil satırdan. "Kerem hep sorar" kuralı Kerem açıklarken de
+  // "Kerem soruyor" yazdırıyordu; soruyor ancak satır gerçekten soruyorsa.
+  it("rol satırdan: soru ya da dinleyiciye sorulan an soruyor, öbürü anlatıyor", () => {
     expect(speakerLiveBadge("ada")).toBe("🎙️ Ada anlatıyor");
     expect(speakerLiveBadge("ada", "ask")).toBe("🎙️ Ada soruyor");
-    expect(speakerLiveBadge("kerem")).toBe("🎙️ Kerem soruyor");
+    expect(speakerLiveBadge("kerem")).toBe("🎙️ Kerem anlatıyor");
+    expect(speakerLiveBadge("kerem", undefined, "Basınç, birim yüzeye düşen dik kuvvettir.")).toBe("🎙️ Kerem anlatıyor");
+    expect(speakerLiveBadge("kerem", undefined, "Peki yüzey küçülünce ne olur?")).toBe("🎙️ Kerem soruyor");
     expect(speakerLiveBadge("kerem", "reveal")).toBe("🎙️ Kerem anlatıyor");
+    expect(speakerLiveBadge("ada", undefined, "Sence neden böyle?”")).toBe("🎙️ Ada soruyor");
   });
 });
 

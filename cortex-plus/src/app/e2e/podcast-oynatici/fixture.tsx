@@ -1,0 +1,53 @@
+"use client";
+
+import { ParitySorShell } from "@/components/parity/sor-shell";
+import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
+import { RadioStations } from "@/components/parity/radio-stations";
+import { fixtureAccount } from "../ana-ekran/fixture";
+
+/* Yer tutucu içerik (konu-bağımsız): satırlar uzun ki döküm ekrandan taşsın ve alt çubuğun arkasına kaysın. */
+const CHAPTERS = [1, 2, 3].map((chapter) => ({
+  title: `Bölüm ${chapter}`,
+  lines: Array.from({ length: 6 }, (_, index) => ({
+    speaker: index % 2 ? "ada" : "kerem",
+    text:
+      index % 3 === 1
+        ? `Peki ${chapter}. bölümün ${index + 1}. noktası neden önemli?`
+        : `${chapter}. bölümün ${index + 1}. satırı: bu cümle dökümün yeterince uzun olması için birkaç yan cümle taşıyor ve satır sarar.`,
+  })),
+}));
+
+const STATIONS = [
+  {
+    prepId: "33333333-3333-4333-8333-333333333333",
+    title: "Örnek hazırlık",
+    items: [
+      { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", title: "Birinci konu · Diyalog", topicLabel: "Birinci konu" },
+      { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", title: "İkinci konu · Özet", topicLabel: "İkinci konu" },
+    ],
+  },
+  {
+    prepId: "44444444-4444-4444-8444-444444444444",
+    title: "İkinci hazırlık, uzun bir başlıkla birlikte",
+    items: [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", title: "Üçüncü konu", topicLabel: "Üçüncü konu" }],
+  },
+];
+
+/** Yalnız test fikstürü (E2E_FIXTURE=1). */
+export function PodcastOynaticiFixture({ screen }: { screen: string }) {
+  if (screen === "radyo" || screen === "radyo-bos") {
+    return (
+      <ParitySorShell userInitial="Ö" streak={2} account={fixtureAccount(false)}>
+        <div className="cp-page">
+          <h1>Sınav Radyosu</h1>
+          <RadioStations stations={screen === "radyo-bos" ? [] : STATIONS} />
+        </div>
+      </ParitySorShell>
+    );
+  }
+  return (
+    <ParitySorShell userInitial="Ö" streak={2} account={fixtureAccount(false)} chrome="session">
+      <ExamPodcastPlayer title="Örnek podcast" chapters={CHAPTERS} onFinish={() => undefined} onClose={() => undefined} />
+    </ParitySorShell>
+  );
+}

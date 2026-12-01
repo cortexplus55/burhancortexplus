@@ -77,6 +77,30 @@ export const STUDIOS: readonly Studio[] = [
     accent: "#ff5d8f",
     action: "PODCAST_GENERATE",
   },
+  /*
+    1 Aralık 2026 (canlı stres testi): Sınav Radyosu ve 1 Dk Çizimli Video yalnız hazırlığın içindeki "Araçlar"
+    penceresindeydi; Çalışma Stüdyosu'nda görünmüyordu. İki envanter eşitlendi. Video hazırlığın bir konusundan
+    üretilir: kartın bağlantısı sayfada son çalışılan hazırlığa çevrilir (`studioHrefs`), hazırlık yoksa hazırlıklara.
+  */
+  {
+    id: "radyo",
+    title: "Sınav Radyosu",
+    blurb: "Hazırlıklarında hazırlanmış podcast'leri konu sırasıyla art arda dinle; yeni hak harcamaz.",
+    facts: ["Konu sırasıyla", "0 kredi"],
+    href: "/sinav-radyosu",
+    icon: "podcast",
+    accent: "#ef6fb0",
+  },
+  {
+    id: "video",
+    title: "1 Dk Çizimli Video",
+    blurb: "Konunu bir dakikalık çizimli videoyla tekrar et: şema, formül ve sesli anlatım.",
+    facts: ["Hazırlığının konusundan", "Sayfadan çıksan da hazırlanır"],
+    href: "/deneme-sinavlari",
+    icon: "video",
+    accent: "#7d8cff",
+    action: "SKETCH_VIDEO_GENERATE",
+  },
   {
     id: "sozlu",
     title: "Sözlü Sınav",

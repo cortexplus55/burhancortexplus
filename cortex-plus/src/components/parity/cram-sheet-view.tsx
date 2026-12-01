@@ -39,11 +39,28 @@ const FILTERS: { id: CramFilter; label: string }[] = [
   { id: "mistakes", label: "Yanıldığım Noktalar" },
 ];
 
-const EMPTY_FILTER: Record<Exclude<CramFilter, "all">, string> = {
-  formulas: "Bu hazırlığın derslerinde henüz formül yok.",
-  traps: "Henüz sınav tuzağı ya da hoca uyarısı yok.",
-  mistakes: "Henüz yanıldığın bir nokta yok. Test çözdükçe burada toplanır.",
-};
+/** Her süzgecin madde sayısı (çipteki sayı). */
+export function cramFilterCounts(sheet: CramSheet): Record<CramFilter, number> {
+  const formulas = sheet.formulas ?? [];
+  const teacherRules = sheet.teacherRules ?? [];
+  return {
+    all: sheet.itemCount + sheet.weakSpots.length + teacherRules.length,
+    formulas: formulas.length,
+    traps:
+      teacherRules.length +
+      sheet.sections.reduce((sum, section) => sum + section.items.filter((item) => CRAM_TRAP_KINDS.has(item.kind)).length, 0),
+    mistakes: sheet.weakSpots.length,
+  };
+}
+
+/**
+ * Görünen süzgeçler (30 Kasım 2026 canlı test: "Formüller 0" ve "Yanıldığım Noktalar 0" çipleri basılabiliyor, basılınca
+ * boş bir kâğıt açıyordu). Sayısı 0 olan süzgeç çizilmez; "Tümü" hep kalır. Yalnız "Tümü" kalırsa çip satırı hiç
+ * çizilmez.
+ */
+export function visibleCramFilters(counts: Record<CramFilter, number>): { id: CramFilter; label: string }[] {
+  return FILTERS.filter((item) => item.id === "all" || counts[item.id] > 0);
+}
 
 /**
  * Sınav sabahı kâğıdının gövdesi (Paket J denetimi: sayfadan ayrıldı ki uçtan uca test veritabanısız fikstürle aynı
@@ -52,7 +69,7 @@ const EMPTY_FILTER: Record<Exclude<CramFilter, "all">, string> = {
  * 15 Kasım 2026 (ürün sahibi): üstte süzgeç çipleri (Tümü · Formüller · Sınav Tuzakları · Yanıldığım Noktalar), başta
  * formül özeti ve hoca uyarıları, "Koyu görünüm" ile "A4 kâğıt önizlemesi" arasında geçiş, yazdır düğmesinin yanında
  * WhatsApp ve bağlantı kopyalama, kâğıdın altında imza ve QR. Yazdırırken süzgeç ne olursa olsun kâğıdın tamamı basılır
- * (`cram-sheet.css`, `@media print`).
+ * (`cram-sheet.css`, `@media print`). 30 Kasım 2026'dan beri sayısı 0 olan süzgeç çipi çizilmez (`visibleCramFilters`).
  */
 export function CramSheetView({
   sheet,
@@ -74,10 +91,15 @@ export function CramSheetView({
   share?: CramShare | null;
 }) {
   const Title = preview ? "h3" : "h1";
-  const [filter, setFilter] = useState<CramFilter>("all");
+  const [chosenFilter, setFilter] = useState<CramFilter>("all");
   const [view, setView] = useState<CramView>("dark");
   const formulas = sheet.formulas ?? [];
   const teacherRules = sheet.teacherRules ?? [];
+  const counts = cramFilterCounts(sheet);
+  const filters = visibleCramFilters(counts);
+  const showFilterRow = filters.length > 1;
+  // Seçili süzgeç artık görünmüyorsa (kâğıt değişti, sayısı 0'a indi) kâğıdın tamamı gösterilir.
+  const filter: CramFilter = filters.some((item) => item.id === chosenFilter) ? chosenFilter : "all";
 
   // Yazdırırken kâğıdın tamamı basılır: süzgeç baskı penceresi açılmadan "Tümü"ne döner.
   useEffect(() => {
@@ -102,19 +124,9 @@ export function CramSheetView({
       .filter((section) => section.items.length > 0);
   }, [filter, sheet.sections, sheet.formulas]);
   const coverageLine = cramCoverageLine(sheet.coverage);
-
-  const counts: Record<CramFilter, number> = {
-    all: sheet.itemCount + sheet.weakSpots.length + teacherRules.length,
-    formulas: formulas.length,
-    traps:
-      teacherRules.length +
-      sheet.sections.reduce((sum, section) => sum + section.items.filter((item) => CRAM_TRAP_KINDS.has(item.kind)).length, 0),
-    mistakes: sheet.weakSpots.length,
-  };
   const showFormulas = (filter === "all" || filter === "formulas") && formulas.length > 0;
   const showRules = (filter === "all" || filter === "traps") && teacherRules.length > 0;
   const showSpots = (filter === "all" || filter === "mistakes") && sheet.weakSpots.length > 0;
-  const filterEmpty = filter !== "all" && counts[filter] === 0;
 
   async function copyLink() {
     if (!share) return;
@@ -181,20 +193,22 @@ export function CramSheetView({
         <>
           {preview ? null : (
             <div className="cp-cram-toolbar">
-              <div className="cp-cram-filters" role="group" aria-label="Kâğıdı süz">
-                {FILTERS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="cp-cram-chip"
-                    aria-pressed={filter === item.id}
-                    onClick={() => setFilter(item.id)}
-                  >
-                    {item.label}
-                    <span className="cp-cram-chip-count">{counts[item.id]}</span>
-                  </button>
-                ))}
-              </div>
+              {showFilterRow ? (
+                <div className="cp-cram-filters" role="group" aria-label="Kâğıdı süz">
+                  {filters.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="cp-cram-chip"
+                      aria-pressed={filter === item.id}
+                      onClick={() => setFilter(item.id)}
+                    >
+                      {item.label}
+                      <span className="cp-cram-chip-count">{counts[item.id]}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="cp-cram-views" role="group" aria-label="Görünüm">
                 <button type="button" className="cp-cram-view" aria-pressed={view === "dark"} onClick={() => setView("dark")}>
                   <Moon className="h-4 w-4" aria-hidden />
@@ -249,12 +263,6 @@ export function CramSheetView({
                   ))}
                 </ul>
               </section>
-            ) : null}
-
-            {filterEmpty ? (
-              <p className="cp-cram-filter-empty" role="status">
-                {EMPTY_FILTER[filter as Exclude<CramFilter, "all">]}
-              </p>
             ) : null}
 
             <div className="cp-cram-body">

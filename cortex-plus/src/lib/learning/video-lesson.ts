@@ -452,12 +452,29 @@ export function sketchVerifySystem(mode: TeacherLessonMode): string {
     "A) Kaynakta dayanağı olmayan ya da kaynakla çelişen olgu, sayı, tanım, kural.\n" +
     "B) Bozuk Türkçe.\n" +
     "C) Boş cümle ya da kaynağa atıf.\n" +
-    "D) formula ya da sahne verisi (visual) kaynağın dışında sayı, tarih, kesir veya kural taşıyor.\n" +
+    "D) formula ya da sahne verisi (visual) kaynağın dışında sayı, tarih, kesir veya kural taşıyor. Okun yönü ve boyu " +
+    "gibi çizim bilgisi sayı iddiası değildir; sorun sayma.\n" +
     "E) Sahne sırası hook, main_diagram, comparison, exam_trap, memory_nail değil ya da bir sahnenin çizim verisi eksik.\n" +
     "A, B ve D'deki yanlış bilgi 'high'; C ve E 'low'.\n" +
     (mode === "topic" ? "Belgesiz konuda emin olunmayan güncel eşiği high say.\n" : "") +
     'JSON döndür: {"issues":[{"scene":0,"severity":"high","problem":"…","fix":"…"}]}. Sorun yoksa boş dizi.'
   );
+}
+
+/**
+ * Denetçinin gördüğü senaryo (1 Aralık 2026, canlı test). Sahne verisindeki çizim ölçüleri (`magnitude`: okun boyu ve
+ * kalınlığı, 1-5, kodda sıkıştırılır; `pedagogicalLevel`: yazı yoğunluğu) olgu değildir. Denetçi `"magnitude": 3`ü
+ * "kaynakta olmayan sayı" diye high işaretliyor, video düzeltmeden sonra da düşüyordu (kuvvet vektörlü her fizik
+ * konusu). Bu alanlar denetime gitmez; yazar ve çizim aynen kullanır.
+ */
+const DRAWING_ONLY_KEYS = new Set(["magnitude", "pedagogicalLevel"]);
+
+export function sketchScriptForReview(script: SketchScript): string {
+  return JSON.stringify(script, (key, value) => (DRAWING_ONLY_KEYS.has(key) ? undefined : value));
+}
+
+export function sketchVerifyUserPrompt(script: SketchScript, input: VideoInput): string {
+  return `${videoUserPrompt(input)}\n\nSENARYO (JSON):\n${sketchScriptForReview(script)}`;
 }
 
 export function sketchFixUserPrompt(script: SketchScript, problems: string[], input: VideoInput): string {

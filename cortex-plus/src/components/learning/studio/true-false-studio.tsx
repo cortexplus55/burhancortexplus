@@ -7,11 +7,11 @@ import {
   postStudio,
   StudioEntry,
   StudioFrame,
-  StudioLoading,
   StudioPaywall,
   StudioProgress,
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
+import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import { playPlusTone } from "@/lib/learning/studio-sound";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
@@ -63,6 +63,7 @@ export function TrueFalseStudio({
   const [missed, setMissed] = useState<Item[]>([]);
   const [paywall, setPaywall] = useState(false);
   const isPlus = Boolean(useStudentShellAccount()?.isPremium);
+  const wait = useStudioWait();
 
   const item = items[index];
 
@@ -71,26 +72,33 @@ export function TrueFalseStudio({
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
+    setTopic(topic);
     setPhase("loading");
+    const run = wait.begin();
     const result = await postStudio<{
       items?: Item[];
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>("/api/learning/true-false/generate", {
-      topic,
-      count,
-      ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
-    });
+    }>(
+      "/api/learning/true-false/generate",
+      {
+        topic,
+        count,
+        ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
+      },
+      { signal: run.signal },
+    );
+    if (!wait.isCurrent(run)) return;
     if ("paywall" in result) {
+      wait.finish();
       setPaywall(true);
       setPhase("entry");
       return;
     }
     if (!result.ok || !result.data.items?.length) {
-      toast.error(result.ok ? "Yeniden dene." : result.error);
-      setPhase("entry");
+      wait.fail(studioFailureMessage(result.ok ? null : result.error));
       return;
     }
-    setTopic(topic);
+    wait.finish();
     setNotice(sourceNotice(result.data.source));
     // Süre bütçesi dolduysa set eksik gelebilir (10 Kasım 2026): öğrenci beklemek yerine hazır olanla başlar.
     if (result.data.items.length < count) {
@@ -156,7 +164,18 @@ export function TrueFalseStudio({
       ) : null}
 
       {phase === "loading" ? (
-        <StudioLoading title="Önermeler hazırlanıyor" lead={`${count} önerme yazılıyor; hazır olunca kendiliğinden açılır.`} />
+        <StudioWaiting
+          title="Önermeler hazırlanıyor"
+          lead={`${count} önerme yazılıyor; hazır olunca kendiliğinden açılır.`}
+          topic={topic}
+          documentMode={Boolean(sourceDocument)}
+          state={wait.state}
+          onRetry={() => void start(topic)}
+          onBack={() => {
+            wait.cancel();
+            setPhase("entry");
+          }}
+        />
       ) : null}
 
       {(phase === "play" || phase === "reveal") && item ? (

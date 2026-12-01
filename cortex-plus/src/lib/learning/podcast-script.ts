@@ -22,12 +22,23 @@ export const SPEAKER_LABEL: Record<SpeakerId, string> = {
   kerem: "KEREM",
 };
 
-/** Oynatıcı rozeti: o an kim konuşuyor, anlatıyor mu soruyor mu. */
-export function speakerLiveBadge(speaker: SpeakerId, beat?: PodcastBeat): string {
-  if (speaker === "kerem") {
-    return beat === "reveal" ? "🎙️ Kerem anlatıyor" : "🎙️ Kerem soruyor";
-  }
-  return beat === "ask" ? "🎙️ Ada soruyor" : "🎙️ Ada anlatıyor";
+/** Satır gerçekten bir soru mu: sonu soru işaretiyle biter (kapanan tırnak, ayraç ve üç nokta sayılmaz). */
+const ENDS_WITH_QUESTION = /\?[\s"'”’»)\]…!.]*$/u;
+
+/**
+ * Satırın rolü veriden: soruyor ancak satır gerçekten soruyorsa (dinleyiciye sorulan "Dur ve düşün" anı, `beat: "ask"`,
+ * ya da cümle soru işaretiyle biter); öbür her satır anlatıyor. 30 Kasım 2026 canlı test: rol konuşmacının adından
+ * çıkarılıyordu ("Kerem hep sorar"), Kerem bir şeyi açıklarken rozet "Kerem soruyor" diyordu.
+ */
+export function speakerRole(line: { beat?: PodcastBeat; text?: string }): "asks" | "explains" {
+  if (line.beat === "ask") return "asks";
+  return ENDS_WITH_QUESTION.test((line.text ?? "").trim()) ? "asks" : "explains";
+}
+
+/** Oynatıcı rozeti: o an kim konuşuyor, anlatıyor mu soruyor mu (rol `speakerRole`'dan; ad yalnız etiket). */
+export function speakerLiveBadge(speaker: SpeakerId, beat?: PodcastBeat, text?: string): string {
+  const name = speaker === "kerem" ? "Kerem" : "Ada";
+  return speakerRole({ beat, text }) === "asks" ? `🎙️ ${name} soruyor` : `🎙️ ${name} anlatıyor`;
 }
 
 export type PodcastBeat = "ask" | "reveal";

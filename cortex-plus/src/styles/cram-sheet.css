@@ -364,15 +364,6 @@
   color: var(--c-success);
 }
 
-.cp-cram-filter-empty {
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  border-radius: var(--r-lg);
-  background: var(--c-surface-1);
-  color: var(--c-text-muted);
-  font: var(--t-body-14);
-}
-
 /* İmza (Faz 7, 20 Kasım 2026): solda marka mührü ve not, sağda QR'ın çağrısı ve kodu. Dar ekranda alt alta. */
 .cp-cram-sign {
   display: flex;
@@ -468,7 +459,7 @@
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32);
 }
 
-.cp-cram-sheet[data-view="paper"] .cp-cram-page :is(.cp-cram-section, .cp-cram-formulas, .cp-cram-rules, .cp-cram-focus, .cp-cram-filter-empty) {
+.cp-cram-sheet[data-view="paper"] .cp-cram-page :is(.cp-cram-section, .cp-cram-formulas, .cp-cram-rules, .cp-cram-focus) {
   border: 0;
   border-bottom: 1px solid #ddd;
   border-radius: 0;

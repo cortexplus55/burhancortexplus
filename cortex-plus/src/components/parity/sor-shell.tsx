@@ -4,7 +4,7 @@ import { syncLearningPrefsOnce } from "@/lib/client/learning-prefs-store";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import { HOME_START_EVENT } from "@/lib/ui/home-events";
 import { cn } from "@/lib/utils";
 import { readStreakFromStorage } from "@/components/parity/gamification";
@@ -65,6 +65,8 @@ const LIBRARY_LINKS = [
   { href: "/dokumanlar", label: "Belgelerim", icon: FileText },
   // 19 Ekim 2026: testlerdeki yanlışlar ve günlük 10 soruluk tur; önceden yalnız Araçlar'dan ulaşılıyordu.
   { href: "/yanlislarim", label: "Yanlışlarım", icon: NotebookPen },
+  // 30 Kasım 2026: hazırlıklarının sesi hazır podcast'leri sırayla, 0 kredi (önce yalnız hazırlığın "Araçlar"ındaydı).
+  { href: "/sinav-radyosu", label: "Sınav Radyosu", icon: Radio },
   { href: "/siniflar", label: "Çalışma grupları", icon: Users },
   { href: "/sohbetler", label: "Geçmiş konuşmalar", icon: History },
 ] as const;

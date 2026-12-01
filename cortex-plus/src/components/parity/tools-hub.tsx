@@ -58,11 +58,14 @@ export function ToolsHub({
   deck,
   gated = false,
   cram = null,
+  studioHrefs = {},
 }: {
   deck?: { dueCount: number; total: number };
   gated?: boolean;
   /** Son hazırlığın sınav sabahı kâğıdı (15 Kasım 2026); hazırlık yoksa kart yok. */
   cram?: { href: string; prepTitle: string; locked: boolean } | null;
+  /** Hazırlığa bağlı stüdyo bağlantıları (çizimli video son çalışılan hazırlığın video sayfasına; 1 Aralık 2026). */
+  studioHrefs?: Partial<Record<string, string>>;
 }) {
   const shellAccount = useStudentShellAccount();
   const freeAccount = shellAccount ? shellAccount.showsUpgradeChrome : false;
@@ -112,13 +115,17 @@ export function ToolsHub({
           </span>
           <span className="tools-deck-text">
             <strong>⚡ Sınav Sabahı Kağıdı</strong>
-            <span>{cram.prepTitle} · formüller, tuzaklar ve yanıldığın noktalar tek sayfada</span>
+            {/* 1 Aralık 2026 (canlı test): kâğıdın hangi hazırlığa ait olduğu net değildi. */}
+            <span className="tools-cram-prep">
+              Hazırlık: <b>{cram.prepTitle}</b> · son çalıştığın
+            </span>
+            <span>Formüller, tuzaklar ve yanıldığın noktalar tek sayfada</span>
           </span>
           <span className="tools-deck-go">{cram.locked ? "Plus" : "Aç"}</span>
         </Link>
       ) : null}
 
-      <StudioGallery freeAccount={freeAccount} gated={gated} />
+      <StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />
 
       <section className="tools-section">
         <h2>

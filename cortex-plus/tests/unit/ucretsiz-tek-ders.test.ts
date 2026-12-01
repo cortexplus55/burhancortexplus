@@ -441,8 +441,9 @@ describe("metinler: tek kaynak, haftalık ders ve geri sayım yok, Plus kapısı
     const { STUDIOS, studioNeedsPlus } = await import("@/lib/parity/studios");
     const { needsPlusOutsideFirstLesson, defaultFreeMeter } = await import("@/lib/billing/free-meters");
     const plus = STUDIOS.filter((studio) => studioNeedsPlus(studio, true)).map((studio) => studio.id);
-    expect(plus).toEqual(["quiz", "flashcard", "dogru-yanlis", "podcast", "sozlu", "yazili"]);
-    expect(STUDIOS.filter((studio) => !studioNeedsPlus(studio, true)).map((studio) => studio.id)).toEqual(["soru-coz", "anlat"]);
+    // 1 Aralık 2026: 1 Dk Çizimli Video da Plus işi; Sınav Radyosu kayıtlı podcastleri çalar (0 kredi, açık).
+    expect(plus).toEqual(["quiz", "flashcard", "dogru-yanlis", "podcast", "video", "sozlu", "yazili"]);
+    expect(STUDIOS.filter((studio) => !studioNeedsPlus(studio, true)).map((studio) => studio.id)).toEqual(["soru-coz", "radyo", "anlat"]);
     // Rozet, stüdyonun uçta ayırdığı kodla aynı kuraldan.
     expect(read("src/app/api/learning/quiz/generate/route.ts")).toContain('"QUIZ_GENERATE"');
     expect(read("src/app/api/learning/flashcards/generate/route.ts")).toContain('actionCode: "FLASHCARD_GENERATE"');

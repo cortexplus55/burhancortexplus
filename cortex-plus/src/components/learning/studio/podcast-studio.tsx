@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Pause, Play, RotateCcw, RotateCw } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import {
   postStudio,
@@ -13,6 +13,7 @@ import {
 } from "@/components/learning/studio/studio-shared";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { PodcastKaraokeLine } from "@/components/parity/podcast-karaoke";
+import { PodcastSeekButton, PodcastSpeedButton, SinavRadyosuLink } from "@/components/parity/podcast-transport";
 import {
   SPEAKER_LABEL,
   SPEAKERS,
@@ -498,6 +499,11 @@ export function PodcastStudio({
     if (audioRef.current) applySpeed(audioRef.current);
   }
 
+  /** Hız düğmesi (ortak tasarım): dokununca sıradaki hız, 2×'ten sonra 1×. */
+  function cycleSpeed() {
+    changeSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!);
+  }
+
   function stop() {
     tokenRef.current += 1;
     waitingRef.current = null;
@@ -524,10 +530,12 @@ export function PodcastStudio({
             title="Podcast"
             belowHero={
               // 8 Kasım 2026: tam genişlik şerit yerine başlığın altında küçük bir düğme (ürün sahibinin onayı).
-              <p className="ls-pod-sample-row">
+              // 30 Kasım 2026: yanında Sınav Radyosu (hazırlıklarındaki hazır podcast'ler sırayla, 0 kredi).
+              <p className="ls-pod-sample-row ls-pod-sample-row--radio">
                 <a href="/ornek" className="ls-pod-lock-link ls-pod-sample">
                   <span aria-hidden>🎧</span> Örnek bölümü dinle
                 </a>
+                <SinavRadyosuLink />
               </p>
             }
             placeholder={sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Hücre bölünmesi"}
@@ -623,20 +631,13 @@ export function PodcastStudio({
               </button>
               {activeFlat ? (
                 <p className={cn("ls-pod-who", `is-${liveSpeaker}`)} aria-live="polite">
-                  {speakerLiveBadge(liveSpeaker, activeFlat.beat)}
+                  {speakerLiveBadge(liveSpeaker, activeFlat.beat, activeFlat.text)}
                 </p>
               ) : null}
 
+              {/* 15 sn düğmeleri ve hız hazırlık oynatıcısı ve Sınav Radyosu ile ortak (30 Kasım 2026). */}
               <div className="ls-pod-transport">
-                <button
-                  type="button"
-                  className="ls-ghost ls-pod-skip"
-                  onClick={() => seek(-15)}
-                  aria-label="15 saniye geri"
-                >
-                  <RotateCcw className="h-4 w-4" aria-hidden />
-                  15
-                </button>
+                <PodcastSeekButton direction="back" onClick={() => seek(-15)} aria-label="15 saniye geri" />
                 <div
                   className="ls-pod-progress"
                   role="progressbar"
@@ -648,15 +649,8 @@ export function PodcastStudio({
                 >
                   <span style={{ width: `${progressPct}%` }} />
                 </div>
-                <button
-                  type="button"
-                  className="ls-ghost ls-pod-skip"
-                  onClick={() => seek(15)}
-                  aria-label="15 saniye ileri"
-                >
-                  <RotateCw className="h-4 w-4" aria-hidden />
-                  15
-                </button>
+                <PodcastSeekButton direction="forward" onClick={() => seek(15)} aria-label="15 saniye ileri" />
+                <PodcastSpeedButton speed={speed} onClick={cycleSpeed} />
               </div>
               <p className="ls-credit ls-pod-clock">
                 {formatClock(elapsedMs)} / {audioLoading ? "~" : ""}
@@ -667,20 +661,6 @@ export function PodcastStudio({
                   Dinlemeye başlayabilirsin; sesin geri kalanı hazırlanıyor.
                 </p>
               ) : null}
-
-              <div className="ls-pod-speeds" role="group" aria-label="Oynatma hızı">
-                {SPEEDS.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={cn("ls-chip", s === speed && "is-on")}
-                    aria-pressed={s === speed}
-                    onClick={() => changeSpeed(s)}
-                  >
-                    {s}x
-                  </button>
-                ))}
-              </div>
 
               <div className={cn("ls-wave", playing && "is-on")} aria-hidden>
                 {Array.from({ length: 8 }, (_, i) => (
@@ -750,6 +730,9 @@ export function PodcastStudio({
               </button>
             ))}
           </div>
+          <p className="ls-pod-sample-row ls-pod-sample-row--radio">
+            <SinavRadyosuLink />
+          </p>
         </div>
       ) : null}
 

@@ -1,0 +1,133 @@
+/*
+ * Stüdyo üretim beklemesi (1 Aralık 2026): aşamalar, 45 sn uyarısı, hata ve "Zihin Isıtma". Renkler stüdyonun
+ * (`--ls-*`) ve uygulamanın (`--cx-*`) belirteçlerinden; iki temada okunur.
+ */
+.ls-wait {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 1.25rem 2rem;
+  text-align: center;
+}
+
+.ls-wait-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: min(22rem, 100%);
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.ls-wait-stage {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--ls-muted, var(--cx-text-secondary));
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.ls-wait-stage.is-active {
+  color: var(--ls-text, var(--cx-text-primary));
+  font-weight: 600;
+}
+
+.ls-wait-stage.is-done {
+  color: var(--ls-text, var(--cx-text-primary));
+}
+
+.ls-wait-dot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--cx-bg-2);
+  color: var(--ls-accent, var(--cx-text-brand));
+}
+
+.ls-wait-stage.is-done .ls-wait-dot {
+  background: var(--ls-accent, var(--cx-brand));
+  color: var(--cx-text-inverted, #090a0f);
+}
+
+.ls-wait-stage.is-active .ls-wait-dot svg {
+  animation: ls-spin 0.9s linear infinite;
+}
+
+.ls-wait-slow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: min(28rem, 100%);
+  padding: 0.9rem 1rem;
+  border-radius: 1rem;
+  background: var(--cx-warning-weak, var(--cx-bg-2));
+  color: var(--ls-text, var(--cx-text-primary));
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.ls-wait-slow p {
+  margin: 0;
+}
+
+.ls-wait-slow-title {
+  font-weight: 600;
+}
+
+.ls-wait-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.ls-wait-actions .ls-cta {
+  gap: 0.45rem;
+}
+
+.ls-wait-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding-inline: 1.1rem;
+  border: 1px solid var(--cx-border-2, rgba(255, 255, 255, 0.16));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ls-text, var(--cx-text-primary));
+  font: 600 0.9375rem / 1 var(--cx-font-sans, inherit);
+  cursor: pointer;
+}
+
+.ls-wait-back:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+.ls-wait-warmup {
+  width: min(34rem, 100%);
+  margin-top: 0.5rem;
+  text-align: left;
+}
+
+.ls-wait--failed {
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ls-wait-stage.is-active .ls-wait-dot svg {
+    animation: none;
+  }
+}

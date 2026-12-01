@@ -15,7 +15,16 @@ import "@/styles/studio-gallery.css";
  * `gated` (Faz 8, `ui.v2.studyo` açıkken): Plus'a özel stüdyonun (podcast, sözlü, yazılı) kartı `<Gate>` içinde;
  * kilitliyken basınca stüdyo sayfası yerine yükseltme penceresi açılır, açıkken bağlantı aynen.
  */
-export function StudioGallery({ freeAccount, gated = false }: { freeAccount: boolean; gated?: boolean }) {
+export function StudioGallery({
+  freeAccount,
+  gated = false,
+  hrefs = {},
+}: {
+  freeAccount: boolean;
+  gated?: boolean;
+  /** Sayfanın verdiği bağlantılar (ör. çizimli video son çalışılan hazırlığın video sayfasına; 1 Aralık 2026). */
+  hrefs?: Partial<Record<string, string>>;
+}) {
   return (
     <section className="sg" aria-labelledby="sg-title">
       <h2 id="sg-title" className="sg-heading">
@@ -28,7 +37,7 @@ export function StudioGallery({ freeAccount, gated = false }: { freeAccount: boo
           const gateAction = gated ? STUDIO_GATE_ACTION[studio.id] : undefined;
           const card = (
             <Link
-              href={studio.href}
+              href={hrefs[studio.id] ?? studio.href}
               className={cn("sg-card", studio.featured && "sg-card--featured")}
               style={{ "--sg-accent": studio.accent } as CSSProperties}
               data-studio={studio.id}
@@ -88,6 +97,7 @@ export function StudioGallery({ freeAccount, gated = false }: { freeAccount: boo
 /** Plus'a özel stüdyoların hak sistemi eylemi (`lib/entitlements`); öbür stüdyolar bugünkü rozetle kalır. */
 const STUDIO_GATE_ACTION: Partial<Record<string, Action>> = {
   podcast: "podcast.create",
+  video: "video.create",
   sozlu: "oral.start",
   yazili: "written.start",
 };

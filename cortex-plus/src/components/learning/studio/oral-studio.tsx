@@ -28,6 +28,13 @@ import {
   EXAMINER_VIBE_OPTIONS,
   type ExaminerVibe,
 } from "@/lib/learning/examiner-vibe";
+import {
+  ORAL_PREP_SECONDS,
+  ORAL_STUDIO_NAME,
+  ORAL_TURN_SECONDS as TURN_SECONDS,
+  oralPrepLabel,
+} from "@/lib/learning/oral-studio-turn";
+import "@/styles/oral-studio-prep.css";
 
 /** expectedPoints: belgeden beklenen noktalar; puanlama bunlara göre yapılır (19 Ekim 2026). */
 type Question = { prompt: string; hint?: string; expectedPoints?: string[] };
@@ -37,8 +44,6 @@ const QUESTION_COUNTS = [
   { value: 5, label: "5 soru" },
   { value: 8, label: "8 soru" },
 ] as const;
-
-const TURN_SECONDS = 45;
 
 export function OralStudio({
   creditCost,
@@ -68,6 +73,10 @@ export function OralStudio({
   const [answers, setAnswers] = useState<string[]>([]);
   const [listening, setListening] = useState(false);
   const [seconds, setSeconds] = useState(TURN_SECONDS);
+  /** Soruyu okuma payında kalan saniye; 0 olunca cevap süresi başlar. */
+  const [prepLeft, setPrepLeft] = useState(ORAL_PREP_SECONDS);
+  /** Okuma payı bitti (ya da "Cevaba başla"ya basıldı): cevap süresi işliyor. */
+  const [answering, setAnswering] = useState(false);
   const [score, setScore] = useState<number | null>(null);
   const [feedback, setFeedback] = useState("");
   const [paywall, setPaywall] = useState(false);
@@ -80,8 +89,22 @@ export function OralStudio({
     if (timerRef.current) window.clearInterval(timerRef.current);
   }, []);
 
+  // Okuma payı: soru görünür, cevap süresi henüz işlemez (30 Kasım 2026).
   useEffect(() => {
-    if (phase !== "play") return;
+    if (phase !== "play" || answering) return;
+    const id = window.setInterval(() => {
+      setPrepLeft((n) => Math.max(0, n - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [phase, index, answering]);
+
+  useEffect(() => {
+    if (phase === "play" && !answering && prepLeft <= 0) setAnswering(true);
+  }, [phase, answering, prepLeft]);
+
+  // Cevap süresi yalnız okuma payı bitince (ya da "Cevaba başla" ile) başlar.
+  useEffect(() => {
+    if (phase !== "play" || !answering) return;
     setSeconds(TURN_SECONDS);
     if (timerRef.current) window.clearInterval(timerRef.current);
     timerRef.current = window.setInterval(() => {
@@ -96,7 +119,19 @@ export function OralStudio({
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
     };
-  }, [phase, index]);
+  }, [phase, index, answering]);
+
+  /** Yeni bir soru (ya da tur baştan): önce okuma payı, cevap süresi dolu bekler. */
+  function beginQuestion() {
+    setAnswering(false);
+    setPrepLeft(ORAL_PREP_SECONDS);
+    setSeconds(TURN_SECONDS);
+  }
+
+  /** Okuma payını atla: cevap süresi hemen başlar. Mikrofon ve yazma da payı bitirir. */
+  function beginAnswer() {
+    if (!answering) setAnswering(true);
+  }
 
   async function start(topic: string) {
     if (sourceMode === "document" && !sourceDocument) {
@@ -132,6 +167,7 @@ export function OralStudio({
     setAnswer("");
     setAnswers([]);
     setScore(null);
+    beginQuestion();
     setPhase("play");
     speakTurkish(result.data.questions[0]?.prompt ?? "");
   }
@@ -142,6 +178,8 @@ export function OralStudio({
       toast.error("Bu tarayıcıda ses tanıma yok. Cevabı yazabilirsin.");
       return;
     }
+    // Mikrofona basan öğrenci cevaba başlamıştır: okuma payı biter.
+    beginAnswer();
     recRef.current?.stop();
     rec.onresult = (event) => {
       const last = event.results[event.results.length - 1];
@@ -180,6 +218,7 @@ export function OralStudio({
       setAnswers(nextAnswers);
       setIndex((n) => n + 1);
       setAnswer("");
+      beginQuestion();
       speakTurkish(questions[index + 1]?.prompt ?? "");
       return;
     }
@@ -234,11 +273,11 @@ export function OralStudio({
   const question = questions[index];
 
   return (
-    <StudioFrame tool="sozlu" kicker="Sözlü deneme">
+    <StudioFrame tool="sozlu" kicker={ORAL_STUDIO_NAME}>
       {phase === "entry" ? (
         <StudioEntry
           tool="sozlu"
-          title="Sözlü deneme"
+          title={ORAL_STUDIO_NAME}
           placeholder={sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Kurtuluş Savaşı"}
           submitLabel="Sözlüyü başlat"
           creditCost={creditCost}
@@ -290,7 +329,30 @@ export function OralStudio({
         <>
           <StudioProgress index={index} total={questions.length} />
           {notice && index === 0 ? <p className="ls-source-notice">{notice}</p> : null}
-          <p className="ls-timer">{seconds}s</p>
+          {answering ? (
+            <p className="ls-timer" data-testid="oral-turn-timer">
+              {seconds}s
+            </p>
+          ) : (
+            // Okuma payı (30 Kasım 2026): soru görünür, cevap süresi henüz işlemez. Sayaç her saniye değiştiği için
+            // ekran okuyucuya okunmaz; kuralı bir kez söyleyen satır var.
+            <div className="ls-oral-prep" data-testid="oral-prep">
+              <p className="ls-timer ls-oral-prep-count" aria-live="off">
+                {oralPrepLabel(prepLeft)}
+              </p>
+              <span
+                className="ls-oral-prep-bar"
+                aria-hidden
+                style={{ "--ls-prep-duration": `${ORAL_PREP_SECONDS}s` } as CSSProperties}
+              />
+              <span className="sr-only">
+                {`${TURN_SECONDS} saniyelik cevap süren okuma payından sonra başlar.`}
+              </span>
+              <button type="button" className="ls-ghost ls-oral-prep-skip" onClick={beginAnswer}>
+                Cevaba başla
+              </button>
+            </div>
+          )}
           <h2 className="ls-question">{question.prompt}</h2>
           {question.hint && examinerVibe === "supportive" ? <p className="ls-entry-lead">{question.hint}</p> : null}
           <div className="ls-player">
@@ -318,7 +380,11 @@ export function OralStudio({
               id="oral-answer"
               className="ls-script"
               value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
+              onChange={(e) => {
+                setAnswer(e.target.value);
+                // Yazmaya başlayan öğrenci cevaba başlamıştır: okuma payı biter.
+                beginAnswer();
+              }}
               placeholder="Cevabını buraya yaz veya mikrofona konuş."
             />
           </div>
@@ -345,6 +411,7 @@ export function OralStudio({
             setIndex(0);
             setAnswer("");
             setAnswers([]);
+            beginQuestion();
             setPhase("play");
             speakTurkish(questions[0]?.prompt ?? "");
           }}
@@ -360,7 +427,7 @@ export function OralStudio({
         onOpenChange={setPaywall}
         returnPath="/studio/sozlu"
         action="ORAL_EXAM_GENERATE"
-        actionLabel="Sözlü deneme"
+        actionLabel={ORAL_STUDIO_NAME}
       />
     </StudioFrame>
   );
