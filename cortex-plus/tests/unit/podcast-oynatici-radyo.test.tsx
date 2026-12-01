@@ -327,7 +327,7 @@ describe("Belgelerim PDF önizlemesi (1 Aralık 2026)", () => {
     expect(screen.queryByText(/açılıyor/)).toBeNull();
   });
 
-  it("adresteki ?sayfa= ilk sayfayı belirler ve değişince ona geçer; belgede olmayan sayfa son sayfaya çekilir", async () => {
+  it("adresteki ?page= ilk sayfayı belirler ve değişince ona geçer; belgede olmayan sayfa son sayfaya çekilir", async () => {
     const view = render(<DocumentPdfPreview signedUrl={URL_A} initialPage={2} />);
     await waitFor(() => expect(shown()).toBe("2"));
     view.rerender(<DocumentPdfPreview signedUrl={URL_A} initialPage={1} />);
