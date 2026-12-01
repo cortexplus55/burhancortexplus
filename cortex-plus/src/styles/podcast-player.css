@@ -25,6 +25,12 @@
   background: var(--cp-bg, var(--cx-bg-0));
 }
 
+/* 1 Aralık 2026: üst çubuğun yan boşluğu yoktu; × ekranın kenarına yapışıktı ve 44 px'lik dokunma alanı (::after)
+   sayfayı 4 px taşırıp yatay kaydırma çubuğu açıyordu (masaüstünde ve telefonda). */
+.cp-pod.cx-pod > .cp-pod-top {
+  padding-inline: clamp(0.75rem, 3vw, 1.5rem);
+}
+
 .cp-pod.cx-pod.cp-pod--script > .cp-pod-body {
   padding-bottom: var(--cx-space-32, 32px);
 }

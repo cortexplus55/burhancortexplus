@@ -174,6 +174,14 @@ describe("hazırlık oynatıcısı", () => {
     expect(css).toMatch(/:root:not\(\.dark\) \.cp-pod\.cx-pod/);
     expect(read("src/components/parity/exam-podcast-player.tsx")).toContain('import "@/styles/podcast-player.css";');
   });
+
+  it("üst çubuğun yan boşluğu var: × kenara yapışmaz, 44 px dokunma alanı sayfayı taşırmaz", () => {
+    const css = read("src/styles/podcast-player.css");
+    const top = /\.cp-pod\.cx-pod > \.cp-pod-top \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const pad = /padding-inline:\s*clamp\(([\d.]+)rem/.exec(top);
+    // × 36 px, dokunma alanı 44 px: her yanda en az 4 px taşar; en küçük boşluk (12 px) bunu karşılar.
+    expect(Number(pad?.[1] ?? 0) * 16).toBeGreaterThanOrEqual(8);
+  });
 });
 
 describe("ortak 15 sn ve hız düğmesi", () => {
