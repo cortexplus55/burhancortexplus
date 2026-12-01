@@ -86,6 +86,7 @@ import {
   sinavRadyosuHref,
 } from "@/components/parity/podcast-transport";
 import { SourceNotesButton } from "@/components/parity/source-page-drawer";
+import { DocumentPdfPreview } from "@/components/documents/document-pdf-preview";
 import { isLibraryPath } from "@/components/parity/student-shell-nav";
 import { loadRadioStations } from "@/lib/learning/prep-radio-stations";
 import SinavRadyosuPage, { dynamic } from "@/app/sinav-radyosu/page";
@@ -289,6 +290,58 @@ describe("kaynak notunun PDF sayfası", () => {
     const drawer = read("src/components/parity/source-page-drawer.tsx");
     expect(drawer).not.toContain("DocumentPdfPreview");
     expect(drawer.match(/<SourcePdfViewer /g)).toHaveLength(3);
+  });
+});
+
+describe("Belgelerim PDF önizlemesi (1 Aralık 2026)", () => {
+  const URL_A = "https://depo.example/belge.pdf?imza=a";
+  const shown = () => screen.getByTestId("pdf-page").getAttribute("data-page");
+
+  it("'Sonraki' 2. sayfayı gerçekten çizer, sayaç ve çizim aynı; belge bir kez açılır", async () => {
+    render(<DocumentPdfPreview signedUrl={URL_A} />);
+    await waitFor(() => expect(shown()).toBe("1"));
+    expect(screen.getByTestId("pdf-page-count").textContent).toBe("s.1 / 2");
+    fireEvent.click(screen.getByRole("button", { name: /Sonraki/ }));
+    expect(screen.getByTestId("pdf-page-count").textContent).toBe("s.2 / 2");
+    await waitFor(() => expect(shown()).toBe("2"));
+    expect(screen.getByRole("img", { name: "Sayfa 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Önceki/ }));
+    await waitFor(() => expect(shown()).toBe("1"));
+    // Kök neden: her sayfa değişiminde belge baştan indirilip yeni işçiyle açılıyordu.
+    expect(pdf.getDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("geç biten eski sayfa yenisinin üstüne yazılmaz; beklerken 'Sayfa N açılıyor…'", async () => {
+    pdf.slow.add(1);
+    render(<DocumentPdfPreview signedUrl={URL_A} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Sonraki/ })).toBeTruthy());
+    expect(screen.getByText("Sayfa 1 açılıyor…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Sonraki/ }));
+    await waitFor(() => expect(shown()).toBe("2"));
+    await act(async () => {
+      pdf.renders.find((entry) => entry.page === 1)?.resolve();
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(shown()).toBe("2");
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+    expect(screen.queryByText(/açılıyor/)).toBeNull();
+  });
+
+  it("adresteki ?sayfa= ilk sayfayı belirler ve değişince ona geçer; belgede olmayan sayfa son sayfaya çekilir", async () => {
+    const view = render(<DocumentPdfPreview signedUrl={URL_A} initialPage={2} />);
+    await waitFor(() => expect(shown()).toBe("2"));
+    view.rerender(<DocumentPdfPreview signedUrl={URL_A} initialPage={1} />);
+    await waitFor(() => expect(shown()).toBe("1"));
+    view.rerender(<DocumentPdfPreview signedUrl={URL_A} initialPage={9} />);
+    await waitFor(() => expect(shown()).toBe("2"));
+    expect(screen.getByTestId("pdf-page-count").textContent).toBe("s.2 / 2");
+  });
+
+  it("Belgelerim önizlemesi ortak görüntüleyiciyi kullanır; kendi pdf.js kopyası yok", () => {
+    const preview = read("src/components/documents/document-pdf-preview.tsx");
+    expect(preview).toContain("<SourcePdfViewer ");
+    expect(preview).not.toContain("pdfjs-dist");
+    expect(preview).toContain('id="belge-onizleme"');
   });
 });
 

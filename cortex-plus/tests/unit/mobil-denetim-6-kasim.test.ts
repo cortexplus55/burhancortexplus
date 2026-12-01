@@ -123,9 +123,11 @@ describe("telefon dokunma alanı tabanı (36 px)", () => {
       ["src/components/parity/mistake-notebook-view.tsx", /className="cp-tap mt-3 inline-flex/],
       ["src/components/layout/premium-auth-shell.tsx", /className="cp-tap [^"]*"\s*\n\s*>\s*\n\s*Ücretsiz dene/],
       ["src/components/marketing/parity-site-header.tsx", /"cp-tap flex shrink-0 items-center/],
-      ["src/components/documents/document-pdf-preview.tsx", /className="cp-tap rounded border[^"]*"[\s\S]*className="cp-tap rounded border/],
     ];
     for (const [path, pattern] of uses) expect(read(path), path).toMatch(pattern);
+    // 1 Aralık 2026: Belgelerim önizlemesi ortak görüntüleyicide; sayfa düğmeleri kendi kuralıyla en az 44 px.
+    expect(read("src/components/documents/document-pdf-preview.tsx")).toContain("<SourcePdfViewer ");
+    expect(read("src/styles/source-pdf-viewer.css")).toMatch(/\.cx-pdf-nav-btn \{[^}]*min-height: var\(--cx-tap-min, 44px\)/);
     const review = read("src/components/parity/exam-question-review-client.tsx");
     expect(review.match(/className="cp-tap inline-flex items-center/g)?.length).toBe(2);
   });
