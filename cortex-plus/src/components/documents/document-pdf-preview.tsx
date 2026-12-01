@@ -11,7 +11,7 @@ import { SourcePdfViewer } from "@/components/parity/source-pdf-viewer";
  *
  * Şimdi kaynak notuyla aynı görüntüleyici (`SourcePdfViewer`): belge imzalı adres başına bir kez açılır, sayaç ve
  * çizim aynı sayıyı okur, eski çizim iptal edilir, istenen sayfa gelene kadar "Sayfa N açılıyor…" yazar. Sayfa
- * burada tutulur; adresteki `?sayfa=` (kaynak bağlantıları) ilk sayfayı belirler ve değişince ona geçer.
+ * burada tutulur; adresteki `?page=` (kaynak bağlantıları) ilk sayfayı belirler ve değişince ona geçer.
  */
 export function DocumentPdfPreview({
   signedUrl,
