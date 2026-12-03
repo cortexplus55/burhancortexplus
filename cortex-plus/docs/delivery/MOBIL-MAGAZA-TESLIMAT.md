@@ -1,0 +1,121 @@
+# Mobil uygulama — mağaza teslimat kontrol listesi (4 Aralık 2026)
+
+Kurucunun Google Play (önce) ve App Store (hemen ardından) için yapacağı işler. Kod tarafı hazır; aşağıdaki
+adımlar hesap ve panel işleridir. Hiçbir anahtar, şifre ya da sertifika depoya yazılmaz: hepsi Vercel ortam
+değişkenidir ya da yerel imzalama anahtarıdır.
+
+## 1. Mimari özeti
+
+| | Değer |
+|---|---|
+| Çatı | **Capacitor 8** (tek kod tabanı): uygulama `https://cortexplus.app`'i kendi web görünümünde açar; kamera, bildirim, titreşim, kilit, arka plan sesi, giriş penceresi ve satın alma telefonun yeteneklerinden |
+| Paket / Bundle ID | **`app.cortexplus.mobile`** (Android `applicationId` ve iOS `PRODUCT_BUNDLE_IDENTIFIER` aynı) |
+| Uygulamanın adı | Cortex Plus |
+| Yerel projeler | `cortex-plus/android` (Gradle, SDK 36) ve `cortex-plus/ios` (Swift Package Manager, iOS 15+) |
+| Satın alma | RevenueCat (`@revenuecat/purchases-capacitor` 15.1.0) → mağaza bildirimi `/api/webhooks/revenuecat` → PayTR ile **aynı** SQL yolu (`finalize_paytr_payment`, iade `apply_payment_refund`): web ve mobil aynı cüzdana yazar. **Yeni göç yok** |
+| Reklam / takip | Yok (AdMob, ATT, Meta SDK yok). Mağaza derecelendirmesi: Apple **4+**, Google **Herkes / PEGI 3** (içerik derecelendirme anketi: kullanıcı etkileşimi "sohbet: yapay içerik", reklam yok) |
+
+## 2. Ortam değişkenleri (Vercel → Production)
+
+| Ad | Ne | Ne zaman |
+|---|---|---|
+| `REVENUECAT_WEBHOOK_SECRET` | RevenueCat → Integrations → Webhooks → "Authorization header" alanına yazılan rastgele uzun değer (ikisi birebir aynı) | RevenueCat projesi açılınca |
+| `REVENUECAT_IOS_API_KEY` | RevenueCat → Project → API keys → App Store uygulamasının **genel** anahtarı (`appl_…`) | App Store bağlanınca |
+| `REVENUECAT_ANDROID_API_KEY` | Aynı yerden Google Play uygulamasının **genel** anahtarı (`goog_…`) | Google Play bağlanınca |
+| `MOBILE_STORE_BILLING` | `on` → uygulamada satın alma düğmeleri açılır. **Sandbox'ta bir satın alma ve bir iade denenmeden açmayın** | En son |
+| `MOBILE_NATIVE_OAUTH` | `on` → uygulamada "Apple ile devam et" ve "Google ile devam et" görünür | Supabase ayarları (§5) bitince |
+| `APPLE_TEAM_ID` | Apple Developer → Membership → Team ID (10 karakter). `/.well-known/apple-app-site-association` bunu yazar | Apple hesabı açılınca |
+| `ANDROID_CERT_FINGERPRINTS` | `/.well-known/assetlinks.json` için SHA-256 parmak izleri, virgülle: **yükleme anahtarı** + **Play uygulama imzalama anahtarı** | Play Console'da uygulama oluşturulunca |
+| `APPLE_APP_STORE_ID` | App Store Connect → App Information → Apple ID (rakam). Güncelleme ekranının "Güncelle" bağlantısı | App Store kaydı açılınca |
+| `MOBILE_MIN_VERSION_IOS` / `_ANDROID`, `MOBILE_LATEST_VERSION_IOS` / `_ANDROID` | Zorunlu güncelleme ve "yeni sürüm" şeridi | Yayın kararıyla |
+| `MOBILE_MAINTENANCE_MODE` (`on`), `MOBILE_MAINTENANCE_MESSAGE` | Uygulamada kapatılamayan "Kısa bir bakım" ekranı (web etkilenmez) | Gerektiğinde |
+| `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`, `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` | Anlık bildirim (Aşama 1'den, `MOBIL-UYGULAMA.md`) | Bildirim için |
+
+`/api/mobile/config` bu değerleri tek cevapta uygulamaya verir: `minSupportedVersion`, `latestVersion`,
+`storeBillingLive`, `revenueCatApiKey` (yalnız satın alma açıkken), `maintenanceMode`, `nativeOAuth`.
+
+## 3. Mağaza ürünleri (Play Console ve App Store Connect'te aynı kimlikler)
+
+| Ürün kimliği | Tür | Fiyat | Ne verir |
+|---|---|---|---|
+| `sinav_haftasi` | Otomatik yenilenen abonelik, **haftalık** | ₺349 | 350 Paket Kredisi / 7 gün |
+| `plus_monthly` | Otomatik yenilenen abonelik, **aylık** | ₺599 | 600 Paket Kredisi / ay |
+| `sigma_monthly` | Otomatik yenilenen abonelik, **aylık** | ₺1.999 | 2.200 Paket Kredisi / ay |
+| `ek_kredi_200` | Tüketilebilir (Consumable / uygulama içi ürün) | ₺199 | 200 Ek Kredi (süresiz) |
+| `ek_kredi_600` | Tüketilebilir | ₺599 | 600 Ek Kredi (süresiz) |
+
+- **Google Play:** abonelikler "Abonelikler" altında; her birine bir temel plan (ör. `aylik`, `haftalik`, otomatik
+  yenilenen). Kimlik `plus_monthly:aylik` gibi gelir; sunucu eki atar.
+- **App Store:** üç abonelik **tek abonelik grubunda** ("Cortex Plus"), seviye sırası Sigma > Plus > Sınav Haftası
+  (yükseltme/düşürme Apple'ın kuralıyla). Ek Kredi "Consumable".
+- **RevenueCat:** iki mağazayı bağla; ürünleri içe aktar; entitlement gerekmez (plan ve kredi sunucuda yazılıyor).
+  Webhook adresi: `https://cortexplus.app/api/webhooks/revenuecat`, Authorization header = `REVENUECAT_WEBHOOK_SECRET`.
+- Mağazalardaki fiyat ve açıklama web planlarıyla aynı tutulur (`plans` tablosu). Mağaza payı (%15–30) mağazadan
+  kesilir; kokpitin gelir satırları bunu ayrıca göstermez (sipariş numarası `RC…` ile başlar).
+
+## 4. Derin bağlantılar
+
+- **Android App Links:** `AndroidManifest.xml` → `autoVerify` (davet `/?ref=`, `/davet/`, `/hazirlik-davet/`,
+  `/kayit`, `/giris`, `/duello/`, `/deneme-sinavlari`, `/ogretmen`, `/soru-coz`, `/araclar`, `/dokumanlar`,
+  `/ilerleme`, `/ornek`, `/auth/confirm`, `/sifre-yenile`). Doğrulama `https://cortexplus.app/.well-known/assetlinks.json`
+  → `ANDROID_CERT_FINGERPRINTS`.
+  Parmak izi: Play Console → Kurulum → **Uygulama imzalama** → "Uygulama imzalama anahtarı sertifikası" SHA-256 ve
+  "Yükleme anahtarı sertifikası" SHA-256. İkisini de virgülle yazın.
+- **iOS Universal Links:** `App.entitlements` → `applinks:cortexplus.app`, `webcredentials:cortexplus.app`. Apple
+  Developer'da App ID `app.cortexplus.mobile` için **Associated Domains** yeteneğini açın (yoksa imzalama düşer).
+  Dosya: `https://cortexplus.app/.well-known/apple-app-site-association` → `APPLE_TEAM_ID`. Ödeme, veli ödeme,
+  tanıtım sayfaları, yönetim ve `/auth/callback` web'de kalır.
+- Uygulama yüklüyse `cortexplus.app/?ref=KOD` uygulamada açılır; kod kayda taşınır (`/kayit?ref=KOD`).
+
+## 5. Apple ve Google ile giriş (uygulama içi)
+
+Google web görünümünde girişi reddeder; giriş sistemin güvenli penceresinde açılır (iOS ASWebAuthenticationSession,
+Android telefonun tarayıcısı) ve `app.cortexplus.mobile://auth/callback` ile döner. App Store 4.8: Google varsa Apple
+da sunulur; ikisi aynı anahtarla açılır (`MOBILE_NATIVE_OAUTH=on`). Önce:
+
+1. **Supabase → Authentication → URL Configuration → Redirect URLs:** `app.cortexplus.mobile://auth/callback**` ekle.
+2. **Supabase → Authentication → Providers → Apple:** etkinleştir. Apple Developer'da bir **Services ID**
+   (ör. `app.cortexplus.web`), "Sign in with Apple" anahtarı (.p8) ve dönüş adresi
+   `https://dgjfyewgrukglsehyntc.supabase.co/auth/v1/callback`. Supabase panelinde Services ID, Team ID, Key ID ve
+   anahtar girilir (Supabase bunu gizli istemci olarak saklar).
+3. Google sağlayıcısı zaten açık (web girişi).
+4. Vercel'de `MOBILE_NATIVE_OAUTH=on`.
+
+Anahtar kapalıyken uygulamada e-posta ve şifre ile giriş (bugünkü davranış); Apple incelemesi bu durumda Apple ile
+giriş istemez çünkü üçüncü taraf girişi yoktur.
+
+## 6. Google Play'e ilk AAB
+
+1. **Play Console** (25 $ bir kez): Uygulama oluştur → ad "Cortex Plus", dil Türkçe, uygulama, ücretsiz.
+2. **Yükleme anahtarı** (yerelde bir kez; şifreyi kasada tutun, depoya koymayın):
+   `keytool -genkeypair -v -keystore cortexplus-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`
+3. **İmzalı AAB:** proje yolunda "Masaüstü" (ASCII dışı) olduğu için Windows'ta geçici sürücü:
+   `subst Q: "C:\Users\burha\OneDrive\Masaüstü\Cortex-Plus-Dev"` → `Q:\cortex-plus` içinde `npx cap sync android` →
+   `Q:\cortex-plus\android` içinde `.\gradlew.bat bundleRelease` (imza bilgisi `android/keystore.properties` ya da
+   Android Studio → Build → Generate Signed Bundle). Çıktı `android/app/build/outputs/bundle/release/app-release.aab`.
+   CI (`.github/workflows/mobile-build.yml`) imzasız AAB ve APK üretir; imzalı derleme yerelde ya da imza sırlarıyla.
+4. **Dahili test** kanalı → AAB yükle → test kullanıcıları (cortexplus@cortexplus.app) → yayınla.
+5. **Uygulama içeriği:** Gizlilik politikası `https://cortexplus.app/gizlilik`; hesap silme
+   `https://cortexplus.app/hesap-silme`; Veri güvenliği formu `docs/delivery/MAGAZA-UYUMLULUK-KONTROL.md` §3; reklam
+   yok; hedef kitle 13+ (çocuklara yönelik değil); içerik derecelendirme anketi.
+6. **İnceleme girişi:** test hesabı (e-posta + şifre) "Uygulama erişimi" bölümüne; mağaza ürünleri lisans test
+   hesabıyla sandbox'ta denenir.
+7. Parmak izlerini `ANDROID_CERT_FINGERPRINTS`'e yaz → `adb shell pm verify-app-links --re-verify app.cortexplus.mobile`
+   ile doğrula.
+
+## 7. App Store (hemen ardından)
+
+1. Apple Developer (99 $/yıl) → App ID `app.cortexplus.mobile`: **Push Notifications**, **Associated Domains**,
+   (giriş açılacaksa) Services ID için **Sign in with Apple**.
+2. Xcode'da (Mac) `ios/App/App.xcodeproj` → Signing → Team; `aps-environment` dağıtımda `production` olur (Xcode
+   otomatik). Archive → App Store Connect'e yükle. CI simülatör derlemesi alır, imzalı arşiv Mac'te.
+3. App Store Connect: App Privacy (uyumluluk belgesi §2), yaş 4+, abonelik grubu ve 5 ürün, inceleme notu
+   (`MAGAZA-UYUMLULUK-KONTROL.md` §4) + test hesabı.
+
+## 8. Açılış sırası (önerilen)
+
+1. Play dahili test: satın alma kapalı (`MOBILE_STORE_BILLING` yok) — uygulama ve bağlantılar denenir.
+2. RevenueCat + ürünler + webhook sırrı → sandbox'ta abonelik, Ek Kredi, iade (kokpitte `payment.store_*` kayıtları,
+   cüzdanda kredi) → `MOBILE_STORE_BILLING=on`.
+3. Supabase Apple sağlayıcısı + yönlendirme → `MOBILE_NATIVE_OAUTH=on`.
+4. Kapalı/açık test → üretim.

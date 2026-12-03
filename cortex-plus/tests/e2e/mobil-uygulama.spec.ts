@@ -94,6 +94,8 @@ test.describe("uygulama içinde (Android)", () => {
   });
 
   test("girişte Google yerine uygulama notu; tarayıcıda aç şeridi yok", async ({ page }) => {
+    // Misafir karşılaması (4 Aralık 2026) bu testin konusu değil.
+    await page.addInitScript(() => window.localStorage.setItem("cp.native.guest-intro.v1", "1"));
     await page.goto("/giris");
     await expect(page.getByText("Uygulamada e-posta ve şifrenle giriş yapılıyor.", { exact: false })).toBeVisible({
       timeout: 30_000,
@@ -101,6 +103,40 @@ test.describe("uygulama içinde (Android)", () => {
     await expect(page.getByRole("link", { name: "Şifremi unuttum" }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: /Google/ })).toHaveCount(0);
     await expect(page.getByText("Tarayıcıda Aç", { exact: false })).toHaveCount(0);
+  });
+});
+
+test.describe("misafir karşılaması (Android, 4 Aralık 2026)", () => {
+  test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("ilk açılışta üç ekran; son ekranda örnek ders girişsiz açılır, veli ödeme satırı görünmez; ikinci açılışta yok", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto("/kayit");
+    const intro = page.getByRole("dialog");
+    await expect(intro.getByRole("heading", { name: "Ders notunu veya fotoğrafını yükle" })).toBeVisible({ timeout: 30_000 });
+    await intro.getByRole("button", { name: "Devam" }).click();
+    await intro.getByRole("button", { name: "Devam" }).click();
+    await expect(intro.getByRole("heading", { name: /Kredi Hediye ile hemen başla/ })).toBeVisible();
+    for (const name of [/Kredi Hediye · Hemen Başla/, /hesabım var/, /örnek dersi incele/]) {
+      const box = await intro.getByRole("button", { name }).boundingBox();
+      expect(box!.height, String(name)).toBeGreaterThanOrEqual(44);
+    }
+    await noHorizontalOverflow(page);
+    await intro.getByRole("button", { name: /örnek dersi incele/ }).click();
+    await expect(page).toHaveURL(/\/ornek/, { timeout: 30_000 });
+    await expect(page.getByTestId("advantage-compact")).toBeVisible({ timeout: 30_000 });
+    const veli = page.locator("[data-testid=advantage-compact] [data-web-only]");
+    expect(await veli.count()).toBeGreaterThan(0);
+    await expect(veli.first()).toBeHidden();
+    await page.goto("/kayit");
+    await page.waitForLoadState("domcontentloaded");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("uygulamada davet kodu kayda taşınır", async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem("cp.native.guest-intro.v1", "1"));
+    await page.goto("/?ref=DAVET42&utm_source=afis");
+    await expect(page).toHaveURL(/\/kayit\?ref=DAVET42$/);
   });
 });
 

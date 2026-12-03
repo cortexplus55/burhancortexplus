@@ -64,6 +64,17 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.cortexplus.mobile</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>app.cortexplus.mobile</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Defter sayfanın, ders notunun ya da çözdüğün sorunun fotoğrafını çekip taramak ve çalışma yoluna eklemek için kamerayı kullanırız.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

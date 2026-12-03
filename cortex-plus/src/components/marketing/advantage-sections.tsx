@@ -156,7 +156,8 @@ export function AdvantageCompact({ withLink = true, omit = [] }: { withLink?: bo
       </h2>
       <ul className="cx-adv-compact-list">
         {ADVANTAGE_ROWS.filter((row) => !omit.includes(row.id)).map((row) => (
-          <li key={row.id} className="cx-adv-compact-item">
+          // Veli ödeme bağlantısı web ödemesidir: mobil uygulamada (App Store 3.1.1) satır gizli.
+          <li key={row.id} className="cx-adv-compact-item" data-web-only={row.id === "velime-link" ? "" : undefined}>
             <h3 className="cx-adv-compact-feature">{row.feature}</h3>
             <p className="cx-adv-body">{row.cortex.body}</p>
           </li>

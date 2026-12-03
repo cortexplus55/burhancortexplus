@@ -20,6 +20,17 @@ import {
   restoreAccountPurchases,
   restoreMessage,
 } from "@/lib/billing/store-billing";
+import type { StoreBillingConfig } from "@/lib/billing/store-billing-config";
+import { refreshCredits } from "@/lib/credits/wallet-store";
+import { PLAN_CREDIT_GRANTS } from "@/lib/credits/config";
+import { formatNumber } from "@/lib/format";
+import {
+  STORE_PURCHASE_COPY,
+  buyStoreProduct,
+  ensureStorePurchases,
+  restoreStorePurchases,
+  type StorePurchaseKind,
+} from "@/lib/platform/native-purchases";
 import type { NativePlatform } from "@/lib/platform/native-ua";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import "@/styles/native-subscription.css";
@@ -29,13 +40,30 @@ import "@/styles/native-subscription.css";
  * bağlantısı, kampanya kodu ve web fiyat karşılaştırması burada yoktur (App Store 3.1.1, Google Play ödeme politikası).
  * Ekranda zorunlu olanlar: planın adı, dönemi ve fiyatı, otomatik yenileme ve 24 saat kuralı, mağazadan iptal yolu,
  * "Satın Alımları Geri Yükle", Gizlilik Politikası ve Kullanım Şartları bağlantıları.
+ *
+ * Satın alma (4 Aralık 2026): sunucu açtıysa (`billing.live`, `store-billing-config.ts`) düğmeler RevenueCat ile
+ * mağazanın satın alma penceresini açar. Plan ve kredi yalnız sunucuda, mağazanın bildirimiyle yazılır; ekran
+ * hesabın durumunu birkaç saniye yoklayıp sonucu söyler.
  */
+
+const ACTIVATION_POLL_MS = 2500;
+const ACTIVATION_TRIES = 8;
+
+const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+/** Planın Paket Kredisi ("600 Paket Kredisi · "); tek kaynak `PLAN_CREDIT_GRANTS`. */
+function planCreditsLine(slug: string): string {
+  const grant = PLAN_CREDIT_GRANTS.find((item) => item.slug === slug);
+  return grant ? `${formatNumber(grant.credits)} Paket Kredisi · ` : "";
+}
 export function NativeSubscriptionScreen({
   platform,
   offers,
   currentPlan,
   founder = false,
   consumables = [],
+  billing = { live: STORE_BILLING_LIVE, apiKey: null },
+  userId = null,
 }: {
   platform: NativePlatform;
   offers: StorePlanOffer[];
@@ -44,15 +72,67 @@ export function NativeSubscriptionScreen({
   /** Hesabın bugünkü planı ("Plus", "Sigma"), ücretsizse null. */
   currentPlan: string | null;
   founder?: boolean;
+  /** Sunucunun satın alma kararı ve RevenueCat genel anahtarı. */
+  billing?: StoreBillingConfig;
+  /** RevenueCat bu kimlikle kurulur (mağaza bildirimi aynı hesaba yazılsın). */
+  userId?: string | null;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState(offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const [restoring, startRestore] = useTransition();
+  const [buying, setBuying] = useState<string | null>(null);
+  const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
   const store = storeName(platform);
   const chosen = offers.find((offer) => offer.slug === selected) ?? null;
 
+  async function buy(productId: string, kind: StorePurchaseKind) {
+    if (!live || founder || buying || !billing.apiKey || !userId) return;
+    setBuying(productId);
+    try {
+      if (!(await ensureStorePurchases(billing.apiKey, userId))) {
+        toast.error(STORE_PURCHASE_COPY.unavailable);
+        return;
+      }
+      const outcome = await buyStoreProduct(productId, kind);
+      if (outcome === "cancelled") {
+        toast(STORE_PURCHASE_COPY.cancelled);
+        return;
+      }
+      if (outcome !== "purchased") {
+        toast.error(outcome === "unavailable" ? STORE_PURCHASE_COPY.unavailable : STORE_PURCHASE_COPY.failed);
+        return;
+      }
+      toast(STORE_PURCHASE_COPY.processing);
+      if (kind === "consumable") {
+        // Ek Kredi: mağaza bildirimi gelince cüzdan güncellenir; gösterge kendini yeniler.
+        await wait(ACTIVATION_POLL_MS);
+        await refreshCredits({ force: true });
+        toast.success(STORE_PURCHASE_COPY.creditsDone);
+        router.refresh();
+        return;
+      }
+      for (let attempt = 0; attempt < ACTIVATION_TRIES; attempt += 1) {
+        await wait(ACTIVATION_POLL_MS);
+        const status = await restoreAccountPurchases();
+        if (status.kind === "active") {
+          toast.success(STORE_PURCHASE_COPY.subscriptionDone);
+          await refreshCredits({ force: true });
+          router.refresh();
+          return;
+        }
+      }
+      toast(STORE_PURCHASE_COPY.pending);
+    } finally {
+      setBuying(null);
+    }
+  }
+
   function restore() {
     startRestore(async () => {
+      // Mağaza açıksa önce mağazadaki satın alımlar RevenueCat'e yeniden bildirilir; sonucu sunucu okur.
+      if (live && billing.apiKey && userId && (await ensureStorePurchases(billing.apiKey, userId))) {
+        await restoreStorePurchases();
+      }
       const outcome = await restoreAccountPurchases();
       const message = restoreMessage(outcome);
       if (outcome.kind === "failed") toast.error(message);
@@ -91,6 +171,7 @@ export function NativeSubscriptionScreen({
                 <span className="cx-store-plan-main">
                   <span className="cx-store-plan-name">{offer.label}</span>
                   <span className="cx-store-plan-period">
+                    {planCreditsLine(offer.slug)}
                     {offer.periodDays} gün · {storePeriodWord(offer.period)} otomatik yenilenir
                   </span>
                 </span>
@@ -110,14 +191,18 @@ export function NativeSubscriptionScreen({
         <button
           type="button"
           className="cx-store-buy"
-          disabled={!STORE_BILLING_LIVE || !chosen || founder}
-          aria-describedby={STORE_BILLING_LIVE ? undefined : "cx-store-closed"}
+          disabled={!live || !chosen || founder || buying !== null}
+          aria-busy={buying === chosen?.productId || undefined}
+          aria-describedby={live ? undefined : "cx-store-closed"}
+          onClick={() => chosen && void buy(chosen.productId, "subscription")}
         >
-          {chosen
-            ? `${chosen.label} · ${formatTryWhole(chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
-            : "Plan seç"}
+          {buying && buying === chosen?.productId
+            ? "Mağaza açılıyor…"
+            : chosen
+              ? `${chosen.label} · ${formatTryWhole(chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
+              : "Plan seç"}
         </button>
-        {STORE_BILLING_LIVE ? null : (
+        {live ? null : (
           <p id="cx-store-closed" className="cx-store-note">
             {STORE_BILLING_CLOSED_NOTE}
           </p>
@@ -136,9 +221,11 @@ export function NativeSubscriptionScreen({
                 <button
                   type="button"
                   className="cx-store-restore"
-                  disabled={!STORE_BILLING_LIVE || founder}
-                  aria-describedby={STORE_BILLING_LIVE ? undefined : "cx-store-closed"}
+                  disabled={!live || founder || buying !== null}
+                  aria-busy={buying === item.productId || undefined}
+                  aria-describedby={live ? undefined : "cx-store-closed"}
                   data-product={item.productId}
+                  onClick={() => void buy(item.productId, "consumable")}
                 >
                   {item.label} · {formatTryWhole(item.priceKurus)} (tek seferlik)
                 </button>

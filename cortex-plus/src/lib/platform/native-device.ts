@@ -36,6 +36,8 @@ export type NativeMediaState = {
 
 export type NativeMediaEvent = { action: NativeMediaAction; positionMs?: number };
 
+export type AuthSessionResult = { callbackUrl?: string; opened?: boolean; cancelled?: boolean; error?: string };
+
 type ListenerHandle = { remove: () => Promise<void> };
 
 export type CortexDevicePlugin = {
@@ -44,6 +46,8 @@ export type CortexDevicePlugin = {
   requestReview(): Promise<{ requested: boolean }>;
   mediaUpdate(state: NativeMediaState): Promise<{ native: boolean }>;
   mediaStop(): Promise<void>;
+  /** Google ve Apple ile giriş (4 Aralık 2026): iOS dönüş adresini verir, Android tarayıcıyı açar (`opened`). */
+  startAuthSession?(options: { url: string; callbackScheme: string }): Promise<AuthSessionResult>;
   addListener(event: "mediaAction", handler: (event: NativeMediaEvent) => void): Promise<ListenerHandle>;
 };
 

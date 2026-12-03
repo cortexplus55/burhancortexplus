@@ -1,0 +1,53 @@
+import { storeBillingFor } from "@/lib/billing/store-billing-config";
+import { appVersionStatus, storeUrl, versionPolicy, type AppStorePlatform, type AppVersionStatus } from "@/lib/platform/app-version";
+
+/**
+ * Mobil uygulamanın tek ayar cevabı (4 Aralık 2026, `/api/mobile/config`). Saf; oturum istemez, kişisel veri taşımaz.
+ * Sürüm kuralı `app-version.ts`, satın alma anahtarı `store-billing-config.ts`.
+ *
+ * - `maintenanceMode`: `MOBILE_MAINTENANCE_MODE=on` iken uygulama kapatılamayan "Kısa bir bakım" ekranı gösterir
+ *   (mesaj `MOBILE_MAINTENANCE_MESSAGE`, yoksa varsayılan). Web sitesi etkilenmez.
+ * - `nativeOAuth`: `MOBILE_NATIVE_OAUTH=on` iken uygulamada "Google ile devam et" ve "Apple ile devam et" görünür.
+ *   Yalnız Supabase'de Apple sağlayıcısı açıldıktan ve `app.cortexplus.mobile://auth/callback` yönlendirme adresi
+ *   izin listesine eklendikten sonra açılır (ürün sahibinin işi); kapalıyken uygulamada e-posta ile giriş.
+ * - `revenueCatApiKey`: RevenueCat'in genel SDK anahtarı; yalnız satın alma açıkken dolu.
+ */
+
+type Env = Record<string, string | undefined>;
+
+export type MobileConfig = {
+  platform: AppStorePlatform;
+  status: AppVersionStatus;
+  minSupportedVersion: string;
+  latestVersion: string;
+  storeUrl: string | null;
+  storeBillingLive: boolean;
+  revenueCatApiKey: string | null;
+  maintenanceMode: { active: boolean; message: string | null };
+  nativeOAuth: boolean;
+};
+
+export const MAINTENANCE_DEFAULT_MESSAGE =
+  "Cortex Plus kısa bir bakımda. Birkaç dakika içinde yeniden açılacak; ilerlemen hesabında duruyor.";
+
+function on(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === "on";
+}
+
+export function buildMobileConfig(platform: AppStorePlatform, version: string | null, env: Env = process.env): MobileConfig {
+  const policy = versionPolicy(platform, env);
+  const billing = storeBillingFor(platform, env);
+  const maintenance = on(env.MOBILE_MAINTENANCE_MODE);
+  const message = env.MOBILE_MAINTENANCE_MESSAGE?.trim();
+  return {
+    platform,
+    status: appVersionStatus(platform, version, env),
+    minSupportedVersion: policy.minimum,
+    latestVersion: policy.latest,
+    storeUrl: storeUrl(platform, env),
+    storeBillingLive: billing.live,
+    revenueCatApiKey: billing.apiKey,
+    maintenanceMode: { active: maintenance, message: maintenance ? (message || MAINTENANCE_DEFAULT_MESSAGE) : null },
+    nativeOAuth: on(env.MOBILE_NATIVE_OAUTH),
+  };
+}

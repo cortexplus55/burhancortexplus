@@ -1,5 +1,7 @@
 package app.cortexplus.mobile;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
@@ -181,6 +183,31 @@ public class CortexDevicePlugin extends Plugin {
     public void mediaStop(PluginCall call) {
         CortexMediaService.stop(getContext());
         call.resolve();
+    }
+
+    /**
+     * Google ve Apple ile giriş (4 Aralık 2026): Google uygulamanın web görünümünde girişi reddeder; giriş telefonun
+     * tarayıcısında açılır. Dönüş `app.cortexplus.mobile://auth/callback?code=…` uygulamaya döner (AndroidManifest
+     * şeması) ve sayfaya `appUrlOpen` olarak gelir; oturumu sayfa kurar.
+     */
+    @PluginMethod
+    public void startAuthSession(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || !url.startsWith("https://")) {
+            call.reject("invalid_url");
+            return;
+        }
+        JSObject result = new JSObject();
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            getActivity().startActivity(intent);
+            result.put("opened", true);
+        } catch (Exception error) {
+            result.put("cancelled", true);
+            result.put("error", "no_browser");
+        }
+        call.resolve(result);
     }
 
     private static long longOf(PluginCall call, String key) {

@@ -41,9 +41,10 @@ import {
 } from "@/lib/parity/signup";
 import { authCallbackUrl } from "@/lib/auth/messages";
 import { signInWithGoogle } from "@/lib/auth/google-oauth";
-import { useGoogleBlockedWebViewApp } from "@/lib/auth/in-app-browser";
+import { NATIVE_APP_LABEL, useGoogleBlockedWebViewApp } from "@/lib/auth/in-app-browser";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { GoogleBlockedNote } from "@/components/auth/google-blocked-note";
+import { NativeSocialSignIn } from "@/components/auth/native-social-sign-in";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { PasswordToggle } from "@/components/auth/password-toggle";
 import { foldTr } from "@/lib/documents/page-analysis";
@@ -309,13 +310,19 @@ export function SignupWizard() {
     toast.error(failedText);
   }
 
-  async function googleSignup() {
+  /** Google ve (uygulamada) Apple ile kayıt: onay kutuları ve kayıt bilgisi dönüşten önce hazırlanır. */
+  function prepareOAuthSignup(): boolean {
     const issue = consentIssue();
     if (issue) {
       toast.error(issue);
-      return;
+      return false;
     }
     stashPayload({ ...buildPayload(), consentAcceptedAt: new Date().toISOString() });
+    return true;
+  }
+
+  async function googleSignup() {
+    if (!prepareOAuthSignup()) return;
     const supabase = createClient();
     const { error } = await signInWithGoogle(
       supabase,
@@ -487,7 +494,13 @@ export function SignupWizard() {
                   <span className="cp-legal-hint">{MARKETING_CONSENT_HINT}</span>
                 </span>
               </label>
-              {blockedApp ? (
+              {blockedApp === NATIVE_APP_LABEL ? (
+                <NativeSocialSignIn
+                  next="/kayit/tamamla"
+                  prepare={prepareOAuthSignup}
+                  noteClassName="border-[var(--mk-border)] text-[var(--mk-muted)]"
+                />
+              ) : blockedApp ? (
                 <GoogleBlockedNote
                   app={blockedApp}
                   className="border-[var(--mk-border)] text-[var(--mk-muted)]"

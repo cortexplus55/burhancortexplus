@@ -6,6 +6,7 @@ import { accountActiveOrUnknown } from "@/lib/auth/active-account";
 import {
   NATIVE_STORE_ONLY_MESSAGE,
   nativeGuestHomeRedirect,
+  nativeGuestHomeSearch,
   nativePaymentDecision,
 } from "@/lib/platform/native-payment-policy";
 import { sharedCacheGet, sharedCacheSet } from "@/lib/cache/shared-ttl-cache";
@@ -215,7 +216,8 @@ export async function updateSession(request: NextRequest) {
   if (nativeGuestHome) {
     const url = request.nextUrl.clone();
     url.pathname = nativeGuestHome;
-    url.search = "";
+    // Davet kodu ve hedef kayda taşınır (4 Aralık 2026): `cortexplus.app/?ref=…` uygulamada açılınca kod kaybolmasın.
+    url.search = nativeGuestHomeSearch(request.nextUrl.searchParams);
     return withDevice(redirectCarryingCookies(url, supabaseResponse));
   }
 

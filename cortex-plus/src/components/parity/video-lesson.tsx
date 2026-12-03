@@ -1,6 +1,7 @@
 "use client";
 
 import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { askPushInContext } from "@/lib/platform/native-push";
 import { CREDIT_COSTS, creditLabel, estimateLabel } from "@/lib/credits/config";
 import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode } from "@/lib/learning/path-step-access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -174,6 +175,8 @@ export function VideoLessonSetup({
       trackVideoJob(topicId, chosen, existing.startedAt);
       return;
     }
+    // Uygulamada: video arka planda hazırlanırken "hazır olunca haber verelim" izni (bir kez, yalnız sorulmadıysa).
+    void askPushInContext();
     try {
       const { res, data: body } = await postJsonWithRetry<{
         videoId?: string;

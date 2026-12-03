@@ -1,0 +1,109 @@
+/* Soru fotoğrafı kırpma ekranı (4 Aralık 2026, `photo-cropper.tsx`). Tam ekran, koyu; renkler belirteçten. */
+.cx-crop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: var(--cx-bg-0, #090a0f);
+  color: var(--cx-text-primary, #fff);
+}
+.cx-crop-head h2 {
+  margin: 0;
+  font: var(--cx-t-title-m, 600 18px/1.25 var(--cx-font-sans, system-ui));
+}
+.cx-crop-head p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--cx-text-secondary, #94a3b8);
+}
+.cx-crop-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.cx-crop-stage {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+.cx-crop-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 260px);
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+.cx-crop-frame {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+  outline: 2px solid var(--cx-text-brand, #a5b4fc);
+  cursor: move;
+  touch-action: none;
+}
+.cx-crop-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+}
+.cx-crop-handle::after {
+  content: "";
+  position: absolute;
+  inset: 13px;
+  border-radius: 50%;
+  background: var(--cx-text-primary, #fff);
+  box-shadow: 0 0 0 2px var(--cx-brand-strong, #4f46e5);
+}
+.cx-crop-handle[data-corner="nw"] {
+  left: -22px;
+  top: -22px;
+  cursor: nwse-resize;
+}
+.cx-crop-handle[data-corner="ne"] {
+  right: -22px;
+  top: -22px;
+  cursor: nesw-resize;
+}
+.cx-crop-handle[data-corner="sw"] {
+  left: -22px;
+  bottom: -22px;
+  cursor: nesw-resize;
+}
+.cx-crop-handle[data-corner="se"] {
+  right: -22px;
+  bottom: -22px;
+  cursor: nwse-resize;
+}
+.cx-crop-actions {
+  display: grid;
+  gap: 8px;
+}
+.cx-crop-primary,
+.cx-crop-secondary {
+  min-height: 48px;
+  border-radius: 999px;
+  font: var(--cx-t-button-l, 600 16px/1 var(--cx-font-sans, system-ui));
+}
+.cx-crop-primary {
+  background: var(--cx-gradient-brand, #4f46e5);
+  color: var(--cx-text-on-brand, #fff);
+}
+.cx-crop-secondary {
+  background: var(--cx-bg-2, #172033);
+  color: var(--cx-text-primary, #fff);
+}
+.cx-crop-primary:disabled,
+.cx-crop-secondary:disabled {
+  opacity: 0.6;
+}
+.cx-crop-primary:focus-visible,
+.cx-crop-secondary:focus-visible {
+  outline: 1px solid var(--cx-focus, #22d3ee);
+  outline-offset: 3px;
+}

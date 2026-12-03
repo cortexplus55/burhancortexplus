@@ -2,8 +2,12 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { isNativeApp, useNetworkStatus } from "@/lib/platform/native";
 import { appUrlPath } from "@/lib/platform/native-links";
+import { BACK_EXIT_HINT, decideBack } from "@/lib/platform/native-back";
+import { NativePullRefresh } from "@/components/native/native-pull-refresh";
+import { NativeGuestIntro } from "@/components/native/native-guest-intro";
 import { initNativePush } from "@/lib/platform/native-push";
 import { initLocalReminderTaps, REMINDERS_CHANGED_EVENT, syncLocalReminders } from "@/lib/platform/native-reminders";
 import { markReviewInstall } from "@/lib/platform/native-review";
@@ -17,8 +21,11 @@ import "@/styles/native-app.css";
  *
  * - Açılış ekranı sayfa hazır olunca kapanır (yapılandırmadaki 2,5 sn yalnız emniyet).
  * - Durum çubuğu koyu zeminde açık yazı.
- * - Android geri tuşu: geçmiş varsa bir sayfa geri, yoksa uygulama arka plana alınır (kapanmaz).
- * - Uygulamayı açan bağlantı (bildirim, evrensel bağlantı) kendi alan adımızsa o sayfa açılır.
+ * - Android geri tuşu: geçmiş varsa bir sayfa geri; ana sekmenin kökündeyken ilk basış "Çıkmak için tekrar bas",
+ *   2 sn içindeki ikinci basış uygulamayı kapatır (4 Aralık 2026, `native-back.ts`).
+ * - Uygulamayı açan bağlantı (bildirim, evrensel bağlantı) kendi alan adımızsa o sayfa açılır. Google ve Apple ile
+ *   girişin dönüşü (`/auth/callback`) tam sayfa geçişiyle açılır: oturumu sunucu ucu kurar.
+ * - Klavye açıkken alt sekme çubuğu gizlenir (`cx-keyboard-open`): yazı alanının üstüne binmez.
  * - Anlık bildirim dinleyicileri; izin daha önce verilmişse cihaz kaydı yenilenir.
  * - Bağlantı kopunca üstte "Bağlantı koptu — tekrar dene" çubuğu.
  * - Mobil 1. adım (26 Kasım 2026): yerel çalışma hatırlatması açılışta ve öne gelişte yeniden kurulur, hatırlatmaya
@@ -49,13 +56,21 @@ export function NativeBootstrap() {
       }
       try {
         const { App } = await import("@capacitor/app");
+        let lastHintAt: number | null = null;
         const back = await App.addListener("backButton", ({ canGoBack }) => {
-          if (canGoBack) window.history.back();
-          else void App.minimizeApp();
+          const action = decideBack(canGoBack, lastHintAt, Date.now());
+          if (action.kind === "back") window.history.back();
+          else if (action.kind === "exit") void App.exitApp();
+          else {
+            lastHintAt = Date.now();
+            toast(BACK_EXIT_HINT, { duration: 2000 });
+          }
         });
         const open = await App.addListener("appUrlOpen", ({ url }) => {
           const path = appUrlPath(url);
-          if (path) navigate(path);
+          if (!path) return;
+          if (path.startsWith("/auth/")) window.location.assign(path);
+          else navigate(path);
         });
         const resume = await App.addListener("appStateChange", ({ isActive }) => {
           if (isActive) void syncLocalReminders();
@@ -68,6 +83,19 @@ export function NativeBootstrap() {
         }
       } catch {
         /* uygulama eklentisi yoksa varsayılan davranış */
+      }
+      try {
+        const { Keyboard } = await import("@capacitor/keyboard");
+        const root = document.documentElement;
+        const shown = await Keyboard.addListener("keyboardWillShow", () => root.classList.add("cx-keyboard-open"));
+        const hidden = await Keyboard.addListener("keyboardWillHide", () => root.classList.remove("cx-keyboard-open"));
+        if (active) cleanups.push(() => void shown.remove(), () => void hidden.remove());
+        else {
+          void shown.remove();
+          void hidden.remove();
+        }
+      } catch {
+        /* klavye eklentisi yoksa çubuk yerinde kalır */
       }
       await initNativePush(navigate);
       await initLocalReminderTaps(navigate);
@@ -89,6 +117,8 @@ export function NativeBootstrap() {
   return (
     <>
       <NativeOfflineLayer />
+      <NativePullRefresh />
+      <NativeGuestIntro />
       <NativeUpdateGate />
       <NativeLockGate />
     </>

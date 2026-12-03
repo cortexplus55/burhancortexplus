@@ -40,6 +40,7 @@ import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import type { RecentConversation } from "@/lib/student/conversation-time";
 import "@/styles/parity-shell.css";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
+import { triggerHaptic } from "@/lib/platform/native";
 import "@/styles/cx-shell.css";
 import "@/styles/cx-pages.css";
 import "@/styles/home-cockpit.css";
@@ -449,7 +450,8 @@ export function ParitySorShell({
 
       {/* Telefon alt çubuğu (13 Kasım 2026, Faz 2): Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil. Profil sekmesinde
           planlı 28 px halka; Kütüphane paneli açar. */}
-      {showTopBar ? <nav className="cp-sor-bottomnav" aria-label="Ana gezinme">
+      {/* Uygulamada sekme geçişinde hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz. */}
+      {showTopBar ? <nav className="cp-sor-bottomnav" aria-label="Ana gezinme" onClickCapture={() => void triggerHaptic("selection")}>
         {studentBottomTabs
           .filter((tab) => tab.id !== "profile")
           .map((tab) => {

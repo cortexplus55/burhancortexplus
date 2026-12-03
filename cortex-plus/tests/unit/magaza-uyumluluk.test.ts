@@ -67,10 +67,11 @@ describe("uygulamada web ödemesi yok: karar tablosu", async () => {
     for (const path of ["/fiyatlandirma", "/odeme/basarili", "/odeme/basarisiz", "/odeme/veli/tesekkurler", "/veli-odeme/abc"]) {
       expect(nativePaymentDecision(path, IOS_UA)).toEqual({ kind: "redirect", to: "/pay" });
     }
-    for (const path of ["/ozellikler", "/ornek", "/sinav-hazirligi"]) {
+    for (const path of ["/ozellikler", "/sinav-hazirligi"]) {
       expect(nativePaymentDecision(path, ANDROID_UA)).toEqual({ kind: "redirect", to: "/" });
     }
-    for (const path of ["/pay", "/odemeler", "/ayarlar", "/hesap-silme", "/gizlilik", "/kullanim-kosullari", "/kvkk"]) {
+    // 4 Aralık 2026: "/ornek" uygulamada açık (misafir örnek dersi girişsiz inceler; veli ödeme satırı gizli).
+    for (const path of ["/pay", "/odemeler", "/ayarlar", "/hesap-silme", "/gizlilik", "/kullanim-kosullari", "/kvkk", "/ornek"]) {
       expect(nativePaymentDecision(path, ANDROID_UA)).toBeNull();
     }
   });

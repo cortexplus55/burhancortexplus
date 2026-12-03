@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { APP_PACKAGE_ID } from "@/lib/platform/app-version";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,12 @@ export const dynamic = "force-dynamic";
  * Kurulum adımları: `docs/delivery/MAGAZA-UYGULAMASI.md`.
  */
 
-const PACKAGE_NAME = process.env.ANDROID_PACKAGE_NAME ?? "";
+/*
+  4 Aralık 2026: Capacitor uygulamasının paket adı (`app.cortexplus.mobile`) varsayılan; aynı dosya artık Android App
+  Links'i de doğruluyor (davet, kayıt ve QR bağlantıları uygulama yüklüyse uygulamada açılır,
+  `AndroidManifest.xml` → `autoVerify`). Ortam değişkeni yalnız başka bir paket için.
+*/
+const PACKAGE_NAME = process.env.ANDROID_PACKAGE_NAME?.trim() || APP_PACKAGE_ID;
 /**
  * Virgülle ayrılmış SHA-256 parmak izleri.
  *

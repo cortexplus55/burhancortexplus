@@ -193,12 +193,12 @@ describe("zorunlu güncelleme", async () => {
     env.native = true;
     env.platform = "android";
     const fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ status: "update_required", minimum: "1.2", latest: "1.2", storeUrl: "https://play.google.com/store/apps/details?id=app.cortexplus.mobile" })),
+      new Response(JSON.stringify({ status: "update_required", minSupportedVersion: "1.2", latestVersion: "1.2", storeUrl: "https://play.google.com/store/apps/details?id=app.cortexplus.mobile", maintenanceMode: { active: false, message: null } })),
     );
     vi.stubGlobal("fetch", fetchMock);
     render(<NativeUpdateGate />);
     const dialog = await screen.findByRole("alertdialog", { name: "Yeni sürüm gerekli" });
-    expect(String((fetchMock.mock.calls[0] as unknown as [string])[0])).toBe("/api/app/version?platform=android&version=1.0");
+    expect(String((fetchMock.mock.calls[0] as unknown as [string])[0])).toBe("/api/mobile/config?platform=android&version=1.0");
     expect(dialog.querySelector("a")?.getAttribute("href")).toContain("play.google.com");
     expect(screen.queryByRole("button", { name: "Sonra" })).toBeNull();
   });
@@ -206,11 +206,11 @@ describe("zorunlu güncelleme", async () => {
   it("öneri şeridi kapatılır; App Store kimliği yoksa yol tarif edilir", async () => {
     env.native = true;
     env.platform = "ios";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "update_required", minimum: "2.0", latest: "2.0", storeUrl: null }))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "update_required", minSupportedVersion: "2.0", latestVersion: "2.0", storeUrl: null }))));
     const { unmount } = render(<NativeUpdateGate />);
     expect((await screen.findByRole("alertdialog")).textContent).toContain("App Store'u aç");
     unmount();
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "update_available", minimum: "1.0", latest: "1.1", storeUrl: null }))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "update_available", minSupportedVersion: "1.0", latestVersion: "1.1", storeUrl: null }))));
     render(<NativeUpdateGate />);
     expect((await screen.findByRole("status")).textContent).toContain("yeni sürümü hazır");
     fireEvent.click(screen.getByRole("button", { name: "Sonra" }));
