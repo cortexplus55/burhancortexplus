@@ -12,6 +12,7 @@ import { LifecycleMailsCard } from "@/components/admin/lifecycle-mails-card";
 import { LIFECYCLE_MAILS } from "@/lib/email/lifecycle-templates";
 import { formatDate, formatNumber } from "@/lib/format";
 import { createServiceClient } from "@/lib/supabase/server";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 
 export const metadata = { title: "Yönetim · E-posta ve Davet" };
 export const dynamic = "force-dynamic";
@@ -163,7 +164,7 @@ export default async function AdminEpostaPage() {
 
       <AdminCard
         title="Davet programı"
-        desc="Arkadaşını davet eden ve davetli ilk çalışmasını yapınca iki tarafa ders hediyesi yazılır; davet eden en çok 3 hediye alır."
+        desc={`Arkadaşını davet eden ve davetli ilk çalışmasını yapınca iki tarafa ${REWARD_CREDITS.referral} Ek Kredi yazılır; davet eden en çok 3 hediye alır.`}
       >
         {stats ? (
           <div className="grid gap-4">
