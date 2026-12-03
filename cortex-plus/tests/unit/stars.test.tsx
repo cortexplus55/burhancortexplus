@@ -65,7 +65,8 @@ describe("yıldız veren yerler", () => {
     // Deneme başına; kayıtlı içeriğin tekrarı düğüm başına günde bir kez (30 Ekim 2026, `prepStarRef`).
     expect(node).toContain("ref: prepStarRef({ attemptId: attempt.id as string, nodeId,");
     expect(node).toContain("amount: prepStars(kind, completed.score, completed.total),");
-    expect(node).toMatch(/score: completed\.score,\s+total: completed\.total,\s+stars,/);
+    // Ölçümsüz bitişte (çözülen soru 0) yanıt kayıttaki 0/1 değil 0/0 taşır (3 Aralık 2026, `measured-score.ts`).
+    expect(node).toMatch(/score: reported\.score,\s+total: reported\.total,\s+stars,/);
   });
 
   it("düello, sohbet, okuldan katılım ve davet edilenin aboneliği", () => {
