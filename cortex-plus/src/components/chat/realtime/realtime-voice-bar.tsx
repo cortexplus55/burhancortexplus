@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Camera, Mic, MicOff, Plus, RotateCcw, Square, X } from "lucide-react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
-import type { BoardCard } from "@/lib/tutor/realtime/config";
+import { LOW_CREDIT_WARNING, REALTIME_MINUTE_CREDITS, type BoardCard } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
 import {
   useRealtimeTutor,
@@ -26,10 +26,12 @@ import "@/styles/realtime-voice.css";
                               metinle gelen final satır (söz yazıya dökülemedi) akıştan kaldırılır.
     onBoardCard(card)         { id, kind: "formula" | "concept", title, body }: tahta kartı; akışa eklenir.
     onEnded(result)           { conversationId, seconds, reason }: çubuğun işi bitti, yazma alanı geri gelebilir. Normal
-                              bitişte konuşma kaydedilince; hata ya da Plus davetinde öğrenci paneli kapatınca (davet
+                              bitişte konuşma kaydedilince; hata ya da kredi davetinde öğrenci paneli kapatınca (davet
                               ekranda kalsın diye) çağrılır. Bir kez.
-    onUpgrade()               "Plus'a geç"; verilmezse ödeme sayfasına gider.
-  Kartları çubuk kendisi de çizer (`showBoard`, varsayılan: `onBoardCard` verilmemişse).
+    onUpgrade()               "Kredi al" (Merkezi Kredi, 3 Aralık 2026: yetersiz kredi penceresi); verilmezse ödeme
+                              sayfasına gider.
+  Kartları çubuk kendisi de çizer (`showBoard`, varsayılan: `onBoardCard` verilmemişse). Bakiye bir sonraki dakikaya
+  yetmiyorsa dakikanın son 15 saniyesinde nazik uyarı görünür; dakika bitince görüşme temizce kapanır.
 */
 
 export type RealtimeVoiceBarProps = {
@@ -59,12 +61,10 @@ export const STATUS_TEXT: Record<Exclude<RealtimeTutorStatus, "error">, string> 
 };
 
 export const MUTED_TEXT = "Mikrofonun kapalı";
-export const TRIAL_LABEL = "Ücretsiz deneme";
-export const PLUS_INVITE_TITLE = "Canlı sesli öğretmen Plus'ta";
-export const PLUS_INVITE_BODY = "Öğretmenle istediğin kadar konuş; söylediklerin sohbetine kaydedilir.";
+export const CREDIT_INVITE_TITLE = "Sesli ders için kredin yetmiyor";
+export const CREDIT_INVITE_BODY = `Dakikası ${REALTIME_MINUTE_CREDITS} Kredi; söylediklerin sohbetine kaydedilir.`;
 
-const PAY_HREF = "/pay?plan=plus";
-const LIMITS_HREF = "/krediler";
+const PAY_HREF = "/pay";
 
 export function formatClock(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
@@ -104,9 +104,8 @@ function VoiceOrb({ mode, readLevels }: { mode: OrbMode; readLevels: () => { inp
   );
 }
 
-const PROBLEM_ACTION: Record<RealtimeTutorProblem, "plus" | "retry" | "limits"> = {
-  plus: "plus",
-  quota: "limits",
+const PROBLEM_ACTION: Record<RealtimeTutorProblem, "credits" | "retry"> = {
+  credits: "credits",
   mic_denied: "retry",
   mic_missing: "retry",
   network: "retry",
@@ -190,8 +189,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       : tutor.muted && tutor.status === "listening"
         ? MUTED_TEXT
         : STATUS_TEXT[tutor.status];
-  const clock =
-    tutor.trialLeft != null ? `${TRIAL_LABEL} · ${formatClock(tutor.trialLeft)}` : live ? formatClock(tutor.elapsed) : null;
+  const clock = live ? formatClock(tutor.elapsed) : null;
 
   const problem = tutor.status === "error" ? tutor.problem : null;
   const action = problem ? PROBLEM_ACTION[problem] : null;
@@ -212,11 +210,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       ) : null}
 
       <div className="cx-rv-panel">
-        {problem === "plus" ? (
+        {problem === "credits" ? (
           <div className="cx-rv-invite" role="status">
-            <p className="cx-rv-invite-title">{PLUS_INVITE_TITLE}</p>
+            <p className="cx-rv-invite-title">{CREDIT_INVITE_TITLE}</p>
             {tutor.message ? <p className="cx-rv-invite-body">{tutor.message}</p> : null}
-            <p className="cx-rv-invite-body">{PLUS_INVITE_BODY}</p>
+            <p className="cx-rv-invite-body">{CREDIT_INVITE_BODY}</p>
           </div>
         ) : (
           <div className="cx-rv-status" aria-live="polite">
@@ -230,26 +228,27 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             {notice}
           </p>
         ) : null}
+        {live && tutor.lowCredit ? (
+          <p className="cx-rv-notice" role="status" data-low-credit="">
+            {LOW_CREDIT_WARNING}
+          </p>
+        ) : null}
 
         <div className="cx-rv-row">
           <VoiceOrb mode={orbMode} readLevels={tutor.readLevels} />
 
           {problem ? (
             <div className="cx-rv-actions">
-              {action === "plus" ? (
+              {action === "credits" ? (
                 onUpgrade ? (
                   <button type="button" className="cx-rv-cta cx-brand" onClick={upgrade}>
-                    Plus&apos;a geç
+                    Kredi al
                   </button>
                 ) : (
                   <Link href={PAY_HREF} className="cx-rv-cta cx-brand" onClick={close}>
-                    Plus&apos;a geç
+                    Kredi al
                   </Link>
                 )
-              ) : action === "limits" ? (
-                <Link href={LIMITS_HREF} className="cx-rv-cta cx-glass" onClick={close}>
-                  Kullanım limitleri
-                </Link>
               ) : (
                 <button type="button" className="cx-rv-cta cx-glass" onClick={restart}>
                   <RotateCcw aria-hidden="true" />

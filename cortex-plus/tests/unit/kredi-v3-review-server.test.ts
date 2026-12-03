@@ -303,7 +303,9 @@ describe("ücretsiz sınır cümleleri Plus'ı sınırsız göstermez (bulgu 29)
   it("soru çözücünün ret metinleri de aynı", () => {
     const run = read("src/lib/solve/solve-run.ts");
     expect(run).not.toContain("sınır yok");
-    expect(run.match(/Plus'a geçip beklemeden devam edebilirsin\./g)?.length).toBe(2);
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz sayaç yok; yetersiz kredi kesin rakamla söylenir (`insufficientMessage`).
+    expect(run).not.toContain("Plus'a geçip beklemeden devam edebilirsin.");
+    expect(run).toContain("insufficientMessage(");
     expect(read("src/lib/api/guards.ts")).not.toContain("sınır yok");
   });
 });

@@ -62,17 +62,20 @@ async function setup(page: Page) {
       ended.push(route.request().postDataJSON());
       return route.fulfill({ json: { ok: true, conversationId: "conv-e2e", seconds: 12, chargedMinutes: 1, saved: true } });
     }
-    if (url.endsWith("/tick")) return route.fulfill({ json: { ok: true, minute: 2, paidSeconds: 120 } });
+    // Merkezi Kredi (3 Aralık 2026): ilk dakika bağlantı kurulunca (/connected) düşer.
+    if (url.endsWith("/connected")) return route.fulfill({ json: { ok: true, minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true } });
+    if (url.endsWith("/tick")) return route.fulfill({ json: { ok: true, minute: 2, paidSeconds: 120, balance: 70, nextAffordable: true } });
     return route.fulfill({
       json: {
         ok: true,
         sessionId: "00000000-0000-4000-8000-0000000000bb",
         sdp: "v=0\r\nfake-answer",
         access: "paid",
-        trialSeconds: null,
         minuteSeconds: 60,
+        minuteCredits: 15,
+        warnSeconds: 15,
         maxSeconds: 1800,
-        tickLeadSeconds: 5,
+        tickLeadSeconds: 0,
         boardCardMax: 6,
       },
     });
@@ -148,11 +151,12 @@ for (const width of [390, 1280]) {
 }
 
 /*
-  27 Kasım 2026 (Burhan): ücretsiz hesapta "Konuş" görünür ama canlı ses açılmaz; dokununca mikrofon istenmeden ve sesli
-  ders ucuna gidilmeden Plus yükseltme penceresi açılır.
+  Merkezi Kredi (3 Aralık 2026, Burhan): paket kilidi yok; ücretsiz hesapta da "Konuş" sesli dersi açar. Bakiye bir
+  dakikaya (15 Kredi) yetmiyorsa uç 402 `INSUFFICIENT_CREDITS` verir (kredi düşmez), çubuk kredi davetini gösterir; Plus
+  dili yok. (27 Kasım'ın "ücretsizde Plus penceresi, uca gidilmez" kuralı bilerek değişti.)
 */
 for (const width of [390, 1280]) {
-  test(`ücretsiz hesap ${width} px: Konuş Plus penceresini açar, mikrofon ve uç isteği yok`, async ({ page }) => {
+  test(`ücretsiz hesap ${width} px: Konuş sesli dersi açar; kredi yetmezse kredi daveti`, async ({ page }) => {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 800 });
     let sessionRequests = 0;
     await page.addInitScript(() => {
@@ -174,16 +178,27 @@ for (const width of [390, 1280]) {
     });
     await page.route("**/api/tutor/realtime-session**", (route) => {
       sessionRequests += 1;
-      return route.fulfill({ status: 402, json: { ok: false, code: "plus_required", message: "" } });
+      return route.fulfill({
+        status: 402,
+        json: {
+          ok: false,
+          code: "INSUFFICIENT_CREDITS",
+          message: "Canlı sesli öğretmenin bir dakikası 15 Kredi; şu an 9 Kredin var.",
+          required: 15,
+          available: 9,
+          deficit: 6,
+        },
+      });
     });
     await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama");
     const talk = page.getByRole("button", { name: "Konuş" });
     await expect(talk).toBeVisible();
     await talk.click();
-    await expect(page.getByText(/Canlı sesli öğretmen Plus'ta\./)).toBeVisible();
-    await expect(page.locator("section.cx-rv")).toHaveCount(0);
-    expect(sessionRequests).toBe(0);
-    expect(await page.evaluate(() => (window as unknown as { __mic: number }).__mic)).toBe(0);
+    await expect(page.locator("section.cx-rv")).toHaveCount(1);
+    await expect(page.getByText("Sesli ders için kredin yetmiyor")).toBeVisible();
+    await expect(page.getByText(/Canlı sesli öğretmen Plus'ta\./)).toHaveCount(0);
+    expect(sessionRequests).toBe(1);
+    expect(await page.evaluate(() => (window as unknown as { __mic: number }).__mic)).toBe(1);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });

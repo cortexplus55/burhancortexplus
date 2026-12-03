@@ -41,6 +41,8 @@ export type SolveDone = Extract<SolvePhase, { kind: "done" }>;
 export const SOLVE_STAGE_LABEL = {
   solving: "Soruyu okuyup çözüyorum…",
   checking: "İki çözümü karşılaştırıyorum…",
+  /** Kredisiz sayım (3 Aralık 2026): çok sorulu sayfada kredi düşmeden önce. */
+  counting: "Fotoğraftaki soruları sayıyorum…",
 } as const;
 
 /** Bir olaydan sonraki ekran durumu. "saved" ve "done" durumu değiştirmez. */
@@ -86,6 +88,12 @@ export type SolveRequest = {
    */
   documentId?: string;
   operationId?: string;
+  /**
+   * Çok sorulu sayfanın onaylı sorusu (3 Aralık 2026, Merkezi Kredi): kredisi onayda düştü (`confirmSolveBatch`);
+   * sunucu yeniden kesmez, çözüm gelmezse yalnız bu sorunun kredisini iade eder.
+   */
+  batchId?: string;
+  question?: string;
   signal?: AbortSignal;
 };
 
@@ -113,6 +121,18 @@ export class SolveImageError extends Error {
  * nedenini görür (önceden sunucu 400 veriyor, ekran "soruyu yaz" diyordu).
  */
 export async function solveUploadFile(file: File): Promise<File> {
+  // Aynı fotoğraf önce sayılır, sonra çözülür (3 Aralık 2026): bir kez küçültülür.
+  const cached = preparedUploads.get(file);
+  if (cached) return cached;
+  const prepared = prepareUploadFile(file);
+  preparedUploads.set(file, prepared);
+  prepared.catch(() => preparedUploads.delete(file));
+  return prepared;
+}
+
+const preparedUploads = new WeakMap<File, Promise<File>>();
+
+async function prepareUploadFile(file: File): Promise<File> {
   const first = await compressImageForUpload(file, { accepts: SOLVE_IMAGE_TYPES });
   const type = solveImageType(first);
   const typed = type && first.type !== type ? new File([first], first.name, { type, lastModified: first.lastModified }) : first;
@@ -146,6 +166,10 @@ export async function requestSolve(request: SolveRequest, onEvent: (event: Solve
   if (request.conversationId) form.append("conversationId", request.conversationId);
   if (request.review) form.append("review", "1");
   if (request.intent) form.append("intent", request.intent);
+  if (request.batchId && request.question) {
+    form.append("batchId", request.batchId);
+    form.append("question", request.question);
+  }
   let response: Response;
   try {
     response = await fetch("/api/ai/solve", { method: "POST", body: form, signal: request.signal });
@@ -165,7 +189,7 @@ export async function requestSolve(request: SolveRequest, onEvent: (event: Solve
       message:
         response.status === 400
           ? (specific ?? SOLVE_TEXT_TOO_SHORT)
-          : (payload.error ?? "Çözüm bu sefer gelmedi. Hakkın düşmedi. Yeniden dene."),
+          : (payload.error ?? "Çözüm bu sefer gelmedi. Kredin düşmedi. Yeniden dene."),
       status: response.status,
     });
     return;
@@ -191,5 +215,126 @@ export async function requestSolve(request: SolveRequest, onEvent: (event: Solve
       }
       onEvent(event);
     }
+  }
+}
+
+/* -------------------------------------------------------------------------------------------------------------- */
+/* Çok sorulu sayfa (3 Aralık 2026, Merkezi Kredi): kredi düşmeden önce sayım ve onay.                             */
+/* -------------------------------------------------------------------------------------------------------------- */
+
+/** Kredi reddi (402): kod, öğrenciye görünen metin ve varsa gereken / mevcut / eksik kredi. */
+export type SolveRefused = {
+  kind: "refused";
+  status: number;
+  code: string;
+  message: string;
+  required?: number;
+  available?: number;
+  deficit?: number;
+};
+
+export type SolveDetectResult =
+  /** Sayıldı: numaralar sayfadaki sırayla (tek soruda tek eleman). */
+  | { kind: "count"; numbers: string[] }
+  /** Sayılamadı (çağrı düştü, okunamadı, ağ): fotoğraf doğrudan çözücüye gider. */
+  | { kind: "unknown" }
+  | SolveRefused;
+
+function refusedFrom(status: number, payload: Record<string, unknown>, fallback: string): SolveRefused {
+  const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+  return {
+    kind: "refused",
+    status,
+    code: typeof payload.code === "string" ? payload.code : "request_failed",
+    message: typeof payload.error === "string" && payload.error ? payload.error : fallback,
+    required: number(payload.required),
+    available: number(payload.available),
+    deficit: number(payload.deficit),
+  };
+}
+
+/**
+ * Fotoğraftaki soruları kredisiz sayar (`/api/ai/solve/detect`). Kredi çağrısı yapılmaz. Fotoğraf gönderilecek biçime
+ * getirilemezse ya da sunucu fotoğrafı reddederse "refused"; sayım düşerse "unknown" (çağıran doğrudan çözer).
+ */
+export async function detectSolveQuestions(request: {
+  file?: File | null;
+  documentId?: string;
+  text?: string;
+  signal?: AbortSignal;
+}): Promise<SolveDetectResult> {
+  const form = new FormData();
+  if (request.file) {
+    try {
+      form.append("file", await solveUploadFile(request.file));
+    } catch (error) {
+      if (!(error instanceof SolveImageError)) return { kind: "unknown" };
+      return { kind: "refused", status: 400, code: `image_${error.problem}`, message: error.message };
+    }
+  } else if (request.documentId) {
+    form.append("documentId", request.documentId);
+  } else {
+    return { kind: "unknown" };
+  }
+  if (request.text?.trim()) form.append("text", request.text.trim());
+  let response: Response;
+  try {
+    response = await fetch("/api/ai/solve/detect", { method: "POST", body: form, signal: request.signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    return { kind: "unknown" };
+  }
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  // Fotoğrafın kendisi reddedildi (biçim, boy, telefon fotoğrafı yok, içerik) ya da okunamayan fotoğraf kapısı
+  // (PHOTO_ABUSE_CODE): çözücü de aynı nedenle reddederdi.
+  if (response.status === 400 || response.status === 402 || response.status === 422) {
+    return refusedFrom(response.status, payload, SOLVE_TEXT_TOO_SHORT);
+  }
+  if (!response.ok || payload.state !== "ready" || !Array.isArray(payload.numbers)) return { kind: "unknown" };
+  const numbers = (payload.numbers as unknown[]).map((item) => String(item)).filter((item) => /^\d{1,2}$/.test(item));
+  return numbers.length ? { kind: "count", numbers } : { kind: "unknown" };
+}
+
+export type SolveBatchResult = { kind: "charged"; charged: number } | SolveRefused;
+
+/**
+ * "Hepsini çöz" onayı: bütün soruların kredisi tek istekte düşer (ya hepsi ya hiçbiri). Kredi yetmezse 402
+ * `INSUFFICIENT_CREDITS` (gereken, mevcut, eksik), hiçbir şey düşmez.
+ */
+export async function confirmSolveBatch(request: {
+  batchId: string;
+  questions: readonly string[];
+  photo: boolean;
+  signal?: AbortSignal;
+}): Promise<SolveBatchResult> {
+  let response: Response;
+  try {
+    response = await fetch("/api/ai/solve/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ batchId: request.batchId, questions: request.questions, photo: request.photo }),
+      signal: request.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    return { kind: "refused", status: 0, code: "network", message: "Çevrimdışısın. Kredin düşmedi; yeniden dene." };
+  }
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) return refusedFrom(response.status, payload, "Kredi şu an düşülemedi. Kredin düşmedi; yeniden dene.");
+  return { kind: "charged", charged: typeof payload.charged === "number" ? payload.charged : 0 };
+}
+
+/** Durdurulan toplu çözüm: çözümü başlamamış soruların kredisi iade edilir. Asla fırlatmaz; sayfadan çıkarken de gider. */
+export function releaseSolveBatch(request: { batchId: string; questions: readonly string[] }): void {
+  if (!request.questions.length) return;
+  try {
+    void fetch("/api/ai/solve/release", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ batchId: request.batchId, questions: request.questions }),
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // ağ yok: kredi düşmüş kalır (defterde görünür)
   }
 }

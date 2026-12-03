@@ -341,8 +341,8 @@ function solveOk() {
 }
 
 describe("orkestrasyon", () => {
-  it("yazılan iki numaralı soru önce teklif kartı açar (her soru ayrı); 'Hepsini sırayla çöz' iki kart çözer", async () => {
-    mockFetch();
+  it("yazılan iki numaralı soru: kredi düşmeden önce '2 soru bulundu · Toplam 4 Kredi'; onayda tek kesinti, sonra iki kart", async () => {
+    const calls = mockFetch();
     solveOk();
     renderV3();
     const box = screen.getByPlaceholderText(V3_COMPOSER_PLACEHOLDER);
@@ -353,21 +353,104 @@ describe("orkestrasyon", () => {
       fireEvent.keyDown(box, { key: "Enter" });
     });
     const offer = screen.getByRole("article", { name: "Sıradaki sorular" });
-    expect(offer.textContent).toContain("2 soru buldum");
-    expect(offer.textContent).toContain("2 çözüm hakkı");
+    expect(offer.textContent).toContain("2 soru bulundu · Toplam 4 Kredi");
+    // Onaydan önce kredi çağrısı ve çözüm yok.
     expect(vi.mocked(requestSolve)).not.toHaveBeenCalled();
+    expect(calls.some((call) => call.url.includes("/api/ai/solve/confirm"))).toBe(false);
+    expect(within(offer).getByRole("button", { name: "Yalnız 1. soruyu çöz (2 Kredi)" })).toBeTruthy();
     await act(async () => {
-      fireEvent.click(within(offer).getByRole("button", { name: "Hepsini sırayla çöz (2)" }));
+      fireEvent.click(within(offer).getByRole("button", { name: "Hepsini çöz (4 Kredi)" }));
     });
     await waitFor(() => expect(vi.mocked(requestSolve)).toHaveBeenCalledTimes(2));
-    const notes = vi.mocked(requestSolve).mock.calls.map((call) => call[0].text);
-    expect(notes[0]).toContain("3 katının 5 fazlası");
-    expect(notes[1]).toContain("x + 2y = 10");
+    const confirm = calls.filter((call) => call.url.includes("/api/ai/solve/confirm"));
+    expect(confirm).toHaveLength(1);
+    expect(confirm[0]!.body).toMatchObject({ questions: ["1", "2"], photo: false });
+    const batchId = confirm[0]!.body!.batchId as string;
+    const requests = vi.mocked(requestSolve).mock.calls.map((call) => call[0]);
+    expect(requests[0]!.text).toContain("3 katının 5 fazlası");
+    expect(requests[1]!.text).toContain("x + 2y = 10");
+    expect(requests.map((request) => [request.batchId, request.question])).toEqual([
+      [batchId, "1"],
+      [batchId, "2"],
+    ]);
     expect(screen.getByText("Soru 1/2 · 1. soru")).toBeTruthy();
     expect(screen.getByText("Soru 2/2 · 2. soru")).toBeTruthy();
   });
 
-  it("çok sorulu fotoğraf: ilk çözümden sonra kalan sorular için teklif; 'Yalnız 2. soruyu çöz' aynı fotoğrafı numarayla ister", async () => {
+  it("onayda kredi yetmezse (402 INSUFFICIENT_CREDITS) çözüm yok, kart yeniden açılır", async () => {
+    mockFetch({
+      "/api/ai/solve/confirm": () =>
+        Response.json(
+          { code: "INSUFFICIENT_CREDITS", error: "Kredin yetmiyor: bunun için 4 Kredi gerekiyor, 3 Kredin var.", required: 4, available: 3, deficit: 1 },
+          { status: 402 },
+        ),
+    });
+    solveOk();
+    renderV3();
+    const box = screen.getByPlaceholderText(V3_COMPOSER_PLACEHOLDER);
+    fireEvent.change(box, {
+      target: { value: "1) Işık yılı neyi ölçer? Açıklayınız.\n2) Güneş'e en yakın gezegen hangisidir?" },
+    });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("article", { name: "Sıradaki sorular" })).getByRole("button", { name: "Hepsini çöz (4 Kredi)" }));
+    });
+    expect(await screen.findByText(/Kredin yetmiyor: bunun için 4 Kredi gerekiyor, 3 Kredin var\./)).toBeTruthy();
+    expect(vi.mocked(requestSolve)).not.toHaveBeenCalled();
+    const offers = screen.getAllByRole("article", { name: "Sıradaki sorular" });
+    expect(within(offers[offers.length - 1]!).getByRole("button", { name: "Hepsini çöz (4 Kredi)" })).toBeTruthy();
+  });
+
+  it("çok sorulu fotoğraf: önce kredisiz sayım; KREDİ DÜŞMEDEN ÖNCE teklif; 'Yalnız 2. soruyu çöz (2 Kredi)' aynı fotoğrafı numarayla ister", async () => {
+    const calls = mockFetch({
+      "/api/ai/solve/detect": () => Response.json({ state: "ready", numbers: ["1", "2", "3"], count: 3 }),
+    });
+    solveOk();
+    renderV3();
+    await act(async () => {
+      dispatchComposerAttach({ type: "remote", doc: { documentId: "11111111-2222-4333-8444-555555555555", fileName: "sayfa.jpg" } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Soruları sırayla çöz" }));
+    });
+    const offer = await screen.findByRole("article", { name: "Sıradaki sorular" });
+    expect(offer.textContent).toContain("3 soru bulundu · Toplam 6 Kredi");
+    // Sayım belge kimliğiyle gitti; çözüm ve kredi çağrısı yok.
+    expect(calls.filter((call) => call.url.includes("/api/ai/solve/detect"))).toHaveLength(1);
+    expect(vi.mocked(requestSolve)).not.toHaveBeenCalled();
+    expect(calls.some((call) => call.url.includes("/api/ai/solve/confirm"))).toBe(false);
+    await act(async () => {
+      fireEvent.click(within(offer).getByRole("button", { name: "Yalnız 2. soruyu çöz (2 Kredi)" }));
+    });
+    await waitFor(() => expect(vi.mocked(requestSolve)).toHaveBeenCalledTimes(1));
+    const first = vi.mocked(requestSolve).mock.calls[0]![0];
+    expect(first.text).toBe("2. soruyu çöz");
+    expect(first.documentId).toBe("11111111-2222-4333-8444-555555555555");
+    expect(first.batchId).toBeUndefined();
+    // Kalanlar yeniden teklif edilir (1 ve 3).
+    const next = (await screen.findAllByRole("article", { name: "Sıradaki sorular" })).at(-1)!;
+    expect(next.textContent).toContain("Bu sayfada 3 soru var · Kalan 2 soru · Toplam 4 Kredi");
+    expect(within(next).getByRole("button", { name: "Yalnız 1. soruyu çöz (2 Kredi)" })).toBeTruthy();
+    expect(within(next).getByRole("button", { name: "Yalnız 3. soruyu çöz (2 Kredi)" })).toBeTruthy();
+  });
+
+  it("tek sorulu fotoğraf: sayım tek soru der, doğrudan çözülür (teklif yok)", async () => {
+    mockFetch({ "/api/ai/solve/detect": () => Response.json({ state: "ready", numbers: ["1"], count: 1 }) });
+    solveOk();
+    renderV3();
+    await act(async () => {
+      dispatchComposerAttach({ type: "remote", doc: { documentId: "66666666-6666-4666-8666-666666666666", fileName: "tek.jpg" } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Soruları sırayla çöz" }));
+    });
+    await waitFor(() => expect(vi.mocked(requestSolve)).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("article", { name: "Sıradaki sorular" })).toBeNull();
+  });
+
+  it("sayım düşerse çözücü 1. soruyu çözer, kalanlar yine önce kredisiyle teklif edilir", async () => {
     mockFetch();
     vi.mocked(requestSolve).mockImplementation(async (_request, onEvent) => {
       onEvent({
@@ -385,10 +468,10 @@ describe("orkestrasyon", () => {
       fireEvent.click(screen.getByRole("button", { name: "Soruları sırayla çöz" }));
     });
     const offer = await screen.findByRole("article", { name: "Sıradaki sorular" });
-    expect(offer.textContent).toContain("Bu sayfada 3 soru var");
+    expect(offer.textContent).toContain("Bu sayfada 3 soru var · Kalan 2 soru · Toplam 4 Kredi");
     expect(screen.getByText("Soru 1/3 · 1. soru")).toBeTruthy();
     await act(async () => {
-      fireEvent.click(within(offer).getByRole("button", { name: "Yalnız 2. soruyu çöz" }));
+      fireEvent.click(within(offer).getByRole("button", { name: "Yalnız 2. soruyu çöz (2 Kredi)" }));
     });
     await waitFor(() => expect(vi.mocked(requestSolve)).toHaveBeenCalledTimes(2));
     const second = vi.mocked(requestSolve).mock.calls[1]![0];
@@ -448,7 +531,8 @@ describe("orkestrasyon", () => {
       fireEvent.click(screen.getByRole("button", { name: "Soruları sırayla çöz" }));
     });
     const offer = await screen.findByRole("article", { name: "Sıradaki sorular" });
-    expect(offer.textContent).toContain("2 soru buldum");
+    expect(offer.textContent).toContain("2 soru bulundu · Toplam 4 Kredi");
+    expect(within(offer).getByRole("button", { name: "Hepsini çöz (4 Kredi)" })).toBeTruthy();
   });
 
   it("günlük ruh hali baloncuğu öğretmen ekranında bugün sorulmadıysa çıkar; seçim sunucuya yazılır", async () => {

@@ -290,9 +290,9 @@ describe("çok sorulu sayfa: her soru ayrı", () => {
     expect(questionNote("3")).toBe("3. soruyu çöz");
   });
 
-  it("öğrenciye önceden söylenen cümle her sorunun ayrı sayıldığını söyler", () => {
-    expect(sequenceOfferLine(3, 2, true)).toBe("Bu sayfada 3 soru var. Kalan 2 soru için 2 çözüm hakkı kullanılır (her soru ayrı sayılır).");
-    expect(sequenceOfferLine(2, 2, false)).toContain("2 çözüm hakkı");
+  it("kredi düşmeden önce söylenen cümle soru sayısını ve toplam krediyi söyler (Merkezi Kredi: soru başına 2)", () => {
+    expect(sequenceOfferLine(2, 2, false)).toBe("2 soru bulundu · Toplam 4 Kredi");
+    expect(sequenceOfferLine(3, 2, true)).toBe("Bu sayfada 3 soru var · Kalan 2 soru · Toplam 4 Kredi");
     expect(sequenceLabel(2, 3, "2")).toBe("Soru 2/3 · 2. soru");
   });
 

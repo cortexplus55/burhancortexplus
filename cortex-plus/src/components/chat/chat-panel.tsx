@@ -93,7 +93,6 @@ import {
   liveEntriesToMessages,
   type LiveEntry,
 } from "@/lib/tutor/realtime/live-entries";
-import { LIVE_VOICE_GATE_NAME } from "@/lib/tutor/realtime/config";
 import type { RealtimeEndResult } from "@/lib/tutor/realtime/use-realtime-tutor";
 import { playTutorVoice, primeTutorVoice, stopTutorVoice, type TutorVoiceProblem } from "@/lib/teacher/tutor-voice";
 import { splitFinalQuestion } from "@/lib/learning/question-bubble";
@@ -116,7 +115,17 @@ import { freeLimitReachedLine, type FreeMeter } from "@/lib/billing/free-meters"
 import { beyondFreeMessage } from "@/lib/billing/free-reach";
 import type { ActionCode } from "@/lib/env";
 import { SolutionView } from "@/components/learning/question-solver";
-import { requestSolve, SOLVE_STAGE_LABEL, solvePhaseAfter, type SolveDone, type SolvePhase } from "@/lib/solve/solve-client";
+import {
+  confirmSolveBatch,
+  detectSolveQuestions,
+  releaseSolveBatch,
+  requestSolve,
+  SOLVE_STAGE_LABEL,
+  solvePhaseAfter,
+  type SolveDetectResult,
+  type SolveDone,
+  type SolvePhase,
+} from "@/lib/solve/solve-client";
 import { solutionMarkdown } from "@/lib/solve/solution-markdown";
 import { maskStreamingMarkdown } from "@/lib/chat/stream-markdown-mask";
 import { useScreenAwake } from "@/lib/documents/use-universal-upload";
@@ -141,6 +150,7 @@ import { lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib
 import { MISTAKE_PENDING_LABEL, mistakeRunRequested } from "@/lib/teacher/mistake-run";
 import {
   looksLikeQuestionSet,
+  namedQuestionNumber,
   questionNote,
   remainingQuestionNumbers,
   sequenceLabel,
@@ -193,8 +203,8 @@ type LocalCard =
       kind: "sequence";
       key: string;
       line: string;
-      remaining: number;
-      nextNumber: string | null;
+      /** Kalan soruların numaraları (kredi düşmeden önce gösterilir; Merkezi Kredi, 3 Aralık 2026). */
+      numbers: string[];
       textMode: boolean;
       done: boolean;
       /** "Sohbette sor" seçilirse sohbete düz mesaj olarak giden metin (yalnız yazılı sorular). */
@@ -209,6 +219,9 @@ type SequenceState = {
   source: SolveSource | null;
   textMode: boolean;
 };
+
+/** Toplu onayın kimliği ve sorunun numarası: kredisi onayda düştü, çözücü yeniden kesmez. */
+type SolveBatchRef = { batchId: string; question: string };
 
 /** Soru PDF'inin okunmasını en çok bu kadar bekleriz; sonra belge sohbete gider. */
 const DOCUMENT_QUESTIONS_WAIT_MS = 90_000;
@@ -623,7 +636,9 @@ function ChatPanelSession({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const [solveStage, setSolveStage] = useState<"solving" | "checking" | null>(null);
+  const [solveStage, setSolveStage] = useState<"solving" | "checking" | "counting" | null>(null);
+  /** Son çözüm öğrenci durdurduğu için mi bitti (toplu çözümde kalan soruların kredisi iade edilir). */
+  const solveAbortedRef = useRef(false);
   /** Aynı kullanıcı mesajı yeniden denendiğinde (regenerate) çift ücret olmasın. */
   const chatOperationIds = useRef<Map<string, string>>(new Map());
   const [keyboardInset, setKeyboardInset] = useState(0);
@@ -992,7 +1007,8 @@ function ChatPanelSession({
     setMessages((prev) => {
       const copy = [...prev];
       const last = copy[copy.length - 1];
-      if (last?.role === "assistant") {
+      // Ekrandaki kart (çok sorulu sayfa teklifi, ders yolu) hatanın yerine silinmez; hata altına eklenir.
+      if (last?.role === "assistant" && !last.card) {
         copy[copy.length - 1] = { role: "assistant", content, isError: true };
         return copy;
       }
@@ -1337,20 +1353,25 @@ function ChatPanelSession({
     intent?: "solve" | "check";
     bubble: string | null;
     label?: string;
+    /** Toplu onaydaki soru: kredisi onayda düştü (Merkezi Kredi, 3 Aralık 2026). */
+    batch?: SolveBatchRef;
+    /** Balon önceden eklendi (sayımdan önce) ama çözüm kartı fotoğrafı yine göstersin. */
+    showImage?: boolean;
   }): Promise<{ done: SolveDone; key: string } | null> {
-    const { source, note, intent, bubble, label } = input;
+    const { source, note, intent, bubble, label, batch, showImage } = input;
     const file = source instanceof File ? source : null;
     const remoteDoc = source && !(source instanceof File) ? source : null;
     const key = crypto.randomUUID();
     const controller = new AbortController();
     abortRef.current?.abort();
     abortRef.current = controller;
+    solveAbortedRef.current = false;
     setLoading(true);
     setStatus(null);
     setSolveStage("solving");
     if (bubble) setMessages((prev) => [...prev, { role: "user", content: bubble }]);
     let solveImage: string | undefined;
-    if (file && bubble && v2Main && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    if (file && (bubble || showImage) && v2Main && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
       solveImage = URL.createObjectURL(file);
       solveImageUrls.current.push(solveImage);
     }
@@ -1388,6 +1409,7 @@ function ChatPanelSession({
             conversationId: conversationId.current,
             signal: controller.signal,
             ...(v2Main && intent ? { intent } : {}),
+            ...(batch ? { batchId: batch.batchId, question: batch.question } : {}),
           },
           (event) => {
             if (event.type === "saved") {
@@ -1411,10 +1433,7 @@ function ChatPanelSession({
               if (event.type === "error" && event.status === 402) {
                 // Faz 3B: fotoğraf notu silinmez; kapı ret kodundan (akışta gövde yok).
                 if (note && bubble) setInput(note);
-                if (!openFromRefusal({ gate: event.code ? gateFromRefusal(event.code) : null }, "photo.solve")) {
-                  setPaywallCode(event.code);
-                  setPaywall(true);
-                }
+                openSolveRefusal(event.code);
               }
               pushAssistantError(new Error(phase.message));
               settle(null);
@@ -1424,6 +1443,7 @@ function ChatPanelSession({
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError")) pushAssistantError(error);
         else if (!placed) {
+          solveAbortedRef.current = true;
           setMessages((prev) => [...prev, { role: "assistant", content: "Çözüm durduruldu.", isError: true }]);
         }
       } finally {
@@ -1443,14 +1463,46 @@ function ChatPanelSession({
     olarak çizilir ve sohbete metin olarak kaydedilir (sunucu); sonraki mesajlar onu bağlam olarak okur. Fotoğraf
     belgeye yüklenmez, sonraki mesajlarla da gitmez. İlk çözüm gelince yazma kutusu açılır; denetim arkada sürer.
 
-    Çok sorulu sayfa (30 Kasım 2026, ürün sahibinin kararı: her soru ayrı sayılır): ilk çözüm fotoğraftaki öbür
-    soruların numaralarını verir; öğretmen "Bu sayfada N soru var · kalan K soru için K çözüm hakkı" der, öğrenci
-    hepsini ya da sıradakini seçer. Ek model çağrısı yok; kalanlar aynı fotoğraftan "N. soruyu çöz" notuyla istenir.
+    Çok sorulu sayfa (Merkezi Kredi, 3 Aralık 2026; Burhan: "kredi düşmeden önce soru sayısını ve toplam krediyi
+    göster, onay al"): fotoğraf önce kredisiz sayılır (`/api/ai/solve/detect`). Tek soruysa doğrudan çözülür (2 Kredi);
+    birden çoksa teklif kartı ("2 soru bulundu · Toplam 4 Kredi" · "Hepsini çöz (4 Kredi)" · "Yalnız 1. soruyu çöz (2
+    Kredi)"), kredi öğrenci seçince düşer. Çözümümü kontrol et ve notta adıyla istenen soru ("3. soruyu çöz") tek
+    sorudur, sayılmaz. Sayım düşerse fotoğraf doğrudan çözülür ve çözücünün bulduğu öbür sorular yine önce
+    kredisiyle teklif edilir.
   */
   async function solvePhoto(source: SolveSource, note: string, intent?: "solve" | "check") {
     const bubble = note ? `📷 ${note}` : intent === "check" ? "📷 Çözümümü kontrol et" : "📷 Fotoğraftaki soru";
-    const result = await solveOne({ source, note, intent, bubble });
-    if (!v3 || !result || intent === "check") return;
+    let result: Awaited<ReturnType<typeof solveOne>>;
+    if (intent === "check" || namedQuestionNumber(note)) {
+      result = await solveOne({ source, note, intent, bubble });
+    } else {
+      setMessages((prev) => [...prev, { role: "user", content: bubble }]);
+      const counted = await countPhotoQuestions(source, note);
+      if (counted === "stopped") {
+        setMessages((prev) => [...prev, { role: "assistant", content: "Çözüm durduruldu.", isError: true }]);
+        return;
+      }
+      if (counted.kind === "refused") {
+        if (counted.status === 402) openSolveRefusal(counted.code);
+        pushAssistantError(new Error(counted.message));
+        return;
+      }
+      if (counted.kind === "count" && counted.numbers.length >= 2) {
+        openSequence(
+          {
+            total: counted.numbers.length,
+            solved: 0,
+            queue: counted.numbers.map((n) => ({ n })),
+            source,
+            textMode: false,
+          },
+          sequenceOfferLine(counted.numbers.length, counted.numbers.length, false),
+        );
+        return;
+      }
+      result = await solveOne({ source, note, intent, bubble: null, showImage: true });
+    }
+    if (!result || intent === "check") return;
     const solved = result.done.solution.questionNumber?.match(/\d{1,2}/)?.[0];
     const rest = remainingQuestionNumbers(result.done.solution.otherQuestions, solved);
     if (!rest.length) return;
@@ -1462,6 +1514,39 @@ function ChatPanelSession({
       { total, solved: 1, queue: rest.map((n) => ({ n })), source, textMode: false },
       sequenceOfferLine(total, rest.length, true),
     );
+  }
+
+  /** Fotoğraftaki soruları kredisiz sayar ("Fotoğraftaki soruları sayıyorum…"). Öğrenci durdurursa "stopped". */
+  async function countPhotoQuestions(source: SolveSource, note: string): Promise<SolveDetectResult | "stopped"> {
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+    setLoading(true);
+    setStatus(null);
+    setSolveStage("counting");
+    try {
+      return await detectSolveQuestions({
+        file: source instanceof File ? source : null,
+        ...(source instanceof File ? {} : { documentId: source.documentId }),
+        text: note,
+        signal: controller.signal,
+      });
+    } catch {
+      return "stopped";
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setLoading(false);
+      setSolveStage(null);
+    }
+  }
+
+  /** Kredi reddi (402): pencere ret kodundan (yetersiz kredide gereken / mevcut kredi pencerenin işi). */
+  function openSolveRefusal(code: string | undefined) {
+    if (!code) return;
+    if (!openFromRefusal({ gate: gateFromRefusal(code) }, "photo.solve")) {
+      setPaywallCode(code);
+      setPaywall(true);
+    }
   }
 
   /** Sıradaki soruların teklif kartını ekler (sıra istemcide, `sequencesRef`). */
@@ -1477,8 +1562,7 @@ function ChatPanelSession({
           kind: "sequence",
           key,
           line,
-          remaining: state.queue.length,
-          nextNumber: state.queue[0]?.n ?? null,
+          numbers: state.queue.map((item) => item.n),
           textMode: state.textMode,
           done: false,
           ...(originalText ? { originalText } : {}),
@@ -1493,39 +1577,71 @@ function ChatPanelSession({
     );
   }
 
-  /** Teklif kartındaki seçim: hepsini sırayla ya da yalnız sıradakini çözer; her soru ayrı çözüm hakkıdır. */
-  async function runSequence(key: string, mode: "all" | "next") {
+  /**
+   * Teklif kartındaki seçim (Merkezi Kredi, 3 Aralık 2026): "Hepsini çöz" tek onayla bütün soruların kredisini düşer
+   * (ya hepsi ya hiçbiri; kredi yetmezse yetersiz kredi penceresi, kart yeniden açılır), sonra sorular sırayla çözülür;
+   * çözülemeyen sorunun kredisi sunucuda iade edilir ve soru yeniden teklif edilir. "Yalnız n. soruyu çöz" o soruyu
+   * kendi 2 Kredisiyle çözer. Öğrenci durdurursa çözümü başlamamış soruların kredisi iade edilir.
+   */
+  async function runSequence(key: string, choice: "all" | { n: string }) {
     const state = sequencesRef.current.get(key);
     if (!state || sequenceBusyRef.current || loading) return;
     sequenceBusyRef.current = true;
     closeSequenceCard(key);
-    let failed = false;
     try {
-      const count = mode === "all" ? state.queue.length : 1;
-      for (let i = 0; i < count; i += 1) {
-        const item = state.queue.shift();
-        if (!item) break;
-        const index = state.solved + 1;
+      const picked =
+        choice === "all"
+          ? state.queue.splice(0)
+          : state.queue.splice(Math.max(0, state.queue.findIndex((item) => item.n === choice.n)), 1);
+      let batchId: string | null = null;
+      if (picked.length >= 2) {
+        batchId = crypto.randomUUID();
+        setLoading(true);
+        let charge: Awaited<ReturnType<typeof confirmSolveBatch>>;
+        try {
+          charge = await confirmSolveBatch({ batchId, questions: picked.map((item) => item.n), photo: !state.textMode });
+        } finally {
+          setLoading(false);
+        }
+        if (charge.kind === "refused") {
+          state.queue.unshift(...picked);
+          if (charge.status === 402) openSolveRefusal(charge.code);
+          pushAssistantError(new Error(charge.message));
+          // Hiçbir şey düşmedi: çözüm yok, kart aşağıda yeniden açılır (kredi alınca yeniden seçilir).
+          picked.length = 0;
+        }
+      }
+      for (let index = 0; index < picked.length; index += 1) {
+        const item = picked[index]!;
+        const position = state.solved + 1;
         const result = await solveOne({
           source: state.textMode ? null : state.source,
           note: state.textMode ? (item.text ?? "") : questionNote(item.n),
           bubble: null,
-          label: sequenceLabel(index, state.total, item.n),
+          label: sequenceLabel(position, state.total, item.n),
+          ...(batchId ? { batch: { batchId, question: item.n } } : {}),
         });
-        if (!result) {
-          state.queue.unshift(item);
-          failed = true;
+        if (result) {
+          state.solved = position;
+          continue;
+        }
+        if (solveAbortedRef.current) {
+          // Durdurdu: çözümü başlamamış soruların kredisi iade (sunucu başlamış olanı ayırır), sorular kartta kalır.
+          const unsolved = picked.slice(index);
+          if (batchId) releaseSolveBatch({ batchId, questions: unsolved.map((entry) => entry.n) });
+          state.queue.unshift(...unsolved);
           break;
         }
-        state.solved = index;
+        // Bu soru çözülemedi (kredisi iade edildi): yeniden teklif edilir; toplu çözümde sıradakine geçilir.
+        state.queue.push(item);
+        if (!batchId) break;
       }
     } finally {
       sequenceBusyRef.current = false;
       sequencesRef.current.delete(key);
     }
-    // Kalan soru varsa (yalnız sıradakini seçti) yeni teklif; hata ya da hak kapısında yeni kart açılmaz.
-    if (!failed && state.queue.length) {
-      openSequence(state, sequenceOfferLine(state.total, state.queue.length, true));
+    if (state.queue.length) {
+      openSequence(state, sequenceOfferLine(state.total, state.queue.length, state.solved > 0));
     }
   }
 
@@ -2232,18 +2348,12 @@ function ChatPanelSession({
   }
 
   /**
-   * Öğretmen v3: "Konuş" sesli dersi açar (yazılı yanıt sürüyorsa önce durur, sesli okuma susar). 27 Kasım 2026 (Burhan):
-   * ücretsiz hesapta canlı ses yok; düğme görünür, dokununca mikrofon istenmeden ve uca gidilmeden Plus penceresi açılır
-   * (sunucu da 402 `plus_required` verir). Sınav Haftası, Plus, Sigma ve kurucuda ders açılır.
+   * Öğretmen v3: "Konuş" sesli dersi açar (yazılı yanıt sürüyorsa önce durur, sesli okuma susar). Merkezi Kredi (3 Aralık
+   * 2026, Burhan): paket kilidi yok; kredisi bir dakikaya (15 Kredi) yeten herkes konuşur. Bakiye yetmiyorsa sunucu
+   * açılışta 402 `INSUFFICIENT_CREDITS` verir (kredi düşmez), çubuk "Kredi al" der; o düğme yetersiz kredi penceresini açar.
    */
   function startLiveTalk() {
     if (loading) return;
-    if (audioLocked) {
-      setPaywallCode("premium_required");
-      setPaywallName(LIVE_VOICE_GATE_NAME);
-      setPaywall(true);
-      return;
-    }
     stopSpeaking();
     liveEntriesRef.current = [];
     setLiveEntries([]);
@@ -2720,13 +2830,12 @@ function ChatPanelSession({
                       <V3SequenceOffer
                         key={index}
                         line={card.line}
-                        remaining={card.remaining}
-                        nextNumber={card.nextNumber}
+                        numbers={card.numbers}
                         busy={loading}
                         done={card.done}
                         textMode={card.textMode}
                         onAll={() => void runSequence(card.key, "all")}
-                        onNext={() => void runSequence(card.key, "next")}
+                        onPick={(n) => void runSequence(card.key, { n })}
                         onChat={card.originalText ? () => sequenceToChat(card.key, card.originalText!) : undefined}
                       />
                     );
@@ -2859,6 +2968,11 @@ function ChatPanelSession({
                   onTranscript={(turn) => updateLiveEntries((current) => applyTranscriptUpdate(current, turn))}
                   onBoardCard={(card) => updateLiveEntries((current) => appendBoardCard(current, card))}
                   onEnded={endLiveTalk}
+                  onUpgrade={() => {
+                    // Yetersiz kredi penceresi (kredi göstergesi ve paketler orada).
+                    setPaywallCode("INSUFFICIENT_CREDITS");
+                    setPaywall(true);
+                  }}
                 />
               ) : (
               <TeacherV3Composer
@@ -3025,6 +3139,23 @@ function ChatPanelSession({
               {/* Yapay zekâ şeffaflık notu (26 Kasım 2026, mağaza uyumluluğu). */}
               <AiNotice kind="teacher" className="cp-sor-ai-notice" />
               {messages.map((message, index) => {
+                // Çok sorulu sayfanın teklifi (Merkezi Kredi): kredi düşmeden önce bu görünümde de onay alınır.
+                if (message.card?.kind === "sequence") {
+                  const card = message.card;
+                  return (
+                    <V3SequenceOffer
+                      key={index}
+                      line={card.line}
+                      numbers={card.numbers}
+                      busy={loading}
+                      done={card.done}
+                      textMode={card.textMode}
+                      onAll={() => void runSequence(card.key, "all")}
+                      onPick={(n) => void runSequence(card.key, { n })}
+                      onChat={card.originalText ? () => sequenceToChat(card.key, card.originalText!) : undefined}
+                    />
+                  );
+                }
                 const assistantBody = message.content ? (
                   <>
                     {message.local ? (

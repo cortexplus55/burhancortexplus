@@ -9,8 +9,9 @@ export const maxDuration = 120;
 
 /**
  * Canlı sesli öğretmen oturumu (teacher.v2, 21 Kasım 2026). Gövde: WebRTC teklifi (`sdp`) ve isteğe bağlı sohbet ve
- * hazırlık kimliği. Kapı, kredi ve OpenAI çağrısı `session.ts`'te; istemciye anahtar gitmez, cevap SDP'si döner.
- * Dakikada 6, günde 60 oturum.
+ * hazırlık kimliği. Merkezi Kredi (3 Aralık 2026): paket kilidi yok; bakiye bir dakikaya (15 Kredi) yetmiyorsa 402
+ * `INSUFFICIENT_CREDITS`. Kredi burada düşmez, bağlantı kurulunca (/connected). OpenAI çağrısı `session.ts`'te;
+ * istemciye anahtar gitmez, cevap SDP'si döner. Dakikada 6, günde 60 oturum.
  */
 export async function POST(request: Request) {
   const guard = await realtimeGuard(request, { scope: "tutor-realtime-session", limit: 6, dailyLimit: 60 });

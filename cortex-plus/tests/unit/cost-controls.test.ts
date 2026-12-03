@@ -215,8 +215,9 @@ describe("ücretsiz hesapta günlük fotoğraf sayacı", () => {
   it("soru çözücü ayırmayı denetimden sonra yapar; fotoğraf için ayrı tavan yok", () => {
     const run = readFileSync("src/lib/solve/solve-run.ts", "utf8");
     expect(run).not.toContain("freeImageAllowed");
-    expect(run).toContain('const actionCode: ActionCode = image ? "IMAGE_SOLUTION" : "AI_CHAT_STANDARD";');
-    expect(run).toContain("reserveCredits(service, userId, actionCode, input.idempotencyKey)");
+    // Merkezi Kredi (3 Aralık 2026): fotoğraf da yazılı soru da soru başına 2 Kredi (`IMAGE_SOLUTION`, adet 1).
+    expect(run).toContain('const actionCode: ActionCode = "IMAGE_SOLUTION";');
+    expect(run).toContain('reserveCredits(service, userId, "IMAGE_SOLUTION", input.idempotencyKey, 1,');
     const route = readFileSync("src/app/api/ai/solve/route.ts", "utf8");
     expect(route.indexOf("await moderate(")).toBeGreaterThan(-1);
     expect(route.indexOf("await moderate(")).toBeLessThan(route.indexOf("await runSolve("));

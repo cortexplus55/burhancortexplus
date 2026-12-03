@@ -4,7 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
   Canlı sesli öğretmen çubuğu (21 Kasım 2026), /e2e/sesli-ders fikstüründe. WebRTC ve mikrofon taklit edilir (tarayıcıda
   sahte RTCPeerConnection ve sessiz mikrofon), uçlar `page.route` ile karşılanır: OpenAI'ye ve veritabanına istek yok.
   375, 360 ve 1280 px'te: durum metinleri sırayla, canlı döküm ve tahta kartı sohbet akışında, yana taşma yok, dokunma
-  hedefleri ≥ 44 px, Durdur konuşmayı /end'e gönderir. Ücretsiz deneme: süre dolunca Plus daveti.
+  hedefleri ≥ 44 px, Durdur konuşmayı /end'e gönderir. Merkezi Kredi (3 Aralık 2026): bağlantı kurulunca /connected
+  (ilk dakika o an düşer); bakiye bir dakikaya yetmiyorsa açılışta kredi daveti (Plus dili yok).
   Gerçek bağlantı (OpenAI Realtime) yerel canlı denemede ölçüldü (rapor).
 */
 
@@ -60,10 +61,11 @@ const fakeRtc = () => {
     (window as unknown as { __channel: FakeChannel }).__channel.onmessage?.({ data: JSON.stringify(event) });
 };
 
-type Mock = { access?: "paid" | "trial" };
+type Mock = { broke?: boolean };
 
 async function setup(page: Page, mock: Mock = {}) {
   const ended: unknown[] = [];
+  const connected: unknown[] = [];
   await page.addInitScript(fakeRtc);
   await page.route("**/api/e2e/realtime-session/**", async (route) => {
     const url = route.request().url();
@@ -71,23 +73,40 @@ async function setup(page: Page, mock: Mock = {}) {
       ended.push(route.request().postDataJSON());
       return route.fulfill({ json: { ok: true, conversationId: "conv-e2e", seconds: 12, chargedMinutes: 1, saved: true } });
     }
-    if (url.endsWith("/tick")) return route.fulfill({ json: { ok: true, minute: 2, paidSeconds: 120 } });
-    const trial = mock.access === "trial";
+    if (url.endsWith("/connected")) {
+      connected.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ok: true, minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true } });
+    }
+    if (url.endsWith("/tick")) return route.fulfill({ json: { ok: true, minute: 2, paidSeconds: 120, balance: 70, nextAffordable: true } });
+    if (mock.broke) {
+      return route.fulfill({
+        status: 402,
+        json: {
+          ok: false,
+          code: "INSUFFICIENT_CREDITS",
+          message: "Canlı sesli öğretmenin bir dakikası 15 Kredi; şu an 9 Kredin var.",
+          required: 15,
+          available: 9,
+          deficit: 6,
+        },
+      });
+    }
     return route.fulfill({
       json: {
         ok: true,
         sessionId: "00000000-0000-4000-8000-0000000000aa",
         sdp: "v=0\r\nfake-answer",
-        access: trial ? "trial" : "paid",
-        trialSeconds: trial ? 3 : null,
+        access: "paid",
         minuteSeconds: 60,
-        maxSeconds: trial ? 3 : 1800,
-        tickLeadSeconds: 5,
+        minuteCredits: 15,
+        warnSeconds: 15,
+        maxSeconds: 1800,
+        tickLeadSeconds: 0,
         boardCardMax: 6,
       },
     });
   });
-  return ended;
+  return Object.assign(ended, { connected });
 }
 
 const emit = (page: Page, event: Record<string, unknown>) => page.evaluate((e) => (window as unknown as { __emit: (x: unknown) => void }).__emit(e), event);
@@ -118,6 +137,9 @@ for (const width of [375, 360, 1280]) {
     const bar = page.locator("section.cx-rv");
     await expect(bar).toHaveAttribute("data-status", "thinking");
     await expect(page.getByText("Eğitmen düşünüyor...")).toBeVisible();
+    // Bağlantı kurulunca bildirildi: ilk dakika o an düşer (açılışta değil).
+    await expect.poll(() => ended.connected.length).toBe(1);
+    expect(ended.connected[0]).toEqual({ sessionId: "00000000-0000-4000-8000-0000000000aa" });
 
     await emit(page, { type: "conversation.item.added", item: { id: "a1", type: "message", role: "assistant" } });
     await emit(page, { type: "output_audio_buffer.started" });
@@ -158,13 +180,15 @@ for (const width of [375, 360, 1280]) {
   });
 }
 
-test("ücretsiz deneme: kalan süre görünür, süre dolunca Plus daveti", async ({ page }) => {
+test("bakiye bir dakikaya yetmiyor: açılışta kredi daveti, bağlantı bildirimi yok", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 780 });
-  await setup(page, { access: "trial" });
-  await page.goto("/e2e/sesli-ders?erisim=deneme&yer=alt");
-  await expect(page.getByText(/Ücretsiz deneme · 0:0\d/)).toBeVisible();
-  await expect(page.getByText("Canlı sesli öğretmen Plus'ta")).toBeVisible({ timeout: 8000 });
-  await expect(page.getByRole("link", { name: "Plus'a geç" })).toHaveAttribute("href", "/pay?plan=plus");
+  const ended = await setup(page, { broke: true });
+  await page.goto("/e2e/sesli-ders?kredi=yok&yer=alt");
+  await expect(page.getByText("Sesli ders için kredin yetmiyor")).toBeVisible();
+  await expect(page.getByText(/şu an 9 Kredin var/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Kredi al" })).toHaveAttribute("href", "/pay");
+  await expect(page.getByText(/Plus'a geç|Plus'ta/)).toHaveCount(0);
+  expect(ended.connected).toHaveLength(0);
   await noOverflow(page);
   await targetsAtLeast(page, 44);
 });

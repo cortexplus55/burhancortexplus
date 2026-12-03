@@ -395,19 +395,14 @@ describe("yazma kapsülü", () => {
     expect(screen.queryByPlaceholderText(V3_PH)).toBeNull();
   });
 
-  it("ücretsiz hesapta Konuş görünür ama sesli ders açılmaz: Plus penceresi, mikrofon ve uç isteği yok (27 Kasım 2026)", async () => {
-    const calls = mockFetch();
-    const getUserMedia = vi.fn();
-    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  it("ücretsiz hesapta da Konuş sesli dersi açar (Merkezi Kredi, 3 Aralık 2026: paket kilidi yok, kredisi yeten herkes)", async () => {
+    mockFetch();
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: false });
-    const action = screen.getByRole("button", { name: "Konuş" });
     await act(async () => {
-      fireEvent.click(action);
+      fireEvent.click(screen.getByRole("button", { name: "Konuş" }));
     });
-    expect(container.querySelector("section.cx-rv")).toBeNull();
-    expect(screen.getByText(/Canlı sesli öğretmen Plus'ta\./)).toBeTruthy();
-    expect(getUserMedia).not.toHaveBeenCalled();
-    expect(calls.some((call) => call.url.includes("realtime-session"))).toBe(false);
+    expect(container.querySelector("section.cx-rv")).not.toBeNull();
+    expect(screen.queryByText(/Canlı sesli öğretmen Plus'ta\./)).toBeNull();
   });
 
   it("ücretli hesapta (Sınav Haftası, Plus, Sigma) Konuş sesli dersi açar", async () => {

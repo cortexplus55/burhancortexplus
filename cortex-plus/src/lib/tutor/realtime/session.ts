@@ -2,37 +2,39 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { commitCredits, refundCredits, reserveCredits } from "@/lib/credits/service";
-import { istanbulDay } from "@/lib/istanbul-day";
-import { claimTrial, releaseTrial, resolveRealtimeAccess } from "@/lib/tutor/realtime/access";
+import { deductCredits, refundCreditsByKey, type DeductResult } from "@/lib/credits/service";
+import { readVoiceBalance, resolveRealtimeAccess } from "@/lib/tutor/realtime/access";
 import {
-  elapsedPending,
-  minuteReservationKey,
-  paidUntilMs,
-  settlePlan,
-  tickDecision,
-  unconnectedRefundEligible,
-  watchdogDueMs,
   billedSeconds,
-  type MinuteEntry,
+  chargedMinutes,
+  minuteChargeKey,
+  nextMinuteAffordable,
+  paidUntilMs,
+  refundPlan,
+  tickDecision,
+  watchdogDueMs,
+  type MinuteCharge,
 } from "@/lib/tutor/realtime/billing";
 import {
   BOARD_CARD_MAX,
   END_REASONS,
   REALTIME_MAX_SESSION_SECONDS,
+  REALTIME_MINUTE_CREDITS,
   REALTIME_MINUTE_SECONDS,
   REALTIME_TICK_LEAD_SECONDS,
-  REALTIME_TRIAL_SECONDS,
-  REALTIME_UNCONNECTED_REFUNDS_PER_DAY,
+  REALTIME_WARN_SECONDS,
   REFUSAL_MESSAGE,
   SDP_MAX_CHARS,
   TRANSCRIPT_MAX_TURNS,
+  insufficientVoiceMessage,
   type RealtimeAccess,
+  type RealtimeConnectedResponse,
   type RealtimeCreateResponse,
   type RealtimeEndReason,
   type RealtimeEndResponse,
   type RealtimeFailure,
   type RealtimeFailureCode,
+  type RealtimeMinuteOk,
   type RealtimeTickResponse,
   type RealtimeUsageSnapshot,
 } from "@/lib/tutor/realtime/config";
@@ -43,19 +45,27 @@ import { composeSavedTurns, type SavedTurn } from "@/lib/tutor/realtime/transcri
 import { laterUsage, sanitizeUsage } from "@/lib/tutor/realtime/usage";
 
 /*
-  Canlı sesli öğretmenin sunucu akışı (21 Kasım 2026). Üç uç (/realtime-session, /tick, /end) ve bekçi bu dosyadaki
-  işlevleri çağırır; uç dosyaları yalnız kimlik, bayrak ve hız sınırını yapar. Bağımlılıklar (`RealtimeDeps`) dışarıdan
-  verilebilir: birim testleri sahteyle, fikstür ucu kimliksiz ve kredisiz bir yolla aynı kodu koşar.
+  Canlı sesli öğretmenin sunucu akışı (21 Kasım 2026; ücret 3 Aralık 2026 Merkezi Kredi). Dört uç (/realtime-session,
+  /connected, /tick, /end) ve bekçi bu dosyadaki işlevleri çağırır; uç dosyaları yalnız kimlik, bayrak ve hız sınırını
+  yapar. Bağımlılıklar (`RealtimeDeps`) dışarıdan verilebilir: birim testleri sahteyle, fikstür ucu kimliksiz ve kredisiz
+  bir yolla aynı kodu koşar.
 
   Kural özeti (ayrıntı `billing.ts`):
-  - Açılış: kapı (Plus / Sınav Haftası / Sigma / kurucu; ücretsizde tek seferlik deneme) → 1. dakikanın kredisi →
-    OpenAI çağrısı. Çağrı kurulamazsa ayrılan kredi iade, deneme geri verilir.
+  - Açılış: paket kilidi yok. Kurucu muaf; öbür herkesin bakiyesi bir dakikaya (15 Kredi) yetmeli, yetmiyorsa
+    `INSUFFICIENT_CREDITS` (hiçbir şey düşmez). Sonra OpenAI çağrısı. Kredi açılışta DÜŞMEZ.
+  - /connected: bağlantı gerçekten kurulunca ilk dakikanın 15 Kredisi düşer. Yetmezse görüşme kapanır
+    (`INSUFFICIENT_CREDITS`).
+  - /tick: dakika başlayınca (sunucu saatiyle) o dakikanın 15 Kredisi düşer, aynı dakika ikinci kez kesilmez; yetmezse
+    eksiye düşürmeden görüşme kapanır (402). Cevap bir sonraki dakikaya bakiyenin yetip yetmediğini söyler (istemci son
+    15 sn'de uyarır).
+  - Bekçi: bağlantı 15 sn içinde bildirilmezse (0 Kredi) ya da ödenen sürenin bitiminden 15 sn sonra yeni dakika yoksa
+    çağrıyı kapatır.
+  - /end: çağrıyı kapatır, ilk 5 sn'de teknik hatayla kopan görüşmenin ilk dakikasını iade eder, konuşmayı sohbete
+    yazar, gider satırlarını kaydeder (her biri bir kez).
   - Aynı öğrencinin açık oturumu varsa yenisi açılırken eskisi kapanır (sayfa yenilendi, ikinci sekme).
-  - /tick bir sonraki dakikayı ayırır, tam geçen dakikayı kesinleştirir; ayıramazsa çağrıyı kapatır.
-  - Bekçi: her açılış ve /tick, ödenen sürenin bitiminden 15 sn sonrasına (denemede 5 sn) bir kontrol bırakır; o ana
-    kadar süre uzamadıysa çağrıyı kapatır ve dakikaları kurala göre kapatır.
-  - /end: çağrıyı kapatır, dakikaları kapatır, konuşmayı sohbete yazar, gider satırlarını kaydeder (her biri bir kez).
 */
+
+export type MinuteChargeInput = { userId: string; sessionId: string; minute: number; key: string };
 
 export type RealtimeDeps = {
   store: RealtimeStore;
@@ -66,11 +76,12 @@ export type RealtimeDeps = {
   schedule: (task: () => Promise<void>) => void;
   sleep: (ms: number) => Promise<void>;
   access: typeof resolveRealtimeAccess;
-  claimTrial: typeof claimTrial;
-  releaseTrial: typeof releaseTrial;
-  reserve: (service: SupabaseClient, userId: string, key: string) => ReturnType<typeof reserveCredits>;
-  commit: typeof commitCredits;
-  refund: typeof refundCredits;
+  /** Harcanabilir bakiye; okunamazsa null. */
+  balance: (service: SupabaseClient, userId: string) => Promise<number | null>;
+  /** Dakikanın kredisi (doğrudan kesinti, anahtarla bir kez). */
+  charge: (service: SupabaseClient, input: MinuteChargeInput) => Promise<DeductResult>;
+  /** Dakikanın iadesi (aynı havuzlara, bir kez). */
+  refund: (service: SupabaseClient, input: { userId: string; key: string; reason: string }) => Promise<{ ok: boolean; refunded: number }>;
   loadContext: typeof loadVoiceContext;
   createCall: typeof createRealtimeCall;
   hangup: typeof hangupRealtimeCall;
@@ -87,11 +98,17 @@ export function defaultRealtimeDeps(overrides: Partial<RealtimeDeps> = {}): Real
     schedule: (task) => void task().catch(() => undefined),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     access: resolveRealtimeAccess,
-    claimTrial,
-    releaseTrial,
-    reserve: (service, userId, key) => reserveCredits(service, userId, "REALTIME_VOICE_MINUTE", key, 1, { freeMeter: null }),
-    commit: commitCredits,
-    refund: refundCredits,
+    balance: readVoiceBalance,
+    charge: (service, input) =>
+      deductCredits(service, {
+        userId: input.userId,
+        amount: REALTIME_MINUTE_CREDITS,
+        featureKey: "live_voice_minute",
+        idempotencyKey: input.key,
+        metadata: { action_code: "REALTIME_VOICE_MINUTE", session: input.sessionId, minute: input.minute },
+      }),
+    refund: (service, input) =>
+      refundCreditsByKey(service, { userId: input.userId, originalIdempotencyKey: input.key, reason: input.reason }),
     loadContext: loadVoiceContext,
     createCall: createRealtimeCall,
     hangup: hangupRealtimeCall,
@@ -108,10 +125,30 @@ const refusal = (status: number, code: RealtimeFailureCode): Outcome<RealtimeFai
   body: { ok: false, code, message: REFUSAL_MESSAGE[code] },
 });
 
+/** 402 `INSUFFICIENT_CREDITS`: gereken (15), mevcut, eksik. */
+function insufficient(available: number): Outcome<RealtimeFailure> {
+  const have = Math.max(0, Math.trunc(available));
+  return {
+    status: 402,
+    body: {
+      ok: false,
+      code: "INSUFFICIENT_CREDITS",
+      message: insufficientVoiceMessage(have),
+      required: REALTIME_MINUTE_CREDITS,
+      available: have,
+      deficit: Math.max(0, REALTIME_MINUTE_CREDITS - have),
+    },
+  };
+}
+
 export const createBodySchema = z.object({
   sdp: z.string().min(10).max(SDP_MAX_CHARS),
   conversationId: z.string().uuid().nullish(),
   prepId: z.string().uuid().nullish(),
+});
+
+export const connectedBodySchema = z.object({
+  sessionId: z.string().uuid(),
 });
 
 export const tickBodySchema = z.object({
@@ -129,65 +166,99 @@ export const endBodySchema = z.object({
   usage: z.unknown().optional(),
 });
 
+/** Yeni ücret modelinin oturumu mu (yayın anında açık kalan eski oturum değil). */
+function current(state: RealtimeSessionState): boolean {
+  return state.billing === 2 && Array.isArray(state.minutes);
+}
+
+function minuteOk(state: RealtimeSessionState, minute: number): Outcome<RealtimeMinuteOk> {
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      minute,
+      paidSeconds: minute * REALTIME_MINUTE_SECONDS,
+      balance: state.exempt ? null : state.balance,
+      nextAffordable: nextMinuteAffordable(state.balance, state.exempt),
+    },
+  };
+}
+
 /* ---------------------------------------------------------------------------------------------------------------- */
-/* Kapanış: çağrıyı kapat, dakikaları kurala göre kesinleştir ya da iade et (bir kez).                              */
+/* Dakikanın kredisi                                                                                                  */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-async function settleMinutes(
+type ChargeOutcome = { kind: "charged" } | { kind: "insufficient"; available: number } | { kind: "error" };
+
+/** Dakika n'nin kredisini düşer ve durumu günceller (aynı dakika ikinci kez kesilmez). */
+async function chargeMinute(
   service: SupabaseClient,
   deps: RealtimeDeps,
   state: RealtimeSessionState,
-  entries: { commit: MinuteEntry[]; refund: MinuteEntry[] },
-): Promise<void> {
-  for (const entry of entries.commit) {
-    if (!entry.reservationId) {
-      entry.settle = "committed";
-      continue;
-    }
-    try {
-      await deps.commit(service, entry.reservationId);
-      entry.settle = "committed";
-    } catch {
-      // Kesinleşmedi: satır "bekliyor"da kalır; takılı ayırma temizliği öğrenci lehine iade eder.
-      console.warn("realtime_minute_commit_failed", { sessionId: state.id, minute: entry.minute });
-    }
+  minute: number,
+): Promise<ChargeOutcome> {
+  const key = minuteChargeKey(state.id, minute);
+  const result = await deps.charge(service, { userId: state.userId, sessionId: state.id, minute, key });
+  if (!result.ok) {
+    if (result.error === "INSUFFICIENT_CREDITS") return { kind: "insufficient", available: result.available ?? 0 };
+    console.warn("realtime_minute_charge_failed", { sessionId: state.id, minute });
+    return { kind: "error" };
   }
-  for (const entry of entries.refund) {
-    if (!entry.reservationId) {
-      entry.settle = "refunded";
-      continue;
-    }
+  if (!state.minutes.some((entry) => entry.minute === minute)) {
+    state.minutes.push({ minute, key, charged: result.charged, settle: "charged" });
+  }
+  state.exempt = state.exempt || result.exempt;
+  state.balance = result.exempt ? null : result.balance;
+  return { kind: "charged" };
+}
+
+/** İade edilecek dakikalar (bir kez). Düşerse satır "charged"da kalır; kayıtta görünür. */
+async function refundMinutes(
+  service: SupabaseClient,
+  deps: RealtimeDeps,
+  state: RealtimeSessionState,
+  entries: MinuteCharge[],
+  reason: string,
+): Promise<void> {
+  for (const entry of entries) {
     try {
-      await deps.refund(service, entry.reservationId);
-      entry.settle = "refunded";
+      const result = await deps.refund(service, { userId: state.userId, key: entry.key, reason });
+      if (result.ok) entry.settle = "refunded";
+      else console.warn("realtime_minute_refund_failed", { sessionId: state.id, minute: entry.minute });
     } catch {
       console.warn("realtime_minute_refund_failed", { sessionId: state.id, minute: entry.minute });
     }
   }
 }
 
-/** Oturumu kapatır (çağrı + dakikalar). Kilit çağıranda. Zaten kapalıysa dokunmaz. */
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* Kapanış: çağrıyı kapat, kurala göre iade et (bir kez).                                                             */
+/* ---------------------------------------------------------------------------------------------------------------- */
+
+/** Oturumu kapatır (çağrı + iadeler). Kilit çağıranda. Zaten kapalıysa dokunmaz. */
 async function finalize(
   service: SupabaseClient,
   deps: RealtimeDeps,
   state: RealtimeSessionState,
-  input: { reason: RealtimeEndReason; at: number; refundAll?: boolean; hangupAfterResponse?: boolean },
+  input: { reason: RealtimeEndReason; at: number; hangupAfterResponse?: boolean },
 ): Promise<RealtimeSessionState> {
   if (state.status === "ended") return state;
   // Öğrenci bitirdiyse bağlantıyı istemci zaten kapattı: çağrının sunucuda kapatılması yanıtı bekletmez (yanıttan sonra).
   const apiKey = deps.apiKey;
   if (apiKey && input.hangupAfterResponse) deps.schedule(() => deps.hangup(apiKey, state.callId).then(() => undefined));
   else if (apiKey) await deps.hangup(apiKey, state.callId);
-  // Ücrete esas bitiş ödenen süreyi geçemez (bekçi geç kalsa da fazladan dakika yazılmaz).
-  const endedAt = Math.min(input.at, paidUntilMs(state.startedAt, state.access, state.minutes.length));
-  const plan = settlePlan({ startedAt: state.startedAt, minutes: state.minutes, endedAt, refundAll: input.refundAll });
-  await settleMinutes(service, deps, state, plan);
-  if (input.refundAll && state.trialMarkerId) {
-    await deps.releaseTrial(service, state.userId, state.trialMarkerId);
-    state.trialMarkerId = null;
+  if (current(state)) {
+    // Ücrete esas bitiş ödenen süreyi geçemez (bekçi geç kalsa da fazladan süre yazılmaz).
+    const endedAt =
+      state.connectedAt === null ? input.at : Math.min(input.at, paidUntilMs(state.connectedAt, state.minutes.length));
+    const refunds = refundPlan({ connectedAt: state.connectedAt, minutes: state.minutes, endedAt, reason: input.reason });
+    await refundMinutes(service, deps, state, refunds, input.reason === "disconnected" || input.reason === "error" ? "grace_disconnect" : "minute_not_started");
+    state.endedAt = endedAt;
+  } else {
+    // Eski oturum (yayın anında açıktı): eski ayırmalar takılı ayırma temizliğiyle öğrenci lehine kapanır.
+    state.endedAt = input.at;
   }
   state.status = "ended";
-  state.endedAt = endedAt;
   state.endReason = input.reason;
   return state;
 }
@@ -212,13 +283,14 @@ async function withLock<T>(
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 /**
- * Ödenen sürenin bitiminden sonra çalışır: süre uzamadıysa (yeni dakika ayrılmadıysa) çağrıyı kapatır. Durum
- * okunamazsa (Redis ulaşılamıyor) elindeki çağrı kimliğiyle kapatır: bedava konuşma kalmasın.
+ * Bağlantı penceresinin ya da ödenen sürenin bitiminden sonra çalışır: bağlantı bildirilmediyse ya da süre uzamadıysa
+ * (yeni dakika düşmediyse) çağrıyı kapatır. Durum okunamazsa (Redis ulaşılamıyor) elindeki çağrı kimliğiyle kapatır:
+ * bedava konuşma kalmasın.
  */
 export async function runRealtimeWatchdog(
   service: SupabaseClient,
   deps: RealtimeDeps,
-  input: { sessionId: string; callId: string | null; minutesAtSchedule: number; dueAt: number },
+  input: { sessionId: string; callId: string | null; minutesAtSchedule: number; connectedAtSchedule?: boolean; dueAt: number },
 ): Promise<"extended" | "ended" | "closed" | "hung_up_blind"> {
   const wait = input.dueAt - deps.now();
   if (wait > 0) await deps.sleep(wait);
@@ -228,27 +300,34 @@ export async function runRealtimeWatchdog(
     console.warn("realtime_watchdog_blind_hangup", { sessionId: input.sessionId });
     return "hung_up_blind";
   }
+  const moved = (state: RealtimeSessionState) =>
+    state.minutes.length > input.minutesAtSchedule || (!input.connectedAtSchedule && state.connectedAt !== null);
   const state = read.value;
   if (!state || state.status === "ended") return "closed";
-  if (state.minutes.length > input.minutesAtSchedule) return "extended";
+  if (moved(state)) return "extended";
   return withLock(
     deps,
     input.sessionId,
     async () => {
       const fresh = await deps.store.get(input.sessionId);
-      const current = fresh.ok ? fresh.value : null;
-      if (!current || current.status === "ended") return "closed" as const;
-      if (current.minutes.length > input.minutesAtSchedule) return "extended" as const;
-      await finalize(service, deps, current, {
-        reason: current.access === "trial" ? "trial_over" : "watchdog",
+      const latest = fresh.ok ? fresh.value : null;
+      if (!latest || latest.status === "ended") return "closed" as const;
+      if (moved(latest)) return "extended" as const;
+      // Bağlantı hiç bildirilmedi: kredi düşmedi, çağrı kapanır. Bağlandıysa süre uzamadı.
+      await finalize(service, deps, latest, {
+        reason: latest.connectedAt === null ? "disconnected" : "watchdog",
         at: deps.now(),
       });
-      if (!current.usageRecorded && current.usage) {
-        await deps.recordUsage(service, { userId: current.userId, usage: current.usage });
-        current.usageRecorded = true;
+      if (!latest.usageRecorded && latest.usage) {
+        await deps.recordUsage(service, { userId: latest.userId, usage: latest.usage });
+        latest.usageRecorded = true;
       }
-      await deps.store.put(current);
-      console.info("realtime_session_ended", { sessionId: current.id, reason: current.endReason, minutes: current.minutes.length });
+      await deps.store.put(latest);
+      console.info("realtime_session_ended", {
+        sessionId: latest.id,
+        reason: latest.endReason,
+        minutes: chargedMinutes(latest.minutes ?? []),
+      });
       return "ended" as const;
     },
     () => "extended" as const,
@@ -256,12 +335,13 @@ export async function runRealtimeWatchdog(
 }
 
 function scheduleWatchdog(service: SupabaseClient, deps: RealtimeDeps, state: RealtimeSessionState): void {
-  const dueAt = watchdogDueMs(state.startedAt, state.access, state.minutes.length);
+  const dueAt = watchdogDueMs({ startedAt: state.startedAt, connectedAt: state.connectedAt, minutes: state.minutes.length });
   deps.schedule(() =>
     runRealtimeWatchdog(service, deps, {
       sessionId: state.id,
       callId: state.callId,
       minutesAtSchedule: state.minutes.length,
+      connectedAtSchedule: state.connectedAt !== null,
       dueAt,
     }).then(() => undefined),
   );
@@ -306,17 +386,18 @@ export async function createRealtimeSession(
   if (!/^v=0/.test(body.sdp.trim())) return refusal(400, "failed");
 
   const decision = await deps.access(service, userId);
-  // 27 Kasım 2026 (Burhan): ücretsiz hesapta canlı ses yok; istemci "Konuş"ta Plus penceresini açar, uç da 402 verir.
-  if (decision.kind === "plus_required") return refusal(402, "plus_required");
-  if (decision.kind === "trial_used") return refusal(402, "trial_used");
-  if (decision.kind === "unavailable") return refusal(503, "unavailable");
   const access: RealtimeAccess = decision.kind;
+  // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; bakiye bir dakikaya yetmeli. Burada kredi DÜŞMEZ.
+  if (access !== "founder") {
+    const balance = await deps.balance(service, userId);
+    if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
+  }
 
-  // Talimatın okumaları kredi ayrılırken paralel başlar (açılış gecikmesi kısalsın).
+  // Talimatın okumaları önceki oturum kapanırken paralel başlar (açılış gecikmesi kısalsın).
   const contextWork: Promise<VoiceContext> = deps.loadContext(service, userId, {
     conversationId: body.conversationId ?? null,
     prepId: body.prepId ?? null,
-    trial: access === "trial",
+    trial: false,
   });
 
   if (!(await closePrevious(service, deps, userId))) {
@@ -325,34 +406,10 @@ export async function createRealtimeSession(
   }
 
   const sessionId = deps.newId();
-  let reservationId: string | null = null;
-  let trialMarkerId: string | null = null;
-  if (access === "trial") {
-    const claim = await deps.claimTrial(service, userId);
-    if (!claim.ok) {
-      void contextWork.catch(() => undefined);
-      return claim.reason === "used" ? refusal(402, "trial_used") : refusal(503, "unavailable");
-    }
-    trialMarkerId = claim.markerId;
-  } else {
-    const reserved = await deps.reserve(service, userId, minuteReservationKey(sessionId, 1));
-    if (!reserved.ok) {
-      void contextWork.catch(() => undefined);
-      return reserved.reason === "insufficient_credits" ? refusal(402, "quota") : refusal(503, "busy");
-    }
-    reservationId = reserved.reservationId;
-  }
-
-  const undo = async () => {
-    if (reservationId) await deps.refund(service, reservationId).catch(() => undefined);
-    if (trialMarkerId) await deps.releaseTrial(service, userId, trialMarkerId);
-  };
-
   let context: VoiceContext;
   try {
     context = await contextWork;
   } catch {
-    await undo();
     return refusal(503, "failed");
   }
 
@@ -363,7 +420,6 @@ export async function createRealtimeSession(
     userId,
   });
   if (!call.ok) {
-    await undo();
     console.warn("realtime_call_create_failed", { status: call.status, quota: call.quotaExhausted, detail: call.message.slice(0, 160) });
     return refusal(call.quotaExhausted ? 503 : 502, call.quotaExhausted ? "unavailable" : "failed");
   }
@@ -371,16 +427,19 @@ export async function createRealtimeSession(
   const state: RealtimeSessionState = {
     id: sessionId,
     userId,
+    billing: 2,
     callId: call.callId,
     access,
     startedAt: deps.now(),
+    connectedAt: null,
     status: "active",
-    minutes: access === "trial" ? [] : [{ minute: 1, reservationId, settle: "pending" }],
+    minutes: [],
+    exempt: access === "founder",
+    balance: null,
     endedAt: null,
     endReason: null,
     conversationId: context.conversationId,
     prepId: context.prepId,
-    trialMarkerId,
     usage: null,
     usageRecorded: false,
     saved: false,
@@ -388,9 +447,8 @@ export async function createRealtimeSession(
   };
   const stored = (await deps.store.put(state)) && (await deps.store.setUserSession(userId, sessionId));
   if (!stored) {
-    // Süre sayılamaz: çağrı açık bırakılmaz.
+    // Süre sayılamaz: çağrı açık bırakılmaz (kredi düşmedi).
     await deps.hangup(deps.apiKey, call.callId);
-    await undo();
     return refusal(503, "busy");
   }
   scheduleWatchdog(service, deps, state);
@@ -402,13 +460,56 @@ export async function createRealtimeSession(
       sessionId,
       sdp: call.answer,
       access,
-      trialSeconds: access === "trial" ? REALTIME_TRIAL_SECONDS : null,
       minuteSeconds: REALTIME_MINUTE_SECONDS,
-      maxSeconds: access === "trial" ? REALTIME_TRIAL_SECONDS : REALTIME_MAX_SESSION_SECONDS,
+      minuteCredits: REALTIME_MINUTE_CREDITS,
+      warnSeconds: REALTIME_WARN_SECONDS,
+      maxSeconds: REALTIME_MAX_SESSION_SECONDS,
       tickLeadSeconds: REALTIME_TICK_LEAD_SECONDS,
       boardCardMax: BOARD_CARD_MAX,
     },
   };
+}
+
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* Bağlantı: ilk dakika                                                                                               */
+/* ---------------------------------------------------------------------------------------------------------------- */
+
+export async function connectRealtimeSession(
+  service: SupabaseClient,
+  deps: RealtimeDeps,
+  input: { userId: string; body: z.infer<typeof connectedBodySchema> },
+): Promise<Outcome<RealtimeConnectedResponse>> {
+  const { userId, body } = input;
+  return withLock<Outcome<RealtimeConnectedResponse>>(
+    deps,
+    body.sessionId,
+    async () => {
+      const read = await deps.store.get(body.sessionId);
+      if (!read.ok) return refusal(503, "busy");
+      const state = read.value;
+      if (!state || state.userId !== userId || !current(state)) return refusal(404, "session_gone");
+      if (state.status === "ended") return refusal(409, state.endReason === "quota" ? "quota" : "session_gone");
+      // Aynı bildirim yeniden geldi: ilk dakika bir kez düşer.
+      if (state.connectedAt !== null) return minuteOk(state, Math.max(1, state.minutes.length));
+      const now = deps.now();
+      const charged = await chargeMinute(service, deps, state, 1);
+      if (charged.kind === "insufficient") {
+        await finalize(service, deps, state, { reason: "quota", at: now });
+        await deps.store.put(state);
+        return insufficient(charged.available);
+      }
+      if (charged.kind === "error") {
+        // Geçici: istemci yeniden bildirir; gelmezse bekçi bağlantı penceresinde kapatır (0 Kredi).
+        return refusal(503, "busy");
+      }
+      state.connectedAt = now;
+      await deps.store.put(state);
+      scheduleWatchdog(service, deps, state);
+      console.info("realtime_session_connected", { sessionId: state.id, access: state.access });
+      return minuteOk(state, 1);
+    },
+    () => refusal(503, "busy"),
+  );
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */
@@ -428,20 +529,19 @@ export async function tickRealtimeSession(
       const read = await deps.store.get(body.sessionId);
       if (!read.ok) return refusal(503, "busy");
       const state = read.value;
-      if (!state || state.userId !== userId) return refusal(404, "session_gone");
-      if (state.status === "ended") {
-        return refusal(409, state.endReason === "quota" ? "quota" : state.endReason === "trial_over" ? "trial_over" : "session_gone");
-      }
+      if (!state || state.userId !== userId || !current(state)) return refusal(404, "session_gone");
+      if (state.status === "ended") return refusal(409, state.endReason === "quota" ? "quota" : "session_gone");
       state.usage = laterUsage(state.usage, sanitizeUsage(body.usage));
-      if (state.access === "trial") {
-        await deps.store.put(state);
-        return refusal(409, "trial_over");
-      }
       const now = deps.now();
-      const decision = tickDecision({ startedAt: state.startedAt, paidMinutes: state.minutes.length, requested: body.minute, now });
+      const decision = tickDecision({
+        connectedAt: state.connectedAt,
+        paidMinutes: state.minutes.length,
+        requested: body.minute,
+        now,
+      });
       if (decision.kind === "already") {
         await deps.store.put(state);
-        return { status: 200, body: { ok: true, minute: decision.minute, paidSeconds: decision.minute * REALTIME_MINUTE_SECONDS } };
+        return minuteOk(state, decision.minute);
       }
       if (decision.kind === "early") return refusal(409, "busy");
       if (decision.kind === "invalid") return refusal(400, "failed");
@@ -450,27 +550,21 @@ export async function tickRealtimeSession(
         await deps.store.put(state);
         return refusal(409, "max_duration");
       }
-      const reserved = await deps.reserve(service, userId, minuteReservationKey(state.id, decision.minute));
-      if (!reserved.ok) {
-        if (reserved.reason === "insufficient_credits") {
-          await finalize(service, deps, state, { reason: "quota", at: now });
-          await deps.store.put(state);
-          return refusal(402, "quota");
-        }
+      const charged = await chargeMinute(service, deps, state, decision.minute);
+      if (charged.kind === "insufficient") {
+        // Bakiye eksiye düşürülmez: dakika düşmez, görüşme temizce kapanır.
+        await finalize(service, deps, state, { reason: "quota", at: now });
+        await deps.store.put(state);
+        return insufficient(charged.available);
+      }
+      if (charged.kind === "error") {
         // Geçici hata: istemci yeniden ister; gelmezse bekçi kapatır.
         await deps.store.put(state);
         return refusal(503, "busy");
       }
-      state.minutes.push({ minute: decision.minute, reservationId: reserved.reservationId, settle: "pending" });
-      // Tam geçen dakikalar burada kesinleşir (bekleyen satır uzun durmasın).
-      const due = elapsedPending({ startedAt: state.startedAt, minutes: state.minutes.slice(0, -1), now });
-      await settleMinutes(service, deps, state, { commit: due, refund: [] });
       await deps.store.put(state);
       scheduleWatchdog(service, deps, state);
-      return {
-        status: 200,
-        body: { ok: true, minute: decision.minute, paidSeconds: decision.minute * REALTIME_MINUTE_SECONDS },
-      };
+      return minuteOk(state, decision.minute);
     },
     () => refusal(503, "busy"),
   );
@@ -479,8 +573,6 @@ export async function tickRealtimeSession(
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* Bitiş                                                                                                              */
 /* ---------------------------------------------------------------------------------------------------------------- */
-
-const UNCONNECTED_TTL_SECONDS = 86_400;
 
 export async function endRealtimeSession(
   service: SupabaseClient,
@@ -500,19 +592,7 @@ export async function endRealtimeSession(
       state.usage = laterUsage(state.usage, sanitizeUsage(body.usage));
 
       if (state.status === "active") {
-        let refundAll = false;
-        if (
-          unconnectedRefundEligible({
-            connected: body.connected,
-            startedAt: state.startedAt,
-            endedAt: now,
-            paidMinutes: state.minutes.length,
-          })
-        ) {
-          const count = await deps.store.incrementDaily(`rt:nc:${userId}:${istanbulDay(new Date(now))}`, UNCONNECTED_TTL_SECONDS);
-          refundAll = count !== null && count <= REALTIME_UNCONNECTED_REFUNDS_PER_DAY;
-        }
-        await finalize(service, deps, state, { reason: body.reason, at: now, refundAll, hangupAfterResponse: true });
+        await finalize(service, deps, state, { reason: body.reason, at: now, hangupAfterResponse: true });
       }
 
       let messages: SavedTurn[] = [];
@@ -537,12 +617,12 @@ export async function endRealtimeSession(
         state.usageRecorded = true;
       }
       await deps.store.put(state);
-      const chargedMinutes = state.minutes.filter((entry) => entry.settle === "committed").length;
+      const minutes = current(state) ? chargedMinutes(state.minutes) : 0;
       console.info("realtime_session_ended", {
         sessionId: state.id,
         reason: state.endReason,
         access: state.access,
-        chargedMinutes,
+        chargedMinutes: minutes,
         saved: state.saved,
       });
       return {
@@ -550,8 +630,8 @@ export async function endRealtimeSession(
         body: {
           ok: true,
           conversationId: state.savedConversationId ?? state.conversationId,
-          seconds: billedSeconds(state.startedAt, state.access, state.minutes.length, state.endedAt ?? now),
-          chargedMinutes,
+          seconds: current(state) ? billedSeconds(state.connectedAt, minutes, state.endedAt ?? now) : 0,
+          chargedMinutes: minutes,
           saved: state.saved,
         },
       };

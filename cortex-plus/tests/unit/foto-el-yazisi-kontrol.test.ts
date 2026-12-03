@@ -480,13 +480,14 @@ describe("çözücü akışı", () => {
     expect(solutionEvent(events).solution.studentCheck?.state).toBe("no_work");
   });
 
-  it("check yazılı soruda da çalışır (sohbet mesajı ücretiyle)", async () => {
+  it("check yazılı soruda da çalışır (soru çözümü ücretiyle: Merkezi Kredi, soru başına 2 Kredi)", async () => {
     const events = await run(
       { work: "check", image: false, text: "2x + 7 = 19 ise x kaçtır? Benim çözümüm: 2x = 19 - 7 = 12, x = 6" },
       solutionJson({ studentWork: RIGHT_WORK }),
     );
     expect(solutionEvent(events).solution.studentCheck?.state).toBe("correct");
-    expect(reserveCredits.mock.calls[0]?.[2]).toBe("AI_CHAT_STANDARD");
+    expect(reserveCredits.mock.calls[0]?.[2]).toBe("IMAGE_SOLUTION");
+    expect(reserveCredits.mock.calls[0]?.[4]).toBe(1);
   });
 
   it("denetim doğru cevabı düzeltirse kontrol yeni cevaba göre yeniden kurulur", async () => {

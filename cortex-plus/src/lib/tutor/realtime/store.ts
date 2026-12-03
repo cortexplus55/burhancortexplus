@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { rateLimitBackend, redisPipeline } from "@/lib/rate-limit";
-import type { MinuteEntry } from "@/lib/tutor/realtime/billing";
+import type { MinuteCharge } from "@/lib/tutor/realtime/billing";
 import {
   REALTIME_MAX_SESSION_SECONDS,
   type RealtimeAccess,
@@ -22,19 +22,28 @@ import {
 export type RealtimeSessionState = {
   id: string;
   userId: string;
+  /**
+   * Ücret modeli: 2 = Merkezi Kredi (3 Aralık 2026; dakika bağlantıyla başlar, doğrudan kesinti). Yayın anında açık kalan
+   * eski oturumda yok: uçlar onu yeni kuralla işlemez, yalnız kapatır (eski ayırmayı takılı ayırma temizliği iade eder).
+   */
+  billing?: 2;
   /** OpenAI çağrı kimliği (Location başlığının son parçası). */
   callId: string | null;
   access: RealtimeAccess;
-  /** Sunucu saatiyle oturumun başladığı an (OpenAI çağrısı kurulunca). */
+  /** Sunucu saatiyle oturumun açıldığı an (OpenAI çağrısı kurulunca). */
   startedAt: number;
+  /** Sunucu saatiyle bağlantının bildirildiği an (ilk dakika burada düşer); bağlanmadıysa null. */
+  connectedAt: number | null;
   status: "active" | "ended";
-  minutes: MinuteEntry[];
+  minutes: MinuteCharge[];
+  /** Kurucu / yönetici: dakika 0 Kredi düşer (SQL). */
+  exempt: boolean;
+  /** Son kesintiden sonraki bakiye (uyarı için); bilinmiyorsa null. */
+  balance: number | null;
   endedAt: number | null;
   endReason: RealtimeEndReason | null;
   conversationId: string | null;
   prepId: string | null;
-  /** Denemenin kanıt satırı (`ai_usage_events`), geri vermek için. */
-  trialMarkerId: string | null;
   usage: RealtimeUsageSnapshot | null;
   usageRecorded: boolean;
   /** Konuşma metni sohbete yazıldı mı (bir kez). */
