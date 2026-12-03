@@ -1,5 +1,6 @@
 import { topicTitleIssues } from "@/lib/documents/topic-title";
 import { calmHeading } from "@/lib/learning/teacher-lesson";
+import { tidyTitleSpacing } from "@/lib/text/title-spacing";
 
 /**
  * Hazırlığın adı içerikten (3 Ekim 2026). kıyas ürünü aynı KPSS kitabına
@@ -49,7 +50,8 @@ const FILE_LIKE = /\.(pdf|docx?|pptx?)\b|konu anlat[ıi]m|ders not|\bsayfa\b|\b�
 /** Modelin önerdiği ad; geçersizse null (çağıran yedeğe döner). */
 export function prepTitleFromModel(raw: unknown): string | null {
   const title = typeof (raw as { title?: unknown } | null)?.title === "string" ? (raw as { title: string }).title : "";
-  const clean = calmHeading(title.replace(/\s+/g, " ").replace(/^["'“”]+|["'“”.]+$/g, "").trim());
+  // Boşluk ortak temizleyiciden (1 Aralık 2026): model "Asitler , Bazlar" yazınca ad öyle kalıyordu.
+  const clean = tidyTitleSpacing(calmHeading(tidyTitleSpacing(title).replace(/^["'“”]+|["'“”.]+$/g, "")));
   const words = clean.split(" ").filter(Boolean);
   if (words.length < 2 || words.length > 9 || clean.length > 70) return null;
   if (FILE_LIKE.test(clean) || topicTitleIssues(clean).length) return null;

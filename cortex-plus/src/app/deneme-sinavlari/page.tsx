@@ -7,6 +7,8 @@ import { loadPrepCards } from "@/lib/learning/prep-cards";
 import { pathSkipKinds } from "@/lib/billing/node-free-meter";
 import { createServiceClient } from "@/lib/supabase/server";
 import { loadNearestExamCountdown } from "@/lib/learning/exam-countdown-load";
+import { ProgressFreshness } from "@/components/parity/progress-freshness";
+import { PROGRESS_SCOPE_PREP_LIST } from "@/lib/learning/progress-freshness";
 
 export const metadata = { title: "Sınav hazırlığı" };
 
@@ -43,6 +45,8 @@ export default async function DenemeSinavlariPage({
 
   return (
     <ParitySorShell {...shell} countdown={countdown}>
+      {/* İlerleme önbelleği (1 Aralık 2026): kartların tamamlaması ve "Sıradaki" bitişten sonra yenilenmeden güncel. */}
+      <ProgressFreshness scope={PROGRESS_SCOPE_PREP_LIST} renderedAt={Date.now()} />
       <ParityExamPrep cards={cards} userId={user.id} />
     </ParitySorShell>
   );

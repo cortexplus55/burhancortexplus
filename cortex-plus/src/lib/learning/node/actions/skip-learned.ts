@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
 import { canSkipLearnedStep, learnedTopicForNode } from "@/lib/learning/learned-skip";
 import { completeSkippedNode } from "@/lib/learning/node/completion";
+import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import type { NodeContext } from "@/lib/learning/node/context";
 
 export async function skipLearnedAction(context: NodeContext): Promise<NextResponse> {
@@ -44,6 +45,8 @@ export async function skipLearnedAction(context: NodeContext): Promise<NextRespo
     console.error("learned_skip_complete_failed", { nodeId, message: completed.message });
     return errorResponse(503, "skip_failed");
   }
+  // İlerleme önbelleği (1 Aralık 2026): atlanan adım da tamamlamadır; asla atmaz.
+  revalidatePrepProgress(prepId);
   const nextId = completed.nextId;
   return NextResponse.json({ ok: true, skipped: true, nextId, creditsCharged: 0 });
 }

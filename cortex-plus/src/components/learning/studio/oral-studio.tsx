@@ -13,6 +13,7 @@ import {
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
 import { createRecognizer, speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 import {
   documentSuggestions,
   sourceNotice,
@@ -251,6 +252,7 @@ export function OralStudio({
       return;
     }
     setScore(result.data.score ?? 0);
+    markProgressStale(null);
     const missing = (result.data.missingPoints ?? []).filter(Boolean);
     const suggested = result.data.suggestedAnswer?.trim();
     const parts = [

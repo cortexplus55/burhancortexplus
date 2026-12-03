@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ArrowRight, Check, X } from "lucide-react";
 import type { MistakeQuestion } from "@/lib/learning/mistake-notebook";
 import { MASTERY_STREAK } from "@/lib/learning/mistake-notebook-rule";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 
 export type RunnerFeedback = {
   correct: boolean;
@@ -86,6 +87,7 @@ export function MistakeRunner({
       }
       const data = (await res.json()) as RunnerFeedback;
       setFeedback(data);
+      markProgressStale(null);
       onAnswered?.(data);
     } catch {
       // Ağ kopması ya da bozuk cevap: düğme kilitli kalmasın, öğrenci aynı uyarıyı görsün.

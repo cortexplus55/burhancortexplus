@@ -1,4 +1,5 @@
 import { isHeadingCandidate } from "@/lib/documents/outline-clean";
+import { tidyTitleSpacing } from "@/lib/text/title-spacing";
 
 /**
  * Konu bölme ve adlandırma kuralı — "ev stili".
@@ -94,10 +95,8 @@ export function normalizeTopicTitle(title: string): string {
   const withoutNumber = YEAR_LED_TITLE.test(trimmed)
     ? trimmed
     : trimmed.replace(LEADING_NUMBER, "");
-  return withoutNumber
-    .replace(TRAILING_PAREN, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  // Boşluk tek ortak temizleyiciden (1 Aralık 2026): ortadaki parantezin ardında "Konu , Alt" kalmasın.
+  return tidyTitleSpacing(withoutNumber.replace(TRAILING_PAREN, ""));
 }
 
 /**
@@ -472,15 +471,16 @@ function titleCase(text: string): string {
   // Tümüyle küçük harfli bir kelime ("ve", "ile") varsa başlık bağırmıyor, kısaltma taşıyor: iki kısaltmayı "ve" ile bağlayan başlık canlıda
   // "Tüfe ve Yi-üfe" oldu (30 Ekim 2026).
   const shouting = letters.length > 3 && upper / letters.length > 0.8 && !/(?:^|[^\p{L}])\p{Ll}{2,}(?=[^\p{L}]|$)/u.test(text);
-  return text
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => {
-      const body = shouting ? word.toLocaleLowerCase("tr") : word;
-      return body.charAt(0).toLocaleUpperCase("tr") + body.slice(1);
-    })
-    .join(" ")
-    .trim();
+  return tidyTitleSpacing(
+    text
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => {
+        const body = shouting ? word.toLocaleLowerCase("tr") : word;
+        return body.charAt(0).toLocaleUpperCase("tr") + body.slice(1);
+      })
+      .join(" "),
+  );
 }
 
 /**
@@ -528,7 +528,7 @@ export function documentTitle(input: {
       const sample = wordLists.find((words) => words[i] && foldTrLocal(words[i]) === best[0]);
       shared.push(sample![i]);
     }
-    const prefix = shared.join(" ").trim();
+    const prefix = tidyTitleSpacing(shared.join(" "));
     if (shared.length >= 2 && !topicTitleIssues(prefix).length) return prefix;
   }
 

@@ -58,15 +58,45 @@ export function reopensSavedByDefault(input: {
 }
 
 export type RestudyOrder = "path" | "mixed";
-export type RestudyNode = { id: string; kind: string; status: string; sortOrder: number };
+/**
+ * `saved`: adımın kayıttan açılabilir gövdesi var mı (`restudy-nodes.ts` doldurur). `false` = yok ("Öğrendin" ile
+ * atlanmış adım, gövdesi yazılmadan bitmiş kayıt); bilinmiyorsa (alan yok) adım turda sayılır.
+ */
+export type RestudyNode = { id: string; kind: string; status: string; sortOrder: number; saved?: boolean };
 
-/** Yeniden çalışma turu: bitmiş, kayıtlı açılabilen adımlar; yol sırasıyla ya da tohumlu karışık sırayla. */
+/**
+ * Tura girmeyen bitmiş türler (1 Aralık 2026): yazılı deneme düğüm sayfasında kayıttan açılmaz, deneme kurulumuna
+ * gider (yeni kâğıt = yeni üretim). Turun ilk adımı olunca "Karışık sırayla çöz" öğrenciyi hazırlanmamış kurulum
+ * ekranına atıyor, tur da orada kopuyordu. Deneme kendi inceleme sayfasından yeniden okunur.
+ */
+export const RESTUDY_TOUR_SKIPPED_KINDS: ReadonlySet<string> = new Set(["written_exam"]);
+
+/** Doğrudan çözülebilir soru/test adımları: karışık tur bunlardan biriyle başlar. */
+export const RESTUDY_SOLVABLE_KINDS: ReadonlySet<string> = new Set(["quiz", "qa", "true_false"]);
+
+/** Turda yeri olan adım: bitmiş, kayıttan ücretsiz açılan tür, gövdesi (biliniyorsa) kayıtlı. */
+export function isRestudyTourNode(node: Pick<RestudyNode, "kind" | "status" | "saved">): boolean {
+  return (
+    node.status === "done" &&
+    FREE_RESTUDY_KINDS.has(node.kind) &&
+    !RESTUDY_TOUR_SKIPPED_KINDS.has(node.kind) &&
+    node.saved !== false
+  );
+}
+
+/**
+ * Yeniden çalışma turu: bitmiş, kayıtlı açılabilen adımlar; yol sırasıyla ya da tohumlu karışık sırayla. Karışık
+ * tur, tohumlu sıranın ilk doğrudan çözülebilir sorusu/testinden başlayacak biçimde döndürülür (adım eksilmez,
+ * aynı tohum aynı sırayı verir: düğüm sayfası sıradakini aynı işlevle bulur).
+ */
 export function restudySequence(nodes: readonly RestudyNode[], order: RestudyOrder, seed: string): string[] {
-  const ids = [...nodes]
-    .filter((node) => node.status === "done" && FREE_RESTUDY_KINDS.has(node.kind))
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((node) => node.id);
-  return order === "mixed" ? seededOrder(ids, `restudy:${seed}`) : ids;
+  const tour = [...nodes].filter(isRestudyTourNode).sort((a, b) => a.sortOrder - b.sortOrder);
+  const ids = tour.map((node) => node.id);
+  if (order !== "mixed") return ids;
+  const mixed = seededOrder(ids, `restudy:${seed}`);
+  const kindOf = new Map(tour.map((node) => [node.id, node.kind]));
+  const first = mixed.findIndex((id) => RESTUDY_SOLVABLE_KINDS.has(kindOf.get(id) ?? ""));
+  return first > 0 ? [...mixed.slice(first), ...mixed.slice(0, first)] : mixed;
 }
 
 /** Adres belirteci: "s" (yol sırası) ya da "k<tohum>" (karışık). */

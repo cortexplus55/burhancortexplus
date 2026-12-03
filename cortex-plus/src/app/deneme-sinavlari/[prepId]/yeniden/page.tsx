@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import { notFound, redirect } from "next/navigation";
 import { requireStudentArea } from "@/lib/auth/session";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
-import { restudyNodeHref, restudySequence, restudyToken, type RestudyNode } from "@/lib/learning/free-restudy";
+import { restudyNodeHref, restudySequence, restudyToken } from "@/lib/learning/free-restudy";
+import { loadRestudyNodes } from "@/lib/learning/restudy-nodes";
+import { createServiceClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -23,17 +25,10 @@ export default async function PrepRestudyPage({
   const { supabase, user } = await requireStudentArea();
   const { data: prep } = await supabase.from("exam_preps").select("id").eq("id", prepId).eq("user_id", user.id).maybeSingle();
   if (!prep) notFound();
-  const { data: rows } = await supabase
-    .from("exam_prep_nodes")
-    .select("id, kind, status, sort_order")
-    .eq("exam_prep_id", prepId)
-    .order("sort_order");
-  const nodes: RestudyNode[] = (rows ?? []).map((row) => ({
-    id: String(row.id),
-    kind: String(row.kind),
-    status: String(row.status),
-    sortOrder: Number(row.sort_order ?? 0),
-  }));
+  // Hazırlık öğrencinin (yukarıda süzüldü); adımlar ve her bitmiş adımın kayıtlı gövdesi sunucu anahtarıyla okunur
+  // (gövde sütunu tarayıcı rolüne kapalı). Gövdesi olmayan adım (atlanmış) ve yazılı deneme tura girmez; karışık tur
+  // doğrudan çözülebilir ilk soru/testten başlar (`restudySequence`).
+  const nodes = await loadRestudyNodes(createServiceClient(), { prepId, userId: user.id });
   const order = sira === "karisik" ? "mixed" : "path";
   const seed = randomBytes(6).toString("hex");
   const sequence = restudySequence(nodes, order, seed);

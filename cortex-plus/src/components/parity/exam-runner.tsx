@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendMockTiming } from "@/lib/learning/mock-exam/client-timing";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { useRouter } from "next/navigation";
 import {
   Flag,
@@ -365,6 +366,7 @@ export function ParityExamRunner({
       saveTimer.current = null;
       clearExamDraft(examDraftStorage(), examId);
       setFinished(true);
+      markProgressStale(prepId);
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } catch {
       toast.error("Bağlantı hatası oluştu.");

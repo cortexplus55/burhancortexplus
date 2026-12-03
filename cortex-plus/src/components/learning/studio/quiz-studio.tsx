@@ -15,6 +15,7 @@ import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components
 /** 20 soruluk test sunucuda 60-90 sn sürebiliyor: kesin durdurma 3 dk'da (uyarı yine 45 sn'de). */
 const QUIZ_TIMEOUT_MS = 180_000;
 import { playPlusTone } from "@/lib/learning/studio-sound";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
   documentSuggestions,
@@ -219,6 +220,7 @@ export function QuizStudio({
           setBlank(data.blank);
           setWeakTopics(data.weakTopics ?? []);
           setMistakesRecorded(data.mistakesRecorded ?? 0);
+          markProgressStale(null);
         } else {
           applyLocalStats();
           setSaveFailed(true);

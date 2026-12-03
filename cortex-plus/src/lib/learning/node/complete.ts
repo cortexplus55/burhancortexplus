@@ -46,6 +46,7 @@ import { recordPoolAnswers } from "@/lib/content-pool/record-answers";
 import { refreshStudentMemory } from "@/lib/learning/student-memory";
 import { rewardCloneReferral } from "@/lib/learning/viral-clone-reward";
 import { notifyBlindSpots, notifyTopicLearned } from "@/lib/notifications/events";
+import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import type { NodeContext } from "./context";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
@@ -247,6 +248,8 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       p_answers: answersForRpc,
     });
     if (completeError || !completed) return { ok: false, code: "completion_failed" };
+    // İlerleme önbelleği (1 Aralık 2026): hazırlık sayfası, liste ve /ilerleme yeniden doğrulanır; asla atmaz.
+    revalidatePrepProgress(prepId);
     // Etkinlik bitince pencere bir adım kayar (25 Ekim 2026, canlı test P1-1): ders biter bitmez
     // sıradaki test/kart yazılmaya başlar; öğrenci "Devam et"e bastığında hazırdır. Yazım varsa atlanır.
     if (attempt.status !== "completed") {

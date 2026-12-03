@@ -41,10 +41,30 @@ export const COMPLETION_EXCLUDED_KINDS: ReadonlySet<PlanNodeKind> = new Set<Plan
  */
 export const LESSON_KINDS: ReadonlySet<PlanNodeKind> = new Set<PlanNodeKind>(["lesson"]);
 
-type StepLike = { status: NodeStatus; kind?: PlanNodeKind | string | null };
+/** Durum yol bölümlerinden de gelir (`PathSectionNode.status` düz metin); yalnız "done" karşılaştırılır. */
+type StepLike = { status: NodeStatus | (string & {}); kind?: PlanNodeKind | string | null };
 
 function counted(node: StepLike): boolean {
   return !node.kind || !COMPLETION_EXCLUDED_KINDS.has(node.kind as PlanNodeKind);
+}
+
+/**
+ * Yolun sayılan adımı mı (1 Aralık 2026: üst sayaç ile yol bölümlerinin "N adım" satırı TEK kaynaktan). Aksiyonsuz
+ * kilometre taşları sayılmaz: "Hazırsın" karar ekranı ve sınav günü satırı (o zaten düğüm değil); ücretsiz hesapta
+ * açılamayan Plus adımı bitmemişse sayılmaz. Canlıda başlık "0 / 28 adım" derken bölümlerin satırları toplamda
+ * bitiş ekranını da sayıyordu.
+ */
+export function isCountedPathStep(node: StepLike, skipKinds?: ReadonlySet<string>): boolean {
+  return counted(node) && (node.status === "done" || !skipKinds?.has(String(node.kind ?? "")));
+}
+
+/** Sayılan adımlardan biten ve toplam; hem üst sayaç (`pathCompletion`) hem yol bölümleri okur. */
+export function countPathSteps(
+  nodes: readonly StepLike[],
+  skipKinds?: ReadonlySet<string>,
+): { done: number; total: number } {
+  const steps = nodes.filter((node) => isCountedPathStep(node, skipKinds));
+  return { done: steps.filter((node) => node.status === "done").length, total: steps.length };
 }
 
 /**
@@ -56,11 +76,7 @@ export function pathCompletion(
   nodes: readonly StepLike[],
   skipKinds?: ReadonlySet<string>,
 ): { done: number; total: number; pct: number } {
-  const steps = nodes.filter(
-    (node) => counted(node) && (node.status === "done" || !skipKinds?.has(String(node.kind ?? ""))),
-  );
-  const done = steps.filter((node) => node.status === "done").length;
-  const total = steps.length;
+  const { done, total } = countPathSteps(nodes, skipKinds);
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
 }
 

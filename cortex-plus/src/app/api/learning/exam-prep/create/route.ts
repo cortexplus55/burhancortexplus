@@ -7,6 +7,7 @@ import { z } from "zod";
 import { PREP_DOCUMENT_REQUEST_MAX } from "@/lib/learning/prep-topic-list";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { invalidInputResponse, lenientText } from "@/lib/api/input-fields";
+import { tidyTitleSpacing } from "@/lib/text/title-spacing";
 import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flags";
 import {
   daysUntilExam,
@@ -364,7 +365,8 @@ export async function POST(request: Request) {
 
   const result = await insertExamPrepGraph(service, {
     userId,
-    title: parsed.data.title,
+    // Otomatik başlık ortak temizleyiciden (1 Aralık 2026): "A , B" ve çift boşluk kayda girmez.
+    title: tidyTitleSpacing(parsed.data.title),
     examType: parsed.data.examType,
     topics,
     examDate: parsed.data.examDate,

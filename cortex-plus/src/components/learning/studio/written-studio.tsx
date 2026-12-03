@@ -21,6 +21,7 @@ import {
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
 import { cn } from "@/lib/utils";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 
 /**
  * 19 Ekim 2026: soru sayısı seçilir (önce hep 8) ve öteki araçlar gibi belgeden yazılır (önce
@@ -165,6 +166,7 @@ export function WrittenStudio({
     }
     setScore(result.data.score ?? 0);
     setAnalysis(result.data.analysis ?? "Kağıdın değerlendirildi.");
+    markProgressStale(null);
     setPhase("results");
   }
 

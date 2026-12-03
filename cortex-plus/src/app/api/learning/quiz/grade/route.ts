@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withUser } from "@/lib/api/guards";
 import { recordMistakes } from "@/lib/learning/mistake-notebook";
 import { recordUserActivity } from "@/lib/streak/record-activity";
+import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -154,6 +155,8 @@ export async function POST(request: Request) {
   }
 
   await recordUserActivity(service, userId, "quiz");
+  // İlerleme önbelleği (1 Aralık 2026): stüdyo testi /ilerleme'nin sayılarını değiştirir; asla atmaz.
+  revalidatePrepProgress(null);
 
   const total = questions.length;
   const score = total ? Math.round((correct / total) * 100) : 0;
