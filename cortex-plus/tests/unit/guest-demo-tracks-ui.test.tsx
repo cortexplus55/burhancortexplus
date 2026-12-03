@@ -280,7 +280,8 @@ describe("ürün ekranları ve önizlemeler branşın verisini çizer, istek atm
     fireEvent.click(screen.getByRole("button", { name: /^Doğru/ }));
     fireEvent.click(screen.getByRole("button", { name: "Sonraki önerme" }));
     fireEvent.click(screen.getByRole("button", { name: /^Yanlış/ }));
-    expect(screen.getByText(/✏️ Doğrusu: Tamamen batmış bir cisme etki eden kaldırma kuvveti derinlikle değişmez/)).toBeTruthy();
+    // Ekranda doğru hâl "✏️ Doğru ifade:" ile başlar (kayıt "✏️ Doğrusu:"; 1 Aralık 2026).
+    expect(screen.getByText(/✏️ Doğru ifade: Tamamen batmış bir cisme etki eden kaldırma kuvveti derinlikle değişmez/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sonucu gör" }));
     expect(onTruth).toHaveBeenCalledWith(2, 2);
   });

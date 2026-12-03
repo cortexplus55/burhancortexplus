@@ -232,7 +232,8 @@ describe("dört branş, yedi adım: her adım branşın kendi verisi", () => {
           lessons: [{ topicKey: "tur", lesson: content.lesson }],
         });
         expect(sheet.empty).toBe(false);
-        expect(sheet.itemCount).toBeGreaterThanOrEqual(3);
+        // Özetteki formül konu bölümünde ikinci kez sayılmaz (1 Aralık 2026): kâğıdın satırı bölüm + özet.
+        expect(sheet.itemCount + sheet.formulas.length).toBeGreaterThanOrEqual(3);
         const sheetText = [
           ...sheet.sections.flatMap((section) => section.items.map((row) => `${row.title ?? ""} ${row.text}`)),
           ...sheet.formulas.map((row) => row.text),

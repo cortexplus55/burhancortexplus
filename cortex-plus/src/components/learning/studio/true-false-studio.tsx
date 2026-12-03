@@ -25,7 +25,8 @@ import {
 } from "@/components/learning/studio/studio-setup";
 import { cn } from "@/lib/utils";
 import { useTrueFalseKeys } from "@/components/learning/true-false-focus-card";
-import { trueFalseExplanation } from "@/lib/learning/true-false-quality";
+import { trueFalseExplanationForDisplay } from "@/lib/learning/true-false-quality";
+import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line";
 
 type Item = { id: string; text: string; correct: boolean; explanation: string; correctedStatement?: string };
 
@@ -215,8 +216,9 @@ export function TrueFalseStudio({
           </div>
           {phase === "reveal" ? (
             <>
-              {/* Yanlış önermede açıklama "✏️ Doğrusu: …" ile başlar. */}
-              <p className="ls-explain">{trueFalseExplanation(item)}</p>
+              {/* Yanlış cevapta önermenin gerçek değeri açıklamanın hemen üstünde; doğru hâl "✏️ Doğru ifade: …" ile başlar. */}
+              {picked !== item.correct ? <TrueFalseTruthLine truth={item.correct} /> : null}
+              <p className="ls-explain">{trueFalseExplanationForDisplay(item)}</p>
               <div className="ls-actions">
                 <button type="button" className="ls-cta" onClick={next}>
                   {index + 1 >= items.length ? "Sonucu gör" : "Sonraki iddia"}
@@ -247,10 +249,10 @@ export function TrueFalseStudio({
             <ul className="ls-missed" aria-label="Kaçırdığın önermeler">
               {missed.map((entry, i) => (
                 <li key={`${i}-${entry.text}`}>
-                  <p className="ls-missed-claim">
-                    <span>{entry.correct ? "Doğru" : "Yanlış"}</span> {entry.text}
-                  </p>
-                  <p className="ls-missed-why">{trueFalseExplanation(entry)}</p>
+                  <p className="ls-missed-claim">{entry.text}</p>
+                  {/* Kaçırılan önermenin gerçek değeri açıklamanın hemen üstünde (eski etiket "Doğru/Yanlış" öğrencinin cevabı sanılıyordu). */}
+                  <TrueFalseTruthLine truth={entry.correct} />
+                  <p className="ls-missed-why">{trueFalseExplanationForDisplay(entry)}</p>
                 </li>
               ))}
             </ul>

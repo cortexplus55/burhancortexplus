@@ -44,7 +44,7 @@ export function cramFilterCounts(sheet: CramSheet): Record<CramFilter, number> {
   const formulas = sheet.formulas ?? [];
   const teacherRules = sheet.teacherRules ?? [];
   return {
-    all: sheet.itemCount + sheet.weakSpots.length + teacherRules.length,
+    all: sheet.itemCount + formulas.length + sheet.weakSpots.length + teacherRules.length,
     formulas: formulas.length,
     traps:
       teacherRules.length +
@@ -115,14 +115,9 @@ export function CramSheetView({
         .map((section) => ({ ...section, items: section.items.filter((item) => CRAM_TRAP_KINDS.has(item.kind)) }))
         .filter((section) => section.items.length > 0);
     }
-    if (filter !== "all") return [];
-    // Formül özetinde duran formül konu bölümünde ikinci kez yazılmaz (29 Kasım 2026).
-    const summary = new Set((sheet.formulas ?? []).map((formula) => formula.text));
-    if (!summary.size) return sheet.sections;
-    return sheet.sections
-      .map((section) => ({ ...section, items: section.items.filter((item) => !(item.kind === "formula" && summary.has(item.text))) }))
-      .filter((section) => section.items.length > 0);
-  }, [filter, sheet.sections, sheet.formulas]);
+    // Özette duran formül konu bölümünde zaten yok (1 Aralık 2026, derleyicide: `buildCramSheet`); bütün görünümler aynı veri.
+    return filter === "all" ? sheet.sections : [];
+  }, [filter, sheet.sections]);
   const coverageLine = cramCoverageLine(sheet.coverage);
   const showFormulas = (filter === "all" || filter === "formulas") && formulas.length > 0;
   const showRules = (filter === "all" || filter === "traps") && teacherRules.length > 0;

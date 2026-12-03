@@ -1,7 +1,7 @@
 import type { LessonBlock, LessonV3 } from "@/lib/learning/lesson-v3";
 import { hasFalseArithmetic } from "@/lib/learning/answer-key-consistency";
 import { readSourceCorrectionWarning, repeatsSourceError, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
-import { formulaRelationKeys } from "@/lib/text/math-normalize";
+import { foldTr, formulaCore, formulaRelationKeys, mathNormalize } from "@/lib/text/math-normalize";
 import { unresolvedVisualReference } from "@/lib/learning/answer-consistency";
 import { splitTurkishSentences, turkishSentenceEnds } from "@/lib/text/turkish-sentences";
 
@@ -150,7 +150,10 @@ export type CramSheet = {
   coverage?: CramCoverage | null;
   weakSpots: CramWeakSpot[];
   focusTopics: CramFocusTopic[];
-  /** Hazırlığın bütün formülleri, kâğıdın başında toplu (15 Kasım 2026). Bölümlerde de geçer. */
+  /**
+   * Hazırlığın bütün formülleri, kâğıdın başında toplu (15 Kasım 2026). 1 Aralık 2026'dan beri özette duran formül konu
+   * bölümünde ikinci kez yoktur; bölümde yalnız özete sığmayan formül kalır.
+   */
   formulas: CramFormula[];
   /** Notun kendi kuralları ("… alınız", "… kabul edilir"): kâğıdın başında "Hoca uyarısı" (15 Kasım 2026). */
   teacherRules: string[];
@@ -517,7 +520,7 @@ type Bucket = { topic: string; key: string | null; candidates: CramItem[] };
  * Aynı satır iki kez yazılmaz: birebir anahtar ya da ilk 60 karakteri aynı. Formülde anahtar matematiksel
  * normalizasyondan (6 Kasım 2026): `×` / `·`, `ₖ` / `k` / `_k`, boşluk ve büyük harf aynı formülü iki kez
  * yazdırıyordu. Satır birden çok bağıntı taşıyorsa her biri ayrı anahtar; bütün bağıntıları zaten kâğıtta olan
- * formül satırı düşer, yeni bağıntı getiren kalır.
+ * formül satırı düşer, yeni bağıntı getiren kalır. 1 Aralık 2026'dan beri tek defter (`makeCramLedger`).
  */
 /** Kök kümesi (4+ harfli sözcüklerin ilk 5 harfi): aynı bilginin başka sözcüklerle yazılışını yakalar. */
 function stemSet(text: string): Set<string> {
@@ -539,38 +542,149 @@ function overlap(a: Set<string>, b: Set<string>): number {
 /** İki satır aynı bilgiyi mi taşıyor (15 Kasım 2026: aynı tuzak başka sözcüklerle iki kez basılıyordu). */
 const NEAR_SAME = 0.75;
 
-function makeDeduper() {
+/** Formül satırının bağıntı kısmı: " — " sonrası sembol açıklamasıdır. */
+const formulaHead = (text: string): string => text.split(" — ")[0] ?? text;
+
+/**
+ * Bir formülü anlatan genel sözcükler (`foldTr` biçiminde ilk 5 harf; "… ile hesaplanır", "formülüyle bulunur",
+ * "bağıntısı verilir"): satıra bağıntının ötesinde bilgi katmaz. Genel Türkçe; ders ya da konu sözcüğü yok.
+ */
+const FORMULA_PHRASE_STEMS = new Set([
+  "hesap",
+  "bulun",
+  "formu",
+  "bagin",
+  "denkl",
+  "ifade",
+  "edili",
+  "esitt",
+  "goste",
+  "yazil",
+  "veril",
+  "verir",
+  "kulla",
+  "kural",
+  "temel",
+  "genel",
+  "elde",
+]);
+
+/**
+ * Bağıntısı zaten kâğıtta olan satırda, bağıntının dışında kabul edilen yeni düz sözcük sayısı (büyüklüğün adı gibi:
+ * "Basınç P = F / A ile hesaplanır"). Daha çoğu ayrı bir çıkarımdır ("… olduğundan kütle artınca ivme azalır"), satır kalır.
+ * Sağ yanı yalnız sayı olan bağıntıda (koşul ya da değer: "Δ = 0 ise …") anlam cümlededir: payı yok.
+ */
+const FORMULA_PROSE_SLACK = 2;
+
+/** Düz sözcüğün karşılaştırma kökü (ilk 4 harf: "basınç" = "basıncı", "alan" = "alana"). */
+const proseStem = (word: string): string => word.slice(0, 4);
+
+/** Satırın başlığı ve metnindeki sözcük kökleri: bu satırın bağıntısını taşıyan başka satırın sözcükleri bunlarla karşılanır. */
+function contextStems(text: string): Set<string> {
+  return new Set(
+    foldTr(text)
+      .split(/[^\p{L}]+/u)
+      .filter((word) => word.length >= 3)
+      .map(proseStem),
+  );
+}
+
+/** Satırın sayıları: sayısı farklı satır ayrı bilgidir ("10 m'de 1 atm" ile "20 m'de 2 atm"). */
+const digitsOf = (text: string): string => (text.match(/\d+/g) ?? []).join(",");
+
+/** Tuzağın ya da yanlışın doğru hâli ("… · Doğrusu: X", "… → Doğrusu: X"): kendi başına bir bilgi birimidir. */
+function correctionPart(text: string): string | null {
+  const at = text.search(/Doğrusu\s*:/u);
+  if (at < 0) return null;
+  const part = text.slice(at).replace(/^Doğrusu\s*:\s*/u, "").trim();
+  return part.length >= 8 ? part : null;
+}
+
+export type CramLedgerRow = { kind?: CramKind; title?: string | null; text: string };
+
+/**
+ * Kâğıdın tek tekrar defteri (1 Aralık 2026, ürün sahibi: "Formül Özeti, konu kartları ve 'En çok yanıldığın noktalar'
+ * birbirinden bağımsız toplanıyor ve yalnız birebir aynı metni eliyor"). Saf ve ders bağımsız; derleyici bütün satırları
+ * tek sırayla bundan geçirir: Hoca uyarıları → Formül Özeti → konu bölümleri → yanıldığın noktalar. İlk geçen kalır.
+ * İki ölçü:
+ *   1. Çekirdek formül (`formulaCore`): bağıntı boşluktan, noktalamadan, büyük harften, yazım biçiminden (LaTeX / düz,
+ *      `×` / `·`, alt/üst simge) ve çevreleyen cümleden arındırılır. Satırın bütün bağıntıları kâğıtta varsa ve satır
+ *      bağıntının ötesinde yeni bir çıkarım yazmıyorsa (yeni düz sözcükler, o bağıntıyı taşıyan satırların başlık ve
+ *      metninde ya da genel formül dilinde karşılanıyor; en çok `FORMULA_PROSE_SLACK`) satır tekrardır.
+ *   2. Aynı bilgi (kök kümesi, Jaccard ≥ 0,75, sayılar aynı): tuzağın "Doğrusu" kısmı ayrı bir birim sayılır; aynı doğruyu
+ *      yazan "Akılda tut" ya da yanılgı satırı ikinci kez basılmaz.
+ * Farklı formül (`P = F/A` / `P = h·d·g`) ya da sayısı farklı bilgi asla birleşmez. Kod metin yazmaz; yalnız eler.
+ */
+export function makeCramLedger() {
   const seen = new Set<string>();
   const prefixes = new Set<string>();
-  const relations = new Set<string>();
-  const stems: { set: Set<string>; digits: string }[] = [];
-  const near = (text: string): boolean => {
+  const relationContext = new Map<string, Set<string>>();
+  const units: { set: Set<string>; digits: string }[] = [];
+
+  const exactKey = (row: CramLedgerRow): string => {
+    if (row.kind !== "formula") return cramKey(row.text);
+    const head = formulaHead(row.text);
+    return `f:${mathNormalize(head) || cramKey(head)}`;
+  };
+
+  const formulaDuplicate = (row: CramLedgerRow): boolean => {
+    const core = formulaCore(formulaHead(row.text));
+    if (!core.relations.length || !core.relations.every((relation) => relationContext.has(relation.key))) return false;
+    const context = new Set(core.relations.flatMap((relation) => [...relationContext.get(relation.key)!]));
+    const extra = new Set(
+      core.prose.filter((word) => !FORMULA_PHRASE_STEMS.has(word.slice(0, 5)) && !context.has(proseStem(word))).map(proseStem),
+    );
+    const slack = core.relations.every((relation) => relation.value) ? 0 : FORMULA_PROSE_SLACK;
+    return extra.size <= slack;
+  };
+
+  const nearDuplicate = (text: string): boolean => {
     const set = stemSet(text);
     if (set.size < 4) return false;
-    // Sayısı farklı satır ayrı bilgidir ("10 m'de 1 atm" ile "20 m'de 2 atm").
-    const digits = (text.match(/\d+/g) ?? []).join(",");
-    if (stems.some((have) => have.digits === digits && have.set.size >= 4 && overlap(set, have.set) >= NEAR_SAME)) return true;
-    stems.push({ set, digits });
-    return false;
+    const digits = digitsOf(text);
+    return units.some((have) => have.digits === digits && have.set.size >= 4 && overlap(set, have.set) >= NEAR_SAME);
   };
-  return (row: { kind?: CramKind; text: string }): boolean => {
+
+  /** Satır kâğıtta zaten var mı (kaydetmez). */
+  const duplicate = (row: CramLedgerRow): boolean => {
     const base = cramKey(row.text);
-    if (!base) return false;
-    if (row.kind === "formula") {
-      const keys = formulaRelationKeys(row.text.split(" — ")[0] ?? row.text);
-      if (keys.length) {
-        if (keys.every((key) => relations.has(key))) return false;
-        for (const key of keys) relations.add(key);
-        return true;
+    if (!base) return true;
+    if (formulaDuplicate(row)) return true;
+    const prefix = base.length >= 40 ? base.slice(0, 60) : null;
+    if (seen.has(exactKey(row)) || (prefix && prefixes.has(prefix))) return true;
+    return row.kind !== "formula" && nearDuplicate(row.text);
+  };
+
+  /** Satırı kâğıda yazılmış sayar. */
+  const record = (row: CramLedgerRow): void => {
+    const base = cramKey(row.text);
+    if (!base) return;
+    seen.add(exactKey(row));
+    if (base.length >= 40) prefixes.add(base.slice(0, 60));
+    const relations = formulaCore(formulaHead(row.text)).relations;
+    if (relations.length) {
+      const stems = contextStems(`${row.title ?? ""} ${row.text}`);
+      for (const relation of relations) {
+        const have = relationContext.get(relation.key) ?? new Set<string>();
+        for (const stem of stems) have.add(stem);
+        relationContext.set(relation.key, have);
       }
     }
-    const key = row.kind === "formula" ? `f:${cramKey(row.text.split(" — ")[0] ?? row.text)}` : base;
-    const prefix = base.length >= 40 ? base.slice(0, 60) : null;
-    if (seen.has(key) || (prefix && prefixes.has(prefix))) return false;
-    if (row.kind !== "formula" && near(row.text)) return false;
-    seen.add(key);
-    if (prefix) prefixes.add(prefix);
-    return true;
+    if (row.kind === "formula") return;
+    units.push({ set: stemSet(row.text), digits: digitsOf(row.text) });
+    const correction = correctionPart(row.text);
+    if (correction) units.push({ set: stemSet(correction), digits: digitsOf(correction) });
+  };
+
+  return {
+    duplicate,
+    record,
+    /** Kâğıtta yoksa kaydeder ve true döner; tekrarsa false. */
+    admit(row: CramLedgerRow): boolean {
+      if (duplicate(row)) return false;
+      record(row);
+      return true;
+    },
   };
 }
 
@@ -587,32 +701,67 @@ function subsetOf(small: ReadonlySet<string>, large: ReadonlySet<string>): boole
   return true;
 }
 
+/** Bağıntı anahtarının sağ yanı ("p=f/a" → "f/a"). */
+const rightSideOf = (key: string): string => key.split(/!=|<=|>=|=|<|>|~|∝/).slice(1).join("=");
+
+/**
+ * Aynı başlıklı iki kart aynı formülün iki sürümü mü: bir sağ yan öbürünü içeriyor ("P0·(1+i)" ⊂ "P0·(1+i)^n"). Adı aynı
+ * ama formülü başka iki kart ("Basınç: P = F/A" / "Basınç: P = h·d·g") birleşmez (1 Aralık 2026).
+ */
+function sameFormulaFamily(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  for (const a of left) {
+    for (const b of right) {
+      if (a === b) return true;
+      const [short, long] = [rightSideOf(a), rightSideOf(b)].sort((x, y) => x.length - y.length) as [string, string];
+      if (short.length >= 3 && long.includes(short)) return true;
+    }
+  }
+  return false;
+}
+
+/** Sembol açıklaması (" — v: hız") taşıyan kart taşımayandan zengindir. */
+const hasLegend = (text: string): boolean => text.includes(" — ");
+
 /**
  * Formül kartlarını tekilleştirir (29 Kasım 2026, canlı P1; saf, ders bağımsız). Canlı kâğıtta aynı formül hem birleşik
  * kartta hem tekil kartta, ya da iki ayrı konuda aynı başlıkla basılıyordu. Kurallar:
  *   - Bağıntıları başka bir kartın bağıntılarının alt kümesi olan kart düşer; birleşik (daha çok bağıntılı) kart kalır ve
- *     düşen kartın yerine (önceki sıraya) geçer.
- *   - Başlığı aynı (yazımdan bağımsız) iki karttan daha çok bağıntı taşıyan kalır; eşitse ilk gelen.
+ *     düşen kartın yerine (önceki sıraya) geçer. Bağıntıları aynı iki karttan sembol açıklaması olan kalır (1 Aralık 2026).
+ *   - Başlığı aynı (yazımdan bağımsız) ve aynı formülün sürümü olan iki karttan daha çok bağıntı taşıyan kalır; eşitse
+ *     sembol açıklaması olan, o da yoksa ilk gelen (`superseded`). Adı aynı ama formülü başka kartlar ayrı kalır.
  * Kod kartın metnini değiştirmez; yalnız hangisinin kalacağını seçer.
  */
-export function dedupeFormulaCards<T extends { title?: string | null; text: string }>(cards: readonly T[]): { kept: T[]; dropped: Set<string> } {
+export function dedupeFormulaCards<T extends { title?: string | null; text: string }>(
+  cards: readonly T[],
+): { kept: T[]; dropped: Set<string>; superseded: Set<string> } {
   const kept: { card: T; keys: Set<string>; title: string }[] = [];
   const dropped = new Set<string>();
+  const superseded = new Set<string>();
   for (const card of cards) {
     const keys = relationSet(card.text);
     const rawTitle = cramKey(card.title ?? "");
     const title = GENERIC_FORMULA_TITLE.test(rawTitle) ? "" : rawTitle;
-    const sameTitle = title ? kept.findIndex((row) => row.title === title) : -1;
+    const sameTitle = title ? kept.findIndex((row) => row.title === title && sameFormulaFamily(keys, row.keys)) : -1;
     if (sameTitle >= 0) {
       const have = kept[sameTitle]!;
-      if (keys.size > have.keys.size) {
+      const richer = keys.size === have.keys.size && hasLegend(card.text) && !hasLegend(have.card.text);
+      if (keys.size > have.keys.size || richer) {
         dropped.add(have.card.text);
+        superseded.add(have.card.text);
         kept[sameTitle] = { card, keys, title };
-      } else dropped.add(card.text);
+      } else {
+        dropped.add(card.text);
+        superseded.add(card.text);
+      }
       continue;
     }
-    if (kept.some((row) => subsetOf(keys, row.keys))) {
-      dropped.add(card.text);
+    const twin = kept.findIndex((row) => subsetOf(keys, row.keys));
+    if (twin >= 0) {
+      const have = kept[twin]!;
+      if (keys.size === have.keys.size && hasLegend(card.text) && !hasLegend(have.card.text)) {
+        dropped.add(have.card.text);
+        kept[twin] = { card, keys, title: have.title || title };
+      } else dropped.add(card.text);
       continue;
     }
     const covered = kept.map((row, index) => (subsetOf(row.keys, keys) ? index : -1)).filter((index) => index >= 0);
@@ -625,8 +774,11 @@ export function dedupeFormulaCards<T extends { title?: string | null; text: stri
     }
     kept.push({ card, keys, title });
   }
-  for (const row of kept) dropped.delete(row.card.text);
-  return { kept: kept.map((row) => row.card), dropped };
+  for (const row of kept) {
+    dropped.delete(row.card.text);
+    superseded.delete(row.card.text);
+  }
+  return { kept: kept.map((row) => row.card), dropped, superseded };
 }
 
 /** Türüne göre tam biten satır; sığmıyorsa null. */
@@ -637,10 +789,11 @@ function fitItem(row: CramItem, storedMax?: number): CramItem | null {
 
 /**
  * Kâğıdı kurar. Her konu önce adil payını alır (toplam ÷ konu, 2 ile 6 arası); kalan yer yolun sırasıyla
- * dolar. Bölümde satırlar türe göre (formül önce), türün içinde dersteki sırayla.
+ * dolar. Bölümde satırlar türe göre (formül önce), türün içinde dersteki sırayla. Tekrar tek defterle ve tek sırayla
+ * elenir (1 Aralık 2026): özette duran formül konu bölümünde, kâğıtta basılan bilgi yanılgı listesinde ikinci kez çıkmaz;
+ * bütün süzgeçler, A4 görünümü ve baskı aynı veriyi okur.
  */
 export function buildCramSheet(input: CramSheetInput): CramSheet {
-  const fresh = makeDeduper();
   const buckets: Bucket[] = input.topics.map((topic) => ({ topic: clean(topic.label), key: topic.key, candidates: [] }));
   const byKey = new Map(buckets.map((bucket) => [bucket.key, bucket] as const));
   const extra = new Map<string, Bucket>();
@@ -689,7 +842,6 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
   }
 
   const ordered = [...buckets, ...extra.values()];
-  // Tekrarı baştan at: aynı formül iki konuda varsa yolun ilk konusunda kalır.
   for (const bucket of ordered) {
     bucket.candidates = bucket.candidates
       .map((row, index) => ({ row, index }))
@@ -699,8 +851,40 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
           rankOf(a.row.kind) - rankOf(b.row.kind) ||
           a.index - b.index,
       )
-      .map(({ row }) => row)
-      .filter((row) => fresh(row));
+      .map(({ row }) => row);
+  }
+
+  // Tek tekrar defteri, tek sıra (1 Aralık 2026): Hoca uyarıları → Formül Özeti → konu bölümleri → yanıldığın noktalar.
+  // Bir formül ya da kural kâğıtta bir kez; ilk geçtiği yerde kalır (`makeCramLedger`).
+  const ledger = makeCramLedger();
+
+  // 1. Notun kendi kuralları: kâğıdın başında "Hoca uyarısı". Tam cümle değilse basılmaz.
+  const teacherRules: string[] = [];
+  for (const rule of input.teacherRules ?? []) {
+    if (teacherRules.length >= CRAM_LIMITS.teacherRules) break;
+    const text = fitCramText(rule);
+    if (text && !wrong(text) && ledger.admit({ kind: "teacher", text })) teacherRules.push(text);
+  }
+
+  // 2. Formül özeti (15 Kasım 2026): bölüme sığmayanlar dahil hazırlığın bütün formülleri, yolun sırasıyla. Aynı formül bir
+  // kez (29 Kasım 2026): birleşik kartın kapsadığı tekil kart ve aynı formülün aynı başlıklı iki sürümü tekilleşir.
+  const formulaPool = ordered.flatMap((bucket) =>
+    bucket.candidates
+      .filter((row) => row.kind === "formula" && !ledger.duplicate(row))
+      .map((row) => ({ bucket, row, topic: bucket.topic, title: row.title, text: row.text })),
+  );
+  const formulaDedup = dedupeFormulaCards(formulaPool);
+  const summary = formulaDedup.kept.slice(0, CRAM_LIMITS.formulas);
+  for (const card of summary) ledger.record(card.row);
+  const formulas: CramFormula[] = summary.map(({ topic, title, text }) => ({ topic, title, text }));
+  const summaryBuckets = new Set(summary.map((card) => card.bucket));
+
+  // 3. Konu bölümleri: özette duran formül ve aynı bağıntıyı başka cümleyle yazan satır konu kartında ikinci kez çıkmaz;
+  // aynı formül iki konuda varsa yolun ilk konusunda kalır. Özette yeri aynı formülün tam sürümüne geçen kart da basılmaz.
+  for (const bucket of ordered) {
+    bucket.candidates = bucket.candidates.filter(
+      (row) => !(row.kind === "formula" && formulaDedup.superseded.has(row.text)) && ledger.admit(row),
+    );
   }
 
   const filled = ordered.filter((bucket) => bucket.candidates.length > 0);
@@ -751,48 +935,30 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
     })
     .filter((section) => section.items.length > 0);
 
-  // Formül özeti (15 Kasım 2026): bölüme sığmayanlar dahil hazırlığın bütün formülleri, yolun sırasıyla. Aynı formül bir
-  // kez (29 Kasım 2026): birleşik kartın kapsadığı tekil kart ve iki konuda aynı başlıklı kart tekilleşir.
-  const formulaDedup = dedupeFormulaCards(
-    filled.flatMap((bucket) =>
-      bucket.candidates
-        .filter((row) => row.kind === "formula")
-        .map((row) => ({ topic: bucket.topic, title: row.title, text: row.text })),
-    ),
-  );
-  const formulas: CramFormula[] = formulaDedup.kept.slice(0, CRAM_LIMITS.formulas);
-  // Özette yeri birleşik karta geçen tekil kart konu bölümünde de basılmaz (görünüm özetteki kartı bölümden zaten düşer).
-  if (formulaDedup.dropped.size) {
-    for (const section of sections) {
-      section.items = section.items.filter((item) => !(item.kind === "formula" && formulaDedup.dropped.has(item.text)));
-    }
-  }
-
-  // Notun kendi kuralları: kâğıdın başında "Hoca uyarısı". Tam cümle değilse basılmaz.
-  const freshRule = makeDeduper();
-  const teacherRules: string[] = [];
-  for (const rule of input.teacherRules ?? []) {
-    if (teacherRules.length >= CRAM_LIMITS.teacherRules) break;
-    const text = fitCramText(rule);
-    if (text && !wrong(text) && freshRule({ text })) teacherRules.push(text);
-  }
-
-  // Yanıldığın noktalar: kavramsal ders (soru kökü değil). Şekle, öncüle ya da şıkka bağlı satır basılmaz.
-  const freshSpot = makeDeduper();
+  // 4. Yanıldığın noktalar: kavramsal ders (soru kökü değil). Şekle, öncüle ya da şıkka bağlı satır basılmaz. Kâğıtta
+  // gerçekten basılan satırlarla (bölüme sığmayan aday değil) aynı bilgiyi yazan yanılgı ikinci kez çıkmaz.
+  const paper = makeCramLedger();
+  for (const text of teacherRules) paper.record({ kind: "teacher", text });
+  for (const card of summary) paper.record(card.row);
+  for (const section of sections) for (const row of section.items) paper.record(row);
   const weakSpots: CramWeakSpot[] = [];
   for (const spot of input.weakSpots ?? []) {
     if (weakSpots.length >= CRAM_LIMITS.weakSpots) break;
     const raw = clean(spot.text);
     if (raw.length < 4 || /(?:→|Doğrusu:)\s*$/u.test(raw) || questionBound(raw)) continue;
     const text = fitCramText(raw);
-    if (!text || wrong(text) || !freshSpot({ text })) continue;
+    if (!text || wrong(text) || !paper.admit({ text })) continue;
     weakSpots.push({ text, topic: clean(spot.topic) || null });
   }
 
   const itemCount = sections.reduce((sum, section) => sum + section.items.length, 0);
-  // Kapsam: yolun planlı konularından kâğıda satırı girenler (ders adıyla açılan ek bölüm sayılmaz).
+  // Kapsam: yolun planlı konularından kâğıda satırı girenler (ders adıyla açılan ek bölüm sayılmaz). Formülü yalnız özette
+  // duran konu da kâğıttadır.
   const coverage: CramCoverage | null = buckets.length
-    ? { covered: buckets.filter((bucket) => bucket.candidates.length > 0).length, total: buckets.length }
+    ? {
+        covered: buckets.filter((bucket) => bucket.candidates.length > 0 || summaryBuckets.has(bucket)).length,
+        total: buckets.length,
+      }
     : null;
   return {
     sections,
@@ -802,7 +968,7 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
     formulas,
     teacherRules,
     itemCount,
-    empty: itemCount === 0 && weakSpots.length === 0 && teacherRules.length === 0,
+    empty: itemCount === 0 && formulas.length === 0 && weakSpots.length === 0 && teacherRules.length === 0,
   };
 }
 

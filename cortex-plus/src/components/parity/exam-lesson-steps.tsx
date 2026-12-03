@@ -12,6 +12,7 @@ import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { honestReadingMinutes } from "@/lib/learning/lesson-coherence";
 import { activityDurationMinutes, lessonStepCounter, type LessonStepCounter } from "@/lib/learning/activity-duration";
 import { LessonSpark } from "@/components/learning/coach-chrome";
+import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line";
 import { lessonSpark } from "@/lib/learning/coach-reactions";
 import { prepStars } from "@/lib/stars/rules";
 import { ComparisonCarousel, ExamTrapCard, FormulaCard, MemoryHookCard } from "@/components/parity/lesson-visual-cards";
@@ -2132,6 +2133,10 @@ export function ExamLessonSteps({
               )}
             </div>
           ) : null}
+          {/* Yanlış cevapta önermenin gerçek değeri açıklamanın hemen üstünde (1 Aralık 2026). */}
+          {revealed && hasVerdict && !correct && tf && answerIndex != null ? (
+            <TrueFalseTruthLine truth={answerIndex === tf.right} />
+          ) : null}
           {revealed ? (
             <Explanation
               check={check}
@@ -2453,7 +2458,8 @@ function Explanation({
       ) : null}
       {showCorrected ? (
         <p>
-          <span className="als-tag als-tag--ok">Doğrusu</span>
+          {/* Doğru/yanlışta önermenin doğru hâli: "Doğrusu: Yanlış" satırıyla karışmasın diye "Doğru ifade" (1 Aralık 2026). */}
+          <span className="als-tag als-tag--ok">Doğru ifade</span>
           {" · "}
           {corrected}
         </p>

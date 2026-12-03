@@ -269,7 +269,9 @@ describe("Plus önizlemelerinin verisi gerçek", () => {
     const sheet = buildCramSheet({ topics: [{ key: "tur", label: "Kök dışına çıkarma" }], lessons: [{ topicKey: "tur", lesson: TOUR_LESSON }] });
     expect(sheet.empty).toBe(false);
     const kinds = sheet.sections.flatMap((section) => section.items.map((item) => item.kind));
-    expect(kinds).toContain("formula");
+    // 1 Aralık 2026: formül özette durur, konu bölümünde ikinci kez yok.
+    expect(sheet.formulas.length).toBeGreaterThan(0);
+    expect(kinds).not.toContain("formula");
     expect(kinds).toContain("trap");
   });
 });
