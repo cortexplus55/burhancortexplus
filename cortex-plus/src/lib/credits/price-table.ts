@@ -130,24 +130,5 @@ export const AUDIO_CHARS_PER_CREDIT_PRICE = 900;
 /** @deprecated Sohbet mesajı her pakette 1 Kredi (`CREDIT_COSTS.chat_message`). */
 export const PLUS_CHAT_IS_FREE = false;
 
-/**
- * @deprecated Paket metinleri adet vaadi taşımaz. Pazarlama ve kopya yüzeylerinden kalktı (3 Aralık 2026, metin
- * temizliği); kalan çağıranlar: satın alma e-postasının ek paket satırı ve Ayarlar'daki kapasite kartı (kredi
- * göstergesi işi). Onlar da geçince bu iki yardımcı silinir. `planWorkLine` / `planWorkEquivalent` silindi.
- */
-export function allowanceInWork(allowance: number): { messages: number; lessons: number } {
-  return {
-    messages: Math.floor(allowance / CREDIT_COSTS.chat_message),
-    lessons: Math.floor(allowance / CREDIT_COSTS.lesson),
-  };
-}
-
-/** @deprecated Paket metinleri adet vaadi taşımaz. */
-export function remainingCapacity(remaining: number): { lessons: number; tests: number; chats: number } {
-  const left = Math.max(0, Math.floor(Number.isFinite(remaining) ? remaining : 0));
-  return {
-    lessons: Math.floor(left / CREDIT_COSTS.lesson),
-    tests: Math.floor(left / CREDIT_COSTS.quiz),
-    chats: Math.floor(left / CREDIT_COSTS.chat_message),
-  };
-}
+// Paket metinleri adet vaadi taşımaz: "ayda N ders" karşılıkları (`allowanceInWork`, `remainingCapacity`,
+// `planWorkLine`, `planWorkEquivalent`) silindi; kalan kredi `/krediler`'deki tarifeyle okunur.

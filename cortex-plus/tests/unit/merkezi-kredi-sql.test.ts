@@ -10,6 +10,9 @@ import {
   actionCreditCost,
 } from "@/lib/credits/config";
 import type { ActionCode } from "@/lib/env";
+import { ACTION_CODE, actionCost } from "@/lib/entitlements/config";
+import { getGate } from "@/lib/entitlements/gate";
+import type { Action } from "@/lib/entitlements/types";
 
 /**
  * Merkezi Kredi Sistemi göçü (20261203120000) PGlite'ta, gerçek SQL ile: harcama sırası, sıfır çift kesinti,
@@ -65,6 +68,8 @@ describe("merkezi kredi göçü (PGlite)", () => {
         payload_hash text UNIQUE, status text, raw_payload jsonb DEFAULT '{}', processed_at timestamptz,
         created_at timestamptz DEFAULT now());
       CREATE TABLE notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, title text, body text);
+      CREATE TABLE refunds(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payment_id uuid, amount_try integer, reason text,
+        created_at timestamptz DEFAULT now());
       CREATE TABLE parent_payment_requests(student_id uuid, status text, resolved_at timestamptz);
       CREATE TABLE user_roles(user_id uuid NOT NULL, role text NOT NULL, revoked_at timestamptz);
       CREATE TABLE promo_codes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), code text, plus_days integer,
@@ -258,6 +263,31 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect((await wallet(buyer)).period_credits).toBe(600);
   });
 
+  it("ödeme iadesi krediyi ödemenin havuzundan geri alır; aynı iade ikinci kez işlemez; tam abonelik iadesi paketi bitirir", async () => {
+    const pay = async (oid: string) =>
+      (await db.query<{ id: string }>("SELECT id FROM payments WHERE merchant_oid = $1", [oid])).rows[0]!.id;
+    const refund = (paymentId: string, kurus: number, ref: string) =>
+      json("apply_payment_refund($1, $2, $3, 'admin')", [paymentId, kurus, ref]);
+    // Ek Kredi paketinin yarısı iade: 200'ün yarısı Ek Kredi'den düşer, Paket Kredisi'ne dokunulmaz.
+    expect(await refund(await pay("oid-topup"), 9950, "r1")).toMatchObject({ ok: true, reversed: 100, unrecovered: 0 });
+    expect(await wallet(buyer)).toMatchObject({ bonus_topup_credits: 100, period_credits: 600 });
+    const row = await db.query<{ deducted_from_bonus: number; deducted_from_period: number; feature_key: string }>(
+      "SELECT deducted_from_bonus, deducted_from_period, feature_key FROM credit_ledger WHERE user_id = $1 AND feature_key = 'payment_refund'",
+      [buyer],
+    );
+    expect(row.rows).toEqual([{ deducted_from_bonus: 100, deducted_from_period: 0, feature_key: "payment_refund" }]);
+    expect(await refund(await pay("oid-topup"), 9950, "r1")).toMatchObject({ ok: true, noop: true });
+    expect((await wallet(buyer)).bonus_topup_credits).toBe(100);
+    // Abonelik tam iade: Paket Kredisi geri alınır, abonelik biter, paket süresi dolar; Ek Kredi kalır.
+    expect(await refund(await pay("oid-plus"), 59900, "r2")).toMatchObject({ ok: true, reversed: 600, cancel_subscription: true });
+    expect(await wallet(buyer)).toMatchObject({ period_credits: 0, bonus_topup_credits: 100 });
+    const ended = await db.query<{ past: boolean; status: string }>(
+      "SELECT w.period_expires_at <= now() AS past, s.status FROM credit_wallets w JOIN subscriptions s ON s.user_id = w.user_id WHERE w.user_id = $1",
+      [buyer],
+    );
+    expect(ended.rows[0]).toEqual({ past: true, status: "cancelled" });
+  });
+
   it("planlar ve Ek Kredi paketleri kodla aynı; eski paketler satıştan kalktı", async () => {
     const plans = await db.query<{ slug: string; monthly_allowance: number | null; credit_amount: number; price_try: number; active: boolean }>(
       "SELECT slug, monthly_allowance, credit_amount, price_try, active FROM plans",
@@ -286,5 +316,62 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect(sql).toContain(`v_gift integer := ${REWARD_CREDITS.referral};`);
     expect(sql).toContain(`v_amount constant integer := ${REWARD_CREDITS.classClone};`);
     expect(CREDIT_COSTS.live_voice_minute).toBe(15);
+  });
+
+  /*
+    Kapı ile sunucu aynı kararı verir (eski `hak-sistemi-karakterizasyon` testinin Merkezi Kredi'deki karşılığı): her
+    eylem × cüzdan için SQL ayırması (`credit_reserve_amount`) başarılıysa kapı kilitli değildir, başarısızsa kilitlidir.
+    Kurucu SQL'de muaf, kapıda açık. Paket kilidi yok: ücretsiz ve ücretli hesap aynı kurala tabidir.
+  */
+  it("kapı (getGate) ile SQL ayırması her eylem × cüzdanda aynı kararı verir", async () => {
+    const future = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const cases = [
+      { id: "99999999-0000-4000-8000-000000000001", plan: "free" as const, period: 0, bonus: 0 },
+      { id: "99999999-0000-4000-8000-000000000002", plan: "free" as const, period: 0, bonus: 3 },
+      { id: "99999999-0000-4000-8000-000000000003", plan: "free" as const, period: 0, bonus: 25 },
+      { id: "99999999-0000-4000-8000-000000000004", plan: "plus" as const, period: 2, bonus: 2 },
+      { id: "99999999-0000-4000-8000-000000000005", plan: "plus" as const, period: 11, bonus: 1 },
+      { id: "99999999-0000-4000-8000-000000000006", plan: "week" as const, period: 350, bonus: 0 },
+      { id: "99999999-0000-4000-8000-000000000007", plan: "sigma" as const, period: 0, bonus: 0 },
+    ];
+    for (const row of cases) {
+      await db.query(
+        "INSERT INTO credit_wallets(user_id, period_credits, period_credits_total, period_expires_at, bonus_topup_credits) VALUES ($1, $2, $2, $3, $4)",
+        [row.id, row.period, future, row.bonus],
+      );
+    }
+    const scenarios = [...cases, { id: admin, plan: "founder" as const, period: 0, bonus: 0 }];
+    let index = 0;
+    for (const row of scenarios) {
+      for (const action of Object.keys(ACTION_CODE) as Action[]) {
+        const code = ACTION_CODE[action];
+        const amount = actionCost(action);
+        if (!code || amount === 0) continue;
+        let sqlOk = true;
+        try {
+          const reserved = await db.query<{ id: string }>(
+            "SELECT credit_reserve_amount($1, $2, $3, $4, '{}'::jsonb) AS id",
+            [row.id, code, amount, `parity:${index++}`],
+          );
+          await db.query("SELECT credit_refund($1)", [reserved.rows[0]!.id]);
+        } catch {
+          sqlOk = false;
+        }
+        const paid = row.plan !== "free" && row.plan !== "founder";
+        const gate = getGate(
+          {
+            plan: row.plan,
+            ...(paid ? { quota: { remaining: row.period, allowance: 600, usedPercent: 0 } } : {}),
+            balance: paid ? row.bonus : row.period + row.bonus,
+          },
+          action,
+        );
+        expect(gate.state !== "locked", `${row.plan} ${row.period}+${row.bonus} · ${action} (${amount})`).toBe(sqlOk);
+      }
+      // Ayırmalar iade edildi: bakiye değişmedi.
+      if (row.plan !== "founder") {
+        expect(await wallet(row.id)).toMatchObject({ period_credits: row.period, bonus_topup_credits: row.bonus });
+      }
+    }
   });
 });

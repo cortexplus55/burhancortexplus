@@ -10,6 +10,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeFakeDb } from "./helpers/fake-supabase";
 import { textPageCredits } from "@/lib/credits/price-table";
+import { actionCreditCost } from "@/lib/credits/config";
 import { afterCalls, model, processRequest, routeTables, titledOutline } from "./helpers/outline-model-mock";
 
 vi.mock("@/lib/ai/generate", async () => (await import("./helpers/outline-model-mock")).generateModule());
@@ -27,7 +28,8 @@ vi.mock("@/lib/admin/feature-flags", async (importOriginal) => {
   return { ...actual, isFeatureEnabled: async () => true };
 });
 
-const COST = 3;
+// Sahte modelin her harita çağrısını ücretlendirdiği tutar (canlıda harita `chargeCredits: false`): tarifeden.
+const COST = actionCreditCost("STUDY_PLAN_GENERATE")!;
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";

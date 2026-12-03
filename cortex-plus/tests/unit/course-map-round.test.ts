@@ -29,8 +29,10 @@ vi.mock("@/lib/admin/feature-flags", async (importOriginal) => {
 import { MAX_OUTLINE_CALLS, runCourseMapRound } from "@/lib/documents/pdf-learning-v2";
 import { loadOneshotIntakeTopics } from "@/lib/learning/intake-outline";
 import { textPageCredits } from "@/lib/credits/price-table";
+import { actionCreditCost } from "@/lib/credits/config";
 
-const COST = 3;
+// Sahte modelin her harita çağrısını ücretlendirdiği tutar (canlıda harita `chargeCredits: false`): tarifeden.
+const COST = actionCreditCost("STUDY_PLAN_GENERATE")!;
 const SYL = ["ka", "ze", "mo", "ri", "tu", "la", "ne", "vo", "si", "pe", "du", "go", "fi", "ba", "yu", "ce"];
 /** A distinct two-word heading for every page of every file. */
 function heading(file: number, page: number): string {

@@ -2,7 +2,6 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PAID_PLANS } from "@/lib/entitlements/config";
-import { CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
 
 /*
   Sınav Haftası (ve aylık Plus) cüzdan dönemi boşluğu — bilinen-sunucu-sapmalari.md #2.
@@ -24,13 +23,19 @@ import { CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
 
 const file = (path: string) => readFileSync(path, "utf8");
 const migration = (name: string) => file(`supabase/migrations/${name}.sql`);
-/** Faz 4: ders bedeli 22 kredi (göç 20261119120000 ile price-table aynı). */
-const LESSON = CREDIT_PRICE_TABLE.STUDY_PLAN_GENERATE.credits;
+/*
+  Merkezi Kredi (3 Aralık 2026): bu dosya eski cüzdan sütunlarının (`free_allowance_remaining`, `period_ends_at`)
+  davranışını Faz 4 göç zincirinde sınar; sayılar o zincirin TARİHÎ değerleridir (ders 22, Sınav Haftası 2.500, Plus
+  4.350). Yeni kod bu sütunları okumaz; Merkezi Kredi'de Paket Kredisi'nin bitişi aboneliğin bitişidir
+  (`grant_period_credits`, bekçi `merkezi-kredi-sql.test.ts`). Bugünkü tarife `config.ts`'te.
+*/
+const FAZ4 = { lesson: 22, week: 2500, plus: 4350 } as const;
+const LESSON = FAZ4.lesson;
 
 const DAY = 86_400_000;
 const PLAN = {
-  week: { id: "bbbbbbbb-0000-4000-8000-000000000001", slug: PAID_PLANS.week.slug, allowance: PAID_PLANS.week.allowance, period: "weekly", days: 7 },
-  plus: { id: "bbbbbbbb-0000-4000-8000-000000000002", slug: PAID_PLANS.plus.slug, allowance: PAID_PLANS.plus.allowance, period: "monthly", days: 30 },
+  week: { id: "bbbbbbbb-0000-4000-8000-000000000001", slug: PAID_PLANS.week.slug, allowance: FAZ4.week, period: "weekly", days: 7 },
+  plus: { id: "bbbbbbbb-0000-4000-8000-000000000002", slug: PAID_PLANS.plus.slug, allowance: FAZ4.plus, period: "monthly", days: 30 },
 } as const;
 
 const db = new PGlite();
