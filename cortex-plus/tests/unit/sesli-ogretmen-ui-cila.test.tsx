@@ -42,6 +42,18 @@ vi.mock("next/link", () => ({
 
 const read = (path: string) => readFileSync(path, "utf8");
 
+/*
+  Her testten sonra çizilen bileşen kaldırılır ve bekleyen React işi ortam kapanmadan boşalır (4 Aralık 2026). "Üst bilgi
+  şeridi" testleri ses çubuğunu kaldırmadan bitiyordu; süre sayacı dosya bittikten sonra da çalışıp CI'da (yük altında)
+  "window is not defined" yakalanmamış hatasıyla işi düşürüyordu.
+*/
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+});
+
 /* ---------------------------------------------------------------- 1. hız ayarlayıcı (saf) */
 
 describe("sesle eşzamanlı söz: hız ayarlayıcı", () => {
