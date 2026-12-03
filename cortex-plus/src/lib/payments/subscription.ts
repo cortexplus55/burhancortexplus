@@ -162,11 +162,11 @@ export function trialNotice(kind: "reminder" | "expired", whenText = "") {
   if (kind === "expired") {
     return {
       title: "Plus denemen bitti",
-      body: "Beta denemen bugün bitti; hesabın ücretsize döndü, ücret alınmadı. Hazırlıkların ve ilerlemen yerinde. Plus'ta devam etmek istersen Abonelik sayfasından alabilirsin.",
+      body: "Beta denemen bugün bitti; hesabın ücretsize döndü, ücret alınmadı. Hazırlıkların ve ilerlemen yerinde. Paketle devam etmek istersen Abonelik sayfasından alabilirsin.",
     };
   }
   return {
     title: `Plus denemen ${whenText} bitiyor`,
-    body: `Beta denemen ${whenText} doluyor. Sonra ücretsiz hesapla devam edersin; hazırlıkların ve ilerlemen yerinde kalır. Plus'ta kalmak istersen bitmeden alabilirsin, kalan günlerin yanmaz.`,
+    body: `Beta denemen ${whenText} doluyor. Sonra ücretsiz hesapla devam edersin; hazırlıkların ve ilerlemen yerinde kalır. Paketle devam etmek istersen bitmeden alabilirsin, kalan günlerin yanmaz.`,
   };
 }

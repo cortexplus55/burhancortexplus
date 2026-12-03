@@ -11,7 +11,8 @@ import { SourceModePill } from "@/components/chat/source-mode-pill";
 import { PrepCard } from "@/components/parity/exam-prep";
 import { nextPrepStep, toPrepCard } from "@/lib/learning/prep-cards";
 import { nodeHeading } from "@/lib/learning/node-heading";
-import { PLUS_ONLY_NODE_KINDS } from "@/lib/billing/free-meters";
+// Merkezi Kredi (3 Aralık 2026): Plus listesi silindi; atlanacak tür kümesi işlevin genel parametresi olarak sınanır.
+const PLUS_ONLY_NODE_KINDS: ReadonlySet<string> = new Set(["podcast", "oral", "written_exam"]);
 
 afterEach(cleanup);
 
@@ -161,7 +162,8 @@ describe("gezide bulunan kusurlar", () => {
   it("Yanlışlar Defteri'nde altın düğme yok; Krediler sekme adı sayfayla aynı", () => {
     const notebook = read("src/components/parity/mistake-notebook-view.tsx");
     expect(notebook).not.toMatch(/amber-/);
-    expect(read("src/app/krediler/page.tsx")).toContain('title: "Kullanım limitleri"');
+    // 3 Aralık 2026 (Merkezi Kredi): sayfa, sekme ve menü adı "Kredi & Kullanım".
+    expect(read("src/app/krediler/page.tsx")).toContain('title: "Kredi & Kullanım"');
   });
 
   it("beşgenin ortasındaki yüzde noktayla karışmasın diye zeminle çevrelenir", () => {
@@ -202,8 +204,10 @@ describe("ikinci tur: kalan sayfalar", () => {
     // düğmesi yok), Kullanım limitleri kabuğun menüsünden profile taşındı.
     const panel = read("src/components/parity/profile-identity.tsx");
     expect(panel.match(/label: "Ayarlar"/g)?.length).toBe(1);
-    expect(panel).toContain('label: "Kullanım limitleri"');
-    expect(read("src/components/parity/sor-shell.tsx")).not.toContain('label: "Kullanım limitleri"');
+    // 3 Aralık 2026 (Merkezi Kredi): "Kullanım limitleri" → "Kredi & Kullanım" (sayfa adıyla aynı).
+    expect(panel).toContain('label: "Kredi & Kullanım"');
+    expect(panel).not.toContain('label: "Kullanım limitleri"');
+    expect(read("src/components/parity/sor-shell.tsx")).not.toContain('label: "Kredi & Kullanım"');
     expect(read("src/components/parity/student-shell-nav.ts")).not.toContain('label: "Limitler"');
   });
 
@@ -274,7 +278,8 @@ describe("ayarlar tek merkez", () => {
   it("abonelik sayfası kurucuya satış göstermez, durumunu söyler", () => {
     const pay = read("src/app/pay/page.tsx");
     expect(pay).toContain("Bütün özellikler açık");
-    expect(pay).toContain("entitlements.showsUpgradeChrome && !founder");
+    // 3 Aralık 2026 (Merkezi Kredi): "Plus'ın bir ayı" satış bölümü /pay'den tümüyle kalktı (kurucu da öğrenci de görmez).
+    expect(pay).not.toContain("<PlusMonth");
   });
 });
 

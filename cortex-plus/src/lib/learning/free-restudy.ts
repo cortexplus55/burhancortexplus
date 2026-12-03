@@ -1,4 +1,5 @@
 import { seededOrder } from "@/lib/learning/seeded-order";
+import { regenerateLabel } from "@/lib/learning/regenerate-copy";
 
 /**
  * Faz 4 (19 Kasım 2026): %100 ücretsiz yeniden çalışma. Kayıtlı gövdesi olan ders, test, doğru/yanlış, kart (aralıklı
@@ -28,7 +29,8 @@ export const CARD_DECK_KINDS: ReadonlySet<string> = new Set(["flashcards", "spac
 
 export const FREE_RESTUDY_PATH_LABEL = "Yolu Yeniden Çalış (Ücretsiz)";
 export const SAVED_DECK_LABEL = "Kayıtlı Kart Desten (Ücretsiz Tekrar)";
-export const NEW_DECK_LABEL = "Yeni 8 Kart Üret (8 Kredi)";
+/** Kredi tek kaynaktan (3 Aralık 2026, Merkezi Kredi): "Yeni Kartlarla Üret · 3 Kredi". */
+export const NEW_DECK_LABEL = regenerateLabel("flashcards") ?? "Yeni Kartlarla Üret";
 export const RESTUDY_STEP_LABEL = "Yeniden Çöz (Ücretsiz)";
 export const RESTUDY_NEXT_LABEL = "Sıradaki Adım (Ücretsiz)";
 
@@ -47,13 +49,11 @@ export function reopensSavedByDefault(input: {
   regenerate?: boolean;
   rewrite?: boolean;
   requestedTopic?: string | null;
-  prefetch?: boolean;
-  warm?: boolean;
   voiceSession?: boolean;
 }): boolean {
   if (!FREE_RESTUDY_KINDS.has(input.kind)) return false;
   if (input.nodeStatus !== "done") return false;
-  if (input.regenerate || input.rewrite || input.prefetch || input.warm || input.voiceSession) return false;
+  if (input.regenerate || input.rewrite || input.voiceSession) return false;
   return !input.requestedTopic?.trim();
 }
 

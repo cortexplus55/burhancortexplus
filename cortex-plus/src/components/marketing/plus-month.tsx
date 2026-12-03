@@ -2,44 +2,34 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Check, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Check, ShieldCheck, Sparkles } from "lucide-react";
 import { Icon3D } from "@/components/ui/icon-3d";
 import {
   PLAN_WORK,
   PLAN_WORK_BY_ID,
-  PODCAST_MINUTES,
+  PLUS_MONTH_CREDITS,
   TEMPO_PRESETS,
-  documentPagesFor,
-  freeDaysFor,
-  freeVsPlusRows,
+  mixCredits,
   mixShare,
+  packageForMix,
   perDayKurus,
   tempoMix,
-  workCount,
   type PlanWorkId,
   type Tempo,
 } from "@/lib/billing/plan-value";
-import { PLAN_ALLOWANCES } from "@/lib/credits/price-table";
-import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
+import {
+  CREDIT_POOLS_SENTENCE,
+  NO_FEATURE_LOCK_SENTENCE,
+  REOPEN_AND_REFUND_SENTENCE,
+  TOPUP_OFFER_LINE,
+} from "@/lib/billing/free-tier-copy";
+import { creditLabel } from "@/lib/credits/config";
 import { formatTry } from "@/lib/format";
 import { possessiveSuffix } from "@/lib/text/number-suffix";
 import { cn } from "@/lib/utils";
 import "@/styles/plus-month.css";
 
 const fmt = (n: number) => new Intl.NumberFormat("tr-TR").format(n);
-
-/**
- * Faz 5 §4 (19 Kasım 2026): ders, test ve sohbet sayısı fiyat kartlarıyla aynı tek merkezden (`plan-copy.ts`):
- * "~200 ders / 310 test / 4.350 sohbet". Öbür işler (podcast, deneme, video…) kredi tablosundan tek başına sayılır.
- */
-function plusCount(work: { id: PlanWorkId; credits: number }): { value: number; approx: boolean } {
-  const copy = PLAN_MARKETING_COPY.plus.work;
-  if (work.id === "lesson") return { value: copy.lessons, approx: true };
-  if (work.id === "quiz") return { value: copy.tests, approx: false };
-  if (work.id === "chat") return { value: copy.chats, approx: false };
-  return { value: workCount(PLAN_ALLOWANCES.plusMonthly, work as Parameters<typeof workCount>[1]), approx: false };
-}
 
 /** Kaydırıcıların ve enerji çubuğunun renkleri; altın yalnız Plus'ın kendisi için. */
 const WORK_COLOR: Partial<Record<PlanWorkId, string>> = {
@@ -54,7 +44,7 @@ const WORK_COLOR: Partial<Record<PlanWorkId, string>> = {
 type Cta = { label: string; href: string };
 
 export type PlusMonthProps = {
-  /** "full": ana sayfa ve ödeme sayfası; "compact": ücretsiz öğrencinin ana ekranı. */
+  /** "full": ödeme sayfası; "compact": kısa kart. */
   variant: "full" | "compact";
   /** Plus aylık fiyatı (kuruş); okunamazsa günlük fiyat satırı yazılmaz. */
   monthlyKurus: number | null;
@@ -66,9 +56,9 @@ export type PlusMonthProps = {
 };
 
 /**
- * "Plus ile bir ayda" (20 Ekim 2026). Misafire ve ücretsiz öğrenciye Plus'ın değerini somut sayıyla
- * anlatır: her iş tek başına kaç tane, gerçek bir tempo hakkın ne kadarı, aynı tempo ücretsiz planla
- * kaç gün sürerdi. Sayılar `plan-value.ts`ten, kredi tablosundan hesaplanır; öğrenci kredi görmez.
+ * "Plus ile bir ayda" (20 Ekim 2026; Merkezi Kredi ile yeniden yazıldı, 3 Aralık 2026). Plus'ın değeri adet vaadiyle
+ * ("ayda ~N ders") değil kredisiyle anlatılır: paket ayda kaç kredi verir, her iş kaç kredi tutar (`config.ts`
+ * tarifesi), öğrencinin kendi temposu ayda kaç kredi eder ve hangi paket ona uyar. Paket bazlı özellik kilidi yok.
  */
 export function PlusMonth(props: PlusMonthProps) {
   return props.variant === "compact" ? <PlusMonthCompact {...props} /> : <PlusMonthFull {...props} />;
@@ -76,11 +66,6 @@ export function PlusMonth(props: PlusMonthProps) {
 
 function PlusMonthFull({ monthlyKurus, primary, secondary, headingLevel = "h2", id = "plus-ay" }: PlusMonthProps) {
   const Heading = headingLevel;
-  const plus = PLAN_ALLOWANCES.plusMonthly;
-  const lessons = plusCount(PLAN_WORK_BY_ID.lesson).value;
-  const quizzes = plusCount(PLAN_WORK_BY_ID.quiz).value;
-  const podcasts = workCount(plus, PLAN_WORK_BY_ID.podcast);
-  const docs = documentPagesFor(plus);
   return (
     <section className="pm" id={id} aria-labelledby={`${id}-title`}>
       <div className="pm-bg" aria-hidden>
@@ -95,33 +80,23 @@ function PlusMonthFull({ monthlyKurus, primary, secondary, headingLevel = "h2", 
             Plus · bir ayda
           </p>
           <Heading id={`${id}-title`} className="pm-title">
-            Bir ayda <span className="pm-gold">~{fmt(lessons)} ders</span>.{" "}
-            <span className="pm-dim">Ya da {fmt(quizzes)} test. Ya da {fmt(podcasts)} podcast.</span>
+            Her ay <span className="pm-gold">{creditLabel(PLUS_MONTH_CREDITS)}</span>.{" "}
+            <span className="pm-dim">Neye harcayacağına sen karar verirsin.</span>
           </Heading>
-          <p className="pm-lead">
-            Plus sana tek bir aylık hak verir; ders, test, podcast, deneme — istediğine harca. Aşağıdaki
-            her sayı, hakkının tamamını o işe ayırırsan ulaşacağın miktar.
-          </p>
+          <p className="pm-lead">{NO_FEATURE_LOCK_SENTENCE}</p>
         </div>
 
         <ul className="pm-grid">
-          {PLAN_WORK.map((work, index) => (
-            <li key={work.id} className={cn("pm-tile", work.plusOnly && "pm-tile--plus")} style={{ ["--pm-i" as string]: index }}>
+          {PLAN_WORK.map((item, index) => (
+            <li key={item.id} className="pm-tile" style={{ ["--pm-i" as string]: index }}>
               <div className="pm-tile-top">
-                <Icon3D name={work.icon} size={40} />
-                {work.plusOnly ? (
-                  <span className="pm-lock">
-                    <Lock className="h-3 w-3" aria-hidden />
-                    <span className="pm-lock-text">Ücretsizde kapalı</span>
-                  </span>
-                ) : null}
+                <Icon3D name={item.icon} size={40} />
               </div>
               <p className="pm-count">
-                {plusCount(work).approx ? "~" : null}
-                <CountUp value={plusCount(work).value} />
+                <CountUp value={item.credits} />
               </p>
-              <p className="pm-noun">{work.noun}</p>
-              <p className="pm-blurb">{work.blurb}</p>
+              <p className="pm-noun">Kredi · {item.noun}</p>
+              <p className="pm-blurb">{item.blurb}</p>
             </li>
           ))}
         </ul>
@@ -129,31 +104,19 @@ function PlusMonthFull({ monthlyKurus, primary, secondary, headingLevel = "h2", 
         <ul className="pm-extras">
           <li>
             <Check className="h-4 w-4" aria-hidden />
-            <span>
-              <strong>Birden çok</strong> sınav hazırlığı
-            </span>
+            <span>{CREDIT_POOLS_SENTENCE}</span>
           </li>
           <li>
             <Check className="h-4 w-4" aria-hidden />
-            <span>
-              <strong>{fmt(docs.pages)}</strong> sayfa not okuma
-            </span>
+            <span>{REOPEN_AND_REFUND_SENTENCE}</span>
           </li>
           <li>
             <Check className="h-4 w-4" aria-hidden />
-            <span>
-              Ayda <strong>{fmt(docs.scanned)}</strong> fotoğraf ve taranmış sayfa
-            </span>
-          </li>
-          <li>
-            <Check className="h-4 w-4" aria-hidden />
-            <span>Hazır içerik yokken hızlı yazım</span>
+            <span>{TOPUP_OFFER_LINE}</span>
           </li>
         </ul>
 
         <TempoMixer />
-
-        <CompareStrip />
 
         <div className="pm-cta">
           <div className="pm-cta-buttons">
@@ -170,8 +133,7 @@ function PlusMonthFull({ monthlyKurus, primary, secondary, headingLevel = "h2", 
           </div>
           <TrustLine monthlyKurus={monthlyKurus} />
           <p className="pm-fine">
-            Sayılar tek başına; hepsi aynı aylık haktan düşer. Podcast {PODCAST_MINUTES} dakikalık ve sesiyle
-            birlikte sayıldı. Yapay zekâ modeli her planda aynı.
+            Krediler işin tarifesinden düşer; podcast {PODCAST_LABEL} sesiyle birlikte tek fiyat.
           </p>
         </div>
       </div>
@@ -179,7 +141,9 @@ function PlusMonthFull({ monthlyKurus, primary, secondary, headingLevel = "h2", 
   );
 }
 
-/** Ücretsiz öğrencinin ana ekranındaki kart: dört sayı, enerji halkası, tek düğme. */
+const PODCAST_LABEL = `(${creditLabel(PLAN_WORK_BY_ID.podcast.credits)})`;
+
+/** Kısa kart: dört işin kredisi ve tek düğme. */
 function PlusMonthCompact({ monthlyKurus, primary, secondary }: PlusMonthProps) {
   const items: PlanWorkId[] = ["lesson", "quiz", "podcast", "video"];
   return (
@@ -191,18 +155,17 @@ function PlusMonthCompact({ monthlyKurus, primary, secondary }: PlusMonthProps) 
           Plus ile bu ay
         </p>
         <h2 id="pm-card-title" className="pm-card-title">
-          Bir ayda daha çok ders, test ve podcast.
+          Her ay {creditLabel(PLUS_MONTH_CREDITS)}; bütün özellikler açık.
         </h2>
         <ul className="pm-card-counts">
           {items.map((id) => {
-            const work = PLAN_WORK_BY_ID[id];
+            const item = PLAN_WORK_BY_ID[id];
             return (
               <li key={id}>
                 <b>
-                  {plusCount(work).approx ? "~" : null}
-                  <CountUp value={plusCount(work).value} />
+                  <CountUp value={item.credits} />
                 </b>
-                <span>{work.noun}</span>
+                <span>Kredi · {item.noun}</span>
               </li>
             );
           })}
@@ -226,9 +189,8 @@ function PlusMonthCompact({ monthlyKurus, primary, secondary }: PlusMonthProps) 
 }
 
 /**
- * Fiyat ve güven: aylık fiyatın günlük karşılığı (yıllık plan 24 Ekim 2026'da kalktı), sonra gerçekten
- * tuttuğumuz iki söz — abonelik kendiliğinden yenilenmez (`AUTO_RENEW_SUPPORTED = false`), kart
- * bilgisi PayTR'de kalır.
+ * Fiyat ve güven: aylık fiyatın günlük karşılığı, sonra gerçekten tuttuğumuz iki söz — web aboneliği kendiliğinden
+ * yenilenmez (`AUTO_RENEW_SUPPORTED = false`), kart bilgisi PayTR'de kalır.
  */
 function TrustLine({
   monthlyKurus,
@@ -243,9 +205,7 @@ function TrustLine({
       {monthlyDay ? (
         <li>
           <ShieldCheck className="h-4 w-4" aria-hidden />
-          <span>
-            Günde {formatTry(monthlyDay)}
-          </span>
+          <span>Günde {formatTry(monthlyDay)}</span>
         </li>
       ) : null}
       <li>
@@ -260,26 +220,27 @@ function TrustLine({
   );
 }
 
-/** "Ayını kur": öğrenci temposunu seçer, hakkın ne kadarının gittiğini ve ücretsizle kaç gün süreceğini görür. */
+/** "Ayını kur": öğrenci temposunu seçer; ayda kaç kredi ettiğini, Plus'ın ne kadarını tuttuğunu ve uyan paketi görür. */
 function TempoMixer() {
-  const [tempo, setTempo] = useState<Tempo>(() => ({ ...(TEMPO_PRESETS[1] ?? TEMPO_PRESETS[0]!).tempo }));
+  const [tempo, setTempo] = useState<Tempo>(() => ({ ...(TEMPO_PRESETS[0] ?? TEMPO_PRESETS[1]!).tempo }));
   const mix = useMemo(() => tempoMix(tempo), [tempo]);
+  const credits = mixCredits(mix);
   const share = mixShare(mix);
   const percent = Math.round(share * 100);
-  const freeDays = freeDaysFor(mix);
+  const fit = packageForMix(mix);
   const sliders: { key: keyof Tempo; label: string; unit: string; max: number; work: PlanWorkId }[] = [
     { key: "lessonsPerDay", label: "Günde ders", unit: "ders", max: 10, work: "lesson" },
     { key: "quizzesPerDay", label: "Günde test", unit: "test", max: 15, work: "quiz" },
-    { key: "questionsPerDay", label: "Günde soru (AI öğretmen)", unit: "soru", max: 40, work: "chat" },
+    { key: "questionsPerDay", label: "Günde öğretmene soru", unit: "soru", max: 40, work: "chat" },
     { key: "podcastsPerWeek", label: "Haftada podcast", unit: "podcast", max: 14, work: "podcast" },
     { key: "writtenPerWeek", label: "Haftada yazılı deneme", unit: "deneme", max: 7, work: "written" },
-    { key: "videosPerMonth", label: "Ayda video ders", unit: "video", max: 25, work: "video" },
+    { key: "videosPerMonth", label: "Ayda çizimli video", unit: "video", max: 25, work: "video" },
   ];
   const segments = sliders
     .map((slider) => {
-      const work = PLAN_WORK_BY_ID[slider.work];
-      const part = ((mix[slider.work] ?? 0) * work.credits) / PLAN_ALLOWANCES.plusMonthly;
-      return { id: slider.work, part, color: WORK_COLOR[slider.work] ?? "#8e98ff", title: work.title };
+      const item = PLAN_WORK_BY_ID[slider.work];
+      const part = ((mix[slider.work] ?? 0) * item.credits) / PLUS_MONTH_CREDITS;
+      return { id: slider.work, part, color: WORK_COLOR[slider.work] ?? "#8e98ff", title: item.title };
     })
     .filter((segment) => segment.part > 0);
   const over = share > 1;
@@ -320,9 +281,9 @@ function TempoMixer() {
           ))}
         </div>
         <div className="pm-meter-box">
-          <p className="pm-meter-label">Plus aylık hakkının</p>
+          <p className="pm-meter-label">Bu tempo ayda</p>
           <p className={cn("pm-meter-value", over && "pm-meter-value--over")} aria-live="polite">
-            %{percent}
+            {creditLabel(credits)}
           </p>
           <div className="pm-meter" aria-hidden>
             {segments.map((segment) => (
@@ -334,47 +295,21 @@ function TempoMixer() {
             ))}
           </div>
           <p className="pm-meter-note">
-            {over
-              ? "Bu tempo bir aylık Plus hakkını aşıyor: ek paket ya da Sigma ile sürer."
-              : percent <= 0
-                ? "Bir tempo seç; hakkının ne kadarının gittiğini gör."
-                : `Ay biterken hakkının %${100 - percent}${possessiveSuffix(100 - percent)} hâlâ duruyor.`}
+            {credits <= 0
+              ? "Bir tempo seç; ayda kaç kredi ettiğini gör."
+              : over
+                ? `Plus'ın aylık kredisini (${creditLabel(PLUS_MONTH_CREDITS)}) aşıyor.`
+                : `Plus kredisinin %${percent}${possessiveSuffix(percent)}.`}
           </p>
           <p className="pm-meter-free">
-            {freeDays == null
-              ? `Bu tempo ücretsiz planla yürümez: ücretsizde ilk dersin, günde ${FREE_CHAT_PER_DAY} mesaj ve ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm var.`
-              : freeDays > 0
-                ? `Aynı tempo ücretsiz planla ${fmt(freeDays)} gün sürerdi.`
-                : null}
+            {credits <= 0
+              ? null
+              : fit.extra > 0
+                ? `Uyan paket: ${fit.name} (${creditLabel(fit.credits)}) ve ${creditLabel(fit.extra)} Ek Kredi.`
+                : `Uyan paket: ${fit.name} (${creditLabel(fit.credits)}).`}
           </p>
         </div>
       </div>
-    </div>
-  );
-}
-
-function CompareStrip() {
-  const rows = freeVsPlusRows(fmt);
-  return (
-    <div className="pm-compare" role="table" aria-label="Ücretsiz ve Plus, ayda">
-      <div className="pm-compare-row pm-compare-row--head" role="row">
-        <span role="columnheader" />
-        <span role="columnheader">Ücretsiz</span>
-        <span role="columnheader" className="pm-gold">
-          Plus
-        </span>
-      </div>
-      {rows.map((row) => (
-        <div key={row.label} className="pm-compare-row" role="row">
-          <span role="rowheader">{row.label}</span>
-          <span role="cell" className={row.free === "Kapalı" ? "pm-off" : undefined}>
-            {row.free}
-          </span>
-          <span role="cell" className="pm-on">
-            {row.plus}
-          </span>
-        </div>
-      ))}
     </div>
   );
 }
@@ -423,25 +358,19 @@ function CountUp({ value }: { value: number }) {
   );
 }
 
-/**
- * Yükseltme kapısındaki kısa satır: hakkı dolan öğrenciye Plus'ın bir ayında ne olduğunu dört sayıyla
- * söyler (eskiden yalnız tek bir mesaj/ders sayısı yazıyordu; sayılar kredi tablosundan).
- */
+/** Yükseltme kapısındaki kısa satır: Plus'ın aylık kredisi ve dört işin kredisi (`config.ts` tarifesi). */
 export function PlusCountsInline() {
   const ids: PlanWorkId[] = ["lesson", "quiz", "podcast", "video"];
   return (
     <div className="pm-inline">
-      <p className="pm-inline-label">Plus ile bir ayda · her biri tek başına</p>
+      <p className="pm-inline-label">Plus ile her ay {creditLabel(PLUS_MONTH_CREDITS)} · örnek tarifeler</p>
       <ul>
         {ids.map((id) => {
-          const work = PLAN_WORK_BY_ID[id];
+          const item = PLAN_WORK_BY_ID[id];
           return (
             <li key={id}>
-              <b>
-                {plusCount(work).approx ? "~" : ""}
-                {fmt(plusCount(work).value)}
-              </b>
-              <span>{work.noun}</span>
+              <b>{fmt(item.credits)}</b>
+              <span>Kredi · {item.noun}</span>
             </li>
           );
         })}

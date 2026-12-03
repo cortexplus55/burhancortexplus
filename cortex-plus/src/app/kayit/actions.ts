@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { sendWelcomeOnce } from "@/lib/email/lifecycle";
+import { grantWelcomeWithNotice } from "@/lib/credits/welcome";
 import { z } from "zod";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { homePathForRole, isOptionalPhoneValid } from "@/lib/parity/signup";
@@ -177,6 +178,10 @@ async function completeSignupInner(
   if (user.email) {
     await claimPendingInvites(user.id, user.email);
   }
+
+  // Merkezi Kredi (3 Aralık 2026): doğrulanmış hesaba bir kez 25 Kredi Hediye (Google ya da onaylı e-posta; SQL sınar).
+  // Doğrulanmamış e-posta hesabında hiçbir şey yazılmaz; doğrulama bağlantısı açılınca verilir.
+  await grantWelcomeWithNotice(createServiceClient(), user.id);
 
   // Hoş geldin e-postası (8 Kasım 2026): kurulum bitince bir kez, Resend'den; yanıtı bekletmez, düşerse günlük tur
   // yeniden dener. Google ile de e-posta ile de bu fonksiyondan geçilir. `after` istek dışında kurulamazsa (birim
@@ -559,6 +564,8 @@ export async function triggerWelcomeEmail(): Promise<void> {
     } = await supabase.auth.getUser();
     if (!user) return;
     const userId = user.id;
+    // Merkezi Kredi (3 Aralık 2026): kurulum yolunda da doğrulanmış hesaba bir kez 25 Kredi Hediye (SQL sınar).
+    await grantWelcomeWithNotice(createServiceClient(), userId);
     after(() => sendWelcomeOnce(createServiceClient(), userId).then(() => undefined));
   } catch (error) {
     console.error("[triggerWelcomeEmail]", error);

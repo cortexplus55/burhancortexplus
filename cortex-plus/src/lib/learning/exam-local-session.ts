@@ -330,7 +330,7 @@ export async function buildLocalSessionPayload(
   const nodes = (nodesRes.data ?? []).map((row) => ({
     id: String(row.id),
     kind: row.kind as PlanNodeKind,
-    status: row.status as "locked" | "ready" | "done",
+    status: row.status as "locked" | "ready" | "done" | "skipped",
     topic:
       row.session_meta && typeof row.session_meta === "object"
         ? String((row.session_meta as { topicTitle?: string }).topicTitle ?? "").trim()

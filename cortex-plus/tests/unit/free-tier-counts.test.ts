@@ -1,8 +1,9 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
-import { FREE_LIMITS, PLUS_ONLY_ACTIONS, REFERRAL_GIFT_LESSONS, freePeriodKey } from "@/lib/billing/free-meters";
+import { FREE_LIMITS, freePeriodKey } from "@/lib/billing/free-meters";
+/** Kredi v3 zincirindeki SQL `plus_only_action` listesi (tarihî; Merkezi Kredi'de paket kilidi yok). */
+const PLUS_ONLY_ACTIONS = ["PODCAST_GENERATE", "ORAL_EXAM_GENERATE", "PRACTICE_EXAM_GENERATE", "VIDEO_GENERATE", "SKETCH_VIDEO_GENERATE", "VOICE_TURN", "AUDIO_SYNTHESIZE"] as const;
 
 /**
  * Kredi v3 ve sayıya dayalı ücretsiz katman (24 Ekim 2026, ürün sahibinin kararı): "Haftada 3 ders,
@@ -53,7 +54,16 @@ const mutualA = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
 const mutualB = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
 const PLUS_PLAN = "aaaaaaaa-0000-4000-8000-000000000001";
 const YEARLY_PLAN = "aaaaaaaa-0000-4000-8000-000000000004";
-const V3_CODES = ["STUDY_PLAN_GENERATE", "QUIZ_GENERATE", "FLASHCARD_GENERATE", "DOCUMENT_PAGE_PROCESS", "IMAGE_SOLUTION", "ORAL_EXAM_GENERATE"];
+/** Kredi v3 göçünün (20261024120000) yazdığı fiyatlar: bu dosya o zinciri sınar; bugünkü tarife `config.ts`'te. */
+const V3_PRICES: Record<string, number> = {
+  STUDY_PLAN_GENERATE: 30,
+  QUIZ_GENERATE: 10,
+  FLASHCARD_GENERATE: 4,
+  DOCUMENT_PAGE_PROCESS: 5,
+  IMAGE_SOLUTION: 4,
+  ORAL_EXAM_GENERATE: 6,
+};
+const V3_CODES = Object.keys(V3_PRICES);
 
 /**
  * Belgede ya da göç başlığında yazılı `schema_migrations` kayıt satırları (SQL ekranına elle yapıştırılan).
@@ -414,9 +424,10 @@ describe("kredi v3 + ücretsiz sayaçlar: göçler canlıdaki sırayla", () => {
     });
 
     it("davet: iki tarafa bir kez 3 ders kadar hediye; davet eden en çok 3 davetten alır", async () => {
-      // Hediye SQL'de 90 kredi (grant_referral_gift); Faz 4 ders fiyatıyla da "3 ders" sözünü karşılar.
+      // Hediye bu zincirde (v3) SQL'de 90 kredi (grant_referral_gift) = v3 ders fiyatıyla 3 ders. Merkezi Kredi'de davet
+      // 25 Ek Kredi (merkezi-kredi-sql.test.ts).
       const gift = 90;
-      expect(gift).toBeGreaterThanOrEqual(REFERRAL_GIFT_LESSONS * CREDIT_PRICE_TABLE.STUDY_PLAN_GENERATE.credits);
+      expect(gift).toBe(3 * V3_PRICES.STUDY_PLAN_GENERATE!);
       await metered(invitee, "AI_CHAT_STANDARD", "inv-c1", "chat");
       await metered(invitee, "AI_CHAT_STANDARD", "inv-c2", "chat");
       expect(await balance(invitee)).toBe(gift);
@@ -567,7 +578,7 @@ describe("kredi v3 + ücretsiz sayaçlar: göçler canlıdaki sırayla", () => {
       const rules = await db.query<{ action_code: string; credit_cost: number }>("SELECT action_code, credit_cost FROM credit_rules");
       const now = Object.fromEntries(rules.rows.map((row) => [row.action_code, row.credit_cost]));
       expect(now).toEqual(v2Rules);
-      for (const code of V3_CODES) expect(now[code], code).not.toBe(CREDIT_PRICE_TABLE[code as keyof typeof CREDIT_PRICE_TABLE]?.credits);
+      for (const code of V3_CODES) expect(now[code], code).not.toBe(V3_PRICES[code]);
     });
 
     it("eski kod yine çalışıyor: credit_reserve'de ücretsiz günde 6, önizleme günde 6", async () => {

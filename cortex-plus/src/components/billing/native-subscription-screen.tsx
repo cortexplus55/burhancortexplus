@@ -11,6 +11,7 @@ import {
   storePeriodUnit,
   storePeriodWord,
   storeRenewalTerms,
+  type StoreConsumableOffer,
   type StorePlanOffer,
 } from "@/lib/billing/store-products";
 import {
@@ -34,9 +35,12 @@ export function NativeSubscriptionScreen({
   offers,
   currentPlan,
   founder = false,
+  consumables = [],
 }: {
   platform: NativePlatform;
   offers: StorePlanOffer[];
+  /** Süresiz Ek Kredi (tüketilebilir ürün; 3 Aralık 2026). Mağaza satışı açılana kadar düğme kapalı. */
+  consumables?: StoreConsumableOffer[];
   /** Hesabın bugünkü planı ("Plus", "Sigma"), ücretsizse null. */
   currentPlan: string | null;
   founder?: boolean;
@@ -122,6 +126,27 @@ export function NativeSubscriptionScreen({
           {restoring ? "Kontrol ediliyor…" : "Satın Alımları Geri Yükle"}
         </button>
       </div>
+
+      {consumables.length ? (
+        <div className="cx-store-terms" aria-label="Ek Kredi" data-testid="store-consumables">
+          <h2>Ek Kredi (Süresiz)</h2>
+          <ul>
+            {consumables.map((item) => (
+              <li key={item.productId}>
+                <button
+                  type="button"
+                  className="cx-store-restore"
+                  disabled={!STORE_BILLING_LIVE || founder}
+                  aria-describedby={STORE_BILLING_LIVE ? undefined : "cx-store-closed"}
+                  data-product={item.productId}
+                >
+                  {item.label} · {formatTryWhole(item.priceKurus)} (tek seferlik)
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="cx-store-terms" aria-label="Abonelik koşulları">
         <h2>Otomatik yenileme ve iptal</h2>

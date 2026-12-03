@@ -20,7 +20,7 @@ import {
   REALTIME_CALLS_URL,
   safetyIdentifier,
 } from "@/lib/tutor/realtime/openai-call";
-import { claimTrial, resolveRealtimeAccess, TRIAL_USAGE_CODE } from "@/lib/tutor/realtime/access";
+import { readVoiceBalance, resolveRealtimeAccess } from "@/lib/tutor/realtime/access";
 import { realtimeFixtureEnabled, parseFixtureAccess } from "@/lib/tutor/realtime/fixture";
 import { BOARD_BODY_MAX, BOARD_TITLE_MAX, REALTIME_MODEL, REALTIME_VOICE } from "@/lib/tutor/realtime/config";
 import { ACTION_LABELS } from "@/lib/admin/labels";
@@ -263,85 +263,38 @@ describe("OpenAI çağrısı (SDP sunucu üzerinden)", () => {
   });
 });
 
-type Op = { table: string; op: string; filters: [string, unknown][] };
-
-function fakeService(firstId: () => string | null, ops: Op[] = [], insertId = "mine") {
-  const builder = (table: string) => {
-    const filters: [string, unknown][] = [];
-    let op = "select";
-    const chain: Record<string, unknown> = {};
-    const finish = async () => {
-      ops.push({ table, op, filters: [...filters] });
-      if (op === "insert") return { data: { id: insertId }, error: null };
-      if (op === "delete") return { data: null, error: null };
-      const id = firstId();
-      return { data: id ? [{ id }] : [], error: null };
-    };
-    Object.assign(chain, {
-      select: () => chain,
-      insert: () => {
-        op = "insert";
-        return chain;
-      },
-      delete: () => {
-        op = "delete";
-        return chain;
-      },
-      eq: (column: string, value: unknown) => {
-        filters.push([column, value]);
-        return chain;
-      },
-      order: () => chain,
-      limit: () => chain,
-      single: finish,
-      then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => finish().then(resolve, reject),
-    });
-    return chain;
-  };
-  return { from: builder } as unknown as SupabaseClient;
-}
-
-describe("deneme kanıtı (göçsüz, kalıcı: ai_usage_events)", () => {
-  it("ilk satır kazanır; sonra gelen kendi satırını siler ve 'kullanıldı' alır", async () => {
-    const ops: Op[] = [];
-    const won = await claimTrial(fakeService(() => "mine", ops), "u1");
-    expect(won).toEqual({ ok: true, markerId: "mine" });
-    expect(ops[0]).toMatchObject({ table: "ai_usage_events", op: "insert" });
-    const lostOps: Op[] = [];
-    const lost = await claimTrial(fakeService(() => "earlier", lostOps), "u1");
-    expect(lost).toEqual({ ok: false, reason: "used" });
-    expect(lostOps.some((entry) => entry.op === "delete" && entry.filters.some(([c, v]) => c === "action_code" && v === TRIAL_USAGE_CODE))).toBe(true);
-  });
-
-  it("erişim: Plus / Sınav Haftası / Sigma açık, kurucu açık, ücretsizde Plus (27 Kasım 2026'dan beri deneme yok)", async () => {
+describe("erişim (Merkezi Kredi, 3 Aralık 2026): paket kilidi yok", () => {
+  it("kurucu muaf, öbür herkes kredisiyle ('paid'); Plus kapısı ve ücretsiz deneme yok", async () => {
     vi.resetModules();
-    const entitlements = { isPaid: true, plan: "plus" };
     const exempt = { value: false };
-    vi.doMock("@/lib/billing/entitlements", () => ({ getUserEntitlements: vi.fn(async () => entitlements) }));
     vi.doMock("@/lib/billing/free-preview", () => ({ billingExempt: vi.fn(async () => exempt.value) }));
     const fresh = await import("@/lib/tutor/realtime/access");
-    const { REALTIME_FREE_TRIAL_ENABLED } = await import("@/lib/tutor/realtime/config");
-    const service = fakeService(() => null);
-    // Plus ve Sınav Haftası (`plus-haftalik`, kademesi Plus) aynı plan kademesinden.
+    const service = {} as SupabaseClient;
     expect(await fresh.resolveRealtimeAccess(service, "u")).toEqual({ kind: "paid" });
-    entitlements.plan = "sigma";
-    expect(await fresh.resolveRealtimeAccess(service, "u")).toEqual({ kind: "paid" });
-    // Ücretsiz hesap: deneme anahtarı kapalı, kayda bakılmadan Plus (402 `plus_required`).
-    expect(REALTIME_FREE_TRIAL_ENABLED).toBe(false);
-    Object.assign(entitlements, { isPaid: false, plan: "free" });
-    expect(await fresh.resolveRealtimeAccess(service, "u")).toEqual({ kind: "plus_required" });
-    expect(await fresh.resolveRealtimeAccess(fakeService(() => "old"), "u")).toEqual({ kind: "plus_required" });
-    // Kurucu (önizleme kapalıyken) açık.
     exempt.value = true;
     expect(await fresh.resolveRealtimeAccess(service, "u")).toEqual({ kind: "founder" });
-    exempt.value = false;
-    // Deneme anahtarı açılırsa eski kural (hesap başına bir kez) aynen çalışır.
-    expect(await fresh.resolveRealtimeAccess(service, "u", { freeTrial: true })).toEqual({ kind: "trial" });
-    expect(await fresh.resolveRealtimeAccess(fakeService(() => "old"), "u", { freeTrial: true })).toEqual({ kind: "trial_used" });
-    vi.doUnmock("@/lib/billing/entitlements");
     vi.doUnmock("@/lib/billing/free-preview");
     vi.resetModules();
     expect(typeof resolveRealtimeAccess).toBe("function");
+    // Erişim kararı paket okumaz; Plus kapısı ve deneme kaydı kodda yok.
+    const source = read("src/lib/tutor/realtime/access.ts");
+    expect(source).not.toMatch(/getUserEntitlements|claimTrial|REALTIME_VOICE_TRIAL/);
+    expect(source).not.toContain('kind: "plus_required"');
+  });
+
+  it("bakiye cüzdanın iki havuzundan (Paket + Ek Kredi); okunamazsa null", async () => {
+    const wallet = { period_credits: 10, period_credits_total: 600, period_expires_at: null, bonus_topup_credits: 7, welcome_credits_granted_at: null };
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      maybeSingle: async () => ({ data: wallet, error: null }),
+    };
+    const service = { from: () => chain } as unknown as SupabaseClient;
+    expect(await readVoiceBalance(service, "u")).toBe(17);
+    const broken = {
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: "x" } }) }) }) }),
+    } as unknown as SupabaseClient;
+    expect(await readVoiceBalance(broken, "u")).toBeNull();
   });
 });
 
@@ -354,6 +307,9 @@ describe("fikstür ucu üretimde kapalı", () => {
     expect(realtimeFixtureEnabled({ E2E_FIXTURE: "1", NODE_ENV: "production" })).toBe(false);
     expect(realtimeFixtureEnabled({ E2E_FIXTURE: "1", NODE_ENV: "development", VERCEL_ENV: "production" })).toBe(false);
     expect(parseFixtureAccess("paid-cedar")).toEqual({ access: "paid", voice: "cedar" });
+    expect(parseFixtureAccess("broke")).toEqual({ access: "broke", voice: null });
+    // Ücretsiz deneme yolu kalktı (Merkezi Kredi, 3 Aralık 2026).
+    expect(parseFixtureAccess("trial")).toBeNull();
     expect(parseFixtureAccess("admin")).toBeNull();
   });
 
@@ -366,6 +322,8 @@ describe("fikstür ucu üretimde kapalı", () => {
       params: Promise.resolve({ access: "paid" }),
     });
     expect(response.status).toBe(404);
+    const connected = await import("@/app/api/e2e/realtime-session/[access]/connected/route");
+    expect((await connected.POST(new Request("http://x", { method: "POST", body: "{}" }), { params: Promise.resolve({ access: "paid" }) })).status).toBe(404);
     const tick = await import("@/app/api/e2e/realtime-session/[access]/tick/route");
     expect((await tick.POST(new Request("http://x", { method: "POST", body: "{}" }), { params: Promise.resolve({ access: "paid" }) })).status).toBe(404);
     const end = await import("@/app/api/e2e/realtime-session/[access]/end/route");

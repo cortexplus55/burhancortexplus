@@ -19,17 +19,52 @@ export const TEACHER_QUIZ_KINDS = new Set<PlanNodeKind>(["quiz", "gaps"]);
 export const TEACHER_CARD_KINDS = new Set<PlanNodeKind>(["flashcards", "spaced"]);
 export const TEACHER_PAGE_KINDS = new Set<PlanNodeKind>([...TEACHER_QUIZ_KINDS, ...TEACHER_CARD_KINDS, "podcast", "true_false"]);
 
-/** Kredi sistemi v2 (8 Ekim 2026): her iş kendi ölçülen maliyetiyle fiyatlanır. */
-export function actionForKind(kind: PlanNodeKind) {
-  if (kind === "flashcards" || kind === "spaced") return "FLASHCARD_GENERATE" as const;
-  if (kind === "lesson") return "STUDY_PLAN_GENERATE" as const;
-  if (kind === "podcast") return "PODCAST_GENERATE" as const;
-  if (kind === "oral") return "ORAL_EXAM_GENERATE" as const;
-  // Faz 4 (19 Kasım 2026): doğru/yanlış testten ayrı fiyat (3); yazılı deneme başlangıçta tek atomik ücret (17,
-  // notlandırma ve karne dahil; bitişte ayrı ücret yok).
-  if (kind === "true_false") return "TRUE_FALSE_GENERATE" as const;
-  if (kind === "written_exam") return "PRACTICE_EXAM_GENERATE" as const;
-  return "QUIZ_GENERATE" as const;
+/**
+ * Yol adımının kredi kodu (Merkezi Kredi, 3 Aralık 2026; tutar `config.ts` `CREDIT_COSTS`): ders 5, test 4, kartlar 3,
+ * kartlarla tekrar 3, doğru/yanlış 3, podcast 15 (sesi dahil), sözlü 4, yazılı deneme 12 (notlandırma dahil); Soru-Cevap,
+ * odaklı pratik, son kontrol, zayıf nokta ve hazır olma (pratik seti) 4.
+ */
+export type NodeActionCode =
+  | "STUDY_PLAN_GENERATE"
+  | "QUIZ_GENERATE"
+  | "FLASHCARD_GENERATE"
+  | "SPACED_REVIEW_GENERATE"
+  | "TRUE_FALSE_GENERATE"
+  | "PODCAST_GENERATE"
+  | "ORAL_EXAM_GENERATE"
+  | "PRACTICE_EXAM_GENERATE"
+  | "PRACTICE_SET_GENERATE";
+
+export function actionForKind(kind: PlanNodeKind): NodeActionCode {
+  switch (kind) {
+    case "lesson":
+      return "STUDY_PLAN_GENERATE";
+    case "quiz":
+      return "QUIZ_GENERATE";
+    case "flashcards":
+      return "FLASHCARD_GENERATE";
+    case "spaced":
+      return "SPACED_REVIEW_GENERATE";
+    case "true_false":
+      return "TRUE_FALSE_GENERATE";
+    case "podcast":
+      return "PODCAST_GENERATE";
+    case "oral":
+      return "ORAL_EXAM_GENERATE";
+    case "written_exam":
+      return "PRACTICE_EXAM_GENERATE";
+    default:
+      // qa, gaps (zayıf nokta), focused (odaklı pratik), final_check, readiness.
+      return "PRACTICE_SET_GENERATE";
+  }
+}
+
+/** Hazır müfredat (havuz) adımının kredi kodu: ders 5, kartlar 3, test 4; öbürleri yol adımının kodu. */
+export function poolActionForKind(kind: PlanNodeKind) {
+  if (kind === "lesson") return "POOL_LESSON_VIEW" as const;
+  if (kind === "flashcards" || kind === "spaced") return "POOL_CARDS" as const;
+  if (kind === "quiz") return "POOL_QUIZ" as const;
+  return actionForKind(kind);
 }
 
 /**
@@ -131,22 +166,32 @@ export class NodeGenerationError extends Error {
     public readonly status: number,
     public readonly code: string,
     public readonly reasons: string[] = [],
+    /** Yetersiz kredide 402 gövdesinin ayrıntısı (`required`, `available`, `deficit`). */
+    public readonly extras: Record<string, unknown> = {},
   ) {
     super(code);
   }
 }
 
-/** Başarılı üretimden sonra cüzdan. Açılışta ayrı ücret yok. */
+/**
+ * Başarılı üretimden sonra cüzdan (Merkezi Kredi, 3 Aralık 2026): `balance` toplam kullanılabilir kredi = süresi
+ * geçmemiş Paket Kredisi + Ek Kredi (alan adı istemci uyumluluğu için aynı).
+ */
 export async function readWalletBalance(
   service: SupabaseClient,
   userId: string,
 ): Promise<{ balance?: number }> {
   const { data } = await service
     .from("credit_wallets")
-    .select("balance")
+    .select("period_credits, period_expires_at, bonus_topup_credits")
     .eq("user_id", userId)
     .maybeSingle();
-  return typeof data?.balance === "number" ? { balance: data.balance } : {};
+  if (!data) return {};
+  const row = data as { period_credits?: unknown; period_expires_at?: unknown; bonus_topup_credits?: unknown };
+  const expiresAt = typeof row.period_expires_at === "string" ? Date.parse(row.period_expires_at) : null;
+  const period = expiresAt !== null && expiresAt <= Date.now() ? 0 : Math.max(0, Number(row.period_credits ?? 0) || 0);
+  const bonus = Math.max(0, Number(row.bonus_topup_credits ?? 0) || 0);
+  return { balance: period + bonus };
 }
 
 export function countTotal(kind: PlanNodeKind, payload: Record<string, unknown>) {

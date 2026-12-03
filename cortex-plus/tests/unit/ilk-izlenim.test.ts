@@ -73,13 +73,14 @@ describe("büyük sunu/Word: ilk slaytların resimleri beklerken, kalanı arkada
     expect(tail.every((item) => item.pageIndex >= OFFICE_HEAD_PAGES && item.pageIndex !== 40)).toBe(true);
   });
 
-  it("hat geç resimleri belge kaydedildikten sonra arkada okur ve yalnız okunanı ücretler", () => {
+  // Merkezi Kredi (3 Aralık 2026): geç okunan resimler ayrıca ücretlenmez (belge tek kademeli kesinti).
+  it("hat geç resimleri belge kaydedildikten sonra arkada okur; ayrı ücret yok", () => {
     const pipeline = read("src/lib/rag/pipeline.ts");
     expect(pipeline).toContain("const split = splitOfficeFigures(read.pages, claimedImages);");
     expect(pipeline).toContain("after(run);");
     expect(pipeline).toContain("scannedPages: claimedPages - lateClaimed");
     expect(pipeline).toContain("if (filled.readCount > 0) await options?.onLateScanPages?.(filled.readCount);");
-    expect(read("src/app/api/documents/process/route.ts")).toContain("`document_scan_late_${doc.id}`");
+    expect(read("src/app/api/documents/process/route.ts")).not.toContain("document_scan_late_");
   });
 });
 

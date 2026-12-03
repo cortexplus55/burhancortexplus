@@ -57,9 +57,14 @@ export function opensSavedLesson(input: {
 
 const SAVED_OPEN_KINDS: ReadonlySet<string> = new Set(["lesson", "quiz", "true_false", "flashcards", "podcast"]);
 
-/** Faz 4: bitmiş adımda açık yeni üretim adresi ("Yeni 8 Kart Üret (8 Kredi)"). */
+/** Bitmiş adımda açık yeni set adresi ("Yeni Sorularla Üret · 4 Kredi", `regenerate-copy.ts`). */
 export function examPrepRegenerateHref(prepId: string, nodeId: string) {
   return `${examPrepNodeHref(prepId, nodeId)}?yeni=1`;
+}
+
+/** "Önceki setler" (3 Aralık 2026, kural D): adımın belirli bir eski seti, kayıttan ve 0 Kredi. */
+export function examPrepPreviousSetHref(prepId: string, nodeId: string, attemptId: string) {
+  return `${examPrepNodeHref(prepId, nodeId)}?incele=1&set=${encodeURIComponent(attemptId)}`;
 }
 
 /** Bitmiş etkinliğin sonucu (kıyas ürünü: "Sonuçları gör" önceki sonucu açar, etkinliği baştan kurmaz). */

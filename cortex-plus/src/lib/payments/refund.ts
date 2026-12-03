@@ -194,6 +194,11 @@ export type RefundContext = {
   alreadyRefundedKurus: number;
   alreadyReversedCredits: number;
   availableBalance: number;
+  /**
+   * Merkezi Kredi (3 Aralık 2026): ödemenin yazdığı kredinin havuzu. Geri alma yalnız bu havuzdan (SQL
+   * `apply_payment_refund` ile aynı kural): abonelik Paket Kredisi'nden (süresi dolmamışsa), Ek Kredi kendi havuzundan.
+   */
+  creditPool: "period" | "bonus";
   isSubscription: boolean;
   periodDays: number;
   /** B5: ödemenin aktif dönemi finanse edip etmediği. */
@@ -351,15 +356,31 @@ export async function loadRefundContext(
       ["plus", "sigma"].includes(String(plan?.tier ?? "").toLowerCase()),
   );
 
-  const { data: purchaseLedger } = await service
+  // Merkezi Kredi (3 Aralık 2026): ödemenin yazdığı kredi `paytr:<sipariş>` anahtarlı hak satırından (Paket ya da Ek
+  // Kredi); göçten önceki ödemelerde `pay_<sipariş>` satın alma satırı (havuz planın türünden). SQL ile aynı kural.
+  const { data: grantLedger } = await service
     .from("credit_ledger")
-    .select("delta")
+    .select("amount, delta, entry_type")
     .eq("user_id", beneficiaryId)
-    .eq("idempotency_key", `pay_${merchantOid}`)
-    .eq("entry_type", "purchase")
+    .eq("idempotency_key", `paytr:${merchantOid}`)
+    .in("entry_type", ["period_grant", "topup_grant"])
     .maybeSingle();
-
-  const purchasedCredits = Math.max(0, Number(purchaseLedger?.delta ?? 0));
+  let purchasedCredits: number;
+  let creditPool: "period" | "bonus";
+  if (grantLedger) {
+    purchasedCredits = Math.max(0, Number(grantLedger.amount ?? grantLedger.delta ?? 0));
+    creditPool = grantLedger.entry_type === "period_grant" ? "period" : "bonus";
+  } else {
+    const { data: purchaseLedger } = await service
+      .from("credit_ledger")
+      .select("delta")
+      .eq("user_id", beneficiaryId)
+      .eq("idempotency_key", `pay_${merchantOid}`)
+      .eq("entry_type", "purchase")
+      .maybeSingle();
+    purchasedCredits = Math.max(0, Number(purchaseLedger?.delta ?? 0));
+    creditPool = isSubscription ? "period" : "bonus";
+  }
 
   const { data: refundRows } = await service
     .from("refunds")
@@ -396,11 +417,19 @@ export async function loadRefundContext(
 
   const { data: wallet } = await service
     .from("credit_wallets")
-    .select("balance, reserved")
+    .select("period_credits, period_expires_at, bonus_topup_credits")
     .eq("user_id", beneficiaryId)
     .maybeSingle();
 
-  const availableBalance = Math.max(0, Number(wallet?.balance ?? 0));
+  // Geri alınabilecek kredi: ödemenin havuzundaki bakiye (süresi dolmuş Paket Kredisi 0; harcanmış kısım geri alınamaz).
+  const periodLive =
+    typeof wallet?.period_expires_at === "string" && Date.parse(wallet.period_expires_at) > Date.now();
+  const availableBalance =
+    creditPool === "period"
+      ? periodLive
+        ? Math.max(0, Number(wallet?.period_credits ?? 0))
+        : 0
+      : Math.max(0, Number(wallet?.bonus_topup_credits ?? 0));
 
   const { data: activeSub } = await service
     .from("subscriptions")
@@ -429,6 +458,7 @@ export async function loadRefundContext(
       alreadyRefundedKurus: summed.alreadyRefundedKurus,
       alreadyReversedCredits: summed.alreadyReversedCredits,
       availableBalance,
+      creditPool,
       isSubscription,
       periodDays: plan?.period_days && plan.period_days > 0 ? plan.period_days : 30,
       touchSubscription,
@@ -829,12 +859,14 @@ async function applyPaymentRefundTs(
     actualReversed = Math.abs(Number(existingLedger.delta ?? 0));
     actualUnrecovered = Math.max(0, plan.toReverse - actualReversed);
   } else if (plan.reversed > 0) {
-    const { error: creditError } = await service.rpc("credit_adjust_balance", {
+    // Yedek yol (SQL `apply_payment_refund` yoksa): Merkezi Kredi kesintisi, aynı anahtarla bir kez. Kesinti önce Paket
+    // Kredisi'nden düşer; havuz ayrımını yalnız SQL yolu birebir yapar (`creditPool`).
+    const { error: creditError } = await service.rpc("deduct_user_credits", {
       p_user_id: ctx.beneficiaryId,
-      p_delta: -plan.reversed,
+      p_amount: plan.reversed,
+      p_feature_key: "payment_refund",
       p_idempotency_key: idempotencyKey,
-      p_entry_type: "adjustment",
-      p_reason: `payment_refund:${ctx.merchantOid}`,
+      p_metadata: { reason: `payment_refund:${ctx.merchantOid}`, pool: ctx.creditPool },
     });
     if (!creditError) await invalidateSessionUserContext(ctx.beneficiaryId);
     if (creditError) {
@@ -861,7 +893,7 @@ async function applyPaymentRefundTs(
         error:
           msg.includes("wallet_not_found")
             ? "Cüzdan bulunamadı; iade yarıda kaldı — tekrar deneyin."
-            : msg.includes("insufficient_balance")
+            : msg.includes("insufficient_balance") || msg.includes("insufficient_credits")
               ? "Bakiye yetersiz; iade yarıda kaldı — tekrar deneyin."
               : `Kredi geri alınamadı: ${msg}`,
         errorStep: "credit_adjust_balance",
@@ -926,6 +958,8 @@ async function applyPaymentRefundTs(
         .update({
           free_allowance_remaining: 0,
           period_ends_at: new Date(Date.now() - 1000).toISOString(),
+          // Merkezi Kredi: Paket Kredisi'nin süresi dolar; kalanı bir sonraki işlemde `credit_expire_period` sıfırlar.
+          period_expires_at: new Date(Date.now() - 1000).toISOString(),
           updated_at: new Date().toISOString(),
         })
         .eq("user_id", ctx.beneficiaryId);

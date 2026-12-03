@@ -239,18 +239,21 @@ describe("ücretli seslendirme yolu", () => {
   });
 
   /* Kredi v3 (24 Ekim 2026): ücretsiz hesapta ses Plus'ta. Ret "hakkın doldu" değil, Plus kapısı. */
-  it("ücretsiz hesabın Plus reddi premium_required döner", async () => {
+  // Merkezi Kredi (3 Aralık 2026): sesin Plus kilidi yok; kredi yetmezse standart 402 (eksik tutarla).
+  it("kredi yetmezse insufficient_credits ve eksik tutar döner", async () => {
     mocks.reserveCredits.mockResolvedValue({
       ok: false,
       reason: "insufficient_credits",
-      refusal: { kind: "plus_required" },
+      required: 1,
+      available: 0,
+      deficit: 1,
     });
     const service = fakeService();
     const result = await synthesizeCharged(asService(service), "user-1", [
       line("Yeni"),
     ]);
 
-    expect(result).toEqual({ ok: false, reason: "premium_required" });
+    expect(result).toEqual({ ok: false, reason: "insufficient_credits", required: 1, available: 0, deficit: 1 });
     expect(mocks.synthesizeLine).not.toHaveBeenCalled();
   });
 
@@ -359,8 +362,8 @@ describe("ses uçları ücretli yoldan geçiyor", () => {
      `premium_required` (ücretsizde ses Plus'ta); ikisi farklı kapı açar. */
   it.each(routes)("%s kredi yetmediğinde ayrı kod dönüyor", (file) => {
     const source = readFileSync(file, "utf8");
-    expect(source).toContain('result.reason === "insufficient_credits" || result.reason === "premium_required"');
-    expect(source).toContain("errorResponse(402, result.reason)");
+    expect(source).toContain('result.reason === "insufficient_credits"');
+    expect(source).toContain("creditRefusalResponse(result)");
   });
 });
 

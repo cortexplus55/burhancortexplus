@@ -194,7 +194,6 @@ export async function teacherLessonPayload(
     userId: input.userId,
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `lesson:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
-    freeMeter: input.freeMeter,
     // Kavram birimli konuda ders birimi anlatır: "Hukukun Temel Kavramları: Hükümsüzlüğün dereceleri".
     topicLabel: input.sessionMeta?.unitTitle ? `${input.topicLabel}: ${input.sessionMeta.unitTitle}` : input.topicLabel,
     prepTitle: input.prepTitle,
@@ -206,6 +205,8 @@ export async function teacherLessonPayload(
       .filter(Boolean)
       .join("\n"),
     ...(input.alternativeOf ? { alternativeOf: input.alternativeOf } : {}),
+    // "Farklı Anlat" (kural D): önceki derslerin soruları ve kavramları; ders içi sorular kalıbı tekrar etmez.
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     // Belgeli derste yalnız dersin kaynağında geçen maddeler: başka belgenin maddesi "kaynakta yok" turu açıyordu.
     examPoints: core ? examPointsInSource(input.examPoints, lessonPages.map((page) => page.text).join("\n")) : input.examPoints,
     runningHeaders: edges,
@@ -225,14 +226,13 @@ export async function teacherLessonPayload(
       ...correctionsAsNoteWarnings(sourceCorrection),
     ],
     startedAt,
-    charge: input.charge,
     // Hızlı işlem yalnız öğrencinin açtığı soğuk derste (kimin alacağına `fastAllowedFor` karar verir).
     // Önceden yazım ve ısınma normal işlemde (23 Ekim 2026, ürün sahibinin kararı): ısınma açılmayan
     // derste de ödeniyordu ve hızlı işlem iki kat fiyat; kartlarda geçen süre yazıma yine kazandırılır.
     // İstisna (30 Ekim 2026, tam yetkiyle): yeni kurulan hazırlığın İLK dersi. Öğrenci kurulumdan hemen sonra
     // açıyor; canlıda normal işlemdeki yazım yetişmedi, ilk ekran 24,5 sn bekledi. Hızlı işlemi yine
     // `fastAllowedFor` verir (yalnız Plus/Sigma ve kurucu); ücretsizde değişiklik yok.
-    fast: input.charge !== false || input.firstLesson === true,
+    fast: true,
     onPublish: input.onLessonPublish
       ? (published: PublishedLesson) =>
           input.onLessonPublish!({
@@ -270,7 +270,7 @@ export async function teacherLessonPayload(
       reasons: [outcome.draftNote.slice(0, 400)],
     });
   }
-  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons);
+  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons, outcome.credit ?? {});
   if (outcome.dropped.length) {
     await recordLessonGenerationFailure(input.service, {
       userId: input.userId,
@@ -344,10 +344,9 @@ export async function teacherLessonPayload(
     // Denetim çoktan bitmiş olur (15 sn tavan, ders yazımı daha uzun); yine de beklenir ki kayıt eksik kalmasın.
     ...checked,
   };
-  // Önceden yazılan ders konuya öğrenci açınca yazılır.
-  if (input.prepId && input.topicId && input.charge !== false) {
+  // Ders konuya kaydedilir (konu testi ve podcast onu okur).
+  if (input.prepId && input.topicId) {
     await saveTopicLesson(input.service, { prepId: input.prepId, topicId: input.topicId, payload });
-    input.onLessonSaved?.(input.topicId);
   }
   return payload;
 }

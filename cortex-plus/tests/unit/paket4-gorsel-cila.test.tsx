@@ -6,9 +6,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { ExternalAnchor, NEW_TAB_NOTE } from "@/components/ui/external-anchor";
 import { OfficialLinks } from "@/components/curriculum/official-links";
 import { OWN_DOCUMENT_NOTE } from "@/lib/billing/own-document-copy";
-import { FREE_PAGE_TOTAL } from "@/lib/billing/free-tier-copy";
-import { documentPagesFor } from "@/lib/billing/plan-value";
-import { PLAN_ALLOWANCES } from "@/lib/credits/price-table";
+import { DOCUMENT_TIER_LINE } from "@/lib/billing/free-tier-copy";
+import { DOCUMENT_UPLOAD_TIERS } from "@/lib/credits/config";
 import { supplementScreens } from "@/lib/content-pool/supplement";
 import { lessonStepCounter } from "@/lib/learning/activity-duration";
 import { ExamLessonSteps } from "@/components/parity/exam-lesson-steps";
@@ -44,11 +43,12 @@ describe("Paket 4 #1 — video başlık şeridi", () => {
   });
 });
 
-describe("Paket 4 #2 — kredi sayısı yok, bağlantı Türkçe", () => {
-  it("kendi belgen notu kredi yazmaz; sayılar tek kaynaktan", () => {
-    expect(OWN_DOCUMENT_NOTE).not.toMatch(/kredi/i);
-    expect(OWN_DOCUMENT_NOTE).toContain(`toplam ${FREE_PAGE_TOTAL.toLocaleString("tr-TR")} sayfa`);
-    expect(OWN_DOCUMENT_NOTE).toContain(`ayda ${documentPagesFor(PLAN_ALLOWANCES.plusMonthly).pages.toLocaleString("tr-TR")} sayfaya`);
+describe("Paket 4 #2 — belge notu tek kaynaktan, bağlantı Türkçe", () => {
+  it("kendi belgen notu belge kademesini config.ts'ten yazar; eski sayfa sınırı ve Plus satışı yok", () => {
+    // Merkezi Kredi (3 Aralık 2026): belge sayfa sayısına göre kademeli kredilendirilir (DOCUMENT_UPLOAD_TIERS).
+    expect(OWN_DOCUMENT_NOTE).toContain(DOCUMENT_TIER_LINE);
+    for (const tier of DOCUMENT_UPLOAD_TIERS) expect(OWN_DOCUMENT_NOTE).toContain(`${tier.maxPages} sayfa ${tier.credits}`);
+    expect(OWN_DOCUMENT_NOTE).not.toMatch(/toplam \d+ sayfa|Plus'ta|ayda [\d.]+ sayfa/);
   });
 
   it("resmî kurulum ekranı kredi tablosunu okumaz ve ekranda 'kredi' sayısı yazmaz", () => {

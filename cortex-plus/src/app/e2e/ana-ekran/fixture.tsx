@@ -10,6 +10,7 @@ import { HomeCockpit, HomeSelectionProvider, HomeToolsTray } from "@/components/
 import { InviteStrip } from "@/components/growth/invite-strip";
 import type { CockpitPrep, CockpitStep, CockpitTopic } from "@/lib/learning/home-cockpit-model";
 import type { StudentAccountContext } from "@/lib/student/account-context";
+import type { WalletSummary } from "@/lib/credits/wallet-view";
 import type { FixturePlan } from "./plan";
 
 /**
@@ -23,18 +24,32 @@ const MIDNIGHT_ISO = () => {
 };
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1): ana ekranın yerleşimini veritabanısız çizer. */
+/** Fikstürün cüzdanı: ücretsizde 25 Kredi Hediye (Ek Kredi), paketlerde dönemin Paket Kredisi, kurucuda sınırsız. */
+export function fixtureCredits(kind: FixturePlan): WalletSummary {
+  const period = kind === "sigma" ? 2200 : kind === "plus" ? 600 : kind === "week" ? 350 : 0;
+  const bonus = kind === "free" ? 25 : 0;
+  return {
+    periodCredits: period,
+    periodCreditsTotal: period,
+    periodExpiresAt: period ? "2026-12-13T21:00:00.000Z" : null,
+    bonusTopupCredits: bonus,
+    totalCredits: period + bonus,
+    unlimited: kind === "founder",
+  };
+}
+
 function account(input: boolean | FixturePlan, rights?: FixtureRights, quota?: number): StudentAccountContext {
   const kind: FixturePlan = typeof input === "boolean" ? (input ? "plus" : "free") : input;
   const plus = kind !== "free";
   const paid = kind === "plus" || kind === "week" || kind === "sigma";
   return {
     audience: kind === "sigma" ? "sigma" : paid ? "plus" : "free",
-    balance: plus ? 7200 : 0,
+    balance: plus ? 600 : 0,
     freeAllowanceRemaining: 0,
     isPremium: plus,
     showsUpgradeChrome: kind === "free",
     subscriptionBadge: kind === "sigma" ? "Sigma" : paid ? "Plus" : null,
-    subscriptionAllowance: plus ? 7200 : null,
+    subscriptionAllowance: plus ? 600 : null,
     // Sınav Haftası: dönem sonu 5 gün sonra (etiket "Plus · 5 gün"); öbür planlarda sabit bir tarih.
     subscriptionPeriodEnd:
       kind === "week"
@@ -43,6 +58,8 @@ function account(input: boolean | FixturePlan, rights?: FixtureRights, quota?: n
           ? "2026-12-13T21:00:00.000Z"
           : null,
     planSlug: kind === "week" ? "plus-haftalik" : kind === "sigma" ? "sigma-aylik" : paid ? "plus-aylik" : null,
+    // Merkezi Kredi (3 Aralık 2026): üst çubuktaki ⚡ göstergesi ilk değeri buradan okur (istek atmaz).
+    credits: fixtureCredits(kind),
     canSpend: true,
     isAdmin: kind === "founder",
     resetsAtLabel: "10 Kasım 2026 00:00",
@@ -61,9 +78,15 @@ function account(input: boolean | FixturePlan, rights?: FixtureRights, quota?: n
       ? {
           usedPercent: quota,
           balance: 0,
-          quotaAllowance: 7200,
-          quotaRemaining: Math.round(7200 * (1 - quota / 100)),
+          quotaAllowance: 600,
+          quotaRemaining: Math.round(600 * (1 - quota / 100)),
           resetsAtIso: "2026-12-12T00:00:00.000Z",
+          // Merkezi Kredi (4 Aralık 2026): cüzdan da aynı kalan krediyi gösterir (üst çubuk ve pencere aynı sayıyı söyler).
+          credits: {
+            ...fixtureCredits(kind),
+            periodCredits: Math.round(600 * (1 - quota / 100)),
+            totalCredits: Math.round(600 * (1 - quota / 100)),
+          },
         }
       : {}),
   } as StudentAccountContext;

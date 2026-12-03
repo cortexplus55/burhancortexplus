@@ -36,8 +36,6 @@ export async function teacherTrueFalsePayload(
     userId: input.userId,
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `tf:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
-    freeMeter: input.freeMeter,
-    charge: input.charge,
     startedAt,
     label: "teacher_true_false",
     prepTitle: input.prepTitle,
@@ -57,8 +55,10 @@ export async function teacherTrueFalsePayload(
         // Kaynak düzeltmesi (Faz 1-A §2.1).
         sourceCorrection: core ? (input.sourceCorrection ?? null) : null,
         count: asked,
-        urgent: input.charge !== false,
+        urgent: true,
         avoid,
+        // "Yeni Önermelerle Üret" (kural D): eski setler yazara kuralla gider, kalıp kopyası elenir.
+        ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
       };
       const loop = await teacherTrueFalseLoop(ask, tfInput, started);
       let items = loop.items;
@@ -83,6 +83,6 @@ export async function teacherTrueFalsePayload(
         : { ok: false as const, reasons: loop.rejected.slice(0, 4).map((row) => row.problems[0] ?? "sorun"), log };
     },
   });
-  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons);
+  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons, outcome.credit ?? {});
   return { type: "true_false", items: outcome.result, teachingStandard: activity, engine: "teacher" };
 }

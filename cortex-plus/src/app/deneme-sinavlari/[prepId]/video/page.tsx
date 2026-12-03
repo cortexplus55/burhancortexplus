@@ -2,8 +2,6 @@ import { notFound } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { VideoLessonPlayer, VideoLessonSetup } from "@/components/parity/video-lesson";
 import { requireStudentArea } from "@/lib/auth/session";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
-import { billingExempt } from "@/lib/billing/free-preview";
 import { AUDIO_BUCKET } from "@/lib/learning/audio-cache";
 import { isSketchStored, readSketchDiagram, videoStyleLabel } from "@/lib/learning/video-lesson";
 import { isReelBeat, parseReelVisual, readAcademicDomain, readVisualArchetype } from "@/lib/learning/visual-scenes/schema";
@@ -90,8 +88,8 @@ export default async function PrepVideoPage({
   }
 
   const service = createServiceClient();
-  const entitled =
-    requireFeature(await getUserEntitlements(service, user.id), "video") || (await billingExempt(service, user.id));
+  // Merkezi Kredi (3 Aralık 2026): video kredisi yeten herkese açık (paket kilidi yok); yetmezse uç 402 döner.
+  const entitled = true;
   const [{ data: topics }, { data: previous }] = await Promise.all([
     supabase.from("exam_prep_topics").select("id, label").eq("exam_prep_id", prepId).order("sort_order"),
     supabase

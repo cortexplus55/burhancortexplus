@@ -11,6 +11,7 @@ import {
   StudioProgress,
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
+import { studioRegenerateLabel } from "@/lib/learning/regenerate-copy";
 import {
   documentSuggestions,
   sourceNotice,
@@ -79,11 +80,14 @@ export function WrittenStudio({
   const question = questions[index];
   const activeDocument = sourceMode === "document" ? documents.find((d) => d.id === documentId) ?? null : null;
 
-  async function start(topic: string) {
+  async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !activeDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
+    // "Yeni Sorularla Üret" (3 Aralık 2026, kural D): aynı hazırlıkta yeni kâğıt; sunucu önceki kâğıtların köklerini
+    // okur (`loadPreviousMockQuestions`) ve kalıplarını tekrar etmez. Önceki kâğıt silinmez, incelemesi açık kalır.
+    const reusePrep = options.regenerate && prepId ? { prepId } : {};
     setPhase("loading");
     const result = await postStudio<{
       examId?: string;
@@ -96,6 +100,7 @@ export function WrittenStudio({
       questionCount: count,
       difficulty: "medium",
       ...(activeDocument ? { documentId: activeDocument.id } : {}),
+      ...reusePrep,
     });
     if ("paywall" in result) {
       setPaywall(true);
@@ -294,6 +299,7 @@ export function WrittenStudio({
             setPhase("play");
           }}
           onNew={() => setPhase("entry")}
+          regenerate={{ label: studioRegenerateLabel("written_exam"), onClick: () => void start(topic, { regenerate: true }) }}
         />
       ) : null}
 

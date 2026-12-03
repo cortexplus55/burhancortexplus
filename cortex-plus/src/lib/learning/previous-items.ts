@@ -153,7 +153,7 @@ export function collectPreviousItems(
 }
 
 /**
- * Hazırlığın kayıtlı denemeleri ve hazır bekleyen önceden yazımları; okunamazsa boş liste.
+ * Hazırlığın kayıtlı denemeleri; okunamazsa boş liste. (Önceden yazım 3 Aralık 2026'da kalktı: bekleyen hazır içerik yok.)
  *
  * Etkinlikler arası (30 Ekim 2026, Paket I #8): `kind` yalnız çağıranın türünü söyler; liste bütün türlerin
  * sorduğunu taşır (test kökü, yoklanan bölüm, önerme, kart, sözlü sorusu, dinleme kontrolü). `topic` verilirse
@@ -177,22 +177,12 @@ export async function loadPreviousItems(
       .eq("user_id", input.userId)
       .eq("exam_prep_id", input.prepId)
       .not("payload", "is", null);
-    let ready = service
-      .from("exam_prep_prefetch")
-      .select("payload")
-      .eq("user_id", input.userId)
-      .eq("exam_prep_id", input.prepId)
-      .eq("status", "ready");
-    if (input.excludeNodeId) ready = ready.neq("node_id", input.excludeNodeId);
     attempts = attempts.order("created_at", { ascending: false }).limit(30);
-    const [done, waiting] = await Promise.all([attempts, ready.limit(10)]);
-    const rows = [
-      ...(done.data ?? []).map((row) => ({
-        payload: row.payload as Payload,
-        topicId: typeof (row as { topic_id?: unknown }).topic_id === "string" ? ((row as { topic_id: string }).topic_id) : null,
-      })),
-      ...(waiting.data ?? []).map((row) => ({ payload: row.payload as Payload, topicId: null })),
-    ];
+    const done = await attempts;
+    const rows = (done.data ?? []).map((row) => ({
+      payload: row.payload as Payload,
+      topicId: typeof (row as { topic_id?: unknown }).topic_id === "string" ? ((row as { topic_id: string }).topic_id) : null,
+    }));
     return collectAskedItems(rows, { topic: input.topic ?? null, topicId: input.topicId ?? null });
   } catch {
     return [];
@@ -203,24 +193,15 @@ async function loadPayloads(
   service: SupabaseClient,
   input: { userId: string; prepId: string },
 ): Promise<Payload[]> {
-  const [done, waiting] = await Promise.all([
-    service
-      .from("exam_prep_node_attempts")
-      .select("payload")
-      .eq("user_id", input.userId)
-      .eq("exam_prep_id", input.prepId)
-      .not("payload", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(30),
-    service
-      .from("exam_prep_prefetch")
-      .select("payload")
-      .eq("user_id", input.userId)
-      .eq("exam_prep_id", input.prepId)
-      .eq("status", "ready")
-      .limit(10),
-  ]);
-  return [...(done.data ?? []), ...(waiting.data ?? [])].map((row) => row.payload as Payload);
+  const done = await service
+    .from("exam_prep_node_attempts")
+    .select("payload")
+    .eq("user_id", input.userId)
+    .eq("exam_prep_id", input.prepId)
+    .not("payload", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(30);
+  return (done.data ?? []).map((row) => row.payload as Payload);
 }
 
 /** Üretim düşünce son tekrar bu desteden açılır. */

@@ -6,7 +6,7 @@
  */
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { commitCredits, creditShortfallExtras, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
 import { MOCK_EXAM_BUDGET_MS, MOCK_EXAM_WAVE_CAP } from "@/lib/learning/exam-assembly";
 import { pumpJob, type PureJob } from "@/lib/learning/generation-job";
 import {
@@ -27,6 +27,7 @@ import {
 } from "@/lib/learning/mock-exam/create";
 import type { MockExamBlueprint, MockExamQuestionDraft, MockLengthPreset } from "@/lib/learning/mock-exam";
 import { mockExamSpecKey } from "@/lib/learning/mock-exam/fallback-exam";
+import { loadPreviousMockQuestions } from "@/lib/learning/regeneration-items";
 
 export type DurableMockStart =
   | {
@@ -35,7 +36,7 @@ export type DurableMockStart =
       progress: { ready: number; promised: number };
       planned: number | null;
     }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> };
 
 type MockSpec = {
   prepId: string;
@@ -197,7 +198,12 @@ export async function startDurableMockExam(input: CreateMockExamInput): Promise<
   const charge = await reserveCredits(input.service, input.userId, "PRACTICE_EXAM_GENERATE", chargeKey);
   if (!charge.ok) {
     await patchGenerationJob(input.service, job.id, { state: "failed", lease_until: null });
-    return { ok: false, status: charge.reason === "insufficient_credits" ? 402 : 409, error: refusalCode(charge) };
+    return {
+      ok: false,
+      status: charge.reason === "insufficient_credits" ? 402 : 409,
+      error: refusalCode(charge),
+      credit: creditShortfallExtras(charge),
+    };
   }
   await patchGenerationJob(input.service, job.id, { charge_reservation_id: charge.reservationId });
   return pending({ ...job, charge_reservation_id: charge.reservationId });
@@ -283,8 +289,11 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
       const onAbort = () => abort.abort();
       signal?.addEventListener("abort", onAbort, { once: true });
       let assembled: Awaited<ReturnType<typeof assembleMockExamQuestions>>;
+      // Yeni kâğıt eski kâğıtların kalıbını tekrar etmez (3 Aralık 2026, kural D); okuma düşerse boş, istem değişmez.
+      const previousQuestions = await loadPreviousMockQuestions(service, { userId: claimed.row.user_id, prepId: spec.prepId });
       try {
         assembled = await assembleMockExamQuestions({
+          ...(previousQuestions.length ? { previousQuestions } : {}),
           service,
           userId: claimed.row.user_id,
           isPremium: spec.isPremium,

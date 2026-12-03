@@ -204,8 +204,8 @@ describe("çalışma araçları tepsisi", () => {
     expect(container.querySelectorAll(".cx-tray-plus")).toHaveLength(0);
   });
 
-  it("ücretsiz hesapta Plus'a özel ve ders sayacına düşen araçlar kilit rozetli", () => {
-    // Faz 3B: Plus'a özel beş araç hak kapısıyla (kilit + PLUS, basınca pencere); ders sayacına düşen üçü bugünkü rozetle.
+  it("kredisi yetmeyen hesapta ücretli araçlar kredi kapısında; paket (PLUS) rozeti yok", () => {
+    // Merkezi Kredi (3 Aralık 2026): kilit yalnız kredi yetmezliği (insufficient_credits); Plus'a özel iş yok.
     const free = { isPremium: false, isAdmin: false, showsUpgradeChrome: true, balance: 0, freeAllowanceRemaining: 0, usedPercent: 0, periodKind: "daily", resetsAtLabel: "" } as StudentAccountContext;
     const { container } = render(
       <StudentShellProvider account={free}>
@@ -216,12 +216,11 @@ describe("çalışma araçları tepsisi", () => {
         </EntitlementUiProvider>
       </StudentShellProvider>,
     );
-    expect(container.querySelectorAll(".cx-tray-plus")).toHaveLength(3);
+    expect(container.querySelectorAll(".cx-tray-plus")).toHaveLength(0); // Merkezi Kredi: paket rozeti yok
     const gated = [...container.querySelectorAll(".cx-tray-item[data-gate='locked']")].map((node) => node.querySelector(".cx-tray-label")?.textContent);
     expect(gated).toEqual(["Podcast", "1 Dk Çizimli Video", "Sözlü Sınav", "Yazılı Deneme", "Sınav Sabahı Kağıdı"]);
     for (const item of container.querySelectorAll(".cx-tray-item[data-gate='locked']")) {
-      expect(item.textContent).toContain("PLUS");
-      expect(item.getAttribute("aria-haspopup")).toBe("dialog");
+      expect(item.textContent).not.toContain("PLUS");
     }
   });
 });
@@ -229,7 +228,7 @@ describe("çalışma araçları tepsisi", () => {
 describe("kaynak bekçileri", () => {
   const read = (path: string) => readFileSync(path, "utf8");
 
-  it("ana ekran üst çubuğu: plan rozeti, yıldız ve ayarlar bağlantısı yok; Plus'a geç yalnız ücretsizde", () => {
+  it("ana ekran üst çubuğu: plan rozeti, yıldız ve ayarlar bağlantısı yok; Plus'a geç yerine kredi göstergesi", () => {
     const shell = read("src/components/parity/sor-shell.tsx");
     const start = shell.indexOf('<header className="cx-home-top">');
     const header = shell.slice(start, shell.indexOf("</header>", start));
@@ -237,7 +236,9 @@ describe("kaynak bekçileri", () => {
     expect(header).not.toContain("cp-sor-plan");
     expect(header).not.toContain("/ayarlar");
     expect(header).toContain('tab.id !== "profile"');
-    expect(header).toMatch(/\{showBuy \? \(\s*<Link href="\/pay" className="cx-home-buy"/);
+    // Merkezi Kredi (3 Aralık 2026): "Plus'a geç" hapının yerinde giriş yapmış her kullanıcıya kredi göstergesi.
+    expect(header).toContain("<CreditMeter initial={account?.credits ?? null} />");
+    expect(header).not.toContain('className="cx-home-buy"');
   });
 
   it("/ogretmen yeni üst çubukta, geri sayım şeridi yok", () => {

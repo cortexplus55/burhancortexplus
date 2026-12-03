@@ -4,20 +4,21 @@ import { priceForModel, usageCostUsd, type ModelPrice } from "@/lib/billing/mode
 import { randomUUID } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActionCode } from "@/lib/env";
-import { defaultFreeMeter, type FreeMeter } from "@/lib/billing/free-meters";
-import { CREDIT_PRICE_TABLE, creditRuleSeed } from "@/lib/credits/price-table";
+import type { FreeMeter } from "@/lib/billing/free-meters";
+import { actionCreditCost, featureForAction } from "@/lib/credits/config";
 import { parseDocumentReservationKey } from "@/lib/documents/document-reservation-key";
 import { SPEND_CAP_CODE, spendBreakerBlocks } from "@/lib/billing/spend-breaker";
 import { PHOTO_ABUSE_CODE, photoAbuseBlocked } from "@/lib/billing/photo-abuse-guard";
-import { freeLessonGate, type FreeLessonGate } from "@/lib/billing/free-lesson-gate";
 
 /**
- * Ücretsiz hesabın reddi (24 Ekim 2026): sayaç doldu ya da iş Plus'ta. Sebep yine
- * `insufficient_credits` (istemciler 402'yi ve bu kodu okuyor); ayrıntı `refusal`'da.
- * 5 Kasım 2026: küresel harcama sigortası (`spend_cap`) ve okunamayan fotoğraf döngüsü (`photo_abuse`) da
- * ücretsiz hesabın reddidir; abone ve kurucu bu ikisini görmez.
- * 11 Kasım 2026 akşamı: `free_limit` + `lesson` artık "sayaç doldu" değil, "iş ücretsiz hesapta açılmıyor" demektir
- * (ücretsiz hesap = tek ders; `free-lesson-gate.ts`). Kod aynı (`free_lesson_limit`): kod kapısı ve SQL aynı reddi verir.
+ * Merkezi Kredi Sistemi (3 Aralık 2026, Burhan'ın kararı). Bir işin kredisi `config.ts`'ten (`CREDIT_COSTS`, tek kaynak)
+ * gelir; kesinti SQL'de atomik (`credit_reserve_amount` → `deduct_user_credits`: önce Paket Kredisi, yetmezse Ek Kredi,
+ * aynı anahtar ikinci kez kesmez). Rezervasyon yaşam döngüsü değişmedi: ayır → sahiplen → (başarı) kesinleştir /
+ * (hata) iade; iade kesintinin havuzlarına birebir döner (`refund_user_credits`).
+ *
+ * Paket bazlı kilit ve ücretsiz sayaç YOK (eski `free-meters`, `free-lesson-gate`, `plus_only_action` çağrılmaz):
+ * kredisi yeten herkes her işi yapar. Kalan iki koruma paket kilidi değil, maliyet sigortasıdır: günlük harcama
+ * sigortası (`spend_cap`) ve okunamayan fotoğraf döngüsü (`photo_abuse`).
  */
 export type FreeRefusal =
   | { kind: "free_limit"; meter: FreeMeter }
@@ -25,95 +26,69 @@ export type FreeRefusal =
   | { kind: "spend_cap" }
   | { kind: "photo_abuse" };
 
+/** Yetersiz kredinin ayrıntısı (402 gövdesi ve "Yetersiz Kredi" penceresi). */
+export type CreditShortfall = { required: number; available: number; deficit: number };
+
 export type ReservationResult =
   | { ok: true; reservationId: string; cost: number }
-  | {
+  | ({
       ok: false;
-      reason: "insufficient_credits" | "invalid_action" | "operation_in_progress" | "operation_completed" | "error";
+      reason:
+        | "insufficient_credits"
+        | "invalid_action"
+        | "document_too_large"
+        | "operation_in_progress"
+        | "operation_completed"
+        | "error";
       refusal?: FreeRefusal;
-    };
+    } & Partial<CreditShortfall>);
 
-const METERS: readonly FreeMeter[] = ["lesson", "chat", "photo", "included", "reexplain"];
-
-/** SQL hata metninden ücretsiz reddi okur. */
+/** SQL hata metninden eski ücretsiz reddi okur (geçiş dönemi; merkezi kredide üretilmez). */
 export function parseFreeRefusal(message: string): FreeRefusal | null {
   if (message.includes("plus_required")) return { kind: "plus_required" };
-  const match = message.match(/free_limit:([a-z]+)/);
-  const meter = match?.[1] as FreeMeter | undefined;
-  return meter && METERS.includes(meter) ? { kind: "free_limit", meter } : null;
+  return null;
 }
 
-/** Reddin HTTP karşılığı: hep 402; kod ekranın doğru kapıyı açması için. */
+/** HTTP 402 kodu yetersiz kredide `INSUFFICIENT_CREDITS` (istemcinin "Yetersiz Kredi" penceresi bunu okur). */
+export const INSUFFICIENT_CREDITS_CODE = "INSUFFICIENT_CREDITS";
+
+/** Reddin HTTP karşılığı: hep 402; kod ekranın doğru pencereyi açması için. */
 export function refusalCode(result: { reason: string; refusal?: FreeRefusal }): string {
-  if (result.refusal?.kind === "plus_required") return "premium_required";
-  if (result.refusal?.kind === "free_limit") return `free_${result.refusal.meter}_limit`;
   if (result.refusal?.kind === "spend_cap") return SPEND_CAP_CODE;
   if (result.refusal?.kind === "photo_abuse") return PHOTO_ABUSE_CODE;
+  if (result.reason === "insufficient_credits") return INSUFFICIENT_CREDITS_CODE;
   return result.reason;
+}
+
+/** 402 gövdesine eklenecek ayrıntı: mevcut bakiye, gereken kredi, eksik tutar. */
+export function creditShortfallExtras(result: Partial<CreditShortfall>): Partial<CreditShortfall> {
+  if (typeof result.required !== "number") return {};
+  return { required: result.required, available: result.available ?? 0, deficit: result.deficit ?? 0 };
 }
 
 export function newIdempotencyKey(prefix: string) {
   return `${prefix}_${randomUUID()}`;
 }
 
-/**
- * Kredi kuralı yedeği (29 Ekim 2026). Fiyatın iki kopyası var: kodda `CREDIT_PRICE_TABLE`, canlıda
- * `credit_rules`; ikisini bağlayan tek şey elle uygulanan göç. Yeni bir eylem kodunun göçü atlanınca SQL
- * `invalid_action` fırlatıyor ve iş 409 ile düşüyordu — oysa hata hiçbir yazımdan önce atılır, eksik satırı
- * koddaki bedelle ekleyip bir kez yeniden denemek güvenli.
- *
- * Kural: göç DEĞİŞİKLİĞİN kaynağı kalır. Kod yalnız EKSİK satırı ekler (`ignoreDuplicates` = INSERT … ON
- * CONFLICT DO NOTHING); var olan satır — yöneticinin /admin/kredi-kurallari'nda değiştirdiği bedel ya da
- * bilerek kapatılmış kural — asla güncellenmez. Eklenen satır `CODE_SEEDED_RULE_NOTE` ile işaretli;
- * `/admin/sistem` onu "göç yazılmalı" uyarısıyla gösterir. Örnek başına kod başına bir kez uyarı yazılır.
- */
-const seededRuleCodes = new Set<string>();
+/** Test uyumluluğu (eski kural yedeği kalktı; kod `credit_rules` okumuyor). */
+export function resetCreditRuleSeedForTests() {}
 
-/** Test: "kod başına bir kez uyarı" sayacını sıfırlar. */
-export function resetCreditRuleSeedForTests() {
-  seededRuleCodes.clear();
-}
-
-/** Eksik kuralı fiyat tablosundan ekler. `true` = yeniden denemeye değer (ekleme hatasız bitti). */
-async function seedMissingCreditRule(service: SupabaseClient, actionCode: ActionCode): Promise<boolean> {
-  if (!(actionCode in CREDIT_PRICE_TABLE)) return false;
-  const seed = creditRuleSeed(actionCode);
-  const { error } = await service
-    .from("credit_rules")
-    .upsert(seed, { onConflict: "action_code", ignoreDuplicates: true });
-  if (error) {
-    console.warn("credit_rule_seed_failed", { actionCode, code: error.code, message: error.message });
-    return false;
-  }
-  if (!seededRuleCodes.has(actionCode)) {
-    seededRuleCodes.add(actionCode);
-    console.warn("credit_rule_seeded_from_code", { actionCode, credits: seed.credit_cost });
-  }
-  return true;
-}
-
-async function readActionCost(service: SupabaseClient, actionCode: ActionCode) {
-  return service
-    .from("credit_rules")
-    .select("credit_cost")
-    .eq("action_code", actionCode)
-    .eq("active", true)
-    .maybeSingle();
-}
-
+/** Bir işin kredisi tek kaynaktan (`config.ts`). Belge kodunda kademe için sayfa sayısı verilir. */
 export async function getActionCost(
-  service: SupabaseClient,
+  _service: SupabaseClient,
   actionCode: ActionCode,
+  quantity = 1,
 ): Promise<number | null> {
-  const first = await readActionCost(service, actionCode);
-  if (first.data?.credit_cost != null) return first.data.credit_cost;
-  // Okuma düştüyse yazmayız: satır yok mu, bağlantı mı yok bilinmiyor.
-  if (first.error) return null;
-  // Satır yok: aynı yedek — eksikse fiyat tablosundan ekle, bir kez daha oku. Kapalı satır eklenmez,
-  // okuma yine boş döner (çağıranlar kendi varsayılanına düşer).
-  if (!(await seedMissingCreditRule(service, actionCode))) return null;
-  const second = await readActionCost(service, actionCode);
-  return second.data?.credit_cost ?? null;
+  return actionCreditCost(actionCode, quantity);
+}
+
+/** SQL `insufficient_credits:<gereken>:<mevcut>` hatasını okur. */
+export function parseInsufficient(message: string): CreditShortfall | null {
+  const match = String(message ?? "").match(/insufficient_credits:(\d+):(\d+)/);
+  if (!match) return null;
+  const required = Number(match[1]);
+  const available = Number(match[2]);
+  return { required, available, deficit: Math.max(0, required - available) };
 }
 
 export async function reserveCredits(
@@ -122,95 +97,45 @@ export async function reserveCredits(
   actionCode: ActionCode,
   idempotencyKey: string,
   /**
-   * Kaç birim iş yapılacağı. Varsayılan 1 — on bir eylemin onu sabit fiyatlı
-   * ve parametreyi hiç göndermiyor.
-   *
-   * Seslendirme için var: önbellek paylaşımlı olduğu için aynı istekte kimi
-   * cümle bedava gelir, kimi yeniden üretilir. Düz ücret ikisini de yanlış
-   * fiyatlar — bedava geleni faturalandırır, uzun üretimi zarara yazar.
+   * Soru çözümünde soru sayısı, belge kodunda sayfa sayısı (kademe). Öteki işlerde yok sayılır: tarife iş başınadır.
    */
   quantity = 1,
-  /**
-   * Ücretsiz hesabın sayacı (24 Ekim 2026). Verilmezse işin varsayılanı (`defaultFreeMeter`):
-   * ders/test/kart → ders, sohbet → mesaj, fotoğraf → fotoğraf. Yolda derse dahil işler "included",
-   * sayaçsız iş (belge) `null`. Abone ve yönetici için yok sayılır.
-   */
-  options: { freeMeter?: FreeMeter | null } = {},
+  options: {
+    /** @deprecated Merkezi kredide ücretsiz sayaç yok; verilse de yok sayılır. */
+    freeMeter?: FreeMeter | null;
+    /** Tutarı çağıran hesapladıysa (ör. belge kademesi). Verilmezse `actionCreditCost`. */
+    amount?: number;
+    metadata?: Record<string, unknown>;
+  } = {},
 ): Promise<ReservationResult> {
-  // Miktar burada bir kez normalleşiyor ve RPC'ye de bu hâli gidiyor.
-  // Ham değeri göndermek, sunucunun kırptığı bir sayıyla burada hesaplanan
-  // tutarın ayrışması demekti: kullanıcıya bir rakam gösterip cüzdanından
-  // başka bir rakam düşerdi. Sunucu tarafındaki kırpma yine duruyor —
-  // `credit_reserve` tek başına da doğru davranmalı.
-  const units = Math.min(Math.max(Math.trunc(quantity) || 1, 1), 1000);
+  const amount = options.amount ?? actionCreditCost(actionCode, quantity);
+  if (amount === null) return { ok: false, reason: "document_too_large" };
 
-  const meter = options.freeMeter === undefined ? defaultFreeMeter(actionCode) : options.freeMeter;
-  // Ücretsiz hesap = tek ders (11 Kasım 2026 akşamı): ders sayacına düşecek iş ücretsiz hesapta açılmaz. Karar RPC'den
-  // ÖNCE ve kodda (`free-lesson-gate.ts`); SQL'deki sıfır sınır ikinci hat. Cüzdan bakiyesi (davet hediyesi) işi
-  // karşılıyorsa ayırma sayaçsız yapılır (`p_meter` boş → `credit_reserve`, bakiyeden): göç uygulanmadan önce de
-  // eski haftalık sayaç artmaz. Aynı anahtarla süren ya da bitmiş ayırma varsa karar SQL'e bırakılır (yineleme).
-  let rpcMeter = meter;
-  let lessonGate: FreeLessonGate | null = null;
-  if (meter === "lesson") {
-    lessonGate = await freeLessonGate(service, userId, actionCode, { quantity: units });
-    if (lessonGate === "plus" && !(await liveReservationExists(service, userId, idempotencyKey))) {
-      return { ok: false, reason: "insufficient_credits", refusal: { kind: "free_limit", meter: "lesson" } };
-    }
-    if (lessonGate !== "open") rpcMeter = null;
-  }
-  // Lansman zırhı (5 Kasım 2026): günlük harcama sigortası atmışsa ücretsiz hesabın maliyetli işi burada durur
-  // (derse dahil `included` yardım hariç); abone ve kurucu geçer. Okunamayan fotoğraf döngüsü yalnız fotoğraf işinde.
-  if (await spendBreakerBlocks(service, userId, { meter })) {
+  // Maliyet sigortaları (paket kilidi değil): günlük harcama sigortası ve okunamayan fotoğraf döngüsü.
+  if (amount > 0 && (await spendBreakerBlocks(service, userId, { meter: null }))) {
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "spend_cap" } };
   }
   if (actionCode === "IMAGE_SOLUTION" && (await photoAbuseBlocked(service, userId))) {
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "photo_abuse" } };
   }
-  // Sıra her çağrıda aynı: sayaçlı ayırma → (fonksiyon yoksa) eski `credit_reserve`.
-  const callReserve = async () => {
-    let { data, error } = await service.rpc("credit_reserve_metered", {
-      p_user_id: userId,
-      p_action_code: actionCode,
-      p_idempotency_key: idempotencyKey,
-      p_quantity: units,
-      p_meter: rpcMeter,
-    });
-    // Yayın sırası: kod göçten önce çıkarsa (fonksiyon yok) eski yola düşer. Sessiz kalmasın: ücretsiz hesabın
-    // sayacı bu yolda çalışmıyor, düşen ayırma düz `insufficient_credits` döner (inceleme, 24 Ekim 2026).
-    if (error && (error.code === "PGRST202" || /Could not find the function public.credit_reserve_metered/.test(error.message ?? ""))) {
-      console.warn("credit_reserve_metered_missing", { actionCode, meter });
-      ({ data, error } = await service.rpc("credit_reserve", {
-        p_user_id: userId,
-        p_action_code: actionCode,
-        p_idempotency_key: idempotencyKey,
-        p_quantity: units,
-      }));
-    }
-    return { data, error };
-  };
 
-  let { data, error } = await callReserve();
-  // Kredi kuralı yedeği: satır yoksa fiyat tablosundan ekle ve TAM BİR KEZ yeniden dene. `invalid_action`
-  // hiçbir yazımdan önce atılır (kilit yok, cüzdana dokunulmamış); ikinci cevap da hataysa bugünkü eşleme.
-  if (error && (error.message ?? "").includes("invalid_action") && (await seedMissingCreditRule(service, actionCode))) {
-    ({ data, error } = await callReserve());
-  }
+  const { data, error } = await service.rpc("credit_reserve_amount", {
+    p_user_id: userId,
+    p_action_code: actionCode,
+    p_amount: Math.max(0, Math.trunc(amount)),
+    p_idempotency_key: idempotencyKey,
+    p_metadata: { ...(options.metadata ?? {}), feature: featureForAction(actionCode), quantity },
+  });
 
   if (error) {
-    const refusal = parseFreeRefusal(error.message ?? "");
-    if (refusal) return { ok: false, reason: "insufficient_credits", refusal };
-    if (error.message.includes("insufficient")) {
-      // Ücretsiz hesabın ders sayacındaki işi bakiyeden ödenemedi: "hakkın doldu" değil, iş Plus'ta.
-      if (lessonGate && lessonGate !== "open") {
-        return { ok: false, reason: "insufficient_credits", refusal: { kind: "free_limit", meter: "lesson" } };
-      }
-      return { ok: false, reason: "insufficient_credits" };
-    }
-    if (error.message.includes("invalid_action")) {
-      return { ok: false, reason: "invalid_action" };
-    }
-    // 19 Kasım 2026 (Faz 2 denetimi): yük altında düşen ayırma sessiz "error" dönüyordu; sebep kayda geçer.
-    console.error("credit_reserve_failed", { actionCode, code: error.code ?? null, message: String(error.message ?? "").slice(0, 160) });
+    const shortfall = parseInsufficient(error.message ?? "");
+    if (shortfall) return { ok: false, reason: "insufficient_credits", ...shortfall };
+    if ((error.message ?? "").includes("operation_action_mismatch")) return { ok: false, reason: "invalid_action" };
+    console.error("credit_reserve_failed", {
+      actionCode,
+      code: error.code ?? null,
+      message: String(error.message ?? "").slice(0, 160),
+    });
     return { ok: false, reason: "error" };
   }
 
@@ -225,32 +150,209 @@ export async function reserveCredits(
   if (claimError) {
     // Ayırma açıldı ama sahiplenme düştü: ayırma "bekliyor"da kalır. İade burada yapılmaz (aynı anahtarı başka bir
     // istek sahiplenmiş olabilir); kimlik kayda geçer ki takılı ayırma temizliği ya da elle iade bulunabilsin.
-    console.error("credit_claim_failed", { actionCode, reservationId: data, code: claimError.code ?? null, message: String(claimError.message ?? "").slice(0, 160) });
+    console.error("credit_claim_failed", {
+      actionCode,
+      reservationId: data,
+      code: claimError.code ?? null,
+      message: String(claimError.message ?? "").slice(0, 160),
+    });
     return { ok: false, reason: "error" };
   }
-  // Faz 2: kredi/sayaç düştü; gösterim önbelleği (oturum bağlamı) anında temizlenir. Karar SQL'de verildi.
+  // Kredi düştü: gösterim önbelleği (oturum bağlamı) anında temizlenir. Karar SQL'de verildi.
   await invalidateSessionUserContext(userId);
-  if (claim?.state !== "claimed") return {
-    ok: false,
-    reason: claim?.state === "busy" ? "operation_in_progress" : claim?.state === "committed" ? "operation_completed" : "error",
-  };
+  if (claim?.state !== "claimed")
+    return {
+      ok: false,
+      reason:
+        claim?.state === "busy" ? "operation_in_progress" : claim?.state === "committed" ? "operation_completed" : "error",
+    };
   return { ok: true, reservationId: data, cost: claim.amount as number };
 }
 
-/** Bu anahtarla iade edilmemiş bir ayırma var mı (aynı isteğin yinelenmesi); okunamazsa yok sayılır. */
-async function liveReservationExists(service: SupabaseClient, userId: string, idempotencyKey: string): Promise<boolean> {
-  try {
-    const { data, error } = await service
-      .from("credit_reservations")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("idempotency_key", idempotencyKey)
-      .neq("status", "refunded")
-      .limit(1);
-    return !error && (data ?? []).length > 0;
-  } catch {
-    return false;
+export type CreditChargeOutcome<T> =
+  | { ok: true; value: T; charged: number; reused: boolean; reservationId: string | null }
+  | ({ ok: false; status: 402; code: string } & Partial<CreditShortfall>)
+  | { ok: false; status: 409; code: "operation_in_progress" | "operation_completed" }
+  | { ok: false; status: 422; code: "document_too_large" }
+  | { ok: false; status: 500; code: "credit_error" | "invalid_action" };
+
+/**
+ * Tek kalıp: içerik zaten varsa 0 Kredi (`alreadyExistsCheck`), yoksa atomik kesinti → üretim → kesinleşme; üretim
+ * hata fırlatırsa kesinti aynı havuzlara iade edilir ve hata yeniden fırlatılır. Yetersiz krediyle 402
+ * `INSUFFICIENT_CREDITS` (bakiye değişmez, eksiye düşmez).
+ */
+export async function withCreditCharge<T>(params: {
+  service: SupabaseClient;
+  userId: string;
+  actionCode: ActionCode;
+  idempotencyKey: string;
+  /** Tutar (verilmezse `actionCreditCost(actionCode, quantity)`). */
+  amount?: number;
+  quantity?: number;
+  metadata?: Record<string, unknown>;
+  /** Önceden üretilmiş içerik varsa onu döndürür: kesinti yapılmaz (`Açıldı · 0 Kredi`). */
+  alreadyExistsCheck?: () => Promise<T | null | undefined>;
+  execute: (charge: { reservationId: string; cost: number }) => Promise<T>;
+}): Promise<CreditChargeOutcome<T>> {
+  if (params.alreadyExistsCheck) {
+    const existing = await params.alreadyExistsCheck();
+    if (existing !== null && existing !== undefined) {
+      return { ok: true, value: existing, charged: 0, reused: true, reservationId: null };
+    }
   }
+  const reservation = await reserveCredits(
+    params.service,
+    params.userId,
+    params.actionCode,
+    params.idempotencyKey,
+    params.quantity ?? 1,
+    { amount: params.amount, metadata: params.metadata },
+  );
+  if (!reservation.ok) {
+    if (reservation.reason === "insufficient_credits") {
+      return { ok: false, status: 402, code: refusalCode(reservation), ...creditShortfallExtras(reservation) };
+    }
+    if (reservation.reason === "operation_in_progress" || reservation.reason === "operation_completed") {
+      return { ok: false, status: 409, code: reservation.reason };
+    }
+    if (reservation.reason === "document_too_large") return { ok: false, status: 422, code: "document_too_large" };
+    return { ok: false, status: 500, code: reservation.reason === "invalid_action" ? "invalid_action" : "credit_error" };
+  }
+  let value: T;
+  try {
+    value = await params.execute({ reservationId: reservation.reservationId, cost: reservation.cost });
+  } catch (error) {
+    try {
+      await refundCredits(params.service, reservation.reservationId);
+      await invalidateSessionUserContext(params.userId);
+    } catch {
+      // İade düşerse takılı ayırma temizliği (`refundStalePendingReservations`) sonradan iade eder.
+    }
+    throw error;
+  }
+  await commitCredits(params.service, reservation.reservationId);
+  return { ok: true, value, charged: reservation.cost, reused: false, reservationId: reservation.reservationId };
+}
+
+export type DeductResult =
+  | {
+      ok: true;
+      alreadyProcessed: boolean;
+      charged: number;
+      exempt: boolean;
+      fromPeriod: number;
+      fromBonus: number;
+      balance: number;
+    }
+  | ({ ok: false; error: "INSUFFICIENT_CREDITS" | "error" } & Partial<CreditShortfall>);
+
+/** Doğrudan kesinti (rezervasyonsuz; ör. Canlı Sesli Öğretmen dakikası `live_voice:<oturum>:min:<n>`). */
+export async function deductCredits(
+  service: SupabaseClient,
+  input: { userId: string; amount: number; featureKey: string; idempotencyKey: string; metadata?: Record<string, unknown> },
+): Promise<DeductResult> {
+  const { data, error } = await service.rpc("deduct_user_credits", {
+    p_user_id: input.userId,
+    p_amount: Math.max(0, Math.trunc(input.amount)),
+    p_feature_key: input.featureKey,
+    p_idempotency_key: input.idempotencyKey,
+    p_metadata: input.metadata ?? {},
+  });
+  if (error || !data || typeof data !== "object") {
+    console.error("credit_deduct_failed", { featureKey: input.featureKey, code: error?.code ?? null });
+    return { ok: false, error: "error" };
+  }
+  const row = data as Record<string, unknown>;
+  if (row.ok !== true) {
+    return {
+      ok: false,
+      error: "INSUFFICIENT_CREDITS",
+      required: Number(row.required ?? input.amount),
+      available: Number(row.available ?? 0),
+      deficit: Number(row.deficit ?? 0),
+    };
+  }
+  await invalidateSessionUserContext(input.userId);
+  return {
+    ok: true,
+    alreadyProcessed: row.already_processed === true,
+    charged: Number(row.charged ?? 0),
+    exempt: row.exempt === true,
+    fromPeriod: Number(row.deducted_from_period ?? 0),
+    fromBonus: Number(row.deducted_from_bonus ?? 0),
+    balance: Number(row.balance ?? 0),
+  };
+}
+
+/** Doğrudan kesintinin iadesi: aynı havuzlara, `refund:<anahtar>` ile tek kez. */
+export async function refundCreditsByKey(
+  service: SupabaseClient,
+  input: { userId: string; originalIdempotencyKey: string; reason: string },
+): Promise<{ ok: boolean; refunded: number }> {
+  const { data, error } = await service.rpc("refund_user_credits", {
+    p_user_id: input.userId,
+    p_original_idempotency_key: input.originalIdempotencyKey,
+    p_reason: input.reason,
+  });
+  if (error || !data || typeof data !== "object") {
+    console.error("credit_refund_by_key_failed", { code: error?.code ?? null });
+    return { ok: false, refunded: 0 };
+  }
+  await invalidateSessionUserContext(input.userId);
+  const row = data as Record<string, unknown>;
+  return { ok: row.ok === true, refunded: Number(row.refunded ?? 0) };
+}
+
+/**
+ * Hoş geldin hediyesi (25 Ek Kredi): yalnız doğrulanmış hesaba (Google ya da onaylı e-posta), hesap başına bir kez.
+ * Doğrulama SQL'de de sınanır; çağrı asla atmaz.
+ */
+export async function grantWelcomeCredits(
+  service: SupabaseClient,
+  userId: string,
+): Promise<{ granted: number; verified: boolean }> {
+  try {
+    const { data, error } = await service.rpc("grant_welcome_credits", { p_user_id: userId });
+    if (error || !data || typeof data !== "object") return { granted: 0, verified: false };
+    const row = data as Record<string, unknown>;
+    const granted = Number(row.granted ?? 0);
+    if (granted > 0) await invalidateSessionUserContext(userId);
+    return { granted, verified: row.error !== "NOT_VERIFIED" };
+  } catch {
+    return { granted: 0, verified: false };
+  }
+}
+
+export type CreditWallet = {
+  periodCredits: number;
+  periodCreditsTotal: number;
+  periodExpiresAt: string | null;
+  bonusTopupCredits: number;
+  totalCredits: number;
+  welcomeGranted: boolean;
+};
+
+/** Cüzdanın iki havuzu (süresi geçmiş paket kredisi 0 gösterilir; SQL ilk kesintide 0'lar). */
+export async function readCreditWallet(service: SupabaseClient, userId: string): Promise<CreditWallet | null> {
+  const { data, error } = await service
+    .from("credit_wallets")
+    .select("period_credits, period_credits_total, period_expires_at, bonus_topup_credits, welcome_credits_granted_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) return null;
+  const row = (data ?? {}) as Record<string, unknown>;
+  const expiresAt = typeof row.period_expires_at === "string" ? row.period_expires_at : null;
+  const expired = expiresAt !== null && Date.parse(expiresAt) <= Date.now();
+  const period = expired ? 0 : Math.max(0, Number(row.period_credits ?? 0));
+  const bonus = Math.max(0, Number(row.bonus_topup_credits ?? 0));
+  return {
+    periodCredits: period,
+    periodCreditsTotal: Math.max(0, Number(row.period_credits_total ?? 0)),
+    periodExpiresAt: expired ? null : expiresAt,
+    bonusTopupCredits: bonus,
+    totalCredits: period + bonus,
+    welcomeGranted: Boolean(row.welcome_credits_granted_at),
+  };
 }
 
 export async function commitCredits(
@@ -372,7 +474,7 @@ export function resetStaleCleanupCooldownForTests() {
 }
 
 /**
- * Abandoned DOCUMENT_PAGE_PROCESS reservations: document failed or stuck
+ * Abandoned document reservations (`DOCUMENT_UPLOAD`; göçten önce açılmış `DOCUMENT_PAGE_PROCESS` da): document failed or stuck
  * with no progress for >24h → refund. Completed documents with a leftover
  * pending reservation → commit (charge was earned).
  */
@@ -387,7 +489,7 @@ export async function refundAbandonedDocumentReservations(
       .from("credit_reservations")
       .select("id, user_id, idempotency_key, created_at")
       .eq("status", "pending")
-      .eq("action_code", "DOCUMENT_PAGE_PROCESS")
+      .in("action_code", ["DOCUMENT_UPLOAD", "DOCUMENT_PAGE_PROCESS"])
       .lt("created_at", cutoff)
       .order("created_at", { ascending: true })
       .limit(options.limit ?? 40);
@@ -395,7 +497,7 @@ export async function refundAbandonedDocumentReservations(
 
     let settled = 0;
     for (const row of data) {
-      // Kaldığı yerden süren okumanın anahtarı `_p<sayfa>` ekiyle biter (31 Ekim 2026, pencereli işleme).
+      // Anahtar `doc:<belge>` (Merkezi Kredi); eski anahtar `document_process_<belge>[_p<sayfa>]`.
       const documentId = parseDocumentReservationKey(String(row.idempotency_key ?? ""))?.documentId ?? null;
       if (!documentId) continue;
 
@@ -455,6 +557,8 @@ export type UsageCode =
   | "ADAPTIVE_ANSWER_EVAL"
   /** Yeni sohbetin başlığı (0 kredi; küçük model, sohbet başına bir kez). */
   | "CHAT_TITLE"
+  /** Fotoğraftaki soruların sayımı (0 kredi; çözücüden önce, çok sorulu sayfada onay için; 3 Aralık 2026). */
+  | "SOLVE_DETECT"
   /** Öğretmen notları (Faz 11; 0 kredi; oturum bitince ya da her 8. öğretmen mesajında tek küçük çağrı). */
   | "TUTOR_MEMORY_NOTE"
   /** Uzun belgenin alt başlıklarını ana konulara toplama (0 kredi, belge başına bir kez). */

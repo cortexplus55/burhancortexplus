@@ -122,23 +122,31 @@ describe("paket fiyatlandırması", () => {
   Kaldırılırsa ücretsiz kullanıcı herkese açık /fiyatlandirma sayfasında
   paketleri görmeye başlar ve kimse fark etmez.
 */
-describe("kredi paketleri vitrin kapısı", () => {
+/*
+  Merkezi Kredi (3 Aralık 2026, ürün sahibinin kararı): 18 Eylül'ün "paketler yalnız aboneye" kapısı bilerek kalktı.
+  Paket kilidi yok; bakiyesi yetmeyen herkes süresiz Ek Kredi (200 / 600) alabilir ve "Yetersiz Kredi" penceresi tek
+  tıkla buraya getirir. Eski tuzağın (adında "plus" geçen tek seferlik paket aboneliği açar) bekçisi ödeme ucunda:
+  yalnız tek kaynaktaki Ek Kredi satırları ve premium olmayan tek seferlik plan satılır.
+*/
+describe("Ek Kredi vitrini (Merkezi Kredi)", () => {
   const CARDS = "src/components/parity/subscription-cards.tsx";
   const tsx = readFileSync(CARDS, "utf8");
 
-  it("paket bölümü abonelik koşuluna bağlı", () => {
-    expect(tsx).toMatch(/const showCreditPacks\s*=\s*rest\.length > 0 && plusOwned/);
+  it("Ek Kredi kartları herkese görünür ve tek kaynaktan (TOPUP_PACKS)", () => {
+    expect(tsx).toContain('<section id="ek-kredi"');
+    expect(tsx).toContain("TOPUP_PACKS.map(");
+    expect(tsx).not.toMatch(/showCreditPacks|plusOwned/);
   });
 
-  it("paket bölümü doğrudan rest.length ile çizilmiyor", () => {
-    // Eski hâl: `{rest.length > 0 ? (` — katman kapısı yoktu.
-    expect(tsx).not.toMatch(/\{\s*rest\.length > 0 \?\s*\(/);
-    expect(tsx).toMatch(/\{showCreditPacks \? \(/);
-  });
-
-  it("plusOwned yalnızca ücretli kademede dolu", () => {
-    expect(tsx).toMatch(
-      /const plusOwned\s*=\s*currentBadge === "Plus" \|\| currentBadge === "Sigma"/,
-    );
+  it("ödeme ucu yalnız tek kaynaktaki, premium olmayan Ek Kredi'yi satar", async () => {
+    const { purchasableKind } = await import("@/lib/payments/purchasable");
+    expect(purchasableKind({ slug: "ek-kredi-200", billing_period: "one_time", is_premium: false })).toBe("topup");
+    expect(purchasableKind({ slug: "ek-kredi-600", billing_period: "one_time", is_premium: false })).toBe("topup");
+    // Eski paketler ve premium işaretli tek seferlik satır satılmaz.
+    expect(purchasableKind({ slug: "ek-kredi-150", billing_period: "one_time", is_premium: false })).toBeNull();
+    expect(purchasableKind({ slug: "ek-kredi-200", billing_period: "one_time", is_premium: true })).toBeNull();
+    expect(purchasableKind({ slug: "plus-kredi-paketi", billing_period: "one_time", is_premium: false })).toBeNull();
+    const route = readFileSync("src/app/api/payments/paytr/create-token/route.ts", "utf8");
+    expect(route).toContain("purchasableKind(");
   });
 });

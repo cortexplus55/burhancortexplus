@@ -1,10 +1,11 @@
 /**
  * Kazanım dersi açılışı (Paket 3b, 3 Kasım 2026). Konu tek bir resmî kazanıma denk geliyorsa:
- *  - havuzda doğrulanmış kazanım dersi varsa model çağrısı yok, 0 kredi (lesson_timings path 'pool', meta.route 'outcome');
+ *  - havuzda doğrulanmış kazanım dersi varsa model çağrısı yok (lesson_timings path 'pool', meta.route 'outcome');
  *  - yoksa ortak havuz tavanı ve kazanım kilidiyle stream-first üretim: ilk bölüm yanıtla döner, kalanı `after` içinde
  *    yazılır ve kapıdan geçerse havuza kalıcı yazılır (path 'stream_first', meta.route 'outcome').
  * Tavan doluysa, kilit başkasındaysa, model yoksa ya da migration uygulanmadıysa null: bugünkü akış aynen çalışır.
- * Ücretsiz hesapta konu kilidi bundan önce (`freeTopicGate`) uygulanır; bu yol kilidi aşmaz.
+ * Merkezi Kredi (3 Aralık 2026): iki yolda da hazır müfredat dersi tarifesi (`POOL_LESSON_VIEW`, 5 Kredi); kayıt
+ * açılmadan önce ayrılır (`chargeNodeOpen`), yetmezse 402 `INSUFFICIENT_CREDITS`.
  */
 import "server-only";
 import { after, NextResponse } from "next/server";
@@ -23,6 +24,7 @@ import { buildingPayload } from "@/lib/learning/lesson-build";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { attemptStartResponse, upsertGenerationJob } from "@/lib/learning/attempt-lifecycle-persist";
 import { awaitLoggedWrite, countTotal, onNodeFailure, readWalletBalance } from "@/lib/learning/node/shared";
+import { chargeNodeOpen } from "@/lib/learning/node/open-charge";
 import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import { saveTopicLesson } from "@/lib/learning/node/lesson-store";
 import type { NodeContext } from "./context";
@@ -65,8 +67,8 @@ function lessonPayload(
 }
 
 export async function serveOutcomeLesson(context: NodeContext, state: State): Promise<NextResponse | null> {
-  const { userId, service, requestStarted, prefetch, teachingV2, prep, kind } = context;
-  if (kind !== "lesson" || !teachingV2 || state.voiceSession || prefetch) return null;
+  const { userId, service, requestStarted, teachingV2, prep, kind } = context;
+  if (kind !== "lesson" || !teachingV2 || state.voiceSession) return null;
   const target = singleOutcome(prep.learning_preferences, state.topicLabel);
   if (!target) return null;
   const checksRead = readPoolLessonChecks(service, { units: [target.unit], codes: new Set([target.code]) }, userId).catch(
@@ -74,8 +76,8 @@ export async function serveOutcomeLesson(context: NodeContext, state: State): Pr
   );
   const stored = await readOutcomeLesson(service, target.unit, target.outcomeId).catch(() => null);
   if (stored) {
-    const response = await openAttempt(context, state, lessonPayload(stored, state.title, target, await checksRead));
-    if (response) {
+    const response = await openAttempt(context, state, lessonPayload(stored, state.title, target, await checksRead), () => undefined);
+    if (response && response.ok) {
       const ms = Date.now() - requestStarted;
       after(() => recordLessonTiming(service, { userId, kind, path: "pool", openMs: ms, meta: { route: "outcome", outcomeId: target.outcomeId, unitId: target.unit.unitId } }));
     }
@@ -108,7 +110,16 @@ export async function serveOutcomeLesson(context: NodeContext, state: State): Pr
   const firstScreenMs = Date.now() - requestStarted;
   const plan = first.plan.slice(1);
   const building = buildingPayload({ ...lessonPayload(firstLessonBody(first), state.title, target), upcoming: plan, plannedScreens: first.plan.length });
-  const response = await openAttempt(context, state, building, async (attemptId, generationId) => {
+  // Kredi yetmezse kayıt açılmaz; üretim sürer ve havuza yazılır (kilit bırakılır), öğrenci 402 görür.
+  const settleInBackground = () =>
+    after(async () => {
+      const result = await run;
+      if (result?.ok) await verifyOutcomeLesson(service, claim.id, result.lesson, result.qa, models.generate).catch(
+        onNodeFailure("node_outcome_verify_failed", { claimId: claim.id }, false),
+      );
+      else await retireOutcomeLesson(service, claim.id, result?.qa ?? { issues: ["kayıt açılamadı"] }).catch(onNodeFailure("node_outcome_retire_failed", { claimId: claim.id }));
+    });
+  const response = await openAttempt(context, state, building, settleInBackground, async (attemptId, generationId) => {
     const result = await run;
     if (result?.ok) {
       await verifyOutcomeLesson(service, claim.id, result.lesson, result.qa, models.generate).catch(
@@ -123,30 +134,34 @@ export async function serveOutcomeLesson(context: NodeContext, state: State): Pr
     await service.from("exam_prep_node_attempts").update({ payload: final, total: countTotal(kind, final) }).eq("id", attemptId).eq("generation_id", generationId);
   });
   if (!response) {
-    after(async () => {
-      const result = await run;
-      if (result?.ok) await verifyOutcomeLesson(service, claim.id, result.lesson, result.qa, models.generate).catch(
-        onNodeFailure("node_outcome_verify_failed", { claimId: claim.id }, false),
-      );
-      else await retireOutcomeLesson(service, claim.id, result?.qa ?? { issues: ["kayıt açılamadı"] }).catch(onNodeFailure("node_outcome_retire_failed", { claimId: claim.id }));
-    });
+    settleInBackground();
     return null;
   }
+  if (!response.ok) return response;
   const ms = Date.now() - requestStarted;
   after(() => recordLessonTiming(service, { userId, kind, path: "stream_first", openMs: ms, firstScreenMs, meta: { route: "outcome", outcomeId: target.outcomeId, unitId: target.unit.unitId } }));
   return response;
 }
 
-/** Deneme kaydı açar (havuz açılışıyla aynı alanlar); `finish` verilirse yanıttan sonra `after` içinde çalışır. */
+/**
+ * Deneme kaydı açar (havuz açılışıyla aynı alanlar); `finish` verilirse yanıttan sonra `after` içinde çalışır. Kredi
+ * kayıttan önce ayrılır; yetmezse `onRefused` çağrılır ve 402 yanıtı döner.
+ */
 async function openAttempt(
   context: NodeContext,
   state: State,
   payload: Record<string, unknown>,
+  onRefused: () => void,
   finish?: (attemptId: string, generationId: string) => Promise<void>,
 ): Promise<NextResponse | null> {
   const { userId, service, prepId, nodeId, lessonFormat, prep, node, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
   const { topic, topicLabel, title, clientRequestId } = state;
   const requestId = clientRequestId ?? crypto.randomUUID();
+  const charge = await chargeNodeOpen(service, { userId, nodeId, requestId, actionCode: "POOL_LESSON_VIEW", site: "outcome" });
+  if (!charge.ok) {
+    onRefused();
+    return charge.response;
+  }
   const { data: row, error } = await service
     .from("exam_prep_node_attempts")
     .insert({
@@ -170,11 +185,15 @@ async function openAttempt(
       "id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at",
     )
     .single();
-  if (error || !row) return null;
+  if (error || !row) {
+    await charge.settle(false);
+    return null;
+  }
+  await charge.settle(true);
   await Promise.all([
     upsertGenerationJob(service, { userId, prepId, nodeId, attemptId: row.id as string, clientRequestId: requestId, generationId: row.generation_id as string, status: "ready" }),
     !finish && topic?.id ? saveTopicLesson(service, { prepId, topicId: topic.id, payload }).catch(onNodeFailure("node_topic_lesson_save_failed", { prepId, topicId: topic.id })) : null,
-    node.status !== "done"
+    node.status !== "done" && node.status !== "skipped"
       ? awaitLoggedWrite("node_status_ready_failed", { nodeId }, service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId))
       : null,
   ]);

@@ -42,6 +42,7 @@ import { ClonePrepButton, PREP_CLONE_URL } from "@/components/parity/clone-prep-
 import { ClassShareButton, CLASS_SHARE_URL } from "@/components/parity/class-share-button";
 import { SharedPrepCard } from "@/components/parity/shared-prep-card";
 import { CLASS_SHARE_LABEL, CLONE_BUTTON_LABEL } from "@/lib/learning/class-share";
+import { REWARD_CREDITS, WELCOME_CTA } from "@/lib/credits/config";
 import { publicUnderProtected } from "@/lib/supabase/middleware";
 
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
@@ -152,7 +153,7 @@ describe("/davet/<kod> sayfası", () => {
     for (const raw of ["ORNEK", "ornek", "ÖRNEK"]) {
       const view = await inactiveCard(raw);
       expect(view.getByRole("heading", { level: 1 }).textContent).toBe("Bu bir örnek bağlantı");
-      expect(view.getByRole("link", { name: "Ücretsiz başla" }).getAttribute("href")).toBe("/kayit");
+      expect(view.getByRole("link", { name: WELCOME_CTA }).getAttribute("href")).toBe("/kayit");
     }
   });
 
@@ -161,7 +162,7 @@ describe("/davet/<kod> sayfası", () => {
     for (const raw of ["mnpqrstuvw", "../etc", "kisa"]) {
       const view = await inactiveCard(raw);
       expect(view.getByRole("heading", { level: 1 }).textContent).toBe("Bu bağlantı artık etkin değil");
-      expect(view.getByRole("link", { name: "Ücretsiz başla" }).getAttribute("href")).toBe("/kayit");
+      expect(view.getByRole("link", { name: WELCOME_CTA }).getAttribute("href")).toBe("/kayit");
     }
     fake.db.tables.exam_preps[0].is_public_cloneable = false;
     expect((await inactiveCard(CODE)).getByRole("heading", { level: 1 }).textContent).toBe("Bu bağlantı artık etkin değil");
@@ -169,7 +170,7 @@ describe("/davet/<kod> sayfası", () => {
     h.user = { id: FRIEND, email: "m@example.com" };
     const signedIn = await inactiveCard("ORNEK");
     expect(signedIn.getByRole("link", { name: "Sınavlarıma git" }).getAttribute("href")).toBe("/deneme-sinavlari");
-    expect(signedIn.queryByRole("link", { name: "Ücretsiz başla" })).toBeNull();
+    expect(signedIn.queryByRole("link", { name: WELCOME_CTA })).toBeNull();
   });
 
   it("herkese açık: middleware yalnız /davet/<kod>'u açar; /davet korumalı kalır. Bekleme kutusu yok", () => {
@@ -236,7 +237,8 @@ describe("Sınıfla Paylaş düğmesi", () => {
     const whatsapp = screen.getByRole("link", { name: /WhatsApp'ta paylaş/ });
     expect(decodeURIComponent(whatsapp.getAttribute("href")!)).toContain(url);
     expect(whatsapp.getAttribute("target")).toBe("_blank");
-    expect(screen.getByText(/\+50 Bonus Kredi/)).toBeTruthy();
+    // Merkezi Kredi (3 Aralık 2026): sınıf ödülü config.ts'ten.
+    expect(screen.getByText(`+${REWARD_CREDITS.classClone} Bonus Kredi`, { exact: false })).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(CLASS_SHARE_URL, expect.objectContaining({ method: "POST", body: JSON.stringify({ prepId: SRC }) }));
   });
 

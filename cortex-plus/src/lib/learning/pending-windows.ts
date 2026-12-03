@@ -4,8 +4,6 @@ import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
 import { redisPipeline, rateLimitBackend } from "@/lib/rate-limit";
-import { getActionCost } from "@/lib/credits/service";
-import { spendableCredits } from "@/lib/credits/spendable-server";
 import { cleanWholeDocument } from "@/lib/documents/clean-pages";
 import { commitDocumentCredits, settleDocumentHold } from "@/lib/documents/document-credits";
 import { ensureDocumentPart, listDocumentParts, type DocumentPart } from "@/lib/documents/document-head";
@@ -19,7 +17,6 @@ import {
 } from "@/lib/documents/document-windows";
 import { PDF_STEP_DEADLINE_MS, processPdfDocumentStep } from "@/lib/documents/pdf-ingestion";
 import { clearDocumentWaitMarkers, runCourseMapRound } from "@/lib/documents/pdf-learning-v2";
-import { freePagesRemaining } from "@/lib/documents/free-pages";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { attachDocumentsToPrep } from "@/lib/learning/prep-attach";
 import { clearPendingMaterials, listPendingMaterials } from "@/lib/learning/pending-materials";
@@ -186,16 +183,6 @@ export async function lessonsAhead(service: SupabaseClient, prepId: string): Pro
     .eq("kind", "lesson")
     .not("status", "in", "(done,hidden)");
   return count ?? 0;
-}
-
-/** Kaldığı yerden süren okuma yeni ayırma açar: hak bir sayfaya bile yetmiyorsa okuma durur (belge düşmez). */
-async function canAffordResume(service: SupabaseClient, userId: string): Promise<boolean> {
-  if ((await freePagesRemaining(service, userId).catch(() => null)) !== null) return true;
-  const [spendable, cost] = await Promise.all([
-    spendableCredits(service, userId),
-    getActionCost(service, "DOCUMENT_PAGE_PROCESS"),
-  ]);
-  return spendable >= Math.max(1, cost ?? 1);
 }
 
 /** Haritası çıkan belge: durumu "bitti", sayfaları arkada temizlenir (derse temiz metin gider; yetişmeyen sayfa ilk derste). */
@@ -450,7 +437,8 @@ async function advanceDocument(
         // Bu pencere okunmuş: haritalanırken bir sonrakini oku (taranmışta öğrencinin önü doluysa okuma).
         const following = nextWindow({ attachedThrough: window.to, total: state.total });
         if (following && state.isPdf && state.readThrough < following.to && !state.leaseBusy && !(await pausedNow())) {
-          if (state.hasReservation || (await canAffordResume(service, userId))) void readUntil(following.to);
+          // Merkezi Kredi (3 Aralık 2026): belge ilk adımda tek kesintiyle ücretlendi; süren okuma yeni ücret açmaz.
+          void readUntil(following.to);
         }
         const part = await ensureDocumentPart(service, { userId, documentId, firstPage: window.from, lastPage: window.to });
         if (!part) return fail(state, "part_copy_failed", true);
@@ -467,7 +455,6 @@ async function advanceDocument(
         await settleDocumentHold(service, { userId, documentId, readThrough: state.readThrough }).catch(() => false);
         return "paused";
       }
-      if (!state.hasReservation && !state.leaseBusy && !(await canAffordResume(service, userId))) return "paused_credits";
       await readUntil(window.to);
     }
   } finally {
@@ -562,7 +549,7 @@ export function verifyWindowChainToken(token: string | null, at = Date.now()): {
 
 /**
  * İşçiyi arka planda başlatır (öğrencinin çerezi taşınmaz; imzalı kısa ömürlü başlık). Yanıtı beklemez: istek
- * 8 sn sonra bırakılır, öteki fonksiyon işini bitirir (lesson-prefetch ile aynı yol).
+ * 8 sn sonra bırakılır, öteki fonksiyon işini bitirir.
  */
 export async function requestPendingAdvance(input: {
   origin: string;

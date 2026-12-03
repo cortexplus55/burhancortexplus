@@ -47,7 +47,8 @@ import { default as GuideIndex, metadata as guideIndexMeta } from "@/app/rehber/
 import { guideCrumbs, guideJsonLd, GuidePage } from "@/components/marketing/guide-page";
 import { subjectHubCrumbs, subjectHubJsonLd, SubjectHubPage } from "@/components/marketing/subject-hub-page";
 import { ExamLandingPage } from "@/components/marketing/exam-landing-page";
-import { FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
+import { LIVE_VOICE_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, LIVE_VOICE_BILLING, creditLabel } from "@/lib/credits/config";
 import { CURRICULUM, getProgram } from "@/lib/curriculum/registry";
 import { REVIEW_LADDER_DAYS } from "@/lib/learning/review-items";
 import { GUIDE_LINKS, SUBJECT_HUB_LINKS } from "@/lib/marketing/content-hub-links";
@@ -55,7 +56,6 @@ import { EXAM_LANDING_LIST } from "@/lib/marketing/exam-landings";
 import { GUIDE_LIST } from "@/lib/marketing/guides";
 import {
   LIVE_VOICE_ACCESS,
-  LIVE_VOICE_PLANS,
   programUnitsForGrades,
   scopeCount,
   SUBJECT_HUB_LIST,
@@ -67,7 +67,6 @@ import { isCrawlBlocked } from "@/lib/seo/crawl-rules";
 import { OG_IMAGE } from "@/lib/seo/page-metadata";
 import { PUBLIC_PAGES } from "@/lib/seo/public-pages";
 import { jsonLdGraph, jsonLdString } from "@/lib/seo/structured-data";
-import { REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
 
 const LIVE_ROWS = [
   { slug: "plus-haftalik", price_try: 34900, description: null, active: true },
@@ -130,8 +129,9 @@ describe("ders sayfalarının verisi", () => {
   });
 
   it("tanım iki cümle: ders notundan kişisel program, adım adım çözüm, yazılı ve canlı sesli öğretmen", () => {
-    expect(REFUSAL_MESSAGE.plus_required).toBe(`Canlı sesli öğretmen ${LIVE_VOICE_PLANS}'da açık.`);
-    expect(LIVE_VOICE_ACCESS).toBe(REFUSAL_MESSAGE.plus_required);
+    // Merkezi Kredi (3 Aralık 2026): canlı ses paket kilidinde değil, dakika başına krediyle (tek kaynak config.ts).
+    expect(LIVE_VOICE_ACCESS).toBe(LIVE_VOICE_SENTENCE);
+    expect(LIVE_VOICE_ACCESS).toContain(creditLabel(LIVE_VOICE_BILLING.minuteCredits));
     for (const hub of SUBJECT_HUB_LIST) {
       expect(hub.definition).toHaveLength(2);
       for (const sentence of hub.definition) expect(sentences(sentence), sentence).toHaveLength(1);
@@ -182,7 +182,8 @@ describe("ders sayfalarının verisi", () => {
         seen.add(item.q);
       }
       const text = JSON.stringify(hub);
-      expect(text).toContain(`ayda ${FREE_PHOTO_PER_MONTH} fotoğraf`);
+      expect(text).toContain(`Soru başına ${creditLabel(CREDIT_COSTS.question_solve)}`);
+      expect(text, hub.id).not.toMatch(/(?<!Cortex )Plus'ta|ayda \d+ fotoğraf|günde \d+ mesaj/);
       expect(text).toContain(REVIEW_LADDER_DAYS.slice(0, -1).join(", "));
       expect(text, hub.id).not.toMatch(BANNED);
     }

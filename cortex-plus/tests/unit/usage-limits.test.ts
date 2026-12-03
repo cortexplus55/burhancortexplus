@@ -57,8 +57,9 @@ describe("ücretsiz hesap", () => {
     expect(limits.map((l) => l.key)).toEqual(["photo-pages", "daily-chat", "daily-photos"]);
     expect(limits.some((l) => /hafta|ders/i.test(l.label))).toBe(false);
     // 31 Ekim 2026 (Paket J1 #3): ücretsiz fotoğraf/taranmış sayfa hakkı 25.
-    expect(limits[0]).toMatchObject({ used: 1, limit: 25, label: "Fotoğraf ve PDF sayfa" });
-    expect(limits[0]?.hint).toContain("PDF sayfa: 25");
+    // Merkezi Kredi (3 Aralık 2026): aylık sınır her planda 1.000 (yalnız kötüye kullanım tavanı).
+    expect(limits[0]).toMatchObject({ used: 1, limit: 1000, label: "Fotoğraf ve PDF sayfa" });
+    expect(limits[0]?.hint).toMatch(/PDF sayfa: 1[.]?000/);
     expect(limits[1]).toMatchObject({ used: 3, limit: 3 });
     // Faz 4: fotoğraf hakkı aylık (ayda 7); geçen ayın fotoğrafı bu ayın hakkını yemez.
     expect(limits[2]).toMatchObject({ used: 0, limit: 7 });
@@ -122,9 +123,11 @@ describe("abone hesap", () => {
 describe("limitler sayfası", () => {
   const page = readFileSync("src/app/krediler/page.tsx", "utf8");
 
-  it("sayaçları ekrana basıyor", () => {
-    expect(page).toContain("loadUsageLimits(service, user.id, tier)");
-    expect(page).toContain("usageLimits.map((limit)");
+  // Merkezi Kredi (3 Aralık 2026): /krediler "Kredi & Kullanım" oldu; eski sayaç listesi (haftalık ders, günlük mesaj,
+  // fotoğraf) kalktı. `loadUsageLimits` başka yüzeyler için duruyor.
+  it("eski sayaçları değil, kredi gövdesini basıyor", () => {
+    expect(page).not.toContain("loadUsageLimits(service, user.id, tier)");
+    expect(page).toContain("<CreditUsageBody");
   });
 
   /* Tablolar istemciye tümüyle kapalı; öğrencinin kendi sayısını görmesi için

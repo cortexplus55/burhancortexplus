@@ -9,17 +9,17 @@ test.describe("learning loop surfaces", { tag: ["@smoke"] }, () => {
   test("marketing feature names stay canonical", async ({ page }) => {
     await page.goto("/ozellikler");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    // 19 Ekim 2026: sayfa bugünkü araçları adlarıyla sayar (Plus etiketliler başlıkta "Plus" taşır).
-    for (const name of ["AI öğretmen", "Fotoğraftan çözüm", "Konu testi", "Yanlışlar defteri", "Yazılı deneme"]) {
+    // Merkezi Kredi (3 Aralık 2026): öğrenci metninde "AI" yok; adlar sayfanın bugünkü başlıkları.
+    for (const name of ["Öğretmene Sor", "Soru Çözümü", "Konu testi", "Yanlışlar defteri", "Yazılı deneme"]) {
       await expect(page.getByRole("heading", { name }).first()).toBeVisible();
     }
   });
 
   test("ana sayfa özellik listesi canonical", async ({ page }) => {
     await page.goto("/");
-    // 11 Kasım 2026: özellik ızgarası kalktı; adlar ücretsiz / Plus karşılaştırmasında geçer.
+    // Merkezi Kredi (3 Aralık 2026): adlar planların altındaki "Hangi özellik kaç kredi?" tablosunda geçer.
     const plans = page.locator("#planlar");
-    for (const name of [/podcast/i, /yazılı deneme/i, /sözlü deneme/i, /konu testi/i]) {
+    for (const name of [/podcast/i, /yazılı deneme/i, /sözlü sınav/i, /konu testi/i]) {
       await expect(plans).toContainText(name);
     }
   });

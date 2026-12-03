@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Check, X } from "lucide-react";
-import { FARK_VITRINI, SHOWCASE_COMPARE_LABELS, splitShowcaseTitle, type ShowcaseCompare } from "@/lib/marketing/fark-vitrini";
+import { SHOWCASE_COMPARE_LABELS, splitShowcaseTitle, type ShowcaseCompare } from "@/lib/marketing/fark-vitrini";
 
 /*
   Fark vitrini kartlarının ortak parçaları (20 Kasım 2026). Durum ve istek yok: sunucu kartı (sınıfla paylaş) ve
@@ -10,19 +10,19 @@ import { FARK_VITRINI, SHOWCASE_COMPARE_LABELS, splitShowcaseTitle, type Showcas
   satırı akordeonun kendi başlığında; kart yalnız rozetlerini (`ShowcaseChips`) ve canlı içeriğini çizer.
 */
 
-/** Rozet satırı: çağıranın rozetleri ve gerekiyorsa altın "Plus" etiketi. */
-export function ShowcaseChips({ plus = false, children }: { plus?: boolean; children?: ReactNode }) {
-  if (!children && !plus) return null;
+/** Rozet satırı: çağıranın rozetleri ve gerekiyorsa işin kredisi (Merkezi Kredi: kilit rozeti yok). */
+export function ShowcaseChips({ credit, children }: { credit?: string; children?: ReactNode }) {
+  if (!children && !credit) return null;
   return (
     <div className="fv-chips">
       {children}
-      {plus ? <span className="fv-plus">{FARK_VITRINI.plus}</span> : null}
+      {credit ? <span className="fv-credit">{credit}</span> : null}
     </div>
   );
 }
 
 /** Kart başlığı: simge süs (ekran okuyucu simgesiz okur); altında rozetler. */
-export function ShowcaseHead({ id, title, plus = false, children }: { id: string; title: string; plus?: boolean; children?: ReactNode }) {
+export function ShowcaseHead({ id, title, credit, children }: { id: string; title: string; credit?: string; children?: ReactNode }) {
   const { emoji, text } = splitShowcaseTitle(title);
   return (
     // `<div>`, `<header>` değil: pazarlama kabuğunun `.cs-marketing header` kuralı her başlık öğesini boyuyor.
@@ -35,7 +35,7 @@ export function ShowcaseHead({ id, title, plus = false, children }: { id: string
         ) : null}{" "}
         {text}
       </h3>
-      <ShowcaseChips plus={plus}>{children}</ShowcaseChips>
+      <ShowcaseChips credit={credit}>{children}</ShowcaseChips>
     </div>
   );
 }

@@ -1,0 +1,94 @@
+/*
+ * Devam eden uzun işler (3 Aralık 2026): köşede küçük gösterge. Alt menünün ve güvenli alanın üstünde, sol altta;
+ * kredi göstergesi üst çubukta kalır. Renkler belirteçlerden, iki temada okunur. Hareket azaltmada dönmez.
+ */
+.cp-running-jobs {
+  position: fixed;
+  left: max(0.75rem, env(safe-area-inset-left));
+  bottom: calc(5rem + env(safe-area-inset-bottom));
+  z-index: 60;
+  max-width: min(22rem, calc(100vw - 1.5rem));
+  pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .cp-running-jobs {
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+}
+
+.cp-running-jobs ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cp-running-job {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.28);
+  pointer-events: auto;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.cp-running-job[data-state="done"] {
+  outline: 1px solid var(--cx-brand, #4353f3);
+}
+
+.cp-running-job-body {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.cp-running-job-body em {
+  color: var(--cx-text-secondary);
+  font-style: normal;
+}
+
+.cp-running-job-ready strong {
+  color: var(--cx-text-brand, var(--cx-text-primary));
+}
+
+.cp-running-job-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-text-secondary);
+}
+
+.cp-running-job-spin {
+  animation: cp-running-job-spin 1s linear infinite;
+}
+
+@keyframes cp-running-job-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-running-job-spin {
+    animation: none;
+  }
+}

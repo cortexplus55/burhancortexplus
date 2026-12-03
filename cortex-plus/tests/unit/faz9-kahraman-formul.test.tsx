@@ -134,7 +134,8 @@ describe("kahramanın altı tek satır", () => {
     const foot = container.querySelector("[data-hero-foot]") as HTMLElement;
     expect(foot.tagName).toBe("P");
     const text = (foot.textContent ?? "").replace(/\s+/g, " ").trim();
-    expect(text).toBe("Kart istemiyoruz · İlk dersin süresiz ücretsiz · Notun yoksa hazır müfredattan başla · Örnek dersi incele");
+    // Merkezi Kredi (3 Aralık 2026): "Kart istemiyoruz · İlk dersin süresiz ücretsiz" yerine hoş geldin hediyesi.
+    expect(text).toBe("25 Kredi Hediye · Her özellik kredinle açık · Notun yoksa hazır müfredattan başla · Örnek dersi incele");
     // Ayraçlar ekran okuyucuda okunmaz.
     for (const sep of foot.querySelectorAll(".hm-foot-sep")) expect(sep.getAttribute("aria-hidden")).toBe("true");
     const links = within(foot).getAllByRole("link");
@@ -142,7 +143,7 @@ describe("kahramanın altı tek satır", () => {
       ["hazır müfredattan başla", "/mufredat"],
       ["Örnek dersi incele", "/ornek"],
     ]);
-    expect(HERO_FOOT.facts).toEqual(["Kart istemiyoruz", "İlk dersin süresiz ücretsiz"]);
+    expect(HERO_FOOT.facts).toEqual(["25 Kredi Hediye", "Her özellik kredinle açık"]);
     expect(container.querySelector(".lp-facts, .lp-inputs, .hm-foot-links")).toBeNull();
     // Birinci adımda kendi notunun yuvası kabul edilen türleri yazar (kahramandan taşındı).
     expect(container.querySelector(".lj-own-types")?.textContent).toBe(JOURNEY_OWN.types);

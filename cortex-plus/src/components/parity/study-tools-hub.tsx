@@ -8,8 +8,7 @@ import { X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
 import "@/styles/oral-exam-chrome.css";
-import { chooseStudyNode } from "@/lib/learning/choose-study-node";
-import { toolBeyondFreeDaily } from "@/lib/billing/free-reach";
+import { PATH_STEP_COPY, activePathNode } from "@/lib/learning/path-step-access";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
   STUDY_HUB_HINT,
@@ -79,8 +78,6 @@ export function StudyToolsHub({
   /** Açılacak sekme; yoksa önerilen etkinliğin sekmesi. */
   initialGroup?: StudyToolGroup;
 }) {
-  const shellAccount = useStudentShellAccount();
-  const freeAccount = shellAccount ? !shellAccount.isPremium : false;
   // kıyas ürünü gibi üç sekme; pencere önerilen etkinliğin sekmesinde açılır.
   const recommended = recommendedStudyTool(nodes, preferred);
   const [group, setGroup] = useState<StudyToolGroup>(initialGroup ?? recommended?.group ?? "learn");
@@ -93,13 +90,8 @@ export function StudyToolsHub({
   const chosenTopic: StudyTopicRef | null = topicLabel
     ? { id: chosenOption?.id ?? null, documentTopicNodeId: chosenOption?.documentTopicNodeId ?? null, label: topicLabel }
     : null;
-  // Yol sırayla açılır; buradan seçilen kilitli etkinliğin kilidi gitmeden kalkar.
-  async function openChosen(nodeId: string, href: string) {
-    if (choosing) return;
-    setChoosing(true);
-    await chooseStudyNode(prepId, nodeId);
-    router.push(href);
-  }
+  // Sıralı yol (3 Aralık 2026): açılmış, atlanmış ve sıradaki adım açılır; sırası gelmeyen adım burada da açılmaz.
+  const activeId = activePathNode(nodes)?.id ?? null;
   /**
    * Yolda bu etkinliğin düğümü yoksa (kısa planda sözlü, konuya özgü kart …) "Başka Bir Konu veya
    * Etkinlik Seç" ile aynı uçla oluşturulur (30 Ekim 2026, Paket I #12): iki giriş aynı işlevden geçer,
@@ -124,9 +116,14 @@ export function StudyToolsHub({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ prepId, tool, topicId: pick.topicId, topicLabel: pick.topicLabel }),
       });
-      const data = (await res.json().catch(() => null)) as { href?: string } | null;
+      const data = (await res.json().catch(() => null)) as { href?: string; locked?: boolean } | null;
       if (!res.ok || !data?.href) {
         setCreateError(`${title} şu an açılamadı. Bir kez daha dene.`);
+        return;
+      }
+      if (data.locked) {
+        setCreateError(`${title} yoluna eklendi. ${PATH_STEP_COPY.locked}`);
+        router.refresh();
         return;
       }
       router.push(data.href);
@@ -206,21 +203,25 @@ export function StudyToolsHub({
                     ? { node: ownNode, topicQuery: null }
                     : null
                   : openStudyActivity(nodes, tool.id, chosenTopic ?? undefined);
+            /** Sırası gelmemiş adım (ileri atlama yok): kutu kapalı, ne zaman açılacağı yazılı. */
+            const targetWaits = Boolean(target && !studyNodeOpenable(target.node.status, activeId, target.node.id));
+            // Yazılı deneme her zaman açık (17 Ekim 2026): yoldaki adımı sırası gelmediyse deneme kurulumu açılır
+            // (yol adımını ileri açmaz; notlanan deneme adımı yalnız açıksa bitirir, Paket I #8).
+            const examSetup = tool.id === "written_exam" && (!target || targetWaits);
             const href = lock
               ? null
               : tool.id === "podcast"
                 ? studyPodcastHref(prepId, topicLabel, topicOptions)
                 : tool.id === "video"
                   ? studyVideoHref(prepId, topicLabel, topicOptions)
-                  : target
-                    ? studyActivityHref(prepId, target.node.id, target.topicQuery)
-                    : tool.id === "written_exam"
-                      ? mockExamSetupHref(prepId)
+                  : examSetup
+                    ? mockExamSetupHref(prepId)
+                    : target
+                      ? studyActivityHref(prepId, target.node.id, target.topicQuery)
                       : null;
             /** Düğümü yok ama kilitli de değil: aynı oluşturma uçuyla açılır (uç yalnız bu araçları kurar). */
             const creatable = !lock && !href && activityCreatable(tool.id);
-            /** Kilitli düğüm: önce seç (kilit kalkar), sonra git. */
-            const chooseFirst = target && !studyNodeOpenable(target.node.status, target.node.kind) ? target.node.id : null;
+            const waiting = targetWaits && !examSetup;
             const body = (
               <>
                 <span className={`cp-study-hub-icon cp-study-hub-icon--${tool.id} cp-study-hub-icon--3d`} aria-hidden>
@@ -228,31 +229,15 @@ export function StudyToolsHub({
                 </span>
                 {recommended?.id === tool.id ? (
                   <span className="cp-study-hub-badge">Önerilen</span>
-                ) : freeAccount && toolBeyondFreeDaily(tool.id) ? (
-                  /* 19 Ekim 2026: ücretsiz günlük haktan büyük iş; kapıya kurulumdan sonra çarpmasın. */
-                  <span className="cp-study-hub-badge cp-study-hub-badge--plus">Plus</span>
                 ) : null}
                 <strong>{lock ? `🔒 ${tool.title}` : tool.title}</strong>
-                <em>{lock ?? (href || creatable ? tool.blurb : "Bu hazırlığın yolunda yok")}</em>
+                <em>{lock ?? (waiting ? PATH_STEP_COPY.locked : href || creatable ? tool.blurb : "Bu hazırlığın yolunda yok")}</em>
               </>
             );
             return (
               <li key={tool.id}>
-                {href ? (
-                  <Link
-                    href={href}
-                    className="cp-study-hub-tile"
-                    aria-label={tool.title}
-                    aria-busy={choosing && chooseFirst ? true : undefined}
-                    onClick={
-                      chooseFirst
-                        ? (event) => {
-                            event.preventDefault();
-                            void openChosen(chooseFirst, href);
-                          }
-                        : undefined
-                    }
-                  >
+                {href && !waiting ? (
+                  <Link href={href} className="cp-study-hub-tile" aria-label={tool.title}>
                     {body}
                   </Link>
                 ) : creatable ? (
@@ -267,7 +252,7 @@ export function StudyToolsHub({
                     {body}
                   </button>
                 ) : (
-                  <span className={cn("cp-study-hub-tile is-off", lock && "is-locked")} aria-disabled="true">
+                  <span className={cn("cp-study-hub-tile is-off", (lock || waiting) && "is-locked")} aria-disabled="true">
                     {body}
                   </span>
                 )}

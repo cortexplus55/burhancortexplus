@@ -3645,3 +3645,88 @@ derleyici ve doğrulayıcı katmanında çöz". Hepsi ders bağımsız; göç yo
 
 Bekçi: `ortak-simge-katmani.test.ts`, `ortak-simge-katmani-ekran.test.tsx`, `sinav-sabahi-tekillestirme.test.tsx`, `sohbet-markdown-baslik-rozet.test.tsx`,
 `olcumsuz-ders-sonucu.test.ts`, `cta-ok-tek-kaynak.test.tsx`, `kart-dy-dogrulama.test.tsx`, `yol-tutarliligi-onbellek.test.tsx`, `ortak-sozlu-oturum.test.tsx`.
+
+## Merkezi Kredi Sistemi (3 Aralık 2026) — iki havuz, tek tarife, talep anında üretim, sıralı yol
+
+Ürün sahibinin istemi: dağınık kullanım sınırları, paket kilitleri ("Plus'a özel"), adet vaatleri ("7.200 ders") ve yolun
+ilk adımlarını önceden üretme kalksın; yerine tek merkezden yönetilen, atomik, çift kesinti yapmayan iki havuzlu kredi,
+talep anında üretim ve sıralı ders yolu gelsin. Kararlar (Burhan, 3 Aralık 2026): var olan tablolar genişler; eski
+süresiz bakiyeler **sıfırlanır** (taşınmaz); resimli video ders 20 Kredi kalır; davet ödülü 25 Ek Kredi; kurucu ve
+yönetici sınırsız. Bu bölüm eski kuralları **bilerek** değiştirir: Kredi v3 (24 Ekim) fiyatları ve ücretsiz sayaçlar,
+"Ücretsiz hesap = tek ders" (11 Kasım), Faz 4 paket hakları, `PLUS_ONLY_ACTIONS` kilitleri, 18 ve 30 Ekim'in önceden
+yazım kuralları, 27 Ekim'in "öğrenci kendi düğümünü açar" kuralı. Geri almayın.
+
+### Kredi çekirdeği
+
+| Kural | Nerede |
+|---|---|
+| **İki havuz:** Paket Kredisi (`credit_wallets.period_credits`, dönem sonunda sıfırlanır) ve süresiz Ek Kredi (`bonus_topup_credits`). Harcama önce Paket Kredisi'nden, yetmezse Ek Kredi'den. Eski sütunlar (`balance`, `free_allowance_remaining`, `period_*`) yalnız geçmiş; yeni kod okumaz | göç `20261203120000_merkezi_kredi_sistemi.sql` |
+| **Fiyatın tek kaynağı `config.ts`** (`CREDIT_COSTS`, `actionCreditCost`, `documentUploadCost`, `PLAN_CREDIT_GRANTS`, `TOPUP_PACKS`, `REWARD_CREDITS`, `LIVE_VOICE_BILLING`, `creditCostTable`). `price-table.ts` yalnız ondan türeyen uyumluluk katmanı; `credit_rules` tablosu yönetim görünümü için ayna (kod okumaz, bekçi karşılaştırır). Yeni fiyat = `config.ts` + göçte ayna satırı | `src/lib/credits/config.ts` |
+| **Tarife:** sohbet / Eğitmene Sor / adımı farklı anlat 1; soru çözümü soru başına 2 (ipucu modu 0, takip mesajı 1); belgesiz ders yolu 2; belge 1–10 sayfa 2, 11–50 sayfa 5, 51–150 sayfa 10, 150'yi aşan belge kredi düşmeden reddedilir; Belgelerim'den yeniden kullanım 0; kartlar, doğru/yanlış, Sınav Sabahı kâğıdı, kartlarla tekrar 3; konu testi, sözlü / Anlatarak Öğren, düello, Soru-Cevap, odaklı pratik, son kontrol, zayıf nokta, tanı 4; ders + Canlı Defter 5; 1 Dk Çizimli Video 8; yazılı deneme 12; podcast 15; resimli video ders 20; canlı sesli öğretmen dakikası 15. **0 Kredi:** Sınav Radyosu, ruh hali, Yanlışlar Defteri, açılmış içeriği yeniden açma, Atla, iki şık ipucu, ikiz soru | `CREDIT_COSTS` |
+| **Atomik ve tek kesinti:** `deduct_user_credits` cüzdanı `FOR UPDATE` kilitler, aynı defter anahtarı ikinci kez kesmez, yetmezse hiçbir satır yazmadan `insufficient_credits:<gereken>:<mevcut>` fırlatır. Defter satırı hangi havuzdan ne kadar düştüğünü taşır (`deducted_from_period`, `deducted_from_bonus`); anahtar öneki `mk:` | göç bölüm 6 |
+| **İade havuzuna birebir:** `refund_user_credits` kesintinin havuzlarına geri yazar; Paket kısmı, kesildiği dönem hâlâ sürüyorsa Paket Kredisi'ne, dönem dolduysa ya da yeni paket geldiyse Ek Kredi'ye (süresi geçmiş hak yeni döneme taşınmaz, öğrenci de kaybetmez). Üretim düşer ya da zaman aşımına uğrarsa kesinti iade edilir | göç bölüm 7 |
+| **Rezervasyon yaşam döngüsü aynen:** `credit_reserve_amount` → `credit_claim_operation` → `credit_commit` / `credit_refund`; kesinti ayırma anında yeni havuzlardan. Kodda tek kalıp `withCreditCharge` (içerik varsa 0 Kredi ve hiç çağrı yok → ayır → üret → kesinleştir; hata → iade ve yeniden fırlat; yetmezse 402 `INSUFFICIENT_CREDITS` gereken / mevcut / eksik; 150 sayfayı aşan belge 422) | `src/lib/credits/service.ts` |
+| **Kurucu ve yönetici sınırsız:** SQL'de `is_admin` ve "ücretsiz gibi gör" önizlemesi yoksa defter satırı 0 tutarla yazılır (iz kalır, bakiye düşmez) | göç bölüm 6, 12 |
+| **Hoş geldin 25 Kredi Hediye** (Ek Kredi'ye): yalnız doğrulanmış hesaba (Google girişi ya da onaylı e-posta), hesap başına bir kez (`welcome_credits_granted_at`). Tetikler: e-posta doğrulama ucu, Google dönüşü, kayıt tamamlama, kurulum, cüzdan ucunun tembel denemesi (süreç başına 10 dk'da bir); hepsi `grantWelcomeWithNotice`, bildirim bir kez | `grant_welcome_credits`, `src/lib/credits/welcome.ts` |
+| **Paketler:** Sınav Haftası ₺349 / 7 gün 350, Plus ₺599 / ay 600, Sigma ₺1.999 / ay 2.200 Paket Kredisi; abonelik açılınca ya da yenilenince havuz **yenilenir** (eklenmez), Ek Kredi'ye dokunulmaz (`grant_period_credits`). Ek Kredi 200 = ₺199, 600 = ₺599, süresiz (`grant_topup_credits`; eski 50/150/400 satıştan kalktı). PayTR'de ürün kimliği yok: `plans` satırları `ek-kredi-200`, `ek-kredi-600`; mağaza tüketilebilir ürünleri `ek_kredi_200`, `ek_kredi_600` (`STORE_BILLING_LIVE` açılana kadar satılmaz) | göç bölüm 9, 10, 13, 15; `store-products.ts` |
+| **Ödüller Ek Kredi'ye:** davet iki tarafa 25, sınıf klonu 10, soru bildirimi 2 (`REWARD_CREDITS`); deneme kodu Paket Kredisi (600 × gün / 30) | göç bölüm 11, 16–18 |
+| **Mevcut kullanıcılar** (idempotent): etkin abonelik planın Paket Kredisi'ni aboneliğin bitişiyle alır; aboneliği olmayan doğrulanmış hesap bir kez 25 Ek Kredi. Eski süresiz bakiye taşınmaz | göç bölüm 19 |
+| **Tarayıcı yalnız okur:** bütün yeni fonksiyonlar `SECURITY DEFINER`, yalnız `service_role`; cüzdan ve defter satır güvenliği yalnız sahibine okuma | göç |
+| **Kesim noktaları:** her iş `config.ts` kodundan; 402 gövdesi her uçta aynı: `{error, code: "INSUFFICIENT_CREDITS", required, available, deficit}`. Paket kilidi, ücretsiz sayaç, ilk ders, konu kilidi, ücretsiz hazırlık sınırı, düello günlük sınırı ve sınav sabahı kilidi yok. Harcama sigortası (`spend-breaker`) ve okunamayan fotoğraf koruması maliyet sigortası olarak kalır. Model çağırmadan açılan adım (hazır müfredat, kayıtlardan kurulan pratik seti) `chargeNodeOpen` ile | `guards.ts` `creditRefusalResponse`, `entitlements/gate.ts`, `node/open-charge.ts` |
+| **Belge:** belge başına bir `DOCUMENT_UPLOAD` kesintisi (kademe `documentUploadCost`, anahtar `doc:<id>`); pencere, baş ve parça kopyaları ikinci kez ücretlenmez; kendi kayıtlı belgesi 0; hata olursa iade; ön kontrol kademe ve 150 sayfa uyarısını döner. Konu haritası ayrıca ücretlenmez (`chargeCredits: false`) | `document-credits.ts`, `pdf-ingestion.ts`, `process/route.ts`, `preflight/route.ts` |
+| **Sınav Sabahı Kağıdı:** ilk açılış 3 Kredi (`cram:<prepId>`), sonrası 0 | `cram-sheet-unlock.ts`, `api/learning/exam-prep/cram-sheet` |
+| **Ödeme iadesi** ödemenin yazdığı krediyi kendi havuzundan geri alır (`paytr:<sipariş>` hak satırının türü: Paket Kredisi süresi dolmamışsa ondan, Ek Kredi kendi havuzundan; harcanmış kısım `unrecovered`, eksiye düşmez); tam abonelik iadesinde paketin süresi dolar. Eski gövde yeni hak satırlarını görmediği için iadede hiç kredi geri almıyordu. Ön izleme (`refund.ts`) aynı kuralla okur | göç bölüm 18b `apply_payment_refund`, `src/lib/payments/refund.ts` |
+| **Yönetim:** kullanıcı ve cüzdan ekranları iki havuzu gösterir ("Paket Kredisi · Ek Kredi"); kredi düzeltme `adminCreditMove` (eklenen Ek Kredi'ye, düşülen kesinti sırasıyla); `/admin/kredi-kurallari` config'ten salt okunur | `credits/admin-adjust.ts`, `wallet-view.ts` `walletPools` |
+| **Ses ve sesli mod kilitsiz:** öğretmen sohbetinde "Yanıtları sesli oku", 🔊 ve derste sesli mod ücretsiz hesapta da açık; her iş kredi ister, kredi yetmezse panelin kendi kapısı "Yetersiz Kredi" der | `chat-panel.tsx`, `teacher-v3-bar.tsx`, `use-node-lifecycle.ts` |
+
+### Arayüz ve metin
+
+| Kural | Nerede |
+|---|---|
+| Üst çubukta **⚡ kredi göstergesi** (Paket + Ek Kredi toplamı; kurucuda "Sınırsız"), dokununca **Kredi & Kullanım** penceresi: iki havuz ayrı, paketin bitişi, "Hangi özellik kaç kredi?" tablosu (`creditCostTable`), son hareketler. `/krediler` aynı içerik | `credit-meter.tsx`, `credit-usage-*.tsx`, `/api/credits/wallet` |
+| **Tek "Yetersiz Kredi" penceresi:** sunucu 402 `INSUFFICIENT_CREDITS` dönünce istek gözlemcisi (`wallet-store.ts`) ya da bir bileşen kapısı (`cp:insufficient-credits`) açar: bakiye, gereken, eksik; tek tıkla 200 / 600 Ek Kredi ya da paketler; ödemeden sonra aynı sayfaya dönülür. Paket kilidi, geri sayım, "Plus'ta açık" dili yok (`gateReason` eski paket cümlesini süzer) | `insufficient-credits-dialog.tsx`, `credit-events.ts` |
+| **Metinler tek kaynaktan:** `WELCOME_CTA` "25 Kredi Hediye · Hemen Başla", `WELCOME_GIFT_SENTENCE`, `NO_FEATURE_LOCK_SENTENCE`, `DOCUMENT_CREDIT_SENTENCE`, `REOPEN_AND_REFUND_SENTENCE`, `planOfferLabel`, `TOPUP_OFFER_LINE`. Yazılmayanlar (bekçi `src`'yi tarar, izin listesi boş): "İlk ders ücretsiz", "Kart gerekmez", "7.200", "~200 ders", "310 test", "4.350 sohbet", "Plus'a özel", "Sigma'ya özel", "Sadece Plus/Sigma", kilit anlamında "Plus'ta"; yeni öğrenci metninde "yapay zeka" ve "AI" yok. Plus listeleri (`PLUS_ONLY_ACTIONS`, `PLUS_ONLY_NODE_KINDS`, `isPlusOnlyAction`, `needsPlusOutsideFirstLesson`) ve adet yardımcıları (`allowanceInWork`, `remainingCapacity`) silindi; yasak ifade listesi `RETIRED_QUOTA_PHRASES` teste taşındı (`faz5-vitrin.test.ts`) | `free-tier-copy.ts`, `merkezi-kredi-metin-temizligi.test.ts` |
+| **Ayarlar "Kredin" kartı** iki havuzu kredi olarak yazar (Paket Kredisi · bitiş, Ek Kredi · süresiz) ve tarifeye bağlanır; eski "Kalan Çalışma Kapasiten" ("N ders / N test / N sohbet") kalktı | `work-capacity-card.tsx`, `ayarlar/page.tsx` |
+| `/ornek` girişsiz ve 0 Kredi kalır | — |
+| **Hukuki metinler 2026-12-03:** Kullanım Koşulları ve satış metinleri iki havuzu, kademeli belge ücretini, iadeyi ve süresiz Ek Kredi'yi anlatır; herkes bir sonraki girişte bir kez yeniden onaylar | `terms-text.ts`, `texts.ts`, `versions.ts` |
+| **Satın alma e-postası** adet değil kredi satırı yazar ("600 Paket Kredisi hesabında; dönem sonunda sıfırlanır. Ek Kredi süresizdir.") | `lifecycle-templates.ts` |
+| **İstemci kapısı cüzdandan okur** (4 Aralık 2026, E2E turunda bulundu): `snapshotFromAccount` önce `account.credits`'i okur (Paket Kredisi + Ek Kredi; eski `balance` / `freeAllowanceRemaining` yalnız cüzdan yoksa). Önce eski alanları okuyordu: 25 Kredi Hediye'si olan ücretsiz hesap her kartta kilitli görünüyordu | `entitlements/gate.ts` |
+| **Kredi yetmeyen kapı "Yetersiz Kredi" açar:** `<Gate>` kilidi `insufficient_credits` ise tıklama sayfayı değiştirmez, `openInsufficientCredits({required, available, returnPath})` çağırır (`aria-haspopup="dialog"`, ekran okuyucuda "Kredi yetmiyor"); paket penceresi ve "PLUS" yazısı yok. Kurucuda kilit hiç yok | `components/entitlements/gate.tsx` (`creditShortfall`) |
+| **%90 penceresi kalan krediyi yazar** ("Paket Kredin 12 Aralık'ta sıfırlanır · 60 Kredi kaldı"); önce işin kaç kez yapılabileceğini (`remaining`) kredi diye yazıyordu. `Gate` artık `credits`, `required`, `usedPercent` taşır | `entitlements/sheet-copy.ts`, `types.ts` |
+| Yolun sıradaki kartında "Aç (X Kredi)" ile "Atla (0 Kredi)" ana düğmenin yerinde tek satır (`.cp-step-actions`, ana düğme 52 px, telefonda ikisi 44 px, satır kaymaz); fiyat sayfasında Ek Kredi "Satın al" 46 px. Kahramanın alt satırı "25 Kredi Hediye · Her özellik kredinle açık" (820 px'te iki satıra sığar) | `path-step-access.css`, `ui-v2-pay.css`, `landing-content.ts` (`HERO_FOOT`) |
+
+### Özellik kuralları
+
+| Kural | Nerede |
+|---|---|
+| **Çok sorulu soru çözümü önce sorar:** sayfadaki sorular modelsiz bulunur ("2 soru bulundu · Toplam 4 Kredi"), onaydan sonra tek istekte her soru kendi anahtarıyla düşer (`solve:<öğrenci>:<toplu>:q:<n>`, ya hepsi ya hiçbiri); çözülemeyen sorunun kredisi iade, iade edilen soru aynı anahtarla yeniden çözülmez (409) | `src/lib/solve/solve-batch.ts`, `/api/ai/solve/{detect,confirm,release}` |
+| **Canlı sesli öğretmen:** dakika ancak mikrofon izni verilip WebRTC bağlandıktan sonra düşer (`/connected`); mikrofon reddi 0 Kredi; bağlantıdan sonraki ilk 5 sn içinde teknik hatayla biten görüşmenin ilk dakikası iade; her dakika `live_voice:<oturum>:min:<n>` anahtarıyla, 60 sn'de bir; sonraki dakikaya kredi yetmiyorsa son 15 sn'de uyarı ve temiz bitiş (eksi bakiye yok) | `src/lib/tutor/realtime/billing.ts`, `/api/tutor/realtime-session/{connected,tick,end}` |
+| **Yeniden açma 0 Kredi** ("Açıldı · 0 Kredi"); **"Yeni Sorularla Üret · X Kredi"** önceki setlerin sorularını isteme verir ve kopya yasağını (`ANTI_CLONE_RULE`, birebir metin) yazar ve denetçiye ekler; eski setler silinmez, "Önceki setler" ile açılır | `anti-clone.ts`, `regenerate-copy.ts`, `regeneration-items.ts` |
+| **Önceden üretim yok:** hiçbir içerik önceden yazılmaz. Kurulum yalnız iskeleti kaydeder (arka planda yalnız belgenin öğretmen analizi); ısınma, "sıradaki ders" ve "iki ders önceden" kalktı; `exam_prep_prefetch` tablosuna yazan kod yok (tablo silinmedi) | `create/route.ts`, `node/*` |
+| **Talep anında bekleme:** her üretim tek karttan (`GenerationWaitCard`): süre tahmini (`estimateLabel`, "Ort. ~10–15 sn"), aşama satırı, Zihin Isıtma, 45 sn uyarısı, hata ve "Kredin iade edildi". Uzun işler (podcast, video, yazılı deneme) kalıcı arka plan işi; köşe göstergesi `running-jobs`, podcast iş kaydı `podcast-job.ts`, bitince çanda "Hazır · Aç (0 Kredi)" | `generation-wait-card.tsx`, `running-jobs-indicator.tsx` |
+| **Sıralı yol:** yalnız etkin adım açılır (`Aç ({X} Kredi)`) ya da atlanır (`Atla (0 Kredi)`, `skip_exam_prep_node`); ilerideki adım kilitli ama kredisi görünür; atlanan adım "Atlandı" rozetiyle durur, tamamlanmış sayılmaz ve sonradan açılabilir. Sırası gelmeyen adım uçta 403 `node_locked`. Yazılı deneme kurulumdan her zaman açık. Karar tek yerde | `path-step-access.ts`, göç `20261203121000_ders_yolu_atla.sql` |
+
+### Göçler (sırayla, **kod yayınından ÖNCE**, SQL ekranında)
+
+| Göç | Ne | Kod göçsüz? |
+|---|---|---|
+| `20261203120000_merkezi_kredi_sistemi` | iki havuz, ilkel RPC'ler, rezervasyon, planlar, PayTR, davet/klon/kod, mevcut kullanıcılar | **Değil**: yeni kod yalnız yeni fonksiyonları çağırır |
+| `20261203121000_ders_yolu_atla` | `skipped` durumu, `skip_exam_prep_node`, `complete_exam_prep_node` yeni gövde | **Değil**: Atla düşer |
+| `20261203130000_oturum_baglami_kredi` | `get_session_user_context` cüzdan alanları (göstergenin ilk değeri ek sorgusuz) | Güvenli: gösterge `/api/credits/wallet?ozet=1`'den okur |
+
+Eski kod bu göçlerden sonra da çalışır (eski fonksiyonlar tanımlı kalır). Her biri için aynı çalıştırmada kayıt satırı
+(`on conflict (version) do nothing`). `supabase db push` yok. Birleştirmede bir ajanın aynı sürüm numaralı ikinci göçü
+(`20261203130000_yol_plus_atlamasi_kalkar`) çıkarıldı: Plus atlamasını `20261203121000` zaten kaldırıyor ve o göç "Atla"
+mantığını taşımayan eski bir tamamlama gövdesi yazıyordu. Aynı sürüm numarasıyla iki göç yazmayın.
+
+Eski fiyatları sınayan testler (Faz 4, Kredi v3 göç zincirleri) o zincirlerin **tarihî** sayılarına sabitlendi; bugünkü
+tarifeyi `config.ts` ve merkezi kredi göçü söyler. Eski sayaç SQL'ini karakterize eden `hak-sistemi-karakterizasyon`
+yerine kapı ile SQL ayırmasının her eylem × cüzdanda aynı kararı verdiğini sınayan eşlik testi var.
+
+Bekçi: `merkezi-kredi-sql.test.ts` (göçü PGlite'ta: harcama sırası, tekillik, havuza iade, yetersiz bakiye, hoş geldin,
+kurucu muafiyeti, PayTR, ödeme iadesi, kapı–SQL eşliği, sabitler), `merkezi-kredi-servis.test.ts`, `merkezi-kredi-cuzdan.test.ts`,
+`merkezi-kredi-arayuz.test.tsx`, `merkezi-kredi-soru-coz.test.ts`, `merkezi-kredi-kesim-noktalari.test.ts`, `kredi-kapisi.test.ts`,
+`merkezi-kredi-metin-temizligi.test.ts`, `yeni-sorularla-uret*.test.ts(x)`, `anti-clone-kurali.test.ts`, `ders-yolu-atla.test.ts` (PGlite),
+`on-uretim-yok-sirali-yol.test.tsx`, `admin-refund-action.test.ts`, `hak-arayuzu.test.tsx` (kredi kapısı ve %90 penceresi); e2e
+`hak-arayuzu.spec.ts` (⚡ 25 Kredi, kredisi biten hesapta "Yetersiz Kredi", sohbette 402), `faz8.spec.ts` (stüdyo kartı kilitsiz;
+fikstür `/e2e/studyo?kredi=yok`), kayıt düğmesi `[data-hero-cta]` ile (metin `WELCOME_CTA`).

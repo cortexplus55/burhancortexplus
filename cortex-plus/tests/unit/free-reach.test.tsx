@@ -4,13 +4,9 @@ import { readSource } from "./helpers/node-sources";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { CreditGate } from "@/components/paywall/credit-gate";
-import {
-  NODE_KIND_ACTION,
-  actionForNodeKind,
-  creditGateCopy,
-  exceedsFreeDaily,
-  toolBeyondFreeDaily,
-} from "@/lib/billing/free-reach";
+import * as freeReach from "@/lib/billing/free-reach";
+import * as freeMeters from "@/lib/billing/free-meters";
+import { NODE_KIND_ACTION, actionForNodeKind, creditGateCopy } from "@/lib/billing/free-reach";
 
 /*
   19 Ekim 2026: ücretsiz öğrenci podcast'i kurup "oluştur"a basınca "Bu ders için kullanım hakkın
@@ -20,84 +16,82 @@ import {
 
   24 Ekim 2026: ücretsiz katman sayıya dayalı (haftada 3 ders, günde 3 mesaj, günde 1 fotoğraf). "Plus'ta"
   kararı fiyattan değil açık listeden (`PLUS_ONLY_ACTIONS`); fotoğraf ücretsizde açık, kendi sayacıyla.
+
+  3 Aralık 2026 (Merkezi Kredi): paket bazlı kilit yok; Plus listeleri silindi, her iş kredisi yetene açık.
 */
 const read = (path: string) => readSource(path).replace(/\r\n/g, "\n");
 
 afterEach(cleanup);
 
 describe("ücretsiz hakkı aşan işler", () => {
-  it("eşleme düğüm rotasıyla aynı", () => {
-    const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    const body = route.slice(route.indexOf("function actionForKind"), route.indexOf("async function knownTopicLabels"));
-    expect(body).toContain(`if (kind === "flashcards" || kind === "spaced") return "FLASHCARD_GENERATE"`);
-    expect(body).toContain(`if (kind === "lesson") return "STUDY_PLAN_GENERATE"`);
-    expect(body).toContain(`if (kind === "podcast") return "PODCAST_GENERATE"`);
-    expect(body).toContain(`if (kind === "oral") return "ORAL_EXAM_GENERATE"`);
-    expect(body).toContain(`return "QUIZ_GENERATE"`);
-    // Faz 4: doğru/yanlış ve yazılı deneme kendi koduyla.
-    expect(body).toContain(`if (kind === "true_false") return "TRUE_FALSE_GENERATE"`);
-    expect(body).toContain(`if (kind === "written_exam") return "PRACTICE_EXAM_GENERATE"`);
-    expect(Object.keys(NODE_KIND_ACTION).sort()).toEqual(["flashcards", "lesson", "oral", "podcast", "spaced", "true_false", "written_exam"]);
+  // Merkezi Kredi (3 Aralık 2026): istemcinin eşlemesi sunucununkiyle (node/shared.ts actionForKind) aynı.
+  it("eşleme düğüm rotasıyla aynı", async () => {
+    const { actionForKind } = await import("@/lib/learning/node/shared");
+    for (const kind of Object.keys(NODE_KIND_ACTION)) {
+      expect(actionForNodeKind(kind), kind).toBe(actionForKind(kind as Parameters<typeof actionForKind>[0]));
+    }
     expect(actionForNodeKind("quiz")).toBe("QUIZ_GENERATE");
+    expect(actionForKind("quiz")).toBe("QUIZ_GENERATE");
   });
 
-  it("podcast, sözlü, deneme, video ve ses Plus'ta; ders, test, kart, mesaj, fotoğraf sayaçla açık", () => {
-    for (const code of ["PODCAST_GENERATE", "ORAL_EXAM_GENERATE", "PRACTICE_EXAM_GENERATE", "VIDEO_GENERATE", "VOICE_TURN", "AUDIO_SYNTHESIZE"] as const) {
-      expect(exceedsFreeDaily(code), code).toBe(true);
+  it("Plus'a özel iş listesi yok (Merkezi Kredi): istemci de sunucu gibi yalnız krediye bakar", () => {
+    for (const name of ["exceedsFreeDaily", "toolBeyondFreeDaily"]) expect(name in freeReach, name).toBe(false);
+    for (const name of ["PLUS_ONLY_ACTIONS", "PLUS_ONLY_NODE_KINDS", "isPlusOnlyAction", "needsPlusOutsideFirstLesson"]) {
+      expect(name in freeMeters, name).toBe(false);
     }
-    for (const code of ["STUDY_PLAN_GENERATE", "QUIZ_GENERATE", "FLASHCARD_GENERATE", "AI_CHAT_STANDARD", "IMAGE_SOLUTION"] as const) {
-      expect(exceedsFreeDaily(code), code).toBe(false);
-    }
-    // Liste SQL'deki plus_only_action ile aynı.
-    const sql = read("supabase/migrations/20261024121000_free_tier_counts.sql");
-    for (const code of ["PODCAST_GENERATE", "ORAL_EXAM_GENERATE", "PRACTICE_EXAM_GENERATE", "VIDEO_GENERATE", "VOICE_TURN", "AUDIO_SYNTHESIZE"]) {
-      expect(sql.slice(sql.indexOf("FUNCTION public.plus_only_action"), sql.indexOf("FUNCTION public.plus_only_action") + 600)).toContain(`'${code}'`);
-    }
-    expect(["podcast", "oral", "written_exam", "video"].every(toolBeyondFreeDaily)).toBe(true);
-    expect(["lesson", "quiz", "flashcards", "true_false"].some(toolBeyondFreeDaily)).toBe(false);
+    const sources = ["src/lib/billing/free-reach.ts", "src/components/chat/chat-panel.tsx", "src/lib/teacher/auto-speak.ts"].map(read);
+    for (const source of sources) expect(source).not.toMatch(/PLUS_ONLY_ACTIONS|isPlusOnlyAction|audioLocked/);
   });
 
-  it("kapı cümlesi: ücretsizde podcast 'doldu' demez; ders sayacındaki iş de Plus'a yönlenir (tek ders)", () => {
-    expect(creditGateCopy("podcast", false)).toEqual({
-      // 11 Kasım 2026: ücretsizde açık olan, ilk dersin süre sınırı olmayan döngüsü.
-      message: expect.stringContaining("Podcast Plus'ta. Ücretsiz hesapta ilk hazırlığında ilk dersin (konu anlatımı, kartlar, doğru/yanlış ve konu testi) süre sınırı olmadan açık"),
-      beyondFreeDaily: true,
-    });
+  /*
+    Merkezi Kredi (3 Aralık 2026, metin temizliği): kapı cümlesi kilit ("… Plus'ta") değil kredi anlatır: iş kredi
+    ister, hoş geldin hediyesiyle her özellik açık, yol paket ya da süresiz Ek Kredi. Hangi işin kapıya düştüğü kilit
+    mantığının işi (ayrı iş); burada yalnız cümle tutulur.
+  */
+  it("kapı cümlesi: 'doldu' demez, 'Plus'ta' demez; iş kredi ister, yol paket ya da Ek Kredi", () => {
+    const podcast = creditGateCopy("podcast", false);
+    expect(podcast.beyondFreeDaily).toBe(true);
+    expect(podcast.message).toBe(
+      "Podcast için kredin yetmiyor. 25 Kredi Hediye ile her özellik açık; paket ya da süresiz Ek Kredi alarak devam edebilirsin.",
+    );
     expect(creditGateCopy("written_exam", false).beyondFreeDaily).toBe(true);
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): haftalık ders hakkı yok. İlk dersin dışındaki ders "doldu"
-    // demez, geri sayım göstermez; Plus cümlesi ve ücretsizde açık olanlar.
     const lesson = creditGateCopy("lesson", false);
     expect(lesson.beyondFreeDaily).toBe(true);
     expect(lesson.meter).toBeUndefined();
-    expect(lesson.message).toContain("Bu çalışma Plus'ta. Ücretsiz hesapta ilk hazırlığında ilk dersin");
-    expect(lesson.message).not.toMatch(/hafta|Pazartesi|hakkın bitti/);
-    expect(creditGateCopy("quiz", false)).toEqual(lesson);
-    expect(creditGateCopy("podcast", true)).toEqual({ message: "Bu dönemki kullanım hakkın doldu.", beyondFreeDaily: false });
+    expect(lesson.message).toContain("Ders için kredin yetmiyor.");
+    expect(lesson.message).not.toMatch(/hafta|Pazartesi|hakkın bitti|Plus'ta/);
+    // Her işin cümlesi aynı kalıp: işin adı + kredi; adı bilinmeyen iş "Bu çalışma".
+    expect(creditGateCopy("quiz", false).message).toContain("Konu testi için kredin yetmiyor.");
+    expect(creditGateCopy("gaps", false).message).toContain("Bu çalışma için kredin yetmiyor.");
+    expect(creditGateCopy("podcast", true)).toEqual({
+      message: "Bu dönemki Paket Kredin bitti; süresiz Ek Kredi alarak devam edebilirsin.",
+      beyondFreeDaily: false,
+    });
   });
 
-  it("ders sayacına düşen işin kapısı: Plus cümlesi, geri sayım yok (Stüdyo'da test, kart, doğru/yanlış)", () => {
+  // Merkezi Kredi (3 Aralık 2026): bileşen kapısı tek pencereye bağlı ("Yetersiz Kredi"). Paket kilidi yok: kapı
+  // "Plus'ta" demez, geri sayım göstermez; verilen eski cümleyi yazmaz, kendi kredi cümlesini yazar.
+  it("ders sayacına düşen işin kapısı: tek pencere, 'Plus'ta' ve geri sayım yok", () => {
     render(<CreditGate open onOpenChange={() => undefined} message="Kullanım hakkın doldu." action="QUIZ_GENERATE" />);
-    expect(screen.getByText(/Bu çalışma Plus'ta[.] Ücretsiz hesapta ilk hazırlığında ilk dersin/)).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
+    expect(screen.queryByText(/Plus'ta/)).toBeNull();
     expect(screen.queryByText(/hakkın doldu/)).toBeNull();
     expect(screen.queryByText(/yenilenir|yenilenene kadar/)).toBeNull();
     cleanup();
-    render(<CreditGate open onOpenChange={() => undefined} message="x" meter="lesson" actionLabel="Stüdyoda test, kart ve doğru/yanlış üretimi" />);
-    expect(screen.getByText(/Stüdyoda test, kart ve doğru.yanlış üretimi Plus'ta[.]/)).toBeTruthy();
-    expect(screen.queryByText(/yenilenir|yenilenene kadar/)).toBeNull();
-    cleanup();
   });
 
-  it("kapı, iş Plus'taysa cümleyi kendisi değiştirir; sayaçlı işte verilen cümle kalır", () => {
+  it("Plus'taki işin (podcast) ve sayaçlı işin (fotoğraf) kapısı da aynı pencere", () => {
     render(
       <CreditGate open onOpenChange={() => undefined} message="Podcast için kullanım hakkın doldu." action="PODCAST_GENERATE" actionLabel="Podcast" />,
     );
-    expect(screen.getByText(/Podcast Plus'ta\. Ücretsiz hesapta/)).toBeTruthy();
-    expect(screen.queryByText(/hakkın doldu/)).toBeNull();
+    expect(screen.queryByText(/Podcast Plus'ta/)).toBeNull();
+    expect(screen.getByText("Bu işlem için yeterli kredin yok.")).toBeTruthy();
     cleanup();
     render(
       <CreditGate open onOpenChange={() => undefined} message="Bugünkü 1 ücretsiz fotoğraftan çözüm hakkın bitti." action="IMAGE_SOLUTION" meter="photo" />,
     );
-    expect(screen.getByText("Bugünkü 1 ücretsiz fotoğraftan çözüm hakkın bitti.")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
+    expect(screen.queryByText(/hakkın bitti/)).toBeNull();
   });
 
   it("kapılar iş koduyla bağlı; deneme kurulumu 'Kredin yetersiz' demiyor", () => {
@@ -111,6 +105,7 @@ describe("ücretsiz hakkı aşan işler", () => {
     const mock = read("src/components/parity/mock-exam-setup.tsx");
     expect(mock).toContain(`action="PRACTICE_EXAM_GENERATE"`);
     expect(mock).not.toContain("Kredin yetersiz");
-    expect(read("src/components/parity/study-tools-hub.tsx")).toContain("toolBeyondFreeDaily(tool.id)");
+    // Merkezi Kredi: araç seçicide Plus rozeti yok.
+    expect(read("src/components/parity/study-tools-hub.tsx")).not.toContain("toolBeyondFreeDaily(tool.id)");
   });
 });

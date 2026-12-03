@@ -40,7 +40,8 @@ describe("quiz üretimi kredi sözleşmesi", () => {
   // Kredi v3 (24 Ekim 2026): Araçlar testi ders sayacından; 402'nin kodu (`free_lesson_limit`)
   // kapıya gitsin, düz `insufficient_credits` sayacı ve "Pazartesi" yenilenmesini kaybettiriyordu.
   it("402'de motorun ret kodunu olduğu gibi veriyor", () => {
-    expect(route).toContain('errorResponse(402, outcome.error || "insufficient_credits")');
+    // Merkezi Kredi (3 Aralık 2026): standart 402 gövdesi (kod + eksik tutar).
+    expect(route).toContain('errorResponse(402, outcome.error || "INSUFFICIENT_CREDITS", outcome.credit ?? {})');
     expect(route).not.toContain('if (outcome.status === 402) return errorResponse(402, "insufficient_credits")');
   });
 
@@ -71,7 +72,8 @@ describe("fiyat yüzeyleri tek utility", () => {
   });
 });
 
-describe("premium API'ler requireFeature ile kapılı", () => {
+// Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): ses ve sözlü uçlarında paket kilidi yok; kapı oturum + kredi.
+describe("ses ve sözlü uçları paket kilidi taşımaz", () => {
   for (const [file, feature] of [
     ["src/app/api/learning/speech/route.ts", "speech"],
     ["src/app/api/learning/podcast/audio/route.ts", "podcast"],
@@ -79,7 +81,7 @@ describe("premium API'ler requireFeature ile kapılı", () => {
   ] as const) {
     it(`${feature} özelliği ${file}`, () => {
       const src = read(file);
-      expect(src).toContain(`requireFeature(entitlements, "${feature}")`);
+      expect(src).not.toContain(`requireFeature(entitlements, "${feature}")`);
       expect(src).not.toContain("isPremiumUser(");
     });
   }

@@ -126,11 +126,18 @@ describe("açılış", () => {
     expect(net.actions()).toEqual(["start"]);
   });
 
-  it("ders: ısınma kurulum kartında bir kez istenir; hazırlık ekranı kendiliğinden başlar", async () => {
+  it("ders: ısınma isteği yok (3 Aralık 2026, önceden üretim yok); Aç ile gelince üretim hemen başlar; hazırlık ekranı kendiliğinden başlar", async () => {
     const net = stubFetch(() => ({ data: { ok: true } }));
     render(<ExamNodeSession {...BASE} kind="lesson" resumeEnabled openAttempt={false} />);
-    await waitFor(() => expect(net.of("warm")).toHaveLength(1));
-    expect(net.of("warm")[0]).toMatchObject({ action: "warm", familiarity: "basics", lessonFormat: 3 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(net.of("warm")).toHaveLength(0);
+    expect(net.of("start")).toHaveLength(0);
+    cleanup();
+    // `?ac=1` (yolda "Aç ({X} Kredi)"): kurulum kartı beklenmeden üretim istenir.
+    const opened = stubFetch(() => ({ data: { ok: true } }));
+    render(<ExamNodeSession {...BASE} kind="lesson" resumeEnabled openAttempt={false} autoStart />);
+    await waitFor(() => expect(opened.of("start")).toHaveLength(1));
+    expect(opened.of("warm")).toHaveLength(0);
     cleanup();
     const ready = stubFetch((body) =>
       body.action === "start" ? started({ type: "readiness", screen: { headline: "Neredeyse hazırsın", ready: false, lead: "İki konu kaldı.", topics: [], actions: [], mockLine: "" } }) : { data: { ok: true } },
@@ -237,7 +244,8 @@ describe("bitirme", () => {
     await screen.findByRole("button", { name: "Bitir" });
     fireEvent.click(screen.getByRole("button", { name: "Bitir" }));
     await screen.findByText("Dersin tamamı bu kadar");
-    fireEvent.click(screen.getByRole("button", { name: "Farklı anlat" }));
+    // Merkezi Kredi kural D (3 Aralık 2026): yeni anlatım düğmede kredisiyle.
+    fireEvent.click(screen.getByRole("button", { name: "Farklı anlat · 5 Kredi" }));
     expect(screen.queryByText("Dersin tamamı bu kadar")).toBeNull();
     // İkinci tık yok (3 Kasım 2026): tek tık yeni anlatımı başlatır, tekrar değil.
     await waitFor(() => expect(net.of("start")).toHaveLength(2));

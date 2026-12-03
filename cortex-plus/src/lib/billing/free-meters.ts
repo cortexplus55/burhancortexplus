@@ -1,6 +1,7 @@
 import type { ActionCode } from "@/lib/env";
 import { addDays, istanbulDay, isoWeekKey } from "@/lib/istanbul-day";
-import { FREE_FIRST_LESSON_CLAUSE } from "@/lib/billing/free-tier-copy";
+import { FREE_FIRST_LESSON_CLAUSE, NO_FEATURE_LOCK_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, REWARD_CREDITS, creditLabel } from "@/lib/credits/config";
 
 /**
  * Sayıya dayalı ücretsiz katman (24 Ekim 2026, ürün sahibinin kararı). İstemci de okuduğu için
@@ -37,28 +38,15 @@ export const FREE_REEXPLAIN_TOTAL = FREE_LIMITS.reexplain;
 /** Dönemsiz sayacın anahtarı (SQL `free_period_key('reexplain', …)` ile aynı). */
 export const TRIAL_PERIOD_KEY = "trial";
 
-/** Ücretsiz hesapta hiç açılmayan işler (SQL `plus_only_action` ile aynı liste). */
-export const PLUS_ONLY_ACTIONS: readonly ActionCode[] = [
-  "PODCAST_GENERATE",
-  "ORAL_EXAM_GENERATE",
-  "PRACTICE_EXAM_GENERATE",
-  "VIDEO_GENERATE",
-  "SKETCH_VIDEO_GENERATE",
-  "VOICE_TURN",
-  "AUDIO_SYNTHESIZE",
-];
-
-export function isPlusOnlyAction(code: ActionCode): boolean {
-  return PLUS_ONLY_ACTIONS.includes(code);
-}
-
-/** Yolda ücretsiz hesapta açılmayan adımlar (yazılı deneme test fiyatıyla yazılır ama Plus'ta). */
-export const PLUS_ONLY_NODE_KINDS: ReadonlySet<string> = new Set(["podcast", "oral", "written_exam"]);
+/*
+  Merkezi Kredi (3 Aralık 2026, Burhan): paket bazlı özellik kilidi yok. paket kilitli işler listesi
+  (`PLUS_ONLY_ACTIONS`, `PLUS_ONLY_NODE_KINDS`, `isPlusOnlyAction`, `needsPlusOutsideFirstLesson`) silindi; her işi
+  kredisi yeten herkes açar (`reserveCredits` → 402 `INSUFFICIENT_CREDITS`). SQL'deki eski `plus_only_action` yalnız
+  eski göçlerin tarihi; yeni kod çağırmaz.
+*/
 
 /**
- * Çağıran sayaç belirtmezse işin sayacı. Yolda derse dahil işler (test, kart, ders içi yardım) ve
- * kurulum işleri çağıranda "included" der; Stüdyo'daki test/kart varsayılanla ders sayacına düşer — ücretsiz
- * hesapta bu, işin Plus'ta olduğu demektir (`needsPlusOutsideFirstLesson`).
+ * Eski sayaçların eşlemesi (yalnız tarihî göç testleri ve yönetim görünümü okur; yeni kod sayaç kullanmaz).
  */
 export function defaultFreeMeter(code: ActionCode): FreeMeter | null {
   switch (code) {
@@ -79,15 +67,6 @@ export function defaultFreeMeter(code: ActionCode): FreeMeter | null {
     default:
       return null;
   }
-}
-
-/**
- * Ücretsiz hesapta ilk dersin döngüsü DIŞINDA açılmayan iş mi (11 Kasım 2026): Plus'a özel işler ve ders sayacına
- * düşen üretimler (ders, test, kart). Çalışma Stüdyosu rozetleri, kredi kapısı ve fiyat yüzeyleri bu tek kuralı okur.
- * İlk dersin kendi adımları bu kuraldan sunucuda ayrılır (`first-lesson-cycle.ts`).
- */
-export function needsPlusOutsideFirstLesson(code: ActionCode): boolean {
-  return isPlusOnlyAction(code) || defaultFreeMeter(code) === "lesson";
 }
 
 /** Dönemi olan sayaçlar: ders sayacının dönemi yok (sınır 0). */
@@ -146,17 +125,18 @@ const METER_NAME: Record<DailyFreeMeter, string> = {
 
 /**
  * Ders sayacına düşen işin kapı cümlesi (11 Kasım 2026): "doldu" denmez, beklemek çözmez. Kapılar bunu
- * `beyondFreeMessage` ile işin adına bağlar; ham hâli sunucu yanıtının kısa metni.
+ * `beyondFreeMessage` ile işin adına bağlar; ham hâli sunucu yanıtının kısa metni. Merkezi Kredi (3 Aralık 2026,
+ * metin temizliği): cümle kredi diliyle; paket bazlı kilit yok, yol paket ya da süresiz Ek Kredi.
  */
-export const FREE_LESSON_GATE_LINE = "Ücretsiz hesapta ilk dersin açık; devamı Plus'ta.";
+export const FREE_LESSON_GATE_LINE = "Bu iş için kredin yetmiyor; paket ya da süresiz Ek Kredi alarak devam edebilirsin.";
 
 /** 402 `free_lesson_limit` yanıtının metni (`errorResponse`) ve üretim hatası ekranının cümlesi. */
-export const FREE_LESSON_REFUSAL_MESSAGE = `${FREE_LESSON_GATE_LINE} Plus'a geçince bütün konular, yeni anlatımlar ve Çalışma Stüdyosu üretimleri açılır.`;
+export const FREE_LESSON_REFUSAL_MESSAGE = `${FREE_LESSON_GATE_LINE} ${NO_FEATURE_LOCK_SENTENCE}`;
 
-/** "Bugünkü 3 ücretsiz sohbet mesajı hakkın bitti." Ders sayacında: ilk ders açık, devamı Plus'ta. */
+/** "Bugünkü 3 ücretsiz sohbet mesajı hakkın bitti." Ders sayacında: kredi cümlesi. */
 export function freeLimitReachedLine(meter: FreeMeter): string {
   if (meter === "lesson") return FREE_LESSON_GATE_LINE;
-  if (meter === "reexplain") return `${FREE_LIMITS.reexplain} ücretsiz ${METER_NAME.reexplain} denemen bitti; devamı Plus'ta.`;
+  if (meter === "reexplain") return `${FREE_LIMITS.reexplain} ücretsiz ${METER_NAME.reexplain} denemen bitti; sonrakiler adım başına ${creditLabel(CREDIT_COSTS.step_reexplain)}.`;
   if (meter === "photo") return `Bu ayki ${FREE_LIMITS.photo} ücretsiz ${METER_NAME.photo} hakkın bitti.`;
   return `Bugünkü ${FREE_LIMITS[meter]} ücretsiz ${METER_NAME[meter]} hakkın bitti.`;
 }
@@ -164,7 +144,7 @@ export function freeLimitReachedLine(meter: FreeMeter): string {
 /** "Hakkın gece yarısı yenilenir." / fotoğraf: "Hakkın ay başında yenilenir." */
 export function freeMeterResetLine(meter: DailyFreeMeter): string {
   if (meter === "photo") return "Hakkın ay başında yenilenir.";
-  if (meter === "reexplain") return "Plus'ta \"Farklı anlat\" her adımda açık.";
+  if (meter === "reexplain") return `"Farklı anlat" her adımda açık; adım başına ${creditLabel(CREDIT_COSTS.step_reexplain)}.`;
   return "Hakkın gece yarısı yenilenir.";
 }
 
@@ -175,14 +155,18 @@ export function freeReexplainBadge(used: number): string {
 }
 
 /**
- * Pazarlama ve kapılarda tek cümle; ardına "var", "açık" ya da "ücretsiz" gelir. 31 Ekim 2026 (Paket J1 #3, "ilk doz
- * bedava"): ücretsiz hesapta ilk hazırlığın 1. konusu açık (free-topic-gate.ts). 11 Kasım 2026 akşamı (ürün sahibinin
- * kararı): haftalık ders hakkı yok; ücretsiz hesap ilk dersi, günlük mesajı ve günlük fotoğrafı kapsar.
+ * Kapılarda kısa cümle; ardına "var" ya da "açık" gelir. Merkezi Kredi (3 Aralık 2026): ücretsiz katman sayaçla değil
+ * hoş geldin hediyesiyle anlatılır ("25 Kredi Hediye ile her özellik"); pazarlama yüzeyleri `free-tier-copy.ts`'in
+ * yeni cümlelerini okur.
  */
-export const FREE_TIER_SENTENCE =
-  `${FREE_FIRST_LESSON_CLAUSE}; ayrıca günde ${FREE_CHAT_PER_DAY} sohbet mesajı ve ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan soru çözümü`;
+export const FREE_TIER_SENTENCE = FREE_FIRST_LESSON_CLAUSE;
 
-/** Davet: iki tarafa bir kez hediye (SQL `grant_referral_gift`, 90 kredi = 3 ders). */
-export const REFERRAL_GIFT_LESSONS = 3;
+/** Davet: iki tarafa bir kez hediye, Ek Kredi (Merkezi Kredi, 3 Aralık 2026; SQL `grant_referral_gift` aynı tutar). */
+export const REFERRAL_GIFT_CREDITS: number = REWARD_CREDITS.referral;
+/**
+ * @deprecated Eski metinler "N ders" diye yazıyor: hediyenin bugünkü ders tarifesiyle karşılığı (25 Kredi / ders 5).
+ * Metinler "Kredi" diye yazılınca (`REFERRAL_GIFT_CREDITS`) silinir.
+ */
+export const REFERRAL_GIFT_LESSONS: number = Math.floor(REWARD_CREDITS.referral / CREDIT_COSTS.lesson);
 /** Davet eden en çok bu kadar davet için hediye alır (SQL `grant_referral_gift`, `referral_counted`). */
 export const REFERRAL_MAX_INVITES = 3;

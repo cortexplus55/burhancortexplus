@@ -41,13 +41,14 @@ describe("hızlı işlem yalnız Plus'a", () => {
   });
 });
 
-describe("seslendirme 15 kredi / 900 karakter", () => {
-  it("göç fiyat satırını değiştirir, veri silmez; fiyat tablosu aynı sayıyı söyler", async () => {
+describe("seslendirme (19 Ekim 2026: 15 kredi / 900 karakter; Merkezi Kredi: yanıt başına 1)", () => {
+  it("eski göç fiyat satırını değiştirir, veri silmez; bugünkü tarife yanıt başına 1 Kredi ve göçün aynası aynı", async () => {
     const sql = readFileSync("supabase/migrations/20261019130000_audio_credit_15.sql", "utf8").replace(/^--.*$/gm, "");
     expect(sql).toMatch(/SET credit_cost = 15/);
     expect(sql).toContain("WHERE action_code = 'AUDIO_SYNTHESIZE'");
     expect(sql).not.toMatch(/\b(DROP|DELETE|TRUNCATE)\b/);
     const { CREDIT_PRICE_TABLE } = await import("@/lib/credits/price-table");
-    expect(CREDIT_PRICE_TABLE.AUDIO_SYNTHESIZE.credits).toBe(15);
+    expect(CREDIT_PRICE_TABLE.AUDIO_SYNTHESIZE.credits).toBe(1);
+    expect(readFileSync("supabase/migrations/20261203120000_merkezi_kredi_sistemi.sql", "utf8")).toContain("('AUDIO_SYNTHESIZE', 1,");
   });
 });

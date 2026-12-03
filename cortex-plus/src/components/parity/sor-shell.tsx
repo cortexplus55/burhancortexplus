@@ -33,6 +33,9 @@ import { profilePlanView } from "@/lib/billing/tier-presentation";
 import { ExamChatMenu } from "@/components/parity/exam-chat-menu";
 import { ExamCountdownBadge } from "@/components/parity/exam-countdown-badge";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { CreditMeter } from "@/components/credits/credit-meter";
+import { InsufficientCreditsHost } from "@/components/credits/insufficient-credits-dialog";
+import { RunningJobsIndicator } from "@/components/learning/running-jobs-indicator";
 import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import type { RecentConversation } from "@/lib/student/conversation-time";
 import "@/styles/parity-shell.css";
@@ -325,6 +328,8 @@ export function ParitySorShell({
       <NativeOnboardingGate suppressed={chrome === "session"} />
       {/* Telefona kurulum olayı (20 Kasım 2026, Faz 8): sayfa geçişlerinde de saklanır; "Ana Ekrana Ekle" kartı okur. */}
       <InstallPromptCapture />
+      {/* Devam eden uzun işler (3 Aralık 2026): podcast, video, yazılı deneme sunucuda sürerken köşede küçük gösterge. */}
+      {chrome === "session" ? null : <RunningJobsIndicator />}
       {showTopBar ? (
         <header className="cx-home-top">
           {/* Logo (13 Kasım 2026, tasarım tahtası): depodaki dosya düz <img>; üstünde iki maskeli katman (parıltı, renk
@@ -392,13 +397,11 @@ export function ParitySorShell({
               <span>{streakCount}</span>
               {freezeState ? <StreakFreezeBadge state={freezeState} compact /> : null}
             </button>
-            {showBuy ? (
-              <Link href="/pay" className="cx-home-buy" aria-label="Plus planına bak">
-                {/* Telefonda mevcut kısa etiket ("Plus"); yazılar eski çubuktakiyle aynı. */}
-                <span className="cx-home-buy-full">Plus&apos;a geç</span>
-                <span className="cx-home-buy-short">Plus</span>
-              </Link>
-            ) : null}
+            {/* Kredi göstergesi (3 Aralık 2026, Merkezi Kredi): giriş yapmış her kullanıcıda, eski "Plus'a geç" hapının
+                yerinde. Satın alma ("Ek Kredi Al", "Paketleri İncele") açtığı "Kredi & Kullanım" penceresinde. */}
+            <CreditMeter initial={account?.credits ?? null} />
+            {/* Ücretsiz katmanın Plus hapı kalktı (paket kilidi yok); satış göstergenin penceresinden. showBuy yalnız
+                kampanya bandını açar. */}
             {/* Bildirim çanı (Faz 6, 20 Kasım 2026): kapsülün solunda; telefonda kapsül yokken de görünür. */}
             <NotificationBell />
             <AccountCapsule
@@ -572,6 +575,9 @@ export function ParitySorShell({
         />
       ) : null}
 
+      {/* Yetersiz Kredi (3 Aralık 2026): tek pencere, her öğrenci kabuğunda (ders ve test oturumları dahil). Sunucu
+          402 INSUFFICIENT_CREDITS dönünce ya da bir bileşen kapısı açınca gelir; çalışma altında yerinde kalır. */}
+      {account?.isAdmin ? null : <InsufficientCreditsHost />}
       <ParityDialogHost onOpenMenu={openMenuFromUrl} plan={planView} />
       <Suspense fallback={null}>
         <MenuDialogUrlSync onOpen={openMenuFromUrl} />

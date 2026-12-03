@@ -1,7 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACTION_CODES, ADDON_PACKS, CREDIT_PRICE_TABLE, PLAN_ALLOWANCES } from "@/lib/credits/price-table";
 import { FREE_LIMITS } from "@/lib/billing/free-meters";
 
 /*
@@ -122,8 +121,8 @@ afterAll(() => db.close());
 describe("20261119120000 kredi ekonomisi", () => {
   it("credit_rules fiyat tablosuyla birebir (bu zincirde kurulu her eylem kodu)", async () => {
     const live = await rules();
-    // Zincirde olmayan eski kodlar (başka göçlerin tohumu) burada yok; olanların hepsi kodla aynı.
-    for (const code of ACTION_CODES) if (code in live) expect(live[code], code).toBe(CREDIT_PRICE_TABLE[code].credits);
+    // Merkezi Kredi (3 Aralık 2026): bu göçün sayıları tarihîdir; bugünkü tarife `config.ts` ve merkezi kredi göçünde
+    // (bekçi `merkezi-kredi-sql.test.ts`). Burada Faz 4 göçünün kendi yazdığı değerler sınanır.
     // Bölüm 1'in sayıları.
     expect(live).toMatchObject({
       AI_CHAT_STANDARD: 1,
@@ -141,14 +140,16 @@ describe("20261119120000 kredi ekonomisi", () => {
     });
   });
 
-  it("plan havuzları ve ek paketler koddaki sayılar; abonelik satırının credit_amount'u 0 kalır", async () => {
+  it("plan havuzları ve ek paketler Faz 4'ün (tarihî) sayıları; abonelik satırının credit_amount'u 0 kalır", async () => {
     const rows = await plans();
-    expect(rows["plus-haftalik"]?.monthly_allowance).toBe(PLAN_ALLOWANCES.plusWeekly);
-    expect(rows["plus-aylik"]?.monthly_allowance).toBe(PLAN_ALLOWANCES.plusMonthly);
-    expect(rows["plus-yillik"]?.monthly_allowance).toBe(PLAN_ALLOWANCES.plusYearly);
-    expect(rows["sigma-aylik"]?.monthly_allowance).toBe(PLAN_ALLOWANCES.sigmaMonthly);
-    expect(rows["sigma-yillik"]?.monthly_allowance).toBe(PLAN_ALLOWANCES.sigmaYearly);
-    for (const pack of ADDON_PACKS) expect(rows[pack.slug]?.credit_amount, pack.slug).toBe(pack.credits);
+    expect(rows["plus-haftalik"]?.monthly_allowance).toBe(2500);
+    expect(rows["plus-aylik"]?.monthly_allowance).toBe(4350);
+    expect(rows["plus-yillik"]?.monthly_allowance).toBe(4350);
+    expect(rows["sigma-aylik"]?.monthly_allowance).toBe(14500);
+    expect(rows["sigma-yillik"]?.monthly_allowance).toBe(14500);
+    for (const [slug, credits] of [["ek-kredi-50", 900], ["ek-kredi-150", 2350], ["ek-kredi-400", 5400]] as const) {
+      expect(rows[slug]?.credit_amount, slug).toBe(credits);
+    }
     for (const slug of ["plus-haftalik", "plus-aylik", "sigma-aylik"]) expect(rows[slug]?.credit_amount, slug).toBe(0);
   });
 

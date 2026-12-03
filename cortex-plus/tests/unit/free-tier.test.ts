@@ -3,6 +3,7 @@ import { readSource } from "./helpers/node-sources";
 import { describe, expect, it } from "vitest";
 import { quotaView } from "@/lib/credits/period";
 import {
+  DOCUMENT_CREDIT_SENTENCE,
   FREE_DOCUMENT_SENTENCE,
   FREE_PAGE_TOTAL,
   FREE_PREP_LIMIT,
@@ -36,41 +37,27 @@ describe("ücretsiz katman sınırları", () => {
   });
 
   // 31 Ekim 2026 (Paket J1 #3, ilk doz bedava): 5 → 25 sayfa.
-  it("bir hazırlık ve toplam 25 sayfa; fiyat tablosu aynı sayıları gösteriyor", () => {
+  it("bir hazırlık ve toplam 25 sayfa kapıda; fiyat tablosu kilit değil kredi anlatır (Merkezi Kredi)", () => {
+    // Kapının sayıları (kilit mantığı, ayrı iş) yerinde.
     expect(FREE_PREP_LIMIT).toBe(1);
     expect(FREE_PAGE_TOTAL).toBe(25);
     const rows = tierComparisonRows();
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): sınır aynı; fiyat tablosunda ve kapıda görünür, Plus'a yönlendirir.
-    expect(rows.find((row) => row.label === "Sınav hazırlığı")?.free).toBe("1 (yenisi Plus'ta)");
-    expect(rows.find((row) => row.label === "Belge işleme")?.free).toBe("Toplam 25 sayfa (fazlası Plus'ta)");
-    expect(FREE_DOCUMENT_SENTENCE).toBe("Ücretsiz hesapta tek sınav hazırlığı ve toplam 25 sayfa belge var; daha fazlası Plus'ta.");
+    // Merkezi Kredi (3 Aralık 2026): fiyat tablosunda hazırlık ve sayfa sınırı satırı yok; belge kademeli kredi.
+    expect(rows.find((row) => row.label === "Sınav hazırlığı")).toBeUndefined();
+    expect(rows.find((row) => row.label === "Belge işleme")).toBeUndefined();
+    for (const row of rows) expect(`${row.free} ${row.plus} ${row.sigma}`, row.label).not.toMatch(/Plus'ta|Toplam \d+ sayfa/);
+    expect(FREE_DOCUMENT_SENTENCE).toBe(DOCUMENT_CREDIT_SENTENCE);
+    expect(FREE_DOCUMENT_SENTENCE).not.toMatch(/Plus'ta|toplam \d+ sayfa/);
     expect(freePageCapLine(211, 25)).toContain("211 sayfalık belgenin ilk 25 sayfası");
   });
 
-  it("hazırlık sınırı kurulumda ve okul kopyasında uygulanıyor; hedef puan kaydı sayılmıyor", () => {
-    const limit = read("src/lib/billing/free-prep-limit.ts");
-    expect(limit).toMatch(/\.neq\("exam_type", "hedef"\)/);
-    for (const route of ["src/app/api/learning/exam-prep/create/route.ts", "src/app/api/school/route.ts"]) {
-      expect(read(route)).toMatch(/if \(await freePrepLimitReached\(service, userId\)\)/);
-    }
-    expect(FREE_PREP_LIMIT_CODE).toBe("free_prep_limit");
-    // kıyas ürünündeki gibi ders seçilince kapı: sihirbaz ve sohbet ikisi de.
-    expect(read("src/components/parity/exam-create-wizard.tsx")).toMatch(/if \(prepLimitReached\) \{\s*openPaywall\(FREE_PREP_LIMIT_MESSAGE\)/);
-    expect(read("src/components/parity/exam-create-chat.tsx")).toMatch(/if \(prepLimitReached\) \{/);
-  });
-
-  it("5 sayfa: PDF ve diğer belgeler kalan hak kadar işleniyor", () => {
+  // Merkezi Kredi (3 Aralık 2026): hazırlık sayısı sınırı kalktı (free-prep-limit.ts silindi); belgesiz yol 2 Kredi.
+  it("belge kademesi: seçilen aralığın sayfası; işlenen sayfa sayısı yazılır", () => {
     const pdf = read("src/lib/documents/pdf-ingestion.ts");
-    expect(pdf).toMatch(/const remaining = await freePagesRemaining\(service, userId, documentId\);\s*if \(remaining === 0\) throw new Error\("free_page_limit"\);/);
-    // Faz 2 (madde 5): ücretsiz hak sayfa SAYISIdır; seçilen aralığın başından sayılır, seçilen son sayfa tavandır.
-    expect(pdf).toMatch(/const freeCap = remaining == null \? null : range\.start - 1 \+ remaining;/);
-    expect(pdf).toMatch(/const pageCap = minCap\(freeCap \?\? paidCap, range\.end\);/);
+    expect(pdf).not.toContain("freePagesRemaining");
     expect(pdf).toMatch(/page_count: Math\.max\(0, total - range\.start \+ 1\)/);
-    expect(pdf).toMatch(/const total = cappedPageTotal\(read\.total, pageCap\);/);
     expect(pdf).toMatch(/source_page_count: read\.total/);
-    const other = read("src/lib/rag/pipeline.ts");
-    expect(other).toMatch(/if \(freeRemaining === 0\) return failAndRelease\("free_page_limit"\);/);
-    expect(read("src/lib/documents/free-pages.ts")).toMatch(/\.in\("status", \["completed", "processing"\]\)/);
+    expect(read("src/lib/rag/pipeline.ts")).not.toContain("free_page_limit");
   });
 
   it("resim sayfası hakkı dolunca belge düşmüyor; yalnız hiçbir sayfa okunamazsa", () => {
@@ -90,22 +77,19 @@ describe("ücretsiz katman sınırları", () => {
   });
 
   // Kredi sistemi v2: ücretlide sayfa başına kredi (metinli 2, taranmış +6).
-  it("ücretsizde belge işleme ders hakkından yemiyor; ücretlide sayfa başına", () => {
+  // Merkezi Kredi (3 Aralık 2026): belge başına tek kademeli kesinti (merkezi-kredi-kesim-noktalari.test.ts).
+  it("belge ücreti tek kesinti; taranmış sayfa için ayrı ücret yok", () => {
     const pdf = read("src/lib/documents/pdf-ingestion.ts");
-    expect(pdf).toMatch(/if \(remaining === null\) \{\s*if \(!reservationId\) \{/);
-    // Pencereli işleme (31 Ekim 2026): duraklayıp süren okuma kalan sayfalar için kendi ayırmasını açar.
-    expect(pdf).toMatch(/reservationId = await ensureReservation\(service, userId, documentId, lease, affordable, firstPage\);/);
-    expect(pdf).toMatch(/chargeNow\(service, userId, "DOCUMENT_SCAN_PAGE"/);
+    expect(pdf).toContain("chargeDocumentUpload");
+    expect(pdf).not.toContain("DOCUMENT_SCAN_PAGE\", `document_scan");
     const route = read("src/app/api/documents/process/route.ts");
-    expect(route).toMatch(/const freeTier = \(await freePagesRemaining\(service, userId, doc\.id\)\) !== null;/);
-    // Faz 4: metin sayfası ceil(n / 5) birim; önden ayrılan ilk birim kesinleşir, kalanı aynı anahtarla bir kez.
-    expect(route).toMatch(/if \(!freeTier\) \{[\s\S]{0,400}const textUnits = textPageUnits\(/);
-    expect(route).toMatch(/if \(textUnits >= 1\) \{\s*await commitCredits/);
-    expect(route).toMatch(/chargeNow\(service, userId, "DOCUMENT_SCAN_PAGE", `document_scan_\$\{doc\.id\}`, result\.scannedPages \?\? 0\)/);
+    expect(route).not.toContain("freeTier");
+    expect(route).not.toContain("textPageUnits(");
   });
 
-  it("önceden hazırlama dönem hakkını da sayıyor (#243 hatası)", () => {
-    expect(read("src/lib/credits/spendable-server.ts")).toMatch(/free_allowance_remaining/);
-    expect(read("src/app/api/learning/exam-prep/node/route.ts")).toMatch(/canAffordLesson\(service, userId, rule\.credit_cost\)/);
+  it("harcanabilir hak Paket Kredisi + Ek Kredi'yi sayıyor (#243 hatası); önceden hazırlama yok (3 Aralık 2026)", () => {
+    expect(read("src/lib/credits/spendable-server.ts")).toMatch(/period_credits, period_expires_at, bonus_topup_credits/);
+    expect(read("src/app/api/learning/exam-prep/node/route.ts")).not.toContain("canAffordLesson(");
+    expect(read("src/lib/learning/node/start.ts")).not.toContain("canAffordLesson(");
   });
 });

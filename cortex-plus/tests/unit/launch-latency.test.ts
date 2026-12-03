@@ -5,8 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 const { teacherQuizLoop } = await import("@/lib/learning/teacher-quiz-run");
-const { waitForPrefetchReady } = await import("@/lib/learning/lesson-prefetch");
-const { topicLessonInFlight } = await import("@/lib/learning/topic-test-prefetch");
 const { preparingTitle } = await import("@/components/parity/node-generation-progress");
 
 /*
@@ -103,102 +101,12 @@ describe("konu testi: öğrenci beklerken yalnız pedagojik sorun için tur aç�
     expect(loop.questions).toHaveLength(5);
   });
 
-  it("node rotası: öğrenci isteği urgent, önceden yazım değil; deadline istek saatinden", () => {
+  it("node rotası: her yazım öğrenci isteğidir (önceden yazım yok, 3 Aralık 2026), urgent; deadline istek saatinden", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain("urgent: input.charge !== false,");
+    expect(route).toContain("urgent: true,");
+    expect(route).not.toContain("input.charge");
     expect(route).toContain("const startedAt = input.requestStartedAt ?? Date.now();");
     expect(route).toContain("requestStartedAt: requestStarted,");
-  });
-});
-
-/** `exam_prep_prefetch` satırını sırayla değiştiren sahte istemci. */
-function prefetchRows(rows: (Record<string, unknown> | null)[]) {
-  let i = 0;
-  return {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          eq: () => ({
-            maybeSingle: async () => ({ data: rows[Math.min(i++, rows.length - 1)] }),
-          }),
-        }),
-      }),
-    }),
-  } as never;
-}
-
-describe("önceden yazım süren testi bekle, ikinci kez yazma", () => {
-  const fresh = () => new Date().toISOString();
-
-  it("anahtarı tutmayan yazım beklenmez (dersten önce yazılan test)", async () => {
-    let t = 0;
-    const service = prefetchRows([{ status: "creating", updated_at: fresh(), payload: { prefetchVariant: "quiz:orta:" } }]);
-    const ready = await waitForPrefetchReady(service, { userId: "u", nodeId: "n", maxMs: 30_000, variant: "quiz:orta:Labc", matchedMaxMs: 100_000 }, () => (t += 10));
-    expect(ready).toBe(false);
-    expect(t).toBeLessThan(100);
-  });
-
-  it("anahtarı tutan yazım 30 sn'den uzun da sürse beklenir ve hazır olunca alınır", async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 0;
-      const creating = { status: "creating", updated_at: new Date().toISOString(), payload: { prefetchVariant: "quiz:orta:Labc" } };
-      const rows = [...Array.from({ length: 50 }, () => creating), { status: "ready", updated_at: new Date().toISOString(), payload: {} }];
-      const service = prefetchRows(rows);
-      const pending = waitForPrefetchReady(
-        service,
-        { userId: "u", nodeId: "n", maxMs: 30_000, variant: "quiz:orta:Labc", matchedMaxMs: 100_000 },
-        () => clock,
-      );
-      for (let step = 0; step < 60; step += 1) {
-        clock += 1_000;
-        await vi.advanceTimersByTimeAsync(1_000);
-      }
-      await expect(pending).resolves.toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("rota beklemeye anahtarı ve uzun sınırı veriyor", () => {
-    const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain("await waitForPrefetchReady(service, { userId, nodeId, maxMs: 30_000, variant, matchedMaxMs: PREFETCH_MATCHED_WAIT_MS });");
-    expect(route).toMatch(/const PREFETCH_MATCHED_WAIT_MS = 100_000;/);
-  });
-});
-
-describe("ders yazılırken konu testi önceden yazılmaz", () => {
-  const service = (lessonNodes: string[], attempts: number) =>
-    ({
-      from: (table: string) => {
-        if (table === "exam_prep_nodes") {
-          const chain = {
-            select: () => chain,
-            eq: () => chain,
-            then: (resolve: (value: unknown) => void) => resolve({ data: lessonNodes.map((id) => ({ id })) }),
-          };
-          return chain;
-        }
-        const chain = {
-          select: () => chain,
-          eq: () => chain,
-          in: () => chain,
-          gte: () => Promise.resolve({ count: attempts }),
-        };
-        return chain;
-      },
-    }) as never;
-
-  it("son 10 dakikada açılmış ders denemesi varsa yazım sürüyor sayılır", async () => {
-    await expect(topicLessonInFlight(service(["l1"], 1), { prepId: "p", userId: "u", topicId: "t" })).resolves.toBe(true);
-    await expect(topicLessonInFlight(service(["l1"], 0), { prepId: "p", userId: "u", topicId: "t" })).resolves.toBe(false);
-    await expect(topicLessonInFlight(service([], 3), { prepId: "p", userId: "u", topicId: "t" })).resolves.toBe(false);
-  });
-
-  it("rota yalnız önceden yazımda ve kaydedilmiş ders yokken atlar", () => {
-    const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toMatch(/prefetch &&\s*kind === "quiz" &&\s*teachingV2 &&\s*topic\?\.id &&\s*!quizLesson &&\s*\(await topicLessonInFlight/);
-    expect(route).toContain('return NextResponse.json({ ok: true, skipped: "lesson_building" });');
   });
 });
 

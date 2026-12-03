@@ -8,8 +8,10 @@ import {
   StudioFrame,
   StudioPaywall,
   StudioProgress,
+  StudioReopenedBadge,
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
+import { reopenLabel, studioRegenerateLabel } from "@/lib/learning/regenerate-copy";
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
@@ -61,19 +63,28 @@ export function FlashcardStudio({
   const [known, setKnown] = useState(0);
   const [again, setAgain] = useState(0);
   const [paywall, setPaywall] = useState(false);
+  // Merkezi Kredi kural D (3 Aralık 2026): bu destenin kimliği, oturumun eski desteleri ve "Açıldı · 0 Kredi".
+  const [setId, setSetId] = useState<string | null>(null);
+  const [pastSets, setPastSets] = useState<{ id: string; title: string; cards: Card[] }[]>([]);
+  const [reopened, setReopened] = useState(false);
   const wait = useStudioWait();
 
   const card = cards[index];
 
-  async function start(topic: string) {
+  async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
+    // "Yeni Kartlarla Üret": önceki destelerin kimlikleri sunucuya gider (kartlar orada okunur); eski deste silinmez.
+    const kept = options.regenerate && setId && cards.length ? [{ id: setId, title, cards }, ...pastSets.filter((row) => row.id !== setId)] : pastSets;
+    if (options.regenerate) setPastSets(kept);
+    const previousSetIds = options.regenerate ? kept.filter((row) => row.title === title).map((row) => row.id).slice(0, 10) : [];
     setTopic(topic);
     setPhase("loading");
     const run = wait.begin();
     const result = await postStudio<{
+      setId?: string;
       title?: string;
       cards?: Card[];
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
@@ -83,6 +94,7 @@ export function FlashcardStudio({
         topic,
         count,
         ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
+        ...(previousSetIds.length ? { previousSetIds } : {}),
       },
       { signal: run.signal },
     );
@@ -99,6 +111,8 @@ export function FlashcardStudio({
       return;
     }
     wait.finish();
+    setSetId(result.data.setId ?? null);
+    setReopened(false);
     setTitle(result.data.title ?? topic);
     setNotice(sourceNotice(result.data.source));
     setCards(result.data.cards);
@@ -150,6 +164,7 @@ export function FlashcardStudio({
 
       {phase === "loading" ? (
         <StudioWaiting
+          feature="flashcards"
           title="Desten kuruluyor"
           lead={`${count} kart${sourceDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
           topic={topic}
@@ -166,6 +181,7 @@ export function FlashcardStudio({
       {phase === "play" && card ? (
         <>
           <StudioProgress index={index} total={cards.length} />
+          {reopened ? <StudioReopenedBadge /> : null}
           <p className="ls-credit" style={{ marginBottom: "0.85rem" }}>
             {title}
           </p>
@@ -217,9 +233,28 @@ export function FlashcardStudio({
             setFlipped(false);
             setKnown(0);
             setAgain(0);
+            setReopened(true);
             setPhase("play");
           }}
           onNew={() => setPhase("entry")}
+          regenerate={{ label: studioRegenerateLabel("flashcards", "Yeni Kartlarla Üret"), onClick: () => void start(topic, { regenerate: true }) }}
+          previousSets={pastSets
+            .filter((row) => row.id !== setId)
+            .map((row, i) => ({
+              id: row.id,
+              label: reopenLabel(`${i + 1}. deste · ${row.title} · ${row.cards.length} kart`),
+              onOpen: () => {
+                setSetId(row.id);
+                setTitle(row.title);
+                setCards(row.cards);
+                setIndex(0);
+                setFlipped(false);
+                setKnown(0);
+                setAgain(0);
+                setReopened(true);
+                setPhase("play");
+              },
+            }))}
         />
       ) : null}
 

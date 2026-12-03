@@ -9,7 +9,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { readSource } from "./helpers/node-sources";
 import { WorkCapacityCard, WORK_CAPACITY_COPY } from "@/components/profile/work-capacity-card";
-import { remainingCapacity } from "@/lib/credits/price-table";
 import { ExamReadinessScreen } from "@/components/parity/exam-readiness-screen";
 import { buildReadinessScreen, REPORT_CARD_COPY } from "@/lib/learning/readiness-screen";
 import { READY_HEADLINE, type TopicMasterySnapshot } from "@/lib/learning/learning-tracking";
@@ -86,28 +85,33 @@ const links = {
   quiz: "/test",
 };
 
-describe("Faz 4 — /ayarlar Kalan Çalışma Kapasiten (ücretli görünüm)", () => {
-  it("Plus aylık tam hak (4.350): 197 ders, 310 test, 4.350 sohbet", () => {
-    expect(remainingCapacity(4350)).toEqual({ lessons: 197, tests: 310, chats: 4350 });
-    const html = renderToStaticMarkup(createElement(WorkCapacityCard, { remaining: 4350 }));
-    expect(html).toContain(WORK_CAPACITY_COPY.title);
-    expect(html).toContain("<strong>197</strong><span>ders</span>");
-    expect(html).toContain("<strong>310</strong><span>test</span>");
-    expect(html).toContain("<strong>4.350</strong><span>sohbet</span>");
-    expect(html).toContain("%100 ücretsiz tekrar");
+describe("/ayarlar Kredin kartı (Merkezi Kredi, 3 Aralık 2026: adet karşılığı yok)", () => {
+  const credits = {
+    periodCredits: 420,
+    periodCreditsTotal: 600,
+    periodExpiresAt: "2027-01-05T09:00:00.000Z",
+    bonusTopupCredits: 200,
+    totalCredits: 620,
+    unlimited: false,
+  };
+
+  it("iki havuz kredi olarak yazılır; 'N ders / N test / N sohbet' yok", () => {
+    const html = renderToStaticMarkup(createElement(WorkCapacityCard, { credits }));
+    expect(html).toContain(`${WORK_CAPACITY_COPY.title}: 620 Kredi`);
+    expect(html).toContain("<strong>420 / 600</strong>");
+    expect(html).toContain("Paket Kredisi · Bitiş: 5 Ocak 2027");
+    expect(html).toContain("<strong>200</strong>");
+    expect(html).toContain("Ek Kredi · Süresiz");
+    expect(html).toContain('href="/krediler"');
+    expect(html).not.toMatch(/<span>(ders|test|sohbet)<\/span>|Kalan Çalışma Kapasiten/);
   });
 
-  it("Sınav Haftası (2.500) ve Sigma (14.500) karşılıkları Math.floor ile", () => {
-    expect(remainingCapacity(2500)).toEqual({ lessons: 113, tests: 178, chats: 2500 });
-    expect(remainingCapacity(14500)).toEqual({ lessons: 659, tests: 1035, chats: 14500 });
-    expect(remainingCapacity(21)).toEqual({ lessons: 0, tests: 1, chats: 21 });
-    expect(remainingCapacity(-5)).toEqual({ lessons: 0, tests: 0, chats: 0 });
-  });
-
-  it("kart abonede ve kredisi olanda görünür, kurucuda görünmez", () => {
+  it("kart kredisi okunan öğrencide görünür, kurucuda görünmez; plan açıklamasında Plus kilidi ve adet vaadi yok", () => {
     const page = readSource(path.join(ROOT, "src/app/ayarlar/page.tsx"));
-    expect(page).toContain("const showCapacity = !account.isAdmin && (account.isPremium || remainingCredits > 0);");
-    expect(page).toContain("{showCapacity ? <WorkCapacityCard remaining={remainingCredits} /> : null}");
+    expect(page).toContain("const showCapacity = !account.isAdmin && credits !== null && !credits.unlimited;");
+    expect(page).toContain("{showCapacity && credits ? <WorkCapacityCard credits={credits} /> : null}");
+    expect(page).not.toMatch(/Plus ile podcast|ayda yaklaşık/);
+    expect(page).toContain("${NO_FEATURE_LOCK_SENTENCE}");
   });
 });
 

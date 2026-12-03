@@ -13,16 +13,18 @@
  * kvkk_aydinlatma    src/lib/legal/kvkk-text.ts   — 26 Kasım 2026 (mobil uygulama: bildirim anahtarı, Apple/Google, RevenueCat,
  *                    giriş yapmadan silme); 8 Kasım (IP); 7 Kasım (çocuk özeti, tedarikçiler, saklama, başvuru);
  *                    15 Kasım 2026 metin açıklamasıydı, onay sürümü değişmemişti (`KVKK_NON_MATERIAL_REVISIONS`)
- * kullanim_kosullari src/lib/legal/terms-text.ts  — 26 Kasım 2026 (mağaza aboneliği, Bildir, silme yolu); 21 Kasım (ücretsiz
- *                    hesabın kapsamı); 7 Kasım (yaş ve veli izni, yüklenen içerik, sıralama)
+ * kullanim_kosullari src/lib/legal/terms-text.ts  — 3 Aralık 2026 (Merkezi Kredi: iki havuz, Ek Kredi, hoş geldin hediyesi,
+ *                    paket kilidi yok); 26 Kasım (mağaza aboneliği, Bildir, silme yolu); 21 Kasım (ücretsiz hesabın
+ *                    kapsamı); 7 Kasım (yaş ve veli izni, yüklenen içerik, sıralama)
  */
 export const LEGAL_VERSIONS = {
   // 26 Kasım 2026 (mağaza uyumluluğu): yeni alıcılar (Apple, Google bildirim ve mağaza, RevenueCat) ve yeni veri
   // (bildirim cihaz anahtarı): KVKK'ya göre esaslı değişiklik, yeniden onay istenir.
   kvkk_aydinlatma: "2026-11-26",
-  // 26 Kasım 2026: web satışı ile mobil uygulamadaki mağaza aboneliği ayrı yazıldı (otomatik yenileme, 24 saat, iptal,
-  // iade), "Bildir" ve yapay zekâ içeriğinin tavsiye yerine geçmediği, giriş yapmadan silme yolu eklendi.
-  kullanim_kosullari: "2026-11-26",
+  // 3 Aralık 2026 (Merkezi Kredi, Burhan'ın kararı): hizmet krediyle; iki havuz (Paket Kredisi dönemle sıfırlanır, Ek
+  // Kredi süresiz), harcama önce Paket Kredisi, doğrulanmış hesaba bir kez hoş geldin hediyesi, açılmış içerik 0 Kredi,
+  // düşen üretimde iade, paket bazlı özellik kilidi yok. 26 Kasım: web satışı ile mağaza aboneliği ayrı yazıldı.
+  kullanim_kosullari: "2026-12-03",
 } as const;
 
 export type ConsentType = keyof typeof LEGAL_VERSIONS;
@@ -48,9 +50,10 @@ export const AGE_DECLARATION = { type: "yas_beyani", version: "2026-11-07" } as 
  * kutu yine işaretlenir (her satın alma ayrı sözleşme); bu sürümü daha önce sonuna kadar okumuş öğrenciye metin
  * zorla yeniden açtırılmaz. Metin `src/lib/legal/texts.ts`.
  */
-// 19 Kasım 2026 (Faz 5 §4): "Hizmetin konusu" maddesinin kota cümlesi tek merkezden (`plan-copy.ts`);
-// ücretsiz hesaptaki eski haftalık sınır cümlesi kalktı, üç planın karşılığı eklendi.
-export const SALES_DOCS = { type: "satis_sozlesmeleri", version: "2026-11-19" } as const;
+// 3 Aralık 2026 (Merkezi Kredi): paket Paket Kredisi tanımlar, dönem sonunda kullanılmayanı sıfırlanır; Ek Kredi paketi
+// tek seferlik ve süresiz, anında teslim edilen dijital içerik; düşen üretimde kredi harcandığı havuza iade edilir.
+// 19 Kasım 2026 (Faz 5 §4): "Hizmetin konusu" maddesinin kullanım cümlesi tek merkezden (`plan-copy.ts`).
+export const SALES_DOCS = { type: "satis_sozlesmeleri", version: "2026-12-03" } as const;
 
 /** Çerez politikası (`cookie-text.ts`). Değişince tercih yeniden sorulur. */
 export const COOKIE_POLICY_VERSION = "2026-11-07";
@@ -60,7 +63,7 @@ export const LEGAL_CHANGE_NOTES: Record<ConsentType, string> = {
   kvkk_aydinlatma:
     "Mobil uygulama için bildirim cihaz anahtarı, canlı sesli öğretmen, Apple ve Google'ın bildirim ve mağaza hizmetleri ile mağaza aboneliğini hesabına tanımlayan RevenueCat eklendi; hesabını giriş yapmadan silme yolu yazıldı.",
   kullanim_kosullari:
-    "Web sitesindeki satış ile mobil uygulamadaki mağaza aboneliği ayrı yazıldı (mağaza aboneliği iptal edilmezse yenilenir, iptal ve iade mağazadan); öğretmen yanıtını bildirme yolu ve giriş yapmadan hesap silme eklendi.",
+    "Hizmet artık krediyle çalışıyor: paketin Paket Kredisi dönem sonunda sıfırlanır, Ek Kredi süresizdir; harcamada önce Paket Kredisi kullanılır. Onaylı hesaba bir kez hoş geldin hediyesi tanımlanır, açılmış içeriği yeniden açmak kredi düşürmez, yarıda kalan üretimin kredisi iade edilir ve paket bazlı özellik kilidi yoktur.",
 };
 
 export function consentKey(type: string, version: string): string {

@@ -19,8 +19,7 @@ vi.mock("next/image", () => ({
 import { FuturisticGuidedJourney } from "@/components/landing/futuristic-guided-journey";
 import { TourPlusPreview } from "@/components/landing/tour/plus-previews";
 import { TourProductScreen } from "@/components/landing/tour/product-screens";
-import { PLUS_ONLY_ACTIONS, PLUS_ONLY_NODE_KINDS } from "@/lib/billing/free-meters";
-import { FREE_PAGE_TOTAL } from "@/lib/billing/free-tier-copy";
+import { DOCUMENT_TIER_LINE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { DEMO_PODCASTS } from "@/lib/demo/demo-podcasts";
 import tourPodcast from "@/lib/demo/tour-podcast.json";
 import { clearGuestDocuments } from "@/lib/documents/guest-handoff";
@@ -68,7 +67,8 @@ import {
 } from "@/lib/marketing/landing-journey";
 import { GUEST_TRACK_IDS, guestDemoTrack, trackForSegment } from "@/lib/marketing/guest-demo-tracks";
 import { AUDIENCE_SEGMENTS, audienceSegment } from "@/lib/marketing/landing-showcase";
-import { FREE_PLAN_POINTS, HERO_FOOT, PLUS_PLAN_POINTS } from "@/lib/marketing/landing-content";
+import { HERO_FOOT, WELCOME_PLAN_POINTS } from "@/lib/marketing/landing-content";
+import { CREDIT_COSTS, WELCOME_CTA } from "@/lib/credits/config";
 
 /*
   11 Kasım 2026, ürün sahibi: misafir ana sayfada örnek bir notu tarama alanına bırakıp ürünü yedi adımda kendi
@@ -195,17 +195,21 @@ describe("turun örnek verisi ürünün veri biçiminde ve doğru", () => {
     expect(journeyScore({ questionCorrect: null, truth: null })).toMatchObject({ answered: 0, pct: null });
   });
 
-  it("Plus önizlemelerindeki her şey gerçekten Plus'ta; ücretsiz sütun yalnız ücretsiz olanları sayar", () => {
+  it("önizlemeler kilitli anlatılmaz: her biri kendi kredisiyle (config.ts); hoş geldin hediyesi ile başlanır", () => {
+    // Merkezi Kredi (3 Aralık 2026): paket bazlı kilit yok; podcast, çizimli video ve sınav sabahı kâğıdı krediyle açılır.
     expect(JOURNEY_PLUS_PREVIEWS.map((item) => item.id)).toEqual(["podcast", "video", "sheet"]);
-    for (const kind of ["podcast", "oral", "written_exam"]) expect(PLUS_ONLY_NODE_KINDS.has(kind), kind).toBe(true);
-    expect(PLUS_ONLY_ACTIONS.some((action) => /VIDEO/.test(action))).toBe(true);
-    // Önizlemesi olmayan Plus özellikleri tek satırda adıyla.
-    for (const word of ["sözlü deneme", "yazılı deneme"]) expect(JOURNEY_PLUS_ALSO.toLocaleLowerCase("tr")).toContain(word);
-    const freeText = `${FREE_PLAN_POINTS.join(" ")} ${HERO_FOOT.facts.join(" ")} ${JOURNEY_FINAL.title} ${JOURNEY_FINAL.body}`.toLocaleLowerCase("tr");
-    expect(freeText).not.toMatch(/podcast|video|sözlü|yazılı deneme|ikiz sınav|sınav sabahı/);
-    const plusText = PLUS_PLAN_POINTS.join(" ").toLocaleLowerCase("tr");
-    for (const word of ["podcast", "video", "sözlü", "yazılı deneme", "sınav sabahı"]) expect(plusText).toContain(word);
-    expect(JOURNEY_FINAL.title).toContain("süre sınırı olmadan ücretsiz");
+    expect(JOURNEY_PLUS_PREVIEWS.map((item) => item.credits)).toEqual([
+      CREDIT_COSTS.podcast,
+      CREDIT_COSTS.sketch_video,
+      CREDIT_COSTS.cram_sheet,
+    ]);
+    // Önizlemesi olmayan özellikler tek satırda adıyla.
+    for (const word of ["sözlü sınav", "yazılı deneme", "canlı sesli öğretmen"]) expect(JOURNEY_PLUS_ALSO.toLocaleLowerCase("tr")).toContain(word);
+    expect(JOURNEY_PLUS_ALSO).toMatch(/^Krediyle/);
+    const guestText = `${WELCOME_PLAN_POINTS.join(" ")} ${HERO_FOOT.facts.join(" ")} ${JOURNEY_FINAL.title} ${JOURNEY_FINAL.body} ${JOURNEY_PLUS_ALSO}`;
+    expect(guestText).not.toMatch(/(?<!Cortex )Plus'ta|Plus'a özel|kilitli|ilk ders(in)? (süresiz )?ücretsiz|süre sınırı olmadan ücretsiz/i);
+    expect(JOURNEY_FINAL.title).toContain(WELCOME_GIFT_SENTENCE);
+    expect(JOURNEY_FINAL.cta).toBe(WELCOME_CTA);
     expect(journeySignupHref("akademik")).toBe("/kayit?hedef=akademik");
   });
 
@@ -588,7 +592,7 @@ describe("kokpit sırası", () => {
     await act(async () => {
       await vi.dynamicImportSettled();
     });
-    expect(screen.getByRole("tablist", { name: "Plus önizlemeleri" })).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "Önizlemeler" })).toBeTruthy();
     expect(container.querySelectorAll(".lj-plus-grid > .lj-plus-card")).toHaveLength(1);
     expect(container.querySelectorAll(".lj-plus-badge")).toHaveLength(1);
   });
@@ -697,7 +701,8 @@ describe("birinci adım: misafirin kendi dosyası", () => {
     fireEvent.change(input, { target: { files: [pdf()] } });
     expect(await screen.findByText(ownReadyTitle(["Anatomi_vize_notu.pdf"]))).toBeTruthy();
     const card = container.querySelector("[data-guest-document]") as HTMLElement;
-    expect(within(card).getByText(JOURNEY_OWN.body).textContent).toContain(`toplam ${FREE_PAGE_TOTAL} sayfa`);
+    // Merkezi Kredi (3 Aralık 2026): sayfa sınırı yerine belge kademesi (config.ts).
+    expect(within(card).getByText(JOURNEY_OWN.body).textContent).toContain(DOCUMENT_TIER_LINE);
     const link = within(card).getByRole("link", { name: new RegExp(JOURNEY_OWN.cta) });
     expect(link.getAttribute("href")).toBe(`/kayit?hedef=universite&kaynak=belge&next=${encodeURIComponent(GUEST_DOCUMENT_NEXT)}`);
     // jsdom'da IndexedDB yok: kart dosyanın saklanamadığını söyler (verilmeyen söz yok).

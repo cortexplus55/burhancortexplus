@@ -267,15 +267,17 @@ describe("Faz 4 — 3) 5 kez baştan çözme (0 kredi)", () => {
   });
 });
 
-describe("Faz 4 — 4) Hacim bazlı kaynak ve atomik deneme kredisi", () => {
-  it("25 sayfalık metin PDF 5 kredi, fotoğraf / OCR sayfası 5 kredi, örnek karma yükleme 120 kredi", () => {
+describe("Merkezi Kredi (3 Aralık 2026) — kademeli belge ve atomik deneme kredisi", () => {
+  it("belge kademeli: 1–10 sayfa 2, 11–50 sayfa 5, 51–150 sayfa 10; 150'yi aşan belge reddedilir (null)", () => {
+    expect(documentUploadCredits({ textPages: 1, photoPages: 0 })).toBe(2);
+    expect(documentUploadCredits({ textPages: 0, photoPages: 1 })).toBe(2);
     expect(documentUploadCredits({ textPages: 25, photoPages: 0 })).toBe(5);
-    expect(documentUploadCredits({ textPages: 0, photoPages: 1 })).toBe(5);
-    expect(documentUploadCredits({ textPages: 300 + 50, photoPages: 10 })).toBe(120);
+    expect(documentUploadCredits({ textPages: 140, photoPages: 10 })).toBe(10);
+    expect(documentUploadCredits({ textPages: 300 + 50, photoPages: 10 })).toBeNull();
   });
 
-  it("deneme başlatma + notlandırma tek atomik 17 kredi; notlandırma 0", () => {
-    expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits).toBe(17);
+  it("yazılı deneme başlatma + notlandırma tek atomik 12 Kredi; notlandırma 0", () => {
+    expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits).toBe(12);
     expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GRADE.credits).toBe(0);
   });
 });

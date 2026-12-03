@@ -8,6 +8,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { checkFounderActor, currentAdminActor, requireAdminActor } from "@/lib/auth/admin-actor";
 import { activeRolesOf, adminTeamChangeProblem } from "@/lib/admin/admin-team";
 import { auditLog } from "@/lib/audit";
+import { adminCreditMove } from "@/lib/credits/admin-adjust";
 import { verifySmtpConnection } from "@/lib/email/smtp";
 import { requestPaytrRefund, queryPaytrStatus } from "@/lib/payments/paytr";
 import {
@@ -107,43 +108,8 @@ export async function reviewTeacherApplication(input: {
   return { ok: true };
 }
 
-const creditRuleSchema = z.object({
-  actionCode: z.string().min(3).max(60),
-  creditCost: z.number().int().min(0).max(1000),
-});
-
-export async function updateCreditRule(input: {
-  actionCode: string;
-  creditCost: number;
-}) {
-  // Kredi kuralı faturayı doğrudan değiştirir: yalnız kurucu (6 Kasım 2026).
-  const founder = await checkFounderActor();
-  if (!founder.ok) return { ok: false, error: founder.error };
-  const actorId = founder.userId;
-
-  const parsed = creditRuleSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Geçersiz değer." };
-
-  const service = createServiceClient();
-  const { error } = await service
-    .from("credit_rules")
-    .update({
-      credit_cost: parsed.data.creditCost,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("action_code", parsed.data.actionCode);
-
-  await auditLog(service, {
-    actorId,
-    action: "credit_rule.updated",
-    entityType: "credit_rule",
-    entityId: parsed.data.actionCode,
-    metadata: { credit_cost: parsed.data.creditCost },
-  });
-
-  revalidatePath("/admin/kredi-kurallari");
-  return { ok: !error, error: error ? "Güncellenemedi." : undefined };
-}
+// Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): kredi bedelleri koddan (`src/lib/credits/config.ts`, tek kaynak);
+// yönetimden düzenlenmez. /admin/kredi-kurallari salt okunur tablodur.
 
 export async function toggleFeatureFlag(key: string, enabled: boolean) {
   // Özellik anahtarı herkesi anında etkiler: yalnız kurucu (6 Kasım 2026).
@@ -243,21 +209,16 @@ export async function grantCredits(userId: string, amount: number) {
   if (!parsed.success) return { ok: false, error: "Geçersiz değer." };
 
   const service = createServiceClient();
-  const { data, error } = await service.rpc("credit_adjust_balance", {
-    p_user_id: parsed.data.userId,
-    p_delta: parsed.data.amount,
-    p_idempotency_key: `grant_${actorId}_${parsed.data.userId}_${parsed.data.amount}_${Date.now()}`,
-    p_entry_type: "grant",
-    p_reason: `admin:${actorId}`,
+  // Merkezi Kredi (3 Aralık 2026): yönetimden verilen kredi Ek Kredi havuzuna.
+  const moved = await adminCreditMove(service, {
+    userId: parsed.data.userId,
+    delta: parsed.data.amount,
+    key: `grant_${actorId}_${parsed.data.userId}_${parsed.data.amount}_${Date.now()}`,
+    reason: `admin:${actorId}`,
   });
-  if (!error) await invalidateSessionUserContext(parsed.data.userId);
-
-  if (error) {
-    if (error.message.includes("wallet_not_found")) {
-      return { ok: false, error: "Cüzdan bulunamadı." };
-    }
-    return { ok: false, error: "Kredi verilemedi." };
-  }
+  if (!moved.ok) return { ok: false, error: "Kredi verilemedi." };
+  await invalidateSessionUserContext(parsed.data.userId);
+  const data = moved.balance;
 
   await auditLog(service, {
     actorId,
@@ -419,26 +380,19 @@ export async function adjustCredits(input: {
   if (!parsed.success) return { ok: false, error: "Geçersiz değer." };
 
   const service = createServiceClient();
-  const { data, error } = await service.rpc("credit_adjust_balance", {
-    p_user_id: parsed.data.userId,
-    p_delta: parsed.data.delta,
-    p_idempotency_key: `adm_${actorId}_${parsed.data.userId}_${parsed.data.delta}_${Date.now()}`,
-    p_entry_type: parsed.data.delta > 0 ? "grant" : "adjustment",
-    p_reason: parsed.data.reason ?? `admin:${actorId}`,
+  // Merkezi Kredi (3 Aralık 2026): eklenen Ek Kredi'ye; düşülen önce Paket Kredisi'nden, sonra Ek Kredi'den.
+  const moved = await adminCreditMove(service, {
+    userId: parsed.data.userId,
+    delta: parsed.data.delta,
+    key: `adm_${actorId}_${parsed.data.userId}_${parsed.data.delta}_${Date.now()}`,
+    reason: parsed.data.reason ?? `admin:${actorId}`,
   });
-  if (!error) await invalidateSessionUserContext(parsed.data.userId);
-
-  if (error) {
-    if (error.message.includes("wallet_not_found")) {
-      return { ok: false, error: "Bu hesabın kredi cüzdanı yok." };
-    }
-    if (error.message.includes("insufficient_balance")) {
-      return { ok: false, error: "Bakiye sıfırın altına inemez." };
-    }
-    return { ok: false, error: "Kredi güncellenemedi." };
+  if (!moved.ok) {
+    return { ok: false, error: moved.error === "insufficient" ? "Bakiye sıfırın altına inemez." : "Kredi güncellenemedi." };
   }
+  await invalidateSessionUserContext(parsed.data.userId);
 
-  const newBalance = data as number;
+  const newBalance = moved.balance ?? "?";
 
   await auditLog(service, {
     actorId,

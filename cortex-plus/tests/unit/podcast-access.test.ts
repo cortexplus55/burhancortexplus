@@ -24,18 +24,17 @@ const read = (file: string) => readFileSync(file, "utf8");
 describe("üretim ucu oturum ve özellik bayrağı", () => {
   const source = read("src/app/api/learning/podcast/generate/route.ts");
 
+  // Merkezi Kredi (3 Aralık 2026): özellik kilidi yok; kapı oturum + kredi (PODCAST_GENERATE, sesi dahil).
   it("kayıtlı hesapta podcast özelliği üretime izin verir", () => {
-    expect(source).toContain('requireFeature(entitlements, "podcast")');
+    expect(source).not.toContain('requireFeature(entitlements, "podcast")');
     // Öğretmen podcast motoru (3 Ekim 2026).
     expect(source).toContain("runTeacherPodcast(service, {");
     expect(source).not.toContain("isPremiumUser(");
   });
 
-  /* Kapı üretimden sonra olsaydı reddedilen istek modeli de yakardı. */
-  it("kapı üretimden önce", () => {
-    expect(source.indexOf('requireFeature(entitlements, "podcast")')).toBeLessThan(
-      source.indexOf("runTeacherPodcast(service, {"),
-    );
+  /* Kredi ayırması motorun içinde, üretimden önce (öğretmen motor kabuğu). */
+  it("ücret motorun kredi kodundan", () => {
+    expect(source).toContain('actionCode: "PODCAST_GENERATE"');
   });
 });
 

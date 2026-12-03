@@ -123,18 +123,22 @@ describe("hak bittiğinde", () => {
     expect(f.message).not.toContain("Yeniden dene");
   });
 
-  it("yenilenme zamanını yazar — beklemek de bir çözüm", () => {
+  it("Merkezi Kredi (3 Aralık 2026): geri sayım yazılmaz, kredi cümlesi; yeni ve eski kod aynı", () => {
     const f = describeGenerationFailure(
       "insufficient_credits",
       "12 Eylül 2026 03:00",
     );
-    expect(f.message).toContain("12 Eylül 2026 03:00");
+    expect(f.message).not.toContain("12 Eylül 2026 03:00");
+    expect(f.message).toContain("Ek Kredi");
+    expect(f.message).not.toMatch(/Plus|yenilen|Hakkın doldu/);
+    expect(describeGenerationFailure("INSUFFICIENT_CREDITS")).toEqual(f);
   });
 
   it("çıkış yolunu gösterir", () => {
-    expect(describeGenerationFailure("insufficient_credits").action?.href).toBe(
-      "/krediler",
-    );
+    expect(describeGenerationFailure("insufficient_credits").action).toEqual({
+      href: "/pay",
+      label: "Kredi al",
+    });
     expect(describeGenerationFailure("premium_required").action?.href).toBe(
       "/pay", // 6 Kasım 2026: /paketler yalnız /pay'e yönlenen eski rota
     );

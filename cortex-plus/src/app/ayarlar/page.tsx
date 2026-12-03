@@ -13,8 +13,7 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { PLAN_WORK_BY_ID, workCount } from "@/lib/billing/plan-value";
-import { PLAN_ALLOWANCES } from "@/lib/credits/price-table";
+import { NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { AppShell } from "@/components/layout/app-shell";
 import { AccountDeletionPanel } from "@/components/profile/account-deletion-panel";
 import { ACCOUNT_DELETION_COPY } from "@/lib/privacy/account-deletion-copy";
@@ -114,10 +113,9 @@ export default async function AyarlarPage() {
   const avatar = avatarRaw && !/^https?:|\//.test(avatarRaw) ? avatarRaw : name.slice(0, 1).toLocaleUpperCase("tr-TR");
   const school = (profile?.school_name as string | null)?.trim() || null;
   const grade = (profile?.grade_level as string | null)?.trim() || null;
-  const lessons = workCount(PLAN_ALLOWANCES.plusMonthly, PLAN_WORK_BY_ID.lesson).toLocaleString("tr-TR");
-  // Faz 4 "Kalan Çalışma Kapasiten": dönem hakkından kalan + ek paket bakiyesi (harcama bu ikisinden düşer).
-  const remainingCredits = Math.max(0, account.freeAllowanceRemaining) + Math.max(0, account.balance);
-  const showCapacity = !account.isAdmin && (account.isPremium || remainingCredits > 0);
+  // Merkezi Kredi (3 Aralık 2026): "Kredin" kartı iki havuzu kredi olarak yazar (adet karşılığı yok).
+  const credits = account.credits ?? null;
+  const showCapacity = !account.isAdmin && credits !== null && !credits.unlimited;
   const planLabel = account.isAdmin ? null : account.isPremium ? (account.subscriptionBadge ?? "Plus") : "Ücretsiz";
 
   return (
@@ -165,13 +163,13 @@ export default async function AyarlarPage() {
               ? "Kurucu hesabında kredi sınırı yok."
               : account.isPremium
                 ? "Plus aboneliğin aktif."
-                : `Ücretsiz plandasın. Plus ile podcast, sözlü ve yazılı deneme, video ders ve ayda yaklaşık ${lessons} ders hakkı açılır.`
+                : `Ücretsiz plandasın. ${WELCOME_GIFT_SENTENCE} ${NO_FEATURE_LOCK_SENTENCE}`
           }
         >
-          {showCapacity ? <WorkCapacityCard remaining={remainingCredits} /> : null}
+          {showCapacity && credits ? <WorkCapacityCard credits={credits} /> : null}
           <SettingsRows
             rows={[
-              { href: "/krediler", icon: Gauge, title: "Kullanım limitleri", hint: "Bu ay ne kadar kullandığın" },
+              { href: "/krediler", icon: Gauge, title: "Kredi & Kullanım", hint: "Kredin ve son işlemlerin" },
               ...(account.isAdmin
                 ? []
                 : [
@@ -179,7 +177,7 @@ export default async function AyarlarPage() {
                       href: "/pay",
                       icon: CreditCard,
                       title: "Abonelik",
-                      hint: account.isPremium ? "Planın ve ek paketler" : "Plus'a geç",
+                      hint: account.isPremium ? "Planın ve Ek Kredi" : "Paketler ve Ek Kredi",
                     },
                   ]),
               { href: "/odemeler", icon: Receipt, title: "Ödemeler", hint: "Makbuzlar ve sözleşme örnekleri" },

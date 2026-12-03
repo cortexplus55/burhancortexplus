@@ -1,11 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, LoaderCircle, RotateCcw } from "lucide-react";
-import { GenerationWarmup } from "@/components/parity/generation-warmup";
-import { cn } from "@/lib/utils";
-import "@/styles/node-generation-progress.css";
-import "@/styles/studio-waiting.css";
+import { GenerationWaitCard, generationWaitStage, generationWaitStages } from "@/components/learning/generation-wait-card";
+import type { FeatureKey } from "@/lib/credits/config";
 
 /*
   Stüdyo üretimini beklerken (1 Aralık 2026, canlı stres testi). Kartlar, Doğru/Yanlış ve Konu Testi "Belgemden"
@@ -32,16 +29,14 @@ export const STUDIO_WAIT_COPY = {
   back: "Başa dön",
 } as const;
 
-/** Aşama adları: belgeli üretimde önce belge okunur, konu yazılan üretimde konu taranır. */
+/** Aşama adları (ortak bekleme kartıyla aynı): belgeli üretimde önce notlar taranır, konu yazılan üretimde konu. */
 export function studioWaitStages(documentMode: boolean): string[] {
-  return [documentMode ? "Belge okunuyor" : "Konu taranıyor", "İçerik hazırlanıyor", "Son kontrol yapılıyor"];
+  return generationWaitStages(documentMode);
 }
 
 /** Geçen süreye göre etkin aşama (0, 1, 2). Son aşama cevap gelene kadar etkin kalır. */
-export function studioWaitStage(elapsedMs: number): number {
-  if (elapsedMs < 4_000) return 0;
-  if (elapsedMs < 22_000) return 1;
-  return 2;
+export function studioWaitStage(elapsedMs: number, feature?: FeatureKey | null): number {
+  return generationWaitStage(elapsedMs, feature);
 }
 
 export type StudioWaitState = { startedAt: number; slow: boolean; failed: string | null };
@@ -122,6 +117,7 @@ export function studioFailureMessage(error: string | null | undefined): string {
   return STUDIO_WAIT_COPY.generic;
 }
 
+/** Stüdyo üretimi ortak bekleme kartıyla (3 Aralık 2026): ortalama süre, aşamalar, Zihin Isıtma, 45 sn / 120 sn. */
 export function StudioWaiting({
   title,
   lead,
@@ -130,6 +126,7 @@ export function StudioWaiting({
   state,
   onRetry,
   onBack,
+  feature = null,
 }: {
   title: string;
   lead: string;
@@ -138,69 +135,21 @@ export function StudioWaiting({
   state: StudioWaitState | null;
   onRetry: () => void;
   onBack: () => void;
+  /** İşin tarifesi: "Ort. ~10–15 sn" etiketi (`config.ts`). */
+  feature?: FeatureKey | null;
 }) {
-  const startedAt = state?.startedAt ?? null;
-  const failed = state?.failed ?? null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (failed || startedAt == null) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [failed, startedAt]);
-  const elapsed = startedAt == null ? 0 : Math.max(0, now - startedAt);
-  const active = studioWaitStage(elapsed);
-  const stages = studioWaitStages(documentMode);
-
-  if (failed) {
-    return (
-      <div className="ls-wait ls-wait--failed" role="alert">
-        <h2 className="ls-loading-title">Hazırlanamadı</h2>
-        <p className="ls-entry-lead">{failed}</p>
-        <div className="ls-wait-actions">
-          <button type="button" className="ls-cta" onClick={onRetry}>
-            <RotateCcw className="h-4 w-4" aria-hidden />
-            {STUDIO_WAIT_COPY.retry}
-          </button>
-          <button type="button" className="ls-wait-back" onClick={onBack}>
-            {STUDIO_WAIT_COPY.back}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="ls-wait" role="status" aria-live="polite">
-      <div className="ls-loading-ring" aria-hidden />
-      <h2 className="ls-loading-title">{title}</h2>
-      <p className="ls-entry-lead">{lead}</p>
-      <ol className="ls-wait-stages" aria-label="Hazırlık aşamaları">
-        {stages.map((label, index) => {
-          const state = index < active ? "done" : index === active ? "active" : "pending";
-          return (
-            <li key={label} className={cn("ls-wait-stage", `is-${state}`)} data-state={state}>
-              <span className="ls-wait-dot" aria-hidden>
-                {state === "done" ? <Check className="h-3.5 w-3.5" /> : state === "active" ? <LoaderCircle className="h-3.5 w-3.5" /> : null}
-              </span>
-              <span>{label}</span>
-            </li>
-          );
-        })}
-      </ol>
-      {state?.slow ? (
-        <div className="ls-wait-slow">
-          <p className="ls-wait-slow-title">{STUDIO_WAIT_COPY.slowTitle}</p>
-          <p>{STUDIO_WAIT_COPY.slowBody}</p>
-          <button type="button" className="ls-wait-back" onClick={onRetry}>
-            <RotateCcw className="h-4 w-4" aria-hidden />
-            {STUDIO_WAIT_COPY.retry}
-          </button>
-        </div>
-      ) : null}
-      <div className="ls-wait-warmup">
-        <GenerationWarmup topic={topic} />
-      </div>
-    </div>
+    <GenerationWaitCard
+      title={title}
+      lead={lead}
+      topic={topic}
+      feature={feature}
+      documentMode={documentMode}
+      startedAt={state?.startedAt ?? null}
+      slow={state?.slow ?? false}
+      failed={state?.failed ?? null}
+      onRetry={onRetry}
+      onBack={onBack}
+    />
   );
 }

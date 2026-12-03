@@ -40,7 +40,6 @@ describe("document prep topic lookup", () => {
     for (const file of [
       "src/app/api/learning/exam-prep/node/route.ts",
       "src/app/deneme-sinavlari/[prepId]/dugum/[nodeId]/page.tsx",
-      "src/lib/learning/lesson-prefetch.ts",
     ]) {
       expect(readSource(file)).toContain("prepTopicMatch(");
     }

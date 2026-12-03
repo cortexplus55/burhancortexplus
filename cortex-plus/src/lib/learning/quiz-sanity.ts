@@ -1,6 +1,7 @@
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import { optionKey } from "@/lib/learning/question-integrity";
 import { SAME_KIND_DISTRACTOR_RULE } from "@/lib/learning/teaching-rubric";
+import { previousQuestionsBlock } from "@/lib/learning/anti-clone";
 
 /**
  * Hafif test doğrulayıcısı (30 Ekim 2026, ürün sahibinin kararı: "kod yamasıyla kalıp kovalamak yerine tek geçişli hafif
@@ -50,6 +51,8 @@ export function quizSanityUserPrompt(input: {
   topicLabel: string;
   source: string;
   questions: readonly QuizQuestion[];
+  /** "Yeni Sorularla Üret" (kural D): yazarın okuduğu önceki setler; yoksa istem değişmez. */
+  previousQuestions?: readonly string[];
 }): string {
   const source =
     input.mode === "document"
@@ -62,7 +65,8 @@ export function quizSanityUserPrompt(input: {
     correct: question.multi ? question.correct : (question.correct[0] ?? ""),
     multi: question.multi,
   }));
-  return `KONU: ${input.topicLabel}\n\n${source}\n\nSORULAR:\n${JSON.stringify(rows)}`;
+  const previous = previousQuestionsBlock(input.previousQuestions, "editor");
+  return `KONU: ${input.topicLabel}\n\n${source}${previous ? `\n\n${previous}` : ""}\n\nSORULAR:\n${JSON.stringify(rows)}`;
 }
 
 type Patch = {
@@ -159,7 +163,13 @@ export function applyQuizSanity(questions: readonly QuizQuestion[], raw: unknown
  */
 export async function runQuizSanity(
   ask: (system: string, user: string) => Promise<unknown | null>,
-  input: { mode: "document" | "topic"; topicLabel: string; source: string; questions: readonly QuizQuestion[] },
+  input: {
+    mode: "document" | "topic";
+    topicLabel: string;
+    source: string;
+    questions: readonly QuizQuestion[];
+    previousQuestions?: readonly string[];
+  },
   timeoutMs = QUIZ_SANITY_TIMEOUT_MS,
 ): Promise<QuizSanityResult & { ms: number; timedOut: boolean }> {
   const started = Date.now();

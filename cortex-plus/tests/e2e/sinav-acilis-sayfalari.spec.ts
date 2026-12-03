@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { EXAM_LANDING_LIST, examLandingSummary } from "../../src/lib/marketing/exam-landings";
+import { WELCOME_CTA } from "../../src/lib/credits/config";
 
 /**
  * Sınav açılış sayfaları (27 Kasım 2026, SEO ve GEO). Önce tarayıcı açmadan ilk sunucu HTML'i (`request.get`): 200, tek
@@ -103,7 +104,7 @@ test.describe("Sınav açılış sayfaları: telefon ve masaüstü", { tag: ["@p
         await page.setViewportSize({ width, height: width < 768 ? 812 : 800 });
         await page.goto(landing.path);
         await expect(page.locator("[data-exam-definition]")).toBeVisible();
-        const cta = page.locator(".xl-hero").getByRole("link", { name: /Ücretsiz başla/ });
+        const cta = page.locator(".xl-hero").getByRole("link", { name: WELCOME_CTA });
         await expect(cta).toBeVisible();
         const box = await cta.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);

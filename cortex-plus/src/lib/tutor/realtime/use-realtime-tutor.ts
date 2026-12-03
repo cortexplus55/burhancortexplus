@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { encodeImage } from "@/lib/upload/compress-image";
 import {
+  REALTIME_WARN_SECONDS,
   REFUSAL_MESSAGE,
   type BoardCard,
   type RealtimeAccess,
+  type RealtimeConnectedResponse,
   type RealtimeCreateResponse,
   type RealtimeEndReason,
   type RealtimeEndResponse,
@@ -16,12 +18,15 @@ import { RealtimeEngine, type EngineEffect, type TranscriptUpdate } from "@/lib/
 
 /*
   Canlı sesli öğretmenin istemci kancası (21 Kasım 2026). WebRTC bağlantısını kurar (mikrofon → RTCPeerConnection →
-  "oai-events" veri kanalı → teklif SDP'si BİZİM ucumuza), olayları `RealtimeEngine`'e verir, dakikayı sunucuya
-  uzattırır (/tick), bitişte konuşmayı ve kullanımı /end ile gönderir. OpenAI'ye istemciden istek gitmez; medya ve veri
-  kanalı WebRTC bağlantısının içinden akar (CSP'de değişiklik gerekmez).
+  "oai-events" veri kanalı → teklif SDP'si BİZİM ucumuza), olayları `RealtimeEngine`'e verir, bağlantı kurulunca
+  sunucuya bildirir (/connected: ilk dakika o an düşer), her dakika başında /tick ister, bitişte konuşmayı ve kullanımı
+  /end ile gönderir. OpenAI'ye istemciden istek gitmez; medya ve veri kanalı WebRTC bağlantısının içinden akar.
+
+  Merkezi Kredi (3 Aralık 2026): paket kilidi yok, dakika 15 Kredi. Mikrofon izni verilmezse ya da bağlantı kurulmazsa
+  0 Kredi. Bakiye bir sonraki dakikaya yetmiyorsa dakikanın son 15 saniyesinde nazik uyarı (`lowCredit`), dakika
+  bitince görüşme temizce kapanır (konuşma sohbete kaydedilir).
 
   Hâller: idle → connecting ("Eğitmene bağlanılıyor...") → listening / thinking / speaking → ended | error.
-  Hata türleri öğrenciye dostça çevrilir; kredi sayısı söylenmez, Plus daveti "Plus'ta" dilindedir.
 */
 
 export type RealtimeTutorStatus = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "ended" | "error";
@@ -31,10 +36,8 @@ export type RealtimeTutorProblem =
   | "mic_denied"
   /** Mikrofon yok ya da tarayıcı desteklemiyor. */
   | "mic_missing"
-  /** Ücretsiz deneme kullanılmış ya da bitti: Plus daveti. */
-  | "plus"
-  /** Dönemin hakkı bitti. */
-  | "quota"
+  /** Bakiye bir dakikaya (15 Kredi) yetmiyor ya da sonraki dakikaya yetmedi: kredi daveti. */
+  | "credits"
   /** Bağlantı koptu. */
   | "network"
   /** Oturum tavanı (30 dk). */
@@ -70,10 +73,10 @@ export type RealtimeTutorController = {
   message: string | null;
   access: RealtimeAccess | null;
   muted: boolean;
-  /** Oturumun geçen süresi (sn). */
+  /** Bağlantıdan bu yana geçen süre (sn). */
   elapsed: number;
-  /** Denemede kalan süre (sn); ücretlide null. */
-  trialLeft: number | null;
+  /** Bakiye bir sonraki dakikaya yetmiyor ve dakikanın son 15 saniyesi: nazik uyarı gösterilir. */
+  lowCredit: boolean;
   cards: BoardCard[];
   start: () => Promise<void>;
   stop: () => void;
@@ -98,6 +101,9 @@ const DEFAULT_MAX_MESSAGE = 65_536;
 const DISCONNECT_GRACE_MS = 8_000;
 const TICK_RETRY_MS = 3_000;
 const KEEPALIVE_LIMIT = 60_000;
+/** Bağlantı bildirimi düşerse yeniden deneme (sunucu bekçisi 15 sn içinde bildirim görmezse çağrıyı kapatır). */
+const CONNECTED_RETRY_MS = 1_500;
+const CONNECTED_TRIES = 4;
 
 function browserDeps(): RealtimeClientDeps {
   return {
@@ -124,25 +130,28 @@ function browserDeps(): RealtimeClientDeps {
   };
 }
 
+/** Kredi yetmedi (açılışta, bağlantıda ya da sonraki dakikada). "quota" eski sekmelerin koduyla uyumlu. */
+function creditCode(code: string | undefined): boolean {
+  return code === "INSUFFICIENT_CREDITS" || code === "quota";
+}
+
 function problemFor(code: RealtimeFailureCode | string | undefined): RealtimeTutorProblem {
-  if (code === "plus_required" || code === "trial_used" || code === "trial_over") return "plus";
-  if (code === "quota") return "quota";
+  if (creditCode(code)) return "credits";
   if (code === "max_duration") return "max_duration";
   return "failed";
 }
 
 /** Oturumun bitiş sebebi → ekrandaki hâl. */
 export function problemForEnd(reason: RealtimeEndReason): RealtimeTutorProblem {
-  if (reason === "trial_over") return "plus";
-  if (reason === "quota") return "quota";
+  if (reason === "quota") return "credits";
   if (reason === "max_duration") return "max_duration";
   if (reason === "disconnected" || reason === "watchdog") return "network";
   return "failed";
 }
 
 function endMessageCode(reason: RealtimeEndReason, code: string | undefined): RealtimeFailureCode {
-  if (code === "quota" || code === "trial_over" || code === "max_duration") return code;
-  if (reason === "trial_over" || reason === "quota" || reason === "max_duration") return reason;
+  if (reason === "quota" || creditCode(code)) return "quota";
+  if (code === "max_duration" || reason === "max_duration") return "max_duration";
   return "failed";
 }
 
@@ -187,7 +196,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [access, setAccess] = useState<RealtimeAccess | null>(null);
   const [muted, setMuted] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [trialSeconds, setTrialSeconds] = useState<number | null>(null);
+  const [lowCredit, setLowCredit] = useState(false);
   const [cards, setCards] = useState<BoardCard[]>([]);
 
   const optionsRef = useRef(options);
@@ -208,14 +217,20 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const engineRef = useRef<RealtimeEngine | null>(null);
   const sessionRef = useRef<{
     id: string;
-    startedAt: number;
+    /** Bağlantının sunucuya bildirildiği an (saat ve dakikalar buradan sayılır); bildirilmeden null. */
+    connectedAt: number | null;
     minuteSeconds: number;
     tickLead: number;
     maxSeconds: number;
-    trialSeconds: number | null;
+    warnSeconds: number;
     paidMinutes: number;
+    /** Bakiye bir sonraki dakikaya yetiyor mu (sunucunun son cevabı). */
+    nextAffordable: boolean;
   } | null>(null);
   const connectedRef = useRef(false);
+  /** Bağlantı bildirimi bir kez gönderilir. */
+  const reportedRef = useRef(false);
+  const warnRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishingRef = useRef(false);
   const activeRef = useRef(false);
   /** Başlatma sırası: React geliştirme modunda bileşen kurulup söküp yeniden kurulur; eski başlatmanın bekleyen adımları yeninin yerine geçmesin. */
@@ -232,9 +247,11 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     if (clockRef.current) clearInterval(clockRef.current);
     if (tickRef.current) clearTimeout(tickRef.current);
     if (dropRef.current) clearTimeout(dropRef.current);
+    if (warnRef.current) clearTimeout(warnRef.current);
     clockRef.current = null;
     tickRef.current = null;
     dropRef.current = null;
+    warnRef.current = null;
   };
 
   const teardownMedia = () => {
@@ -298,14 +315,25 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     }
   };
 
+  /** Sonraki dakika başında /tick; bakiye yetmiyorsa dakikanın son 15 saniyesinde uyarı. */
   const scheduleTick = useCallback(() => {
     const session = sessionRef.current;
-    if (!session || session.trialSeconds != null) return;
+    if (!session || session.connectedAt === null) return;
     const minute = session.paidMinutes + 1;
-    const dueAt = session.startedAt + ((minute - 1) * session.minuteSeconds - session.tickLead) * 1000;
-    const wait = Math.max(0, dueAt - deps().now());
+    const dueAt = session.connectedAt + ((minute - 1) * session.minuteSeconds - session.tickLead) * 1000;
+    const now = deps().now();
     if (tickRef.current) clearTimeout(tickRef.current);
-    tickRef.current = setTimeout(() => void runTick(minute), wait);
+    tickRef.current = setTimeout(() => void runTick(minute), Math.max(0, dueAt - now));
+    if (warnRef.current) clearTimeout(warnRef.current);
+    warnRef.current = null;
+    if (session.nextAffordable) {
+      setLowCredit(false);
+      return;
+    }
+    const warnAt = session.connectedAt + (session.paidMinutes * session.minuteSeconds - session.warnSeconds) * 1000;
+    warnRef.current = setTimeout(() => {
+      if (activeRef.current && !finishingRef.current) setLowCredit(true);
+    }, Math.max(0, warnAt - now));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -321,11 +349,17 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       const data = (await response.json().catch(() => null)) as RealtimeTickResponse | null;
       if (data?.ok) {
         session.paidMinutes = Math.max(session.paidMinutes, data.minute);
+        session.nextAffordable = data.nextAffordable !== false;
         scheduleTick();
         return;
       }
       const code = data && !data.ok ? data.code : undefined;
-      if (code === "quota" || code === "trial_over" || code === "max_duration" || code === "session_gone") {
+      // Kredi sonraki dakikaya yetmedi: sunucu eksiye düşürmeden görüşmeyi kapattı; konuşma kaydedilir.
+      if (creditCode(code)) {
+        await finishRef.current("quota", { serverClosed: true, code });
+        return;
+      }
+      if (code === "max_duration" || code === "session_gone") {
         await finishRef.current(code === "session_gone" ? "watchdog" : code, { serverClosed: true, code });
         return;
       }
@@ -336,16 +370,69 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     tickRef.current = setTimeout(() => void runTick(minute), TICK_RETRY_MS);
   };
 
+  /**
+   * Bağlantı gerçekten kuruldu (veri kanalı açıldı, bağlantı "connected" ya da öğretmenin sesi geldi): sunucuya bir kez
+   * bildirilir, ilk dakikanın kredisi o an düşer; saat ve dakikalar buradan sayılır.
+   */
+  const reportConnected = async () => {
+    const session = sessionRef.current;
+    if (!session || reportedRef.current || finishingRef.current) return;
+    reportedRef.current = true;
+    for (let attempt = 0; attempt < CONNECTED_TRIES; attempt += 1) {
+      if (finishingRef.current || sessionRef.current !== session) return;
+      try {
+        const response = await deps().fetch(`${endpoint}/connected`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: session.id }),
+        });
+        const data = (await response.json().catch(() => null)) as RealtimeConnectedResponse | null;
+        if (data?.ok) {
+          if (finishingRef.current || sessionRef.current !== session) return;
+          session.connectedAt = deps().now();
+          session.paidMinutes = Math.max(1, data.minute);
+          session.nextAffordable = data.nextAffordable !== false;
+          setElapsed(0);
+          clockRef.current = setInterval(() => {
+            const live = sessionRef.current;
+            if (!live || live.connectedAt === null) return;
+            const seconds = Math.floor((deps().now() - live.connectedAt) / 1000);
+            setElapsed((current) => (current === seconds ? current : seconds));
+            if (seconds >= live.maxSeconds) void finishRef.current("max_duration");
+          }, 250);
+          scheduleTick();
+          return;
+        }
+        const code = data && !data.ok ? data.code : undefined;
+        if (creditCode(code)) {
+          await finishRef.current("quota", { serverClosed: true, code });
+          return;
+        }
+        if (code === "session_gone") {
+          await finishRef.current("watchdog", { serverClosed: true, code });
+          return;
+        }
+      } catch {
+        // ağ: yeniden dene
+      }
+      await new Promise((resolve) => setTimeout(resolve, CONNECTED_RETRY_MS));
+    }
+    // Bildirim hiç ulaşmadı: kredi düşmedi; sunucunun bekçisi çağrıyı kapatır. Görüşme burada temizce biter.
+    if (!finishingRef.current && sessionRef.current === session) await finishRef.current("error");
+  };
+
   const finish = async (reason: RealtimeEndReason, opts: { serverClosed?: boolean; code?: string } = {}) => {
     if (finishingRef.current || !activeRef.current) return;
     finishingRef.current = true;
     clearTimers();
     const session = sessionRef.current;
     const engine = engineRef.current;
-    const seconds = session ? Math.max(0, Math.round((deps().now() - session.startedAt) / 1000)) : 0;
+    const seconds =
+      session && session.connectedAt !== null ? Math.max(0, Math.round((deps().now() - session.connectedAt) / 1000)) : 0;
     teardownMedia();
     // Ekran beklemesin: son hâl hemen; konuşmanın kaydı arkadan gider, sohbet kimliği gelince bildirilir.
     activeRef.current = false;
+    setLowCredit(false);
     if (reason === "user" || reason === "replaced") {
       setStatus("ended");
     } else {
@@ -406,6 +493,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     const alive = () => activeRef.current && runRef.current === run;
     finishingRef.current = false;
     connectedRef.current = false;
+    reportedRef.current = false;
     sessionRef.current = null;
     engineRef.current = new RealtimeEngine();
     setProblem(null);
@@ -413,7 +501,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setCards([]);
     setElapsed(0);
     setMuted(false);
-    setTrialSeconds(null);
+    setLowCredit(false);
     setStatus("connecting");
 
     let mic: MediaStream;
@@ -454,6 +542,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           connectedRef.current = true;
           if (dropRef.current) clearTimeout(dropRef.current);
           dropRef.current = null;
+          // Merkezi Kredi: ilk dakika bağlantı gerçekten kurulunca düşer.
+          void reportConnected();
         } else if (state === "failed") {
           void finishRef.current("disconnected");
         } else if (state === "disconnected" && !dropRef.current) {
@@ -471,6 +561,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         connectedRef.current = true;
         for (const payload of pendingSends.current.splice(0)) channel.send(payload);
         apply(engineRef.current?.opened() ?? []);
+        void reportConnected();
       };
       channel.onmessage = (event) => {
         let parsed: unknown;
@@ -494,7 +585,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       });
       const data = (await response.json().catch(() => null)) as RealtimeCreateResponse | null;
       if (!alive()) {
-        // Bağlanırken vazgeçti ama sunucu oturumu açtı: hemen kapat (bağlantısız iade kuralı ilk dakikayı geri verir).
+        // Bağlanırken vazgeçti ama sunucu oturumu açtı: hemen kapat (bağlantı bildirilmedi, kredi düşmedi).
         if (data?.ok) {
           void d
             .fetch(`${endpoint}/end`, {
@@ -522,30 +613,23 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
 
     sessionRef.current = {
       id: answer.sessionId,
-      startedAt: d.now(),
+      connectedAt: null,
       minuteSeconds: answer.minuteSeconds,
       tickLead: answer.tickLeadSeconds,
       maxSeconds: answer.maxSeconds,
-      trialSeconds: answer.trialSeconds,
-      paidMinutes: 1,
+      warnSeconds: answer.warnSeconds ?? REALTIME_WARN_SECONDS,
+      paidMinutes: 0,
+      nextAffordable: true,
     };
     setAccess(answer.access);
-    setTrialSeconds(answer.trialSeconds);
     try {
       await pcRef.current?.setRemoteDescription({ type: "answer", sdp: answer.sdp });
     } catch {
       await finishRef.current("error");
       return;
     }
-    clockRef.current = setInterval(() => {
-      const session = sessionRef.current;
-      if (!session) return;
-      const seconds = Math.floor((deps().now() - session.startedAt) / 1000);
-      setElapsed((current) => (current === seconds ? current : seconds));
-      if (session.trialSeconds != null && seconds >= session.trialSeconds) void finishRef.current("trial_over");
-      else if (seconds >= session.maxSeconds) void finishRef.current("max_duration");
-    }, 250);
-    scheduleTick();
+    // Bağlantı cevaptan önce kurulduysa (veri kanalı çoktan açık) bildirim şimdi gider; yoksa açılınca.
+    if (connectedRef.current) void reportConnected();
   };
 
   const stop = () => {
@@ -616,6 +700,5 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
      
   }, []);
 
-  const trialLeft = trialSeconds == null ? null : Math.max(0, trialSeconds - elapsed);
-  return { status, problem, message, access, muted, elapsed, trialLeft, cards, start, stop, toggleMute, sendImage, readLevels };
+  return { status, problem, message, access, muted, elapsed, lowCredit, cards, start, stop, toggleMute, sendImage, readLevels };
 }

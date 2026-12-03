@@ -2,7 +2,7 @@
 import "@/styles/node-generation-progress.css";
 import "@/styles/session-simplify.css";
 import { useNodeLifecycle, type ExamNodeSessionProps } from "@/components/parity/exam-node/use-node-lifecycle";
-import { ExitDialog, SaveStatus, SessionCoach, SessionCreditGate, StudyBar, WaitScreens } from "@/components/parity/exam-node/chrome";
+import { ExitDialog, ReopenedBadge, SaveStatus, SessionCoach, SessionCreditGate, StudyBar, WaitScreens } from "@/components/parity/exam-node/chrome";
 import { OpenSignals, SetupScreens } from "@/components/parity/exam-node/open-screens";
 import { OralPlay, OralResultScreens, OralSetup } from "@/components/parity/exam-node/oral";
 import { VoicePlay } from "@/components/parity/exam-node/voice";
@@ -24,6 +24,7 @@ export function ExamNodeSession(props: ExamNodeSessionProps) {
     <div className="cp-exam-page cp-exam-node">
       <SaveStatus life={life} />
       <StudyBar life={life} />
+      <ReopenedBadge life={life} />
       <ExitDialog life={life} />
       <WaitScreens life={life} />
       <OpenSignals life={life} />

@@ -6,17 +6,16 @@ import { nodeOnTopic, type TopicIdentity } from "@/lib/learning/topic-identity";
 export { topicLabelsMatch } from "@/lib/learning/topic-identity";
 
 /**
- * Yolun sıradaki adımı öneridir (27 Ekim 2026). Öğrenci kendi hazırlığındaki kilitli düğümü
- * açabilir; giriş `locked` → `ready` yapar. `hidden` açılmaz. Sırası gelmeden biten düğüm
- * sonrakini kendiliğinden açmaz. Yazılı deneme kendi düğmesinden her zaman açılır.
- * Kredi ve plan sınırı burada değil; düğüm üretilirken durur.
+ * Sıralı yol (3 Aralık 2026, Merkezi Kredi): yolda yalnız etkin adım `Aç ({X} Kredi)` ya da `Atla (0 Kredi)` ile geçilir;
+ * ilerideki adımlar önceki adım geçilince açılır (`path-step-access.ts`). "Öğrenci kendi düğümünü açar" (27 Ekim 2026)
+ * kalktı. Açılmış ve atlanmış adım her zaman açılır. Yazılı deneme kurulumu (yol adımından bağımsız) her zaman açık.
  */
 
 export const STUDY_PATH_HINT =
-  "Sıradaki adım öneridir. İstediğin konunun dersini, testini veya başka etkinliğini şimdi açabilirsin.";
+  "Yol sırayla ilerler: sıradaki adımı aç ya da 0 Kredi ile atla. Açtığın ve atladığın adımlara istediğin zaman dönebilirsin.";
 
-/** "Ders oluştur" / "Başka birini seç" penceresi: seçilen etkinlik sırası gelmeden açılır. */
-export const STUDY_HUB_HINT = "Seçtiğin etkinlik hemen açılır; yoldaki sıra değişmez.";
+/** "Ders oluştur" penceresi: açılmış, atlanmış ve sıradaki adım açılır; sırası gelmeyen adım yolda bekler. */
+export const STUDY_HUB_HINT = "Açtığın, atladığın ve sıradaki etkinlik açılır; ilerideki adımlar sırası gelince açılır.";
 
 export type StudyToolId =
   | "lesson"
@@ -155,28 +154,17 @@ function toolPool<T extends { kind: string; sortOrder: number }>(nodes: T[], id:
 }
 
 /**
- * Açılabilir mi: sıradaki ve biten adım açılır; kilitli adım açılmaz (öğrenci seçerse önce
- * kilit kalkar). Yazılı deneme kilitliyken de açılır — "Deneme sınavı oluştur" her zaman var.
- * Bilinmeyen durum kapalı kalır.
+ * Açılabilir mi (sıralı yol): açık, biten ve atlanan adım açılır; kilitli adım yalnız yolun etkin adımıysa
+ * (`activeId`). Bilinmeyen ve gizli durum kapalı kalır.
  */
-export function studyNodeOpenable(status: string | null | undefined, kind?: string | null): boolean {
-  if (status === "ready" || status === "done") return true;
-  return status === "locked" && kind === "written_exam";
-}
-
-/** Öğrenci kendi düğümünü başlatabilir. Gizli ve bilinmeyen durum kapalı kalır. Yazılı deneme de bu yoldan açılır. */
-export function studentMayStartNode(status: string | null | undefined, kind?: string | null): boolean {
-  if (status === "locked" && kind === "written_exam") return true;
-  return status === "ready" || status === "done" || status === "locked";
-}
-
-/** Bitirme fonksiyonu kilitli düğümü reddeder; öğrenci girişi önce ready yapar. Önceden yazım bunu çağırmaz. */
-export function nodeNeedsStudentUnlock(status: string | null | undefined): boolean {
-  return status === "locked";
+export function studyNodeOpenable(status: string | null | undefined, activeId?: string | null, nodeId?: string | null): boolean {
+  if (status === "ready" || status === "done" || status === "skipped") return true;
+  return status === "locked" && Boolean(activeId) && activeId === nodeId;
 }
 
 export function studyNodeAria(status: NodeStatus | string): string {
   if (status === "done") return "tamamlandı";
+  if (status === "skipped") return "atlandı";
   if (status === "locked") return "kilitli";
   return "sırada";
 }

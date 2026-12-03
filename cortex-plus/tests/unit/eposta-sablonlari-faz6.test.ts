@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
-import { FREE_FIRST_LESSON_SENTENCE, FREE_PAGE_TOTAL } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
+import { DOCUMENT_CREDIT_SENTENCE, NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { escapeHtml } from "@/lib/email/escape";
 import { PARENT_LINK_TTL_MS } from "@/lib/payments/parent-link";
 import * as activation from "@/lib/email/templates/activation-24h";
@@ -136,15 +136,21 @@ describe("konu satırları", () => {
     );
   });
 
-  it("ödeme: paket türlerinde ve ek pakette", () => {
+  // Merkezi Kredi (3 Aralık 2026): konu satırı krediyi söyler ("600 Paket Kredisi", "200 Ek Kredi"); adet vaadi ve
+  // "kilitler açıldı" yok (paket bazlı kilit yok).
+  it("ödeme: paket türlerinde ve Ek Kredi'de", () => {
+    const credits = { plus_monthly: 600, plus_weekly: 350, plus_yearly: 600, sigma: 2200 } as const;
     for (const kind of ["plus_monthly", "plus_weekly", "plus_yearly", "sigma"] as const) {
       const planName = kind === "sigma" ? "Sigma" : kind === "plus_weekly" ? "Sınav Haftası" : "Plus";
-      expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind, planName }).subject).toBe(
-        `${planName} paketin aktif! Sınav yolunda tüm kilitler açıldı`,
+      expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind, planName, credits: credits[kind] }).subject).toBe(
+        `${planName} paketin aktif: ${credits[kind].toLocaleString("tr-TR")} Paket Kredisi hesabında`,
       );
     }
-    expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind: "addon", planName: "Ek Paket", periodEnd: null }).subject).toBe(
-      "Ek kullanım hakkın hesabına eklendi",
+    expect(
+      payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind: "addon", planName: "200 Ek Kredi", credits: 200, periodEnd: null }).subject,
+    ).toBe("200 Ek Kredi hesabına eklendi");
+    expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind: "addon", credits: null, periodEnd: null }).subject).toBe(
+      "Ek Kredin hesabına eklendi",
     );
   });
 
@@ -306,10 +312,13 @@ describe("kaçış", () => {
 describe("içerik", () => {
   it("hoş geldin: ücretsiz katman sabitlerden; doğrulama notu yalnız doğrulanmamışta; sınava kalan gün", () => {
     const mail = welcome.renderWelcomeOnboarding(SAMPLE_WELCOME_ONBOARDING);
-    expect(mail.text).toContain(FREE_FIRST_LESSON_SENTENCE);
-    expect(mail.text).toContain(`Günde ${FREE_CHAT_PER_DAY} öğretmen mesajı`);
-    expect(mail.text).toContain(`Ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan soru çözümü`);
-    expect(mail.text).toContain(`toplam ${FREE_PAGE_TOTAL} sayfa belge`);
+    // Merkezi Kredi (3 Aralık 2026): hoş geldin hediyesi, işlerin kredisi ve kilit yok (config.ts, free-tier-copy.ts).
+    expect(mail.text).toContain(WELCOME_GIFT_SENTENCE);
+    expect(mail.text).toContain(`öğretmene her mesaj ${creditLabel(CREDIT_COSTS.chat_message)}`);
+    expect(mail.text).toContain(`Soru çözümü soru başına ${creditLabel(CREDIT_COSTS.question_solve)}`);
+    expect(mail.text).toContain(DOCUMENT_CREDIT_SENTENCE);
+    expect(mail.text).toContain(NO_FEATURE_LOCK_SENTENCE);
+    expect(mail.text).not.toMatch(/(?<!Cortex )Plus'ta|ilk dersin|günde \d+ öğretmen mesajı/i);
     expect(mail.text).toContain("E-postanı doğrula.");
     expect(mail.text).toContain("Sınavına 42 gün var.");
     expect(mail.text).toContain('"Belgem yok"');
@@ -340,11 +349,12 @@ describe("içerik", () => {
     expect(addon.text).not.toContain("Dönem sonu");
   });
 
-  it("ilk konu: veli bağlantısının süresi imzalayan sabitten; kalan konular Plus'ta", () => {
+  it("ilk konu: veli bağlantısının süresi imzalayan sabitten; kalan konular kredisiyle (kilit yok)", () => {
     const mail = firstUnit.renderFreeFirstUnitCompleted(SAMPLE_FREE_FIRST_UNIT_COMPLETED);
     expect(mail.text).toContain(`(bağlantı ${durationLabel(PARENT_LINK_TTL_MS)} geçerli)`);
     expect(mail.text).toContain("WhatsApp");
-    expect(mail.text).toContain("Kalan konuların Plus'ta açılır.");
+    expect(mail.text).toContain("Kalan konuların kredinle açılır.");
+    expect(mail.text).not.toMatch(/(?<!Cortex )Plus'ta/);
     expect(durationLabel(48 * 3_600_000)).toBe("48 saat");
     expect(durationLabel(72 * 3_600_000)).toBe("3 gün");
   });

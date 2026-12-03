@@ -72,9 +72,30 @@ export function OpenSignals({ life }: { life: NodeLifecycle }) {
 
 export function SetupScreens({ life }: { life: NodeLifecycle }) {
   const { instantLesson } = life;
-  const { prepId, nodeId, kind, prepTitle, reviewSaved, rewriteHref, rewriteLesson, autoOpening, sourceName, unitTitle, activityMinutes, router, topicLabel, meta, stage, setStage, familiarity, difficulty, setDifficulty, podcastLength, setPodcastLength, voiceLocked, voiceMode, setVoiceMode, loading, generationError, queueNote, generationFailure, setPaywall, setPaywallGate, start, mood } = life;
+  const { prepId, nodeId, kind, prepTitle, reviewSaved, rewriteHref, rewriteLesson, autoOpening, backgroundWait, backgroundFailed, setBackgroundFailed, sourceName, unitTitle, activityMinutes, router, topicLabel, meta, stage, setStage, familiarity, difficulty, setDifficulty, podcastLength, setPodcastLength, voiceLocked, voiceMode, setVoiceMode, loading, generationError, queueNote, generationFailure, setPaywall, setPaywallGate, start, mood } = life;
+  // Uzun adımın kalıcı işi (3 Aralık 2026): bekleme kartı işi izler; düşerse hata ve "Kredin iade edildi".
+  const backgroundShown = stage === "setup" && Boolean(backgroundWait || backgroundFailed);
   return (
     <>
+      {backgroundShown ? (
+        <NodeGenerationProgress
+          title={preparingTitle(kind)}
+          kind={kind}
+          documentFree={!sourceName}
+          topic={topicLabel}
+          failed={backgroundFailed ? "Bu sefer hazırlanamadı. Yeniden deneyebilirsin." : null}
+          refunded={backgroundFailed}
+          onRetry={
+            backgroundFailed
+              ? () => {
+                  setBackgroundFailed(false);
+                  void start();
+                }
+              : undefined
+          }
+          onClose={() => router.push(`/deneme-sinavlari/${prepId}`)}
+        />
+      ) : null}
       {stage === "setup" && !loading && reviewSaved && generationError ? (
         <section className="cp-exam-empty" role="status">
           <p>{generationError}</p>
@@ -93,9 +114,10 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
       {stage === "setup" && kind === "lesson" && (autoOpening || (reviewSaved && !generationError)) && !rewriteLesson && instantLesson ? (
         // Havuz dersi doğrudan açılışı: yol sayfasının belleğe yazdığı ilk ekran, gerçek ders gelene dek aynı metin.
         <InstantLessonView lesson={instantLesson} />
-      ) : stage === "setup" && (loading || autoOpening || (reviewSaved && !generationError)) && kind !== "readiness" ? (
+      ) : stage === "setup" && !backgroundShown && (loading || autoOpening || (reviewSaved && !generationError)) && kind !== "readiness" ? (
         <NodeGenerationProgress
           title={reviewSaved && !rewriteLesson ? "Kayıtlı içerik açılıyor" : preparingTitle(kind)}
+          kind={reviewSaved && !rewriteLesson ? null : kind}
           sourceName={sourceName}
           documentFree={!sourceName}
           topic={topicLabel}
@@ -112,7 +134,7 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
         </section>
       ) : null}
 
-      {stage === "setup" && !loading && !autoOpening && kind === "lesson" && !reviewSaved ? (
+      {stage === "setup" && !loading && !autoOpening && !backgroundShown && kind === "lesson" && !reviewSaved ? (
         <LessonOpenChrome
           step="create"
           recommendedTitle={meta.setupLabel}
@@ -139,7 +161,7 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
         />
       ) : null}
 
-      {stage === "setup" && !loading && kind !== "lesson" && !reviewSaved ? (
+      {stage === "setup" && !loading && !backgroundShown && kind !== "lesson" && !reviewSaved ? (
         <article className="cp-exam-setup-card">
           <p className="cp-lesson-kicker">{prepTitle}</p>
           <h1>{meta.setupLabel}</h1>
@@ -153,7 +175,7 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
             <label className="cp-exam-voice-row">
               <span>
                 Sesli mod
-                <em>{voiceLocked ? "Plus'ta · ücretsiz hesapta yazarak sorarsın" : "Yazmak yerine konuş"}</em>
+                <em>{voiceLocked ? "Kredin yetmiyor · yazarak sorabilirsin" : "Yazmak yerine konuş"}</em>
               </span>
               <input
                 type="checkbox"

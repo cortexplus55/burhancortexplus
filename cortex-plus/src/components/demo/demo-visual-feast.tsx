@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { WELCOME_CTA } from "@/lib/credits/config";
 import { Lightbulb, Sparkles } from "lucide-react";
 import {
   ComparisonCarousel,
@@ -114,7 +115,7 @@ export function DemoVisualFeast() {
             href={`/kayit?next=${encodeURIComponent("/araclar/birim-cember")}`}
             className="dm-btn dm-btn--sm dm-feast-sim-link gap-1.5"
           >
-            Ücretsiz kaydol, {SIM_TOOL.title} aracını aç
+            {WELCOME_CTA}
             <CtaArrow />
           </Link>
           <p className="dm-feast-sim-note">

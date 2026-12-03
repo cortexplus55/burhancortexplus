@@ -11,7 +11,7 @@ import {
   type GrowthStore,
 } from "@/lib/growth/growth-prompt";
 import { InviteStrip } from "@/components/growth/invite-strip";
-import { REFERRAL_GIFT_LESSONS } from "@/lib/billing/free-meters";
+import { REFERRAL_GIFT } from "@/lib/billing/free-tier-copy";
 
 /*
   Faz 11C (`ui.v2.buyume`): büyüme yerleşimlerinin ortak kuralları ve ana ekran davet şeridi. Günde en çok bir öneri
@@ -82,7 +82,8 @@ describe("ana ekran davet şeridi", () => {
     Object.assign(navigator, { clipboard: { writeText } });
     render(<InviteStrip url="https://cortexplus.app/kayit?ref=ABC" plan="free" />);
     const region = await screen.findByRole("region", { name: "Arkadaşını getir" });
-    expect(region.textContent).toContain(`İkinize de ${REFERRAL_GIFT_LESSONS} ders hediye`);
+    // Merkezi Kredi (3 Aralık 2026): hediye kredisiyle (config.ts REWARD_CREDITS.referral), adet vaadi yok.
+    expect(region.textContent).toContain(`İkinize de ${REFERRAL_GIFT}`);
     expect(capture).toHaveBeenCalledWith("share_prompt_shown", { source: "growth", placement: "home_invite", plan: "free" });
     expect(JSON.stringify(capture.mock.calls)).not.toContain("ref=ABC");
     await act(async () => {
@@ -107,7 +108,8 @@ describe("bağlama", () => {
   it("ana ekran: yalnız bayrak açık + ilk ders tamamlanmış + hazırlık varken; bağlantı /davet ile aynı kaynaktan", () => {
     const page = read("src/app/ogretmen/page.tsx");
     expect(page).toContain('uiV2("buyume", user.id)');
-    expect(page).toContain('firstLesson === "done" || cockpit.some((prep) => prep.progress.done > 0)');
+    // Merkezi Kredi (3 Aralık 2026): ilk ders durumu yok; şerit en az bir adımı bitmiş hazırlıkta.
+    expect(page).toContain("cockpit.some((prep) => prep.progress.done > 0)");
     expect(page).toContain("loadInviteLink(supabase, user.id)");
     expect(page).toContain("<HomeCockpit aside={inviteStrip} />");
   });

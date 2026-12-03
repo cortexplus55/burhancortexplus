@@ -75,7 +75,9 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
       const picker = page.getByRole("radiogroup", { name: "Hangi sınava hazırlanıyorsun?" });
       await expect(picker.getByRole("radio")).toHaveCount(4);
       await expect(page.getByRole("radio", { name: "Lise & YKS · Matematik" })).toHaveAttribute("aria-checked", "true");
-      await expect(page.getByRole("link", { name: /YKS \/ LGS kampını ücretsiz başlat/ })).toHaveAttribute("href", "/kayit?hedef=yks-lgs");
+      // Merkezi Kredi (3 Aralık 2026): kayıt düğmesi her profilde karşılama çağrısı (WELCOME_CTA); profile göre değişen bağlantı.
+      await expect(page.locator("[data-hero-cta]")).toHaveAttribute("href", "/kayit?hedef=yks-lgs");
+      await expect(page.locator("[data-hero-cta]")).toContainText("Kredi Hediye");
       // Üst menüdeki kayıt düğmesi telefonda da görünür.
       await expect(page.locator("header.mkh").getByRole("link", { name: "Ücretsiz dene" })).toBeVisible();
 
@@ -162,7 +164,7 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
       await app.getByRole("button", { name: /^Yanlış/ }).click();
       await app.getByRole("button", { name: "Sonucu gör" }).click();
       await expect(tour.getByText("3 sorudan 3 doğru")).toBeVisible();
-      await tour.getByRole("button", { name: /Plus önizlemelerini gör/ }).click();
+      await tour.getByRole("button", { name: /Diğer özellikleri gör/ }).click();
 
       // 7. Plus: üç canlı önizleme, telefonda seçiciyle tek tek. Podcast gerçek sesle, video ürünün tahtasıyla.
       const previews = tour.getByRole("tab");
@@ -183,7 +185,7 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
       await previews.nth(2).click();
       await expect(tour.locator('[data-preview="sheet"] .cp-cram-preview .cp-cram-item').first()).toBeVisible();
       await check("plus: kâğıt");
-      await expect(tour.getByRole("link", { name: /Şimdi kendi notunla başla/ })).toHaveAttribute("href", "/kayit?hedef=yks-lgs");
+      await expect(tour.getByRole("link", { name: /Kredi Hediye · Hemen Başla/ })).toHaveAttribute("href", "/kayit?hedef=yks-lgs");
       expect(apiCalls).toEqual([]);
     });
   }
@@ -192,7 +194,7 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
     await page.goto("/");
     await expect(async () => {
       await page.getByRole("radio", { name: "KPSS / Hukuk · Anayasa" }).click();
-      await expect(page.getByRole("link", { name: /Sınav kampını ücretsiz başlat/ })).toHaveAttribute("href", "/kayit?hedef=akademik", { timeout: 1500 });
+      await expect(page.locator("[data-hero-cta]")).toHaveAttribute("href", "/kayit?hedef=akademik", { timeout: 1500 });
     }).toPass({ timeout: 20_000 });
     expect(page.url()).toContain("hedef=akademik");
     // KPSS / Hukuk seçeneği hukuk branşını açar; kahramanın cümlesi ve örnek not o branşın.
@@ -202,7 +204,8 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
     // Sayfa gezinmez (adres yalnız güncellenir): kahraman aynı belge.
     expect(await page.evaluate(() => window.history.length)).toBeLessThanOrEqual(2);
     await page.getByRole("button", { name: /^Adım 7: / }).click();
-    await expect(page.getByRole("link", { name: /Şimdi kendi notunla başla/ })).toHaveAttribute("href", "/kayit?hedef=akademik");
+    // Tur sonu çağrısı kahramanınkiyle aynı metin (WELCOME_CTA); stüdyonun içindekine bakılır.
+    await expect(page.locator(".lj-studio").getByRole("link", { name: /Kredi Hediye · Hemen Başla/ })).toHaveAttribute("href", "/kayit?hedef=akademik");
   });
 
   // 12 Kasım 2026, önizleme yayınında ölçüldü: ürün ekranlarının parçası istenince, stil dosyaları inene kadar
@@ -269,8 +272,8 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
     await expect(page.getByTestId("blind-proof")).toHaveCount(0);
     await expect(page.locator(".hm-film, .hs")).toHaveCount(0);
     await expect(page.getByText(/canlandırılan bir öğrenci|hiçbir dosya yüklenmez|Bir nottan çıkan her şey/)).toHaveCount(0);
-    // Üç plan kartı ve fiyatları (veritabanı yoksa "—"); otomatik yenileme sözü.
-    await expect(page.locator("#planlar .lp-duo-card")).toHaveCount(3);
+    // Merkezi Kredi (3 Aralık 2026): dört kart (Ücretsiz Başlangıç, Sınav Haftası, Plus, Sigma); otomatik yenileme sözü.
+    await expect(page.locator("#planlar .lp-duo-card")).toHaveCount(4);
     await expect(page.locator("#planlar").getByText("Otomatik yenileme yok")).toBeVisible();
     // Eski sayfa bu genişlikte ~5.000 px idi. 13 Kasım 2026 (A1, sabit sahne): turun sahnesi adımdan adıma değişmeyen,
     // ekrana sığan bir yüksekliğe sabitlendi; not adımı ~350 px'ten ~600 px'e çıktı, sayfa ~4.340 px.
@@ -316,7 +319,7 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
       await expect(status).toContainText("Dosyan hazır");
       await expect(status).not.toContainText("ders çekirdeğine götür");
       await expect(tour.locator("[data-sample-start], [data-core]")).toHaveCount(0);
-      await expect(card.getByRole("link", { name: /Ücretsiz hesabımı aç, bu belgeyle başla/ })).toHaveAttribute(
+      await expect(card.getByRole("link", { name: /Hesabımı aç, bu belgeyle başla/ })).toHaveAttribute(
         "href",
         "/kayit?hedef=lise&kaynak=belge&next=%2Fdeneme-sinavlari%2Folustur",
       );
@@ -325,7 +328,7 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
       expect(uploads).toEqual([]);
 
       // Kayıt ekranı dosyanın beklediğini söyler.
-      await card.getByRole("link", { name: /Ücretsiz hesabımı aç/ }).click();
+      await card.getByRole("link", { name: /Hesabımı aç, bu belgeyle başla/ }).click();
       // Geliştirme sunucusu /kayit'i ilk istekte derler; yük altında 5 sn'yi aşabiliyor (adres gezinme bitince değişir).
       await expect(page).toHaveURL(/\/kayit\?hedef=lise&kaynak=belge/, { timeout: 20_000 });
       await expect(page.getByText(/Ana sayfada seçtiğin “Biyoloji_yazili_notu.pdf” bu cihazda bekliyor/)).toBeVisible();

@@ -4,7 +4,7 @@ import { readSource } from "./helpers/node-sources";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FreeActivityPicker } from "@/components/parity/free-activity-picker";
-import { freeActivityPick, nodeNeedsStudentUnlock, studentMayStartNode } from "@/lib/learning/study-tools";
+import { freeActivityPick, studyNodeOpenable } from "@/lib/learning/study-tools";
 
 const onOpen = vi.fn();
 
@@ -31,18 +31,16 @@ const nodes = [
 ];
 
 describe("paket 1 serbest seçim", () => {
-  it("kilitli düğümü açar, gizli düğümü açmaz, rota kilidi öğrenciye kapatmaz", () => {
-    expect(studentMayStartNode("locked", "lesson")).toBe(true);
-    expect(studentMayStartNode("hidden", "lesson")).toBe(false);
-    expect(nodeNeedsStudentUnlock("locked")).toBe(true);
-    expect(nodeNeedsStudentUnlock("ready")).toBe(false);
+  it("sıralı yol (3 Aralık 2026): kilitli adım yalnız etkin adımsa açılır, gizli adım hiç açılmaz", () => {
+    expect(studyNodeOpenable("locked", "lesson-2", "lesson-2")).toBe(true);
+    expect(studyNodeOpenable("locked", "lesson-2", "quiz-2")).toBe(false);
+    expect(studyNodeOpenable("hidden", "lesson-2", "lesson-2")).toBe(false);
     const page = readSource("src/app/deneme-sinavlari/[prepId]/dugum/[nodeId]/page.tsx");
     const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
-    expect(page).toContain("studentMayStartNode");
-    expect(page).toContain("nodeNeedsStudentUnlock");
-    expect(page).not.toContain("studyNodeOpenable");
-    expect(route).toContain("if (!prefetch && nodeNeedsStudentUnlock(node.status))");
-    expect(route).not.toContain('if (!openable && !prefetch) return errorResponse(403, "node_locked")');
+    expect(page).toContain("mayOpenPathStep");
+    expect(page).not.toContain("studentMayStartNode");
+    expect(route).not.toContain("nodeNeedsStudentUnlock");
+    expect(route).toContain('return errorResponse(403, "node_locked");');
   });
 
   it("seçici kilitli giriş dersini açar, konunun olmayan düğümünü ekletir (başka konuya düşmez)", () => {

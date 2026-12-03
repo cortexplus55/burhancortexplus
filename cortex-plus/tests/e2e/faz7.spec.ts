@@ -121,7 +121,9 @@ for (const width of WIDTHS) {
       await page.goto(`/e2e/paketler?ui=v2&plan=${encodeURIComponent('"><script>window.__x=1</script>')}`);
       await expect(page.locator("[data-cx-picked]")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
-      await expect(page.getByText("Diğer planlar · Sigma")).toBeVisible();
+      // Merkezi Kredi (3 Aralık 2026): Sigma katlanmaz; üç paket ve Ek Kredi kartları açık.
+      await expect(page.getByTestId("plan-sigma")).toBeVisible();
+      await expect(page.getByTestId("topup-section")).toBeVisible();
     });
 
     test("/pay v2: yasal bağlantılar ve küçük eylemler en az 44 px dokunma alanı", { tag: ["@public"] }, async ({ page }) => {
@@ -131,8 +133,10 @@ for (const width of WIDTHS) {
       const targets = [
         ...(await page.locator("#planlar .cs-trust-item a").all()),
         page.locator("#planlar .cp-legal-link"),
-        page.getByRole("link", { name: "Ücretsiz planda devam et" }),
-        page.getByRole("button", { name: "Tüm avantajları gör" }),
+        // Merkezi Kredi (3 Aralık 2026): "Ücretsiz planda devam et" → "Şimdilik kredilerimle devam et"; avantaj tablosu
+        // kalktı, Ek Kredi "Satın al" düğmeleri geldi.
+        page.getByRole("link", { name: "Şimdilik kredilerimle devam et" }),
+        ...(await page.locator("#planlar [data-topup]").all()),
       ];
       expect(targets.length).toBeGreaterThanOrEqual(5);
       for (const target of targets) {

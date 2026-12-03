@@ -9,8 +9,6 @@ import { notifyAfterResponse } from "@/lib/notifications/defer";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { shareInFlight } from "@/lib/ai/inflight-share";
-import { billingExempt } from "@/lib/billing/free-preview";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
 import { prepTopicSource } from "@/lib/learning/prep-topic-source";
 import { resolveVideoStyle } from "@/lib/learning/video-lesson";
 import { readSharedMedia, SHARED_BUDGET_MESSAGE, SHARED_MEDIA_CODE, sharedBudgetAllows, sharedMediaUnit, writeSharedMedia } from "@/lib/content-pool/shared-media";
@@ -34,18 +32,13 @@ const bodySchema = z.object({
 });
 
 /**
- * Video ders üretimi (17 Ekim 2026, kıyas ürünündeki gibi; yalnız Plus). Senaryo, sahne
- * resimleri ve sesleri tek işte; olmazsa kredi iade. Dönen kimlikle oynatıcı açılır.
+ * Video ders üretimi (17 Ekim 2026). Senaryo, sahne resimleri ve sesleri tek işte; olmazsa kredi iade. Dönen kimlikle
+ * oynatıcı açılır. Merkezi Kredi (3 Aralık 2026): resimli video 20, 1 Dk Çizimli Video 8 Kredi; paket kilidi yok.
  */
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-video", limit: 4, dailyLimit: 12 });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
-
-  const entitlements = await getUserEntitlements(service, userId);
-  if (!requireFeature(entitlements, "video") && !(await billingExempt(service, userId))) {
-    return errorResponse(402, "premium_required");
-  }
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
@@ -243,7 +236,7 @@ export async function POST(request: Request) {
   const outcome = await runShared();
   if (!outcome.ok) {
     console.error("video_generation_failed", { code: outcome.error, reasons: outcome.reasons });
-    return errorResponse(outcome.status, outcome.error, { refunded: true });
+    return errorResponse(outcome.status, outcome.error, { refunded: true, ...(outcome.credit ?? {}) });
   }
   await afterSuccess(outcome.videoId);
   // Faz 6: öğrenci beklerken sayfadan ayrıldıysa çanda "video hazır" (0 maliyet; yanıtı bekletmez).

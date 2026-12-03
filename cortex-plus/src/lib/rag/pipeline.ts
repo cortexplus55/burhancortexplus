@@ -23,7 +23,6 @@ import {
   releasePhotoPages,
 } from "@/lib/documents/photo-quota";
 import { recordUsage, type UsageCode } from "@/lib/credits/service";
-import { freePagesRemaining } from "@/lib/documents/free-pages";
 import { isOwnedDocumentStoragePath } from "@/lib/documents/storage-path";
 import { PHOTO_ABUSE_CODE, photoAbuseBlocked, recordUnreadablePhoto } from "@/lib/billing/photo-abuse-guard";
 import { cloneDocumentContent, ensureDocumentEmbeddings, findDuplicateSource, sha256Hex, stampDocumentSha } from "@/lib/documents/document-dedup";
@@ -88,8 +87,13 @@ export async function processDocument(
   documentId: string,
   options?: {
     deferTopicMap?: boolean;
-    /** Sunu/Word belgesinin arkada okunan resimleri (`office-head-start.ts`): okunan resim kadar ücret. */
+    /** Sunu/Word belgesinin arkada okunan resimleri (`office-head-start.ts`). Merkezi Kredi: ayrı ücret yok. */
     onLateScanPages?: (pages: number) => Promise<void>;
+    /**
+     * Merkezi Kredi (3 Aralık 2026): belgenin sayfası belli olunca TEK kesinti (`DOCUMENT_UPLOAD`, sayfa kademesi).
+     * Kod döndürürse (yetersiz kredi, 150 sayfa sınırı) belge işlenmez.
+     */
+    chargePages?: (pages: number) => Promise<{ ok: true } | { ok: false; code: string }>;
   },
 ): Promise<{
   ok: boolean;
@@ -172,6 +176,12 @@ export async function processDocument(
   await stampDocumentSha(service, documentId, sha256);
   const duplicate = await findDuplicateSource(service, { sha256, excludeId: documentId, userId });
   if (duplicate) {
+    // Merkezi Kredi (3 Aralık 2026): öğrencinin kendi daha önce işlenmiş belgesinin aynısı 0 Kredi; başkasının belgesinin
+    // kopyası belgenin kademeli ücretini öder (okuma ve gömme yapılmasa da).
+    if (duplicate.userId !== userId && options?.chargePages) {
+      const charged = await options.chargePages(Math.max(1, duplicate.pageCount));
+      if (!charged.ok) return failAndRelease(charged.code);
+    }
     const cloned = await cloneDocumentContent(service, { sourceId: duplicate.id, targetId: documentId });
     if (cloned && cloned.pages > 0) {
       await service.from("document_topic_nodes").delete().eq("document_id", documentId);
@@ -394,14 +404,11 @@ export async function processDocument(
     }
   }
 
-  // Ücretsiz katman: hesap başına toplam 5 sayfa (3 Ekim 2026). Fazlası
-  // işlenmez; ekranda "ilk N sayfa işlendi, tamamı için Plus" yazar.
+  // Merkezi Kredi (3 Aralık 2026): ücretsiz sayfa sınırı kalktı. Belge, sayfası belli olunca tek kesintiyle ücretlenir.
   const sourcePages = pages.length;
-  const freeRemaining = await freePagesRemaining(service, userId, documentId);
-  if (freeRemaining === 0) return failAndRelease("free_page_limit");
-  if (freeRemaining != null && pages.length > freeRemaining) {
-    pages = pages.slice(0, freeRemaining);
-    notice = `Ücretsiz planda ${sourcePages} sayfalık belgenin ilk ${pages.length} sayfası işlendi. Tamamı için Plus'a geç.`;
+  if (options?.chargePages) {
+    const charged = await options.chargePages(pages.length);
+    if (!charged.ok) return failAndRelease(charged.code);
   }
 
   await service

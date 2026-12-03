@@ -30,8 +30,7 @@ import {
   SAMPLE_WELCOME_ONBOARDING,
 } from "@/lib/email/templates/sample-inputs";
 import { renderPaymentConfirmed, type PaymentConfirmedKind } from "@/lib/email/templates/payment-confirmed";
-import { PLAN_WORK_BY_ID, workCount, type PlanWorkId } from "@/lib/billing/plan-value";
-import { sigmaBenefitLines } from "@/lib/billing/tier-presentation";
+import { CREDIT_COSTS, FEATURE_LABELS, creditLabel } from "@/lib/credits/config";
 import { claimDispatch, dedupeKeys, settleDispatch, type DispatchDecision } from "@/lib/notifications/dispatch-guard";
 import { missingRelation } from "@/lib/learning/missing-column";
 import { loadNearestExamCountdown } from "@/lib/learning/exam-countdown-load";
@@ -122,16 +121,24 @@ async function deliver(
   return result.ok ? "sent" : "failed";
 }
 
-/** Paket türüne göre ödeme e-postasının kazanım satırları (sayılar kredi tablosundan; elle yazılmaz). */
-const BENEFIT_GRID: PlanWorkId[] = ["lesson", "podcast", "oral", "written", "video", "photo"];
-
-export function purchaseBenefits(kind: PaymentConfirmedKind, allowance: number): string[] {
-  const fmt = (value: number) => new Intl.NumberFormat("tr-TR").format(value);
-  const grid = BENEFIT_GRID.map((id) => `${fmt(workCount(allowance, PLAN_WORK_BY_ID[id]))} ${PLAN_WORK_BY_ID[id].noun}`);
-  const lines = [`Bu dönem hakkınla örneğin: ${grid.join(", ")} (her biri tek başına; hepsi aynı haktan düşer).`];
-  if (kind === "sigma") lines.push(...sigmaBenefitLines());
-  if (kind === "addon") return [`Ek hakkın hesabına eklendi: örneğin ${grid.slice(0, 3).join(", ")} (her biri tek başına).`];
-  return lines;
+/**
+ * Ödeme e-postasının kredi satırları (3 Aralık 2026, Merkezi Kredi): adet vaadi ("~200 ders") yok; yalnız kredi, süre ve
+ * tek kaynaktaki tarifeden birkaç örnek (`config.ts`).
+ */
+export function purchaseBenefits(kind: PaymentConfirmedKind, credits: number): string[] {
+  const tariff = `Örnek tarife: ${FEATURE_LABELS.lesson} ${creditLabel(CREDIT_COSTS.lesson)}, ${FEATURE_LABELS.quiz} ${creditLabel(CREDIT_COSTS.quiz)}, sohbet mesajı ${creditLabel(CREDIT_COSTS.chat_message)}.`;
+  if (kind === "addon") {
+    return [
+      `${Math.trunc(credits).toLocaleString("tr-TR")} Ek Kredi süresizdir; paket bitse de hesabında kalır.`,
+      "Paket Kredin varsa önce o harcanır, Ek Kredi sonra.",
+      tariff,
+    ];
+  }
+  return [
+    `${Math.trunc(credits).toLocaleString("tr-TR")} Paket Kredisi dönem sonuna kadar geçerli; süre dolunca sıfırlanır.`,
+    "Harcama önce Paket Kredisi'nden, yetmezse Ek Kredi'den düşer.",
+    tariff,
+  ];
 }
 
 /**
@@ -149,7 +156,7 @@ export async function sendWelcomeOnce(service: SupabaseClient, userId: string, o
       return "skipped";
     }
     const context = await loadPersonalContext(service, userId, origin);
-    // Faz 6: "Hoş geldin {ad}! İlk sınav yolunu 2 dakikada kuralım" (yeni şablon, ilk ders süresiz ücretsiz).
+    // Faz 6: "Hoş geldin {ad}! İlk sınav yolunu 2 dakikada kuralım" (yeni şablon; Merkezi Kredi: hoş geldin hediyesi).
     const mail = renderWelcomeOnboarding({
       firstName: persona.firstName,
       origin,
@@ -236,6 +243,7 @@ export async function sendPurchaseMail(service: SupabaseClient, merchantOid: str
           kind,
           amountKurus: Number(row.amount_try ?? 0),
           periodEnd: endsAt,
+          credits: allowance,
           benefits: purchaseBenefits(kind, allowance),
           parentPaid: giftedByParent,
           origin,
@@ -335,16 +343,18 @@ export function renderLifecycleSample(id: LifecycleMailId, origin: string = appO
   if (id === "weekly_study_digest") return renderWeeklyStudyDigest(withOrigin(SAMPLE_WEEKLY_STUDY_DIGEST));
   const kind: PurchaseKind = id;
   if (kind !== "trial") {
-    const names: Record<PaymentConfirmedKind, string> = { plus_monthly: "Plus", plus_weekly: "Sınav Haftası", plus_yearly: "Plus", sigma: "Sigma", addon: "Ek Kredi 150" };
-    const amounts: Record<PaymentConfirmedKind, number> = { plus_monthly: 59900, plus_weekly: 34900, plus_yearly: 599000, sigma: 199900, addon: 14900 };
+    const names: Record<PaymentConfirmedKind, string> = { plus_monthly: "Plus", plus_weekly: "Sınav Haftası", plus_yearly: "Plus", sigma: "Sigma", addon: "200 Ek Kredi" };
+    const amounts: Record<PaymentConfirmedKind, number> = { plus_monthly: 59900, plus_weekly: 34900, plus_yearly: 599000, sigma: 199900, addon: 19900 };
     const days = kind === "plus_weekly" ? 7 : 30;
+    const credits = allowanceForPurchase({ kind, addonCredits: kind === "addon" ? 200 : null });
     return renderPaymentConfirmed({
       ...SAMPLE_PAYMENT_CONFIRMED,
       kind,
       planName: names[kind],
       amountKurus: amounts[kind],
       periodEnd: kind === "addon" ? null : new Date(Date.now() + days * 86_400_000).toISOString(),
-      benefits: purchaseBenefits(kind, allowanceForPurchase({ kind, addonCredits: kind === "addon" ? 2500 : null })),
+      credits,
+      benefits: purchaseBenefits(kind, credits),
       origin,
     });
   }

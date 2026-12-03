@@ -112,7 +112,8 @@ describe("kredi ayırması, ret kodları ve ekran", () => {
     const { refusalCode } = await import("@/lib/credits/service");
     expect(refusalCode({ reason: "insufficient_credits", refusal: { kind: "spend_cap" } })).toBe("spend_cap_free");
     expect(refusalCode({ reason: "insufficient_credits", refusal: { kind: "photo_abuse" } })).toBe("free_photo_abuse_limit");
-    expect(refusalCode({ reason: "insufficient_credits", refusal: { kind: "free_limit", meter: "photo" } })).toBe("free_photo_limit");
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz sayaç yok; düz yetersiz kredi standart koddur.
+    expect(refusalCode({ reason: "insufficient_credits" })).toBe("INSUFFICIENT_CREDITS");
   });
 
   it("reserveCredits sigortayı RPC'den önce sorar: atmışsa cüzdana dokunmadan 402 reddi", async () => {
@@ -123,7 +124,7 @@ describe("kredi ayırması, ret kodları ve ekran", () => {
     const result = await credits.reserveCredits({ rpc } as never, "u-free", "STUDY_PLAN_GENERATE", "k1");
     expect(result).toEqual({ ok: false, reason: "insufficient_credits", refusal: { kind: "spend_cap" } });
     expect(rpc).not.toHaveBeenCalled();
-    expect(blocks).toHaveBeenCalledWith({ rpc }, "u-free", { meter: "lesson" });
+    expect(blocks).toHaveBeenCalledWith({ rpc }, "u-free", { meter: null }); // Merkezi Kredi: sayaç yok
     blocks.mockRestore();
   });
 
@@ -140,10 +141,9 @@ describe("kredi ayırması, ret kodları ve ekran", () => {
     expect(photo.canRetryNow).toBe(false);
   });
 
-  it("önceden yazım da sigortaya bakar; kurucu kokpiti tavanı yazar ve durumu gösterir", () => {
+  it("önceden yazım yok (3 Aralık 2026): sigorta yalnız kredi ayırmasında; kurucu kokpiti tavanı yazar ve durumu gösterir", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain('spendBreakerBlocks(createServiceClient(), caller.userId, { meter: "lesson" })');
-    expect(route.indexOf("spendBreakerBlocks(")).toBeLessThan(route.indexOf("after(async () =>"));
+    expect(route).not.toContain("spendBreakerBlocks(createServiceClient(), caller.userId");
     const actions = read("src/app/admin/cockpit-actions.ts");
     expect(actions).toContain("export async function saveDailySpendCap(");
     expect(actions).toContain("key: SPEND_CAP_FLAG");

@@ -1,4 +1,3 @@
-import { FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
 import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
 import Link from "next/link";
 import { LifeBuoy, Mail } from "lucide-react";
@@ -6,7 +5,7 @@ import { MarketingPage } from "@/components/layout/marketing-page";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { loadOptionalStudentShell } from "@/lib/student/optional-shell";
-import { FREE_DOCUMENT_SENTENCE, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_POOLS_SENTENCE, DOCUMENT_CREDIT_SENTENCE, LIVE_VOICE_SENTENCE, NO_FEATURE_LOCK_SENTENCE, REOPEN_AND_REFUND_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { supportSlaLine } from "@/lib/support/sla";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { faqPageJsonLd } from "@/lib/seo/structured-data";
@@ -35,13 +34,12 @@ const faqs: Faq[] = [
   {
     question: "Kullanım hakkı nasıl çalışıyor?",
     answer:
-      "Her yapay zekâ işlemi kullanım hakkından düşer; ne kadarını kullandığını Profil → Kullanım'da yüzde olarak görürsün. Bir içerik hiç hazırlanamazsa o işlemin hakkı iade edilir.",
+      `Her işin kaç kredi tuttuğu iş başlamadan düğmede ve fiyat sayfasındaki tabloda yazılıdır. ${CREDIT_POOLS_SENTENCE} ${REOPEN_AND_REFUND_SENTENCE}`,
   },
   {
     question: "Ücretsiz olarak ne yapabilirim?",
-    // 11 Kasım 2026: ilk dersin döngüsü süreye takılmaz; aynı akşam haftalık ders hakkı kalktı (ücretsiz hesap =
-    // tek ders). Cümleler tek kaynaktan (`free-meters.ts`, `free-tier-copy.ts`).
-    answer: `Ücretsiz hesapta ${FREE_TIER_SENTENCE.charAt(0).toLocaleLowerCase("tr")}${FREE_TIER_SENTENCE.slice(1)} var; mesaj hakkı gece yarısı, fotoğraf hakkı ay başında yenilenir. İlk dersten sonraki konular, yeni anlatımlar ("Farklı anlat") ve Çalışma Stüdyosu'ndaki test, kart ve doğru/yanlış üretimi Plus'ta açılır. ${FREE_DOCUMENT_SENTENCE} ${PLUS_ONLY_SENTENCE} Sesli dinleme de Plus'ta.`,
+    // Merkezi Kredi (3 Aralık 2026): sayaçlar ve "ilk ders" kalktı; hoş geldin hediyesi ve kilit yok (`free-tier-copy.ts`).
+    answer: `${WELCOME_GIFT_SENTENCE} ${NO_FEATURE_LOCK_SENTENCE} ${DOCUMENT_CREDIT_SENTENCE}`,
   },
   {
     question: "Dosyalarım güvende mi?",
@@ -51,7 +49,7 @@ const faqs: Faq[] = [
   {
     question: "Plus ile ücretsiz arasındaki fark nedir?",
     answer:
-      `Plus hacim ve hız satar: ${PLAN_MARKETING_COPY.plus.periodLine.replace(/^A/, "a")}, belgenin tamamı ve bütün konular, birden çok hazırlık, podcast, video ders, sözlü ve yazılı deneme, sınav sabahı kâğıdı ve hazır içerik yokken daha hızlı yazım.`,
+      `Fark özellikte değil kredide: Plus ${PLAN_MARKETING_COPY.plus.packageLine.charAt(0).toLocaleLowerCase("tr")}${PLAN_MARKETING_COPY.plus.packageLine.slice(1)} verir, ücretsiz başlangıçta hesabına bir kez hediye kredi tanımlanır. ${NO_FEATURE_LOCK_SENTENCE} ${LIVE_VOICE_SENTENCE}`,
     // 26 Kasım 2026 (mağaza uyumluluğu): yenileme cümlesi satın alınan yere göre. Web'de PayTR satışı yenilenmez;
     // uygulamada mağaza aboneliği otomatik yenilenir (`AUTO_RENEW_SUPPORTED` yalnız web içindir).
     webOnly: "Abonelik kendiliğinden yenilenmez.",
@@ -65,9 +63,9 @@ const faqs: Faq[] = [
     link: { label: "Hesap silme sayfası", href: "/hesap-silme" },
   },
   {
-    // Faz 5 §4 (19 Kasım 2026): üç planın karşılığı tek merkezden; Sigma da burada.
+    // Merkezi Kredi (3 Aralık 2026): paketler kredisiyle, tek merkezden (`plan-copy.ts`).
     question: "Plus, Sınav Haftası ve Sigma arasındaki fark nedir?",
-    answer: `${PLAN_MARKETING_COPY.helpPlansAnswer} Sigma, Plus'taki her şeyi en yüksek aylık hak ve en yüksek yükleme limitiyle verir.`,
+    answer: `${PLAN_MARKETING_COPY.helpPlansAnswer} Paketler yalnız Paket Kredisi miktarıyla ayrılır; özellikler hepsinde aynı.`,
   },
   {
     question: "Destek ne kadar sürede döner?",

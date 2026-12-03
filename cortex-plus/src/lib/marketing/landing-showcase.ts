@@ -12,10 +12,11 @@
  * YKS/LGS aynı seçeneğe ("Lise & YKS") düşer ama eski bağlantının profili (`?hedef=yks-lgs`) kayıt bağlantısında korunur.
  * TUS kendi profili oldu (önce akademik sekmenin içindeydi): kendi cümlesi, kendi düğmesi, kayıtta "TUS hazırlık".
  *
- * Pazarlama kuralı (19 Ekim 2026): her cümle bugün üründe çalışan bir şeyi anlatır. Kahraman cümleleri yalnız
- * ücretsiz hesapta da açık olanları sayar; Plus'ta olan özellik turun Plus adımında "Plus" rozetiyle gösterilir
- * (bekçi `marketing-claims.test.ts`).
+ * Pazarlama kuralı (19 Ekim 2026): her cümle bugün üründe çalışan bir şeyi anlatır (bekçi `marketing-claims.test.ts`).
+ * Merkezi Kredi (3 Aralık 2026): birincil düğme her profilde karşılama çağrısı (`WELCOME_CTA`); paket bazlı kilit yok.
  */
+
+import { WELCOME_CTA } from "@/lib/credits/config";
 
 export const AUDIENCE_SEGMENT_IDS = ["lise", "yks-lgs", "universite", "akademik", "tus"] as const;
 export type AudienceSegmentId = (typeof AUDIENCE_SEGMENT_IDS)[number];
@@ -24,7 +25,7 @@ export type AudienceSegment = {
   id: AudienceSegmentId;
   /** Kahramanın alt cümlesi: bu profilin üründe bugün yapabildiği şeyler. */
   lead: string;
-  /** Birincil düğme: "{kamp} ücretsiz başlat". */
+  /** Birincil düğme: karşılama çağrısı (`WELCOME_CTA`, Merkezi Kredi 3 Aralık 2026); bağlantı profile göre değişir. */
   ctaLabel: string;
   /** Kayıt sayfası bu değeri alınca sınıf ve hedef sınavı önceden seçer (`signup-preset.ts`). */
   signupHref: `/kayit?hedef=${AudienceSegmentId}`;
@@ -36,35 +37,35 @@ export const AUDIENCE_SEGMENTS: AudienceSegment[] = [
   {
     id: "lise",
     lead: "Hocanın notunu ya da slaytını yükle; yazılıdan önce notuna sadık ders, kartlar ve konu testi hazır olsun.",
-    ctaLabel: "Lise kampını ücretsiz başlat",
+    ctaLabel: WELCOME_CTA,
     signupHref: "/kayit?hedef=lise",
     examWord: "Yazılına",
   },
   {
     id: "yks-lgs",
     lead: "Konu testleri, sınav tuzağı kartları ve \"İki şık arasında kaldım\" ipucuyla her yanlışın nedenini şık şık gör.",
-    ctaLabel: "YKS / LGS kampını ücretsiz başlat",
+    ctaLabel: WELCOME_CTA,
     signupHref: "/kayit?hedef=yks-lgs",
     examWord: "Sınavına",
   },
   {
     id: "universite",
     lead: "Hocanın slaytını ya da PDF'ini yükle; vizeden önce hocanın kendi kuralına sadık anlatım, kartlar ve konu testi çıksın.",
-    ctaLabel: "Vize-final kampını ücretsiz başlat",
+    ctaLabel: WELCOME_CTA,
     signupHref: "/kayit?hedef=universite",
     examWord: "Vizene",
   },
   {
     id: "akademik",
     lead: "Dosya yüklemeden, doğrulanmış hazır müfredattan başla: kilit bilgiler, vaka soruları ve hafıza çivileri.",
-    ctaLabel: "Sınav kampını ücretsiz başlat",
+    ctaLabel: WELCOME_CTA,
     signupHref: "/kayit?hedef=akademik",
     examWord: "Sınavına",
   },
   {
     id: "tus",
     lead: "Tıp notunu ya da ders slaytını yükle; TUS'tan önce notuna sadık anlatım, sınav tuzağı kartları ve vaka soruları hazır olsun.",
-    ctaLabel: "TUS kampını ücretsiz başlat",
+    ctaLabel: WELCOME_CTA,
     signupHref: "/kayit?hedef=tus",
     examWord: "Sınavına",
   },

@@ -1,5 +1,11 @@
 import { GENTLE_SUPPORT_RULE, ROBOTIC_PHRASE_BAN, WARM_OPENING_RULE, WARM_PRAISE_RULE } from "@/lib/teacher/tutor-pacing";
-import { BOARD_CARD_MAX, BOARD_TOOL_NAME, REALTIME_TRIAL_SECONDS } from "@/lib/tutor/realtime/config";
+import { BOARD_CARD_MAX, BOARD_TOOL_NAME } from "@/lib/tutor/realtime/config";
+
+/**
+ * Eski ücretsiz denemenin süresi (21–27 Kasım 2026). Merkezi Kredi'den (3 Aralık 2026) beri deneme yok, oturum
+ * `trial: false` ile açılır; kural yalnız eski çağıranlar için duruyor.
+ */
+const TRIAL_SECONDS = 60;
 import { dailyMoodPromptLine, type DailyMood } from "@/lib/companion/daily-mood";
 
 /*
@@ -125,7 +131,7 @@ function openingRule(name: string | null, prep: VoiceInstructionInput["prep"], h
 
 function trialRule(): string {
   return (
-    `DENEME: Bu, öğrencinin ${REALTIME_TRIAL_SECONDS} saniyelik ücretsiz denemesi. Açılışta konu seçme; ne çalışmak ` +
+    `DENEME: Bu, öğrencinin ${TRIAL_SECONDS} saniyelik ücretsiz denemesi. Açılışta konu seçme; ne çalışmak ` +
     "istediğini sor. Öğrencinin sorduğu konuda tek küçük bir adımı canlı ve etkileşimli göster, bir soru sor, cevabına " +
     "göre bir adım ilerlet. Kısa cümleler. Süreyi, ücreti ya da paketleri anma."
   );

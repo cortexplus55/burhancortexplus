@@ -1330,6 +1330,8 @@ export function ExamCreateWizard({
         scannedPagesNote?: string;
         quota?: { unlimited?: boolean; remaining?: number | null; tier?: string };
         error?: string;
+        /** Merkezi Kredi (3 Aralık 2026): 150 sayfayı aşan belgede aralık uyarısı; kredi düşmedi. */
+        warning?: string;
       };
       if (preflightRes.status === 402 && isFreePageLimitError(preflight)) {
         openPaywall(preflight.error);
@@ -1356,9 +1358,11 @@ export function ExamCreateWizard({
       } else if (free && typeof preflight.pageCount === "number" && preflight.pageCount > free.remaining) {
         toast.message(freePageCapLine(preflight.pageCount, free.remaining));
       }
-      // Ücretlide belge sayfa başına haktan düşer (kredi sistemi v2): önceden söyle.
+      // Merkezi Kredi (3 Aralık 2026): belge tek kesinti (sayfa kademesi). 150 sayfa sınırı ayrı uyarıyla söylenir.
       const use = preflight.creditUse;
-      if (use?.pagesAffordable != null && typeof preflight.pageCount === "number") {
+      if (preflight.warning) {
+        toast.message(preflight.warning);
+      } else if (use?.pagesAffordable != null && typeof preflight.pageCount === "number") {
         toast.message(
           use.pagesAffordable > 0
             ? `Kalan hakkın bu belgenin ilk ${use.pagesAffordable} sayfasına yetiyor; kalanı için ek paket alabilirsin.`

@@ -2,8 +2,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "fs";
 import { readSource } from "./helpers/node-sources";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADDON_PACKS, CREDIT_PRICE_TABLE, PLAN_ALLOWANCES, allowanceInWork } from "@/lib/credits/price-table";
+import * as priceTable from "@/lib/credits/price-table";
+import { ADDON_PACKS, PLAN_ALLOWANCES } from "@/lib/credits/price-table";
 import { allowanceWorkLine } from "@/lib/billing/tier-presentation";
+import { CREDIT_COSTS, actionCreditCost } from "@/lib/credits/config";
 
 /**
  * Kredi sistemi v2 (8 Ekim 2026, ürün sahibinin kararı). 1 kredi = $0,001
@@ -16,13 +18,14 @@ import { allowanceWorkLine } from "@/lib/billing/tier-presentation";
 const read = (path: string) => readSource(path);
 
 describe("kredi sistemi v2: sayılar", () => {
-  it("Faz 4 plan karşılıkları: Plus ~200 ders / 310 test / 4.350 sohbet, Sınav Haftası ve Sigma", () => {
-    expect(allowanceInWork(PLAN_ALLOWANCES.plusMonthly)).toEqual({ messages: 4350, lessons: 197 });
-    expect(allowanceInWork(PLAN_ALLOWANCES.sigmaMonthly)).toEqual({ messages: 14500, lessons: 659 });
-    expect(allowanceInWork(PLAN_ALLOWANCES.free)).toEqual({ messages: 0, lessons: 0 });
-    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusMonthly)).toBe("Ayda ~200 ders / 310 test / 4.350 sohbet");
-    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusWeekly, "hafta")).toBe("Haftada ~115 ders / 178 test / 2.500 sohbet");
-    expect(allowanceWorkLine(PLAN_ALLOWANCES.sigmaMonthly)).toBe("Ayda ~660 ders / 1.035 test / 14.500 sohbet");
+  it("Merkezi Kredi plan satırı: Paket Kredisi (config.ts), adet vaadi yok", () => {
+    // 3 Aralık 2026: paket metinleri "Ayda ~200 ders / 310 test" demez; kredisini söyler.
+    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusMonthly)).toBe("Ayda 600 Kredi");
+    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusWeekly, "hafta")).toBe("Haftada 350 Kredi");
+    expect(allowanceWorkLine(PLAN_ALLOWANCES.sigmaMonthly)).toBe("Ayda 2.200 Kredi");
+    // Adet karşılığı yardımcıları silindi (3 Aralık 2026).
+    expect("allowanceInWork" in priceTable).toBe(false);
+    expect("remainingCapacity" in priceTable).toBe(false);
   });
 
   it("hakkının tamamını kullanan Plus öğrencisi bile zarar ettirmiyor; ek paketler tam kullanımda %50", () => {
@@ -35,20 +38,18 @@ describe("kredi sistemi v2: sayılar", () => {
     }
   });
 
-  it("göç ve fiyat tablosu aynı sayıları söylüyor (Faz 4 göçü son sözü söyler)", () => {
-    const sql = read("supabase/migrations/20261119120000_faz4_credit_economy.sql");
-    expect(sql).toContain(`monthly_allowance = ${PLAN_ALLOWANCES.plusMonthly}, updated_at = now()\n  WHERE slug IN ('plus-aylik', 'plus-yillik')`);
-    expect(sql).toContain(`monthly_allowance = ${PLAN_ALLOWANCES.plusWeekly}, updated_at = now()\n  WHERE slug = 'plus-haftalik'`);
-    expect(sql).toContain(`monthly_allowance = ${PLAN_ALLOWANCES.sigmaMonthly}, updated_at = now()\n  WHERE slug IN ('sigma-aylik', 'sigma-yillik')`);
-    expect(sql).toContain(`('PODCAST_GENERATE', ${CREDIT_PRICE_TABLE.PODCAST_GENERATE.credits},`);
-    expect(sql).toContain(`('DOCUMENT_SCAN_PAGE', ${CREDIT_PRICE_TABLE.DOCUMENT_SCAN_PAGE.credits},`);
-    for (const pack of ADDON_PACKS) expect(sql).toContain(`credit_amount = ${pack.credits}, updated_at = now() WHERE slug = '${pack.slug}'`);
+  it("göç ve fiyat tablosu aynı sayıları söylüyor (Merkezi Kredi göçü son sözü söyler)", () => {
+    const sql = read("supabase/migrations/20261203120000_merkezi_kredi_sistemi.sql").replace(/\r\n/g, "\n");
+    expect(sql).toContain(`SET monthly_allowance = ${PLAN_ALLOWANCES.plusWeekly}, updated_at = now()\n WHERE slug = 'plus-haftalik'`);
+    expect(sql).toContain(`SET monthly_allowance = ${PLAN_ALLOWANCES.plusMonthly}, updated_at = now()\n WHERE slug IN ('plus-aylik', 'plus-yillik')`);
+    expect(sql).toContain(`${PLAN_ALLOWANCES.sigmaMonthly}`);
+    expect(actionCreditCost("PODCAST_GENERATE")).toBe(CREDIT_COSTS.podcast);
   });
 
   it("her iş kendi koduyla fiyatlanıyor", () => {
-    const node = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(node).toMatch(/if \(kind === "podcast"\) return "PODCAST_GENERATE" as const;/);
-    expect(node).toMatch(/if \(kind === "oral"\) return "ORAL_EXAM_GENERATE" as const;/);
+    const node = read("src/lib/learning/node/shared.ts").replace(/\r\n/g, "\n");
+    expect(node).toContain('case "podcast":\n      return "PODCAST_GENERATE";');
+    expect(node).toContain('case "oral":\n      return "ORAL_EXAM_GENERATE";');
     expect(read("src/app/api/learning/podcast/generate/route.ts")).toContain('actionCode: "PODCAST_GENERATE"');
     expect(read("src/app/api/learning/oral/generate/route.ts")).toContain('actionCode: "ORAL_EXAM_GENERATE"');
     expect(read("src/app/api/learning/exam-prep/voice/route.ts")).toContain('"VOICE_TURN"');

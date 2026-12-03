@@ -5,7 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
   bütün öğrenci sayfalarında aynı. Ana ekran, sınavlar listesi ve hazırlık sayfası (odak kabuğu) yan yana ölçülür:
   çubuğun her öğesi aynı yerde ve aynı boyda; yana taşma yok; telefonda alt çubuk görünür. Faz 2 (13 Kasım 2026):
   alt çubukta 5 öğe (Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil), öğe 56 px; logo 76×49; avatar yerine kapsül.
-  Fikstürlerin üçü de ücretsiz hesap (çubukta "Plus'a geç" var), böylece öğeler birebir karşılaştırılır.
+  Fikstürlerin üçü de ücretsiz hesap, böylece öğeler birebir karşılaştırılır. 3 Aralık 2026 (Merkezi Kredi): "Plus'a geç"
+  hapının yerinde ⚡ kredi göstergesi (`.cx-home-credits`), her hesapta.
 */
 
 const PAGES = [
@@ -20,7 +21,7 @@ const PARTS = [
   ".cx-home-nav",
   ".cx-home-nav .cx-home-more",
   ".cx-home-start",
-  ".cx-home-buy",
+  ".cx-home-credits",
   ".cx-home-streak",
   ".cx-home-actions .cx-capsule",
 ];

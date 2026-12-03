@@ -1,4 +1,5 @@
 import { appOrigin } from "@/lib/app-url";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 import { whatsappShareHref } from "@/lib/learning/duel-share";
 
 /**
@@ -7,9 +8,9 @@ import { whatsappShareHref } from "@/lib/learning/duel-share";
  * açınca hazırlığın konu haritası ve 1. ünitenin (1. konu) hazır dersi kendi hesabına kopyalanır; belge, cevap ve sonuç
  * kopyalanmaz. Kod tahmin edilemez (10 karakter, ~8·10¹⁴ olasılık) ve kopyalama ucu hız sınırlı.
  *
- * Ödül: arkadaş 1. ünitenin konu testini bitirince paylaşana +50 kredi; ayda en çok 5 arkadaş. Kurallar SQL'de
- * (`claim_clone_referral_reward`, göç 20261120140000); buradaki sayılar ekran metni içindir ve bekçi test SQL'deki
- * sabitlerle karşılaştırır. Ürün sahibinin kararıyla bu ödülde kredi sayısı ekranda yazılır ("+50 Bonus Kredi").
+ * Ödül: arkadaş 1. ünitenin konu testini bitirince paylaşana Ek Kredi; ayda en çok 5 arkadaş. Kurallar SQL'de
+ * (`claim_clone_referral_reward`; Merkezi Kredi göçü 20261203120000 ile 10 Kredi); buradaki sayılar ekran metni içindir
+ * ve `config.ts` `REWARD_CREDITS.classClone`'dan okunur. Ürün sahibinin kararıyla bu ödülde kredi sayısı ekranda yazılır.
  */
 
 /** Karışan harf yok: i, l, o, 0, 1 alfabede değil. */
@@ -17,7 +18,8 @@ export const SHARE_CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 export const SHARE_CODE_LENGTH = 10;
 const SHARE_CODE_PATTERN = new RegExp(`^[${SHARE_CODE_ALPHABET}]{${SHARE_CODE_LENGTH}}$`);
 
-export const CLONE_REWARD_CREDITS = 50;
+/** Merkezi Kredi (3 Aralık 2026): tutar tek kaynaktan (`REWARD_CREDITS.classClone`; SQL `claim_clone_referral_reward` aynı). */
+export const CLONE_REWARD_CREDITS: number = REWARD_CREDITS.classClone;
 export const CLONE_REWARD_MONTHLY_CAP = 5;
 /** Faz 8 (20 Kasım 2026): aynı IP'den (klonlayan istek) İstanbul gününde en çok bu kadar ödül; katı "aynı IP" engelinin yerine. */
 export const CLONE_REWARD_IP_DAILY_CAP = 3;

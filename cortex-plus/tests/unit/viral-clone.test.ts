@@ -43,10 +43,6 @@ vi.mock("@/lib/ai/inflight-share", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/inflight-share")>()),
   shareInFlight: (_key: string, run: () => Promise<unknown>) => run(),
 }));
-vi.mock("@/lib/billing/free-prep-limit", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/billing/free-prep-limit")>()),
-  freePrepLimitReached: async () => h.freeLimit.value,
-}));
 vi.mock("@/lib/notifications/in-app", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/notifications/in-app")>()),
   notifyInApp: h.notify,
@@ -78,11 +74,13 @@ import {
   shareCodeUrl,
 } from "@/lib/learning/class-share";
 import { POST as shareCodePost } from "@/app/api/learning/exam-prep/share-code/route";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 import { POST as clonePost } from "@/app/api/learning/exam-prep/clone/route";
 
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const MIGRATION = "supabase/migrations/20261120140000_faz7_sinif_klonlama.sql";
 const MIGRATION_IP = "supabase/migrations/20261120160000_faz8_davet_ip_gunluk.sql";
+const MIGRATION_CENTRAL = "supabase/migrations/20261203120000_merkezi_kredi_sistemi.sql";
 
 const SHARER = "11111111-1111-4111-8111-111111111111";
 const FRIEND = "22222222-2222-4222-8222-222222222222";
@@ -232,13 +230,17 @@ describe("saf yardımcılar", () => {
   it("ekran metinleri ürün sahibinin metni; ödül sayıları SQL sabitleriyle aynı", () => {
     expect(CLASS_SHARE_LABEL).toBe("📲 Sınıfla Paylaş");
     expect(CLONE_BUTTON_LABEL).toBe("Bu Çalışma Yolunu Hesabıma Klonla (1. Ünite Ücretsiz)");
-    expect(CLONE_REWARD_TITLE).toContain("+50 Bonus Kredi");
+    // Merkezi Kredi (3 Aralık 2026): sınıf ödülü config.ts'ten (REWARD_CREDITS.classClone = 10); SQL'in son sözü
+    // 20261203120000 göçünde. Eski göçler (50) geçmiş olarak durur.
+    expect(CLONE_REWARD_CREDITS).toBe(REWARD_CREDITS.classClone);
+    expect(CLONE_REWARD_TITLE).toContain(`+${REWARD_CREDITS.classClone} Bonus Kredi`);
+    const central = read(MIGRATION_CENTRAL);
+    expect(central).toContain(`v_amount constant integer := ${CLONE_REWARD_CREDITS};`);
+    expect(central).toContain(`v_cap constant integer := ${CLONE_REWARD_MONTHLY_CAP};`);
     const sql = read(MIGRATION);
-    expect(sql).toContain(`v_amount constant integer := ${CLONE_REWARD_CREDITS};`);
     expect(sql).toContain(`v_cap constant integer := ${CLONE_REWARD_MONTHLY_CAP};`);
     const ipSql = read(MIGRATION_IP);
     expect(ipSql).toContain(`v_ip_daily_cap constant integer := ${CLONE_REWARD_IP_DAILY_CAP};`);
-    expect(ipSql).toContain(`v_amount constant integer := ${CLONE_REWARD_CREDITS};`);
     expect(ipSql).toContain(`v_cap constant integer := ${CLONE_REWARD_MONTHLY_CAP};`);
     expect(ipSql).not.toMatch(/'same_ip'/);
     expect(ipSql.replace(/^--.*$/gm, "")).not.toMatch(/(DROP|DELETE FROM|TRUNCATE)|^s*UPDATE/im);
@@ -311,12 +313,8 @@ describe("cloneSharedPrepForUser: kayıtlardan kopya, model ve kredi yok", () =>
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: SHARER, ip: null })).toEqual({ ok: true, id: SRC, status: "owner", lessonCopied: false });
   });
 
-  it("ücretsiz hesapta tek hazırlık doluysa kopya yok; kod geçersiz ya da paylaşım kapalıysa bulunmaz", async () => {
+  it("kod geçersiz ya da paylaşım kapalıysa bulunmaz (Merkezi Kredi: hazırlık sayısı sınırı yok)", async () => {
     const fake = seed();
-    h.freeLimit.value = true;
-    expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: OTHER, ip: null })).toEqual({ ok: false, reason: "free_prep_limit" });
-    expect(fake.db.tables.exam_preps.filter((row) => row.user_id === OTHER)).toEqual([]);
-    h.freeLimit.value = false;
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: "kisa", userId: OTHER, ip: null })).toEqual({ ok: false, reason: "invalid" });
     fake.db.tables.exam_preps[0].is_public_cloneable = false;
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: OTHER, ip: null })).toEqual({ ok: false, reason: "not_found" });
@@ -380,17 +378,12 @@ describe("paylaşım ve klon uçları", () => {
     expect(body.url).toMatch(new RegExp(`^https?://[^/]+/hazirlik-davet/sinif\\.${SRC}\\.\\d+\\.`));
   });
 
-  it("klon ucu: hız sınırlı; ücretsiz sınırda 402 ve yükseltme kapısı; başarıda kopyanın kimliği", async () => {
+  it("klon ucu: hız sınırlı; başarıda kopyanın kimliği (hazırlık sayısı sınırı yok)", async () => {
     const fake = seed();
     guard(fake.client, FRIEND);
-    h.freeLimit.value = true;
-    const paywall = await clonePost(request("/api/learning/exam-prep/clone", { shareCode: CODE }));
-    expect(paywall.status).toBe(402);
-    expect(((await paywall.json()) as { gate?: { reason?: string } }).gate?.reason).toBe("free_prep_limit");
-    expect(h.withUser.mock.calls[0][1]).toEqual({ scope: "prep-clone", limit: 10, dailyLimit: 40 });
-    h.freeLimit.value = false;
     const ok = await clonePost(request("/api/learning/exam-prep/clone", { shareCode: CODE }));
     expect(ok.status).toBe(200);
+    expect(h.withUser.mock.calls[0][1]).toEqual({ scope: "prep-clone", limit: 10, dailyLimit: 40 });
     const body = (await ok.json()) as { id: string; status: string };
     expect(body.status).toBe("created");
     expect(fake.db.tables.exam_preps.find((row) => row.id === body.id)?.share_ip_hash).toBe(hashIp("10.0.0.1"));
@@ -415,7 +408,7 @@ describe("ödül tetiği (tamamlama sonrası)", () => {
   }
 
   it("yalnız klonun 1. konusunun konu testi; ödül verilince paylaşana bildirim", async () => {
-    const granted = rewardDb({ data: { status: "granted", referrer: SHARER, credits: 50 }, error: null });
+    const granted = rewardDb({ data: { status: "granted", referrer: SHARER, credits: REWARD_CREDITS.classClone }, error: null });
     expect(await rewardCloneReferral(granted.client, { userId: FRIEND, prepId: "clone-1", kind: "lesson", topicId: "ct-1" })).toBe("skipped_kind");
     expect(await rewardCloneReferral(granted.client, { userId: FRIEND, prepId: "plain", kind: "quiz", topicId: "ct-1" })).toBe("not_clone");
     expect(await rewardCloneReferral(granted.client, { userId: FRIEND, prepId: "clone-1", kind: "quiz", topicId: "ct-2" })).toBe("not_first_topic");
@@ -425,7 +418,7 @@ describe("ödül tetiği (tamamlama sonrası)", () => {
     expect(h.notify).toHaveBeenCalledWith(granted.client, expect.objectContaining({
       userId: SHARER,
       kind: "referral_reward",
-      title: "Arkadaşın 1. üniteyi bitirdi · +50 Bonus Kredi",
+      title: `Arkadaşın 1. üniteyi bitirdi · +${REWARD_CREDITS.classClone} Bonus Kredi`,
       actionUrl: "/krediler",
     }));
   });

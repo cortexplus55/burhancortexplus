@@ -36,7 +36,7 @@ export type DeviceDeps = { service?: SupabaseClient | null; secret?: string | nu
 const PASS: DeviceGate = { revoked: false, cookie: null };
 const CLEAR: DeviceGate = { revoked: false, cookie: { kind: "clear" } };
 
-/** Öteki imzalı bağlantılarla aynı sıra (lesson-prefetch, parent-link): APP_SECRET, yoksa servis anahtarı. */
+/** Öteki imzalı bağlantılarla aynı sıra (parent-link): APP_SECRET, yoksa servis anahtarı. */
 function deviceSecret(): string | null {
   return process.env.APP_SECRET || process.env.SUPABASE_SECRET_KEY || null;
 }

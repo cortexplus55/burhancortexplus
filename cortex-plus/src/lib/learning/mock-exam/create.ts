@@ -13,7 +13,14 @@ import { topicMapForRef } from "@/lib/curriculum/registry";
 import { quotaForLabel } from "@/lib/curriculum/topic-map";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import {
+  commitCredits,
+  creditShortfallExtras,
+  refundCredits,
+  refusalCode,
+  reserveCredits,
+  type CreditShortfall,
+} from "@/lib/credits/service";
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
 import { balanceExamDrafts } from "@/lib/learning/option-balance";
 import { loadMergedTopicContext, loadTopicSpanContext } from "@/lib/learning/source-context";
@@ -53,6 +60,7 @@ import { exclusionPhrases } from "@/lib/learning/cross-material-topics";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { keepAnswerKeyed, mockDraftHasAnswerKey } from "@/lib/learning/answer-key";
 import { narrowPagesToTopic, otherTopics } from "@/lib/learning/topic-section";
+import { loadPreviousMockQuestions } from "@/lib/learning/regeneration-items";
 
 export type CreateMockExamInput = {
   service: SupabaseClient;
@@ -82,7 +90,7 @@ export type CreateMockExamResult =
       ready: number;
       note: string | null;
     }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> };
 
 type TopicRow = {
   id: string;
@@ -112,13 +120,20 @@ export async function createMockExam(input: CreateMockExamInput): Promise<Create
   const chargeKey = `practice-exam:${prepId}:${userId}:${Date.now()}`;
   const charge = await reserveCredits(service, userId, "PRACTICE_EXAM_GENERATE", chargeKey);
   if (!charge.ok) {
-    // Ücretsizde deneme Plus'ta: kod `premium_required`, kapı geri sayımsız "Plus'ta açık" der (24 Ekim 2026).
-    return { ok: false, status: charge.reason === "insufficient_credits" ? 402 : 409, error: refusalCode(charge) };
+    // Merkezi Kredi (3 Aralık 2026): yazılı deneme her pakette 12 Kredi (notlandırma dahil); yetmezse 402.
+    return {
+      ok: false,
+      status: charge.reason === "insufficient_credits" ? 402 : 409,
+      error: refusalCode(charge),
+      credit: creditShortfallExtras(charge),
+    };
   }
   const reservationId = charge.reservationId;
   const refund = () => refundCredits(service, reservationId).catch(() => undefined);
 
   try {
+    // Yeni kâğıt eski kâğıtları silmez ve onların kalıbını tekrar etmez (3 Aralık 2026, kural D).
+    const previousQuestions = await loadPreviousMockQuestions(service, { userId, prepId });
     const assembled = await assembleMockExamQuestions({
       service,
       userId,
@@ -131,6 +146,7 @@ export async function createMockExam(input: CreateMockExamInput): Promise<Create
       chargeKey,
       onProgress: input.onProgress,
       blocks: plan.blocks,
+      ...(previousQuestions.length ? { previousQuestions } : {}),
     });
     if (!assembled.ok) {
       await refund();
@@ -392,6 +408,11 @@ type TopicGenInput = {
   modelIndex?: number;
   /** Kabul edilmiş kökler. Aynı olgu yeniden sorulmasın. */
   avoid?: string[];
+  /**
+   * Yeni kâğıt (3 Aralık 2026, kural D): bu hazırlığın önceki yazılı denemelerinin kökleri. Yazar ve doğrulayıcı
+   * `ANTI_CLONE_RULE`'u aynen okur; kalıp kopyası soru elenir. Yoksa istem değişmez.
+   */
+  previousQuestions?: string[];
   /** Öğrencinin sınıfı/sınavı: 4 ya da 5 şık. Kâğıdın bütün soruları aynı sayıda (Paket A). */
   optionCount?: OptionCount;
   /** İkiz sınavda çıkmış soru tarzı (Paket J3 #11). */
@@ -500,6 +521,8 @@ export async function assembleMockExamQuestions(input: {
   startedAt?: number;
   /** Zorlamalı doldurma daha önce denendi. */
   forced?: boolean;
+  /** Yeni kâğıt (kural D): önceki yazılı denemelerin kökleri (`loadPreviousMockQuestions`); yoksa istem değişmez. */
+  previousQuestions?: string[];
 }): Promise<
   | {
       ok: true;
@@ -584,6 +607,7 @@ export async function assembleMockExamQuestions(input: {
         reservationId: input.reservationId,
         modelIndex: request.modelIndex,
         avoid: request.avoid,
+        ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
         optionCount,
         styleBrief: input.blueprint.pastStyle
           ? pastStyleBrief(pastSamplesFor(input.blueprint.pastStyle.questions, row.topicLabel))
@@ -807,6 +831,7 @@ async function choiceDrafts(
     topicLabel: input.topic.topicLabel,
     prepTitle: input.prepTitle,
     previousStems: input.avoid,
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     userPrompt: [
       `Sınav: ${input.prepTitle}.`,
       `Konu: ${input.topic.topicLabel}.`,
@@ -888,6 +913,7 @@ async function openDrafts(
             .join("\n"),
           count: slots.length,
           urgent: true,
+          ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
         },
         started,
       );

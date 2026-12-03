@@ -15,7 +15,10 @@
  * Üretim HÂLÂ SÜRÜYORSA kimlik yenilenmez: yenilemek ikinci bir üretim
  * başlatır ve öğrenci iki kez ödeyebilir.
  */
-import { FREE_LESSON_REFUSAL_MESSAGE } from "@/lib/billing/free-meters";
+import { INSUFFICIENT_CREDITS_LINE } from "@/lib/credits/credit-events";
+
+/** Merkezi Kredi (3 Aralık 2026): yetersiz kredinin çıkışı; ödeme ekranı Ek Kredi ve paketleri birlikte gösterir. */
+const CREDIT_ACTION = { href: "/pay", label: "Kredi al" } as const;
 
 export type GenerationFailure = {
   message: string;
@@ -87,8 +90,8 @@ function sourceUnavailableMessage(reason: unknown): {
 
 export function describeGenerationFailure(
   code: unknown,
-  /** Hakkın ne zaman yenileneceği — "12 Eylül 2026 03:00". */
-  resetsAtLabel?: string,
+  /** Eski çağıranların yenilenme saati; Merkezi Kredi'den beri yazılmaz (geri sayım yok). */
+  _resetsAtLabel?: string,
   kind?: string,
   options: {
     isAdmin?: boolean;
@@ -195,14 +198,14 @@ export function describeGenerationFailure(
      * Yenilenme zamanı biliniyorsa yazılıyor: beklemek de bir çözüm ve
      * bunu saklamak öğrenciyi yalnızca ödemeye itmek olur.
      */
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): ücretsiz hesap = tek ders. Bu kod artık "haftalık hak doldu"
-    // değil, "iş ücretsiz hesapta açılmıyor" demek: beklemek çözmez, yenilenme saati yazılmaz.
+    // 11 Kasım 2026 akşamı: ücretsiz hesap = tek ders; beklemek çözmez, yenilenme saati yazılmaz. Merkezi Kredi
+    // (3 Aralık 2026): paket kilidi yok, eski kod da kredi diliyle söylenir (402 metniyle aynı cümle).
     case "free_lesson_limit":
       return {
-        message: FREE_LESSON_REFUSAL_MESSAGE,
+        message: INSUFFICIENT_CREDITS_LINE,
         retryMintsNewId: false,
         canRetryNow: false,
-        action: { href: "/pay", label: "Plus'a bak" },
+        action: CREDIT_ACTION,
       };
 
     case "free_chat_limit":
@@ -233,14 +236,15 @@ export function describeGenerationFailure(
         action: { href: "/pay", label: "Plus'a bak" },
       };
 
+    // Merkezi Kredi (3 Aralık 2026): Paket Kredisi dönem bitince sıfırlanır, yenilenmez; geri sayım yazılmaz. Ek Kredi
+    // ya da paket hemen devam ettirir (istek gözlemcisi "Yetersiz Kredi" penceresini de açar).
     case "insufficient_credits":
+    case "INSUFFICIENT_CREDITS":
       return {
-        message: resetsAtLabel
-          ? `Hakkın doldu. ${resetsAtLabel} itibarıyla yenilenecek; dilersen paketini yükseltip beklemeden devam edebilirsin.`
-          : "Hakkın doldu. Hakkın yenilenince devam edebilirsin; dilersen paketini yükseltip beklemeden çalışabilirsin.",
+        message: INSUFFICIENT_CREDITS_LINE,
         retryMintsNewId: false,
         canRetryNow: false,
-        action: { href: "/krediler", label: "Hakkımı gör" },
+        action: CREDIT_ACTION,
       };
 
     case "topic_map_unavailable":

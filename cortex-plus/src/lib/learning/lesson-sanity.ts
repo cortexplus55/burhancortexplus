@@ -7,6 +7,7 @@ import {
   TABLE_ALIGNMENT_RULE,
 } from "@/lib/learning/teaching-rubric";
 import type { FormulaTypo } from "@/lib/learning/formula-typos";
+import { previousQuestionsBlock } from "@/lib/learning/anti-clone";
 
 /**
  * Dersin hafif doğrulayıcısı (30 Ekim 2026, ürün sahibinin kararları: "bütün kavramlara uzat" ve "doğrulayıcı tekrar
@@ -147,6 +148,8 @@ export type LessonSanityInput = {
   screens: readonly LessonScreen[];
   /** Notta yanlış yazılmış evrensel formüller (Paket J3 #13): ders standart kuralı anlatır, anahtar nota dönmez. */
   noteWarnings?: readonly Pick<FormulaTypo, "found" | "standard">[];
+  /** "Farklı Anlat" (3 Aralık 2026, kural D): yazarın okuduğu önceki ders soruları; yoksa istem değişmez. */
+  previousQuestions?: readonly string[];
 };
 
 export function lessonSanityUserPrompt(input: LessonSanityInput): string {
@@ -174,7 +177,8 @@ export function lessonSanityUserPrompt(input: LessonSanityInput): string {
       ].join("\n"),
     )
     .join("\n\n");
-  return `KONU: ${input.topicLabel}\n\n${source}\n\nEKRANLAR:\n${screens}`;
+  const previous = previousQuestionsBlock(input.previousQuestions, "editor");
+  return `KONU: ${input.topicLabel}\n\n${source}${previous ? `\n\n${previous}` : ""}\n\nEKRANLAR:\n${screens}`;
 }
 
 type CheckPatch = {

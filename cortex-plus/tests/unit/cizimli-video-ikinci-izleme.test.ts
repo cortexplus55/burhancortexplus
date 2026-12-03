@@ -58,12 +58,12 @@ describe("çizimli video: ikinci izleme 0 kredi", () => {
     stored.length = 0;
   });
 
-  it("bedel 22 kredi (kod ve Faz 4 göçü)", async () => {
+  it("bedel 8 Kredi (Merkezi Kredi: kod ve göçün credit_rules aynası)", async () => {
     const { CREDIT_PRICE_TABLE } = await import("@/lib/credits/price-table");
-    expect(CREDIT_PRICE_TABLE.SKETCH_VIDEO_GENERATE.credits).toBe(22);
+    expect(CREDIT_PRICE_TABLE.SKETCH_VIDEO_GENERATE.credits).toBe(8);
     const { readFileSync } = await import("node:fs");
-    expect(readFileSync("supabase/migrations/20261119120000_faz4_credit_economy.sql", "utf8")).toContain(
-      "('SKETCH_VIDEO_GENERATE', 22,",
+    expect(readFileSync("supabase/migrations/20261203120000_merkezi_kredi_sistemi.sql", "utf8")).toContain(
+      "('SKETCH_VIDEO_GENERATE', 8,",
     );
   });
 

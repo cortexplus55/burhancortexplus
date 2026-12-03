@@ -145,15 +145,31 @@ const DEFS: Record<string, IngestionErrorDef> = {
     scope: "document",
     // Yalnız belgenin HİÇBİR sayfası okunamadığında: metinli sayfası olan
     // belge artık reddedilmiyor, resim sayfaları atlanıyor (3 Ekim 2026).
-    userMessage: "Belgenin sayfaları resim; bu ayki taranmış sayfa hakkın doldu.",
-    action: "Plus'a geç veya metin katmanı olan bir PDF yükle.",
+    userMessage: "Belgenin sayfaları resim; bu ayki fotoğraf ve taranmış sayfa okuma sınırına ulaştın.",
+    action: "Metin katmanı olan bir PDF yükle ya da gelecek ay yeniden dene.",
   },
+  // Merkezi Kredi (3 Aralık 2026): artık üretilmez (ücretsiz sayfa sınırı kalktı); eski kayıtlar okunsun diye duruyor.
   free_page_limit: {
     code: "free_page_limit",
     retryable: false,
     scope: "document",
-    userMessage: "Ücretsiz planda toplam 5 sayfa işlenebiliyor; hakkın doldu.",
-    action: "Belgenin tamamını işlemek için Plus'a geç.",
+    userMessage: "Belge işlenemedi.",
+    action: "Yeniden işlemeyi dene.",
+  },
+  // Merkezi Kredi (3 Aralık 2026): tek seferde en çok 150 sayfa; kredi düşmeden reddedilir.
+  document_too_large: {
+    code: "document_too_large",
+    retryable: false,
+    scope: "document",
+    userMessage: "Tek seferde en çok 150 sayfa yükleyebilirsin.",
+    action: "Belgeyi bölüp parça parça yükle ya da sayfa aralığı seç; kredin düşmedi.",
+  },
+  credit_unavailable: {
+    code: "credit_unavailable",
+    retryable: true,
+    scope: "batch",
+    userMessage: "Kredi bakiyen şu an doğrulanamadı.",
+    action: "Biraz sonra yeniden dene; kredin düşmedi.",
   },
   // Lansman zırhı (5 Kasım 2026): ücretsiz hesapta aynı gün 3 okunamayan fotoğraftan sonra fotoğraf denemesi durur.
   free_photo_abuse_limit: {
@@ -224,8 +240,8 @@ const DEFS: Record<string, IngestionErrorDef> = {
     code: "insufficient_credits",
     retryable: false,
     scope: "document",
-    userMessage: "Kredin bu işlem için yetmiyor.",
-    action: "Kredi al veya Plus'a geç.",
+    userMessage: "Kredin bu belge için yetmiyor.",
+    action: "Kredi ekledikten sonra yeniden işle; kredin düşmedi.",
   },
   file_too_large: {
     code: "file_too_large",

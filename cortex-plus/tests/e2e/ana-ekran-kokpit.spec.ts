@@ -41,8 +41,9 @@ for (const size of SIZES) {
     await expect(page.locator(".cx-slim-bar")).toBeVisible();
     // Ana ekrandan çıkarılanlar: selam, büyük Başla, devam kartı, geri sayım şeridi, plan rozeti, yıldızlar.
     await expect(page.locator(".cp-sor-hero, .cp-resume, .cp-countdown, .cp-sor-plan, .cp-stars-btn")).toHaveCount(0);
-    // Plus hesabında yükseltme yok.
+    // Merkezi Kredi (3 Aralık 2026): "Plus'a geç" hapı yok; yerinde ⚡ kredi göstergesi (Plus: 600 Paket Kredisi).
     await expect(page.locator(".cx-home-buy")).toHaveCount(0);
+    await expect(page.locator(".cx-home-credits .cx-home-credits-num")).toHaveText("600");
 
     const m = await page.evaluate(() => {
       const box = (selector: string) => {
@@ -126,28 +127,40 @@ for (const size of SIZES) {
   });
 }
 
-test("ücretsiz hesap: Plus'a geç altın hap seri sayacının solunda; tepside kilit rozetleri", { tag: ["@public"] }, async ({ page }) => {
+test("ücretsiz hesap: ⚡ kredi göstergesi seri sayacının sağında, pencereyi açar; tepside kilit rozetleri", { tag: ["@public"] }, async ({ page }) => {
   await prepare(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/e2e/ana-ekran?hazirlik=1");
-  const buy = page.locator(".cx-home-buy");
-  // Masaüstünde tam etiket; telefonda mevcut kısa etiket ("Plus") görünür.
+  // Merkezi Kredi (3 Aralık 2026): "Plus'a geç" hapının yerinde ⚡ {toplam} Kredi (ücretsiz: 25 Kredi Hediye).
+  await expect(page.locator(".cx-home-buy")).toHaveCount(0);
+  const buy = page.locator(".cx-home-credits");
   await expect(buy).toBeVisible();
-  expect(await buy.innerText()).toBe("Plus'a geç");
-  // Faz 2 (13 Kasım 2026, tasarım tahtası): sıra Başla, seri, Plus'a geç, profil kapsülü.
+  expect((await buy.innerText()).replace(/\s+/g, " ").trim()).toBe("25 Kredi");
+  // Faz 2 (13 Kasım 2026, tasarım tahtası): sıra Başla, seri, kredi göstergesi, profil kapsülü.
   const [buyBox, streakBox] = await Promise.all([buy.boundingBox(), page.locator(".cx-home-streak").boundingBox()]);
   expect(streakBox!.x + streakBox!.width).toBeLessThanOrEqual(buyBox!.x);
+  expect(Math.round(buyBox!.height)).toBeGreaterThanOrEqual(36);
+  // Gösterge "Kredi & Kullanım" penceresini açar; Esc kapatır, odak göstergeye döner.
+  await buy.click();
+  const usage = page.getByRole("dialog", { name: "Kredi & Kullanım" });
+  await expect(usage).toBeVisible();
+  await expect(usage.getByText("Hangi özellik kaç kredi?")).toBeVisible();
+  await expect(usage.getByRole("link", { name: /200 Ek Kredi Al/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(usage).toHaveCount(0);
+  await expect(buy).toBeFocused();
   await page.getByRole("button", { name: "Çalışma Stüdyosu" }).click();
-  // Faz 3B: Plus'a özel beş araç hak kapısıyla (kilit + PLUS); ders sayacına düşen üçü bugünkü "Plus" rozetiyle.
-  expect(await page.locator("#cx-home-tray .cx-tray-plus").count()).toBe(3);
-  expect(await page.locator("#cx-home-tray .cx-tray-item[data-gate='locked']").count()).toBe(5);
+  // Merkezi Kredi (3 Aralık 2026): paket kilidi ve "Plus" rozeti yok; 25 Kredi Hediye tepsideki her işe yetiyor.
+  expect(await page.locator("#cx-home-tray .cx-tray-plus").count()).toBe(0);
+  expect(await page.locator("#cx-home-tray .cx-tray-item[data-gate='locked']").count()).toBe(0);
+  await expect(page.locator("#cx-home-tray")).not.toContainText("PLUS");
 
-  // Telefonda logo, seri ve kısa "Plus" hapı tek satıra sığar; üst üste binmez (Faz 2: Kütüphane ve profil alt çubukta).
+  // Telefonda logo, seri ve kredi göstergesi tek satıra sığar; üst üste binmez (Faz 2: Kütüphane ve profil alt çubukta).
   for (const width of [375, 360]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/e2e/ana-ekran?hazirlik=1");
     const boxes = await page.evaluate(() =>
-      [".cx-home-logo-word", ".cx-home-streak", ".cx-home-buy"].map((selector) => {
+      [".cx-home-logo-word", ".cx-home-streak", ".cx-home-credits"].map((selector) => {
         const rect = document.querySelector(selector)!.getBoundingClientRect();
         return { left: rect.left, right: rect.right };
       }),

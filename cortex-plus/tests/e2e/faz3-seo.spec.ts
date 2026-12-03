@@ -65,7 +65,8 @@ test.describe("Faz 3 SEO", { tag: ["@public"] }, () => {
         (node) => node["@type"] === "SoftwareApplication",
       )!.offers!;
     const offers = offersOf(pricingLd);
-    expect(offers[0]).toMatchObject({ name: "Ücretsiz", price: "0" });
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz teklif "Ücretsiz Başlangıç" (25 Kredi Hediye).
+    expect(offers[0]).toMatchObject({ name: "Ücretsiz Başlangıç", price: "0" });
     // Aylık planların fiyatı kartta her zaman yazılı (haftalık plan yalnız ödeme açıkken düğmede görünür).
     const visible = await page.locator("main").innerText();
     for (const offer of offers.filter((item) => item.priceSpecification?.referenceQuantity?.value === 30)) {

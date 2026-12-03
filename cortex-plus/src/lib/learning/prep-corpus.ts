@@ -112,7 +112,7 @@ const firstIndex = (regex: RegExp, text: string) => regex.exec(text)?.index ?? -
  * Sohbete giden belge bağlamı karakter bütçesiyle dolar (30 Ekim 2026, Paket I #11): sabit "en iyi 4 parça"
  * kısa parçalarda bağlamı boş bırakıyor, şekil okunmuş sayfanın kenar listesi parçalara bölünüp kayboluyordu.
  */
-export const CHAT_PASSAGE_BUDGET = 7200;
+export const CHAT_PASSAGE_BUDGET = 7_200;
 
 /** Sıradaki öğeleri bütçe dolana kadar alır; en az `min`, en çok `max`. */
 export function takeWithinBudget<T extends { content: string }>(

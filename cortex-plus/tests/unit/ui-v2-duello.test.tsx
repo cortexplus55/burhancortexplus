@@ -137,14 +137,12 @@ describe("düello kurma kapısı (duel.start)", () => {
     return fetchMock;
   }
 
-  it("bayrak açık + ücretsiz (hediye bakiyesi yok): iki düğme kilitli, basınca istek atılmaz, pencere açılır", () => {
-    const fetchMock = buttons(account(), true);
+  // Merkezi Kredi (3 Aralık 2026): kilit yalnız kredi yetmezliği; kredi penceresi (A5) gelene kadar sunucunun 402'si son söz.
+  it("bayrak açık + kredisi yok: iki düğme kredi kapısında kilitli görünür", () => {
+    buttons(account(), true);
     const create = screen.getByRole("button", { name: /Yeni düello/ });
     expect(create.getAttribute("data-gate")).toBe("locked");
     expect(screen.getByRole("button", { name: /AI rakiple hemen başla/ }).getAttribute("data-gate")).toBe("locked");
-    fireEvent.click(create);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("bayrak kapalı: kapı yok, bugünkü 402 yolu (istek atılır)", () => {

@@ -16,13 +16,21 @@ const SUBTOPICS = ["Alt başlık A", "Alt başlık B", "Uzun bir alt başlık ad
 function account(): StudentAccountContext {
   return {
     audience: "plus",
-    balance: 7200,
+    balance: 600,
     freeAllowanceRemaining: 0,
     isPremium: true,
     showsUpgradeChrome: false,
     subscriptionBadge: "Plus",
-    subscriptionAllowance: 7200,
+    subscriptionAllowance: 600,
     subscriptionPeriodEnd: null,
+    credits: {
+      periodCredits: 600,
+      periodCreditsTotal: 600,
+      periodExpiresAt: "2026-12-13T21:00:00.000Z",
+      bonusTopupCredits: 0,
+      totalCredits: 600,
+      unlimited: false,
+    },
     canSpend: true,
     isAdmin: false,
     resetsAtLabel: "10 Kasım 2026 00:00",

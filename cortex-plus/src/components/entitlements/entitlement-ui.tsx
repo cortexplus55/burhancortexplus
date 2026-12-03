@@ -8,6 +8,8 @@ import { sheetContent, type PlanPrices } from "@/lib/entitlements/sheet-copy";
 import { track } from "@/lib/entitlements/track";
 import type { Action, EntitlementSnapshot, Gate, GateContext } from "@/lib/entitlements/types";
 import { UpgradeSheet } from "@/components/entitlements/upgrade-sheet";
+import { isInsufficientCreditsBody, shortfallFromBody } from "@/lib/credits/credit-events";
+import { openInsufficientCredits } from "@/lib/credits/wallet-store";
 
 /*
   Hak sisteminin istemci katmanı (Faz 3B). Plan YALNIZ burada çözülür (`resolvePlan`); bileşenler planı okumaz,
@@ -172,11 +174,18 @@ export function useQuotaNotice(): (action: Action) => void {
   );
 }
 
-/** 402 gövdesindeki kapıyla pencere aç (sunucu kazanır). Pencere açıldıysa true. */
+/**
+ * 402 gövdesindeki kapıyla pencere aç (sunucu kazanır). Pencere açıldıysa true. Merkezi Kredi (3 Aralık 2026):
+ * yetersiz kredi (`INSUFFICIENT_CREDITS` ya da eski `insufficient_credits`) tek pencereyi ("Yetersiz Kredi") açar.
+ */
 export function useOpenFromRefusal(): (body: unknown, action: Action, trigger?: HTMLElement | null) => boolean {
   const ui = useContext(Ctx);
   return useCallback(
     (body: unknown, action: Action, trigger: HTMLElement | null = null) => {
+      if (isInsufficientCreditsBody(body)) {
+        openInsufficientCredits(shortfallFromBody(body) ?? {});
+        return true;
+      }
       const gate = (body as { gate?: Gate } | null)?.gate;
       if (!ui || !gate || typeof gate.reason !== "string") return false;
       return ui.openSheet(gate, action, trigger);

@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingFunctionError } from "@/lib/auth/admin-role";
 import { UNVERIFIED_FLAG } from "@/lib/auth/email-verification";
@@ -30,37 +31,23 @@ export type ManageResult<T = Record<string, unknown>> = ({ ok: true } & T) | { o
 
 const PLAN_COLUMNS = "id, slug, name, tier, is_premium, active, billing_period, monthly_allowance";
 
-async function ensureWallet(service: SupabaseClient, userId: string): Promise<boolean> {
-  const { error } = await service
-    .from("credit_wallets")
-    .upsert({ user_id: userId, balance: 0, reserved: 0 }, { onConflict: "user_id", ignoreDuplicates: true });
-  return !error;
-}
-
+/**
+ * Merkezi Kredi (3 Aralık 2026): paket Paket Kredisi havuzuna yazılır (`grant_period_credits`; defter kaydıyla,
+ * süresi dönem sonu). Yöneticinin her tanımı ayrı kayıt (anahtar tekil).
+ */
 async function applyGrantWallet(
   service: SupabaseClient,
   userId: string,
   wallet: ReturnType<typeof planGrantWallet>,
 ): Promise<boolean> {
-  if (!(await ensureWallet(service, userId))) return false;
-  const { data: current, error: readError } = await service
-    .from("credit_wallets")
-    .select("free_allowance_remaining")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (readError) return false;
-  const remaining = Number((current as { free_allowance_remaining?: number } | null)?.free_allowance_remaining ?? 0);
-  const { error } = await service
-    .from("credit_wallets")
-    .update({
-      free_allowance_remaining: Math.max(remaining, wallet.allowance),
-      period_allowance: wallet.allowance,
-      period_kind: wallet.periodKind,
-      period_ends_at: wallet.periodEndsAt,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("user_id", userId);
-  return !error;
+  const { data, error } = await service.rpc("grant_period_credits", {
+    p_user_id: userId,
+    p_amount: wallet.allowance,
+    p_expires_at: wallet.periodEndsAt,
+    p_idempotency_key: `admin_grant:${userId}:${randomUUID()}`,
+    p_metadata: { source: "admin", period_kind: wallet.periodKind },
+  });
+  return !error && (data as { ok?: boolean } | null)?.ok !== false;
 }
 
 /** Planı N gün için tanımlar. Süren dönem varsa sonuna eklenir (plan değişebilir). */
@@ -211,11 +198,11 @@ export async function cancelActiveSubscription(
     .eq("status", "active");
   if (cancelError) return { ok: false, error: "Abonelik iptal edilemedi." };
 
+  // Merkezi Kredi: iptalde Paket Kredisi biter (süresi geçmiş sayılır; SQL ilk işlemde sıfırlar). Ek Kredi kalır.
   const { error: walletError } = await service
     .from("credit_wallets")
     .update({
-      free_allowance_remaining: 0,
-      period_ends_at: new Date(now.getTime() - 1000).toISOString(),
+      period_expires_at: new Date(now.getTime() - 1000).toISOString(),
       updated_at: now.toISOString(),
     })
     .eq("user_id", input.userId);

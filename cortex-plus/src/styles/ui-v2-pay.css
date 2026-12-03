@@ -107,3 +107,10 @@
 [data-ui~="pay"] #planlar button.cp-tap {
   min-height: 44px;
 }
+/*
+ * Ek Kredi "Satın al" (Merkezi Kredi, 4 Aralık 2026): ikincil düğme kuralı (`.cs-btn-primary:not([data-cx-main])`,
+ * 1,3,0) masaüstünde 40 px'e indiriyordu; telefonda 44 px kesirli konumda 43 ölçülüyordu (CI). Her genişlikte payla 46.
+ */
+[data-ui~="pay"] #planlar .cs-btn-primary[data-topup]:not([data-cx-main]) {
+  min-height: 46px;
+}

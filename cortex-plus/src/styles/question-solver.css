@@ -1032,3 +1032,52 @@
     animation: cp-solver-in 220ms ease-out;
   }
 }
+
+/* Çok sorulu sayfa (Merkezi Kredi, 3 Aralık 2026): kredi düşmeden önce soru sayısı ve toplam kredi; hepsi ya da tek
+   tek. Soru kartları alt alta. */
+.cp-solver-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-solver-offer-line {
+  margin: 0;
+  font: var(--t-body-m, inherit);
+  font-weight: 600;
+  color: var(--c-text);
+}
+
+.cp-solver-offer-one {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 8px;
+}
+
+.cp-solver-offer-one .cp-solver-pick {
+  min-height: 44px;
+}
+
+.cp-solver-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cp-solver-batch-label {
+  margin: 0 0 8px;
+  font: var(--t-label-12, inherit);
+  font-weight: 600;
+  color: var(--c-text-muted);
+}
+
+.cp-solver-batch-wait {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-xl, 1rem);
+  background: var(--c-surface-1);
+  color: var(--c-text-muted);
+}

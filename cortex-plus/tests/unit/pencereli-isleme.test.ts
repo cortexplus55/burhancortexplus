@@ -15,7 +15,6 @@ vi.mock("@/lib/documents/document-credits", () => ({
 }));
 vi.mock("@/lib/documents/clean-pages", () => ({ cleanWholeDocument: vi.fn(async () => ({ cleaned: 0, left: 0 })) }));
 vi.mock("@/lib/learning/fast-access", () => ({ fastAllowedFor: vi.fn(async () => true) }));
-vi.mock("@/lib/documents/free-pages", () => ({ freePagesRemaining: vi.fn(async () => null) }));
 vi.mock("@/lib/credits/spendable-server", () => ({ spendableCredits: vi.fn(async () => 1_000_000) }));
 vi.mock("@/lib/credits/service", () => ({ getActionCost: vi.fn(async () => 5) }));
 vi.mock("@/lib/rate-limit", () => ({ rateLimitBackend: () => "memory", redisPipeline: vi.fn(async () => null) }));
@@ -90,11 +89,11 @@ describe("pencere planı", () => {
   });
 });
 
-describe("sayfa ücreti ayırmasının anahtarı", () => {
+describe("belge ücreti ayırmasının anahtarı", () => {
   const doc = "11111111-1111-4111-8111-111111111111";
-  it("kaldığı yerden süren okuma kendi anahtarıyla; ayrıştırıcı belgeyi ve ilk sayfayı bulur", () => {
-    expect(documentReservationKey(doc)).toBe(`document_process_${doc}`);
-    expect(documentReservationKey(doc, 93)).toBe(`document_process_${doc}_p93`);
+  it("Merkezi Kredi: belge başına tek anahtar (pencereler aynı anahtar); eski anahtarı ayrıştırıcı okur", () => {
+    expect(documentReservationKey(doc)).toBe(`doc:${doc}`);
+    expect(parseDocumentReservationKey(`doc:${doc}`)).toEqual({ documentId: doc, firstPage: 1 });
     expect(parseDocumentReservationKey(`document_process_${doc}`)).toEqual({ documentId: doc, firstPage: 1 });
     expect(parseDocumentReservationKey(`document_process_${doc}_p93`)).toEqual({ documentId: doc, firstPage: 93 });
     expect(parseDocumentReservationKey(`document_process_${doc}_x`)).toBeNull();

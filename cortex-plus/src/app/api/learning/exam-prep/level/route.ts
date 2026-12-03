@@ -1,14 +1,13 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
-import { requestPrepPrefetch } from "@/lib/learning/lesson-prefetch";
 import { shiftFamiliarity } from "@/lib/learning/prep-level";
 import { parseFamiliarity } from "@/lib/learning/session-signals";
 
 /**
  * Sonuç ekranındaki "Bu hazırlık sana fazla zor / kolay gelebilir" (18 Ekim 2026, kıyas ürünündeki
- * gibi). Öğrencinin seçimiyle bütün konuların düzeyi bir basamak kayar; önceden yazılmış
- * sıradaki içerik eski düzeyde kalmasın diye atılır ve yeni düzeyde yeniden yazılır.
+ * gibi). Öğrencinin seçimiyle bütün konuların düzeyi bir basamak kayar; sonraki adımlar açılınca yeni düzeyde
+ * yazılır (3 Aralık 2026'dan beri hiçbir adım önceden yazılmaz).
  */
 const bodySchema = z.object({
   prepId: z.string().uuid(),
@@ -51,20 +50,6 @@ export async function POST(request: Request) {
     ),
   );
   if (results.some((result) => result.error)) return errorResponse(500, "save_failed");
-
-  // Hazır bekleyen içerik eski düzeyde yazıldı: atılır, sıradaki yeni düzeyde hazırlanır.
-  const { data: nodes } = await service.from("exam_prep_nodes").select("id").eq("exam_prep_id", prepId);
-  const nodeIds = (nodes ?? []).map((row) => row.id as string);
-  if (nodeIds.length) {
-    await service
-      .from("exam_prep_prefetch")
-      .delete()
-      .in("node_id", nodeIds)
-      .eq("status", "ready")
-      .then(undefined, () => undefined);
-  }
-  const origin = new URL(request.url).origin;
-  after(() => requestPrepPrefetch(service, { origin, userId, prepId }));
 
   return NextResponse.json({ ok: true });
 }

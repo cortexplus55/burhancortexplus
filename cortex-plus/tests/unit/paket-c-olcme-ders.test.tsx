@@ -16,7 +16,6 @@ import { quizStructureIssues, stepsAnswerMismatch } from "@/lib/learning/teacher
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import { lessonOptionCountLine, screenStructureIssues, teacherUserPrompt } from "@/lib/learning/teacher-lesson";
 import { DiagramCard, labelStyle, labelTiers, estimateLabelWidth, CHAR_W } from "@/components/parity/diagram-card";
-import { STALE_CREATING_MS, waitForPrefetchReady } from "@/lib/learning/lesson-prefetch";
 import { MASTERY_STATE_LABEL, topicMasteryView, type TopicMasterySnapshot } from "@/lib/learning/learning-tracking";
 import { topicState } from "@/lib/learning/readiness-screen";
 import { resultStages, readTopicGain } from "@/lib/learning/result-stages";
@@ -223,25 +222,6 @@ describe("Paket C · şema etiketleri çakışmaz", () => {
     expect(style.maxWidth).toBe("17.00%");
     expect(style.left).toBe("13.33%");
     expect(read("src/styles/diagram-card.css")).toMatch(/\.als-diagram-label \{[\s\S]*overflow-wrap: anywhere/);
-  });
-});
-
-/* ───────────── Asılı iş kurtarma ───────────── */
-
-describe("Paket C · ilerlemeyen yazım 3 dakikada ölü sayılır", () => {
-  it("eşik 180 sn; eski 'creating' satırı için istek beklemez", async () => {
-    expect(STALE_CREATING_MS).toBe(180_000);
-    const row = { status: "creating", updated_at: new Date(Date.now() - 200_000).toISOString(), payload: null };
-    const chain = {
-      select: () => chain,
-      eq: () => chain,
-      maybeSingle: async () => ({ data: row }),
-    };
-    const service = { from: () => chain } as never;
-    const started = Date.now();
-    const ready = await waitForPrefetchReady(service, { userId: "u", nodeId: "n", maxMs: 30_000 });
-    expect(ready).toBe(false);
-    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });
 

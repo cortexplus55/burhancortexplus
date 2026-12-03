@@ -10,13 +10,8 @@ import type { Solution } from "@/lib/solve/question-solver";
 import { signReviewToken, solutionReviewItem } from "@/lib/solve/solve-review";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
-import {
-  SOLVE_DOCUMENT_MISSING,
-  solveImageProblem,
-  solveImageProblemMessage,
-  type SolveImageProblem,
-} from "@/lib/solve/solve-image";
-import { loadSolveDocumentImage, solveUploadDataUrl } from "@/lib/solve/solve-document-image";
+import { loadSolveImage, pickSolveImage } from "@/lib/solve/solve-form-image";
+import { SOLVE_BATCH_ID_RE, SOLVE_QUESTION_RE } from "@/lib/solve/solve-batch";
 import {
   CHECK_UNAVAILABLE_MESSAGE,
   checkIntentRefused,
@@ -33,13 +28,7 @@ export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
 const MIN_TEXT = 8;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNCERTAIN_NOTE = "Emin değiliz: iki ayrı çözüm farklı sonuç verdi; cevabı kitabınla karşılaştır.";
-
-/** Fotoğraf sorunu kendi cümlesiyle (istemci "soruyu yaz" demesin). Sınır ve türler: `solve-image.ts`. */
-function imageProblem(problem: SolveImageProblem) {
-  return NextResponse.json({ error: solveImageProblemMessage(problem), code: `image_${problem}` }, { status: 400 });
-}
 
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "solve", limit: 8, trackSharing: true });
@@ -48,7 +37,6 @@ export async function POST(request: Request) {
 
   const form = await request.formData().catch(() => null);
   if (!form) return errorResponse(400, "invalid_input");
-  const file = form.get("file");
   const text = String(form.get("text") ?? "").trim().slice(0, 4000);
   const operationId = String(form.get("operationId") ?? "").slice(0, 80) || crypto.randomUUID();
   // Sohbetten gelen soru: çözüm sohbete yazılır, sonraki mesajlar onu bağlam olarak okur.
@@ -57,14 +45,14 @@ export async function POST(request: Request) {
   const conversationId = /^[0-9a-f-]{36}$/i.test(rawConversation) ? rawConversation : undefined;
   // Hazırlıktan açılan çözücü: şıklı soru tekrar listesine eklenebilir.
   const reviewable = form.get("review") === "1";
-  const uploaded = file instanceof File && file.size > 0 ? file : null;
-  // Telefondan (QR) yüklenen fotoğraf (30 Kasım 2026): dosya gövdede değil depoda; sahibini denetleyip sunucu okur.
-  const rawDocument = String(form.get("documentId") ?? "");
-  const documentId = !uploaded && UUID.test(rawDocument) ? rawDocument : undefined;
-  if (uploaded) {
-    const problem = solveImageProblem(uploaded);
-    if (problem) return imageProblem(problem);
-  }
+  // Fotoğraf: bilgisayardan dosya ya da telefondan (QR) gelen belge (30 Kasım 2026); sahibini denetleyip sunucu okur.
+  const picked = pickSolveImage(form);
+  if (!picked.ok) return NextResponse.json({ error: picked.refusal.error, code: picked.refusal.code }, { status: picked.refusal.status });
+  const { uploaded, documentId } = picked;
+  // Çok sorulu sayfanın onaylı sorusu (3 Aralık 2026, Merkezi Kredi): kredisi onayda düştü, çözücü yeniden kesmez.
+  const batchId = String(form.get("batchId") ?? "");
+  const question = String(form.get("question") ?? "");
+  const prepaid = SOLVE_BATCH_ID_RE.test(batchId) && SOLVE_QUESTION_RE.test(question) ? { batchId, question } : undefined;
   if (!uploaded && !documentId && text.length < MIN_TEXT) return errorResponse(400, "invalid_input");
 
   // El yazısı çözüm kontrolü (21 Kasım 2026): `teacher.v2` açıkken fotoğrafta öğrencinin satırları görülürse kontrol
@@ -74,20 +62,9 @@ export async function POST(request: Request) {
   if (checkIntentRefused(intent, checkEnabled)) {
     return NextResponse.json({ error: CHECK_UNAVAILABLE_MESSAGE, code: "check_unavailable" }, { status: 409 });
   }
-  let imageDataUrl: string | undefined;
-  if (uploaded) {
-    imageDataUrl = (await solveUploadDataUrl(uploaded)) ?? undefined;
-    if (!imageDataUrl) return imageProblem("unsupported");
-  } else if (documentId) {
-    const stored = await loadSolveDocumentImage(service, userId, documentId);
-    if (!stored.ok) {
-      if (stored.reason === "not_found") {
-        return NextResponse.json({ error: SOLVE_DOCUMENT_MISSING, code: "image_missing" }, { status: 400 });
-      }
-      return imageProblem(stored.reason === "too_large" ? "too_large" : "unsupported");
-    }
-    imageDataUrl = stored.dataUrl;
-  }
+  const loaded = await loadSolveImage(service, userId, picked);
+  if (!loaded.ok) return NextResponse.json({ error: loaded.refusal.error, code: loaded.refusal.code }, { status: loaded.refusal.status });
+  const imageDataUrl = loaded.imageDataUrl;
   const hasFile = Boolean(imageDataUrl);
   const work = studentWorkMode({ intent, enabled: checkEnabled, image: hasFile });
 
@@ -146,7 +123,7 @@ export async function POST(request: Request) {
         );
       };
       try {
-        await runSolve({ service, userId, imageDataUrl, text: text || undefined, idempotencyKey: `solve:${userId}:${operationId}`, work }, (event) => {
+        await runSolve({ service, userId, imageDataUrl, text: text || undefined, idempotencyKey: `solve:${userId}:${operationId}`, work, prepaid }, (event) => {
           emit(event);
           if (reviewable && (event.type === "solution" || event.type === "revised")) {
             const item = event.type === "solution" && event.status === "uncertain" ? null : solutionReviewItem(event.solution);

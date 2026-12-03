@@ -1,6 +1,6 @@
 import "server-only";
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH, FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
-import { FREE_DOCUMENT_SENTENCE, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
+import { DOCUMENT_CREDIT_SENTENCE, NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { DEFAULT_RANGE_SPAN } from "@/lib/documents/page-coverage";
 import { DEFAULT_DAILY_MINUTES } from "@/lib/learning/exam-schedule-v2";
 import { REVIEW_LADDER_DAYS } from "@/lib/learning/review-items";
@@ -16,7 +16,7 @@ import { AYT_GRADES, LIVE_VOICE_ACCESS, programUnitsForGrades, structureCount, T
   soru ve ilgili ders ve sınav sayfalarına bağlantı.
 
   Kurallar (bekçi `ders-rehber-sayfalari.test.tsx`): veri kayıt defterinden (soru sayıları `examStructures`, ünite adları
-  ve sırası programlardan, sınıf kapsamı `examGradeScopes`), ürün sözleri koddan (ücretsiz hak, canlı ses erişimi, tekrar
+  ve sırası programlardan, sınıf kapsamı `examGradeScopes`), ürün sözleri koddan (hoş geldin hediyesi ve işlerin kredisi `config.ts`, canlı ses erişimi, tekrar
   günleri, sayfa aralığı eşiği, veli bağlantısı süresi, gece sessiz saati). Sabit fiyat, rakip adı, uydurma istatistik yok.
   Seçim rehberindeki ölçütler tarafsızdır; "Cortex Plus'ta" sütunu yalnız bugün çalışan işi yazar.
 */
@@ -51,7 +51,6 @@ const REVIEW_DAYS = (() => {
 })();
 const clock = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
 const QUIET_RANGE = `${clock(QUIET_START_HOUR)}–${clock(QUIET_END_HOUR)}`;
-const lowerFirst = (text: string) => `${text.charAt(0).toLocaleLowerCase("tr")}${text.slice(1)}`;
 /** Sınıf kapsamı kayıt defterinden (`examGradeScopes`). */
 const GRADE_SCOPES = { TYT: TYT_GRADES, AYT: AYT_GRADES } as const;
 
@@ -68,7 +67,7 @@ function buildGuides(): Record<GuideSlug, Guide> {
   const tytMathUnits = programUnitsForGrades("yks-2026-matematik", GRADE_SCOPES.TYT);
   const aytChemUnits = programUnitsForGrades("yks-2026-kimya", GRADE_SCOPES.AYT);
   const baseChemUnits = programUnitsForGrades("yks-2026-kimya", GRADE_SCOPES.TYT);
-  const freeLower = lowerFirst(FREE_TIER_SENTENCE);
+  const freeTry = `Evet. ${WELCOME_GIFT_SENTENCE} ${DOCUMENT_CREDIT_SENTENCE}`;
 
   const program: Guide = {
     slug: "ders-notundan-calisma-programi-nasil-yapilir",
@@ -115,7 +114,7 @@ function buildGuides(): Record<GuideSlug, Guide> {
       },
       {
         q: "Bunu ücretsiz deneyebilir miyim?",
-        a: `Evet, kart istenmez: ${freeLower} açık. ${FREE_DOCUMENT_SENTENCE}`,
+        a: freeTry,
       },
     ],
     related: [
@@ -277,7 +276,7 @@ function buildGuides(): Record<GuideSlug, Guide> {
       },
       {
         title: "Sınav sabahı tek sayfaya bak",
-        body: `Sınavdan önceki sabah formüller, sınav tuzakları ve en çok yanıldığın noktalar tek kâğıtta. ${PLUS_ONLY_SENTENCE}`,
+        body: `Sınavdan önceki sabah formüller, sınav tuzakları ve en çok yanıldığın noktalar tek kâğıtta. Kâğıdı çıkarmak ${creditLabel(CREDIT_COSTS.cram_sheet)}.`,
       },
     ],
     faq: [
@@ -291,7 +290,7 @@ function buildGuides(): Record<GuideSlug, Guide> {
       },
       {
         q: "Vize için ücretsiz kullanılabilir mi?",
-        a: `Evet, kart istenmez: ${freeLower} açık. ${FREE_DOCUMENT_SENTENCE}`,
+        a: freeTry,
       },
     ],
     related: [
@@ -308,8 +307,8 @@ function buildGuides(): Record<GuideSlug, Guide> {
     path: guidePath("gece-ders-calisirken-takilan-soru-cozumu"),
     question: "Gece ders çalışırken takıldığım soruyu nasıl çözerim?",
     metaTitle: "Gece ders çalışırken takılan soru nasıl çözülür?",
-    metaDescription: `Gece takıldığın sorunun fotoğrafını çek ya da yaz; adım adım çözüm ve her şıkkın açıklaması gelsin. Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan soru çözümü.`,
-    answer: `Gece çalışırken takıldığın soruyu fotoğrafını çekerek ya da yazarak Cortex Plus'a sorarsın; adım adım çözüm gelir ve şıklı soruda her şıkkın neden doğru ya da yanlış olduğu açıklanır. Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan soru çözümü ve günde ${FREE_CHAT_PER_DAY} sohbet mesajı var.`,
+    metaDescription: `Gece takıldığın sorunun fotoğrafını çek ya da yaz; adım adım çözüm ve her şıkkın açıklaması gelsin. Soru başına ${creditLabel(CREDIT_COSTS.question_solve)}.`,
+    answer: `Gece çalışırken takıldığın soruyu fotoğrafını çekerek ya da yazarak Cortex Plus'a sorarsın; adım adım çözüm gelir ve şıklı soruda her şıkkın neden doğru ya da yanlış olduğu açıklanır. Soru başına ${creditLabel(CREDIT_COSTS.question_solve)}, öğretmene her mesaj ${creditLabel(CREDIT_COSTS.chat_message)}.`,
     steps: [
       {
         title: "Fotoğrafı net çek",
@@ -339,7 +338,7 @@ function buildGuides(): Record<GuideSlug, Guide> {
       },
       {
         q: "Soruyu sesli olarak sorabilir miyim?",
-        a: `${LIVE_VOICE_ACCESS} Ücretsiz hesapta soruyu yazarak ya da fotoğrafla sorarsın.`,
+        a: `${LIVE_VOICE_ACCESS} Soruyu yazarak ya da fotoğrafla da sorabilirsin.`,
       },
       {
         q: "Çözüm yanlış görünürse ne yapmalıyım?",
@@ -352,7 +351,7 @@ function buildGuides(): Record<GuideSlug, Guide> {
       { href: "/ders/kimya", label: "Kimya" },
       { href: "/yks-hazirlik", label: "YKS hazırlık" },
     ],
-    llmsNote: `Fotoğraftan ya da yazarak adım adım çözüm, el yazısı çözüm kontrolü, ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraf.`,
+    llmsNote: `Fotoğraftan ya da yazarak adım adım çözüm, el yazısı çözüm kontrolü, soru başına ${creditLabel(CREDIT_COSTS.question_solve)}.`,
   };
 
   const secim: Guide = {
@@ -379,7 +378,7 @@ function buildGuides(): Record<GuideSlug, Guide> {
         ["Sınav biçimi", "Şık sayısı ve soru türü sınavınla aynı mı?", "Ortaokul ve LGS'de 4, lise, YKS, KPSS ve üniversitede 5 şık."],
         ["Kişisel program", "Sınav tarihine göre gün gün plan var mı, kaçırılan gün ne oluyor?", "Sınav tarihine göre çalışma yolu; kaçırılan günler yeniden dağıtılır."],
         ["Tekrar", "Yanlışlar aralıklı olarak yeniden soruluyor mu?", `Yanlışlar ${REVIEW_DAYS} gün sonra yeniden sorulur; yanlışlar defteri ve ikiz soru var.`],
-        ["Ücretsiz deneme", "Kart istemeden gerçekten denenebiliyor mu?", `Kart istenmez; ${freeLower} açık.`],
+        ["Ücretsiz deneme", "Ödeme yapmadan gerçekten denenebiliyor mu?", `${WELCOME_GIFT_SENTENCE} ${NO_FEATURE_LOCK_SENTENCE}`],
         ["Fiyat ve yenileme", "Fiyat açık mı, abonelik kendiliğinden yenileniyor mu?", "Güncel fiyatlar fiyat sayfasında; web'den alınan paket kendiliğinden yenilenmez. Veli hesap açmadan ödeme bağlantısıyla ödeyebilir."],
         ["Veri ve gizlilik", "Aydınlatma metni, veri silme ve gece bildirimi", `KVKK aydınlatma metni açık; hesap giriş yapmadan da silinebilir; bildirimler ${QUIET_RANGE} arasında gönderilmez.`],
       ],

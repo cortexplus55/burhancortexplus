@@ -6,8 +6,16 @@ import { contentModel } from "@/lib/ai/model-router";
 import { withGenerationSlot } from "@/lib/ai/generation-slots";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { studentPedagogyBlock, withStudentProfile, type PedagogySurface } from "@/lib/learning/student-pedagogy";
-import { commitCredits, recordUsage, type UsageCode, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
-import type { FreeMeter } from "@/lib/billing/free-meters";
+import {
+  commitCredits,
+  creditShortfallExtras,
+  recordUsage,
+  type CreditShortfall,
+  type UsageCode,
+  refundCredits,
+  refusalCode,
+  reserveCredits,
+} from "@/lib/credits/service";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
 import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
 import { isReasoningModel } from "@/lib/ai/model-params";
@@ -35,7 +43,7 @@ const DEADLINE = Symbol("deadline");
 
 export type TeacherRunOutcome<R> =
   | { ok: true; result: R; calls: number; ms: number }
-  | { ok: false; status: number; error: string; reasons: string[] };
+  | { ok: false; status: number; error: string; reasons: string[]; credit?: Partial<CreditShortfall> };
 
 /**
  * Öğretmen motorlarının ortak kabuğu: kredi bir kez ayrılır, her model
@@ -48,8 +56,6 @@ async function runWithTeacherModelInner<R>(
     userId: string;
     actionCode: ActionCode;
     idempotencyKey: string;
-    /** Ücretsiz hesabın sayacı (`reserveCredits`); verilmezse işin varsayılanı. */
-    freeMeter?: FreeMeter | null;
     /**
      * Krediyi çağıran ayırdı (yazılı deneme: bir ücret, birçok konu). Verilirse burada
      * ayırma, kesinleştirme ve iade yok; kullanım bu ayrılışa yazılır.
@@ -89,13 +95,14 @@ async function runWithTeacherModelInner<R>(
     ? ({ ok: true, reservationId: held } as const)
     : free
       ? ({ ok: true, reservationId: null } as const)
-      : await reserveCredits(service, options.userId, options.actionCode, options.idempotencyKey, 1, { freeMeter: options.freeMeter });
+      : await reserveCredits(service, options.userId, options.actionCode, options.idempotencyKey);
   if (!reservation.ok) {
     return {
       ok: false,
       status: reservation.reason === "insufficient_credits" ? 402 : 409,
       error: refusalCode(reservation),
       reasons: [],
+      credit: creditShortfallExtras(reservation),
     };
   }
   const refund = () =>

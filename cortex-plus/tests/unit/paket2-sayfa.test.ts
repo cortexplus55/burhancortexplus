@@ -60,14 +60,17 @@ describe("pazarlama menüsü", () => {
 });
 
 describe("fiyat sayfası sırası", () => {
-  it("karşılaştırma tablosu plan kartlarından sonra ve açılır-kapanır", () => {
+  // Merkezi Kredi (3 Aralık 2026): satın alma yine önce; plan karşılaştırma tablosunun yerinde Ek Kredi ve
+  // "Hangi özellik kaç kredi?" tablosu (paket kilidi yok, karşılaştıracak kilit de yok).
+  it("paket kartları önce, sonra Ek Kredi, en sonda kredi tablosu; eski karşılaştırma tablosu yok", () => {
     const cards = read("src/components/parity/subscription-cards.tsx");
-    const buy = cards.indexOf("Plus'a yükselt");
-    const toggle = cards.indexOf("Planların tüm farklarını gör");
-    const table = cards.indexOf('className="tier-compare-cards"');
-    expect(buy).toBeGreaterThan(0);
-    expect(toggle).toBeGreaterThan(buy);
-    expect(table).toBeGreaterThan(toggle);
-    expect(cards).toMatch(/\{compareOpen \? \(\s*<div id="tier-compare-panel"/);
+    const packages = cards.indexOf('<section id="paketler"');
+    const topups = cards.indexOf('<section id="ek-kredi"');
+    const table = cards.indexOf("<CreditCostTable");
+    expect(packages).toBeGreaterThan(0);
+    expect(topups).toBeGreaterThan(packages);
+    expect(table).toBeGreaterThan(topups);
+    expect(cards).not.toContain("Planların tüm farklarını gör");
+    expect(cards).not.toContain("tier-compare-panel");
   });
 });

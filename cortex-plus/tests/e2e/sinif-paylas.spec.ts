@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { REWARD_CREDITS } from "../../src/lib/credits/config";
 
 /**
  * Faz 7 (20 Kasım 2026): "📲 Sınıfla Paylaş" penceresi ve misafirin gördüğü `/davet/<kod>` önizlemesi; gerçek bileşenler,
@@ -53,7 +54,7 @@ for (const width of [390, 820, 1440]) {
     await expect(dialog.getByTestId("class-share-url")).toHaveText(URL_SHARED);
     // Açılış hareketi (ölçek 0,96 → 1) bitmeden ölçülmez.
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
-    await expect(dialog).toContainText("+50 Bonus Kredi");
+    await expect(dialog).toContainText(`+${REWARD_CREDITS.classClone} Bonus Kredi`);
     const whatsapp = dialog.getByRole("link", { name: /WhatsApp'ta paylaş/ });
     expect((await whatsapp.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect((await dialog.getByRole("button", { name: "Bağlantıyı kopyala" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);

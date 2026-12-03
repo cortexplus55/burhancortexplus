@@ -56,22 +56,14 @@ function gallery(acc: StudentAccountContext, gated: boolean) {
 }
 
 describe("/araclar stüdyo kartları", () => {
-  it("bayrak açık + ücretsiz: podcast, sözlü, yazılı kilitli; basınca yükseltme penceresi, sayfaya gitmez", () => {
+  // Merkezi Kredi (3 Aralık 2026): paket (PLUS) rozeti yok; kredisi yetmeyen hesapta ücretli kartlar kredi kapısında.
+  it("bayrak açık + kredisi yok: ücretli stüdyolar kredi kapısında, PLUS rozeti yok", () => {
     const { container } = gallery(account(), true);
     for (const id of ["podcast", "sozlu", "yazili"]) {
       const card = container.querySelector(`[data-studio="${id}"]`)!;
       expect(card.getAttribute("data-gate"), id).toBe("locked");
-      expect(card.getAttribute("aria-haspopup")).toBe("dialog");
-      expect(card.textContent).toContain("PLUS");
+      expect(card.textContent).not.toContain("PLUS");
     }
-    // Ücretsizde de açık olanlar kapısız.
-    for (const id of ["soru-coz", "anlat"]) {
-      expect(container.querySelector(`[data-studio="${id}"]`)!.getAttribute("data-gate"), id).toBeNull();
-    }
-    const podcast = container.querySelector<HTMLAnchorElement>('[data-studio="podcast"]')!;
-    const navigated = fireEvent.click(podcast);
-    expect(navigated).toBe(false); // preventDefault: bağlantı izlenmez
-    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("bayrak açık + Plus: kart kilitsiz (sınırlı hak, işaret yok) ve bağlantı aynen", () => {
@@ -91,7 +83,7 @@ describe("/araclar stüdyo kartları", () => {
     const podcast = container.querySelector('[data-studio="podcast"]')!;
     expect(podcast.getAttribute("data-gate")).toBeNull();
     expect(podcast.getAttribute("href")).toBe("/studio/podcast");
-    expect(podcast.querySelector(".sg-plus")?.textContent).toContain("Plus");
+    expect(podcast.querySelector(".sg-plus")).toBeNull(); // Merkezi Kredi: Plus rozeti yok
   });
 });
 

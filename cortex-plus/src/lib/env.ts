@@ -219,5 +219,15 @@ export type ActionCode =
   | "TRUE_FALSE_GENERATE"
   /** Faz 4: ders adımını "Farklı anlat" (4 kredi, adım başına önbellek, tek çağrı). */
   | "STEP_REEXPLAIN"
-  /** Canlı sesli öğretmen (21 Kasım 2026, Burhan'ın kararı): dakikası 60 kredi (önce 40; dört canlı oturumda dakika ortalama 0,044 $ ölçülünce 60); başlayan dakika ödenir. */
-  | "REALTIME_VOICE_MINUTE";
+  /** Canlı sesli öğretmen: dakika başına (merkezi kredi, 3 Aralık 2026: 15); ilk dakika bağlantı kurulunca düşer. */
+  | "REALTIME_VOICE_MINUTE"
+  /** Merkezi kredi (3 Aralık 2026): belge yükleme kademeli (1–10 sayfa 2, 11–50 sayfa 5, 51–150 sayfa 10). */
+  | "DOCUMENT_UPLOAD"
+  /** Merkezi kredi: belgesiz ders yolu planı (2). */
+  | "ROADMAP_CREATE"
+  /** Merkezi kredi: Sınav Sabahı Kağıdı (3, hazırlık başına bir kez; sonra 0). */
+  | "CRAM_SHEET_GENERATE"
+  /** Merkezi kredi: kartlarla tekrar (3). */
+  | "SPACED_REVIEW_GENERATE"
+  /** Merkezi kredi: Soru-Cevap, odaklı pratik, son kontrol, zayıf nokta, tanı testi (4). */
+  | "PRACTICE_SET_GENERATE";

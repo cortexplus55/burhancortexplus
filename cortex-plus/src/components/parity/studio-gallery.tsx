@@ -12,7 +12,7 @@ import "@/styles/studio-gallery.css";
  * Çalışma Stüdyosu sekmesinin ana bölümü (8 Kasım 2026). Her stüdyo kendi rengiyle bir kart: büyük 3B simge, ad,
  * ne işe yaradığı, iki kısa bilgi ve "Başla". İlk iki stüdyo (en çok kullanılanlar) masaüstünde geniş kart.
  *
- * `gated` (Faz 8, `ui.v2.studyo` açıkken): Plus'a özel stüdyonun (podcast, sözlü, yazılı) kartı `<Gate>` içinde;
+ * `gated` (Faz 8, `ui.v2.studyo` açıkken): kredi isteyen stüdyonun (podcast, sözlü, yazılı) kartı `<Gate>` içinde;
  * kilitliyken basınca stüdyo sayfası yerine yükseltme penceresi açılır, açıkken bağlantı aynen.
  */
 export function StudioGallery({
@@ -94,7 +94,7 @@ export function StudioGallery({
   );
 }
 
-/** Plus'a özel stüdyoların hak sistemi eylemi (`lib/entitlements`); öbür stüdyolar bugünkü rozetle kalır. */
+/** Kapı gösteren stüdyoların hak sistemi eylemi (`lib/entitlements`); öbür stüdyolar bugünkü rozetle kalır. */
 const STUDIO_GATE_ACTION: Partial<Record<string, Action>> = {
   podcast: "podcast.create",
   video: "video.create",

@@ -9,6 +9,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { loadFreeMeters } from "@/lib/billing/free-usage-server";
 import type { FreeMeterView } from "@/lib/billing/free-meters";
 import { getSessionUserContext } from "@/lib/auth/session-context";
+import { walletSummaryFromRow, type WalletSummary } from "@/lib/credits/wallet-view";
 
 export type StudentAccountContext = {
   audience: Audience;
@@ -61,6 +62,11 @@ export type StudentAccountContext = {
   quotaAllowance?: number;
   /** Ücretsiz hesabın sayaçları (günlük mesaj ve fotoğraf; 24 Ekim 2026). Ders sayacı yok (11 Kasım 2026 akşamı). */
   freeMeters?: FreeMeterView[];
+  /**
+   * Merkezi Kredi (3 Aralık 2026): iki havuzun özeti; üst çubuktaki göstergenin ilk değeri. Cüzdan satırı yeni sütunları
+   * taşımıyorsa (oturum bağlamı göçünden önceki önbellek) yok: gösterge bakiyeyi kendisi okur.
+   */
+  credits?: WalletSummary | null;
 };
 
 /**
@@ -84,6 +90,11 @@ export type AccountWalletRow = {
   period_allowance?: number | null;
   period_ends_at?: string | null;
   period_kind?: string | null;
+  /** Merkezi Kredi havuzları (göç 20261203130000 ile oturum bağlamına girer). */
+  period_credits?: number | null;
+  period_credits_total?: number | null;
+  period_expires_at?: string | null;
+  bonus_topup_credits?: number | null;
 } | null;
 
 /**
@@ -129,7 +140,14 @@ export function buildStudentAccountContext(input: {
     extraPercent: allowanceShare(balance, quota.allowance),
     ...(isPremium ? { quotaRemaining: quota.remaining, quotaAllowance: quota.allowance } : {}),
     ...(meters ? { ...freeView(meters), canSpend: true } : {}),
+    ...creditsOf(wallet, isAdmin),
   };
+}
+
+/** Merkezi Kredi özeti; satır yeni sütunları taşımıyorsa alan hiç yazılmaz. */
+function creditsOf(wallet: AccountWalletRow, isAdmin: boolean): { credits?: WalletSummary } {
+  const credits = walletSummaryFromRow(wallet, { unlimited: isAdmin });
+  return credits ? { credits } : {};
 }
 
 /** Yöneticinin "ücretsiz gibi gör" önizlemesindeki görünüm. */

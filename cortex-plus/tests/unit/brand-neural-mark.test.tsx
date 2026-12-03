@@ -71,7 +71,9 @@ describe("yeni 3B logo", () => {
   });
 
   it("hazırlanıyor ekranı ve ana sayfanın son çağrısı hareketli logoyu kullanır", () => {
-    expect(read("src/components/parity/node-generation-progress.tsx")).toContain('<CortexLogoMotion size={128} mode="loop" />');
+    // 3 Aralık 2026: yol ve stüdyo aynı bekleme kartını çizer; hareketli logo o kartta.
+    expect(read("src/components/parity/node-generation-progress.tsx")).toContain("<GenerationWaitCard");
+    expect(read("src/components/learning/generation-wait-card.tsx")).toContain('<CortexLogoMotion size={96} mode="loop" />');
     expect(read("src/components/landing/landing-page.tsx")).toContain("<CortexLogoReveal");
   });
 

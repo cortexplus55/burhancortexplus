@@ -338,7 +338,8 @@ describe("Paket J3 #14 · sınıf grubuyla paylaşım", () => {
   it("katılım: imzalı bağlantı, sınır, ücretsiz kapı, kendi kopyası; kişisel veri kopyalanmaz", () => {
     const route = read("src/app/api/learning/exam-prep/invite/join/route.ts");
     expect(route).toContain('withUser(request, { scope: "prep-invite-join"');
-    expect(route).toMatch(/if \(await freePrepLimitReached\(service, userId\)\)/);
+    // Merkezi Kredi (3 Aralık 2026): hazırlık sayısı sınırı kalktı; kopya kredisiz.
+    expect(route).not.toContain("freePrepLimitReached");
     const store = read("src/lib/learning/prep-invite-store.ts");
     expect(store).toContain("verifyPrepInviteToken(token)");
     expect(store).toContain('visibility: "private"');

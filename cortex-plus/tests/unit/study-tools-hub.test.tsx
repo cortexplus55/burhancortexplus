@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ExamPrepHome, type HomeNode } from "@/components/parity/exam-prep-home";
-import { openStudyActivity, resolveStudyToolNode, studyActivityHref, studyToolHref } from "@/lib/learning/study-tools";
+import { openStudyActivity, resolveStudyToolNode, studyToolHref } from "@/lib/learning/study-tools";
+import { PATH_STEP_COPY } from "@/lib/learning/path-step-access";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -90,12 +91,12 @@ function renderPrep(
 }
 
 describe("study tools hub regression", () => {
-  it("opens a locked oral exam from the hub on a multi-file chemistry prep", () => {
+  it("keeps a locked oral exam waiting for its turn in the hub on a multi-file chemistry prep (3 Aralık 2026)", () => {
     renderPrep("Kimya", chemistryNodes, ["Stokiyometri", "Gazlar"], [
       { id: "a", name: "not-1.pdf" },
       { id: "b", name: "not-2.pdf" },
     ]);
-    // Yolda kilitli (18 Ekim 2026, kıyas ürünü); menüden seçilince açılır.
+    // Sıralı yol: ilerideki adım yolda da menüde de kilitli; önceki adım Aç ya da Atla ile geçilince açılır.
     const oralOnPath = screen.getAllByRole("button", { name: /AI ile Sözlü Deneme, kilitli/ });
     expect(oralOnPath.length).toBeGreaterThan(0);
 
@@ -104,20 +105,17 @@ describe("study tools hub regression", () => {
     expect(screen.getByRole("dialog", { name: "Ders oluştur" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Konu seç"), { target: { value: "Gazlar" } });
     tab("Sınav");
-    const oral = screen.getByRole("link", { name: "Sözlü deneme" });
-    expect(oral.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/oral-gaz");
-    expect(screen.getByRole("link", { name: "Yazılı deneme" }).getAttribute("href")).toBe(
-      studyActivityHref("prep-1", "write-sto", "Gazlar"),
-    );
+    expect(screen.queryByRole("link", { name: "Sözlü deneme" })).toBeNull();
+    expect(screen.getAllByText(PATH_STEP_COPY.locked).length).toBeGreaterThan(0);
+    // Yazılı deneme her zaman açık: yoldaki adımı sırası gelmediyse deneme kurulumu.
+    expect(screen.getByRole("link", { name: "Yazılı deneme" }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/deneme/kurulum");
     expect(screen.queryByText("Bu konuda yok")).toBeNull();
     tab("Öğren");
     // 30 Ekim 2026: konuya kurulabilen etkinlik başka konunun düğümünde `?konu=` ile açılmaz (kayıt o konunun adımına
-    // yazılıyordu); Gazlar'ın kart destesi yok → aynı uçla kurulur.
+    // yazılıyordu); Gazlar'ın kart destesi yok → aynı uçla kurulur (yolun sonuna, sırası gelince açılır).
     expect(screen.queryByRole("link", { name: "Kartlar" })).toBeNull();
     expect(screen.getByRole("button", { name: "Kartlar" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Soru-cevap turu" }).getAttribute("href")).toBe(
-      studyActivityHref("prep-1", "qa-sto", "Gazlar"),
-    );
+    expect(screen.queryByRole("link", { name: "Soru-cevap turu" })).toBeNull();
     expect(screen.getByRole("link", { name: "Podcast" }).getAttribute("href")).toBe(
       "/deneme-sinavlari/prep-1/podcast",
     );
@@ -141,8 +139,9 @@ describe("study tools hub regression", () => {
     expect(screen.queryByRole("link", { name: "Konu testi" })).toBeNull();
     expect(screen.getByRole("button", { name: "Konu testi" })).toBeTruthy();
     tab("Sınav");
-    const oral = screen.getByRole("link", { name: "Sözlü deneme" });
-    expect(oral.getAttribute("href")).toBe(studyToolHref("prep-1", "oral-ana"));
+    // 3 Aralık 2026: Anayasa'nın sözlü adımı yolda ileride; sırası gelene kadar açılmaz.
+    expect(screen.queryByRole("link", { name: "Sözlü deneme" })).toBeNull();
+    expect(studyToolHref("prep-1", "oral-ana")).toBe("/deneme-sinavlari/prep-1/dugum/oral-ana");
     // 30 Ekim 2026 (Paket I #12): düğümü olmayan yazılı deneme kuruluma gider, "Bu konuda yok" yok.
     expect(screen.getByRole("link", { name: "Yazılı deneme" }).getAttribute("href")).toBe(
       "/deneme-sinavlari/prep-1/deneme/kurulum",
@@ -199,43 +198,55 @@ describe("ders oluştur: kıyas ürünü gibi üç sekme ve önerilen", () => {
     expect(screen.getByText("🔒 Bilgi boşlukları")).toBeTruthy();
   });
 
-  it("açık yanılgı varsa Bilgi boşlukları açılır; hiçbir şey bitmemişse Tekrar kilitli", () => {
+  it("açık yanılgı varsa Bilgi boşlukları kilitten çıkar ama sırası gelince açılır; hiçbir şey bitmemişse Tekrar kilitli", () => {
     const fresh = nodes.map((item) => ({ ...item, status: item.status === "done" ? ("ready" as const) : item.status }));
     renderPrep("Trigonometri", fresh, ["Birim Çember"], [{ id: "t", name: "trig.pdf" }], 2);
     fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     tab("Öğren");
-    expect(screen.getByRole("link", { name: "Bilgi boşlukları" }).getAttribute("href")).toBe(
-      studyToolHref("prep-1", "gaps-1"),
-    );
+    // 3 Aralık 2026: yanılgı kilidi kalktı ("🔒" yok) ama adım yolda ileride: sıralı yol, ileri atlama yok.
+    expect(screen.queryByRole("link", { name: "Bilgi boşlukları" })).toBeNull();
+    expect(screen.queryByText("🔒 Bilgi boşlukları")).toBeNull();
+    expect(screen.getAllByText(PATH_STEP_COPY.locked).length).toBeGreaterThan(0);
+    expect(studyToolHref("prep-1", "gaps-1")).toBe("/deneme-sinavlari/prep-1/dugum/gaps-1");
     tab("Pratik yap");
     expect(screen.queryByRole("link", { name: "Tekrar" })).toBeNull();
     expect(screen.getByText(/İlk dersini ya da testini bitirince açılır/)).toBeTruthy();
   });
 
-  it("pratik sekmesinde alıştırma ve tekrar kendi düğümünü, doğru/yanlış konu testini açar", () => {
+  it("pratik sekmesinde alıştırma, tekrar ve doğru/yanlış kendi adımına bağlı; sırası gelmeyen adım açılmaz", () => {
     renderPrep("Trigonometri", nodes, ["Birim Çember"], [{ id: "t", name: "trig.pdf" }]);
     fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     tab("Pratik yap");
-    expect(screen.getByRole("link", { name: "Alıştırma" }).getAttribute("href")).toBe(studyToolHref("prep-1", "foc-1"));
-    expect(screen.getByRole("link", { name: "Tekrar" }).getAttribute("href")).toBe(studyToolHref("prep-1", "rev-1"));
-    // Ayrı doğru/yanlış düğümü yok: test zaten doğru/yanlış içeriyor.
-    expect(screen.getByRole("link", { name: "Doğru / Yanlış" }).getAttribute("href")).toBe(
-      studyToolHref("prep-1", "quiz-1"),
+    // Etkin adım kartlar (card-1); alıştırma, tekrar ve test adımları ileride (3 Aralık 2026, sıralı yol).
+    for (const name of ["Alıştırma", "Tekrar", "Doğru / Yanlış"]) expect(screen.queryByRole("link", { name })).toBeNull();
+    expect(screen.getAllByText(PATH_STEP_COPY.locked).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("geçilmiş (biten ya da atlanan) adımlar menüden yeniden açılır", () => {
+    const passed = nodes.map((item) =>
+      item.id === "card-1" || item.id === "quiz-1" || item.id === "foc-1" ? { ...item, status: "skipped" as const } : item,
     );
+    renderPrep("Trigonometri", passed, ["Birim Çember"], [{ id: "t", name: "trig.pdf" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
+    tab("Pratik yap");
+    expect(screen.getByRole("link", { name: "Alıştırma" }).getAttribute("href")).toBe(studyToolHref("prep-1", "foc-1"));
+    // Ayrı doğru/yanlış düğümü yok: test zaten doğru/yanlış içeriyor.
+    expect(screen.getByRole("link", { name: "Doğru / Yanlış" }).getAttribute("href")).toBe(studyToolHref("prep-1", "quiz-1"));
   });
 });
 
-// 18 Ekim 2026 (kıyas ürünündeki gibi): yol sırayla açılır; öğrencinin seçtiği etkinlik ise hemen.
-describe("Başka birini seç: seçilen kilitli etkinlik açılır", () => {
+// 3 Aralık 2026 (Merkezi Kredi): yol sırayla açılır; öğrencinin seçtiği ilerideki etkinlik de sırasını bekler.
+describe("Başka birini seç: ilerideki etkinlik açılmaz", () => {
   it("opens the hub from the next card", () => {
     renderPrep("Kimya", chemistryNodes, ["Stokiyometri", "Gazlar"], [{ id: "a", name: "not-1.pdf" }]);
     fireEvent.click(screen.getByRole("button", { name: "Başka birini seç" }));
     expect(screen.getByRole("dialog", { name: "Ders oluştur" })).toBeTruthy();
   });
 
-  it("unlocks the chosen node before going there", async () => {
+  it("does not unlock a later node: no choose request, no navigation", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     renderPrep("Kimya", chemistryNodes, ["Stokiyometri", "Gazlar"], [{ id: "a", name: "not-1.pdf" }]);
@@ -243,9 +254,10 @@ describe("Başka birini seç: seçilen kilitli etkinlik açılır", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
     fireEvent.change(screen.getByLabelText("Konu seç"), { target: { value: "Gazlar" } });
     tab("Sınav");
-    fireEvent.click(screen.getByRole("link", { name: "Sözlü deneme" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/deneme-sinavlari/prep-1/dugum/oral-gaz"));
-    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
-    expect(JSON.parse(String(init.body))).toMatchObject({ prepId: "prep-1", nodeId: "oral-gaz", action: "choose" });
+    const tile = screen.getByText("Sözlü deneme").closest(".cp-study-hub-tile") as HTMLElement;
+    expect(tile.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(tile);
+    await waitFor(() => expect(push).not.toHaveBeenCalled());
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

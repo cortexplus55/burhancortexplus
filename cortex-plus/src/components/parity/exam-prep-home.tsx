@@ -47,6 +47,7 @@ import {
   LayoutGrid,
   Headphones,
   Clapperboard,
+  SkipForward,
 } from "lucide-react";
 import { toast } from "sonner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
@@ -67,12 +68,21 @@ import {
 import {
   topicProgressFromNodes,
 } from "@/lib/learning/exam-prep-ui-path";
-import { STUDY_PATH_HINT, mockExamSetupHref, nodeNeedsStudentUnlock, studentMayStartNode, studyNodeAria, type StudyToolGroup } from "@/lib/learning/study-tools";
+import { STUDY_PATH_HINT, mockExamSetupHref, studyNodeAria, type StudyToolGroup } from "@/lib/learning/study-tools";
+import {
+  PATH_STEP_COPY,
+  activePathNode,
+  openStepLabel,
+  pathStepAccess,
+  stepCreditChip,
+  stepCreditCost,
+  stepEstimateLabel,
+} from "@/lib/learning/path-step-access";
+import { creditLabel } from "@/lib/credits/config";
 import { pathStepLabels } from "@/lib/learning/path-step-labels";
 import { sectionSketchHref, type SectionMediaTopic } from "@/lib/learning/path-section-media";
 import { prepProgressScope } from "@/lib/learning/progress-freshness";
 import { useProgressFreshness } from "@/components/parity/progress-freshness";
-import { chooseStudyNode } from "@/lib/learning/choose-study-node";
 import { FreeActivityPicker } from "@/components/parity/free-activity-picker";
 import { PATH_FAR_NOTE, farNodeIds } from "@/lib/learning/study-path-window";
 import { buildPathSections, distinctTopicCount, sectionMasteryPct, sectionStatusLine } from "@/lib/learning/path-sections";
@@ -120,6 +130,7 @@ import { PrepRadio } from "@/components/parity/prep-radio";
 import { PREP_RADIO_NAME, type RadioItem } from "@/lib/learning/prep-radio";
 import { examPrepRestudyHref } from "@/lib/learning/exam-prep-hrefs";
 import "@/styles/prep-home-cx.css";
+import "@/styles/path-step-access.css";
 import "@/styles/report-card.css";
 import { BADGE_LABEL, BADGE_TONE, type MasteryBadge } from "@/lib/learning/mastery-policy";
 import {
@@ -332,6 +343,7 @@ export function ExamPrepHome({
   topicPercents = {},
   topicBadges = {},
   lockedPickId = null,
+  openedNodeIds = [],
   dueReviews = 0,
   pendingMaterials = 0,
   createdAt = null,
@@ -366,7 +378,8 @@ export function ExamPrepHome({
    * Sınav sabahı kâğıdının kilidi (Paket J3 #14). Sınıfla paylaşım 20 Kasım 2026'dan beri üst simgelerdeki
    * `ClassShareButton`'da; bağlantıyı sunucu açar (`/api/learning/exam-prep/share-code`).
    */
-  shareTools?: { cramSheetLocked?: boolean } | null;
+  /** Merkezi Kredi (3 Aralık 2026): sınav sabahı kâğıdında Plus kilidi yok (ilk açılış 3 Kredi, sayfada). */
+  shareTools?: Record<string, never> | null;
   /** Sınav günü geçince not sorusu ya da başarı kartı (Paket J3 #14). */
   examResult?: ExamResultCardProps | null;
   /** Hazırlığın kurulduğu belge; konu haritası oradan yenilenir. */
@@ -450,6 +463,11 @@ export function ExamPrepHome({
   topicBadges?: Record<string, MasteryBadge>;
   /** Kilitli adımın adresi açıldıysa o adım seçili gelir. */
   lockedPickId?: string | null;
+  /**
+   * Açılmış ama bitmemiş adımlar (3 Aralık 2026): sıradaki adım daha önce açıldıysa "Devam et (0 Kredi)"; içerik
+   * kayıtlı, kredi düşmez.
+   */
+  openedNodeIds?: readonly string[];
   /** Bu hazırlıkta bugün sorulacak tekrar (20 Ekim 2026); yolu kilitlemez. */
   dueReviews?: number;
   /** Hızlı başlatmanın hazırlığa bağlı, henüz eklenmemiş belgeleri (31 Ekim 2026); 0 ise şerit yok. */
@@ -470,22 +488,32 @@ export function ExamPrepHome({
   const stepLabels = useMemo(() => pathStepLabels(nodes), [nodes]);
   const stepLabelOf = (node: HomeNode) => stepLabels.get(node.id) ?? PLAN_NODE_META[node.kind].title;
   const skipKindSet = useMemo(() => new Set(pathSkipKinds), [pathSkipKinds]);
-  /** Yolda seçilen kilitli adım: kart "şimdi başlat" der. */
+  /**
+   * Sıralı yol (3 Aralık 2026, Merkezi Kredi): etkin adım = sırayla ilk geçilmemiş (bitmemiş, atlanmamış) adım. Yalnız o
+   * `Aç ({X} Kredi)` ya da `Atla (0 Kredi)` ile geçilir; ilerideki adımlar kilitli ama kredi etiketi şeffaf.
+   */
+  const activeNode = useMemo(() => activePathNode(nodes), [nodes]);
+  const activeId = activeNode?.id ?? null;
+  const openedIds = useMemo(() => new Set(openedNodeIds), [openedNodeIds]);
+  /** Yolda seçilen kilitli adım: kart sırasının ne zaman geleceğini söyler (ileri atlama yok). */
   const [lockedPick, setLockedPick] = useState<HomeNode | null>(
-    () => nodes.find((node) => node.id === lockedPickId && nodeNeedsStudentUnlock(node.status)) ?? null,
+    () => nodes.find((node) => node.id === lockedPickId && pathStepAccess(node, activeId) === "locked") ?? null,
   );
+  /** Atlanan adım: "Atlandı"; sonradan `Aç ({X} Kredi)` ile açılır. */
+  const [skippedPick, setSkippedPick] = useState<HomeNode | null>(null);
+  const [skipping, setSkipping] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   /** Bitmiş adım: kayıtlı içeriği aç ya da sıradaki etkinliğe geç. */
   const [donePick, setDonePick] = useState<HomeNode | null>(null);
   const doneCardRef = useRef<HTMLDivElement | null>(null);
   const lockedCardRef = useRef<HTMLDivElement | null>(null);
-  const ready = nodes.find((node) => node.status === "ready");
-  const hasProgress = nodes.some((node) => node.status === "done");
-  const firstPlayable = nodes.find((node) => node.status !== "locked");
+  const nextCardRef = useRef<HTMLDivElement | null>(null);
+  const ready = activeNode;
+  const hasProgress = nodes.some((node) => node.status === "done" || node.status === "skipped");
   const beginHref =
-    hasTopic && !needsIntro && firstPlayable
-      ? examPrepNodeHref(prepId, firstPlayable.id)
+    hasTopic && !needsIntro && activeNode
+      ? examPrepNodeHref(prepId, activeNode.id)
       : startHref;
   const primaryHref = hasProgress ? startHref : beginHref;
   /*
@@ -607,6 +635,8 @@ export function ExamPrepHome({
       }),
     [learningTracking, progress, targetScore, topicCount, topicsDone],
   );
+  /** Sıradaki kart Aç / Atla gösterir: konu seçilmiş, tanı beklemiyor, sıradaki etkin adım (tanı ya da konu sayfası değil). */
+  const stepAction = Boolean(nextNode && activeId && nextNode.id === activeId && hasTopic && !needsIntro);
   const nextMinutes = nextNode
     ? activityDurationMinutes(nextNode.kind, { known: nextNode.sessionMeta?.activityMinutes })
     : LESSON_MIN_MINUTES;
@@ -665,15 +695,54 @@ export function ExamPrepHome({
 
   const [lockCardOpen, setLockCardOpen] = useState(false);
 
+  /** Seçilen adımı aç (seçici ve araçlar): sırası gelmemiş adım açılmaz, kilitli kartı çıkar (ileri atlama yok). */
   async function startNode(nodeId: string, href: string) {
     if (starting) return;
-    if (nodes.some((node) => node.id === nodeId && node.planLocked)) {
+    const target = nodes.find((node) => node.id === nodeId) ?? null;
+    if (target?.planLocked) {
       setLockCardOpen(true);
       return;
     }
+    if (target && pathStepAccess(target, activeId) === "locked") {
+      setDonePick(null);
+      setSkippedPick(null);
+      setLockedPick(target);
+      return;
+    }
     setStarting(true);
-    await chooseStudyNode(prepId, nodeId);
     router.push(href);
+  }
+
+  /** `Atla (0 Kredi)`: etkin adım kalıcı olarak atlanır, sıradaki adım açılır; kredi düşmez. */
+  async function skipActive(node: HomeNode) {
+    if (skipping) return;
+    setSkipping(true);
+    try {
+      const res = await fetch("/api/learning/exam-prep/node", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prepId, nodeId: node.id, action: "skip" }),
+      });
+      if (!res.ok) {
+        toast.error(PATH_STEP_COPY.skipFailed);
+        return;
+      }
+      toast.success(PATH_STEP_COPY.skipDone);
+      setLockedPick(null);
+      setSkippedPick(null);
+      setDonePick(null);
+      router.refresh();
+    } catch {
+      toast.error(PATH_STEP_COPY.skipFailed);
+    } finally {
+      setSkipping(false);
+    }
+  }
+
+  /** `Aç ({X} Kredi)`: adım sayfası üretimi hemen başlatır (`?ac=1`); açılmış adım kaydından 0 Kredi. */
+  function openStepHref(node: HomeNode): string {
+    const href = examPrepNodeHref(prepId, node.id);
+    return openedIds.has(node.id) ? href : `${href}?ac=1`;
   }
 
   function openNode(node: HomeNode) {
@@ -688,17 +757,30 @@ export function ExamPrepHome({
       setLockCardOpen(true);
       return;
     }
-    if (!studentMayStartNode(node.status, node.kind) || nodeNeedsStudentUnlock(node.status)) {
+    const access = pathStepAccess(node, activeId);
+    if (access === "locked" || access === "hidden") {
       setDonePick(null);
+      setSkippedPick(null);
       setLockedPick(node);
       return;
     }
     setLockedPick(null);
-    if (node.status === "done") {
+    if (access === "opened") {
+      setSkippedPick(null);
       setDonePick(node);
       return;
     }
     setDonePick(null);
+    if (access === "skipped") {
+      setSkippedPick(node);
+      return;
+    }
+    setSkippedPick(null);
+    // Etkin adım: tek dokunuşla açılmaz (kredi düşer); kart `Aç` / `Atla` seçimini gösterir.
+    if (access === "active" && !openedIds.has(node.id)) {
+      nextCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      return;
+    }
     if (!hasTopic) {
       router.push(`/deneme-sinavlari/${prepId}/konu`);
       return;
@@ -981,6 +1063,7 @@ export function ExamPrepHome({
         >
           <div className="cp-prep-badges">
             <span className="cp-prep-badge">Tamamlandı</span>
+            <span className="cp-prep-badge cp-step-opened">{PATH_STEP_COPY.opened}</span>
             <span className="cp-prep-badge">{stepLabelOf(donePick)}</span>
           </div>
           <h2 className="cp-path-next-title">{nodeHeading(donePick)}</h2>
@@ -998,48 +1081,53 @@ export function ExamPrepHome({
             </Link>
           </NextCardActions>
         </div>
+      ) : view === "yol" && nodes.length && skippedPick ? (
+        <div className="cp-exam-start-card cp-path-next cp-path-next--focus cp-path-next--skipped" role="region" aria-label="Atlanan adım">
+          <div className="cp-prep-badges">
+            <span className="cp-prep-badge cp-step-skipped">{PATH_STEP_COPY.skipped}</span>
+            <span className="cp-prep-badge">{stepLabelOf(skippedPick)}</span>
+          </div>
+          <h2 className="cp-path-next-title">{nodeHeading(skippedPick)}</h2>
+          <p className="cp-path-next-note">{PATH_STEP_COPY.skippedNote}</p>
+          <NextCardActions
+            stack
+            primary={
+              <Link href={openStepHref(skippedPick)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-skipped">
+                {openStepLabel(skippedPick.kind, openedIds.has(skippedPick.id))}
+              </Link>
+            }
+          >
+            <button type="button" className="cp-exam-continue" onClick={() => setSkippedPick(null)}>
+              Sıradakine dön
+            </button>
+          </NextCardActions>
+        </div>
       ) : view === "yol" && nodes.length && lockedPick ? (
         <div ref={lockedCardRef} className="cp-exam-start-card cp-path-next cp-path-next--locked" role="status">
           <div className="cp-prep-badges">
             <span className="cp-prep-badge">
               <Lock className="h-3 w-3" aria-hidden /> Kilitli
             </span>
-            <span className="cp-prep-badge">{stepLabelOf(lockedPick)}</span>
+            <span className="cp-prep-badge" data-testid="path-locked-credit">
+              {stepCreditChip(stepLabelOf(lockedPick), lockedPick.kind)}
+            </span>
           </div>
           <h2 className="cp-path-next-title">{nodeHeading(lockedPick)}</h2>
-          {nodeNeedsStudentUnlock(lockedPick.status) ? (
-            <p className="cp-path-next-note">Bu adım sıranın önünde. İstersen şimdi açılır.</p>
-          ) : (
-            <p className="cp-path-next-note">Bu adım, öncekileri bitirince açılır.</p>
-          )}
+          <p className="cp-path-next-note">{PATH_STEP_COPY.locked}</p>
           <NextCardActions
             primary={
-              nodeNeedsStudentUnlock(lockedPick.status) ? (
-                <button
-                  type="button"
-                  className="cp-exam-continue cp-exam-continue--primary"
-                  disabled={starting}
-                  onClick={() => void startNode(lockedPick.id, examPrepNodeHref(prepId, lockedPick.id))}
-                >
-                  Bu Etkinliği Şimdi Başlat
-                </button>
-              ) : null
+              <button type="button" className="cp-exam-continue cp-exam-continue--primary" onClick={() => setLockedPick(null)}>
+                Sıradakine dön
+              </button>
             }
           >
             <button type="button" className="cp-path-next-custom" onClick={() => setPickerOpen(true)}>
               Başka Bir Konu veya Etkinlik Seç
             </button>
-            <button
-              type="button"
-              className="cp-exam-continue"
-              onClick={() => setLockedPick(null)}
-            >
-              Sıradakine dön
-            </button>
           </NextCardActions>
         </div>
       ) : view === "yol" && nodes.length ? (
-        <div className="cp-exam-start-card cp-path-next cp-path-next--focus">
+        <div ref={nextCardRef} className="cp-exam-start-card cp-path-next cp-path-next--focus">
           {nextNode ? (
             <div className="cp-prep-badges">
               <span className="cp-prep-badge cp-prep-badge--next">Sıradaki adım</span>
@@ -1054,13 +1142,39 @@ export function ExamPrepHome({
               <span>~{nextMinutes} dk</span>
               <span aria-hidden>·</span>
               <span>+{nextStars} ⭐</span>
+              {stepAction && stepEstimateLabel(nextNode.kind) ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{stepEstimateLabel(nextNode.kind)}</span>
+                </>
+              ) : null}
             </p>
           ) : null}
           <NextCardActions
             primary={
-              <Link href={primaryHref} className="cp-exam-continue cp-exam-continue--primary">
-                {PREP_HOME_COPY.continue}
-              </Link>
+              stepAction && nextNode ? (
+                <span className="cp-step-actions" data-testid="path-step-actions">
+                  <Link href={openStepHref(nextNode)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-step">
+                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(0)})` : openStepLabel(nextNode.kind)}
+                  </Link>
+                  {openedIds.has(nextNode.id) ? null : (
+                    <button
+                      type="button"
+                      className="cp-exam-continue cp-step-skip"
+                      data-testid="path-skip-step"
+                      disabled={skipping}
+                      aria-busy={skipping || undefined}
+                      onClick={() => void skipActive(nextNode)}
+                    >
+                      {PATH_STEP_COPY.skip}
+                    </button>
+                  )}
+                </span>
+              ) : (
+                <Link href={primaryHref} className="cp-exam-continue cp-exam-continue--primary">
+                  {PREP_HOME_COPY.continue}
+                </Link>
+              )
             }
           >
             <button
@@ -1259,7 +1373,6 @@ export function ExamPrepHome({
                     <Link href={examPrepCramSheetHref(prepId)}>
                       <Zap className="h-4 w-4" aria-hidden />
                       Sınav Sabahı Kağıdı
-                      {shareTools?.cramSheetLocked ? <span className="cp-prep-extra-plus">Plus</span> : null}
                     </Link>
                   </li>
                   {uiV2 ? (
@@ -1348,7 +1461,10 @@ export function ExamPrepHome({
           onClose={() => setPickerOpen(false)}
           onOpen={(pick) => {
             setPickerOpen(false);
-            if (pick.nodeId) void startNode(pick.nodeId, pick.href);
+            if (pick.locked) {
+              toast.success("Etkinlik yoluna eklendi; önceki adım Aç ya da Atla ile geçilince açılır.");
+              router.refresh();
+            } else if (pick.nodeId) void startNode(pick.nodeId, pick.href);
             else router.push(pick.href);
           }}
         />
@@ -1381,11 +1497,14 @@ export function ExamPrepHome({
  * zikzak çizgi kalktı; düğümün yanındaki yazılar aynı.
  */
 function PathNodeDot({ node, current }: { node: HomeNode; current: boolean }) {
-  const state = node.status === "done" ? "done" : current ? "current" : node.status === "locked" ? "locked" : "ready";
+  const state =
+    node.status === "done" ? "done" : node.status === "skipped" ? "skipped" : current ? "current" : node.status === "locked" ? "locked" : "ready";
   return (
     <span className="cx-node" data-state={state} aria-hidden>
       {state === "done" ? (
         <Check strokeWidth={2.5} />
+      ) : state === "skipped" ? (
+        <SkipForward />
       ) : state === "locked" ? (
         <Lock />
       ) : (
@@ -1815,7 +1934,12 @@ function StudyPath({
             <li
               key={node.id}
               ref={node.id === currentId ? currentRef : undefined}
-              className={cn("cp-exam-trail-item", far.has(node.id) && "is-far", node.id === currentId && "is-current")}
+              className={cn(
+                "cp-exam-trail-item",
+                far.has(node.id) && "is-far",
+                node.id === currentId && "is-current",
+                node.status === "skipped" && "is-skipped",
+              )}
               data-closing={moment?.closing === node.id || undefined}
               data-opening={moment?.opening === node.id || undefined}
             >
@@ -1840,7 +1964,7 @@ function StudyPath({
                     ? `${levelNodeAria(studyNodeAria(node.status))}${dayLabel ? `, ${dayLabel}` : ""}`
                     : `${pathNodeLabel(nodeHeading(node), kindTitle, sectionTitle)}, ${studyNodeAria(node.status)}${
                         node.status === "done" && scores[node.id] != null ? `, %${scores[node.id]}` : ""
-                      }${readinessNote}${node.planLocked ? ", Plus'ta" : ""}${far.has(node.id) ? `, ${PATH_FAR_NOTE.toLocaleLowerCase("tr")}` : ""}${
+                      }${readinessNote}${node.planLocked ? ", kilitli" : ""}${far.has(node.id) ? `, ${PATH_FAR_NOTE.toLocaleLowerCase("tr")}` : ""}${
                         dayLabel ? `, ${dayLabel}` : ""
                       }`
                 }
@@ -1861,16 +1985,22 @@ function StudyPath({
                   {holiday ? " · 🇹🇷 Esnek gün" : null}
                 </span>
               ) : null}
-              {node.status !== "done" && node.id !== currentId ? (
+              {node.status === "skipped" && node.id !== currentId ? (
+                <span className="cp-path-node-title cp-path-skipped" aria-hidden data-testid="path-node-skipped">
+                  {level ? "Seviye tespiti" : kindTitle} · <span className="cp-step-skipped">{PATH_STEP_COPY.skipped}</span>
+                </span>
+              ) : null}
+              {node.status !== "done" && node.status !== "skipped" && node.id !== currentId ? (
                 <span className="cp-path-node-title" aria-hidden data-testid="path-node-title">
-                  {level ? "Seviye tespiti" : kindTitle}
-                  {node.planLocked ? " · Plus" : ""}
+                  {level ? "Seviye tespiti" : node.status === "locked" ? stepCreditChip(kindTitle, node.kind) : kindTitle}
+                  
                 </span>
               ) : null}
               {node.status === "done" && node.id !== currentId ? (
                 <span className="cp-path-done-label" aria-hidden>
                   {scores[node.id] != null ? <b className="cp-path-done-pct">%{scores[node.id]}</b> : null}
                   {kindTitle}
+                  <span className="cp-step-opened"> · {PATH_STEP_COPY.opened}</span>
                 </span>
               ) : null}
               {node.id === firstFarId ? (
@@ -1891,7 +2021,7 @@ function StudyPath({
                     ) : null}
                     {dayLabel ? `${dayLabel} · ` : null}~
                     {activityDurationMinutes(node.kind, { known: node.sessionMeta?.activityMinutes })} dk · +
-                    {prepStars(node.kind, null, null)} ⭐
+                    {prepStars(node.kind, null, null)} ⭐ · {creditLabel(stepCreditCost(node.kind))}
                   </span>
                 </span>
               ) : null}

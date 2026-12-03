@@ -25,27 +25,28 @@ describe("kapı betiği", () => {
     expect(script).toMatch(/could not find the function\|PGRST202/i);
   });
 
-  /* Kredi v3 (24 Ekim 2026): fonksiyon yoksa ücretsiz hesabın sayaçları sessizce çalışmaz. */
-  it("credit_reserve_metered'ı da sınıyor", () => {
-    expect(script).toContain('sb.rpc("credit_reserve_metered"');
-    expect(script).toContain("p_meter: null");
+  /* Merkezi Kredi (3 Aralık 2026): her ayırma credit_reserve_amount'tan geçer; göç yoksa kredi işleri açılmaz. */
+  it("credit_reserve_amount'u da sınıyor", () => {
+    expect(script).toContain('sb.rpc("credit_reserve_amount"');
+    expect(script).toContain("p_amount: 0");
   });
 
   /* 24 Ekim 2026: betik "deneme üretimi 5 kredi" diye 20260918100000'in fiyatında kalmıştı; 20261008120000
-     15 yaptı ve her `--db` çalıştırması o satırda kırmızıydı. Fiyat artık kredi tablosundan okunuyor. */
-  it("deneme fiyatını elle yazmıyor, kredi tablosundan okuyor", () => {
+     15 yaptı ve her `--db` çalıştırması o satırda kırmızıydı. Fiyat tarifenin tek kaynağından (config.ts) okunur. */
+  it("deneme fiyatını elle yazmıyor, tarifeden (config.ts) okuyor", () => {
     expect(script).not.toContain("deneme üretimi 5 kredi");
     expect(script).not.toMatch(/credit_cost === \d/);
-    expect(script).toContain('path.join(ROOT, "src", "lib", "credits", "price-table.ts")');
+    expect(script).toContain('path.join(ROOT, "src", "lib", "credits", "config.ts")');
     expect(script).toContain('tablePrice("PRACTICE_EXAM_GENERATE")');
-    // Betiğin kalıbı tablonun bugünkü yazımını tutuyor ve aynı sayıyı veriyor.
-    const table = readFileSync("src/lib/credits/price-table.ts", "utf8");
-    const pattern = script.match(/new RegExp\(`(.+?)`\)/)?.[1];
-    expect(pattern).toBeTruthy();
-    const source = pattern!.replace("${code}", "PRACTICE_EXAM_GENERATE").replace(/\\\\/g, "\\");
-    const match = table.match(new RegExp(source));
-    expect(Number(match?.[1])).toBe(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits);
-    expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits).toBe(17);
+    // Betiğin iki kalıbı tarifenin bugünkü yazımını tutuyor ve aynı sayıyı veriyor.
+    const config = readFileSync("src/lib/credits/config.ts", "utf8").replace(/\r\n/g, "\n");
+    const patterns = [...script.matchAll(/new RegExp\(`(.+?)`\)/g)].map((m) => m[1]!.replace(/\\\\/g, "\\"));
+    expect(patterns).toHaveLength(2);
+    const feature = config.match(new RegExp(patterns[0]!.replace("${code}", "PRACTICE_EXAM_GENERATE")))?.[1];
+    expect(feature).toBe("written_exam");
+    const price = config.match(new RegExp(patterns[1]!.replace("${feature}", feature!).replace("\\n", "\n")))?.[1];
+    expect(Number(price)).toBe(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits);
+    expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits).toBe(12);
   });
 
   /* Depo kökünden de çalışır (KREDI-SISTEMI.md (a): `node cortex-plus/scripts/acilis-kapisi.mjs --db`):

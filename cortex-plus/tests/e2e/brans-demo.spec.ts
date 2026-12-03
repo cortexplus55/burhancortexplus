@@ -112,7 +112,9 @@ test.describe("branşa özel misafir demosu", { tag: ["@public"] }, () => {
       const home = page.locator("section.lj");
       // Eski bağlantı ?hedef=universite: kahramanın tek seçicisinde "Üniversite" seçili, tur mühendislik notuyla.
       await expect(page.getByRole("radio", { name: "Üniversite · Mühendislik" })).toHaveAttribute("aria-checked", "true");
-      await expect(page.getByRole("link", { name: /Vize-final kampını ücretsiz başlat/ })).toHaveAttribute("href", "/kayit?hedef=universite");
+      // Merkezi Kredi (3 Aralık 2026): kayıt düğmesi her profilde karşılama çağrısı (WELCOME_CTA); profile göre değişen bağlantı.
+      await expect(page.locator("[data-hero-cta]")).toHaveAttribute("href", "/kayit?hedef=universite");
+      await expect(page.locator("[data-hero-cta]")).toContainText("Kredi Hediye");
       await expect(home.locator(".lj-note")).toContainText("Akiskanlar_ve_Termodinamik_Vize_Notu.pdf");
       await expect(home.locator(".lj-note")).toContainText("14 sayfa");
       // Turun içinde ikinci bir seçici yok.
@@ -208,7 +210,7 @@ test.describe("branşa özel misafir demosu", { tag: ["@public"] }, () => {
       await app.getByRole("button", { name: /^Yanlış/ }).click();
       await app.getByRole("button", { name: "Sonucu gör" }).click();
       await expect(tour.getByText("3 sorudan 3 doğru")).toBeVisible();
-      await tour.getByRole("button", { name: /Plus önizlemelerini gör/ }).click();
+      await tour.getByRole("button", { name: /Diğer özellikleri gör/ }).click();
 
       // 7. Plus: kuvvet diyagramı sahnesi ve kâğıt; podcast sekmesi yalnız branşın kesiti varsa.
       const tabs = tour.getByRole("tab");
@@ -243,7 +245,7 @@ test.describe("branşa özel misafir demosu", { tag: ["@public"] }, () => {
       await expect(sheet.locator(".cp-cram-item").first()).toBeVisible();
       await expect(sheet).toContainText("Akışkanlar Mekaniği: Kaldırma Kuvveti");
       await check("plus: kâğıt");
-      await expect(tour.getByRole("link", { name: /Şimdi kendi notunla başla/ })).toHaveAttribute("href", "/kayit?hedef=universite");
+      await expect(tour.getByRole("link", { name: /Kredi Hediye · Hemen Başla/ })).toHaveAttribute("href", "/kayit?hedef=universite");
       expect(apiCalls).toEqual([]);
     });
   }
@@ -261,7 +263,9 @@ test.describe("branşa özel misafir demosu", { tag: ["@public"] }, () => {
     }).toPass({ timeout: 20_000 });
     // Faz 9: TUS kendi profili (önce akademik sekmenin içindeydi).
     expect(page.url()).toContain("hedef=tus");
-    await expect(page.getByRole("link", { name: /TUS kampını ücretsiz başlat/ })).toHaveAttribute("href", "/kayit?hedef=tus");
+    // Merkezi Kredi (3 Aralık 2026): kayıt düğmesi her profilde karşılama çağrısı (WELCOME_CTA); profile göre değişen bağlantı.
+    await expect(page.locator("[data-hero-cta]")).toHaveAttribute("href", "/kayit?hedef=tus");
+    await expect(page.locator("[data-hero-cta]")).toContainText("Kredi Hediye");
     await expect(page.locator(".lj-note")).toContainText("Kardiyoloji_Antiaritmikler_TUS_Notu.pdf");
     // Seçili seçenek yüksek kontrastlı (seçili olmayan sönük şerit kalktı); renk geçişi bitince ölçülür.
     await expect.poll(async () => (await stripLayout(page)).onContrast).toBeGreaterThanOrEqual(4.5);

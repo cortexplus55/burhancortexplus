@@ -114,7 +114,7 @@ async function loadInsights(
     id: row.id as string,
     kind: row.kind as PlanNodeKind,
     title: (row.title as string) ?? "",
-    status: row.status as "locked" | "ready" | "done",
+    status: row.status as "locked" | "ready" | "done" | "skipped",
     sessionMeta:
       row.session_meta && typeof row.session_meta === "object"
         ? (row.session_meta as { topicTitle?: string; topicId?: string; durationMinutes?: number })

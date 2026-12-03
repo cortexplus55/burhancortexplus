@@ -6,6 +6,7 @@ import { sourceText, type TeacherLessonMode } from "@/lib/learning/teacher-lesso
 import { singlePassItems, type Reviewed } from "@/lib/learning/teacher-item-loop";
 import { examPointsBlock } from "@/lib/learning/exam-points";
 import { avoidListBlock, dropNearDuplicatesKeepingCount } from "@/lib/learning/item-dedup";
+import { ANTI_CLONE_ISSUE, dropTemplateClones, previousQuestionsBlock } from "@/lib/learning/anti-clone";
 import { contentTokens, rootCoverage } from "@/lib/learning/lexical-overlap";
 import { optionKey } from "@/lib/learning/question-integrity";
 
@@ -78,6 +79,11 @@ export type TeacherCardsInput = {
   runningHeaders?: string[];
   /** Aynı hazırlıkta daha önce yazılmış kart ön yüzleri: tekrarlanmaz, süzgeç de eler (25 Ekim 2026). */
   avoid?: string[];
+  /**
+   * "Yeni Kartlarla Üret" (3 Aralık 2026, kural D): konunun eski destelerinin kartları. Yazar ve denetçi
+   * `ANTI_CLONE_RULE`'u aynen okur; kalıp kopyası olan kart elenir. Yoksa istem değişmez.
+   */
+  previousQuestions?: string[];
   /** Öğrenci bekliyor: kısa düzeltme bütçesi (`repairBudget`). */
   urgent?: boolean;
   /** Kapsam satırı: kardeş ünite sınır bloğu (19 Kasım 2026, Faz 1-A §1). Boşsa satır yok. */
@@ -140,6 +146,7 @@ export function cardsUserPrompt(input: TeacherCardsInput, ask = input.count): st
       "DAHA ÖNCE YAZILAN KARTLAR (aynı bilgiyi yeniden sorma; yalnız bu KONU'nun KAYNAK'ındaki başka bilgilerden yaz):",
       input.avoid ?? [],
     ),
+    previousQuestionsBlock(input.previousQuestions, "writer"),
     input.runningHeaders?.length
       ? `Şu satırlar sayfa kenarında tekrar eden başlıklardır, konu değildir: ${input.runningHeaders.join(" | ")}`
       : "",
@@ -178,7 +185,9 @@ export function cardsVerifyUserPrompt(cards: TeacherCard[], input: TeacherCardsI
       : `KAYNAK:\n${sourceText(input.pages)}`;
   // Kaynak düzeltmesi (Faz 1-A §2.1): doğrusunu yazan arka yüz kaynakla çelişki sayılmaz.
   const correction = input.mode === "topic" ? "" : sourceCorrectionPromptBlock(input.sourceCorrection);
-  return `${head}${correction ? `\n\n${correction}` : ""}\n\nKARTLAR (JSON):\n${JSON.stringify({ cards })}`;
+  // "Yeni Kartlarla Üret" (kural D): denetçi yazarın okuduğu önceki desteleri ve kuralı aynen okur.
+  const previous = previousQuestionsBlock(input.previousQuestions, "verifier");
+  return `${head}${correction ? `\n\n${correction}` : ""}${previous ? `\n\n${previous}` : ""}\n\nKARTLAR (JSON):\n${JSON.stringify({ cards })}`;
 }
 
 export function cardsFixSystem(mode: TeacherLessonMode = "document", focus: TeacherCardsInput["focus"] = "cards"): string {
@@ -354,6 +363,8 @@ export async function teacherCardsLoop(ask: AskJson, input: TeacherCardsInput, s
       const problems = cardStructureIssues(card);
       if (problems.length) return problems;
       if (cardRepeatsSourceError(card, input.sourceCorrection)) return [`${SOURCE_CORRECTION_ISSUE}.`];
+      // "Yeni Kartlarla Üret" (kural D): önceki destenin kalıbı eksik sayılır, motor yerine yenisini ister.
+      if (dropTemplateClones([card], (item) => item.front, input.previousQuestions).length === 0) return [ANTI_CLONE_ISSUE];
       const repeated = cardSetIssue(card, deck);
       if (repeated) return [repeated];
       deck.push(card);

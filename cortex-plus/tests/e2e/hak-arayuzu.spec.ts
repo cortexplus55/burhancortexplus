@@ -1,13 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /*
-  Faz 3B (14 Kasım 2026): kapı ve yükseltme penceresi, ana ekran fikstüründe (/ogretmen, veritabanısız). Başarılı
-  gönderim gerektiren adımlar ağ katmanında taklit (402 yolu modele ulaşmaz). 1280 ve 390 px.
-  - taze ücretsiz: "Ücretsiz ders", "3 mesaj kaldı", Kalan haklar;
-  - ilk dersi bitmiş ücretsiz: kilitli konu adımı → "Yeni ders için Plus gerekli";
-  - mesajı bitmiş ücretsiz: gönder → "Bugünkü 3 mesajın bitti", yazılan metin yerinde;
-  - Plus %90 (Kullanım satırı), Plus %100 (kilitli adım), Sınav Haftası etiketi, Sigma ve Kurucu teklifsiz;
-  - klavye: Enter ile açılır, Tab pencerede döner, Esc kapatır, odak tetikleyiciye döner.
+  Hak arayüzü (Faz 3B, 14 Kasım 2026; Merkezi Kredi ile 4 Aralık 2026'da yeniden yazıldı): ana ekran fikstüründe
+  (/ogretmen, veritabanısız) kredi kapısı ve pencereleri. Paket bazlı kilit, ücretsiz sayaç ("Ücretsiz ders",
+  "3 mesaj kaldı", "Kalan haklar") ve "Plus gerekli" penceresi yok; tek koşul kredinin yetmesi.
+  - ücretsiz (25 Kredi Hediye): ⚡ 25 Kredi, eski hak işaretleri yok, sonraki adım kilitsiz;
+  - Plus %90: Kullanım satırından %90 penceresi, kalan kredi doğru ("60 Kredi kaldı");
+  - kredisi biten Plus: kilitli adım → "Yetersiz Kredi" (gereken / bakiye / eksik), Esc kapatır, odak döner;
+  - klavye: Enter açar, Tab pencerede döner;
+  - sohbette kredi biterse (402 INSUFFICIENT_CREDITS): "Yetersiz Kredi", yazılan metin silinmez;
+  - Sınav Haftası, Sigma ve Kurucu: işaret ve teklif yok.
 */
 
 const WIDTHS = [
@@ -18,6 +20,10 @@ const WIDTHS = [
 async function open(page: Page, query: string) {
   // Plus hesabında ilk ziyaretteki seri penceresi tıklamaları örtmesin (ana-ekran-kokpit.spec.ts ile aynı ön ayar).
   await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
+  // Pencerenin kredi okuması fikstürde ağa çıkmasın: cüzdan ucu sabit cevap.
+  await page.route("**/api/credits/wallet**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: false }) }),
+  );
   await page.goto(`/e2e/ana-ekran?${query}`);
   await expect(page.locator(".cp-sor-root")).toBeVisible();
 }
@@ -31,102 +37,102 @@ for (const size of WIDTHS) {
   test.describe(`hak arayüzü ${size.width} px`, () => {
     test.use({ viewport: size });
 
-    test("taze ücretsiz: Ücretsiz ders, mesaj hakkı, Kalan haklar", async ({ page }) => {
+    test("ücretsiz (25 Kredi Hediye): ⚡ 25 Kredi; eski hak işaretleri ve kilit yok", async ({ page }) => {
       await open(page, "hazirlik=1&hak=taze");
-      await expect(page.getByText("Ücretsiz ders", { exact: true })).toBeVisible();
-      await expect(page.getByText("3 mesaj kaldı")).toBeAttached();
-      const rights = page.getByRole("region", { name: "Kalan haklar" });
-      if (size.width >= 768) {
-        await expect(rights).toBeVisible();
-        await expect(rights).toContainText("3 / 3 sohbet mesajı");
-        await expect(rights).toContainText("1 / 1 fotoğraftan çözüm");
-      } else {
-        // Telefonda ana ekran kaydırmasız; hak bilgisi çubuğun üstünde ("3 mesaj kaldı"), kart gizli.
-        await expect(rights).toBeHidden();
-      }
+      // Sayı ve "Kredi" ayrı öğede; ekran okuyucu adı tam cümle.
+      await expect(page.locator(".cx-home-credits")).toHaveAttribute("aria-label", /^Kredi: 25 Kredi\./);
+      await expect(page.getByText("Ücretsiz ders", { exact: true })).toHaveCount(0);
+      await expect(page.getByText(/\d mesaj kaldı/)).toHaveCount(0);
+      await expect(page.getByRole("region", { name: "Kalan haklar" })).toHaveCount(0);
+      await expect(page.locator(".cx-gate-lock")).toHaveCount(0);
+      await expect(page.getByText(/PLUS|Plus gerekli/)).toHaveCount(0);
       await noOverflow(page);
     });
 
-    test("ilk dersi bitmiş ücretsiz: kilitli adım pencereyi açar, Esc kapatır, odak geri döner", async ({ page }) => {
+    test("ilk dersi bitmiş ücretsiz: sonraki adım kilitsiz, pencere açmaz, bağlantı aynen", async ({ page }) => {
       await open(page, "hazirlik=1&hak=kullanildi");
       const next = page.locator(".cx-cockpit-next");
-      await expect(next).toHaveAttribute("aria-haspopup", "dialog");
-      await expect(next).toContainText("PLUS");
+      await expect(next).not.toHaveAttribute("aria-haspopup", /.+/);
+      await expect(next).not.toHaveAttribute("data-gate", "locked");
+      await expect(next).not.toContainText("PLUS");
       const box = await next.boundingBox();
       expect(box!.height).toBeGreaterThanOrEqual(size.width < 768 ? 44 : 40);
       await next.click();
-      const dialog = page.getByRole("dialog", { name: "Yeni ders için Plus gerekli" });
+      await expect(page).toHaveURL(/tiklandi=1/);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+
+    test("kredisi biten Plus: kilitli adım → Yetersiz Kredi (gereken, bakiye, eksik); Esc kapatır, odak geri döner", async ({ page }) => {
+      await open(page, "plan=plus&kota=100&hazirlik=1");
+      const next = page.locator(".cx-cockpit-next");
+      await expect(next).toHaveAttribute("aria-haspopup", "dialog");
+      await expect(next).toHaveAttribute("data-gate", "locked");
+      // Paket kilidi değil kredi: kilitte "PLUS" yazmaz.
+      await expect(next).not.toContainText("PLUS");
+      await next.click();
+      const dialog = page.getByRole("dialog", { name: "Yetersiz Kredi" });
       await expect(dialog).toBeVisible();
-      await expect(dialog).toContainText("Ücretsiz hakkın olan ilk ders kullanıldı.");
-      await expect(dialog).toContainText("Sınavına 5 gün var");
-      const brand = dialog.locator(".cx-brand");
-      await expect(brand).toHaveCount(1);
-      await expect(brand).toHaveAttribute("href", "/pay?plan=plus&from=lesson.create");
+      await expect(dialog.getByTestId("credit-shortfall")).toContainText("Bakiyen");
+      await expect(dialog.getByTestId("credit-shortfall")).toContainText("Gereken");
+      await expect(dialog.getByTestId("credit-shortfall")).toContainText("Eksik");
+      await expect(dialog.getByRole("link", { name: /200 Ek Kredi/ })).toBeVisible();
+      await expect(dialog).not.toContainText(/Plus'ta|Plus gerekli/);
+      expect(page.url()).not.toContain("tiklandi=1");
       await noOverflow(page);
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(next).toBeFocused();
-      expect(page.url()).not.toContain("tiklandi=1");
     });
 
     test("klavye: Enter açar, Tab pencerede döner", async ({ page }) => {
-      await open(page, "hazirlik=1&hak=kullanildi");
+      await open(page, "plan=plus&kota=100&hazirlik=1");
       const next = page.locator(".cx-cockpit-next");
       await next.focus();
       await page.keyboard.press("Enter");
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByRole("dialog", { name: "Yetersiz Kredi" });
       await expect(dialog).toBeVisible();
-      await expect(page.getByRole("button", { name: "Kapat" })).toBeFocused();
-      for (let i = 0; i < 6; i += 1) await page.keyboard.press("Tab");
+      await expect(dialog.getByRole("button", { name: "Kapat" })).toBeFocused();
+      for (let i = 0; i < 8; i += 1) await page.keyboard.press("Tab");
       const inside = await page.evaluate(() => Boolean(document.activeElement?.closest("[role=dialog]")));
       expect(inside).toBe(true);
     });
 
-    test("mesajı bitmiş ücretsiz: gönder → pencere, yazılan metin silinmez", async ({ page }) => {
+    test("sohbette kredi biterse: gönder → Yetersiz Kredi, yazılan metin silinmez", async ({ page }) => {
       await page.route("**/api/ai/chat", (route) =>
         route.fulfill({
           status: 402,
           contentType: "application/json",
-          body: JSON.stringify({
-            error: "Bugünkü 3 ücretsiz mesajın bitti.",
-            code: "free_chat_limit",
-            gate: { state: "locked", reason: "daily_messages_used", period: "day", limit: 3, remaining: 0, resetAt: new Date(Date.now() + 3_600_000).toISOString(), requiredPlan: "plus" },
-          }),
+          body: JSON.stringify({ error: "Bu iş için kredin yetmiyor.", code: "INSUFFICIENT_CREDITS", required: 1, available: 0, deficit: 1 }),
         }),
       );
       await open(page, "durum=sohbet&hak=bitti");
       const field = page.getByPlaceholder("Sor, konuş veya dosya gönder");
       await field.fill("Türevin geometrik anlamı nedir?");
       await page.getByRole("button", { name: "Gönder" }).click();
-      const dialog = page.getByRole("dialog", { name: "Bugünkü 3 mesajın bitti" });
+      const dialog = page.getByRole("dialog", { name: "Yetersiz Kredi" });
       await expect(dialog).toBeVisible();
-      await expect(dialog).toContainText("3 / 3 kullanıldı");
-      await expect(dialog).toContainText(/Yenilenme \d+ (sa \d+ )?dk/);
-      await dialog.getByRole("button", { name: "Yarın devam ederim" }).click();
+      await expect(dialog.getByTestId("credit-shortfall")).toContainText("Eksik");
+      await dialog.getByRole("button", { name: "Vazgeç" }).click();
       await expect(dialog).toBeHidden();
       await expect(field).toHaveValue("Türevin geometrik anlamı nedir?");
     });
 
-    test("Plus %90: Kullanım satırından %90 penceresi", async ({ page }) => {
+    test("Plus %90: Kullanım satırından %90 penceresi, kalan kredi doğru", async ({ page }) => {
       // Telefonda profil alt sekmede ayrı sayfa (/profil); yan panel ve kapsül masaüstünde.
       test.skip(size.width < 768, "yan panel masaüstünde");
       await open(page, "plan=plus&kota=90&hazirlik=1");
       await page.getByRole("button", { name: /^Profil/ }).click();
       const usage = page.getByRole("button", { name: /Bu ay %90/ });
-      // Yan panel ilk açılışta derlenir (CI geliştirme sunucusu); satırın gelmesini bekle (14 Kasım 2026, kararsız koşu).
+      // Yan panel ilk açılışta derlenir; satırın gelmesini bekle (14 Kasım 2026, kararsız koşu).
       await expect(usage).toBeVisible({ timeout: 20_000 });
       await expect(usage).toContainText("12 Aralık'ta sıfırlanır · Planın aktif");
       await usage.click();
       const dialog = page.getByRole("dialog", { name: "Aylık limitine yaklaşıyorsun" });
       await expect(dialog).toBeVisible();
       await expect(dialog).toContainText("%90");
+      // 4 Aralık 2026: pencere kalan krediyi yazar (önce işin kaç kez yapılabileceğini kredi diye yazıyordu: "%98 · 12").
+      await expect(dialog).toContainText("60 Kredi kaldı");
       await expect(dialog.locator(".cx-brand")).toHaveAttribute("href", /plan=sigma/);
-    });
-
-    test("Plus %100: kilitli adım → Bu ayki hakkın doldu", async ({ page }) => {
-      await open(page, "plan=plus&kota=100&hazirlik=1");
-      await page.locator(".cx-cockpit-next").click();
-      await expect(page.getByRole("dialog", { name: "Bu ayki hakkın doldu" })).toBeVisible();
     });
 
     test("Sınav Haftası, Sigma ve Kurucu: işaret ve teklif yok", async ({ page }) => {

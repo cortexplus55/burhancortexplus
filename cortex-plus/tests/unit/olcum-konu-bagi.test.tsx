@@ -175,9 +175,10 @@ describe("hub ve seçici: konunun kendi düğümü, yoksa kurulur — başka kon
     expect(JSON.parse(String(init.body))).toMatchObject({ tool: "oral", topicId: "row-ana", topicLabel: "Anayasa" });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/deneme-sinavlari/prep-1/dugum/oral-new"));
 
-    // Kendi konusu seçiliyse kendi sözlüsü (kimlikle) açılır.
+    // Kendi konusu seçiliyse kendi sözlüsüne (kimlikle) bağlanır; 3 Aralık 2026'dan beri sırası gelince açılır.
     fireEvent.change(screen.getByLabelText("Konu seç"), { target: { value: "Borçlar Hukuku" } });
-    expect(screen.getByRole("link", { name: "Sözlü deneme" }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/oral-borc");
+    expect(screen.queryByRole("link", { name: "Sözlü deneme" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sözlü deneme" })).toBeNull();
   });
 });
 
@@ -406,7 +407,8 @@ describe("İlerleme: kanıt doğru konuya, kapsam görünür, ders yalnız ders"
     const page = read("src/app/deneme-sinavlari/[prepId]/page.tsx");
     expect(page).toContain("masteryByPlannedTopic(topicLabels, masterySnapshots)");
     expect(page).toContain("...attemptTopicFields(row)");
-    expect(page).toContain('.select("node_id, score, total, created_at, payload, topic_id")');
+    // 3 Aralık 2026: aynı sorgu açılmış (aktif kaydı olan) adımları da okur ("Açıldı · 0 Kredi").
+    expect(page).toContain('.select("node_id, score, total, created_at, payload, topic_id, status")');
   });
 });
 

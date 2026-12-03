@@ -29,13 +29,15 @@ const WITH_DB = process.argv.includes("--db");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /*
-  Fiyat elle yazılmaz, kredi tablosundan okunur (src/lib/credits/price-table.ts; göçle birlikte değişir,
-  test ikisini karşılaştırır). Betik denemeyi 20260918100000'in fiyatında (5) bekliyordu:
-  20261008120000 15 yaptı ve her `--db` çalıştırması o satırda kırmızıydı.
+  Fiyat elle yazılmaz, tarifenin tek kaynağından okunur (src/lib/credits/config.ts: eylem kodu → `ACTION_FEATURE`
+  → `CREDIT_COSTS`; göçteki `credit_rules` aynası aynı sayıyı taşır, test ikisini karşılaştırır). Betik denemeyi
+  20260918100000'in fiyatında (5) bekliyordu: 20261008120000 15 yaptı ve her `--db` çalıştırması o satırda kırmızıydı.
 */
 function tablePrice(code) {
-  const source = fs.readFileSync(path.join(ROOT, "src", "lib", "credits", "price-table.ts"), "utf8");
-  const match = source.match(new RegExp(`\\b${code}: \\{ credits: (\\d+)`));
+  const source = fs.readFileSync(path.join(ROOT, "src", "lib", "credits", "config.ts"), "utf8");
+  const feature = source.match(new RegExp(`\\b${code}: "(\\w+)"`))?.[1];
+  if (!feature) return null;
+  const match = source.match(new RegExp(`\\n  ${feature}: (\\d+),`));
   return match ? Number(match[1]) : null;
 }
 
@@ -257,23 +259,23 @@ if (!WITH_DB) {
     });
 
     /*
-      Kredi v3 (24 Ekim 2026): ücretsiz hesabın her ayırması credit_reserve_metered'dan geçer; yoksa kod
-      sessizce sayaçsız credit_reserve'e düşer. /admin/sistem'deki yoklamayla aynı soru: var olmayan
-      eylem, sayaçsız iş → credit_reserve'de `invalid_action`, hiçbir satır yazılmaz.
+      Merkezi Kredi (3 Aralık 2026): her ayırma credit_reserve_amount'tan geçer (tutar koddan, iki havuz). Göç
+      yoksa yeni kod hiçbir işi açamaz. /admin/sistem'deki yoklamayla aynı soru: geçersiz istek
+      (`invalid_credit_request`) döner, hiçbir satır yazılmaz.
     */
-    await check("20261024121000 — credit_reserve_metered yerinde", async () => {
-      const { error } = await sb.rpc("credit_reserve_metered", {
+    await check("20261203120000 — credit_reserve_amount yerinde", async () => {
+      const { error } = await sb.rpc("credit_reserve_amount", {
         p_user_id: "00000000-0000-0000-0000-000000000000",
         p_action_code: "__schema_probe__",
-        p_idempotency_key: "__schema_probe__",
-        p_quantity: 1,
-        p_meter: null,
+        p_amount: 0,
+        p_idempotency_key: "",
+        p_metadata: {},
       });
       const missing =
         error && /could not find the function|PGRST202/i.test(error.message);
       return {
         ok: !missing,
-        detail: missing ? "yok — ücretsiz hesap sayaçsız credit_reserve'e düşüyor" : "yerinde",
+        detail: missing ? "yok — merkezi kredi göçü uygulanmamış, kredi işleri açılmaz" : "yerinde",
       };
     });
 

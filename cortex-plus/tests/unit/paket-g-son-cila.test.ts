@@ -425,10 +425,10 @@ describe("Paket G-2 — kısa ama doğru çözüm tam puan", () => {
   });
 });
 
-describe("Paket G-3 — çizimli 1 dakikalık video (Faz 4: 22 kredi)", () => {
-  it("fiyat tablosu 22, video kabuğu çizimde bu kodu kullanır", () => {
-    expect(CREDIT_PRICE_TABLE.SKETCH_VIDEO_GENERATE.credits).toBe(22);
-    expect(CREDIT_PRICE_TABLE.VIDEO_GENERATE.credits).toBe(280);
+describe("Paket G-3 — çizimli 1 dakikalık video (Merkezi Kredi: 8 Kredi)", () => {
+  it("fiyat tablosu 8 (resimli video 20), video kabuğu çizimde bu kodu kullanır", () => {
+    expect(CREDIT_PRICE_TABLE.SKETCH_VIDEO_GENERATE.credits).toBe(8);
+    expect(CREDIT_PRICE_TABLE.VIDEO_GENERATE.credits).toBe(20);
     expect(read("src/lib/learning/video-run.ts")).toContain('sketch ? "SKETCH_VIDEO_GENERATE" : "VIDEO_GENERATE"');
   });
 });

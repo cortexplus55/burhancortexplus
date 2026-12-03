@@ -22,7 +22,9 @@ import {
 import { parseMood, type Familiarity } from "@/lib/learning/session-signals";
 import { moodAskedSince } from "@/lib/learning/lesson-open";
 import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flags";
-import { CARD_DECK_KINDS, nextRestudyHref, parseRestudyToken } from "@/lib/learning/free-restudy";
+import { nextRestudyHref, parseRestudyToken } from "@/lib/learning/free-restudy";
+import { REGENERATE_KINDS } from "@/lib/learning/regenerate-copy";
+import { loadPreviousSets } from "@/lib/learning/regeneration-items";
 import { loadRestudyNodes } from "@/lib/learning/restudy-nodes";
 import { LEARNED_SKIP_KINDS, topicReviewStateForNode } from "@/lib/learning/learned-skip";
 import { TARGETED_FIRST_KINDS } from "@/lib/learning/learned-skip-copy";
@@ -36,7 +38,8 @@ import {
   masterySnapshotFromRow,
   topicMasteryPercent,
 } from "@/lib/learning/learning-tracking";
-import { nodeNeedsStudentUnlock, studentMayStartNode } from "@/lib/learning/study-tools";
+import { mayOpenPathStep } from "@/lib/learning/path-step-access";
+import { activePathNodeId } from "@/lib/learning/path-active-server";
 import { prepTopicMatch } from "@/lib/learning/prep-topic-lookup";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
@@ -46,9 +49,6 @@ import { loadTopicSupport } from "@/lib/learning/topic-support-load";
 import { FIGURE_APPENDIX_LABEL } from "@/lib/documents/extract-image-text";
 import { figureHintsFromRows, type FigureHint } from "@/lib/learning/figure-pages";
 import { ALL_TOPICS_KINDS, ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
-import { freeTopicGate } from "@/lib/billing/free-topic-gate";
-import { gatePrepWide } from "@/lib/billing/free-topic-rule";
-import { FirstTopicLockPage } from "@/components/parity/first-topic-lock";
 import { headers } from "next/headers";
 import { createTimer } from "@/lib/learning/mock-exam/timing";
 import { handleNodeRequest } from "@/lib/learning/node/handler";
@@ -79,10 +79,10 @@ export default async function ExamNodePage({
   searchParams,
 }: {
   params: Promise<{ prepId: string; nodeId: string }>;
-  searchParams: Promise<{ konu?: string; tekrar?: string; incele?: string; farkli?: string; yeni?: string; yeniden?: string }>;
+  searchParams: Promise<{ konu?: string; tekrar?: string; incele?: string; farkli?: string; yeni?: string; yeniden?: string; set?: string; ac?: string }>;
 }) {
   const { prepId, nodeId } = await params;
-  const { konu, tekrar, incele, farkli, yeni, yeniden } = await searchParams;
+  const { konu, tekrar, incele, farkli, yeni, yeniden, set, ac } = await searchParams;
   const requestedTopic = typeof konu === "string" ? konu.trim().slice(0, 400) : "";
   // Açılış kritik yolu (3 Kasım 2026): canlıda havuz dersi tıklamadan ilk metne 3,1–4,9 sn. Sorgular sıralıydı
   // (~12 gidiş-dönüş) ve kayıtlı oturum ayrı bir istemci POST'uyla ("resume") okunuyordu. Şimdi bağımsız okumalar
@@ -117,14 +117,18 @@ export default async function ExamNodePage({
     console.info("stale_node_redirect", { prepId, toHome: !target.includes("/dugum/") });
     redirect(target);
   }
-  // Gizli düğüm açılmaz. Kilitli düğüm öğrencinin kendi hazırlığındaysa ready olur ve açılır
-  // (27 Ekim 2026). Bitirme fonksiyonu kilitli satırı reddeder.
-  if (!studentMayStartNode(node.status, node.kind)) redirect(examPrepLockedHref(prepId, nodeId));
+  // Sıralı yol (3 Aralık 2026): kilitli adım yalnız yolun etkin adımıysa (eski kayıt) açılır ve ready olur; sırası
+  // gelmemiş adım hazırlık sayfasına döner ("Önceki adım Aç ya da Atla ile geçilince açılır"). Gizli adım açılmaz.
+  // Etkin adım yalnız kilitli satırda sorulur. Bitirme fonksiyonu kilitli satırı reddeder.
+  const lockedActive =
+    node.status === "locked" &&
+    mayOpenPathStep({ id: node.id as string, status: "locked" }, await activePathNodeId(service, prepId));
+  if (node.status === "hidden" || (node.status === "locked" && !lockedActive)) redirect(examPrepLockedHref(prepId, nodeId));
   // Yazılı deneme tek motor: kurulum → practice_exams.
   if (node.kind === "written_exam") {
     redirect(`/deneme-sinavlari/${prepId}/deneme/kurulum`);
   }
-  if (nodeNeedsStudentUnlock(node.status)) {
+  if (lockedActive) {
     await service
       .from("exam_prep_nodes")
       .update({ status: "ready" })
@@ -142,26 +146,14 @@ export default async function ExamNodePage({
   // açılır. Kilit kararı aşağıda; kilitliyse yanıt istemciye gitmez.
   const origin = await requestOrigin();
   const readResume = (): Promise<Record<string, unknown> | null> => resumeEnabled
-    ? handleNodeRequest({ userId: user.id, service }, { prepId, nodeId, action: "resume", lessonFormat: 3 }, { origin, prefetchNodeId: null })
+    ? handleNodeRequest({ userId: user.id, service }, { prepId, nodeId, action: "resume", lessonFormat: 3 }, { origin })
         .then(async (res) => (res.ok ? ((await res.json()) as Record<string, unknown>) : null))
         .catch(() => null)
     : Promise.resolve(null);
 
-  // Beklemesiz kilit (Paket J takip #1): ücretsiz hesapta kilitli adım daha sayfada kartı açar — aşinalık sorusu,
-  // zorluk ekranı, üretim isteği ve sayaç yok. Karar başlatma isteğiyle aynı işlevden (`freeTopicGate`, aynı girdi);
-  // `start.ts` yine son söz. Okuma düşerse kilit yok sayılır (açık kalır).
-  const meta = node.session_meta as { topicId?: string; topicTitle?: string } | null;
-  const gateLabel = requestedTopic || meta?.topicTitle?.trim() || String(prep.title ?? "") || "konu";
-  const firstTopicLockPromise = freeTopicGate(service, {
-    userId: user.id,
-    prepId,
-    nodeId,
-    nodeTopicId: meta?.topicId ?? null,
-    prepWide: gatePrepWide(node.kind as string, node.session_meta, gateLabel),
-    requestedTopicLabel: requestedTopic || null,
-  }).catch(() => null);
+  // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın "1. konu açık, gerisi Plus" kilidi kalktı; adımı açan tek koşul
+  // kredinin yetmesi (`start.ts`, 402 `INSUFFICIENT_CREDITS`).
   const wave = await Promise.all([
-    firstTopicLockPromise,
     // Kardeş adımlar (1 Aralık 2026): tanı kararı durumu, ayırt edici adım adı (`pathStepLabel`) türü ve konuyu okur.
     supabase.from("exam_prep_nodes").select("id, kind, title, status, sort_order, session_meta").eq("exam_prep_id", prepId),
     topicMatch
@@ -195,16 +187,8 @@ export default async function ExamNodePage({
     supabase.from("exam_preps").select("source_document_ids").eq("id", prepId).maybeSingle(),
   ] as const);
   timer.mark("wave");
-  const firstTopicLock = wave[0];
-  if (firstTopicLock) {
-    return (
-      <ParitySorShell {...shell} chrome="session">
-        <FirstTopicLockPage prepId={prep.id} summary={firstTopicLock} />
-      </ParitySorShell>
-    );
-  }
 
-  const [, { data: nodeRows }, { data: topic }, activeRead, { data: moodToday }, { data: sourceIdRow }] = wave;
+  const [{ data: nodeRows }, { data: topic }, activeRead, { data: moodToday }, { data: sourceIdRow }] = wave;
   // Tanı zorunlu kapı değil (3 Ekim 2026, kıyas ürünü): öğrenci bir etkinliği
   // açtıysa ölçüm ertelenir; seviye tespiti yolun başında düğüm olarak kalır.
   if (needsExamIntro(prep.intro_completed_at, nodeRows ?? [], prep.intro_deferred_at)) {
@@ -249,6 +233,11 @@ export default async function ExamNodePage({
   // yoldan kendisi sorar (okuma düştüyse). Yeni açılan adımda (açık kayıt yok) "Kaldığın yer" hiç görünmez.
   // Kayıt okuması kaynak okumalarıyla paralel; yalnız açık kayıt varken (yeni adım yavaşlamaz).
   const resumeBodyPromise = openAttempt ? readResume() : Promise.resolve(null);
+  // "Önceki setler" (3 Aralık 2026, kural D): bitmiş adımın eski setleri, 0 Kredi; okuma öbür okumalarla paralel.
+  const previousSetsPromise =
+    node.status === "done" && REGENERATE_KINDS.has(String(node.kind))
+      ? loadPreviousSets(service, { userId: user.id, prepId, nodeId })
+      : Promise.resolve([]);
   // Ruh hali günde bir kez (19 Ekim 2026): bugün verildiyse kart atlanır, o cevap kullanılır.
   const todayMood = moodToday?.mood ? parseMood(moodToday.mood) : null;
 
@@ -384,8 +373,10 @@ export default async function ExamNodePage({
     null;
 
   timer.mark("sources");
-  const resumeBody = await resumeBodyPromise;
+  const [resumeBody, previousSets] = await Promise.all([resumeBodyPromise, previousSetsPromise]);
   timer.mark("resume");
+  // "Önceki setler"den açılan set: yalnız listede olan (bu öğrencinin, bu adımın) kimlik; sunucu ayrıca sınar.
+  const reviewAttemptId = incele === "1" && typeof set === "string" && previousSets.some((row) => row.id === set) ? set : null;
   const initialResume =
     openAttempt && resumeBody && resumeBody.ok === true && (resumeBody.resumed === true || resumeBody.grading === true)
       ? resumeBody
@@ -481,6 +472,7 @@ export default async function ExamNodePage({
         // Bitmiş ders düz adresle açılınca kayıtlı hâli (30 Ekim 2026, `opensSavedLesson`); yeni yazım "Farklı anlat"la.
         reviewSaved={lessonReviewSaved}
         autoOpenLesson={autoOpenLesson}
+        autoStart={ac === "1"}
         initialLessonPreview={initialLessonPreview}
         rewriteHref={node.kind === "lesson" ? examPrepLessonRewriteHref(prepId, nodeId) : null}
         rewriteLesson={node.kind === "lesson" && farkli === "1"}
@@ -498,7 +490,10 @@ export default async function ExamNodePage({
         activityMinutes={sessionMeta?.activityMinutes ?? null}
         nodeDone={node.status === "done"}
         regenerate={yeni === "1" && node.status === "done"}
-        regenerateHref={CARD_DECK_KINDS.has(node.kind as string) ? examPrepRegenerateHref(prepId, nodeId) : null}
+        // "Yeni Sorularla Üret · X Kredi" (3 Aralık 2026, kural D): her yeni set üretilebilen türde; ders "Farklı Anlat".
+        regenerateHref={REGENERATE_KINDS.has(node.kind as string) && node.kind !== "lesson" ? examPrepRegenerateHref(prepId, nodeId) : null}
+        previousSets={previousSets}
+        reviewAttemptId={reviewAttemptId}
         restudyNextHref={restudyNextHref}
       />
     </>

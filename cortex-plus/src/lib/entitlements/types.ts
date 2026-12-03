@@ -39,7 +39,9 @@ export type GateReason =
   | "free_topic_limit"
   | "free_prep_limit"
   | "free_included_limit"
-  | "free_photo_abuse_limit";
+  | "free_photo_abuse_limit"
+  // Merkezi Kredi (3 Aralık 2026): kredi işi karşılamıyor (402 `INSUFFICIENT_CREDITS`); paket kilidi yok.
+  | "insufficient_credits";
 
 export type GatePeriod = "day" | "week" | "month" | "lifetime";
 
@@ -48,7 +50,14 @@ export type Gate = {
   reason: GateReason;
   period?: GatePeriod;
   limit?: number;
+  /** Kredi kapısında: bu iş kalan krediyle kaç kez daha yapılabilir (kredi sayısı değil). */
   remaining?: number;
+  /** Kredi kapısında: kullanılabilir kredi (Paket Kredisi + Ek Kredi). "N Kredi kaldı" bundan yazılır. */
+  credits?: number;
+  /** Paket Kredisinin kullanılan yüzdesi (yalnız paketli hesapta). */
+  usedPercent?: number;
+  /** Kredi yetmeyen işte: işin kredisi (Yetersiz Kredi penceresi "gereken / mevcut / eksik" yazar). */
+  required?: number;
   /** ISO. */
   resetAt?: string;
   requiredPlan?: "plus" | "week" | "sigma";

@@ -107,12 +107,13 @@ describe("video senaryosu", () => {
 });
 
 describe("video: kapı, kredi, yol", () => {
-  it("yalnız Plus (kurucu muafiyeti dahil); kredi 280; tek işte resim + ses + kayıt", () => {
+  // Merkezi Kredi (3 Aralık 2026): Plus kilidi yok; Video ders 20 Kredi (config.ts), kredisi yeten herkese.
+  it("paket kilidi yok; kredi config.ts'ten; tek işte resim + ses + kayıt", () => {
     const route = read("src/app/api/learning/exam-prep/video/route.ts");
-    expect(route).toContain('if (!requireFeature(entitlements, "video") && !(await billingExempt(service, userId))) {');
-    expect(route).toContain('return errorResponse(402, "premium_required");');
-    expect(read("src/lib/billing/entitlements.ts")).toContain("video: input.photoPlus,");
-    expect(CREDIT_PRICE_TABLE.VIDEO_GENERATE.credits).toBe(280);
+    expect(route).not.toContain('requireFeature(entitlements, "video")');
+    expect(route).not.toContain('errorResponse(402, "premium_required")');
+    expect(read("src/lib/billing/entitlements.ts")).toContain("video: input.studios,");
+    expect(CREDIT_PRICE_TABLE.VIDEO_GENERATE.credits).toBe(20);
     expect(read("supabase/migrations/20261017150000_prep_videos.sql")).toContain("('VIDEO_GENERATE', 280,");
     const run = read("src/lib/learning/video-run.ts");
     expect(run).toContain('input.sharedUsageCode ?? "VIDEO_GENERATE"');
@@ -153,9 +154,12 @@ describe("video: kapı, kredi, yol", () => {
 });
 
 describe("video ekranları", () => {
-  it("Plus değilse kurulum kapıyı gösterir; Plus'ta stil ve konu seçimi", () => {
+  it("kapı kilit dili taşımaz (Merkezi Kredi); açık kurulumda stil ve konu seçimi", () => {
+    // Sayfa bugün `entitled` sabit (herkese açık); kapalı dal yalnız eski çağıran için, kredi diliyle.
     const { unmount } = render(<VideoLessonSetup prepId="p1" entitled={false} topics={[]} initialTopicId={null} previous={[]} />);
-    expect(screen.getByText("Video ders Plus'ta")).toBeTruthy();
+    expect(screen.getByText("Video için kredi gerekli")).toBeTruthy();
+    expect(screen.queryByText(/Plus'ta|Plus'a geç/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Kredi & Kullanım" }).getAttribute("href")).toBe("/krediler");
     unmount();
     render(<VideoLessonSetup prepId="p1" entitled topics={[{ id: "t1", label: "Krup" }]} initialTopicId={null} previous={[]} />);
     expect(screen.getByText("1 dakikalık video dersi izle")).toBeTruthy();

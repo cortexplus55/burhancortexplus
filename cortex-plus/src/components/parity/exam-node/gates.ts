@@ -30,17 +30,19 @@ export function firstTopicGate(summary: FirstTopicSummary | null | undefined): N
   if ((summary?.lessonsDone ?? 0) > 0) wins.push(`🧠 ${summary!.lessonsDone} ders bitirdin`);
   if ((summary?.total ?? 0) > 0) wins.push(`✅ ${summary!.done ?? 0}/${summary!.total} adım tamamlandı`);
   if (summary?.bestScore != null) wins.push(`📈 En iyi sonucun %${summary.bestScore}`);
+  // Merkezi Kredi (3 Aralık 2026): konu kilidi yok; sunucu `free_topic_limit` üretmez. Eski sekmeden gelen kod da
+  // kredi dilinde karşılanır (paket kilidi ve "Plus'a geç" yok).
   if (summary?.completed) {
     return {
       headline: "🚀 1. Konuyu Başarıyla Tamamladın!",
-      message: `«${title}» bitti. Kalan Konuları Açmak İçin Plus'a Geç — 20 soruluk sınav provası da Plus'ta açılır.`,
+      message: `«${title}» bitti. Sıradaki konular ve sınav provası krediyle açılır; paket ya da süresiz Ek Kredi alarak devam edebilirsin.`,
       beyondFreeDaily: true,
       wins,
     };
   }
   return {
-    headline: "🔒 Kalan konular Plus'ta",
-    message: `Ücretsiz planda ilk konun tam açık: önce «${title}» konusunu bitir ya da kalan konuları ve 20 soruluk sınav provasını açmak için Plus'a geç.`,
+    headline: "Sıradaki adım için kredin yetmiyor",
+    message: `«${title}» konusunda kaldığın yer hazır. Devam etmek için paket ya da süresiz Ek Kredi alabilirsin.`,
     beyondFreeDaily: true,
     wins,
   };

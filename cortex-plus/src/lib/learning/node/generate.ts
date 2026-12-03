@@ -7,7 +7,6 @@ import { CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
 import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { focusedQuestionAllowed, foldedStems, questionsStayOnTopics, rewordPracticeQuestion } from "@/lib/learning/focused-practice";
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
-import type { FreeMeter } from "@/lib/billing/free-meters";
 import { sessionSignalsPrompt, type Familiarity, type Mood } from "@/lib/learning/session-signals";
 import { QA_TEACHER_PROMPT } from "@/lib/learning/tutor-style";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
@@ -67,18 +66,10 @@ export type NodePayloadInput = {
   teachingV2: boolean;
   sessionMeta: SessionTeachingMeta | null;
   requireSourceSupport?: boolean;
-  /** İsteğin başladığı an: önceden yazımı bekleyen soğuk test turlarını rota tavanına göre keser. */
+  /** İsteğin başladığı an: soğuk test turlarını rota tavanına göre keser. */
   requestStartedAt?: number;
   /** Stage 8: stable key so double-click / retry does not double-charge. */
   idempotencyKey?: string;
-  /** false: önceden yazılan ders; kredi öğrenci açınca düşer. */
-  charge?: boolean;
-  /** Ücretsiz hesabın sayacı (24 Ekim 2026); abonede null. */
-  freeMeter?: FreeMeter | null;
-  /** Isınma yazımı (19 Ekim 2026): öğrenci kartlarda bekliyor sayılır, hızlı işlem. */
-  warm?: boolean;
-  /** Yeni hazırlığın ilk dersinin önceden yazımı: Plus'ta hızlı işlem (30 Ekim 2026). */
-  firstLesson?: boolean;
   /** Parça parça açılış: denetlenen her kavram, ders kaydı biçiminde öğrencinin kaydına yazılır. */
   onLessonPublish?: (payload: Record<string, unknown>) => Promise<void> | void;
   learningPreferences?: unknown;
@@ -90,8 +81,6 @@ export type NodePayloadInput = {
   lessonContent?: LessonV2 | null;
   /** Konu testi: konunun kaydedilmiş ders(ler)inin soruları ve terimleri (20 Ekim 2026). */
   lessonQuiz?: LessonQuizContext | null;
-  /** Ders konuya kaydedilince (sıradaki konu testi derse göre yenilenir). */
-  onLessonSaved?: (topicId: string) => void;
   /** Podcast'in dinleme kontrolü yayımdan sonra (30 Ekim 2026): rota kaydı yazınca arkada koşar. */
   onPodcastCheckLater?: (task: () => Promise<QuizQuestion[]>) => void;
   /** Sözlü 1. soru önce (t260u): kalan sorular yanıttan sonra arkada yazılır; rota kaydı yazınca koşar. */
@@ -139,6 +128,13 @@ export type NodePayloadInput = {
   nodeTitle?: string | null;
   /** Son kontrol: hazır sorular ve sorusu olmayan konular (konu başına üretim). */
   finalFill?: { seed: QuizQuestion[]; topics: string[]; perTopic: number; previousStems?: string[] } | null;
+  /**
+   * "Yeni Sorularla Üret" (3 Aralık 2026, kural D): bitmiş adımın yeni seti. Podcast önbelleği ve havuz bölümü
+   * okunmaz (yeni bölüm yazılır); eski kayıtlar silinmez.
+   */
+  regenerate?: boolean;
+  /** Konunun bütün eski setlerinin kökleri ve kavramları (`loadNodeRegenerationItems`); motorlar istemine koyar. */
+  previousQuestions?: string[];
 };
 
 export async function generateNodePayload(input: NodePayloadInput) {
@@ -199,24 +195,24 @@ export async function generateNodePayload(input: NodePayloadInput) {
       requireSourceSupport: input.requireSourceSupport,
       sourcePages: input.sessionMeta?.sourcePages,
       idempotencyKey: input.idempotencyKey,
-      freeMeter: input.freeMeter,
       count: Math.max(4, quizCount),
       topicLabel: input.topicLabel,
       prepTitle: input.prepTitle,
-      charge: input.charge,
-      urgent: input.charge !== false,
+      urgent: true,
       ...(input.sourceCorrection ? { sourceCorrection: input.sourceCorrection } : {}),
+      ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
       userPrompt: input.teachingV2
         ? `${QA_TEACHER_PROMPT} ${ctx} ${quizCount} alıştırma sorusu. Tek kavramdan başla; her explanation ilk cümlede doğru cevabı söylesin. ${SINGLE_CHOICE_PROMPT_LINE}`
         : `${ctx} ${quizCount} çoktan seçmeli alıştırma sorusu. Şıklar A/B/C/D gibi net olsun. ${SINGLE_CHOICE_PROMPT_LINE}`,
     });
-    if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error);
+    if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, [], outcome.credit ?? {});
     return { type: "quiz", questions: outcome.questions, teachingStandard: activity };
   }
 
   if (input.kind === "podcast") {
     const length = input.podcastLength ?? DEFAULT_PODCAST_LENGTH;
-    if (input.prepId) {
+    // "Yeniden Üret" (kural D): öğrenci yeni bölüm istedi; önbellekteki ve havuzdaki bölüm yeniden açılmaz.
+    if (input.prepId && !input.regenerate) {
       const cached = await readPodcastCache(input.service, input.prepId, input.topicLabel, length);
       if (cached) {
         return {
@@ -235,7 +231,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
     // Hazır ünite: yoldaki podcast düğümü paylaşımlı ünite bölümünü (shared_unit_media
     // `podcast:<süre>`) okur; model çağrısı ve kredi yok. Ses, isSharedPodcastScript ile 0 kredi sentezlenir.
     // Önce: yalnız Podcast sayfası okuyordu, sayfa da hazır yol düğümüne yönlendirdiği için havuz hiç kullanılmıyordu.
-    if (input.prepId) {
+    if (input.prepId && !input.regenerate) {
       const unit = await sharedMediaUnit(input.service, input.prepId, input.topicLabel).catch(() => null);
       const shared = unit
         ? await readSharedMedia<{ episode?: { title?: string; chapters?: unknown[] }; check?: QuizQuestion[] }>(input.service, unit, `podcast:${length}`).catch(() => null)
@@ -259,7 +255,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
     if (!pagesReady) throw noPages();
     const { episode, check, deferred } = await teacherPodcastEpisode(input, core, length);
     // Kontrol arkada yazılıyorsa önbelleğe o yazar (`fillPodcastCheckLater`): kontrolsüz bölüm önbelleğe girmez.
-    if (input.prepId && input.userId && input.charge !== false && !deferred) {
+    if (input.prepId && input.userId && !deferred) {
       await writePodcastCache(input.service, {
         prepId: input.prepId,
         userId: input.userId,
@@ -310,12 +306,12 @@ export async function generateNodePayload(input: NodePayloadInput) {
       topics: fill.topics,
       perTopic: fill.perTopic,
       idempotencyKey: input.idempotencyKey ?? `final:${input.prepId}:${Date.now()}`,
-      freeMeter: input.freeMeter,
       actionCode: actionForKind(input.kind),
-      charge: input.charge,
       documentBacked: !input.lessonTopicOnly,
       previousStems: [...(fill.previousStems ?? []), ...fill.seed.map((question) => question.text)].filter(Boolean),
     });
+    // Yetersiz kredi (merkezi kredi): set kurulmaz, öğrenci 402 ile "Yetersiz Kredi" penceresini görür.
+    if (!filled.ok && filled.status === 402) throw new NodeGenerationError(402, filled.error, [], filled.credit ?? {});
     const produced = filled.ok ? filled.questions : [];
     const questions = [...fill.seed, ...produced];
     if (questions.length) {
@@ -345,7 +341,6 @@ export async function generateNodePayload(input: NodePayloadInput) {
     requireSourceSupport: input.requireSourceSupport,
     sourcePages: input.sessionMeta?.sourcePages,
     idempotencyKey: input.idempotencyKey,
-    freeMeter: input.freeMeter,
     count: input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount),
     topicLabel: input.topicLabel,
     prepTitle: input.prepTitle,
@@ -362,9 +357,10 @@ export async function generateNodePayload(input: NodePayloadInput) {
         ? `Yalnızca şu zayıf konular: ${input.practiceTopics.join(", ")}. Listede olmayan konu yazma.`
         : ""
     }`,
-    urgent: input.charge !== false,
+    urgent: true,
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
   });
-  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error);
+  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, [], outcome.credit ?? {});
   const promised = input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount);
   let questions = outcome.questions;
   if ((input.kind === "gaps" || input.kind === "focused") && input.practiceTopics?.length) {

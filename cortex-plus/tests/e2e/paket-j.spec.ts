@@ -73,12 +73,15 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     await expect(page.locator(".cp-verify-bar-action")).toBeVisible();
   });
 
-  test("ücretsiz duvar: 1. konu bitince kutlamalı yükseltme ekranı", async ({ page }) => {
+  // Merkezi Kredi (3 Aralık 2026): bileşen kapıları tek pencereyi ("Yetersiz Kredi") açar; paket kilidi dili yok.
+  test("ücretsiz duvar: kapı tek pencereyi açar, Ek Kredi ve paketler; Plus'a yükselt yok", async ({ page }) => {
     await page.goto("/e2e/paket-j");
     await page.getByRole("button", { name: "2. konuyu aç" }).click();
-    await expect(page.getByText("🚀 1. Konuyu Başarıyla Tamamladın!")).toBeVisible();
-    await expect(page.getByRole("list", { name: "Kazanımların" })).toContainText("2 ders bitirdin");
-    await expect(page.getByRole("link", { name: "Plus'a yükselt" })).toBeVisible();
+    const wall = page.getByRole("dialog", { name: "Yetersiz Kredi" });
+    await expect(wall).toBeVisible();
+    await expect(wall.getByRole("link", { name: /200 Ek Kredi Al/ })).toBeVisible();
+    await expect(wall.getByRole("link", { name: "Paketleri İncele" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Plus'a yükselt" })).toHaveCount(0);
   });
 
   test("ödeme dönüşü: bekliyor → onay gelince paket hazır", async ({ page }) => {
@@ -164,7 +167,7 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     await expect(sheet).toContainText("Sık karıştırdığın ifade");
   });
 
-  test("beklemesiz kilit: rozetli adım kartı anında açar, üretim isteği yok; başlık 1. konunun durumuna göre", async ({ page }) => {
+  test("beklemesiz kilit: rozetli adım kartı tek pencereyi anında açar, üretim isteği yok", async ({ page }) => {
     const nodeRequests: string[] = [];
     page.on("request", (request) => {
       if (request.url().includes("/api/learning/exam-prep/node")) nodeRequests.push(request.url());
@@ -173,13 +176,14 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     const done = page.getByRole("region", { name: "Kilit bitti" });
     await expect(done.getByTestId("path-plan-lock")).toBeVisible();
     await done.getByRole("button", { name: /Kilitli adım \(1\. konu bitti\)/ }).click();
-    await expect(page.getByText("🚀 1. Konuyu Başarıyla Tamamladın!")).toBeVisible();
-    await expect(page.getByText(/Kalan Konuları Açmak İçin Plus'a Geç/)).toBeVisible();
-    await expect(page.getByRole("list", { name: "Kazanımların" })).toContainText("En iyi sonucun %75");
-    await expect(page.getByRole("link", { name: "Plus'a yükselt" })).toBeVisible();
+    // Merkezi Kredi (3 Aralık 2026): kilit tek pencereyi açar; "Plus'a geç" dili yok.
+    const wall = page.getByRole("dialog", { name: "Yetersiz Kredi" });
+    await expect(wall).toBeVisible();
+    await expect(page.getByText(/Plus'a Geç|Plus'ta/)).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await expect(wall).toHaveCount(0);
     await page.getByRole("region", { name: "Kilit sürüyor" }).getByRole("button", { name: /1\. konu sürüyor/ }).click();
-    await expect(page.getByText("🔒 Kalan konular Plus'ta")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Yetersiz Kredi" })).toBeVisible();
     expect(nodeRequests).toEqual([]);
   });
 

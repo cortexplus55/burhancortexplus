@@ -140,3 +140,41 @@
 .cp-written-review .cp-quiz-action-bar {
   margin-top: var(--cx-space-16, 16px);
 }
+
+/*
+  Merkezi Kredi kural D (3 Aralık 2026): kayıtlı içerik yeniden açılınca "Açıldı · 0 Kredi" rozeti; sonuç ekranında
+  "Önceki setler" (her biri 0 Kredi) ve yeni set düğmesi "Diğer seçenekler" listesinde.
+*/
+.cp-reopened-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin: 0 0 var(--cx-space-8, 8px);
+  padding: 4px var(--cx-space-12, 12px);
+  border-radius: var(--cx-radius-max, 999px);
+  background: var(--cx-success-weak);
+  color: var(--cx-success);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.cp-result-sets {
+  margin-top: var(--cx-space-8, 8px);
+  padding-top: var(--cx-space-8, 8px);
+  border-top: 1px solid var(--cx-border);
+}
+
+.cp-result-sets-title {
+  margin: 0;
+  padding: 0 var(--cx-space-14, 14px);
+  color: var(--cx-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.cp-result-sets-note {
+  margin: 2px 0 var(--cx-space-8, 8px);
+  padding: 0 var(--cx-space-14, 14px);
+  color: var(--cx-text-secondary);
+  font-size: 0.8125rem;
+}

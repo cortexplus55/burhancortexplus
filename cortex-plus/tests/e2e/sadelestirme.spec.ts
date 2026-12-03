@@ -117,7 +117,9 @@ for (const device of VIEWPORTS) {
       await expect(toolbar.getByRole("button", { name: "Araçlar" })).toBeVisible();
       const brand = page.locator(".cp-prep-layout .cp-exam-continue--primary:visible");
       await expect(brand).toHaveCount(1);
-      await expect(brand).toHaveText("Devam et");
+      // Merkezi Kredi (3 Aralık 2026): etkin adım "Aç ({X} Kredi)" (yanında "Atla (0 Kredi)"); açılmışsa "Devam et".
+      await expect(brand).toHaveText(/^(Aç \(\d+ Kredi\)|Devam et.*)$/);
+      await expect(page.locator(".cp-prep-layout [data-testid=path-skip-step]:visible")).toHaveCount(1);
       const card = page.locator(".cp-path-next").first();
       // Her genişlikte akışta, yolun başında (29 Kasım 2026: telefonda da): hiçbir bölüm başlığıyla kesişmez ve
       // telefonda alt sekme çubuğunun üstünde ikinci bir sabit katman yok.

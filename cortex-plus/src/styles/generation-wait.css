@@ -1,0 +1,223 @@
+/*
+ * Talep anında üretimin ortak bekleme kartı (3 Aralık 2026): Çalışma Stüdyosu ve yol adımı aynı kartı çizer. Sakin,
+ * akışa uyumlu; renkler belirteçlerden (stüdyoda `--ls-*` vurgusu, yolda `--cx-*`), iki temada okunur. Hareket
+ * azaltmada dönmez.
+ */
+.gw-card {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  width: min(36rem, 100%);
+  margin-inline: auto;
+  padding: 1.5rem 1rem 2rem;
+  text-align: center;
+  color: var(--ls-text, var(--cx-text-primary));
+}
+
+.gw-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-text-secondary);
+}
+
+.gw-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gw-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.gw-estimate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.gw-lead,
+.gw-note,
+.gw-refund {
+  margin: 0;
+  max-width: 30rem;
+  color: var(--cx-text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.gw-refund {
+  color: var(--ls-text, var(--cx-text-primary));
+  font-weight: 600;
+}
+
+.gw-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: min(22rem, 100%);
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.gw-stage {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--cx-text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.gw-stage.is-active {
+  color: var(--ls-text, var(--cx-text-primary));
+  font-weight: 600;
+}
+
+.gw-stage.is-done {
+  color: var(--ls-text, var(--cx-text-primary));
+}
+
+.gw-dot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--cx-bg-2);
+  color: var(--ls-accent, var(--cx-text-brand, #8b96ff));
+}
+
+.gw-stage.is-done .gw-dot {
+  background: var(--ls-accent, var(--cx-brand, #4353f3));
+  color: var(--cx-text-inverted, #090a0f);
+}
+
+.gw-stage.is-active .gw-dot svg {
+  animation: gw-spin 0.9s linear infinite;
+}
+
+.gw-meter {
+  width: min(22rem, 100%);
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--cx-bg-2);
+}
+
+.gw-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ls-accent, var(--cx-brand, #4353f3));
+  transition: width 0.4s ease;
+}
+
+.gw-slow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: min(28rem, 100%);
+  padding: 0.9rem 1rem;
+  border-radius: 1rem;
+  background: var(--cx-warning-weak, var(--cx-bg-2));
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.gw-slow p {
+  margin: 0;
+}
+
+.gw-slow-title {
+  font-weight: 600;
+}
+
+.gw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.gw-primary,
+.gw-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding-inline: 1.1rem;
+  border-radius: 999px;
+  font: 600 0.9375rem / 1 var(--cx-font-sans, inherit);
+  cursor: pointer;
+}
+
+.gw-primary {
+  border: 0;
+  background: var(--ls-accent, var(--cx-brand, #4353f3));
+  color: #fff;
+}
+
+.gw-secondary {
+  border: 1px solid var(--cx-border-2, rgba(255, 255, 255, 0.16));
+  background: transparent;
+  color: var(--ls-text, var(--cx-text-primary));
+}
+
+.gw-primary:focus-visible,
+.gw-secondary:focus-visible,
+.gw-close:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+.gw-warmup {
+  width: min(34rem, 100%);
+  margin-top: 0.5rem;
+  text-align: left;
+}
+
+.gw-card--failed {
+  justify-content: center;
+}
+
+@keyframes gw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gw-stage.is-active .gw-dot svg {
+    animation: none;
+  }
+}

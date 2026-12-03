@@ -17,7 +17,7 @@ import {
   subtopicPlanBlock,
   uncoveredSubtopics,
 } from "@/lib/learning/lesson-subtopics";
-import { lessonDepthForSubtopics, parseSubtopicList, subtopicListFingerprint } from "@/lib/learning/subtopic-list";
+import { lessonDepthForSubtopics, parseSubtopicList } from "@/lib/learning/subtopic-list";
 import { lessonScreenCap } from "@/lib/learning/lesson-key-facts";
 import { narrowPagesToTopic } from "@/lib/learning/topic-section";
 import { parseSessionMeta } from "@/lib/learning/teaching-standards";
@@ -430,17 +430,5 @@ describe("alt konu okuması: tek sorgu, hiçbir durumda fırlatmaz", () => {
         input,
       ),
     ).toBeNull();
-  });
-});
-
-describe("önceden yazılan ders: alt konu kümesi seçim anahtarında", () => {
-  it("eski düğümde anahtar 'lesson'; bölünmüş ünitede küme izini taşır", async () => {
-    const { prefetchVariant } = await import("@/lib/learning/lesson-prefetch");
-    expect(prefetchVariant("lesson", { topicLabel: "topic-alpha" })).toBe("lesson");
-    expect(prefetchVariant("lesson", { topicLabel: "topic-alpha", lessonSubtopics: [] })).toBe("lesson");
-    const first = prefetchVariant("lesson", { topicLabel: "topic-alpha", lessonSubtopics: ["subtopic-1", "subtopic-2"] });
-    expect(first).toBe(`lesson:s${subtopicListFingerprint(["subtopic-1", "subtopic-2"])}`);
-    expect(prefetchVariant("lesson", { topicLabel: "topic-alpha", lessonSubtopics: [" Subtopic-1", "subtopic-2 "] })).toBe(first);
-    expect(prefetchVariant("lesson", { topicLabel: "topic-alpha", lessonSubtopics: ["subtopic-3"] })).not.toBe(first);
   });
 });

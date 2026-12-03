@@ -1,10 +1,8 @@
 import { escapeHtml, personName } from "@/lib/email/escape";
 import { ctaButton, emailShell, footerHtml, footerText, paragraphsHtml, type RenderedMail } from "@/lib/email/templates";
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
-import { FREE_FIRST_LESSON_SENTENCE, FREE_PAGE_TOTAL, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
-import { PLAN_WORK_BY_ID, workCount, type PlanWorkId } from "@/lib/billing/plan-value";
-import { allowanceWorkLine, sigmaBenefitLines } from "@/lib/billing/tier-presentation";
-import { PLAN_ALLOWANCES, allowanceInWork } from "@/lib/credits/price-table";
+import { DOCUMENT_CREDIT_SENTENCE, NO_FEATURE_LOCK_SENTENCE, REOPEN_AND_REFUND_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { PLAN_ALLOWANCES } from "@/lib/credits/price-table";
+import { CREDIT_COSTS, FEATURE_LABELS, creditLabel } from "@/lib/credits/config";
 
 /*
   Yaşam döngüsü e-postaları (8 Kasım 2026, ürün sahibi: "siteye yeni kaydolana bizim ismimizle bir mail, premium alana
@@ -51,21 +49,6 @@ function hero(input: { accent: string; kicker: string; title: string; lead: stri
 
 function sectionTitle(text: string): string {
   return `<h2 style="margin:22px 0 10px;font:700 16px/1.3 ${FONT};color:${INK};">${escapeHtml(text)}</h2>`;
-}
-
-/** Sayı kutuları: iki sütun; her hücre büyük sayı + küçük etiket. */
-function numberGrid(items: { value: string; label: string }[]): string {
-  const rows: string[] = [];
-  for (let index = 0; index < items.length; index += 2) {
-    const cell = (item?: { value: string; label: string }) =>
-      item
-        ? `<td width="50%" style="padding:5px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#f5f6ff;border-radius:12px;padding:12px 14px;">` +
-          `<div style="font:800 22px/1.1 ${FONT};color:${BRAND};">${escapeHtml(item.value)}</div>` +
-          `<div style="font:13px/1.4 ${FONT};color:${INK};margin-top:3px;">${escapeHtml(item.label)}</div></td></tr></table></td>`
-        : `<td width="50%"></td>`;
-    rows.push(`<tr>${cell(items[index])}${cell(items[index + 1])}</tr>`);
-  }
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 -5px;">${rows.join("")}</table>`;
 }
 
 function steps(items: { title: string; line: string; href?: string }[]): string {
@@ -156,14 +139,14 @@ export function renderWelcomeMail(input: WelcomeMailInput): RenderedMail {
       href: input.solveUrl,
     },
   ];
-  // 11 Kasım 2026 (ürün sahibinin kararı): ilk dersin döngüsü süreye takılmaz; aynı akşam haftalık ders hakkı
-  // kalktı (ücretsiz hesap = tek ders). Cümleler tek kaynaktan (`free-tier-copy.ts`, `free-meters.ts`).
+  // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): sayaçlar ve "ilk ders" kalktı; hoş geldin hediyesi, kilit yok ve
+  // işlerin kredisi. Cümleler tek kaynaktan (`free-tier-copy.ts`), sayılar `config.ts`'ten.
   const freeLines = [
-    FREE_FIRST_LESSON_SENTENCE.replace(/\.$/, ""),
-    `Günde ${FREE_CHAT_PER_DAY} öğretmen mesajı ve ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm`,
-    `Tek sınav hazırlığı; belgelerin ${fmt(FREE_PAGE_TOTAL)} sayfasına kadar işlenir`,
+    WELCOME_GIFT_SENTENCE.replace(/\.$/, ""),
+    `Ders + Canlı Defter ${creditLabel(CREDIT_COSTS.lesson)}, öğretmene her mesaj ${creditLabel(CREDIT_COSTS.chat_message)}, soru çözümü soru başına ${creditLabel(CREDIT_COSTS.question_solve)}`,
+    DOCUMENT_CREDIT_SENTENCE.replace(/\.$/, ""),
   ];
-  const moreLine = `${PLUS_ONLY_SENTENCE} İlk dersten sonraki konular, yeni anlatımlar ve Çalışma Stüdyosu'ndaki test, kart ve doğru/yanlış üretimi de Plus'ta açılır; hazır olduğunda Abonelik sayfasından bakabilirsin. Acelesi yok, önce ilk dersini dene.`;
+  const moreLine = `${NO_FEATURE_LOCK_SENTENCE} ${REOPEN_AND_REFUND_SENTENCE} Paketlere hazır olduğunda Abonelik sayfasından bakabilirsin; acelesi yok, önce ilk dersini dene.`;
   const verifyLine =
     input.via === "email" && input.needsVerification
       ? noteBox(
@@ -192,7 +175,7 @@ export function renderWelcomeMail(input: WelcomeMailInput): RenderedMail {
       sectionTitle("İlk 10 dakikan") +
       steps(stepItems) +
       ctaButton(input.next ? "Kaldığın yerden devam et" : "İlk adımı at", input.next?.url ?? input.ctaUrl) +
-      sectionTitle("Ücretsiz hesabında neler var") +
+      sectionTitle("Kredinle neler açılır") +
       bullets(freeLines) +
       paragraphsHtml(moreLine) +
       nextLine +
@@ -213,7 +196,7 @@ export function renderWelcomeMail(input: WelcomeMailInput): RenderedMail {
     "İlk 10 dakikan:",
     ...stepItems.map((item, index) => `${index + 1}. ${item.title}: ${item.line}${item.href ? ` ${item.href}` : ""}`),
     "",
-    "Ücretsiz hesabında neler var:",
+    "Kredinle neler açılır:",
     ...freeLines.map((line) => `- ${line}`),
     moreLine,
     "",
@@ -271,13 +254,18 @@ export function allowanceForPurchase(input: Pick<PurchaseMailInput, "kind" | "tr
   }
 }
 
-const GRID_IDS: PlanWorkId[] = ["lesson", "podcast", "oral", "written", "video", "photo"];
-
-function workGrid(allowance: number) {
-  return GRID_IDS.map((id) => ({ value: fmt(workCount(allowance, PLAN_WORK_BY_ID[id])), label: PLAN_WORK_BY_ID[id].noun }));
+/**
+ * Merkezi Kredi (3 Aralık 2026): kredi satırı, adet vaadi yok ("600 Paket Kredisi", "200 Ek Kredi"). Tarife örnekleri
+ * tek kaynaktan (`config.ts`).
+ */
+export function purchaseCreditLine(kind: PurchaseKind, credits: number): string {
+  const amount = fmt(Math.max(0, Math.trunc(credits)));
+  if (kind === "addon") return `${amount} Ek Kredi hesabında; süresizdir.`;
+  if (kind === "trial") return `Deneme süresince ${amount} Paket Kredisi hesabında; süre dolunca sıfırlanır.`;
+  return `${amount} Paket Kredisi hesabında; dönem sonunda sıfırlanır. Ek Kredi süresizdir.`;
 }
 
-const GRID_NOTE = "Her sayı, hakkın tamamı o işe verilirse ulaşılan miktardır; işler aynı haktan düşer, yani hepsini birden yapamazsın.";
+const TARIFF_NOTE = `Örnek tarife: ${FEATURE_LABELS.lesson} ${creditLabel(CREDIT_COSTS.lesson)}, ${FEATURE_LABELS.quiz} ${creditLabel(CREDIT_COSTS.quiz)}, sohbet mesajı ${creditLabel(CREDIT_COSTS.chat_message)}. Açılmış içerikleri yeniden açmak 0 Kredi.`;
 
 type Variant = {
   subject: (name: string) => string;
@@ -286,22 +274,22 @@ type Variant = {
   title: (name: string) => string;
   lead: string;
   body: string;
-  gridTitle?: string;
   lines?: () => string[];
   cta: string;
 };
 
-function variantFor(input: PurchaseMailInput, end: string | null): Variant {
+function variantFor(input: PurchaseMailInput, end: string | null, credits: number): Variant {
+  const amount = fmt(Math.max(0, Math.trunc(credits)));
   switch (input.kind) {
     case "plus_weekly":
       return {
-        subject: (name) => (name ? `${name}, Sınav Haftan başladı: 7 gün boyunca Plus açık` : "Sınav Haftan başladı: 7 gün boyunca Plus açık"),
+        subject: (name) =>
+          name ? `${name}, Sınav Haftan başladı: ${amount} Paket Kredisi hesabında` : `Sınav Haftan başladı: ${amount} Paket Kredisi hesabında`,
         accent: "#0f766e",
         kicker: "Sınav Haftası",
         title: (name) => (name ? `Sınav Haftan başladı, ${name}` : "Sınav Haftan başladı"),
-        lead: end ? `${end} gününe kadar Plus'ın her özelliği açık.` : "7 gün boyunca Plus'ın her özelliği açık.",
-        body: "Sınava kısa süre kala bu yoğunluğu seni tek başına bırakmamak için hazırladık. Bu hak haftalıktır; boş bırakmadan kullanman için sana yedi günlük bir yol önerelim:",
-        gridTitle: "Bu haftaki hakkın",
+        lead: end ? `${amount} Paket Kredisi ${end} gününe kadar geçerli.` : `${amount} Paket Kredisi 7 gün geçerli.`,
+        body: "Sınava kısa süre kala bu yoğunluğu seni tek başına bırakmamak için hazırladık. Bu kredi 7 gün geçerli; boş bırakmadan kullanman için sana yedi günlük bir yol önerelim:",
         lines: () => [
           "İlk gün: hazırlığında en zayıf konuyu bul ve onun dersini aç.",
           "Orta günler: günde bir ders ve testi; akşam bir podcast dinle.",
@@ -312,24 +300,23 @@ function variantFor(input: PurchaseMailInput, end: string | null): Variant {
       };
     case "sigma":
       return {
-        subject: (name) => (name ? `${name}, Sigma'ya hoş geldin: en yüksek limit hesabında` : "Sigma'ya hoş geldin: en yüksek limit hesabında"),
+        subject: (name) =>
+          name ? `${name}, Sigma'ya hoş geldin: ${amount} Paket Kredisi hesabında` : `Sigma'ya hoş geldin: ${amount} Paket Kredisi hesabında`,
         accent: "#6d28d9",
         kicker: "Sigma",
         title: (name) => (name ? `Sigma'ya hoş geldin, ${name}` : "Sigma'ya hoş geldin"),
-        lead: "Ciddi çalışma için en geniş hak artık hesabında.",
-        body: "Bu pakette Plus'taki her şey var, üstüne çok daha geniş bir aylık hak ve daha yüksek belge limiti. Sınav dönemini tek başına bırakmak istemeyenler için.",
-        gridTitle: "Bu ayki hakkın",
-        lines: () => sigmaBenefitLines(),
+        lead: "En geniş paket artık hesabında.",
+        body: `Ciddi ve yoğun çalışma için ${amount} Paket Kredisi hesabına tanımlandı. Her özellik krediyle açılır; paket bazlı kilit yok.`,
         cta: "Çalışmaya başla",
       };
     case "addon":
       return {
-        subject: () => "Ek paketin hesabına eklendi",
+        subject: () => `${amount} Ek Kredi hesabına eklendi`,
         accent: BRAND,
-        kicker: "Ek paket",
-        title: () => "Ek paketin hazır",
-        lead: "Hakkın hemen kullanıma açık.",
-        body: "Paketin hesabına eklendi. Kaldığın yerden devam edebilirsin.",
+        kicker: "Ek Kredi",
+        title: () => "Ek Kredin hazır",
+        lead: "Ek Kredin hemen kullanıma açık; süresizdir.",
+        body: `${amount} Ek Kredi hesabına eklendi. Paket Kredin varsa önce o harcanır, Ek Kredi sonra. Kaldığın yerden devam edebilirsin.`,
         cta: "Kaldığın yerden devam et",
       };
     case "trial":
@@ -338,22 +325,20 @@ function variantFor(input: PurchaseMailInput, end: string | null): Variant {
         accent: "#b45309",
         kicker: "Plus denemesi",
         title: (name) => (name ? `Plus denemen açıldı, ${name}` : "Plus denemen açıldı"),
-        lead: end ? `${end} gününe kadar Plus'ın her özelliği açık.` : "Deneme süresince Plus'ın her özelliği açık.",
-        body: "Kod hesabına tanımlandı; kart bilgisi istenmedi ve ücret alınmaz. Süre bitince hesabın ücretsiz plana döner, hiçbir şey kesilmez. Deneme boyunca podcast, sözlü ve yazılı deneme, video ders dahil her şeyi dene.",
-        gridTitle: "Deneme süresince hakkın",
+        lead: end ? `${amount} Paket Kredisi ${end} gününe kadar geçerli.` : `Deneme süresince ${amount} Paket Kredisi hesabında.`,
+        body: "Kod hesabına tanımlandı; kart bilgisi istenmedi ve ücret alınmaz. Süre bitince Paket Kredisi sıfırlanır, hiçbir şey kesilmez. Deneme boyunca podcast, sözlü ve yazılı deneme, video ders dahil her özelliği krediyle dene.",
         cta: "Denemeye başla",
       };
     case "plus_yearly":
     case "plus_monthly":
     default:
       return {
-        subject: (name) => (name ? `${name}, Plus'a hoş geldin! Bir ay boyunca her şey açık` : "Plus'a hoş geldin! Bir ay boyunca her şey açık"),
+        subject: (name) => (name ? `${name}, Plus'a hoş geldin: ${amount} Paket Kredisi hesabında` : `Plus'a hoş geldin: ${amount} Paket Kredisi hesabında`),
         accent: "#b45309",
         kicker: "Plus",
         title: (name) => (name ? `Plus'a hoş geldin, ${name}` : "Plus'a hoş geldin"),
-        lead: "Ödemen alındı; hesabında her şey açık.",
-        body: "Güvenip bizi seçtiğin için teşekkürler. Bu andan itibaren ücretsiz hesapta kapalı olan her şey açık: podcast, sözlü deneme, yazılı deneme ve video ders. Derslerde de haftalık sınır yok; hakkın aylık olarak yenilenir.",
-        gridTitle: "Bu ayki hakkın",
+        lead: "Ödemen alındı; Paket Kredin hesabında.",
+        body: `Güvenip bizi seçtiğin için teşekkürler. ${amount} Paket Kredisi hesabına tanımlandı; her özellik krediyle açılır, paket bazlı kilit yok.`,
         cta: "Çalışmaya başla",
       };
   }
@@ -362,28 +347,19 @@ function variantFor(input: PurchaseMailInput, end: string | null): Variant {
 export function renderPurchaseMail(input: PurchaseMailInput): RenderedMail {
   const name = properName(input.firstName);
   const end = longDate(input.endsAt);
-  const variant = variantFor(input, end);
   const allowance = allowanceForPurchase(input);
+  const variant = variantFor(input, end, allowance);
   const subject = variant.subject(name);
 
-  const showGrid = input.kind !== "addon" && variant.gridTitle;
-  const grid = showGrid ? workGrid(allowance) : [];
-  const extra = input.kind === "addon" ? allowanceInWork(allowance) : null;
-  const perLine =
-    input.kind === "plus_weekly"
-      ? allowanceWorkLine(allowance, "hafta")
-      : input.kind === "addon" || input.kind === "trial"
-        ? null
-        : allowanceWorkLine(allowance);
-  const extraLine = extra ? `Yaklaşık ${fmt(extra.messages)} mesaj ya da ${fmt(extra.lessons)} ders kadar ek kullanım.` : null;
+  const creditLine = purchaseCreditLine(input.kind, allowance);
   const lines = variant.lines ? variant.lines() : [];
   const giftLine = input.giftedByParent ? "💙 Bu paket, velinin yaptığı ödemeyle senin hesabına tanımlandı. Bol şans!" : null;
   const endLine =
     input.kind === "addon"
       ? null
       : end
-        ? `Hakkın ${end} gününe kadar açık. Otomatik yenileme yok: o güne kadar hiçbir şey kesilmez, sonra hesabın ücretsiz plana döner. Bitişten 3 gün önce ve bittiği gün sana haber veririz; devam etmek istersen Abonelik sayfasından yenilersin.`
-        : "Otomatik yenileme yok: süre bitince hesabın ücretsiz plana döner ve haber veririz.";
+        ? `Paket Kredin ${end} gününe kadar geçerli. Otomatik yenileme yok: o güne kadar hiçbir şey kesilmez, sonra Paket Kredisi sıfırlanır (Ek Kredi süresizdir). Bitişten 3 gün önce ve bittiği gün sana haber veririz; devam etmek istersen Abonelik sayfasından yenilersin.`
+        : "Otomatik yenileme yok: süre bitince Paket Kredisi sıfırlanır ve haber veririz.";
   const contractLine =
     input.kind === "trial" || input.giftedByParent
       ? null
@@ -399,10 +375,9 @@ export function renderPurchaseMail(input: PurchaseMailInput): RenderedMail {
       examBand(input.exam ?? null) +
       paragraphsHtml(variant.body) +
       (giftLine ? noteBox(escapeHtml(giftLine), "warm") : "") +
-      (showGrid ? sectionTitle(variant.gridTitle!) + numberGrid(grid) + `<p style="margin:8px 0 0;font:12px/1.5 ${FONT};color:${MUTED};">${escapeHtml(GRID_NOTE)}</p>` : "") +
-      (perLine ? `<p style="margin:12px 0 0;font:15px/1.6 ${FONT};color:${INK};"><strong>${escapeHtml(perLine)}.</strong></p>` : "") +
-      (extraLine ? paragraphsHtml(extraLine) : "") +
-      (lines.length ? sectionTitle(input.kind === "sigma" ? "Sigma ile" : "Önerimiz") + bullets(lines) : "") +
+      `<p style="margin:12px 0 0;font:15px/1.6 ${FONT};color:${INK};"><strong>${escapeHtml(creditLine)}</strong></p>` +
+      `<p style="margin:8px 0 0;font:12px/1.5 ${FONT};color:${MUTED};">${escapeHtml(TARIFF_NOTE)}</p>` +
+      (lines.length ? sectionTitle("Önerimiz") + bullets(lines) : "") +
       (nextLine ? noteBox(`▶️ <strong>${escapeHtml(nextLine)}</strong>`) : "") +
       ctaButton(input.next ? "Kaldığın yerden devam et" : variant.cta, input.next?.url ?? input.ctaUrl) +
       (endLine ? sectionTitle("Süre ve yenileme") + paragraphsHtml(endLine) : "") +
@@ -421,10 +396,10 @@ export function renderPurchaseMail(input: PurchaseMailInput): RenderedMail {
     "",
     variant.body,
     ...(giftLine ? ["", giftLine] : []),
-    ...(showGrid ? ["", `${variant.gridTitle}:`, ...grid.map((item) => `- ${item.value} ${item.label}`), GRID_NOTE] : []),
-    ...(perLine ? ["", `${perLine}.`] : []),
-    ...(extraLine ? ["", extraLine] : []),
-    ...(lines.length ? ["", input.kind === "sigma" ? "Sigma ile:" : "Önerimiz:", ...lines.map((line) => `- ${line}`)] : []),
+    "",
+    creditLine,
+    TARIFF_NOTE,
+    ...(lines.length ? ["", "Önerimiz:", ...lines.map((line) => `- ${line}`)] : []),
     ...(nextLine ? ["", nextLine] : []),
     "",
     `${input.next ? "Kaldığın yerden devam et" : variant.cta}: ${input.next?.url ?? input.ctaUrl}`,
@@ -462,7 +437,7 @@ export const LIFECYCLE_MAILS = [
   { id: "plus_monthly", templateKey: "payment_confirmed", name: "Plus (aylık)", when: "Ödeme kesinleşince, ödemenin yararlanıcısına." },
   { id: "plus_weekly", templateKey: "payment_confirmed", name: "Sınav Haftası (7 günlük Plus)", when: "Ödeme kesinleşince." },
   { id: "sigma", templateKey: "payment_confirmed", name: "Sigma", when: "Ödeme kesinleşince." },
-  { id: "addon", templateKey: "payment_confirmed", name: "Ek paket", when: "Ödeme kesinleşince." },
+  { id: "addon", templateKey: "payment_confirmed", name: "Ek Kredi", when: "Ödeme kesinleşince." },
   { id: "trial", templateKey: "trial", name: "Plus denemesi (beta kodu)", when: "Kod kullanılıp deneme açılınca." },
   { id: "activation_24h", templateKey: "activation_24h", name: "İlk gün hatırlatması", when: "Kayıttan 24 saat sonra hazırlık kurulmadıysa, 19:00'da, bir kez." },
   { id: "free_first_unit_completed", templateKey: "free_first_unit_completed", name: "İlk ders bitti (Plus daveti)", when: "Ücretsiz hesap ilk dersini bitirince, 19:30'da; yalnız kampanya izni verene ve kampanya anahtarı açıkken." },

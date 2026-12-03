@@ -6,7 +6,6 @@ import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { shareInFlight } from "@/lib/ai/inflight-share";
 import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flags";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
 import { loadPrepDocumentIds, loadTopicTeaching } from "@/lib/documents/teacher-analysis-run";
 import { lessonPodcastBrief } from "@/lib/learning/podcast-from-lesson";
 import {
@@ -32,12 +31,12 @@ import { readSharedMedia, SHARED_BUDGET_MESSAGE, SHARED_MEDIA_CODE, sharedBudget
 import type { PodcastEpisode } from "@/lib/learning/podcast-episode";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import { resolvePrepTopicRow } from "@/lib/learning/prep-topic-lookup";
-import { readyPathPodcastNode } from "@/lib/learning/path-podcast-ready";
 import { prepTopicLabels, prepTopicScopeLine } from "@/lib/documents/generation-context";
 import { excludedSiblingBoundaryBlock, loadExcludedSiblingTopics, siblingsOutsideBoundary } from "@/lib/learning/sibling-topics";
 import { sourceCorrectionPromptBlock } from "@/lib/learning/source-correction";
 import { loadTopicSourceCorrection } from "@/lib/learning/node/lesson-store";
 import { writePodcastStatus, type PodcastStatus } from "@/lib/learning/podcast-status";
+import { podcastJobKey, podcastJobView, readPodcastJob, writePodcastJob } from "@/lib/learning/podcast-job";
 
 /**
  * Yoldan bağımsız podcast. Düğüm durumuna dokunmaz; kilitli adım kilitli kalır.
@@ -61,18 +60,30 @@ const bodySchema = z.object({
    * aynı kalır; adımlar `podcast_generation_status` satırına yazılır, istemci GET .../podcast/status ile okur.
    */
   statusId: z.string().uuid().optional(),
+  /**
+   * Kalıcı arka plan işi (3 Aralık 2026, Merkezi Kredi): podcast uzun adımdır; yanıt hemen döner (202), üretim
+   * `after()` ile sunucuda sürer, sayfadan ayrılınca iptal olmaz. İş kimliği `statusId`; ekran `GET ?job=` ile sorar,
+   * bitince aynı isteği yineler ve bölüm önbellekten 0 Kredi ile gelir. Göndermeyen eski sekme yanıtı bekler.
+   */
+  background: z.boolean().optional(),
 });
+
+/** Kalıcı işin durumu (salt okur; model ve kredi yok). Yalnız öğrencinin kendi işi. */
+export async function GET(request: Request) {
+  const guard = await withUser(request, { scope: "exam-prep-podcast-job", limit: 60 });
+  if (!guard.ok) return guard.response;
+  const jobId = new URL(request.url).searchParams.get("job");
+  if (!jobId || !z.string().uuid().safeParse(jobId).success) return errorResponse(400, "invalid_input");
+  const job = podcastJobView(await readPodcastJob(podcastJobKey({ userId: guard.ctx.userId, jobId })));
+  return NextResponse.json({ ok: true, job }, { headers: { "Cache-Control": "no-store" } });
+}
 
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-podcast", limit: 8 });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 
-  const entitlements = await getUserEntitlements(service, userId);
-  if (!requireFeature(entitlements, "podcast")) {
-    return errorResponse(402, "premium_required");
-  }
-
+  // Merkezi Kredi (3 Aralık 2026): podcast kredisi yeten herkese açık (15 Kredi, sesi dahil); paket kilidi yok.
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
 
@@ -107,6 +118,7 @@ export async function POST(request: Request) {
   // Çift sekme (31 Ekim 2026, Paket J2 #9): aynı konu ve süre için aynı anda tek üretim. İkinci sekme birincinin
   // bitmesini bekler, sonra aşağıdaki önbellek okuması aynı bölümü ücretsiz verir (kontrolsüz bölüm kontrollü önbelleğe yazılmaz:
   // ders sonu "Şimdi dinle" o durumda kendisi yazar).
+  const background = parsed.data.background === true && Boolean(statusId);
   const continueRequest = async (): Promise<NextResponse> => {
     const cached = await readPodcastCache(service, prepId, topic.label, length);
     if (cached) {
@@ -137,19 +149,6 @@ export async function POST(request: Request) {
           check: [],
         });
       }
-    }
-
-    // Yoldaki aynı konunun podcast'i hazır bekliyorsa (30 Ekim 2026): sayfa onu baştan yazmaz, öğrenci o adıma gider;
-    // hazır içerik ve ücret tek yerde, düğüm açılışında. Ders sonu "Şimdi dinle" (kontrolsüz istek) yerinde çalar,
-    // yönlendirilmez.
-    if (withCheck) {
-      const pathNode = await readyPathPodcastNode(service, {
-        userId,
-        prepId,
-        topicIds: [topic.id, topic.document_topic_node_id ?? ""],
-        length,
-      });
-      if (pathNode) return NextResponse.json({ ok: true, openNode: `/deneme-sinavlari/${prepId}/dugum/${pathNode}` });
     }
 
     // Hazır ünite, belgesiz hazırlık (2 Kasım 2026): ünite başına paylaşımlı önbellek; öğrenciye 0 kredi.
@@ -335,7 +334,7 @@ export async function POST(request: Request) {
         reasons: outcome.reasons,
       });
       await markStatus("failed", outcome.error);
-      return errorResponse(outcome.status, outcome.error, { refunded: true });
+      return errorResponse(outcome.status, outcome.error, { refunded: true, ...(outcome.credit ?? {}) });
     }
 
     // Senaryo hazır: ses istemcide bölüm bölüm üretilir (`/api/learning/podcast/audio`, satır önbelleği `lesson_audio`).
@@ -347,9 +346,10 @@ export async function POST(request: Request) {
         await writePodcastCache(service, { prepId, userId, topicLabel: topic.label, episode, check });
         if (poolUnit) await writeSharedMedia(service, poolUnit, sharedKind, { episode, check }, userId);
       };
-      // Kontrolsüz bölüm önbelleğe yazılmaz: kontrol bitince (yazılamadıysa boş) bölümle birlikte girer.
-      if (checkLater) after(async () => cache(await checkLater()));
-      else await cache(outcome.check);
+      // Kontrolsüz bölüm önbelleğe yazılmaz: kontrol bitince (yazılamadıysa boş) bölümle birlikte girer. Kalıcı işte
+      // zaten yanıttan sonrayız: kontrol beklenir, iş "bitti" olduğunda bölüm önbellekte hazırdır.
+      if (checkLater && !background) after(async () => cache(await checkLater()));
+      else await cache(checkLater ? await checkLater() : outcome.check);
     } else {
       // Kontrolsüz bölüm kendi anahtarıyla (Faz 1-A §4.2); kontrollü önbelleğe girmez.
       await writePodcastCache(service, {
@@ -361,8 +361,10 @@ export async function POST(request: Request) {
       });
     }
 
-    // Faz 6: yeni yazılan podcast için çanda "podcast hazır" (0 maliyet; yanıtı bekletmez).
-    notifyAfterResponse(() => notifyPodcastReady(service, { userId, prepId, topicId: String(topic.id), topicLabel: String(topic.label), length }));
+    // Faz 6: yeni yazılan podcast için çanda "podcast hazır" (0 maliyet; yanıtı bekletmez). Kalıcı işte doğrudan.
+    const notify = () => notifyPodcastReady(service, { userId, prepId, topicId: String(topic.id), topicLabel: String(topic.label), length });
+    if (background) await notify().catch(() => undefined);
+    else notifyAfterResponse(notify);
     return NextResponse.json({
       ok: true,
       title: outcome.episode.title,
@@ -372,5 +374,29 @@ export async function POST(request: Request) {
       check: outcome.check.map(publicQuizQuestion),
     });
   };
-  return shareInFlight(`podcast:${userId}:${prepId}:${topic.id}:${length}`, continueRequest, continueRequest);
+  const flightKey = `podcast:${userId}:${prepId}:${topic.id}:${length}`;
+  if (background && statusId) {
+    const jobKey = podcastJobKey({ userId, jobId: statusId });
+    const startedAt = Date.now();
+    await writePodcastJob(jobKey, { status: "running", startedAt });
+    after(async () => {
+      const settled = await shareInFlight(flightKey, continueRequest, continueRequest).catch(() => null);
+      const body = settled ? ((await settled.clone().json().catch(() => null)) as { code?: unknown; refunded?: unknown } | null) : null;
+      const finishedAt = Date.now();
+      await writePodcastJob(
+        jobKey,
+        settled?.ok
+          ? { status: "done", startedAt, finishedAt }
+          : {
+              status: "failed",
+              error: typeof body?.code === "string" ? body.code : "generation_failed",
+              refunded: body?.refunded !== false,
+              startedAt,
+              finishedAt,
+            },
+      );
+    });
+    return NextResponse.json({ ok: true, pending: true, job: statusId }, { status: 202 });
+  }
+  return shareInFlight(flightKey, continueRequest, continueRequest);
 }
