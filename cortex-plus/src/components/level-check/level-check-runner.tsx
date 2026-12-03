@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import type { LevelApi, LevelItem, LevelStartRequest, LevelStartResponse } from "@/lib/level-check/types";
 import "@/styles/level-check.css";
 
@@ -169,14 +170,19 @@ export function LevelCheckRunner({
         </button>
       </div>
       <p className="lc-unit">{item.unitTitle}</p>
-      <p className="lc-q" data-testid="level-question">{item.stem}</p>
+      <p className="lc-q" data-testid="level-question">
+        <RichBody text={item.stem} inline />
+      </p>
       <ul className="lc-choices">
         {item.choices.map((c, i) => {
           const tone = graded ? (i === graded.answer ? "right" : i === picked ? "wrong" : undefined) : i === picked ? "picked" : undefined;
           return (
             <li key={i}>
               <button type="button" className="lc-choice" data-tone={tone} disabled={busy || Boolean(graded)} onClick={() => choose(i)}>
-                <b>{LETTERS[i] ?? i + 1})</b> <span>{c}</span>
+                <b>{LETTERS[i] ?? i + 1})</b>{" "}
+                <span>
+                  <RichBody text={c} inline />
+                </span>
               </button>
             </li>
           );
@@ -187,7 +193,11 @@ export function LevelCheckRunner({
           <p>
             <strong>{graded.correct ? "Doğru" : `Yanlış · doğru cevap ${LETTERS[graded.answer] ?? graded.answer + 1}`}</strong>
           </p>
-          {graded.explanation ? <p className="lc-status">{graded.explanation}</p> : null}
+          {graded.explanation ? (
+            <p className="lc-status">
+              <RichBody text={graded.explanation} inline />
+            </p>
+          ) : null}
           <button type="button" className="lc-cta" onClick={next}>
             {index + 1 >= total ? (session.guest ? "Devam" : "Sonucu gör") : "Sonraki soru"}
           </button>

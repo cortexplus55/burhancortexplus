@@ -23,6 +23,7 @@ import {
 import { duelChallengeText, duelInviteText, whatsappShareHref } from "@/lib/learning/duel-share";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { DuelPlayerActions } from "@/components/duel/duel-player-actions";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { NAME_NOT_ALLOWED_MESSAGE, isOffensiveName } from "@/lib/moderation/display-name-filter";
 
 /** Oyundan önceki geri sayım (sn). */
@@ -339,7 +340,9 @@ export function DuelPlay({
         <div className="cp-duel-bar" aria-hidden>
           <span style={{ width: `${Math.max(0, 100 - (elapsed / limitMs) * 100)}%` }} />
         </div>
-        <h2 className="cp-duel-question">{question.text}</h2>
+        <h2 className="cp-duel-question">
+          <RichBody text={question.text} inline />
+        </h2>
         <div className="cp-duel-options">
           {question.options.map((option, optionIndex) => (
             <button
@@ -350,7 +353,7 @@ export function DuelPlay({
               onClick={() => choose(optionIndex)}
             >
               <b>{LETTERS[optionIndex]}</b>
-              {option}
+              <RichBody text={option} inline />
             </button>
           ))}
         </div>
@@ -409,7 +412,9 @@ export function DuelPlay({
             const isRight = duelRowRight(result, i, mine);
             return (
               <li key={i} className={cn(isRight ? "is-right" : "is-wrong")}>
-                <span>{question.text}</span>
+                <span>
+                  <RichBody text={question.text} inline />
+                </span>
                 <em>
                   {mine == null ? "Süre doldu" : `Senin: ${LETTERS[mine]}`} ·{" "}
                   {right != null ? (

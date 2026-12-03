@@ -20,6 +20,7 @@ import {
   type StudioDocument,
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 
@@ -209,7 +210,7 @@ export function WrittenStudio({
           <div className="ls-paper">
             <p className="ls-flash-kicker">{title}</p>
             <h2 className="ls-question" style={{ marginBottom: "1rem" }}>
-              {question.text}
+              <RichBody text={question.text} inline />
             </h2>
             {isOpen(question) ? (
               <textarea
@@ -233,7 +234,9 @@ export function WrittenStudio({
                       onClick={() => choose(option)}
                     >
                       <span className="ls-letter">{LETTERS[i] ?? i + 1}</span>
-                      <span>{option}</span>
+                      <span>
+                        <RichBody text={option} inline />
+                      </span>
                     </button>
                   ))}
                 </div>

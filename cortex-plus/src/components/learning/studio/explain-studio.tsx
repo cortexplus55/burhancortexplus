@@ -19,6 +19,7 @@ import {
   type StudioDocument,
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
   EXPLAIN_TOO_SHORT_MESSAGE,
   MIN_WORDS,
@@ -250,7 +251,7 @@ export function ExplainStudio({
           </div>
 
           <p className="text-sm leading-relaxed text-[var(--cs-muted)]">
-            {review.summary}
+            <RichBody text={review.summary} inline />
           </p>
 
           {review.gaps.length ? (
@@ -265,10 +266,10 @@ export function ExplainStudio({
                     className="rounded-xl border border-white/10 p-3"
                   >
                     <p className="text-sm font-semibold text-[var(--cs-text)]">
-                      {gap.point}
+                      <RichBody text={gap.point} inline />
                     </p>
                     <p className="mt-1 text-sm text-[var(--cs-muted)]">
-                      {gap.why}
+                      <RichBody text={gap.why} inline />
                     </p>
                   </li>
                 ))}
@@ -287,7 +288,7 @@ export function ExplainStudio({
                     key={item}
                     className="rounded-full border border-white/15 px-3 py-1 text-xs text-[var(--cs-muted)]"
                   >
-                    {item}
+                    <RichBody text={item} inline />
                   </li>
                 ))}
               </ul>
@@ -299,7 +300,7 @@ export function ExplainStudio({
               Şimdi şuna cevap ver
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--cs-muted)]">
-              {review.followUp}
+              <RichBody text={review.followUp} inline />
             </p>
             {/* Soru burada yanıtlanıyor, başka bir ekrana taşınmıyor:
                 anlamadığını gösteren şey bu soruya yine anlatarak cevap

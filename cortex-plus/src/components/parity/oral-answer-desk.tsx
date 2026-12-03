@@ -17,6 +17,7 @@ import {
 } from "@/lib/learning/oral-exam";
 import type { OralTeacherMoodId } from "@/lib/learning/oral-exam-chrome";
 import { oralDeskAnswer } from "@/lib/learning/oral-first-answer";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cleanFeedbackText, feedbackKicker } from "@/lib/learning/feedback-copy";
 
 /**
@@ -273,7 +274,9 @@ export function OralAnswerDesk({
       ) : null}
 
       <article className="cp-oral-question-card">
-        <h1>{prompt}</h1>
+        <h1>
+          <RichBody text={prompt} inline />
+        </h1>
         <button
           type="button"
           className="cp-oral-textbtn"
@@ -293,10 +296,12 @@ export function OralAnswerDesk({
       {probe ? (
         <div className="cp-oral-probe" role="status">
           <p className="cp-oral-probe-label">Öğretmen soruyor</p>
-          <strong>{probe.question}</strong>
+          <strong>
+            <RichBody text={probe.question} inline />
+          </strong>
           {cleanFeedbackText(probe.hint ?? "") ? (
             <p>
-              {feedbackKicker(false)}: {cleanFeedbackText(probe.hint ?? "")}
+              {feedbackKicker(false)}: <RichBody text={cleanFeedbackText(probe.hint ?? "")} inline />
             </p>
           ) : null}
         </div>

@@ -17,6 +17,7 @@ import { KEY_TERMS_TITLE } from "@/lib/learning/mock-exam/key-terms";
 import { firstErrorSentence, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
 import type { RedPen } from "@/lib/learning/mock-exam/red-pen";
 import { RedPenSheet } from "@/components/parity/red-pen-sheet";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 
 type ReviewFeedback = {
   met: string[];
@@ -366,7 +367,7 @@ export function ExamQuestionReviewClient({
 
               {/* Question Text */}
               <h3 className="text-base sm:text-lg font-medium text-[var(--cp-text)] leading-relaxed">
-                {question.question_text}
+                <RichBody text={question.question_text} inline />
               </h3>
 
               {open && question.key_terms?.length ? (
@@ -378,7 +379,7 @@ export function ExamQuestionReviewClient({
                         key={term}
                         className="rounded-full border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-3 py-1 text-xs font-semibold text-[var(--cp-text)]"
                       >
-                        {term}
+                        <RichBody text={term} inline />
                       </li>
                     ))}
                   </ul>
@@ -420,7 +421,7 @@ export function ExamQuestionReviewClient({
                       </div>
 
                       <span className="min-w-0 flex-1 basis-[9rem] break-words font-normal leading-snug">
-                        {option}
+                        <RichBody text={option} inline />
                       </span>
 
                       {/* Status Badges */}
@@ -475,7 +476,9 @@ export function ExamQuestionReviewClient({
                         {review.feedback.met.map((point) => (
                           <li key={point} className="flex gap-2">
                             <CheckCircle2 className="mt-0.5 w-4 h-4 flex-shrink-0 text-emerald-400" aria-hidden />
-                            <span>{point}</span>
+                            <span>
+                              <RichBody text={point} inline />
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -488,7 +491,9 @@ export function ExamQuestionReviewClient({
                         {review.feedback.missed.map((point) => (
                           <li key={point} className="flex gap-2">
                             <XCircle className="mt-0.5 w-4 h-4 flex-shrink-0 text-rose-400" aria-hidden />
-                            <span>{point}</span>
+                            <span>
+                              <RichBody text={point} inline />
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -496,7 +501,9 @@ export function ExamQuestionReviewClient({
                   ) : null}
                   {/* Satır cümlesi ilk hatalı satırın altında yazıldı; burada yalnız hatasız çözümün puan notu kalır. */}
                   {review?.feedback?.note && !(review.feedback.steps?.length && review.feedback.firstError) ? (
-                    <p className="text-sm text-[var(--cp-muted)]">{review.feedback.note}</p>
+                    <p className="text-sm text-[var(--cp-muted)]">
+                      <RichBody text={review.feedback.note} inline />
+                    </p>
                   ) : null}
                 </div>
               ) : null}
@@ -526,7 +533,7 @@ export function ExamQuestionReviewClient({
                 </div>
 
                 <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
-                  {explanation}
+                  <RichBody text={explanation} inline />
                 </p>
                 {/* "🚩 Soruda hata bildir" (31 Ekim 2026, Paket J2 #10). Düzeltilince soru ve puan yerinde güncellenir. */}
                 {review ? (

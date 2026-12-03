@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
 
 type Card = { id: string; front: string; back: string };
@@ -137,7 +138,7 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
               Soru
             </span>
             <span className="mt-2 block break-words text-sm font-medium text-[var(--cs-text)] [overflow-wrap:anywhere]">
-              {card.front}
+              <RichBody text={card.front} inline />
             </span>
             <span className="mt-3 block text-xs text-[var(--cs-muted)]">
               Cevabı görmek için dokun
@@ -148,7 +149,7 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
               Cevap
             </span>
             <span className="mt-2 block break-words text-sm text-[var(--cs-text)] [overflow-wrap:anywhere]">
-              {card.back}
+              <RichBody text={card.back} inline />
             </span>
           </div>
         </div>

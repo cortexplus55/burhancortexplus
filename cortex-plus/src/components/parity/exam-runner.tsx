@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ScratchPad } from "@/components/parity/scratch-pad";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
 import { possessiveAccusativeSuffix } from "@/lib/text/number-suffix";
 import {
@@ -535,7 +536,7 @@ export function ParityExamRunner({
         </div>
 
         <p className="text-[19px] font-medium leading-[1.6] text-[color:var(--cp-text)]">
-          {current.text}
+          <RichBody text={current.text} inline />
         </p>
 
         <div className="mt-5 space-y-2">
@@ -574,7 +575,9 @@ export function ParityExamRunner({
                   >
                     {isMulti ? (on ? "✓" : "") : letter}
                   </span>
-                  <span>{opt}</span>
+                  <span>
+                    <RichBody text={opt} inline />
+                  </span>
                 </button>
               );
             })}

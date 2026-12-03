@@ -1,4 +1,6 @@
 import { MATH_SPAN_RE } from "@/lib/text/bracket-spans";
+import { bareMathSegments, hasBareMath } from "@/lib/text/bare-math";
+import { texToReadableHtml } from "@/lib/text/tex-readable";
 
 /**
  * KaTeX'siz matematik araçları (6 Kasım 2026): formül ayırma, kaçış ve "matematik var mı" sorusu. KaTeX
@@ -27,14 +29,22 @@ export type MathSegment =
  * tahta bölücüsünün opak saydığı aynı kümedir. Kopya alınır; paylaşılan global
  * desenin `lastIndex`i buradaki döngüye karışmasın.
  */
-export function splitMath(input: string): MathSegment[] {
+export function splitMath(input: string, options: { promote?: boolean } = {}): MathSegment[] {
   const segments: MathSegment[] = [];
   const pattern = new RegExp(MATH_SPAN_RE.source, MATH_SPAN_RE.flags);
   let cursor = 0;
+  // Sınırlayıcısız formül (1 Aralık 2026): düz metindeki `F_1`, `x^2`, `H_2O`, `\frac{a}{b}` formül parçası olur;
+  // ham "_", "^" ve ters bölü ekrana basılmaz (`bare-math.ts`). Kod dersinde çağıran kapatır (`promote: false`).
+  const promote = options.promote !== false;
+  const pushText = (value: string) => {
+    if (!value) return;
+    if (promote) segments.push(...bareMathSegments(value));
+    else segments.push({ type: "text", value });
+  };
 
   for (let match = pattern.exec(input); match; match = pattern.exec(input)) {
     if (match.index > cursor) {
-      segments.push({ type: "text", value: input.slice(cursor, match.index) });
+      pushText(input.slice(cursor, match.index));
     }
     const block = match[1] ?? match[2];
     const inline = match[3] ?? match[4];
@@ -47,7 +57,7 @@ export function splitMath(input: string): MathSegment[] {
   }
 
   if (cursor < input.length) {
-    segments.push({ type: "text", value: input.slice(cursor) });
+    pushText(input.slice(cursor));
   }
   return segments;
 }
@@ -67,7 +77,7 @@ export function escapeHtml(text: string): string {
  * köşeli biçimli formüller "matematik yok" sayılıp ham metin olarak geçiyordu.
  */
 export function hasMath(input: string): boolean {
-  return /\$[^$\n]/.test(input) || /\\\[|\\\(/.test(input) || /\\ce\{/.test(input);
+  return /\$[^$\n]/.test(input) || /\\\[|\\\(/.test(input) || /\\ce\{/.test(input) || hasBareMath(input);
 }
 
 /** KaTeX'in işlev adları: kelime sayılmaz. */
@@ -119,9 +129,12 @@ export function textifyFormulaWords(tex: string): string {
 }
 
 
-/** KaTeX henüz yüklenmemişken formülün yerine geçen kaçışlı düz metin (`renderMath`in hata yedeğiyle aynı). */
+/**
+ * KaTeX yokken formülün yerine geçen okunur metin (`renderMath`in hata yedeğiyle aynı, 1 Aralık 2026): `F₁`, `x²`,
+ * `(a)/(b)`. Eskiden kaçışlı ham TeX'ti; ekranda ters bölü ve alt çizgi görünüyordu.
+ */
 export function plainMath(tex: string): string {
-  return escapeHtml(tex);
+  return texToReadableHtml(tex);
 }
 
 /** Çizimli videonun formül adımı KaTeX ister mi (`formulaStepHtml` ile aynı ölçü). */

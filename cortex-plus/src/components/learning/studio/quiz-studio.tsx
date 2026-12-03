@@ -11,6 +11,7 @@ import {
   StudioProgress,
 } from "@/components/learning/studio/studio-shared";
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 
 /** 20 soruluk test sunucuda 60-90 sn sürebiliyor: kesin durdurma 3 dk'da (uyarı yine 45 sn'de). */
 const QUIZ_TIMEOUT_MS = 180_000;
@@ -313,7 +314,9 @@ export function QuizStudio({
           </p>
           {notice && index === 0 ? <p className="ls-source-notice">{notice}</p> : null}
           <div className="ls-stage ls-stage--quiz">
-            <h2 className="ls-question">{question.text}</h2>
+            <h2 className="ls-question">
+              <RichBody text={question.text} inline />
+            </h2>
             <div className="ls-options">
               {question.options.map((option, i) => {
                 const selected = picked === option;
@@ -332,7 +335,9 @@ export function QuizStudio({
                     onClick={() => choose(option)}
                   >
                     <span className="ls-letter">{LETTERS[i] ?? i + 1}</span>
-                    <span>{option}</span>
+                    <span>
+                      <RichBody text={option} inline />
+                    </span>
                   </button>
                 );
               })}
@@ -342,7 +347,7 @@ export function QuizStudio({
             <div className="ls-actions space-y-2">
               {picked !== question.correct ? (
                 <p className="text-sm text-red-300" role="status">
-                  Yanlış. Doğru: {question.correct}
+                  Yanlış. Doğru: <RichBody text={question.correct} inline />
                 </p>
               ) : (
                 <p className="text-sm text-emerald-300" role="status">
@@ -355,7 +360,7 @@ export function QuizStudio({
                     Neden?
                   </p>
                   <p className="mt-1 text-sm leading-relaxed text-[var(--cs-text)]">
-                    {question.explanation}
+                    <RichBody text={question.explanation} inline />
                   </p>
                 </div>
               ) : null}

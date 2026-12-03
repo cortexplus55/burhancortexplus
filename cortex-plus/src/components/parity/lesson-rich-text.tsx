@@ -1,39 +1,41 @@
 "use client";
 
 import { studentTextParts } from "@/lib/learning/lesson-board";
-import { studentSafeText } from "@/lib/learning/student-safe-text";
 import "katex/dist/katex.min.css";
-import { hasMath, plainMath, splitMath } from "@/lib/learning/math-split";
+import { plainMath } from "@/lib/learning/math-split";
+import { academicSegments } from "@/lib/learning/academic-text";
 import { useMathRenderer } from "@/components/learning/use-math-renderer";
-import { normalizeMathIdentifiers, isProgrammingContext } from "@/lib/learning/math-identifiers";
 import { splitLiveWords } from "@/lib/learning/live-writing";
 import { useLiveWords } from "@/components/parity/live-notebook/live-words";
 import "@/styles/exam-lesson-steps.css";
 
 /**
- * Öğrenciye giden metin: `$…$` matematiği KaTeX ile, **terim** vurgusu
- * kalın. Ders adımları bunu kullanıyordu; quiz ve flashcard aynı metni düz
- * yazı olarak basıyordu — derste dizilmiş görünen bir formül testte ham
- * `$\frac{a}{b}$` olarak kalırdı. Artık üçü de buradan geçiyor.
+ * Öğrenciye giden akademik metnin TEK çizicisi: `$…$` matematiği KaTeX ile, **terim** vurgusu kalın. Ders adımları
+ * bunu kullanıyordu; quiz ve flashcard aynı metni düz yazı olarak basıyordu — derste dizilmiş görünen bir formül
+ * testte ham `$\frac{a}{b}$` olarak kalırdı.
+ *
+ * Ortak simge katmanı (1 Aralık 2026): metin `academicSegments`ten geçer (öğrenci süzgeci → değişken adları →
+ * formül ayırma + sınırlayıcısız `F_1`, `x^2`, `H_2O`, `\frac{a}{b}` yükseltmesi). Ders kartı, test kökü ve
+ * seçeneği, kart yüzü, doğru/yanlış önermesi, yazılı deneme, Yanlışlar Defteri, tekrar ve sınav sabahı kâğıdı (koyu
+ * ve A4), sözlü, düello ve seviye kontrolü bu bileşenden geçer; ekranda ham "_", "^" ya da ters bölü kalmaz. Bekçi:
+ * `ortak-simge-katmani.test.ts` (normalleştirici), `ortak-simge-katmani-ekran.test.tsx` (yüzeyler + kaynak bekçisi).
+ *
+ * `inline`: başlık, seçenek ve `<p>`/`<button>` içi kullanım; blok formül de `<span>` olur (geçersiz iç içe öğe yok).
  *
  * Canlı Defter Modu (28 Kasım 2026): `LiveWords` bağlamı açıksa düz metin kelime kelime (`.lw`), formül ve vurgu
  * tek parça (`.lw-atom`, `.lw-hl`) çizilir. Bölme yukarıdaki ayrıştırmadan SONRA yapılır; formül hiç bölünmez.
  */
-export function RichBody({ text, topicHint = "" }: { text: string; topicHint?: string }) {
-  const safe = studentSafeText(text);
-  const normalized = normalizeMathIdentifiers(safe, {
-    topicHint,
-    programming: isProgrammingContext("", topicHint),
-  });
-  // KaTeX yalnız formül varsa yüklenir (6 Kasım 2026); o ana kadar formül düz metindir.
-  const renderer = useMathRenderer(hasMath(normalized));
+export function RichBody({ text, topicHint = "", inline = false }: { text: string; topicHint?: string; inline?: boolean }) {
+  const segments = academicSegments(text, topicHint);
+  // KaTeX yalnız formül varsa yüklenir (6 Kasım 2026); o ana kadar formül okunur düz metindir.
+  const renderer = useMathRenderer(segments.some((segment) => segment.type === "math"));
   const renderMath = renderer?.renderMath ?? ((tex: string) => plainMath(tex));
   const live = useLiveWords();
   return (
     <>
-      {splitMath(normalized).flatMap((segment, segIndex) => {
+      {segments.flatMap((segment, segIndex) => {
         if (segment.type === "math") {
-          const Tag = segment.display ? "div" : "span";
+          const Tag = segment.display && !inline ? "div" : "span";
           return (
             <Tag
               key={`m-${segIndex}`}
