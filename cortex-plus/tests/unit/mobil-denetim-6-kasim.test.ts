@@ -119,7 +119,8 @@ describe("telefon dokunma alanı tabanı (36 px)", () => {
     const uses: Array<[string, RegExp]> = [
       // 8 Kasım 2026: "Sil" hap (cp-docs-delete, 36 px).
       ["src/components/documents/document-delete-button.tsx", /className="cp-docs-delete cp-tap"\s*\n\s*onClick=\{\(\) => setConfirming\(true\)\}/],
-      ["src/components/parity/subscription-cards.tsx", /className="cp-tap [^"]*"\s*\n\s*onClick=\{\(\) => setPlusOpen/],
+      // 3 Aralık 2026 (Merkezi Kredi): katlanan Sigma düğmesi kalktı; Ek Kredi "Satın al" düğmesi.
+      ["src/components/parity/subscription-cards.tsx", /className="cp-tap cs-btn-primary min-h-\[44px\][^"]*"\s*\n\s*data-topup=\{pack\.slug\}/],
       ["src/components/parity/mistake-notebook-view.tsx", /className="cp-tap mt-3 inline-flex/],
       ["src/components/layout/premium-auth-shell.tsx", /className="cp-tap [^"]*"\s*\n\s*>\s*\n\s*Ücretsiz dene/],
       ["src/components/marketing/parity-site-header.tsx", /"cp-tap flex shrink-0 items-center/],

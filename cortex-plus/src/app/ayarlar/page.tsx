@@ -171,7 +171,7 @@ export default async function AyarlarPage() {
           {showCapacity ? <WorkCapacityCard remaining={remainingCredits} /> : null}
           <SettingsRows
             rows={[
-              { href: "/krediler", icon: Gauge, title: "Kullanım limitleri", hint: "Bu ay ne kadar kullandığın" },
+              { href: "/krediler", icon: Gauge, title: "Kredi & Kullanım", hint: "Kredin ve son işlemlerin" },
               ...(account.isAdmin
                 ? []
                 : [

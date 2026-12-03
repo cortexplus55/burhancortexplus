@@ -8,15 +8,18 @@ import { requireUser } from "@/lib/auth/session";
 import { getSubscriptionBadge } from "@/lib/student/subscription-badge";
 import { getUserEntitlements } from "@/lib/billing/entitlements";
 import { isPaytrConfigured } from "@/lib/payments/paytr";
-import { PlusMonth } from "@/components/marketing/plus-month";
-import { loadPlusPrices } from "@/lib/billing/plan-prices";
 import Link from "next/link";
 import { getStudentAccountContext } from "@/lib/student/account-context";
 import { FounderBadge } from "@/components/student/founder-chip";
 import { headers } from "next/headers";
 import { nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
-import { STORE_PRODUCTS, storeOffersFromPlans } from "@/lib/billing/store-products";
+import {
+  STORE_CONSUMABLES,
+  STORE_PRODUCTS,
+  storeConsumableOffers,
+  storeOffersFromPlans,
+} from "@/lib/billing/store-products";
 
 export const metadata = { title: "Abonelik" };
 
@@ -30,7 +33,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     const [planRows, entitlements, account] = await Promise.all([
       supabase.from("plans").select("slug, price_try, description, active").in(
         "slug",
-        STORE_PRODUCTS.map((product) => product.slug),
+        [...STORE_PRODUCTS.map((product) => product.slug), ...STORE_CONSUMABLES.map((item) => item.slug)],
       ),
       getUserEntitlements(supabase, user.id),
       getStudentAccountContext(supabase, user.id).catch(() => null),
@@ -40,6 +43,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
         <NativeSubscriptionScreen
           platform={nativePlatform}
           offers={storeOffersFromPlans(planRows.data)}
+          consumables={storeConsumableOffers(planRows.data)}
           currentPlan={entitlements.isPremium ? (entitlements.badge ?? entitlements.planName ?? "Plus") : null}
           founder={account?.isAdmin === true}
         />
@@ -50,17 +54,16 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const kodParam = (await searchParams).kod;
   const initialCode = (Array.isArray(kodParam) ? kodParam[0] : kodParam)?.slice(0, 40) ?? "";
 
-  const [extendedPlans, currentBadge, entitlements, prices, account, payV2] = await Promise.all([
+  const [extendedPlans, currentBadge, entitlements, account, payV2] = await Promise.all([
     supabase
       .from("plans")
       .select(
-        "id, name, description, price_try, credit_amount, is_premium, billing_period, tier, period_days",
+        "id, slug, name, description, price_try, credit_amount, is_premium, billing_period, tier, period_days",
       )
       .eq("active", true)
       .order("sort_order"),
     getSubscriptionBadge(supabase, user.id),
     getUserEntitlements(supabase, user.id),
-    loadPlusPrices(supabase),
     getStudentAccountContext(supabase, user.id).catch(() => null),
     uiV2("pay", user.id),
   ]);
@@ -76,6 +79,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
       .order("sort_order");
     plans = (legacyPlans ?? []).map((plan) => ({
       ...plan,
+      slug: null,
       billing_period: null,
       tier: null,
       period_days: null,
@@ -89,9 +93,9 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
         <section className="cp-pay-founder" aria-label="Hesabının durumu">
           <FounderBadge />
           <h1>Bütün özellikler açık</h1>
-          <p>Kurucu hesabında ödeme gerekmez ve işlemler haktan düşmez. Aşağıdaki planlar öğrencinin gördüğü hâliyle duruyor.</p>
+          <p>Kurucu hesabında ödeme gerekmez ve işlemler krediden düşmez. Aşağıdaki paketler öğrencinin gördüğü hâliyle duruyor.</p>
           <Link href="/krediler" className="cp-pay-founder-link">
-            Kullanım limitleri
+            Kredi &amp; Kullanım
           </Link>
         </section>
       ) : null}
@@ -101,20 +105,12 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           embedded
           headingLevel={founder ? "h2" : "h1"}
           currentBadge={currentBadge}
-          currentAllowance={entitlements.monthlyAllowance}
+          currentPlanSlug={entitlements.planSlug}
           checkoutEnabled={isPaytrConfigured()}
         />
       </div>
+      {/* Merkezi Kredi (3 Aralık 2026): "Plus'ın bir ayı" adet tablosu kalktı; kartlar kredi ve süreyi söyler. */}
       <PromoRedeem initialCode={initialCode} />
-      {/* Ücretsiz öğrenciye planların altında Plus'ın bir ayı ve "ayını kur" (20 Ekim 2026). */}
-      {entitlements.showsUpgradeChrome && !founder ? (
-        <PlusMonth
-          variant="full"
-          headingLevel="h2"
-          monthlyKurus={prices.plusMonthly}
-          primary={{ label: "Plus'ı seç", href: "#planlar" }}
-        />
-      ) : null}
       </UiScope>
     </AppShell>
   );

@@ -176,18 +176,16 @@ describe("yasak vaatler", () => {
     expect(card).toContain("referralSteps(summary)");
   });
 
-  // Yükseltme kapısı "haftada 3 ders, günde 3 mesaj ve 1 fotoğraf … 3 ders hediye" diye elle yazıyordu.
-  it("yükseltme kapısı ücretsiz sayıları ve davet hediyesini koddan okur", () => {
-    const sheet = withoutComments(read("src/components/paywall/upgrade-sheet.tsx"));
-    expect(sheet).toContain("FREE_TIER_SENTENCE");
-    expect(sheet).toContain("REFERRAL_GIFT_LESSONS");
-    // Davet edenin hediyesi en çok 3 davetle sınırlı (SQL grant_referral_gift): kapı bunu da söyler.
-    expect(sheet).toContain("REFERRAL_MAX_INVITES");
-    // Hediyenin koşulu referralPitch ile aynı: arkadaş hesabını doğrulamadan hediye yok.
-    expect(sheet).toContain("hesabını doğrulayıp ilk çalışmasını yapınca");
+  // Yükseltme kapısı "haftada 3 ders, günde 3 mesaj ve 1 fotoğraf … 3 ders hediye" diye elle yazıyordu. Merkezi Kredi
+  // (3 Aralık 2026): kapı tek pencere ("Yetersiz Kredi"); paketler ve davet hediyesi tek kaynaktan (`config.ts`).
+  it("yükseltme kapısı paketleri ve davet hediyesini koddan okur", () => {
+    const sheet = withoutComments(read("src/components/credits/insufficient-credits-dialog.tsx"));
+    expect(sheet).toContain("TOPUP_PACKS");
+    expect(sheet).toContain("REFERRAL_EARN_LINE");
+    expect(read("src/lib/credits/wallet-view.ts")).toContain("REWARD_CREDITS.referral");
     expect(read("src/lib/credits/referral.ts")).toContain("hesabını doğrulayıp ilk çalışmasını yapınca");
-    // Elle yazılmış ücretsiz sayı ya da hediye sayısı yok.
-    expect(sheet).not.toMatch(/\b\d+\s+(ders|mesaj|sohbet|fotoğraf|foto)/i);
+    // Elle yazılmış hediye ya da adet sayısı yok.
+    expect(sheet).not.toMatch(/\b\d+\s+(ders|mesaj|sohbet|fotoğraf|foto|Kredi)/i);
     expect(sheet).not.toMatch(/(haftada|günde)\s+\d/i);
   });
 

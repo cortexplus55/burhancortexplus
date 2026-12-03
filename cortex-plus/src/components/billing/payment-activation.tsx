@@ -14,7 +14,9 @@ import {
   activationLoginHref,
   isPlusActivated,
   type ActivationStatus,
+  type PurchaseInfo,
 } from "@/lib/payments/activation";
+import { notifyCreditsChanged } from "@/lib/credits/credit-events";
 import "@/styles/payment-activation.css";
 
 export const PAYMENT_STATUS_URL = "/api/payments/status";
@@ -33,7 +35,17 @@ export type PaymentActivationProps = {
   homeHref?: string;
   /** Oturumu düşen öğrencinin girişten sonra döneceği adres. */
   returnPath?: string;
+  /**
+   * Ödemenin türü (3 Aralık 2026, Merkezi Kredi): dönüş adresindeki `tur=ek-kredi` ipucu. Durum cevabındaki `purchase`
+   * gelince o geçerli. Ek Kredi'de başlıklar kredi miktarını söyler.
+   */
+  purchase?: PurchaseInfo | null;
 };
+
+/** "200 Ek Kredi" ya da miktar bilinmiyorsa "Ek Kredin". */
+function topupName(purchase: PurchaseInfo): string {
+  return purchase.credits ? `${purchase.credits.toLocaleString("tr-TR")} Ek Kredi` : "Ek Kredin";
+}
 
 /**
  * Ödeme dönüşü ekranı (31 Ekim 2026). PayTR öğrenciyi hemen geri gönderiyor, Plus'ı açan sunucu
@@ -47,11 +59,14 @@ export function PaymentActivation({
   forChild = false,
   homeHref = APP_HOME_PATH,
   returnPath,
+  purchase: purchaseHint = null,
 }: PaymentActivationProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>(signedIn ? "waiting" : "signed-out");
   const [round, setRound] = useState(0);
   const [badge, setBadge] = useState<"Plus" | "Sigma">("Plus");
+  const [purchase, setPurchase] = useState<PurchaseInfo | null>(purchaseHint);
+  const topup = purchase?.kind === "topup";
 
   useEffect(() => {
     if (phase !== "waiting") return;
@@ -89,6 +104,7 @@ export function PaymentActivation({
         if (res.ok) {
           const body = (await res.json()) as ActivationStatus;
           if (stopped) return;
+          if (body.purchase) setPurchase(body.purchase);
           if (isPlusActivated(body, { forChild })) {
             setBadge(body.badge === "Sigma" ? "Sigma" : "Plus");
             finish("active");
@@ -115,6 +131,8 @@ export function PaymentActivation({
 
   useEffect(() => {
     if (phase !== "active") return;
+    // Kredi göstergesi (aynı sekmede açıksa) bakiyeyi yeniden okusun.
+    notifyCreditsChanged();
     // Hareket azaltma açıksa `celebrate` hiçbir şey çizmez; yönlendirme yine olur.
     celebrate({ colors: CELEBRATION_COLORS, count: 110 });
     const go = setTimeout(() => router.replace(homeHref), ACTIVATION_REDIRECT_MS);
@@ -127,7 +145,8 @@ export function PaymentActivation({
   }, []);
 
   const loginHref = activationLoginHref(returnPath);
-  const planLabel = forChild ? "Plus paketi" : `${badge} paketin`;
+  const planLabel = topup && purchase ? topupName(purchase) : forChild ? "Plus paketi" : `${badge} paketin`;
+  const finalStep = topup ? "Ek Kredi" : forChild ? "Plus" : badge;
 
   return (
     <section className="cp-payact" data-phase={phase} aria-busy={phase === "waiting"}>
@@ -151,7 +170,9 @@ export function PaymentActivation({
       <div className="cp-payact__copy" role="status" aria-live="polite">
         {phase === "waiting" ? (
           <>
-            <h1 className="cp-payact__title">🎉 Ödemen alındı, {planLabel} tanımlanıyor…</h1>
+            <h1 className="cp-payact__title">
+              🎉 Ödemen alındı, {planLabel} {topup ? "hesabına tanımlanıyor…" : "tanımlanıyor…"}
+            </h1>
             <p className="cp-payact__detail">
               Bankadan gelen onayı bekliyoruz; genelde birkaç saniye sürer. Bu sayfayı açık bırakman yeter.
             </p>
@@ -159,9 +180,15 @@ export function PaymentActivation({
         ) : phase === "active" ? (
           <>
             <h1 className="cp-payact__title">
-              {forChild ? "Plus paketi öğrencinin hesabında! 🎉" : `${badge} paketin hazır! 🎉`}
+              {topup && purchase
+                ? `${topupName(purchase)} hesabında! 🎉`
+                : forChild
+                  ? "Plus paketi öğrencinin hesabında! 🎉"
+                  : `${badge} paketin hazır! 🎉`}
             </h1>
-            <p className="cp-payact__detail">Seni hemen uygulamaya götürüyoruz…</p>
+            <p className="cp-payact__detail">
+              {topup ? "Ek Kredi süresizdir. Seni kaldığın yere götürüyoruz…" : "Seni hemen uygulamaya götürüyoruz…"}
+            </p>
           </>
         ) : phase === "slow" ? (
           <>
@@ -175,8 +202,8 @@ export function PaymentActivation({
           <>
             <h1 className="cp-payact__title">Ödemen alındı</h1>
             <p className="cp-payact__detail">
-              {forChild ? "Plus paketi" : "Plus paketin"} ödemeyi yaptığın hesaba tanımlanır. Görmek için hesabına
-              giriş yap.
+              {topup && purchase ? topupName(purchase) : forChild ? "Plus paketi" : "Plus paketin"} ödemeyi yaptığın
+              hesaba tanımlanır. Görmek için hesabına giriş yap.
             </p>
           </>
         )}
@@ -200,7 +227,7 @@ export function PaymentActivation({
             <span className="cp-payact__dot" aria-hidden>
               {phase === "active" ? <Check strokeWidth={3} /> : null}
             </span>
-            {forChild ? "Plus" : badge}
+            {finalStep}
           </li>
         </ol>
       ) : null}

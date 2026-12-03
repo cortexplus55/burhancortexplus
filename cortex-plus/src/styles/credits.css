@@ -1,0 +1,342 @@
+/*
+ * Merkezi Kredi (3 Aralık 2026): "Kredi & Kullanım" ve "Yetersiz Kredi" pencereleri, /krediler sayfası. Değerler
+ * --cx-* token'larından; kartta kenarlık yok (zemin basamağı), tek `brand` düğme, hedefler ≥ 44 px (telefonda da).
+ */
+
+/* ---------------- Pencere kabı ---------------- */
+.cx-credit-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--cx-dim);
+}
+
+.cx-credit-sheet {
+  position: relative;
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: var(--cx-radius-xl);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+  box-shadow: var(--cx-shadow-popover);
+  transition:
+    opacity var(--cx-dur-color) ease,
+    scale var(--cx-dur-color) var(--cx-ease-glide);
+}
+@starting-style {
+  .cx-credit-sheet {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+.cx-credit-sheet :focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+.cx-credit-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cx-credit-sheet-title {
+  margin: 0;
+  font: var(--cx-t-title-l);
+  letter-spacing: var(--cx-ls-heading);
+}
+.cx-credit-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  color: var(--cx-text-primary);
+  cursor: pointer;
+}
+.cx-credit-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 767px) {
+  .cx-credit-scrim {
+    place-items: end stretch;
+    padding: 0;
+  }
+  .cx-credit-sheet {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--cx-radius-xl) var(--cx-radius-xl) 0 0;
+    padding: 20px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    box-shadow: var(--cx-shadow-sheet);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-credit-sheet {
+    transition: opacity var(--cx-dur-color) ease;
+  }
+  @starting-style {
+    .cx-credit-sheet {
+      scale: 1;
+    }
+  }
+}
+
+/* ---------------- Gövde ---------------- */
+.cx-credit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cx-credit-pools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cx-credit-pool {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-2);
+}
+.cx-credit-pool--wide {
+  grid-column: 1 / -1;
+}
+.cx-credit-pool-label {
+  font: var(--cx-t-meta-s);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cx-text-secondary);
+}
+.cx-credit-pool-value {
+  font: var(--cx-t-num-m);
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-text-primary);
+  overflow-wrap: anywhere;
+}
+.cx-credit-pool-note {
+  font: var(--cx-t-body-12);
+  color: var(--cx-text-secondary);
+}
+
+.cx-credit-rule,
+.cx-credit-note,
+.cx-credit-lead {
+  margin: 0;
+  font: var(--cx-t-body-14);
+  color: var(--cx-text-secondary);
+}
+.cx-credit-lead {
+  color: var(--cx-text-reading);
+}
+
+.cx-credit-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cx-credit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  font: var(--cx-t-button-s);
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  transition: scale var(--cx-dur-scale) var(--cx-ease-out);
+}
+.cx-credit-btn:hover,
+.cx-credit-btn:focus-visible {
+  scale: var(--cx-scale-hover);
+}
+.cx-credit-btn--quiet {
+  min-height: 44px;
+  background: transparent;
+  color: var(--cx-text-secondary);
+}
+
+.cx-credit-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cx-credit-section-title {
+  margin: 0;
+  font: var(--cx-t-title-s);
+}
+
+.cx-credit-costs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-2);
+}
+.cx-credit-cost-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 12px;
+}
+.cx-credit-cost-row dt {
+  font: var(--cx-t-body-14);
+  color: var(--cx-text-reading);
+}
+.cx-credit-cost-row dd {
+  margin: 0;
+  font: var(--cx-t-meta-m);
+  color: var(--cx-text-primary);
+  text-align: right;
+  white-space: nowrap;
+}
+@media (max-width: 479px) {
+  .cx-credit-cost-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .cx-credit-cost-row dd {
+    text-align: left;
+    white-space: normal;
+  }
+}
+.cx-credit-zero {
+  margin: 0;
+  padding: 0 4px;
+  font: var(--cx-t-body-12);
+  color: var(--cx-text-secondary);
+}
+
+.cx-credit-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-credit-ledger-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label delta"
+    "time delta";
+  gap: 2px 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: var(--cx-radius-m);
+  background: var(--cx-bg-2);
+}
+.cx-credit-ledger-label {
+  grid-area: label;
+  font: var(--cx-t-label-13);
+  color: var(--cx-text-primary);
+  overflow-wrap: anywhere;
+}
+.cx-credit-ledger-time {
+  grid-area: time;
+  font: var(--cx-t-meta-s);
+  color: var(--cx-text-secondary);
+}
+.cx-credit-ledger-delta {
+  grid-area: delta;
+  font: var(--cx-t-meta-m);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cx-credit-ledger-row[data-tone="grant"] .cx-credit-ledger-delta,
+.cx-credit-ledger-row[data-tone="refund"] .cx-credit-ledger-delta {
+  color: var(--cx-success);
+}
+.cx-credit-ledger-row[data-tone="expire"] .cx-credit-ledger-delta {
+  color: var(--cx-text-secondary);
+}
+.cx-credit-empty {
+  margin: 0;
+  font: var(--cx-t-body-14);
+  color: var(--cx-text-secondary);
+}
+
+.cx-credit-more {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  font: var(--cx-t-label-13);
+  color: var(--cx-text-brand);
+}
+
+/* ---------------- Yetersiz Kredi ---------------- */
+.cx-credit-shortfall {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.cx-credit-shortfall > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-2);
+}
+.cx-credit-shortfall dt {
+  font: var(--cx-t-meta-s);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cx-text-secondary);
+}
+.cx-credit-shortfall dd {
+  margin: 0;
+  font: var(--cx-t-title-s);
+  font-variant-numeric: tabular-nums;
+}
+.cx-credit-shortfall > div[data-deficit] dd {
+  color: var(--cx-warning);
+}
+.cx-credit-invite {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  align-self: center;
+  font: var(--cx-t-label-13);
+  color: var(--cx-text-secondary);
+  text-decoration: none;
+}
+.cx-credit-invite svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* ---------------- /krediler sayfası ---------------- */
+.cx-credit-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}

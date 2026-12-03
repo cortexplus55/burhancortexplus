@@ -286,18 +286,20 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
 describe("ücretsiz sınır cümleleri Plus'ı sınırsız göstermez (bulgu 29)", () => {
   /* Plus'ın da aylık hakkı var (7.200 kredi: ~240 ders, 2.400 mesaj). generation-failure.ts zaten
      "Plus'a geçip beklemeden devam edebilirsin" diyordu; iki yüzey ayrışıyordu. */
+  // Merkezi Kredi (3 Aralık 2026): eski ücretsiz sayaç kodları da kredi diliyle söylenir; paket kilidi ("Plus'ta"),
+  // haftalık hak ve geri sayım yok. Sayılar verilirse "Bu işlem için 5 Kredi gerekiyor; bakiyen 2 Kredi."
   it("402 kodlarının metni", async () => {
-    for (const code of ["free_chat_limit", "free_photo_limit"]) {
+    for (const code of ["free_chat_limit", "free_photo_limit", "free_lesson_limit", "insufficient_credits", "INSUFFICIENT_CREDITS"]) {
       const body = (await (errorResponse(402, code) as Response).json()) as { error: string; code: string };
       expect(body.code).toBe(code);
-      expect(body.error, code).toContain("Plus'a geçip beklemeden devam edebilirsin.");
-      expect(body.error.toLocaleLowerCase("tr"), code).not.toMatch(/sınır yok|sınırsız|kredi/);
+      expect(body.error, code).toBe("Bu işlem için yeterli kredin yok. Ek Kredi alabilir ya da bir paket seçebilirsin.");
+      expect(body.error.toLocaleLowerCase("tr"), code).not.toMatch(/sınır yok|sınırsız|plus|hafta|pazartesi|yenilenir/);
     }
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): ücretsiz hesap = tek ders. Ders kodu "hak doldu, bekle" demez.
-    const lesson = (await (errorResponse(402, "free_lesson_limit") as Response).json()) as { error: string; code: string };
-    expect(lesson.code).toBe("free_lesson_limit");
-    expect(lesson.error).toContain("Ücretsiz hesapta ilk dersin açık; devamı Plus'ta.");
-    expect(lesson.error.toLocaleLowerCase("tr")).not.toMatch(/sınır yok|sınırsız|kredi|hafta|pazartesi|beklemeden|yenilenir/);
+    const counted = (await (
+      errorResponse(402, "INSUFFICIENT_CREDITS", { required: 5, available: 2, deficit: 3 }) as Response
+    ).json()) as { error: string; required: number; available: number; deficit: number };
+    expect(counted.error).toBe("Bu işlem için 5 Kredi gerekiyor; bakiyen 2 Kredi.");
+    expect(counted).toMatchObject({ required: 5, available: 2, deficit: 3 });
   });
 
   it("soru çözücünün ret metinleri de aynı", () => {

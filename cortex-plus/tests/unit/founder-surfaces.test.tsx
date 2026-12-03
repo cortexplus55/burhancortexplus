@@ -84,12 +84,13 @@ describe("satın alma yüzeyleri kurucuda hiç render edilmez", () => {
     window.localStorage.setItem("cortex-role", "admin");
     document.cookie = "isAdmin=true";
     const { container } = inShell(student, <UpgradeSheet open onOpenChange={noop} message="Hakkın doldu." />);
-    expect(container.textContent).toContain("Plus'a yükselt");
+    // Merkezi Kredi (3 Aralık 2026): kapı tek pencere, "Yetersiz Kredi".
+    expect(container.textContent).toContain("Yetersiz Kredi");
   });
 
   it("kabuk bağlamı yoksa (misafir sayfası) kurucu sayılmaz", () => {
     const { container } = render(<UpgradeSheet open onOpenChange={noop} message="Hakkın doldu." />);
-    expect(container.textContent).toContain("Plus'a yükselt");
+    expect(container.textContent).toContain("Yetersiz Kredi");
   });
 });
 

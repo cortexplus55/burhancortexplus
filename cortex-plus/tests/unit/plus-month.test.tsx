@@ -191,15 +191,17 @@ describe("nerede görünür", () => {
     expect(landing).toContain("{plus.periodLine}");
   });
 
-  it("ücretsiz öğrenci: ödeme sayfasında bölüm, kapıda sayılar; ana ekranda (öğretmen sohbeti) yok", () => {
+  it("ana ekranda (öğretmen sohbeti), ödeme sayfasında ve kapıda yok (Merkezi Kredi)", () => {
     // 8 Kasım 2026, ürün sahibi: "orası öğretmenle konuşma alanı, Plus kartının orada ne işi var".
     const home = readFileSync("src/app/ogretmen/page.tsx", "utf8");
     expect(home).not.toContain("PlusMonth");
+    // 3 Aralık 2026 (Merkezi Kredi): /pay paketleri kredi sayısıyla anlatır; "ayda ~N ders" adet vaadi yok.
+    // Kapı tek pencere ("Yetersiz Kredi"): Plus'ın sayıları yazılmaz.
     const pay = readFileSync("src/app/pay/page.tsx", "utf8");
-    // 8 Kasım 2026: kurucu hesabına satış bölümü yok.
-    expect(pay).toContain("entitlements.showsUpgradeChrome && !founder ? (");
+    expect(pay).not.toContain("PlusMonth");
     expect(pay).toContain('id="planlar"');
     const sheet = readFileSync("src/components/paywall/upgrade-sheet.tsx", "utf8");
-    expect(sheet).toContain("<PlusCountsInline />");
+    expect(sheet).not.toContain("PlusCountsInline");
+    expect(sheet).toContain("<InsufficientCreditsDialog");
   });
 });

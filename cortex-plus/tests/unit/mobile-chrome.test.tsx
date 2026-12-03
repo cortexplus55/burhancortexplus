@@ -54,29 +54,26 @@ describe("öğretmen ekranında yükseltme kartı yazma alanının yanında değ
   });
 });
 
-describe("fiyatlandırma karşılaştırması", () => {
-  it("dar ekranda kart, geniş ekranda tablo; Sigma metni kırpılmaz", () => {
+describe("fiyatlandırma: paketler, Ek Kredi ve kredi tablosu (Merkezi Kredi, 3 Aralık 2026)", () => {
+  it("geniş tablo yok; satın alma önce, sonra Ek Kredi, en sonda 'Hangi özellik kaç kredi?'", () => {
+    // Paket kilidi yok: plan karşılaştırma tablosu kalktı, yerini kredi tablosu aldı (dar ekranda taşma yok).
     expect(cards).not.toContain("min-w-[36rem]");
-    expect(cards).toContain("tier-compare-cards");
-    expect(pricing).toContain(".tier-compare-cards");
-    expect(pricing).toMatch(/@media \(min-width: 1024px\)[\s\S]*\.tier-compare-cards\s*\{\s*display:\s*none/);
+    expect(cards).not.toContain("tier-compare-cards");
     expect(pricing).toContain("overflow-wrap: anywhere");
 
     render(<SubscriptionCards plans={plans} guestMode checkoutEnabled={false} />);
 
-    // 6 Kasım 2026: fiyat ve satın alma önce; tablo plan kartlarının altında ve isteyene açılır.
-    expect(screen.queryByText("Ön izleme, ücretsiz ve premium")).toBeNull();
-    const toggle = screen.getByRole("button", { name: /Planların tüm farklarını gör/ });
-    const buy = screen.getAllByRole("button", { name: /Yakında|Plus'a yükselt/ })[0]!;
-    expect(buy.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(toggle);
-    expect(screen.getAllByText("Ön izleme, ücretsiz ve premium")).toHaveLength(1);
-    expect(screen.getAllByText("Ayda ~660 ders / 1.035 test / 14.500 sohbet").length).toBeGreaterThan(0);
-    // 19 Ekim 2026: "Gelişmiş model" satırı kalktı (her plan aynı model); yerine hız satırı.
-    expect(screen.queryAllByText("Gelişmiş")).toHaveLength(0);
-    expect(screen.getAllByText("Hızlı").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Sigma").length).toBeGreaterThan(0);
-    expect(document.querySelector(".tier-compare-cards")).not.toBeNull();
-    expect(document.querySelector(".tier-compare-table")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /Planların tüm farklarını gör/ })).toBeNull();
+    const plus = screen.getByTestId("plan-plus");
+    const sigma = screen.getByTestId("plan-sigma");
+    const topups = screen.getByTestId("topup-section");
+    const table = screen.getByTestId("pay-credit-table");
+    expect(plus.compareDocumentPosition(topups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(topups.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Sigma kartı katlanmaz; adı ve kredisi yazılı.
+    expect(sigma.textContent).toContain("Sigma");
+    expect(sigma.textContent).toMatch(/Kredi/);
+    expect(table.textContent).toContain("Hangi özellik kaç kredi?");
+    expect(document.querySelector(".tier-compare-table")).toBeNull();
   });
 });

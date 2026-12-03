@@ -1,4 +1,5 @@
 import type { NativePlatform } from "@/lib/platform/native-ua";
+import { TOPUP_PACKS } from "@/lib/credits/config";
 
 /**
  * Mobil uygulamada satılan abonelikler (26 Kasım 2026, mağaza uyumluluğu). Uygulama içinde yalnız App Store ve Google
@@ -29,6 +30,28 @@ export const STORE_PRODUCTS: readonly StoreProduct[] = [
   { slug: "sigma-aylik", productId: "sigma_monthly", label: "Sigma", period: "monthly", periodDays: 30 },
 ] as const;
 
+/**
+ * Tüketilebilir ürünler (3 Aralık 2026, Merkezi Kredi): süresiz Ek Kredi paketleri. Kimlik ve kredi tek kaynaktan
+ * (`TOPUP_PACKS.storeProductId`); App Store Connect'te "Consumable", Google Play Console'da "Uygulama içi ürün" olarak
+ * bu kimliklerle açılır. Mağaza satışı (`STORE_BILLING_LIVE`) açılana kadar uygulamada satın alma düğmesi kapalıdır;
+ * uygulamada web ödemesi açılmaz.
+ */
+export type StoreConsumable = {
+  /** `plans.slug` (ek-kredi-200, ek-kredi-600): fiyat bu satırdan okunur. */
+  slug: string;
+  /** App Store ve Google Play ürün kimliği. */
+  productId: string;
+  label: string;
+  credits: number;
+};
+
+export const STORE_CONSUMABLES: readonly StoreConsumable[] = TOPUP_PACKS.map((pack) => ({
+  slug: pack.slug,
+  productId: pack.storeProductId,
+  label: pack.name,
+  credits: pack.credits,
+}));
+
 /** Mağaza planı satırı: ürün kimliği + veritabanındaki fiyat (kuruş). Fiyatı okunamayan ürün listeye girmez. */
 export type StorePlanOffer = StoreProduct & { priceKurus: number; description: string | null };
 
@@ -42,6 +65,18 @@ export function storeOffersFromPlans(rows: readonly PlanRow[] | null | undefined
     if (!Number.isFinite(price) || price <= 0) return [];
     const description = typeof row?.description === "string" && row.description.trim() ? row.description.trim() : null;
     return [{ ...product, priceKurus: Math.round(price), description }];
+  });
+}
+
+/** Tüketilebilir ürün satırı: kimlik + veritabanındaki fiyat (kuruş). Fiyatı okunamayan ürün listeye girmez. */
+export type StoreConsumableOffer = StoreConsumable & { priceKurus: number };
+
+export function storeConsumableOffers(rows: readonly PlanRow[] | null | undefined): StoreConsumableOffer[] {
+  const bySlug = new Map((rows ?? []).filter((row) => row.active !== false).map((row) => [String(row.slug ?? ""), row]));
+  return STORE_CONSUMABLES.flatMap((item) => {
+    const price = bySlug.get(item.slug)?.price_try;
+    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return [];
+    return [{ ...item, priceKurus: Math.round(price) }];
   });
 }
 

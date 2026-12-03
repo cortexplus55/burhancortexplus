@@ -225,7 +225,7 @@ describe("sekiz şablon: konu satırı, tek ana düğme, abonelikten çıkma yal
 
     const transactional = [
       [renderWelcomeOnboarding(samples.SAMPLE_WELCOME_ONBOARDING), "Hoş geldin Elif! İlk sınav yolunu 2 dakikada kuralım"],
-      [renderPaymentConfirmed(samples.SAMPLE_PAYMENT_CONFIRMED), "Plus paketin aktif! Sınav yolunda tüm kilitler açıldı"],
+      [renderPaymentConfirmed(samples.SAMPLE_PAYMENT_CONFIRMED), "Plus paketin aktif: 600 Paket Kredisi hesabında"],
     ] as const;
     const lifecycle = [
       [renderActivation24h(samples.SAMPLE_ACTIVATION_24H), 'Ders notun yoksa bile "Belgem yok" ile 30 saniyede başlayabilirsin'],

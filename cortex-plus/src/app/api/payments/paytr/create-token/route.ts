@@ -6,6 +6,7 @@ import { resolveCheckoutBeneficiary } from "@/lib/payments/beneficiary";
 import { billingPeriodOf } from "@/lib/payments/subscription";
 import { createPaytrCheckout, recordSalesDocsRead, requestUserIp } from "@/lib/payments/checkout";
 import { readEvidenceSchema } from "@/lib/legal/consent-evidence";
+import { paymentOkPath, purchasableKind } from "@/lib/payments/purchasable";
 
 const bodySchema = z.object({
   planId: z.string().uuid(),
@@ -28,6 +29,11 @@ const bodySchema = z.object({
   legalEvidence: readEvidenceSchema.optional(),
   legalRemembered: z.boolean().optional(),
   studentId: z.string().uuid().optional(),
+  /**
+   * Ödeme dönüşünde açılacak sayfa (3 Aralık 2026, Merkezi Kredi): "Yetersiz Kredi" penceresinden Ek Kredi alan
+   * öğrenci çalıştığı sayfaya döner. Yalnız güvenli iç yol; değilse yok sayılır.
+   */
+  returnTo: z.string().max(400).optional(),
 });
 
 export async function POST(request: Request) {
@@ -53,7 +59,7 @@ export async function POST(request: Request) {
   const { data: extendedPlan, error: extendedPlanError } = await service
     .from("plans")
     .select(
-      "id, name, price_try, credit_amount, is_premium, billing_period, period_days, tier",
+      "id, slug, name, price_try, credit_amount, is_premium, billing_period, period_days, tier",
     )
     .eq("id", parsed.data.planId)
     .eq("active", true)
@@ -63,7 +69,7 @@ export async function POST(request: Request) {
   if (extendedPlanError) {
     const { data: legacyPlan } = await service
       .from("plans")
-      .select("id, name, price_try, credit_amount, is_premium")
+      .select("id, slug, name, price_try, credit_amount, is_premium")
       .eq("id", parsed.data.planId)
       .eq("active", true)
       .maybeSingle();
@@ -73,6 +79,13 @@ export async function POST(request: Request) {
   }
 
   if (!plan) return errorResponse(404, "not_found");
+  /*
+    Merkezi Kredi (3 Aralık 2026): satılabilen yalnız abonelik paketleri ve tek kaynaktaki Ek Kredi paketleri
+    (`TOPUP_PACKS`: ek-kredi-200, ek-kredi-600). Eski tek seferlik satırlar (ek-kredi-50/150/400) göçte kapatıldı; etkin
+    kalmış bilinmeyen bir tek seferlik satır da satılmaz. Kredi miktarı SQL'de plan satırından yazılır.
+  */
+  const kind = purchasableKind(plan);
+  if (!kind) return errorResponse(404, "not_found");
 
   if (!isPaytrConfigured()) {
     return NextResponse.json(
@@ -118,6 +131,7 @@ export async function POST(request: Request) {
   const userIp = requestUserIp(request);
   const forChild = beneficiary.beneficiaryId !== userId;
   const returnQuery = forChild ? "?kaynak=veli" : "";
+  const okPath = paymentOkPath({ kind, forChild, returnTo: parsed.data.returnTo, credits: plan.credit_amount });
 
   // PayTR sepet adi Turkce karakter kaldirmiyor; donem etiketi ASCII yazilir.
   const period = billingPeriodOf(plan);
@@ -138,7 +152,7 @@ export async function POST(request: Request) {
     userIp,
     userName: profile?.full_name?.trim() || "Cortex Plus kullanicisi",
     productName,
-    okUrl: `${origin}/odeme/basarili${returnQuery}`,
+    okUrl: `${origin}${okPath}`,
     failUrl: `${origin}/odeme/basarisiz${returnQuery}`,
     actorId: userId,
     via: forChild ? "parent_account" : "self",

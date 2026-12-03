@@ -248,7 +248,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
                 )
               ) : action === "limits" ? (
                 <Link href={LIMITS_HREF} className="cx-rv-cta cx-glass" onClick={close}>
-                  Kullanım limitleri
+                  Kredi &amp; Kullanım
                 </Link>
               ) : (
                 <button type="button" className="cx-rv-cta cx-glass" onClick={restart}>
