@@ -112,29 +112,3 @@ export function planCopy(id: PlanCopyId): PlanCopy {
 
 /** Yazılı deneme kredisi yeten herkese açık (paket bazlı kilit yok; 3 Aralık 2026). */
 export const WRITTEN_EXAM_AVAILABILITY = "Yazılı deneme kredisi yeten herkese açık; dilediğin zaman başlatırsın.";
-
-/**
- * Hiçbir kamu sayfasında kalmaması gereken eski kota metinleri (Faz 5 §4.2; Merkezi Kredi 3 Aralık 2026 ile genişledi).
- * Bekçi test sayfaların çizimini ve bu dosyanın okuduğu kaynakları bu listeye karşı tarar.
- */
-export const RETIRED_QUOTA_PHRASES = [
-  "240 ders",
-  "2.400 mesaj",
-  "20.000 mesaj",
-  "2.000 ders",
-  "720 test",
-  "haftalık ders sınırlı",
-  "Ücretsiz hesapta haftalık ders",
-  "Plus'ta sınırsız",
-  "sınırsız hazırlık",
-  "Sınırsız</strong> sınav",
-  "yazılı deneme her zaman açık",
-  "deneme sınavı her zaman açık",
-  "60.000 kredi",
-  "7.200 kredi",
-  "~200 ders",
-  "310 test",
-  "4.350 sohbet",
-  "İlk ders ücretsiz",
-  "Kart istemiyoruz",
-] as const;

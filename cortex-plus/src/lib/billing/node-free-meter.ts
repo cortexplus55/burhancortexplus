@@ -3,8 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 /*
   Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): paket bazlı özellik kilidi YOK. Bu modül eskiden ücretsiz hesabın
-  yol sayacını (`nodeFreeMeter`, "derse dahil" / ders sayacı), Plus'a özel adımları (podcast, sözlü, yazılı deneme) ve
-  Plus'a özel sayfayı (sınav sabahı kâğıdı, `plusOnlyLocked`) belirliyordu. Hepsi kalktı: her adım kredisi yeten herkese
+  yol sayacını (`nodeFreeMeter`, "derse dahil" / ders sayacı), paket kilitli adımları (podcast, sözlü, yazılı deneme) ve
+  paket kilitli sayfayı (sınav sabahı kâğıdı, `plusOnlyLocked`) belirliyordu. Hepsi kalktı: her adım kredisi yeten herkese
   açık, adımı açan tek koşul kredi ayırmasıdır (`reserveCredits` → 402 `INSUFFICIENT_CREDITS`). SQL tarafı da aynı
   kuralda (göç 20261203121000: tamamlama Plus adımını artık atlamaz).
 
@@ -28,7 +28,7 @@ export async function pathSkipKindsForView(
   return NO_SKIP;
 }
 
-/** @deprecated Merkezi Kredi: Plus'a özel sayfa yok (her zaman false). */
+/** @deprecated Merkezi Kredi: paket kilitli sayfa yok (her zaman false). */
 export async function plusOnlyLocked(_service: SupabaseClient, _userId: string): Promise<boolean> {
   return false;
 }

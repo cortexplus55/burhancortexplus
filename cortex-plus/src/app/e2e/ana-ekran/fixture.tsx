@@ -44,12 +44,12 @@ function account(input: boolean | FixturePlan, rights?: FixtureRights, quota?: n
   const paid = kind === "plus" || kind === "week" || kind === "sigma";
   return {
     audience: kind === "sigma" ? "sigma" : paid ? "plus" : "free",
-    balance: plus ? 7200 : 0,
+    balance: plus ? 600 : 0,
     freeAllowanceRemaining: 0,
     isPremium: plus,
     showsUpgradeChrome: kind === "free",
     subscriptionBadge: kind === "sigma" ? "Sigma" : paid ? "Plus" : null,
-    subscriptionAllowance: plus ? 7200 : null,
+    subscriptionAllowance: plus ? 600 : null,
     // Sınav Haftası: dönem sonu 5 gün sonra (etiket "Plus · 5 gün"); öbür planlarda sabit bir tarih.
     subscriptionPeriodEnd:
       kind === "week"
@@ -78,8 +78,8 @@ function account(input: boolean | FixturePlan, rights?: FixtureRights, quota?: n
       ? {
           usedPercent: quota,
           balance: 0,
-          quotaAllowance: 7200,
-          quotaRemaining: Math.round(7200 * (1 - quota / 100)),
+          quotaAllowance: 600,
+          quotaRemaining: Math.round(600 * (1 - quota / 100)),
           resetsAtIso: "2026-12-12T00:00:00.000Z",
         }
       : {}),

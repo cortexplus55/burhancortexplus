@@ -15,8 +15,8 @@ import { PARENT_WHATSAPP_BUTTON } from "@/lib/payments/parent-whatsapp-copy";
  * Rakip adı geçmez: karşılaştırmalı reklam ancak doğrulanabilir ve kötülemeyen biçimde serbest;
  * kendi ölçtüğümüz sayıyı söylemek yeterli ve güvenli.
  *
- * Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): "ilk ders ücretsiz", "kart istemiyoruz", günlük mesaj ve aylık
- * fotoğraf sayaçları, "Plus'a özel" kilitleri kalktı. Paketler kredisiyle anlatılır (`free-tier-copy.ts`, sayılar
+ * Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): ilk dersin bedava olması, kartsız giriş vaadi, günlük mesaj ve aylık
+ * fotoğraf sayaçları ve paket kilitleri kalktı. Paketler kredisiyle anlatılır (`free-tier-copy.ts`, sayılar
  * `config.ts`); karşılama çağrısı `WELCOME_CTA`. Öğrenciye dönük yeni cümlelerde "yapay zekâ" / "AI" yazılmaz.
  */
 

@@ -375,7 +375,7 @@ export default async function ExamPrepDetailPage({
         : null,
   }));
 
-  // Ücretsiz hesapta Plus'a özel adım "Sıradaki" olmaz: açamaz (24 Ekim 2026, `pathSkipKinds`). Düzeltmeden
+  // Eskiden ücretsiz hesapta paket kilitli adım "Sıradaki" olmazdı: açamaz (24 Ekim 2026, `pathSkipKinds`). Düzeltmeden
   // önce Plus adımında takılmış yol bir kez açılır (`freePathUnblockIds`, tamamlama fonksiyonunun kuralı).
   const unblock = freePathUnblockIds(nodeList, skipKinds);
   const opened = new Set(unblock);

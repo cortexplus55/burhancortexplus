@@ -180,16 +180,17 @@ describe("Soru-cevap ücretsizde yazılı başlar (#10, #12)", () => {
       <ExamNodeSession prepId="prep-1" nodeId="node-1" kind="qa" prepTitle="AYT Biyoloji" topicLabel="Hücre" todayMood="ready" initialFamiliarity="basics" />,
     );
 
-  it("ücretsiz hesapta sesli mod kapalı ve 'Plus'ta' yazıyor; açmak Plus kapısını açar", () => {
+  // Merkezi Kredi (3 Aralık 2026, Burhan): sesli modun paket kilidi yok; ücretsiz hesap da sesli modu açar, her sesli
+  // tur kredi ister (kredi yetmezse sunucunun 402'si ortak "Yetersiz Kredi" penceresini açar).
+  it("ücretsiz hesapta da soru-cevap metinle başlar; sesli mod kilitsiz açılır, 'Plus'ta' yazmaz", () => {
     renderQa(account());
     const toggle = screen.getByRole("checkbox") as HTMLInputElement;
     expect(toggle.checked).toBe(false);
-    expect(screen.getByText(/Plus'ta · ücretsiz hesapta yazarak sorarsın/)).toBeTruthy();
+    expect(screen.getByText("Yazmak yerine konuş")).toBeTruthy();
+    expect(screen.queryByText(/Plus'ta/)).toBeNull();
     fireEvent.click(toggle);
-    expect(toggle.checked).toBe(false);
-    // Merkezi Kredi (3 Aralık 2026): kapı tek pencereyi açar ("Yetersiz Kredi"); paket kilidi dili yok.
-    expect(screen.getByRole("dialog").textContent).toContain("Yetersiz Kredi");
-    expect(screen.queryByText(/Sesli mod Plus'ta/)).toBeNull();
+    expect(toggle.checked).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("Hakkın yenilenene kadar:")).toBeNull();
   });
 

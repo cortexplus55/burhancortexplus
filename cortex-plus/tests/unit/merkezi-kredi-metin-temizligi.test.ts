@@ -36,20 +36,11 @@ const FORBIDDEN: { label: string; re: RegExp }[] = [
 ];
 
 /**
- * Bilerek duran eşleşmeler.
- *
- * Yalnız kalıcı satırlar (yasak ifadelerin kendisini listeleyen sabit); bekçi kullanılmayan satırı yakalar. Geçiş
- * dönemindeki geçici satırlar (kilit mantığı, canlı ses, kredi göstergesi) metinler yeni modele çevrilince silindi.
+ * Bilerek duran eşleşmeler: yok. Yasak ifade listesi (`RETIRED_QUOTA_PHRASES`) uygulama kodundan teste taşındı
+ * (`faz5-vitrin.test.ts`); geçiş dönemindeki geçici satırlar metinler yeni modele çevrilince silindi. Yeni bir
+ * eşleşmeyi buraya eklemek yerine metni değiştirin.
  */
-const ALLOWED: { file: string; label: string; why: string }[] = [
-  { file: "src/lib/marketing/plan-copy.ts", label: "~200 ders", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
-  { file: "src/lib/marketing/plan-copy.ts", label: "310 test", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
-  { file: "src/lib/marketing/plan-copy.ts", label: "4.350 sohbet", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
-  { file: "src/lib/marketing/plan-copy.ts", label: "İlk ders ücretsiz", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
-  { file: "src/lib/marketing/plan-copy.ts", label: "Kart gerekmez / Kart istemiyoruz", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
-  { file: "src/lib/marketing/plan-copy.ts", label: "7.200 kredi", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
-  { file: "src/lib/marketing/plan-copy.ts", label: "Plus'ta (kilit)", why: "RETIRED_QUOTA_PHRASES ('Plus'ta sınırsız'): yasak ifade listesinin kendisi" },
-];
+const ALLOWED: { file: string; label: string; why: string }[] = [];
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

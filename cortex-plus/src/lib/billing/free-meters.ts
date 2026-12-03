@@ -39,7 +39,7 @@ export const FREE_REEXPLAIN_TOTAL = FREE_LIMITS.reexplain;
 export const TRIAL_PERIOD_KEY = "trial";
 
 /*
-  Merkezi Kredi (3 Aralık 2026, Burhan): paket bazlı özellik kilidi yok. "Plus'a özel" işler listesi
+  Merkezi Kredi (3 Aralık 2026, Burhan): paket bazlı özellik kilidi yok. paket kilitli işler listesi
   (`PLUS_ONLY_ACTIONS`, `PLUS_ONLY_NODE_KINDS`, `isPlusOnlyAction`, `needsPlusOutsideFirstLesson`) silindi; her işi
   kredisi yeten herkes açar (`reserveCredits` → 402 `INSUFFICIENT_CREDITS`). SQL'deki eski `plus_only_action` yalnız
   eski göçlerin tarihi; yeni kod çağırmaz.

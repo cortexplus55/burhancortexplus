@@ -54,7 +54,7 @@ function cost(snapshot: EntitlementSnapshot, action: Action): number {
 
 /**
  * Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): her planda tek koşul kredinin yetmesi (Paket Kredisi + Ek Kredi).
- * Paket bazlı kilit (Plus'a özel iş, ücretsiz sayaç, ilk ders, konu kilidi) yok. Harcama sigortası ve okunamayan
+ * Paket bazlı kilit (paket kilitli iş, ücretsiz sayaç, ilk ders, konu kilidi) yok. Harcama sigortası ve okunamayan
  * fotoğraf koruması maliyet sigortası olarak kalır (yalnız sunucu bilir; ücretsiz hesapta). Sunucu son sözdür.
  */
 function creditGate(snapshot: EntitlementSnapshot, action: Action): Gate {

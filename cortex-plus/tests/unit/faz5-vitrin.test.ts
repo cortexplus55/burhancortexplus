@@ -8,7 +8,33 @@ import { chemSubscripts } from "@/lib/text/chem-subscripts";
 import { eliminateDistractor } from "@/lib/learning/two-option-eliminate";
 import { maskEmail, parentLinkValidityLine, parentPayUrl, parentShareText, PARENT_LINK_EXPIRED_TEXT, PARENT_PAY_PATH } from "@/lib/payments/parent-link";
 import { isParentLinkPlan, parentLinkPlanName } from "@/lib/payments/parent-link-plan";
-import { PLAN_MARKETING_COPY, RETIRED_QUOTA_PHRASES } from "@/lib/marketing/plan-copy";
+import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
+
+/**
+ * Hiçbir kamu sayfasında kalmaması gereken eski kota metinleri (Faz 5 §4.2; Merkezi Kredi 3 Aralık 2026 ile genişledi).
+ * Liste uygulama kodunda değil burada durur: `src` taramasında eski ifadeler sıfır eşleşme verir.
+ */
+const RETIRED_QUOTA_PHRASES = [
+  "240 ders",
+  "2.400 mesaj",
+  "20.000 mesaj",
+  "2.000 ders",
+  "720 test",
+  "haftalık ders sınırlı",
+  "Ücretsiz hesapta haftalık ders",
+  "Plus'ta sınırsız",
+  "sınırsız hazırlık",
+  "Sınırsız</strong> sınav",
+  "yazılı deneme her zaman açık",
+  "deneme sınavı her zaman açık",
+  "60.000 kredi",
+  "7.200 kredi",
+  "~200 ders",
+  "310 test",
+  "4.350 sohbet",
+  "İlk ders ücretsiz",
+  "Kart istemiyoruz",
+] as const;
 import { REPORT_BUTTON, REPORT_REASONS } from "@/lib/learning/question-report/copy";
 import { TWIN_BUTTON, TWO_OPTION_CHIP } from "@/lib/learning/twin-question-copy";
 import { TWIN_EXAM_LABEL, TWIN_EXAM_QUESTION_COUNT, TWIN_EXAM_SHORT_LABEL } from "@/lib/learning/mock-exam/past-questions";

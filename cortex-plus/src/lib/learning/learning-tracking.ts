@@ -1029,7 +1029,7 @@ export function preferNextNodeForTracking<
     /** Yolun kesin penceresi (şu anki + N adım); varsayılan `PATH_LOOKAHEAD`. */
     window?: number;
     /**
-     * Öğrencinin açamayacağı adım türleri (ücretsiz hesapta Plus'a özel adımlar, `pathSkipKinds`):
+     * Öğrencinin açamayacağı adım türleri (eskiden ücretsiz hesapta paket kilitli adımlar; Merkezi Kredi'de boş küme, `pathSkipKinds`):
      * sıradaki olarak hiç seçilmez (24 Ekim 2026).
      */
     skipKinds?: ReadonlySet<string>;
@@ -1083,7 +1083,7 @@ export function preferNextNodeForTracking<
  * Ücretsiz hesabın Plus adımında takılmış yolu (24 Ekim 2026). Tamamlama fonksiyonu (göç 20261024130000)
  * bundan sonra Plus adımını atlıyor; ama düzeltmeden önce takılan yolda bitirilebilecek adım kalmadı
  * (canlıda: ders bitti, podcast açık, gerisi kilitli). Açılabilir hazır adım yoksa fonksiyonun kuralıyla
- * açılacak düğümler: önündeki her adım bitmiş ya da Plus'a özel olan ilk kilitli açılabilir adım ve
+ * açılacak düğümler: önündeki her adım bitmiş ya da atlanacak türde olan ilk kilitli açılabilir adım ve
  * yoldaki Plus adımları. Kural aynı: Plus adımı yolu tutmaz; başka hiçbir kilit kalkmaz.
  */
 export function freePathUnblockIds<T extends { id: string; kind: string; status: NodeStatus; sortOrder: number }>(

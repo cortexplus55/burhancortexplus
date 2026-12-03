@@ -18,8 +18,8 @@ import {
  * KAYNAK): hediye kredisi, paketlerin Paket Kredisi, Ek Kredi paketleri, belge kademeleri. Canlı fiyatı `plans`
  * tablosundan okuyan sayfa, fiyatı `planOfferLabel`'a ikinci değer olarak verir.
  *
- * Eski ücretsiz katman cümleleri ("ilk ders ücretsiz", "kart istemiyoruz", "günde N mesaj", "ayda N fotoğraf", "tek
- * hazırlık", "Plus'a özel …") kalktı: paket bazlı özellik kilidi yok, kredisi yeten herkes her özelliği kullanır.
+ * Eski ücretsiz katman cümleleri (ilk dersin bedava olması, kartsız giriş vaadi, günlük mesaj ve aylık
+ * fotoğraf sayaçları, tek hazırlık sınırı, paket kilitleri) kalktı: paket bazlı özellik kilidi yok, kredisi yeten herkes her özelliği kullanır.
  * Öğrenciye dönük metinde "yapay zekâ" / "AI" yazılmaz. İstemci de okuduğu için `server-only` yok.
  */
 
