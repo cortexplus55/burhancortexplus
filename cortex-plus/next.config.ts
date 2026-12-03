@@ -119,6 +119,11 @@ const nextConfig: NextConfig = {
         source: "/.well-known/assetlinks.json",
         destination: "/api/assetlinks",
       },
+      // iOS Universal Links (4 Aralık 2026): uzantısız, yönlendirmesiz; Team ID `APPLE_TEAM_ID`.
+      {
+        source: "/.well-known/apple-app-site-association",
+        destination: "/api/apple-app-site-association",
+      },
     ];
   },
   async headers() {

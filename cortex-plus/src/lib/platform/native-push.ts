@@ -95,6 +95,26 @@ export async function initNativePush(navigate: (path: string) => void): Promise<
   }
 }
 
+/** Bağlamsal izin isteğinin cihazdaki işareti: bir kez sorulur. */
+export const PUSH_CONTEXT_ASKED_KEY = "cp.push.context-asked";
+
+/**
+ * Bağlamsal bildirim izni (4 Aralık 2026): öğrenci arka planda bir video ya da podcast başlattığında ("hazır olunca
+ * haber verelim"), izin henüz sorulmadıysa sistem izni bir kez istenir. Soğuk açılışta sorulmaz. Hiçbir zaman atmaz.
+ */
+export async function askPushInContext(): Promise<void> {
+  if (!isNativeApp()) return;
+  try {
+    if ((await pushPermissionState()) !== "prompt") return;
+    const { Preferences } = await import("@capacitor/preferences");
+    if ((await Preferences.get({ key: PUSH_CONTEXT_ASKED_KEY })).value === "1") return;
+    await Preferences.set({ key: PUSH_CONTEXT_ASKED_KEY, value: "1" });
+    await requestPushPermission();
+  } catch {
+    /* izin bir kolaylık: düşerse iş sürer */
+  }
+}
+
 /** Sistem iznini ister; verilirse cihazı kaydeder. Öğrencinin dokunuşuyla çağrılır. */
 export async function requestPushPermission(): Promise<boolean> {
   if (!isNativeApp()) return false;

@@ -1,0 +1,22 @@
+import { NextResponse } from "next/server";
+import { isVersion } from "@/lib/platform/app-version";
+import { buildMobileConfig } from "@/lib/platform/mobile-config";
+import { nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Mobil uygulamanın sürüm, bakım ve satın alma ayarı (4 Aralık 2026). Oturum istemez, yalnız okur:
+ * `?platform=ios|android&version=1.0` (platform verilmezse tarayıcı kimliğinden). Kural `mobile-config.ts`te.
+ * `/api/app/version` eski çağıranlar için aynen duruyor.
+ */
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const param = url.searchParams.get("platform");
+  const platform =
+    param === "ios" || param === "android" ? param : nativePlatformFromUserAgent(request.headers.get("user-agent"));
+  if (!platform) return NextResponse.json({ error: "invalid_platform" }, { status: 400 });
+  const versionParam = url.searchParams.get("version");
+  const version = isVersion(versionParam) ? versionParam.trim() : null;
+  return NextResponse.json(buildMobileConfig(platform, version), { headers: { "Cache-Control": "no-store" } });
+}

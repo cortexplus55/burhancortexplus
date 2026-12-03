@@ -1,4 +1,5 @@
 import AVFoundation
+import AuthenticationServices
 import Capacitor
 import LocalAuthentication
 import StoreKit
@@ -21,8 +22,12 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "biometricVerify", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestReview", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "mediaUpdate", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "mediaStop", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "mediaStop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startAuthSession", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Süren güvenli giriş penceresi (Google ve Apple ile giriş; 4 Aralık 2026). Pencere kapanana kadar tutulur.
+    private var authSession: ASWebAuthenticationSession?
 
     @objc func biometricStatus(_ call: CAPPluginCall) {
         let biometricContext = LAContext()
@@ -99,5 +104,43 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func mediaStop(_ call: CAPPluginCall) {
         call.resolve()
+    }
+
+    /// Google ve Apple ile giriş (4 Aralık 2026): Google uygulamanın web görünümünde girişi reddeder; giriş, sistemin
+    /// güvenli giriş penceresinde (ASWebAuthenticationSession, Safari ile aynı çerezler) açılır. Dönüş adresi
+    /// `app.cortexplus.mobile://auth/callback?code=…` sayfaya geri verilir, oturumu sayfa kurar.
+    @objc func startAuthSession(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw), url.scheme == "https" else {
+            call.reject("invalid_url")
+            return
+        }
+        let scheme = call.getString("callbackScheme") ?? "app.cortexplus.mobile"
+        DispatchQueue.main.async {
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callbackURL, error in
+                self?.authSession = nil
+                if let callbackURL = callbackURL {
+                    call.resolve(["callbackUrl": callbackURL.absoluteString])
+                    return
+                }
+                if let authError = error as? ASWebAuthenticationSessionError, authError.code == .canceledLogin {
+                    call.resolve(["cancelled": true])
+                    return
+                }
+                call.resolve(["cancelled": true, "error": error?.localizedDescription ?? "failed"])
+            }
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = false
+            self.authSession = session
+            if !session.start() {
+                self.authSession = nil
+                call.resolve(["cancelled": true, "error": "start_failed"])
+            }
+        }
+    }
+}
+
+extension CortexDevicePlugin: ASWebAuthenticationPresentationContextProviding {
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        return bridge?.viewController?.view.window ?? ASPresentationAnchor()
     }
 }

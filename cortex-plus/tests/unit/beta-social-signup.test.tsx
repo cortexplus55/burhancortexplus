@@ -78,7 +78,9 @@ describe("uygulamanın tarayıcısı: Google girişi", () => {
   it("kayıt sihirbazı da aynı kuralı kullanır", () => {
     const wizard = read("src/app/kayit/signup-wizard.tsx");
     expect(wizard).toContain("const blockedApp = useGoogleBlockedWebViewApp();");
-    expect(wizard).toMatch(/\{blockedApp \? \(\s*<GoogleBlockedNote/);
+    // 4 Aralık 2026: uygulamada önce Apple/Google ile giriş (anahtar kapalıyken bugünkü not), öbür web görünümlerinde not.
+    expect(wizard).toMatch(/blockedApp === NATIVE_APP_LABEL \? \(\s*<NativeSocialSignIn/);
+    expect(wizard).toMatch(/: blockedApp \? \(\s*<GoogleBlockedNote/);
   });
 });
 

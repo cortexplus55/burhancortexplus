@@ -5,6 +5,8 @@ import { PremiumAuthShell } from "@/components/layout/premium-auth-shell";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { PasswordToggle } from "@/components/auth/password-toggle";
 import { GoogleBlockedNote } from "@/components/auth/google-blocked-note";
+import { NativeSocialSignIn } from "@/components/auth/native-social-sign-in";
+import { NATIVE_APP_LABEL } from "@/lib/auth/in-app-browser";
 import { useGoogleBlockedWebViewApp } from "@/lib/auth/in-app-browser";
 import { createClient } from "@/lib/supabase/client";
 import { signInWithGoogle } from "@/lib/auth/google-oauth";
@@ -135,7 +137,25 @@ export default function GirisPage() {
             {OTHER_DEVICE_NOTE}
           </p>
         ) : null}
-        {blockedApp ? (
+        {blockedApp === NATIVE_APP_LABEL ? (
+          // Mobil uygulama (4 Aralık 2026): Apple ve Google ile giriş sistemin güvenli penceresinde.
+          <NativeSocialSignIn
+            next={guestHandoffTarget(next, { explicitNext: Boolean(params.get("next")) })}
+            noteClassName="border-[var(--cpx-border)] text-[var(--cpx-muted)]"
+          >
+            <p className="text-center text-xs text-[var(--cpx-muted)]">
+              Apple ya da Google ile devam ederek{" "}
+              <Link href="/kullanim-kosullari" className="underline">
+                Kullanım Koşulları
+              </Link>
+              {" ve "}
+              <Link href="/kvkk" className="underline">
+                KVKK Aydınlatma Metni
+              </Link>
+              &apos;ni kabul etmiş olursun.
+            </p>
+          </NativeSocialSignIn>
+        ) : blockedApp ? (
           <GoogleBlockedNote
             app={blockedApp}
             className="border-[var(--cpx-border)] text-[var(--cpx-muted)]"

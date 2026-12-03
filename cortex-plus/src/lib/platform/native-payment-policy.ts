@@ -24,7 +24,8 @@ export const NATIVE_WEB_ONLY_PAGES = ["/fiyatlandirma", "/odeme", "/veli-odeme"]
  */
 export const NATIVE_MARKETING_PAGES = [
   "/ozellikler",
-  "/ornek",
+  // "/ornek" 4 Aralık 2026'dan beri uygulamada açık: misafir "Giriş yapmadan örnek dersi incele" ile oraya gider
+  // (0 Kredi). Sayfadaki veli ödeme bağlantısı satırı uygulamada gizli (`data-web-only`).
   "/sinav-hazirligi",
   // Sınav açılış sayfaları (27 Kasım 2026): fiyat ve veli ödeme bağlantısı anlatılır (`exam-landing-links.ts`).
   "/yks-hazirlik",
@@ -77,6 +78,19 @@ export function nativePaymentDecision(path: string, userAgent: string | null | u
 export function nativeGuestHomeRedirect(path: string, userAgent: string | null | undefined, signedIn: boolean): string | null {
   if (signedIn || path !== "/") return null;
   return isNativeUserAgent(userAgent) ? NATIVE_GUEST_HOME : null;
+}
+
+/** Kayda taşınan sorgu: yalnız davet kodu ve hedef (öbür parametreler tanıtım sayfasınındır). */
+export const NATIVE_GUEST_CARRIED_PARAMS = ["ref", "hedef"] as const;
+
+export function nativeGuestHomeSearch(params: URLSearchParams): string {
+  const carried = new URLSearchParams();
+  for (const key of NATIVE_GUEST_CARRIED_PARAMS) {
+    const value = params.get(key)?.trim();
+    if (value && value.length <= 64) carried.set(key, value);
+  }
+  const query = carried.toString();
+  return query ? `?${query}` : "";
 }
 
 /** Reddedilen isteğin cevabı: öğrenciye okunur cümle, istemciye sabit kod. */

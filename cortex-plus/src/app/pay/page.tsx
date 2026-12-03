@@ -13,6 +13,7 @@ import { getStudentAccountContext } from "@/lib/student/account-context";
 import { FounderBadge } from "@/components/student/founder-chip";
 import { headers } from "next/headers";
 import { nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
+import { storeBillingFor } from "@/lib/billing/store-billing-config";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
 import {
   STORE_CONSUMABLES,
@@ -46,6 +47,8 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           consumables={storeConsumableOffers(planRows.data)}
           currentPlan={entitlements.isPremium ? (entitlements.badge ?? entitlements.planName ?? "Plus") : null}
           founder={account?.isAdmin === true}
+          billing={storeBillingFor(nativePlatform)}
+          userId={user.id}
         />
       </AppShell>
     );

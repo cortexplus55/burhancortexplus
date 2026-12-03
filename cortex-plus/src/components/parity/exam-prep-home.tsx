@@ -1,6 +1,7 @@
 "use client";
 
 import { TWIN_EXAM_PLAIN_LABEL } from "@/lib/learning/mock-exam/past-questions";
+import { triggerHaptic } from "@/lib/platform/native";
 import { markNodeClick } from "@/lib/learning/node-open-click";
 import { primeInstantLesson, type LessonPreview } from "@/lib/learning/instant-lesson";
 import { gradeOfLabel, topicOnlyLabel } from "@/lib/learning/path-labels";
@@ -1153,7 +1154,8 @@ export function ExamPrepHome({
           <NextCardActions
             primary={
               stepAction && nextNode ? (
-                <span className="cp-step-actions" data-testid="path-step-actions">
+                // "Aç" ve "Atla"da uygulamada hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz.
+                <span className="cp-step-actions" data-testid="path-step-actions" onClickCapture={() => void triggerHaptic("light")}>
                   <Link href={openStepHref(nextNode)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-step">
                     {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(0)})` : openStepLabel(nextNode.kind)}
                   </Link>

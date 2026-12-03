@@ -291,14 +291,17 @@ describe("uygulama kilidi, mağaza değerlendirmesi, kilit ekranı denetimleri",
     expect(lockLabel("passcode", "android")).toBe("Telefon şifresiyle kilitle");
   });
 
-  it("değerlendirme: 3 başarı, 3 gün, 120 gün ara; başarı %80 ve üstü", () => {
+  // 4 Aralık 2026: bir %80+ etkinlik ya da ikinci ders; en çok 90 günde bir.
+  it("değerlendirme: bir başarı ya da iki ders, 3 gün, 90 gün ara; başarı %80 ve üstü", () => {
     const now = 10 * REVIEW_GAP_MS;
-    expect(parseReviewState("bozuk", now)).toEqual({ since: now, wins: 0, askedAt: null });
-    expect(reviewDue({ since: now - REVIEW_MIN_AGE_MS, wins: 3, askedAt: null }, now)).toBe(true);
-    expect(reviewDue({ since: now - REVIEW_MIN_AGE_MS + 1, wins: 3, askedAt: null }, now)).toBe(false);
-    expect(reviewDue({ since: 0, wins: 2, askedAt: null }, now)).toBe(false);
-    expect(reviewDue({ since: 0, wins: 9, askedAt: now - REVIEW_GAP_MS + 1 }, now)).toBe(false);
-    expect(reviewDue({ since: 0, wins: 9, askedAt: now - REVIEW_GAP_MS }, now)).toBe(true);
+    expect(REVIEW_GAP_MS).toBe(90 * 24 * 60 * 60 * 1000);
+    expect(parseReviewState("bozuk", now)).toEqual({ since: now, wins: 0, lessons: 0, askedAt: null });
+    expect(reviewDue({ since: now - REVIEW_MIN_AGE_MS, wins: 1, lessons: 0, askedAt: null }, now)).toBe(true);
+    expect(reviewDue({ since: now - REVIEW_MIN_AGE_MS + 1, wins: 1, lessons: 0, askedAt: null }, now)).toBe(false);
+    expect(reviewDue({ since: 0, wins: 0, lessons: 1, askedAt: null }, now)).toBe(false);
+    expect(reviewDue({ since: 0, wins: 0, lessons: 2, askedAt: null }, now)).toBe(true);
+    expect(reviewDue({ since: 0, wins: 9, lessons: 0, askedAt: now - REVIEW_GAP_MS + 1 }, now)).toBe(false);
+    expect(reviewDue({ since: 0, wins: 9, lessons: 0, askedAt: now - REVIEW_GAP_MS }, now)).toBe(true);
     expect(isReviewWin(4, 5)).toBe(true);
     expect(isReviewWin(3, 5)).toBe(false);
     expect(isReviewWin(0, 0)).toBe(false);
@@ -329,7 +332,8 @@ describe("uygulama kilidi, mağaza değerlendirmesi, kilit ekranı denetimleri",
   it("radyo ve podcast oynatıcısı aynı kancayı kullanır; değerlendirme yaşam döngüsü kancasında", () => {
     expect(read("src/components/parity/prep-radio.tsx")).toContain("useNativeMediaControls(");
     expect(read("src/components/parity/exam-podcast-player.tsx")).toContain("useNativeMediaControls(");
-    expect(read("src/components/parity/exam-node/use-node-lifecycle.ts")).toContain("void noteLearningWin()");
+    expect(read("src/components/parity/exam-node/use-node-lifecycle.ts")).toContain("void noteLearningWin(\"score\")");
+    expect(read("src/components/parity/exam-node/use-node-lifecycle.ts")).toContain("void noteLearningWin(\"lesson\")");
   });
 });
 

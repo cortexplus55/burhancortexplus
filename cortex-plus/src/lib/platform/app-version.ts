@@ -74,4 +74,6 @@ export const UPDATE_COPY = {
   later: "Sonra",
   iosFallback: "App Store'u aç, Cortex Plus'ı ara ve Güncelle'ye dokun.",
   androidFallback: "Google Play'i aç, Cortex Plus'ı ara ve Güncelle'ye dokun.",
+  maintenanceTitle: "Kısa bir bakım",
+  retry: "Tekrar dene",
 } as const;

@@ -34,6 +34,8 @@ import {
 import { parseTutorStyle, type TutorStyle } from "@/lib/learning/tutor-style";
 import { studentCheckDiscussPrompt, type StudentCheck } from "@/lib/solve/student-work";
 import { StudentWorkCheckCard } from "@/components/learning/student-work-check";
+import { PhotoCropper } from "@/components/learning/photo-cropper";
+import { isNativeApp } from "@/lib/platform/native";
 import { splitLiveWords } from "@/lib/learning/live-writing";
 import { useLiveWriting } from "@/components/parity/live-notebook/use-live-writing";
 import { useLivePrefs } from "@/components/parity/live-notebook/live-prefs";
@@ -70,6 +72,9 @@ export function QuestionSolver({
   tutorStyle?: TutorStyle;
 }) {
   const [file, setFile] = useState<File | null>(null);
+  // Mobil uygulamada fotoğraf yüklenmeden önce kırpılır (4 Aralık 2026): sayfadaki tek soru kalsın, fazladan soru için
+  // kredi harcanmasın.
+  const [cropping, setCropping] = useState<File | null>(null);
   const [reviewToken, setReviewToken] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -145,6 +150,14 @@ export function QuestionSolver({
       setPhase({ kind: "error", message: "Yalnız fotoğraf seçebilirsin (JPG, PNG, WEBP)." });
       return;
     }
+    if (isNativeApp()) {
+      setCropping(next);
+      return;
+    }
+    acceptPhoto(next);
+  }
+
+  function acceptPhoto(next: File) {
     setFile(next);
     setOffer(null);
     setPhase({ kind: "idle" });
@@ -302,6 +315,16 @@ export function QuestionSolver({
 
   return (
     <div className="cp-solver" data-state={phase.kind}>
+      {cropping ? (
+        <PhotoCropper
+          file={cropping}
+          onDone={(next) => {
+            setCropping(null);
+            acceptPhoto(next);
+          }}
+          onCancel={() => setCropping(null)}
+        />
+      ) : null}
       {phase.kind !== "done" ? (
         <div className="cp-solver-input">
           {/* Görünüm göndermeden önce seçilir (30 Kasım 2026): önceden yalnız çözüm geldikten sonra değişiyordu. */}

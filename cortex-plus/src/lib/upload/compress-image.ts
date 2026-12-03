@@ -16,6 +16,8 @@
  * dokunulmaz.
  */
 
+import { cropPixels, type CropRect } from "@/lib/learning/photo-crop";
+
 export const IMAGE_MAX_SIDE = 1600;
 export const IMAGE_QUALITY = 0.82;
 export const IMAGE_OUTPUT_TYPE = "image/jpeg";
@@ -88,8 +90,15 @@ async function decodeImage(file: File): Promise<Decoded | null> {
   }
 }
 
-/** Çözülmüş görüntüyü beyaz zemine, istenen boyda çizip JPEG'e kodlar. */
-async function drawJpeg(source: Decoded, target: { width: number; height: number }, quality: number): Promise<Blob | null> {
+type Region = { sx: number; sy: number; sw: number; sh: number };
+
+/** Çözülmüş görüntüyü (ya da bir bölgesini) beyaz zemine, istenen boyda çizip JPEG'e kodlar. */
+async function drawJpeg(
+  source: Decoded,
+  target: { width: number; height: number },
+  quality: number,
+  region: Region | null = null,
+): Promise<Blob | null> {
   const canvas = document.createElement("canvas");
   canvas.width = target.width;
   canvas.height = target.height;
@@ -101,7 +110,8 @@ async function drawJpeg(source: Decoded, target: { width: number; height: number
   context.imageSmoothingQuality = "high";
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, target.width, target.height);
-  context.drawImage(source.image, 0, 0, target.width, target.height);
+  if (region) context.drawImage(source.image, region.sx, region.sy, region.sw, region.sh, 0, 0, target.width, target.height);
+  else context.drawImage(source.image, 0, 0, target.width, target.height);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, IMAGE_OUTPUT_TYPE, quality));
   return blob && blob.size > 0 ? blob : null;
 }
@@ -111,17 +121,20 @@ export type EncodedImage = { blob: Blob; width: number; height: number };
 /**
  * Görüntüyü her durumda JPEG'e kodlar (fotoğraf setinin sayfası JPEG olmak zorunda). Tarayıcı çözemezse null.
  * `maxSide` / `quality` yalnız kendi bütçesi olan yüzey içindir (kâğıtta çöz: 10 fotoğraf tek gövdede).
+ * `crop` (4 Aralık 2026): soru fotoğrafının kırpılan bölgesi (0–1 oranları, `photo-crop.ts`); yön düzeltilmiş
+ * görüntüye göre, kırpma ekranının gösterdiğiyle aynı.
  */
 export async function encodeImage(
   file: File,
-  options: { maxSide?: number; quality?: number } = {},
+  options: { maxSide?: number; quality?: number; crop?: CropRect } = {},
 ): Promise<EncodedImage | null> {
   if (typeof document === "undefined") return null;
   const source = await decodeImage(file);
   if (!source) return null;
   try {
-    const target = scaledSize(source.width, source.height, options.maxSide ?? IMAGE_MAX_SIDE);
-    const blob = await drawJpeg(source, target, options.quality ?? IMAGE_QUALITY);
+    const region = options.crop ? cropPixels(options.crop, source.width, source.height) : null;
+    const target = scaledSize(region?.sw ?? source.width, region?.sh ?? source.height, options.maxSide ?? IMAGE_MAX_SIDE);
+    const blob = await drawJpeg(source, target, options.quality ?? IMAGE_QUALITY, region);
     return blob ? { blob, width: target.width, height: target.height } : null;
   } catch {
     return null;

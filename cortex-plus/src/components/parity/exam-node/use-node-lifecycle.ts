@@ -2188,13 +2188,20 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   // Mobil uygulama (26 Kasım 2026): puanlı etkinlik %80 ve üstüyle bitince mağaza değerlendirmesinin şartı sayılır
   // (`native-review.ts`; pencereyi mağaza açar, web'de hiçbir şey yapmaz). Deneme başına bir kez.
   const reviewNotedRef = useRef<string | null>(null);
+  // 4 Aralık 2026: biten ders de sayılır (ikinci dersten sonra).
   useEffect(() => {
-    if (stage !== "result" || unscored || isTimedExam) return;
+    if (stage !== "result" || isTimedExam) return;
     const key = attemptId ?? "node";
-    if (reviewNotedRef.current === key || !isReviewWin(heroScore, heroTotal)) return;
+    if (reviewNotedRef.current === key) return;
+    if (kind === "lesson") {
+      reviewNotedRef.current = key;
+      void noteLearningWin("lesson");
+      return;
+    }
+    if (unscored || !isReviewWin(heroScore, heroTotal)) return;
     reviewNotedRef.current = key;
-    void noteLearningWin();
-  }, [stage, unscored, isTimedExam, attemptId, heroScore, heroTotal]);
+    void noteLearningWin("score");
+  }, [stage, unscored, isTimedExam, attemptId, heroScore, heroTotal, kind]);
   const showCoach =
     stage === "play" &&
     Boolean(coachItem) &&

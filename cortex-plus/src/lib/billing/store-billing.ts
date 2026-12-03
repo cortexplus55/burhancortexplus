@@ -3,10 +3,12 @@
  * RevenueCat bağlantısı ve sunucunun mağaza bildirimini işleyen ucu (`/api/webhooks/revenuecat`) ayrı PR'da gelir,
  * çünkü plan etkinleştirme mantığına dokunur (`docs/delivery/MOBIL-UYGULAMA.md`, "Aşama 2").
  *
- * `STORE_BILLING_LIVE` tek kaynak (web'deki `AUTO_RENEW_SUPPORTED` gibi): `false` durduğu sürece abonelik ekranı satın
- * alma düğmesini kapalı gösterir ve nedenini yazar; uygulamada hiçbir yolla ödeme başlamaz. Mağaza ücret alıp planı
- * açmayan bir durum oluşmasın diye anahtar, sunucu ucu canlıda doğrulanmadan açılmaz. Bekçi:
- * `tests/unit/magaza-uyumluluk.test.tsx`.
+ * `STORE_BILLING_LIVE` kod varsayılanıdır (`false`): ortam anahtarı yokken abonelik ekranı satın alma düğmesini
+ * kapalı gösterir ve nedenini yazar; uygulamada hiçbir yolla ödeme başlamaz. 4 Aralık 2026'dan beri canlıda açma kararı
+ * ortam değişkenleriyle (`store-billing-config.ts`: `MOBILE_STORE_BILLING=on` + webhook sırrı + platformun RevenueCat
+ * anahtarı); RevenueCat ve `/api/webhooks/revenuecat` hazır. Mağaza ücret alıp planı açmayan bir durum oluşmasın diye
+ * anahtar, webhook sandbox'ta doğrulanmadan açılmaz. Bekçi: `tests/unit/magaza-uyumluluk.test.tsx`,
+ * `tests/unit/mobil-magaza-hazirlik.test.ts`.
  */
 export const STORE_BILLING_LIVE = false;
 

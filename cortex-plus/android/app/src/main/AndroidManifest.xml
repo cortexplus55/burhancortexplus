@@ -16,11 +16,46 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:screenOrientation="portrait"
             android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Uygulama bağlantıları (4 Aralık 2026): davet (?ref=), sınıf paylaşımı ve QR bağlantıları uygulama yüklüyse
+                 uygulamada açılır. Doğrulama /.well-known/assetlinks.json ile (ANDROID_CERT_FINGERPRINTS). Liste
+                 src/lib/platform/universal-links.ts → ANDROID_APP_LINK_PREFIXES ile aynı (bekçi tutar). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="cortexplus.app" />
+                <data android:path="/" />
+                <data android:pathPrefix="/kayit" />
+                <data android:pathPrefix="/giris" />
+                <data android:pathPrefix="/davet/" />
+                <data android:pathPrefix="/hazirlik-davet/" />
+                <data android:pathPrefix="/duello/" />
+                <data android:pathPrefix="/deneme-sinavlari" />
+                <data android:pathPrefix="/ogretmen" />
+                <data android:pathPrefix="/soru-coz" />
+                <data android:pathPrefix="/araclar" />
+                <data android:pathPrefix="/dokumanlar" />
+                <data android:pathPrefix="/ilerleme" />
+                <data android:pathPrefix="/ornek" />
+                <data android:pathPrefix="/auth/confirm" />
+                <data android:pathPrefix="/sifre-yenile" />
+            </intent-filter>
+
+            <!-- Google ve Apple ile girişin dönüşü (app.cortexplus.mobile://auth/callback): sistem tarayıcısından uygulamaya. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="app.cortexplus.mobile" />
             </intent-filter>
 
         </activity>

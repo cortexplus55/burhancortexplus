@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { askPushInContext } from "@/lib/platform/native-push";
 import type { PodcastLength } from "@/lib/learning/podcast-formats";
 import { useEffect, useState } from "react";
 import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
@@ -67,6 +68,8 @@ export function PrepPodcastSession({
     setAudioReady(false);
     // Üretim düşerse bir kez kendiliğinden, yeni istek kimliğiyle yeniden istenir (19 Ekim 2026):
     // öğrenci "üretilemedi" görmeden önce iki tam deneme yapılır.
+    // Uygulamada: podcast arka planda hazırlanırken bildirim izni (bir kez, yalnız sorulmadıysa).
+    void askPushInContext();
     void postJsonWithRetry<{
       title?: string;
       chapters?: unknown[];
