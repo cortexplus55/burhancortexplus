@@ -976,12 +976,12 @@ html:has(.cx-v3-thread) body {
   color: var(--cx-text-secondary);
   font: var(--cx-t-body-14);
 }
+/* Sona dönüş (3 Aralık 2026): sağ altta, kapsülün / ses çubuğunun hemen üstünde; sade ve okunaklı. */
 .cx-v3-jump {
   position: absolute;
   z-index: 2;
-  left: 50%;
-  bottom: calc(var(--cx-v3-dock-h, 140px) + 8px);
-  translate: -50% 0;
+  right: max(16px, calc((100% - var(--cx-v3-col)) / 2 - 24px));
+  bottom: calc(var(--cx-v3-dock-h, 140px) + 12px);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -998,6 +998,23 @@ html:has(.cx-v3-thread) body {
 .cx-v3-jump svg {
   width: 16px;
   height: 16px;
+}
+
+/* ---------- Canlı sesli ders: üst bilgi şeridinin yuvası (şeridin kendisi realtime-voice.css) ---------- */
+.cx-v3-live-info {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--cx-v3-col) + 2 * var(--cx-v3-gutter));
+  margin: 0 auto;
+  padding: 2px var(--cx-v3-gutter) 6px;
+}
+.cx-v3-live-info:empty {
+  display: none;
+}
+/* Ses çubuğu açıkken son söz çubuğun hemen üstünde, nefes payıyla durur (kenardaki geçişin altına girmez). */
+.cx-v3:has(.cx-rv) .cx-v3-col {
+  padding-bottom: 36px;
 }
 
 /* ---------- Canlı sesli ders: söylenenler akışta (çubuk yazma kapsülünün yerinde) ---------- */
@@ -1077,8 +1094,13 @@ html:has(.cx-v3-thread) body {
 .cx-v3-input::placeholder {
   color: var(--cx-text-tertiary);
 }
+/* Odak (3 Aralık 2026): içteki alan çerçevesiz (globals.css); kapsülün kenarı hafifçe aydınlanır, köşeye uyar. */
 .cx-v3-capsule:focus-within::after {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--cx-focus) 55%, transparent), color-mix(in srgb, var(--cx-focus) 18%, transparent));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cx-text-primary) 25%, transparent),
+    color-mix(in srgb, var(--cx-text-primary) 12%, transparent)
+  );
 }
 /* Tek satır (30 Kasım 2026, sadeleştirme): solda "+", ortada yazı, sağda tek eylem; ilk mesajdan önce ve sonra aynı. */
 .cx-v3-line {

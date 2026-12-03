@@ -15,7 +15,7 @@ test.describe("faz 11 · büyüme", () => {
     await page.goto("/e2e/ana-ekran?hazirlik=1&buyume=1");
     const strip = page.getByRole("region", { name: "Arkadaşını getir" });
     await expect(strip).toBeVisible();
-    await expect(strip).toContainText("İkinize de 25 Kredi Hediye");
+    await expect(strip).toContainText("İkinize de 25 Kredi hediye");
     await expect(strip.getByRole("button")).toHaveCount(2);
     const close = strip.getByRole("button", { name: "Öneriyi kapat" });
     const box = await close.boundingBox();

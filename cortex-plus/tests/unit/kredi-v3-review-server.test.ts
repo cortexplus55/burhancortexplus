@@ -123,7 +123,7 @@ const summaryRow = (row: Partial<Record<string, unknown>> = {}) => ({
 
 describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
   /* Sayılan davet (hesabını doğrulamış davetli) hediye demek değil: hediye davetli ilk çalışmasını
-     yapınca yazılıyor. Eski satır doğrulayıp hiç çalışmamış arkadaş için de "her biri için 3 ders hediye"
+     yapınca yazılıyor. Eski satır doğrulayıp hiç çalışmamış arkadaş için de "her biri için üç derslik hediye"
      diyordu, davet edenin bakiyesi 0'ken. */
   it("davetli sayılmış ama hediye yazılmamışsa hediye eklendi demez, bekliyor der", async () => {
     const client = referralClient({ summary: summaryRow({ used_count: 2 }), ledger: [] });

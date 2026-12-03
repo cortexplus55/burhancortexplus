@@ -415,7 +415,7 @@ BEGIN
   -- Uygulama içi bildirim (iki taraf). Düşse de hediye yazılmış kalır: bildirim hiçbir zaman işi düşürmez.
   BEGIN
     INSERT INTO public.notifications (user_id, title, body)
-    VALUES (p_user_id, 'Davet hediyen yazıldı', '3 ders hediye hesabına eklendi.');
+    VALUES (p_user_id, 'Davet hediyen yazıldı', 'Davet hediyen hesabına eklendi.');
     IF v_inviter_gifted THEN
       INSERT INTO public.notifications (user_id, title, body)
       VALUES (v_inviter, 'Arkadaşın ilk çalışmasını yaptı', 'Davet hediyen yazıldı: 3 ders hesabına eklendi.');

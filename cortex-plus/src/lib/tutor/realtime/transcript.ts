@@ -118,12 +118,18 @@ export function composeSavedTurns(rawTurns: unknown, rawCards: unknown): SavedTu
   return messages;
 }
 
-/** Yeni sohbetin başlığı: öğrencinin ilk cümlesinden (yoksa yedek ad). */
-export const VOICE_CONVERSATION_FALLBACK_TITLE = "Sesli ders";
+/**
+ * Sesli görüşmenin geçmişteki etiketi (3 Aralık 2026): yeni sohbetin başlığı bununla başlar, öğrenci Kütüphane'de ve
+ * sohbet geçmişinde sesli konuşmayı yazılı sohbetten ayırır; açıp okumak kredi düşürmez.
+ */
+export const VOICE_CONVERSATION_LABEL = "Sesli görüşme";
+/** Öğrencinin hiç sözü yazıya dökülmediyse başlık yalnız etiket. */
+export const VOICE_CONVERSATION_FALLBACK_TITLE = VOICE_CONVERSATION_LABEL;
 
+/** Yeni sohbetin başlığı: "Sesli görüşme · {öğrencinin ilk cümlesi}" (yoksa yalnız etiket). */
 export function conversationTitleFrom(messages: readonly SavedTurn[]): string {
   const first = messages.find((message) => message.role === "user")?.content ?? "";
   const sentence = first.split(/(?<=[.!?…])\s/)[0]?.trim() ?? "";
   const title = sentence.replace(/\s+/g, " ").slice(0, 60).trim();
-  return title || VOICE_CONVERSATION_FALLBACK_TITLE;
+  return title ? `${VOICE_CONVERSATION_LABEL} · ${title}` : VOICE_CONVERSATION_FALLBACK_TITLE;
 }

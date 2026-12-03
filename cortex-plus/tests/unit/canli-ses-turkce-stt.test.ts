@@ -31,7 +31,7 @@ import { emptyUsage } from "@/lib/tutor/realtime/config";
 /*
   Canlı sesli öğretmende Türkçe algılama (21 Kasım 2026, Burhan). Canlıda bir kısaltmanın son sesi düşerek yazıldı ve
   öğretmen bağlamdan belli olduğu hâlde "… derken … mi?" diye dersi böldü. Bu dosya üç şeyi tutar:
-    1. oturum ayarı: büyük yazıya döküm modeli, dil "tr", terim ipucu, yakın alan süzgeci, 700 ms sessizlik;
+    1. oturum ayarı: büyük yazıya döküm modeli, dil "tr", terim ipucu, yakın alan süzgeci, 750 ms sessizlik;
     2. ipucu metni: evrensel terimler + öğrencinin hazırlığının kendi konu başlıkları (her oturumda veritabanından);
     3. talimat: bağlamdan belli olan eksik duyuşta doğrulatma yok, gerçek belirsizlikte kısa soru.
   Örnekler bilerek farklı derslerden.
@@ -81,7 +81,7 @@ function fakeService(tables: Record<string, Handler>) {
 }
 
 describe("oturum ayarı: Türkçe yazıya döküm", () => {
-  it("büyük model, dil açıkça tr, yakın alan süzgeci ve 700 ms sessizlikle dönüş algılama", () => {
+  it("büyük model, dil açıkça tr, yakın alan süzgeci; dönüş algılama 450 ms baş payı, 750 ms sessizlik, 0,55 eşik", () => {
     const { input } = realtimeSessionConfig({ instructions: "x" }).audio;
     expect(REALTIME_TRANSCRIBE_MODEL).toBe("gpt-4o-transcribe");
     expect(REALTIME_TRANSCRIBE_LANGUAGE).toBe("tr");
@@ -90,14 +90,14 @@ describe("oturum ayarı: Türkçe yazıya döküm", () => {
     expect(input.noise_reduction).toEqual({ type: "near_field" });
     expect(input.turn_detection).toEqual({
       type: "server_vad",
-      threshold: 0.5,
-      prefix_padding_ms: 350,
-      silence_duration_ms: 700,
+      threshold: 0.55,
+      prefix_padding_ms: 450,
+      silence_duration_ms: 750,
       create_response: true,
       interrupt_response: true,
     });
-    expect(REALTIME_VAD_SILENCE_MS).toBe(700);
-    expect(REALTIME_VAD_PREFIX_MS).toBe(350);
+    expect(REALTIME_VAD_SILENCE_MS).toBe(750);
+    expect(REALTIME_VAD_PREFIX_MS).toBe(450);
   });
 
   it("ipucu metni evrensel terimleri ve öğrencinin kendi konularını birlikte taşır", () => {

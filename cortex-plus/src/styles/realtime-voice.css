@@ -170,12 +170,67 @@
   color: var(--cx-text-reading);
 }
 
-.cx-rv-clock {
-  flex: none;
-  margin-left: auto;
-  font: var(--cx-t-meta-m);
+/* --- Üst bilgi şeridi (3 Aralık 2026): geçen süre · kalan süre · durum rozeti ----------------------------------- */
+.cx-rv-info {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-height: 32px;
+  padding: 4px 6px 4px 12px;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-13);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cx-rv-info-time {
   font-variant-numeric: tabular-nums;
-  color: var(--cx-text-tertiary);
+  color: var(--cx-text-primary);
+  font-weight: 600;
+}
+
+.cx-rv-info-left {
+  font-variant-numeric: tabular-nums;
+}
+
+.cx-rv-info-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-meta-s);
+  letter-spacing: var(--cx-ls-label, 0.01em);
+  white-space: nowrap;
+}
+
+.cx-rv-info-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cx-text-disabled);
+  transition: background-color var(--cx-dur-color) ease;
+}
+
+.cx-rv-info[data-status="listening"] .cx-rv-info-dot {
+  background: var(--cx-brand);
+}
+
+.cx-rv-info[data-status="thinking"] .cx-rv-info-dot,
+.cx-rv-info[data-status="connecting"] .cx-rv-info-dot {
+  background: var(--cx-violet);
+  animation: cx-rv-blink 1.2s ease-in-out infinite;
+}
+
+.cx-rv-info[data-status="speaking"] .cx-rv-info-dot {
+  background: #ff4d8d;
 }
 
 .cx-rv-notice {
@@ -440,6 +495,7 @@
   .cx-rv-orb-core,
   .cx-rv-orb-halo,
   .cx-rv-status-dot,
+  .cx-rv-info-dot,
   .cx-rv-card {
     animation: none !important;
     transform: none !important;

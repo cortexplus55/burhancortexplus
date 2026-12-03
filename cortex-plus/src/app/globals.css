@@ -73,6 +73,44 @@
   }
 }
 
+/*
+  Yuvarlak sohbet kapsülleri (3 Aralık 2026, ana sayfa ve /ogretmen "Sorunu yaz, fotoğraf veya PDF ekle..."): içteki yazı
+  alanına genel odak kuralı (`:root :focus-visible`, öğretmen çerçevesinde `.cx-v3 :focus-visible`) keskin bir
+  dikdörtgen çiziyordu; alanın kendi `outline: none` kuralı daha zayıf kaldığı için kapsülün içinde köşeli bir çerçeve
+  görünüyordu. İçteki alan çerçevesiz; odak, köşe yuvarlaklığına uyan hafif bir halka olarak kapsülün kendisinde.
+  Özgüllük 0,3,1: iki genel kuralı da ezer. Kapsülün içindeki düğmeler kendi odak çerçevesini korur.
+*/
+:root :is(.cx-v3-capsule, .cx-slim-bar, .cp-exam-coach-form, .cs-sor-composer) :is(input, textarea):is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+:root :is(.cx-v3-capsule, .cx-slim-bar):focus-within {
+  box-shadow:
+    var(--cx-glass-bevel, inset 0 1px 1px #ffffff0d),
+    0 0 0 1px color-mix(in srgb, var(--cx-text-primary, #fff) 15%, transparent);
+  transition: box-shadow var(--cx-dur-color, 160ms) ease;
+}
+
+/*
+  Statik yazıya tıklayınca yanıp sönen imleç (3 Aralık 2026): başlık ve etiketlere tıklayınca (tarayıcının imleçle
+  gezinme kipi açıkken ya da odak alan bir kapta) dikey metin imleci çıkıyordu. İmleç yalnız gerçek yazı alanlarında
+  görünür; seçim ve kopyalama değişmez (ders metni, formül, çözüm ve sohbet yanıtı seçilebilir kalır).
+*/
+body {
+  caret-color: transparent;
+}
+
+:where(input, textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]) {
+  caret-color: auto;
+}
+
+/* Saf arayüz kontrolleri seçilmez: düğme, sekme, gezinme bağlantısı, rozet. İçerik metnine dokunulmaz. */
+:where(button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], summary, nav a, .cx-badge, .cx-rv-info) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Pazarlama sayfasındaki arama alanı (`.mk-prompt-bar input`, 0,2,1) çerçeveyi kaldırıyordu; yerine kutunun halkası. */
 :is(.cinematic-home, .cinematic-marketing) .mk-prompt-bar:focus-within {
   outline: 2px solid var(--c-focus);

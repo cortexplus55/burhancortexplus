@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useGrowthPrompt } from "@/lib/growth/use-growth-prompt";
-import { REFERRAL_GIFT } from "@/lib/billing/free-tier-copy";
+import { INVITE_STRIP_TEXT } from "@/lib/billing/free-tier-copy";
 
 /**
  * Ana ekran davet şeridi (Faz 11C yerleşim 7, `ui.v2.buyume`). İlk ders tamamlanınca, günde en çok bir öneri kuralıyla;
- * kapatılabilir (30 gün çıkmaz). Ödül cümlesi davet hediyesinin bugünkü sayısından (`REFERRAL_GIFT`; mekanizma
- * `grant_referral_gift`). Hiçbir şey kendiliğinden gönderilmez: yalnız "Bağlantıyı kopyala".
+ * kapatılabilir (30 gün çıkmaz). Ödül cümlesi davet hediyesinin bugünkü sayısından (`INVITE_STRIP_TEXT`, Merkezi Kredi:
+ * iki tarafa 25 Ek Kredi; mekanizma `grant_referral_gift`). Hiçbir şey kendiliğinden gönderilmez: yalnız "Bağlantıyı kopyala".
  */
 export function InviteStrip({ url, plan }: { url: string; plan: string }) {
   const { visible, dismiss } = useGrowthPrompt("home_invite", plan);
@@ -26,9 +26,7 @@ export function InviteStrip({ url, plan }: { url: string; plan: string }) {
 
   return (
     <section className="cx-growth" role="region" aria-label="Arkadaşını getir">
-      <p className="cx-t-label-13 cx-growth-text">
-        Arkadaşını getir · İkinize de {REFERRAL_GIFT}
-      </p>
+      <p className="cx-t-label-13 cx-growth-text">{INVITE_STRIP_TEXT}</p>
       <button type="button" className="cx-glass cx-growth-action" onClick={() => void copy()}>
         {copied ? "Kopyalandı" : "Bağlantıyı kopyala"}
       </button>

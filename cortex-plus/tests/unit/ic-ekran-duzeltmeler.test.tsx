@@ -39,7 +39,7 @@ describe("1) sohbet sona iner ve orada kalır", () => {
     expect(chat).toContain("box.scrollTo({ top: box.scrollHeight, behavior });");
     expect(chat).not.toMatch(/messagesEndRef\.current\?\.scrollIntoView\(\{\n\s*behavior: window\.matchMedia/);
     expect(chat).toContain("new MutationObserver(pin)");
-    expect(chat).toContain("stickToEndRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 120;");
+    expect(chat).toContain("stickToEndRef.current = box.scrollHeight - box.scrollTop - box.clientHeight <= AUTO_SCROLL_THRESHOLD_PX;");
     // İlk ölçümde alt boşluk büyür: sohbet yeniden sona iner.
     expect(chat).toContain("if (firstMeasure) requestAnimationFrame(() => scrollThreadToEndRef.current(false));");
   });

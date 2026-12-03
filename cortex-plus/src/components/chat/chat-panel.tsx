@@ -229,6 +229,10 @@ const DOCUMENT_QUESTIONS_WAIT_MS = 90_000;
 const SUMMARIZE_AND_QUIZ_PROMPT = "Bu dosyayı kısaca özetle, sonra beni 3 soruluk mini bir testle yokla.";
 /** "+" menüsündeki anlatım tarzının bu tarayıcıdaki kaydı. */
 const TEACH_MODE_STORAGE_KEY = "cp:ogretmen:anlatim";
+/** Sohbetin sonuna bu kadar yakınken (px) yeni söz gelince ekran kendiliğinden sona iner; uzaklaşınca durur. */
+export const AUTO_SCROLL_THRESHOLD_PX = 80;
+/** Öğretmen v3'te sona dönüş düğmesinin adı (canlı sesli derste ve yazılı yanıt akarken). */
+export const JUMP_TO_END_LABEL = "En alta in";
 
 function isImageName(name: string): boolean {
   return /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(name);
@@ -586,6 +590,8 @@ function ChatPanelSession({
    * mesaja dönüşür (sayfa yenilenmez).
    */
   const [liveOn, setLiveOn] = useState(false);
+  /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
+  const [liveInfoSlot, setLiveInfoSlot] = useState<HTMLDivElement | null>(null);
   const [liveEntries, setLiveEntries] = useState<LiveEntry[]>([]);
   const liveEntriesRef = useRef<LiveEntry[]>([]);
   const updateLiveEntries = (next: (current: LiveEntry[]) => LiveEntry[]) => {
@@ -900,9 +906,13 @@ function ChatPanelSession({
     öneri satırı sonradan geliyor); tek seferlik kaydırma telefonda son satırı yazma alanının arkasında bırakıyordu.
     Öğrenci yukarı kaydırmadıkça içerik her büyüdüğünde kutu sona iner; yukarı kaydırınca bırakılır.
   */
-  const threadOpen = isParitySor && (messages.length > 0 || loading);
+  // Canlı sesli ders de sohbet çerçevesidir (3 Aralık 2026): ana ekrandan "Konuş" ile açılınca mesaj yokken de kaydırma
+  // bağlanır; önce bağlanmıyordu, öğrenci söylenenleri görmek için elle aşağı kaydırıyordu.
+  const threadOpen = isParitySor && (messages.length > 0 || loading || liveOn);
   const stickToEndRef = useRef(true);
   const programmaticScrollRef = useRef(0);
+  /** Öğrencinin tekerlek / parmakla kaydırdığı an: bu süre içinde program kutuyu sona çekmez. */
+  const userScrollIntentRef = useRef(0);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
   const lastLengthRef = useRef(0);
   const [doneNote, setDoneNote] = useState("");
@@ -917,21 +927,62 @@ function ChatPanelSession({
       kaydırması" penceresini yeniliyordu; pencere hiç kapanmadığı için öğrencinin yukarı kaydırması yok sayılıyor, ekran
       zorla aşağı iniyordu. Program kutuyu yalnız aşağı kaydırır: yukarı doğru kaydırma pencere açıkken de öğrencinindir.
     */
+    /*
+      Akıllı otomatik kaydırma (3 Aralık 2026, canlı sesli ders): öğrenci sona yakınken (alt eşik AUTO_SCROLL_THRESHOLD_PX)
+      yeni kelime ya da satır gelince kutu her karede yumuşakça sona iner (`requestAnimationFrame`, karede kalan yolun
+      bir kısmı; hareket azaltmada tek adımda). Tekerlekle yukarı kaydırma ya da parmak hareketi gelince program o an
+      çekilir; öğrenci eşiğin dışına çıkınca otomatik kaydırma durur ve "En alta in" görünür, sona dönünce yeniden başlar.
+    */
     let lastTop = box.scrollTop;
+    let frame = 0;
+    const reduced = () => {
+      try {
+        return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      } catch {
+        return false;
+      }
+    };
     const onScroll = () => {
       const upward = box.scrollTop < lastTop - 1;
       lastTop = box.scrollTop;
-      if (Date.now() < programmaticScrollRef.current && !upward) return;
-      stickToEndRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+      const userMoving = Date.now() < userScrollIntentRef.current;
+      if (Date.now() < programmaticScrollRef.current && !upward && !userMoving) return;
+      stickToEndRef.current = box.scrollHeight - box.scrollTop - box.clientHeight <= AUTO_SCROLL_THRESHOLD_PX;
       setAwayFromEnd(!stickToEndRef.current);
+    };
+    const onUserIntent = (event: Event) => {
+      // Aşağı doğru tekerlek sona gidiyorsa engellemez; yukarı tekerlek ve her parmak hareketi öğrencinindir.
+      if (event.type === "wheel" && (event as WheelEvent).deltaY > 0) return;
+      userScrollIntentRef.current = Date.now() + 600;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+    const step = () => {
+      frame = 0;
+      if (!stickToEndRef.current || Date.now() < userScrollIntentRef.current) return;
+      const target = box.scrollHeight - box.clientHeight;
+      const gap = target - box.scrollTop;
+      if (gap <= 1) return;
+      programmaticScrollRef.current = Date.now() + 250;
+      box.scrollTop = reduced() || gap <= 2 ? target : box.scrollTop + Math.max(2, Math.ceil(gap * 0.35));
+      lastTop = box.scrollTop;
+      if (box.scrollTop < target - 1) frame = requestAnimationFrame(step);
     };
     const pin = () => {
       if (!stickToEndRef.current || box.scrollHeight <= box.clientHeight + 1) return;
-      programmaticScrollRef.current = Date.now() + 250;
-      box.scrollTop = box.scrollHeight;
-      lastTop = box.scrollTop;
+      if (typeof requestAnimationFrame !== "function") {
+        programmaticScrollRef.current = Date.now() + 250;
+        box.scrollTop = box.scrollHeight;
+        lastTop = box.scrollTop;
+        return;
+      }
+      if (!frame) frame = requestAnimationFrame(step);
     };
     box.addEventListener("scroll", onScroll, { passive: true });
+    box.addEventListener("wheel", onUserIntent, { passive: true });
+    box.addEventListener("touchmove", onUserIntent, { passive: true });
     const mutations = typeof MutationObserver === "undefined" ? null : new MutationObserver(pin);
     mutations?.observe(box, { childList: true, subtree: true, characterData: true });
     const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(pin);
@@ -939,7 +990,10 @@ function ChatPanelSession({
     if (box.firstElementChild) sizes?.observe(box.firstElementChild);
     pin();
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       box.removeEventListener("scroll", onScroll);
+      box.removeEventListener("wheel", onUserIntent);
+      box.removeEventListener("touchmove", onUserIntent);
       mutations?.disconnect();
       sizes?.disconnect();
     };
@@ -1138,6 +1192,22 @@ function ChatPanelSession({
     };
     // v3 sohbetinden ana ekrana dönünce yazma alanı yeni bir öğe: yeniden ölçülür.
   }, [isParitySor, v3Thread]);
+
+  /*
+    Öğretmen v3 (3 Aralık 2026): alt bölümün (yazma kapsülü ya da canlı ses çubuğu) gerçek yüksekliği ölçülür; "En alta
+    in" düğmesi onun hemen üstünde durur, ses çubuğu büyüyünce (uyarı satırı) düğme de yukarı kayar.
+  */
+  const v3DockRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const root = v3Ref.current;
+    const dock = v3DockRef.current;
+    if (!v3Thread || !root || !dock) return;
+    const sync = () => root.style.setProperty("--cx-v3-dock-h", `${Math.ceil(dock.getBoundingClientRect().height)}px`);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+    observer?.observe(dock);
+    sync();
+    return () => observer?.disconnect();
+  }, [v3Thread, liveOn]);
 
   /*
     Öğretmen v3: telefonda klavye açılınca tuval görünen alana (visualViewport) oturur; yazma kapsülü klavyenin hemen
@@ -2795,6 +2865,8 @@ function ChatPanelSession({
             historyRef={historyButtonRef}
             voice={{ on: autoSpeak, onToggle: toggleAutoSpeak }}
           />
+          {/* Canlı sesli dersin üst bilgi şeridi (geçen süre, kalan süre, durum) buraya çizilir. */}
+          {liveOn && !liveTalkSlot ? <div ref={setLiveInfoSlot} className="cx-v3-live-info" /> : null}
           <div ref={messagesScrollRef} className="cx-v3-thread" role="log" aria-live="off" aria-label="Sohbet">
             <div className="cx-v3-col">
               {/* Yapay zekâ şeffaflık notu (26 Kasım 2026, mağaza uyumluluğu): konuşmanın başında, sade tek satır. */}
@@ -2931,27 +3003,30 @@ function ChatPanelSession({
           <p className="sr-only" aria-live="polite">
             {doneNote}
           </p>
-          {awayFromEnd && loading ? (
+          {/* Sona dönüş (3 Aralık 2026): yazılı yanıt akarken ve canlı sesli derste; sağ altta, kapsülün üstünde. */}
+          {awayFromEnd && (loading || liveOn) ? (
             <button
               type="button"
               className="cx-v3-jump"
-              aria-label="Yeni mesaja git"
+              aria-label={JUMP_TO_END_LABEL}
               onClick={() => {
                 stickToEndRef.current = true;
+                userScrollIntentRef.current = 0;
                 setAwayFromEnd(false);
                 programmaticScrollRef.current = Date.now() + 700;
                 scrollThreadToEnd(true);
               }}
             >
+              {JUMP_TO_END_LABEL}
               <ChevronDown aria-hidden />
-              Yeni mesaja git
             </button>
           ) : null}
-          <div className="cx-v3-dock">
+          <div ref={v3DockRef} className="cx-v3-dock">
             {liveTalkSlot || liveOn ? null : dossierAnchor}
             {liveTalkSlot ??
               (liveOn ? (
                 <RealtimeVoiceBar
+                  infoTarget={liveInfoSlot}
                   conversationId={conversationId.current ?? null}
                   prepId={cockpitPrepId ?? fallbackPrep?.id ?? null}
                   onTranscript={(turn) => updateLiveEntries((current) => applyTranscriptUpdate(current, turn))}

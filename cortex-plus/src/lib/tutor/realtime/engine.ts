@@ -29,11 +29,18 @@ export type EngineTurn = { id: string; role: "user" | "assistant"; text: string;
 
 export type TranscriptUpdate = { role: "user" | "assistant"; text: string; final: boolean; id: string };
 
+/**
+ * Öğretmen sesinin çalma hâli (3 Aralık 2026): kanca, öğretmenin yazıya dökümünü buna göre sesle eşzamanlı açar
+ * (`speech-pacer.ts`). "interrupted": öğrenci araya girdi ya da sunucu sesi kesti; söz o an görünen kelimede donar.
+ */
+export type AudioPlayback = "started" | "stopped" | "interrupted";
+
 export type EngineEffect =
   | { type: "transcript"; turn: TranscriptUpdate }
   | { type: "card"; card: BoardCard }
   | { type: "send"; event: Record<string, unknown> }
-  | { type: "status"; status: EngineStatus };
+  | { type: "status"; status: EngineStatus }
+  | { type: "audio"; state: AudioPlayback };
 
 type RealtimeEvent = { type?: unknown; [key: string]: unknown };
 
@@ -54,6 +61,8 @@ export class RealtimeEngine {
   private outputPlaying = false;
   private responseActive = false;
   private readonly continueAfter = new Set<string>();
+  /** Sesi kesilen sözler: yalnız duyulan kısım kalır, sonradan gelen metin (sunucunun tam dökümü) yok sayılır. */
+  private readonly truncated = new Set<string>();
   private readonly boardCardMax: number;
   private cardSeq = 0;
   private imageSeq = 0;
@@ -79,6 +88,18 @@ export class RealtimeEngine {
 
   private emit(turn: EngineTurn, effects: EngineEffect[]) {
     effects.push({ type: "transcript", turn: { id: turn.id, role: turn.role, text: turn.text, final: turn.final } });
+  }
+
+  /**
+   * Sesi kesilen söz yalnız duyulan kısmıyla kalır (ekranda görünen kelimede donar; sohbete de bu kaydedilir). Sonradan
+   * gelen döküm olayları bu sözü değiştirmez. Boş kalan söz kayıttan düşer (`transcriptForEnd`).
+   */
+  truncate(id: string, text: string): void {
+    const turn = this.turns.find((entry) => entry.id === id && entry.role === "assistant");
+    if (!turn) return;
+    turn.text = text;
+    turn.final = true;
+    this.truncated.add(id);
   }
 
   /** Veri kanalı açıldı: öğretmen ilk sözü söylesin (adıyla selam, talimattaki açılış kuralı). */
@@ -150,10 +171,26 @@ export class RealtimeEngine {
         }
         break;
       }
-      case "input_audio_buffer.speech_started":
+      case "input_audio_buffer.speech_started": {
+        /*
+          Doğal araya girme (3 Aralık 2026): öğretmen konuşurken ya da cevabını hazırlarken öğrenci konuşmaya başladı.
+          Sunucu da sözü keser (`interrupt_response`), ama onu beklemeden: süren cevap iptal edilir, çalan ses temizlenir
+          (WebRTC'de `output_audio_buffer.clear`; belge gereği önce `response.cancel`), ekrandaki söz o an okunan
+          kelimede donar ve durum hemen "dinliyor" olur. Öğretmenin kendi sesinin bunu tetiklememesi mikrofonun yankı
+          giderme ayarına (`echoCancellation`) ve sunucu eşiğine bağlıdır.
+        */
+        const interrupting = this.outputPlaying || this.responseActive;
         this.userSpeaking = true;
+        if (interrupting) {
+          if (this.responseActive) effects.push({ type: "send", event: { type: "response.cancel" } });
+          if (this.outputPlaying) effects.push({ type: "send", event: { type: "output_audio_buffer.clear" } });
+          this.outputPlaying = false;
+          this.continueAfter.clear();
+          effects.push({ type: "audio", state: "interrupted" });
+        }
         this.setStatus("listening", effects);
         break;
+      }
       case "input_audio_buffer.speech_stopped":
         this.userSpeaking = false;
         this.setStatus("thinking", effects);
@@ -163,17 +200,17 @@ export class RealtimeEngine {
         if (!this.outputPlaying && !this.userSpeaking) this.setStatus("thinking", effects);
         break;
       case "response.output_audio_transcript.delta": {
+        // Metin sesten önce gelir: "konuşuyor" yalnız ses gerçekten çalınca (`output_audio_buffer.started`).
         const id = String(raw.item_id ?? "");
-        if (!id) break;
+        if (!id || this.truncated.has(id)) break;
         const turn = this.turn(id, "assistant");
         turn.text += String(raw.delta ?? "");
         this.emit(turn, effects);
-        if (!this.userSpeaking) this.setStatus("speaking", effects);
         break;
       }
       case "response.output_audio_transcript.done": {
         const id = String(raw.item_id ?? "");
-        if (!id) break;
+        if (!id || this.truncated.has(id)) break;
         const turn = this.turn(id, "assistant");
         const text = String(raw.transcript ?? "").trim();
         if (text) turn.text = text;
@@ -183,11 +220,14 @@ export class RealtimeEngine {
       }
       case "output_audio_buffer.started":
         this.outputPlaying = true;
+        effects.push({ type: "audio", state: "started" });
         if (!this.userSpeaking) this.setStatus("speaking", effects);
         break;
       case "output_audio_buffer.stopped":
       case "output_audio_buffer.cleared":
         this.outputPlaying = false;
+        // "stopped": ses sonuna kadar çaldı; "cleared": ses kesildi (sunucu araya girmeyi gördü ya da biz temizledik).
+        effects.push({ type: "audio", state: type === "output_audio_buffer.stopped" ? "stopped" : "interrupted" });
         this.setStatus(this.userSpeaking ? "listening" : this.responseActive ? "thinking" : "listening", effects);
         break;
       case "response.function_call_arguments.done": {

@@ -223,8 +223,10 @@ describe("akış: öğrenci yukarı kaydırınca", () => {
       pushChunk("Isı çevreye ");
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    // Öğrenci hemen (programın kaydırma penceresi açıkken) yukarı kaydırır.
+    // Öğrenci hemen (programın kaydırma penceresi açıkken) tekerlekle yukarı kaydırır. 3 Aralık 2026: sona iniş artık
+    // karelere yayılıyor (requestAnimationFrame); öğrencinin hareketi tekerlek / parmak olayından tanınır.
     await act(async () => {
+      fireEvent.wheel(scroller, { deltaY: -300 });
       scroller.scrollTop = 100;
       fireEvent.scroll(scroller);
     });
@@ -234,7 +236,72 @@ describe("akış: öğrenci yukarı kaydırınca", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(scroller.scrollTop).toBe(100);
-    expect(screen.getByRole("button", { name: "Yeni mesaja git" })).toBeTruthy();
+    // Öğretmen v3: "En alta in" (3 Aralık 2026); bayrak kapalı eski görünüm: "Yeni mesaja git".
+    expect(screen.getByRole("button", { name: "teacherV2" in mode ? "En alta in" : "Yeni mesaja git" })).toBeTruthy();
+  });
+});
+
+describe("akıllı otomatik kaydırma (3 Aralık 2026)", () => {
+  it("alttayken yeni söz gelince karelere yayılarak sona iner; yukarı kaydırınca durur ve 'En alta in' çıkar; basınca yeniden başlar", async () => {
+    let pushChunk!: (text: string) => void;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        pushChunk = (text) => controller.enqueue(new TextEncoder().encode(text));
+      },
+    });
+    mockFetch({ "/api/ai/chat": () => new Response(stream, { status: 200, headers: { "X-Message-Id": mid(9) } }) });
+    const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: QUESTION_THREAD });
+    const scroller = container.querySelector<HTMLDivElement>(".cx-v3-thread")!;
+    let height = 2000;
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => height });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 400 });
+    const box = screen.getByPlaceholderText(/Sorunu yaz/);
+    fireEvent.change(box, { target: { value: "Peki ısı nereye gider?" } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+    // Öğrenci sonda: yeni söz gelince ekran kendiliğinden iner (elle kaydırmaya gerek yok).
+    await act(async () => {
+      height = 2400;
+      pushChunk("Isı çevreye yayılır. ");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => expect(scroller.scrollTop).toBeGreaterThanOrEqual(height - 400 - 1), { timeout: 3000 });
+    expect(screen.queryByRole("button", { name: "En alta in" })).toBeNull();
+
+    // Yukarı kaydırınca otomatik kaydırma durur; "En alta in" görünür ve yeni söz ekranı aşağı çekmez.
+    await act(async () => {
+      fireEvent.wheel(scroller, { deltaY: -400 });
+      scroller.scrollTop = 600;
+      fireEvent.scroll(scroller);
+    });
+    expect(screen.getByRole("button", { name: "En alta in" })).toBeTruthy();
+    await act(async () => {
+      height = 2900;
+      pushChunk("Sürtünen yüzeyler ısınır.");
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    expect(scroller.scrollTop).toBe(600);
+
+    // Düğmeye basınca sona iner ve yeniden yapışır.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "En alta in" }));
+    });
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(height - 400);
+    expect(screen.queryByRole("button", { name: "En alta in" })).toBeNull();
+  });
+
+  it("eşik 80 px; sesli ders açıkken de kaydırma bağlı; tekerlek ve parmak hareketi öğrencinin", async () => {
+    const { AUTO_SCROLL_THRESHOLD_PX, JUMP_TO_END_LABEL } = await import("@/components/chat/chat-panel");
+    expect(AUTO_SCROLL_THRESHOLD_PX).toBe(80);
+    expect(JUMP_TO_END_LABEL).toBe("En alta in");
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("src/components/chat/chat-panel.tsx", "utf8");
+    expect(source).toContain("const threadOpen = isParitySor && (messages.length > 0 || loading || liveOn);");
+    expect(source).toContain('box.addEventListener("wheel", onUserIntent, { passive: true });');
+    expect(source).toContain('box.addEventListener("touchmove", onUserIntent, { passive: true });');
+    expect(source).toContain("frame = requestAnimationFrame(step);");
+    expect(source).toContain("{awayFromEnd && (loading || liveOn) ? (");
   });
 });
 
