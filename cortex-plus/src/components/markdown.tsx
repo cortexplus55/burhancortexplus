@@ -1,6 +1,8 @@
 "use client";
 
 import "katex/dist/katex.min.css";
+// Başlıklar (h1–h6) ve kaynak ayracı rozeti her sohbet yüzeyinde aynı (1 Aralık 2026).
+import "@/styles/chat-markdown.css";
 import { useMemo } from "react";
 import { hasMath, plainMath } from "@/lib/learning/math-split";
 import { renderMarkdownWith } from "@/lib/markdown-core";

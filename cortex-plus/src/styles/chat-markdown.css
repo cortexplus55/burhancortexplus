@@ -1,0 +1,63 @@
+/*
+  Sohbet Markdown'ı: başlıklar ve kaynak ayracı rozeti (1 Aralık 2026). Öğretmen sohbeti, hazırlık sohbeti, "Eğitmene
+  Sor", Akılda kalsın kartı ve tekrar destesi aynı çekirdekten (`markdown-core`) çizer; bu stil de tek yerde
+  (`components/markdown.tsx` ve `components/chat/source-badge.tsx` yükler). Renkler `--cx-*` belirteçlerinden; iki
+  temada da yazı en az 4,5:1.
+*/
+
+/* Başlık rengi çevresinden (kâğıt görünümlü kartta da okunur); yalnız ölçü ve satır aralığı. */
+.cp-md-h {
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* Rozet satırı (`p.cx-source-line`) kendi kenar boşluğunu yazmaz: aralığı sohbet yüzeyinin akışı verir. */
+.cx-source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.cx-source-badge::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.cx-source-badge[data-kind="document"] {
+  background: var(--cx-brand-weak);
+  color: var(--cx-text-brand);
+}
+
+.cx-source-badge[data-kind="sources"] {
+  color: var(--cx-text-tertiary);
+}
+
+/* Öğretmen v3: hap değil, tek soluk satır (rengi ve yazısı satırın kendi sınıfından). */
+.cx-source-badge[data-tone="quiet"] {
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.cx-source-badge[data-tone="quiet"]::before {
+  content: none;
+}

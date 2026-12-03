@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Markdown } from "@/components/markdown";
+import { SourceBadge } from "@/components/chat/source-badge";
 import { MathText } from "@/components/learning/math-text";
 import { formatSourceSections, generalOnlyAnswer } from "@/lib/ai/source-sections";
 import { splitTutorChrome, type ReplyChip, type ReplyQuote } from "@/lib/learning/tutor-reply";
@@ -279,7 +280,8 @@ export function TutorReplyView({
 
   return (
     <>
-      {view.badge ? <p className="cp-tutor-badge">{view.badge}</p> : null}
+      {/* "Materyal dışı" ayracı metindeki öbür ayraçlarla aynı yapısal rozet (1 Aralık 2026; önce sarı düz etiketti). */}
+      {view.badge ? <SourceBadge kind="general" label={view.badge} /> : null}
       {view.verdict ? (
         <VerdictChip label={view.verdict.label} verdict={view.verdict.verdict} />
       ) : null}

@@ -3,8 +3,8 @@
  * `Belgeden:` ve `Genel bilgiden:`. Bu etiketler düz metin olarak geliyordu;
  * öğrenci hangi cümlenin belgeden geldiğini ayırt edemiyordu.
  *
- * Bu dönüşüm yalnızca satır başındaki etiketleri Markdown başlığa çevirir;
- * içerik ve kaynak numaraları değişmez. Etiket yoksa metin aynen döner.
+ * Bu dönüşüm yalnızca satır başındaki etiketleri kendi satırına alır (ekranda rozet, 1 Aralık 2026'ya kadar
+ * Markdown başlığıydı); içerik ve kaynak numaraları değişmez. Etiket yoksa metin aynen döner.
  */
 const DOC_LABEL = /^\s*(?:#+\s*)?(?:\*\*)?Belgeden\s*:(?:\*\*)?\s*$/im;
 const GENERAL_LABEL = /^\s*(?:#+\s*)?(?:\*\*)?Genel bilgiden\s*:(?:\*\*)?\s*$/im;
@@ -15,8 +15,12 @@ const GENERAL_INLINE = /^\s*(?:\*\*)?Genel bilgiden\s*:(?:\*\*)?\s*(?=\S)/im;
 const OUTSIDE_INLINE = /^\s*(?:\*\*)?Materyal dışı\s*:(?:\*\*)?\s*(?=\S)/im;
 const OUTSIDE_EN_INLINE = /^\s*(?:\*\*)?Outside the material\s*:(?:\*\*)?\s*(?=\S)/im;
 
-export const DOC_HEADING = "#### Belgeden";
-export const GENERAL_HEADING = "#### Genel bilgiden — kaynak gösterilmez";
+/*
+  Bölüm ayracı satırları (1 Aralık 2026): Markdown başlığı ("#### Belgeden") değil, kendi satırında düz etiket. Ekranda
+  ortak çizici (`markdown-core` `sourceLabelOf`) onu yapısal rozete çevirir; ham "####" hiçbir yüzeye sızmaz.
+*/
+export const DOC_HEADING = "Belgeden";
+export const GENERAL_HEADING = "Genel bilgiden — kaynak gösterilmez";
 /** Düz `####` başlık cümleye yapışınca ekranda ham markdown kalıyordu. */
 export const OUTSIDE_HEADING = "[[rozet:Materyal dışı]]";
 export const OUTSIDE_HEADING_EN = "[[rozet:Outside the material]]";
@@ -37,8 +41,8 @@ export function hasSourceSections(content: string): boolean {
  */
 function isolateHeadings(content: string): string {
   return content.replace(
-    /[ \t]*(#{1,6}[ \t]*(?:Belgeden|Genel bilgiden(?:[ \t]*—[ \t]*kaynak gösterilmez)?))[ \t]*:?[ \t]*\n*/g,
-    "\n\n$1\n\n",
+    /[ \t]*#{1,6}[ \t]*(Belgeden|Genel bilgiden(?:[ \t]*[—–-][ \t]*kaynak gösterilmez)?)[ \t]*:?[ \t]*\n*/gi,
+    (_all, label: string) => `\n\n${/^belgeden$/i.test(label) ? DOC_HEADING : GENERAL_HEADING}\n\n`,
   );
 }
 

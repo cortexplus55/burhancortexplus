@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { Markdown } from "@/components/markdown";
+import { SourceBadge } from "@/components/chat/source-badge";
 import { MathText } from "@/components/learning/math-text";
 import { RememberCard } from "@/components/chat/remember-card";
 import { TeacherQuickCheck } from "@/components/chat/teacher-quick-check";
@@ -30,9 +31,8 @@ function SegmentedBody({ body }: { body: string }) {
       {segments.map((segment, index) => (
         <div key={index} className="cx-v3-seg" data-general={segment.general || undefined}>
           {segment.general ? (
-            <p className="cx-v3-general" data-v3-static>
-              {GENERAL_NOTE_TEXT}
-            </p>
+            // Sohbetin öbür ayraçlarıyla aynı yapısal rozet; görünüşü v3'ün tek soluk satırı (1 Aralık 2026).
+            <SourceBadge kind="general" label={GENERAL_NOTE_TEXT} tone="quiet" className="cx-v3-general" data-v3-static />
           ) : null}
           <div className="cx-v3-md">
             <Markdown content={texifyUnicodeMath(segment.text)} variant="parity" />

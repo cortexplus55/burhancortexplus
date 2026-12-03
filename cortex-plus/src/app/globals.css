@@ -14,6 +14,26 @@
     @apply bg-background text-foreground;
     font-family: var(--font-ui), var(--font-geist-sans), system-ui, sans-serif;
   }
+
+  /*
+    Bağlantı rengi her ekranda temadan (1 Aralık 2026, ürün sahibi: "tarayıcının varsayılan bağlantı rengi #0000ee
+    hiçbir ekranda görünmesin"). Ziyaret edilmiş bağlantı da açıkça aynı kurala bağlı. `:where` özgüllüğü sıfır: kendi
+    rengini yazan bağlantıyı (sınıf, satır içi stil) asla ezmez, yalnız tarayıcının rengini. Bekçi:
+    `tests/unit/sohbet-markdown-baslik-rozet.test.tsx`.
+  */
+  :where(a, a:visited) {
+    color: inherit;
+  }
+}
+
+/*
+  Rengi olmayan içerik bağlantısı (Markdown çizicisinin bastığı `cp-md-link`: sohbet, Eğitmene Sor, müfredat dersi)
+  marka belirtecinden: açık temada #4338ca, koyu temada #a5b4fc (ikisi de zeminde 4,5:1'in üstünde). Katmanın dışında:
+  sınıf yalnız `src/lib` içinde geçiyor, Tailwind'in tarama listesinde değil. Sınıf seçicisi ziyaret edilmiş bağlantıyı da
+  kapsar; `:visited` ayrıca yazılmadı (özgüllüğü artırıp bir yüzeyin kendi bağlantı rengini yalnız ziyarette ezerdi).
+*/
+.cp-md-link {
+  color: var(--cx-text-brand);
 }
 
 /* kıyas ürünü zemini düz (17 Ekim 2026): üstteki altın ışıma kalktı. */
