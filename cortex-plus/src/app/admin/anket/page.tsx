@@ -52,8 +52,8 @@ export default async function AdminAnketPage() {
       ) : null}
       <AdminNote tone="info">
         Anket {enabled ? <strong>açık</strong> : <strong>kapalı</strong>}: o hafta en az bir etkinlik açan, hesabı iki
-        günden eski öğrenciye Sınavlar sayfasında haftada bir kez dört soru. Kapatmak için Özellik Anahtarları →{" "}
-        <strong>{settingKeyLabel(SURVEY_FLAG)}</strong>.
+        günden eski öğrenciye Sınavlar sayfasında haftada bir kez dört soru. Kapatmak için Özellik Anahtarları
+        sayfasındaki <strong>{settingKeyLabel(SURVEY_FLAG)}</strong> anahtarını kapat.
       </AdminNote>
 
       <AdminCard

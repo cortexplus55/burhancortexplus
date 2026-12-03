@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { formatDayLong } from "@/lib/format";
 import type { LearningTrackingView } from "@/components/parity/exam-prep-home";
 import { READY_HEADLINE } from "@/lib/learning/learning-tracking";
@@ -57,7 +58,8 @@ export function ExamPrepAssessment({
   return (
     <div className="cp-exam-page">
       <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
-        ← Yola dön
+        <CtaArrow direction="back" />
+        Yola dön
       </Link>
       <header className="cp-exam-trail-head" style={{ marginTop: "1rem" }}>
         <h1>Sınav öncesi genel değerlendirme</h1>

@@ -1,7 +1,10 @@
 /*
-  Sözlü Sınav: soruyu okuma payı (30 Kasım 2026). Soru görünür, 45 sn'lik cevap süresi henüz işlemez;
+  Sözlü Sınav: soruyu okuma payı (30 Kasım 2026). Soru görünür, cevap süresi henüz işlemez;
   "Soruyu oku · 5" sayacı, ince bir azalan çubuk ve "Cevaba başla" (payı atlar). Renk stüdyonun kendi
   vurgusu (`--ls-accent`); yazı ölçüsü `.ls-timer`'dan (yeni boyut yok).
+
+  1 Aralık 2026'dan beri ortak bileşen (`oral-question-session.tsx`): Çalışma Stüdyosu ve hazırlık yolundaki
+  sözlü deneme aynı öğeleri çizer. Masada (`.ls-oral-prep--desk`) vurgu ana eylem rengi, yazı ölçüsü token'dan.
 */
 
 .ls-oral-prep {
@@ -40,6 +43,34 @@
   to {
     transform: scaleX(0);
   }
+}
+
+/* Hazırlık sözlüsünün masası: payı soru kartının içinde, sola hizalı; sınav süresi bu arada durur. */
+.ls-oral-prep--desk {
+  --ls-accent: var(--c-action);
+  align-items: flex-start;
+  margin: 0 0 0.75rem;
+}
+
+.ls-oral-prep--desk .ls-oral-prep-count {
+  font: var(--t-mono-m);
+  font-variant-numeric: tabular-nums;
+  color: var(--c-action);
+}
+
+.ls-oral-prep--desk .ls-oral-prep-skip {
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 1px solid var(--c-border-strong);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--c-text);
+  font: var(--t-button-s);
+  cursor: pointer;
+}
+
+.cp-oral-timer-pill.is-paused {
+  color: var(--c-text-muted);
 }
 
 /* Hareket azaltmada çubuk dolu durur; sayı yine saniye saniye azalır. */

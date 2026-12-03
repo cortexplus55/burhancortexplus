@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, X } from "lucide-react";
 import { toast } from "sonner";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cn } from "@/lib/utils";
 import { TUTOR_STYLE_OPTIONS, type TutorStyle } from "@/lib/learning/tutor-style";
 import {
@@ -270,7 +271,7 @@ export function ProfileDialog({
             </button>
             {!showAllSettingsLink ? null : (
               <a className="cp-settings-link" href="/ayarlar">
-                Bütün ayarlar: görünüm, e-posta, şifre, gizlilik →
+                Bütün ayarlar: görünüm, e-posta, şifre, gizlilik <CtaArrow />
               </a>
             )}
           </div>

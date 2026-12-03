@@ -6,7 +6,8 @@ import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { nearDuplicateSentence, sentenceCoveredBy } from "@/lib/text/turkish";
-import { Check, ChevronLeft, CircleCheck, Clock, CornerDownLeft, FileText, Gauge, Info, KeyRound, ListChecks, Star, Target, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronLeft, CircleCheck, Clock, FileText, Gauge, Info, KeyRound, ListChecks, Star, Target, TriangleAlert, X } from "lucide-react";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { BRIEF_COPY, briefHasClosing, briefHasPreface, lessonBrief, type LessonBrief } from "@/lib/learning/lesson-brief";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { honestReadingMinutes } from "@/lib/learning/lesson-coherence";
@@ -230,7 +231,7 @@ function ReferenceTable({ table }: { table: NonNullable<LessonV2["sections"][num
       ) : null}
       {overflows ? (
         <p className="als-reference-table-hint als-reference-table-hint--wide" aria-hidden>
-          Tablonun devamı için yana kaydır →
+          Tablonun devamı için yana kaydır <CtaArrow direction="forward" />
         </p>
       ) : null}
       <div className="als-reference-table-scroll" ref={scrollRef} tabIndex={overflows ? 0 : undefined}>
@@ -2308,14 +2309,14 @@ export function ExamLessonSteps({
         <div className="als-feedback" role="status">
           <span>{gradeResult?.message ?? "Notlandırılamadı. Yeniden dene."}</span>
           <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
-            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CornerDownLeft className="h-4 w-4" aria-hidden /> : null}
+            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
           </button>
         </div>
       ) : revealed && check && hasVerdict ? (
         <div className={correct ? "als-feedback is-right" : "als-feedback is-wrong"} role="status">
           <span>{correct ? "🎉 Harika!" : "🤔 Yanlış"}</span>
           <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
-            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CornerDownLeft className="h-4 w-4" aria-hidden /> : null}
+            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
           </button>
         </div>
       ) : mustAnswer || step.kind === "building" ? null : (
@@ -2329,7 +2330,7 @@ export function ExamLessonSteps({
                 : last
                   ? "Dersi bitir"
                   : "Devam et"}
-          {!advancing ? <CornerDownLeft className="h-4 w-4" aria-hidden /> : null}
+          {!advancing ? <CtaArrow direction="enter" /> : null}
         </button>
       )}
 

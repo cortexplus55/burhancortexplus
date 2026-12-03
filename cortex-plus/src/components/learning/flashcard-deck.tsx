@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RichBody } from "@/components/parity/lesson-rich-text";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cn } from "@/lib/utils";
 
 type Card = { id: string; front: string; back: string };
@@ -194,10 +195,11 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
         {decks.length > 1 ? (
           <button
             type="button"
-            className="min-h-11 text-sm font-semibold text-[var(--cs-muted)]"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--cs-muted)]"
             onClick={() => setOpenId(null)}
           >
-            ← Destelere dön
+            <CtaArrow direction="back" />
+            Destelere dön
           </button>
         ) : null}
         <FlashcardDeck title={open.title} cards={open.cards} />

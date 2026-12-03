@@ -10,6 +10,7 @@ import { requireStudentArea } from "@/lib/auth/session";
 import { PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { examPrepLessonReplayHref, examPrepLessonRewriteHref, examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import { nodeResultView } from "@/lib/learning/node-result";
+import { measuredAttemptScore } from "@/lib/learning/measured-score";
 import { resultStages } from "@/lib/learning/result-stages";
 import { replayLabel } from "@/lib/learning/feedback-copy";
 import { mockReviewHref } from "@/lib/learning/mock-exam/prep-node-link";
@@ -67,9 +68,11 @@ export default async function NodeResultPage({ params }: { params: Promise<{ pre
   const mockReview = mockReviewHref(prepId, node.kind as string, attempt.payload);
   if (mockReview) redirect(mockReview);
 
+  // Ölçümsüz bitiş (çözülen soru 0, kayıtta `0/1` + `scoreMeasured: false`) yüzde üretmez: "Soru çözülmedi".
+  const measured = measuredAttemptScore(attempt);
   const view = nodeResultView({
-    score: attempt.score as number | null,
-    total: attempt.total as number | null,
+    score: measured?.score ?? null,
+    total: measured?.total ?? 0,
     startedAt: (attempt.started_at as string | null) ?? null,
     createdAt: attempt.created_at as string,
     updatedAt: (attempt.updated_at as string | null) ?? null,
@@ -114,8 +117,8 @@ export default async function NodeResultPage({ params }: { params: Promise<{ pre
     : null;
   const stages = resultStages({
     kind: node.kind as string,
-    score: attempt.score as number | null,
-    total: attempt.total as number | null,
+    score: measured?.score ?? null,
+    total: measured?.total ?? null,
     streak,
     topicGain: (attempt.payload as { topicGain?: unknown } | null)?.topicGain,
     openMisconceptions,
@@ -153,6 +156,11 @@ export default async function NodeResultPage({ params }: { params: Promise<{ pre
             <div>
               <dt>Doğruluk</dt>
               <dd>%{view.pct}</dd>
+            </div>
+          ) : view.unmeasured ? (
+            <div>
+              <dt>Doğruluk</dt>
+              <dd>{view.unmeasured}</dd>
             </div>
           ) : null}
           {view.minutes != null ? (

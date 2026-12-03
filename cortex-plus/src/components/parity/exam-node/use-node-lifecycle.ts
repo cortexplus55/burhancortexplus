@@ -1430,9 +1430,11 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     setGradingSince(null);
     setGradingLate(false);
     setResultPolling(null);
+    // `total: 0` = çözülen soru 0 (1 Aralık 2026): puansız sonuç, "Soru çözülmedi". Eskiden `|| 1` onu 1'e çeviriyordu.
+    const reportedTotal = typeof data.total === "number" ? data.total : Number.NaN;
     setScore({
       score: Number(data.score) || 0,
-      total: Number(data.total) || 1,
+      total: Number.isFinite(reportedTotal) && reportedTotal >= 0 ? reportedTotal : 1,
       retried: Number(data.retried) || 0,
     });
     const earned = Number(data.stars) || 0;

@@ -41,6 +41,7 @@ import { rememberMisconceptions, unseenLessonReviews } from "@/lib/learning/node
 import { claimCompletion, completedAttemptBody, releaseCompletionClaim, storeCompletionResult, type CompletionOutcome } from "@/lib/learning/node/completion";
 import { loadPrepTopicIndex, sameTopicAsNode, testedTopicRow } from "@/lib/learning/node/topics";
 import { mistakeDraftsFromAttempt, nonPoolQuizAnswers, poolQuizAnswers, scoreAttempt } from "@/lib/learning/node/score";
+import { SCORE_MEASURED_KEY, UNMEASURED_STORED } from "@/lib/learning/measured-score";
 import { recordAnswerEvidence } from "@/lib/mastery-map/exam-evidence";
 import { recordPoolAnswers } from "@/lib/content-pool/record-answers";
 import { refreshStudentMemory } from "@/lib/learning/student-memory";
@@ -119,7 +120,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
    */
   const runCompletion = async (background: boolean): Promise<CompletionOutcome> => {
     // Kartlar öğrencinin gördüğü listeyle notlanır (`cardsAsShown`, 30 Ekim 2026): oturum "8/10", sonuç "6/8" demesin.
-    const shownPayload = cardsAsShown((attempt.payload ?? {}) as Record<string, unknown>, lessonReviewCards);
+    let shownPayload = cardsAsShown((attempt.payload ?? {}) as Record<string, unknown>, lessonReviewCards);
     // Bitişin konusu içeriğin sorduğu konudur (30 Ekim 2026, `topic-identity.ts`): öğrenci düğümün konusu dışında bir
     // konu seçtiyse (sözlü konu seçici, `?konu=`) içerik o konunun adını taşır. Önerilen pratik, yol uyarlaması, tekrar
     // ve Yanlışlar Defteri de o konuya gider; kayıt açılan düğümde kalır. Birden çok konuyu kapsayan içerikte konu yok.
@@ -192,8 +193,22 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
         oralExtras = report;
       }
     }
-    // Tamamlama fonksiyonu `p_total < 1`'i `invalid_score` ile reddeder; öğrenci 503 görmesin.
-    if (!(scored.total >= 1)) scored = { ...scored, score: 0, total: 1 };
+    // Çözülen soru 0 (1 Aralık 2026): puan ölçülmedi. Önceden `1/1` (dersin eski yolunda `N/N`) yazılıp "%100"
+    // okunuyordu. Tamamlama fonksiyonu `p_total < 1`'i `invalid_score` ile reddettiği için kayda `0/1` gider ve
+    // kayıt `scoreMeasured: false` taşır (`measured-score.ts`); yanıt `total: 0` döner, ekran "Soru çözülmedi" yazar.
+    // Adım yine tamamlanır (okuma adımı gibi: kapsam artar, doğruluk değişmez).
+    let measured = true;
+    if (!(scored.total >= 1)) {
+      measured = false;
+      scored = { score: 0, total: 0, retried: 0 };
+      shownPayload = { ...shownPayload, [SCORE_MEASURED_KEY]: false };
+      await awaitLoggedWrite(
+        "node_complete_unmeasured_mark_failed",
+        { nodeId, attemptId: attempt.id },
+        service.from("exam_prep_node_attempts").update({ payload: shownPayload }).eq("id", attempt.id),
+      );
+    }
+    const stored = measured ? { score: scored.score, total: scored.total } : UNMEASURED_STORED;
     const answersForRpc = teachingV2 ? stripAnswerMeta(mergedAnswers) : mergedAnswers;
 
     // Sonuca göre yol (20 Ekim 2026): düşük sonuçta konunun odaklı pratiği araya girer, yüksekte
@@ -243,13 +258,15 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       p_prep_id: prepId,
       p_node_id: nodeId,
       p_attempt_id: attempt.id,
-      p_score: scored.score,
-      p_total: scored.total,
+      p_score: stored.score,
+      p_total: stored.total,
       p_answers: answersForRpc,
     });
     if (completeError || !completed) return { ok: false, code: "completion_failed" };
     // İlerleme önbelleği (1 Aralık 2026): hazırlık sayfası, liste ve /ilerleme yeniden doğrulanır; asla atmaz.
     revalidatePrepProgress(prepId);
+    // Ölçümsüz bitişte kayıttaki `0/1` istemciye gitmez: yanıt `total: 0` (yüzde yok).
+    const reported = measured ? { score: completed.score, total: completed.total } : { score: 0, total: 0 };
     // Etkinlik bitince pencere bir adım kayar (25 Ekim 2026, canlı test P1-1): ders biter bitmez
     // sıradaki test/kart yazılmaya başlar; öğrenci "Devam et"e bastığında hazırdır. Yazım varsa atlanır.
     if (attempt.status !== "completed") {
@@ -540,6 +557,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       userId,
       source: "prep",
       ref: prepStarRef({ attemptId: attempt.id as string, nodeId, payload: attempt.payload, day: istanbulDay() }),
+      // Yıldız doğru sayısından; ölçümsüz bitişte kayıttaki 0/1 ile yanıttaki 0/0 aynı yıldızı verir.
       amount: prepStars(kind, completed.score, completed.total),
     });
 
@@ -557,8 +575,8 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
 
     const body: Record<string, unknown> = {
       ok: true,
-      score: completed.score,
-      total: completed.total,
+      score: reported.score,
+      total: reported.total,
       stars,
       retried: scored.retried,
       nextHref,

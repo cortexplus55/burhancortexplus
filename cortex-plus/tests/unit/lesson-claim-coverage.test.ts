@@ -21,9 +21,10 @@ describe("lesson score and result layout", () => {
     };
     expect(scoreLessonChecks(lesson, { lessonMisses: [0] })).toEqual({ score: 2, total: 3, retried: 1 });
     expect(scoreLessonChecks(lesson, { lessonMisses: [0, 0, 2] })).toEqual({ score: 1, total: 3, retried: 2 });
+    // Sorusu olmayan ders ölçülmedi: 0/0, sahte %100 (1/1) değil (1 Aralık 2026).
     expect(scoreLessonChecks({ sections: [{}] }, {})).toEqual({
-      score: 1,
-      total: 1,
+      score: 0,
+      total: 0,
       retried: 0,
     });
   });

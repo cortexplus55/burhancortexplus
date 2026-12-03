@@ -153,7 +153,8 @@
   font: var(--cx-t-meta-s);
 }
 
-/* Alt eylem: tek brand hap (52 px) ve "↵" ipucu (klavyeli cihazda). */
+/* Alt eylem: tek brand hap (52 px). Yön oku yalnız düğmenin kendi simgesinden (`CtaArrow`, 1 Aralık 2026): burada
+   ikinci bir ok ("↵" sözde öğesi) yazılmaz; simgenin yanında çift ok çıkıyordu. */
 [data-ui~="ders"] .als-cta:not(.als-cta--inline) {
   min-height: 52px;
   border: 0;
@@ -166,13 +167,6 @@
 [data-ui~="ders"] .als-cta:not(.als-cta--inline):hover:not(:disabled),
 [data-ui~="ders"] .als-cta:not(.als-cta--inline):focus-visible {
   scale: 1.03;
-}
-@media (hover: hover) and (pointer: fine) {
-  [data-ui~="ders"] .als-cta:not(.als-cta--inline)::after {
-    content: "↵";
-    margin-left: var(--cx-space-8);
-    opacity: 0.7;
-  }
 }
 
 /* "Farklı anlat" ve "İki şık arasında kaldım" HER ZAMAN weak. */

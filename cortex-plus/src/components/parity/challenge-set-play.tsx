@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ExamQuizPlay } from "@/components/parity/exam-quiz-play";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { scoreQuizAnswers, type PublicQuizQuestion, type QuizQuestion } from "@/lib/learning/exam-quiz";
 import { PREP_HOME_COPY } from "@/lib/learning/exam-wizard-copy";
 import { postJsonWithRetry } from "@/lib/learning/generation-retry";
@@ -48,7 +49,8 @@ export function ChallengeSetPlay({ prepId }: { prepId: string }) {
     return (
       <section className="cp-exam-page">
         <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
-          ← Geri
+          <CtaArrow direction="back" />
+          Geri
         </Link>
         <h1>{PREP_HOME_COPY.challenge}</h1>
         <p className="text-sm text-[var(--cp-muted)]">{PREP_HOME_COPY.challengeLead}</p>

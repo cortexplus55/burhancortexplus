@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { ParityExamRunner } from "@/components/parity/exam-runner";
 import { PaperExamRunner } from "@/components/parity/paper-exam-runner";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { stripAnswerKeyForActiveExam } from "@/lib/security/answer-key-columns";
@@ -57,7 +58,8 @@ export default async function ExamPrepDenemePage({
         <div className="cp-exam-page">
           <p>Sorular henüz hazır değil.</p>
           <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
-            ← Konu yoluna dön
+            <CtaArrow direction="back" />
+            Konu yoluna dön
           </Link>
         </div>
       )}

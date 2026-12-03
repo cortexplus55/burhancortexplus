@@ -2,6 +2,7 @@ import Link from "next/link";
 import { MarketingPage } from "@/components/layout/marketing-page";
 import { CURRICULUM } from "@/lib/curriculum/registry";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
 // Kanonik adres ve sayfaya özel paylaşım bilgisi (20 Kasım 2026, Faz 3).
@@ -29,7 +30,10 @@ export default function ResmiPage() {
       description={`Veri sürümü ${CURRICULUM.version}. Her satırın kaynağı ve sha256 özeti aşağıda.`}
     >
       <p className="mk-eyebrow">
-        <Link href="/mufredat">Resmî müfredat →</Link>
+        <Link href="/mufredat" className="inline-flex items-center gap-1">
+          Resmî müfredat
+          <CtaArrow />
+        </Link>
       </p>
 
       <section className="mt-8">

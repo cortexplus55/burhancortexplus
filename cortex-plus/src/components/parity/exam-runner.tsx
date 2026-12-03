@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { ScratchPad } from "@/components/parity/scratch-pad";
 import { RichBody } from "@/components/parity/lesson-rich-text";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cn } from "@/lib/utils";
 import { possessiveAccusativeSuffix } from "@/lib/text/number-suffix";
 import {
@@ -641,11 +642,12 @@ export function ParityExamRunner({
         <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
           <button
             type="button"
-            className="h-12 rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 text-sm font-semibold disabled:opacity-45"
+            className="inline-flex h-12 items-center gap-1 rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 text-sm font-semibold disabled:opacity-45"
             disabled={index === 0}
             onClick={() => goTo(index - 1)}
           >
-            ← Önceki
+            <CtaArrow direction="back" />
+            Önceki
           </button>
           <button
             type="button"
@@ -657,10 +659,11 @@ export function ParityExamRunner({
           {index < questions.length - 1 ? (
             <button
               type="button"
-              className="cp-exam-continue cp-exam-continue--primary h-12 min-w-[7rem] rounded-full px-5 text-sm font-semibold"
+              className="cp-exam-continue cp-exam-continue--primary h-12 min-w-[7rem] gap-1 rounded-full px-5 text-sm font-semibold"
               onClick={() => goTo(index + 1)}
             >
-              Sonraki →
+              Sonraki
+              <CtaArrow />
             </button>
           ) : (
             <button

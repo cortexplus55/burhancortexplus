@@ -9,6 +9,7 @@ import { readLessonV2 } from "@/lib/learning/lesson-v3";
 import { reviewDraftsFromAttempt } from "@/lib/learning/review-items";
 import type { MistakeDraft } from "@/lib/learning/mistake-notebook";
 import { storedTrueFalseKey } from "@/lib/learning/answer-key-consistency";
+import { payloadScoreUnmeasured } from "@/lib/learning/measured-score";
 
 export function scoreAttempt(
   kind: PlanNodeKind,
@@ -54,12 +55,17 @@ export function scoreAttempt(
   return { score: 1, total: 1, retried: 0 };
 }
 
+/**
+ * Bitmiş kaydın istemciye giden puanı. Ders cevaplardan yeniden sayılır; ölçümsüz bitiş (`scoreMeasured: false`,
+ * kayıtta `0/1`) `total: 0` döner — istemci bunu "Soru çözülmedi" diye yazar, yüzde üretmez (1 Aralık 2026).
+ */
 export function lessonScoreForClient(
   payload: unknown,
   answers: Record<string, unknown>,
   fallbackScore: number,
   fallbackTotal: number,
 ) {
+  if (payloadScoreUnmeasured(payload)) return { score: 0, total: 0, retried: 0 };
   const data = (payload ?? {}) as { type?: string; lesson?: { sections?: { check?: unknown }[] } };
   if (data.type === "lesson") return scoreLessonChecks(readLessonV2(data.lesson) ?? { sections: [] }, answers);
   return { score: fallbackScore, total: fallbackTotal, retried: 0 };

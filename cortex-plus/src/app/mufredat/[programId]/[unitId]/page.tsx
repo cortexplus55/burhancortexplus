@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { MarketingPage } from "@/components/layout/marketing-page";
 import { SupersededNotice } from "@/components/curriculum/superseded-notice";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { programSources } from "@/lib/curriculum/registry";
 import {
   NOINDEX_FOLLOW,
@@ -109,7 +110,10 @@ export default async function UnitPage({ params }: Params) {
         ]}
       />
       <p className="mk-eyebrow">
-        <Link href={`/mufredat/${program.id}`}>← {program.label}</Link>
+        <Link href={`/mufredat/${program.id}`} className="inline-flex items-center gap-1">
+          <CtaArrow direction="back" />
+          {program.label}
+        </Link>
       </p>
       {label ? (
         <p className="mk-card mt-4 p-3 text-sm text-[var(--mk-muted)]" data-testid="tree-label">

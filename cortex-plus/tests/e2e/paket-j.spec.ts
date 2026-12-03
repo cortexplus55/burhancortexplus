@@ -108,9 +108,9 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     await page.goto("/e2e/deneme");
     await expect(page.getByText("1 / 20", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /Seçenek 1 B/ }).click();
-    await page.getByRole("button", { name: "Sonraki →" }).click();
+    await page.getByRole("button", { name: "Sonraki", exact: true }).click();
     await page.getByRole("button", { name: /Seçenek 2 C/ }).click();
-    await page.getByRole("button", { name: "Sonraki →" }).click();
+    await page.getByRole("button", { name: "Sonraki", exact: true }).click();
     await expect(page.getByText("3 / 20", { exact: true })).toBeVisible();
 
     // Taslak tarayıcıya hemen yazılır; yenilemeden önce yazıldığını bekle (CI'ın geliştirme sunucusunda yenilenen sayfa
@@ -121,7 +121,7 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     await page.reload();
     await expect(page.getByText("3 / 20", { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("2 / 20 yanıtlandı")).toBeVisible();
-    await page.getByRole("button", { name: "← Önceki" }).click().catch(() => undefined);
+    await page.getByRole("button", { name: "Önceki", exact: true }).click().catch(() => undefined);
     await expect(page.getByRole("button", { name: /Seçenek 2 C/ })).toHaveAttribute("aria-pressed", "true");
   });
 

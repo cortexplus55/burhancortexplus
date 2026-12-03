@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 
 const WRONG_TYPE_LABEL: Record<string, string> = {
   misconception: "Yanılgı",
@@ -50,7 +51,8 @@ export function ExamPrepReviews({
   return (
     <div className="cp-exam-page">
       <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
-        ← Yola dön
+        <CtaArrow direction="back" />
+        Yola dön
       </Link>
       <header className="cp-exam-trail-head" style={{ marginTop: "1rem" }}>
         <h1>Yanlışlar ve tekrarlar</h1>
