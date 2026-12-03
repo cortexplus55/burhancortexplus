@@ -75,39 +75,37 @@ describe("satın alma e-postası pakete göre değişir", () => {
     expect(purchaseKindFor({ slug: "ucretsiz", is_premium: false, billing_period: "monthly" })).toBeNull();
   });
 
-  it("her paketin konusu ve dönem hakkı kendi; sayılar kredi tablosundan", async () => {
+  it("her paketin konusu ve dönem hakkı kendi; kredi satırı tek kaynaktan, adet vaadi yok (Merkezi Kredi)", async () => {
     const { renderPurchaseMail, allowanceForPurchase } = await import("@/lib/email/lifecycle-templates");
-    const { PLAN_WORK_BY_ID, workCount } = await import("@/lib/billing/plan-value");
     const { PLAN_ALLOWANCES } = await import("@/lib/credits/price-table");
+    const { PLAN_CREDIT_GRANTS } = await import("@/lib/credits/config");
     const ends = "2026-12-08T09:00:00.000Z";
+    const grant = (slug: string) => PLAN_CREDIT_GRANTS.find((plan) => plan.slug === slug)!.credits.toLocaleString("tr-TR");
 
     const monthly = renderPurchaseMail({ kind: "plus_monthly", firstName: "ada", planName: "Plus", endsAt: ends, ...base });
-    expect(monthly.subject).toBe("Ada, Plus'a hoş geldin! Bir ay boyunca her şey açık");
+    expect(monthly.subject).toBe(`Ada, Plus'a hoş geldin: ${grant("plus-aylik")} Paket Kredisi hesabında`);
     expect(allowanceForPurchase({ kind: "plus_monthly" })).toBe(PLAN_ALLOWANCES.plusMonthly);
-    const lessons = workCount(PLAN_ALLOWANCES.plusMonthly, PLAN_WORK_BY_ID.lesson).toLocaleString("tr-TR");
-    expect(monthly.text).toContain(`- ${lessons} ders`);
+    expect(monthly.text).toContain(`${grant("plus-aylik")} Paket Kredisi hesabında; dönem sonunda sıfırlanır. Ek Kredi süresizdir.`);
     expect(monthly.text).toContain("Otomatik yenileme yok");
     expect(monthly.text).toContain("sözleşme örneğin ayrı bir e-postayla geldi");
 
     const weekly = renderPurchaseMail({ kind: "plus_weekly", firstName: "ada", planName: "Plus", endsAt: ends, ...base });
-    expect(weekly.subject).toBe("Ada, Sınav Haftan başladı: 7 gün boyunca Plus açık");
-    const weekLessons = workCount(PLAN_ALLOWANCES.plusWeekly, PLAN_WORK_BY_ID.lesson).toLocaleString("tr-TR");
-    expect(weekly.text).toContain(`- ${weekLessons} ders`);
+    expect(weekly.subject).toBe(`Ada, Sınav Haftan başladı: ${grant("plus-haftalik")} Paket Kredisi hesabında`);
     expect(weekly.text).toContain("Sınav Sabahı kâğıdını");
-    // Faz 4: plan satırı fiyat sayfasıyla aynı ("Haftada ~115 ders / 178 test / 2.500 sohbet").
-    expect(weekly.text).toMatch(/^Haftada ~115 ders \/ 178 test \/ 2\.500 sohbet/m);
 
     const sigma = renderPurchaseMail({ kind: "sigma", firstName: "ada", planName: "Sigma", endsAt: ends, ...base });
-    expect(sigma.subject).toContain("Sigma'ya hoş geldin");
-    expect(sigma.text).toContain("Plus’taki her şey");
+    expect(sigma.subject).toBe(`Ada, Sigma'ya hoş geldin: ${grant("sigma-aylik")} Paket Kredisi hesabında`);
+    expect(sigma.text).toContain("paket bazlı kilit yok");
 
-    const addon = renderPurchaseMail({ kind: "addon", firstName: "ada", planName: "Ek Kredi 150", addonCredits: 2500, ...base });
-    expect(addon.subject).toBe("Ek paketin hesabına eklendi");
-    expect(addon.text).toMatch(/Yaklaşık [\d.]+ mesaj ya da [\d.]+ ders kadar ek kullanım\./);
+    const addon = renderPurchaseMail({ kind: "addon", firstName: "ada", planName: "200 Ek Kredi", addonCredits: 200, ...base });
+    expect(addon.subject).toBe("200 Ek Kredi hesabına eklendi");
+    expect(addon.text).toContain("200 Ek Kredi hesabında; süresizdir.");
     expect(addon.text).not.toContain("Otomatik yenileme yok");
 
     for (const mail of [monthly, weekly, sigma, addon]) {
       expect(mail.text).not.toMatch(/undefined|NaN|\bnull\b/);
+      // Adet vaadi yok ("~115 ders", "7.200"), paket kilidi yok.
+      expect(mail.text).not.toMatch(/~\s?\d+ ders|7\.200|Plus'a özel|Sigma'ya özel|Sadece Plus/);
       // Hizmet e-postası: çıkış bağlantısı yok, satış dili yok.
       expect(mail.text).not.toMatch(/abonelikten çık|indirim|son fırsat|kaçırma/i);
     }
@@ -119,8 +117,9 @@ describe("satın alma e-postası pakete göre değişir", () => {
     expect(trial.subject).toBe("Ada, 14 günlük Plus denemen başladı");
     expect(trial.text).toContain("ücret alınmaz");
     expect(trial.text).not.toContain("sözleşme örneğin");
-    // Faz 4: Plus 4.350 kredi / 30 gün × 14 gün.
-    expect(allowanceForPurchase({ kind: "trial", trialDays: 14 })).toBe(Math.round((4350 * 14) / 30));
+    // Merkezi Kredi: Plus aylık Paket Kredisi / 30 gün × deneme günü.
+    const { PLAN_ALLOWANCES } = await import("@/lib/credits/price-table");
+    expect(allowanceForPurchase({ kind: "trial", trialDays: 14 })).toBe(Math.round((PLAN_ALLOWANCES.plusMonthly * 14) / 30));
     const gift = renderPurchaseMail({ kind: "plus_monthly", firstName: "ada", planName: "Plus", giftedByParent: true, ...base });
     expect(gift.text).toContain("velinin yaptığı ödemeyle");
     expect(gift.text).not.toContain("sözleşme örneğin");

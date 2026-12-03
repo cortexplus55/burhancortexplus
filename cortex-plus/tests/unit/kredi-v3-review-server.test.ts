@@ -87,30 +87,25 @@ describe("hazırlık geneli adımın sayacı (bulgu 7)", () => {
   });
 });
 
-describe("sayaç fonksiyonu yokken eski yola düşüş (bulgu 24)", () => {
+describe("tek ayırma yolu (3 Aralık 2026, Merkezi Kredi; eski sayaç düşüşü kalktı)", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("tek satır yapılandırılmış uyarı yazar; öğrenci metni yok", async () => {
+  it("ders tarifenin tutarıyla tek fonksiyondan ayrılır; sayaç fonksiyonu hiç sorulmaz, uyarı yok", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const calls: string[] = [];
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
     const service = {
-      rpc: vi.fn(async (name: string) => {
-        calls.push(name);
-        if (name === "credit_reserve_metered") {
-          return { data: null, error: { code: "PGRST202", message: "Could not find the function public.credit_reserve_metered" } };
-        }
-        if (name === "credit_reserve") return { data: "res-1", error: null };
-        if (name === "credit_claim_operation") return { data: { state: "claimed", amount: 30 }, error: null };
+      rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+        calls.push({ name, args });
+        if (name === "credit_reserve_amount") return { data: "res-1", error: null };
+        if (name === "credit_claim_operation") return { data: { state: "claimed", amount: 5 }, error: null };
         return { data: null, error: null };
       }),
     };
     const result = await reserveCredits(service as never, USER, "STUDY_PLAN_GENERATE", "key-1");
-    expect(result).toEqual({ ok: true, reservationId: "res-1", cost: 30 });
-    // Ders sayacındaki işte önce ücretsiz ders kapısı hesabın planına bakar (11 Kasım 2026 akşamı); bu sahte
-    // istemcide plan okunamaz, kapı kararı SQL'e bırakır ("open") ve ayırma bugünkü sırayla sürer.
-    expect(calls.filter((name) => name !== "is_admin")).toEqual(["credit_reserve_metered", "credit_reserve", "credit_claim_operation"]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith("credit_reserve_metered_missing", { actionCode: "STUDY_PLAN_GENERATE", meter: "lesson" });
+    expect(result).toMatchObject({ ok: true, reservationId: "res-1", cost: 5 });
+    expect(calls.map((call) => call.name)).toEqual(["credit_reserve_amount", "credit_claim_operation"]);
+    expect(calls[0]!.args).toMatchObject({ p_amount: 5, p_action_code: "STUDY_PLAN_GENERATE" });
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("fonksiyon varken uyarı yok", async () => {

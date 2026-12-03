@@ -89,7 +89,9 @@ describe("kapı tek pencere: Yetersiz Kredi (3 Aralık 2026, Merkezi Kredi)", ()
       inShell(account(), <CreditGate open onOpenChange={() => undefined} message={freeLimitReachedLine("lesson")} meter="lesson" />);
       const dialog = screen.getByRole("dialog", { name: "Yetersiz Kredi" });
       expect(dialog.textContent).not.toMatch(/Plus'ta|Pazartesi|yenilenene kadar|hakkın bitti/);
-      expect(dialog.textContent).toContain("Bu işlem için yeterli kredin yok.");
+      // Kapının kendi kredi cümlesi (paket dili taşımadığı için süzülmez) pencerede durur.
+      expect(dialog.textContent).toContain(freeLimitReachedLine("lesson"));
+      expect(freeLimitReachedLine("lesson")).toMatch(/kredin yetmiyor/);
       expect(screen.getByRole("link", { name: "200 Ek Kredi Al (₺199)" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "Paketleri İncele" })).toBeTruthy();
     } finally {
