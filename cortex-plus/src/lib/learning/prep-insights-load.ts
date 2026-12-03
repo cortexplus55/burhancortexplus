@@ -14,6 +14,7 @@ import { topicStepCounts, topicStepShares } from "@/lib/learning/topic-step-cove
 import { pathSkipKindsForView } from "@/lib/billing/node-free-meter";
 import { attemptTopicFields, buildPrepProgressView, solvedQuestions } from "@/lib/learning/prep-progress-view";
 import { loadPrepMockResults } from "@/lib/learning/prep-mock-results";
+import { measuredAttemptFields } from "@/lib/learning/measured-score";
 import { createServiceClient } from "@/lib/supabase/server";
 import {
   buildPrepRadarView,
@@ -168,8 +169,8 @@ async function loadInsights(
     nodes,
     attempts: (attemptRows ?? []).map((row) => ({
       nodeId: row.node_id as string,
-      score: typeof row.score === "number" ? row.score : null,
-      total: typeof row.total === "number" ? row.total : null,
+      // Ölçümsüz bitiş (çözülen soru 0) doğruluğa girmez (1 Aralık 2026): hazırlık sayfasıyla aynı okuyucu.
+      ...measuredAttemptFields(row),
       createdAt: row.created_at as string,
       solved: solvedQuestions(row.payload),
       ...attemptTopicFields(row),

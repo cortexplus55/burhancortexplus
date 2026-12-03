@@ -18,10 +18,15 @@ import {
 import type { OralTeacherMoodId } from "@/lib/learning/oral-exam-chrome";
 import { oralDeskAnswer } from "@/lib/learning/oral-first-answer";
 import { cleanFeedbackText, feedbackKicker } from "@/lib/learning/feedback-copy";
+import { OralReadPause, useOralQuestionSession } from "@/components/learning/oral/oral-question-session";
 
 /**
  * Sözlü soru ekranı: küre + soru metni + mikrofon + yazılı yedek.
  * Mikrofon reddedilirse yazılı mod sürer.
+ *
+ * Okuma payı ve süre Çalışma Stüdyosu'ndaki Sözlü Sınav'la ortak oturum kancasından (1 Aralık 2026,
+ * `useOralQuestionSession`): her soru açılınca 5 sn "Soruyu oku", sınav süresi o arada durur; "Cevaba başla",
+ * mikrofon ya da yazmaya başlamak payı bitirir. Süre bütün sınavındır (`scope: "session"`).
  */
 export function OralAnswerDesk({
   index,
@@ -54,7 +59,8 @@ export function OralAnswerDesk({
   onAdvance: (answer: string, firstAnswer?: string) => void;
   onFinish: (answer: string, firstAnswer?: string) => void;
 }) {
-  const [left, setLeft] = useState(minutes * 60);
+  const session = useOralQuestionSession({ questionKey: index, answerSeconds: minutes * 60, scope: "session" });
+  const left = session.answerLeft;
   const [probe, setProbe] = useState<{ question: string; hint: string | null } | null>(null);
   const [follow, setFollow] = useState("");
   const [note, setNote] = useState("");
@@ -93,14 +99,6 @@ export function OralAnswerDesk({
       recorder.current = null;
     };
   }, [prompt, index]);
-
-  useEffect(() => {
-    setLeft(minutes * 60);
-    const timer = window.setInterval(() => {
-      setLeft((current) => (current > 0 ? current - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [minutes]);
 
   useEffect(() => {
     if (!recording) {
@@ -144,6 +142,8 @@ export function OralAnswerDesk({
   }
 
   async function listen() {
+    // Mikrofona basan öğrenci cevaba başlamıştır: okuma payı biter (stüdyoyla aynı kural).
+    session.beginAnswer();
     setMicNote("");
     setStatus("listening");
     const next = await startRecording({ onLevel: setLevel });
@@ -241,7 +241,10 @@ export function OralAnswerDesk({
     <section className="cp-oral cp-oral-desk">
       <header className="cp-oral-desk-bar">
         <span className="cp-oral-chip">Soru {index + 1}/{total}</span>
-        <span className={`cp-oral-timer-pill${left <= 60 ? " is-urgent" : ""}`}>
+        <span
+          className={`cp-oral-timer-pill${left <= 60 ? " is-urgent" : ""}${session.reading ? " is-paused" : ""}`}
+          data-testid="oral-session-timer"
+        >
           <Timer className="h-4 w-4" aria-hidden />
           {clock(left)}
         </span>
@@ -274,6 +277,15 @@ export function OralAnswerDesk({
 
       <article className="cp-oral-question-card">
         <h1>{prompt}</h1>
+        {session.reading && !probe ? (
+          <OralReadPause
+            left={session.readLeft}
+            answerSeconds={minutes * 60}
+            scope="session"
+            onStart={session.beginAnswer}
+            className="ls-oral-prep--desk"
+          />
+        ) : null}
         <button
           type="button"
           className="cp-oral-textbtn"
@@ -324,7 +336,12 @@ export function OralAnswerDesk({
           aria-label={probe ? "Takip cevabın" : "Cevabın"}
           placeholder="Konuşarak veya yazarak yanıtla"
           value={currentValue}
-          onChange={(event) => (probe ? setFollow(event.target.value) : onChange(event.target.value))}
+          onChange={(event) => {
+            // Yazmaya başlayan öğrenci cevaba başlamıştır: okuma payı biter.
+            session.beginAnswer();
+            if (probe) setFollow(event.target.value);
+            else onChange(event.target.value);
+          }}
         />
       </div>
 

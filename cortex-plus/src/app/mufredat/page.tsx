@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MarketingPage } from "@/components/layout/marketing-page";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { CURRICULUM, listProgramSummaries } from "@/lib/curriculum/registry";
 import { programGroupLabel } from "@/lib/curriculum/program-group";
 import { supersededBy } from "@/lib/curriculum/seo";
@@ -81,7 +82,10 @@ export default function MufredatPage() {
         {PRODUCT_SUMMARY}
       </p>
       <p className="mk-eyebrow">
-        <Link href="/resmi">Resmî takvim, sınav yapıları ve eksik veri →</Link>
+        <Link href="/resmi" className="inline-flex items-center gap-1">
+          Resmî takvim, sınav yapıları ve eksik veri
+          <CtaArrow />
+        </Link>
       </p>
       {[...groups.entries()].map(([group, list]) => (
         <section key={group} className="mt-8">

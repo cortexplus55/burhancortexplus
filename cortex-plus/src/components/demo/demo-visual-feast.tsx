@@ -10,6 +10,7 @@ import {
   MemoryHookCard,
 } from "@/components/parity/lesson-visual-cards";
 import { TOOLS } from "@/lib/parity/tools";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import "@/styles/exam-lesson-steps.css";
 
 /**
@@ -111,9 +112,10 @@ export function DemoVisualFeast() {
           </div>
           <Link
             href={`/kayit?next=${encodeURIComponent("/araclar/birim-cember")}`}
-            className="dm-btn dm-btn--sm dm-feast-sim-link"
+            className="dm-btn dm-btn--sm dm-feast-sim-link gap-1.5"
           >
-            Ücretsiz kaydol, {SIM_TOOL.title} aracını aç →
+            Ücretsiz kaydol, {SIM_TOOL.title} aracını aç
+            <CtaArrow />
           </Link>
           <p className="dm-feast-sim-note">
             Araçlar kayıtlı hesapta açılır; burası ön izleme.

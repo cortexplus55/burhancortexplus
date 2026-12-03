@@ -12,6 +12,7 @@ import {
   type ActivityCategory,
   type ActivityEvent,
 } from "@/lib/admin/activity-feed";
+import { UNMEASURED_LINE } from "@/lib/learning/measured-score";
 
 /**
  * Kullanıcı etkinlikleri: on kaynaktan son N günün olayları (8 Kasım 2026). Her kaynak ayrı okunur; biri düşerse
@@ -77,7 +78,10 @@ export async function loadActivity(service: SupabaseClient, query: ActivityQuery
         const { data, error } = await scoped(
           service
             .from("exam_prep_node_attempts")
-            .select("id, user_id, status, score, total, created_at, updated_at, exam_prep_nodes(kind, title), exam_preps(title)")
+            // `scoreMeasured`: ölçümsüz bitiş işareti (1 Aralık 2026); içeriğin kendisi okunmaz.
+            .select(
+              "id, user_id, status, score, total, created_at, updated_at, scoreMeasured:payload->scoreMeasured, exam_prep_nodes(kind, title), exam_preps(title)",
+            )
             .gte("created_at", sinceIso),
         )
           .order("created_at", { ascending: false })
@@ -104,7 +108,13 @@ export async function loadActivity(service: SupabaseClient, query: ActivityQuery
               userId: String(row.user_id),
               category: "calisma",
               label: `${kind} bitirdi`,
-              detail: [scoreText(num(row.score), num(row.total)), where].filter(Boolean).join(" · ") || null,
+              detail:
+                [
+                  row.scoreMeasured === false ? UNMEASURED_LINE : scoreText(num(row.score), num(row.total)),
+                  where,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || null,
             });
           }
         }

@@ -28,13 +28,8 @@ import {
   EXAMINER_VIBE_OPTIONS,
   type ExaminerVibe,
 } from "@/lib/learning/examiner-vibe";
-import {
-  ORAL_PREP_SECONDS,
-  ORAL_STUDIO_NAME,
-  ORAL_TURN_SECONDS as TURN_SECONDS,
-  oralPrepLabel,
-} from "@/lib/learning/oral-studio-turn";
-import "@/styles/oral-studio-prep.css";
+import { ORAL_STUDIO_NAME, ORAL_TURN_SECONDS as TURN_SECONDS } from "@/lib/learning/oral-studio-turn";
+import { OralReadPause, useOralQuestionSession } from "@/components/learning/oral/oral-question-session";
 
 /** expectedPoints: belgeden beklenen noktalar; puanlama bunlara göre yapılır (19 Ekim 2026). */
 type Question = { prompt: string; hint?: string; expectedPoints?: string[] };
@@ -72,65 +67,33 @@ export function OralStudio({
   const [answer, setAnswer] = useState("");
   const [answers, setAnswers] = useState<string[]>([]);
   const [listening, setListening] = useState(false);
-  const [seconds, setSeconds] = useState(TURN_SECONDS);
-  /** Soruyu okuma payında kalan saniye; 0 olunca cevap süresi başlar. */
-  const [prepLeft, setPrepLeft] = useState(ORAL_PREP_SECONDS);
-  /** Okuma payı bitti (ya da "Cevaba başla"ya basıldı): cevap süresi işliyor. */
-  const [answering, setAnswering] = useState(false);
   const [score, setScore] = useState<number | null>(null);
   const [feedback, setFeedback] = useState("");
   const [paywall, setPaywall] = useState(false);
   const recRef = useRef<ReturnType<typeof createRecognizer>>(null);
-  const timerRef = useRef<number | null>(null);
+  // Okuma payı ve soru başına 45 sn: hazırlık içi sözlüyle aynı oturum kancası (1 Aralık 2026).
+  const session = useOralQuestionSession({
+    questionKey: index,
+    answerSeconds: TURN_SECONDS,
+    scope: "question",
+    active: phase === "play",
+  });
+  const answering = !session.reading;
+  const seconds = session.answerLeft;
 
   useEffect(() => () => {
     stopSpeech();
     recRef.current?.stop();
-    if (timerRef.current) window.clearInterval(timerRef.current);
   }, []);
 
-  // Okuma payı: soru görünür, cevap süresi henüz işlemez (30 Kasım 2026).
-  useEffect(() => {
-    if (phase !== "play" || answering) return;
-    const id = window.setInterval(() => {
-      setPrepLeft((n) => Math.max(0, n - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [phase, index, answering]);
-
-  useEffect(() => {
-    if (phase === "play" && !answering && prepLeft <= 0) setAnswering(true);
-  }, [phase, answering, prepLeft]);
-
-  // Cevap süresi yalnız okuma payı bitince (ya da "Cevaba başla" ile) başlar.
-  useEffect(() => {
-    if (phase !== "play" || !answering) return;
-    setSeconds(TURN_SECONDS);
-    if (timerRef.current) window.clearInterval(timerRef.current);
-    timerRef.current = window.setInterval(() => {
-      setSeconds((n) => {
-        if (n <= 1) {
-          if (timerRef.current) window.clearInterval(timerRef.current);
-          return 0;
-        }
-        return n - 1;
-      });
-    }, 1000);
-    return () => {
-      if (timerRef.current) window.clearInterval(timerRef.current);
-    };
-  }, [phase, index, answering]);
-
-  /** Yeni bir soru (ya da tur baştan): önce okuma payı, cevap süresi dolu bekler. */
+  /** Yeni bir tur (aynı ilk soruyla): okuma payı ve soru süresi baştan. Soru değişince kanca kendisi sıfırlar. */
   function beginQuestion() {
-    setAnswering(false);
-    setPrepLeft(ORAL_PREP_SECONDS);
-    setSeconds(TURN_SECONDS);
+    session.restart();
   }
 
   /** Okuma payını atla: cevap süresi hemen başlar. Mikrofon ve yazma da payı bitirir. */
   function beginAnswer() {
-    if (!answering) setAnswering(true);
+    session.beginAnswer();
   }
 
   async function start(topic: string) {
@@ -334,24 +297,15 @@ export function OralStudio({
               {seconds}s
             </p>
           ) : (
-            // Okuma payı (30 Kasım 2026): soru görünür, cevap süresi henüz işlemez. Sayaç her saniye değiştiği için
-            // ekran okuyucuya okunmaz; kuralı bir kez söyleyen satır var.
-            <div className="ls-oral-prep" data-testid="oral-prep">
-              <p className="ls-timer ls-oral-prep-count" aria-live="off">
-                {oralPrepLabel(prepLeft)}
-              </p>
-              <span
-                className="ls-oral-prep-bar"
-                aria-hidden
-                style={{ "--ls-prep-duration": `${ORAL_PREP_SECONDS}s` } as CSSProperties}
-              />
-              <span className="sr-only">
-                {`${TURN_SECONDS} saniyelik cevap süren okuma payından sonra başlar.`}
-              </span>
-              <button type="button" className="ls-ghost ls-oral-prep-skip" onClick={beginAnswer}>
-                Cevaba başla
-              </button>
-            </div>
+            // Okuma payı (30 Kasım 2026; 1 Aralık 2026'dan beri hazırlık sözlüsüyle ortak bileşen).
+            <OralReadPause
+              left={session.readLeft}
+              answerSeconds={TURN_SECONDS}
+              scope="question"
+              onStart={beginAnswer}
+              countClassName="ls-timer"
+              startClassName="ls-ghost"
+            />
           )}
           <h2 className="ls-question">{question.prompt}</h2>
           {question.hint && examinerVibe === "supportive" ? <p className="ls-entry-lead">{question.hint}</p> : null}

@@ -4,6 +4,8 @@
  * baştan kuruyordu ("Bu konuya ne kadar aşinasın?"). Sayılar kayıttan, söz burada.
  */
 
+import { UNMEASURED_LINE } from "@/lib/learning/measured-score";
+
 export type NodeResultInput = {
   score: number | null;
   total: number | null;
@@ -23,9 +25,19 @@ export const UNSCORED_NODE_KINDS: ReadonlySet<string> = new Set(["podcast"]);
 /**
  * Puan gösterilmez mi. Podcast'in dinleme kontrolü (20 Ekim 2026) cevaplandıysa kayıt "2/3" yazar
  * ve puan gösterilir; kontrolsüz ya da "Şimdi değil" ile biten podcast yine 1/1, puansız.
+ * Çözülen soru 0 (`total <= 0`, 1 Aralık 2026) her türde puansızdır: yüzde yerine "Soru çözülmedi".
  */
 export function unscoredResult(kind: string | null | undefined, total: number): boolean {
+  if (!(total >= 1)) return true;
   return UNSCORED_NODE_KINDS.has(kind ?? "") && total <= 1;
+}
+
+/**
+ * Puansız sonucun ekrandaki satırı: podcast dinlemedir (satır yok); öbür türlerde çözülen soru 0 demektir.
+ */
+export function unmeasuredResultLine(kind: string | null | undefined, total: number): string | null {
+  if (!unscoredResult(kind, total) || UNSCORED_NODE_KINDS.has(kind ?? "")) return null;
+  return UNMEASURED_LINE;
 }
 
 export type NodeResultView = {
@@ -38,6 +50,8 @@ export type NodeResultView = {
   emoji: string;
   /** Puanın adı: kartta "Bildiğin kartlar" (oturumdaki satırla aynı), öbürlerinde "Doğru cevaplar" (30 Ekim 2026). */
   scoreLabel: string;
+  /** Çözülen soru 0 (1 Aralık 2026): yüzde yerine "Soru çözülmedi". Podcast'te yok. */
+  unmeasured: string | null;
 };
 
 /** Kart destesi etkinlikleri: puan "Bildim" sayısıdır, doğru cevap değil. */
@@ -66,5 +80,6 @@ export function nodeResultView(input: NodeResultInput): NodeResultView {
           ? { headline: "İyi gidiyorsun!", emoji: "💪" }
           : { headline: "Bir tekrar iyi gelir.", emoji: "📚" };
   const scoreLabel = CARD_NODE_KINDS.has(input.kind ?? "") ? "Bildiğin kartlar" : "Doğru cevaplar";
-  return { scored, score, total, pct, minutes: spentMinutes(input), ...tone, scoreLabel };
+  const unmeasured = scored ? null : unmeasuredResultLine(input.kind, total);
+  return { scored, score, total, pct, minutes: spentMinutes(input), ...tone, scoreLabel, unmeasured };
 }

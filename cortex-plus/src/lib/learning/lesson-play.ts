@@ -471,7 +471,15 @@ export function gradeSectionCheck(
 }
 
 /**
- * Tam dersten skor. `lessonAnswers` tercih edilir; eski `lessonMisses` yedeği kalır.
+ * Çözülen soru 0 (1 Aralık 2026, ürün sahibi): puan ölçülmedi. `total: 0` "soru çözülmedi" demektir, asla %100
+ * değildir (`measured-score.ts`). Önceden bu durumda `1/1` (eski istemci yolunda bütün sorular doğru: `N/N`)
+ * yazılıyordu: zaman aşımına düşüp "Okuduklarımla bitir" diyen öğrenci sonuçta "%100" görüyordu.
+ */
+const UNMEASURED_LESSON = { score: 0, total: 0, retried: 0 } as const;
+
+/**
+ * Tam dersten skor. `lessonAnswers` tercih edilir; eski `lessonMisses` yedeği yalnız istemci listeyi gerçekten
+ * gönderdiyse okunur. Hiç soru cevaplanmadıysa (ya da derste soru yoksa) ölçüm yok: `total: 0`.
  */
 export function scoreLessonFromAnswers(
   lesson: { sections?: { check?: unknown }[] } | null | undefined,
@@ -481,7 +489,7 @@ export function scoreLessonFromAnswers(
   const checked = sections
     .map((section, index) => (section.check ? index : -1))
     .filter((index) => index >= 0);
-  if (!checked.length) return { score: 1, total: 1, retried: 0 };
+  if (!checked.length) return { ...UNMEASURED_LESSON };
 
   const rawAnswers = answers.lessonAnswers;
   if (rawAnswers && typeof rawAnswers === "object" && !Array.isArray(rawAnswers)) {
@@ -501,8 +509,8 @@ export function scoreLessonFromAnswers(
       const graded = gradeSectionCheck(check, entry);
       if (graded.correct || graded.half) score += graded.half ? 0.5 : 1;
     }
-    // Hiç soru gösterilmeden biten ders soru içermeyen ders gibi: ölçüm yok.
-    if (!answered) return { score: 1, total: 1, retried: 0 };
+    // Hiç soru gösterilmeden biten ders: ölçüm yok (`total: 0`), sahte %100 yok.
+    if (!answered) return { ...UNMEASURED_LESSON };
     return {
       score: Math.round(score),
       total: answered,
@@ -510,14 +518,14 @@ export function scoreLessonFromAnswers(
     };
   }
 
-  // Eski istemci: lessonMisses listesine güvenir (geriye dönük).
+  // Eski istemci: lessonMisses listesine güvenir (geriye dönük). Liste hiç yoksa cevap da yoktur: eskiden bu dal
+  // bütün soruları doğru sayıyordu (cevapsız bitiş "N/N · %100").
   const raw = answers.lessonMisses;
+  if (!Array.isArray(raw)) return { ...UNMEASURED_LESSON };
   const missed = new Set<number>();
-  if (Array.isArray(raw)) {
-    for (const value of raw) {
-      if (typeof value === "number" && Number.isInteger(value) && checked.includes(value)) {
-        missed.add(value);
-      }
+  for (const value of raw) {
+    if (typeof value === "number" && Number.isInteger(value) && checked.includes(value)) {
+      missed.add(value);
     }
   }
   return {

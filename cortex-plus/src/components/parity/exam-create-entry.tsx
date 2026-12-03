@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ExamCreateChat } from "@/components/parity/exam-create-chat";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { setExamWizardDraftOwner } from "@/lib/learning/exam-wizard-draft";
 import { ExamCreateWizard } from "@/components/parity/exam-create-wizard";
 
@@ -50,7 +51,8 @@ export function ExamCreateEntry({
           className="apw-back"
           onClick={() => setMode("wizard")}
         >
-          ← Adım adım kuruluma dön
+          <CtaArrow direction="back" />
+          Adım adım kuruluma dön
         </button>
         <ExamCreateChat
           initialDocumentId={initialDocumentId}

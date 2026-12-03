@@ -301,7 +301,8 @@ describe("P0 · ders sonu sayacı", () => {
       total: 2,
       retried: 1,
     });
-    expect(scoreLessonFromAnswers(lesson, { lessonAnswers: {} })).toEqual({ score: 1, total: 1, retried: 0 });
+    // 1 Aralık 2026: ölçümsüz ders 1/1 (%100) değil, 0/0 (ölçülmedi).
+    expect(scoreLessonFromAnswers(lesson, { lessonAnswers: {} })).toEqual({ score: 0, total: 0, retried: 0 });
   });
 
   it("ana yazım bittikten sonra ekler sürerken ders 120 sn'de kesilmez (öğrencide kısa ders, kayıtta tam ders olmaz)", () => {

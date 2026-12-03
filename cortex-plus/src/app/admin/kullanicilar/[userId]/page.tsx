@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
 import { SubscriptionExtend } from "@/components/admin/subscription-extend";
 import { UserActions } from "@/components/admin/user-actions";
@@ -200,8 +201,9 @@ export default async function AdminKullaniciPage({ params }: { params: Promise<{
   return (
     <AdminShell href="/admin/kullanicilar" pendingApplications={pending}>
       <p className="flex flex-wrap gap-3 text-sm">
-        <Link href="/admin/kullanicilar" className="underline">
-          ← Kullanıcılar
+        <Link href="/admin/kullanicilar" className="inline-flex items-center gap-1 underline">
+          <CtaArrow direction="back" />
+          Kullanıcılar
         </Link>
         {isSelf ? null : (
           <Link href={`/admin/kullanicilar/${actor.id}`} className="underline">

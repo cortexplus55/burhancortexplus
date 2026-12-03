@@ -12,6 +12,7 @@ import { curriculumBreadcrumb } from "@/lib/seo/curriculum-breadcrumb";
 import { JsonLd } from "@/components/seo/json-ld";
 import { cleanMathGlyphs } from "@/lib/curriculum/math-glyphs";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 
 const EXAM_LABEL: Record<string, string> = {
   d1y1: "1. Dönem 1. Ortak Yazılı",
@@ -48,7 +49,10 @@ export default async function ProgramPage({ params }: { params: Promise<{ progra
     <MarketingPage title={program.label} description={`${program.badge} · ${program.scope}`}>
       <JsonLd data={breadcrumbJsonLd(curriculumBreadcrumb({ program }))} />
       <p className="mk-eyebrow">
-        <Link href="/mufredat">← Tüm programlar</Link>
+        <Link href="/mufredat" className="inline-flex items-center gap-1">
+          <CtaArrow direction="back" />
+          Tüm programlar
+        </Link>
       </p>
       {treeLabelFor(program) ? (
         <p className="mk-card mt-4 p-3 text-sm text-[var(--mk-muted)]" data-testid="tree-label">

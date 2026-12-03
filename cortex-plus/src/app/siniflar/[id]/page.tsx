@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClassroomDiscussion } from "@/components/parity/classroom-discussion";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { ClassroomSharePrep } from "@/components/parity/classroom-share-prep";
 import { ClassInvite } from "@/components/parity/class-invite";
 import { appOrigin } from "@/lib/app-url";
@@ -103,7 +104,8 @@ export default async function SinifDetailPage({
     <ParitySorShell {...shell}>
       <div className="cp-exam-page cp-class-detail">
         <Link href="/siniflar" className="cp-back-pill">
-          ← Geri
+          <CtaArrow direction="back" />
+          Geri
         </Link>
 
         <header className="cp-class-hero">

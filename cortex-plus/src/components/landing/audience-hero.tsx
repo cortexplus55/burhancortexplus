@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { AudiencePicker } from "@/components/landing/audience-picker";
 import { FuturisticGuidedJourney } from "@/components/landing/futuristic-guided-journey";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { segmentForTrack, trackForSegment, type GuestTrackId } from "@/lib/marketing/guest-demo-tracks";
 import { HERO, HERO_FOOT } from "@/lib/marketing/landing-content";
 import { PRODUCT_SUMMARY } from "@/lib/marketing/product-definition";
@@ -125,7 +126,7 @@ export function AudienceHero() {
             {HERO_FOOT.noNotes.lead}{" "}
             <Link href={HERO_FOOT.noNotes.href} className="hm-foot-link">
               {HERO_FOOT.noNotes.label}
-              <span aria-hidden>→</span>
+              <CtaArrow />
             </Link>
           </span>{" "}
           <span className="hm-foot-sep" aria-hidden>

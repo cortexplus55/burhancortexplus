@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
 import { requireAdminPage } from "@/lib/auth/admin-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 import { countPendingApplications } from "@/lib/admin/pending";
 import { auditLog } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
+import { measuredAttemptScore, UNMEASURED_LINE } from "@/lib/learning/measured-score";
 import { familiarityLabel, failureReasonLabel, nodeKindLabel, nodeStatusLabel } from "@/lib/admin/support-labels";
 
 export const metadata = { title: "Yönetim · Hazırlık (salt okunur)" };
@@ -45,7 +47,8 @@ export default async function AdminHazirlikPage({
       .order("sort_order"),
     service
       .from("exam_prep_node_attempts")
-      .select("node_id, status, score, total, created_at")
+      // `scoreMeasured`: ölçümsüz bitiş işareti (çözülen soru 0); içeriğin kendisi okunmaz.
+      .select("node_id, status, score, total, created_at, scoreMeasured:payload->scoreMeasured")
       .eq("exam_prep_id", prepId)
       .order("created_at", { ascending: false })
       .limit(500),
@@ -73,7 +76,15 @@ export default async function AdminHazirlikPage({
     const entry = byNode.get(id) ?? { count: 0, open: 0 };
     entry.count += 1;
     if (row.status !== "completed") entry.open += 1;
-    else if (!entry.last) entry.last = { score: row.score as number | null, total: row.total as number | null, at: row.created_at as string };
+    else if (!entry.last) {
+      // Ölçümsüz bitiş (1 Aralık 2026): kayıttaki 0/1 puan değildir.
+      const measured = measuredAttemptScore({
+        score: row.score,
+        total: row.total,
+        payload: { scoreMeasured: row.scoreMeasured },
+      });
+      entry.last = { score: measured?.score ?? null, total: measured?.total ?? null, at: row.created_at as string };
+    }
     byNode.set(id, entry);
   }
   const done = (nodes ?? []).filter((node) => node.status === "done").length;
@@ -81,8 +92,9 @@ export default async function AdminHazirlikPage({
   return (
     <AdminShell href="/admin/kullanicilar" pendingApplications={pending}>
       <p className="text-sm">
-        <Link href={`/admin/kullanicilar/${userId}`} className="underline">
-          ← Kullanıcı
+        <Link href={`/admin/kullanicilar/${userId}`} className="inline-flex items-center gap-1 underline">
+          <CtaArrow direction="back" />
+          Kullanıcı
         </Link>
       </p>
       <AdminNote tone="info">
@@ -128,7 +140,7 @@ export default async function AdminHazirlikPage({
                   </td>
                   <td className="adm-num text-xs">
                     {entry?.last
-                      ? `${entry.last.total ? `${entry.last.score ?? 0}/${entry.last.total} · ` : ""}${formatDate(entry.last.at)}`
+                      ? `${entry.last.total ? `${entry.last.score ?? 0}/${entry.last.total}` : UNMEASURED_LINE} · ${formatDate(entry.last.at)}`
                       : "—"}
                   </td>
                 </tr>

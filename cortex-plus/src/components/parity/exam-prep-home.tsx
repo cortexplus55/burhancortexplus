@@ -49,6 +49,7 @@ import {
   Clapperboard,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import {
   PLAN_NODE_META,
@@ -1070,7 +1071,7 @@ export function ExamPrepHome({
                   aria-label="Geri"
                   onClick={() => setOptionsPane("menu")}
                 >
-                  ←
+                  <CtaArrow direction="back" />
                 </button>
               )}
               <h2 id="prep-sheet-title">

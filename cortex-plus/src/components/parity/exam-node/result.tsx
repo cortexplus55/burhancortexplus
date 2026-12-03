@@ -13,6 +13,8 @@ import { reviewScheduledLine } from "@/lib/learning/review-copy";
 import { ExamWrittenReview } from "@/components/parity/exam-written-review";
 import { cn } from "@/lib/utils";
 import { resultMood } from "@/lib/learning/result-mood";
+import { unmeasuredResultLine } from "@/lib/learning/node-result";
+import { measuredPct, UNMEASURED_NOTE } from "@/lib/learning/measured-score";
 import { LessonRatingCard } from "@/components/parity/lesson-rating-card";
 import { LevelSuggestCard } from "@/components/parity/level-suggest-card";
 import { InstallAppCard } from "@/components/pwa/install-app-card";
@@ -76,6 +78,8 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
   const { rewritePending, regenerateHref, restudyNextHref } = life;
   // Faz 4: kayıtlı adım kayıttan, ücretsiz yeniden çözülür (sunucu kredi ayırmaz, model çağırmaz).
   const freeRestudy = FREE_RESTUDY_KINDS.has(kind) && kind !== "lesson";
+  // Çözülen soru 0 (1 Aralık 2026): yüzde ve "x/y" yok; "Soru çözülmedi". Podcast'te satır yok (dinleme).
+  const unmeasuredLine = unmeasuredResultLine(kind, score.total);
   return (
     <>
       {stage === "result" && gainOpen && topicGain ? <TopicGainCard gain={topicGain} nextHref={nextHref} /> : null}
@@ -84,7 +88,7 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
         <section
           className={cn(
             "cp-exam-node-result",
-            `cp-exam-node-result--${resultMood(heroScore, heroTotal).tone}`,
+            `cp-exam-node-result--${unscored ? "done" : resultMood(heroScore, heroTotal).tone}`,
           )}
         >
           {payload.type === "lesson" ? (
@@ -92,7 +96,15 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
           ) : null}
           {/* kıyas ürünü düzeni (30 Eylül 2026): büyük skor, emoji ve tek cümle,
               altında doğruluk ve süre satırları. */}
-          {unscored ? (
+          {unmeasuredLine ? (
+            <>
+              <p className="cp-lesson-kicker">Doğru cevaplar</p>
+              <p className="cp-result-unmeasured" data-testid="result-unmeasured">
+                {unmeasuredLine}
+              </p>
+              <p className="cp-result-mood">{UNMEASURED_NOTE}</p>
+            </>
+          ) : unscored ? (
             <>
               <p className="cp-lesson-kicker">Podcast</p>
               <p className="cp-result-mood">
@@ -126,10 +138,16 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
             </>
           )}
           <dl className="cp-result-lines" aria-label="Oturum özeti">
+            {unmeasuredLine ? (
+              <div>
+                <dt>Doğruluk</dt>
+                <dd>{unmeasuredLine}</dd>
+              </div>
+            ) : null}
             {unscored ? null : (
               <div>
                 <dt>Doğruluk</dt>
-                <dd>%{Math.round((heroScore / Math.max(1, heroTotal)) * 100)}</dd>
+                <dd>%{measuredPct(heroScore, heroTotal) ?? 0}</dd>
               </div>
             )}
             <div>

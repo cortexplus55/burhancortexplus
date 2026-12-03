@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Check, X } from "lucide-react";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import {
   ADVANTAGE_BADGES,
   ADVANTAGE_BADGES_TITLE,
@@ -163,7 +164,7 @@ export function AdvantageCompact({ withLink = true, omit = [] }: { withLink?: bo
       </ul>
       {withLink ? (
         <Link href="/ozellikler#farklar" className="cx-adv-link">
-          Tam karşılaştırmayı gör →
+          Tam karşılaştırmayı gör <CtaArrow />
         </Link>
       ) : null}
     </section>

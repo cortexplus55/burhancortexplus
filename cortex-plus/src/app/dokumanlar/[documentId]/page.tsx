@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { TopicMapEditor } from "@/components/documents/topic-map-editor";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { DocumentDeleteButton } from "@/components/documents/document-delete-button";
 import { DocumentRetryButton } from "@/components/documents/document-retry-button";
 import { DocumentReanalyzeButton } from "@/components/documents/document-reanalyze-button";
@@ -171,7 +172,8 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
             href="/dokumanlar"
             className="inline-flex min-h-8 items-center text-xs text-[var(--cs-muted)] underline"
           >
-            ← Belgeler
+            <CtaArrow direction="back" className="mr-1 h-3.5 w-3.5" />
+            Belgeler
           </Link>
           <h1 className="truncate text-xl font-semibold text-[var(--cs-text)]">
             {doc.file_name}

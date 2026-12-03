@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { postDocumentProcess, requestDocumentProcessing } from "@/lib/documents/process-session";
 
 type TopicRow = {
@@ -386,9 +387,10 @@ export function TopicMapEditor({
         {hidePlanLink ? null : mapReady ? (
           <a
             href={`/deneme-sinavlari/olustur?documentId=${documentId}`}
-            className="rounded-full border border-[color:color-mix(in_srgb,var(--cs-primary)_40%,transparent)] px-4 py-2 text-sm font-medium text-[var(--cx-text-brand)]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[color:color-mix(in_srgb,var(--cs-primary)_40%,transparent)] px-4 py-2 text-sm font-medium text-[var(--cx-text-brand)]"
           >
-            Sınav hazırlığı kur →
+            Sınav hazırlığı kur
+            <CtaArrow />
           </a>
         ) : (
           <span

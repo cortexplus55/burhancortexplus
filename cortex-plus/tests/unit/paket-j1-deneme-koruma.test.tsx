@@ -340,7 +340,7 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     });
 
     // Önceki soruya dönüş taslağa hemen yazılır.
-    fireEvent.click(screen.getByRole("button", { name: "← Önceki" }));
+    fireEvent.click(screen.getByRole("button", { name: "Önceki" }));
     expect(readExamDraft(window.localStorage, EXAM)?.cursor).toBe(1);
     expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("2 / 4");
   });
@@ -378,7 +378,7 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     fireEvent.click(screen.getByRole("button", { name: /Pascal/ }));
     expect(readExamDraft(window.localStorage, EXAM)?.answers).toEqual({ [Q[0]]: "Pascal" });
     expect(net.saves()).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Sonraki →" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
     expect(readExamDraft(window.localStorage, EXAM)?.cursor).toBe(1);
     await tick(800);
     expect(net.saves()).toHaveLength(1);

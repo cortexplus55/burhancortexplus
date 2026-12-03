@@ -15,6 +15,7 @@ import {
   unitPath,
 } from "@/lib/curriculum/seo";
 import { SupersededNotice } from "@/components/curriculum/superseded-notice";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cleanMathGlyphs } from "@/lib/curriculum/math-glyphs";
 import { loadOutcomePreview, type OutcomePreview } from "@/lib/curriculum/outcome-preview";
 import { renderMarkdownToHtml } from "@/lib/markdown";
@@ -128,7 +129,10 @@ export default async function OutcomePage({ params }: Params) {
         ]}
       />
       <p className="mk-eyebrow">
-        <Link href={unitPath(program.id, index)}>← {title}</Link>
+        <Link href={unitPath(program.id, index)} className="inline-flex items-center gap-1">
+          <CtaArrow direction="back" />
+          {title}
+        </Link>
       </p>
       {label ? (
         <p className="mk-card mt-4 p-3 text-sm text-[var(--mk-muted)]" data-testid="tree-label">
@@ -298,8 +302,18 @@ export default async function OutcomePage({ params }: Params) {
       ) : null}
 
       <nav className="mt-6 flex flex-wrap gap-4 text-sm" aria-label="Kazanımlar arası">
-        {prev ? <Link href={prev}>← Önceki kazanım</Link> : null}
-        {next ? <Link href={next}>Sonraki kazanım →</Link> : null}
+        {prev ? (
+          <Link href={prev} className="inline-flex items-center gap-1">
+            <CtaArrow direction="back" />
+            Önceki kazanım
+          </Link>
+        ) : null}
+        {next ? (
+          <Link href={next} className="inline-flex items-center gap-1">
+            Sonraki kazanım
+            <CtaArrow />
+          </Link>
+        ) : null}
       </nav>
       <p className="mt-8 text-sm">
         <Link href="/kayit" className="mk-btn-primary inline-flex px-6 py-2">Bu kazanıma ücretsiz çalış</Link>
