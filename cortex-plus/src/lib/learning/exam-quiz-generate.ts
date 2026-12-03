@@ -70,6 +70,8 @@ export async function generateExamQuiz(input: {
   urgent?: boolean;
   /** Aynı hazırlıkta daha önce sorulan kökler; tekrarlanmaz (`dropNearDuplicates`). */
   previousStems?: string[];
+  /** "Yeni Sorularla Üret" (kural D): konunun eski setleri; yazar ve denetçi `ANTI_CLONE_RULE`'u okur. */
+  previousQuestions?: string[];
   /** Yazılı deneme: kaynak cümlesini aynen taşımayan doğru soru da geçer. */
   rephrase?: boolean;
   /** Şık sayısı; yoksa öğretmen motoru öğrencinin profilinden bulur (`resolveOptionCount`). */
@@ -112,6 +114,7 @@ export async function generateExamQuiz(input: {
     multi: input.multi,
     ...(input.urgent ? { urgent: true } : {}),
     ...(input.previousStems?.length ? { previousStems: input.previousStems } : {}),
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     ...(input.charge === false ? { charge: false } : {}),
     ...(input.rephrase ? { rephrase: true } : {}),
     ...(input.optionCount ? { optionCount: input.optionCount } : {}),

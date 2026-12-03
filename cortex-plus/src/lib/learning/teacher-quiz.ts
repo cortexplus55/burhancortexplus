@@ -43,6 +43,7 @@ import { EXAM_POINTS_MAX, examPointsBlock } from "@/lib/learning/exam-points";
 import { lessonBackbone } from "@/lib/learning/lesson-backbone";
 import { cellKeys, MAX_SAME_TABLE, topicCoreRule } from "@/lib/learning/topic-test-shape";
 import { avoidListBlock, dropNearDuplicates } from "@/lib/learning/item-dedup";
+import { previousQuestionsBlock } from "@/lib/learning/anti-clone";
 import {
   LESSON_CHECKS_MAX,
   LESSON_TERMS_MAX,
@@ -138,6 +139,12 @@ export type TeacherQuizInput = {
    * soran soru deterministik olarak elenir (`dropNearDuplicates`).
    */
   previousStems?: string[];
+  /**
+   * "Yeni Sorularla Üret" (3 Aralık 2026, kural D): öğrenci bitirdiği seti sıfırdan yeniden istedi; konunun bütün eski
+   * setlerinin kökleri. Yazar ve denetçi `ANTI_CLONE_RULE`'u aynen okur (`previousQuestionsBlock`); kod da kalıp
+   * kopyasını eler (`dropTemplateClones`). Yoksa istem değişmez.
+   */
+  previousQuestions?: string[];
   /** Bu testin kapsamı: kaçıncı test olduğu ve konunun hangi alt başlıkları (`practiceCoverageBlock`). */
   coverage?: string;
   /**
@@ -483,6 +490,7 @@ export function quizUserPrompt(input: TeacherQuizInput, ask = input.count): stri
       "DAHA ÖNCE SORULAN VE TEKRARLANMASI YASAK SORULAR (aynı bilgiyi başka kalıpla da sorma; konunun henüz sorulmamış noktalarına git):",
       input.previousStems ?? [],
     ),
+    previousQuestionsBlock(input.previousQuestions, "writer"),
     input.runningHeaders?.length
       ? `Şu satırlar sayfa kenarında tekrar eden başlıklardır, konu değildir: ${input.runningHeaders.join(" | ")}`
       : "",
@@ -633,7 +641,9 @@ ${sourceCorrectionPromptBlock(input.sourceCorrection)}` : ""}`;
           .filter(Boolean)
           .join("\n\n")
       : "";
-  return `${head}${context ? `\n\n${context}` : ""}\n\nTEST (JSON):\n${JSON.stringify({ questions: questions.map(publicShape) })}`;
+  // "Yeni Sorularla Üret" (kural D): denetçi yazarın okuduğu önceki setleri ve kuralı aynen okur.
+  const previous = previousQuestionsBlock(input.previousQuestions, "verifier", input.scope === "topic_test" ? { verifierCode: "I" } : {});
+  return `${head}${context ? `\n\n${context}` : ""}${previous ? `\n\n${previous}` : ""}\n\nTEST (JSON):\n${JSON.stringify({ questions: questions.map(publicShape) })}`;
 }
 
 /**

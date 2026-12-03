@@ -22,13 +22,13 @@ import { InstallAppCard } from "@/components/pwa/install-app-card";
 import { repeatedCardsLine } from "@/lib/learning/flashcard-round";
 import { replayLabel } from "@/lib/learning/feedback-copy";
 import {
-  CARD_DECK_KINDS,
   FREE_RESTUDY_KINDS,
-  NEW_DECK_LABEL,
   RESTUDY_NEXT_LABEL,
   RESTUDY_RESULT_NOTE,
   RESTUDY_STEP_LABEL,
 } from "@/lib/learning/free-restudy";
+import { PREVIOUS_SETS_NOTE, PREVIOUS_SETS_TITLE, previousSetLine, regenerateLabel } from "@/lib/learning/regenerate-copy";
+import { examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
 import Link from "next/link";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
@@ -76,7 +76,10 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
     lessonPodcastServerStatus,
     lessonPodcastAudioReady ? "ready" : lessonPodcast ? "synthesizing_audio" : null,
   );
-  const { rewritePending, regenerateHref, restudyNextHref } = life;
+  const { rewritePending, regenerateHref, restudyNextHref, beginRegenerate, regeneratePending, nodeId } = life;
+  // Merkezi Kredi kural D (3 Aralık 2026): yeni set düğmede kredisiyle; eski setler 0 Kredi ile açılır.
+  const newSetLabel = regenerateLabel(kind);
+  const previousSets = life.previousSets ?? [];
   // Faz 4: kayıtlı adım kayıttan, ücretsiz yeniden çözülür (sunucu kredi ayırmaz, model çağırmaz).
   const freeRestudy = FREE_RESTUDY_KINDS.has(kind) && kind !== "lesson";
   // Çözülen soru 0 (1 Aralık 2026): yüzde ve "x/y" yok; "Soru çözülmedi". Podcast'te satır yok (dinleme).
@@ -284,8 +287,42 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                       setPodcastCheckOpen(false);
                       void beginRewrite(rewriteHref);
                     }}>
-                      {rewritePending ? "Açılıyor…" : "Farklı anlat"}
+                      {rewritePending ? "Açılıyor…" : (newSetLabel ?? "Farklı anlat")}
                     </button>
+                  ) : null}
+                  {/* "Yeni Sorularla Üret · X Kredi" (3 Aralık 2026, kural D): yeni set yerinde istenir; eski set silinmez. */}
+                  {kind !== "lesson" && regenerateHref && newSetLabel && beginRegenerate ? (
+                    <button
+                      type="button"
+                      className="cp-result-more-item"
+                      data-testid="result-regenerate"
+                      disabled={regeneratePending}
+                      aria-busy={regeneratePending}
+                      onClick={() => {
+                        setStage("setup");
+                        setIndex(0);
+                        setAnswers({});
+                        setFeedback(null);
+                        setCardOffer(null);
+                        setCardRepeat(null);
+                        setCardSummary(null);
+                        setPodcastCheckOpen(false);
+                        void beginRegenerate(regenerateHref);
+                      }}
+                    >
+                      {regeneratePending ? "Hazırlanıyor…" : newSetLabel}
+                    </button>
+                  ) : null}
+                  {previousSets.length ? (
+                    <div className="cp-result-sets" role="group" aria-label={PREVIOUS_SETS_TITLE} data-testid="result-previous-sets">
+                      <p className="cp-result-sets-title">{PREVIOUS_SETS_TITLE}</p>
+                      <p className="cp-result-sets-note">{PREVIOUS_SETS_NOTE}</p>
+                      {previousSets.map((set, index) => (
+                        <a key={set.id} href={examPrepPreviousSetHref(prepId, nodeId, set.id)} className="cp-result-more-item">
+                          {previousSetLine(set, index)}
+                        </a>
+                      ))}
+                    </div>
                   ) : null}
                   {/* Podcast'te eğitmen notu yok: geri bildirim yalnız test ve doğru/yanlış cevaplarını okuyor
                       (dinleme kontrolü cevaplansa da). */}
@@ -309,11 +346,6 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                     >
                       {podcastLoading ? "Hazırlanıyor…" : "Şimdi dinle (sesli tekrar)"}
                     </button>
-                  ) : null}
-                  {CARD_DECK_KINDS.has(kind) && regenerateHref ? (
-                    <a href={regenerateHref} className="cp-result-more-item">
-                      {NEW_DECK_LABEL}
-                    </a>
                   ) : null}
                   {/* kıyas ürünü her dersin sonunda "arkadaşına meydan oku" diyor (1 Ekim 2026). */}
                   <Link href={`/deneme-sinavlari/${prepId}/duello`} className="cp-result-more-item">

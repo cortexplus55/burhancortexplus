@@ -48,7 +48,8 @@ describe("Farklı anlat ilk tık (3 Kasım 2026 canlı hata)", () => {
     // Sayfa bitmiş dersin düz adresinden açıldı (kayıtlı hâl): eskiden yalnız router.push yapılıyordu.
     const life = lifeFor({ beginRewrite, setStage, router, reviewSaved: true, rewriteLesson: false });
     render(<ResultScreen life={life as never} />);
-    fireEvent.click(screen.getByRole("button", { name: "Farklı anlat" }));
+    // Merkezi Kredi kural D (3 Aralık 2026): yeni anlatım düğmede kredisiyle ("Farklı anlat · 5 Kredi").
+    fireEvent.click(screen.getByRole("button", { name: "Farklı anlat · 5 Kredi" }));
     expect(setStage).toHaveBeenCalledWith("setup");
     expect(beginRewrite).toHaveBeenCalledTimes(1);
     expect(beginRewrite).toHaveBeenCalledWith("/deneme-sinavlari/p1/dugum/n1?farkli=1");

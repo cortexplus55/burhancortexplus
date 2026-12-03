@@ -99,6 +99,8 @@ export async function teacherQuizPayload(
     ...(fallbackBlock ? { sourceBlock: fallbackBlock } : {}),
     focus: input.kind === "gaps" ? "gaps" : "practice",
     previousStems,
+    // "Yeni Sorularla Üret" (kural D): konunun eski setleri yazara ve doğrulayıcıya kuralla gider.
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     ...(coverage ? { coverage } : {}),
     userId: input.userId,
     actionCode: actionForKind(input.kind),

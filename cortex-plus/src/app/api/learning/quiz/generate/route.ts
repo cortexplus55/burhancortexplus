@@ -7,6 +7,7 @@ import { loadDocumentGenerationContext } from "@/lib/documents/generation-contex
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
 import { FREE_LESSON_CODE, freeLessonRefused } from "@/lib/billing/free-lesson-gate";
 import { hasChoiceAnswerKey } from "@/lib/learning/answer-key";
+import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
 
 const schema = z.object({
   topic: z.string().min(3).max(500),
@@ -16,6 +17,11 @@ const schema = z.object({
   operationId: z.string().uuid().optional(),
   /** "Belgem" modu: sorular yalnızca bu belgenin parçalarından üretilir. */
   documentId: z.string().uuid().optional(),
+  /**
+   * "Yeni Sorularla Üret" (3 Aralık 2026, kural D): bu oturumun önceki test kimlikleri. Kökler sunucuda, yalnız bu
+   * öğrencinin setlerinden okunur (`loadStudioPreviousQuestions`); tarayıcıdan soru metni alınmaz.
+   */
+  previousSetIds: z.array(z.string().uuid()).max(10).optional(),
 });
 
 export async function POST(request: Request) {
@@ -77,6 +83,10 @@ export async function POST(request: Request) {
 
   const operationId = parsedBody.data.operationId ?? crypto.randomUUID();
   const idempotencyKey = `quiz:${operationId}`;
+  // Yeni set (kural D): önceki setlerin kökleri yazara ve doğrulayıcıya kuralla gider; eski setler silinmez.
+  const previousQuestions = parsedBody.data.previousSetIds?.length
+    ? await loadStudioPreviousQuestions(service, { userId, kind: "quiz", setIds: parsedBody.data.previousSetIds })
+    : [];
 
   /*
     Studio quizi eskiden kendi hattından üretiliyordu: tek bir yapay zekâ
@@ -101,6 +111,7 @@ export async function POST(request: Request) {
     topicLabel: topic,
     // Studio oynatıcısı tek doğru şıkla çalışıyor (`correct_answer` tek metin).
     schemaHintExtra: "Bu quizde her soru tek doğru cevaplıdır: multi false, correct tek şık.",
+    ...(previousQuestions.length ? { previousQuestions } : {}),
     userPrompt: docContext
       ? `Belge: ${docContext.fileName}. Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Soruları YALNIZCA belge alıntısındaki bilgiden üret.\n\nBelge alıntısı:\n${docContext.excerpt}`
       : `Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Konuda olmayan formül yazma.`,

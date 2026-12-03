@@ -18,6 +18,7 @@ import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
 import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
 import { dropNearDuplicates } from "@/lib/learning/item-dedup";
+import { dropTemplateClones } from "@/lib/learning/anti-clone";
 import { runTopicTestShards } from "@/lib/learning/quiz-shards";
 import { alignToPublished, playableQuestions, type QuizStageMs } from "@/lib/learning/quiz-delivery";
 import { runQuizSanity } from "@/lib/learning/quiz-sanity";
@@ -254,6 +255,8 @@ export async function teacherQuizLoop(
         .filter(Boolean)
         .join("\n\n"),
       questions: draft,
+      // "Yeni Sorularla Üret" (kural D): doğrulayıcı yazarın okuduğu önceki setleri ve kuralı aynen okur.
+      ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     });
     draft = sanity.questions;
     console.info("quiz_sanity", {
@@ -582,7 +585,11 @@ async function runTeacherQuizInner(
   };
 
   try {
-    const previousStems = input.previousStems ?? [];
+    // "Yeni Sorularla Üret" (3 Aralık 2026, kural D): eski setlerin kökleri tekrar süzgecine de girer; yalnız rakamı,
+    // özel adı ya da şık sırası değişmiş kalıp kopyası ayrıca düşer (`dropTemplateClones`). Liste yoksa davranış aynı.
+    const previousQuestions = input.previousQuestions ?? [];
+    const previousStems = [...(input.previousStems ?? []), ...previousQuestions];
+    const notClone = (list: readonly QuizQuestion[]) => dropTemplateClones(list, (question) => question.text, previousQuestions);
     // Konu testinin biçimi (6 Kasım 2026, Paket 2): aynı kaynak tablosundan en çok iki soru (kapı), çekirdek kural başta.
     const tableOf = topicTableOf(input);
     const core = topicTestCore(input);
@@ -599,7 +606,7 @@ async function runTeacherQuizInner(
             shown.set(key, shuffleOptions(question));
           }
           // Parçalı testte sorular ayrı ayrı akar: gösterilmeden önce testin bütününe bakılır (gösterilen soru elenmez).
-          const deduped = appendWithoutConflicts([], dropNearDuplicates([...shown.values()], (question) => question.text, previousStems), {
+          const deduped = appendWithoutConflicts([], notClone(dropNearDuplicates([...shown.values()], (question) => question.text, previousStems)), {
             tableOf,
           });
           // Test çekirdek kuralı yoklayan soruyla açılır; açıldıktan sonra gösterilenler başta kalır.
@@ -628,7 +635,7 @@ async function runTeacherQuizInner(
         ? await runShardedTopicQuiz(ask, input, started, hooks)
         : await teacherQuizLoop(ask, input, started, hooks);
     let stages: QuizStageMs = { ...loop.stages };
-    const unique = dropNearDuplicates(loop.questions, (question) => question.text, previousStems);
+    const unique = notClone(dropNearDuplicates(loop.questions, (question) => question.text, previousStems));
     let questions = capSameTable(unique, tableOf);
     const tableCapped = unique.filter((question) => !questions.includes(question));
     const repeated = loop.questions.length - unique.length;
@@ -647,7 +654,8 @@ async function runTeacherQuizInner(
           count: Math.max(1, input.count - questions.length),
           // Konu testi: sonraki taslak ilk geçişin sorularını görür, kalıplarını ve maddelerini tekrar etmez (20 Ekim 2026).
           ...(input.scope === "topic_test" ? { avoid: questions } : {}),
-          previousStems: [...previousStems, ...questions.map((question) => question.text)],
+          // Önceki setler ayrı blokta (`previousQuestions`); tekrar listesinde ikinci kez yazılmaz.
+          previousStems: [...(input.previousStems ?? []), ...questions.map((question) => question.text)],
         },
         started,
         hooks,
@@ -657,10 +665,12 @@ async function runTeacherQuizInner(
         reviewMs: stages.reviewMs + again.stages.reviewMs,
         repairMs: stages.repairMs + again.stages.repairMs,
       };
-      const fresh = dropNearDuplicates(again.questions, (question) => question.text, [
-        ...previousStems,
-        ...questions.map((question) => question.text),
-      ]);
+      const fresh = notClone(
+        dropNearDuplicates(again.questions, (question) => question.text, [
+          ...previousStems,
+          ...questions.map((question) => question.text),
+        ]),
+      );
       // İkinci geçişin sorusu ilk geçişin sorularıyla aynı cevaba çıkıyor ya da birinin cevabını taşıyorsa alınmaz.
       questions = withOneMultiLast(appendWithoutConflicts(questions, fresh, { tableOf }), input.count);
       softKept += again.softKept;
@@ -677,7 +687,7 @@ async function runTeacherQuizInner(
         testteki sorularla çakışmaz.
       */
       questions = withOneMultiLast(
-        salvageRejected(rejected, questions, { optionCount: input.optionCount, previousStems, tableOf }),
+        notClone(salvageRejected(rejected, questions, { optionCount: input.optionCount, previousStems, tableOf })),
         input.count,
       );
     }
@@ -686,7 +696,7 @@ async function runTeacherQuizInner(
       // Son çare (istek düşmez, 19 Ekim 2026): kökü doğru şıkkın ifadesini kuran soru, testi hiç vermemekten iyidir.
       const before = questions.length;
       questions = withOneMultiLast(
-        salvageRejected(rejected, questions, { optionCount: input.optionCount, previousStems, lastResort: true, tableOf }),
+        notClone(salvageRejected(rejected, questions, { optionCount: input.optionCount, previousStems, lastResort: true, tableOf })),
         input.count,
       );
       lastResort = questions.length - before;

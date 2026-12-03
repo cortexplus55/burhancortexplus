@@ -51,6 +51,8 @@ export async function teacherPodcastEpisode(
     prepTitle: input.prepTitle,
     pages: withSupport(clean, core),
     lessonText: input.lessonContent ? lessonPodcastBrief(input.lessonContent) : undefined,
+    // "Yeniden Üret" (kural D): önceki dinleme kontrollerinin kalıbı tekrar edilmez.
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     syllabusLine:
       [
         input.grounding?.trim() ?? "",

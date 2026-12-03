@@ -27,6 +27,7 @@ import {
 } from "@/lib/learning/mock-exam/create";
 import type { MockExamBlueprint, MockExamQuestionDraft, MockLengthPreset } from "@/lib/learning/mock-exam";
 import { mockExamSpecKey } from "@/lib/learning/mock-exam/fallback-exam";
+import { loadPreviousMockQuestions } from "@/lib/learning/regeneration-items";
 
 export type DurableMockStart =
   | {
@@ -283,8 +284,11 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
       const onAbort = () => abort.abort();
       signal?.addEventListener("abort", onAbort, { once: true });
       let assembled: Awaited<ReturnType<typeof assembleMockExamQuestions>>;
+      // Yeni kâğıt eski kâğıtların kalıbını tekrar etmez (3 Aralık 2026, kural D); okuma düşerse boş, istem değişmez.
+      const previousQuestions = await loadPreviousMockQuestions(service, { userId: claimed.row.user_id, prepId: spec.prepId });
       try {
         assembled = await assembleMockExamQuestions({
+          ...(previousQuestions.length ? { previousQuestions } : {}),
           service,
           userId: claimed.row.user_id,
           isPremium: spec.isPremium,

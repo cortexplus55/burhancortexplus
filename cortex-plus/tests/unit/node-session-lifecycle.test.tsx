@@ -237,7 +237,8 @@ describe("bitirme", () => {
     await screen.findByRole("button", { name: "Bitir" });
     fireEvent.click(screen.getByRole("button", { name: "Bitir" }));
     await screen.findByText("Dersin tamamı bu kadar");
-    fireEvent.click(screen.getByRole("button", { name: "Farklı anlat" }));
+    // Merkezi Kredi kural D (3 Aralık 2026): yeni anlatım düğmede kredisiyle.
+    fireEvent.click(screen.getByRole("button", { name: "Farklı anlat · 5 Kredi" }));
     expect(screen.queryByText("Dersin tamamı bu kadar")).toBeNull();
     // İkinci tık yok (3 Kasım 2026): tek tık yeni anlatımı başlatır, tekrar değil.
     await waitFor(() => expect(net.of("start")).toHaveLength(2));

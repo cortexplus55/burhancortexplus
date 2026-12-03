@@ -51,6 +51,10 @@ import { DEFAULT_PODCAST_LENGTH, type PodcastLength } from "@/lib/learning/podca
 import { LESSON_PODCAST_GATE, nodeGateForCode, type NodeGate } from "./gates";
 import { isReviewWin, noteLearningWin } from "@/lib/platform/native-review";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
+import type { PreviousSet } from "@/lib/learning/regenerate-copy";
+
+/** Önceki set yoksa her çizimde aynı dizi (bağımlılık listeleri yeniden koşmasın). */
+const EMPTY_PREVIOUS_SETS: PreviousSet[] = [];
 
 /** Öbür sekmenin üretimini bekleme: 3 sn'de bir, en çok ~3 dk (ders yazımı tavanı). */
 const SHARED_WAIT_MS = 3_000;
@@ -200,8 +204,12 @@ export type ExamNodeSessionProps = {
   nodeDone?: boolean;
   /** Faz 4: bitmiş adımda açık yeni üretim (`?yeni=1`, "Yeni 8 Kart Üret (8 Kredi)"). */
   regenerate?: boolean;
-  /** Faz 4: bitmiş adımın yeni üretim adresi (kart destesinde "Yeni 8 Kart Üret (8 Kredi)"). */
+  /** Bitmiş adımın yeni set adresi (`?yeni=1`): "Yeni Sorularla Üret · 4 Kredi" (`regenerate-copy.ts`). */
   regenerateHref?: string | null;
+  /** "Önceki setler" (3 Aralık 2026, kural D): bu adımın eski setleri, her biri 0 Kredi ile açılır. */
+  previousSets?: PreviousSet[];
+  /** "Önceki setler"den açılan set (`?incele=1&set=`): kayıttan, 0 Kredi. */
+  reviewAttemptId?: string | null;
   /** Faz 4 "Yolu Yeniden Çalış (Ücretsiz)": sıradaki bitmiş adımın kayıtlı açılışı; yol bittiyse karne. */
   restudyNextHref?: string | null;
   /** Yol kartındaki süre. Kapı ve ders çubuğu aynı sayıyı gösterir. */
@@ -297,6 +305,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     activityMinutes = null,
     regenerate = false,
     regenerateHref = null,
+    previousSets = EMPTY_PREVIOUS_SETS,
+    reviewAttemptId = null,
     restudyNextHref = null,
     stepLabel = null,
   } = props;
@@ -357,6 +367,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   // router.push ekranı yeniden kurmaz: useState ilk değerleri (sonuç ekranı) kalır, akış hiç başlamazdı. Kip
   // durumda tutulur; adres History API ile güncellenir (yenilemede aynı akış), sunucu çizimi beklenmez.
   const [rewriteMode, setRewriteMode] = useState(rewriteLesson);
+  // "Yeni Sorularla Üret" (3 Aralık 2026, kural D): sonuç ekranından yerinde yeni set; adres `?yeni=1` olur.
+  const [regenerateMode, setRegenerateMode] = useState(regenerate);
+  const [regeneratePending, setRegeneratePending] = useState(false);
   // "Farklı anlat" tıkı hemen görünür; gezinme olmazsa 4 sn sonra düğme yeniden açılır.
   const [rewritePending, setRewritePending] = useState(false);
   useEffect(() => {
@@ -1219,6 +1232,24 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     return start({ rewrite: true }).finally(() => setRewritePending(false));
   }
 
+  /**
+   * "Yeni Sorularla Üret · X Kredi" (3 Aralık 2026, kural D): bitmiş adımın yeni seti tık anında istenir; eski set
+   * silinmez ("Önceki setler"de 0 Kredi). Kredi sunucuda, türün tarifesiyle düşer.
+   */
+  function beginRegenerate(href: string | null) {
+    setRegenerateMode(true);
+    setRegeneratePending(true);
+    clearClientRequestId();
+    if (href && typeof window !== "undefined") {
+      try {
+        window.history.replaceState(window.history.state, "", href);
+      } catch {
+        // adres güncellenemese de akış sürer
+      }
+    }
+    return start({ regenerate: true }).finally(() => setRegeneratePending(false));
+  }
+
   function formatTimer(sec: number) {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
@@ -1241,6 +1272,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     sharedTries?: number;
     /** "Farklı anlat" yerinde başladı: durum güncellemesi bu çağrıya yetişmez. */
     rewrite?: boolean;
+    /** "Yeni Sorularla Üret" yerinde başladı (kural D): durum güncellemesi bu çağrıya yetişmez. */
+    regenerate?: boolean;
   }) {
     if (startInFlight.current || loading) return;
     startInFlight.current = true;
@@ -1270,8 +1303,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
           ...(kind === "lesson" && (overrides?.rewrite ?? rewriteMode) && !overrides?.replay && !overrides?.review ? { rewrite: true } : {}),
           ...((overrides?.sharedTries ?? 0) > 0 ? { twin: true } : {}),
           ...(overrides?.review ? { review: true } : {}),
+          // "Önceki setler" (kural D): belirli eski set, kayıttan ve 0 Kredi.
+          ...(overrides?.review && reviewAttemptId ? { fromAttemptId: reviewAttemptId } : {}),
           // Faz 4: bitmiş adımda yeni üretim yalnız açık istekle; yoksa sunucu kaydı ücretsiz açar.
-          ...(regenerate && !overrides?.review && !overrides?.replay ? { regenerate: true } : {}),
+          ...((overrides?.regenerate ?? regenerateMode) && !overrides?.review && !overrides?.replay ? { regenerate: true } : {}),
           difficulty: overrides?.difficulty ?? difficulty,
           voiceMode: overrides?.voiceMode ?? voiceMode,
           familiarity,
@@ -2230,6 +2265,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     reexplainStep,
     reexplainBadge,
     regenerateHref,
+    beginRegenerate,
+    regeneratePending,
+    previousSets,
     restudyNextHref,
     finishPodcast,
     prepId,

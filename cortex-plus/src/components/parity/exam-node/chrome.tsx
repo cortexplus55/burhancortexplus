@@ -8,6 +8,7 @@ import { ScratchPad } from "@/components/parity/scratch-pad";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/lib/ui/use-dismiss";
+import { REOPENED_BADGE } from "@/lib/learning/regenerate-copy";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
 export function SaveStatus({ life }: { life: NodeLifecycle }) {
@@ -49,6 +50,22 @@ export function StudyBar({ life }: { life: NodeLifecycle }) {
       </div>
       )}
     </>
+  );
+}
+
+/**
+ * "Açıldı · 0 Kredi" (3 Aralık 2026, Merkezi Kredi kural D): kayıtlı içerik yeniden açıldı ("Tekrar incele", "Dersi
+ * tekrarla", "Yeniden Çöz", "Önceki setler"); sunucu kredi ayırmadı, model çağırmadı. Durum tutmaz, istek atmaz.
+ */
+export function ReopenedBadge({ life }: { life: NodeLifecycle }) {
+  const { stage, payload } = life;
+  const row = payload as { reviewed?: unknown; replayed?: unknown };
+  if (stage !== "play" && stage !== "result") return null;
+  if (row.reviewed !== true && row.replayed !== true) return null;
+  return (
+    <p className="cp-reopened-badge" data-testid="reopened-badge">
+      {REOPENED_BADGE}
+    </p>
   );
 }
 

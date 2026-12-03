@@ -39,6 +39,8 @@ export async function teacherCardsPayload(
     prepTitle: input.prepTitle,
     pages: source.pages,
     avoid,
+    // "Yeni Kartlarla Üret" (kural D): eski destelerin kartları yazara kuralla gider, kalıp kopyası elenir.
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     mode: core ? ("document" as const) : ("topic" as const),
     count: 8,
     focus: input.kind === "spaced" ? ("spaced" as const) : ("cards" as const),

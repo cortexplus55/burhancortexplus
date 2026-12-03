@@ -8,8 +8,11 @@ import {
   StudioEntry,
   StudioFrame,
   StudioPaywall,
+  StudioPreviousSets,
   StudioProgress,
+  StudioReopenedBadge,
 } from "@/components/learning/studio/studio-shared";
+import { reopenLabel, studioRegenerateLabel } from "@/lib/learning/regenerate-copy";
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 
@@ -113,6 +116,9 @@ export function QuizStudio({
   const [paywall, setPaywall] = useState(false);
   const [grading, setGrading] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  // Merkezi Kredi kural D (3 Aralık 2026): oturumun eski setleri (0 Kredi) ve "Açıldı · 0 Kredi" rozeti.
+  const [pastSets, setPastSets] = useState<{ id: string; title: string; questions: Question[] }[]>([]);
+  const [reopened, setReopened] = useState(false);
   const isPlus = Boolean(useStudentShellAccount()?.isPremium);
   const wait = useStudioWait({ timeoutMs: QUIZ_TIMEOUT_MS });
 
@@ -122,11 +128,18 @@ export function QuizStudio({
       ? documents.find((d) => d.id === documentId) ?? null
       : null;
 
-  async function start(nextTopic: string) {
+  async function start(nextTopic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !activeDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
+    // "Yeni Sorularla Üret": önceki setlerin kimlikleri sunucuya gider (kökler orada okunur); eski set silinmez.
+    const kept =
+      options.regenerate && quizId && questions.length
+        ? [{ id: quizId, title, questions }, ...pastSets.filter((row) => row.id !== quizId)]
+        : pastSets;
+    if (options.regenerate) setPastSets(kept);
+    const previousSetIds = options.regenerate ? kept.filter((row) => row.title === title).map((row) => row.id).slice(0, 10) : [];
     setTopic(nextTopic);
     setPhase("loading");
     const run = wait.begin();
@@ -142,6 +155,7 @@ export function QuizStudio({
         count,
         difficulty,
         ...(activeDocument ? { documentId: activeDocument.id } : {}),
+        ...(previousSetIds.length ? { previousSetIds } : {}),
       },
       { signal: run.signal },
     );
@@ -157,6 +171,7 @@ export function QuizStudio({
       return;
     }
     wait.finish();
+    setReopened(false);
     setTitle(result.data.title ?? nextTopic);
     setNotice(sourceNotice(result.data.source));
     setQuizId(result.data.quizId ?? null);
@@ -249,12 +264,22 @@ export function QuizStudio({
     setPhase("play");
   }
 
+  /** Aynı seti yeniden aç: istek yok, kredi yok ("Açıldı · 0 Kredi"). */
   function resetPlay() {
     setIndex(0);
     setPicked(null);
     setAnswers({});
     setScore(0);
+    setReopened(true);
     setPhase("play");
+  }
+
+  /** "Önceki setler"den bir set: bellekteki sorularla, 0 Kredi. Notlama o setin kimliğiyle. */
+  function openPastSet(set: { id: string; title: string; questions: Question[] }) {
+    setQuizId(set.id);
+    setTitle(set.title);
+    setQuestions(set.questions);
+    resetPlay();
   }
 
   return (
@@ -309,6 +334,7 @@ export function QuizStudio({
       {(phase === "play" || phase === "reveal") && question ? (
         <>
           <StudioProgress index={index} total={questions.length} />
+          {reopened ? <StudioReopenedBadge /> : null}
           <p className="ls-credit" style={{ marginBottom: "0.75rem" }}>
             {title}
           </p>
@@ -426,7 +452,15 @@ export function QuizStudio({
               className="rounded-xl border border-white/15 px-5 py-2.5 text-sm font-semibold text-[var(--cs-text)]"
               onClick={resetPlay}
             >
-              Tekrar çöz
+              {reopenLabel("Tekrar çöz")}
+            </button>
+            <button
+              type="button"
+              className="rounded-xl border border-white/15 px-5 py-2.5 text-sm font-semibold text-[var(--cs-text)]"
+              data-testid="studio-regenerate"
+              onClick={() => void start(topic, { regenerate: true })}
+            >
+              {studioRegenerateLabel("quiz")}
             </button>
             <button
               type="button"
@@ -436,6 +470,17 @@ export function QuizStudio({
               Yeni quiz
             </button>
           </div>
+          {pastSets.filter((row) => row.id !== quizId).length ? (
+            <StudioPreviousSets
+              sets={pastSets
+                .filter((row) => row.id !== quizId)
+                .map((row, i) => ({
+                  id: row.id,
+                  label: reopenLabel(`${i + 1}. set · ${row.title} · ${row.questions.length} soru`),
+                  onOpen: () => openPastSet(row),
+                }))}
+            />
+          ) : null}
         </div>
       ) : null}
 

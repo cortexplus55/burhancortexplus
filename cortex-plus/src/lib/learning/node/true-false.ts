@@ -59,6 +59,8 @@ export async function teacherTrueFalsePayload(
         count: asked,
         urgent: input.charge !== false,
         avoid,
+        // "Yeni Önermelerle Üret" (kural D): eski setler yazara kuralla gider, kalıp kopyası elenir.
+        ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
       };
       const loop = await teacherTrueFalseLoop(ask, tfInput, started);
       let items = loop.items;

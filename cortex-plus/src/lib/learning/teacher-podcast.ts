@@ -50,6 +50,11 @@ export type TeacherPodcastInput = {
   length: PodcastLength;
   /** Aynı konunun öğretmen motorundan geçmiş dersi (özet metni); varsa podcast onun sesli hâli. */
   lessonText?: string;
+  /**
+   * Podcast "Yeniden Üret" (3 Aralık 2026, kural D): önceki dinleme kontrollerinin soruları. Yalnız dinleme kontrolünün
+   * test motoruna gider (yazar ve doğrulayıcı `ANTI_CLONE_RULE`'u okur); senaryo istemi değişmez.
+   */
+  previousQuestions?: string[];
   /** Müfredat ağırlığı / kapsam satırı; yoksa boş. */
   syllabusLine?: string;
   learnerLine?: string;

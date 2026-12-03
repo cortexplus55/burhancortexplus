@@ -9,8 +9,10 @@ import {
   StudioFrame,
   StudioPaywall,
   StudioProgress,
+  StudioReopenedBadge,
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
+import { reopenLabel, studioRegenerateLabel } from "@/lib/learning/regenerate-copy";
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { playPlusTone } from "@/lib/learning/studio-sound";
@@ -64,20 +66,30 @@ export function TrueFalseStudio({
   /** Kaçırılan önermeler (30 Ekim 2026, canlı tur): sonuç yalnız sayı söylüyordu, hangisinin kaçtığını değil. */
   const [missed, setMissed] = useState<Item[]>([]);
   const [paywall, setPaywall] = useState(false);
+  // Merkezi Kredi kural D (3 Aralık 2026): bu setin kimliği, oturumun eski setleri ve "Açıldı · 0 Kredi".
+  const [setId, setSetId] = useState<string | null>(null);
+  const [pastSets, setPastSets] = useState<{ id: string; topic: string; items: Item[] }[]>([]);
+  const [reopened, setReopened] = useState(false);
   const isPlus = Boolean(useStudentShellAccount()?.isPremium);
   const wait = useStudioWait();
 
   const item = items[index];
 
-  async function start(topic: string) {
+  async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
+    // "Yeni Önermelerle Üret": önceki setlerin kimlikleri sunucuya gider (önermeler orada okunur); eski set silinmez.
+    const kept =
+      options.regenerate && setId && items.length ? [{ id: setId, topic, items }, ...pastSets.filter((row) => row.id !== setId)] : pastSets;
+    if (options.regenerate) setPastSets(kept);
+    const previousSetIds = options.regenerate ? kept.filter((row) => row.topic === topic).map((row) => row.id).slice(0, 10) : [];
     setTopic(topic);
     setPhase("loading");
     const run = wait.begin();
     const result = await postStudio<{
+      quizId?: string | null;
       items?: Item[];
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
     }>(
@@ -86,6 +98,7 @@ export function TrueFalseStudio({
         topic,
         count,
         ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
+        ...(previousSetIds.length ? { previousSetIds } : {}),
       },
       { signal: run.signal },
     );
@@ -101,6 +114,8 @@ export function TrueFalseStudio({
       return;
     }
     wait.finish();
+    setSetId(result.data.quizId ?? null);
+    setReopened(false);
     setNotice(sourceNotice(result.data.source));
     // Süre bütçesi dolduysa set eksik gelebilir (10 Kasım 2026): öğrenci beklemek yerine hazır olanla başlar.
     if (result.data.items.length < count) {
@@ -183,6 +198,7 @@ export function TrueFalseStudio({
       {(phase === "play" || phase === "reveal") && item ? (
         <>
           <StudioProgress index={index} total={items.length} />
+          {reopened ? <StudioReopenedBadge /> : null}
           {notice && index === 0 ? <p className="ls-source-notice">{notice}</p> : null}
           <h2 className="ls-question">
             <RichBody text={item.text} inline />
@@ -246,9 +262,28 @@ export function TrueFalseStudio({
             setPicked(null);
             setScore(0);
             setMissed([]);
+            setReopened(true);
             setPhase("play");
           }}
           onNew={() => setPhase("entry")}
+          regenerate={{ label: studioRegenerateLabel("true_false", "Yeni Önermelerle Üret"), onClick: () => void start(topic, { regenerate: true }) }}
+          previousSets={pastSets
+            .filter((row) => row.id !== setId)
+            .map((row, i) => ({
+              id: row.id,
+              label: reopenLabel(`${i + 1}. set · ${row.topic} · ${row.items.length} önerme`),
+              onOpen: () => {
+                setSetId(row.id);
+                setTopic(row.topic);
+                setItems(row.items);
+                setIndex(0);
+                setPicked(null);
+                setScore(0);
+                setMissed([]);
+                setReopened(true);
+                setPhase("play");
+              },
+            }))}
         >
           {missed.length ? (
             <ul className="ls-missed" aria-label="Kaçırdığın önermeler">

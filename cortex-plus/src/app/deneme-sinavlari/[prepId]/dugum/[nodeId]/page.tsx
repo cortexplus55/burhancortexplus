@@ -22,7 +22,9 @@ import {
 import { parseMood, type Familiarity } from "@/lib/learning/session-signals";
 import { moodAskedSince } from "@/lib/learning/lesson-open";
 import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flags";
-import { CARD_DECK_KINDS, nextRestudyHref, parseRestudyToken } from "@/lib/learning/free-restudy";
+import { nextRestudyHref, parseRestudyToken } from "@/lib/learning/free-restudy";
+import { REGENERATE_KINDS } from "@/lib/learning/regenerate-copy";
+import { loadPreviousSets } from "@/lib/learning/regeneration-items";
 import { loadRestudyNodes } from "@/lib/learning/restudy-nodes";
 import { LEARNED_SKIP_KINDS, topicReviewStateForNode } from "@/lib/learning/learned-skip";
 import { TARGETED_FIRST_KINDS } from "@/lib/learning/learned-skip-copy";
@@ -79,10 +81,10 @@ export default async function ExamNodePage({
   searchParams,
 }: {
   params: Promise<{ prepId: string; nodeId: string }>;
-  searchParams: Promise<{ konu?: string; tekrar?: string; incele?: string; farkli?: string; yeni?: string; yeniden?: string }>;
+  searchParams: Promise<{ konu?: string; tekrar?: string; incele?: string; farkli?: string; yeni?: string; yeniden?: string; set?: string }>;
 }) {
   const { prepId, nodeId } = await params;
-  const { konu, tekrar, incele, farkli, yeni, yeniden } = await searchParams;
+  const { konu, tekrar, incele, farkli, yeni, yeniden, set } = await searchParams;
   const requestedTopic = typeof konu === "string" ? konu.trim().slice(0, 400) : "";
   // Açılış kritik yolu (3 Kasım 2026): canlıda havuz dersi tıklamadan ilk metne 3,1–4,9 sn. Sorgular sıralıydı
   // (~12 gidiş-dönüş) ve kayıtlı oturum ayrı bir istemci POST'uyla ("resume") okunuyordu. Şimdi bağımsız okumalar
@@ -249,6 +251,11 @@ export default async function ExamNodePage({
   // yoldan kendisi sorar (okuma düştüyse). Yeni açılan adımda (açık kayıt yok) "Kaldığın yer" hiç görünmez.
   // Kayıt okuması kaynak okumalarıyla paralel; yalnız açık kayıt varken (yeni adım yavaşlamaz).
   const resumeBodyPromise = openAttempt ? readResume() : Promise.resolve(null);
+  // "Önceki setler" (3 Aralık 2026, kural D): bitmiş adımın eski setleri, 0 Kredi; okuma öbür okumalarla paralel.
+  const previousSetsPromise =
+    node.status === "done" && REGENERATE_KINDS.has(String(node.kind))
+      ? loadPreviousSets(service, { userId: user.id, prepId, nodeId })
+      : Promise.resolve([]);
   // Ruh hali günde bir kez (19 Ekim 2026): bugün verildiyse kart atlanır, o cevap kullanılır.
   const todayMood = moodToday?.mood ? parseMood(moodToday.mood) : null;
 
@@ -384,8 +391,10 @@ export default async function ExamNodePage({
     null;
 
   timer.mark("sources");
-  const resumeBody = await resumeBodyPromise;
+  const [resumeBody, previousSets] = await Promise.all([resumeBodyPromise, previousSetsPromise]);
   timer.mark("resume");
+  // "Önceki setler"den açılan set: yalnız listede olan (bu öğrencinin, bu adımın) kimlik; sunucu ayrıca sınar.
+  const reviewAttemptId = incele === "1" && typeof set === "string" && previousSets.some((row) => row.id === set) ? set : null;
   const initialResume =
     openAttempt && resumeBody && resumeBody.ok === true && (resumeBody.resumed === true || resumeBody.grading === true)
       ? resumeBody
@@ -498,7 +507,10 @@ export default async function ExamNodePage({
         activityMinutes={sessionMeta?.activityMinutes ?? null}
         nodeDone={node.status === "done"}
         regenerate={yeni === "1" && node.status === "done"}
-        regenerateHref={CARD_DECK_KINDS.has(node.kind as string) ? examPrepRegenerateHref(prepId, nodeId) : null}
+        // "Yeni Sorularla Üret · X Kredi" (3 Aralık 2026, kural D): her yeni set üretilebilen türde; ders "Farklı Anlat".
+        regenerateHref={REGENERATE_KINDS.has(node.kind as string) && node.kind !== "lesson" ? examPrepRegenerateHref(prepId, nodeId) : null}
+        previousSets={previousSets}
+        reviewAttemptId={reviewAttemptId}
         restudyNextHref={restudyNextHref}
       />
     </>

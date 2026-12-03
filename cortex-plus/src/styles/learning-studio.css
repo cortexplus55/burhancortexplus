@@ -1466,3 +1466,21 @@
 :root:not(.dark) .ls-studio .ls-pod-line .cp-pod-word.is-spoken {
   color: var(--c-text);
 }
+
+/* Merkezi Kredi kural D (3 Aralık 2026): aynı set yeniden açıldı rozeti ve "Önceki setler" (her biri 0 Kredi). */
+.ls-reopened-badge {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 0.6rem;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  background: var(--cx-success-weak, rgba(52, 211, 153, 0.14));
+  color: var(--cx-success, #34d399);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ls-previous-sets {
+  width: min(100%, 26rem);
+  margin-top: 0.4rem;
+}

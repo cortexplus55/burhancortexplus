@@ -206,6 +206,8 @@ export async function teacherLessonPayload(
       .filter(Boolean)
       .join("\n"),
     ...(input.alternativeOf ? { alternativeOf: input.alternativeOf } : {}),
+    // "Farklı Anlat" (kural D): önceki derslerin soruları ve kavramları; ders içi sorular kalıbı tekrar etmez.
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     // Belgeli derste yalnız dersin kaynağında geçen maddeler: başka belgenin maddesi "kaynakta yok" turu açıyordu.
     examPoints: core ? examPointsInSource(input.examPoints, lessonPages.map((page) => page.text).join("\n")) : input.examPoints,
     runningHeaders: edges,

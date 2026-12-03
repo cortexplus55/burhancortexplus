@@ -107,6 +107,8 @@ export async function teacherOralPayload(
     count,
     urgent: input.charge !== false,
     avoid: [...avoid, ...extraAvoid],
+    // "Yeni Sorularla Üret" (kural D): önceki sözlülerin soruları yazara kuralla gider, kalıp kopyası elenir.
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
   });
   const outcome = await runWithTeacherModel(input.service, {
     userId: input.userId,

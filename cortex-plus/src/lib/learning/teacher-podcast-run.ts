@@ -43,6 +43,7 @@ import { parseModelJson } from "@/lib/learning/teaching-standards";
 import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
 import { QUIZ_FIX_DEADLINE_MS, teacherQuizLoop } from "@/lib/learning/teacher-quiz-run";
 import { balanceQuizQuestions } from "@/lib/learning/option-balance";
+import { dropTemplateClones } from "@/lib/learning/anti-clone";
 import { usesScriptWriter } from "@/lib/learning/podcast-script-writer";
 import {
   changedPodcastLines,
@@ -326,7 +327,7 @@ export function checkLoopClock(started: number, checkStarted: number): number {
 export async function podcastListeningCheck(
   ask: AskJson,
   episode: PodcastEpisode,
-  input: Pick<TeacherPodcastInput, "topicLabel" | "prepTitle"> & { listeningCheck?: boolean; optionCount?: OptionCount },
+  input: Pick<TeacherPodcastInput, "topicLabel" | "prepTitle" | "previousQuestions"> & { listeningCheck?: boolean; optionCount?: OptionCount },
   started: number,
 ): Promise<QuizQuestion[]> {
   if (input.listeningCheck !== true || !podcastCheckEligible(episode.length)) return [];
@@ -350,13 +351,17 @@ export async function podcastListeningCheck(
         // "son soru çok cevaplı" kuralı kalktı. Kayıt öncesi kapı `teacherQuizLoop` içinde (`enforceSingleChoice`).
         multi: false,
         ...(input.optionCount ? { optionCount: input.optionCount } : {}),
+        // Podcast "Yeniden Üret" (kural D): önceki kontrollerin kalıbı tekrar edilmez.
+        ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
       },
       loopClock,
     );
     // Dinleme kontrolünde de şık harfleri testin bütününde dengelenir (6 Kasım 2026, Paket 2).
     // Kayıt öncesi kapı (Faz 1-A §3.1–3.2): tek doğru şık ve cevap sızıntısı; elenen soru kontrolden çıkar.
     const gate = enforceSingleChoice(loop.questions);
-    const questions = balanceQuizQuestions(gate.kept.slice(0, PODCAST_CHECK_COUNT));
+    // Podcast "Yeniden Üret" (kural D): önceki kontrolün kalıp kopyası soru kontrolden çıkar.
+    const fresh = dropTemplateClones(gate.kept, (question) => question.text, input.previousQuestions);
+    const questions = balanceQuizQuestions(fresh.slice(0, PODCAST_CHECK_COUNT));
     console.info("teacher_podcast_check", {
       topic: logTopic(input.topicLabel),
       kept: questions.length,

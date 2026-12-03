@@ -139,6 +139,13 @@ export type NodePayloadInput = {
   nodeTitle?: string | null;
   /** Son kontrol: hazır sorular ve sorusu olmayan konular (konu başına üretim). */
   finalFill?: { seed: QuizQuestion[]; topics: string[]; perTopic: number; previousStems?: string[] } | null;
+  /**
+   * "Yeni Sorularla Üret" (3 Aralık 2026, kural D): bitmiş adımın yeni seti. Podcast önbelleği ve havuz bölümü
+   * okunmaz (yeni bölüm yazılır); eski kayıtlar silinmez.
+   */
+  regenerate?: boolean;
+  /** Konunun bütün eski setlerinin kökleri ve kavramları (`loadNodeRegenerationItems`); motorlar istemine koyar. */
+  previousQuestions?: string[];
 };
 
 export async function generateNodePayload(input: NodePayloadInput) {
@@ -206,6 +213,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
       charge: input.charge,
       urgent: input.charge !== false,
       ...(input.sourceCorrection ? { sourceCorrection: input.sourceCorrection } : {}),
+      ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
       userPrompt: input.teachingV2
         ? `${QA_TEACHER_PROMPT} ${ctx} ${quizCount} alıştırma sorusu. Tek kavramdan başla; her explanation ilk cümlede doğru cevabı söylesin. ${SINGLE_CHOICE_PROMPT_LINE}`
         : `${ctx} ${quizCount} çoktan seçmeli alıştırma sorusu. Şıklar A/B/C/D gibi net olsun. ${SINGLE_CHOICE_PROMPT_LINE}`,
@@ -216,7 +224,8 @@ export async function generateNodePayload(input: NodePayloadInput) {
 
   if (input.kind === "podcast") {
     const length = input.podcastLength ?? DEFAULT_PODCAST_LENGTH;
-    if (input.prepId) {
+    // "Yeniden Üret" (kural D): öğrenci yeni bölüm istedi; önbellekteki ve havuzdaki bölüm yeniden açılmaz.
+    if (input.prepId && !input.regenerate) {
       const cached = await readPodcastCache(input.service, input.prepId, input.topicLabel, length);
       if (cached) {
         return {
@@ -235,7 +244,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
     // Hazır ünite: yoldaki podcast düğümü paylaşımlı ünite bölümünü (shared_unit_media
     // `podcast:<süre>`) okur; model çağrısı ve kredi yok. Ses, isSharedPodcastScript ile 0 kredi sentezlenir.
     // Önce: yalnız Podcast sayfası okuyordu, sayfa da hazır yol düğümüne yönlendirdiği için havuz hiç kullanılmıyordu.
-    if (input.prepId) {
+    if (input.prepId && !input.regenerate) {
       const unit = await sharedMediaUnit(input.service, input.prepId, input.topicLabel).catch(() => null);
       const shared = unit
         ? await readSharedMedia<{ episode?: { title?: string; chapters?: unknown[] }; check?: QuizQuestion[] }>(input.service, unit, `podcast:${length}`).catch(() => null)
@@ -363,6 +372,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
         : ""
     }`,
     urgent: input.charge !== false,
+    ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
   });
   if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error);
   const promised = input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount);

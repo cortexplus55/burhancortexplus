@@ -6,6 +6,7 @@ import { teacherTrueFalseLoop, type TrueFalseItem } from "@/lib/learning/teacher
 import { sameTrueFalseFact } from "@/lib/learning/true-false-quality";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
 import { FREE_LESSON_CODE, freeLessonRefused } from "@/lib/billing/free-lesson-gate";
+import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
 
 export const maxDuration = 300;
 
@@ -37,6 +38,8 @@ const bodySchema = z.object({
   count: z.number().int().min(4).max(20).default(8),
   /** "Belgem": önermeler yalnızca bu belgeden. */
   documentId: z.string().uuid().optional(),
+  /** "Yeni Önermelerle Üret" (3 Aralık 2026, kural D): bu oturumun önceki set kimlikleri; önermeler sunucuda okunur. */
+  previousSetIds: z.array(z.string().uuid()).max(10).optional(),
 });
 
 /**
@@ -62,6 +65,10 @@ export async function POST(request: Request) {
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
   const source = await studioTeacherSource(service, { userId, topic, documentId });
   if (!source) return errorResponse(409, "document_not_ready");
+  // Yeni set (kural D): önceki setlerin önermeleri yazara kuralla gider; kalıp kopyası elenir. Eski set silinmez.
+  const previousQuestions = parsedBody.data.previousSetIds?.length
+    ? await loadStudioPreviousQuestions(service, { userId, kind: "quiz", setIds: parsedBody.data.previousSetIds })
+    : [];
 
   const outcome = await runWithTeacherModel(service, {
     userId,
@@ -72,7 +79,14 @@ export async function POST(request: Request) {
     work: async (ask, started) => {
       const run = (want: number) => teacherTrueFalseLoop(
         ask,
-        { topicLabel: topic, prepTitle: source.fileName ?? topic, pages: source.pages, mode: source.mode, count: want },
+        {
+          topicLabel: topic,
+          prepTitle: source.fileName ?? topic,
+          pages: source.pages,
+          mode: source.mode,
+          count: want,
+          ...(previousQuestions.length ? { previousQuestions } : {}),
+        },
         started,
       );
       const loop = await run(count);

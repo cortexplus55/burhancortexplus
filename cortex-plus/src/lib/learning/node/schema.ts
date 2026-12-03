@@ -86,6 +86,11 @@ export const bodySchema = z.object({
   /** Bitmiş adımın kayıtlı gövdesi. Üretim ve kredi yok (25 Ekim 2026). */
   review: z.boolean().optional(),
   /**
+   * "Önceki setler" (3 Aralık 2026, kural D): `review` ile bu adımın belirli bir eski seti (deneme kaydı) açılır;
+   * 0 Kredi, model yok. Kayıt bu öğrencinin ve bu adımın değilse 404.
+   */
+  fromAttemptId: z.string().uuid().optional(),
+  /**
    * İstemci sonucu yoklayabiliyor (30 Ekim 2026, Paket I): sözlü bitirme yanıttan sonra notlanır,
    * yanıt `grading: true` olur. Göndermeyen eski sekme sonucu eskisi gibi yanıtın içinde alır.
    */

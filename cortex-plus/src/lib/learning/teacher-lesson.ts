@@ -84,6 +84,7 @@ import { backboneWithoutSiblings, prepTopicScopeLine } from "@/lib/learning/topi
 import { excludedSiblingBoundaryBlock, siblingsOutsideBoundary } from "@/lib/learning/sibling-topics";
 import { allCorrections, combineCorrections, presentsTruthAsMistake, repeatsSourceError, sourceCorrectionPromptBlock, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
 import { checkSceneRelations } from "@/lib/learning/visual-scenes/relation-check";
+import { previousQuestionsBlock } from "@/lib/learning/anti-clone";
 
 /**
  * Öğretmen ders motoru (2 Ekim 2026, ürün sahibinin kararı).
@@ -117,6 +118,11 @@ export type TeacherLessonInput = {
    * giriş, örnek ve sırayla anlatır; cümleler tekrar edilmez.
    */
   alternativeOf?: string;
+  /**
+   * "Farklı Anlat" (3 Aralık 2026, kural D): bu konunun önceki derslerinin soruları ve kavramları. Yazar, denetçi ve
+   * hafif doğrulayıcı `ANTI_CLONE_RULE`'u aynen okur; ders içi sorular önceki derslerin kalıbını tekrar etmez.
+   */
+  previousQuestions?: string[];
   /** Öğretmen analizinin "Sınavda sorulur" maddeleri (18 Ekim 2026). */
   examPoints?: string[];
   /** Sayfa kenarında tekrar eden satırlar: başlık olamaz. */
@@ -677,6 +683,7 @@ export function teacherUserPrompt(input: TeacherLessonInput): string {
     input.mode === "topic" ? "" : markedNotesBlock(markedNoteLines(input.pages)),
     officialOutcomeBlock(input.officialOutcome, "lesson"),
     alternativeBlock(input.alternativeOf, lessonDepthForSubtopics(input.subtopics?.length ?? 0)),
+    previousQuestionsBlock(input.previousQuestions, "writer"),
     input.mode === "topic" ? "" : noteWarningsPromptLine(input.noteWarnings),
     input.mode === "topic" ? "" : sourceCorrectionPromptBlock(lessonCorrectionNow(input)),
     input.mode === "topic" ? "" : sourceConflictLine(input.pages),
@@ -911,12 +918,13 @@ export function verifyPartUserPrompt(
   lesson: LessonV3,
   part: LessonPart,
   input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle" | "examPoints"> &
-    Partial<Pick<TeacherLessonInput, "sourceCorrection" | "lateNoteWarnings" | "subtopics" | "excludedSubtopics">>,
+    Partial<Pick<TeacherLessonInput, "sourceCorrection" | "lateNoteWarnings" | "subtopics" | "excludedSubtopics" | "previousQuestions">>,
   disputes: TeacherDispute[] = [],
 ): string {
   return [
     verifyUserPrompt(lesson, input),
     examPointsVerifyBlock(input.examPoints),
+    previousQuestionsBlock(input.previousQuestions, "verifier"),
     input.mode === "topic" ? "" : markedNotesVerifyBlock(markedNoteLines(input.pages)),
     input.mode === "topic" ? "" : lessonCorrectionVerifyLine(lessonCorrectionNow(input)),
     // Ünite dersi (20 Kasım 2026): kapsamı yargılayan denetçi yazarın okuduğu planı ve sözleşmeyi aynen okur.

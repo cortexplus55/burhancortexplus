@@ -5,6 +5,7 @@ import { QuizRunner } from "@/components/learning/quiz-runner";
 import { EmptyState, SectionCard } from "@/components/ui-kit/empty-state";
 import { requireUser } from "@/lib/auth/session";
 import { getCreditCost } from "@/lib/credits/rules";
+import { SAVED_LIST_NOTE } from "@/lib/learning/regenerate-copy";
 
 export const metadata = { title: "Quizler" };
 
@@ -35,6 +36,8 @@ export default async function QuizlerPage() {
 
         {quizzes?.length ? (
           <div className="space-y-4">
+            {/* Merkezi Kredi kural D (3 Aralık 2026): kayıtlı testi açmak ve yeniden çözmek 0 Kredi. */}
+            <p className="text-sm text-[var(--cp-muted)]">{SAVED_LIST_NOTE}</p>
             {quizzes.map((quiz) => (
               <QuizRunner
                 key={quiz.id}

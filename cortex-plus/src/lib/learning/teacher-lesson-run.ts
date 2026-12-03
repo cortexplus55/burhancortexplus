@@ -274,6 +274,7 @@ export async function completeLessonCoverage(
           source: sanitySource(input),
           screens: extra,
           ...noteWarningsNow(input),
+          ...previousQuestionsNow(input),
         },
         parseModelJson,
       );
@@ -559,6 +560,7 @@ export async function teacherLessonPipeline(
                 source: sanitySource(input),
                 screens,
                 ...noteWarningsNow(input),
+                ...previousQuestionsNow(input),
               },
               parseModelJson,
             );
@@ -1033,6 +1035,11 @@ function noteWarningsNow(input: TeacherLessonInput): { noteWarnings?: FormulaTyp
   const late = input.lateNoteWarnings?.() ?? [];
   const all = late.length ? late : (input.noteWarnings ?? []);
   return all.length ? { noteWarnings: all } : {};
+}
+
+/** "Farklı Anlat" (kural D): doğrulayıcı yazarın okuduğu önceki ders sorularını ve kuralı aynen okur; yoksa alan yok. */
+function previousQuestionsNow(input: TeacherLessonInput): { previousQuestions?: string[] } {
+  return input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {};
 }
 
 async function runTeacherLessonInner(

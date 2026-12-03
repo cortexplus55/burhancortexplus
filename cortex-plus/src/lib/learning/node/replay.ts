@@ -29,24 +29,29 @@ export async function reopenSavedAttempt(
   // Faz 4: yazılı deneme de kayıttan yeniden çözülür (yeni süreyle); yeni deneme yalnız "Yeni Deneme Başlat".
   const reopenSaved = (parsed.data.review === true || state.implicit === true) && !voiceSession && !prefetch;
   const replayLesson = kind === "lesson" && teachingV2 && !voiceSession && !prefetch && parsed.data.replay === true;
+  // "Önceki setler" (3 Aralık 2026, kural D): belirli bir eski set; yalnız bu öğrencinin ve bu adımın kaydı.
+  const fromAttemptId = parsed.data.review === true ? (parsed.data.fromAttemptId ?? null) : null;
   if (reopenSaved || replayLesson) {
     // Boş kayıt şişmesi (19 Kasım 2026, Faz 4 denetimi): her "Tekrar incele" / "Dersi tekrarla" yeni bir `active`
     // kayıt ekliyordu; öğrenci cevap vermeden çıkıp yeniden açtıkça cevapsız satırlar birikiyordu. Bu adımda hiç cevap
     // almamış bir tekrar kaydı varsa (ve süresi geçmemişse) o açılır; yeni satır yalnız öğrenci tekrarı gerçekten
     // çözmeye başladıktan sonraki açılışta yazılır.
-    const { data: idle } = await service
-      .from("exam_prep_node_attempts")
-      .select(
-        "id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at",
-      )
-      .eq("node_id", nodeId)
-      .eq("user_id", userId)
-      .eq("exam_prep_id", prepId)
-      .eq("status", "active")
-      .eq("payload->>reviewed", "true")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    // Belirli bir eski set istendiyse cevapsız son tekrar kopyası yeniden kullanılmaz (başka setin kopyası olabilir).
+    const { data: idle } = fromAttemptId
+      ? { data: null }
+      : await service
+          .from("exam_prep_node_attempts")
+          .select(
+            "id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at",
+          )
+          .eq("node_id", nodeId)
+          .eq("user_id", userId)
+          .eq("exam_prep_id", prepId)
+          .eq("status", "active")
+          .eq("payload->>reviewed", "true")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
     if (idle && idleReplayReusable(idle)) {
       console.info("lesson_replay_reused", { nodeId, kind });
       return NextResponse.json({
@@ -68,15 +73,25 @@ export async function reopenSavedAttempt(
         ...(await readWalletBalance(service, userId)),
       });
     }
-    const { data: previous } = await service
-      .from("exam_prep_node_attempts")
-      .select("payload")
-      .eq("node_id", nodeId)
-      .eq("user_id", userId)
-      .eq("exam_prep_id", prepId)
-      .in("status", ["completed", "active"])
-      .order("created_at", { ascending: false })
-      .limit(5);
+    const { data: previous } = fromAttemptId
+      ? await service
+          .from("exam_prep_node_attempts")
+          .select("payload")
+          .eq("id", fromAttemptId)
+          .eq("node_id", nodeId)
+          .eq("user_id", userId)
+          .eq("exam_prep_id", prepId)
+          .in("status", ["completed", "active"])
+          .limit(1)
+      : await service
+          .from("exam_prep_node_attempts")
+          .select("payload")
+          .eq("node_id", nodeId)
+          .eq("user_id", userId)
+          .eq("exam_prep_id", prepId)
+          .in("status", ["completed", "active"])
+          .order("created_at", { ascending: false })
+          .limit(5);
     const requestId = clientRequestId ?? crypto.randomUUID();
     // Karıştırma tuzu yeni denemenin kimliği: kimlik önceden üretilir, kayıt bu kimlikle yazılır.
     const replayAttemptId = crypto.randomUUID();

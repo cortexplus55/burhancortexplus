@@ -52,6 +52,7 @@ import { loadTopicLesson, loadTopicSourceCorrection, saveTopicLesson } from "@/l
 import { loadSectionBackbone, loadUpcomingTopicTitles } from "@/lib/learning/node/lesson";
 import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import { generateNodePayload } from "@/lib/learning/node/generate";
+import { loadNodeRegenerationItems } from "@/lib/learning/regeneration-items";
 import { env } from "@/lib/env";
 import { recordUsage, refundCredits } from "@/lib/credits/service";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -302,6 +303,16 @@ export async function runStartGeneration(
       }
     })();
   }
+  // "Yeni Sorularla Üret" (3 Aralık 2026, kural D): bitmiş adımın yeni seti ("Yeni Sorularla Üret", dersin "Farklı
+  // Anlat"ı ya da bitmiş adımın yeniden üretimi). Konunun bütün eski setleri istemlere gider; eski kayıtlar silinmez,
+  // yeni set yeni deneme kaydıdır. Önceden yazım ve olağan ilk üretim değişmez (sorgu da yok).
+  const regenerating =
+    !prefetch &&
+    !voiceSession &&
+    (parsed.data.regenerate === true || (kind === "lesson" && parsed.data.rewrite === true) || node.status === "done");
+  const previousQuestions = regenerating
+    ? await loadNodeRegenerationItems(service, { userId, prepId, nodeId, topicId: topic?.id ?? null })
+    : [];
   const upcomingTopics = await upcomingTopicsEarly;
   generationLaunchedMs = Date.now() - requestStarted;
   // Podcast'in dinleme kontrolü yayımdan sonra (30 Ekim 2026): kayıt yazılınca `fillPodcastCheckLater` doldurur.
@@ -457,6 +468,9 @@ export async function runStartGeneration(
           // "Tüm sınav" ve çok konulu sözlünün planı var; planı olmayan sözlü tek konuya kuruludur.
           oralSingleTopic: kind === "oral" && oralAllPlan.length === 0,
           podcastLength: parsePodcastLength(parsed.data.podcastLength),
+          // Önbellek ve havuz bölümü yalnız açık "Yeniden Üret" isteğinde atlanır (başka konu seçimi önbellekten açılır).
+          ...(parsed.data.regenerate === true ? { regenerate: true } : {}),
+          ...(previousQuestions.length ? { previousQuestions } : {}),
           requestId: clientRequestId ?? parsed.data.clientRequestId ?? null,
           grounding:
             kind === "podcast" && teachingV2

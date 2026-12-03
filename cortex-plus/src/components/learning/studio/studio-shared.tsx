@@ -19,6 +19,7 @@ import { studentOutputPayload } from "@/lib/learning/student-output-firewall";
 import { cn } from "@/lib/utils";
 import { onGenerationSucceeded } from "@/lib/credits/spendable";
 import { postJsonWithRetry } from "@/lib/learning/generation-retry";
+import { PREVIOUS_SETS_NOTE, PREVIOUS_SETS_TITLE, REOPENED_BADGE, reopenLabel } from "@/lib/learning/regenerate-copy";
 import "@/styles/learning-studio.css";
 
 export type { StudioToolId };
@@ -240,6 +241,8 @@ export function StudioResults({
   onNew,
   reviewHref,
   children,
+  regenerate = null,
+  previousSets = [],
 }: {
   tool: StudioToolId;
   topic: string;
@@ -252,6 +255,10 @@ export function StudioResults({
   reviewHref?: string;
   /** Sonucun altında, düğmelerden önce: kaçırılanların listesi gibi. */
   children?: ReactNode;
+  /** "Yeni Sorularla Üret · X Kredi" (3 Aralık 2026, Merkezi Kredi kural D): aynı ayarla yeni set; eski set silinmez. */
+  regenerate?: { label: string; onClick: () => void } | null;
+  /** "Önceki setler": bu oturumda üretilen eski setler, her biri 0 Kredi ile yeniden açılır. */
+  previousSets?: { id: string; label: string; onOpen: () => void }[];
 }) {
   const next = STUDIO_NEXT[tool];
   const isPlus = Boolean(useStudentShellAccount()?.isPremium);
@@ -273,8 +280,13 @@ export function StudioResults({
           </Link>
         ) : null}
         <button type="button" className={reviewHref ? "ls-ghost" : "ls-cta"} onClick={onAgain}>
-          Tekrar dene
+          {reopenLabel("Tekrar dene")}
         </button>
+        {regenerate ? (
+          <button type="button" className="ls-ghost" data-testid="studio-regenerate" onClick={regenerate.onClick}>
+            {regenerate.label}
+          </button>
+        ) : null}
         <button type="button" className="ls-ghost" onClick={onNew}>
           Yeni konu
         </button>
@@ -288,6 +300,7 @@ export function StudioResults({
           Kartı indir
         </button>
       </div>
+      {previousSets.length ? <StudioPreviousSets sets={previousSets} /> : null}
       {topic.trim().length >= 3 ? (
         <div className="ls-next">
           <p className="ls-next-label">Sıradaki sahne</p>
@@ -305,6 +318,32 @@ export function StudioResults({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** "Önceki setler" (kural D): bu oturumun eski setleri; dokununca bellekten açılır, istek ve kredi yok. */
+export function StudioPreviousSets({ sets }: { sets: { id: string; label: string; onOpen: () => void }[] }) {
+  return (
+    <div className="ls-previous-sets" role="group" aria-label={PREVIOUS_SETS_TITLE} data-testid="studio-previous-sets">
+      <p className="ls-next-label">{PREVIOUS_SETS_TITLE}</p>
+      <p className="ls-credit">{PREVIOUS_SETS_NOTE}</p>
+      <div className="ls-actions">
+        {sets.map((set) => (
+          <button key={set.id} type="button" className="ls-ghost" onClick={set.onOpen}>
+            {set.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** "Açıldı · 0 Kredi" (kural D): aynı set yeniden açıldı; üretim ve kredi yok. */
+export function StudioReopenedBadge() {
+  return (
+    <p className="ls-reopened-badge" data-testid="studio-reopened-badge">
+      {REOPENED_BADGE}
+    </p>
   );
 }
 

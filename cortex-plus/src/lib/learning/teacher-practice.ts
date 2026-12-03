@@ -15,6 +15,7 @@ import {
   wordOrderSwap,
 } from "@/lib/learning/true-false-quality";
 import { avoidListBlock } from "@/lib/learning/item-dedup";
+import { ANTI_CLONE_ISSUE, dropTemplateClones, previousQuestionsBlock } from "@/lib/learning/anti-clone";
 
 /**
  * Öğretmen motoru: doğru/yanlış önermeleri ve sözlü deneme soruları
@@ -46,6 +47,11 @@ export type PracticeSource = {
    * kart, önerme, sözlü sorusu. Yazar bunları tekrarlamaz, konunun başka alt başlığına gider.
    */
   avoid?: string[];
+  /**
+   * "Yeni Sorularla Üret" (3 Aralık 2026, kural D): konunun eski setleri. Yazar `ANTI_CLONE_RULE`'u aynen okur; kalıp
+   * kopyası öğe yapı sorunu sayılır, motor yerine yenisini ister. Yoksa istem değişmez.
+   */
+  previousQuestions?: string[];
   /** Kaynak düzeltme uyarısı (Faz 1-A §2.1): "Doğru" önerme kaynağın yanlışını taşıyamaz; yazar doğrusunu okur. */
   sourceCorrection?: SourceCorrectionWarning | null;
 };
@@ -90,6 +96,7 @@ function userPrompt(input: PracticeSource, label: string, ask: number): string {
       "BU KONUDA DAHA ÖNCE SORULANLAR (testte, kartta, doğru/yanlışta ya da sözlüde; aynı bilgiyi başka kalıpla da sorma, konunun henüz sorulmamış noktalarına git):",
       input.avoid ?? [],
     ),
+    previousQuestionsBlock(input.previousQuestions, "writer"),
     sourceLines(input),
   ]
     .filter(Boolean)
@@ -262,6 +269,8 @@ export async function teacherTrueFalseLoop(ask: AskJson, input: PracticeSource &
       const problems = trueFalseStructureIssues(item);
       if (problems.length) return problems;
       if (trueFalseKeyRepeatsSourceError(item, input.sourceCorrection)) return [`${SOURCE_CORRECTION_ISSUE}.`];
+      // "Yeni Önermelerle Üret" (kural D): önceki setin kalıbı eksik sayılır, motor yerine yenisini ister.
+      if (!dropTemplateClones([item], (row) => row.text, input.previousQuestions).length) return [ANTI_CLONE_ISSUE];
       if (kept.some((other) => sameTrueFalseFact(item, other))) return [TF_DUPLICATE_ISSUE];
       if (trueFalseFrameFull(item, kept)) return [TF_FRAME_ISSUE];
       kept.push(item);
@@ -380,7 +389,12 @@ export async function teacherOralLoop(ask: AskJson, input: PracticeSource & { co
     count: input.count,
     spare: 1,
     draft: async (n) => parseOral(await ask(oralSystem(mode), userPrompt(input, "SORU SAYISI", n))),
-    issues: oralStructureIssues,
+    // "Yeni Sorularla Üret" (kural D): önceki sözlünün kalıp kopyası soru yerine yenisi istenir.
+    issues: (item) => {
+      const problems = oralStructureIssues(item);
+      if (problems.length) return problems;
+      return dropTemplateClones([item], (row) => row.prompt, input.previousQuestions).length ? [] : [ANTI_CLONE_ISSUE];
+    },
   });
   return { items: loop.items.slice(0, input.count), rejected: loop.rejected, rounds: loop.rounds };
 }

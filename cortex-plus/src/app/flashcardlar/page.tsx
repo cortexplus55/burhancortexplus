@@ -5,6 +5,7 @@ import { FlashcardLibrary } from "@/components/learning/flashcard-deck";
 import { EmptyState, SectionCard } from "@/components/ui-kit/empty-state";
 import { requireUser } from "@/lib/auth/session";
 import { getCreditCost } from "@/lib/credits/rules";
+import { SAVED_LIST_NOTE } from "@/lib/learning/regenerate-copy";
 
 export const metadata = { title: "Çalışma Kartlarım" };
 
@@ -30,6 +31,8 @@ export default async function FlashcardlarPage() {
           <FlashcardGeneratePanel creditCost={cost} />
         </SectionCard>
 
+        {/* Merkezi Kredi kural D (3 Aralık 2026): kayıtlı desteyi açmak ve çalışmak 0 Kredi. */}
+        {sets?.length ? <p className="text-sm text-[var(--cp-muted)]">{SAVED_LIST_NOTE}</p> : null}
         {sets?.length ? (
           <FlashcardLibrary
             decks={sets.map((set) => ({
