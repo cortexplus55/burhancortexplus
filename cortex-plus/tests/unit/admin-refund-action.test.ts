@@ -176,30 +176,37 @@ function resetDb() {
         error: { code: "42883", message: "function does not exist" },
       };
     }
-    if (name === "credit_adjust_balance") {
+    // Merkezi Kredi (3 Aralık 2026): yedek yol `deduct_user_credits` ile keser (önce Paket Kredisi, sonra Ek Kredi);
+    // sahte cüzdan iki havuzu ve toplamın aynası `balance`'ı tutar.
+    if (name === "deduct_user_credits") {
       if (db.creditFailOnce) {
         db.creditFailOnce = false;
-        return { data: null, error: { message: "insufficient_balance" } };
+        return { data: null, error: { message: "insufficient_credits:1:0" } };
       }
       const key = String(args.p_idempotency_key);
       const existing = db.credit_ledger.find((r) => r.idempotency_key === key);
-      if (existing) return { data: existing.balance_after, error: null };
+      if (existing) return { data: { ok: true, already_processed: true }, error: null };
       const wallet = db.credit_wallets.find((w) => w.user_id === args.p_user_id);
       if (!wallet) return { data: null, error: { message: "wallet_not_found" } };
-      const delta = Number(args.p_delta);
-      const next = Number(wallet.balance) + delta;
-      if (next < 0) return { data: null, error: { message: "insufficient_balance" } };
-      wallet.balance = next;
+      const amount = Number(args.p_amount);
+      const period = Number(wallet.period_credits ?? 0);
+      const bonus = Number(wallet.bonus_topup_credits ?? 0);
+      if (amount > period + bonus) return { data: null, error: { message: `insufficient_credits:${amount}:${period + bonus}` } };
+      const fromPeriod = Math.min(period, amount);
+      wallet.period_credits = period - fromPeriod;
+      wallet.bonus_topup_credits = bonus - (amount - fromPeriod);
+      wallet.balance = wallet.period_credits + wallet.bonus_topup_credits;
       db.credit_ledger.push({
         id: `led-${db.credit_ledger.length}`,
         user_id: args.p_user_id,
-        delta,
-        balance_after: next,
-        entry_type: args.p_entry_type,
+        delta: -amount,
+        balance_after: wallet.balance,
+        entry_type: "debit",
+        feature_key: args.p_feature_key,
         idempotency_key: key,
-        metadata: { reason: args.p_reason },
+        metadata: args.p_metadata,
       });
-      return { data: next, error: null };
+      return { data: { ok: true, balance: wallet.balance }, error: null };
     }
     return { data: null, error: null };
   });
@@ -236,7 +243,8 @@ function seedCreditPack(balance = 150, purchased = 150) {
       idempotency_key: "pay_cpcreditpack01",
     },
   ];
-  db.credit_wallets = [{ user_id: USER_ID, balance, reserved: 0 }];
+  // Ek Kredi paketi: kredi süresiz havuzda (bonus_topup_credits); `balance` toplamın aynası.
+  db.credit_wallets = [{ user_id: USER_ID, balance, reserved: 0, period_credits: 0, bonus_topup_credits: balance }];
 }
 
 function seedPlusPaymentActiveSigma(opts?: {
@@ -517,7 +525,7 @@ describe("idempotency + errors", () => {
           error: { code: "42883", message: "does not exist" },
         };
       }
-      if (name === "credit_adjust_balance") {
+      if (name === "deduct_user_credits") {
         return { data: null, error: { message: "wallet_not_found" } };
       }
       return { data: null, error: null };

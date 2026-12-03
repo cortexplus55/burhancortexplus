@@ -154,9 +154,12 @@ describe("video: kapı, kredi, yol", () => {
 });
 
 describe("video ekranları", () => {
-  it("Plus değilse kurulum kapıyı gösterir; Plus'ta stil ve konu seçimi", () => {
+  it("kapı kilit dili taşımaz (Merkezi Kredi); açık kurulumda stil ve konu seçimi", () => {
+    // Sayfa bugün `entitled` sabit (herkese açık); kapalı dal yalnız eski çağıran için, kredi diliyle.
     const { unmount } = render(<VideoLessonSetup prepId="p1" entitled={false} topics={[]} initialTopicId={null} previous={[]} />);
-    expect(screen.getByText("Video ders Plus'ta")).toBeTruthy();
+    expect(screen.getByText("Video için kredi gerekli")).toBeTruthy();
+    expect(screen.queryByText(/Plus'ta|Plus'a geç/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Kredi & Kullanım" }).getAttribute("href")).toBe("/krediler");
     unmount();
     render(<VideoLessonSetup prepId="p1" entitled topics={[{ id: "t1", label: "Krup" }]} initialTopicId={null} previous={[]} />);
     expect(screen.getByText("1 dakikalık video dersi izle")).toBeTruthy();
