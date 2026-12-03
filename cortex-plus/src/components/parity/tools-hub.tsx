@@ -63,7 +63,7 @@ export function ToolsHub({
   deck?: { dueCount: number; total: number };
   gated?: boolean;
   /** Son hazırlığın sınav sabahı kâğıdı (15 Kasım 2026); hazırlık yoksa kart yok. */
-  cram?: { href: string; prepTitle: string; locked: boolean } | null;
+  cram?: { href: string; prepTitle: string } | null;
   /** Hazırlığa bağlı stüdyo bağlantıları (çizimli video son çalışılan hazırlığın video sayfasına; 1 Aralık 2026). */
   studioHrefs?: Partial<Record<string, string>>;
 }) {
@@ -108,7 +108,7 @@ export function ToolsHub({
         <Link
           href={cram.href}
           className="tools-deck tools-cram"
-          aria-label={cram.locked ? `Sınav Sabahı Kağıdı, ${cram.prepTitle}, Plus'ta` : `Sınav Sabahı Kağıdı, ${cram.prepTitle}`}
+          aria-label={`Sınav Sabahı Kağıdı, ${cram.prepTitle}`}
         >
           <span className="tools-cram-icon" aria-hidden>
             <Zap size={24} />
@@ -121,7 +121,7 @@ export function ToolsHub({
             </span>
             <span>Formüller, tuzaklar ve yanıldığın noktalar tek sayfada</span>
           </span>
-          <span className="tools-deck-go">{cram.locked ? "Plus" : "Aç"}</span>
+          <span className="tools-deck-go">Aç</span>
         </Link>
       ) : null}
 

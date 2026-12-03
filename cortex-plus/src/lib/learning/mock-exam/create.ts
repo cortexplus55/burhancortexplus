@@ -13,7 +13,14 @@ import { topicMapForRef } from "@/lib/curriculum/registry";
 import { quotaForLabel } from "@/lib/curriculum/topic-map";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import {
+  commitCredits,
+  creditShortfallExtras,
+  refundCredits,
+  refusalCode,
+  reserveCredits,
+  type CreditShortfall,
+} from "@/lib/credits/service";
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
 import { balanceExamDrafts } from "@/lib/learning/option-balance";
 import { loadMergedTopicContext, loadTopicSpanContext } from "@/lib/learning/source-context";
@@ -82,7 +89,7 @@ export type CreateMockExamResult =
       ready: number;
       note: string | null;
     }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> };
 
 type TopicRow = {
   id: string;
@@ -112,8 +119,13 @@ export async function createMockExam(input: CreateMockExamInput): Promise<Create
   const chargeKey = `practice-exam:${prepId}:${userId}:${Date.now()}`;
   const charge = await reserveCredits(service, userId, "PRACTICE_EXAM_GENERATE", chargeKey);
   if (!charge.ok) {
-    // Ücretsizde deneme Plus'ta: kod `premium_required`, kapı geri sayımsız "Plus'ta açık" der (24 Ekim 2026).
-    return { ok: false, status: charge.reason === "insufficient_credits" ? 402 : 409, error: refusalCode(charge) };
+    // Merkezi Kredi (3 Aralık 2026): yazılı deneme her pakette 12 Kredi (notlandırma dahil); yetmezse 402.
+    return {
+      ok: false,
+      status: charge.reason === "insufficient_credits" ? 402 : 409,
+      error: refusalCode(charge),
+      credit: creditShortfallExtras(charge),
+    };
   }
   const reservationId = charge.reservationId;
   const refund = () => refundCredits(service, reservationId).catch(() => undefined);

@@ -366,7 +366,8 @@ export function ExamPrepHome({
    * Sınav sabahı kâğıdının kilidi (Paket J3 #14). Sınıfla paylaşım 20 Kasım 2026'dan beri üst simgelerdeki
    * `ClassShareButton`'da; bağlantıyı sunucu açar (`/api/learning/exam-prep/share-code`).
    */
-  shareTools?: { cramSheetLocked?: boolean } | null;
+  /** Merkezi Kredi (3 Aralık 2026): sınav sabahı kâğıdında Plus kilidi yok (ilk açılış 3 Kredi, sayfada). */
+  shareTools?: Record<string, never> | null;
   /** Sınav günü geçince not sorusu ya da başarı kartı (Paket J3 #14). */
   examResult?: ExamResultCardProps | null;
   /** Hazırlığın kurulduğu belge; konu haritası oradan yenilenir. */
@@ -1259,7 +1260,6 @@ export function ExamPrepHome({
                     <Link href={examPrepCramSheetHref(prepId)}>
                       <Zap className="h-4 w-4" aria-hidden />
                       Sınav Sabahı Kağıdı
-                      {shareTools?.cramSheetLocked ? <span className="cp-prep-extra-plus">Plus</span> : null}
                     </Link>
                   </li>
                   {uiV2 ? (

@@ -1,4 +1,3 @@
-import { firstTopicOwnNodes, type SummaryNode } from "@/lib/billing/free-topic-rule";
 import { topicIdsOf } from "@/lib/learning/topic-identity";
 import { STUDIO_EXAM_TYPE } from "@/lib/learning/studio-exam";
 import { cockpitWindows } from "@/lib/admin/cockpit-math";
@@ -17,7 +16,7 @@ import { cockpitWindows } from "@/lib/admin/cockpit-math";
     3. 1. üniteyi tamamlayan    hazırlıklarından birinin 1. konusunun (`exam_prep_topics.sort_order` ilk satırı;
                                 belge konusunun kimliği de tanınır) KONU ANLATIMI adımını en az bir kez bitirmiş:
                                 `kind = 'lesson'` düğümünde `exam_prep_node_attempts.status = 'completed'` kaydı.
-                                Adım kümesi `firstTopicOwnNodes` (ücretsiz hesabın ilk dersiyle aynı tanım).
+                                Düğüm konunun kimliğini taşır ve final bloğu (`role: "mock"`) değildir.
     4. Ödemeyi başlatan         PayTR ödeme ekranı açılmış: ödeme satırına PayTR oturumu yazılmış ya da satır
                                 ödendi / iade edildi. Sunucuda ödeme sayfası ziyareti kaydı YOK; sayfayı açıp
                                 vazgeçen sayılamaz.
@@ -164,18 +163,14 @@ export function firstTopicIdsByPrep(topics: readonly FunnelTopic[]): Map<string,
 
 /** 1. konunun konu anlatımı düğümleri (hazırlık → düğüm kimlikleri). */
 export function firstUnitLessonNodeIds(nodes: readonly FunnelNode[], firstIds: ReadonlyMap<string, ReadonlySet<string>>): Map<string, string> {
-  const byPrep = new Map<string, SummaryNode[]>();
+  const out = new Map<string, string>();
   for (const node of nodes) {
     if (node.kind !== "lesson") continue;
-    const list = byPrep.get(node.prepId) ?? [];
-    list.push({ id: node.id, kind: node.kind, status: node.status, title: node.title, session_meta: node.sessionMeta as SummaryNode["session_meta"] });
-    byPrep.set(node.prepId, list);
-  }
-  const out = new Map<string, string>();
-  for (const [prepId, list] of byPrep) {
-    const ids = firstIds.get(prepId);
+    const ids = firstIds.get(node.prepId);
     if (!ids?.size) continue;
-    for (const node of firstTopicOwnNodes(list, ids)) out.set(node.id, prepId);
+    const meta = node.sessionMeta && typeof node.sessionMeta === "object" ? (node.sessionMeta as { topicId?: unknown; role?: unknown }) : null;
+    if (typeof meta?.topicId !== "string" || !meta.topicId || !ids.has(meta.topicId) || meta.role === "mock") continue;
+    out.set(node.id, node.prepId);
   }
   return out;
 }

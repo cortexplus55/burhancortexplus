@@ -13,7 +13,6 @@ import {
 } from "@/lib/rate-limit";
 import { hashIp, recordAbuse, requestIp } from "@/lib/abuse/record";
 import { isAdminUser } from "@/lib/auth/roles";
-import { FREE_LESSON_REFUSAL_MESSAGE, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
 import { gateFromRefusal } from "@/lib/entitlements/gate";
 
 export type ApiContext = {
@@ -321,14 +320,52 @@ export async function phoneUploadLimit(
   return guestLimit(request, { scope: options.scope, limit: options.limit, subject: `t:${token}` });
 }
 
+/**
+ * Kredi reddinin standart yanıtı (Merkezi Kredi, 3 Aralık 2026): yetersiz kredide 402 `INSUFFICIENT_CREDITS` ve
+ * gövdede `required`, `available`, `deficit` (istemcinin "Yetersiz Kredi" penceresi bunu okur). Harcama sigortası ve
+ * okunamayan fotoğraf da 402 (kendi kodlarıyla); süren ya da bitmiş aynı işlem 409; 150 sayfayı aşan belge 422.
+ * `refusal` alanı `ReservationResult`'ın aynısı (`credits/service.ts`'i içe aktarmadan; testler o modülü taklit eder).
+ */
+export function creditRefusalResponse(
+  result: {
+    reason: string;
+    refusal?: { kind: string };
+    required?: number;
+    available?: number;
+    deficit?: number;
+  },
+  extras: Record<string, unknown> = {},
+) {
+  if (result.reason === "insufficient_credits") {
+    const code =
+      result.refusal?.kind === "spend_cap"
+        ? "spend_cap_free"
+        : result.refusal?.kind === "photo_abuse"
+          ? "free_photo_abuse_limit"
+          : "INSUFFICIENT_CREDITS";
+    const shortfall =
+      typeof result.required === "number"
+        ? { required: result.required, available: result.available ?? 0, deficit: result.deficit ?? 0 }
+        : {};
+    return errorResponse(402, code, { ...shortfall, ...extras });
+  }
+  if (result.reason === "operation_in_progress" || result.reason === "operation_completed") {
+    return errorResponse(409, result.reason, extras);
+  }
+  if (result.reason === "document_too_large") return errorResponse(422, "document_too_large", extras);
+  return errorResponse(500, "generation_failed", extras);
+}
+
 export function errorResponse(
   status: number,
   code: string,
   extras: Record<string, unknown> = {},
 ) {
   const messages: Record<string, string> = {
-    insufficient_credits:
-      "Bu işlem için yeterli kredin veya ücretsiz hakkın kalmadı.",
+    insufficient_credits: "Bu işlem için yeterli kredin yok.",
+    // Merkezi Kredi (3 Aralık 2026): yetersiz kredinin tek kodu; gövdede `required`, `available`, `deficit`.
+    INSUFFICIENT_CREDITS: "Bu işlem için yeterli kredin yok.",
+    document_too_large: "Tek seferde en çok 150 sayfa yükleyebilirsin. Belgeyi bölüp parça parça yükle; kredin düşmedi.",
     parent_coach_exhausted:
       "Ücretsiz Destek hakkın doldu. Plus gerekmez; kota yenilenince tekrar yazabilirsin.",
     invalid_action: "Geçersiz işlem tanımı.",
@@ -364,18 +401,8 @@ export function errorResponse(
       "Ölçülebilir konu bulunamadı. Konu haritasını kontrol et.",
     AUTH_REQUIRED: "Bu işlem için giriş yapmalısın.",
     premium_required: "Bu özellik Plus aboneliğine özel.",
-    free_image_limit:
-      `Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm var. Ay başında yenilenir ya da Plus'a geçebilirsin.`,
-    // Sayıya dayalı ücretsiz katman (24 Ekim 2026): sayaç dolunca 402 ve bu kodlar. Plus limitsiz gibi
-    // anlatılmaz, Plus'ın da aylık hakkı var (generation-failure.ts ile aynı cümle).
-    // 11 Kasım 2026 akşamı: ücretsiz hesap = tek ders. Bu kod artık "hak doldu" değil, "iş ücretsizde açılmıyor".
-    free_lesson_limit: FREE_LESSON_REFUSAL_MESSAGE,
-    free_chat_limit:
-      "Bugünkü 3 ücretsiz mesajın bitti. Gece yarısı yenilenir; dilersen Plus'a geçip beklemeden devam edebilirsin.",
-    free_photo_limit:
-      "Bugünkü ücretsiz fotoğraftan çözüm hakkın bitti. Gece yarısı yenilenir; dilersen Plus'a geçip beklemeden devam edebilirsin.",
-    free_included_limit:
-      "Bugün çok sayıda çalışma adımı açtın; ücretsiz hesapta günlük sınır doldu. Gece yarısı yenilenir.",
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz sayaçların (mesaj, fotoğraf, tek ders, derse dahil) kodları kalktı;
+    // her iş yalnız kredi yeterliliğiyle açılır (402 `INSUFFICIENT_CREDITS`).
     // Lansman zırhı (5 Kasım 2026): küresel günlük harcama sigortası ve okunamayan fotoğraf döngüsü; yalnız ücretsiz hesap.
     // Kurucu Kokpiti koruma modu (Faz 13): günlük OpenAI bütçesi aşıldı; ağır işler (video, canlı ses) geçici kapalı.
     ai_budget_protection:

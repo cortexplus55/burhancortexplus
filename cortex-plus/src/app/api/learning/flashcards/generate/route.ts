@@ -5,7 +5,6 @@ import { getCreditCost } from "@/lib/credits/rules";
 import { mergeDistinctCards, teacherCardsLoop } from "@/lib/learning/teacher-cards";
 import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
-import { FREE_LESSON_CODE, freeLessonRefused } from "@/lib/billing/free-lesson-gate";
 
 const bodySchema = z.object({
   topic: z.string().min(3).max(300),
@@ -32,9 +31,7 @@ export async function POST(request: Request) {
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
   const { topic, count, documentId, outcomeId } = parsedBody.data;
 
-  // Ücretsiz hesap = tek ders (11 Kasım 2026 akşamı): bu üretim ders sayacına düşer, ücretsiz hesapta Plus'a yönlenir.
-  // Kaynak okuma, kredi ayırma ve model çağrısından ÖNCE; cüzdan bakiyesi (davet hediyesi) yetiyorsa iş onunla yapılır.
-  if (await freeLessonRefused(service, userId, "FLASHCARD_GENERATE")) return errorResponse(402, FREE_LESSON_CODE);
+  // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; kredi yetmezse motor 402 `INSUFFICIENT_CREDITS` döner.
 
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
   const source = await studioTeacherSource(service, { userId, topic, documentId });
@@ -75,7 +72,7 @@ export async function POST(request: Request) {
         : { ok: false as const, reasons: loop.rejected.slice(0, 4).map((row) => row.problems[0] ?? "sorun"), log };
     },
   });
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error);
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
 
   const title = topic.trim();
   const { data: set, error } = await service

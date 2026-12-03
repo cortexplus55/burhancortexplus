@@ -13,8 +13,7 @@ import {
   withStudentProfile,
   type OptionCount,
 } from "@/lib/learning/student-pedagogy";
-import { commitCredits, recordUsage, type UsageCode, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
-import type { FreeMeter } from "@/lib/billing/free-meters";
+import { commitCredits, creditShortfallExtras, recordUsage, type CreditShortfall, type UsageCode, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
 import {
   balanceKerem,
   keremShare,
@@ -387,7 +386,7 @@ export type TeacherPodcastOutcome =
        */
       checkLater?: () => Promise<QuizQuestion[]>;
     }
-  | { ok: false; status: number; error: string; reasons: string[] };
+  | { ok: false; status: number; error: string; reasons: string[]; credit?: Partial<CreditShortfall> };
 
 /** Kredi bir kez ayrılır; podcast sorunsuz çıkarsa kesinleşir, çıkmazsa iade. */
 async function runTeacherPodcastInner(
@@ -396,8 +395,6 @@ async function runTeacherPodcastInner(
     userId: string;
     actionCode: ActionCode;
     idempotencyKey: string;
-    /** Ücretsiz hesabın sayacı (`reserveCredits`); verilmezse işin varsayılanı. */
-    freeMeter?: FreeMeter | null;
     startedAt?: number;
     /** false: önceden yazım (18 Ekim 2026); kredi ayrılmaz, öğrenci açınca düşer. */
     charge?: boolean;
@@ -426,13 +423,14 @@ async function runTeacherPodcastInner(
   const free = input.charge === false || shared !== null;
   const reservation = free
     ? ({ ok: true, reservationId: null } as const)
-    : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey, 1, { freeMeter: input.freeMeter });
+    : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey);
   if (!reservation.ok) {
     return {
       ok: false,
       status: reservation.reason === "insufficient_credits" ? 402 : 409,
       error: refusalCode(reservation),
       reasons: [],
+      credit: creditShortfallExtras(reservation),
     };
   }
   const started = input.startedAt ?? Date.now();

@@ -87,7 +87,8 @@ describe("/krediler ücretsiz kartı (#1, #2)", () => {
     expect(read("src/app/api/learning/true-false/generate/route.ts")).toContain('actionCode: "TRUE_FALSE_GENERATE"');
     expect(defaultFreeMeter("TRUE_FALSE_GENERATE")).toBe("lesson");
     const explain = read("src/app/api/learning/explain/route.ts");
-    expect(explain).toContain('actionCode: "AI_CHAT_STANDARD"');
+    // Merkezi Kredi (3 Aralık 2026): Anlatarak Öğren sözlü sınav tarifesinden (4 Kredi).
+    expect(explain).toContain('actionCode: "ORAL_EXAM_GENERATE"');
     expect(explain).not.toMatch(/freeMeter:/);
   });
 });

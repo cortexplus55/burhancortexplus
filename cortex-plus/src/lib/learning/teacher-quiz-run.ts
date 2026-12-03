@@ -12,8 +12,7 @@ import {
   studentPedagogyBlock,
   withStudentProfile,
 } from "@/lib/learning/student-pedagogy";
-import { commitCredits, recordUsage, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
-import type { FreeMeter } from "@/lib/billing/free-meters";
+import { commitCredits, creditShortfallExtras, recordUsage, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
 import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
@@ -479,7 +478,7 @@ export type TeacherQuizOutcome =
       salvaged?: string[];
       stages: QuizStageMs;
     }
-  | { ok: false; status: number; error: string; reasons: string[] };
+  | { ok: false; status: number; error: string; reasons: string[]; credit?: Partial<CreditShortfall> };
 
 /** Kredi bir kez ayrılır; yeterli soru çıkarsa kesinleşir, çıkmazsa iade. */
 async function runTeacherQuizInner(
@@ -488,8 +487,6 @@ async function runTeacherQuizInner(
     userId: string;
     actionCode: ActionCode;
     idempotencyKey: string;
-    /** Ücretsiz hesabın sayacı (`reserveCredits`); verilmezse işin varsayılanı. */
-    freeMeter?: FreeMeter | null;
     startedAt?: number;
     /**
      * Ücreti çağıran kessin (düello: soru kümesi kullanılamazsa iade).
@@ -522,13 +519,14 @@ async function runTeacherQuizInner(
     ? ({ ok: true, reservationId: held } as const)
     : free
       ? ({ ok: true, reservationId: null } as const)
-      : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey, 1, { freeMeter: input.freeMeter });
+      : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey);
   if (!reservation.ok) {
     return {
       ok: false,
       status: reservation.reason === "insufficient_credits" ? 402 : 409,
       error: refusalCode(reservation),
       reasons: [],
+      credit: creditShortfallExtras(reservation),
     };
   }
   const refund = () =>

@@ -203,14 +203,16 @@ describe("tekilleştirme yardımcıları", () => {
     expect(fake.calls[2]!.ops[0]).toContain('"chunk_id":"c1"');
   });
 
-  it("kancalar: PDF ilk adımı ve belge boru hattı özetle kaynağı arar; hak kopyanın tamamına yetmiyorsa eski yol", () => {
+  it("kancalar: PDF ilk adımı ve belge boru hattı özetle kaynağı arar; başkasının belgesinin kopyası kademeli ücreti öder", () => {
     const pdf = read("src/lib/documents/pdf-ingestion.ts");
     expect(pdf).toContain("const sha256 = sha256Hex(buffer);");
-    expect(pdf).toContain("remaining === null || remaining >= duplicate.pageCount");
-    expect(pdf).toContain("if (affordable >= duplicate.pageCount)");
+    // Merkezi Kredi (3 Aralık 2026): kendi kopyası 0 Kredi; başkasının kopyası DOCUMENT_UPLOAD kademesi.
+    expect(pdf).toContain("if (!ownCopy && !doc.part_of)");
+    expect(pdf).toContain("chargeDocumentOnce(service, userId, documentId, lease, duplicate.pageCount)");
     expect(pdf).toContain('stage: "dedup_clone"');
     expect(pdf.indexOf("findDuplicateSource(")).toBeLessThan(pdf.indexOf("await readPdfBatch("));
     const pipeline = read("src/lib/rag/pipeline.ts");
+    expect(pipeline).toContain("if (duplicate.userId !== userId && options?.chargePages)");
     expect(pipeline).toContain("const duplicate = await findDuplicateSource(service, { sha256, excludeId: documentId, userId });");
     expect(pipeline.indexOf("findDuplicateSource(")).toBeLessThan(pipeline.indexOf("if (isImageDocument(doc.mime_type))"));
   });

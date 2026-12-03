@@ -26,19 +26,14 @@ const read = (path: string) => readSource(path).replace(/\r\n/g, "\n");
 afterEach(cleanup);
 
 describe("ücretsiz hakkı aşan işler", () => {
-  it("eşleme düğüm rotasıyla aynı", () => {
-    const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    const body = route.slice(route.indexOf("function actionForKind"), route.indexOf("async function knownTopicLabels"));
-    expect(body).toContain(`if (kind === "flashcards" || kind === "spaced") return "FLASHCARD_GENERATE"`);
-    expect(body).toContain(`if (kind === "lesson") return "STUDY_PLAN_GENERATE"`);
-    expect(body).toContain(`if (kind === "podcast") return "PODCAST_GENERATE"`);
-    expect(body).toContain(`if (kind === "oral") return "ORAL_EXAM_GENERATE"`);
-    expect(body).toContain(`return "QUIZ_GENERATE"`);
-    // Faz 4: doğru/yanlış ve yazılı deneme kendi koduyla.
-    expect(body).toContain(`if (kind === "true_false") return "TRUE_FALSE_GENERATE"`);
-    expect(body).toContain(`if (kind === "written_exam") return "PRACTICE_EXAM_GENERATE"`);
-    expect(Object.keys(NODE_KIND_ACTION).sort()).toEqual(["flashcards", "lesson", "oral", "podcast", "spaced", "true_false", "written_exam"]);
+  // Merkezi Kredi (3 Aralık 2026): istemcinin eşlemesi sunucununkiyle (node/shared.ts actionForKind) aynı.
+  it("eşleme düğüm rotasıyla aynı", async () => {
+    const { actionForKind } = await import("@/lib/learning/node/shared");
+    for (const kind of Object.keys(NODE_KIND_ACTION)) {
+      expect(actionForNodeKind(kind), kind).toBe(actionForKind(kind as Parameters<typeof actionForKind>[0]));
+    }
     expect(actionForNodeKind("quiz")).toBe("QUIZ_GENERATE");
+    expect(actionForKind("quiz")).toBe("QUIZ_GENERATE");
   });
 
   it("podcast, sözlü, deneme, video ve ses Plus'ta; ders, test, kart, mesaj, fotoğraf sayaçla açık", () => {
@@ -111,6 +106,7 @@ describe("ücretsiz hakkı aşan işler", () => {
     const mock = read("src/components/parity/mock-exam-setup.tsx");
     expect(mock).toContain(`action="PRACTICE_EXAM_GENERATE"`);
     expect(mock).not.toContain("Kredin yetersiz");
-    expect(read("src/components/parity/study-tools-hub.tsx")).toContain("toolBeyondFreeDaily(tool.id)");
+    // Merkezi Kredi: araç seçicide Plus rozeti yok.
+    expect(read("src/components/parity/study-tools-hub.tsx")).not.toContain("toolBeyondFreeDaily(tool.id)");
   });
 });

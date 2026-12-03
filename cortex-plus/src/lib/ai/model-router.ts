@@ -57,6 +57,9 @@ const CONTENT_ACTIONS: ActionCode[] = [
   "PRACTICE_EXAM_GENERATE",
   "PRACTICE_EXAM_GRADE",
   "STUDY_PLAN_GENERATE",
+  // Anlatarak Öğren (merkezi kredi: Sözlü Sınav tarifesi) içerik modeliyle değerlendirilir.
+  "ORAL_EXAM_GENERATE",
+  "PRACTICE_SET_GENERATE",
 ];
 
 export function selectModel(input: ModelRouterInput): ModelRoute {

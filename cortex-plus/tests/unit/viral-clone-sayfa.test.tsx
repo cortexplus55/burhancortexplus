@@ -236,7 +236,7 @@ describe("Sınıfla Paylaş düğmesi", () => {
     const whatsapp = screen.getByRole("link", { name: /WhatsApp'ta paylaş/ });
     expect(decodeURIComponent(whatsapp.getAttribute("href")!)).toContain(url);
     expect(whatsapp.getAttribute("target")).toBe("_blank");
-    expect(screen.getByText(/\+50 Bonus Kredi/)).toBeTruthy();
+    expect(screen.getByText(/\+10 Bonus Kredi/)).toBeTruthy(); // Merkezi Kredi: REWARD_CREDITS.classClone
     expect(fetchMock).toHaveBeenCalledWith(CLASS_SHARE_URL, expect.objectContaining({ method: "POST", body: JSON.stringify({ prepId: SRC }) }));
   });
 

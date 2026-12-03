@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 */
 const state = {
   premium: false,
+  owned: false,
+  includedCalls: 0,
   newChars: 0,
   staff: false,
   synthCalls: 0,
@@ -40,7 +42,12 @@ vi.mock("@/lib/learning/audio-cache", () => ({
     return { ok: true, creditsSpent: 0, tracks: lines.map((_, i) => ({ url: `https://ses/${i}.mp3`, durationMs: 1000 })) };
   },
   synthesizeShared: async () => ({ ok: true, creditsSpent: 0, tracks: [] }),
+  synthesizeIncluded: async (_service: unknown, _user: unknown, lines: unknown[]) => {
+    state.includedCalls += 1;
+    return { ok: true, creditsSpent: 0, tracks: lines.map((_, i) => ({ url: `https://ses/${i}.mp3`, durationMs: 1000 })) };
+  },
 }));
+vi.mock("@/lib/learning/podcast-ownership", () => ({ isOwnedPodcastScript: async () => state.owned }));
 vi.mock("@/lib/content-pool/shared-media", () => ({
   isSharedPodcastScript: async () => false,
   sharedBudgetAllows: async () => false,
@@ -62,35 +69,35 @@ const audioRequest = () =>
 
 beforeEach(() => {
   state.premium = false;
+  state.owned = false;
+  state.includedCalls = 0;
   state.newChars = 0;
   state.staff = false;
   state.synthCalls = 0;
   state.inserts = [];
 });
 
-describe("Plus'tan dönen öğrenci kendi podcast sesini dinler", () => {
-  it("ücretsiz hesap: ses önbellekteyse çalar (maliyet yok)", async () => {
+/*
+  Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): podcast'in bedeli üretimde (PODCAST_GENERATE, sesi dahil). Öğrencinin
+  kendi kayıtlı podcast'inin sesi her pakette ek ücretsiz; bilinmeyen senaryo sesli okuma tarifesiyle (1 Kredi). Plus
+  kilidi yok.
+*/
+describe("öğrenci kendi podcast sesini her pakette dinler", () => {
+  it("kendi kayıtlı senaryosu: ücretsiz yoldan (ek kredi yok)", async () => {
+    state.owned = true;
     const response = await audioPost(audioRequest());
     expect(response.status).toBe(200);
     const body = (await response.json()) as { lines: { url: string }[] };
     expect(body.lines[0]!.url).toBe("https://ses/0.mp3");
-    expect(state.synthCalls).toBe(1);
-  });
-
-  it("ücretsiz hesap: tek satır yeni ses gerekiyorsa Plus ister, üretim başlamaz", async () => {
-    state.newChars = 42;
-    const response = await audioPost(audioRequest());
-    expect(response.status).toBe(402);
-    expect(await response.json()).toEqual({ code: "premium_required" });
+    expect(state.includedCalls).toBe(1);
     expect(state.synthCalls).toBe(0);
   });
 
-  it("Plus hesap: önbellek sorulmadan üretim yoluna gider", async () => {
-    state.premium = true;
-    state.newChars = 42;
+  it("bilinmeyen senaryo: ücretli yoldan, Plus istenmez", async () => {
     const response = await audioPost(audioRequest());
     expect(response.status).toBe(200);
     expect(state.synthCalls).toBe(1);
+    expect(state.includedCalls).toBe(0);
   });
 });
 

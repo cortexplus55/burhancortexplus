@@ -82,7 +82,6 @@ export async function writtenReviewForPayload(
       userId: input.userId,
       // Faz 4: denemenin notlandırması ve karnesi başlangıçtaki 17 krediye dahil; açıklama tamamlaması 0 kredi.
       actionCode: "PRACTICE_EXAM_GRADE",
-      freeMeter: "included",
       isPremium: await isPremiumUser(service, input.userId),
       schemaHint: 'JSON: {"explanations":[{"index":number,"text":string}]}',
       userPrompt: explanationFillPrompt(working, missing),

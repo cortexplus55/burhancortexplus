@@ -286,14 +286,12 @@ describe("Office resimleri paralel", () => {
   });
 });
 
-describe("okunamayan sayfanın ücreti", () => {
-  it("okunamayan sayfa varsa ayrılan ücret iade edilir, yalnız okunan sayfa kadar kesilir", () => {
-    // 31 Ekim 2026: belge ücreti document-credits.ts'te (pencere işçisi de aynı işlevi çağırır).
+describe("belge ücreti (Merkezi Kredi, 3 Aralık 2026)", () => {
+  it("belge başına tek kademeli kesinti; kalıcı düşüşte iade; okuma ve pencere işçisi aynı işlevden", () => {
     const credits = read("src/lib/documents/document-credits.ts");
-    expect(credits).toContain('.eq("page_kind", "unreadable")');
-    expect(credits).toContain("await refundCredits(service, reservation.id);");
-    expect(credits).toContain("`document_pages_read_${documentId}${suffix}`");
-    expect(read("src/app/api/documents/process/route.ts")).toContain('import { commitDocumentCredits, refundDocumentCredits } from "@/lib/documents/document-credits";');
+    expect(credits).toContain('reserveCredits(service, input.userId, "DOCUMENT_UPLOAD", key, input.pages');
+    expect(credits).toContain("await refundCredits(service, reservation.id)");
+    expect(read("src/app/api/documents/process/route.ts")).toContain("refundDocumentCredits(service, userId, doc.id)");
   });
 });
 

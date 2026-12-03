@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { walletPools } from "@/lib/credits/wallet-view";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
 import { UserActions } from "@/components/admin/user-actions";
@@ -80,7 +81,7 @@ export default async function AdminKullanicilarPage({
   let query = service
     .from("profiles")
     .select(
-      "id, full_name, grade_level, created_at, suspended_at, credit_wallets(balance), user_roles!user_roles_user_id_fkey(role, revoked_at)",
+      "id, full_name, grade_level, created_at, suspended_at, credit_wallets(period_credits, period_expires_at, bonus_topup_credits), user_roles!user_roles_user_id_fkey(role, revoked_at)",
       { count: "exact" },
     )
     .order("created_at", { ascending: false });
@@ -144,7 +145,7 @@ export default async function AdminKullanicilarPage({
     const roles = (profile.user_roles ?? [])
       .filter((role) => !role.revoked_at)
       .map((role) => role.role as string);
-    const wallet = profile.credit_wallets as { balance?: number } | null;
+    const wallet = walletPools(profile.credit_wallets);
     const pack = paid.get(profile.id);
     return {
       id: profile.id,
@@ -153,7 +154,7 @@ export default async function AdminKullanicilarPage({
       grade: profile.grade_level,
       created: profile.created_at,
       lastActive: latestTime(lastSignIn.get(profile.id), lastStudy.get(profile.id)),
-      balance: wallet?.balance ?? 0,
+      balance: wallet.total,
       pack: pack === "sigma" ? "Sigma" : pack === "plus" ? "Plus" : "Ücretsiz",
       isAdmin: roles.includes("admin") || roles.includes("founder"), isFounder: roles.includes("founder"),
       isTeacher: roles.includes("teacher") || roles.includes("verified_teacher"),

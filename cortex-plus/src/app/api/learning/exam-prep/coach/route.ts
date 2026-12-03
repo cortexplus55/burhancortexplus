@@ -90,9 +90,8 @@ export async function POST(request: Request) {
   const outcome = await generateJson({
     service,
     userId,
+    // Eğitmene Sor: mesaj başına 1 Kredi (Merkezi Kredi, 3 Aralık 2026; eski "derse dahil" sayacı kalktı).
     actionCode: "AI_CHAT_STANDARD",
-    // Ders içi yardım: ücretsizde derse dahil (24 Ekim 2026).
-    freeMeter: "included",
     isPremium: await isPremiumUser(service, userId),
     schemaHint: 'JSON: {"reply":string}. Türkçe, öğretici; 5-12 cümle, gerekirse "- " maddeleri, anahtar terim **kalın**.',
     // Belgesiz (havuz) hazırlıkta öğrencinin notu yok; sayı önceliği yalnız belgeli hazırlıkta.
@@ -111,7 +110,7 @@ ${sources ? `\n${sources}\n` : ""}
 ${transcript}`,
     parse: (raw) => replySchema.safeParse(raw).data ?? null,
   });
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error);
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
 
   return NextResponse.json({ ok: true, reply: outcome.data.reply });
 }

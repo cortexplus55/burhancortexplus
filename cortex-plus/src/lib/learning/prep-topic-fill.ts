@@ -1,8 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { FreeMeter } from "@/lib/billing/free-meters";
 import { documentRunningHeaders, ensureCleanPages } from "@/lib/documents/clean-pages";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { commitCredits, creditShortfallExtras, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
 import type { ActionCode } from "@/lib/env";
 import { corePageRun } from "@/lib/learning/core-pages";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
@@ -92,20 +91,24 @@ export async function fillTopicQuestions(
     topics: readonly string[];
     perTopic: number;
     idempotencyKey: string;
-    freeMeter?: FreeMeter | null;
     actionCode?: ActionCode;
     charge?: boolean;
     documentBacked: boolean;
     previousStems?: string[];
   },
-): Promise<{ ok: true; questions: QuizQuestion[]; missing: string[] } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; questions: QuizQuestion[]; missing: string[] } | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> }> {
   const actionCode = input.actionCode ?? "QUIZ_GENERATE";
   const free = input.charge === false;
   const reservation = free
     ? ({ ok: true, reservationId: null } as const)
-    : await reserveCredits(service, input.userId, actionCode, input.idempotencyKey, 1, { freeMeter: input.freeMeter });
+    : await reserveCredits(service, input.userId, actionCode, input.idempotencyKey);
   if (!reservation.ok) {
-    return { ok: false, status: reservation.reason === "insufficient_credits" ? 402 : 409, error: refusalCode(reservation) };
+    return {
+      ok: false,
+      status: reservation.reason === "insufficient_credits" ? 402 : 409,
+      error: refusalCode(reservation),
+      credit: creditShortfallExtras(reservation),
+    };
   }
   const held = reservation.reservationId ?? undefined;
   try {
@@ -120,7 +123,6 @@ export async function fillTopicQuestions(
             userId: input.userId,
             actionCode,
             idempotencyKey: input.idempotencyKey,
-            freeMeter: input.freeMeter,
             ...(held ? { heldReservationId: held } : {}),
             ...(free ? { charge: false } : {}),
             topicLabel: source.label,

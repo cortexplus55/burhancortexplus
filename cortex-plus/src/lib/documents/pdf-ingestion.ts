@@ -10,16 +10,12 @@ import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { photoPageLimit, planTier } from "@/lib/documents/photo-quota";
 import { AdminCheckError } from "@/lib/auth/roles";
 import { billingExempt } from "@/lib/billing/free-preview";
-import { getActionCost, reserveCredits, refundCredits, recordUsage } from "@/lib/credits/service";
-import { chargeNow } from "@/lib/credits/charge-now";
-import { spendableCredits } from "@/lib/credits/spendable-server";
-import { TEXT_PAGES_PER_CREDIT, textPageUnits } from "@/lib/credits/price-table";
+import { refundCredits, recordUsage } from "@/lib/credits/service";
 import { chunkText, embedTexts, type EmbeddingUsage } from "@/lib/rag/pipeline";
 import { logOpsEvent } from "@/lib/observability/ops-log";
 import { isRetryableIngestionCode } from "@/lib/documents/ingestion-errors";
-import { cappedPageTotal, freePagesRemaining } from "@/lib/documents/free-pages";
 import { photoSetRenderedPages } from "@/lib/documents/photo-set-read";
-import { documentReservationKey } from "@/lib/documents/document-reservation-key";
+import { chargeDocumentUpload } from "@/lib/documents/document-credits";
 import { isOwnedDocumentStoragePath } from "@/lib/documents/storage-path";
 import { cloneDocumentContent, ensureDocumentEmbeddings, findDuplicateSource, sha256Hex, stampDocumentSha } from "@/lib/documents/document-dedup";
 
@@ -155,28 +151,29 @@ async function assertLease(service: SupabaseClient, documentId: string, token: s
   }
 }
 
-async function ensureReservation(
-  service: SupabaseClient, userId: string, documentId: string, lease: Lease, pages: number, firstPage = 1,
-): Promise<string> {
+/**
+ * Belgenin TEK kesintisi (Merkezi Kredi, 3 Aralık 2026): `DOCUMENT_UPLOAD`, tutar toplam sayfa kademesinden
+ * (`documentUploadCost`), anahtar `doc:<belge>`. 150 sayfayı aşan belge kredi düşmeden reddedilir. Aynı belge
+ * (pencereli işleme, kaldığı yerden süren okuma) ikinci kez ücretlenmez; süren ayırmanın kimliği kiraya yazılır ki belge
+ * kalıcı olarak düşerse iade edilsin.
+ */
+async function chargeDocumentOnce(
+  service: SupabaseClient, userId: string, documentId: string, lease: Lease, pages: number,
+): Promise<string | null> {
   if (lease.reservationId) return lease.reservationId;
-  // Duraklayıp kaldığı yerden süren okuma (pencereli işleme) kalan sayfalar için kendi anahtarıyla ayırır.
-  const key = documentReservationKey(documentId, firstPage);
-  // Faz 4 (19 Kasım 2026): metin sayfası 5'te 1 kredi — işlenecek sayfalar için ceil(sayfa / 5) birim. Okuma bitince
-  // fotoğraf / taranmış (OCR) sayfalar metin biriminden düşülür ve kesin bedel yazılır (`commitDocumentCredits`).
-  const reservation = await reserveCredits(service, userId, "DOCUMENT_PAGE_PROCESS", key, textPageUnits(pages));
-  let id: string | null = reservation.ok ? reservation.reservationId : null;
-  if (!reservation.ok && (reservation.reason === "operation_in_progress" ||
-      reservation.reason === "operation_completed")) {
-    const { data } = await service.from("credit_reservations")
-      .select("id")
-      .eq("user_id", userId).eq("idempotency_key", key)
-      .in("status", ["pending", "committed"])
-      .maybeSingle();
-    id = data?.id ?? null;
+  const charge = await chargeDocumentUpload(service, { userId, documentId, pages });
+  if (!charge.ok) {
+    if (charge.reason !== "refused") throw new Error(charge.reason === "document_too_large" ? "document_too_large" : "empty_content");
+    throw new Error(charge.refusal.reason === "insufficient_credits" ? "insufficient_credits" : "credit_unavailable");
   }
-  if (!id) throw new Error(reservation.ok ? "credit_unavailable" : reservation.reason);
-  await updateLease(service, documentId, lease.token!, { reservation_id: id });
-  return id;
+  if (charge.reservationId) await updateLease(service, documentId, lease.token!, { reservation_id: charge.reservationId });
+  return charge.reservationId;
+}
+
+/** Ücretlenecek sayfa: seçilen aralıktaki sayfalar (aralık yoksa dosyanın tamamı). */
+function pagesInRange(fileTotal: number, range: { start: number; end: number | null }): number {
+  const end = range.end != null ? Math.min(range.end, fileTotal) : fileTotal;
+  return Math.max(0, end - range.start + 1);
 }
 
 /** Contiguous prefix of finished pages — unfinished slots must not advance nextPage. */
@@ -737,11 +734,7 @@ export async function processPdfDocumentStep(
   let reservationId: string | null = lease.reservationId ?? null;
   let ocrPageNumbers: number[] = [];
   try {
-    // Ücretsiz katman: hesap başına toplam 5 sayfa (3 Ekim 2026). Bu belge
-    // kalan hak kadar işlenir; hak hiç yoksa belge reddedilir. Ücretsizde
-    // belge işleme günlük ders hakkından yemez — sınırı bu 5 sayfa koyar.
-    const remaining = await freePagesRemaining(service, userId, documentId);
-    if (remaining === 0) throw new Error("free_page_limit");
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz sayfa sınırı kalktı; belge kademeli kredisini öder (aşağıda, ilk adım).
     await renewLease(service, documentId, lease.token);
 
     // Faz 2 (madde 5): öğrencinin seçtiği sayfa aralığı (sütunlar göçten önce yoksa eski okuma: baştan sona).
@@ -768,24 +761,19 @@ export async function processPdfDocumentStep(
       Aynı belgeyi tekrar okumama (5 Kasım 2026, lansman zırhı): ilk adımda, yüklenen baytların SHA-256'sı daha
       önce bitmiş bir belgeyle aynıysa sayfalar, parçalar ve gömmeler veritabanında kopyalanır; OCR ve gömme
       çağrısı yapılmaz. Sayfa ücreti yine alınır (ücretsizde 25 sayfa sınırı yine sayılır); taranmış sayfa ücreti
-      alınmaz (okunmadı). Hak kopyanın tamamına yetmiyorsa eski yol: belge hak kadar okunur.
+      alınmaz (okunmadı). Merkezi Kredi (3 Aralık 2026): öğrencinin kendi daha önce işlenmiş belgesinin aynısı 0 Kredi;
+      başkasının belgesinin kopyası belgenin kademeli ücretini öder (150 sayfa sınırı aynen).
     */
     if ((lease.nextPage ?? 1) === 1 && !reservationId && !lease.initialized && range.start === 1 && range.end == null) {
       const sha256 = sha256Hex(buffer);
       await stampDocumentSha(service, documentId, sha256);
       const duplicate = await findDuplicateSource(service, { sha256, excludeId: documentId, userId });
-      if (duplicate && duplicate.pageCount > 0 && (remaining === null || remaining >= duplicate.pageCount)) {
-        // Faz 4: belge ücreti yalnız İLK yüklemede bir kez — öğrencinin kendi daha önce işlenmiş belgesinin aynısı
-        // yeniden yüklenirse kopya 0 kredi.
+      if (duplicate && duplicate.pageCount > 0) {
         const ownCopy = duplicate.userId === userId;
-        let affordable = duplicate.pageCount;
-        if (remaining === null && !ownCopy) {
-          const pageCost = Math.max(1, (await getActionCost(service, "DOCUMENT_PAGE_PROCESS")) ?? 1);
-          const spendable = await spendableCredits(service, userId);
-          affordable = Number.isFinite(spendable) ? Math.floor(spendable / pageCost) * TEXT_PAGES_PER_CREDIT : duplicate.pageCount;
+        if (!ownCopy && !doc.part_of) {
+          reservationId = await chargeDocumentOnce(service, userId, documentId, lease, duplicate.pageCount);
         }
-        if (affordable >= duplicate.pageCount) {
-          if (remaining === null && !ownCopy) reservationId = await ensureReservation(service, userId, documentId, lease, duplicate.pageCount, 1);
+        {
           const cloned = await cloneDocumentContent(service, { sourceId: duplicate.id, targetId: documentId });
           if (cloned && cloned.pages > 0) {
             await service.from("document_topic_nodes").delete().eq("document_id", documentId);
@@ -812,50 +800,19 @@ export async function processPdfDocumentStep(
       }
     }
 
-    // Ücretli hesap, sayfa başına kredi (8 Ekim 2026): ilk adımda belgenin
-    // sayfa sayısı kadar ayrılır; hak yetmezse yettiği kadar sayfa işlenir
-    // (ücretsizdeki 5 sayfa sınırıyla aynı yol). Sınır sonraki adımlarda
-    // `total_pages`'ten okunur. Sayfa sayısında ürün sınırı yok (31 Ekim 2026: önceki 1.000 sayfa tavanı kalktı;
-    // 1.200 sayfalık kitabı yalnız öğrencinin hakkı sınırlar). Duraklayıp süren okumada (pencereli işleme,
-    // document-credits.ts) ayırma yalnız kalan sayfalar için açılır.
+    // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): belge başına TEK kesinti (`DOCUMENT_UPLOAD`), tutar seçilen
+    // aralıktaki toplam sayfanın kademesi (metin sayfası, fotoğraf ve taranmış sayfa aynı sayılır); 150 sayfayı aşan
+    // belge kredi düşmeden reddedilir. Taranmış sayfa için ayrıca ücret yok. Kopyalar (`part_of`: baş ve pencere
+    // kopyaları) hiç ücretlenmez; aynı belgenin süren okuması aynı anahtarla ikinci kez ücretlenmez.
     // Aralık seçildiyse okuma seçilen ilk sayfadan başlar (yalnız ilk adımda; sonraki adımlar imleçten sürer).
     const firstPage = lease.initialized ? (lease.nextPage ?? 1) : Math.max(lease.nextPage ?? 1, range.start);
-    let paidCap: number | null = null;
-    let maxOcrPages = options?.maxOcrPages ?? null;
-    if (remaining === null) {
-      if (!reservationId) {
-        const pageCount = (await extractText(buffer, "application/pdf", 1, 0)).total || 1;
-        const knownAll = firstPage > 1 && lease.totalPages ? Math.min(lease.totalPages, pageCount) : pageCount;
-        const known = range.end != null ? Math.min(knownAll, range.end) : knownAll;
-        const toRead = Math.max(1, known - firstPage + 1);
-        const spendable = await spendableCredits(service, userId);
-        const pageCost = Math.max(1, (await getActionCost(service, "DOCUMENT_PAGE_PROCESS")) ?? 1);
-        // Faz 4: bir birim (kredi) 5 metin sayfası okutur.
-        const affordable = Math.min(
-          toRead,
-          Number.isFinite(spendable) ? Math.floor(spendable / pageCost) * TEXT_PAGES_PER_CREDIT : toRead,
-        );
-        if (affordable < 1) throw new Error("insufficient_credits");
-        reservationId = await ensureReservation(service, userId, documentId, lease, affordable, firstPage);
-        paidCap = firstPage - 1 + affordable;
-        await updateLease(service, documentId, lease.token, { total_pages: paidCap });
-      } else {
-        paidCap = lease.totalPages ?? null;
-      }
-      // Faz 4: fotoğraf / taranmış sayfa 5 kredi (toplam bedel): hakkın yettiğinden fazlası okunmaz, atlanır.
-      const spendable = await spendableCredits(service, userId);
-      if (Number.isFinite(spendable)) {
-        const scanCost = Math.max(1, (await getActionCost(service, "DOCUMENT_SCAN_PAGE")) ?? 5);
-        const { count } = await service.from("document_ocr_claims")
-          .select("page_number", { count: "exact", head: true })
-          .eq("document_id", documentId);
-        const allowed = (count ?? 0) + Math.floor(spendable / scanCost);
-        maxOcrPages = maxOcrPages == null ? allowed : Math.min(maxOcrPages, allowed);
-      }
+    const maxOcrPages = options?.maxOcrPages ?? null;
+    if (!reservationId && !doc.part_of) {
+      const fileTotal = (await extractText(buffer, "application/pdf", 1, 0)).total || 1;
+      reservationId = await chargeDocumentOnce(service, userId, documentId, lease, Math.max(1, pagesInRange(fileTotal, range)));
     }
-    // Ücretsiz hak sayfa SAYISIdır: seçilen aralığın başından sayılır. Seçilen son sayfa ayrıca tavandır.
-    const freeCap = remaining == null ? null : range.start - 1 + remaining;
-    const pageCap = minCap(freeCap ?? paidCap, range.end);
+    // Seçilen son sayfa okumanın tavanıdır.
+    const pageCap = range.end ?? null;
 
     const firstStep = options?.firstStepPages && firstPage === 1
       ? Math.max(1, Math.min(adaptivePageBudget(deadlineMs), options.firstStepPages))
@@ -870,7 +827,7 @@ export async function processPdfDocumentStep(
       service, buffer, documentId, userId, firstPage, pageBudget, deadlineMs, maxOcrPages,
     );
     ocrPageNumbers = read.ocrPageNumbers;
-    const total = cappedPageTotal(read.total, pageCap);
+    const total = pageCap == null ? read.total : Math.min(read.total, pageCap);
     if (read.pages.length > total - firstPage + 1) read.pages.length = Math.max(0, total - firstPage + 1);
 
     // Deadline with zero finished pages — retryable, do not advance cursor.
@@ -903,10 +860,7 @@ export async function processPdfDocumentStep(
     }
 
     await assertLease(service, documentId, lease.token);
-    await saveBatch(service, documentId, firstPage, read.pages, { service, userId, actionCode: "DOCUMENT_PAGE_PROCESS" });
-    if (remaining === null && ocrPageNumbers.length) {
-      await chargeNow(service, userId, "DOCUMENT_SCAN_PAGE", `document_scan_${documentId}_${firstPage}`, ocrPageNumbers.length);
-    }
+    await saveBatch(service, documentId, firstPage, read.pages, { service, userId, actionCode: "DOCUMENT_UPLOAD" });
     const nextPage = firstPage + read.pages.length;
     const complete = nextPage > total;
 

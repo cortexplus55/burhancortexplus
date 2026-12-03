@@ -1,6 +1,6 @@
 /*
   Kurucu kredi sayfasının hesabı. Kaynak `credit_ledger`: yönetici işlemleri
-  orada `delta = 0` ve `metadata.admin_bypass = true` ile duruyor,
+  orada `delta = 0` ve `metadata.admin_bypass = true` (Merkezi Kredi'den beri `metadata.exempt = true`) ile duruyor,
   `metadata.nominal_cost` normalde ne kadar tutacağını söylüyor.
 */
 
@@ -32,6 +32,17 @@ export const FOUNDER_ACTION_LABELS: Record<string, string> = {
   POOL_QUIZ: "Hazır test",
   DOCUMENT_SUPPLEMENT_GENERATE: "Belgeden ünite eki",
   REALTIME_VOICE_MINUTE: "Canlı sesli öğretmen",
+  // Merkezi Kredi (3 Aralık 2026) kodları.
+  PODCAST_GENERATE: "Podcast",
+  ORAL_EXAM_GENERATE: "Sözlü sınav",
+  VOICE_TURN: "Sesli sohbet",
+  TRUE_FALSE_GENERATE: "Doğru / Yanlış",
+  SPACED_REVIEW_GENERATE: "Kartlarla tekrar",
+  PRACTICE_SET_GENERATE: "Pratik seti",
+  STEP_REEXPLAIN: "Farklı anlat",
+  DOCUMENT_UPLOAD: "Belge yükleme",
+  ROADMAP_CREATE: "Ders yolu planı",
+  CRAM_SHEET_GENERATE: "Sınav sabahı kâğıdı",
 };
 
 export function founderActionLabel(code: string | null | undefined): string {

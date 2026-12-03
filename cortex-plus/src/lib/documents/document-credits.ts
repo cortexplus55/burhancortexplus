@@ -1,38 +1,45 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { commitCredits, refundCredits } from "@/lib/credits/service";
-import { chargeNow } from "@/lib/credits/charge-now";
-import { textPageCredits, textPageUnits } from "@/lib/credits/price-table";
+import { commitCredits, refundCredits, reserveCredits, type ReservationResult } from "@/lib/credits/service";
+import { documentUploadCost } from "@/lib/credits/config";
 import {
   DOCUMENT_RESERVATION_PREFIX,
+  LEGACY_DOCUMENT_RESERVATION_PREFIX,
+  documentReservationKey,
   parseDocumentReservationKey,
 } from "@/lib/documents/document-reservation-key";
 
 /*
-  Belgenin sayfa ücreti (DOCUMENT_PAGE_PROCESS). Okuma ilk adımda belgenin kalan sayfaları kadar ayırma yapar
-  (`document_process_<belge>`), belge bitince kesinleşir. Büyük taranmış kitapta okuma öğrenci ilerledikçe sürer
-  (31 Ekim 2026, pencereli işleme): duraklarken ayırma bırakılır, okunan sayfalar kesilir; okuma yeniden başlayınca
-  kalan sayfalar için yeni ayırma açılır (`document_process_<belge>_p<ilk sayfa>`). Okunamayan sayfanın ücreti alınmaz.
+  Belge ücreti (Merkezi Kredi, 3 Aralık 2026, Burhan'ın kararı): belge başına TEK kesinti `DOCUMENT_UPLOAD`, tutar
+  toplam sayfadan kademeli (`documentUploadCost`: 1–10 sayfa 2, 11–50 sayfa 5, 51–150 sayfa 10 Kredi; metin sayfası ve
+  fotoğraf / taranmış sayfa aynı sayılır, fotoğraf setinde fotoğraf sayısı). 150 sayfayı aşan belge kredi düşmeden
+  reddedilir (önizleme `preflight` ve okumanın ilk adımı). Anahtar belgeye bağlı (`doc:<belge>`): pencereli işleme,
+  kaldığı yerden süren okuma, baş kopyası ve parça kopyaları ikinci kez ücretlenmez (kopyalar hiç ayırmaz).
+
+  Yaşam döngüsü: okumanın ilk adımında ayrılır; belge bitince kesinleşir; belge kalıcı olarak düşerse iade.
+  Taranmış kitabın okuması öğrenci ilerledikçe duraklar (`settleDocumentHold`): belge kullanılabilir olduğu için ücret
+  o anda kesinleşir. Eski sayfa başı (`DOCUMENT_PAGE_PROCESS`) ve taranmış sayfa (`DOCUMENT_SCAN_PAGE`) ücretleri
+  yalnız göçten önce açılmış ayırmalarda kalır.
 */
 
-/** Belgenin süren (kesinleşmemiş) ayırması: en yeni olan. */
+/** Belgenin süren (kesinleşmemiş) ayırması: yeni anahtar, yoksa göçten önce açılmış eski anahtar. */
 export async function documentReservation(
   service: SupabaseClient,
   userId: string,
   documentId: string,
 ): Promise<{ id: string; status: string; firstPage: number } | null> {
-  // Kullanıcının süren sayfa ayırmaları azdır (okunmakta olan belgeler); anahtar ayrıştırılarak bu belgeninki seçilir.
   const { data } = await service
     .from("credit_reservations")
     .select("id, status, idempotency_key, created_at")
     .eq("user_id", userId)
-    .eq("action_code", "DOCUMENT_PAGE_PROCESS")
+    .in("action_code", ["DOCUMENT_UPLOAD", "DOCUMENT_PAGE_PROCESS"])
     .eq("status", "pending")
     .order("created_at", { ascending: false })
     .limit(200);
   for (const row of data ?? []) {
-    if (!String(row.idempotency_key ?? "").startsWith(`${DOCUMENT_RESERVATION_PREFIX}${documentId}`)) continue;
-    const parsed = parseDocumentReservationKey(String(row.idempotency_key ?? ""));
+    const key = String(row.idempotency_key ?? "");
+    if (!key.startsWith(`${DOCUMENT_RESERVATION_PREFIX}${documentId}`) && !key.startsWith(`${LEGACY_DOCUMENT_RESERVATION_PREFIX}${documentId}`)) continue;
+    const parsed = parseDocumentReservationKey(key);
     if (parsed?.documentId === documentId) {
       return { id: String(row.id), status: String(row.status), firstPage: parsed.firstPage };
     }
@@ -40,78 +47,94 @@ export async function documentReservation(
   return null;
 }
 
-async function readablePages(
-  service: SupabaseClient,
-  documentId: string,
-  range: { from: number; to?: number },
-): Promise<{ total: number; unreadable: number; photo: number } | null> {
-  let all = service.from("document_pages").select("id", { count: "exact", head: true })
-    .eq("document_id", documentId).gte("page_number", range.from);
-  let bad = service.from("document_pages").select("id", { count: "exact", head: true })
-    .eq("document_id", documentId).eq("page_kind", "unreadable").gte("page_number", range.from);
-  // Faz 4: fotoğraf / taranmış (Vision OCR) sayfa kendi bedeliyle (DOCUMENT_SCAN_PAGE, 5) kesilir; metin biriminden düşer.
-  let ocr = service.from("document_ocr_claims").select("page_number", { count: "exact", head: true })
-    .eq("document_id", documentId).gte("page_number", range.from);
-  if (range.to != null) {
-    all = all.lte("page_number", range.to);
-    bad = bad.lte("page_number", range.to);
-    ocr = ocr.lte("page_number", range.to);
-  }
-  const [{ count: total, error }, { count: unreadable, error: badError }, { count: photo, error: ocrError }] =
-    await Promise.all([all, bad, ocr]);
-  if (error || badError) return null;
-  if (ocrError) console.error("document_ocr_count_failed", { documentId, message: ocrError.message });
-  return { total: total ?? 0, unreadable: unreadable ?? 0, photo: ocrError ? 0 : (photo ?? 0) };
-}
-
-/** Faz 4: okunan metin sayfası (okunamayan ve fotoğraf/OCR sayfası hariç). */
-export function readTextPages(pages: { total: number; unreadable: number; photo: number }): number {
-  return Math.max(0, pages.total - pages.unreadable - pages.photo);
-}
+export type DocumentCharge =
+  | { ok: true; reservationId: string | null; credits: number; alreadyCharged: boolean }
+  | { ok: false; reason: "document_too_large" | "document_empty"; pages: number; maxPages: number }
+  | { ok: false; reason: "refused"; refusal: Extract<ReservationResult, { ok: false }> };
 
 /**
- * Belgenin sayfa ücretini kesinleştirir. Okunamayan sayfa (31 Ekim 2026, ürün sahibi: "okunmayan sayfanın kredisi
- * düşmesin"): ücreti alınmaz. Faz 4 (19 Kasım 2026): metin sayfası ceil(n / 5) kredi; fotoğraf / taranmış sayfa
- * metin biriminden düşülür (kendi bedeli DOCUMENT_SCAN_PAGE ile zaten kesildi). Ayrılan tutar kesin bedele eşitse
- * kesinleşir; değilse iade edilip kesin bedel tek anahtarla (aynı aralıkta bir kez) kesilir.
+ * Belgenin tek kesintisi. `pages` belgenin işlenecek toplam sayfası (metin + fotoğraf / taranmış). Aynı belge ikinci
+ * kez ücretlenmez: ayırma sürüyorsa ya da kesinleştiyse onun kimliği döner (`alreadyCharged`).
  */
+export async function chargeDocumentUpload(
+  service: SupabaseClient,
+  input: { userId: string; documentId: string; pages: number },
+): Promise<DocumentCharge> {
+  const cost = documentUploadCost(input.pages);
+  if (!cost.ok) {
+    return {
+      ok: false,
+      reason: cost.error === "DOCUMENT_TOO_LARGE" ? "document_too_large" : "document_empty",
+      pages: cost.pages,
+      maxPages: cost.maxPages,
+    };
+  }
+  const key = documentReservationKey(input.documentId);
+  // Belge zaten ücretlendiyse (kaldığı yerden süren okuma, pencereli işleme; göçten önce eski anahtarla
+  // `document_process_<belge>` ücretlenmiş belge de) ikinci kez ücretlenmez ve harcama sigortasına takılmaz: süren
+  // ayırma varsa o kesinleşir.
+  const [current, legacy] = await Promise.all([
+    service
+      .from("credit_reservations")
+      .select("id, status")
+      .eq("user_id", input.userId)
+      .eq("idempotency_key", key)
+      .in("status", ["pending", "committed"])
+      .limit(1),
+    service
+      .from("credit_reservations")
+      .select("id, status")
+      .eq("user_id", input.userId)
+      .like("idempotency_key", `${LEGACY_DOCUMENT_RESERVATION_PREFIX}${input.documentId}%`)
+      .in("status", ["pending", "committed"])
+      .limit(1),
+  ]);
+  const previous = current.data?.[0] ?? legacy.data?.[0];
+  if (previous && typeof previous.id === "string") {
+    return {
+      ok: true,
+      reservationId: previous.status === "pending" ? previous.id : null,
+      credits: 0,
+      alreadyCharged: true,
+    };
+  }
+
+  const reservation = await reserveCredits(service, input.userId, "DOCUMENT_UPLOAD", key, input.pages, {
+    amount: cost.credits,
+    metadata: { document_id: input.documentId, pages: input.pages },
+  });
+  if (reservation.ok) return { ok: true, reservationId: reservation.reservationId, credits: reservation.cost, alreadyCharged: false };
+  if (reservation.reason === "operation_in_progress" || reservation.reason === "operation_completed") {
+    const { data } = await service
+      .from("credit_reservations")
+      .select("id, status")
+      .eq("user_id", input.userId)
+      .eq("idempotency_key", key)
+      .in("status", ["pending", "committed"])
+      .maybeSingle();
+    const id = typeof data?.id === "string" ? data.id : null;
+    if (id) return { ok: true, reservationId: data?.status === "pending" ? id : null, credits: 0, alreadyCharged: true };
+  }
+  return { ok: false, reason: "refused", refusal: reservation };
+}
+
+/** Belge bitti: süren ücret kesinleşir. */
 export async function commitDocumentCredits(service: SupabaseClient, userId: string, documentId: string) {
   const reservation = await documentReservation(service, userId, documentId);
   if (!reservation) return;
-  const pages = await readablePages(service, documentId, { from: reservation.firstPage });
-  if (!pages || !pages.total) {
-    await commitCredits(service, reservation.id);
-    return;
-  }
-  const textPages = readTextPages(pages);
-  const { data: row } = await service
-    .from("credit_reservations")
-    .select("amount")
-    .eq("id", reservation.id)
-    .maybeSingle();
-  const reserved = Number((row as { amount?: unknown } | null)?.amount ?? NaN);
-  if (Number.isFinite(reserved) && reserved === textPageCredits(textPages)) {
-    await commitCredits(service, reservation.id);
-    return;
-  }
-  await refundCredits(service, reservation.id);
-  const suffix = reservation.firstPage > 1 ? `_${reservation.firstPage}` : "";
-  const units = textPageUnits(textPages);
-  if (units > 0) {
-    await chargeNow(service, userId, "DOCUMENT_PAGE_PROCESS", `document_pages_read_${documentId}${suffix}`, units);
-  }
+  await commitCredits(service, reservation.id);
 }
 
-/** Harita kalıcı olarak düşünce: süren ayırma iade. */
+/** Belge kalıcı olarak düştü (okuma ya da harita): süren ücret aynı havuzlara iade. */
 export async function refundDocumentCredits(service: SupabaseClient, userId: string, documentId: string) {
   const reservation = await documentReservation(service, userId, documentId);
   if (reservation) await refundCredits(service, reservation.id).catch(() => {});
 }
 
 /**
- * Okuma duraklıyor (taranmış kitap, öğrenci ilerledikçe okunur): süren ayırma bırakılır, şimdiye kadar okunan
- * (okunabilen) sayfalar kesilir. Okuma sürerken (kira dolu) dokunulmaz. Okuma yeniden başlayınca `pdf-ingestion`
- * kalan sayfalar için yeni ayırma açar.
+ * Okuma duraklıyor (taranmış kitap, öğrenci ilerledikçe okunur): okunan kısım kullanılabilir olduğu için belge ücreti
+ * kesinleşir (tek kesinti; sonraki pencereler aynı anahtarla yeniden ücretlenmez). Okuma sürerken (kira dolu)
+ * dokunulmaz. `readThrough` eski imzayla uyum için.
  */
 export async function settleDocumentHold(
   service: SupabaseClient,
@@ -125,9 +148,7 @@ export async function settleDocumentHold(
   if (!state?.reservation_id) return false;
   if (state.lease_until && Date.parse(String(state.lease_until)) > Date.now()) return false;
   const reservation = await documentReservation(service, input.userId, input.documentId);
-  if (!reservation || reservation.id !== state.reservation_id || input.readThrough < reservation.firstPage) return false;
-  const pages = await readablePages(service, input.documentId, { from: reservation.firstPage, to: input.readThrough });
-  if (!pages) return false;
+  if (!reservation || reservation.id !== state.reservation_id || input.readThrough < 1) return false;
   const { data: released } = await service
     .from("document_ingestion_state")
     .update({ reservation_id: null })
@@ -136,14 +157,6 @@ export async function settleDocumentHold(
     .is("lease_token", null)
     .select("document_id");
   if (!released?.length) return false;
-  await refundCredits(service, reservation.id);
-  // Faz 4: okunan metin sayfaları ceil(n / 5) birim; fotoğraf / OCR sayfası kendi bedeliyle kesildi.
-  const units = textPageUnits(readTextPages(pages));
-  if (units > 0) {
-    await chargeNow(
-      service, input.userId, "DOCUMENT_PAGE_PROCESS",
-      `document_pages_read_${input.documentId}_${reservation.firstPage}_${input.readThrough}`, units,
-    );
-  }
+  await commitCredits(service, reservation.id);
   return true;
 }

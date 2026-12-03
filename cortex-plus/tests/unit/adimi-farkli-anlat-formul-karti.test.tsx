@@ -102,7 +102,7 @@ describe("adımı farklı anlat", () => {
     const route = read("src/app/api/learning/exam-prep/reexplain/route.ts");
     expect(route).toContain('.eq("user_id", userId)');
     expect(route).toContain('.eq("exam_prep_id", parsed.data.prepId)');
-    expect(route).toContain('freeMeter: "reexplain"');
+    expect(route).toContain('actionCode: "STEP_REEXPLAIN"'); // Merkezi Kredi: adım başına 1 Kredi, ücretsiz deneme sayacı yok
     expect(route).toContain("studentOutputText(outcome.data.reply)");
     // Rota dosyası yalnız HTTP metotlarını dışa aktarır (Faz 4: GET ücretsiz deneme sayacını "X/10" okur).
     expect(route.match(/^export /gm)).toHaveLength(route.match(/^export async function (GET|POST)\(/gm)?.length ?? -1);

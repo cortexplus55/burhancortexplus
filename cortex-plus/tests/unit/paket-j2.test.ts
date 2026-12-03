@@ -260,7 +260,7 @@ describe("#10 soruda hata bildir", () => {
     // Faz 5 §3.1: modalda üç neden.
     expect(copy.REPORT_REASONS.map((item) => item.label)).toEqual(["Cevap anahtarı hatalı", "Soru kökü eksik", "Görsel-formül bozuk"]);
     expect(copy.REPORT_THANKS).toBe(
-      "👏 Dikkatli gözün için teşekkürler! Hatayı yakaladığın için hesabına +15 Hediye Kredi ve +20 Yıldız tanımlandı",
+      "👏 Dikkatli gözün için teşekkürler! Hatayı yakaladığın için hesabına +2 Hediye Kredi ve +20 Yıldız tanımlandı", // Merkezi Kredi: REWARD_CREDITS.questionReport
     );
     expect(copy.REPORT_DAILY_REWARD_CAP).toBe(3);
   });

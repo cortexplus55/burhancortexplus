@@ -24,7 +24,8 @@ import { summarizeFounderUsage, turkeyMonthStart } from "@/lib/credits/founder-u
 import { loadFreeMeters } from "@/lib/billing/free-usage-server";
 import { FREE_TIER_SENTENCE, freeMeterResetLine } from "@/lib/billing/free-meters";
 import { FREE_DOCUMENT_SENTENCE, FREE_FIRST_LESSON_SENTENCE, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
-import { firstLessonStatus, type FirstLessonStatus } from "@/lib/billing/free-topic-gate";
+// Merkezi Kredi (3 Aralık 2026): "ücretsiz hesap = tek ders" kalktı; satır A5'in kredi sayfasıyla yeniden yazılır.
+type FirstLessonStatus = { state: "none" | "open" | "done"; prepId: string | null; title: string | null };
 import { freeExtraLine } from "@/lib/billing/tier-presentation";
 
 export const metadata = { title: "Kullanım limitleri" };
@@ -177,7 +178,7 @@ export default async function KredilerPage() {
     ? []
     : (shell.account?.freeMeters ?? (await loadFreeMeters(service, user.id)));
   const extra = isPremium || preview ? null : freeExtraLine(wallet?.balance ?? 0);
-  const firstLesson = isPremium ? null : await firstLessonStatus(service, user.id);
+  const firstLesson: FirstLessonStatus | null = null;
 
   return (
     <ParitySorShell {...shell}>

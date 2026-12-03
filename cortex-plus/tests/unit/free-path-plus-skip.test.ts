@@ -48,24 +48,24 @@ describe("freePathUnblockIds: düzeltmeden önce takılan yol bir kez açılır"
   });
 });
 
-describe("Plus adımını atlayan yerler", () => {
-  it("hazırlık sayfası, değerlendirme ve tamamlama aynı kararı kullanır", () => {
-    const page = readSource("src/app/deneme-sinavlari/[prepId]/page.tsx");
-    // Faz 2 (madde 2): sayfa aynı kararı oturum bağlamından verir (`pathSkipKindsForView`, aynı kural).
-    expect(page).toContain("pathSkipKindsForView(service, user.id, supabase)");
-    expect(page).toMatch(/node\.status === "ready" && !skipKinds\.has\(node\.kind\)/);
-    expect(readSource("src/app/deneme-sinavlari/[prepId]/degerlendirme/page.tsx")).toContain("skipKinds,");
-    const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain("skipKindsRead ??= pathSkipKinds(service, userId)");
-    expect(route).toContain("skipKinds: await skipKinds(),");
-    expect(route).not.toMatch(/const \{ data: nextRow \} = await service/);
-    expect(readSource("src/lib/learning/learning-tracking-persist.ts")).toContain("skipKinds: input.skipKinds");
+describe("Merkezi Kredi (3 Aralık 2026): yolda Plus adımı atlanmaz", () => {
+  it("tamamlama ve sonraki adım okuması tür süzmez; ücret kredi kapısında", () => {
+    const complete = readSource("src/lib/learning/node/complete.ts");
+    expect(complete).not.toContain("pathSkipKinds(");
+    expect(complete).not.toMatch(/not\("kind", "in"/);
   });
 
-  it("göç tamamlama fonksiyonunda aynı üç türü atlar", () => {
+  it("sıralı yol göçü tamamlama fonksiyonunu ücretsiz Plus atlaması olmadan yeniden tanımlar", () => {
+    const sql = readSource("supabase/migrations/20261203121000_ders_yolu_atla.sql");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.complete_exam_prep_node(");
+    expect(sql).not.toMatch(/v_free/);
+    expect(sql).not.toMatch(/kind IN \('podcast', 'oral', 'written_exam'\)/);
+    expect(sql).not.toMatch(/DROP POLICY/i);
+    expect(sql).toContain("GRANT EXECUTE ON FUNCTION public.complete_exam_prep_node(uuid, uuid, uuid, uuid, integer, integer, jsonb) TO service_role;");
+  });
+
+  it("eski göç (tarihçe) aynen duruyor", () => {
     const sql = readSource("supabase/migrations/20261024130000_free_path_skips_plus.sql");
     for (const kind of PLUS_ONLY_NODE_KINDS) expect(sql).toContain(`'${kind}'`);
-    expect(sql.match(/kind IN \('podcast', 'oral', 'written_exam'\)/g)?.length).toBe(3);
-    expect(sql).not.toMatch(/DROP POLICY/i);
   });
 });

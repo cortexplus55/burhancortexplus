@@ -18,7 +18,8 @@ import {
 import { chatGateProps } from "@/components/chat/chat-panel";
 import { ReferralRewardCard } from "@/components/parity/referral-reward-card";
 import { freeExtraLine, profilePlanView } from "@/lib/billing/tier-presentation";
-import { freeLimitReachedLine, freeMeterResetsAt, type FreeMeterView } from "@/lib/billing/free-meters";
+import { REFERRAL_GIFT_LESSONS, freeLimitReachedLine, freeMeterResetsAt, type FreeMeterView } from "@/lib/billing/free-meters";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 import type { ReferralSummary } from "@/lib/credits/referral";
 import { PlusMonth } from "@/components/marketing/plus-month";
 
@@ -255,9 +256,11 @@ describe("profil ve /krediler ücretsiz hesapta sayaç anlatır (#13, #17, #31, 
 
   // Bakiye her zaman hediye değil (eski ek paket, promosyon): yazı tarafsız, "Ek hakkın".
   it("cüzdan bakiyesi işle anlatılır, kredi sayısı yazılmaz", () => {
-    // Faz 4: ders 22 kredi.
-    expect(freeExtraLine(90)).toBe("Ek hakkın: yaklaşık 4 ders");
-    expect(freeExtraLine(20)).toBe("Ek hakkın: yaklaşık 20 mesaj");
+    // Merkezi Kredi (3 Aralık 2026): ders bedeli tek kaynaktan (config.ts).
+    expect(freeExtraLine(90)).toBe(`Ek hakkın: yaklaşık ${Math.floor(90 / CREDIT_COSTS.lesson)} ders`);
+    // Ders bedelinden az bakiye mesajla anlatılır (mesaj 1 kredi).
+    expect(freeExtraLine(CREDIT_COSTS.lesson * 4)).toBe("Ek hakkın: yaklaşık 4 ders");
+    expect(freeExtraLine(CREDIT_COSTS.lesson - 1)).toBe(`Ek hakkın: yaklaşık ${CREDIT_COSTS.lesson - 1} mesaj`);
     expect(freeExtraLine(2)).toBe("Ek hakkın: yaklaşık 2 mesaj");
     expect(freeExtraLine(0)).toBeNull();
   });
@@ -308,7 +311,10 @@ describe("davet kartı bir kezlik hediyeyi anlatır (#14, #26)", () => {
 
   it("başlık, rozet ve adımlarda çarpan yok", () => {
     render(<ReferralRewardCard summary={summary} inviteUrl="https://cortexplus.app/kayit?davet=x" />);
-    expect(screen.getByRole("heading", { name: "Arkadaşını davet et, ikinize de 3 ders hediye" })).toBeTruthy();
+    // Merkezi Kredi (3 Aralık 2026): davet hediyesi REWARD_CREDITS.referral; ders karşılığı tarifeden.
+    expect(
+      screen.getByRole("heading", { name: `Arkadaşını davet et, ikinize de ${REFERRAL_GIFT_LESSONS} ders hediye` }),
+    ).toBeTruthy();
     expect(screen.getByText("1/3 davet hediyesi")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Nasıl çalışır?" }));
     const text = document.body.textContent ?? "";

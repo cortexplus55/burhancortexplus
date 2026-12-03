@@ -77,11 +77,10 @@ describe("kredi fiyat tablosu", () => {
       expect(costs[code], code).toBe(price.credits);
     }
     expect(PLUS_CHAT_IS_FREE).toBe(false);
-    // Faz 4 (19 Kasım 2026, ürün sahibinin kararı): mesaj 3 → 1, ders 30 → 22 (göç 20261119120000).
+    // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı; tek kaynak config.ts): mesaj 1, ders 5, yanıtı sesli okuma 1.
     expect(CREDIT_PRICE_TABLE.AI_CHAT_STANDARD.credits).toBe(1);
-    expect(CREDIT_PRICE_TABLE.STUDY_PLAN_GENERATE.credits).toBe(22);
-    // 19 Ekim 2026: 2 → 15 (ölçülen maliyet 900 karakter ≈ $0,015, ürün sahibinin kararı).
-    expect(CREDIT_PRICE_TABLE.AUDIO_SYNTHESIZE.credits).toBe(15);
+    expect(CREDIT_PRICE_TABLE.STUDY_PLAN_GENERATE.credits).toBe(5);
+    expect(CREDIT_PRICE_TABLE.AUDIO_SYNTHESIZE.credits).toBe(1);
   });
 
   it("ses kredisi 900 karakterdir ve sohbet bir kez ayırır", () => {
@@ -97,8 +96,9 @@ describe("kredi fiyat tablosu", () => {
     const audioRoute = readSource("src/app/api/learning/podcast/audio/route.ts");
     expect(audioRoute).not.toMatch(/\bensureAudio\s*\(/);
     expect(audioRoute.match(/synthesizeCharged\(/g)?.length).toBeGreaterThan(0);
-    // Ret kodu synthesizeCharged'dan: hak bitti `insufficient_credits`, ücretsizde Plus `premium_required`.
-    expect(audioRoute).toContain("errorResponse(402, result.reason)");
+    // Merkezi Kredi (3 Aralık 2026): kredi yetmezse standart 402 gövdesi; paket kilidi (premium_required) yok.
+    expect(audioRoute).toContain("creditRefusalResponse(result)");
+    expect(audioRoute).not.toContain("premium_required");
     const session = readSource("src/components/parity/exam-node-session.tsx");
     expect(session).not.toMatch(/d* ?kr düşüldü|CREDIT_PRICE_TABLE/);
     expect(session).toContain("router.refresh()");

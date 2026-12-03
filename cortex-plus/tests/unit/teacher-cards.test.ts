@@ -93,7 +93,7 @@ describe("rota kartları öğretmen motoruna yollar", () => {
 describe("kabuk", () => {
   it("ortak kabuk krediyi ayırır, iş kabul edilmezse iade eder", () => {
     const source = readSource("src/lib/learning/teacher-engine-run.ts");
-    expect(source).toContain("await reserveCredits(service, options.userId, options.actionCode, options.idempotencyKey, 1, { freeMeter: options.freeMeter })");
+    expect(source).toContain("await reserveCredits(service, options.userId, options.actionCode, options.idempotencyKey)"); // Merkezi Kredi: ücretsiz sayaç yok
     expect(source).toContain("refundCredits(service, reservation.reservationId)");
     expect(source).toContain("await commitCredits(service, reservation.reservationId)");
     // Yazılı deneme ayrılışı kendisi tutar; kabuk o zaman ne kesinleştirir ne iade eder

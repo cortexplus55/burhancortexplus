@@ -1,4 +1,3 @@
-import type { FreeMeter } from "@/lib/billing/free-meters";
 import type { SourceCorrectionWarning } from "@/lib/learning/source-correction";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -8,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { runTeacherQuiz } from "@/lib/learning/teacher-quiz-run";
 import { quizDifficulty } from "@/lib/learning/teacher-quiz";
 import type { OptionCount } from "@/lib/learning/student-pedagogy";
+import type { CreditShortfall } from "@/lib/credits/service";
 
 export async function generateExamQuiz(input: {
   service: SupabaseClient;
@@ -31,8 +31,6 @@ export async function generateExamQuiz(input: {
   sourcePages?: number[];
   /** Shared key if caller already reserved this user operation elsewhere. */
   idempotencyKey?: string;
-  /** Ücretsiz hesabın sayacı: yolda derse dahil testte "included", Araçlar/düelloda ders. */
-  freeMeter?: FreeMeter | null;
   /** Yazılı deneme motoru PRACTICE_EXAM_GENERATE ile tek ücret keser. */
   actionCode?: ActionCode;
   /**
@@ -78,7 +76,7 @@ export async function generateExamQuiz(input: {
   sourceCorrection?: SourceCorrectionWarning | null;
 }): Promise<
   | { ok: true; questions: QuizQuestion[]; reservationId?: string }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> }
 > {
   /*
     Öğretmen test motoru (2 Ekim 2026, ürün sahibinin kararı: tüm içerik yeni
@@ -94,7 +92,6 @@ export async function generateExamQuiz(input: {
     userId: input.userId,
     actionCode: input.actionCode ?? "QUIZ_GENERATE",
     idempotencyKey: input.idempotencyKey ?? `quiz:${randomUUID()}`,
-    freeMeter: input.freeMeter,
     topicLabel: input.topicLabel ?? "",
     prepTitle: input.prepTitle ?? "",
     pages: [],
@@ -117,6 +114,6 @@ export async function generateExamQuiz(input: {
     ...(input.optionCount ? { optionCount: input.optionCount } : {}),
     ...(input.sourceCorrection ? { sourceCorrection: input.sourceCorrection } : {}),
   });
-  if (!outcome.ok) return { ok: false, status: outcome.status, error: outcome.error };
+  if (!outcome.ok) return { ok: false, status: outcome.status, error: outcome.error, ...(outcome.credit ? { credit: outcome.credit } : {}) };
   return { ok: true, questions: outcome.questions, reservationId: outcome.reservationId };
 }

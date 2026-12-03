@@ -5,9 +5,9 @@
 import "server-only";
 import { NextResponse, after } from "next/server";
 import { recordOpenTiming } from "@/lib/admin/beta-metrics";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { commitCredits, refundCredits, reserveCredits } from "@/lib/credits/service";
 import { peekBuildingPrefetch, takePrefetchedLesson } from "@/lib/learning/lesson-prefetch";
-import { errorResponse } from "@/lib/api/guards";
+import { creditRefusalResponse, errorResponse } from "@/lib/api/guards";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { creditIdempotencyKeyForStart } from "@/lib/learning/attempt-lifecycle";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
@@ -18,9 +18,9 @@ import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import type { NodeContext } from "./context";
 import type { StartLocals } from "./start-types";
 
-export async function adoptBuildingLesson(context: NodeContext, state: Pick<StartLocals, "topic" | "topicLabel" | "title" | "refreshTopicQuiz" | "clientRequestId" | "voiceSession" | "freeMeter" | "peekBuildingMs">) {
+export async function adoptBuildingLesson(context: NodeContext, state: Pick<StartLocals, "topic" | "topicLabel" | "title" | "refreshTopicQuiz" | "clientRequestId" | "voiceSession" | "peekBuildingMs">) {
   const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, prefetch, teachingV2, prep, node, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
-  const { topic, topicLabel, title, refreshTopicQuiz, clientRequestId, voiceSession, freeMeter } = state;
+  const { topic, topicLabel, title, refreshTopicQuiz, clientRequestId, voiceSession } = state;
   let { peekBuildingMs } = state;
   // Yazımı süren hazır ders (18 Ekim 2026): ikinci kez yazılmaz, devralınır. Öğrenci
   // denetlenmiş kısmı hemen görür; kalanı önceden yazım yazdıkça kaydına düşer.
@@ -44,12 +44,10 @@ export async function adoptBuildingLesson(context: NodeContext, state: Pick<Star
         userId,
         actionForKind(kind),
         `${creditIdempotencyKeyForStart({ userId, nodeId, clientRequestId: requestId })}_prefetched`,
-        1,
-        { freeMeter },
       );
       if (!reservation.ok) {
         return reservation.reason === "insufficient_credits"
-          ? errorResponse(402, refusalCode(reservation))
+          ? creditRefusalResponse(reservation)
           : errorResponse(409, "generation_in_progress");
       }
       const { data: adoptedRow, error: adoptError } = await service

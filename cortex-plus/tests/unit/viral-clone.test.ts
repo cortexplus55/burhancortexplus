@@ -43,10 +43,6 @@ vi.mock("@/lib/ai/inflight-share", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/inflight-share")>()),
   shareInFlight: (_key: string, run: () => Promise<unknown>) => run(),
 }));
-vi.mock("@/lib/billing/free-prep-limit", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/billing/free-prep-limit")>()),
-  freePrepLimitReached: async () => h.freeLimit.value,
-}));
 vi.mock("@/lib/notifications/in-app", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/notifications/in-app")>()),
   notifyInApp: h.notify,
@@ -232,14 +228,15 @@ describe("saf yardımcılar", () => {
   it("ekran metinleri ürün sahibinin metni; ödül sayıları SQL sabitleriyle aynı", () => {
     expect(CLASS_SHARE_LABEL).toBe("📲 Sınıfla Paylaş");
     expect(CLONE_BUTTON_LABEL).toBe("Bu Çalışma Yolunu Hesabıma Klonla (1. Ünite Ücretsiz)");
-    expect(CLONE_REWARD_TITLE).toContain("+50 Bonus Kredi");
-    const sql = read(MIGRATION);
-    expect(sql).toContain(`v_amount constant integer := ${CLONE_REWARD_CREDITS};`);
-    expect(sql).toContain(`v_cap constant integer := ${CLONE_REWARD_MONTHLY_CAP};`);
+    // Merkezi Kredi (3 Aralık 2026): tutar REWARD_CREDITS.classClone; işlevin son tanımı merkezi kredi göçünde.
+    expect(CLONE_REWARD_TITLE).toContain(`+${CLONE_REWARD_CREDITS} Bonus Kredi`);
+    const latest = read("supabase/migrations/20261203120000_merkezi_kredi_sistemi.sql");
+    expect(latest).toContain(`v_amount constant integer := ${CLONE_REWARD_CREDITS};`);
+    expect(latest).toContain(`v_cap constant integer := ${CLONE_REWARD_MONTHLY_CAP};`);
+    expect(latest).toContain(`v_ip_daily_cap constant integer := ${CLONE_REWARD_IP_DAILY_CAP};`);
+    expect(read(MIGRATION)).toContain(`v_cap constant integer := ${CLONE_REWARD_MONTHLY_CAP};`);
     const ipSql = read(MIGRATION_IP);
     expect(ipSql).toContain(`v_ip_daily_cap constant integer := ${CLONE_REWARD_IP_DAILY_CAP};`);
-    expect(ipSql).toContain(`v_amount constant integer := ${CLONE_REWARD_CREDITS};`);
-    expect(ipSql).toContain(`v_cap constant integer := ${CLONE_REWARD_MONTHLY_CAP};`);
     expect(ipSql).not.toMatch(/'same_ip'/);
     expect(ipSql.replace(/^--.*$/gm, "")).not.toMatch(/(DROP|DELETE FROM|TRUNCATE)|^s*UPDATE/im);
   });
@@ -311,12 +308,8 @@ describe("cloneSharedPrepForUser: kayıtlardan kopya, model ve kredi yok", () =>
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: SHARER, ip: null })).toEqual({ ok: true, id: SRC, status: "owner", lessonCopied: false });
   });
 
-  it("ücretsiz hesapta tek hazırlık doluysa kopya yok; kod geçersiz ya da paylaşım kapalıysa bulunmaz", async () => {
+  it("kod geçersiz ya da paylaşım kapalıysa bulunmaz (Merkezi Kredi: hazırlık sayısı sınırı yok)", async () => {
     const fake = seed();
-    h.freeLimit.value = true;
-    expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: OTHER, ip: null })).toEqual({ ok: false, reason: "free_prep_limit" });
-    expect(fake.db.tables.exam_preps.filter((row) => row.user_id === OTHER)).toEqual([]);
-    h.freeLimit.value = false;
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: "kisa", userId: OTHER, ip: null })).toEqual({ ok: false, reason: "invalid" });
     fake.db.tables.exam_preps[0].is_public_cloneable = false;
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: OTHER, ip: null })).toEqual({ ok: false, reason: "not_found" });
@@ -380,17 +373,12 @@ describe("paylaşım ve klon uçları", () => {
     expect(body.url).toMatch(new RegExp(`^https?://[^/]+/hazirlik-davet/sinif\\.${SRC}\\.\\d+\\.`));
   });
 
-  it("klon ucu: hız sınırlı; ücretsiz sınırda 402 ve yükseltme kapısı; başarıda kopyanın kimliği", async () => {
+  it("klon ucu: hız sınırlı; başarıda kopyanın kimliği (hazırlık sayısı sınırı yok)", async () => {
     const fake = seed();
     guard(fake.client, FRIEND);
-    h.freeLimit.value = true;
-    const paywall = await clonePost(request("/api/learning/exam-prep/clone", { shareCode: CODE }));
-    expect(paywall.status).toBe(402);
-    expect(((await paywall.json()) as { gate?: { reason?: string } }).gate?.reason).toBe("free_prep_limit");
-    expect(h.withUser.mock.calls[0][1]).toEqual({ scope: "prep-clone", limit: 10, dailyLimit: 40 });
-    h.freeLimit.value = false;
     const ok = await clonePost(request("/api/learning/exam-prep/clone", { shareCode: CODE }));
     expect(ok.status).toBe(200);
+    expect(h.withUser.mock.calls[0][1]).toEqual({ scope: "prep-clone", limit: 10, dailyLimit: 40 });
     const body = (await ok.json()) as { id: string; status: string };
     expect(body.status).toBe("created");
     expect(fake.db.tables.exam_preps.find((row) => row.id === body.id)?.share_ip_hash).toBe(hashIp("10.0.0.1"));
@@ -425,7 +413,7 @@ describe("ödül tetiği (tamamlama sonrası)", () => {
     expect(h.notify).toHaveBeenCalledWith(granted.client, expect.objectContaining({
       userId: SHARER,
       kind: "referral_reward",
-      title: "Arkadaşın 1. üniteyi bitirdi · +50 Bonus Kredi",
+      title: `Arkadaşın 1. üniteyi bitirdi · +${CLONE_REWARD_CREDITS} Bonus Kredi`,
       actionUrl: "/krediler",
     }));
   });

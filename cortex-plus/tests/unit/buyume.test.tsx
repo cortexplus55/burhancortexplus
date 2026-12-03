@@ -107,7 +107,8 @@ describe("bağlama", () => {
   it("ana ekran: yalnız bayrak açık + ilk ders tamamlanmış + hazırlık varken; bağlantı /davet ile aynı kaynaktan", () => {
     const page = read("src/app/ogretmen/page.tsx");
     expect(page).toContain('uiV2("buyume", user.id)');
-    expect(page).toContain('firstLesson === "done" || cockpit.some((prep) => prep.progress.done > 0)');
+    // Merkezi Kredi (3 Aralık 2026): ilk ders durumu yok; şerit en az bir adımı bitmiş hazırlıkta.
+    expect(page).toContain("cockpit.some((prep) => prep.progress.done > 0)");
     expect(page).toContain("loadInviteLink(supabase, user.id)");
     expect(page).toContain("<HomeCockpit aside={inviteStrip} />");
   });

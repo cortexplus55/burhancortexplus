@@ -36,7 +36,6 @@ export async function teacherTrueFalsePayload(
     userId: input.userId,
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `tf:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
-    freeMeter: input.freeMeter,
     charge: input.charge,
     startedAt,
     label: "teacher_true_false",
@@ -83,6 +82,6 @@ export async function teacherTrueFalsePayload(
         : { ok: false as const, reasons: loop.rejected.slice(0, 4).map((row) => row.problems[0] ?? "sorun"), log };
     },
   });
-  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons);
+  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons, outcome.credit ?? {});
   return { type: "true_false", items: outcome.result, teachingStandard: activity, engine: "teacher" };
 }

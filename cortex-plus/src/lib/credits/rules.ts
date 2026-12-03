@@ -1,18 +1,11 @@
 import "server-only";
-import { createClient } from "@/lib/supabase/server";
 import type { ActionCode } from "@/lib/env";
+import { actionCreditCost } from "@/lib/credits/config";
 
+/**
+ * Bir işin kredisi (Merkezi Kredi, 3 Aralık 2026): tek kaynak `config.ts`. Önce `credit_rules` tablosu okunuyordu;
+ * tablo artık yalnız yönetim görünümünün aynası. Belge kodunda en düşük kademe döner (gerçek tutar sayfa sayısından).
+ */
 export async function getCreditCost(actionCode: ActionCode): Promise<number | null> {
-  try {
-    const supabase = await createClient();
-    const { data } = await supabase
-      .from("credit_rules")
-      .select("credit_cost")
-      .eq("action_code", actionCode)
-      .eq("active", true)
-      .maybeSingle();
-    return data?.credit_cost ?? null;
-  } catch {
-    return null;
-  }
+  return actionCreditCost(actionCode);
 }

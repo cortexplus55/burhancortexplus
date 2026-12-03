@@ -1,7 +1,9 @@
+import { REWARD_CREDITS } from "@/lib/credits/config";
+
 /**
  * "🚩 Soruda Hata Bildir" (31 Ekim 2026, Paket J2 #10) — öğrencinin gördüğü metinler ve ödül sayıları tek yerde.
  *
- * Ödülün kredi sayısı ürün sahibinin isteğiyle ekranda yazılı ("+15 Hediye Kredi"); öğrenciye kredi sayısı
+ * Ödülün kredi sayısı ürün sahibinin isteğiyle ekranda yazılı ("+N Hediye Kredi", N = `REWARD_CREDITS.questionReport`); öğrenciye kredi sayısı
  * gösterilmez kuralının bilinçli istisnası.
  */
 
@@ -34,7 +36,8 @@ export function reportReasonLabel(reason: ReportReason): string {
   return [...REPORT_REASONS, ...LEGACY_REPORT_REASONS].find((item) => item.id === reason)?.label ?? "Başka bir şey";
 }
 
-export const REPORT_GIFT_CREDITS = 15;
+/** Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): geçerli bildirim Ek Kredi'ye `REWARD_CREDITS.questionReport`. */
+export const REPORT_GIFT_CREDITS: number = REWARD_CREDITS.questionReport;
 export const REPORT_STARS = 20;
 /** Bir öğrenci günde (İstanbul günü) en çok bu kadar bildirim için ödül alır. */
 export const REPORT_DAILY_REWARD_CAP = 3;

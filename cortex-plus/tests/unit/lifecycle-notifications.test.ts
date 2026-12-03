@@ -255,12 +255,12 @@ describe("sekiz şablon: konu satırı, tek ana düğme, abonelikten çıkma yal
 
   it("yaşam döngüsü işleri şablona tercih bağlantısını verir ve gönderimi kilitten geçirir", () => {
     const jobs = read("src/lib/notifications/jobs/lifecycle.ts");
-    expect(jobs.match(/sendGuardedMail\(service, \{/g)?.length).toBe(6);
-    expect(jobs.match(/category: "lifecycle"/g)?.length).toBe(6);
-    expect(jobs).toContain('unsubscribe: "marketing"');
-    expect(jobs).toContain("isFeatureEnabled(service, MARKETING_EMAIL_FLAG)");
-    // Sınav sabahı kâğıdı Plus'ta: ücretsiz hesaba vaat edilmez.
-    expect(jobs).toContain("cramSheetAvailable: !locked");
+    // Merkezi Kredi (3 Aralık 2026): "ilk ders bitti" (ücretsiz ilk ünite, Plus teklifi) işi kalktı; beş iş kaldı.
+    expect(jobs.match(/sendGuardedMail\(service, \{/g)?.length).toBe(5);
+    expect(jobs.match(/category: "lifecycle"/g)?.length).toBe(5);
+    expect(jobs).toContain("export async function runFreeFirstUnit(_context: JobContext): Promise<JobReport> {");
+    // Sınav sabahı kâğıdında Plus kilidi yok (ilk açılış 3 Kredi, sayfada).
+    expect(jobs).toContain("cramSheetAvailable: true");
   });
   it("yönetimdeki önizleme gerçekte gönderilen şablonu çizer (sekiz şablon + deneme, kimseye gitmez)", async () => {
     const { LIFECYCLE_MAILS } = await import("@/lib/email/lifecycle-templates");

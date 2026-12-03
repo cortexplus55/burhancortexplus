@@ -1,6 +1,7 @@
 import type { ActionCode } from "@/lib/env";
 import { addDays, istanbulDay, isoWeekKey } from "@/lib/istanbul-day";
 import { FREE_FIRST_LESSON_CLAUSE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, REWARD_CREDITS } from "@/lib/credits/config";
 
 /**
  * Sayıya dayalı ücretsiz katman (24 Ekim 2026, ürün sahibinin kararı). İstemci de okuduğu için
@@ -182,7 +183,12 @@ export function freeReexplainBadge(used: number): string {
 export const FREE_TIER_SENTENCE =
   `${FREE_FIRST_LESSON_CLAUSE}; ayrıca günde ${FREE_CHAT_PER_DAY} sohbet mesajı ve ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan soru çözümü`;
 
-/** Davet: iki tarafa bir kez hediye (SQL `grant_referral_gift`, 90 kredi = 3 ders). */
-export const REFERRAL_GIFT_LESSONS = 3;
+/** Davet: iki tarafa bir kez hediye, Ek Kredi (Merkezi Kredi, 3 Aralık 2026; SQL `grant_referral_gift` aynı tutar). */
+export const REFERRAL_GIFT_CREDITS: number = REWARD_CREDITS.referral;
+/**
+ * @deprecated Eski metinler "N ders" diye yazıyor: hediyenin bugünkü ders tarifesiyle karşılığı (25 Kredi / ders 5).
+ * Metinler "Kredi" diye yazılınca (`REFERRAL_GIFT_CREDITS`) silinir.
+ */
+export const REFERRAL_GIFT_LESSONS: number = Math.floor(REWARD_CREDITS.referral / CREDIT_COSTS.lesson);
 /** Davet eden en çok bu kadar davet için hediye alır (SQL `grant_referral_gift`, `referral_counted`). */
 export const REFERRAL_MAX_INVITES = 3;

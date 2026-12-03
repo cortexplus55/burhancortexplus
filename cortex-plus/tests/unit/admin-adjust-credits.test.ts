@@ -56,28 +56,29 @@ describe("adjustCredits", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("+5 grant türüyle gider ve yeni bakiyeyi söyler", async () => {
-    state.rpc.mockResolvedValue({ data: 8, error: null });
+  // Merkezi Kredi (3 Aralık 2026): eklenen Ek Kredi'ye (grant_topup_credits), düşülen kesinti sırasıyla (deduct_user_credits).
+  it("+5 Ek Kredi'ye gider ve yeni bakiyeyi söyler", async () => {
+    state.rpc.mockResolvedValue({ data: { ok: true, balance: 8 }, error: null });
     const result = await adjustCredits({ userId: target, delta: 5 });
     expect(state.rpc).toHaveBeenCalledWith(
-      "credit_adjust_balance",
-      expect.objectContaining({ p_user_id: target, p_delta: 5, p_entry_type: "grant" }),
+      "grant_topup_credits",
+      expect.objectContaining({ p_user_id: target, p_amount: 5 }),
     );
     expect(result).toEqual({ ok: true, message: "Kredi eklendi. Yeni bakiye: 8." });
   });
 
-  it("-3 adjustment türüyle gider", async () => {
-    state.rpc.mockResolvedValue({ data: 0, error: null });
+  it("-3 kesinti olarak gider", async () => {
+    state.rpc.mockResolvedValue({ data: { ok: true, balance: 0 }, error: null });
     const result = await adjustCredits({ userId: target, delta: -3 });
     expect(state.rpc).toHaveBeenCalledWith(
-      "credit_adjust_balance",
-      expect.objectContaining({ p_delta: -3, p_entry_type: "adjustment" }),
+      "deduct_user_credits",
+      expect.objectContaining({ p_amount: 3, p_feature_key: "admin_adjustment" }),
     );
     expect(result).toEqual({ ok: true, message: "Kredi düşüldü. Yeni bakiye: 0." });
   });
 
   it("sıfırın altı anlamlı bir metinle reddedilir", async () => {
-    state.rpc.mockResolvedValue({ data: null, error: { message: "insufficient_balance" } });
+    state.rpc.mockResolvedValue({ data: { ok: false, error: "INSUFFICIENT_CREDITS" }, error: null });
     expect(await adjustCredits({ userId: target, delta: -99 })).toEqual({
       ok: false,
       error: "Bakiye sıfırın altına inemez.",

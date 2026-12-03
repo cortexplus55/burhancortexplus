@@ -1,4 +1,5 @@
 import { appOrigin } from "@/lib/app-url";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 import { whatsappShareHref } from "@/lib/learning/duel-share";
 
 /**
@@ -17,7 +18,8 @@ export const SHARE_CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 export const SHARE_CODE_LENGTH = 10;
 const SHARE_CODE_PATTERN = new RegExp(`^[${SHARE_CODE_ALPHABET}]{${SHARE_CODE_LENGTH}}$`);
 
-export const CLONE_REWARD_CREDITS = 50;
+/** Merkezi Kredi (3 Aralık 2026): tutar tek kaynaktan (`REWARD_CREDITS.classClone`; SQL `claim_clone_referral_reward` aynı). */
+export const CLONE_REWARD_CREDITS: number = REWARD_CREDITS.classClone;
 export const CLONE_REWARD_MONTHLY_CAP = 5;
 /** Faz 8 (20 Kasım 2026): aynı IP'den (klonlayan istek) İstanbul gününde en çok bu kadar ödül; katı "aynı IP" engelinin yerine. */
 export const CLONE_REWARD_IP_DAILY_CAP = 3;

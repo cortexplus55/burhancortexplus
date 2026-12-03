@@ -474,7 +474,7 @@ export function resetStaleCleanupCooldownForTests() {
 }
 
 /**
- * Abandoned DOCUMENT_PAGE_PROCESS reservations: document failed or stuck
+ * Abandoned document reservations (`DOCUMENT_UPLOAD`; göçten önce açılmış `DOCUMENT_PAGE_PROCESS` da): document failed or stuck
  * with no progress for >24h → refund. Completed documents with a leftover
  * pending reservation → commit (charge was earned).
  */
@@ -489,7 +489,7 @@ export async function refundAbandonedDocumentReservations(
       .from("credit_reservations")
       .select("id, user_id, idempotency_key, created_at")
       .eq("status", "pending")
-      .eq("action_code", "DOCUMENT_PAGE_PROCESS")
+      .in("action_code", ["DOCUMENT_UPLOAD", "DOCUMENT_PAGE_PROCESS"])
       .lt("created_at", cutoff)
       .order("created_at", { ascending: true })
       .limit(options.limit ?? 40);
@@ -497,7 +497,7 @@ export async function refundAbandonedDocumentReservations(
 
     let settled = 0;
     for (const row of data) {
-      // Kaldığı yerden süren okumanın anahtarı `_p<sayfa>` ekiyle biter (31 Ekim 2026, pencereli işleme).
+      // Anahtar `doc:<belge>` (Merkezi Kredi); eski anahtar `document_process_<belge>[_p<sayfa>]`.
       const documentId = parseDocumentReservationKey(String(row.idempotency_key ?? ""))?.documentId ?? null;
       if (!documentId) continue;
 

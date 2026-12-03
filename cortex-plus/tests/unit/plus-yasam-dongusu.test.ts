@@ -15,14 +15,15 @@ const read = (path: string) => readFileSync(path, "utf8");
   açamıyor, podcast sesini çalamıyordu; otomatik yenileme olmadığı hâlde bitiş hatırlatması yalnız uygulama içindeydi.
 */
 describe("Plus bitince kendi içeriği açık kalır", () => {
-  it("kayıtlı adımı yeniden açmak Plus ve hak kapılarından önce", () => {
+  // Merkezi Kredi (3 Aralık 2026): Plus kapısı yok; kayıtlı adımı yeniden açmak kredi kesintisinden (üretim) önce, 0 Kredi.
+  it("kayıtlı adımı yeniden açmak kredi kesintisinden önce", () => {
     const start = read("src/lib/learning/node/start.ts");
     const reopen = start.indexOf("const reopenedEarly = await reopenSavedAttempt(");
-    const gate = start.indexOf('if (kind === "podcast" && !requireFeature(entitlements, "podcast"))');
-    const meter = start.indexOf('if (nodeMeter === "plus")');
+    const charge = start.indexOf("return runStartGeneration(");
     expect(reopen).toBeGreaterThan(0);
-    expect(reopen).toBeLessThan(gate);
-    expect(reopen).toBeLessThan(meter);
+    expect(reopen).toBeLessThan(charge);
+    expect(start).not.toContain('requireFeature(entitlements, "podcast")');
+    expect(start).not.toContain('nodeMeter === "plus"');
     // Faz 4: kayıtlı gövdeli adım açık seçim olmadan da yeniden açılır (`reopensSavedByDefault`, 0 kredi).
     expect(start).toContain("if (parsed.data.review === true || parsed.data.replay === true || implicitRestudy)");
   });

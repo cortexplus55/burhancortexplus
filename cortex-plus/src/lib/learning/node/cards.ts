@@ -56,7 +56,6 @@ export async function teacherCardsPayload(
     userId: input.userId,
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `cards:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
-    freeMeter: input.freeMeter,
     charge: input.charge,
     startedAt,
     label: "teacher_cards",
@@ -80,7 +79,7 @@ export async function teacherCardsPayload(
     },
   });
   if (!outcome.ok) {
-    throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons);
+    throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons, outcome.credit ?? {});
   }
   return { type: "cards", cards: outcome.result, teachingStandard: activity, masteryClaim: false, engine: "teacher" };
 }

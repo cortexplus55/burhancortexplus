@@ -135,7 +135,7 @@ export function UserRewardTools({ userId, balance, stars }: { userId: string; ba
     <div className="adm-tool-stack">
       <div className="adm-tool-row">
         <label className="adm-tool-field adm-tool-field--narrow">
-          <span>Hediye kredi (şu an {balance})</span>
+          <span>Ek Kredi (şu an {balance})</span>
           <input
             type="number"
             inputMode="numeric"

@@ -21,7 +21,6 @@ vi.mock("@/lib/billing/free-preview", () => ({
 
 import { PrepCard } from "@/components/parity/exam-prep";
 import { PREP_DELETE_COPY, prepDeleteDescription } from "@/components/parity/prep-delete-button";
-import { freeFirstLessonUsed } from "@/lib/billing/first-lesson-cycle";
 import { toPrepCard } from "@/lib/learning/prep-cards";
 
 /*
@@ -134,42 +133,11 @@ describe("hazırlık sayfası ve sayfalar", () => {
       expect(read(page)).not.toContain("freeFirstLessonUsed");
     }
     const route = read("src/app/api/learning/exam-prep/delete-note/route.ts");
-    expect(route).toContain("freeFirstLessonUsed(service, userId)");
+    // Merkezi Kredi (3 Aralık 2026): ilk ders kilidi yok; uç hep freeLessonUsed: false döner (eski istemci için).
+    expect(route).toContain("freeLessonUsed: false");
     expect(route).toContain("export async function GET");
     expect(route).not.toMatch(/export async function (POST|PATCH|DELETE)/);
   });
 });
 
-describe("ücretsiz ilk ders kullanıldı mı", () => {
-  const service = (rows: unknown[] | null, error: unknown = null) =>
-    ({
-      from: () => {
-        const chain = {
-          select: () => chain,
-          eq: () => chain,
-          neq: () => chain,
-          like: () => chain,
-          gte: () => chain,
-          limit: async () => ({ data: rows, error }),
-        };
-        return chain;
-      },
-    }) as unknown as Parameters<typeof freeFirstLessonUsed>[0];
-
-  it("ücretsiz hesapta yol adımı açılmışsa evet, açılmamışsa hayır", async () => {
-    tier.value = "free";
-    exempt.value = false;
-    expect(await freeFirstLessonUsed(service([{ id: "r1" }]), "user-1")).toBe(true);
-    expect(await freeFirstLessonUsed(service([]), "user-1")).toBe(false);
-  });
-
-  it("ücretli ya da muaf hesapta ve okuma düşerse hayır (uyarı yanlış yere çıkmaz)", async () => {
-    tier.value = "plus";
-    expect(await freeFirstLessonUsed(service([{ id: "r1" }]), "user-1")).toBe(false);
-    tier.value = "free";
-    exempt.value = true;
-    expect(await freeFirstLessonUsed(service([{ id: "r1" }]), "user-1")).toBe(false);
-    exempt.value = false;
-    expect(await freeFirstLessonUsed(service(null, { message: "down" }), "user-1")).toBe(false);
-  });
-});
+// "ücretsiz ilk ders kullanıldı mı" Merkezi Kredi ile kalktı (3 Aralık 2026): ilk ders kilidi yok, uyarı da yok.

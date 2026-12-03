@@ -333,7 +333,7 @@ async function waitForInFlightAudio(
 
 export type ChargedAudio =
   | { ok: true; tracks: AudioTrack[]; creditsSpent: number }
-  | { ok: false; reason: "insufficient_credits" | "premium_required" | "audio_unavailable" };
+  | ({ ok: false; reason: "insufficient_credits" | "audio_unavailable" } & { required?: number; available?: number; deficit?: number });
 
 /**
  * Ses üretiminin ücretli yolu — her iki ses ucu da buradan geçiyor.
@@ -346,6 +346,10 @@ export type ChargedAudio =
  *
  * Her şey önbellekten geliyorsa (`units === 0`) hiç ayırma yapılmıyor:
  * bize maliyeti olmayan iş için cüzdana dokunmak yanlış olurdu.
+ *
+ * Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): sesli okuma yanıt başına 1 Kredi (`AUDIO_SYNTHESIZE` →
+ * `tutor_speech`; karakter sayısıyla değil). Anahtar yanıtın satırlarından: aynı yanıt ikinci kez 0 Kredi (önbellekten).
+ * Paket kilidi yok. Podcast'in kendi sesi podcast kredisine dahil (`synthesizeIncluded`).
  */
 export async function synthesizeCharged(
   service: Service,
@@ -361,6 +365,7 @@ export async function synthesizeCharged(
   }
 
   let reservationId: string | null = null;
+  let spent = 0;
   if (units > 0) {
     const reservation = await reserveCredits(
       service,
@@ -378,16 +383,19 @@ export async function synthesizeCharged(
         const tracks = await waitForInFlightAudio(service, lines, userId, options);
         if (tracks) return { ok: true, tracks, creditsSpent: 0 };
       }
-      // Ücretsiz hesapta ses Plus'ta (24 Ekim 2026): ret `premium_required` döner, kapı
-      // "hakkın yenilenir" diye geri saymasın — beklemek sesi açmaz.
-      return {
-        ok: false,
-        reason: reservation.refusal?.kind === "plus_required"
-          ? "premium_required"
-          : reservation.reason === "insufficient_credits" ? "insufficient_credits" : "audio_unavailable",
-      };
+      if (reservation.reason === "insufficient_credits") {
+        return {
+          ok: false,
+          reason: "insufficient_credits",
+          ...(typeof reservation.required === "number"
+            ? { required: reservation.required, available: reservation.available ?? 0, deficit: reservation.deficit ?? 0 }
+            : {}),
+        };
+      }
+      return { ok: false, reason: "audio_unavailable" };
     }
     reservationId = reservation.reservationId;
+    spent = reservation.cost;
   }
 
   let tracks: AudioTrack[] | null;
@@ -404,7 +412,27 @@ export async function synthesizeCharged(
   }
 
   if (reservationId) await commitCredits(service, reservationId);
-  return { ok: true, tracks, creditsSpent: units };
+  return { ok: true, tracks, creditsSpent: spent };
+}
+
+/**
+ * Bedeli başka bir işe dahil olan ses (Merkezi Kredi, 3 Aralık 2026): öğrencinin kendi podcast'inin sesi
+ * `PODCAST_GENERATE` (15 Kredi, sesi dahil) içinde ödendi; burada kredi ayrılmaz. Kullanım yine `TTS_SYNTHESIZE` ile
+ * kayda geçer (gider ölçülür). Çağıran senaryonun öğrenciye ait olduğunu doğrular (`isOwnedPodcastScript`).
+ */
+export async function synthesizeIncluded(
+  service: Service,
+  userId: string,
+  lines: AudioRequest[],
+  options?: AudioProgress,
+): Promise<ChargedAudio> {
+  let tracks: AudioTrack[] | null;
+  try {
+    tracks = await ensureAudio(service, lines, userId, options);
+  } catch {
+    tracks = null;
+  }
+  return tracks ? { ok: true, tracks, creditsSpent: 0 } : { ok: false, reason: "audio_unavailable" };
 }
 
 /** `.in("hash", …)` sorgusu adreste taşınır; uzun bölüm listesi parça parça sorulur. */

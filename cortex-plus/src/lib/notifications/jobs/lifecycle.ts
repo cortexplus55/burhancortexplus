@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { verifiedUserIds } from "@/lib/email/daily-mails";
-import { isFeatureEnabled, MARKETING_EMAIL_FLAG } from "@/lib/admin/feature-flags";
 import { isTrialPeriod } from "@/lib/payments/subscription";
-import { plusOnlyLocked, pathSkipKinds } from "@/lib/billing/node-free-meter";
-import { firstLessonStatus } from "@/lib/billing/free-topic-gate";
+import { pathSkipKinds } from "@/lib/billing/node-free-meter";
 import { STUDIO_EXAM_TYPE } from "@/lib/learning/studio-exam";
 import { withoutOutcomeCode } from "@/lib/learning/path-labels";
 import { lastActivityByUser, runWithBudget } from "@/lib/learning/reminder-facts";
@@ -18,7 +16,6 @@ import { renderSubscriptionExpiryReminder } from "@/lib/email/templates/subscrip
 import { renderExamEveCheatSheet } from "@/lib/email/templates/exam-eve-cheat-sheet";
 import { renderSmartTrapNudge } from "@/lib/email/templates/smart-trap-nudge";
 import { renderActivation24h } from "@/lib/email/templates/activation-24h";
-import { renderFreeFirstUnitCompleted } from "@/lib/email/templates/free-first-unit-completed";
 import { renderWeeklyStudyDigest } from "@/lib/email/templates/weekly-study-digest";
 import { dedupeKeys } from "@/lib/notifications/dispatch-guard";
 import { loadPreferencesMap, type NotificationPreferences, type PreferenceKey } from "@/lib/notifications/preferences";
@@ -204,10 +201,9 @@ export async function runExamEve(context: JobContext): Promise<JobReport> {
     preps.filter((prep) => allowed.has(prep.user_id)),
     async (prep) => {
       const hoursLeft = daysBetween(today, prep.exam_date) === 1 ? (24 as const) : (48 as const);
-      const [mastery, { count: totalTopics }, locked] = await Promise.all([
+      const [mastery, { count: totalTopics }] = await Promise.all([
         masteryFor(service, { userId: prep.user_id, prepId: prep.id }),
         service.from("exam_prep_topics").select("id", { count: "exact", head: true }).eq("exam_prep_id", prep.id),
-        plusOnlyLocked(service, prep.user_id).catch(() => true),
       ]);
       const weakest = mastery
         .filter((topic) => topic.measured && topic.badge !== "learned" && topic.label)
@@ -229,8 +225,8 @@ export async function runExamEve(context: JobContext): Promise<JobReport> {
             learnedTopics: mastery.filter((topic) => topic.badge === "learned").length,
             totalTopics: Math.max(totalTopics ?? 0, mastery.length),
             weakestTopics: weakest,
-            // Sınav sabahı kâğıdı Plus'ta: ücretsiz hesaba vaat edilmez, tekrar bağlantısı gider.
-            cramSheetAvailable: !locked,
+            // Merkezi Kredi (3 Aralık 2026): sınav sabahı kâğıdı herkese açık (ilk açılış 3 Kredi).
+            cramSheetAvailable: true,
             prepId: prep.id,
             origin,
             preferencesUrl: preferencesUrl ?? `${origin}/ayarlar`,
@@ -342,57 +338,10 @@ export async function runActivation(context: JobContext): Promise<JobReport> {
 
 /* ───────────── 4 · 1. konu bitti (19:30; bir kez; YALNIZ kampanya izni + kampanya anahtarı açık) ───────────── */
 
-export async function runFreeFirstUnit(context: JobContext): Promise<JobReport> {
-  const { service, now } = context;
-  // Satış içerir: ticari elektronik ileti. İYS kaydı ve kampanya anahtarı açılmadan gönderilmez (ürün sahibinin kararı).
-  if (!(await isFeatureEnabled(service, MARKETING_EMAIL_FLAG).catch(() => false))) return emptyReport();
-  const { data, error } = await service.from("email_preferences").select("user_id").eq("marketing", true).limit(PAGE);
-  if (error) return emptyReport();
-  const consented = ((data ?? []) as { user_id: string }[]).map((row) => row.user_id);
-  if (!consented.length) return emptyReport();
-  const { data: paid } = await service
-    .from("subscriptions")
-    .select("user_id")
-    .in("user_id", consented)
-    .eq("status", "active");
-  const paying = new Set(((paid ?? []) as { user_id: string }[]).map((row) => row.user_id));
-  const free = consented.filter((id) => !paying.has(id));
-  const lastActivity = await lastActivityByUser(service, free);
-  // 1. konu bittikten sonra 24 saat yeni etkinlik açmamış öğrenci (bitirir bitirmez satış e-postası gitmesin).
-  const rested = free.filter((id) => {
-    const last = lastActivity.get(id);
-    return Boolean(last) && now.getTime() - Date.parse(last!) >= 24 * 3_600_000;
-  });
-  const verified = rested.length ? await verifiedUserIds(service, rested) : new Set<string>();
-  if (!verified) return emptyReport();
-  return deliver(context, rested.filter((id) => verified.has(id)), async (userId) => {
-    const status = await firstLessonStatus(service, userId);
-    if (!status || status.state !== "done" || !status.prepId) return "not_due";
-    const prepId = status.prepId;
-    const [mastery, { count: topicCount }, { data: prep }] = await Promise.all([
-      masteryFor(service, { userId, prepId }),
-      service.from("exam_prep_topics").select("id", { count: "exact", head: true }).eq("exam_prep_id", prepId),
-      service.from("exam_preps").select("title").eq("id", prepId).maybeSingle(),
-    ]);
-    const first = status.title ? mastery.find((topic) => topic.label === withoutOutcomeCode(status.title!)) : null;
-    return sendGuardedMail(service, {
-      userId,
-      templateKey: "free_first_unit_completed",
-      dedupeKey: dedupeKeys.freeFirstUnit(userId),
-      category: "lifecycle",
-      unsubscribe: "marketing",
-      now,
-      render: ({ origin, preferencesUrl, firstName }) =>
-        renderFreeFirstUnitCompleted({
-          firstName,
-          prepTitle: (prep?.title as string | undefined)?.trim() || "Sınav hazırlığın",
-          masteryPct: Math.max(0, Math.min(100, Math.round(first?.percent ?? 0))),
-          remainingUnits: Math.max(0, (topicCount ?? 1) - 1),
-          origin,
-          preferencesUrl: preferencesUrl ?? `${origin}/ayarlar`,
-        }),
-    });
-  });
+export async function runFreeFirstUnit(_context: JobContext): Promise<JobReport> {
+  // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): ücretsiz hesabın "1. konu açık, gerisi Plus" kuralı kalktı; bu
+  // satış e-postasının tetiği (`firstLessonStatus`) yok. Yeni kurala göre metin gelene kadar gönderilmez.
+  return emptyReport();
 }
 
 /* ───────────── 8 · Haftalık karne (Pazar 19:00) ───────────── */

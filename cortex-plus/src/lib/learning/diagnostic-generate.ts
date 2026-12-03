@@ -13,6 +13,7 @@ import {
   type DiagnosticTopicPlan,
 } from "@/lib/learning/diagnostic";
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
+import { commitCredits, creditShortfallExtras, newIdempotencyKey, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
 import {
   normalizeQuizQuestion,
   type QuizQuestion,
@@ -123,7 +124,7 @@ export async function generateTopicMapDiagnostic(input: {
   activePrepTopicId: string;
 }): Promise<
   | { ok: true; questions: DiagnosticQuestion[]; plans: DiagnosticTopicPlan[] }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> }
 > {
   const slots = firstLessonDiagnosticSlots(input.plans, input.activePrepTopicId);
   if (!slots.length) {
@@ -166,6 +167,26 @@ export async function generateTopicMapDiagnostic(input: {
   // until its own lesson instead of forcing a whole-book quiz into one call.
   const BATCH = 3;
   const rawQuestions: QuizQuestion[] = [];
+  // Merkezi Kredi (3 Aralık 2026): seviye tespiti bir pratik seti (PRACTICE_SET_GENERATE, 4 Kredi). Parçalar tek
+  // ayırmayı paylaşır (`heldReservationId`); önce her parça kendi anahtarıyla ayırıyor, 6 soruluk tanı iki kez ödeniyordu.
+  const reservation = await reserveCredits(
+    input.service,
+    input.userId,
+    "PRACTICE_SET_GENERATE",
+    newIdempotencyKey("diagnostic"),
+  );
+  if (!reservation.ok) {
+    return {
+      ok: false,
+      status: reservation.reason === "insufficient_credits" ? 402 : 409,
+      error: refusalCode(reservation),
+      credit: creditShortfallExtras(reservation),
+    };
+  }
+  const settle = async (ok: boolean) => {
+    if (ok) await commitCredits(input.service, reservation.reservationId).catch(() => undefined);
+    else await refundCredits(input.service, reservation.reservationId).catch(() => undefined);
+  };
   for (let start = 0; start < slots.length; start += BATCH) {
     const batch = slots.slice(start, start + BATCH);
     const blueprint = batch
@@ -199,8 +220,8 @@ Kurallar:
       service: input.service,
       userId: input.userId,
       isPremium: input.isPremium,
-      // Seviye tespiti yolun ilk adımı: ücretsizde derse dahil (24 Ekim 2026).
-      freeMeter: "included",
+      actionCode: "PRACTICE_SET_GENERATE",
+      heldReservationId: reservation.reservationId,
       difficulty: "hard",
       teachingV2: true,
       maxDraftAttempts: 3,
@@ -213,13 +234,18 @@ Kurallar:
     });
     // Stage 7: retries + independent-only accept live inside generateExamQuiz / generateJson
     // under one credit reservation. Do not call again (would risk double-charge).
-    if (!outcome.ok) return outcome;
+    if (!outcome.ok) {
+      await settle(false);
+      return outcome;
+    }
     if (outcome.questions.length < batch.length) {
+      await settle(false);
       return { ok: false, status: 422, error: "insufficient_verified_questions" };
     }
     rawQuestions.push(...selectDiagnosticSkillQuestions(outcome.questions, batch.map((slot) => slot.skill)));
   }
 
+  await settle(true);
   let questions = attachQuestionMeta(rawQuestions, slots);
 
   // Prefer model-provided skill tags when present on raw objects (best-effort).

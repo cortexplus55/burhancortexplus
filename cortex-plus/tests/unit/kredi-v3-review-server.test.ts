@@ -5,8 +5,6 @@ import { makeFakeDb } from "./helpers/fake-supabase";
 
 vi.mock("server-only", () => ({}));
 
-const { nodeFreeMeter } = await import("@/lib/billing/node-free-meter");
-const { reserveCredits } = await import("@/lib/credits/service");
 const { errorResponse } = await import("@/lib/api/guards");
 const { loadReferralSummary, perEach, referralPitch, referralStatus, referralSteps } = await import(
   "@/lib/credits/referral"
@@ -32,98 +30,7 @@ function prepDb(attempts: Record<string, unknown>[]) {
   });
 }
 
-describe("ders açılmış sayılan kayıt (bulgu 6)", () => {
-  /* Ders hakkı bitmiş öğrenci dersi açar, kapı çıkar; rota önce `creating` satırı yazıp üretim düşünce
-     `failed` yapıyordu. Bu satır "ders açıldı" sayılınca "Başka birini seç" ile o konunun testi derse dahil
-     (bedava) açılıyordu — her konuda tekrar edilebilirdi. */
-  it("düşen ya da yazımı süren ders denemesi o konunun testini derse dahil yapmaz", async () => {
-    for (const status of ["failed", "creating"]) {
-      const { client } = prepDb([{ node_id: "lesson-a", topic_id: "topic-a", status, payload: null }]);
-      const meter = await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" });
-      expect(meter, status).toBe("lesson");
-    }
-  });
-
-  it("içeriği boş kayıt da sayılmaz", async () => {
-    const { client } = prepDb([{ node_id: "lesson-a", topic_id: "topic-a", status: "active", payload: null }]);
-    expect(await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" })).toBe("lesson");
-  });
-
-  it("öğrenciye verilmiş ders (active ya da completed, içerik dolu) testi derse dahil yapar", async () => {
-    for (const status of ["active", "completed"]) {
-      const { client } = prepDb([
-        { node_id: "lesson-a", topic_id: "topic-a", status: "failed", payload: null },
-        { node_id: "lesson-a", topic_id: "topic-a", status, payload: { format: 3 } },
-      ]);
-      const meter = await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" });
-      expect(meter, status).toBe("included");
-    }
-  });
-
-  it("başka konunun verilmiş dersi bu konunun testini dahil yapmaz", async () => {
-    const { client } = prepDb([{ node_id: "lesson-b", topic_id: "topic-b", status: "completed", payload: { format: 3 } }]);
-    expect(await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" })).toBe("lesson");
-  });
-});
-
-describe("hazırlık geneli adımın sayacı (bulgu 7)", () => {
-  /* Boşluklar, odaklı pratik, son kontrol ve son kartlar konusuz: devraldığı 1. konu ya da yöneldiği zayıf
-     konu sayacı belirlemez; hazırlıkta herhangi bir ders verilmişse derse dahil. */
-  it("konusuz adım hazırlıktaki herhangi bir verilmiş derse bakar", async () => {
-    const delivered = prepDb([{ node_id: "lesson-b", topic_id: "topic-b", status: "completed", payload: { format: 3 } }]);
-    expect(await nodeFreeMeter(delivered.client, { userId: USER, prepId: PREP, kind: "flashcards", topicId: null }))
-      .toBe("included");
-    const failedOnly = prepDb([{ node_id: "lesson-b", topic_id: "topic-b", status: "failed", payload: null }]);
-    expect(await nodeFreeMeter(failedOnly.client, { userId: USER, prepId: PREP, kind: "flashcards", topicId: null }))
-      .toBe("lesson");
-  });
-
-  it("rota hazırlık geneli adımı konusuz sorar; seçilen konu ve uyarlamalı odaklı pratik konusuyla", () => {
-    const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain(
-      "PREP_WIDE_TARGET_KINDS.has(kind) && !requestedTopic && !adaptiveFocusTopic(kind, node.session_meta, topicLabel);",
-    );
-    expect(route).toContain("topicId: prepWideStep ? null : (topic?.id ?? null)");
-  });
-});
-
-describe("sayaç fonksiyonu yokken eski yola düşüş (bulgu 24)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("tek satır yapılandırılmış uyarı yazar; öğrenci metni yok", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const calls: string[] = [];
-    const service = {
-      rpc: vi.fn(async (name: string) => {
-        calls.push(name);
-        if (name === "credit_reserve_metered") {
-          return { data: null, error: { code: "PGRST202", message: "Could not find the function public.credit_reserve_metered" } };
-        }
-        if (name === "credit_reserve") return { data: "res-1", error: null };
-        if (name === "credit_claim_operation") return { data: { state: "claimed", amount: 30 }, error: null };
-        return { data: null, error: null };
-      }),
-    };
-    const result = await reserveCredits(service as never, USER, "STUDY_PLAN_GENERATE", "key-1");
-    expect(result).toEqual({ ok: true, reservationId: "res-1", cost: 30 });
-    // Ders sayacındaki işte önce ücretsiz ders kapısı hesabın planına bakar (11 Kasım 2026 akşamı); bu sahte
-    // istemcide plan okunamaz, kapı kararı SQL'e bırakır ("open") ve ayırma bugünkü sırayla sürer.
-    expect(calls.filter((name) => name !== "is_admin")).toEqual(["credit_reserve_metered", "credit_reserve", "credit_claim_operation"]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith("credit_reserve_metered_missing", { actionCode: "STUDY_PLAN_GENERATE", meter: "lesson" });
-  });
-
-  it("fonksiyon varken uyarı yok", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const service = {
-      rpc: vi.fn(async (name: string) =>
-        name === "credit_claim_operation" ? { data: { state: "claimed", amount: 3 }, error: null } : { data: "res-2", error: null },
-      ),
-    };
-    await reserveCredits(service as never, USER, "AI_CHAT_STANDARD", "key-2");
-    expect(warn).not.toHaveBeenCalled();
-  });
-});
+// Bulgu 6, 7 ve 24 (ücretsiz sayaçlar ve credit_reserve_metered düşüşü) Merkezi Kredi ile kalktı (3 Aralık 2026).
 
 describe("sesli ders reddi (bulgu 10/12)", () => {
   /* Ücretsiz hesapta VOICE_TURN Plus'ta: SQL `plus_required` döner. Rota düz `insufficient_credits`
@@ -131,7 +38,7 @@ describe("sesli ders reddi (bulgu 10/12)", () => {
   it("ret kodu refusalCode'dan", () => {
     const voice = read("src/app/api/learning/exam-prep/voice/route.ts");
     expect(voice).toContain(
-      'return errorResponse(reservation.reason === "insufficient_credits" ? 402 : 409, refusalCode(reservation));',
+      'return creditRefusalResponse(reservation);',
     );
     expect(voice).not.toContain("409, reservation.reason)");
   });
@@ -207,8 +114,8 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
     const summary = await loadReferralSummary(client as never, USER);
     expect(summary.giftsGranted).toBe(2);
     expect(referralStatus(summary)).toBe(
-      "2 arkadaşın için 3'er ders hediye eklendi. Davetinle katılan 1 arkadaşın için hediye bekliyor: arkadaşın " +
-        "hesabını doğrulayıp ilk çalışmasını yapınca ikinize de 3 ders eklenir.",
+      "2 arkadaşın için 5'er ders hediye eklendi. Davetinle katılan 1 arkadaşın için hediye bekliyor: arkadaşın " +
+        "hesabını doğrulayıp ilk çalışmasını yapınca ikinize de 5 ders eklenir.",
     );
     expect(client.auth.getUser).not.toHaveBeenCalled();
   });
@@ -221,17 +128,17 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
       }) as never,
       USER,
     );
-    expect(referralStatus(full)).toBe("3 arkadaşın için 3'er ders hediye eklendi.");
+    expect(referralStatus(full)).toBe("3 arkadaşın için 5'er ders hediye eklendi.");
     const one = await loadReferralSummary(
       referralClient({ summary: summaryRow({ used_count: 1 }), ledger: [{ user_id: USER, idempotency_key: "referral-gift-inviter:a" }] }) as never,
       USER,
     );
-    expect(referralStatus(one)).toBe("1 arkadaşın için 3 ders hediye eklendi.");
+    expect(referralStatus(one)).toBe("1 arkadaşın için 5 ders hediye eklendi.");
   });
 
   it("davetle gelen: hediye yazıldıysa eklendi, yazılmadıysa doğrula ve ilk çalışmanı yap", async () => {
     const waiting = await loadReferralSummary(referralClient({ summary: summaryRow({ is_invitee: true }) }) as never, USER);
-    expect(referralStatus(waiting)).toBe("Bir davetle katıldın: hesabını doğrulayıp ilk çalışmanı yapınca 3 ders hediye eklenir.");
+    expect(referralStatus(waiting)).toBe("Bir davetle katıldın: hesabını doğrulayıp ilk çalışmanı yapınca 5 ders hediye eklenir.");
     const granted = await loadReferralSummary(
       referralClient({
         summary: summaryRow({ is_invitee: true }),
@@ -240,7 +147,7 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
       USER,
     );
     expect(granted.giftReceived).toBe(true);
-    expect(referralStatus(granted)).toBe("Davetle katıldığın için 3 ders hediyen eklendi.");
+    expect(referralStatus(granted)).toBe("Davetle katıldığın için 5 ders hediyen eklendi.");
   });
 
   it("kimlik verilmezse oturumdan alır", async () => {
@@ -286,18 +193,10 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
 describe("ücretsiz sınır cümleleri Plus'ı sınırsız göstermez (bulgu 29)", () => {
   /* Plus'ın da aylık hakkı var (7.200 kredi: ~240 ders, 2.400 mesaj). generation-failure.ts zaten
      "Plus'a geçip beklemeden devam edebilirsin" diyordu; iki yüzey ayrışıyordu. */
-  it("402 kodlarının metni", async () => {
-    for (const code of ["free_chat_limit", "free_photo_limit"]) {
-      const body = (await (errorResponse(402, code) as Response).json()) as { error: string; code: string };
-      expect(body.code).toBe(code);
-      expect(body.error, code).toContain("Plus'a geçip beklemeden devam edebilirsin.");
-      expect(body.error.toLocaleLowerCase("tr"), code).not.toMatch(/sınır yok|sınırsız|kredi/);
-    }
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): ücretsiz hesap = tek ders. Ders kodu "hak doldu, bekle" demez.
-    const lesson = (await (errorResponse(402, "free_lesson_limit") as Response).json()) as { error: string; code: string };
-    expect(lesson.code).toBe("free_lesson_limit");
-    expect(lesson.error).toContain("Ücretsiz hesapta ilk dersin açık; devamı Plus'ta.");
-    expect(lesson.error.toLocaleLowerCase("tr")).not.toMatch(/sınır yok|sınırsız|kredi|hafta|pazartesi|beklemeden|yenilenir/);
+  it("402 metni (Merkezi Kredi: tek kod INSUFFICIENT_CREDITS; ücretsiz sayaç kodları yok)", async () => {
+    const body = (await (errorResponse(402, "INSUFFICIENT_CREDITS") as Response).json()) as { error: string; code: string };
+    expect(body.code).toBe("INSUFFICIENT_CREDITS");
+    expect(body.error.toLocaleLowerCase("tr")).not.toMatch(/sınır yok|sınırsız|pazartesi/);
   });
 
   it("soru çözücünün ret metinleri de aynı", () => {

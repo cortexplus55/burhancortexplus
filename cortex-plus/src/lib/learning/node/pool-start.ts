@@ -1,4 +1,7 @@
-/** Havuzdan açılış: model çağrısı yok, kredi ve haftalık ders sayacı düşmez (2 Kasım 2026). */
+/**
+ * Havuzdan açılış: model çağrısı yok (2 Kasım 2026). Merkezi Kredi (3 Aralık 2026): türüne göre ücretli (ders 5, kartlar
+ * 3, test 4, Soru-Cevap 4, sözlü 4; `poolActionForKind`), kayıt açılmadan önce ayrılır (`chargeNodeOpen`).
+ */
 import "server-only";
 import { after, NextResponse } from "next/server";
 import { recordLessonTiming } from "@/lib/admin/beta-metrics";
@@ -7,7 +10,8 @@ import { sharedUnitEnsurer } from "@/lib/content-pool/ensure";
 import { supplementScreens, unitSupplement } from "@/lib/content-pool/supplement";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { attemptStartResponse, upsertGenerationJob } from "@/lib/learning/attempt-lifecycle-persist";
-import { awaitLoggedWrite, countTotal, onNodeFailure, readWalletBalance } from "@/lib/learning/node/shared";
+import { awaitLoggedWrite, countTotal, onNodeFailure, poolActionForKind, readWalletBalance } from "@/lib/learning/node/shared";
+import { chargeNodeOpen } from "@/lib/learning/node/open-charge";
 import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import { saveTopicLesson } from "@/lib/learning/node/lesson-store";
 import type { NodeContext } from "./context";
@@ -56,6 +60,8 @@ async function insertPoolAttempt(
   const { userId, service, requestStarted, prepId, nodeId, lessonFormat, prep, node, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
   const { topic, topicLabel, title, clientRequestId } = state;
   const requestId = clientRequestId ?? crypto.randomUUID();
+  const charge = await chargeNodeOpen(service, { userId, nodeId, requestId, actionCode: poolActionForKind(kind), site: "pool" });
+  if (!charge.ok) return charge.response;
   const { data: row, error } = await service
     .from("exam_prep_node_attempts")
     .insert({
@@ -79,7 +85,11 @@ async function insertPoolAttempt(
       "id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at",
     )
     .single();
-  if (error || !row) return null;
+  if (error || !row) {
+    await charge.settle(false);
+    return null;
+  }
+  await charge.settle(true);
   // Paket 1b: üç bağımsız yazım paralel (sırayla ~3 gidiş-dönüş ekliyordu).
   await Promise.all([
     upsertGenerationJob(service, { userId, prepId, nodeId, attemptId: row.id as string, clientRequestId: requestId, generationId: row.generation_id as string, status: "ready" }),
@@ -106,8 +116,8 @@ async function insertPoolAttempt(
 
 /**
  * Belgesiz sözlü sınav havuzdan anında (3 Kasım 2026, t260u; ölçüm: öğretmen motoru tüm soruları yazıp
- * doğrularken ilk soru ~30 sn). Sorular doğrulanmış havuz bölümlerinden; model çağrısı yok, kredi düşmez.
- * Plus kapısı çağıranda (meter) kalır. Yeterli soru yoksa null: bugünkü üretim yolu.
+ * doğrularken ilk soru ~30 sn). Sorular doğrulanmış havuz bölümlerinden; model çağrısı yok. Merkezi Kredi: sözlü
+ * tarifesi (4). Yeterli soru yoksa null: bugünkü üretim yolu.
  */
 export async function servePoolOral(
   context: NodeContext,

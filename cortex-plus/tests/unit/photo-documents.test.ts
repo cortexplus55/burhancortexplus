@@ -204,9 +204,9 @@ describe("kademeli okuma", () => {
 
 describe("fotoğraf sayfası kotası", () => {
   it("kademelere göre aylık haklar", () => {
-    // 31 Ekim 2026 (Paket J1 #3): ücretsizde ilk hazırlığın 25 sayfası fotoğraf da olabilir.
-    expect(PHOTO_PAGE_LIMITS).toEqual({ free: 25, plus: 300, sigma: 1000 });
-    expect(photoPageLimit("free")).toBe(25);
+    // Merkezi Kredi (3 Aralık 2026): paket farkı yok; aylık sınır yalnız kötüye kullanım tavanı (belge kademesini öder).
+    expect(PHOTO_PAGE_LIMITS).toEqual({ free: 1000, plus: 1000, sigma: 1000 });
+    expect(photoPageLimit("free")).toBe(1000);
   });
 
   const subscription = (row: unknown) =>
@@ -335,7 +335,7 @@ describe("işleme ucu", () => {
       source.indexOf("if (!result.ok) {"),
       source.indexOf("return NextResponse.json({\n    documentId"),
     );
-    expect(block).toContain("refundCredits(");
+    expect(block).toContain("refundDocumentCredits(");
     expect(block).toContain('result.error === "photo_quota_exhausted"');
     expect(block).toContain("code: PHOTO_QUOTA_CODE");
   });

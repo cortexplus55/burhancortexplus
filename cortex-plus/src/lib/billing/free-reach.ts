@@ -25,9 +25,15 @@ export const NODE_KIND_ACTION: Record<string, ActionCode> = {
   podcast: "PODCAST_GENERATE",
   oral: "ORAL_EXAM_GENERATE",
   flashcards: "FLASHCARD_GENERATE",
-  spaced: "FLASHCARD_GENERATE",
+  // Merkezi Kredi (3 Aralık 2026): sunucunun eşlemesiyle aynı (`node/shared.ts` actionForKind).
+  spaced: "SPACED_REVIEW_GENERATE",
   true_false: "TRUE_FALSE_GENERATE",
   written_exam: "PRACTICE_EXAM_GENERATE",
+  qa: "PRACTICE_SET_GENERATE",
+  gaps: "PRACTICE_SET_GENERATE",
+  focused: "PRACTICE_SET_GENERATE",
+  final_check: "PRACTICE_SET_GENERATE",
+  readiness: "PRACTICE_SET_GENERATE",
 };
 
 export function actionForNodeKind(kind: string): ActionCode {

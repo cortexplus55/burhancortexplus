@@ -231,7 +231,7 @@ describe("altı başlığın sözü bugün üründe doğru", () => {
       "Kırmızı Kalemli Hoca (Kâğıda Çöz, Fotoğrafla)",
       "Yanlışın İkizi & İki Şık İpucu",
       "Hocanın İkiz Sınavı (20 Soru) & Sessiz Sözlü",
-      "Sınıfla Paylaş (+50 Kredi) & Velime Ödeme Linki",
+      `Sınıfla Paylaş (+${CLONE_REWARD_CREDITS} Kredi) & Velime Ödeme Linki`, // Merkezi Kredi: REWARD_CREDITS.classClone
     ]);
     const plus = Object.fromEntries(FARK_ITEMS.map((item) => [item.id, item.plus]));
     expect(plus).toEqual({
@@ -266,7 +266,7 @@ describe("altı başlığın sözü bugün üründe doğru", () => {
       `Belgelerinde en az ${PAST_MIN_QUESTIONS} çıkmış soru varsa hocanın tarzında ${TWIN_EXAM_QUESTION_COUNT} soruluk ikiz sınav çözersin.`,
     );
     expect(byId["ikiz-sinav"]!.title).toContain(`(${TWIN_EXAM_QUESTION_COUNT} Soru)`);
-    expect(CLONE_REWARD_CREDITS).toBe(50);
+    expect(CLONE_REWARD_CREDITS).toBe(10); // Merkezi Kredi (3 Aralık 2026): REWARD_CREDITS.classClone
     expect(CLONE_REWARD_MONTHLY_CAP).toBe(5);
     expect(byId["sinifla-paylas"]!.title).toContain(`+${CLONE_REWARD_CREDITS} Kredi`);
     expect(byId["sinifla-paylas"]!.body[0]).toContain(`o ünitenin konu testini bitirince sen +${CLONE_REWARD_CREDITS} kredi kazanırsın`);

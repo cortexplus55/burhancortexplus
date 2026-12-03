@@ -96,15 +96,23 @@ describe("<Gate> üç durum", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it("sınırlı: günlük sayaç '2 kaldı', ekran okuyucuya '2 hak kaldı'", () => {
+  // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): günlük ücretsiz sayaç yok; kredisi yeten hesapta sayaç ve kilit çizilmez.
+  it("kredisi yeten ücretsiz hesap: sayaç ve kilit yok, tıklama aynen", () => {
+    const onClick = vi.fn();
     withShell(
       <Gate action="teacher.message" asChild>
-        <button type="button">Gönder</button>
+        <button type="button" onClick={onClick}>
+          Gönder
+        </button>
       </Gate>,
-      account(),
+      account({ balance: 2 }),
     );
-    expect(screen.getByText("2 kaldı")).toBeTruthy();
-    expect(screen.getByText("2 hak kaldı").className).toContain("sr-only");
+    const button = screen.getByRole("button", { name: "Gönder" });
+    expect(button.getAttribute("data-gate")).toBe("limited");
+    expect(screen.queryByText(/kaldı/)).toBeNull();
+    expect(button.getAttribute("aria-haspopup")).toBeNull();
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it("sınırlı, 1 kaldı: uyarı tonu", () => {
@@ -112,32 +120,20 @@ describe("<Gate> üç durum", () => {
     expect(gateCounter({ state: "limited", reason: "quota_ok", period: "month", remaining: 5000, limit: 7200 })).toBeNull();
   });
 
-  it("kilitli: kilit + PLUS, soluk değil, basınca (fare ve Enter) pencere; tıklama işlemi çalışmaz; odak geri döner", async () => {
-    const onClick = vi.fn();
+  // Merkezi Kredi (3 Aralık 2026): paket kilidi (PLUS) yok; kredisi yetmeyen işte kilit işareti, pencereyi sunucunun
+  // INSUFFICIENT_CREDITS ret yanıtı açar.
+  it("kredisi yetmeyen hesap: kilit işareti, PLUS yazısı ve 'Plus gerekli' yok", () => {
     withShell(
       <Gate action="podcast.create" asChild>
-        <button type="button" onClick={onClick}>
-          Podcast
-        </button>
+        <button type="button">Podcast</button>
       </Gate>,
       account(),
     );
     const button = screen.getByRole("button", { name: /Podcast/ });
-    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-    expect(button.textContent).toContain("PLUS");
-    expect(screen.getByText("Plus gerekli").className).toContain("sr-only");
-    fireEvent.click(button);
-    expect(onClick).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole("dialog", { name: "Podcast Plus ile açılır" });
-    expect(dialog.textContent).toContain("Notlarından iki sesli, 5 dakikalık bir diyalog.");
-    expect(dialog.textContent).toContain("Ada & Kerem · 5 dk");
-    expect(screen.getByRole("link", { name: "Plus'a geç · ₺599 / ay" }).getAttribute("href")).toBe("/pay?plan=plus&from=podcast.create");
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.keyDown(button, { key: "Enter" });
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(button.getAttribute("data-gate")).toBe("locked");
+    expect(button.textContent).not.toContain("PLUS");
+    expect(screen.queryByText("Plus gerekli")).toBeNull();
+    expect(lockLabel({ state: "locked", reason: "insufficient_credits", remaining: 0 })).toBeNull();
   });
 
   it("Sigma ve Kurucu'ya pencere yok", () => {
@@ -242,9 +238,10 @@ describe("from beyaz listesi ve tarih biçimleri", () => {
 });
 
 describe("öğretmen çubuğu ve Kullanım satırı", () => {
-  it("ücretsizde '{N} mesaj kaldı'; Plus'ta çizilmez", () => {
-    const { unmount } = withShell(<MessageQuota variant="inline" />, account());
-    expect(screen.getByText("2 mesaj kaldı")).toBeTruthy();
+  // Merkezi Kredi (3 Aralık 2026): günlük mesaj sayacı yok; gösterge hiçbir planda çizilmez (kredi sayısı gösterilmez).
+  it("günlük mesaj sayacı kalktı: gösterge ücretsizde de Plus'ta da çizilmez", () => {
+    const { unmount } = withShell(<MessageQuota variant="inline" />, account({ balance: 2 }));
+    expect(screen.queryByText(/mesaj kaldı/)).toBeNull();
     unmount();
     withShell(<MessageQuota variant="inline" />, plus(50));
     expect(screen.queryByText(/mesaj kaldı/)).toBeNull();

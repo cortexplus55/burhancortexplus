@@ -53,25 +53,8 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => h.service,
   createClient: async () => h.service,
 }));
-// İlk doz bedava kapısı (31 Ekim 2026, Paket J1 #3) kendi testinde (paket-j1-kayit-ucretsiz.test.ts): bu sözleşme
-// rotanın mekaniğini sınar, ücretsiz konu kilidini değil.
-vi.mock("@/lib/billing/free-topic-gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/billing/free-topic-gate")>()),
-  freeTopicGate: async () => null,
-}));
-// İlk dersin temel döngüsü (11 Kasım 2026) de kendi testinde (ilk-ders-dongusu.test.ts; rota akışı gerçek kuralla
-// orada koşar). Burada kural kapalı: bu sözleşme haftalık ders sayacıyla ayrılan olağan yolun mekaniğini sabitler.
-vi.mock("@/lib/billing/first-lesson-cycle", () => ({
-  firstLessonCycleFree: async () => false,
-}));
-// Ücretsiz ders kapısı (11 Kasım 2026 akşamı: ücretsiz hesap = tek ders, haftalık hak kalktı) da kendi testinde
-// (ucretsiz-tek-ders.test.ts). Burada kapı açık: sözleşme, ders sayacıyla işaretli üretim yolunun mekaniğini sabitler
-// (canlıda bu yola ücretsiz hesap yalnız cüzdan bakiyesiyle girer; abone için sayaç zaten yok sayılır).
-vi.mock("@/lib/billing/free-lesson-gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/billing/free-lesson-gate")>()),
-  freeLessonGate: async () => "open",
-  freeLessonRefused: async () => false,
-}));
+// Merkezi Kredi (3 Aralık 2026): ücretsiz konu kilidi, ilk ders döngüsü ve ücretsiz ders kapısı kalktı; sözleşme rotanın
+// mekaniğini sınar, ücret yalnız kredi ayırmasıyla.
 vi.mock("@/lib/admin/feature-flags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/feature-flags")>()),
   isFeatureEnabled: async () => h.flag,
@@ -707,7 +690,7 @@ describe("yol etkinliği rotası: start × tür", () => {
     ).toMatchSnapshot();
   });
 
-  it("podcast: Plus'ta yazılır, kontrol yayımdan sonra; ücretsizde 402", async () => {
+  it("podcast: her pakette kredisiyle yazılır (ücretsiz dahil), kontrol yayımdan sonra", async () => {
     h.engines.runTeacherPodcast = async () => ({
       ok: true,
       episode: { title: "Hücre Bölünmesi", chapters: [{ title: "Mitoz", lines: [{ speaker: "Ada", text: "Mitoz eş hücre verir." }] }] },

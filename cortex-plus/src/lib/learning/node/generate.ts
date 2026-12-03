@@ -7,7 +7,6 @@ import { CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
 import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { focusedQuestionAllowed, foldedStems, questionsStayOnTopics, rewordPracticeQuestion } from "@/lib/learning/focused-practice";
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
-import type { FreeMeter } from "@/lib/billing/free-meters";
 import { sessionSignalsPrompt, type Familiarity, type Mood } from "@/lib/learning/session-signals";
 import { QA_TEACHER_PROMPT } from "@/lib/learning/tutor-style";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
@@ -73,8 +72,6 @@ export type NodePayloadInput = {
   idempotencyKey?: string;
   /** false: önceden yazılan ders; kredi öğrenci açınca düşer. */
   charge?: boolean;
-  /** Ücretsiz hesabın sayacı (24 Ekim 2026); abonede null. */
-  freeMeter?: FreeMeter | null;
   /** Isınma yazımı (19 Ekim 2026): öğrenci kartlarda bekliyor sayılır, hızlı işlem. */
   warm?: boolean;
   /** Yeni hazırlığın ilk dersinin önceden yazımı: Plus'ta hızlı işlem (30 Ekim 2026). */
@@ -199,7 +196,6 @@ export async function generateNodePayload(input: NodePayloadInput) {
       requireSourceSupport: input.requireSourceSupport,
       sourcePages: input.sessionMeta?.sourcePages,
       idempotencyKey: input.idempotencyKey,
-      freeMeter: input.freeMeter,
       count: Math.max(4, quizCount),
       topicLabel: input.topicLabel,
       prepTitle: input.prepTitle,
@@ -210,7 +206,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
         ? `${QA_TEACHER_PROMPT} ${ctx} ${quizCount} alıştırma sorusu. Tek kavramdan başla; her explanation ilk cümlede doğru cevabı söylesin. ${SINGLE_CHOICE_PROMPT_LINE}`
         : `${ctx} ${quizCount} çoktan seçmeli alıştırma sorusu. Şıklar A/B/C/D gibi net olsun. ${SINGLE_CHOICE_PROMPT_LINE}`,
     });
-    if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error);
+    if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, [], outcome.credit ?? {});
     return { type: "quiz", questions: outcome.questions, teachingStandard: activity };
   }
 
@@ -310,12 +306,13 @@ export async function generateNodePayload(input: NodePayloadInput) {
       topics: fill.topics,
       perTopic: fill.perTopic,
       idempotencyKey: input.idempotencyKey ?? `final:${input.prepId}:${Date.now()}`,
-      freeMeter: input.freeMeter,
       actionCode: actionForKind(input.kind),
       charge: input.charge,
       documentBacked: !input.lessonTopicOnly,
       previousStems: [...(fill.previousStems ?? []), ...fill.seed.map((question) => question.text)].filter(Boolean),
     });
+    // Yetersiz kredi (merkezi kredi): set kurulmaz, öğrenci 402 ile "Yetersiz Kredi" penceresini görür.
+    if (!filled.ok && filled.status === 402) throw new NodeGenerationError(402, filled.error, [], filled.credit ?? {});
     const produced = filled.ok ? filled.questions : [];
     const questions = [...fill.seed, ...produced];
     if (questions.length) {
@@ -345,7 +342,6 @@ export async function generateNodePayload(input: NodePayloadInput) {
     requireSourceSupport: input.requireSourceSupport,
     sourcePages: input.sessionMeta?.sourcePages,
     idempotencyKey: input.idempotencyKey,
-    freeMeter: input.freeMeter,
     count: input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount),
     topicLabel: input.topicLabel,
     prepTitle: input.prepTitle,
@@ -364,7 +360,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
     }`,
     urgent: input.charge !== false,
   });
-  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error);
+  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, [], outcome.credit ?? {});
   const promised = input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount);
   let questions = outcome.questions;
   if ((input.kind === "gaps" || input.kind === "focused") && input.practiceTopics?.length) {

@@ -1,9 +1,4 @@
 import { NextResponse } from "next/server";
-import {
-  FREE_PREP_LIMIT_CODE,
-  FREE_PREP_LIMIT_MESSAGE,
-  freePrepLimitReached,
-} from "@/lib/billing/free-prep-limit";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { awardStars } from "@/lib/stars/award";
@@ -99,14 +94,7 @@ export async function POST(request: Request) {
     .maybeSingle();
   if (existing) return NextResponse.json({ id: existing.id, alreadyJoined: true });
 
-  // Ücretsiz hesap bir hazırlık kurabilir (3 Ekim 2026; kıyas ürününde ücretsiz
-  // hesap yeni hazırlık kuramıyor).
-  if (await freePrepLimitReached(service, userId)) {
-    return NextResponse.json(
-      { error: FREE_PREP_LIMIT_MESSAGE, code: FREE_PREP_LIMIT_CODE },
-      { status: 402 },
-    );
-  }
+  // Merkezi Kredi (3 Aralık 2026): hazırlık sayısı sınırı yok; okul kopyası kredisiz.
 
   const { data: copy, error: copyError } = await service
     .from("exam_preps")

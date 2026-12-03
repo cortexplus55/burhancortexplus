@@ -2,7 +2,6 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hashIp } from "@/lib/abuse/record";
 import { shareInFlight } from "@/lib/ai/inflight-share";
-import { freePrepLimitReached } from "@/lib/billing/free-prep-limit";
 import { ensurePathSkeletonNodes, ensurePrepNodes } from "@/lib/learning/exam-prep-insert";
 import { readLessonV3 } from "@/lib/learning/lesson-v3";
 import { copyInvitedPrep, findJoinedCopy } from "@/lib/learning/prep-invite-store";
@@ -25,7 +24,7 @@ import { loadSharedPrep, type SharedPrep } from "@/lib/learning/prep-share-code"
 
 export type CloneResult =
   | { ok: true; id: string; status: "created" | "existing" | "owner"; lessonCopied: boolean }
-  | { ok: false; reason: "invalid" | "not_found" | "unavailable" | "free_prep_limit" | "save_failed" };
+  | { ok: false; reason: "invalid" | "not_found" | "unavailable" | "save_failed" };
 
 const CLONE_LOCK = { ttlMs: 30_000, waitMs: 10_000 } as const;
 
@@ -61,8 +60,7 @@ async function createClone(
   // Kilit alınırken başka sekme kopyayı bitirmiş olabilir.
   const raced = await findJoinedCopy(service, { sourceId: source.id, userId });
   if (raced) return { ok: true, id: raced, status: "existing", lessonCopied: false };
-  // Ücretsiz hesapta tek hazırlık kuralı burada da geçerli (sınıf daveti ve okul kopyası gibi).
-  if (await freePrepLimitReached(service, userId)) return { ok: false, reason: "free_prep_limit" };
+  // Merkezi Kredi (3 Aralık 2026): hazırlık sayısı sınırı yok; klon kredisiz (model çağrısı yok).
 
   const copy = await copyInvitedPrep(service, {
     source: {

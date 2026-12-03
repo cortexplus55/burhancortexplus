@@ -2,10 +2,10 @@
 import "server-only";
 import { NextResponse, after } from "next/server";
 import { recordLessonTiming, recordOpenTiming, servedOpenPath } from "@/lib/admin/beta-metrics";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { commitCredits, refundCredits, reserveCredits } from "@/lib/credits/service";
 import { PREFETCH_KINDS, peekPrefetchedLesson, takePrefetchedLesson, waitForPrefetchReady } from "@/lib/learning/lesson-prefetch";
 import { podcastCheckOf, podcastPayloadEpisode } from "@/lib/learning/podcast-check";
-import { errorResponse } from "@/lib/api/guards";
+import { creditRefusalResponse, errorResponse } from "@/lib/api/guards";
 import { freezeShownCards } from "@/lib/learning/teaching-standards";
 import { writePodcastCache } from "@/lib/learning/podcast-episode";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
@@ -20,9 +20,9 @@ import type { StartLocals } from "./start-types";
 /** Aynı seçimle yazılan önceden yazım sürüyorsa bekleme sınırı (konu testi; 24 Ekim 2026). */
 export const PREFETCH_MATCHED_WAIT_MS = 100_000;
 
-export async function servePrefetched(context: NodeContext, state: Pick<StartLocals, "topic" | "topicLabel" | "title" | "refreshTopicQuiz" | "clientRequestId" | "voiceSession" | "freeMeter" | "variant" | "peekBuildingMs">) {
+export async function servePrefetched(context: NodeContext, state: Pick<StartLocals, "topic" | "topicLabel" | "title" | "refreshTopicQuiz" | "clientRequestId" | "voiceSession" | "variant" | "peekBuildingMs">) {
   const { userId, service, requestStarted, prepId, nodeId, lessonFormat, prefetch, teachingV2, prep, node, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
-  const { topic, topicLabel, title, refreshTopicQuiz, clientRequestId, voiceSession, freeMeter, variant, peekBuildingMs } = state;
+  const { topic, topicLabel, title, refreshTopicQuiz, clientRequestId, voiceSession, variant, peekBuildingMs } = state;
   let prefetchWaitMs = 0;
   if (PREFETCH_KINDS.has(kind) && kind !== "lesson" && teachingV2 && !voiceSession && !prefetch) {
     // Akışsız içerik kayda bütün düşer: yazımı sürüyorsa biraz bekle, ikinci kez yazma. Aynı seçimle yazılan
@@ -44,12 +44,10 @@ export async function servePrefetched(context: NodeContext, state: Pick<StartLoc
       userId,
       actionForKind(kind),
       `${creditIdempotencyKeyForStart({ userId, nodeId, clientRequestId: requestId })}_prefetched`,
-      1,
-      { freeMeter },
     );
     if (!reservation.ok) {
       return reservation.reason === "insufficient_credits"
-        ? errorResponse(402, refusalCode(reservation))
+        ? creditRefusalResponse(reservation)
         : errorResponse(409, "generation_in_progress");
     }
     const taken = await takePrefetchedLesson(service, { userId, nodeId });

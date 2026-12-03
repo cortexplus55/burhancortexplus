@@ -6,9 +6,9 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 import { formatDayLong } from "@/lib/format";
 import { CramSheetView, type CramShare } from "@/components/parity/cram-sheet-view";
-import { PlusOnlyPage } from "@/components/parity/plus-only-gate";
-import { plusOnlyLocked } from "@/lib/billing/node-free-meter";
-import { CRAM_SHEET_NAME, cramShareText, examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
+import { CramSheetUnlock } from "@/components/parity/cram-sheet-unlock";
+import { cramSheetUnlocked } from "@/lib/learning/cram-sheet-unlock";
+import { cramShareText } from "@/lib/learning/cram-sheet";
 import { createPrepInviteToken, prepInviteUrl } from "@/lib/learning/prep-invite";
 import { isAbsoluteHttpUrl } from "@/lib/learning/prep-share";
 import { whatsappShareHref } from "@/lib/learning/duel-share";
@@ -26,9 +26,9 @@ export const dynamic = "force-dynamic";
  * Model çağrısı yok, kredi düşmez. Yazdır düğmesi tarayıcının penceresini açar ("PDF olarak kaydet" oradan).
  * Bekleme kutusu (Suspense, loading.tsx) yok: bu projede sayfayı boşaltıyor.
  *
- * 11 Kasım 2026 (ürün sahibinin kararı): kâğıt Plus'a özel. Kredi işi olmadığı için kapı burada, sayfada:
- * ücretsiz hesapta kâğıt hiç yüklenmez, yerine yükseltme ekranı açılır (`plusOnlyLocked`: abone, Plus denemesi ve
- * önizlemesi kapalı kurucu açık).
+ * Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): Plus kilidi kalktı. Hazırlık başına ilk açılışta 3 Kredi
+ * (`CRAM_SHEET_GENERATE`, `cram-sheet-unlock.ts`), sonra 0 Kredi; kâğıt büyümeye devam eder. Açılmamış hazırlıkta
+ * kâğıt yüklenmez, yerine "Aç (3 Kredi)" kartı çizilir (ödeme `/api/learning/exam-prep/cram-sheet`).
  */
 export default async function CramSheetPage({ params }: { params: Promise<{ prepId: string }> }) {
   const { prepId } = await params;
@@ -44,10 +44,11 @@ export default async function CramSheetPage({ params }: { params: Promise<{ prep
   if (!prep) notFound();
 
   const service = createServiceClient();
-  if (await plusOnlyLocked(service, user.id)) {
+  const prepTitleEarly = (prep.title as string | null) ?? (prep.exam_type as string | null) ?? "Sınav hazırlığı";
+  if (!(await cramSheetUnlocked(service, user.id, prepId))) {
     return (
       <ParitySorShell {...shell} chrome="focus" backHref={examPrepHomeHref(prepId)}>
-        <PlusOnlyPage featureName={CRAM_SHEET_NAME} returnPath={examPrepCramSheetHref(prepId)} exitHref={examPrepHomeHref(prepId)} />
+        <CramSheetUnlock prepId={prepId} prepTitle={prepTitleEarly} homeHref={examPrepHomeHref(prepId)} />
       </ParitySorShell>
     );
   }
@@ -57,7 +58,7 @@ export default async function CramSheetPage({ params }: { params: Promise<{ prep
     userId: user.id,
     targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
   });
-  const prepTitle = (prep.title as string | null) ?? (prep.exam_type as string | null) ?? "Sınav hazırlığı";
+  const prepTitle = prepTitleEarly;
   const examDay = formatDayLong((prep.exam_date as string | null) ?? null);
   const share = await cramShare(service, { prepId, userId: user.id, prepTitle });
 
