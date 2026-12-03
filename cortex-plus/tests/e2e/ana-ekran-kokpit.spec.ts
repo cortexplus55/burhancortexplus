@@ -150,9 +150,10 @@ test("ücretsiz hesap: ⚡ kredi göstergesi seri sayacının sağında, pencere
   await expect(usage).toHaveCount(0);
   await expect(buy).toBeFocused();
   await page.getByRole("button", { name: "Çalışma Stüdyosu" }).click();
-  // Faz 3B: Plus'a özel beş araç hak kapısıyla (kilit + PLUS); ders sayacına düşen üçü bugünkü "Plus" rozetiyle.
-  expect(await page.locator("#cx-home-tray .cx-tray-plus").count()).toBe(3);
-  expect(await page.locator("#cx-home-tray .cx-tray-item[data-gate='locked']").count()).toBe(5);
+  // Merkezi Kredi (3 Aralık 2026): paket kilidi ve "Plus" rozeti yok; 25 Kredi Hediye tepsideki her işe yetiyor.
+  expect(await page.locator("#cx-home-tray .cx-tray-plus").count()).toBe(0);
+  expect(await page.locator("#cx-home-tray .cx-tray-item[data-gate='locked']").count()).toBe(0);
+  await expect(page.locator("#cx-home-tray")).not.toContainText("PLUS");
 
   // Telefonda logo, seri ve kredi göstergesi tek satıra sığar; üst üste binmez (Faz 2: Kütüphane ve profil alt çubukta).
   for (const width of [375, 360]) {

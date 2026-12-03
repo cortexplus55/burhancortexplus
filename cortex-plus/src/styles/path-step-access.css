@@ -28,6 +28,74 @@
   opacity: 0.6;
 }
 
+/*
+ * Hazırlık sayfasının sıradaki kartı (4 Aralık 2026). Kartın düzen kuralları ana düğmeyi doğrudan çocuk olarak arıyordu
+ * (`.cp-path-next-actions > .cp-exam-continue--primary`); "Aç / Atla" bu kabın içine girince "Aç" marka biçimini ve
+ * ana düğmenin yerini kaybetti, sabit taban genişlikleri (10rem + 7rem) yüzünden "Atla" alt satıra kırıldı ve kart
+ * telefonda 215 px'e uzadı. Kap şimdi ana düğmenin yerini alır (ilk satır); "Aç" marka düğmesidir (masaüstünde 52 px,
+ * telefonda 44 px), "Atla" yanında aynı satırda kalır. Genişlik içeriğe göre: kırılma yalnız gerçekten sığmayınca.
+ */
+.cp-prep-layout .cp-path-next .cp-path-next-actions > .cp-step-actions {
+  grid-column: 1 / -1;
+  order: -1;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--cx-space-8, 8px);
+  width: 100%;
+  min-width: 0;
+}
+.cp-prep-layout .cp-path-next .cp-step-actions > .cp-exam-continue--primary {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 var(--cx-space-24, 24px);
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-gradient-brand);
+  box-shadow: none;
+  color: var(--cx-text-on-brand);
+  font: var(--cx-t-button-l);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: scale var(--cx-dur-scale) var(--cx-ease-out);
+}
+.cp-prep-layout .cp-path-next .cp-step-actions > .cp-exam-continue--primary:hover,
+.cp-prep-layout .cp-path-next .cp-step-actions > .cp-exam-continue--primary:focus-visible {
+  scale: var(--cx-scale-hover);
+}
+.cp-prep-layout .cp-path-next .cp-step-actions > .cp-step-skip {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 52px;
+  white-space: nowrap;
+}
+@media (min-width: 768px) {
+  .cp-prep-layout .cp-path-next .cp-path-next-actions:not(.cp-path-next-actions--stack) > .cp-step-actions {
+    flex: 1 1 auto;
+    order: 0;
+    width: auto;
+  }
+}
+@media (max-width: 767px) {
+  .cp-prep-layout .cp-path-next .cp-path-next-actions > .cp-step-actions {
+    flex: 1 1 auto;
+    order: 0;
+  }
+  .cp-prep-layout .cp-path-next .cp-step-actions > .cp-exam-continue--primary,
+  .cp-prep-layout .cp-path-next .cp-step-actions > .cp-step-skip {
+    min-height: var(--cx-tap-min, 44px);
+    height: var(--cx-tap-min, 44px);
+    padding: 0 var(--cx-space-12, 12px);
+    font: var(--cx-t-button-s);
+  }
+}
+
 .cp-step-skipped {
   color: var(--cx-text-tertiary, var(--cx-text-secondary));
   font-weight: 500;

@@ -195,13 +195,20 @@ export function sheetContent(input: SheetInput): SheetContent | null {
 
   const day = resetAt ? resetDay(resetAt) : null;
   if (reason === "plus_quota_90") {
-    const remaining = input.gate?.remaining ?? 0;
-    const left = `${thousands(Math.max(0, remaining))} Kredi kaldı`;
-    const used = input.gate?.limit ? Math.round(((input.gate.limit - remaining) / input.gate.limit) * 100) : null;
+    // 4 Aralık 2026: `remaining` işin kaç kez daha yapılabileceğidir (kredi değil); pencere "%98 · 12 Kredi kaldı"
+    // yazıyordu (60 kredi ÷ 5). Kalan kredi `credits`, yüzde paketin kullanılan yüzdesi.
+    const credits = input.gate?.credits ?? null;
+    const left = credits !== null ? `${thousands(Math.max(0, credits))} Kredi kaldı` : null;
+    const used =
+      typeof input.gate?.usedPercent === "number"
+        ? Math.round(input.gate.usedPercent)
+        : credits !== null && input.gate?.limit
+          ? Math.round(((input.gate.limit - Math.min(credits, input.gate.limit)) / input.gate.limit) * 100)
+          : null;
     return {
       reason,
       title: "Aylık limitine yaklaşıyorsun",
-      body: [day ? `Paket Kredin ${day.on} sıfırlanır · ${left}` : left],
+      body: [[day ? `Paket Kredin ${day.on} sıfırlanır` : null, left].filter(Boolean).join(" · ") || "Paket Kredin azalıyor."],
       ...(used !== null ? { figure: `%${used}` } : {}),
       options: [{ plan: "sigma", title: "Sigma", note: `Ayda ${thousands(PAID_PLANS.sigma.allowance)} Paket Kredisi`, price: sigmaPrice ? `${sigmaPrice} / ay` : null }],
       primary: { label: "Sigma'ya geç", href: payHref("sigma", input.action), plan: "sigma" },

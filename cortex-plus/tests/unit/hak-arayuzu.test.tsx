@@ -9,6 +9,7 @@ import { UsageRow, usageLine } from "@/components/entitlements/usage-row";
 import { KNOWN_ACTIONS, payHref, resetDay, resetLeft, sheetContent, sheetReasonFor, type PlanPrices } from "@/lib/entitlements/sheet-copy";
 import type { StudentAccountContext } from "@/lib/student/account-context";
 import { NO_FEATURE_LOCK_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { getInsufficientState, resetCreditStoreForTests } from "@/lib/credits/wallet-store";
 
 /*
   Faz 3B: <Gate> üç durum, yükseltme penceresinin altı nedeni (metinler ANA-PROMPT tablosundan, sayılar
@@ -137,8 +138,20 @@ describe("<Gate> üç durum", () => {
     expect(lockLabel({ state: "locked", reason: "insufficient_credits", remaining: 0 })).toBeNull();
   });
 
-  it("Sigma ve Kurucu'ya pencere yok", () => {
-    const sigma = account({ isPremium: true, subscriptionBadge: "Sigma", usedPercent: 100, quotaRemaining: 0, quotaAllowance: 60000, freeMeters: undefined, resetsAtIso: "2026-12-12T00:00:00.000Z" });
+  // Merkezi Kredi (4 Aralık 2026): Sigma'da Paket Kredisi kaldıysa pencere yok; kurucu sınırsız, kilit hiç yok.
+  it("Sigma (kredisi var) ve Kurucu'ya pencere yok", () => {
+    const sigma = account({
+      isPremium: true,
+      audience: "sigma",
+      subscriptionBadge: "Sigma",
+      showsUpgradeChrome: false,
+      usedPercent: 10,
+      quotaAllowance: 2200,
+      quotaRemaining: 1980,
+      freeMeters: undefined,
+      resetsAtIso: "2026-12-12T00:00:00.000Z",
+      credits: { periodCredits: 1980, periodCreditsTotal: 2200, periodExpiresAt: "2026-12-12T00:00:00.000Z", bonusTopupCredits: 0, totalCredits: 1980, unlimited: false },
+    });
     withShell(
       <Gate action="lesson.create" asChild>
         <button type="button">Ders</button>
@@ -150,6 +163,49 @@ describe("<Gate> üç durum", () => {
     expect(lockLabel({ state: "locked", reason: "quota_reset_wait" })).toBeNull();
     fireEvent.click(button);
     expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+
+    const founder = account({ isAdmin: true, isPremium: true, subscriptionBadge: null, showsUpgradeChrome: false, freeMeters: undefined });
+    withShell(
+      <Gate action="video.create" asChild>
+        <button type="button">Video</button>
+      </Gate>,
+      founder,
+    );
+    const video = screen.getByRole("button", { name: /Video/ });
+    expect(video.getAttribute("aria-haspopup")).toBeNull();
+    expect(video.getAttribute("data-gate")).not.toBe("locked");
+  });
+
+  // Kredisi biten Sigma'ya paket penceresi değil "Yetersiz Kredi" (tek pencere, wallet-store'un olayıyla açılır).
+  it("kredisi biten Sigma: paket penceresi yok, Yetersiz Kredi isteği", () => {
+    const sigma = account({
+      isPremium: true,
+      audience: "sigma",
+      subscriptionBadge: "Sigma",
+      showsUpgradeChrome: false,
+      usedPercent: 100,
+      quotaAllowance: 2200,
+      quotaRemaining: 0,
+      freeMeters: undefined,
+      resetsAtIso: "2026-12-12T00:00:00.000Z",
+      credits: { periodCredits: 0, periodCreditsTotal: 2200, periodExpiresAt: "2026-12-12T00:00:00.000Z", bonusTopupCredits: 0, totalCredits: 0, unlimited: false },
+    });
+    resetCreditStoreForTests();
+    withShell(
+      <Gate action="lesson.create" asChild>
+        <button type="button">Ders</button>
+      </Gate>,
+      sigma,
+    );
+    const button = screen.getByRole("button", { name: /Ders/ });
+    expect(button.getAttribute("data-gate")).toBe("locked");
+    fireEvent.click(button);
+    expect(getInsufficientState().open).toBe(true);
+    expect(getInsufficientState().shortfall?.required).toBeGreaterThan(0);
+    resetCreditStoreForTests();
+    // Yükseltme penceresi (Plus/Sigma teklifi) açılmaz.
+    expect(screen.queryByRole("dialog", { name: /limitine|Plus/ })).toBeNull();
   });
 });
 
@@ -192,7 +248,7 @@ describe("yükseltme penceresi: altı neden", () => {
     expect(sheet.reset).toBe("Yenilenme 12 sa 0 dk");
   });
   it("plus_quota_90: yüzde, sıfırlanma günü, kalan ders, Sigma kartı", () => {
-    const sheet = sheetContent({ ...base, reason: "plus_quota_90", action: "lesson.create", gate: { state: "limited", reason: "plus_quota_90", limit: 600, remaining: 60, resetAt: "2026-12-12T00:00:00.000Z" } })!;
+    const sheet = sheetContent({ ...base, reason: "plus_quota_90", action: "lesson.create", gate: { state: "limited", reason: "plus_quota_90", limit: 600, remaining: 12, credits: 60, usedPercent: 90, resetAt: "2026-12-12T00:00:00.000Z" } })!;
     expect(sheet.title).toBe("Aylık limitine yaklaşıyorsun");
     expect(sheet.figure).toBe("%90");
     // Merkezi Kredi (3 Aralık 2026): kalan kredi yazılır, "yaklaşık N ders" yok.

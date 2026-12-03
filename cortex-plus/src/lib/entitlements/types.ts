@@ -50,7 +50,14 @@ export type Gate = {
   reason: GateReason;
   period?: GatePeriod;
   limit?: number;
+  /** Kredi kapısında: bu iş kalan krediyle kaç kez daha yapılabilir (kredi sayısı değil). */
   remaining?: number;
+  /** Kredi kapısında: kullanılabilir kredi (Paket Kredisi + Ek Kredi). "N Kredi kaldı" bundan yazılır. */
+  credits?: number;
+  /** Paket Kredisinin kullanılan yüzdesi (yalnız paketli hesapta). */
+  usedPercent?: number;
+  /** Kredi yetmeyen işte: işin kredisi (Yetersiz Kredi penceresi "gereken / mevcut / eksik" yazar). */
+  required?: number;
   /** ISO. */
   resetAt?: string;
   requiredPlan?: "plus" | "week" | "sigma";

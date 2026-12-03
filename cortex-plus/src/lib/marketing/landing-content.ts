@@ -58,7 +58,8 @@ export const HOME_COPY = {
  * bağlantı. Kabul edilen türler birinci adımın bırakma alanında yazılı (`JOURNEY_FILE.dropLine`).
  */
 export const HERO_FOOT = {
-  facts: [`Onaylı hesaba ${WELCOME_GIFT}`, "Her özellik kredinle açık"],
+  // Tek satır (4 Aralık 2026): "Onaylı hesaba …" 820 px'te satırı ikiye kırıyordu; koşul plan kartında ve SSS'de yazılı.
+  facts: [WELCOME_GIFT, "Her özellik kredinle açık"],
   noNotes: { lead: "Notun yoksa", label: "hazır müfredattan başla", href: "/mufredat" },
   sample: { label: "Örnek dersi incele", href: "/ornek" },
 } as const;

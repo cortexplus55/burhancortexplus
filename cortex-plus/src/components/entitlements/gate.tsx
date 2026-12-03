@@ -6,6 +6,7 @@ import { useEntitlementUi, useGate } from "@/components/entitlements/entitlement
 import { resolvePlan } from "@/lib/entitlements/gate";
 import { sheetContent } from "@/lib/entitlements/sheet-copy";
 import { track } from "@/lib/entitlements/track";
+import { openInsufficientCredits } from "@/lib/credits/wallet-store";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import type { Action, Gate as GateValue, GateContext } from "@/lib/entitlements/types";
 import "@/styles/entitlements.css";
@@ -29,8 +30,14 @@ export function lockLabel(gate: GateValue): string | null {
   return gate.requiredPlan === "plus" || gate.requiredPlan === "week" ? "PLUS" : null;
 }
 
+/** Kredi yetmeyen iş (Merkezi Kredi): basınca sayfa açılmaz, "Yetersiz Kredi" penceresi açılır. */
+export function creditShortfall(gate: GateValue): boolean {
+  return gate.state === "locked" && gate.reason === "insufficient_credits";
+}
+
 /** Ekran okuyucuya söylenen durum. */
 export function gateSrText(gate: GateValue): string | null {
+  if (creditShortfall(gate)) return "Kredi yetmiyor";
   if (gate.state === "locked") return gate.requiredPlan ? "Plus gerekli" : null;
   const counter = gateCounter(gate);
   return counter ? `${gate.remaining} hak kaldı` : null;
@@ -83,8 +90,22 @@ export function Gate({
     if (sheetable) ui?.prefetchPrices();
   }, [gate.state, gate.reason, action, account, sheetable, ui]);
 
+  // Merkezi Kredi (4 Aralık 2026): kredi yetmeyen işte kontrol sayfayı açmaz, tek "Yetersiz Kredi" penceresi açılır
+  // (gereken / mevcut kredi kapıdan). Önce sayfa açılıyor, ret ancak üretim isteğinde (402) geliyordu.
+  const shortfall = creditShortfall(gate);
+  const intercepts = sheetable || shortfall;
   const intercept = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
-    if (!sheetable || !ui) return;
+    if (!intercepts) return;
+    if (shortfall) {
+      event.preventDefault();
+      event.stopPropagation();
+      openInsufficientCredits({
+        ...(typeof gate.required === "number" ? { required: gate.required, available: gate.credits ?? 0 } : {}),
+        returnPath: typeof window === "undefined" ? null : `${window.location.pathname}${window.location.search}`,
+      });
+      return;
+    }
+    if (!ui) return;
     event.preventDefault();
     event.stopPropagation();
     ui.openSheet(gate, action, event.currentTarget as HTMLElement);
@@ -96,7 +117,7 @@ export function Gate({
   if (gate.state === "open") return <>{children}</>;
 
   const marks = <GateMarks gate={gate} />;
-  const lockedProps = sheetable ? { "aria-haspopup": "dialog" as const, onClickCapture: intercept, onKeyDownCapture } : {};
+  const lockedProps = intercepts ? { "aria-haspopup": "dialog" as const, onClickCapture: intercept, onKeyDownCapture } : {};
 
   if (asChild) {
     const only = Children.only(children);
