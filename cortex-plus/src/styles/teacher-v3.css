@@ -273,6 +273,13 @@ html:has(.cx-v3-thread) body {
   color: var(--cx-text-primary);
   font-weight: 600;
 }
+/* Başlıklar (h1–h6, 1 Aralık 2026): gövde 16 px olduğu için alt düzeyler gövdeden küçük kalmaz. */
+.cx-v3 .cx-v3-md .cp-md-h {
+  color: var(--cx-text-primary);
+}
+.cx-v3 .cx-v3-md .cp-md-h:is(h3, h4, h5, h6) {
+  font-size: 1rem;
+}
 .cx-v3 .cx-v3-md ul,
 .cx-v3 .cx-v3-md ol {
   padding-left: 1.3em;

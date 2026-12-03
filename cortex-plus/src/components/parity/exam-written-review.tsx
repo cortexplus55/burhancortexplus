@@ -1,5 +1,6 @@
 "use client";
 
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import type { WrittenExamReview } from "@/lib/learning/written-exam-review";
 
 export function ExamWrittenReview({
@@ -30,7 +31,9 @@ export function ExamWrittenReview({
                 </strong>
                 <ul>
                   {group.missedPrompts.map((prompt) => (
-                    <li key={prompt}>{prompt}</li>
+                    <li key={prompt}>
+                      <RichBody text={prompt} inline />
+                    </li>
                   ))}
                 </ul>
               </li>
@@ -49,10 +52,16 @@ export function ExamWrittenReview({
                 {item.ok ? " · doğru" : " · yanlış"}
               </strong>
             </p>
-            <p>{item.prompt}</p>
-            <p>Senin yanıtın: {item.selected.length ? item.selected.join(", ") : "Boş"}</p>
-            <p>Doğru yanıt: {item.correct.join(", ")}</p>
-            <p>{item.explanation ?? "Bu sorunun kayıtlı açıklaması yok."}</p>
+            <p>
+              <RichBody text={item.prompt} inline />
+            </p>
+            <p>
+              Senin yanıtın: {item.selected.length ? <RichBody text={item.selected.join(", ")} inline /> : "Boş"}
+            </p>
+            <p>
+              Doğru yanıt: <RichBody text={item.correct.join(", ")} inline />
+            </p>
+            <p>{item.explanation ? <RichBody text={item.explanation} inline /> : "Bu sorunun kayıtlı açıklaması yok."}</p>
           </li>
         ))}
       </ol>

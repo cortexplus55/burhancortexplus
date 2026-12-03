@@ -3,6 +3,7 @@ import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { generateJson, isPremiumUser } from "@/lib/ai/generate";
 import { recordUserActivity } from "@/lib/streak/record-activity";
+import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import {
   oralPercentScore,
   reconcileOralGrade,
@@ -155,6 +156,8 @@ export async function POST(request: Request) {
   } catch {
     // streak additive
   }
+  // İlerleme önbelleği (1 Aralık 2026): stüdyo sözlüsü /ilerleme'nin etkinliğini değiştirir; asla atmaz.
+  revalidatePrepProgress(null);
 
   return NextResponse.json({
     score,

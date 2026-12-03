@@ -44,7 +44,7 @@ export function cramFilterCounts(sheet: CramSheet): Record<CramFilter, number> {
   const formulas = sheet.formulas ?? [];
   const teacherRules = sheet.teacherRules ?? [];
   return {
-    all: sheet.itemCount + sheet.weakSpots.length + teacherRules.length,
+    all: sheet.itemCount + formulas.length + sheet.weakSpots.length + teacherRules.length,
     formulas: formulas.length,
     traps:
       teacherRules.length +
@@ -115,14 +115,9 @@ export function CramSheetView({
         .map((section) => ({ ...section, items: section.items.filter((item) => CRAM_TRAP_KINDS.has(item.kind)) }))
         .filter((section) => section.items.length > 0);
     }
-    if (filter !== "all") return [];
-    // Formül özetinde duran formül konu bölümünde ikinci kez yazılmaz (29 Kasım 2026).
-    const summary = new Set((sheet.formulas ?? []).map((formula) => formula.text));
-    if (!summary.size) return sheet.sections;
-    return sheet.sections
-      .map((section) => ({ ...section, items: section.items.filter((item) => !(item.kind === "formula" && summary.has(item.text))) }))
-      .filter((section) => section.items.length > 0);
-  }, [filter, sheet.sections, sheet.formulas]);
+    // Özette duran formül konu bölümünde zaten yok (1 Aralık 2026, derleyicide: `buildCramSheet`); bütün görünümler aynı veri.
+    return filter === "all" ? sheet.sections : [];
+  }, [filter, sheet.sections]);
   const coverageLine = cramCoverageLine(sheet.coverage);
   const showFormulas = (filter === "all" || filter === "formulas") && formulas.length > 0;
   const showRules = (filter === "all" || filter === "traps") && teacherRules.length > 0;
@@ -226,12 +221,15 @@ export function CramSheetView({
             {filter === "all" && sheet.focusTopics.length ? (
               <p className="cp-cram-focus">
                 <strong>Önce bunlara bak: </strong>
-                {sheet.focusTopics
-                  .map((topic) => {
-                    const note = cramFocusNote(topic);
-                    return note ? `${topic.label} (${note})` : topic.label;
-                  })
-                  .join(" · ")}
+                <RichBody
+                  text={sheet.focusTopics
+                    .map((topic) => {
+                      const note = cramFocusNote(topic);
+                      return note ? `${topic.label} (${note})` : topic.label;
+                    })
+                    .join(" · ")}
+                  inline
+                />
               </p>
             ) : null}
 
@@ -241,10 +239,16 @@ export function CramSheetView({
                 <ul className="cp-cram-formula-list">
                   {formulas.map((formula, index) => (
                     <li key={`formula-${index}`} className="cp-cram-formula">
-                      {formula.title ? <span className="cp-cram-item-title">{formula.title}: </span> : null}
+                      {formula.title ? (
+                        <span className="cp-cram-item-title">
+                          <RichBody text={formula.title} topicHint={formula.topic} inline />:{" "}
+                        </span>
+                      ) : null}
                       {/* Faz 5 §1.1: yazı tipinden bağımsız Unicode formül (²ⁿ√(a²ⁿ) = |a|); çevrilemeyen KaTeX ile. */}
                       <UnicodeFormulaText text={cramFormulaMarkup(formula.text)} topicHint={formula.topic} />
-                      <span className="cp-cram-formula-topic">{formula.topic}</span>
+                      <span className="cp-cram-formula-topic">
+                        <RichBody text={formula.topic} inline />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -273,7 +277,11 @@ export function CramSheetView({
                     {sheet.weakSpots.map((spot, index) => (
                       <li key={`spot-${index}`} className="cp-cram-item cp-cram-item--trap">
                         <RichBody text={spot.text} topicHint={spot.topic ?? ""} />
-                        {spot.topic ? <span className="cp-cram-spot-topic">{spot.topic}</span> : null}
+                        {spot.topic ? (
+                          <span className="cp-cram-spot-topic">
+                            <RichBody text={spot.topic} inline />
+                          </span>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -282,14 +290,18 @@ export function CramSheetView({
               {sections.map((section, sectionIndex) => (
                 <section key={`${section.topic}-${sectionIndex}`} className="cp-cram-section">
                   <h2>
-                    {section.topic}
+                    <RichBody text={section.topic} inline />
                     {cramSectionBadge(section) ? <span className="cp-cram-weak">{cramSectionBadge(section)}</span> : null}
                   </h2>
                   <ul className="cp-cram-list">
                     {section.items.map((item, index) => (
                       <li key={`${item.kind}-${index}`} className={`cp-cram-item cp-cram-item--${item.kind}`}>
                         <span className="cp-cram-tag">{CRAM_KIND_LABEL[item.kind]}</span>
-                        {item.title ? <span className="cp-cram-item-title">{item.title}: </span> : null}
+                        {item.title ? (
+                          <span className="cp-cram-item-title">
+                            <RichBody text={item.title} topicHint={section.topic} inline />:{" "}
+                          </span>
+                        ) : null}
                         <RichBody text={item.kind === "formula" ? cramFormulaMarkup(item.text) : item.text} topicHint={section.topic} />
                       </li>
                     ))}

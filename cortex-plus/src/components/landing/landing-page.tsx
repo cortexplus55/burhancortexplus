@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BookCheck, Check, RefreshCwOff, ShieldCheck, Sparkles, Timer, type LucideIcon } from "lucide-react";
 import { CortexLogoReveal } from "@/components/brand/cortex-logo-reveal";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { AudienceHero } from "@/components/landing/audience-hero";
 import { LandingDuel } from "@/components/landing/landing-duel";
 import {
@@ -155,7 +156,10 @@ export function LandingPage({ prices }: { prices: LandingPrices }) {
             <span>
               🔥 Çok yoğun çalışanlar için: Sigma Paketi ({sigma.periodLine})
             </span>
-            <span>Tüm planları karşılaştır →</span>
+            <span className="inline-flex items-center gap-1.5">
+              Tüm planları karşılaştır
+              <CtaArrow />
+            </span>
           </Link>
         </div>
       </section>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TrendingUp } from "lucide-react";
 import { PageShell } from "@/components/parity/page-shell";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { EmptyState, SectionCard } from "@/components/ui-kit/empty-state";
 import { TopicBars } from "@/components/student/topic-bars";
@@ -24,6 +25,8 @@ import { todayKey } from "@/lib/learning/daily-drill";
 import { normalizeLearningRows, type LearningTimeRow } from "@/lib/learning/learning-time";
 import { loadStudentMemory, type StudentMemory } from "@/lib/learning/student-memory";
 import { LearningDnaCard } from "@/components/student/learning-dna-card";
+import { ProgressFreshness } from "@/components/parity/progress-freshness";
+import { PROGRESS_SCOPE_OVERVIEW } from "@/lib/learning/progress-freshness";
 
 export const metadata = { title: "İlerleme" };
 export const dynamic = "force-dynamic";
@@ -183,6 +186,8 @@ export default async function IlerlemePage() {
 
   return (
     <ParitySorShell {...shell}>
+      {/* İlerleme önbelleği (1 Aralık 2026): bu çizimden sonra biten etkinlik sayfayı açılışta sunucudan yeniletir. */}
+      <ProgressFreshness scope={PROGRESS_SCOPE_OVERVIEW} renderedAt={Date.now()} />
       {/* Sayfanın h1'i yoktu: ekran okuyucu "burası neresi" sorusunu
           yanıtlayamıyordu, sekme başlığı dışında hiçbir işaret yoktu. 13 Kasım 2026: ortak sayfa iskeleti. */}
       <PageShell title="İlerleme">
@@ -198,9 +203,10 @@ export default async function IlerlemePage() {
             </div>
             <Link
               href={prepInsights.href}
-              className="mt-4 inline-flex text-sm font-semibold text-[var(--cx-text-brand)]"
+              className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[var(--cx-text-brand)]"
             >
-              Hazırlık yoluna git →
+              Hazırlık yoluna git
+              <CtaArrow />
             </Link>
           </SectionCard>
         ) : null}
@@ -251,8 +257,9 @@ export default async function IlerlemePage() {
                   {formatNumber(stat.value)}
                   {stat.suffix ?? ""}
                 </p>
-                <p className="mt-2 text-xs font-semibold text-[var(--cx-text-brand)]">
-                  Detaya git →
+                <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[var(--cx-text-brand)]">
+                  Detaya git
+                  <CtaArrow className="h-3.5 w-3.5" />
                 </p>
               </Link>
             ))}
@@ -293,8 +300,9 @@ export default async function IlerlemePage() {
                     : "Yanlış yaptığın sorular burada birikir"}
               </span>
             </span>
-            <span className="shrink-0 text-xs font-semibold text-[var(--cx-text-brand)]">
-              Aç →
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--cx-text-brand)]">
+              Aç
+              <CtaArrow className="h-3.5 w-3.5" />
             </span>
           </Link>
         </SectionCard>

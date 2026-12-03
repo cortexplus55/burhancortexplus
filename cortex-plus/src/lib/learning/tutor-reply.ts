@@ -12,6 +12,7 @@ import {
   type CheckExpected,
 } from "@/lib/learning/check-question";
 import { repairTurkishSurface, fluencyIssues } from "@/lib/learning/learner-fluency";
+import { plainMarkdownHeadings } from "@/lib/markdown-core";
 import {
   matchExcludedTopic,
   topWeightedTopic,
@@ -708,7 +709,8 @@ export function chatMisconceptionRow(grade: GradedClaim, questionPreview: string
 
 /** Kopyala / TTS için chrome işaretlerini düz metne indirger. */
 export function plainTutorText(content: string): string {
-  let body = stripCheckMarker(content);
+  // Başlık işaretleri ("####", boşluksuz ya da cümleye yapışık) kopyada ve seste kalmaz; başlığın metni kalır (1 Aralık 2026).
+  let body = plainMarkdownHeadings(stripCheckMarker(content));
   body = body.replace(/\[\[rozet:([^\]]+)\]\]/g, "$1");
   body = body.replace(/\[\[benzetme:([^\]]+)\]\]/g, "Benzetme: $1");
   body = body.replace(/\[\[kural:([\s\S]*?)\]\]/g, "$1");

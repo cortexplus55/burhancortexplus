@@ -4,6 +4,7 @@ import { errorResponse, withUser } from "@/lib/api/guards";
 import { generateJson, isPremiumUser } from "@/lib/ai/generate";
 import { PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { normalizeQuizQuestion } from "@/lib/learning/exam-quiz";
+import { measuredAttemptScore } from "@/lib/learning/measured-score";
 
 const bodySchema = z.object({
   prepId: z.string().uuid(),
@@ -107,6 +108,9 @@ export async function POST(request: Request) {
     (attempt.answers as Record<string, unknown> | null) ?? {},
   );
   const meta = PLAN_NODE_META[kind];
+  // Ölçümsüz bitiş (çözülen soru 0, 1 Aralık 2026): kayıttaki 0/1 puan değildir, modele de öyle söylenir.
+  const measured = measuredAttemptScore(attempt);
+  const scoreLine = measured ? `${measured.score}/${measured.total}` : "ölçülmedi (soru çözülmedi)";
 
   const outcome = await generateJson({
     service,
@@ -121,7 +125,7 @@ export async function POST(request: Request) {
 Sınav: ${prep.title} (${prep.exam_type}).
 Konu: ${topic?.label ?? prep.title}.
 Ders: ${meta?.setupLabel ?? node.title} (${kind}).
-Skor: ${attempt.score ?? 0}/${attempt.total ?? 1}.
+Skor: ${scoreLine}.
 ${
   misses.length
     ? `Kaçırılan sorular: ${misses.join(" | ")}`

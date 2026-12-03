@@ -1,6 +1,7 @@
 import { PLAN_PHASES, phaseForKind } from "@/lib/learning/exam-plan-phases";
 import { isCheckpointMeta, isInterludeMeta, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { FINAL_SECTION_TITLE, inFinalSection } from "@/lib/learning/final-block";
+import { countPathSteps } from "@/lib/learning/prep-metrics";
 
 /**
  * Konu bloğunun dışında tarihiyle duran adımların bölümü (30 Ekim 2026, Paket I): uzun planın 21-45-90
@@ -46,9 +47,15 @@ function topicKey(title: string): string {
   return title.trim().toLocaleLowerCase("tr-TR");
 }
 
+/**
+ * `skipKinds`: ücretsiz hesapta açılamayan Plus türleri (`pathSkipKinds`). Bölümün "N adım" sayısı üst sayaçla aynı
+ * işlevden (`countPathSteps`, 1 Aralık 2026): aksiyonsuz kilometre taşı ("Hazırsın") ve açılamayan Plus adımı
+ * sayılmaz. Bölümün açık/biten/kilitli durumu yine bütün düğümlerden.
+ */
 export function buildPathSections<T extends PathSectionNode>(
   nodes: readonly T[],
   currentId: string | null,
+  options: { skipKinds?: ReadonlySet<string> } = {},
 ): PathSection<T>[] {
   const ordered = [...nodes].sort((a, b) => a.sortOrder - b.sortOrder);
   let introPlaced = false;
@@ -99,8 +106,8 @@ export function buildPathSections<T extends PathSectionNode>(
     groups.push({ key: "final", id: `final:${groups.length}`, title: FINAL_SECTION_TITLE, nodes: finalNodes });
   }
   return groups.map((group) => {
-    const done = group.nodes.filter((node) => node.status === "done").length;
-    const total = group.nodes.length;
+    const { done, total } = countPathSteps(group.nodes, options.skipKinds);
+    const size = group.nodes.length;
     return {
       id: group.id,
       title: group.title,
@@ -108,8 +115,8 @@ export function buildPathSections<T extends PathSectionNode>(
       done,
       total,
       active: group.nodes.some((node) => node.id === currentId),
-      locked: total > 0 && group.nodes.every((node) => node.status === "locked"),
-      complete: total > 0 && done === total,
+      locked: size > 0 && group.nodes.every((node) => node.status === "locked"),
+      complete: size > 0 && group.nodes.every((node) => node.status === "done"),
       ...(group.review ? { review: true } : {}),
     };
   });
@@ -132,15 +139,16 @@ export function sectionStatusLine(
   section: Pick<PathSection<PathSectionNode>, "done" | "total" | "locked" | "complete" | "active">,
   masteryPct: number | null,
 ): string {
-  const count = `${section.total} adım`;
+  // Yalnız kilometre taşı olan bölümde ("Hazırsın") adım sayısı yazılmaz: "0 adım" demez.
+  const count = section.total > 0 ? `${section.total} adım · ` : "";
   if (section.complete) {
-    return masteryPct != null ? `${count} · Tamamlandı · %${masteryPct}` : `${count} · Tamamlandı`;
+    return masteryPct != null ? `${count}Tamamlandı · %${masteryPct}` : `${count}Tamamlandı`;
   }
-  if (section.locked) return `${count} · Kilitli`;
+  if (section.locked) return `${count}Kilitli`;
   const measured = section.done > 0 && masteryPct != null ? ` · %${masteryPct}` : "";
-  if (section.active) return `${count} · Devam ediyor${measured}`;
-  if (section.done > 0) return `${count} · ${section.done}/${section.total} tamam${measured}`;
-  return `${count} · Sırada`;
+  if (section.active) return `${count}Devam ediyor${measured}`;
+  if (section.done > 0) return `${count}${section.done}/${section.total} tamam${measured}`;
+  return `${count}Sırada`;
 }
 
 /**

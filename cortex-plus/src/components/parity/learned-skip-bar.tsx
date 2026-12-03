@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { LEARNED_SKIP_COPY, TARGETED_FIRST_COPY } from "@/lib/learning/learned-skip-copy";
 import { examPrepHomeHref, examPrepNodeHref, examPrepTargetedReviewHref } from "@/lib/learning/exam-prep-hrefs";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 import "@/styles/report-card.css";
 
 /** Faz 4 madde 3.4: "Öğrendin" konusundaki tekrar adımının başında 0 kredilik atlama. */
@@ -23,6 +24,7 @@ export function LearnedSkipBar({ prepId, nodeId }: { prepId: string; nodeId: str
       });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; nextId?: string | null } | null;
       if (!res.ok || body?.ok !== true) throw new Error("skip_failed");
+      markProgressStale(prepId);
       router.push(body.nextId ? examPrepNodeHref(prepId, body.nextId) : examPrepHomeHref(prepId));
       router.refresh();
     } catch {

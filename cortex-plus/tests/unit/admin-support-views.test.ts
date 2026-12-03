@@ -26,7 +26,9 @@ describe("destek görünümleri", () => {
       .split(".select(")
       .slice(1)
       .map((part) => part.split(")")[0] ?? "")
-      .join(" ");
+      .join(" ")
+      // Tek izin: ölçümsüz bitiş işareti (bir boolean; içerik değil, 3 Aralık 2026 `measured-score.ts`).
+      .replace("scoreMeasured:payload->scoreMeasured", "");
     for (const content of ["payload", "content_json", "answers", "text_content", "clean_text"]) {
       expect(selected, content).not.toContain(content);
     }

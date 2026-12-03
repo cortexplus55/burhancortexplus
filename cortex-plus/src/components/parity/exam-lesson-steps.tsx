@@ -6,12 +6,14 @@ import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { nearDuplicateSentence, sentenceCoveredBy } from "@/lib/text/turkish";
-import { Check, ChevronLeft, CircleCheck, Clock, CornerDownLeft, FileText, Gauge, Info, KeyRound, ListChecks, Star, Target, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronLeft, CircleCheck, Clock, FileText, Gauge, Info, KeyRound, ListChecks, Star, Target, TriangleAlert, X } from "lucide-react";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { BRIEF_COPY, briefHasClosing, briefHasPreface, lessonBrief, type LessonBrief } from "@/lib/learning/lesson-brief";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { honestReadingMinutes } from "@/lib/learning/lesson-coherence";
 import { activityDurationMinutes, lessonStepCounter, type LessonStepCounter } from "@/lib/learning/activity-duration";
 import { LessonSpark } from "@/components/learning/coach-chrome";
+import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line";
 import { lessonSpark } from "@/lib/learning/coach-reactions";
 import { prepStars } from "@/lib/stars/rules";
 import { ComparisonCarousel, ExamTrapCard, FormulaCard, MemoryHookCard } from "@/components/parity/lesson-visual-cards";
@@ -47,6 +49,7 @@ import {
   type BoardLine,
 } from "@/lib/learning/lesson-board";
 import { RichBody } from "@/components/parity/lesson-rich-text";
+import { academicPlainText } from "@/lib/learning/academic-text";
 import { warmMathFonts } from "@/lib/learning/math-fonts";
 import { rejoinIntervalCells } from "@/lib/learning/interval-text";
 import { sanitizeStudentContent } from "@/lib/learning/student-safe-text";
@@ -181,12 +184,20 @@ function SourceBadge({ source }: { source: { file: string; page?: number } }) {
 function ProcedureList({ procedure }: { procedure: NonNullable<LessonV2["sections"][number]["procedure"]> }) {
   return (
     <div className="als-procedure">
-      {procedure.title ? <p className="als-procedure-title">{procedure.title}</p> : null}
+      {procedure.title ? (
+        <p className="als-procedure-title">
+          <RichBody text={procedure.title} inline />
+        </p>
+      ) : null}
       <ol>
         {procedure.steps.map((step, index) => (
           <li key={index}>
-            <span className="als-procedure-label">{step.label}</span>
-            <span className="als-procedure-detail">{step.detail}</span>
+            <span className="als-procedure-label">
+              <RichBody text={step.label} inline />
+            </span>
+            <span className="als-procedure-detail">
+              <RichBody text={step.detail} inline />
+            </span>
           </li>
         ))}
       </ol>
@@ -213,10 +224,14 @@ function ReferenceTable({ table }: { table: NonNullable<LessonV2["sections"][num
   }, []);
   return (
     <div className="als-reference-table">
-      {table.caption ? <p className="als-reference-table-caption">{table.caption}</p> : null}
+      {table.caption ? (
+        <p className="als-reference-table-caption">
+          <RichBody text={table.caption} inline />
+        </p>
+      ) : null}
       {overflows ? (
         <p className="als-reference-table-hint als-reference-table-hint--wide" aria-hidden>
-          Tablonun devamı için yana kaydır →
+          Tablonun devamı için yana kaydır <CtaArrow direction="forward" />
         </p>
       ) : null}
       <div className="als-reference-table-scroll" ref={scrollRef} tabIndex={overflows ? 0 : undefined}>
@@ -224,7 +239,9 @@ function ReferenceTable({ table }: { table: NonNullable<LessonV2["sections"][num
           <thead>
             <tr>
               {columns.map((column, index) => (
-                <th key={index}>{column}</th>
+                <th key={index}>
+                  <RichBody text={column} inline />
+                </th>
               ))}
             </tr>
           </thead>
@@ -232,7 +249,10 @@ function ReferenceTable({ table }: { table: NonNullable<LessonV2["sections"][num
             {rows.map((row, rowIndex) => (
               <tr key={rowIndex}>
                 {columns.map((_column, colIndex) => (
-                  <td key={colIndex} data-label={columns[colIndex]}>{row[colIndex] ?? ""}</td>
+                  // Telefonda hücre başlığı CSS ile `attr(data-label)` olarak basılır: düz metin hâli (`F₁`, ham `_` yok).
+                  <td key={colIndex} data-label={academicPlainText(columns[colIndex] ?? "")}>
+                    <RichBody text={row[colIndex] ?? ""} inline />
+                  </td>
                 ))}
               </tr>
             ))}
@@ -370,7 +390,9 @@ function LessonBlocks({
               <div key={key} className="als-card-grid">
                 {block.cards.map((card) => (
                   <article key={card.title} className="als-card">
-                    <h2>{card.title}</h2>
+                    <h2>
+                      <RichBody text={card.title} topicHint={topicHint} inline />
+                    </h2>
                     <p>
                       <RichBody text={card.body} topicHint={topicHint} />
                     </p>
@@ -398,7 +420,9 @@ function LessonBlocks({
                 <details key={key} className="als-note als-note--general als-note--fold">
                   <summary>
                     <span className="als-kicker als-kicker--general">Genel bilgi</span>
-                    <span className="als-note-title">{sanitizeStudentContent(block.note.title)}</span>
+                    <span className="als-note-title">
+                      <RichBody text={sanitizeStudentContent(block.note.title)} topicHint={topicHint} inline />
+                    </span>
                   </summary>
                   <p className="als-note-body">
                     <RichBody text={block.note.body} topicHint={topicHint} />
@@ -408,7 +432,9 @@ function LessonBlocks({
             }
             return (
               <aside key={key} className={`als-note als-note--${calloutTone(block.note)}`}>
-                <p className="als-note-title">{sanitizeStudentContent(block.note.title)}</p>
+                <p className="als-note-title">
+                  <RichBody text={sanitizeStudentContent(block.note.title)} topicHint={topicHint} inline />
+                </p>
                 <p className="als-note-body">
                   <RichBody text={block.note.body} topicHint={topicHint} />
                 </p>
@@ -742,8 +768,12 @@ function LessonPlan({
             <li key={group.concept}>
               <span aria-hidden>{index + 1}</span>
               <div>
-                {group.concept}
-                {line ? <small>{line}</small> : null}
+                <RichBody text={group.concept} inline />
+                {line ? (
+                  <small>
+                    <RichBody text={line} inline />
+                  </small>
+                ) : null}
               </div>
             </li>
           );
@@ -751,7 +781,9 @@ function LessonPlan({
         {pending.map((name, index) => (
           <li key={`pending-${name}`} className="als-intro-pending">
             <span aria-hidden>{groups.length + index + 1}</span>
-            <div>{name}</div>
+            <div>
+              <RichBody text={name} inline />
+            </div>
           </li>
         ))}
       </ol>
@@ -782,7 +814,8 @@ function NoteWarnings({ warnings }: { warnings: readonly FormulaTypo[] }) {
       {warnings.map((warning) => (
         <aside key={`${warning.id}:${warning.found}`} className="als-note als-note--typo" role="note">
           <p className="als-note-body">
-            <strong className="als-note-typo-title">{NOTE_WARNING_TITLE}:</strong> {formulaTypoBody(warning)}
+            <strong className="als-note-typo-title">{NOTE_WARNING_TITLE}:</strong>{" "}
+            <RichBody text={formulaTypoBody(warning)} inline />
           </p>
         </aside>
       ))}
@@ -807,13 +840,21 @@ function SourceCorrectionCard({ warning }: { warning: SourceCorrectionWarning })
         <div key={`${index}:${item.documentClaim}`} className="als-note-correction-item" data-correction-index={index}>
           <p className="als-note-body">
             <span className="als-note-correction-label">{items.length > 1 ? `${index + 1}. Kaynağında yazan: ` : "Kaynağında yazan: "}</span>
-            <span className="als-note-correction-claim">{item.documentClaim}</span>
+            <span className="als-note-correction-claim">
+              <RichBody text={item.documentClaim} inline />
+            </span>
           </p>
           <p className="als-note-body">
             <span className="als-note-correction-label">Doğrusu: </span>
-            <strong>{item.verifiedTruth}</strong>
+            <strong>
+              <RichBody text={item.verifiedTruth} inline />
+            </strong>
           </p>
-          {item.explanation ? <p className="als-note-body">{item.explanation}</p> : null}
+          {item.explanation ? (
+            <p className="als-note-body">
+              <RichBody text={item.explanation} inline />
+            </p>
+          ) : null}
         </div>
       ))}
     </aside>
@@ -886,7 +927,7 @@ function LessonPreface({
           {BRIEF_COPY.prefaceTitle}
         </p>
         <Heading id={headingId} className="als-heading als-preface-title">
-          {title}
+          <RichBody text={title} inline />
         </Heading>
         <ul className="als-preface-badges" aria-label="Ders bilgisi">
           {/* Süre bilinmiyorsa rozet çizilmez: takılı "Hazırlanıyor" yok (29 Kasım 2026). */}
@@ -917,7 +958,9 @@ function LessonPreface({
                   {String(index + 1).padStart(2, "0")}
                 </span>
                 <div>
-                  <strong>{goal.title}</strong>
+                  <strong>
+                    <RichBody text={goal.title} inline />
+                  </strong>
                   {goal.detail ? (
                     <small>
                       <RichBody text={goal.detail} />
@@ -938,7 +981,9 @@ function LessonPreface({
           </h2>
           <ul>
             {brief.concepts.map((term) => (
-              <li key={term}>{term}</li>
+              <li key={term}>
+                <RichBody text={term} inline />
+              </li>
             ))}
           </ul>
         </section>
@@ -949,7 +994,11 @@ function LessonPreface({
             <TriangleAlert className="h-4 w-4" aria-hidden />
             {BRIEF_COPY.cautionTitle}
           </p>
-          {brief.caution.title ? <strong>{brief.caution.title}</strong> : null}
+          {brief.caution.title ? (
+            <strong>
+              <RichBody text={brief.caution.title} inline />
+            </strong>
+          ) : null}
           <RichBody text={brief.caution.text} />
         </aside>
       ) : null}
@@ -1757,7 +1806,9 @@ export function ExamLessonSteps({
       {step.kind === "building" ? (
         <div className="als-slide als-building" role="status" aria-live="polite">
           <p className="als-kicker">HAZIRLANIYOR</p>
-          <h1 className="als-heading">{step.heading}</h1>
+          <h1 className="als-heading">
+            <RichBody text={step.heading} inline />
+          </h1>
           <p className="als-body">
             {waitLate
               ? "Bu bölüm beklenenden uzun sürüyor; arkada yeniden deneniyor. İstersen okuduklarınla dersi bitirebilirsin."
@@ -1800,7 +1851,7 @@ export function ExamLessonSteps({
           ) : null}
           {step.kind === "section" && step.part ? (
             <p className="als-kicker als-part">
-              {step.part.concept} · {step.part.index}/{step.part.total}
+              <RichBody text={step.part.concept} topicHint={mathTopicHint} inline /> · {step.part.index}/{step.part.total}
             </p>
           ) : null}
           {step.kind === "overview" && prefaceOn && briefData ? (
@@ -1814,7 +1865,9 @@ export function ExamLessonSteps({
               live={liveOn}
             />
           ) : (
-            <h1 className="als-heading">{step.heading}</h1>
+            <h1 className="als-heading">
+              <RichBody text={step.heading} topicHint={mathTopicHint} inline />
+            </h1>
           )}
           {/* Başlanmış derste önsöz adım değil: yapay zekâ notu ilk adımda kalır (mağaza uyumluluğu). */}
           {index === 0 && prefaceOn && !briefAuto ? <AiNotice kind="lesson" className="als-ai-notice" /> : null}
@@ -2013,7 +2066,9 @@ export function ExamLessonSteps({
         <section className="als-check" aria-label="Bölüm kontrolü">
           <p className="als-kicker">{checkKicker(check.type)}</p>
           {targetChip}
-          <p className="als-check-prompt">{check.prompt}</p>
+          <p className="als-check-prompt">
+            <RichBody text={check.prompt} topicHint={mathTopicHint} inline />
+          </p>
           <form
             className="als-options"
             onSubmit={(event) => {
@@ -2067,9 +2122,13 @@ export function ExamLessonSteps({
                     // Sunucu mesajı cevabı zaten taşıyor ("Doğru — 64"); ekran
                     // "64 64" diye ikinci kez yazıyordu.
                     const answer = gradeResult?.answer ?? (check as { answer?: string }).answer ?? "";
-                    return answer && !(gradeResult?.message ?? "").includes(answer) ? `${answer} ` : "";
+                    return answer && !(gradeResult?.message ?? "").includes(answer) ? (
+                      <>
+                        <RichBody text={answer} topicHint={mathTopicHint} inline />{" "}
+                      </>
+                    ) : null;
                   })()}
-                  {gradeResult?.explanation ?? check.explanation}
+                  <RichBody text={gradeResult?.explanation ?? check.explanation ?? ""} topicHint={mathTopicHint} inline />
                 </p>
               ) : (
                 <>
@@ -2080,7 +2139,7 @@ export function ExamLessonSteps({
                       [gradeResult?.explanation ?? check.explanation ?? ""]).map((point, pointIndex) => (
                       <li key={point}>
                         {gradeResult?.pointMatches?.[pointIndex] === false ? "✗ " : "✓ "}
-                        {point}
+                        <RichBody text={point} topicHint={mathTopicHint} inline />
                       </li>
                     ))}
                   </ul>
@@ -2126,11 +2185,15 @@ export function ExamLessonSteps({
                     disabled={grading}
                     onClick={() => pick(optionIndex)}
                   >
-                    {option}
+                    <RichBody text={option} topicHint={mathTopicHint} inline />
                   </button>
                 ))
               )}
             </div>
+          ) : null}
+          {/* Yanlış cevapta önermenin gerçek değeri açıklamanın hemen üstünde (1 Aralık 2026). */}
+          {revealed && hasVerdict && !correct && tf && answerIndex != null ? (
+            <TrueFalseTruthLine truth={answerIndex === tf.right} />
           ) : null}
           {revealed ? (
             <Explanation
@@ -2246,14 +2309,14 @@ export function ExamLessonSteps({
         <div className="als-feedback" role="status">
           <span>{gradeResult?.message ?? "Notlandırılamadı. Yeniden dene."}</span>
           <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
-            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CornerDownLeft className="h-4 w-4" aria-hidden /> : null}
+            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
           </button>
         </div>
       ) : revealed && check && hasVerdict ? (
         <div className={correct ? "als-feedback is-right" : "als-feedback is-wrong"} role="status">
           <span>{correct ? "🎉 Harika!" : "🤔 Yanlış"}</span>
           <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
-            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CornerDownLeft className="h-4 w-4" aria-hidden /> : null}
+            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
           </button>
         </div>
       ) : mustAnswer || step.kind === "building" ? null : (
@@ -2267,7 +2330,7 @@ export function ExamLessonSteps({
                 : last
                   ? "Dersi bitir"
                   : "Devam et"}
-          {!advancing ? <CornerDownLeft className="h-4 w-4" aria-hidden /> : null}
+          {!advancing ? <CtaArrow direction="enter" /> : null}
         </button>
       )}
 
@@ -2408,7 +2471,7 @@ function Explanation({
         <p className="als-hint-first">
           <span className="als-tag">{feedbackKicker(false)}</span>
           {" · "}
-          {cleanFeedbackText(hint ?? "")}
+          <RichBody text={cleanFeedbackText(hint ?? "")} topicHint={topicHint} inline />
         </p>
       ) : null}
       {wrong ? (
@@ -2431,9 +2494,9 @@ function Explanation({
                 return (
                   <p key={option}>
                     <span className="als-tag">
-                      {OPTION_LETTERS[optionIndex] ?? optionIndex + 1} · {option}
+                      {OPTION_LETTERS[optionIndex] ?? optionIndex + 1} · <RichBody text={option} topicHint={topicHint} inline />
                     </span>{" "}
-                    {reason}
+                    <RichBody text={reason} topicHint={topicHint} inline />
                   </p>
                 );
               })
@@ -2442,7 +2505,7 @@ function Explanation({
             <p>
               <span className="als-tag als-tag--warn">Yanılgı</span>
               {" · "}
-              {misconception.trim()}
+              <RichBody text={misconception.trim()} topicHint={topicHint} inline />
             </p>
           ) : null}
         </>
@@ -2453,9 +2516,10 @@ function Explanation({
       ) : null}
       {showCorrected ? (
         <p>
-          <span className="als-tag als-tag--ok">Doğrusu</span>
+          {/* Doğru/yanlışta önermenin doğru hâli: "Doğrusu: Yanlış" satırıyla karışmasın diye "Doğru ifade" (1 Aralık 2026). */}
+          <span className="als-tag als-tag--ok">Doğru ifade</span>
           {" · "}
-          {corrected}
+          <RichBody text={corrected} topicHint={topicHint} inline />
         </p>
       ) : null}
       {wrong && revisit ? (

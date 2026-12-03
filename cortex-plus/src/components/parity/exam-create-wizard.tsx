@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { CortexLogoMotion } from "@/components/brand/cortex-logo-motion";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { PrepTicket, TeacherSay, WizardHeader, type TicketRow } from "@/components/parity/exam-wizard-chrome";
 import { subjectLook } from "@/lib/ui/subject-look";
 import {
@@ -3178,10 +3179,11 @@ export function DateStep({
             <button
               type="button"
               aria-label="Önceki ay"
+              className="inline-flex items-center justify-center"
               disabled={atCurrentMonth}
               onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
             >
-              ‹
+              <CtaArrow direction="prev" />
             </button>
             <strong>
               {MONTHS[cursor.getMonth()]} {cursor.getFullYear()}
@@ -3189,9 +3191,10 @@ export function DateStep({
             <button
               type="button"
               aria-label="Sonraki ay"
+              className="inline-flex items-center justify-center"
               onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
             >
-              ›
+              <CtaArrow direction="next" />
             </button>
           </div>
           <div className="apw-cal-grid">

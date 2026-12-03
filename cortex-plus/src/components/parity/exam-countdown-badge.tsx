@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import { examCountdownHeadline } from "@/lib/learning/exam-countdown";
 
@@ -59,11 +60,11 @@ function HeadlineParts({ headline, arrow = false }: { headline: string; arrow?: 
           <span className="cp-exam-due-sep"> — </span>
           <span className="cp-exam-due-sub">
             {sub}
-            {arrow ? " →" : null}
+            {arrow ? <CtaArrow className="ml-1" /> : null}
           </span>
         </>
       ) : arrow ? (
-        " →"
+        <CtaArrow className="ml-1" />
       ) : null}
     </>
   );

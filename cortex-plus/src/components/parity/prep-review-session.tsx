@@ -6,7 +6,9 @@ import { useState } from "react";
 import { ArrowRight, Check, X } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { ReviewGradeButtons } from "@/components/parity/review-grade-buttons";
+import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
+import { trueFalseIndexes } from "@/lib/learning/lesson-chrome";
 import type { ReviewAnswerOutcome, ServedReviewItem } from "@/lib/learning/review-items";
 import "@/styles/prep-review.css";
 
@@ -109,6 +111,12 @@ export function PrepReviewSession({
   const item = items[index];
   const last = index + 1 >= items.length;
   const settled = Boolean(feedback) || gone;
+  // Doğru/yanlış sorusu (şıklar "Doğru" ve "Yanlış"): önermenin gerçek değeri doğru şıktan okunur.
+  const tf = item.mode === "choice" ? trueFalseIndexes(item.options) : null;
+  const tfTruth =
+    tf && item.mode === "choice" && feedback?.correctAnswers?.length === 1
+      ? feedback.correctAnswers[0] === item.options[tf.right]
+      : null;
 
   async function send(body: { pick?: string | string[]; recalled?: boolean; quality?: 1 | 4 | 5 }) {
     if (sending || settled) return;
@@ -252,9 +260,11 @@ export function PrepReviewSession({
             {feedback.correct ? <Check className="h-4 w-4" aria-hidden /> : <X className="h-4 w-4" aria-hidden />}
             {feedback.line}
           </p>
+          {/* Doğru/yanlış sorusunda yanlış cevap: önermenin gerçek değeri açıklamanın hemen üstünde (1 Aralık 2026). */}
+          {!feedback.correct && tfTruth != null ? <TrueFalseTruthLine truth={tfTruth} /> : null}
           {feedback.corrected ? (
             <div className="cp-review-corrected">
-              <strong>Doğrusu:</strong> <RichBody text={feedback.corrected} />
+              <strong>Doğru ifade:</strong> <RichBody text={feedback.corrected} />
             </div>
           ) : null}
           {feedback.explanation ? (

@@ -308,7 +308,8 @@ describe("kartlar: oturum, not ve sonuç aynı listeden", () => {
 
   it("rota: notlandırma, tekrar ve kayıt aynı kart listesini okur", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain("const shownPayload = cardsAsShown(");
+    // `let`: ölçümsüz bitişte (çözülen soru 0) aynı içerik `scoreMeasured: false` işaretini alır (1 Aralık 2026).
+    expect(route).toMatch(/(?:const|let) shownPayload = cardsAsShown\(/);
     expect(route).toContain("let scored = scoreAttempt(kind, shownPayload, mergedAnswers, teachingV2);");
     // Sunucunun kart puanı oturumdaki sayımla aynı işlevden (`answer-tally.ts`).
     const cardsBranch = route.slice(route.indexOf('if (data.type === "cards") {'), route.indexOf('if (data.type === "oral") {', route.indexOf('if (data.type === "cards") {')));

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Check } from "lucide-react";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -581,9 +582,10 @@ function PreviewLessonLink() {
     <p className="mt-4 text-center text-sm">
       <Link
         href="/ornek"
-        className="text-[var(--cpx-muted)] underline-offset-4 hover:text-[var(--cpx-gold-hover)] hover:underline"
+        className="inline-flex items-center gap-1 text-[var(--cpx-muted)] underline-offset-4 hover:text-[var(--cpx-gold-hover)] hover:underline"
       >
-        Önce örnek bir dersi incele →
+        Önce örnek bir dersi incele
+        <CtaArrow />
       </Link>
     </p>
   );

@@ -11465,6 +11465,15 @@ body:has([aria-modal="true"]) .cx-growth {
   color: #f4ae0b;
 }
 
+/* Çözülen soru 0 (1 Aralık 2026): sayı yerine nötr satır; renk başarı/uyarı değil. */
+.cp-result-unmeasured {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--cp-text, inherit);
+}
+
 .cp-result-mood {
   margin: 0;
   font-weight: 600;

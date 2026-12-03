@@ -83,6 +83,8 @@ import { CampCard } from "@/components/camp/camp-card";
 import { InstallAppCard } from "@/components/pwa/install-app-card";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bestAttemptPct } from "@/lib/learning/best-attempt";
+import { tidyTitleSpacing } from "@/lib/text/title-spacing";
+import { measuredAttemptFields, measuredAttemptScore, measuredPct } from "@/lib/learning/measured-score";
 
 export const metadata = { title: "Sınav hazırlığı" };
 export const dynamic = "force-dynamic";
@@ -518,13 +520,12 @@ export default async function ExamPrepDetailPage({
 
   // kıyas ürünü yolun üstünde son biten etkinliği yüzdesiyle gösteriyor ("30% · PODCAST · Sonuçları gör").
   const lastAttempt = (attemptRows ?? []).find((row) => typeof row.node_id === "string");
+  // Ölçümsüz bitiş (çözülen soru 0) yüzde yazmaz; kayıttaki `0/1` "%0", eski `1/1` "%100" okunmaz (1 Aralık 2026).
+  const lastScore = lastAttempt ? measuredAttemptScore(lastAttempt) : null;
   const lastResult = lastAttempt
     ? {
         nodeId: lastAttempt.node_id as string,
-        pct:
-          typeof lastAttempt.score === "number" && typeof lastAttempt.total === "number" && lastAttempt.total > 0
-            ? Math.round((lastAttempt.score / lastAttempt.total) * 100)
-            : null,
+        pct: lastScore ? measuredPct(lastScore.score, lastScore.total) : null,
       }
     : null;
   // kıyas ürünü yolda biten her adımın yüzdesini yazıyor ("30% Podcast"): adımın son bitişi. Tek
@@ -576,8 +577,8 @@ export default async function ExamPrepDetailPage({
     skipKinds,
     attempts: (attemptRows ?? []).map((row) => ({
       nodeId: row.node_id as string,
-      score: typeof row.score === "number" ? row.score : null,
-      total: typeof row.total === "number" ? row.total : null,
+      // Ölçümsüz bitiş doğruluğa ve tahmin kapısına girmez (puanı yok); tamamlanma sayımı düğümden.
+      ...measuredAttemptFields(row),
       createdAt: row.created_at as string,
       solved: solvedQuestions(row.payload),
       ...attemptTopicFields(row),
@@ -848,13 +849,18 @@ export default async function ExamPrepDetailPage({
           cramSheetLocked: skipKinds.size > 0,
         }}
         examResult={examResultView}
-        title={prep.title ?? prep.exam_type}
+        // Başlık ortak temizleyiciden (1 Aralık 2026): kayıtlı eski adlarda "A , B" kalmışsa düzgün yazılır.
+        title={tidyTitleSpacing(String(prep.title ?? prep.exam_type))}
         examType={prep.exam_type}
         examDate={prep.exam_date}
         daysLabel={prep.exam_date ? `${daysUntilExam(prep.exam_date)} gün kaldı` : ""}
         progressPct={progress.pct}
         nodes={pathNodes}
         renderId={randomUUID()}
+        // İlerleme önbelleği (1 Aralık 2026): bu çizimden sonra biten etkinlik sayfayı açılışta sunucudan yeniletir.
+        renderedAt={Date.now()}
+        // Yol bölümlerinin "N adım" sayısı üst sayaçla aynı işlevden (Plus türleri ücretsiz hesapta sayılmaz).
+        pathSkipKinds={[...skipKinds]}
         lessonPreview={lessonPreview && previewNode ? { nodeId: previewNode.id, preview: lessonPreview } : null}
         firstTopicLock={firstTopicLocks?.summary ?? null}
         hasTopic={hasTopic}

@@ -1,6 +1,7 @@
 import { LEGACY_NODE_TITLES, PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { topicOnlyLabel, withoutGradeParts, withoutOutcomeCode } from "@/lib/learning/path-labels";
 import { ALL_TOPICS_KINDS, ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
+import { tidyTitleSpacing } from "@/lib/text/title-spacing";
 
 /**
  * Yol adımının öğrenciye görünen adı. Hazırlık sayfasının "Sıradaki" kartı ve Sınavlar listesindeki kart
@@ -15,7 +16,8 @@ export function nodeHeading(node: {
   const stored = node.title && LEGACY_NODE_TITLES[node.kind]?.includes(node.title.trim()) ? null : node.title;
   const raw = stored || PLAN_NODE_META[node.kind].title;
   // "9. Sınıf · Konu" kartta "9. Sınıf" yazıyordu (2 Kasım 2026): sınıf parçası başlık olmaz.
-  const parts = withoutGradeParts(raw.split(" · ").map((part) => withoutOutcomeCode(part.trim())));
+  // Boşluk ortak temizleyiciden (1 Aralık 2026): "Konu , Alt" başlığı kartta düzgün yazılır.
+  const parts = withoutGradeParts(raw.split(" · ").map((part) => tidyTitleSpacing(withoutOutcomeCode(part.trim()))));
   // Kavram birimli ders: "Konu · Ders 2/9: Hukukun kaynakları · dosya s.…" → dersin
   // kendi adı. kıyas ürünü kartta ana konuyu değil dersin adını yazar (3 Ekim 2026).
   const unit = parts.find((part) => /^Ders \d+\/\d+: /.test(part));

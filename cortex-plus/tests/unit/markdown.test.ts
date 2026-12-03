@@ -27,7 +27,8 @@ describe("markdown sanitization", () => {
     expect(html).toContain('<a href="/dokumanlar/abc?page=3#belge-onizleme"');
     expect(html).toContain("belge.pdf · s.3</a>");
     expect(html).toContain("<ul");
-    expect(html).toContain("<p>Kaynaklar:</p>");
+    // 1 Aralık 2026: "Kaynaklar:" ayracı düz paragraf değil, yapısal rozet.
+    expect(html).toContain('<span class="cx-source-badge" data-kind="sources">Kaynaklar</span>');
   });
 
   it("never links to external or scheme URLs", () => {

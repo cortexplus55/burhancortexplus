@@ -4,7 +4,7 @@
 import { SessionTools } from "./chrome";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { TrueFalseFocusCard } from "@/components/learning/true-false-focus-card";
-import { trueFalseExplanation } from "@/lib/learning/true-false-quality";
+import { trueFalseExplanationForDisplay } from "@/lib/learning/true-false-quality";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
 export function TrueFalsePlay({ life }: { life: NodeLifecycle }) {
@@ -28,8 +28,8 @@ export function TrueFalsePlay({ life }: { life: NodeLifecycle }) {
             picked={typeof answers[String(index)] === "boolean" ? (answers[String(index)] as boolean) : null}
             correct={items[index].correct === true}
             revealed={tfRevealed}
-            // Yanlış önermede açıklama "✏️ Doğrusu: …" ile başlar; eski kayıtlar da aynı biçimde gösterilir.
-            explanation={<RichBody text={trueFalseExplanation({ ...items[index], correct: items[index].correct === true, explanation: items[index].explanation ?? "" })} />}
+            // Yanlış önermede açıklama ekranda "✏️ Doğru ifade: …" ile başlar (kayıt "✏️ Doğrusu:"); eski kayıtlar da aynı biçimde.
+            explanation={<RichBody text={trueFalseExplanationForDisplay({ ...items[index], correct: items[index].correct === true, explanation: items[index].explanation ?? "" })} />}
             nextLabel={index + 1 < items.length ? "Sonraki önerme" : "Bitir"}
             streakBefore={streakBefore}
             mood={mood}

@@ -11,6 +11,7 @@ import {
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
   documentSuggestions,
   sourceNotice,
@@ -180,14 +181,14 @@ export function FlashcardStudio({
               <div className="ls-flash-face">
                 <span className="ls-flash-kicker">Soru</span>
                 <p className="ls-flash-text break-words [overflow-wrap:anywhere]">
-                  {card.front}
+                  <RichBody text={card.front} inline />
                 </p>
                 <span className="ls-credit">Çevirmek için dokun</span>
               </div>
               <div className="ls-flash-face ls-flash-face--back">
                 <span className="ls-flash-kicker">Cevap</span>
                 <p className="ls-flash-text break-words [overflow-wrap:anywhere]">
-                  {card.back}
+                  <RichBody text={card.back} inline />
                 </p>
                 <span className="ls-credit">Kartı değerlendirebilirsin</span>
               </div>

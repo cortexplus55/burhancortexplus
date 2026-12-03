@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SectionCard } from "@/components/ui-kit/empty-state";
 import { NetCard } from "@/components/level-check/mastery-map";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 import type { NetEstimate } from "@/lib/mastery-map/net";
 
@@ -11,8 +12,9 @@ export function IlerlemeNetSection({ prepNet }: { prepNet: { prepId: string; tit
       <div className="lc-box mm" data-testid="ilerleme-net">
         <NetCard net={prepNet.net} />
       </div>
-      <Link href={examPrepHomeHref(prepNet.prepId)} className="mt-4 inline-flex text-sm font-semibold text-[var(--cx-text-brand)]">
-        {"Hakimiyet Haritası'na git →"}
+      <Link href={examPrepHomeHref(prepNet.prepId)} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--cx-text-brand)]">
+        {"Hakimiyet Haritası'na git"}
+        <CtaArrow />
       </Link>
     </SectionCard>
   );

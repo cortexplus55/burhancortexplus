@@ -29,10 +29,13 @@ function formatText(text: string) {
       içinde `&amp;` tarayıcı tarafından geri çözülür. Ters bölü de yasak
       (6 Kasım 2026): tarayıcı `/\evil.com`'u `//evil.com` gibi okuyup dış
       adrese gider.
+
+      `cp-md-link` (1 Aralık 2026): bağlantının rengi temanın belirtecinden (`--cx-text-brand`, globals.css); tarayıcının
+      varsayılan bağlantı rengine hiçbir yüzeyde düşmez.
     */
     .replace(
       /\[([^\]\n]+)\]\((\/(?![/\\])[^\s)\\]*)\)/g,
-      '<a href="$2" class="underline underline-offset-2 hover:opacity-80">$1</a>',
+      '<a href="$2" class="cp-md-link underline underline-offset-2 hover:opacity-80">$1</a>',
     );
 }
 
@@ -267,9 +270,189 @@ export function calloutOf(inner: string): { kind: CalloutKind; label: string; bo
   return null;
 }
 
+/*
+  Başlıklar ve kaynak ayracı satırları (1 Aralık 2026, ürün sahibi: "h4 gibi başlık seviyeleri ya da sistem etiket
+  satırları desteklenmediği için ham '#' ekrana sızıyor"). Çizici başlığı yalnız bloğun başında ve "# " boşluğuyla
+  tanıyor, onu da `<p>` olarak basıyordu: paragrafın içindeki başlık satırı, boşluksuz "####Başlık" ve cümlenin
+  arkasına yapışmış "… bitti.#### Başlık" olduğu gibi kalıyordu. Şimdi önce her başlık satırı kendi bloğuna iner, sonra
+  gerçek `<h1>`…`<h6>` olarak çizilir. "Belgeden", "Genel bilgiden", "Materyal dışı" ve "Kaynaklar:" ayracı başlık
+  değil, yapısal rozettir. Kod bloğu, alıntı, tablo, satır içi kod, formül ve bağlantı içindeki "#"e dokunulmaz;
+  "C#", "#3 numaralı", cümle içindeki "#etiket" başlık sayılmaz.
+*/
+
+export type MarkdownHeading = { level: number; text: string };
+
+/**
+ * Satır bir Markdown başlığı mı. "#"…"######" ve ardından boşluk başlıktır; iki ya da daha çok "#" boşluksuz da
+ * ("####Başlık"). Tek "#" boşluksuzsa yalnız büyük harfle başlayan çok kelimeli satırda başlıktır ("#3 numaralı",
+ * "#etiket", "#Motivasyon" başlık değil). Yalnız "#" dizisinden oluşan satır boş başlıktır (çizilmez). Altıdan çok "#"
+ * altıncı düzeydir; sondaki kapanış dizisi ("## Başlık ##") düşer.
+ */
+export function headingOf(line: string): MarkdownHeading | null {
+  const match = line.match(/^[ \t]{0,3}(#+)(.*)$/u);
+  if (!match) return null;
+  const hashes = match[1]!.length;
+  const rest = match[2]!;
+  const level = Math.min(hashes, 6);
+  if (!rest.trim()) return { level, text: "" };
+  const spaced = /^[ \t]/.test(rest);
+  const glued = hashes >= 2 && /^\p{L}/u.test(rest);
+  const titled = hashes === 1 && /^\p{Lu}\S*[ \t]+\S/u.test(rest);
+  if (!spaced && !glued && !titled) return null;
+  return { level, text: rest.replace(/[ \t]+#+[ \t]*$/, "").trim() };
+}
+
+export type SourceBadgeKind = "document" | "general" | "sources";
+export type SourceLabel = { kind: SourceBadgeKind; label: string };
+
+const SOURCE_WORDS = "Belgeden|Genel bilgiden|Materyal dışı|Outside the material|Kaynaklar";
+const NOT_SHOWN = "(?:[ \\t]*[—–-][ \\t]*kaynak gösterilmez)?";
+/** Satırın tamamı bir kaynak ayracı: "#### Belgeden", "**Genel bilgiden:**", "Kaynaklar:" (Kaynaklar iki nokta ister). */
+const SOURCE_LINE = new RegExp(
+  `^[ \\t]*(#{1,6}[ \\t]*)?(\\*\\*)?(${SOURCE_WORDS})${NOT_SHOWN}[ \\t]*(?:\\2)?[ \\t]*(:?)[ \\t]*(?:\\2)?[ \\t]*$`,
+  "iu",
+);
+/** Satırın başında iki noktalı ayraç ve ardında metin: "Belgeden: Hücre zarı …" (Kaynaklar satır içinde ayraç değil). */
+const SOURCE_INLINE = new RegExp(
+  `^([ \\t]*(?:#{1,6}[ \\t]*)?(\\*\\*)?(?:Belgeden|Genel bilgiden|Materyal dışı|Outside the material)${NOT_SHOWN}[ \\t]*(?:\\2)?[ \\t]*:[ \\t]*(?:\\2)?)[ \\t]*(\\S.*)$`,
+  "iu",
+);
+
+function sourceLabelFor(word: string): SourceLabel {
+  const key = word.toLocaleLowerCase("tr");
+  if (key === "belgeden") return { kind: "document", label: "Belgeden" };
+  if (key === "genel bilgiden") return { kind: "general", label: "Genel bilgiden — kaynak gösterilmez" };
+  if (key === "kaynaklar") return { kind: "sources", label: "Kaynaklar" };
+  if (key.startsWith("out")) return { kind: "general", label: "Outside the material" };
+  return { kind: "general", label: "Materyal dışı" };
+}
+
+/** Satır (tek başına) bir kaynak ayracı mı; değilse null. */
+export function sourceLabelOf(line: string): SourceLabel | null {
+  const match = line.match(SOURCE_LINE);
+  if (!match) return null;
+  const word = match[3]!;
+  // "Kaynaklar" ancak iki noktayla ya da başlık işaretiyle ayraçtır; düz "Kaynaklar" bir cümlenin başı olabilir.
+  if (/^kaynaklar$/i.test(word) && !match[4] && !match[1]) return null;
+  return sourceLabelFor(word);
+}
+
+/** Yapısal rozet: ekranda başlık değil, türüne göre renklenen küçük hap (`components/chat/source-badge.tsx` ile aynı). */
+export function sourceBadgeHtml({ kind, label }: SourceLabel): string {
+  return `<p class="cx-source-line"><span class="cx-source-badge" data-kind="${kind}">${escapeHtml(label)}</span></p>`;
+}
+
+/** Satır içi kod, formül ve bağlantı korunur: içlerindeki "#" başlık sayılmaz. */
+const PROTECTED_SPAN = /`[^`\n]*`|\$\$[^$\n]*\$\$|\$[^$\n]+\$|\\\([^\n]*?\\\)|\[[^\]\n]*\]\([^)\n]*\)/g;
+/** Cümleye yapışık başlık: "… bitti.#### Başlık", "Not ## Özet" (en az iki "#"; harfle ya da "2. " gibi numarayla). */
+const GLUED_HEADING = /([^#\s])[ \t]*(#{2,6})(?!#)[ \t]*(?=\p{L}|\d+[.)][ \t])/gu;
+/** Cümle sonuna yapışık tek "#" başlık: "… bitti.# Başlık" (önce noktalama, sonra boşluk ve büyük harf; "C# dili" değil). */
+const GLUED_SINGLE = /([.!?:;)])[ \t]*#(?!#)[ \t]+(?=\p{Lu})/gu;
+/** Satırın sonunda kalan başlıksız "##" dizisi (akış yarıda ya da model artığı). */
+const DANGLING_HASHES = /([^#\s])[ \t]*#{2,6}[ \t]*$/u;
+
+function splitGluedHeadings(line: string): string {
+  if (!line.includes("#")) return line;
+  const kept: string[] = [];
+  const masked = line.replace(PROTECTED_SPAN, (span) => {
+    kept.push(span);
+    return `\u0000${kept.length - 1}\u0000`;
+  });
+  const split = masked
+    .replace(GLUED_HEADING, "$1\n$2 ")
+    .replace(GLUED_SINGLE, "$1\n# ")
+    .replace(DANGLING_HASHES, "$1");
+  return split.replace(/\u0000(\d+)\u0000/g, (_all, index: string) => kept[Number(index)] ?? "");
+}
+
+/**
+ * Başlık ve kaynak ayracı satırlarını kendi bloklarına ayırır (önü ve arkası boş satır). `plain`: kopyala ve sesli
+ * okuma için başlık işareti düşer, başlığın metni kalır. Kod bloğu, çok satırlı formül, alıntı ve tablo satırlarına
+ * dokunulmaz (alıntının içi kendi çiziminde aynı yoldan geçer).
+ */
+function layoutHeadingLines(content: string, plain: boolean): string {
+  const out: string[] = [];
+  let fence = false;
+  let displayMath = false;
+  const isolate = (line: string) => {
+    if (out.length && out[out.length - 1]!.trim()) out.push("");
+    out.push(line);
+    out.push("");
+  };
+  for (const raw of content.replace(/\r\n?/g, "\n").split("\n")) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("```")) {
+      fence = !fence;
+      out.push(raw);
+      continue;
+    }
+    if (fence) {
+      out.push(raw);
+      continue;
+    }
+    const dollars = raw.match(/\$\$/g)?.length ?? 0;
+    if (displayMath) {
+      if (dollars % 2 === 1 || /\\\]/.test(raw)) displayMath = false;
+      out.push(raw);
+      continue;
+    }
+    if (dollars % 2 === 1 || (/\\\[/.test(raw) && !/\\\]/.test(raw))) {
+      displayMath = true;
+      out.push(raw);
+      continue;
+    }
+    if (/^\s*[>|]/.test(raw)) {
+      out.push(raw);
+      continue;
+    }
+    for (const line of splitGluedHeadings(raw).split("\n")) {
+      if (sourceLabelOf(line)) {
+        isolate(plain ? line.replace(/^[ \t]*#{1,6}[ \t]*/, "").trim() : line.trim());
+        continue;
+      }
+      const inline = line.match(SOURCE_INLINE);
+      if (inline) {
+        // Düz metinde etiket cümlesiyle aynı satırda kalır ("Belgeden: …"); ekranda rozet ayrı satırda.
+        if (plain) out.push(line.replace(/^[ \t]*#{1,6}[ \t]*/, ""));
+        else {
+          isolate(inline[1]!.trim());
+          out.push(inline[3]!);
+        }
+        continue;
+      }
+      const heading = headingOf(line);
+      if (heading) {
+        // Boş başlık ("####" tek başına) hiç çizilmez.
+        if (heading.text) isolate(plain ? heading.text : line.trim());
+        continue;
+      }
+      out.push(line);
+    }
+  }
+  return out.join("\n");
+}
+
+/** Başlık ve kaynak ayracı satırları kendi bloklarında (öğretmen v3 bölümleri de buna göre ayrılır). */
+export function separateHeadingLines(content: string): string {
+  return layoutHeadingLines(content, false);
+}
+
+/** Kopyala ve sesli okuma için: başlık işaretleri ("#", "####", yapışık "… bitti.## Özet") düşer, metni kalır. */
+export function plainMarkdownHeadings(content: string): string {
+  return layoutHeadingLines(content, true).replace(/\n{3,}/g, "\n\n");
+}
+
+const HEADING_SIZE = ["text-lg", "text-base", "text-sm", "text-sm", "text-sm", "text-sm"] as const;
+
+function renderHeading(heading: MarkdownHeading, math: MathRender): string {
+  if (!heading.text) return "";
+  const level = heading.level;
+  return `<h${level} class="cp-md-h ${HEADING_SIZE[level - 1]} font-semibold">${renderInline(heading.text, math)}</h${level}>`;
+}
+
 export function renderMarkdownWith(content: string, math: MathRender): string {
   return mergeContinuingLists(
-    separateQuoteBlocks(expandGluedLists(content))
+    separateQuoteBlocks(expandGluedLists(separateHeadingLines(content)))
       .split(/\n{2,}/)
       .flatMap(splitTableBlock)
       .flatMap(splitTrailingList),
@@ -290,6 +473,10 @@ export function renderMarkdownWith(content: string, math: MathRender): string {
         return `<aside class="cp-callout cp-callout--${callout.kind}" data-callout="${callout.kind}"><p class="cp-callout-label">${callout.label}</p><div class="cp-callout-body">${body}</div></aside>`;
       }
 
+      // Kaynak ayracı ("Belgeden", "Genel bilgiden", "Kaynaklar:") başlık değil, rozet.
+      const source = sourceLabelOf(trimmed);
+      if (source) return sourceBadgeHtml(source);
+
       const mathOnly = splitMath(trimmed);
       if (mathOnly.length === 1 && mathOnly[0]?.type === "math" && mathOnly[0].display) {
         return `<div class="cp-md-formula">${math(mathOnly[0].value, true)}</div>`;
@@ -305,13 +492,12 @@ export function renderMarkdownWith(content: string, math: MathRender): string {
         )}</code></pre>`;
       }
 
-      if (/^#{1,6}\s/.test(trimmed)) {
-        const level = trimmed.match(/^#+/)?.[0].length ?? 1;
-        const size = level === 1 ? "text-lg" : level === 2 ? "text-base" : "text-sm";
-        return `<p class="${size} font-semibold">${renderInline(
-          trimmed.replace(/^#+\s*/, ""),
-          math,
-        )}</p>`;
+      // Başlık kendi bloğunda (separateHeadingLines); gerçek <h1>…<h6>. Ardına satır kalmışsa o satırlar ayrıca çizilir.
+      const firstLine = trimmed.split("\n")[0]!;
+      const heading = headingOf(firstLine);
+      if (heading) {
+        const rest = trimmed.slice(firstLine.length).trim();
+        return renderHeading(heading, math) + (rest ? renderMarkdownWith(rest, math) : "");
       }
 
       const ordered = /^\d+\./.test(trimmed);

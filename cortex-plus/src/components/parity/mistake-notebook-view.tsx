@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, RotateCcw } from "lucide-react";
 import type { MistakeQuestionGroup } from "@/lib/learning/mistake-notebook";
 import { MistakeRunner } from "@/components/parity/mistake-runner";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { PageShell } from "@/components/parity/page-shell";
 
 /**
@@ -167,8 +168,9 @@ export function MistakeNotebookView({
                 Konulara dağıtılmış 10 soru, beş dakika
               </span>
             </span>
-            <span className="shrink-0 text-sm font-semibold text-[#9aa6ff]">
-              Başla →
+            <span className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-[#9aa6ff]">
+              Başla
+              <CtaArrow />
             </span>
           </Link>
 

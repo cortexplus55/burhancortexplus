@@ -10,6 +10,8 @@ import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import { nodeHeading } from "@/lib/learning/node-heading";
 import { istanbulDay } from "@/lib/chat/chat-display";
 import { pathCompletion } from "@/lib/learning/prep-metrics";
+import { pathStepLabel } from "@/lib/learning/path-step-labels";
+import { tidyTitleSpacing } from "@/lib/text/title-spacing";
 
 type PrepRow = {
   id: string;
@@ -45,9 +47,12 @@ export function nextPrepStep(
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
   if (!next?.id || !next.kind) return null;
   const kind = next.kind as PlanNodeKind;
+  // Ayırt edici adım adı (1 Aralık 2026): aynı konudaki ikinci test "Pekiştirme testi"; yol ve adım sayfasıyla aynı işlev.
+  const steps = nodes.flatMap((node) => (node.kind ? [{ ...node, kind: node.kind }] : []));
+  const own = steps.find((node) => node.id === next.id) ?? { ...next, kind };
   return {
     kind,
-    kindLabel: PLAN_NODE_META[kind].title,
+    kindLabel: pathStepLabel(own, steps),
     heading: nodeHeading({ kind, title: next.title, sessionMeta: next.sessionMeta }),
     minutes: activityDurationMinutes(kind, { known: next.sessionMeta?.activityMinutes ?? null }),
     href: examPrepNodeHref(prepId, next.id),
@@ -68,7 +73,8 @@ export function toPrepCard(
   const nextStep = prep.exam_date && prep.exam_date < today ? null : nextPrepStep(prep.id, nodes, skipKinds);
   return {
     id: prep.id,
-    title: prep.title ?? prep.exam_type,
+    // Kayıtlı eski adlarda "A , B" kalmışsa kartta düzgün yazılır (1 Aralık 2026, ortak temizleyici).
+    title: tidyTitleSpacing(prep.title ?? prep.exam_type),
     examType: prep.exam_type,
     progressPct: progress.pct,
     daysLabel: prep.exam_date
@@ -267,7 +273,7 @@ export async function loadContinueStep(
     : null;
   return {
     prepId: String(prep.id),
-    prepTitle: String(prep.title ?? prep.exam_type),
+    prepTitle: tidyTitleSpacing(String(prep.title ?? prep.exam_type)),
     next,
     subject: (prep.exam_type as string | null) ?? null,
     progress: pathCompletion(

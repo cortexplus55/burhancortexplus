@@ -50,6 +50,7 @@ import type { NodeSource } from "@/components/parity/node-sources";
 import { DEFAULT_PODCAST_LENGTH, type PodcastLength } from "@/lib/learning/podcast-formats";
 import { LESSON_PODCAST_GATE, nodeGateForCode, type NodeGate } from "./gates";
 import { isReviewWin, noteLearningWin } from "@/lib/platform/native-review";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 
 /** Öbür sekmenin üretimini bekleme: 3 sn'de bir, en çok ~3 dk (ders yazımı tavanı). */
 const SHARED_WAIT_MS = 3_000;
@@ -190,6 +191,11 @@ export type SaveJob = {
 export type ExamNodeSessionProps = {
   /** Kavram birimli derste dersin kendi adı; kurulum ekranları bunu gösterir. */
   unitTitle?: string | null;
+  /**
+   * Adımın ayırt edici tür adı (1 Aralık 2026, `pathStepLabel`): aynı konudaki ikinci test "Pekiştirme testi",
+   * bölünmüş ünitenin dersi "Ders 2/3". Yalnız türün sabit adından farklıysa verilir; kurulum başlığı onu yazar.
+   */
+  stepLabel?: string | null;
   /** Düğüm daha önce bitirildiyse hazırlık ekranı kendiliğinden yeniden kaydedilmez. */
   nodeDone?: boolean;
   /** Faz 4: bitmiş adımda açık yeni üretim (`?yeni=1`, "Yeni 8 Kart Üret (8 Kredi)"). */
@@ -292,6 +298,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     regenerate = false,
     regenerateHref = null,
     restudyNextHref = null,
+    stepLabel = null,
   } = props;
   const router = useRouter();
   const isAdmin = useIsFounder();
@@ -304,7 +311,11 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   // Kredi kapısının cümlesi: ücretsiz hakkı aşan işte (podcast, sözlü) "doldu" denmez (free-reach.ts).
   const shellAccount = useStudentShellAccount();
   const gateCopy = creditGateCopy(kind, shellAccount?.isPremium ?? false);
-  const meta = PLAN_NODE_META[kind];
+  // Ayırt edici adım adı (1 Aralık 2026): yol ve "Sıradaki" kartı "Pekiştirme testi" derken kurulum "Testler" demesin.
+  const meta = useMemo(
+    () => (stepLabel?.trim() ? { ...PLAN_NODE_META[kind], setupLabel: stepLabel.trim() } : PLAN_NODE_META[kind]),
+    [kind, stepLabel],
+  );
   // Referans üründeki sıra: aşinalık → ruh hali → kurulum. İkisi de zorunlu değil;
   // "setup"tan geri dönülebilsin diye aynı stage makinesinde tutuluyorlar.
   const isOral = kind === "oral";
@@ -1404,6 +1415,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   }
 
   function applyComplete(data: Record<string, unknown>, moveStage: boolean) {
+    // İlerleme önbelleği (1 Aralık 2026): bitişin her yolu (yanıt, yoklama, yeniden dene) buradan geçer; hazırlık
+    // sayfası ve /ilerleme açılırken bayat çizimi sunucudan yeniler. Ardındaki `router.refresh()` önbelleği boşaltır.
+    markProgressStale(prepId);
     clearClientRequestId();
     setSaveError(null);
     completeRequestIdRef.current = null;
@@ -1416,9 +1430,11 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     setGradingSince(null);
     setGradingLate(false);
     setResultPolling(null);
+    // `total: 0` = çözülen soru 0 (1 Aralık 2026): puansız sonuç, "Soru çözülmedi". Eskiden `|| 1` onu 1'e çeviriyordu.
+    const reportedTotal = typeof data.total === "number" ? data.total : Number.NaN;
     setScore({
       score: Number(data.score) || 0,
-      total: Number(data.total) || 1,
+      total: Number.isFinite(reportedTotal) && reportedTotal >= 0 ? reportedTotal : 1,
       retried: Number(data.retried) || 0,
     });
     const earned = Number(data.stars) || 0;

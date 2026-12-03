@@ -2,6 +2,7 @@ import { extractFollowUps } from "@/lib/teacher/follow-ups";
 import { splitActionMarkers, type ChatAction } from "@/lib/ai/chat-material-link";
 import { stripOrphanCitations } from "@/lib/ai/chat-answer-settle";
 import { plainTutorText } from "@/lib/learning/tutor-reply";
+import { separateHeadingLines } from "@/lib/markdown-core";
 
 /*
   Öğretmen v3 ekranı (teacher.v2 ana sohbeti, 21 Kasım 2026, ürün sahibi: "teknik damgalarla boğulmuş, karşımda canlı bir
@@ -109,7 +110,9 @@ export function cleanV3Reply(content: string): V3Reply {
     .replace(DROP_MARKERS, "")
     .replace(OUTSIDE_BADGE, `\n\n${V3_GENERAL_MARK}\n\n`)
     .replace(OTHER_BADGE, "");
-  body = labelLines(body);
+  // Cümleye yapışık başlık ve etiket ("… bitti.#### Genel bilgiden") önce kendi satırına iner (1 Aralık 2026); yoksa
+  // bölüm işareti kaçıyor, etiket metinde kalıyordu.
+  body = labelLines(separateHeadingLines(body));
   // Kaynak kartı çizilmediği için metindeki çıplak atıfların karşılığı yok: hepsi gider (kod bloğuna dokunulmaz).
   body = stripOrphanCitations(body);
   body = tidyMarks(body)

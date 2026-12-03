@@ -3,6 +3,7 @@ import { mockElapsedLabel } from "@/lib/learning/mock-exam/time-limit";
 import { notFound } from "next/navigation";
 import { ArrowRight, BookOpen, ListChecks, RotateCcw } from "lucide-react";
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { cn } from "@/lib/utils";
@@ -138,8 +139,9 @@ export default async function ExamPrepSonucPage({
       <ParitySorShell {...shell}>
         <div className="mx-auto max-w-xl px-4 py-16 text-center">
           <p className="text-[color:var(--cp-muted)]">Bu deneme bulunamadı.</p>
-          <Link href={`/deneme-sinavlari/${prepId}`} className="mt-4 inline-block text-sm text-action">
-            ← Çalışma yoluna dön
+          <Link href={`/deneme-sinavlari/${prepId}`} className="mt-4 inline-flex items-center gap-1 text-sm text-action">
+            <CtaArrow direction="back" />
+            Çalışma yoluna dön
           </Link>
         </div>
       </ParitySorShell>
@@ -160,9 +162,10 @@ export default async function ExamPrepSonucPage({
       <div className="mx-auto max-w-[640px] px-4 py-8">
         <Link
           href={`/deneme-sinavlari/${prepId}`}
-          className="text-sm text-[color:var(--cp-muted)] hover:text-[color:var(--cp-text)]"
+          className="inline-flex items-center gap-1 text-sm text-[color:var(--cp-muted)] hover:text-[color:var(--cp-text)]"
         >
-          ← Çalışma yoluna dön
+          <CtaArrow direction="back" />
+          Çalışma yoluna dön
         </Link>
 
         <section className="pm-card mt-6 rounded-3xl p-8 text-center">

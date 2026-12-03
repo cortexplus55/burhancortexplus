@@ -297,9 +297,8 @@ describe("Kusur 4 — podcast, ders sayacı, Devam et, bileşke", () => {
     const steps = read("src/components/parity/exam-lesson-steps.tsx");
     expect(steps).toContain("export const ADVANCE_UNLOCK_MS = 3000;");
     expect(steps).toMatch(/finally \{\s*window\.clearTimeout\(unlock\);\s*setAdvancing\(false\);/);
-    expect(read("src/components/parity/exam-node-session.tsx")).toContain(
-      "return finish(Object.keys(payloadAnswers).length ? payloadAnswers : undefined);",
-    );
+    // 1 Aralık 2026: cevap listesi boş da olsa gider (sunucu "soru çözülmedi"yi görür, sahte %100 yazmaz).
+    expect(read("src/components/parity/exam-node-session.tsx")).toContain("return finish(payloadAnswers);");
   });
 
   it("bileşke ve ters fonksiyonun tersine çevrilmesi yakalanır, doğrusu geçer", () => {

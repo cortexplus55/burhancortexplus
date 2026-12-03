@@ -23,6 +23,7 @@ import { parseMood, type Familiarity } from "@/lib/learning/session-signals";
 import { moodAskedSince } from "@/lib/learning/lesson-open";
 import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flags";
 import { CARD_DECK_KINDS, nextRestudyHref, parseRestudyToken } from "@/lib/learning/free-restudy";
+import { loadRestudyNodes } from "@/lib/learning/restudy-nodes";
 import { LEARNED_SKIP_KINDS, topicReviewStateForNode } from "@/lib/learning/learned-skip";
 import { TARGETED_FIRST_KINDS } from "@/lib/learning/learned-skip-copy";
 import { LearnedSkipBar, TargetedFirstBar } from "@/components/parity/learned-skip-bar";
@@ -51,6 +52,7 @@ import { FirstTopicLockPage } from "@/components/parity/first-topic-lock";
 import { headers } from "next/headers";
 import { createTimer } from "@/lib/learning/mock-exam/timing";
 import { handleNodeRequest } from "@/lib/learning/node/handler";
+import { isDistinctStepLabel, pathStepLabel, type StepLabelNode } from "@/lib/learning/path-step-labels";
 
 async function requestOrigin(): Promise<string> {
   const h = await headers();
@@ -160,7 +162,8 @@ export default async function ExamNodePage({
   }).catch(() => null);
   const wave = await Promise.all([
     firstTopicLockPromise,
-    supabase.from("exam_prep_nodes").select("status").eq("exam_prep_id", prepId),
+    // Kardeş adımlar (1 Aralık 2026): tanı kararı durumu, ayırt edici adım adı (`pathStepLabel`) türü ve konuyu okur.
+    supabase.from("exam_prep_nodes").select("id, kind, title, status, sort_order, session_meta").eq("exam_prep_id", prepId),
     topicMatch
       ? supabase
           .from("exam_prep_topics")
@@ -395,24 +398,13 @@ export default async function ExamNodePage({
   const lessonReviewSaved = opensSavedLesson({ kind: node.kind as string, status: node.status as string, query: { incele, tekrar, farkli, konu, yeni } });
   // Faz 4 "Yolu Yeniden Çalış (Ücretsiz)": turun sıradaki adımı (belirteç adreste; tur bittiyse karne).
   const restudyNextHref = parseRestudyToken(yeniden)
-    ? await (async () => {
-        const { data: rows } = await supabase
-          .from("exam_prep_nodes")
-          .select("id, kind, status, sort_order")
-          .eq("exam_prep_id", prepId)
-          .order("sort_order");
-        return nextRestudyHref({
-          prepId,
-          token: String(yeniden),
-          currentNodeId: nodeId,
-          nodes: (rows ?? []).map((row) => ({
-            id: String(row.id),
-            kind: String(row.kind),
-            status: String(row.status),
-            sortOrder: Number(row.sort_order ?? 0),
-          })),
-        });
-      })()
+    ? nextRestudyHref({
+        prepId,
+        token: String(yeniden),
+        currentNodeId: nodeId,
+        // Yönlendiriciyle aynı liste (kayıtlı gövde dahil): aynı tohum aynı sırayı verir.
+        nodes: await loadRestudyNodes(service, { prepId, userId: user.id }),
+      })
     : null;
   // Faz 4 madde 3.4: konusu "Öğrendin" olan tekrar adımı 0 kredi ile atlanabilir; Zayıf / Gelişiyor / tuzak konuda
   // zayıf nokta ve odaklı pratik önce ücretsiz hedefli tekrarı önerir. Açık deneme sürerken gösterilmez.
@@ -437,6 +429,22 @@ export default async function ExamNodePage({
   });
   // Önizleme loading sınırındakiyle aynı havuz ilk ekranı (250 ms sınırlı okuma; yetişmezse istemci belleği).
   const previewTitle = (node as { title?: string | null }).title ?? topicLabel ?? "";
+  // Ayırt edici adım adı (1 Aralık 2026): yol, "Sıradaki" kartı ve Sınavlar kartıyla aynı işlevden (`pathStepLabel`).
+  const siblingSteps: StepLabelNode[] = ((nodeRows ?? []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id ?? ""),
+    kind: String(row.kind ?? ""),
+    title: typeof row.title === "string" ? row.title : null,
+    sortOrder: Number(row.sort_order ?? 0),
+    sessionMeta: row.session_meta && typeof row.session_meta === "object" ? (row.session_meta as StepLabelNode["sessionMeta"]) : null,
+  }));
+  const ownStep: StepLabelNode = siblingSteps.find((step) => step.id === node.id) ?? {
+    id: node.id as string,
+    kind: String(node.kind),
+    title: (node as { title?: string | null }).title ?? null,
+    sessionMeta: node.session_meta && typeof node.session_meta === "object" ? (node.session_meta as StepLabelNode["sessionMeta"]) : null,
+  };
+  const stepLabelText = pathStepLabel(ownStep, siblingSteps);
+  const stepLabel = isDistinctStepLabel(String(node.kind), stepLabelText) ? stepLabelText : null;
   // "Tekrar İncele (Kredisiz)" (3 Kasım 2026): kayıtlı dersin ilk ekranı sunucu çiziminde; tam kayıt arkadan gelir.
   const initialLessonPreview = autoOpenLesson && farkli !== "1"
     ? await poolLessonPreview(service, { prefs: prep.learning_preferences, topicLabel, title: previewTitle }).catch(() => null)
@@ -486,6 +494,7 @@ export default async function ExamNodePage({
         language={prepLanguage(prep.learning_preferences)}
         subject={(prep.exam_type as string | null) ?? null}
         unitTitle={sessionMeta?.unitTitle ?? null}
+        stepLabel={stepLabel}
         activityMinutes={sessionMeta?.activityMinutes ?? null}
         nodeDone={node.status === "done"}
         regenerate={yeni === "1" && node.status === "done"}

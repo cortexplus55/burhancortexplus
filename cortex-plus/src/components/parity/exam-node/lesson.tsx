@@ -46,15 +46,17 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
             reexplainBadge={reexplainBadge}
             onFinish={(missed, lessonAnswers, retryAnswers) => {
               const indexes = (missed ?? []).filter((index) => Number.isInteger(index));
-              const payloadAnswers: Record<string, unknown> = {};
+              // `lessonAnswers` her zaman gider, boş da olsa (1 Aralık 2026): sunucu "soru cevaplanmadı"yı açıkça görür
+              // ve puanı ölçümsüz yazar ("Soru çözülmedi"). Önceden boş liste hiç gönderilmiyor, eski istemci yolu
+              // bütün soruları doğru sayıyordu (zaman aşımında erken bitiş "%100").
+              const payloadAnswers: Record<string, unknown> = {
+                lessonAnswers: (lessonAnswers ?? {}) as Record<string, LessonCheckAnswer>,
+              };
               if (indexes.length) payloadAnswers.lessonMisses = indexes;
-              if (lessonAnswers && Object.keys(lessonAnswers).length) {
-                payloadAnswers.lessonAnswers = lessonAnswers as Record<string, LessonCheckAnswer>;
-              }
               if (retryAnswers && Object.keys(retryAnswers).length) {
                 payloadAnswers.retryAnswers = retryAnswers as Record<string, LessonCheckAnswer>;
               }
-              return finish(Object.keys(payloadAnswers).length ? payloadAnswers : undefined);
+              return finish(payloadAnswers);
             }}
             onClose={() => router.push(`/deneme-sinavlari/${prepId}`)}
             toolbar={sources.length ? <NodeSources sources={sources} /> : null}

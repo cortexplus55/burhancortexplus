@@ -1,3 +1,5 @@
+import { tidyTitleSpacing } from "@/lib/text/title-spacing";
+
 /**
  * "Sırada ne var" listesi (2 Kasım 2026): her satırda yinelenen "9. Sınıf · " gibi ortak ön ek bir kez
  * yazılır, aynı satır iki kez görünmez. Ön ek tüm satırlarda aynıysa `prefix` olarak döner.
@@ -38,9 +40,12 @@ export function withoutOutcomeCode(label: string): string {
   return stripped.trim() ? stripped : label;
 }
 
-/** "9. Sınıf · Konu" → "Konu": sınıf düzeyi bağlam olarak bir kez yazılır, etiket yalnız konudur. */
+/**
+ * "9. Sınıf · Konu" → "Konu": sınıf düzeyi bağlam olarak bir kez yazılır, etiket yalnız konudur. Boşluk ortak
+ * temizleyiciden (1 Aralık 2026): kayıtlı eski adlardaki "Konu , Alt" ekranda düzgün görünür.
+ */
 export function topicOnlyLabel(label: string): string {
-  return withoutGradeParts(label.split(" · ").map((part) => withoutOutcomeCode(part.trim()))).join(" · ");
+  return withoutGradeParts(label.split(" · ").map((part) => tidyTitleSpacing(withoutOutcomeCode(part.trim())))).join(" · ");
 }
 
 /** "9. Sınıf · Konu" → "9. Sınıf"; sınıf parçası yoksa null. */

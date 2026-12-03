@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { X } from "lucide-react";
 import { toast } from "sonner";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cn } from "@/lib/utils";
 
 export function ExamTopicPick({
@@ -45,7 +46,8 @@ export function ExamTopicPick({
     <div className="cp-exam-page cp-topic-pick-page">
       <div className="cp-topic-pick-top">
         <Link href={backHref} className="cp-back-pill">
-          ← Geri
+          <CtaArrow direction="back" />
+          Geri
         </Link>
         <Link href={backHref} className="cp-topic-pick-x" aria-label="Kapat">
           <X className="h-4 w-4" />
@@ -71,7 +73,7 @@ export function ExamTopicPick({
               <span className="cp-topic-num">{index + 1}</span>
               <strong>{topic.label}</strong>
               <span className="cp-topic-chevron" aria-hidden>
-                →
+                <CtaArrow />
               </span>
             </button>
           </li>

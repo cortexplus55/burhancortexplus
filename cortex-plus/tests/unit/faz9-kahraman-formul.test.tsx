@@ -134,7 +134,7 @@ describe("kahramanın altı tek satır", () => {
     const foot = container.querySelector("[data-hero-foot]") as HTMLElement;
     expect(foot.tagName).toBe("P");
     const text = (foot.textContent ?? "").replace(/\s+/g, " ").trim();
-    expect(text).toBe("Kart istemiyoruz · İlk dersin süresiz ücretsiz · Notun yoksa hazır müfredattan başla→ · Örnek dersi incele");
+    expect(text).toBe("Kart istemiyoruz · İlk dersin süresiz ücretsiz · Notun yoksa hazır müfredattan başla · Örnek dersi incele");
     // Ayraçlar ekran okuyucuda okunmaz.
     for (const sep of foot.querySelectorAll(".hm-foot-sep")) expect(sep.getAttribute("aria-hidden")).toBe("true");
     const links = within(foot).getAllByRole("link");

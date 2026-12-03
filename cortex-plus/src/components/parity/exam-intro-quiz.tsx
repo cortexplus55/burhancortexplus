@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ExamQuizPlay } from "@/components/parity/exam-quiz-play";
+import { RichBody } from "@/components/parity/lesson-rich-text";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import type { PublicQuizQuestion } from "@/lib/learning/exam-quiz";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
@@ -242,7 +244,8 @@ export function ExamIntroQuiz({
     <div className="cp-exam-page cp-exam-node">
       <div className="cp-exam-study-bar">
         <Link href={home} className="cp-back-pill">
-          ← Geri
+          <CtaArrow direction="back" />
+          Geri
         </Link>
         <Link href={home} className="cp-back-pill">
           ×
@@ -398,7 +401,7 @@ export function ExamIntroQuiz({
                     {diagnostic.evidence.map((item) => (
                       <li key={`${item.questionIndex}-${item.topicLabel}`}>
                         {item.correct ? "✓" : "✗"} {item.topicLabel} ·{" "}
-                        {SKILL_TR[item.skill] ?? item.skill}: {item.questionPreview}
+                        {SKILL_TR[item.skill] ?? item.skill}: <RichBody text={item.questionPreview} inline />
                       </li>
                     ))}
                   </ul>

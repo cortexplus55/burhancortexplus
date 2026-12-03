@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { formatDayLong } from "@/lib/format";
 import { PAPER_LETTERS, PAPER_MAX_PHOTOS, isChoiceQuestion, type PaperQuestion } from "@/lib/learning/paper-exam";
 import { encodeImage } from "@/lib/upload/compress-image";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 import "@/styles/paper-exam.css";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 
@@ -171,6 +172,7 @@ export function PaperExamRunner({
         body: JSON.stringify({ examId, answers: body.answers }),
       });
       if (!graded.ok) throw new Error("grade");
+      markProgressStale(prepId);
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } catch {
       toast.error("Fotoğraflar okunamadı. Daha net, tam sayfa fotoğraflarla yeniden dene.");

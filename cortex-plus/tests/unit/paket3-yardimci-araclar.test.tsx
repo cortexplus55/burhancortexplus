@@ -43,6 +43,27 @@ function formulaLesson(title: string, expressions: string[]): LessonV3 {
   } as unknown as LessonV3;
 }
 
+/**
+ * Konu bölümü olan ders: 1 Aralık 2026'dan beri formül yalnız özette durur (bölümde ikinci kez yok); rozet testi bölüm
+ * ister, bu yüzden formülün yanında bir "Akılda tut" satırı.
+ */
+function sectionLesson(title: string, expression: string, note: string): LessonV3 {
+  return {
+    format: 3,
+    title,
+    screens: [
+      {
+        heading: title,
+        concept: title,
+        blocks: [
+          { type: "formula", formula: { title: "Bağıntı", expression } },
+          { type: "note", note: { title: "Akılda tut", body: note, tone: "remember" } },
+        ],
+      },
+    ],
+  } as unknown as LessonV3;
+}
+
 describe("#1 sınav sabahı: zayıf konu ve formül tekrarı", () => {
   it("yalnız %75 altı ya da açık yanlışı olan konu dikkat ister; %100 konu 'Zayıf · %100' olmaz", () => {
     expect(cramWeakReason({ percent: 100, openWrongs: 0 })).toBeNull();
@@ -59,9 +80,9 @@ describe("#1 sınav sabahı: zayıf konu ve formül tekrarı", () => {
         { key: "t3", label: "Islahat Fermanı" },
       ],
       lessons: [
-        { topicKey: "t1", lesson: formulaLesson("Kuruluş", ["Yıl farkı = 1326 − 1299"]) },
-        { topicKey: "t2", lesson: formulaLesson("Tanzimat", ["Süre = bitiş − başlangıç"]) },
-        { topicKey: "t3", lesson: formulaLesson("Islahat", ["Toplam = A + B"]) },
+        { topicKey: "t1", lesson: sectionLesson("Kuruluş", "Yıl farkı = 1326 − 1299", "Kuruluş dönemi beylikten devlete geçiştir.") },
+        { topicKey: "t2", lesson: sectionLesson("Tanzimat", "Süre = bitiş − başlangıç", "Ferman padişahın yetkisini sınırlar.") },
+        { topicKey: "t3", lesson: sectionLesson("Islahat", "Toplam = A + B", "Islahat gayrimüslimlere yeni haklar tanır.") },
       ],
       focusTopics: [
         { label: "Osmanlı Kuruluş Dönemi", percent: 100, openWrongs: 0 },
@@ -84,7 +105,7 @@ describe("#1 sınav sabahı: zayıf konu ve formül tekrarı", () => {
   it("zayıf konu yoksa 'Önce bunlara bak' satırı çıkmaz", () => {
     const sheet = buildCramSheet({
       topics: [{ key: "t1", label: "Hücre Zarı" }],
-      lessons: [{ topicKey: "t1", lesson: formulaLesson("Zar", ["Oran = yüzey / hacim"]) }],
+      lessons: [{ topicKey: "t1", lesson: sectionLesson("Zar", "Oran = yüzey / hacim", "Zar seçici geçirgendir.") }],
       focusTopics: [{ label: "Hücre Zarı", percent: 92, openWrongs: 0 }],
     });
     expect(sheet.focusTopics).toEqual([]);
@@ -115,7 +136,8 @@ describe("#1 sınav sabahı: zayıf konu ve formül tekrarı", () => {
     });
     const rows = sheet.sections.flatMap((section) => section.items.filter((item) => item.kind === "formula").map((item) => item.text));
     // 29 Kasım 2026: birleşik kart (A ve Ç) tekil kartı (A) kapsar; tekil kart düşer, birleşik kart onun yerinde kalır.
-    expect(rows).toEqual(["A = π·r²; Ç = 2·π·r", "Pₙ = P₀ · (1 + i)ⁿ"]);
+    // 1 Aralık 2026: özette duran formül konu bölümünde ikinci kez yok.
+    expect(rows).toEqual([]);
     expect(sheet.formulas.map((formula) => formula.text)).toEqual(["A = π·r²; Ç = 2·π·r", "Pₙ = P₀ · (1 + i)ⁿ"]);
   });
 

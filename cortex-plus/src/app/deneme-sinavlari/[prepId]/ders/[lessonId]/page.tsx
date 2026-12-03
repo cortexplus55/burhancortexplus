@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ExamLessonBody } from "@/components/parity/exam-lesson-body";
 import { ExamLessonToolbar } from "@/components/parity/exam-lesson-toolbar";
 import { ExamLessonSteps } from "@/components/parity/exam-lesson-steps";
+import { CtaArrow } from "@/components/ui/cta-arrow";
 import { readLessonV3 } from "@/lib/learning/lesson-v3";
 import { readSourceCorrectionWarning } from "@/lib/learning/source-correction";
 import { ParitySorShell } from "@/components/parity/sor-shell";
@@ -58,7 +59,8 @@ export default async function ExamPrepLessonPage({
     <ParitySorShell {...shell} chrome="session">
       <article className="cp-exam-page cp-lesson-page">
         <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
-          ← Geri
+          <CtaArrow direction="back" />
+          Geri
         </Link>
         <div className="cp-exam-result-divider" aria-hidden />
         <p className="cp-lesson-kicker">{prep.title ?? "Sınav hazırlığı"}</p>

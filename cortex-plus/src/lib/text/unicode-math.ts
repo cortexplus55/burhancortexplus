@@ -30,7 +30,7 @@ export const SUB_SCRIPTS: Record<string, string> = {
   t: "ₜ", u: "ᵤ", v: "ᵥ", x: "ₓ",
 };
 
-const SYMBOLS: Record<string, string> = {
+export const SYMBOLS: Record<string, string> = {
   cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠",
   approx: "≈", equiv: "≡", infty: "∞", to: "→", rightarrow: "→", Rightarrow: "⇒", leftrightarrow: "↔",
   Leftrightarrow: "⇔", degree: "°", circ: "°", pi: "π", alpha: "α", beta: "β", gamma: "γ", delta: "δ", Delta: "Δ",

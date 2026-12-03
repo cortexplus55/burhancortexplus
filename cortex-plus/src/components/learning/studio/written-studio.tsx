@@ -20,7 +20,9 @@ import {
   type StudioDocument,
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 
 /**
  * 19 Ekim 2026: soru sayısı seçilir (önce hep 8) ve öteki araçlar gibi belgeden yazılır (önce
@@ -165,6 +167,7 @@ export function WrittenStudio({
     }
     setScore(result.data.score ?? 0);
     setAnalysis(result.data.analysis ?? "Kağıdın değerlendirildi.");
+    markProgressStale(null);
     setPhase("results");
   }
 
@@ -207,7 +210,7 @@ export function WrittenStudio({
           <div className="ls-paper">
             <p className="ls-flash-kicker">{title}</p>
             <h2 className="ls-question" style={{ marginBottom: "1rem" }}>
-              {question.text}
+              <RichBody text={question.text} inline />
             </h2>
             {isOpen(question) ? (
               <textarea
@@ -231,7 +234,9 @@ export function WrittenStudio({
                       onClick={() => choose(option)}
                     >
                       <span className="ls-letter">{LETTERS[i] ?? i + 1}</span>
-                      <span>{option}</span>
+                      <span>
+                        <RichBody text={option} inline />
+                      </span>
                     </button>
                   ))}
                 </div>

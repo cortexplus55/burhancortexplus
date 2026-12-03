@@ -172,8 +172,11 @@ describe("Paket J3 #14 · sınav sabahı kâğıdı", () => {
       focusTopics: [{ label: "Osmanlı tarihi", percent: 35 }],
     });
     expect(sheet.sections.map((section) => section.topic)).toEqual(["Hareket", "Osmanlı tarihi", "Hücre bölünmesi"]);
+    // Aynı formül iki konuda: kâğıtta bir kez, özette ve ilk konunun adıyla; konu bölümünde ikinci kez yok (1 Aralık 2026).
     const formulas = sheet.sections.flatMap((section) => section.items.filter((row) => row.kind === "formula"));
-    expect(formulas).toHaveLength(1);
+    expect(formulas).toHaveLength(0);
+    expect(sheet.formulas).toHaveLength(1);
+    expect(sheet.formulas[0]!.topic).toBe("Hareket");
     const ottoman = sheet.sections[1]!;
     expect(ottoman.weak).toBe(true);
     expect(ottoman.percent).toBe(35);
@@ -195,9 +198,11 @@ describe("Paket J3 #14 · sınav sabahı kâğıdı", () => {
     });
     const topics = Array.from({ length: 9 }, (_, index) => ({ key: `k${index}`, label: `Konu ${index + 1}` }));
     const sheet = buildCramSheet({ topics, lessons: topics.map((topic) => ({ topicKey: topic.key, lesson: busy })) });
-    // Aynı ders dokuz konuda: tekrarlar atılır, yalnız ilk konu dolar.
-    expect(sheet.sections).toHaveLength(1);
-    expect(sheet.sections[0]!.items.length).toBeLessThanOrEqual(CRAM_LIMITS.perTopicMax);
+    // Aynı ders dokuz konuda: tekrarlar atılır; formüller özette bir kez (ilk konunun adıyla), bölümde ikinci kez yok.
+    expect(sheet.sections.length).toBeLessThanOrEqual(1);
+    expect(sheet.formulas).toHaveLength(10);
+    expect(new Set(sheet.formulas.map((formula) => formula.topic))).toEqual(new Set(["Konu 1"]));
+    expect(sheet.sections.every((section) => section.items.length <= CRAM_LIMITS.perTopicMax)).toBe(true);
 
     const many = buildCramSheet({
       topics,

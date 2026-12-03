@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, Check, X } from "lucide-react";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import type { MistakeQuestion } from "@/lib/learning/mistake-notebook";
 import { MASTERY_STREAK } from "@/lib/learning/mistake-notebook-rule";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 
 export type RunnerFeedback = {
   correct: boolean;
@@ -86,6 +88,7 @@ export function MistakeRunner({
       }
       const data = (await res.json()) as RunnerFeedback;
       setFeedback(data);
+      markProgressStale(null);
       onAnswered?.(data);
     } catch {
       // Ağ kopması ya da bozuk cevap: düğme kilitli kalmasın, öğrenci aynı uyarıyı görsün.
@@ -125,7 +128,7 @@ export function MistakeRunner({
 
       <div className="cs-pay-card p-5">
         <p className="text-base leading-relaxed text-[var(--cs-text)]">
-          {question.questionText}
+          <RichBody text={question.questionText} inline />
         </p>
 
         <div className="mt-4 flex flex-col gap-2">
@@ -152,7 +155,7 @@ export function MistakeRunner({
                         : "border-white/10 text-[var(--cs-muted)] hover:border-white/25",
                 ].join(" ")}
               >
-                {option}
+                <RichBody text={option} inline />
               </button>
             );
           })}
@@ -196,7 +199,7 @@ export function MistakeRunner({
               <p className="text-sm text-[var(--cs-muted)]">
                 İlk seçimin:{" "}
                 <span className="text-[var(--cs-text)]">
-                  {feedback.firstWrongAnswer}
+                  <RichBody text={feedback.firstWrongAnswer} inline />
                 </span>
               </p>
             ) : null}
@@ -205,7 +208,7 @@ export function MistakeRunner({
               <p className="text-sm text-[var(--cs-muted)]">
                 Doğru mantık:{" "}
                 <span className="font-medium text-[var(--cs-text)]">
-                  {feedback.correctAnswer}
+                  <RichBody text={feedback.correctAnswer} inline />
                 </span>
               </p>
             ) : null}
@@ -216,7 +219,7 @@ export function MistakeRunner({
                   Neden?
                 </p>
                 <p className="mt-1 text-sm leading-relaxed text-[var(--cs-text)]">
-                  {feedback.explanation}
+                  <RichBody text={feedback.explanation} inline />
                 </p>
               </div>
             ) : null}
