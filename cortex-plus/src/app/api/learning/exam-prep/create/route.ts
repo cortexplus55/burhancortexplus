@@ -4,7 +4,7 @@ import { requestPendingAdvance } from "@/lib/learning/pending-windows";
 import { ensureTeacherAnalyses, loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { z } from "zod";
 import { PREP_DOCUMENT_REQUEST_MAX } from "@/lib/learning/prep-topic-list";
-import { errorResponse, withUser } from "@/lib/api/guards";
+import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { invalidInputResponse, lenientText } from "@/lib/api/input-fields";
 import { tidyTitleSpacing } from "@/lib/text/title-spacing";
 import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flags";
@@ -14,11 +14,7 @@ import {
   sessionMetaBySortOrder,
 } from "@/lib/learning/exam-prep-plan";
 import { insertExamPrepGraph } from "@/lib/learning/exam-prep-insert";
-import {
-  FREE_PREP_LIMIT_CODE,
-  FREE_PREP_LIMIT_MESSAGE,
-  freePrepLimitReached,
-} from "@/lib/billing/free-prep-limit";
+import { commitCredits, refundCredits, reserveCredits } from "@/lib/credits/service";
 import { alignNewSessionSortOrders } from "@/lib/learning/exam-prep-reschedule-apply";
 import {
   buildExamScheduleV2,
@@ -51,7 +47,6 @@ import {
   type SetupTopicWrite,
 } from "@/lib/learning/prep-setup-split";
 import { linkScanResponsesToPrep, SCAN_LINK_MAX_TOKENS } from "@/lib/level-check/link-scan";
-import { gateFromRefusal } from "@/lib/entitlements/gate";
 
 
 /** Kayıtta olmayan program başvurusu saklanmaz (eski istemci / bozuk istek). */
@@ -204,14 +199,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Resmî konu listesi doğrulanamadı; sayfayı yenileyip tekrar dene." }, { status: 400 });
   }
 
-  // Ücretsiz hesap bir hazırlık kurabilir (3 Ekim 2026; kıyas ürününde ücretsiz
-  // hesap yeni hazırlık kuramıyor).
-  if (await freePrepLimitReached(service, userId)) {
-    return NextResponse.json(
-      { error: FREE_PREP_LIMIT_MESSAGE, code: FREE_PREP_LIMIT_CODE, gate: gateFromRefusal(FREE_PREP_LIMIT_CODE) },
-      { status: 402 },
-    );
-  }
+  // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): hazırlık sayısı sınırı yok (eski "ücretsiz hesap = tek hazırlık"
+  // kalktı). Belgesiz ders yolu planı 2 Kredi (aşağıda); belgeli kurulumda belge ücreti iskeleti kapsar.
 
   const v2 = await isFeatureEnabled(service, PDF_LEARNING_V2_FLAG);
   const officialUnits = learningPreferences?.officialPlan?.units ?? null;
@@ -362,6 +351,16 @@ export async function POST(request: Request) {
     }));
   }
 
+  // Belgesiz ders yolu planı (`ROADMAP_CREATE`, 2 Kredi): hiç belge (hazır ya da okunmakta) yokken. Yalnız iskelet
+  // yazılır, hiçbir adım ön-üretilmez. Kurulum düşerse iade.
+  const withoutDocuments = documentIds.length === 0 && !(parsed.data.pendingDocumentIds ?? []).length;
+  let roadmapReservation: string | null = null;
+  if (withoutDocuments) {
+    const reservation = await reserveCredits(service, userId, "ROADMAP_CREATE", `roadmap:${userId}:${crypto.randomUUID()}`);
+    if (!reservation.ok) return creditRefusalResponse(reservation);
+    roadmapReservation = reservation.reservationId;
+  }
+
   const result = await insertExamPrepGraph(service, {
     userId,
     // Otomatik başlık ortak temizleyiciden (1 Aralık 2026): "A , B" ve çift boşluk kayda girmez.
@@ -374,7 +373,15 @@ export async function POST(request: Request) {
     nodes: v2Nodes,
   });
 
-  if ("error" in result) return errorResponse(500, result.error ?? "exam_prep_failed");
+  if ("error" in result) {
+    if (roadmapReservation) await refundCredits(service, roadmapReservation).catch(() => undefined);
+    return errorResponse(500, result.error ?? "exam_prep_failed", roadmapReservation ? { refunded: true } : {});
+  }
+  if (roadmapReservation) {
+    await commitCredits(service, roadmapReservation).catch((error: unknown) =>
+      console.error("roadmap_credit_commit_failed", { cause: error instanceof Error ? error.message : "unknown" }),
+    );
+  }
 
   // Belgesiz: takvimin geçici konu kimlikleri (topic:i) kayıtlı konuların kimliğine çevrilir; düğüm
   // rotası konuyu session_meta.topicId ile arıyor.

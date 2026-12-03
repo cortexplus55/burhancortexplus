@@ -1,15 +1,15 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { freePreview, previewAllowanceLeft } from "@/lib/billing/free-preview";
+import { freePreview } from "@/lib/billing/free-preview";
 
 /**
- * Hesabın şu an harcayabileceği kredi — `credit_reserve` ile aynı hesap:
- * satın alınan kredi (`balance`) + dönem hakkı. Dönemi bitmiş hak ilk
- * işlemde yenileneceği için tam sayılır. Yönetici sınırsızdır (Infinity);
- * ücretsiz önizlemesi açıksa önizlemenin günlük hakkı sayılır.
+ * Hesabın şu an harcayabileceği kredi — `credit_reserve_amount` ile aynı hesap (Merkezi Kredi, 3 Aralık 2026):
+ * süresi dolmamış Paket Kredisi (`period_credits`) + Ek Kredi (`bonus_topup_credits`). Süresi dolmuş paket kredisi
+ * sayılmaz (ilk işlemde sıfırlanır). Kurucu / yönetici sınırsızdır (Infinity); "Ücretsiz gibi gör" önizlemesi açıksa
+ * SQL onu muaf saymaz, burası da cüzdanı okur.
  *
- * Ön kontrol için: belge sayfa sınırı ve önceden hazırlama. Asıl karar yine
- * `credit_reserve`'de; burası yalnız işe başlamadan "yeter mi" diye sorar.
+ * Ön kontrol için: belge ön kontrolü ve önceden hazırlama. Asıl karar yine `credit_reserve_amount`'ta; burası yalnız
+ * işe başlamadan "yeter mi" diye sorar.
  */
 export async function spendableCredits(
   service: SupabaseClient,
@@ -19,15 +19,15 @@ export async function spendableCredits(
   const { data: admin } = await service.rpc("is_admin", { uid: userId });
   if (admin === true) {
     const preview = await freePreview(service, userId).catch(() => null);
-    return preview ? previewAllowanceLeft(preview, now) : Number.POSITIVE_INFINITY;
+    if (!preview) return Number.POSITIVE_INFINITY;
   }
   const { data } = await service
     .from("credit_wallets")
-    .select("balance, free_allowance_remaining, period_allowance, period_ends_at")
+    .select("period_credits, period_expires_at, bonus_topup_credits")
     .eq("user_id", userId)
     .maybeSingle();
   if (!data) return 0;
-  const ended = data.period_ends_at ? new Date(data.period_ends_at as string).getTime() <= now : false;
-  const allowance = Number((ended ? data.period_allowance : data.free_allowance_remaining) ?? 0);
-  return Math.max(0, Number(data.balance ?? 0)) + Math.max(0, allowance);
+  const expires = data.period_expires_at ? new Date(data.period_expires_at as string).getTime() : null;
+  const period = expires != null && expires <= now ? 0 : Math.max(0, Number(data.period_credits ?? 0));
+  return period + Math.max(0, Number(data.bonus_topup_credits ?? 0));
 }

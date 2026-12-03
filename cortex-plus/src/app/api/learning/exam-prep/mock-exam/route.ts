@@ -199,10 +199,10 @@ export async function POST(request: Request) {
     if (durable && !durable.ok) {
       if (stream) {
         return ndjsonResponse(async (write) => {
-          write({ type: "done", status: durable.status, data: { error: durable.error, code: durable.error } });
+          write({ type: "done", status: durable.status, data: { error: durable.error, code: durable.error, ...(durable.credit ?? {}) } });
         });
       }
-      return errorResponse(durable.status, durable.error);
+      return errorResponse(durable.status, durable.error, durable.credit ?? {});
     }
     if (durable && durable.ok) {
       after(() => pumpMockExamJob(service, durable.jobId, request.signal).catch(() => undefined));

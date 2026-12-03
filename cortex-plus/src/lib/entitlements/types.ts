@@ -39,7 +39,9 @@ export type GateReason =
   | "free_topic_limit"
   | "free_prep_limit"
   | "free_included_limit"
-  | "free_photo_abuse_limit";
+  | "free_photo_abuse_limit"
+  // Merkezi Kredi (3 Aralık 2026): kredi işi karşılamıyor (402 `INSUFFICIENT_CREDITS`); paket kilidi yok.
+  | "insufficient_credits";
 
 export type GatePeriod = "day" | "week" | "month" | "lifetime";
 

@@ -5,7 +5,6 @@ import { getTeacherEntitlements, incrementTeacherUsage } from "@/lib/teacher/ent
 import { isPremiumUser } from "@/lib/ai/generate";
 import { loadDocumentGenerationContext } from "@/lib/documents/generation-context";
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
-import { FREE_LESSON_CODE, freeLessonRefused } from "@/lib/billing/free-lesson-gate";
 import { hasChoiceAnswerKey } from "@/lib/learning/answer-key";
 import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
 
@@ -43,9 +42,7 @@ export async function POST(request: Request) {
   const { topic, count, difficulty, documentId } = parsedBody.data;
   const questionCount = count ?? 5;
 
-  // Ücretsiz hesap = tek ders (11 Kasım 2026 akşamı): bu üretim ders sayacına düşer, ücretsiz hesapta Plus'a yönlenir.
-  // Kaynak okuma, kredi ayırma ve model çağrısından ÖNCE; cüzdan bakiyesi (davet hediyesi) yetiyorsa iş onunla yapılır.
-  if (await freeLessonRefused(service, userId, "QUIZ_GENERATE")) return errorResponse(402, FREE_LESSON_CODE);
+  // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; kredi yetmezse motor 402 `INSUFFICIENT_CREDITS` döner.
 
   // Belge modu: kredi ayırmadan önce belgenin hazır ve dolu olduğunu doğrula;
   // yoksa öğrenci hem kredi kaybetmez hem de net bir sebep görür.
@@ -124,9 +121,8 @@ export async function POST(request: Request) {
       status: outcome.status,
       error: outcome.error,
     });
-    // Ücretsiz sayacın kodu (`free_lesson_limit` …) kapıya olduğu gibi gider; düz
-    // `insufficient_credits` doğru sayacı ve yenilenme saatini kaybettiriyordu (24 Ekim 2026).
-    if (outcome.status === 402) return errorResponse(402, outcome.error || "insufficient_credits");
+    // Ret kodu (`INSUFFICIENT_CREDITS`, harcama sigortası) ve eksik kredi ayrıntısı kapıya olduğu gibi gider.
+    if (outcome.status === 402) return errorResponse(402, outcome.error || "INSUFFICIENT_CREDITS", outcome.credit ?? {});
     if (outcome.error === "operation_in_progress") return errorResponse(409, "operation_in_progress");
     if (outcome.error === "operation_completed") return errorResponse(409, "operation_completed");
     return NextResponse.json({ error: "generate_failed" }, { status: 500 });

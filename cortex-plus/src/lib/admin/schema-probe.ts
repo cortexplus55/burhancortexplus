@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ACTION_CODES, CODE_SEEDED_RULE_NOTE, CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
-import { FREE_LIMITS, PLUS_ONLY_ACTIONS } from "@/lib/billing/free-meters";
+import { WELCOME_CREDITS } from "@/lib/credits/config";
 
 /**
  * Canlı şema koddaki beklentiyle uyuşuyor mu.
@@ -27,104 +27,63 @@ export type SchemaCheck = {
 };
 
 /**
- * `credit_reserve` miktarlı imzada mı.
+ * Merkezi Kredi (3 Aralık 2026, göç 20261203120000): iki havuzlu cüzdan ve atomik fonksiyonlar yerinde mi.
  *
- * VAR OLMAYAN bir eylem koduyla soruluyor. Fonksiyonun ikinci adımı kuralı
- * bulamayıp `invalid_action` ile çıkıyor — yani hiçbir satır yazılmıyor,
- * hiçbir kilit alınmıyor, cüzdana dokunulmuyor. Gerçek bir eylem koduyla
- * sormak akışı cüzdan güncellemesine kadar götürürdü ve yazmamasını yalnızca
- * `credit_reservations.user_id` üzerindeki yabancı anahtara borçlu olurduk;
- * bir yoklama tesadüfe dayanmamalı.
- *
- * İmza yoksa PostgREST işlevi bulamıyor (`PGRST202`) — aradığımız fark bu.
+ * Fonksiyonlar BOŞ kullanıcıyla sorulur: ilk satırda `invalid_credit_request` ile çıkarlar, hiçbir satıra
+ * dokunmazlar. Yalnız PostgREST işlevi bulamazsa (`PGRST202`) eksik — aradığımız fark bu. Cüzdan sütunları salt
+ * okumayla sorulur (sütun yoksa 42703 / PGRST204).
  */
+function functionMissing(error: { code?: string; message?: string } | null): boolean {
+  return !!error && (error.code === "PGRST202" || /could not find the function|PGRST202/i.test(error.message ?? ""));
+}
+
 async function probeCreditReserve(service: SupabaseClient): Promise<SchemaCheck> {
-  const { error } = await service.rpc("credit_reserve", {
-    p_user_id: "00000000-0000-0000-0000-000000000000",
-    p_action_code: "__schema_probe__",
-    p_idempotency_key: "__schema_probe__",
-    p_quantity: 1,
-  });
-
-  const missing =
-    !!error && /could not find the function|PGRST202/i.test(error.message);
-
+  const [reserve, refund] = await Promise.all([
+    service.rpc("credit_reserve_amount", {
+      p_user_id: null,
+      p_action_code: "__schema_probe__",
+      p_amount: 0,
+      p_idempotency_key: "__schema_probe__",
+      p_metadata: {},
+    }),
+    service.rpc("refund_user_credits", {
+      p_user_id: null,
+      p_original_idempotency_key: "__schema_probe__",
+      p_reason: "schema_probe",
+    }),
+  ]);
+  const missing = [
+    functionMissing(reserve.error as { code?: string; message?: string } | null) ? "credit_reserve_amount" : null,
+    functionMissing(refund.error as { code?: string; message?: string } | null) ? "refund_user_credits" : null,
+  ].filter(Boolean);
   return {
-    name: "credit_reserve miktar alıyor",
-    ok: !missing,
+    name: "Merkezi kredi: ayırma ve iade",
+    ok: missing.length === 0,
     critical: true,
-    detail: missing
-      ? "Eski üç argümanlı imza duruyor — 20260918090000 uygulanmamış. HER kredi ayırma isteği düşüyor."
-      : "Yeni imza yerinde.",
+    detail: missing.length
+      ? `${missing.join(", ")} yok — 20261203120000 uygulanmamış. HER kredi ayırma isteği düşüyor.`
+      : "credit_reserve_amount ve refund_user_credits yerinde.",
   };
 }
 
-/**
- * `credit_reserve_metered` yerinde mi (24 Ekim 2026, kredi v3). Ücretsiz hesabın her ayırması bu
- * fonksiyondan geçer; yoksa kod sessizce sayaçsız `credit_reserve`'e düşer (`reserveCredits`). Tablo ya
- * da fiyat satırına bakmak yetmiyor: 20261024121000 yarım kalırsa (tablo var, bu fonksiyon yok) öteki
- * satırlar yeşil görünür.
- *
- * `probeCreditReserve` gibi VAR OLMAYAN bir eylem koduyla ve sayaçsız (`p_meter: null`) sorulur: sıfır
- * kimlik abone ya da yönetici değil, iş Plus'a özel değil; sayaçsız iş `credit_reserve`'e gider ve orada
- * `invalid_action` ile çıkar — hiçbir satır yazılmaz. Herhangi bir iş hatası fonksiyonun çalıştığını
- * kanıtlar; yalnız PostgREST işlevi bulamazsa (`PGRST202`) eksik.
- */
-async function probeMeteredReserve(service: SupabaseClient): Promise<SchemaCheck> {
-  const { error } = await service.rpc("credit_reserve_metered", {
-    p_user_id: "00000000-0000-0000-0000-000000000000",
-    p_action_code: "__schema_probe__",
-    p_idempotency_key: "schema-probe",
-    p_quantity: 1,
-    p_meter: null,
-  });
-
-  const missing =
-    !!error && ((error as { code?: string }).code === "PGRST202" || /could not find the function|PGRST202/i.test(error.message));
-
+async function probeCreditWallet(service: SupabaseClient): Promise<SchemaCheck> {
+  const [wallet, welcome] = await Promise.all([
+    service.from("credit_wallets").select("period_credits, period_expires_at, bonus_topup_credits").limit(1),
+    service.rpc("welcome_credit_amount"),
+  ]);
+  const code = (wallet.error as { code?: string } | null)?.code;
+  const columnsMissing = Boolean(wallet.error) && (code === "42703" || code === "PGRST204" || !code);
+  const welcomeValue = welcome.error ? null : Number(welcome.data);
+  const welcomeOk = welcomeValue === WELCOME_CREDITS;
   return {
-    name: "Ücretsiz sayaçlı ayırma",
-    ok: !missing,
-    critical: true,
-    detail: missing
-      ? "credit_reserve_metered yok — 20261024121000 uygulanmamış ya da yarım kalmış. Ücretsiz hesabın ayırmaları sayaçsız credit_reserve'e düşüyor: mesaj, fotoğraf ve derse dahil adımlar çalışmıyor."
-      : "credit_reserve_metered yerinde: ücretsiz hesap sayaçla ayırıyor.",
-  };
-}
-
-/**
- * 20261024123000 (ücretsiz günlük kredi 0) uygulandı mı. Fiyat (20261024120000) ve `free_usage`
- * (20261024121000) bunu söylemez: (c) yarım yapıştırılırsa v2 `credit_reserve` canlıda kalır (ücretsiz
- * günde 6, davetliye 18, abonede davet çarpanı, yeni cüzdan 50) ve satır yine yeşil görünürdü.
- *
- * `unverified_allowance()` argümansız, salt okunur bir SQL fonksiyonu (`SELECT n`); yetkisi hiç
- * daraltılmadı (PUBLIC), sunucu rolü çağırabilir. v2'de 6, bu göçle 0, geri alma dosyasıyla yeniden 6.
- * Okunamazsa `null`: bilinmeyen durum yeşil sayılmaz.
- */
-async function probeFreeDailyZero(service: SupabaseClient): Promise<number | null> {
-  const { data, error } = await service.rpc("unverified_allowance");
-  if (error) return null;
-  // Boş cevap 0 sayılmasın (Number(null) === 0).
-  const value = typeof data === "number" ? data : typeof data === "string" && data.trim() ? Number(data) : NaN;
-  return Number.isFinite(value) ? value : null;
-}
-
-/**
- * Ücretsiz hesap = tek ders (11 Kasım 2026 akşamı, göç 20261111180000): SQL'deki ders sayacı sınırı 0 mı.
- * `free_meter_limit` salt okunur bir SQL fonksiyonu. Asıl kapı kodda (`free-lesson-gate.ts`), bu yüzden kritik
- * değil: göç uygulanmadan da ücretsiz hesap ders sayacından iş açamaz; göç ikinci hattır. Okunamazsa `null`.
- */
-async function probeFreeLessonLimit(service: SupabaseClient): Promise<SchemaCheck> {
-  const { data, error } = await service.rpc("free_meter_limit", { p_meter: "lesson" });
-  const value = error ? null : typeof data === "number" ? data : typeof data === "string" && data.trim() ? Number(data) : null;
-  const ok = value === FREE_LIMITS.lesson;
-  return {
-    name: "Ücretsiz hesap: tek ders (SQL sınırı)",
-    ok,
-    critical: false,
-    detail: ok
-      ? "Ders sayacının SQL sınırı 0: ilk dersin döngüsü dışındaki üretim ücretsiz hesapta Plus'a yönleniyor."
-      : `SQL'de ders sayacı sınırı ${value ?? "okunamadı"} (0 olmalı: 20261111180000_free_lesson_trial). Kod kapısı çalışıyor; göç ikinci hat.`,
+    name: "Merkezi kredi: cüzdan havuzları",
+    ok: !columnsMissing && welcomeOk,
+    critical: columnsMissing,
+    detail: columnsMissing
+      ? `credit_wallets havuz sütunları okunamadı (${wallet.error?.message ?? "hata"}) — 20261203120000 uygulanmamış.`
+      : welcomeOk
+        ? `Paket Kredisi ve Ek Kredi havuzları yerinde; hoş geldin hediyesi ${WELCOME_CREDITS} Kredi.`
+        : `Hoş geldin hediyesi SQL'de ${welcomeValue ?? "okunamadı"}, kodda ${WELCOME_CREDITS} (welcome_credit_amount).`,
   };
 }
 
@@ -184,22 +143,12 @@ type CreditRuleRow = {
 };
 
 /**
- * Kredi kuralı satırları (29 Ekim 2026). Buraya kadar yalnız elle seçilmiş beş kod soruluyordu; yeni bir
- * eylem kodunun göçü atlanınca sayfa yeşil kalıyor, iş `invalid_action` (409) ile düşüyordu. Şimdi bütün
- * `ACTION_CODES` tek sorguyla okunur (süzgeçsiz: service_role kapalı satırı da görür) ve dört satır döner:
- *
- * 1. "Kredi kuralı satırları" (kritik): eksik ya da kapalı kod. `reserveCredits` eksik satırı ilk istekte
- *    fiyat tablosundan ekler, bu yüzden satır kısa sürede yeşile döner; göç ve kayıt satırı yine yazılmalı.
- * 2. "Kredi bedeli kod ile canlı ayrışıyor" (uyarı): bedel farkı. Fiyat yalnız göçle değişir; kod var olan
- *    satırı ezmez, o yüzden bu fark kendiliğinden kapanmaz.
- * 3. "Koddan eklenmiş kural" (uyarı): açıklaması `CODE_SEEDED_RULE_NOTE` ile başlayan satır — eksik göçün izi.
- * 4. "Plus'a özel işler" (uyarı): SQL `plus_only_action` IMMUTABLE bir liste, koddan düzeltilemez (göç
- *    gerekir); `PLUS_ONLY_ACTIONS` tek tek sorulur.
- *
- * Okuma hatası kritik "okunamadı": bilinmeyen durum yeşil sayılmaz.
+ * Kredi kuralı satırları. Merkezi Kredi (3 Aralık 2026): tutar koddan gelir (`config.ts`, tek kaynak) ve
+ * `credit_reserve_amount`'a verilir; `credit_rules` yalnız yönetim görünümünün aynasıdır. Eksik ya da ayrışan satır
+ * işleri düşürmez — uyarı. Okuma hatası da uyarı (kritik değil).
  */
 export async function probeCreditRules(service: SupabaseClient): Promise<SchemaCheck[]> {
-  const name = "Kredi kuralı satırları";
+  const name = "Kredi kuralı aynası (credit_rules)";
   const { data, error } = await service
     .from("credit_rules")
     .select("action_code, credit_cost, active, description")
@@ -209,8 +158,8 @@ export async function probeCreditRules(service: SupabaseClient): Promise<SchemaC
       {
         name,
         ok: false,
-        critical: true,
-        detail: `credit_rules okunamadı: ${error?.message ?? "boş cevap"}. Eksik satır varsa işler invalid_action (409) ile düşer.`,
+        critical: false,
+        detail: `credit_rules okunamadı: ${error?.message ?? "boş cevap"}. İşler etkilenmez (tutar koddan); yönetim tablosu boş kalır.`,
       },
     ];
   }
@@ -223,8 +172,6 @@ export async function probeCreditRules(service: SupabaseClient): Promise<SchemaC
     const row = rows.get(code);
     return row && row.active !== false ? row : undefined;
   };
-
-  const missing = ACTION_CODES.filter((code) => !live(code));
   const drift = ACTION_CODES.filter((code) => {
     const row = live(code);
     return row !== undefined && Number(row.credit_cost) !== CREDIT_PRICE_TABLE[code].credits;
@@ -234,55 +181,23 @@ export async function probeCreditRules(service: SupabaseClient): Promise<SchemaC
     return typeof description === "string" && description.startsWith(CODE_SEEDED_RULE_NOTE);
   });
 
-  // plus_only_action(text) → boolean; tek tek sorulur, hepsi aynı anda.
-  const plusAnswers = await Promise.all(
-    PLUS_ONLY_ACTIONS.map(async (code) => {
-      const reply = await service.rpc("plus_only_action", { p_code: code });
-      return { code, data: reply.data as unknown, error: reply.error as { message?: string } | null };
-    }),
-  );
-  const plusUnreadable = plusAnswers.find((answer) => answer.error);
-  const plusDrift = plusAnswers.filter((answer) => !answer.error && answer.data !== true).map((answer) => answer.code);
-
   return [
     {
       name,
-      ok: missing.length === 0,
-      critical: true,
-      detail:
-        missing.length === 0
-          ? `${ACTION_CODES.length} eylem kodunun hepsi credit_rules'ta ve açık.`
-          : `Eksik ya da kapalı: ${missing.join(", ")} — bu işler invalid_action (409) ile düşüyor. Eksik satırı ilk istekte kod fiyat tablosundan ekler (kapalı satıra dokunmaz); göçü (INSERT … ON CONFLICT (action_code) DO UPDATE) ve schema_migrations kayıt satırını yine yazın.`,
-    },
-    {
-      name: "Kredi bedeli kod ile canlı ayrışıyor",
       ok: drift.length === 0,
       critical: false,
       detail:
         drift.length === 0
-          ? "Ayrışma yok: bütün bedeller price-table.ts ile aynı."
+          ? "Ayrışma yok: aynadaki bedeller config.ts ile aynı."
           : `${drift
-              .map((code) => `${code}: canlı ${String(live(code)?.credit_cost)}, kod ${CREDIT_PRICE_TABLE[code].credits}`)
-              .join("; ")} — fiyat yalnız göçle değişir (kod var olan satırı ezmez); göç ile price-table.ts'i aynı anda düzeltin.`,
+              .map((code) => `${code}: aynada ${String(live(code)?.credit_cost)}, kod ${CREDIT_PRICE_TABLE[code].credits}`)
+              .join("; ")} — işler kodun tutarıyla çalışır; ayna yalnız yönetim görünümü için.`,
     },
     {
-      name: "Koddan eklenmiş kural: göç ve kayıt satırı yazılmalı",
+      name: "Koddan eklenmiş kural",
       ok: seeded.length === 0,
       critical: false,
-      detail:
-        seeded.length === 0
-          ? "Koddan eklenmiş satır yok."
-          : `${seeded.join(", ")} — ilk istekte fiyat tablosundan eklendi (göç canlıda yoktu). Göç dosyasını (INSERT … ON CONFLICT (action_code) DO UPDATE) uygulayın ve schema_migrations kayıt satırını yazın; göç açıklamayı kendi metniyle ezer.`,
-    },
-    {
-      name: "Plus'a özel işler (plus_only_action)",
-      ok: !plusUnreadable && plusDrift.length === 0,
-      critical: false,
-      detail: plusUnreadable
-        ? `plus_only_action okunamadı: ${plusUnreadable.error?.message ?? "hata"} (20261024121000).`
-        : plusDrift.length === 0
-          ? `${PLUS_ONLY_ACTIONS.length} Plus işi SQL listesiyle aynı.`
-          : `SQL listesi koddan ayrışıyor: ${plusDrift.join(", ")} — plus_only_action IMMUTABLE SQL, koddan düzeltilemez; göçle yeniden tanımlayın (son tanım 20261027193000). Ücretsiz hesap bu işte "Plus'ta" yerine "hakkın doldu" görür.`,
+      detail: seeded.length === 0 ? "Koddan eklenmiş satır yok." : `${seeded.join(", ")} — eski sürümün koddan eklediği satır.`,
     },
   ];
 }
@@ -294,18 +209,8 @@ export async function probeSchema(
     .from("document_teacher_analyses")
     .select("document_id")
     .limit(1);
-  const [reserve, audio, exam, upgrade, pages, referral, analysisTable, podcastRule, chatRule, failures, refundFn, preview, prefetch, pathInsert, listeningCheck, reviewItems, metered] = await Promise.all([
+  const [reserve, upgrade, pages, referral, analysisTable, failures, refundFn, preview, prefetch, pathInsert, listeningCheck, reviewItems, wallet] = await Promise.all([
     probeCreditReserve(service),
-    service
-      .from("credit_rules")
-      .select("credit_cost")
-      .eq("action_code", "AUDIO_SYNTHESIZE")
-      .maybeSingle(),
-    service
-      .from("credit_rules")
-      .select("credit_cost")
-      .eq("action_code", "PRACTICE_EXAM_GENERATE")
-      .maybeSingle(),
     hasTable(service, "model_upgrade_grants"),
     hasTable(service, "document_page_grants"),
     service
@@ -314,8 +219,6 @@ export async function probeSchema(
       .eq("status", "subscribed")
       .maybeSingle(),
     teacherAnalysis,
-    service.from("credit_rules").select("credit_cost").eq("action_code", "PODCAST_GENERATE").maybeSingle(),
-    service.from("credit_rules").select("credit_cost").eq("action_code", "AI_CHAT_STANDARD").maybeSingle(),
     hasTable(service, "lesson_generation_failures"),
     probeRefundFunction(service),
     hasTable(service, "admin_free_preview"),
@@ -323,21 +226,8 @@ export async function probeSchema(
     probePathInsert(service),
     probeListeningCheckColumn(service),
     hasTable(service, "exam_prep_review_items"),
-    probeMeteredReserve(service),
+    probeCreditWallet(service),
   ]);
-  // Kredi v3 + sayıya dayalı ücretsiz katman (24 Ekim 2026): göçler uygulanmadıysa ücretsiz hesap hiçbir
-  // işi açamaz (günlük kredi 0, sayaç tablosu yok) — kritik. Yeşil yalnız üçü birden tutunca: ders fiyatı
-  // (20261024120000), free_usage (20261024121000) ve günlük kredi 0 (20261024123000). Sayaç fonksiyonu
-  // ayrıca soruluyor (`probeMeteredReserve`).
-  const [lessonRule, freeUsage, dailyAllowance, lessonLimit] = await Promise.all([
-    service.from("credit_rules").select("credit_cost").eq("action_code", "STUDY_PLAN_GENERATE").maybeSingle(),
-    hasTable(service, "free_usage"),
-    probeFreeDailyZero(service),
-    probeFreeLessonLimit(service),
-  ]);
-  const lessonPrice = CREDIT_PRICE_TABLE.STUDY_PLAN_GENERATE.credits;
-  const dailyZero = dailyAllowance === 0;
-  const v3 = lessonRule.data?.credit_cost === lessonPrice && freeUsage && dailyZero;
   // Yanılgı çözümü (20 Ekim 2026): sütun yoksa sayımlar eski davranışta, hepsi açık sayılır.
   const misconceptionResolution = await service
     .from("exam_prep_misconceptions")
@@ -376,56 +266,14 @@ export async function probeSchema(
     conversationPreps ? null : "tutor_conversation_preps",
   ].filter(Boolean);
   const emailNetworkOk = emailNetwork.every((result) => !result.error);
-  const examPrice = CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits;
-  const chatPrice = CREDIT_PRICE_TABLE.AI_CHAT_STANDARD.credits;
-  const v2 = Boolean(podcastRule.data) && chatRule.data?.credit_cost === chatPrice;
 
   const referralMultiplier = referral.data?.multiplier as number | undefined;
 
   return [
     reserve,
-    {
-      name: "Seslendirme kredi kuralı",
-      ok: Boolean(audio.data),
-      critical: true,
-      detail: audio.data
-        ? `${audio.data.credit_cost} kredi / 900 karakter`
-        : "AUDIO_SYNTHESIZE kuralı yok — ses ücretsiz üretiliyor (20260918090000).",
-    },
-    {
-      // 8 Ekim 2026: yeni işlem kodları yoksa podcast, sözlü ve sesli sohbet
-      // `invalid_action` ile düşer — kritik.
-      name: "Kredi sistemi v2",
-      ok: v2,
-      critical: true,
-      detail: v2
-        ? `Mesaj ${chatPrice}, ders ${CREDIT_PRICE_TABLE.STUDY_PLAN_GENERATE.credits}, podcast ${CREDIT_PRICE_TABLE.PODCAST_GENERATE.credits} kredi`
-        : "20261008120000 uygulanmamış — podcast, sözlü ve sesli sohbet düşer.",
-    },
-    {
-      name: "Kredi v3 ve ücretsiz sayaçlar",
-      ok: v3,
-      critical: true,
-      detail: v3
-        ? `Ders ${lessonPrice}, test ${CREDIT_PRICE_TABLE.QUIZ_GENERATE.credits}, mesaj ${chatPrice} kredi; ücretsiz ilk ders, günde ${FREE_LIMITS.chat} mesaj, ayda ${FREE_LIMITS.photo} fotoğraf; günlük kredi 0`
-        : `Ders ${lessonRule.data?.credit_cost ?? "?"} kredi${freeUsage ? "" : ", free_usage yok"}${
-            dailyZero ? "" : `, günlük ücretsiz kredi ${dailyAllowance ?? "okunamadı"} (0 olmalı: 20261024123000)`
-          }. Sıra: 20261024121000 koddan önce; 20261024120000 ve 20261024123000 koddan sonra, tek çalıştırmada.`,
-    },
-    metered,
-    lessonLimit,
-    // 29 Ekim 2026: bütün eylem kodları (eksik/kapalı kritik; bedel farkı, koddan eklenen satır ve
-    // plus_only_action ayrışması uyarı).
+    wallet,
+    // Kredi kuralı aynası (yalnız yönetim görünümü; ayrışma uyarı).
     ...creditRules,
-    {
-      name: "Deneme üretimi fiyatı",
-      ok: exam.data?.credit_cost === examPrice,
-      critical: false,
-      detail:
-        exam.data?.credit_cost === examPrice
-          ? `${examPrice} kredi`
-          : `${exam.data?.credit_cost ?? "?"} kredi — 20261008120000 uygulanmamış.`,
-    },
     {
       name: "Ders hatası kaydı",
       ok: failures,

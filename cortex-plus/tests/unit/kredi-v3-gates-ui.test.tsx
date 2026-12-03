@@ -17,7 +17,8 @@ import {
 import { chatGateProps } from "@/components/chat/chat-panel";
 import { ReferralRewardCard } from "@/components/parity/referral-reward-card";
 import { freeExtraLine, profilePlanView } from "@/lib/billing/tier-presentation";
-import { freeLimitReachedLine, freeMeterResetsAt, type FreeMeterView } from "@/lib/billing/free-meters";
+import { REFERRAL_GIFT_LESSONS, freeLimitReachedLine, freeMeterResetsAt, type FreeMeterView } from "@/lib/billing/free-meters";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 import type { ReferralSummary } from "@/lib/credits/referral";
 import { PlusMonth } from "@/components/marketing/plus-month";
 

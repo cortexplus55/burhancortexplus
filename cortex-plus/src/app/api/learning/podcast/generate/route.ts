@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
 import { parsePodcastLength } from "@/lib/learning/podcast-formats";
 import { runTeacherPodcast } from "@/lib/learning/teacher-podcast-run";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
@@ -25,15 +24,10 @@ export async function POST(request: Request) {
   const { userId, service } = guard.ctx;
 
   /*
-    Podcast kayıtlı ücretsizde açık (24 Eylül 2026). Kapı özellik değil kota:
-    senaryo öğretmen motorunda kredi yer, ses ayrı uçta karakter başına
-    ücretlenir. Misafir `withUser` ile 401 AUTH_REQUIRED alır ve modele
-    ulaşmaz. `/ornek` hazır bölümü hâlâ girişsiz ve maliyetsiz duruyor.
+    Merkezi Kredi (3 Aralık 2026): podcast kredisi yeten herkese açık, paket kilidi yok. Bedel tek seferde
+    `PODCAST_GENERATE` (15 Kredi, sesi dahil): ses ucu bu podcast'in sesine ayrıca kredi düşmez. Misafir `withUser`
+    ile 401 AUTH_REQUIRED alır ve modele ulaşmaz.
   */
-  const entitlements = await getUserEntitlements(service, userId);
-  if (!requireFeature(entitlements, "podcast")) {
-    return errorResponse(402, "premium_required");
-  }
 
   const parsedBody = bodySchema.safeParse(await request.json());
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
@@ -57,7 +51,7 @@ export async function POST(request: Request) {
     // Seçilen konu dışındaki sayfa içeriği bölüm olmasın (30 Ekim 2026, `topicScopeLine`).
     ...(source.scopeLine ? { syllabusLine: source.scopeLine } : {}),
   });
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error);
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
   const episode = {
     title: outcome.episode.title,
     tagline: outcome.episode.chapters[0]?.title ?? topic,

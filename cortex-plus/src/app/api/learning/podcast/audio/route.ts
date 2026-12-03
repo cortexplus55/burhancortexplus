@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { errorResponse, withUser } from "@/lib/api/guards";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
-import { countNewAudioChars, synthesizeCharged, synthesizeShared, type AudioTrack } from "@/lib/learning/audio-cache";
+import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
+import { synthesizeCharged, synthesizeIncluded, synthesizeShared, type AudioTrack } from "@/lib/learning/audio-cache";
+import { isOwnedPodcastScript } from "@/lib/learning/podcast-ownership";
 import { isSharedPodcastScript, sharedBudgetAllows } from "@/lib/content-pool/shared-media";
 import { podcastLineSpeech } from "@/lib/learning/podcast-speech";
 import { flattenLines, normalizeChapters } from "@/lib/learning/podcast-script";
@@ -15,11 +15,10 @@ export const maxDuration = 300;
 /**
  * Podcast seslendirme.
  *
- * Kayıtlı her kademe bu ucu çağırabilir. Harcama özellik kilidi değil:
- * yalnızca gerçekten üretilen karakter faturalanıyor (900 karakter = 15 kredi, 19 Ekim 2026);
- * önbellekten gelen cümle bedava, çünkü bize de bir maliyeti yok. Hak bitince
- * 402 `insufficient_credits`; ücretsiz hesapta ses Plus'ta, 402 `premium_required`.
- * Misafir `withUser` ile 401 alır.
+ * Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): podcast sesi podcast kredisine dahil (`PODCAST_GENERATE`, 15
+ * Kredi, sesi dahil); öğrencinin kendi podcast'inin satırları kredisiz seslendirilir (`isOwnedPodcastScript`). Kayıtta
+ * bulunmayan senaryo (istemci başka metin gönderdi) sesli okuma tarifesiyle (1 Kredi) ücretlenir; paket kilidi yok.
+ * Önbellekten gelen cümle her durumda bedava. Misafir `withUser` ile 401 alır.
  *
  * `stream: true` satırları bittiği anda NDJSON yazar. Tek ayırma tüm
  * senaryoyu kapsar; parçalamak krediyi artırmaz.
@@ -55,9 +54,6 @@ export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "podcast-audio", limit: 12 });
   if (!guard.ok) return guard.response;
 
-  const entitlements = await getUserEntitlements(guard.ctx.service, guard.ctx.userId);
-  const premium = requireFeature(entitlements, "podcast");
-
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
 
@@ -77,23 +73,18 @@ export async function POST(request: Request) {
     return errorResponse(400, "invalid_input");
   }
 
-  // Ücretsiz hesapta yalnız daha önce üretilmiş ses (8 Kasım 2026): Plus'tan dönen öğrenci kendi podcast'ini yeniden
-  // dinleyebilsin; önbellekte olmayan tek satır bile varsa yeni ses demektir, Plus'ta. Önbellekten ses bize maliyetsiz.
-  if (!premium) {
-    const newChars = await countNewAudioChars(guard.ctx.service, speech).catch(() => -1);
-    if (newChars !== 0) return errorResponse(402, "premium_required");
-  }
-
-  // Paylaşımlı ünite podcast'i: kredi yok, maliyet SHARED_CONTENT_MEDIA; tavan doluysa bugünkü ücretli yol.
+  // Paylaşımlı ünite podcast'i: kredi yok, maliyet SHARED_CONTENT_MEDIA; tavan doluysa öğrencinin podcast'i gibi.
   const shared =
     (await isSharedPodcastScript(guard.ctx.service, lines).catch(() => false)) &&
     (await sharedBudgetAllows(guard.ctx.service, "podcast").catch(() => false));
-  const synthesize: typeof synthesizeCharged = (...args) => (shared ? synthesizeShared(...args) : synthesizeCharged(...args));
+  const owned = shared ? false : await isOwnedPodcastScript(guard.ctx.service, guard.ctx.userId, lines).catch(() => false);
+  const synthesize: typeof synthesizeCharged = (...args) =>
+    shared ? synthesizeShared(...args) : owned ? synthesizeIncluded(...args) : synthesizeCharged(...args);
 
   if (!parsed.data.stream) {
     const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech);
-    if (!result.ok && (result.reason === "insufficient_credits" || result.reason === "premium_required")) {
-      return errorResponse(402, result.reason);
+    if (!result.ok && result.reason === "insufficient_credits") {
+      return creditRefusalResponse(result);
     }
     if (!result.ok) return errorResponse(503, "audio_unavailable");
     const measured = logMeasuredDuration(
@@ -153,8 +144,8 @@ export async function POST(request: Request) {
           });
         },
       });
-      if (!result.ok && (result.reason === "insufficient_credits" || result.reason === "premium_required")) {
-        send({ type: "error", code: result.reason });
+      if (!result.ok && result.reason === "insufficient_credits") {
+        send({ type: "error", code: "INSUFFICIENT_CREDITS", required: result.required, available: result.available, deficit: result.deficit });
       } else if (!result.ok) {
         send({ type: "error", code: "audio_unavailable" });
       } else {

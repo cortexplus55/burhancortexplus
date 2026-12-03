@@ -2,7 +2,6 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
-import { kindListFilter, pathSkipKinds } from "@/lib/billing/node-free-meter";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { attemptStartResponse, findResumableAttempt } from "@/lib/learning/attempt-lifecycle-persist";
 import { readWalletBalance } from "@/lib/learning/node/shared";
@@ -28,16 +27,15 @@ export async function resumeAction(context: NodeContext): Promise<NextResponse> 
     if (pollError) return errorResponse(503, "attempt_lookup_failed");
     if (!polled) return NextResponse.json({ ok: true, resumed: false, found: false });
     if (polled.status === "completed") {
-      const nextAfter = async () => {
-        const skip = await pathSkipKinds(service, userId);
-        let query = service
+      const nextAfter = async () =>
+        service
           .from("exam_prep_nodes")
           .select("id")
           .eq("exam_prep_id", prepId)
-          .gt("sort_order", node.sort_order);
-        if (skip.size) query = query.not("kind", "in", kindListFilter(skip));
-        return query.order("sort_order").limit(1).maybeSingle();
-      };
+          .gt("sort_order", node.sort_order)
+          .order("sort_order")
+          .limit(1)
+          .maybeSingle();
       return NextResponse.json({
         ...(await completedAttemptBody(service, { userId, prepId, nodeId, attempt: polled, topicLabel, nextAfter })),
         resumed: false,

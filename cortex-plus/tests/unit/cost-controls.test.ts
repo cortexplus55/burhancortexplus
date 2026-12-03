@@ -204,10 +204,12 @@ describe("ücretsiz hesapta günlük fotoğraf sayacı", () => {
     expect(defaultFreeMeter("IMAGE_SOLUTION")).toBe("photo");
   });
 
-  it("sohbet ucu fotoğraflı mesajı fotoğraf sayacına yazar, denetimden sonra", () => {
+  // Merkezi Kredi (3 Aralık 2026): ücretsiz sayaç yok; mesaj kredisi denetimden sonra ayrılır.
+  it("sohbet ucu mesaj kredisini denetimden sonra ayırır", () => {
     const source = readFileSync("src/app/api/ai/chat/route.ts", "utf8");
     expect(source).not.toContain("freeImageAllowed");
-    const reserve = source.indexOf('{ freeMeter: imageUrl ? "photo" : "chat" }');
+    expect(source).not.toContain("freeMeter");
+    const reserve = source.indexOf("reserveCredits(service, userId, reserveAction");
     expect(reserve).toBeGreaterThan(-1);
     expect(source.indexOf("await moderate(")).toBeLessThan(reserve);
   });

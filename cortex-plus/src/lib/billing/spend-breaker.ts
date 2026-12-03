@@ -4,7 +4,6 @@ import { istanbulDayStartIso } from "@/lib/admin/cockpit-math";
 import { readAiSpend } from "@/lib/admin/ops-gauges";
 import { isPremiumUser } from "@/lib/billing/entitlements";
 import { billingExempt } from "@/lib/billing/free-preview";
-import type { FreeMeter } from "@/lib/billing/free-meters";
 import {
   breakerSwitch,
   breakerTripped,
@@ -103,7 +102,8 @@ export async function spendBreakerState(
 export async function spendBreakerBlocks(
   service: SupabaseClient,
   userId: string,
-  options: { meter?: FreeMeter | null } = {},
+  /** Eski ücretsiz sayaç adı ("included" ders içi yardım, "reexplain"); merkezi kredide çağıranlar vermiyor. */
+  options: { meter?: string | null } = {},
 ): Promise<boolean> {
   if (!breakerSwitch()) return false;
   // Ders içi yardım ("included") ve sınırlı "Farklı anlat" denemesi (Faz 4: toplam 10) durdurulmaz.

@@ -107,12 +107,13 @@ describe("video senaryosu", () => {
 });
 
 describe("video: kapı, kredi, yol", () => {
-  it("yalnız Plus (kurucu muafiyeti dahil); kredi 280; tek işte resim + ses + kayıt", () => {
+  // Merkezi Kredi (3 Aralık 2026): Plus kilidi yok; Video ders 20 Kredi (config.ts), kredisi yeten herkese.
+  it("paket kilidi yok; kredi config.ts'ten; tek işte resim + ses + kayıt", () => {
     const route = read("src/app/api/learning/exam-prep/video/route.ts");
-    expect(route).toContain('if (!requireFeature(entitlements, "video") && !(await billingExempt(service, userId))) {');
-    expect(route).toContain('return errorResponse(402, "premium_required");');
-    expect(read("src/lib/billing/entitlements.ts")).toContain("video: input.photoPlus,");
-    expect(CREDIT_PRICE_TABLE.VIDEO_GENERATE.credits).toBe(280);
+    expect(route).not.toContain('requireFeature(entitlements, "video")');
+    expect(route).not.toContain('errorResponse(402, "premium_required")');
+    expect(read("src/lib/billing/entitlements.ts")).toContain("video: input.studios,");
+    expect(CREDIT_PRICE_TABLE.VIDEO_GENERATE.credits).toBe(20);
     expect(read("supabase/migrations/20261017150000_prep_videos.sql")).toContain("('VIDEO_GENERATE', 280,");
     const run = read("src/lib/learning/video-run.ts");
     expect(run).toContain('input.sharedUsageCode ?? "VIDEO_GENERATE"');

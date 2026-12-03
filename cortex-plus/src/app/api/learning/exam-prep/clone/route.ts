@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { requestIp } from "@/lib/abuse/record";
-import { FREE_PREP_LIMIT_CODE, FREE_PREP_LIMIT_MESSAGE } from "@/lib/billing/free-tier-copy";
-import { gateFromRefusal } from "@/lib/entitlements/gate";
 import { cloneSharedPrepForUser } from "@/lib/learning/viral-clone";
 
 /**
@@ -31,12 +29,6 @@ export async function POST(request: Request) {
 
   const result = await cloneSharedPrepForUser(service, { shareCode: parsed.data.shareCode, userId, ip: requestIp(request) });
   if (result.ok) return NextResponse.json({ id: result.id, status: result.status, lessonCopied: result.lessonCopied });
-  if (result.reason === "free_prep_limit") {
-    return NextResponse.json(
-      { error: FREE_PREP_LIMIT_MESSAGE, code: FREE_PREP_LIMIT_CODE, gate: gateFromRefusal(FREE_PREP_LIMIT_CODE) },
-      { status: 402 },
-    );
-  }
   const { status, error } = CLONE_ERRORS[result.reason];
   return NextResponse.json({ error, code: `clone_${result.reason}` }, { status });
 }

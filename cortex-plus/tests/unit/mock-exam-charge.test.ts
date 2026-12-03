@@ -47,6 +47,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/credits/service", async (importOriginal) => ({
   ...credits,
   refusalCode: (await importOriginal<typeof import("@/lib/credits/service")>()).refusalCode,
+  creditShortfallExtras: (await importOriginal<typeof import("@/lib/credits/service")>()).creditShortfallExtras,
 }));
 vi.mock("@/lib/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/env")>();
@@ -253,18 +254,21 @@ describe("yazılı deneme: tek ücret, bütün konular", () => {
   it("kredi yetmezse 402, hiçbir konu üretilmez", async () => {
     credits.reserveCredits.mockResolvedValueOnce({ ok: false, reason: "insufficient_credits" } as never);
     const result = await createMockExam({ service: fakeService() as never, userId: "u1", isPremium: false, prepId: "p1", preset: "short" });
-    expect(result).toEqual({ ok: false, status: 402, error: "insufficient_credits" });
+    // Merkezi Kredi (3 Aralık 2026): standart 402 kodu INSUFFICIENT_CREDITS; Plus kilidi yok.
+    expect(result).toMatchObject({ ok: false, status: 402, error: "INSUFFICIENT_CREDITS" });
     expect(quiz.calls).toEqual([]);
   });
 
-  it("ücretsiz hesapta deneme Plus'ta: 402 premium_required (geri sayımlı 'hakkın doldu' kapısı değil)", async () => {
+  it("eksik tutar 402 gövdesine taşınır", async () => {
     credits.reserveCredits.mockResolvedValueOnce({
       ok: false,
       reason: "insufficient_credits",
-      refusal: { kind: "plus_required" },
+      required: 12,
+      available: 5,
+      deficit: 7,
     } as never);
     const result = await createMockExam({ service: fakeService() as never, userId: "u1", isPremium: false, prepId: "p1", preset: "short" });
-    expect(result).toEqual({ ok: false, status: 402, error: "premium_required" });
+    expect(result).toMatchObject({ ok: false, status: 402, error: "INSUFFICIENT_CREDITS", credit: { required: 12, available: 5, deficit: 7 } });
     expect(quiz.calls).toEqual([]);
   });
 });

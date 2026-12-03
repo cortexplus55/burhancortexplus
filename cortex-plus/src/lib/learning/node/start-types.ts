@@ -3,7 +3,6 @@
  * değişebilir (konu yönlendirme, yerel oturumun seçtiği konu); aşama modülleri yalnız okuduklarını alır.
  */
 import "server-only";
-import type { FreeMeter } from "@/lib/billing/free-meters";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import type { LessonQuizContext } from "@/lib/learning/lesson-quiz-context";
 import type { AttemptRow } from "@/lib/learning/attempt-lifecycle-persist";
@@ -25,7 +24,6 @@ export type StartLocals = {
   existingForKey: AttemptRow | null;
   voiceSession: boolean;
   premium: boolean;
-  freeMeter: FreeMeter | null;
   practiceTopics: string[] | undefined;
   finalFill: FinalFill | null;
   retargetedTopic: string | null;

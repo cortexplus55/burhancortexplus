@@ -5,26 +5,19 @@
  *
  * 3 Aralık 2026 (Merkezi Kredi): önceden yazım tümüyle kalktı (sıradakinin yazımı, ısınma, hazır/süren içeriğin
  * devralınması, konu testinin derse göre yenilenmesi). İçerik yalnız öğrenci `Aç ({X} Kredi)` deyince üretilir.
+ * Merkezi Kredi (3 Aralık 2026): paket kilidi ve ücretsiz sayaç yok; adımı açan tek koşul kredinin yetmesi (yetmezse
+ * 402 `INSUFFICIENT_CREDITS`).
  */
 import "server-only";
 import { NextResponse } from "next/server";
 import { lessonQuizContext, loadTopicLessons, type LessonQuizContext } from "@/lib/learning/lesson-quiz-context";
 import { errorResponse } from "@/lib/api/guards";
 import { notifyPathStepReady } from "@/lib/notifications/events";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
+import { getUserEntitlements } from "@/lib/billing/entitlements";
 import { weakPracticeTitle } from "@/lib/learning/exam-prep-plan";
-import { freeMeterRemaining, nodeFreeMeter } from "@/lib/billing/node-free-meter";
-import type { FreeMeter } from "@/lib/billing/free-meters";
-import { billingExempt } from "@/lib/billing/free-preview";
-import { FREE_TOPIC_LIMIT_CODE, freeTopicGate } from "@/lib/billing/free-topic-gate";
-import { firstLessonCycleFree } from "@/lib/billing/first-lesson-cycle";
-import { FREE_LESSON_CODE, freeLessonRefused } from "@/lib/billing/free-lesson-gate";
-import { SPEND_CAP_CODE, spendBreakerBlocks } from "@/lib/billing/spend-breaker";
-import { gatePrepWide } from "@/lib/billing/free-topic-rule";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { isCreatingStale, shouldReuseExistingStart } from "@/lib/learning/attempt-lifecycle";
 import { adaptiveFocusTopic } from "@/lib/learning/path-change";
-import { PREP_WIDE_TARGET_KINDS } from "@/lib/learning/prep-wide-target";
 import { retargetNodeTopic } from "@/lib/learning/prep-wide-target-server";
 import { attemptStartResponse, findAttemptByClientRequest, findResumableAttempt } from "@/lib/learning/attempt-lifecycle-persist";
 import { actionForKind, logNodeFailure, readWalletBalance, scheduleAfter } from "@/lib/learning/node/shared";
@@ -40,7 +33,6 @@ import { env } from "@/lib/env";
 import { openRewriteLeadStream } from "@/lib/learning/node/rewrite-lead-stream";
 import { servePoolOral, servePoolContent } from "@/lib/learning/node/pool-start";
 import { serveOutcomeLesson } from "@/lib/learning/node/outcome-start";
-import { gateFromRefusal } from "@/lib/entitlements/gate";
 
 /** Öbür sekmenin açtığı kayıt bu kadar yeniyse bu sekme de onu açar (Paket J2 #9). */
 const TWIN_RESUME_MS = 3 * 60_000;
@@ -49,22 +41,6 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, teachingV2, prep, node, kind, oralCount, requestedTopic, oralTopicIds, oralMultiTopic, oralSameTopic, difficulty, voiceMode, mood, lessonReviewCards } = context;
   let { sessionMeta, topic, topicDocumentId, topicNodeId, topicSourceRefs, topicLabel, topicWiden, title } = context;
 
-  // İlk doz bedava (31 Ekim 2026, Paket J1 #3): ücretsiz hesapta 1. konu tam açık; öbür konular ve final adımları
-  // Plus ekranı (kazanımlarıyla). Önceden yazım da kilitli konulara harcanmaz. Kurallar `free-topic-gate.ts`'te.
-  const firstTopicLock = await freeTopicGate(service, {
-    userId,
-    prepId,
-    nodeId,
-    nodeTopicId: (node.session_meta as { topicId?: string } | null)?.topicId ?? null,
-    prepWide: gatePrepWide(kind, node.session_meta, topicLabel),
-    requestedTopicLabel: requestedTopic || null,
-  }).catch(() => null);
-  if (firstTopicLock) {
-    return NextResponse.json(
-      { error: "Bu konu Plus'ta.", code: FREE_TOPIC_LIMIT_CODE, firstTopic: firstTopicLock, gate: gateFromRefusal(FREE_TOPIC_LIMIT_CODE) },
-      { status: 402 },
-    );
-  }
 
   // Stage 8: same clientRequestId → reuse attempt (no second charge / content).
   const clientRequestId = teachingV2 ? parsed.data.clientRequestId : undefined;
@@ -214,9 +190,8 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
   }
 
   const voiceSession = voiceMode && (kind === "qa" || kind === "oral");
-  // Kayıtlı içeriği yeniden açmak ("Tekrar incele", "Dersi tekrarla") Plus ve hak kapılarından ÖNCE (8 Kasım 2026):
-  // Plus'tan ücretsize dönen öğrenci, Plus'tayken ürettiği podcast ve sözlüyü açamıyordu ("Plus gerekli"); kendi
-  // içeriği kredisiz ve model çağrısız açılır. Yeni üretim aşağıdaki kapılardan geçer; kayıt yoksa bu adım boş döner.
+  // Kayıtlı içeriği yeniden açmak ("Tekrar incele", "Dersi tekrarla") kredisiz ve model çağrısız (0 Kredi). Yeni üretim
+  // aşağıdaki kredi ayırmasından geçer; kayıt yoksa bu adım boş döner.
   // Faz 4 (%100 ücretsiz yeniden çalışma): bitmiş adım açık bayrak olmadan açılsa da önce kaydı açılır; yeni üretim
   // yalnız açık istekle ("Yeni 8 Kart Üret (8 Kredi)", "Farklı anlat") ya da başka konu seçilince.
   const implicitRestudy = reopensSavedByDefault({
@@ -238,22 +213,11 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
     });
     if (reopenedEarly) return reopenedEarly;
   }
-  const entitlements = await getUserEntitlements(service, userId);
-  const premium = entitlements.isPremium;
-  if (kind === "podcast" && !requireFeature(entitlements, "podcast")) {
-    return errorResponse(402, "premium_required");
-  }
-  // Ücretsiz katman sayıya dayalı (24 Ekim 2026): konunun dersi açıldıysa ardındaki test/kartlar derse dahil;
-  // podcast, sözlü, yazılı deneme Plus'ta. Ders sayacının hakkı yok (11 Kasım 2026 akşamı): ilk dersin döngüsü
-  // dışında ders sayacına düşen iş Plus'a yönlenir (aşağıdaki kapı). Abone ve kurucu (önizleme kapalı) sayaçsız.
-  // Hazırlık geneli adımın kendi konusu yok: devraldığı 1. konu ya da yöneldiği zayıf konu sayacı
-  // belirlemez, hazırlıkta herhangi bir ders açıldıysa derse dahil (`topicId: null`). Öğrenci konu
-  // seçtiyse (`?konu=`) ya da uyarlamalı odaklı pratikse o konunun dersine bakılır.
-  const prepWideStep =
-    PREP_WIDE_TARGET_KINDS.has(kind) && !requestedTopic && !adaptiveFocusTopic(kind, node.session_meta, topicLabel);
-  const meterless = premium || (await billingExempt(service, userId).catch(() => false));
-  // Havuz içeriği (2 Kasım 2026): resmî kurulumdaki ünitenin doğrulanmış anlatımı, kartları ve soruları 0 kredi;
-  // ders sayacına düşmez. Havuzda yoksa aşağıdaki bugünkü üretim yolu (fiyatıyla) çalışır.
+  // Plan yalnız model seçimi için (gelişmiş sohbet Sigma'da); özellik kilidi değil.
+  const premium = (await getUserEntitlements(service, userId)).isPremium;
+  // Havuz içeriği (2 Kasım 2026): resmî kurulumdaki ünitenin doğrulanmış anlatımı, kartları ve soruları model çağırmadan
+  // açılır; Merkezi Kredi (3 Aralık 2026) ile türüne göre ücretlidir (ders 5, kartlar 3, test 4; `poolActionForKind`).
+  // Havuzda yoksa aşağıdaki üretim yolu çalışır.
   // "Farklı anlat" (3 Kasım 2026): öğrenci yeni anlatım istedi; havuzdaki aynı ders yeniden açılmaz, aşağıdaki ücretli
   // üretim yolu (belgeli dersle aynı kredi kuralı) havuz anlatımını "farklı anlat" girdisi olarak kullanır.
   const rewriteLesson = kind === "lesson" && parsed.data.rewrite === true;
@@ -264,44 +228,6 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
     const pooled = await servePoolContent(context, { topic, topicLabel, title, clientRequestId, voiceSession });
     if (pooled) return pooled;
   }
-  const nodeMeter = meterless
-    ? null
-    : await nodeFreeMeter(service, { userId, prepId, kind, topicId: prepWideStep ? null : (topic?.id ?? null) });
-  if (nodeMeter === "plus") {
-    return errorResponse(402, "premium_required");
-  }
-  // İlk dersin temel döngüsü (11 Kasım 2026, ürün sahibinin kararı): ilk hazırlığın 1. konusunda adımın İLK açılışı
-  // (konu anlatımı, kartlar, doğru/yanlış, konu testi, soru-cevap) SQL'in "derse dahil" sayacıyla ayrılır (günde 40,
-  // kötüye kullanım sınırı; dolarsa `free_included_limit`). Kural `first-lesson-cycle.ts`. "Farklı anlat" ve verilmiş
-  // içeriği yeniden yazdırmak bu döngüye girmez: ders sayacına düşer, yani aşağıdaki kapıda Plus'a yönlenir.
-  const firstLessonFree =
-    nodeMeter === "lesson" &&
-    !rewriteLesson &&
-    (await firstLessonCycleFree(service, {
-      userId,
-      prepId,
-      nodeId,
-      kind,
-      sessionMeta: node.session_meta,
-      topicLabel: context.topicLabel,
-      requestedTopicLabel: requestedTopic || null,
-    }).catch(() => false));
-  // Harcama sigortası "derse dahil" işi durdurmaz (ucuz yardım); bu adım ise ders fiyatında üretimdir: sigorta
-  // atmışsa bugünkü gibi durur.
-  if (firstLessonFree && (await spendBreakerBlocks(service, userId, { meter: "lesson" }))) {
-    return errorResponse(402, SPEND_CAP_CODE);
-  }
-  const freeMeter: FreeMeter | null = firstLessonFree ? "included" : nodeMeter;
-
-  // Ücretsiz hesap = tek ders (11 Kasım 2026 akşamı, ürün sahibinin kararı): ilk dersin döngüsü dışında ders sayacına
-  // düşen üretim ("Farklı anlat", verilmiş adımın yeniden yazımı, ilk olmayan hazırlığın dersi, dersi açılmamış
-  // konunun testi) ücretsiz hesapta açılmaz. Kaynak okuma, kayıt, kredi ayırma ve model çağrısından ÖNCE reddedilir;
-  // cüzdan bakiyesi (davet hediyesi) işi karşılıyorsa onunla açılır.
-  // Kayıtlı içeriği yeniden açmak ("Tekrar incele", "Dersi tekrarla") yukarıda, kapılardan önce döndü.
-  if (freeMeter === "lesson" && (await freeLessonRefused(service, userId, actionForKind(kind), { metered: true }))) {
-    return errorResponse(402, FREE_LESSON_CODE);
-  }
-
   // Konu testi konunun kaydedilmiş dersini bilir (20 Ekim 2026): yazar dersin sorularını ve terimlerini görür.
   const topicLessons = kind === "quiz" && teachingV2 && topic?.id ? await loadTopicLessons(service, topic.id) : null;
   const quizLesson: LessonQuizContext | null = topicLessons ? lessonQuizContext(topicLessons.lessons, topicLessons.missing) : null;
@@ -347,7 +273,6 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
         title,
         voiceSession,
         premium,
-        freeMeter,
         practiceTopics,
         finalFill,
         retargetedTopic,

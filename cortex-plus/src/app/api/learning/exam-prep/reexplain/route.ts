@@ -16,7 +16,6 @@ import {
   reexplainUserPrompt,
 } from "@/lib/learning/step-reexplain";
 import { studentOutputText } from "@/lib/learning/student-output-firewall";
-import { FREE_LIMITS, TRIAL_PERIOD_KEY } from "@/lib/billing/free-meters";
 
 const bodySchema = z.object({
   prepId: z.string().uuid(),
@@ -33,45 +32,21 @@ const replySchema = z.object({
 const CACHE_TABLE = "exam_prep_step_reexplains";
 const PARAGRAPH = "\n\n";
 
-type FreeTrial = { used: number; limit: number };
-
-/** Ücretsiz hesabın "Farklı anlat" denemesi (Faz 4): toplam 10, dönemsiz sayaç. Abonede null. */
-async function freeTrialState(
-  service: Parameters<typeof isPremiumUser>[0],
-  userId: string,
-  premium: boolean,
-): Promise<FreeTrial | null> {
-  if (premium) return null;
-  const { data, error } = await service
-    .from("free_usage")
-    .select("used")
-    .eq("user_id", userId)
-    .eq("meter", "reexplain")
-    .eq("period_key", TRIAL_PERIOD_KEY)
-    .maybeSingle();
-  if (error) {
-    console.error("reexplain_trial_read_failed", { message: error.message });
-    return { used: 0, limit: FREE_LIMITS.reexplain };
-  }
-  const used = Math.max(0, Math.min(FREE_LIMITS.reexplain, Number((data as { used?: unknown } | null)?.used ?? 0)));
-  return { used, limit: FREE_LIMITS.reexplain };
-}
-
-/** Rozetin ilk durumu: "Ücretsiz deneme: X/10" (abonede rozet yok). */
+/**
+ * Eski "Ücretsiz deneme: X/10" rozetinin durumu. Merkezi Kredi (3 Aralık 2026): ücretsiz deneme sayacı kalktı, "Farklı
+ * anlat" herkese 1 Kredi; rozet yok (`freeTrial: null`). Uç eski istemciler için duruyor.
+ */
 export async function GET(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-reexplain-state", limit: 30 });
   if (!guard.ok) return guard.response;
-  const { userId, service } = guard.ctx;
-  const premium = await isPremiumUser(service, userId);
-  return NextResponse.json({ ok: true, freeTrial: await freeTrialState(service, userId, premium) });
+  return NextResponse.json({ ok: true, freeTrial: null });
 }
 
 /**
  * Ders adımını farklı anlat (10 Kasım 2026). Adım öğrencinin kendi dersinden gelir; hazırlık ve adım sahipliği doğrulanır.
  *
- * Faz 4 (19 Kasım 2026, Burhan'ın kararı):
- * - Ücret 4 kredi (`STEP_REEXPLAIN`); ücretsiz hesapta ilk ders döngüsü boyunca TOPLAM 10 hak (`reexplain` sayacı,
- *   SQL `credit_reserve_metered` zorunlu kılar; aşılırsa 402).
+ * Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): ücret 1 Kredi (`STEP_REEXPLAIN`, `config.ts`); paket ve ücretsiz
+ * deneme sayacı yok, kredisi yeten herkes açar; yetmezse 402 `INSUFFICIENT_CREDITS`.
  * - Adım başına önbellek: aynı adımın aynı sıradaki anlatımı (`variant` = önceki anlatım sayısı) kayıttan döner;
  *   kredi, kullanım kaydı ve model çağrısı yok.
  * - İkinci denetçi çağrısı kalktı (`verificationMode: "schema"`): kurallar tek isteme gömülü; Faz 2 (madde 7.1)
@@ -123,7 +98,7 @@ export async function POST(request: Request) {
       ok: true,
       reply: studentOutputText(cachedReply),
       cached: true,
-      freeTrial: await freeTrialState(service, userId, premium),
+      freeTrial: null,
     });
   }
 
@@ -146,7 +121,6 @@ export async function POST(request: Request) {
     service,
     userId,
     actionCode: "STEP_REEXPLAIN",
-    freeMeter: "reexplain",
     // Aynı adımın aynı sıradaki anlatımı aynı işlemdir: çift tıklama ikinci kez ücretlenmez.
     idempotencyKey: `reexplain:${parsed.data.nodeId}:${stepKey}:${variant}`,
     isPremium: premium,
@@ -181,7 +155,7 @@ export async function POST(request: Request) {
   });
   if (!outcome.ok) {
     return NextResponse.json(
-      { ok: false, error: outcome.error, freeTrial: await freeTrialState(service, userId, premium) },
+      { ok: false, error: outcome.error, code: outcome.error, ...(outcome.credit ?? {}), freeTrial: null },
       { status: outcome.status },
     );
   }
@@ -200,5 +174,5 @@ export async function POST(request: Request) {
   );
   if (saveError) console.error("reexplain_cache_write_failed", { message: saveError.message });
 
-  return NextResponse.json({ ok: true, reply, cached: false, freeTrial: await freeTrialState(service, userId, premium) });
+  return NextResponse.json({ ok: true, reply, cached: false, freeTrial: null });
 }

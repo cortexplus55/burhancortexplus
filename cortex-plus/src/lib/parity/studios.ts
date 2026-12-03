@@ -1,14 +1,11 @@
 import type { Icon3DName } from "@/components/ui/icon-3d";
 import type { ActionCode } from "@/lib/env";
-import { needsPlusOutsideFirstLesson } from "@/lib/billing/free-meters";
 
 /**
  * Çalışma Stüdyosu (8 Kasım 2026, ürün sahibi: "Araçlar sekmesinin adı Çalışma Stüdyosu olsun, doğrudan bizim
  * özelliklerimizi kullanacak şekilde tasarla"). Sekmenin ana bölümü bu sekiz stüdyo; her kart kendi stüdyosunu açar.
- * Kartlardaki iki kısa bilgi bugün çalışan özelliği anlatır (söz verme yok). Ücretsiz hesapta "Plus" rozeti tek
- * kuraldan okunur (`needsPlusOutsideFirstLesson`): Plus'a özel işler (`PLUS_ONLY_ACTIONS`) ve, 11 Kasım 2026
- * akşamından beri (ücretsiz hesap = tek ders), ders sayacına düşen üretimler: Konu Testi, Kartlar, Doğru / Yanlış.
- * Fotoğraftan Çözüm (ayda 7) ve Anlatarak Öğren (günlük mesaj hakkı) ücretsizde açık. Açık liste, fiyattan türetilmez.
+ * Kartlardaki iki kısa bilgi bugün çalışan özelliği anlatır (söz verme yok). Merkezi Kredi (3 Aralık 2026, Burhan'ın
+ * kararı): paket kilidi ve "Plus" rozeti yok; kredisi yeten herkes her stüdyoyu açar (bedel `config.ts`).
  */
 export type Studio = {
   id: string;
@@ -132,7 +129,7 @@ export const STUDIOS: readonly Studio[] = [
   },
 ];
 
-/** Ücretsiz hesapta bu stüdyo Plus rozeti taşır mı. */
-export function studioNeedsPlus(studio: Studio, freeAccount: boolean): boolean {
-  return freeAccount && Boolean(studio.action && needsPlusOutsideFirstLesson(studio.action));
+/** @deprecated Merkezi Kredi: Plus rozeti yok (her zaman false); çağıranlar temizlenince silinir. */
+export function studioNeedsPlus(_studio: Studio, _freeAccount: boolean): boolean {
+  return false;
 }

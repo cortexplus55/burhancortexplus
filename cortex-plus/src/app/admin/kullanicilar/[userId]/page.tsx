@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { walletPools } from "@/lib/credits/wallet-view";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
@@ -52,7 +53,7 @@ export default async function AdminKullaniciPage({ params }: { params: Promise<{
     service
       .from("profiles")
       .select(
-        "id, full_name, grade_level, created_at, suspended_at, credit_wallets(balance), user_roles!user_roles_user_id_fkey(role, revoked_at)",
+        "id, full_name, grade_level, created_at, suspended_at, credit_wallets(period_credits, period_expires_at, bonus_topup_credits), user_roles!user_roles_user_id_fkey(role, revoked_at)",
       )
       .eq("id", userId)
       .maybeSingle(),
@@ -173,7 +174,7 @@ export default async function AdminKullaniciPage({ params }: { params: Promise<{
   }));
 
   const roles = (profile.user_roles ?? []).filter((role) => !role.revoked_at).map((role) => role.role as string);
-  const wallet = profile.credit_wallets as { balance?: number } | null;
+  const wallet = walletPools(profile.credit_wallets);
   const isSuspended = Boolean((profile as { suspended_at?: string | null }).suspended_at);
   const auth = authUser?.data?.user ?? null;
   const email = auth?.email ?? "—";
@@ -223,7 +224,7 @@ export default async function AdminKullaniciPage({ params }: { params: Promise<{
           {roles.includes("founder") ? <AdminBadge tone="gold">Kurucu</AdminBadge> : roles.includes("admin") ? <AdminBadge tone="gold">Yönetici</AdminBadge> : <AdminBadge tone="mute">Öğrenci</AdminBadge>}
           {isSuspended ? <AdminBadge tone="warn">Askıda</AdminBadge> : null}
           {subscriptionActive && plan ? <AdminBadge tone="ok">{plan}</AdminBadge> : <AdminBadge tone="mute">Ücretsiz</AdminBadge>}
-          <span className="text-sm">Hediye kredi: {formatNumber(wallet?.balance ?? 0)}</span>
+          <span className="text-sm">Paket Kredisi: {formatNumber(wallet.period)} · Ek Kredi: {formatNumber(wallet.bonus)}</span>
           <span className="text-sm">Yıldız: {stars === null ? "—" : formatNumber(stars)}</span>
         </div>
         <div className="mt-3">
@@ -272,7 +273,7 @@ export default async function AdminKullaniciPage({ params }: { params: Promise<{
         {manageProblem ? (
           <p className="adm-tool-hint">{manageProblem}</p>
         ) : (
-          <UserRewardTools userId={profile.id} balance={wallet?.balance ?? 0} stars={stars} />
+          <UserRewardTools userId={profile.id} balance={wallet.bonus} stars={stars} />
         )}
       </AdminCard>
 

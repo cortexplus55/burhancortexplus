@@ -14,7 +14,6 @@ import { pickPracticeNodeId, practiceHref } from "@/lib/learning/study-tools";
 import { loadLevelHint } from "@/lib/learning/prep-level";
 import { contentSpansTopics, contentTestedTopic } from "@/lib/learning/topic-identity";
 import { gradeOralExam, oralAttemptScore, type OralExamReport, type OralQuestionDraft } from "@/lib/learning/oral-exam";
-import { kindListFilter, pathSkipKinds } from "@/lib/billing/node-free-meter";
 import { cardsAsShown, extractMisconceptions, freezeShownCards } from "@/lib/learning/teaching-standards";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { recordLearningTrackingAfterComplete, stripAnswerMeta } from "@/lib/learning/learning-tracking-persist";
@@ -70,20 +69,16 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
 
   if (attemptError) return errorResponse(503, "attempt_lookup_failed");
   if (!attempt) return errorResponse(409, "active_attempt_required");
-  // Ücretsiz hesapta sıradaki Plus'a özel adım değil (24 Ekim 2026; tamamlama fonksiyonu da atlar).
-  // Yalnız sıradaki gerektiğinde okunur: reddedilen tamamlama plan okumaz.
-  let skipKindsRead: Promise<ReadonlySet<string>> | null = null;
-  const skipKinds = () => (skipKindsRead ??= pathSkipKinds(service, userId));
-  const nextAfter = async () => {
-    const skip = await skipKinds();
-    let query = service
+  // Sıradaki adım (Merkezi Kredi, 3 Aralık 2026: paket kilidi yok, Plus adımı atlanmaz; göç 20261203130000).
+  const nextAfter = async () =>
+    service
       .from("exam_prep_nodes")
       .select("id")
       .eq("exam_prep_id", prepId)
-      .gt("sort_order", node.sort_order);
-    if (skip.size) query = query.not("kind", "in", kindListFilter(skip));
-    return query.order("sort_order").limit(1).maybeSingle();
-  };
+      .gt("sort_order", node.sort_order)
+      .order("sort_order")
+      .limit(1)
+      .maybeSingle();
 
   // Stale complete from an older generation must not overwrite a newer attempt.
   if (
@@ -417,7 +412,6 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
           sessionObjective: sessionMeta?.objective ?? null,
           targetScore:
             typeof prep.target_score === "number" ? prep.target_score : null,
-          skipKinds: await skipKinds(),
           restudy,
         });
         learningTracking = tracked.tracking;

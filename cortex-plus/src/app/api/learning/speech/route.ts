@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { errorResponse, withUser } from "@/lib/api/guards";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
+import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { synthesizeCharged } from "@/lib/learning/audio-cache";
 import { splitSentences, SPEAKERS } from "@/lib/learning/podcast-script";
 import { MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
@@ -11,9 +10,8 @@ import { MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
  * geliyor. Podcast ile aynı önbelleği kullanıyor, bu yüzden tekrar eden
  * kalıplar ("Güzel, devam edelim.") ikinci kez üretilmiyor.
  *
- * Podcast ile aynı ücretlendirmeden geçiyor: yalnızca gerçekten üretilen
- * karakter faturalanıyor (900 karakter = 15 kredi, 19 Ekim 2026). Sözlü sınavda tekrar eden
- * kalıplar zaten önbellekte olduğu için pratikte çoğu cümle bedava geliyor.
+ * Merkezi Kredi (3 Aralık 2026): sesli okuma tarifesi, konuşma parçası (yanıt) başına 1 Kredi; önbellekten gelen parça
+ * 0 Kredi. Paket kilidi yok. Sözlü sınavda tekrar eden kalıplar önbellekte olduğu için çoğu parça bedava geliyor.
  */
 
 const MAX_SENTENCES = 12;
@@ -26,12 +24,6 @@ const bodySchema = z.object({
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "speech", limit: 60 });
   if (!guard.ok) return guard.response;
-
-  // Kayıtlı ücretsiz de sunucu sesini kullanır; bedel synthesizeCharged'da.
-  const entitlements = await getUserEntitlements(guard.ctx.service, guard.ctx.userId);
-  if (!requireFeature(entitlements, "speech")) {
-    return errorResponse(402, "premium_required");
-  }
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
@@ -46,8 +38,8 @@ export async function POST(request: Request) {
     guard.ctx.userId,
     sentences.map((text) => ({ text, speaker: parsed.data.speaker })),
   );
-  if (!result.ok && (result.reason === "insufficient_credits" || result.reason === "premium_required")) {
-    return errorResponse(402, result.reason);
+  if (!result.ok && result.reason === "insufficient_credits") {
+    return creditRefusalResponse(result);
   }
   if (!result.ok) return errorResponse(503, "audio_unavailable");
 

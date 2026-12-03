@@ -53,7 +53,7 @@ export async function POST(request: Request) {
         : { ok: false as const, reasons: loop.rejected.slice(0, 4).map((row) => row.problems[0] ?? "sorun"), log };
     },
   });
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error);
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
 
   return NextResponse.json({
     title: topic,

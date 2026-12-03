@@ -72,7 +72,8 @@ async function fetchParts(text: string): Promise<Part[] | TutorVoiceProblem> {
     const data = (await response.json().catch(() => null)) as { parts?: Part[]; code?: string } | null;
     if (response.ok && Array.isArray(data?.parts) && data.parts.length) return data.parts;
     const code = data?.code;
-    if (response.status === 402 && code === "insufficient_credits") return "insufficient_credits";
+    // Merkezi Kredi (3 Aralık 2026): 402 = kredi yetmiyor (INSUFFICIENT_CREDITS); sesin Plus kilidi yok.
+    if (response.status === 402 && (code === "INSUFFICIENT_CREDITS" || code === "insufficient_credits")) return "insufficient_credits";
     if (response.status === 402) return "premium_required";
     return "unavailable";
   } catch {

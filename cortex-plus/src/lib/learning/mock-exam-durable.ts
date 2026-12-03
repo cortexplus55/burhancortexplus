@@ -6,7 +6,7 @@
  */
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { commitCredits, creditShortfallExtras, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
 import { MOCK_EXAM_BUDGET_MS, MOCK_EXAM_WAVE_CAP } from "@/lib/learning/exam-assembly";
 import { pumpJob, type PureJob } from "@/lib/learning/generation-job";
 import {
@@ -36,7 +36,7 @@ export type DurableMockStart =
       progress: { ready: number; promised: number };
       planned: number | null;
     }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> };
 
 type MockSpec = {
   prepId: string;
@@ -198,7 +198,12 @@ export async function startDurableMockExam(input: CreateMockExamInput): Promise<
   const charge = await reserveCredits(input.service, input.userId, "PRACTICE_EXAM_GENERATE", chargeKey);
   if (!charge.ok) {
     await patchGenerationJob(input.service, job.id, { state: "failed", lease_until: null });
-    return { ok: false, status: charge.reason === "insufficient_credits" ? 402 : 409, error: refusalCode(charge) };
+    return {
+      ok: false,
+      status: charge.reason === "insufficient_credits" ? 402 : 409,
+      error: refusalCode(charge),
+      credit: creditShortfallExtras(charge),
+    };
   }
   await patchGenerationJob(input.service, job.id, { charge_reservation_id: charge.reservationId });
   return pending({ ...job, charge_reservation_id: charge.reservationId });

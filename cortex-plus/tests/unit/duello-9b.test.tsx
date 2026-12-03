@@ -27,15 +27,12 @@ vi.mock("@/lib/api/guards", () => ({
   errorResponse: (status: number, error: string) =>
     new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } }),
 }));
+/*
+  Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): düello kurmak her pakette `DUEL_GENERATE` (4 Kredi, config.ts); paket
+  kilidi ve plan başına günlük kurma sınırı kalktı. `duel.v2` bayrağı yalnız set istemini (`DUEL_SET_RULE`) açar.
+*/
 vi.mock("@/lib/admin/feature-flags", () => ({
   isFeatureEnabled: async (_service: unknown, key: string) => key === "duel.v2" && h.flag,
-}));
-vi.mock("@/lib/billing/free-lesson-gate", () => ({
-  FREE_LESSON_CODE: "free_lesson_limit",
-  freeLessonRefused: async (_service: unknown, _user: string, action: string) => {
-    h.refusedWith.push(action);
-    return false;
-  },
 }));
 vi.mock("@/lib/ai/generate", () => ({ isPremiumUser: async () => false }));
 vi.mock("@/lib/learning/student-pedagogy", async (importOriginal) => ({
@@ -131,39 +128,40 @@ afterEach(() => cleanup());
 const TODAY_PROMPT_END =
   "Her soruyu göndermeden önce bilimsel ve matematiksel doğruluğunu kontrol et. Soru kökü ile doğru seçenek tam olarak uyuşsun.";
 
-describe("bayrak KAPALI: bugünkü düello birebir (regresyon)", () => {
-  it("QUIZ_GENERATE (10 kredi), günlük sınır yok, istem eki yok, eylem kodu verilmez", async () => {
-    h.todayCount = 50; // bayrak kapalıyken sayılmamalı
+describe("bayrak KAPALI: kurma DUEL_GENERATE, günlük sınır yok, istem eki yok", () => {
+  it("her pakette DUEL_GENERATE; günlük kurma sayılmaz", async () => {
+    h.todayCount = 50;
     const res = await postDuel();
     expect(res.status).toBe(200);
-    expect(h.refusedWith).toEqual(["QUIZ_GENERATE"]);
     expect(h.dailyCalls).toBe(0);
     expect(h.generateCalls).toHaveLength(1);
     const input = h.generateCalls[0];
-    expect("actionCode" in input).toBe(false); // generateExamQuiz varsayılanı QUIZ_GENERATE
+    expect(input.actionCode).toBe("DUEL_GENERATE");
     const prompt = String(input.userPrompt);
     expect(prompt.endsWith(TODAY_PROMPT_END)).toBe(true);
     expect(prompt).not.toContain("DÜELLO SETİ");
   });
 
-  it("statik kapı ve fiyat bugünkü gibi: duel.start → QUIZ_GENERATE, DUEL_ACCESS günlük hak yok", async () => {
+  it("statik kapı ve fiyat tek kaynaktan: duel.start → DUEL_GENERATE (4 Kredi), günlük hak yok", async () => {
     const { ACTION_CODE, actionCost, DUEL_ACCESS } = await import("@/lib/entitlements/config");
-    expect(ACTION_CODE["duel.start"]).toBe("QUIZ_GENERATE");
-    expect(actionCost("duel.start")).toBe(14); // Faz 4: konu testi 14
+    const { actionCreditCost } = await import("@/lib/credits/config");
+    expect(ACTION_CODE["duel.start"]).toBe("DUEL_GENERATE");
+    expect(actionCost("duel.start")).toBe(actionCreditCost("DUEL_GENERATE"));
+    expect(actionCost("duel.start")).toBe(4);
     expect(DUEL_ACCESS.dailyLimit).toBeNull();
   });
 });
 
-describe("bayrak AÇIK: 20 kredi, günlük sınır, istem eki", () => {
+describe("bayrak AÇIK: istem eki; ücret ve sınır bayrakla değişmez", () => {
   it("DUEL_GENERATE ile ücretlenir, istem eki sonda; öbür bütün üretim girdileri bayrak kapalıyla aynı", async () => {
     await postDuel();
     const off = h.generateCalls[0];
     h.generateCalls = [];
-    h.refusedWith = [];
     h.flag = true;
+    h.todayCount = 500;
     const res = await postDuel();
     expect(res.status).toBe(200);
-    expect(h.refusedWith).toEqual(["DUEL_GENERATE"]);
+    expect(h.dailyCalls).toBe(0);
     const on = h.generateCalls[0];
     expect(on.actionCode).toBe("DUEL_GENERATE");
     const { DUEL_SET_RULE } = await import("@/lib/learning/duel-prompt");
@@ -176,27 +174,6 @@ describe("bayrak AÇIK: 20 kredi, günlük sınır, istem eki", () => {
     expect(strip(on)).toEqual(strip(off));
     expect(on).not.toHaveProperty("sanity");
     expect(on.requireSourceSupport).toBe(true);
-  });
-
-  it("sınıra gelince üretimden önce 429 ve açık ileti; altındaysa kurar", async () => {
-    h.flag = true;
-    h.todayCount = 1; // ücretsiz: 1
-    const res = await postDuel();
-    expect(res.status).toBe(429);
-    const body = await res.json();
-    expect(body.code).toBe("duel_daily_limit");
-    expect(body.error).toBe(
-      "Bugün en çok 1 düello kurabilirsin. Kurduğun düelloları oynamak, botla oynamak ve rövanş açık; yarın yeniden kurabilirsin.",
-    );
-    expect(h.generateCalls).toHaveLength(0);
-    h.plan = "plus";
-    h.todayCount = 9;
-    expect((await postDuel()).status).toBe(200);
-    h.todayCount = 10;
-    expect((await postDuel()).status).toBe(429);
-    h.founder = true;
-    h.todayCount = 500;
-    expect((await postDuel()).status).toBe(200);
   });
 
   it("kredi yetmezse hata değil tek pencere (402 → CreditGate → Yetersiz Kredi)", () => {
@@ -244,16 +221,6 @@ describe("hocanın kuralı (SOURCE_NUMBER_PRIORITY) ve denetim atlanmaz", () => 
   });
 });
 
-describe("günlük sınır sayımı", () => {
-  it("İstanbul günü; plan başına; kurucu yok", async () => {
-    const { istanbulDayStartIso } = await import("@/lib/learning/duel-daily");
-    expect(istanbulDayStartIso(new Date("2026-11-14T22:30:00Z"))).toBe("2026-11-15T00:00:00+03:00");
-    const { duelDailyLimit, DUEL_V2_DAILY_LIMIT } = await import("@/lib/entitlements/config");
-    expect(DUEL_V2_DAILY_LIMIT).toEqual({ free: 1, plus: 10, sigma: 30 });
-    expect(duelDailyLimit("sigma", true)).toBeNull();
-  });
-});
-
 describe("göç: yalnız ekleme, geri alma yalnız o satırı kapatır", () => {
   it("credit_rules'a yalnız DUEL_GENERATE eklenir; var olan satırlar ve tablo aynı kalır", async () => {
     const db = new PGlite();
@@ -294,12 +261,10 @@ describe("göç: yalnız ekleme, geri alma yalnız o satırı kapatır", () => {
     await db.close();
   });
 
-  it("fiyat tablosu ile göç aynı sayı; ücretsizde ders sayacı (Plus değil, hediye bakiyesiyle açılır)", async () => {
+  it("fiyat tablosu config.ts'ten (Merkezi Kredi; credit_rules yalnız yönetim aynası)", async () => {
     const { CREDIT_PRICE_TABLE } = await import("@/lib/credits/price-table");
-    expect(CREDIT_PRICE_TABLE.DUEL_GENERATE.credits).toBe(20);
-    const { defaultFreeMeter, isPlusOnlyAction } = await import("@/lib/billing/free-meters");
-    expect(defaultFreeMeter("DUEL_GENERATE")).toBe("lesson");
-    expect(isPlusOnlyAction("DUEL_GENERATE")).toBe(false);
+    const { actionCreditCost } = await import("@/lib/credits/config");
+    expect(CREDIT_PRICE_TABLE.DUEL_GENERATE.credits).toBe(actionCreditCost("DUEL_GENERATE"));
   });
 });
 

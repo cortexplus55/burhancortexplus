@@ -5,8 +5,6 @@ import { generateReinforceItems, openaiLlm, type LlmCall } from "@/lib/content-p
 import { CONTENT_VERSION, type PoolUnit } from "@/lib/content-pool/keys";
 import { supabasePoolStore } from "@/lib/content-pool/supabase-store";
 import type { PoolItem } from "@/lib/content-pool/schema";
-import { foldLabel } from "@/lib/billing/free-topic-rule";
-import { freeOpenTopicLabel } from "@/lib/billing/free-topic-gate";
 import { isValidChoiceIndex, keepAnswerKeyed } from "@/lib/learning/answer-key";
 
 /*
@@ -42,16 +40,6 @@ export async function reinforceUsedToday(service: SupabaseClient, userId: string
     .eq("action_code", "REINFORCE_ITEMS")
     .gte("created_at", istanbulDayStart());
   return error ? null : (count ?? 0);
-}
-
-/** Ücretsiz hesap kuralı: yalnız açık konu (1. konu) ya da planın ilk ünitesi. Okuma düşerse açık (öğrenci aleyhine hata yok). */
-export async function reinforceAllowedForFree(
-  service: SupabaseClient,
-  input: { userId: string; prepId: string; unitTitle: string; order: number | null },
-): Promise<boolean> {
-  const label = await freeOpenTopicLabel(service, input.userId, input.prepId).catch(() => null);
-  if (label === null) return true;
-  return input.order === 0 || foldLabel(label) === foldLabel(input.unitTitle);
 }
 
 export function reinforceRows(unit: PoolUnit, outcomeId: string, items: PoolItem[], userId: string, verifyModel: string, withOrigin: boolean) {

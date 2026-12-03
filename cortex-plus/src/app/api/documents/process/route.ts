@@ -14,16 +14,15 @@ import {
 } from "@/lib/documents/pdf-learning-v2";
 import { clampExamLabel, pickProcessPhase } from "@/lib/documents/process-session";
 import {
-  commitCredits,
-  refundCredits,
-  reserveCredits,
-} from "@/lib/credits/service";
-import { commitDocumentCredits, refundDocumentCredits } from "@/lib/documents/document-credits";
+  chargeDocumentUpload,
+  commitDocumentCredits,
+  documentReservation,
+  refundDocumentCredits,
+} from "@/lib/documents/document-credits";
+import { DOCUMENT_UPLOAD_TIERS } from "@/lib/credits/config";
+import { spendableCredits } from "@/lib/credits/spendable-server";
 import { HEAD_READ_AHEAD_PAGES } from "@/lib/documents/document-windows";
-import { chargeNow } from "@/lib/credits/charge-now";
-import { textPageUnits } from "@/lib/credits/price-table";
-import { freePagesRemaining } from "@/lib/documents/free-pages";
-import { FREE_PAGE_LIMIT_CODE, PHOTO_QUOTA_CODE } from "@/lib/documents/process-errors";
+import { PHOTO_QUOTA_CODE } from "@/lib/documents/process-errors";
 import { photoPageLimit, planTier } from "@/lib/documents/photo-quota";
 import {
   processPdfDocumentStep,
@@ -322,7 +321,10 @@ export async function POST(request: Request) {
       });
       if (indexed.status === "failed") {
         if (indexed.code === "insufficient_credits") {
-          return errorResponse(402, "insufficient_credits");
+          return errorResponse(402, "INSUFFICIENT_CREDITS");
+        }
+        if (indexed.code === "document_too_large") {
+          return errorResponse(422, "document_too_large");
         }
         if (indexed.code === "operation_in_progress") {
           return NextResponse.json({
@@ -342,12 +344,6 @@ export async function POST(request: Request) {
             nextPage: null,
           }, { status: 503 });
         }
-        if (indexed.code === FREE_PAGE_LIMIT_CODE) {
-          return NextResponse.json({
-            error: userFacingIngestionMessage(FREE_PAGE_LIMIT_CODE),
-            code: FREE_PAGE_LIMIT_CODE,
-          }, { status: 402 });
-        }
         if (indexed.code === PHOTO_QUOTA_CODE) {
           const admin = await billingExempt(service, userId);
           if (admin) {
@@ -358,7 +354,7 @@ export async function POST(request: Request) {
           }
           const tier = await planTier(service, userId);
           return NextResponse.json({
-            error: `Bu ayki fotoğraf hakkın doldu (${photoPageLimit(tier)}). Taranmış PDF sayfaları bu hakkı kullanır.`,
+            error: `Bu ayki fotoğraf ve taranmış sayfa okuma sınırına ulaştın (${photoPageLimit(tier)}). Metin katmanı olan PDF'ler etkilenmiyor.`,
             code: PHOTO_QUOTA_CODE,
           }, { status: 402 });
         }
@@ -525,7 +521,7 @@ export async function POST(request: Request) {
     }
     if (!mapped.ok) {
       const code = mapped.error || "topic_map_failed";
-      if (code === "insufficient_credits") return errorResponse(402, "insufficient_credits");
+      if (code === "insufficient_credits") return errorResponse(402, "INSUFFICIENT_CREDITS");
       if (code === "topic_map_unavailable") return mapUnavailable(parsed.data.documentId, code);
       // A plan uses this map: it stays as it is and the document is done.
       if (code === "topic_map_in_use") return finish(null);
@@ -562,57 +558,66 @@ export async function POST(request: Request) {
     }, { status: 422 });
   }
 
-  // Ücretsiz hesapta belge işleme günlük ders hakkından yemez; sınırı
-  // toplam 5 sayfa koyar (3 Ekim 2026). Ücretlide (Faz 4) ilk metin birimi (5 sayfa = 1 kredi) önden ayrılır,
-  // kalanı ve fotoğraf / taranmış sayfalar işlendikten sonra sayılır.
-  const freeTier = (await freePagesRemaining(service, userId, doc.id)) !== null;
-  const reservation = freeTier
-    ? ({ ok: true, reservationId: "", cost: 0 } as const)
-    : await reserveCredits(
-        service,
-        userId,
-        "DOCUMENT_PAGE_PROCESS",
-        `document_process_${doc.id}`,
-      );
-  if (!reservation.ok) {
-    if (reservation.reason === "operation_in_progress" || reservation.reason === "operation_completed") {
-      return NextResponse.json({ documentId: doc.id, status: "processing", phase: "extract" }, { status: 202 });
-    }
-    if (reservation.reason === "insufficient_credits") {
-      await markDocumentFailed(service, doc.id, userId, "insufficient_credits");
-    }
-    return errorResponse(
-      reservation.reason === "insufficient_credits" ? 402 : 400,
-      reservation.reason,
-    );
+  /*
+    Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): belge başına TEK kesinti (`DOCUMENT_UPLOAD`, sayfa kademesi).
+    Sunu / Word / metin / fotoğrafın sayfası ancak okununca belli olur: kesinti sayfa belli olunca (`chargePages`),
+    gömmeden önce. Okumaya bedava başlanmasın diye en düşük kademeye (2 Kredi) yetmeyen bakiye baştan reddedilir.
+    Arkada okunan geç resimler (31 Ekim 2026) ayrıca ücretlenmez.
+  */
+  const minimum = DOCUMENT_UPLOAD_TIERS[0]!.credits;
+  const balance = await spendableCredits(service, userId).catch(() => Number.POSITIVE_INFINITY);
+  if (balance < minimum) {
+    return errorResponse(402, "INSUFFICIENT_CREDITS", {
+      required: minimum,
+      available: Math.max(0, Math.floor(balance)),
+      deficit: Math.max(0, minimum - Math.floor(balance)),
+    });
   }
 
+  // Aynı belgenin süren işlemesi (ücreti ayrılmış, kesinleşmemiş) varsa ikinci istek beklemeye alınır (eskiden ayırmanın
+  // kendisi bu kilidi tutuyordu): sonuç yoklamayla gelir.
+  if (await documentReservation(service, userId, doc.id)) {
+    return NextResponse.json({ documentId: doc.id, status: "processing", phase: "extract" }, { status: 202 });
+  }
+
+  let charged: number | null = null;
   const result = await processDocument(service, doc.id, {
     deferTopicMap: learningV2,
-    // Büyük sunu/Word'ün arkada okunan resimleri (31 Ekim 2026): yalnız okunan resim kadar, ayrı anahtarla.
-    onLateScanPages: freeTier
-      ? undefined
-      : (pages) => chargeNow(service, userId, "DOCUMENT_SCAN_PAGE", `document_scan_late_${doc.id}`, pages).then(() => undefined),
+    chargePages: async (pages) => {
+      const charge = await chargeDocumentUpload(service, { userId, documentId: doc.id, pages });
+      if (charge.ok) {
+        charged = charge.credits;
+        return { ok: true };
+      }
+      if (charge.reason !== "refused") {
+        return { ok: false, code: charge.reason === "document_too_large" ? "document_too_large" : "empty_content" };
+      }
+      return {
+        ok: false,
+        code: charge.refusal.reason === "insufficient_credits" ? "insufficient_credits" : "credit_unavailable",
+      };
+    },
   });
 
   if (!result.ok) {
-    if (!freeTier) await refundCredits(service, reservation.reservationId);
+    await refundDocumentCredits(service, userId, doc.id);
+
+    if (result.error === "insufficient_credits") {
+      await markDocumentFailed(service, doc.id, userId, "insufficient_credits");
+      return errorResponse(402, "INSUFFICIENT_CREDITS");
+    }
+    if (result.error === "document_too_large") {
+      await markDocumentFailed(service, doc.id, userId, "document_too_large");
+      return errorResponse(422, "document_too_large");
+    }
 
     if (result.error === "photo_quota_exhausted") {
       const tier = await planTier(service, userId);
       return NextResponse.json(
         {
-          error: `Bu ayki fotoğraf hakkın doldu (${photoPageLimit(tier)}). Metin katmanı olan PDF ve metin belgeleri etkilenmiyor.`,
+          error: `Bu ayki fotoğraf ve taranmış sayfa okuma sınırına ulaştın (${photoPageLimit(tier)}). Metin katmanı olan PDF ve metin belgeleri etkilenmiyor.`,
           code: PHOTO_QUOTA_CODE,
         },
-        { status: 402 },
-      );
-    }
-
-    if (result.error === FREE_PAGE_LIMIT_CODE) {
-      await markDocumentFailed(service, doc.id, userId, FREE_PAGE_LIMIT_CODE);
-      return NextResponse.json(
-        { error: userFacingIngestionMessage(FREE_PAGE_LIMIT_CODE), code: FREE_PAGE_LIMIT_CODE },
         { status: 402 },
       );
     }
@@ -638,9 +643,7 @@ export async function POST(request: Request) {
   }
 
   if (result.deferred) {
-    if (!freeTier && (result.scannedPages ?? 0) > 0) {
-      await chargeNow(service, userId, "DOCUMENT_SCAN_PAGE", `document_scan_${doc.id}`, result.scannedPages ?? 0);
-    }
+    // Ücret haritayla birlikte kesinleşir (`finish` → `commitDocumentCredits`); harita kalıcı olarak düşerse iade.
     if (deferMap) await markMapDeferred(service, doc.id);
     return NextResponse.json(
       {
@@ -655,25 +658,14 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!freeTier) {
-    // Faz 4 (19 Kasım 2026): metin sayfaları ceil(n / 5) kredi (ilk birim önden ayrıldı), fotoğraf / taranmış sayfa
-    // 5 kredi. Yalnız fotoğraftan oluşan belgede (metin sayfası 0) önden ayrılan birim iade edilir.
-    const textUnits = textPageUnits(Math.max(0, (result.pageCount ?? 1) - (result.scannedPages ?? 0)));
-    if (textUnits >= 1) {
-      await commitCredits(service, reservation.reservationId);
-      await chargeNow(service, userId, "DOCUMENT_PAGE_PROCESS", `document_pages_${doc.id}`, textUnits - 1);
-    } else {
-      await refundCredits(service, reservation.reservationId);
-    }
-    await chargeNow(service, userId, "DOCUMENT_SCAN_PAGE", `document_scan_${doc.id}`, result.scannedPages ?? 0);
-  }
+  await commitDocumentCredits(service, userId, doc.id);
   cleanAfterResponse(service, { userId, documentId: doc.id, startedAt });
 
   return NextResponse.json({
     documentId: doc.id,
     status: "completed",
     chunks: result.chunks,
-    creditsUsed: reservation.cost,
+    creditsUsed: charged ?? 0,
     notice: result.notice ?? null,
     topicMap: result.topicMap ?? null,
     pageCount: result.pageCount ?? null,

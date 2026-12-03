@@ -445,8 +445,9 @@ describe("paket ve hak", () => {
     expect(insert?.payload).toMatchObject({ user_id: STUDENT, plan_id: PLUS, status: "active", auto_renew: false });
     const payload = insert?.payload as Row;
     expect(payload.trial_until).toBe(payload.current_period_end);
-    const wallet = state.calls.find((call) => call.table === "credit_wallets" && call.op === "update");
-    expect(wallet?.payload).toMatchObject({ free_allowance_remaining: 1680, period_allowance: 1680, period_kind: "monthly" });
+    // Merkezi Kredi (3 Aralık 2026): paket Paket Kredisi havuzuna, defter kaydıyla (grant_period_credits).
+    const grant = state.rpcs.find((call) => call.name === "grant_period_credits");
+    expect(grant?.args).toMatchObject({ p_user_id: STUDENT, p_amount: 1680, p_metadata: { source: "admin", period_kind: "monthly" } });
     expect(state.calls.some((call) => call.table === "payments")).toBe(false);
     expect(state.audits[0]).toMatchObject({ action: "subscription.granted", metadata: { days: 7, paid: false, plan: "Plus (aylık)" } });
   });
@@ -493,7 +494,8 @@ describe("paket ve hak", () => {
     expect((await cancelUserPlan({ userId: STUDENT })).ok).toBe(true);
     expect(writes().map((call) => [call.table, call.payload])).toEqual([
       ["subscriptions", expect.objectContaining({ status: "cancelled" })],
-      ["credit_wallets", expect.objectContaining({ free_allowance_remaining: 0 })],
+      // Merkezi Kredi: Paket Kredisi biter (süresi geçmiş sayılır); Ek Kredi kalır.
+      ["credit_wallets", expect.objectContaining({ period_expires_at: expect.any(String) })],
     ]);
     expect(state.audits.map((audit) => audit.action)).toEqual(["subscription.cancelled_by_admin"]);
   });

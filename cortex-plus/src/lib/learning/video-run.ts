@@ -275,7 +275,10 @@ export async function runVideoLesson(
     /** Gerçek aşama (1 Aralık 2026): sunucu iş kaydı ekrana bunu gösterir (süreyle ilerleyen tahmin değil). */
     onStage?: (stage: "script" | "audio" | "saving") => void;
   },
-): Promise<{ ok: true; videoId: string } | { ok: false; status: number; error: string; reasons: string[] }> {
+): Promise<
+  | { ok: true; videoId: string }
+  | { ok: false; status: number; error: string; reasons: string[]; credit?: { required?: number; available?: number; deficit?: number } }
+> {
   const sketch = input.renderMode === "sketch_reel";
   const stage = (value: "script" | "audio" | "saving") => {
     try {

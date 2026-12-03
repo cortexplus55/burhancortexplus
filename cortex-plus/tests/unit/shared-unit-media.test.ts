@@ -9,10 +9,12 @@ describe("paylaşımlı ünite medyası (belgesiz hazırlık)", () => {
   const lib = read("src/lib/content-pool/shared-media.ts");
   const mig = read("supabase/migrations/20261102150000_shared_unit_media.sql");
 
-  it("Plus kapıları aynen: önbellek kapıdan sonra", () => {
-    expect(video.indexOf('"video"')).toBeGreaterThan(-1);
-    expect(video.indexOf("sharedMediaUnit(")).toBeGreaterThan(video.indexOf('"video"'));
-    expect(podcast.indexOf("sharedMediaUnit(")).toBeGreaterThan(podcast.indexOf('"podcast"'));
+  // Merkezi Kredi (3 Aralık 2026): Plus kapısı yok; paylaşımlı önbellek her pakette, ücret kredi kesintisinde.
+  it("Plus kapısı yok; paylaşımlı önbellek okunur", () => {
+    expect(video).not.toContain('requireFeature(entitlements, "video")');
+    expect(podcast).not.toContain('requireFeature(entitlements, "podcast")');
+    expect(video).toContain("sharedMediaUnit(");
+    expect(podcast).toContain("sharedMediaUnit(");
   });
   it("yalnız belgesiz hazırlık; maliyet SHARED_CONTENT_MEDIA; tavan ortak", () => {
     expect(lib).toContain("data.document_id || docs");

@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     preset: questionCount <= 12 ? "short" : "standard",
   });
 
-  if (!result.ok) return errorResponse(result.status, result.error);
+  if (!result.ok) return errorResponse(result.status, result.error, result.credit ?? {});
 
   const { data: rows } = await service
     .from("practice_exam_questions")

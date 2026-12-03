@@ -8,7 +8,6 @@ import { ArrowRight, CalendarDays, ChevronDown, ChevronUp, Play, Plus } from "lu
 import { cn } from "@/lib/utils";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
 import { STUDIOS } from "@/lib/parity/studios";
-import { needsPlusOutsideFirstLesson } from "@/lib/billing/free-meters";
 import { SKETCH_REEL_LABEL } from "@/lib/learning/video-lesson-labels";
 import { studySketchVideoHref } from "@/lib/learning/study-tools";
 import type { ActionCode } from "@/lib/env";
@@ -514,7 +513,7 @@ const TRAY_ACTION: Partial<Record<string, Action>> = {
   cram: "cram.export",
 };
 
-function TrayItem({ tool, freeAccount }: { tool: TrayTool; freeAccount: boolean }) {
+function TrayItem({ tool }: { tool: TrayTool }) {
   const action = TRAY_ACTION[tool.id];
   if (action) {
     return (
@@ -528,13 +527,12 @@ function TrayItem({ tool, freeAccount }: { tool: TrayTool; freeAccount: boolean 
       </li>
     );
   }
-  const locked = freeAccount && (tool.plusOnly || (tool.action ? needsPlusOutsideFirstLesson(tool.action) : false));
+  // Merkezi Kredi (3 Aralık 2026): Plus rozeti yok; kredisi yeten herkes açar.
   return (
     <li>
-      <Link href={tool.href} className={cn("cx-tray-item", locked && "is-locked")}>
+      <Link href={tool.href} className="cx-tray-item">
         <Icon3D name={tool.icon} size={32} className="cx-tray-icon" />
         <span className="cx-t-label-13 cx-tray-label">{tool.title}</span>
-        {locked ? <span className="cx-tray-plus">Plus</span> : null}
       </Link>
     </li>
   );
@@ -546,7 +544,7 @@ function studio(id: string): TrayTool {
 }
 
 /** Yazma çubuğundaki ok düğmesinin açtığı tepsi: sekiz araç (4×2), adlar depodaki gibi. */
-export function HomeToolsTray({ freeAccount }: { freeAccount: boolean }) {
+export function HomeToolsTray(_props: { freeAccount?: boolean } = {}) {
   const { preps, prepIndex, topicIndex } = useSelection();
   const prep = preps[prepIndex];
   const topic = prep?.topics[topicIndex];
@@ -579,7 +577,6 @@ export function HomeToolsTray({ freeAccount }: { freeAccount: boolean }) {
             title: "Sınav Sabahı Kağıdı",
             icon: "tekrar" as Icon3DName,
             href: `/deneme-sinavlari/${prep.id}/sinav-sabahi`,
-            plusOnly: true,
           },
         ]
       : []),
@@ -587,7 +584,7 @@ export function HomeToolsTray({ freeAccount }: { freeAccount: boolean }) {
   return (
     <ul className="cx-tray-grid">
       {tools.map((tool) => (
-        <TrayItem key={tool.id} tool={tool} freeAccount={freeAccount} />
+        <TrayItem key={tool.id} tool={tool} />
       ))}
     </ul>
   );

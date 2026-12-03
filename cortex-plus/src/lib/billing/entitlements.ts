@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { FREE_PAGE_TOTAL } from "@/lib/billing/free-tier-copy";
 
 /**
  * Tek canonical plan / entitlement kaynağı.
@@ -58,11 +57,16 @@ export type UserEntitlements = {
   photoPageLimit: number;
 };
 
+/**
+ * Aylık fotoğraf / taranmış sayfa okuma sınırı. Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): paket farkı yok; her
+ * belge zaten kademeli kredisini öder (`documentUploadCost`). Sınır yalnız kötüye kullanım tavanıdır, her planda aynı.
+ */
+export const PHOTO_PAGE_MONTHLY_CAP = 1000;
+
 export const PHOTO_PAGE_LIMITS: Record<PlanTier, number> = {
-  // 31 Ekim 2026 (Paket J1 #3): ilk hazırlığın 25 sayfası el notu fotoğrafı da olabilir (önce 2).
-  free: FREE_PAGE_TOTAL,
-  plus: 300,
-  sigma: 1000,
+  free: PHOTO_PAGE_MONTHLY_CAP,
+  plus: PHOTO_PAGE_MONTHLY_CAP,
+  sigma: PHOTO_PAGE_MONTHLY_CAP,
 };
 
 function featureMap(input: {
@@ -78,8 +82,8 @@ function featureMap(input: {
     advanced_chat: input.advancedChat,
     photo_quota_plus: input.photoPlus,
     photo_quota_sigma: input.photoSigma,
-    // Ücretli kademe (Plus ve Sigma) — fotoğraf kotasıyla aynı sınır.
-    video: input.photoPlus,
+    // Merkezi Kredi (3 Aralık 2026): video paket kilidi değil; kayıtlı her hesapta açık, bedeli kredi.
+    video: input.studios,
   };
 }
 

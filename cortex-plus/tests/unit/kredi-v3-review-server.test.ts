@@ -5,7 +5,6 @@ import { makeFakeDb } from "./helpers/fake-supabase";
 
 vi.mock("server-only", () => ({}));
 
-const { nodeFreeMeter } = await import("@/lib/billing/node-free-meter");
 const { reserveCredits } = await import("@/lib/credits/service");
 const { errorResponse } = await import("@/lib/api/guards");
 const { loadReferralSummary, perEach, referralPitch, referralStatus, referralSteps } = await import(
@@ -32,60 +31,7 @@ function prepDb(attempts: Record<string, unknown>[]) {
   });
 }
 
-describe("ders açılmış sayılan kayıt (bulgu 6)", () => {
-  /* Ders hakkı bitmiş öğrenci dersi açar, kapı çıkar; rota önce `creating` satırı yazıp üretim düşünce
-     `failed` yapıyordu. Bu satır "ders açıldı" sayılınca "Başka birini seç" ile o konunun testi derse dahil
-     (bedava) açılıyordu — her konuda tekrar edilebilirdi. */
-  it("düşen ya da yazımı süren ders denemesi o konunun testini derse dahil yapmaz", async () => {
-    for (const status of ["failed", "creating"]) {
-      const { client } = prepDb([{ node_id: "lesson-a", topic_id: "topic-a", status, payload: null }]);
-      const meter = await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" });
-      expect(meter, status).toBe("lesson");
-    }
-  });
-
-  it("içeriği boş kayıt da sayılmaz", async () => {
-    const { client } = prepDb([{ node_id: "lesson-a", topic_id: "topic-a", status: "active", payload: null }]);
-    expect(await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" })).toBe("lesson");
-  });
-
-  it("öğrenciye verilmiş ders (active ya da completed, içerik dolu) testi derse dahil yapar", async () => {
-    for (const status of ["active", "completed"]) {
-      const { client } = prepDb([
-        { node_id: "lesson-a", topic_id: "topic-a", status: "failed", payload: null },
-        { node_id: "lesson-a", topic_id: "topic-a", status, payload: { format: 3 } },
-      ]);
-      const meter = await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" });
-      expect(meter, status).toBe("included");
-    }
-  });
-
-  it("başka konunun verilmiş dersi bu konunun testini dahil yapmaz", async () => {
-    const { client } = prepDb([{ node_id: "lesson-b", topic_id: "topic-b", status: "completed", payload: { format: 3 } }]);
-    expect(await nodeFreeMeter(client, { userId: USER, prepId: PREP, kind: "quiz", topicId: "topic-a" })).toBe("lesson");
-  });
-});
-
-describe("hazırlık geneli adımın sayacı (bulgu 7)", () => {
-  /* Boşluklar, odaklı pratik, son kontrol ve son kartlar konusuz: devraldığı 1. konu ya da yöneldiği zayıf
-     konu sayacı belirlemez; hazırlıkta herhangi bir ders verilmişse derse dahil. */
-  it("konusuz adım hazırlıktaki herhangi bir verilmiş derse bakar", async () => {
-    const delivered = prepDb([{ node_id: "lesson-b", topic_id: "topic-b", status: "completed", payload: { format: 3 } }]);
-    expect(await nodeFreeMeter(delivered.client, { userId: USER, prepId: PREP, kind: "flashcards", topicId: null }))
-      .toBe("included");
-    const failedOnly = prepDb([{ node_id: "lesson-b", topic_id: "topic-b", status: "failed", payload: null }]);
-    expect(await nodeFreeMeter(failedOnly.client, { userId: USER, prepId: PREP, kind: "flashcards", topicId: null }))
-      .toBe("lesson");
-  });
-
-  it("rota hazırlık geneli adımı konusuz sorar; seçilen konu ve uyarlamalı odaklı pratik konusuyla", () => {
-    const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain(
-      "PREP_WIDE_TARGET_KINDS.has(kind) && !requestedTopic && !adaptiveFocusTopic(kind, node.session_meta, topicLabel);",
-    );
-    expect(route).toContain("topicId: prepWideStep ? null : (topic?.id ?? null)");
-  });
-});
+// Bulgu 6, 7 ve 24 (ücretsiz sayaçlar ve credit_reserve_metered düşüşü) Merkezi Kredi ile kalktı (3 Aralık 2026).
 
 describe("tek ayırma yolu (3 Aralık 2026, Merkezi Kredi; eski sayaç düşüşü kalktı)", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -126,7 +72,7 @@ describe("sesli ders reddi (bulgu 10/12)", () => {
   it("ret kodu refusalCode'dan", () => {
     const voice = read("src/app/api/learning/exam-prep/voice/route.ts");
     expect(voice).toContain(
-      'return errorResponse(reservation.reason === "insufficient_credits" ? 402 : 409, refusalCode(reservation));',
+      'return creditRefusalResponse(reservation);',
     );
     expect(voice).not.toContain("409, reservation.reason)");
   });

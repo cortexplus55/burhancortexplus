@@ -6,7 +6,6 @@ import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { shareInFlight } from "@/lib/ai/inflight-share";
 import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flags";
-import { getUserEntitlements, requireFeature } from "@/lib/billing/entitlements";
 import { loadPrepDocumentIds, loadTopicTeaching } from "@/lib/documents/teacher-analysis-run";
 import { lessonPodcastBrief } from "@/lib/learning/podcast-from-lesson";
 import {
@@ -84,11 +83,7 @@ export async function POST(request: Request) {
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 
-  const entitlements = await getUserEntitlements(service, userId);
-  if (!requireFeature(entitlements, "podcast")) {
-    return errorResponse(402, "premium_required");
-  }
-
+  // Merkezi Kredi (3 Aralık 2026): podcast kredisi yeten herkese açık (15 Kredi, sesi dahil); paket kilidi yok.
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
 
@@ -339,7 +334,7 @@ export async function POST(request: Request) {
         reasons: outcome.reasons,
       });
       await markStatus("failed", outcome.error);
-      return errorResponse(outcome.status, outcome.error, { refunded: true });
+      return errorResponse(outcome.status, outcome.error, { refunded: true, ...(outcome.credit ?? {}) });
     }
 
     // Senaryo hazır: ses istemcide bölüm bölüm üretilir (`/api/learning/podcast/audio`, satır önbelleği `lesson_audio`).

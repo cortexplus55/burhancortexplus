@@ -127,27 +127,11 @@ describe("Çalışma Stüdyosu sekmesi", () => {
 
   // 11 Kasım 2026 akşamı (ürün sahibinin kararı): ücretsiz hesap = tek ders. Stüdyo'da ders sayacına düşen üretimler
   // (Konu Testi, Kartlar, Doğru / Yanlış) da Plus rozetli; Fotoğraftan Çözüm ve Anlatarak Öğren günlük haklarla açık.
-  it("ücretsizde Plus işleri ve ders sayacına düşen üretimler rozetli ve 'İncele' der (tek kural)", () => {
+  // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): paket kilidi yok; kredisi yeten herkes her stüdyoyu açar.
+  it("ücretsizde de Plus rozeti ve 'İncele' yok; her stüdyo 'Başla' der", () => {
     render(<StudioGallery freeAccount />);
-    expect(STUDIOS.filter((studio) => studioNeedsPlus(studio, true)).map((studio) => studio.id)).toEqual([
-      "quiz",
-      "flashcard",
-      "dogru-yanlis",
-      "podcast",
-      "video",
-      "sozlu",
-      "yazili",
-    ]);
-    expect(screen.getAllByText("Plus")).toHaveLength(7);
-    expect(screen.getAllByText("İncele")).toHaveLength(7);
-    expect(screen.getAllByText("Başla")).toHaveLength(3);
-    for (const studio of STUDIOS) {
-      if (!studio.action) continue;
-      expect(needsPlusOutsideFirstLesson(studio.action), studio.id).toBe(true);
-      expect(PLUS_ONLY_ACTIONS.includes(studio.action) || defaultFreeMeter(studio.action) === "lesson", studio.id).toBe(true);
-    }
-    // Abone ve kurucu rozet görmez.
-    expect(STUDIOS.some((studio) => studioNeedsPlus(studio, false))).toBe(false);
+    expect(STUDIOS.some((studio) => studioNeedsPlus(studio, true))).toBe(false);
+    expect(screen.queryAllByText("İncele")).toHaveLength(0);
   });
 
   it("kartlar: telefonda tek sütun, masaüstünde üç; metin 14 px altına inmez; hareket azaltmada durur", () => {

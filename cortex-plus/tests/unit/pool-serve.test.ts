@@ -4,11 +4,11 @@ import { poolLessonV3 } from "@/lib/content-pool/serve";
 import { CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
 
 describe("havuz sunumu", () => {
-  it("havuz kodları 0 kredi, belge eki 15", () => {
-    expect(CREDIT_PRICE_TABLE.POOL_LESSON_VIEW.credits).toBe(0);
-    expect(CREDIT_PRICE_TABLE.POOL_CARDS.credits).toBe(0);
-    expect(CREDIT_PRICE_TABLE.POOL_QUIZ.credits).toBe(0);
-    expect(CREDIT_PRICE_TABLE.DOCUMENT_SUPPLEMENT_GENERATE.credits).toBe(15);
+  // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): hazır müfredat adımı türüne göre (ders 5, kartlar 3, test 4).
+  it("havuz kodları tarifeden: ders 5, kartlar 3, test 4", () => {
+    expect(CREDIT_PRICE_TABLE.POOL_LESSON_VIEW.credits).toBe(5);
+    expect(CREDIT_PRICE_TABLE.POOL_CARDS.credits).toBe(3);
+    expect(CREDIT_PRICE_TABLE.POOL_QUIZ.credits).toBe(4);
   });
   it("anlatımı V3 ders sınırlarına sığdırır", () => {
     const sections = Array.from({ length: 20 }, (_, i) => ({ outcome_code: `K${i}`, heading: `Başlık ${i}`, explanation: "Cümle. ".repeat(900), key_points: ["a", "b"] }));

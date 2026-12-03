@@ -69,8 +69,10 @@ import type { StartReserved } from "./reserve";
  *
  * Bekleyen ayırma `credit_refund` ile iade olur. Kesinleşmiş ayırmanın SQL iadesi yok (`credit_refund` yalnız
  * bekleyeni iade eder): ayırma önce `committed → refunded` koşullu güncellemeyle bir kez sahiplenilir (iki kez
- * iade olmaz), sonra ödenen tutar — ve dönemi sürüyorsa hak payı — ayrı anahtarlı hediye (`credit_gift`) olarak
- * cüzdana döner; sayaçlı ücretsiz işte (tutar 0) sayaç bir geri alınır. Hediye düşerse ayırma geri çevrilir.
+ * iade olmaz). Merkezi Kredi (3 Aralık 2026): ayırmanın defter anahtarı (`ledger_key`) varsa kesinti kesildiği
+ * havuzlara birebir döner (`refund_user_credits`: Paket Kredisi dönemi sürüyorsa pakete, değilse Ek Kredi'ye;
+ * `refund:<anahtar>` ile tek kez). Defter anahtarı olmayan eski ayırmada ödenen tutar eskisi gibi ayrı anahtarlı hediye
+ * (`credit_gift`) olarak Ek Kredi'ye döner. İade düşerse ayırma geri çevrilir.
  */
 export async function refundUnsavedGeneration(
   service: SupabaseClient,
@@ -100,6 +102,24 @@ export async function refundUnsavedGeneration(
       .select("id")
       .maybeSingle();
     if (!claimed) return false;
+    const ledgerKey = typeof row.ledger_key === "string" && row.ledger_key ? row.ledger_key : null;
+    if (ledgerKey) {
+      const { data: refund, error: refundError } = await service.rpc("refund_user_credits", {
+        p_user_id: input.userId,
+        p_original_idempotency_key: ledgerKey,
+        p_reason: `unsaved_generation:${input.reason}`,
+      });
+      const result = (refund ?? {}) as { ok?: unknown; error?: unknown; refunded?: unknown };
+      // Kurucu muafiyetinde kesinti 0 (defterde 0 tutarlı satır): iade de 0 ve başarılı sayılır.
+      if (refundError || result.ok !== true) {
+        await service.from("credit_reservations").update({ status: "committed" }).eq("id", id).eq("status", "refunded");
+        console.error("unsaved_generation_refund_failed", { reason: input.reason, reservationId: id, cause: String(result.error ?? refundError?.code ?? "") });
+        return false;
+      }
+      await invalidateSessionUserContext(input.userId);
+      console.info("unsaved_generation_refunded", { reason: input.reason, reservationId: id, state: "committed", refunded: Number(result.refunded ?? 0) });
+      return true;
+    }
     const amount = Math.max(0, Math.trunc(Number(row.amount) || 0));
     const freeSpent = Math.min(amount, Math.max(0, Math.trunc(Number(row.free_spent) || 0)));
     if (amount > 0) {
@@ -160,13 +180,13 @@ export async function refundUnsavedGeneration(
 
 export async function runStartGeneration(
   context: NodeContext,
-  state: Pick<StartLocals, "sessionMeta" | "topic" | "topicLabel" | "topicWiden" | "title" | "voiceSession" | "premium" | "freeMeter" | "practiceTopics" | "finalFill" | "retargetedTopic" | "quizLesson">,
+  state: Pick<StartLocals, "sessionMeta" | "topic" | "topicLabel" | "topicWiden" | "title" | "voiceSession" | "premium" | "practiceTopics" | "finalFill" | "retargetedTopic" | "quizLesson">,
   sourced: StartSource,
   reserved: StartReserved,
   earlyLead?: RewriteLeadStream | null,
 ) {
   const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, teachingV2, prep, node, kind, oralCount, oralMultiTopic, difficulty, voiceMode, familiarity, mood, lessonReviewCards } = context;
-  const { sessionMeta, topic, topicLabel, topicWiden, voiceSession, premium, freeMeter, practiceTopics, finalFill, retargetedTopic, quizLesson } = state;
+  const { sessionMeta, topic, topicLabel, topicWiden, voiceSession, premium, practiceTopics, finalFill, retargetedTopic, quizLesson } = state;
   let { title } = state;
   const { prepSource, prepDocs, teachingPlan, sourceMode, source, sourceTrace, lessonCoreDocumentId, lessonCorePages, lessonTopicOnly, oralAllPlan, podcastSyllabus, alternativeOf, sourceFallback, unitSubtopics, unitSupportRefs } = sourced;
   const { clientRequestId, generationId, creatingAttemptId } = reserved;
@@ -331,7 +351,6 @@ export async function runStartGeneration(
           service,
           userId,
           isPremium: premium,
-          freeMeter,
           requestStartedAt: requestStarted,
           onLessonPublish: progressive ? publishLesson : undefined,
           kind,
@@ -580,6 +599,7 @@ export async function runStartGeneration(
       const admin = await isAdminUser(service, userId).catch(() => false);
       return errorResponse(error.status, error.code, {
         refunded,
+        ...error.extras,
         ...(admin && reasons.length ? { reasons } : {}),
       });
     }

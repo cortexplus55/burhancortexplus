@@ -11,7 +11,7 @@ import { loadAnsweredItems, loadMasteryStates, plannedPoolUnits } from "@/lib/ma
 import { reinforceOffer, pickReinforcement } from "@/lib/mastery-map/reinforce";
 import { PRIOR } from "@/lib/level-check/mastery";
 import { poolBudgetAllows } from "@/lib/content-pool/fill-server";
-import { createReinforceItems, REINFORCE_DAILY_LIMIT, REINFORCE_TARGET, reinforceNewStep, reinforceAllowedForFree, reinforceUsedToday } from "@/lib/content-pool/reinforce-new";
+import { createReinforceItems, REINFORCE_DAILY_LIMIT, REINFORCE_TARGET, reinforceNewStep, reinforceUsedToday } from "@/lib/content-pool/reinforce-new";
 
 export const runtime = "nodejs";
 // reinforce_new tek kazanıma soru yazar ve kör çözer (2 model çağrısı).
@@ -63,9 +63,7 @@ export async function POST(request: Request) {
     const unit = poolUnit(body.unit);
     const outcome = unit?.outcomes.find((o) => o.code === body.code);
     if (!unit || !outcome) return errorResponse(404, "not_found");
-    const planned = plannedPoolUnits(prep.learning_preferences).find((p) => p.poolId === body.unit);
-    const allowed = await reinforceAllowedForFree(service, { userId, prepId: body.prepId, unitTitle: planned?.title ?? unit.unit.title, order: planned?.order ?? null });
-    if (!allowed) return NextResponse.json({ status: "locked" } satisfies LevelStartResponse, { headers: noStore });
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın "yalnız 1. konu" pekiştirme kilidi kalktı.
     const [answered, rows] = await Promise.all([loadAnsweredItems(service, userId, [body.unit]), loadVerifiedItems(service, [body.unit])]);
     const mine = rows.filter((r) => r.outcome_id === outcome.outcomeId);
     // Read-through: havuzda bu kazanımın yanıtlanmamış sorusu varsa önce o (model çağrısı yok, sınırdan düşmez).

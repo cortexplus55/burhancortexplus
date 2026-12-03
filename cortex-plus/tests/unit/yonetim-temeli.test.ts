@@ -332,7 +332,6 @@ describe("sayfa koruması", () => {
 // ---- 4. Kurucuya özel eylemler ------------------------------------------------------------------
 
 const FOUNDER_ONLY: Array<[string, string, string]> = [
-  ["src/app/admin/actions.ts", "updateCreditRule", "creditRule"],
   ["src/app/admin/actions.ts", "toggleFeatureFlag", "flag"],
   ["src/app/admin/actions.ts", "updatePlan", "plan"],
   ["src/app/admin/cockpit-actions.ts", "saveUsdTryRate", "fx"],
@@ -349,8 +348,6 @@ async function callFounderAction(kind: string): Promise<{ ok: boolean; error?: s
   const adaptive = await import("@/app/admin/adaptive/actions");
   const team = await import("@/app/admin/yoneticiler/actions");
   switch (kind) {
-    case "creditRule":
-      return actions.updateCreditRule({ actionCode: "CHAT_MESSAGE", creditCost: 3 });
     case "flag":
       return actions.toggleFeatureFlag("weekly_survey", false);
     case "plan":

@@ -43,17 +43,14 @@ describe("öğretmen sesi ucu", () => {
     expect(lines.every((line) => line.style === "tutor" && line.speaker === "ada")).toBe(true);
   });
 
-  it("ücretsiz hesapta ses Plus'ta (402); hak yetmezse 402 insufficient_credits; arıza 503", async () => {
-    synthesizeCharged.mockResolvedValueOnce({ ok: false, reason: "premium_required" });
-    expect((await post("Kısa bir yanıt.")).status).toBe(402);
-    synthesizeCharged.mockResolvedValueOnce({ ok: false, reason: "insufficient_credits" });
+  // Merkezi Kredi (3 Aralık 2026): sesin Plus kilidi yok; kredi yetmezse standart 402, arıza 503.
+  it("kredi yetmezse 402 INSUFFICIENT_CREDITS; arıza 503", async () => {
+    synthesizeCharged.mockResolvedValueOnce({ ok: false, reason: "insufficient_credits", required: 1, available: 0, deficit: 1 });
     const refused = await post("Kısa bir yanıt.");
     expect(refused.status).toBe(402);
-    expect((await refused.json()).code).toBe("insufficient_credits");
+    expect(await refused.json()).toMatchObject({ code: "INSUFFICIENT_CREDITS", required: 1, available: 0, deficit: 1 });
     synthesizeCharged.mockResolvedValueOnce({ ok: false, reason: "audio_unavailable" });
     expect((await post("Kısa bir yanıt.")).status).toBe(503);
-    feature = false;
-    expect((await post("Kısa bir yanıt.")).status).toBe(402);
   });
 
   it("boş ya da çok uzun metin reddedilir", async () => {

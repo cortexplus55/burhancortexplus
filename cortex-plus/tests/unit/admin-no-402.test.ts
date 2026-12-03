@@ -47,9 +47,8 @@ function serverProducers(): Producer[] {
       if (!/\b402\b/.test(code)) return;
       if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
       const window = lines.slice(Math.max(0, index - 8), index + 1).join("\n");
-      // 3 Aralık 2026 (Merkezi Kredi): yetersiz kredinin standart kodu `INSUFFICIENT_CREDITS` (büyük harf); SQL'de muaf
-      // kurucuya hiç atılmaz (`deduct_user_credits`).
-      const kind = /insufficient_credits|CreditShortfall/i.test(window)
+      // Merkezi Kredi (3 Aralık 2026): standart 402 kodu INSUFFICIENT_CREDITS; paket kilidi (premium_required) yok.
+      const kind = /insufficient_credits|INSUFFICIENT_CREDITS|creditRefusalResponse|status: 402; code: string|status === 402/.test(window)
         ? "credits"
         : /premium_required/.test(window)
           ? "premium"
@@ -70,7 +69,8 @@ function serverProducers(): Producer[] {
 }
 
 function actionCodes(): string[] {
-  const env = readFileSync(path.join(ROOT, "src/lib/env.ts"), "utf8");
+  // Yorumlar atılır (yorumdaki ";" birleşimi erken keser).
+  const env = readFileSync(path.join(ROOT, "src/lib/env.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const block = env.slice(env.indexOf("export type ActionCode"), env.indexOf(";", env.indexOf("export type ActionCode")));
   return [...block.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]);
 }
@@ -96,16 +96,16 @@ describe("sunucudaki her 402 sınıflanmış", () => {
     expect(producers.filter((p) => p.kind === "unknown")).toEqual([]);
   });
 
-  it("üç sınıfın üçü de gerçekten var — sınıflayıcı boşa çalışmıyor", () => {
+  it("sınıfların hepsi gerçekten var — sınıflayıcı boşa çalışmıyor; paket kilidi (premium) yok", () => {
     const kinds = new Set(producers.map((p) => p.kind));
-    expect(kinds).toEqual(new Set(["credits", "premium", "photo", "free"]));
+    expect(kinds).toEqual(new Set(["credits", "photo", "free"]));
   });
 
   // Yalnız kendi açtığı "ücretsiz gibi gör" önizlemesinde uygulanır (free-preview.ts).
   it("ücretsiz sınırı yöneticiye uygulanmaz (önizleme hariç)", () => {
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz sayfa ve hazırlık sınırı kalktı (dosyalar silindi).
     for (const file of ["src/lib/documents/free-pages.ts", "src/lib/billing/free-prep-limit.ts"]) {
-      const source = readFileSync(path.join(ROOT, file), "utf8");
-      expect(source).toMatch(/if \(await billingExempt\(service, userId\)\.catch\(\(\) => false\)\) return (null|false);/);
+      expect(() => readFileSync(path.join(ROOT, file), "utf8")).toThrow();
     }
     const exempt = readFileSync(path.join(ROOT, "src/lib/billing/free-preview.ts"), "utf8");
     expect(exempt).toMatch(/if \(!\(await isAdminUser\(service, userId\)\)\) return false;\s*return !\(await freePreview\(service, userId\)\);/);

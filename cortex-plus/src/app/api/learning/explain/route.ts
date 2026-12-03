@@ -54,9 +54,8 @@ export async function POST(request: Request) {
   const outcome = await generateJson({
     service,
     userId,
-    actionCode: "AI_CHAT_STANDARD",
-    // Ücretsizde sohbet mesajı sayılır (24 Ekim 2026, ürün sahibinin kararı): "Anlatarak öğren" Araçlar'dan
-    // ve Yanlışlarım'dan açılıyor, ders içi yardımcı değil — `freeMeter` verilmez, varsayılan "chat".
+    // Anlatarak Öğren: Sözlü Sınav tarifesiyle 4 Kredi (Merkezi Kredi, 3 Aralık 2026, `config.ts` `oral_exam`).
+    actionCode: "ORAL_EXAM_GENERATE",
     isPremium: await isPremiumUser(service, userId),
     schemaHint: EXPLAIN_SCHEMA_HINT,
     userPrompt: buildExplainPrompt(topic, explanation, sourceText),
@@ -68,7 +67,7 @@ export async function POST(request: Request) {
 
   if (!outcome.ok) {
     return NextResponse.json(
-      { error: outcome.error ?? "generation_failed" },
+      { error: outcome.error ?? "generation_failed", code: outcome.error ?? "generation_failed", ...(outcome.credit ?? {}) },
       { status: outcome.status ?? 500 },
     );
   }

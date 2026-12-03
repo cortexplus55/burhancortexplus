@@ -72,7 +72,6 @@ import { loadExamBaseline } from "@/lib/learning/exam-result-load";
 import { createReadinessToken } from "@/lib/learning/readiness-snapshot";
 import { loadPrepRadio } from "@/lib/learning/prep-radio-server";
 import { appOrigin } from "@/lib/app-url";
-import { freeTopicLocks } from "@/lib/billing/free-topic-gate";
 import { poolLessonPreview } from "@/lib/content-pool/lesson-preview";
 import { loadPlusPrices } from "@/lib/billing/plan-prices";
 import { campOffer } from "@/lib/camp/offer";
@@ -705,30 +704,12 @@ export default async function ExamPrepDetailPage({
   // Dalga 4: kilit + havuz önizlemesi, sınav sonrası başlangıç, ünite kontrolü, hakimiyet haritası ve kamp kartı
   // birbirini beklemez (kilit, dalga 3'teki yol açma yazımından sonra okunur).
   // Faz 2: bekleyen materyal ve tekrar sayıları da bu turda (eskiden sayfanın sonunda iki ayrı sıralı turdu).
-  const [{ firstTopicLocks, lockedIds, previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews] =
+  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews] =
     await Promise.all([
       (async () => {
-        // Beklemesiz kilit (Paket J takip #1): ücretsiz hesapta kilitli adım yolda 🔒 rozeti taşır, tıklayınca kart anında
-        // açılır. Karar adım sayfası ve başlatma isteğiyle aynı kuraldan (`freeTopicLocks`); okuma düşerse kilit yok.
-        const plan = await sessionContext
-          .then((context) => ({ unlimited: context.entitlements.isPremium || context.account.isAdmin }))
-          .catch(() => undefined);
-        const firstTopicLocks = await freeTopicLocks(service, {
-          userId: user.id,
-          prepId,
-          plan,
-          nodes: nodes
-            .filter((node) => node.status !== "done")
-            .map((node) => ({
-              id: node.id,
-              kind: node.kind,
-              sessionMeta: node.sessionMeta ?? null,
-              topicLabel: String((node.sessionMeta as { topicTitle?: string } | undefined)?.topicTitle ?? "") || String(prep.title ?? "") || "konu",
-            })),
-        }).catch(() => null);
-        const lockedIds = new Set(firstTopicLocks?.lockedIds ?? []);
-        // Anında havuz dersi (3 Kasım 2026): sıradaki açık ders düğümünün havuzdaki ilk ekranı; kilitli konuya önizleme yok.
-        const previewNode = ready && ready.kind === "lesson" && !lockedIds.has(ready.id) ? ready : null;
+        // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın konu kilidi kalktı; yolda kilitli (🔒) adım yok.
+        // Anında havuz dersi (3 Kasım 2026): sıradaki açık ders düğümünün havuzdaki ilk ekranı.
+        const previewNode = ready && ready.kind === "lesson" ? ready : null;
         const previewTopic = previewNode
           ? String((previewNode.sessionMeta as { topicTitle?: string } | undefined)?.topicTitle ?? "").trim()
           : "";
@@ -736,7 +717,7 @@ export default async function ExamPrepDetailPage({
         const lessonPreview = previewNode && previewTopic
           ? await poolLessonPreview(service, { prefs: prep.learning_preferences, topicLabel: previewTopic, title: previewNode.title ?? previewTopic }).catch(() => null)
           : null;
-        return { firstTopicLocks, lockedIds, previewNode, lessonPreview };
+        return { previewNode, lessonPreview };
       })(),
       examPassed && storedResult && storedResult.baselinePct == null
         ? loadExamBaseline(service, { prepId: prep.id as string, userId: user.id })
@@ -782,9 +763,7 @@ export default async function ExamPrepDetailPage({
       }),
     ]);
   const radioItems = await radioRead;
-  const pathNodes = lockedIds.size
-    ? homeNodes.map((node) => (lockedIds.has(node.id) ? { ...node, planLocked: true } : node))
-    : homeNodes;
+  const pathNodes = homeNodes;
 
   const examResultView = examPassed
     ? {
@@ -839,11 +818,7 @@ export default async function ExamPrepDetailPage({
         pathFooter={camp ? <CampCard offer={camp} /> : null}
         prepId={prep.id}
         officialNote={officialPlanNote(prep.learning_preferences) ?? officialSourceNote(readCurriculumRef(prep.learning_preferences))}
-        shareTools={{
-          // 11 Kasım 2026: sınav sabahı kâğıdı Plus'ta. Karar yolun Plus adımlarıyla aynı okumadan (`pathSkipKinds`:
-          // ücretsiz hesapta dolu küme); sayfanın kendisi de kapıyı gösterir (`plusOnlyLocked`).
-          cramSheetLocked: skipKinds.size > 0,
-        }}
+        shareTools={{}}
         examResult={examResultView}
         // Başlık ortak temizleyiciden (1 Aralık 2026): kayıtlı eski adlarda "A , B" kalmışsa düzgün yazılır.
         title={tidyTitleSpacing(String(prep.title ?? prep.exam_type))}
@@ -858,7 +833,6 @@ export default async function ExamPrepDetailPage({
         // Yol bölümlerinin "N adım" sayısı üst sayaçla aynı işlevden (Plus türleri ücretsiz hesapta sayılmaz).
         pathSkipKinds={[...skipKinds]}
         lessonPreview={lessonPreview && previewNode ? { nodeId: previewNode.id, preview: lessonPreview } : null}
-        firstTopicLock={firstTopicLocks?.summary ?? null}
         hasTopic={hasTopic}
         activeTopicLabel={topicLabel}
         needsIntro={needsIntro}

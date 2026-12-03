@@ -16,7 +16,7 @@ import {
   parseIndependentSolve,
   prepareChatSolution,
 } from "@/lib/ai/chat-solve-check";
-import { errorResponse, withUser } from "@/lib/api/guards";
+import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { selectModel, contentModel } from "@/lib/ai/model-router";
 import { claimHardUpgrade } from "@/lib/ai/model-upgrade";
 import { assessQuestionDifficulty } from "@/lib/ai/question-difficulty";
@@ -29,7 +29,7 @@ import { isTeachModeV2, parseTutorStyle, TEACH_MODE_SUMMARY, TEACH_MODE_TUTOR } 
 import { moodPrompt, parseMood } from "@/lib/learning/session-signals";
 import { loadTodayMood } from "@/lib/companion/today-mood";
 import { env, type ActionCode } from "@/lib/env";
-import { recordUsage, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { recordUsage, refundCredits, reserveCredits } from "@/lib/credits/service";
 import { titleConversation } from "@/lib/ai/conversation-title";
 import { searchDocumentChunks, searchDocumentChunksAcross } from "@/lib/rag/pipeline";
 import { loadChatMaterialIndex, resolveChatMaterial, type ChatMaterialLink } from "@/lib/ai/chat-material-load";
@@ -452,11 +452,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     const routed = selectModel(routerInput);
     const { model, actionCode } = routed.upgrade === "difficulty" && !(await claimHardUpgrade(service, userId))
       ? selectModel({ ...routerInput, hardUpgradeAllowed: false }) : routed;
-    // Sohbet kaydı yalnız sohbet işini kapatır (complete_chat_operation): görselli soru da mesaj olarak
-    // ayrılır, ücretsiz hesapta fotoğraf sayacından düşer (24 Ekim 2026).
+    // Sohbet kaydı yalnız sohbet işini kapatır (complete_chat_operation): görselli soru da mesaj olarak ayrılır.
+    // Merkezi Kredi (3 Aralık 2026): mesaj başına 1 Kredi, her pakette; ücretsiz sayaç (günde 3 mesaj) yok.
     const reserveAction: ActionCode = actionCode === "AI_CHAT_ADVANCED" ? "AI_CHAT_ADVANCED" : "AI_CHAT_STANDARD";
-    const reserved = await reserveCredits(service, userId, reserveAction, `chat:${operationId}`, 1, { freeMeter: imageUrl ? "photo" : "chat" });
-    if (!reserved.ok) return errorResponse(reserved.reason === "insufficient_credits" ? 402 : reserved.reason.startsWith("operation_") ? 409 : 503, refusalCode(reserved));
+    const reserved = await reserveCredits(service, userId, reserveAction, `chat:${operationId}`);
+    if (!reserved.ok) return reserved.reason === "error" ? errorResponse(503, "generation_failed") : creditRefusalResponse(reserved);
     reservationId = reserved.reservationId;
     stage("reserved");
     if (!env.OPENAI_API_KEY) { await undoSpend(); return errorResponse(503, "ai_not_configured"); }

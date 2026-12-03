@@ -330,6 +330,42 @@ export function insufficientCreditsMessage(extras: Record<string, unknown> = {})
   return `Bu işlem için ${creditLabel(required)} gerekiyor; bakiyen ${creditLabel(available)}.`;
 }
 
+/**
+ * Kredi reddinin standart yanıtı (Merkezi Kredi, 3 Aralık 2026): yetersiz kredide 402 `INSUFFICIENT_CREDITS` ve
+ * gövdede `required`, `available`, `deficit` (istemcinin "Yetersiz Kredi" penceresi bunu okur). Harcama sigortası ve
+ * okunamayan fotoğraf da 402 (kendi kodlarıyla); süren ya da bitmiş aynı işlem 409; 150 sayfayı aşan belge 422.
+ * `refusal` alanı `ReservationResult`'ın aynısı (`credits/service.ts`'i içe aktarmadan; testler o modülü taklit eder).
+ */
+export function creditRefusalResponse(
+  result: {
+    reason: string;
+    refusal?: { kind: string };
+    required?: number;
+    available?: number;
+    deficit?: number;
+  },
+  extras: Record<string, unknown> = {},
+) {
+  if (result.reason === "insufficient_credits") {
+    const code =
+      result.refusal?.kind === "spend_cap"
+        ? "spend_cap_free"
+        : result.refusal?.kind === "photo_abuse"
+          ? "free_photo_abuse_limit"
+          : "INSUFFICIENT_CREDITS";
+    const shortfall =
+      typeof result.required === "number"
+        ? { required: result.required, available: result.available ?? 0, deficit: result.deficit ?? 0 }
+        : {};
+    return errorResponse(402, code, { ...shortfall, ...extras });
+  }
+  if (result.reason === "operation_in_progress" || result.reason === "operation_completed") {
+    return errorResponse(409, result.reason, extras);
+  }
+  if (result.reason === "document_too_large") return errorResponse(422, "document_too_large", extras);
+  return errorResponse(500, "generation_failed", extras);
+}
+
 export function errorResponse(
   status: number,
   code: string,

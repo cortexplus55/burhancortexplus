@@ -29,13 +29,12 @@ import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
 import { ContinueLine } from "@/components/parity/continue-line";
 import { TutorHistoryPanel } from "@/components/parity/tutor-history-panel";
 import { HomeCockpit, HomeSelectionProvider, HomeToolsTray } from "@/components/parity/home-cockpit";
-import { loadHomeCockpit, type NodeRow } from "@/lib/learning/home-cockpit";
+import { loadHomeCockpit } from "@/lib/learning/home-cockpit";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { InviteStrip } from "@/components/growth/invite-strip";
 import { loadInviteLink } from "@/lib/credits/invite-code";
 import "@/styles/ui-v2-buyume.css";
 import "@/styles/ui-v2-ogretmen.css";
-import { firstLessonStatus, freeTopicLocks } from "@/lib/billing/free-topic-gate";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 
 export const metadata = { title: "Sor" };
@@ -128,13 +127,11 @@ export default async function OgretmenPage({
   let conversationId: string | undefined;
   const conversation = (conversationRead as { data: { id: string } | null }).data;
 
-  // Faz 3B: ücretsiz hesapta kilitli adımlar sunucunun kararından (`freeTopicLocks`, hazırlık sayfasıyla aynı girdi).
-  const freeAccount = account?.showsUpgradeChrome === true && !account?.isAdmin;
-  const lockService = freeAccount ? createServiceClient() : null;
+  // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın konu kilidi ve "ilk ders" durumu kalktı (kilitli adım yok).
   const withPreps = !hasConversation && (prepCount ?? 0) > 0;
 
   // İkinci tur: yalnız ilk turun sonucuna bağlı okumalar, birlikte.
-  const [rows, skipKinds, firstLesson] = await Promise.all([
+  const [rows, skipKinds] = await Promise.all([
     conversation
       ? feedbackOn
         ? supabase
@@ -156,11 +153,8 @@ export default async function OgretmenPage({
     // şeridi, konu halkası, metin bloğu, ince yazma çubuğu, üst çubuk). Veri devam kartının kaynağından; okuma düşerse
     // eski devam kartına dönülür.
     withPreps ? pathSkipKindsForView(createServiceClient(), user.id, supabase).catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
-    // Ücretsiz hesabın ilk dersi (kapı ve "Ücretsiz ders" etiketi; okunamazsa null: kapı açık der, OTONOM §9 karar 3).
-    lockService
-      ? firstLessonStatus(lockService, user.id).then((status) => status?.state ?? null).catch(() => null)
-      : Promise.resolve(null),
   ]);
+  const firstLesson = null;
   if (conversation) {
     conversationId = conversation.id;
     // İki ayrı sorgu, çünkü sütun listesi tip düzeyinde sabit olmak zorunda.
@@ -196,29 +190,12 @@ export default async function OgretmenPage({
     examTitle: countdown?.state === "countdown" ? countdown.examTitle : null,
     hour,
     seed: istanbulDay(),
-    // 11 Kasım 2026: sınav sabahı kâğıdı Plus'ta; ücretsiz hesaba (yükseltme kromu gören) kâğıt önerilmez.
-    cramSheetLocked: account?.showsUpgradeChrome === true,
+    // Merkezi Kredi (3 Aralık 2026): sınav sabahı kâğıdı herkese açık (ilk açılış 3 Kredi).
+    cramSheetLocked: false,
   };
   const startGreeting = companionStartGreeting(companionSignals);
   const style = parseTutorStyle(profile?.tutor_style);
-  const lockedNodeIds = lockService
-    ? async (prepId: string, prepTitle: string, rows: readonly NodeRow[]) => {
-        const locks = await freeTopicLocks(lockService, {
-          userId: user.id,
-          prepId,
-          nodes: rows
-            .filter((row) => row.status !== "done")
-            .map((row) => ({
-              id: String(row.id),
-              kind: String(row.kind ?? ""),
-              sessionMeta: row.session_meta ?? null,
-              topicLabel: String((row.session_meta as { topicTitle?: string } | null)?.topicTitle ?? "") || prepTitle || "konu",
-            })),
-        });
-        return new Set(locks?.lockedIds ?? []);
-      }
-    : undefined;
-  const cockpit = withPreps ? await loadHomeCockpit(supabase, user.id, skipKinds, lockedNodeIds).catch(() => []) : [];
+  const cockpit = withPreps ? await loadHomeCockpit(supabase, user.id, skipKinds).catch(() => []) : [];
   const continueStep =
     withPreps && cockpit.length === 0
       ? await loadContinueStep(supabase, user.id, skipKinds).catch(() => null)
@@ -242,7 +219,7 @@ export default async function OgretmenPage({
   // Faz 11C (`ui.v2.buyume`): ilk ders tamamlanınca ana ekranda davet şeridi (ücretsizde ilk dersin durumu, ücretlide
   // yolda biten bir adım). Bağlantı /davet ile aynı kaynaktan; bayrak kapalıyken okunmaz.
   const inviteStrip =
-    cockpit.length && (firstLesson === "done" || cockpit.some((prep) => prep.progress.done > 0)) && (await uiV2("buyume", user.id))
+    cockpit.length && cockpit.some((prep) => prep.progress.done > 0) && (await uiV2("buyume", user.id))
       ? await loadInviteLink(supabase, user.id)
           .then(({ url }) => <InviteStrip url={url} plan={account?.audience ?? "free"} />)
           .catch(() => undefined)
@@ -251,7 +228,7 @@ export default async function OgretmenPage({
   const panel = (
       <ChatPanel
         homeCockpit={cockpit.length ? <HomeCockpit aside={inviteStrip} /> : undefined}
-        homeTools={cockpit.length ? <HomeToolsTray freeAccount={freeAccount} /> : undefined}
+        homeTools={cockpit.length ? <HomeToolsTray /> : undefined}
         variant="parity"
         composerMode="parity"
         feedbackEnabled={feedbackOn}

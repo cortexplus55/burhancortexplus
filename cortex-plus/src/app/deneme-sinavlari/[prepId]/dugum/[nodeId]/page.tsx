@@ -49,9 +49,6 @@ import { loadTopicSupport } from "@/lib/learning/topic-support-load";
 import { FIGURE_APPENDIX_LABEL } from "@/lib/documents/extract-image-text";
 import { figureHintsFromRows, type FigureHint } from "@/lib/learning/figure-pages";
 import { ALL_TOPICS_KINDS, ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
-import { freeTopicGate } from "@/lib/billing/free-topic-gate";
-import { gatePrepWide } from "@/lib/billing/free-topic-rule";
-import { FirstTopicLockPage } from "@/components/parity/first-topic-lock";
 import { headers } from "next/headers";
 import { createTimer } from "@/lib/learning/mock-exam/timing";
 import { handleNodeRequest } from "@/lib/learning/node/handler";
@@ -154,21 +151,9 @@ export default async function ExamNodePage({
         .catch(() => null)
     : Promise.resolve(null);
 
-  // Beklemesiz kilit (Paket J takip #1): ücretsiz hesapta kilitli adım daha sayfada kartı açar — aşinalık sorusu,
-  // zorluk ekranı, üretim isteği ve sayaç yok. Karar başlatma isteğiyle aynı işlevden (`freeTopicGate`, aynı girdi);
-  // `start.ts` yine son söz. Okuma düşerse kilit yok sayılır (açık kalır).
-  const meta = node.session_meta as { topicId?: string; topicTitle?: string } | null;
-  const gateLabel = requestedTopic || meta?.topicTitle?.trim() || String(prep.title ?? "") || "konu";
-  const firstTopicLockPromise = freeTopicGate(service, {
-    userId: user.id,
-    prepId,
-    nodeId,
-    nodeTopicId: meta?.topicId ?? null,
-    prepWide: gatePrepWide(node.kind as string, node.session_meta, gateLabel),
-    requestedTopicLabel: requestedTopic || null,
-  }).catch(() => null);
+  // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın "1. konu açık, gerisi Plus" kilidi kalktı; adımı açan tek koşul
+  // kredinin yetmesi (`start.ts`, 402 `INSUFFICIENT_CREDITS`).
   const wave = await Promise.all([
-    firstTopicLockPromise,
     // Kardeş adımlar (1 Aralık 2026): tanı kararı durumu, ayırt edici adım adı (`pathStepLabel`) türü ve konuyu okur.
     supabase.from("exam_prep_nodes").select("id, kind, title, status, sort_order, session_meta").eq("exam_prep_id", prepId),
     topicMatch
@@ -202,16 +187,8 @@ export default async function ExamNodePage({
     supabase.from("exam_preps").select("source_document_ids").eq("id", prepId).maybeSingle(),
   ] as const);
   timer.mark("wave");
-  const firstTopicLock = wave[0];
-  if (firstTopicLock) {
-    return (
-      <ParitySorShell {...shell} chrome="session">
-        <FirstTopicLockPage prepId={prep.id} summary={firstTopicLock} />
-      </ParitySorShell>
-    );
-  }
 
-  const [, { data: nodeRows }, { data: topic }, activeRead, { data: moodToday }, { data: sourceIdRow }] = wave;
+  const [{ data: nodeRows }, { data: topic }, activeRead, { data: moodToday }, { data: sourceIdRow }] = wave;
   // Tanı zorunlu kapı değil (3 Ekim 2026, kıyas ürünü): öğrenci bir etkinliği
   // açtıysa ölçüm ertelenir; seviye tespiti yolun başında düğüm olarak kalır.
   if (needsExamIntro(prep.intro_completed_at, nodeRows ?? [], prep.intro_deferred_at)) {

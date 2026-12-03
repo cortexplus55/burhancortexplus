@@ -32,16 +32,6 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => h.service,
   createClient: async () => h.service,
 }));
-vi.mock("@/lib/billing/free-topic-gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/billing/free-topic-gate")>()),
-  freeTopicGate: async () => null,
-}));
-vi.mock("@/lib/billing/first-lesson-cycle", () => ({ firstLessonCycleFree: async () => false }));
-vi.mock("@/lib/billing/free-lesson-gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/billing/free-lesson-gate")>()),
-  freeLessonGate: async () => "open",
-  freeLessonRefused: async () => false,
-}));
 vi.mock("@/lib/admin/feature-flags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/feature-flags")>()),
   isFeatureEnabled: async () => true,

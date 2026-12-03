@@ -427,7 +427,7 @@ export async function POST(request: Request) {
       error: outcome.error,
       status: outcome.status,
     });
-    return errorResponse(outcome.status, outcome.error);
+    return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
   }
 
   // Belge seçili değilse arama yapılmaz: filtresiz arama öğrencinin ilgisiz
@@ -477,8 +477,8 @@ export async function POST(request: Request) {
     service,
     userId,
     isPremium,
-    // Tanışma testi kurulumun parçası: ücretsizde derse dahil (24 Ekim 2026).
-    freeMeter: "included",
+    // Tanışma testi bir pratik seti (Merkezi Kredi, 3 Aralık 2026: PRACTICE_SET_GENERATE, 4 Kredi).
+    actionCode: "PRACTICE_SET_GENERATE",
     maxDraftAttempts: 2,
     difficulty: "hard",
     sourceExcerpt: source.block,
@@ -491,7 +491,7 @@ export async function POST(request: Request) {
 Tüm sorularda multi false (tek doğru). correct her zaman options içinde olsun.
 Her soruyu göndermeden önce bilimsel ve matematiksel doğruluğunu kontrol et. Soru kökü ile doğru seçenek tam olarak uyuşsun.`,
   });
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error);
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
 
   const questions = outcome.questions.slice(0, 5);
   const { data: attempt, error } = await service

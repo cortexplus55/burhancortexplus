@@ -252,106 +252,10 @@ describe("#2 kayıt sihirbazı 3 adım", () => {
   });
 });
 
-describe("#3 ilk doz bedava", () => {
-  type Row = Record<string, unknown>;
-  function fakeService(input: { premium?: boolean; topics: Row[]; nodes: Row[]; attempts?: Row[] }) {
-    return {
-      rpc: async () => ({ data: false, error: null }),
-      from: (table: string) => {
-        const filters: ((row: Row) => boolean)[] = [];
-        let head = false;
-        const rows = () => {
-          const source =
-            table === "exam_prep_topics" ? input.topics :
-            table === "exam_prep_nodes" ? input.nodes :
-            table === "exam_prep_node_attempts" ? (input.attempts ?? []) :
-            table === "subscriptions" && input.premium ? [{ status: "active", current_period_end: null, plans: { is_premium: true, tier: "plus", name: "Plus", slug: "plus-aylik", monthly_allowance: 7200 } }] :
-            [];
-          return source.filter((row) => filters.every((f) => f(row)));
-        };
-        const builder: Record<string, unknown> = {
-          select: (_c: string, opts?: { head?: boolean }) => {
-            head = Boolean(opts?.head);
-            return builder;
-          },
-          eq: (col: string, value: unknown) => {
-            filters.push((row) => row[col] === undefined || row[col] === value);
-            return builder;
-          },
-          in: (col: string, values: unknown[]) => {
-            filters.push((row) => values.includes(row[col]));
-            return builder;
-          },
-          or: () => builder,
-          order: () => builder,
-          limit: () => builder,
-          maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
-          then: (resolve: (value: unknown) => void) => {
-            const hit = rows();
-            resolve({ data: head ? null : hit, count: hit.length, error: null });
-          },
-        };
-        return builder;
-      },
-    };
-  }
-  const topics = [
-    { id: "t1", label: "Hücre Bölünmesi", document_topic_node_id: "dtn1", exam_prep_id: "p" },
-    { id: "t2", label: "Kalıtım", document_topic_node_id: "dtn2", exam_prep_id: "p" },
-  ];
-  const nodes = [
-    { id: "n1", kind: "lesson", status: "done", session_meta: { topicId: "dtn1" }, exam_prep_id: "p" },
-    { id: "n2", kind: "quiz", status: "done", session_meta: { topicId: "dtn1" }, exam_prep_id: "p" },
-    { id: "n3", kind: "lesson", status: "ready", session_meta: { topicId: "dtn2" }, exam_prep_id: "p" },
-    { id: "n4", kind: "final_check", status: "locked", session_meta: { topicId: "dtn1" }, exam_prep_id: "p" },
-  ];
-  const attempts = [{ node_id: "n2", user_id: "u", status: "completed", score: 4, total: 5 }];
-  const base = { userId: "u", prepId: "p", requestedTopicLabel: null };
+// #3 "ilk doz bedava" (ücretsiz hesapta 1. konu kilidi) Merkezi Kredi ile kalktı (3 Aralık 2026): kredi-kapisi.test.ts.
 
-  it("1. konu açık; 2. konu ve final adımı kilitli, kazanımlarla; Plus ve açılmış adım muaf", async () => {
-    const { freeTopicGate } = await import("@/lib/billing/free-topic-gate");
-    const free = fakeService({ topics, nodes, attempts }) as never;
-    expect(await freeTopicGate(free, { ...base, nodeId: "n1", nodeTopicId: "dtn1", prepWide: false })).toBeNull();
-    const locked = await freeTopicGate(free, { ...base, nodeId: "n3", nodeTopicId: "dtn2", prepWide: false });
-    expect(locked).toEqual({ title: "Hücre Bölünmesi", done: 2, total: 3, lessonsDone: 1, bestScore: 80, completed: false });
-    // Final adımı 1. konuyu devralmış olsa da hazırlık genelidir: kilitli; öğrenci 1. konuyu seçtiyse açık.
-    expect(await freeTopicGate(free, { ...base, nodeId: "n4", nodeTopicId: "dtn1", prepWide: true })).not.toBeNull();
-    expect(await freeTopicGate(free, { ...base, nodeId: "n4", nodeTopicId: "dtn1", prepWide: true, requestedTopicLabel: "hücre bölünmesi" })).toBeNull();
-    // Kararın yayınından önce açılmış adım açılmaya devam eder.
-    const opened = fakeService({ topics, nodes, attempts: [{ node_id: "n3", user_id: "u", status: "active" }] }) as never;
-    expect(await freeTopicGate(opened, { ...base, nodeId: "n3", nodeTopicId: "dtn2", prepWide: false })).toBeNull();
-    const plus = fakeService({ premium: true, topics, nodes }) as never;
-    expect(await freeTopicGate(plus, { ...base, nodeId: "n3", nodeTopicId: "dtn2", prepWide: false })).toBeNull();
-  });
-
-  it("ekran: bitiren 'Başarıyla Tamamladın', bitirmeyen 1. konunun açık olduğunu görür; geri sayım yok", async () => {
-    const { firstTopicGate, nodeGateForCode } = await import("@/components/parity/exam-node/gates");
-    const done = firstTopicGate({ title: "Hücre Bölünmesi", done: 4, total: 4, lessonsDone: 1, bestScore: 80, completed: true });
-    expect(done.headline).toBe("🚀 1. Konuyu Başarıyla Tamamladın!");
-    expect(done.message).toContain("Kalan Konuları Açmak İçin Plus'a Geç");
-    expect(done.wins).toEqual(["🧠 1 ders bitirdin", "✅ 4/4 adım tamamlandı", "📈 En iyi sonucun %80"]);
-    expect(done.beyondFreeDaily).toBe(true);
-    const half = firstTopicGate({ title: "Hücre Bölünmesi", done: 1, total: 4, lessonsDone: 1, bestScore: null, completed: false });
-    expect(half.headline).toBe("🔒 Kalan konular Plus'ta");
-    expect(half.message).toContain("önce «Hücre Bölünmesi» konusunu bitir");
-    const base = { message: "x", beyondFreeDaily: false };
-    expect(nodeGateForCode("free_topic_limit", base, false, { firstTopic: { completed: true } }).headline).toContain("Tamamladın");
-    expect(nodeGateForCode("free_topic_limit", base, true)).toBe(base);
-  });
-
-  it("sunucu açılışın başında kapıyı sorar; önceden yazım yok (3 Aralık 2026); 25 sayfa, parçalar bir kez", () => {
-    const start = read("src/lib/learning/node/start.ts");
-    expect(start.indexOf("freeTopicGate(service")).toBeGreaterThan(-1);
-    expect(start).not.toContain("requestNextPrefetch(");
-    expect(start).not.toContain('skipped: "free_topic"');
-    expect(start).toContain("code: FREE_TOPIC_LIMIT_CODE, firstTopic: firstTopicLock");
-    // 11 Kasım 2026 (ürün sahibinin kararı): 1. konunun adımının ilk açılışı haftalık ders sayacından düşmez; karar
-    // konu kapısından SONRA ve yalnız adım haftalık haktan düşecekken sorulur (davranış: ilk-ders-dongusu.test.ts).
-    expect(start.indexOf("freeTopicGate(service")).toBeLessThan(start.indexOf("firstLessonCycleFree(service"));
-    expect(start).toMatch(/nodeMeter === "lesson" &&\s+!rewriteLesson &&\s+\(await firstLessonCycleFree\(service/);
-    expect(start).toContain('const freeMeter: FreeMeter | null = firstLessonFree ? "included" : nodeMeter;');
-    expect(read("src/lib/documents/free-pages.ts")).toContain('.is("part_of", null)');
-    // Merkezi Kredi (3 Aralık 2026): eski kapı tek pencereyi ("Yetersiz Kredi") çizer; kazanım rozetleri kalktı.
+describe("Merkezi Kredi: eski kapı tek pencereyi çizer", () => {
+  it("yükseltme kapısı Yetersiz Kredi penceresini kullanır; kazanım rozetleri yok", () => {
     expect(read("src/components/paywall/upgrade-sheet.tsx")).toContain("<InsufficientCreditsDialog");
   });
 });

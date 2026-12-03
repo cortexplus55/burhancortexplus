@@ -16,7 +16,7 @@ export default async function ExplainStudioPage({
   // Sohbetle aynı bütçeden harcıyor: tek model çağrısı, sohbetteki bir
   // soruyla aynı büyüklükte.
   const [creditCost, documents, params] = await Promise.all([
-    getCreditCost("AI_CHAT_STANDARD"),
+    getCreditCost("ORAL_EXAM_GENERATE"),
     loadCompletedDocumentOptions(supabase, user.id),
     searchParams,
   ]);

@@ -114,7 +114,6 @@ export async function teacherOralPayload(
     userId: input.userId,
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `oral:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
-    freeMeter: input.freeMeter,
     startedAt,
     label: "teacher_oral",
     prepTitle: input.prepTitle,
@@ -128,7 +127,7 @@ export async function teacherOralPayload(
         : { ok: false as const, reasons: loop.rejected.slice(0, 4).map((row) => row.problems[0] ?? "sorun"), log };
     },
   });
-  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons);
+  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons, outcome.credit ?? {});
   const first = stampOralQuestions(outcome.result, input.oralCitation);
   if (split && input.onOralRestLater) {
     const firstPrompts = first.map((q) => String(q.prompt ?? "")).filter(Boolean);

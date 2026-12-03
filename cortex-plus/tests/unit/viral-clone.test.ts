@@ -43,10 +43,6 @@ vi.mock("@/lib/ai/inflight-share", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/inflight-share")>()),
   shareInFlight: (_key: string, run: () => Promise<unknown>) => run(),
 }));
-vi.mock("@/lib/billing/free-prep-limit", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/billing/free-prep-limit")>()),
-  freePrepLimitReached: async () => h.freeLimit.value,
-}));
 vi.mock("@/lib/notifications/in-app", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/notifications/in-app")>()),
   notifyInApp: h.notify,
@@ -317,12 +313,8 @@ describe("cloneSharedPrepForUser: kayıtlardan kopya, model ve kredi yok", () =>
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: SHARER, ip: null })).toEqual({ ok: true, id: SRC, status: "owner", lessonCopied: false });
   });
 
-  it("ücretsiz hesapta tek hazırlık doluysa kopya yok; kod geçersiz ya da paylaşım kapalıysa bulunmaz", async () => {
+  it("kod geçersiz ya da paylaşım kapalıysa bulunmaz (Merkezi Kredi: hazırlık sayısı sınırı yok)", async () => {
     const fake = seed();
-    h.freeLimit.value = true;
-    expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: OTHER, ip: null })).toEqual({ ok: false, reason: "free_prep_limit" });
-    expect(fake.db.tables.exam_preps.filter((row) => row.user_id === OTHER)).toEqual([]);
-    h.freeLimit.value = false;
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: "kisa", userId: OTHER, ip: null })).toEqual({ ok: false, reason: "invalid" });
     fake.db.tables.exam_preps[0].is_public_cloneable = false;
     expect(await cloneSharedPrepForUser(fake.client, { shareCode: CODE, userId: OTHER, ip: null })).toEqual({ ok: false, reason: "not_found" });
@@ -386,17 +378,12 @@ describe("paylaşım ve klon uçları", () => {
     expect(body.url).toMatch(new RegExp(`^https?://[^/]+/hazirlik-davet/sinif\\.${SRC}\\.\\d+\\.`));
   });
 
-  it("klon ucu: hız sınırlı; ücretsiz sınırda 402 ve yükseltme kapısı; başarıda kopyanın kimliği", async () => {
+  it("klon ucu: hız sınırlı; başarıda kopyanın kimliği (hazırlık sayısı sınırı yok)", async () => {
     const fake = seed();
     guard(fake.client, FRIEND);
-    h.freeLimit.value = true;
-    const paywall = await clonePost(request("/api/learning/exam-prep/clone", { shareCode: CODE }));
-    expect(paywall.status).toBe(402);
-    expect(((await paywall.json()) as { gate?: { reason?: string } }).gate?.reason).toBe("free_prep_limit");
-    expect(h.withUser.mock.calls[0][1]).toEqual({ scope: "prep-clone", limit: 10, dailyLimit: 40 });
-    h.freeLimit.value = false;
     const ok = await clonePost(request("/api/learning/exam-prep/clone", { shareCode: CODE }));
     expect(ok.status).toBe(200);
+    expect(h.withUser.mock.calls[0][1]).toEqual({ scope: "prep-clone", limit: 10, dailyLimit: 40 });
     const body = (await ok.json()) as { id: string; status: string };
     expect(body.status).toBe("created");
     expect(fake.db.tables.exam_preps.find((row) => row.id === body.id)?.share_ip_hash).toBe(hashIp("10.0.0.1"));

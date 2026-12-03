@@ -105,7 +105,6 @@ export async function teacherQuizPayload(
     userId: input.userId,
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `quiz:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
-    freeMeter: input.freeMeter,
     topicLabel: input.topicLabel,
     prepTitle: input.prepTitle,
     pages: scoped.pages,
@@ -153,7 +152,7 @@ export async function teacherQuizPayload(
       }),
     );
   }
-  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons);
+  if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons, outcome.credit ?? {});
   // Pedagojik sorunu düzelmeden geri konan soru: test öğrenciye gider, neden yönetimde görünsün.
   if (outcome.softKept) {
     await recordLessonGenerationFailure(input.service, {

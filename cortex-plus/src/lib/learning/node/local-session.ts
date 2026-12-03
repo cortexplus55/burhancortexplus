@@ -12,6 +12,7 @@ import { buildLocalSessionPayload, gapsNothingOpenPayload, isPathTurn, spacedRev
 import { adaptiveFocusTopic } from "@/lib/learning/path-change";
 import { findAttemptByClientRequest } from "@/lib/learning/attempt-lifecycle-persist";
 import { readWalletBalance } from "@/lib/learning/node/shared";
+import { chargeNodeOpen } from "@/lib/learning/node/open-charge";
 import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import type { NodeContext } from "./context";
 import type { StartLocals } from "./start-types";
@@ -67,6 +68,19 @@ export async function openLocalSession(context: NodeContext, state: Pick<StartLo
     if (local.action === "serve") {
       const questions = (local.payload.questions as unknown[] | undefined) ?? [];
       const total = local.payload.type === "quiz" ? Math.max(1, questions.length) : 1;
+      // Merkezi Kredi (3 Aralık 2026): kayıtlardan kurulan odaklı pratik, son kontrol ve zayıf nokta seti de pratik seti
+      // tarifesiyle (PRACTICE_SET_GENERATE, 4 Kredi). Bitmiş adımın yeniden açılışı ve "Hazırsın" ekranı 0 Kredi.
+      const charged = kind !== "readiness" && local.payload.type === "quiz" && node.status !== "done";
+      const charge = charged
+        ? await chargeNodeOpen(service, {
+            userId,
+            nodeId,
+            requestId: clientRequestId ?? crypto.randomUUID(),
+            actionCode: "PRACTICE_SET_GENERATE",
+            site: "local",
+          })
+        : null;
+      if (charge && !charge.ok) return charge.response;
       const row = {
         node_id: nodeId,
         exam_prep_id: prepId,
@@ -97,7 +111,11 @@ export async function openLocalSession(context: NodeContext, state: Pick<StartLo
           insertError = null;
         }
       }
-      if (insertError || !created) return errorResponse(500, "generation_failed");
+      if (insertError || !created) {
+        if (charge?.ok) await charge.settle(false);
+        return errorResponse(500, "generation_failed", charge?.ok ? { refunded: true } : {});
+      }
+      if (charge?.ok) await charge.settle(true);
       if (node.status !== "done") {
         const meta =
           node.session_meta && typeof node.session_meta === "object" && !Array.isArray(node.session_meta)

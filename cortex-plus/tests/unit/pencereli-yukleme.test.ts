@@ -95,11 +95,10 @@ describe("büyük PDF tarayıcıda bölünür", () => {
 });
 
 describe("sayfa ve boyut tavanları", () => {
-  it("belgenin sayfa sayısında ürün tavanı yok (eski 1.000 sayfa kalktı); hak sınırlar", () => {
+  it("belge tek seferde en çok 150 sayfa (Merkezi Kredi); ücret seçilen aralığın sayfasından", () => {
     const ingestion = read("src/lib/documents/pdf-ingestion.ts");
     expect(ingestion).not.toMatch(/: 1000, 1000\)/);
-    // Faz 4: bir kredi 5 metin sayfası okutur (`TEXT_PAGES_PER_CREDIT`); tavan yine hak.
-    expect(ingestion).toContain("Number.isFinite(spendable) ? Math.floor(spendable / pageCost) * TEXT_PAGES_PER_CREDIT : toRead,");
+    expect(ingestion).toContain("chargeDocumentOnce(service, userId, documentId, lease, Math.max(1, pagesInRange(fileTotal, range)))");
   });
 
   it("Word ve sunu 50 MB'a kadar (depolamanın tavanı); fotoğraf ve metin 15 MB", () => {

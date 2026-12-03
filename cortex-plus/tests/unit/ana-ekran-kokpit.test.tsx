@@ -204,8 +204,8 @@ describe("çalışma araçları tepsisi", () => {
     expect(container.querySelectorAll(".cx-tray-plus")).toHaveLength(0);
   });
 
-  it("ücretsiz hesapta Plus'a özel ve ders sayacına düşen araçlar kilit rozetli", () => {
-    // Faz 3B: Plus'a özel beş araç hak kapısıyla (kilit + PLUS, basınca pencere); ders sayacına düşen üçü bugünkü rozetle.
+  it("kredisi yetmeyen hesapta ücretli araçlar kredi kapısında; paket (PLUS) rozeti yok", () => {
+    // Merkezi Kredi (3 Aralık 2026): kilit yalnız kredi yetmezliği (insufficient_credits); Plus'a özel iş yok.
     const free = { isPremium: false, isAdmin: false, showsUpgradeChrome: true, balance: 0, freeAllowanceRemaining: 0, usedPercent: 0, periodKind: "daily", resetsAtLabel: "" } as StudentAccountContext;
     const { container } = render(
       <StudentShellProvider account={free}>
@@ -216,12 +216,11 @@ describe("çalışma araçları tepsisi", () => {
         </EntitlementUiProvider>
       </StudentShellProvider>,
     );
-    expect(container.querySelectorAll(".cx-tray-plus")).toHaveLength(3);
+    expect(container.querySelectorAll(".cx-tray-plus")).toHaveLength(0); // Merkezi Kredi: paket rozeti yok
     const gated = [...container.querySelectorAll(".cx-tray-item[data-gate='locked']")].map((node) => node.querySelector(".cx-tray-label")?.textContent);
     expect(gated).toEqual(["Podcast", "1 Dk Çizimli Video", "Sözlü Sınav", "Yazılı Deneme", "Sınav Sabahı Kağıdı"]);
     for (const item of container.querySelectorAll(".cx-tray-item[data-gate='locked']")) {
-      expect(item.textContent).toContain("PLUS");
-      expect(item.getAttribute("aria-haspopup")).toBe("dialog");
+      expect(item.textContent).not.toContain("PLUS");
     }
   });
 });

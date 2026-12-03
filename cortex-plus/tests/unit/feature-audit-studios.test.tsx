@@ -205,9 +205,9 @@ describe("sohbet ve belge", () => {
 });
 
 describe("yazılı deneme aracının geçici hazırlığı", () => {
-  it("Sınavlar listesine, ücretsiz hazırlık hakkına ve ana sayfa sayımına girmez", () => {
+  // Merkezi Kredi (3 Aralık 2026): ücretsiz hazırlık hakkı kalktı (free-prep-limit.ts silindi).
+  it("Sınavlar listesine ve ana sayfa sayımına girmez", () => {
     expect(read("src/lib/learning/prep-cards.ts")).toContain(".or(NOT_STUDIO_EXAM_FILTER)");
-    expect(read("src/lib/billing/free-prep-limit.ts")).toContain('.neq("exam_type", STUDIO_EXAM_TYPE)');
     expect(read("src/app/ogretmen/page.tsx")).toContain('.neq("exam_type", STUDIO_EXAM_TYPE)');
     expect(read("src/app/api/learning/exam/generate/route.ts")).toContain("exam_type: STUDIO_EXAM_TYPE");
     // Dördüncü tur: kurulumun "Devam ettiklerin" listesinde "deneme" diye ders görünüyordu.

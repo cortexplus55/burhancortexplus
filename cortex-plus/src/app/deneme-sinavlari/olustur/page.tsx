@@ -2,7 +2,6 @@ import { ParitySorShell } from "@/components/parity/sor-shell";
 import { ExamCreateEntry } from "@/components/parity/exam-create-entry";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
-import { freePrepLimitReached } from "@/lib/billing/free-prep-limit";
 import { createServiceClient } from "@/lib/supabase/server";
 import { NOT_STUDIO_EXAM_FILTER } from "@/lib/learning/studio-exam";
 import { uiV2 } from "@/lib/ui-v2/flags";
@@ -71,7 +70,7 @@ export default async function ExamCreatePage({
         recentSubjects={recentSubjects}
         initialSubject={initialSubject}
         initialPrompt={initialPrompt}
-        prepLimitReached={await freePrepLimitReached(createServiceClient(), user.id)}
+        prepLimitReached={false}
         gradeLevel={typeof profile?.grade_level === "string" ? profile.grade_level : null}
         profileGoal={typeof goalRow?.goal_text === "string" ? goalRow.goal_text : null}
       />
