@@ -173,8 +173,9 @@ export function makeFakeDb(tables: Record<string, Row[]>, options?: { creditCost
   const credits = (): CreditRow[] => t("credit_reservations") as CreditRow[];
 
   async function rpc(name: string, args: Record<string, any>) {
-    // 24 Ekim 2026: uygulama sayaçlı ayırmayı çağırır; sahte veritabanında ikisi aynı.
-    if (name === "credit_reserve" || name === "credit_reserve_metered") {
+    // 3 Aralık 2026 (Merkezi Kredi): uygulama tutarı kendisi veren `credit_reserve_amount`'u çağırır; eski iki
+    // fonksiyon sahte veritabanında aynı yoldan (tutar `creditCost`).
+    if (name === "credit_reserve" || name === "credit_reserve_metered" || name === "credit_reserve_amount") {
       const existing = credits().find(
         (r) => r.user_id === args.p_user_id && r.idempotency_key === args.p_idempotency_key && r.status !== "refunded",
       );
@@ -185,7 +186,7 @@ export function makeFakeDb(tables: Record<string, Row[]>, options?: { creditCost
         idempotency_key: args.p_idempotency_key,
         action_code: args.p_action_code,
         status: "pending",
-        amount: creditCost,
+        amount: name === "credit_reserve_amount" && typeof args.p_amount === "number" ? args.p_amount : creditCost,
         claim_token: null,
       };
       credits().push(row);
