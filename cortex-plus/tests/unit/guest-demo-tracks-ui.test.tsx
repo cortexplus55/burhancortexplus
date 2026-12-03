@@ -26,6 +26,7 @@ import { clearGuestDocuments } from "@/lib/documents/guest-handoff";
 import { TWO_OPTION_CHIP } from "@/lib/learning/twin-question-copy";
 import { GUEST_DEMO_TRACKS, GUEST_TRACK_IDS, HERO_PICK_ARIA, heroPickName } from "@/lib/marketing/guest-demo-tracks";
 import { JOURNEY_FILE, journeyFile, journeyRoadmap, journeyWarning } from "@/lib/marketing/landing-journey";
+import { WELCOME_CTA } from "@/lib/credits/config";
 
 /*
   Faz 7 (20 Kasım 2026): tur seçilen branşın örnek notuyla oynanır; ürün ekranları ve Plus önizlemeleri branşın
@@ -99,7 +100,7 @@ describe("tek seçici: kahramanda dört seçenek, turda seçici yok", () => {
 
     fireEvent.click(option("muhendislik"));
     expect(cta().getAttribute("href")).toBe("/kayit?hedef=universite");
-    expect(cta().textContent).toContain("Vize-final kampını ücretsiz başlat");
+    expect(cta().textContent).toContain(WELCOME_CTA);
     expect(container.querySelector(".hm-lead")?.textContent).toContain("vizeden önce");
     expect(badge(container).textContent).toContain(journeyFile("muhendislik").name);
     expect(badge(container).textContent).toContain("14 sayfa");
@@ -108,7 +109,7 @@ describe("tek seçici: kahramanda dört seçenek, turda seçici yok", () => {
     // TUS kendi profili: kendi cümlesi, kendi düğmesi, kayıtta TUS.
     fireEvent.click(option("tus"));
     expect(cta().getAttribute("href")).toBe("/kayit?hedef=tus");
-    expect(cta().textContent).toContain("TUS kampını ücretsiz başlat");
+    expect(cta().textContent).toContain(WELCOME_CTA);
     expect(container.querySelector(".hm-lead")?.textContent).toContain("TUS");
     expect(badge(container).textContent).toContain("Kardiyoloji_Antiaritmikler_TUS_Notu.pdf");
     expect(window.location.search).toBe("?hedef=tus");

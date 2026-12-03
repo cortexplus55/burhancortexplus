@@ -101,7 +101,9 @@ test.describe("Faz 9: misafir kahramanı ve birinci adım", { tag: ["@public"] }
       else expect(core.y).toBeGreaterThan(own.y + own.height);
       // Kahramanın altı tek satır; geniş ekranda gerçekten tek satır.
       const foot = page.locator("[data-hero-foot]");
-      await expect(foot).toContainText("Kart istemiyoruz");
+      // Merkezi Kredi (3 Aralık 2026): "Kart istemiyoruz" yerine hoş geldin hediyesi.
+      await expect(foot).toContainText("25 Kredi Hediye");
+      await expect(foot).not.toContainText("Kart istemiyoruz");
       await expect(foot.getByRole("link", { name: /hazır müfredattan başla/ })).toHaveAttribute("href", "/mufredat");
       await expect(foot.getByRole("link", { name: "Örnek dersi incele" })).toHaveAttribute("href", "/ornek");
       if (size.width >= 820) expect((await foot.boundingBox())!.height).toBeLessThanOrEqual(46);

@@ -6,7 +6,8 @@ import { claimDispatch, dedupeKeys, settleDispatch } from "@/lib/notifications/d
 import { renderReferralGiftMail, renderReferralInviteMail } from "@/lib/email/templates";
 import { signUnsubscribeToken, unsubscribeHeaders, unsubscribePageUrl } from "@/lib/email/unsubscribe";
 import { ensureReferralCode, inviteUrlFor } from "@/lib/credits/invite-code";
-import { REFERRAL_GIFT_LESSONS, REFERRAL_MAX_INVITES } from "@/lib/billing/free-meters";
+import { REFERRAL_MAX_INVITES } from "@/lib/billing/free-meters";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 import { runWithBudget } from "@/lib/learning/reminder-facts";
 import { appOrigin } from "@/lib/app-url";
 
@@ -50,7 +51,7 @@ export async function sendReferralInviteMails(
       const mail = renderReferralInviteMail({
         firstName: row.first_name,
         inviteUrl: inviteUrlFor(code, row.user_id),
-        lessons: REFERRAL_GIFT_LESSONS,
+        credits: REWARD_CREDITS.referral,
         maxInvites: REFERRAL_MAX_INVITES,
         unsubscribeUrl: unsubscribePageUrl(token),
       });
@@ -92,7 +93,7 @@ export async function sendReferralGiftMails(
       if (!held.ok) return false;
       const mail = renderReferralGiftMail({
         firstName: row.first_name,
-        lessons: REFERRAL_GIFT_LESSONS,
+        credits: REWARD_CREDITS.referral,
         ctaUrl: `${appOrigin()}/deneme-sinavlari`,
       });
       const sent = await sendEmail({

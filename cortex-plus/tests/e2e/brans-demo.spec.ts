@@ -208,7 +208,7 @@ test.describe("branşa özel misafir demosu", { tag: ["@public"] }, () => {
       await app.getByRole("button", { name: /^Yanlış/ }).click();
       await app.getByRole("button", { name: "Sonucu gör" }).click();
       await expect(tour.getByText("3 sorudan 3 doğru")).toBeVisible();
-      await tour.getByRole("button", { name: /Plus önizlemelerini gör/ }).click();
+      await tour.getByRole("button", { name: /Diğer özellikleri gör/ }).click();
 
       // 7. Plus: kuvvet diyagramı sahnesi ve kâğıt; podcast sekmesi yalnız branşın kesiti varsa.
       const tabs = tour.getByRole("tab");

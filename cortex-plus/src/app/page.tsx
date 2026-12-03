@@ -27,7 +27,10 @@ export default async function HomePage() {
   // açık olduğundan sayfa 5 dakikalık önbellekten gelir. Planlar tek okumadan (27 Kasım 2026, GEO): Plus kartlarının
   // fiyatı ve yapılandırılmış verideki teklif listesi aynı satırlar.
   const offers = await loadPublicPlanOffers(createPublicReadClient());
-  const prices = plusPricesFromOffers(offers);
+  const prices = {
+    ...plusPricesFromOffers(offers),
+    sigmaMonthly: offers.find((offer) => offer.slug === "sigma-aylik")?.priceKurus ?? null,
+  };
   return (
     <ParityMarketingPage variant="marketing">
       {/* Kurum, site, uygulama (canlı fiyatlı teklifler), sayfa ve sayfadaki sık sorulanlar tek @graph içinde. */}

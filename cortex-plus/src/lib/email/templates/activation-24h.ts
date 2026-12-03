@@ -1,4 +1,4 @@
-import { FREE_FIRST_LESSON_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { WIZARD_COPY } from "@/lib/learning/exam-wizard-copy";
 import type { EmailCategory } from "@/lib/notifications/dispatch-guard";
 import {
@@ -42,7 +42,7 @@ export function renderActivation24h(input: Activation24hInput): RenderedMail {
           title: "Hazır müfredatı seç",
           line: `Materyal adımındaki "${WIZARD_COPY.pickCurriculum}" seçeneğine dokun; konular resmî programdan gelir, konu uydurulmaz.`,
         },
-        { title: "İlk dersini aç", line: FREE_FIRST_LESSON_SENTENCE },
+        { title: "İlk dersini aç", line: WELCOME_GIFT_SENTENCE },
       ],
     },
     { type: "paragraph", text: "Notun varsa aynı ekrandan PDF, fotoğraf, Word ya da slayt olarak yükleyebilirsin." },
@@ -50,7 +50,7 @@ export function renderActivation24h(input: Activation24hInput): RenderedMail {
 
   return renderMail({
     subject: 'Ders notun yoksa bile "Belgem yok" ile 30 saniyede başlayabilirsin',
-    preheader: "Hazır müfredattan sınav yolunu kur; ilk dersin süre sınırı olmadan ücretsiz.",
+    preheader: `Hazır müfredattan sınav yolunu kur. ${WELCOME_GIFT_SENTENCE}`,
     kicker: "Başlamak için not şart değil",
     headline: "Notun yoksa da yolun hazır",
     greetingName: name,

@@ -32,9 +32,6 @@ vi.mock("next/link", () => ({
 }));
 
 import { LandingDuel } from "@/components/landing/landing-duel";
-import { isPlusOnlyAction } from "@/lib/billing/free-meters";
-import { PLUS_ONLY_FEATURES } from "@/lib/billing/free-tier-copy";
-import { WEEKLY_PLUS_PLAN_NAME } from "@/lib/billing/tier-presentation";
 import { FORBIDDEN_BRAND_NAMES, SAME_NOTE_CASE, allAdvantageCopy } from "@/lib/marketing/advantage-content";
 import { FARK_ITEMS, FARK_LABELS, NOTE_SCENE } from "@/lib/marketing/fark-accordion";
 import { FAQ, HOME_COPY, WEEK_PLAN_POINTS } from "@/lib/marketing/landing-content";
@@ -234,39 +231,39 @@ describe("aynı not, iki ayrı sonuç", () => {
 });
 
 describe("planlar ve güvenceler", () => {
-  it("üç kart: Ücretsiz (ilk ders süresiz açık), Plus, Sınav Haftası; fiyatlar veritabanından", () => {
+  it("dört kart (Merkezi Kredi): Ücretsiz Başlangıç, Sınav Haftası, Plus, Sigma; Ek Kredi ve kredi tablosu", () => {
     const page = withoutComments(read("src/components/landing/landing-page.tsx")).replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-    expect(page).toContain('className="lp-duo lp-trio"');
-    expect(page.match(/<article className="lp-duo-card/g)).toHaveLength(3);
-    expect(page).toContain("{copy.freeBadge}");
-    expect(HOME_COPY.plans.freeBadge).toBe("İlk ders süresiz açık");
-    expect(page).toContain("{WEEKLY_PLUS_PLAN_NAME}");
-    expect(WEEKLY_PLUS_PLAN_NAME).toContain("Sınav Haftası");
-    // Fiyat elle yazılmaz.
-    expect(page).toContain("formatTryWhole(prices.plusMonthly)");
-    expect(page).toContain("formatTryWhole(prices.plusWeekly)");
-    expect(page).not.toMatch(/₺\s?(599|349)/);
-    expect(page).toContain("lp-sigma-strip");
+    expect(page).toContain('className="lp-duo lp-quad"');
+    // Hoş geldin kartı elle, üç paket kartı PLAN_CREDIT_GRANTS'tan döngüyle.
+    expect(page.match(/<article className="lp-duo-card"/g)).toHaveLength(1);
+    expect(page).toContain("cards.map((card) =>");
+    for (const slug of ["plus-haftalik", "plus-aylik", "sigma-aylik"]) expect(page).toContain(`grant("${slug}")`);
+    expect(page).toContain("{WELCOME_PLAN_LABEL}");
+    expect(page).toContain("{copy.welcomeBadge}");
+    expect(HOME_COPY.plans.welcomeBadge).not.toMatch(/İlk ders|süresiz açık/);
+    expect(page).toContain("{TOPUP_OFFER_LINE}");
+    expect(page).toContain('<CreditCostTable id="lp-credit-table" />');
+    // Fiyat elle yazılmaz: canlı fiyat veritabanından, yoksa config.ts.
+    expect(page).toContain("liveLabel(card.grant, card.kurus)");
+    expect(page).not.toMatch(/₺\s?(599|349|1\.999)/);
+    expect(page).not.toContain("lp-sigma-strip");
     const css = read("src/styles/home-cinema.css");
-    expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\.hm \.lp-trio \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
+    expect(css).toMatch(/\.hm \.lp-quad/);
   });
 
-  it("Sınav Haftası kartı yalnız doğru olanı söyler: tek ödeme, yenileme yok, Plus'taki her şey", () => {
+  it("Sınav Haftası kartı yalnız doğru olanı söyler: tek ödeme, yenileme yok, bütün özellikler açık", () => {
     const text = WEEK_PLAN_POINTS.join(" ");
     expect(text).toMatch(/7 gün/);
     expect(text).toMatch(/kendiliğinden yenilenmez/);
+    expect(text).toContain("Bütün özellikler açık");
     expect(HOME_COPY.plans.weekLede).toMatch(/abonelik açılmaz/);
   });
 
-  it("Plus adımındaki önizlemeler ve 'ayrıca' satırı gerçek kilitlerle aynı", () => {
-    for (const code of ["PODCAST_GENERATE", "VIDEO_GENERATE", "ORAL_EXAM_GENERATE", "PRACTICE_EXAM_GENERATE"] as const) {
-      expect(isPlusOnlyAction(code), code).toBe(true);
-    }
-    const shown = `${JOURNEY_PLUS_PREVIEWS.map((item) => `${item.title} ${item.body}`).join(" ")} ${JOURNEY_PLUS_ALSO}`.toLocaleLowerCase("tr");
-    for (const feature of PLUS_ONLY_FEATURES) {
-      const word = feature.toLocaleLowerCase("tr").split(" ")[0]!;
-      expect(shown, feature).toContain(word);
-    }
+  it("turun son adımındaki önizlemeler kilit değil kredi anlatır; 'ayrıca' satırı kredi ile", () => {
+    const shown = `${JOURNEY_PLUS_PREVIEWS.map((item) => `${item.title} ${item.body}`).join(" ")} ${JOURNEY_PLUS_ALSO}`;
+    expect(shown).not.toMatch(/(?<!Cortex )Plus'ta|Plus'a özel|kilitli/i);
+    expect(JOURNEY_PLUS_ALSO).toMatch(/^Krediyle/);
+    for (const item of JOURNEY_PLUS_PREVIEWS) expect(item.credits, item.id).toBeGreaterThan(0);
   });
 });
 

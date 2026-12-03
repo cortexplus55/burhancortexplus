@@ -13,6 +13,7 @@ import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
  *   otomatik yenileme yok        -> auto_renew varsayılanı false
  *   başarısız işlemde iade       -> credit_refund / undoSpend
  *   cevaplanamayan soruda iade   -> saidNoSource dalı
+ *   iki kredi havuzu             -> Paket Kredisi dönemle sıfırlanır, Ek Kredi süresiz (credits/config.ts, 3 Aralık 2026)
  *
  * Bir madde yazıp kodda karşılığını kurmamak, en kötü seçenek olurdu:
  * sözleşmede söz verilip üründe yapılmayan şey, hiç söz vermemekten daha
@@ -62,7 +63,7 @@ const SERVICE_DESC = [
   "Hizmetin konusu: Cortex Plus, öğrencinin yüklediği ders materyalinden ya da seçtiği konudan yapay zekâ ile çalışma içeriği üreten bir internet hizmetidir. Üretilen içerikler anlatım, konu haritası, test, sesli anlatım (podcast) ve sözlü pratiktir.",
   // Faz 5 §4 (19 Kasım 2026): kota cümlesi tek merkezden (`plan-copy.ts`); eski haftalık sınır cümlesi kalktı.
   PLAN_MARKETING_COPY.legalUsage,
-  "Abonelikler belirli bir dönem için satılır ve o dönemde tanımlı kullanım hakkını açar. Kredi paketleri tek seferlik alımdır ve bakiyeye eklenir.",
+  "Paketler (Sınav Haftası, Plus, Sigma) belirli bir dönem için satılır ve o dönemde kullanılacak Paket Kredisini hesaba tanımlar; dönem sonunda kullanılmayan Paket Kredisi sıfırlanır. Ek Kredi paketleri tek seferlik alımdır; süresizdir ve Ek Kredi bakiyesine eklenir.",
 ];
 
 /*
@@ -90,7 +91,7 @@ export const PRE_INFO_SECTIONS = [
   {
     heading: "Fiyat ve ödeme",
     body: [
-      "Satın alınacak paketin adı, kullanım hakkı ve KDV dahil fiyatı ödeme adımından önce fiyatlandırma sayfasında gösterilir. Gösterilen fiyat, o an ödenecek toplam tutardır; ayrıca kargo, teslimat ya da işlem bedeli alınmaz.",
+      "Satın alınacak paketin adı, tanımladığı kredi miktarı, süresi ve KDV dahil fiyatı ödeme adımından önce fiyatlandırma sayfasında gösterilir. Gösterilen fiyat, o an ödenecek toplam tutardır; ayrıca kargo, teslimat ya da işlem bedeli alınmaz.",
       "Ödeme, PayTR Ödeme ve Elektronik Para Kuruluşu A.Ş. altyapısı üzerinden kredi/banka kartı ile tek çekimde alınır. Kart bilgileri satıcıya iletilmez ve satıcı tarafından saklanmaz.",
       "Abonelikler otomatik olarak yenilenmez. Dönem sona erdiğinde hesaptan kendiliğinden tahsilat yapılmaz; devam etmek isteyen kullanıcı yeni bir satın alma yapar.",
     ],
@@ -98,8 +99,8 @@ export const PRE_INFO_SECTIONS = [
   {
     heading: "İfa ve teslimat",
     body: [
-      "Hizmet dijitaldir ve fiziki teslimat içermez. Ödeme onaylandığı anda kullanım hakkı hesaba tanımlanır ve hizmet derhal kullanıma açılır.",
-      "Ödeme onayı, ödeme kuruluşundan gelen bildirimle aynı anda işlenir. Bu bildirimin ulaşmaması hâlinde kullanım hakkı tanımlanmaz ve tahsil edilen tutar iade edilir.",
+      "Hizmet dijitaldir ve fiziki teslimat içermez. Ödeme onaylandığı anda satın alınan kredi (paketlerde Paket Kredisi, Ek Kredi paketlerinde Ek Kredi) hesaba tanımlanır ve hizmet derhal kullanıma açılır.",
+      "Ödeme onayı, ödeme kuruluşundan gelen bildirimle aynı anda işlenir. Bu bildirimin ulaşmaması hâlinde kredi tanımlanmaz ve tahsil edilen tutar iade edilir.",
       "Hizmetten yararlanmak için internet bağlantısı ve güncel bir internet tarayıcısı gereklidir.",
     ],
   },
@@ -107,7 +108,7 @@ export const PRE_INFO_SECTIONS = [
     heading: "Cayma hakkı",
     body: [
       CAYMA_RULE,
-      "Cortex Plus hizmeti bu kapsamdadır: satın alma tamamlandığı anda kullanım hakkı hesaba geçer ve hizmet açılır. Bu nedenle satın alma sonrasında cayma hakkı doğmaz.",
+      "Cortex Plus hizmeti bu kapsamdadır: satın alma tamamlandığı anda kredi hesaba geçer ve hizmet açılır; Ek Kredi paketi de anında teslim edilen dijital içeriktir. Bu nedenle satın alma sonrasında cayma hakkı doğmaz.",
       "Alıcı, ödeme adımında bu formu ve Mesafeli Satış Sözleşmesi'ni okuduğunu bir kutuyla; hizmetin hemen başlamasını istediğini ve bu nedenle cayma hakkının bulunmadığını bildiğini ayrı bir kutuyla onaylar. İkinci kutu işaretlenmeden ödeme başlamaz.",
     ],
   },
@@ -126,7 +127,7 @@ export const DISTANCE_SALES_SECTIONS = [
     body: [
       ...SELLER_BLOCK(),
       "Alıcı: Hizmeti satın alan ve kayıt sırasında bildirdiği bilgilerle tanımlanan gerçek kişi.",
-      "Alıcı, hizmeti bir başka kullanıcının (örneğin velisi olduğu öğrencinin) hesabı için de satın alabilir. Bu durumda ödemeyi yapan alıcı, kullanım hakkının tanımlandığı hesap ise ödeme bağlantısında belirtilen öğrenci hesabıdır; sözleşmenin tarafı ödemeyi yapan alıcıdır.",
+      "Alıcı, hizmeti bir başka kullanıcının (örneğin velisi olduğu öğrencinin) hesabı için de satın alabilir. Bu durumda ödemeyi yapan alıcı, kredinin tanımlandığı hesap ise ödeme bağlantısında belirtilen öğrenci hesabıdır; sözleşmenin tarafı ödemeyi yapan alıcıdır.",
       "Alıcı, ödeme adımındaki onay kutusunu işaretleyerek bu sözleşmeyi ve Ön Bilgilendirme Formu'nu okuduğunu ve kabul ettiğini beyan eder.",
     ],
   },
@@ -140,15 +141,16 @@ export const DISTANCE_SALES_SECTIONS = [
   {
     heading: "Sözleşme konusu hizmetin temel nitelikleri ve fiyatı",
     body: [
-      "Satın alınan paketin adı, açtığı kullanım hakkı, süresi ve KDV dahil fiyatı ödeme adımından önce ekranda gösterilir ve ödeme onayıyla birlikte bu sözleşmenin ayrılmaz parçası hâline gelir.",
+      "Satın alınan paketin adı, tanımladığı kredi miktarı, süresi ve KDV dahil fiyatı ödeme adımından önce ekranda gösterilir ve ödeme onayıyla birlikte bu sözleşmenin ayrılmaz parçası hâline gelir.",
       "Fiyatlar Türk Lirası cinsindendir ve ilan edildiği an için geçerlidir. Satıcı, ileriye dönük fiyat değişikliği yapabilir; değişiklik önceden yapılmış satın almaları etkilemez.",
     ],
   },
   {
     heading: "İfa şekli ve süresi",
     body: [
-      "Hizmet dijitaldir; fiziki teslimat yapılmaz. Ödeme onaylandığı anda kullanım hakkı alıcının hesabına (bir öğrenci için ödendiyse o öğrencinin hesabına) tanımlanır ve hizmet derhal kullanıma açılır.",
+      "Hizmet dijitaldir; fiziki teslimat yapılmaz. Ödeme onaylandığı anda satın alınan kredi alıcının hesabına (bir öğrenci için ödendiyse o öğrencinin hesabına) tanımlanır ve hizmet derhal kullanıma açılır.",
       "Abonelik süresi, ödemenin onaylandığı tarihte başlar ve satın alınan paketin süresi kadar devam eder. Süre sonunda kendiliğinden yenilenmez.",
+      "Harcamada önce Paket Kredisi, o bitince Ek Kredi kullanılır. Dönem sonunda kullanılmayan Paket Kredisi sıfırlanır; Ek Kredi süresizdir ve dönemin bitmesiyle silinmez.",
       "Mücbir sebep, altyapı sağlayıcısı kaynaklı kesinti ya da alıcının internet erişiminden kaynaklanan aksaklıklar nedeniyle hizmete erişilememesi hâlinde satıcı, makul sürede gidermek için gereken özeni gösterir.",
     ],
   },
@@ -173,7 +175,7 @@ export const DISTANCE_SALES_SECTIONS = [
     body: [
       "Satıcı, hizmeti sözleşmede tanımlandığı şekilde sunmakla yükümlüdür.",
       "Yapay zekâ ile üretilen içerikler hata içerebilir. Sistem, üretilen cevabı göndermeden önce ikinci bir denetimden geçirir ve emin olamadığı soruda cevap vermek yerine durumu bildirir; bu durumda o işlem için kredi düşülmez. Buna rağmen içeriklerin doğruluğu mutlak olarak taahhüt edilmez ve kritik kararlarda doğrulama sorumluluğu alıcıdadır.",
-      "Teknik bir arıza nedeniyle tamamlanamayan işlemlerde harcanan kredi, talep gerekmeksizin iade edilir.",
+      "Teknik bir arıza nedeniyle tamamlanamayan işlemlerde harcanan kredi, talep gerekmeksizin harcandığı havuza (Paket Kredisi ya da Ek Kredi) iade edilir. Daha önce açılmış bir içeriği yeniden açmak kredi düşürmez.",
     ],
   },
   {
@@ -203,7 +205,7 @@ export const CANCELLATION_SECTIONS = [
   {
     heading: "Cayma hakkı",
     body: [
-      "Cortex Plus, elektronik ortamda anında ifa edilen bir dijital hizmettir: satın alma tamamlandığı anda kullanım hakkı hesaba geçer ve hizmet açılır.",
+      "Cortex Plus, elektronik ortamda anında ifa edilen bir dijital hizmettir: satın alma tamamlandığı anda kredi hesaba geçer ve hizmet açılır. Ek Kredi paketi de anında teslim edilen dijital içeriktir.",
       "Mesafeli Sözleşmeler Yönetmeliği'nin 15. maddesinin birinci fıkrasının (ğ) ve (h) bentleri uyarınca bu tür hizmetlerde cayma hakkı kullanılamaz. Satın alma sırasında bu bilgilendirme yapılır; hizmetin hemen başlamasını istediğiniz ayrı bir kutuyla onaylanmadan ödeme başlamaz.",
     ],
   },
@@ -211,13 +213,14 @@ export const CANCELLATION_SECTIONS = [
     heading: "Aboneliğin sona ermesi",
     body: [
       "Abonelikler otomatik yenilenmez. Satın aldığınız dönem sona erdiğinde hesabınızdan kendiliğinden tahsilat yapılmaz.",
-      "Dönem boyunca hizmet açık kalır; süre bitince hesap ücretsiz katmana döner ve çalışmalarınız durur.",
+      "Dönem boyunca Paket Krediniz kullanılabilir; süre bitince kullanılmayan Paket Kredisi sıfırlanır. Ek Krediniz ve çalışmalarınız yerinde kalır; açılmış içerikleri yeniden açmak kredi düşürmez.",
     ],
   },
   {
     heading: "Kredi iadesi",
     body: [
-      "Teknik bir arıza nedeniyle tamamlanamayan işlemlerde harcanan kredi, talep gerekmeksizin otomatik olarak geri verilir.",
+      "Teknik bir arıza nedeniyle tamamlanamayan işlemlerde harcanan kredi, talep gerekmeksizin harcandığı havuza (Paket Kredisi ya da Ek Kredi) otomatik olarak geri verilir.",
+      "Daha önce açılmış bir içeriği yeniden açmak kredi düşürmez.",
       "Yapay zekâ öğretmeni, yüklediğiniz kaynakta karşılığı olmayan bir soruya cevap vermek yerine durumu bildirir. Bu durumda o soru için kredi düşülmez.",
       "Bunlar kredi iadesidir; ödenen tutarın geri ödenmesi anlamına gelmez.",
     ],
@@ -233,7 +236,7 @@ export const CANCELLATION_SECTIONS = [
     heading: "İade talebi nasıl işler",
     body: [
       "Destek sayfasında \"Ödeme ve iade\" konusunu seçip yazın; hangi ödeme olduğunu ve nedenini kısaca belirtin.",
-      "Talep onaylanırsa iade ödeme kuruluşu üzerinden ödemenin yapıldığı karta gönderilir. Tam iadede üyelik sona erer ya da süresi iade edilen kadar kısalır; üyelik bitince hesap ücretsiz katmana döner, çalışmalarınız silinmez. Kısmi iadede üyelik devam eder.",
+      "Talep onaylanırsa iade ödeme kuruluşu üzerinden ödemenin yapıldığı karta gönderilir. Tam iadede paket sona erer ya da süresi iade edilen kadar kısalır; paket bitince Paket Kredisi sıfırlanır, çalışmalarınız silinmez. Kısmi iadede paket devam eder.",
       "İade yapıldığında uygulama içinde bildirim ve hesabınızın e-posta adresine bilgi gönderilir.",
     ],
   },
@@ -244,11 +247,11 @@ export const DELIVERY_SECTIONS = [
     heading: "Hizmet nasıl sunulur",
     body: [
       "Cortex Plus dijital bir hizmettir. Fiziki ürün gönderimi, kargo ve teslimat süreci yoktur.",
-      "Ödeme onaylandığı anda satın aldığınız kullanım hakkı hesabınıza tanımlanır ve hizmet derhal açılır. Ayrıca bir bekleme süresi yoktur.",
+      "Ödeme onaylandığı anda satın aldığınız kredi (Paket Kredisi ya da Ek Kredi) hesabınıza tanımlanır ve hizmet derhal açılır. Ayrıca bir bekleme süresi yoktur.",
     ],
   },
   {
-    heading: "Kullanım hakkı ne zaman görünür",
+    heading: "Kredi ne zaman görünür",
     body: [
       "Ödeme kuruluşundan gelen onay bildirimi işlendiğinde kredi bakiyeniz güncellenir ve hesabınıza bildirim düşer.",
       "Ödeme tamamlandığı hâlde bakiyeniz birkaç dakika içinde güncellenmezse Destek sayfasından bize yazın; işlemi kaydından takip edip tamamlarız.",

@@ -149,7 +149,7 @@ export async function sendWelcomeOnce(service: SupabaseClient, userId: string, o
       return "skipped";
     }
     const context = await loadPersonalContext(service, userId, origin);
-    // Faz 6: "Hoş geldin {ad}! İlk sınav yolunu 2 dakikada kuralım" (yeni şablon, ilk ders süresiz ücretsiz).
+    // Faz 6: "Hoş geldin {ad}! İlk sınav yolunu 2 dakikada kuralım" (yeni şablon; Merkezi Kredi: hoş geldin hediyesi).
     const mail = renderWelcomeOnboarding({
       firstName: persona.firstName,
       origin,

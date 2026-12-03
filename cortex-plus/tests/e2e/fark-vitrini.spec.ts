@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { REWARD_CREDITS } from "../../src/lib/credits/config";
 
 /*
   Fark vitrini (20 Kasım 2026, Faz 7): ana sayfadaki "Aynı not, iki ayrı sonuç" bölümünde üç kart, /ornek'in sonunda
@@ -145,12 +146,14 @@ for (const width of WIDTHS) {
         if (name === "pen") await expect(card.getByTestId("red-pen-lost")).toBeVisible();
         if (name === "share") {
           await expect(card.locator('[data-testid="share-qr"] svg')).toBeVisible();
-          await expect(card.getByText("+50 Bonus Kredi")).toBeVisible();
+          await expect(card.getByText(`+${REWARD_CREDITS.classClone} Bonus Kredi`)).toBeVisible();
         }
       }
       // Paylaşımın adımları açılır.
       await cards.share.card.getByText("Paylaşınca ne olur?").click();
-      await expect(cards.share.card.getByText(/konu testini bitirince sen \+50 kredi kazanırsın/)).toBeVisible();
+      await expect(
+        cards.share.card.getByText(`konu testini bitirince sen +${REWARD_CREDITS.classClone} kredi kazanırsın`, { exact: false }),
+      ).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
 
       // Kırmızı kalem: öğrencinin kâğıdına geç, geri dön.
@@ -210,7 +213,7 @@ for (const width of WIDTHS) {
       await page.goto("/ozellikler", { waitUntil: "domcontentloaded" });
       const table = page.getByTestId("advantage-comparison");
       for (const feature of [
-        "Sınıf Klonlama +50 Kredi",
+        `Sınıf Klonlama +${REWARD_CREDITS.classClone} Kredi`,
         "QR Kodlu Sınav Sabahı PDF'i",
         "Kesintisiz Sınav Radyosu",
         "Kırmızı Kalemli Hoca Puanlaması",

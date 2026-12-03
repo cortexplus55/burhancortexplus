@@ -1,11 +1,11 @@
 import "server-only";
 import type { Icon3DName } from "@/components/ui/icon-3d";
-import { FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
+import { LIVE_VOICE_CLAUSE, LIVE_VOICE_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, LIVE_VOICE_BILLING, creditLabel } from "@/lib/credits/config";
 import { CURRICULUM, getProgram } from "@/lib/curriculum/registry";
 import { REVIEW_LADDER_DAYS } from "@/lib/learning/review-items";
 import { guidePath, SUBJECT_HUB_LINKS, type GuideSlug, type SubjectHubId } from "@/lib/marketing/content-hub-links";
 import type { FaqItem } from "@/lib/marketing/landing-content";
-import { REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
 
 /*
   Ders açılış sayfaları (27 Kasım 2026, SEO ve GEO; ürün sahibinin isteği): `/ders/matematik`, `/ders/kimya`, `/ders/fizik`,
@@ -18,13 +18,15 @@ import { REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
     ünite sayıları programlardan. KPSS'nin ders ders dağılımı ÖSYM tarafından yayımlanmaz; sayı yazılmaz. YDT ürünümüzde
     yok; yazılmaz.
   - Her ders için beş "cevap önce" soru (en çok üç cümle). Ürün sözleri koddan: canlı ses erişimi
-    (`REFUSAL_MESSAGE.plus_required`), ücretsiz fotoğraf hakkı (`FREE_PHOTO_PER_MONTH`), tekrar günleri
+    (`LIVE_VOICE_SENTENCE`, Merkezi Kredi 3 Aralık 2026: kredisi yeten herkese açık), soru çözümünün kredisi
+    (`CREDIT_COSTS.question_solve`), tekrar günleri
     (`REVIEW_LADDER_DAYS`). Sabit fiyat, rakip adı, uydurma istatistik yok.
 */
 
-/** "Sınav Haftası, Plus ve Sigma": canlı ses ucunun ret metniyle aynı (bekçi tutar). */
-export const LIVE_VOICE_PLANS = "Sınav Haftası, Plus ve Sigma";
-export const LIVE_VOICE_ACCESS = REFUSAL_MESSAGE.plus_required;
+/** "Canlı Sesli Öğretmen kredisi yeten herkese açık, dakikası 15 Kredi." (paket bazlı kilit yok). */
+export const LIVE_VOICE_ACCESS = LIVE_VOICE_SENTENCE;
+/** Soru çözümünün kredisi tek cümle. */
+const SOLVE_CREDIT = `Soru başına ${creditLabel(CREDIT_COSTS.question_solve)}.`;
 
 const REVIEW_DAYS = (() => {
   const days = REVIEW_LADDER_DAYS.map(String);
@@ -104,13 +106,13 @@ function featureList(lower: string): SubjectHub["features"] {
     {
       icon: "denklem",
       title: "Adım adım soru çözümü",
-      body: `Takıldığın ${lower} sorusunun fotoğrafını çekersin ya da yazarsın; adım adım çözüm gelir, şıklı soruda her şıkkın açıklaması da. Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan soru çözümü var.`,
+      body: `Takıldığın ${lower} sorusunun fotoğrafını çekersin ya da yazarsın; adım adım çözüm gelir, şıklı soruda her şıkkın açıklaması da. ${SOLVE_CREDIT}`,
     },
     {
       icon: "bos-sohbet",
       title: "Yazılı ve canlı sesli öğretmen",
       body: `Yazılı öğretmen takıldığın yeri adım adım anlatır ve cevabı notuna dayandırır. ${LIVE_VOICE_ACCESS}`,
-      chip: "Canlı ses Plus'ta",
+      chip: `Canlı ses ${creditLabel(LIVE_VOICE_BILLING.minuteCredits)} / dk`,
     },
     {
       icon: "kartlar",
@@ -127,7 +129,7 @@ function capitalize(text: string): string {
 function definition(name: string, focus: string): readonly [string, string] {
   return [
     `${name} için Cortex Plus, kendi ders notundan ya da MEB ve ÖSYM kazanımlarından ${focus} ve sınav tarihine göre kişisel bir çalışma programı hazırlayan yapay zekâ öğretmenidir.`,
-    `Takıldığın soruyu yazılı öğretmene sorar ya da fotoğrafını çekip adım adım çözüm alırsın; canlı sesli öğretmen ${LIVE_VOICE_PLANS}'da açık.`,
+    `Takıldığın soruyu yazılı öğretmene sorar ya da fotoğrafını çekip adım adım çözüm alırsın; canlı sesli öğretmen ${LIVE_VOICE_CLAUSE}.`,
   ];
 }
 
@@ -139,7 +141,7 @@ function sharedFaq(hub: { name: string; lower: string; locative: string; notesFr
   return {
     solve: {
       q: `${hub.locative} takıldığım soruyu nasıl çözdürürüm?`,
-      a: `Sorunun fotoğrafını çekersin ya da yazarsın; adım adım çözüm gelir ve şıklı soruda her şıkkın neden doğru ya da yanlış olduğu açıklanır. Kendi çözümünü fotoğrafla gönderirsen ilk hatalı satırın gösterilir. Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan soru çözümü var.`,
+      a: `Sorunun fotoğrafını çekersin ya da yazarsın; adım adım çözüm gelir ve şıklı soruda her şıkkın neden doğru ya da yanlış olduğu açıklanır. Kendi çözümünü fotoğrafla gönderirsen ilk hatalı satırın gösterilir. ${SOLVE_CREDIT}`,
     },
     notes: {
       q: `Kendi ${hub.lower} notumdan çalışma programı çıkarabilir miyim?`,
@@ -308,7 +310,7 @@ function buildHubs(): Record<SubjectHubId, SubjectHub> {
       matematikShared.solve,
       {
         q: "Matematik formüllerini nasıl akılda tutarım?",
-        a: `Formülü ezberlemek yerine bir soruda kullanarak hatırla: derslerde formüller ayrı bir formül kartında gösterilir ve her ekran bir soruyla biter. Kartlarla tekrar ve günü gelen tekrar aynı bilgiyi ${REVIEW_DAYS} gün aralıklarla yeniden sorar. Sınavdan önceki sabah Plus'taki sınav sabahı kâğıdı formül özetini tek sayfada toplar.`,
+        a: `Formülü ezberlemek yerine bir soruda kullanarak hatırla: derslerde formüller ayrı bir formül kartında gösterilir ve her ekran bir soruyla biter. Kartlarla tekrar ve günü gelen tekrar aynı bilgiyi ${REVIEW_DAYS} gün aralıklarla yeniden sorar. Sınavdan önceki sabah sınav sabahı kâğıdı formül özetini tek sayfada toplar.`,
       },
       matematikShared.notes,
       matematikShared.mistakes,

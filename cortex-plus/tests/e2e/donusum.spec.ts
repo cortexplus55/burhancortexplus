@@ -162,7 +162,7 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
       await app.getByRole("button", { name: /^Yanlış/ }).click();
       await app.getByRole("button", { name: "Sonucu gör" }).click();
       await expect(tour.getByText("3 sorudan 3 doğru")).toBeVisible();
-      await tour.getByRole("button", { name: /Plus önizlemelerini gör/ }).click();
+      await tour.getByRole("button", { name: /Diğer özellikleri gör/ }).click();
 
       // 7. Plus: üç canlı önizleme, telefonda seçiciyle tek tek. Podcast gerçek sesle, video ürünün tahtasıyla.
       const previews = tour.getByRole("tab");

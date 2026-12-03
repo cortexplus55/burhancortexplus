@@ -142,17 +142,17 @@
   font-size: 0.8125rem;
 }
 
-/* Plus: altın yalnız burada (marka kuralı). #fdc94a, koyu altın zeminde 9:1. */
-.fv-plus {
+/* İşin kredisi rozeti (Merkezi Kredi, 3 Aralık 2026): kilit değil tarife; altın değil, sade çerçeve. */
+.fv-credit {
   display: inline-flex;
   align-items: center;
   min-height: 1.75rem;
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
-  background: rgba(253, 179, 0, 0.16);
-  color: #fdc94a;
+  border: 1px solid var(--fv-line, rgba(255, 255, 255, 0.18));
+  color: var(--fv-text);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.2;
 }
 

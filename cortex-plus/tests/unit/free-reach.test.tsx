@@ -57,41 +57,47 @@ describe("ücretsiz hakkı aşan işler", () => {
     expect(["lesson", "quiz", "flashcards", "true_false"].some(toolBeyondFreeDaily)).toBe(false);
   });
 
-  it("kapı cümlesi: ücretsizde podcast 'doldu' demez; ders sayacındaki iş de Plus'a yönlenir (tek ders)", () => {
-    expect(creditGateCopy("podcast", false)).toEqual({
-      // 11 Kasım 2026: ücretsizde açık olan, ilk dersin süre sınırı olmayan döngüsü.
-      message: expect.stringContaining("Podcast Plus'ta. Ücretsiz hesapta ilk hazırlığında ilk dersin (konu anlatımı, kartlar, doğru/yanlış ve konu testi) süre sınırı olmadan açık"),
-      beyondFreeDaily: true,
-    });
+  /*
+    Merkezi Kredi (3 Aralık 2026, metin temizliği): kapı cümlesi kilit ("… Plus'ta") değil kredi anlatır: iş kredi
+    ister, hoş geldin hediyesiyle her özellik açık, yol paket ya da süresiz Ek Kredi. Hangi işin kapıya düştüğü kilit
+    mantığının işi (ayrı iş); burada yalnız cümle tutulur.
+  */
+  it("kapı cümlesi: 'doldu' demez, 'Plus'ta' demez; iş kredi ister, yol paket ya da Ek Kredi", () => {
+    const podcast = creditGateCopy("podcast", false);
+    expect(podcast.beyondFreeDaily).toBe(true);
+    expect(podcast.message).toBe(
+      "Podcast için kredin yetmiyor. 25 Kredi Hediye ile her özellik açık; paket ya da süresiz Ek Kredi alarak devam edebilirsin.",
+    );
     expect(creditGateCopy("written_exam", false).beyondFreeDaily).toBe(true);
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): haftalık ders hakkı yok. İlk dersin dışındaki ders "doldu"
-    // demez, geri sayım göstermez; Plus cümlesi ve ücretsizde açık olanlar.
     const lesson = creditGateCopy("lesson", false);
     expect(lesson.beyondFreeDaily).toBe(true);
     expect(lesson.meter).toBeUndefined();
-    expect(lesson.message).toContain("Bu çalışma Plus'ta. Ücretsiz hesapta ilk hazırlığında ilk dersin");
-    expect(lesson.message).not.toMatch(/hafta|Pazartesi|hakkın bitti/);
+    expect(lesson.message).toContain("Bu çalışma için kredin yetmiyor.");
+    expect(lesson.message).not.toMatch(/hafta|Pazartesi|hakkın bitti|Plus'ta/);
     expect(creditGateCopy("quiz", false)).toEqual(lesson);
-    expect(creditGateCopy("podcast", true)).toEqual({ message: "Bu dönemki kullanım hakkın doldu.", beyondFreeDaily: false });
+    expect(creditGateCopy("podcast", true)).toEqual({
+      message: "Bu dönemki Paket Kredin bitti; süresiz Ek Kredi alarak devam edebilirsin.",
+      beyondFreeDaily: false,
+    });
   });
 
-  it("ders sayacına düşen işin kapısı: Plus cümlesi, geri sayım yok (Stüdyo'da test, kart, doğru/yanlış)", () => {
+  it("ders sayacına düşen işin kapısı: kredi cümlesi, geri sayım yok (Stüdyo'da test, kart, doğru/yanlış)", () => {
     render(<CreditGate open onOpenChange={() => undefined} message="Kullanım hakkın doldu." action="QUIZ_GENERATE" />);
-    expect(screen.getByText(/Bu çalışma Plus'ta[.] Ücretsiz hesapta ilk hazırlığında ilk dersin/)).toBeTruthy();
+    expect(screen.getByText(/Bu çalışma için kredin yetmiyor[.]/)).toBeTruthy();
     expect(screen.queryByText(/hakkın doldu/)).toBeNull();
     expect(screen.queryByText(/yenilenir|yenilenene kadar/)).toBeNull();
     cleanup();
     render(<CreditGate open onOpenChange={() => undefined} message="x" meter="lesson" actionLabel="Stüdyoda test, kart ve doğru/yanlış üretimi" />);
-    expect(screen.getByText(/Stüdyoda test, kart ve doğru.yanlış üretimi Plus'ta[.]/)).toBeTruthy();
+    expect(screen.getByText(/Stüdyoda test, kart ve doğru.yanlış üretimi için kredin yetmiyor[.]/)).toBeTruthy();
     expect(screen.queryByText(/yenilenir|yenilenene kadar/)).toBeNull();
     cleanup();
   });
 
-  it("kapı, iş Plus'taysa cümleyi kendisi değiştirir; sayaçlı işte verilen cümle kalır", () => {
+  it("kapı, kapıya düşen işte cümleyi kendisi yazar; sayaçlı işte verilen cümle kalır", () => {
     render(
       <CreditGate open onOpenChange={() => undefined} message="Podcast için kullanım hakkın doldu." action="PODCAST_GENERATE" actionLabel="Podcast" />,
     );
-    expect(screen.getByText(/Podcast Plus'ta\. Ücretsiz hesapta/)).toBeTruthy();
+    expect(screen.getByText(/Podcast için kredin yetmiyor\./)).toBeTruthy();
     expect(screen.queryByText(/hakkın doldu/)).toBeNull();
     cleanup();
     render(

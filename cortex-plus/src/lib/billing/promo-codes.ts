@@ -1,4 +1,4 @@
-import { allowanceInWork } from "@/lib/credits/price-table";
+import { creditLabel } from "@/lib/credits/config";
 
 /**
  * Kampanya ve beta kodları (19 Ekim 2026, satışa hazırlık Faz 5).
@@ -106,13 +106,7 @@ export function redeemSuccessMessage(result: RedeemSuccess): string {
       `${result.plusDays} gün Plus açıldı${until ? ` · ${until} tarihine kadar` : ""}. Bitince ücretsiz hesapla devam edersin; ücret alınmaz.`,
     );
   }
-  if (result.credits > 0) {
-    const work = allowanceInWork(result.credits);
-    parts.push(
-      work.lessons > 0
-        ? `Hediye eklendi: yaklaşık ${work.lessons} ders ya da ${work.messages} mesaj.`
-        : "Hediye kullanım hakkı hesabına eklendi.",
-    );
-  }
+  // Merkezi Kredi (3 Aralık 2026): hediye kredisiyle yazılır (adet vaadi yok); Ek Kredi havuzuna, süresiz.
+  if (result.credits > 0) parts.push(`Hediye eklendi: ${creditLabel(result.credits)} (süresiz Ek Kredi).`);
   return parts.join(" ") || "Kod kullanıldı.";
 }

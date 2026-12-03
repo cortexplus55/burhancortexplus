@@ -45,7 +45,14 @@ import { RENEWAL_FAQ } from "@/lib/marketing/landing-content";
 import { PRODUCT_AUDIENCE, PRODUCT_DEFINITION, PRODUCT_SUMMARY } from "@/lib/marketing/product-definition";
 import { AI_SEARCH_CRAWLERS, isCrawlBlocked, ROBOTS_DISALLOW } from "@/lib/seo/crawl-rules";
 import { buildLlmsTxt } from "@/lib/seo/llms-txt";
-import { REALTIME_FREE_TRIAL_ENABLED, REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
+import {
+  LIVE_VOICE_CLAUSE,
+  NO_FEATURE_LOCK_SENTENCE,
+  TOPUP_OFFER_LINE,
+  WELCOME_GIFT_SENTENCE,
+  WELCOME_PLAN_LABEL,
+} from "@/lib/billing/free-tier-copy";
+import { LIVE_VOICE_BILLING, creditLabel } from "@/lib/credits/config";
 import { PUBLIC_PAGES } from "@/lib/seo/public-pages";
 import {
   faqPageJsonLd,
@@ -167,8 +174,10 @@ describe("cevap önce SSS", () => {
       "Cortex Plus nedir ve kendi ders notlarımdan nasıl çalışma yolu çıkarır?",
       "Hangi sınavlar ve seviyeler için uygundur?",
       "Canlı sesli öğretmen ve çift kontrollü soru üretimi nasıl çalışır?",
-      "Kredi kartı olmadan nasıl denenir ve veli ödeme linki nasıl kullanılır?",
+      // Merkezi Kredi (3 Aralık 2026): "Kredi kartı olmadan" vaadi kalktı; deneme hoş geldin hediyesiyle.
+      "Nasıl denenir ve veli ödeme linki nasıl kullanılır?",
     ]);
+    expect(ANSWER_FAQ[3]!.a).toContain(WELCOME_GIFT_SENTENCE.replace(/\.$/, ""));
     for (const item of ANSWER_FAQ) {
       const parts = sentences(item.a);
       expect(parts.length, item.q).toBeGreaterThanOrEqual(1);
@@ -187,15 +196,15 @@ describe("cevap önce SSS", () => {
     expect(answer).toContain("5 şıklı");
   });
 
-  it("canlı sesli öğretmen: SSS ve /llms.txt kodun erişim kuralıyla aynı (Sınav Haftası, Plus, Sigma; ücretsizde yok)", () => {
-    // 27 Kasım 2026 (Burhan): yeni öğretmen ekranı herkese açıldı, canlı ses ücretli planlarda; ücretsiz deneme kapalı.
-    expect(REALTIME_FREE_TRIAL_ENABLED).toBe(false);
+  it("canlı sesli öğretmen: paket kilidi yok, dakika başına kredi (SSS ve /llms.txt aynı kuraldan)", () => {
+    // Merkezi Kredi (3 Aralık 2026): Canlı Sesli Öğretmen kredisi yeten herkese açık; dakikası config.ts'ten.
     const item = ANSWER_FAQ[2]!;
-    expect(item.a.startsWith("Canlı sesli öğretmen Sınav Haftası, Plus ve Sigma'da açık")).toBe(true);
-    expect(item.a).not.toMatch(/ücretsiz/i);
-    expect(REFUSAL_MESSAGE.plus_required).toContain("Sınav Haftası, Plus ve Sigma");
+    expect(item.a).toContain(LIVE_VOICE_CLAUSE);
+    expect(LIVE_VOICE_CLAUSE).toContain(creditLabel(LIVE_VOICE_BILLING.minuteCredits));
+    expect(item.a).not.toMatch(/Sınav Haftası, Plus ve Sigma'da|Plus'ta/);
     const llms = buildLlmsTxt([]);
-    expect(llms).toContain("Sınav Haftası, Plus ve Sigma'da öğretmenle canlı sesli ders yaparsın");
+    expect(llms).toContain(NO_FEATURE_LOCK_SENTENCE);
+    expect(llms).not.toContain("Sınav Haftası, Plus ve Sigma'da öğretmenle canlı sesli ders yaparsın");
   });
 
   it("fiyat sayfası: dört soru ve ana sayfanın yenileme sorusu (aynı metin)", () => {
@@ -236,7 +245,7 @@ describe("yapılandırılmış veri: tek @graph", () => {
       description: PRODUCT_SUMMARY,
     });
     expect(app.offers.map((offer) => [offer.name, offer.price, offer.priceCurrency])).toEqual([
-      ["Ücretsiz", "0", "TRY"],
+      ["Ücretsiz Başlangıç", "0", "TRY"],
       ["Sınav Haftası", "349.00", "TRY"],
       ["Plus", "599.00", "TRY"],
       ["Sigma", "1999.00", "TRY"],
@@ -249,7 +258,9 @@ describe("yapılandırılmış veri: tek @graph", () => {
     for (const key of ["aggregateRating", "review"]) expect(app).not.toHaveProperty(key);
     // Fiyat okunamazsa uydurulmaz: yalnız ücretsiz hesap.
     const empty = softwareApplicationJsonLd(storeOffersFromPlans(null)) as unknown as { offers: Array<{ name: string }> };
-    expect(empty.offers.map((offer) => offer.name)).toEqual(["Ücretsiz"]);
+    expect(empty.offers.map((offer) => offer.name)).toEqual(["Ücretsiz Başlangıç"]);
+    // Paket teklifleri Paket Kredisini config.ts'ten yazar; kilit yok.
+    expect(app.offers[2]!.description).toBe("Paket Kredisi: 600 Kredi; paket bazlı özellik kilidi yok.");
     // Kaynakta sabit fiyat yok.
     expect(read("src/lib/seo/structured-data.ts")).not.toMatch(/\b(349|599|1999)\b/);
   });
@@ -317,10 +328,13 @@ describe("/llms.txt", () => {
     expect(text).toContain(`> ${PRODUCT_DEFINITION} ${PRODUCT_AUDIENCE}`);
     const features = text.split("## Temel özellikler")[1]!.split("## Paketler")[0]!.match(/^- /gm);
     expect(features).toHaveLength(6);
-    expect(text).toContain("- Sınav Haftası: ₺349 / 7 gün");
-    expect(text).toContain("- Plus: ₺599 / ay");
-    expect(text).toContain("- Sigma: ₺1.999 / ay");
-    expect(text).toContain("- Ücretsiz: kart istenmez;");
+    // Merkezi Kredi (3 Aralık 2026): paket etiketi canlı fiyat ve Paket Kredisiyle; hoş geldin hediyesi; Ek Kredi.
+    expect(text).toContain("- Sınav Haftası (₺349 / 7 gün · 350 Kredi)");
+    expect(text).toContain("- Plus (₺599 / ay · 600 Kredi)");
+    expect(text).toContain("- Sigma (₺1.999 / ay · 2.200 Kredi)");
+    expect(text).toContain(`- ${WELCOME_PLAN_LABEL}: ${WELCOME_GIFT_SENTENCE}`);
+    expect(text).toContain(`- ${TOPUP_OFFER_LINE}`);
+    expect(text).not.toMatch(/kart istenmez|Kart istemiyoruz/i);
     for (const path of REQUIRED_PAGES) {
       const url = path === "/" ? "https://cortexplus.app)" : `https://cortexplus.app${path})`;
       expect(text, path).toContain(url);

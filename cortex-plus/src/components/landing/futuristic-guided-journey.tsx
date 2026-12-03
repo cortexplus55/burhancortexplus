@@ -13,7 +13,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ArrowRight, Check, FileText, Lock, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, FileText, X } from "lucide-react";
+import { creditLabel } from "@/lib/credits/config";
 import { isFileDrag, LessonCore, type CorePhase } from "@/components/landing/lesson-core";
 import type { TourPlusPreviewProps } from "@/components/landing/tour/plus-previews";
 import type { TourScreenProps } from "@/components/landing/tour/product-screens";
@@ -664,7 +665,7 @@ export function FuturisticGuidedJourney({
         */}
         {step === "plus" ? (
           <div className="lj-plus">
-            <div className="lj-plus-tabs" role="tablist" aria-label="Plus önizlemeleri">
+            <div className="lj-plus-tabs" role="tablist" aria-label="Önizlemeler">
               {/* Seçici aşağıdaki kart listesini yönetir. Branşın podcast kesiti yoksa podcast sekmesi yok. */}
               {plusPreviews.map((item) => (
                 <button
@@ -689,10 +690,7 @@ export function FuturisticGuidedJourney({
                       {item.icon}
                     </span>
                     <strong>{item.title}</strong>
-                    <span className="lj-plus-badge">
-                      <Lock className="h-3 w-3" aria-hidden />
-                      Plus
-                    </span>
+                    <span className="lj-plus-badge">{creditLabel(item.credits)}</span>
                   </p>
                   <p className="lj-plus-body">{item.body}</p>
                   {previews.status === "ready" ? (

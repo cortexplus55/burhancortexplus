@@ -27,7 +27,8 @@ export function freeMaterialLimitLine(input?: MaterialLimitLineInput): string | 
   if (tier === "sigma") {
     return `Aylık taranmış PDF hakkı: ${cap} sayfa.${remainingBit} Metin katmanı olan PDF'ler bu kotaya girmez.`;
   }
-  return `Aylık fotoğraf ve taranmış PDF hakkı: ${cap} sayfa.${remainingBit} Metin katmanı olan PDF'ler bu kotaya girmez. Plus'ta ${PHOTO_PAGE_LIMITS.plus} sayfa.`;
+  // Merkezi Kredi (3 Aralık 2026): "Plus'ta N sayfa" satış eki kalktı (paket bazlı kilit yok).
+  return `Aylık fotoğraf ve taranmış PDF hakkı: ${cap} sayfa.${remainingBit} Metin katmanı olan PDF'ler bu kotaya girmez.`;
 }
 
 export function formatBytes(bytes: number): string {

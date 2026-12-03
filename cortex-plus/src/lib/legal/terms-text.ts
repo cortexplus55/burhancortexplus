@@ -4,8 +4,10 @@ import type { LegalSection } from "@/lib/legal/legal-types";
 import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
 
 /**
- * Kullanım Koşulları. Ürünün bugünkü davranışına göre yazıldı: ücretsiz hesapta ilk hazırlığın ilk ders döngüsü süresiz
- * açık, sohbet ve fotoğraf sayaçla (21 Kasım 2026: kota cümlesi satış sözleşmeleriyle aynı merkezden, `plan-copy.ts`;
+ * Kullanım Koşulları. Ürünün bugünkü davranışına göre yazıldı. 3 Aralık 2026 (Merkezi Kredi, Burhan'ın kararı): hizmet
+ * krediyle; iki havuz (Paket Kredisi dönemle sıfırlanır, Ek Kredi süresiz), harcama önce Paket Kredisi, doğrulanmış hesaba bir
+ * kez hoş geldin hediyesi, açılmış içerik 0 Kredi, kaydedilmeyen üretimde iade, paket bazlı kilit yok (kullanım cümlesi satış
+ * sözleşmeleriyle aynı merkezden, `plan-copy.ts`;
  * eski "haftalık ders" sınırı 11 Kasım 2026'da kalkmıştı), otomatik yenileme yok (`AUTO_RENEW_SUPPORTED = false`), en çok iki cihaz, sıralamada ad +
  * soyadın baş harfi + okul. Eski metindeki "kredi bedelleri işlem öncesinde gösterilir" cümlesi kaldırıldı:
  * öğrenci 19 Ekim 2026'dan beri kredi sayısı görmüyor, söz tutulmuyordu.
@@ -45,19 +47,20 @@ export const TERMS_SECTIONS: LegalSection[] = [
     ],
   },
   {
-    heading: "Ücretsiz ve ücretli kullanım",
+    heading: "Kredi, paketler ve kullanım",
     body: [
-      `${PLAN_MARKETING_COPY.legalUsage} Güncel sınırlar ve fiyatlar fiyatlandırma sayfasında yazar.`,
-      "Bir iş teknik bir arıza yüzünden tamamlanamazsa kullandığın hak kendiliğinden geri verilir.",
+      `${PLAN_MARKETING_COPY.legalUsage} Güncel fiyatlar ve her özelliğin kaç kredi tuttuğu fiyatlandırma sayfasında yazar.`,
+      "Bir iş teknik bir arıza yüzünden kaydedilmeden yarıda kalırsa düşülen kredi, harcandığı havuzlara (Paket Kredisi ve Ek Kredi) kendiliğinden geri verilir.",
+      "Krediler nakde çevrilmez ve başka bir hesaba aktarılmaz. Ek Kredi paketleri tek seferlik alımdır; süresizdir ve paketin dönemi bitince silinmez.",
       "Web sitesinde ödemeler PayTR altyapısıyla alınır; kart bilgilerin bize gelmez ve bizde saklanmaz. Mobil uygulamada satın alma yalnız App Store ya da Google Play üzerinden yapılır ve ödemeyi mağaza alır.",
-      "Satın aldığın plan hesabına tanımlanır; aynı hesapla girdiğin her yerde açık olur.",
+      "Satın aldığın paket ve Ek Kredi hesabına tanımlanır; aynı hesapla girdiğin her yerde kullanılır.",
     ],
   },
   {
     heading: "Cayma hakkı ve iade",
     body: [
-      "Cortex Plus anında sunulan dijital bir hizmettir: ödeme onaylandığı anda hak hesabına geçer ve hizmet kullanıma açılır. Mesafeli Sözleşmeler Yönetmeliği'nin 15. maddesinin birinci fıkrasının (ğ) ve (h) bentleri uyarınca bu tür hizmetlerde cayma hakkı kullanılamaz. Web sitesindeki ödeme adımında hizmetin hemen başlamasını istediğini ayrı bir kutuyla onaylarsın.",
-      "Web sitesinden alınan abonelikler otomatik olarak yenilenmez: dönem sona erdiğinde hesabından kendiliğinden tahsilat yapılmaz, devam etmek istersen yeni bir satın alma yaparsın. Ödediğin dönem sonuna kadar hizmet açık kalır.",
+      "Cortex Plus anında sunulan dijital bir hizmettir: ödeme onaylandığı anda kredi hesabına geçer ve hizmet kullanıma açılır; Ek Kredi paketi de aynı şekilde anında teslim edilen dijital içeriktir. Mesafeli Sözleşmeler Yönetmeliği'nin 15. maddesinin birinci fıkrasının (ğ) ve (h) bentleri uyarınca bu tür hizmetlerde cayma hakkı kullanılamaz. Web sitesindeki ödeme adımında hizmetin hemen başlamasını istediğini ayrı bir kutuyla onaylarsın.",
+      "Web sitesinden alınan abonelikler otomatik olarak yenilenmez: dönem sona erdiğinde hesabından kendiliğinden tahsilat yapılmaz, devam etmek istersen yeni bir satın alma yaparsın. Ödediğin dönem sonuna kadar Paket Kredin kullanılabilir; dönem bitince kullanılmayan Paket Kredisi sıfırlanır, Ek Kredin kalır.",
       "Web sitesinden yapılan bir ödemede hatalı ya da yetkisiz bir işlem olduğunu düşünüyorsan Destek sayfasından \"Ödeme ve iade\" konusuyla yaz; her talebi tek tek inceleriz. Haklı bulunan işlemde tutar ödemenin yapıldığı karta iade edilir.",
     ],
   },

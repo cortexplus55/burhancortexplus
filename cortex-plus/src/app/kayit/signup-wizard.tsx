@@ -50,6 +50,7 @@ import { foldTr } from "@/lib/documents/page-analysis";
 import { supabaseConfigIssue } from "@/lib/supabase/config-check";
 import { readGuestMarker } from "@/lib/documents/guest-handoff";
 import { SignupPremiumShell } from "@/components/layout/signup-premium-shell";
+import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import "@/styles/cortex-premium.css";
 import "@/styles/signup-wizard.css";
 
@@ -439,7 +440,7 @@ export function SignupWizard() {
         {step === "account" ? (
           <StepShell
             title="Hesabını oluştur"
-            subtitle="Son adım — bilgilerin güvenle saklanır."
+            subtitle={`Son adım — ${WELCOME_GIFT_SENTENCE}`}
           >
             {entryPrompt ? (
               <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100/90">

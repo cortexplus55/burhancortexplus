@@ -1,13 +1,12 @@
 import type { Icon3DName } from "@/components/ui/icon-3d";
-import { FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
-import { FREE_DOCUMENT_SENTENCE, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { DOCUMENT_CREDIT_SENTENCE, LIVE_VOICE_SENTENCE, NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { DEFAULT_RANGE_SPAN } from "@/lib/documents/page-coverage";
 import { REVIEW_LADDER_DAYS } from "@/lib/learning/review-items";
 import type { FaqItem } from "@/lib/marketing/landing-content";
 import { QUIET_END_HOUR, QUIET_START_HOUR, STUDY_SLOTS } from "@/lib/notifications/schedule";
 import { PARENT_LINK_TTL_HOURS } from "@/lib/payments/parent-link-ttl";
 import { PARENT_WHATSAPP_BUTTON } from "@/lib/payments/parent-whatsapp-copy";
-import { REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
+import { CREDIT_COSTS, LIVE_VOICE_BILLING, creditLabel } from "@/lib/credits/config";
 import { EXAM_LANDING_LINKS, type ExamLandingId } from "@/lib/marketing/exam-landing-links";
 import type { GuideSlug, SubjectHubId } from "@/lib/marketing/content-hub-links";
 
@@ -23,8 +22,8 @@ import type { GuideSlug, SubjectHubId } from "@/lib/marketing/content-hub-links"
   - Her sayfada o sınava özel dört "cevap önce" sık sorulan; ilk cümle doğrudan cevap, en çok üç cümle. Aynı metin
     sayfanın FAQPage yapılandırılmış verisine gider.
   - Misafire gösterilen her söz bugün çalışır. Sayılar ve erişim kuralları koddan: canlı sesli öğretmenin erişimi
-    (`REFUSAL_MESSAGE.plus_required`, `resolveRealtimeAccess` ile aynı kural), ücretsiz hak (`FREE_TIER_SENTENCE`),
-    Plus'a özel işler (`PLUS_ONLY_SENTENCE`), veli bağlantısının süresi (`PARENT_LINK_TTL_HOURS`), gece sessiz saati
+    (`LIVE_VOICE_SENTENCE`, Merkezi Kredi 3 Aralık 2026: kredisi yeten herkese açık), hoş geldin hediyesi (`WELCOME_GIFT_SENTENCE`),
+    kilit yok cümlesi (`NO_FEATURE_LOCK_SENTENCE`), veli bağlantısının süresi (`PARENT_LINK_TTL_HOURS`), gece sessiz saati
     (`QUIET_START_HOUR`–`QUIET_END_HOUR`), hatırlatma saatleri (`STUDY_SLOTS`), tekrar günleri (`REVIEW_LADDER_DAYS`) ve
     sayfa aralığı penceresinin eşiği (`DEFAULT_RANGE_SPAN`). Fiyat sayfada `plans` tablosundan okunur, burada yazılmaz.
   - Sahte istatistik, öğrenci yorumu, rakip adı ve "%100" yok. Konu ağaçları (KPSS, TUS, DUS, ALES) resmî ÖSYM listesi
@@ -37,7 +36,7 @@ export type ExamLandingFeature = {
   icon: Icon3DName;
   title: string;
   body: string;
-  /** Ücretsiz hesapta açık olmayan işin rozeti ("Plus" ya da kısa açıklama). */
+  /** İşin kredisi rozeti ("8 Kredi", "15 Kredi / dk"; `config.ts` tarifesi). Kilit rozeti yok. */
   chip?: string;
 };
 
@@ -77,8 +76,8 @@ function listWith(items: readonly string[], conjunction: "ve" | "ya da"): string
 
 const clock = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
 
-/** "Canlı sesli öğretmen Sınav Haftası, Plus ve Sigma'da açık." — sesli ders ucunun ret metniyle aynı. */
-export const LIVE_VOICE_ACCESS = REFUSAL_MESSAGE.plus_required;
+/** "Canlı Sesli Öğretmen kredisi yeten herkese açık, dakikası 15 Kredi." (Merkezi Kredi, 3 Aralık 2026). */
+export const LIVE_VOICE_ACCESS = LIVE_VOICE_SENTENCE;
 /** "1, 3, 7 ve 14". */
 const REVIEW_DAYS = listWith(REVIEW_LADDER_DAYS.map(String), "ve");
 /** "22:00–08:00". */
@@ -92,14 +91,14 @@ const STUDY_TIMES = listWith(
 const PARENT_BUTTON_NAME = PARENT_WHATSAPP_BUTTON.replace(/^\S+\s/, "");
 const RANGE_PAGES = DEFAULT_RANGE_SPAN;
 
-/** Ücretsiz ve Plus ayrımı; dört sayfada aynı cümleler. */
-const FREE_AND_PLUS_ANSWER = `Ücretsiz hesapta kart istenmez: ${lowerFirst(FREE_TIER_SENTENCE)} açık. ${LIVE_VOICE_ACCESS} ${PLUS_ONLY_SENTENCE}`;
+/** Ücretsiz başlangıç ve kilit yok; dört sayfada aynı cümleler. */
+const FREE_AND_PLUS_ANSWER = `${WELCOME_GIFT_SENTENCE} ${NO_FEATURE_LOCK_SENTENCE} Her işin kaç kredi tuttuğu fiyat sayfasında yazılı; açtığın içeriği tekrar açmak 0 Kredi.`;
 
 const LIVE_VOICE_FEATURE: ExamLandingFeature = {
   icon: "ogretmen",
   title: "Canlı sesli öğretmen",
   body: `Takıldığın yerde “Konuş”a basarsın: öğretmen seni dinler, sesli cevap verir, gerektiğinde formülü tahtaya yazar ve konuşma sohbetine kaydedilir. ${LIVE_VOICE_ACCESS}`,
-  chip: "Plus",
+  chip: `${creditLabel(LIVE_VOICE_BILLING.minuteCredits)} / dk`,
 };
 
 const YKS: ExamLanding = {
@@ -133,13 +132,13 @@ const YKS: ExamLanding = {
       icon: "video",
       title: "1 dakikalık çizimli özet",
       body: "Konunun özeti dikey, bir dakikalık çizimli videoda anlatılır; formül ve şema tahtaya çizilerek gelir.",
-      chip: "Plus",
+      chip: creditLabel(CREDIT_COSTS.sketch_video),
     },
     {
       icon: "tekrar",
       title: "Sınav sabahı kâğıdı",
       body: "Sınavdan önceki sabah için tek kâğıt: formül özeti, notunun özel kuralları, sınav tuzakları ve en çok yanıldığın noktalar. Yazdırırsın ya da PDF olarak kaydedersin.",
-      chip: "Plus",
+      chip: creditLabel(CREDIT_COSTS.cram_sheet),
     },
   ],
   programsTitle: "Notun yoksa: YKS kazanımları",
@@ -165,9 +164,9 @@ const YKS: ExamLanding = {
     },
     {
       q: "Yanlış yaptığım soruları nasıl telafi ederim?",
-      a: `Konu testinde yanlış yaptığın sorunun altından ikiz soruyu açarsın: aynı kavram, sayıları ya da öncülleri değişmiş tek soru. Yanlışların ${REVIEW_DAYS} gün sonra yeniden sorulur ve yanlışlar defterinde birikir. Plus'taki sınav sabahı kâğıdı en çok yanıldığın noktaları tek sayfada toplar.`,
+      a: `Konu testinde yanlış yaptığın sorunun altından ikiz soruyu açarsın: aynı kavram, sayıları ya da öncülleri değişmiş tek soru. Yanlışların ${REVIEW_DAYS} gün sonra yeniden sorulur ve yanlışlar defterinde birikir. Sınav sabahı kâğıdı (${creditLabel(CREDIT_COSTS.cram_sheet)}) en çok yanıldığın noktaları tek sayfada toplar.`,
     },
-    { q: "YKS hazırlığında neler ücretsiz, neler Plus'ta?", a: FREE_AND_PLUS_ANSWER },
+    { q: "YKS hazırlığına ücretsiz nasıl başlarım?", a: FREE_AND_PLUS_ANSWER },
   ],
   subjects: ["matematik", "fizik", "kimya", "biyoloji", "turkce", "tarih", "cografya"],
   guides: ["tyt-matematik-netleri-nasil-artar", "ayt-kimya-calisma-sirasi-ve-konulari", "ders-notundan-calisma-programi-nasil-yapilir"],
@@ -260,7 +259,7 @@ const KPSS: ExamLanding = {
   h1: "KPSS notunu teste ve tekrara çevir",
   definition: [
     "Cortex Plus, KPSS adayının uzun PDF'lerinden ve kanun, tarih, coğrafya notlarından konu anlatımı, 5 şıklı konu testi, doğru/yanlış ve sınav tarihine göre bir çalışma yolu hazırlayan yapay zekâ öğretmenidir.",
-    "Plus'ta ürettiğin podcast'ler Sınav Radyosu'nda ek kredi harcamadan art arda çalar; yolda kulaklıkla tekrar edersin.",
+    "Ürettiğin podcast'ler Sınav Radyosu'nda ek kredi harcamadan art arda çalar; yolda kulaklıkla tekrar edersin.",
   ],
   signupHref: "/kayit?hedef=akademik",
   featuresTitle: "KPSS notun için neler var",
@@ -284,7 +283,7 @@ const KPSS: ExamLanding = {
       icon: "podcast",
       title: "Sınav Radyosu",
       body: "Sesi hazır podcast'lerin konu sırasıyla art arda çalar; hız 1–2× arası, 15 saniye ileri ve geri, kilit ekranından yönetilir. Radyo yeni ses üretmez, bu yüzden kredi düşmez.",
-      chip: "Podcast Plus'ta",
+      chip: "Dinlemek 0 Kredi",
     },
     {
       icon: "mufredat",
@@ -310,13 +309,13 @@ const KPSS: ExamLanding = {
     },
     {
       q: "Uzun kanun ve tarih PDF'leri işlenebilir mi?",
-      a: `Evet; uzun PDF parça parça okunur ve okunan sayfaların konuları çalışma yoluna eklenir. ${RANGE_PAGES} sayfayı aşan PDF'te işlenecek sayfa aralığını sen seçersin. ${FREE_DOCUMENT_SENTENCE}`,
+      a: `Evet; uzun PDF parça parça okunur ve okunan sayfaların konuları çalışma yoluna eklenir. ${RANGE_PAGES} sayfayı aşan PDF'te işlenecek sayfa aralığını sen seçersin. ${DOCUMENT_CREDIT_SENTENCE}`,
     },
     {
       q: "Sınav Radyosu nedir, kredi harcar mı?",
-      a: "Sınav Radyosu, sesi hazır podcast'lerini konu sırasıyla art arda çalar; yeni ses üretmediği için kredi düşmez. Podcast üretmek Plus'tadır. Hız, 15 saniye ileri-geri ve kilit ekranı kontrolleriyle yolda dinlemeye uygundur.",
+      a: `Sınav Radyosu, sesi hazır podcast'lerini konu sırasıyla art arda çalar; yeni ses üretmediği için kredi düşmez. Podcast üretmek ${creditLabel(CREDIT_COSTS.podcast)} tutar. Hız, 15 saniye ileri-geri ve kilit ekranı kontrolleriyle yolda dinlemeye uygundur.`,
     },
-    { q: "KPSS hazırlığında neler ücretsiz, neler Plus'ta?", a: FREE_AND_PLUS_ANSWER },
+    { q: "KPSS hazırlığına ücretsiz nasıl başlarım?", a: FREE_AND_PLUS_ANSWER },
   ],
   subjects: ["turkce", "matematik", "tarih", "cografya"],
   guides: ["ders-notundan-calisma-programi-nasil-yapilir", "sinav-hazirlik-uygulamasi-nasil-secilir"],

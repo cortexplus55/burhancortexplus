@@ -3,7 +3,8 @@ import { ArrowRight } from "lucide-react";
 import { AnswerFaqSection } from "@/components/marketing/answer-faq-section";
 import { ParityMarketingPage } from "@/components/parity/marketing";
 import { JsonLd } from "@/components/seo/json-ld";
-import { FREE_FIRST_LESSON_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { WELCOME_CTA } from "@/lib/credits/config";
 import { GUIDE_INDEX_PATH, GUIDE_LINKS, guidePath, type GuideSlug } from "@/lib/marketing/content-hub-links";
 import { GUIDE_PUBLISHED, GUIDES, type Guide } from "@/lib/marketing/guides";
 import { absoluteUrl, OG_IMAGE } from "@/lib/seo/page-metadata";
@@ -205,10 +206,10 @@ export function GuidePage({ slug }: { slug: GuideSlug }) {
             <h2 id={`${titleId}-final`} className="lp-h2">
               Kendi notunla dene
             </h2>
-            <p className="lp-muted">Kart istemiyoruz. {FREE_FIRST_LESSON_SENTENCE}</p>
+            <p className="lp-muted">{WELCOME_GIFT_SENTENCE} {NO_FEATURE_LOCK_SENTENCE}</p>
             <div className="lp-cta-row">
               <Link href="/kayit" className="lp-btn lp-btn--primary">
-                Ücretsiz başla
+                {WELCOME_CTA}
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
               <Link href="/ornek" className="lp-btn lp-btn--ghost">

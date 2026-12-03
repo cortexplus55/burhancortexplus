@@ -42,7 +42,8 @@ import sitemap from "@/app/sitemap";
 import { GET as llmsGet } from "@/app/llms.txt/route";
 import { examLandingCrumbs, examLandingJsonLd, ExamLandingPage } from "@/components/marketing/exam-landing-page";
 import { getProgram } from "@/lib/curriculum/registry";
-import { FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
+import { LIVE_VOICE_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { LIVE_VOICE_BILLING, creditLabel } from "@/lib/credits/config";
 import { EXAM_LANDING_LINKS, EXAM_LANDING_PATHS } from "@/lib/marketing/exam-landing-links";
 import { EXAM_LANDING_LIST, EXAM_LANDINGS, examLandingSummary, LIVE_VOICE_ACCESS } from "@/lib/marketing/exam-landings";
 import { QUIET_END_HOUR, QUIET_START_HOUR } from "@/lib/notifications/schedule";
@@ -52,7 +53,6 @@ import { isCrawlBlocked } from "@/lib/seo/crawl-rules";
 import { OG_IMAGE } from "@/lib/seo/page-metadata";
 import { PUBLIC_PAGES } from "@/lib/seo/public-pages";
 import { jsonLdGraph, jsonLdString, organizationJsonLd, socialProfileUrls } from "@/lib/seo/structured-data";
-import { REALTIME_FREE_TRIAL_ENABLED, REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
 import * as yksPage from "@/app/yks-hazirlik/page";
 import * as lgsPage from "@/app/lgs-hazirlik/page";
 import * as kpssPage from "@/app/kpss-hazirlik/page";
@@ -147,9 +147,10 @@ describe("sınav açılış sayfalarının verisi", () => {
 
   it("misafire söz yalnız bugün çalışan işten; sayılar ve erişim kuralları koddan", () => {
     const all = JSON.stringify(EXAM_LANDING_LIST);
-    // Canlı sesli öğretmen: ücretsiz hesapta açık değil; metin sesli ders ucunun ret metniyle aynı.
-    expect(REALTIME_FREE_TRIAL_ENABLED).toBe(false);
-    expect(LIVE_VOICE_ACCESS).toBe(REFUSAL_MESSAGE.plus_required);
+    // Merkezi Kredi (3 Aralık 2026): canlı sesli öğretmen kredisi yeten herkese açık, dakikası config.ts'ten.
+    expect(LIVE_VOICE_ACCESS).toBe(LIVE_VOICE_SENTENCE);
+    expect(LIVE_VOICE_ACCESS).toContain(creditLabel(LIVE_VOICE_BILLING.minuteCredits));
+    expect(all).not.toMatch(/Sınav Haftası, Plus ve Sigma'da|(?<!Cortex )Plus'ta/);
     expect(all).not.toMatch(/canlı sesli öğretmen[^.]*ücretsiz/i);
     for (const landing of EXAM_LANDING_LIST) {
       for (const feature of landing.features) {
@@ -197,11 +198,11 @@ describe("sayfa çıktısı (sunucuda)", () => {
       for (const other of EXAM_LANDING_PATHS.filter((path) => path !== landing.path)) {
         expect(html).toContain(`href="${other}"`);
       }
-      // Fiyatlar tablodan; ücretsiz hak cümlesi koddan.
+      // Fiyatlar tablodan; hoş geldin hediyesi cümlesi koddan.
       expect(html).toContain("₺349");
       expect(html).toContain("₺599");
       expect(html).toContain("₺1.999");
-      expect(html).toContain(FREE_TIER_SENTENCE.slice(1, 40));
+      expect(html).toContain(WELCOME_GIFT_SENTENCE.slice(0, 40));
       expect(html).not.toMatch(/undefined|NaN/);
     });
   }

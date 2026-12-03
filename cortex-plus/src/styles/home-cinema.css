@@ -472,6 +472,47 @@
   }
 }
 
+/* Merkezi Kredi (3 Aralık 2026): dört paket. Telefonda alt alta, tablette iki sütun, geniş ekranda dört. */
+.hm .lp-quad {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 640px) {
+  .hm .lp-quad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1180px) {
+  .hm .lp-quad {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Paket kartında büyük sayı Paket Kredisi; başlık paketin tam etiketi (sarabilir). */
+.hm .lp-quad .lp-plan-name {
+  flex-wrap: wrap;
+  line-height: 1.35;
+}
+
+.hm .lp-topup-line {
+  margin: 1.15rem 0 0;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid var(--hm-line-strong);
+  border-radius: 1rem;
+  background: var(--hm-ink-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--lp-text);
+}
+
+.hm .lp-plans-pools {
+  margin: 0.75rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--lp-muted);
+}
+
 .hm .lp-duo-card {
   gap: 0.75rem;
   padding: 1.25rem;

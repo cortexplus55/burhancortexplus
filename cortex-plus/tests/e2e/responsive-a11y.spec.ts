@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { WELCOME_CTA } from "../../src/lib/credits/config";
 
 test.describe("responsive layout", { tag: ["@public"] }, () => {
   test("landing page has no horizontal overflow on mobile", async ({ page }) => {
@@ -15,7 +16,7 @@ test.describe("responsive layout", { tag: ["@public"] }, () => {
   test("landing primary action on mobile", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    await expect(page.getByRole("link", { name: /Ücretsiz başla/i }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: WELCOME_CTA }).first()).toBeVisible();
   });
 
   test("pricing page loads on mobile without overflow blocker", async ({ page }) => {

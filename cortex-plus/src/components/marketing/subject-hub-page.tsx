@@ -4,7 +4,8 @@ import { AnswerFaqSection } from "@/components/marketing/answer-faq-section";
 import { ParityMarketingPage } from "@/components/parity/marketing";
 import { JsonLd } from "@/components/seo/json-ld";
 import { Icon3D } from "@/components/ui/icon-3d";
-import { FREE_FIRST_LESSON_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { WELCOME_CTA } from "@/lib/credits/config";
 import { GUIDE_LINKS, guidePath, SUBJECT_HUB_LINKS, SUBJECT_INDEX_PATH } from "@/lib/marketing/content-hub-links";
 import {
   scopeCount,
@@ -121,14 +122,14 @@ export function SubjectHubPage({ id }: { id: SubjectHubId }) {
             </p>
             <div className="lp-cta-row xl-cta-row">
               <Link href="/kayit" className="lp-btn lp-btn--primary">
-                Ücretsiz başla
+                {WELCOME_CTA}
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
               <Link href="/ornek" className="lp-btn lp-btn--ghost">
                 Örnek dersi incele
               </Link>
             </div>
-            <p className="lp-fineprint">Kart istemiyoruz. {FREE_FIRST_LESSON_SENTENCE}</p>
+            <p className="lp-fineprint">{WELCOME_GIFT_SENTENCE} {NO_FEATURE_LOCK_SENTENCE}</p>
           </div>
         </section>
 
@@ -188,7 +189,7 @@ export function SubjectHubPage({ id }: { id: SubjectHubId }) {
                   <div className="xl-feature-copy">
                     <h3 className="lp-h3">
                       {feature.title}
-                      {feature.chip ? <span className="lp-plus-chip">{feature.chip}</span> : null}
+                      {feature.chip ? <span className="lp-credit-chip">{feature.chip}</span> : null}
                     </h3>
                     <p className="lp-muted">{feature.body}</p>
                   </div>
@@ -233,9 +234,9 @@ export function SubjectHubPage({ id }: { id: SubjectHubId }) {
             <h2 id={`ders-${id}-final`} className="lp-h2">
               {hub.name} notunla dene
             </h2>
-            <p className="lp-muted">Kart istemiyoruz. {FREE_FIRST_LESSON_SENTENCE}</p>
+            <p className="lp-muted">{WELCOME_GIFT_SENTENCE} {NO_FEATURE_LOCK_SENTENCE}</p>
             <Link href="/kayit" className="lp-btn lp-btn--primary">
-              Ücretsiz başla
+              {WELCOME_CTA}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </div>

@@ -3,6 +3,7 @@ import { readSource } from "./helpers/node-sources";
 import { describe, expect, it } from "vitest";
 import { quotaView } from "@/lib/credits/period";
 import {
+  DOCUMENT_CREDIT_SENTENCE,
   FREE_DOCUMENT_SENTENCE,
   FREE_PAGE_TOTAL,
   FREE_PREP_LIMIT,
@@ -36,14 +37,17 @@ describe("ücretsiz katman sınırları", () => {
   });
 
   // 31 Ekim 2026 (Paket J1 #3, ilk doz bedava): 5 → 25 sayfa.
-  it("bir hazırlık ve toplam 25 sayfa; fiyat tablosu aynı sayıları gösteriyor", () => {
+  it("bir hazırlık ve toplam 25 sayfa kapıda; fiyat tablosu kilit değil kredi anlatır (Merkezi Kredi)", () => {
+    // Kapının sayıları (kilit mantığı, ayrı iş) yerinde.
     expect(FREE_PREP_LIMIT).toBe(1);
     expect(FREE_PAGE_TOTAL).toBe(25);
     const rows = tierComparisonRows();
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): sınır aynı; fiyat tablosunda ve kapıda görünür, Plus'a yönlendirir.
-    expect(rows.find((row) => row.label === "Sınav hazırlığı")?.free).toBe("1 (yenisi Plus'ta)");
-    expect(rows.find((row) => row.label === "Belge işleme")?.free).toBe("Toplam 25 sayfa (fazlası Plus'ta)");
-    expect(FREE_DOCUMENT_SENTENCE).toBe("Ücretsiz hesapta tek sınav hazırlığı ve toplam 25 sayfa belge var; daha fazlası Plus'ta.");
+    // Merkezi Kredi (3 Aralık 2026): fiyat tablosunda hazırlık ve sayfa sınırı satırı yok; belge kademeli kredi.
+    expect(rows.find((row) => row.label === "Sınav hazırlığı")).toBeUndefined();
+    expect(rows.find((row) => row.label === "Belge işleme")).toBeUndefined();
+    for (const row of rows) expect(`${row.free} ${row.plus} ${row.sigma}`, row.label).not.toMatch(/Plus'ta|Toplam \d+ sayfa/);
+    expect(FREE_DOCUMENT_SENTENCE).toBe(DOCUMENT_CREDIT_SENTENCE);
+    expect(FREE_DOCUMENT_SENTENCE).not.toMatch(/Plus'ta|toplam \d+ sayfa/);
     expect(freePageCapLine(211, 25)).toContain("211 sayfalık belgenin ilk 25 sayfası");
   });
 

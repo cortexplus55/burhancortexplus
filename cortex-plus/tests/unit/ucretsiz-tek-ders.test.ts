@@ -379,25 +379,29 @@ describe("uçlar: Çalışma Stüdyosu üretimi kaynak okumadan ve motordan önc
 });
 
 describe("metinler: tek kaynak, haftalık ders ve geri sayım yok, Plus kapısının dili", () => {
-  it("sabitler: ders sayacında hak yok; ücretsiz cümlesi ilk ders + günlük mesaj + aylık fotoğraf", async () => {
+  it("sabitler: sayaçlar yerinde (kilit mantığı ayrı iş); kullanıcıya dönük cümleler Merkezi Kredi dilinde", async () => {
     const meters = await import("@/lib/billing/free-meters");
     const copy = await import("@/lib/billing/free-tier-copy");
+    const config = await import("@/lib/credits/config");
     expect(meters.FREE_LIMITS).toEqual({ lesson: 0, chat: 3, photo: 7, included: 40, reexplain: 10 });
     expect("FREE_LESSONS_PER_WEEK" in meters).toBe(false);
     expect(meters.VISIBLE_FREE_METERS).toEqual(["chat", "photo"]);
-    expect(meters.FREE_TIER_SENTENCE).toBe(`${copy.FREE_FIRST_LESSON_CLAUSE}; ayrıca günde 3 sohbet mesajı ve ayda 7 fotoğraftan soru çözümü`);
-    expect(copy.FREE_FIRST_LESSON_SENTENCE).toBe(
-      "İlk hazırlığında ilk dersin (Konu Anlatımı + Kartlar + Doğru/Yanlış + Konu Testi) süre sınırı olmadan ücretsiz.",
-    );
-    // Belge sınırı aynı; kapıda ve fiyat yüzeylerinde görünür, Plus'a yönlendirir.
+    // Merkezi Kredi (3 Aralık 2026, metin temizliği): ücretsiz katman hoş geldin hediyesiyle anlatılır; sayaç ve
+    // "ilk ders ücretsiz" cümlesi kalktı. Eski adlar yeni cümleye bağlı (geçiş dönemi).
+    expect(meters.FREE_TIER_SENTENCE).toBe(copy.FREE_FIRST_LESSON_CLAUSE);
+    expect(copy.FREE_FIRST_LESSON_CLAUSE).toBe(`${config.creditLabel(config.WELCOME_CREDITS)} Hediye ile her özellik`);
+    expect(copy.FREE_FIRST_LESSON_SENTENCE).toBe(copy.WELCOME_GIFT_SENTENCE);
+    expect(copy.FREE_DOCUMENT_SENTENCE).toBe(copy.DOCUMENT_CREDIT_SENTENCE);
+    // Belge ve hazırlık kapısının sayıları (kilit mantığı) yerinde.
     expect(copy.FREE_PAGE_TOTAL).toBe(25);
     expect(copy.FREE_PREP_LIMIT).toBe(1);
-    expect(copy.FREE_DOCUMENT_SENTENCE).toBe("Ücretsiz hesapta tek sınav hazırlığı ve toplam 25 sayfa belge var; daha fazlası Plus'ta.");
-    // Davet hediyesi ayrı ve değişmedi: 3 ders kadar kredi.
     expect(meters.REFERRAL_GIFT_LESSONS).toBe(3);
+    // Kapı cümleleri kilit değil kredi anlatır.
+    expect(meters.FREE_LESSON_GATE_LINE).toBe("Bu iş için kredin yetmiyor; paket ya da süresiz Ek Kredi alarak devam edebilirsin.");
+    expect(meters.FREE_LESSON_REFUSAL_MESSAGE).toBe(`${meters.FREE_LESSON_GATE_LINE} ${copy.NO_FEATURE_LOCK_SENTENCE}`);
     for (const text of [meters.FREE_TIER_SENTENCE, meters.FREE_LESSON_GATE_LINE, meters.FREE_LESSON_REFUSAL_MESSAGE, copy.FREE_DOCUMENT_SENTENCE]) {
       const lower = text.toLocaleLowerCase("tr");
-      expect(lower).not.toMatch(/hafta|pazartesi|sınırsız|kredi/);
+      expect(lower).not.toMatch(/hafta|pazartesi|sınırsız|plus'ta|ilk ders/);
     }
   });
 
@@ -412,12 +416,16 @@ describe("metinler: tek kaynak, haftalık ders ve geri sayım yok, Plus kapısı
       expect(item.meter).toBeUndefined();
       expect(item.message).toBe(beyondFreeMessage(FREE_LESSON_WORK_NAME));
     }
+    // Merkezi Kredi (3 Aralık 2026): kapı kilit değil kredi anlatır.
     expect(gate.message).toBe(
-      `Bu çalışma Plus'ta. Ücretsiz hesapta ${FREE_TIER_SENTENCE.charAt(0).toLocaleLowerCase("tr")}${FREE_TIER_SENTENCE.slice(1)} açık.`,
+      `Bu çalışma için kredin yetmiyor. ${FREE_TIER_SENTENCE.charAt(0).toLocaleUpperCase("tr")}${FREE_TIER_SENTENCE.slice(1)} açık; paket ya da süresiz Ek Kredi alarak devam edebilirsin.`,
     );
-    expect(beyondFreeMessage(STUDIO_GENERATION_NAME)).toContain("Stüdyoda test, kart ve doğru/yanlış üretimi Plus'ta.");
+    expect(beyondFreeMessage(STUDIO_GENERATION_NAME)).toContain("Stüdyoda test, kart ve doğru/yanlış üretimi için kredin yetmiyor.");
+    expect(beyondFreeMessage(STUDIO_GENERATION_NAME)).not.toContain("Plus'ta");
     // Abone kendi dönem cümlesini görür.
-    expect(nodeGateForCode("free_lesson_limit", creditGateCopy("lesson", true), true).message).toBe("Bu dönemki kullanım hakkın doldu.");
+    expect(nodeGateForCode("free_lesson_limit", creditGateCopy("lesson", true), true).message).toBe(
+      "Bu dönemki Paket Kredin bitti; süresiz Ek Kredi alarak devam edebilirsin.",
+    );
     // Gerçek sayaçlar (derse dahil adımların günlük sınırı) yerinde.
     expect(nodeGateForCode("free_included_limit", base, false)).toMatchObject({ meter: "included", beyondFreeDaily: false });
     const gateSource = read("src/components/paywall/credit-gate.tsx");
@@ -457,18 +465,18 @@ describe("metinler: tek kaynak, haftalık ders ve geri sayım yok, Plus kapısı
     expect(read("src/lib/parity/studios.ts")).toContain("needsPlusOutsideFirstLesson(studio.action)");
   });
 
-  it("fiyat tablosu, Plus'ın bir ayı ve /krediler: 'haftada' ve 'ayda ~12 ders' yok; ücretsizde ders = ilk ders", async () => {
+  it("fiyat tablosu, Plus ile bir ay ve /krediler: 'haftada' ve adet vaadi yok; kilit satırı yok", async () => {
     const { tierComparisonRows, profilePlanView } = await import("@/lib/billing/tier-presentation");
-    const { PLAN_WORK_BY_ID, freeVsPlusRows, freeDaysFor, FREE_FIRST_LESSON_CELL } = await import("@/lib/billing/plan-value");
+    const planValue = await import("@/lib/billing/plan-value");
     const rows = tierComparisonRows();
-    for (const row of rows) expect(`${row.label} ${row.free}`, row.label).not.toMatch(/[Hh]aftada|haftalık/);
-    expect(rows.find((row) => row.label === "AI kullanımı")?.free).toBe("İlk ders, günde 3 mesaj, ayda 7 fotoğraftan çözüm");
-    expect(rows.find((row) => row.label === "Sınav hazırlığı")?.free).toBe("1 (yenisi Plus'ta)");
-    expect(rows.find((row) => row.label === "Belge işleme")?.free).toBe("Toplam 25 sayfa (fazlası Plus'ta)");
-    expect(profilePlanView({ audience: "free", resetsAtLabel: "", periodKind: "daily", subscriptionPeriodEnd: null })?.hint).not.toMatch(/hafta|Pazartesi/);
-    expect(PLAN_WORK_BY_ID.lesson.free).toBe("first");
-    expect(freeVsPlusRows(String)[0]?.free).toBe(FREE_FIRST_LESSON_CELL);
-    expect(freeDaysFor({ lesson: 2 })).toBeNull();
+    for (const row of rows) expect(`${row.label} ${row.free}`, row.label).not.toMatch(/[Hh]aftada|haftalık|Plus'ta|İlk ders/);
+    // Merkezi Kredi (3 Aralık 2026): ücretsiz sütun hoş geldin hediyesi; sayaç ve sayfa sınırı satırları kalktı.
+    expect(rows.find((row) => row.label === "Kredi")?.free).toBe("25 Kredi Hediye (bir kez)");
+    expect(rows.some((row) => row.label === "AI kullanımı" || row.label === "Belge işleme" || row.label === "Sınav hazırlığı")).toBe(false);
+    expect(profilePlanView({ audience: "free", resetsAtLabel: "", periodKind: "daily", subscriptionPeriodEnd: null })?.hint).not.toMatch(/hafta|Pazartesi|Plus'ta/);
+    expect("freeVsPlusRows" in planValue).toBe(false);
+    expect("freeDaysFor" in planValue).toBe(false);
+    expect(planValue.PLAN_WORK_BY_ID.lesson).not.toHaveProperty("free");
     const credits = read("src/app/krediler/page.tsx");
     expect(credits).not.toMatch(/label: "Bu haftaki ders"|weekly-lessons/);
     expect(credits).toContain("<FirstLessonRow status={firstLesson} />");

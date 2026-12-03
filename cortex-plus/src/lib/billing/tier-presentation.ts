@@ -1,15 +1,14 @@
-import { PHOTO_PAGE_LIMITS, type Audience } from "@/lib/billing/entitlements";
+import type { Audience } from "@/lib/billing/entitlements";
 import { periodLabel, type PeriodKind } from "@/lib/credits/period";
 import { formatDate } from "@/lib/format";
 
-import { FIRST_LESSON_STEPS, FREE_PAGE_TOTAL, FREE_PREP_LIMIT } from "@/lib/billing/free-tier-copy";
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
-import { allowanceInWork, planWorkLine } from "@/lib/credits/price-table";
+import { WELCOME_CREDITS, creditLabel } from "@/lib/credits/config";
+import { WELCOME_GIFT } from "@/lib/billing/free-tier-copy";
 import { PLAN_MARKETING_COPY, WEEKLY_PLAN_NAME } from "@/lib/marketing/plan-copy";
 
 /**
- * Fiyat, profil ve kabuk aynı cümleleri buradan okur.
- * Ücretsizde açık olan bir stüdyo Plus'a özel diye yazılmaz.
+ * Fiyat, profil ve kabuk aynı cümleleri buradan okur. Merkezi Kredi (3 Aralık 2026): paket metni adet vaadi taşımaz
+ * ("ayda ~N ders" yazılmaz) ve paket bazlı özellik kilidi yoktur; paketler Paket Kredisi miktarıyla ayrılır.
  */
 
 export const BENEFITS_LEAD = "Ücretsiz plandaki her şey ve:";
@@ -23,47 +22,42 @@ export const GUEST_PREVIEW_OPEN = "Açık (Ön izleme)";
 export const GUEST_PREVIEW_HREF = "/ornek";
 export const GUEST_PREVIEW_CTA = "👀 Kayıt Olmadan Örnek Dersi Gör";
 
-/**
- * Hak somut sayıyla anlatılır (8 Ekim 2026, ürün sahibinin kararı): "kat"
- * değil, ne kadar iş. Sayılar kredi tablosundan; tablo değişirse cümle de.
- */
+/** Paketin kredisi tek satır: "Ayda 600 Kredi" ya da "Haftada 350 Kredi". Sayı paketin Paket Kredisi. */
 export function allowanceWorkLine(allowance: number, per: "ay" | "hafta" = "ay"): string {
-  // Faz 4: fiyat sayfasıyla aynı karşılık ("~200 ders / 310 test / 4.350 sohbet").
-  return `${per === "ay" ? "Ayda" : "Haftada"} ${planWorkLine(allowance)}`;
+  return `${per === "ay" ? "Ayda" : "Haftada"} ${creditLabel(allowance)}`;
 }
 
+const EXTRA_CREDIT_LINE = "Kredin yetmezse süresiz Ek Kredi alabilirsin";
+const RENEW_LINE = "Paket yenilenince Paket Kredin yenilenir";
+const ALL_FEATURES_LINE = "Bütün özellikler açık; harcama kredinden düşer";
+
 export function plusBenefitLines(): string[] {
-  return [
-    PLAN_MARKETING_COPY.plus.periodLine,
-    "Sınırsız sınav hazırlığı ve belgenin tamamı işlenir",
-    `Daha yüksek fotoğraf ve PDF limiti (${PHOTO_PAGE_LIMITS.plus} sayfa)`,
-    "Hakkın bitince ek paket alabilme",
-  ];
+  return [PLAN_MARKETING_COPY.plus.packageLine, ALL_FEATURES_LINE, RENEW_LINE, EXTRA_CREDIT_LINE];
 }
 
 export function sigmaBenefitLines(): string[] {
   return [
-    "Plus’taki her şey",
-    PLAN_MARKETING_COPY.sigma.periodLine,
-    `Daha yüksek fotoğraf ve PDF limiti (${PHOTO_PAGE_LIMITS.sigma} sayfa)`,
-    "Ek paket",
+    PLAN_MARKETING_COPY.sigma.packageLine,
+    "Yoğun çalışanlar için en yüksek kredi",
+    ALL_FEATURES_LINE,
+    EXTRA_CREDIT_LINE,
   ];
 }
 
 export function parentPlusBenefitLines(): string[] {
   return [
-    "Kota çocuğunun hesabına tanımlanır",
-    PLAN_MARKETING_COPY.plus.periodLine,
-    `Daha yüksek fotoğraf ve PDF limiti (${PHOTO_PAGE_LIMITS.plus} sayfa)`,
-    "Hakkı bitince ek paket",
+    "Kredi çocuğunun hesabına tanımlanır",
+    PLAN_MARKETING_COPY.plus.packageLine,
+    ALL_FEATURES_LINE,
+    EXTRA_CREDIT_LINE,
   ];
 }
 
 export function parentSigmaBenefitLines(): string[] {
   return [
-    "Plus’taki her şey çocuğunun hesabında",
-    "Daha yüksek aylık kota",
-    `Daha yüksek yükleme limiti (${PHOTO_PAGE_LIMITS.sigma} sayfa)`,
+    "Kredi çocuğunun hesabına tanımlanır",
+    PLAN_MARKETING_COPY.sigma.packageLine,
+    "Yoğun çalışanlar için en yüksek kredi",
   ];
 }
 
@@ -75,106 +69,63 @@ export type TierComparisonRow = {
   sigma: string;
 };
 
+const OPEN_WITH_CREDITS = "Kredin yettikçe açık";
+
 /**
- * Misafirin de gördüğü karşılaştırma. Rakamlar foto limitlerinden gelir.
- *
- * 19 Ekim 2026: "Model: Standart / Standart / Gelişmiş" satırı kalktı — her plan aynı modeli kullanıyor
- * (`model-router.ts`), Sigma'nın "gelişmiş" bayrağı hiçbir yere bağlı değildi. Gerçek farklar: hak,
- * ücretsizde kapalı işler (podcast, sözlü, yazılı deneme, video, ses; `PLUS_ONLY_ACTIONS`), video ders,
- * hazır içerik yokken hızlı yazım (`fast-access.ts`).
+ * Misafirin de gördüğü karşılaştırma (Merkezi Kredi, 3 Aralık 2026). Paketler özellikle değil krediyle ayrılır:
+ * "Plus'ta" ya da "Kapalı" hücresi yok. Sayılar `config.ts`'ten.
  */
 export function tierComparisonRows(): TierComparisonRow[] {
   return [
     {
-      // 11 Kasım 2026 (ürün sahibinin kararı): ilk dersin temel adımları süreye takılmaz. Aynı akşam: ücretsiz
-      // hesapta ders yalnız bu ilk derstir (haftalık ders hakkı kalktı).
-      label: `İlk hazırlıkta ilk ders (${FIRST_LESSON_STEPS.join(" + ")})`,
+      label: "Kredi",
       guest: "—",
-      free: "Süre sınırı olmadan ücretsiz",
-      plus: "Bütün konular açık",
-      sigma: "Bütün konular açık",
-    },
-    {
-      label: "Öbür konular ve yeni anlatım (\"Farklı anlat\")",
-      guest: "—",
-      free: "Plus'ta",
-      plus: "Açık",
-      sigma: "Açık",
-    },
-    {
-      // Stüdyoda ders sayacına düşen üretimler (`needsPlusOutsideFirstLesson`); fotoğraftan çözüm ve "Anlatarak
-      // öğren" günlük haklarla açık (alttaki satır).
-      label: "Stüdyoda test, kart ve doğru/yanlış üretimi",
-      guest: "—",
-      free: "Plus'ta",
-      plus: "Açık",
-      sigma: "Açık",
-    },
-    {
-      label: "AI kullanımı",
-      guest: "Yok",
-      // Sayıya dayalı ücretsiz katman (24 Ekim 2026); ders sayacı yok (11 Kasım 2026 akşamı).
-      free: `İlk ders, günde ${FREE_CHAT_PER_DAY} mesaj, ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm`,
+      free: `${creditLabel(WELCOME_CREDITS)} Hediye (bir kez)`,
       plus: PLAN_MARKETING_COPY.plus.periodLine,
       sigma: PLAN_MARKETING_COPY.sigma.periodLine,
     },
     {
-      label: "Podcast, sözlü ve yazılı deneme",
+      label: "Podcast, Video, Sözlü Sınav, Yazılı Deneme, Sınav Sabahı Kağıdı, Canlı Sesli Öğretmen",
       guest: "—",
-      free: "Plus'ta",
-      plus: "Açık",
-      sigma: "Açık",
+      free: OPEN_WITH_CREDITS,
+      plus: OPEN_WITH_CREDITS,
+      sigma: OPEN_WITH_CREDITS,
     },
     {
-      // Sayfa kapısı (kredi işi değil): `deneme-sinavlari/[prepId]/sinav-sabahi`.
-      label: "Sınav sabahı kâğıdı",
+      label: "Ders, kartlar, doğru/yanlış ve konu testi",
       guest: "—",
-      free: "Plus'ta",
-      plus: "Açık",
-      sigma: "Açık",
+      free: OPEN_WITH_CREDITS,
+      plus: OPEN_WITH_CREDITS,
+      sigma: OPEN_WITH_CREDITS,
     },
     {
-      label: "Video ders",
+      label: "Açılmış içeriği tekrar açma",
       guest: "—",
-      free: "Yok",
-      plus: "Var",
-      sigma: "Var",
+      free: "0 Kredi",
+      plus: "0 Kredi",
+      sigma: "0 Kredi",
     },
     {
-      label: "Sınav hazırlığı",
+      label: "Üretim yarıda kalırsa",
       guest: "—",
-      free: `${FREE_PREP_LIMIT} (yenisi Plus'ta)`,
-      plus: "Sınırsız",
-      sigma: "Sınırsız",
+      free: "Kredi otomatik iade",
+      plus: "Kredi otomatik iade",
+      sigma: "Kredi otomatik iade",
     },
     {
-      label: "Belge işleme",
+      label: "Süresiz Ek Kredi",
       guest: "—",
-      free: `Toplam ${FREE_PAGE_TOTAL} sayfa (fazlası Plus'ta)`,
-      plus: "Belgenin tamamı",
-      sigma: "Belgenin tamamı",
+      free: "Alınabilir",
+      plus: "Alınabilir",
+      sigma: "Alınabilir",
     },
-    {
-      // "Günde 1 fotoğraf" soru çözme hakkıyla karışıyordu (24 Ekim 2026): bu satır belgeye yüklenen resim sayfaları.
-      label: "Belgeye yüklenen fotoğraf / taranmış sayfa (ayda)",
-      guest: "—",
-      free: String(PHOTO_PAGE_LIMITS.free),
-      plus: String(PHOTO_PAGE_LIMITS.plus),
-      sigma: String(PHOTO_PAGE_LIMITS.sigma),
-    },
+    // Paketin gerçek farkı kilit değil hız: hazır içerik yokken hızlı işlem yalnız ücretli pakette (`fastAllowedFor`).
     {
       label: "Hazır içerik yokken yazım",
       guest: "—",
-      free: "Normal",
+      free: "Normal hız",
       plus: "Hızlı",
       sigma: "Hızlı",
-    },
-    {
-      label: "Ek paket",
-      guest: "—",
-      free: "Yok",
-      plus: "Var",
-      sigma: "Var",
     },
     {
       label: "Örnek ders",
@@ -254,36 +205,29 @@ export function profilePlanView(account: {
   if (account.audience === "plus" || account.audience === "sigma") {
     const badge = account.audience === "sigma" ? "Sigma" : "Plus";
     const quotaName =
-      account.periodKind === "weekly" ? "Haftalık kota" : "Aylık kota";
+      account.periodKind === "weekly" ? "Haftalık Paket Kredisi" : "Aylık Paket Kredisi";
     const end = account.subscriptionPeriodEnd
       ? `Dönem ${formatDate(account.subscriptionPeriodEnd)} bitiyor`
       : quotaName;
     return {
       label: badge,
-      hint: `${end} · ek paket alabilirsin`,
+      hint: `${end} · Ek Kredi alabilirsin`,
       isPremium: true,
     };
   }
-  // Ücretsiz hesap sayaçla (24 Ekim 2026): dönem türü ve cüzdanın yenilenme tarihi anlamsız. 11 Kasım 2026
-  // akşamından beri haftalık ders hakkı da yok: ilk ders açık, devamı Plus'ta.
+  // Merkezi Kredi (3 Aralık 2026): ücretsiz hesap sayaçla değil hoş geldin hediyesiyle; paket bazlı kilit yok.
   return {
     label: "Temel",
-    hint: `Ücretsiz plan · ilk dersin açık, günde ${FREE_CHAT_PER_DAY} mesaj ve ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm · devamı Plus'ta`,
+    hint: `Ücretsiz Başlangıç · ${WELCOME_GIFT} ile her özellik · paket ya da Ek Kredi alabilirsin`,
     isPremium: false,
   };
 }
 
 /**
- * Ücretsiz hesaptaki cüzdan bakiyesi işle (24 Ekim 2026): "Ek hakkın: yaklaşık 3 ders". Öğrenci kredi
- * sayısı görmez; bir derse yetmiyorsa mesaj sayısı, ona da yetmiyorsa hiçbir şey.
- *
- * "Hediye" yazılmaz: bakiye davet hediyesi olabildiği gibi aboneliği biten öğrencinin satın aldığı ek
- * paket ya da eski bir promosyon da olabilir; hangisi olduğunu ayırmak defterden ayrı bir okuma ister.
+ * Ücretsiz hesaptaki cüzdan bakiyesi (Merkezi Kredi, 3 Aralık 2026): kredi sayısıyla, adet vaadi olmadan. Bakiye
+ * hediye, ödül ya da satın alınan Ek Kredi olabilir; hangisi olduğu yazılmaz.
  */
 export function freeExtraLine(balance: number): string | null {
   if (!(balance > 0)) return null;
-  const { lessons, messages } = allowanceInWork(balance);
-  if (lessons > 0) return `Ek hakkın: yaklaşık ${lessons} ders`;
-  if (messages > 0) return `Ek hakkın: yaklaşık ${messages} mesaj`;
-  return null;
+  return `Kredin: ${creditLabel(balance)}`;
 }

@@ -2,7 +2,9 @@ import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { ParityMarketingPage } from "@/components/parity/marketing";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
-import { PLAN_MARKETING_COPY, WRITTEN_EXAM_AVAILABILITY } from "@/lib/marketing/plan-copy";
+import { WRITTEN_EXAM_AVAILABILITY } from "@/lib/marketing/plan-copy";
+import { NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, WELCOME_CTA, creditLabel, type FeatureKey } from "@/lib/credits/config";
 import "@/styles/landing.css";
 import "@/styles/exam-landing.css";
 import { EXAM_LANDING_LINKS } from "@/lib/marketing/exam-landing-links";
@@ -23,16 +25,16 @@ export const metadata = pageMetadata({
 */
 
 /*
-  Faz 5 §4.1 (19 Kasım 2026): ücretsiz hesapta hiç açılmayan adımlar (`PLUS_ONLY_ACTIONS`: podcast, yazılı ve sözlü
-  deneme) "Plus" rozetiyle; bekçi test listeyi kapılarla karşılaştırır.
+  Merkezi Kredi (3 Aralık 2026): paket bazlı kilit yok; her adımın rozeti işin kredisi (`config.ts` `CREDIT_COSTS`).
+  "Plus" rozeti kalktı.
 */
-const PATH: { icon: Icon3DName; title: string; body: string; plus?: boolean }[] = [
-  { icon: "alistirma", title: "Seviye tespiti", body: "İstersen kısa bir testle başla; sıran ve düzeyin buna göre ayarlanır." },
-  { icon: "ders", title: "Ders", body: "Her konu kısa ekranlarla anlatılır; önce dene soruları ve tablolarla." },
-  { icon: "podcast", title: "Podcast", body: "Aynı konuyu iki öğretmenin konuşmasından dinle.", plus: true },
-  { icon: "konu-testi", title: "Konu testi", body: "Konunun sonunda kontrol; her şıkkın açıklamasıyla." },
-  { icon: "yazili", title: "Yazılı deneme", body: "Bütün konulardan, gerçek sınav gibi. Kâğıda çözüp fotoğrafla da gönderebilirsin.", plus: true },
-  { icon: "sozlu", title: "Sözlü deneme", body: "Sesli ya da yazılı cevapla, sonunda puanını al.", plus: true },
+const PATH: { icon: Icon3DName; title: string; body: string; feature: FeatureKey }[] = [
+  { icon: "alistirma", title: "Seviye tespiti", body: "İstersen kısa bir testle başla; sıran ve düzeyin buna göre ayarlanır.", feature: "practice_set" },
+  { icon: "ders", title: "Ders", body: "Her konu kısa ekranlarla anlatılır; önce dene soruları ve tablolarla.", feature: "lesson" },
+  { icon: "podcast", title: "Podcast", body: "Aynı konuyu iki öğretmenin konuşmasından dinle.", feature: "podcast" },
+  { icon: "konu-testi", title: "Konu testi", body: "Konunun sonunda kontrol; her şıkkın açıklamasıyla.", feature: "quiz" },
+  { icon: "yazili", title: "Yazılı deneme", body: "Bütün konulardan, gerçek sınav gibi. Kâğıda çözüp fotoğrafla da gönderebilirsin.", feature: "written_exam" },
+  { icon: "sozlu", title: "Sözlü Sınav", body: "Sesli ya da yazılı cevapla, sonunda puanını al.", feature: "oral_exam" },
 ];
 
 const PROGRESS = [
@@ -57,7 +59,7 @@ const FAQ = [
   },
   {
     q: "Birden fazla sınavım var.",
-    a: "Her sınav ayrı bir hazırlık ve kendi yolu olur; belgeler birbirine karışmaz. Ücretsiz planda bir hazırlık kurulur; Plus'ta birden çok hazırlık kurabilirsin ve hepsinin içeriği aynı aylık haktan düşer.",
+    a: "Her sınav ayrı bir hazırlık ve kendi yolu olur; belgeler birbirine karışmaz. Birden çok hazırlık kurabilirsin; her içeriğin kredisi aynı kredinden düşer.",
   },
 ];
 
@@ -77,14 +79,14 @@ export default function SinavHazirligiPage() {
             </p>
             <div className="lp-cta-row">
               <Link href="/kayit" className="lp-btn lp-btn--primary">
-                Hazırlığını kur
+                {WELCOME_CTA}
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
               <Link href="/fiyatlandirma" className="lp-btn lp-btn--ghost">
-                Planları gör
+                Paketleri gör
               </Link>
             </div>
-            <p className="lp-fineprint">Ücretsiz planda bir hazırlık · kart istemiyoruz</p>
+            <p className="lp-fineprint">{WELCOME_GIFT} ile başla · her özellik kredinle açık</p>
           </div>
         </section>
 
@@ -121,11 +123,9 @@ export default function SinavHazirligiPage() {
                   <span className="lp-step-no">{index + 1}</span>
                   <h3 className="lp-h3">
                     {step.title}
-                    {step.plus ? (
-                      <span className="lp-plus-chip" data-testid="sh-plus-badge">
-                        Plus
-                      </span>
-                    ) : null}
+                    <span className="lp-credit-chip" data-testid="sh-credit-badge">
+                      {creditLabel(CREDIT_COSTS[step.feature])}
+                    </span>
                   </h3>
                   <p className="lp-muted">{step.body}</p>
                 </li>
@@ -185,11 +185,11 @@ export default function SinavHazirligiPage() {
           <div className="lp-wrap lp-final-inner">
             <Icon3D name="bos-hazirlik" size={72} />
             <h2 id="sh-final" className="lp-h2" data-testid="sh-final-cta">
-              {PLAN_MARKETING_COPY.free.firstCycleCta}
+              {WELCOME_GIFT} ile ilk hazırlığını kur
             </h2>
-            <p className="lp-muted">Podcast, yazılı deneme ve sözlü deneme Plus&apos;ta açılır.</p>
+            <p className="lp-muted">{NO_FEATURE_LOCK_SENTENCE}</p>
             <Link href="/kayit" className="lp-btn lp-btn--primary">
-              Hazırlığını kur
+              {WELCOME_CTA}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </div>

@@ -7,7 +7,7 @@ import type { StudentAccountContext } from "@/lib/student/account-context";
 import { StudentShellProvider } from "@/lib/student/student-shell-context";
 import { UPGRADE_FREE_LINE, UPGRADE_INVITE_LINE, UpgradeSheet } from "@/components/paywall/upgrade-sheet";
 import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
-import { FREE_LIMITS, REFERRAL_GIFT_LESSONS, REFERRAL_MAX_INVITES, defaultFreeMeter, needsPlusOutsideFirstLesson } from "@/lib/billing/free-meters";
+import { FREE_TIER_SENTENCE, REFERRAL_GIFT_LESSONS, REFERRAL_MAX_INVITES, defaultFreeMeter, needsPlusOutsideFirstLesson } from "@/lib/billing/free-meters";
 import { FREE_DOCUMENT_SENTENCE } from "@/lib/billing/free-tier-copy";
 
 /*
@@ -98,9 +98,9 @@ describe("yükseltme kapısı (#3)", () => {
       `Ya da arkadaşını davet et — o hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${REFERRAL_GIFT_LESSONS} ders hediye (en çok ${REFERRAL_MAX_INVITES} davet)`,
     );
     expect(UPGRADE_FREE_LINE).toBe(
-      // 11 Kasım 2026 (ürün sahibinin kararı): ilk dersin döngüsü süreye takılmaz; aynı akşam haftalık ders hakkı
-      // kalktı (ücretsiz hesap = tek ders). Belge ve hazırlık sınırı kapıda da yazılı.
-      `Ücretsiz hesapta ilk hazırlığında ilk dersin (konu anlatımı, kartlar, doğru/yanlış ve konu testi) süre sınırı olmadan açık; ayrıca günde ${FREE_LIMITS.chat} sohbet mesajı ve ayda ${FREE_LIMITS.photo} fotoğraftan soru çözümü var. ` +
+      // Merkezi Kredi (3 Aralık 2026, metin temizliği): ücretsiz cümlesi tek kaynaktan (`FREE_TIER_SENTENCE` = hoş
+      // geldin hediyesi); belge cümlesi kademeli kredi. Kapının kendi metni ödeme/kredi penceresi işinde (A5).
+      `Ücretsiz hesapta ${FREE_TIER_SENTENCE.charAt(0).toLocaleLowerCase("tr")}${FREE_TIER_SENTENCE.slice(1)} var. ` +
         `${FREE_DOCUMENT_SENTENCE} ` +
         `Davet ettiğin arkadaş hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${REFERRAL_GIFT_LESSONS} ders hediye; en çok ${REFERRAL_MAX_INVITES} davet için.`,
     );

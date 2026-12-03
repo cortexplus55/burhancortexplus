@@ -405,7 +405,8 @@ describe("yazma kapsülü", () => {
       fireEvent.click(action);
     });
     expect(container.querySelector("section.cx-rv")).toBeNull();
-    expect(screen.getByText(/Canlı sesli öğretmen Plus'ta\./)).toBeTruthy();
+    // Merkezi Kredi (3 Aralık 2026): kapı cümlesi kredi anlatır (`beyondFreeMessage`); kapının açılması A2'nin işi.
+    expect(screen.getByText(/Canlı sesli öğretmen için kredin yetmiyor\./)).toBeTruthy();
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(calls.some((call) => call.url.includes("realtime-session"))).toBe(false);
   });
@@ -417,7 +418,7 @@ describe("yazma kapsülü", () => {
       fireEvent.click(screen.getByRole("button", { name: "Konuş" }));
     });
     expect(container.querySelector("section.cx-rv")).not.toBeNull();
-    expect(screen.queryByText(/Canlı sesli öğretmen Plus'ta\./)).toBeNull();
+    expect(screen.queryByText(/Canlı sesli öğretmen için kredin yetmiyor\./)).toBeNull();
   });
 
   it("liveTalkSlot verilince kapsülün yerine çizilir", () => {
@@ -649,10 +650,10 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     await act(async () => {
       fireEvent.click(toggle);
     });
-    expect(await screen.findByText(/Yanıtları sesli okuma Plus'ta/)).toBeTruthy();
+    expect(await screen.findByText(/Yanıtları sesli okuma için kredin yetmiyor/)).toBeTruthy();
     expect(window.localStorage.getItem(AUTO_SPEAK_KEY)).toBeNull();
-    expect(chatGateProps("premium_required", false, "Yanıtları sesli okuma").message.startsWith("Yanıtları sesli okuma Plus'ta.")).toBe(true);
-    expect(chatGateProps("premium_required", false).message.startsWith("Bu iş Plus'ta.")).toBe(true);
+    expect(chatGateProps("premium_required", false, "Yanıtları sesli okuma").message.startsWith("Yanıtları sesli okuma için kredin yetmiyor.")).toBe(true);
+    expect(chatGateProps("premium_required", false).message.startsWith("Bu iş için kredin yetmiyor.")).toBe(true);
   });
 
   it("Plus: üst çubukta açılınca kalıcı; yanıt bitince öğretmenin sesiyle kendiliğinden okunur, yeni mesajda susar", async () => {
@@ -710,7 +711,7 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Sesli oku" }));
     });
-    expect(await screen.findByText(/Yanıtları sesli okuma Plus'ta/)).toBeTruthy();
+    expect(await screen.findByText(/Yanıtları sesli okuma için kredin yetmiyor/)).toBeTruthy();
     expect(free.some((call) => call.url.includes("/api/tutor/tts"))).toBe(false);
   });
 

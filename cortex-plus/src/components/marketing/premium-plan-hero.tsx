@@ -1,7 +1,7 @@
-import { FREE_FIRST_LESSON_SENTENCE, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_POOLS_SENTENCE, NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 
-/** 11 Kasım 2026: ücretsizde ne açık, Plus'a ne özel; cümleler tek kaynaktan (`free-tier-copy.ts`). */
-const DEFAULT_DESCRIPTION = `${FREE_FIRST_LESSON_SENTENCE} ${PLUS_ONLY_SENTENCE} Plus ayrıca bütün konuları ve geniş aylık hakkı açar; abonelik kendiliğinden yenilenmez.`;
+/** Merkezi Kredi (3 Aralık 2026): hediye, kilit yok ve iki havuz; cümleler tek kaynaktan (`free-tier-copy.ts`). */
+const DEFAULT_DESCRIPTION = `${WELCOME_GIFT_SENTENCE} ${NO_FEATURE_LOCK_SENTENCE} ${CREDIT_POOLS_SENTENCE} Web aboneliği kendiliğinden yenilenmez.`;
 
 export function PremiumPlanHero({
   eyebrow = "Plus",

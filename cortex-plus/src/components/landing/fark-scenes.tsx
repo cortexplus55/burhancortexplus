@@ -3,6 +3,7 @@ import { ClassShareShowcaseCard } from "@/components/landing/fark-vitrini";
 import { SAME_NOTE_CASE } from "@/lib/marketing/advantage-content";
 import { FARK_LABELS, NOTE_SCENE, PARENT_LINK_SCENE, SILENT_ORAL_SCENE, TWIN_EXAM_SCENE } from "@/lib/marketing/fark-accordion";
 import { splitShowcaseTitle } from "@/lib/marketing/fark-vitrini";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 
 /**
  * "Aynı not, iki ayrı sonuç" akordeonunun durağan sahneleri (Faz 9, 20 Kasım 2026). Durum, istek ve hareket kodu yok:
@@ -12,7 +13,7 @@ import { splitShowcaseTitle } from "@/lib/marketing/fark-vitrini";
 
 const letter = (at: number) => String.fromCharCode(65 + at);
 
-function SceneTitle({ title, plus = false }: { title: string; plus?: boolean }) {
+function SceneTitle({ title, credits }: { title: string; credits?: string }) {
   const { emoji, text } = splitShowcaseTitle(title);
   return (
     <div className="fk-card-head">
@@ -24,7 +25,7 @@ function SceneTitle({ title, plus = false }: { title: string; plus?: boolean }) 
         ) : null}
         {text}
       </h4>
-      {plus ? <span className="fk-plus">{FARK_LABELS.plus}</span> : null}
+      {credits ? <span className="fk-credit">{credits}</span> : null}
     </div>
   );
 }
@@ -109,7 +110,7 @@ export function SameNoteScene() {
   );
 }
 
-/** Sahne 5: çıkmış sorulardan 20 soruluk ikiz sınavın önizlemesi ve mikrofonsuz (yazılı) sözlü. İkisi Plus'ta. */
+/** Sahne 5: çıkmış sorulardan 20 soruluk ikiz sınavın önizlemesi ve mikrofonsuz (yazılı) sözlü; ikisinin de kredisi yazılı. */
 export function TwinExamScene() {
   const exam = TWIN_EXAM_SCENE;
   const oral = SILENT_ORAL_SCENE;
@@ -117,7 +118,7 @@ export function TwinExamScene() {
   return (
     <div className="fk-stack" data-testid="twin-exam-scene">
       <article className="fk-card fk-exam" aria-label={splitShowcaseTitle(exam.title).text}>
-        <SceneTitle title={exam.title} plus />
+        <SceneTitle title={exam.title} credits={creditLabel(CREDIT_COSTS.written_exam)} />
         <p className="fk-kicker">{exam.sample}</p>
         <ol className="fk-cells" aria-hidden>
           {cells.map((topic, at) => (
@@ -139,7 +140,7 @@ export function TwinExamScene() {
       </article>
 
       <article className="fk-card fk-oral" aria-label={splitShowcaseTitle(oral.title).text}>
-        <SceneTitle title={oral.title} plus />
+        <SceneTitle title={oral.title} credits={creditLabel(CREDIT_COSTS.oral_exam)} />
         <p className="fk-kicker">{oral.counter}</p>
         <p className="fk-oral-prompt">{oral.prompt}</p>
         <div className="fk-oral-box">

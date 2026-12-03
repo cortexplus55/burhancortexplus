@@ -1,16 +1,10 @@
-import { documentPagesFor } from "@/lib/billing/plan-value";
-import { FREE_PAGE_TOTAL } from "@/lib/billing/free-tier-copy";
-import { PLAN_ALLOWANCES } from "@/lib/credits/price-table";
-
-const trCount = (n: number) => n.toLocaleString("tr-TR");
+import { DOCUMENT_TIER_LINE } from "@/lib/billing/free-tier-copy";
 
 /**
- * Resmî müfredat kurulumunda "Kendi belgeni de ekle" seçeneğinin açıklaması (6 Kasım 2026, Paket 4). Canlıda
- * "sayfa başı 5 kredi (taranmış sayfa +6) … 15 kredi" yazıyordu; öğrenci kredi sayısı görmez, hak somut işle
- * anlatılır. Sayılar elle yazılmaz: ücretsiz sayfa tavanı ve Plus'ın aylık sayfa karşılığı tek kaynaktan.
+ * Resmî müfredat kurulumunda "Kendi belgeni de ekle" seçeneğinin açıklaması (6 Kasım 2026, Paket 4). Merkezi Kredi
+ * (3 Aralık 2026): belge sayfa sayısına göre kademeli kredilendirilir (`config.ts` `DOCUMENT_UPLOAD_TIERS`, tek kaynak);
+ * eski "ücretsiz hesapta toplam N sayfa / Plus'ta ayda N sayfa" cümlesi kalktı. Sayılar elle yazılmaz.
  */
 export const OWN_DOCUMENT_NOTE =
-  `Belgen sayfa hakkından okunur: ücretsiz hesapta toplam ${trCount(FREE_PAGE_TOTAL)} sayfa, ` +
-  `Plus'ta ayda ${trCount(documentPagesFor(PLAN_ALLOWANCES.plusMonthly).pages)} sayfaya kadar not. ` +
-  `Belgen bir üniteyi kapsıyorsa o ünitenin dersine "Senin belgenden ek" bölümü ünite başına bir kez eklenir. ` +
-  `Hazır içerik yine ücretsiz.`;
+  `Belgen sayfa sayısına göre kredilendirilir: ${DOCUMENT_TIER_LINE}. ` +
+  `Belgen bir üniteyi kapsıyorsa o ünitenin dersine "Senin belgenden ek" bölümü ünite başına bir kez eklenir.`;

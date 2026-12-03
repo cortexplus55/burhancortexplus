@@ -4,6 +4,7 @@ import { readSource } from "./helpers/node-sources";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ADDON_PACKS, CREDIT_PRICE_TABLE, PLAN_ALLOWANCES, allowanceInWork } from "@/lib/credits/price-table";
 import { allowanceWorkLine } from "@/lib/billing/tier-presentation";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 
 /**
  * Kredi sistemi v2 (8 Ekim 2026, ürün sahibinin kararı). 1 kredi = $0,001
@@ -16,13 +17,17 @@ import { allowanceWorkLine } from "@/lib/billing/tier-presentation";
 const read = (path: string) => readSource(path);
 
 describe("kredi sistemi v2: sayılar", () => {
-  it("Faz 4 plan karşılıkları: Plus ~200 ders / 310 test / 4.350 sohbet, Sınav Haftası ve Sigma", () => {
-    expect(allowanceInWork(PLAN_ALLOWANCES.plusMonthly)).toEqual({ messages: 4350, lessons: 197 });
-    expect(allowanceInWork(PLAN_ALLOWANCES.sigmaMonthly)).toEqual({ messages: 14500, lessons: 659 });
+  it("Merkezi Kredi plan satırı: Paket Kredisi (config.ts), adet vaadi yok", () => {
+    // 3 Aralık 2026: paket metinleri "Ayda ~200 ders / 310 test" demez; kredisini söyler.
+    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusMonthly)).toBe("Ayda 600 Kredi");
+    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusWeekly, "hafta")).toBe("Haftada 350 Kredi");
+    expect(allowanceWorkLine(PLAN_ALLOWANCES.sigmaMonthly)).toBe("Ayda 2.200 Kredi");
+    // Eski yardımcı yalnız kalan çağıranlar için (kredi göstergesi işi); sayılar tarifeden.
+    expect(allowanceInWork(PLAN_ALLOWANCES.plusMonthly)).toEqual({
+      messages: Math.floor(600 / CREDIT_COSTS.chat_message),
+      lessons: Math.floor(600 / CREDIT_COSTS.lesson),
+    });
     expect(allowanceInWork(PLAN_ALLOWANCES.free)).toEqual({ messages: 0, lessons: 0 });
-    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusMonthly)).toBe("Ayda ~200 ders / 310 test / 4.350 sohbet");
-    expect(allowanceWorkLine(PLAN_ALLOWANCES.plusWeekly, "hafta")).toBe("Haftada ~115 ders / 178 test / 2.500 sohbet");
-    expect(allowanceWorkLine(PLAN_ALLOWANCES.sigmaMonthly)).toBe("Ayda ~660 ders / 1.035 test / 14.500 sohbet");
   });
 
   it("hakkının tamamını kullanan Plus öğrencisi bile zarar ettirmiyor; ek paketler tam kullanımda %50", () => {

@@ -90,9 +90,10 @@ describe("pazarlama kopyası ücretsizde açık özelliği Plus'a yazmaz", () =>
     const lines = plusBenefitLines().join(" ");
     expect(lines).not.toMatch(/podcast/i);
     expect(lines).not.toMatch(/sözlü/i);
-    // Faz 4: plan satırı ders / test / sohbet karşılığıyla (`planWorkLine`).
-    expect(lines).toMatch(/Ayda ~200 ders \/ 310 test \/ 4\.350 sohbet/);
-    expect(lines).toMatch(/300 sayfa/);
+    // Merkezi Kredi (3 Aralık 2026): plan satırı Paket Kredisiyle (config.ts), adet vaadi yok; kilit yok.
+    expect(lines).toContain("Ayda 600 Paket Kredisi");
+    expect(lines).toContain("Bütün özellikler açık");
+    expect(lines).not.toMatch(/~\s?\d+ ders|\d+ test \/|sohbet|Plus'ta/);
   });
 });
 

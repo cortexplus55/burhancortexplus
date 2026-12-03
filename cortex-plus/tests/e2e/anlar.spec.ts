@@ -233,7 +233,7 @@ for (const size of SIZES) {
     await app.getByRole("button", { name: "Sonraki önerme" }).click();
     await app.getByRole("button", { name: /^Yanlış/ }).click();
     await app.getByRole("button", { name: "Sonucu gör" }).click();
-    expect(await primaries(page)).toEqual([expect.stringMatching(/Plus önizlemelerini gör/)]);
+    expect(await primaries(page)).toEqual([expect.stringMatching(/Diğer özellikleri gör/)]);
   });
 }
 

@@ -1,6 +1,7 @@
-import { planWorkEquivalent } from "@/lib/credits/price-table";
+import { NO_FEATURE_LOCK_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { formatTryWhole } from "@/lib/format";
-import { EXAM_WEEK_OFFER_THRESHOLD_DAYS, FREE_DAILY_LIMITS, PAID_PLANS, actionCost } from "@/lib/entitlements/config";
+import { EXAM_WEEK_OFFER_THRESHOLD_DAYS, FREE_DAILY_LIMITS, PAID_PLANS } from "@/lib/entitlements/config";
 import type { Action, Gate, GateReason } from "@/lib/entitlements/types";
 
 /*
@@ -64,7 +65,8 @@ export const FEATURE_COPY: Partial<Record<Action, { name: string; sentence: stri
   "cram.export": { name: "Sınav sabahı kağıdı", sentence: "Tüm formüller, sınav tuzakları ve yanlışların tek sayfada." },
 };
 
-const BUNDLE_LINE = "Plus ile birlikte açılanlar: 1 dk video, sözlü sınav, yazılı deneme, sınav sabahı kağıdı.";
+/** Merkezi Kredi (3 Aralık 2026): paket bazlı kilit yok; pencere kilit değil kredi anlatır. */
+const BUNDLE_LINE = NO_FEATURE_LOCK_SENTENCE;
 
 const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"] as const;
 /** Ay adının bulunma eki (Türkçe ses uyumu ve sert ünsüz benzeşmesi; sabit, ay adları kapalı bir küme). */
@@ -129,9 +131,7 @@ export function sheetContent(input: SheetInput): SheetContent | null {
   const now = input.now ?? new Date();
   const plusPrice = price(input.prices.plusMonthly);
   const sigmaPrice = price(input.prices.sigmaMonthly);
-  // Faz 4: plan karşılığı fiyat sayfasıyla aynı (`planWorkEquivalent`).
-  const plusWork = planWorkEquivalent(PAID_PLANS.plus.allowance);
-  const sigmaWork = planWorkEquivalent(PAID_PLANS.sigma.allowance);
+  // Merkezi Kredi (3 Aralık 2026): adet vaadi ("ayda ~N ders") yok; paket kredisi ve işin kredisi yazılır.
   const resetAt = input.gate?.resetAt;
 
   if (reason === "free_first_lesson_used") {
@@ -144,8 +144,8 @@ export function sheetContent(input: SheetInput): SheetContent | null {
     if (week) options.push({ plan: "week", title: "Sınav Haftası", note: `Sınavına ${days} gün var`, price: weekPrice ? `${weekPrice} / 7 gün` : null });
     return {
       reason,
-      title: "Yeni ders için Plus gerekli",
-      body: [`Ücretsiz hakkın olan ilk ders kullanıldı. Plus'ta ayda yaklaşık ${thousands(plusWork.lessons)} ders hazırlayabilirsin.`],
+      title: "Yeni ders için kredi gerekli",
+      body: [`Yeni ders + Canlı Defter ${creditLabel(CREDIT_COSTS.lesson)}. Plus her ay ${thousands(PAID_PLANS.plus.allowance)} Paket Kredisi verir.`],
       options,
       primary: { label: "Plus'a geç", href: payHref("plus", input.action), plan: "plus" },
       ...(week ? { secondary: { label: "Sınav Haftası", href: payHref("week", input.action), plan: "week" as const } } : {}),
@@ -156,7 +156,7 @@ export function sheetContent(input: SheetInput): SheetContent | null {
     const feature = FEATURE_COPY[input.action];
     return {
       reason,
-      title: feature ? `${feature.name} Plus ile açılır` : "Bu özellik Plus ile açılır",
+      title: feature ? `${feature.name} için kredi gerekli` : "Bu özellik için kredi gerekli",
       body: [...(feature ? [feature.sentence] : []), BUNDLE_LINE],
       ...(feature?.mini ? { mini: feature.mini } : {}),
       options: [],
@@ -170,7 +170,7 @@ export function sheetContent(input: SheetInput): SheetContent | null {
     return {
       reason,
       title: `Bugünkü ${limit} mesajın bitti`,
-      body: [`Hakkın yarın yenilenir. Plus'ta ayda yaklaşık ${thousands(plusWork.chats)} sohbet mesajı var.`],
+      body: [`Öğretmene her mesaj ${creditLabel(CREDIT_COSTS.chat_message)}. Plus her ay ${thousands(PAID_PLANS.plus.allowance)} Paket Kredisi verir.`],
       meter: `${limit} / ${limit} kullanıldı`,
       ...(left ? { reset: `Yenilenme ${left}` } : {}),
       options: [],
@@ -196,14 +196,14 @@ export function sheetContent(input: SheetInput): SheetContent | null {
   const day = resetAt ? resetDay(resetAt) : null;
   if (reason === "plus_quota_90") {
     const remaining = input.gate?.remaining ?? 0;
-    const lessonsLeft = Math.floor(remaining / Math.max(1, actionCost("lesson.create")));
+    const left = `${thousands(Math.max(0, remaining))} Kredi kaldı`;
     const used = input.gate?.limit ? Math.round(((input.gate.limit - remaining) / input.gate.limit) * 100) : null;
     return {
       reason,
       title: "Aylık limitine yaklaşıyorsun",
-      body: [day ? `${day.on} sıfırlanır · yaklaşık ${thousands(lessonsLeft)} ders kaldı` : `yaklaşık ${thousands(lessonsLeft)} ders kaldı`],
+      body: [day ? `Paket Kredin ${day.on} sıfırlanır · ${left}` : left],
       ...(used !== null ? { figure: `%${used}` } : {}),
-      options: [{ plan: "sigma", title: "Sigma", note: `Ayda yaklaşık ${thousands(sigmaWork.lessons)} ders`, price: sigmaPrice ? `${sigmaPrice} / ay` : null }],
+      options: [{ plan: "sigma", title: "Sigma", note: `Ayda ${thousands(PAID_PLANS.sigma.allowance)} Paket Kredisi`, price: sigmaPrice ? `${sigmaPrice} / ay` : null }],
       primary: { label: "Sigma'ya geç", href: payHref("sigma", input.action), plan: "sigma" },
       secondary: { label: "Sıfırlanmayı beklerim" },
     };
@@ -211,9 +211,9 @@ export function sheetContent(input: SheetInput): SheetContent | null {
 
   return {
     reason,
-    title: "Bu ayki hakkın doldu",
+    title: "Bu ayki Paket Kredin bitti",
     body: [
-      ...(day ? [`Yeni ders ve mesajlar ${day.on} açılır`] : []),
+      ...(day ? [`Dönemin ${day.on} biter; süresiz Ek Kredi ile hemen devam edebilirsin.`] : []),
       "Daha önce hazırladığın dersler, kartlar ve testler açık kalır.",
     ],
     options: [],

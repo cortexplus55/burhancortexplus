@@ -10,7 +10,7 @@ import {
 } from "@/lib/marketing/advantage-content";
 import * as landing from "@/lib/marketing/landing-content";
 import { allFarkAccordionCopy } from "@/lib/marketing/fark-accordion";
-import { PHOTO_PAGE_LIMITS } from "@/lib/billing/entitlements";
+import { DOCUMENT_MAX_PAGES } from "@/lib/credits/config";
 import { DEFAULT_STANDARD } from "@/lib/learning/mock-exam/types";
 
 /* Vitrin farkları (1 Kasım 2026): rakip marka adı yok, her Cortex iddiasının kodda kanıtı var. */
@@ -74,11 +74,11 @@ describe("vitrin farkları", () => {
     }
   });
 
-  it("sayılar koddan: 20 soruluk deneme ve Plus sayfa sınırı", () => {
+  it("sayılar koddan: 20 soruluk deneme ve tek seferde yüklenebilen en çok sayfa (Merkezi Kredi)", () => {
     expect(DEFAULT_STANDARD.questionCount).toBe(20);
     expect(ADVANTAGE_ROWS[0].cortex.body).toContain(`${DEFAULT_STANDARD.questionCount} soruluk`);
-    expect(PRICING_ADVANTAGE.items[0].body).toContain(String(PHOTO_PAGE_LIMITS.plus));
-    expect(PHOTO_PAGE_LIMITS.plus).toBeGreaterThanOrEqual(100);
+    expect(PRICING_ADVANTAGE.items[0].body).toContain(`${DOCUMENT_MAX_PAGES} sayfaya kadar`);
+    expect(DOCUMENT_MAX_PAGES).toBeGreaterThanOrEqual(100);
   });
 
   it("bölümler istemci kodu ya da istek içermez (misafir ücretli iş tetiklemez)", () => {
