@@ -16,7 +16,8 @@ export function uploadPreview(docs: readonly UploadPageKinds[]): { textPages: nu
     const photo = Math.max(0, Math.floor(doc.photoPages || 0));
     textPages += text;
     photoPages += photo;
-    credits += documentUploadCredits({ textPages: text, photoPages: photo });
+    // Merkezi kredi (3 Aralık 2026): belge başına kademeli; 150'yi aşan belge kredi düşmeden reddedilir (0 sayılır).
+    credits += documentUploadCredits({ textPages: text, photoPages: photo }) ?? 0;
   }
   return { textPages, photoPages, credits };
 }
