@@ -3690,6 +3690,10 @@ yazım kuralları, 27 Ekim'in "öğrenci kendi düğümünü açar" kuralı. Ger
 | `/ornek` girişsiz ve 0 Kredi kalır | — |
 | **Hukuki metinler 2026-12-03:** Kullanım Koşulları ve satış metinleri iki havuzu, kademeli belge ücretini, iadeyi ve süresiz Ek Kredi'yi anlatır; herkes bir sonraki girişte bir kez yeniden onaylar | `terms-text.ts`, `texts.ts`, `versions.ts` |
 | **Satın alma e-postası** adet değil kredi satırı yazar ("600 Paket Kredisi hesabında; dönem sonunda sıfırlanır. Ek Kredi süresizdir.") | `lifecycle-templates.ts` |
+| **İstemci kapısı cüzdandan okur** (4 Aralık 2026, E2E turunda bulundu): `snapshotFromAccount` önce `account.credits`'i okur (Paket Kredisi + Ek Kredi; eski `balance` / `freeAllowanceRemaining` yalnız cüzdan yoksa). Önce eski alanları okuyordu: 25 Kredi Hediye'si olan ücretsiz hesap her kartta kilitli görünüyordu | `entitlements/gate.ts` |
+| **Kredi yetmeyen kapı "Yetersiz Kredi" açar:** `<Gate>` kilidi `insufficient_credits` ise tıklama sayfayı değiştirmez, `openInsufficientCredits({required, available, returnPath})` çağırır (`aria-haspopup="dialog"`, ekran okuyucuda "Kredi yetmiyor"); paket penceresi ve "PLUS" yazısı yok. Kurucuda kilit hiç yok | `components/entitlements/gate.tsx` (`creditShortfall`) |
+| **%90 penceresi kalan krediyi yazar** ("Paket Kredin 12 Aralık'ta sıfırlanır · 60 Kredi kaldı"); önce işin kaç kez yapılabileceğini (`remaining`) kredi diye yazıyordu. `Gate` artık `credits`, `required`, `usedPercent` taşır | `entitlements/sheet-copy.ts`, `types.ts` |
+| Yolun sıradaki kartında "Aç (X Kredi)" ile "Atla (0 Kredi)" ana düğmenin yerinde tek satır (`.cp-step-actions`, ana düğme 52 px, telefonda ikisi 44 px, satır kaymaz); fiyat sayfasında Ek Kredi "Satın al" 46 px. Kahramanın alt satırı "25 Kredi Hediye · Her özellik kredinle açık" (820 px'te iki satıra sığar) | `path-step-access.css`, `ui-v2-pay.css`, `landing-content.ts` (`HERO_FOOT`) |
 
 ### Özellik kuralları
 
@@ -3723,7 +3727,9 @@ Bekçi: `merkezi-kredi-sql.test.ts` (göçü PGlite'ta: harcama sırası, tekill
 kurucu muafiyeti, PayTR, ödeme iadesi, kapı–SQL eşliği, sabitler), `merkezi-kredi-servis.test.ts`, `merkezi-kredi-cuzdan.test.ts`,
 `merkezi-kredi-arayuz.test.tsx`, `merkezi-kredi-soru-coz.test.ts`, `merkezi-kredi-kesim-noktalari.test.ts`, `kredi-kapisi.test.ts`,
 `merkezi-kredi-metin-temizligi.test.ts`, `yeni-sorularla-uret*.test.ts(x)`, `anti-clone-kurali.test.ts`, `ders-yolu-atla.test.ts` (PGlite),
-`on-uretim-yok-sirali-yol.test.tsx`, `admin-refund-action.test.ts`.
+`on-uretim-yok-sirali-yol.test.tsx`, `admin-refund-action.test.ts`, `hak-arayuzu.test.tsx` (kredi kapısı ve %90 penceresi); e2e
+`hak-arayuzu.spec.ts` (⚡ 25 Kredi, kredisi biten hesapta "Yetersiz Kredi", sohbette 402), `faz8.spec.ts` (stüdyo kartı kilitsiz;
+fikstür `/e2e/studyo?kredi=yok`), kayıt düğmesi `[data-hero-cta]` ile (metin `WELCOME_CTA`).
 
 ## Canlı sesli öğretmen ve arayüz cilası (3 Aralık 2026)
 

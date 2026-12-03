@@ -80,7 +80,9 @@ for (const size of [
       expect(height).toBe(40);
     }
     expect(m.puck).toBe(0);
-    expect(m.brand).toEqual(["Devam et"]);
+    // Merkezi Kredi (3 Aralık 2026): tek marka düğmesi etkin adımın "Aç ({X} Kredi)"ı (açılmışsa "Devam et").
+    expect(m.brand).toHaveLength(1);
+    expect(m.brand[0]).toMatch(/^(Aç \(\d+ Kredi\)|Devam et.*)$/);
     // 29 Kasım 2026: kart her genişlikte akışta, yolun başında (telefonda alt çubuğun üstünde sabit katman yok).
     expect(m.cardPosition).toBe("static");
     expect(m.cardBottom).toBeLessThanOrEqual(m.firstSectionTop);
@@ -126,7 +128,8 @@ test("telefonda kart: rozetler görünür, ad en çok iki satır, 'Diğer' + Dev
     const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
     const title = element.querySelector(".cp-path-next-title")!;
     const more = box(".cx-next-more");
-    const primary = box(".cp-exam-continue--primary");
+    // Merkezi Kredi: "Aç" ile "Atla" ana düğmenin yerinde tek satır (kap `.cp-step-actions`).
+    const primary = box(element.querySelector(".cp-step-actions") ? ".cp-step-actions" : ".cp-exam-continue--primary");
     const actions = box(".cp-path-next-actions");
     return {
       height: Math.round(element.getBoundingClientRect().height),
@@ -148,7 +151,9 @@ test("telefonda kart: rozetler görünür, ad en çok iki satır, 'Diğer' + Dev
   expect(m.primary[0]).toBe(44);
   expect(Math.abs(m.primary[1] as number)).toBeLessThanOrEqual(1);
   expect(m.primary[2]).toBe(true);
-  expect(m.brandText).toBe("Devam et");
+  expect(m.brandText).toMatch(/^(Aç \(\d+ Kredi\)|Devam et.*)$/);
+  await expect(card.getByTestId("path-skip-step")).toBeVisible();
+  expect(Math.round((await card.getByTestId("path-skip-step").boundingBox())!.height)).toBe(44);
   expect(m.moreLabel).toBe("Diğer seçenekler");
   // İkincil eylemler kapalıyken görünmez; ⋯ açar, etiketler aynı; Escape kapatır.
   await expect(card.getByRole("button", { name: "Başka birini seç" })).toBeHidden();

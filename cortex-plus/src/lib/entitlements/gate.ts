@@ -25,7 +25,22 @@ export function snapshotFromAccount(
 ): EntitlementSnapshot {
   const { plan, weekDaysLeft } = resolvePlan(account, now);
   const paid = plan === "plus" || plan === "week" || plan === "sigma";
-  const allowance = account.quotaAllowance ?? account.subscriptionAllowance ?? (paid ? PAID_PLANS[plan].allowance : 0);
+  /*
+    Merkezi Kredi (4 Aralık 2026): kapı iki havuzdan okur (Paket Kredisi + Ek Kredi, `account.credits`). Önce eski
+    sütunlardan (`balance`, eski dönem kotası) okuyordu; #767'den beri onlar sıfır olduğu için 25 Kredi Hediye'si olan
+    ücretsiz öğrenci her işi kilitli görüyordu. Özet yoksa (göçten önceki önbellek) eski alanlar yedek.
+  */
+  const credits = account.credits;
+  const allowance =
+    (credits && credits.periodCreditsTotal > 0 ? credits.periodCreditsTotal : null) ??
+    account.quotaAllowance ??
+    account.subscriptionAllowance ??
+    (paid ? PAID_PLANS[plan].allowance : 0);
+  const periodRemaining = credits ? credits.periodCredits : (account.quotaRemaining ?? account.freeAllowanceRemaining);
+  const usedPercent =
+    credits && credits.periodCreditsTotal > 0
+      ? Math.round(((credits.periodCreditsTotal - Math.min(credits.periodCredits, credits.periodCreditsTotal)) / credits.periodCreditsTotal) * 100)
+      : account.usedPercent;
   return {
     plan,
     ...(weekDaysLeft !== undefined ? { weekDaysLeft } : {}),
@@ -33,15 +48,16 @@ export function snapshotFromAccount(
     ...(paid
       ? {
           quota: {
-            remaining: account.quotaRemaining ?? account.freeAllowanceRemaining,
+            remaining: periodRemaining,
             allowance: Math.max(1, allowance),
-            usedPercent: account.usedPercent,
+            usedPercent,
             ...(account.resetsAtIso ? { resetsAt: account.resetsAtIso } : {}),
           },
         }
       : {}),
-    // Merkezi Kredi: "Ücretsiz gibi gör" açıkken kurucu kendi cüzdanından öder (SQL `deduct_user_credits`).
-    balance: Math.max(0, account.balance),
+    // Ek Kredi (süresiz) ve ücretsiz hesabın hediyesi; paketsiz hesapta Paket Kredisi de buraya eklenir (dönem kalmışsa).
+    // "Ücretsiz gibi gör" açıkken kurucu kendi cüzdanından öder (SQL `deduct_user_credits`).
+    balance: Math.max(0, credits ? credits.bonusTopupCredits + (paid ? 0 : credits.periodCredits) : account.balance),
     ...extra,
   };
 }
@@ -67,14 +83,15 @@ function creditGate(snapshot: EntitlementSnapshot, action: Action): Gate {
   const quota = snapshot.quota;
   const period = snapshot.plan === "free" || snapshot.plan === "founder" ? "lifetime" : PAID_PLANS[snapshot.plan].period;
   const available = Math.max(0, quota?.remaining ?? 0) + Math.max(0, snapshot.balance);
-  if (available < price) return { state: "locked", reason: "insufficient_credits", period, remaining: 0 };
+  if (available < price) return { state: "locked", reason: "insufficient_credits", period, remaining: 0, required: price, credits: available };
   const warn = snapshot.plan === "plus" && quota && quota.usedPercent >= PLUS_QUOTA_WARN_PERCENT;
   return {
     state: "limited",
     reason: warn ? "plus_quota_90" : "quota_ok",
     period,
-    ...(quota ? { limit: quota.allowance } : {}),
+    ...(quota ? { limit: quota.allowance, usedPercent: quota.usedPercent } : {}),
     remaining: Math.floor(available / price),
+    credits: available,
     ...(quota?.resetsAt ? { resetAt: quota.resetsAt } : {}),
   };
 }

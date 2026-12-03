@@ -81,6 +81,12 @@ function account(input: boolean | FixturePlan, rights?: FixtureRights, quota?: n
           quotaAllowance: 600,
           quotaRemaining: Math.round(600 * (1 - quota / 100)),
           resetsAtIso: "2026-12-12T00:00:00.000Z",
+          // Merkezi Kredi (4 Aralık 2026): cüzdan da aynı kalan krediyi gösterir (üst çubuk ve pencere aynı sayıyı söyler).
+          credits: {
+            ...fixtureCredits(kind),
+            periodCredits: Math.round(600 * (1 - quota / 100)),
+            totalCredits: Math.round(600 * (1 - quota / 100)),
+          },
         }
       : {}),
   } as StudentAccountContext;
