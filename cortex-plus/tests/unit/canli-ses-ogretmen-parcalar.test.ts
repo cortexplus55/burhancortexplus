@@ -102,8 +102,8 @@ describe("konuşmanın sohbete kaydı", () => {
   });
 
   it("başlık öğrencinin ilk cümlesinden; yoksa yedek ad", () => {
-    expect(conversationTitleFrom([{ role: "user", content: "Kesirleri anlatır mısın? Bir de örnek ver." }])).toBe("Kesirleri anlatır mısın?");
-    expect(conversationTitleFrom([{ role: "assistant", content: "Merhaba" }])).toBe("Sesli ders");
+    expect(conversationTitleFrom([{ role: "user", content: "Kesirleri anlatır mısın? Bir de örnek ver." }])).toBe("Sesli görüşme · Kesirleri anlatır mısın?");
+    expect(conversationTitleFrom([{ role: "assistant", content: "Merhaba" }])).toBe("Sesli görüşme");
   });
 });
 

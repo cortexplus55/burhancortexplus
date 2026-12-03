@@ -11,7 +11,8 @@ import {
   type GrowthStore,
 } from "@/lib/growth/growth-prompt";
 import { InviteStrip } from "@/components/growth/invite-strip";
-import { REFERRAL_GIFT } from "@/lib/billing/free-tier-copy";
+import { INVITE_STRIP_TEXT } from "@/lib/billing/free-tier-copy";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 
 /*
   Faz 11C (`ui.v2.buyume`): büyüme yerleşimlerinin ortak kuralları ve ana ekran davet şeridi. Günde en çok bir öneri
@@ -83,7 +84,8 @@ describe("ana ekran davet şeridi", () => {
     render(<InviteStrip url="https://cortexplus.app/kayit?ref=ABC" plan="free" />);
     const region = await screen.findByRole("region", { name: "Arkadaşını getir" });
     // Merkezi Kredi (3 Aralık 2026): hediye kredisiyle (config.ts REWARD_CREDITS.referral), adet vaadi yok.
-    expect(region.textContent).toContain(`İkinize de ${REFERRAL_GIFT}`);
+    expect(region.textContent).toContain(INVITE_STRIP_TEXT);
+    expect(INVITE_STRIP_TEXT).toBe(`Arkadaşını getir · İkinize de ${REWARD_CREDITS.referral} Kredi hediye`);
     expect(capture).toHaveBeenCalledWith("share_prompt_shown", { source: "growth", placement: "home_invite", plan: "free" });
     expect(JSON.stringify(capture.mock.calls)).not.toContain("ref=ABC");
     await act(async () => {

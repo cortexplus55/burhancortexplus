@@ -8,7 +8,7 @@ const PLUS_ONLY_ACTIONS = ["PODCAST_GENERATE", "ORAL_EXAM_GENERATE", "PRACTICE_E
 /**
  * Kredi v3 ve sayıya dayalı ücretsiz katman (24 Ekim 2026, ürün sahibinin kararı): "Haftada 3 ders,
  * günde 3 mesaj, fotoğraf 1"; derse dahil olanlar sayılmaz, Araçlar dersten düşer; ses Plus'ta; davette
- * iki tarafa 3 ders hediye; yıllık planlar satıştan kalkar.
+ * iki tarafa bir kez davet hediyesi (o günkü fiyatla üç ders); yıllık planlar satıştan kalkar.
  *
  * Göçler canlıdaki yayın sırasıyla PGlite'ta çalışır (docs/delivery/KREDI-SISTEMI.md, "Canlıya geçiş"):
  *   v2 → (a) 20261024121000, koddan önce: eski kod v2 gibi, yeni kod sayaçla → (c) 20261024120000 +

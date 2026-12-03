@@ -416,7 +416,11 @@ export async function createRealtimeSession(
   const call = await deps.createCall({
     apiKey: deps.apiKey,
     sdp: body.sdp,
-    session: realtimeSessionConfig({ instructions: context.instructions, sttTerms: context.sttTerms ?? [] }),
+    session: realtimeSessionConfig({
+      instructions: context.instructions,
+      sttTerms: context.sttTerms ?? [],
+      sttTopic: context.sttTopic ?? null,
+    }),
     userId,
   });
   if (!call.ok) {

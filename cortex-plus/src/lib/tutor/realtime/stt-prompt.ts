@@ -27,8 +27,8 @@ export const STT_UNIVERSAL_TERMS: readonly string[] = [
 /** İpucuna giren hazırlık terimi sayısı ve metnin toplam boyu (model için kısa tutulur). */
 export const STT_PREP_TERM_MAX = 40;
 export const STT_PROMPT_MAX_CHARS = 1500;
-/** Hazırlık terimlerinin metindeki payı (karakter): evrensel listeye de yer kalsın. */
-export const STT_PREP_TERMS_MAX_CHARS = 900;
+/** Hazırlık terimlerinin metindeki payı (karakter): aktif ders, sayı kılavuzu ve evrensel listeye de yer kalsın. */
+export const STT_PREP_TERMS_MAX_CHARS = 800;
 const TERM_MAX_CHARS = 70;
 
 /** Başlığı ipucu terimine indirir: kazanım kodu, işaretleme ve satır sonu gider; harf taşımayan ya da uzun metin düşer. */
@@ -74,10 +74,20 @@ export function sttTermsFromPrep(prepTitle: unknown, rows: SttTopicRow[]): strin
 }
 
 /**
- * Yazıya döküm modelinin ipucu metni (serbest metin). Hazırlık terimleri evrensel listeden önce yazılır: sınır aşılırsa
- * kesilen evrensel liste olur, öğrencinin kendi konuları kalır.
+ * Sayı ve süre kılavuzu (3 Aralık 2026, Burhan: "1 gün dedim, 7 gün anlaşıldı"). Kısa Türkçe sayı sözcükleri birbirine
+ * benzer ve ilk heceleri kolay yutulur; model ipucundaki yazım örneklerine göre yazar. Örnekler evrenseldir (her derste
+ * geçen süre, sayı ve sıra sözcükleri), konuya özel bilgi taşımaz.
  */
-export function buildTranscriptionPrompt(prepTerms: readonly string[] = []): string {
+export const STT_NUMBER_GUIDE =
+  "Sayıları ve süreleri dikkatle, söylendiği gibi rakamla yaz: 1 gün, 2 gün, 3 gün, 7 gün, 1 hafta, 10 dakika; " +
+  "bir, iki, üç, yedi, on birbirine karıştırılmaz. Soru numarası, yüzde, kesir, formül ve birimi eksiksiz yaz.";
+
+/**
+ * Yazıya döküm modelinin ipucu metni (serbest metin). Sıra: genel çerçeve, aktif ders, sayı/süre kılavuzu, öğrencinin
+ * konuları, evrensel terimler. Sınır aşılırsa kesilen evrensel liste olur; aktif ders, kılavuz ve öğrencinin kendi
+ * konuları kalır.
+ */
+export function buildTranscriptionPrompt(prepTerms: readonly string[] = [], activeTopic: string | null = null): string {
   const own: string[] = [];
   let ownChars = 0;
   for (const term of unique(prepTerms.map((item) => cleanSttTerm(item)), STT_PREP_TERM_MAX)) {
@@ -89,9 +99,11 @@ export function buildTranscriptionPrompt(prepTerms: readonly string[] = []): str
   const universal = STT_UNIVERSAL_TERMS.filter((term) => !ownKeys.has(fold(term)));
   const head =
     "Türkçe birebir özel ders konuşması. Öğrenci sınav konularını soruyor. Kısaltmaları ve terimleri Türkçe ders " +
-    "kitabındaki yazımıyla yaz; kelimenin son sesini düşürme, kısaltmayı yarım bırakma.";
+    "kitabındaki yazımıyla yaz; kelimenin ilk ve son sesini düşürme, kısaltmayı yarım bırakma.";
+  const topic = cleanSttTerm(activeTopic);
+  const topicLine = topic ? ` Aktif ders: ${topic}.` : "";
   const ownLine = own.length ? ` Öğrencinin çalıştığı konular ve terimler: ${own.join("; ")}.` : "";
-  let text = `${head}${ownLine} Sık geçen terimler: `;
+  let text = `${head}${topicLine} ${STT_NUMBER_GUIDE}${ownLine} Sık geçen terimler: `;
   const kept: string[] = [];
   for (const term of universal) {
     const next = kept.length ? `, ${term}` : term;

@@ -41,11 +41,16 @@ export const REALTIME_TRANSCRIBE_MODEL = "gpt-4o-transcribe";
 export const REALTIME_TRANSCRIBE_LANGUAGE = "tr";
 
 /**
- * Dönüş algılama (sunucu tarafı ses etkinliği). Sessizlik 700 ms: kelimenin sondaki zayıf sesi (kısaltmanın son harfi)
- * söz bitti sayılıp kesilmesin; baş payı 350 ms: sözün ilk hecesi kayda girsin.
+ * Dönüş algılama (sunucu tarafı ses etkinliği). 3 Aralık 2026 (Burhan: "1 gün dedim, 7 gün anlaşıldı"): kısa Türkçe
+ * sayı ve kelimelerin ilk hecesi ("bir", "üç", "yedi") kayda girmeden konuşma başlamış sayılıyordu.
+ *   - Baş payı 450 ms (önce 350): konuşma algılanmadan önceki ses de kayda girer, ilk hece yutulmaz.
+ *   - Sessizlik 750 ms (önce 700): doğal duraksamada cümle erken bölünmez, kelimenin zayıf son sesi kesilmez.
+ *   - Eşik 0,55 (önce 0,5): oda gürültüsü ve hoparlörden sızan öğretmen sesi "öğrenci konuştu" sayılmaz, gerçek söz
+ *     yine yakalanır.
  */
-export const REALTIME_VAD_SILENCE_MS = 700;
-export const REALTIME_VAD_PREFIX_MS = 350;
+export const REALTIME_VAD_SILENCE_MS = 750;
+export const REALTIME_VAD_PREFIX_MS = 450;
+export const REALTIME_VAD_THRESHOLD = 0.55;
 
 export const REALTIME_MINUTE_SECONDS = LIVE_VOICE_BILLING.minuteSeconds;
 /** Dakikanın kredisi (15; tek kaynak `config.ts`). */

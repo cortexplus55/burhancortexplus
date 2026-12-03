@@ -8,6 +8,7 @@ import {
   REALTIME_TRANSCRIBE_MODEL,
   REALTIME_VAD_PREFIX_MS,
   REALTIME_VAD_SILENCE_MS,
+  REALTIME_VAD_THRESHOLD,
   REALTIME_VOICE,
 } from "@/lib/tutor/realtime/config";
 import { buildTranscriptionPrompt } from "@/lib/tutor/realtime/stt-prompt";
@@ -30,9 +31,10 @@ const CREATE_TIMEOUT_MS = 15_000;
 
 /**
  * Oturum ayarı (`session` alanı). `sttTerms`: öğrencinin hazırlığının konu başlıkları; yazıya döküm ipucuna girer
- * (evrensel sınav ve ders terimleriyle birlikte), böylece dersin kendi terimleri doğru yazılır.
+ * (evrensel sınav ve ders terimleriyle birlikte), böylece dersin kendi terimleri doğru yazılır. `sttTopic`: aktif
+ * dersin / hazırlığın adı (ipucunun başında "Aktif ders").
  */
-export function realtimeSessionConfig(input: { instructions: string; sttTerms?: readonly string[] }) {
+export function realtimeSessionConfig(input: { instructions: string; sttTerms?: readonly string[]; sttTopic?: string | null }) {
   return {
     type: "realtime" as const,
     model: REALTIME_MODEL,
@@ -43,16 +45,16 @@ export function realtimeSessionConfig(input: { instructions: string; sttTerms?: 
       input: {
         // Birebir derste öğrenci cihaza yakın konuşur: yakın alan süzgeci (uzak alan süzgeci zayıf son sesleri yiyebiliyor).
         noise_reduction: { type: "near_field" as const },
-        // Dil açıkça Türkçe; ipucu metni evrensel terimler + öğrencinin kendi konuları.
+        // Dil açıkça Türkçe (otomatik dil algılama yok); ipucu: aktif ders, sayı/süre kılavuzu, terimler.
         transcription: {
           model: REALTIME_TRANSCRIBE_MODEL,
           language: REALTIME_TRANSCRIBE_LANGUAGE,
-          prompt: buildTranscriptionPrompt(input.sttTerms ?? []),
+          prompt: buildTranscriptionPrompt(input.sttTerms ?? [], input.sttTopic ?? null),
         },
-        // Söz, 700 ms sessizlikten sonra bitmiş sayılır (kelimenin son sesi kesilmesin); sözünü keserse öğretmen susar.
+        // Söz, 750 ms sessizlikten sonra bitmiş sayılır; 450 ms baş payı ilk heceyi tutar; sözünü keserse öğretmen susar.
         turn_detection: {
           type: "server_vad" as const,
-          threshold: 0.5,
+          threshold: REALTIME_VAD_THRESHOLD,
           prefix_padding_ms: REALTIME_VAD_PREFIX_MS,
           silence_duration_ms: REALTIME_VAD_SILENCE_MS,
           create_response: true,

@@ -131,7 +131,7 @@ const BANNED: [RegExp, string][] = [
   [/kişisel çalışma planı|çalışma planı ve ilerleme/i, "çalışma planı ekranı emekli"],
   // Kredi v3 (24 Ekim 2026). "Sınırsız hazırlık" doğru (hazırlık sayısı); "sınır yok" Plus'ın aylık hakkını yok sayar.
   [/sınır yok/i, "Plus'ın aylık hakkı var (ayda yaklaşık 200 ders); 'Plus'a geçip beklemeden devam edebilirsin' yazın"],
-  [/katına|katlan/i, "davet çarpanı kalktı; iki tarafa bir kez 3 ders hediye"],
+  [/katına|katlan/i, "davet çarpanı kalktı; iki tarafa bir kez 25 Kredi hediye"],
   [/günlük hak/i, "ücretsiz günlük kredi yok; hak sayaçla: ilk ders, günde 3 mesaj, ayda 7 fotoğraf"],
   // Faz 4: fotoğraf hakkı aylık (ayda 7). "Günde N fotoğraf" artık her N için yanlış; aylık sayı sabitten.
   [/günde \d+ (fotoğraf|foto)/i, `ücretsiz hesapta ayda ${FREE_LIMITS.photo} fotoğraftan çözüm (FREE_PHOTO_PER_MONTH)`],
@@ -174,7 +174,7 @@ describe("yasak vaatler", () => {
     for (const line of [
       "Belgenin tamamı, sınırsız hazırlık",
       `İlk ders, günde 3 mesaj, ayda ${FREE_LIMITS.photo} fotoğraf`,
-      "Arkadaşını davet et, ikinize de 3 ders hediye",
+      "Arkadaşını davet et, ikinize de 25 Kredi hediye",
     ]) {
       expect(caught(line), line).toBe(false);
     }
@@ -192,7 +192,7 @@ describe("yasak vaatler", () => {
     expect(card).toContain("referralSteps(summary)");
   });
 
-  // Yükseltme kapısı "haftada 3 ders, günde 3 mesaj ve 1 fotoğraf … 3 ders hediye" diye elle yazıyordu. Merkezi Kredi
+  // Yükseltme kapısı "haftada 3 ders, günde 3 mesaj ve 1 fotoğraf … davet hediyesi" cümlesini elle yazıyordu. Merkezi Kredi
   // (3 Aralık 2026): kapı tek pencere ("Yetersiz Kredi"); paketler ve davet hediyesi tek kaynaktan (`config.ts`).
   it("yükseltme kapısı paketleri ve davet hediyesini koddan okur", () => {
     const sheet = withoutComments(read("src/components/credits/insufficient-credits-dialog.tsx"));

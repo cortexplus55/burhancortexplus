@@ -15,6 +15,8 @@ import {
   type RealtimeTickResponse,
 } from "@/lib/tutor/realtime/config";
 import { RealtimeEngine, type EngineEffect, type TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import { SpeechPacer } from "@/lib/tutor/realtime/speech-pacer";
+import { setCreditTotal } from "@/lib/credits/wallet-store";
 
 /*
   Canlı sesli öğretmenin istemci kancası (21 Kasım 2026). WebRTC bağlantısını kurar (mikrofon → RTCPeerConnection →
@@ -27,6 +29,10 @@ import { RealtimeEngine, type EngineEffect, type TranscriptUpdate } from "@/lib/
   bitince görüşme temizce kapanır (konuşma sohbete kaydedilir).
 
   Hâller: idle → connecting ("Eğitmene bağlanılıyor...") → listening / thinking / speaking → ended | error.
+
+  Sesle eşzamanlı söz (3 Aralık 2026): öğretmenin yazıya dökümü sesten önce gelir; `onTranscript`'e doğrudan değil
+  `SpeechPacer` üzerinden, ses gerçekten çaldıkça kelime kelime gider (her karede, `requestFrame`). Öğrenci araya girince
+  ya da görüşme kapanınca söz o an görünen kelimede donar; sohbete de yalnız duyulan kısım kaydedilir.
 */
 
 export type RealtimeTutorStatus = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "ended" | "error";
@@ -53,6 +59,9 @@ export type RealtimeClientDeps = {
   createAudio: () => HTMLAudioElement;
   createAudioContext: () => AudioContext | null;
   now: () => number;
+  /** Bir sonraki karede çağırır (tarayıcıda requestAnimationFrame; yoksa ~16 ms zamanlayıcı). */
+  requestFrame: (callback: () => void) => number;
+  cancelFrame: (handle: number) => void;
 };
 
 export type UseRealtimeTutorOptions = {
@@ -77,6 +86,12 @@ export type RealtimeTutorController = {
   elapsed: number;
   /** Bakiye bir sonraki dakikaya yetmiyor ve dakikanın son 15 saniyesi: nazik uyarı gösterilir. */
   lowCredit: boolean;
+  /** Sunucunun son bildirdiği bakiye (ödenen dakikadan sonra); bağlanmadan ve kurucuda null. */
+  credits: number | null;
+  /** Ödenmiş dakika sayısı (0: bağlantı henüz bildirilmedi). */
+  paidMinutes: number;
+  /** Dakikanın süresi (sn). */
+  minuteSeconds: number;
   cards: BoardCard[];
   start: () => Promise<void>;
   stop: () => void;
@@ -87,6 +102,15 @@ export type RealtimeTutorController = {
 };
 
 export const DEFAULT_REALTIME_ENDPOINT = "/api/tutor/realtime-session";
+
+/**
+ * Mikrofon ayarları (zorunlu): yankı giderme öğretmenin hoparlörden gelen sesinin "öğrenci konuştu" sanılıp sözü
+ * kesmesini önler; gürültü bastırma ve otomatik kazanç kısa Türkçe kelimelerin ("bir", "üç", "yedi") ilk hecesinin
+ * kaybolmasını azaltır. Tek kanal: konuşma tanıma için yeterli, bant genişliği az.
+ */
+export const MIC_CONSTRAINTS: MediaStreamConstraints = {
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+};
 
 /** Görselin veri kanalına sığması için denenecek boylar (uzun kenar, kalite). */
 const IMAGE_STEPS: readonly [number, number][] = [
@@ -127,6 +151,14 @@ function browserDeps(): RealtimeClientDeps {
       }
     },
     now: () => Date.now(),
+    requestFrame: (callback) =>
+      typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame(() => callback())
+        : (setTimeout(callback, 16) as unknown as number),
+    cancelFrame: (handle) => {
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(handle);
+      clearTimeout(handle);
+    },
   };
 }
 
@@ -197,6 +229,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [muted, setMuted] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [lowCredit, setLowCredit] = useState(false);
+  const [credits, setCredits] = useState<number | null>(null);
+  const [paidMinutes, setPaidMinutes] = useState(0);
+  const [minuteSeconds, setMinuteSeconds] = useState(60);
   const [cards, setCards] = useState<BoardCard[]>([]);
 
   const optionsRef = useRef(options);
@@ -215,6 +250,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const inputMeter = useRef<{ analyser: AnalyserNode; buffer: Uint8Array } | null>(null);
   const outputMeter = useRef<{ analyser: AnalyserNode; buffer: Uint8Array } | null>(null);
   const engineRef = useRef<RealtimeEngine | null>(null);
+  const pacerRef = useRef<SpeechPacer | null>(null);
+  const frameRef = useRef<number | null>(null);
   const sessionRef = useRef<{
     id: string;
     /** Bağlantının sunucuya bildirildiği an (saat ve dakikalar buradan sayılır); bildirilmeden null. */
@@ -244,6 +281,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   );
 
   const clearTimers = () => {
+    if (frameRef.current !== null) deps().cancelFrame(frameRef.current);
+    frameRef.current = null;
     if (clockRef.current) clearInterval(clockRef.current);
     if (tickRef.current) clearTimeout(tickRef.current);
     if (dropRef.current) clearTimeout(dropRef.current);
@@ -288,17 +327,56 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     else pendingSends.current.push(payload);
   };
 
+  /** Öğretmenin sesle açılan sözünü ekrana iletir; açılmayı bekleyen söz varsa bir sonraki karede yeniden bakar. */
+  const pump = () => {
+    const pacer = pacerRef.current;
+    if (!pacer) return;
+    for (const update of pacer.drain(deps().now())) optionsRef.current.onTranscript?.(update);
+    if (pacer.active && activeRef.current && !finishingRef.current) {
+      if (frameRef.current === null) {
+        frameRef.current = deps().requestFrame(() => {
+          frameRef.current = null;
+          pump();
+        });
+      }
+    }
+  };
+
+  /** Ses kesildi: çalan ve sırada bekleyen sözler o an görünen kelimede donar; makine de yalnız duyulanı saklar. */
+  const freezeSpeech = () => {
+    const pacer = pacerRef.current;
+    const engine = engineRef.current;
+    if (!pacer) return;
+    for (const id of pacer.interrupt(deps().now())) engine?.truncate(id, pacer.frozenText(id) ?? "");
+  };
+
   const apply = (effects: EngineEffect[]) => {
+    const now = deps().now();
     for (const effect of effects) {
       if (effect.type === "send") send(effect.event);
-      else if (effect.type === "transcript") optionsRef.current.onTranscript?.(effect.turn);
-      else if (effect.type === "card") {
+      else if (effect.type === "transcript") {
+        // Öğrencinin sözü geldiği gibi; öğretmeninki sesle eşzamanlı (hız ayarlayıcı üzerinden).
+        if (effect.turn.role === "assistant" && pacerRef.current) pacerRef.current.text(effect.turn, now);
+        else optionsRef.current.onTranscript?.(effect.turn);
+      } else if (effect.type === "audio") {
+        if (effect.state === "started") pacerRef.current?.audioStarted(now);
+        else if (effect.state === "stopped") pacerRef.current?.audioStopped(now);
+        else freezeSpeech();
+      } else if (effect.type === "card") {
         setCards((current) => [...current, effect.card]);
         optionsRef.current.onBoardCard?.(effect.card);
       } else if (effect.type === "status" && activeRef.current && !finishingRef.current) {
         setStatus(effect.status);
       }
     }
+    pump();
+  };
+
+  /** Sunucunun bildirdiği bakiye: kalan süre buradan; kredi göstergesi de aynı değere çekilir. */
+  const noteBalance = (balance: number | null | undefined) => {
+    if (typeof balance !== "number" || !Number.isFinite(balance)) return;
+    setCredits(balance);
+    setCreditTotal(balance);
   };
 
   const attachMeter = (stream: MediaStream, target: typeof inputMeter) => {
@@ -350,6 +428,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       if (data?.ok) {
         session.paidMinutes = Math.max(session.paidMinutes, data.minute);
         session.nextAffordable = data.nextAffordable !== false;
+        setPaidMinutes(session.paidMinutes);
+        noteBalance(data.balance);
         scheduleTick();
         return;
       }
@@ -392,6 +472,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           session.connectedAt = deps().now();
           session.paidMinutes = Math.max(1, data.minute);
           session.nextAffordable = data.nextAffordable !== false;
+          setPaidMinutes(session.paidMinutes);
+          noteBalance(data.balance);
           setElapsed(0);
           clockRef.current = setInterval(() => {
             const live = sessionRef.current;
@@ -425,6 +507,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     if (finishingRef.current || !activeRef.current) return;
     finishingRef.current = true;
     clearTimers();
+    // Ses durdu: söz o an görünen kelimede donar (okunmamış kalan metin ekrana basılmaz, sohbete de yazılmaz).
+    freezeSpeech();
+    pump();
     const session = sessionRef.current;
     const engine = engineRef.current;
     const seconds =
@@ -496,12 +581,15 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     reportedRef.current = false;
     sessionRef.current = null;
     engineRef.current = new RealtimeEngine();
+    pacerRef.current = new SpeechPacer();
     setProblem(null);
     setMessage(null);
     setCards([]);
     setElapsed(0);
     setMuted(false);
     setLowCredit(false);
+    setCredits(null);
+    setPaidMinutes(0);
     setStatus("connecting");
 
     let mic: MediaStream;
@@ -509,7 +597,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       if (typeof navigator !== "undefined" && !navigator.mediaDevices?.getUserMedia && !optionsRef.current.deps?.getUserMedia) {
         throw Object.assign(new Error("no_media"), { name: "NotFoundError" });
       }
-      mic = await d.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      mic = await d.getUserMedia(MIC_CONSTRAINTS);
     } catch (error) {
       const kind = mediaProblem(error);
       fail(kind, kind === "mic_denied" ? MIC_DENIED_MESSAGE : kind === "mic_missing" ? MIC_MISSING_MESSAGE : REFUSAL_MESSAGE.failed);
@@ -621,6 +709,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       paidMinutes: 0,
       nextAffordable: true,
     };
+    setMinuteSeconds(answer.minuteSeconds);
     setAccess(answer.access);
     try {
       await pcRef.current?.setRemoteDescription({ type: "answer", sdp: answer.sdp });
@@ -697,8 +786,26 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         }
       }
     };
-     
+    // Bir kez kurulur: kapanış işlevleri yalnız ref okur (her çizimde yeniden bağlanırsa oturum erken kapanırdı).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { status, problem, message, access, muted, elapsed, lowCredit, cards, start, stop, toggleMute, sendImage, readLevels };
+  return {
+    status,
+    problem,
+    message,
+    access,
+    muted,
+    elapsed,
+    lowCredit,
+    credits,
+    paidMinutes,
+    minuteSeconds,
+    cards,
+    start,
+    stop,
+    toggleMute,
+    sendImage,
+    readLevels,
+  };
 }

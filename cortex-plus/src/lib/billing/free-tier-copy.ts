@@ -64,6 +64,12 @@ export const NO_FEATURE_LOCK_SENTENCE = `Paket bazlı özellik kilidi yok: ${lis
 /** Davet hediyesi (iki tarafa bir kez, Ek Kredi'ye; SQL `grant_referral_gift`): "25 Kredi Hediye". */
 export const REFERRAL_GIFT = `${creditLabel(REWARD_CREDITS.referral)} Hediye`;
 
+/**
+ * Ana ekran davet şeridi (3 Aralık 2026): "Arkadaşını getir · İkinize de 25 Kredi hediye". Eski bant (davet hediyesini ders sayısıyla anlatan)
+ * Merkezi Kredi'den önceki ödülü anlatıyordu; sayı aynı tek kaynaktan (`REWARD_CREDITS.referral`).
+ */
+export const INVITE_STRIP_TEXT = `Arkadaşını getir · İkinize de ${creditLabel(REWARD_CREDITS.referral)} hediye`;
+
 /** Canlı Sesli Öğretmen: paket kilidi yok, dakika başına kredi (`LIVE_VOICE_BILLING`). */
 export const LIVE_VOICE_CLAUSE = `kredisi yeten herkese açık, dakikası ${creditLabel(LIVE_VOICE_BILLING.minuteCredits)}`;
 export const LIVE_VOICE_SENTENCE = `Canlı Sesli Öğretmen ${LIVE_VOICE_CLAUSE}; ilk dakika bağlantı kurulunca düşer.`;

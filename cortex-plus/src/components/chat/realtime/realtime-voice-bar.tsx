@@ -1,11 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { createPortal } from "react-dom";
 import { Camera, Mic, MicOff, Plus, RotateCcw, Square, X } from "lucide-react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+import { getCreditState, subscribeCredits } from "@/lib/credits/wallet-store";
 import { LOW_CREDIT_WARNING, REALTIME_MINUTE_CREDITS, type BoardCard } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import {
+  SESSION_BADGE,
+  formatElapsed,
+  remainingTalk,
+  remainingTalkLabel,
+  type SessionBadgeStatus,
+} from "@/lib/tutor/realtime/session-info";
 import {
   useRealtimeTutor,
   type RealtimeClientDeps,
@@ -32,6 +41,9 @@ import "@/styles/realtime-voice.css";
                               sayfasına gider.
   Kartları çubuk kendisi de çizer (`showBoard`, varsayılan: `onBoardCard` verilmemişse). Bakiye bir sonraki dakikaya
   yetmiyorsa dakikanın son 15 saniyesinde nazik uyarı görünür; dakika bitince görüşme temizce kapanır.
+
+  Üst bilgi şeridi (3 Aralık 2026): geçen süre ("01:24"), kalan konuşma süresi ("Kalan ~4 dk"; kurucuda "Sınırsız") ve
+  durum rozeti. `infoTarget` verilirse şerit oraya (sohbetin üstündeki yuvaya) çizilir; verilmezse çubuğun en üstünde.
 */
 
 export type RealtimeVoiceBarProps = {
@@ -49,6 +61,8 @@ export type RealtimeVoiceBarProps = {
   endpoint?: string;
   deps?: Partial<RealtimeClientDeps>;
   className?: string;
+  /** Üst bilgi şeridinin çizileceği yuva (sohbet ekranının üstü); verilmezse çubuğun içinde. */
+  infoTarget?: HTMLElement | null;
 };
 
 export const STATUS_TEXT: Record<Exclude<RealtimeTutorStatus, "error">, string> = {
@@ -66,9 +80,31 @@ export const CREDIT_INVITE_BODY = `Dakikası ${REALTIME_MINUTE_CREDITS} Kredi; s
 
 const PAY_HREF = "/pay";
 
-export function formatClock(totalSeconds: number): string {
-  const seconds = Math.max(0, Math.floor(totalSeconds));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+/** Üst bilgi şeridi: geçen süre, kalan süre, durum rozeti. Süre her saniye değişir: canlı bölge değil (ekran okuyucu durumu alttaki satırdan duyar). */
+function SessionInfo({
+  status,
+  elapsed,
+  remaining,
+  muted,
+}: {
+  status: SessionBadgeStatus;
+  elapsed: number | null;
+  remaining: string | null;
+  muted: boolean;
+}) {
+  return (
+    <div className="cx-rv-info" role="group" aria-label="Görüşme bilgisi" data-status={status}>
+      <span className="cx-rv-info-time">
+        <span className="sr-only">Geçen süre </span>
+        {formatElapsed(elapsed ?? 0)}
+      </span>
+      {remaining ? <span className="cx-rv-info-left">{remaining}</span> : null}
+      <span className="cx-rv-info-badge" data-status={status}>
+        <span className="cx-rv-info-dot" aria-hidden="true" />
+        {muted && status === "listening" ? "Mikrofon kapalı" : SESSION_BADGE[status]}
+      </span>
+    </div>
+  );
 }
 
 type OrbMode = "idle" | "connecting" | "listening" | "thinking" | "speaking";
@@ -189,10 +225,27 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       : tutor.muted && tutor.status === "listening"
         ? MUTED_TEXT
         : STATUS_TEXT[tutor.status];
-  const clock = live ? formatClock(tutor.elapsed) : null;
 
   const problem = tutor.status === "error" ? tutor.problem : null;
   const action = problem ? PROBLEM_ACTION[problem] : null;
+
+  // Kalan süre: bağlanmadan cüzdanın toplamı, bağlandıktan sonra sunucunun her dakika bildirdiği bakiye.
+  const wallet = useSyncExternalStore(subscribeCredits, getCreditState, getCreditState).summary;
+  const unlimited = tutor.access === "founder" || wallet?.unlimited === true;
+  const remaining = remainingTalkLabel(
+    remainingTalk({
+      unlimited,
+      credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
+      paidMinutes: tutor.paidMinutes,
+      elapsedSeconds: tutor.elapsed,
+      minuteSeconds: tutor.minuteSeconds,
+    }),
+  );
+  const infoStatus: SessionBadgeStatus | null =
+    tutor.status === "connecting" || live ? (tutor.status as SessionBadgeStatus) : null;
+  const info = infoStatus ? (
+    <SessionInfo status={infoStatus} elapsed={live ? tutor.elapsed : null} remaining={remaining} muted={tutor.muted} />
+  ) : null;
 
   return (
     <section
@@ -201,6 +254,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       data-status={tutor.status}
       aria-label="Canlı sesli ders"
     >
+      {info && props.infoTarget ? createPortal(info, props.infoTarget) : info}
       {showBoard && tutor.cards.length ? (
         <div className="cx-rv-board" aria-label="Tahta">
           {tutor.cards.map((card) => (
@@ -220,7 +274,6 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
           <div className="cx-rv-status" aria-live="polite">
             <span className="cx-rv-status-dot" aria-hidden="true" />
             <span className="cx-rv-status-text">{statusText}</span>
-            {clock ? <span className="cx-rv-clock">{clock}</span> : null}
           </div>
         )}
         {notice ? (

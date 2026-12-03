@@ -25,7 +25,7 @@ export function referralShareText(): string {
  * "nasıl artırırım" sorusunu soruyor.
  *
  * 24 Ekim 2026: davet çarpanı kalktı (ürün sahibinin kararı). Arkadaş hesabını
- * doğrulayıp ilk çalışmasını yapınca ikisine de bir kez 3 ders hediye; davet
+ * doğrulayıp ilk çalışmasını yapınca ikisine de bir kez davet hediyesi (o günkü fiyatla üç ders); davet
  * eden en çok 3 davet için alır (SQL `grant_referral_gift`). Kart çarpan
  * alanlarını okumaz: başlık, adımlar ve durum hediyeyi anlatır, durum satırı
  * yazılmış hediyeden gelir (`referral.ts`).

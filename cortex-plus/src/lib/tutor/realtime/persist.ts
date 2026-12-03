@@ -35,6 +35,8 @@ export type VoiceContext = {
    * konu başlıkları ve alt başlıkları. Okunamazsa boş (ders yine başlar, ipucu evrensel terimlerle kalır).
    */
   sttTerms?: string[];
+  /** Aktif dersin / hazırlığın adı (yazıya döküm ipucunda "Aktif ders"); yoksa null. */
+  sttTopic?: string | null;
 };
 
 const STT_TOPIC_LIMIT = 60;
@@ -166,7 +168,8 @@ export async function loadVoiceContext(
     terms: sttTerms,
     mood: todayMood ? dailyMoodFromStored(todayMood) : null,
   });
-  return { instructions, conversationId, prepId, sttTerms };
+  const topicTitle = typeof termsPrep?.title === "string" ? termsPrep.title.trim() : "";
+  return { instructions, conversationId, prepId, sttTerms, sttTopic: topicTitle || null };
 }
 
 /**
