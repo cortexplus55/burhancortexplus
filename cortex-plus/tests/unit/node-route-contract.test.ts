@@ -176,10 +176,6 @@ vi.mock("@/lib/learning/exam-local-session", async (importOriginal) => ({
     return fn ? fn(input) : { action: "generate", topics: undefined };
   },
 }));
-vi.mock("@/lib/learning/lesson-prefetch", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/learning/lesson-prefetch")>()),
-  verifyPrefetchToken: (token: string | null) => (token === "signed" ? { userId: USER, nodeId: NODE } : null),
-}));
 // Öğrenme hafızası (5 Kasım 2026): yenileme yanıttan sonra arka plan işidir; sözleşme yalnız çağrıyı kaydeder, özetin
 // kendisi kendi testinde (ogrenme-hafizasi.test.ts). Okuma (`loadStudentMemory`) gerçek kodla kayıt veritabanına gider.
 vi.mock("@/lib/learning/student-memory", async (importOriginal) => ({
@@ -313,9 +309,11 @@ function attemptRow(payload: Record<string, unknown>, overrides: Record<string, 
 }
 
 function rpc(name: string): { data?: unknown; error?: unknown } | undefined {
-  if (name === "credit_reserve_metered" || name === "credit_reserve") return { data: "reservation-1" };
+  // Merkezi kredi (3 Aralık 2026): ayırma `credit_reserve_amount` ile; eski adlar eski senaryolar için.
+  if (name === "credit_reserve_amount" || name === "credit_reserve_metered" || name === "credit_reserve") return { data: "reservation-1" };
   if (name === "credit_claim_operation") return { data: { state: "claimed", amount: 10 } };
   if (name === "complete_exam_prep_node") return { data: { score: 1, total: 2, nextId: NEXT } };
+  if (name === "skip_exam_prep_node") return { data: { skipped: true, nextId: NEXT, creditsCharged: 0 } };
   if (name === "save_exam_prep_node_answers") return { data: { contentVersion: 2, generationId: GEN } };
   if (name === "award_stars") return { data: 10 };
   return undefined;
@@ -403,14 +401,20 @@ describe("yol etkinliği rotası: eylem sözleşmesi", () => {
     expect(await run(seed("quiz"), { prepId: "x", nodeId: NODE })).toMatchSnapshot();
   });
 
-  it("choose: kilitli düğüm açılır", async () => {
-    expect(await run(seed("quiz", {}, { status: "locked" }), { prepId: PREP, nodeId: NODE, action: "choose" })).toMatchSnapshot();
+  it("sıralı yol: ilerideki kilitli adım 403; etkin adım kilitliyse açılırken açık olur (3 Aralık 2026)", async () => {
+    expect(await run(seed("quiz"), { prepId: PREP, nodeId: NEXT, action: "start", clientRequestId: REQ })).toMatchSnapshot();
+    h.timeline.length = 0;
+    h.engines.runTeacherQuiz = async () => ({ ok: true, questions: [QUIZ_Q1, QUIZ_Q2], stages: [], softKept: 0 });
+    expect(await run(seed("quiz", {}, { status: "locked" }), { prepId: PREP, nodeId: NODE, action: "start", clientRequestId: REQ })).toMatchSnapshot();
   });
 
-  it("warm: ders düğümünde ısınma arkada başlar; öbür türde başlamaz", async () => {
-    expect(await run(seed("lesson"), { prepId: PREP, nodeId: NODE, action: "warm", familiarity: "basics" })).toMatchSnapshot();
-    h.timeline.length = 0;
-    expect(await run(seed("quiz"), { prepId: PREP, nodeId: NODE, action: "warm" })).toMatchSnapshot();
+  it("skip: etkin adım 0 Kredi ile atlanır; kredi ayrılmaz, içerik üretilmez", async () => {
+    expect(await run(seed("quiz"), { prepId: PREP, nodeId: NODE, action: "skip" })).toMatchSnapshot();
+  });
+
+  it("eski eylemler (choose, warm) ve önceden yazım bayrağı artık yok", async () => {
+    expect((await run(seed("quiz"), { prepId: PREP, nodeId: NODE, action: "choose" })).status).toBe(400);
+    expect((await run(seed("lesson"), { prepId: PREP, nodeId: NODE, action: "warm" })).status).toBe(400);
   });
 
   it("review: yazılı denemenin kayıtlı incelemesi", async () => {
@@ -636,46 +640,6 @@ describe("yol etkinliği rotası: start × tür", () => {
     expect(await run(tables, { prepId: PREP, nodeId: NODE, action: "start" })).toMatchSnapshot();
   });
 
-  it("önceden yazılmış test hazırsa beklemeden açılır", async () => {
-    const tables = seed("quiz", {
-      exam_prep_prefetch: [
-        { node_id: NODE, user_id: USER, exam_prep_id: PREP, topic_id: TOPIC, familiarity: "basics", status: "ready", payload: { type: "quiz", questions: [QUIZ_Q1, QUIZ_Q2] }, updated_at: NOW },
-      ],
-    });
-    expect(await run(tables, { prepId: PREP, nodeId: NODE, action: "start", clientRequestId: REQ, familiarity: "basics" })).toMatchSnapshot();
-  });
-
-  it("yazımı süren önceden yazılmış ders devralınır", async () => {
-    const tables = seed("lesson", {
-      exam_prep_prefetch: [
-        {
-          node_id: NODE,
-          user_id: USER,
-          exam_prep_id: PREP,
-          topic_id: TOPIC,
-          familiarity: "basics",
-          status: "creating",
-          payload: { type: "lesson", lesson: PARTIAL_LESSON, building: true, builtAt: NOW },
-          updated_at: NOW,
-        },
-      ],
-    });
-    expect(
-      await run(tables, { prepId: PREP, nodeId: NODE, action: "start", clientRequestId: REQ, lessonStream: true, lessonFormat: 3, familiarity: "basics" }),
-    ).toMatchSnapshot();
-  });
-
-  it("önceden yazım isteği (imzalı iç istek) ve imzasız istek", async () => {
-    h.engines.runTeacherQuiz = async () => ({ ok: true, questions: [QUIZ_Q1, QUIZ_Q2], stages: [], softKept: 1, salvaged: ["kalıp"] });
-    expect(
-      await run(seed("quiz"), { prepId: PREP, nodeId: NODE, action: "start", prefetch: true }, { headers: { "x-cp-lesson-prefetch": "signed" } }),
-    ).toMatchSnapshot();
-    h.timeline.length = 0;
-    expect(
-      await run(seed("quiz"), { prepId: PREP, nodeId: NODE, action: "start", prefetch: true }, { headers: { "x-cp-lesson-prefetch": "bad" } }),
-    ).toMatchSnapshot();
-  });
-
   it("kartlar, doğru/yanlış, sözlü öğretmen motorlarından", async () => {
     h.engines["model:teacher_cards"] = () => ({ ok: true, result: [{ front: "Mitoz", back: "Eş hücre bölünmesi" }] });
     h.engines["model:teacher_true_false"] = () => ({
@@ -721,6 +685,27 @@ describe("yol etkinliği rotası: start × tür", () => {
     ).toMatchSnapshot();
     h.timeline.length = 0;
     expect(await run(seed("podcast"), { prepId: PREP, nodeId: NODE, action: "start", clientRequestId: REQ })).toMatchSnapshot();
+  });
+
+  it("podcast arka planda (uzun adım): 202 bekliyor, üretim yanıttan sonra sürer, bitince hazır bildirimi", async () => {
+    h.engines.runTeacherPodcast = async () => ({
+      ok: true,
+      episode: { title: "Hücre Bölünmesi", chapters: [{ title: "Mitoz", lines: [{ speaker: "Ada", text: "Mitoz eş hücre verir." }] }] },
+      check: [],
+      calls: 2,
+      ms: 0,
+      checkLater: async () => [QUIZ_Q1],
+    });
+    expect(
+      await run(seed("podcast", {}, { premium: true }), {
+        prepId: PREP,
+        nodeId: NODE,
+        action: "start",
+        clientRequestId: REQ,
+        podcastLength: "diyalog",
+        background: true,
+      }),
+    ).toMatchSnapshot();
   });
 
   it("odaklı pratik ve hazır olma yerel oturumdan; kilitli boşluk kaydı açmaz", async () => {

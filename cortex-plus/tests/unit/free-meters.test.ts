@@ -50,8 +50,8 @@ describe("yoldaki adımın sayacı", () => {
     expect(route).toContain("const meterless = premium || (await billingExempt(service, userId).catch(() => false));");
     expect(route).toContain('if (nodeMeter === "plus") {');
     expect(route).toContain('return errorResponse(402, "premium_required");');
-    // Ücretsiz öğrenciye açamayacağı ders önceden yazılmaz.
-    expect(route).toContain('return NextResponse.json({ ok: true, skipped: "free_limit" });');
+    // 3 Aralık 2026: önceden yazım yok; ders yalnız öğrenci açınca (kapıdan geçerek) yazılır.
+    expect(route).not.toContain('skipped: "free_limit"');
   });
 
   it("Araçlar'daki test ve kart varsayılanla dersten düşer; mesaj ve fotoğraf kendi sayacında", () => {

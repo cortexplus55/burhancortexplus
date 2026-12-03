@@ -24,7 +24,8 @@ export function FreeActivityPicker({
   topics: { id: string; label: string; documentTopicNodeId?: string | null; labelOnly?: boolean }[];
   busy?: boolean;
   onClose: () => void;
-  onOpen: (pick: { nodeId: string | null; href: string }) => void;
+  /** `locked`: adım yola eklendi ama sırası gelmedi (3 Aralık 2026, sıralı yol); açılmaz. */
+  onOpen: (pick: { nodeId: string | null; href: string; locked?: boolean }) => void;
 }) {
   const [topicId, setTopicId] = useState(topics[0]?.id ?? "");
   const [missing, setMissing] = useState<string | null>(null);
@@ -56,12 +57,12 @@ export function FreeActivityPicker({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ prepId, tool, topicId: pick.topicId, topicLabel: pick.topicLabel }),
       });
-      const data = (await res.json().catch(() => null)) as { nodeId?: string; href?: string } | null;
+      const data = (await res.json().catch(() => null)) as { nodeId?: string; href?: string; locked?: boolean } | null;
       if (!res.ok || !data?.nodeId || !data.href) {
         setMissing(`${label} şu an açılamadı. Bir kez daha dene.`);
         return;
       }
-      onOpen({ nodeId: data.nodeId, href: data.href });
+      onOpen({ nodeId: data.nodeId, href: data.href, locked: data.locked === true });
     } catch {
       setMissing(`${label} şu an açılamadı. Bir kez daha dene.`);
     } finally {

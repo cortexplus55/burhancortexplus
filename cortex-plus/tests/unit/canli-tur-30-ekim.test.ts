@@ -74,13 +74,15 @@ describe("ders açılışı tek kart, renk anahtarı vaat etmez", () => {
   });
 });
 
-describe("yeni hazırlığın ilk dersi beklemeden açılır", () => {
-  it("kurulum ilk dersi Plus'ta hızlı işlemle önceden yazdırır", () => {
+describe("yeni hazırlığın ilk dersi (3 Aralık 2026, Merkezi Kredi)", () => {
+  it("kurulum hiçbir dersi önceden yazdırmaz; ilk ders öğrenci açınca hızlı işlemle yazılır", () => {
     const create = readSource("src/app/api/learning/exam-prep/create/route.ts");
-    expect(create).toContain("{ firstLesson: true }");
+    expect(create).not.toContain("firstLesson");
+    expect(create).not.toContain("Prefetch");
     const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain("fast: input.charge !== false || input.firstLesson === true,");
-    expect(route).toContain("firstLesson: prefetch && parsed.data.firstLesson === true,");
+    expect(route).toContain("fast: true,");
+    expect(route).not.toContain("firstLesson:");
+    expect(route).not.toContain("parsed.data.firstLesson");
   });
 });
 

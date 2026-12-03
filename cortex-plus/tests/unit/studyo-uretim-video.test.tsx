@@ -61,7 +61,7 @@ afterEach(() => {
 
 describe("1. stüdyo bekleme ekranı", () => {
   it("aşamalar geçen süreyle ilerler; son aşama cevap gelene kadar etkin kalır", () => {
-    expect(studioWaitStages(true)[0]).toBe("Belge okunuyor");
+    expect(studioWaitStages(true)[0]).toBe("Notların taranıyor");
     expect(studioWaitStages(false)[0]).toBe("Konu taranıyor");
     expect(studioWaitStage(0)).toBe(0);
     expect(studioWaitStage(5_000)).toBe(1);
@@ -73,7 +73,7 @@ describe("1. stüdyo bekleme ekranı", () => {
     const signals: AbortSignal[] = [];
     render(<Harness onRun={(signal) => signals.push(signal)} />);
     fireEvent.click(screen.getByText("başlat"));
-    expect(screen.getByText("Belge okunuyor")).toBeTruthy();
+    expect(screen.getByText("Notların taranıyor")).toBeTruthy();
     expect(screen.getByText("Hazırlanırken Hızlı Zihin Isıtma")).toBeTruthy();
     expect(screen.queryByText(STUDIO_WAIT_COPY.slowTitle)).toBeNull();
     act(() => {

@@ -55,6 +55,14 @@ import type { PreviousSet } from "@/lib/learning/regenerate-copy";
 
 /** Önceki set yoksa her çizimde aynı dizi (bağımlılık listeleri yeniden koşmasın). */
 const EMPTY_PREVIOUS_SETS: PreviousSet[] = [];
+import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode, stepCreditCost, stepEstimateLabel } from "@/lib/learning/path-step-access";
+import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
+
+/** Kalıcı arka plan işiyle açılan uzun adımlar (3 Aralık 2026); yazılı deneme ve video kendi işlerinde. */
+const BACKGROUND_STEP_KINDS: ReadonlySet<string> = new Set(["podcast"]);
+/** Kalıcı işin yoklama aralığı (ms). */
+const BACKGROUND_POLL_MS = 3_000;
 
 /** Öbür sekmenin üretimini bekleme: 3 sn'de bir, en çok ~3 dk (ders yazımı tavanı). */
 const SHARED_WAIT_MS = 3_000;
@@ -237,6 +245,11 @@ export type ExamNodeSessionProps = {
   rewriteLesson?: boolean;
   /** Kurulum kartı olmadan doğrudan açılış (havuz dersi ya da "Farklı anlat"); bkz. shouldAutoOpenLesson. */
   autoOpenLesson?: boolean;
+  /**
+   * Yoldan `Aç ({X} Kredi)` ile gelindi (`?ac=1`, 3 Aralık 2026): öğrenci açmayı zaten seçti; kurulum kartı beklemeden
+   * üretim başlar ve ortak bekleme kartı görünür. Sözlü (konu seçimi), yazılı deneme ve "Hazırsın" bunu yok sayar.
+   */
+  autoStart?: boolean;
   /** Doğrudan açılan havuz dersinin sunucuda okunan ilk ekranı (loading önizlemesiyle aynı metin). */
   initialLessonPreview?: LessonPreview | null;
   /** Stage 8 — pdf_learning_v2: restore attempt + debounce + save answers. */
@@ -288,7 +301,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     reviewSaved = false,
     rewriteHref = null,
     rewriteLesson = false,
-    autoOpenLesson = false,
+    autoOpenLesson: autoOpenLessonProp = false,
+    autoStart = false,
     initialLessonPreview = null,
     resumeEnabled = false,
     openAttempt = true,
@@ -312,6 +326,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   } = props;
   const router = useRouter();
   const isAdmin = useIsFounder();
+  // `Aç ({X} Kredi)` (3 Aralık 2026): yoldan açılan adım doğrudan üretilir; kayıtlı içerik ve tekrar kendi yolundan.
+  const autoStartNow = autoStart && !reviewSaved && !replayLesson && !rewriteLesson && !nodeDone && kind !== "oral" && kind !== "readiness" && kind !== "written_exam";
+  const autoOpenLesson = autoOpenLessonProp || autoStartNow;
   /**
    * Ekrandaki konu (30 Ekim 2026, Paket I #8): zayıf konuya yönelen hazırlık geneli adımda (zayıf nokta, odaklı
    * pratik, son kartlar) sunucu konuyu açılışta seçer; oturum ve sonuç başlığı onu yazar. Önceden sayfanın
@@ -436,6 +453,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   const [paywall, setPaywall] = useState(false);
   /** 402'nin kodundan gelen kapı; yoksa etkinliğin varsayılanı (`gateCopy`). */
   const [paywallGate, setPaywallGate] = useState<NodeGate | null>(null);
+  /** Uzun adımın kalıcı işi sürüyor (podcast): kayıt kimliği ve başlangıç. */
+  const [backgroundWait, setBackgroundWait] = useState<{ attemptId: string; startedAt: number } | null>(null);
+  /** Kalıcı iş düştü: motor krediyi iade etti ("Kredin iade edildi"). */
+  const [backgroundFailed, setBackgroundFailed] = useState(false);
   const isPremiumAccount = shellAccount?.isPremium ?? false;
   const [payload, setPayload] = useState<Payload>({});
   const [attemptId, setAttemptId] = useState<string | null>(null);
@@ -710,11 +731,49 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewSaved, resumeEnabled]);
 
-  // Isınma (19 Ekim 2026): ders düğümü açılıp ruh hali / aşinalık ekranı görününce yazım sunucuda
-  // hemen başlar; öğrenci kartlara bakarken ilk kavram hazırlanır, "Ders oluştur" devralır.
-  // Bir kez; "Dersi tekrarla" hariç (o yazdırmaz). Sunucu süren kayıt ya da hazır ders varsa atlar.
-  // Bugün atlandıysa ruh hali yeniden sorulmaz (3 Kasım 2026). localStorage sunucuda yok: ilk çizimden sonra.
+  // Kalıcı işin yoklaması (3 Aralık 2026): kayıt açık (hazır) olunca aynı istek kimliğiyle açılır (0 Kredi, kayıt
+  // sunucuda), düşerse hata ve "Kredin iade edildi". Sayfa açık kaldıkça birkaç saniyede bir sorulur.
+  useEffect(() => {
+    if (!backgroundWait) return;
+    let alive = true;
+    const jobId = `node:${nodeId}`;
+    const tick = async () => {
+      try {
+        const res = await fetch("/api/learning/exam-prep/node", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prepId, nodeId, action: "resume", attemptId: backgroundWait.attemptId, lessonFormat: 3 }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { active?: unknown; completed?: unknown; generation?: unknown; found?: unknown };
+        if (!alive || !res.ok) return;
+        if (data.active === true || data.completed === true) {
+          setBackgroundWait(null);
+          dropRunningJob(jobId);
+          startInFlight.current = false;
+          void start();
+          return;
+        }
+        if (data.generation === "failed" || data.found === false) {
+          setBackgroundWait(null);
+          setBackgroundFailed(true);
+          settleRunningJob(jobId, "failed");
+          clearClientRequestId();
+        }
+      } catch {
+        // ağ koptu: bir sonraki turda yeniden sorulur
+      }
+    };
+    const timer = window.setInterval(() => void tick(), BACKGROUND_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+    // start her render'da yeni; yalnız iş değişince.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backgroundWait?.attemptId, prepId, nodeId]);
+
   // Bugün bu hazırlıkta seçim yapıldıysa (Paket 1b) kart yeniden çıkmaz: seçim uygulanır, kurulum kartı özetini gösterir.
+  // Ruh hali bugün verildiyse kart sorulmaz (3 Kasım 2026). localStorage sunucuda yok: ilk çizimden sonra.
   useEffect(() => {
     if (stage !== "mood" && stage !== "familiarity") return;
     const saved = readSavedSignals(window.localStorage, prepId);
@@ -736,19 +795,20 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     if (stage !== "setup" || (!loading && (generationError || generationFailure))) setAutoOpening(false);
   }, [autoOpening, stage, loading, generationError, generationFailure]);
 
-  const warmedRef = useRef(false);
+  // `?ac=1` tek kullanımlık: yenilemede ikinci üretim başlamasın (kayıt varsa sunucu onu açar).
   useEffect(() => {
-    if (kind !== "lesson" || replayLesson || reviewSaved || warmedRef.current) return;
-    // Ruh hali bugün verildiyse açılış doğrudan kurulum kartıdır (30 Ekim 2026: öneri kartı kalktı); ısınma orada da
-    // başlar. Kurulum kartı ders dışında da var: ısınma yalnız ders düğümünde (yukarıdaki kind koşulu).
-    if (stage !== "familiarity" && stage !== "mood" && stage !== "recommend" && stage !== "setup") return;
-    warmedRef.current = true;
-    void fetch("/api/learning/exam-prep/node", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prepId, nodeId, action: "warm", familiarity, lessonFormat: 3 }),
-    }).catch(() => undefined);
-  }, [kind, replayLesson, reviewSaved, stage, prepId, nodeId, familiarity]);
+    if (!autoStart || typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("ac")) return;
+      url.searchParams.delete("ac");
+      window.history.replaceState(window.history.state, "", url.toString());
+    } catch {
+      // adres güncellenemese de akış sürer
+    }
+    // yalnız açılışta
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (kind !== "readiness" || stage !== "setup" || startInFlight.current) return;
@@ -1217,6 +1277,27 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     }
   }
 
+  /** Yetersiz kredi (merkezi kredi, 3 Aralık 2026): ekran kaybolmadan Yetersiz Kredi penceresi olayla açılır. */
+  function announceShortfall(data: { code?: unknown; required?: unknown; available?: unknown; deficit?: unknown }) {
+    if (isInsufficientCreditsCode(data?.code)) announceInsufficientCredits(insufficientCreditsDetail(data, stepCreditCost(kind)));
+  }
+
+  /**
+   * Uzun adımın kalıcı işi (3 Aralık 2026): sunucu "hazırlanıyor" kaydını açtı, üretim yanıttan sonra sürüyor. Ekran
+   * bekleme kartında kalır ve kaydı yoklar; öğrenci başka sayfaya geçebilir (köşedeki gösterge izler).
+   */
+  function beginBackgroundWait(attemptId: string) {
+    setBackgroundFailed(false);
+    setBackgroundWait({ attemptId, startedAt: Date.now() });
+    trackRunningJob({
+      id: `node:${nodeId}`,
+      label: meta.setupLabel,
+      href: examPrepNodeHref(prepId, nodeId),
+      estimate: stepEstimateLabel(kind),
+      poll: { type: "node", prepId, nodeId, attemptId },
+    });
+  }
+
   /** "Farklı anlat": tık anında bekleme ekranı + istek; gezinme yok (bkz. rewriteMode). */
   function beginRewrite(href: string | null) {
     setRewriteMode(true);
@@ -1331,14 +1412,20 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
               }
             : {}),
           ...(requestedTopic && !isOral ? { activityTopicLabel: requestedTopic.slice(0, 400) } : {}),
-          ...(kind === "podcast" ? { podcastLength } : {}),
+          // Uzun adım kalıcı arka plan işi (3 Aralık 2026): sunucu kaydı açar, üretim yanıttan sonra sürer.
+          ...(kind === "podcast" ? { podcastLength, ...(BACKGROUND_STEP_KINDS.has(kind) && reqId ? { background: true } : {}) } : {}),
           ...(reqId ? { clientRequestId: reqId } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 402) {
+        announceShortfall(data);
         setPaywallGate(nodeGateForCode(data.code, gateCopy, isPremiumAccount, data));
         setPaywall(true);
+        return;
+      }
+      if (res.status === 202 && data.pending === true && typeof data.attemptId === "string") {
+        beginBackgroundWait(data.attemptId);
         return;
       }
       if (!res.ok) {
@@ -1872,6 +1959,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         () => ({ prepId, topicId, clientRequestId: crypto.randomUUID(), statusId }),
       );
       if (res.status === 402) {
+        announceShortfall(data);
         // Ücretsiz hesapta sesli tekrar Plus'ta: kapı "doldu" demez, Pazartesi'ye geri saymaz.
         setPaywallGate(data.code === "premium_required" ? LESSON_PODCAST_GATE : gateCopy);
         setPaywall(true);
@@ -1899,6 +1987,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 402) {
+        announceShortfall(data);
         // Eğitmen notu ders içi yardım: ücretsizde derse dahil, dolan günlük adım sınırı.
         setPaywallGate(nodeGateForCode(data.code, gateCopy, isPremiumAccount));
         setPaywall(true);
@@ -2282,6 +2371,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     rewriteLesson: rewriteMode,
     beginRewrite,
     autoOpening,
+    backgroundWait,
+    backgroundFailed,
+    setBackgroundFailed,
     initialLessonPreview,
     instantLesson,
     rewritePending,

@@ -92,7 +92,7 @@ export async function teacherOralPayload(
   // Öğrenci bekliyorsa yalnız ilk soru düşük düşünme düzeyiyle yazılır ve ekran açılır; kalan sorular yanıttan
   // sonra aynı kurallarla (aynı yapı denetimi, aynı kaynak) arkada yazılıp kayda eklenir. Kredi bir kez (ilk
   // çağrıda); arka yazım ek kredi düşmez. Önceden yazımda bugünkü gibi hepsi birlikte.
-  const split = input.charge !== false && asked >= 3 && Boolean(input.onOralRestLater);
+  const split = asked >= 3 && Boolean(input.onOralRestLater);
   const firstCount = split ? 1 : asked;
   const loopInput = (count: number, extraAvoid: string[]) => ({
     topicLabel: input.topicLabel,
@@ -105,7 +105,7 @@ export async function teacherOralPayload(
     examPoints: input.examPoints,
     examPointsUse: "oral" as const,
     count,
-    urgent: input.charge !== false,
+    urgent: true,
     avoid: [...avoid, ...extraAvoid],
     // "Yeni Sorularla Üret" (kural D): önceki sözlülerin soruları yazara kuralla gider, kalıp kopyası elenir.
     ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
@@ -115,7 +115,6 @@ export async function teacherOralPayload(
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `oral:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     freeMeter: input.freeMeter,
-    charge: input.charge,
     startedAt,
     label: "teacher_oral",
     prepTitle: input.prepTitle,

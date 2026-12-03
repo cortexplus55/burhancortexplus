@@ -46,7 +46,6 @@ export async function teacherPodcastEpisode(
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `podcast:${input.prepId ?? "x"}:${input.topicLabel}:${length}:${Date.now()}`,
     freeMeter: input.freeMeter,
-    charge: input.charge,
     topicLabel: input.topicLabel,
     prepTitle: input.prepTitle,
     pages: withSupport(clean, core),
@@ -71,7 +70,7 @@ export async function teacherPodcastEpisode(
     // Dinleme kontrolü (20 Ekim 2026): senaryodan üç soru; yazılamazsa podcast kontrolsüz gelir.
     listeningCheck: true,
     // Öğrenci bekliyorsa kontrol yayımdan sonra yazılır (30 Ekim 2026); önceden yazımda bugünkü gibi birlikte.
-    deferListeningCheck: input.charge !== false && Boolean(input.onPodcastCheckLater),
+    deferListeningCheck: Boolean(input.onPodcastCheckLater),
   });
   if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons);
   if (outcome.checkLater) input.onPodcastCheckLater?.(outcome.checkLater);

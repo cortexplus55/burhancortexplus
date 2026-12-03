@@ -19,7 +19,6 @@ import { podcastScriptSystem } from "@/lib/learning/podcast-script-writer";
 import { focusedReviewLines, roundOpeningProblems, teacherPodcastLoop } from "@/lib/learning/teacher-podcast-run";
 import { awaitPodcastCheck, podcastCheckPending } from "@/lib/learning/podcast-check";
 import { fillPodcastCheckLater } from "@/lib/learning/podcast-check-later";
-import { LESSON_LOOKAHEAD, prefetchTargets, SLOW_PREFETCH_KINDS } from "@/lib/learning/lesson-prefetch";
 import { loadDocumentGenerationContext, topicScopeLine } from "@/lib/documents/generation-context";
 import type { PodcastEpisode } from "@/lib/learning/podcast-episode";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
@@ -70,7 +69,7 @@ describe("hız: düzeltmeden sonraki denetim yalnız değişen satırlara (öğr
     return { loop, prompts };
   };
 
-  it("öğrenci bekliyorsa ikinci denetim değişen satırı söyler; önceden yazımda bütün podcast yeniden denetlenir", async () => {
+  it("öğrenci bekliyorsa ikinci denetim değişen satırı söyler; beklemeyen (ücretsiz paylaşımlı) yazımda bütün podcast yeniden denetlenir", async () => {
     const waiting = await run(true);
     expect(waiting.loop.problems).toEqual([]);
     expect(waiting.prompts).toHaveLength(2);
@@ -123,7 +122,7 @@ describe("hız: düzeltmeden sonraki denetim yalnız değişen satırlara (öğr
     expect(roundOpeningProblems(withShare(52), ["Metin kısa: 300 kelime"])).toEqual([]);
   });
 
-  it("motor kabuğu: öğrenci beklerken odaklı denetim, önceden yazımda tam", () => {
+  it("motor kabuğu: öğrenci beklerken odaklı denetim, kredisiz yazımda tam", () => {
     const shell = read("src/lib/learning/teacher-podcast-run.ts");
     expect(shell).toContain("const loopOptions = { urgent: !free };");
     expect(shell.match(/teacherPodcastLoop\(ask, input, started, loopOptions\)/g)).toHaveLength(2);
@@ -199,13 +198,13 @@ describe("hız: dinleme kontrolü yayımdan sonra", () => {
     expect(empty.updates[0]!.payload).not.toHaveProperty("check");
   });
 
-  it("rotalar: yol düğümü ve hazırlığın podcast sayfası kontrolü yanıttan sonra; önceden yazımda birlikte", () => {
+  it("rotalar: yol düğümü ve hazırlığın podcast sayfası kontrolü yanıttan sonra (önceden yazım yok, 3 Aralık 2026)", () => {
     const node = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(node).toContain("deferListeningCheck: input.charge !== false && Boolean(input.onPodcastCheckLater),");
+    expect(node).toContain("deferListeningCheck: Boolean(input.onPodcastCheckLater),");
+    expect(node).not.toContain("input.charge");
     // Kayıt iki yerde yazılıyor (yazımı süren kaydın güncellenmesi, yeni kayıt): ikisinde de kontrol arkada istenir.
     expect(node.match(/schedulePodcastCheck\(/g)?.length).toBe(2);
-    expect(node).toContain("after(() => fillPodcastCheckLater(service, { attemptId, prepId, userId, topicLabel, task }))");
-    expect(node).toContain('if (kind !== "lesson" && kind !== "quiz" && kind !== "podcast" && kind !== "oral") return errorResponse(400, "invalid_input");');
+    expect(node).toContain("runLater(() => fillPodcastCheckLater(service, { attemptId, prepId, userId, topicLabel, task }))");
     const session = read("src/components/parity/exam-node-session.tsx");
     expect(session).toContain("if (!podcastCheckPending(payload) || !attemptId) return void finish();");
     expect(session).toContain('jsonPost({ prepId, nodeId, attemptId, action: "progress", lessonFormat: 3 })');
@@ -375,50 +374,6 @@ describe("Araçlar podcast'i: seçilen konu", () => {
 
   it("stüdyo podcast'i kapsam satırını yazara verir", () => {
     expect(read("src/app/api/learning/podcast/generate/route.ts")).toContain("...(source.scopeLine ? { syllabusLine: source.scopeLine } : {}),");
-  });
-});
-
-describe("yolda iki ders önceden (30 Ekim 2026)", () => {
-  type Row = { id: string; kind: string };
-  /** Bir konunun bloğu: ders → test → doğru/yanlış → (podcast | soru-cevap) → ikinci test → kartlar. */
-  const block = (topic: number, audio: string): Row[] =>
-    ["lesson", "quiz", "true_false", audio, "quiz", "spaced"].map((kind, index) => ({ id: `t${topic}-${index}-${kind}`, kind }));
-  const path: Row[] = [...block(1, "podcast"), ...block(2, "qa"), ...block(3, "oral"), ...block(4, "podcast")];
-  const after = (id: string) => path.slice(path.findIndex((row) => row.id === id) + 1);
-
-  it("ders açılınca: penceredeki ilk adım ve sıradaki iki ders", () => {
-    expect(LESSON_LOOKAHEAD).toBe(2);
-    expect(prefetchTargets(after("t1-0-lesson")).map((row) => row.id)).toEqual(["t1-1-quiz", "t2-0-lesson", "t3-0-lesson"]);
-  });
-
-  it("podcast pencerede ikinci sıradaysa da yazılır (yalnız ilki değil)", () => {
-    expect(SLOW_PREFETCH_KINDS.has("podcast")).toBe(true);
-    expect(prefetchTargets(after("t1-1-quiz")).map((row) => row.id)).toEqual(["t1-2-true_false", "t1-3-podcast", "t2-0-lesson", "t3-0-lesson"]);
-  });
-
-  it("ücretsiz hesapta Plus adımı (podcast, sözlü) ne pencerede ne yavaş türde seçilir; dersler yine iki", () => {
-    const skip = new Set(["podcast", "oral", "written_exam"]);
-    const targets = prefetchTargets(after("t1-1-quiz"), skip).map((row) => row.id);
-    expect(targets).not.toContain("t1-3-podcast");
-    expect(targets).toEqual(["t1-2-true_false", "t2-0-lesson", "t3-0-lesson"]);
-  });
-
-  it("son konuda tek ders kaldıysa tek ders; yol bitince boş", () => {
-    expect(prefetchTargets(after("t3-5-spaced")).map((row) => row.id)).toEqual(["t4-0-lesson"]);
-    expect(prefetchTargets([])).toEqual([]);
-  });
-
-  it("tetikleyiciler: açılış ve bitiş aynı hedefleri ister, hazırlık sayfası da; ilk ders hızlı işlem kuralı korunur", () => {
-    const prefetch = read("src/lib/learning/lesson-prefetch.ts");
-    const next = prefetch.slice(prefetch.indexOf("export async function requestNextPrefetch"), prefetch.indexOf("export async function requestPrepPrefetch"));
-    expect(next).toContain("const targets = prefetchTargets(rows, skipKinds);");
-    expect(next).toContain("await Promise.all(targets.map((node) => requestNodePrefetch(service, { ...input, node })));");
-    const prep = prefetch.slice(prefetch.indexOf("export async function requestPrepPrefetch"));
-    expect(prep).toContain("const targets = prefetchTargets(rows, skipKinds, size);");
-    expect(prep).toContain("{ firstLesson: options.firstLesson === true && node.id === lead?.id }");
-    // Kuşak tutmazsa hazır içerik atılır; konu testi dersin parmak iziyle (bu kurallar değişmedi).
-    expect(prefetch).toContain("if (familiarityBand(data.familiarity as Familiarity) !== familiarityBand(input.familiarity) || variantMismatch) {");
-    expect(prefetch).toContain('if (kind === "quiz") return prefetchQuizVariant(input) + options;');
   });
 });
 

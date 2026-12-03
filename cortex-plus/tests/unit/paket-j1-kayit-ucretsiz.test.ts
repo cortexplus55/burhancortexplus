@@ -339,10 +339,11 @@ describe("#3 ilk doz bedava", () => {
     expect(nodeGateForCode("free_topic_limit", base, true)).toBe(base);
   });
 
-  it("sunucu açılışın başında kapıyı sorar; önceden yazım kilitli konuya harcanmaz; 25 sayfa, parçalar bir kez", () => {
+  it("sunucu açılışın başında kapıyı sorar; önceden yazım yok (3 Aralık 2026); 25 sayfa, parçalar bir kez", () => {
     const start = read("src/lib/learning/node/start.ts");
-    expect(start.indexOf("freeTopicGate(service")).toBeLessThan(start.indexOf("requestNextPrefetch(service"));
-    expect(start).toContain('if (prefetch) return NextResponse.json({ ok: true, skipped: "free_topic" });');
+    expect(start.indexOf("freeTopicGate(service")).toBeGreaterThan(-1);
+    expect(start).not.toContain("requestNextPrefetch(");
+    expect(start).not.toContain('skipped: "free_topic"');
     expect(start).toContain("code: FREE_TOPIC_LIMIT_CODE, firstTopic: firstTopicLock");
     // 11 Kasım 2026 (ürün sahibinin kararı): 1. konunun adımının ilk açılışı haftalık ders sayacından düşmez; karar
     // konu kapısından SONRA ve yalnız adım haftalık haktan düşecekken sorulur (davranış: ilk-ders-dongusu.test.ts).

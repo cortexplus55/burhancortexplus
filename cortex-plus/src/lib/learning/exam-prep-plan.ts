@@ -13,7 +13,8 @@ export type PlanNodeKind =
   | "final_check"
   | "readiness";
 
-export type NodeStatus = "locked" | "ready" | "done";
+/** "skipped" (3 Aralık 2026): 0 Kredi ile atlandı; geçilmiş sayılır, tamamlanmış sayılmaz. */
+export type NodeStatus = "locked" | "ready" | "done" | "skipped";
 
 /**
  * exam_prep_nodes.session_meta. Takvim kurucusunun yazdığı alanlar;

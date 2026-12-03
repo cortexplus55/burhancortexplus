@@ -140,10 +140,9 @@ describe("kredi ayırması, ret kodları ve ekran", () => {
     expect(photo.canRetryNow).toBe(false);
   });
 
-  it("önceden yazım da sigortaya bakar; kurucu kokpiti tavanı yazar ve durumu gösterir", () => {
+  it("önceden yazım yok (3 Aralık 2026): sigorta yalnız kredi ayırmasında; kurucu kokpiti tavanı yazar ve durumu gösterir", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain('spendBreakerBlocks(createServiceClient(), caller.userId, { meter: "lesson" })');
-    expect(route.indexOf("spendBreakerBlocks(")).toBeLessThan(route.indexOf("after(async () =>"));
+    expect(route).not.toContain("spendBreakerBlocks(createServiceClient(), caller.userId");
     const actions = read("src/app/admin/cockpit-actions.ts");
     expect(actions).toContain("export async function saveDailySpendCap(");
     expect(actions).toContain("key: SPEND_CAP_FLAG");

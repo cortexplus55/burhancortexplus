@@ -1,5 +1,7 @@
 "use client";
 
+import { dropRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { estimateLabel } from "@/lib/credits/config";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { rememberMockTiming } from "@/lib/learning/mock-exam/client-timing";
@@ -162,6 +164,7 @@ export function MockExamSetup({
     if (!patch) {
       runRef.current = null;
       clearStoredMockRun(prepId);
+      dropRunningJob(`mock:${prepId}`);
       return;
     }
     const next: StoredMockRun = {
@@ -171,6 +174,15 @@ export function MockExamSetup({
     };
     runRef.current = next;
     writeStoredMockRun(prepId, next);
+    // Yazılı deneme kalıcı iştir (3 Aralık 2026): öğrenci sayfadan ayrılsa da köşedeki gösterge kâğıdı izler.
+    trackRunningJob({
+      id: `mock:${prepId}`,
+      label: "Yazılı Deneme",
+      href: `/deneme-sinavlari/${prepId}/deneme/kurulum`,
+      estimate: estimateLabel("written_exam"),
+      poll: { type: "mock", prepId, since: next.startedAt, jobId: next.jobId ?? null },
+      startedAt: Date.parse(next.startedAt) || Date.now(),
+    });
   }
 
   function stopWatch() {

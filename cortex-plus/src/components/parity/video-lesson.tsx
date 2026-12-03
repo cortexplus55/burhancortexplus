@@ -1,5 +1,8 @@
 "use client";
 
+import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { CREDIT_COSTS, estimateLabel } from "@/lib/credits/config";
+import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode } from "@/lib/learning/path-step-access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,6 +38,11 @@ import type { AcademicDomain } from "@/lib/learning/visual-scenes/archetype";
 import type { ReelBeat, ReelVisual } from "@/lib/learning/visual-scenes/schema";
 
 type Topic = { id: string; label: string };
+
+/** Köşe göstergesindeki işin kimliği: konu + tarz. */
+function videoRunningJobId(topicId: string, chosen: string): string {
+  return `video:${topicId}:${chosen}`;
+}
 
 /**
  * Video kurulumu (kıyas ürünü: "Video — 1 dakikalık video dersi izle — Hızlı ve görsel —
@@ -111,10 +119,12 @@ export function VideoLessonSetup({
       if (!alive) return;
       if (state === "error") return;
       if (state?.status === "done") {
+        dropRunningJob(videoRunningJobId(job.topicId, job.chosen));
         openVideo(state.videoId);
         return;
       }
       if (state?.status === "failed") {
+        settleRunningJob(videoRunningJobId(job.topicId, job.chosen), "failed");
         setStep("failed");
         return;
       }
@@ -136,6 +146,19 @@ export function VideoLessonSetup({
     };
   }, [step, job?.topicId, job?.chosen, readJob, openVideo]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Köşedeki "devam eden iş" göstergesi (3 Aralık 2026): öğrenci sayfadan çıksa da iş izlenir. */
+  function trackVideoJob(topicId: string, chosen: VideoStyle | "sketch_reel", startedAt: number) {
+    const sketch = chosen === "sketch_reel";
+    trackRunningJob({
+      id: videoRunningJobId(topicId, chosen),
+      label: sketch ? "1 Dk Çizimli Video" : "Video ders",
+      href: `/deneme-sinavlari/${prepId}/video?topicId=${encodeURIComponent(topicId)}${sketch ? "&mode=sketch_reel" : ""}`,
+      estimate: estimateLabel(sketch ? "sketch_video" : "video_lesson"),
+      poll: { type: "video", prepId, topicId, mode: sketch ? "sketch_reel" : "image", style: chosen },
+      startedAt,
+    });
+  }
+
   async function make(topicId: string, chosen: VideoStyle | "sketch_reel" = style) {
     const sketch = chosen === "sketch_reel";
     setJob({ topicId, chosen, stage: "queued", startedAt: Date.now() });
@@ -148,6 +171,7 @@ export function VideoLessonSetup({
     }
     if (existing !== "error" && existing?.status === "running") {
       setJob({ topicId, chosen, stage: existing.stage, startedAt: existing.startedAt });
+      trackVideoJob(topicId, chosen, existing.startedAt);
       return;
     }
     try {
@@ -172,6 +196,9 @@ export function VideoLessonSetup({
         return;
       }
       if (res.status === 402) {
+        if (isInsufficientCreditsCode((body as { code?: unknown }).code ?? body.error)) {
+          announceInsufficientCredits(insufficientCreditsDetail(body as Record<string, unknown>, CREDIT_COSTS[sketch ? "sketch_video" : "video_lesson"]));
+        }
         toast.error(body.error === "insufficient_credits" ? "Bu ayki hakkın video için yetmiyor." : "Video ders Plus'ta.");
         setStep("intro");
         return;
@@ -182,6 +209,7 @@ export function VideoLessonSetup({
       }
       if (res.status === 202 && body.job?.status === "running") {
         setJob({ topicId, chosen, stage: body.job.stage, startedAt: body.job.startedAt });
+        trackVideoJob(topicId, chosen, body.job.startedAt);
         return;
       }
       throw new Error();
@@ -206,7 +234,7 @@ export function VideoLessonSetup({
           ))}
         </ul>
         <p>
-          {sketchJob ? VIDEO_WAIT_COPY.sketchTime : VIDEO_WAIT_COPY.imageTime} · {elapsed} sn
+          {estimateLabel(sketchJob ? "sketch_video" : "video_lesson") ?? (sketchJob ? VIDEO_WAIT_COPY.sketchTime : VIDEO_WAIT_COPY.imageTime)} · {elapsed} sn
         </p>
         <p className="cp-video-note">{VIDEO_WAIT_COPY.leaveOk}</p>
       </section>

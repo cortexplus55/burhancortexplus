@@ -1,8 +1,7 @@
 import { NextResponse, after } from "next/server";
-import { requestPrepPrefetch } from "@/lib/learning/lesson-prefetch";
 import { recordPendingMaterials } from "@/lib/learning/pending-materials";
 import { requestPendingAdvance } from "@/lib/learning/pending-windows";
-import { ensureTeacherAnalyses, loadPrepDocumentIds, TEACHER_ANALYSIS_WAIT_MS } from "@/lib/documents/teacher-analysis-run";
+import { ensureTeacherAnalyses, loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { z } from "zod";
 import { PREP_DOCUMENT_REQUEST_MAX } from "@/lib/learning/prep-topic-list";
 import { errorResponse, withUser } from "@/lib/api/guards";
@@ -502,21 +501,10 @@ export async function POST(request: Request) {
     masterPlan: Boolean(scheduleSummary),
   };
   const setupDeferred = await saveSetupFinish(service, { prepId: result.prepId, userId, finish: setupFinish });
-  let settleSetup: () => void = () => undefined;
-  const setupSettled = new Promise<void>((resolve) => {
-    settleSetup = resolve;
-  });
   if (setupDeferred) {
-    after(async () => {
-      try {
-        await runPrepSetupFinish(service, { prepId: result.prepId, userId, finish: setupFinish, persisted: true });
-      } finally {
-        settleSetup();
-      }
-    });
+    after(() => runPrepSetupFinish(service, { prepId: result.prepId, userId, finish: setupFinish, persisted: true }));
   } else {
     await runPrepSetupFinish(service, { prepId: result.prepId, userId, finish: setupFinish, persisted: false });
-    settleSetup();
   }
 
   // Kurulumun Hızlı Tarama yanıtları bu hazırlığın netine sayılsın (yanıttan önce: hazırlık sayfası ilk açılışta görsün).
@@ -539,22 +527,14 @@ export async function POST(request: Request) {
     after(() => requestPendingAdvance({ origin, userId, prepId: result.prepId }));
   }
 
-  // İlk ders hemen yazılmaya başlar (18 Ekim 2026, ürün sahibinin kararı): öğrenci hazırlık
-  // sayfasından "Devam et"e basana kadar dersin başı hazır olur; kredi açılınca düşer.
+  // Ders yolu yalnız iskelet (3 Aralık 2026, Merkezi Kredi): konular, adımlar ve her adımın kredi/tahmini süre bilgisi.
+  // Hiçbir adım önceden üretilmez (eski "ilk ders hemen yazılmaya başlar", 18 Ekim 2026, kalktı); içerik öğrenci
+  // `Aç ({X} Kredi)` deyince üretilir. Belgenin öğretmen analizi belge işlemenin parçasıdır (adım içeriği değil, öğrenciden
+  // kredi düşmez): belge yüklenince başlamamışsa burada yanıttan sonra başlar; ders açılınca hazır olsun.
   if (v2) {
-    const origin = new URL(request.url).origin;
-    // Önce öğretmen analizi (belge yüklenince başlamıştı; yoksa burada): ilk ders "Sınavda
-    // sorulur" notuyla yazılsın. En çok TEACHER_ANALYSIS_WAIT_MS beklenir, sonra notsuz yazılır.
     after(async () => {
       const documentIds = await loadPrepDocumentIds(service, result.prepId).catch(() => [] as string[]);
-      if (documentIds.length) {
-        await Promise.race([
-          Promise.all([ensureTeacherAnalyses(service, { userId, documentIds }).catch(() => undefined), setupSettled]),
-          new Promise((resolve) => setTimeout(resolve, TEACHER_ANALYSIS_WAIT_MS)),
-        ]);
-      }
-      // Yeni hazırlığın ilk dersi Plus'ta hızlı işlemle (30 Ekim 2026): öğrenci kurulumdan hemen sonra açıyor.
-      await requestPrepPrefetch(service, { origin, userId, prepId: result.prepId }, { firstLesson: true });
+      if (documentIds.length) await ensureTeacherAnalyses(service, { userId, documentIds }).catch(() => undefined);
     });
   }
 

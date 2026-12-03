@@ -106,7 +106,6 @@ export async function teacherQuizPayload(
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `quiz:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     freeMeter: input.freeMeter,
-    charge: input.charge,
     topicLabel: input.topicLabel,
     prepTitle: input.prepTitle,
     pages: scoped.pages,
@@ -126,10 +125,10 @@ export async function teacherQuizPayload(
     scope: input.kind === "quiz" ? "topic_test" : undefined,
     lesson: input.kind === "quiz" ? (input.lessonQuiz ?? undefined) : undefined,
     // Öğrenci bekliyor: pedagojik ince ayar turu yok (önceden yazım bütün turları koşar).
-    urgent: input.charge !== false,
+    urgent: true,
     startedAt,
     onPlayable:
-      input.kind === "quiz" && input.onLessonPublish && input.charge !== false
+      input.kind === "quiz" && input.onLessonPublish
         ? (questions) => {
             if (!questions.length) return;
             void input.onLessonPublish?.({
@@ -150,8 +149,7 @@ export async function teacherQuizPayload(
         kind: input.kind,
         stages: outcome.stages,
         kept: outcome.questions.length,
-        streamed: Boolean(input.kind === "quiz" && input.onLessonPublish && input.charge !== false),
-        prefetched: input.charge === false,
+        streamed: Boolean(input.kind === "quiz" && input.onLessonPublish),
       }),
     );
   }

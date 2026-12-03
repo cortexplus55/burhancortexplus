@@ -164,6 +164,7 @@ export function FlashcardStudio({
 
       {phase === "loading" ? (
         <StudioWaiting
+          feature="flashcards"
           title="Desten kuruluyor"
           lead={`${count} kart${sourceDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
           topic={topic}

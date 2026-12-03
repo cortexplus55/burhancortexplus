@@ -108,8 +108,8 @@ describe("ücretsiz katman sınırları", () => {
     expect(route).toMatch(/chargeNow\(service, userId, "DOCUMENT_SCAN_PAGE", `document_scan_\$\{doc\.id\}`, result\.scannedPages \?\? 0\)/);
   });
 
-  it("önceden hazırlama dönem hakkını da sayıyor (#243 hatası)", () => {
+  it("harcanabilir hak dönem hakkını da sayıyor (#243 hatası); önceden hazırlama yok (3 Aralık 2026)", () => {
     expect(read("src/lib/credits/spendable-server.ts")).toMatch(/free_allowance_remaining/);
-    expect(read("src/app/api/learning/exam-prep/node/route.ts")).toMatch(/canAffordLesson\(service, userId, rule\.credit_cost\)/);
+    expect(read("src/app/api/learning/exam-prep/node/route.ts")).not.toMatch(/canAffordLesson\(/);
   });
 });

@@ -562,7 +562,7 @@ export function verifyWindowChainToken(token: string | null, at = Date.now()): {
 
 /**
  * İşçiyi arka planda başlatır (öğrencinin çerezi taşınmaz; imzalı kısa ömürlü başlık). Yanıtı beklemez: istek
- * 8 sn sonra bırakılır, öteki fonksiyon işini bitirir (lesson-prefetch ile aynı yol).
+ * 8 sn sonra bırakılır, öteki fonksiyon işini bitirir.
  */
 export async function requestPendingAdvance(input: {
   origin: string;

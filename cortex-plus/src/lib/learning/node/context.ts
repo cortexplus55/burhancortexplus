@@ -3,12 +3,13 @@
  * Her eylem buradan geçer; dönen bağlam eylem modüllerine aynen verilir. Sıra sözleşmedir (sözleşme testi).
  */
 import "server-only";
-import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { errorResponse } from "@/lib/api/guards";
 import { PDF_LEARNING_V2_FLAG, isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
-import { nodeNeedsStudentUnlock, studentMayStartNode, topicLabelsMatch } from "@/lib/learning/study-tools";
+import { topicLabelsMatch } from "@/lib/learning/study-tools";
+import { mayOpenPathStep } from "@/lib/learning/path-step-access";
+import { activePathNodeId } from "@/lib/learning/path-active-server";
 import { prepTopicMatch, topicRowForLabel } from "@/lib/learning/prep-topic-lookup";
 import { safeTopicIds, topicIdsOf } from "@/lib/learning/topic-identity";
 import { isOralLength } from "@/lib/learning/oral-exam";
@@ -18,7 +19,7 @@ import { bodySchema } from "@/lib/learning/node/schema";
 import { loadLessonReviewCards } from "@/lib/learning/node/misconceptions";
 
 export type NodeCaller = { userId: string; service: SupabaseClient };
-export type NodeRequestOptions = { origin: string; prefetchNodeId: string | null };
+export type NodeRequestOptions = { origin: string };
 
 /** Kimlik doğrulanmış istek → bağlam. Erken yanıt (geçersiz gövde, bulunamadı, kilitli, choose) `Response` döner. */
 export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options: NodeRequestOptions) {
@@ -32,12 +33,6 @@ export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options
 
   const { prepId, nodeId, action } = parsed.data;
   const lessonFormat: 2 | 3 = parsed.data.lessonFormat === 3 ? 3 : 2;
-  // Önceden yazım yalnız imzalı iç istekten, imzadaki düğüm için.
-  const prefetch = options.prefetchNodeId !== null;
-  if (prefetch && (parsed.data.prefetch !== true || options.prefetchNodeId !== nodeId || action !== "start")) {
-    return errorResponse(400, "invalid_input");
-  }
-  if (!prefetch && parsed.data.prefetch) return errorResponse(400, "invalid_input");
   const teachingV2 = await isFeatureEnabled(service, PDF_LEARNING_V2_FLAG);
 
   const { data: prep } = await service
@@ -57,18 +52,18 @@ export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options
     .eq("exam_prep_id", prepId)
     .maybeSingle();
   if (!node) return errorResponse(404, "not_found");
-  // Öğrencinin kendi düğümü kilitliyken açılır (27 Ekim 2026). Gizli düğüm açılmaz.
-  // Önceden yazım durumu değiştirmez. Bitirme kilitli düğümü reddettiği için giriş önce ready yapar.
-  if (action === "choose") {
-    if (nodeNeedsStudentUnlock(node.status)) {
-      await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId).eq("status", "locked");
+  // Sıralı yol (3 Aralık 2026, Merkezi Kredi): yalnız etkin adım (sırayla ilk geçilmemiş adım), açılmış/atlanmış adım ve
+  // eski "kendi düğümünü aç" kaydıyla açılmış adım açılır. İleri atlama yok: sırası gelmemiş kilitli adım 403. Kilitli
+  // etkin adım (eski kayıt) açılırken ready olur; bitirme kilitli satırı reddeder. Etkin adım yalnız kilitli satırda
+  // sorulur (normal açılışta ek sorgu yok). Atla (`skip`) kararını SQL verir (`skip_exam_prep_node`).
+  if (node.status === "locked" && action !== "skip") {
+    const activeId = await activePathNodeId(service, prepId);
+    if (!mayOpenPathStep({ id: node.id as string, status: node.status as string }, activeId)) {
+      return errorResponse(403, "node_locked");
     }
-    return NextResponse.json({ ok: true });
-  }
-  if (!prefetch && nodeNeedsStudentUnlock(node.status)) {
     await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId).eq("status", "locked");
   }
-  if (!studentMayStartNode(node.status, node.kind as string) && !prefetch) return errorResponse(403, "node_locked");
+  if (node.status === "hidden") return errorResponse(403, "node_locked");
 
   // `let`: hazırlık geneli düğüm zayıf konuya yönelebilir (aşağıda `retargetNodeTopic`).
   const sessionMeta = teachingV2 ? parseSessionMeta(node.session_meta) : null;
@@ -173,7 +168,6 @@ export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options
     nodeId,
     action,
     lessonFormat,
-    prefetch,
     teachingV2,
     prep,
     node,

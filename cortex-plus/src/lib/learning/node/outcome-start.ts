@@ -65,8 +65,8 @@ function lessonPayload(
 }
 
 export async function serveOutcomeLesson(context: NodeContext, state: State): Promise<NextResponse | null> {
-  const { userId, service, requestStarted, prefetch, teachingV2, prep, kind } = context;
-  if (kind !== "lesson" || !teachingV2 || state.voiceSession || prefetch) return null;
+  const { userId, service, requestStarted, teachingV2, prep, kind } = context;
+  if (kind !== "lesson" || !teachingV2 || state.voiceSession) return null;
   const target = singleOutcome(prep.learning_preferences, state.topicLabel);
   if (!target) return null;
   const checksRead = readPoolLessonChecks(service, { units: [target.unit], codes: new Set([target.code]) }, userId).catch(
@@ -174,7 +174,7 @@ async function openAttempt(
   await Promise.all([
     upsertGenerationJob(service, { userId, prepId, nodeId, attemptId: row.id as string, clientRequestId: requestId, generationId: row.generation_id as string, status: "ready" }),
     !finish && topic?.id ? saveTopicLesson(service, { prepId, topicId: topic.id, payload }).catch(onNodeFailure("node_topic_lesson_save_failed", { prepId, topicId: topic.id })) : null,
-    node.status !== "done"
+    node.status !== "done" && node.status !== "skipped"
       ? awaitLoggedWrite("node_status_ready_failed", { nodeId }, service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId))
       : null,
   ]);

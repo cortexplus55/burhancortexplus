@@ -49,13 +49,11 @@ export function reopensSavedByDefault(input: {
   regenerate?: boolean;
   rewrite?: boolean;
   requestedTopic?: string | null;
-  prefetch?: boolean;
-  warm?: boolean;
   voiceSession?: boolean;
 }): boolean {
   if (!FREE_RESTUDY_KINDS.has(input.kind)) return false;
   if (input.nodeStatus !== "done") return false;
-  if (input.regenerate || input.rewrite || input.prefetch || input.warm || input.voiceSession) return false;
+  if (input.regenerate || input.rewrite || input.voiceSession) return false;
   return !input.requestedTopic?.trim();
 }
 

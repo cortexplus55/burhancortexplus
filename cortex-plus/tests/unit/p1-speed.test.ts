@@ -273,12 +273,13 @@ describe("kablolama", () => {
     expect(setup).toContain("postMockExamWithProgress");
   });
 
-  it("etkinlik bitince sıradaki önceden yazılır; öğrenci isteği urgent", () => {
+  it("etkinlik bitince sıradaki önceden yazılmaz (3 Aralık 2026); her yazım öğrenci isteğidir, urgent", () => {
     const node = read("src/app/api/learning/exam-prep/node/route.ts");
     // Bitirme kolu 30 Ekim 2026 bölmesinden beri kendi modülünde.
     const complete = read("src/lib/learning/node/complete.ts");
-    expect(complete.indexOf("requestNextPrefetch(")).toBeGreaterThan(complete.indexOf("completion_failed"));
-    expect(node.match(/urgent: input\.charge !== false/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
+    expect(complete).not.toContain("requestNextPrefetch(");
+    expect(node).not.toContain("input.charge");
+    expect(node.match(/urgent: true/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
   });
 
   it("test motoru bütçesi urgent'a bağlı, onarım paralel", () => {
@@ -291,15 +292,13 @@ describe("kablolama", () => {
     expect(run).toContain("playableQuestions");
   });
 
-  it("ders açılınca bloktaki test, doğru/yanlış ve kartlar yazılır; ilk pencere akar", () => {
+  it("testin ilk penceresi akar; ders açılınca bloktaki etkinlikler önceden yazılmaz (3 Aralık 2026)", () => {
     const node = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(node).toContain("requestBlockPracticePrefetch");
+    expect(node).not.toContain("requestBlockPracticePrefetch");
+    expect(node).not.toContain("requestNextPrefetch(");
     expect(node).toContain("streamQuiz");
     expect(node).toContain("settledQuizPayload");
     expect(node).toContain("quiz_open_stages");
-    expect(node).toContain(
-      "requestNextPrefetch(service, { origin: options.origin, userId, prepId, sortOrder: node.sort_order as number })",
-    );
     const session = read("src/components/parity/exam-node-session.tsx");
     expect(session).toContain("warnSlow={showsSlowWarning(kind)}");
     expect(session).toContain("mergeStreamedQuestions");
@@ -308,8 +307,9 @@ describe("kablolama", () => {
     expect(optimistic.indexOf('setStage("result")')).toBeGreaterThan(-1);
     expect(optimistic.indexOf('setStage("result")')).toBeLessThan(optimistic.indexOf("postComplete"));
     expect(optimistic).not.toContain("toast.error");
+    // Bekleme ekranı ortak kart: 45 sn uyarısı yalnız ölçülmeyen beklemelerde (`warnSlow`).
     const progress = read("src/components/parity/node-generation-progress.tsx");
-    expect(progress).toContain("slow && warnSlow && !note");
-    expect(progress).toContain("Bu işlem birkaç dakika sürebilir.");
+    expect(progress).toContain("warnSlow={warnSlow}");
+    expect(read("src/components/learning/generation-wait-card.tsx")).toContain("const showSlow = slow ?? (warnSlow && !note && elapsed >= GENERATION_SLOW_MS);");
   });
 });

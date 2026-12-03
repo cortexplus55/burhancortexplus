@@ -52,14 +52,13 @@ export async function teacherCardsPayload(
     // Kaynak düzeltmesi (Faz 1-A §2.1).
     sourceCorrection: core ? (input.sourceCorrection ?? null) : null,
     // Öğrenci bekliyor: kısa düzeltme bütçesi, paralel onarım (25 Ekim 2026).
-    urgent: input.charge !== false,
+    urgent: true,
   };
   const outcome = await runWithTeacherModel(input.service, {
     userId: input.userId,
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `cards:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     freeMeter: input.freeMeter,
-    charge: input.charge,
     startedAt,
     label: "teacher_cards",
     prepTitle: input.prepTitle,

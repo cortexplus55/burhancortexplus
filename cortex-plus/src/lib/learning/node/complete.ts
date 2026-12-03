@@ -5,7 +5,6 @@
 import { applyAnswerLocks } from "@/lib/learning/answer-lock";
 import "server-only";
 import { NextResponse } from "next/server";
-import { requestNextPrefetch } from "@/lib/learning/lesson-prefetch";
 import { awardStars } from "@/lib/stars/award";
 import { prepStarRef, prepStars } from "@/lib/stars/rules";
 import { istanbulDay } from "@/lib/istanbul-day";
@@ -51,7 +50,7 @@ import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import type { NodeContext } from "./context";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
-  const { userId, service, options, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
+  const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
   let attemptQuery = service
     .from("exam_prep_node_attempts")
     .select(
@@ -267,15 +266,6 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     revalidatePrepProgress(prepId);
     // Ölçümsüz bitişte kayıttaki `0/1` istemciye gitmez: yanıt `total: 0` (yüzde yok).
     const reported = measured ? { score: completed.score, total: completed.total } : { score: 0, total: 0 };
-    // Etkinlik bitince pencere bir adım kayar (25 Ekim 2026, canlı test P1-1): ders biter bitmez
-    // sıradaki test/kart yazılmaya başlar; öğrenci "Devam et"e bastığında hazırdır. Yazım varsa atlanır.
-    if (attempt.status !== "completed") {
-      deferTask(
-        () => requestNextPrefetch(service, { origin: options.origin, userId, prepId, sortOrder: node.sort_order as number }),
-        background,
-      );
-    }
-
     if (teachingV2 && parsed.data.completeRequestId) {
       await service
         .from("exam_prep_node_attempts")

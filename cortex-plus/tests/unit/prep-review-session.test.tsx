@@ -226,16 +226,17 @@ function renderHome(dueReviews?: number) {
 }
 
 describe("hazırlık sayfası: Bugün N tekrar", () => {
-  it("tekrar yoksa kart yok; varsa başlık ve bağlantı; 'Devam et' ve sıradaki değişmez", () => {
+  it("tekrar yoksa kart yok; varsa başlık ve bağlantı; sıradaki adımın 'Aç' bağlantısı değişmez", () => {
     renderHome();
     expect(screen.queryByRole("heading", { name: /Bugün \d+ tekrar/ })).toBeNull();
-    const before = screen.getByRole("link", { name: "Devam et" }).getAttribute("href");
+    // 3 Aralık 2026 (Merkezi Kredi): sıradaki adım "Aç ({X} Kredi)".
+    const before = screen.getByTestId("path-open-step").getAttribute("href");
     cleanup();
     const { container } = renderHome(5);
     expect(screen.getByRole("heading", { name: "Bugün 5 tekrar" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Tekrara başla" }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1/tekrar");
-    expect(screen.getByRole("link", { name: "Devam et" }).getAttribute("href")).toBe(before);
-    expect(before).toBe("/deneme-sinavlari/prep-1/dugum/lesson-1");
+    expect(screen.getByTestId("path-open-step").getAttribute("href")).toBe(before);
+    expect(before).toBe("/deneme-sinavlari/prep-1/dugum/lesson-1?ac=1");
     // Kart yolun "Sıradaki" kartının dışında; rozet sırası aynı.
     const next = container.querySelector(".cp-path-next") as HTMLElement;
     expect([...next.querySelectorAll(".cp-prep-badge")].map((item) => item.textContent)).toEqual(["Sıradaki adım", "Giriş Dersi"]);

@@ -1,13 +1,11 @@
 /**
  * Üretim ve kapanış: türün motoru (`generateNodePayload`), parça parça açılış (ders, konu testi), hata yolu (kayıt
- * başarısız, iade), önceden yazımın saklanması ya da devralınan kayda yazılması, kaydın açılması.
+ * başarısız, iade), kaydın açılması. Önceden yazım (3 Aralık 2026'ya kadar) kalktı: üretim yalnız öğrencinin açılışında.
  */
 import "server-only";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { NextResponse, after } from "next/server";
 import { recordLessonTiming, recordOpenTiming } from "@/lib/admin/beta-metrics";
-import { adoptedPrefetchAttempt, dropPrefetch, publishPrefetchPartial, storePrefetchedLesson } from "@/lib/learning/lesson-prefetch";
-import { quizPrefetchStorable } from "@/lib/learning/topic-test-prefetch";
 import {
   loadTopicSupport,
   loadUnitSourcePages,
@@ -37,18 +35,18 @@ import { activityDurationMinutes } from "@/lib/learning/activity-duration";
 import { podcastLengthSpec } from "@/lib/learning/podcast-formats";
 import { parsePodcastLength, podcastScopeBrief } from "@/lib/learning/podcast-episode";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
-import { creditIdempotencyKeyForStart } from "@/lib/learning/attempt-lifecycle";
 import { attemptStartResponse, upsertGenerationJob, writtenExamDeadline } from "@/lib/learning/attempt-lifecycle-persist";
 import {
   NodeGenerationError,
   TEACHER_PAGE_KINDS,
   awaitLoggedWrite,
   countTotal,
+  logNodeFailure,
   onNodeFailure,
   readWalletBalance,
-  settlePendingStart,
+  scheduleAfter,
 } from "@/lib/learning/node/shared";
-import { loadTopicLesson, loadTopicSourceCorrection, saveTopicLesson } from "@/lib/learning/node/lesson-store";
+import { loadTopicLesson, loadTopicSourceCorrection } from "@/lib/learning/node/lesson-store";
 import { loadSectionBackbone, loadUpcomingTopicTitles } from "@/lib/learning/node/lesson";
 import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import { generateNodePayload } from "@/lib/learning/node/generate";
@@ -162,19 +160,18 @@ export async function refundUnsavedGeneration(
 
 export async function runStartGeneration(
   context: NodeContext,
-  state: Pick<StartLocals, "sessionMeta" | "topic" | "topicLabel" | "topicWiden" | "title" | "warm" | "refreshTopicQuiz" | "voiceSession" | "premium" | "freeMeter" | "practiceTopics" | "finalFill" | "retargetedTopic" | "quizLesson" | "variant" | "peekBuildingMs">,
+  state: Pick<StartLocals, "sessionMeta" | "topic" | "topicLabel" | "topicWiden" | "title" | "voiceSession" | "premium" | "freeMeter" | "practiceTopics" | "finalFill" | "retargetedTopic" | "quizLesson">,
   sourced: StartSource,
   reserved: StartReserved,
   earlyLead?: RewriteLeadStream | null,
 ) {
-  const { userId, service, options, requestStarted, parsed, prepId, nodeId, lessonFormat, prefetch, teachingV2, prep, node, kind, oralCount, oralMultiTopic, difficulty, voiceMode, familiarity, mood, lessonReviewCards } = context;
-  const { sessionMeta, topic, topicLabel, topicWiden, warm, refreshTopicQuiz, voiceSession, premium, freeMeter, practiceTopics, finalFill, retargetedTopic, quizLesson, variant, peekBuildingMs } = state;
+  const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, teachingV2, prep, node, kind, oralCount, oralMultiTopic, difficulty, voiceMode, familiarity, mood, lessonReviewCards } = context;
+  const { sessionMeta, topic, topicLabel, topicWiden, voiceSession, premium, freeMeter, practiceTopics, finalFill, retargetedTopic, quizLesson } = state;
   let { title } = state;
   const { prepSource, prepDocs, teachingPlan, sourceMode, source, sourceTrace, lessonCoreDocumentId, lessonCorePages, lessonTopicOnly, oralAllPlan, podcastSyllabus, alternativeOf, sourceFallback, unitSubtopics, unitSupportRefs } = sourced;
   const { clientRequestId, generationId, creatingAttemptId } = reserved;
   // Kaydı önceden açılmayan yol (v1) da bilinen bir anahtarla ücretlensin: kayıt yazılamazsa iade bu anahtarı bulur.
-  // Önceden yazım ücretsizdir, anahtarı motor kendisi verir.
-  const creditKey = reserved.creditKey ?? (prefetch ? undefined : `exam_node_v1_${userId}_${nodeId}_${requestStarted}`);
+  const creditKey = reserved.creditKey ?? `exam_node_v1_${userId}_${nodeId}_${requestStarted}`;
   let generationLaunchedMs: number | null = null;
   let firstPublishedMs: number | null = null;
 
@@ -191,13 +188,11 @@ export async function runStartGeneration(
   const streamQuiz =
     kind === "quiz" &&
     teachingV2 &&
-    !prefetch &&
     !voiceSession &&
     Boolean(creatingAttemptId && generationId);
   const progressive =
     (kind === "lesson" &&
       teachingV2 &&
-      !prefetch &&
       !voiceSession &&
       parsed.data.lessonStream === true &&
       Boolean(creatingAttemptId && generationId && clientRequestId)) ||
@@ -305,9 +300,8 @@ export async function runStartGeneration(
   }
   // "Yeni Sorularla Üret" (3 Aralık 2026, kural D): bitmiş adımın yeni seti ("Yeni Sorularla Üret", dersin "Farklı
   // Anlat"ı ya da bitmiş adımın yeniden üretimi). Konunun bütün eski setleri istemlere gider; eski kayıtlar silinmez,
-  // yeni set yeni deneme kaydıdır. Önceden yazım ve olağan ilk üretim değişmez (sorgu da yok).
+  // yeni set yeni deneme kaydıdır. Olağan ilk üretim değişmez (sorgu da yok).
   const regenerating =
-    !prefetch &&
     !voiceSession &&
     (parsed.data.regenerate === true || (kind === "lesson" && parsed.data.rewrite === true) || node.status === "done");
   const previousQuestions = regenerating
@@ -319,11 +313,16 @@ export async function runStartGeneration(
   let podcastCheckTask: (() => Promise<QuizQuestion[]>) | null = null;
   // Sözlü kalan soruları (t260u): 1. soru yanıtla gider, kalanlar kayıt yazılınca arkada eklenir.
   let oralRestTask: (() => Promise<Record<string, unknown>[]>) | null = null;
+  // Kalıcı arka plan işinde (uzun adım, `after()` içinde) de çalışsın: iş kurulamazsa hemen ve beklenmeden koşar.
+  const runLater = (task: () => Promise<unknown>) => {
+    if (scheduleAfter(task)) return;
+    void task().catch((error: unknown) => logNodeFailure("node_deferred_task_failed", { nodeId }, error));
+  };
   const schedulePodcastCheck = (attemptId: string) => {
     const task = podcastCheckTask;
-    if (task) after(() => fillPodcastCheckLater(service, { attemptId, prepId, userId, topicLabel, task }));
+    if (task) runLater(() => fillPodcastCheckLater(service, { attemptId, prepId, userId, topicLabel, task }));
     const oralTask = oralRestTask;
-    if (oralTask) after(() => fillOralRestLater(service, { attemptId, task: oralTask }));
+    if (oralTask) runLater(() => fillOralRestLater(service, { attemptId, task: oralTask }));
   };
   const generation: Promise<Record<string, unknown>> = (async () =>
     voiceSession
@@ -334,11 +333,7 @@ export async function runStartGeneration(
           isPremium: premium,
           freeMeter,
           requestStartedAt: requestStarted,
-          onLessonPublish: progressive
-            ? publishLesson
-            : prefetch
-              ? (partial: Record<string, unknown>) => publishPrefetchPartial(service, nodeId, partial)
-              : undefined,
+          onLessonPublish: progressive ? publishLesson : undefined,
           kind,
           prepTitle: prep.title ?? "Hazırlık",
           topicLabel,
@@ -402,9 +397,6 @@ export async function runStartGeneration(
                 })
               : "",
           idempotencyKey: creditKey,
-          charge: !prefetch,
-          warm,
-          firstLesson: prefetch && parsed.data.firstLesson === true,
           nodeId,
           nodeTitle: (node.title as string | null) ?? null,
           // Dersin bölümleri kaynağın kendi alt başlıkları olsun.
@@ -433,7 +425,6 @@ export async function runStartGeneration(
               ? await loadTopicLesson(service, topic.id)
               : null,
           lessonQuiz: quizLesson,
-          onLessonSaved: refreshTopicQuiz,
           onPodcastCheckLater: (task) => {
             podcastCheckTask = task;
           },
@@ -585,31 +576,6 @@ export async function runStartGeneration(
         creditKey,
       });
     }
-    if (prefetch) {
-      const adopted = await adoptedPrefetchAttempt(service, nodeId).catch(() => null);
-      if (adopted) {
-        const { data: current } = await service
-          .from("exam_prep_node_attempts")
-          .select("payload")
-          .eq("id", adopted.id)
-          .maybeSingle();
-        if (current?.payload && typeof current.payload === "object") {
-          await service
-            .from("exam_prep_node_attempts")
-            .update({ payload: truncatedPayload(current.payload as Record<string, unknown>) })
-            .eq("id", adopted.id)
-            .eq("generation_id", adopted.generationId);
-        }
-        if (adopted.clientRequestId) {
-          await settlePendingStart(service, {
-            userId: adopted.userId,
-            key: `${creditIdempotencyKeyForStart({ userId: adopted.userId, nodeId, clientRequestId: adopted.clientRequestId })}_prefetched`,
-            outcome: "refund",
-          });
-        }
-      }
-      await dropPrefetch(service, nodeId);
-    }
     if (error instanceof NodeGenerationError) {
       const admin = await isAdminUser(service, userId).catch(() => false);
       return errorResponse(error.status, error.code, {
@@ -685,49 +651,6 @@ export async function runStartGeneration(
     }
   }
 
-  if (prefetch) {
-    const adopted = await adoptedPrefetchAttempt(service, nodeId);
-    if (adopted) {
-      await service
-        .from("exam_prep_node_attempts")
-        .update({ payload, updated_at: new Date().toISOString() })
-        .eq("id", adopted.id)
-        .eq("generation_id", adopted.generationId);
-      if (adopted.clientRequestId) {
-        await settlePendingStart(service, {
-          userId: adopted.userId,
-          key: `${creditIdempotencyKeyForStart({ userId: adopted.userId, nodeId, clientRequestId: adopted.clientRequestId })}_prefetched`,
-          outcome: "commit",
-        });
-      }
-      await dropPrefetch(service, nodeId);
-      const topicId = topic?.id ?? null;
-      if (topicId) await saveTopicLesson(service, { prepId, topicId, payload });
-      refreshTopicQuiz(topicId);
-      console.info("lesson_prefetch_adopted_done", { nodeId });
-      return NextResponse.json({ ok: true, prefetched: "adopted" });
-    }
-    // Test yazılırken konunun dersi kaydedildiyse (ya da satırı başka yazım aldıysa) saklanmaz.
-    if (
-      kind === "quiz" &&
-      topic?.id &&
-      !(await quizPrefetchStorable(service, {
-        origin: options.origin,
-        userId,
-        prepId,
-        node: { id: node.id as string, kind: node.kind as string, status: (node.status as string | null) ?? null, session_meta: node.session_meta },
-        topicId: topic.id,
-        variant,
-        lessonKey: quizLesson?.key ?? null,
-      }))
-    ) {
-      return NextResponse.json({ ok: true, prefetched: false });
-    }
-    const stored = await storePrefetchedLesson(service, nodeId, { ...payload, prefetchVariant: variant }, { warm });
-    console.info("prefetch_ready", { nodeId, kind, stored });
-    return NextResponse.json({ ok: true, prefetched: stored });
-  }
-
   if (teachingV2 && creatingAttemptId && generationId && clientRequestId) {
     const { data: readyAttempt, error: readyErr } = await service
       .from("exam_prep_node_attempts")
@@ -790,7 +713,7 @@ export async function runStartGeneration(
       mood,
     });
 
-    if (node.status !== "done") {
+    if (node.status !== "done" && node.status !== "skipped") {
       await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId);
     }
 
@@ -857,7 +780,7 @@ export async function runStartGeneration(
     mood,
   });
 
-  if (node.status !== "done") {
+  if (node.status !== "done" && node.status !== "skipped") {
     await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId);
   }
 
@@ -903,8 +826,7 @@ export async function runStartGeneration(
       if (activeAttempt) {
         console.info("lesson_first_shown", {
           nodeId,
-          // ms, istek başından: önceden yazım bekleme · motor başlangıcı · ilk yayın · yanıt
-          peekBuildingMs,
+          // ms, istek başından: motor başlangıcı · ilk yayın · yanıt
           generationLaunchedMs,
           firstPublishedMs,
           respondedMs: Date.now() - requestStarted,
@@ -919,7 +841,7 @@ export async function runStartGeneration(
               path: "stream_first",
               openMs: ms,
               firstScreenMs: firstPublishedMs,
-              meta: { peekBuildingMs, generationLaunchedMs, ...(leadWanted ? { rewriteLead: leadScreen ? "shown" : "skipped", leadMs, leadStartMs, leadFirstTokenMs } : {}) },
+              meta: { generationLaunchedMs, ...(leadWanted ? { rewriteLead: leadScreen ? "shown" : "skipped", leadMs, leadStartMs, leadFirstTokenMs } : {}) },
             }),
           );
         }

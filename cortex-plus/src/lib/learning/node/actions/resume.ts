@@ -53,6 +53,8 @@ export async function resumeAction(context: NodeContext): Promise<NextResponse> 
       grading: completionClaimFresh(polled),
       // Açık kayıt: bitirme sunucuya ulaşmadı (ya da düştü). İstemci kaydı bu sürümle sürdürür.
       active: polled.status === "active",
+      // Uzun adımın kalıcı işi (3 Aralık 2026): "hazırlanıyor" sürüyor ya da düştü (kredi motor tarafından iade edildi).
+      ...(polled.status === "creating" || polled.status === "failed" ? { generation: polled.status } : {}),
       attemptId: polled.id,
       generationId: polled.generation_id,
       contentVersion: polled.content_version ?? 1,

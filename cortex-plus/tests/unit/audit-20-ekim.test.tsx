@@ -67,9 +67,10 @@ describe("açılış kaydı: beklenen hazır içerik devralınan sayılır", () 
     expect(servedOpenPath(9_500)).toBe("adopted");
   });
 
-  it("rota hazır kaydında beklemeyi hesaba katar (ders ve akışsız içerik)", () => {
+  it("3 Aralık 2026: önceden yazım yok; rota her açılışı soğuk kaydeder (eski satırlar okunmaya devam eder)", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain("servedOpenPath(Math.max(peekBuildingMs ?? 0, prefetchWaitMs))");
+    expect(route).not.toContain("servedOpenPath(");
+    expect(route).toContain('path: "cold"');
     expect(route).not.toMatch(/path: "ready", ms/);
   });
 });

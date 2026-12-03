@@ -11,6 +11,7 @@ import {
   type StudyTopicRef,
 } from "@/lib/learning/study-tools";
 import { createTopicIndex } from "@/lib/learning/topic-identity";
+import { activePathNode, isPassedStatus } from "@/lib/learning/path-step-access";
 
 /**
  * "Başka Bir Konu veya Etkinlik Seç" (V6): konunun seçilen etkinlik düğümü yoksa konunun bölümüne
@@ -87,7 +88,11 @@ export async function POST(request: Request) {
     : { id: topicId, label: topicLabel };
   const pick = freeActivityPick(refs, prepId, topic, tool as StudyToolId);
   if (pick.ok && pick.kind === "node") {
-    return NextResponse.json({ ok: true, nodeId: pick.nodeId, href: pick.href, created: false });
+    // Var olan adım sırası gelmediyse açılmaz (ileri atlama yok); ekran "sırası gelince açılır" der.
+    const activeId = activePathNode(nodes)?.id ?? null;
+    const target = nodes.find((node) => node.id === pick.nodeId);
+    const locked = Boolean(target && target.status === "locked" && target.id !== activeId);
+    return NextResponse.json({ ok: true, nodeId: pick.nodeId, href: pick.href, created: false, locked });
   }
 
   const kind = FREE_PICK_NODE_KINDS[tool]!.create;
@@ -101,6 +106,11 @@ export async function POST(request: Request) {
     p_session_meta: plan.sessionMeta,
   });
   if (insertError || typeof nodeId !== "string") return errorResponse(503, "node_create_failed");
-  await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId).eq("status", "locked");
-  return NextResponse.json({ ok: true, nodeId, href: studyActivityHref(prepId, nodeId, null), created: true });
+  // Sıralı yol (3 Aralık 2026): eklenen adım yolda ileri atlama açmaz. Konunun bölümüne kilitli eklenir; önünde geçilmemiş
+  // adım yoksa (konu geride kaldı) yolun etkin adımı olur ve açılır, yoksa sırası gelince açılır.
+  const behind = nodes.some((node) => node.sortOrder <= plan.afterSort && !isPassedStatus(node.status) && node.status !== "hidden");
+  if (!behind) {
+    await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId).eq("status", "locked");
+  }
+  return NextResponse.json({ ok: true, nodeId, href: studyActivityHref(prepId, nodeId, null), created: true, locked: behind });
 }
