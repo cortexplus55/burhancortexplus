@@ -15,7 +15,7 @@ import { sameOptionSet, selectedOptions } from "@/lib/learning/exam-quiz";
 import { gradeLessonSectionCheck, type CheckGradeVariant, type LessonCheckAnswer } from "@/lib/learning/lesson-play";
 import { sealLessonV3ForPlay } from "@/lib/learning/lesson-play-v3";
 import { v3ToV2, type LessonV3 } from "@/lib/learning/lesson-v3";
-import { trueFalseExplanation } from "@/lib/learning/true-false-quality";
+import { trueFalseExplanationForDisplay } from "@/lib/learning/true-false-quality";
 import "@/styles/parity-shell.css";
 import "@/styles/tour-product.css";
 
@@ -201,7 +201,7 @@ function TourTrueFalse({ items, onDone, onTruth }: { items: GuestTourContent["tr
         picked={picked}
         correct={item.correct}
         revealed={revealed}
-        explanation={<RichBody text={trueFalseExplanation(item)} />}
+        explanation={<RichBody text={trueFalseExplanationForDisplay(item)} />}
         nextLabel={at + 1 < items.length ? "Sonraki önerme" : "Sonucu gör"}
         streakBefore={streakBefore}
         onPick={(answer) => {

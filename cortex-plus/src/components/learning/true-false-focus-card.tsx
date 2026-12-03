@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CoachLine, StreakBadge } from "@/components/learning/coach-chrome";
+import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line";
 import type { Mood } from "@/lib/learning/session-signals";
 import "@/styles/true-false-focus.css";
 
@@ -118,6 +119,7 @@ export function TrueFalseFocusCard({
             <span>{right ? "Doğru bildin" : "Bu sefer olmadı"}</span>
           </p>
           <CoachLine input={{ correct: right, streak: streakNow, mood }} className="tf-focus-coach" />
+          {right ? null : <TrueFalseTruthLine truth={correct} />}
           <div className="tf-focus-explain">{explanation}</div>
           <button type="button" className="tf-focus-next" onClick={onNext}>
             {nextLabel}

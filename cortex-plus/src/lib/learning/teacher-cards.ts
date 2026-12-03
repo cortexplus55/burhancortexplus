@@ -1,4 +1,5 @@
 import { CONTENT_STYLE } from "@/lib/ai/content-style";
+import { danglingFrontIssue, danglingFrontReference } from "@/lib/learning/card-standalone";
 import { KEY_CONSISTENCY_PREFIX, hasFalseArithmetic } from "@/lib/learning/answer-key-consistency";
 import { SOURCE_CORRECTION_ISSUE, cardRepeatsSourceError, sourceCorrectionPromptBlock, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
 import { sourceText, type TeacherLessonMode } from "@/lib/learning/teacher-lesson";
@@ -41,6 +42,17 @@ export const CARD_REASON_RULE =
   "formülü ya da kuralın nedenini, kaynakta varsa kritik istisnasını ekler (toplam 1-2 cümle). Bilgi yine yalnız " +
   "kaynaktan gelir; kaynakta nedeni olmayan sonuca neden uydurulmaz. Kaynakta neyin belirtilmediğini söyleyen cümle " +
   "('kaynakta … belirtilmemiştir') yazılmaz; kaynakta bilgisi olmayan kart yazılmaz.";
+
+/**
+ * Ön yüz tek başına anlaşılır (1 Aralık 2026, Çalışma Stüdyosu denetimi): canlı destelerde ön yüzler "Verilen
+ * formülde …", "Bu koşulda …", "Şekildeki …" diye kartta olmayan bir içeriğe gönderme yapıyordu. Yazar ve denetçi
+ * aynı metni okur; kod (`danglingFrontReference`) böyle kartı kabul etmez, motor eksik kadar yenisini ister.
+ */
+export const CARD_STANDALONE_RULE =
+  "TEK BAŞINA ANLAŞILIR: Kart tek başına gösterilir; ön yüzün yanında şekil, tablo, grafik, metin ya da başka bir soru " +
+  "yoktur. Ön yüz kartta olmayan bir şeye gönderme yapmaz ('verilen formül', 'yukarıdaki/aşağıdaki ifade', 'şekildeki', " +
+  "'tablodaki', 'bu koşulda', 'bu durumda', 'söz konusu', 'önceki soru'). Bir formül, değer ya da koşul gerekiyorsa ön " +
+  "yüzün kendisine yaz ('a = b/c bağıntısında c artarsa a ne olur?').";
 
 /**
  * Öğretmen kart motoru (2 Ekim 2026, ürün sahibinin kararı: tüm içerik yeni
@@ -102,6 +114,7 @@ function system(mode: TeacherLessonMode, focus: TeacherCardsInput["focus"]): str
     `- ${CARD_DISTINCT_RULE}\n` +
     `- ${CARD_META_RULE}\n` +
     `- ${CARD_REASON_RULE}\n` +
+    `- ${CARD_STANDALONE_RULE}\n` +
     "- Ön yüzün tek doğru cevabı olsun; birden fazla terim akla geliyorsa ipucunu daralt.\n" +
     "- difficulty: zor kartlar listenin başında.\n" +
     (focus === "spaced" ? "- ARALIKLI TEKRAR: konunun çekirdek tanımları ve formülleri önce gelsin.\n" : "") +
@@ -151,7 +164,8 @@ export function cardsVerifySystem(mode: TeacherLessonMode = "document"): string 
     `F) Destedeki başka bir kartla aynı bilgi. Yazarın kuralı (aynen): ${CARD_DISTINCT_RULE} Sonraki kartı yaz.\n` +
     `G) Konunun bilgisi yerine sınavın ya da dersin üst bilgisini soran kart. Yazarın kuralı (aynen): ${CARD_META_RULE}\n` +
     `H) Sayısal ya da kurallı kartın arka yüzü yalnız çıplak sonuç; kaynaktaki formülü ya da nedeni yok. Yazarın kuralı (aynen): ${CARD_REASON_RULE}\n` +
-    "A-H 'high'. Şunlar 'low': kolay kart.\n" +
+    `I) Ön yüz kartta olmayan bir içeriğe gönderme yapıyor; kart tek başına anlaşılmıyor. Yazarın kuralı (aynen): ${CARD_STANDALONE_RULE}\n` +
+    "A-I 'high'. Şunlar 'low': kolay kart.\n" +
     'JSON döndür: {"issues":[{"item":0,"severity":"high","problem":"…","fix":"…"}]} — item, 0\'dan başlayan kart ' +
     "sırasıdır. Sorun yoksa issues boş dizi."
   );
@@ -200,7 +214,7 @@ export function parseTeacherCards(raw: unknown): TeacherCard[] | null {
   return cards.length ? cards : null;
 }
 
-/** Yapı denetimi (saf): cevabı sızdıran ön yüz, aynı yüzler, kaynak notu. */
+/** Yapı denetimi (saf): cevabı sızdıran ön yüz, aynı yüzler, kaynak notu, kartta olmayan içeriğe gönderme. */
 export function cardStructureIssues(card: TeacherCard): string[] {
   const issues: string[] = [];
   const front = card.front.toLocaleLowerCase("tr");
@@ -215,6 +229,9 @@ export function cardStructureIssues(card: TeacherCard): string[] {
   if (/kaynak\s*:|\bs\.\s?\d+|\bsayfa\s+\d+|\bpdf\b|metne göre|belgede/i.test(`${card.front} ${card.back}`)) {
     issues.push("Kartta kaynak/sayfa notu ya da 'metne göre' var; çıkar.");
   }
+  // Ön yüz tek başına anlaşılır (1 Aralık 2026): kartta olmayan içeriğe gönderen kart düşer, motor yenisini ister.
+  const dangling = danglingFrontReference(card.front);
+  if (dangling) issues.push(danglingFrontIssue(dangling));
   return issues;
 }
 

@@ -206,6 +206,24 @@ export function trueFalseExplanation(item: TrueFalseLike): string {
   return rest ? `${TF_CORRECTION_PREFIX} ${sentence} ${rest}` : `${TF_CORRECTION_PREFIX} ${sentence}`;
 }
 
+/**
+ * Ekrandaki doğru hâl girişi (1 Aralık 2026, Çalışma Stüdyosu denetimi). Yanlış cevaptan sonra açıklamanın üstünde
+ * "Doğrusu: Yanlış" satırı durur; altında ikinci bir "Doğrusu:" kafa karıştırıyordu. Yalnız gösterim: kayıt ve üretim
+ * "✏️ Doğrusu:" yazmaya devam eder.
+ */
+export const TF_CORRECTION_DISPLAY_PREFIX = "✏️ Doğru ifade:";
+
+/** `trueFalseExplanation`'ın ekran biçimi: baştaki "✏️ Doğrusu:" girişi "✏️ Doğru ifade:" olur. */
+export function trueFalseExplanationForDisplay(item: TrueFalseLike): string {
+  const text = trueFalseExplanation(item);
+  return text.startsWith(TF_CORRECTION_PREFIX) ? `${TF_CORRECTION_DISPLAY_PREFIX}${text.slice(TF_CORRECTION_PREFIX.length)}` : text;
+}
+
+/** Öğrenci yanlış cevaplayınca açıklamanın hemen üstündeki satır: önermenin gerçek değeri. */
+export function trueFalseTruthLabel(truth: boolean): string {
+  return `Doğrusu: ${truth ? "Doğru" : "Yanlış"}`;
+}
+
 /** Ek düşmüş sözcük kökleri (ilk 5 harf), kesme işaretinden sonrası atılır; sayılar ve tek harfler kalır. */
 function orderStems(text: string): string[] {
   return fold(text.replace(/['’]\p{L}+/gu, ""))
