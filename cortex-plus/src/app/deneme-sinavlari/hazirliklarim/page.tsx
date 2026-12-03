@@ -5,6 +5,8 @@ import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { loadPrepCards } from "@/lib/learning/prep-cards";
 import { pathSkipKindsForView } from "@/lib/billing/node-free-meter";
 import { createServiceClient } from "@/lib/supabase/server";
+import { ProgressFreshness } from "@/components/parity/progress-freshness";
+import { PROGRESS_SCOPE_PREP_LIST } from "@/lib/learning/progress-freshness";
 
 export const metadata = { title: "Sınav hazırlıklarım" };
 export const dynamic = "force-dynamic";
@@ -19,6 +21,8 @@ export default async function MyPrepsPage() {
 
   return (
     <ParitySorShell {...shell} chrome="focus" backHref="/deneme-sinavlari">
+      {/* İlerleme önbelleği (1 Aralık 2026): kartların tamamlaması bitişten sonra yenilenmeden güncel. */}
+      <ProgressFreshness scope={PROGRESS_SCOPE_PREP_LIST} renderedAt={Date.now()} />
       <MyPrepsView cards={cards} userInitial={shell.userInitial} />
     </ParitySorShell>
   );

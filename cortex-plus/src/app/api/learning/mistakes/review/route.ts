@@ -4,6 +4,7 @@ import { withUser } from "@/lib/api/guards";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
 import { recordDrillAnswer } from "@/lib/learning/daily-drill";
 import { recordUserActivity } from "@/lib/streak/record-activity";
+import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -69,6 +70,8 @@ export async function POST(request: Request) {
   } catch {
     // Streak is additive.
   }
+  // İlerleme önbelleği (1 Aralık 2026): defter sayısı /ilerleme'de görünür; asla atmaz.
+  revalidatePrepProgress(null);
 
   return NextResponse.json(outcome);
 }

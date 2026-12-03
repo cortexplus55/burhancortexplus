@@ -97,7 +97,8 @@ describe("konu seç ve yol", () => {
   it("sıradaki etkinlik alt kartta türüyle, podcast düğümü altıgen", () => {
     // 29 Eylül 2026: kıyas ürünü düzeni — alt kart her türü (podcast dahil) aynı
     // biçimde gösteriyor; ayrı "ÖNERİLEN DERS" kartı yok.
-    expect(home).toContain("PLAN_NODE_META[nextNode.kind].title");
+    // 1 Aralık 2026: tür etiketi tek kaynaktan (`pathStepLabels`): aynı konudaki ikinci test "Pekiştirme testi".
+    expect(home).toContain("stepLabelOf(nextNode)");
     expect(home).toContain('if (node.kind === "podcast") return "hex"');
     expect(home).toContain("cp-exam-trail-node--podcast");
     expect(home).toContain("PREP_HOME_COPY.materials");

@@ -24,6 +24,8 @@ import { todayKey } from "@/lib/learning/daily-drill";
 import { normalizeLearningRows, type LearningTimeRow } from "@/lib/learning/learning-time";
 import { loadStudentMemory, type StudentMemory } from "@/lib/learning/student-memory";
 import { LearningDnaCard } from "@/components/student/learning-dna-card";
+import { ProgressFreshness } from "@/components/parity/progress-freshness";
+import { PROGRESS_SCOPE_OVERVIEW } from "@/lib/learning/progress-freshness";
 
 export const metadata = { title: "İlerleme" };
 export const dynamic = "force-dynamic";
@@ -183,6 +185,8 @@ export default async function IlerlemePage() {
 
   return (
     <ParitySorShell {...shell}>
+      {/* İlerleme önbelleği (1 Aralık 2026): bu çizimden sonra biten etkinlik sayfayı açılışta sunucudan yeniletir. */}
+      <ProgressFreshness scope={PROGRESS_SCOPE_OVERVIEW} renderedAt={Date.now()} />
       {/* Sayfanın h1'i yoktu: ekran okuyucu "burası neresi" sorusunu
           yanıtlayamıyordu, sekme başlığı dışında hiçbir işaret yoktu. 13 Kasım 2026: ortak sayfa iskeleti. */}
       <PageShell title="İlerleme">
