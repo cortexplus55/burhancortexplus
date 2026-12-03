@@ -193,9 +193,11 @@ function resetDb() {
       const bonus = Number(wallet.bonus_topup_credits ?? 0);
       if (amount > period + bonus) return { data: null, error: { message: `insufficient_credits:${amount}:${period + bonus}` } };
       const fromPeriod = Math.min(period, amount);
-      wallet.period_credits = period - fromPeriod;
-      wallet.bonus_topup_credits = bonus - (amount - fromPeriod);
-      wallet.balance = wallet.period_credits + wallet.bonus_topup_credits;
+      const nextPeriod = period - fromPeriod;
+      const nextBonus = bonus - (amount - fromPeriod);
+      wallet.period_credits = nextPeriod;
+      wallet.bonus_topup_credits = nextBonus;
+      wallet.balance = nextPeriod + nextBonus;
       db.credit_ledger.push({
         id: `led-${db.credit_ledger.length}`,
         user_id: args.p_user_id,
