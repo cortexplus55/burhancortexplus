@@ -24,7 +24,8 @@ export function TeacherV3Bar({
   onHistory: () => void;
   onNewChat: () => void;
   historyRef?: RefObject<HTMLButtonElement | null>;
-  voice?: { on: boolean; locked: boolean; onToggle: () => void };
+  /** Merkezi Kredi (3 Aralık 2026): sesin paket kilidi yok; anahtar herkese açık, kredi yetmezse sunucu 402 döner. */
+  voice?: { on: boolean; onToggle: () => void };
 }) {
   return (
     <header className="cx-v3-bar">
@@ -37,14 +38,12 @@ export function TeacherV3Bar({
             type="button"
             className="cx-v3-round cx-v3-voice-toggle"
             aria-pressed={voice.on}
-            aria-label={voice.locked ? `${AUTO_SPEAK_LABEL} (Plus)` : AUTO_SPEAK_LABEL}
-            title={voice.locked ? `${AUTO_SPEAK_LABEL} · Plus` : voice.on ? "Sesli yanıt açık" : "Sesli yanıt kapalı"}
+            aria-label={AUTO_SPEAK_LABEL}
+            title={voice.on ? "Sesli yanıt açık" : "Sesli yanıt kapalı"}
             data-on={voice.on || undefined}
-            data-locked={voice.locked || undefined}
             onClick={voice.onToggle}
           >
             {voice.on ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
-            {voice.locked ? <span className="cx-v3-plus-dot" aria-hidden /> : null}
           </button>
         ) : null}
         {/* Saat simgesi kalktı (30 Kasım 2026, sadeleştirme): geçmiş yazılı "Geçmiş" düğmesiyle açılır, panel kapalı başlar. */}

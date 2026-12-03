@@ -420,9 +420,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     initialFamiliarity ? difficultyFromFamiliarity(initialFamiliarity) : "orta",
   );
   const [podcastLength, setPodcastLength] = useState<PodcastLength>(DEFAULT_PODCAST_LENGTH);
-  // Ses ücretsiz hesapta açılmaz (VOICE_TURN Plus'ta, 24 Ekim 2026): Soru-cevap yazılı başlar, satır
-  // "Plus'ta" der. Hesap bilinmiyorsa (kabuk yok) sunucu karar verir.
-  const voiceLocked = Boolean(meta.voice && shellAccount && !shellAccount.isPremium && !shellAccount.isAdmin);
+  // Merkezi Kredi (3 Aralık 2026): sesli modun paket kilidi yok; her sesli tur kredi ister (VOICE_TURN), kredi
+  // yetmezse sunucu 402 döner ve ortak "Yetersiz Kredi" penceresi açılır.
+  const voiceLocked = false;
   const [voiceMode, setVoiceMode] = useState(kind === "oral" && meta.voice && !voiceLocked);
   // Seçicide başta düğümün kendi konusu seçili (kimlikle, 30 Ekim 2026); `?konu=` geldiyse o konu.
   const [oralSelected, setOralSelected] = useState<string[]>(() => {

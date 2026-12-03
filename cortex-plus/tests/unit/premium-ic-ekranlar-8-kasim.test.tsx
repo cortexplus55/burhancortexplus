@@ -11,7 +11,8 @@ import { SourceModePill } from "@/components/chat/source-mode-pill";
 import { PrepCard } from "@/components/parity/exam-prep";
 import { nextPrepStep, toPrepCard } from "@/lib/learning/prep-cards";
 import { nodeHeading } from "@/lib/learning/node-heading";
-import { PLUS_ONLY_NODE_KINDS } from "@/lib/billing/free-meters";
+// Merkezi Kredi (3 Aralık 2026): Plus listesi silindi; atlanacak tür kümesi işlevin genel parametresi olarak sınanır.
+const PLUS_ONLY_NODE_KINDS: ReadonlySet<string> = new Set(["podcast", "oral", "written_exam"]);
 
 afterEach(cleanup);
 

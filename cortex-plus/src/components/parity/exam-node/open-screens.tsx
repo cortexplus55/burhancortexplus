@@ -175,7 +175,7 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
             <label className="cp-exam-voice-row">
               <span>
                 Sesli mod
-                <em>{voiceLocked ? "Plus'ta · ücretsiz hesapta yazarak sorarsın" : "Yazmak yerine konuş"}</em>
+                <em>{voiceLocked ? "Kredin yetmiyor · yazarak sorabilirsin" : "Yazmak yerine konuş"}</em>
               </span>
               <input
                 type="checkbox"

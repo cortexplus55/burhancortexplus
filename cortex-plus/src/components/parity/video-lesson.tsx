@@ -1,7 +1,7 @@
 "use client";
 
 import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
-import { CREDIT_COSTS, estimateLabel } from "@/lib/credits/config";
+import { CREDIT_COSTS, creditLabel, estimateLabel } from "@/lib/credits/config";
 import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode } from "@/lib/learning/path-step-access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -199,7 +199,7 @@ export function VideoLessonSetup({
         if (isInsufficientCreditsCode((body as { code?: unknown }).code ?? body.error)) {
           announceInsufficientCredits(insufficientCreditsDetail(body as Record<string, unknown>, CREDIT_COSTS[sketch ? "sketch_video" : "video_lesson"]));
         }
-        toast.error(body.error === "insufficient_credits" ? "Bu ayki hakkın video için yetmiyor." : "Video ders Plus'ta.");
+        toast.error("Video için kredin yetmiyor.");
         setStep("intro");
         return;
       }
@@ -337,14 +337,18 @@ export function VideoLessonSetup({
           <button type="button" className="cp-video-primary" onClick={() => setStep("style")}>
             Videoyu ayarla
           </button>
-          <p className="cp-video-note">Bir video, aylık hakkından bir dersten daha fazlasını kullanır.</p>
+          <p className="cp-video-note">
+            1 Dk Çizimli Video {creditLabel(CREDIT_COSTS.sketch_video)} · resimli video ders {creditLabel(CREDIT_COSTS.video_lesson)}.
+            İzlediğin videoyu yeniden açmak 0 Kredi.
+          </p>
         </>
       ) : (
+        // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; video sayfası herkese açık (`entitled` sayfada sabit).
         <div className="cp-video-locked">
-          <strong>{"Video ders Plus'ta"}</strong>
+          <strong>Video için kredi gerekli</strong>
           <span>Konunu 1 dakikalık, çizimli ve anlatımlı bir videoyla özetle.</span>
-          <Link href="/pay" className="cp-video-primary">
-            {"Plus'a geç"}
+          <Link href="/krediler" className="cp-video-primary">
+            Kredi & Kullanım
           </Link>
         </div>
       )}

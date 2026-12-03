@@ -285,15 +285,18 @@ function plainForSpeech(content: string) {
 export function chatGateProps(
   code: string | null,
   isPremium: boolean,
-  /** Plus işinin adı (öğretmen v3: "Yanıtları sesli okuma"); verilmezse "Bu iş". */
+  /** Kredi isteyen işin adı (öğretmen v3: "Yanıtları sesli okuma"); verilmezse "Bu iş". */
   workName?: string | null,
 ): { message: string; meter?: FreeMeter; action?: ActionCode; beyondFreeDaily?: boolean } {
   if (isPremium) return { message: "Kullanım hakkın doldu. Çalışman kayıtlı kalır." };
   if (code === "free_photo_limit") {
     return { message: freeLimitReachedLine("photo"), meter: "photo", action: "IMAGE_SOLUTION" };
   }
-  // Plus'taki iş: beklemek çözmez, geri sayım yok.
-  if (code === "premium_required") return { message: beyondFreeMessage(workName || "Bu iş"), beyondFreeDaily: true };
+  // Merkezi Kredi (3 Aralık 2026): adı verilen iş kredi istiyor (paket kilidi yok); beklemek çözmez, geri sayım yok.
+  // Eski sekmenin "premium_required"ı da aynı cümle.
+  if (code === "premium_required" || ((code === "INSUFFICIENT_CREDITS" || code === "insufficient_credits") && workName)) {
+    return { message: beyondFreeMessage(workName || "Bu iş"), beyondFreeDaily: true };
+  }
   return { message: freeLimitReachedLine("chat"), meter: "chat", action: "AI_CHAT_STANDARD" };
 }
 
@@ -1843,7 +1846,7 @@ function ChatPanelSession({
     // Aynı anda ikinci istek yok (öneri çipine çift tık, art arda Enter): kilit istek bitince ya da hata olunca açılır.
     if (!sendLock.tryAcquire()) return;
     // Öğretmen v3: "Yanıtları sesli oku" açıksa ses öğesi gönderim dokunuşunda açılır (iOS kendiliğinden okumaya izin versin).
-    if (v3 && autoSpeak && !audioLocked) primeTutorVoice();
+    if (v3 && autoSpeak) primeTutorVoice();
     const typed = typedRef.current;
     typedRef.current = null;
     if (imageDocumentId) activeDocumentId.current = imageDocumentId;
@@ -2230,11 +2233,10 @@ function ChatPanelSession({
 
   /* ---------------------------------------------- Öğretmen v3 ---------------------------------------------- */
 
-  /**
-   * Ücretsiz hesapta ses Plus'ta (`PLUS_ONLY_ACTIONS`): "Yanıtları sesli oku" ve canlı sesli öğretmen ("Konuş", 27 Kasım
-   * 2026) kilitli. Kurucu ve abone (Sınav Haftası, Plus, Sigma) açık.
-   */
-  const audioLocked = !founder && !gatePremium && (shellAccount ? shellAccount.showsUpgradeChrome !== false : isPremium === false);
+  /*
+    Merkezi Kredi (3 Aralık 2026, Burhan): sesin paket kilidi yok. "Yanıtları sesli oku" ve canlı sesli öğretmen kredisi
+    yeten herkese açık; kredi yetmezse sunucu 402 `INSUFFICIENT_CREDITS` döner ve ortak "Yetersiz Kredi" penceresi açılır.
+  */
 
   function stopSpeaking() {
     speakTokenRef.current += 1;
@@ -2243,18 +2245,13 @@ function ChatPanelSession({
     setSpeakingIndex(null);
   }
 
-  /** Ücretsiz hesapta ses Plus'ta: var olan yükseltme penceresi (beklemek çözmez, geri sayım yok). */
-  function openAudioGate() {
-    setPaywallCode("premium_required");
-    setPaywallName(AUTO_SPEAK_GATE_NAME);
-    setPaywall(true);
-  }
-
   function voiceProblem(problem: TutorVoiceProblem) {
-    if (problem === "premium_required") openAudioGate();
-    else if (problem === "insufficient_credits")
-      toast.error("Sesli okuma için kredin yetmedi", { description: "Kredini Kredi & Kullanım sayfasında görebilirsin." });
-    else toast.error("Ses şu an gelmedi", { description: "Biraz sonra yeniden dene." });
+    // Kredi yetmedi (eski sekmenin "premium_required"ı da aynı anlama gelir): ortak "Yetersiz Kredi" penceresi.
+    if (problem === "premium_required" || problem === "insufficient_credits") {
+      setPaywallCode("INSUFFICIENT_CREDITS");
+      setPaywallName(AUTO_SPEAK_GATE_NAME);
+      setPaywall(true);
+    } else toast.error("Ses şu an gelmedi", { description: "Biraz sonra yeniden dene." });
   }
 
   /**
@@ -2282,19 +2279,11 @@ function ChatPanelSession({
       stopSpeaking();
       return;
     }
-    if (audioLocked) {
-      openAudioGate();
-      return;
-    }
     primeTutorVoice();
     speakReply(index, content);
   }
 
   function toggleAutoSpeak() {
-    if (audioLocked) {
-      openAudioGate();
-      return;
-    }
     setAutoSpeak((current) => {
       const next = !current;
       writeAutoSpeak(next);
@@ -2309,7 +2298,7 @@ function ChatPanelSession({
   useEffect(() => {
     const was = v3WasLoadingRef.current;
     v3WasLoadingRef.current = loading;
-    if (!v3 || !was || loading || !autoSpeak || audioLocked) return;
+    if (!v3 || !was || loading || !autoSpeak) return;
     const index = messages.length - 1;
     const last = messages[index];
     if (!last || last.role !== "assistant" || last.isError || last.local || !last.streamed || !last.content.trim()) return;
@@ -2804,7 +2793,7 @@ function ChatPanelSession({
             onHistory={openHistoryFromBar}
             onNewChat={() => leaveThread("new")}
             historyRef={historyButtonRef}
-            voice={{ on: autoSpeak && !audioLocked, locked: audioLocked, onToggle: toggleAutoSpeak }}
+            voice={{ on: autoSpeak, onToggle: toggleAutoSpeak }}
           />
           <div ref={messagesScrollRef} className="cx-v3-thread" role="log" aria-live="off" aria-label="Sohbet">
             <div className="cx-v3-col">

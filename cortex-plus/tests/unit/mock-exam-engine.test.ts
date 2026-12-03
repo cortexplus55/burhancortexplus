@@ -214,7 +214,8 @@ describe("credits + sonuc güvenlik", () => {
   it("grade is free; generate includes evaluation", async () => {
     const { CREDIT_PRICE_TABLE } = await import("@/lib/credits/price-table");
     expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GRADE.credits).toBe(0);
-    expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits).toBe(17);
+    // Merkezi Kredi (3 Aralık 2026): yazılı deneme 12 Kredi (notlandırma dahil, tek kesinti).
+    expect(CREDIT_PRICE_TABLE.PRACTICE_EXAM_GENERATE.credits).toBe(12);
   });
 
   it("sonuc page ignores query.score", async () => {

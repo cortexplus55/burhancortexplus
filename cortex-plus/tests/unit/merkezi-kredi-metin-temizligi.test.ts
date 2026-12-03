@@ -38,12 +38,10 @@ const FORBIDDEN: { label: string; re: RegExp }[] = [
 /**
  * Bilerek duran eşleşmeler.
  *
- * `owner` yoksa kalıcıdır (yasak ifadelerin kendisini listeleyen sabit) ve bekçi kullanılmayan satırı yakalar.
- * `owner` varsa eşleşme Merkezi Kredi geçişinde başka bir işin dosyasındadır (A1 kilit mantığı, A2 Soru Çöz /
- * Canlı Ses, A5 ödeme ve kredi göstergesi): o iş kendi metnini yeni modele çevirince satır buradan silinir.
- * Geçici satırlar için "kullanılmayan izin" düşmez (işler ayrı birleşir); temizlikte bu listeye bakın.
+ * Yalnız kalıcı satırlar (yasak ifadelerin kendisini listeleyen sabit); bekçi kullanılmayan satırı yakalar. Geçiş
+ * dönemindeki geçici satırlar (kilit mantığı, canlı ses, kredi göstergesi) metinler yeni modele çevrilince silindi.
  */
-const ALLOWED: { file: string; label: string; why: string; owner?: "A1" | "A2" | "A5" }[] = [
+const ALLOWED: { file: string; label: string; why: string }[] = [
   { file: "src/lib/marketing/plan-copy.ts", label: "~200 ders", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
   { file: "src/lib/marketing/plan-copy.ts", label: "310 test", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
   { file: "src/lib/marketing/plan-copy.ts", label: "4.350 sohbet", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
@@ -51,19 +49,6 @@ const ALLOWED: { file: string; label: string; why: string; owner?: "A1" | "A2" |
   { file: "src/lib/marketing/plan-copy.ts", label: "Kart gerekmez / Kart istemiyoruz", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
   { file: "src/lib/marketing/plan-copy.ts", label: "7.200 kredi", why: "RETIRED_QUOTA_PHRASES: yasak ifade listesinin kendisi" },
   { file: "src/lib/marketing/plan-copy.ts", label: "Plus'ta (kilit)", why: "RETIRED_QUOTA_PHRASES ('Plus'ta sınırsız'): yasak ifade listesinin kendisi" },
-  // Geçici: kilit mantığı (A1) kalkınca bu kapı ve rozet metinleri de gider.
-  { file: "src/components/parity/exam-node/gates.ts", label: "Plus'ta (kilit)", why: "ücretsiz konu kapısı (free_topic_limit)", owner: "A1" },
-  { file: "src/lib/learning/node/start.ts", label: "Plus'ta (kilit)", why: "ücretsiz konu kapısının sunucu cevabı", owner: "A1" },
-  { file: "src/components/parity/exam-prep-home.tsx", label: "Plus'ta (kilit)", why: "yolda plan kilitli adımın erişilebilir adı (pathSkipKinds)", owner: "A1" },
-  { file: "src/components/parity/prep-share-tools.tsx", label: "Plus'ta (kilit)", why: "sınav sabahı kâğıdı kilidi (plusOnlyLocked)", owner: "A1" },
-  { file: "src/components/parity/tools-hub.tsx", label: "Plus'ta (kilit)", why: "sınav sabahı kâğıdı kilidi (plusOnlyLocked)", owner: "A1" },
-  { file: "src/components/parity/video-lesson.tsx", label: "Plus'ta (kilit)", why: "video kilidi (PLUS_ONLY_ACTIONS)", owner: "A1" },
-  // Geçici: Soru Çöz / Canlı Ses (A2).
-  { file: "src/components/chat/realtime/realtime-voice-bar.tsx", label: "Plus'ta (kilit)", why: "canlı sesli öğretmen davet penceresi", owner: "A2" },
-  { file: "src/components/parity/exam-node/open-screens.tsx", label: "Plus'ta (kilit)", why: "derste canlı ses kilidi notu", owner: "A2" },
-  // Geçici: ödeme ve kredi göstergesi (A5).
-  { file: "src/app/krediler/page.tsx", label: "Plus'ta (kilit)", why: "Kredi & Kullanım sayfası", owner: "A5" },
-  { file: "src/lib/payments/subscription.ts", label: "Plus'ta (kilit)", why: "beta denemesi bitiş bildirimi ('Plus'ta kalmak')", owner: "A5" },
 ];
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -115,7 +100,7 @@ describe("Merkezi Kredi metin temizliği", () => {
 
   it("izin listesinde kullanılmayan kalıcı satır yok (metin değişince satır silinir)", () => {
     const unused = ALLOWED.filter(
-      (entry) => !entry.owner && !hits.some((hit) => hit.file === entry.file && hit.label === entry.label),
+      (entry) => !hits.some((hit) => hit.file === entry.file && hit.label === entry.label),
     );
     expect(unused.map((entry) => `${entry.file} · ${entry.label}`)).toEqual([]);
   });

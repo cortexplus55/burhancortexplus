@@ -1964,7 +1964,7 @@ function StudyPath({
                     ? `${levelNodeAria(studyNodeAria(node.status))}${dayLabel ? `, ${dayLabel}` : ""}`
                     : `${pathNodeLabel(nodeHeading(node), kindTitle, sectionTitle)}, ${studyNodeAria(node.status)}${
                         node.status === "done" && scores[node.id] != null ? `, %${scores[node.id]}` : ""
-                      }${readinessNote}${node.planLocked ? ", Plus'ta" : ""}${far.has(node.id) ? `, ${PATH_FAR_NOTE.toLocaleLowerCase("tr")}` : ""}${
+                      }${readinessNote}${node.planLocked ? ", kilitli" : ""}${far.has(node.id) ? `, ${PATH_FAR_NOTE.toLocaleLowerCase("tr")}` : ""}${
                         dayLabel ? `, ${dayLabel}` : ""
                       }`
                 }
@@ -1993,7 +1993,7 @@ function StudyPath({
               {node.status !== "done" && node.status !== "skipped" && node.id !== currentId ? (
                 <span className="cp-path-node-title" aria-hidden data-testid="path-node-title">
                   {level ? "Seviye tespiti" : node.status === "locked" ? stepCreditChip(kindTitle, node.kind) : kindTitle}
-                  {node.planLocked ? " · Plus" : ""}
+                  
                 </span>
               ) : null}
               {node.status === "done" && node.id !== currentId ? (

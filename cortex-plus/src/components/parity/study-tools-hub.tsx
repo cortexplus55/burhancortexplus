@@ -9,7 +9,6 @@ import { useDismiss } from "@/lib/ui/use-dismiss";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
 import "@/styles/oral-exam-chrome.css";
 import { PATH_STEP_COPY, activePathNode } from "@/lib/learning/path-step-access";
-import { toolBeyondFreeDaily } from "@/lib/billing/free-reach";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
   STUDY_HUB_HINT,

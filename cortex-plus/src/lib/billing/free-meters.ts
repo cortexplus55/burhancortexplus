@@ -38,28 +38,15 @@ export const FREE_REEXPLAIN_TOTAL = FREE_LIMITS.reexplain;
 /** Dönemsiz sayacın anahtarı (SQL `free_period_key('reexplain', …)` ile aynı). */
 export const TRIAL_PERIOD_KEY = "trial";
 
-/** Ücretsiz hesapta hiç açılmayan işler (SQL `plus_only_action` ile aynı liste). */
-export const PLUS_ONLY_ACTIONS: readonly ActionCode[] = [
-  "PODCAST_GENERATE",
-  "ORAL_EXAM_GENERATE",
-  "PRACTICE_EXAM_GENERATE",
-  "VIDEO_GENERATE",
-  "SKETCH_VIDEO_GENERATE",
-  "VOICE_TURN",
-  "AUDIO_SYNTHESIZE",
-];
-
-export function isPlusOnlyAction(code: ActionCode): boolean {
-  return PLUS_ONLY_ACTIONS.includes(code);
-}
-
-/** Yolda ücretsiz hesapta açılmayan adımlar (yazılı deneme test fiyatıyla yazılır ama Plus'ta). */
-export const PLUS_ONLY_NODE_KINDS: ReadonlySet<string> = new Set(["podcast", "oral", "written_exam"]);
+/*
+  Merkezi Kredi (3 Aralık 2026, Burhan): paket bazlı özellik kilidi yok. "Plus'a özel" işler listesi
+  (`PLUS_ONLY_ACTIONS`, `PLUS_ONLY_NODE_KINDS`, `isPlusOnlyAction`, `needsPlusOutsideFirstLesson`) silindi; her işi
+  kredisi yeten herkes açar (`reserveCredits` → 402 `INSUFFICIENT_CREDITS`). SQL'deki eski `plus_only_action` yalnız
+  eski göçlerin tarihi; yeni kod çağırmaz.
+*/
 
 /**
- * Çağıran sayaç belirtmezse işin sayacı. Yolda derse dahil işler (test, kart, ders içi yardım) ve
- * kurulum işleri çağıranda "included" der; Stüdyo'daki test/kart varsayılanla ders sayacına düşer — ücretsiz
- * hesapta bu, işin Plus'ta olduğu demektir (`needsPlusOutsideFirstLesson`).
+ * Eski sayaçların eşlemesi (yalnız tarihî göç testleri ve yönetim görünümü okur; yeni kod sayaç kullanmaz).
  */
 export function defaultFreeMeter(code: ActionCode): FreeMeter | null {
   switch (code) {
@@ -80,15 +67,6 @@ export function defaultFreeMeter(code: ActionCode): FreeMeter | null {
     default:
       return null;
   }
-}
-
-/**
- * Ücretsiz hesapta ilk dersin döngüsü DIŞINDA açılmayan iş mi (11 Kasım 2026): Plus'a özel işler ve ders sayacına
- * düşen üretimler (ders, test, kart). Çalışma Stüdyosu rozetleri, kredi kapısı ve fiyat yüzeyleri bu tek kuralı okur.
- * İlk dersin kendi adımları bu kuraldan sunucuda ayrılır (`first-lesson-cycle.ts`).
- */
-export function needsPlusOutsideFirstLesson(code: ActionCode): boolean {
-  return isPlusOnlyAction(code) || defaultFreeMeter(code) === "lesson";
 }
 
 /** Dönemi olan sayaçlar: ders sayacının dönemi yok (sınır 0). */

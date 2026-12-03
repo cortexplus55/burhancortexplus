@@ -19,7 +19,8 @@ describe("Plus bitince kendi içeriği açık kalır", () => {
   it("kayıtlı adımı yeniden açmak kredi kesintisinden önce", () => {
     const start = read("src/lib/learning/node/start.ts");
     const reopen = start.indexOf("const reopenedEarly = await reopenSavedAttempt(");
-    const charge = start.indexOf("return runStartGeneration(");
+    // Üretim çağrısı (içe aktarma satırı değil): dosyadaki son `runStartGeneration(`.
+    const charge = start.lastIndexOf("runStartGeneration(");
     expect(reopen).toBeGreaterThan(0);
     expect(reopen).toBeLessThan(charge);
     expect(start).not.toContain('requireFeature(entitlements, "podcast")');

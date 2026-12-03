@@ -13,7 +13,6 @@ vi.mock("next/link", () => ({
 
 import { StudioGallery } from "@/components/parity/studio-gallery";
 import { STUDIOS, studioNeedsPlus } from "@/lib/parity/studios";
-import { PLUS_ONLY_ACTIONS, defaultFreeMeter, needsPlusOutsideFirstLesson } from "@/lib/billing/free-meters";
 import { studentBottomTabs } from "@/components/parity/student-shell-nav";
 
 /*

@@ -1523,17 +1523,6 @@ html:has(.cx-v3-thread) body {
   background: var(--cx-brand-weak-plus);
   color: var(--cx-text-primary);
 }
-/* Ücretsiz hesapta ses Plus'ta: küçük altın nokta (altın yalnız Plus). */
-.cx-v3-plus-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--cx-radius-max);
-  background: var(--cx-highlight);
-  box-shadow: 0 0 0 2px var(--cx-bg-0);
-}
 
 /* ---------- Ders sonu özeti (alt pencere) ---------- */
 .cx-v3-sheet-backdrop {

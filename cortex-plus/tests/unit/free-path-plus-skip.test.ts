@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { readSource } from "./helpers/node-sources";
 import { describe, expect, it } from "vitest";
 import { freePathUnblockIds, preferNextNodeForTracking } from "@/lib/learning/learning-tracking";
-import { PLUS_ONLY_NODE_KINDS } from "@/lib/billing/free-meters";
+// Merkezi Kredi (3 Aralık 2026): Plus listesi silindi; atlanacak tür kümesi işlevin genel parametresi olarak sınanır.
+const PLUS_ONLY_NODE_KINDS: ReadonlySet<string> = new Set(["podcast", "oral", "written_exam"]);
 import type { NodeStatus, PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 
 /*

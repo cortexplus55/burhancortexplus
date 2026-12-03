@@ -64,8 +64,8 @@ describe("quotaView", () => {
 
   it("cüzdan yoksa katmana göre varsayılan verir", () => {
     expect(quotaView(null, false, NOW).allowance).toBe(0);
-    // Faz 4: Plus aylık hakkı 4.350.
-    expect(quotaView(null, true, NOW).allowance).toBe(4350);
+    // Merkezi Kredi (3 Aralık 2026): Plus aylık Paket Kredisi 600.
+    expect(quotaView(null, true, NOW).allowance).toBe(600);
   });
 
   it("Sigma dönem yenilenmesini planın gerçek kotasıyla gösterir", () => {

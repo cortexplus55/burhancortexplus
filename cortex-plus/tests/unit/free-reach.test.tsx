@@ -4,13 +4,9 @@ import { readSource } from "./helpers/node-sources";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { CreditGate } from "@/components/paywall/credit-gate";
-import {
-  NODE_KIND_ACTION,
-  actionForNodeKind,
-  creditGateCopy,
-  exceedsFreeDaily,
-  toolBeyondFreeDaily,
-} from "@/lib/billing/free-reach";
+import * as freeReach from "@/lib/billing/free-reach";
+import * as freeMeters from "@/lib/billing/free-meters";
+import { NODE_KIND_ACTION, actionForNodeKind, creditGateCopy } from "@/lib/billing/free-reach";
 
 /*
   19 Ekim 2026: ücretsiz öğrenci podcast'i kurup "oluştur"a basınca "Bu ders için kullanım hakkın
@@ -20,6 +16,8 @@ import {
 
   24 Ekim 2026: ücretsiz katman sayıya dayalı (haftada 3 ders, günde 3 mesaj, günde 1 fotoğraf). "Plus'ta"
   kararı fiyattan değil açık listeden (`PLUS_ONLY_ACTIONS`); fotoğraf ücretsizde açık, kendi sayacıyla.
+
+  3 Aralık 2026 (Merkezi Kredi): paket bazlı kilit yok; Plus listeleri silindi, her iş kredisi yetene açık.
 */
 const read = (path: string) => readSource(path).replace(/\r\n/g, "\n");
 
@@ -36,20 +34,13 @@ describe("ücretsiz hakkı aşan işler", () => {
     expect(actionForKind("quiz")).toBe("QUIZ_GENERATE");
   });
 
-  it("podcast, sözlü, deneme, video ve ses Plus'ta; ders, test, kart, mesaj, fotoğraf sayaçla açık", () => {
-    for (const code of ["PODCAST_GENERATE", "ORAL_EXAM_GENERATE", "PRACTICE_EXAM_GENERATE", "VIDEO_GENERATE", "VOICE_TURN", "AUDIO_SYNTHESIZE"] as const) {
-      expect(exceedsFreeDaily(code), code).toBe(true);
+  it("Plus'a özel iş listesi yok (Merkezi Kredi): istemci de sunucu gibi yalnız krediye bakar", () => {
+    for (const name of ["exceedsFreeDaily", "toolBeyondFreeDaily"]) expect(name in freeReach, name).toBe(false);
+    for (const name of ["PLUS_ONLY_ACTIONS", "PLUS_ONLY_NODE_KINDS", "isPlusOnlyAction", "needsPlusOutsideFirstLesson"]) {
+      expect(name in freeMeters, name).toBe(false);
     }
-    for (const code of ["STUDY_PLAN_GENERATE", "QUIZ_GENERATE", "FLASHCARD_GENERATE", "AI_CHAT_STANDARD", "IMAGE_SOLUTION"] as const) {
-      expect(exceedsFreeDaily(code), code).toBe(false);
-    }
-    // Liste SQL'deki plus_only_action ile aynı.
-    const sql = read("supabase/migrations/20261024121000_free_tier_counts.sql");
-    for (const code of ["PODCAST_GENERATE", "ORAL_EXAM_GENERATE", "PRACTICE_EXAM_GENERATE", "VIDEO_GENERATE", "VOICE_TURN", "AUDIO_SYNTHESIZE"]) {
-      expect(sql.slice(sql.indexOf("FUNCTION public.plus_only_action"), sql.indexOf("FUNCTION public.plus_only_action") + 600)).toContain(`'${code}'`);
-    }
-    expect(["podcast", "oral", "written_exam", "video"].every(toolBeyondFreeDaily)).toBe(true);
-    expect(["lesson", "quiz", "flashcards", "true_false"].some(toolBeyondFreeDaily)).toBe(false);
+    const sources = ["src/lib/billing/free-reach.ts", "src/components/chat/chat-panel.tsx", "src/lib/teacher/auto-speak.ts"].map(read);
+    for (const source of sources) expect(source).not.toMatch(/PLUS_ONLY_ACTIONS|isPlusOnlyAction|audioLocked/);
   });
 
   /*
@@ -67,9 +58,11 @@ describe("ücretsiz hakkı aşan işler", () => {
     const lesson = creditGateCopy("lesson", false);
     expect(lesson.beyondFreeDaily).toBe(true);
     expect(lesson.meter).toBeUndefined();
-    expect(lesson.message).toContain("Bu çalışma için kredin yetmiyor.");
+    expect(lesson.message).toContain("Ders için kredin yetmiyor.");
     expect(lesson.message).not.toMatch(/hafta|Pazartesi|hakkın bitti|Plus'ta/);
-    expect(creditGateCopy("quiz", false)).toEqual(lesson);
+    // Her işin cümlesi aynı kalıp: işin adı + kredi; adı bilinmeyen iş "Bu çalışma".
+    expect(creditGateCopy("quiz", false).message).toContain("Konu testi için kredin yetmiyor.");
+    expect(creditGateCopy("gaps", false).message).toContain("Bu çalışma için kredin yetmiyor.");
     expect(creditGateCopy("podcast", true)).toEqual({
       message: "Bu dönemki Paket Kredin bitti; süresiz Ek Kredi alarak devam edebilirsin.",
       beyondFreeDaily: false,

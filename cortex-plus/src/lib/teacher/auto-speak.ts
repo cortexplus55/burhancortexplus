@@ -6,7 +6,10 @@
 
 export const AUTO_SPEAK_KEY = "cp:ogretmen:sesli-oku";
 export const AUTO_SPEAK_LABEL = "Yanıtları sesli oku";
-/** Ücretsiz hesapta ses Plus'ta (`AUDIO_SYNTHESIZE`, `PLUS_ONLY_ACTIONS`); yükseltme penceresinin adı. */
+/**
+ * Kredi yetmeyince "Yetersiz Kredi" penceresinde işin adı. Merkezi Kredi (3 Aralık 2026): sesin paket kilidi yok;
+ * yanıt başına 1 Kredi (`tutor_speech`), aynı yanıtı yeniden dinlemek 0 Kredi.
+ */
 export const AUTO_SPEAK_GATE_NAME = "Yanıtları sesli okuma";
 
 export function readAutoSpeak(): boolean {

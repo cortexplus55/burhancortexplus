@@ -635,19 +635,20 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     resetTutorVoiceForTests();
   });
 
-  it("ücretsiz hesapta üst çubuktaki anahtar Plus işaretli; dokununca yükseltme penceresi açılır, tercih yazılmaz", async () => {
+  // Merkezi Kredi (3 Aralık 2026, Burhan): sesin paket kilidi yok; ücretsiz hesapta da anahtar kilitsiz.
+  it("ücretsiz hesapta üst çubuktaki anahtar kilitsiz (Plus işareti yok); dokununca tercih yazılır", async () => {
     mockFetch();
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: false });
-    const toggle = screen.getByRole("button", { name: "Yanıtları sesli oku (Plus)" });
+    expect(screen.queryByRole("button", { name: "Yanıtları sesli oku (Plus)" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: /Yanıtları sesli oku/ });
     expect(container.querySelector(".cx-v3-bar")!.contains(toggle)).toBe(true);
-    expect(toggle.querySelector(".cx-v3-plus-dot")).not.toBeNull();
+    expect(toggle.querySelector(".cx-v3-plus-dot")).toBeNull();
     await act(async () => {
       fireEvent.click(toggle);
     });
-    // Merkezi Kredi (3 Aralık 2026): kapı tek pencereyi ("Yetersiz Kredi") açar; cümle (aşağıda) pencereye yazılmaz.
-    expect(await screen.findByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
-    expect(window.localStorage.getItem(AUTO_SPEAK_KEY)).toBeNull();
-    expect(chatGateProps("premium_required", false, "Yanıtları sesli okuma").message.startsWith("Yanıtları sesli okuma için kredin yetmiyor.")).toBe(true);
+    expect(screen.queryByRole("dialog", { name: "Yetersiz Kredi" })).toBeNull();
+    expect(window.localStorage.getItem(AUTO_SPEAK_KEY)).toBe("1");
+    expect(chatGateProps("INSUFFICIENT_CREDITS", false, "Yanıtları sesli okuma").message.startsWith("Yanıtları sesli okuma için kredin yetmiyor.")).toBe(true);
     expect(chatGateProps("premium_required", false).message.startsWith("Bu iş için kredin yetmiyor.")).toBe(true);
   });
 
@@ -685,7 +686,7 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     expect(pause).toHaveBeenCalled();
   });
 
-  it("🔊 aynı yanıtı ikinci kez istek atmadan bellekten çalar; ücretsiz hesapta yükseltme penceresi açar", async () => {
+  it("🔊 aynı yanıtı ikinci kez istek atmadan bellekten çalar; kredi yetmezse (402) Yetersiz Kredi penceresi açılır", async () => {
     mockAudio();
     const calls = mockFetch({ "/api/tutor/tts": () => ttsReply() });
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: true });
@@ -701,13 +702,17 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     expect(calls.filter((call) => call.url.includes("/api/tutor/tts"))).toHaveLength(1);
     cleanup();
     resetTutorVoiceForTests();
-    const free = mockFetch();
+    // Ücretsiz hesap da istek atar (paket kilidi yok); sunucu kredi yetmiyor derse ortak pencere açılır.
+    const free = mockFetch({
+      "/api/tutor/tts": () =>
+        new Response(JSON.stringify({ code: "INSUFFICIENT_CREDITS", required: 1, available: 0, deficit: 1 }), { status: 402 }),
+    });
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: false });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Sesli oku" }));
     });
     expect(await screen.findByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
-    expect(free.some((call) => call.url.includes("/api/tutor/tts"))).toBe(false);
+    expect(free.some((call) => call.url.includes("/api/tutor/tts"))).toBe(true);
   });
 
   it("varsayılan kapalı: yanıt kendiliğinden okunmaz", async () => {
