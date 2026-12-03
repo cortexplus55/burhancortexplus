@@ -1,5 +1,5 @@
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
-import { FREE_FIRST_LESSON_SENTENCE, FREE_PAGE_TOTAL, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_POOLS_SENTENCE, DOCUMENT_CREDIT_SENTENCE, NO_FEATURE_LOCK_SENTENCE, REOPEN_AND_REFUND_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import type { EmailCategory } from "@/lib/notifications/dispatch-guard";
 import {
   count,
@@ -13,8 +13,8 @@ import {
 } from "@/lib/email/templates/layout";
 
 /*
-  Hoş geldin (işlem e-postası): kayıt tamamlanınca bir kez. Ücretsiz katmanın her sayısı sabitlerden gelir
-  (`free-tier-copy.ts`, `free-meters.ts`); ilk hazırlığın ilk dersi süre sınırı olmadan açık, devamı Plus'ta.
+  Hoş geldin (işlem e-postası): kayıt tamamlanınca bir kez. Merkezi Kredi (3 Aralık 2026): hoş geldin hediyesi, kilit
+  yok ve işlerin kredisi; cümleler `free-tier-copy.ts`, sayılar `config.ts`.
 */
 
 export const TEMPLATE_KEY = "welcome_onboarding" as const;
@@ -55,17 +55,17 @@ export function renderWelcomeOnboarding(input: WelcomeOnboardingInput): Rendered
           } as const,
         ]
       : []),
-    { type: "note", tone: "warm", text: FREE_FIRST_LESSON_SENTENCE },
-    { type: "heading", text: "Ücretsiz hesabında" },
+    { type: "note", tone: "warm", text: WELCOME_GIFT_SENTENCE },
+    { type: "heading", text: "Kredinle neler açılır" },
     {
       type: "list",
       items: [
-        `Günde ${formatCount(FREE_CHAT_PER_DAY)} öğretmen mesajı`,
-        `Ayda ${formatCount(FREE_PHOTO_PER_MONTH)} fotoğraftan soru çözümü`,
-        `Tek sınav hazırlığı ve toplam ${formatCount(FREE_PAGE_TOTAL)} sayfa belge`,
+        `Ders + Canlı Defter ${creditLabel(CREDIT_COSTS.lesson)}, konu testi ${creditLabel(CREDIT_COSTS.quiz)}, öğretmene her mesaj ${creditLabel(CREDIT_COSTS.chat_message)}`,
+        `Soru çözümü soru başına ${creditLabel(CREDIT_COSTS.question_solve)}`,
+        DOCUMENT_CREDIT_SENTENCE,
       ],
     },
-    { type: "paragraph", text: `${PLUS_ONLY_SENTENCE} İlk dersten sonraki konular da Plus'ta açılır; acelesi yok, önce ilk dersini dene.` },
+    { type: "paragraph", text: `${NO_FEATURE_LOCK_SENTENCE} ${REOPEN_AND_REFUND_SENTENCE} ${CREDIT_POOLS_SENTENCE}` },
     { type: "heading", text: "Üç adımda başla" },
     {
       type: "steps",
@@ -85,7 +85,7 @@ export function renderWelcomeOnboarding(input: WelcomeOnboardingInput): Rendered
 
   return renderMail({
     subject,
-    preheader: FREE_FIRST_LESSON_SENTENCE,
+    preheader: WELCOME_GIFT_SENTENCE,
     kicker: "Hoş geldin",
     headline: name ? `Aramıza hoş geldin, ${name}` : "Aramıza hoş geldin",
     greetingName: name,

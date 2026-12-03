@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chemSubscripts } from "@/lib/text/chem-subscripts";
 import Link from "next/link";
+import { WELCOME_CTA } from "@/lib/credits/config";
+import { WELCOME_GIFT } from "@/lib/billing/free-tier-copy";
 import { Check, Download, FileText, Loader2, Upload } from "lucide-react";
 import {
   sha256Hex,
@@ -184,15 +186,15 @@ export function SourceUpload({
             <div className="dm-drop-msg" role="status">
               <p>
                 <strong>{droppedName}</strong> bizim örnek notumuz değil. Bu deneme
-                tek bir örnek notla çalışıyor — kendi notunla çalışmak ücretsiz
-                hesapla açılıyor.
+                tek bir örnek notla çalışıyor — kendi notunla çalışmak için hesabını aç; onaylayınca
+                {WELCOME_GIFT} hesabında.
               </p>
               <div className="dm-drop-msg-acts">
                 <button type="button" className="dm-btn dm-btn--sm" onClick={runStages}>
                   Örnek notla devam et
                 </button>
                 <Link href="/kayit" className="dm-btn dm-btn--primary dm-btn--sm">
-                  Kendi notumla dene
+                  {WELCOME_CTA}
                 </Link>
               </div>
             </div>

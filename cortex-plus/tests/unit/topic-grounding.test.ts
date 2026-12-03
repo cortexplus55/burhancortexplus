@@ -211,7 +211,8 @@ describe("prep material helpers", () => {
   it("distinguishes the monthly scanned-page quota from text PDFs", () => {
     expect(freeMaterialLimitLine()).toContain(`taranmış PDF hakkı: ${PHOTO_PAGE_LIMITS.free} sayfa`);
     expect(freeMaterialLimitLine()).toContain("Metin katmanı olan PDF'ler bu kotaya girmez");
-    expect(freeMaterialLimitLine()).toContain(`Plus'ta ${PHOTO_PAGE_LIMITS.plus} sayfa`);
+    // Merkezi Kredi (3 Aralık 2026): paket bazlı kilit yok, "Plus'ta N sayfa" eki kalktı.
+    expect(freeMaterialLimitLine()).not.toContain("Plus'ta");
     expect(freeMaterialLimitLine({ isAdmin: true })).toBeNull();
   });
 });

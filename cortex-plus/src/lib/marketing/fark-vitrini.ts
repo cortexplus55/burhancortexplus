@@ -7,15 +7,18 @@
  * kısmı yumuşatıldı:
  * - Radyo: kilit ekranında arka planda çalmak tarayıcıya bağlı. "Kilit ekranında bile" yerine "kilit ekranından ve
  *   kulaklıktan yönetilir" (MediaSession; ürünün podcast oynatıcısı da aynı denetimleri verir).
- * - Kırmızı kalem: bugün kâğıt fotoğrafı yazılı denemenin "Kâğıtta çöz" seçeneğinde okunuyor (Plus). "Deftere
+ * - Kırmızı kalem: bugün kâğıt fotoğrafı yazılı denemenin "Kâğıtta çöz" seçeneğinde okunuyor. "Deftere
  *   çözdüğün her soru" yazılmaz; yazılı deneme kâğıdı yazılır.
- * - Sınıfla paylaş: +50 kredi arkadaş 1. ünitenin konu testini bitirince yazılır, ayda en çok 5 arkadaş; koşul metinde.
+ * - Sınıfla paylaş: ödül (`REWARD_CREDITS.classClone`) arkadaş 1. ünitenin konu testini bitirince yazılır, ayda en çok 5
+ *   arkadaş; koşul metinde. Merkezi Kredi (3 Aralık 2026): kilit rozeti yok, işin kredisi yazar (`config.ts`).
  *
- * Bu dosya bağımlılıksız: istemci kartları (radyo, kırmızı kalem) içe aktarır, istemci paketine başka modül taşımaz.
+ * Bu dosya yalnız `config.ts` tarifesini içe aktarır (bağımlılıksız saf modül): istemci kartları (radyo, kırmızı kalem) okur.
  * Karşılaştırmanın iki etiketi ana sayfanın düello etiketleriyle aynı (`HOME_COPY.duel`; bekçi eşitliği tutar). Rakip
  * marka adı geçmez; karşı taraf her yerde "Genel yapay zekâ botları". Sayfada model, ses ya da ağ çağrısı yok: radyo
  * `public/ornek/` altındaki kayıtlı kesitleri çalar (`demoRadioPlaylist`), QR kodu cihazda/sunucuda çizilir.
  */
+
+import { CREDIT_COSTS, REWARD_CREDITS, creditLabel } from "@/lib/credits/config";
 
 export type ShowcaseCompare = { cortex: string; others: string };
 
@@ -35,7 +38,6 @@ export const FARK_VITRINI = {
   /** /ornek sayfasının sonundaki şerit. */
   stripTitle: "Kayıtlı Hesapta Açılan Süper Güçler",
   stripLead: "Hazırlığının içinde açılan iki araç; burada örnek içerikle, kayıt olmadan ve kredi harcamadan dene.",
-  plus: "Plus",
 } as const;
 
 export const RADIO_SHOWCASE = {
@@ -50,7 +52,7 @@ export const RADIO_SHOWCASE = {
   unitPrefix: "Ünite",
   queueLabel: "Radyo akışı",
   stationLine: "Sınav Radyosu",
-  note: "Podcast üretimi Plus'ta; radyoda dinlemek kredi harcamaz.",
+  note: `Podcast üretimi ${creditLabel(CREDIT_COSTS.podcast)}; radyoda dinlemek kredi harcamaz.`,
   failed: "Örnek kesit şu an çalınamadı. Bağlantını kontrol edip yeniden dene.",
   compare: {
     cortex:
@@ -77,7 +79,9 @@ export const RED_PEN_SHOWCASE = {
   lost: { line: 2, badge: "-5 Puan · Hoca Buradan Kırar: Ara basamakta işaret / mutlak değer hatası" },
   total: "Toplam 15 / 20 puan",
   views: { label: "Kâğıt görünümü", plain: "Öğrencinin kâğıdı", marked: "Kırmızı kalemle" },
-  note: "Plus'ta, yazılı denemenin “Kâğıtta çöz” seçeneğiyle.",
+  note: "Yazılı denemenin “Kâğıtta çöz” seçeneğiyle.",
+  /** Kartın kredi rozeti: yazılı denemenin kredisi. */
+  credit: `Yazılı Deneme · ${creditLabel(CREDIT_COSTS.written_exam)}`,
   compare: {
     cortex:
       "Yazılı denemeyi kâğıda çözüp fotoğrafını çekersin; yalnız sonuca değil, hocanın puan kıracağı ara basamağa da bakar ve orayı kırmızı kalemle işaretler.",
@@ -92,7 +96,7 @@ export const CLASS_SHARE_SHOWCASE = {
   id: "sinif-klonlama",
   /** Kartın ekran okuyucu adı: başlığı ana sayfada akordeonun kendi başlığı taşır (Faz 9). */
   label: "Sınıfla paylaş ve QR kodlu sınav sabahı kâğıdı",
-  bonus: "+50 Bonus Kredi",
+  bonus: `+${REWARD_CREDITS.classClone} Bonus Kredi`,
   sheetTopic: "Köklü Sayılar",
   /** Mini kâğıdın satırları: etiket ürünün kâğıt etiketlerinden (`CRAM_KIND_LABEL`). */
   sheetLines: [
@@ -107,9 +111,9 @@ export const CLASS_SHARE_SHOWCASE = {
   steps: [
     "Hazırladığın yolu WhatsApp sınıf grubuna atarsın.",
     "Arkadaşın 1. üniteyi ücretsiz klonlar; aynı konu sırasıyla kendi hesabında açılır, senin sonuçların paylaşılmaz.",
-    "Arkadaşın 1. ünitenin konu testini bitirince sen +50 kredi kazanırsın (ayda en çok 5 arkadaş).",
+    `Arkadaşın 1. ünitenin konu testini bitirince sen +${REWARD_CREDITS.classClone} kredi kazanırsın (ayda en çok 5 arkadaş).`,
   ],
-  note: "Sınav sabahı kâğıdı Plus'ta; paylaşım bağlantısı her hesapta.",
+  note: `Sınav sabahı kâğıdı ${creditLabel(CREDIT_COSTS.cram_sheet)}; paylaşım bağlantısı her hesapta.`,
 } as const;
 
 /** Bekçi testlerinin taradığı bütün vitrin metni. */

@@ -100,24 +100,23 @@ describe("sayaçların saati ve cümleleri", () => {
     expect(VISIBLE_FREE_METERS).toEqual(["chat", "photo"]);
   });
 
-  it("öğrenciye kredi değil iş söylenir; ders sayacında hak yok (ücretsiz hesap = tek ders)", () => {
+  it("ders sayacında hak yok; kapı cümleleri Merkezi Kredi dilinde (kilit yok, Plus'ta denmez)", () => {
     expect(FREE_LIMITS).toMatchObject({ lesson: 0, chat: 3, photo: 7, included: 40, reexplain: 10 });
-    // "Bu haftaki 3 ücretsiz ders hakkın bitti" ve Pazartesi geri sayımı kalktı: ilk ders açık, devamı Plus'ta.
-    expect(freeLimitReachedLine("lesson")).toBe("Ücretsiz hesapta ilk dersin açık; devamı Plus'ta.");
+    // Merkezi Kredi (3 Aralık 2026, metin temizliği): ders işi kredi ister; yol paket ya da süresiz Ek Kredi.
+    expect(freeLimitReachedLine("lesson")).toBe("Bu iş için kredin yetmiyor; paket ya da süresiz Ek Kredi alarak devam edebilirsin.");
     expect(freeLimitReachedLine("lesson")).toBe(FREE_LESSON_GATE_LINE);
     expect(freeLimitReachedLine("chat")).toBe("Bugünkü 3 ücretsiz sohbet mesajı hakkın bitti.");
     expect(freeLimitReachedLine("photo")).toBe("Bu ayki 7 ücretsiz fotoğraftan çözüm hakkın bitti.");
+    expect(freeLimitReachedLine("reexplain")).toBe('10 ücretsiz "Farklı anlat" denemen bitti; sonrakiler adım başına 1 Kredi.');
     expect(freeMeterResetLine("photo")).toBe("Hakkın ay başında yenilenir.");
     expect(freeMeterResetLine("chat")).toBe("Hakkın gece yarısı yenilenir.");
-    // 11 Kasım 2026 (ürün sahibinin kararı): ilk dersin döngüsü süreye takılmaz; aynı akşam haftalık ders hakkı
-    // kalktı. "Sınırsız" denmez (günlük kötüye kullanım sınırı duruyor).
-    expect(FREE_TIER_SENTENCE).toBe(
-      "İlk hazırlığında ilk dersin (konu anlatımı, kartlar, doğru/yanlış ve konu testi) süre sınırı olmadan açık; ayrıca günde 3 sohbet mesajı ve ayda 7 fotoğraftan soru çözümü",
-    );
+    expect(freeMeterResetLine("reexplain")).toBe('"Farklı anlat" her adımda açık; adım başına 1 Kredi.');
+    // Ücretsiz katman hoş geldin hediyesiyle anlatılır; "Sınırsız" denmez.
+    expect(FREE_TIER_SENTENCE).toBe("25 Kredi Hediye ile her özellik");
     expect(FREE_TIER_SENTENCE.toLocaleLowerCase("tr")).not.toContain("sınırsız");
-    for (const line of [freeLimitReachedLine("lesson"), freeLimitReachedLine("chat"), FREE_TIER_SENTENCE, FREE_LESSON_REFUSAL_MESSAGE]) {
+    for (const line of [freeLimitReachedLine("lesson"), freeLimitReachedLine("reexplain"), freeMeterResetLine("reexplain"), FREE_TIER_SENTENCE, FREE_LESSON_REFUSAL_MESSAGE]) {
       const lower = line.toLocaleLowerCase("tr");
-      expect(lower).not.toContain("kredi");
+      expect(lower).not.toContain("plus'ta");
       expect(lower).not.toContain("haftada");
       expect(lower).not.toContain("pazartesi");
     }

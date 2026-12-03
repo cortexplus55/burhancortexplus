@@ -1,4 +1,5 @@
-import { FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
+import { WELCOME_GIFT_SENTENCE, WELCOME_PLAN_NAME } from "@/lib/billing/free-tier-copy";
+import { creditLabel, planCredits } from "@/lib/credits/config";
 import type { PublicPlanOffer } from "@/lib/billing/public-plan-offers";
 import { sellerField } from "@/lib/legal/seller";
 import { PRODUCT_SUMMARY } from "@/lib/marketing/product-definition";
@@ -86,26 +87,29 @@ function offerPrice(kurus: number): string {
 }
 
 /**
- * Uygulama: ücretsiz hesap ve canlı fiyatlı abonelik planları. Fiyat okunamayan plan listeye girmez
- * (`storeOffersFromPlans`); o durumda yalnız ücretsiz hesap kalır.
+ * Uygulama: ücretsiz başlangıç (hoş geldin hediyesi) ve canlı fiyatlı paketler; paketin açıklaması Paket Kredisi
+ * (Merkezi Kredi, 3 Aralık 2026; `config.ts`). Fiyat okunamayan plan listeye girmez (`storeOffersFromPlans`); o durumda
+ * yalnız ücretsiz başlangıç kalır.
  */
 export function softwareApplicationJsonLd(plans: readonly PublicPlanOffer[]): JsonLdNode {
   const free = {
     "@type": "Offer",
-    name: "Ücretsiz",
+    name: WELCOME_PLAN_NAME,
     price: "0",
     priceCurrency: "TRY",
     url: PRICING_URL,
-    description: `${FREE_TIER_SENTENCE}.`,
+    description: WELCOME_GIFT_SENTENCE,
   };
   const paid = plans.map((plan) => {
     const price = offerPrice(plan.priceKurus);
+    const credits = planCredits(plan.slug);
     return {
       "@type": "Offer",
       name: plan.label,
       price,
       priceCurrency: "TRY",
       url: PRICING_URL,
+      ...(credits ? { description: `Paket Kredisi: ${creditLabel(credits)}; paket bazlı özellik kilidi yok.` } : {}),
       priceSpecification: {
         "@type": "UnitPriceSpecification",
         price,

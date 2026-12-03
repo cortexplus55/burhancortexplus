@@ -207,8 +207,9 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
     const summary = await loadReferralSummary(client as never, USER);
     expect(summary.giftsGranted).toBe(2);
     expect(referralStatus(summary)).toBe(
-      "2 arkadaşın için 3'er ders hediye eklendi. Davetinle katılan 1 arkadaşın için hediye bekliyor: arkadaşın " +
-        "hesabını doğrulayıp ilk çalışmasını yapınca ikinize de 3 ders eklenir.",
+      // Merkezi Kredi (3 Aralık 2026): hediye kredisiyle (REWARD_CREDITS.referral), adet vaadi yok.
+      "2 arkadaşın için 25'er Kredi Hediye eklendi. Davetinle katılan 1 arkadaşın için hediye bekliyor: arkadaşın " +
+        "hesabını doğrulayıp ilk çalışmasını yapınca ikinize de 25 Kredi Hediye eklenir.",
     );
     expect(client.auth.getUser).not.toHaveBeenCalled();
   });
@@ -221,17 +222,17 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
       }) as never,
       USER,
     );
-    expect(referralStatus(full)).toBe("3 arkadaşın için 3'er ders hediye eklendi.");
+    expect(referralStatus(full)).toBe("3 arkadaşın için 25'er Kredi Hediye eklendi.");
     const one = await loadReferralSummary(
       referralClient({ summary: summaryRow({ used_count: 1 }), ledger: [{ user_id: USER, idempotency_key: "referral-gift-inviter:a" }] }) as never,
       USER,
     );
-    expect(referralStatus(one)).toBe("1 arkadaşın için 3 ders hediye eklendi.");
+    expect(referralStatus(one)).toBe("1 arkadaşın için 25 Kredi Hediye eklendi.");
   });
 
   it("davetle gelen: hediye yazıldıysa eklendi, yazılmadıysa doğrula ve ilk çalışmanı yap", async () => {
     const waiting = await loadReferralSummary(referralClient({ summary: summaryRow({ is_invitee: true }) }) as never, USER);
-    expect(referralStatus(waiting)).toBe("Bir davetle katıldın: hesabını doğrulayıp ilk çalışmanı yapınca 3 ders hediye eklenir.");
+    expect(referralStatus(waiting)).toBe("Bir davetle katıldın: hesabını doğrulayıp ilk çalışmanı yapınca 25 Kredi Hediye eklenir.");
     const granted = await loadReferralSummary(
       referralClient({
         summary: summaryRow({ is_invitee: true }),
@@ -240,7 +241,7 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
       USER,
     );
     expect(granted.giftReceived).toBe(true);
-    expect(referralStatus(granted)).toBe("Davetle katıldığın için 3 ders hediyen eklendi.");
+    expect(referralStatus(granted)).toBe("Davetle katıldığın için 25 Kredi Hediye eklendi.");
   });
 
   it("kimlik verilmezse oturumdan alır", async () => {
@@ -272,7 +273,9 @@ describe("davet hediyesinin durumu yazılmış hediyeden (bulgu 27)", () => {
     const copy = [referralPitch(summary), ...referralSteps(summary)].join(" ");
     expect(copy).toContain("hesabını doğrulayıp ilk çalışmasını yapınca");
     expect(copy).toContain("En çok 3 davet");
-    expect(copy).not.toMatch(/katına|katlan|çarpan|kredi/i);
+    // Merkezi Kredi (3 Aralık 2026): hediye kredisiyle yazılır (öğrenci krediyi görür); çarpan ve adet vaadi yok.
+    expect(copy).not.toMatch(/katına|katlan|çarpan|\d+ ders/i);
+    expect(copy).toContain("25 Kredi Hediye");
   });
 
   it("üleştirme eki rakama uyar", () => {

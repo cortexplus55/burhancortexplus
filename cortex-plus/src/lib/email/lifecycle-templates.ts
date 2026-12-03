@@ -1,7 +1,6 @@
 import { escapeHtml, personName } from "@/lib/email/escape";
 import { ctaButton, emailShell, footerHtml, footerText, paragraphsHtml, type RenderedMail } from "@/lib/email/templates";
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
-import { FREE_FIRST_LESSON_SENTENCE, FREE_PAGE_TOTAL, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { DOCUMENT_CREDIT_SENTENCE, NO_FEATURE_LOCK_SENTENCE, REOPEN_AND_REFUND_SENTENCE, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { PLAN_ALLOWANCES } from "@/lib/credits/price-table";
 import { CREDIT_COSTS, FEATURE_LABELS, creditLabel } from "@/lib/credits/config";
 
@@ -140,14 +139,14 @@ export function renderWelcomeMail(input: WelcomeMailInput): RenderedMail {
       href: input.solveUrl,
     },
   ];
-  // 11 Kasım 2026 (ürün sahibinin kararı): ilk dersin döngüsü süreye takılmaz; aynı akşam haftalık ders hakkı
-  // kalktı (ücretsiz hesap = tek ders). Cümleler tek kaynaktan (`free-tier-copy.ts`, `free-meters.ts`).
+  // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): sayaçlar ve "ilk ders" kalktı; hoş geldin hediyesi, kilit yok ve
+  // işlerin kredisi. Cümleler tek kaynaktan (`free-tier-copy.ts`), sayılar `config.ts`'ten.
   const freeLines = [
-    FREE_FIRST_LESSON_SENTENCE.replace(/\.$/, ""),
-    `Günde ${FREE_CHAT_PER_DAY} öğretmen mesajı ve ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm`,
-    `Tek sınav hazırlığı; belgelerin ${fmt(FREE_PAGE_TOTAL)} sayfasına kadar işlenir`,
+    WELCOME_GIFT_SENTENCE.replace(/\.$/, ""),
+    `Ders + Canlı Defter ${creditLabel(CREDIT_COSTS.lesson)}, öğretmene her mesaj ${creditLabel(CREDIT_COSTS.chat_message)}, soru çözümü soru başına ${creditLabel(CREDIT_COSTS.question_solve)}`,
+    DOCUMENT_CREDIT_SENTENCE.replace(/\.$/, ""),
   ];
-  const moreLine = `${PLUS_ONLY_SENTENCE} İlk dersten sonraki konular, yeni anlatımlar ve Çalışma Stüdyosu'ndaki test, kart ve doğru/yanlış üretimi de Plus'ta açılır; hazır olduğunda Abonelik sayfasından bakabilirsin. Acelesi yok, önce ilk dersini dene.`;
+  const moreLine = `${NO_FEATURE_LOCK_SENTENCE} ${REOPEN_AND_REFUND_SENTENCE} Paketlere hazır olduğunda Abonelik sayfasından bakabilirsin; acelesi yok, önce ilk dersini dene.`;
   const verifyLine =
     input.via === "email" && input.needsVerification
       ? noteBox(
@@ -176,7 +175,7 @@ export function renderWelcomeMail(input: WelcomeMailInput): RenderedMail {
       sectionTitle("İlk 10 dakikan") +
       steps(stepItems) +
       ctaButton(input.next ? "Kaldığın yerden devam et" : "İlk adımı at", input.next?.url ?? input.ctaUrl) +
-      sectionTitle("Ücretsiz hesabında neler var") +
+      sectionTitle("Kredinle neler açılır") +
       bullets(freeLines) +
       paragraphsHtml(moreLine) +
       nextLine +
@@ -197,7 +196,7 @@ export function renderWelcomeMail(input: WelcomeMailInput): RenderedMail {
     "İlk 10 dakikan:",
     ...stepItems.map((item, index) => `${index + 1}. ${item.title}: ${item.line}${item.href ? ` ${item.href}` : ""}`),
     "",
-    "Ücretsiz hesabında neler var:",
+    "Kredinle neler açılır:",
     ...freeLines.map((line) => `- ${line}`),
     moreLine,
     "",

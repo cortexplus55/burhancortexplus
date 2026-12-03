@@ -179,11 +179,11 @@ export function RadioShowcaseCard({ playlist = DEFAULT_PLAYLIST, compact = false
       data-state={state}
     >
       {compact ? (
-        <ShowcaseChips plus>
+        <ShowcaseChips>
           <span className="fv-badge fv-badge--ok">{RADIO_SHOWCASE.badge}</span>
         </ShowcaseChips>
       ) : (
-        <ShowcaseHead id={titleId} title={RADIO_SHOWCASE.title} plus>
+        <ShowcaseHead id={titleId} title={RADIO_SHOWCASE.title}>
           <span className="fv-badge fv-badge--ok">{RADIO_SHOWCASE.badge}</span>
         </ShowcaseHead>
       )}

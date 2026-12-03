@@ -9,6 +9,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { accountActiveOrUnknown } from "@/lib/auth/active-account";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
+import { WELCOME_CTA } from "@/lib/credits/config";
 import { findJoinedCopy } from "@/lib/learning/prep-invite-store";
 import { loadSharedPrep, sharerReferralCode, type SharedPrepLookup } from "@/lib/learning/prep-share-code";
 import {
@@ -104,7 +105,7 @@ export default async function SharedPrepPage({
   );
 }
 
-/** Etkin olmayan bağlantının kartı: ne olduğu ve iki yol (ücretsiz başla, örnek ders). Oturum açık öğrenci sınavlarına döner. */
+/** Etkin olmayan bağlantının kartı: ne olduğu ve iki yol (hoş geldin hediyesiyle kayıt, örnek ders). Oturum açık öğrenci sınavlarına döner. */
 function InactiveShareCard({ copy, signedIn }: { copy: { title: string; note: string }; signedIn: boolean }) {
   return (
     <section className="mk-card cp-invite-card" role="status" data-testid="share-inactive">
@@ -117,7 +118,7 @@ function InactiveShareCard({ copy, signedIn }: { copy: { title: string; note: st
           </Link>
         ) : (
           <Link href="/kayit" className="mk-btn-primary cp-invite-cta" data-testid="share-inactive-signup">
-            Ücretsiz başla
+            {WELCOME_CTA}
           </Link>
         )}
         <Link href="/ornek" className="cp-invite-alt" data-testid="share-inactive-sample">

@@ -2,14 +2,16 @@
  * Davet hediyesi görünümü.
  *
  * 24 Ekim 2026 (ürün sahibinin kararı): davet çarpanı kalktı. Davetle gelen arkadaş hesabını doğrulayıp
- * ilk çalışmasını yapınca ikisine de bir kez 90 kredi (3 ders) yazılır (SQL `grant_referral_gift`; davet
+ * ilk çalışmasını yapınca ikisine de bir kez 25 Kredi Hediye Ek Kredi olarak yazılır (Merkezi Kredi, 3 Aralık 2026; SQL
+ * `grant_referral_gift`; davet
  * eden en çok 3 davet için alır). Durum satırı sayılan davetten değil, **yazılmış hediyeden** okunur:
  * `credit_ledger`'da `referral-gift-inviter:<davetli>` ve `referral-gift:<kendisi>` satırları. Davetliyi
  * saymak, hesabını doğrulamış ama hiç çalışmamış arkadaş için "hediye eklendi" demekti.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { REFERRAL_GIFT_LESSONS } from "@/lib/billing/free-meters";
+import { REFERRAL_GIFT } from "@/lib/billing/free-tier-copy";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 
 export type ReferralSummary = {
   /**
@@ -141,7 +143,7 @@ export function perEach(n: number): string {
 /** Kartın açıklama metni: hediye, ne zaman ve en çok kaç davet için. */
 export function referralPitch(summary: ReferralSummary): string {
   return (
-    `Davetinle gelen arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de bir kez ${REFERRAL_GIFT_LESSONS} ders hediye eklenir. ` +
+    `Davetinle gelen arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de bir kez ${REFERRAL_GIFT} eklenir. ` +
     `En çok ${summary.maxCount} davet için hediye alırsın.`
   );
 }
@@ -150,9 +152,9 @@ export function referralPitch(summary: ReferralSummary): string {
 export function referralSteps(summary: ReferralSummary): string[] {
   return [
     "Bağlantını paylaş; arkadaşın kayıt olurken kodun hesabına işlenir.",
-    `Arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${REFERRAL_GIFT_LESSONS} ders hediye eklenir.`,
+    `Arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${REFERRAL_GIFT} eklenir.`,
     `Hediye her arkadaş için bir kez verilir; en çok ${summary.maxCount} davet için hediye alırsın.`,
-    "Hediye dersler, kullanım hakkın bitince devreye girer.",
+    "Hediye süresiz Ek Kredi olarak yazılır; Paket Kredin bitince kullanılır.",
   ];
 }
 
@@ -162,31 +164,31 @@ export function referralSteps(summary: ReferralSummary): string[] {
  */
 export function referralStatus(summary: ReferralSummary): string | null {
   if (!summary.giftsKnown) return null;
-  const lessons = REFERRAL_GIFT_LESSONS;
+  const credits = REWARD_CREDITS.referral;
   const lines: string[] = [];
   const granted = summary.giftsGranted;
   if (granted > 0) {
     lines.push(
       granted === 1
-        ? `1 arkadaşın için ${lessons} ders hediye eklendi.`
-        : `${granted} arkadaşın için ${perEach(lessons)} ders hediye eklendi.`,
+        ? `1 arkadaşın için ${REFERRAL_GIFT} eklendi.`
+        : `${granted} arkadaşın için ${perEach(credits)} Kredi Hediye eklendi.`,
     );
   }
   const pending = granted >= summary.maxCount ? 0 : Math.max(0, summary.usedCount - granted);
   if (pending === 1) {
     lines.push(
-      `Davetinle katılan 1 arkadaşın için hediye bekliyor: arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${lessons} ders eklenir.`,
+      `Davetinle katılan 1 arkadaşın için hediye bekliyor: arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${REFERRAL_GIFT} eklenir.`,
     );
   } else if (pending > 1) {
     lines.push(
-      `Davetinle katılan ${pending} arkadaşın için hediye bekliyor: her arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${lessons} ders eklenir.`,
+      `Davetinle katılan ${pending} arkadaşın için hediye bekliyor: her arkadaşın hesabını doğrulayıp ilk çalışmasını yapınca ikinize de ${REFERRAL_GIFT} eklenir.`,
     );
   }
   if (summary.isInvitee) {
     lines.push(
       summary.giftReceived
-        ? `Davetle katıldığın için ${lessons} ders hediyen eklendi.`
-        : `Bir davetle katıldın: hesabını doğrulayıp ilk çalışmanı yapınca ${lessons} ders hediye eklenir.`,
+        ? `Davetle katıldığın için ${REFERRAL_GIFT} eklendi.`
+        : `Bir davetle katıldın: hesabını doğrulayıp ilk çalışmanı yapınca ${REFERRAL_GIFT} eklenir.`,
     );
   }
   return lines.length ? lines.join(" ") : null;

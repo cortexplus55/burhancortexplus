@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { WELCOME_CTA } from "@/lib/credits/config";
 import {
   GUEST_TRACK_IDS,
   HERO_PICKS,
@@ -34,9 +35,10 @@ describe("hedef kitle profilleri", () => {
     for (const segment of AUDIENCE_SEGMENTS) {
       expect(segment.signupHref).toBe(`/kayit?hedef=${segment.id}`);
       expect(segment.lead.length).toBeGreaterThan(80);
-      expect(segment.ctaLabel).toMatch(/ücretsiz başlat$/);
+      // Merkezi Kredi (3 Aralık 2026): birincil düğme her profilde hoş geldin hediyesi.
+      expect(segment.ctaLabel).toBe(WELCOME_CTA);
     }
-    expect(audienceSegment("tus").ctaLabel).toBe("TUS kampını ücretsiz başlat");
+    expect(audienceSegment("tus").ctaLabel).toBe(WELCOME_CTA);
     expect(audienceSegment(DEFAULT_SEGMENT).id).toBe("lise");
     expect(isAudienceSegmentId("lise")).toBe(true);
     expect(isAudienceSegmentId("tus")).toBe(true);

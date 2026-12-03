@@ -57,22 +57,28 @@ describe("ücretsiz hakkı aşan işler", () => {
     expect(["lesson", "quiz", "flashcards", "true_false"].some(toolBeyondFreeDaily)).toBe(false);
   });
 
-  it("kapı cümlesi: ücretsizde podcast 'doldu' demez; ders sayacındaki iş de Plus'a yönlenir (tek ders)", () => {
-    expect(creditGateCopy("podcast", false)).toEqual({
-      // 11 Kasım 2026: ücretsizde açık olan, ilk dersin süre sınırı olmayan döngüsü.
-      message: expect.stringContaining("Podcast Plus'ta. Ücretsiz hesapta ilk hazırlığında ilk dersin (konu anlatımı, kartlar, doğru/yanlış ve konu testi) süre sınırı olmadan açık"),
-      beyondFreeDaily: true,
-    });
+  /*
+    Merkezi Kredi (3 Aralık 2026, metin temizliği): kapı cümlesi kilit ("… Plus'ta") değil kredi anlatır: iş kredi
+    ister, hoş geldin hediyesiyle her özellik açık, yol paket ya da süresiz Ek Kredi. Hangi işin kapıya düştüğü kilit
+    mantığının işi (ayrı iş); burada yalnız cümle tutulur.
+  */
+  it("kapı cümlesi: 'doldu' demez, 'Plus'ta' demez; iş kredi ister, yol paket ya da Ek Kredi", () => {
+    const podcast = creditGateCopy("podcast", false);
+    expect(podcast.beyondFreeDaily).toBe(true);
+    expect(podcast.message).toBe(
+      "Podcast için kredin yetmiyor. 25 Kredi Hediye ile her özellik açık; paket ya da süresiz Ek Kredi alarak devam edebilirsin.",
+    );
     expect(creditGateCopy("written_exam", false).beyondFreeDaily).toBe(true);
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): haftalık ders hakkı yok. İlk dersin dışındaki ders "doldu"
-    // demez, geri sayım göstermez; Plus cümlesi ve ücretsizde açık olanlar.
     const lesson = creditGateCopy("lesson", false);
     expect(lesson.beyondFreeDaily).toBe(true);
     expect(lesson.meter).toBeUndefined();
-    expect(lesson.message).toContain("Bu çalışma Plus'ta. Ücretsiz hesapta ilk hazırlığında ilk dersin");
-    expect(lesson.message).not.toMatch(/hafta|Pazartesi|hakkın bitti/);
+    expect(lesson.message).toContain("Bu çalışma için kredin yetmiyor.");
+    expect(lesson.message).not.toMatch(/hafta|Pazartesi|hakkın bitti|Plus'ta/);
     expect(creditGateCopy("quiz", false)).toEqual(lesson);
-    expect(creditGateCopy("podcast", true)).toEqual({ message: "Bu dönemki kullanım hakkın doldu.", beyondFreeDaily: false });
+    expect(creditGateCopy("podcast", true)).toEqual({
+      message: "Bu dönemki Paket Kredin bitti; süresiz Ek Kredi alarak devam edebilirsin.",
+      beyondFreeDaily: false,
+    });
   });
 
   // Merkezi Kredi (3 Aralık 2026): bileşen kapısı tek pencereye bağlı ("Yetersiz Kredi"). Paket kilidi yok: kapı

@@ -136,7 +136,7 @@ describe("düğüm kapısı 402'nin kodunu okur (#9, #18)", () => {
     const lesson = nodeGateForCode("free_lesson_limit", base, false);
     expect(lesson.beyondFreeDaily).toBe(true);
     expect(lesson.meter).toBeUndefined();
-    expect(lesson.message).toContain("Bu çalışma Plus'ta. Ücretsiz hesapta ilk hazırlığında ilk dersin");
+    expect(lesson.message).toContain("Bu çalışma için kredin yetmiyor.");
     const included = nodeGateForCode("free_included_limit", base, false);
     expect(included).toMatchObject({ meter: "included", beyondFreeDaily: false });
     expect(included.message).not.toMatch(/\d/);
@@ -229,16 +229,15 @@ describe("profil ve /krediler ücretsiz hesapta sayaç anlatır (#13, #17, #31, 
     for (const periodKind of ["daily", "weekly", "monthly"] as const) {
       expect(
         profilePlanView({ audience: "free", resetsAtLabel: "2 Kasım 2026 00:00", periodKind, subscriptionPeriodEnd: null })?.hint,
-      ).toBe("Ücretsiz plan · ilk dersin açık, günde 3 mesaj ve ayda 7 fotoğraftan çözüm · devamı Plus'ta");
+      ).toBe("Ücretsiz Başlangıç · 25 Kredi Hediye ile her özellik · paket ya da Ek Kredi alabilirsin");
     }
   });
 
-  // Bakiye her zaman hediye değil (eski ek paket, promosyon): yazı tarafsız, "Ek hakkın".
-  it("cüzdan bakiyesi işle anlatılır, kredi sayısı yazılmaz", () => {
-    // Faz 4: ders 22 kredi.
-    expect(freeExtraLine(90)).toBe("Ek hakkın: yaklaşık 4 ders");
-    expect(freeExtraLine(20)).toBe("Ek hakkın: yaklaşık 20 mesaj");
-    expect(freeExtraLine(2)).toBe("Ek hakkın: yaklaşık 2 mesaj");
+  // Merkezi Kredi (3 Aralık 2026): bakiye kredi olarak yazılır; adet karşılığı ("yaklaşık 4 ders") yok.
+  it("cüzdan bakiyesi kredi olarak yazılır, adet vaadi yok", () => {
+    expect(freeExtraLine(90)).toBe("Kredin: 90 Kredi");
+    expect(freeExtraLine(20)).toBe("Kredin: 20 Kredi");
+    expect(freeExtraLine(2)).toBe("Kredin: 2 Kredi");
     expect(freeExtraLine(0)).toBeNull();
   });
 
@@ -254,7 +253,8 @@ describe("Plus kartının yüzde eki (#33)", () => {
   it("ana ekran kartı tempo yüzdesi yazmaz, tek sade başlık (2 Kasım 2026)", () => {
     const { container } = render(<PlusMonth variant="compact" monthlyKurus={null} primary={{ label: "Plus'a geç", href: "/pay" }} />);
     const title = container.querySelector(".pm-card-title")?.textContent ?? "";
-    expect(title).toBe("Bir ayda daha çok ders, test ve podcast.");
+    // Merkezi Kredi (3 Aralık 2026): başlık paketin kredisiyle (config.ts), adet vaadi yok.
+    expect(title).toBe("Her ay 600 Kredi; bütün özellikler açık.");
     expect(container.querySelector(".pm-card-ring")).toBeNull();
   });
 });
@@ -276,7 +276,7 @@ describe("davet kartı bir kezlik hediyeyi anlatır (#14, #26)", () => {
 
   it("başlık, rozet ve adımlarda çarpan yok", () => {
     render(<ReferralRewardCard summary={summary} inviteUrl="https://cortexplus.app/kayit?davet=x" />);
-    expect(screen.getByRole("heading", { name: "Arkadaşını davet et, ikinize de 3 ders hediye" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Arkadaşını davet et, ikinize de 25 Kredi Hediye" })).toBeTruthy();
     expect(screen.getByText("1/3 davet hediyesi")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Nasıl çalışır?" }));
     const text = document.body.textContent ?? "";

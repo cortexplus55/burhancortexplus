@@ -1,4 +1,4 @@
-import { PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { NO_FEATURE_LOCK_SENTENCE, TOPUP_OFFER_LINE } from "@/lib/billing/free-tier-copy";
 import type { EmailCategory } from "@/lib/notifications/dispatch-guard";
 import { PARENT_LINK_TTL_MS } from "@/lib/payments/parent-link";
 import {
@@ -16,7 +16,7 @@ import {
 
 /*
   Ücretsiz hesabın ilk konusu bitince (yaşam döngüsü, kampanya altbilgisi): yalnız kampanya iletilerine izin veren
-  öğrenciye gider; Plus'a davet eder. Kalan konular Plus'ta (`free-topic-gate.ts`). Veli bağlantısının süresi
+  öğrenciye gider; paketlere davet eder (Merkezi Kredi, 3 Aralık 2026: kilit yok, kalan konular kredisiyle açılır). Veli bağlantısının süresi
   bağlantıyı imzalayan sabitten okunur (`PARENT_LINK_TTL_MS`), elle yazılmaz.
 */
 
@@ -55,7 +55,7 @@ export function renderFreeFirstUnitCompleted(input: FreeFirstUnitCompletedInput)
     },
     {
       type: "paragraph",
-      text: `${remaining > 0 ? "Kalan konuların Plus'ta açılır. " : ""}${PLUS_ONLY_SENTENCE} Otomatik çekim yapılmaz; dönem bitince kendiliğinden yenilenmez.`,
+      text: `${remaining > 0 ? "Kalan konuların kredinle açılır. " : ""}${NO_FEATURE_LOCK_SENTENCE} ${TOPUP_OFFER_LINE}. Web paketinde otomatik çekim yapılmaz; dönem bitince kendiliğinden yenilenmez.`,
     },
     {
       type: "note",
@@ -70,7 +70,7 @@ export function renderFreeFirstUnitCompleted(input: FreeFirstUnitCompletedInput)
     headline: name ? `Tebrikler ${name}, ilk konunu bitirdin` : "Tebrikler, ilk konunu bitirdin",
     greetingName: name,
     blocks,
-    cta: { label: "Plus'a bak", href: `${origin}/pay` },
+    cta: { label: "Paketlere bak", href: `${origin}/pay` },
     footer: { variant: "marketing", preferencesUrl: input.preferencesUrl },
   });
 }

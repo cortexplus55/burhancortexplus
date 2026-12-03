@@ -1,12 +1,26 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { FAQ, FREE_PLAN_POINTS, PLUS_PLAN_POINTS, TRUST_LINE } from "@/lib/marketing/landing-content";
+import {
+  FAQ,
+  HOME_COPY,
+  PLUS_PLAN_POINTS,
+  SIGMA_PLAN_POINTS,
+  TRUST_LINE,
+  WEEK_PLAN_POINTS,
+  WELCOME_PLAN_POINTS,
+} from "@/lib/marketing/landing-content";
 import { allFarkAccordionCopy } from "@/lib/marketing/fark-accordion";
 import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
-import { PLAN_ALLOWANCES, allowanceInWork, planWorkEquivalent } from "@/lib/credits/price-table";
 import { AUTO_RENEW_SUPPORTED } from "@/lib/payments/paytr-capability";
 import { tierComparisonRows } from "@/lib/billing/tier-presentation";
-import { FREE_LIMITS, isPlusOnlyAction } from "@/lib/billing/free-meters";
+import { FREE_LIMITS } from "@/lib/billing/free-meters";
+import {
+  NO_FEATURE_LOCK_SENTENCE,
+  PLAN_OFFER_LABELS,
+  TOPUP_OFFER_LINE,
+  WELCOME_GIFT_SENTENCE,
+} from "@/lib/billing/free-tier-copy";
+import { WELCOME_CREDITS, WELCOME_CTA } from "@/lib/credits/config";
 
 /*
   19 Ekim 2026, ürün sahibi: "misafire sistemimizde olmayan bir şey gösteriyor muyuz, yalan vaat var
@@ -166,10 +180,12 @@ describe("yasak vaatler", () => {
     }
   });
 
-  it("özellikler sayfası ücretsiz sayıları koddan okur", () => {
+  it("özellikler sayfası kredi sayılarını koddan okur", () => {
+    // Merkezi Kredi (3 Aralık 2026): sayaç cümlesi yerine hoş geldin hediyesi ve kredi tablosu (config.ts).
     const page = read("src/app/ozellikler/page.tsx");
-    expect(page).toContain("Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH}.");
-    expect(page).toContain("FREE_TIER_SENTENCE");
+    expect(page).toContain("WELCOME_GIFT_SENTENCE");
+    expect(page).toContain('<CreditCostTable id="oz-credit-table" />');
+    expect(page).not.toContain("FREE_PHOTO_PER_MONTH");
     // Kart çarpan alanlarını okumuyor; davet hediyesi tek kaynaktan.
     const card = read("src/components/parity/referral-reward-card.tsx");
     expect(card).not.toMatch(/signupMultiplier|subscribedMultiplier/);
@@ -198,69 +214,49 @@ describe("yasak vaatler", () => {
 
 describe("ana sayfanın sayıları koddan", () => {
   // 11 Kasım 2026: kanıt şeridi ve özellik ızgarası kalktı; sayılar SSS, plan kartları ve güven satırında.
-  // Faz 9 (20 Kasım 2026): SSS beş soruya indi, güven satırı tek satır; Plus'ın aylık karşılığı Plus kartında
-  // (`plus.periodLine`, sayfa aynen basar), fark akordeonunun metni de taranır.
+  // Merkezi Kredi (3 Aralık 2026): dört kart (Ücretsiz Başlangıç, Sınav Haftası, Plus, Sigma), kredi tablosu ve Ek
+  // Kredi satırı; sayılar `config.ts`'ten. Adet vaadi ("~200 ders") ve kilit ("Plus'ta podcast") yok.
   const text = [
     ...FAQ.map((item) => `${item.q} ${item.a}`),
-    ...FREE_PLAN_POINTS,
+    ...WELCOME_PLAN_POINTS,
+    ...WEEK_PLAN_POINTS,
     ...PLUS_PLAN_POINTS,
+    ...SIGMA_PLAN_POINTS,
     ...TRUST_LINE,
+    ...Object.values(HOME_COPY.plans),
     PLAN_MARKETING_COPY.plus.periodLine,
     allFarkAccordionCopy(),
   ].join("\n");
 
-  it("Plus kartı aylık karşılığı sayfaya aynen basar", () => {
-    expect(withoutComments(read("src/components/landing/landing-page.tsx"))).toContain("{plus.periodLine}; bütün konular açık.");
+  it("dört kart: hoş geldin hediyesi, üç paket config.ts'ten; kredi tablosu ve Ek Kredi satırı sayfada", () => {
+    const page = withoutComments(read("src/components/landing/landing-page.tsx"));
+    expect(page).toContain("{WELCOME_PLAN_LABEL}");
+    expect(page).toContain("{creditLabel(WELCOME_CREDITS)}");
+    expect(page).toContain("{WELCOME_CTA}");
+    for (const slug of ["plus-haftalik", "plus-aylik", "sigma-aylik"]) expect(page).toContain(`grant("${slug}")`);
+    expect(page).toContain('<CreditCostTable id="lp-credit-table" />');
+    expect(page).toContain("TOPUP_OFFER_LINE");
+    expect(WELCOME_CREDITS).toBe(25);
+    expect(WELCOME_CTA).toBe("25 Kredi Hediye · Hemen Başla");
+    expect(PLAN_OFFER_LABELS).toEqual([
+      "Sınav Haftası (₺349 / 7 gün · 350 Kredi)",
+      "Plus (₺599 / ay · 600 Kredi)",
+      "Sigma (₺1.999 / ay · 2.200 Kredi)",
+    ]);
+    expect(TOPUP_OFFER_LINE).toBe("Ek Kredi Paketleri (Süresiz): 200 Kredi · ₺199 / 600 Kredi · ₺599");
   });
 
-  // 24 Ekim 2026: ücretsiz hesap sayaçla — günde 3 mesaj, günde 1 fotoğraf (göç 20261024121000). 11 Kasım 2026
-  // akşamı (ürün sahibinin kararı): haftalık 3 ders hakkı kalktı, ücretsiz hesap = tek ders (göç 20261111180000:
-  // `free_meter_limit('lesson')` 0; SQL'in son tanımı o dosyada).
-  // Faz 4 (19 Kasım 2026): fotoğraf ayda 7, ücretsiz "Farklı anlat" 10; son tanım 20261119120000_faz4_credit_economy.
-  it("ücretsiz hak: ilk ders, günde 3 mesaj, ayda 7 fotoğraf; SQL ve kopya aynı", () => {
-    expect(FREE_LIMITS).toMatchObject({ lesson: 0, chat: 3, photo: 7, included: 40, reexplain: 10 });
-    const sql = read("supabase/migrations/20261119120000_faz4_credit_economy.sql");
-    expect(sql).toContain(`WHEN 'lesson' THEN ${FREE_LIMITS.lesson}`);
-    expect(sql).toContain(`WHEN 'chat' THEN ${FREE_LIMITS.chat}`);
-    expect(sql).toContain(`WHEN 'photo' THEN ${FREE_LIMITS.photo}`);
-    expect(sql).toContain(`WHEN 'included' THEN ${FREE_LIMITS.included}`);
-    expect(sql).toContain(`WHEN 'reexplain' THEN ${FREE_LIMITS.reexplain}`);
-    // Sonraki hiçbir göç sınırı yeniden tanımlamıyor: son söz bu dosyada.
-    const later = readdirSync("supabase/migrations").filter((name) => name > "20261119120000_faz4_credit_economy.sql");
-    for (const name of later) expect(read(`supabase/migrations/${name}`), name).not.toMatch(/FUNCTION public[.]free_meter_limit/);
-    // Ücretsiz günlük kredi 0: credit_reserve'ün son hâli ayrı göçte (20261024123000).
-    expect(read("supabase/migrations/20261024123000_free_daily_zero.sql")).toContain("v_allowance := 0;");
-    // 11 Kasım 2026 (ürün sahibinin kararı): ilk dersin döngüsü süreye takılmaz; aynı akşam haftalık ders hakkı kalktı.
-    expect(text).toContain("ilk hazırlığında ilk dersin (konu anlatımı, kartlar, doğru/yanlış ve konu testi) süre sınırı olmadan açık; ayrıca günde 3 sohbet mesajı ve ayda 7 fotoğraftan soru çözümü");
-    expect(text).not.toMatch(/haftada [0-9]+ ders|haftalık ders hakkı/);
-    expect(text).not.toContain("günde bir ders");
+  it("hoş geldin hediyesi bir kez ve onaylı hesaba; paket bazlı kilit yok; açılmış içerik 0 Kredi", () => {
+    expect(text).toContain(WELCOME_GIFT_SENTENCE);
+    expect(text).toContain(NO_FEATURE_LOCK_SENTENCE);
+    expect(text).toContain("Açtığın içeriği tekrar açmak 0 Kredi");
+    expect(text).not.toMatch(/(?<!Cortex )Plus'ta|Plus'a özel|ilk ders(in)? (süresiz )?ücretsiz|günde \d+ (sohbet )?mesaj|ayda \d+ fotoğraf/i);
+    expect(text).not.toMatch(/haftada [0-9]+ ders|haftalık ders hakkı|tek ders/);
   });
 
-  it("Plus etiketi: ücretsiz hesapta açılmayan işler (açık liste)", () => {
-    // Plus sütunu yalnız ücretsizde kapalı işleri sayar; ücretsiz sütunda bunların hiçbiri geçmez.
-    const plusColumn = PLUS_PLAN_POINTS.join(" ").toLocaleLowerCase("tr");
-    const freeColumn = FREE_PLAN_POINTS.join(" ").toLocaleLowerCase("tr");
-    for (const [word, code] of [
-      ["podcast", "PODCAST_GENERATE"],
-      ["sözlü deneme", "ORAL_EXAM_GENERATE"],
-      ["yazılı deneme", "PRACTICE_EXAM_GENERATE"],
-      ["video", "VIDEO_GENERATE"],
-    ] as const) {
-      expect(isPlusOnlyAction(code), word).toBe(true);
-      expect(plusColumn, word).toContain(word);
-      expect(freeColumn, word).not.toContain(word);
-    }
-    for (const word of ["konu anlatımı", "kartlar", "doğru/yanlış", "konu testi"]) {
-      expect(freeColumn, word).toContain(word);
-      expect(plusColumn, word).not.toContain(word);
-    }
-  });
-
-  it("Plus hakkı fiyat tablosuyla aynı", () => {
-    // Faz 4 (19 Kasım 2026): 4.350 kredi; ders 22, test 14, mesaj 1. Plan satırı ~5'e yuvarlanmış ders.
-    expect(allowanceInWork(PLAN_ALLOWANCES.plusMonthly)).toEqual({ messages: 4350, lessons: 197 });
-    expect(planWorkEquivalent(PLAN_ALLOWANCES.plusMonthly)).toEqual({ lessons: 200, tests: 310, chats: 4350 });
-    expect(text).toContain("Ayda ~200 ders / 310 test / 4.350 sohbet");
+  it("paket metni adet vaadi taşımaz; Plus satırı Paket Kredisi", () => {
+    expect(PLAN_MARKETING_COPY.plus.periodLine).toBe("Ayda 600 Kredi");
+    expect(text).not.toMatch(/~\s?\d+ ders|\d+ test \/|\d[\d.]* sohbet|7\.200/);
     expect(text).not.toContain("240 ders");
   });
 
@@ -269,11 +265,13 @@ describe("ana sayfanın sayıları koddan", () => {
     expect(text).toMatch(/Otomatik yenileme yok/);
   });
 
-  it("karşılaştırma tablosunda model satırı yok, hız satırı var", () => {
-    const labels = tierComparisonRows().map((row) => row.label);
+  it("karşılaştırma tablosunda model satırı yok; kilit satırı yok, kredi satırları var", () => {
+    const rows = tierComparisonRows();
+    const labels = rows.map((row) => row.label);
     expect(labels).not.toContain("Model");
-    expect(labels).toContain("Hazır içerik yokken yazım");
-    expect(labels).toContain("Podcast, sözlü ve yazılı deneme");
+    expect(labels).toContain("Açılmış içeriği tekrar açma");
+    expect(labels).toContain("Üretim yarıda kalırsa");
+    expect(JSON.stringify(rows)).not.toMatch(/(?<!Cortex )Plus'ta|Kapalı/);
   });
 
   it("SSS: her soru soru, her cevap gerçek bir cevap", () => {

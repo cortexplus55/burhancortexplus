@@ -69,9 +69,12 @@ export const FREE_LESSON_WORK_NAME = "Bu çalışma";
 /** Çalışma Stüdyosu'nda ders sayacına düşen üretimin kapıdaki adı. */
 export const STUDIO_GENERATION_NAME = "Stüdyoda test, kart ve doğru/yanlış üretimi";
 
-/** Plus'taki işin kapı cümlesi: "doldu" denmez, ücretsizde ne açık olduğu söylenir. */
+/**
+ * Kapı cümlesi: "doldu" denmez. Merkezi Kredi (3 Aralık 2026, metin temizliği): paket bazlı kilit yok; cümle işin
+ * kredi istediğini ve yolu (paket ya da süresiz Ek Kredi) söyler, "Plus'ta" demez.
+ */
 export function beyondFreeMessage(name: string): string {
-  return `${name} Plus'ta. Ücretsiz hesapta ${FREE_TIER_SENTENCE.charAt(0).toLocaleLowerCase("tr")}${FREE_TIER_SENTENCE.slice(1)} açık.`;
+  return `${name} için kredin yetmiyor. ${FREE_TIER_SENTENCE.charAt(0).toLocaleUpperCase("tr")}${FREE_TIER_SENTENCE.slice(1)} açık; paket ya da süresiz Ek Kredi alarak devam edebilirsin.`;
 }
 
 /**
@@ -84,7 +87,7 @@ export function creditGateCopy(
   isPremium: boolean,
 ): { message: string; beyondFreeDaily: boolean; meter?: FreeMeter } {
   const name = KIND_NAME[kind] ?? "Bu etkinlik";
-  if (isPremium) return { message: "Bu dönemki kullanım hakkın doldu.", beyondFreeDaily: false };
+  if (isPremium) return { message: "Bu dönemki Paket Kredin bitti; süresiz Ek Kredi alarak devam edebilirsin.", beyondFreeDaily: false };
   if (PLUS_ONLY_NODE_KINDS.has(kind) || exceedsFreeDaily(actionForNodeKind(kind))) {
     return { message: beyondFreeMessage(name), beyondFreeDaily: true };
   }

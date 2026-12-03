@@ -12,8 +12,8 @@
  * Bu dosya kokpitin kendi sözlerini tutar: adımlar, yönlendirme, iki kapı, yol haritası, Plus önizlemeleri, sonuç.
  * Ders, konu testi, kartlar ve doğru/yanlış adımlarının içeriği burada DEĞİL: o adımlarda ürünün kendi ekranı
  * çalışır ve örnek veri ürünün veri biçiminde `lib/demo/guest-tour.ts`te durur. Üründe olmayan bir şey gösterilmez.
- * Plus'ta olan her şey "Plus" diye etiketlenir (bekçi `marketing-claims.test.ts`). Tur model çağırmaz ve hiçbir
- * dosyayı sunucuya göndermez.
+ * Merkezi Kredi (3 Aralık 2026): paket bazlı kilit yok; yedinci adımın önizlemeleri kilit değil işin kredisiyle
+ * etiketlenir (bekçi `marketing-claims.test.ts`). Tur model çağırmaz ve hiçbir dosyayı sunucuya göndermez.
  *
  * Faz 7 (20 Kasım 2026): tur seçilen branşın örnek notuyla oynanır (`guest-demo-tracks.ts`). Branşa bağlı sözler
  * (dosya, sayfa, bulgular, yol, uyarı, Plus önizlemelerinin notu) branş alan işlevlerden gelir; `JOURNEY_FILE`,
@@ -30,7 +30,8 @@
  * "hazır") ve günlere yayılmış küçük yol (`journeyDayPlan`). Bileşen `components/landing/lesson-core.tsx`.
  */
 
-import { FREE_PAGE_TOTAL } from "@/lib/billing/free-tier-copy";
+import { DOCUMENT_TIER_LINE, WELCOME_GIFT, WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, WELCOME_CTA } from "@/lib/credits/config";
 import { DEMO_PODCASTS } from "@/lib/demo/demo-podcasts";
 import { GUEST_DOCUMENT_NEXT } from "@/lib/documents/guest-handoff";
 import {
@@ -44,7 +45,10 @@ import {
 } from "@/lib/marketing/guest-demo-tracks";
 import type { AudienceSegmentId } from "@/lib/marketing/landing-showcase";
 
-export const JOURNEY_STEP_IDS = ["upload", "roadmap", "lesson", "question", "cards", "check", "plus"] as const;
+/** Kayıt düğmelerinin altındaki küçük satır (Merkezi Kredi, 3 Aralık 2026; önce "Kart istemiyoruz"). */
+const JOURNEY_FINE = "Paket bazlı kilit yok; her özellik kredinle açık";
+
+export const JOURNEY_STEP_IDS =["upload", "roadmap", "lesson", "question", "cards", "check", "plus"] as const;
 export type JourneyStepId = (typeof JOURNEY_STEP_IDS)[number];
 
 export type JourneyStep = {
@@ -64,7 +68,7 @@ export const JOURNEY_STEPS: JourneyStep[] = [
   { id: "question", short: "Soru", title: "Konu testi", guide: "Bir şık seç ve kontrol et; takılırsan iki şık ipucunu aç" },
   { id: "cards", short: "Kart", title: "Akıllı kartlar", guide: "Önce hatırla, karta dokun, sonra kendini değerlendir" },
   { id: "check", short: "D/Y", title: "Doğru / Yanlış", guide: "Önerme doğru mu, yanlış mı?" },
-  { id: "plus", short: "Plus", title: "Aynı nottan Plus'ta çıkanlar", guide: "Önizlemeleri oynat, sonra ilk dersini ücretsiz başlat" },
+  { id: "plus", short: "Daha fazla", title: "Aynı nottan krediyle açılanlar", guide: `Önizlemeleri oynat, sonra ${WELCOME_GIFT} ile başla` },
 ];
 
 /** Ürünün kendi ekranıyla oynanan adımlar (`components/landing/tour/product-screens.tsx`). */
@@ -98,7 +102,7 @@ export const JOURNEY_NEXT_LABEL: Record<JourneyProductStep, string> = {
   lesson: "Öğrendiğin kuralı soruda dene",
   question: "Akıllı kartlara geç",
   cards: "Doğru / Yanlış'a geç",
-  check: "Plus önizlemelerini gör",
+  check: "Diğer özellikleri gör",
 };
 
 /**
@@ -172,11 +176,11 @@ export const JOURNEY_OWN = {
   types: "PDF, slayt, Word ya da defter fotoğrafı",
   kept: "Dosyan bu cihazda bekliyor; hiçbir yere gönderilmedi. Hesabını açınca ya da giriş yapınca kurulum sihirbazına kendiliğinden aktarılır.",
   notKept: "Dosyan seçildi ama tarayıcın saklamaya izin vermedi; hesabını açınca aynı dosyayı bir kez daha seçeceksin.",
-  body: `Bu belgeden ilk dersin, akıllı kartların ve konu testin yazılsın. İlk dersin süre sınırı olmadan ücretsiz; ücretsiz hesapta toplam ${FREE_PAGE_TOTAL} sayfa belge işlenir.`,
-  cta: "Ücretsiz hesabımı aç, bu belgeyle başla",
+  body: `Bu belgeden ilk dersin, akıllı kartların ve konu testin yazılsın. ${WELCOME_GIFT_SENTENCE} Belge yüklemek sayfa sayısına göre ${DOCUMENT_TIER_LINE}.`,
+  cta: "Hesabımı aç, bu belgeyle başla",
   playSample: "Önce örnek turu oyna",
   remove: "Dosyayı kaldır",
-  fine: "Kart istemiyoruz",
+  fine: JOURNEY_FINE,
   /** Hesabı olan misafir (Faz 5 §1.3): girişten sonra da dosya kurulum sihirbazına aktarılır. */
   login: "Hesabın var mı? Giriş yap, dosyan kurulumda seni beklesin",
   /** Dosya bekliyorken adım satırı: ekranda artık örnek not ve çekirdek yok, onları anlatan cümle yanıltır. */
@@ -251,8 +255,8 @@ function dayLabel(day: number): string {
 
 /**
  * Seçilen güne göre küçük yol: ilk dersin döngüsü (ders, konu testi, kartlar, doğru/yanlış) ve sınav sabahı kartlarla
- * tekrar. Hepsi ücretsiz hesapta da açık adımlar (ilk dersin temel döngüsü, `first-lesson-cycle.ts`): sınav sabahı
- * kâğıdı ve "Kartlarla son tekrar" (hazırlık geneli adım) Plus'ta olduğu için burada yok.
+ * tekrar. Yol konunun kendi adımlarını gösterir; sınav sabahı kâğıdı ve "Kartlarla son tekrar" hazırlık geneli adım
+ * olduğu için burada yok.
  *
  * - 3 gün: sıkışır (ilk iki gün ikişer adım).
  * - 7 gün ve üstü: her adım ayrı gün; testler ilk iki günde, kartlar ve doğru/yanlış süreye yayılır (14 ve 30 günde
@@ -302,7 +306,7 @@ export function journeyGoals(examWord: string, days: JourneyExamDays = DEFAULT_E
 /** Tur bitince (doğru/yanlıştan sonra) görünen sonuç satırı. Ders, soru, kart ve önermelerin kendisi `guest-tour.ts`te. */
 export const JOURNEY_RESULT = {
   doneTitle: "1. ders tamamlandı",
-  cta: "Plus önizlemelerini gör",
+  cta: "Diğer özellikleri gör",
 } as const;
 
 /* ---------- 7. Plus: canlı önizlemeler ---------- */
@@ -319,16 +323,19 @@ export type JourneyPlusPreview = {
   body: string;
   /** Dürüstlük notu: önizlemenin neyin kesiti olduğu. */
   note: string;
+  /** İşin kredisi (`config.ts` tarifesi); kartın rozetinde "15 Kredi" diye yazılır. Kilit yok. */
+  credits: number;
 };
 
 /**
- * Üçü de ücretsiz hesapta kapalı, Plus'ta açık (`PLUS_ONLY_ACTIONS` ve sınav sabahı kâğıdı). Önizlemeler ürünün
+ * Merkezi Kredi (3 Aralık 2026): üçü de kredisi yeten herkese açık; rozet kilit değil, işin kredisi. Önizlemeler ürünün
  * kendi parçalarıyla çizilir (`tour/plus-previews.tsx`): podcast gerçek bir bölümün sesinden kısa bir kesit, video
  * ürünün çizim tahtası, kâğıt ürünün derleyicisinin turdaki örnek dersten çıkardığı sayfa.
  */
 export const JOURNEY_PLUS_PREVIEWS: JourneyPlusPreview[] = [
   {
     id: "podcast",
+    credits: CREDIT_COSTS.podcast,
     icon: "🎧",
     tab: "Podcast",
     title: "İki sesli podcast: Ada ve Kerem",
@@ -337,6 +344,7 @@ export const JOURNEY_PLUS_PREVIEWS: JourneyPlusPreview[] = [
   },
   {
     id: "video",
+    credits: CREDIT_COSTS.sketch_video,
     icon: "🎬",
     tab: "Çizimli video",
     title: "1 dakikalık çizimli video (dikey 9:16)",
@@ -345,6 +353,7 @@ export const JOURNEY_PLUS_PREVIEWS: JourneyPlusPreview[] = [
   },
   {
     id: "sheet",
+    credits: CREDIT_COSTS.cram_sheet,
     icon: "⚡",
     tab: "Sınav sabahı kâğıdı",
     title: "Sınav sabahı kâğıdı ve İkiz Sınav",
@@ -377,8 +386,8 @@ export function journeyPlusPreviews(track: GuestTrackId): JourneyPlusPreview[] {
   ];
 }
 
-/** Önizlemesi olmayan öbür Plus özellikleri: tek satır. */
-export const JOURNEY_PLUS_ALSO = "Plus'ta ayrıca: sözlü deneme, yazılı deneme, bütün konular ve belgenin tamamı.";
+/** Önizlemesi olmayan öbür işler: tek satır. Kilit yok; her biri kredisiyle açılır. */
+export const JOURNEY_PLUS_ALSO = "Krediyle ayrıca: sözlü sınav, yazılı deneme, canlı sesli öğretmen ve bütün konular.";
 
 export const JOURNEY_PLUS_PLAY = {
   podcast: "15 saniyelik kesiti oynat",
@@ -393,12 +402,12 @@ export const JOURNEY_PLUS_PLAY = {
 } as const;
 
 export const JOURNEY_FINAL = {
-  title: "İlk dersinin konu anlatımı, kartları, doğru/yanlışı ve konu testi süre sınırı olmadan ücretsiz.",
-  body: "Ücretsiz hesabını aç; kendi notunu yükle ya da hazır müfredattan başla.",
-  cta: "Şimdi kendi notunla başla",
+  title: `Konu anlatımı, kartlar, doğru/yanlış ve konu testi kendi notundan. ${WELCOME_GIFT_SENTENCE}`,
+  body: "Hesabını aç; kendi notunu yükle ya da hazır müfredattan başla.",
+  cta: WELCOME_CTA,
   /** Misafir birinci adımda kendi dosyasını bıraktıysa. */
   ctaWithDocument: "Hesabımı aç, belgemle başla",
-  fine: "Kart istemiyoruz",
+  fine: JOURNEY_FINE,
 } as const;
 
 /* ---------- Saf yardımcılar ---------- */

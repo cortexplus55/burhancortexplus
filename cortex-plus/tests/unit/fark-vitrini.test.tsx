@@ -34,7 +34,6 @@ import { demoRadioPlaylist, type DemoPodcast } from "@/lib/demo/demo-podcasts";
 import { ADVANTAGE_ROWS, FORBIDDEN_BRAND_NAMES } from "@/lib/marketing/advantage-content";
 import {
   CLASS_SHARE_SHOWCASE,
-  FARK_VITRINI,
   RADIO_SHOWCASE,
   RED_PEN_SHOWCASE,
   SHARE_SAMPLE_URL,
@@ -42,6 +41,7 @@ import {
   allShowcaseCopy,
 } from "@/lib/marketing/fark-vitrini";
 import { HOME_COPY } from "@/lib/marketing/landing-content";
+import { REWARD_CREDITS } from "@/lib/credits/config";
 import { qrSvgMarkup } from "@/lib/utils/qr-svg";
 
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
@@ -80,7 +80,7 @@ describe("üç kart ürün sahibinin başlık ve rozetleriyle", () => {
   const openItem = (id: string) => fireEvent.click(document.getElementById(`fk-trigger-${id}`) as HTMLElement);
   const sceneOf = (id: string) => document.querySelector(`[data-testid="fark-scene"][data-scene="${id}"]`) as HTMLElement;
 
-  it("ana sayfada 'Aynı not, iki ayrı sonuç' akordeonunun sahneleri: rozetler, Plus etiketi, canlı içerik", () => {
+  it("ana sayfada 'Aynı not, iki ayrı sonuç' akordeonunun sahneleri: rozetler, kredi notu, canlı içerik", () => {
     render(<LandingDuel />);
     const section = document.querySelector("section#farklar") as HTMLElement;
     expect(section.querySelector('[data-testid="fark-vitrini"]')).toBeNull();
@@ -102,25 +102,26 @@ describe("üç kart ürün sahibinin başlık ve rozetleriyle", () => {
       cards.push(card);
     }
     const share = cards[2]!;
-    // Rozetler: +50 Bonus Kredi; paylaşım kartında kâğıdın Plus olduğu yazılı.
-    expect(within(share).getByText("+50 Bonus Kredi")).toBeTruthy();
+    // Rozetler: sınıf ödülü (config.ts); paylaşım kartında kâğıdın kredisi yazılı (Merkezi Kredi, kilit yok).
+    expect(within(share).getByText(`+${REWARD_CREDITS.classClone} Bonus Kredi`)).toBeTruthy();
     expect(within(share).getByText(CLASS_SHARE_SHOWCASE.note)).toBeTruthy();
     expect(share.getAttribute("aria-label")).toBe(CLASS_SHARE_SHOWCASE.label);
   });
 
-  it("sahne kartları (compact): radyonun zümrüt rozeti ve Plus'u, kırmızı kalemin iki rozeti ve Plus'u", () => {
+  it("sahne kartları (compact): radyonun zümrüt rozeti, kırmızı kalemin iki rozeti ve kredisi; kilit rozeti yok", () => {
     const radioView = render(<RadioShowcaseCard compact />);
     const radio = radioView.getByTestId("showcase-radio");
     const zero = radio.querySelector(".fv-badge--ok") as HTMLElement;
     expect(zero.textContent?.toLocaleUpperCase("tr")).toBe("0 KREDİ · KAYITLI PODCAST");
-    expect(within(radio).getByText(FARK_VITRINI.plus)).toBeTruthy();
+    expect(radio.querySelector(".fv-plus, .fv-credit")).toBeNull();
     expect(within(radio).getByRole("button", { name: RADIO_SHOWCASE.play }).textContent).toBe("▶ Örnek Radyo Akışını Dinle");
     expect(radio.getAttribute("aria-label")).toBe(RADIO_SHOWCASE.stationLine);
     radioView.unmount();
 
     render(<RedPenShowcaseCard compact />);
     const pen = screen.getByTestId("showcase-red-pen");
-    expect(within(pen).getByText(FARK_VITRINI.plus)).toBeTruthy();
+    expect(within(pen).getByText(RED_PEN_SHOWCASE.credit)).toBeTruthy();
+    expect(pen.querySelector(".fv-plus")).toBeNull();
     expect(within(pen).getByTestId("red-pen-earned").textContent).toBe("+15 Puan · a) Denklem kurulumu ve çözüm tam");
     expect(within(pen).getByTestId("red-pen-lost").textContent).toBe("-5 Puan · Hoca Buradan Kırar: Ara basamakta işaret / mutlak değer hatası");
     expect(within(pen).getByText(RED_PEN_SHOWCASE.paperLabel)).toBeTruthy();
@@ -133,8 +134,9 @@ describe("üç kart ürün sahibinin başlık ve rozetleriyle", () => {
     const pen = screen.getByTestId("showcase-red-pen");
     expect(title(radio)).toBe("🎧 Otobüste / Yolda Kesintisiz Sınav Radyosu");
     expect(title(pen)).toBe("🖊️ Kırmızı Kalemli Hoca — Yazılı Kağıdını Fotoğrafla, Puan Kırılan Yeri Gör");
-    expect(within(radio).getByText(FARK_VITRINI.plus)).toBeTruthy();
-    expect(within(pen).getByText(FARK_VITRINI.plus)).toBeTruthy();
+    expect(radio.querySelector(".fv-plus, .fv-credit")).toBeNull();
+    expect(within(pen).getByText(RED_PEN_SHOWCASE.credit)).toBeTruthy();
+    expect(pen.querySelector(".fv-plus")).toBeNull();
     // Her kartta karşılaştırma: Cortex Plus ve Genel yapay zekâ botları (ana sayfanın etiketleriyle aynı).
     for (const card of [radio, pen]) {
       expect(within(card).getByText(SHOWCASE_COMPARE_LABELS.us)).toBeTruthy();
@@ -325,7 +327,7 @@ describe("Kart C — Sınıfla paylaş ve QR'lı sınav sabahı kâğıdı", () 
     // Paylaşımın koşulu metinde: konu testi ve aylık sınır.
     const steps = within(card).getByRole("group");
     expect(steps.tagName).toBe("DETAILS");
-    expect(card.textContent).toContain("1. ünitenin konu testini bitirince sen +50 kredi kazanırsın (ayda en çok 5 arkadaş)");
+    expect(card.textContent).toContain(`1. ünitenin konu testini bitirince sen +${REWARD_CREDITS.classClone} kredi kazanırsın (ayda en çok 5 arkadaş)`);
   });
 });
 
@@ -349,13 +351,13 @@ describe("/ornek ve /ozellikler", () => {
     const list = screen.getByTestId("advantage-compact");
     expect(within(list).queryByText("🎧 Kesintisiz Sınav Radyosu")).toBeNull();
     expect(within(list).queryByText("🖊️ Kırmızı Kalemli Hoca Puanlaması")).toBeNull();
-    expect(within(list).getByText("📲 Sınıf Klonlama +50 Kredi")).toBeTruthy();
+    expect(within(list).getByText(`📲 Sınıf Klonlama +${REWARD_CREDITS.classClone} Kredi`)).toBeTruthy();
     expect(within(list).getAllByRole("listitem")).toHaveLength(ADVANTAGE_ROWS.length - 2);
   });
 
   it("/ozellikler karşılaştırma tablosunda beş yeni satır", () => {
     const features = [
-      "📲 Sınıf Klonlama +50 Kredi",
+      `📲 Sınıf Klonlama +${REWARD_CREDITS.classClone} Kredi`,
       "🧾 QR Kodlu Sınav Sabahı PDF'i",
       "🎧 Kesintisiz Sınav Radyosu",
       "🖊️ Kırmızı Kalemli Hoca Puanlaması",

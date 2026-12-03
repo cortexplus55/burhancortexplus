@@ -84,7 +84,7 @@ export function RedPenShowcaseCard({ compact = false }: { compact?: boolean }) {
       data-testid="showcase-red-pen"
       data-view={view}
     >
-      {compact ? <ShowcaseChips plus /> : <ShowcaseHead id={titleId} title={data.title} plus />}
+      {compact ? <ShowcaseChips credit={data.credit} /> : <ShowcaseHead id={titleId} title={data.title} credit={data.credit} />}
 
       <div className="fv-stage">
         <div className="fv-seg" role="group" aria-label={data.views.label}>

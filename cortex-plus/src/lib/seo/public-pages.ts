@@ -24,8 +24,8 @@ export type PublicPage = {
 
 export const PUBLIC_PAGES: readonly PublicPage[] = [
   { path: "", title: "Ana sayfa", note: "Ürünün tanımı, 7 adımlı kayıtsız tur, planlar ve sık sorulanlar.", inMarketingSitemap: true },
-  { path: "/ozellikler", title: "Özellikler", note: "Bugün çalışan bütün araçlar; Plus'a özel olanlar etiketli.", inMarketingSitemap: true },
-  { path: "/fiyatlandirma", title: "Fiyatlandırma", note: "Güncel paketler, fiyatlar ve ücretsiz hesabın sınırları.", inMarketingSitemap: true },
+  { path: "/ozellikler", title: "Özellikler", note: "Bugün çalışan bütün araçlar ve her birinin kredisi.", inMarketingSitemap: true },
+  { path: "/fiyatlandirma", title: "Fiyatlandırma", note: "Güncel paketler, fiyatlar, Ek Kredi ve hangi özelliğin kaç kredi tuttuğu.", inMarketingSitemap: true },
   { path: "/mufredat", title: "Resmî Müfredat", note: "MEB ve ÖSYM belgelerinden çıkarılan program, ünite ve kazanım listesi.", inMarketingSitemap: false },
   { path: "/ornek", title: "Nasıl çalışır — örnek çalışma", note: "Hazır bir ders notuyla girişsiz örnek ders, podcast, test ve sözlü.", inMarketingSitemap: true },
   { path: "/sinav-hazirligi", title: "Sınav hazırlığı", note: "Notundan sınav gününe kadar çalışma yolunun nasıl kurulduğu.", inMarketingSitemap: true },
@@ -48,7 +48,7 @@ export const PUBLIC_PAGES: readonly PublicPage[] = [
   { path: "/iletisim", title: "İletişim", note: "Destek ve satıcı bilgileri.", inMarketingSitemap: true },
   { path: "/gizlilik", title: "Gizlilik politikası", note: "Hangi verinin neden işlendiği.", inMarketingSitemap: true },
   { path: "/kvkk", title: "KVKK aydınlatma metni", note: "Kişisel verilerin işlenmesi hakkında aydınlatma.", inMarketingSitemap: true },
-  { path: "/kullanim-kosullari", title: "Kullanım koşulları", note: "Hesap, ücretsiz ve ücretli kullanım, yapay zekâ içerikleri.", inMarketingSitemap: true },
+  { path: "/kullanim-kosullari", title: "Kullanım koşulları", note: "Hesap, kredi ve paketler, yapay zekâ içerikleri.", inMarketingSitemap: true },
   { path: "/cerez-politikasi", title: "Çerez politikası", note: "Kullanılan çerezler ve tercihler.", inMarketingSitemap: true },
   { path: "/hesap-silme", title: "Hesap silme", note: "Giriş yapmadan da hesabı kalıcı silme.", inMarketingSitemap: true },
 ] as const;

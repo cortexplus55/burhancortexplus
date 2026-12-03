@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { WELCOME_CTA } from "@/lib/credits/config";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -314,7 +315,7 @@ export function DemoWalkthrough({
           </button>
         ) : (
           <Link href="/kayit" className="dm-btn dm-btn--primary">
-            Kendi notunla dene
+            {WELCOME_CTA}
           </Link>
         )}
       </div>

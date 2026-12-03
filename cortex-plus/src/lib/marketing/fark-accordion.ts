@@ -2,6 +2,7 @@ import { CLONE_REWARD_CREDITS, CLONE_REWARD_MONTHLY_CAP } from "@/lib/learning/c
 import { PAST_MIN_QUESTIONS, TWIN_EXAM_QUESTION_COUNT, TWIN_EXAM_SHORT_LABEL } from "@/lib/learning/mock-exam/past-questions";
 import { TWIN_BUTTON, TWO_OPTION_CHIP, TWO_OPTION_PICK, twoOptionEliminatedLine } from "@/lib/learning/twin-question-copy";
 import { PARENT_LINK_TTL_HOURS } from "@/lib/payments/parent-link-ttl";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 
 /**
  * "Aynı not, iki ayrı sonuç" (ana sayfa, `#farklar`) — Faz 9 (20 Kasım 2026, ürün sahibi: "aynı bölümde üç ayrı düzende
@@ -10,8 +11,8 @@ import { PARENT_LINK_TTL_HOURS } from "@/lib/payments/parent-link-ttl";
  * içinde). Her başlıkta en çok iki kısa cümle ve tek satırlık fark ("Genel botlar: … / Cortex Plus: …").
  *
  * Tek kural: burada yazan her şey bugün üründe çalışıyor; kanıtı `evidence`te (yalnız iç kayıt, ekranda yok; bekçi
- * dosyaların var olduğunu tutar). Plus'a özel işler (podcast üretimi, yazılı deneme ve "Kâğıtta çöz", sözlü, sınav sabahı
- * kâğıdı) başlıkta "Plus" etiketi taşır. Rakip adı geçmez: karşı taraf "Genel botlar". Sayılar sabitlerden: ikiz sınavın
+ * dosyaların var olduğunu tutar). Merkezi Kredi (3 Aralık 2026): paket bazlı kilit yok; kredi harcayan işin başlığında
+ * kilit değil işin kredisi yazar (`config.ts`). Rakip adı geçmez: karşı taraf "Genel botlar". Sayılar sabitlerden: ikiz sınavın
  * soru sayısı ve açılma eşiği (`past-questions.ts`), sınıf ödülü ve aylık sınırı (`class-share.ts`), veli linkinin süresi
  * (`parent-link-ttl.ts`).
  *
@@ -26,8 +27,8 @@ export type FarkItem = {
   /** Başlığın süsü; ekran okuyucu başlığı simgesiz okur. */
   emoji: string;
   title: string;
-  /** Ücretsiz hesapta açılmayan bir iş anlatılıyorsa başlıkta "Plus" etiketi. */
-  plus: boolean;
+  /** Başlıktaki kredi rozeti ("12 Kredi"); kredi harcamayan ya da birden çok iş anlatan başlıkta null. Kilit rozeti yok. */
+  credits: string | null;
   /** En çok iki kısa cümle. */
   body: readonly [string] | readonly [string, string];
   /** Tek satırlık fark: önce genel botlar, sonra Cortex Plus. */
@@ -36,7 +37,7 @@ export type FarkItem = {
 };
 
 /** Fark satırının iki etiketi. Rakip adı yok; karşı taraf her yerde genel botlar. */
-export const FARK_LABELS = { them: "Genel botlar", us: "Cortex Plus", plus: "Plus" } as const;
+export const FARK_LABELS = { them: "Genel botlar", us: "Cortex Plus" } as const;
 
 export const FARK_SECTION = {
   /** Sahnenin ekran okuyucu adı: "<başlık>: canlı örnek". */
@@ -50,7 +51,7 @@ export const FARK_ITEMS: readonly FarkItem[] = [
     id: "notuna-sadik",
     emoji: "📄",
     title: "Notuna Sadık & Çift Kontrollü",
-    plus: false,
+    credits: null,
     body: [
       "Hocanın notun kenarına düştüğü uyarıyı unutmaz, sayfadaki şekil ve tabloyu derse alır.",
       "Sorularını çift kontrolden geçirir.",
@@ -68,10 +69,10 @@ export const FARK_ITEMS: readonly FarkItem[] = [
     id: "sinav-radyosu",
     emoji: "🎧",
     title: "Otobüste Kesintisiz Sınav Radyosu",
-    plus: true,
+    credits: `Dinlemek ${creditLabel(0)}`,
     body: [
       "Ürettiğin ünite podcastlerini kulaklığından sırayla dinle, kilit ekranından yönet.",
-      "Tekrar dinlemek ücretsiz; podcast üretimi Plus'ta.",
+      `Tekrar dinlemek 0 Kredi; podcast üretimi ${creditLabel(CREDIT_COSTS.podcast)}.`,
     ],
     diff: { them: "Ekrana düz yazı döker.", us: "Ünitelerin radyo gibi art arda çalar." },
     evidence: [
@@ -85,7 +86,7 @@ export const FARK_ITEMS: readonly FarkItem[] = [
     id: "kirmizi-kalem",
     emoji: "🖊️",
     title: "Kırmızı Kalemli Hoca (Kâğıda Çöz, Fotoğrafla)",
-    plus: true,
+    credits: creditLabel(CREDIT_COSTS.written_exam),
     body: [
       "Yazılı denemeyi “Kâğıtta çöz” ile kâğıda çöz, fotoğrafını çek.",
       "Yalnız sonuca değil, puanın kırıldığı basamağa da bakar.",
@@ -102,7 +103,7 @@ export const FARK_ITEMS: readonly FarkItem[] = [
     id: "ikiz-soru",
     emoji: "🔥",
     title: "Yanlışın İkizi & İki Şık İpucu",
-    plus: false,
+    credits: creditLabel(CREDIT_COSTS.twin_question),
     body: [
       "İki şık arasında kaldığında cevabı söylemeden farkı hatırlatır.",
       "Yanlış yaptığında aynı kavramdan ikiz bir soruyla hemen telafi edersin.",
@@ -119,7 +120,7 @@ export const FARK_ITEMS: readonly FarkItem[] = [
     id: "ikiz-sinav",
     emoji: "🎯",
     title: "Hocanın İkiz Sınavı (20 Soru) & Sessiz Sözlü",
-    plus: true,
+    credits: creditLabel(CREDIT_COSTS.written_exam),
     body: [
       `Belgelerinde en az ${PAST_MIN_QUESTIONS} çıkmış soru varsa hocanın tarzında ${TWIN_EXAM_QUESTION_COUNT} soruluk ikiz sınav çözersin.`,
       "Kütüphanede mikrofon açamıyorsan sözlü sınava yazarak cevap verirsin.",
@@ -135,7 +136,7 @@ export const FARK_ITEMS: readonly FarkItem[] = [
     id: "sinifla-paylas",
     emoji: "📲",
     title: `Sınıfla Paylaş (+${CLONE_REWARD_CREDITS} Kredi) & Velime Ödeme Linki`,
-    plus: false,
+    credits: null,
     body: [
       `Çalışma yolunu sınıf grubuna at: arkadaşın 1. üniteyi ücretsiz kopyalar, o ünitenin konu testini bitirince sen +${CLONE_REWARD_CREDITS} kredi kazanırsın (ayda en çok ${CLONE_REWARD_MONTHLY_CAP} arkadaş).`,
       `Kartın yoksa velin hesap açmadan, şifresiz bir WhatsApp linkiyle PayTR üzerinden öder; link ${PARENT_LINK_TTL_HOURS} saat geçerli.`,

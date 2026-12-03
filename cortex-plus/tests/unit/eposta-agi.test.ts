@@ -156,17 +156,19 @@ describe("şablonlar", () => {
     const invite = renderReferralInviteMail({
       firstName: "Can",
       inviteUrl: "https://cortexplus.app/kayit?ref=ABC",
-      lessons: 3,
+      credits: 25,
       maxInvites: 3,
       unsubscribeUrl: "https://cortexplus.app/eposta/abonelik?t=m",
     });
-    expect(invite.subject).toContain("3 ders");
+    // Merkezi Kredi (3 Aralık 2026): hediye kredisiyle anlatılır, adet vaadi yok.
+    expect(invite.subject).toContain("25 Kredi Hediye");
+    expect(invite.subject).not.toMatch(/\d+ ders/);
     expect(invite.html).toContain("ilk çalışmasını yapınca");
     expect(invite.html).toContain("En çok 3 arkadaşın");
     expect(invite.html).toContain("/eposta/abonelik?t=m");
     expect(invite.html).toContain("ref=ABC");
-    const gift = renderReferralGiftMail({ firstName: "Can", lessons: 3, ctaUrl: "https://cortexplus.app/ogretmen" });
-    expect(gift.html).toContain("3 ders");
+    const gift = renderReferralGiftMail({ firstName: "Can", credits: 25, ctaUrl: "https://cortexplus.app/ogretmen" });
+    expect(gift.html).toContain("25 Kredi Hediye");
     expect(gift.html).not.toContain("/eposta/abonelik");
     expect(gift.html).toContain("hesabınla ilgili bilgilendirme");
   });

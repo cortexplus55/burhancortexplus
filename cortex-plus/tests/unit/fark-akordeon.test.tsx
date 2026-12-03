@@ -31,8 +31,7 @@ vi.mock("@/components/brand/cortex-logo-reveal", () => ({ CortexLogoReveal: () =
 
 import { LandingDuel } from "@/components/landing/landing-duel";
 import { TwinScene } from "@/components/landing/fark-twin-scene";
-import { isPlusOnlyAction } from "@/lib/billing/free-meters";
-import { PLUS_ONLY_FEATURES } from "@/lib/billing/free-tier-copy";
+import { CREDIT_COSTS, REWARD_CREDITS, creditLabel } from "@/lib/credits/config";
 import { CLONE_REWARD_CREDITS, CLONE_REWARD_MONTHLY_CAP } from "@/lib/learning/class-share";
 import { PAST_MIN_QUESTIONS, TWIN_EXAM_QUESTION_COUNT } from "@/lib/learning/mock-exam/past-questions";
 import { TWIN_BUTTON, TWO_OPTION_CHIP } from "@/lib/learning/twin-question-copy";
@@ -221,44 +220,45 @@ describe("altı başlığın sözü bugün üründe doğru", () => {
       expect(diff.querySelector(".fk-diff-them")?.textContent).toBe(`${FARK_LABELS.them}: ${item.diff.them}`);
       expect(diff.querySelector(".fk-diff-us")?.textContent).toBe(`${FARK_LABELS.us}: ${item.diff.us}`);
     });
-    expect(FARK_LABELS).toEqual({ them: "Genel botlar", us: "Cortex Plus", plus: "Plus" });
+    expect(FARK_LABELS).toEqual({ them: "Genel botlar", us: "Cortex Plus" });
   });
 
-  it("başlıklar ürün sahibinin; Plus işleri 'Plus' etiketli ve etiketler gerçek kilitlerle aynı", () => {
+  it("başlıklar ürün sahibinin; kilit rozeti yok, kredi harcayan işin başlığında kredisi (config.ts) yazar", () => {
     expect(FARK_ITEMS.map((item) => item.title)).toEqual([
       "Notuna Sadık & Çift Kontrollü",
       "Otobüste Kesintisiz Sınav Radyosu",
       "Kırmızı Kalemli Hoca (Kâğıda Çöz, Fotoğrafla)",
       "Yanlışın İkizi & İki Şık İpucu",
       "Hocanın İkiz Sınavı (20 Soru) & Sessiz Sözlü",
-      "Sınıfla Paylaş (+50 Kredi) & Velime Ödeme Linki",
+      `Sınıfla Paylaş (+${REWARD_CREDITS.classClone} Kredi) & Velime Ödeme Linki`,
     ]);
-    const plus = Object.fromEntries(FARK_ITEMS.map((item) => [item.id, item.plus]));
-    expect(plus).toEqual({
-      "notuna-sadik": false,
-      "sinav-radyosu": true, // podcast üretimi
-      "kirmizi-kalem": true, // yazılı deneme ("Kâğıtta çöz")
-      "ikiz-soru": false, // ikiz soru ve iki şık ipucu ücretsiz ilk derste de açık (plan kapısı yok)
-      "ikiz-sinav": true, // yazılı deneme ve sözlü
-      "sinifla-paylas": false, // paylaşım her hesapta; kâğıdın Plus olduğu sahnede yazılı
+    // Merkezi Kredi (3 Aralık 2026): paket bazlı kilit yok; rozet işin kredisi.
+    const credits = Object.fromEntries(FARK_ITEMS.map((item) => [item.id, item.credits]));
+    expect(credits).toEqual({
+      "notuna-sadik": null,
+      "sinav-radyosu": `Dinlemek ${creditLabel(0)}`,
+      "kirmizi-kalem": creditLabel(CREDIT_COSTS.written_exam),
+      "ikiz-soru": creditLabel(CREDIT_COSTS.twin_question),
+      "ikiz-sinav": creditLabel(CREDIT_COSTS.written_exam),
+      "sinifla-paylas": null,
     });
-    for (const code of ["PODCAST_GENERATE", "PRACTICE_EXAM_GENERATE", "ORAL_EXAM_GENERATE"] as const) expect(isPlusOnlyAction(code)).toBe(true);
-    expect(PLUS_ONLY_FEATURES).toEqual(expect.arrayContaining(["Podcast", "Sözlü", "Yazılı Deneme", "Sınav Sabahı Kâğıdı"]));
-    // Ücretsiz başlıkların anlattığı uçlarda plan kapısı yok.
+    // İkiz soru ve iki şık ipucunun uçlarında plan kapısı yok.
     for (const route of ["src/app/api/learning/twin-question/route.ts", "src/app/api/learning/two-option-hint/route.ts"]) {
       expect(read(route), route).not.toMatch(/premium_required|free_lesson_limit|isPlusOnlyAction|plusOnly/);
     }
     render(<LandingDuel />);
     FARK_ITEMS.forEach((item, at) => {
-      const badge = triggers()[at]!.querySelector(".fk-plus");
-      expect(Boolean(badge), item.id).toBe(item.plus);
-      if (badge) expect(badge.textContent).toBe("Plus");
+      const trigger = triggers()[at]!;
+      expect(trigger.querySelector(".fk-plus"), item.id).toBeNull();
+      const badge = trigger.querySelector(".fk-credit");
+      expect(badge?.textContent ?? null, item.id).toBe(item.credits);
     });
-    // Sınıfla paylaş sahnesindeki kâğıdın Plus olduğu yazılı.
-    expect(CLASS_SHARE_SHOWCASE.note).toContain("Sınav sabahı kâğıdı Plus'ta");
+    // Sınıfla paylaş sahnesinde kâğıdın kredisi yazılı, kilit yok.
+    expect(CLASS_SHARE_SHOWCASE.note).toContain(`Sınav sabahı kâğıdı ${creditLabel(CREDIT_COSTS.cram_sheet)}`);
+    expect(allFarkAccordionCopy()).not.toMatch(/(?<!Cortex )Plus'ta|Plus'a özel/);
   });
 
-  it("sayılar sabitlerden: ikiz sınav 20 soru ve en az 4 çıkmış soru, +50 kredi ve ayda 5 arkadaş, link 48 saat", () => {
+  it("sayılar sabitlerden: ikiz sınav 20 soru ve en az 4 çıkmış soru, sınıf ödülü ve ayda 5 arkadaş, link 48 saat", () => {
     const byId = Object.fromEntries(FARK_ITEMS.map((item) => [item.id, item]));
     expect(TWIN_EXAM_QUESTION_COUNT).toBe(20);
     expect(PAST_MIN_QUESTIONS).toBe(4);
@@ -266,7 +266,7 @@ describe("altı başlığın sözü bugün üründe doğru", () => {
       `Belgelerinde en az ${PAST_MIN_QUESTIONS} çıkmış soru varsa hocanın tarzında ${TWIN_EXAM_QUESTION_COUNT} soruluk ikiz sınav çözersin.`,
     );
     expect(byId["ikiz-sinav"]!.title).toContain(`(${TWIN_EXAM_QUESTION_COUNT} Soru)`);
-    expect(CLONE_REWARD_CREDITS).toBe(50);
+    expect(CLONE_REWARD_CREDITS).toBe(REWARD_CREDITS.classClone);
     expect(CLONE_REWARD_MONTHLY_CAP).toBe(5);
     expect(byId["sinifla-paylas"]!.title).toContain(`+${CLONE_REWARD_CREDITS} Kredi`);
     expect(byId["sinifla-paylas"]!.body[0]).toContain(`o ünitenin konu testini bitirince sen +${CLONE_REWARD_CREDITS} kredi kazanırsın`);
@@ -286,8 +286,8 @@ describe("altı başlığın sözü bugün üründe doğru", () => {
     const byId = Object.fromEntries(FARK_ITEMS.map((item) => [item.id, item]));
     const radio = byId["sinav-radyosu"]!.body.join(" ");
     expect(radio).toContain("kilit ekranından yönet");
-    expect(radio).toContain("Tekrar dinlemek ücretsiz");
-    expect(radio).toContain("podcast üretimi Plus'ta");
+    expect(radio).toContain("Tekrar dinlemek 0 Kredi");
+    expect(radio).toContain(`podcast üretimi ${creditLabel(CREDIT_COSTS.podcast)}`);
     expect(byId["kirmizi-kalem"]!.body[0]).toContain("“Kâğıtta çöz”");
     expect(byId["kirmizi-kalem"]!.body[0]).toMatch(/^Yazılı denemeyi/);
     expect(byId["notuna-sadik"]!.body).toEqual([
@@ -435,7 +435,8 @@ describe("sahneler: örnekler tutar, ipucu cevabı söylemez", () => {
     expect(within(scene).getByText(TWIN_EXAM_SCENE.sample)).toBeTruthy();
     expect(within(scene).getByText(TWIN_EXAM_SCENE.unlock)).toBeTruthy();
     expect(TWIN_EXAM_SCENE.unlock).toContain(`en az ${PAST_MIN_QUESTIONS} çıkmış soru`);
-    expect(scene.querySelectorAll(".fk-plus")).toHaveLength(2);
+    expect(scene.querySelectorAll(".fk-plus")).toHaveLength(0);
+    expect(scene.querySelectorAll(".fk-credit")).toHaveLength(2);
     const desk = read("src/components/parity/oral-answer-desk.tsx");
     expect(desk).toContain(`placeholder="${SILENT_ORAL_SCENE.placeholder}"`);
     expect(desk).toContain(`"${SILENT_ORAL_SCENE.mic}"`);
@@ -451,7 +452,7 @@ describe("sahneler: örnekler tutar, ipucu cevabı söylemez", () => {
     expect(radio.querySelector("h3")).toBeNull();
     expect(radio.querySelector(".fv-compare")).toBeNull();
     expect(radio.querySelector(".fv-badge--ok")?.textContent).toBe(RADIO_SHOWCASE.badge);
-    expect(within(radio).getByText("Plus")).toBeTruthy();
+    expect(within(radio).queryByText("Plus")).toBeNull();
     expect(within(radio).getByRole("button", { name: RADIO_SHOWCASE.play })).toBeTruthy();
     expect((radio.querySelector("audio") as HTMLAudioElement).hasAttribute("src")).toBe(false);
 
@@ -470,7 +471,7 @@ describe("sahneler: örnekler tutar, ipucu cevabı söylemez", () => {
     fireEvent.click(triggers()[5]!);
     const share = screen.getByTestId("share-scene");
     expect(within(share).getByTestId("showcase-class-share").querySelector("h3")).toBeNull();
-    expect(within(share).getByText("+50 Bonus Kredi")).toBeTruthy();
+    expect(within(share).getByText(`+${REWARD_CREDITS.classClone} Bonus Kredi`)).toBeTruthy();
     expect(within(share).getByTestId("share-qr").querySelector("svg")).toBeTruthy();
     const parent = within(share).getByTestId("parent-link-scene");
     expect(parent.textContent).toContain("📲 Velime WhatsApp Ödeme Linki");
@@ -522,9 +523,11 @@ describe("güven satırı ve sık sorulanlar", () => {
     const renew = byQ["Abonelik kendiliğinden yenilenir mi?"]!.a;
     expect(renew).toMatch(/^Hayır, otomatik yenileme yok\./);
     expect(renew).toContain("3 gün kala hatırlatırız");
-    expect(renew).toContain("ücretsize döner");
+    expect(renew).toContain("Paket Kredin dönem sonunda sıfırlanır");
+    expect(renew).toContain("Ek Kredin ve çalışmaların yerinde kalır");
     const what = byQ["Cortex Plus tam olarak ne yapıyor?"]!.a;
-    expect(what).toContain("Plus'ta podcast, çizimli video, sözlü ve yazılı deneme");
+    expect(what).toContain("podcast, çizimli video, sözlü ve yazılı deneme de aynı nottan çıkar");
+    expect(what).not.toContain("Plus'ta");
     // Hatırlatma işi bitişe 3 gün kala çalışır (yenilemeyeceğim diyene gitmez; o zaten yenilemeyi beklemiyor).
     expect(read("src/lib/notifications/jobs/lifecycle.ts")).toContain('left === 3 ? ("3d" as const)');
   });
@@ -576,12 +579,12 @@ describe("CSS: yerleşim, palet, taban", () => {
     for (const blue of [/#4353f3/i, /#5463ff/i, /#6366f1/i, /#4f46e5/i, /#22d3ee/i, /indigo/i, /rgba\(99, 102, 241/, /rgba\(6, 182, 212/]) {
       expect(css).not.toMatch(blue);
     }
-    // Altın yalnız Plus etiketinde.
+    // Altın yok: kilit rozeti kalktı, kredi rozeti nötr (Merkezi Kredi, 3 Aralık 2026).
     const gold = css
       .split("}")
       .filter((block) => /#fdc94a|253, 179, 0/.test(block))
       .map((block) => block.slice(0, block.indexOf("{")).trim());
-    expect(gold).toEqual([".fk-plus"]);
+    expect(gold).toEqual([]);
   });
 
   it("sıfır istek: akordeon ve sahne dosyalarında ağ, model ya da kendiliğinden ses yok; Suspense/dinamik yükleme yok", () => {

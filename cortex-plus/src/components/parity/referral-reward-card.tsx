@@ -9,13 +9,13 @@ import {
   referralSteps,
   type ReferralSummary,
 } from "@/lib/credits/referral";
-import { REFERRAL_GIFT_LESSONS } from "@/lib/billing/free-meters";
+import { REFERRAL_GIFT } from "@/lib/billing/free-tier-copy";
 import { whatsappShareHref } from "@/lib/learning/duel-share";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 
 /** WhatsApp metni (31 Ekim 2026): davetler çoğunlukla sınıfın grubundan gelir; tek yol "kopyala"ydı. */
 export function referralShareText(): string {
-  return `Notlarımdan kendi dersimi çıkarıp çalışıyorum. Bu bağlantıyla katılırsan ikimize de ${REFERRAL_GIFT_LESSONS} ders hediye:`;
+  return `Notlarımdan kendi dersimi çıkarıp çalışıyorum. Bu bağlantıyla katılırsan ikimize de ${REFERRAL_GIFT}:`;
 }
 
 /**
@@ -54,7 +54,7 @@ export function ReferralRewardCard({
 
       <Icon3D name="davet" size={64} className="cp-ref-art" />
 
-      <h2 className="cp-ref-title">Arkadaşını davet et, ikinize de {REFERRAL_GIFT_LESSONS} ders hediye</h2>
+      <h2 className="cp-ref-title">Arkadaşını davet et, ikinize de {REFERRAL_GIFT}</h2>
       <p className="cp-ref-body">{referralPitch(summary)}</p>
 
       {status ? <p className="cp-ref-status">{status}</p> : null}

@@ -1,52 +1,126 @@
-/**
- * Ücretsiz katmanın sınırları ve cümleleri (3 Ekim 2026, ürün sahibinin
- * kararı). Tek kaynak: sunucu kontrolleri (`free-pages.ts`,
- * `free-prep-limit.ts`) ve fiyat tablosu buradan okur. İstemci de okuduğu
- * için `server-only` yok. Ders, mesaj ve fotoğraf sayaçları `free-meters.ts`te (24 Ekim 2026);
- * SQL: 20261024121000_free_tier_counts (sayaçlar), 20261024123000_free_daily_zero (günlük kredi 0).
- */
-/** Ücretsiz hesabın kurabileceği sınav hazırlığı sayısı. */
-export const FREE_PREP_LIMIT = 1;
-/**
- * Ücretsiz hesabın toplam işletebileceği belge sayfası. 31 Ekim 2026 (ürün sahibinin kararı, Paket J1 #3, "ilk doz
- * bedava"): 5 → 25. Ücretsiz hesap tek hazırlık kurabildiği için bu, ilk hazırlığın belgesi: konu haritasının
- * tamamını görür, 1. konuyu tam kalitede bitirir (free-topic-gate.ts). Fotoğraf / taranmış sayfa da aynı sayıda.
- */
-export const FREE_PAGE_TOTAL = 25;
+import {
+  DOCUMENT_UPLOAD_TIERS,
+  LIVE_VOICE_BILLING,
+  PLAN_CREDIT_GRANTS,
+  REWARD_CREDITS,
+  SAVED_DOCUMENT_REUSE_CREDITS,
+  TOPUP_PACKS,
+  WELCOME_CREDITS,
+  creditLabel,
+  type PlanCreditGrant,
+  type TopupPack,
+} from "@/lib/credits/config";
 
 /**
- * İlk dersin temel döngüsü (11 Kasım 2026, ürün sahibinin kararı): ücretsiz hesapta ilk hazırlığın ilk dersi süreye
- * takılmadan açık (`first-lesson-cycle.ts`). Aynı günün akşamı haftalık ders hakkı kalktı: ücretsiz hesapta ders
- * yalnız bu ilk derstir, devamı Plus'ta (`free-lesson-gate.ts`). Adımlar yoldaki sırasıyla.
+ * Merkezi Kredi Sistemi'nin öğrenciye ve ziyaretçiye dönük cümleleri (3 Aralık 2026, Burhan'ın kararı). Ana sayfa,
+ * fiyat ve özellik sayfaları, sınav / ders / rehber sayfaları, kayıt ekranları, sık sorulanlar, yapılandırılmış veri,
+ * `/llms.txt`, e-postalar ve hukuki metinler paket ve hediye cümlesini buradan okur. Sayılar `config.ts`'ten (TEK
+ * KAYNAK): hediye kredisi, paketlerin Paket Kredisi, Ek Kredi paketleri, belge kademeleri. Canlı fiyatı `plans`
+ * tablosundan okuyan sayfa, fiyatı `planOfferLabel`'a ikinci değer olarak verir.
+ *
+ * Eski ücretsiz katman cümleleri ("ilk ders ücretsiz", "kart istemiyoruz", "günde N mesaj", "ayda N fotoğraf", "tek
+ * hazırlık", "Plus'a özel …") kalktı: paket bazlı özellik kilidi yok, kredisi yeten herkes her özelliği kullanır.
+ * Öğrenciye dönük metinde "yapay zekâ" / "AI" yazılmaz. İstemci de okuduğu için `server-only` yok.
  */
-export const FIRST_LESSON_STEPS = ["Konu Anlatımı", "Kartlar", "Doğru/Yanlış", "Konu Testi"] as const;
-
-/**
- * Ücretsiz hesapta hiç açılmayanlar: ilk dördü kredi kapısında (`PLUS_ONLY_ACTIONS`, SQL `plus_only_action`), sınav
- * sabahı kâğıdı sayfa kapısında (kredi işi değil; `sinav-sabahi/page.tsx`). Bekçi test listeyi kapılarla karşılaştırır.
- */
-export const PLUS_ONLY_FEATURES = ["Podcast", "Video", "Sözlü", "Yazılı Deneme", "Sınav Sabahı Kâğıdı"] as const;
 
 /** "A, B ve C". */
-function listWithAnd(items: readonly string[]): string {
+export function listWithAnd(items: readonly string[]): string {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ve ${items[items.length - 1]}`;
 }
 
-/** Pazarlama ve fiyat yüzeylerinin tek cümlesi. "Sınırsız" denmez: süre sınırı yok, günlük kötüye kullanım sınırı var. */
-export const FREE_FIRST_LESSON_SENTENCE = `İlk hazırlığında ilk dersin (${FIRST_LESSON_STEPS.join(" + ")}) süre sınırı olmadan ücretsiz.`;
+const tr = (value: number) => value.toLocaleString("tr-TR");
 
-export const PLUS_ONLY_SENTENCE = `${listWithAnd(PLUS_ONLY_FEATURES)} Plus'a özeldir.`;
+/** Ücretsiz başlangıcın adı. */
+export const WELCOME_PLAN_NAME = "Ücretsiz Başlangıç";
 
-/** Cümle içinde kullanılan hâli ("… açık; ayrıca …"): `FREE_TIER_SENTENCE` bununla başlar. */
-export const FREE_FIRST_LESSON_CLAUSE = `İlk hazırlığında ilk dersin (${listWithAnd(
-  FIRST_LESSON_STEPS.map((step) => step.toLocaleLowerCase("tr")),
-)}) süre sınırı olmadan açık`;
+/** "25 Kredi Hediye" */
+export const WELCOME_GIFT = `${creditLabel(WELCOME_CREDITS)} Hediye`;
+
+/** "Ücretsiz Başlangıç (25 Kredi Hediye)" */
+export const WELCOME_PLAN_LABEL = `${WELCOME_PLAN_NAME} (${WELCOME_GIFT})`;
+
+/** Hediyenin koşulu: doğrulanmış hesaba (Google ya da onaylı e-posta) bir kez. */
+export const WELCOME_GIFT_SENTENCE = `Google ile girdiğinde ya da e-postanı onayladığında hesabına bir kez ${WELCOME_GIFT} tanımlanır.`;
 
 /**
- * Belge ve hazırlık sınırı (11 Kasım 2026 akşamı, ürün sahibinin kararı: sınır aynı kalır; kapıda ve fiyat
- * yüzeylerinde görünür olur, Plus'a yönlendirir). Kapı, /krediler, /yardim ve hoş geldin e-postası bu cümleyi okur.
+ * Cümle içi kısa hâl: "Ücretsiz hesapta 25 Kredi Hediye ile her özellik açık." (`FREE_TIER_SENTENCE` bunu okur;
+ * ardına "açık" ya da "var" gelir).
  */
-export const FREE_DOCUMENT_SENTENCE = `Ücretsiz hesapta tek sınav hazırlığı ve toplam ${FREE_PAGE_TOTAL} sayfa belge var; daha fazlası Plus'ta.`;
+export const WELCOME_TIER_CLAUSE = `${WELCOME_GIFT} ile her özellik`;
+
+/** Paket bazlı kilidi olmayan, adıyla anılan özellikler (eskiden ücretsiz hesapta kapalıydı). */
+export const OPEN_FEATURES = [
+  "Podcast",
+  "Video",
+  "Sözlü Sınav",
+  "Yazılı Deneme",
+  "Sınav Sabahı Kağıdı",
+  "Canlı Sesli Öğretmen",
+] as const;
+
+/** Kilit yok cümlesi. */
+export const NO_FEATURE_LOCK_SENTENCE = `Paket bazlı özellik kilidi yok: ${listWithAnd(OPEN_FEATURES)} dahil her özelliği kredisi yeten herkes kullanır.`;
+
+/** Davet hediyesi (iki tarafa bir kez, Ek Kredi'ye; SQL `grant_referral_gift`): "25 Kredi Hediye". */
+export const REFERRAL_GIFT = `${creditLabel(REWARD_CREDITS.referral)} Hediye`;
+
+/** Canlı Sesli Öğretmen: paket kilidi yok, dakika başına kredi (`LIVE_VOICE_BILLING`). */
+export const LIVE_VOICE_CLAUSE = `kredisi yeten herkese açık, dakikası ${creditLabel(LIVE_VOICE_BILLING.minuteCredits)}`;
+export const LIVE_VOICE_SENTENCE = `Canlı Sesli Öğretmen ${LIVE_VOICE_CLAUSE}; ilk dakika bağlantı kurulunca düşer.`;
+
+/** İki havuz ve harcama sırası. */
+export const CREDIT_POOLS_SENTENCE =
+  "Paket Kredisi paketin dönemi boyunca geçerlidir; paket yenilenince yenilenir, dönem bitince sıfırlanır. Ek Kredi süresizdir. Harcamada önce Paket Kredisi kullanılır.";
+
+/** Açılmış içerik ve iade. */
+export const REOPEN_AND_REFUND_SENTENCE =
+  "Açtığın içeriği tekrar açmak 0 Kredi; üretim tamamlanmazsa kredin aynı havuza otomatik iade edilir.";
+
+/** "1–10 sayfa 2, 11–50 sayfa 5, 51–150 sayfa 10 Kredi" */
+export const DOCUMENT_TIER_LINE = `${DOCUMENT_UPLOAD_TIERS.map((tier, index) => {
+  const from = index === 0 ? 1 : DOCUMENT_UPLOAD_TIERS[index - 1]!.maxPages + 1;
+  return `${from}–${tier.maxPages} sayfa ${tier.credits}`;
+}).join(", ")} Kredi`;
+
+/** Belge yükleme cümlesi (kademeli; kayıtlı belgeyi yeniden seçmek ücretsiz). */
+export const DOCUMENT_CREDIT_SENTENCE = `Yeni belge yüklemek sayfa sayısına göre ${DOCUMENT_TIER_LINE}; Belgelerim'deki kayıtlı belgeyi yeniden seçmek ${creditLabel(SAVED_DOCUMENT_REUSE_CREDITS)}.`;
+
+/** "7 gün" ya da "ay". */
+export function planPeriodWord(days: number): string {
+  return days >= 28 && days <= 31 ? "ay" : `${days} gün`;
+}
+
+/**
+ * "Plus (₺599 / ay · 600 Kredi)". `priceTry` verilmezse `config.ts`'teki liste fiyatı; canlı fiyatı (`plans`) okuyan
+ * sayfa onu verir (TL, tam sayı).
+ */
+export function planOfferLabel(grant: PlanCreditGrant, priceTry: number = grant.priceTry): string {
+  return `${grant.name} (₺${tr(priceTry)} / ${planPeriodWord(grant.days)} · ${creditLabel(grant.credits)})`;
+}
+
+/** Paket satırları, satış sırasıyla: Sınav Haftası, Plus, Sigma. */
+export const PLAN_OFFER_LABELS: readonly string[] = PLAN_CREDIT_GRANTS.map((grant) => planOfferLabel(grant));
+
+/** "200 Kredi · ₺199" */
+export function topupOfferLabel(pack: TopupPack): string {
+  return `${creditLabel(pack.credits)} · ₺${tr(pack.priceTry)}`;
+}
+
+/** "Ek Kredi Paketleri (Süresiz): 200 Kredi · ₺199 / 600 Kredi · ₺599" */
+export const TOPUP_OFFER_LINE = `Ek Kredi Paketleri (Süresiz): ${TOPUP_PACKS.map(topupOfferLabel).join(" / ")}`;
+
+/** Bütün paketler tek cümlede: arama motoru açıklamaları ve düz metin yüzeyleri. */
+export const PACKAGES_SENTENCE = `${WELCOME_PLAN_LABEL}, ${listWithAnd(PLAN_OFFER_LABELS)}. ${TOPUP_OFFER_LINE}.`;
+
+/** Kredi modelinin tek paragraflık özeti (sık sorulanlar, `/llms.txt`, e-posta). */
+export const CREDIT_MODEL_SUMMARY = `Cortex Plus kredi ile çalışır. ${WELCOME_GIFT_SENTENCE} ${NO_FEATURE_LOCK_SENTENCE} ${REOPEN_AND_REFUND_SENTENCE}`;
+
+/**
+ * Hesap ve hazırlık sınırları: sunucu kapıları (`free-pages.ts`, `free-prep-limit.ts`) okur. Kapıların kaldırılması
+ * kredi mantığının işi; bu dosya yalnız sayıları taşır, öğrenciye dönük cümlesi yok.
+ */
+export const FREE_PREP_LIMIT = 1;
+export const FREE_PAGE_TOTAL = 25;
 
 export const FREE_PREP_LIMIT_MESSAGE =
   "Ücretsiz planda bir sınav hazırlığı kurabilirsin. Yenisini kurmak için Plus'a geç.";
@@ -57,3 +131,20 @@ export const FREE_PREP_LIMIT_CODE = "free_prep_limit";
 export function freePageCapLine(pageCount: number, remaining: number): string {
   return `Ücretsiz planda ${pageCount} sayfalık belgenin ilk ${remaining} sayfası işlenecek. Tamamı için Plus'a geç.`;
 }
+
+// --- Geçiş dönemi adları (3 Aralık 2026) ----------------------------------------------------------------------------
+// Eski adları okuyan yüzeyler (kredi göstergesi, yükseltme penceresi, kapılar) kendi işlerinde yeni adlara geçene kadar
+// derlenmeye devam etsin diye; DEĞERLERİ yeni modelin cümleleridir, eski vaat taşımaz.
+
+/** @deprecated `WELCOME_GIFT_SENTENCE`. */
+export const FREE_FIRST_LESSON_SENTENCE = WELCOME_GIFT_SENTENCE;
+/** @deprecated `WELCOME_TIER_CLAUSE`. */
+export const FREE_FIRST_LESSON_CLAUSE = WELCOME_TIER_CLAUSE;
+/** @deprecated `NO_FEATURE_LOCK_SENTENCE`. */
+export const PLUS_ONLY_SENTENCE = NO_FEATURE_LOCK_SENTENCE;
+/** @deprecated `DOCUMENT_CREDIT_SENTENCE`. */
+export const FREE_DOCUMENT_SENTENCE = DOCUMENT_CREDIT_SENTENCE;
+/**
+ * @deprecated Paket bazlı kilit yok (`OPEN_FEATURES`). Ödeme onayı e-postası özellik adlarını bu sırayla sayıyor.
+ */
+export const PLUS_ONLY_FEATURES = ["Podcast", "Video", "Sözlü", "Yazılı Deneme", "Sınav Sabahı Kâğıdı"] as const;

@@ -1,4 +1,4 @@
-import { PHOTO_PAGE_LIMITS } from "@/lib/billing/entitlements";
+import { CREDIT_COSTS, DOCUMENT_MAX_PAGES, REWARD_CREDITS, creditLabel } from "@/lib/credits/config";
 
 /**
  * Vitrin farkları (1 Kasım 2026, ürün sahibinin isteği): ana sayfa, /ozellikler, /fiyatlandirma ve /ornek aynı
@@ -131,15 +131,15 @@ export const ADVANTAGE_ROWS: AdvantageRow[] = [
   /*
     Faz 7 (20 Kasım 2026): büyüme ve sınav dönemi araçları. Ana sayfada bu beşi satır olarak değil, "Aynı not, iki ayrı
     sonuç" bölümündeki dokunulabilir kartlarla anlatılır (`fark-vitrini.ts`); burada /ozellikler tablosunun satırları.
-    Koşullar metinde: +50 kredi arkadaş 1. ünitenin konu testini bitirince ve ayda en çok 5 arkadaş; podcast üretimi,
-    "Kâğıtta çöz" ve sınav sabahı kâğıdı Plus'ta.
+    Koşullar metinde: sınıf ödülü (`REWARD_CREDITS.classClone`) arkadaş 1. ünitenin konu testini bitirince ve ayda en çok 5
+    arkadaş. Merkezi Kredi (3 Aralık 2026): kilit yok, işlerin kredisi `config.ts`'ten.
   */
   {
     id: "sinif-klonlama",
-    feature: "📲 Sınıf Klonlama +50 Kredi",
+    feature: `📲 Sınıf Klonlama +${REWARD_CREDITS.classClone} Kredi`,
     cortex: {
       verdict: "Var",
-      body: "Hazırladığın yolu WhatsApp sınıf grubuna at; arkadaşın 1. üniteyi ücretsiz klonlar, 1. ünitenin konu testini bitirince sen +50 kredi kazanırsın (ayda en çok 5 arkadaş).",
+      body: `Hazırladığın yolu WhatsApp sınıf grubuna at; arkadaşın 1. üniteyi ücretsiz klonlar, 1. ünitenin konu testini bitirince sen +${REWARD_CREDITS.classClone} kredi kazanırsın (ayda en çok 5 arkadaş).`,
     },
     others: { verdict: "Yok", body: "Kişiye özel sohbette hapis kalır, sınıfla klonlanamaz." },
     evidence: ["src/lib/learning/viral-clone.ts (cloneSharedPrepForUser)", "src/lib/learning/viral-clone-reward.ts", "src/app/davet/[shareCode]/page.tsx", "supabase/migrations/20261120140000_faz7_sinif_klonlama.sql (claim_clone_referral_reward)"],
@@ -149,7 +149,7 @@ export const ADVANTAGE_ROWS: AdvantageRow[] = [
     feature: "🧾 QR Kodlu Sınav Sabahı PDF'i",
     cortex: {
       verdict: "Var",
-      body: "Sınav sabahı kâğıdını PDF olarak kaydet; köşesindeki QR kodu okutan sınıf arkadaşın aynı hazırlığı kendi hesabında açar (kâğıt Plus'ta).",
+      body: `Sınav sabahı kâğıdını PDF olarak kaydet; köşesindeki QR kodu okutan sınıf arkadaşın aynı hazırlığı kendi hesabında açar (kâğıt ${creditLabel(CREDIT_COSTS.cram_sheet)}).`,
     },
     others: { verdict: "Yok", body: "Özet istersen düz metin verir; yazdırılıp sınıfta dolaşan, kodla paylaşılan bir kâğıt kurmaz." },
     evidence: ["src/lib/utils/qr-svg.ts", "src/app/deneme-sinavlari/[prepId]/sinav-sabahi/page.tsx", "src/lib/learning/prep-share-code.ts"],
@@ -159,7 +159,7 @@ export const ADVANTAGE_ROWS: AdvantageRow[] = [
     feature: "🎧 Kesintisiz Sınav Radyosu",
     cortex: {
       verdict: "Var",
-      body: "Ürettiğin ünite podcastleri otobüste radyo gibi sırayla çalar; kilit ekranından ve kulaklıktan yönetilir, dinlemek kredi harcamaz (podcast üretimi Plus'ta).",
+      body: `Ürettiğin ünite podcastleri otobüste radyo gibi sırayla çalar; kilit ekranından ve kulaklıktan yönetilir, dinlemek kredi harcamaz (podcast üretimi ${creditLabel(CREDIT_COSTS.podcast)}).`,
     },
     others: { verdict: "Yok", body: "Ekrana düz yazı döker; kilit ekranında sıralı bir ders radyosu kuramaz." },
     evidence: ["src/components/parity/prep-radio.tsx", "src/lib/learning/radio-media-session.ts", "src/lib/learning/audio-cache.ts (cachedAudioOnly)", "src/app/api/learning/exam-prep/radio/route.ts"],
@@ -169,7 +169,7 @@ export const ADVANTAGE_ROWS: AdvantageRow[] = [
     feature: "🖊️ Kırmızı Kalemli Hoca Puanlaması",
     cortex: {
       verdict: "Basamak Basamak",
-      body: "Yazılı denemeyi kâğıda çözüp fotoğrafını çekersin; doğru kurduğun basamakların puanı ve hocanın puan kıracağı basamak kırmızı kalemle tek tek gösterilir (Plus'ta, “Kâğıtta çöz”).",
+      body: `Yazılı denemeyi kâğıda çözüp fotoğrafını çekersin; doğru kurduğun basamakların puanı ve hocanın puan kıracağı basamak kırmızı kalemle tek tek gösterilir (“Kâğıtta çöz”, yazılı deneme ${creditLabel(CREDIT_COSTS.written_exam)}).`,
     },
     others: { verdict: "Yalnız Sonuç", body: "Yalnız sonuca bakar; ara basamakta kaybedilen puanı yakalayamaz." },
     evidence: [
@@ -266,7 +266,7 @@ export const SAME_NOTE_CASE = {
 export const PRICING_ADVANTAGE = {
   title: "💡 Neden Plus Paketi Özel Ders ve Yabancı Uygulamalardan Çok Daha Avantajlı?",
   items: [
-    { emoji: "📚", title: "100+ sayfalık kitap ve fotoğraf seti", body: `Kalın kitap PDF'i ve el notu fotoğrafları okunur; Plus'ta ayda ${PHOTO_PAGE_LIMITS.plus} fotoğraf ya da taranmış sayfaya kadar.` },
+    { emoji: "📚", title: "100+ sayfalık kitap ve fotoğraf seti", body: `Kalın kitap PDF'i ve el notu fotoğrafları okunur; tek seferde ${DOCUMENT_MAX_PAGES} sayfaya kadar, sayfa sayısına göre kademeli kredi.` },
     { emoji: "🎯", title: "İkiz Sınav", body: "Çıkmış sorulardan hocanın tarzını örnek alan deneme." },
     { emoji: "⚡", title: "Sınav Sabahı Kağıdı", body: "Formüller, tuzaklar ve yanlışların tek sayfada." },
     { emoji: "👨‍👩‍👧", title: "Velime Ödeme Linki", body: "Kartın yoksa veline WhatsApp'tan güvenli link gönder." },

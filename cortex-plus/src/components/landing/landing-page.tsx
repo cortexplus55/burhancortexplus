@@ -1,30 +1,51 @@
 import Link from "next/link";
-import { ArrowRight, BookCheck, Check, RefreshCwOff, ShieldCheck, Sparkles, Timer, type LucideIcon } from "lucide-react";
+import { ArrowRight, BookCheck, Check, Flame, Gift, RefreshCwOff, ShieldCheck, Sparkles, Timer, type LucideIcon } from "lucide-react";
 import { CortexLogoReveal } from "@/components/brand/cortex-logo-reveal";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { AudienceHero } from "@/components/landing/audience-hero";
 import { LandingDuel } from "@/components/landing/landing-duel";
+import { CreditCostTable } from "@/components/marketing/credit-cost-table";
 import {
   FAQ,
   FAQ_MORE,
-  FREE_PLAN_POINTS,
   HOME_COPY,
   PLUS_PLAN_POINTS,
+  SIGMA_PLAN_POINTS,
   TRUST_LINE,
   WEEK_PLAN_POINTS,
+  WELCOME_PLAN_POINTS,
 } from "@/lib/marketing/landing-content";
-import { WEEKLY_PLUS_PLAN_NAME } from "@/lib/billing/tier-presentation";
-import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
-import { formatTryWhole } from "@/lib/format";
+import { TOPUP_OFFER_LINE, WELCOME_PLAN_LABEL, planOfferLabel } from "@/lib/billing/free-tier-copy";
+import { PLAN_CREDIT_GRANTS, WELCOME_CREDITS, WELCOME_CTA, creditLabel, type PlanCreditGrant } from "@/lib/credits/config";
 import type { PlusPrices } from "@/lib/billing/plan-prices";
 import "@/styles/landing.css";
 import "@/styles/home-cinema.css";
 import "@/styles/home-farklar.css";
 
-export type LandingPrices = PlusPrices;
+/** Canlı fiyatlar (kuruş, `plans` tablosundan); okunamayan paket `config.ts` liste fiyatıyla yazılır. */
+export type LandingPrices = PlusPrices & { sigmaMonthly?: number | null };
 
 /** Güven satırının simgeleri, `TRUST_LINE` sırasıyla: nota sadakat, yenileme yok, güvenli ödeme. */
 const TRUST_ICONS: readonly LucideIcon[] = [BookCheck, RefreshCwOff, ShieldCheck];
+
+type PlanCard = {
+  grant: PlanCreditGrant;
+  kurus: number | null | undefined;
+  lede: string;
+  points: readonly string[];
+  cta: string;
+  icon: LucideIcon;
+  tone: "week" | "plus" | "sigma";
+};
+
+/** Paket etiketi canlı fiyatla: "Plus (₺599 / ay · 600 Kredi)". */
+function liveLabel(grant: PlanCreditGrant, kurus: number | null | undefined): string {
+  return typeof kurus === "number" && kurus > 0 ? planOfferLabel(grant, Math.round(kurus / 100)) : planOfferLabel(grant);
+}
+
+function grant(slug: string): PlanCreditGrant {
+  return PLAN_CREDIT_GRANTS.find((plan) => plan.slug === slug)!;
+}
 
 
 /**
@@ -37,7 +58,8 @@ const TRUST_ICONS: readonly LucideIcon[] = [BookCheck, RefreshCwOff, ShieldCheck
  *
  * 1. Kahraman + dört hedef kitle sekmesi + 7 adımlı canlı kokpit, tek ekranda (`AudienceHero`).
  * 2. "Aynı not, iki ayrı sonuç": altı başlıklı, sahneli tek akordeon (`LandingDuel`, `#farklar`; Faz 9, 20 Kasım 2026).
- * 3. Planlar ve güvenceler: Ücretsiz, Plus, Sınav Haftası; altında tek güven satırı (`TRUST_LINE`).
+ * 3. Paketler ve güvenceler (Merkezi Kredi, 3 Aralık 2026): Ücretsiz Başlangıç (25 Kredi Hediye), Sınav Haftası, Plus,
+ *    Sigma; Ek Kredi paketleri, "Hangi özellik kaç kredi?" tablosu ve tek güven satırı (`TRUST_LINE`).
  * 4. Sık sorulanlar (beş soru + Yardım Merkezi bağlantısı) ve son çağrı.
  *
  * Durağan kahraman sahnesi ve film şeridi kalktı: anlattıklarını kokpit canlı gösteriyor. Her bölümde tek başlık,
@@ -46,9 +68,13 @@ const TRUST_ICONS: readonly LucideIcon[] = [BookCheck, RefreshCwOff, ShieldCheck
  * ile ve `prefers-reduced-motion`da durur.
  */
 export function LandingPage({ prices }: { prices: LandingPrices }) {
-  // Faz 5 §4: kota metni tek merkezden (`plan-copy.ts`); fiyat sayfasıyla birebir aynı karşılık.
-  const { plus, week, sigma } = PLAN_MARKETING_COPY;
+  // Merkezi Kredi (3 Aralık 2026): paket metni tek merkezden (`free-tier-copy.ts`, sayılar `config.ts`); adet vaadi yok.
   const copy = HOME_COPY.plans;
+  const cards: PlanCard[] = [
+    { grant: grant("plus-haftalik"), kurus: prices.plusWeekly, lede: copy.weekLede, points: WEEK_PLAN_POINTS, cta: "Sınav haftasını başlat", icon: Timer, tone: "week" },
+    { grant: grant("plus-aylik"), kurus: prices.plusMonthly, lede: copy.plusLede, points: PLUS_PLAN_POINTS, cta: "Plus ile başla", icon: Sparkles, tone: "plus" },
+    { grant: grant("sigma-aylik"), kurus: prices.sigmaMonthly, lede: copy.sigmaLede, points: SIGMA_PLAN_POINTS, cta: "Sigma ile başla", icon: Flame, tone: "sigma" },
+  ];
 
   return (
     <div className="lp hm">
@@ -64,16 +90,22 @@ export function LandingPage({ prices }: { prices: LandingPrices }) {
               {copy.title}
             </h2>
           </div>
-          <div className="lp-duo lp-trio">
+          {/*
+            Merkezi Kredi (3 Aralık 2026): dört paket kredisiyle; başlık paketin tam etiketi (canlı fiyatla), büyük sayı
+            Paket Kredisi. Altında Ek Kredi paketleri ve "Hangi özellik kaç kredi?" tablosu.
+          */}
+          <div className="lp-duo lp-quad" data-testid="home-plans">
             <article className="lp-duo-card">
               <div className="lp-duo-head">
-                <h3 className="lp-plan-name">Ücretsiz</h3>
-                <p className="lp-plan-price">₺0</p>
+                <h3 className="lp-plan-name">
+                  <Gift className="h-4 w-4" aria-hidden /> {WELCOME_PLAN_LABEL}
+                </h3>
               </div>
-              <p className="lp-plan-badge">{copy.freeBadge}</p>
-              <p className="lp-duo-lede">{copy.freeLede}</p>
+              <p className="lp-plan-price">{creditLabel(WELCOME_CREDITS)}</p>
+              <p className="lp-plan-badge">{copy.welcomeBadge}</p>
+              <p className="lp-duo-lede">{copy.welcomeLede}</p>
               <ul className="lp-duo-list">
-                {FREE_PLAN_POINTS.map((point) => (
+                {WELCOME_PLAN_POINTS.map((point) => (
                   <li key={point}>
                     <Check className="lp-duo-icon lp-duo-icon--ok" aria-hidden />
                     {point}
@@ -81,63 +113,52 @@ export function LandingPage({ prices }: { prices: LandingPrices }) {
                 ))}
               </ul>
               <Link href="/kayit" className="lp-btn lp-btn--primary lp-btn--block">
-                Ücretsiz başla
+                {WELCOME_CTA}
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </article>
 
-            <article className="lp-duo-card lp-duo-card--plus">
-              <div className="lp-duo-head">
-                <h3 className="lp-plan-name">
-                  <Sparkles className="h-4 w-4" aria-hidden /> Plus
-                </h3>
-                <p className="lp-plan-price">
-                  {prices.plusMonthly ? formatTryWhole(prices.plusMonthly) : "—"}
-                  <span> / ay</span>
-                </p>
-              </div>
-              <p className="lp-duo-lede">
-                {plus.periodLine}; bütün konular açık.
-              </p>
-              <ul className="lp-duo-list">
-                {PLUS_PLAN_POINTS.map((point) => (
-                  <li key={point}>
-                    <Check className="lp-duo-icon lp-duo-icon--plus" aria-hidden />
-                    {point}
-                  </li>
-                ))}
-              </ul>
-              <Link href="/kayit?next=%2Fpay" className="lp-btn lp-btn--plus lp-btn--block">
-                Plus ile başla
-              </Link>
-            </article>
-
-            <article className="lp-duo-card lp-duo-card--week">
-              <div className="lp-duo-head">
-                <h3 className="lp-plan-name">
-                  <Timer className="h-4 w-4" aria-hidden /> {WEEKLY_PLUS_PLAN_NAME}
-                </h3>
-                <p className="lp-plan-price">
-                  {prices.plusWeekly ? formatTryWhole(prices.plusWeekly) : "—"}
-                  <span> / 7 gün</span>
-                </p>
-              </div>
-              <p className="lp-duo-lede">
-                {copy.weekLede} {week.line}.
-              </p>
-              <ul className="lp-duo-list">
-                {WEEK_PLAN_POINTS.map((point) => (
-                  <li key={point}>
-                    <Check className="lp-duo-icon lp-duo-icon--plus" aria-hidden />
-                    {point}
-                  </li>
-                ))}
-              </ul>
-              <Link href="/kayit?next=%2Fpay" className="lp-btn lp-btn--ghost lp-btn--block">
-                Sınav haftasını başlat
-              </Link>
-            </article>
+            {cards.map((card) => {
+              const Icon = card.icon;
+              return (
+                <article
+                  key={card.grant.slug}
+                  className={card.tone === "plus" ? "lp-duo-card lp-duo-card--plus" : card.tone === "week" ? "lp-duo-card lp-duo-card--week" : "lp-duo-card"}
+                >
+                  <div className="lp-duo-head">
+                    <h3 className="lp-plan-name">
+                      <Icon className="h-4 w-4" aria-hidden /> {liveLabel(card.grant, card.kurus)}
+                    </h3>
+                  </div>
+                  <p className="lp-plan-price">{creditLabel(card.grant.credits)}</p>
+                  <p className="lp-duo-lede">{card.lede}</p>
+                  <ul className="lp-duo-list">
+                    {card.points.map((point) => (
+                      <li key={point}>
+                        <Check className="lp-duo-icon lp-duo-icon--plus" aria-hidden />
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                  <Link
+                    href="/kayit?next=%2Fpay"
+                    className={card.tone === "plus" ? "lp-btn lp-btn--plus lp-btn--block" : "lp-btn lp-btn--ghost lp-btn--block"}
+                  >
+                    {card.cta}
+                  </Link>
+                </article>
+              );
+            })}
           </div>
+
+          <p className="lp-topup-line" data-testid="topup-line">
+            {TOPUP_OFFER_LINE}
+          </p>
+          <p className="lp-plans-pools">
+            {copy.pools} {copy.noLock}
+          </p>
+
+          <CreditCostTable id="lp-credit-table" />
 
           {/* Faz 9 (20 Kasım 2026): üç paragraflık güvence listesi yerine tek satır, üç simgeli öğe. */}
           <ul className="lp-trustline" aria-label="Güvenceler" data-testid="trust-line">
@@ -152,15 +173,12 @@ export function LandingPage({ prices }: { prices: LandingPrices }) {
             })}
           </ul>
 
-          <Link href="/fiyatlandirma" className="lp-sigma-strip">
-            <span>
-              🔥 Çok yoğun çalışanlar için: Sigma Paketi ({sigma.periodLine})
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              Tüm planları karşılaştır
+          <p className="lp-plans-foot">
+            <Link href="/fiyatlandirma" className="inline-flex items-center gap-1.5">
+              {copy.compareLink}
               <CtaArrow />
-            </span>
-          </Link>
+            </Link>
+          </p>
         </div>
       </section>
 
@@ -199,9 +217,9 @@ export function LandingPage({ prices }: { prices: LandingPrices }) {
           <h2 id="lp-final-title" className="hm-h2 hm-h2--end">
             İlk dersin birkaç dakika uzağında
           </h2>
-          <p className="lp-muted">Notunu yükle ya da hazır müfredattan başla. Kart istemiyoruz.</p>
+          <p className="lp-muted">Notunu yükle ya da hazır müfredattan başla; hesabını onaylayınca kredin hazır.</p>
           <Link href="/kayit" className="lp-btn lp-btn--primary hm-cta">
-            Ücretsiz başla
+            {WELCOME_CTA}
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         </div>

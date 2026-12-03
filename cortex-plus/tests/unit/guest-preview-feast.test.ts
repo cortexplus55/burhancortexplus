@@ -9,7 +9,8 @@ import {
   tierComparisonRows,
 } from "@/lib/billing/tier-presentation";
 import { HERO_FOOT } from "@/lib/marketing/landing-content";
-import { PLAN_ALLOWANCES, allowanceInWork } from "@/lib/credits/price-table";
+import { PLAN_ALLOWANCES } from "@/lib/credits/price-table";
+import { PLAN_OFFER_LABELS } from "@/lib/billing/free-tier-copy";
 
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
@@ -62,22 +63,20 @@ describe("misafir ön izleme şöleni", () => {
 });
 
 describe("paket adları tutarlı", () => {
-  it("haftalık paket her iki yüzeyde Sınav Haftası (7 Günlük Plus)", () => {
+  it("haftalık paket adı tek kaynaktan; ana sayfa paket etiketlerini config.ts'ten kurar", () => {
     expect(WEEKLY_PLUS_PLAN_NAME).toBe("Sınav Haftası (7 Günlük Plus)");
-    expect(read("src/components/landing/landing-page.tsx")).toContain("WEEKLY_PLUS_PLAN_NAME");
     expect(read("src/components/parity/subscription-cards.tsx")).toContain("WEEKLY_PLUS_PLAN_NAME");
+    // Merkezi Kredi (3 Aralık 2026): ana sayfa kartları "Sınav Haftası (₺349 / 7 gün · 350 Kredi)" biçiminde.
+    expect(read("src/components/landing/landing-page.tsx")).toContain("planOfferLabel(grant");
+    expect(PLAN_OFFER_LABELS[0]).toBe("Sınav Haftası (₺349 / 7 gün · 350 Kredi)");
   });
 
-  it("ana sayfa Sigma şeridi kredi tablosundaki sayıları kullanır", () => {
+  it("ana sayfada Sigma kendi kartında, Paket Kredisi config.ts'ten; adet vaadi yok", () => {
     const landing = read("src/components/landing/landing-page.tsx");
-    expect(landing).toContain("lp-sigma-strip");
+    expect(landing).not.toContain("lp-sigma-strip");
+    expect(landing).toContain('grant("sigma-aylik")');
     expect(landing).toContain('href="/fiyatlandirma"');
-    expect(landing).toContain("Sigma Paketi");
-    const sigma = allowanceInWork(PLAN_ALLOWANCES.sigmaMonthly);
-    // Faz 4: Sigma 14.500 kredi (ders 22, mesaj 1); şerit plan kartıyla aynı karşılığı yazar (`planWorkEquivalent`).
-    expect(sigma).toEqual({ lessons: 659, messages: 14500 });
-    // Faz 5 §4.2: şerit merkezi metinden okur (`PLAN_MARKETING_COPY`); orası `planWorkEquivalent` kullanır.
-    expect(landing).toContain("PLAN_MARKETING_COPY");
-    expect(read("src/lib/marketing/plan-copy.ts")).toContain("planWorkEquivalent(allowance)");
+    expect(PLAN_ALLOWANCES.sigmaMonthly).toBe(2200);
+    expect(read("src/lib/marketing/plan-copy.ts")).not.toContain("planWorkEquivalent");
   });
 });

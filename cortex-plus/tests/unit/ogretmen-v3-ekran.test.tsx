@@ -412,7 +412,7 @@ describe("yazma kapsülü", () => {
       fireEvent.click(screen.getByRole("button", { name: "Konuş" }));
     });
     expect(container.querySelector("section.cx-rv")).not.toBeNull();
-    expect(screen.queryByText(/Canlı sesli öğretmen Plus'ta\./)).toBeNull();
+    expect(screen.queryByText(/Canlı sesli öğretmen için kredin yetmiyor\./)).toBeNull();
   });
 
   it("liveTalkSlot verilince kapsülün yerine çizilir", () => {
@@ -647,8 +647,8 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     // Merkezi Kredi (3 Aralık 2026): kapı tek pencereyi ("Yetersiz Kredi") açar; cümle (aşağıda) pencereye yazılmaz.
     expect(await screen.findByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
     expect(window.localStorage.getItem(AUTO_SPEAK_KEY)).toBeNull();
-    expect(chatGateProps("premium_required", false, "Yanıtları sesli okuma").message.startsWith("Yanıtları sesli okuma Plus'ta.")).toBe(true);
-    expect(chatGateProps("premium_required", false).message.startsWith("Bu iş Plus'ta.")).toBe(true);
+    expect(chatGateProps("premium_required", false, "Yanıtları sesli okuma").message.startsWith("Yanıtları sesli okuma için kredin yetmiyor.")).toBe(true);
+    expect(chatGateProps("premium_required", false).message.startsWith("Bu iş için kredin yetmiyor.")).toBe(true);
   });
 
   it("Plus: üst çubukta açılınca kalıcı; yanıt bitince öğretmenin sesiyle kendiliğinden okunur, yeni mesajda susar", async () => {

@@ -19,19 +19,20 @@ const base = {
 };
 
 describe("hoş geldin e-postası", () => {
-  it("adı baş harfi büyük, ücretsiz katman sayıları sabitlerden, ilk 10 dakika adımları", async () => {
+  it("adı baş harfi büyük, hoş geldin hediyesi ve kredi sayıları sabitlerden, ilk 10 dakika adımları", async () => {
     const { renderWelcomeMail } = await import("@/lib/email/lifecycle-templates");
-    const { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } = await import("@/lib/billing/free-meters");
-    const { FREE_FIRST_LESSON_SENTENCE, FREE_PAGE_TOTAL } = await import("@/lib/billing/free-tier-copy");
+    const { DOCUMENT_CREDIT_SENTENCE, NO_FEATURE_LOCK_SENTENCE, WELCOME_GIFT_SENTENCE } = await import("@/lib/billing/free-tier-copy");
+    const { CREDIT_COSTS, creditLabel } = await import("@/lib/credits/config");
     const mail = renderWelcomeMail({ firstName: "burhan önder", via: "google", ...base });
     expect(mail.subject).toBe("Burhan, hoş geldin! Cortex Plus'ta ilk 10 dakikan");
     expect(mail.text).toContain("Merhaba Burhan,");
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): ücretsiz hesap = tek ders; haftalık ders hakkı satırı yok.
-    expect(mail.text).toContain(FREE_FIRST_LESSON_SENTENCE.slice(0, -1));
-    expect(mail.text).not.toMatch(/Haftada|haftalık/);
-    expect(mail.text).toContain(`Tek sınav hazırlığı; belgelerin ${FREE_PAGE_TOTAL} sayfasına kadar işlenir`);
-    expect(mail.text).toContain("Çalışma Stüdyosu'ndaki test, kart ve doğru/yanlış üretimi de Plus'ta açılır");
-    expect(mail.text).toContain(`Günde ${FREE_CHAT_PER_DAY} öğretmen mesajı ve ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm`);
+    // Merkezi Kredi (3 Aralık 2026): hoş geldin hediyesi, işlerin kredisi (config.ts), kilit yok; sayaç ve
+    // "ilk ders ücretsiz" cümlesi yok.
+    expect(mail.text).toContain(WELCOME_GIFT_SENTENCE.slice(0, -1));
+    expect(mail.text).toContain(`soru çözümü soru başına ${creditLabel(CREDIT_COSTS.question_solve)}`);
+    expect(mail.text).toContain(DOCUMENT_CREDIT_SENTENCE.slice(0, -1));
+    expect(mail.text).toContain(NO_FEATURE_LOCK_SENTENCE);
+    expect(mail.text).not.toMatch(/Haftada|haftalık|(?<!Cortex )Plus'ta açılır|Günde \d+ öğretmen mesajı|Tek sınav hazırlığı/);
     expect(mail.text).toContain("1. Notunu yükle ya da hazır müfredattan seç");
     expect(mail.html).toContain(base.createUrl);
     expect(mail.text).toContain("Cortex Plus ekibi");

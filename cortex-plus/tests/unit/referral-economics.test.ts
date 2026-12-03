@@ -102,7 +102,9 @@ describe("arayüz davet hediyesini anlatıyor", () => {
     );
     expect(card).not.toMatch(/katına|katlan|çarpan geçerli/);
     expect(card).not.toMatch(/signupMultiplier|subscribedMultiplier/);
-    expect(card).toContain("REFERRAL_GIFT_LESSONS");
+    // Merkezi Kredi (3 Aralık 2026): hediye kredisiyle, tek kaynaktan (`REFERRAL_GIFT`).
+    expect(card).toContain("REFERRAL_GIFT");
+    expect(card).not.toContain("REFERRAL_GIFT_LESSONS");
     expect(card).toContain("referralSteps(summary)");
   });
 });

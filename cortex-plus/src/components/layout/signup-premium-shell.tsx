@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import "@/styles/cortex-premium.css";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
+import { WELCOME_GIFT } from "@/lib/billing/free-tier-copy";
 
 export function SignupPremiumShell({
   progress,
@@ -50,15 +51,15 @@ export function SignupPremiumShell({
               İki ton (15 Kasım 2026): ilk satır ikincil gri, ikincisi beyaz; metin aynı.
             */}
             <p className="cortex-premium-auth__hero-title">
-              <span className="cx-auth-tone">Dakikalar içinde</span>{" "}
-              <span>kişisel AI öğretmenin</span>
+              <span className="cx-auth-tone">{WELCOME_GIFT}</span>{" "}
+              <span>Hemen Başla</span>
             </p>
             <p className="cortex-premium-auth__hero-lead">
               Sınıfını ve hedefini söyle; notunu yükleyince ders, podcast, test ve
               sözlü pratik senin notundan hazırlanır.
             </p>
             <div className="cortex-premium-auth__badges">
-              {["Ücretsiz başlangıç", "Kart istemiyoruz", "7/24 erişim"].map((badge) => (
+              {[WELCOME_GIFT, "Her özellik kredinle açık", "7/24 erişim"].map((badge) => (
                 <span key={badge} className="cortex-premium-auth__badge">
                   <Check className="cx-auth-badge-icon" aria-hidden strokeWidth={3} />
                   {badge}

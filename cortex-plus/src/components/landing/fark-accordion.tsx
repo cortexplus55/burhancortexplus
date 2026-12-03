@@ -83,7 +83,7 @@ export function FarkAccordion({ scenes }: { scenes: Partial<Record<FarkItemId, R
                   {item.emoji}
                 </span>
                 <span className="fk-title">{item.title}</span>
-                {item.plus ? <span className="fk-plus">{FARK_LABELS.plus}</span> : null}
+                {item.credits ? <span className="fk-credit">{item.credits}</span> : null}
                 <ChevronDown className="fk-chevron" aria-hidden />
               </button>
             </h3>

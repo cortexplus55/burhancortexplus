@@ -1,11 +1,8 @@
 import "server-only";
-import { FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
-import { PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CREDIT_POOLS_SENTENCE } from "@/lib/billing/free-tier-copy";
 import type { PublicPlanOffer } from "@/lib/billing/public-plan-offers";
-import { storePeriodUnit } from "@/lib/billing/store-products";
 import { CURRICULUM } from "@/lib/curriculum/registry";
 import { supersededBy, treeLabelFor } from "@/lib/curriculum/seo";
-import { formatTryWhole } from "@/lib/format";
 import { sellerField } from "@/lib/legal/seller";
 import { ANSWER_FAQ } from "@/lib/marketing/answer-faq";
 import { EXAM_LANDING_LIST, examLandingSummary } from "@/lib/marketing/exam-landings";
@@ -14,7 +11,7 @@ import type { FaqItem } from "@/lib/marketing/landing-content";
 import { RENEWAL_FAQ } from "@/lib/marketing/landing-content";
 import { PRODUCT_AUDIENCE, PRODUCT_DEFINITION } from "@/lib/marketing/product-definition";
 import { scopeCount, scopePrograms, SUBJECT_HUB_LIST, subjectHubSummary } from "@/lib/marketing/subject-hubs";
-import { CORE_FEATURES } from "@/lib/seo/llms-txt";
+import { CORE_FEATURES, packageLines } from "@/lib/seo/llms-txt";
 import { absoluteUrl, SITE_NAME } from "@/lib/seo/page-metadata";
 import { PUBLIC_PAGES } from "@/lib/seo/public-pages";
 
@@ -26,19 +23,8 @@ import { PUBLIC_PAGES } from "@/lib/seo/public-pages";
   Saf: aynı girdi aynı metni verir.
 */
 
-const lowerFirst = (text: string) => `${text.charAt(0).toLocaleLowerCase("tr")}${text.slice(1)}`;
-
 function faqLines(items: readonly FaqItem[]): string[] {
   return items.flatMap((item) => [`- **${item.q}** ${item.a}`]);
-}
-
-function packageLines(offers: readonly PublicPlanOffer[]): string[] {
-  const lines = [`- Ücretsiz: kart istenmez; ${lowerFirst(FREE_TIER_SENTENCE)}.`];
-  for (const offer of offers) {
-    const period = offer.period === "weekly" ? `${offer.periodDays} gün` : storePeriodUnit(offer.period);
-    lines.push(`- ${offer.label}: ${formatTryWhole(offer.priceKurus)} / ${period}`);
-  }
-  return lines;
 }
 
 const KIND_TITLE: Record<string, string> = {
@@ -134,7 +120,7 @@ export function buildLlmsFullTxt(offers: readonly PublicPlanOffer[]): string {
     "## Temel özellikler",
     "",
     ...CORE_FEATURES.map((feature) => `- ${feature}`),
-    `- ${PLUS_ONLY_SENTENCE}`,
+    `- ${CREDIT_POOLS_SENTENCE}`,
     "",
     "## Paketler",
     "",

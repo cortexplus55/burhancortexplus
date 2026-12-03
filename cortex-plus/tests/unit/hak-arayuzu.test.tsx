@@ -8,6 +8,7 @@ import { MessageQuota } from "@/components/entitlements/message-quota";
 import { UsageRow, usageLine } from "@/components/entitlements/usage-row";
 import { KNOWN_ACTIONS, payHref, resetDay, resetLeft, sheetContent, sheetReasonFor, type PlanPrices } from "@/lib/entitlements/sheet-copy";
 import type { StudentAccountContext } from "@/lib/student/account-context";
+import { NO_FEATURE_LOCK_SENTENCE } from "@/lib/billing/free-tier-copy";
 
 /*
   Faz 3B: <Gate> üç durum, yükseltme penceresinin altı nedeni (metinler ANA-PROMPT tablosundan, sayılar
@@ -128,7 +129,8 @@ describe("<Gate> üç durum", () => {
     expect(screen.getByText("Plus gerekli").className).toContain("sr-only");
     fireEvent.click(button);
     expect(onClick).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole("dialog", { name: "Podcast Plus ile açılır" });
+    // Merkezi Kredi (3 Aralık 2026): pencere kilit değil kredi anlatır (kilit mantığı ayrı iş).
+    const dialog = await screen.findByRole("dialog", { name: "Podcast için kredi gerekli" });
     expect(dialog.textContent).toContain("Notlarından iki sesli, 5 dakikalık bir diyalog.");
     expect(dialog.textContent).toContain("Ada & Kerem · 5 dk");
     expect(screen.getByRole("link", { name: "Plus'a geç · ₺599 / ay" }).getAttribute("href")).toBe("/pay?plan=plus&from=podcast.create");
@@ -160,8 +162,9 @@ describe("yükseltme penceresi: altı neden", () => {
   const base = { prices: PRICES, now: NOW };
   it("free_first_lesson_used: Plus önerilen; sınav 14 gün içindeyse Sınav Haftası ikinci seçenek", () => {
     const near = sheetContent({ ...base, reason: "free_first_lesson_used", action: "lesson.create", examDaysLeft: 2 })!;
-    expect(near.title).toBe("Yeni ders için Plus gerekli");
-    expect(near.body[0]).toBe("Ücretsiz hakkın olan ilk ders kullanıldı. Plus'ta ayda yaklaşık 200 ders hazırlayabilirsin.");
+    // Merkezi Kredi (3 Aralık 2026): adet vaadi yok; işin kredisi ve paketin Paket Kredisi (config.ts).
+    expect(near.title).toBe("Yeni ders için kredi gerekli");
+    expect(near.body[0]).toBe("Yeni ders + Canlı Defter 5 Kredi. Plus her ay 600 Paket Kredisi verir.");
     expect(near.options).toEqual([
       { plan: "plus", title: "Plus", note: null, price: "₺599 / ay", recommended: true },
       { plan: "week", title: "Sınav Haftası", note: "Sınavına 2 gün var", price: "₺349 / 7 gün" },
@@ -173,18 +176,15 @@ describe("yükseltme penceresi: altı neden", () => {
   });
   it("feature_requires_plus: özellik cümlesi + birlikte açılanlar; tahtada olmayan eylemde genel şablon", () => {
     const oral = sheetContent({ ...base, reason: "feature_requires_plus", action: "oral.start" })!;
-    expect(oral.title).toBe("Sözlü Plus ile açılır");
-    expect(oral.body).toEqual([
-      "Hocanın karşısındaymış gibi canlı sözlü; sesli ya da yazarak.",
-      "Plus ile birlikte açılanlar: 1 dk video, sözlü sınav, yazılı deneme, sınav sabahı kağıdı.",
-    ]);
+    expect(oral.title).toBe("Sözlü için kredi gerekli");
+    expect(oral.body).toEqual(["Hocanın karşısındaymış gibi canlı sözlü; sesli ya da yazarak.", NO_FEATURE_LOCK_SENTENCE]);
     expect(oral.primary.label).toBe("Plus'a geç · ₺599 / ay");
-    expect(sheetContent({ ...base, reason: "feature_requires_plus", action: "duel.start" })!.title).toBe("Bu özellik Plus ile açılır");
+    expect(sheetContent({ ...base, reason: "feature_requires_plus", action: "duel.start" })!.title).toBe("Bu özellik için kredi gerekli");
   });
   it("daily_messages_used: 3 / 3, yenilenme süresi, iki düğme", () => {
     const sheet = sheetContent({ ...base, reason: "daily_messages_used", action: "teacher.message", gate: { state: "locked", reason: "daily_messages_used", limit: 3, remaining: 0, resetAt: "2026-11-15T02:20:00+03:00" } })!;
     expect(sheet.title).toBe("Bugünkü 3 mesajın bitti");
-    expect(sheet.body).toEqual(["Hakkın yarın yenilenir. Plus'ta ayda yaklaşık 4.350 sohbet mesajı var."]);
+    expect(sheet.body).toEqual(["Öğretmene her mesaj 1 Kredi. Plus her ay 600 Paket Kredisi verir."]);
     expect(sheet.meter).toBe("3 / 3 kullanıldı");
     expect(sheet.reset).toBe("Yenilenme 14 sa 20 dk");
     expect(sheet.primary.label).toBe("Plus ile devam et");
@@ -197,18 +197,22 @@ describe("yükseltme penceresi: altı neden", () => {
     expect(sheet.reset).toBe("Yenilenme 12 sa 0 dk");
   });
   it("plus_quota_90: yüzde, sıfırlanma günü, kalan ders, Sigma kartı", () => {
-    const sheet = sheetContent({ ...base, reason: "plus_quota_90", action: "lesson.create", gate: { state: "limited", reason: "plus_quota_90", limit: 7200, remaining: 720, resetAt: "2026-12-12T00:00:00.000Z" } })!;
+    const sheet = sheetContent({ ...base, reason: "plus_quota_90", action: "lesson.create", gate: { state: "limited", reason: "plus_quota_90", limit: 600, remaining: 60, resetAt: "2026-12-12T00:00:00.000Z" } })!;
     expect(sheet.title).toBe("Aylık limitine yaklaşıyorsun");
     expect(sheet.figure).toBe("%90");
-    expect(sheet.body).toEqual(["12 Aralık'ta sıfırlanır · yaklaşık 32 ders kaldı"]);
-    expect(sheet.options[0]).toMatchObject({ plan: "sigma", note: "Ayda yaklaşık 660 ders", price: "₺1.999 / ay" });
+    // Merkezi Kredi (3 Aralık 2026): kalan kredi yazılır, "yaklaşık N ders" yok.
+    expect(sheet.body).toEqual(["Paket Kredin 12 Aralık'ta sıfırlanır · 60 Kredi kaldı"]);
+    expect(sheet.options[0]).toMatchObject({ plan: "sigma", note: "Ayda 2.200 Paket Kredisi", price: "₺1.999 / ay" });
     expect(sheet.primary).toMatchObject({ label: "Sigma'ya geç", href: "/pay?plan=sigma&from=lesson.create" });
     expect(sheet.secondary).toEqual({ label: "Sıfırlanmayı beklerim" });
   });
   it("plus_quota_100", () => {
     const sheet = sheetContent({ ...base, reason: "plus_quota_100", action: "teacher.message", gate: { state: "locked", reason: "plus_quota_100", resetAt: "2026-12-12T00:00:00.000Z" } })!;
-    expect(sheet.title).toBe("Bu ayki hakkın doldu");
-    expect(sheet.body).toEqual(["Yeni ders ve mesajlar 12 Aralık'ta açılır", "Daha önce hazırladığın dersler, kartlar ve testler açık kalır."]);
+    expect(sheet.title).toBe("Bu ayki Paket Kredin bitti");
+    expect(sheet.body).toEqual([
+      "Dönemin 12 Aralık'ta biter; süresiz Ek Kredi ile hemen devam edebilirsin.",
+      "Daha önce hazırladığın dersler, kartlar ve testler açık kalır.",
+    ]);
     expect(sheet.primary.label).toBe("Sigma'ya geç · ₺1.999 / ay");
   });
   it("çizili olmayanlar en yakın pencereye; bekleme, harcama sigortası ve derse dahil sınır pencere açmaz", () => {

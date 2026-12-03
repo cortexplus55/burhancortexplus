@@ -5,7 +5,8 @@ import { AnswerFaqSection } from "@/components/marketing/answer-faq-section";
 import { SubscriptionCards } from "@/components/parity/subscription-cards";
 import { createClient } from "@/lib/supabase/server";
 import { isPaytrConfigured } from "@/lib/payments/paytr";
-import { FREE_FIRST_LESSON_SENTENCE, PLUS_ONLY_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
+import { CreditCostTable } from "@/components/marketing/credit-cost-table";
 import { storeOffersFromPlans } from "@/lib/billing/store-products";
 import { PRICING_FAQ } from "@/lib/marketing/answer-faq";
 import { PRODUCT_SUMMARY } from "@/lib/marketing/product-definition";
@@ -21,8 +22,8 @@ import {
 import { JsonLd } from "@/components/seo/json-ld";
 import "@/styles/landing.css";
 
-/** 11 Kasım 2026: ücretsizde ilk dersin döngüsü açık, Plus'a özel olanlar adıyla (tek kaynak `free-tier-copy.ts`). */
-const PRICING_DESCRIPTION = `${FREE_FIRST_LESSON_SENTENCE} ${PLUS_ONLY_SENTENCE} Plus ayrıca bütün konuları ve geniş aylık hakkı açar; Sigma en yüksek hakkı verir.`;
+/** Merkezi Kredi (3 Aralık 2026): hediye, paketler kredisiyle ve kilit yok (tek kaynak `free-tier-copy.ts`, `config.ts`). */
+const PRICING_DESCRIPTION = `${WELCOME_GIFT_SENTENCE} Paketlerin kredisi, süresiz Ek Kredi ve hangi özelliğin kaç kredi tuttuğu; paket bazlı özellik kilidi yok.`;
 
 // Kanonik adres ve sayfaya özel paylaşım bilgisi (20 Kasım 2026, Faz 3).
 export const metadata = pageMetadata({
@@ -139,6 +140,12 @@ export default async function FiyatlandirmaPage() {
             checkoutEnabled={checkoutEnabled}
           />
         )}
+      </div>
+      {/* Şeffaf tarife (Merkezi Kredi, 3 Aralık 2026): her özelliğin kredisi tek kaynaktan; altında Ek Kredi paketleri. */}
+      <div className="lp lp--embed">
+        <div className="lp-wrap">
+          <CreditCostTable id="fiyat-kredi-tablosu" headingLevel="h2" showTopup />
+        </div>
       </div>
       <PricingAdvantageStrip />
       {/* "Cevap önce" sık sorulanlar (27 Kasım 2026, GEO): ana sayfanın SSS görünümü, kabuğun zemininde. */}

@@ -1,6 +1,14 @@
-import { FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
-import { PLUS_ONLY_FEATURES } from "@/lib/billing/free-tier-copy";
+import {
+  NO_FEATURE_LOCK_SENTENCE,
+  REOPEN_AND_REFUND_SENTENCE,
+  TOPUP_OFFER_LINE,
+  WELCOME_GIFT_SENTENCE,
+  WELCOME_PLAN_LABEL,
+  listWithAnd,
+  planOfferLabel,
+} from "@/lib/billing/free-tier-copy";
 import type { PublicPlanOffer } from "@/lib/billing/public-plan-offers";
+import { PLAN_CREDIT_GRANTS } from "@/lib/credits/config";
 import { storePeriodUnit } from "@/lib/billing/store-products";
 import { formatTryWhole } from "@/lib/format";
 import { sellerField } from "@/lib/legal/seller";
@@ -11,36 +19,39 @@ import { PUBLIC_PAGES } from "@/lib/seo/public-pages";
 
 /*
   `/llms.txt` (27 Kasım 2026, GEO): yapay zekâ aramalarının siteyi tek dosyadan tanıması için sade Markdown. Tanım ve hedef
-  kitle `product-definition.ts`'ten, özellikler bugün çalışan işlerden (Plus'a özel olanlar `PLUS_ONLY_FEATURES`),
-  paket adları `STORE_PRODUCTS`'tan, fiyatlar `plans` tablosundan (canlı; okunamazsa fiyat yazılmaz, fiyat sayfasına
-  gönderilir), sayfa listesi `PUBLIC_PAGES`'ten. Saf: aynı girdi aynı metni verir (bekçi `geo-ai-search.test.ts`).
+  kitle `product-definition.ts`'ten, özellikler bugün çalışan işlerden, paket adları ve kredileri `config.ts`'ten
+  (`PLAN_CREDIT_GRANTS`), fiyatlar `plans` tablosundan (canlı; okunamazsa fiyat yazılmaz, fiyat sayfasına gönderilir),
+  sayfa listesi `PUBLIC_PAGES`'ten. Saf: aynı girdi aynı metni verir (bekçi `geo-ai-search.test.ts`).
 
+  Merkezi Kredi (3 Aralık 2026): paket bazlı özellik kilidi yok; paketler fiyat ve kredisiyle yazılır (`planOfferLabel`).
   Web'deki abonelik kendiliğinden yenilenmez (`AUTO_RENEW_SUPPORTED = false`, PayTR); cümle o kural değişince değişir.
 */
 
-const lowerFirst = (text: string) => `${text.charAt(0).toLocaleLowerCase("tr")}${text.slice(1)}`;
-
-/** "A, B ve C". */
-function listWithAnd(items: readonly string[]): string {
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ve ${items[items.length - 1]}`;
-}
-
-/** Bugün herkese açık altı temel iş; ilk beşi ücretsiz hesabın ilk dersinde de denenir. */
+/** Bugün herkese açık altı temel iş; hepsi kredisi yeten herkese açık. */
 export const CORE_FEATURES: readonly string[] = [
   "Notundan ders: PDF, slayt, Word ya da defter fotoğrafından konu konu kısa ekranlı ders; önce dene soruları, formül ve sınav ipucu kutuları.",
   "Sınav tarihine göre çalışma yolu: konular sırayla ders, konu testi ve kartlarla ilerler; testte zorlandığın konuya odaklı pratik eklenir.",
   "Konu testi ve doğru/yanlış: her şıkkın neden doğru ya da yanlış olduğu açıklanır; sorular yazıldıktan sonra ikinci bir yapay zekâ kontrolünden ve kod denetiminden geçer.",
   "Kartlar, aralıklı tekrar ve yanlışlar defteri: yanlış yaptığın sorular 1, 3, 7 ve 14 gün sonra yeniden sorulur.",
-  "AI öğretmen, canlı sesli öğretmen ve fotoğraftan soru çözümü: takıldığın yeri yazarak sorarsın, cevap notuna dayanır; Sınav Haftası, Plus ve Sigma'da öğretmenle canlı sesli ders yaparsın (öğretmen sesli cevap verir, formülü tahtaya yazar); sorunun fotoğrafından adım adım çözüm gelir.",
-  `Plus'ta ${listWithAnd(PLUS_ONLY_FEATURES.map((name) => name.toLocaleLowerCase("tr")))}: konuyu dinleyerek, izleyerek ve sınav provasıyla çalışırsın.`,
+  "Yazılı öğretmen, canlı sesli öğretmen ve fotoğraftan soru çözümü: takıldığın yeri yazarak sorarsın, cevap notuna dayanır; canlı sesli derste öğretmen sesli cevap verir ve formülü tahtaya yazar; sorunun fotoğrafından adım adım çözüm gelir.",
+  `${listWithAnd(["Podcast", "çizimli video", "sözlü sınav", "yazılı deneme", "sınav sabahı kâğıdı"])}: konuyu dinleyerek, izleyerek ve sınav provasıyla çalışırsın. ${NO_FEATURE_LOCK_SENTENCE}`,
 ];
 
-function packageLines(offers: readonly PublicPlanOffer[]): string[] {
-  const lines = [`- Ücretsiz: kart istenmez; ${lowerFirst(FREE_TIER_SENTENCE)}.`];
+/** Paket satırları: hoş geldin hediyesi, abonelikler (canlı fiyat ve kredi), Ek Kredi, 0 Kredi ve iade. */
+export function packageLines(offers: readonly PublicPlanOffer[]): string[] {
+  const lines = [`- ${WELCOME_PLAN_LABEL}: ${WELCOME_GIFT_SENTENCE}`];
   for (const offer of offers) {
+    const grant = PLAN_CREDIT_GRANTS.find((plan) => plan.slug === offer.slug);
+    if (grant) {
+      lines.push(`- ${planOfferLabel(grant, Math.round(offer.priceKurus / 100))}`);
+      continue;
+    }
     const days = offer.period === "weekly" ? `${offer.periodDays} gün` : storePeriodUnit(offer.period);
     lines.push(`- ${offer.label}: ${formatTryWhole(offer.priceKurus)} / ${days}`);
   }
+  // Ek Kredi satırı fiyat taşır: abonelik fiyatları okunamadıysa o da yazılmaz.
+  if (offers.length) lines.push(`- ${TOPUP_OFFER_LINE}`);
+  lines.push(`- ${REOPEN_AND_REFUND_SENTENCE}`);
   return lines;
 }
 

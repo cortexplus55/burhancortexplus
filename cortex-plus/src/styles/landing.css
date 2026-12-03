@@ -1361,6 +1361,21 @@
   color: var(--lp-brand);
 }
 
+/* İşin kredisi rozeti (Merkezi Kredi, 3 Aralık 2026): kilit değil tarife; altın değil, sade çerçeve. */
+.lp-credit-chip {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--lp-border-strong);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--lp-text);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 /* Küçük ders ekranı */
 .lp-mini-lesson {
   position: relative;
@@ -1830,6 +1845,62 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
   margin-top: 2rem;
+}
+
+/*
+  "Hangi özellik kaç kredi?" tablosu (Merkezi Kredi, 3 Aralık 2026): ana sayfa ve fiyat sayfası. Kenarlıklı satırlar,
+  kredi sütunu sağda; uzun belge kademesi satırı sarar, sayfa yana kaymaz.
+*/
+.lp-credit-table {
+  margin-top: 1.5rem;
+  min-width: 0;
+}
+
+.lp-credit-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+  font-weight: 650;
+  color: var(--lp-text);
+}
+
+.lp-credit-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9375rem;
+}
+
+.lp-credit-grid th,
+.lp-credit-grid td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--lp-border-strong);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.lp-credit-grid thead th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--lp-muted);
+}
+
+.lp-credit-grid tbody th {
+  font-weight: 500;
+  color: var(--lp-text);
+}
+
+.lp-credit-grid td {
+  width: 42%;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--lp-text);
+}
+
+.lp-credit-note {
+  margin: 0.75rem 0 0;
+  font-size: 0.875rem;
+  color: var(--lp-muted);
 }
 
 .lp-duo-card {

@@ -220,20 +220,20 @@ export function renderReminderMail(input: {
 export function renderReferralInviteMail(input: {
   firstName?: string | null;
   inviteUrl: string;
-  lessons: number;
+  credits: number;
   maxInvites: number;
   unsubscribeUrl: string | null;
 }): RenderedMail {
-  const subject = `Arkadaşını davet et, ikinize de ${input.lessons} ders hediye`;
+  const subject = `Arkadaşını davet et, ikinize de ${input.credits} Kredi Hediye`;
   const name = personName(input.firstName, 1);
   const html = emailShell({
-    preheader: `Davet ettiğin her arkadaşın ilk çalışmasını yapınca ikinize de ${input.lessons} ders eklenir.`,
+    preheader: `Davet ettiğin her arkadaşın ilk çalışmasını yapınca ikinize de ${input.credits} Kredi Hediye eklenir.`,
     title: subject,
     bodyHtml:
       `<p style="margin:0 0 12px;font:15px/1.6 ${FONT};color:${MUTED};">${name ? `Merhaba ${escapeHtml(name)},` : "Merhaba,"}</p>` +
       `<h1 style="margin:0 0 14px;font:700 21px/1.3 ${FONT};color:${INK};">Arkadaşınla birlikte çalış, ikiniz de kazanın</h1>` +
       paragraphsHtml(
-        `Bağlantını bir arkadaşınla paylaş. Arkadaşın kayıt olup hesabını doğrular ve ilk çalışmasını yapınca ikinize de ${input.lessons} ders hediye eklenir.\n\n` +
+        `Bağlantını bir arkadaşınla paylaş. Arkadaşın kayıt olup hesabını doğrular ve ilk çalışmasını yapınca ikinize de ${input.credits} Kredi Hediye eklenir.\n\n` +
           `En çok ${input.maxInvites} arkadaşın için hediye alırsın. Hediyeler yalnız gerçekten kayıt olup çalışmaya başlayan arkadaşların için yazılır.`,
       ) +
       ctaButton("Davet bağlantımı al", input.inviteUrl) +
@@ -243,7 +243,7 @@ export function renderReferralInviteMail(input: {
   const text = [
     name ? `Merhaba ${name},` : "Merhaba,",
     "",
-    `Bağlantını bir arkadaşınla paylaş. Arkadaşın kayıt olup hesabını doğrular ve ilk çalışmasını yapınca ikinize de ${input.lessons} ders hediye eklenir.`,
+    `Bağlantını bir arkadaşınla paylaş. Arkadaşın kayıt olup hesabını doğrular ve ilk çalışmasını yapınca ikinize de ${input.credits} Kredi Hediye eklenir.`,
     `En çok ${input.maxInvites} arkadaşın için hediye alırsın.`,
     "",
     `Davet bağlantın: ${input.inviteUrl}`,
@@ -254,23 +254,23 @@ export function renderReferralInviteMail(input: {
 }
 
 /** Davet edene: arkadaşı ilk çalışmasını yaptı, hediye yazıldı. Hesapla ilgili bilgilendirme (izin istemez). */
-export function renderReferralGiftMail(input: { firstName?: string | null; lessons: number; ctaUrl: string }): RenderedMail {
-  const subject = `Davet hediyen yazıldı: ${input.lessons} ders`;
+export function renderReferralGiftMail(input: { firstName?: string | null; credits: number; ctaUrl: string }): RenderedMail {
+  const subject = `Davet hediyen yazıldı: ${input.credits} Kredi`;
   const name = personName(input.firstName, 1);
   const html = emailShell({
-    preheader: `Arkadaşın ilk çalışmasını yaptı; hesabına ${input.lessons} ders eklendi.`,
+    preheader: `Arkadaşın ilk çalışmasını yaptı; hesabına ${input.credits} Kredi Hediye eklendi.`,
     title: subject,
     bodyHtml:
       `<p style="margin:0 0 12px;font:15px/1.6 ${FONT};color:${MUTED};">${name ? `Merhaba ${escapeHtml(name)},` : "Merhaba,"}</p>` +
       `<h1 style="margin:0 0 14px;font:700 21px/1.3 ${FONT};color:${INK};">Arkadaşın ilk çalışmasını yaptı</h1>` +
-      paragraphsHtml(`Davet ettiğin arkadaşın hesabını doğrulayıp ilk çalışmasını yaptı. Hesabına ${input.lessons} ders hediye eklendi.`) +
+      paragraphsHtml(`Davet ettiğin arkadaşın hesabını doğrulayıp ilk çalışmasını yaptı. Hesabına ${input.credits} Kredi Hediye eklendi.`) +
       ctaButton("Çalışmaya git", input.ctaUrl),
     footer: footerHtml("service", null),
   });
   const text = [
     name ? `Merhaba ${name},` : "Merhaba,",
     "",
-    `Davet ettiğin arkadaşın hesabını doğrulayıp ilk çalışmasını yaptı. Hesabına ${input.lessons} ders hediye eklendi.`,
+    `Davet ettiğin arkadaşın hesabını doğrulayıp ilk çalışmasını yaptı. Hesabına ${input.credits} Kredi Hediye eklendi.`,
     "",
     `Çalışmaya git: ${input.ctaUrl}`,
     "",

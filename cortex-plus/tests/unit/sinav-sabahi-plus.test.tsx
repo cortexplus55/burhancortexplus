@@ -43,15 +43,16 @@ vi.mock("@/components/parity/sor-shell", () => ({
 import CramSheetPage from "@/app/deneme-sinavlari/[prepId]/sinav-sabahi/page";
 import { PrepShareTools } from "@/components/parity/prep-share-tools";
 import { plusOnlyLocked } from "@/lib/billing/node-free-meter";
-import { FREE_LIMITS, FREE_TIER_SENTENCE, PLUS_ONLY_NODE_KINDS, isPlusOnlyAction } from "@/lib/billing/free-meters";
+import { FREE_TIER_SENTENCE } from "@/lib/billing/free-meters";
 import {
-  FIRST_LESSON_STEPS,
+  DOCUMENT_CREDIT_SENTENCE,
   FREE_FIRST_LESSON_SENTENCE,
-  FREE_PAGE_TOTAL,
-  FREE_PREP_LIMIT,
-  PLUS_ONLY_FEATURES,
+  NO_FEATURE_LOCK_SENTENCE,
   PLUS_ONLY_SENTENCE,
+  WELCOME_GIFT,
+  WELCOME_GIFT_SENTENCE,
 } from "@/lib/billing/free-tier-copy";
+import { WELCOME_CREDITS, creditLabel, planCredits } from "@/lib/credits/config";
 import { tierComparisonRows } from "@/lib/billing/tier-presentation";
 import { beyondFreeMessage } from "@/lib/billing/free-reach";
 import { CRAM_SHEET_NAME, CRAM_SHEET_TITLE, examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
@@ -187,96 +188,75 @@ describe("hazırlık sayfasındaki düğme", () => {
 });
 
 describe("metinler gerçek davranışı söyler", () => {
-  it("tek cümle: ilk dersin adımları süre sınırı olmadan ücretsiz; 'sınırsız' denmez", () => {
-    expect([...FIRST_LESSON_STEPS]).toEqual(["Konu Anlatımı", "Kartlar", "Doğru/Yanlış", "Konu Testi"]);
-    expect(FREE_FIRST_LESSON_SENTENCE).toBe(
-      "İlk hazırlığında ilk dersin (Konu Anlatımı + Kartlar + Doğru/Yanlış + Konu Testi) süre sınırı olmadan ücretsiz.",
+  /*
+    Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): ücretsiz katman sayaç ve "ilk ders ücretsiz" cümlesiyle değil, bir
+    kez verilen hoş geldin hediyesiyle anlatılır; paket bazlı özellik kilidi yok. Bu bölüm kopyanın tek kaynaktan
+    (`free-tier-copy.ts`, `config.ts`) geldiğini tutar. Sayfa kapısı (yukarısı) kilit mantığının işidir.
+  */
+  it("hoş geldin hediyesi bir kez ve onaylı hesaba; 'sınırsız' denmez", () => {
+    expect(WELCOME_GIFT).toBe(`${creditLabel(WELCOME_CREDITS)} Hediye`);
+    expect(WELCOME_GIFT_SENTENCE).toBe(
+      `Google ile girdiğinde ya da e-postanı onayladığında hesabına bir kez ${creditLabel(WELCOME_CREDITS)} Hediye tanımlanır.`,
     );
-    expect(PLUS_ONLY_SENTENCE).toBe("Podcast, Video, Sözlü, Yazılı Deneme ve Sınav Sabahı Kâğıdı Plus'a özeldir.");
-    for (const line of [FREE_FIRST_LESSON_SENTENCE, PLUS_ONLY_SENTENCE, FREE_TIER_SENTENCE]) {
+    // Eski adlar yeni cümleye bağlı (geçiş dönemi takma adları).
+    expect(FREE_FIRST_LESSON_SENTENCE).toBe(WELCOME_GIFT_SENTENCE);
+    expect(PLUS_ONLY_SENTENCE).toBe(NO_FEATURE_LOCK_SENTENCE);
+    expect(FREE_TIER_SENTENCE).toBe(`${WELCOME_GIFT} ile her özellik`);
+    for (const line of [WELCOME_GIFT_SENTENCE, NO_FEATURE_LOCK_SENTENCE, FREE_TIER_SENTENCE]) {
       expect(lower(line)).not.toContain("sınırsız");
-      expect(lower(line)).not.toContain("kredi");
+      expect(line).not.toMatch(/(?<!Cortex )Plus'ta|Plus'a özel|ilk ders/);
     }
   });
 
-  it("Plus'a özel listedeki her madde gerçekten kilitli", () => {
-    const locks: Record<(typeof PLUS_ONLY_FEATURES)[number], () => boolean> = {
-      Podcast: () => isPlusOnlyAction("PODCAST_GENERATE") && PLUS_ONLY_NODE_KINDS.has("podcast"),
-      Video: () => isPlusOnlyAction("VIDEO_GENERATE") && isPlusOnlyAction("SKETCH_VIDEO_GENERATE"),
-      Sözlü: () => isPlusOnlyAction("ORAL_EXAM_GENERATE") && PLUS_ONLY_NODE_KINDS.has("oral"),
-      "Yazılı Deneme": () => isPlusOnlyAction("PRACTICE_EXAM_GENERATE") && PLUS_ONLY_NODE_KINDS.has("written_exam"),
-      // Kredi işi değil: kapısı sayfada (yukarıdaki testler).
-      "Sınav Sabahı Kâğıdı": () => read("src/app/deneme-sinavlari/[prepId]/sinav-sabahi/page.tsx").includes("plusOnlyLocked("),
-    };
-    expect(Object.keys(locks).sort()).toEqual([...PLUS_ONLY_FEATURES].sort());
-    for (const feature of PLUS_ONLY_FEATURES) expect(locks[feature](), feature).toBe(true);
-    // İlk dersin adımları Plus'a özel değil.
-    for (const code of ["STUDY_PLAN_GENERATE", "FLASHCARD_GENERATE", "QUIZ_GENERATE"] as const) expect(isPlusOnlyAction(code), code).toBe(false);
-  });
-
-  it("ücretsiz hesabın cümlesi öbür gerçekleri sabitlerden söyler", () => {
-    expect(FREE_TIER_SENTENCE).toContain("süre sınırı olmadan açık");
-    // 11 Kasım 2026 akşamı (ürün sahibinin kararı): haftalık ders hakkı yok (ücretsiz hesap = tek ders).
-    expect(FREE_LIMITS.lesson).toBe(0);
-    expect(FREE_TIER_SENTENCE).not.toMatch(/hafta|Stüdyo|Farklı anlat/);
-    expect(FREE_TIER_SENTENCE).toContain(`günde ${FREE_LIMITS.chat} sohbet mesajı`);
-    expect(FREE_TIER_SENTENCE).toContain(`ayda ${FREE_LIMITS.photo} fotoğraftan soru çözümü`);
+  it("kilit cümlesi yok: kapı işin kredisini ve yolunu söyler", () => {
     expect(beyondFreeMessage(CRAM_SHEET_NAME)).toBe(
-      `${CRAM_SHEET_NAME} Plus'ta. Ücretsiz hesapta ${lower(FREE_TIER_SENTENCE.charAt(0))}${FREE_TIER_SENTENCE.slice(1)} açık.`,
+      `${CRAM_SHEET_NAME} için kredin yetmiyor. ${FREE_TIER_SENTENCE} açık; paket ya da süresiz Ek Kredi alarak devam edebilirsin.`,
     );
+    expect(beyondFreeMessage(CRAM_SHEET_NAME)).not.toMatch(/Plus'ta/);
+    expect(NO_FEATURE_LOCK_SENTENCE).toContain("Sınav Sabahı Kağıdı");
+    expect(NO_FEATURE_LOCK_SENTENCE).toContain("Canlı Sesli Öğretmen");
   });
 
-  it("fiyat tablosu: ilk ders satırı, sınav sabahı kâğıdı Plus'ta, sayılar sabitlerden", () => {
+  it("fiyat tablosu: kilit satırı yok; kredi, hediye, 0 Kredi tekrar açma ve iade satırları", () => {
     const rows = tierComparisonRows();
-    const firstLesson = rows.find((row) => row.label.startsWith("İlk hazırlıkta ilk ders"))!;
-    expect(firstLesson.label).toContain(FIRST_LESSON_STEPS.join(" + "));
-    expect(firstLesson.free).toBe("Süre sınırı olmadan ücretsiz");
-    expect(firstLesson.plus).toBe("Bütün konular açık");
-    expect(rows.find((row) => row.label === "Sınav sabahı kâğıdı")).toMatchObject({ free: "Plus'ta", plus: "Açık", sigma: "Açık" });
-    expect(rows.find((row) => row.label === "Podcast, sözlü ve yazılı deneme")?.free).toBe("Plus'ta");
-    expect(rows.find((row) => row.label === "AI kullanımı")?.free).toBe(
-      `İlk ders, günde ${FREE_LIMITS.chat} mesaj, ayda ${FREE_LIMITS.photo} fotoğraftan çözüm`,
-    );
-    // Ücretsiz hesap = tek ders: dersin devamı ve Stüdyo üretimleri tabloda "Plus'ta".
-    expect(rows.find((row) => row.label.startsWith("Öbür konular ve yeni anlatım"))).toMatchObject({ free: "Plus'ta", plus: "Açık" });
-    expect(rows.find((row) => row.label === "Stüdyoda test, kart ve doğru/yanlış üretimi")).toMatchObject({ free: "Plus'ta", plus: "Açık" });
-    expect(rows.some((row) => row.label === "Ders, test, kartlar, AI öğretmen")).toBe(false);
-    expect(rows.find((row) => row.label === "Sınav hazırlığı")?.free).toBe(`${FREE_PREP_LIMIT} (yenisi Plus'ta)`);
-    expect(rows.find((row) => row.label === "Belge işleme")?.free).toBe(`Toplam ${FREE_PAGE_TOTAL} sayfa (fazlası Plus'ta)`);
-    for (const row of rows) expect(row.free, row.label).not.toMatch(/Haftada|haftalık/);
-    // Elle yazılmış sayı kalmadı.
+    expect(rows.find((row) => row.label === "Kredi")).toMatchObject({
+      free: `${WELCOME_GIFT} (bir kez)`,
+      plus: `Ayda ${creditLabel(planCredits("plus-aylik")!)}`,
+    });
+    expect(rows.find((row) => row.label === "Açılmış içeriği tekrar açma")?.free).toBe(creditLabel(0));
+    expect(rows.find((row) => row.label === "Üretim yarıda kalırsa")?.free).toBe("Kredi otomatik iade");
+    for (const row of rows) {
+      expect(`${row.free} ${row.plus} ${row.sigma}`, row.label).not.toMatch(/Plus'ta|Kapalı|Haftada|haftalık/);
+    }
+    // Elle yazılmış eski sayaç cümlesi kalmadı.
     expect(read("src/lib/billing/tier-presentation.ts")).not.toContain('"Haftada 3 ders, günde 3 mesaj, günde 1 fotoğraf"');
   });
 
-  it("fiyat ve abonelik sayfasının açıklaması iki cümleyi tek kaynaktan alır", () => {
-    for (const path of ["src/app/fiyatlandirma/page.tsx", "src/components/marketing/premium-plan-hero.tsx"]) {
+  it("fiyat ve abonelik sayfasının açıklaması hoş geldin hediyesini tek kaynaktan alır", () => {
+    expect(read("src/app/fiyatlandirma/page.tsx")).toContain("${WELCOME_GIFT_SENTENCE}");
+    expect(read("src/components/marketing/premium-plan-hero.tsx")).toContain("WELCOME_GIFT_SENTENCE");
+    for (const path of ["src/app/fiyatlandirma/page.tsx", "src/components/marketing/premium-plan-hero.tsx", "src/app/ozellikler/page.tsx"]) {
       const source = read(path);
-      expect(source, path).toContain("${FREE_FIRST_LESSON_SENTENCE} ${PLUS_ONLY_SENTENCE}");
-      expect(source, path).not.toContain("Ücretsiz plandaki her şey ve: Plus aylık geniş hak");
+      expect(source, path).not.toContain("Kart istemiyoruz");
+      expect(source, path).not.toContain("FREE_FIRST_LESSON_SENTENCE");
       expect(source, path).not.toContain("ücretsiz planda da açık");
     }
-    expect(read("src/app/ozellikler/page.tsx")).toContain("Kart istemiyoruz. {FREE_FIRST_LESSON_SENTENCE}");
+    expect(read("src/app/ozellikler/page.tsx")).toContain("WELCOME_GIFT_SENTENCE");
     // Merkezi Kredi (3 Aralık 2026): /krediler "Kredi & Kullanım" oldu; paket kilidi cümlesi yok.
     expect(read("src/app/krediler/page.tsx")).not.toContain("PLUS_ONLY_SENTENCE");
-    expect(read("src/app/yardim/page.tsx")).toContain("${PLUS_ONLY_SENTENCE}");
   });
 
-  it("SSS 'Ücretsiz neler yapabilirim?' ve ana sayfanın Plus kartı Plus'a özel her maddeyi adıyla söyler", () => {
+  it("SSS 'Ücretsiz neler yapabilirim?' hediyeyi ve kilit olmadığını söyler; paket kartları kilit anlatmaz", () => {
     const free = FAQ.find((item) => item.q === "Ücretsiz neler yapabilirim?")!.a;
-    // Faz 9 (20 Kasım 2026): "Plus'ta ne değişiyor?" SSS'den çıktı (beş soru); Plus'ta neyin açıldığını ana sayfada
-    // Plus kartı ve Sınav Haftası kartı söyler.
+    expect(free).toContain(WELCOME_GIFT_SENTENCE);
+    expect(free).toContain(NO_FEATURE_LOCK_SENTENCE);
+    expect(free).not.toMatch(/toplam \d+ sayfa|Plus'ta|ilk dersin/);
     const plus = `${PLUS_PLAN_POINTS.join(" ")} ${WEEK_PLAN_POINTS.join(" ")}`;
-    expect(free).toContain(`${lower(FREE_TIER_SENTENCE.charAt(0))}${FREE_TIER_SENTENCE.slice(1)}`);
-    expect(free).toContain(`toplam ${FREE_PAGE_TOTAL} sayfa belge`);
-    expect(free).toContain("Bir sınav hazırlığı");
-    for (const feature of PLUS_ONLY_FEATURES) {
-      expect(lower(free), feature).toContain(lower(feature));
-      expect(lower(plus), feature).toContain(lower(feature));
-    }
-    for (const answer of [free, plus]) expect(lower(answer)).not.toContain("sınırsız ders");
+    expect(plus).toContain("Bütün özellikler açık");
+    expect(lower(plus)).not.toContain("sınırsız ders");
   });
 
-  it("hoş geldin e-postası ücretsiz hesabı aynı cümlelerle anlatır", () => {
+  it("hoş geldin e-postası ücretsiz başlangıcı aynı cümlelerle anlatır", () => {
     const mail = renderWelcomeMail({
       firstName: null,
       via: "google",
@@ -287,11 +267,10 @@ describe("metinler gerçek davranışı söyler", () => {
       createUrl: "https://cortexplus.app/deneme-sinavlari/olustur",
       solveUrl: "https://cortexplus.app/soru-coz",
     });
-    expect(mail.text).toContain(FREE_FIRST_LESSON_SENTENCE.replace(/\.$/, ""));
-    expect(mail.text).toContain(PLUS_ONLY_SENTENCE);
-    expect(mail.text).not.toMatch(/Haftada|haftalık ders/);
-    expect(mail.text).toContain(`Günde ${FREE_LIMITS.chat} öğretmen mesajı ve ayda ${FREE_LIMITS.photo} fotoğraftan çözüm`);
-    expect(mail.text).not.toContain("1. konusu tamamen açık");
+    expect(mail.text).toContain(WELCOME_GIFT_SENTENCE.replace(/\.$/, ""));
+    expect(mail.text).toContain(NO_FEATURE_LOCK_SENTENCE);
+    expect(mail.text).toContain(DOCUMENT_CREDIT_SENTENCE.replace(/\.$/, ""));
+    expect(mail.text).not.toMatch(/Haftada|haftalık ders|günde \d+ öğretmen mesajı|ayda \d+ fotoğraf|1\. konusu tamamen açık/);
   });
 
   it("sınav günü satırı kilitli hesaba kâğıdı önermez", () => {
