@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
 
 /**
@@ -130,7 +131,7 @@ export function QuizRunner({
             <li key={question.id}>
               <fieldset>
                 <legend className="text-sm font-medium text-[var(--cs-text)]">
-                  {index + 1}. {question.text}
+                  {index + 1}. <RichBody text={question.text} inline />
                 </legend>
                 <div className="mt-2 space-y-2">
                   {question.options.map((option) => {
@@ -176,7 +177,9 @@ export function QuizRunner({
                             <X className="h-3 w-3 text-red-400" />
                           ) : null}
                         </span>
-                        <span className="flex-1">{option}</span>
+                        <span className="flex-1">
+                          <RichBody text={option} inline />
+                        </span>
                         {submitted && isCorrect && !selected ? (
                           <span className="text-[10px] font-medium uppercase tracking-wide text-amber-300/90">
                             Doğru
@@ -189,7 +192,7 @@ export function QuizRunner({
                 {graded && graded.status !== "correct" && graded.explanation ? (
                   <p className="mt-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-[var(--cs-muted)]">
                     <span className="font-semibold text-[var(--cs-text)]">Neden? </span>
-                    {graded.explanation}
+                    <RichBody text={graded.explanation} inline />
                   </p>
                 ) : null}
               </fieldset>

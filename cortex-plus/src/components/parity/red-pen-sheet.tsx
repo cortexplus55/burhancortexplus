@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
   RED_PEN_DEDUCTION_LEAD,
   RED_PEN_TITLE,
@@ -50,7 +51,9 @@ export function RedPenSheet({
               <p className="cp-redpen-text">
                 {row.points ? <strong className="cp-redpen-plus">+{row.points} Puan</strong> : null}
                 {row.points ? <span className="cp-redpen-sep" aria-hidden> · </span> : null}
-                <span>{row.text}</span>
+                <span>
+                  <RichBody text={row.text} inline />
+                </span>
               </p>
             </li>
           );
@@ -59,9 +62,11 @@ export function RedPenSheet({
           <li key={`d-${index}`} className="cp-redpen-row is-lost">
             <span className="cp-redpen-circle">−{formatRedPenPoints(alert.lostPoints)} Puan</span>
             <div className="cp-redpen-text">
-              <p className="cp-redpen-step">{alert.step}</p>
+              <p className="cp-redpen-step">
+                <RichBody text={alert.step} inline />
+              </p>
               <p className="cp-redpen-note">
-                <strong>{RED_PEN_DEDUCTION_LEAD}</strong> {alert.teacherNote}
+                <strong>{RED_PEN_DEDUCTION_LEAD}</strong> <RichBody text={alert.teacherNote} inline />
               </p>
             </div>
           </li>

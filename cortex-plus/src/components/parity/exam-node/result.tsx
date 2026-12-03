@@ -11,6 +11,7 @@ import { TopicGainCard } from "@/components/parity/topic-gain-card";
 import { pathChangeLine } from "@/lib/learning/path-change";
 import { reviewScheduledLine } from "@/lib/learning/review-copy";
 import { ExamWrittenReview } from "@/components/parity/exam-written-review";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
 import { resultMood } from "@/lib/learning/result-mood";
 import { LessonRatingCard } from "@/components/parity/lesson-rating-card";
@@ -166,7 +167,7 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                 .map((item) => (
                   <li key={item.index}>
                     <span className="text-[var(--cp-muted)]">Eksik: </span>
-                    {item.gap}
+                    <RichBody text={item.gap ?? ""} inline />
                   </li>
                 ))}
             </ul>

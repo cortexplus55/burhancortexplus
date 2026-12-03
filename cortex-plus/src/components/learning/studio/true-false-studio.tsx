@@ -12,6 +12,7 @@ import {
   StudioResults,
 } from "@/components/learning/studio/studio-shared";
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { playPlusTone } from "@/lib/learning/studio-sound";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
@@ -182,7 +183,9 @@ export function TrueFalseStudio({
         <>
           <StudioProgress index={index} total={items.length} />
           {notice && index === 0 ? <p className="ls-source-notice">{notice}</p> : null}
-          <h2 className="ls-question">{item.text}</h2>
+          <h2 className="ls-question">
+            <RichBody text={item.text} inline />
+          </h2>
           <div className="ls-tf-grid">
             <button
               type="button"
@@ -216,7 +219,9 @@ export function TrueFalseStudio({
           {phase === "reveal" ? (
             <>
               {/* Yanlış önermede açıklama "✏️ Doğrusu: …" ile başlar. */}
-              <p className="ls-explain">{trueFalseExplanation(item)}</p>
+              <p className="ls-explain">
+                <RichBody text={trueFalseExplanation(item)} inline />
+              </p>
               <div className="ls-actions">
                 <button type="button" className="ls-cta" onClick={next}>
                   {index + 1 >= items.length ? "Sonucu gör" : "Sonraki iddia"}
@@ -248,9 +253,11 @@ export function TrueFalseStudio({
               {missed.map((entry, i) => (
                 <li key={`${i}-${entry.text}`}>
                   <p className="ls-missed-claim">
-                    <span>{entry.correct ? "Doğru" : "Yanlış"}</span> {entry.text}
+                    <span>{entry.correct ? "Doğru" : "Yanlış"}</span> <RichBody text={entry.text} inline />
                   </p>
-                  <p className="ls-missed-why">{trueFalseExplanation(entry)}</p>
+                  <p className="ls-missed-why">
+                    <RichBody text={trueFalseExplanation(entry)} inline />
+                  </p>
                 </li>
               ))}
             </ul>

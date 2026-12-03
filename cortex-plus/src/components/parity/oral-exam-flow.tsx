@@ -16,6 +16,7 @@ import {
 } from "@/lib/learning/oral-exam-chrome";
 import { ORAL_ALL_TOPICS, ORAL_LENGTH_OPTIONS, type OralLength } from "@/lib/learning/oral-exam";
 import { ProgressRing } from "@/components/ui/progress-ring";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import "@/styles/oral-exam-chrome.css";
 
@@ -33,12 +34,12 @@ function SolutionText({ text }: { text: string }) {
       marker = item;
     }
   }
-  if (earliest < 0) return text;
+  if (earliest < 0) return <RichBody text={text} inline />;
   return (
     <>
-      {text.slice(0, earliest)}
+      <RichBody text={text.slice(0, earliest)} inline />
       <span className={marker === "Eksik kalan:" ? "cp-oral-miss" : "cp-oral-right"}>
-        {text.slice(earliest)}
+        <RichBody text={text.slice(earliest)} inline />
       </span>
     </>
   );
@@ -523,14 +524,20 @@ export function OralAnswerReview({
             <p>
               <SolutionText text={item.solution} />
             </p>
-            {item.missing ? <p className="cp-oral-miss">Eksik: {item.missing}</p> : null}
+            {item.missing ? (
+              <p className="cp-oral-miss">
+                Eksik: <RichBody text={item.missing} inline />
+              </p>
+            ) : null}
             {item.citation ? <p>Kaynak: {item.citation}</p> : null}
           </article>
         ) : (
           <div>
             <article className="cp-oral-review-card">
               <p className="cp-oral-review-kicker">SORU</p>
-              <p>{item.question}</p>
+              <p>
+                <RichBody text={item.question} inline />
+              </p>
             </article>
             <article className="cp-oral-review-card cp-oral-review-card--next">
               <p className="cp-oral-review-kicker">CEVAP</p>

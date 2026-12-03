@@ -2,8 +2,7 @@
 
 import { Fragment, type ReactNode } from "react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
-import { splitMath } from "@/lib/learning/math-split";
-import { studentSafeText } from "@/lib/learning/student-safe-text";
+import { academicSegments } from "@/lib/learning/academic-text";
 import { SUB_SCRIPTS, mapScript, texToUnicodeParts, type UnicodeMathPart } from "@/lib/text/unicode-math";
 
 /**
@@ -11,11 +10,13 @@ import { SUB_SCRIPTS, mapScript, texToUnicodeParts, type UnicodeMathPart } from 
  * yazı tipiyle Unicode olarak çizilir: `²ⁿ√(a²ⁿ) = |a|`. KaTeX'in matematik yazı tipi telefona inmese de değişkenler
  * kaybolmaz. Unicode'a çevrilemeyen formül (matris, çok katlı kesir…) eskisi gibi KaTeX ile (`RichBody`) çizilir;
  * düz metin parçaları da `RichBody`den geçer (vurgu ve terim biçimi aynı).
+ *
+ * 1 Aralık 2026: parçalar akademik metnin tek hattından (`academicSegments`) gelir; sınırlayıcısız `F_1`, `x^2`,
+ * `H_2O` de formüldür (sınav sabahı kâğıdının koyu ve A4 görünümü aynı çizimi kullanır).
  */
 export function UnicodeFormulaText({ text, topicHint = "" }: { text: string; topicHint?: string }) {
-  const safe = studentSafeText(text);
-  const segments = splitMath(safe);
-  if (!segments.some((segment) => segment.type === "math")) return <RichBody text={safe} topicHint={topicHint} />;
+  const segments = academicSegments(text, topicHint);
+  if (!segments.some((segment) => segment.type === "math")) return <RichBody text={text} topicHint={topicHint} />;
   return (
     <>
       {segments.map((segment, index) => {

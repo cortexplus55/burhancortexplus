@@ -2,7 +2,8 @@
 import "katex/dist/katex.min.css";
 import katex from "katex";
 import "katex/contrib/mhchem";
-import { escapeHtml, formulaStepNeedsKatex, plainFormulaStepHtml, textifyFormulaWords } from "@/lib/learning/math-split";
+import { formulaStepNeedsKatex, plainFormulaStepHtml, textifyFormulaWords } from "@/lib/learning/math-split";
+import { texToReadableHtml } from "@/lib/text/tex-readable";
 
 export {
   escapeHtml,
@@ -27,18 +28,21 @@ export {
  * mhchem: `\ce{H2O}` kimya formülleri için.
  */
 
-/** Formülü KaTeX ile render eder; hatalı LaTeX çökertmez, düz metne düşer. */
+/**
+ * Formülü KaTeX ile render eder; hatalı LaTeX çökertmez. 1 Aralık 2026'dan beri hatada kaynağı kırmızı ham metin
+ * olarak basmak yerine okunur yedeğe düşer (`texToReadableHtml`: `F₁`, `(a)/(b)`); ekranda ters bölü ve `_` kalmaz.
+ */
 export function renderMath(tex: string, display: boolean): string {
   try {
     return katex.renderToString(tex, {
       displayMode: display,
-      throwOnError: false,
+      throwOnError: true,
       trust: false,
       strict: false,
       output: "html",
     });
   } catch {
-    return escapeHtml(tex);
+    return texToReadableHtml(tex, display);
   }
 }
 

@@ -145,8 +145,9 @@ describe("yardımcı metin ve öğretim geri bildirimi ≥ 14 px", () => {
     const src = read("src/components/parity/exam-question-review-client.tsx");
     expect(src).not.toMatch(/text-\[(9|10|11)px\]/);
     expect(src).toContain('<p className="basis-full pl-12 text-sm font-semibold leading-snug text-rose-300">{sentence}</p>');
-    expect(src).toContain('<p className="text-sm text-[var(--cp-muted)]">{review.feedback.note}</p>');
-    expect(src).toMatch(/<p className="text-\[0\.9375rem\] text-\[var\(--c-text-muted\)\] leading-relaxed">\s*\{explanation\}/);
+    // Metin ortak simge katmanından geçer (1 Aralık 2026); yazı boyu sınıfı aynı kalır.
+    expect(src).toMatch(/<p className="text-sm text-\[var\(--cp-muted\)\]">\s*<RichBody text=\{review\.feedback\.note\} inline \/>/);
+    expect(src).toMatch(/<p className="text-\[0\.9375rem\] text-\[var\(--c-text-muted\)\] leading-relaxed">\s*<RichBody text=\{explanation\} inline \/>/);
   });
 
   it("sohbetin kota/stil satırı 14 px", () => {

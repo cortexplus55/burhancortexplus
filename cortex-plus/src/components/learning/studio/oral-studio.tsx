@@ -22,6 +22,7 @@ import {
   type StudioDocument,
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
+import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_EXAMINER_VIBE,
@@ -353,8 +354,14 @@ export function OralStudio({
               </button>
             </div>
           )}
-          <h2 className="ls-question">{question.prompt}</h2>
-          {question.hint && examinerVibe === "supportive" ? <p className="ls-entry-lead">{question.hint}</p> : null}
+          <h2 className="ls-question">
+            <RichBody text={question.prompt} inline />
+          </h2>
+          {question.hint && examinerVibe === "supportive" ? (
+            <p className="ls-entry-lead">
+              <RichBody text={question.hint} inline />
+            </p>
+          ) : null}
           <div className="ls-player">
             <div
               className={cn("ls-timer-ring", listening && "is-listening")}
