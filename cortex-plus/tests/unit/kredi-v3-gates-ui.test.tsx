@@ -239,7 +239,9 @@ describe("sohbet kapısı dolan sayacı söyler (#11, #15)", () => {
     const panel = read("src/components/chat/chat-panel.tsx");
     expect(panel.match(/\{\.\.\.chatGateProps\(paywallCode, gatePremium\)\}/g)).toHaveLength(2);
     expect(panel).toContain("const gatePremium = isPremium ?? shellAccount?.isPremium ?? false;");
-    expect(panel).toContain("setPaywallCode(event.code);");
+    // Çözüm akışının 402'si (ve çok sorulu sayfanın onayı/sayımı) ortak yardımcıdan kapıya gider (Merkezi Kredi).
+    expect(panel).toContain("openSolveRefusal(event.code);");
+    expect(panel).toMatch(/function openSolveRefusal\(code: string \| undefined\) \{[\s\S]*?setPaywallCode\(code\);/);
     expect(panel).toContain('setPaywallCode(typeof payload.code === "string" ? payload.code : null);');
   });
 });

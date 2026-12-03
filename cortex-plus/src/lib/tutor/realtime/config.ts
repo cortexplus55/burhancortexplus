@@ -1,15 +1,26 @@
+import { LIVE_VOICE_BILLING } from "@/lib/credits/config";
+
 /*
   Canlı sesli öğretmen ("Konuş", teacher.v2; 21 Kasım 2026, Burhan'ın kararları). Sunucu ve istemcinin ortak sabitleri
   ve uçların sözleşmesi. Bu dosya sunucu anahtarı taşımaz; istemci bileşenleri de okur.
 
+  Merkezi Kredi (3 Aralık 2026, Burhan): paket kilidi yok, kredisi yeten herkes konuşur (25 Kredi Hediye ile gelen yeni
+  kullanıcı dahil); dakikası 15 Kredi (tek kaynak `config.ts` → `LIVE_VOICE_BILLING`). Kurucu ve yönetici SQL'de muaf.
+
   Akış (ayrıntı `session.ts`):
-    1. İstemci mikrofonu açar, WebRTC teklifini (SDP) BİZİM ucumuza gönderir: POST /api/tutor/realtime-session.
-    2. Uç oturum, bayrak, plan / deneme kapısı ve ilk dakikanın kredisinden sonra teklifi sunucu anahtarıyla OpenAI'ye
-       iletir (POST /v1/realtime/calls, çok parçalı: `sdp` + `session`), cevap SDP'sini döner. İstemciye anahtar gitmez.
-    3. İstemci her dakikanın bitiminden REALTIME_TICK_LEAD_SECONDS önce /tick ister: uç bir sonraki dakikanın kredisini
-       ayırır; ayıramazsa çağrıyı kapatır. Uç ayrıca son ödenen anın REALTIME_WATCHDOG_GRACE_SECONDS sonrasında
-       çağrıyı kendisi kapatır (istemci /tick'i bırakırsa bedava konuşulamasın).
-    4. ■ Durdur → /end: çağrı kapanır, son dakika kurala göre kesinleşir ya da iade edilir, konuşma metni sohbete yazılır.
+    1. İstemci mikrofonu açar, WebRTC teklifini (SDP) BİZİM ucumuza gönderir: POST /api/tutor/realtime-session. Bakiye
+       bir dakikaya (15 Kredi) yetmiyorsa 402 `INSUFFICIENT_CREDITS` (hiçbir şey düşmez). Uç teklifi sunucu anahtarıyla
+       OpenAI'ye iletir (POST /v1/realtime/calls), cevap SDP'sini döner. İstemciye anahtar gitmez. KREDİ BURADA DÜŞMEZ.
+    2. Bağlantı gerçekten kurulunca (veri kanalı açıldı, ses geldi) istemci /connected der: ilk dakikanın 15 Kredisi o an
+       düşer (`live_voice:<oturum>:min:1`). Mikrofon izni verilmezse ya da bağlantı kurulmazsa 0 Kredi. Bağlantıdan
+       sonraki ilk REALTIME_MINUTE_GRACE_SECONDS (5) içinde teknik hatayla koparsa ilk dakika kendiliğinden iade.
+    3. Her dakika başında (bağlantıdan 60, 120 … sn sonra) istemci /tick ister: sunucu kendi saatine bakıp o dakikanın
+       15 Kredisini düşer (`live_voice:<oturum>:min:<n>`, aynı dakika ikinci kez kesilmez). Bakiye yetmezse eksiye
+       düşürmeden görüşmeyi temizce kapatır. Bakiye bir sonraki dakikaya yetmiyorsa istemci dakikanın son
+       REALTIME_WARN_SECONDS (15) saniyesinde nazik uyarı gösterir. Bekçi: bağlantı REALTIME_CONNECT_WINDOW_SECONDS
+       içinde bildirilmezse ya da ödenen sürenin bitiminden REALTIME_WATCHDOG_GRACE_SECONDS sonra yeni dakika yoksa çağrıyı
+       sunucu kapatır (istemci susarsa bedava konuşulamasın).
+    4. ■ Durdur → /end: çağrı kapanır, konuşma metni sohbete yazılır.
 */
 
 export const REALTIME_MODEL = "gpt-realtime-2.1-mini";
@@ -36,35 +47,24 @@ export const REALTIME_TRANSCRIBE_LANGUAGE = "tr";
 export const REALTIME_VAD_SILENCE_MS = 700;
 export const REALTIME_VAD_PREFIX_MS = 350;
 
-export const REALTIME_MINUTE_SECONDS = 60;
-/**
- * Dakikanın ödenmesi için geçmesi gereken süre. Başlayan dakika ödenir; ama dakika sınırında basılan "Durdur" ya da
- * bağlantı kurulur kurulmaz kopan oturum, birkaç saniye için 60 kredi ödemesin.
- */
-export const REALTIME_MINUTE_GRACE_SECONDS = 5;
-/** İstemci bir sonraki dakikayı sınırdan bu kadar önce ister (konuşma kesilmesin). */
-export const REALTIME_TICK_LEAD_SECONDS = 5;
+export const REALTIME_MINUTE_SECONDS = LIVE_VOICE_BILLING.minuteSeconds;
+/** Dakikanın kredisi (15; tek kaynak `config.ts`). */
+export const REALTIME_MINUTE_CREDITS = LIVE_VOICE_BILLING.minuteCredits;
+/** Bağlantıdan sonra bu süre dolmadan teknik hatayla kopan görüşmenin ilk dakikası kendiliğinden iade edilir. */
+export const REALTIME_MINUTE_GRACE_SECONDS = LIVE_VOICE_BILLING.graceSeconds;
+/** Sonraki dakikaya kredi yetmiyorsa dakikanın bitiminden bu kadar önce nazik uyarı. */
+export const REALTIME_WARN_SECONDS = LIVE_VOICE_BILLING.warnSecondsBeforeEnd;
+/** İstemci bir sonraki dakikayı sınırın kendisinde ister (kredi ancak dakika başlayınca düşer). */
+export const REALTIME_TICK_LEAD_SECONDS = 0;
+/** Saat farkı payı: dakika başlamadan en çok bu kadar önce gelen /tick kabul edilir. */
+export const REALTIME_TICK_EARLY_SECONDS = 2;
+/** Oturum açıldıktan sonra bağlantı bu süre içinde bildirilmezse sunucu çağrıyı kapatır (0 Kredi). */
+export const REALTIME_CONNECT_WINDOW_SECONDS = 15;
 /** Ödenen sürenin bitiminden bu kadar sonra /tick gelmediyse sunucu çağrıyı kapatır. */
 export const REALTIME_WATCHDOG_GRACE_SECONDS = 15;
-/**
- * Ücretsiz hesabın tek seferlik 1 dakikalık denemesi (21 Kasım 2026). 27 Kasım 2026'da kapandı (Burhan): ücretsiz
- * hesapta "Konuş" doğrudan Plus yükseltme ekranını açar, uç `plus_required` (402) verir. Açmak ürün sahibinin kararı.
- */
-export const REALTIME_FREE_TRIAL_ENABLED = false;
-/** Ücretsiz hesabın tek seferlik denemesi (anahtar açıkken). */
-export const REALTIME_TRIAL_SECONDS = 60;
-/** Yükseltme penceresinde Plus'a özel işin adı (ücretsiz hesapta "Konuş"). */
-export const LIVE_VOICE_GATE_NAME = "Canlı sesli öğretmen";
 /** Oturum başına sert tavan. */
 export const REALTIME_MAX_SESSION_SECONDS = 30 * 60;
 export const REALTIME_MAX_MINUTES = Math.ceil(REALTIME_MAX_SESSION_SECONDS / REALTIME_MINUTE_SECONDS);
-
-/**
- * Bağlantı hiç kurulmadan biten oturum (mikrofon izni sonradan reddedildi, ağ geçmedi): bu süre içinde biterse ilk
- * dakika iade edilir ve deneme geri verilir. Kötüye kullanılmasın diye günde en çok REALTIME_UNCONNECTED_REFUNDS_PER_DAY.
- */
-export const REALTIME_UNCONNECTED_WINDOW_SECONDS = 45;
-export const REALTIME_UNCONNECTED_REFUNDS_PER_DAY = 3;
 
 /** Konuşurken tahtaya yazılan kart (öğretmenin aracı): oturum başına en çok. */
 export const BOARD_CARD_MAX = 6;
@@ -79,15 +79,14 @@ export const TRANSCRIPT_MAX_CHARS = 120_000;
 /** SDP teklifi bu boyu geçmez (tipik teklif 4-8 KB). */
 export const SDP_MAX_CHARS = 40_000;
 
-export type RealtimeAccess = "paid" | "founder" | "trial";
+/** "paid": kredisi yeten herkes (paket kilidi yok); "founder": kurucu ve yönetici (SQL'de muaf). */
+export type RealtimeAccess = "paid" | "founder";
 
 export type RealtimeEndReason =
   /** Öğrenci ■ Durdur'a bastı ya da sohbetten ayrıldı. */
   | "user"
-  /** Dönemin hakkı bitti (bir sonraki dakika ayrılamadı). */
+  /** Kredi bir sonraki dakikaya yetmedi (eksiye düşülmez, görüşme temizce kapanır). */
   | "quota"
-  /** Ücretsiz denemenin süresi doldu. */
-  | "trial_over"
   /** Oturum başına sert tavan. */
   | "max_duration"
   /** Bağlantı koptu ya da kurulamadı. */
@@ -101,7 +100,6 @@ export type RealtimeEndReason =
 export const END_REASONS: readonly RealtimeEndReason[] = [
   "user",
   "quota",
-  "trial_over",
   "max_duration",
   "disconnected",
   "watchdog",
@@ -109,18 +107,26 @@ export const END_REASONS: readonly RealtimeEndReason[] = [
   "error",
 ];
 
-/** Uçların ret kodları (istemci dostça hâle çevirir; öğrenciye kredi sayısı söylenmez). */
+/** Uçların ret kodları (istemci dostça hâle çevirir). */
 export type RealtimeRefusal =
-  | "plus_required"
-  | "trial_used"
+  /** Bakiye bir dakikaya (15 Kredi) yetmiyor: gereken / mevcut / eksik kredi gövdede. */
+  | "INSUFFICIENT_CREDITS"
   | "quota"
   | "busy"
   | "unavailable"
   | "session_gone"
   | "failed";
 
-export type RealtimeFailureCode = RealtimeRefusal | "max_duration" | "trial_over";
-export type RealtimeFailure = { ok: false; code: RealtimeFailureCode; message: string };
+export type RealtimeFailureCode = RealtimeRefusal | "max_duration";
+export type RealtimeFailure = {
+  ok: false;
+  code: RealtimeFailureCode;
+  message: string;
+  /** Yetersiz kredide (402 `INSUFFICIENT_CREDITS`). */
+  required?: number;
+  available?: number;
+  deficit?: number;
+};
 
 /** POST /api/tutor/realtime-session gövdesi. */
 export type RealtimeCreateBody = { sdp: string; conversationId?: string | null; prepId?: string | null };
@@ -132,21 +138,36 @@ export type RealtimeCreateResponse =
       /** OpenAI'nin cevap SDP'si. */
       sdp: string;
       access: RealtimeAccess;
-      /** Denemede kalan süre (saniye); ücretlide null. */
-      trialSeconds: number | null;
       minuteSeconds: number;
+      /** Dakikanın kredisi (15). */
+      minuteCredits: number;
+      /** Sonraki dakikaya kredi yetmiyorsa uyarının dakika bitiminden kaç saniye önce gösterileceği. */
+      warnSeconds: number;
       maxSeconds: number;
       tickLeadSeconds: number;
       boardCardMax: number;
     }
   | RealtimeFailure;
 
-/** POST /api/tutor/realtime-session/tick gövdesi: başlatılmak istenen dakika (2, 3, …). */
+/** Ödenen dakikanın cevabı (/connected ve /tick): bakiye bir sonraki dakikaya yetiyor mu. */
+export type RealtimeMinuteOk = {
+  ok: true;
+  minute: number;
+  paidSeconds: number;
+  /** Kesintiden sonra kalan bakiye; kurucuda null. */
+  balance: number | null;
+  /** Bir sonraki dakikanın kredisi var mı (kurucuda hep true). */
+  nextAffordable: boolean;
+};
+
+/** POST /api/tutor/realtime-session/connected gövdesi: bağlantı gerçekten kuruldu (ilk dakika şimdi düşer). */
+export type RealtimeConnectedBody = { sessionId: string };
+export type RealtimeConnectedResponse = RealtimeMinuteOk | RealtimeFailure;
+
+/** POST /api/tutor/realtime-session/tick gövdesi: başlayan dakika (2, 3, …). */
 export type RealtimeTickBody = { sessionId: string; minute: number; usage?: RealtimeUsageSnapshot };
 
-export type RealtimeTickResponse =
-  | { ok: true; minute: number; paidSeconds: number }
-  | RealtimeFailure;
+export type RealtimeTickResponse = RealtimeMinuteOk | RealtimeFailure;
 
 /** İstemcinin `response.done` ve yazıya döküm olaylarından topladığı kümülatif kullanım (yalnız gider kaydı). */
 export type RealtimeUsageSnapshot = {
@@ -199,15 +220,41 @@ export type RealtimeEndResponse =
   | { ok: true; conversationId: string | null; seconds: number; chargedMinutes: number; saved: boolean }
   | RealtimeFailure;
 
-/** Ret kodunun öğrenciye görünen metni (kredi sayısı yok; "Plus'ta" dili). */
-export const REFUSAL_MESSAGE: Record<RealtimeFailureCode, string> = {
+/**
+ * Pazarlama ve SSS için canlı sesli öğretmenin erişim kuralı (Merkezi Kredi; tek kaynak). Pazarlama metinleri bu
+ * cümleye geçmeli (eski `REFUSAL_MESSAGE.plus_required` artık doğru değil).
+ */
+export const LIVE_VOICE_ACCESS_SENTENCE = `Canlı sesli öğretmen paket kilidi olmadan, kredisi yeten herkese açık; dakikası ${REALTIME_MINUTE_CREDITS} Kredi.`;
+
+/**
+ * @deprecated Merkezi Kredi'den (3 Aralık 2026) beri ücretsiz deneme yok ve sesli ders paket kilidi olmadan kredisi
+ * yetene açık. Yalnız pazarlama metinlerinin (ayrı iş) derlenmesi için duruyor; o metinler
+ * `LIVE_VOICE_ACCESS_SENTENCE`'a geçince silinir. Sunucu bu kodu ÜRETMEZ.
+ */
+export const REALTIME_FREE_TRIAL_ENABLED = false;
+
+/** Ret kodunun öğrenciye görünen metni. */
+export const REFUSAL_MESSAGE: Record<RealtimeFailureCode, string> & {
+  /**
+   * @deprecated Sunucu artık üretmez (paket kilidi yok). Yalnız pazarlama metinleri (ayrı iş) okuyor; onlar
+   * `LIVE_VOICE_ACCESS_SENTENCE`'a geçince silinir. Cümle eski kuralı anlatır, ürün davranışı değildir.
+   */
+  readonly plus_required: string;
+} = {
   plus_required: "Canlı sesli öğretmen Sınav Haftası, Plus ve Sigma'da açık.",
-  trial_used: "Ücretsiz denemeni kullandın.",
-  quota: "Bu dönemin çalışma hakkı doldu. Ders burada kalıyor; konuşma sohbete kaydedildi.",
+  INSUFFICIENT_CREDITS: `Canlı sesli öğretmenin bir dakikası ${REALTIME_MINUTE_CREDITS} Kredi; kredin yetmiyor.`,
+  quota: "Kredin bir sonraki dakikaya yetmediği için sesli ders kapandı. Konuştuklarınız sohbete kaydedildi.",
   busy: "Şu an bağlantı kurulamadı. Birkaç saniye sonra yeniden dene.",
   unavailable: "Canlı sesli öğretmen şu an kullanılamıyor.",
   session_gone: "Bu sesli ders sona erdi.",
   failed: "Eğitmene bağlanılamadı. Yeniden dene.",
   max_duration: "Bir sesli derste en çok 30 dakika konuşulabiliyor. Yeni bir derse başlayabilirsin.",
-  trial_over: "Ücretsiz deneme süren doldu.",
 };
+
+/** Son dakikanın uyarısı: bakiye bir sonraki dakikaya yetmiyor. */
+export const LOW_CREDIT_WARNING = "Kredin bir dakikaya yetmiyor; bu dakika bitince görüşme kapanacak.";
+
+/** Yetersiz kredinin kesin rakamlı metni (başlatma ucu). */
+export function insufficientVoiceMessage(available: number): string {
+  return `Canlı sesli öğretmenin bir dakikası ${REALTIME_MINUTE_CREDITS} Kredi; şu an ${Math.max(0, Math.trunc(available))} Kredin var.`;
+}

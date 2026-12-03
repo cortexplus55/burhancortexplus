@@ -39,25 +39,37 @@ export function fixtureLog(): FixtureLog[] {
   return shared().log;
 }
 
-/** Fikstür yolu: "paid", "trial" ya da ses karşılaştırması için "paid-cedar". */
-export function parseFixtureAccess(param: string): { access: "paid" | "trial"; voice: string | null } | null {
+/**
+ * Fikstür yolu: "paid" (kredisi yeten öğrenci), "broke" (bakiye bir dakikaya yetmiyor: açılış 402) ya da ses
+ * karşılaştırması için "paid-cedar". Merkezi Kredi (3 Aralık 2026): ücretsiz deneme yolu kalktı.
+ */
+export type FixtureAccess = "paid" | "broke";
+
+export function parseFixtureAccess(param: string): { access: FixtureAccess; voice: string | null } | null {
   const [access, voice] = param.split("-");
-  if (access !== "paid" && access !== "trial") return null;
+  if (access !== "paid" && access !== "broke") return null;
   if (voice && !/^[a-z]{3,12}$/.test(voice)) return null;
   return { access, voice: voice ?? null };
 }
 
-export function fixtureDeps(access: "paid" | "trial", voiceOverride: string | null = null): RealtimeDeps {
+export function fixtureDeps(access: FixtureAccess, voiceOverride: string | null = null): RealtimeDeps {
   const state = shared();
+  const balance = access === "broke" ? 10 : 1000;
   return defaultRealtimeDeps({
     store: state.store,
     schedule: (task) => after(task),
-    access: async () => ({ kind: access }),
-    claimTrial: async () => ({ ok: true, markerId: "fixture-trial" }),
-    releaseTrial: async () => undefined,
-    reserve: async () => ({ ok: true, reservationId: `fixture-${Date.now()}`, cost: 0 }),
-    commit: async () => undefined,
-    refund: async () => undefined,
+    access: async () => ({ kind: "paid" }),
+    balance: async () => balance,
+    charge: async () => ({
+      ok: true,
+      alreadyProcessed: false,
+      charged: 15,
+      exempt: false,
+      fromPeriod: 15,
+      fromBonus: 0,
+      balance: balance - 15,
+    }),
+    refund: async () => ({ ok: true, refunded: 15 }),
     loadContext: async (_service: SupabaseClient, _userId: string, input) => ({
       instructions: buildRealtimeInstructions({
         name: null,

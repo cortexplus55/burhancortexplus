@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 /*
   Sor ekranı stres testi (30 Kasım 2026), arayüz:
@@ -51,6 +51,10 @@ function fetchLog() {
   const calls: { url: string; body: unknown }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), body: init?.body });
+    // Kredisiz sayım (Merkezi Kredi): tek soru → fotoğraf doğrudan çözücüye.
+    if (String(input).includes("/api/ai/solve/detect")) {
+      return new Response(JSON.stringify({ state: "ready", numbers: ["1"], count: 1 }), { status: 200 });
+    }
     if (String(input).includes("/api/ai/")) return new Promise<Response>(() => {});
     return new Response(JSON.stringify({}), { status: 200 });
   });
@@ -148,9 +152,11 @@ describe("sohbet yazma alanı", () => {
     await act(async () => {
       fireEvent.keyDown(box, { key: "Enter" });
     });
+    // Merkezi Kredi (3 Aralık 2026): önce kredisiz sayım (aynı belge kimliğiyle), tek soruysa çözücü.
+    await waitFor(() => expect(calls.filter((call) => call.url.includes("/api/ai/")).map((call) => call.url)).toEqual(["/api/ai/solve/detect", "/api/ai/solve"]));
     const ai = calls.filter((call) => call.url.includes("/api/ai/"));
-    expect(ai.map((call) => call.url)).toEqual(["/api/ai/solve"]);
-    const form = ai[0]!.body as FormData;
+    expect((ai[0]!.body as FormData).get("documentId")).toBe("11111111-2222-4333-8444-555555555555");
+    const form = ai[1]!.body as FormData;
     expect(form.get("documentId")).toBe("11111111-2222-4333-8444-555555555555");
     expect(form.get("file")).toBeNull();
     expect(form.get("chat")).toBe("1");

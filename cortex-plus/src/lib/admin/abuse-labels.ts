@@ -60,6 +60,10 @@ export const ABUSE_SCOPE_LABELS: Record<string, string> = {
   chat: "Sohbet",
   "chat-support": "Sohbet (destek yanıtı verildi)",
   solve: "Fotoğraftan soru çözme",
+  // Merkezi Kredi (3 Aralık 2026): çok sorulu sayfada kredisiz sayım, onaylı toplu kesinti ve durdurulan çözümün iadesi.
+  "solve-detect": "Fotoğraftaki soruları sayma",
+  "solve-confirm": "Çok sorulu sayfanın onayı",
+  "solve-release": "Durdurulan toplu çözümün iadesi",
   "doc-upload": "Belge yükleme",
   "document-image": "Belgedeki resimleri okuma",
   "phone-upload": "Telefondan yükleme",
@@ -121,6 +125,7 @@ const ABUSE_SCOPE_PREFIXES: [string, string][] = [
   ["notification", "Bildirimler"],
   // Öğretmen v3 (21 Kasım 2026): canlı sesli öğretmen ve öğretmen sohbetinin uçları (notlar, geçmiş, karşılama).
   ["tutor-realtime", "Canlı sesli öğretmen"],
+  ["solve-", "Soru çözme"],
   ["tutor-tts", "Öğretmenin sesi"],
   ["teacher-", "Öğretmen sohbeti"],
 ];

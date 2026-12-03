@@ -47,7 +47,9 @@ function serverProducers(): Producer[] {
       if (!/\b402\b/.test(code)) return;
       if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
       const window = lines.slice(Math.max(0, index - 8), index + 1).join("\n");
-      const kind = /insufficient_credits/.test(window)
+      // 3 Aralık 2026 (Merkezi Kredi): yetersiz kredinin standart kodu `INSUFFICIENT_CREDITS` (büyük harf); SQL'de muaf
+      // kurucuya hiç atılmaz (`deduct_user_credits`).
+      const kind = /insufficient_credits|CreditShortfall/i.test(window)
         ? "credits"
         : /premium_required/.test(window)
           ? "premium"
@@ -107,12 +109,12 @@ describe("sunucudaki her 402 sınıflanmış", () => {
     }
     const exempt = readFileSync(path.join(ROOT, "src/lib/billing/free-preview.ts"), "utf8");
     expect(exempt).toMatch(/if \(!\(await isAdminUser\(service, userId\)\)\) return false;\s*return !\(await freePreview\(service, userId\)\);/);
-    // Canlı sesli öğretmen: kurucu kararı deneme okumasından önce.
+    // Canlı sesli öğretmen (Merkezi Kredi, 3 Aralık 2026): paket kilidi yok; kurucu muaf ("founder"), açılışta bakiyeye
+    // bakılmaz (yetersiz kredi 402'si yalnız "paid" erişimde).
     const realtime = readFileSync(path.join(ROOT, "src/lib/tutor/realtime/access.ts"), "utf8");
-    expect(realtime.indexOf('if (exempt) return { kind: "founder" };')).toBeGreaterThan(0);
-    expect(realtime.indexOf('if (exempt) return { kind: "founder" };')).toBeLessThan(realtime.indexOf("await trialUsed(service, userId)"));
-    // 27 Kasım 2026: ücretsiz hesabın reddi (`plus_required`) de kurucu kararından sonra.
-    expect(realtime.indexOf('if (exempt) return { kind: "founder" };')).toBeLessThan(realtime.indexOf('return { kind: "plus_required" };'));
+    expect(realtime).toContain('return { kind: exempt ? "founder" : "paid" };');
+    const session = readFileSync(path.join(ROOT, "src/lib/tutor/realtime/session.ts"), "utf8");
+    expect(session).toMatch(/if \(access !== "founder"\) \{\s*const balance = await deps\.balance\(service, userId\);/);
   });
 });
 

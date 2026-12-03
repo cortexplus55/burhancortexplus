@@ -7,9 +7,21 @@ import { contentModel } from "@/lib/ai/model-router";
 import { withGenerationSlot } from "@/lib/ai/generation-slots";
 import { visionImage } from "@/lib/ai/vision";
 import { isPremiumUser } from "@/lib/billing/entitlements";
-import { commitCredits, recordUsage, refundCredits, refusalCode, reserveCredits, type ReservationResult } from "@/lib/credits/service";
-import { FREE_CHAT_PER_DAY, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
-import { recordUnreadablePhoto } from "@/lib/billing/photo-abuse-guard";
+import {
+  INSUFFICIENT_CREDITS_CODE,
+  commitCredits,
+  creditShortfallExtras,
+  recordUsage,
+  refundCredits,
+  refusalCode,
+  reserveCredits,
+  type CreditShortfall,
+  type ReservationResult,
+} from "@/lib/credits/service";
+import { PHOTO_ABUSE_CODE, PHOTO_ABUSE_MESSAGE, recordUnreadablePhoto } from "@/lib/billing/photo-abuse-guard";
+import { SPEND_CAP_CODE, SPEND_CAP_MESSAGE } from "@/lib/billing/spend-breaker-copy";
+import { claimPrepaidQuestion, insufficientMessage, refundPrepaidQuestion } from "@/lib/solve/solve-batch";
+import { questionSolveCredits } from "@/lib/solve/multi-question";
 import { SOLVE_INCOMPLETE_TEXT, SOLVE_UNREADABLE_PHOTO } from "@/lib/solve/solve-image";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { studentPedagogyBlock, withStudentProfile } from "@/lib/learning/student-pedagogy";
@@ -42,8 +54,10 @@ import {
 
 /*
   Soru çözücünün sunucu akışı (25 Ekim 2026, sıfır-hata). Sıra:
-  1. Ücret: fotoğrafta Plus/Sigma `IMAGE_SOLUTION`; ücretsiz öğrenci ayda 7 fotoğraf ve günde 3 mesaj
-     (credit_reserve_metered). Yazılı soru sohbet mesajı fiyatında (`AI_CHAT_STANDARD`). Değişmez.
+  1. Ücret (3 Aralık 2026, Merkezi Kredi): soru başına 2 Kredi (`IMAGE_SOLUTION`, tek kaynak `config.ts`); fotoğraf da
+     yazılı soru da. Paket kilidi ve ücretsiz sayaç yok, kredisi yeten herkes çözer. Tek soru: ayırma → (çözüm gelince)
+     kesinleşme / (gelmezse) iade. Çok sorulu sayfada öğrenci önce onaylar (`solve-batch.ts`): kredi onayda soru başına
+     düşer, çözücü yeniden kesmez (`prepaid`), çözülemeyen sorunun kredisi iade edilir. İpucu Modu çözüme dahil (0 ek).
   2. İki bağımsız luna çağrısı aynı anda, farklı açı: analitik adım adım + şeytanın avukatı / şık eleyici.
      İkisi de görseli `detail: "high"` ile okur; çözmeden önce soruyu birebir döker.
   3. Cevaplar tutar ve kod hesabı doğrularsa o çözüm gider (çift sağlama). Tutmazsa ya da işlemde çelişki
@@ -64,7 +78,8 @@ export type SolveEvent =
       cevabı verdi) ekran "denetim aynı sonucu verdi" demez. */
   | { type: "verified"; ms: number; confirmed: boolean }
   | { type: "revised"; solution: Solution; note: string; ms: number }
-  | { type: "error"; code: string; message: string; status: number }
+  /** Yetersiz kredide (402 `INSUFFICIENT_CREDITS`) gereken, mevcut ve eksik kredi de gelir. */
+  | ({ type: "error"; code: string; message: string; status: number } & Partial<CreditShortfall>)
   | { type: "done"; ms: number }
   /** Sohbetten çözüldüyse: çözüm bu sohbete yazıldı (route, `solve-chat-save.ts`). */
   | { type: "saved"; conversationId: string; messageId: string }
@@ -84,6 +99,11 @@ export type SolveInput = {
    * ve denetler, öbür çağrılar satırlara bakmaz; çağrı sayısı değişmez.
    */
   work?: StudentWorkMode;
+  /**
+   * Çok sorulu sayfanın onaylı sorusu (3 Aralık 2026): kredisi onayda düştü (`/api/ai/solve/confirm`); çözücü yeniden
+   * kesmez, çözüm gelmezse yalnız bu sorunun kredisini iade eder.
+   */
+  prepaid?: { batchId: string; question: string };
 };
 
 const VERIFY_SYSTEM =
@@ -104,15 +124,97 @@ function userContent(input: SolveInput, text: string): ChatCompletionContentPart
   ];
 }
 
-function solveRefusalMessage(result: Extract<ReservationResult, { ok: false }>): string {
-  const refusal = result.refusal;
-  if (refusal?.kind === "free_limit" && refusal.meter === "photo") {
-    return `Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm var; bu ayki hakkın bitti. Ay başında yenilenir; dilersen Plus'a geçip beklemeden devam edebilirsin.`;
+/** Ayırma reddinin öğrenciye görünen metni: yetersiz kredide kesin rakamla (gereken / mevcut). */
+export function solveRefusalMessage(result: Extract<ReservationResult, { ok: false }>): string {
+  if (result.refusal?.kind === "spend_cap") return SPEND_CAP_MESSAGE;
+  if (result.refusal?.kind === "photo_abuse") return PHOTO_ABUSE_MESSAGE;
+  if (result.reason === "insufficient_credits") {
+    return insufficientMessage(result.required ?? questionSolveCredits(1), result.available ?? 0);
   }
-  if (refusal?.kind === "free_limit" && refusal.meter === "chat") {
-    return `Bugünkü ${FREE_CHAT_PER_DAY} ücretsiz mesaj hakkın bitti; yazılı soru da mesaj sayılır. Gece yarısı yenilenir; dilersen Plus'a geçip beklemeden devam edebilirsin.`;
+  return "Bu soru şu an çözülüyor; birkaç saniye sonra yeniden dene.";
+}
+
+type SolveCharge =
+  | { ok: true; reservationId: string | null; settle: (commit: boolean) => Promise<void> }
+  | { ok: false; event: Extract<SolveEvent, { type: "error" }> };
+
+/** Sorunun kredisi: tek soruda ayırma, onaylı çok sorulu sayfada onayda düşen kesinti. */
+async function openSolveCharge(input: SolveInput, image: boolean): Promise<SolveCharge> {
+  const { service, userId } = input;
+  if (input.prepaid) {
+    const claim = await claimPrepaidQuestion(service, userId, { ...input.prepaid, photo: image });
+    if (claim.ok) {
+      return {
+        ok: true,
+        reservationId: null,
+        // Çözüm geldi: kredi onayda düşmüştü, yapılacak bir şey yok. Gelmedi: yalnız bu sorunun kredisi iade.
+        settle: async (commit) => {
+          if (!commit) await refundPrepaidQuestion(service, userId, claim.key, "solve_failed");
+        },
+      };
+    }
+    if (claim.reason === "settled") {
+      return {
+        ok: false,
+        event: {
+          type: "error",
+          code: "solve_question_settled",
+          message: "Bu sorunun kredisi iade edildi. Yeniden çözmek için soruyu yeniden iste.",
+          status: 409,
+        },
+      };
+    }
+    if (claim.reason === "insufficient") {
+      return {
+        ok: false,
+        event: {
+          type: "error",
+          code: INSUFFICIENT_CREDITS_CODE,
+          message: insufficientMessage(claim.required, claim.available),
+          status: 402,
+          ...creditShortfallExtras(claim),
+        },
+      };
+    }
+    if (claim.reason === "spend_cap" || claim.reason === "photo_abuse") {
+      return {
+        ok: false,
+        event: {
+          type: "error",
+          code: claim.reason === "spend_cap" ? SPEND_CAP_CODE : PHOTO_ABUSE_CODE,
+          message: claim.reason === "spend_cap" ? SPEND_CAP_MESSAGE : PHOTO_ABUSE_MESSAGE,
+          status: 402,
+        },
+      };
+    }
+    return {
+      ok: false,
+      event: { type: "error", code: "credit_error", message: "Kredi şu an düşülemedi. Kredin düşmedi; yeniden dene.", status: 503 },
+    };
   }
-  return result.reason === "insufficient_credits" ? "Bu soru için hakkın yetmiyor." : "Bu soru şu an çözülüyor; birkaç saniye sonra yeniden dene.";
+  const reservation = await reserveCredits(service, userId, "IMAGE_SOLUTION", input.idempotencyKey, 1, {
+    metadata: { source: image ? "photo" : "text" },
+  });
+  if (!reservation.ok) {
+    return {
+      ok: false,
+      event: {
+        type: "error",
+        code: refusalCode(reservation),
+        message: solveRefusalMessage(reservation),
+        status: reservation.reason === "insufficient_credits" ? 402 : 409,
+        ...creditShortfallExtras(reservation),
+      },
+    };
+  }
+  const reservationId = reservation.reservationId;
+  return {
+    ok: true,
+    reservationId,
+    settle: async (commit) => {
+      await (commit ? commitCredits(service, reservationId) : refundCredits(service, reservationId)).catch(() => undefined);
+    },
+  };
 }
 
 function sameAnswer(a: Solution, b: Solution): boolean {
@@ -153,25 +255,20 @@ export async function runSolve(input: SolveInput, send: (event: SolveEvent) => v
   };
 
   const premium = await isPremiumUser(service, userId);
-  const actionCode: ActionCode = image ? "IMAGE_SOLUTION" : "AI_CHAT_STANDARD";
-  // 24 Ekim 2026: ücretsiz hesapta fotoğraf (Faz 4: ayda 7) ve günde 3 mesaj, kredi ayırmasının sayacıyla
-  // (credit_reserve_metered). Okunmayan fotoğraf iade edilir, hak geri döner. Kurucu ve abone sayaçsız.
-  const reservation = await reserveCredits(service, userId, actionCode, input.idempotencyKey);
-  if (!reservation.ok) {
-    emit({
-      type: "error",
-      code: refusalCode(reservation),
-      message: solveRefusalMessage(reservation),
-      status: reservation.reason === "insufficient_credits" ? 402 : 409,
-    });
+  // 3 Aralık 2026 (Merkezi Kredi): fotoğraf da yazılı soru da soru başına 2 Kredi. Okunmayan fotoğraf ve gelmeyen
+  // çözüm iade edilir.
+  const actionCode: ActionCode = "IMAGE_SOLUTION";
+  const charge = await openSolveCharge(input, image);
+  if (!charge.ok) {
+    emit(charge.event);
     return;
   }
-  const reservationId = reservation.reservationId;
+  const reservationId = charge.reservationId;
   let settled = false;
   const settle = async (commit: boolean) => {
-    if (settled || !reservationId) return;
+    if (settled) return;
     settled = true;
-    await (commit ? commitCredits(service, reservationId) : refundCredits(service, reservationId)).catch(() => undefined);
+    await charge.settle(commit).catch(() => undefined);
   };
 
   const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 45_000, maxRetries: 1 });
@@ -232,7 +329,7 @@ export async function runSolve(input: SolveInput, send: (event: SolveEvent) => v
         }
         if (!solution) {
           await settle(false);
-          emit({ type: "error", code: "generation_failed", message: "Çözüm bu sefer gelmedi. Hakkın düşmedi. Yeniden dene.", status: 502 });
+          emit({ type: "error", code: "generation_failed", message: "Çözüm bu sefer gelmedi. Kredin düşmedi. Yeniden dene.", status: 502 });
           return;
         }
         if (!solution.readable) {
@@ -310,9 +407,9 @@ export async function runSolve(input: SolveInput, send: (event: SolveEvent) => v
   } catch (error) {
     console.warn("solve_failed", { cause: error instanceof Error ? error.message.slice(0, 160) : "unknown", image });
     await settle(false);
-    emit({ type: "error", code: "generation_failed", message: "Çözüm bu sefer gelmedi. Hakkın düşmedi. Yeniden dene.", status: 502 });
+    emit({ type: "error", code: "generation_failed", message: "Çözüm bu sefer gelmedi. Kredin düşmedi. Yeniden dene.", status: 502 });
   } finally {
-    if (!settled && reservationId) await settle(false);
+    if (!settled) await settle(false);
     emit({ type: "done", ms: elapsed() });
   }
 }

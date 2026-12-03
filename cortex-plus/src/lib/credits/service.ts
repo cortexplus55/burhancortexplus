@@ -557,6 +557,8 @@ export type UsageCode =
   | "ADAPTIVE_ANSWER_EVAL"
   /** Yeni sohbetin başlığı (0 kredi; küçük model, sohbet başına bir kez). */
   | "CHAT_TITLE"
+  /** Fotoğraftaki soruların sayımı (0 kredi; çözücüden önce, çok sorulu sayfada onay için; 3 Aralık 2026). */
+  | "SOLVE_DETECT"
   /** Öğretmen notları (Faz 11; 0 kredi; oturum bitince ya da her 8. öğretmen mesajında tek küçük çağrı). */
   | "TUTOR_MEMORY_NOTE"
   /** Uzun belgenin alt başlıklarını ana konulara toplama (0 kredi, belge başına bir kez). */

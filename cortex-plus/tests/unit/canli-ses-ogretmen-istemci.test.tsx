@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RealtimeEngine, IMAGE_TURN_TEXT } from "@/lib/tutor/realtime/engine";
-import { RealtimeVoiceBar, STATUS_TEXT, PLUS_INVITE_TITLE } from "@/components/chat/realtime/realtime-voice-bar";
+import { RealtimeVoiceBar, STATUS_TEXT, CREDIT_INVITE_TITLE } from "@/components/chat/realtime/realtime-voice-bar";
+import { LOW_CREDIT_WARNING, REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
 import { MIC_DENIED_MESSAGE, type RealtimeClientDeps } from "@/lib/tutor/realtime/use-realtime-tutor";
 
 vi.mock("next/link", () => ({
@@ -163,7 +164,17 @@ function fakeTrack() {
 
 type Call = { url: string; body: Record<string, unknown> | null };
 
-function makeDeps(options: { create?: Record<string, unknown>; createStatus?: number; micError?: string } = {}) {
+type DepsOptions = {
+  create?: Record<string, unknown>;
+  createStatus?: number;
+  micError?: string;
+  connected?: Record<string, unknown>;
+  connectedStatus?: number;
+  tick?: Record<string, unknown>;
+  tickStatus?: number;
+};
+
+function makeDeps(options: DepsOptions = {}) {
   const calls: Call[] = [];
   const track = fakeTrack();
   const clock = { now: 0 };
@@ -180,7 +191,18 @@ function makeDeps(options: { create?: Record<string, unknown>; createStatus?: nu
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
       calls.push({ url: String(url), body });
       if (String(url).endsWith("/end")) return new Response(JSON.stringify({ ok: true, conversationId: "conv-9", seconds: 10, chargedMinutes: 1, saved: true }));
-      if (String(url).endsWith("/tick")) return new Response(JSON.stringify({ ok: true, minute: 2, paidSeconds: 120 }));
+      if (String(url).endsWith("/connected")) {
+        return new Response(
+          JSON.stringify(options.connected ?? { ok: true, minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true }),
+          { status: options.connectedStatus ?? 200 },
+        );
+      }
+      if (String(url).endsWith("/tick")) {
+        return new Response(
+          JSON.stringify(options.tick ?? { ok: true, minute: 2, paidSeconds: 120, balance: 70, nextAffordable: true }),
+          { status: options.tickStatus ?? 200 },
+        );
+      }
       return new Response(
         JSON.stringify(
           options.create ?? {
@@ -188,10 +210,11 @@ function makeDeps(options: { create?: Record<string, unknown>; createStatus?: nu
             sessionId: "s-1",
             sdp: "v=0\r\nanswer",
             access: "paid",
-            trialSeconds: null,
             minuteSeconds: 60,
+            minuteCredits: 15,
+            warnSeconds: 15,
             maxSeconds: 1800,
-            tickLeadSeconds: 5,
+            tickLeadSeconds: 0,
             boardCardMax: 6,
           },
         ),
@@ -232,8 +255,10 @@ describe("ses çubuğu", () => {
     expect(calls[0]).toMatchObject({ url: "/api/tutor/realtime-session", body: { sdp: "v=0\r\noffer", conversationId: "c-1", prepId: "p-1" } });
     const channel = FakePeer.last!.channel;
     act(() => channel.open());
-    // Öğretmen ilk sözü söylesin.
+    // Öğretmen ilk sözü söylesin; bağlantı sunucuya bildirilir (ilk dakika o an düşer).
     expect(channel.sent).toContain(JSON.stringify({ type: "response.create" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    expect(calls.find((call) => call.url.endsWith("/connected"))!.body).toEqual({ sessionId: "s-1" });
     expect(screen.getByText(STATUS_TEXT.thinking)).toBeTruthy();
     act(() => {
       channel.emit({ type: "conversation.item.added", item: { id: "a1", type: "message", role: "assistant" } });
@@ -276,56 +301,86 @@ describe("ses çubuğu", () => {
     expect(screen.getByText(STATUS_TEXT.ended)).toBeTruthy();
   });
 
-  it("dakika dolmadan /tick ile süre uzatılır", async () => {
+  it("bağlantı kurulmadan /connected çağrılmaz (0 Kredi); vazgeçince /end bağlantısız gider", async () => {
+    const { deps, calls } = makeDeps();
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={deps} />);
+    await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
+    expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Dersi bitir" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/end"))).toBe(true));
+    expect(calls.find((call) => call.url.endsWith("/end"))!.body).toMatchObject({ connected: false });
+    expect(calls.some((call) => call.url.endsWith("/connected") || call.url.endsWith("/tick"))).toBe(false);
+  });
+
+  it("dakika bağlantıdan sayılır: 60. saniyede /tick ile sonraki dakika", async () => {
     const { deps, calls, clock } = makeDeps();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={deps} />);
     await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
-    clock.now = 55_000;
+    act(() => FakePeer.last!.channel.open());
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    clock.now = 59_000;
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(55_000);
+      await vi.advanceTimersByTimeAsync(59_000);
+    });
+    expect(calls.some((call) => call.url.endsWith("/tick"))).toBe(false);
+    clock.now = 60_000;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
     });
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/tick"))).toBe(true));
     expect(calls.find((call) => call.url.endsWith("/tick"))!.body).toMatchObject({ sessionId: "s-1", minute: 2 });
   });
 
-  it("deneme: sayaç görünür, süre dolunca Plus daveti; davet kapatılınca çubuğun işi biter", async () => {
-    const { deps, clock } = makeDeps({
-      create: {
-        ok: true,
-        sessionId: "s-t",
-        sdp: "v=0\r\nanswer",
-        access: "trial",
-        trialSeconds: 60,
-        minuteSeconds: 60,
-        maxSeconds: 60,
-        tickLeadSeconds: 5,
-        boardCardMax: 6,
-      },
+  it("bakiye sonraki dakikaya yetmiyor: son 15 sn'de nazik uyarı; dakika bitince temiz kapanış ve kredi daveti", async () => {
+    const { deps, calls, clock } = makeDeps({
+      connected: { ok: true, minute: 1, paidSeconds: 60, balance: 10, nextAffordable: false },
+      tick: { ok: false, code: "INSUFFICIENT_CREDITS", message: "x", required: 15, available: 10, deficit: 5 },
+      tickStatus: 402,
     });
     const onEnded = vi.fn();
     const onUpgrade = vi.fn();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} onUpgrade={onUpgrade} deps={deps} />);
-    await waitFor(() => expect(screen.getByText(/Ücretsiz deneme · 1:00/)).toBeTruthy());
-    clock.now = 60_500;
+    await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
+    act(() => FakePeer.last!.channel.open());
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    clock.now = 44_000;
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(44_000);
     });
-    expect(await screen.findByText(PLUS_INVITE_TITLE)).toBeTruthy();
-    expect(onEnded).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Plus'a geç" }));
+    expect(screen.queryByText(LOW_CREDIT_WARNING)).toBeNull();
+    clock.now = 45_500;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(await screen.findByText(LOW_CREDIT_WARNING)).toBeTruthy();
+    clock.now = 60_000;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(14_500);
+    });
+    expect(await screen.findByText(CREDIT_INVITE_TITLE)).toBeTruthy();
+    expect(screen.getByText(REFUSAL_MESSAGE.quota)).toBeTruthy();
+    // Konuşma kapanışta gönderilir (sohbete kaydedilir).
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/end"))?.body).toMatchObject({ reason: "quota" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kredi al" }));
     expect(onUpgrade).toHaveBeenCalled();
-    expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "trial_over" }));
+    expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "quota" }));
   });
 
-  it("ücretsiz deneme kullanılmışsa açılışta Plus daveti; kredi sayısı yazmaz", async () => {
-    const { deps } = makeDeps({ create: { ok: false, code: "trial_used", message: "Ücretsiz denemeni kullandın." }, createStatus: 402 });
+  it("açılışta bakiye bir dakikaya yetmiyor (402 INSUFFICIENT_CREDITS): kredi daveti, mikrofon kapanır", async () => {
+    const { deps, track } = makeDeps({
+      create: { ok: false, code: "INSUFFICIENT_CREDITS", message: "Canlı sesli öğretmenin bir dakikası 15 Kredi; şu an 9 Kredin var.", required: 15, available: 9, deficit: 6 },
+      createStatus: 402,
+    });
     const onEnded = vi.fn();
-    const { container } = render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={deps} />);
-    expect(await screen.findByText(PLUS_INVITE_TITLE)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Plus'a geç" }).getAttribute("href")).toBe("/pay?plan=plus");
-    expect(container.textContent).not.toMatch(/\bkredi\b/i);
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={deps} />);
+    expect(await screen.findByText(CREDIT_INVITE_TITLE)).toBeTruthy();
+    expect(screen.getByText(/şu an 9 Kredin var/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Kredi al" }).getAttribute("href")).toBe("/pay");
+    expect(track.stop).toHaveBeenCalled();
+    // Plus dili yok.
+    expect(document.body.textContent).not.toMatch(/Plus'a geç|Plus'ta/);
     fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
-    expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "plus" }));
+    expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "credits" }));
   });
 
   it("mikrofon izni reddedilirse dostça yol gösterir; yeniden denenebilir", async () => {

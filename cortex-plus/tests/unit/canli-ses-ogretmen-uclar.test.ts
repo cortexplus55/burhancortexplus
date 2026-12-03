@@ -29,6 +29,7 @@ vi.mock("@/lib/tutor/realtime/session", async (importOriginal) => {
 import { POST as createPOST } from "@/app/api/tutor/realtime-session/route";
 import { POST as tickPOST } from "@/app/api/tutor/realtime-session/tick/route";
 import { POST as endPOST } from "@/app/api/tutor/realtime-session/end/route";
+import { POST as connectedPOST } from "@/app/api/tutor/realtime-session/connected/route";
 
 const request = (body: unknown) =>
   new Request("http://localhost/api/tutor/realtime-session", {
@@ -49,6 +50,7 @@ describe("canlı ses uçlarının kapısı", () => {
     expect((await createPOST(request({ sdp: "v=0 abcdefgh" }))).status).toBe(401);
     expect((await tickPOST(request({}))).status).toBe(401);
     expect((await endPOST(request({}))).status).toBe(401);
+    expect((await connectedPOST(request({}))).status).toBe(401);
   });
 
   it("teacher.v2 bayrağı kapalıyken 404 (özellik görünmez)", async () => {
@@ -58,11 +60,13 @@ describe("canlı ses uçlarının kapısı", () => {
     expect(state.created).toBe(0);
     expect((await tickPOST(request({ sessionId: "00000000-0000-4000-8000-000000000001", minute: 2 }))).status).toBe(404);
     expect((await endPOST(request({ sessionId: "00000000-0000-4000-8000-000000000001" }))).status).toBe(404);
+    expect((await connectedPOST(request({ sessionId: "00000000-0000-4000-8000-000000000001" }))).status).toBe(404);
   });
 
   it("geçersiz gövde 400; geçerli gövde oturum akışına gider, önbelleğe alınmaz", async () => {
     expect((await createPOST(request({ sdp: 5 }))).status).toBe(400);
     expect((await tickPOST(request({ sessionId: "x", minute: 2 }))).status).toBe(400);
+    expect((await connectedPOST(request({ sessionId: "x" }))).status).toBe(400);
     const response = await createPOST(request({ sdp: "v=0\r\nabcdefgh" }));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -74,6 +78,7 @@ describe("canlı ses uçlarının kapısı", () => {
     expect(create).toContain('scope: "tutor-realtime-session", limit: 6');
     expect(create).toContain("export const maxDuration = 120;");
     expect(readFileSync("src/app/api/tutor/realtime-session/tick/route.ts", "utf8")).toContain("export const maxDuration = 120;");
+    expect(readFileSync("src/app/api/tutor/realtime-session/connected/route.ts", "utf8")).toContain("export const maxDuration = 120;");
     const guard = readFileSync("src/lib/tutor/realtime/route-guard.ts", "utf8");
     expect(guard).toContain("isFeatureEnabled(guard.ctx.service, TEACHER_V2_FLAG, guard.ctx.userId)");
     expect(guard).toContain("after(task)");

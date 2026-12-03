@@ -6,8 +6,9 @@ import { tickBodySchema, tickRealtimeSession } from "@/lib/tutor/realtime/sessio
 export const maxDuration = 120;
 
 /**
- * Bir sonraki dakika (teacher.v2, 21 Kasım 2026). İstemci her dakikanın bitiminden 5 sn önce ister; uç dakikanın
- * kredisini ayırır, tam geçen dakikayı kesinleştirir. Ayıramazsa çağrıyı kapatır ve söyler. Dakikada 20.
+ * Bir sonraki dakika (teacher.v2, 21 Kasım 2026; Merkezi Kredi 3 Aralık 2026). İstemci her dakika başında ister; uç
+ * sunucu saatiyle dakikanın başladığını görünce 15 Krediyi düşer (aynı dakika ikinci kez kesilmez). Yetmezse eksiye
+ * düşürmeden çağrıyı kapatır ve 402 `INSUFFICIENT_CREDITS` döner. Dakikada 20.
  */
 export async function POST(request: Request) {
   const guard = await realtimeGuard(request, { scope: "tutor-realtime-tick", limit: 20, dailyLimit: 2000 });

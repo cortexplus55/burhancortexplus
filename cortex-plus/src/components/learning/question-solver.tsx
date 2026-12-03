@@ -6,7 +6,24 @@ import { useDismiss } from "@/lib/ui/use-dismiss";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { MathText } from "@/components/learning/math-text";
 import { RememberCard } from "@/components/chat/remember-card";
-import { requestSolve, SOLVE_STAGE_LABEL, solvePhaseAfter, type SolveDone, type SolvePhase } from "@/lib/solve/solve-client";
+import {
+  confirmSolveBatch,
+  detectSolveQuestions,
+  releaseSolveBatch,
+  requestSolve,
+  SOLVE_STAGE_LABEL,
+  solvePhaseAfter,
+  type SolveDone,
+  type SolvePhase,
+} from "@/lib/solve/solve-client";
+import {
+  namedQuestionNumber,
+  questionNote,
+  sequenceLabel,
+  sequenceOfferLine,
+  solveAllLabel,
+  solveOneLabel,
+} from "@/lib/solve/multi-question";
 import { solutionAnswerLine } from "@/lib/solve/solution-markdown";
 import type { SolveStatus } from "@/lib/solve/solve-run";
 import {
@@ -58,7 +75,14 @@ export function QuestionSolver({
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [paywall, setPaywall] = useState(false);
   const [paywallMeter, setPaywallMeter] = useState<"photo" | "chat">("photo");
-  const [paywallMessage, setPaywallMessage] = useState("Bu soru için bugünkü hakkın yetmiyor.");
+  const [paywallMessage, setPaywallMessage] = useState("Bu soru için kredin yetmiyor.");
+  /** Fotoğrafta birden çok soru bulundu: kredi düşmeden önce teklif (numaralar sayfadaki sırayla). */
+  const [offer, setOffer] = useState<string[] | null>(null);
+  const [counting, setCounting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  /** "Hepsini çöz": sorular sırayla, kartlar alt alta. */
+  const [batch, setBatch] = useState<{ total: number; items: { n: string; phase: SolvePhase }[] } | null>(null);
+  const batchRef = useRef<{ batchId: string; pending: string[] } | null>(null);
   const [seconds, setSeconds] = useState(0);
   // Sayfa yenilenince geri gelen çözümün fotoğrafı (küçük kopya); yeni seçilen fotoğraf varken o gösterilir.
   const [restoredImage, setRestoredImage] = useState<string | null>(null);
@@ -95,6 +119,15 @@ export function QuestionSolver({
     };
   }, [phase, text, restoredImage, prepId]);
 
+  // Sayfadan çıkarken yarıda kalan toplu çözüm: çözümü başlamamış soruların kredisi iade edilir.
+  useEffect(
+    () => () => {
+      if (batchRef.current) releaseSolveBatch({ batchId: batchRef.current.batchId, questions: batchRef.current.pending });
+      batchRef.current = null;
+    },
+    [],
+  );
+
   useEffect(() => {
     if (phase.kind !== "solving") return;
     setSeconds(0);
@@ -103,7 +136,8 @@ export function QuestionSolver({
     return () => window.clearInterval(timer);
   }, [phase.kind]);
 
-  const canSolve = phase.kind !== "solving" && (Boolean(file) || text.trim().length >= 8);
+  const busy = phase.kind === "solving" || counting || confirming;
+  const canSolve = !busy && (Boolean(file) || text.trim().length >= 8);
 
   function pick(next: File | undefined) {
     if (!next) return;
@@ -112,37 +146,158 @@ export function QuestionSolver({
       return;
     }
     setFile(next);
+    setOffer(null);
     setPhase({ kind: "idle" });
   }
 
+  function openPaywall(code: string | undefined, message: string) {
+    setPaywallMeter(code === "free_chat_limit" ? "chat" : "photo");
+    setPaywallMessage(message);
+    setPaywall(true);
+  }
+
+  /*
+    Merkezi Kredi (3 Aralık 2026): soru başına 2 Kredi. Fotoğraf önce kredisiz sayılır; birden çok soru varsa kredi
+    düşmeden önce teklif ("2 soru bulundu · Toplam 4 Kredi"). Notta adıyla istenen soru ("3. soruyu çöz") sayılmaz.
+  */
   async function solve() {
     if (!canSolve) return;
+    if (file && !namedQuestionNumber(text)) {
+      setCounting(true);
+      setPhase({ kind: "idle" });
+      const counted = await detectSolveQuestions({ file, text }).catch(() => ({ kind: "unknown" as const }));
+      setCounting(false);
+      if (counted.kind === "refused") {
+        if (counted.status === 402) openPaywall(counted.code, counted.message);
+        setPhase({ kind: "error", message: counted.message, status: counted.status });
+        return;
+      }
+      if (counted.kind === "count" && counted.numbers.length >= 2) {
+        setOffer(counted.numbers);
+        return;
+      }
+    }
+    await solveSingle(text);
+  }
+
+  async function solveSingle(note: string) {
+    setOffer(null);
     setPhase({ kind: "solving", stage: "solving" });
     setReviewToken(null);
     setRestoredImage(null);
     thumbRef.current = file ? solutionThumbnail(file) : null;
-    await requestSolve({ file, text, review: Boolean(prep) }, (event) => {
+    await requestSolve({ file, text: note, review: Boolean(prep) }, (event) => {
       if (event.type === "reviewable") {
         setReviewToken(event.token);
         return;
       }
-      if (event.type === "error" && event.status === 402) {
-        setPaywallMeter(event.code === "free_chat_limit" ? "chat" : "photo");
-        setPaywallMessage(event.message);
-        setPaywall(true);
-      }
+      if (event.type === "error" && event.status === 402) openPaywall(event.code, event.message);
       setPhase((current) => solvePhaseAfter(current, event));
     });
   }
 
+  /** "Hepsini çöz": tek onayla bütün soruların kredisi düşer, sonra sorular sırayla çözülür (kartlar alt alta). */
+  async function solveAll(numbers: string[]) {
+    const batchId = crypto.randomUUID();
+    setConfirming(true);
+    const charge = await confirmSolveBatch({ batchId, questions: numbers, photo: true }).catch(() => null);
+    setConfirming(false);
+    if (!charge || charge.kind === "refused") {
+      const message = charge?.message ?? "Kredi şu an düşülemedi. Kredin düşmedi; yeniden dene.";
+      if (charge?.status === 402) openPaywall(charge.code, message);
+      setPhase({ kind: "error", message, status: charge?.status });
+      return;
+    }
+    setOffer(null);
+    setReviewToken(null);
+    setRestoredImage(null);
+    batchRef.current = { batchId, pending: [...numbers] };
+    setBatch({ total: numbers.length, items: numbers.map((n) => ({ n, phase: { kind: "solving", stage: "solving" } })) });
+    for (let index = 0; index < numbers.length; index += 1) {
+      const n = numbers[index]!;
+      if (batchRef.current?.batchId !== batchId) return;
+      batchRef.current.pending = numbers.slice(index + 1);
+      // Sıradaki soru ilk çözüm ekrana düşünce başlar (denetim arkada sürer).
+      await new Promise<void>((resolve) => {
+        let released = false;
+        const release = () => {
+          if (!released) {
+            released = true;
+            resolve();
+          }
+        };
+        void requestSolve({ file, text: questionNote(n), batchId, question: n }, (event) => {
+          setBatch((current) => {
+            if (!current || batchRef.current?.batchId !== batchId) return current;
+            const items = current.items.map((item, at) =>
+              at === index ? { ...item, phase: solvePhaseAfter(item.phase, event) } : item,
+            );
+            return { ...current, items };
+          });
+          if (event.type === "solution" || event.type === "error") release();
+        })
+          .catch(() => undefined)
+          .finally(release);
+      });
+    }
+    if (batchRef.current?.batchId === batchId) batchRef.current = null;
+  }
+
   function reset() {
+    // Yarıda bırakılan toplu çözüm: çözümü başlamamış soruların kredisi iade edilir.
+    if (batchRef.current) releaseSolveBatch({ batchId: batchRef.current.batchId, questions: batchRef.current.pending });
+    batchRef.current = null;
     clearActiveSolution();
     thumbRef.current = null;
     setRestoredImage(null);
     setReviewToken(null);
     setFile(null);
     setText("");
+    setOffer(null);
+    setBatch(null);
     setPhase({ kind: "idle" });
+  }
+
+  if (batch) {
+    return (
+      <div className="cp-solver" data-state="batch">
+        <ol className="cp-solver-batch" aria-label="Sorular">
+          {batch.items.map((item, index) => (
+            <li key={`${item.n}-${index}`} className="cp-solver-batch-item">
+              <p className="cp-solver-batch-label">{sequenceLabel(index + 1, batch.total, item.n)}</p>
+              {item.phase.kind === "done" ? (
+                <SolutionView
+                  phase={item.phase}
+                  imageSrc={previewUrl}
+                  initialTutorStyle={tutorStyleForView(view)}
+                  onViewChange={setView}
+                  sequenced
+                />
+              ) : item.phase.kind === "error" ? (
+                <p className="cp-solver-error" role="alert">
+                  <TriangleAlert aria-hidden /> {item.phase.message}
+                </p>
+              ) : (
+                <p className="cp-solver-batch-wait" aria-live="polite">
+                  {item.phase.kind === "solving" ? SOLVE_STAGE_LABEL[item.phase.stage] : "Sırada"}
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+        <button type="button" className="cp-solver-secondary" onClick={reset}>
+          <RotateCcw aria-hidden /> Yeni soru
+        </button>
+        <CreditGate
+          open={paywall}
+          onOpenChange={setPaywall}
+          action="IMAGE_SOLUTION"
+          meter={paywallMeter}
+          message={paywallMessage}
+          returnPath="/soru-coz"
+        />
+      </div>
+    );
   }
 
   return (
@@ -208,9 +363,32 @@ export function QuestionSolver({
             placeholder={file ? "Örneğin: 3. soruyu çöz" : "Soruyu ve şıklarını buraya yaz"}
             onChange={(e) => setText(e.target.value)}
           />
-          <button type="button" className="cp-solver-go" disabled={!canSolve} onClick={() => void solve()}>
-            {phase.kind === "solving" ? `${SOLVE_STAGE_LABEL[phase.stage]} ${seconds} sn` : "Çöz"}
-          </button>
+          {offer ? (
+            <div className="cp-solver-offer" role="group" aria-label="Kaç soru çözülsün?">
+              <p className="cp-solver-offer-line">{sequenceOfferLine(offer.length, offer.length, false)}</p>
+              <button type="button" className="cp-solver-go" disabled={busy} onClick={() => void solveAll(offer)}>
+                {solveAllLabel(offer.length)}
+              </button>
+              <div className="cp-solver-offer-one">
+                {offer.map((n) => (
+                  <button key={n} type="button" className="cp-solver-pick" disabled={busy} onClick={() => void solveSingle(questionNote(n))}>
+                    {solveOneLabel(n)}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="cp-solver-link" disabled={busy} onClick={() => setOffer(null)}>
+                Vazgeç
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="cp-solver-go" disabled={!canSolve} onClick={() => void solve()}>
+              {phase.kind === "solving"
+                ? `${SOLVE_STAGE_LABEL[phase.stage]} ${seconds} sn`
+                : counting
+                  ? SOLVE_STAGE_LABEL.counting
+                  : "Çöz"}
+            </button>
+          )}
           {phase.kind === "error" ? (
             <p className="cp-solver-error" role="alert">
               <TriangleAlert aria-hidden /> {phase.message}

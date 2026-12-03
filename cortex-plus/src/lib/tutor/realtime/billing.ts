@@ -1,137 +1,125 @@
 import {
+  REALTIME_CONNECT_WINDOW_SECONDS,
   REALTIME_MAX_MINUTES,
+  REALTIME_MINUTE_CREDITS,
   REALTIME_MINUTE_GRACE_SECONDS,
   REALTIME_MINUTE_SECONDS,
-  REALTIME_TRIAL_SECONDS,
-  REALTIME_UNCONNECTED_WINDOW_SECONDS,
+  REALTIME_TICK_EARLY_SECONDS,
   REALTIME_WATCHDOG_GRACE_SECONDS,
-  type RealtimeAccess,
+  type RealtimeEndReason,
 } from "@/lib/tutor/realtime/config";
 
 /*
-  Canlı sesli öğretmenin ücret kuralı (21 Kasım 2026, Burhan'ın kararı: dakikası 60 kredi, başlayan dakika ödenir).
-  Saf hesap; zaman her yerde SUNUCU saatidir (istemcinin bildirdiği süre ücrete girmez).
+  Canlı sesli öğretmenin ücret kuralı (Merkezi Kredi, 3 Aralık 2026, Burhan'ın kararı; 21 Kasım'ın "dakika başında
+  ayırma + 5 sn" kuralının yerine). Saf hesap; zaman her yerde SUNUCU saatidir (istemcinin bildirdiği süre ücrete
+  girmez).
 
-  - Dakika n, oturumun başlangıcından (n − 1) × 60 sn sonra başlar ve kredisi o dakika başlamadan ayrılır (dakika 1
-    oturum açılırken, sonrakiler /tick ile).
-  - Ayrılan dakika, oturum bittiğinde o dakikanın ilk REALTIME_MINUTE_GRACE_SECONDS (5) saniyesi geçmişse ÖDENİR
-    (kesinleşir); geçmemişse ya da dakika hiç başlamadıysa İADE edilir. Yani "Durdur"a 2:05'te ya da sonra basan
-    3 dakika öder, 2:04'te basan 2 dakika (3. dakikanın kredisi 1:55'te ayrılmıştı, iade edilir).
-  - Tam geçen dakika bir sonraki dakika ayrılırken kesinleşir (bekleyen satır uzun durmasın).
-  - Bağlantı hiç kurulmadan REALTIME_UNCONNECTED_WINDOW_SECONDS içinde biten oturum: bütün dakikalar iade (günde sınırlı,
-    çağıran sayar).
+  - Saat bağlantıyla başlar (`connectedAt`: istemci /connected dedi, sunucu o an kaydetti). Oturum açılırken ve mikrofon
+    izni beklenirken kredi düşmez; bağlantı kurulmazsa 0 Kredi.
+  - Dakika n, bağlantıdan (n − 1) × 60 sn sonra başlar; kredisi (15) o dakika BAŞLAYINCA doğrudan düşer (rezervasyon
+    yok). Anahtar `live_voice:<oturum>:min:<n>`: aynı dakika ikinci kez kesilmez. Dakika 1 bağlantı anında.
+  - Bağlantıdan sonraki ilk REALTIME_MINUTE_GRACE_SECONDS (5) içinde teknik hatayla (kopma, hata) biten görüşmede ilk
+    dakika kendiliğinden iade edilir. Öğrencinin kendi "Durdur"u teknik hata değildir.
+  - Saat farkı payıyla erken düşen ama hiç başlamadan biten dakika iade edilir.
+  - Bakiye bir sonraki dakikaya yetmezse o dakika düşmez, görüşme temizce kapanır (bakiye eksiye düşmez).
 */
 
 export const MINUTE_MS = REALTIME_MINUTE_SECONDS * 1000;
 export const GRACE_MS = REALTIME_MINUTE_GRACE_SECONDS * 1000;
+export const TICK_EARLY_MS = REALTIME_TICK_EARLY_SECONDS * 1000;
+export const CONNECT_WINDOW_MS = REALTIME_CONNECT_WINDOW_SECONDS * 1000;
 
-export type MinuteSettle = "pending" | "committed" | "refunded";
-export type MinuteEntry = { minute: number; reservationId: string | null; settle: MinuteSettle };
+/** Düşen dakika: defter anahtarı ve düşen tutar (kurucuda 0). */
+export type MinuteCharge = { minute: number; key: string; charged: number; settle: "charged" | "refunded" };
 
-/** Dakikanın kredi ayırma anahtarı: aynı dakika iki kez ayrılmaz (çift /tick aynı satırı bulur). */
-export function minuteReservationKey(sessionId: string, minute: number): string {
-  return `realtime_voice:${sessionId}:m${minute}`;
+/** Dakikanın defter anahtarı (`deduct_user_credits` / `refund_user_credits`). */
+export function minuteChargeKey(sessionId: string, minute: number): string {
+  return `live_voice:${sessionId}:min:${minute}`;
 }
 
-/** Dakika n'nin başladığı an (ms). */
-export function minuteStartMs(startedAt: number, minute: number): number {
-  return startedAt + (minute - 1) * MINUTE_MS;
+/** Dakika n'nin başladığı an (ms), bağlantıdan sayılır. */
+export function minuteStartMs(connectedAt: number, minute: number): number {
+  return connectedAt + (minute - 1) * MINUTE_MS;
 }
 
-/** Oturum `endedAt` anında bittiyse dakika n ödenir mi. */
-export function minuteChargeable(startedAt: number, minute: number, endedAt: number): boolean {
-  return endedAt - minuteStartMs(startedAt, minute) >= GRACE_MS;
+/** Ödenen sürenin bittiği an: bağlantı + düşen dakika × 60 sn. */
+export function paidUntilMs(connectedAt: number, minutes: number): number {
+  return connectedAt + Math.max(1, minutes) * MINUTE_MS;
 }
 
-/** Ödenen sürenin bittiği an: ücretlide ayrılmış dakikaların sonu, denemede deneme süresinin sonu. */
-export function paidUntilMs(startedAt: number, access: RealtimeAccess, minutes: number): number {
-  if (access === "trial") return startedAt + REALTIME_TRIAL_SECONDS * 1000;
-  return startedAt + Math.max(1, minutes) * MINUTE_MS;
+/**
+ * Bekçinin çağrıyı kapatacağı an: bağlantı henüz bildirilmediyse açılıştan REALTIME_CONNECT_WINDOW_SECONDS sonra,
+ * bağlandıysa ödenen sürenin bitiminden REALTIME_WATCHDOG_GRACE_SECONDS sonra.
+ */
+export function watchdogDueMs(input: { startedAt: number; connectedAt: number | null; minutes: number }): number {
+  if (input.connectedAt === null) return input.startedAt + CONNECT_WINDOW_MS;
+  return paidUntilMs(input.connectedAt, input.minutes) + REALTIME_WATCHDOG_GRACE_SECONDS * 1000;
 }
 
-/** Bekçinin çağrıyı kapatacağı an: ödenen sürenin bitiminden REALTIME_WATCHDOG_GRACE_SECONDS sonra (denemede 5 sn). */
-export function watchdogDueMs(startedAt: number, access: RealtimeAccess, minutes: number): number {
-  const grace = access === "trial" ? 5_000 : REALTIME_WATCHDOG_GRACE_SECONDS * 1000;
-  return paidUntilMs(startedAt, access, minutes) + grace;
+/** Görüşmenin ücrete esas süresi (sn): bağlantıdan bitişe, ödenen süreyi geçemez; bağlanmadıysa 0. */
+export function billedSeconds(connectedAt: number | null, minutes: number, endedAt: number): number {
+  if (connectedAt === null || minutes < 1) return 0;
+  const end = Math.min(endedAt, paidUntilMs(connectedAt, minutes));
+  return Math.max(0, Math.round((end - connectedAt) / 1000));
 }
 
-/** Oturumun ücrete esas süresi (sn): bitiş ödenen süreyi geçemez. */
-export function billedSeconds(startedAt: number, access: RealtimeAccess, minutes: number, endedAt: number): number {
-  const end = Math.min(endedAt, paidUntilMs(startedAt, access, minutes));
-  return Math.max(0, Math.round((end - startedAt) / 1000));
+/** Bir sonraki dakikanın kredisi var mı (kurucu muaf). */
+export function nextMinuteAffordable(balance: number | null, exempt: boolean): boolean {
+  return exempt || (balance !== null && balance >= REALTIME_MINUTE_CREDITS);
 }
 
 export type TickDecision =
-  | { kind: "reserve"; minute: number }
-  /** Bu dakika zaten ayrılmış (aynı /tick yeniden geldi). */
+  | { kind: "charge"; minute: number }
+  /** Bu dakika zaten düştü (aynı /tick yeniden geldi). */
   | { kind: "already"; minute: number }
-  /** Çok erken: dakikanın başlamasına 30 sn'den fazla var. */
+  /** Dakika daha başlamadı (saat farkı payından erken). */
   | { kind: "early" }
   | { kind: "max_duration" }
-  /** Sırayı atlayan istek (2'den sonra 4). */
+  /** Sırayı atlayan istek (2'den sonra 4) ya da bağlantıdan önce gelen /tick. */
   | { kind: "invalid" };
 
-export const TICK_EARLY_MS = 30_000;
-
-/** /tick'in istediği dakikaya karar. `paidMinutes` = şu ana kadar ayrılmış dakika sayısı. */
-export function tickDecision(input: { startedAt: number; paidMinutes: number; requested: number; now: number }): TickDecision {
-  const { startedAt, paidMinutes, requested, now } = input;
-  if (!Number.isInteger(requested) || requested < 2) return { kind: "invalid" };
+/** /tick'in istediği dakikaya karar. `paidMinutes` = şu ana kadar düşen dakika sayısı. */
+export function tickDecision(input: {
+  connectedAt: number | null;
+  paidMinutes: number;
+  requested: number;
+  now: number;
+}): TickDecision {
+  const { connectedAt, paidMinutes, requested, now } = input;
+  if (connectedAt === null || !Number.isInteger(requested) || requested < 2) return { kind: "invalid" };
   if (requested <= paidMinutes) return { kind: "already", minute: paidMinutes };
   if (requested !== paidMinutes + 1) return { kind: "invalid" };
   if (requested > REALTIME_MAX_MINUTES) return { kind: "max_duration" };
-  if (minuteStartMs(startedAt, requested) - now > TICK_EARLY_MS) return { kind: "early" };
-  return { kind: "reserve", minute: requested };
+  if (minuteStartMs(connectedAt, requested) - now > TICK_EARLY_MS) return { kind: "early" };
+  return { kind: "charge", minute: requested };
 }
 
-export type SettlePlan = { commit: MinuteEntry[]; refund: MinuteEntry[]; chargedMinutes: number };
+/** Teknik bitiş: kopma ve hata (öğrencinin "Durdur"u, kredi bitişi, tavan ve yeni oturum değil). */
+export function technicalEnd(reason: RealtimeEndReason): boolean {
+  return reason === "disconnected" || reason === "error";
+}
 
 /**
- * Bitişte bekleyen dakikaların kaderi. `refundAll` (bağlantı hiç kurulmadı) her bekleyen dakikayı iade eder.
- * Daha önce kesinleşmiş dakika sayıma girer, yeniden işlenmez.
+ * Bitişte iade edilecek dakikalar: (1) bağlantıdan sonraki ilk 5 sn içinde teknik hatayla biten görüşmenin ilk
+ * dakikası; (2) saat farkı payıyla erken düşüp hiç başlamamış dakikalar. Daha önce iade edilen tekrar işlenmez.
  */
-export function settlePlan(input: {
-  startedAt: number;
-  minutes: readonly MinuteEntry[];
+export function refundPlan(input: {
+  connectedAt: number | null;
+  minutes: readonly MinuteCharge[];
   endedAt: number;
-  refundAll?: boolean;
-}): SettlePlan {
-  const commit: MinuteEntry[] = [];
-  const refund: MinuteEntry[] = [];
-  let chargedMinutes = 0;
-  for (const entry of input.minutes) {
-    if (entry.settle === "committed") {
-      chargedMinutes += 1;
-      continue;
-    }
-    if (entry.settle === "refunded") continue;
-    if (!input.refundAll && minuteChargeable(input.startedAt, entry.minute, input.endedAt)) {
-      commit.push(entry);
-      chargedMinutes += 1;
-    } else {
-      refund.push(entry);
-    }
-  }
-  return { commit, refund, chargedMinutes };
-}
-
-/** Tam geçmiş (bir sonraki dakika ayrılırken kesinleşecek) bekleyen dakikalar. */
-export function elapsedPending(input: { startedAt: number; minutes: readonly MinuteEntry[]; now: number }): MinuteEntry[] {
-  return input.minutes.filter(
-    (entry) => entry.settle === "pending" && minuteChargeable(input.startedAt, entry.minute, input.now),
+  reason: RealtimeEndReason;
+}): MinuteCharge[] {
+  const { connectedAt, minutes, endedAt, reason } = input;
+  if (connectedAt === null) return [];
+  const grace = technicalEnd(reason) && endedAt - connectedAt < GRACE_MS;
+  return minutes.filter(
+    (entry) =>
+      entry.settle === "charged" &&
+      ((grace && entry.minute === 1) || minuteStartMs(connectedAt, entry.minute) > endedAt),
   );
 }
 
-/** Bağlantısız erken bitiş: iade hakkı doğar mı (günlük sayaç çağıranda). */
-export function unconnectedRefundEligible(input: {
-  connected: boolean;
-  startedAt: number;
-  endedAt: number;
-  paidMinutes: number;
-}): boolean {
-  return (
-    !input.connected &&
-    input.paidMinutes <= 1 &&
-    input.endedAt - input.startedAt <= REALTIME_UNCONNECTED_WINDOW_SECONDS * 1000
-  );
+/** Ödenen dakika sayısı (iade edilenler hariç). */
+export function chargedMinutes(minutes: readonly MinuteCharge[]): number {
+  return minutes.filter((entry) => entry.settle === "charged").length;
 }
