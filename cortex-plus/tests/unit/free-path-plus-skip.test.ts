@@ -53,7 +53,8 @@ describe("Plus adımını atlayan yerler", () => {
     const page = readSource("src/app/deneme-sinavlari/[prepId]/page.tsx");
     // Faz 2 (madde 2): sayfa aynı kararı oturum bağlamından verir (`pathSkipKindsForView`, aynı kural).
     expect(page).toContain("pathSkipKindsForView(service, user.id, supabase)");
-    expect(page).toMatch(/node\.status === "ready" && !skipKinds\.has\(node\.kind\)/);
+    // 3 Aralık 2026: "Sıradaki" yolun etkin adımıdır (sıralı yol; Plus adımı da Aç ya da Atla ile geçilir).
+    expect(page).toContain("const ready = activePathNode(nodes);");
     expect(readSource("src/app/deneme-sinavlari/[prepId]/degerlendirme/page.tsx")).toContain("skipKinds,");
     const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
     expect(route).toContain("skipKindsRead ??= pathSkipKinds(service, userId)");

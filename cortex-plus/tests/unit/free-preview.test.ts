@@ -98,7 +98,6 @@ describe("ücretsiz önizleme", () => {
     expect(read("src/lib/documents/photo-quota.ts").match(/billingExempt\(service, userId\)/g)?.length).toBe(2);
     expect(read("src/lib/documents/document-limits.ts")).toMatch(/if \(preview\) unlimited = false;/);
     expect(read("src/lib/credits/spendable-server.ts")).toMatch(/preview \? previewAllowanceLeft\(preview, now\) : Number\.POSITIVE_INFINITY/);
-    expect(read("src/lib/learning/lesson-prefetch.ts")).toMatch(/spendableCredits\(service, userId, now\)\) >= cost/);
     // Sohbet ve soru çözücüde muafiyet SQL'de (credit_reserve_metered): yönetici önizlemedeyse sayaca girer.
     expect(read("src/app/api/ai/chat/route.ts")).not.toContain("billingExempt");
     expect(read("src/lib/solve/solve-run.ts")).not.toContain("billingExempt");

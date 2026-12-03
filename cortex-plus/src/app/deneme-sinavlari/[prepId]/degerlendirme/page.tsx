@@ -74,7 +74,7 @@ export default async function ExamPrepAssessmentPage({
     title: row.title as string,
     dayIndex: row.day_index as number,
     sortOrder: row.sort_order as number,
-    status: row.status as "locked" | "ready" | "done",
+    status: row.status as "locked" | "ready" | "done" | "skipped",
     sessionMeta:
       row.session_meta && typeof row.session_meta === "object"
         ? (row.session_meta as { role?: string; topicTitle?: string; topicId?: string })

@@ -178,14 +178,14 @@ describe("retargetNodeTopic", () => {
     ).toBeNull();
   });
 
-  it("rota: yeniden hedef yerel oturumdan sonra, önceden yazım anahtarından ve kaynak çözümünden önce", () => {
+  it("rota: yeniden hedef yerel oturumdan sonra ve kaynak çözümünden önce (önceden yazım anahtarı 3 Aralık 2026'da kalktı)", () => {
     // Açılış 30 Ekim 2026 bölmesinden beri aşamalı: sıra `node/start.ts`'teki çağrı sırasıdır.
     const start = readSource("src/lib/learning/node/start.ts").replace(/\r\n/g, "\n");
     const at = start.indexOf("const retarget = await retargetNodeTopic(service, {");
     expect(readSource("src/lib/learning/node/local-session.ts")).toContain("practiceTopics = local.topics;");
     expect(at).toBeGreaterThan(start.indexOf("await openLocalSession(context"));
     expect(start.indexOf("await openLocalSession(context")).toBeGreaterThan(0);
-    expect(at).toBeLessThan(start.indexOf("const variant = prefetchVariant(kind, {"));
+    expect(start).not.toContain("prefetchVariant(");
     expect(readSource("src/lib/learning/node/source.ts")).toContain("const mappedPages = topicWiden ? undefined : sessionMeta?.sourcePages;");
     expect(at).toBeLessThan(start.indexOf("await resolveStartSource(context"));
     // İçerik sorulan konunun adını taşır: bitişte kanıt ve yanılgı o konuya.

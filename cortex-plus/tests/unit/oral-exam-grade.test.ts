@@ -12,7 +12,8 @@ import {
   syllabusWeightLine,
   visibleProbe,
 } from "@/lib/learning/oral-exam";
-import { nodeNeedsStudentUnlock, studentMayStartNode, studyNodeAria, studyNodeOpenable } from "@/lib/learning/study-tools";
+import { studyNodeAria, studyNodeOpenable } from "@/lib/learning/study-tools";
+import { mayOpenPathStep, pathStepAccess } from "@/lib/learning/path-step-access";
 
 const chemistrySource = "Sınırlayıcı bileşen bulunur: mol sayısı stokiyometrik katsayıya bölünür. Verim %80.";
 const lawSource = "Borçlar hukukunda irade sakatlığı hata, hile ve ikrahtır. İrade fesadı sözleşmeyi sakatlar.";
@@ -427,44 +428,41 @@ describe("oral exam grading is grounded for every subject", () => {
   });
 });
 
-// 27 Ekim 2026: sıradaki adım öneridir. Öğrenci kendi kilitli düğümünü açar.
-// Gizli düğüm kapalı kalır. Önceden yazım durumu değiştirmez. Sırası gelmeden biten
-// düğüm sonrakini kendiliğinden açmaz.
+// 3 Aralık 2026 (Merkezi Kredi): yol sıralı. Öğrenci etkin adımı "Aç" ya da "Atla (0 Kredi)" ile geçer;
+// ilerideki adım kilitli kalır (27 Ekim'in "öğrenci kendi kilitli düğümünü açar" kuralı bilerek değişti).
+// Gizli düğüm kapalı kalır. Açılmış, biten ve atlanan adım her zaman yeniden açılır.
 describe("study path opens in order", () => {
-  it("lets the student start a locked node and keeps a hidden node closed", () => {
-    expect(studentMayStartNode("locked")).toBe(true);
-    expect(studentMayStartNode("locked", "quiz")).toBe(true);
-    expect(studentMayStartNode("locked", "lesson")).toBe(true);
-    expect(studentMayStartNode("ready")).toBe(true);
-    expect(studentMayStartNode("done")).toBe(true);
-    expect(studentMayStartNode("hidden")).toBe(false);
-    expect(nodeNeedsStudentUnlock("locked")).toBe(true);
-    expect(nodeNeedsStudentUnlock("ready")).toBe(false);
-    expect(studyNodeOpenable("locked", "written_exam")).toBe(true);
+  it("opens only the active step among locked ones; done, skipped and ready steps stay open; hidden stays closed", () => {
+    expect(studyNodeOpenable("locked", "n2", "n2")).toBe(true);
+    expect(studyNodeOpenable("locked", "n2", "n3")).toBe(false);
+    expect(studyNodeOpenable("locked")).toBe(false);
+    expect(studyNodeOpenable("ready")).toBe(true);
+    expect(studyNodeOpenable("done")).toBe(true);
+    expect(studyNodeOpenable("skipped")).toBe(true);
     expect(studyNodeOpenable("hidden")).toBe(false);
     expect(studyNodeAria("locked")).toBe("kilitli");
+    expect(studyNodeAria("skipped")).toBe("atlandı");
+    expect(mayOpenPathStep({ id: "n3", status: "locked" }, "n2")).toBe(false);
+    expect(pathStepAccess({ id: "n2", status: "locked" }, "n2")).toBe("active");
   });
 
-  it("unlocks on the student's start and leaves prefetch status alone", () => {
+  it("the node route and the page share the same sequential gate; no student unlock, no prefetch", () => {
     const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
-    expect(route).toContain('"choose"');
-    expect(route).toContain("nodeNeedsStudentUnlock");
-    expect(route).toContain("if (!prefetch && nodeNeedsStudentUnlock(node.status))");
-    expect(route).toContain('if (!studentMayStartNode(node.status, node.kind as string) && !prefetch) return errorResponse(403, "node_locked")');
-    expect(route).not.toContain('if (!openable && !prefetch) return errorResponse(403, "node_locked")');
+    expect(route).not.toContain('"choose"');
+    expect(route).not.toContain("nodeNeedsStudentUnlock");
+    expect(route).not.toContain("studentMayStartNode");
+    expect(route).toContain('if (node.status === "locked" && action !== "skip") {');
+    expect(route).toContain("const activeId = await activePathNodeId(service, prepId);");
+    expect(route).toContain('return errorResponse(403, "node_locked");');
     const page = readSource("src/app/deneme-sinavlari/[prepId]/dugum/[nodeId]/page.tsx");
-    expect(page).toContain("studentMayStartNode");
-    expect(page).toContain("nodeNeedsStudentUnlock");
+    expect(page).toContain("mayOpenPathStep");
+    expect(page).toContain("activePathNodeId");
+    expect(page).not.toContain("studentMayStartNode");
     expect(page).toContain("redirect(examPrepLockedHref(prepId, nodeId))");
   });
 
-  it("keeps the page and the node route on the same start check", () => {
-    const page = readSource("src/app/deneme-sinavlari/[prepId]/dugum/[nodeId]/page.tsx");
+  it("keeps grading and misconception tracking on the node route", () => {
     const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
-    expect(page).toContain("studentMayStartNode");
-    expect(page).not.toContain('node.status === "locked"');
-    expect(route).toContain("studentMayStartNode");
-    expect(route).not.toContain('node.status === "locked"');
     expect(route).toContain("gradeOralExam");
     expect(route).toContain("loadPrepChatGrounding");
     expect(route).toContain("rememberMisconceptions");

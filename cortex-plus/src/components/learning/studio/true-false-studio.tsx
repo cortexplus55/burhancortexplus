@@ -167,6 +167,7 @@ export function TrueFalseStudio({
 
       {phase === "loading" ? (
         <StudioWaiting
+          feature="true_false"
           title="Önermeler hazırlanıyor"
           lead={`${count} önerme yazılıyor; hazır olunca kendiliğinden açılır.`}
           topic={topic}

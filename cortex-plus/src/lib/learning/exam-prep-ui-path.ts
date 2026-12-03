@@ -8,7 +8,7 @@ import { parseFeedbackAt, parseSnoozedUntil, parseStoredExamResult, type StoredE
 export type PathNodeLike = {
   id: string;
   dayIndex: number;
-  status: "locked" | "ready" | "done";
+  status: "locked" | "ready" | "done" | "skipped";
   sessionMeta?: {
     calendarDate?: string;
     durationMinutes?: number;
@@ -21,7 +21,7 @@ export type PathNodeLike = {
 export type TopicNodeLike = {
   id: string;
   sortOrder: number;
-  status: "locked" | "ready" | "done";
+  status: "locked" | "ready" | "done" | "skipped";
   sessionMeta?: { topicId?: string; topicTitle?: string } | null;
 };
 

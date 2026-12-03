@@ -211,8 +211,9 @@ export async function rebuildPrepSchedule(
     .from("exam_prep_node_attempts").select("node_id").eq("exam_prep_id", input.prepId);
   if (attemptsError) return { ok: false, error: "attempt_lookup_failed" };
   const startedIds = new Set((attempts ?? []).map((a) => a.node_id));
+  // Atlanan adım (3 Aralık 2026, `skipped`) geçilmiş sayılır: korunur, yeniden yazılmaz (durumu olduğu gibi kalır).
   const protectedNodes = input.nodes
-    .filter((n) => n.status === "done" || startedIds.has(n.id))
+    .filter((n) => n.status === "done" || n.status === "skipped" || startedIds.has(n.id))
     .map((n) => ({ ...n, status: "done" }));
   if (protectedNodes.some((n) => !completedRefsFromDoneNodes([n]).length)) {
     return { ok: false, error: "schedule_metadata_missing" };

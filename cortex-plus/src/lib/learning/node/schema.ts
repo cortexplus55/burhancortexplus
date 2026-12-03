@@ -7,7 +7,9 @@ export const bodySchema = z.object({
   prepId: z.string().uuid(),
   nodeId: z.string().uuid(),
   attemptId: z.string().uuid().optional(),
-  action: z.enum(["start", "complete", "save", "resume", "review", "grade-check", "answer-check", "progress", "choose", "warm", "skip-learned"]).default("start"),
+  // "skip" (3 Aralık 2026): etkin adımı 0 Kredi ile atla. Öğrencinin kendi düğümünü seçip açması ve ısınma yazımı
+  // kalktı: yol sıralı, hiçbir içerik önceden üretilmez.
+  action: z.enum(["start", "complete", "save", "resume", "review", "grade-check", "answer-check", "progress", "skip", "skip-learned"]).default("start"),
   difficulty: z.enum(["kolay", "orta", "ileri"]).optional(),
   voiceMode: z.boolean().optional(),
   // Ders başında sorulan iki sinyal: konuya aşinalık ve o anki ruh hali.
@@ -58,15 +60,11 @@ export const bodySchema = z.object({
    * (`free-restudy.ts`).
    */
   regenerate: z.boolean().optional(),
-  /** Sunucunun kendi isteği: sıradaki dersi kredi düşmeden önceden yaz. */
-  prefetch: z.boolean().optional(),
   /**
-   * Isınma yazımı (19 Ekim 2026): öğrenci düğümü açtı, kartlara bakıyor. Önceden yazım
-   * hızlı işlemle ve bitmiş eski kayıtlara bakmadan başlar. Yalnız iç istekte anlamlı.
+   * Uzun adım (podcast) kalıcı arka plan işi (3 Aralık 2026): kayıt açılır, üretim yanıttan sonra sunucuda sürer
+   * (`after()`); istemci `resume` ile yoklar. Sayfadan ayrılınca iptal olmaz. Göndermeyen eski sekme yanıtı bekler.
    */
-  warm: z.boolean().optional(),
-  /** Yeni kurulan hazırlığın ilk dersi (30 Ekim 2026): öğrenci birazdan açıyor, Plus'ta hızlı işlemle yazılır. */
-  firstLesson: z.boolean().optional(),
+  background: z.boolean().optional(),
   /**
    * 3: istemci V3 dersi (ekran → blok) okuyor. Göndermeyen eski sekme V2 paketi
    * alır; yayın sırasında açık kalan sayfada ders boş açılmasın (16 Ekim 2026).

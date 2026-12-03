@@ -38,6 +38,23 @@ export function notifyPodcastReady(
   });
 }
 
+/**
+ * Yoldaki uzun adımın kalıcı işi bitti (3 Aralık 2026): içerik kayıtlı, açmak 0 Kredi. Kayıt başına bir kez.
+ */
+export function notifyPathStepReady(
+  service: SupabaseClient,
+  input: { userId: string; prepId: string; nodeId: string; attemptId: string; label: string; topicLabel: string },
+): Promise<NotifyOutcome> {
+  return notifyInApp(service, {
+    userId: input.userId,
+    kind: "podcast_ready",
+    title: `${input.label} hazır · Aç (0 Kredi)`,
+    body: `${input.topicLabel} için ${input.label.toLocaleLowerCase("tr")} hazırlandı; açmak kredi harcamaz.`,
+    actionUrl: `/deneme-sinavlari/${enc(input.prepId)}/dugum/${enc(input.nodeId)}`,
+    dedupeKey: `podcast_ready:node:${input.attemptId}`,
+  });
+}
+
 /** Konu "Öğrendin" rozetine ulaştı: konu başına bir kez. */
 export function notifyTopicLearned(
   service: SupabaseClient,

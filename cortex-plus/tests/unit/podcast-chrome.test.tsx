@@ -80,10 +80,10 @@ describe("podcast oynatıcı kabuğu", () => {
 });
 
 describe("üretim ekranı", () => {
-  it("bekleme başlığı ve dakika uyarısı duruyor", () => {
+  it("bekleme başlığı duruyor; süre ve aşamalar ortak bekleme kartında (3 Aralık 2026)", () => {
     expect(generating).toContain("Dersin hazırlanıyor…");
-    expect(generating).toContain("Bu işlem birkaç dakika sürebilir.");
-    expect(generating).toContain("prepStepsFor");
+    expect(generating).toContain("<GenerationWaitCard");
+    expect(generating).toContain("feature={kind ? stepCreditFeature(kind) : null}");
   });
 });
 

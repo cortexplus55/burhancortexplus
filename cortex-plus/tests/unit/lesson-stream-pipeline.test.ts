@@ -301,8 +301,8 @@ describe("motor ayarları", () => {
     expect(run).not.toContain('role === "fix"');
     expect(run).toContain('const tier = options.fast ? ({ service_tier: "fast" } as const) : {};');
     expect(run).toContain('const fast = Boolean(input.fast) && (await fastAllowedFor(service, input.userId));');
-    // Öğrenci beklerken hızlı işlem; ısınma 23 Ekim 2026'dan beri normal işlemde.
-    expect(readSource('src/app/api/learning/exam-prep/node/route.ts')).toContain('fast: input.charge !== false || input.firstLesson === true,');
+    // Öğrenci beklerken hızlı işlem; 3 Aralık 2026'dan beri her ders öğrenci açınca yazılır (önceden yazım ve ısınma yok).
+    expect(readSource('src/app/api/learning/exam-prep/node/route.ts')).toContain('fast: true,');
     expect(run).toContain("`${model}-fast`");
   });
 

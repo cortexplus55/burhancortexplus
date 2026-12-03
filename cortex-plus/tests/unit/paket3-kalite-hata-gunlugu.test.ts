@@ -50,8 +50,9 @@ describe("günlük yardımcıları", () => {
 describe("kaynak bekçisi: yazım ve kredi çağrılarında sessiz yutma yok", () => {
   const WRITE_FILES = [
     "src/lib/learning/node/complete.ts",
-    "src/lib/learning/node/lesson-adopt.ts",
-    "src/lib/learning/node/prefetched.ts",
+    // 3 Aralık 2026: önceden yazım kalktı; yazımın yeni yerleri (atla, arka plan) da aynı kurala tabi.
+    "src/lib/learning/node/actions/skip.ts",
+    "src/lib/learning/node/start.ts",
     "src/lib/learning/node/lesson-store.ts",
     "src/lib/learning/node/pool-start.ts",
     "src/lib/learning/node/outcome-start.ts",

@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ExamPrepHome, type HomeNode } from "@/components/parity/exam-prep-home";
+import { creditLabel } from "@/lib/credits/config";
+import { PATH_STEP_COPY, openStepLabel, stepCreditChip } from "@/lib/learning/path-step-access";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -72,8 +74,10 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
     const card = container.querySelector(".cp-path-next") as HTMLElement;
     // 17 Ekim 2026, kıyas ürünüyle yan yana: kartta "SIRADAKİ" ve tür rozeti.
     expect([...card.querySelectorAll(".cp-prep-badge")].map((item) => item.textContent)).toEqual(["Sıradaki adım", "Giriş Dersi"]);
-    const start = screen.getByRole("link", { name: "Devam et" });
-    expect(start.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/lesson-1");
+    // 3 Aralık 2026 (Merkezi Kredi): etkin adım "Aç ({X} Kredi)" (içerik o an yazılır) ya da "Atla (0 Kredi)".
+    const start = screen.getByRole("link", { name: openStepLabel("lesson") });
+    expect(start.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/lesson-1?ac=1");
+    expect(screen.getByRole("button", { name: PATH_STEP_COPY.skip })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Öğren ve Pratik Yap/ }).getAttribute("aria-expanded")).toBe("false");
     expect(container.querySelectorAll(".cp-exam-trail-item")).toHaveLength(1);
     // 13 Kasım 2026 (3C): 3B kaide yok; her düğüm düz 40 px nokta, sıradaki marka dolgulu.
@@ -97,14 +101,25 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
     expect(screen.getByRole("button", { name: /Bugün başla/ }).textContent).toMatch(/Tamamlandı/);
   });
 
-  it("keeps Devam et on the next step once a node is done", () => {
+  it("once a node is done the next step becomes the active one: Aç or Atla (0 Kredi)", () => {
     renderHome({
       nodes: [{ ...lesson, status: "done" }, { ...podcast, status: "ready" }],
       topicsDone: 1,
     });
-    const next = screen.getByRole("link", { name: "Devam et" });
-    expect(next.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/sonraki");
+    const next = screen.getByRole("link", { name: openStepLabel("podcast") });
+    expect(next.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/pod-1?ac=1");
+    expect(screen.getByRole("button", { name: PATH_STEP_COPY.skip })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Hadi öğrenmeye başlayalım" })).toBeNull();
+  });
+
+  it("an opened active step continues for 0 Kredi without a skip button", () => {
+    renderHome({
+      nodes: [{ ...lesson, status: "done" }, { ...podcast, status: "ready" }],
+      openedNodeIds: ["pod-1"],
+    });
+    const next = screen.getByRole("link", { name: `Devam et (${creditLabel(0)})` });
+    expect(next.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/pod-1");
+    expect(screen.queryByRole("button", { name: PATH_STEP_COPY.skip })).toBeNull();
   });
 
   // 18 Ekim 2026 canlı deneme: etiket "Soru-Cevap · Büyüme" derken Devam et Beslenme'nin
@@ -161,12 +176,14 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
     fireEvent.click(screen.getByRole("button", { name: /Öğren ve Pratik Yap/ }));
     const locked = screen.getByRole("button", { name: /Podcast Dinle/ });
     expect(locked.getAttribute("aria-label")).toMatch(/kilitli/);
-    // kıyas ürünü (18 Ekim 2026): kilitli adım açılmaz, seçilir; alt kart nedenini söyler.
+    // 3 Aralık 2026: ilerideki adım açılmaz ("Bu Etkinliği Şimdi Başlat" kalktı); kart kredisini şeffaf söyler.
     fireEvent.click(locked);
-    expect(screen.getByRole("button", { name: "Bu Etkinliği Şimdi Başlat" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Bu Etkinliği Şimdi Başlat" })).toBeNull();
+    expect(screen.getByTestId("path-locked-credit").textContent).toBe(stepCreditChip("Podcast Dinle", "podcast"));
+    expect(screen.getByText(PATH_STEP_COPY.locked)).toBeTruthy();
     expect(locked.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Sıradakine dön" }));
-    expect(screen.queryByRole("button", { name: "Bu Etkinliği Şimdi Başlat" })).toBeNull();
+    expect(screen.queryByTestId("path-locked-credit")).toBeNull();
     expect(screen.queryByRole("link", { name: "Podcast oluştur" })).toBeNull();
     openOptions();
     fireEvent.click(screen.getByRole("button", { name: "Ders oluştur" }));
@@ -307,7 +324,21 @@ describe("path labels like kıyas ürünü", () => {
 
   it("shows the lock card when a locked node's address was opened", () => {
     renderHome({ lockedPickId: "pod-1" });
-    expect(screen.getByRole("button", { name: "Bu Etkinliği Şimdi Başlat" })).toBeTruthy();
+    expect(screen.getByTestId("path-locked-credit").textContent).toBe(stepCreditChip("Podcast Dinle", "podcast"));
+    expect(screen.getByText(PATH_STEP_COPY.locked)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Bu Etkinliği Şimdi Başlat" })).toBeNull();
+  });
+
+  it("a skipped step is faded and can be opened later for its credit", () => {
+    const { container } = renderHome({
+      nodes: [{ ...lesson, status: "skipped" }, { ...podcast, status: "ready" }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Bugün başla/ }));
+    const skipped = screen.getByRole("button", { name: /Giriş Dersi/ });
+    expect(skipped.getAttribute("aria-label")).toMatch(/atlandı/);
+    expect(container.querySelector('[data-testid="path-node-skipped"]')).toBeTruthy();
+    fireEvent.click(skipped);
+    expect(screen.getByTestId("path-open-skipped").getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/lesson-1?ac=1");
   });
 });
 

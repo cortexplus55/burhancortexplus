@@ -22,13 +22,13 @@ export async function reopenSavedAttempt(
     implicit?: boolean;
   },
 ) {
-  const { userId, service, parsed, prepId, nodeId, lessonFormat, prefetch, teachingV2, prep, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
+  const { userId, service, parsed, prepId, nodeId, lessonFormat, teachingV2, prep, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
   const { topic, topicLabel, title, clientRequestId, voiceSession } = state;
   // "Dersi tekrarla" (18 Ekim 2026) ve "Tekrar incele" (25 Ekim 2026): kayıtlı gövde
   // yeni bir denemede açılır — anında, kredisiz. Kayıt yoksa inceleme üretim başlatmaz.
   // Faz 4: yazılı deneme de kayıttan yeniden çözülür (yeni süreyle); yeni deneme yalnız "Yeni Deneme Başlat".
-  const reopenSaved = (parsed.data.review === true || state.implicit === true) && !voiceSession && !prefetch;
-  const replayLesson = kind === "lesson" && teachingV2 && !voiceSession && !prefetch && parsed.data.replay === true;
+  const reopenSaved = (parsed.data.review === true || state.implicit === true) && !voiceSession;
+  const replayLesson = kind === "lesson" && teachingV2 && !voiceSession && parsed.data.replay === true;
   if (reopenSaved || replayLesson) {
     // Boş kayıt şişmesi (19 Kasım 2026, Faz 4 denetimi): her "Tekrar incele" / "Dersi tekrarla" yeni bir `active`
     // kayıt ekliyordu; öğrenci cevap vermeden çıkıp yeniden açtıkça cevapsız satırlar birikiyordu. Bu adımda hiç cevap

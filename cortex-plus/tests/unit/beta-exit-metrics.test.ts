@@ -149,11 +149,11 @@ describe("beta ölçütleri: göç", () => {
 });
 
 describe("beta ölçütleri: bekçi", () => {
-  it("ders açılışının üç yolu ölçülür, yanıt beklemez", () => {
+  it("ders açılışı ölçülür, yanıt beklemez (3 Aralık 2026: önceden yazım yok, her açılış soğuk)", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
-    // Hazır açılış, beklenen önceden yazımda "devralınan" olur (20 Ekim 2026): servedOpenPath.
-    for (const path of ['path: "adopted"', "servedOpenPath(", 'path: "cold"']) expect(route).toContain(path);
-    expect(route.match(/after\(\(\) => recordOpenTiming\(/g)).toHaveLength(3);
+    expect(route).toContain('path: "cold"');
+    expect(route).not.toContain('path: "adopted"');
+    expect(route.match(/after\(\(\) => recordOpenTiming\(/g)).toHaveLength(1);
   });
 
   it("destek: cevap anı bir kez yazılır; menü ve silme listesi", () => {

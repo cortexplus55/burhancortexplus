@@ -15,6 +15,14 @@ import {
 import { BUSY_NOTE, postJsonWithRetry } from "@/lib/learning/generation-retry";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { useIsFounder } from "@/lib/student/student-shell-context";
+import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import {
+  announceInsufficientCredits,
+  insufficientCreditsDetail,
+  isInsufficientCreditsCode,
+  stepCreditCost,
+  stepEstimateLabel,
+} from "@/lib/learning/path-step-access";
 import "@/styles/node-generation-progress.css";
 
 export function PrepPodcastSession({
@@ -46,11 +54,16 @@ export function PrepPodcastSession({
     audioReady ? "ready" : status === "ready" ? "synthesizing_audio" : null,
   );
 
+  /** Kalıcı işin kimliği (3 Aralık 2026): podcast sunucuda `after()` ile yazılır; ekran ve köşe göstergesi yoklar. */
+  const [jobId, setJobId] = useState<string | null>(null);
+  const runningJobId = `podcast:${prepId}:${topicId}:${length}`;
+
   useEffect(() => {
     let alive = true;
     setStatus("loading");
     const id = crypto.randomUUID();
     setStatusId(id);
+    setJobId(null);
     setAudioReady(false);
     // Üretim düşerse bir kez kendiliğinden, yeni istek kimliğiyle yeniden istenir (19 Ekim 2026):
     // öğrenci "üretilemedi" görmeden önce iki tam deneme yapılır.
@@ -61,9 +74,11 @@ export function PrepPodcastSession({
       error?: string;
       refunded?: boolean;
       reason?: string;
-      /** Yoldaki aynı konunun podcast'i hazır (30 Ekim 2026): o adım açılır, baştan yazılmaz. */
-      openNode?: string;
-    }>("/api/learning/exam-prep/podcast", () => ({ prepId, topicId, length, clientRequestId: crypto.randomUUID(), statusId: id }), {
+      pending?: boolean;
+      required?: number;
+      available?: number;
+      deficit?: number;
+    }>("/api/learning/exam-prep/podcast", () => ({ prepId, topicId, length, clientRequestId: crypto.randomUUID(), statusId: id, background: true }), {
       onBusy: () => {
         if (alive) setQueued(true);
       },
@@ -74,11 +89,20 @@ export function PrepPodcastSession({
         // 19 Ekim 2026: hak yetmezse "Yeniden dene" anlamsız — kapı açılır (ücretsizde podcast
         // günlük haktan büyük; kapı bunu söyler, geri sayım göstermez).
         if (res.status === 402) {
+          if (isInsufficientCreditsCode(data.code)) announceInsufficientCredits(insufficientCreditsDetail(data, stepCreditCost("podcast")));
           setStatus("paywall");
           return;
         }
-        if (res.ok && typeof data.openNode === "string" && data.openNode.startsWith("/deneme-sinavlari/")) {
-          router.replace(data.openNode);
+        // Kalıcı iş başladı (202): ekran işi yoklar, öğrenci sayfadan ayrılabilir (köşedeki gösterge izler).
+        if (res.status === 202 && data.pending) {
+          setJobId(id);
+          trackRunningJob({
+            id: runningJobId,
+            label: "Podcast",
+            href: `/deneme-sinavlari/${prepId}/podcast?topicId=${encodeURIComponent(topicId)}&length=${encodeURIComponent(length)}`,
+            estimate: stepEstimateLabel("podcast"),
+            poll: { type: "podcast", jobId: id },
+          });
           return;
         }
         if (!res.ok || !Array.isArray(data.chapters)) {
@@ -110,6 +134,55 @@ export function PrepPodcastSession({
     };
   }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router]);
 
+  // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; düşerse kredi iade edilmiştir.
+  useEffect(() => {
+    if (!jobId || status !== "loading") return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/learning/exam-prep/podcast?job=${encodeURIComponent(jobId)}`, { cache: "no-store" });
+        const body = (await res.json().catch(() => null)) as { job?: { status?: string; error?: string; refunded?: boolean } | null } | null;
+        if (!alive || !res.ok) return;
+        const state = body?.job?.status;
+        if (state === "done") {
+          const ready = await fetch("/api/learning/exam-prep/podcast", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ prepId, topicId, length, clientRequestId: crypto.randomUUID() }),
+          });
+          const data = (await ready.json().catch(() => ({}))) as { title?: string; chapters?: unknown[] };
+          if (!alive) return;
+          dropRunningJob(runningJobId);
+          if (!ready.ok || !Array.isArray(data.chapters)) {
+            setMessage("Podcast hazır ama açılamadı. Yeniden dene; kayıtlı bölüm kredi düşmeden gelir.");
+            setStatus("error");
+            return;
+          }
+          setTitle(data.title || topicLabel);
+          setChapters(data.chapters);
+          setStatus("ready");
+          return;
+        }
+        if (state === "failed") {
+          settleRunningJob(runningJobId, "failed");
+          setMessage(
+            body?.job?.refunded === false
+              ? "Podcast bu sefer hazırlanamadı. Yeniden dene."
+              : "Podcast bu sefer hazırlanamadı. Kredin iade edildi; yeniden deneyebilirsin.",
+          );
+          setStatus("error");
+        }
+      } catch {
+        // ağ koptu: bir sonraki turda yeniden sorulur
+      }
+    };
+    const timer = window.setInterval(() => void tick(), 2_500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [jobId, status, prepId, topicId, length, topicLabel, runningJobId]);
+
   const home = `/deneme-sinavlari/${prepId}`;
 
   if (status === "loading") {
@@ -117,6 +190,7 @@ export function PrepPodcastSession({
     return (
       <NodeGenerationProgress
         title="Podcast hazırlanıyor…"
+        kind="podcast"
         topic={topicLabel}
         note={queued ? BUSY_NOTE : undefined}
         stepsSlot={<PodcastStatusSteps status={stage} announce={false} />}

@@ -1,0 +1,56 @@
+/*
+ * Sıralı ders yolu (3 Aralık 2026, Merkezi Kredi): etkin adımda yan yana `Aç ({X} Kredi)` ve `Atla (0 Kredi)`; atlanan
+ * adım soluk ve "Atlandı" rozetli; açılmış adım "Açıldı · 0 Kredi". Renkler belirteçlerden, iki temada okunur. Dokunma
+ * hedefleri en az 44 px.
+ */
+.cp-step-actions {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.cp-step-actions > .cp-exam-continue--primary {
+  flex: 2 1 10rem;
+  min-height: 44px;
+}
+
+.cp-step-actions > .cp-step-skip {
+  flex: 1 1 7rem;
+  min-height: 44px;
+  background: transparent;
+  border: 1px solid var(--cx-border-2, rgba(255, 255, 255, 0.16));
+  color: var(--cx-text-primary);
+}
+
+.cp-step-actions > .cp-step-skip:disabled {
+  opacity: 0.6;
+}
+
+.cp-step-skipped {
+  color: var(--cx-text-tertiary, var(--cx-text-secondary));
+  font-weight: 500;
+}
+
+.cp-prep-badge.cp-step-skipped {
+  background: var(--cx-bg-2);
+}
+
+.cp-step-opened {
+  color: var(--cx-text-secondary);
+  font-weight: 500;
+}
+
+.cp-exam-trail-item.is-skipped .cp-exam-trail-node {
+  opacity: 0.55;
+}
+
+.cx-node[data-state="skipped"] {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+}
+
+.cp-path-next--skipped .cp-path-next-title {
+  color: var(--cx-text-secondary);
+}

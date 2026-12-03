@@ -196,9 +196,9 @@ describe("rotalar: kontrol yalnız hazırlığın podcast'inde", () => {
     expect(branch).toContain("const { episode, check, deferred } = await teacherPodcastEpisode(input, core, length);");
     expect(branch).toMatch(/writePodcastCache\(input\.service, \{[\s\S]*?episode,\s*check,\s*\}\)/);
     expect(branch).toContain("...(check.length ? { check } : {})");
-    // Önceden yazılan podcast açılmadan önbelleğe girmez (lesson-prefetch kuralı). Kontrol arkada yazılıyorsa
-    // (30 Ekim 2026) önbelleği kontrolle birlikte `fillPodcastCheckLater` yazar.
-    expect(branch).toContain("if (input.prepId && input.userId && input.charge !== false && !deferred) {");
+    // 3 Aralık 2026: önceden yazım yok; her podcast öğrenci açınca yazılır ve önbelleğe girer. Kontrol arkada
+    // yazılıyorsa (30 Ekim 2026) önbelleği kontrolle birlikte `fillPodcastCheckLater` yazar.
+    expect(branch).toContain("if (input.prepId && input.userId && !deferred) {");
     expect(branch).toContain("...(deferred ? { checkPending: true } : {})");
     // Yalnız gösterim; düşen kredi PODCAST_GENERATE.
     expect(branch).toContain("scriptCredits: CREDIT_PRICE_TABLE.PODCAST_GENERATE.credits");
@@ -208,14 +208,9 @@ describe("rotalar: kontrol yalnız hazırlığın podcast'inde", () => {
     expect(node).toContain("return check.length ? { ...decorated, check: check.map(publicQuizQuestion) } : decorated;");
   });
 
-  it("önceden yazılan podcast açılıp ücreti alındıktan sonra önbelleğe girer; önbellekten geldiyse ücret iade", () => {
-    const served = node.slice(node.indexOf("const taken = await takePrefetchedLesson(service, { userId, nodeId });"), node.indexOf('console.info("prefetch_served"'));
-    const commit = served.indexOf("else await commitCredits(service, reservation.reservationId)");
-    const write = served.indexOf("await writePodcastCache(service, { prepId, userId, topicLabel, episode: servedPodcast");
-    expect(commit).toBeGreaterThan(0);
-    expect(write).toBeGreaterThan(commit);
-    expect(served).toContain('const cachedPodcast = kind === "podcast" && taken.payload.reused === true;');
-    expect(served).toContain("if (cachedPodcast) await refundCredits(service, reservation.reservationId)");
+  it("önceden yazılmış podcast yok (3 Aralık 2026): hazır içerik devralınmaz, ücret yalnız üretimde", () => {
+    expect(node).not.toContain("takePrefetchedLesson");
+    expect(node).not.toContain('console.info("prefetch_served"');
   });
 
   it("hazırlığın podcast sayfası kontrolü yazar ve döner (göstermez); stüdyo ve ders podcast'i kontrolsüz", () => {
@@ -226,8 +221,9 @@ describe("rotalar: kontrol yalnız hazırlığın podcast'inde", () => {
     expect(prep).toContain("listeningCheck: withCheck,");
     // 30 Ekim 2026: sayfa göstermediği kontrolü beklemez; kontrol yanıttan sonra yazılır, önbelleğe kontrolle girer.
     expect(prep).toContain("deferListeningCheck: withCheck,");
-    expect(prep).toContain("if (checkLater) after(async () => cache(await checkLater()));");
-    expect(prep).toContain("else await cache(outcome.check);");
+    // Arka plan işinde (3 Aralık 2026) kontrol iş içinde yazılır: iş bitince bölüm kontrolüyle önbellekte.
+    expect(prep).toContain("if (checkLater && !background) after(async () => cache(await checkLater()));");
+    expect(prep).toContain("else await cache(checkLater ? await checkLater() : outcome.check);");
     expect(read("src/app/api/learning/exam-prep/lesson-podcast/route.ts")).toContain("listeningCheck: false,");
     expect(prep).toContain("check: outcome.check.map(publicQuizQuestion),");
     expect(prep).toContain("check: cached.check.map(publicQuizQuestion),");

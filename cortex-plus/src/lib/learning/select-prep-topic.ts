@@ -8,6 +8,7 @@ import {
 import { nodeForTopic } from "@/lib/learning/exam-prep-ui-path";
 import { parseSessionMeta } from "@/lib/learning/teaching-standards";
 import { resolvePrepTopicRow } from "@/lib/learning/prep-topic-lookup";
+import { activePathNode, mayOpenPathStep } from "@/lib/learning/path-step-access";
 
 /**
  * Hazırlığın etkin konusunu seçer ve öğrencinin gideceği adresi döner.
@@ -53,7 +54,7 @@ export async function selectPrepTopic(
     (nodes ?? []).map((row) => ({
       id: row.id as string,
       sortOrder: (row.sort_order as number) ?? 0,
-      status: row.status as "locked" | "ready" | "done",
+      status: row.status as "locked" | "ready" | "done" | "skipped",
       sessionMeta: parseSessionMeta(row.session_meta),
     })),
     {
@@ -64,19 +65,13 @@ export async function selectPrepTopic(
     },
   );
 
-  // Plan sırayla kilitli geliyor. Öğrenci konuyu kendisi seçtiyse o konu
-  // açılmalı: yol haritasını biz veriyoruz, sırayı öğrenci seçiyor. Kilidi
-  // açmazsak seçim ekranı kendi seçtiği konuya 403 döndürür.
-  if (chosen?.status === "locked") {
-    await service
-      .from("exam_prep_nodes")
-      .update({ status: "ready" })
-      .eq("id", chosen.id)
-      .eq("exam_prep_id", prep.id);
-  }
-
-  const fallback = (nodes ?? []).find((row) => row.status === "ready");
-  const target = chosen ?? fallback ?? null;
+  // Sıralı yol (3 Aralık 2026): konu seçmek yolda ileri adım açmaz. Seçilen konunun adımı açılabiliyorsa (etkin,
+  // açılmış ya da atlanmış) oraya, sırası gelmediyse yolun etkin adımına gidilir.
+  const activeId =
+    activePathNode((nodes ?? []).map((row) => ({ id: row.id as string, status: row.status as string, sortOrder: (row.sort_order as number) ?? 0 })))
+      ?.id ?? null;
+  const openable = chosen && mayOpenPathStep({ id: chosen.id as string, status: chosen.status as string }, activeId) ? chosen : null;
+  const target = openable ?? (activeId ? { id: activeId } : null);
   return {
     ok: true,
     nextHref: target ? examPrepNodeHref(prep.id, target.id as string) : examPrepHomeHref(prep.id),

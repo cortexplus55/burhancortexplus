@@ -36,7 +36,8 @@ import {
   masterySnapshotFromRow,
   topicMasteryPercent,
 } from "@/lib/learning/learning-tracking";
-import { nodeNeedsStudentUnlock, studentMayStartNode } from "@/lib/learning/study-tools";
+import { mayOpenPathStep } from "@/lib/learning/path-step-access";
+import { activePathNodeId } from "@/lib/learning/path-active-server";
 import { prepTopicMatch } from "@/lib/learning/prep-topic-lookup";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
@@ -79,10 +80,10 @@ export default async function ExamNodePage({
   searchParams,
 }: {
   params: Promise<{ prepId: string; nodeId: string }>;
-  searchParams: Promise<{ konu?: string; tekrar?: string; incele?: string; farkli?: string; yeni?: string; yeniden?: string }>;
+  searchParams: Promise<{ konu?: string; tekrar?: string; incele?: string; farkli?: string; yeni?: string; yeniden?: string; ac?: string }>;
 }) {
   const { prepId, nodeId } = await params;
-  const { konu, tekrar, incele, farkli, yeni, yeniden } = await searchParams;
+  const { konu, tekrar, incele, farkli, yeni, yeniden, ac } = await searchParams;
   const requestedTopic = typeof konu === "string" ? konu.trim().slice(0, 400) : "";
   // Açılış kritik yolu (3 Kasım 2026): canlıda havuz dersi tıklamadan ilk metne 3,1–4,9 sn. Sorgular sıralıydı
   // (~12 gidiş-dönüş) ve kayıtlı oturum ayrı bir istemci POST'uyla ("resume") okunuyordu. Şimdi bağımsız okumalar
@@ -117,14 +118,18 @@ export default async function ExamNodePage({
     console.info("stale_node_redirect", { prepId, toHome: !target.includes("/dugum/") });
     redirect(target);
   }
-  // Gizli düğüm açılmaz. Kilitli düğüm öğrencinin kendi hazırlığındaysa ready olur ve açılır
-  // (27 Ekim 2026). Bitirme fonksiyonu kilitli satırı reddeder.
-  if (!studentMayStartNode(node.status, node.kind)) redirect(examPrepLockedHref(prepId, nodeId));
+  // Sıralı yol (3 Aralık 2026): kilitli adım yalnız yolun etkin adımıysa (eski kayıt) açılır ve ready olur; sırası
+  // gelmemiş adım hazırlık sayfasına döner ("Önceki adım Aç ya da Atla ile geçilince açılır"). Gizli adım açılmaz.
+  // Etkin adım yalnız kilitli satırda sorulur. Bitirme fonksiyonu kilitli satırı reddeder.
+  const lockedActive =
+    node.status === "locked" &&
+    mayOpenPathStep({ id: node.id as string, status: "locked" }, await activePathNodeId(service, prepId));
+  if (node.status === "hidden" || (node.status === "locked" && !lockedActive)) redirect(examPrepLockedHref(prepId, nodeId));
   // Yazılı deneme tek motor: kurulum → practice_exams.
   if (node.kind === "written_exam") {
     redirect(`/deneme-sinavlari/${prepId}/deneme/kurulum`);
   }
-  if (nodeNeedsStudentUnlock(node.status)) {
+  if (lockedActive) {
     await service
       .from("exam_prep_nodes")
       .update({ status: "ready" })
@@ -142,7 +147,7 @@ export default async function ExamNodePage({
   // açılır. Kilit kararı aşağıda; kilitliyse yanıt istemciye gitmez.
   const origin = await requestOrigin();
   const readResume = (): Promise<Record<string, unknown> | null> => resumeEnabled
-    ? handleNodeRequest({ userId: user.id, service }, { prepId, nodeId, action: "resume", lessonFormat: 3 }, { origin, prefetchNodeId: null })
+    ? handleNodeRequest({ userId: user.id, service }, { prepId, nodeId, action: "resume", lessonFormat: 3 }, { origin })
         .then(async (res) => (res.ok ? ((await res.json()) as Record<string, unknown>) : null))
         .catch(() => null)
     : Promise.resolve(null);
@@ -481,6 +486,7 @@ export default async function ExamNodePage({
         // Bitmiş ders düz adresle açılınca kayıtlı hâli (30 Ekim 2026, `opensSavedLesson`); yeni yazım "Farklı anlat"la.
         reviewSaved={lessonReviewSaved}
         autoOpenLesson={autoOpenLesson}
+        autoStart={ac === "1"}
         initialLessonPreview={initialLessonPreview}
         rewriteHref={node.kind === "lesson" ? examPrepLessonRewriteHref(prepId, nodeId) : null}
         rewriteLesson={node.kind === "lesson" && farkli === "1"}

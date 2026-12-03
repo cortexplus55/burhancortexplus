@@ -27,5 +27,5 @@ export const VIDEO_WAIT_COPY = {
   imageTime: "Genelde 1-2 dakika sürer",
   leaveOk: "Sayfadan çıksan da hazırlanmaya devam eder; bitince bildirim gelir ve buraya dönünce açılır.",
   failedTitle: "Video bu sefer hazırlanamadı",
-  failedBody: "Hakkından düşülmedi. Yeniden deneyebilir ya da başka bir konu seçebilirsin.",
+  failedBody: "Kredin iade edildi. Yeniden deneyebilir ya da başka bir konu seçebilirsin.",
 } as const;

@@ -14,7 +14,6 @@ import { buildReadinessScreen, topicState } from "@/lib/learning/readiness-scree
 import { sectionStatusLine } from "@/lib/learning/path-sections";
 import { buildPrepProgressView, solvedQuestions } from "@/lib/learning/prep-progress-view";
 import { cardsFromLessonReviews } from "@/lib/learning/teaching-standards";
-import { prefetchVariant } from "@/lib/learning/lesson-prefetch";
 import { FREE_PICK_TOOLS, freeActivityPick, planActivityInsert } from "@/lib/learning/study-tools";
 import { scorePodcastCheck } from "@/lib/learning/podcast-check";
 import { dropRepeatedScreens } from "@/lib/learning/teacher-lesson";
@@ -170,8 +169,6 @@ describe("Kusur 2 — sızıntı ve kopyalar", () => {
     const k5 = cardsFromLessonReviews(rows, "K5 İntegral");
     expect(k5.map((card) => card.front)).toEqual(["Belirsiz integral nedir?"]);
     expect(cardsFromLessonReviews(rows, "K4 Türev").map((card) => card.front)).toEqual(["Türevin tanımı nedir?"]);
-    // Önceden yazılan deste de konuya bağlı: K4'ün destesi K5'te verilmez.
-    expect(prefetchVariant("spaced", { topicLabel: "K4 Türev" })).not.toBe(prefetchVariant("spaced", { topicLabel: "K5 İntegral" }));
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
     expect(route).toContain("cardsFromLessonReviews(data, topicLabel)");
   });

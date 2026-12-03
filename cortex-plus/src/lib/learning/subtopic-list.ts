@@ -40,19 +40,6 @@ export function parseSubtopicList(raw: unknown, options: { max?: number } = {}):
   return out;
 }
 
-/**
- * Listenin kısa parmak izi (önceden yazılan dersin seçim anahtarı): aynı liste aynı izi verir, sıra ya da bir alt
- * konu değişirse iz değişir. FNV-1a; kriptografik değil, yalnız eşleme için.
- */
-export function subtopicListFingerprint(subtopics: readonly string[]): string {
-  let hash = 0x811c9dc5;
-  for (const char of subtopics.map(subtopicKey).join("|")) {
-    hash ^= char.codePointAt(0)!;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(36);
-}
-
 /** Alt konulu dersin derinliği: ekran aralığı ve kavram sınırı tek yerden (istem ve yapı denetimi aynı sayıyı okur). */
 export type LessonDepth = { subtopics: number; minScreens: number; maxScreens: number; maxConcepts: number };
 

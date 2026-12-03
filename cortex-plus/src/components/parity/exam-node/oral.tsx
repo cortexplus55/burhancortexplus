@@ -35,6 +35,7 @@ export function OralSetup({ life }: { life: NodeLifecycle }) {
       {isOral && stage === "oral-customize" && loading ? (
         <NodeGenerationProgress
           title="Sözlü deneme sınavı oluşturuluyor"
+          kind="oral"
           topic={topicLabel}
           onClose={() => router.push(`/deneme-sinavlari/${prepId}`)}
         />

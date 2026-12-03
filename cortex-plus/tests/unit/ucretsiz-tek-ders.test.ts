@@ -358,11 +358,14 @@ describe("uçlar: Çalışma Stüdyosu üretimi kaynak okumadan ve motordan önc
     expect(start.indexOf("const reopenedEarly = await reopenSavedAttempt(")).toBeLessThan(gate);
     // İlk dersin döngüsü kapıdan önce "included"e çevrilir: o adımlar kapıya gelmez.
     expect(start.indexOf('const freeMeter: FreeMeter | null = firstLessonFree ? "included" : nodeMeter;')).toBeLessThan(gate);
-    for (const later of ["await adoptBuildingLesson(context", "await servePrefetched(context", "await resolveStartSource(context", "await reserveStartAttempt(context", "return runStartGeneration("]) {
+    for (const later of ["await resolveStartSource(context", "await reserveStartAttempt(context", "    runStartGeneration("]) {
       expect(start.indexOf(later), later).toBeGreaterThan(gate);
     }
+    // 3 Aralık 2026: önceden yazım ve devralınan ders kalktı (hiçbir içerik önceden üretilmez).
+    expect(start).not.toContain("adoptBuildingLesson(");
+    expect(start).not.toContain("servePrefetched(");
     const block = start.slice(gate, gate + 400);
-    expect(block).toContain('if (prefetch) return NextResponse.json({ ok: true, skipped: "free_lesson" });');
+    expect(block).not.toContain('skipped: "free_lesson"');
     expect(block).toContain("return errorResponse(402, FREE_LESSON_CODE);");
     // Haftalık sayaca bakan eski önceden yazım koşulu kalktı.
     expect(start).not.toContain('freeMeter === "lesson" || firstLessonFree');

@@ -127,10 +127,6 @@ vi.mock("@/lib/learning/lesson-source-resolver", () => ({
 vi.mock("@/lib/learning/prep-chat-grounding", () => ({
   loadPrepChatGrounding: async () => ({ decision: "unknown", scope: { weighted: [], excluded: [], included: [] }, excerpts: "", passages: [], corpus: "" }),
 }));
-vi.mock("@/lib/learning/lesson-prefetch", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/learning/lesson-prefetch")>()),
-  verifyPrefetchToken: (token: string | null) => (token === "signed" ? { userId: USER, nodeId: NODE } : null),
-}));
 vi.mock("@/lib/learning/student-memory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/learning/student-memory")>()),
   refreshStudentMemory: async () => null,
@@ -490,33 +486,6 @@ describe("rota: ders sayacında hak yokken ilk dersin adımları açılır", () 
     expect(gate.message).not.toMatch(/hafta|ders hakkı/i);
   });
 
-  it("önceden yazım: ilk dersin adımı yazılır; günlük sınır doluysa ve ilk dersin dışındaki adımda yazılmaz", async () => {
-    const open = makeMeters({ lesson: FREE_LIMITS.lesson, included: 0 });
-    const tablesOpen = seed("quiz", { extra: { free_usage: [{ user_id: USER, meter: "lesson", period_key: "2026-W46", used: FREE_LIMITS.lesson }] } });
-    const written = await start(tablesOpen, open, { prefetch: true, clientRequestId: undefined }, { "x-cp-lesson-prefetch": "signed" });
-    expect(written.status).toBe(202);
-    expect(h.engineInputs.map((entry) => entry.input.charge)).toEqual([false]);
-    // Önceden yazım kredisizdir: hiçbir sayaç oynamaz.
-    expect(open.calls).toEqual([]);
-    h.engineInputs.length = 0;
-
-    const full = makeMeters({ lesson: 0, included: FREE_LIMITS.included });
-    const tablesFull = seed("quiz", { extra: { free_usage: [{ user_id: USER, meter: "included", period_key: "2026-11-10", used: FREE_LIMITS.included }] } });
-    await start(tablesFull, full, { prefetch: true, clientRequestId: undefined }, { "x-cp-lesson-prefetch": "signed" });
-    expect(h.engineInputs).toEqual([]);
-
-    // İlk hazırlık olmayan (silinip yeniden kurulan) hazırlıkta adım ders sayacındadır: ücretsiz hesap açamayacağı
-    // için önceden de yazılmaz.
-    const later = seed("quiz", {
-      extra: {
-        credit_reservations: [
-          { id: "old", user_id: USER, action_code: "STUDY_PLAN_GENERATE", free_meter: "included", status: "committed", idempotency_key: "exam_node_slot_old", created_at: "2026-10-20T09:00:00.000Z" },
-        ],
-      },
-    });
-    await start(later, makeMeters({ lesson: 0, included: 0 }), { prefetch: true, clientRequestId: undefined }, { "x-cp-lesson-prefetch": "signed" });
-    expect(h.engineInputs).toEqual([]);
-  });
 });
 
 describe("rota: Plus'a özel olanlar ve ileri konular kilitli kalır", () => {

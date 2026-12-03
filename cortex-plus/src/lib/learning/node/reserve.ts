@@ -1,8 +1,6 @@
-/** Üretimden önce kayıt (`creating`) ve sabit kredi anahtarı; önceden yazımda düğüm sahiplenilir. */
+/** Üretimden önce kayıt (`creating`) ve sabit kredi anahtarı. */
 import "server-only";
 import { NextResponse } from "next/server";
-import { claimPrefetchSlot } from "@/lib/learning/lesson-prefetch";
-import { tagQuizPrefetchClaim } from "@/lib/learning/topic-test-prefetch";
 import { errorResponse } from "@/lib/api/guards";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { creditIdempotencyKeyForSlot, creditIdempotencyKeyForStart, isCreatingStale } from "@/lib/learning/attempt-lifecycle";
@@ -11,29 +9,16 @@ import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import type { NodeContext } from "./context";
 import type { StartLocals } from "./start-types";
 
-export async function reserveStartAttempt(context: NodeContext, state: Pick<StartLocals, "topic" | "topicLabel" | "title" | "existingForKey" | "variant" | "clientRequestId">) {
-  const { userId, service, prepId, nodeId, lessonFormat, prefetch, teachingV2, prep, kind, difficulty, voiceMode, familiarity, mood, lessonReviewCards } = context;
-  const { topic, topicLabel, title, existingForKey, variant } = state;
+export async function reserveStartAttempt(context: NodeContext, state: Pick<StartLocals, "topic" | "topicLabel" | "title" | "existingForKey" | "clientRequestId">) {
+  const { userId, service, prepId, nodeId, lessonFormat, teachingV2, prep, kind, difficulty, voiceMode, familiarity, mood, lessonReviewCards } = context;
+  const { topic, topicLabel, title, existingForKey } = state;
   let { clientRequestId } = state;
   // Stage 8: reserve a creating row + stable credit key before model work.
   let generationId: string | undefined;
   let creatingAttemptId: string | undefined;
   let creditKey: string | undefined;
 
-  // Önceden yazım öğrenci kaydı açmaz ve kredi ayırmaz; düğümü sahiplenir.
-  if (prefetch) {
-    const claimed = await claimPrefetchSlot(service, {
-      nodeId,
-      prepId,
-      userId,
-      topicId: topic?.id ?? null,
-      familiarity,
-    });
-    if (!claimed) return NextResponse.json({ ok: true, skipped: "busy" });
-    if (kind === "quiz") await tagQuizPrefetchClaim(service, { nodeId, variant });
-  }
-
-  if (teachingV2 && !prefetch) {
+  if (teachingV2) {
     if (!clientRequestId) {
       clientRequestId = crypto.randomUUID();
     }

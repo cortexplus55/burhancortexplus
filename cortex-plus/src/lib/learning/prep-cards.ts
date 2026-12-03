@@ -24,7 +24,7 @@ type PrepRow = {
 };
 
 export type PrepCardNode = {
-  status: "locked" | "ready" | "done";
+  status: "locked" | "ready" | "done" | "skipped";
   id?: string;
   kind?: string | null;
   title?: string | null;
@@ -42,7 +42,8 @@ export function nextPrepStep(
   skipKinds: ReadonlySet<string> = new Set(),
 ): ExamPrepCard["next"] {
   const next = [...nodes]
-    .filter((node) => node.status === "ready" && node.id && node.kind && node.kind in PLAN_NODE_META)
+    // Sıralı yol (3 Aralık 2026): "Sıradaki" yolun etkin adımı, sırayla ilk geçilmemiş (bitmemiş, atlanmamış) adım.
+    .filter((node) => (node.status === "ready" || node.status === "locked") && node.id && node.kind && node.kind in PLAN_NODE_META)
     .filter((node) => !skipKinds.has(node.kind as string))
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
   if (!next?.id || !next.kind) return null;
@@ -160,7 +161,7 @@ export async function loadPrepCards(
       (allNodes ?? [])
         .filter((row) => row.exam_prep_id === prep.id)
         .map((row: NodeRow) => ({
-          status: (row.status as "locked" | "ready" | "done") ?? "locked",
+          status: (row.status as "locked" | "ready" | "done" | "skipped") ?? "locked",
           id: row.id,
           kind: row.kind,
           title: row.title,

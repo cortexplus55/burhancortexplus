@@ -67,18 +67,12 @@ export type NodePayloadInput = {
   teachingV2: boolean;
   sessionMeta: SessionTeachingMeta | null;
   requireSourceSupport?: boolean;
-  /** İsteğin başladığı an: önceden yazımı bekleyen soğuk test turlarını rota tavanına göre keser. */
+  /** İsteğin başladığı an: soğuk test turlarını rota tavanına göre keser. */
   requestStartedAt?: number;
   /** Stage 8: stable key so double-click / retry does not double-charge. */
   idempotencyKey?: string;
-  /** false: önceden yazılan ders; kredi öğrenci açınca düşer. */
-  charge?: boolean;
   /** Ücretsiz hesabın sayacı (24 Ekim 2026); abonede null. */
   freeMeter?: FreeMeter | null;
-  /** Isınma yazımı (19 Ekim 2026): öğrenci kartlarda bekliyor sayılır, hızlı işlem. */
-  warm?: boolean;
-  /** Yeni hazırlığın ilk dersinin önceden yazımı: Plus'ta hızlı işlem (30 Ekim 2026). */
-  firstLesson?: boolean;
   /** Parça parça açılış: denetlenen her kavram, ders kaydı biçiminde öğrencinin kaydına yazılır. */
   onLessonPublish?: (payload: Record<string, unknown>) => Promise<void> | void;
   learningPreferences?: unknown;
@@ -90,8 +84,6 @@ export type NodePayloadInput = {
   lessonContent?: LessonV2 | null;
   /** Konu testi: konunun kaydedilmiş ders(ler)inin soruları ve terimleri (20 Ekim 2026). */
   lessonQuiz?: LessonQuizContext | null;
-  /** Ders konuya kaydedilince (sıradaki konu testi derse göre yenilenir). */
-  onLessonSaved?: (topicId: string) => void;
   /** Podcast'in dinleme kontrolü yayımdan sonra (30 Ekim 2026): rota kaydı yazınca arkada koşar. */
   onPodcastCheckLater?: (task: () => Promise<QuizQuestion[]>) => void;
   /** Sözlü 1. soru önce (t260u): kalan sorular yanıttan sonra arkada yazılır; rota kaydı yazınca koşar. */
@@ -203,8 +195,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
       count: Math.max(4, quizCount),
       topicLabel: input.topicLabel,
       prepTitle: input.prepTitle,
-      charge: input.charge,
-      urgent: input.charge !== false,
+      urgent: true,
       ...(input.sourceCorrection ? { sourceCorrection: input.sourceCorrection } : {}),
       userPrompt: input.teachingV2
         ? `${QA_TEACHER_PROMPT} ${ctx} ${quizCount} alıştırma sorusu. Tek kavramdan başla; her explanation ilk cümlede doğru cevabı söylesin. ${SINGLE_CHOICE_PROMPT_LINE}`
@@ -259,7 +250,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
     if (!pagesReady) throw noPages();
     const { episode, check, deferred } = await teacherPodcastEpisode(input, core, length);
     // Kontrol arkada yazılıyorsa önbelleğe o yazar (`fillPodcastCheckLater`): kontrolsüz bölüm önbelleğe girmez.
-    if (input.prepId && input.userId && input.charge !== false && !deferred) {
+    if (input.prepId && input.userId && !deferred) {
       await writePodcastCache(input.service, {
         prepId: input.prepId,
         userId: input.userId,
@@ -312,7 +303,6 @@ export async function generateNodePayload(input: NodePayloadInput) {
       idempotencyKey: input.idempotencyKey ?? `final:${input.prepId}:${Date.now()}`,
       freeMeter: input.freeMeter,
       actionCode: actionForKind(input.kind),
-      charge: input.charge,
       documentBacked: !input.lessonTopicOnly,
       previousStems: [...(fill.previousStems ?? []), ...fill.seed.map((question) => question.text)].filter(Boolean),
     });
@@ -362,7 +352,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
         ? `Yalnızca şu zayıf konular: ${input.practiceTopics.join(", ")}. Listede olmayan konu yazma.`
         : ""
     }`,
-    urgent: input.charge !== false,
+    urgent: true,
   });
   if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error);
   const promised = input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount);

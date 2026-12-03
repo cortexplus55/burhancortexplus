@@ -1,57 +1,65 @@
 import { readFileSync } from "node:fs";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// Redis yok: iş kaydı bu sunucunun belleğinde (üretimdeki yedek yol).
+vi.mock("@/lib/rate-limit", () => ({ redisPipeline: async () => null }));
 
 /*
-  30 Ekim 2026 canlı tur: yoldaki podcast adımı önceden yazılmış hazır beklerken aynı konu "Podcast oluştur"
-  sayfasından istendi; sayfa onu görmedi, 90 sn'de baştan yazdı. Artık sayfa öğrenciyi o adıma götürür; hazır
-  içerik ve ücret tek yerde (düğüm açılışı).
+  3 Aralık 2026 (Merkezi Kredi): önceden yazım kalktı. Hazırlığın podcast'i artık talep anında üretilir ve
+  uzun adım olduğu için kalıcı arka plan işidir (video işiyle aynı kalıp): üretim yanıttan sonra sunucuda sürer,
+  sayfadan ayrılınca iptal olmaz, ekran `GET ?job=` ile sorar, bitince "Hazır · Aç (0 Kredi)". Eski "yolda hazır
+  bekleyen podcast'e yönlendir" kuralı (30 Ekim 2026) önceden yazılmış içerik olmadığı için anlamsız; kalktı.
 */
 
-let lib: typeof import("@/lib/learning/path-podcast-ready");
-let variant: (length: string) => string;
+const lib = await import("@/lib/learning/podcast-job");
 
-beforeAll(async () => {
-  vi.stubEnv("APP_SECRET", "test-secret-for-podcast-ready");
-  vi.resetModules();
-  lib = await import("@/lib/learning/path-podcast-ready");
-  const prefetch = await import("@/lib/learning/lesson-prefetch");
-  variant = (length) => prefetch.prefetchVariant("podcast", { topicLabel: "", podcastLength: length });
+beforeEach(() => lib.resetPodcastJobsForTests());
+
+describe("hazırlık podcast'inin iş kaydı", () => {
+  it("anahtar öğrenciye bağlıdır: başka öğrencinin iş kimliği aynı kaydı okumaz", () => {
+    expect(lib.podcastJobKey({ userId: "u1", jobId: "j1" })).not.toBe(lib.podcastJobKey({ userId: "u2", jobId: "j1" }));
+  });
+
+  it("çalışıyor → bitti; kayıt okunur", async () => {
+    const key = lib.podcastJobKey({ userId: "u1", jobId: "j1" });
+    const now = 1_000_000;
+    await lib.writePodcastJob(key, { status: "running", startedAt: now }, now);
+    expect(await lib.readPodcastJob(key, now + 1_000)).toEqual({ status: "running", startedAt: now });
+    await lib.writePodcastJob(key, { status: "done", startedAt: now, finishedAt: now + 50_000 }, now + 50_000);
+    expect((await lib.readPodcastJob(key, now + 51_000))?.status).toBe("done");
+  });
+
+  it("ölü 'çalışıyor' kaydı düşmüş sayılır ve kredinin iade edildiği söylenir", () => {
+    const startedAt = 0;
+    expect(lib.podcastJobView({ status: "running", startedAt }, lib.PODCAST_JOB_STALE_MS - 1)?.status).toBe("running");
+    const stale = lib.podcastJobView({ status: "running", startedAt }, lib.PODCAST_JOB_STALE_MS);
+    expect(stale).toMatchObject({ status: "failed", refunded: true });
+  });
+
+  it("kayıt ömrü dolunca okunmaz", async () => {
+    const key = lib.podcastJobKey({ userId: "u1", jobId: "j2" });
+    await lib.writePodcastJob(key, { status: "running", startedAt: 0 }, 0);
+    expect(await lib.readPodcastJob(key, lib.PODCAST_JOB_TTL_MS + 1)).toBeNull();
+  });
 });
 
-const node = (nodeId: string, topicId: string | null, status = "ready") => ({ nodeId, kind: "podcast", status, topicId });
+describe("hazırlık podcast sayfası: talep anında, arka planda", () => {
+  const route = readFileSync("src/app/api/learning/exam-prep/podcast/route.ts", "utf8");
+  const page = readFileSync("src/components/parity/prep-podcast-session.tsx", "utf8");
 
-describe("aynı konunun hazır yol podcast'i", () => {
-  it("konu iki kimliğinden biriyle eşleşir, süre aynıysa adım döner", () => {
-    const picked = lib.pickReadyPathPodcast({
-      topicIds: ["prep-topic-1", "doc-node-1"],
-      length: "diyalog",
-      nodes: [node("n-other", "doc-node-9"), node("n-1", "doc-node-1")],
-      prefetch: [{ nodeId: "n-1", status: "ready", variant: variant("diyalog") }],
-    });
-    expect(picked).toBe("n-1");
+  it("uç hazır yol podcast'ine yönlendirmez; arka plan isteği 202 ile iş kimliği döner, durum GET ile okunur", () => {
+    expect(route).not.toContain("readyPathPodcastNode");
+    expect(route).not.toContain("openNode");
+    expect(route).toContain("background: z.boolean().optional(),");
+    expect(route).toContain('return NextResponse.json({ ok: true, pending: true, job: statusId }, { status: 202 });');
+    expect(route).toContain("export async function GET(");
+    expect(route).toContain("podcastJobView(await readPodcastJob(podcastJobKey({ userId: guard.ctx.userId, jobId })))");
   });
 
-  it("süre farklıysa, yazım sürüyorsa ya da adım bittiyse hazır sayılmaz", () => {
-    const base = { topicIds: ["doc-node-1"], nodes: [node("n-1", "doc-node-1")] };
-    expect(lib.pickReadyPathPodcast({ ...base, length: "ozet", prefetch: [{ nodeId: "n-1", status: "ready", variant: variant("diyalog") }] })).toBeNull();
-    expect(lib.pickReadyPathPodcast({ ...base, length: "diyalog", prefetch: [{ nodeId: "n-1", status: "creating", variant: variant("diyalog") }] })).toBeNull();
-    expect(
-      lib.pickReadyPathPodcast({
-        topicIds: ["doc-node-1"],
-        length: "diyalog",
-        nodes: [node("n-1", "doc-node-1", "done")],
-        prefetch: [{ nodeId: "n-1", status: "ready", variant: variant("diyalog") }],
-      }),
-    ).toBeNull();
-  });
-
-  it("sayfa ucu yalnız kontrollü istekte yönlendirir; ekran yönlendirmeyi izler", () => {
-    const route = readFileSync("src/app/api/learning/exam-prep/podcast/route.ts", "utf8");
-    expect(route).toMatch(/if \(withCheck\) \{\r?\n\s+const pathNode = await readyPathPodcastNode/);
-    expect(route).toContain("openNode: `/deneme-sinavlari/${prepId}/dugum/${pathNode}`");
-    const page = readFileSync("src/components/parity/prep-podcast-session.tsx", "utf8");
-    expect(page).toContain("router.replace(data.openNode)");
+  it("sayfa arka plan isteği atar, işi köşedeki göstergeye kaydeder ve hazır olunca önbellekten açar", () => {
+    expect(page).toContain("background: true");
+    expect(page).toContain("trackRunningJob(");
+    expect(page).not.toContain("router.replace(data.openNode)");
   });
 });

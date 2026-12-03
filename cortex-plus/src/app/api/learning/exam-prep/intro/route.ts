@@ -60,7 +60,7 @@ async function firstReadyHref(service: ApiContext["service"], prepId: string, ac
         rows.map((row) => ({
           id: row.id as string,
           sortOrder: (row.sort_order as number) ?? 0,
-          status: row.status as "locked" | "ready" | "done",
+          status: row.status as "locked" | "ready" | "done" | "skipped",
           sessionMeta: parseSessionMeta(row.session_meta),
         })),
         { ids: [topic.id, topic.document_topic_node_id], label: topic.label },

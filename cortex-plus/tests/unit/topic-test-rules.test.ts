@@ -206,7 +206,9 @@ describe("rota yalnız konu testine kapsam ve ders verir", () => {
     expect(route).not.toContain('multi: input.kind === "quiz" && count >= 5,');
     expect(route).toContain("return teacherQuizPayload(input, activity, core, Math.max(5, quizCount));");
     expect(route).toContain("lessonQuizContext(topicLessons.lessons, topicLessons.missing)");
-    expect(route).toContain("lessonKey: quizLesson?.key ?? null,");
+    // 3 Aralık 2026: önceden yazılan testin ders anahtarı (`lessonKey`) kalktı; test her açılışta dersi okur.
+    expect(route).not.toContain("lessonKey: quizLesson?.key ?? null,");
+    expect(route).toContain("lessonQuiz: quizLesson,");
     expect(route).toContain('reason: "pedagogy_salvaged"');
     // Motoru paylaşan öbür yüzeyler kapsam vermez.
     expect(readSource("src/lib/learning/exam-quiz-generate.ts")).not.toContain("topic_test");

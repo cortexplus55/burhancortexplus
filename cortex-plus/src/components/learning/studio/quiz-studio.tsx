@@ -293,6 +293,7 @@ export function QuizStudio({
 
       {phase === "loading" ? (
         <StudioWaiting
+          feature="quiz"
           title="Sorular hazırlanıyor"
           lead={`${count} soru${activeDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
           topic={topic}
