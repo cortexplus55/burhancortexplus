@@ -145,7 +145,7 @@ describe("kabuk", () => {
     const dialog = screen.getByRole("dialog", { name: "Kütüphane" });
     const rows = [...dialog.querySelectorAll(".cx-lib-row")].map((row) => row.textContent?.trim());
     expect(rows).toEqual(["Belgelerim", "Yanlışlarım", "Sınav Radyosu", "Çalışma grupları", "Geçmiş konuşmalar", "Yönetim Paneli"]);
-    for (const gone of ["Çıkış yap", "İlerleme", "Takvimim", "Kullanım limitleri", "Davet et", "Yıldızlar", "🛡️"]) {
+    for (const gone of ["Çıkış yap", "İlerleme", "Takvimim", "Kullanım limitleri", "Kredi & Kullanım", "Davet et", "Yıldızlar", "🛡️"]) {
       expect(dialog.textContent).not.toContain(gone);
     }
     expect(dialog.querySelector('[data-testid="admin-panel-link"] svg')).not.toBeNull();
@@ -207,7 +207,8 @@ describe("profil içeriği", () => {
     expect(container.textContent).toContain("En uzun 9");
     expect(container.querySelector(".cx-pp-count")?.textContent).toBe("2");
     expect([...container.querySelectorAll(".cx-pp-list .cx-pp-row")].map((row) => row.textContent)).toEqual([
-      "Ayarlar", "Kullanım limitleri", "Abonelik", "Davet et", "Yardım ve destek", "Telefondan kullan",
+      // 3 Aralık 2026 (Merkezi Kredi): "Kullanım limitleri" → "Kredi & Kullanım".
+      "Ayarlar", "Kredi & Kullanım", "Abonelik", "Davet et", "Yardım ve destek", "Telefondan kullan",
     ]);
     expect(container.querySelector(".cx-pp-gold")?.getAttribute("href")).toBe("/pay");
     expect(container.querySelector(".cx-pp-signout button")?.textContent).toBe("Çıkış yap");

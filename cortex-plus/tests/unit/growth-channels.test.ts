@@ -19,17 +19,20 @@ const visible = (src: string) =>
   src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 describe("davet, kredi duvarında görünüyor", () => {
-  const sheet = readFileSync("src/components/paywall/upgrade-sheet.tsx", "utf8");
+  // Merkezi Kredi (3 Aralık 2026): duvar tek pencere ("Yetersiz Kredi"); eski UpgradeSheet onu çizer.
+  const sheet = readFileSync("src/components/credits/insufficient-credits-dialog.tsx", "utf8");
 
   it("kapı davet sayfasına yol veriyor", () => {
     expect(visible(sheet)).toContain('href="/davet"');
+    expect(readFileSync("src/components/paywall/upgrade-sheet.tsx", "utf8")).toContain("<InsufficientCreditsDialog");
   });
 
-  it("üç yol da duruyor: öde, davet et, bekle", () => {
+  it("yollar duruyor: Ek Kredi al, paket seç, davet et (paket kilidi ve geri sayım yok)", () => {
     const body = visible(sheet);
-    expect(body).toContain("ug-cta");
-    expect(body).toContain("ug-invite");
-    expect(body).toContain("resetHint");
+    expect(body).toContain("topupPurchaseHref");
+    expect(body).toContain("Paketleri İncele");
+    expect(body).toContain("cx-credit-invite");
+    expect(body).not.toContain("resetHint");
   });
 
   /*

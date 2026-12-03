@@ -199,7 +199,7 @@ describe("/pay: ?plan= beyaz listesi ve işaretli kart", () => {
     expect(container.textContent).not.toContain("lesson.create");
   });
 
-  it("?plan=plus ve ?plan=week Plus kartını işaretler; geçersiz değerde işaret yok, Sigma kapalı", () => {
+  it("?plan=plus ve ?plan=week kendi kartını işaretler; geçersiz değerde işaret yok, Sigma açık kart", () => {
     search = "plan=week";
     expect(renderPay().container.querySelector("[data-cx-picked]")?.getAttribute("data-cx-picked")).toBe("week");
     cleanup();
@@ -207,7 +207,9 @@ describe("/pay: ?plan= beyaz listesi ve işaretli kart", () => {
     const { container } = renderPay();
     expect(container.querySelector("[data-cx-picked]")).toBeNull();
     expect(container.innerHTML).not.toContain("<script>");
-    expect(container.textContent).toContain("Diğer planlar · Sigma");
+    // 3 Aralık 2026 (Merkezi Kredi): Sigma katlanmaz; üç paket ve Ücretsiz Başlangıç yan yana.
+    expect(container.querySelector('[data-testid="plan-sigma"]')?.textContent).toContain("Sigma");
+    expect(container.textContent).not.toContain("Diğer planlar · Sigma");
   });
 
   it("ana satın alma düğmeleri işaretli; brand kuralı tek düğmeye düşer", () => {

@@ -217,7 +217,8 @@
 }
 .cx-home-start,
 .cx-home-streak,
-.cx-home-buy {
+.cx-home-buy,
+.cx-home-credits {
   display: inline-flex;
   align-items: center;
   gap: var(--cx-space-6);
@@ -246,6 +247,33 @@
   color: var(--cx-text-highlight);
   font: var(--cx-t-button-s);
 }
+/*
+  Kredi göstergesi (3 Aralık 2026, Merkezi Kredi): eski "Plus'a geç" hapının yerinde, aynı ölçüde cam hap; giriş yapmış
+  her kullanıcıda. Sayı mono, "Kredi" sözcüğü 1280 px ve üstünde görünür, altında ekran okuyucuda (sağ taraf sıkı).
+  Altın değil: simge marka metin renginde.
+*/
+.cx-home-credits {
+  height: var(--cx-control-s);
+  padding-inline: var(--cx-space-14);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+}
+.cx-home-credits > svg {
+  width: var(--cx-space-16);
+  height: var(--cx-space-16);
+  flex: none;
+  color: var(--cx-text-brand);
+}
+.cx-home-credits-num {
+  font: 600 0.9375rem / 1 var(--cx-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.cx-home-credits[aria-busy="true"] .cx-home-credits-num {
+  color: var(--cx-text-secondary);
+}
+.cx-home-credits.is-unlimited .cx-home-credits-num {
+  font: var(--cx-t-button-s);
+}
 /* Altın yalnız seri sayacında (Plus hesabında). */
 .cx-home-streak {
   height: var(--cx-control-s);
@@ -264,9 +292,11 @@
 .cx-home-start:hover,
 .cx-home-streak:hover,
 .cx-home-buy:hover,
+.cx-home-credits:hover,
 .cx-home-start:focus-visible,
 .cx-home-streak:focus-visible,
-.cx-home-buy:focus-visible {
+.cx-home-buy:focus-visible,
+.cx-home-credits:focus-visible {
   scale: var(--cx-scale-hover);
 }
 
@@ -302,6 +332,20 @@
   kapsülde aria-label), Plus hapı kısa adıyla, seri koruma rozeti gizli: sağ taraf ~480 px'ten ~260 px'e iner ve
   yazı tipinden neredeyse bağımsız olur. 1280 px ve üstü değişmedi.
 */
+@media (max-width: 1279px) {
+  /* Kredi göstergesi 1280 px altında yalnız "⚡ sayı"; sözcük ekran okuyucuda (düğmenin adında da yazılı). */
+  .cx-home-credits-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .cx-home-credits {
+    gap: var(--cx-space-4);
+    padding-inline: var(--cx-space-12);
+  }
+}
 @media (max-width: 1279px) and (min-width: 768px) {
   .cx-home-start-label,
   .cx-home-actions .cx-capsule-text {
@@ -345,7 +389,8 @@
     display: none;
   }
   .cx-home-streak,
-  .cx-home-buy {
+  .cx-home-buy,
+  .cx-home-credits {
     min-height: var(--cx-tap-min);
   }
   .cx-home-buy-full,
@@ -802,7 +847,8 @@
 
 /* Faz 3B: telefonda "Plus'a geç" hapı 44 px dokunma hedefi (görünüm aynı). */
 @media (max-width: 767px) {
-  .cx-home-buy {
+  .cx-home-buy,
+  .cx-home-credits {
     height: var(--cx-control-m);
   }
 }

@@ -136,15 +136,21 @@ describe("konu satırları", () => {
     );
   });
 
-  it("ödeme: paket türlerinde ve ek pakette", () => {
+  // Merkezi Kredi (3 Aralık 2026): konu satırı krediyi söyler ("600 Paket Kredisi", "200 Ek Kredi"); adet vaadi ve
+  // "kilitler açıldı" yok (paket bazlı kilit yok).
+  it("ödeme: paket türlerinde ve Ek Kredi'de", () => {
+    const credits = { plus_monthly: 600, plus_weekly: 350, plus_yearly: 600, sigma: 2200 } as const;
     for (const kind of ["plus_monthly", "plus_weekly", "plus_yearly", "sigma"] as const) {
       const planName = kind === "sigma" ? "Sigma" : kind === "plus_weekly" ? "Sınav Haftası" : "Plus";
-      expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind, planName }).subject).toBe(
-        `${planName} paketin aktif! Sınav yolunda tüm kilitler açıldı`,
+      expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind, planName, credits: credits[kind] }).subject).toBe(
+        `${planName} paketin aktif: ${credits[kind].toLocaleString("tr-TR")} Paket Kredisi hesabında`,
       );
     }
-    expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind: "addon", planName: "Ek Paket", periodEnd: null }).subject).toBe(
-      "Ek kullanım hakkın hesabına eklendi",
+    expect(
+      payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind: "addon", planName: "200 Ek Kredi", credits: 200, periodEnd: null }).subject,
+    ).toBe("200 Ek Kredi hesabına eklendi");
+    expect(payment.renderPaymentConfirmed({ ...SAMPLE_PAYMENT_CONFIRMED, kind: "addon", credits: null, periodEnd: null }).subject).toBe(
+      "Ek Kredin hesabına eklendi",
     );
   });
 

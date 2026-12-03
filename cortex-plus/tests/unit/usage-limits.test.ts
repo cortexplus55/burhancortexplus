@@ -122,9 +122,11 @@ describe("abone hesap", () => {
 describe("limitler sayfası", () => {
   const page = readFileSync("src/app/krediler/page.tsx", "utf8");
 
-  it("sayaçları ekrana basıyor", () => {
-    expect(page).toContain("loadUsageLimits(service, user.id, tier)");
-    expect(page).toContain("usageLimits.map((limit)");
+  // Merkezi Kredi (3 Aralık 2026): /krediler "Kredi & Kullanım" oldu; eski sayaç listesi (haftalık ders, günlük mesaj,
+  // fotoğraf) kalktı. `loadUsageLimits` başka yüzeyler için duruyor.
+  it("eski sayaçları değil, kredi gövdesini basıyor", () => {
+    expect(page).not.toContain("loadUsageLimits(service, user.id, tier)");
+    expect(page).toContain("<CreditUsageBody");
   });
 
   /* Tablolar istemciye tümüyle kapalı; öğrencinin kendi sayısını görmesi için

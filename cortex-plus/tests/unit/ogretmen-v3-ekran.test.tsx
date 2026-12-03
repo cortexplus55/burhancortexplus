@@ -644,7 +644,8 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     await act(async () => {
       fireEvent.click(toggle);
     });
-    expect(await screen.findByText(/Yanıtları sesli okuma Plus'ta/)).toBeTruthy();
+    // Merkezi Kredi (3 Aralık 2026): kapı tek pencereyi ("Yetersiz Kredi") açar; cümle (aşağıda) pencereye yazılmaz.
+    expect(await screen.findByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
     expect(window.localStorage.getItem(AUTO_SPEAK_KEY)).toBeNull();
     expect(chatGateProps("premium_required", false, "Yanıtları sesli okuma").message.startsWith("Yanıtları sesli okuma Plus'ta.")).toBe(true);
     expect(chatGateProps("premium_required", false).message.startsWith("Bu iş Plus'ta.")).toBe(true);
@@ -705,7 +706,7 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Sesli oku" }));
     });
-    expect(await screen.findByText(/Yanıtları sesli okuma Plus'ta/)).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
     expect(free.some((call) => call.url.includes("/api/tutor/tts"))).toBe(false);
   });
 

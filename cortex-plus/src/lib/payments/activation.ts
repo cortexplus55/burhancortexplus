@@ -29,7 +29,10 @@ export const ACTIVATION_RETURN_PATH = "/odeme/basarili";
 
 export type PaymentRowStatus = "pending" | "paid" | "failed" | "refunded";
 
-/** `GET /api/payments/status` cevabı. Kredi sayısı yok: öğrenci kredi görmez. */
+/** Ödemenin türü (3 Aralık 2026, Merkezi Kredi): paket (Paket Kredisi) ya da tek seferlik Ek Kredi. */
+export type PurchaseInfo = { kind: "subscription" | "topup"; credits: number | null };
+
+/** `GET /api/payments/status` cevabı. */
 export type ActivationStatus = {
   /** Plus ya da Sigma şu an açık mı (`getUserEntitlements`). */
   plus: boolean;
@@ -37,9 +40,30 @@ export type ActivationStatus = {
   badge: "Plus" | "Sigma" | null;
   /** Son iki saatte başlatılan ödemelerin özeti; hiç yoksa `null`. */
   payment: { status: PaymentRowStatus } | null;
+  /** Bu dönüşün ödemesinin türü (son ödenen, yoksa en yeni satırın planı); okunamazsa yok. */
+  purchase?: PurchaseInfo | null;
 };
 
-type PaymentRow = { status?: string | null; created_at?: string | null };
+type PaymentRow = { status?: string | null; created_at?: string | null; plan_id?: string | null };
+
+/** Durumun hangi ödeme satırına baktığı: son iki saatte ödenen, yoksa en yeni satır. */
+export function relevantPaymentRow<T extends PaymentRow>(rows: readonly T[] | null | undefined, nowMs: number): T | null {
+  const since = nowMs - RECENT_PAYMENT_WINDOW_MS;
+  const recent = (rows ?? [])
+    .filter((row) => {
+      const at = row.created_at ? Date.parse(row.created_at) : Number.NaN;
+      return Number.isFinite(at) && at >= since;
+    })
+    .sort((a, b) => Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? ""));
+  return recent.find((row) => row.status === "paid") ?? recent[0] ?? null;
+}
+
+/** Ödeme dönüşü ekranının sorgusu: `tur=ek-kredi`, `miktar=`, `donus=` (güvenli iç yol). */
+export function activationParams(input: { tur?: string | null; miktar?: string | null }): PurchaseInfo | null {
+  if (input.tur !== "ek-kredi") return null;
+  const credits = Number(input.miktar);
+  return { kind: "topup", credits: Number.isFinite(credits) && credits > 0 ? Math.trunc(credits) : null };
+}
 
 function asStatus(value: string | null | undefined): PaymentRowStatus {
   return value === "paid" || value === "failed" || value === "refunded" ? value : "pending";

@@ -304,8 +304,9 @@ describe("uçlar: Çalışma Stüdyosu üretimi kaynak okumadan ve motordan önc
       const json = (await response.json()) as { code?: string; error?: string };
       expect(response.status, name).toBe(402);
       expect(json.code, name).toBe("free_lesson_limit");
-      expect(json.error, name).toContain("Ücretsiz hesapta ilk dersin açık; devamı Plus'ta.");
-      expect(json.error, name).not.toMatch(/hafta|Pazartesi|hakkın bitti/);
+      // Merkezi Kredi (3 Aralık 2026): eski kod da kredi diliyle söylenir; paket kilidi dili yok.
+      expect(json.error, name).toContain("Ek Kredi");
+      expect(json.error, name).not.toMatch(/hafta|Pazartesi|hakkın bitti|Plus/);
       expect(h.touched, name).toEqual([]);
       expect(db.calls, name).toEqual([]);
     }
@@ -420,21 +421,27 @@ describe("metinler: tek kaynak, haftalık ders ve geri sayım yok, Plus kapısı
     expect(nodeGateForCode("free_lesson_limit", creditGateCopy("lesson", true), true).message).toBe("Bu dönemki kullanım hakkın doldu.");
     // Gerçek sayaçlar (derse dahil adımların günlük sınırı) yerinde.
     expect(nodeGateForCode("free_included_limit", base, false)).toMatchObject({ meter: "included", beyondFreeDaily: false });
+    // Merkezi Kredi (3 Aralık 2026): bileşen kapısı tek pencereyi ("Yetersiz Kredi") açar; paket kilidi ve hak dili
+    // pencereye yazılmaz (`gateReason`), geri sayım yok.
     const gateSource = read("src/components/paywall/credit-gate.tsx");
-    expect(gateSource).toContain('const lessonBeyond = !isPremium && !beyondFreeDailyProp && gateMeter === "lesson";');
-    expect(gateSource).toContain('if (!meter || meter === "lesson") return null;');
+    expect(gateSource).toContain("const reason = gateReason(message);");
+    expect(gateSource).not.toMatch(/resetsAt|countdown|FreeGateReset/);
+    const { gateReason } = await import("@/components/credits/insufficient-credits-dialog");
+    expect(gateReason(gate.message)).toBeNull();
+    expect(gateReason(beyondFreeMessage(STUDIO_GENERATION_NAME))).toBeNull();
   });
 
   it("402 metni ve üretim hatası ekranı aynı cümle; yeniden deneme önerilmez", async () => {
     const { errorResponse } = await import("@/lib/api/guards");
     const { describeGenerationFailure } = await import("@/lib/learning/generation-failure");
-    const { FREE_LESSON_REFUSAL_MESSAGE } = await import("@/lib/billing/free-meters");
+    // Merkezi Kredi (3 Aralık 2026): tek kredi cümlesi (paket kilidi yok).
+    const { INSUFFICIENT_CREDITS_LINE } = await import("@/lib/credits/credit-events");
     const body = (await (errorResponse(402, "free_lesson_limit") as Response).json()) as { error: string; code: string };
-    expect(body).toMatchObject({ code: "free_lesson_limit", error: FREE_LESSON_REFUSAL_MESSAGE });
+    expect(body).toMatchObject({ code: "free_lesson_limit", error: INSUFFICIENT_CREDITS_LINE });
     // Yenilenme saati verilse de yazılmaz: beklemek çözmez.
     const failure = describeGenerationFailure("free_lesson_limit", "16 Kasım 2026 00:00", "lesson");
     expect(failure.message).not.toContain("16 Kasım");
-    expect(failure).toMatchObject({ message: FREE_LESSON_REFUSAL_MESSAGE, canRetryNow: false, retryMintsNewId: false, action: { href: "/pay" } });
+    expect(failure).toMatchObject({ message: INSUFFICIENT_CREDITS_LINE, canRetryNow: false, retryMintsNewId: false, action: { href: "/pay" } });
   });
 
   it("Çalışma Stüdyosu rozetleri tek kuraldan: test, kart, doğru/yanlış ve Plus işleri; fotoğraf ve anlatarak öğren açık", async () => {
@@ -471,10 +478,9 @@ describe("metinler: tek kaynak, haftalık ders ve geri sayım yok, Plus kapısı
     expect(freeDaysFor({ lesson: 2 })).toBeNull();
     const credits = read("src/app/krediler/page.tsx");
     expect(credits).not.toMatch(/label: "Bu haftaki ders"|weekly-lessons/);
-    expect(credits).toContain("<FirstLessonRow status={firstLesson} />");
-    expect(credits).toContain('none: "Hazırlığını kurunca açılır"');
-    expect(credits).toContain('open: "Açık"');
-    expect(credits).toContain('done: "Tamamlandı"');
+    // Merkezi Kredi (3 Aralık 2026): /krediler "Kredi & Kullanım"; iki havuz, tarife ve son işlemler tek bileşenden.
+    expect(credits).toContain('title="Kredi & Kullanım"');
+    expect(credits).toContain("<CreditUsageBody");
     expect(read("src/lib/student/usage-limits.ts")).not.toContain("weekly-lessons");
   });
 

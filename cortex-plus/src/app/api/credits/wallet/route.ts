@@ -1,0 +1,67 @@
+import { NextResponse } from "next/server";
+import { withUser } from "@/lib/api/guards";
+import { readCreditWallet } from "@/lib/credits/service";
+import { freePreview } from "@/lib/billing/free-preview";
+import { grantWelcomeWithNotice, shouldTryLazyWelcome } from "@/lib/credits/welcome";
+import { LEDGER_ENTRY_TYPES, ledgerEntriesFromRows, type LedgerRow, type WalletSummary } from "@/lib/credits/wallet-view";
+
+export const dynamic = "force-dynamic";
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+/**
+ * Kredi cüzdanı (3 Aralık 2026, Merkezi Kredi): üst çubuktaki gösterge (`?ozet=1`, yalnız iki havuz) ve "Kredi &
+ * Kullanım" penceresi (son 20 defter kaydıyla). Yalnız oturumlu öğrencinin kendi satırları; yalnız okur. Tek istisna
+ * tembel hoş geldin hediyesi: hesap doğrulanmış ve hediye verilmemişse burada da bir kez denenir (SQL doğrulamayı ve
+ * tekilliği kendisi sınar).
+ */
+export async function GET(request: Request) {
+  const guard = await withUser(request, { scope: "credit-wallet", limit: 90, dailyLimit: 3000 });
+  if (!guard.ok) return guard.response;
+  const { userId, service, isAdmin } = guard.ctx;
+  const summaryOnly = new URL(request.url).searchParams.get("ozet") === "1";
+
+  try {
+    let wallet = await readCreditWallet(service, userId);
+    if (!wallet) {
+      return NextResponse.json({ error: "Kredi bilgisi şu an okunamadı." }, { status: 503, headers: NO_STORE });
+    }
+
+    let welcomeGranted = 0;
+    if (!wallet.welcomeGranted && shouldTryLazyWelcome(userId)) {
+      const result = await grantWelcomeWithNotice(service, userId);
+      if (result.granted > 0) {
+        welcomeGranted = result.granted;
+        wallet = (await readCreditWallet(service, userId)) ?? wallet;
+      }
+    }
+
+    // Kurucu ve yönetici sınırsız (SQL `deduct_user_credits` ile aynı kural); "Ücretsiz gibi gör" açıkken değil.
+    const unlimited = isAdmin && !(await freePreview(service, userId).catch(() => null));
+    const summary: WalletSummary = {
+      periodCredits: wallet.periodCredits,
+      periodCreditsTotal: wallet.periodCreditsTotal,
+      periodExpiresAt: wallet.periodExpiresAt,
+      bonusTopupCredits: wallet.bonusTopupCredits,
+      totalCredits: wallet.totalCredits,
+      unlimited,
+    };
+
+    if (summaryOnly) {
+      return NextResponse.json({ wallet: summary, welcomeGranted }, { headers: NO_STORE });
+    }
+
+    const { data: rows, error } = await service
+      .from("credit_ledger")
+      .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, metadata")
+      .eq("user_id", userId)
+      .in("entry_type", [...LEDGER_ENTRY_TYPES])
+      .order("created_at", { ascending: false })
+      .limit(20);
+    // Defter okunamazsa havuzlar yine gösterilir; pencere "son işlemler okunamadı" der.
+    const ledger = error ? null : ledgerEntriesFromRows((rows ?? []) as LedgerRow[]);
+    return NextResponse.json({ wallet: summary, ledger, welcomeGranted }, { headers: NO_STORE });
+  } catch {
+    return NextResponse.json({ error: "Kredi bilgisi şu an okunamadı." }, { status: 503, headers: NO_STORE });
+  }
+}

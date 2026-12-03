@@ -38,8 +38,10 @@ describe("misafir ön izleme şöleni", () => {
     expect(GUEST_PREVIEW_HREF).toBe("/ornek");
     expect(GUEST_PREVIEW_CTA).toContain("Kayıt Olmadan Örnek Dersi Gör");
     const cards = read("src/components/parity/subscription-cards.tsx");
-    expect(cards).toContain("GUEST_PREVIEW_COLUMN");
+    // Merkezi Kredi (3 Aralık 2026): paket karşılaştırma tablosu fiyat kartlarından kalktı (paket kilidi yok; yerine
+    // "Hangi özellik kaç kredi?" tablosu). Misafirin /ornek düğmesi kalır.
     expect(cards).toContain("GUEST_PREVIEW_CTA");
+    expect(cards).toContain("GUEST_PREVIEW_HREF");
     expect(cards).not.toMatch(/\[\"Misafir\"/);
     const rows = tierComparisonRows();
     for (const label of ["Örnek ders", "İnteraktif simülasyonlar", "Paylaşılan düello"]) {

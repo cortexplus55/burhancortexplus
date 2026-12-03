@@ -1,4 +1,3 @@
-import { PLUS_ONLY_FEATURES } from "@/lib/billing/free-tier-copy";
 import { longDate } from "@/lib/email/lifecycle-templates";
 import { formatTry } from "@/lib/format";
 import type { EmailCategory } from "@/lib/notifications/dispatch-guard";
@@ -29,8 +28,13 @@ export type PaymentConfirmedInput = {
   planName: string;
   kind: PaymentConfirmedKind;
   amountKurus: number;
-  /** Dönemin bittiği an (ISO); ek pakette yok. */
+  /** Dönemin bittiği an (ISO); Ek Kredi'de yok. */
   periodEnd: string | null;
+  /**
+   * Hesaba yazılan kredi (3 Aralık 2026, Merkezi Kredi): pakette Paket Kredisi, Ek Kredi'de satın alınan miktar. Adet
+   * vaadi ("~200 ders") yazılmaz; yalnız kredi.
+   */
+  credits?: number | null;
   benefits: string[];
   parentPaid: boolean;
   origin: string;
@@ -39,13 +43,13 @@ export type PaymentConfirmedInput = {
 export const AUTO_RENEW_LINE = "Otomatik çekim yapılmaz: dönem bitmeden 3 gün önce ve son gün hatırlatırız.";
 export const ADDON_AUTO_RENEW_LINE = "Otomatik çekim yapılmaz; bu tek seferlik bir ödemeydi.";
 export const FREE_REVIEW_LINE =
-  "Tekrarların ücretsiz: kayıtlı derslerini ve günü gelen tekrar sorularını açmak hakkından düşmez.";
+  "Tekrarların ücretsiz: açılmış içerikleri, kayıtlı belgelerini ve Sınav Radyosu'nu açmak krediden düşmez.";
 export const PARENT_PAID_LINE = "Velinin ödemesiyle tanımlandı.";
 
-/** "podcast, video, sözlü, yazılı deneme ve sınav sabahı kâğıdı" (`PLUS_ONLY_FEATURES` sırasıyla). */
-function unlockedList(): string {
-  const items = PLUS_ONLY_FEATURES.map((item) => item.toLocaleLowerCase("tr-TR"));
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ve ${items[items.length - 1]}`;
+/** "600 Paket Kredisi" / "200 Ek Kredi". */
+export function purchaseCreditLabel(kind: PaymentConfirmedKind, credits: number | null | undefined): string | null {
+  if (!credits || credits <= 0) return null;
+  return `${Math.trunc(credits).toLocaleString("tr-TR")} ${kind === "addon" ? "Ek Kredi" : "Paket Kredisi"}`;
 }
 
 export function renderPaymentConfirmed(input: PaymentConfirmedInput): RenderedMail {
@@ -53,13 +57,19 @@ export function renderPaymentConfirmed(input: PaymentConfirmedInput): RenderedMa
   const name = properName(input.firstName);
   const planName = subjectPart(input.planName, 60) || "Plus";
   const addon = input.kind === "addon";
-  const subject = addon ? "Ek kullanım hakkın hesabına eklendi" : `${planName} paketin aktif! Sınav yolunda tüm kilitler açıldı`;
+  const creditText = purchaseCreditLabel(input.kind, input.credits);
+  const subject = addon
+    ? `${creditText ?? "Ek Kredin"} hesabına eklendi`
+    : creditText
+      ? `${planName} paketin aktif: ${creditText} hesabında`
+      : `${planName} paketin aktif`;
   const amount = Number.isFinite(input.amountKurus) ? `${formatTry(Math.max(0, Math.round(input.amountKurus)))} (KDV dahil)` : null;
   const end = addon ? null : longDate(input.periodEnd);
   const benefits = (input.benefits ?? []).map((line) => subjectPart(line, 160)).filter(Boolean).slice(0, 8);
 
   const facts = [
     { label: "Paket", value: planName },
+    ...(creditText ? [{ label: "Kredi", value: creditText }] : []),
     ...(amount ? [{ label: "Tutar", value: amount }] : []),
     ...(end ? [{ label: "Dönem sonu", value: end }] : []),
   ];
@@ -68,12 +78,12 @@ export function renderPaymentConfirmed(input: PaymentConfirmedInput): RenderedMa
     {
       type: "paragraph",
       text: addon
-        ? "Ödemen alındı; ek kullanım hakkın hesabına eklendi. Kaldığın yerden devam edebilirsin."
-        : `Ödemen alındı; ücretsiz hesapta kapalı olan her şey artık açık: bütün konular, ${unlockedList()}.`,
+        ? `Ödemen alındı; ${creditText ?? "Ek Kredin"} hesabına eklendi. Ek Kredi süresizdir; kaldığın yerden devam edebilirsin.`
+        : `Ödemen alındı; ${creditText ?? "Paket Kredin"} hesabına tanımlandı. Her özellik krediyle açılır; paket bazlı kilit yok.`,
     },
     ...(input.parentPaid ? [{ type: "note", tone: "warm", text: PARENT_PAID_LINE } as const] : []),
     { type: "facts", items: facts },
-    ...(benefits.length ? [{ type: "heading", text: "Paketinde neler var" } as const, { type: "list", items: benefits } as const] : []),
+    ...(benefits.length ? [{ type: "heading", text: "Kredin nasıl kullanılır" } as const, { type: "list", items: benefits } as const] : []),
     { type: "paragraph", text: addon ? ADDON_AUTO_RENEW_LINE : AUTO_RENEW_LINE },
     { type: "paragraph", text: FREE_REVIEW_LINE },
     ...(input.parentPaid
@@ -84,10 +94,10 @@ export function renderPaymentConfirmed(input: PaymentConfirmedInput): RenderedMa
   return renderMail({
     subject,
     preheader: addon
-      ? "Ek kullanım hakkın hemen kullanıma açık."
+      ? `${creditText ?? "Ek Kredin"} hemen kullanıma açık; süresizdir.`
       : `${planName} paketin aktif.${end ? ` Dönem sonu: ${end}.` : ""} Otomatik çekim yapılmaz.`,
     kicker: "Ödemen onaylandı",
-    headline: addon ? "Ek kullanım hakkın hazır" : `${planName} paketin aktif`,
+    headline: addon ? "Ek Kredin hazır" : `${planName} paketin aktif`,
     greetingName: name,
     blocks,
     cta: { label: "Çalışmaya devam et", href: `${origin}/deneme-sinavlari` },

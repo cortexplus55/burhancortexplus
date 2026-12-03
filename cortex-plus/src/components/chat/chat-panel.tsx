@@ -2253,7 +2253,7 @@ function ChatPanelSession({
   function voiceProblem(problem: TutorVoiceProblem) {
     if (problem === "premium_required") openAudioGate();
     else if (problem === "insufficient_credits")
-      toast.error("Sesli okuma için hakkın kalmadı", { description: "Kalan hakkını Kullanım limitleri sayfasında görebilirsin." });
+      toast.error("Sesli okuma için kredin yetmedi", { description: "Kredini Kredi & Kullanım sayfasında görebilirsin." });
     else toast.error("Ses şu an gelmedi", { description: "Biraz sonra yeniden dene." });
   }
 

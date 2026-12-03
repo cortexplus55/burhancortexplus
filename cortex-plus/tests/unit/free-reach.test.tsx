@@ -75,29 +75,29 @@ describe("ücretsiz hakkı aşan işler", () => {
     expect(creditGateCopy("podcast", true)).toEqual({ message: "Bu dönemki kullanım hakkın doldu.", beyondFreeDaily: false });
   });
 
-  it("ders sayacına düşen işin kapısı: Plus cümlesi, geri sayım yok (Stüdyo'da test, kart, doğru/yanlış)", () => {
+  // Merkezi Kredi (3 Aralık 2026): bileşen kapısı tek pencereye bağlı ("Yetersiz Kredi"). Paket kilidi yok: kapı
+  // "Plus'ta" demez, geri sayım göstermez; verilen eski cümleyi yazmaz, kendi kredi cümlesini yazar.
+  it("ders sayacına düşen işin kapısı: tek pencere, 'Plus'ta' ve geri sayım yok", () => {
     render(<CreditGate open onOpenChange={() => undefined} message="Kullanım hakkın doldu." action="QUIZ_GENERATE" />);
-    expect(screen.getByText(/Bu çalışma Plus'ta[.] Ücretsiz hesapta ilk hazırlığında ilk dersin/)).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
+    expect(screen.queryByText(/Plus'ta/)).toBeNull();
     expect(screen.queryByText(/hakkın doldu/)).toBeNull();
-    expect(screen.queryByText(/yenilenir|yenilenene kadar/)).toBeNull();
-    cleanup();
-    render(<CreditGate open onOpenChange={() => undefined} message="x" meter="lesson" actionLabel="Stüdyoda test, kart ve doğru/yanlış üretimi" />);
-    expect(screen.getByText(/Stüdyoda test, kart ve doğru.yanlış üretimi Plus'ta[.]/)).toBeTruthy();
     expect(screen.queryByText(/yenilenir|yenilenene kadar/)).toBeNull();
     cleanup();
   });
 
-  it("kapı, iş Plus'taysa cümleyi kendisi değiştirir; sayaçlı işte verilen cümle kalır", () => {
+  it("Plus'taki işin (podcast) ve sayaçlı işin (fotoğraf) kapısı da aynı pencere", () => {
     render(
       <CreditGate open onOpenChange={() => undefined} message="Podcast için kullanım hakkın doldu." action="PODCAST_GENERATE" actionLabel="Podcast" />,
     );
-    expect(screen.getByText(/Podcast Plus'ta\. Ücretsiz hesapta/)).toBeTruthy();
-    expect(screen.queryByText(/hakkın doldu/)).toBeNull();
+    expect(screen.queryByText(/Podcast Plus'ta/)).toBeNull();
+    expect(screen.getByText("Bu işlem için yeterli kredin yok.")).toBeTruthy();
     cleanup();
     render(
       <CreditGate open onOpenChange={() => undefined} message="Bugünkü 1 ücretsiz fotoğraftan çözüm hakkın bitti." action="IMAGE_SOLUTION" meter="photo" />,
     );
-    expect(screen.getByText("Bugünkü 1 ücretsiz fotoğraftan çözüm hakkın bitti.")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Yetersiz Kredi" })).toBeTruthy();
+    expect(screen.queryByText(/hakkın bitti/)).toBeNull();
   });
 
   it("kapılar iş koduyla bağlı; deneme kurulumu 'Kredin yetersiz' demiyor", () => {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { guestLimit } from "@/lib/api/guards";
 import { markEmailVerified, readEmailToken, tokenMatchesEmail } from "@/lib/auth/email-verification";
+import { grantWelcomeWithNotice } from "@/lib/credits/welcome";
 
 export const dynamic = "force-dynamic";
 
@@ -26,5 +27,7 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/ogretmen?eposta=gecersiz`);
   }
   const ok = await markEmailVerified(service, token.userId);
+  // Merkezi Kredi (3 Aralık 2026): doğrulanan hesaba bir kez 25 Kredi Hediye (SQL doğrulamayı ve tekilliği sınar).
+  if (ok) await grantWelcomeWithNotice(service, token.userId);
   return NextResponse.redirect(`${origin}/ogretmen?eposta=${ok ? "dogrulandi" : "gecersiz"}`);
 }

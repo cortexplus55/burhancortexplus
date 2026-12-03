@@ -350,6 +350,7 @@ describe("#3 ilk doz bedava", () => {
     expect(start).toMatch(/nodeMeter === "lesson" &&\s+!rewriteLesson &&\s+\(await firstLessonCycleFree\(service/);
     expect(start).toContain('const freeMeter: FreeMeter | null = firstLessonFree ? "included" : nodeMeter;');
     expect(read("src/lib/documents/free-pages.ts")).toContain('.is("part_of", null)');
-    expect(read("src/components/paywall/upgrade-sheet.tsx")).toContain('<ul className="ug-wins" aria-label="Kazanımların">');
+    // Merkezi Kredi (3 Aralık 2026): eski kapı tek pencereyi ("Yetersiz Kredi") çizer; kazanım rozetleri kalktı.
+    expect(read("src/components/paywall/upgrade-sheet.tsx")).toContain("<InsufficientCreditsDialog");
   });
 });

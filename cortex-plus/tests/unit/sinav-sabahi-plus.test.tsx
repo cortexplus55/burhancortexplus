@@ -104,7 +104,9 @@ describe("sınav sabahı kâğıdı: sayfa kapısı", () => {
     expect(screen.getByTestId("plus-only-gate")).toBeTruthy();
     expect(document.querySelector("#cram-title")).toBeNull();
     const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).toContain(`${CRAM_SHEET_NAME} Plus'ta.`);
+    // Merkezi Kredi (3 Aralık 2026): kapı tek pencereyi açar; paket kilidi dili yok.
+    expect(dialog.textContent).toContain("Yetersiz Kredi");
+    expect(dialog.textContent).not.toContain("Plus'ta");
     // Beklemek çözmez: geri sayım ve yenilenme saati yok.
     expect(dialog.textContent).not.toMatch(/yenilen/i);
     const upgrade = dialog.querySelector('a[href^="/pay"]')!;
@@ -162,7 +164,7 @@ describe("hazırlık sayfasındaki düğme", () => {
     const click = fireEvent.click(link);
     // preventDefault: sayfaya gidilmez.
     expect(click).toBe(false);
-    expect(screen.getByRole("dialog").textContent).toContain(`${CRAM_SHEET_NAME} Plus'ta.`);
+    expect(screen.getByRole("dialog").textContent).toContain("Yetersiz Kredi");
     fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -254,7 +256,8 @@ describe("metinler gerçek davranışı söyler", () => {
       expect(source, path).not.toContain("ücretsiz planda da açık");
     }
     expect(read("src/app/ozellikler/page.tsx")).toContain("Kart istemiyoruz. {FREE_FIRST_LESSON_SENTENCE}");
-    expect(read("src/app/krediler/page.tsx")).toContain("${PLUS_ONLY_SENTENCE}");
+    // Merkezi Kredi (3 Aralık 2026): /krediler "Kredi & Kullanım" oldu; paket kilidi cümlesi yok.
+    expect(read("src/app/krediler/page.tsx")).not.toContain("PLUS_ONLY_SENTENCE");
     expect(read("src/app/yardim/page.tsx")).toContain("${PLUS_ONLY_SENTENCE}");
   });
 

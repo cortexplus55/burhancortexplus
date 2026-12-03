@@ -6,6 +6,7 @@ import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { UNVERIFIED_FLAG, isEmailUnverified } from "@/lib/auth/email-verification";
 import { consentStatusFrom } from "@/lib/legal/consent-evidence";
 import { loadConsentRows } from "@/lib/legal/record-consent";
+import { grantWelcomeWithNotice } from "@/lib/credits/welcome";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -42,6 +43,13 @@ export async function GET(request: Request) {
             message: revokeError instanceof Error ? revokeError.message : String(revokeError),
           });
         }
+      }
+      // Merkezi Kredi (3 Aralık 2026): Google ya da onaylı e-postayla giren doğrulanmış hesaba bir kez 25 Kredi Hediye.
+      // SQL doğrulamayı ve tekilliği sınar; tek kısa çağrı, asla atmaz.
+      try {
+        await grantWelcomeWithNotice(createServiceClient(), data?.user?.id ?? null);
+      } catch {
+        // Sunucu istemcisi kurulamazsa giriş yine sürer; cüzdan ucu hediyeyi tembel olarak yeniden dener.
       }
       // Faz 2 (madde 6): Google ile ilk kayıtta (ya da onayı hiç alınmamış hesapta) KVKK, Kullanım Koşulları ve yaş
       // beyanı sunucuda sorulur: onay ekranına gidilir, onaydan sonra `next`e dönülür. Kayıt sihirbazından gelen

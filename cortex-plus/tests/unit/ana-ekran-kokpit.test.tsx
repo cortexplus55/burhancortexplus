@@ -229,7 +229,7 @@ describe("çalışma araçları tepsisi", () => {
 describe("kaynak bekçileri", () => {
   const read = (path: string) => readFileSync(path, "utf8");
 
-  it("ana ekran üst çubuğu: plan rozeti, yıldız ve ayarlar bağlantısı yok; Plus'a geç yalnız ücretsizde", () => {
+  it("ana ekran üst çubuğu: plan rozeti, yıldız ve ayarlar bağlantısı yok; Plus'a geç yerine kredi göstergesi", () => {
     const shell = read("src/components/parity/sor-shell.tsx");
     const start = shell.indexOf('<header className="cx-home-top">');
     const header = shell.slice(start, shell.indexOf("</header>", start));
@@ -237,7 +237,9 @@ describe("kaynak bekçileri", () => {
     expect(header).not.toContain("cp-sor-plan");
     expect(header).not.toContain("/ayarlar");
     expect(header).toContain('tab.id !== "profile"');
-    expect(header).toMatch(/\{showBuy \? \(\s*<Link href="\/pay" className="cx-home-buy"/);
+    // Merkezi Kredi (3 Aralık 2026): "Plus'a geç" hapının yerinde giriş yapmış her kullanıcıya kredi göstergesi.
+    expect(header).toContain("<CreditMeter initial={account?.credits ?? null} />");
+    expect(header).not.toContain('className="cx-home-buy"');
   });
 
   it("/ogretmen yeni üst çubukta, geri sayım şeridi yok", () => {

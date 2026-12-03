@@ -13,8 +13,9 @@ import {
 } from "@/lib/rate-limit";
 import { hashIp, recordAbuse, requestIp } from "@/lib/abuse/record";
 import { isAdminUser } from "@/lib/auth/roles";
-import { FREE_LESSON_REFUSAL_MESSAGE, FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
 import { gateFromRefusal } from "@/lib/entitlements/gate";
+import { DOCUMENT_MAX_PAGES, creditLabel } from "@/lib/credits/config";
+import { INSUFFICIENT_CREDITS_LINE } from "@/lib/credits/credit-events";
 
 export type ApiContext = {
   userId: string;
@@ -321,14 +322,29 @@ export async function phoneUploadLimit(
   return guestLimit(request, { scope: options.scope, limit: options.limit, subject: `t:${token}` });
 }
 
+/** "Bu işlem için 5 Kredi gerekiyor; bakiyen 2 Kredi." — sayılar yoksa genel cümle. */
+export function insufficientCreditsMessage(extras: Record<string, unknown> = {}): string {
+  const required = Number(extras.required);
+  if (!Number.isFinite(required)) return INSUFFICIENT_CREDITS_LINE;
+  const available = Number.isFinite(Number(extras.available)) ? Number(extras.available) : 0;
+  return `Bu işlem için ${creditLabel(required)} gerekiyor; bakiyen ${creditLabel(available)}.`;
+}
+
 export function errorResponse(
   status: number,
   code: string,
   extras: Record<string, unknown> = {},
 ) {
+  /*
+    Merkezi Kredi (3 Aralık 2026): yetersiz kredide cümle sayılarla ("Bu işlem için 5 Kredi gerekiyor; bakiyen 2
+    Kredi."); istemcinin "Yetersiz Kredi" penceresi aynı sayıları `required`, `available`, `deficit` alanlarından okur.
+    Eski kod (`insufficient_credits`) ve yeni kod (`INSUFFICIENT_CREDITS`) aynı cümle.
+  */
+  const insufficient = insufficientCreditsMessage(extras);
   const messages: Record<string, string> = {
-    insufficient_credits:
-      "Bu işlem için yeterli kredin veya ücretsiz hakkın kalmadı.",
+    insufficient_credits: insufficient,
+    INSUFFICIENT_CREDITS: insufficient,
+    document_too_large: `Tek seferde en çok ${DOCUMENT_MAX_PAGES} sayfa yüklenebilir. Belgeyi bölüp parça parça yükle; kredin düşmedi.`,
     parent_coach_exhausted:
       "Ücretsiz Destek hakkın doldu. Plus gerekmez; kota yenilenince tekrar yazabilirsin.",
     invalid_action: "Geçersiz işlem tanımı.",
@@ -364,18 +380,14 @@ export function errorResponse(
       "Ölçülebilir konu bulunamadı. Konu haritasını kontrol et.",
     AUTH_REQUIRED: "Bu işlem için giriş yapmalısın.",
     premium_required: "Bu özellik Plus aboneliğine özel.",
-    free_image_limit:
-      `Ücretsiz hesapta ayda ${FREE_PHOTO_PER_MONTH} fotoğraftan çözüm var. Ay başında yenilenir ya da Plus'a geçebilirsin.`,
-    // Sayıya dayalı ücretsiz katman (24 Ekim 2026): sayaç dolunca 402 ve bu kodlar. Plus limitsiz gibi
-    // anlatılmaz, Plus'ın da aylık hakkı var (generation-failure.ts ile aynı cümle).
-    // 11 Kasım 2026 akşamı: ücretsiz hesap = tek ders. Bu kod artık "hak doldu" değil, "iş ücretsizde açılmıyor".
-    free_lesson_limit: FREE_LESSON_REFUSAL_MESSAGE,
-    free_chat_limit:
-      "Bugünkü 3 ücretsiz mesajın bitti. Gece yarısı yenilenir; dilersen Plus'a geçip beklemeden devam edebilirsin.",
-    free_photo_limit:
-      "Bugünkü ücretsiz fotoğraftan çözüm hakkın bitti. Gece yarısı yenilenir; dilersen Plus'a geçip beklemeden devam edebilirsin.",
+    // Eski ücretsiz sayaç kodları (24 Ekim – 3 Aralık 2026). Merkezi Kredi'de paket kilidi ve sayaç yok; bir eski
+    // yol yine de bu kodu dönerse kredi diliyle söylenir ("Plus'ta açık", geri sayım, haftalık hak yok).
+    free_image_limit: insufficient,
+    free_lesson_limit: insufficient,
+    free_chat_limit: insufficient,
+    free_photo_limit: insufficient,
     free_included_limit:
-      "Bugün çok sayıda çalışma adımı açtın; ücretsiz hesapta günlük sınır doldu. Gece yarısı yenilenir.",
+      "Bugün çok sayıda çalışma adımı açtın; günlük güvenlik sınırı doldu. Gece yarısı yenilenir; kredin düşmedi.",
     // Lansman zırhı (5 Kasım 2026): küresel günlük harcama sigortası ve okunamayan fotoğraf döngüsü; yalnız ücretsiz hesap.
     // Kurucu Kokpiti koruma modu (Faz 13): günlük OpenAI bütçesi aşıldı; ağır işler (video, canlı ses) geçici kapalı.
     ai_budget_protection:
@@ -383,7 +395,7 @@ export function errorResponse(
     spend_cap_free:
       "⚡ Yoğun sınav trafiği nedeniyle şu an yalnız Hazır Müfredat Havuzu ve Plus üyelerimiz için anlık AI üretimi aktiftir. Hazır müfredattan çalışmaya devam edebilir ya da Plus'a geçebilirsin.",
     free_photo_abuse_limit:
-      "Bugün 3 fotoğraf okunamadı; ücretsiz hesapta fotoğraf denemesi yarın yenilenir. Net ve iyi aydınlatılmış bir fotoğrafla yeniden dene ya da Plus'a geç.",
+      "Bugün 3 fotoğraf okunamadı; fotoğraf denemesi yarın yenilenir. Net ve iyi aydınlatılmış bir fotoğrafla yeniden dene; okunamayan fotoğraf krediden düşmez.",
   };
   /*
     `code` de gönderiliyor. Sebebi somut: podcast oynatıcısı 402'yi tek başına

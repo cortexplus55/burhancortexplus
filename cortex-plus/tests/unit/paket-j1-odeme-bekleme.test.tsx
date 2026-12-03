@@ -254,18 +254,21 @@ describe("durum ucu ve sayfa", () => {
     expect(service.from).toHaveBeenCalledWith("payments");
     expect(query.eq).toHaveBeenCalledWith("user_id", "u1");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.json()).toEqual({ plus: true, plan: "Plus Aylık", badge: "Plus", payment: { status: "paid" } });
+    // Merkezi Kredi (3 Aralık 2026): ödemenin türü de döner; satırda plan yoksa `purchase` boş.
+    expect(await res.json()).toEqual({ plus: true, plan: "Plus Aylık", badge: "Plus", payment: { status: "paid" }, purchase: null });
     vi.doUnmock("@/lib/api/guards");
     vi.doUnmock("@/lib/billing/entitlements");
   });
 
-  it("sayfa Suspense sınırı kurmaz, her istekte çizilir; kredi sayısı yazılmaz", () => {
+  it("sayfa Suspense sınırı kurmaz, her istekte çizilir; Ek Kredi de aynı ekranda doğrulanır", () => {
     const page = readFileSync("src/app/odeme/basarili/page.tsx", "utf8");
     expect(page).toContain('export const dynamic = "force-dynamic"');
     expect(page).not.toMatch(/<Suspense/);
     expect(existsSync("src/app/odeme/basarili/loading.tsx")).toBe(false);
+    // Merkezi Kredi (3 Aralık 2026): Ek Kredi alımında başlık kredi miktarını söyler; adet vaadi yok.
     const component = readFileSync("src/components/billing/payment-activation.tsx", "utf8");
-    expect(component).not.toMatch(/kredi/i);
+    expect(component).toContain("Ek Kredi");
+    expect(component).not.toMatch(/~\d+ ders|ders hakkı/);
     const css = readFileSync("src/styles/payment-activation.css", "utf8");
     expect(css).toContain("prefers-reduced-motion: reduce");
   });

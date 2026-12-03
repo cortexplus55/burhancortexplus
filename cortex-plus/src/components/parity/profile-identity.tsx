@@ -84,7 +84,7 @@ export const AccountCapsule = forwardRef<
 
 const LIST = [
   { href: "/ayarlar", label: "Ayarlar", icon: Settings },
-  { href: "/krediler", label: "Kullanım limitleri", icon: Gauge },
+  { href: "/krediler", label: "Kredi & Kullanım", icon: Gauge },
   { href: "/pay", label: "Abonelik", icon: CreditCard },
   { href: "/davet", label: "Davet et", icon: Gift },
   { href: "/yardim", label: "Yardım ve destek", icon: HelpCircle },

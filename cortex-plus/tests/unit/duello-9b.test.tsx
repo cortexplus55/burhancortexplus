@@ -199,10 +199,10 @@ describe("bayrak AÇIK: 20 kredi, günlük sınır, istem eki", () => {
     expect((await postDuel()).status).toBe(200);
   });
 
-  it("ücretsiz hesapta kredi yetmezse hata değil yükseltme penceresi (402 → CreditGate → UpgradeSheet)", () => {
+  it("kredi yetmezse hata değil tek pencere (402 → CreditGate → Yetersiz Kredi)", () => {
     const button = read("src/components/duel/new-duel-button.tsx");
     expect(button).toMatch(/if \(res\.status === 402\) \{\s*setPaywall\(true\);/);
-    expect(read("src/components/paywall/credit-gate.tsx")).toContain("<UpgradeSheet");
+    expect(read("src/components/paywall/credit-gate.tsx")).toContain("<InsufficientCreditsDialog");
     // Günlük sınır iletisi öğrenciye olduğu gibi gösterilir (toast).
     expect(button).toContain('throw new Error(data?.error ?? "Düello kurulamadı. Biraz sonra yeniden dene.")');
   });
