@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   postStudio,
@@ -22,11 +22,14 @@ import { playPlusTone } from "@/lib/learning/studio-sound";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
+  consumeAutoStartParam,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
+  StudioConversationLine,
   StudioSetup,
   StudioSourcePicker,
+  type StudioConversationSource,
   type StudioDocument,
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
@@ -82,12 +85,18 @@ export function QuizStudio({
   initialTopic = "",
   documents = [],
   initialDocumentId = null,
+  conversation = null,
+  autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
   /** Hazır (parse edilmiş) belgeler — "Belgem" kaynağı için. */
   documents?: QuizDocumentOption[];
   initialDocumentId?: string | null;
+  /** Sesli görüşme sonu kısayolu (4 Aralık 2026): sorular bu sohbetin metninden. */
+  conversation?: StudioConversationSource | null;
+  /** `?baslat=1`: sohbet kaynağıyla açılınca üretim kendiliğinden bir kez başlar. */
+  autoStart?: boolean;
 }) {
   const [phase, setPhase] = useState<
     "entry" | "loading" | "play" | "reveal" | "results"
@@ -124,12 +133,22 @@ export function QuizStudio({
 
   const question = questions[index];
   const activeDocument =
-    sourceMode === "document"
+    !conversation && sourceMode === "document"
       ? documents.find((d) => d.id === documentId) ?? null
       : null;
 
+  // Sohbet kaynağıyla `?baslat=1`: üretim bir kez kendiliğinden başlar (adresten silinir; yenilemede tekrar yok).
+  const autoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!conversation || !autoStart || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    if (consumeAutoStartParam()) void start(conversation.topic);
+    // Yalnız açılışta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function start(nextTopic: string, options: { regenerate?: boolean } = {}) {
-    if (sourceMode === "document" && !activeDocument) {
+    if (!conversation && sourceMode === "document" && !activeDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
@@ -154,7 +173,7 @@ export function QuizStudio({
         topic: nextTopic,
         count,
         difficulty,
-        ...(activeDocument ? { documentId: activeDocument.id } : {}),
+        ...(conversation ? { conversationId: conversation.id } : activeDocument ? { documentId: activeDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },
       { signal: run.signal },
@@ -291,18 +310,22 @@ export function QuizStudio({
           placeholder={activeDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Fonksiyonlar"}
           submitLabel={activeDocument ? "Belgeden testi başlat" : "Testi başlat"}
           creditCost={creditCost}
-          initialTopic={initialTopic}
+          initialTopic={conversation ? conversation.topic : initialTopic}
           suggestions={documentSuggestions(activeDocument)}
           setup={
             <StudioSetup>
-              <StudioSourcePicker
-                idPrefix="quiz"
-                documents={documents}
-                mode={sourceMode}
-                onModeChange={setSourceMode}
-                documentId={documentId}
-                onDocumentChange={setDocumentId}
-              />
+              {conversation ? (
+                <StudioConversationLine conversation={conversation} resetHref="/studio/quiz" />
+              ) : (
+                <StudioSourcePicker
+                  idPrefix="quiz"
+                  documents={documents}
+                  mode={sourceMode}
+                  onModeChange={setSourceMode}
+                  documentId={documentId}
+                  onDocumentChange={setDocumentId}
+                />
+              )}
               <StudioChoices label="Kaç soru?" options={QUESTION_COUNTS} value={count} onChange={setCount} />
               <StudioChoices
                 label="Zorluk"
@@ -320,7 +343,7 @@ export function QuizStudio({
         <StudioWaiting
           feature="quiz"
           title="Sorular hazırlanıyor"
-          lead={`${count} soru${activeDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
+          lead={`${count} soru${conversation ? " görüşmenden" : activeDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
           topic={topic}
           documentMode={Boolean(activeDocument)}
           state={wait.state}

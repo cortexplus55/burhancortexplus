@@ -231,7 +231,7 @@ describe("oturum açılışı: paket kilidi yok, kredi açılışta düşmez", (
     expect(h.deps.balance).not.toHaveBeenCalled();
   });
 
-  it("öğrencinin konuları OpenAI çağrısına gider: dil tr, terim ipucu, yakın alan, 750 ms sessizlik", async () => {
+  it("öğrencinin konuları OpenAI çağrısına gider: dil tr, terim ipucu, yakın alan, 1100 ms sessizlik", async () => {
     const h = harness({
       loadContext: vi.fn(async (_s, _u, input) => ({
         instructions: "talimat",
@@ -250,7 +250,7 @@ describe("oturum açılışı: paket kilidi yok, kredi açılışta düşmez", (
     expect(transcription.prompt).toContain("Trafo Bağlantı Grupları");
     expect(transcription.prompt).toContain("KOAH");
     expect(noise_reduction).toEqual({ type: "near_field" });
-    expect(turn_detection).toMatchObject({ type: "server_vad", silence_duration_ms: 750, prefix_padding_ms: 450 });
+    expect(turn_detection).toMatchObject({ type: "server_vad", silence_duration_ms: 1100, prefix_padding_ms: 450 });
   });
 
   it("OpenAI çağrısı kurulamazsa: 0 Kredi (zaten düşmemişti)", async () => {

@@ -87,6 +87,7 @@ import { TeacherV3Turn } from "@/components/chat/teacher-v3/teacher-v3-turn";
 import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcome";
 import { RealtimeVoiceBar } from "@/components/chat/realtime/realtime-voice-bar";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
 import {
   appendBoardCard,
   applyTranscriptUpdate,
@@ -593,6 +594,8 @@ function ChatPanelSession({
   /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
   const [liveInfoSlot, setLiveInfoSlot] = useState<HTMLDivElement | null>(null);
   const [liveEntries, setLiveEntries] = useState<LiveEntry[]>([]);
+  /** Biten sesli görüşmenin sohbeti ve son mesajı: kısayol çipleri o mesaj sonda kaldıkça görünür. */
+  const [voiceRecap, setVoiceRecap] = useState<{ conversationId: string; lastContent: string } | null>(null);
   const liveEntriesRef = useRef<LiveEntry[]>([]);
   const updateLiveEntries = (next: (current: LiveEntry[]) => LiveEntry[]) => {
     setLiveEntries((current) => {
@@ -2429,6 +2432,9 @@ function ChatPanelSession({
         ...saved.map((item) => ({ role: item.role, content: item.content })),
       ]);
     }
+    // Görüşme sonu kısayolları: kayıtlı konuşmadan Kartlar ve Konu Testi (tıklanana kadar 0 Kredi).
+    const last = saved[saved.length - 1];
+    setVoiceRecap(result.conversationId && last ? { conversationId: result.conversationId, lastContent: last.content } : null);
     liveEntriesRef.current = [];
     setLiveEntries([]);
     setLiveOn(false);
@@ -2990,6 +2996,12 @@ function ChatPanelSession({
                   </article>
                 ),
               )}
+              {/* Sesli görüşme bitti (4 Aralık 2026): konuşmadan Kartlar ve Konu Testi; yeni mesaja kadar görünür. */}
+              {voiceRecap && !loading && !liveOn && messages[lastIndex]?.content === voiceRecap.lastContent ? (
+                <div className="cx-v3-recap" data-voice-recap="">
+                  <VoiceRecapChips conversationId={voiceRecap.conversationId} />
+                </div>
+              ) : null}
               {!loading && !welcomeOpen && messages[lastIndex]?.role === "user" ? (
                 <div className="cx-v3-unanswered" role="status">
                   <span>Bu soruya cevap gelmedi.</span>

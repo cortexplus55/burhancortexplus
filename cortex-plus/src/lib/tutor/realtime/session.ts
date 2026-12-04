@@ -22,6 +22,7 @@ import {
   REALTIME_MINUTE_CREDITS,
   REALTIME_MINUTE_SECONDS,
   REALTIME_TICK_LEAD_SECONDS,
+  REALTIME_VOICE_IDS,
   REALTIME_WARN_SECONDS,
   REFUSAL_MESSAGE,
   SDP_MAX_CHARS,
@@ -38,7 +39,7 @@ import {
   type RealtimeTickResponse,
   type RealtimeUsageSnapshot,
 } from "@/lib/tutor/realtime/config";
-import { createRealtimeCall, hangupRealtimeCall, realtimeSessionConfig } from "@/lib/tutor/realtime/openai-call";
+import { createRealtimeCall, hangupRealtimeCall, realtimeSessionConfig, realtimeVoice } from "@/lib/tutor/realtime/openai-call";
 import { loadVoiceContext, recordRealtimeUsage, saveVoiceConversation, type VoiceContext } from "@/lib/tutor/realtime/persist";
 import { defaultRealtimeStore, type RealtimeSessionState, type RealtimeStore } from "@/lib/tutor/realtime/store";
 import { composeSavedTurns, type SavedTurn } from "@/lib/tutor/realtime/transcript";
@@ -145,7 +146,16 @@ export const createBodySchema = z.object({
   sdp: z.string().min(10).max(SDP_MAX_CHARS),
   conversationId: z.string().uuid().nullish(),
   prepId: z.string().uuid().nullish(),
+  /** Öğretmenin sesi (4 Aralık 2026): yalnız listedeki sesler; yeniden bağlanmada oturumun sesi kalır. */
+  voice: z.enum(REALTIME_VOICE_IDS).optional(),
+  /** Başlangıç konuşma hızı; listede yoksa normal. */
+  speed: z.number().min(0.5).max(1.5).optional(),
+  /** Bağlantı kopunca aynı oturuma yeniden bağlanma (ek dakika ya da kredi yok). */
+  resumeSessionId: z.string().uuid().optional(),
 });
+
+/** Bir oturumda en çok bu kadar yeniden bağlanma (istemci her kopuşta en çok 3 dener; kötüye kullanım sınırı). */
+export const REALTIME_RESUME_MAX = 10;
 
 export const connectedBodySchema = z.object({
   sessionId: z.string().uuid(),
@@ -384,6 +394,7 @@ export async function createRealtimeSession(
   if (!deps.apiKey) return refusal(503, "unavailable");
   const { userId, body } = input;
   if (!/^v=0/.test(body.sdp.trim())) return refusal(400, "failed");
+  if (body.resumeSessionId) return resumeRealtimeSession(service, deps, { userId, body, sessionId: body.resumeSessionId });
 
   const decision = await deps.access(service, userId);
   const access: RealtimeAccess = decision.kind;
@@ -419,7 +430,8 @@ export async function createRealtimeSession(
     session: realtimeSessionConfig({
       instructions: context.instructions,
       sttTerms: context.sttTerms ?? [],
-      sttTopic: context.sttTopic ?? null,
+      voice: body.voice,
+      speed: body.speed,
     }),
     userId,
   });
@@ -433,6 +445,8 @@ export async function createRealtimeSession(
     userId,
     billing: 2,
     callId: call.callId,
+    voice: realtimeVoice(body.voice),
+    reconnects: 0,
     access,
     startedAt: deps.now(),
     connectedAt: null,
@@ -472,6 +486,106 @@ export async function createRealtimeSession(
       boardCardMax: BOARD_CARD_MAX,
     },
   };
+}
+
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* Yeniden bağlanma (4 Aralık 2026): aynı oturum, yeni bağlantı, ek kredi yok                                        */
+/* ---------------------------------------------------------------------------------------------------------------- */
+
+/**
+ * Wi-Fi / mobil veri geçişinde kopan bağlantı için yeni bir OpenAI çağrısı AYNI oturuma bağlanır. Dakikalar bağlantı
+ * anından (sunucu saatiyle) saymayı sürdürür: yeniden bağlanma ne yeni dakika ne kredi düşürür, /connected yeniden
+ * çağrılmaz. Konuşma geçmişini istemci yeni bağlantıya aktarır (satırlar ve görselin notu); talimat "selam verme,
+ * kaldığın yerden sürdür" der. Oturumun sesi korunur. Eski çağrı kapatılır. Bağlantısı hiç kurulmamış, kapanmış ya da
+ * başkasının oturumu yeniden açılmaz.
+ */
+async function resumeRealtimeSession(
+  service: SupabaseClient,
+  deps: RealtimeDeps,
+  input: { userId: string; body: z.infer<typeof createBodySchema>; sessionId: string },
+): Promise<Outcome<RealtimeCreateResponse>> {
+  const apiKey = deps.apiKey;
+  if (!apiKey) return refusal(503, "unavailable");
+  const { userId, body, sessionId } = input;
+  const read = await deps.store.get(sessionId);
+  if (!read.ok) return refusal(503, "busy");
+  const before = read.value;
+  if (!before || before.userId !== userId || !current(before)) return refusal(404, "session_gone");
+  if (before.status === "ended") return refusal(409, before.endReason === "quota" ? "quota" : "session_gone");
+  if (before.connectedAt === null || (before.reconnects ?? 0) >= REALTIME_RESUME_MAX) return refusal(409, "session_gone");
+
+  let context: VoiceContext;
+  try {
+    context = await deps.loadContext(service, userId, {
+      conversationId: before.conversationId,
+      prepId: before.prepId,
+      trial: false,
+      resumed: true,
+    });
+  } catch {
+    return refusal(503, "failed");
+  }
+  const call = await deps.createCall({
+    apiKey,
+    sdp: body.sdp,
+    session: realtimeSessionConfig({
+      instructions: context.instructions,
+      sttTerms: context.sttTerms ?? [],
+      voice: before.voice,
+      speed: body.speed,
+    }),
+    userId,
+  });
+  if (!call.ok) {
+    console.warn("realtime_resume_call_failed", { status: call.status, quota: call.quotaExhausted });
+    return refusal(call.quotaExhausted ? 503 : 502, call.quotaExhausted ? "unavailable" : "failed");
+  }
+  const dropNewCall = () => deps.schedule(() => deps.hangup(apiKey, call.callId).then(() => undefined));
+  return withLock<Outcome<RealtimeCreateResponse>>(
+    deps,
+    sessionId,
+    async () => {
+      const fresh = await deps.store.get(sessionId);
+      const state = fresh.ok ? fresh.value : null;
+      if (!state || state.userId !== userId || state.status === "ended") {
+        dropNewCall();
+        return refusal(409, state?.endReason === "quota" ? "quota" : "session_gone");
+      }
+      const previousCall = state.callId;
+      state.callId = call.callId;
+      state.reconnects = (state.reconnects ?? 0) + 1;
+      if (!(await deps.store.put(state))) {
+        dropNewCall();
+        return refusal(503, "busy");
+      }
+      if (previousCall && previousCall !== call.callId) {
+        deps.schedule(() => deps.hangup(apiKey, previousCall).then(() => undefined));
+      }
+      // Bekçi yeni çağrı kimliğini bilsin (ödenen süre aynı; yeni dakika yok).
+      scheduleWatchdog(service, deps, state);
+      console.info("realtime_session_resumed", { sessionId, reconnects: state.reconnects });
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          sessionId,
+          sdp: call.answer,
+          access: state.access,
+          minuteSeconds: REALTIME_MINUTE_SECONDS,
+          minuteCredits: REALTIME_MINUTE_CREDITS,
+          warnSeconds: REALTIME_WARN_SECONDS,
+          maxSeconds: REALTIME_MAX_SESSION_SECONDS,
+          tickLeadSeconds: REALTIME_TICK_LEAD_SECONDS,
+          boardCardMax: BOARD_CARD_MAX,
+          resumed: true,
+        },
+      };
+    },
+    () => {
+      dropNewCall();
+      return refusal(503, "busy");
+    },
+  );
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */

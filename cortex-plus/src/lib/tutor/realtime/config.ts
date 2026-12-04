@@ -33,6 +33,52 @@ export const REALTIME_MODEL = "gpt-realtime-2.1-mini";
 export const REALTIME_VOICE = "marin";
 
 /**
+ * Öğrencinin seçebildiği öğretmen sesleri (4 Aralık 2026, Burhan): "Kadın Hoca" `marin`, "Erkek Hoca" `cedar` (OpenAI'nin
+ * en iyi kalite önerisi; ikisi de Türkçeyi anlaşılır okudu). Ses ilk sözden sonra değişmez (Realtime kuralı): seçim bir
+ * SONRAKİ görüşmede geçerli olur. Sunucu yalnız bu listeyi kabul eder.
+ */
+export const REALTIME_VOICE_OPTIONS = [
+  { id: "marin", label: "Kadın Hoca" },
+  { id: "cedar", label: "Erkek Hoca" },
+] as const;
+export type RealtimeVoiceId = (typeof REALTIME_VOICE_OPTIONS)[number]["id"];
+export const REALTIME_VOICE_IDS = REALTIME_VOICE_OPTIONS.map((option) => option.id) as [RealtimeVoiceId, ...RealtimeVoiceId[]];
+
+/** Konuşma hızı (`audio.output.speed`): görüşme sürerken de değişir (`session.update`). */
+export const REALTIME_SPEED_OPTIONS = [
+  { value: 0.9, label: "Yavaş" },
+  { value: 1, label: "Normal" },
+  { value: 1.15, label: "Hızlı" },
+] as const;
+export type RealtimeSpeed = (typeof REALTIME_SPEED_OPTIONS)[number]["value"];
+export const REALTIME_DEFAULT_SPEED: RealtimeSpeed = 1;
+export const REALTIME_SPEED_VALUES = REALTIME_SPEED_OPTIONS.map((option) => option.value) as readonly number[];
+
+/** Görüşme sırasında gönderilebilen fotoğraf (dakika ücretine dahil, ek kredi yok; 4 Aralık 2026, Burhan). */
+export const REALTIME_IMAGE_MAX = 10;
+
+/**
+ * Sessizlik (4 Aralık 2026): ne öğrenci ne öğretmen konuşmadan geçen süre. 45 sn'de "Hâlâ orada mısın?" uyarısı ve
+ * "Devam et"; 60 sn'de görüşme temizce kapanır (kredi durur, konuşma sohbete kaydedilir).
+ */
+export const REALTIME_IDLE_WARN_SECONDS = 45;
+export const REALTIME_IDLE_END_SECONDS = 60;
+export const REALTIME_IDLE_WARNING =
+  "Hâlâ orada mısın? 15 sn içinde kredini korumak için görüşme kapanacak.";
+export const REALTIME_IDLE_ENDED = "Uzun süre ses gelmediği için görüşmeyi kapattık. Konuştuklarınız sohbete kaydedildi.";
+
+/**
+ * Bağlantı koparsa (Wi-Fi / mobil veri geçişi) sessiz yeniden bağlanma: en çok 3 deneme, artan bekleme (1, 2, 4 sn).
+ * Aynı oturum sürer: ek dakika ya da kredi yok, konuşma geçmişi yeni bağlantıya aktarılır.
+ */
+export const REALTIME_RECONNECT_TRIES = 3;
+export const REALTIME_RECONNECT_BASE_MS = 1_000;
+export const REALTIME_RECONNECTING_TEXT = "Yeniden bağlanılıyor...";
+/** Yeniden bağlanınca konuşmaya geri yüklenen son satırlar ve satır başına karakter. */
+export const REALTIME_RESUME_TURNS = 24;
+export const REALTIME_RESUME_TURN_CHARS = 600;
+
+/**
  * Öğrencinin konuşmasını yazıya döken model (canlı transkript). 21 Kasım 2026 (Burhan): küçük model Türkçe bir
  * kısaltmanın son sesini düşürdü; Türkçede daha doğru olan büyük model, dil "tr" ve terim ipucuyla (`stt-prompt.ts`).
  * Gider: dakikada ~0,006 $ (küçük modelin iki katı; fiyat satırı göç 20261121230000).
@@ -44,13 +90,30 @@ export const REALTIME_TRANSCRIBE_LANGUAGE = "tr";
  * Dönüş algılama (sunucu tarafı ses etkinliği). 3 Aralık 2026 (Burhan: "1 gün dedim, 7 gün anlaşıldı"): kısa Türkçe
  * sayı ve kelimelerin ilk hecesi ("bir", "üç", "yedi") kayda girmeden konuşma başlamış sayılıyordu.
  *   - Baş payı 450 ms (önce 350): konuşma algılanmadan önceki ses de kayda girer, ilk hece yutulmaz.
- *   - Sessizlik 750 ms (önce 700): doğal duraksamada cümle erken bölünmez, kelimenin zayıf son sesi kesilmez.
+ *   - Sessizlik 1100 ms (4 Aralık 2026; önce 750): öğrenci düşünürken ya da iki cümle arasında nefes alırken söz
+ *     bitmiş sayılmaz, öğretmen erken cevaba başlamaz.
  *   - Eşik 0,55 (önce 0,5): oda gürültüsü ve hoparlörden sızan öğretmen sesi "öğrenci konuştu" sayılmaz, gerçek söz
  *     yine yakalanır.
  */
-export const REALTIME_VAD_SILENCE_MS = 750;
+export const REALTIME_VAD_SILENCE_MS = 1100;
 export const REALTIME_VAD_PREFIX_MS = 450;
 export const REALTIME_VAD_THRESHOLD = 0.55;
+
+/**
+ * Sunucunun ses algılaması (oturum açılışında ve bas-konuş kapanınca istemcinin `session.update`'inde aynı ayar).
+ * Bas-konuş açıkken `turn_detection: null`: söz yalnız öğrenci tuşu bırakınca işlenir.
+ */
+export const REALTIME_TURN_DETECTION = {
+  type: "server_vad" as const,
+  threshold: REALTIME_VAD_THRESHOLD,
+  prefix_padding_ms: REALTIME_VAD_PREFIX_MS,
+  silence_duration_ms: REALTIME_VAD_SILENCE_MS,
+  create_response: true,
+  interrupt_response: true,
+};
+
+/** Bas-konuşta bu süreden kısa basış (yanlışlıkla dokunuş) işlenmez. */
+export const REALTIME_PTT_MIN_MS = 300;
 
 export const REALTIME_MINUTE_SECONDS = LIVE_VOICE_BILLING.minuteSeconds;
 /** Dakikanın kredisi (15; tek kaynak `config.ts`). */
@@ -100,6 +163,8 @@ export type RealtimeEndReason =
   | "watchdog"
   /** Aynı öğrenci yeni bir oturum açtı; eskisi kapandı. */
   | "replaced"
+  /** Uzun sessizlik (REALTIME_IDLE_END_SECONDS): görüşme temizce kapandı. */
+  | "idle"
   | "error";
 
 export const END_REASONS: readonly RealtimeEndReason[] = [
@@ -109,6 +174,7 @@ export const END_REASONS: readonly RealtimeEndReason[] = [
   "disconnected",
   "watchdog",
   "replaced",
+  "idle",
   "error",
 ];
 
@@ -134,7 +200,17 @@ export type RealtimeFailure = {
 };
 
 /** POST /api/tutor/realtime-session gövdesi. */
-export type RealtimeCreateBody = { sdp: string; conversationId?: string | null; prepId?: string | null };
+export type RealtimeCreateBody = {
+  sdp: string;
+  conversationId?: string | null;
+  prepId?: string | null;
+  /** Öğretmenin sesi (yalnız yeni görüşmede; yeniden bağlanmada oturumun sesi kalır). */
+  voice?: RealtimeVoiceId;
+  /** Başlangıç konuşma hızı. */
+  speed?: number;
+  /** Bağlantı kopunca aynı oturuma yeniden bağlanma: ek dakika ya da kredi yok. */
+  resumeSessionId?: string;
+};
 
 export type RealtimeCreateResponse =
   | {
@@ -151,6 +227,8 @@ export type RealtimeCreateResponse =
       maxSeconds: number;
       tickLeadSeconds: number;
       boardCardMax: number;
+      /** Aynı oturuma yeniden bağlanıldı (ek dakika ya da kredi yok). */
+      resumed?: boolean;
     }
   | RealtimeFailure;
 
@@ -206,7 +284,7 @@ export function emptyUsage(): RealtimeUsageSnapshot {
 
 export type RealtimeTranscriptTurn = { role: "user" | "assistant"; text: string };
 
-export type BoardCardKind = "formula" | "concept";
+export type BoardCardKind = "formula" | "concept" | "summary";
 export type BoardCard = { id: string; kind: BoardCardKind; title: string; body: string };
 
 /** POST /api/tutor/realtime-session/end gövdesi. */

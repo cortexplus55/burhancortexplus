@@ -35,8 +35,6 @@ export type VoiceContext = {
    * konu başlıkları ve alt başlıkları. Okunamazsa boş (ders yine başlar, ipucu evrensel terimlerle kalır).
    */
   sttTerms?: string[];
-  /** Aktif dersin / hazırlığın adı (yazıya döküm ipucunda "Aktif ders"); yoksa null. */
-  sttTopic?: string | null;
 };
 
 const STT_TOPIC_LIMIT = 60;
@@ -72,7 +70,7 @@ function daysLeft(examDate: unknown, now: Date): number | null {
 export async function loadVoiceContext(
   service: SupabaseClient,
   userId: string,
-  input: { conversationId: string | null; prepId: string | null; trial: boolean; now?: Date },
+  input: { conversationId: string | null; prepId: string | null; trial: boolean; now?: Date; resumed?: boolean },
 ): Promise<VoiceContext> {
   const now = input.now ?? new Date();
   const [profile, conversation, prep, context, latestPrep] = await Promise.all([
@@ -167,9 +165,9 @@ export async function loadVoiceContext(
     trial: input.trial,
     terms: sttTerms,
     mood: todayMood ? dailyMoodFromStored(todayMood) : null,
+    resumed: input.resumed === true,
   });
-  const topicTitle = typeof termsPrep?.title === "string" ? termsPrep.title.trim() : "";
-  return { instructions, conversationId, prepId, sttTerms, sttTopic: topicTitle || null };
+  return { instructions, conversationId, prepId, sttTerms };
 }
 
 /**

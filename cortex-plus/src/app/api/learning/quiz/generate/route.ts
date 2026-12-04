@@ -7,6 +7,7 @@ import { loadDocumentGenerationContext } from "@/lib/documents/generation-contex
 import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
 import { hasChoiceAnswerKey } from "@/lib/learning/answer-key";
 import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
+import { loadConversationSource } from "@/lib/tutor/realtime/conversation-source";
 
 const schema = z.object({
   topic: z.string().min(3).max(500),
@@ -21,6 +22,11 @@ const schema = z.object({
    * öğrencinin setlerinden okunur (`loadStudioPreviousQuestions`); tarayıcıdan soru metni alınmaz.
    */
   previousSetIds: z.array(z.string().uuid()).max(10).optional(),
+  /**
+   * Sesli görüşme sonu kısayolu (4 Aralık 2026): sorular bu sohbetin metninden. Sahiplik sunucuda; verilince belge yok
+   * sayılır.
+   */
+  conversationId: z.string().uuid().optional(),
 });
 
 export async function POST(request: Request) {
@@ -39,10 +45,17 @@ export async function POST(request: Request) {
   if (!parsedBody.success) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
-  const { topic, count, difficulty, documentId } = parsedBody.data;
+  const { topic, count, difficulty, conversationId } = parsedBody.data;
+  const documentId = conversationId ? undefined : parsedBody.data.documentId;
   const questionCount = count ?? 5;
 
   // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; kredi yetmezse motor 402 `INSUFFICIENT_CREDITS` döner.
+
+  // Sohbet kaynağı (sesli görüşme sonu kısayolu): kredi ayırmadan önce konuşmanın sahipliği ve yeterliliği.
+  const conversation = conversationId ? await loadConversationSource(service, { userId, conversationId }) : null;
+  if (conversationId && !conversation) {
+    return NextResponse.json({ error: "conversation_not_ready" }, { status: 409 });
+  }
 
   // Belge modu: kredi ayırmadan önce belgenin hazır ve dolu olduğunu doğrula;
   // yoksa öğrenci hem kredi kaybetmez hem de net bir sebep görür.
@@ -102,16 +115,18 @@ export async function POST(request: Request) {
     difficulty: difficulty === "easy" || difficulty === "hard" ? difficulty : "medium",
     studentDifficulty: difficulty === "easy" || difficulty === "hard" ? difficulty : "medium",
     idempotencyKey,
-    sourceExcerpt: docContext?.excerpt,
-    requireSourceSupport: Boolean(docContext),
+    sourceExcerpt: conversation?.text ?? docContext?.excerpt,
+    requireSourceSupport: Boolean(docContext || conversation),
     count: questionCount,
     topicLabel: topic,
     // Studio oynatıcısı tek doğru şıkla çalışıyor (`correct_answer` tek metin).
     schemaHintExtra: "Bu quizde her soru tek doğru cevaplıdır: multi false, correct tek şık.",
     ...(previousQuestions.length ? { previousQuestions } : {}),
-    userPrompt: docContext
-      ? `Belge: ${docContext.fileName}. Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Soruları YALNIZCA belge alıntısındaki bilgiden üret.\n\nBelge alıntısı:\n${docContext.excerpt}`
-      : `Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Konuda olmayan formül yazma.`,
+    userPrompt: conversation
+      ? `Kaynak: öğrencinin öğretmeniyle yaptığı sesli ders görüşmesinin dökümü. Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Soruları YALNIZCA görüşmede öğretmenin anlattığı bilgiden üret; görüşmenin kendisini ("görüşmede", "öğretmen dedi ki") sorma.\n\nGörüşme dökümü:\n${conversation.text}`
+      : docContext
+        ? `Belge: ${docContext.fileName}. Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Soruları YALNIZCA belge alıntısındaki bilgiden üret.\n\nBelge alıntısı:\n${docContext.excerpt}`
+        : `Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Konuda olmayan formül yazma.`,
   });
 
   if (!outcome.ok) {
@@ -192,9 +207,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       quizId: quiz?.id,
       title: parsed.title,
-      source: docContext
-        ? { kind: "document", documentId, fileName: docContext.fileName, wholeDocument: docContext.wholeDocument, matched: docContext.matched }
-        : { kind: "topic" },
+      source: conversation
+        ? { kind: "conversation", conversationId }
+        : docContext
+          ? { kind: "document", documentId, fileName: docContext.fileName, wholeDocument: docContext.wholeDocument, matched: docContext.matched }
+          : { kind: "topic" },
       questions: questions.length > 0 ? questions : fallbackQuestions(parsed.questions),
     });
   } catch (error) {

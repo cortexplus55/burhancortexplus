@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   postStudio,
@@ -15,11 +15,14 @@ import { reopenLabel, studioRegenerateLabel } from "@/lib/learning/regenerate-co
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
+  consumeAutoStartParam,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
+  StudioConversationLine,
   StudioSetup,
   StudioSourcePicker,
+  type StudioConversationSource,
   type StudioDocument,
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
@@ -42,18 +45,25 @@ export function FlashcardStudio({
   initialTopic = "",
   documents = [],
   initialDocumentId = null,
+  conversation = null,
+  autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
   /** Hazır belgeler; seçilirse kartlar yalnızca o belgeden (19 Ekim 2026'dan beri burada seçilir). */
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
+  /** Sesli görüşme sonu kısayolu (4 Aralık 2026): kartlar bu sohbetin metninden. */
+  conversation?: StudioConversationSource | null;
+  /** `?baslat=1`: sohbet kaynağıyla açılınca üretim kendiliğinden bir kez başlar. */
+  autoStart?: boolean;
 }) {
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId ?? documents[0]?.id ?? null);
   const [count, setCount] = useState<number>(10);
   const [notice, setNotice] = useState<string | null>(null);
-  const sourceDocument = sourceMode === "document" ? documents.find((doc) => doc.id === documentId) ?? null : null;
+  const sourceDocument =
+    !conversation && sourceMode === "document" ? documents.find((doc) => doc.id === documentId) ?? null : null;
   const [phase, setPhase] = useState<"entry" | "loading" | "play" | "results">("entry");
   const [topic, setTopic] = useState(initialTopic);
   const [title, setTitle] = useState("");
@@ -71,8 +81,18 @@ export function FlashcardStudio({
 
   const card = cards[index];
 
+  // Sohbet kaynağıyla `?baslat=1`: üretim bir kez kendiliğinden başlar (adresten silinir; yenilemede tekrar yok).
+  const autoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!conversation || !autoStart || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    if (consumeAutoStartParam()) void start(conversation.topic);
+    // Yalnız açılışta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function start(topic: string, options: { regenerate?: boolean } = {}) {
-    if (sourceMode === "document" && !sourceDocument) {
+    if (!conversation && sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
     }
@@ -93,7 +113,7 @@ export function FlashcardStudio({
       {
         topic,
         count,
-        ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
+        ...(conversation ? { conversationId: conversation.id } : sourceDocument ? { documentId: sourceDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },
       { signal: run.signal },
@@ -143,18 +163,22 @@ export function FlashcardStudio({
           placeholder={sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Türev kuralları"}
           submitLabel="Desteyi aç"
           creditCost={creditCost}
-          initialTopic={initialTopic}
+          initialTopic={conversation ? conversation.topic : initialTopic}
           suggestions={documentSuggestions(sourceDocument)}
           setup={
             <StudioSetup>
-              <StudioSourcePicker
-                idPrefix="flash"
-                documents={documents}
-                mode={sourceMode}
-                onModeChange={setSourceMode}
-                documentId={documentId}
-                onDocumentChange={setDocumentId}
-              />
+              {conversation ? (
+                <StudioConversationLine conversation={conversation} resetHref="/studio/flashcard" />
+              ) : (
+                <StudioSourcePicker
+                  idPrefix="flash"
+                  documents={documents}
+                  mode={sourceMode}
+                  onModeChange={setSourceMode}
+                  documentId={documentId}
+                  onDocumentChange={setDocumentId}
+                />
+              )}
               <StudioChoices label="Kaç kart?" options={CARD_COUNTS} value={count} onChange={setCount} />
             </StudioSetup>
           }
@@ -166,7 +190,7 @@ export function FlashcardStudio({
         <StudioWaiting
           feature="flashcards"
           title="Desten kuruluyor"
-          lead={`${count} kart${sourceDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
+          lead={`${count} kart${conversation ? " görüşmenden" : sourceDocument ? " belgenden" : ""} yazılıyor; hazır olunca kendiliğinden açılır.`}
           topic={topic}
           documentMode={Boolean(sourceDocument)}
           state={wait.state}

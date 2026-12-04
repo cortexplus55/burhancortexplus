@@ -23,20 +23,24 @@ export const BOARD_TOOL = {
   type: "function" as const,
   name: BOARD_TOOL_NAME,
   description:
-    "Konuşurken ekrandaki tahtaya küçük bir kart yazar. Yalnız gerçekten görünmesi faydalı bir formül, tanım ya da " +
-    "kilit kavram için. Konuşmayı bölmeden çağır, sonra kaldığın yerden konuşmaya devam et.",
+    "Konuşurken ekrandaki tahtaya küçük bir kart yazar. Yalnız gerçekten görünmesi faydalı bir formül, tanım, kilit " +
+    "kavram ya da az önce anlattığın konunun kısa özeti için. Konuşmayı bölmeden çağır, sonra kaldığın yerden konuşmaya " +
+    "devam et.",
   parameters: {
     type: "object",
     properties: {
       kind: {
         type: "string",
-        enum: ["formula", "concept"],
-        description: "formula: formül ya da bağıntı; concept: tanım ya da kilit kavram.",
+        enum: ["formula", "concept", "summary"],
+        description:
+          "formula: formül ya da bağıntı; concept: tanım ya da kilit kavram; summary: az önce anlatılanın kısa özeti.",
       },
       title: { type: "string", description: "Kısa başlık, en çok 6 kelime." },
       body: {
         type: "string",
-        description: "formula için TeX, $…$ içinde (örnek: $a^2+b^2=c^2$); concept için en çok iki kısa cümle.",
+        description:
+          "formula için TeX, $…$ içinde (örnek: $a^2+b^2=c^2$); concept için en çok iki kısa cümle; summary için en çok üç " +
+          "kısa madde, her biri ayrı satırda.",
       },
     },
     required: ["kind", "title", "body"],
@@ -68,15 +72,32 @@ function cleanFormula(value: unknown): string {
   return `$${inner}$`;
 }
 
+/** Özet kartı: en çok üç kısa madde (her biri ayrı satır; madde işareti düşer). */
+export const SUMMARY_LINE_MAX = 3;
+function cleanSummary(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const lines = value
+    .replace(CONTROL, "")
+    .split(/[\r\n]+/)
+    .map((line) => cleanLine(line.replace(/^\s*(?:[-*•·]|\d+[.)])\s*/, ""), 160))
+    .filter(Boolean)
+    .slice(0, SUMMARY_LINE_MAX);
+  const text = lines.join("\n");
+  return text.length <= BOARD_BODY_MAX ? text : lines.slice(0, -1).join("\n");
+}
+
+const BOARD_KINDS: readonly BoardCardKind[] = ["formula", "concept", "summary"];
+
 export type BoardCardInput = { kind?: unknown; title?: unknown; body?: unknown };
 
 /** Modelin aracına gelen ya da /end gövdesindeki kartı doğrular; geçmezse null. */
 export function sanitizeBoardCard(input: BoardCardInput): Omit<BoardCard, "id"> | null {
-  const kind: BoardCardKind | null = input.kind === "formula" || input.kind === "concept" ? input.kind : null;
+  const kind = BOARD_KINDS.find((entry) => entry === input.kind) ?? null;
   if (!kind) return null;
   const title = cleanLine(input.title, BOARD_TITLE_MAX);
   if (!title) return null;
-  const body = kind === "formula" ? cleanFormula(input.body) : cleanLine(input.body, BOARD_BODY_MAX);
+  const body =
+    kind === "formula" ? cleanFormula(input.body) : kind === "summary" ? cleanSummary(input.body) : cleanLine(input.body, BOARD_BODY_MAX);
   if (!body) return null;
   return { kind, title, body };
 }
@@ -110,6 +131,13 @@ export function boardCardMarkdown(card: Omit<BoardCard, "id">): string {
   if (card.kind === "formula") {
     const tex = card.body.replace(/^\$/, "").replace(/\$$/, "");
     return `**${card.title}**\n\n$$${tex}$$`;
+  }
+  if (card.kind === "summary") {
+    return `**${card.title}**\n\n${card.body
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => `- ${line}`)
+      .join("\n")}`;
   }
   return `==${card.title}==: ${card.body}`;
 }

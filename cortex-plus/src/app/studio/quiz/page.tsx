@@ -2,6 +2,7 @@ import { QuizStudio } from "@/components/learning/studio/quiz-studio";
 import { getCreditCost } from "@/lib/credits/rules";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadCompletedDocumentOptions } from "@/lib/documents/document-options";
+import { studioConversationOption } from "@/lib/learning/studio-conversation";
 
 export const metadata = { title: "Konu testi" };
 export const dynamic = "force-dynamic";
@@ -9,13 +10,15 @@ export const dynamic = "force-dynamic";
 export default async function QuizStudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ topic?: string; documentId?: string }>;
+  searchParams: Promise<{ topic?: string; documentId?: string; sohbet?: string; baslat?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
-  const [creditCost, documents, params] = await Promise.all([
+  const params = await searchParams;
+  const [creditCost, documents, conversation] = await Promise.all([
     getCreditCost("QUIZ_GENERATE"),
     loadCompletedDocumentOptions(supabase, user.id),
-    searchParams,
+    // Sesli görüşme sonu kısayolu (4 Aralık 2026): sorular bu sohbetin metninden.
+    studioConversationOption(supabase, user.id, params.sohbet),
   ]);
   const initialDocumentId =
     params.documentId && documents.some((d) => d.id === params.documentId)
@@ -27,6 +30,8 @@ export default async function QuizStudioPage({
       initialTopic={params.topic ?? ""}
       documents={documents}
       initialDocumentId={initialDocumentId}
+      conversation={conversation}
+      autoStart={params.baslat === "1"}
     />
   );
 }

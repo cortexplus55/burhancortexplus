@@ -153,7 +153,10 @@ for (const width of [375, 360, 1280]) {
       arguments: JSON.stringify({ kind: "formula", title: "Pisagor bağıntısı", body: "$a^2+b^2=c^2$" }),
     });
     await expect(page.locator(".cx-rv-card[data-kind='formula']")).toBeVisible();
-    await expect(page.locator(".cx-rv-card .katex")).toHaveCount(1);
+    // Ortak formül bileşeni (#766): basit formül Unicode, karmaşığı KaTeX; ham TeX işareti görünmez (4 Aralık 2026).
+    await expect(page.locator(".cx-rv-card [data-unicode-math], .cx-rv-card .katex")).toHaveCount(1);
+    await expect(page.locator(".cx-rv-card[data-kind='formula']")).not.toContainText("$");
+    await expect(page.locator(".cx-rv-card[data-kind='formula']")).not.toContainText("^");
     await emit(page, { type: "output_audio_buffer.stopped" });
     await emit(page, { type: "response.done", response: { id: "r1" } });
     await expect(page.getByText("Eğitmen dinliyor")).toBeVisible();
@@ -203,3 +206,53 @@ test("hareket azaltmada küre sabit", async ({ page }) => {
   const animation = await page.locator(".cx-rv-orb-core").evaluate((node) => getComputedStyle(node).animationName);
   expect(animation).toBe("none");
 });
+
+/*
+  Pro kalite (4 Aralık 2026): üst bilgi şeridindeki "Ses ayarları" menüsü telefonda ve masaüstünde ekrana sığar; hız
+  hemen (session.update), ses sonraki görüşmede, Bas-Konuş tuşu 44 px; Esc kapatır ve odak düğmeye döner.
+*/
+for (const width of [375, 1280]) {
+  test(`ses ayarları ${width} px: hız hemen, ses sonraki görüşmede, Bas-Konuş`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 768 ? 780 : 860 });
+    await setup(page);
+    await page.goto(`/e2e/sesli-ders${width < 768 ? "?yer=alt" : ""}`);
+    await expect(page.locator("section.cx-rv")).toHaveAttribute("data-status", "thinking");
+    const settings = page.getByRole("button", { name: "Ses ayarları" });
+    await expect(settings).toBeVisible();
+    const button = await settings.boundingBox();
+    expect(button!.width).toBeGreaterThanOrEqual(44);
+    expect(button!.height).toBeGreaterThanOrEqual(44);
+    await settings.click();
+    const panel = page.getByRole("dialog", { name: "Ses ayarları" });
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
+    await noOverflow(page);
+
+    // Seçenek kutusunun tamamı dokunma alanı (radyo düğmesi kutuyu kaplar); her seçenek en az 40 px yüksek.
+    for (const option of await panel.locator(".cx-rv-seg-option").all()) {
+      expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    }
+    await panel.getByRole("radio", { name: /Hızlı/ }).click();
+    await expect
+      .poll(() => page.evaluate(() => ((window as unknown as { __sent?: string[] }).__sent ?? []).join("\n")))
+      .toContain('"speed":1.15');
+    await panel.getByRole("radio", { name: "Erkek Hoca" }).click();
+    await expect(panel.getByText("Sonraki görüşmede geçerli")).toBeVisible();
+    await panel.getByRole("switch", { name: "Bas-Konuş" }).click();
+    await expect
+      .poll(() => page.evaluate(() => ((window as unknown as { __sent?: string[] }).__sent ?? []).join("\n")))
+      .toContain('"turn_detection":null');
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(settings).toBeFocused();
+    const hold = page.getByRole("button", { name: "Basılı tut ve konuş" });
+    await expect(hold).toBeVisible();
+    const holdBox = await hold.boundingBox();
+    expect(holdBox!.height).toBeGreaterThanOrEqual(44);
+    await noOverflow(page);
+    const stored = await page.evaluate(() => window.localStorage.getItem("cp:sesli-ogretmen:ayarlar"));
+    expect(JSON.parse(stored ?? "{}")).toMatchObject({ voice: "cedar", speed: 1.15, pushToTalk: true });
+  });
+}

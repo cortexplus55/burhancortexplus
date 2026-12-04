@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { FileUp, Loader2 } from "lucide-react";
@@ -176,12 +177,49 @@ export function StudioChoices<T extends string | number>({
   );
 }
 
+/** Sesli görüşmenin dökümünden hazırlanan setin notu (4 Aralık 2026, görüşme sonu kısayolu). */
+export const CONVERSATION_SOURCE_NOTICE = "Sesli görüşmenin dökümünden hazırlandı.";
+
 /** Belge kaynağının durumu ve kullanılan kapsam, üretimden sonra tek satır. */
 export function sourceNotice(source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null }): string | null {
+  if (source?.kind === "conversation") return CONVERSATION_SOURCE_NOTICE;
   if (!source || source.kind !== "document") return null;
   if (source.matched === false) return "Yazdığın konuyu belgede bulamadım; belgenin tamamından hazırladım.";
   if (source.wholeDocument) return "Belgenin tamamından hazırlandı.";
   return null;
+}
+
+/** Stüdyo sohbet kaynağıyla açıldığında (`?sohbet=`) kaynak seçicinin yerinde duran satır. */
+export type StudioConversationSource = { id: string; topic: string };
+
+export function StudioConversationLine({ conversation, resetHref }: { conversation: StudioConversationSource; resetHref: string }) {
+  return (
+    <div className="ls-conversation-source" data-conversation-source="">
+      <p className="ls-source-notice">
+        Kaynak: <strong>Sesli görüşme</strong> · {conversation.topic}
+      </p>
+      <Link className="ls-conversation-reset" href={resetHref}>
+        Konu ya da belge seç
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * `?baslat=1` ile açılan stüdyonun tek seferlik kendiliğinden başlatması (4 Aralık 2026): adresten `baslat` hemen
+ * silinir ki sayfa yenilenince ikinci kez kredi harcanmasın.
+ */
+export function consumeAutoStartParam(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("baslat") !== "1") return false;
+    url.searchParams.delete("baslat");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function StudioSetup({ className, children }: { className?: string; children: React.ReactNode }) {

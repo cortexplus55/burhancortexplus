@@ -1298,6 +1298,31 @@
   color: var(--ls-muted);
 }
 
+/* Sohbet kaynağı (4 Aralık 2026, sesli görüşme sonu kısayolu): seçicinin yerinde tek satır. */
+.ls-conversation-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.ls-conversation-source .ls-source-notice {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.ls-conversation-reset {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ls-accent, var(--cx-text-brand));
+  text-decoration: none;
+}
+
 /* Yazılı denemede açık uçlu soru (19 Ekim 2026; önce yalnız şık çiziliyordu). */
 .ls-open-answer {
   width: 100%;

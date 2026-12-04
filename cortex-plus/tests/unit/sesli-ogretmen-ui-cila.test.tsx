@@ -4,7 +4,7 @@
  *   1. sesle eşzamanlı söz (metin sesten önce gelir, ekrana ses çaldıkça kelime kelime çıkar);
  *   2. doğal araya girme (öğrenci konuşunca cevap iptal, ses temizlenir, söz o an görünen kelimede donar, okunmamış
  *      kısım ne ekrana ne sohbete gider);
- *   3. Türkçe konuşma tanıma ayarları (mikrofon bayrakları, dil "tr", ses algılama 450 / 750 / 0,55, ipucu metni);
+ *   3. Türkçe konuşma tanıma ayarları (mikrofon bayrakları, dil "tr", ses algılama 450 / 1100 / 0,55, ipucu metni);
  *   4. üst bilgi şeridi (geçen süre, kalan süre, durum; kurucuda "Sınırsız") ve geçmişe "Sesli görüşme" etiketi;
  *   5. kapsül odağı, statik yazıda imleç, davet bandı metni.
  * Model, kredi ve canlı API yok. Akıllı otomatik kaydırma `ogretmen-faz11-arayuz.test.tsx` "akıllı otomatik kaydırma"da.
@@ -380,27 +380,25 @@ describe("ses çubuğu: sesle eşzamanlı söz, araya girme, durdurma", () => {
 /* ---------------------------------------------------------------- 3. Türkçe konuşma tanıma */
 
 describe("Türkçe konuşma tanıma ayarları", () => {
-  it("dil tr; ses algılama 450 ms baş payı, 750 ms sessizlik, 0,55 eşik", () => {
+  it("dil tr; ses algılama 450 ms baş payı, 1100 ms sessizlik, 0,55 eşik", () => {
     const { input } = realtimeSessionConfig({ instructions: "x" }).audio;
     expect(REALTIME_TRANSCRIBE_LANGUAGE).toBe("tr");
     expect(input.transcription.language).toBe("tr");
     expect(REALTIME_VAD_PREFIX_MS).toBe(450);
-    expect(REALTIME_VAD_SILENCE_MS).toBe(750);
+    expect(REALTIME_VAD_SILENCE_MS).toBe(1100);
     expect(REALTIME_VAD_THRESHOLD).toBe(0.55);
-    expect(input.turn_detection).toMatchObject({ prefix_padding_ms: 450, silence_duration_ms: 750, threshold: 0.55 });
+    expect(input.turn_detection).toMatchObject({ prefix_padding_ms: 450, silence_duration_ms: 1100, threshold: 0.55 });
   });
 
-  it("ipucu metni aktif dersi ve sayı/süre kılavuzunu taşır; sınırı aşmaz", () => {
-    const prompt = realtimeSessionConfig({ instructions: "x", sttTerms: ["Kesirler", "Ondalık Sayılar"], sttTopic: "Matematik Yazılı" }).audio.input
-      .transcription.prompt;
-    expect(prompt).toContain("Aktif ders: Matematik Yazılı.");
+  it("ipucu metni sayı/süre kılavuzunu taşır, aktif dersi dayatmaz (konu kilidi yok); sınırı aşmaz", () => {
+    const prompt = realtimeSessionConfig({ instructions: "x", sttTerms: ["Kesirler", "Ondalık Sayılar"] }).audio.input.transcription.prompt;
+    expect(prompt).not.toContain("Aktif ders");
+    expect(prompt).not.toContain("sınav konularını soruyor");
+    expect(prompt).toContain("her dersten ve gündelik konulardan");
     expect(prompt).toContain(STT_NUMBER_GUIDE);
     for (const sample of ["1 gün", "3 gün", "7 gün"]) expect(STT_NUMBER_GUIDE).toContain(sample);
     expect(prompt).toContain("Kesirler");
-    const long = buildTranscriptionPrompt(
-      Array.from({ length: 40 }, (_, index) => `Uzun Bir Konu Başlığı Örneği ${index + 1}`),
-      "Çok Uzun Bir Hazırlık Adı Ama Sınırın İçinde",
-    );
+    const long = buildTranscriptionPrompt(Array.from({ length: 40 }, (_, index) => `Uzun Bir Konu Başlığı Örneği ${index + 1}`));
     expect(long.length).toBeLessThanOrEqual(STT_PROMPT_MAX_CHARS);
     expect(long).toContain(STT_NUMBER_GUIDE);
   });
@@ -420,7 +418,7 @@ describe("üst bilgi şeridi ve sohbet geçmişi", () => {
     expect(remainingTalk({ unlimited: false, credits: 0, paidMinutes: 2, elapsedSeconds: 110 })).toEqual({ kind: "minutes", minutes: 1 });
     expect(remainingTalkLabel(remainingTalk({ unlimited: true, credits: null, paidMinutes: 1, elapsedSeconds: 5 }))).toBe("Sınırsız");
     expect(remainingTalkLabel(remainingTalk({ unlimited: false, credits: null, paidMinutes: 0, elapsedSeconds: 0 }))).toBeNull();
-    expect(Object.values(SESSION_BADGE)).toEqual(["Bağlanıyor", "Dinliyor", "Düşünüyor", "Konuşuyor"]);
+    expect(Object.values(SESSION_BADGE)).toEqual(["Bağlanıyor", "Yeniden bağlanıyor", "Dinliyor", "Düşünüyor", "Konuşuyor"]);
   });
 
   it("şerit yuvaya çizilir: bağlanırken cüzdandan, bağlanınca sunucunun bakiyesinden kalan süre; durum rozeti", async () => {
@@ -435,9 +433,14 @@ describe("üst bilgi şeridi ve sohbet geçmişi", () => {
     expect(slot.textContent).toContain("00:00");
     const channel = await connect(deps, calls);
     await waitFor(() => expect(slot.textContent).toContain("Kalan ~4 dk"));
+    // Öğrenci konuşurken süre geçer (sessizlik sayacı işlemez; 4 Aralık 2026).
+    act(() => channel.emit({ type: "input_audio_buffer.speech_started" }));
     clock.now = 84_000;
     await waitFor(() => expect(slot.textContent).toContain("01:24"));
-    act(() => channel.emit({ type: "output_audio_buffer.started" }));
+    act(() => {
+      channel.emit({ type: "input_audio_buffer.speech_stopped" });
+      channel.emit({ type: "output_audio_buffer.started" });
+    });
     expect(slot.textContent).toContain("Konuşuyor");
     slot.remove();
   });
