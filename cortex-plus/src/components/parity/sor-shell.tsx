@@ -21,6 +21,8 @@ import { StudentShellProvider } from "@/lib/student/student-shell-context";
 import { EntitlementUiProvider } from "@/components/entitlements/entitlement-ui";
 import type { EntitlementSnapshot } from "@/lib/entitlements/types";
 import { isLibraryPath, studentTopTabs, studentBottomTabs } from "@/components/parity/student-shell-nav";
+import { useRefreshCachedRender } from "@/lib/ui/route-freshness";
+import { rememberShell } from "@/lib/ui/shell-snapshot";
 import { OPEN_STREAK_EVENT, AccountCapsule, ProfileRing, ProfileSidePanel } from "@/components/parity/profile-identity";
 import { planIdentity } from "@/lib/student/plan-identity";
 import { formatDate } from "@/lib/format";
@@ -96,7 +98,13 @@ export function ParitySorShell({
   home = false,
   closeHref,
   entitlements,
+  renderId,
 }: {
+  /**
+   * Sunucu çiziminin kimliği (4 Aralık 2026): istemci önbelleğinden yeniden gösterilen çizim arkada tazelenir
+   * ("anında eskisi, arkada tazele", `route-freshness.ts`). Yükleyici (`loadParityShellProps`) verir.
+   */
+  renderId?: string;
   /**
    * Hak sistemi (Faz 3B): sayfanın bildiği ücretsiz ilk ders durumu ve sınava kalan gün. Kapı ve yükseltme
    * penceresi kabuğun her sayfasında aynı sağlayıcıdan; verilmezse kapı ilk ders için açık der (OTONOM §9 karar 3).
@@ -149,6 +157,7 @@ export function ParitySorShell({
   // Kütüphane'nin sayfaları: üst çubukta ve telefonun alt çubuğunda Kütüphane etkin, sekmelerden hiçbiri değil.
   const libraryActive = isLibraryPath(pathname ?? "");
   const router = useRouter();
+  useRefreshCachedRender(renderId, router);
   useEffect(() => {
     const refresh = () => router.refresh();
     window.addEventListener(ACCOUNT_REFRESH_EVENT, refresh);
@@ -183,6 +192,10 @@ export function ParitySorShell({
   const identity = planIdentity(account);
   const initial = (userInitial?.slice(0, 1) || "?").toLocaleUpperCase("tr-TR");
   const displayName = userName?.trim() || "Öğrenci";
+  // Anında iskelet bir sonraki geçişte çubuğu aynı bilgiyle çizsin (`shell-snapshot.ts`).
+  useEffect(() => {
+    rememberShell({ name: displayName, initial, identity, streak: streakCount });
+  }, [displayName, initial, identity, streakCount]);
   const periodEndLabel = account?.subscriptionPeriodEnd ? formatDate(account.subscriptionPeriodEnd) : null;
   const isStudio = pathname.startsWith("/studio");
   // "focus": sınav kabuğunun başlığı (Geri, seri, menü, avatar) ama temaya

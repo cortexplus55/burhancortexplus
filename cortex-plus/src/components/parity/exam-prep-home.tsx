@@ -10,6 +10,7 @@ import type { FirstTopicSummary } from "@/components/parity/exam-node/gates";
 import Link from "next/link";
 import { HOLIDAY_BADGE, turkishHolidayOn } from "@/lib/learning/tr-calendar";
 import { useRouter } from "next/navigation";
+import { useRefreshCachedRender } from "@/lib/ui/route-freshness";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isPrepView, NEXT_MORE_LABEL, PREP_TOOLS_LABEL, PREP_VIEW_EVENT, PREP_VIEW_LABEL, type PrepView } from "@/lib/learning/prep-view";
 import { createPortal } from "react-dom";
@@ -283,21 +284,15 @@ export type LearningTrackingView = {
   retentionPct?: number | null;
 };
 
-/** Bu sekmede gösterilmiş sunucu çizimleri: aynısı yeniden takılırsa istemci önbelleğinden gelmiştir. */
-const shownRenders = new Set<string>();
-
 /** Plus türü atlanmayan hesap (varsayılan); her çizimde yeni dizi kurulmasın. */
 const NO_SKIP_KINDS: readonly string[] = [];
 
-/** Önbellekten geri gelen çizimi sunucudan yeniler (geri/ileri hareketi istemci önbelleğini kullanır). */
+/**
+ * Önbellekten geri gelen çizimi sunucudan yeniler (geri/ileri ve 4 Aralık 2026'dan beri istemci önbelleğinden gelen
+ * her açılış). Ortak kanca: `route-freshness.ts` (kabuk da aynısını çağırır; aynı geçişte tek yenileme).
+ */
 export function useFreshOnRestore(renderId: string | undefined, router: { refresh: () => void }) {
-  const handled = useRef(false);
-  useEffect(() => {
-    if (!renderId || handled.current) return;
-    handled.current = true;
-    if (shownRenders.has(renderId)) router.refresh();
-    else shownRenders.add(renderId);
-  }, [renderId, router]);
+  useRefreshCachedRender(renderId, router);
 }
 
 export function ExamPrepHome({

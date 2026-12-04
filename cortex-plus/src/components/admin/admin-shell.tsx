@@ -1,3 +1,4 @@
+import { RenderFreshness } from "@/components/ui/render-freshness";
 import { adminNavItem } from "@/lib/admin/nav";
 import "@/styles/admin-panel.css";
 
@@ -32,6 +33,8 @@ export function AdminShell({
 
   return (
     <>
+      {/* İstemci önbelleğinden yeniden gösterilen yönetim sayfası arkada tazelenir (4 Aralık 2026). */}
+      <RenderFreshness renderId={crypto.randomUUID()} />
       <header className="adm-head">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="adm-title">{heading}</h1>

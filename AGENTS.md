@@ -83,6 +83,15 @@ doğrulandı):
 Yeni bir tane eklerseniz, ekledikten sonra sayfanın **yayında gerçekten açıldığını gözle görün** — derleme ve
 testler bunu yakalamıyor. Bekçi test: `tests/unit/loading-fallbacks.test.ts` (eşzamanlı olmalı, oturum okumamalı).
 
+**4 Aralık 2026 (ürün sahibinin kararı, "ana sekmelerde anında iskelet"):** altı yeni `loading.tsx`, hepsi tek
+bileşen `ShellSkeleton` (`components/parity/shell-skeleton.tsx`): `/ogretmen`, `/deneme-sinavlari`,
+`/deneme-sinavlari/[prepId]`, `/araclar`, `/profil`, `/dokumanlar`. 4 Eylül'de bozulan altı yedek kabuğu (`AppShell`,
+oturum ve profil sorgusu) çiziyordu; bu iskelet eşzamanlı, veri ve oturum okumaz, gerçek kabuğun üst ve alt çubuğunu
+aynı sınıflarla çizer ve biçimini yalnız adresten seçer (`skeletonKind`; ders, test, video, tekrar tam ekran). Seri,
+kredi ve profil halkası son görünen kabuktan (`shell-snapshot.ts`, yalnız sekme belleği; sunucuda ve hidrasyonda null).
+Duman testi her sayfada iskeletin 15 sn'de kalktığını ölçer (`[data-shell-skeleton]`, `main[aria-busy]`); "üst çubuk
+var" tek başına yetmez, çünkü iskelet de çubuk çizer.
+
 ---
 
 ## Her hazırlığın kendi yolu — belgeler tek programda birleşmez
@@ -3922,3 +3931,19 @@ tavan, istek başına tekrarlı sorguları temizle; 50 kişilik koşuyu yeniden 
 | **Yol etkinliğinde konunun belge kaydı yalnız açılışta:** kaynak seçimi yalnız açılışta yapılır; kaydetme, notlama, bitirme ve ders yazılırken 4 sn'de bir gelen ilerleme yoklaması bu sorguyu artık yapmaz. Liste (`NODE_NON_START_ACTIONS`) yönlendiricinin `case`leriyle aynı (bekçi) | `node/context.ts` |
 
 Bekçi: `yuk-dayanikliligi.test.ts` (yardımcı, istemci kapısı, kaynak taraması, bütçe, çerez durumu, asılı oturum/hesap sorgusunda tavan, askıda çerez silme, API'de oturum sorulmaması, eylem listesi), `api-kapisi-onbellek.test.ts`, `teacher-quiz-second-pass.test.ts` (gpt-4.1 ve gpt-4o-mini ile test üretilir; eski kodda tam yük testindeki 400 ile düşer), `node-route-contract.test.ts` (açılış dışı eylemlerde `document_topic_nodes` yok).
+
+### Sayfa geçişleri (4 Aralık 2026) — anında eskisi, arkada tazele; anında iskelet
+
+Ürün sahibinin "kendi uygulaman olsa" turundaki kararları (hız → oyunlaştırma → sinematik sırasının ilk PR'ı). Ölçüm
+(Burhan'ın Chrome'u, kurucu hesabı): daha önce açılmış ekrana dönmek 1,1–1,9 sn, hazırlık sayfası 1,9–2,2 sn; anında
+açılan iki yer iskeleti olan ders sayfası (0,04 sn) ve geri tuşuydu (0,05 sn). Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Açılan ekranlar 5 dakika istemci önbelleğinde (`experimental.staleTimes.dynamic: 300`): dönüş sunucuya gitmeden anında | `next.config.ts` |
+| Önbellekten gelen çizim arkada tazelenir: her sunucu çizimi benzersiz `renderId` taşır; bu sekmede daha önce görülmüş kimlik yeniden takılırsa `router.refresh()` (ekranı boşaltmaz). Saat karşılaştırması yok; aynı geçişte kabuk ve sayfa isterse tek yenileme. Kimliği öğrenci kabuğu yükleyicisi (`loadParityShellProps`), ana sayfa, hazırlık sohbeti ve yönetim paneli (`RenderFreshness`) verir. **Yeni bir sunucu sayfası kabuksuzsa ve verisi değişebiliyorsa `RenderFreshness` ekleyin**, yoksa 5 dakika eski görünebilir | `route-freshness.ts`, `sor-shell.tsx`, `render-freshness.tsx` |
+| Ana sekmelerde ve hazırlık sayfasında anında iskelet: bkz. "Suspense sınırı" bölümünün 4 Aralık notu | `shell-skeleton.tsx`, altı `loading.tsx` |
+
+Canlı duman testi elle istenen adrese karşı koşabilir (`workflow_dispatch` → `base_url`; PR önizlemesini yayından önce
+sınamak için) ve sekme geçişinde tepki/sayfa süresini günlüğe yazar (`sayfa_gecisi`). Bekçi: `ekran-onbellek.test.tsx`,
+`authenticated.spec.ts`.

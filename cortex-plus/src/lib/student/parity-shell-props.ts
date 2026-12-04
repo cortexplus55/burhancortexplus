@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   parityShellName,
   parityUserInitial,
@@ -42,6 +43,8 @@ export async function loadParityShellProps(
   const avatar = profile?.avatar_url as string | null | undefined;
 
   return {
+    // Her sunucu çizimi kendi kimliğiyle (4 Aralık 2026): önbellekten yeniden gösterilirse kabuk arkada tazeler.
+    renderId: randomUUID(),
     userInitial: parityUserInitial(profile?.full_name, email),
     userName: parityShellName(profile?.full_name, email),
     avatarEmoji: avatar && !avatar.startsWith("http") ? avatar : null,

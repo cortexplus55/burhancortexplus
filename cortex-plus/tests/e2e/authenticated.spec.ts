@@ -64,6 +64,46 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
   });
 
   /*
+    Sayfa geçişleri (4 Aralık 2026, ürün sahibinin kararları). Ölçüm: daha önce açılmış ekrana dönmek bile 1,1–1,9 sn
+    sürüyordu. Şimdi: dokunulan sekme hemen seçili (iskelet), gerçek sayfa gelince iskelet kalkar; daha önce açılan
+    ekrana dönüş önbellekten (iskeletsiz) gelir ve arkada tazelenir. Süreler günlüğe yazılır (yayından yayına izlenir).
+  */
+  test("sekmeye dokununca anında tepki, önbellekten dönüş, iskelet kalmaz", async ({ page }) => {
+    test.setTimeout(90_000);
+    const realTab = (name: string) =>
+      page.locator('.cp-sor-root:not([data-shell-skeleton]) header.cx-home-top .cx-home-tab[aria-current="page"]', { hasText: name });
+    const anyTab = (name: string) => page.locator('header.cx-home-top .cx-home-tab[aria-current="page"]', { hasText: name });
+    const skeletonGone = async (label: string) => {
+      await expect(page.locator("[data-shell-skeleton]"), `${label} iskelette kaldı`).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.locator('main[aria-busy="true"]'), `${label} içerik gelmedi`).toHaveCount(0, { timeout: 15_000 });
+    };
+    const tap = async (name: string) => {
+      const started = Date.now();
+      await page.locator("header.cx-home-top").getByRole("link", { name, exact: true }).first().click();
+      await expect(anyTab(name)).toHaveCount(1, { timeout: 5_000 });
+      const feedbackMs = Date.now() - started;
+      await expect(realTab(name)).toHaveCount(1, { timeout: 15_000 });
+      await skeletonGone(name);
+      return { feedbackMs, pageMs: Date.now() - started };
+    };
+
+    await page.goto("/ogretmen");
+    await skeletonGone("/ogretmen");
+    const first = await tap("Sınavlar");
+    const studio = await tap("Çalışma Stüdyosu");
+    const back = await tap("Sınavlar");
+    test.info().annotations.push({
+      type: "süre",
+      description: `Sınavlar ilk: tepki ${first.feedbackMs} ms, sayfa ${first.pageMs} ms · Stüdyo: tepki ${studio.feedbackMs} ms, sayfa ${studio.pageMs} ms · Sınavlar dönüş: ${back.pageMs} ms`,
+    });
+    console.log("sayfa_gecisi", JSON.stringify({ first, studio, back }));
+    // Dokunuşa tepki bir saniyenin altında (iskelet ya da önbellek); önbellekten dönüş iskeletsiz ve hızlı.
+    expect(first.feedbackMs).toBeLessThan(1_000);
+    expect(studio.feedbackMs).toBeLessThan(1_000);
+    expect(back.pageMs).toBeLessThan(1_500);
+  });
+
+  /*
     Telefon denetimi (18 Ekim 2026): giriş yapılmış ekranlar otomatik testte hiç telefon
     genişliğinde açılmıyordu; "Geri"li üst çubuk 456 px'e taşıyor, Belgelerim 418 px'e
     açılıyordu ve kimse görmedi. Burada hem sayfa hem üst çubuk 390 px'e sığmalı —
@@ -110,6 +150,12 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
       // 13 Kasım 2026 (kabuk): fiyat sayfası tam ekran odak görünümü; üst çubuk yerine tek cam kapat.
       const chromeSelector = path === "/pay" ? "a.cx-shell-close" : "header.cx-home-top";
       await expect(page.locator(chromeSelector).first(), `${path} üst çubuk yok`).toBeAttached({ timeout: 15_000 });
+      /*
+        Anında iskelet (4 Aralık 2026) de aynı üst çubuğu çizer; "çubuk var" tek başına sayfanın geldiğini söylemez.
+        4 Eylül 2026'da içerik gizli kutuda kalmış, ekranda yalnız iskelet durmuştu: iskelet 15 sn'de kalkmalı.
+      */
+      await expect(page.locator("[data-shell-skeleton]"), `${path} iskelette kaldı`).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.locator('main[aria-busy="true"]'), `${path} içerik gelmedi`).toHaveCount(0, { timeout: 15_000 });
       const fit = await page.evaluate((selector) => {
         const root = document.documentElement;
         const header = document.querySelector(selector);

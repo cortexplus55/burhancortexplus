@@ -8,6 +8,11 @@ name: Canlı duman testi
 on:
   deployment_status:
   workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Hedef adres (boşsa cortexplus.app). PR önizlemesini yayından önce sınamak için önizleme adresi."
+        required: false
+        default: ""
 
 # Grup yayın ortamına göre ayrılır (10 Kasım 2026): tek grupken dala yapılan her push'un önizleme yayını bu iş akışını
 # tetikliyor, iş "üretim değil" diye atlanıyor ama atlanmadan önce o sırada koşan üretim (ya da elle) testini iptal
@@ -27,7 +32,7 @@ jobs:
       run:
         working-directory: cortex-plus
     env:
-      E2E_BASE_URL: https://cortexplus.app
+      E2E_BASE_URL: ${{ inputs.base_url || 'https://cortexplus.app' }}
       E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
       E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
     steps:

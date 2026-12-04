@@ -26,6 +26,15 @@ const nextConfig: NextConfig = {
     İkisi eşleşmeyince dev sunucu cross-origin uyarısı basıyordu.
   */
   allowedDevOrigins: ["127.0.0.1", "localhost"],
+  experimental: {
+    /*
+      "Anında eskisi, arkada tazele" (4 Aralık 2026, ürün sahibinin kararı). Ölçüm: daha önce açılmış bir ekrana dönmek
+      bile 1,1–1,9 sn sürüyordu (her dokunuşta sayfa sunucuda baştan çiziliyordu). Açılan ekranlar 5 dakika cihazda
+      saklanır ve anında gösterilir; kabuk (`renderId`, `route-freshness.ts`) önbellekten gelen çizimi arkada
+      sunucudan yeniler, yeni veri ~1 sn içinde yerine geçer.
+    */
+    staleTimes: { dynamic: 300 },
+  },
   async redirects() {
     return [
       {
