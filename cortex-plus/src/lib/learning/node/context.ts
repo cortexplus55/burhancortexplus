@@ -21,6 +21,23 @@ import { loadLessonReviewCards } from "@/lib/learning/node/misconceptions";
 export type NodeCaller = { userId: string; service: SupabaseClient };
 export type NodeRequestOptions = { origin: string };
 
+/**
+ * Açılış dışındaki eylemler (yönlendiricideki `case`ler). Bunlar içerik üretmez, konunun belgesine bakmaz: konu
+ * düğümünün belge kimliği yalnız açılışta (kaynak seçimi) okunur. 4 Aralık 2026 yük testi: ders yazılırken 4 sn'de bir
+ * gelen ilerleme yoklaması her seferinde bu sorguyu da yapıyordu.
+ */
+export const NODE_NON_START_ACTIONS: ReadonlySet<string> = new Set([
+  "review",
+  "grade-check",
+  "answer-check",
+  "progress",
+  "resume",
+  "save",
+  "complete",
+  "skip",
+  "skip-learned",
+]);
+
 /** Kimlik doğrulanmış istek → bağlam. Erken yanıt (geçersiz gövde, bulunamadı, kilitli, choose) `Response` döner. */
 export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options: NodeRequestOptions) {
   const { userId, service } = ctx;
@@ -111,7 +128,7 @@ export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options
         ? topic.document_topic_node_id
         : null;
     topicNodeId = nodeIdForTopic;
-    if (nodeIdForTopic) {
+    if (nodeIdForTopic && !NODE_NON_START_ACTIONS.has(action ?? "")) {
       const { data: topicNode } = await service
         .from("document_topic_nodes")
         .select("document_id")

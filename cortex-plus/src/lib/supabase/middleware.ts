@@ -20,6 +20,18 @@ import {
   otherDeviceRedirect,
   type DeviceCookieUpdate,
 } from "@/lib/auth/device-sessions";
+import {
+  authStorageKey,
+  BUDGET_TIMED_OUT,
+  isAuthTokenCookie,
+  MIDDLEWARE_BUDGET_MS,
+  MIDDLEWARE_REFRESH_BUDGET_MS,
+  sessionCookieState,
+  SIGN_OUT_FLOOR_MS,
+  startBudget,
+  withinBudget,
+  type MiddlewareBudget,
+} from "@/lib/supabase/middleware-budget";
 
 /** Legacy veli/öğretmen URL’leri — öğrenci-only ürün. */
 const RETIRED_PREFIXES = [
@@ -125,6 +137,38 @@ export function publicUnderProtected(path: string): boolean {
   return /^\/davet\/[^/]+\/?$/.test(path);
 }
 
+/** API uçları: ara katman oturum sormaz (bkz. `updateSession`). */
+export function isApiPath(path: string): boolean {
+  return path === "/api" || path.startsWith("/api/");
+}
+
+/** Süresi dolan ya da düşen oturum denetimi: istek geçirilir, iz başlıkta ve günlükte kalır. */
+function sessionCheckSkipped(response: NextResponse, path: string, step: string, budget: MiddlewareBudget): NextResponse {
+  console.warn("middleware_check_timeout", { path, step, ms: budget.elapsed() });
+  response.headers.set("x-session-check", "skipped");
+  return response;
+}
+
+/** Oturum çerezlerini yanıtta siler (çıkış isteği süre içinde bitmediyse). */
+function expireAuthCookies(response: NextResponse, request: NextRequest): NextResponse {
+  for (const cookie of request.cookies.getAll()) {
+    if (isAuthTokenCookie(cookie.name)) response.cookies.set(cookie.name, "", { path: "/", maxAge: 0 });
+  }
+  return response;
+}
+
+/**
+ * Askıdaki ya da silinmiş hesabın çıkışı süreyle sınırlı (bütçe bitmişse de en az `SIGN_OUT_FLOOR_MS`). Bitmezse
+ * çağıran oturum çerezlerini yanıtta kendisi siler.
+ */
+async function signOutWithin(supabase: { auth: { signOut: (options: { scope: "local" }) => Promise<unknown> } }, budget: MiddlewareBudget): Promise<boolean> {
+  const done = await withinBudget(
+    () => supabase.auth.signOut({ scope: "local" }).then(() => true, () => false),
+    Math.max(budget.remaining(), SIGN_OUT_FLOOR_MS),
+  );
+  return done === true;
+}
+
 export async function updateSession(request: NextRequest) {
   // CSRF ikinci katı (güvenlik denetimi, 4 Aralık 2026): başka siteden gelen yazma isteği çerezlere ve Supabase'e
   // hiç dokunmadan reddedilir. Muaf yollar ve kural: `lib/security/csrf.ts`.
@@ -214,9 +258,23 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // API uçları oturumu kendisi okur ve yeniler (`withUser`, `createClient`; rota yanıtı yenilenen çerezi yazar). Ara
+  // katman API'de yalnız oturum yeniliyordu ve hiçbir API isteğini engellemiyordu: her API isteği doğrulama sunucusuna
+  // iki kez gidiyordu. Yük testinde (4 Aralık 2026) bu çift sorgu da bağlantı havuzunda sıra bekledi.
+  if (isApiPath(path)) return supabaseResponse;
+
+  // Zaman bütçesi (4 Aralık 2026): oturum ve hesap sorguları en çok 3,5 sn (oturum yenilenirken 8 sn) beklenir; süre
+  // dolarsa istek geçirilir, sayfa oturumu kendisi denetler. Ayrıntı: `middleware-budget.ts`.
+  const cookieState = sessionCookieState(request.cookies.getAll(), Date.now(), authStorageKey(supabaseUrl));
+  const budget = startBudget(cookieState === "refresh" ? MIDDLEWARE_REFRESH_BUDGET_MS : MIDDLEWARE_BUDGET_MS);
+  const userRead = await withinBudget(
+    () => supabase.auth.getUser().then((result) => result, () => null),
+    budget.remaining(),
+  );
+  if (userRead === BUDGET_TIMED_OUT || userRead === null) {
+    return sessionCheckSkipped(supabaseResponse, path, userRead === null ? "user_error" : cookieState === "refresh" ? "user_refresh" : "user", budget);
+  }
+  const user = userRead.data.user;
 
   const isProtected = matches(path, PROTECTED_PREFIXES) && !publicUnderProtected(path);
 
@@ -227,9 +285,11 @@ export async function updateSession(request: NextRequest) {
 
   // Cihaz sınırıyla düşen oturumun getUser'ı "kullanıcı yok" der; çerezde o oturum varsa nedenini söyleriz.
   if (!user && (isProtected || path === "/")) {
-    const gate = await checkSignedOutDevice(request);
-    if (gate.revoked) return otherDeviceRedirect(request, supabaseResponse, isProtected);
-    device = gate.cookie;
+    const gate = await withinBudget(() => checkSignedOutDevice(request), budget.remaining());
+    if (gate !== BUDGET_TIMED_OUT) {
+      if (gate.revoked) return otherDeviceRedirect(request, supabaseResponse, isProtected);
+      device = gate.cookie;
+    }
   }
 
   // Uygulamada oturumsuz ziyaretçi tanıtım sayfası (web fiyatı, PayTR) yerine kayda gider.
@@ -268,16 +328,29 @@ export async function updateSession(request: NextRequest) {
   // durum → cihaz → profil).
   const cachedGate = await sharedCacheGet<SessionGate>(sessionGateKey(user.id));
   const gateHit = cachedGate?.active === true && typeof cachedGate.onboarding_completed_at === "string" ? cachedGate : null;
-  const [active, profileRead] = gateHit
-    ? [true as const, { data: gateHit, error: null }]
-    : await Promise.all([
-        accountActiveOrUnknown(supabase),
-        supabase
-          .from("profiles")
-          .select("primary_role, onboarding_completed_at, deleted_at")
-          .eq("id", user.id)
-          .maybeSingle(),
-      ]);
+  type ProfileGateRow = { primary_role?: string | null; onboarding_completed_at?: string | null; deleted_at?: string | null };
+  type ProfileGateRead = { data: ProfileGateRow | null; error: unknown };
+  const gateRead: [boolean | null, ProfileGateRead] | typeof BUDGET_TIMED_OUT = gateHit
+    ? [true, { data: gateHit, error: null }]
+    : await withinBudget(
+        () =>
+          Promise.all([
+            accountActiveOrUnknown(supabase),
+            supabase
+              .from("profiles")
+              .select("primary_role, onboarding_completed_at, deleted_at")
+              .eq("id", user.id)
+              .maybeSingle()
+              .then((read): ProfileGateRead => ({ data: read.data as ProfileGateRow | null, error: read.error })),
+          ]),
+        budget.remaining(),
+      );
+  // Süre doldu: hesap durumu bilinmiyor (geçirilir, aşağıdaki "okunamadı" yolu); profil okunamadı sayılır.
+  const gateTimedOut = gateRead === BUDGET_TIMED_OUT;
+  if (gateTimedOut) console.warn("middleware_check_timeout", { path, step: "gate", ms: budget.elapsed() });
+  const [active, profileRead]: [boolean | null, ProfileGateRead] = gateTimedOut
+    ? [null, { data: null, error: { code: "middleware_budget" } }]
+    : gateRead;
   const accountCheckSkipped = active === null;
   if (accountCheckSkipped) {
     console.warn("account_status_unavailable", { path, rsc: request.nextUrl.searchParams.has("_rsc") });
@@ -290,27 +363,32 @@ export async function updateSession(request: NextRequest) {
     // Askıdaki hesap nedenini görsün (plan 4.1); silinmiş hesap eskisi gibi sessiz çıkar.
     let status: string | null = null;
     try {
-      const { data } = await supabase.rpc("current_account_status");
-      status = typeof data === "string" ? data : null;
+      const read = await withinBudget(async () => (await supabase.rpc("current_account_status")).data, budget.remaining());
+      status = typeof read === "string" ? read : null;
     } catch {
       status = null;
     }
-    await supabase.auth.signOut({ scope: "local" });
+    const signedOut = await signOutWithin(supabase, budget);
     const url = request.nextUrl.clone();
     url.pathname = "/giris";
     url.search = status === "suspended" ? "?durum=askida" : "";
-    return redirectCarryingCookies(url, supabaseResponse);
+    const response = redirectCarryingCookies(url, supabaseResponse);
+    return signedOut ? response : expireAuthCookies(response, request);
   }
 
   // Askı ve silinmeden sonra: kapalı hesabın cihazı sayılmaz. Sınırı aşan bir cihaz SQL'de düşer; bu tarayıcının
   // oturumu daha önce düşürüldüyse (auth.sessions silinemediyse) burada çıkış yapılır.
   if (isProtected) {
-    const gate = await checkSignedInDevice({ request, auth: supabase.auth, userId: user.id });
-    if (gate.revoked) {
-      await supabase.auth.signOut({ scope: "local" });
-      return otherDeviceRedirect(request, supabaseResponse, true);
+    const gate = await withinBudget(() => checkSignedInDevice({ request, auth: supabase.auth, userId: user.id }), budget.remaining());
+    if (gate === BUDGET_TIMED_OUT) {
+      console.warn("middleware_check_timeout", { path, step: "device", ms: budget.elapsed() });
+    } else if (gate.revoked) {
+      const signedOut = await signOutWithin(supabase, budget);
+      const response = otherDeviceRedirect(request, supabaseResponse, true);
+      return signedOut ? response : expireAuthCookies(response, request);
+    } else {
+      device = gate.cookie;
     }
-    device = gate.cookie;
   }
 
   const { data: profile, error: profileError } = profileRead;
@@ -326,11 +404,12 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (profile?.deleted_at) {
-    await supabase.auth.signOut({ scope: "local" });
+    const signedOut = await signOutWithin(supabase, budget);
     const url = request.nextUrl.clone();
     url.pathname = "/giris";
     url.search = "";
-    return redirectCarryingCookies(url, supabaseResponse);
+    const response = redirectCarryingCookies(url, supabaseResponse);
+    return signedOut ? response : expireAuthCookies(response, request);
   }
 
   const role = (profile?.primary_role as string | undefined) ?? "student";

@@ -92,6 +92,20 @@ export function isAdminUser(client: SupabaseClient, userId: string): Promise<boo
   return pending;
 }
 
+/**
+ * Aynı istekte daha önce öğrenilmiş "yönetici değil" cevabını bu istemcinin önbelleğine yazar (4 Aralık 2026, yük
+ * testi): API kapısı cevabı paylaşımlı önbellekten bildiyse rotanın sonraki `isAdminUser` çağrıları RPC'ye gitmez.
+ * Yalnız olumsuz cevap için: olumlu cevap her istekte veritabanından gelir (geri alınan yetki gecikmesin).
+ */
+export function primeNotAdmin(client: SupabaseClient, userId: string): void {
+  let byUser = cache.get(client);
+  if (!byUser) {
+    byUser = new Map();
+    cache.set(client, byUser);
+  }
+  if (!byUser.has(userId)) byUser.set(userId, Promise.resolve(false));
+}
+
 /** Like `isAdminUser` but surfaces RPC failure instead of silent free-tier. */
 export async function checkIsAdminUser(
   client: SupabaseClient,

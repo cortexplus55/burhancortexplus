@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type OpenAI from "openai";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { contentModel } from "@/lib/ai/model-router";
 import { visionImage } from "@/lib/ai/vision";
 import { env } from "@/lib/env";
@@ -68,7 +69,7 @@ export async function detectQuestions(input: DetectInput): Promise<QuestionDetec
       model,
       response_format: { type: "json_object" },
       ...fastTier(fast),
-      reasoning_effort: "low",
+      ...reasoningEffortFor(model, "low"),
       messages: [
         { role: "system", content: DETECT_SYSTEM },
         {
