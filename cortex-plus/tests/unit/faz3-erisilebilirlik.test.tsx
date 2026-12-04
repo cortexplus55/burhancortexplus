@@ -85,6 +85,8 @@ describe("tek <main>", () => {
     // Kendi <main>'ini taşıması gereken yerler: kabuklar ve kabuk kullanmayan tam sayfalar.
     const OWNERS = new Set([
       "src/components/parity/sor-shell.tsx",
+      // Anında iskelet (4 Aralık 2026): sayfa gelene kadar kabuğun yerini tutar, kabukla aynı <main>.
+      "src/components/parity/shell-skeleton.tsx",
       "src/components/parity/marketing.tsx",
       "src/components/layout/signup-premium-shell.tsx",
       "src/components/billing/veli/parent-pay-shell.tsx",

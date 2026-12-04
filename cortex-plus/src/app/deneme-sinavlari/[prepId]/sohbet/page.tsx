@@ -115,6 +115,7 @@ export default async function ExamPrepChatPage({
   return (
     <ParitySorShell
       chrome="exam"
+      renderId={crypto.randomUUID()}
       emailUnverified={emailUnverifiedFromMetadata(user.app_metadata)}
       backHref={`/deneme-sinavlari/${prepId}`}
       conversationBaseHref={chatPath}

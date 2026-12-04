@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { STUDIO_EXAM_TYPE } from "@/lib/learning/studio-exam";
@@ -265,6 +266,7 @@ export default async function OgretmenPage({
   return (
     <ParitySorShell
       home
+      renderId={randomUUID()}
       userInitial={parityUserInitial(profile?.full_name, user.email)}
       userName={parityShellName(profile?.full_name, user.email)}
       avatarEmoji={avatar && !avatar.startsWith("http") ? avatar : null}
