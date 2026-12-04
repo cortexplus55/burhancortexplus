@@ -3961,8 +3961,8 @@ bir adresle ve `SENTRY_AUTH_TOKEN=` boş derleyin (kaynak haritası yüklenmesin
 | Sentry'nin performans izleme kodu derlemede ayıklanır (`treeshake.removeTracing`); her yerde `tracesSampleRate: 0`. İzleme açılacaksa önce bu bayrak kapanır | `next.config.ts` |
 | Sesli öğretmenin çubuğu ve tahta kartı tembel: tek giriş `realtime-parts.ts`, yükleyici `realtime-lazy.ts` (düz `import()`, Suspense yok); sayfa boşa çıkınca ve "Konuş"a basınca istenir, gelmeden dokunulursa "Sesli öğretmen hazırlanıyor…" satırı. Ders stilleri bu yüzden ana ekrana gelmiyor | `chat-panel.tsx` |
 
-Sonuç (gzip, hata takibi açık derleme): tanıtım ana sayfası 342 → 268 KB (canlıyla karşılaştırma), öğretmen ana ekranı
-~742 → 686, Stüdyo ~412 → 367, Profil ~406 → 361, Sınavlar ~438 → 397, hazırlık ~679 → 641; ana ekran CSS 27 → 26 dosya,
-125 → 118 KB. Kalan büyük kalemler (karar ister): KaTeX (~430 KB çıplak) sohbetin Markdown'ı yüzünden ana ekranda —
+Sonuç (gzip): gerçek Vercel önizlemesinde tanıtım ana sayfası 342 → 310 KB (−%9). Girişli sayfalar önizlemede ölçülemedi;
+yerel sahte-adresli derleme (ana ekran ~742 → 686, Stüdyo ~412 → 367 …) iyimser çıktı: aynı yöntem tanıtım sayfası için
+268 dedi, gerçek 310. Ana ekran CSS 27 → 26 dosya, 125 → 118 KB. Kalan büyük kalemler (karar ister): KaTeX (~430 KB çıplak) sohbetin Markdown'ı yüzünden ana ekranda —
 tembel yükleme 6 Kasım'da ham TeX yanıp sönmesiyle geri alınmıştı, okunur Unicode yedeğiyle yeniden denenebilir; zod ana
 ekrana `message-actions → tutor-reply → check-question → tutor-quant → lesson-claims → lesson-play` zinciriyle giriyor.
