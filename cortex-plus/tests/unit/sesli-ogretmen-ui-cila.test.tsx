@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /**
- * Canlı Sesli Öğretmen ve arayüz cilası (3 Aralık 2026). Sahte WebRTC ve sahte saatle:
+ * Canlı Sesli Öğretmen ve arayüz cilası (3 Aralık 2026; 4 Aralık 2026'dan beri yazı tabanlı ses motoru). Sahte uçlar,
+ * sahte çalıcı ve sahte saatle:
  *   1. sesle eşzamanlı söz (metin sesten önce gelir, ekrana ses çaldıkça kelime kelime çıkar);
  *   2. doğal araya girme (öğrenci konuşunca cevap iptal, ses temizlenir, söz o an görünen kelimede donar, okunmamış
  *      kısım ne ekrana ne sohbete gider);
- *   3. Türkçe konuşma tanıma ayarları (mikrofon bayrakları, dil "tr", ses algılama 450 / 1100 / 0,55, ipucu metni);
+ *   3. Türkçe konuşma tanıma ayarları (mikrofon bayrakları, dil "tr", söz algılama 450 / 1100, konu-tarafsız ipucu);
  *   4. üst bilgi şeridi (geçen süre, kalan süre, durum; kurucuda "Sınırsız") ve geçmişe "Sesli görüşme" etiketi;
  *   5. kapsül odağı, statik yazıda imleç, davet bandı metni.
  * Model, kredi ve canlı API yok. Akıllı otomatik kaydırma `ogretmen-faz11-arayuz.test.tsx` "akıllı otomatik kaydırma"da.
@@ -13,19 +14,16 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RealtimeEngine } from "@/lib/tutor/realtime/engine";
 import { SpeechPacer, revealUpTo, NO_AUDIO_FALLBACK_MS } from "@/lib/tutor/realtime/speech-pacer";
 import { RealtimeVoiceBar } from "@/components/chat/realtime/realtime-voice-bar";
 import { MIC_CONSTRAINTS } from "@/lib/tutor/realtime/use-realtime-tutor";
 import { makeVoiceClient, speechReply } from "./helpers/voice-client";
 import {
-  REALTIME_TRANSCRIBE_LANGUAGE,
   REALTIME_VAD_PREFIX_MS,
   REALTIME_VAD_SILENCE_MS,
-  REALTIME_VAD_THRESHOLD,
   REALTIME_MINUTE_CREDITS,
+  VOICE_STT_LANGUAGE,
 } from "@/lib/tutor/realtime/config";
-import { realtimeSessionConfig } from "@/lib/tutor/realtime/openai-call";
 import { STT_NUMBER_GUIDE, STT_PROMPT_MAX_CHARS, buildTranscriptionPrompt } from "@/lib/tutor/realtime/stt-prompt";
 import { formatElapsed, remainingTalk, remainingTalkLabel, SESSION_BADGE } from "@/lib/tutor/realtime/session-info";
 import { conversationTitleFrom, VOICE_CONVERSATION_LABEL } from "@/lib/tutor/realtime/transcript";
@@ -126,45 +124,6 @@ describe("sesle eşzamanlı söz: hız ayarlayıcı", () => {
     expect(revealUpTo("bir iki üç", 4)).toBe("bir iki");
     expect(revealUpTo("bir iki üç", 99)).toBe("bir iki üç");
     expect(revealUpTo("", 5)).toBe("");
-  });
-});
-
-/* ---------------------------------------------------------------- 2. olay makinesi: araya girme */
-
-describe("doğal araya girme: olay makinesi", () => {
-  it("öğretmen konuşurken öğrenci başlarsa: cevap iptal, ses temizlenir, söz donar, durum hemen dinliyor", () => {
-    const engine = new RealtimeEngine();
-    engine.opened();
-    engine.handle({ type: "response.created" });
-    engine.handle({ type: "output_audio_buffer.started" });
-    const effects = engine.handle({ type: "input_audio_buffer.speech_started" });
-    expect(effects).toContainEqual({ type: "send", event: { type: "response.cancel" } });
-    expect(effects).toContainEqual({ type: "send", event: { type: "output_audio_buffer.clear" } });
-    expect(effects).toContainEqual({ type: "audio", state: "interrupted" });
-    // Belge sırası: önce iptal, sonra ses temizliği.
-    const order = effects.filter((effect) => effect.type === "send").map((effect) => (effect.event as { type: string }).type);
-    expect(order).toEqual(["response.cancel", "output_audio_buffer.clear"]);
-    expect(engine.status).toBe("listening");
-  });
-
-  it("öğretmen susarken öğrencinin konuşması hiçbir şeyi iptal etmez", () => {
-    const engine = new RealtimeEngine();
-    const effects = engine.handle({ type: "input_audio_buffer.speech_started" });
-    expect(effects.some((effect) => effect.type === "send")).toBe(false);
-    expect(effects.some((effect) => effect.type === "audio")).toBe(false);
-  });
-
-  it("metin sesten önce gelir: 'konuşuyor' yalnız ses çalınca; kesilen sözün sonraki dökümü yok sayılır", () => {
-    const engine = new RealtimeEngine();
-    engine.opened();
-    engine.handle({ type: "response.output_audio_transcript.delta", item_id: "a1", delta: "Uzun bir açıklama" });
-    expect(engine.status).toBe("thinking");
-    expect(engine.handle({ type: "output_audio_buffer.started" })).toContainEqual({ type: "audio", state: "started" });
-    expect(engine.status).toBe("speaking");
-    engine.truncate("a1", "Uzun");
-    expect(engine.handle({ type: "response.output_audio_transcript.done", item_id: "a1", transcript: "Uzun bir açıklama" })).toEqual([]);
-    expect(engine.transcriptForEnd().turns).toEqual([{ role: "assistant", text: "Uzun" }]);
-    expect(engine.handle({ type: "output_audio_buffer.stopped" })).toContainEqual({ type: "audio", state: "stopped" });
   });
 });
 
@@ -307,27 +266,20 @@ describe("ses çubuğu: sesle eşzamanlı söz, araya girme, durdurma", () => {
 /* ---------------------------------------------------------------- 3. Türkçe konuşma tanıma */
 
 describe("Türkçe konuşma tanıma ayarları", () => {
-  it("dil tr; ses algılama 450 ms baş payı, 1100 ms sessizlik, 0,55 eşik", () => {
-    const { input } = realtimeSessionConfig({ instructions: "x" }).audio;
-    expect(REALTIME_TRANSCRIBE_LANGUAGE).toBe("tr");
-    expect(input.transcription.language).toBe("tr");
+  it("dil tr; söz algılama 450 ms baş payı, 1100 ms sessizlik", () => {
+    expect(VOICE_STT_LANGUAGE).toBe("tr");
     expect(REALTIME_VAD_PREFIX_MS).toBe(450);
     expect(REALTIME_VAD_SILENCE_MS).toBe(1100);
-    expect(REALTIME_VAD_THRESHOLD).toBe(0.55);
-    expect(input.turn_detection).toMatchObject({ prefix_padding_ms: 450, silence_duration_ms: 1100, threshold: 0.55 });
   });
 
   it("ipucu metni sayı/süre kılavuzunu taşır, aktif dersi dayatmaz (konu kilidi yok); sınırı aşmaz", () => {
-    const prompt = realtimeSessionConfig({ instructions: "x", sttTerms: ["Kesirler", "Ondalık Sayılar"] }).audio.input.transcription.prompt;
+    const prompt = buildTranscriptionPrompt();
     expect(prompt).not.toContain("Aktif ders");
     expect(prompt).not.toContain("sınav konularını soruyor");
     expect(prompt).toContain("her dersten ve gündelik konulardan");
     expect(prompt).toContain(STT_NUMBER_GUIDE);
     for (const sample of ["1 gün", "3 gün", "7 gün"]) expect(STT_NUMBER_GUIDE).toContain(sample);
-    expect(prompt).toContain("Kesirler");
-    const long = buildTranscriptionPrompt(Array.from({ length: 40 }, (_, index) => `Uzun Bir Konu Başlığı Örneği ${index + 1}`));
-    expect(long.length).toBeLessThanOrEqual(STT_PROMPT_MAX_CHARS);
-    expect(long).toContain(STT_NUMBER_GUIDE);
+    expect(prompt.length).toBeLessThanOrEqual(STT_PROMPT_MAX_CHARS);
   });
 });
 

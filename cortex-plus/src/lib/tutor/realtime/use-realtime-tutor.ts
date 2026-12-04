@@ -8,8 +8,6 @@ import {
   REALTIME_IDLE_ENDED,
   REALTIME_IDLE_WARN_SECONDS,
   REALTIME_IMAGE_MAX,
-  REALTIME_RESUME_TURNS,
-  REALTIME_RESUME_TURN_CHARS,
   REALTIME_SPEED_VALUES,
   REALTIME_WARN_SECONDS,
   REFUSAL_MESSAGE,
@@ -27,7 +25,7 @@ import {
 import { createBrowserCapture, type CaptureCallbacks, type VoiceCapture } from "@/lib/tutor/realtime/voice-capture";
 import { VoiceConversation, type ClientTiming } from "@/lib/tutor/realtime/voice-conversation";
 import { elementSink, primeVoiceEngine, sharedAudioContext, type PlaybackSink } from "@/lib/tutor/realtime/voice-playback";
-import { IMAGE_TURN_TEXT, type TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
+import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import type { VoiceCreateResponse } from "@/lib/tutor/realtime/session";
 import { setCreditTotal } from "@/lib/credits/wallet-store";
 
@@ -248,24 +246,6 @@ export const NETWORK_MESSAGE = "Bağlantı koptu. Konuşulanlar sohbete kaydedil
 /** Konuşma hızı yalnız seçeneklerden biri (0.9 / 1 / 1.15); değilse normal. */
 export function normalizeSpeed(value: unknown): number {
   return typeof value === "number" && REALTIME_SPEED_VALUES.includes(value) ? value : REALTIME_DEFAULT_SPEED;
-}
-
-/** Konuşmanın satırları kısaltılmış hâliyle (son REALTIME_RESUME_TURNS satır; görsel notla). */
-export function resumeHistory(turns: readonly { role: "user" | "assistant"; text: string }[]): {
-  role: "user" | "assistant";
-  text: string;
-}[] {
-  return turns
-    .map((turn) => ({
-      role: turn.role,
-      text: turn.text.trim() === IMAGE_TURN_TEXT ? "(Öğrenci bu noktada bir fotoğraf paylaştı.)" : turn.text.trim(),
-    }))
-    .filter((turn) => turn.text)
-    .slice(-REALTIME_RESUME_TURNS)
-    .map((turn) => ({
-      role: turn.role,
-      text: turn.text.length > REALTIME_RESUME_TURN_CHARS ? `${turn.text.slice(0, REALTIME_RESUME_TURN_CHARS - 1).trimEnd()}…` : turn.text,
-    }));
 }
 
 /**

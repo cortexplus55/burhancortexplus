@@ -7,35 +7,31 @@ import { LIVE_VOICE_BILLING } from "@/lib/credits/config";
   Merkezi Kredi (3 Aralık 2026, Burhan): paket kilidi yok, kredisi yeten herkes konuşur (25 Kredi Hediye ile gelen yeni
   kullanıcı dahil); dakikası 15 Kredi (tek kaynak `config.ts` → `LIVE_VOICE_BILLING`). Kurucu ve yönetici SQL'de muaf.
 
-  Akış (ayrıntı `session.ts`):
-    1. İstemci mikrofonu açar, WebRTC teklifini (SDP) BİZİM ucumuza gönderir: POST /api/tutor/realtime-session. Bakiye
-       bir dakikaya (15 Kredi) yetmiyorsa 402 `INSUFFICIENT_CREDITS` (hiçbir şey düşmez). Uç teklifi sunucu anahtarıyla
-       OpenAI'ye iletir (POST /v1/realtime/calls), cevap SDP'sini döner. İstemciye anahtar gitmez. KREDİ BURADA DÜŞMEZ.
-    2. Bağlantı gerçekten kurulunca (veri kanalı açıldı, ses geldi) istemci /connected der: ilk dakikanın 15 Kredisi o an
-       düşer (`live_voice:<oturum>:min:1`). Mikrofon izni verilmezse ya da bağlantı kurulmazsa 0 Kredi. Bağlantıdan
+  Akış (ayrıntı `session.ts`; 4 Aralık 2026'dan beri yazı tabanlı ses motoru, aşağıdaki bölüm):
+    1. İstemci mikrofonu açar ve oturum açar: POST /api/tutor/realtime-session (SDP ya da OpenAI çağrısı yok). Bakiye
+       bir dakikaya (15 Kredi) yetmiyorsa 402 `INSUFFICIENT_CREDITS` (hiçbir şey düşmez). KREDİ BURADA DÜŞMEZ.
+    2. Oturum hazır olunca (mikrofon izni ve söz yakalayıcı kurulu) istemci /connected der: ilk dakikanın 15 Kredisi o
+       an düşer (`live_voice:<oturum>:min:1`). Mikrofon izni verilmezse ya da oturum açılmazsa 0 Kredi. Bağlantıdan
        sonraki ilk REALTIME_MINUTE_GRACE_SECONDS (5) içinde teknik hatayla koparsa ilk dakika kendiliğinden iade.
     3. Her dakika başında (bağlantıdan 60, 120 … sn sonra) istemci /tick ister: sunucu kendi saatine bakıp o dakikanın
        15 Kredisini düşer (`live_voice:<oturum>:min:<n>`, aynı dakika ikinci kez kesilmez). Bakiye yetmezse eksiye
        düşürmeden görüşmeyi temizce kapatır. Bakiye bir sonraki dakikaya yetmiyorsa istemci dakikanın son
        REALTIME_WARN_SECONDS (15) saniyesinde nazik uyarı gösterir. Bekçi: bağlantı REALTIME_CONNECT_WINDOW_SECONDS
-       içinde bildirilmezse ya da ödenen sürenin bitiminden REALTIME_WATCHDOG_GRACE_SECONDS sonra yeni dakika yoksa çağrıyı
-       sunucu kapatır (istemci susarsa bedava konuşulamasın).
-    4. ■ Durdur → /end: çağrı kapanır, konuşma metni sohbete yazılır.
+       içinde bildirilmezse ya da ödenen sürenin bitiminden REALTIME_WATCHDOG_GRACE_SECONDS sonra yeni dakika yoksa
+       oturumu kapatır; tur ucu (/turn) yalnız ödenen süre içinde söz işler (istemci susarsa bedava konuşulamasın).
+    4. ■ Durdur → /end: oturum kapanır, konuşma metni sohbete yazılır.
 */
 
-export const REALTIME_MODEL = "gpt-realtime-2.1-mini";
-
 /**
- * Öğretmenin sesi. OpenAI belgesi en iyi kalite için `marin` ve `cedar`'ı öneriyor; canlı denemede (21 Kasım 2026)
- * ikisi de Türkçeyi anlaşılır okudu (ölçüm: kaydedilen sesin yeniden yazıya dökümü öğretmenin metniyle karşılaştırıldı).
- * `marin` sıcak ve sakin bir ders tonu verdiği için seçildi; gerekçe ve sayılar raporda.
+ * Öğretmenin varsayılan sesi (seslendirme modeli `OPENAI_TTS_MODEL`). `marin` ve `cedar` OpenAI'nin en iyi kalite
+ * önerisi; ikisi de Türkçeyi anlaşılır okur. `marin` sıcak ve sakin bir ders tonu verdiği için varsayılan.
  */
 export const REALTIME_VOICE = "marin";
 
 /**
  * Öğrencinin seçebildiği öğretmen sesleri (4 Aralık 2026, Burhan): "Kadın Hoca" `marin`, "Erkek Hoca" `cedar` (OpenAI'nin
- * en iyi kalite önerisi; ikisi de Türkçeyi anlaşılır okudu). Ses ilk sözden sonra değişmez (Realtime kuralı): seçim bir
- * SONRAKİ görüşmede geçerli olur. Sunucu yalnız bu listeyi kabul eder.
+ * en iyi kalite önerisi; ikisi de Türkçeyi anlaşılır okudu). Ses oturum boyunca aynı kalır: seçim bir SONRAKİ
+ * görüşmede geçerli olur. Sunucu yalnız bu listeyi kabul eder.
  */
 export const REALTIME_VOICE_OPTIONS = [
   { id: "marin", label: "Kadın Hoca" },
@@ -44,7 +40,12 @@ export const REALTIME_VOICE_OPTIONS = [
 export type RealtimeVoiceId = (typeof REALTIME_VOICE_OPTIONS)[number]["id"];
 export const REALTIME_VOICE_IDS = REALTIME_VOICE_OPTIONS.map((option) => option.id) as [RealtimeVoiceId, ...RealtimeVoiceId[]];
 
-/** Konuşma hızı (`audio.output.speed`): görüşme sürerken de değişir (`session.update`). */
+/** Listede olmayan değer varsayılan sese düşer. */
+export function realtimeVoice(value: unknown): RealtimeVoiceId {
+  return REALTIME_VOICE_IDS.find((id) => id === value) ?? REALTIME_VOICE;
+}
+
+/** Konuşma hızı: her sözün seslendirme isteğine birebir gider; görüşme sürerken de değişir (sonraki sözden). */
 export const REALTIME_SPEED_OPTIONS = [
   { value: 0.9, label: "Yavaş" },
   { value: 1, label: "Normal" },
@@ -67,50 +68,18 @@ export const REALTIME_IDLE_WARNING =
   "Hâlâ orada mısın? 15 sn içinde kredini korumak için görüşme kapanacak.";
 export const REALTIME_IDLE_ENDED = "Uzun süre ses gelmediği için görüşmeyi kapattık. Konuştuklarınız sohbete kaydedildi.";
 
-/**
- * Bağlantı koparsa (Wi-Fi / mobil veri geçişi) sessiz yeniden bağlanma: en çok 3 deneme, artan bekleme (1, 2, 4 sn).
- * Aynı oturum sürer: ek dakika ya da kredi yok, konuşma geçmişi yeni bağlantıya aktarılır.
- */
-export const REALTIME_RECONNECT_TRIES = 3;
-export const REALTIME_RECONNECT_BASE_MS = 1_000;
+/** Söz gönderilemedi, yeniden deneniyor (ek kredi yok): ekrandaki durum metni. */
 export const REALTIME_RECONNECTING_TEXT = "Yeniden bağlanılıyor...";
-/** Yeniden bağlanınca konuşmaya geri yüklenen son satırlar ve satır başına karakter. */
-export const REALTIME_RESUME_TURNS = 24;
-export const REALTIME_RESUME_TURN_CHARS = 600;
 
 /**
- * Öğrencinin konuşmasını yazıya döken model (canlı transkript). 21 Kasım 2026 (Burhan): küçük model Türkçe bir
- * kısaltmanın son sesini düşürdü; Türkçede daha doğru olan büyük model, dil "tr" ve terim ipucuyla (`stt-prompt.ts`).
- * Gider: dakikada ~0,006 $ (küçük modelin iki katı; fiyat satırı göç 20261121230000).
- */
-export const REALTIME_TRANSCRIBE_MODEL = "gpt-4o-transcribe";
-export const REALTIME_TRANSCRIBE_LANGUAGE = "tr";
-
-/**
- * Dönüş algılama (sunucu tarafı ses etkinliği). 3 Aralık 2026 (Burhan: "1 gün dedim, 7 gün anlaşıldı"): kısa Türkçe
- * sayı ve kelimelerin ilk hecesi ("bir", "üç", "yedi") kayda girmeden konuşma başlamış sayılıyordu.
- *   - Baş payı 450 ms (önce 350): konuşma algılanmadan önceki ses de kayda girer, ilk hece yutulmaz.
- *   - Sessizlik 1100 ms (4 Aralık 2026; önce 750): öğrenci düşünürken ya da iki cümle arasında nefes alırken söz
- *     bitmiş sayılmaz, öğretmen erken cevaba başlamaz.
- *   - Eşik 0,55 (önce 0,5): oda gürültüsü ve hoparlörden sızan öğretmen sesi "öğrenci konuştu" sayılmaz, gerçek söz
- *     yine yakalanır.
+ * İstemcinin söz algılaması (`voice-vad.ts`). 3 Aralık 2026 (Burhan: "1 gün dedim, 7 gün anlaşıldı"): kısa Türkçe
+ * sayı ve kelimelerin ilk hecesi yutuluyordu.
+ *   - Baş payı 450 ms: söz algılanmadan önceki ses de kayda girer, ilk hece yutulmaz.
+ *   - Sessizlik 1100 ms (4 Aralık 2026): öğrenci düşünürken ya da iki cümle arasında nefes alırken söz bitmiş
+ *     sayılmaz.
  */
 export const REALTIME_VAD_SILENCE_MS = 1100;
 export const REALTIME_VAD_PREFIX_MS = 450;
-export const REALTIME_VAD_THRESHOLD = 0.55;
-
-/**
- * Sunucunun ses algılaması (oturum açılışında ve bas-konuş kapanınca istemcinin `session.update`'inde aynı ayar).
- * Bas-konuş açıkken `turn_detection: null`: söz yalnız öğrenci tuşu bırakınca işlenir.
- */
-export const REALTIME_TURN_DETECTION = {
-  type: "server_vad" as const,
-  threshold: REALTIME_VAD_THRESHOLD,
-  prefix_padding_ms: REALTIME_VAD_PREFIX_MS,
-  silence_duration_ms: REALTIME_VAD_SILENCE_MS,
-  create_response: true,
-  interrupt_response: true,
-};
 
 /** Bas-konuşta bu süreden kısa basış (yanlışlıkla dokunuş) işlenmez. */
 export const REALTIME_PTT_MIN_MS = 300;
@@ -254,14 +223,11 @@ export const REALTIME_MAX_MINUTES = Math.ceil(REALTIME_MAX_SESSION_SECONDS / REA
 export const BOARD_CARD_MAX = 6;
 export const BOARD_TITLE_MAX = 80;
 export const BOARD_BODY_MAX = 400;
-export const BOARD_TOOL_NAME = "tahtaya_yaz";
 
 /** /end gövdesinin sınırları (konuşma metni sohbete yazılır). */
 export const TRANSCRIPT_TURN_MAX_CHARS = 4000;
 export const TRANSCRIPT_MAX_TURNS = 240;
 export const TRANSCRIPT_MAX_CHARS = 120_000;
-/** SDP teklifi bu boyu geçmez (tipik teklif 4-8 KB). */
-export const SDP_MAX_CHARS = 40_000;
 
 /** "paid": kredisi yeten herkes (paket kilidi yok); "founder": kurucu ve yönetici (SQL'de muaf). */
 export type RealtimeAccess = "paid" | "founder";
@@ -315,39 +281,6 @@ export type RealtimeFailure = {
   deficit?: number;
 };
 
-/** POST /api/tutor/realtime-session gövdesi. */
-export type RealtimeCreateBody = {
-  sdp: string;
-  conversationId?: string | null;
-  prepId?: string | null;
-  /** Öğretmenin sesi (yalnız yeni görüşmede; yeniden bağlanmada oturumun sesi kalır). */
-  voice?: RealtimeVoiceId;
-  /** Başlangıç konuşma hızı. */
-  speed?: number;
-  /** Bağlantı kopunca aynı oturuma yeniden bağlanma: ek dakika ya da kredi yok. */
-  resumeSessionId?: string;
-};
-
-export type RealtimeCreateResponse =
-  | {
-      ok: true;
-      sessionId: string;
-      /** OpenAI'nin cevap SDP'si. */
-      sdp: string;
-      access: RealtimeAccess;
-      minuteSeconds: number;
-      /** Dakikanın kredisi (15). */
-      minuteCredits: number;
-      /** Sonraki dakikaya kredi yetmiyorsa uyarının dakika bitiminden kaç saniye önce gösterileceği. */
-      warnSeconds: number;
-      maxSeconds: number;
-      tickLeadSeconds: number;
-      boardCardMax: number;
-      /** Aynı oturuma yeniden bağlanıldı (ek dakika ya da kredi yok). */
-      resumed?: boolean;
-    }
-  | RealtimeFailure;
-
 /** Ödenen dakikanın cevabı (/connected ve /tick): bakiye bir sonraki dakikaya yetiyor mu. */
 export type RealtimeMinuteOk = {
   ok: true;
@@ -359,44 +292,14 @@ export type RealtimeMinuteOk = {
   nextAffordable: boolean;
 };
 
-/** POST /api/tutor/realtime-session/connected gövdesi: bağlantı gerçekten kuruldu (ilk dakika şimdi düşer). */
+/** POST /api/tutor/realtime-session/connected gövdesi: oturum hazır (ilk dakika şimdi düşer). */
 export type RealtimeConnectedBody = { sessionId: string };
 export type RealtimeConnectedResponse = RealtimeMinuteOk | RealtimeFailure;
 
 /** POST /api/tutor/realtime-session/tick gövdesi: başlayan dakika (2, 3, …). */
-export type RealtimeTickBody = { sessionId: string; minute: number; usage?: RealtimeUsageSnapshot };
+export type RealtimeTickBody = { sessionId: string; minute: number };
 
 export type RealtimeTickResponse = RealtimeMinuteOk | RealtimeFailure;
-
-/** İstemcinin `response.done` ve yazıya döküm olaylarından topladığı kümülatif kullanım (yalnız gider kaydı). */
-export type RealtimeUsageSnapshot = {
-  textIn: number;
-  textOut: number;
-  audioIn: number;
-  audioOut: number;
-  imageIn: number;
-  cachedText: number;
-  cachedAudio: number;
-  cachedImage: number;
-  /** Öğrencinin konuşmasının yazıya dökümü: ses jetonu (ya da saniye × 10). */
-  transcribeAudio: number;
-  responses: number;
-};
-
-export function emptyUsage(): RealtimeUsageSnapshot {
-  return {
-    textIn: 0,
-    textOut: 0,
-    audioIn: 0,
-    audioOut: 0,
-    imageIn: 0,
-    cachedText: 0,
-    cachedAudio: 0,
-    cachedImage: 0,
-    transcribeAudio: 0,
-    responses: 0,
-  };
-}
 
 export type RealtimeTranscriptTurn = { role: "user" | "assistant"; text: string };
 
@@ -407,12 +310,11 @@ export type BoardCard = { id: string; kind: BoardCardKind; title: string; body: 
 export type RealtimeEndBody = {
   sessionId: string;
   reason: RealtimeEndReason;
-  /** İstemcide bağlantı (veri kanalı ya da öğretmen sesi) hiç kurulmadıysa false. */
+  /** Oturum hazır olmadıysa (ilk dakika bildirilmediyse) false. */
   connected: boolean;
   turns: RealtimeTranscriptTurn[];
   /** Tahta kartları; `afterTurn` kartın hangi konuşma sırasından sonra geldiği (turns dizini; yoksa sona). */
   cards?: (Omit<BoardCard, "id"> & { afterTurn?: number })[];
-  usage?: RealtimeUsageSnapshot;
 };
 
 export type RealtimeEndResponse =

@@ -6,7 +6,6 @@ import {
   REALTIME_MAX_SESSION_SECONDS,
   type RealtimeAccess,
   type RealtimeEndReason,
-  type RealtimeUsageSnapshot,
   type RealtimeVoiceId,
 } from "@/lib/tutor/realtime/config";
 
@@ -14,7 +13,7 @@ import {
   Oturum durumu (21 Kasım 2026). Süre ve kredi sunucuda tutulur: oturum açılışı, /tick, /end ve bekçi farklı sunucu
   örneklerine düşebildiği için durum Redis'te (Upstash), oturum başına tek anahtar. Redis yapılandırılmamışsa (yerel
   geliştirme) süreç belleğinde. Redis yapılandırılmış ama ulaşılamıyorsa okuma/yazma "unavailable" döner: yeni oturum
-  açılmaz (dakika sayılamaz), bekçi elindeki çağrı kimliğiyle çağrıyı kapatır (bedava konuşma kalmasın).
+  açılmaz (dakika sayılamaz) ve tur ucu söz işlemez (bedava konuşma kalmasın).
 
   Anahtarlar: rt:s:<oturum> (durum), rt:u:<öğrenci> (öğrencinin açık oturumu), rt:l:<oturum> (kısa kilit),
   rt:nc:<öğrenci>:<gün> (bağlantısız iade sayacı). Süreleri oturum tavanının bir saat fazlası.
@@ -28,14 +27,10 @@ export type RealtimeSessionState = {
    * eski oturumda yok: uçlar onu yeni kuralla işlemez, yalnız kapatır (eski ayırmayı takılı ayırma temizliği iade eder).
    */
   billing?: 2;
-  /** OpenAI çağrı kimliği (Location başlığının son parçası); yeniden bağlanınca yenisi yazılır. */
-  callId: string | null;
-  /** Öğretmenin sesi (yeniden bağlanmada aynı ses; 4 Aralık 2026). Eski oturumda yok: varsayılan ses. */
+  /** Öğretmenin sesi (görüşme boyunca aynı; her cümlenin seslendirmesine gider). Eski oturumda yok: varsayılan ses. */
   voice?: RealtimeVoiceId;
-  /** Bu oturumdaki yeniden bağlanma sayısı (sınır `REALTIME_RESUME_MAX`). */
-  reconnects?: number;
   access: RealtimeAccess;
-  /** Sunucu saatiyle oturumun açıldığı an (OpenAI çağrısı kurulunca). */
+  /** Sunucu saatiyle oturumun açıldığı an. */
   startedAt: number;
   /** Sunucu saatiyle bağlantının bildirildiği an (ilk dakika burada düşer); bağlanmadıysa null. */
   connectedAt: number | null;
@@ -49,9 +44,7 @@ export type RealtimeSessionState = {
   endReason: RealtimeEndReason | null;
   conversationId: string | null;
   prepId: string | null;
-  usage: RealtimeUsageSnapshot | null;
-  usageRecorded: boolean;
-  /** Yazı tabanlı ses motoru (4 Aralık 2026): "text". Yoksa eski (Realtime) oturum: tur ucu onu işlemez. */
+  /** Yazı tabanlı ses motoru (4 Aralık 2026): "text". Yoksa yayın anında açık kalan eski oturum: tur ucu onu işlemez. */
   engine?: "text";
   /** Sistem yönergesi (oturum açılırken bir kez kurulur; turda yeniden okunmaz). */
   instructions?: string;

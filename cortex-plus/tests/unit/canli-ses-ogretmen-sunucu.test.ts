@@ -9,7 +9,7 @@ vi.mock("next/server", async (importOriginal) => ({
 
 import {
   connectRealtimeSession,
-  createRealtimeSession,
+  createVoiceSession,
   endRealtimeSession,
   runRealtimeWatchdog,
   tickRealtimeSession,
@@ -32,7 +32,8 @@ import type { DeductResult } from "@/lib/credits/service";
 /*
   Canlı sesli öğretmenin sunucu akışı (21 Kasım 2026; Merkezi Kredi 3 Aralık 2026): kapı (paket kilidi yok, bakiye),
   bağlantıya bağlı ilk dakika, dakika başı 15 Kredi, ilk 5 sn teknik kopmada iade, bakiye bitince temiz kapanış, bekçi,
-  bitiş ve kayıt. Bütün dış bağımlılıklar sahte (`RealtimeDeps`): OpenAI çağrısı, kredi RPC'leri, veritabanı ve saat.
+  bitiş ve kayıt (4 Aralık 2026'dan beri yazı tabanlı ses motoru: açılışta OpenAI çağrısı yok, sözler /turn ucunda).
+  Bütün dış bağımlılıklar sahte (`RealtimeDeps`): kredi RPC'leri, veritabanı ve saat.
   Sahte cüzdan `deduct_user_credits` gibi davranır: aynı anahtar ikinci kez kesmez, bakiye yetmezse kesmez (eksiye
   düşmez), iade aynı anahtarı bir kez geri verir.
 */
@@ -40,7 +41,6 @@ import type { DeductResult } from "@/lib/credits/service";
 const service = {} as SupabaseClient;
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
-const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n";
 
 type Wallet = { balance: number; exempt: boolean; charged: Map<string, number>; refunded: Set<string> };
 
@@ -111,21 +111,20 @@ function harness(overrides: Partial<RealtimeDeps> = {}, start: { balance?: numbe
       return { ok: true, refunded: amount };
     }),
     loadContext: vi.fn(async (_s, _u, input) => ({
-      instructions: `talimat${input.trial ? " (deneme)" : ""}`,
+      instructions: "yönerge",
       conversationId: input.conversationId,
       prepId: input.prepId,
+      seedHistory: [{ role: "user" as const, text: "Önceki soru" }],
+      greeting: "Merhaba! Seni dinliyorum, ne sormak istersin?",
     })),
-    createCall: vi.fn(async () => ({ ok: true as const, answer: "v=0\r\nanswer", callId: "rtc_abc123" })),
-    hangup: vi.fn(async () => true),
     saveConversation: vi.fn(async () => "conv-1"),
-    recordUsage: vi.fn(async () => undefined),
     ...overrides,
   };
   return { deps, clock, scheduled, store, wallet };
 }
 
 async function open(h: Harness, body: Record<string, unknown> = {}) {
-  return createRealtimeSession(service, h.deps, { userId: USER, body: { sdp: SDP, ...body } as never });
+  return createVoiceSession(service, h.deps, { userId: USER, body: body as never });
 }
 
 const sessionIdOf = (outcome: Awaited<ReturnType<typeof open>>) => (outcome.body.ok ? outcome.body.sessionId : "");
@@ -192,35 +191,44 @@ describe("ücret kuralı (saf)", () => {
 });
 
 describe("oturum açılışı: paket kilidi yok, kredi açılışta düşmez", () => {
-  it("anahtar yoksa kullanılamıyor (OpenAI çağrısı yok)", async () => {
+  it("anahtar yoksa kullanılamıyor (sözler işlenemez)", async () => {
     const h = harness({ apiKey: undefined });
     expect((await open(h)).status).toBe(503);
-    expect(h.deps.createCall).not.toHaveBeenCalled();
+    expect(h.deps.loadContext).not.toHaveBeenCalled();
   });
 
-  it("kredisi yeten herkes (25 Kredi Hediye ile gelen dahil): çağrı açılır, KREDİ DÜŞMEZ, bağlantı bekçisi kurulur", async () => {
+  it("kredisi yeten herkes (25 Kredi Hediye ile gelen dahil): oturum açılır, KREDİ DÜŞMEZ, bağlantı bekçisi kurulur", async () => {
     const h = harness({}, { balance: 25 });
     const outcome = await open(h, { conversationId: null, prepId: null });
     expect(outcome.status).toBe(200);
-    expect(outcome.body).toMatchObject({ ok: true, sdp: "v=0\r\nanswer", access: "paid", minuteSeconds: 60, minuteCredits: 15, warnSeconds: 15 });
+    expect(outcome.body).toMatchObject({ ok: true, access: "paid", minuteSeconds: 60, minuteCredits: 15, warnSeconds: 15 });
+    expect(outcome.body).not.toHaveProperty("sdp");
     expect(h.deps.charge).not.toHaveBeenCalled();
     expect(h.wallet.balance).toBe(25);
     expect(h.scheduled).toHaveLength(1);
     const state = await h.store.get(sessionIdOf(outcome));
-    expect(state.ok && state.value).toMatchObject({ billing: 2, connectedAt: null, minutes: [] });
+    expect(state.ok && state.value).toMatchObject({
+      billing: 2,
+      engine: "text",
+      connectedAt: null,
+      minutes: [],
+      // Yönerge, kayıtlı son mesajlar ve selam oturuma bir kez yazılır (turda yeniden okunmaz).
+      instructions: "yönerge",
+      seedHistory: [{ role: "user", text: "Önceki soru" }],
+      greeting: "Merhaba! Seni dinliyorum, ne sormak istersin?",
+    });
     // İstemciye anahtar gitmez.
     expect(JSON.stringify(outcome.body)).not.toContain("sk-test");
-    // Deneme talimatı yok.
-    expect(h.deps.loadContext).toHaveBeenCalledWith(service, USER, expect.objectContaining({ trial: false }));
+    expect(h.deps.loadContext).toHaveBeenCalledWith(service, USER, { conversationId: null, prepId: null });
   });
 
-  it("bakiye < 15: 402 INSUFFICIENT_CREDITS (gereken, mevcut, eksik), kesinti yok, çağrı açılmaz", async () => {
+  it("bakiye < 15: 402 INSUFFICIENT_CREDITS (gereken, mevcut, eksik), kesinti yok, oturum açılmaz", async () => {
     const h = harness({}, { balance: 9 });
     const outcome = await open(h);
     expect(outcome.status).toBe(402);
     expect(outcome.body).toMatchObject({ ok: false, code: "INSUFFICIENT_CREDITS", required: 15, available: 9, deficit: 6 });
     expect(h.deps.charge).not.toHaveBeenCalled();
-    expect(h.deps.createCall).not.toHaveBeenCalled();
+    expect(h.deps.loadContext).not.toHaveBeenCalled();
   });
 
   it("kurucu muaf: bakiye okunmaz, 0 Krediyle açılır", async () => {
@@ -231,40 +239,10 @@ describe("oturum açılışı: paket kilidi yok, kredi açılışta düşmez", (
     expect(h.deps.balance).not.toHaveBeenCalled();
   });
 
-  it("öğrencinin konuları OpenAI çağrısına gider: dil tr, terim ipucu, yakın alan, 1100 ms sessizlik", async () => {
-    const h = harness({
-      loadContext: vi.fn(async (_s, _u, input) => ({
-        instructions: "talimat",
-        conversationId: input.conversationId,
-        prepId: input.prepId,
-        sttTerms: ["Trafo Bağlantı Grupları", "Asenkron Motorlar"],
-      })),
-    });
-    expect((await open(h)).status).toBe(200);
-    const sent = (h.deps.createCall as ReturnType<typeof vi.fn>).mock.calls[0]![0] as {
-      session: { audio: { input: { transcription: { model: string; language: string; prompt: string }; noise_reduction: unknown; turn_detection: Record<string, unknown> } } };
-    };
-    const { transcription, noise_reduction, turn_detection } = sent.session.audio.input;
-    expect(transcription.model).toBe("gpt-4o-transcribe");
-    expect(transcription.language).toBe("tr");
-    expect(transcription.prompt).toContain("Trafo Bağlantı Grupları");
-    expect(transcription.prompt).toContain("KOAH");
-    expect(noise_reduction).toEqual({ type: "near_field" });
-    expect(turn_detection).toMatchObject({ type: "server_vad", silence_duration_ms: 1100, prefix_padding_ms: 450 });
-  });
-
-  it("OpenAI çağrısı kurulamazsa: 0 Kredi (zaten düşmemişti)", async () => {
-    const h = harness({ createCall: vi.fn(async () => ({ ok: false as const, status: 500, quotaExhausted: false, message: "x" })) });
-    expect((await open(h)).status).toBe(502);
-    expect(h.deps.charge).not.toHaveBeenCalled();
-    expect(spent(h.wallet)).toBe(0);
-  });
-
-  it("durum yazılamazsa çağrı kapatılır (kredi düşmedi)", async () => {
+  it("durum yazılamazsa oturum açılmaz (kredi düşmedi)", async () => {
     const store = memoryStore();
     const h = harness({ store: { ...store, put: async () => false } });
     expect((await open(h)).status).toBe(503);
-    expect(h.deps.hangup).toHaveBeenCalledWith("sk-test", "rtc_abc123");
     expect(h.deps.charge).not.toHaveBeenCalled();
   });
 
@@ -282,8 +260,8 @@ describe("oturum açılışı: paket kilidi yok, kredi açılışta düşmez", (
   });
 });
 
-describe("bağlantı koruması: ilk 15 Kredi bağlantı kurulunca", () => {
-  it("bağlantı bildirilmeden biten oturum (mikrofon/bağlantı kurulamadı): 0 Kredi", async () => {
+describe("bağlantı koruması: ilk 15 Kredi oturum hazır olunca", () => {
+  it("bağlantı bildirilmeden biten oturum (mikrofon / oturum hazır olmadı): 0 Kredi", async () => {
     const h = harness({}, { balance: 40 });
     const id = sessionIdOf(await open(h));
     h.clock.now += 8_000;
@@ -340,13 +318,12 @@ describe("bağlantı koruması: ilk 15 Kredi bağlantı kurulunca", () => {
     }
   });
 
-  it("bekçi: bağlantı 15 sn içinde bildirilmezse çağrıyı kapatır, 0 Kredi", async () => {
+  it("bekçi: bağlantı 15 sn içinde bildirilmezse oturumu kapatır, 0 Kredi", async () => {
     const h = harness({}, { balance: 40 });
     const id = sessionIdOf(await open(h));
     const startedAt = h.clock.now;
     await h.scheduled[0]!();
     expect(h.clock.now - startedAt).toBe(15_000);
-    expect(h.deps.hangup).toHaveBeenCalledWith("sk-test", "rtc_abc123");
     const state = await h.store.get(id);
     expect(state.ok && state.value).toMatchObject({ status: "ended", endReason: "disconnected" });
     expect(h.deps.charge).not.toHaveBeenCalled();
@@ -363,7 +340,8 @@ describe("bağlantı koruması: ilk 15 Kredi bağlantı kurulunca", () => {
     expect(outcome.status).toBe(402);
     expect(outcome.body).toMatchObject({ ok: false, code: "INSUFFICIENT_CREDITS", required: 15, available: 10 });
     expect(h.wallet.balance).toBe(10);
-    expect(h.deps.hangup).toHaveBeenCalled();
+    const state = await h.store.get(id);
+    expect(state.ok && state.value).toMatchObject({ status: "ended", endReason: "quota" });
   });
 });
 
@@ -414,7 +392,6 @@ describe("bakiye bitince temiz kapanış (eksiye düşmez)", () => {
     expect(outcome.status).toBe(402);
     expect(outcome.body).toMatchObject({ ok: false, code: "INSUFFICIENT_CREDITS", required: 15, available: 10, deficit: 5 });
     expect(h.wallet.balance).toBe(10);
-    expect(h.deps.hangup).toHaveBeenCalledWith("sk-test", "rtc_abc123");
     const state = await h.store.get(id);
     expect(state.ok && state.value).toMatchObject({ status: "ended", endReason: "quota" });
     // İstemci kapanışta konuşmayı gönderir: kaydedilir, ödenen 1 dakika.
@@ -437,7 +414,7 @@ describe("bakiye bitince temiz kapanış (eksiye düşmez)", () => {
 });
 
 describe("bekçi (bağlandıktan sonra)", () => {
-  it("süre uzamadıysa ödenen sürenin bitiminden 15 sn sonra çağrıyı kapatır", async () => {
+  it("süre uzamadıysa ödenen sürenin bitiminden 15 sn sonra oturumu kapatır", async () => {
     const h = harness();
     const id = sessionIdOf(await open(h));
     await connect(h, id);
@@ -457,21 +434,18 @@ describe("bekçi (bağlandıktan sonra)", () => {
     await tick(h, id, 2);
     const result = await runRealtimeWatchdog(service, h.deps, {
       sessionId: id,
-      callId: "rtc_abc123",
       minutesAtSchedule: 1,
       connectedAtSchedule: true,
       dueAt: 0,
     });
     expect(result).toBe("extended");
-    expect(h.deps.hangup).not.toHaveBeenCalled();
   });
 
-  it("durum okunamazsa elindeki çağrı kimliğiyle kapatır (bedava konuşma yok)", async () => {
+  it("durum okunamazsa dokunmaz; tur ucu da durumu okuyamadığı için söz işlemez (bedava konuşma yok)", async () => {
     const h = harness();
     const store: RealtimeStore = { ...memoryStore(), get: async () => ({ ok: false, reason: "unavailable" }) };
-    const result = await runRealtimeWatchdog(service, { ...h.deps, store }, { sessionId: "x", callId: "rtc_zz", minutesAtSchedule: 1, dueAt: 0 });
-    expect(result).toBe("hung_up_blind");
-    expect(h.deps.hangup).toHaveBeenCalledWith("sk-test", "rtc_zz");
+    const result = await runRealtimeWatchdog(service, { ...h.deps, store }, { sessionId: "x", minutesAtSchedule: 1, dueAt: 0 });
+    expect(result).toBe("unreadable");
   });
 });
 
@@ -482,7 +456,7 @@ describe("bitiş", () => {
     { role: "assistant", text: "Tabii. Pay ve paydayla başlayalım." },
   ];
 
-  it("konuşma sohbete bir kez yazılır; kullanım bir kez kaydedilir; çağrı yanıttan sonra kapanır", async () => {
+  it("konuşma sohbete bir kez yazılır; eski sekmenin kullanım alanı yok sayılır", async () => {
     const h = harness();
     const id = sessionIdOf(await open(h, { conversationId: "33333333-3333-4333-8333-333333333333" }));
     await connect(h, id);
@@ -503,17 +477,9 @@ describe("bitiş", () => {
         ],
       }),
     );
-    expect(h.deps.recordUsage).toHaveBeenCalledWith(service, {
-      userId: USER,
-      usage: expect.objectContaining({ textIn: 100, audioOut: 300, responses: 2 }),
-    });
-    expect(h.deps.hangup).not.toHaveBeenCalled();
-    await Promise.all(h.scheduled.slice(2).map((task) => task()));
-    expect(h.deps.hangup).toHaveBeenCalledWith("sk-test", "rtc_abc123");
     const second = await endRealtimeSession(service, h.deps, { userId: USER, body });
     expect(second.body).toMatchObject({ ok: true, saved: true });
     expect(h.deps.saveConversation).toHaveBeenCalledTimes(1);
-    expect(h.deps.recordUsage).toHaveBeenCalledTimes(1);
     expect(spent(h.wallet)).toBe(15);
   });
 
@@ -549,7 +515,6 @@ describe("bitiş", () => {
     await h.store.put({
       id: "00000000-0000-4000-8000-00000000abcd",
       userId: USER,
-      callId: "rtc_old",
       access: "paid",
       startedAt: h.clock.now,
       connectedAt: null,
@@ -561,8 +526,6 @@ describe("bitiş", () => {
       endReason: null,
       conversationId: null,
       prepId: null,
-      usage: null,
-      usageRecorded: false,
       saved: false,
       savedConversationId: null,
     });

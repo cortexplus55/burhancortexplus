@@ -7,7 +7,7 @@
  *       hiç duyulmamış cevap konuşmadan silinir;
  *   2.  ritim, karma öğretim, robotik açılış yasağı; ses algılama 1100 ms, "tr", mikrofon bayrakları;
  *   3.  görüşmede fotoğraf (dakikaya dahil, en çok 10), Formül / Özet kartı ortak bileşenle;
- *   4.  ses (sonraki görüşmede) ve hız (hemen) ayarı, Bas-Konuş, yeniden bağlanma (ek kredi yok);
+ *   4.  ses (sonraki görüşmede) ve hız (sonraki sözde) ayarı, Bas-Konuş, söz yalnız ödenen sürede (ek kredi yok);
  *   5.  45 sn uyarı / 60 sn kapanış; görüşme sonu Kartlar (3 Kredi) ve Konu Testi (4 Kredi) kısayolları.
  * Bütün dış bağımlılıklar sahte; canlı model çağrısı yok.
  */
@@ -40,36 +40,29 @@ import {
   REALTIME_IMAGE_MAX,
   REALTIME_MINUTE_CREDITS,
   REALTIME_RECONNECTING_TEXT,
-  REALTIME_TRANSCRIBE_LANGUAGE,
   REALTIME_VAD_PREFIX_MS,
   REALTIME_VAD_SILENCE_MS,
+  VOICE_MERGE_GAP_MS,
+  VOICE_STT_LANGUAGE,
+  realtimeVoice,
 } from "@/lib/tutor/realtime/config";
-import { RealtimeEngine } from "@/lib/tutor/realtime/engine";
-import { realtimeSessionConfig, realtimeSpeed, realtimeVoice } from "@/lib/tutor/realtime/openai-call";
 import { buildTranscriptionPrompt } from "@/lib/tutor/realtime/stt-prompt";
-import { parseVoicePrefs, VOICE_PREFS_KEY } from "@/lib/tutor/realtime/voice-prefs";
+import { normalizeTurnSpeed, parseVoicePrefs, VOICE_PREFS_KEY } from "@/lib/tutor/realtime/voice-prefs";
 import {
   idleDecision,
   MIC_CONSTRAINTS,
   normalizeSpeed,
-  resumeHistory,
 } from "@/lib/tutor/realtime/use-realtime-tutor";
 import { makeVoiceClient } from "./helpers/voice-client";
-import {
-  buildRealtimeInstructions,
-  VOICE_MIXED_TEACHING_RULE,
-  VOICE_OPENER_BAN,
-  VOICE_RESUME_RULE,
-  VOICE_RHYTHM_RULE,
-  VOICE_SUCCESSIVE_TURNS_RULE,
-} from "@/lib/tutor/realtime-instructions";
+import { buildVoiceInstructions, VOICE_MAIN_INSTRUCTION_LINES } from "@/lib/tutor/realtime-instructions";
 import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 import {
   connectRealtimeSession,
-  createBodySchema,
-  createRealtimeSession,
+  createVoiceSession,
   endRealtimeSession,
-  REALTIME_RESUME_MAX,
+  loadVoiceTurnState,
+  voiceCreateBodySchema,
   type MinuteChargeInput,
   type RealtimeDeps,
 } from "@/lib/tutor/realtime/session";
@@ -89,119 +82,68 @@ import { conversationTeacherSource } from "@/lib/learning/studio-teacher-source"
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-const baseInput = {
-  name: "Elif",
-  calibration: "",
-  context: "",
-  prep: { title: "TYT Matematik", daysLeft: 12 },
-  history: [],
-  trial: false,
-  terms: ["Türev", "Limit"],
-};
-
 /* ---------------------------------------------------------------- 1A. konu kilidi */
 
 describe("1A. konu kilidi yok", () => {
-  it("kural sesli öğretmenin talimatının EN BAŞINDA; aktif hazırlık yalnız arka plan; açılış hazırlıktan konu önermez", () => {
-    const text = buildRealtimeInstructions(baseInput);
+  it("kural sesli öğretmenin yönergesinin EN BAŞINDA; seçili hazırlık yalnız son satırda pasif bilgi; konu önerisi yok", () => {
+    const text = buildVoiceInstructions({ prep: { title: "Seçili hazırlık", daysLeft: 12 }, mood: null });
     expect(text.startsWith(TOPIC_FREEDOM_RULE)).toBe(true);
     expect(TOPIC_FREEDOM_RULE).toContain("DERHAL bırak");
     expect(TOPIC_FREEDOM_RULE).toContain("kullanıcı tekrar istemedikçe eski konuya geri dönme");
-    expect(text).toContain("AKTİF HAZIRLIK (yalnız arka plan bilgisi): TYT Matematik (sınava 12 gün var)");
-    expect(text).toContain("değilse bu satırı yok say");
+    expect(text.split("\n\n").at(-1)).toBe(
+      "PASİF BİLGİ (yalnız öğrenci bu bağlamdan söz ederse kullan): seçili sınav hazırlığı «Seçili hazırlık», sınava 12 gün.",
+    );
     expect(text).not.toContain("kendi sınav konularına dönmeyi");
-    expect(text).not.toContain("bu hazırlığın bağlamında konuşuyor");
-    expect(text).not.toContain('"TYT Matematik" hazırlığından bir başlangıç öner');
-    expect(text).toContain("ÖĞRENCİNİN KAYITLI KONULARI (yalnız belirsiz duyduğun bir terimi çözmek için");
+    expect(text).not.toContain("AKTİF HAZIRLIK");
+    expect(text).not.toContain("KAYITLI KONULARI");
+    expect(text).not.toContain("başlangıç öner");
   });
 
   it("yazıya döküm ipucu aktif dersi dayatmaz; her dersten soru gelebileceğini söyler", () => {
-    const prompt = buildTranscriptionPrompt(["Türev", "Limit"]);
+    const prompt = buildTranscriptionPrompt();
     expect(prompt).not.toContain("Aktif ders");
     expect(prompt).not.toContain("sınav konularını soruyor");
     expect(prompt).toContain("her dersten ve gündelik konulardan");
     expect(prompt).toContain("başka bir konuya benzetme");
-    expect(prompt).toContain("Türev");
   });
 
-  it("ana öğretmen sohbeti: kural sistem isteminin başında (hazırlık sohbetinde değil)", () => {
+  it("ana öğretmen sohbeti: kural sistem isteminin başında (hazırlık sohbetinde değil); dinleme ve onarım kuralı da istemde", () => {
     const route = read("src/app/api/ai/chat/route.ts");
     expect(route).toContain("${rest.prepId ? \"\" : `${TOPIC_FREEDOM_RULE}\\n\\n`}${SYSTEM_GUARDRAIL}");
+    expect(route).toContain("DİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}");
     expect(read("src/lib/teacher/active-prep.ts")).not.toContain("AKTİF HAZIRLIK DAVETİ");
+    expect(buildVoiceInstructions({ prep: null, mood: null })).toContain(`DİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}`);
   });
 });
 
 /* ---------------------------------------------------------------- 1B. ardışık sözler */
 
 describe("1B. ardışık sözler", () => {
-  it("öğretmen konuşmaya başlamadan öğrenci yeniden konuşursa: cevap iptal, duyulmamış cevap silinir, iki cümle de kalır", () => {
-    const engine = new RealtimeEngine();
-    engine.handle({ type: "conversation.item.added", item: { id: "u1", type: "message", role: "user" } });
-    engine.handle({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "Bir sorum var." });
-    engine.handle({ type: "response.created", response: { id: "r1" } });
-    engine.handle({ type: "conversation.item.added", item: { id: "a1", type: "message", role: "assistant" } });
-    engine.handle({ type: "response.output_audio_transcript.delta", item_id: "a1", delta: "Tabii, sor" });
-    const interrupt = engine.handle({ type: "input_audio_buffer.speech_started" });
-    expect(interrupt).toContainEqual({ type: "send", event: { type: "response.cancel" } });
-    // Ses henüz çalmıyordu: tampon temizliği gerekmez.
-    expect(interrupt).not.toContainEqual({ type: "send", event: { type: "output_audio_buffer.clear" } });
-    const done = engine.handle({
-      type: "response.done",
-      response: { id: "r1", status: "cancelled", output: [{ id: "a1", type: "message" }] },
-    });
-    expect(done).toContainEqual({ type: "send", event: { type: "conversation.item.delete", item_id: "a1" } });
-    engine.handle({ type: "conversation.item.added", item: { id: "u2", type: "message", role: "user" } });
-    engine.handle({ type: "conversation.item.input_audio_transcription.completed", item_id: "u2", transcript: "Türev nedir?" });
-    expect(engine.transcriptForEnd().turns).toEqual([
-      { role: "user", text: "Bir sorum var." },
-      { role: "user", text: "Türev nedir?" },
-    ]);
-  });
-
-  it("öğretmen konuşurken araya girilirse: iptal + ses kuyruğu temizlenir; duyulan söz silinmez", () => {
-    const engine = new RealtimeEngine();
-    engine.handle({ type: "response.created", response: { id: "r2" } });
-    engine.handle({ type: "output_audio_buffer.started" });
-    const effects = engine.handle({ type: "input_audio_buffer.speech_started" });
-    expect(effects).toContainEqual({ type: "send", event: { type: "response.cancel" } });
-    expect(effects).toContainEqual({ type: "send", event: { type: "output_audio_buffer.clear" } });
-    expect(effects).toContainEqual({ type: "audio", state: "interrupted" });
-    const done = engine.handle({ type: "response.done", response: { id: "r2", output: [{ id: "a2", type: "message" }] } });
-    expect(JSON.stringify(done)).not.toContain("conversation.item.delete");
-  });
-
-  it("talimat: öğrencinin son sözden bu yana söylediği BÜTÜN cümlelere tek cevap", () => {
-    const text = buildRealtimeInstructions(baseInput);
-    expect(text).toContain(VOICE_SUCCESSIVE_TURNS_RULE);
-    expect(VOICE_SUCCESSIVE_TURNS_RULE).toContain("BÜTÜN");
-    expect(VOICE_SUCCESSIVE_TURNS_RULE).toContain("ilk cümleyi unutma");
+  it("öğretmen konuşmadan 1,5 sn içinde gelen sözler tek mesajda birleşir; yönerge hepsine tek cevap ister", () => {
+    // Birleşme ve araya girme davranışı `sesli-ogretmen-yazi-motoru-istemci.test.ts`'te (konuşma yöneticisi).
+    expect(VOICE_MERGE_GAP_MS).toBe(1500);
+    const lines = VOICE_MAIN_INSTRUCTION_LINES.join("\n");
+    expect(lines).toContain("art arda söylediği cümleler tek mesajda gelir; hepsini birlikte oku ve tek, bütün bir cevap ver");
+    expect(lines).toContain("Sözün kesildiyse yarıda kalan cevabı baştan tekrar etme");
   });
 });
 
 /* ---------------------------------------------------------------- 2. ritim ve ses algılama */
 
 describe("2. hoca ritmi, ses algılama", () => {
-  it("2-4 kısa cümle + doğal pas, detay istenince derin; formül konuşur gibi; numaralandırma ve robotik açılış yok", () => {
-    const text = buildRealtimeInstructions(baseInput);
-    for (const rule of [VOICE_RHYTHM_RULE, VOICE_MIXED_TEACHING_RULE, VOICE_OPENER_BAN]) expect(text).toContain(rule);
-    expect(VOICE_RHYTHM_RULE).toContain("Buraya kadar oturdu mu, bir örnekle pekiştirelim mi?");
-    expect(VOICE_RHYTHM_RULE).toContain("detaylı anlat");
-    expect(text).toContain("\"x kare\"");
-    expect(text).toContain("'ikide bir'");
-    expect(text).toContain("'kök içinde a'");
-    expect(text).toContain("numaralandırma");
-    expect(VOICE_OPENER_BAN).toContain("Harika bir soru!");
-    expect(VOICE_OPENER_BAN).toContain("Tabii ki memnuniyetle!");
-    expect(VOICE_MIXED_TEACHING_RULE).toContain("önce TEK bir ipucu");
+  it("ana yönerge en çok 12 satır: 2-4 doğal cümle, sembol ve formül konuşma diliyle, robotik açılış yok", () => {
+    expect(VOICE_MAIN_INSTRUCTION_LINES.length).toBeLessThanOrEqual(12);
+    const lines = VOICE_MAIN_INSTRUCTION_LINES.join("\n");
+    expect(lines).toContain("Cevaplar 2-4 doğal konuşma cümlesi olsun (detay istenirse uzat)");
+    expect(lines).toContain("sembol ve formülleri konuşma diliyle doğal Türkçe oku");
+    expect(lines).toContain("robotik kalıp açılışlar kullanma");
+    expect(lines).toContain("İlk cümle kısa ve doğrudan olsun, hemen cevabı versin.");
   });
 
   it("ses algılama 1100 ms sessizlik, 450 ms baş payı, dil tr; mikrofon yankı giderme, gürültü bastırma, otomatik kazanç", () => {
     expect(REALTIME_VAD_SILENCE_MS).toBe(1100);
     expect(REALTIME_VAD_PREFIX_MS).toBe(450);
-    expect(REALTIME_TRANSCRIBE_LANGUAGE).toBe("tr");
-    const { input } = realtimeSessionConfig({ instructions: "x" }).audio;
-    expect(input.transcription.language).toBe("tr");
-    expect(input.turn_detection).toMatchObject({ type: "server_vad", silence_duration_ms: 1100, prefix_padding_ms: 450 });
+    expect(VOICE_STT_LANGUAGE).toBe("tr");
     expect(MIC_CONSTRAINTS.audio).toMatchObject({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
   });
 });
@@ -237,31 +179,29 @@ describe("4. ses ve hız ayarı, sunucu doğrulaması", () => {
     expect(normalizeSpeed(2)).toBe(1);
   });
 
-  it("oturum ayarı ses ve hızı listeden alır; sunucu yalnız Kadın Hoca / Erkek Hoca seslerini kabul eder", () => {
-    const output = realtimeSessionConfig({ instructions: "x", voice: "cedar", speed: 1.15 }).audio.output;
-    expect(output).toEqual({ voice: "cedar", speed: 1.15 });
+  it("sunucu yalnız Kadın Hoca / Erkek Hoca seslerini kabul eder; tur hızı listeden (0.9 / 1 / 1.15)", () => {
     expect(realtimeVoice("alloy")).toBe("marin");
-    expect(realtimeSpeed(1.4)).toBe(1);
-    expect(createBodySchema.safeParse({ sdp: "v=0\r\nx-teklif", voice: "alloy" }).success).toBe(false);
-    expect(createBodySchema.safeParse({ sdp: "v=0\r\nx-teklif", voice: "cedar", speed: 0.9 }).success).toBe(true);
+    expect(realtimeVoice("cedar")).toBe("cedar");
+    expect(normalizeTurnSpeed(1.15)).toBe(1.15);
+    expect(normalizeTurnSpeed("0.9")).toBe(0.9);
+    expect(normalizeTurnSpeed(1.4)).toBe(1);
+    expect(voiceCreateBodySchema.safeParse({ voice: "alloy" }).success).toBe(false);
+    expect(voiceCreateBodySchema.safeParse({ voice: "cedar", speed: 0.9 }).success).toBe(true);
   });
 });
 
-/* ---------------------------------------------------------------- 4. yeniden bağlanma: sunucu (ek kredi yok) */
+/* ---------------------------------------------------------------- 4. tur penceresi: sunucu (ek kredi yok) */
 
 const service = {} as SupabaseClient;
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
-const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n";
 
 function serverHarness() {
   const clock = { now: 1_000_000 };
   const store: RealtimeStore = memoryStore();
   const charged: string[] = [];
-  /** Yanıttan sonraki işler (bekçi, eski çağrının kapatılması) biriktirilir; test isterse çalıştırır. */
   const scheduled: (() => Promise<void>)[] = [];
   let seq = 0;
-  let calls = 0;
   const deps: RealtimeDeps = {
     store,
     apiKey: "sk-test",
@@ -281,80 +221,39 @@ function serverHarness() {
     }),
     refund: vi.fn(async () => ({ ok: true, refunded: 0 })),
     loadContext: vi.fn(async (_s, _u, input) => ({
-      instructions: input.resumed ? "talimat (devam)" : "talimat",
+      instructions: "yönerge",
       conversationId: input.conversationId,
       prepId: input.prepId,
+      seedHistory: [],
+      greeting: "Merhaba!",
     })),
-    createCall: vi.fn(async () => ({ ok: true as const, answer: "v=0\r\nanswer", callId: `rtc_call${++calls}` })),
-    hangup: vi.fn(async () => true),
     saveConversation: vi.fn(async () => "conv-1"),
-    recordUsage: vi.fn(async () => undefined),
   };
   return { deps, clock, store, charged, scheduled };
 }
 
-describe("4. yeniden bağlanma: aynı oturum, ek dakika ve kredi yok", () => {
-  it("bağlantı koptu → yeni çağrı aynı oturuma bağlanır; kredi yalnız ilk dakikada bir kez düşer, eski çağrı kapanır", async () => {
+describe("4. tur penceresi: sözler yalnız ödenen sürede, her söz ek kredisiz", () => {
+  it("oturumun sesi kayıtta; söz ancak ilk dakika ödendikten sonra ve ödenen sürede işlenir; başkasının oturumu reddedilir", async () => {
     const h = serverHarness();
-    const opened = await createRealtimeSession(service, h.deps, { userId: USER, body: { sdp: SDP, voice: "cedar" } });
+    const opened = await createVoiceSession(service, h.deps, { userId: USER, body: { voice: "cedar" } });
     expect(opened.body.ok).toBe(true);
     const sessionId = opened.body.ok ? opened.body.sessionId : "";
-    await connectRealtimeSession(service, h.deps, { userId: USER, body: { sessionId } });
-    expect(h.charged).toEqual([`live_voice:${sessionId}:min:1`]);
-    h.clock.now += 20_000;
-    const resumed = await createRealtimeSession(service, h.deps, {
-      userId: USER,
-      body: { sdp: SDP, resumeSessionId: sessionId, speed: 1.15 },
-    });
-    expect(resumed.status).toBe(200);
-    expect(resumed.body).toMatchObject({ ok: true, sessionId, resumed: true });
-    // Ek kredi yok; /connected yeniden çağrılsa da ilk dakika ikinci kez düşmez.
-    await connectRealtimeSession(service, h.deps, { userId: USER, body: { sessionId } });
-    expect(h.charged).toEqual([`live_voice:${sessionId}:min:1`]);
-    // Oturumun sesi korunur; talimat devam kuralıyla; eski çağrı kapanır, yenisi kaydedilir.
-    const second = (h.deps.createCall as ReturnType<typeof vi.fn>).mock.calls[1]![0] as {
-      session: { instructions: string; audio: { output: { voice: string; speed: number } } };
-    };
-    expect(second.session.audio.output).toEqual({ voice: "cedar", speed: 1.15 });
-    expect(second.session.instructions).toBe("talimat (devam)");
     const state = await h.store.get(sessionId);
-    expect(state.ok && state.value?.callId).toBe("rtc_call2");
-    expect(state.ok && state.value?.reconnects).toBe(1);
-    // Yanıttan sonraki işler: eski çağrı kapatılır.
-    for (const task of h.scheduled.splice(0)) await task();
-    expect(h.deps.hangup).toHaveBeenCalledWith("sk-test", "rtc_call1");
-  });
-
-  it("bağlanmamış, kapanmış, başkasının ya da sınırı aşmış oturum yeniden açılmaz", async () => {
-    const h = serverHarness();
-    const opened = await createRealtimeSession(service, h.deps, { userId: USER, body: { sdp: SDP } });
-    const sessionId = opened.body.ok ? opened.body.sessionId : "";
-    const resume = (userId = USER) =>
-      createRealtimeSession(service, h.deps, { userId, body: { sdp: SDP, resumeSessionId: sessionId } });
-    expect((await resume()).status).toBe(409);
+    expect(state.ok && state.value?.voice).toBe("cedar");
+    expect((await loadVoiceTurnState(h.deps, { userId: USER, sessionId })).ok).toBe(false);
     await connectRealtimeSession(service, h.deps, { userId: USER, body: { sessionId } });
-    expect((await resume(OTHER)).status).toBe(404);
-    const state = await h.store.get(sessionId);
-    if (state.ok && state.value) {
-      state.value.reconnects = REALTIME_RESUME_MAX;
-      await h.store.put(state.value);
-    }
-    expect((await resume()).status).toBe(409);
-    if (state.ok && state.value) {
-      state.value.reconnects = 0;
-      await h.store.put(state.value);
-    }
-    await endRealtimeSession(service, h.deps, {
-      userId: USER,
-      body: { sessionId, reason: "user", connected: true, turns: [] },
-    });
-    expect((await resume()).status).toBe(409);
-    expect(h.charged).toHaveLength(1);
+    expect((await loadVoiceTurnState(h.deps, { userId: USER, sessionId })).ok).toBe(true);
+    expect((await loadVoiceTurnState(h.deps, { userId: OTHER, sessionId })).ok).toBe(false);
+    // Söz başına kredi yok: yalnız ilk dakika düştü.
+    for (let index = 0; index < 5; index += 1) await loadVoiceTurnState(h.deps, { userId: USER, sessionId });
+    expect(h.charged).toEqual([`live_voice:${sessionId}:min:1`]);
+    await endRealtimeSession(service, h.deps, { userId: USER, body: { sessionId, reason: "user", connected: true, turns: [] } });
+    expect((await loadVoiceTurnState(h.deps, { userId: USER, sessionId })).ok).toBe(false);
   });
 
   it("sessizlikle kapanış (idle) teknik kopma sayılmaz: ilk dakika iade edilmez", async () => {
     const h = serverHarness();
-    const opened = await createRealtimeSession(service, h.deps, { userId: USER, body: { sdp: SDP } });
+    const opened = await createVoiceSession(service, h.deps, { userId: USER, body: {} });
     const sessionId = opened.body.ok ? opened.body.sessionId : "";
     await connectRealtimeSession(service, h.deps, { userId: USER, body: { sessionId } });
     h.clock.now += 2_000;
@@ -526,15 +425,6 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     // Görsel kredi ucu yok: yalnız oturum, bağlantı, dakika ve tur istekleri.
     expect(view.calls.every((call) => /realtime-session(\/connected|\/tick|\/end|\/turn)?$/.test(call.url))).toBe(true);
   });
-
-  it("konuşmanın satırları kısaltılarak aktarılır; görsel not olur", () => {
-    const history = resumeHistory([
-      { role: "user", text: "📷 Fotoğraf" },
-      { role: "assistant", text: "a".repeat(900) },
-    ]);
-    expect(history[0]).toEqual({ role: "user", text: "(Öğrenci bu noktada bir fotoğraf paylaştı.)" });
-    expect(history[1]!.text.length).toBeLessThanOrEqual(600);
-  });
 });
 
 /* ---------------------------------------------------------------- 5. görüşme sonu kısayolları */
@@ -618,11 +508,12 @@ describe("öğrenciye dönük yeni metinlerde 'yapay zeka' / 'AI' yok", () => {
       "src/components/chat/realtime/voice-recap-chips.tsx",
       "src/lib/tutor/realtime/voice-recap.ts",
       "src/lib/tutor/realtime/config.ts",
+      "src/lib/tutor/realtime-instructions.ts",
+      "src/components/chat/realtime/realtime-voice-bar.tsx",
     ]) {
       const text = read(path);
       expect(text, path).not.toMatch(/yapay zek[aâ]/i);
       expect(text, path).not.toMatch(/\bAI\b/);
     }
-    expect(VOICE_RESUME_RULE).toContain("Selam verme");
   });
 });

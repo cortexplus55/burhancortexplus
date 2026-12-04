@@ -4,15 +4,15 @@ import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
   Öğretmenin sözünü sesle eşzamanlı açan hız ayarlayıcı (3 Aralık 2026, Burhan: "konuşmanın hepsi bir anda ekrana
   basılıp sonra okunmaya başlıyor").
 
-  Kök neden: WebRTC'de öğretmenin yazıya dökümü (`response.output_audio_transcript.delta`) sesten çok önce gelir; model
-  metni sesten hızlı üretir. Eski kanca her parçayı geldiği an ekrana basıyordu: öğrenci cümlenin tamamını ses daha
-  ilk kelimedeyken görüyordu. Araya girince (ses kesilince) okunmamış kalan metin de ekranda kalıyordu.
+  Kök neden: öğretmenin metni sesten çok önce gelir (4 Aralık 2026'dan beri yazı tabanlı motorda cümle, sesi
+  üretilmeden önce akar). Metin geldiği an ekrana basılırsa öğrenci cümlenin tamamını ses daha ilk kelimedeyken görür;
+  araya girince (ses kesilince) okunmamış kalan metin de ekranda kalır.
 
   Burada metin yalnız biriktirilir; ekrana çıkan kısım sesin gerçekten çaldığı süreden hesaplanır:
-    - Ses başlayınca (`output_audio_buffer.started`) saat başlar; başlangıç noktası sözün ilk kelimesidir.
+    - Cümlenin sesi çalmaya başlayınca (`audioStarted`, sesin süresiyle) saat başlar; başlangıç noktası ilk kelimedir.
     - Bir kelime, sesin o kelimenin başına geldiği an görünür (konuşma hızı × geçen süre ≥ kelimenin başlangıcı).
-    - Ses kendiliğinden bitince (`output_audio_buffer.stopped`) söz tamamlanmıştır: kalan kelimeler görünür ve ölçülen
-      süreyle konuşma hızı bir sonraki söz için ayarlanır.
+    - Ses kendiliğinden bitince (`audioStopped`) söz tamamlanmıştır: kalan kelimeler görünür ve ölçülen süreyle konuşma
+      hızı bir sonraki söz için ayarlanır.
     - Ses kesilince (öğrenci araya girdi, Durdur) söz o an görünen kelimede donar; sonradan gelen metin görünmez ve
       sohbete de yalnız duyulan kısım kaydedilir (`frozenText`).
   Saf: saat dışarıdan verilir, ağ ve React yok.

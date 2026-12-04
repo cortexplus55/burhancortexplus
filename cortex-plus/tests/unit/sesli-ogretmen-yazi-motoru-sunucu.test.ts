@@ -441,14 +441,12 @@ function sessionHarness(start: { balance?: number; exempt?: boolean } = {}) {
   const clock = { now: 1_000_000 };
   const wallet = { balance: start.balance ?? 100, charged: new Map<string, number>() };
   const loadContext = vi.fn(async () => ({
-    instructions: "eski",
-    voiceInstructions: "YENİ YÖNERGE",
+    instructions: "YENİ YÖNERGE",
     seedHistory: [{ role: "user" as const, text: "önceki" }],
     greeting: "Merhaba Deniz! Seni dinliyorum, ne sormak istersin?",
     conversationId: null,
     prepId: null,
   }));
-  const createCall = vi.fn();
   const deps: RealtimeDeps = {
     store: memoryStore(),
     apiKey: "sk-test",
@@ -465,12 +463,9 @@ function sessionHarness(start: { balance?: number; exempt?: boolean } = {}) {
     }),
     refund: vi.fn(async () => ({ ok: true, refunded: 0 })),
     loadContext,
-    createCall,
-    hangup: vi.fn(async () => true),
     saveConversation: vi.fn(async () => null),
-    recordUsage: vi.fn(async () => undefined),
   };
-  return { deps, clock, wallet, loadContext, createCall };
+  return { deps, clock, wallet, loadContext };
 }
 
 describe("oturum: SDP'siz açılış, tur kapısı", () => {
@@ -478,12 +473,12 @@ describe("oturum: SDP'siz açılış, tur kapısı", () => {
     const h = sessionHarness();
     const outcome = await createVoiceSession(service, h.deps, { userId: USER, body: { voice: "cedar" } });
     expect(outcome.status).toBe(200);
-    expect(h.createCall).not.toHaveBeenCalled();
+    expect(outcome.body).not.toHaveProperty("sdp");
     expect(h.wallet.charged.size).toBe(0);
     const id = outcome.body.ok ? outcome.body.sessionId : "";
     const read = await h.deps.store.get(id);
     const state = read.ok ? read.value : null;
-    expect(state).toMatchObject({ engine: "text", instructions: "YENİ YÖNERGE", voice: "cedar", callId: null, greeting: expect.stringContaining("Deniz") });
+    expect(state).toMatchObject({ engine: "text", instructions: "YENİ YÖNERGE", voice: "cedar", greeting: expect.stringContaining("Deniz") });
   });
 
   it("bakiye bir dakikaya yetmiyorsa 402; kurucu bakiyeye bakılmadan açılır", async () => {

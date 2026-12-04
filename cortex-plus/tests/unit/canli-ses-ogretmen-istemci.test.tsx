@@ -2,7 +2,6 @@
 import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RealtimeEngine, IMAGE_TURN_TEXT } from "@/lib/tutor/realtime/engine";
 import { RealtimeVoiceBar, STATUS_TEXT, CREDIT_INVITE_TITLE } from "@/components/chat/realtime/realtime-voice-bar";
 import { LOW_CREDIT_WARNING, REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
 import { MIC_DENIED_MESSAGE } from "@/lib/tutor/realtime/use-realtime-tutor";
@@ -17,98 +16,10 @@ vi.mock("next/link", () => ({
 }));
 
 /*
-  İstemci tarafı (21 Kasım 2026): olay makinesi (durumlar, döküm, tahta aracı, kullanım), kanca ve ses çubuğu. WebRTC
-  sahte: veri kanalına elle olay verilir. Gerçek bağlantı yerel canlı denemede (rapor).
+  İstemci tarafı: kanca ve ses çubuğu (4 Aralık 2026'dan beri yazı tabanlı ses motoru). Uçlar ve çalıcı sahte
+  (`helpers/voice-client.ts`); söz yakalayıcıya söz elle bildirilir. Motorun parça testleri
+  `sesli-ogretmen-yazi-motoru-istemci.test.ts`'te; gerçek tarayıcıda e2e `canli-ses.spec.ts`.
 */
-
-describe("olay makinesi", () => {
-  it("bağlanıyor → düşünüyor → konuşuyor → dinliyor; dökümler sıralı ve kelime kelime", () => {
-    const engine = new RealtimeEngine();
-    expect(engine.status).toBe("connecting");
-    const opened = engine.opened();
-    expect(opened).toContainEqual({ type: "send", event: { type: "response.create" } });
-    expect(engine.status).toBe("thinking");
-    engine.handle({ type: "conversation.item.added", item: { id: "a1", type: "message", role: "assistant" } });
-    const delta = engine.handle({ type: "response.output_audio_transcript.delta", item_id: "a1", delta: "Merhaba" });
-    expect(delta).toContainEqual({ type: "transcript", turn: { id: "a1", role: "assistant", text: "Merhaba", final: false } });
-    engine.handle({ type: "output_audio_buffer.started" });
-    expect(engine.status).toBe("speaking");
-    engine.handle({ type: "response.output_audio_transcript.delta", item_id: "a1", delta: " Elif" });
-    const done = engine.handle({ type: "response.output_audio_transcript.done", item_id: "a1", transcript: "Merhaba Elif" });
-    expect(done).toContainEqual({ type: "transcript", turn: { id: "a1", role: "assistant", text: "Merhaba Elif", final: true } });
-    engine.handle({ type: "response.done", response: { id: "r1", usage: { input_token_details: { text_tokens: 1000, audio_tokens: 0, cached_tokens_details: { text_tokens: 0 } }, output_token_details: { text_tokens: 40, audio_tokens: 300 } } } });
-    engine.handle({ type: "output_audio_buffer.stopped" });
-    expect(engine.status).toBe("listening");
-    engine.handle({ type: "input_audio_buffer.speech_started" });
-    expect(engine.status).toBe("listening");
-    engine.handle({ type: "conversation.item.added", item: { id: "u1", type: "message", role: "user" } });
-    engine.handle({ type: "input_audio_buffer.speech_stopped" });
-    expect(engine.status).toBe("thinking");
-    engine.handle({ type: "conversation.item.input_audio_transcription.delta", item_id: "u1", delta: "Kesir " });
-    engine.handle({
-      type: "conversation.item.input_audio_transcription.completed",
-      item_id: "u1",
-      transcript: "Kesir nedir?",
-      usage: { type: "tokens", input_tokens: 40, input_token_details: { audio_tokens: 40 } },
-    });
-    expect(engine.turns.map((turn) => [turn.role, turn.text])).toEqual([
-      ["assistant", "Merhaba Elif"],
-      ["user", "Kesir nedir?"],
-    ]);
-    expect(engine.usage).toMatchObject({ textIn: 1000, textOut: 40, audioOut: 300, transcribeAudio: 40, responses: 1 });
-  });
-
-  it("öğretmen konuşurken öğrenci başlarsa dinliyor; kesilen ses temizlenince durum doğru", () => {
-    const engine = new RealtimeEngine();
-    engine.handle({ type: "output_audio_buffer.started" });
-    engine.handle({ type: "input_audio_buffer.speech_started" });
-    expect(engine.status).toBe("listening");
-    engine.handle({ type: "output_audio_buffer.cleared" });
-    expect(engine.status).toBe("listening");
-  });
-
-  it("tahta aracı: kart çıkar, araca onay döner, cevap bitince konuşma sürer; sınır ve bozuk kart", () => {
-    const engine = new RealtimeEngine({ boardCardMax: 1 });
-    engine.handle({ type: "conversation.item.added", item: { id: "a1", type: "message", role: "assistant" } });
-    engine.handle({ type: "response.output_audio_transcript.delta", item_id: "a1", delta: "Pisagor bağıntısı" });
-    const effects = engine.handle({
-      type: "response.function_call_arguments.done",
-      name: "tahtaya_yaz",
-      call_id: "call_1",
-      response_id: "r9",
-      arguments: '{"kind":"formula","title":"Pisagor","body":"$a^2+b^2=c^2$"}',
-    });
-    expect(effects).toContainEqual({ type: "card", card: { id: "card_1", kind: "formula", title: "Pisagor", body: "$a^2+b^2=c^2$" } });
-    expect(effects).toContainEqual({
-      type: "send",
-      event: { type: "conversation.item.create", item: { type: "function_call_output", call_id: "call_1", output: '{"ok":true}' } },
-    });
-    const after = engine.handle({ type: "response.done", response: { id: "r9" } });
-    expect(after).toContainEqual({ type: "send", event: { type: "response.create" } });
-    const limited = engine.handle({
-      type: "response.function_call_arguments.done",
-      name: "tahtaya_yaz",
-      call_id: "call_2",
-      arguments: '{"kind":"concept","title":"İkinci","body":"Fazla kart."}',
-    });
-    expect(limited.some((effect) => effect.type === "card")).toBe(false);
-    expect(JSON.stringify(limited)).toContain('\\"reason\\":\\"limit\\"');
-    expect(engine.handle({ type: "response.function_call_arguments.done", name: "baska_arac", call_id: "c3", arguments: "{}" })).toEqual([]);
-    expect(engine.transcriptForEnd()).toEqual({
-      turns: [{ role: "assistant", text: "Pisagor bağıntısı" }],
-      cards: [{ kind: "formula", title: "Pisagor", body: "$a^2+b^2=c^2$", afterTurn: 0 }],
-    });
-  });
-
-  it("görsel konuşmaya eklenir (input_image) ve satırda adıyla görünür", () => {
-    const engine = new RealtimeEngine();
-    const effects = engine.image("data:image/jpeg;base64,AAAA");
-    const create = effects.find((effect) => effect.type === "send" && (effect.event as { type: string }).type === "conversation.item.create");
-    expect(JSON.stringify(create)).toContain('"type":"input_image"');
-    expect(effects).toContainEqual({ type: "send", event: { type: "response.create" } });
-    expect(engine.turns[0]).toMatchObject({ role: "user", text: IMAGE_TURN_TEXT, final: true });
-  });
-});
 
 /* ---------------------------------------------------------------- kanca ve çubuk (yazı tabanlı ses motoru; sahte uçlar) */
 

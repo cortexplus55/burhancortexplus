@@ -10,7 +10,7 @@ import { voiceTurnDeps } from "@/lib/tutor/realtime/voice-turn-deps";
 
 /*
   Yalnız yerel deneme fikstürü (21 Kasım 2026): oturumlu öğrenci olmadan canlı bağlantıyı denemek için. Aynı oturum
-  kodunu (`session.ts`) ve aynı talimat kurucusunu koşar; kimlik, kredi ve veritabanı kısmını atlar (sahte öğrenci,
+  kodunu (`session.ts`, tur akışı `voice-turn-response.ts`) ve aynı yönerge kurucusunu koşar; kimlik, kredi ve veritabanı kısmını atlar (sahte öğrenci,
   bellekte durum, kredi ayırma yok, sohbete yazım yok). ÜRETİMDE KAPALI: E2E_FIXTURE=1 ve NODE_ENV / VERCEL_ENV
   "production" değilken açılır; aksi hâlde uçlar 404 (bekçi test).
 */
@@ -71,8 +71,7 @@ export function fixtureDeps(access: FixtureAccess): RealtimeDeps {
     }),
     refund: async () => ({ ok: true, refunded: 15 }),
     loadContext: async () => ({
-      instructions: "",
-      voiceInstructions: buildVoiceInstructions({ prep: null, mood: null }),
+      instructions: buildVoiceInstructions({ prep: null, mood: null }),
       greeting: voiceGreeting(null),
       seedHistory: [],
       conversationId: null,
@@ -82,7 +81,6 @@ export function fixtureDeps(access: FixtureAccess): RealtimeDeps {
       state.log.push({ at: new Date().toISOString(), sessionId: null, usage: null, messages: input.messages.length });
       return null;
     },
-    recordUsage: async () => undefined,
   });
 }
 
