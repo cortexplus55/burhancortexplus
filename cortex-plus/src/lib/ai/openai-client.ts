@@ -28,6 +28,30 @@ export function isQuotaExhaustedError(error: unknown): boolean {
   return isQuotaExhaustedText(message);
 }
 
+/*
+  Kota bitti ANI (4 Aralık 2026, ürün sahibinin kararı: "açık mesaj, boşa deneme yok"). Hesabın kredisi bitince her üretim
+  düşüyordu ve öğrenci "hazırlık sürüyor, yeniden dene" görüyordu; ekran aynı işi bir kez daha deniyordu (boşuna: kota
+  bitince yeniden denemek bir şey değiştirmez). Hata kodu motorlardan geçerken `generation_failed`a dönüştüğü için kaynağı
+  kaybolur; bu işaret kota cevabının görüldüğü anı SENKRON olarak bu sunucu örneğinde tutar. Hata cevabını kuran yer
+  (`errorResponse`) iki dakika içinde düşen üretimi "sistem geçici olarak yanıt veremiyor" diye söyler. Redis'e gitmez:
+  kota biten hesapta her örnek kendi düşen isteğinde cevabı zaten görür.
+*/
+export const PROVIDER_QUOTA_LIVE_MS = 120_000;
+let quotaSeenAtMs = 0;
+
+export function markProviderQuotaSeen(now: number = Date.now()): void {
+  quotaSeenAtMs = now;
+}
+
+/** Son iki dakikada bu örnekte kota bitti cevabı görüldü mü? */
+export function providerQuotaLive(now: number = Date.now(), windowMs: number = PROVIDER_QUOTA_LIVE_MS): boolean {
+  return quotaSeenAtMs > 0 && now - quotaSeenAtMs < windowMs;
+}
+
+export function resetProviderQuotaLiveForTests(): void {
+  quotaSeenAtMs = 0;
+}
+
 type FetchLike = NonNullable<ClientOptions["fetch"]>;
 
 /*
@@ -200,6 +224,7 @@ export function guardedFetch(
     if (response.status === 429) {
       text = await response.clone().text().catch(() => "");
       if (isQuotaExhaustedText(text)) {
+        markProviderQuotaSeen();
         void import("@/lib/ai/provider-quota")
           .then(({ noteProviderQuotaExhausted }) => noteProviderQuotaExhausted())
           .catch(() => undefined);

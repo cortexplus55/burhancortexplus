@@ -5,7 +5,8 @@ import { studentOutputText } from "@/lib/learning/student-output-firewall";
 import { isReasoningModel, samplingParams } from "@/lib/ai/model-params";
 import { z } from "zod";
 import OpenAI from "openai";
-import { openaiClient } from "@/lib/ai/openai-client";
+import { isQuotaExhaustedError, openaiClient, providerQuotaLive } from "@/lib/ai/openai-client";
+import { PROVIDER_UNAVAILABLE_CODE, PROVIDER_UNAVAILABLE_LINE } from "@/lib/learning/provider-unavailable";
 import { loadActivePrompt, PROMPT_KEYS } from "@/lib/ai/prompts";
 import { EducationalVerificationError, verifyEducationalContent } from "@/lib/ai/quality-gate";
 import { chatFallbackMessage } from "@/lib/ai/chat-fallback";
@@ -108,6 +109,7 @@ import {
   splitOutsideMaterial,
   verifyDocumentAnswer,
 } from "@/lib/ai/document-answer-verification";
+import { labelUnsupportedNumberParagraphs } from "@/lib/ai/document-number-label";
 import { CHAT_AUDIT_FLAG, claimChatAuditSlot, shouldSampleChatAudit } from "@/lib/ai/chat-audit-sample";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { ONE_MOVE_MARKUP, TEACHER_V2_FLAG, oneMoveMetrics, settleOneMove } from "@/lib/ai/teacher-v2";
@@ -1059,8 +1061,19 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               if (local.ok && !local.suspicious) auditCandidate = { answer: content, localCitations: local.citations.length };
               if (!local.ok || !local.suspicious) checked = local;
               else {
-                const verdict = await runModelCheck(false);
-                checked = verdict.ok ? verdict : { ok: false, citations: [], reasons: ["number_not_in_source", ...verdict.reasons] };
+                // 4 Aralık 2026 (ürün sahibinin kararı): hiç bölüm etiketi taşımayan cevapta kaynakta olmayan sayı model
+                // denetimine gitmeden reddediliyor, sistemin bağladığı notta etiketsiz kabul ediliyordu. Sayıyı taşıyan
+                // paragraf "Genel bilgiden:" etiketini alır, cevap kalır (yeniden yazım turu da model çağrısı da yok).
+                const numberLabel = labelUnsupportedNumberParagraphs({ question: message, answer: content, evidence });
+                if (numberLabel) {
+                  // Hata değil bilgi kaydı: `logOpsEvent` her şeyi console.error'a yazar, Vercel'de hata kümesi sanılırdı.
+                  console.info("document_number_labeled", { operationId, attempt, labeled: numberLabel.labeled, evidence: evidence.length, linked: linkedEvidence });
+                  content = numberLabel.content;
+                  checked = { ok: true, citations: numberLabel.citations, reasons: [] };
+                } else {
+                  const verdict = await runModelCheck(false);
+                  checked = verdict.ok ? verdict : { ok: false, citations: [], reasons: ["number_not_in_source", ...verdict.reasons] };
+                }
               }
             }
             if (!checked.ok) {
@@ -1353,10 +1366,19 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     // Sağlayıcı gövdesi yok, yalnızca hata adı ve mesajı.
     const cause = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     console.error("generation_failed", { feature: "chat", operationId, cancelled: request.signal.aborted, cause: cause.slice(0, 300) });
+    // Sağlayıcının hesabı yanıt vermiyorsa (kredisi bitti) soruyu değiştirmek ya da hemen yeniden sormak işe yaramaz:
+    // öğrenci bunu açıkça duyar (4 Aralık 2026). Kredi yukarıda iade edildi.
+    const providerDown = isQuotaExhaustedError(err) || providerQuotaLive();
     if (live.started) {
       // Akış başladıysa taslak geri çekilir; kredi yukarıda iade edildi.
-      live.finish({ content: "Yanıt bu sefer tamamlanamadı. Aynı soruyu yeniden deneyebilirsin; kredin harcanmadı.", error: true });
+      live.finish({
+        content: providerDown ? PROVIDER_UNAVAILABLE_LINE : "Yanıt bu sefer tamamlanamadı. Aynı soruyu yeniden deneyebilirsin; kredin harcanmadı.",
+        error: true,
+      });
       return new Response(null, { status: 204 });
+    }
+    if (providerDown) {
+      return NextResponse.json({ error: PROVIDER_UNAVAILABLE_LINE, code: PROVIDER_UNAVAILABLE_CODE }, { status: request.signal.aborted ? 499 : 503 });
     }
     return NextResponse.json({ error: "Yanıt bu sefer gelmedi. Aynı soruyu yeniden deneyebilirsin; tamamlanmış işlem tekrar ücretlenmez." }, { status: request.signal.aborted ? 499 : 503 });
   }

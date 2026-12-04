@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { openaiClient } from "@/lib/ai/openai-client";
+import { isQuotaExhaustedError, openaiClient, providerQuotaLive } from "@/lib/ai/openai-client";
+import { PROVIDER_UNAVAILABLE_CODE, PROVIDER_UNAVAILABLE_LINE } from "@/lib/learning/provider-unavailable";
 import type { ChatCompletionContentPart } from "openai/resources/chat/completions";
 import { env, type ActionCode } from "@/lib/env";
 import { contentModel } from "@/lib/ai/model-router";
@@ -407,7 +408,12 @@ export async function runSolve(input: SolveInput, send: (event: SolveEvent) => v
   } catch (error) {
     console.warn("solve_failed", { cause: error instanceof Error ? error.message.slice(0, 160) : "unknown", image });
     await settle(false);
-    emit({ type: "error", code: "generation_failed", message: "Çözüm bu sefer gelmedi. Kredin düşmedi. Yeniden dene.", status: 502 });
+    // Sağlayıcının hesabı yanıt vermiyorsa (kredisi bitti) hemen yeniden denemek işe yaramaz: açıkça söylenir (4 Aralık 2026).
+    if (isQuotaExhaustedError(error) || providerQuotaLive()) {
+      emit({ type: "error", code: PROVIDER_UNAVAILABLE_CODE, message: PROVIDER_UNAVAILABLE_LINE, status: 503 });
+    } else {
+      emit({ type: "error", code: "generation_failed", message: "Çözüm bu sefer gelmedi. Kredin düşmedi. Yeniden dene.", status: 502 });
+    }
   } finally {
     if (!settled) await settle(false);
     emit({ type: "done", ms: elapsed() });
