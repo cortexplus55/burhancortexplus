@@ -3805,6 +3805,41 @@ Bekçi: `sesli-ogretmen-pro-kalite.test.tsx` (konu kilidi, ardışık sözler, r
 yeniden bağlanmada tek kesinti, bas-konuş, sessizlik, 10 fotoğraf, kısayollar), güncellenen: `ogretmen-v3-hoca.test.ts` (davet
 yerine arka plan satırı), `canli-ses-*.test.ts(x)`, `sesli-ogretmen-ui-cila.test.tsx` (saat atlanırken öğrenci konuşuyor sayılır).
 
+## Canlı sesli öğretmen: yazı tabanlı ses motoru (4 Aralık 2026)
+
+Ürün sahibinin istemi: sesten-sese (Realtime, `gpt-realtime-2.1-mini`) cevap motoru kalksın; öğrenci ne sorarsa onun
+cevabını alsın, açık ders ya da hazırlık yalnız öğrenci o bağlamdan söz ederse devreye girsin. Motor üç aşamalı ve akışlı:
+**yazıya döküm → metin modeli → cümle cümle seslendirme**. Yukarıdaki "pro kalite" tablosundaki davranışlar (ardışık sözler,
+bas-konuş, sessizlik, 10 fotoğraf, kartlar, ses ayarları, kısayollar) yeni motorda aynen; o tablodaki `engine.ts`,
+`openai-call.ts`, `response.cancel`, `session.update` gibi Realtime adları artık yok. Faturalama değişmedi (dakika 15 Kredi,
+ilk dakika bağlantıda, 5 sn koruması, kurucu sınırsız; söz başına kredi yok). Göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Aktif sesli öğretmen yolunda Realtime yok:** WebRTC, veri kanalı, `/v1/realtime`, SDP, `gpt-realtime` yazılmaz (bekçi tarar). Oturum `POST /api/tutor/realtime-session` (SDP'siz), her söz `POST /api/tutor/realtime-session/turn` (çok parçalı form → NDJSON akışı: `stt`, `status`, `filler`, `sentence`, `audio`, `card`, `timing`, `done`, `error`). Tur ancak ilk dakika ödendikten sonra ve ödenen süre içinde işlenir (`turnWindowOpen`) | `voice-turn.ts`, `voice-turn-response.ts`, `voice-turn-request.ts`, `turn/route.ts`, `session.ts` |
+| **Yazıya döküm:** `gpt-4o-transcribe`, dil `tr`; yalnız hata olursa `gpt-4o-mini-transcribe` (günlükte). İpucu ders, konu, hazırlık adı ya da örnek terim taşımaz: evrensel terim listesi, 1.500 karakter. Olasılığı düşük kelime `[belirsiz: …]` olarak modele gider (en çok 3). 1,5 sn içinde gelen sözler tek mesaj | `voice-stt.ts`, `stt-prompt.ts`, `VOICE_MERGE_GAP_MS` |
+| **Cevap:** amiral gemisi metin modeli (`contentModel()`), akışla, düşünme kademesi **`none`**: gpt-6-luna "minimal" değerini tanımıyor ve sohbet ucunda araç tanımıyla yalnız "none" kabul ediyor (canlı ölçümde araçlı her tur bu yüzden düşüyordu; bekçi `sesli-ogretmen-llm-kademe.test.ts`). Reddedilirse merdivende yukarı, araçla hiçbiri olmazsa araçsız. Yönerge sırası: `TOPIC_FREEDOM_RULE` birebir en başta, sonra `LISTENING_REPAIR_RULE` (ana öğretmen sohbetinin sistem isteminde de), en çok 12 satırlık ana yönerge + `VOICE_HEARING_RULE`, en sonda seçili hazırlık **pasif bilgi** satırı | `voice-llm.ts`, `realtime-instructions.ts`, `teacher/listening-repair.ts` |
+| **Araştırma yalnız gerektiğinde:** belirsiz kelime ya da doğrulama isteği → OpenAI web araması (`gpt-4.1-mini` + `web_search`, `OPENAI_VOICE_SEARCH_MODEL`); notuna/belgesine gönderme → öğrencinin belgelerinde arama; ikisi paralel, toplam **4 sn**. Başlarken "Araştırıyor" durumu ve tek bekleme cümlesi ("Bir bakayım.", yalnız ses, geçmişe girmez). Süre dolarsa öğretmen doğrulayamadığını söyler. Model tanımadığı terim için `arastir` aracını da çağırabilir | `voice-grounding.ts`, `voice-speech.ts` |
+| **Seslendirme:** cümle tamamlanınca hemen (`gpt-4o-mini-tts`, aynı anda en çok 3, sıra istemcide), ses ve hız (0.9 / 1 / 1.15) her istekte (ölçüldü: aynı cümle 7,0 / 6,05 / 5,4 sn); üç denemede gelmeyen cümle sessiz kalır, yazısı görünür. Kelimeler cümlenin ses süresiyle eşzamanlı açılır. **Turun ilk parçası** cümle sonu gelmeden 25 karakteri geçmiş ilk virgül / ";" / ":" işaretinde kesilir: ilk sesin süresi cümle uzunluğuyla artıyor (42 karakter ~1,1 sn, 110 ~1,6 sn, 170 ~2,2 sn) | `voice-speech.ts`, `voice-playback.ts`, `speech-pacer.ts`, `spoken-text.ts` (`VOICE_LEAD_CLAUSE_MIN_CHARS`) |
+| **Araya girme ve Durdur:** model, arama ve seslendirme tek `AbortController` ile kesilir, kuyruk boşalır, söz okunan kelimede donar; okunmamış metin ne ekrana ne kayda girer. Bas-konuşta mikrofon basılmadıkça kapalı, bırakınca 150 ms kuyruk. Hoparlör sesi yazıya dökülmez (yankı varken ses eşiği yükselir) | `voice-conversation.ts`, `voice-capture.ts`, `voice-vad.ts` |
+| **Sessiz başarısızlık yok:** tur en çok 3 kez kredisiz yeniden denenir ("Bağlantı yeniden deneniyor..."), sonra temiz hata cümlesi. Her turda süre noktaları günlükte (`voice_turn_timing`: yazıya döküm, ilk jeton, ilk cümle, ilk ses). Gider satırı `REALTIME_VOICE` (kredi düşmez) | `voice-turn.ts`, `voice-turn-deps.ts` |
+| **Tarayıcı:** sessiz ses dosyası `data:` değil `blob:` (CSP `media-src`'de `data:` yok); ses öğesi ilk dokunuşta açılır (iOS) | `voice-playback.ts` |
+
+**Ölçüm (4 Aralık 2026, yerel, canlı anahtar, 38 nadir terim, sentetik soru sesi):** araştırmasız turda sunucuda ilk ses
+ortanca ~3,4 sn (yazıya döküm 0,55–1,1 sn, ilk jeton +0,7, ilk parça sesi ~1,4); araştırmalı turda ~6,4 sn. Öğrencinin
+sözü bittikten sonra buna istemcinin 1,1 sn sessizlik penceresi eklenir: **2,5 sn hedefi tutmadı.** Bir sonraki kazanç
+seslendirmeyi akışla çalmak (ilk baytlar gelince başlatmak). Dakika gideri ~0,012 $ (araştırmasız) – ~0,034 $ (turların
+üçte biri web araması), eski Realtime ortalaması 0,044 $; web araması çağrı başına 0,025 $ ile en büyük kalem.
+
+**Dokunulmayan Realtime adları** (yalnız ad, motor değil): kredi kodu `REALTIME_VOICE_MINUTE`, gider kodu `REALTIME_VOICE`,
+kokpitteki sesli dakika kartı, eski deneme anahtarı `REALTIME_FREE_TRIAL_ENABLED`. Sözlü Sınav ve sınav içi sesli öğretmen
+kendi yazıya döküm ucunu (`/api/learning/oral/transcribe`) kullanır, bu işe dahil değil.
+
+Bekçi: `sesli-ogretmen-yazi-motoru-sunucu.test.ts`, `sesli-ogretmen-yazi-motoru-istemci.test.ts` (konu tarafsızlığı, söz
+birleştirme, araştırma açık/kapalı/zaman aşımı, seslendirme kuyruğu, araya girme, bas-konuş yalıtımı, statik tarama, süre
+noktaları, faturalama, hata dayanıklılığı), güncellenen `canli-ses-*.test.ts(x)`, `sesli-ogretmen-pro-kalite.test.tsx`,
+`sesli-ogretmen-ui-cila.test.tsx`; e2e `canli-ses.spec.ts`, `ogretmen-v3-konus.spec.ts` (sahte mikrofon ve ses, CSP konsolu).
+
 ## Güvenlik denetimi (4 Aralık 2026) — 27 madde, sabit süreli sır, köken denetimi, zorunlu CSP
 
 Ürün sahibinin 27 maddelik denetimi. Ödeme (PayTR, RevenueCat), giriş (Supabase, Google/Apple), canlı ses (WebRTC),
