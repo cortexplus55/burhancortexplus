@@ -8,15 +8,19 @@ import { isReasoningModel, samplingParams } from "@/lib/ai/model-params";
   gemisi metin modeli (`contentModel()`, OPENAI_CONTENT_MODEL). Aktif sesli öğretmen yolunda realtime ya da
   mini-realtime cevap üretici YOK.
 
-  Hız için düşünme en düşük uygun kademede: önce VOICE_REASONING_EFFORT ("minimal"); model bu değeri kabul etmezse (400)
-  bir kez "low" ile denenir ve süreç boyunca "low" hatırlanır. Akıl yürütmeyen modelde alan gönderilmez.
+  Hız için düşünme en düşük kademede: VOICE_REASONING_EFFORT ("none"). Canlı ölçüm (4 Aralık 2026): gpt-6-luna
+  "minimal" değerini tanımıyor (none / low / medium / high / xhigh) ve sohbet ucunda araç tanımıyla birlikte yalnız
+  "none" kabul ediyor; "none" ile ilk jeton ~0,9 sn. Başka bir model en düşük kademeyi reddederse (400) merdivendeki
+  sonraki kademe denenir ve süreç boyunca hatırlanır; araçla hiçbir kademe kabul edilmezse cevap araçsız yazılır (tur
+  düşmez; belirsiz kelime için web araması zaten turdan önce yapılır). Akıl yürütmeyen modelde alan gönderilmez.
 
   Akış olayları: metin parçası, araç çağrısı (yalnız `arastir`: öğretmen tanımadığı ya da doğrulaması gereken bir bilgi
   için web araması ister) ve kullanım.
 */
 
-export const VOICE_REASONING_EFFORT = "minimal";
-export const VOICE_REASONING_FALLBACK = "low";
+export const VOICE_REASONING_EFFORT = "none";
+/** En düşükten yukarı: model bir kademeyi reddederse sonraki denenir. */
+export const VOICE_REASONING_LADDER = ["none", "minimal", "low"] as const;
 /** Sesli cevap kısa (2-4 cümle; detay istenirse uzar): akıl yürüten modelde bütçe `samplingParams` ile genişler. */
 export const VOICE_MAX_OUTPUT_TOKENS = 500;
 export const VOICE_LLM_TIMEOUT_MS = 30_000;
@@ -44,17 +48,23 @@ export type LlmEvent =
   | { type: "tool"; id: string; name: string; args: string }
   | { type: "usage"; model: string; tokensIn: number; tokensOut: number };
 
-let effortOverride: string | null = null;
+/** Süreç boyunca hatırlanan kademe (merdivendeki sıra), araçlı ve araçsız çağrı için ayrı. */
+const acceptedStep = { tools: 0, plain: 0 };
+/** Araçla hiçbir kademe kabul edilmediyse süreç boyunca araçsız yazılır. */
+let toolsUnsupported = false;
 
 /** Testler için: süreç boyunca hatırlanan düşünme kademesini sıfırlar. */
 export function resetVoiceEffortForTests(): void {
-  effortOverride = null;
+  acceptedStep.tools = 0;
+  acceptedStep.plain = 0;
+  toolsUnsupported = false;
 }
 
-function effortRejected(error: unknown): boolean {
+/** 400 ve ileti düşünme kademesinden söz ediyor (desteklenmeyen değer ya da araçla birlikte reddedilen kademe). */
+export function effortRejected(error: unknown): boolean {
   const status = (error as { status?: unknown })?.status;
   const message = String((error as { message?: unknown })?.message ?? "");
-  return status === 400 && /reasoning_effort|reasoning\.effort|unsupported value|minimal/i.test(message);
+  return status === 400 && /reasoning_effort|reasoning\.effort/i.test(message);
 }
 
 /**
@@ -73,7 +83,7 @@ export async function streamVoiceAnswer(
 ): Promise<void> {
   const model = input.model ?? contentModel();
   const reasoning = isReasoningModel(model);
-  const run = async (effort: string | null) => {
+  const run = async (effort: string | null, withTools: boolean) => {
     const stream = await client.chat.completions.create(
       {
         model,
@@ -82,7 +92,7 @@ export async function streamVoiceAnswer(
         stream_options: { include_usage: true },
         ...(reasoning && effort ? { reasoning_effort: effort as "low" } : {}),
         ...samplingParams(model, { temperature: 0.5, maxTokens: VOICE_MAX_OUTPUT_TOKENS }),
-        ...(input.tools ? { tools: [RESEARCH_TOOL], tool_choice: "auto" as const } : {}),
+        ...(withTools ? { tools: [RESEARCH_TOOL], tool_choice: "auto" as const } : {}),
       },
       { signal: input.signal, timeout: VOICE_LLM_TIMEOUT_MS, maxRetries: 0 },
     );
@@ -111,14 +121,31 @@ export async function streamVoiceAnswer(
       if (call.name) input.onEvent({ type: "tool", id: call.id || `call_${calls.size}`, name: call.name, args: call.args });
     }
   };
-  const effort = reasoning ? (effortOverride ?? VOICE_REASONING_EFFORT) : null;
-  try {
-    await run(effort);
-  } catch (error) {
-    if (!reasoning || effort === VOICE_REASONING_FALLBACK || input.signal.aborted || !effortRejected(error)) throw error;
-    // Model en düşük kademeyi kabul etmedi: bir üst kademe, süreç boyunca hatırlanır.
-    effortOverride = VOICE_REASONING_FALLBACK;
-    console.warn("voice_reasoning_effort_fallback", { model, from: effort, to: VOICE_REASONING_FALLBACK });
-    await run(VOICE_REASONING_FALLBACK);
+  if (!reasoning) {
+    await run(null, Boolean(input.tools));
+    return;
+  }
+  let withTools = Boolean(input.tools) && !toolsUnsupported;
+  const key = () => (withTools ? "tools" : "plain");
+  for (;;) {
+    const step = acceptedStep[key()];
+    const effort = VOICE_REASONING_LADDER[step]!;
+    try {
+      await run(effort, withTools);
+      return;
+    } catch (error) {
+      if (input.signal.aborted || !effortRejected(error)) throw error;
+      if (step + 1 < VOICE_REASONING_LADDER.length) {
+        // Model bu kademeyi kabul etmedi: bir üst kademe, süreç boyunca hatırlanır.
+        acceptedStep[key()] = step + 1;
+        console.warn("voice_reasoning_effort_fallback", { model, from: effort, to: VOICE_REASONING_LADDER[step + 1], tools: withTools });
+        continue;
+      }
+      if (!withTools) throw error;
+      // Araçla hiçbir kademe kabul edilmedi: cevap araçsız yazılır (tur düşmez), süreç boyunca hatırlanır.
+      toolsUnsupported = true;
+      withTools = false;
+      console.warn("voice_reasoning_tools_disabled", { model });
+    }
   }
 }
