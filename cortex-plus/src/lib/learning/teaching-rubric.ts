@@ -71,7 +71,7 @@ export const TUTOR_VOICE_LINE =
  */
 export const TUTOR_RHYTHM_RULE =
   "ÖZEL DERS RİTMİ (yalnız konunun kendi kaynağına dayanarak, dersin içine doğal biçimde yerleşir): " +
-  "(a) SEZGİSEL ÇAPA: Dersin en soyut bir-iki kavramının ilk anlatım metni (önce dene sorusunun ekranı değil) 'Şöyle " +
+  "(a) SEZGİSEL ÇAPA: Dersin en soyut bir-iki kavramının ilk anlatım metni (dersin ilk ekranı değil: o kısa kalır) 'Şöyle " +
   "düşün:' ile başlayan 2-3 cümlelik somut bir benzetme ya da gözde canlanan bir durumla açılır; sonra kavrama " +
   "bağlanır. Çapa yeni sayı, kural ya da sonuç taşımaz ve ÖRNEĞİN SINIFLANDIRMASI kuralına uyar; her kavramı çapayla " +
   "açma. (b) TAHTADA ÇÖZÜMLÜ ÖRNEK: 'example' bloğunda kuralı havada bırakma: kaynaktaki bir kuralı, formülü ya da " +

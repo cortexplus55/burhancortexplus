@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
  * `?plan=ucretsiz`: Sınav Sabahı Kağıdı bağlantısında Plus rozeti.
  * `?durum=yaziliyor` (29 Kasım 2026): ders açıldı, kalan kavramlar hâlâ yazılıyor; üstteki süre rozeti planlanan süreyi
  *   gösterir ("Hazırlanıyor" takılı kalmaz).
+ * `?durum=onyayin` (5 Aralık 2026): yalnız ilk ekranın anlatımı yayımlandı, sorusu hazırlanıyor ("Devam et" yerine bekleme).
  */
 const NOTE = {
   format: 3,
@@ -107,13 +108,19 @@ const POOL_BODY = {
 export default async function DersOnsozPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const params = await searchParams;
-  const lesson = params.kaynak === "havuz" ? (poolLessonV3(POOL_BODY as never, "Basit Makineler") as unknown as LessonV3) : NOTE;
+  const full = params.kaynak === "havuz" ? (poolLessonV3(POOL_BODY as never, "Basit Makineler") as unknown as LessonV3) : (NOTE as LessonV3);
+  const preview = params.durum === "onyayin";
+  // Ön yayım: yalnız ilk ekran, sorusuz (sunucunun ön yayımıyla aynı biçim).
+  const lesson: LessonV3 = preview
+    ? { ...full, screens: [{ ...full.screens[0]!, blocks: full.screens[0]!.blocks.filter((block) => block.type !== "check") }], summary: undefined }
+    : full;
   return (
     <DersOnsozFixture
       lesson={sealLessonV3ForPlay(lesson)}
       autoOpen={params.durum !== "baslanmis"}
       cramLocked={params.plan === "ucretsiz"}
-      writing={params.durum === "yaziliyor"}
+      writing={params.durum === "yaziliyor" || preview}
+      previewPending={preview}
     />
   );
 }

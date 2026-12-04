@@ -8,12 +8,16 @@ import {
   TEACHER_SYSTEM,
   TOPIC_TEACHER_SYSTEM,
   lessonStructureIssues,
+  openerCheckLast,
   partStructureIssues,
   sourceTables,
   verifySystem,
 } from "@/lib/learning/teacher-lesson";
 
 Element.prototype.scrollIntoView = vi.fn();
+
+/** 5 Aralık 2026 ("önce dene" kalktı): yazarın bugünkü biçimi; ilk ekranın sorusu sonda. `zscore` eski kayıtlı ders. */
+const zscoreNow = (): LessonV3 => ({ ...zscore, screens: [openerCheckLast(zscore.screens[0]!), ...zscore.screens.slice(1)] });
 afterEach(cleanup);
 
 /*
@@ -197,7 +201,9 @@ const zscore: LessonV3 = {
 describe("LessonV3 — Z-skoru ve hedef boy örneği", () => {
   it("şemadan ve yapı denetiminden temiz geçer", () => {
     expect(lessonV3Schema.safeParse(zscore).success).toBe(true);
-    expect(lessonStructureIssues(zscore, {})).toEqual([]);
+    expect(lessonStructureIssues(zscoreNow(), {})).toEqual([]);
+    // Soruyla açılan eski kayıt yalnız düşük önemle işaretlenir (yayın yolu soruyu sona alır).
+    expect(lessonStructureIssues(zscore, {})).toEqual([expect.objectContaining({ where: "screens[0].blocks[0]", severity: "low" })]);
   });
 
   it("V3 kuralları: ekran başına bir soru, kavram soruyla biter, kavramın ekranları art arda, metinsiz ekran yok", () => {
@@ -234,9 +240,9 @@ describe("LessonV3 — Z-skoru ve hedef boy örneği", () => {
     expect(lessonStructureIssues(twoChecks, {}).find((issue) => /tek 'check'/.test(issue.problem))?.severity).toBe("low");
   });
 
-  it("tek ekranlı ilk kavramda 'önce dene' kavramın sorusudur; ikinci soru istenmez", () => {
+  it("tek ekranlı ilk kavramın sorusu ekranın sonunda; ikinci soru istenmez", () => {
     for (const system of [TEACHER_SYSTEM, TOPIC_TEACHER_SYSTEM]) {
-      expect(system).toContain("İlk kavram tek ekransa onun sorusu 'önce dene' sorusudur");
+      expect(system).toContain("soru ekranın SON bloğudur; bir ekrana ikinci soru");
       expect(system).not.toContain("kavramın son ekranının son bloğu bir 'check' bloğu");
     }
     // Canlıdaki biçim: ilk kavram tek ekran, soru başta — yüksek sorun yok.
@@ -394,17 +400,18 @@ describe("LessonV3 — kaynaktaki tablo derste tablo kalır", () => {
 // denetlenmiş "Genel bilgi" kutusu; yalnız belgeli derste, en fazla iki.
 describe("LessonV3 — Genel bilgi kutusu", () => {
   const withGeneral = (title: string, count = 1): LessonV3 => ({
-    ...zscore,
-    screens: zscore.screens.map((screen, index) =>
+    ...zscoreNow(),
+    screens: zscoreNow().screens.map((screen, index) =>
       index === 0
         ? {
             ...screen,
             blocks: [
-              ...screen.blocks,
+              ...screen.blocks.slice(0, -1),
               ...Array.from({ length: count }, () => ({
                 type: "note" as const,
                 note: { title, body: "Bal, botulizm riski nedeniyle 1 yaşından önce verilmez.", tone: "general" as const },
               })),
+              ...screen.blocks.slice(-1),
             ],
           }
         : screen,

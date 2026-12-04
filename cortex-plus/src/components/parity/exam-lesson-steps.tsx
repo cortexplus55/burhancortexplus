@@ -540,6 +540,9 @@ const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 /** "Dersi bitir" kaydı en çok bu kadar kilitli tutar; sonra öğrenci yeniden basabilir. */
 export const ADVANCE_UNLOCK_MS = 3000;
 
+/** İlk ekranın sorusu yazılırken (5 Aralık 2026): öğrenci anlatımı okur, soru ekranın sonunda açılır. */
+export const QUESTION_PENDING_LINE = "Bu ekranın sorusu hazırlanıyor; sen anlatımı oku.";
+
 function checkKicker(type: string | undefined): string {
   if (type === "trueFalse") return "DOĞRU MU YANLIŞ MI?";
   if (type === "numerical") return "HESAP";
@@ -1067,6 +1070,7 @@ export function ExamLessonSteps({
   toolbar,
   plannedMinutes = null,
   writingDone = false,
+  previewPending = false,
   sourceDocs = [],
   noteWarnings = [],
   sourceCorrection = null,
@@ -1121,6 +1125,11 @@ export function ExamLessonSteps({
   plannedScreens?: number | null;
   /** Ana yazım bitti (3 Kasım 2026): sona bekleme kartı konmaz; ekler gelirse sona eklenir. */
   writingDone?: boolean;
+  /**
+   * İlk ekranın anlatımı gösteriliyor, sorusu yazılıyor ya da denetleniyor (5 Aralık 2026, "önce dene" kalktı):
+   * o ekranda "Devam et" yerine bekleme satırı; soru gelince ekranın sonunda açılır.
+   */
+  previewPending?: boolean;
   /** Sunucu notlandırması. Yoksa (eski paket) istemci notlar. */
   gradeCheck?: (
     sectionIndex: number,
@@ -1387,6 +1396,8 @@ export function ExamLessonSteps({
     </p>
   ) : null;
   const mustAnswer = Boolean(check) && !revealed;
+  // İlk ekranın sorusu hazırlanıyor (5 Aralık 2026): anlatım okunur, soru gelince ekranın sonunda açılır; ilerlenmez.
+  const questionPending = building && previewPending && step.kind === "section" && step.sectionIndex === 0 && !check;
   const presentation = check ? checkPresentation(check) : null;
   const tf = check && presentation === "trueFalse" ? trueFalseIndexes(check.options ?? []) : null;
   const answerIndex =
@@ -1431,7 +1442,7 @@ export function ExamLessonSteps({
 
   async function next() {
     // Bekleme kartında ilerlenmez: sıradaki kavram gelince kart onun yerini alır.
-    if (step.kind === "building" || advancing) return;
+    if (step.kind === "building" || advancing || questionPending) return;
     if (last) {
       setAdvancing(true);
       // Kayıt düşerse ya da asılı kalırsa düğme kilitli kalmasın; çift kaydı `finish` kendisi engeller.
@@ -2319,6 +2330,11 @@ export function ExamLessonSteps({
             {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
           </button>
         </div>
+      ) : questionPending ? (
+        <p className="als-question-pending" role="status">
+          <span className="als-question-pending-dots" aria-hidden />
+          {QUESTION_PENDING_LINE}
+        </p>
       ) : mustAnswer || step.kind === "building" ? null : (
         <button type="button" className="als-cta" onClick={next} disabled={advancing} aria-busy={advancing}>
           {advancing

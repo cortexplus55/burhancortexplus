@@ -249,6 +249,8 @@ export async function teacherLessonPayload(
             ...(published.plannedScreens ? { plannedScreens: published.plannedScreens } : {}),
             // Stream-first: denetim ön yayımlanan ilk ekranı düzelttiyse ekran sakin bir notla güncellenir.
             ...(published.previewCorrected ? { previewCorrected: true } : {}),
+            // İlk ekranın anlatımı gösteriliyor, sorusu hazırlanıyor (5 Aralık 2026): ekran "Devam et" yerine bekler.
+            ...(published.previewPending ? { previewPending: true } : {}),
             // Ana yazım bitti: istemci sona "yazıyor" kartı koymaz (ekler arkada sürer).
             ...(published.writingDone ? { writingDone: true } : {}),
             // Ekranın çizdiği uyarı kutusu; ders metnine girmez.

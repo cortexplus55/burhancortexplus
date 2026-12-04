@@ -40,7 +40,7 @@ export const PLAN_WORK: readonly PlanWork[] = [
   work("lesson", "lesson", {
     noun: "ders",
     title: "Ders",
-    blurb: "Notundan ekran ekran; önce dene soruları, tablolar, sınav vurguları.",
+    blurb: "Notundan ekran ekran; her ekranda soru, tablolar, sınav vurguları.",
     icon: "ders",
   }),
   work("quiz", "quiz", {

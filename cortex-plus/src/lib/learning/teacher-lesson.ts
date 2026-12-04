@@ -250,8 +250,8 @@ const SCHEMA = `{
       "concept": "kavramın adı (aynı kavramın bütün ekranlarında aynı)",
       "lead": "içerik listesinde kavramın altında durur: bu kavramda ne var; tek cümle, en çok 12 kelime",
       "blocks": [
-        {"type": "check", "check": {"type": "trueFalse", "prompt": "öğrencinin gerçekten inandığı yanılgı, bir ifade olarak", "options": ["Doğru", "Yanlış"], "answerIndex": 1, "explanation": "neden yanlış (ya da doğru) olduğu", "corrected": "ifade yanlışsa doğru hâli, tek cümle", "review": {"prompt": "aynı yanılgıyı başka bir durumda ölçen ifade", "options": ["Doğru", "Yanlış"], "answerIndex": 1, "explanation": "neden yanlış (ya da doğru) olduğu", "corrected": "ifade yanlışsa doğru hâli"}}},
-        {"type": "text", "text": "60-140 kelime; anahtar terimler **koyu**; soruyu tekrar sormaz, doğrudan anlatır"}
+        {"type": "text", "text": "dersin açılışı, 40-90 kelime: kavramı doğrudan ve kısa anlatır; anahtar terimler **koyu**"},
+        {"type": "check", "check": {"type": "trueFalse", "prompt": "öğrencinin gerçekten inandığı yanılgı, bir ifade olarak", "options": ["Doğru", "Yanlış"], "answerIndex": 1, "explanation": "neden yanlış (ya da doğru) olduğu", "corrected": "ifade yanlışsa doğru hâli, tek cümle", "review": {"prompt": "aynı yanılgıyı başka bir durumda ölçen ifade", "options": ["Doğru", "Yanlış"], "answerIndex": 1, "explanation": "neden yanlış (ya da doğru) olduğu", "corrected": "ifade yanlışsa doğru hâli"}}}
       ]
     },
     {
@@ -495,8 +495,8 @@ export const TEACHER_SYSTEM =
   "sıra, iki kişinin farkı) ve o ayrıntıdan çıkan sonucu taşır.\n\n" +
   `${BLOCK_ROLE_RULE}\n\n` +
   "AKIŞ:\n" +
-  "1) overview: dersin kancası — konuya girmeden önce öğrenciyi düşündüren 1-2 cümle. 'Önce dene' sorusundan önce " +
-  "okunur: o sorunun cevabını vermez (soru 'temel risk etken mi?' diye soruyorsa kanca 'asıl risk sıvı kaybı' demez).\n" +
+  "1) overview: dersin kancası — konuya girmeden önce öğrenciyi düşündüren 1-2 cümle. İlk ekranın sorusunun " +
+  "cevabını vermez (soru 'temel risk etken mi?' diye soruyorsa kanca 'asıl risk sıvı kaybı' demez).\n" +
   "2) Kavramlar ve ekranlar: kaynağın bütün alt başlıklarını, kilit tanımlarını, sayısal kurallarını/formüllerini, " +
   "istisnalarını, aşama/sıralamalarını ve klasik soru/problem tiplerini kapsayacak kadar kavram — genelde 3-6 kavram, " +
   "6-10 ekran (kaynak darsa 2 kavram). OMURGA verildiyse her alt başlığı bir kavramda işle; yalnız terim sayıp " +
@@ -507,7 +507,8 @@ export const TEACHER_SYSTEM =
   "ekran birinciyi tekrar edemez, yeni bir parça ('formula', 'procedure', 'example', 'table') taşır. KAYNAK'taki 5 ya " +
   "da daha çok satırlı bir tabloyu tek ekrana koyma: aynı kavramın 2-3 ekranına satır gruplarıyla böl (ör. yaş " +
   "aralığına göre); her ekranın 'table' bloğu yalnız kendi satırlarını taşır; satırları başka kavrama taşıma. İlk " +
-  "kavram tek ekrandır (önce dene + kısa anlatım); bölünecek tablo ya da hesap ikinci kavramdan başlar. Bir tabloya " +
+  "kavram tek ekrandır ve kısadır (40-90 kelimelik anlatım + sonda tek soru): öğrenci dersi bu ekranla açar, onu " +
+  "bekletme; bölünecek tablo ya da hesap ikinci kavramdan başlar. Bir tabloya " +
   "gönderen cümle ('tabloda oku') yalnız o tablonun durduğu ekranda yazılır. En fazla 12 ekran. Kapsanmayan kilit " +
   "bilgi için en çok 4 ekran daha eklenebilir; 16 ekranı geçme. Dersteki iki soru " +
   "aynı soruyu ya da aynı bilgiyi sormaz: her ekranın sorusu yeni bir ayrımı yoklar. 'concept' ve " +
@@ -516,15 +517,18 @@ export const TEACHER_SYSTEM =
   "Ekran numarası, 'Giriş/Özet/Örnek/Yaygın hata/Bilgi kontrolü' gibi şablon başlık yok. Her ekranda en az bir 'text' " +
   "bloğu. Kavramın ilk ekranındaki 'lead' satırı dersin başındaki içerik listesinde kavramın altında durur: kavramın " +
   "neyi ayırt ettirdiğini söyleyen tek kısa cümle; yeni bilgi taşımaz, başlığı tekrar etmez.\n" +
-  "3) İlk ekranın İLK bloğu bir 'check' bloğudur (önce dene): konu anlatılmadan önce öğrencinin ön bilgisini yoklayan, " +
-  "yaygın yanılgıyı ölçen bir soru; ekranın geri kalanı cevaptan sonra açılır. Bu soru doğru/yanlıştır (trueFalse, " +
-  "options ['Doğru','Yanlış']): yaygın yanılgıyı bir ifade olarak yaz; yalnız kavram bir hesap gerektiriyorsa çoktan " +
-  "seçmeli olabilir. Soruyu metin bloğunda tekrar sorma ('Önce düşün: … doğru mu, yanlış mı?' yazma); metin doğrudan " +
-  "anlatır. Doğru/yanlış ifadesi yanlışsa 'corrected' " +
+  // 5 Aralık 2026 (ürün sahibinin kararı): "önce dene" kalktı. Ders kısa anlatımla açılır; ilk ekranın anlatımı
+  // soru yazılırken öğrenciye gösterilir (soru başta olunca yazar onu bitirmeden anlatıma geçmiyor, ilk ekran 12-29 sn).
+  "3) İlk ekranın İLK bloğu bir 'text' bloğudur. İlk ekran doğrudan kısa bir anlatımla açılır; soru başta DEĞİL ve " +
+  "ilk ekran yalnız sorudan oluşmaz. İlk ekranın sorusu yaygın yanılgıyı ölçer ve " +
+  "tercihen doğru/yanlıştır (trueFalse, options ['Doğru','Yanlış']): yanılgıyı bir ifade olarak yaz; yalnız kavram bir " +
+  "hesap gerektiriyorsa çoktan seçmeli olabilir. Soru anlatımdaki cümleyi ya da kuralı aynen geri sormaz (cevabı hemen " +
+  "üstte yazılı soru öğretmez): kuralı anlatımda geçmeyen yeni bir sayıya, duruma ya da vakaya uygulatır. Metin soruyu " +
+  "kendisi sormaz ('… doğru mu, yanlış mı?' yazma); metin " +
+  "doğrudan anlatır. Doğru/yanlış ifadesi yanlışsa 'corrected' " +
   "alanına ifadenin doğru hâlini tek cümleyle yaz; öğrenci cevaptan sonra 'Doğrusu' diye görür.\n" +
-  "4) Her ekran tek bir 'check' bloğuyla biter; tek istisna ilk ekran: onun sorusu ilk bloktur (önce dene). İlk kavram " +
-  "tek ekransa onun sorusu 'önce dene' sorusudur — o ekrana ikinci soru yazma. Öbür ekranlarda soru ekranın son " +
-  "bloğudur. Bölünmüş bir tablonun her ekranındaki soru o ekrandaki komşu satırları ayırt ettirir (komşu iki satırı " +
+  "4) Her ekran tek bir 'check' bloğuyla biter (ilk ekran dahil): soru ekranın SON bloğudur; bir ekrana ikinci soru " +
+  "yazma. Bölünmüş bir tablonun her ekranındaki soru o ekrandaki komşu satırları ayırt ettirir (komşu iki satırı " +
   "karıştıran öğrenciyi yakalar: '9 ayda mı, 12 ayda mı?'). " +
   "Çoktan seçmeli soruda ŞIK SAYISI satırındaki kadar şık (satır yoksa 4); çeldiriciler aynı ailedeki kardeş terimler ya da " +
   // 30 Ekim 2026 (canlı tur): ders içi soru endeks sorarken şıklarda başka türden kavramlar vardı; test yazarıyla aynı metin.
@@ -1426,39 +1430,41 @@ function collector() {
   };
 }
 
-/** Giriş kartı ve "önce dene": dersin başlığı, kancası ve ilk ekranın açılışı. */
+/**
+ * Giriş kartı ve ilk ekran: dersin başlığı, kancası ve açılışı. 5 Aralık 2026'dan beri "önce dene" yok (ürün sahibinin
+ * kararı): ders kısa anlatımla açılır, ilk ekranın sorusu öbür ekranlar gibi sonda.
+ */
 export function headerStructureIssues(lesson: LessonV3, input: StructureInput): TeacherIssue[] {
   const { issues, add, low } = collector();
   const headers = input.runningHeaders ?? [];
   if (shouting(lesson.title)) add("title", "Başlık BÜYÜK HARFLE yazılmış; içerikten, normal yazımla bir konu adı ver.");
   if (headers.some((line) => sameKey(line, lesson.title))) add("title", "Başlık sayfa kenarında tekrar eden kitap başlığı; konunun kendi adını ver.");
   if (!lesson.overview?.trim()) add("overview", "Kanca (overview) yok.");
-  // Tür serbest: Termodinamik altın denemesinde "önce dene" çoktan seçmeli
-  // yazıldı, iki düzeltme turu da değiştirmedi ve iyi bir ders reddedildi.
   const opener = lesson.screens[0];
   const openerCheck = opener ? screenCheck(opener) : undefined;
-  if (!opener || !screenChecksFirst(opener)) {
-    add("screens[0].blocks[0]", "İlk ekran 'önce dene' ile açılmalı: ilk blok bir 'check' (tercihen doğru/yanlış).");
+  // Düşük önem: yayın yolu ilk ekranın başındaki soruyu zaten sona alır (`openerCheckLast`).
+  if (opener && screenChecksFirst(opener)) {
+    low("screens[0].blocks[0]", "İlk ekran kısa bir anlatımla açılır; soru ekranın son bloğu olsun.");
   }
-  // Düşük önem: düzeltme turu açılırsa düzelir, ders bunun için düşmez (16 Ekim 2026,
-  // "Gerçek Kişilik" dersi: gövde "doğru mu, yanlış mı?" diye sordu, kontrol çoktan seçmeliydi).
-  if (opener && screenChecksFirst(opener) && openerCheck && openerCheck.type !== "trueFalse" && openerCheck.type !== "numerical") {
-    low("screens[0].blocks[0]", "'Önce dene' sorusu doğru/yanlış olmalı: yaygın yanılgıyı bir ifade olarak yaz.");
-  }
+  // Düşük önem (16 Ekim 2026, "Gerçek Kişilik" dersi: gövde "doğru mu, yanlış mı?" diye sordu, kontrol çoktan seçmeliydi).
   if (opener && /doğru\s+mu,?\s+yanlış\s+mı/i.test(screenText(opener))) {
-    low("screens[0]", "Metin 'önce dene' sorusunu tekrar soruyor; soru 'check' bloğunda, metin doğrudan anlatsın.");
+    low("screens[0]", "Metin ilk ekranın sorusunu kendisi soruyor; soru 'check' bloğunda, metin doğrudan anlatsın.");
   }
-  // Kanca sorudan önce okunuyor (16 Ekim 2026 canlı ders: kanca sorunun cevabını
-  // söyledi, ardından soru aynı şeyi sordu).
-  if (
-    opener &&
-    screenChecksFirst(opener) &&
-    openerCheck?.corrected &&
-    givesAway(lesson.overview ?? "", openerCheck.prompt, openerCheck.corrected)
-  ) {
-    low("overview", "Kanca 'önce dene' sorusunun cevabını veriyor; cevabı söylemeden merak uyandır.");
+  // Kanca dersin ilk sorusundan önce okunuyor (16 Ekim 2026 canlı ders: kanca sorunun cevabını söyledi).
+  if (openerCheck?.corrected && givesAway(lesson.overview ?? "", openerCheck.prompt, openerCheck.corrected)) {
+    low("overview", "Kanca ilk ekranın sorusunun cevabını veriyor; cevabı söylemeden merak uyandır.");
   }
   return issues;
+}
+
+/**
+ * İlk ekranın başındaki soru sona alınır (5 Aralık 2026, "önce dene" kalktı). Yazar eski alışkanlıkla soruyu başa
+ * yazarsa anlatım soru gelince sorunun arkasına saklanıyordu; kod metne dokunmaz, yalnız bloğun yerini değiştirir.
+ */
+export function openerCheckLast(screen: LessonScreen): LessonScreen {
+  const first = screen.blocks[0];
+  if (!first || first.type !== "check" || screen.blocks.length < 2) return screen;
+  return { ...screen, blocks: [...screen.blocks.slice(1), first] };
 }
 
 /** Tek ekranın kuralları; `index` ekranın dersteki yeri. */
@@ -1571,12 +1577,12 @@ export function conceptStructureIssues(screens: LessonV3["screens"], group: { co
     add(`screens[${lastIndex}]`, `'${group.concept}' kavramı bir soruyla bitmeli: son ekranına 'check' bloğu koy.`);
   }
   // Her ekran bir soruyla biter (20 Ekim 2026 kör kıyas: yoğun tablolu bir derste kıyas ürünü 5 ekran içi soru
-  // sordu, biz 2). Yalnız ilk ekranın sorusu başta (önce dene); sonraki ekranlarda sorunun yeri denetlenmez.
+  // sordu, biz 2). 5 Aralık 2026'dan beri ilk ekran dahil ("önce dene" kalktı); sorunun yeri denetlenmez.
   for (const index of group.screens) {
-    if (index === lastIndex || index === 0 || screenCheck(screens[index]!)) continue;
+    if (index === lastIndex || screenCheck(screens[index]!)) continue;
     add(
       `screens[${index}]`,
-      `'${screens[index]!.heading}' ekranı bir soruyla bitmeli: her ekran tek bir 'check' bloğuyla biter (yalnız ilk ekranın sorusu başta).`,
+      `'${screens[index]!.heading}' ekranı bir soruyla bitmeli: her ekran tek bir 'check' bloğuyla biter.`,
     );
   }
   // Ezber kodu kavram başına en çok bir (18 Ekim 2026): birden çok kod akılda kalmaz, karışır.
@@ -3155,8 +3161,8 @@ function checkIssues(
     if (falseStatement && !check.corrected?.trim()) low(where, "Yanlış ifadenin doğrusu (corrected) yazılmamış.");
     const counted = enumeratedCountIssue(check.prompt) ?? enumeratedCountIssue(check.explanation ?? "");
     if (counted) low(where, counted);
-    // Doğru/yanlışın ikinci sorusu düşük önemde: "önce dene" ilk kavramda, öğrenci bekliyor; eksikse çalışma anı
-    // aynı yargıyı yeniden sorar.
+    // Doğru/yanlışın ikinci sorusu düşük önemde: ilk kavramda öğrenci bekliyor; eksikse çalışma anı aynı yargıyı
+    // yeniden sorar.
     for (const problem of reviewItemProblems(reviewInput(check))) low(`${where}.review`, `İkinci soru (review): ${problem}`);
   }
 }

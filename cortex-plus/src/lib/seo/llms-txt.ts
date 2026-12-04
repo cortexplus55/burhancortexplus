@@ -29,7 +29,7 @@ import { PUBLIC_PAGES } from "@/lib/seo/public-pages";
 
 /** Bugün herkese açık altı temel iş; hepsi kredisi yeten herkese açık. */
 export const CORE_FEATURES: readonly string[] = [
-  "Notundan ders: PDF, slayt, Word ya da defter fotoğrafından konu konu kısa ekranlı ders; önce dene soruları, formül ve sınav ipucu kutuları.",
+  "Notundan ders: PDF, slayt, Word ya da defter fotoğrafından konu konu kısa ekranlı ders; her ekranın sonunda bir soru, formül ve sınav ipucu kutuları.",
   "Sınav tarihine göre çalışma yolu: konular sırayla ders, konu testi ve kartlarla ilerler; testte zorlandığın konuya odaklı pratik eklenir.",
   "Konu testi ve doğru/yanlış: her şıkkın neden doğru ya da yanlış olduğu açıklanır; sorular yazıldıktan sonra ikinci bir yapay zekâ kontrolünden ve kod denetiminden geçer.",
   "Kartlar, aralıklı tekrar ve yanlışlar defteri: yanlış yaptığın sorular 1, 3, 7 ve 14 gün sonra yeniden sorulur.",

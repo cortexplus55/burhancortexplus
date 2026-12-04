@@ -86,7 +86,8 @@ const good: LessonV2 = {
     {
       heading: "Hukuki Yaptırımın Gücü ve Türleri",
       body: "Hukuku diğer sosyal kurallardan ayıran şey **maddi yaptırım**dır. Ahlak ve görgü kurallarına uymayan ayıplanır; hukuka uymayanı devlet zorlar.",
-      checkFirst: true,
+      // 5 Aralık 2026: "önce dene" kalktı; ilk ekranın sorusu da sonda.
+      checkFirst: false,
       cards: [
         { title: "Ceza", body: "Suç sayılan fiile uygulanan yaptırım." },
         { title: "Tazminat", body: "Hukuka aykırı davranışla verilen zararın giderilmesi." },
@@ -194,7 +195,8 @@ describe("yapı denetimi", () => {
     const problems = structureOf(bad, { runningHeaders: [KPSS_HEADER] }).map((issue) => `${issue.where}: ${issue.problem}`);
     expect(problems.some((p) => p.startsWith("title:") && /BÜYÜK HARF/.test(p))).toBe(true);
     expect(problems.some((p) => p.startsWith("title:") && /sayfa kenarında/.test(p))).toBe(true);
-    expect(problems.some((p) => p.startsWith("screens[0].blocks[0]:") && /önce dene/.test(p))).toBe(true);
+    // 5 Aralık 2026: soru sonda olan ilk ekran artık sorun değil ("önce dene" kalktı).
+    expect(problems.some((p) => /önce dene|kısa bir anlatımla açılır/.test(p))).toBe(false);
     expect(problems.some((p) => /Kaynak|sayfa notu/.test(p))).toBe(true);
     expect(problems.some((p) => /Sayma sorusu/.test(p))).toBe(true);
     expect(problems.some((p) => /optionWhy/.test(p))).toBe(true);
@@ -246,7 +248,7 @@ describe("yapı denetimi", () => {
       sections: [{ ...first, check: { ...first.check!, corrected: undefined } }, ...good.sections.slice(1)],
     };
     const issues = structureOf(missing).filter((issue) => /doğrusu/.test(issue.problem));
-    expect(issues).toEqual([expect.objectContaining({ where: "screens[0].blocks[0]", severity: "low" })]);
+    expect(issues).toEqual([expect.objectContaining({ where: expect.stringMatching(/^screens\[0\]\.blocks\[\d+\]$/), severity: "low" })]);
     // Doğru ifadenin "doğrusu" olmaz.
     const trueStatement: LessonV2 = {
       ...good,
@@ -256,10 +258,11 @@ describe("yapı denetimi", () => {
   });
 
   // 16 Ekim 2026 canlı ders: gövde "doğru mu, yanlış mı?" diye sordu, kontrol çoktan seçmeliydi.
-  it("'önce dene' doğru/yanlış olur ve gövdede tekrar sorulmaz; ikisi de dersi düşürmez", () => {
+  // 5 Aralık 2026: "önce dene" kalktı; ilk ekranın sorusu tercihen doğru/yanlış, metin soruyu kendisi sormaz.
+  it("ilk ekranın sorusu tercihen doğru/yanlış, gövdede tekrar sorulmaz; ikisi de dersi düşürmez", () => {
     for (const system of [TEACHER_SYSTEM, TOPIC_TEACHER_SYSTEM]) {
-      expect(system).toContain("Bu soru doğru/yanlıştır");
-      expect(system).toContain("Soruyu metin bloğunda tekrar sorma");
+      expect(system).toContain("tercihen doğru/yanlıştır");
+      expect(system).toContain("Metin soruyu kendisi sormaz");
     }
     const first = good.sections[0]!;
     const opener: LessonV2 = {
@@ -287,19 +290,21 @@ describe("yapı denetimi", () => {
       ],
     };
     const found = structureOf(opener).filter((issue) => issue.where.startsWith("screens[0]"));
-    expect(found.map((issue) => issue.where).sort()).toEqual(["screens[0]", "screens[0].blocks[0]"]);
-    expect(found.every((issue) => issue.severity === "low")).toBe(true);
+    // Çoktan seçmeli ilk soru artık sorun değil; gövdedeki "doğru mu, yanlış mı?" düşük önemle işaretlenir. Soru artık
+    // anlatımın sonunda: üstteki cümleyi geri soran soru öbür ekranlardaki gibi orta önemle işaretlenir (dersi düşürmez).
+    expect(found.map((issue) => `${issue.where}:${issue.severity}`).sort()).toEqual(["screens[0].blocks:medium", "screens[0]:low"]);
     expect(structureOf(good).some((issue) => issue.where.startsWith("screens[0]"))).toBe(false);
   });
 
   // 16 Ekim 2026 Pediatri dersi: şema örneğindeki ilk bölüm çoktan seçmeliydi ve model onu
   // kopyaladı; yaş basamakları gövdede sıralandı; gündelik örnek yalnız "eğriye işler" dedi.
-  it("şema örneği 'önce dene'yi doğru/yanlış gösterir; yaş listesi tablo, örnek iki kavramı ayırır", () => {
+  it("şema örneğinin ilk ekranı anlatımla açılır, sorusu doğru/yanlış ve sonda; yaş listesi tablo, örnek iki kavramı ayırır", () => {
     for (const system of [TEACHER_SYSTEM, TOPIC_TEACHER_SYSTEM]) {
       // 20 Ekim 2026: ilk kavram tek ekran; bölünen (hesaplı) kavram ikinci kavram.
       const firstScreen = system.slice(system.indexOf('"blocks": ['), system.indexOf('"heading": "ikinci kavramın adı"'));
       expect(firstScreen.length).toBeGreaterThan(100);
-      expect(firstScreen.indexOf('"type": "check"')).toBeLessThan(firstScreen.indexOf('"type": "text"'));
+      // 5 Aralık 2026: "önce dene" kalktı; ilk ekranda metin önce, soru sonda.
+      expect(firstScreen.indexOf('"type": "text"')).toBeLessThan(firstScreen.indexOf('"type": "check"'));
       expect(firstScreen).toContain('"type": "trueFalse"');
       expect(firstScreen).toContain('"corrected"');
       expect(firstScreen).not.toContain('"type": "mcq"');
@@ -310,9 +315,9 @@ describe("yapı denetimi", () => {
 
   // 16 Ekim 2026 Gastroenterit dersi: kanca "asıl risk dehidratasyon" dedi, bir adım sonra
   // "önce dene" "temel risk etkenin kendisidir" diye sordu.
-  it("kanca 'önce dene'nin cevabını verirse düşük önemle işaretlenir; tablolu gövde tabloyu saymaz", () => {
+  it("kanca ilk sorunun cevabını verirse düşük önemle işaretlenir; tablolu gövde tabloyu saymaz", () => {
     for (const system of [TEACHER_SYSTEM, TOPIC_TEACHER_SYSTEM]) {
-      expect(system).toContain("o sorunun cevabını vermez");
+      expect(system).toContain("İlk ekranın sorusunun " + "cevabını vermez");
       expect(system).toContain("metin tablonun satırlarını yeniden saymaz");
     }
     const first = good.sections[0]!;
@@ -349,7 +354,7 @@ describe("yapı denetimi", () => {
     expect(TOPIC_TEACHER_SYSTEM).not.toContain("'example' bloğu yalnız kaynakta");
     expect(TOPIC_TEACHER_SYSTEM).toContain("kendin kurduğun basit, adım adım doğrulanabilir");
     // Akış ve anlatım belgeli dersle aynı kaynaktan.
-    for (const rule of ["ÖRNEK VAKA (zorunlu)", "İlk ekranın İLK bloğu bir 'check' bloğudur", "kardeş terimler", "optionWhy", "'Kaynak:'"]) {
+    for (const rule of ["ÖRNEK VAKA (zorunlu)", "İlk ekran doğrudan kısa bir anlatımla açılır", "kardeş terimler", "optionWhy", "'Kaynak:'"]) {
       expect(TOPIC_TEACHER_SYSTEM).toContain(rule);
     }
     expect(teacherSystem("topic")).toBe(TOPIC_TEACHER_SYSTEM);
@@ -430,7 +435,7 @@ describe("öğretmen istemi", () => {
   it("kaynak kuralı, önce dene, kardeş çeldirici, farklı yönden tekrar ve yasaklar istemde", () => {
     expect(TEACHER_SYSTEM).toContain("KAYNAK KURALI");
     expect(TEACHER_SYSTEM).toContain("yeni bir bilgi");
-    expect(TEACHER_SYSTEM).toContain("İlk ekranın İLK bloğu bir 'check' bloğudur (önce dene)");
+    expect(TEACHER_SYSTEM).toContain("İlk ekran doğrudan kısa bir anlatımla açılır; soru başta DEĞİL");
     expect(TEACHER_SYSTEM).toContain("kardeş terimler");
     expect(TEACHER_SYSTEM).toContain("optionWhy");
     expect(TEACHER_SYSTEM).toContain("bir durumdan (olaydan) terim");
