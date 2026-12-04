@@ -139,6 +139,17 @@ for (const width of [390, 1280]) {
     await expect(page.locator(".cx-v3-turn--voice")).toHaveCount(0);
     await expect(page.locator(".cx-v3-turn--teacher").last()).toContainText("Hücreye giren ve çıkan maddeleri seçer.");
     await expect(page.locator(".cx-v3-turn--teacher").last()).toContainText("Seçici geçirgenlik");
+    // Görüşme sonu kısayolları (4 Aralık 2026): tıklanana kadar 0 Kredi; stüdyoyu konuşma kaynağıyla açar.
+    const recap = page.locator("[data-voice-recap]");
+    await expect(recap.getByRole("link", { name: "Bu konuşmadan Kartlar üret · 3 Kredi" })).toHaveAttribute(
+      "href",
+      /^\/studio\/flashcard\?sohbet=.+&baslat=1$/,
+    );
+    await expect(recap.getByRole("link", { name: "Konu Testi çıkar · 4 Kredi" })).toHaveAttribute(
+      "href",
+      /^\/studio\/quiz\?sohbet=.+&baslat=1$/,
+    );
+    for (const link of await recap.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(ended[0]).toMatchObject({
       reason: "user",
       turns: [

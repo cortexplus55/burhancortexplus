@@ -1,13 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Camera, Mic, MicOff, Plus, RotateCcw, Square, X } from "lucide-react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+import { RealtimeVoiceSettings } from "@/components/chat/realtime/realtime-voice-settings";
 import { getCreditState, subscribeCredits } from "@/lib/credits/wallet-store";
-import { LOW_CREDIT_WARNING, REALTIME_MINUTE_CREDITS, type BoardCard } from "@/lib/tutor/realtime/config";
+import {
+  LOW_CREDIT_WARNING,
+  REALTIME_IDLE_WARNING,
+  REALTIME_IMAGE_MAX,
+  REALTIME_MINUTE_CREDITS,
+  REALTIME_RECONNECTING_TEXT,
+  type BoardCard,
+  type RealtimeVoiceId,
+} from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import { readVoicePrefs, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import {
   SESSION_BADGE,
   formatElapsed,
@@ -44,6 +54,10 @@ import "@/styles/realtime-voice.css";
 
   Üst bilgi şeridi (3 Aralık 2026): geçen süre ("01:24"), kalan konuşma süresi ("Kalan ~4 dk"; kurucuda "Sınırsız") ve
   durum rozeti. `infoTarget` verilirse şerit oraya (sohbetin üstündeki yuvaya) çizilir; verilmezse çubuğun en üstünde.
+
+  Pro kalite (4 Aralık 2026): şeritte "Ses ayarları" (Kadın / Erkek Hoca sonraki görüşmede, Yavaş / Normal / Hızlı hemen,
+  Bas-Konuş); kopan bağlantıda "Yeniden bağlanılıyor..." (ek kredi yok); 45 sn sessizlikte "Hâlâ orada mısın?" + "Devam
+  et", 60 sn'de temiz kapanış; görüşmede en çok 10 fotoğraf (dakikaya dahil). Kartlar: formül, kilit kavram, özet.
 */
 
 export type RealtimeVoiceBarProps = {
@@ -75,6 +89,12 @@ export const STATUS_TEXT: Record<Exclude<RealtimeTutorStatus, "error">, string> 
 };
 
 export const MUTED_TEXT = "Mikrofonun kapalı";
+export const PTT_IDLE_TEXT = "Konuşmak için basılı tut";
+export const PTT_HOLD_LABEL = "Basılı tut ve konuş";
+export const PTT_HELD_TEXT = "Dinliyor, bırakınca cevaplayacak";
+export const IDLE_CONTINUE_LABEL = "Devam et";
+export const IMAGE_LIMIT_TEXT = `Bu görüşmede en çok ${REALTIME_IMAGE_MAX} fotoğraf gönderebilirsin.`;
+export const IMAGE_FAILED_TEXT = "Görsel gönderilemedi. Daha küçük bir fotoğrafla yeniden dene.";
 export const CREDIT_INVITE_TITLE = "Sesli ders için kredin yetmiyor";
 export const CREDIT_INVITE_BODY = `Dakikası ${REALTIME_MINUTE_CREDITS} Kredi; söylediklerin sohbetine kaydedilir.`;
 
@@ -86,11 +106,13 @@ function SessionInfo({
   elapsed,
   remaining,
   muted,
+  settings,
 }: {
   status: SessionBadgeStatus;
   elapsed: number | null;
   remaining: string | null;
   muted: boolean;
+  settings?: ReactNode;
 }) {
   return (
     <div className="cx-rv-info" role="group" aria-label="Görüşme bilgisi" data-status={status}>
@@ -103,6 +125,7 @@ function SessionInfo({
         <span className="cx-rv-info-dot" aria-hidden="true" />
         {muted && status === "listening" ? "Mikrofon kapalı" : SESSION_BADGE[status]}
       </span>
+      {settings}
     </div>
   );
 }
@@ -155,6 +178,13 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const reportedRef = useRef(false);
   const lastResultRef = useRef<RealtimeEndResult | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Ses ayarları bu tarayıcıda (4 Aralık 2026); ses bir sonraki görüşmede, hız ve bas-konuş hemen geçerli.
+  const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
+  const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => prefs.voice);
+  const savePrefs = (next: VoicePrefs) => {
+    setPrefs(next);
+    writeVoicePrefs(next);
+  };
 
   const report = (result: RealtimeEndResult) => {
     if (reportedRef.current) return;
@@ -169,10 +199,13 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     deps: props.deps,
     onTranscript: props.onTranscript,
     onBoardCard: props.onBoardCard,
+    voice: prefs.voice,
+    speed: prefs.speed,
+    pushToTalk: prefs.pushToTalk,
     onEnded: (result) => {
       lastResultRef.current = result;
-      // Normal bitiş: çubuğun işi bitti. Hata ya da davet: öğrenci paneli kapatınca bildirilir.
-      if (result.reason === "user" || result.reason === "replaced") report(result);
+      // Normal bitiş (öğrenci, yeni oturum, uzun sessizlik): çubuğun işi bitti. Hata ya da davet: öğrenci paneli kapatınca.
+      if (result.reason === "user" || result.reason === "replaced" || result.reason === "idle") report(result);
     },
   });
 
@@ -186,15 +219,43 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
-  const live = tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking";
+  const live =
+    !tutor.reconnecting && (tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking");
+  const imagesDone = tutor.imagesLeft <= 0;
 
   const onPick = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    const sent = await tutor.sendImage(file);
-    setNotice(sent ? null : "Görsel gönderilemedi. Daha küçük bir fotoğrafla yeniden dene.");
+    const result = await tutor.sendImage(file);
+    setNotice(result === "sent" ? null : result === "limit" ? IMAGE_LIMIT_TEXT : IMAGE_FAILED_TEXT);
   };
+
+  const pickImage = (input: HTMLInputElement | null) => {
+    if (imagesDone) {
+      setNotice(IMAGE_LIMIT_TEXT);
+      return;
+    }
+    input?.click();
+  };
+
+  const settings = (
+    <RealtimeVoiceSettings
+      voice={prefs.voice}
+      sessionVoice={sessionVoice}
+      speed={tutor.speed}
+      pushToTalk={tutor.pushToTalk}
+      onVoice={(voice) => savePrefs({ ...prefs, voice })}
+      onSpeed={(speed) => {
+        tutor.setSpeed(speed);
+        savePrefs({ ...prefs, speed });
+      }}
+      onPushToTalk={(on) => {
+        tutor.setPushToTalk(on);
+        savePrefs({ ...prefs, pushToTalk: on });
+      }}
+    />
+  );
 
   const close = () => {
     report(
@@ -210,6 +271,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     reportedRef.current = false;
     lastResultRef.current = null;
     setNotice(null);
+    // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
+    setSessionVoice(prefs.voice);
     void tutor.start();
   };
 
@@ -218,13 +281,22 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     close();
   };
 
-  const orbMode: OrbMode = tutor.status === "error" || tutor.status === "ended" ? "idle" : tutor.status;
+  const orbMode: OrbMode =
+    tutor.status === "error" || tutor.status === "ended" ? "idle" : tutor.reconnecting ? "connecting" : tutor.status;
   const statusText =
     tutor.status === "error"
       ? (tutor.message ?? "")
-      : tutor.muted && tutor.status === "listening"
-        ? MUTED_TEXT
-        : STATUS_TEXT[tutor.status];
+      : tutor.status === "ended" && tutor.message
+        ? tutor.message
+        : tutor.reconnecting
+          ? REALTIME_RECONNECTING_TEXT
+          : tutor.pushToTalk && tutor.status === "listening"
+            ? tutor.talkHeld
+              ? PTT_HELD_TEXT
+              : PTT_IDLE_TEXT
+            : tutor.muted && tutor.status === "listening"
+              ? MUTED_TEXT
+              : STATUS_TEXT[tutor.status];
 
   const problem = tutor.status === "error" ? tutor.problem : null;
   const action = problem ? PROBLEM_ACTION[problem] : null;
@@ -241,10 +313,19 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       minuteSeconds: tutor.minuteSeconds,
     }),
   );
-  const infoStatus: SessionBadgeStatus | null =
-    tutor.status === "connecting" || live ? (tutor.status as SessionBadgeStatus) : null;
+  const infoStatus: SessionBadgeStatus | null = tutor.reconnecting
+    ? "reconnecting"
+    : tutor.status === "connecting" || live
+      ? (tutor.status as SessionBadgeStatus)
+      : null;
   const info = infoStatus ? (
-    <SessionInfo status={infoStatus} elapsed={live ? tutor.elapsed : null} remaining={remaining} muted={tutor.muted} />
+    <SessionInfo
+      status={infoStatus}
+      elapsed={live || tutor.reconnecting ? tutor.elapsed : null}
+      remaining={remaining}
+      muted={tutor.muted && !tutor.pushToTalk}
+      settings={settings}
+    />
   ) : null;
 
   return (
@@ -286,6 +367,49 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             {LOW_CREDIT_WARNING}
           </p>
         ) : null}
+        {live && tutor.idleWarning ? (
+          <div className="cx-rv-idle" role="alert" data-idle-warning="">
+            <p className="cx-rv-idle-text">{REALTIME_IDLE_WARNING}</p>
+            <button type="button" className="cx-rv-cta cx-brand" onClick={tutor.keepAlive}>
+              {IDLE_CONTINUE_LABEL}
+            </button>
+          </div>
+        ) : null}
+
+        {/* Bas-Konuş (4 Aralık 2026): kendi tam genişlik satırında, büyük basılı tutma hedefi (telefonda da tek satır). */}
+        {tutor.pushToTalk && !problem && tutor.status !== "ended" && tutor.status !== "idle" ? (
+          <button
+            type="button"
+            className="cx-rv-ptt"
+            data-held={tutor.talkHeld ? "true" : undefined}
+            aria-pressed={tutor.talkHeld}
+            disabled={!live}
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              tutor.holdToTalk();
+            }}
+            onPointerUp={tutor.releaseTalk}
+            onPointerCancel={tutor.releaseTalk}
+            onLostPointerCapture={tutor.releaseTalk}
+            onKeyDown={(event) => {
+              if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+                event.preventDefault();
+                tutor.holdToTalk();
+              }
+            }}
+            onKeyUp={(event) => {
+              if (event.key === " " || event.key === "Enter") {
+                event.preventDefault();
+                tutor.releaseTalk();
+              }
+            }}
+            onBlur={tutor.releaseTalk}
+            onContextMenu={(event) => event.preventDefault()}
+          >
+            <Mic aria-hidden="true" />
+            {PTT_HOLD_LABEL}
+          </button>
+        ) : null}
 
         <div className="cx-rv-row">
           <VoiceOrb mode={orbMode} readLevels={tutor.readLevels} />
@@ -325,32 +449,36 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
                 <button
                   type="button"
                   className="cx-rv-icon cx-glass"
-                  aria-label="Görsel ekle"
+                  aria-label={`Görsel ekle (kalan ${tutor.imagesLeft})`}
+                  aria-disabled={imagesDone || undefined}
                   disabled={!live}
-                  onClick={() => fileRef.current?.click()}
+                  onClick={() => pickImage(fileRef.current)}
                 >
                   <Plus aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   className="cx-rv-icon cx-glass"
-                  aria-label="Fotoğraf çek"
+                  aria-label={`Fotoğraf çek (kalan ${tutor.imagesLeft})`}
+                  aria-disabled={imagesDone || undefined}
                   disabled={!live}
-                  onClick={() => cameraRef.current?.click()}
+                  onClick={() => pickImage(cameraRef.current)}
                 >
                   <Camera aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  className="cx-rv-icon cx-glass"
-                  aria-label={tutor.muted ? "Mikrofonu aç" : "Mikrofonu kapat"}
-                  aria-pressed={tutor.muted}
-                  data-muted={tutor.muted ? "true" : undefined}
-                  disabled={!live}
-                  onClick={tutor.toggleMute}
-                >
-                  {tutor.muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
-                </button>
+                {tutor.pushToTalk ? null : (
+                  <button
+                    type="button"
+                    className="cx-rv-icon cx-glass"
+                    aria-label={tutor.muted ? "Mikrofonu aç" : "Mikrofonu kapat"}
+                    aria-pressed={tutor.muted}
+                    data-muted={tutor.muted ? "true" : undefined}
+                    disabled={!live}
+                    onClick={tutor.toggleMute}
+                  >
+                    {tutor.muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
+                  </button>
+                )}
               </div>
               <button type="button" className="cx-rv-stop" aria-label="Dersi bitir" onClick={tutor.stop}>
                 <Square aria-hidden="true" />

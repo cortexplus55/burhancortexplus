@@ -83,11 +83,14 @@ export const STT_NUMBER_GUIDE =
   "bir, iki, üç, yedi, on birbirine karıştırılmaz. Soru numarası, yüzde, kesir, formül ve birimi eksiksiz yaz.";
 
 /**
- * Yazıya döküm modelinin ipucu metni (serbest metin). Sıra: genel çerçeve, aktif ders, sayı/süre kılavuzu, öğrencinin
- * konuları, evrensel terimler. Sınır aşılırsa kesilen evrensel liste olur; aktif ders, kılavuz ve öğrencinin kendi
- * konuları kalır.
+ * Yazıya döküm modelinin ipucu metni (serbest metin). Sıra: genel çerçeve, sayı/süre kılavuzu, öğrencinin konuları,
+ * evrensel terimler. Sınır aşılırsa kesilen evrensel liste olur; kılavuz ve öğrencinin kendi konuları kalır.
+ *
+ * Konu kilidi yok (4 Aralık 2026, Burhan): eski ipucu "Öğrenci sınav konularını soruyor. Aktif ders: …" diyordu; döküm
+ * başka dersten (ör. hukuk) gelen soruyu da seçili hazırlığın terimlerine çekebiliyordu. Çerçeve artık her dersten ve
+ * gündelik konulardan soru gelebileceğini söyler; öğrencinin konuları yalnız terim yazımı için bir liste.
  */
-export function buildTranscriptionPrompt(prepTerms: readonly string[] = [], activeTopic: string | null = null): string {
+export function buildTranscriptionPrompt(prepTerms: readonly string[] = []): string {
   const own: string[] = [];
   let ownChars = 0;
   for (const term of unique(prepTerms.map((item) => cleanSttTerm(item)), STT_PREP_TERM_MAX)) {
@@ -98,12 +101,11 @@ export function buildTranscriptionPrompt(prepTerms: readonly string[] = [], acti
   const ownKeys = new Set(own.map(fold));
   const universal = STT_UNIVERSAL_TERMS.filter((term) => !ownKeys.has(fold(term)));
   const head =
-    "Türkçe birebir özel ders konuşması. Öğrenci sınav konularını soruyor. Kısaltmaları ve terimleri Türkçe ders " +
-    "kitabındaki yazımıyla yaz; kelimenin ilk ve son sesini düşürme, kısaltmayı yarım bırakma.";
-  const topic = cleanSttTerm(activeTopic);
-  const topicLine = topic ? ` Aktif ders: ${topic}.` : "";
-  const ownLine = own.length ? ` Öğrencinin çalıştığı konular ve terimler: ${own.join("; ")}.` : "";
-  let text = `${head}${topicLine} ${STT_NUMBER_GUIDE}${ownLine} Sık geçen terimler: `;
+    "Türkçe birebir özel ders konuşması. Öğrenci her dersten ve gündelik konulardan soru sorabilir; söylediğini " +
+    "duyduğun gibi yaz, başka bir konuya benzetme. Kısaltmaları ve terimleri Türkçe ders kitabındaki yazımıyla yaz; " +
+    "kelimenin ilk ve son sesini düşürme, kısaltmayı yarım bırakma.";
+  const ownLine = own.length ? ` Öğrencinin kayıtlı konularından terimler (yalnız yazım için): ${own.join("; ")}.` : "";
+  let text = `${head} ${STT_NUMBER_GUIDE}${ownLine} Sık geçen terimler: `;
   const kept: string[] = [];
   for (const term of universal) {
     const next = kept.length ? `, ${term}` : term;

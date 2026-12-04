@@ -7,6 +7,7 @@ import {
   type RealtimeAccess,
   type RealtimeEndReason,
   type RealtimeUsageSnapshot,
+  type RealtimeVoiceId,
 } from "@/lib/tutor/realtime/config";
 
 /*
@@ -27,8 +28,12 @@ export type RealtimeSessionState = {
    * eski oturumda yok: uçlar onu yeni kuralla işlemez, yalnız kapatır (eski ayırmayı takılı ayırma temizliği iade eder).
    */
   billing?: 2;
-  /** OpenAI çağrı kimliği (Location başlığının son parçası). */
+  /** OpenAI çağrı kimliği (Location başlığının son parçası); yeniden bağlanınca yenisi yazılır. */
   callId: string | null;
+  /** Öğretmenin sesi (yeniden bağlanmada aynı ses; 4 Aralık 2026). Eski oturumda yok: varsayılan ses. */
+  voice?: RealtimeVoiceId;
+  /** Bu oturumdaki yeniden bağlanma sayısı (sınır `REALTIME_RESUME_MAX`). */
+  reconnects?: number;
   access: RealtimeAccess;
   /** Sunucu saatiyle oturumun açıldığı an (OpenAI çağrısı kurulunca). */
   startedAt: number;

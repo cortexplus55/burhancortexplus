@@ -4,7 +4,8 @@ import { errorResponse, withUser } from "@/lib/api/guards";
 import { getCreditCost } from "@/lib/credits/rules";
 import { mergeDistinctCards, teacherCardsLoop } from "@/lib/learning/teacher-cards";
 import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
-import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
+import { conversationTeacherSource, studioTeacherSource, type StudioTeacherSource } from "@/lib/learning/studio-teacher-source";
+import { loadConversationSource } from "@/lib/tutor/realtime/conversation-source";
 import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
 
 const bodySchema = z.object({
@@ -17,6 +18,11 @@ const bodySchema = z.object({
   outcomeId: z.string().regex(/^[a-z0-9-]{3,60}#\d{1,4}$/).optional(),
   /** "Yeni Kartlarla Üret" (3 Aralık 2026, kural D): bu oturumun önceki deste kimlikleri; kartlar sunucuda okunur. */
   previousSetIds: z.array(z.string().uuid()).max(10).optional(),
+  /**
+   * Sesli görüşme sonu kısayolu (4 Aralık 2026): kartlar bu sohbetin metninden. Sahiplik sunucuda; verilince belge
+   * yok sayılır.
+   */
+  conversationId: z.string().uuid().optional(),
 });
 
 /**
@@ -32,12 +38,20 @@ export async function POST(request: Request) {
 
   const parsedBody = bodySchema.safeParse(await request.json());
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
-  const { topic, count, documentId, outcomeId } = parsedBody.data;
+  const { topic, count, outcomeId, conversationId } = parsedBody.data;
+  const documentId = conversationId ? undefined : parsedBody.data.documentId;
 
   // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; kredi yetmezse motor 402 `INSUFFICIENT_CREDITS` döner.
 
-  // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
-  const source = await studioTeacherSource(service, { userId, topic, documentId });
+  // Kredi ayrılmadan önce: belge (ya da sohbet) hazır değilse net sebep, kayıp yok.
+  let source: StudioTeacherSource | null;
+  if (conversationId) {
+    const conversation = await loadConversationSource(service, { userId, conversationId });
+    if (!conversation) return errorResponse(409, "conversation_not_ready");
+    source = conversationTeacherSource(conversation.text);
+  } else {
+    source = await studioTeacherSource(service, { userId, topic, documentId });
+  }
   if (!source) return errorResponse(409, "document_not_ready");
   // Yeni deste (kural D): önceki destelerin kartları yazara kuralla gider; kalıp kopyası kart elenir. Eski deste silinmez.
   const previousQuestions = parsedBody.data.previousSetIds?.length
@@ -114,9 +128,11 @@ export async function POST(request: Request) {
   return NextResponse.json({
     setId: set.id,
     title,
-    source: documentId
-      ? { kind: "document", documentId, fileName: source.fileName, wholeDocument: source.wholeDocument, matched: source.matched }
-      : { kind: "topic" },
+    source: conversationId
+      ? { kind: "conversation", conversationId }
+      : documentId
+        ? { kind: "document", documentId, fileName: source.fileName, wholeDocument: source.wholeDocument, matched: source.matched }
+        : { kind: "topic" },
     count: outcome.result.length,
     creditsUsed: await getCreditCost("FLASHCARD_GENERATE"),
     cards: (rows ?? []).map((card) => ({

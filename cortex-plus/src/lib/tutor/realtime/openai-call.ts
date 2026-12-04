@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 import { guardedFetch, isQuotaExhaustedText, openaiClient } from "@/lib/ai/openai-client";
 import { BOARD_TOOL } from "@/lib/tutor/realtime/board-cards";
 import {
+  REALTIME_DEFAULT_SPEED,
   REALTIME_MODEL,
+  REALTIME_SPEED_VALUES,
+  REALTIME_VOICE_IDS,
+  type RealtimeVoiceId,
   REALTIME_TRANSCRIBE_LANGUAGE,
   REALTIME_TRANSCRIBE_MODEL,
-  REALTIME_VAD_PREFIX_MS,
-  REALTIME_VAD_SILENCE_MS,
-  REALTIME_VAD_THRESHOLD,
+  REALTIME_TURN_DETECTION,
   REALTIME_VOICE,
 } from "@/lib/tutor/realtime/config";
 import { buildTranscriptionPrompt } from "@/lib/tutor/realtime/stt-prompt";
@@ -29,12 +31,27 @@ export const REALTIME_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
 export const REALTIME_MAX_OUTPUT_TOKENS = 1800;
 const CREATE_TIMEOUT_MS = 15_000;
 
+/** Konuşma hızı yalnız seçeneklerden biri; değilse normal (1). */
+export function realtimeSpeed(value: unknown): number {
+  return typeof value === "number" && REALTIME_SPEED_VALUES.includes(value) ? value : REALTIME_DEFAULT_SPEED;
+}
+
+/** Öğretmenin sesi yalnız seçeneklerden biri; değilse varsayılan (`marin`). */
+export function realtimeVoice(value: unknown): RealtimeVoiceId {
+  return REALTIME_VOICE_IDS.find((id) => id === value) ?? REALTIME_VOICE;
+}
+
 /**
  * Oturum ayarı (`session` alanı). `sttTerms`: öğrencinin hazırlığının konu başlıkları; yazıya döküm ipucuna girer
- * (evrensel sınav ve ders terimleriyle birlikte), böylece dersin kendi terimleri doğru yazılır. `sttTopic`: aktif
- * dersin / hazırlığın adı (ipucunun başında "Aktif ders").
+ * (evrensel sınav ve ders terimleriyle birlikte), böylece dersin kendi terimleri doğru yazılır. `voice` ve `speed`
+ * öğrencinin ayarından (4 Aralık 2026); geçersiz değer varsayılana düşer.
  */
-export function realtimeSessionConfig(input: { instructions: string; sttTerms?: readonly string[]; sttTopic?: string | null }) {
+export function realtimeSessionConfig(input: {
+  instructions: string;
+  sttTerms?: readonly string[];
+  voice?: unknown;
+  speed?: unknown;
+}) {
   return {
     type: "realtime" as const,
     model: REALTIME_MODEL,
@@ -45,23 +62,16 @@ export function realtimeSessionConfig(input: { instructions: string; sttTerms?: 
       input: {
         // Birebir derste öğrenci cihaza yakın konuşur: yakın alan süzgeci (uzak alan süzgeci zayıf son sesleri yiyebiliyor).
         noise_reduction: { type: "near_field" as const },
-        // Dil açıkça Türkçe (otomatik dil algılama yok); ipucu: aktif ders, sayı/süre kılavuzu, terimler.
+        // Dil açıkça Türkçe (otomatik dil algılama yok); ipucu: sayı/süre kılavuzu, terimler (konu kilidi yok).
         transcription: {
           model: REALTIME_TRANSCRIBE_MODEL,
           language: REALTIME_TRANSCRIBE_LANGUAGE,
-          prompt: buildTranscriptionPrompt(input.sttTerms ?? [], input.sttTopic ?? null),
+          prompt: buildTranscriptionPrompt(input.sttTerms ?? []),
         },
-        // Söz, 750 ms sessizlikten sonra bitmiş sayılır; 450 ms baş payı ilk heceyi tutar; sözünü keserse öğretmen susar.
-        turn_detection: {
-          type: "server_vad" as const,
-          threshold: REALTIME_VAD_THRESHOLD,
-          prefix_padding_ms: REALTIME_VAD_PREFIX_MS,
-          silence_duration_ms: REALTIME_VAD_SILENCE_MS,
-          create_response: true,
-          interrupt_response: true,
-        },
+        // Söz, 1100 ms sessizlikten sonra bitmiş sayılır; 450 ms baş payı ilk heceyi tutar; sözünü keserse öğretmen susar.
+        turn_detection: { ...REALTIME_TURN_DETECTION },
       },
-      output: { voice: REALTIME_VOICE },
+      output: { voice: realtimeVoice(input.voice), speed: realtimeSpeed(input.speed) },
     },
     tools: [BOARD_TOOL],
     tool_choice: "auto",

@@ -26,14 +26,8 @@ import {
   saysDontKnow,
   tutorLadderLine,
 } from "@/lib/teacher/tutor-pacing";
-import {
-  activePrepFromIndex,
-  activePrepTurnLines,
-  inviteAnswer,
-  isSubjectTurn,
-  PREP_INVITE_DECLINED_LINE,
-  readPrepInvite,
-} from "@/lib/teacher/active-prep";
+import { activePrepFromIndex, activePrepTurnLines, isSubjectTurn } from "@/lib/teacher/active-prep";
+import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
 import {
   CHECK_UNDERSTANDING_LINE,
   CONNECT_CONCEPTS_LINE,
@@ -172,7 +166,7 @@ describe("canlı özel ders hocası kimliği (istem)", () => {
   });
 
   it("ad yalnız ilk temasta (ilk öğretmen yanıtı ya da karşılama cevabı); sonraki turlarda yok; ad yoksa satır yok", () => {
-    const base = { message: "Zeltron dalgası nedir?", welcomeAnswer: false, activePrep: null, gaps: null, suggestTopic: null };
+    const base = { message: "Zeltron dalgası nedir?", welcomeAnswer: false, activePrep: null, gaps: null };
     expect(liveTutorTurn({ ...base, history: [], studentName: "Elif" }).lines).toContain(firstContactLine("Elif"));
     expect(firstContactLine("Elif")).toContain("(«Elif»)");
     expect(liveTutorTurn({ ...base, history: [user("Selam"), tutor("Merhaba!")], studentName: "Elif" }).lines.join("\n")).not.toContain("İLK TEMAS");
@@ -259,7 +253,7 @@ describe("aktif hazırlık hafızası: öneri bir kez, red sonrası yok", () => 
     expect(prep.topics).toEqual(["Zeltron Dalgaları", "Varnik Döngüsü", "Kestar Ölçümü"]);
     expect(activePrepFromIndex(INDEX, null)).toBeNull();
     expect(activePrepFromIndex(INDEX, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")).toBeNull();
-    expect(activePrepTurnLines({ prep: null, history: [], message: "Morvala yasası nedir?", suggestTopic: null }).lines).toEqual([]);
+    expect(activePrepTurnLines({ prep: null }).lines).toEqual([]);
   });
 
   it("konu sorusu tanıyıcısı: soru/istek ve içerik sözcüğü; selam, takip, komut ve 'bilmiyorum' değil", () => {
@@ -272,61 +266,26 @@ describe("aktif hazırlık hafızası: öneri bir kez, red sonrası yok", () => 
 
   const offTopic = [user("Morvala yasası nedir?"), tutor("Morvala yasası iki kuvvetin dengesidir. Sence hangisi baskın?")];
 
-  it("hazırlık dışı konuda bir tur geçince öneri; bilgi satırı her turda; ilk turda öneri yok", () => {
-    const first = activePrepTurnLines({ prep, history: [], message: "Morvala yasası nedir?", suggestTopic: "Varnik Döngüsü" });
-    expect(first.invite).toBe("none");
-    expect(first.lines).toHaveLength(1);
-    expect(first.lines[0]).toContain("AKTİF HAZIRLIK (bilgi)");
-    expect(first.lines[0]).toContain("«Zeltron Bilimi» (sınava 12 gün; konuları: Zeltron Dalgaları, Varnik Döngüsü, Kestar Ölçümü)");
-    const second = activePrepTurnLines({ prep, history: offTopic, message: "Peki morvala yasasının istisnaları neler?", suggestTopic: "Varnik Döngüsü" });
-    expect(second.invite).toBe("invite");
-    const invite = second.lines[1]!;
-    expect(invite).toContain("yalnız bir kez");
-    expect(invite).toContain("Önce bu turun sorusuna tam ve gönülden yardım et");
-    expect(invite).toContain("önerebileceğin konu: «Varnik Döngüsü»");
-    expect(invite).toContain("Konu aslında bu hazırlığın konularındansa bu satırı yok say");
+  it("konu kilidi yok (4 Aralık 2026): aktif hazırlık yalnız arka plan bilgisi; davet ya da konuya dönüş satırı yok", () => {
+    const lines = activePrepTurnLines({ prep }).lines;
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("AKTİF HAZIRLIK (yalnız arka plan bilgisi)");
+    expect(lines[0]).toContain("«Zeltron Bilimi» (sınava 12 gün; konuları: Zeltron Dalgaları, Varnik Döngüsü, Kestar Ölçümü)");
+    expect(lines[0]).toContain("değilse bu satırı yok say");
+    for (const message of ["Peki morvala yasasının istisnaları neler?", "yok, buradan devam edelim", "olur, geçelim"]) {
+      const turn = liveTutorTurn({ message, history: offTopic, welcomeAnswer: false, studentName: null, activePrep: prep, gaps: null });
+      expect(turn.lines.join("\n"), message).not.toContain("DAVETİ");
+      expect(turn.lines.join("\n"), message).not.toContain("konularına dön");
+      expect(turn.lines.filter((line) => line.startsWith("AKTİF HAZIRLIK"))).toHaveLength(1);
+    }
   });
 
-  it("hazırlığın konusu anılınca öneri yok", () => {
-    const history = [user("Zeltron dalgaları nedir?"), tutor("Titreşimdir. Sence?")];
-    expect(readPrepInvite(history, "Peki varnik döngüsü nasıl işler?", prep).kind).toBe("none");
-    expect(readPrepInvite([], "Kestar ölçümü nedir?", prep).kind).toBe("none");
-  });
-
-  const invited = [...offTopic, user("Peki morvala yasasının istisnaları neler?"), tutor("İki istisnası var. Bunu bitirince istersen «Zeltron Bilimi» konularına dönebiliriz. Hangisini merak ediyorsun?")];
-
-  it("red: saygıyla devam, öneri tekrar edilmez; sonraki turlarda da yok", () => {
-    const reply = activePrepTurnLines({ prep, history: invited, message: "yok, buradan devam edelim", suggestTopic: null });
-    expect(reply.lines).toContain(PREP_INVITE_DECLINED_LINE);
-    expect(PREP_INVITE_DECLINED_LINE).toContain("yeniden davet etme");
-    const later = [...invited, user("yok, buradan devam edelim"), tutor("Tamam. Birinci istisna şudur. Sence neden?")];
-    const after = activePrepTurnLines({ prep, history: later, message: "Morvala katsayısı kaçtır?", suggestTopic: null });
-    expect(after.invite).toBe("done");
-    expect(after.lines).toHaveLength(1);
-  });
-
-  it("kabul: önerilen konudan başla; belirsiz cevap satır açmaz", () => {
-    expect(inviteAnswer("olur, geçelim", prep)).toBe("accepted");
-    expect(inviteAnswer("Varnik döngüsüne bakalım", prep)).toBe("accepted");
-    expect(inviteAnswer("şimdi değil", prep)).toBe("declined");
-    expect(inviteAnswer("ikinci istisna ne?", prep)).toBe("other");
-    const accepted = activePrepTurnLines({ prep, history: invited, message: "olur, geçelim", suggestTopic: "Varnik Döngüsü" });
-    expect(accepted.lines[1]).toContain("önerdiğin «Varnik Döngüsü» konusundan");
-    expect(activePrepTurnLines({ prep, history: invited, message: "ikinci istisna ne?", suggestTopic: null }).lines).toHaveLength(1);
-  });
-
-  it("karşılama, komut ve test turunda öneri yapılmaz (öğrenci yön verdi)", () => {
-    const turn = liveTutorTurn({
-      message: MORE_COMMANDS[1]!.prompt,
-      history: offTopic,
-      welcomeAnswer: false,
-      studentName: null,
-      activePrep: prep,
-      gaps: null,
-      suggestTopic: null,
-    });
-    expect(turn.invite).toBe("none");
-    expect(turn.lines.join("\n")).not.toContain("AKTİF HAZIRLIK DAVETİ");
+  it("konu kilidi kuralı ana sohbet isteminin en başında (seçili hazırlık yalnız arka plan)", () => {
+    expect(TOPIC_FREEDOM_RULE).toBe(
+      "Aktif sınav hazırlığı yalnızca arka plan bilgisidir. Kullanıcı başka bir konu sorarsa veya 'bunu istemiyorum / farklı bir şey' derse aktif hazırlık konusunu DERHAL bırak. Hukuk, tarih, matematik, kavram veya gündelik ders sorusu fark etmeksizin doğrudan kullanıcının sorduğu soruya net ve doğru cevap ver; kullanıcı tekrar istemedikçe eski konuya geri dönme.",
+    );
+    const route = readFileSync("src/app/api/ai/chat/route.ts", "utf8");
+    expect(route).toContain('content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\\n\\n`}${SYSTEM_GUARDRAIL}');
   });
 });
 
@@ -367,7 +326,7 @@ describe("dinamik takip soruları", () => {
     expect(route.indexOf("followUpsAllowed = !liveTurn.noFollowUps;")).toBeGreaterThan(
       route.indexOf("if (v2Session && !turn.crisis && !turn.feelingOnly) {"),
     );
-    const base = { history: [], studentName: null, activePrep: null, gaps: null, suggestTopic: null };
+    const base = { history: [], studentName: null, activePrep: null, gaps: null };
     expect(liveTutorTurn({ ...base, message: "Selam", welcomeAnswer: true }).noFollowUps).toBe(true);
     expect(liveTutorTurn({ ...base, message: MORE_COMMANDS[5]!.prompt, welcomeAnswer: false }).noFollowUps).toBe(true);
     expect(liveTutorTurn({ ...base, message: "Zeltron dalgası nedir?", welcomeAnswer: false }).noFollowUps).toBe(false);
@@ -386,7 +345,7 @@ describe("dinamik takip soruları", () => {
 
 describe("'Daha fazla' komutları", () => {
   const turnFor = (message: string, gaps: Parameters<typeof findGapsLine>[0] = null) =>
-    liveTutorTurn({ message, history: [], welcomeAnswer: false, studentName: null, activePrep: null, gaps, suggestTopic: null });
+    liveTutorTurn({ message, history: [], welcomeAnswer: false, studentName: null, activePrep: null, gaps });
 
   it("her komut tanınır ve kendi tur satırını alır", () => {
     const expected: Record<string, string> = {
@@ -439,7 +398,7 @@ describe("'Daha fazla' komutları", () => {
     expect(lines).toContain(testRunLine(2));
     expect(lines.join("\n")).not.toContain("CEVAP MERDİVENİ");
     expect(testRunLine(2)).toContain("bu, 2. cevabı");
-    expect(liveTutorTurn({ message: "uzunluğu", history: later, welcomeAnswer: false, studentName: null, activePrep: null, gaps: null, suggestTopic: null }).testRun).toEqual({ answered: 2 });
+    expect(liveTutorTurn({ message: "uzunluğu", history: later, welcomeAnswer: false, studentName: null, activePrep: null, gaps: null }).testRun).toEqual({ answered: 2 });
   });
 });
 
@@ -447,7 +406,7 @@ describe("'Daha fazla' komutları", () => {
 
 describe("karşılama cevabı ve öğretmen notunun zorlanması", () => {
   it("karşılama turu: teşekkür, hatırlayacağını söyle, nasıl ilerleyeceğinizi öner, tek soru; merdiven yok", () => {
-    const turn = liveTutorTurn({ message: "Kısa adımlarla öğreniyorum, varnik döngüsünde zorlanıyorum", history: [], welcomeAnswer: true, studentName: "Elif", activePrep: null, gaps: null, suggestTopic: null });
+    const turn = liveTutorTurn({ message: "Kısa adımlarla öğreniyorum, varnik döngüsünde zorlanıyorum", history: [], welcomeAnswer: true, studentName: "Elif", activePrep: null, gaps: null });
     expect(turn.lines).toContain(WELCOME_ANSWER_LINE);
     expect(turn.command).toBeNull();
     expect(WELCOME_ANSWER_LINE).toContain("Kısa ve sıcak bir teşekkürle başla");

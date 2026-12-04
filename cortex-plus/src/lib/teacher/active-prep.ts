@@ -1,8 +1,7 @@
-import { isAnswerTo } from "@/lib/ai/teacher-v2-session";
 import { matchChatMaterial, type ChatMaterialIndex, type ChatPrepCandidate } from "@/lib/ai/chat-material-link";
 import { withoutOutcomeCode } from "@/lib/learning/path-labels";
 import { looksLikeQuestion } from "@/lib/learning/tutor-answer";
-import { followUpKind, looksLikeProblem, type TurnHistoryItem } from "@/lib/learning/tutor-turn";
+import { followUpKind, looksLikeProblem } from "@/lib/learning/tutor-turn";
 import { moreCommandFromMessage } from "@/lib/teacher/more-commands";
 import { saysDontKnow } from "@/lib/teacher/tutor-pacing";
 
@@ -10,15 +9,12 @@ import { saysDontKnow } from "@/lib/teacher/tutor-pacing";
   Aktif hazırlık hafızası (öğretmen v3, teacher.v2 ana sohbeti, 21 Kasım 2026, ürün sahibinin istemi). Öğrenci ana
   ekranda bir hazırlık seçtiyse (sunucuda sahipliği doğrulanmış `contextPrepId`) öğretmen o hazırlığı bilir:
 
-  - örneklerini o alandan seçer (bilgi satırı);
-  - öğrenci hazırlığın konularının dışında bir konu sorarsa önce yardım eder, o konuda bir tur geçtikten sonra BİR KEZ
-    nazikçe kendi sınav konularına dönmeyi önerir; öğrenci geri çevirirse saygıyla devam eder ve o konuşmada yeniden
-    önermez.
+  - soru bu hazırlıkla ilgiliyse örneklerini o alandan seçer (bilgi satırı);
+  - öğrenci başka bir konu sorarsa ya da "bunu istemiyorum" derse o konuyu hemen bırakır (`topic-freedom.ts`, 4 Aralık
+    2026, Burhan). Eski "bir tur sonra bir kez kendi sınav konularına dön" daveti kaldırıldı.
 
-  Durum konuşma geçmişinden okunur (sunucu durumsuzdur): öneri anı geçmişin üzerinden aynı kuralla yeniden hesaplanır
-  (ilk tetiklendiği tur öneri turudur; ondan sonra bir daha öneri yok). Konu eşleştirmesi öğrencinin kendi kayıtlarındaki
-  hazırlık adı, ders türü ve konu başlıklarıyla (`matchChatMaterial`); kod hiçbir ders ya da konu adı bilmez. Konunun
-  gerçekten dışarıda olup olmadığına son kararı model verir: satır "konu aslında bu hazırlıktansa yok say" der.
+  Konu eşleştirmesi öğrencinin kendi kayıtlarındaki hazırlık adı, ders türü ve konu başlıklarıyla (`matchChatMaterial`);
+  kod hiçbir ders ya da konu adı bilmez.
 
   "Genel" bağlamda (seçili hazırlık yok) hiçbiri çalışmaz: o modda hazırlık adı anılmaz (tek hamle kuralı).
   Saf ve modelsiz; veritabanı yok.
@@ -116,85 +112,6 @@ export function isSubjectTurn(text: string): boolean {
   return hasContentWord(raw);
 }
 
-type TurnKind = "prep" | "subject" | "neutral";
-type UserTurn = { text: string; prevTutor: string };
-
-const textOf = (content: unknown) => (typeof content === "string" ? content : "");
-
-function userTurns(history: readonly TurnHistoryItem[], message: string): UserTurn[] {
-  const turns: UserTurn[] = [];
-  let lastTutor = "";
-  for (const item of history) {
-    if (item.role === "assistant") lastTutor = textOf(item.content);
-    else if (item.role === "user") turns.push({ text: textOf(item.content), prevTutor: lastTutor });
-  }
-  turns.push({ text: message, prevTutor: lastTutor });
-  return turns;
-}
-
-function kindOf(turn: UserTurn, prep: ActivePrep): TurnKind {
-  if (mentionsActivePrep(turn.text, prep)) return "prep";
-  if (turn.prevTutor && isAnswerTo(turn.text, turn.prevTutor)) return "neutral";
-  return isSubjectTurn(turn.text) ? "subject" : "neutral";
-}
-
-/** Öneri bu turda yapılabilir mi: konuda en az bir tur geçmiş (konu sorusundan sonra öğretmen bir kez cevaplamış). */
-function inviteDue(kinds: readonly TurnKind[], turns: readonly UserTurn[], at: number): boolean {
-  const text = turns[at]!.text;
-  if (moreCommandFromMessage(text) || saysDontKnow(text)) return false;
-  let earliest = -1;
-  for (let index = at; index >= 0; index -= 1) {
-    const kind = kinds[index]!;
-    if (kind === "prep") break;
-    if (kind === "subject") earliest = index;
-  }
-  return earliest >= 0 && at - earliest >= 1;
-}
-
-export type PrepInviteState =
-  | { kind: "none" }
-  /** Bu tur öneri turu. */
-  | { kind: "invite" }
-  /** Öneri bir önceki turdaydı; öğrencinin bu mesajı ona karşılık. */
-  | { kind: "reply"; answer: "declined" | "accepted" | "other" }
-  /** Öneri bu konuşmada daha önce yapıldı. */
-  | { kind: "done" };
-
-const DECLINE =
-  /\b(?:yok|hayir|istemiyorum|istemem|simdi degil|sonra bakariz|gerek yok|kalsin|olmaz|bos ver|bosver|buradan devam|bundan devam|buna devam|bununla devam|bu konuya devam|bu konudan devam|boyle devam|devam edelim|burada kalalim|once bunu bitirelim)\b/;
-const ACCEPT_SWITCH = /\b(?:gecelim|donelim|gecebiliriz|donebiliriz|baslayalim|gecmek istiyorum|donmek istiyorum)\b/;
-const ACCEPT_SHORT = /^(?:olur|isterim|tamam olur|evet olur|olur tabii|olur tabi|hadi|tabii|tabi)$/;
-
-/** Öneriye verilen karşılık (modelsiz): geri çevirme önce sınanır. */
-export function inviteAnswer(message: string, prep: ActivePrep): "declined" | "accepted" | "other" {
-  const text = fold(message);
-  if (!text) return "other";
-  if (DECLINE.test(text)) return "declined";
-  if (mentionsActivePrep(message, prep) || ACCEPT_SWITCH.test(text) || ACCEPT_SHORT.test(text)) return "accepted";
-  return "other";
-}
-
-/**
- * Aktif hazırlık önerisinin bu turdaki durumu. Öneri anı geçmiş üzerinden yeniden hesaplanır: kural ilk kez hangi
- * turda tuttuysa öneri o turdadır; sonraki turlarda bir daha öneri yok.
- */
-export function readPrepInvite(history: readonly TurnHistoryItem[], message: string, prep: ActivePrep): PrepInviteState {
-  const turns = userTurns(history, message);
-  const kinds = turns.map((turn) => kindOf(turn, prep));
-  const current = turns.length - 1;
-  let first = -1;
-  for (let index = 0; index < turns.length; index += 1) {
-    if (inviteDue(kinds, turns, index)) {
-      first = index;
-      break;
-    }
-  }
-  if (first < 0) return { kind: "none" };
-  if (first === current) return { kind: "invite" };
-  if (first === current - 1) return { kind: "reply", answer: inviteAnswer(message, prep) };
-  return { kind: "done" };
-}
-
 function prepHead(prep: ActivePrep): string {
   const days =
     prep.daysLeft == null || prep.daysLeft < 0 ? "" : prep.daysLeft === 0 ? "sınav bugün" : `sınava ${prep.daysLeft} gün`;
@@ -203,54 +120,19 @@ function prepHead(prep: ActivePrep): string {
   return `«${prep.title}»${extra.length ? ` (${extra.join("; ")})` : ""}`;
 }
 
-/** Her turda (bilgi): öğrencinin çalıştığı hazırlık ve örneklerin alanı. */
+/**
+ * Her turda (yalnız arka plan bilgisi): öğrencinin seçili hazırlığı. Soru bu hazırlıkla ilgiliyse örnekler bu alandan;
+ * değilse satır yok sayılır (konu kilidi yok, `TOPIC_FREEDOM_RULE`).
+ */
 export function activePrepLine(prep: ActivePrep): string {
   return (
-    `AKTİF HAZIRLIK (bilgi): Öğrenci şu an ${prepHead(prep)} hazırlığını çalışıyor. Örnek gerektiğinde mümkünse bu ` +
-    "alandan, doğru ve gerçek durumlar seç; uydurma veri yok."
+    `AKTİF HAZIRLIK (yalnız arka plan bilgisi): Öğrenci ${prepHead(prep)} hazırlığını seçmiş. Soru bu hazırlıkla ` +
+    "ilgiliyse örneklerini bu alandan, doğru ve gerçek durumlardan seç; değilse bu satırı yok say ve sorulan konuya cevap " +
+    "ver. Uydurma veri yok."
   );
 }
 
-export function prepInviteLine(prep: ActivePrep, suggestTopic: string | null): string {
-  const suggestion = suggestTopic ? `; önerebileceğin konu: «${promptLabel(suggestTopic, 50)}»` : "";
-  return (
-    "AKTİF HAZIRLIK DAVETİ — BU TUR (kesin; bu konuşmada yalnız bir kez): Son mesajlarda öğrencinin " +
-    `${prepHead(prep)} hazırlığının konularının dışında bir konu konuşuyorsunuz gibi görünüyor. Önce bu turun sorusuna ` +
-    "tam ve gönülden yardım et. Konu gerçekten bu hazırlığın dışındaysa yanıtının sonuna doğru (son sorundan önce) tek " +
-    `kısa ve sıcak bir cümleyle, ısrar etmeden, bunu bitirince istersen «${prep.title}» konularına dönebileceğinizi söyle` +
-    `${suggestion}. Bu cümle soru olmasın: yanıtın tek sorusu yine konuya dair olsun. Öneriyi bu konuşmada tekrar etme. ` +
-    "Konu aslında bu hazırlığın konularındansa bu satırı yok say."
-  );
-}
-
-export const PREP_INVITE_DECLINED_LINE =
-  "AKTİF HAZIRLIK — BU TUR (kesin): Öğrenci kendi sınav konularına dönme önerini geri çevirdi ya da bu konuyla devam " +
-  "etmek istedi. Saygıyla bu konudan devam et; öneriyi tekrar etme, sitem ya da ısrar yok ve bu konuşmada sınav " +
-  "konularına yeniden davet etme.";
-
-export function prepInviteAcceptedLine(prep: ActivePrep, suggestTopic: string | null): string {
-  const start = suggestTopic
-    ? `önerdiğin «${promptLabel(suggestTopic, 50)}» konusundan (öğrenci başka bir konu söylediyse ondan)`
-    : "öğrencinin söylediği ya da en uygun konudan";
-  return (
-    `AKTİF HAZIRLIK — BU TUR (kesin): Öğrenci «${prep.title}» konularına dönme önerini kabul etti. Tek kısa cümleyle ` +
-    `geçişi yap ve ${start} başla: ilk parçayı kısa anlat ve tek soruyla bitir.`
-  );
-}
-
-/** Aktif hazırlığın bu turdaki satırları (bilgi + öneri durumu). */
-export function activePrepTurnLines(input: {
-  prep: ActivePrep | null;
-  history: readonly TurnHistoryItem[];
-  message: string;
-  suggestTopic: string | null;
-}): { lines: string[]; invite: PrepInviteState["kind"] } {
-  const { prep } = input;
-  if (!prep) return { lines: [], invite: "none" };
-  const lines = [activePrepLine(prep)];
-  const state = readPrepInvite(input.history, input.message, prep);
-  if (state.kind === "invite") lines.push(prepInviteLine(prep, input.suggestTopic));
-  else if (state.kind === "reply" && state.answer === "declined") lines.push(PREP_INVITE_DECLINED_LINE);
-  else if (state.kind === "reply" && state.answer === "accepted") lines.push(prepInviteAcceptedLine(prep, input.suggestTopic));
-  return { lines, invite: state.kind };
+/** Aktif hazırlığın bu turdaki satırı (yalnız bilgi; davet ya da konuya dönüş önerisi yok, 4 Aralık 2026). */
+export function activePrepTurnLines(input: { prep: ActivePrep | null }): { lines: string[] } {
+  return { lines: input.prep ? [activePrepLine(input.prep)] : [] };
 }

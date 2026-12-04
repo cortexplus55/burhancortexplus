@@ -81,7 +81,7 @@ function fakeService(tables: Record<string, Handler>) {
 }
 
 describe("oturum ayarı: Türkçe yazıya döküm", () => {
-  it("büyük model, dil açıkça tr, yakın alan süzgeci; dönüş algılama 450 ms baş payı, 750 ms sessizlik, 0,55 eşik", () => {
+  it("büyük model, dil açıkça tr, yakın alan süzgeci; dönüş algılama 450 ms baş payı, 1100 ms sessizlik, 0,55 eşik", () => {
     const { input } = realtimeSessionConfig({ instructions: "x" }).audio;
     expect(REALTIME_TRANSCRIBE_MODEL).toBe("gpt-4o-transcribe");
     expect(REALTIME_TRANSCRIBE_LANGUAGE).toBe("tr");
@@ -92,11 +92,11 @@ describe("oturum ayarı: Türkçe yazıya döküm", () => {
       type: "server_vad",
       threshold: 0.55,
       prefix_padding_ms: 450,
-      silence_duration_ms: 750,
+      silence_duration_ms: 1100,
       create_response: true,
       interrupt_response: true,
     });
-    expect(REALTIME_VAD_SILENCE_MS).toBe(750);
+    expect(REALTIME_VAD_SILENCE_MS).toBe(1100);
     expect(REALTIME_VAD_PREFIX_MS).toBe(450);
   });
 
@@ -117,7 +117,7 @@ describe("oturum ayarı: Türkçe yazıya döküm", () => {
   it("konu yoksa ipucu yine dolu (evrensel terimler); ayar dakika mikrofonuna göre değişmez", () => {
     const prompt = buildTranscriptionPrompt([]);
     expect(prompt).toContain("KOAH");
-    expect(prompt).not.toContain("Öğrencinin çalıştığı konular");
+    expect(prompt).not.toContain("Öğrencinin kayıtlı konularından");
     // Eski sekme "micProfile" gönderse de gövde kabul edilir ve alan düşer (ayar herkes için yakın alan).
     const parsed = createBodySchema.parse({ sdp: "v=0\r\nteklif-metni", micProfile: "far" });
     expect(parsed).not.toHaveProperty("micProfile");
@@ -190,7 +190,7 @@ describe("öğrencinin hazırlığından terimler (veritabanı)", () => {
       "Astım",
       "Ritim bozuklukları",
     ]);
-    expect(context.instructions).toContain("ÖĞRENCİNİN KONULARI");
+    expect(context.instructions).toContain("ÖĞRENCİNİN KAYITLI KONULARI");
     expect(context.instructions).toContain("Obstrüktif akciğer hastalıkları");
     const prompt = realtimeSessionConfig({ instructions: context.instructions, sttTerms: context.sttTerms }).audio.input.transcription.prompt;
     expect(prompt).toContain("Obstrüktif akciğer hastalıkları");
@@ -256,10 +256,10 @@ describe("talimat: gereksiz doğrulatma yok", () => {
   it("öğrencinin konuları talimata kısa listeyle girer; konu yoksa satır hiç yazılmaz", () => {
     const many = Array.from({ length: 40 }, (_, index) => `Konu ${index + 1}`);
     const text = buildRealtimeInstructions({ ...base, terms: many });
-    expect(text).toContain("ÖĞRENCİNİN KONULARI");
+    expect(text).toContain("ÖĞRENCİNİN KAYITLI KONULARI");
     expect(text).toContain(`Konu ${VOICE_TERMS_MAX}.`);
     expect(text).not.toContain(`Konu ${VOICE_TERMS_MAX + 1}`);
-    expect(buildRealtimeInstructions(base)).not.toContain("ÖĞRENCİNİN KONULARI");
+    expect(buildRealtimeInstructions(base)).not.toContain("ÖĞRENCİNİN KAYITLI KONULARI");
   });
 });
 

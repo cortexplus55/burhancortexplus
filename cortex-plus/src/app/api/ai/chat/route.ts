@@ -150,6 +150,7 @@ import { pickStudyTopics } from "@/lib/learning/diagnostic";
 import { recordLessonTiming } from "@/lib/admin/beta-metrics";
 import { chatRequestHash, chatResultResponse, prepareChatOperation, streamedChatResultResponse, type SavedChatResult } from "@/lib/ai/chat-operation";
 import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
+import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
 
 export const maxDuration = 300;
 const PARAGRAPH = "\n\n";
@@ -653,7 +654,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           rest.contextPrepId ?? null,
         );
         const signals = tutorContext?.signals ?? null;
-        const measured = signals ? [...signals.illusion, ...signals.weak, ...signals.developing] : [];
         const gaps: TutorGaps | null = signals
           ? {
               topics: [...signals.illusion, ...signals.weak].map((state) => state.topic),
@@ -667,7 +667,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           studentName: tutorFirstName((profile as { full_name?: unknown } | null)?.full_name),
           activePrep,
           gaps,
-          suggestTopic: activePrep ? (measured.find((state) => state.prepId === activePrep.id)?.topic ?? null) : null,
         });
         followUpsAllowed = !liveTurn.noFollowUps;
         // Karşılama cevabında cevap merdiveni ve süreklilik satırı yok (öğrenci soruya cevap vermedi, kendini anlattı).
@@ -723,7 +722,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
 
       const calibrationLine = await calibrationEarly.then((block) => (block ? PARAGRAPH + block : ""));
       const requestMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-        { role: "system", content: `${SYSTEM_GUARDRAIL} ${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
+        // Konu kilidi yok (4 Aralık 2026, Burhan): ana sohbette seçili hazırlık yalnız arka plan; kural istemin en başında.
+        { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL} ${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
         ...history,
         { role: "user", content: imageUrl ? [{ type: "text", text: message }, { type: "image_url", image_url: visionImage(imageUrl) }] : message },
       ];

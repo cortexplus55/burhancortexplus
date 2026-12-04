@@ -5,7 +5,7 @@ import { studentOutputText } from "@/lib/learning/student-output-firewall";
 import { looksLikeQuestion } from "@/lib/learning/tutor-answer";
 import type { TurnHistoryItem } from "@/lib/learning/tutor-turn";
 import { hedgedGuess } from "@/lib/teacher/tutor-pacing";
-import { activePrepTurnLines, promptLabel, type ActivePrep, type PrepInviteState } from "@/lib/teacher/active-prep";
+import { activePrepTurnLines, promptLabel, type ActivePrep } from "@/lib/teacher/active-prep";
 import { cleanFollowUp, FOLLOW_UP_COUNT, FOLLOW_UP_MAX_CHARS, normalizeFollowUps } from "@/lib/teacher/follow-ups";
 import { moreCommandFromMessage, type MoreCommandId } from "@/lib/teacher/more-commands";
 import { QUICK_CHECK_MARK } from "@/lib/teacher/quick-check";
@@ -247,12 +247,12 @@ export type LiveTutorTurn = {
   noFollowUps: boolean;
   command: MoreCommandId | null;
   testRun: { answered: number } | null;
-  invite: PrepInviteState["kind"];
 };
 
 /**
  * Öğretmen v3'ün bu turdaki satırları (sistem isteminin sonuna, seans satırlarından sonra). Kriz ve yalnız duygu turunda
- * çağrılmaz (güvenlik akışı aynen). Sıra: aktif hazırlık bilgisi, ilk temas, karşılama ya da komut, öneri durumu.
+ * çağrılmaz (güvenlik akışı aynen). Sıra: aktif hazırlık bilgisi (yalnız arka plan), ilk temas, karşılama ya da komut.
+ * Konuya dönüş daveti yok (4 Aralık 2026, `topic-freedom.ts`).
  */
 export function liveTutorTurn(input: {
   message: string;
@@ -261,30 +261,20 @@ export function liveTutorTurn(input: {
   studentName: string | null;
   activePrep: ActivePrep | null;
   gaps: TutorGaps | null;
-  suggestTopic: string | null;
 }): LiveTutorTurn {
   const lines: string[] = [];
   const command = input.welcomeAnswer ? null : (moreCommandFromMessage(input.message)?.id ?? null);
   const testRun = input.welcomeAnswer || command ? null : activeTestRun(input.history, input.message);
-  // Karşılama ve komut turunda öneri yapılmaz (öğrenci yön verdi); aktif hazırlık bilgisi yine gider.
-  const prep = activePrepTurnLines({
-    prep: input.activePrep,
-    history: input.history,
-    message: input.message,
-    suggestTopic: input.suggestTopic,
-  });
-  if (prep.lines[0]) lines.push(prep.lines[0]);
+  // Aktif hazırlık yalnız arka plan bilgisidir; her turda tek bilgi satırı.
+  lines.push(...activePrepTurnLines({ prep: input.activePrep }).lines);
   if (input.studentName && isFirstContact(input.history, input.welcomeAnswer)) lines.push(firstContactLine(input.studentName));
   if (input.welcomeAnswer) lines.push(WELCOME_ANSWER_LINE);
   else if (command) lines.push(moreCommandLine(command, { message: input.message, gaps: input.gaps }));
-  const inviteAllowed = !input.welcomeAnswer && !command && !testRun;
-  if (inviteAllowed) lines.push(...prep.lines.slice(1));
   return {
     lines,
     noFollowUps: input.welcomeAnswer || command === "check_understanding" || Boolean(testRun),
     command,
     testRun,
-    invite: inviteAllowed ? prep.invite : "none",
   };
 }
 

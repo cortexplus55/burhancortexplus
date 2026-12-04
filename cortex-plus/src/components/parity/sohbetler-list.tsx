@@ -14,6 +14,8 @@ import {
   GENERAL_GROUP_TITLE,
   type ConversationGroup,
 } from "@/lib/tutor/conversation-groups";
+import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
+import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import "@/styles/conversation-history.css";
 
 export type ConversationRow = {
@@ -293,6 +295,12 @@ export function SohbetlerList({
           <p role="alert" className="w-full text-xs text-red-300">
             {error}
           </p>
+        ) : null}
+        {/* Sesli görüşmenin kaydı (4 Aralık 2026): konuşmadan Kartlar ve Konu Testi; tıklanana kadar 0 Kredi. */}
+        {!editing && !confirming && isVoiceConversationTitle(conversation.title) ? (
+          <div className="w-full pb-1">
+            <VoiceRecapChips conversationId={conversation.id} compact />
+          </div>
         ) : null}
       </li>
     );

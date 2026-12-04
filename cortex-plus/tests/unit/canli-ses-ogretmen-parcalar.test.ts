@@ -52,14 +52,16 @@ describe("tahta kartı süzgeci", () => {
     expect(card.title).toBe("Başlık");
     const component = read("src/components/chat/realtime/realtime-board-card.tsx");
     expect(component).not.toContain("dangerouslySetInnerHTML");
-    expect(component).toContain("MathText");
+    // Ortak akademik metin katmanı (#766): formül UnicodeFormulaText, metin RichBody (ham _ ^ $ görünmez).
+    expect(component).toContain("UnicodeFormulaText");
+    expect(component).toContain("RichBody");
   });
 
-  it("aracın JSON'u; bozuk JSON null; araç tanımı iki tür", () => {
+  it("aracın JSON'u; bozuk JSON null; araç tanımı üç tür (formül, kavram, özet)", () => {
     expect(parseBoardToolArguments('{"kind":"formula","title":"Pisagor","body":"$a^2+b^2=c^2$"}')).toMatchObject({ kind: "formula" });
     expect(parseBoardToolArguments("{bozuk")).toBeNull();
     expect(BOARD_TOOL.name).toBe("tahtaya_yaz");
-    expect(BOARD_TOOL.parameters.properties.kind.enum).toEqual(["formula", "concept"]);
+    expect(BOARD_TOOL.parameters.properties.kind.enum).toEqual(["formula", "concept", "summary"]);
   });
 
   it("sohbete kayıt biçimi: formül kartı ve kilit bilgi", () => {
@@ -124,14 +126,14 @@ describe("talimat", () => {
     const text = buildRealtimeInstructions(input);
     expect(text).toContain("adıyla (Elif)");
     expect(text).toContain("SEVİYE KALİBRASYONU: Lise");
-    expect(text).toContain("AKTİF HAZIRLIK: TYT Matematik (sınava 12 gün var)");
+    expect(text).toContain("AKTİF HAZIRLIK (yalnız arka plan bilgisi): TYT Matematik (sınava 12 gün var)");
     expect(text).toContain("zayıf: Kesirler");
     expect(text).toContain("SON SOHBET");
     expect(text).toMatch(/15-25 saniye/);
-    expect(text).toContain("TEK, doğal bir soru");
+    expect(text).toContain("TEK, doğal bir soru ya da pas cümlesi");
     expect(text).toContain("benzetme");
     expect(text).toContain("tahtaya_yaz");
-    expect(text).toContain("Reddederse ısrar etme");
+    expect(text).toContain("eski konuya geri dönme");
     expect(text).toContain("Robotik kalıp yok");
     expect(text).not.toContain("DENEME:");
   });

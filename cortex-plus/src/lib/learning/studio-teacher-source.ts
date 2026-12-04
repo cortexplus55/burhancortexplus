@@ -18,6 +18,25 @@ export type StudioTeacherSource = {
   scopeLine: string;
 };
 
+/** Sesli görüşmenin dökümü kaynak olduğunda belgede kullanılan ad (kartlar yazarına "dosya adı" olarak gider). */
+export const CONVERSATION_SOURCE_NAME = "Sesli görüşme";
+
+/**
+ * Sohbet metni kaynağı (4 Aralık 2026, sesli görüşme sonu kısayolu): konuşmanın dökümü tek sayfalık belge gibi verilir;
+ * motor belge kipinde yalnız bu metinden yazar. Metni okuyan ve sahipliği denetleyen `conversation-source.ts`.
+ */
+export function conversationTeacherSource(text: string): StudioTeacherSource {
+  return {
+    mode: "document",
+    pages: [{ page: 1, text }],
+    edges: [],
+    fileName: CONVERSATION_SOURCE_NAME,
+    wholeDocument: true,
+    matched: true,
+    scopeLine: "",
+  };
+}
+
 /**
  * Araçlar kısayolları (kart, podcast) için öğretmen motorunun kaynağı
  * (3 Ekim 2026). Belge seçildiyse konunun bitişik çekirdek sayfaları temiz

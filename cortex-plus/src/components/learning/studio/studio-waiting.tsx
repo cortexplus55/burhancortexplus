@@ -25,6 +25,7 @@ export const STUDIO_WAIT_COPY = {
   connection: "Bağlantı koptu. İnternetini kontrol edip yeniden dene.",
   generic: "Bu sefer hazırlanamadı. Yeniden dene.",
   notReady: "Belge henüz hazır değil ya da içi boş. Belge işlenince yeniden dene.",
+  conversationTooShort: "Bu görüşme kart ya da test çıkarmak için çok kısa. Biraz daha konuştuktan sonra yeniden dene.",
   retry: "Tekrar dene",
   back: "Başa dön",
 } as const;
@@ -113,6 +114,7 @@ export function useStudioWait(options: { slowMs?: number; timeoutMs?: number } =
 /** Sunucunun hata kodu → öğrencinin göreceği cümle. */
 export function studioFailureMessage(error: string | null | undefined): string {
   if (error === "document_not_ready") return STUDIO_WAIT_COPY.notReady;
+  if (error === "conversation_not_ready") return STUDIO_WAIT_COPY.conversationTooShort;
   if (error === "Bağlantı hatası.") return STUDIO_WAIT_COPY.connection;
   return STUDIO_WAIT_COPY.generic;
 }

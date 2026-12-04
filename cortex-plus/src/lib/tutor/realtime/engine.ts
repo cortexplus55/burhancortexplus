@@ -66,6 +66,17 @@ export class RealtimeEngine {
   private readonly boardCardMax: number;
   private cardSeq = 0;
   private imageSeq = 0;
+  private resumeSeq = 0;
+  /** Süren cevabın kimliği (`response.created`). */
+  private currentResponseId: string | null = null;
+  /**
+   * Hiç duyulmadan iptal edilen cevaplar (4 Aralık 2026, ardışık sözler): öğrenci öğretmen konuşmaya başlamadan yeniden
+   * konuştu. Cevabın (boş ya da yarım) satırı konuşmadan silinir ki model öğrencinin art arda cümlelerini birlikte
+   * görsün; öğrencinin cümleleri hiç silinmez.
+   */
+  private readonly discard = new Set<string>();
+  /** Yeniden bağlanmada konuşmaya geri yüklenen satırlar: yeni satır açılmaz (zaten akışta). */
+  private readonly injected = new Set<string>();
 
   constructor(options: { boardCardMax?: number } = {}) {
     this.boardCardMax = Math.min(options.boardCardMax ?? BOARD_CARD_MAX, BOARD_CARD_MAX);
@@ -110,6 +121,107 @@ export class RealtimeEngine {
     return effects;
   }
 
+  /** Öğrenci ya da öğretmen şu an konuşuyor / cevap hazırlanıyor (sessizlik sayacı saymaz). */
+  get busy(): boolean {
+    return this.userSpeaking || this.outputPlaying || this.responseActive;
+  }
+
+  /** Öğretmenin cevabı sürüyor (konuşma hızı ancak iki cevap arasında değişir). */
+  get responding(): boolean {
+    return this.responseActive || this.outputPlaying;
+  }
+
+  /**
+   * Süren cevabı keser (öğrenci araya girdi ya da bas-konuş tuşuna bastı): cevap iptal, çalan ses temizlenir. Öğretmen
+   * henüz konuşmaya başlamadıysa (hiç ses çalmadı) o cevabın satırı bitince konuşmadan silinir (`discard`).
+   */
+  private interruptResponse(effects: EngineEffect[]) {
+    const interrupting = this.outputPlaying || this.responseActive;
+    if (!interrupting) return;
+    if (this.responseActive) {
+      effects.push({ type: "send", event: { type: "response.cancel" } });
+      if (!this.outputPlaying && this.currentResponseId) this.discard.add(this.currentResponseId);
+    }
+    if (this.outputPlaying) effects.push({ type: "send", event: { type: "output_audio_buffer.clear" } });
+    this.outputPlaying = false;
+    this.continueAfter.clear();
+    effects.push({ type: "audio", state: "interrupted" });
+  }
+
+  /**
+   * Bas-konuş (4 Aralık 2026): sunucunun ses algılaması kapalıyken öğrenci tuşa basınca. Süren cevap kesilir, ses
+   * tamponu sıfırlanır (basmadan önceki ses girmez), durum "dinliyor".
+   */
+  pressStart(): EngineEffect[] {
+    const effects: EngineEffect[] = [];
+    this.interruptResponse(effects);
+    this.userSpeaking = true;
+    effects.push({ type: "send", event: { type: "input_audio_buffer.clear" } });
+    this.setStatus("listening", effects);
+    return effects;
+  }
+
+  /**
+   * Bas-konuş bırakıldı: konuşma yeterince uzunsa (`spoke`) ses tamponu işlenir ve cevap istenir; çok kısa basışta tampon
+   * atılır (boş tampon işlenemez).
+   */
+  pressEnd(spoke: boolean): EngineEffect[] {
+    const effects: EngineEffect[] = [];
+    this.userSpeaking = false;
+    if (!spoke) {
+      effects.push({ type: "send", event: { type: "input_audio_buffer.clear" } });
+      this.setStatus("listening", effects);
+      return effects;
+    }
+    effects.push({ type: "send", event: { type: "input_audio_buffer.commit" } });
+    effects.push({ type: "send", event: { type: "response.create" } });
+    this.responseActive = true;
+    this.setStatus("thinking", effects);
+    return effects;
+  }
+
+  /**
+   * Yeniden bağlanma (4 Aralık 2026): yeni bağlantının veri kanalı açıldı. Taşıma bayrakları sıfırlanır, konuşmanın son
+   * satırları (metin olarak) yeni bağlantıya yüklenir; öğrencinin son sözü cevapsız kaldıysa öğretmen ona cevap verir,
+   * değilse dinler. Ekrandaki akış değişmez (satırlar zaten orada).
+   */
+  resumed(history: readonly { role: "user" | "assistant"; text: string }[]): EngineEffect[] {
+    const effects: EngineEffect[] = [];
+    this.userSpeaking = false;
+    this.outputPlaying = false;
+    this.responseActive = false;
+    this.currentResponseId = null;
+    this.continueAfter.clear();
+    for (const turn of history) {
+      const text = turn.text.trim();
+      if (!text) continue;
+      this.resumeSeq += 1;
+      const id = `rs_${Date.now().toString(36)}${this.resumeSeq}`.slice(0, 32);
+      this.injected.add(id);
+      effects.push({
+        type: "send",
+        event: {
+          type: "conversation.item.create",
+          item: {
+            id,
+            type: "message",
+            role: turn.role,
+            content: [{ type: turn.role === "user" ? "input_text" : "output_text", text }],
+          },
+        },
+      });
+    }
+    const last = [...history].reverse().find((turn) => turn.text.trim());
+    if (last?.role === "user") {
+      effects.push({ type: "send", event: { type: "response.create" } });
+      this.responseActive = true;
+      this.setStatus("thinking", effects);
+    } else {
+      this.setStatus("listening", effects);
+    }
+    return effects;
+  }
+
   /** Öğrencinin görseli (veri URI'si) konuşmaya eklenir; öğretmen ona bakarak sürdürür. */
   image(dataUrl: string): EngineEffect[] {
     this.imageSeq += 1;
@@ -137,6 +249,7 @@ export class RealtimeEngine {
       case "conversation.item.added":
       case "conversation.item.created": {
         const item = raw.item as { id?: unknown; type?: unknown; role?: unknown } | undefined;
+        if (typeof item?.id === "string" && this.injected.has(item.id)) break;
         if (item?.type === "message" && typeof item.id === "string" && (item.role === "user" || item.role === "assistant")) {
           this.turn(item.id, item.role);
         }
@@ -178,16 +291,12 @@ export class RealtimeEngine {
           (WebRTC'de `output_audio_buffer.clear`; belge gereği önce `response.cancel`), ekrandaki söz o an okunan
           kelimede donar ve durum hemen "dinliyor" olur. Öğretmenin kendi sesinin bunu tetiklememesi mikrofonun yankı
           giderme ayarına (`echoCancellation`) ve sunucu eşiğine bağlıdır.
+
+          Ardışık sözler (4 Aralık 2026): öğretmen henüz konuşmaya başlamadan öğrenci yeniden konuştuysa iptal edilen
+          cevabın satırı konuşmadan silinir (`discard`); öğrencinin önceki cümleleri kalır, sonraki cevap hepsini görür.
         */
-        const interrupting = this.outputPlaying || this.responseActive;
+        this.interruptResponse(effects);
         this.userSpeaking = true;
-        if (interrupting) {
-          if (this.responseActive) effects.push({ type: "send", event: { type: "response.cancel" } });
-          if (this.outputPlaying) effects.push({ type: "send", event: { type: "output_audio_buffer.clear" } });
-          this.outputPlaying = false;
-          this.continueAfter.clear();
-          effects.push({ type: "audio", state: "interrupted" });
-        }
         this.setStatus("listening", effects);
         break;
       }
@@ -195,10 +304,13 @@ export class RealtimeEngine {
         this.userSpeaking = false;
         this.setStatus("thinking", effects);
         break;
-      case "response.created":
+      case "response.created": {
         this.responseActive = true;
+        const response = raw.response as { id?: unknown } | undefined;
+        this.currentResponseId = typeof response?.id === "string" ? response.id : null;
         if (!this.outputPlaying && !this.userSpeaking) this.setStatus("thinking", effects);
         break;
+      }
       case "response.output_audio_transcript.delta": {
         // Metin sesten önce gelir: "konuşuyor" yalnız ses gerçekten çalınca (`output_audio_buffer.started`).
         const id = String(raw.item_id ?? "");
@@ -257,9 +369,28 @@ export class RealtimeEngine {
       }
       case "response.done": {
         this.responseActive = false;
-        const response = raw.response as { id?: unknown; usage?: unknown } | undefined;
+        const response = raw.response as { id?: unknown; usage?: unknown; output?: unknown } | undefined;
         this.addResponseUsage(response?.usage);
         const id = typeof response?.id === "string" ? response.id : "";
+        if (id && id === this.currentResponseId) this.currentResponseId = null;
+        if (id && this.discard.delete(id)) {
+          // Hiç duyulmamış cevap: satırı konuşmadan çıkar (öğrencinin cümleleri kalır).
+          const output = Array.isArray(response?.output) ? (response.output as { id?: unknown; type?: unknown }[]) : [];
+          for (const item of output) {
+            if (item?.type === "message" && typeof item.id === "string") {
+              effects.push({ type: "send", event: { type: "conversation.item.delete", item_id: item.id } });
+              // Duyulmamış söz kayda da girmez (sohbete yazılmaz).
+              const turn = this.turns.find((entry) => entry.id === item.id && entry.role === "assistant");
+              if (turn) {
+                turn.text = "";
+                turn.final = true;
+              }
+              this.truncated.add(item.id);
+            }
+          }
+          if (!this.outputPlaying && !this.userSpeaking) this.setStatus("listening", effects);
+          break;
+        }
         // Araçtan sonra konuşma sürsün (öğrenci bu arada konuşmaya başlamadıysa).
         if (id && this.continueAfter.delete(id) && !this.userSpeaking) {
           effects.push({ type: "send", event: { type: "response.create" } });

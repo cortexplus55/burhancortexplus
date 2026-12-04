@@ -1,0 +1,166 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { Settings2 } from "lucide-react";
+import {
+  REALTIME_SPEED_OPTIONS,
+  REALTIME_VOICE_OPTIONS,
+  type RealtimeVoiceId,
+} from "@/lib/tutor/realtime/config";
+
+/*
+  Görüşme sırasında üst bilgi şeridindeki kompakt "Ses ayarları" menüsü (4 Aralık 2026, Burhan):
+    - Öğretmenin sesi: Kadın Hoca / Erkek Hoca. Ses görüşme sürerken değişmez (Realtime kuralı): seçim bir sonraki
+      görüşmede geçerli ve menü bunu söyler.
+    - Konuşma hızı: Yavaş / Normal / Hızlı; hemen (iki cevap arasında) uygulanır.
+    - Bas-Konuş: açıkken mikrofon yalnız tuşa basılı tutarken açılır.
+  Seçimler bu tarayıcıda saklanır (`voice-prefs.ts`; kaydı çağıran yapar). Esc ve dışarı dokunuş kapatır, odak düğmeye
+  döner. Dokunma hedefleri en az 44 px.
+*/
+
+export const VOICE_SETTINGS_LABEL = "Ses ayarları";
+export const NEXT_CALL_NOTE = "Sonraki görüşmede geçerli";
+export const PTT_LABEL = "Bas-Konuş";
+export const PTT_HINT = "Açıkken mikrofon yalnız tuşa basılı tutarken açılır.";
+/** Menünün kabaca yüksekliği (px): altta bu kadar yer yoksa yukarı açılır. */
+const PANEL_ROOM = 360;
+
+export function RealtimeVoiceSettings(props: {
+  voice: RealtimeVoiceId;
+  /** Bu görüşmede konuşan ses (seçim farklıysa "sonraki görüşmede geçerli"). */
+  sessionVoice: RealtimeVoiceId;
+  speed: number;
+  pushToTalk: boolean;
+  onVoice: (voice: RealtimeVoiceId) => void;
+  onSpeed: (speed: number) => void;
+  onPushToTalk: (on: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  /** Altta yer yoksa (ses çubuğu ekranın altında) menü yukarı açılır. */
+  const [placement, setPlacement] = useState<"down" | "up">("down");
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  const toggle = () => {
+    if (!open) {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      const viewport = typeof window !== "undefined" ? window.innerHeight : 0;
+      const below = rect ? viewport - rect.bottom : Infinity;
+      const above = rect ? rect.top : 0;
+      setPlacement(below < PANEL_ROOM && above > below ? "up" : "down");
+    }
+    setOpen((value) => !value);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (panelRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointer, true);
+    panelRef.current?.querySelector<HTMLElement>("input:checked, button")?.focus();
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointer, true);
+    };
+  }, [open]);
+
+  const nextCall = props.voice !== props.sessionVoice;
+  return (
+    <span className="cx-rv-settings">
+      <button
+        ref={buttonRef}
+        type="button"
+        className="cx-rv-settings-btn"
+        aria-label={VOICE_SETTINGS_LABEL}
+        aria-expanded={open}
+        aria-controls={`${id}-panel`}
+        title={VOICE_SETTINGS_LABEL}
+        onClick={toggle}
+      >
+        <Settings2 aria-hidden="true" />
+      </button>
+      {open ? (
+        <div
+          ref={panelRef}
+          id={`${id}-panel`}
+          className="cx-rv-settings-panel"
+          data-placement={placement}
+          role="dialog"
+          aria-label={VOICE_SETTINGS_LABEL}
+        >
+          <fieldset className="cx-rv-settings-group">
+            <legend>Öğretmenin sesi</legend>
+            <div className="cx-rv-seg">
+              {REALTIME_VOICE_OPTIONS.map((option) => (
+                <label key={option.id} className="cx-rv-seg-option">
+                  <input
+                    type="radio"
+                    name={`${id}-voice`}
+                    value={option.id}
+                    checked={props.voice === option.id}
+                    onChange={() => props.onVoice(option.id)}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            {nextCall ? (
+              <p className="cx-rv-settings-note" role="status">
+                {NEXT_CALL_NOTE}
+              </p>
+            ) : null}
+          </fieldset>
+          <fieldset className="cx-rv-settings-group">
+            <legend>Konuşma hızı</legend>
+            <div className="cx-rv-seg">
+              {REALTIME_SPEED_OPTIONS.map((option) => (
+                <label key={option.value} className="cx-rv-seg-option">
+                  <input
+                    type="radio"
+                    name={`${id}-speed`}
+                    value={option.value}
+                    checked={props.speed === option.value}
+                    onChange={() => props.onSpeed(option.value)}
+                  />
+                  <span>
+                    {option.label} <span className="cx-rv-seg-meta">{`${option.value.toLocaleString("tr-TR")}x`}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="cx-rv-settings-group cx-rv-settings-switch">
+            <span className="cx-rv-settings-switch-text">
+              <span id={`${id}-ptt`} className="cx-rv-settings-switch-label">
+                {PTT_LABEL}
+              </span>
+              <span className="cx-rv-settings-note">{PTT_HINT}</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={props.pushToTalk}
+              aria-labelledby={`${id}-ptt`}
+              className="cx-rv-switch"
+              data-on={props.pushToTalk ? "true" : undefined}
+              onClick={() => props.onPushToTalk(!props.pushToTalk)}
+            >
+              <span aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </span>
+  );
+}

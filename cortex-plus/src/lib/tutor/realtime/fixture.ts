@@ -6,7 +6,7 @@ import { estimateRealtimeUsd } from "@/lib/tutor/realtime/usage";
 import { createRealtimeCall } from "@/lib/tutor/realtime/openai-call";
 import { defaultRealtimeDeps, type RealtimeDeps } from "@/lib/tutor/realtime/session";
 import { memoryStore, type RealtimeStore } from "@/lib/tutor/realtime/store";
-import type { RealtimeUsageSnapshot } from "@/lib/tutor/realtime/config";
+import type { RealtimeUsageSnapshot, RealtimeVoiceId } from "@/lib/tutor/realtime/config";
 
 /*
   Yalnız yerel deneme fikstürü (21 Kasım 2026): oturumlu öğrenci olmadan canlı bağlantıyı denemek için. Aynı oturum
@@ -85,7 +85,8 @@ export function fixtureDeps(access: FixtureAccess, voiceOverride: string | null 
     }),
     // Ses karşılaştırması için yalnız fikstürde başka ses denenebilir (/api/e2e/realtime-session/paid-cedar).
     createCall: (input) => {
-      const voice = voiceOverride;
+      // Fikstür başka bir yerleşik sesi de deneyebilir (ör. "ash"); oturum ayarının tipi yalnız seçilebilen sesleri bilir.
+      const voice = voiceOverride as RealtimeVoiceId | null;
       if (!voice) return createRealtimeCall(input);
       return createRealtimeCall({
         ...input,

@@ -48,6 +48,7 @@ export function formatElapsed(totalSeconds: number): string {
 /** Durum rozeti: kısa ve net. */
 export const SESSION_BADGE = {
   connecting: "Bağlanıyor",
+  reconnecting: "Yeniden bağlanıyor",
   listening: "Dinliyor",
   thinking: "Düşünüyor",
   speaking: "Konuşuyor",

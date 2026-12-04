@@ -3,6 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { encodeImage } from "@/lib/upload/compress-image";
 import {
+  REALTIME_DEFAULT_SPEED,
+  REALTIME_IDLE_END_SECONDS,
+  REALTIME_IDLE_ENDED,
+  REALTIME_IDLE_WARN_SECONDS,
+  REALTIME_IMAGE_MAX,
+  REALTIME_PTT_MIN_MS,
+  REALTIME_RECONNECT_BASE_MS,
+  REALTIME_RECONNECT_TRIES,
+  REALTIME_RESUME_TURNS,
+  REALTIME_RESUME_TURN_CHARS,
+  REALTIME_SPEED_VALUES,
+  REALTIME_TURN_DETECTION,
   REALTIME_WARN_SECONDS,
   REFUSAL_MESSAGE,
   type BoardCard,
@@ -13,8 +25,9 @@ import {
   type RealtimeEndResponse,
   type RealtimeFailureCode,
   type RealtimeTickResponse,
+  type RealtimeVoiceId,
 } from "@/lib/tutor/realtime/config";
-import { RealtimeEngine, type EngineEffect, type TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import { IMAGE_TURN_TEXT, RealtimeEngine, type EngineEffect, type TranscriptUpdate } from "@/lib/tutor/realtime/engine";
 import { SpeechPacer } from "@/lib/tutor/realtime/speech-pacer";
 import { setCreditTotal } from "@/lib/credits/wallet-store";
 
@@ -29,6 +42,15 @@ import { setCreditTotal } from "@/lib/credits/wallet-store";
   bitince görüşme temizce kapanır (konuşma sohbete kaydedilir).
 
   Hâller: idle → connecting ("Eğitmene bağlanılıyor...") → listening / thinking / speaking → ended | error.
+
+  Pro kalite (4 Aralık 2026, Burhan):
+  - Yeniden bağlanma: bağlantı koparsa (Wi-Fi / mobil veri geçişi) mikrofon açık kalır, en çok 3 deneme (1, 2, 4 sn)
+    aynı oturuma yeni bağlantı kurulur (`resumeSessionId`); dakikalar saymayı sürdürür, ek dakika ya da kredi düşmez,
+    konuşmanın son satırları yeni bağlantıya aktarılır. Ekranda yalnız "Yeniden bağlanılıyor...".
+  - Sessizlik: ne öğrenci ne öğretmen konuşmadan 45 sn → uyarı ve "Devam et"; 60 sn → görüşme temizce kapanır.
+  - Konuşma hızı görüşme sürerken değişir (iki cevap arasında `session.update`); ses seçimi sonraki görüşmede geçerli.
+  - Bas-konuş: sunucunun ses algılaması kapanır, öğrenci basılı tutarken konuşur, bırakınca cevap gelir.
+  - Görüşmede en çok REALTIME_IMAGE_MAX fotoğraf (dakika ücretine dahil).
 
   Sesle eşzamanlı söz (3 Aralık 2026): öğretmenin yazıya dökümü sesten önce gelir; `onTranscript`'e doğrudan değil
   `SpeechPacer` üzerinden, ses gerçekten çaldıkça kelime kelime gider (her karede, `requestFrame`). Öğrenci araya girince
@@ -73,7 +95,16 @@ export type UseRealtimeTutorOptions = {
   onBoardCard?: (card: BoardCard) => void;
   onEnded?: (result: RealtimeEndResult) => void;
   deps?: Partial<RealtimeClientDeps>;
+  /** Öğretmenin sesi (yeni görüşmede; görüşme sürerken değişmez). */
+  voice?: RealtimeVoiceId;
+  /** Başlangıç konuşma hızı (0.9 / 1 / 1.15). */
+  speed?: number;
+  /** Bas-konuş açık başlasın. */
+  pushToTalk?: boolean;
 };
+
+/** Görselin gönderim sonucu: gönderildi, görüşmenin fotoğraf sınırı doldu ya da gönderilemedi. */
+export type RealtimeImageResult = "sent" | "limit" | "failed";
 
 export type RealtimeTutorController = {
   status: RealtimeTutorStatus;
@@ -93,10 +124,29 @@ export type RealtimeTutorController = {
   /** Dakikanın süresi (sn). */
   minuteSeconds: number;
   cards: BoardCard[];
+  /** Bağlantı koptu, aynı oturuma yeniden bağlanılıyor (ek kredi yok). */
+  reconnecting: boolean;
+  /** 45 sn sessizlik: "Hâlâ orada mısın?" uyarısı görünür. */
+  idleWarning: boolean;
+  /** Konuşma hızı (görüşme sürerken değişir). */
+  speed: number;
+  /** Bas-konuş açık mı; açıkken öğrenci basılı tutarken konuşur. */
+  pushToTalk: boolean;
+  /** Bas-konuş tuşu şu an basılı. */
+  talkHeld: boolean;
+  /** Bu görüşmede kalan fotoğraf hakkı. */
+  imagesLeft: number;
   start: () => Promise<void>;
   stop: () => void;
   toggleMute: () => void;
-  sendImage: (file: File) => Promise<boolean>;
+  sendImage: (file: File) => Promise<RealtimeImageResult>;
+  /** Sessizlik uyarısında "Devam et": sayaç sıfırlanır. */
+  keepAlive: () => void;
+  setSpeed: (speed: number) => void;
+  setPushToTalk: (on: boolean) => void;
+  /** Bas-konuş: bas / bırak. */
+  holdToTalk: () => void;
+  releaseTalk: () => void;
   /** Anlık ses düzeyleri (0-1): mikrofon ve öğretmen. Küre her karede okur. */
   readLevels: () => { input: number; output: number };
 };
@@ -122,7 +172,10 @@ const IMAGE_STEPS: readonly [number, number][] = [
 ];
 /** SCTP üst sınırı bilinmiyorsa RFC 8841 varsayılanı. */
 const DEFAULT_MAX_MESSAGE = 65_536;
-const DISCONNECT_GRACE_MS = 8_000;
+/** ICE "disconnected" kendiliğinden düzelebilir: bu kadar bekleyip yeniden bağlanmaya geçilir. */
+const DISCONNECT_GRACE_MS = 4_000;
+/** Yeniden bağlanmada yeni veri kanalının açılması için en çok bekleme. */
+const RESUME_OPEN_TIMEOUT_MS = 10_000;
 const TICK_RETRY_MS = 3_000;
 const KEEPALIVE_LIMIT = 60_000;
 /** Bağlantı bildirimi düşerse yeniden deneme (sunucu bekçisi 15 sn içinde bildirim görmezse çağrıyı kapatır). */
@@ -220,6 +273,38 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** Konuşma hızı yalnız seçeneklerden biri (0.9 / 1 / 1.15); değilse normal. */
+export function normalizeSpeed(value: unknown): number {
+  return typeof value === "number" && REALTIME_SPEED_VALUES.includes(value) ? value : REALTIME_DEFAULT_SPEED;
+}
+
+/** Yeniden bağlanmada konuşmaya geri yüklenen satırlar: son REALTIME_RESUME_TURNS satır, kısaltılmış; görsel notla. */
+export function resumeHistory(turns: readonly { role: "user" | "assistant"; text: string }[]): {
+  role: "user" | "assistant";
+  text: string;
+}[] {
+  return turns
+    .map((turn) => ({
+      role: turn.role,
+      text: turn.text.trim() === IMAGE_TURN_TEXT ? "(Öğrenci bu noktada bir fotoğraf paylaştı.)" : turn.text.trim(),
+    }))
+    .filter((turn) => turn.text)
+    .slice(-REALTIME_RESUME_TURNS)
+    .map((turn) => ({
+      role: turn.role,
+      text: turn.text.length > REALTIME_RESUME_TURN_CHARS ? `${turn.text.slice(0, REALTIME_RESUME_TURN_CHARS - 1).trimEnd()}…` : turn.text,
+    }));
+}
+
+/**
+ * Sessizlik kararı (saf): ne öğrenci ne öğretmen konuşmadan geçen saniye. 45 sn'de uyarı, 60 sn'de kapanış.
+ */
+export function idleDecision(quietSeconds: number): "ok" | "warn" | "end" {
+  if (quietSeconds >= REALTIME_IDLE_END_SECONDS) return "end";
+  if (quietSeconds >= REALTIME_IDLE_WARN_SECONDS) return "warn";
+  return "ok";
+}
+
 export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTutorController {
   const endpoint = options.endpoint ?? DEFAULT_REALTIME_ENDPOINT;
   const [status, setStatus] = useState<RealtimeTutorStatus>("idle");
@@ -233,6 +318,22 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [paidMinutes, setPaidMinutes] = useState(0);
   const [minuteSeconds, setMinuteSeconds] = useState(60);
   const [cards, setCards] = useState<BoardCard[]>([]);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [idleWarning, setIdleWarning] = useState(false);
+  const [speed, setSpeedState] = useState(() => normalizeSpeed(options.speed));
+  const [pushToTalk, setPushToTalkState] = useState(Boolean(options.pushToTalk));
+  const [talkHeld, setTalkHeld] = useState(false);
+  const [imagesLeft, setImagesLeft] = useState(REALTIME_IMAGE_MAX);
+  const speedRef = useRef(normalizeSpeed(options.speed));
+  /** Hız değişikliği bir cevap sürerken istendiyse cevap bitince gönderilir (Realtime kuralı). */
+  const pendingSpeedRef = useRef(false);
+  const pttRef = useRef(Boolean(options.pushToTalk));
+  const pttHoldRef = useRef(false);
+  const pttStartedAt = useRef(0);
+  const mutedRef = useRef(false);
+  const reconnectingRef = useRef(false);
+  const lastActivityRef = useRef(0);
+  const imagesSentRef = useRef(0);
 
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -293,6 +394,26 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     warnRef.current = null;
   };
 
+  /** Yalnız bağlantıyı kapatır (yeniden bağlanmada mikrofon, ses öğesi ve ölçer kalır). */
+  const teardownPeer = () => {
+    const channel = dcRef.current;
+    const pc = pcRef.current;
+    dcRef.current = null;
+    pcRef.current = null;
+    try {
+      channel?.close();
+    } catch {
+      // kapanmış
+    }
+    try {
+      pc?.close();
+    } catch {
+      // kapanmış
+    }
+    outputMeter.current = null;
+    pendingSends.current = [];
+  };
+
   const teardownMedia = () => {
     try {
       dcRef.current?.close();
@@ -350,9 +471,45 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     for (const id of pacer.interrupt(deps().now())) engine?.truncate(id, pacer.frozenText(id) ?? "");
   };
 
+  /** Konuşma hızı: iki cevap arasında `session.update` (cevap sürerken istendiyse cevap bitince). */
+  const flushSpeed = () => {
+    if (!pendingSpeedRef.current) return;
+    const channel = dcRef.current;
+    if (!channel || channel.readyState !== "open" || engineRef.current?.responding) return;
+    pendingSpeedRef.current = false;
+    send({ type: "session.update", session: { type: "realtime", audio: { output: { speed: speedRef.current } } } });
+  };
+
+  /** Yeni veri kanalı açılınca oturumun ayarı: bas-konuşta sunucu ses algılaması kapalı; konuşma hızı. */
+  const sendSessionSettings = () => {
+    send({
+      type: "session.update",
+      session: {
+        type: "realtime",
+        audio: {
+          input: { turn_detection: pttRef.current ? null : { ...REALTIME_TURN_DETECTION } },
+          output: { speed: speedRef.current },
+        },
+      },
+    });
+    pendingSpeedRef.current = false;
+  };
+
+  /** Mikrofon izi: bas-konuşta yalnız basılıyken açık; değilse sessize alma düğmesine göre. */
+  const applyMic = () => {
+    const track = micRef.current?.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = pttRef.current ? pttHoldRef.current : !mutedRef.current;
+  };
+
+  const touchActivity = () => {
+    lastActivityRef.current = deps().now();
+  };
+
   const apply = (effects: EngineEffect[]) => {
     const now = deps().now();
     for (const effect of effects) {
+      if (effect.type !== "status" && effect.type !== "send") lastActivityRef.current = now;
       if (effect.type === "send") send(effect.event);
       else if (effect.type === "transcript") {
         // Öğrencinin sözü geldiği gibi; öğretmeninki sesle eşzamanlı (hız ayarlayıcı üzerinden).
@@ -370,6 +527,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       }
     }
     pump();
+    flushSpeed();
   };
 
   /** Sunucunun bildirdiği bakiye: kalan süre buradan; kredi göstergesi de aynı değere çekilir. */
@@ -475,12 +633,25 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           setPaidMinutes(session.paidMinutes);
           noteBalance(data.balance);
           setElapsed(0);
+          lastActivityRef.current = deps().now();
           clockRef.current = setInterval(() => {
             const live = sessionRef.current;
             if (!live || live.connectedAt === null) return;
-            const seconds = Math.floor((deps().now() - live.connectedAt) / 1000);
+            const now = deps().now();
+            const seconds = Math.floor((now - live.connectedAt) / 1000);
             setElapsed((current) => (current === seconds ? current : seconds));
-            if (seconds >= live.maxSeconds) void finishRef.current("max_duration");
+            if (seconds >= live.maxSeconds) {
+              void finishRef.current("max_duration");
+              return;
+            }
+            // Sessizlik: konuşma, cevap, bas-konuş ya da yeniden bağlanma sürerken sayaç işlemez.
+            if (engineRef.current?.busy || pttHoldRef.current || reconnectingRef.current) lastActivityRef.current = now;
+            const idle = idleDecision((now - lastActivityRef.current) / 1000);
+            if (idle === "end") {
+              void finishRef.current("idle");
+              return;
+            }
+            setIdleWarning((current) => (current === (idle === "warn") ? current : idle === "warn"));
           }, 250);
           scheduleTick();
           return;
@@ -517,8 +688,17 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     teardownMedia();
     // Ekran beklemesin: son hâl hemen; konuşmanın kaydı arkadan gider, sohbet kimliği gelince bildirilir.
     activeRef.current = false;
+    reconnectingRef.current = false;
+    pttHoldRef.current = false;
+    setReconnecting(false);
+    setIdleWarning(false);
+    setTalkHeld(false);
     setLowCredit(false);
     if (reason === "user" || reason === "replaced") {
+      setStatus("ended");
+    } else if (reason === "idle") {
+      // Uzun sessizlik: temiz bitiş (kredi durdu, konuşma kaydedilir); hata değil.
+      setMessage(REALTIME_IDLE_ENDED);
       setStatus("ended");
     } else {
       const next = problemForEnd(reason);
@@ -569,6 +749,158 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setStatus("error");
   };
 
+  /**
+   * Yeni RTCPeerConnection + "oai-events" veri kanalı; teklif SDP'sini ve kanalın açılmasını bekleyen sözü döner. Mikrofon
+   * izi, ses öğesi ve ölçerler korunur: ilk bağlantıda da yeniden bağlanmada da aynı. `resume`: kanal açılınca açılış
+   * cevabı yerine konuşmanın satırları yeni bağlantıya yüklenir (`RealtimeEngine.resumed`).
+   */
+  const openPeer = async (resume: boolean): Promise<{ sdp: string | undefined; opened: Promise<boolean> }> => {
+    const d = deps();
+    const mic = micRef.current;
+    if (!mic) throw new Error("no_mic");
+    const pc = d.createPeerConnection();
+    pcRef.current = pc;
+    const audio = audioRef.current ?? d.createAudio();
+    audioRef.current = audio;
+    let settleOpen: (value: boolean) => void = () => undefined;
+    const opened = new Promise<boolean>((resolve) => {
+      settleOpen = resolve;
+    });
+    pc.ontrack = (event) => {
+      if (pcRef.current !== pc) return;
+      const stream = event.streams[0] ?? new MediaStream([event.track]);
+      audio.srcObject = stream;
+      void audio.play().catch(() => undefined);
+      attachMeter(stream, outputMeter);
+      connectedRef.current = true;
+    };
+    pc.onconnectionstatechange = () => {
+      // Eski (kapatılmış) bağlantının olayları yok sayılır.
+      if (pcRef.current !== pc) return;
+      const state = pc.connectionState;
+      if (state === "connected") {
+        connectedRef.current = true;
+        if (dropRef.current) clearTimeout(dropRef.current);
+        dropRef.current = null;
+        // Merkezi Kredi: ilk dakika bağlantı gerçekten kurulunca düşer (yeniden bağlanmada bir daha düşmez).
+        void reportConnected();
+      } else if (state === "failed") {
+        settleOpen(false);
+        void lostConnection();
+      } else if (state === "disconnected" && !dropRef.current) {
+        dropRef.current = setTimeout(() => {
+          dropRef.current = null;
+          if (pcRef.current === pc && pc.connectionState !== "connected") void lostConnection();
+        }, DISCONNECT_GRACE_MS);
+      }
+    };
+    const track = mic.getAudioTracks()[0];
+    if (track) pc.addTrack(track, mic);
+    const channel = pc.createDataChannel("oai-events");
+    dcRef.current = channel;
+    channel.onopen = () => {
+      if (dcRef.current !== channel) return;
+      connectedRef.current = true;
+      for (const payload of pendingSends.current.splice(0)) channel.send(payload);
+      // Oturum ayarı (bas-konuş, hız) ilk cevaptan önce.
+      sendSessionSettings();
+      settleOpen(true);
+      if (resume) {
+        finishReconnect();
+        apply(engineRef.current?.resumed(resumeHistory(engineRef.current.transcriptForEnd().turns)) ?? []);
+      } else {
+        apply(engineRef.current?.opened() ?? []);
+        void reportConnected();
+      }
+    };
+    channel.onmessage = (event) => {
+      if (dcRef.current !== channel) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      if (parsed && typeof parsed === "object") apply(engineRef.current?.handle(parsed as Record<string, unknown>) ?? []);
+    };
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    return { sdp: offer.sdp, opened };
+  };
+
+  /** Yeniden bağlanma bitti: ekran canlı hâle döner, sessizlik sayacı sıfırlanır. */
+  const finishReconnect = () => {
+    reconnectingRef.current = false;
+    setReconnecting(false);
+    touchActivity();
+    const engine = engineRef.current;
+    if (engine && activeRef.current && !finishingRef.current) setStatus(engine.status);
+  };
+
+  /** Aynı oturuma bir yeniden bağlanma denemesi: "ok" (kanal açıldı), "retry" ya da "gone" (oturum bitti). */
+  const resumeOnce = async (sessionId: string): Promise<"ok" | "retry" | "gone"> => {
+    try {
+      const { sdp, opened } = await openPeer(true);
+      const response = await deps().fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sdp,
+          conversationId: optionsRef.current.conversationId ?? null,
+          prepId: optionsRef.current.prepId ?? null,
+          resumeSessionId: sessionId,
+          speed: speedRef.current,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as RealtimeCreateResponse | null;
+      if (!data || !data.ok) {
+        teardownPeer();
+        const code = data && !data.ok ? data.code : undefined;
+        return code === "session_gone" || code === "quota" || creditCode(code) ? "gone" : "retry";
+      }
+      await pcRef.current?.setRemoteDescription({ type: "answer", sdp: data.sdp });
+      const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), RESUME_OPEN_TIMEOUT_MS));
+      if (await Promise.race([opened, timeout])) return "ok";
+      teardownPeer();
+      return "retry";
+    } catch {
+      teardownPeer();
+      return "retry";
+    }
+  };
+
+  /**
+   * Bağlantı koptu. Bağlantı hiç kurulmadıysa (ilk dakika düşmedi) görüşme biter (0 Kredi). Kurulduysa mikrofon açık
+   * kalır ve aynı oturuma en çok REALTIME_RECONNECT_TRIES kez (1, 2, 4 sn arayla) yeniden bağlanılır; dakikalar sürer,
+   * ek kredi düşmez. Hepsi düşerse görüşme "bağlantı koptu" ile kapanır, konuşma kaydedilir.
+   */
+  const lostConnection = async () => {
+    if (finishingRef.current || !activeRef.current || reconnectingRef.current) return;
+    const session = sessionRef.current;
+    if (!session || session.connectedAt === null) {
+      await finishRef.current("disconnected");
+      return;
+    }
+    reconnectingRef.current = true;
+    setReconnecting(true);
+    setIdleWarning(false);
+    // Öğretmenin sözü kesildi: o an görünen kelimede donar.
+    freezeSpeech();
+    pump();
+    teardownPeer();
+    for (let attempt = 0; attempt < REALTIME_RECONNECT_TRIES; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, REALTIME_RECONNECT_BASE_MS * 2 ** attempt));
+      if (finishingRef.current || sessionRef.current !== session) return;
+      const result = await resumeOnce(session.id);
+      if (result === "ok") return;
+      if (result === "gone") break;
+    }
+    if (finishingRef.current || sessionRef.current !== session) return;
+    reconnectingRef.current = false;
+    setReconnecting(false);
+    await finishRef.current("disconnected");
+  };
+
   const start = async () => {
     if (activeRef.current) return;
     const d = deps();
@@ -579,9 +911,13 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     finishingRef.current = false;
     connectedRef.current = false;
     reportedRef.current = false;
+    reconnectingRef.current = false;
     sessionRef.current = null;
     engineRef.current = new RealtimeEngine();
     pacerRef.current = new SpeechPacer();
+    imagesSentRef.current = 0;
+    pttHoldRef.current = false;
+    mutedRef.current = false;
     setProblem(null);
     setMessage(null);
     setCards([]);
@@ -590,6 +926,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setLowCredit(false);
     setCredits(null);
     setPaidMinutes(0);
+    setReconnecting(false);
+    setIdleWarning(false);
+    setTalkHeld(false);
+    setImagesLeft(REALTIME_IMAGE_MAX);
     setStatus("connecting");
 
     let mic: MediaStream;
@@ -610,65 +950,21 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     micRef.current = mic;
     ctxRef.current = d.createAudioContext();
     attachMeter(mic, inputMeter);
+    // Bas-konuş açık başladıysa mikrofon basılana kadar kapalı.
+    applyMic();
 
     let answer: Extract<RealtimeCreateResponse, { ok: true }>;
     try {
-      const pc = d.createPeerConnection();
-      pcRef.current = pc;
-      const audio = d.createAudio();
-      audioRef.current = audio;
-      pc.ontrack = (event) => {
-        const stream = event.streams[0] ?? new MediaStream([event.track]);
-        audio.srcObject = stream;
-        void audio.play().catch(() => undefined);
-        attachMeter(stream, outputMeter);
-        connectedRef.current = true;
-      };
-      pc.onconnectionstatechange = () => {
-        const state = pc.connectionState;
-        if (state === "connected") {
-          connectedRef.current = true;
-          if (dropRef.current) clearTimeout(dropRef.current);
-          dropRef.current = null;
-          // Merkezi Kredi: ilk dakika bağlantı gerçekten kurulunca düşer.
-          void reportConnected();
-        } else if (state === "failed") {
-          void finishRef.current("disconnected");
-        } else if (state === "disconnected" && !dropRef.current) {
-          dropRef.current = setTimeout(() => {
-            dropRef.current = null;
-            if (pcRef.current?.connectionState !== "connected") void finishRef.current("disconnected");
-          }, DISCONNECT_GRACE_MS);
-        }
-      };
-      const track = mic.getAudioTracks()[0];
-      if (track) pc.addTrack(track, mic);
-      const channel = pc.createDataChannel("oai-events");
-      dcRef.current = channel;
-      channel.onopen = () => {
-        connectedRef.current = true;
-        for (const payload of pendingSends.current.splice(0)) channel.send(payload);
-        apply(engineRef.current?.opened() ?? []);
-        void reportConnected();
-      };
-      channel.onmessage = (event) => {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(String(event.data));
-        } catch {
-          return;
-        }
-        if (parsed && typeof parsed === "object") apply(engineRef.current?.handle(parsed as Record<string, unknown>) ?? []);
-      };
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      const { sdp } = await openPeer(false);
       const response = await d.fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sdp: offer.sdp,
+          sdp,
           conversationId: optionsRef.current.conversationId ?? null,
           prepId: optionsRef.current.prepId ?? null,
+          ...(optionsRef.current.voice ? { voice: optionsRef.current.voice } : {}),
+          speed: speedRef.current,
         }),
       });
       const data = (await response.json().catch(() => null)) as RealtimeCreateResponse | null;
@@ -736,32 +1032,86 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   const toggleMute = () => {
-    const track = micRef.current?.getAudioTracks()[0];
-    setMuted((current) => {
-      const next = !current;
-      if (track) track.enabled = !next;
-      return next;
-    });
+    mutedRef.current = !mutedRef.current;
+    setMuted(mutedRef.current);
+    applyMic();
   };
 
-  const sendImage = async (file: File): Promise<boolean> => {
+  /** Sessizlik uyarısında "Devam et": sayaç sıfırlanır, uyarı kalkar. */
+  const keepAlive = () => {
+    touchActivity();
+    setIdleWarning(false);
+  };
+
+  /** Konuşma hızı (0.9 / 1 / 1.15): görüşme sürerken iki cevap arasında uygulanır. */
+  const setSpeed = (value: number) => {
+    const next = normalizeSpeed(value);
+    speedRef.current = next;
+    setSpeedState(next);
+    pendingSpeedRef.current = true;
+    flushSpeed();
+  };
+
+  /** Bas-konuş: açılınca sunucunun ses algılaması kapanır ve mikrofon basılana kadar kapalı; kapanınca eski hâl. */
+  const setPushToTalk = (on: boolean) => {
+    pttRef.current = on;
+    pttHoldRef.current = false;
+    setPushToTalkState(on);
+    setTalkHeld(false);
+    applyMic();
+    const channel = dcRef.current;
+    if (channel && channel.readyState === "open") {
+      send({
+        type: "session.update",
+        session: { type: "realtime", audio: { input: { turn_detection: on ? null : { ...REALTIME_TURN_DETECTION } } } },
+      });
+      if (on) send({ type: "input_audio_buffer.clear" });
+    }
+  };
+
+  const holdToTalk = () => {
+    const engine = engineRef.current;
+    if (!pttRef.current || pttHoldRef.current || !engine || finishingRef.current || reconnectingRef.current) return;
+    pttHoldRef.current = true;
+    pttStartedAt.current = deps().now();
+    setTalkHeld(true);
+    applyMic();
+    apply(engine.pressStart());
+  };
+
+  const releaseTalk = () => {
+    const engine = engineRef.current;
+    if (!pttHoldRef.current || !engine) return;
+    pttHoldRef.current = false;
+    setTalkHeld(false);
+    applyMic();
+    apply(engine.pressEnd(deps().now() - pttStartedAt.current >= REALTIME_PTT_MIN_MS));
+  };
+
+  const sendImage = async (file: File): Promise<RealtimeImageResult> => {
     const channel = dcRef.current;
     const engine = engineRef.current;
-    if (!channel || channel.readyState !== "open" || !engine || finishingRef.current) return false;
+    if (!channel || channel.readyState !== "open" || !engine || finishingRef.current) return "failed";
+    // Dakika ücretine dahil; görüşme başına sınır (4 Aralık 2026, Burhan).
+    if (imagesSentRef.current >= REALTIME_IMAGE_MAX) return "limit";
     const limit = Math.min(
       900_000,
       Math.max(16_000, (pcRef.current as (RTCPeerConnection & { sctp?: { maxMessageSize?: number } | null }) | null)?.sctp?.maxMessageSize || DEFAULT_MAX_MESSAGE),
     );
     for (const [maxSide, quality] of IMAGE_STEPS) {
       const encoded = await encodeImage(file, { maxSide, quality });
-      if (!encoded) return false;
+      if (!encoded) return "failed";
       const dataUrl = await blobToDataUrl(encoded.blob);
       // Olayın JSON zarfı ~200 bayt.
       if (dataUrl.length + 400 > limit) continue;
+      // Kanal bu arada kapandıysa (yeniden bağlanma) hak düşmez.
+      if (dcRef.current !== channel || channel.readyState !== "open" || finishingRef.current) return "failed";
+      imagesSentRef.current += 1;
+      setImagesLeft(Math.max(0, REALTIME_IMAGE_MAX - imagesSentRef.current));
       apply(engine.image(dataUrl));
-      return true;
+      return "sent";
     }
-    return false;
+    return "failed";
   };
 
   const readLevels = () => ({
@@ -802,10 +1152,21 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     paidMinutes,
     minuteSeconds,
     cards,
+    reconnecting,
+    idleWarning,
+    speed,
+    pushToTalk,
+    talkHeld,
+    imagesLeft,
     start,
     stop,
     toggleMute,
     sendImage,
+    keepAlive,
+    setSpeed,
+    setPushToTalk,
+    holdToTalk,
+    releaseTalk,
     readLevels,
   };
 }

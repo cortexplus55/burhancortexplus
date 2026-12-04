@@ -318,6 +318,8 @@ describe("ses çubuğu", () => {
     await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
     act(() => FakePeer.last!.channel.open());
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    // Öğrenci konuşurken dakikalar geçer (sessizlik sayacı işlemez; 4 Aralık 2026).
+    act(() => FakePeer.last!.channel.emit({ type: "input_audio_buffer.speech_started" }));
     clock.now = 59_000;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(59_000);
@@ -343,6 +345,8 @@ describe("ses çubuğu", () => {
     await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
     act(() => FakePeer.last!.channel.open());
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    // Öğrenci konuşurken dakikalar geçer (sessizlik sayacı işlemez; 4 Aralık 2026).
+    act(() => FakePeer.last!.channel.emit({ type: "input_audio_buffer.speech_started" }));
     clock.now = 44_000;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(44_000);
