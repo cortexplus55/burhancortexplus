@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logSecurityEvent } from "@/lib/security/security-event";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { applyRevenueCatEvent } from "@/lib/billing/revenuecat-apply";
 import { parseRevenueCatBody, planRevenueCatEvent, revenueCatAuthorized } from "@/lib/billing/revenuecat-webhook";
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
   const secret = process.env.REVENUECAT_WEBHOOK_SECRET;
   if (!secret?.trim()) return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (!revenueCatAuthorized(request.headers.get("authorization"), secret)) {
+    logSecurityEvent("invalid_signature", { request, scope: "revenuecat-webhook" });
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

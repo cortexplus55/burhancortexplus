@@ -79,6 +79,42 @@ export function resolveUploadMime(
   return null;
 }
 
+/**
+ * Dosyanın ilk baytları bildirilen türün imzasını taşıyor mu (güvenlik denetimi, 4 Aralık 2026).
+ *
+ * Tür, bildirilen türden ve uzantıdan seçiliyordu: adı `.pdf` olan bir program ya da HTML de "PDF" diye depoya
+ * giriyordu (ayrıştırıcı sonra düşürüyordu, ama model ve kredi hattına kadar ilerliyordu). İzinli her tür için
+ * bilinen imza: PDF `%PDF-` (standart ilk 1024 bayta izin verir), JPEG `FF D8 FF`, PNG 8 baytlık imza, WebP
+ * `RIFF…WEBP`, HEIC/HEIF `ftyp` kutusu, Word ve sunu ZIP (`PK\x03\x04`). Düz metinde ikili içerik (NUL) olmaz.
+ * Tanınmayan tür reddedilir (izin listesi `DOCUMENT_ALLOWED_TYPES`).
+ */
+export function contentMatchesMime(mimeType: string, content: Buffer | Uint8Array): boolean {
+  const head = Buffer.from(content.subarray(0, 4096));
+  const ascii = (from: number, to: number) => head.subarray(from, to).toString("latin1");
+  switch (mimeType) {
+    case "application/pdf":
+      return head.subarray(0, 1024).includes("%PDF-");
+    case "image/jpeg":
+      return head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+    case "image/png":
+      return head.length >= 8 && head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    case "image/webp":
+      return head.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP";
+    case "image/heic":
+    case "image/heif":
+      return head.length >= 12 && ascii(4, 8) === "ftyp";
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+    case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+      return head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+    case "text/plain":
+      // UTF-16 metin (BOM ile başlar) NUL taşır; geri kalan düz metinde NUL ikili dosya demektir.
+      if (head.length >= 2 && ((head[0] === 0xff && head[1] === 0xfe) || (head[0] === 0xfe && head[1] === 0xff))) return true;
+      return head.length > 0 && !head.includes(0);
+    default:
+      return false;
+  }
+}
+
 export async function storeUserDocument(
   service: SupabaseClient,
   userId: string,
@@ -93,6 +129,8 @@ export async function storeUserDocument(
   const buffer = Buffer.from(await file.arrayBuffer());
   const mimeType = resolveUploadMime(file, buffer.subarray(0, 16));
   if (!mimeType) return { ok: false as const, error: "invalid_file" as const };
+  // Tür yalnız ada ve bildirilen türe göre belirleniyordu: içerik de o türün imzasını taşımalı.
+  if (!contentMatchesMime(mimeType, buffer)) return { ok: false as const, error: "invalid_file" as const };
 
   const { error: upErr } = await service.storage
     .from("documents")

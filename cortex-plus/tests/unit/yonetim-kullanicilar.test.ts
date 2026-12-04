@@ -33,6 +33,16 @@ const state = vi.hoisted(() => ({
   rpcResult: {} as Record<string, { data: unknown; error: unknown }>,
   authUser: null as Row | null,
   authUpdates: [] as { id: string; attrs: Row }[],
+  securityEvents: [] as string[],
+}));
+
+// Güvenlik denetimi (4 Aralık 2026): yetkisiz yönetim denemesi kayda yazılır; kayıt veri yazımı sayılmaz.
+vi.mock("@/lib/abuse/record", () => ({
+  recordAbuse: async (params: { signal: string }) => {
+    state.securityEvents.push(params.signal);
+  },
+  hashIp: () => null,
+  requestIp: () => null,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -275,6 +285,7 @@ describe("yetki kapısı", () => {
     expect(writes()).toEqual([]);
     expect(state.rpcs).toEqual([]);
     expect(state.audits).toEqual([]);
+    expect(state.securityEvents).toContain("admin_denied");
   });
 
   it("yönetici silemez: kapı servisten önce döner", async () => {

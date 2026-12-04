@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cronDenied } from "@/lib/security/security-event";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cronAuthorized } from "@/lib/notifications/cron-auth";
 import { istanbulClock, isQuietHour } from "@/lib/notifications/schedule";
@@ -29,9 +30,7 @@ const RUN_BUDGET_MS = 240_000;
  * Vercel Cron `Authorization: Bearer $CRON_SECRET` gönderir.
  */
 export async function GET(request: Request) {
-  if (!cronAuthorized(request)) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
+  if (!cronAuthorized(request)) return cronDenied(request, "cron-lifecycle-notifications");
   const startedAt = Date.now();
   const now = new Date(startedAt);
   const clock = istanbulClock(now);

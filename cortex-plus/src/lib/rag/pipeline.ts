@@ -31,6 +31,7 @@ import { chunkText } from "@/lib/rag/chunk";
 export { chunkText } from "@/lib/rag/chunk";
 export { extractText } from "@/lib/documents/extract-text";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { contentMatchesMime } from "@/lib/documents/store-upload";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
 import {
@@ -166,6 +167,9 @@ export async function processDocument(
 
   try {
   const buffer = Buffer.from(await download.data.arrayBuffer());
+  // İmzalı yükleme baytları sunucudan geçirmez: içerik ilk okunduğu yerde türüyle karşılaştırılır (güvenlik denetimi,
+  // 4 Aralık 2026). Uyuşmayan dosya hiçbir modele ve kredi hattına gitmez.
+  if (!contentMatchesMime(String(doc.mime_type ?? ""), buffer)) return failAndRelease("unsupported_type");
 
   /*
     Aynı belgeyi tekrar okumama (5 Kasım 2026, lansman zırhı): yüklenen baytların SHA-256'sı daha önce bitmiş bir

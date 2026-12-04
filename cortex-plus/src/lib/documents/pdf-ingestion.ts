@@ -1,5 +1,6 @@
 import "server-only";
 import { missingColumn } from "@/lib/learning/missing-column";
+import { contentMatchesMime } from "@/lib/documents/store-upload";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { extractText } from "@/lib/documents/extract-text";
 import { renderPdfPages, BLANK_INK_RATIO, FIGURE_VECTOR_MIN } from "@/lib/documents/render-pdf-pages";
@@ -756,6 +757,8 @@ export async function processPdfDocumentStep(
       .download(doc.storage_path);
     if (downloadError || !file) throw new Error("download_failed");
     const buffer = Buffer.from(await file.arrayBuffer());
+    // Güvenlik denetimi (4 Aralık 2026): PDF imzası taşımayan dosya kopya/kredi hattına girmeden reddedilir.
+    if (!contentMatchesMime("application/pdf", buffer)) throw new Error("unsupported_type");
 
     /*
       Aynı belgeyi tekrar okumama (5 Kasım 2026, lansman zırhı): ilk adımda, yüklenen baytların SHA-256'sı daha

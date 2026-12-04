@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { cronDenied } from "@/lib/security/security-event";
 import { createServiceClient } from "@/lib/supabase/server";
 import { openaiLlm, regenerateLesson } from "@/lib/content-pool/generate";
 import { poolUnit } from "@/lib/content-pool/keys";
@@ -32,11 +33,11 @@ export async function GET(request: Request) {
     const flag = await readFlag(createServiceClient());
     if (resumeTokenAuthorized(request, flag.metadata.resume_token_sha256)) return step(new URL(request.url).origin);
   }
-  return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  return cronDenied(request, "cron-content-pool-refresh");
 }
 
 export async function POST(request: Request) {
-  const userId = await adminUserId();
+  const userId = await adminUserId(request);
   if (!userId) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const body = (await request.json().catch(() => ({}))) as { action?: string };
   const service = createServiceClient();

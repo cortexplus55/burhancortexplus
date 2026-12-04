@@ -10,6 +10,8 @@ import {
   nativePaymentDecision,
 } from "@/lib/platform/native-payment-policy";
 import { sharedCacheGet, sharedCacheSet } from "@/lib/cache/shared-ttl-cache";
+import { csrfDecision } from "@/lib/security/csrf";
+import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 import { gateFromProfile, SESSION_CONTEXT_TTL_SECONDS, sessionGateKey, type SessionGate } from "@/lib/auth/session-keys";
 import {
   applyDeviceCookie,
@@ -124,6 +126,24 @@ export function publicUnderProtected(path: string): boolean {
 }
 
 export async function updateSession(request: NextRequest) {
+  // CSRF ikinci katı (güvenlik denetimi, 4 Aralık 2026): başka siteden gelen yazma isteği çerezlere ve Supabase'e
+  // hiç dokunmadan reddedilir. Muaf yollar ve kural: `lib/security/csrf.ts`.
+  const csrf = csrfDecision({
+    method: request.method,
+    pathname: request.nextUrl.pathname,
+    origin: request.headers.get("origin"),
+    requestOrigin: request.nextUrl.origin,
+    appUrl: process.env.NEXT_PUBLIC_APP_URL,
+  });
+  if (!csrf.ok) {
+    // Edge'de: yalnız yol ve köken yazılır (çerez, gövde, IP yok). Kalıcı kayıt yok; Vercel günlüğünde aranır.
+    console.warn("security_event", JSON.stringify({ kind: "cross_origin_blocked", path: request.nextUrl.pathname.slice(0, 120), origin: csrf.origin }));
+    return NextResponse.json(
+      { error: "cross_origin_blocked", message: "Bu istek başka bir siteden geldiği için reddedildi." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabaseUrl =
@@ -132,6 +152,7 @@ export async function updateSession(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "placeholder-key";
 
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
+    cookieOptions: supabaseCookieOptions(request.nextUrl.protocol === "https:"),
     cookies: {
       getAll() {
         return request.cookies.getAll();

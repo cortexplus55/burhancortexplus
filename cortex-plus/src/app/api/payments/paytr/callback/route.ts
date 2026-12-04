@@ -1,4 +1,5 @@
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
+import { logSecurityEvent } from "@/lib/security/security-event";
 import crypto from "crypto";
 import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
 
   if (!merchantOid || !hash) return INVALID();
   if (!verifyPaytrCallbackHash({ merchantOid, status, totalAmount, hash })) {
+    logSecurityEvent("invalid_signature", { request, scope: "paytr-callback", metadata: { status } });
     return INVALID();
   }
 

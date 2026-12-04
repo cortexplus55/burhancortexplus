@@ -1,22 +1,16 @@
 import { NextResponse } from "next/server";
+import { cronAuthorized } from "@/lib/notifications/cron-auth";
+import { cronDenied } from "@/lib/security/security-event";
 import { createServiceClient } from "@/lib/supabase/server";
 import { finalizeCompletedDeletions, processPendingDeletionRequests } from "@/lib/privacy/account-deletion";
 import { processPendingDocumentDeletions } from "@/lib/privacy/document-deletion";
 
 export const dynamic = "force-dynamic";
 
-function authorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const header = request.headers.get("authorization") ?? "";
-  return header === `Bearer ${secret}`;
-}
 
 /** Bekleyen veri silme taleplerini işler (yedek; self-serve çoğu zaman anında biter). */
 export async function GET(request: Request) {
-  if (!authorized(request)) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
+  if (!cronAuthorized(request)) return cronDenied(request, "cron-data-deletion");
 
   const service = createServiceClient();
   try {

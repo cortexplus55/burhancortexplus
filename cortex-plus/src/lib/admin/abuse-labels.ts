@@ -15,6 +15,10 @@ export const ABUSE_LABELS: Record<string, string> = {
   token_bruteforce: "Kod deneme",
   storage_cap: "Yükleme alanı doldu",
   session_spread: "Aynı hesap çok yerden",
+  invalid_signature: "Geçersiz ödeme bildirimi imzası",
+  admin_denied: "Yetkisiz yönetim erişimi",
+  cron_denied: "Yetkisiz zamanlanmış iş çağrısı",
+  cross_origin_blocked: "Başka siteden gelen istek",
 };
 
 export const ABUSE_EXPLANATIONS: Record<string, string> = {
@@ -32,6 +36,14 @@ export const ABUSE_EXPLANATIONS: Record<string, string> = {
     "Yükleme alanını doldurdu. Ders notu yükleyen biri buraya kolay kolay gelmez.",
   session_spread:
     "Aynı hesap birbirinden çok farklı yerlerden aynı anda kullanılıyor. Hesap paylaşımı olabilir.",
+  invalid_signature:
+    "PayTR ya da mağaza bildirimi doğru imza olmadan geldi. Sahte ödeme bildirimi denemesi olabilir; ödeme yazılmadı.",
+  admin_denied:
+    "Yönetici olmayan bir hesap yönetim paneline ya da yönetim uçlarına girmeye çalıştı. Erişim verilmedi.",
+  cron_denied:
+    "Zamanlanmış iş uçları doğru anahtar olmadan çağrıldı. Erişim verilmedi.",
+  cross_origin_blocked:
+    "Başka bir siteden, öğrencinin oturumuyla işlem yaptırılmaya çalışıldı. İstek reddedildi.",
 };
 
 export function abuseLabel(signal: string): string {
@@ -93,6 +105,12 @@ export const ABUSE_SCOPE_LABELS: Record<string, string> = {
   // Faz 6 (20 Kasım 2026): e-postadaki anahtarlı tercih bağlantıları (oturumsuz, IP başına sınır).
   "notification-prefs-token": "Bildirim tercihleri (e-postadaki bağlantı)",
   "notification-unsub": "Tek tıkla abonelikten çıkma",
+  // Güvenlik denetimi (4 Aralık 2026).
+  "paytr-callback": "PayTR ödeme bildirimi",
+  "revenuecat-webhook": "Mağaza ödeme bildirimi",
+  "admin-page": "Yönetim paneli sayfası",
+  "admin-action": "Yönetim paneli işlemi",
+  "content-pool": "İçerik havuzu yönetimi",
 };
 
 /** Ön ek → bölüm (bilinmeyen uç için). Sıra önemli: uzun ön ek önce. */
@@ -128,6 +146,13 @@ const ABUSE_SCOPE_PREFIXES: [string, string][] = [
   ["solve-", "Soru çözme"],
   ["tutor-tts", "Öğretmenin sesi"],
   ["teacher-", "Öğretmen sohbeti"],
+  // Güvenlik denetimi (4 Aralık 2026): güvenlik olayı kapsamları ve sınırı eklenen uçlar.
+  ["cron-", "Zamanlanmış iş"],
+  ["jobs-", "Zamanlanmış iş"],
+  ["admin-", "Yönetim paneli"],
+  ["content-pool", "İçerik havuzu yönetimi"],
+  ["revenuecat", "Mağaza ödeme bildirimi"],
+  ["level-check", "Seviye kontrolü"],
 ];
 
 export const UNKNOWN_SCOPE_LABEL = "Diğer bir uç";

@@ -1,6 +1,6 @@
 "use server";
 
-import { currentAdminActor } from "@/lib/auth/admin-actor";
+import { currentAdminActorForGate } from "@/lib/auth/admin-actor";
 import { adminGateConfig, clearAdminGateCookie, issueAdminGateCookie } from "@/lib/auth/admin-gate";
 import { ADMIN_GATE_FAILURE_WINDOW_SECONDS, ADMIN_GATE_MAX_FAILURES } from "@/lib/auth/admin-gate-core";
 import { decideAdminGateAttempt, gateAttemptMessage } from "@/lib/auth/admin-gate-attempt";
@@ -12,7 +12,7 @@ export type GateActionResult = { ok: true } | { ok: false; error: string };
 
 /** "🔐 Kurucu Yönetim Girişi": PIN'i doğrular, kapı çerezini yazar. Her deneme denetim kaydına. */
 export async function verifyAdminGatePin(pin: string): Promise<GateActionResult> {
-  const actor = await currentAdminActor();
+  const actor = await currentAdminActorForGate();
   if (!actor) return { ok: false, error: "Yetkisiz işlem." };
 
   const key = userKey(actor.userId, "admin_gate_fail");
@@ -48,7 +48,7 @@ export async function verifyAdminGatePin(pin: string): Promise<GateActionResult>
 
 /** Bu cihazda kapıyı kilitler (çerezi siler). */
 export async function lockAdminGate(): Promise<GateActionResult> {
-  const actor = await currentAdminActor();
+  const actor = await currentAdminActorForGate();
   if (!actor) return { ok: false, error: "Yetkisiz işlem." };
   await clearAdminGateCookie();
   await auditLog(createServiceClient(), {

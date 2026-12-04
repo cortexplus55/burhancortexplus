@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { cronAuthorized } from "@/lib/notifications/cron-auth";
+import { cronDenied } from "@/lib/security/security-event";
 import { createServiceClient } from "@/lib/supabase/server";
 import {
   RENEWAL_REMINDER_DAYS,
@@ -42,12 +44,6 @@ export const maxDuration = 300;
  *
  * Vercel Cron `Authorization: Bearer $CRON_SECRET` gönderir.
  */
-function authorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const header = request.headers.get("authorization") ?? "";
-  return header === `Bearer ${secret}`;
-}
 
 type SubRow = {
   id: string;
@@ -64,9 +60,7 @@ type SubRow = {
 };
 
 export async function GET(request: Request) {
-  if (!authorized(request)) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
+  if (!cronAuthorized(request)) return cronDenied(request, "cron-subscription-renewal");
 
   const service = createServiceClient();
   const now = new Date();

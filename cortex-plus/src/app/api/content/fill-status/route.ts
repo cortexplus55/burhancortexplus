@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Toplu doldurucu ilerlemesi (yalnız yönetici): program başına bitti/başarısız/üretiliyor/bekliyor, soru sayısı, harcama ve tavan. */
-export async function GET() {
-  if (!(await adminUserId())) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+export async function GET(request: Request) {
+  if (!(await adminUserId(request))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   return NextResponse.json(await fillStatus(createServiceClient()), { headers: { "Cache-Control": "private, no-store" } });
 }

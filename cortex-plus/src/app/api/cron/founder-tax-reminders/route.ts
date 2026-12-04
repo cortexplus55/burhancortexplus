@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cronDenied } from "@/lib/security/security-event";
 import { cronAuthorized } from "@/lib/notifications/cron-auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { runFounderTaxReminders } from "@/lib/founder-cockpit/tax-run";
@@ -13,8 +14,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  if (!cronAuthorized(request))
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!cronAuthorized(request)) return cronDenied(request, "cron-founder-tax-reminders");
   const summary = await runFounderTaxReminders(createServiceClient());
   return NextResponse.json(
     { ok: true, ...summary },

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cronDenied } from "@/lib/security/security-event";
 import { createServiceClient } from "@/lib/supabase/server";
 import { runDailyReminders } from "@/lib/notifications/jobs/daily-reminders";
 import { cronAuthorized } from "@/lib/notifications/cron-auth";
@@ -15,9 +16,7 @@ export const maxDuration = 300;
  * Vercel Cron `Authorization: Bearer $CRON_SECRET` gönderir.
  */
 export async function GET(request: Request) {
-  if (!cronAuthorized(request)) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
+  if (!cronAuthorized(request)) return cronDenied(request, "cron-study-reminders");
   const result = await runDailyReminders(createServiceClient(), {
     now: new Date(),
     startedAt: Date.now(),
