@@ -588,8 +588,9 @@ export type UsageCode =
   | "OUTCOME_LESSON"
   | "OUTCOME_LESSON_VERIFY"
   /**
-   * Canlı sesli öğretmen (21 Kasım 2026): oturumun gerçek jeton kullanımı (ses / metin / görsel, önbellekli ayrı satır;
-   * model adı `realtimeUsageRows`). Kredi dakika başına `REALTIME_VOICE_MINUTE` ile düşer; bu satır yalnız gider.
+   * Canlı sesli öğretmen: her sözün gerçek gideri (4 Aralık 2026'dan beri yazı tabanlı motor: yazıya döküm, metin
+   * modeli, seslendirme ve web araması ayrı satır; `voice-turn-deps.ts`). Kredi dakika başına `REALTIME_VOICE_MINUTE`
+   * ile düşer; bu satır yalnız gider.
    */
   | "REALTIME_VOICE"
   /** Ücretsiz hesabın tek seferlik 1 dakikalık denemesinin kalıcı kanıtı (0 jeton, 0 $); ilk satır kazanır. */
