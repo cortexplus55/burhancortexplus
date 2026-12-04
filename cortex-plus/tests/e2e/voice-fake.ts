@@ -20,7 +20,9 @@ export const fakeMicInit = () => {
       getUserMedia: async () => {
         w.__voiceMic.requests += 1;
         const context = new AudioContext();
-        if (context.state === "suspended") await context.resume().catch(() => undefined);
+        // Beklenmez: dokunuşsuz (kendiliğinden) başlayan akışta Chromium `resume()`u hiç çözmez ve gerçek
+        // `getUserMedia` da bağlamı beklemez. Dokunuşla başlayan akışta bağlam hemen açılır.
+        if (context.state === "suspended") void context.resume().catch(() => undefined);
         const oscillator = context.createOscillator();
         oscillator.frequency.value = 220;
         gain = context.createGain();
