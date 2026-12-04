@@ -51,6 +51,14 @@ export type RealtimeSessionState = {
   prepId: string | null;
   usage: RealtimeUsageSnapshot | null;
   usageRecorded: boolean;
+  /** Yazı tabanlı ses motoru (4 Aralık 2026): "text". Yoksa eski (Realtime) oturum: tur ucu onu işlemez. */
+  engine?: "text";
+  /** Sistem yönergesi (oturum açılırken bir kez kurulur; turda yeniden okunmaz). */
+  instructions?: string;
+  /** Sohbetin kayıtlı son mesajları: modele yalnız geçmiş mesaj olarak gider. */
+  seedHistory?: { role: "user" | "assistant"; text: string }[];
+  /** Açılış selamı (modelsiz, sabit). */
+  greeting?: string;
   /** Konuşma metni sohbete yazıldı mı (bir kez). */
   saved: boolean;
   savedConversationId: string | null;

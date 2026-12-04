@@ -1,0 +1,334 @@
+import { sanitizeBoardCard } from "@/lib/tutor/realtime/board-cards";
+import {
+  VOICE_FILLER_TEXT,
+  VOICE_TTS_CONCURRENCY,
+  VOICE_TTS_FORMAT,
+  VOICE_TTS_TRIES,
+  VOICE_TURN_ERROR_MESSAGE,
+  type RealtimeVoiceId,
+  type VoiceTurnEvent,
+  type VoiceTurnKind,
+  type VoiceTurnTiming,
+} from "@/lib/tutor/realtime/config";
+import { SpokenTextStream } from "@/lib/tutor/realtime/spoken-text";
+import {
+  groundingBlock,
+  planGrounding,
+  runGrounding,
+  type DocumentSnippet,
+  type GroundingResult,
+  type WebFinding,
+} from "@/lib/tutor/realtime/voice-grounding";
+import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
+
+/*
+  Yazı tabanlı ses motorunun bir turu (4 Aralık 2026). Saf orkestrasyon: model, arama ve seslendirme bağımlılık olarak
+  gelir (uçta OpenAI ve RAG; testte sahte). Olaylar `emit` ile sırayla akar (uç onları NDJSON olarak yazar).
+
+    1. Yazıya döküm: ses parçaları aynı anda (birleşen sözler), önceki parçaların metniyle tek mesaj olur.
+    2. Araştırma: yalnız gerektiğinde (`planGrounding`); başlarken "araştırıyor" durumu ve tek bekleme cümlesi (yalnız
+       ses, geçmişe girmez). Toplam en çok VOICE_GROUNDING_TIMEOUT_MS.
+    3. Cevap: amiral gemisi metin modeli akışla. Öğretmen tanımadığı bir terim için `arastir` aracını çağırırsa (önceden
+       web araması yapılmadıysa) aynı süreyle web'e bakılır ve cevap ikinci çağrıda yazılır.
+    4. Cümle cümle seslendirme: cümle tamamlanır tamamlanmaz sesi başlar (aynı anda en çok VOICE_TTS_CONCURRENCY),
+       sırayı istemci korur. Ses üç denemede gelmezse cümle sessiz kalır, metni görünür (sessiz başarısızlık yok).
+
+  İptal (öğrenci araya girdi, Durdur, yeni söz): `signal` model, arama ve seslendirme isteklerinin hepsini keser.
+  Hata (yazıya döküm, model): temiz `error` olayı; dakika ücreti değişmez, ek kredi yok.
+*/
+
+export type VoiceTurnInput = {
+  kind: VoiceTurnKind;
+  audioParts: File[];
+  priorText: string[];
+  imageDataUrl: string | null;
+  history: VoiceHistoryTurn[];
+  speed: number;
+  voice: RealtimeVoiceId;
+  instructions: string;
+  seedHistory: VoiceHistoryTurn[];
+  greeting: string;
+};
+
+export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
+
+export type VoiceTurnDeps = {
+  now: () => number;
+  stt: (file: File, signal: AbortSignal) => Promise<{ text: string; uncertain: string[]; model: string; fallback: boolean; seconds: number }>;
+  llm: (input: {
+    messages: VoiceChatMessage[];
+    tools: boolean;
+    signal: AbortSignal;
+    onEvent: (event: { type: "text"; text: string } | { type: "tool"; id: string; name: string; args: string } | { type: "usage"; model: string; tokensIn: number; tokensOut: number }) => void;
+  }) => Promise<void>;
+  tts: (input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal }) => Promise<{ audio: Buffer; chars: number }>;
+  filler: (input: { text: string; voice: RealtimeVoiceId; speed: number }) => Promise<string | null>;
+  searchDocuments: (query: string, signal: AbortSignal) => Promise<DocumentSnippet[]>;
+  searchWeb: (query: string, signal: AbortSignal) => Promise<WebFinding | null>;
+  ttsModel: string;
+  /** Gider satırı (kredi düşmez; yanıttan sonra yazılır). */
+  usage: (row: UsageRow) => void;
+  log: (event: string, data: Record<string, unknown>) => void;
+  /** Testte araştırma süresi kısaltılabilir. */
+  groundingTimeoutMs?: number;
+};
+
+export const RESEARCH_TOOL = "arastir";
+
+const MIME = `audio/${VOICE_TTS_FORMAT === "mp3" ? "mpeg" : VOICE_TTS_FORMAT}`;
+
+/** Birden çok sözün metni tek mesaj olur (boşlar düşer). */
+export function mergeUserText(parts: readonly string[]): string {
+  return parts.map((part) => part.trim()).filter(Boolean).join(" ");
+}
+
+/** Sıralı tamamlanan işler için küçük eşzamanlılık sınırı. */
+function limiter(max: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async function run<T>(work: () => Promise<T>): Promise<T> {
+    if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
+    active += 1;
+    try {
+      return await work();
+    } finally {
+      active -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+export async function runVoiceTurn(
+  input: VoiceTurnInput,
+  deps: VoiceTurnDeps,
+  emit: (event: VoiceTurnEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const started = deps.now();
+  const since = () => deps.now() - started;
+  const timing: VoiceTurnTiming = {
+    sttMs: null,
+    groundingMs: null,
+    llmFirstTokenMs: null,
+    firstSentenceMs: null,
+    firstAudioReadyMs: null,
+    totalMs: null,
+    sttModel: null,
+    grounded: [],
+  };
+  const live = () => !signal.aborted;
+  const send = (event: VoiceTurnEvent) => {
+    if (live()) emit(event);
+  };
+
+  // Cümle cümle seslendirme: cümle hazır olunca sesi başlar; sıra istemcide.
+  const runTts = limiter(VOICE_TTS_CONCURRENCY);
+  const ttsJobs: Promise<void>[] = [];
+  let sentenceCount = 0;
+  let ttsFailed = 0;
+  const spoken: string[] = [];
+  const speak = (text: string) => {
+    const index = sentenceCount;
+    sentenceCount += 1;
+    spoken.push(text);
+    if (timing.firstSentenceMs === null) timing.firstSentenceMs = since();
+    send({ t: "sentence", index, text });
+    ttsJobs.push(
+      runTts(async () => {
+        for (let attempt = 1; attempt <= VOICE_TTS_TRIES && live(); attempt += 1) {
+          try {
+            const result = await deps.tts({ text, voice: input.voice, speed: input.speed, signal });
+            if (!live()) return;
+            if (index === 0 && timing.firstAudioReadyMs === null) timing.firstAudioReadyMs = since();
+            deps.usage({ kind: "tts", model: deps.ttsModel, tokensIn: result.chars, tokensOut: 0 });
+            send({ t: "audio", index, audio: result.audio.toString("base64"), mime: MIME });
+            return;
+          } catch (error) {
+            if (!live()) return;
+            deps.log("voice_tts_retry", { index, attempt, cause: error instanceof Error ? error.name : "unknown" });
+          }
+        }
+        if (!live()) return;
+        ttsFailed += 1;
+        send({ t: "audio", index, failed: true });
+      }),
+    );
+  };
+
+  const finish = async (text: string) => {
+    await Promise.all(ttsJobs);
+    timing.totalMs = since();
+    send({ t: "timing", timing });
+    send({ t: "done", text });
+    deps.log("voice_turn_timing", { kind: input.kind, ...timing, sentences: sentenceCount, ttsFailed });
+  };
+
+  /* --- Açılış selamı: model yok, yalnız seslendirme ------------------------------------------------------------ */
+  if (input.kind === "greeting") {
+    speak(input.greeting);
+    await finish(input.greeting);
+    return;
+  }
+
+  /* --- 1. Yazıya döküm --------------------------------------------------------------------------------------- */
+  let userText = mergeUserText(input.priorText);
+  let uncertain: string[] = [];
+  if (input.kind === "speech") {
+    let results: Awaited<ReturnType<VoiceTurnDeps["stt"]>>[];
+    try {
+      results = await Promise.all(input.audioParts.map((file) => deps.stt(file, signal)));
+    } catch {
+      if (!live()) return;
+      timing.sttMs = since();
+      send({ t: "error", code: "stt_failed", message: VOICE_TURN_ERROR_MESSAGE.stt_failed, stage: "stt" });
+      deps.log("voice_turn_failed", { stage: "stt", ...timing });
+      return;
+    }
+    if (!live()) return;
+    timing.sttMs = since();
+    for (const result of results) {
+      deps.usage({ kind: "stt", model: result.model, tokensIn: Math.max(1, Math.round(result.seconds * 3)), tokensOut: 0 });
+    }
+    timing.sttModel = results.find((result) => result.fallback)?.model ?? results[0]?.model ?? null;
+    userText = mergeUserText([...input.priorText, ...results.map((result) => result.text)]);
+    uncertain = [...new Set(results.flatMap((result) => result.uncertain))].slice(0, 3);
+    send({
+      t: "stt",
+      text: userText,
+      uncertain,
+      model: timing.sttModel ?? "",
+      fallback: results.some((result) => result.fallback),
+    });
+    if (!userText) {
+      send({ t: "error", code: "stt_empty", message: VOICE_TURN_ERROR_MESSAGE.stt_empty, stage: "stt" });
+      return;
+    }
+  } else if (!userText) {
+    userText = "(Öğrenci bir fotoğraf paylaştı; ne gördüğünü kısaca söyle ve neyi sormak istediğini anlamaya çalış.)";
+  }
+
+  /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
+  let researching = false;
+  const startResearch = () => {
+    if (researching) return;
+    researching = true;
+    send({ t: "status", status: "researching" });
+    void deps
+      .filler({ text: VOICE_FILLER_TEXT, voice: input.voice, speed: input.speed })
+      .then((audio) => {
+        if (audio) send({ t: "filler", text: VOICE_FILLER_TEXT, audio, mime: MIME });
+      })
+      .catch(() => undefined);
+  };
+  const plan = planGrounding({ text: userText, uncertain });
+  let grounding: GroundingResult | null = null;
+  if (plan.documents || plan.web) {
+    startResearch();
+    const groundStarted = deps.now();
+    grounding = await runGrounding(plan, deps, { query: userText, signal, timeoutMs: deps.groundingTimeoutMs });
+    timing.groundingMs = deps.now() - groundStarted;
+    if (grounding.documents.length) timing.grounded.push("documents");
+    if (grounding.web) timing.grounded.push("web");
+    if (grounding.web) deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
+    if (!live()) return;
+    send({ t: "status", status: "answering" });
+  }
+
+  /* --- 3. Cevap (akış) + 4. cümle cümle seslendirme --------------------------------------------------------------- */
+  const messages = buildVoiceMessages({
+    instructions: input.instructions,
+    seedHistory: input.seedHistory,
+    history: input.history,
+    userText,
+    uncertain,
+    imageDataUrl: input.imageDataUrl,
+    grounding: groundingBlock(grounding),
+  });
+  const stream = new SpokenTextStream();
+  let gotText = false;
+  const takeText = (text: string) => {
+    if (!gotText) {
+      gotText = true;
+      if (timing.llmFirstTokenMs === null) timing.llmFirstTokenMs = since();
+    }
+    const chunk = stream.push(text);
+    for (const sentence of chunk.sentences) speak(sentence);
+    for (const raw of chunk.cards) {
+      const card = sanitizeBoardCard(raw);
+      if (card) send({ t: "card", card });
+    }
+  };
+
+  const ask = async (list: VoiceChatMessage[], tools: boolean) => {
+    let toolCall: { id: string; name: string; args: string } | null = null;
+    await deps.llm({
+      messages: list,
+      tools,
+      signal,
+      onEvent: (event) => {
+        if (event.type === "text") takeText(event.text);
+        else if (event.type === "tool") toolCall ??= event;
+        else deps.usage({ kind: "llm", model: event.model, tokensIn: event.tokensIn, tokensOut: event.tokensOut });
+      },
+    });
+    return toolCall as { id: string; name: string; args: string } | null;
+  };
+
+  // Önceden web'e bakılmadıysa öğretmen tanımadığı terim için aracı çağırabilir.
+  const toolsAllowed = !plan.web;
+  let answered = false;
+  for (let attempt = 1; attempt <= 2 && !answered; attempt += 1) {
+    try {
+      const call = await ask(messages, toolsAllowed);
+      if (!live()) return;
+      if (call && call.name === RESEARCH_TOOL && !gotText) {
+        startResearch();
+        let query = userText;
+        try {
+          const parsed = JSON.parse(call.args || "{}") as { sorgu?: unknown };
+          if (typeof parsed.sorgu === "string" && parsed.sorgu.trim()) query = parsed.sorgu.trim();
+        } catch {
+          // bozuk argüman: sözün kendisiyle aranır
+        }
+        const groundStarted = deps.now();
+        const found = await runGrounding(
+          { documents: false, web: true, webQuery: query, reasons: ["tool"] },
+          deps,
+          { query, signal, timeoutMs: deps.groundingTimeoutMs },
+        );
+        timing.groundingMs = (timing.groundingMs ?? 0) + (deps.now() - groundStarted);
+        if (found.web) {
+          timing.grounded.push("web");
+          deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
+        }
+        if (!live()) return;
+        send({ t: "status", status: "answering" });
+        const followUp: VoiceChatMessage[] = [
+          ...messages,
+          { role: "system", content: groundingBlock(found) ?? "ARAŞTIRMA EKSİK: bu bilgi doğrulanamadı; uydurma, doğrulayamadığını söyle." },
+        ];
+        await ask(followUp, false);
+      }
+      answered = true;
+    } catch (error) {
+      if (!live()) return;
+      deps.log("voice_llm_retry", { attempt, gotText, cause: error instanceof Error ? error.name : "unknown" });
+      // Metin akmaya başladıysa yeniden denenmez (söylenen tekrar edilmesin): eldekiyle bitirilir.
+      if (gotText) answered = true;
+    }
+  }
+  if (!live()) return;
+  const tail = stream.flush();
+  for (const sentence of tail.sentences) speak(sentence);
+  for (const raw of tail.cards) {
+    const card = sanitizeBoardCard(raw);
+    if (card) send({ t: "card", card });
+  }
+  if (!gotText || !spoken.length) {
+    await Promise.all(ttsJobs);
+    send({ t: "error", code: "llm_failed", message: VOICE_TURN_ERROR_MESSAGE.llm_failed, stage: "llm" });
+    deps.log("voice_turn_failed", { stage: "llm", ...timing });
+    return;
+  }
+  await finish(spoken.join(" "));
+}

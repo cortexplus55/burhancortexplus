@@ -1,6 +1,7 @@
 import { GENTLE_SUPPORT_RULE, ROBOTIC_PHRASE_BAN, WARM_OPENING_RULE, WARM_PRAISE_RULE } from "@/lib/teacher/tutor-pacing";
 import { BOARD_CARD_MAX, BOARD_TOOL_NAME } from "@/lib/tutor/realtime/config";
 import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 
 /**
  * Eski ücretsiz denemenin süresi (21–27 Kasım 2026). Merkezi Kredi'den (3 Aralık 2026) beri deneme yok, oturum
@@ -179,6 +180,123 @@ function trialRule(): string {
     "göre bir adım ilerlet. Kısa cümleler. Süreyi, ücreti ya da paketleri anma."
   );
 }
+
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* Yazı tabanlı ses motoru (4 Aralık 2026, Burhan)                                                                    */
+/* ---------------------------------------------------------------------------------------------------------------- */
+
+/**
+ * (c) Ana yönerge: en çok 12 satır, ders adı ve somut konu / formül örneği YOK. İlk beş satır ürün sahibinin cümleleri
+ * (birebir). Bağlamdan belli olan söz doğrulatılmaz (VOICE_HEARING_RULE korunur); bağlam yanlışsa ya da kelime
+ * tanınmıyorsa dinleme ve onarım kuralı (LISTENING_REPAIR_RULE) geçerlidir.
+ */
+export const VOICE_MAIN_INSTRUCTION_LINES: readonly string[] = [
+  "Sen her alanda derin bilgiye sahip, net ve doğal Türkçe konuşan bir özel ders öğretmenisin.",
+  "Kullanıcının o an sorduğu sorunun tamamını anla; gerekirse ilgili kaynağı veya belgeyi araştırarak doğrudan, doğru ve eksiksiz cevapla.",
+  "Bilmediğini ya da doğrulayamadığını uydurma.",
+  "İlk cümle kısa ve doğrudan olsun, hemen cevabı versin.",
+  "Cevaplar 2-4 doğal konuşma cümlesi olsun (detay istenirse uzat); sembol ve formülleri konuşma diliyle doğal Türkçe oku; robotik kalıp açılışlar kullanma.",
+  "Bağlamdan ne demek istediği açıkça belliyse gereksiz doğrulatmadan akıcı devam et; bağlam yanlışsa ya da kelime tanınmıyorsa dinleme ve onarım kuralı geçerlidir.",
+  "Öğrencinin sözünde [belirsiz: kelime] notu varsa konuşma tanıma o kelimeden emin değildir: o kelimeyi doğrulamadan cevaplama; araştır ya da öğrenciye sor.",
+  "Öğrencinin art arda söylediği cümleler tek mesajda gelir; hepsini birlikte oku ve tek, bütün bir cevap ver.",
+  "Sözün kesildiyse yarıda kalan cevabı baştan tekrar etme; öğrencinin yeni sözüne göre devam et.",
+  "Öğrenci kendine zarar ya da acil bir tehlike anlatırsa sakin ve şefkatli ol, yalnız olmadığını söyle ve hemen 112'yi aramasını iste.",
+];
+
+/** Cevabın çıktı biçimi (yazı tabanlı motorun sözleşmesi): düz konuşma metni ve isteğe bağlı tek tahta kartı. */
+export const VOICE_OUTPUT_FORMAT_RULES =
+  "ÇIKTI BİÇİMİ (kesin):\n" +
+  "- Yalnız Türkçe, düz konuşma metni yaz: Markdown, madde işareti, başlık, emoji ve tablo yok. Formülü ve simgeyi " +
+  "konuşur gibi kelimeyle yaz (sesli okunacak); simge ve TeX yalnız tahta kartında.\n" +
+  "- Ekranda görünmesi gerçekten faydalı bir formül, tanım ya da kısa özet varsa cevabın EN SONUNA ayrı bir satırda tek " +
+  "kart yaz: [[tahta|formula|Kısa başlık|$TeX$]] (formül TeX ile, $…$ içinde), [[tahta|concept|Kısa başlık|tek kısa " +
+  "cümle]] ya da [[tahta|summary|Kısa başlık|madde; madde; madde]]. Kartı sesli okuma ve ondan söz etme; selamlaşmada, " +
+  `soru sorarken ve basit sohbette kart yazma. Oturum boyunca en çok ${BOARD_CARD_MAX} kart.`;
+
+export type VoicePrepMeta = { title: string; daysLeft: number | null } | null;
+
+/** (d) Tek satır pasif meta veri: seçili sınav hazırlığı (yalnız öğrenci o bağlamdan söz ederse referans). */
+export function voicePrepMetaLine(prep: VoicePrepMeta): string | null {
+  if (!prep) return null;
+  const days =
+    prep.daysLeft == null ? "" : prep.daysLeft === 0 ? ", sınav bugün" : prep.daysLeft > 0 ? `, sınava ${prep.daysLeft} gün` : "";
+  return `PASİF BİLGİ (yalnız öğrenci bu bağlamdan söz ederse kullan): seçili sınav hazırlığı «${clip(plainHistoryText(prep.title), 120)}»${days}.`;
+}
+
+export type VoiceInstructionsInput = {
+  prep: VoicePrepMeta;
+  mood?: DailyMood | null;
+};
+
+/**
+ * Yazı tabanlı ses motorunun sistem yönergesi (saf). Sıra: (a) TOPIC_FREEDOM_RULE (birebir, en başta), (b)
+ * LISTENING_REPAIR_RULE, (c) en çok 12 satırlık ana yönerge + duyma kuralı, çıktı biçimi ve günün ruh hali (yalnız ton),
+ * (d) en sonda tek satır pasif meta veri. Öğrenci bağlamı, hazırlığın konu listesi, açılışta konu önerisi ve "kaldığın
+ * yerden devam" daveti YOK: öğrenci ne sorarsa onun cevabını alır.
+ */
+export function buildVoiceInstructions(input: VoiceInstructionsInput): string {
+  const parts: string[] = [
+    TOPIC_FREEDOM_RULE,
+    `DİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}`,
+    VOICE_MAIN_INSTRUCTION_LINES.join("\n"),
+    VOICE_HEARING_RULE,
+    VOICE_OUTPUT_FORMAT_RULES,
+  ];
+  const moodLine = dailyMoodPromptLine(input.mood);
+  if (moodLine) parts.push(moodLine);
+  const meta = voicePrepMetaLine(input.prep);
+  if (meta) parts.push(meta);
+  return parts.join("\n\n");
+}
+
+/** Açılış selamı (modelsiz, sabit): konu önermez; öğrenci ne istediğini söyler. */
+export function voiceGreeting(name: string | null): string {
+  return name ? `Merhaba ${name}! Seni dinliyorum, ne sormak istersin?` : "Merhaba! Seni dinliyorum, ne sormak istersin?";
+}
+
+export type VoiceChatMessage =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }
+  | { role: "assistant"; content: string };
+
+/** Öğrencinin sözü + düşük güvenli kelimelerin notu (öğretmen doğrulamadan cevaplamaz). */
+export function voiceUserText(text: string, uncertain: readonly string[]): string {
+  const clean = text.trim();
+  if (!uncertain.length) return clean;
+  return `${clean}\n${uncertain.map((word) => `[belirsiz: ${word}]`).join(" ")}`;
+}
+
+/**
+ * Modele giden mesaj dizisi (saf): sistem yönergesi, sohbetin kayıtlı son mesajları, oturumun geçmişi, varsa araştırma
+ * bloğu ve öğrencinin şimdiki sözü (son mesaj). Önceki konu ve hazırlık yönergeye dayatılmaz; yalnız geçmiş mesaj olarak
+ * durur.
+ */
+export function buildVoiceMessages(input: {
+  instructions: string;
+  seedHistory: readonly VoiceHistoryTurn[];
+  history: readonly VoiceHistoryTurn[];
+  userText: string;
+  uncertain?: readonly string[];
+  imageDataUrl?: string | null;
+  grounding?: string | null;
+}): VoiceChatMessage[] {
+  const turns = (list: readonly VoiceHistoryTurn[]) =>
+    list
+      .map((turn) => ({ role: turn.role, content: clip(plainHistoryText(turn.text), VOICE_HISTORY_CHARS) }))
+      .filter((turn) => turn.content);
+  const messages: VoiceChatMessage[] = [{ role: "system", content: input.instructions }];
+  for (const turn of [...turns(input.seedHistory), ...turns(input.history)]) messages.push(turn);
+  if (input.grounding) messages.push({ role: "system", content: input.grounding });
+  const text = voiceUserText(input.userText, input.uncertain ?? []);
+  messages.push(
+    input.imageDataUrl
+      ? { role: "user", content: [{ type: "text", text }, { type: "image_url", image_url: { url: input.imageDataUrl } }] }
+      : { role: "user", content: text },
+  );
+  return messages;
+}
+
+const VOICE_HISTORY_CHARS = 600;
 
 /** Ses oturumunun talimatı (saf). */
 export function buildRealtimeInstructions(input: VoiceInstructionInput): string {

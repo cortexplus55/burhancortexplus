@@ -1,0 +1,67 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { openaiClient } from "@/lib/ai/openai-client";
+import { recordUsage } from "@/lib/credits/service";
+import { streamVoiceAnswer } from "@/lib/tutor/realtime/voice-llm";
+import {
+  fillerAudio,
+  searchVoiceDocuments,
+  searchVoiceWeb,
+  synthesizeVoiceSentence,
+  ttsModel,
+  WEB_SEARCH_CALL_USD,
+} from "@/lib/tutor/realtime/voice-speech";
+import { transcribeVoice } from "@/lib/tutor/realtime/voice-stt";
+import type { UsageRow, VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
+
+/*
+  Tur ucunun üretim bağımlılıkları (4 Aralık 2026): OpenAI (yazıya döküm, metin modeli, seslendirme, web araması),
+  öğrencinin belgeleri (RAG) ve gider satırları. İstemci tur başına bir kez kurulur; Node'un bağlantı havuzu aynı
+  sunucu örneğindeki ardışık turlarda bağlantıyı açık tutar. Gider satırları (`REALTIME_VOICE`, kredi düşmez) tur
+  bitince yazılır (`flushUsage`).
+*/
+
+export function voiceTurnDeps(
+  service: SupabaseClient,
+  userId: string,
+): { deps: VoiceTurnDeps; flushUsage: () => Promise<void> } {
+  const apiKey = process.env.OPENAI_API_KEY;
+  const client = openaiClient({ apiKey, maxRetries: 0 });
+  const rows: UsageRow[] = [];
+  const log = (event: string, data: Record<string, unknown>) => console.info(event, data);
+  const deps: VoiceTurnDeps = {
+    now: () => Date.now(),
+    stt: (file, signal) => transcribeVoice(client, file, { signal, log }),
+    llm: (input) => streamVoiceAnswer(client, { ...input, messages: input.messages as never }),
+    tts: (input) => synthesizeVoiceSentence(client, input),
+    filler: (input) => fillerAudio(client, input),
+    searchDocuments: (query) => searchVoiceDocuments(service, userId, query),
+    searchWeb: (query, signal) =>
+      searchVoiceWeb(client, {
+        query,
+        signal,
+        onUsage: (usage) => rows.push({ kind: "search", ...usage }),
+      }),
+    ttsModel: ttsModel(),
+    usage: (row) => rows.push(row),
+    log,
+  };
+  const flushUsage = async () => {
+    for (const row of rows.splice(0)) {
+      if (row.tokensIn <= 0 && row.tokensOut <= 0) continue;
+      try {
+        await recordUsage(service, {
+          userId,
+          actionCode: "REALTIME_VOICE",
+          model: row.model,
+          tokensIn: row.tokensIn,
+          tokensOut: row.tokensOut,
+          costUsdEstimate: row.kind === "search_call" ? WEB_SEARCH_CALL_USD * row.tokensIn : undefined,
+        });
+      } catch (error) {
+        console.warn("voice_usage_record_failed", { model: row.model, cause: error instanceof Error ? error.name : "unknown" });
+      }
+    }
+  };
+  return { deps, flushUsage };
+}

@@ -18,6 +18,12 @@ export type VoicePrefs = { voice: RealtimeVoiceId; speed: number; pushToTalk: bo
 
 export const DEFAULT_VOICE_PREFS: VoicePrefs = { voice: REALTIME_VOICE, speed: REALTIME_DEFAULT_SPEED, pushToTalk: false };
 
+/** Turun konuşma hızı: yalnız seçeneklerden biri (0.9 / 1 / 1.15) TTS isteğine birebir gider; değilse normal. */
+export function normalizeTurnSpeed(value: unknown): number {
+  const number = typeof value === "number" ? value : Number(value);
+  return REALTIME_SPEED_VALUES.find((option) => Math.abs(option - number) < 0.001) ?? REALTIME_DEFAULT_SPEED;
+}
+
 /** Saklanan metin → ayar; bozuk ya da bilinmeyen değer varsayılana düşer. */
 export function parseVoicePrefs(raw: string | null | undefined): VoicePrefs {
   if (!raw) return { ...DEFAULT_VOICE_PREFS };

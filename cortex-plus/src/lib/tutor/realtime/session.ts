@@ -12,6 +12,7 @@ import {
   paidUntilMs,
   refundPlan,
   tickDecision,
+  turnWindowOpen,
   watchdogDueMs,
   type MinuteCharge,
 } from "@/lib/tutor/realtime/billing";
@@ -486,6 +487,137 @@ export async function createRealtimeSession(
       boardCardMax: BOARD_CARD_MAX,
     },
   };
+}
+
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* Yazı tabanlı ses motoru (4 Aralık 2026): oturum SDP'siz açılır, sözler tur ucunda işlenir                         */
+/* ---------------------------------------------------------------------------------------------------------------- */
+
+export const voiceCreateBodySchema = z.object({
+  conversationId: z.string().uuid().nullish(),
+  prepId: z.string().uuid().nullish(),
+  /** Öğretmenin sesi (yalnız listedeki sesler); görüşme boyunca aynı. */
+  voice: z.enum(REALTIME_VOICE_IDS).optional(),
+  /** Başlangıç konuşma hızı (her tur kendi hızını gönderir). */
+  speed: z.number().min(0.5).max(1.5).optional(),
+});
+
+export type VoiceCreateResponse =
+  | {
+      ok: true;
+      sessionId: string;
+      access: RealtimeAccess;
+      minuteSeconds: number;
+      minuteCredits: number;
+      warnSeconds: number;
+      maxSeconds: number;
+      tickLeadSeconds: number;
+      boardCardMax: number;
+    }
+  | RealtimeFailure;
+
+/**
+ * Oturum açılışı (yazı tabanlı motor). Kural eskisiyle aynı: paket kilidi yok, kurucu muaf, öbür herkesin bakiyesi bir
+ * dakikaya (15 Kredi) yetmeli; kredi açılışta DÜŞMEZ (ilk dakika /connected'da). OpenAI'ye açılışta istek gitmez:
+ * yönerge (konu-tarafsız), kayıtlı son mesajlar ve açılış selamı oturum durumuna bir kez yazılır.
+ */
+export async function createVoiceSession(
+  service: SupabaseClient,
+  deps: RealtimeDeps,
+  input: { userId: string; body: z.infer<typeof voiceCreateBodySchema> },
+): Promise<Outcome<VoiceCreateResponse>> {
+  if (!deps.apiKey) return refusal(503, "unavailable");
+  const { userId, body } = input;
+  const decision = await deps.access(service, userId);
+  const access: RealtimeAccess = decision.kind;
+  if (access !== "founder") {
+    const balance = await deps.balance(service, userId);
+    if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
+  }
+  const contextWork: Promise<VoiceContext> = deps.loadContext(service, userId, {
+    conversationId: body.conversationId ?? null,
+    prepId: body.prepId ?? null,
+    trial: false,
+  });
+  if (!(await closePrevious(service, deps, userId))) {
+    void contextWork.catch(() => undefined);
+    return refusal(503, "busy");
+  }
+  let context: VoiceContext;
+  try {
+    context = await contextWork;
+  } catch {
+    return refusal(503, "failed");
+  }
+  const sessionId = deps.newId();
+  const state: RealtimeSessionState = {
+    id: sessionId,
+    userId,
+    billing: 2,
+    engine: "text",
+    callId: null,
+    voice: realtimeVoice(body.voice),
+    reconnects: 0,
+    access,
+    startedAt: deps.now(),
+    connectedAt: null,
+    status: "active",
+    minutes: [],
+    exempt: access === "founder",
+    balance: null,
+    endedAt: null,
+    endReason: null,
+    conversationId: context.conversationId,
+    prepId: context.prepId,
+    usage: null,
+    usageRecorded: false,
+    saved: false,
+    savedConversationId: null,
+    instructions: context.voiceInstructions ?? context.instructions,
+    seedHistory: (context.seedHistory ?? []).slice(-6),
+    greeting: context.greeting ?? "Merhaba! Seni dinliyorum, ne sormak istersin?",
+  };
+  const stored = (await deps.store.put(state)) && (await deps.store.setUserSession(userId, sessionId));
+  if (!stored) return refusal(503, "busy");
+  scheduleWatchdog(service, deps, state);
+  console.info("voice_session_started", { sessionId, access, engine: "text" });
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      sessionId,
+      access,
+      minuteSeconds: REALTIME_MINUTE_SECONDS,
+      minuteCredits: REALTIME_MINUTE_CREDITS,
+      warnSeconds: REALTIME_WARN_SECONDS,
+      maxSeconds: REALTIME_MAX_SESSION_SECONDS,
+      tickLeadSeconds: REALTIME_TICK_LEAD_SECONDS,
+      boardCardMax: BOARD_CARD_MAX,
+    },
+  };
+}
+
+/**
+ * Tur ucunun oturum denetimi: öğrencinin, açık, yazı tabanlı motorun oturumu; bağlantı bildirilmiş ve ödenen süre
+ * dolmamış olmalı (`turnWindowOpen`). Değilse ret (söz işlenmez, model çağrılmaz).
+ */
+export async function loadVoiceTurnState(
+  deps: RealtimeDeps,
+  input: { userId: string; sessionId: string },
+): Promise<{ ok: true; state: RealtimeSessionState } | { ok: false; outcome: Outcome<RealtimeFailure> }> {
+  const read = await deps.store.get(input.sessionId);
+  if (!read.ok) return { ok: false, outcome: refusal(503, "busy") };
+  const state = read.value;
+  if (!state || state.userId !== input.userId || !current(state) || state.engine !== "text") {
+    return { ok: false, outcome: refusal(404, "session_gone") };
+  }
+  if (state.status === "ended") {
+    return { ok: false, outcome: refusal(409, state.endReason === "quota" ? "quota" : "session_gone") };
+  }
+  if (!turnWindowOpen({ connectedAt: state.connectedAt, minutes: state.minutes.length, now: deps.now() })) {
+    return { ok: false, outcome: refusal(409, state.connectedAt === null ? "session_gone" : "quota") };
+  }
+  return { ok: true, state };
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */

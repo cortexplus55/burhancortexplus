@@ -115,6 +115,122 @@ export const REALTIME_TURN_DETECTION = {
 /** Bas-konuşta bu süreden kısa basış (yanlışlıkla dokunuş) işlenmez. */
 export const REALTIME_PTT_MIN_MS = 300;
 
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* Yazı tabanlı akışlı ses motoru (4 Aralık 2026, Burhan)                                                             */
+/* ---------------------------------------------------------------------------------------------------------------- */
+/*
+  Sesten-sese (audio-to-audio) Realtime cevap üreticisinin yerine üç aşama:
+    1. Temiz ses yakalama (istemci): mikrofon yankı giderme, gürültü bastırma, otomatik kazanç açık; serbest konuşmada
+       istemcinin kendi ses etkinliği algılayıcısı (VAD: 450 ms baş payı, 1100 ms sessizlik), bas-konuşta yalnız basış
+       süresi (+150 ms son hece payı). Söz bitince ses dosyası sunucuya gider.
+    2. Sunucu: konu-tarafsız Türkçe yazıya döküm (VOICE_STT_MODEL, dil "tr"), gerekirse belge ya da web araması
+       (en çok VOICE_GROUNDING_TIMEOUT_MS), amiral gemisi metin öğretmeni (yazılı öğretmenle aynı model, düşük düşünme),
+       akışla.
+    3. Cümle cümle seslendirme: akan metin cümle sınırında kesilir, her cümlenin sesi paralel üretilir, istemcide sırayla
+       çalar; kelimeler çalan sesle eşzamanlı ekrana akar (`speech-pacer.ts`).
+*/
+
+/** Öğrencinin sözünü yazıya döken model: bu yolda SABİT (genel OPENAI_STT_MODEL ayarı burada kullanılmaz). */
+export const VOICE_STT_MODEL = "gpt-4o-transcribe";
+/** Yalnız VOICE_STT_MODEL hata verirse yedek (kayda geçer). */
+export const VOICE_STT_FALLBACK_MODEL = "gpt-4o-mini-transcribe";
+export const VOICE_STT_LANGUAGE = "tr";
+/**
+ * Düşük güvenli kelime: yazıya dökümün jeton olasılığı bu değerin altındaysa kelime LLM'e "[belirsiz: kelime]" notuyla
+ * gider (öğretmen doğrulamadan cevaplamaz). Bir sözde en çok VOICE_UNCERTAIN_MAX kelime.
+ */
+export const VOICE_UNCERTAIN_PROBABILITY = 0.4;
+export const VOICE_UNCERTAIN_MAX = 3;
+
+/** Bas-konuş bırakılınca kayıt bu kadar sürer (son hece yutulmasın), sonra hemen yazıya dökülür. */
+export const VOICE_PTT_TAIL_MS = 150;
+/** Öğrenci bu kadar kısa arayla yeniden konuşursa (ve öğretmen henüz konuşmadıysa) sözler tek mesajda birleşir. */
+export const VOICE_MERGE_GAP_MS = 1500;
+/** Belge ve web aramasının toplam süresi: dolarsa öğretmen elindeki bilgiyle cevaplar ve doğrulayamadığını söyler. */
+export const VOICE_GROUNDING_TIMEOUT_MS = 4000;
+/** Arama ya da uzun düşünme gerekince cevaptan önce söylenen tek bekleme cümlesi (geçmişe kaydedilmez). */
+export const VOICE_FILLER_TEXT = "Bir bakayım.";
+/** Bir sözün işlenmesi ağ ya da sunucu hatasında en çok bu kadar denenir (ek kredi yok: ücret dakikadır). */
+export const VOICE_TURN_TRIES = 3;
+/** Aynı anda üretilen cümle sesi (sıra istemcide korunur). */
+export const VOICE_TTS_CONCURRENCY = 3;
+/** Cümle sesi en çok bu kadar denenir. */
+export const VOICE_TTS_TRIES = 3;
+/** Modele giden oturum geçmişi: son satırlar ve satır başına karakter. */
+export const VOICE_HISTORY_TURNS = 24;
+export const VOICE_HISTORY_TURN_CHARS = 600;
+/** Fotoğraf gönderildikten sonra bu kadar söz boyunca modele yeniden gider (sorular fotoğrafa dönebilsin). */
+export const VOICE_IMAGE_CONTEXT_TURNS = 4;
+/** İstek gövdesi sınırları (Vercel gövde sınırı 4,5 MB). */
+export const VOICE_AUDIO_MAX_BYTES = 3_000_000;
+export const VOICE_IMAGE_MAX_BYTES = 900_000;
+/** Bir istekte en çok bu kadar ses parçası (birleşen sözler). */
+export const VOICE_AUDIO_PARTS_MAX = 3;
+/** Konuşma hızı TTS isteğine birebir gider (0.9 / 1 / 1.15). */
+export const VOICE_TTS_FORMAT = "mp3" as const;
+
+/** Sözün türü: öğrencinin sesi, açılış selamı ya da fotoğraf. */
+export type VoiceTurnKind = "speech" | "greeting" | "image";
+
+/** Turun gecikme ölçüm noktaları (ms, sunucu saatiyle istek başından). */
+export type VoiceTurnTiming = {
+  sttMs: number | null;
+  groundingMs: number | null;
+  llmFirstTokenMs: number | null;
+  firstSentenceMs: number | null;
+  firstAudioReadyMs: number | null;
+  totalMs: number | null;
+  sttModel: string | null;
+  grounded: ("documents" | "web")[];
+};
+
+/** Sunucunun NDJSON akışındaki olaylar (POST /api/tutor/realtime-session/turn). */
+export type VoiceTurnEvent =
+  /** Yazıya döküm: birleşen sözlerin tamamı; `uncertain` düşük güvenli kelimeler (ekranda gösterilmez). */
+  | { t: "stt"; text: string; uncertain: string[]; model: string; fallback: boolean }
+  /** Öğretmen araştırıyor (belge ya da web). */
+  | { t: "status"; status: "researching" | "answering" }
+  /** Bekleme cümlesi ("Bir bakayım."): yalnız ses, geçmişe girmez. */
+  | { t: "filler"; text: string; audio: string; mime: string }
+  /** Cevabın bir cümlesi (ekranda ve geçmişte görünen metin). */
+  | { t: "sentence"; index: number; text: string }
+  /** Cümlenin sesi (base64); `failed`: üç denemede üretilemedi, metin sessiz görünür. */
+  | { t: "audio"; index: number; audio?: string; mime?: string; failed?: boolean }
+  | { t: "card"; card: Omit<BoardCard, "id"> }
+  | { t: "timing"; timing: VoiceTurnTiming }
+  | { t: "done"; text: string }
+  | { t: "error"; code: VoiceTurnErrorCode; message: string; stage: "stt" | "llm" | "search" | "tts" | "session" };
+
+export type VoiceTurnErrorCode =
+  /** Söz yazıya dökülemedi (iki model de düştü). */
+  | "stt_failed"
+  /** Söz boştu ya da anlaşılmadı. */
+  | "stt_empty"
+  /** Öğretmen cevabı üretilemedi. */
+  | "llm_failed"
+  | "session_gone"
+  | "quota"
+  | "busy"
+  | "invalid";
+
+/** Turun öğrenciye görünen hata metni (sessiz başarısızlık yok; kredi düşmez, görüşme sürer). */
+export const VOICE_TURN_ERROR_MESSAGE: Record<VoiceTurnErrorCode, string> = {
+  stt_failed: "Söylediğini şu an yazıya dökemedim. Bir kez daha söyler misin?",
+  stt_empty: "Sesini net duyamadım. Bir kez daha söyler misin?",
+  llm_failed: "Cevabımı şu an hazırlayamadım. Sorunu bir kez daha söyler misin?",
+  session_gone: "Bu sesli ders sona erdi.",
+  quota: "Kredin bir sonraki dakikaya yetmediği için sesli ders kapandı. Konuştuklarınız sohbete kaydedildi.",
+  busy: "Şu an çok yoğunuz. Birkaç saniye sonra yeniden dene.",
+  invalid: "Ses alınamadı. Bir kez daha dene.",
+};
+
+/** Ağ koptu, söz yeniden gönderiliyor (ek kredi yok). */
+export const VOICE_RETRYING_TEXT = "Bağlantı yeniden deneniyor...";
+/** Bir cümlenin sesi üretilemedi: metin ekranda kalır. */
+export const VOICE_TTS_FAILED_NOTICE = "Bu cevabın bir kısmını sesli okuyamadım; yazısı ekranda.";
+/** "Araştırıyor" rozeti ve durum metni. */
+export const VOICE_RESEARCHING_TEXT = "Eğitmen araştırıyor...";
+
 export const REALTIME_MINUTE_SECONDS = LIVE_VOICE_BILLING.minuteSeconds;
 /** Dakikanın kredisi (15; tek kaynak `config.ts`). */
 export const REALTIME_MINUTE_CREDITS = LIVE_VOICE_BILLING.minuteCredits;

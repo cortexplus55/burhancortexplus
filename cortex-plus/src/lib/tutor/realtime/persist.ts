@@ -8,7 +8,7 @@ import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
 import { buildTutorStudentContext } from "@/lib/tutor/student-context";
 import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
-import { buildRealtimeInstructions, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
+import { buildRealtimeInstructions, buildVoiceInstructions, voiceGreeting, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import { REALTIME_MODEL, type RealtimeUsageSnapshot } from "@/lib/tutor/realtime/config";
 import { sttTermsFromPrep, type SttTopicRow } from "@/lib/tutor/realtime/stt-prompt";
 import { conversationTitleFrom, type SavedTurn } from "@/lib/tutor/realtime/transcript";
@@ -35,6 +35,12 @@ export type VoiceContext = {
    * konu başlıkları ve alt başlıkları. Okunamazsa boş (ders yine başlar, ipucu evrensel terimlerle kalır).
    */
   sttTerms?: string[];
+  /** Yazı tabanlı ses motorunun yönergesi (`buildVoiceInstructions`): konu-tarafsız, hazırlık yalnız son satırda. */
+  voiceInstructions?: string;
+  /** Sohbetin kayıtlı son mesajları (modele geçmiş mesaj olarak). */
+  seedHistory?: VoiceHistoryTurn[];
+  /** Açılış selamı (modelsiz). */
+  greeting?: string;
 };
 
 const STT_TOPIC_LIMIT = 60;
@@ -167,7 +173,17 @@ export async function loadVoiceContext(
     mood: todayMood ? dailyMoodFromStored(todayMood) : null,
     resumed: input.resumed === true,
   });
-  return { instructions, conversationId, prepId, sttTerms };
+  const prepMeta = prepId ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
+  const voiceInstructions = buildVoiceInstructions({ prep: prepMeta, mood: todayMood ? dailyMoodFromStored(todayMood) : null });
+  return {
+    instructions,
+    conversationId,
+    prepId,
+    sttTerms,
+    voiceInstructions,
+    seedHistory: turns.filter((turn) => turn.text.trim()),
+    greeting: voiceGreeting(greeting === "Merhaba" ? null : greeting),
+  };
 }
 
 /**

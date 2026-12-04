@@ -56,6 +56,16 @@ export function watchdogDueMs(input: { startedAt: number; connectedAt: number | 
   return paidUntilMs(input.connectedAt, input.minutes) + REALTIME_WATCHDOG_GRACE_SECONDS * 1000;
 }
 
+/**
+ * Yazı tabanlı ses motoru (4 Aralık 2026): bir söz ancak bağlantı bildirilmiş (ilk dakika düşmüş) ve ödenen süre
+ * (bekçi payı dahil) dolmamışken işlenir. Dakika geçti ama /tick henüz gelmediyse bekçi payı kadar tolerans var; sonra
+ * tur ucu reddeder (bedava konuşma yok).
+ */
+export function turnWindowOpen(input: { connectedAt: number | null; minutes: number; now: number }): boolean {
+  if (input.connectedAt === null || input.minutes < 1) return false;
+  return input.now <= paidUntilMs(input.connectedAt, input.minutes) + REALTIME_WATCHDOG_GRACE_SECONDS * 1000;
+}
+
 /** Görüşmenin ücrete esas süresi (sn): bağlantıdan bitişe, ödenen süreyi geçemez; bağlanmadıysa 0. */
 export function billedSeconds(connectedAt: number | null, minutes: number, endedAt: number): number {
   if (connectedAt === null || minutes < 1) return 0;
