@@ -3882,3 +3882,26 @@ Canlı kayıtlardan (7 gün, Vercel çalışma zamanı hataları) ve ürün sahi
 Canlıda 7 günlük kayıttan **ölçülen, düzeltilmeyen**: konu testinde aynı madde iki kez soruluyor (`pedagogy_salvaged`, 3 ayda 14 olay / 7 öğrenci; düşük öncelik); çalışma planı üretimi 23–34 sn örnekleri **ispat değil**: `STUDY_PLAN_GENERATE` ders, podcast senaryosu, konu haritası ve öğretmen analizinin ortak kodu, gerçek yavaşlık `/admin/beta`dan okunur.
 
 Bekçi: `kaynakta-olmayan-sayi-etiketi.test.ts`, `saglayici-kesintisi.test.ts`.
+
+## Yük testi (4 Aralık 2026) — 50 eşzamanlı öğrencide canlı site çöküyor; kök neden büyük olasılıkla veritabanı
+
+Ürün sahibinin kararı: canlı site, ücretsiz hesaplar, gerçek model, bütçe ≤ 5 $. Araç `scripts/yuk-testi.mjs`; koşu hesapları `@yuktesti.cortexplus.test` (ulaşılamaz `.test` adresi, e-posta tetikleyicileri "gönderildi" işaretli; `seed-e2e-users.mjs` ile aynı sessiz hesap kalıbı), 40 Ek Kredi ile açılır, bitince `--remove=<koşu>` siler. Tekrar koşmak: `YUK_TESTI_ONAY=evet node scripts/yuk-testi.mjs --users=50 --ramp=30 --budget=4` (onay değişkeni olmadan koşmaz; Supabase projesi `dgjfyewgrukglsehyntc` değilse durur; maliyet `ai_usage_events`ten 15 sn'de bir okunur, bütçenin %90'ında yeni adım başlamaz).
+
+| Ölçüm | 2 öğrenci (yüksüz) | 50 öğrenci, 30 sn açılış |
+|---|---|---|
+| Sayfa `/ogretmen` | 4,4 sn, hepsi 200 | p50 18 sn, 23/50 başarısız (18× **504 `MIDDLEWARE_INVOCATION_TIMEOUT`**, 5× istemci 60 sn) |
+| Hazırlık sayfası | 1,2 sn | 42/49 başarısız |
+| Hazırlık kur | 1,8 sn | p50 84 sn, 1 başarısız |
+| Ders ilk ekran / tamamı | 12,8 sn / 99,7 sn | p50 165 sn / 201 sn; 43 dersten yalnız 9'u tamamlandı; 6'sı `generation_busy` sırasında bekledi (503) |
+| Konu testi (Araçlar) | 45,8 sn | 45/50 başarısız (çoğu 300 sn'de 504) |
+| Kartlar | 22,9 sn | 32/50 başarısız |
+| Sohbet ilk söz | 2,5–3,8 sn | ilk mesaj p50 75 sn; ikinci mesaj 24/50 başarısız |
+| Gerçek maliyet | 0,043 $ | 0,621 $ (3,27 milyon birim; çoğu istek düştüğü için eksik sayılır) |
+
+**Kanıtlanan:** koşu sırasında Vercel çalışma zamanı kayıtlarında ara katmanın 25 sn'de yanıt vermediği (`/middleware`, 162 olay, çoğu bugün), `canceling statement due to statement timeout`, `upstream request timeout` (`lesson_publish_failed`) ve `Timed out acquiring connection from connection pool` (`exam-prep/create`) var; `openai_failover` hiç yok. Yani tıkanan taraf modelin kendisi değil, **veritabanı ve onu bekleyen ara katman/işlevler**. Sayfa açılışlarının modelden bağımsız düşmesi (modelsiz `/ogretmen`, `/deneme-sinavlari`) bunu tutar.
+
+**Büyük olasılıkla (kanıtlanmadı, panel okunamadı):** Supabase ücretsiz planın küçük hesaplama gücü ve bağlantı havuzu 50 öğrencinin eşzamanlı yazımlarını (ders yazımının kalp atışı, ilerleme yoklaması 4 sn'de bir, kredi ve kayıt yazımları) taşıyamadı. Doğrulama: Supabase paneli → Reports (CPU, bağlantı sayısı) koşu saatinde (12:43–13:00 UTC).
+
+**Açık ve açıklanamayan:** `teacher_quiz_failed … 400 Unrecognized request argument supplied: reasoning_effort` aynı Vercel isteğinde saniyenin altında aralıklarla tekrar edip 300 sn işlev süresini bitiriyor (yüksüz 2 kişilik denemede aynı uç 200 verdi; 29 Kasım'da da 6 kez görülmüştü). `teacher-quiz-run.ts` `ask` işlevi `reasoning_effort`ı `isReasoningModel` denetimi olmadan ekliyor ve çağıran yazılı deneme döngüsü deterministik 400'de sınırsız dönüyor. Neden model bazen bu alanı reddediyor bilinmiyor.
+
+**Sıradaki işler (karar ve onay ister, hiçbiri yapılmadı):** (1) Supabase Pro ve hesaplama gücü yükseltmesi, sonra aynı koşuyu 50 kişiyle yeniden; (2) `ask`ta 400 `reasoning_effort` cevabında alanı bırakıp bir kez yeniden iste ve döngüyü deterministik 400'de kes; (3) ara katmanın Supabase beklemesine 3–4 sn tavan (yavaş veritabanında 25 sn asılı kalmasın, kimlik denetimi güvenli kalacak biçimde); (4) ders ilerleme yoklamasını seyreltmek (4 sn → yük arttıkça uzayan).
