@@ -101,6 +101,24 @@ export async function sharedCacheGet<T>(key: string): Promise<T | null> {
   }
 }
 
+/**
+ * Birden çok anahtar tek turda (4 Aralık 2026, yük testi): API kapısı oturum kaydını ve "yönetici değil" kaydını
+ * aynı Redis isteğiyle okur. Sıra anahtarlarla aynı; olmayan, süresi dolan ya da okunamayan değer null.
+ */
+export async function sharedCacheGetMany<T>(keys: readonly string[]): Promise<(T | null)[]> {
+  if (!cacheActive() || !keys.length) return keys.map(() => null);
+  const viaRedis = redisConfig() ? await redis(keys.map((key) => ["GET", key])) : null;
+  return keys.map((key, index) => {
+    const raw = viaRedis ? (typeof viaRedis[index] === "string" ? (viaRedis[index] as string) : null) : memoryGet(key);
+    if (raw == null) return null;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  });
+}
+
 /** Değeri `ttlSeconds` saniyeliğine yazar. Redis yazamazsa bellek yedeğine yazılır. */
 export async function sharedCacheSet(key: string, value: unknown, ttlSeconds: number): Promise<void> {
   if (!cacheActive()) return;

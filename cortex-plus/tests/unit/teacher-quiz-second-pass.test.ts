@@ -29,13 +29,17 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/credits/service", () => credits);
 vi.mock("@/lib/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/env")>();
-  return { ...actual, env: { ...actual.env, OPENAI_API_KEY: "k", OPENAI_CONTENT_MODEL: "luna-test" } };
+  return { ...actual, env: { ...actual.env, OPENAI_API_KEY: "k", OPENAI_CONTENT_MODEL: "gpt-6-luna" } };
 });
 vi.mock("openai", () => ({
   default: class {
     chat = {
       completions: {
-        create: async (params: { messages: { role: string; content: string }[] }) => {
+        create: async (params: { model?: string; messages: { role: string; content: string }[] }) => {
+          // Sağlayıcı gibi: akıl yürütmeyen model düşünme alanını reddeder (4 Aralık 2026 yük testindeki 400).
+          if ("reasoning_effort" in params && !/^(gpt-5|gpt-6|o\d)/i.test(params.model ?? "")) {
+            throw Object.assign(new Error("400 Unrecognized request argument supplied: reasoning_effort"), { status: 400 });
+          }
           const system = params.messages[0]?.content ?? "";
           ai.efforts.push({ verify: system.includes("denetçisisin"), effort: (params as { reasoning_effort?: unknown }).reasoning_effort });
           let content: string;
@@ -129,5 +133,15 @@ describe("test motoru: düşünme ayarı", () => {
     expect(draft.length).toBeGreaterThan(0);
     expect(draft.every((call) => call.effort === "low")).toBe(true);
     expect(verify).toHaveLength(0);
+  });
+
+  // 4 Aralık 2026 yük testi: yazılı denemenin merdiveni ikinci basamakta gpt-4.1'e geçince her taslak 400 ile düştü.
+  it.each(["gpt-4.1", "gpt-4o-mini"])("merdivendeki akıl yürütmeyen model (%s) düşünme alanı almaz ve test üretilir", async (model) => {
+    ai.draftSizes = [5];
+    ai.efforts = [];
+    const out = await runTeacherQuiz({} as never, { ...input, model });
+    expect(out.ok && out.questions.length).toBe(5);
+    expect(ai.efforts.length).toBeGreaterThan(0);
+    expect(ai.efforts.every((call) => call.effort === undefined)).toBe(true);
   });
 });

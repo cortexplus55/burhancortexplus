@@ -19,6 +19,7 @@ import {
   SESSION_CONTEXT_TTL_SECONDS,
   sessionContextKey,
   sessionGateKey,
+  sessionNotAdminKey,
 } from "@/lib/auth/session-keys";
 
 /**
@@ -225,7 +226,7 @@ export const getSessionUserContext = cache(
 export async function invalidateSessionUserContext(userId: string | null | undefined): Promise<void> {
   if (!userId) return;
   try {
-    await sharedCacheDelete([sessionContextKey(userId), sessionGateKey(userId)]);
+    await sharedCacheDelete([sessionContextKey(userId), sessionGateKey(userId), sessionNotAdminKey(userId)]);
   } catch {
     // Önbellek silinemedi: değer en geç 45 sn sonra düşer.
   }

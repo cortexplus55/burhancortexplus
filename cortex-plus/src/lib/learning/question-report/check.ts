@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { contentModel } from "@/lib/ai/model-router";
 import { env } from "@/lib/env";
 import { recordUsage } from "@/lib/credits/service";
@@ -33,7 +34,7 @@ export async function checkReportedQuestion(
     const response = await openai.chat.completions.create({
       model,
       response_format: { type: "json_object" },
-      reasoning_effort: "medium",
+      ...reasoningEffortFor(model, "medium"),
       messages: [
         { role: "system", content: REPORT_CHECK_SYSTEM },
         { role: "user", content: reportCheckUserPrompt(input.question, input.reason, input.note) },

@@ -1,4 +1,5 @@
 import OpenAI, { type ClientOptions } from "openai";
+import { isReasoningModel } from "@/lib/ai/model-params";
 
 /**
  * Bütün OpenAI istemcileri buradan açılır (31 Ekim 2026, lansman zırhı).
@@ -199,13 +200,53 @@ async function callWithDeadline(
   }
 }
 
+/*
+  Düşünme alanları yalnız akıl yürüten modele (4 Aralık 2026, yük testi). Çağrı yerleri alanı `reasoningEffortFor` ile
+  yazar; bu son kapı yeni bir çağrı yeri unutursa diye: metin üretimi isteğinde model akıl yürüten değilse
+  `reasoning_effort`, `reasoning` ve `verbosity` gövdeden çıkar. Aksi hâlde sağlayıcı isteği 400 ile reddeder ve 400
+  yedek modele geçmez (geçici değil): yazılı denemenin model merdiveni bu yüzden aynı isteği işlev süresi bitene kadar
+  yineledi. Çıkarma süreç başına model başına bir kez günlüğe yazılır (çağrı yerini bulmak için).
+*/
+const REASONING_ONLY_FIELDS = ["reasoning_effort", "reasoning", "verbosity"] as const;
+const strippedModelsLogged = new Set<string>();
+
+export function withoutUnsupportedReasoning(
+  input: Parameters<FetchLike>[0],
+  init: Parameters<FetchLike>[1],
+): Parameters<FetchLike>[1] {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : null;
+  if (!url || typeof init?.body !== "string") return init;
+  let path: string;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return init;
+  }
+  if (!FAILOVER_PATH.test(path)) return init;
+  const body = requestBody(init);
+  const model = typeof body?.model === "string" ? body.model : "";
+  if (!body || !model || isReasoningModel(model)) return init;
+  const present = REASONING_ONLY_FIELDS.filter((field) => field in body);
+  if (!present.length) return init;
+  const next: Record<string, unknown> = { ...body };
+  for (const field of present) delete next[field];
+  if (!strippedModelsLogged.has(model)) {
+    strippedModelsLogged.add(model);
+    console.warn("openai_reasoning_field_dropped", { model, fields: present });
+  }
+  const headers = new Headers(init.headers);
+  headers.delete("content-length");
+  return { ...init, headers, body: JSON.stringify(next) };
+}
+
 /** Testler için dışa açık; üretimde `createOpenAIClient` kullanır. */
 export function guardedFetch(
   inner?: ClientOptions["fetch"],
   deadlineMs: number | null = failoverAfterMs(),
 ): FetchLike {
-  return async (input, init) => {
+  return async (input, rawInit) => {
     const call = inner ?? globalThis.fetch;
+    const init = withoutUnsupportedReasoning(input, rawInit);
     let response: Response;
     try {
       // Yedeğe geçilemeyen istekte (ses, gömme …) süre uygulanmaz: davranış eskisi gibi.

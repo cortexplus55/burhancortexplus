@@ -527,7 +527,8 @@ describe("cihaz sınırı · kablolama", () => {
 
   it("ara katman: oturumlu soru hesap durumundan sonra ve yalnız korumalı yolda; kenar ortamında node:crypto yok", () => {
     const mw = read("src/lib/supabase/middleware.ts");
-    expect(mw).toMatch(/if \(active === false\)[\s\S]*if \(isProtected\) \{\s*const gate = await checkSignedInDevice/);
+    // 4 Aralık 2026: soru ara katmanın zaman bütçesiyle sınırlı (`withinBudget`), sıra aynı.
+    expect(mw).toMatch(/if \(active === false\)[\s\S]*if \(isProtected\) \{\s*const gate = await withinBudget\(\(\) => checkSignedInDevice/);
     expect(mw).toContain("if (!user && (isProtected || path === \"/\"))");
     const helper = read("src/lib/auth/device-sessions.ts");
     expect(helper).not.toMatch(/from "(node:)?crypto"/);

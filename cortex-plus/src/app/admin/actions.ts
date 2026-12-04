@@ -335,6 +335,8 @@ export async function setUserRole(input: {
   }
 
   if (error) return { ok: false, error: "Yetki değiştirilemedi." };
+  // Yeni yönetici API kapısının 45 sn'lik "yönetici değil" kaydını beklemesin.
+  await invalidateSessionUserContext(parsed.data.userId);
 
   await auditLog(service, {
     actorId,

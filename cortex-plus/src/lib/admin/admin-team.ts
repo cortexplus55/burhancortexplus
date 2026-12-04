@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingFunctionError } from "@/lib/auth/admin-role";
+import { sessionNotAdminKey } from "@/lib/auth/session-keys";
+import { sharedCacheDelete } from "@/lib/cache/shared-ttl-cache";
 
 /*
   Yönetici ekibi (6 Kasım 2026): kurucu e-postayla var olan bir hesaba `admin` rolü verir, tek tıkla geri
@@ -81,6 +83,8 @@ export async function grantAdminRow(service: SupabaseClient, input: { userId: st
         .update({ revoked_at: null, granted_by: input.actorId, granted_at: new Date().toISOString() })
         .eq("id", existing.id)
     : await service.from("user_roles").insert({ user_id: input.userId, role: "admin", granted_by: input.actorId });
+  // Yeni yönetici API kapısının 45 sn'lik "yönetici değil" kaydını beklemesin (4 Aralık 2026).
+  if (!error) await sharedCacheDelete([sessionNotAdminKey(input.userId)]).catch(() => undefined);
   return !error;
 }
 

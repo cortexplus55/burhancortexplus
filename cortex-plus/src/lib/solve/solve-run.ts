@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isQuotaExhaustedError, openaiClient, providerQuotaLive } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { PROVIDER_UNAVAILABLE_CODE, PROVIDER_UNAVAILABLE_LINE } from "@/lib/learning/provider-unavailable";
 import type { ChatCompletionContentPart } from "openai/resources/chat/completions";
 import { env, type ActionCode } from "@/lib/env";
@@ -296,7 +297,7 @@ export async function runSolve(input: SolveInput, send: (event: SolveEvent) => v
       model,
       response_format: { type: "json_object" },
       ...(luna ? tier : {}),
-      ...(luna && options.effort ? { reasoning_effort: options.effort } : {}),
+      ...(luna ? reasoningEffortFor(model, options.effort) : {}),
       messages: [
         { role: "system", content: system },
         { role: "user", content: userContent(input, text) },

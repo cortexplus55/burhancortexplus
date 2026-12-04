@@ -3,6 +3,7 @@ import { enforceSingleChoice } from "@/lib/learning/single-choice-guard";
 import { logTopic } from "@/lib/curriculum/topic-map";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { env, type ActionCode } from "@/lib/env";
 import { contentModel } from "@/lib/ai/model-router";
 import { withGenerationSlot } from "@/lib/ai/generation-slots";
@@ -457,7 +458,7 @@ async function runTeacherPodcastInner(
       // 19 Ekim 2026: özet podcast 126 sn sürdü. Testteki gibi yazar ve düzeltme düşük düşünmeyle;
       // her satırı kaynağa karşı okuyan denetçi varsayılanda kalır.
       // Senarist taslağı orta düşünmeyle (23 Ekim 2026, yirmi beşinci ölçüm: öğrenci gözü 63,5 → 65; yoğun sıralar azaldı).
-      ...(role === "verify" ? {} : { reasoning_effort: role === "script" ? ("medium" as const) : ("low" as const) }),
+      ...(role === "verify" ? {} : reasoningEffortFor(model, role === "script" ? "medium" : "low")),
       messages: [
         { role: "system", content: withStudentProfile(system, profile) },
         { role: "user", content: user },

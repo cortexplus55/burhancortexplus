@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { contentModel } from "@/lib/ai/model-router";
 import { env } from "@/lib/env";
 import { commitCredits, recordUsage, refundCredits, reserveCredits } from "@/lib/credits/service";
@@ -112,7 +113,7 @@ export async function unitSupplement(
     const response = await openai.chat.completions.create({
       model,
       response_format: { type: "json_object" },
-      reasoning_effort: "low",
+      ...reasoningEffortFor(model, "low"),
       messages: [
         { role: "system", content: SYSTEM },
         {

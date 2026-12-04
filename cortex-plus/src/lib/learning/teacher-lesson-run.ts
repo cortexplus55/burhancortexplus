@@ -3,6 +3,7 @@ import type { FormulaTypo } from "@/lib/learning/formula-typos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { env, type ActionCode } from "@/lib/env";
 import { contentModel } from "@/lib/ai/model-router";
 import { withGenerationSlot } from "@/lib/ai/generation-slots";
@@ -954,7 +955,7 @@ export function createLessonIo(
           response_format: { type: "json_object" },
           stream: true,
           stream_options: { include_usage: true },
-          reasoning_effort: "low",
+          ...reasoningEffortFor(model, "low"),
           ...tier,
           messages: [
             { role: "system", content: withStudentProfile(system, options.profile ?? "") },

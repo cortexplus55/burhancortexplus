@@ -2,6 +2,7 @@ import "server-only";
 import { logTopic } from "@/lib/curriculum/topic-map";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { env, type ActionCode } from "@/lib/env";
 import { contentModel } from "@/lib/ai/model-router";
 import { withGenerationSlot } from "@/lib/ai/generation-slots";
@@ -565,7 +566,7 @@ async function runTeacherQuizInner(
       ...tier,
       // 19 Ekim 2026: soğuk test 30 sn sürüyordu (kıyas ürünü ~15). Ders yazarındaki gibi taslak ve
       // düzeltme düşük düşünmeyle; her soruyu kendisi çözen denetçi varsayılanda kalır.
-      ...(role === "verify" ? {} : { reasoning_effort: "low" as const }),
+      ...(role === "verify" ? {} : reasoningEffortFor(model, "low")),
       messages: [
         { role: "system", content: withStudentProfile(system, profile) },
         { role: "user", content: user },

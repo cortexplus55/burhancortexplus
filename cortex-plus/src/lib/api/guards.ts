@@ -12,7 +12,14 @@ import {
   type RateLimitResult,
 } from "@/lib/rate-limit";
 import { hashIp, recordAbuse, requestIp } from "@/lib/abuse/record";
-import { isAdminUser } from "@/lib/auth/roles";
+import { isAdminUser, primeNotAdmin } from "@/lib/auth/roles";
+import { sharedCacheGetMany, sharedCacheSet } from "@/lib/cache/shared-ttl-cache";
+import {
+  isLiveSessionGate,
+  SESSION_CONTEXT_TTL_SECONDS,
+  sessionGateKey,
+  sessionNotAdminKey,
+} from "@/lib/auth/session-keys";
 import { gateFromRefusal } from "@/lib/entitlements/gate";
 import { DOCUMENT_MAX_PAGES, creditLabel } from "@/lib/credits/config";
 import { INSUFFICIENT_CREDITS_LINE } from "@/lib/credits/credit-events";
@@ -163,12 +170,27 @@ export async function withUser(
   }
 
   const service = createServiceClient();
+  // Yük testi (4 Aralık 2026): her API isteği hesap satırını ve `is_admin` RPC'sini ayrı ayrı soruyordu; 50 öğrencide
+  // bağlantı havuzunda sıra bekleyen sorguların bir kısmı bunlardı. Middleware'in 45 sn'lik oturum kaydı (etkin,
+  // silinmemiş, kurulumu bitmiş hesap; askı, silinme ve profil değişikliği siler) hesabı doğrular; "yönetici değil"
+  // cevabı da 45 sn tutulur. İkisi tek Redis turunda okunur; önbellek yoksa ya da okunamazsa eski iki sorgu.
+  const [cachedGate, cachedNotAdmin] = await sharedCacheGetMany<unknown>([
+    sessionGateKey(user.id),
+    sessionNotAdminKey(user.id),
+  ]);
+  const accountKnown = isLiveSessionGate(cachedGate);
+  const notAdminKnown = cachedNotAdmin === true;
+  if (notAdminKnown) primeNotAdmin(service, user.id);
   const [{ data: account, error: accountError }, isAdmin] = await Promise.all([
-    service.from("profiles").select("id, deleted_at").eq("id", user.id).maybeSingle(),
-    isAdminUser(service, user.id),
+    accountKnown
+      ? Promise.resolve({ data: { id: user.id, deleted_at: null }, error: null })
+      : service.from("profiles").select("id, deleted_at").eq("id", user.id).maybeSingle(),
+    notAdminKnown ? Promise.resolve(false) : isAdminUser(service, user.id),
   ]);
   if (accountError) return { ok: false, response: NextResponse.json({ error: "Hesabın şu an doğrulanamıyor. Yeniden dene." }, { status: 503 }) };
   if (!account || account.deleted_at) return { ok: false, response: unauthorizedResponse() };
+  // Olumsuz cevap tutulur (RPC iki kez düştüyse de: "kimse yanlışlıkla sınırsız olmaz" yönü). Olumlu cevap tutulmaz.
+  if (!isAdmin && !notAdminKnown) void sharedCacheSet(sessionNotAdminKey(user.id), true, SESSION_CONTEXT_TTL_SECONDS).catch(() => undefined);
 
   const multiplier = isAdmin ? ADMIN_RATE_MULTIPLIER : 1;
   const limit = baseLimit * multiplier;

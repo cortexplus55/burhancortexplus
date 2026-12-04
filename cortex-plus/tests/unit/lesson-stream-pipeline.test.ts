@@ -297,7 +297,7 @@ describe("motor ayarları", () => {
   const run = readSource("src/lib/learning/teacher-lesson-run.ts");
   it("yazar akışla ve düşük düşünmeyle; denetçi varsayılan düşünmeyle; öğrenci beklerken hızlı işlem", () => {
     expect(run).toContain("stream: true");
-    expect(run).toMatch(/reasoning_effort: "low",\s*\.\.\.tier/);
+    expect(run).toMatch(/\.\.\.reasoningEffortFor\(model, "low"\),\s*\.\.\.tier/);
     expect(run).not.toContain('role === "fix"');
     expect(run).toContain('const tier = options.fast ? ({ service_tier: "fast" } as const) : {};');
     expect(run).toContain('const fast = Boolean(input.fast) && (await fastAllowedFor(service, input.userId));');

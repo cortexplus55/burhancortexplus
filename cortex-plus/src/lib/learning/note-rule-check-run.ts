@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { reasoningEffortFor } from "@/lib/ai/model-params";
 import { contentModel } from "@/lib/ai/model-router";
 import { env } from "@/lib/env";
 import { recordUsage } from "@/lib/credits/service";
@@ -53,7 +54,7 @@ export async function checkNoteRulesAndCorrection(service: SupabaseClient, userI
     const response = await openai.chat.completions.create({
       model,
       response_format: { type: "json_object" },
-      reasoning_effort: "low",
+      ...reasoningEffortFor(model, "low"),
       messages: [
         { role: "system", content: system },
         { role: "user", content: noteRuleUserPrompt(text) },
