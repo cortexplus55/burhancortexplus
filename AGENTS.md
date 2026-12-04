@@ -3808,7 +3808,7 @@ yerine arka plan satırı), `canli-ses-*.test.ts(x)`, `sesli-ogretmen-ui-cila.te
 ## Güvenlik denetimi (4 Aralık 2026) — 27 madde, sabit süreli sır, köken denetimi, zorunlu CSP
 
 Ürün sahibinin 27 maddelik denetimi. Ödeme (PayTR, RevenueCat), giriş (Supabase, Google/Apple), canlı ses (WebRTC),
-Capacitor ve KaTeX akışları korunarak. Göç dosyası yazıldı, **canlıya uygulanmadı**. Yeniden açmayın:
+Capacitor ve KaTeX akışları korunarak. Göç dosyası **4 Aralık 2026'da canlıya uygulandı** (`cortex-plus/docs/operasyon/goc-kayitlari.md`). Yeniden açmayın:
 
 | Kural | Nerede |
 |---|---|
@@ -3822,7 +3822,7 @@ Capacitor ve KaTeX akışları korunarak. Göç dosyası yazıldı, **canlıya u
 | **Yüklemede içerik imzası:** tür bildirilen türden/uzantıdan seçiliyordu; artık içerik de o türün imzasını taşımalı (`contentMatchesMime`: PDF `%PDF-` ilk 1024 bayt, JPEG, PNG, WebP, HEIC `ftyp`, Word/sunu ZIP, düz metinde NUL yok; UTF-16 BOM serbest). Doğrudan yükleme depoya yazmadan, imzalı yükleme ilk okunduğu yerde (`pipeline.ts`, `pdf-ingestion.ts`) `unsupported_type` ile düşer; model ve kredi hattına gitmez. SVG, HTML, EXE, JS zaten izin listesinde yok | `documents/store-upload.ts`, `ingestion-errors.ts` |
 | **Seviye kontrolü hız sınırı:** misafire açık ve sınırsızdı. Başlat: kişi 20/dk, misafir IP 40/dk; cevap: kişi 120/dk, misafir 240/dk | `api/level-check/*` |
 | **`env.ts` `server-only`:** istemci paketine girerse derleme düşer (yalnız `import type` serbest). Sır taşıyan hiçbir değişken `NEXT_PUBLIC_` değil (bekçi) | `lib/env.ts` |
-| **Göç `20261204120000_guvenlik_denetimi.sql` (canlıya uygulanmadı):** 7 eski SECURITY DEFINER işlevinde `search_path = public, pg_temp`; başka kullanıcının kimliğini alan `account_verified`, `referral_counted`, `referral_multiplier`, `increment_prep_view` ve emekli özellik işlevleri istemciye kapalı (yalnız `service_role`); `school_feed`, `school_summary`, `referral_summary` anon'a kapalı. Yalnız yetki/ayar; çağıran her SQL işlevi SECURITY DEFINER, hiçbir RLS politikası kullanmıyor. Kod onsuz çalışır | `supabase/migrations/` |
+| **Göç `20261204120000_guvenlik_denetimi.sql` (4 Aralık 2026'da canlıya uygulandı):** 7 eski SECURITY DEFINER işlevinde `search_path = public, pg_temp`; başka kullanıcının kimliğini alan `account_verified`, `referral_counted`, `referral_multiplier`, `increment_prep_view` ve emekli özellik işlevleri istemciye kapalı (yalnız `service_role`); `school_feed`, `school_summary`, `referral_summary` anon'a kapalı. Yalnız yetki/ayar; çağıran her SQL işlevi SECURITY DEFINER, hiçbir RLS politikası kullanmıyor. Kod onsuz çalışır | `supabase/migrations/` |
 | **Bağımlılık:** `npm audit fix` (kırıcı değil): cross-spawn (kritik), DOMPurify (tarayıcı paketi) kapandı. Kalan yüksekler: `postcss` (Next 16 major ister), `tar` (yalnız Capacitor CLI, derleme aracı); orta: Sentry/glob (derleme, Sentry major ister). Kullanılmayan `@upstash/ratelimit`, `@upstash/redis` (hız sınırı doğrudan REST), `@testing-library/jest-dom` kaldırıldı | `package.json` |
 | **Doğrulanıp sağlam bulunanlar:** her API ucu `getUser()` tabanlı korumadan ya da imzadan geçer (oturumsuz uçlar gerekçeli listede); fiyat her zaman `plans`'tan; Markdown/KaTeX (`trust: false`)/JSON-LD kaçışlı; filtrelere giden kimlikler biçim denetimli, ham SQL yok; hata yanıtları iç ayrıntı taşımaz; bütün tablolarda RLS; git geçmişinde gerçek sır yok (yerel `.env.local` değerleriyle de tarandı); `public/` ve depoda `.env`/yedek/anahtar dosyası yok | `tests/unit/guvenlik-denetimi*.test.ts` |
 

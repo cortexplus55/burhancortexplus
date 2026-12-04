@@ -283,6 +283,33 @@ kayıt satırı `duel_reports_blocks`.
 **Geri alma:** gerekmez. Kod tablolar yokken de çalışıyordu (bildir/engelle "şu an alınamıyor", sıralama yalnız ad süzgeciyle).
 Tabloları kaldırmak yalnız Burhan'ın kararıyla olur.
 
+## 20261204120000 · guvenlik_denetimi (PR #771)
+
+| | |
+|---|---|
+| Onaylayan | Burhan (sohbette, 4 Aralık 2026: "Supabase Dashboard SQL Editor'da … yalnızca `20261204120000_guvenlik_denetimi.sql` göçünü canlı veritabanına uygula") |
+| Uygulama | 4 Aralık 2026, PR #771 birleştikten hemen sonra (UTC ~04:45–04:50, üretim yayını derlenirken); Supabase SQL ekranı, tek çalıştırma (3 `DO` bloğu) + kayıt satırı |
+| Uygulayan | Claude, Burhan'ın onayıyla |
+| Değişen | Yalnız işlev yetkisi ve `search_path` ayarı; tablo, sütun, işlev gövdesi ve veri değişmedi |
+
+**Uygulamadan önceki canlı durum (salt okuma, 13 işlev):** dokuzu zaten sıkıydı (`search_path` sabit, istemci rollerine kapalı;
+repodaki göç dosyalarından okunan durum canlıdan geride kalmıştı). Dört işlev gerçekten değişti:
+
+| İşlev | Önce | Sonra |
+|---|---|---|
+| `lab_app_stats` | anon, authenticated, service_role çalıştırır | yalnız service_role |
+| `school_feed`, `school_summary` | anon dahil herkes | authenticated + service_role (anon kapalı) |
+| `referral_summary` | `search_path` sabit değil; anon dahil herkes | `search_path = public, pg_temp`; authenticated + service_role |
+
+**Uygulamadan sonra doğrulama (salt okuma):** 13 işlevin hepsinde `search_path=public, pg_temp`; `account_verified`,
+`increment_prep_view`, `increment_user_app_view`, `lab_app_stats`, `puzzle_*`, `referral_counted`, `referral_multiplier`,
+`user_app_feed` yalnız service_role; `school_feed`, `school_summary`, `referral_summary` anon'a kapalı, authenticated'a açık;
+`schema_migrations`'ta `20261204120000 / guvenlik_denetimi` kaydı var. Çağıranlar kodda tarandı: `school_*` ve
+`referral_summary` yalnız oturumlu sayfalardan, `lab_app_stats`'ı çağıran yok.
+
+**Geri alma:** beklenmiyor. Gerekirse işlev başına `GRANT EXECUTE ON FUNCTION … TO anon, authenticated` ile yetki geri verilir
+(`search_path` ayarı zararsızdır, geri alınmaz). Yalnız Burhan'ın kararıyla.
+
 ## İstatistik işlemleri (göç değil)
 
 | Zaman (UTC) | İşlem | Onay | Sonuç |
