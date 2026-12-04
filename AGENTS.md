@@ -3946,4 +3946,23 @@ açılan iki yer iskeleti olan ders sayfası (0,04 sn) ve geri tuşuydu (0,05 sn
 
 Canlı duman testi elle istenen adrese karşı koşabilir (`workflow_dispatch` → `base_url`; PR önizlemesini yayından önce
 sınamak için) ve sekme geçişinde tepki/sayfa süresini günlüğe yazar (`sayfa_gecisi`). Bekçi: `ekran-onbellek.test.tsx`,
-`authenticated.spec.ts`.
+`authenticated.spec.ts`. Canlıda (#777, test hesabı): daha önce açılan ekrana dönüş 0,11 sn (önce 1,1–1,9), yeni sekmede
+ilk tepki ~0,1 sn.
+
+### İlk açılış ağırlığı (4 Aralık 2026) — paket ölçümü ve üç ayıklama
+
+Ölçüm `node scripts/paket-olcumu.mjs` (derlemeden sonra sayfa başına CSS/JS, gzip tahmini). **Yerelde hata takibi adresi
+boş olduğu için Sentry ayarı yerel derlemede devreye girmez;** canlıya benzer ölçü için `NEXT_PUBLIC_SENTRY_DSN` sahte
+bir adresle ve `SENTRY_AUTH_TOKEN=` boş derleyin (kaynak haritası yüklenmesin). Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Zod'un tarayıcı ayarı zod içe aktarılmadan (`globalThis.__zod_globalConfig.jitless`); zod yalnız onu kullanan sayfanın paketinde. Kök dosyaya (`instrumentation-client.ts`) yeni kütüphane içe aktarmayın: her sayfanın paketine girer | `zod-browser.ts` |
+| Sentry'nin performans izleme kodu derlemede ayıklanır (`treeshake.removeTracing`); her yerde `tracesSampleRate: 0`. İzleme açılacaksa önce bu bayrak kapanır | `next.config.ts` |
+| Sesli öğretmenin çubuğu ve tahta kartı tembel: tek giriş `realtime-parts.ts`, yükleyici `realtime-lazy.ts` (düz `import()`, Suspense yok); sayfa boşa çıkınca ve "Konuş"a basınca istenir, gelmeden dokunulursa "Sesli öğretmen hazırlanıyor…" satırı. Ders stilleri bu yüzden ana ekrana gelmiyor | `chat-panel.tsx` |
+
+Sonuç (gzip, hata takibi açık derleme): tanıtım ana sayfası 342 → 268 KB (canlıyla karşılaştırma), öğretmen ana ekranı
+~742 → 686, Stüdyo ~412 → 367, Profil ~406 → 361, Sınavlar ~438 → 397, hazırlık ~679 → 641; ana ekran CSS 27 → 26 dosya,
+125 → 118 KB. Kalan büyük kalemler (karar ister): KaTeX (~430 KB çıplak) sohbetin Markdown'ı yüzünden ana ekranda —
+tembel yükleme 6 Kasım'da ham TeX yanıp sönmesiyle geri alınmıştı, okunur Unicode yedeğiyle yeniden denenebilir; zod ana
+ekrana `message-actions → tutor-reply → check-question → tutor-quant → lesson-claims → lesson-play` zinciriyle giriyor.

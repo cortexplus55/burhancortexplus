@@ -57,7 +57,9 @@ describe("sohbet ekranı bağlantısı", () => {
 
   it("'Konuş' v3 sohbetinde sesli ders çubuğunu açar; çubuk yazma kapsülünün yerine oturur", () => {
     expect(panel).toMatch(/onLiveTalk=\{onLiveTalk \?\? startLiveTalk\}/);
-    expect(panel).toMatch(/liveOn \? \(\s*<RealtimeVoiceBar/);
+    // 4 Aralık 2026: çubuk tembel yüklenir; parçalar gelmeden dokunulursa kısa hazırlık satırı.
+    expect(panel).toMatch(/liveOn \? \(\s*!realtimeParts \? \(/);
+    expect(panel).toContain("<realtimeParts.RealtimeVoiceBar");
     expect(panel).toMatch(/onEnded=\{endLiveTalk\}/);
   });
 

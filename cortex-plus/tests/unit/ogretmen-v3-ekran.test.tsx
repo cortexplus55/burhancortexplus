@@ -8,8 +8,9 @@
 import type { ComponentProps } from "react";
 import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel, chatGateProps } from "@/components/chat/chat-panel";
+import { loadRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { TutorHistoryPanel } from "@/components/parity/tutor-history-panel";
 import { HomeSelectionContext, type HomeSelection } from "@/components/parity/home-selection";
 import type { CockpitPrep } from "@/lib/learning/home-cockpit-model";
@@ -106,6 +107,12 @@ function selection(title = "Hücre Bölünmeleri ve Kalıtım"): HomeSelection {
   const prep = { id: "p-hucre", title, topics: [{ id: "t", label: "Mitoz", done: false, next: null }], currentTopic: 0 } as unknown as CockpitPrep;
   return { preps: [prep], prepIndex: 0, topicIndex: 0, selectPrep: vi.fn(), selectTopic: vi.fn() };
 }
+
+// Sesli öğretmen parçaları tembel (4 Aralık 2026): uygulamada sayfa boşa çıkınca yüklenir; testte baştan yüklenir
+// (yük altında modül çözümü bir saniyeyi aşabiliyor, bekleme süresine bağlı kalınmasın).
+beforeAll(async () => {
+  await loadRealtimeParts();
+}, 60_000);
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -391,7 +398,8 @@ describe("yazma kapsülü", () => {
     await act(async () => {
       fireEvent.click(action);
     });
-    expect(container.querySelector("section.cx-rv")).not.toBeNull();
+    // Sesli öğretmen parçaları tembel (4 Aralık 2026): çubuk yüklenince kapsülün yerine oturur.
+    await waitFor(() => expect(container.querySelector("section.cx-rv")).not.toBeNull());
     expect(screen.queryByPlaceholderText(V3_PH)).toBeNull();
   });
 
@@ -401,7 +409,8 @@ describe("yazma kapsülü", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Konuş" }));
     });
-    expect(container.querySelector("section.cx-rv")).not.toBeNull();
+    // Sesli öğretmen parçaları tembel (4 Aralık 2026): çubuk yüklenince kapsülün yerine oturur.
+    await waitFor(() => expect(container.querySelector("section.cx-rv")).not.toBeNull());
     expect(screen.queryByText(/Canlı sesli öğretmen Plus'ta\./)).toBeNull();
   });
 
@@ -411,7 +420,8 @@ describe("yazma kapsülü", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Konuş" }));
     });
-    expect(container.querySelector("section.cx-rv")).not.toBeNull();
+    // Sesli öğretmen parçaları tembel (4 Aralık 2026): çubuk yüklenince kapsülün yerine oturur.
+    await waitFor(() => expect(container.querySelector("section.cx-rv")).not.toBeNull());
     expect(screen.queryByText(/Canlı sesli öğretmen için kredin yetmiyor\./)).toBeNull();
   });
 
