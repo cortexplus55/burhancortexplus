@@ -85,8 +85,8 @@ import { TeacherV3Recap } from "@/components/chat/teacher-v3/teacher-v3-recap";
 import { TeacherV3Status } from "@/components/chat/teacher-v3/teacher-v3-thinking";
 import { TeacherV3Turn } from "@/components/chat/teacher-v3/teacher-v3-turn";
 import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcome";
-import { RealtimeVoiceBar } from "@/components/chat/realtime/realtime-voice-bar";
-import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+// Sesli öğretmenin çubuğu ve tahta kartı tembel (4 Aralık 2026, ilk açılış ağırlığı): sayfa açıldıktan sonra boşta.
+import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
 import {
   appendBoardCard,
@@ -546,6 +546,9 @@ function ChatPanelSession({
   const v2Main = teacherV2 && !prepId;
   /** Öğretmen v3 ekranı: bayrak açık, ana sohbet, sınav kabuğu değil. */
   const v3 = v2Main && !examChrome;
+  const realtimeParts = useRealtimeParts();
+  // "Konuş" yalnız öğretmen v3'te: parçalar sayfa boşa çıkınca arkada istenir, dokunuşta hazır olur.
+  useEffect(() => (v3 ? preloadRealtimeParts() : undefined), [v3]);
   /** "Neye baktım" yalnız bayrak açıkken ana sohbette (giriş yapmış öğrenci; misafirde dosya yok). */
   const dossierPanel = v2Main;
   /**
@@ -2420,6 +2423,7 @@ function ChatPanelSession({
     stopSpeaking();
     // Dokunuş anında ses öğesi ve ses bağlamı açılır (iOS öğretmenin ilk sesini ancak dokunuşla çalar).
     primeVoiceEngine();
+    void loadRealtimeParts().catch(() => undefined);
     liveEntriesRef.current = [];
     setLiveEntries([]);
     setLiveOn(true);
@@ -2987,7 +2991,7 @@ function ChatPanelSession({
               {liveEntries.map((entry) =>
                 entry.kind === "card" ? (
                   <article key={entry.card.id} className="cx-v3-turn cx-v3-turn--teacher cx-v3-turn--board">
-                    <RealtimeBoardCard card={entry.card} />
+                    {realtimeParts ? <realtimeParts.RealtimeBoardCard card={entry.card} /> : null}
                   </article>
                 ) : entry.turn.role === "user" ? (
                   <div key={entry.turn.id} className="cx-v3-turn cx-v3-turn--student" data-live={entry.turn.final ? undefined : "true"}>
@@ -3040,7 +3044,13 @@ function ChatPanelSession({
             {liveTalkSlot || liveOn ? null : dossierAnchor}
             {liveTalkSlot ??
               (liveOn ? (
-                <RealtimeVoiceBar
+                !realtimeParts ? (
+                  /* Parçalar henüz gelmediyse (boşta yükleme bitmeden dokunuldu) kısa bir hazırlık satırı. */
+                  <div className="cx-v3-capsule cx-rv-pending" role="status" aria-busy="true">
+                    Sesli öğretmen hazırlanıyor…
+                  </div>
+                ) : (
+                <realtimeParts.RealtimeVoiceBar
                   infoTarget={liveInfoSlot}
                   conversationId={conversationId.current ?? null}
                   prepId={cockpitPrepId ?? fallbackPrep?.id ?? null}
@@ -3053,6 +3063,7 @@ function ChatPanelSession({
                     setPaywall(true);
                   }}
                 />
+                )
               ) : (
               <TeacherV3Composer
                 textareaRef={composerRef}

@@ -210,8 +210,10 @@ export default sentryDsn
       // "chunk-4f2a.js:1" değil, gerçek dosya adıyla görünsün.
       widenClientFileUpload: true,
       webpack: {
-        // Sentry'nin kendi konsol çıktısını yayın paketinden çıkarıyor.
-        treeshake: { removeDebugLogging: true },
+        // Sentry'nin kendi konsol çıktısını yayın paketinden çıkarıyor. Performans izlemesi hiçbir yerde açık değil
+        // (istemci, sunucu ve kenarda `tracesSampleRate: 0`): ona ait kod da ayıklanır (4 Aralık 2026, ilk açılış
+        // ağırlığı; hata yakalama aynen çalışır).
+        treeshake: { removeDebugLogging: true, removeTracing: true },
         // Vercel'in cron izlemesini kendiliğinden bağlamasın; cron'umuz yok.
         automaticVercelMonitors: false,
       },
