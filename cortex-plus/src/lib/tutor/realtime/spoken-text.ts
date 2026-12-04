@@ -9,12 +9,19 @@ import type { BoardCardInput } from "@/lib/tutor/realtime/board-cards";
   tek harfli baş harfler ("A. B."), ondalıklar ("3.5", "3,5"). Sınırı olmadan uzayan metin VOICE_SENTENCE_MAX_CHARS'ta
   virgül ya da boşlukta kesilir (ses gecikmesin, TTS satır sınırı aşılmasın).
 
+  İlk parça erken (4 Aralık 2026, canlı ölçüm): ilk sesin hazır olma süresi ilk cümlenin uzunluğuyla artıyor (42 karakter
+  ~1,1 sn, 110 karakter ~1,6 sn, 170 karakter ~2,2 sn; ortanca ilk cümle ~110 karakter). Bu yüzden turun YALNIZ ilk parçası,
+  cümle sonu gelmeden VOICE_LEAD_CLAUSE_MIN_CHARS'ı geçmiş ilk virgül / noktalı virgül / iki noktada (ardından boşluk:
+  "3,5" bölünmez) kesilir; geri kalan cümle sonraki parça olarak arkasından seslendirilir (aynı anda en çok üç).
+
   Tahta kartı: modelin ayrı satıra yazdığı `[[tahta|tür|başlık|gövde]]` (tür: formula, concept, summary). İşaret ne
   sese ne ekrana gider; kart ayrıca döner. Kapanmamış işaret beklenir; akış biterse atılır.
 */
 
 /** Sınırı olmadan uzayan cümle bu boyda kesilir. */
 export const VOICE_SENTENCE_MAX_CHARS = 240;
+/** Turun ilk parçası, cümle sonu gelmeden bu boyu geçmiş ilk virgül / ";" / ":" işaretinde kesilir. */
+export const VOICE_LEAD_CLAUSE_MIN_CHARS = 25;
 
 const ABBREVIATIONS = new Set([
   "dr", "prof", "doç", "yrd", "op", "uzm", "av", "müh", "mr", "mrs", "ms", "st",
@@ -95,9 +102,12 @@ export type SpokenChunk = { sentences: string[]; cards: BoardCardInput[] };
 export class SpokenTextStream {
   private buffer = "";
   private readonly max: number;
+  private readonly leadClause: number | null;
+  private emitted = 0;
 
-  constructor(options: { maxChars?: number } = {}) {
+  constructor(options: { maxChars?: number; leadClauseMinChars?: number | null } = {}) {
     this.max = options.maxChars ?? VOICE_SENTENCE_MAX_CHARS;
+    this.leadClause = options.leadClauseMinChars === undefined ? VOICE_LEAD_CLAUSE_MIN_CHARS : options.leadClauseMinChars;
   }
 
   /** Yeni parça: tamamlanan cümleler ve kartlar döner. */
@@ -126,7 +136,10 @@ export class SpokenTextStream {
       if (cut !== null) {
         const sentence = cleanSentence(this.buffer.slice(0, cut));
         this.buffer = this.buffer.slice(cut).replace(/^\s+/, "");
-        if (sentence) sentences.push(sentence);
+        if (sentence) {
+          sentences.push(sentence);
+          this.emitted += 1;
+        }
         continue;
       }
       if (open === -1) break;
@@ -135,13 +148,19 @@ export class SpokenTextStream {
         if (final) {
           // Kapanmamış işaret: öncesi konuşulur, işaret atılır.
           const before = cleanSentence(this.buffer.slice(0, open));
-          if (before) sentences.push(before);
+          if (before) {
+            sentences.push(before);
+            this.emitted += 1;
+          }
           this.buffer = "";
         }
         break;
       }
       const before = cleanSentence(this.buffer.slice(0, open));
-      if (before) sentences.push(before);
+      if (before) {
+        sentences.push(before);
+        this.emitted += 1;
+      }
       const card = parseBoardMarkup(this.buffer.slice(open + TAHTA_OPEN.length, close));
       if (card) cards.push(card);
       this.buffer = this.buffer.slice(close + TAHTA_CLOSE.length).replace(/^\s+/, "");
@@ -151,6 +170,18 @@ export class SpokenTextStream {
 
   /** İlk cümle sonunun bittiği yer (sonraki karakterin dizini); yoksa null. Uzun metin sınırında kesilir. */
   private firstBoundary(text: string, final: boolean): number | null {
+    const sentenceEnd = this.sentenceEnd(text);
+    // Turun ilk parçası, cümle sonundan önce gelen ilk uygun virgülde kesilir.
+    const lead = this.leadCut(text);
+    if (lead !== null && (sentenceEnd === null || lead < sentenceEnd)) return lead;
+    if (sentenceEnd !== null) return sentenceEnd;
+    if (text.length > this.max) return hardCut(text, this.max);
+    // Akış bitince kalan metni `flush` toplar.
+    void final;
+    return null;
+  }
+
+  private sentenceEnd(text: string): number | null {
     for (let index = 0; index < text.length; index += 1) {
       const mark = text[index]!;
       if (mark !== "." && mark !== "!" && mark !== "?" && mark !== "…" && mark !== "\n") continue;
@@ -161,8 +192,15 @@ export class SpokenTextStream {
         return end;
       }
     }
-    if (text.length > this.max) return hardCut(text, this.max);
-    if (final && text.trim()) return null;
     return null;
+  }
+
+  /** Turun ilk parçası: en az `leadClause` karakterden sonraki ilk ", " / "; " / ": " işaretinden sonrası. */
+  private leadCut(text: string): number | null {
+    if (this.leadClause === null || this.emitted > 0) return null;
+    const pattern = /[,;:](?=\s)/g;
+    pattern.lastIndex = this.leadClause;
+    const match = pattern.exec(text);
+    return match ? match.index + 1 : null;
   }
 }
