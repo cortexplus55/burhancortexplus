@@ -16,6 +16,7 @@
  * başlatır ve öğrenci iki kez ödeyebilir.
  */
 import { INSUFFICIENT_CREDITS_LINE } from "@/lib/credits/credit-events";
+import { PROVIDER_UNAVAILABLE_CODE, PROVIDER_UNAVAILABLE_LINE } from "@/lib/learning/provider-unavailable";
 
 /** Merkezi Kredi (3 Aralık 2026): yetersiz kredinin çıkışı; ödeme ekranı Ek Kredi ve paketleri birlikte gösterir. */
 const CREDIT_ACTION = { href: "/pay", label: "Kredi al" } as const;
@@ -167,6 +168,15 @@ export function describeGenerationFailure(
     case "generation_failed":
       return {
         message: `Hazırlık sürüyor.${refundNote} Birkaç saniye sonra yeniden dene.`,
+        retryMintsNewId: true,
+        canRetryNow: true,
+      };
+
+    // 4 Aralık 2026: sağlayıcının hesabı yanıt vermiyor (kredisi bitti ya da hizmet kesik). Kendiliğinden yeniden deneme
+    // yok (AUTO_RETRY_CODES'ta değil): birkaç dakika bir şey değiştirmez, ekran boşuna ikinci istek atmasın.
+    case PROVIDER_UNAVAILABLE_CODE:
+      return {
+        message: PROVIDER_UNAVAILABLE_LINE,
         retryMintsNewId: true,
         canRetryNow: true,
       };

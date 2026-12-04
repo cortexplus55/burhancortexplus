@@ -260,7 +260,7 @@ export function outsideMaterialReviewNote(): string {
 }
 
 /** Binlik ayraçlı sayıyı tek parça okur ("1.000" → "1000"); ondalık virgül iki parçadır. */
-function numberRuns(text: string): Set<string> {
+export function numberRuns(text: string): Set<string> {
   const plain = text
     .replace(/(\d)[.,](?=\d{3}(?!\d))/g, "$1")
     .replace(/\[(?:\d+|Sayfa\s+\d+)\]/gi, " ");
@@ -268,7 +268,7 @@ function numberRuns(text: string): Set<string> {
 }
 
 /** Satır başındaki liste numarası ("1." "2)") bilgi sayılmaz. */
-function withoutListMarkers(text: string): string {
+export function withoutListMarkers(text: string): string {
   return text.replace(/^\s*\d{1,2}[.)]\s+/gm, "");
 }
 

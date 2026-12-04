@@ -16,6 +16,8 @@ import { isAdminUser } from "@/lib/auth/roles";
 import { gateFromRefusal } from "@/lib/entitlements/gate";
 import { DOCUMENT_MAX_PAGES, creditLabel } from "@/lib/credits/config";
 import { INSUFFICIENT_CREDITS_LINE } from "@/lib/credits/credit-events";
+import { providerQuotaLive } from "@/lib/ai/openai-client";
+import { PROVIDER_UNAVAILABLE_LINE } from "@/lib/learning/provider-unavailable";
 
 export type ApiContext = {
   userId: string;
@@ -371,6 +373,12 @@ export function errorResponse(
   code: string,
   extras: Record<string, unknown> = {},
 ) {
+  // Sağlayıcının kredisi bittiyse (son iki dakikada bu örnekte kota cevabı görüldü) düşen üretim "hazırlık sürüyor"
+  // değil, geçici kesinti: ekran boşuna kendiliğinden yeniden denemez ve nedeni açıkça söyler (4 Aralık 2026).
+  if (code === "generation_failed" && providerQuotaLive()) {
+    code = "ai_provider_unavailable";
+    status = 503;
+  }
   /*
     Merkezi Kredi (3 Aralık 2026): yetersiz kredide cümle sayılarla ("Bu işlem için 5 Kredi gerekiyor; bakiyen 2
     Kredi."); istemcinin "Yetersiz Kredi" penceresi aynı sayıları `required`, `available`, `deficit` alanlarından okur.
@@ -391,6 +399,7 @@ export function errorResponse(
     podcast_script_rejected:
       "Podcast metni doğrulanamadı. Tutmayan sayı yayınlanmadı; yeniden deneyebilirsin.",
     generation_failed: "Hazırlık sürüyor. Yeniden dene.",
+    ai_provider_unavailable: PROVIDER_UNAVAILABLE_LINE,
     generation_busy: "Şu an çok yoğun; sıradaydın ama yer açılmadı. Birkaç dakika sonra yeniden dene. Hakkından düşülmedi.",
     save_failed: "Değişiklik kaydedilemedi. Lütfen tekrar dene.",
     invalid_input: "Gönderilen bilgiler geçersiz.",
