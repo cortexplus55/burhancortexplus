@@ -1,3 +1,6 @@
+import "server-only";
+// Sunucu sırları (OpenAI, Supabase servis anahtarı, PayTR, APP_SECRET …) bu modülden okunur: istemci paketine
+// girerse derleme düşer (güvenlik denetimi, 4 Aralık 2026). Türler (`import type`) istemcide serbest.
 import { z } from "zod";
 
 export type DecisionProviderMode = "auto" | "jev" | "openai";

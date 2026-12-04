@@ -37,6 +37,11 @@ export type CspOptions = {
   allowEval?: boolean;
   /** İhlallerin bildirileceği kendi ucumuz. */
   reportUri?: string | null;
+  /**
+   * Önizleme dağıtımı (`VERCEL_ENV=preview`): Vercel araç çubuğu (yorum, paylaşım) vercel.live'tan yüklenir.
+   * Üretimde yok; zorunlu kipte önizlemedeki araç çubuğu kırılmasın diye yalnız orada açılır.
+   */
+  vercelPreviewTools?: boolean;
 };
 
 export function cspDirectives(options: CspOptions = {}): Record<string, string[]> {
@@ -75,6 +80,15 @@ export function cspDirectives(options: CspOptions = {}): Record<string, string[]
     "manifest-src": ["'self'"],
   };
 
+  if (options.vercelPreviewTools) {
+    const live = "https://vercel.live";
+    directives["script-src"].push(live);
+    directives["connect-src"].push(live, "wss://ws-us3.pusher.com");
+    directives["frame-src"].push(live);
+    directives["img-src"].push(live, "https://vercel.com");
+    directives["style-src"].push(live);
+    directives["font-src"].push(live, "https://assets.vercel.com");
+  }
   if (options.reportUri) directives["report-uri"] = [options.reportUri];
   return directives;
 }

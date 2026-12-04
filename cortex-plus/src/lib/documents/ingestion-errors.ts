@@ -118,6 +118,14 @@ const DEFS: Record<string, IngestionErrorDef> = {
     userMessage: "Bu PDF şifreli olduğu için okunamıyor.",
     action: "Şifreyi kaldırıp yeniden yükle.",
   },
+  // Güvenlik denetimi (4 Aralık 2026): dosyanın içeriği bildirdiği türle uyuşmuyor (ör. adı .pdf olan bir program).
+  unsupported_type: {
+    code: "unsupported_type",
+    retryable: false,
+    scope: "document",
+    userMessage: "Bu dosyanın içeriği türüyle uyuşmuyor; işlenmedi.",
+    action: "PDF, Word (.docx), PowerPoint (.pptx), TXT veya fotoğraf (JPG, PNG, HEIC) yükle.",
+  },
   corrupt_pdf: {
     code: "corrupt_pdf",
     retryable: false,

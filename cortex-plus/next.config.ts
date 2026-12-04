@@ -5,11 +5,20 @@ import { cspHeaderName, cspHeaderValue } from "./src/lib/security/csp";
 /**
  * CSP zorunlu mu, yalnızca rapor mu.
  *
- * Rapor kipinde başlıyoruz ve bir hafta gerçek ihlal raporu topladıktan sonra
- * false'a çekiyoruz. Erken zorunlu kipe geçmek, gözden kaçan tek bir kaynak
- * yüzünden ödeme ya da giriş sayfasını bozabilir.
+ * 14 Eylül 2026'da rapor kipinde başladı. 4 Aralık 2026 (güvenlik denetimi): son üç günün canlı ihlal raporlarında
+ * kendi akışlarımızdan (ödeme iframe'i, giriş, ses, formüller, ölçüm) hiç ihlal yok; tek rapor Instagram'ın uygulama
+ * içi tarayıcısının sayfaya eklediği Facebook betiği (engellenmesi doğru). Zorunlu kipe geçildi; `report-uri` açık
+ * kalır, yeni bir ihlal yine `/api/csp-report` günlüğüne düşer. Geri almak tek satır: `true`.
  */
-const REPORT_ONLY = true;
+const REPORT_ONLY = false;
+
+/**
+ * HSTS: tarayıcı iki yıl boyunca siteye yalnız HTTPS ile gider. Vercel üretim alan adında aynı değeri kendisi de
+ * gönderiyor; burada açıkça yazılı (önizleme ve başka alan adları da kapsansın). `includeSubDomains`: alt alan
+ * adlarından yalnız `www` (Vercel, HTTPS) web sunuyor, `send` yalnız e-posta kaydı (4 Aralık 2026'da DNS'ten
+ * bakıldı). `preload` yok: tarayıcı ön yükleme listesine girmek geri alınması zor bir karar.
+ */
+const HSTS = "max-age=63072000; includeSubDomains";
 
 const nextConfig: NextConfig = {
   /*
@@ -131,6 +140,7 @@ const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: [
+          { key: "Strict-Transport-Security", value: HSTS },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -152,19 +162,16 @@ const nextConfig: NextConfig = {
           },
           {
             /*
-              İçerik Güvenlik Politikası — RAPOR KİPİNDE.
+              İçerik Güvenlik Politikası — ZORUNLU (4 Aralık 2026'dan beri; gerekçe yukarıda `REPORT_ONLY`).
 
-              Hiçbir şeyi engellemiyor; tarayıcı yalnızca politikayı ihlal
-              edecek bir şey gördüğünde `/api/csp-report`'a bildiriyor.
-              Listeler koddan okunarak yazıldı (bkz. `lib/security/csp.ts`)
-              ama gerçek trafikte gözden kaçmış bir kaynak olabilir ve zorunlu
-              kipte o, bozuk bir sayfa demek. Bir hafta rapor toplandıktan
-              sonra `REPORT_ONLY` false'a çekilir.
+              Listeler koddan okunarak yazıldı (bkz. `lib/security/csp.ts`). İhlaller yine `/api/csp-report`'a
+              bildirilir. Önizleme dağıtımında Vercel araç çubuğu (vercel.live) ayrıca izinli.
             */
             key: cspHeaderName(REPORT_ONLY),
             value: cspHeaderValue({
               allowEval: process.env.NODE_ENV !== "production",
               reportUri: "/api/csp-report",
+              vercelPreviewTools: process.env.VERCEL_ENV === "preview",
             }),
           },
         ],

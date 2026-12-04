@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { logSecurityEvent } from "@/lib/security/security-event";
 import { notFound, redirect } from "next/navigation";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
@@ -36,7 +37,11 @@ export const loadAdminContext = cache(async (): Promise<AdminContext | null> => 
   const active = await accountActiveOrUnknown(supabase);
   if (active === false) return null;
   const role = await getAdminRole(supabase, user.id);
-  if (!role) return null;
+  if (!role) {
+    // Oturumlu ama yönetici değil: 404 alır, deneme kayda geçer (misafir zaten ara katmanda 404 alır).
+    logSecurityEvent("admin_denied", { scope: "admin-page", userId: user.id });
+    return null;
+  }
   const gate = await readAdminGate(user.id);
   return { supabase, user, role, gate };
 });

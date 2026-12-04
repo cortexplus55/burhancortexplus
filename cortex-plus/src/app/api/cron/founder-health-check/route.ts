@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cronDenied } from "@/lib/security/security-event";
 import { cronAuthorized } from "@/lib/notifications/cron-auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { runFounderHealthCheck } from "@/lib/founder-cockpit/health-run";
@@ -12,8 +13,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 async function handle(request: Request) {
-  if (!cronAuthorized(request))
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!cronAuthorized(request)) return cronDenied(request, "cron-founder-health-check");
   const report = await runFounderHealthCheck(createServiceClient());
   return NextResponse.json(
     {

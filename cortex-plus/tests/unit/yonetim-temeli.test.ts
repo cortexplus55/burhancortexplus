@@ -21,6 +21,16 @@ const state = vi.hoisted(() => ({
   cookies: {} as Record<string, string>,
   serviceCalls: 0,
   rpcCalls: [] as string[],
+  securityEvents: [] as string[],
+}));
+
+// Güvenlik denetimi (4 Aralık 2026): yetkisiz yönetim denemesi kayda yazılır; kayıt veri yazımı sayılmaz.
+vi.mock("@/lib/abuse/record", () => ({
+  recordAbuse: async (params: { signal: string }) => {
+    state.securityEvents.push(params.signal);
+  },
+  hashIp: () => null,
+  requestIp: () => null,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -396,6 +406,8 @@ describe("kurucuya özel eylemler", () => {
     state.user = { id: OTHER };
     expect((await callFounderAction("cap")).error).toBe(FOUNDER_ONLY_ERROR);
     expect(state.serviceCalls).toBe(0);
+    // Oturumlu öğrencinin denemesi güvenlik kaydına düşer (misafirinki gürültü olmasın diye düşmez).
+    expect(state.securityEvents).toContain("admin_denied");
   });
 
   it("PIN tanımlıysa kurucu da geçerli kapı çerezi ister", async () => {
@@ -405,7 +417,8 @@ describe("kurucuya özel eylemler", () => {
     expect(result).toEqual({ ok: false, error: FOUNDER_GATE_ERROR });
     expect(state.serviceCalls).toBe(0);
     expect(await requireFounderActor()).toBeNull();
-    expect(await requireAdminActor()).toBe(FOUNDER);
+    // Güvenlik denetimi (4 Aralık 2026): yönetici eylemleri de kapı ister (önceden yalnız sayfalar istiyordu).
+    expect(await requireAdminActor()).toBeNull();
   });
 
   it("kurucu PIN kapalıyken geçer (veriye ulaşır)", async () => {

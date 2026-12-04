@@ -11,7 +11,12 @@ export type AbuseSignal =
   | "multi_account"
   | "token_bruteforce"
   | "storage_cap"
-  | "session_spread";
+  | "session_spread"
+  // Güvenlik denetimi (4 Aralık 2026): `abuse_events.signal` serbest metin, göç gerekmez.
+  | "invalid_signature"
+  | "admin_denied"
+  | "cron_denied"
+  | "cross_origin_blocked";
 
 export type AbuseSeverity = "low" | "medium" | "high";
 

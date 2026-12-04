@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { errorResponse } from "@/lib/api/guards";
+import { errorResponse, guestLimit } from "@/lib/api/guards";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { poolUnit, UNIT_ID_PATTERN } from "@/lib/content-pool/keys";
 import { GUEST_PREVIEW_COUNT, pickQuickScan, pickUnitCheck, poolIdFromSetupId } from "@/lib/level-check/select";
@@ -41,6 +41,11 @@ export async function POST(request: Request) {
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { data } = await (await createClient()).auth.getUser();
   const userId = data.user?.id ?? null;
+  // Hız sınırı (güvenlik denetimi, 4 Aralık 2026): uç misafire de açıktı ve sınırsızdı. Oturumluda kişi, misafirde IP.
+  const limited = await guestLimit(request, userId
+    ? { scope: "level-check-start", limit: 20, subject: `u:${userId}` }
+    : { scope: "level-check-start-guest", limit: 40 });
+  if (limited) return limited;
   const service = createServiceClient();
   const body = parsed.data;
   const noStore = { "Cache-Control": "private, no-store" };

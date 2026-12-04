@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { errorResponse } from "@/lib/api/guards";
+import { errorResponse, guestLimit } from "@/lib/api/guards";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { decodeOrder, recordResponse } from "@/lib/level-check/store";
 import { LEVEL_TOKEN_TTL_MS, verifyLevelToken } from "@/lib/level-check/token";
@@ -29,6 +29,10 @@ export async function POST(request: Request) {
   const { data } = await (await createClient()).auth.getUser();
   const userId = data.user?.id ?? null;
   if ((claims.uid ?? null) !== userId) return errorResponse(403, "forbidden");
+  const limited = await guestLimit(request, userId
+    ? { scope: "level-check-answer", limit: 120, subject: `u:${userId}` }
+    : { scope: "level-check-answer-guest", limit: 240 });
+  if (limited) return limited;
 
   const service = createServiceClient();
   const { data: item } = await service
