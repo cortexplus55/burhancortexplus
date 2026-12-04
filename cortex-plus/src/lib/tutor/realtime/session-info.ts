@@ -51,6 +51,7 @@ export const SESSION_BADGE = {
   reconnecting: "Yeniden bağlanıyor",
   listening: "Dinliyor",
   thinking: "Düşünüyor",
+  researching: "Araştırıyor",
   speaking: "Konuşuyor",
 } as const;
 

@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RealtimeEngine, IMAGE_TURN_TEXT } from "@/lib/tutor/realtime/engine";
 import { RealtimeVoiceBar, STATUS_TEXT, CREDIT_INVITE_TITLE } from "@/components/chat/realtime/realtime-voice-bar";
 import { LOW_CREDIT_WARNING, REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
-import { MIC_DENIED_MESSAGE, type RealtimeClientDeps } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { MIC_DENIED_MESSAGE } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { makeVoiceClient, speechReply } from "./helpers/voice-client";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -109,134 +110,34 @@ describe("olay makinesi", () => {
   });
 });
 
-/* ---------------------------------------------------------------- kanca ve çubuk (sahte WebRTC) */
+/* ---------------------------------------------------------------- kanca ve çubuk (yazı tabanlı ses motoru; sahte uçlar) */
 
-class FakeChannel {
-  readyState = "connecting";
-  sent: string[] = [];
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  send(data: string) {
-    this.sent.push(data);
-  }
-  close() {
-    this.readyState = "closed";
-  }
-  open() {
-    this.readyState = "open";
-    this.onopen?.();
-  }
-  emit(event: Record<string, unknown>) {
-    this.onmessage?.({ data: JSON.stringify(event) });
-  }
-}
-
-class FakePeer {
-  static last: FakePeer | null = null;
-  channel = new FakeChannel();
-  connectionState = "new";
-  ontrack: ((event: unknown) => void) | null = null;
-  onconnectionstatechange: (() => void) | null = null;
-  remote: unknown = null;
-  closed = false;
-  constructor() {
-    FakePeer.last = this;
-  }
-  addTrack() {}
-  createDataChannel() {
-    return this.channel;
-  }
-  async createOffer() {
-    return { type: "offer", sdp: "v=0\r\noffer" };
-  }
-  async setLocalDescription() {}
-  async setRemoteDescription(description: unknown) {
-    this.remote = description;
-  }
-  close() {
-    this.closed = true;
-  }
-}
-
-function fakeTrack() {
-  return { enabled: true, stop: vi.fn() };
-}
-
-type Call = { url: string; body: Record<string, unknown> | null };
-
-type DepsOptions = {
-  create?: Record<string, unknown>;
-  createStatus?: number;
-  micError?: string;
-  connected?: Record<string, unknown>;
-  connectedStatus?: number;
-  tick?: Record<string, unknown>;
-  tickStatus?: number;
-};
-
-function makeDeps(options: DepsOptions = {}) {
-  const calls: Call[] = [];
-  const track = fakeTrack();
-  const clock = { now: 0 };
-  const deps: Partial<RealtimeClientDeps> = {
-    now: () => clock.now,
-    getUserMedia: vi.fn(async () => {
-      if (options.micError) throw Object.assign(new Error("x"), { name: options.micError });
-      return { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream;
-    }),
-    createPeerConnection: () => new FakePeer() as unknown as RTCPeerConnection,
-    createAudio: () => ({ play: vi.fn(async () => undefined), pause: vi.fn(), srcObject: null }) as unknown as HTMLAudioElement,
-    createAudioContext: () => null,
-    fetch: vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
-      calls.push({ url: String(url), body });
-      if (String(url).endsWith("/end")) return new Response(JSON.stringify({ ok: true, conversationId: "conv-9", seconds: 10, chargedMinutes: 1, saved: true }));
-      if (String(url).endsWith("/connected")) {
-        return new Response(
-          JSON.stringify(options.connected ?? { ok: true, minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true }),
-          { status: options.connectedStatus ?? 200 },
-        );
-      }
-      if (String(url).endsWith("/tick")) {
-        return new Response(
-          JSON.stringify(options.tick ?? { ok: true, minute: 2, paidSeconds: 120, balance: 70, nextAffordable: true }),
-          { status: options.tickStatus ?? 200 },
-        );
-      }
-      return new Response(
-        JSON.stringify(
-          options.create ?? {
-            ok: true,
-            sessionId: "s-1",
-            sdp: "v=0\r\nanswer",
-            access: "paid",
-            minuteSeconds: 60,
-            minuteCredits: 15,
-            warnSeconds: 15,
-            maxSeconds: 1800,
-            tickLeadSeconds: 0,
-            boardCardMax: 6,
-          },
-        ),
-        { status: options.createStatus ?? 200 },
-      );
-    }) as unknown as typeof fetch,
-  };
-  return { deps, calls, track, clock };
+async function flush(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 }
 
 describe("ses çubuğu", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    FakePeer.last = null;
   });
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
   });
 
-  it("bağlanır, durumları yazar, dökümü ve kartı iletir, sustur/aç, Durdur konuşmayı gönderir", async () => {
-    const { deps, calls, track } = makeDeps();
+  it("bağlanır, selam sesle gelir, sözü cevaplar, dökümü ve kartı iletir, sustur/aç, Durdur konuşmayı gönderir", async () => {
+    const view = makeVoiceClient({
+      turn: (request) =>
+        request.kind === "greeting"
+          ? undefined
+          : [
+              ...speechReply("Pay nedir?", "Pay kesrin üstündeki sayıdır.").slice(0, 3),
+              { t: "card", card: { kind: "concept", title: "Pay", body: "Kesrin üstündeki sayı." } },
+              ...speechReply("Pay nedir?", "Pay kesrin üstündeki sayıdır.").slice(3),
+            ],
+    });
     const onTranscript = vi.fn();
     const onBoardCard = vi.fn();
     const onEnded = vi.fn();
@@ -247,165 +148,148 @@ describe("ses çubuğu", () => {
         onTranscript={onTranscript}
         onBoardCard={onBoardCard}
         onEnded={onEnded}
-        deps={deps}
+        deps={view.deps}
       />,
     );
     expect(await screen.findByText(STATUS_TEXT.connecting)).toBeTruthy();
-    await waitFor(() => expect(FakePeer.last?.remote).toEqual({ type: "answer", sdp: "v=0\r\nanswer" }));
-    expect(calls[0]).toMatchObject({ url: "/api/tutor/realtime-session", body: { sdp: "v=0\r\noffer", conversationId: "c-1", prepId: "p-1" } });
-    const channel = FakePeer.last!.channel;
-    act(() => channel.open());
-    // Öğretmen ilk sözü söylesin; bağlantı sunucuya bildirilir (ilk dakika o an düşer).
-    expect(channel.sent).toContain(JSON.stringify({ type: "response.create" }));
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
-    expect(calls.find((call) => call.url.endsWith("/connected"))!.body).toEqual({ sessionId: "s-1" });
-    expect(screen.getByText(STATUS_TEXT.thinking)).toBeTruthy();
-    act(() => {
-      channel.emit({ type: "conversation.item.added", item: { id: "a1", type: "message", role: "assistant" } });
-      channel.emit({ type: "output_audio_buffer.started" });
-      channel.emit({ type: "response.output_audio_transcript.delta", item_id: "a1", delta: "Merhaba" });
-    });
-    expect(screen.getByText(STATUS_TEXT.speaking)).toBeTruthy();
-    expect(onTranscript).toHaveBeenLastCalledWith({ id: "a1", role: "assistant", text: "Merhaba", final: false });
-    act(() => {
-      channel.emit({
-        type: "response.function_call_arguments.done",
-        name: "tahtaya_yaz",
-        call_id: "call_1",
-        arguments: '{"kind":"concept","title":"Pay","body":"Kesrin üstündeki sayı."}',
-      });
-      channel.emit({ type: "output_audio_buffer.stopped" });
-      channel.emit({ type: "response.done", response: { id: "r1" } });
-    });
-    expect(onBoardCard).toHaveBeenCalledWith({ id: "card_1", kind: "concept", title: "Pay", body: "Kesrin üstündeki sayı." });
-    expect(screen.getByText(STATUS_TEXT.listening)).toBeTruthy();
+    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    // Açılış SDP'siz; ilk dakika oturum hazır olunca (/connected) düşer.
+    expect(view.calls[0]).toMatchObject({ url: "/api/tutor/realtime-session", body: { conversationId: "c-1", prepId: "p-1" } });
+    expect(view.calls[0]!.body).not.toHaveProperty("sdp");
+    expect(view.calls.find((call) => call.url.endsWith("/connected"))!.body).toEqual({ sessionId: "s-1" });
+    // Öğretmen selamlar (tur ucu, kind=greeting); ses çalınca söz kelime kelime açılır.
+    await waitFor(() => expect(view.turns()[0]).toMatchObject({ kind: "greeting" }));
+    await waitFor(() => expect(screen.getByText(STATUS_TEXT.speaking)).toBeTruthy());
+    act(() => view.sink.end());
+    await flush(50);
+    expect(onTranscript).toHaveBeenCalledWith(expect.objectContaining({ role: "assistant", text: "Merhaba! Ne sormak istersin?", final: true }));
+    await waitFor(() => expect(screen.getByText(STATUS_TEXT.listening)).toBeTruthy());
+
+    act(() => view.say());
+    await waitFor(() => expect(view.turns()[1]).toMatchObject({ kind: "speech", audio: 1 }));
+    await waitFor(() => expect(onTranscript).toHaveBeenCalledWith(expect.objectContaining({ role: "user", text: "Pay nedir?", final: true })));
+    await waitFor(() => expect(onBoardCard).toHaveBeenCalledWith({ id: "card_1", kind: "concept", title: "Pay", body: "Kesrin üstündeki sayı." }));
+    await waitFor(() => expect(screen.getByText(STATUS_TEXT.speaking)).toBeTruthy());
+    act(() => view.sink.end());
+    await flush(50);
+    expect(onTranscript).toHaveBeenCalledWith(expect.objectContaining({ role: "assistant", text: "Pay kesrin üstündeki sayıdır.", final: true }));
+    await waitFor(() => expect(screen.getByText(STATUS_TEXT.listening)).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Mikrofonu kapat" }));
-    expect(track.enabled).toBe(false);
+    expect(view.track.enabled).toBe(false);
     expect(screen.getByRole("button", { name: "Mikrofonu aç" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Mikrofonu aç" }));
-    expect(track.enabled).toBe(true);
+    expect(view.track.enabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Dersi bitir" }));
     await waitFor(() => expect(onEnded).toHaveBeenCalledWith({ conversationId: "conv-9", seconds: expect.any(Number), reason: "user" }));
-    const end = calls.find((call) => call.url.endsWith("/end"))!;
+    const end = view.calls.find((call) => call.url.endsWith("/end"))!;
     expect(end.body).toMatchObject({
       sessionId: "s-1",
       reason: "user",
       connected: true,
-      turns: [{ role: "assistant", text: "Merhaba" }],
-      cards: [{ kind: "concept", title: "Pay", afterTurn: 0 }],
+      turns: [
+        { role: "assistant", text: "Merhaba! Ne sormak istersin?" },
+        { role: "user", text: "Pay nedir?" },
+        { role: "assistant", text: "Pay kesrin üstündeki sayıdır." },
+      ],
+      cards: [{ kind: "concept", title: "Pay", afterTurn: 2 }],
     });
-    expect(FakePeer.last!.closed).toBe(true);
-    expect(track.stop).toHaveBeenCalled();
+    expect(view.capture().closed).toBe(true);
+    expect(view.track.stop).toHaveBeenCalled();
     expect(screen.getByText(STATUS_TEXT.ended)).toBeTruthy();
   });
 
-  it("bağlantı kurulmadan /connected çağrılmaz (0 Kredi); vazgeçince /end bağlantısız gider", async () => {
-    const { deps, calls } = makeDeps();
-    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={deps} />);
-    await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
-    expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Dersi bitir" }));
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/end"))).toBe(true));
-    expect(calls.find((call) => call.url.endsWith("/end"))!.body).toMatchObject({ connected: false });
-    expect(calls.some((call) => call.url.endsWith("/connected") || call.url.endsWith("/tick"))).toBe(false);
+  it("bağlantı bildirimi ulaşmazsa (4 deneme) görüşme temizce biter: söz işlenmez, /end bağlantısız, /tick yok (0 Kredi)", async () => {
+    const view = makeVoiceClient({ connected: { ok: false, code: "busy", message: "x" }, connectedStatus: 503 });
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
+    await waitFor(() => expect(view.captures.length).toBe(1));
+    // Bildirim kabul edilmeden gelen söz tur ucuna gitmez.
+    act(() => view.say());
+    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/end"))).toBe(true));
+    expect(view.calls.filter((call) => call.url.endsWith("/connected"))).toHaveLength(4);
+    expect(view.turns()).toHaveLength(0);
+    expect(view.calls.find((call) => call.url.endsWith("/end"))!.body).toMatchObject({ connected: false, reason: "error" });
+    expect(view.calls.some((call) => call.url.endsWith("/tick"))).toBe(false);
   });
 
   it("dakika bağlantıdan sayılır: 60. saniyede /tick ile sonraki dakika", async () => {
-    const { deps, calls, clock } = makeDeps();
-    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={deps} />);
-    await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
-    act(() => FakePeer.last!.channel.open());
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
-    // Öğrenci konuşurken dakikalar geçer (sessizlik sayacı işlemez; 4 Aralık 2026).
-    act(() => FakePeer.last!.channel.emit({ type: "input_audio_buffer.speech_started" }));
-    clock.now = 59_000;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(59_000);
-    });
-    expect(calls.some((call) => call.url.endsWith("/tick"))).toBe(false);
-    clock.now = 60_000;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
-    });
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/tick"))).toBe(true));
-    expect(calls.find((call) => call.url.endsWith("/tick"))!.body).toMatchObject({ sessionId: "s-1", minute: 2 });
+    const view = makeVoiceClient();
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
+    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    // Öğrenci konuşurken dakikalar geçer (sessizlik sayacı işlemez).
+    act(() => view.capture().callbacks.onSpeechStart(view.clock.now));
+    view.clock.now = 59_000;
+    await flush(59_000);
+    expect(view.calls.some((call) => call.url.endsWith("/tick"))).toBe(false);
+    view.clock.now = 60_000;
+    await flush(1_000);
+    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/tick"))).toBe(true));
+    expect(view.calls.find((call) => call.url.endsWith("/tick"))!.body).toMatchObject({ sessionId: "s-1", minute: 2 });
   });
 
   it("bakiye sonraki dakikaya yetmiyor: son 15 sn'de nazik uyarı; dakika bitince temiz kapanış ve kredi daveti", async () => {
-    const { deps, calls, clock } = makeDeps({
+    const view = makeVoiceClient({
       connected: { ok: true, minute: 1, paidSeconds: 60, balance: 10, nextAffordable: false },
       tick: { ok: false, code: "INSUFFICIENT_CREDITS", message: "x", required: 15, available: 10, deficit: 5 },
       tickStatus: 402,
     });
     const onEnded = vi.fn();
     const onUpgrade = vi.fn();
-    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} onUpgrade={onUpgrade} deps={deps} />);
-    await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
-    act(() => FakePeer.last!.channel.open());
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
-    // Öğrenci konuşurken dakikalar geçer (sessizlik sayacı işlemez; 4 Aralık 2026).
-    act(() => FakePeer.last!.channel.emit({ type: "input_audio_buffer.speech_started" }));
-    clock.now = 44_000;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(44_000);
-    });
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} onUpgrade={onUpgrade} deps={view.deps} />);
+    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    act(() => view.capture().callbacks.onSpeechStart(view.clock.now));
+    view.clock.now = 44_000;
+    await flush(44_000);
     expect(screen.queryByText(LOW_CREDIT_WARNING)).toBeNull();
-    clock.now = 45_500;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_500);
-    });
+    view.clock.now = 45_500;
+    await flush(1_500);
     expect(await screen.findByText(LOW_CREDIT_WARNING)).toBeTruthy();
-    clock.now = 60_000;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(14_500);
-    });
+    view.clock.now = 60_000;
+    await flush(14_500);
     expect(await screen.findByText(CREDIT_INVITE_TITLE)).toBeTruthy();
     expect(screen.getByText(REFUSAL_MESSAGE.quota)).toBeTruthy();
-    // Konuşma kapanışta gönderilir (sohbete kaydedilir).
-    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/end"))?.body).toMatchObject({ reason: "quota" }));
+    await waitFor(() => expect(view.calls.find((call) => call.url.endsWith("/end"))?.body).toMatchObject({ reason: "quota" }));
     fireEvent.click(screen.getByRole("button", { name: "Kredi al" }));
     expect(onUpgrade).toHaveBeenCalled();
     expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "quota" }));
   });
 
   it("açılışta bakiye bir dakikaya yetmiyor (402 INSUFFICIENT_CREDITS): kredi daveti, mikrofon kapanır", async () => {
-    const { deps, track } = makeDeps({
+    const view = makeVoiceClient({
       create: { ok: false, code: "INSUFFICIENT_CREDITS", message: "Canlı sesli öğretmenin bir dakikası 15 Kredi; şu an 9 Kredin var.", required: 15, available: 9, deficit: 6 },
       createStatus: 402,
     });
     const onEnded = vi.fn();
-    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={deps} />);
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={view.deps} />);
     expect(await screen.findByText(CREDIT_INVITE_TITLE)).toBeTruthy();
     expect(screen.getByText(/şu an 9 Kredin var/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Kredi al" }).getAttribute("href")).toBe("/pay");
-    expect(track.stop).toHaveBeenCalled();
-    // Plus dili yok.
+    expect(view.track.stop).toHaveBeenCalled();
+    expect(view.calls.some((call) => call.url.endsWith("/connected"))).toBe(false);
     expect(document.body.textContent).not.toMatch(/Plus'a geç|Plus'ta/);
     fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
     expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "credits" }));
   });
 
-  it("mikrofon izni reddedilirse dostça yol gösterir; yeniden denenebilir", async () => {
-    const { deps } = makeDeps({ micError: "NotAllowedError" });
-    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={deps} />);
+  it("mikrofon izni reddedilirse dostça yol gösterir; oturum açılmaz; yeniden denenebilir", async () => {
+    const view = makeVoiceClient({ micError: "NotAllowedError" });
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
     expect(await screen.findByText(MIC_DENIED_MESSAGE)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Yeniden dene/ })).toBeTruthy();
+    expect(view.calls).toHaveLength(0);
   });
 
-  it("bağlantı koparsa konuşma yine gönderilir ve söylenir", async () => {
-    const { deps, calls } = makeDeps();
-    const onEnded = vi.fn();
-    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={deps} />);
-    await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
-    const peer = FakePeer.last!;
-    act(() => {
-      peer.connectionState = "failed";
-      peer.onconnectionstatechange?.();
+  it("oturum sunucuda bittiyse (söz 409 session_gone) görüşme kapanır, konuşma yine gönderilir ve söylenir", async () => {
+    const view = makeVoiceClient({
+      turn: (request) => (request.kind === "greeting" ? undefined : { status: 409, body: { ok: false, code: "session_gone", message: "x" } }),
     });
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/end"))).toBe(true));
-    expect(calls.find((call) => call.url.endsWith("/end"))!.body).toMatchObject({ reason: "disconnected" });
+    const onEnded = vi.fn();
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={view.deps} />);
+    await waitFor(() => expect(view.turns()).toHaveLength(1));
+    act(() => view.say());
+    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/end"))).toBe(true));
+    expect(view.calls.find((call) => call.url.endsWith("/end"))!.body).toMatchObject({ reason: "watchdog" });
     expect(await screen.findByText(/Bağlantı koptu/)).toBeTruthy();
   });
 

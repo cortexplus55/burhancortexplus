@@ -53,8 +53,8 @@ import {
   MIC_CONSTRAINTS,
   normalizeSpeed,
   resumeHistory,
-  type RealtimeClientDeps,
 } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { makeVoiceClient } from "./helpers/voice-client";
 import {
   buildRealtimeInstructions,
   VOICE_MIXED_TEACHING_RULE,
@@ -367,117 +367,27 @@ describe("4. yeniden bağlanma: aynı oturum, ek dakika ve kredi yok", () => {
   });
 });
 
-/* ---------------------------------------------------------------- istemci: sahte WebRTC */
+/* ---------------------------------------------------------------- istemci: yazı tabanlı ses motoru (sahte uçlar) */
 
-class FakeChannel {
-  readyState = "connecting";
-  sent: string[] = [];
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  send(data: string) {
-    this.sent.push(data);
-  }
-  close() {
-    this.readyState = "closed";
-  }
-  open() {
-    this.readyState = "open";
-    this.onopen?.();
-  }
-  emit(event: Record<string, unknown>) {
-    this.onmessage?.({ data: JSON.stringify(event) });
-  }
+async function flush(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 }
 
-class FakePeer {
-  static all: FakePeer[] = [];
-  channel = new FakeChannel();
-  connectionState = "new";
-  ontrack: ((event: unknown) => void) | null = null;
-  onconnectionstatechange: (() => void) | null = null;
-  remote: unknown = null;
-  closed = false;
-  constructor() {
-    FakePeer.all.push(this);
-  }
-  static get last(): FakePeer {
-    return FakePeer.all[FakePeer.all.length - 1]!;
-  }
-  addTrack() {}
-  createDataChannel() {
-    return this.channel;
-  }
-  async createOffer() {
-    return { type: "offer", sdp: "v=0\r\noffer" };
-  }
-  async setLocalDescription() {}
-  async setRemoteDescription(description: unknown) {
-    this.remote = description;
-  }
-  close() {
-    this.closed = true;
-  }
-  fail() {
-    this.connectionState = "failed";
-    this.onconnectionstatechange?.();
-  }
-}
-
-type Call = { url: string; body: Record<string, unknown> | null };
-
-function clientDeps() {
-  const calls: Call[] = [];
-  const track = { enabled: true, stop: vi.fn() };
-  const clock = { now: 0 };
-  const deps: Partial<RealtimeClientDeps> = {
-    now: () => clock.now,
-    getUserMedia: vi.fn(async () => ({ getAudioTracks: () => [track], getTracks: () => [track] }) as unknown as MediaStream),
-    createPeerConnection: () => new FakePeer() as unknown as RTCPeerConnection,
-    createAudio: () => ({ play: vi.fn(async () => undefined), pause: vi.fn(), srcObject: null }) as unknown as HTMLAudioElement,
-    createAudioContext: () => null,
-    fetch: vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
-      calls.push({ url: String(url), body });
-      if (String(url).endsWith("/end")) return new Response(JSON.stringify({ ok: true, conversationId: "conv-9", seconds: 10, chargedMinutes: 1, saved: true }));
-      if (String(url).endsWith("/connected")) {
-        return new Response(JSON.stringify({ ok: true, minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true }));
-      }
-      if (String(url).endsWith("/tick")) {
-        return new Response(JSON.stringify({ ok: true, minute: 2, paidSeconds: 120, balance: 70, nextAffordable: true }));
-      }
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          sessionId: "s-1",
-          sdp: "v=0\r\nanswer",
-          access: "paid",
-          minuteSeconds: 60,
-          minuteCredits: 15,
-          warnSeconds: 15,
-          maxSeconds: 1800,
-          tickLeadSeconds: 0,
-          boardCardMax: 6,
-          ...(body?.resumeSessionId ? { resumed: true } : {}),
-        }),
-      );
-    }) as unknown as typeof fetch,
-  };
-  return { deps, calls, track, clock };
-}
-
-const sentEvents = (channel: FakeChannel) => channel.sent.map((data) => JSON.parse(data) as Record<string, unknown>);
-
-async function connected(view: ReturnType<typeof clientDeps>) {
-  await waitFor(() => expect(FakePeer.last?.remote).toBeTruthy());
-  act(() => FakePeer.last.channel.open());
+async function connected(view: ReturnType<typeof makeVoiceClient>) {
   await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
-  return FakePeer.last.channel;
+  // Selam sesle çalar; bitince öğretmen dinler.
+  await waitFor(() => expect(view.turns().some((turn) => turn.kind === "greeting")).toBe(true));
+  await waitFor(() => expect(view.sink.plays.length).toBeGreaterThan(0));
+  await flush(0);
+  act(() => view.sink.end());
+  await flush(20);
 }
 
-describe("istemci: ayarlar, bas-konuş, yeniden bağlanma, sessizlik, fotoğraf", () => {
+describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    FakePeer.all = [];
     window.localStorage.clear();
   });
   afterEach(async () => {
@@ -488,104 +398,104 @@ describe("istemci: ayarlar, bas-konuş, yeniden bağlanma, sessizlik, fotoğraf"
     });
   });
 
-  it("kayıtlı ses ve hız yeni görüşmeye gider; hız görüşme sürerken session.update ile değişir; ses sonraki görüşmede", async () => {
+  it("kayıtlı ses ve hız yeni görüşmeye gider; hız görüşme sürerken sonraki sözün seslendirmesine gider; ses sonraki görüşmede", async () => {
     window.localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify({ voice: "cedar", speed: 0.9, pushToTalk: false }));
-    const view = clientDeps();
+    const view = makeVoiceClient();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
-    const channel = await connected(view);
+    await connected(view);
     expect(view.calls[0]!.body).toMatchObject({ voice: "cedar", speed: 0.9 });
+    expect(view.turns()[0]).toMatchObject({ kind: "greeting", speed: "0.9" });
     fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
     fireEvent.click(screen.getByRole("radio", { name: /Hızlı/ }));
-    expect(sentEvents(channel)).toContainEqual({ type: "session.update", session: { type: "realtime", audio: { output: { speed: 1.15 } } } });
     expect(JSON.parse(window.localStorage.getItem(VOICE_PREFS_KEY)!)).toMatchObject({ speed: 1.15, voice: "cedar" });
     fireEvent.click(screen.getByRole("radio", { name: "Kadın Hoca" }));
     expect(screen.getByText(NEXT_CALL_NOTE)).toBeTruthy();
-    // Ses bu görüşmede değişmez: yeni session.update'te ses yok.
-    expect(channel.sent.some((data) => data.includes('"voice"'))).toBe(false);
     // Esc menüyü kapatır, odak düğmeye döner.
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: VOICE_SETTINGS_LABEL })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
+    act(() => view.say());
+    await waitFor(() => expect(view.turns()[1]).toMatchObject({ kind: "speech", speed: "1.15" }));
+    // Ses bu görüşmede değişmez: tur isteği ses taşımaz (oturumun sesi sunucuda).
+    expect(view.calls.filter((call) => call.url.endsWith("/realtime-session")).map((call) => call.body?.voice)).toEqual(["cedar"]);
   });
 
-  it("Bas-Konuş: açılınca sunucu ses algılaması kapanır ve mikrofon kapanır; basılı tutunca konuşur, bırakınca cevap istenir", async () => {
-    const view = clientDeps();
+  it("Bas-Konuş: açılınca mikrofon kapanır; basılı tutunca öğretmen susar ve kayıt başlar; bırakınca son hece payıyla söz gider", async () => {
+    const view = makeVoiceClient();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
-    const channel = await connected(view);
+    await connected(view);
     fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
     fireEvent.click(screen.getByRole("switch", { name: "Bas-Konuş" }));
-    expect(sentEvents(channel)).toContainEqual({
-      type: "session.update",
-      session: { type: "realtime", audio: { input: { turn_detection: null } } },
-    });
     expect(view.track.enabled).toBe(false);
+    expect(view.capture().core.mode).toBe("ptt");
+    // Basılı değilken gelen ses kayda girmez.
+    view.capture().core.process(new Float32Array(1600).fill(0.3), view.clock.now);
+    expect(view.capture().core.speaking).toBe(false);
     const hold = screen.getByRole("button", { name: PTT_HOLD_LABEL });
     fireEvent.pointerDown(hold, { pointerId: 1 });
     expect(view.track.enabled).toBe(true);
-    expect(sentEvents(channel)).toContainEqual({ type: "input_audio_buffer.clear" });
-    view.clock.now += 800;
+    for (let step = 0; step < 8; step += 1) {
+      view.clock.now += 100;
+      view.capture().core.process(new Float32Array(1600).fill(0.3), view.clock.now);
+    }
     fireEvent.pointerUp(hold, { pointerId: 1 });
+    // Bırakınca kayıt 150 ms daha sürer; sonra söz tur ucuna gider ve mikrofon kapanır.
+    expect(view.track.enabled).toBe(true);
+    view.clock.now += 200;
+    view.capture().core.process(new Float32Array(1600).fill(0.1), view.clock.now);
+    await waitFor(() => expect(view.turns().some((turn) => turn.kind === "speech" && turn.audio === 1)).toBe(true));
+    await flush(300);
     expect(view.track.enabled).toBe(false);
-    const events = sentEvents(channel);
-    expect(events).toContainEqual({ type: "input_audio_buffer.commit" });
-    expect(events.filter((event) => event.type === "response.create").length).toBeGreaterThanOrEqual(2);
-    // Tuşa basmak menüyü kapattı (dışarı dokunuş); yeniden açıp kapatınca sunucu ses algılaması geri gelir (1100 ms).
+    // Tuşa basmak menüyü kapattı (dışarı dokunuş); yeniden açıp kapatınca serbest konuşma ve mikrofon geri gelir.
     expect(screen.queryByRole("switch", { name: "Bas-Konuş" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
     fireEvent.click(screen.getByRole("switch", { name: "Bas-Konuş" }));
-    expect(JSON.stringify(sentEvents(channel).at(-1))).toContain('"silence_duration_ms":1100');
+    expect(view.capture().core.mode).toBe("vad");
     expect(view.track.enabled).toBe(true);
   });
 
-  it("bağlantı koparsa 'Yeniden bağlanılıyor...', aynı oturuma bağlanır; konuşma aktarılır; ikinci kez /connected (kredi) yok", async () => {
-    const view = clientDeps();
+  it("söz gönderilemezse 'Yeniden bağlanılıyor...' ve yeniden denenir (en çok 3); ikinci kez /connected (kredi) yok", async () => {
+    let failures = 0;
+    const view = makeVoiceClient({
+      turn: (request) => {
+        if (request.kind === "speech" && failures < 1) {
+          failures += 1;
+          return "network";
+        }
+        return undefined;
+      },
+    });
+    let release: () => void = () => undefined;
+    view.deps.sleep = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
-    const channel = await connected(view);
-    act(() => {
-      channel.emit({ type: "conversation.item.added", item: { id: "u1", type: "message", role: "user" } });
-      channel.emit({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "Limit nedir?" });
-    });
-    const first = FakePeer.last;
-    act(() => first.fail());
+    await connected(view);
+    act(() => view.say());
     expect(await screen.findByText(REALTIME_RECONNECTING_TEXT)).toBeTruthy();
-    expect(first.closed).toBe(true);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_100);
+      release();
+      await Promise.resolve();
     });
-    await waitFor(() => expect(view.calls.some((call) => call.body?.resumeSessionId === "s-1")).toBe(true));
-    await waitFor(() => expect(FakePeer.last).not.toBe(first));
-    await waitFor(() => expect(FakePeer.last.remote).toBeTruthy());
-    act(() => FakePeer.last.channel.open());
-    const resumed = sentEvents(FakePeer.last.channel);
-    expect(resumed).toContainEqual(
-      expect.objectContaining({
-        type: "conversation.item.create",
-        item: expect.objectContaining({ role: "user", content: [{ type: "input_text", text: "Limit nedir?" }] }),
-      }),
-    );
-    // Öğrencinin son sözü cevapsızdı: öğretmen cevap verir.
-    expect(resumed).toContainEqual({ type: "response.create" });
+    await waitFor(() => expect(view.turns().filter((turn) => turn.kind === "speech")).toHaveLength(2));
     await waitFor(() => expect(screen.queryByText(REALTIME_RECONNECTING_TEXT)).toBeNull());
     expect(view.calls.filter((call) => call.url.endsWith("/connected"))).toHaveLength(1);
   });
 
   it("45 sn sessizlikte uyarı ve 'Devam et'; 60 sn'de görüşme temizce kapanır ve kaydedilir", async () => {
-    const view = clientDeps();
+    const view = makeVoiceClient();
     const onEnded = vi.fn();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={view.deps} />);
     await connected(view);
     view.clock.now = 46_000;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-    });
+    await flush(500);
     expect(await screen.findByText(REALTIME_IDLE_WARNING)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: IDLE_CONTINUE_LABEL }));
     await waitFor(() => expect(screen.queryByText(REALTIME_IDLE_WARNING)).toBeNull());
     expect(view.calls.some((call) => call.url.endsWith("/end"))).toBe(false);
     view.clock.now = 46_000 + 61_000;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-    });
+    await flush(500);
     await waitFor(() => expect(view.calls.find((call) => call.url.endsWith("/end"))?.body).toMatchObject({ reason: "idle" }));
     await waitFor(() => expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "idle" })));
     expect(idleDecision(44)).toBe("ok");
@@ -596,9 +506,9 @@ describe("istemci: ayarlar, bas-konuş, yeniden bağlanma, sessizlik, fotoğraf"
   });
 
   it(`görüşmede en çok ${REALTIME_IMAGE_MAX} fotoğraf (dakikaya dahil); fazlası nazikçe reddedilir`, async () => {
-    const view = clientDeps();
+    const view = makeVoiceClient();
     const { container } = render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
-    const channel = await connected(view);
+    await connected(view);
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     const sendOne = async () => {
       const file = new File(["x"], "soru.jpg", { type: "image/jpeg" });
@@ -609,17 +519,15 @@ describe("istemci: ayarlar, bas-konuş, yeniden bağlanma, sessizlik, fotoğraf"
       });
     };
     for (let index = 0; index < REALTIME_IMAGE_MAX; index += 1) await sendOne();
-    await waitFor(() =>
-      expect(sentEvents(channel).filter((event) => JSON.stringify(event).includes('"input_image"'))).toHaveLength(REALTIME_IMAGE_MAX),
-    );
+    await waitFor(() => expect(view.turns().filter((turn) => turn.kind === "image" && turn.image)).toHaveLength(REALTIME_IMAGE_MAX));
     expect(screen.getByRole("button", { name: "Görsel ekle (kalan 0)" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Görsel ekle (kalan 0)" }));
     expect(await screen.findByText(IMAGE_LIMIT_TEXT)).toBeTruthy();
-    // Görsel kredi ucu yok: yalnız oturum, bağlantı ve dakika istekleri.
-    expect(view.calls.every((call) => /realtime-session(\/connected|\/tick|\/end)?$/.test(call.url))).toBe(true);
+    // Görsel kredi ucu yok: yalnız oturum, bağlantı, dakika ve tur istekleri.
+    expect(view.calls.every((call) => /realtime-session(\/connected|\/tick|\/end|\/turn)?$/.test(call.url))).toBe(true);
   });
 
-  it("yeniden bağlanmada konuşmanın son satırları kısaltılarak aktarılır; görsel not olur", () => {
+  it("konuşmanın satırları kısaltılarak aktarılır; görsel not olur", () => {
     const history = resumeHistory([
       { role: "user", text: "📷 Fotoğraf" },
       { role: "assistant", text: "a".repeat(900) },

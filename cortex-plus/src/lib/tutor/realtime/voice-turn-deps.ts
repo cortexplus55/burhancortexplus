@@ -24,6 +24,11 @@ import type { UsageRow, VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
 export function voiceTurnDeps(
   service: SupabaseClient,
   userId: string,
+  options: {
+    /** Yerel deneme fikstürü: öğrenci belgesi yok, gider satırı veritabanına değil fikstür kaydına. */
+    documents?: boolean;
+    record?: (row: UsageRow) => Promise<void>;
+  } = {},
 ): { deps: VoiceTurnDeps; flushUsage: () => Promise<void> } {
   const apiKey = process.env.OPENAI_API_KEY;
   const client = openaiClient({ apiKey, maxRetries: 0 });
@@ -35,7 +40,7 @@ export function voiceTurnDeps(
     llm: (input) => streamVoiceAnswer(client, { ...input, messages: input.messages as never }),
     tts: (input) => synthesizeVoiceSentence(client, input),
     filler: (input) => fillerAudio(client, input),
-    searchDocuments: (query) => searchVoiceDocuments(service, userId, query),
+    searchDocuments: (query) => (options.documents === false ? Promise.resolve([]) : searchVoiceDocuments(service, userId, query)),
     searchWeb: (query, signal) =>
       searchVoiceWeb(client, {
         query,
@@ -50,6 +55,10 @@ export function voiceTurnDeps(
     for (const row of rows.splice(0)) {
       if (row.tokensIn <= 0 && row.tokensOut <= 0) continue;
       try {
+        if (options.record) {
+          await options.record(row);
+          continue;
+        }
         await recordUsage(service, {
           userId,
           actionCode: "REALTIME_VOICE",

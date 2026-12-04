@@ -248,6 +248,7 @@
 }
 
 .cx-rv-info[data-status="thinking"] .cx-rv-info-dot,
+.cx-rv-info[data-status="researching"] .cx-rv-info-dot,
 .cx-rv-info[data-status="connecting"] .cx-rv-info-dot {
   background: var(--cx-violet);
   animation: cx-rv-blink 1.2s ease-in-out infinite;

@@ -1,4 +1,4 @@
-import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 
 /*
   Öğretmenin sözünü sesle eşzamanlı açan hız ayarlayıcı (3 Aralık 2026, Burhan: "konuşmanın hepsi bir anda ekrana

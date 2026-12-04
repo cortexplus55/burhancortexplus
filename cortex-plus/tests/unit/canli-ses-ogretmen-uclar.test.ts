@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 
 vi.mock("server-only", () => ({}));
 
-const state = vi.hoisted(() => ({ signedIn: true, flag: true, created: 0 }));
+const state = vi.hoisted(() => ({ signedIn: true, flag: true, created: 0, turnLoads: 0 }));
 
 vi.mock("@/lib/api/guards", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/guards")>()),
@@ -19,9 +19,13 @@ vi.mock("@/lib/tutor/realtime/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tutor/realtime/session")>();
   return {
     ...actual,
-    createRealtimeSession: vi.fn(async () => {
+    createVoiceSession: vi.fn(async () => {
       state.created += 1;
-      return { status: 200, body: { ok: true, sessionId: "s", sdp: "v=0" } };
+      return { status: 200, body: { ok: true, sessionId: "s" } };
+    }),
+    loadVoiceTurnState: vi.fn(async () => {
+      state.turnLoads += 1;
+      return { ok: false, outcome: { status: 404, body: { ok: false, code: "session_gone", message: "x" } } };
     }),
   };
 });
@@ -30,6 +34,7 @@ import { POST as createPOST } from "@/app/api/tutor/realtime-session/route";
 import { POST as tickPOST } from "@/app/api/tutor/realtime-session/tick/route";
 import { POST as endPOST } from "@/app/api/tutor/realtime-session/end/route";
 import { POST as connectedPOST } from "@/app/api/tutor/realtime-session/connected/route";
+import { POST as turnPOST } from "@/app/api/tutor/realtime-session/turn/route";
 
 const request = (body: unknown) =>
   new Request("http://localhost/api/tutor/realtime-session", {
@@ -38,39 +43,62 @@ const request = (body: unknown) =>
     body: JSON.stringify(body),
   });
 
+const turnRequest = (fields: Record<string, string | Blob>) => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  return new Request("http://localhost/api/tutor/realtime-session/turn", { method: "POST", body: form });
+};
+
+const SESSION = "00000000-0000-4000-8000-000000000001";
+
 describe("canlı ses uçlarının kapısı", () => {
   beforeEach(() => {
     state.signedIn = true;
     state.flag = true;
     state.created = 0;
+    state.turnLoads = 0;
   });
 
   it("oturum yoksa 401", async () => {
     state.signedIn = false;
-    expect((await createPOST(request({ sdp: "v=0 abcdefgh" }))).status).toBe(401);
+    expect((await createPOST(request({}))).status).toBe(401);
     expect((await tickPOST(request({}))).status).toBe(401);
     expect((await endPOST(request({}))).status).toBe(401);
     expect((await connectedPOST(request({}))).status).toBe(401);
+    expect((await turnPOST(turnRequest({ sessionId: SESSION, kind: "greeting" }))).status).toBe(401);
   });
 
   it("teacher.v2 bayrağı kapalıyken 404 (özellik görünmez)", async () => {
     state.flag = false;
-    const response = await createPOST(request({ sdp: "v=0 abcdefgh" }));
+    const response = await createPOST(request({}));
     expect(response.status).toBe(404);
     expect(state.created).toBe(0);
-    expect((await tickPOST(request({ sessionId: "00000000-0000-4000-8000-000000000001", minute: 2 }))).status).toBe(404);
-    expect((await endPOST(request({ sessionId: "00000000-0000-4000-8000-000000000001" }))).status).toBe(404);
-    expect((await connectedPOST(request({ sessionId: "00000000-0000-4000-8000-000000000001" }))).status).toBe(404);
+    expect((await tickPOST(request({ sessionId: SESSION, minute: 2 }))).status).toBe(404);
+    expect((await endPOST(request({ sessionId: SESSION }))).status).toBe(404);
+    expect((await connectedPOST(request({ sessionId: SESSION }))).status).toBe(404);
+    expect((await turnPOST(turnRequest({ sessionId: SESSION, kind: "greeting" }))).status).toBe(404);
   });
 
-  it("geçersiz gövde 400; geçerli gövde oturum akışına gider, önbelleğe alınmaz", async () => {
-    expect((await createPOST(request({ sdp: 5 }))).status).toBe(400);
+  it("geçersiz gövde 400; geçerli gövde oturum akışına gider (SDP yok), önbelleğe alınmaz", async () => {
+    expect((await createPOST(request({ voice: 5 }))).status).toBe(400);
+    expect((await createPOST(request({ speed: 9 }))).status).toBe(400);
     expect((await tickPOST(request({ sessionId: "x", minute: 2 }))).status).toBe(400);
     expect((await connectedPOST(request({ sessionId: "x" }))).status).toBe(400);
-    const response = await createPOST(request({ sdp: "v=0\r\nabcdefgh" }));
+    const response = await createPOST(request({ conversationId: null, prepId: null, voice: "cedar", speed: 1.15 }));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(state.created).toBe(1);
+  });
+
+  it("tur ucu: bozuk söz 400 (oturuma bakılmaz); geçerli söz oturum denetiminden geçer, oturum yoksa işlenmez", async () => {
+    expect((await turnPOST(turnRequest({ sessionId: "x", kind: "speech" }))).status).toBe(400);
+    // Sesi ya da önceki metni olmayan söz geçersiz.
+    expect((await turnPOST(turnRequest({ sessionId: SESSION, kind: "speech" }))).status).toBe(400);
+    expect(state.turnLoads).toBe(0);
+    const audio = new Blob([new Uint8Array(200)], { type: "audio/wav" });
+    const response = await turnPOST(turnRequest({ sessionId: SESSION, kind: "speech", audio }));
+    expect(response.status).toBe(404);
+    expect(state.turnLoads).toBe(1);
   });
 
   it("hız sınırı ve bekçinin süresi", () => {
@@ -79,15 +107,26 @@ describe("canlı ses uçlarının kapısı", () => {
     expect(create).toContain("export const maxDuration = 120;");
     expect(readFileSync("src/app/api/tutor/realtime-session/tick/route.ts", "utf8")).toContain("export const maxDuration = 120;");
     expect(readFileSync("src/app/api/tutor/realtime-session/connected/route.ts", "utf8")).toContain("export const maxDuration = 120;");
+    const turn = readFileSync("src/app/api/tutor/realtime-session/turn/route.ts", "utf8");
+    expect(turn).toContain('scope: "tutor-realtime-turn", limit: 40');
+    expect(turn).toContain("export const maxDuration = 60;");
     const guard = readFileSync("src/lib/tutor/realtime/route-guard.ts", "utf8");
     expect(guard).toContain("isFeatureEnabled(guard.ctx.service, TEACHER_V2_FLAG, guard.ctx.userId)");
     expect(guard).toContain("after(task)");
   });
 
   it("istemci OpenAI'ye doğrudan istek atmaz (anahtar ve uç yalnız sunucuda); CSP değişmedi", () => {
-    const hook = readFileSync("src/lib/tutor/realtime/use-realtime-tutor.ts", "utf8");
-    expect(hook).not.toContain("api.openai.com");
-    expect(hook).not.toMatch(/OPENAI_API_KEY|client_secret|ephemeral/i);
+    for (const file of [
+      "src/lib/tutor/realtime/use-realtime-tutor.ts",
+      "src/lib/tutor/realtime/voice-conversation.ts",
+      "src/lib/tutor/realtime/voice-turn-client.ts",
+      "src/lib/tutor/realtime/voice-playback.ts",
+      "src/lib/tutor/realtime/voice-capture.ts",
+    ]) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).not.toContain("api.openai.com");
+      expect(source, file).not.toMatch(/OPENAI_API_KEY|client_secret|ephemeral/i);
+    }
     expect(readFileSync("src/lib/security/csp.ts", "utf8")).not.toContain("api.openai.com");
   });
 });

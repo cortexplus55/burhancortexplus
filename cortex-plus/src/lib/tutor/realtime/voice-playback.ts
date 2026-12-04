@@ -157,11 +157,23 @@ export function decodeBase64(value: string): Uint8Array {
 /* Tarayıcı: tek ses öğesi (iOS'ta dokunuşla açılır) ve mikrofon işleme için paylaşılan AudioContext                  */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/** 44 baytlık boş WAV: öğeyi bir dokunuşta açmak için. */
-const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+/**
+ * 44 baytlık boş WAV: öğeyi bir dokunuşta açmak için. `data:` adresi değil nesne adresi (`blob:`): CSP `media-src`
+ * yalnız 'self', blob: ve depoya izin verir; data: adresi sessizce engellenir ve öğe hiç açılmaz.
+ */
+const SILENT_WAV_BYTES = new Uint8Array([
+  0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20, 0x10, 0, 0, 0, 1, 0, 1, 0, 0x44,
+  0xac, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 0x10, 0, 0x64, 0x61, 0x74, 0x61, 0, 0, 0, 0,
+]);
 
 let element: HTMLAudioElement | null = null;
 let context: AudioContext | null = null;
+let silentUrl: string | null = null;
+
+function silentWavUrl(): string {
+  if (!silentUrl) silentUrl = URL.createObjectURL(new Blob([SILENT_WAV_BYTES as BlobPart], { type: "audio/wav" }));
+  return silentUrl;
+}
 
 function audioElement(): HTMLAudioElement | null {
   if (typeof window === "undefined" || typeof Audio === "undefined") return null;
@@ -196,7 +208,7 @@ export function primeVoiceEngine(): void {
   const audio = audioElement();
   if (!audio || !audio.paused) return;
   try {
-    audio.src = SILENT_WAV;
+    audio.src = silentWavUrl();
     void audio.play().catch(() => undefined);
   } catch {
     // açılamazsa ilk ses dokunuşla çalar
