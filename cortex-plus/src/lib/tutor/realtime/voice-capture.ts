@@ -1,0 +1,210 @@
+import { REALTIME_PTT_MIN_MS, VOICE_PTT_TAIL_MS } from "@/lib/tutor/realtime/config";
+import { ECHO_MIN_SPEECH_MS, EnergyVad, encodeWav, rmsOf, VAD_PREFIX_MS } from "@/lib/tutor/realtime/voice-vad";
+
+/*
+  Mikrofondan söz yakalama (4 Aralık 2026, yazı tabanlı ses motoru). Mikrofon her zaman yankı giderme, gürültü
+  bastırma ve otomatik kazançla açılır (`MIC_CONSTRAINTS`).
+
+  Serbest konuşma ("vad"): istemcinin VAD'ı sözü bulur; söz başlayınca öncesindeki 450 ms (baş payı) da kayda girer,
+  1100 ms sessizlikte söz biter (sondaki sessizlik kırpılır) ve 16 kHz WAV olarak çağırana verilir. Öğretmen konuşurken
+  (`setEcho(true)`) eşik yükselir: hoparlör sesi sözü tetiklemez; gerçek söz tetikler ve öğretmen susturulur.
+
+  Bas-Konuş ("ptt"): tuşa basılı değilken HİÇBİR kare saklanmaz (halka arabelleği de yok; çağıran mikrofon izini de
+  kapatır). Basınca kayıt başlar, bırakınca VOICE_PTT_TAIL_MS (150) daha sürer ve hemen verilir. REALTIME_PTT_MIN_MS'ten
+  kısa basış işlenmez.
+
+  Çekirdek (`CaptureCore`) saf: kare ve saat dışarıdan; tarayıcı bağdaştırıcısı Web Audio'dan kare besler.
+*/
+
+export type CapturedSegment = {
+  wav: Uint8Array;
+  /** Sözün başladığı an (baş payı hariç) ve son sesli an. */
+  startedAt: number;
+  endedAt: number;
+  durationMs: number;
+  source: "vad" | "ptt";
+};
+
+export type CaptureCallbacks = {
+  onSpeechStart: (at: number) => void;
+  onSegment: (segment: CapturedSegment) => void;
+  /** Bas-konuş çok kısa basıldı (yanlışlıkla dokunuş): kayıt atıldı. */
+  onDiscard?: () => void;
+};
+
+type Frame = { samples: Float32Array; start: number; end: number };
+
+/** Bir söz en çok bu kadar sürer (uzun konuşma parça parça gönderilir). */
+export const CAPTURE_MAX_SEGMENT_MS = 45_000;
+/** Sondaki sessizlikten kayda kalan pay. */
+const TRAILING_KEEP_MS = 300;
+const RING_MS = VAD_PREFIX_MS + ECHO_MIN_SPEECH_MS + 100;
+
+export class CaptureCore {
+  mode: "vad" | "ptt" = "vad";
+  private echo = false;
+  private muted = false;
+  private ring: Frame[] = [];
+  private segment: Frame[] | null = null;
+  private segmentStart = 0;
+  private held = false;
+  private tailUntil: number | null = null;
+  private pttStart = 0;
+  private readonly vad = new EnergyVad();
+  private level = 0;
+
+  constructor(
+    private readonly sampleRate: number,
+    private readonly callbacks: CaptureCallbacks,
+  ) {}
+
+  /** Son karenin düzeyi (0-1, küre için). */
+  get inputLevel(): number {
+    return this.level;
+  }
+
+  /** Şu an söz kaydediliyor mu (serbest konuşmada VAD, bas-konuşta basılı ya da son hece payı). */
+  get speaking(): boolean {
+    return this.mode === "ptt" ? this.held || this.tailUntil !== null : this.segment !== null;
+  }
+
+  setMode(mode: "vad" | "ptt"): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    // Kip değişince yarım söz ve arabellek atılır (bas-konuşta basmadan önceki ses kayda girmez).
+    this.ring = [];
+    this.segment = null;
+    this.held = false;
+    this.tailUntil = null;
+    this.vad.reset();
+  }
+
+  setEcho(active: boolean): void {
+    this.echo = active;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (muted && this.mode === "vad") {
+      this.segment = null;
+      this.ring = [];
+      this.vad.reset();
+    }
+  }
+
+  /** Bas-konuş: basıldı. Kayıt bu kareden başlar (öncesi yok). */
+  pressStart(now: number): void {
+    if (this.mode !== "ptt") return;
+    this.held = true;
+    this.tailUntil = null;
+    this.pttStart = now;
+    this.segment = [];
+    this.segmentStart = now;
+    this.callbacks.onSpeechStart(now);
+  }
+
+  /** Bas-konuş: bırakıldı. Kayıt VOICE_PTT_TAIL_MS daha sürer. */
+  pressEnd(now: number): void {
+    if (this.mode !== "ptt" || !this.held) return;
+    this.held = false;
+    this.tailUntil = now + VOICE_PTT_TAIL_MS;
+  }
+
+  process(samples: Float32Array, now: number): void {
+    const durationMs = (samples.length / this.sampleRate) * 1000;
+    const frame: Frame = { samples, start: now - durationMs, end: now };
+    const rms = this.muted ? 0 : rmsOf(samples);
+    this.level = Math.min(1, rms * 3.2);
+    if (this.mode === "ptt") {
+      this.processPtt(frame, now);
+      return;
+    }
+    if (this.muted) return;
+    this.ring.push(frame);
+    while (this.ring.length && this.ring[0]!.end < now - RING_MS) this.ring.shift();
+    const event = this.vad.frame(rms, durationMs, now, { echo: this.echo });
+    if (this.segment) this.segment.push(frame);
+    if (event?.type === "start") {
+      // Baş payı: sözün başlangıcından 450 ms öncesinden itibaren arabellek kayda girer.
+      const from = event.at - VAD_PREFIX_MS;
+      this.segment = this.ring.filter((entry) => entry.end > from);
+      this.segmentStart = event.at;
+      this.callbacks.onSpeechStart(event.at);
+      return;
+    }
+    if (event?.type === "end" && this.segment) {
+      const keepUntil = event.lastVoiceAt + TRAILING_KEEP_MS;
+      const frames = this.segment.filter((entry) => entry.start <= keepUntil);
+      this.segment = null;
+      this.ring = [];
+      this.emit(frames, this.segmentStart, event.lastVoiceAt, "vad");
+      return;
+    }
+    if (this.segment && now - this.segmentStart > CAPTURE_MAX_SEGMENT_MS) {
+      const frames = this.segment;
+      this.segment = null;
+      this.vad.reset();
+      this.emit(frames, this.segmentStart, now, "vad");
+    }
+  }
+
+  private processPtt(frame: Frame, now: number): void {
+    if (!this.held && this.tailUntil === null) return;
+    this.segment?.push(frame);
+    if (this.tailUntil !== null && now >= this.tailUntil) {
+      const frames = this.segment ?? [];
+      const pressed = this.tailUntil - VOICE_PTT_TAIL_MS - this.pttStart;
+      this.segment = null;
+      this.tailUntil = null;
+      if (pressed < REALTIME_PTT_MIN_MS || !frames.length) {
+        this.callbacks.onDiscard?.();
+        return;
+      }
+      this.emit(frames, this.segmentStart, now, "ptt");
+    }
+  }
+
+  private emit(frames: Frame[], startedAt: number, endedAt: number, source: "vad" | "ptt"): void {
+    if (!frames.length) return;
+    const wav = encodeWav(frames.map((entry) => entry.samples), this.sampleRate);
+    this.callbacks.onSegment({ wav, startedAt, endedAt, durationMs: Math.max(0, endedAt - startedAt), source });
+  }
+}
+
+export type VoiceCapture = {
+  core: CaptureCore;
+  close: () => void;
+};
+
+/** Tarayıcı bağdaştırıcısı: Web Audio'dan kare (ScriptProcessor, 2048 örnek ≈ 43 ms) besler. */
+export function createBrowserCapture(
+  context: AudioContext,
+  stream: MediaStream,
+  callbacks: CaptureCallbacks,
+  now: () => number,
+): VoiceCapture {
+  const core = new CaptureCore(context.sampleRate, callbacks);
+  const source = context.createMediaStreamSource(stream);
+  const processor = context.createScriptProcessor(2048, 1, 1);
+  const silent = context.createGain();
+  silent.gain.value = 0;
+  processor.onaudioprocess = (event) => {
+    core.process(new Float32Array(event.inputBuffer.getChannelData(0)), now());
+  };
+  source.connect(processor);
+  processor.connect(silent);
+  silent.connect(context.destination);
+  return {
+    core,
+    close: () => {
+      processor.onaudioprocess = null;
+      try {
+        source.disconnect();
+        processor.disconnect();
+        silent.disconnect();
+      } catch {
+        // kapanmış
+      }
+    },
+  };
+}

@@ -1,0 +1,516 @@
+import { describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+vi.mock("server-only", () => ({}));
+
+import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
+import {
+  buildVoiceInstructions,
+  buildVoiceMessages,
+  VOICE_HEARING_RULE,
+  VOICE_MAIN_INSTRUCTION_LINES,
+  voiceGreeting,
+} from "@/lib/tutor/realtime-instructions";
+import { cleanSentence, parseBoardMarkup, SpokenTextStream, VOICE_SENTENCE_MAX_CHARS } from "@/lib/tutor/realtime/spoken-text";
+import { groundingBlock, planGrounding, runGrounding } from "@/lib/tutor/realtime/voice-grounding";
+import { uncertainWords } from "@/lib/tutor/realtime/voice-stt";
+import { runVoiceTurn, type VoiceTurnDeps, type VoiceTurnInput } from "@/lib/tutor/realtime/voice-turn";
+import { parseVoiceTurnForm } from "@/lib/tutor/realtime/voice-turn-request";
+import { turnWindowOpen } from "@/lib/tutor/realtime/billing";
+import {
+  connectRealtimeSession,
+  createVoiceSession,
+  loadVoiceTurnState,
+  type MinuteChargeInput,
+  type RealtimeDeps,
+} from "@/lib/tutor/realtime/session";
+import { memoryStore } from "@/lib/tutor/realtime/store";
+import {
+  REALTIME_MINUTE_CREDITS,
+  VOICE_FILLER_TEXT,
+  VOICE_GROUNDING_TIMEOUT_MS,
+  VOICE_STT_FALLBACK_MODEL,
+  VOICE_STT_MODEL,
+  type VoiceTurnEvent,
+} from "@/lib/tutor/realtime/config";
+import { normalizeTurnSpeed } from "@/lib/tutor/realtime/voice-prefs";
+import type { DeductResult } from "@/lib/credits/service";
+
+/*
+  Yazı tabanlı ses motoru, sunucu (4 Aralık 2026): cümle bölücü ve tahta işareti, araştırma kararı ve zaman aşımı,
+  konu-tarafsız yönerge ve mesaj dizisi, tur orkestrasyonu (yazıya döküm → araştırma → akışlı cevap → cümle cümle ses),
+  hata dayanıklılığı, gecikme ölçüm noktaları, tur ucunun oturum kapısı ve SDP'siz oturum açılışı. Bütün dış
+  bağımlılıklar sahte: OpenAI, RAG, kredi RPC'leri ve saat. Örnekler bilerek farklı alanlardan; kural hiçbir derse
+  bağlı değil.
+*/
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* Cümle bölücü                                                                                                     */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+describe("akan metin cümlelere bölünür; tahta işareti ayrılır", () => {
+  const split = (chunks: string[]) => {
+    const stream = new SpokenTextStream();
+    const sentences: string[] = [];
+    const cards: unknown[] = [];
+    for (const chunk of chunks) {
+      const out = stream.push(chunk);
+      sentences.push(...out.sentences);
+      cards.push(...out.cards);
+    }
+    const tail = stream.flush();
+    return { sentences: [...sentences, ...tail.sentences], cards: [...cards, ...tail.cards] };
+  };
+
+  it("ilk cümle tamamlanır tamamlanmaz çıkar (akış sürerken)", () => {
+    const stream = new SpokenTextStream();
+    expect(stream.push("Kısa cevap şu.").sentences).toEqual([]);
+    expect(stream.push(" Sonra").sentences).toEqual(["Kısa cevap şu."]);
+  });
+
+  it("kısaltma, sıra sayısı, baş harf ve ondalıkta bölmez", () => {
+    const out = split([
+      "Dr. Ayşe bunu 3. bölümde anlattı. ",
+      "II. dönemde değişti, vb. örnekler var. ",
+      "A. B. Yılmaz 3.5 ve 3,5 değerlerini verdi! Peki neden? Çünkü öyle.",
+    ]);
+    expect(out.sentences).toEqual([
+      "Dr. Ayşe bunu 3. bölümde anlattı.",
+      "II. dönemde değişti, vb. örnekler var.",
+      "A. B. Yılmaz 3.5 ve 3,5 değerlerini verdi!",
+      "Peki neden?",
+      "Çünkü öyle.",
+    ]);
+  });
+
+  it("tahta kartı sese ve ekrana gitmez; ayrı döner (özet maddeleri satır olur)", () => {
+    const out = split(["Bağıntı budur.\n[[tahta|formula|Temel bağ", "ıntı|$a^2+b^2=c^2$]]\n"]);
+    expect(out.sentences).toEqual(["Bağıntı budur."]);
+    expect(out.cards).toEqual([{ kind: "formula", title: "Temel bağıntı", body: "$a^2+b^2=c^2$" }]);
+    expect(parseBoardMarkup("tahta|summary|Özet|bir; iki; üç")).toEqual({ kind: "summary", title: "Özet", body: "bir\niki\nüç" });
+    expect(parseBoardMarkup("sorular:a?|b?")).toBeNull();
+  });
+
+  it("kapanmamış işaret akış bitince atılır; uzun metin sınırda kesilir", () => {
+    expect(split(["Tamam.\n[[tahta|concept|Yarım"]).sentences).toEqual(["Tamam."]);
+    const long = `${"kelime ".repeat(60)}son`;
+    const out = split([long]);
+    expect(out.sentences.length).toBeGreaterThan(1);
+    expect(Math.max(...out.sentences.map((sentence) => sentence.length))).toBeLessThanOrEqual(VOICE_SENTENCE_MAX_CHARS);
+    expect(cleanSentence("**Kalın** - madde")).toBe("Kalın - madde");
+  });
+});
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* Araştırma kararı                                                                                                 */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+describe("araştırma yalnız gerektiğinde", () => {
+  it("belgeye gönderme → belge araması; güncel / resmî bilgi ya da belirsiz kelime → web", () => {
+    expect(planGrounding({ text: "Yüklediğim notta bu konu nasıl anlatılmış?", uncertain: [] }).documents).toBe(true);
+    expect(planGrounding({ text: "Notlarımdaki üçüncü başlığı açıklar mısın?", uncertain: [] }).documents).toBe(true);
+    expect(planGrounding({ text: "Bu kuralın güncel hâli ne?", uncertain: [] }).web).toBe(true);
+    expect(planGrounding({ text: "Şu anki uygulama nasıl, yürürlükteki düzenleme ne diyor?", uncertain: [] }).web).toBe(true);
+    const unsure = planGrounding({ text: "Bu terimi açıklar mısın?", uncertain: ["Kelimex"] });
+    expect(unsure.web).toBe(true);
+    expect(unsure.webQuery).toContain('"Kelimex"');
+  });
+
+  it("basit açıklama, sohbet ve hesapta arama yok", () => {
+    for (const text of ["Merhaba, nasılsın?", "Bunu daha basit anlatır mısın?", "Yedi çarpı sekiz kaç eder?", "Bir örnek verir misin?"]) {
+      const plan = planGrounding({ text, uncertain: [] });
+      expect(plan.documents || plan.web, text).toBe(false);
+    }
+  });
+
+  it(`süre (${VOICE_GROUNDING_TIMEOUT_MS} ms) dolunca elindekiyle döner, eksik kaynak yönergeye yazılır`, async () => {
+    vi.useFakeTimers();
+    try {
+      const work = runGrounding(
+        { documents: true, web: true, webQuery: "q", reasons: [] },
+        {
+          now: () => Date.now(),
+          searchDocuments: async () => [{ documentName: "Not", pageNumber: 2, content: "belgedeki satır" }],
+          searchWeb: () => new Promise(() => undefined),
+        },
+        { query: "q", signal: new AbortController().signal },
+      );
+      await vi.advanceTimersByTimeAsync(VOICE_GROUNDING_TIMEOUT_MS + 10);
+      const result = await work;
+      expect(result.documents).toHaveLength(1);
+      expect(result.web).toBeNull();
+      expect(result.missing).toEqual(["web"]);
+      const block = groundingBlock(result)!;
+      expect(block).toContain("belgedeki satır");
+      expect(block).toContain("ARAŞTIRMA EKSİK");
+      expect(block).toContain("uydurma");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* Yazıya döküm                                                                                                     */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+describe("düşük güvenli kelimeler", () => {
+  it("bir kelimenin en düşük jeton olasılığı eşiğin altındaysa belirsiz; kısa ve harfsiz sayılmaz", () => {
+    const logprobs = [
+      { token: "Bu", logprob: -0.01 },
+      { token: " kav", logprob: -0.05 },
+      { token: "ram", logprob: -0.02 },
+      { token: " zorx", logprob: -2.3 },
+      { token: "ilen", logprob: -0.4 },
+      { token: " 12", logprob: -3 },
+      { token: " ve", logprob: -2.5 },
+      { token: " zorxilen", logprob: -2 },
+    ];
+    expect(uncertainWords(logprobs)).toEqual(["zorxilen"]);
+    expect(uncertainWords(null)).toEqual([]);
+  });
+});
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* Konu-tarafsız yönerge                                                                                            */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+describe("yönerge: konu serbestliği ve dinleme-onarım en başta, hazırlık yalnız son satır", () => {
+  const instructions = buildVoiceInstructions({ prep: { title: "Hazırlık A", daysLeft: 9 } });
+
+  it("sıra: (a) TOPIC_FREEDOM_RULE birebir en başta, (b) LISTENING_REPAIR_RULE, (c) ≤12 satır, (d) en sonda tek satır", () => {
+    expect(instructions.startsWith(TOPIC_FREEDOM_RULE)).toBe(true);
+    expect(instructions).toContain(LISTENING_REPAIR_RULE);
+    expect(instructions.indexOf(LISTENING_REPAIR_RULE)).toBeGreaterThan(instructions.indexOf(TOPIC_FREEDOM_RULE));
+    expect(VOICE_MAIN_INSTRUCTION_LINES.length).toBeLessThanOrEqual(12);
+    expect(instructions).toContain(VOICE_HEARING_RULE);
+    const lines = instructions.split("\n");
+    expect(lines[lines.length - 1]).toMatch(/^PASİF BİLGİ .*«Hazırlık A», sınava 9 gün\.$/);
+    expect(instructions.match(/Hazırlık A/g)).toHaveLength(1);
+  });
+
+  it("öğrencinin cümleleri birebir; açılışta konu önerisi, kayıtlı konular ve 'kaldığınız yerden' daveti yok", () => {
+    expect(instructions).toContain("Sen her alanda derin bilgiye sahip, net ve doğal Türkçe konuşan bir özel ders öğretmenisin.");
+    expect(instructions).toContain("İlk cümle kısa ve doğrudan olsun, hemen cevabı versin.");
+    expect(instructions).toContain("[belirsiz: kelime]");
+    expect(instructions).not.toMatch(/KAYITLI KONULARI|kaldığınız yerden|SON SOHBET|AÇILIŞ:/);
+    expect(buildVoiceInstructions({ prep: null }).includes("PASİF BİLGİ")).toBe(false);
+    expect(voiceGreeting("Deniz")).toBe("Merhaba Deniz! Seni dinliyorum, ne sormak istersin?");
+  });
+
+  it("A hazırlığı ve B önceki mesajken C sorulunca payload A/B'yi dayatmaz: son mesaj C, B yalnız geçmiş", () => {
+    const messages = buildVoiceMessages({
+      instructions,
+      seedHistory: [{ role: "user", text: "B konusunu sormuştum" }],
+      history: [{ role: "assistant", text: "B hakkında şunu söyledim." }],
+      userText: "Şimdi bambaşka bir C sorusu soruyorum.",
+      uncertain: ["Belirsizx"],
+    });
+    expect(messages[0]).toEqual({ role: "system", content: instructions });
+    const last = messages[messages.length - 1]!;
+    expect(last.role).toBe("user");
+    expect(last.content).toBe("Şimdi bambaşka bir C sorusu soruyorum.\n[belirsiz: Belirsizx]");
+    const systemText = messages.filter((message) => message.role === "system").map((message) => String(message.content)).join("\n");
+    expect(systemText).not.toContain("B konusu");
+    expect(messages.filter((message) => message.role !== "system").map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+  });
+});
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* Tur orkestrasyonu                                                                                                */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+type LlmScript = { text?: string[]; tool?: { name: string; args: string }; fail?: boolean };
+
+function turnHarness(options: {
+  stt?: (file: File) => Promise<{ text: string; uncertain: string[]; model: string; fallback: boolean; seconds: number }>;
+  llm?: LlmScript[];
+  ttsFail?: (text: string) => boolean;
+  searchWeb?: VoiceTurnDeps["searchWeb"];
+  searchDocuments?: VoiceTurnDeps["searchDocuments"];
+} = {}) {
+  const events: VoiceTurnEvent[] = [];
+  const logs: { event: string; data: Record<string, unknown> }[] = [];
+  const usage: { kind: string; model: string }[] = [];
+  const llmCalls: { messages: unknown[]; tools: boolean }[] = [];
+  const ttsCalls: string[] = [];
+  const scripts = [...(options.llm ?? [{ text: ["Cevap ", "şudur. İkinci cümle ", "de var."] }])];
+  const searchDocuments = vi.fn(options.searchDocuments ?? (async () => [{ documentName: "Ders notu", pageNumber: 3, content: "Notta yazan." }]));
+  const searchWeb = vi.fn(options.searchWeb ?? (async () => ({ text: "Doğrulanmış özet (kaynak)." })));
+  let clock = 0;
+  const deps: VoiceTurnDeps = {
+    now: () => (clock += 5),
+    stt: async (file) => (options.stt ? options.stt(file) : { text: (await file.text()).trim(), uncertain: [], model: VOICE_STT_MODEL, fallback: false, seconds: 2 }),
+    llm: async (input) => {
+      llmCalls.push({ messages: input.messages, tools: input.tools });
+      const script = scripts.shift() ?? { text: ["Tamam."] };
+      if (script.fail) throw new Error("llm_down");
+      for (const piece of script.text ?? []) input.onEvent({ type: "text", text: piece });
+      if (script.tool) input.onEvent({ type: "tool", id: "c1", name: script.tool.name, args: script.tool.args });
+      input.onEvent({ type: "usage", model: "metin-modeli", tokensIn: 100, tokensOut: 20 });
+    },
+    tts: async ({ text }) => {
+      ttsCalls.push(text);
+      if (options.ttsFail?.(text)) throw new Error("tts_down");
+      return { audio: Buffer.from(`ses:${text}`), chars: text.length };
+    },
+    filler: async () => "ZmlsbGVy",
+    searchDocuments,
+    searchWeb,
+    ttsModel: "tts-modeli",
+    usage: (row) => usage.push(row),
+    log: (event, data) => logs.push({ event, data }),
+    groundingTimeoutMs: 50,
+  };
+  return { deps, events, logs, usage, llmCalls, ttsCalls, searchDocuments, searchWeb };
+}
+
+const baseInput = (over: Partial<VoiceTurnInput> = {}): VoiceTurnInput => ({
+  kind: "speech",
+  audioParts: [new File(["Sorum bu"], "a.wav", { type: "audio/wav" })],
+  priorText: [],
+  imageDataUrl: null,
+  history: [],
+  speed: 1,
+  voice: "marin",
+  instructions: "YÖNERGE",
+  seedHistory: [],
+  greeting: "Merhaba!",
+  ...over,
+});
+
+async function run(h: ReturnType<typeof turnHarness>, input: VoiceTurnInput, signal = new AbortController().signal) {
+  await runVoiceTurn(input, h.deps, (event) => h.events.push(event), signal);
+  return h.events;
+}
+
+describe("tur: yazıya döküm → cevap → cümle cümle ses", () => {
+  it("olay sırası; cümlelerin sesi ayrı; gider satırları ve gecikme ölçüm noktaları kaydedilir", async () => {
+    const h = turnHarness();
+    const events = await run(h, baseInput());
+    expect(events[0]).toMatchObject({ t: "stt", text: "Sorum bu", fallback: false });
+    expect(events.filter((event) => event.t === "sentence").map((event) => (event as { text: string }).text)).toEqual([
+      "Cevap şudur.",
+      "İkinci cümle de var.",
+    ]);
+    expect(events.filter((event) => event.t === "audio").map((event) => (event as { index: number }).index).sort()).toEqual([0, 1]);
+    expect(events.at(-1)).toEqual({ t: "done", text: "Cevap şudur. İkinci cümle de var." });
+    expect(h.usage.map((row) => row.kind).sort()).toEqual(["llm", "stt", "tts", "tts"]);
+    const timing = h.logs.find((entry) => entry.event === "voice_turn_timing")!.data;
+    for (const key of ["sttMs", "llmFirstTokenMs", "firstSentenceMs", "firstAudioReadyMs", "totalMs"]) {
+      expect(typeof timing[key], key).toBe("number");
+    }
+    expect(events.find((event) => event.t === "timing")).toBeTruthy();
+    // Basit soru: arama yok, araç izinli (öğretmen tanımadığı terimde arayabilir).
+    expect(h.searchDocuments).not.toHaveBeenCalled();
+    expect(h.searchWeb).not.toHaveBeenCalled();
+    expect(h.llmCalls[0]!.tools).toBe(true);
+  });
+
+  it("bölünmüş konuşma: önceki parçanın metni ve yeni ses tek kullanıcı mesajında birleşir", async () => {
+    const h = turnHarness();
+    const events = await run(
+      h,
+      baseInput({
+        priorText: ["Birinci kısım,"],
+        audioParts: [new File(["ikinci kısım"], "b.wav", { type: "audio/wav" }), new File(["üçüncü"], "c.wav", { type: "audio/wav" })],
+      }),
+    );
+    expect(events[0]).toMatchObject({ t: "stt", text: "Birinci kısım, ikinci kısım üçüncü" });
+    const messages = h.llmCalls[0]!.messages as { role: string; content: unknown }[];
+    expect(messages.filter((message) => message.role === "user")).toEqual([{ role: "user", content: "Birinci kısım, ikinci kısım üçüncü" }]);
+  });
+
+  it("belge sorusunda belge araması ve tek bekleme cümlesi; araştırma bloğu modele gider", async () => {
+    const h = turnHarness({ stt: async () => ({ text: "Yüklediğim notta bu nasıl geçiyor?", uncertain: [], model: VOICE_STT_MODEL, fallback: false, seconds: 1 }) });
+    const events = await run(h, baseInput());
+    expect(h.searchDocuments).toHaveBeenCalledTimes(1);
+    expect(events).toContainEqual({ t: "status", status: "researching" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.events.some((event) => event.t === "filler" && event.text === VOICE_FILLER_TEXT)).toBe(true);
+    const system = (h.llmCalls[0]!.messages as { role: string; content: string }[]).filter((message) => message.role === "system").map((message) => message.content).join("\n");
+    expect(system).toContain("Notta yazan.");
+  });
+
+  it("belirsiz kelime → web araması; arama zaman aşımında cevap yine gelir ve 'doğrulayamadın' notu gider", async () => {
+    const h = turnHarness({
+      stt: async () => ({ text: "Bu terimi açıklar mısın?", uncertain: ["Belirsizx"], model: VOICE_STT_MODEL, fallback: false, seconds: 1 }),
+      searchWeb: () => new Promise(() => undefined),
+    });
+    const events = await run(h, baseInput());
+    expect(h.searchWeb).toHaveBeenCalledTimes(1);
+    expect(events.at(-1)).toMatchObject({ t: "done" });
+    const system = (h.llmCalls[0]!.messages as { role: string; content: string }[]).map((message) => String(message.content)).join("\n");
+    expect(system).toContain("ARAŞTIRMA EKSİK");
+    expect(system).toContain("[belirsiz: Belirsizx]");
+    // Önceden web'e bakıldı: ikinci kez araç yok.
+    expect(h.llmCalls[0]!.tools).toBe(false);
+  });
+
+  it("öğretmen tanımadığı terim için aracı çağırırsa web'e bakılır ve cevap ikinci çağrıda yazılır", async () => {
+    const h = turnHarness({ llm: [{ tool: { name: "arastir", args: JSON.stringify({ sorgu: "nadir terim" }) } }, { text: ["Araştırdım, budur."] }] });
+    const events = await run(h, baseInput());
+    expect(h.searchWeb).toHaveBeenCalledWith("nadir terim", expect.anything());
+    expect(h.llmCalls).toHaveLength(2);
+    expect(events).toContainEqual({ t: "status", status: "researching" });
+    expect(events.at(-1)).toEqual({ t: "done", text: "Araştırdım, budur." });
+  });
+
+  it("hata dayanıklılığı: yazıya döküm düşerse temiz hata (model çağrılmaz); model bir kez yeniden denenir", async () => {
+    const stt = turnHarness({ stt: async () => Promise.reject(new Error("down")) });
+    const sttEvents = await run(stt, baseInput());
+    expect(sttEvents).toEqual([expect.objectContaining({ t: "error", code: "stt_failed", stage: "stt" })]);
+    expect(stt.llmCalls).toHaveLength(0);
+
+    const retry = turnHarness({ llm: [{ fail: true }, { text: ["İkinci denemede geldi."] }] });
+    const retryEvents = await run(retry, baseInput());
+    expect(retry.llmCalls).toHaveLength(2);
+    expect(retryEvents.at(-1)).toEqual({ t: "done", text: "İkinci denemede geldi." });
+
+    const dead = turnHarness({ llm: [{ fail: true }, { fail: true }] });
+    expect((await run(dead, baseInput())).at(-1)).toMatchObject({ t: "error", code: "llm_failed" });
+  });
+
+  it("bir cümlenin sesi üç denemede gelmezse metin kalır (failed), öbür cümleler çalar", async () => {
+    const h = turnHarness({ ttsFail: (text) => text.startsWith("İkinci") });
+    const events = await run(h, baseInput());
+    expect(h.ttsCalls.filter((text) => text.startsWith("İkinci"))).toHaveLength(3);
+    expect(events).toContainEqual({ t: "audio", index: 1, failed: true });
+    expect(events.some((event) => event.t === "audio" && event.index === 0 && "audio" in event && event.audio)).toBe(true);
+    expect(events.at(-1)).toMatchObject({ t: "done" });
+  });
+
+  it("iptal (araya girme, Durdur): sonraki olay yazılmaz", async () => {
+    const controller = new AbortController();
+    const h = turnHarness({
+      llm: [{ text: ["İlk cümle. "] }],
+    });
+    const original = h.deps.llm;
+    h.deps.llm = async (input) => {
+      await original(input);
+      controller.abort();
+    };
+    const events = await run(h, baseInput(), controller.signal);
+    expect(events.some((event) => event.t === "done")).toBe(false);
+  });
+
+  it("açılış selamı modelsiz: yalnız seslendirme", async () => {
+    const h = turnHarness();
+    const events = await run(h, baseInput({ kind: "greeting", audioParts: [] }));
+    expect(events.map((event) => event.t)).toEqual(["sentence", "audio", "timing", "done"]);
+    expect(h.llmCalls).toHaveLength(0);
+  });
+});
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* Tur ucunun gövdesi ve oturum kapısı                                                                              */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+describe("tur ucunun gövdesi", () => {
+  const form = (entries: [string, string | Blob, string?][]) => {
+    const data = new FormData();
+    for (const [key, value, name] of entries) {
+      if (typeof value === "string") data.append(key, value);
+      else data.append(key, value, name);
+    }
+    return data;
+  };
+  const id = "00000000-0000-4000-8000-000000000001";
+
+  it("ses yalnız ses türünde; sesi olmayan söz ve görseli olmayan fotoğraf turu reddedilir", () => {
+    const ok = parseVoiceTurnForm(form([["sessionId", id], ["kind", "speech"], ["audio", new Blob([new Uint8Array(100)], { type: "audio/wav" }), "a.wav"]]));
+    expect(ok.ok).toBe(true);
+    expect(parseVoiceTurnForm(form([["sessionId", id], ["kind", "speech"], ["audio", new Blob(["<html>"], { type: "text/html" }), "a.html"]])).ok).toBe(false);
+    expect(parseVoiceTurnForm(form([["sessionId", id], ["kind", "speech"]])).ok).toBe(false);
+    expect(parseVoiceTurnForm(form([["sessionId", id], ["kind", "image"]])).ok).toBe(false);
+    expect(parseVoiceTurnForm(form([["sessionId", "x"], ["kind", "greeting"]])).ok).toBe(false);
+  });
+
+  it("hız yalnız seçeneklerden biri TTS'e gider", () => {
+    expect(normalizeTurnSpeed(0.9)).toBe(0.9);
+    expect(normalizeTurnSpeed(1.15)).toBe(1.15);
+    expect(normalizeTurnSpeed(2)).toBe(1);
+  });
+});
+
+const service = {} as SupabaseClient;
+const USER = "11111111-1111-4111-8111-111111111111";
+
+function sessionHarness(start: { balance?: number; exempt?: boolean } = {}) {
+  const clock = { now: 1_000_000 };
+  const wallet = { balance: start.balance ?? 100, charged: new Map<string, number>() };
+  const loadContext = vi.fn(async () => ({
+    instructions: "YENİ YÖNERGE",
+    seedHistory: [{ role: "user" as const, text: "önceki" }],
+    greeting: "Merhaba Deniz! Seni dinliyorum, ne sormak istersin?",
+    conversationId: null,
+    prepId: null,
+  }));
+  const deps: RealtimeDeps = {
+    store: memoryStore(),
+    apiKey: "sk-test",
+    now: () => clock.now,
+    newId: () => "00000000-0000-4000-8000-0000000000aa",
+    schedule: () => undefined,
+    sleep: async () => undefined,
+    access: async () => ({ kind: start.exempt ? ("founder" as const) : ("paid" as const) }),
+    balance: async () => wallet.balance,
+    charge: vi.fn(async (_s: SupabaseClient, input: MinuteChargeInput): Promise<DeductResult> => {
+      wallet.balance -= REALTIME_MINUTE_CREDITS;
+      wallet.charged.set(input.key, REALTIME_MINUTE_CREDITS);
+      return { ok: true, alreadyProcessed: false, charged: REALTIME_MINUTE_CREDITS, exempt: false, fromPeriod: REALTIME_MINUTE_CREDITS, fromBonus: 0, balance: wallet.balance };
+    }),
+    refund: vi.fn(async () => ({ ok: true, refunded: 0 })),
+    loadContext,
+    saveConversation: vi.fn(async () => null),
+  };
+  return { deps, clock, wallet, loadContext };
+}
+
+describe("oturum: SDP'siz açılış, tur kapısı", () => {
+  it("açılışta OpenAI'ye istek yok ve KREDİ DÜŞMEZ; yönerge, kayıtlı geçmiş ve selam oturuma yazılır", async () => {
+    const h = sessionHarness();
+    const outcome = await createVoiceSession(service, h.deps, { userId: USER, body: { voice: "cedar" } });
+    expect(outcome.status).toBe(200);
+    expect(outcome.body).not.toHaveProperty("sdp");
+    expect(h.wallet.charged.size).toBe(0);
+    const id = outcome.body.ok ? outcome.body.sessionId : "";
+    const read = await h.deps.store.get(id);
+    const state = read.ok ? read.value : null;
+    expect(state).toMatchObject({ engine: "text", instructions: "YENİ YÖNERGE", voice: "cedar", greeting: expect.stringContaining("Deniz") });
+  });
+
+  it("bakiye bir dakikaya yetmiyorsa 402; kurucu bakiyeye bakılmadan açılır", async () => {
+    const poor = sessionHarness({ balance: REALTIME_MINUTE_CREDITS - 1 });
+    expect((await createVoiceSession(service, poor.deps, { userId: USER, body: {} })).status).toBe(402);
+    const founder = sessionHarness({ balance: 0, exempt: true });
+    expect((await createVoiceSession(service, founder.deps, { userId: USER, body: {} })).status).toBe(200);
+  });
+
+  it("söz ancak bağlantı bildirildikten sonra ve ödenmiş süre içinde işlenir (bedava konuşma yok)", async () => {
+    const h = sessionHarness();
+    const outcome = await createVoiceSession(service, h.deps, { userId: USER, body: {} });
+    const sessionId = outcome.body.ok ? outcome.body.sessionId : "";
+    expect((await loadVoiceTurnState(h.deps, { userId: USER, sessionId })).ok).toBe(false);
+    await connectRealtimeSession(service, h.deps, { userId: USER, body: { sessionId } });
+    expect((await loadVoiceTurnState(h.deps, { userId: USER, sessionId })).ok).toBe(true);
+    expect((await loadVoiceTurnState(h.deps, { userId: "22222222-2222-4222-8222-222222222222", sessionId })).ok).toBe(false);
+    h.clock.now += 60_000 + 15_000 + 1;
+    const late = await loadVoiceTurnState(h.deps, { userId: USER, sessionId });
+    expect(late.ok).toBe(false);
+    expect(late.ok ? null : late.outcome.body.code).toBe("quota");
+    expect(turnWindowOpen({ connectedAt: null, minutes: 0, now: 0 })).toBe(false);
+  });
+});
+
+describe("statik: yazıya döküm modeli sabit, mini yalnız yedek", () => {
+  it("VOICE_STT_MODEL gpt-4o-transcribe; yedek mini yalnız hata dalında", async () => {
+    expect(VOICE_STT_MODEL).toBe("gpt-4o-transcribe");
+    expect(VOICE_STT_FALLBACK_MODEL).toBe("gpt-4o-mini-transcribe");
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("src/lib/tutor/realtime/voice-stt.ts", "utf8");
+    expect(source).not.toContain("OPENAI_STT_MODEL)");
+    expect(source.indexOf("VOICE_STT_FALLBACK_MODEL, file")).toBeGreaterThan(source.indexOf("catch (error)"));
+  });
+});

@@ -1,5 +1,5 @@
 import type { BoardCard } from "@/lib/tutor/realtime/config";
-import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { composeSavedTurns, type SavedTurn } from "@/lib/tutor/realtime/transcript";
 
 /*

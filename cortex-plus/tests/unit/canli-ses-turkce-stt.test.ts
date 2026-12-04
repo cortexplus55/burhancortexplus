@@ -1,40 +1,31 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
-// Öğrenci bağlamı ve seviye kalibrasyonu bu dosyanın konusu değil: okumaları kendi testlerinde.
-vi.mock("@/lib/tutor/student-context", () => ({ buildTutorStudentContext: async () => null }));
-vi.mock("@/lib/learning/student-pedagogy", () => ({ studentCalibration: async () => null }));
 
-import { realtimeSessionConfig } from "@/lib/tutor/realtime/openai-call";
 import {
-  REALTIME_TRANSCRIBE_LANGUAGE,
-  REALTIME_TRANSCRIBE_MODEL,
   REALTIME_VAD_PREFIX_MS,
   REALTIME_VAD_SILENCE_MS,
+  VOICE_STT_FALLBACK_MODEL,
+  VOICE_STT_LANGUAGE,
+  VOICE_STT_MODEL,
 } from "@/lib/tutor/realtime/config";
-import {
-  buildTranscriptionPrompt,
-  cleanSttTerm,
-  sttTermsFromPrep,
-  STT_PREP_TERM_MAX,
-  STT_PROMPT_MAX_CHARS,
-  STT_UNIVERSAL_TERMS,
-} from "@/lib/tutor/realtime/stt-prompt";
-import { buildRealtimeInstructions, VOICE_HEARING_RULE, VOICE_TALK_RULES, VOICE_TERMS_MAX } from "@/lib/tutor/realtime-instructions";
+import { buildTranscriptionPrompt, STT_NUMBER_GUIDE, STT_PROMPT_MAX_CHARS, STT_UNIVERSAL_TERMS } from "@/lib/tutor/realtime/stt-prompt";
+import { buildVoiceInstructions, VOICE_HEARING_RULE } from "@/lib/tutor/realtime-instructions";
 import { loadVoiceContext } from "@/lib/tutor/realtime/persist";
-import { createBodySchema } from "@/lib/tutor/realtime/session";
-import { REALTIME_PRICES_PER_1K, realtimeUsageRows } from "@/lib/tutor/realtime/usage";
-import { emptyUsage } from "@/lib/tutor/realtime/config";
+import { audioSeconds, transcribeVoice } from "@/lib/tutor/realtime/voice-stt";
+import { VAD_PREFIX_MS, VAD_SILENCE_MS } from "@/lib/tutor/realtime/voice-vad";
 
 /*
-  Canlı sesli öğretmende Türkçe algılama (21 Kasım 2026, Burhan). Canlıda bir kısaltmanın son sesi düşerek yazıldı ve
-  öğretmen bağlamdan belli olduğu hâlde "… derken … mi?" diye dersi böldü. Bu dosya üç şeyi tutar:
-    1. oturum ayarı: büyük yazıya döküm modeli, dil "tr", terim ipucu, yakın alan süzgeci, 750 ms sessizlik;
-    2. ipucu metni: evrensel terimler + öğrencinin hazırlığının kendi konu başlıkları (her oturumda veritabanından);
-    3. talimat: bağlamdan belli olan eksik duyuşta doğrulatma yok, gerçek belirsizlikte kısa soru.
-  Örnekler bilerek farklı derslerden.
+  Canlı sesli öğretmende Türkçe algılama (21 Kasım 2026, Burhan; 4 Aralık 2026'dan beri yazı tabanlı ses motoru). Canlıda
+  bir kısaltmanın son sesi düşerek yazıldı ve öğretmen bağlamdan belli olduğu hâlde "… derken … mi?" diye dersi böldü.
+  Bu dosya dört şeyi tutar:
+    1. yazıya döküm: model sabit (gpt-4o-transcribe), dil açıkça "tr"; mini yalnız hata yedeği ve kayda geçer;
+    2. ipucu metni KONU-TARAFSIZ: ders adı, konu başlığı, hazırlık adı yok; sayı kılavuzu ve evrensel terimler;
+    3. yönerge: seçili hazırlığın konuları okunmaz; bağlamdan belli olan eksik duyuşta doğrulatma yok;
+    4. istemcinin söz algılaması 450 ms baş payı, 1100 ms sessizlik.
 */
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -68,6 +59,7 @@ function fakeService(tables: Record<string, Handler>) {
         not: () => query,
         order: () => query,
         limit: () => query,
+        gte: () => query,
         maybeSingle: async () => {
           const result = run();
           return { data: result.data ? ((result.data as unknown[])[0] ?? null) : null, error: result.error };
@@ -80,196 +72,149 @@ function fakeService(tables: Record<string, Handler>) {
   return { service: service as unknown as SupabaseClient, calls };
 }
 
-describe("oturum ayarı: Türkçe yazıya döküm", () => {
-  it("büyük model, dil açıkça tr, yakın alan süzgeci; dönüş algılama 450 ms baş payı, 1100 ms sessizlik, 0,55 eşik", () => {
-    const { input } = realtimeSessionConfig({ instructions: "x" }).audio;
-    expect(REALTIME_TRANSCRIBE_MODEL).toBe("gpt-4o-transcribe");
-    expect(REALTIME_TRANSCRIBE_LANGUAGE).toBe("tr");
-    expect(input.transcription.model).toBe("gpt-4o-transcribe");
-    expect(input.transcription.language).toBe("tr");
-    expect(input.noise_reduction).toEqual({ type: "near_field" });
-    expect(input.turn_detection).toEqual({
-      type: "server_vad",
-      threshold: 0.55,
-      prefix_padding_ms: 450,
-      silence_duration_ms: 1100,
-      create_response: true,
-      interrupt_response: true,
-    });
-    expect(REALTIME_VAD_SILENCE_MS).toBe(1100);
-    expect(REALTIME_VAD_PREFIX_MS).toBe(450);
+type TranscribeBody = { model: string; language: string; prompt: string; response_format: string; include: string[] };
+
+function fakeClient(fail: string[] = []) {
+  const bodies: TranscribeBody[] = [];
+  const client = {
+    audio: {
+      transcriptions: {
+        create: vi.fn(async (body: TranscribeBody) => {
+          bodies.push(body);
+          if (fail.includes(body.model)) throw Object.assign(new Error("x"), { name: "APIError" });
+          return {
+            text: " Yarın sınav var. ",
+            logprobs: [
+              { token: "Yarın", logprob: -0.01 },
+              { token: " sınav", logprob: -0.02 },
+              { token: " var.", logprob: -0.01 },
+            ],
+          };
+        }),
+      },
+    },
+  };
+  return { client: client as unknown as OpenAI, bodies };
+}
+
+const wav = (bytes = 32_044) => new File([new Uint8Array(bytes)], "soz.wav", { type: "audio/wav" });
+
+describe("yazıya döküm: model sabit, dil tr", () => {
+  it("gpt-4o-transcribe, dil açıkça tr, konu-tarafsız ipucu, düşük güven için logprobs", async () => {
+    const { client, bodies } = fakeClient();
+    const result = await transcribeVoice(client, wav(), { signal: new AbortController().signal });
+    expect(VOICE_STT_MODEL).toBe("gpt-4o-transcribe");
+    expect(VOICE_STT_LANGUAGE).toBe("tr");
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ model: "gpt-4o-transcribe", language: "tr", response_format: "json", include: ["logprobs"] });
+    expect(bodies[0]!.prompt).toBe(buildTranscriptionPrompt());
+    expect(result).toMatchObject({ text: "Yarın sınav var.", model: "gpt-4o-transcribe", fallback: false, uncertain: [] });
+    expect(result.seconds).toBeCloseTo(1, 2);
   });
 
-  it("ipucu metni evrensel terimleri ve öğrencinin kendi konularını birlikte taşır", () => {
-    const { prompt } = realtimeSessionConfig({
-      instructions: "x",
-      sttTerms: ["Solunum Sistemi Hastalıkları", "Borçlar Hukuku Genel Hükümler", "Akışkanlar Mekaniği"],
-    }).audio.input.transcription;
-    for (const term of ["KOAH", "EKG", "TBMM", "AYM", "KPSS", "pH", "ATP", "DNA", "kosinüs", "integral", "türev", "Bernoulli", "Pascal"]) {
-      expect(prompt).toContain(term);
-    }
-    expect(prompt).toContain("Solunum Sistemi Hastalıkları");
-    expect(prompt).toContain("Borçlar Hukuku Genel Hükümler");
-    expect(prompt).toContain("Akışkanlar Mekaniği");
+  it("yalnız asıl model hata verirse mini yedeğe geçilir ve kayda geçer; ikisi de düşerse hata", async () => {
+    const log = vi.fn();
+    const { client, bodies } = fakeClient([VOICE_STT_MODEL]);
+    const result = await transcribeVoice(client, wav(), { signal: new AbortController().signal, log });
+    expect(bodies.map((body) => body.model)).toEqual(["gpt-4o-transcribe", "gpt-4o-mini-transcribe"]);
+    expect(result).toMatchObject({ model: VOICE_STT_FALLBACK_MODEL, fallback: true });
+    expect(log).toHaveBeenCalledWith("voice_stt_fallback", expect.objectContaining({ model: VOICE_STT_MODEL, fallback: VOICE_STT_FALLBACK_MODEL }));
+    const both = fakeClient([VOICE_STT_MODEL, VOICE_STT_FALLBACK_MODEL]);
+    await expect(transcribeVoice(both.client, wav(), { signal: new AbortController().signal })).rejects.toThrow();
+  });
+
+  it("öğrenci yeniden konuşunca (iptal) yedeğe geçilmez", async () => {
+    const controller = new AbortController();
+    const client = {
+      audio: {
+        transcriptions: {
+          create: vi.fn(async () => {
+            controller.abort();
+            throw Object.assign(new Error("aborted"), { name: "AbortError" });
+          }),
+        },
+      },
+    } as unknown as OpenAI;
+    await expect(transcribeVoice(client, wav(), { signal: controller.signal })).rejects.toThrow();
+    expect((client.audio.transcriptions.create as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
+  });
+
+  it("ses süresi WAV boyundan (16 kHz, 16 bit, tek kanal)", () => {
+    expect(audioSeconds({ size: 44 + 64_000, type: "audio/wav" })).toBeCloseTo(2, 5);
+    expect(audioSeconds({ size: 44, type: "audio/wav" })).toBe(0);
+  });
+});
+
+describe("ipucu metni: konu-tarafsız", () => {
+  it("evrensel terimler ve sayı/süre kılavuzu; ders, konu ya da hazırlık adı yok; her çağrıda aynı", () => {
+    const prompt = buildTranscriptionPrompt();
     expect(prompt).toMatch(/^Türkçe/);
-  });
-
-  it("konu yoksa ipucu yine dolu (evrensel terimler); ayar dakika mikrofonuna göre değişmez", () => {
-    const prompt = buildTranscriptionPrompt([]);
-    expect(prompt).toContain("KOAH");
-    expect(prompt).not.toContain("Öğrencinin kayıtlı konularından");
-    // Eski sekme "micProfile" gönderse de gövde kabul edilir ve alan düşer (ayar herkes için yakın alan).
-    const parsed = createBodySchema.parse({ sdp: "v=0\r\nteklif-metni", micProfile: "far" });
-    expect(parsed).not.toHaveProperty("micProfile");
-  });
-});
-
-describe("ipucu metni (saf)", () => {
-  it("terim temizliği: kazanım kodu, işaretleme ve satır sonu gider; harfsiz ya da çok uzun metin düşer", () => {
-    expect(cleanSttTerm("T.O.5.5 Metinde geçen deyimleri açıklar")).toBe("Metinde geçen deyimleri açıklar");
-    expect(cleanSttTerm("**Osmanlı'da** Islahat\nHareketleri")).toBe("Osmanlı'da Islahat Hareketleri");
-    expect(cleanSttTerm("  — Limit ve Süreklilik:  ")).toBe("Limit ve Süreklilik");
-    expect(cleanSttTerm("12.3")).toBeNull();
-    expect(cleanSttTerm("a".repeat(120))).toBeNull();
-    expect(cleanSttTerm(null)).toBeNull();
-  });
-
-  it("hazırlık terimleri: önce ad, sonra konu başlıkları, en son alt başlıklar; tekrar bir kez", () => {
-    const terms = sttTermsFromPrep("Anayasa Hukuku Vize", [
-      { title: "Yasama", subtopics: ["Kanun yapım süreci", "Meclis soruşturması"] },
-      { title: "Yürütme", subtopics: ["Cumhurbaşkanlığı kararnamesi"] },
-      { title: "YASAMA", subtopics: null },
-    ]);
-    expect(terms).toEqual([
-      "Anayasa Hukuku Vize",
-      "Yasama",
-      "Yürütme",
-      "Kanun yapım süreci",
-      "Meclis soruşturması",
-      "Cumhurbaşkanlığı kararnamesi",
-    ]);
-  });
-
-  it("çok konulu hazırlıkta sınır: en çok terim sayısı ve metin boyu; kesilen evrensel liste olur, konular kalır", () => {
-    const rows = Array.from({ length: 70 }, (_, index) => ({ title: `Organik Kimya Tepkime Mekanizmaları Bölüm ${index + 1}` }));
-    const terms = sttTermsFromPrep("Organik Kimya Final", rows);
-    expect(terms).toHaveLength(STT_PREP_TERM_MAX);
-    const prompt = buildTranscriptionPrompt(terms);
+    expect(prompt).toContain(STT_NUMBER_GUIDE);
+    for (const sample of ["1 gün", "3 gün", "7 gün"]) expect(STT_NUMBER_GUIDE).toContain(sample);
+    expect(prompt).toContain("her dersten ve gündelik konulardan");
+    expect(prompt).toContain(STT_UNIVERSAL_TERMS[0]!);
+    expect(prompt).not.toMatch(/Aktif ders|kayıtlı konularından|sınav konularını soruyor/);
     expect(prompt.length).toBeLessThanOrEqual(STT_PROMPT_MAX_CHARS);
-    expect(prompt).toContain("Organik Kimya Final");
-    expect(prompt).toContain("Bölüm 1;");
-    expect(prompt).toContain("Sık geçen terimler: ");
+    expect(buildTranscriptionPrompt()).toBe(prompt);
   });
 
-  it("evrensel listede hazırlıkta zaten geçen terim ikinci kez yazılmaz", () => {
-    const prompt = buildTranscriptionPrompt(["integral", "Belirli İntegral"]);
-    expect(prompt.match(/integral/g)).toHaveLength(1);
-    expect(STT_UNIVERSAL_TERMS).toContain("integral");
+  it("ipucu kurucusu dışarıdan terim almaz (hazırlık terimi eklenemez)", () => {
+    expect(buildTranscriptionPrompt.length).toBe(0);
+    const source = readFileSync("src/lib/tutor/realtime/voice-stt.ts", "utf8");
+    expect(source).toContain("prompt: buildTranscriptionPrompt(),");
   });
 });
 
-describe("öğrencinin hazırlığından terimler (veritabanı)", () => {
-  const prepRow = { id: PREP, title: "Dahiliye Komite Sınavı", exam_date: null };
-  const topics = [
-    { title: "Solunum Sistemi", subtopics: ["Obstrüktif akciğer hastalıkları", "Astım"] },
-    { title: "Kardiyoloji", subtopics: ["Ritim bozuklukları"] },
-  ];
+describe("yönerge: seçili hazırlığın konuları okunmaz", () => {
+  const prepRow = { id: PREP, title: "Seçili Hazırlık", exam_date: null };
 
-  it("sohbetin hazırlığı öğrencininse terimler o hazırlığın konularından; talimata ve ipucuna girer", async () => {
+  it("hazırlık öğrencininse yalnız adı son satırda pasif bilgi; konu tablosuna hiç sorulmaz", async () => {
     const { service, calls } = fakeService({
       exam_preps: (filters) => (filters.id === PREP && filters.user_id === USER ? [prepRow] : []),
-      exam_prep_topics: (filters) => (filters.exam_prep_id === PREP ? topics : []),
+      exam_prep_topics: () => [{ title: "Konu Başlığı" }],
     });
-    const context = await loadVoiceContext(service, USER, { conversationId: null, prepId: PREP, trial: false });
+    const context = await loadVoiceContext(service, USER, { conversationId: null, prepId: PREP });
     expect(context.prepId).toBe(PREP);
-    expect(context.sttTerms).toEqual([
-      "Dahiliye Komite Sınavı",
-      "Solunum Sistemi",
-      "Kardiyoloji",
-      "Obstrüktif akciğer hastalıkları",
-      "Astım",
-      "Ritim bozuklukları",
-    ]);
-    expect(context.instructions).toContain("ÖĞRENCİNİN KAYITLI KONULARI");
-    expect(context.instructions).toContain("Obstrüktif akciğer hastalıkları");
-    const prompt = realtimeSessionConfig({ instructions: context.instructions, sttTerms: context.sttTerms }).audio.input.transcription.prompt;
-    expect(prompt).toContain("Obstrüktif akciğer hastalıkları");
-    // Konular hazırlığın kimliğiyle okunur; en yeni hazırlık ayrıca aranmaz.
-    expect(calls.filter((call) => call.table === "exam_prep_topics").every((call) => call.filters.exam_prep_id === PREP)).toBe(true);
-    expect(calls.filter((call) => call.table === "exam_preps")).toHaveLength(1);
-  });
-
-  it("sohbet hazırlığa bağlı değilse öğrencinin kendi en yeni hazırlığı (yalnız terim için; talimatta aktif hazırlık yazmaz)", async () => {
-    const { service, calls } = fakeService({
-      exam_preps: (filters) => (filters.user_id === USER ? [prepRow] : []),
-      exam_prep_topics: (filters) => (filters.exam_prep_id === PREP ? topics : []),
-    });
-    const context = await loadVoiceContext(service, USER, { conversationId: null, prepId: null, trial: false });
-    expect(context.prepId).toBeNull();
-    expect(context.sttTerms).toContain("Solunum Sistemi");
-    expect(context.instructions).not.toContain("AKTİF HAZIRLIK");
-    expect(calls.find((call) => call.table === "exam_preps")?.filters.user_id).toBe(USER);
-  });
-
-  it("başkasının hazırlığı verilirse terim okunmaz (konu tablosuna hiç sorulmaz)", async () => {
-    const { service, calls } = fakeService({
-      exam_preps: () => [],
-      exam_prep_topics: () => [{ title: "Başkasının Konusu" }],
-    });
-    const context = await loadVoiceContext(service, USER, { conversationId: null, prepId: OTHER_PREP, trial: false });
-    expect(context.prepId).toBeNull();
-    expect(context.sttTerms).toEqual([]);
+    expect(context.instructions.split("\n\n").at(-1)).toContain("«Seçili Hazırlık»");
+    expect(context.instructions).not.toContain("Konu Başlığı");
     expect(calls.some((call) => call.table === "exam_prep_topics")).toBe(false);
-    expect(context.instructions).not.toContain("Başkasının Konusu");
+    // Sohbet hazırlığa bağlı değilken en yeni hazırlık aranmaz.
+    const none = fakeService({ exam_preps: () => [prepRow] });
+    const plain = await loadVoiceContext(none.service, USER, { conversationId: null, prepId: null });
+    expect(plain.instructions).not.toContain("PASİF BİLGİ");
+    expect(none.calls.some((call) => call.table === "exam_preps")).toBe(false);
   });
 
-  it("alt başlık sütunu yoksa yalnız başlıklarla; okuma tümden düşerse ders yine başlar", async () => {
-    const withoutColumn = fakeService({
-      exam_preps: () => [prepRow],
-      exam_prep_topics: (_filters, columns) => (columns.includes("subtopics") ? { error: true } : [{ title: "Limit" }, { title: "Türev" }]),
-    });
-    const first = await loadVoiceContext(withoutColumn.service, USER, { conversationId: null, prepId: PREP, trial: false });
-    expect(first.sttTerms).toEqual(["Dahiliye Komite Sınavı", "Limit", "Türev"]);
-
-    const broken = fakeService({ exam_preps: () => [prepRow], exam_prep_topics: () => ({ error: true }) });
-    const second = await loadVoiceContext(broken.service, USER, { conversationId: null, prepId: PREP, trial: false });
-    expect(second.sttTerms).toEqual(["Dahiliye Komite Sınavı"]);
-    expect(second.instructions).toContain("KONUŞMA BİÇİMİ");
+  it("başkasının hazırlığı verilirse yok sayılır", async () => {
+    const { service } = fakeService({ exam_preps: () => [] });
+    const context = await loadVoiceContext(service, USER, { conversationId: null, prepId: OTHER_PREP });
+    expect(context.prepId).toBeNull();
+    expect(context.instructions).not.toContain("PASİF BİLGİ");
   });
-});
 
-describe("talimat: gereksiz doğrulatma yok", () => {
-  const base = { name: null, calibration: "", context: "", prep: null, history: [], trial: false };
-
-  it("eski 'duyduğunu doğrulat' kuralı yok; yerinde bağlamdan tamamlama kuralı var", () => {
-    const text = buildRealtimeInstructions(base);
+  it("bağlamdan belli olan eksik duyuşta doğrulatma yok; gerçek belirsizlikte kısa soru; somut terim örneği yok", () => {
+    const text = buildVoiceInstructions({ prep: null, mood: null });
     expect(text).toContain(VOICE_HEARING_RULE);
-    expect(VOICE_TALK_RULES).toContain(VOICE_HEARING_RULE);
     expect(text).not.toMatch(/tekrar edip doğrulat/);
     expect(VOICE_HEARING_RULE).toMatch(/Bağlamdan ne demek istediği açıkça belliyse/);
     expect(VOICE_HEARING_RULE).toMatch(/konuşmayı bölme/);
-    // Gerçek belirsizlikte sormak ve konu uydurmamak kuralda duruyor.
     expect(VOICE_HEARING_RULE).toMatch(/gerçekten anlaşılmıyorsa ya da iki tamamen farklı konu arasında/);
     expect(VOICE_HEARING_RULE).toMatch(/tahmin edip başka bir konuya geçme/);
+    // Kural hiçbir kelimeye bağlanmaz: evrensel listedeki terimlerin hiçbiri kuralda geçmez.
+    for (const term of STT_UNIVERSAL_TERMS) expect(VOICE_HEARING_RULE, term).not.toContain(term);
   });
+});
 
-  it("öğrencinin konuları talimata kısa listeyle girer; konu yoksa satır hiç yazılmaz", () => {
-    const many = Array.from({ length: 40 }, (_, index) => `Konu ${index + 1}`);
-    const text = buildRealtimeInstructions({ ...base, terms: many });
-    expect(text).toContain("ÖĞRENCİNİN KAYITLI KONULARI");
-    expect(text).toContain(`Konu ${VOICE_TERMS_MAX}.`);
-    expect(text).not.toContain(`Konu ${VOICE_TERMS_MAX + 1}`);
-    expect(buildRealtimeInstructions(base)).not.toContain("ÖĞRENCİNİN KAYITLI KONULARI");
+describe("istemcinin söz algılaması", () => {
+  it("baş payı 450 ms (ilk hece yutulmaz), sessizlik 1100 ms (iki cümle arası nefes sözü bitirmez)", () => {
+    expect(REALTIME_VAD_PREFIX_MS).toBe(450);
+    expect(REALTIME_VAD_SILENCE_MS).toBe(1100);
+    expect(VAD_PREFIX_MS).toBe(450);
+    expect(VAD_SILENCE_MS).toBe(1100);
   });
 });
 
 describe("gider kaydı ve göç", () => {
-  it("yazıya döküm yeni modelin satırına yazılır; fiyatı küçük modelin iki katı", () => {
-    const rows = realtimeUsageRows({ ...emptyUsage(), transcribeAudio: 600 });
-    expect(rows).toEqual([{ model: "gpt-4o-transcribe", tokensIn: 180, tokensOut: 0 }]);
-    expect(REALTIME_PRICES_PER_1K["gpt-4o-transcribe"]).toEqual({ input: 0.033333, output: 0 });
-  });
-
   it("fiyat göçü yalnız ekler ve uygulandı diye işaretli (21 Kasım 2026, Burhan'ın onayıyla)", () => {
     const sql = readFileSync("supabase/migrations/20261121230000_gpt4o_transcribe_price.sql", "utf8");
     expect(sql).toMatch(/UYGULANDI: 21 Kasım 2026/);

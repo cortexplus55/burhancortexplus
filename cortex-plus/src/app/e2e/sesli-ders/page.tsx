@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * yetmiyor (Merkezi Kredi, 3 Aralık 2026: açılış 402), `?yer=alt` çubuk ekranın altında (telefon), `?tema=acik`,
  * `?baslat=0` kendiliğinden bağlanmaz.
  * Uç yerelde gerçek OpenAI çağrısı yapan fikstür ucudur (`/api/e2e/realtime-session/*`, üretimde 404); e2e testleri
- * ağı ve WebRTC'yi taklit eder.
+ * ağı ve mikrofonu taklit eder (tarayıcıda gerçek söz algılama ve gerçek ses öğesi).
  */
 export default async function E2eSesliDersPage({
   searchParams,

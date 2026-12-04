@@ -1,18 +1,18 @@
-import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 
 /*
   Öğretmenin sözünü sesle eşzamanlı açan hız ayarlayıcı (3 Aralık 2026, Burhan: "konuşmanın hepsi bir anda ekrana
   basılıp sonra okunmaya başlıyor").
 
-  Kök neden: WebRTC'de öğretmenin yazıya dökümü (`response.output_audio_transcript.delta`) sesten çok önce gelir; model
-  metni sesten hızlı üretir. Eski kanca her parçayı geldiği an ekrana basıyordu: öğrenci cümlenin tamamını ses daha
-  ilk kelimedeyken görüyordu. Araya girince (ses kesilince) okunmamış kalan metin de ekranda kalıyordu.
+  Kök neden: öğretmenin metni sesten çok önce gelir (4 Aralık 2026'dan beri yazı tabanlı motorda cümle, sesi
+  üretilmeden önce akar). Metin geldiği an ekrana basılırsa öğrenci cümlenin tamamını ses daha ilk kelimedeyken görür;
+  araya girince (ses kesilince) okunmamış kalan metin de ekranda kalır.
 
   Burada metin yalnız biriktirilir; ekrana çıkan kısım sesin gerçekten çaldığı süreden hesaplanır:
-    - Ses başlayınca (`output_audio_buffer.started`) saat başlar; başlangıç noktası sözün ilk kelimesidir.
+    - Cümlenin sesi çalmaya başlayınca (`audioStarted`, sesin süresiyle) saat başlar; başlangıç noktası ilk kelimedir.
     - Bir kelime, sesin o kelimenin başına geldiği an görünür (konuşma hızı × geçen süre ≥ kelimenin başlangıcı).
-    - Ses kendiliğinden bitince (`output_audio_buffer.stopped`) söz tamamlanmıştır: kalan kelimeler görünür ve ölçülen
-      süreyle konuşma hızı bir sonraki söz için ayarlanır.
+    - Ses kendiliğinden bitince (`audioStopped`) söz tamamlanmıştır: kalan kelimeler görünür ve ölçülen süreyle konuşma
+      hızı bir sonraki söz için ayarlanır.
     - Ses kesilince (öğrenci araya girdi, Durdur) söz o an görünen kelimede donar; sonradan gelen metin görünmez ve
       sohbete de yalnız duyulan kısım kaydedilir (`frozenText`).
   Saf: saat dışarıdan verilir, ağ ve React yok.
@@ -44,6 +44,11 @@ type PacedTurn = {
   /** Son bildirilen görünen metin ve kesinlik. */
   shownText: string | null;
   shownFinal: boolean;
+  /**
+   * Bu sözün kendi hızı (karakter / ms): yazı tabanlı motorda cümlenin gerçek ses süresi bilinir (4 Aralık 2026);
+   * yoksa genel hız.
+   */
+  rate: number | null;
 };
 
 /** Kelime başlangıçları (boşluktan sonra gelen ilk boşluk olmayan karakterin dizini). */
@@ -101,6 +106,7 @@ export class SpeechPacer {
         frozenAt: null,
         shownText: null,
         shownFinal: false,
+        rate: null,
       };
       this.turns.set(update.id, turn);
       this.order.push(update.id);
@@ -133,12 +139,28 @@ export class SpeechPacer {
     return undefined;
   }
 
-  /** Öğretmenin sesi çalmaya başladı. */
-  audioStarted(now: number): void {
+  /**
+   * Öğretmenin sesi çalmaya başladı. `durationMs` biliniyorsa (yazı tabanlı motorda cümlenin sesi) söz tam o süreye
+   * yayılır: kelimeler sesle aynı anda biter.
+   */
+  audioStarted(now: number, durationMs?: number | null): void {
     if (this.playing()) return;
     const next = this.waiting();
-    if (next) next.startedAt = now;
-    else this.pendingStart = now;
+    if (next) {
+      next.startedAt = now;
+      const chars = next.text.trim().length;
+      if (durationMs && durationMs > 0 && chars > 0) next.rate = Math.min(0.06, Math.max(0.002, chars / durationMs));
+    } else {
+      this.pendingStart = now;
+    }
+  }
+
+  /** Sözü sesi beklemeden tamamen gösterir (sesi üretilemeyen cümle: metin kaybolmaz). */
+  reveal(id: string, now: number): void {
+    const turn = this.turns.get(id);
+    if (!turn || turn.frozenAt !== null) return;
+    turn.startedAt ??= now;
+    turn.completed = true;
   }
 
   /** Ses kendiliğinden bitti: söz tamamlandı, konuşma hızı ölçülen süreyle ayarlanır. */
@@ -191,7 +213,7 @@ export class SpeechPacer {
       if (!turn.final || turn.finalAt === null || now - turn.finalAt < NO_AUDIO_FALLBACK_MS) return "";
       startedAt = turn.finalAt + NO_AUDIO_FALLBACK_MS;
     }
-    return revealUpTo(turn.text, Math.floor((now - startedAt) * this.rate));
+    return revealUpTo(turn.text, Math.floor((now - startedAt) * (turn.rate ?? this.rate)));
   }
 
   /** Sözün şu an görünen hâli. */

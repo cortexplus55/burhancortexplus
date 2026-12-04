@@ -6,7 +6,7 @@ import { connectRealtimeSession, connectedBodySchema } from "@/lib/tutor/realtim
 export const maxDuration = 120;
 
 /**
- * Bağlantı kuruldu (Merkezi Kredi, 3 Aralık 2026): istemci veri kanalı açılınca ya da öğretmenin sesi gelince bildirir;
+ * Oturum hazır (Merkezi Kredi, 3 Aralık 2026): istemci mikrofon izni ve söz yakalayıcı kurulunca bildirir;
  * ilk dakikanın 15 Kredisi şimdi düşer (açılışta değil). Bakiye yetmezse görüşme kapanır, 402 `INSUFFICIENT_CREDITS`.
  * Aynı bildirim ikinci kez kesmez. Dakikada 20.
  */

@@ -95,6 +95,7 @@ import {
   type LiveEntry,
 } from "@/lib/tutor/realtime/live-entries";
 import type { RealtimeEndResult } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { primeVoiceEngine } from "@/lib/tutor/realtime/voice-playback";
 import { playTutorVoice, primeTutorVoice, stopTutorVoice, type TutorVoiceProblem } from "@/lib/teacher/tutor-voice";
 import { splitFinalQuestion } from "@/lib/learning/question-bubble";
 import {
@@ -2417,6 +2418,8 @@ function ChatPanelSession({
   function startLiveTalk() {
     if (loading) return;
     stopSpeaking();
+    // Dokunuş anında ses öğesi ve ses bağlamı açılır (iOS öğretmenin ilk sesini ancak dokunuşla çalar).
+    primeVoiceEngine();
     liveEntriesRef.current = [];
     setLiveEntries([]);
     setLiveOn(true);

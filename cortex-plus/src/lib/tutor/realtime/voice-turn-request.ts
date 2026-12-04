@@ -1,0 +1,109 @@
+import { z } from "zod";
+import {
+  VOICE_AUDIO_MAX_BYTES,
+  VOICE_AUDIO_PARTS_MAX,
+  VOICE_HISTORY_TURN_CHARS,
+  VOICE_HISTORY_TURNS,
+  VOICE_IMAGE_MAX_BYTES,
+  type VoiceTurnKind,
+} from "@/lib/tutor/realtime/config";
+import type { VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
+
+/*
+  Tur ucunun gövdesi (multipart/form-data, 4 Aralık 2026). Saf ayrıştırıcı: uç ve testler aynı kodu koşar.
+    sessionId     oturum
+    kind          "speech" | "greeting" | "image"
+    audio         ses parçaları (en çok VOICE_AUDIO_PARTS_MAX; birleşen sözler); yalnız ses türleri
+    priorText     birleşen önceki sözlerin metni (JSON dizi)
+    history       oturumun son satırları (JSON [{role,text}])
+    image         öğrencinin fotoğrafı (JPEG / PNG / WEBP)
+    speed         konuşma hızı (0.9 / 1 / 1.15)
+    clientTiming  önceki turun istemci ölçümü (JSON; yalnız kayıt)
+  Ses ve görsel yalnız modele gider, saklanmaz.
+*/
+
+const AUDIO_TYPES = /^audio\/(wav|x-wav|wave|webm|ogg|mp4|mpeg|mp3|m4a|x-m4a|aac)(;.*)?$/i;
+const IMAGE_TYPES = /^image\/(jpeg|png|webp)$/i;
+
+const fieldsSchema = z.object({
+  sessionId: z.string().uuid(),
+  kind: z.enum(["speech", "greeting", "image"]),
+  speed: z.coerce.number().min(0.5).max(1.5).default(1),
+});
+
+const historySchema = z
+  .array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(VOICE_HISTORY_TURN_CHARS * 2) }))
+  .max(VOICE_HISTORY_TURNS * 2);
+const priorSchema = z.array(z.string().max(2000)).max(VOICE_AUDIO_PARTS_MAX);
+const timingSchema = z.record(z.string(), z.union([z.number(), z.string(), z.null()])).optional();
+
+export type VoiceTurnRequest = {
+  sessionId: string;
+  kind: VoiceTurnKind;
+  speed: number;
+  audioParts: File[];
+  priorText: string[];
+  history: VoiceHistoryTurn[];
+  image: File | null;
+  clientTiming: Record<string, number | string | null> | null;
+};
+
+function json(raw: FormDataEntryValue | null): unknown {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurnRequest } | { ok: false; error: string } {
+  const fields = fieldsSchema.safeParse({
+    sessionId: form.get("sessionId"),
+    kind: form.get("kind"),
+    speed: form.get("speed") ?? undefined,
+  });
+  if (!fields.success) return { ok: false, error: "invalid_fields" };
+  const audioParts = form.getAll("audio").filter((entry): entry is File => typeof entry === "object" && entry !== null && "size" in entry);
+  if (audioParts.length > VOICE_AUDIO_PARTS_MAX) return { ok: false, error: "too_many_parts" };
+  let total = 0;
+  for (const part of audioParts) {
+    if (!AUDIO_TYPES.test(part.type || "")) return { ok: false, error: "invalid_audio" };
+    if (part.size < 44) return { ok: false, error: "invalid_audio" };
+    total += part.size;
+  }
+  if (total > VOICE_AUDIO_MAX_BYTES) return { ok: false, error: "audio_too_large" };
+  const prior = priorSchema.safeParse(json(form.get("priorText")) ?? []);
+  if (!prior.success) return { ok: false, error: "invalid_prior" };
+  const history = historySchema.safeParse(json(form.get("history")) ?? []);
+  if (!history.success) return { ok: false, error: "invalid_history" };
+  const timing = timingSchema.safeParse(json(form.get("clientTiming")) ?? undefined);
+  const rawImage = form.get("image");
+  let image: File | null = null;
+  if (rawImage && typeof rawImage === "object" && "size" in rawImage) {
+    if (!IMAGE_TYPES.test(rawImage.type || "") || rawImage.size > VOICE_IMAGE_MAX_BYTES) return { ok: false, error: "invalid_image" };
+    image = rawImage;
+  }
+  const kind = fields.data.kind;
+  if (kind === "speech" && !audioParts.length && !prior.data.length) return { ok: false, error: "no_audio" };
+  if (kind === "image" && !image) return { ok: false, error: "no_image" };
+  return {
+    ok: true,
+    value: {
+      sessionId: fields.data.sessionId,
+      kind,
+      speed: fields.data.speed,
+      audioParts,
+      priorText: prior.data,
+      history: history.data.map((turn) => ({ role: turn.role, text: turn.text.slice(0, VOICE_HISTORY_TURN_CHARS) })),
+      image,
+      clientTiming: timing.success && timing.data ? timing.data : null,
+    },
+  };
+}
+
+/** Görselin model için veri URI'si. */
+export async function imageDataUrl(file: File): Promise<string> {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  return `data:${file.type || "image/jpeg"};base64,${bytes.toString("base64")}`;
+}

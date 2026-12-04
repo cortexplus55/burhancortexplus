@@ -235,6 +235,7 @@ describe("Kimlik: her API ucu sunucuda doğrulanmış oturuma, imzaya ya da aç�
     "src/app/api/e2e/realtime-session/[access]/connected/route.ts": "yalnız E2E fikstüründe, üretimde 404",
     "src/app/api/e2e/realtime-session/[access]/tick/route.ts": "yalnız E2E fikstüründe, üretimde 404",
     "src/app/api/e2e/realtime-session/[access]/end/route.ts": "yalnız E2E fikstüründe, üretimde 404",
+    "src/app/api/e2e/realtime-session/[access]/turn/route.ts": "yalnız E2E fikstüründe, üretimde 404",
   };
   const AUTH = /withUser\(|requireUser|getUser\(|withAdaptiveUser|realtimeGuard|founderApiGuard|cronAuthorized|adminUserId\(|verifyLevelToken|duelLimit/;
 

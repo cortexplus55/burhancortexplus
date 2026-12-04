@@ -1,28 +1,16 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
 
-import {
-  BOARD_TOOL,
-  boardCardMarkdown,
-  parseBoardToolArguments,
-  sanitizeBoardCard,
-} from "@/lib/tutor/realtime/board-cards";
+import { boardCardMarkdown, sanitizeBoardCard } from "@/lib/tutor/realtime/board-cards";
 import { composeSavedTurns, conversationTitleFrom, sanitizeTurns } from "@/lib/tutor/realtime/transcript";
-import { buildRealtimeInstructions, plainHistoryText } from "@/lib/tutor/realtime-instructions";
-import { estimateRealtimeUsd, laterUsage, realtimeUsageRows, sanitizeUsage, USAGE_FIELD_CAP } from "@/lib/tutor/realtime/usage";
-import {
-  callIdFromLocation,
-  createRealtimeCall,
-  realtimeSessionConfig,
-  REALTIME_CALLS_URL,
-  safetyIdentifier,
-} from "@/lib/tutor/realtime/openai-call";
+import { buildVoiceInstructions, plainHistoryText, VOICE_HEARING_RULE, voiceGreeting } from "@/lib/tutor/realtime-instructions";
+import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
 import { readVoiceBalance, resolveRealtimeAccess } from "@/lib/tutor/realtime/access";
 import { realtimeFixtureEnabled, parseFixtureAccess } from "@/lib/tutor/realtime/fixture";
-import { BOARD_BODY_MAX, BOARD_TITLE_MAX, REALTIME_MODEL, REALTIME_VOICE } from "@/lib/tutor/realtime/config";
+import { BOARD_BODY_MAX, BOARD_TITLE_MAX } from "@/lib/tutor/realtime/config";
 import { ACTION_LABELS } from "@/lib/admin/labels";
 import { STALE_REFUND_ACTION_CODES } from "@/lib/credits/service";
 
@@ -57,11 +45,11 @@ describe("tahta kartı süzgeci", () => {
     expect(component).toContain("RichBody");
   });
 
-  it("aracın JSON'u; bozuk JSON null; araç tanımı üç tür (formül, kavram, özet)", () => {
-    expect(parseBoardToolArguments('{"kind":"formula","title":"Pisagor","body":"$a^2+b^2=c^2$"}')).toMatchObject({ kind: "formula" });
-    expect(parseBoardToolArguments("{bozuk")).toBeNull();
-    expect(BOARD_TOOL.name).toBe("tahtaya_yaz");
-    expect(BOARD_TOOL.parameters.properties.kind.enum).toEqual(["formula", "concept", "summary"]);
+  it("üç tür kart (formül, kavram, özet); bilinmeyen tür reddedilir", () => {
+    for (const kind of ["formula", "concept", "summary"]) {
+      expect(sanitizeBoardCard({ kind, title: "Başlık", body: kind === "formula" ? "$x=1$" : "Kısa metin." }), kind).toMatchObject({ kind });
+    }
+    expect(sanitizeBoardCard({ kind: "tool", title: "x", body: "y" })).toBeNull();
   });
 
   it("sohbete kayıt biçimi: formül kartı ve kilit bilgi", () => {
@@ -109,84 +97,47 @@ describe("konuşmanın sohbete kaydı", () => {
   });
 });
 
-describe("talimat", () => {
-  const input = {
-    name: "Elif",
-    calibration: "SEVİYE KALİBRASYONU: Lise (14-18).",
-    context: "ÖĞRENCİNİN ÇALIŞMA KAYITLARI (yalnız bu satırlar gerçek kayıttır):\n- Ölçülen konular: zayıf: Kesirler",
-    prep: { title: "TYT Matematik", daysLeft: 12 },
-    history: [
-      { role: "user" as const, text: "**Kesir** nedir? $\\frac{1}{2}$" },
-      { role: "assistant" as const, text: "> 📌 Sınav ipucu: ==pay== üstte." },
-    ],
-    trial: false,
-  };
-
-  it("öğrencinin adı, seviyesi, hazırlığı, kayıtları ve son sohbet girer; ses kuralları var", () => {
-    const text = buildRealtimeInstructions(input);
-    expect(text).toContain("adıyla (Elif)");
-    expect(text).toContain("SEVİYE KALİBRASYONU: Lise");
-    expect(text).toContain("AKTİF HAZIRLIK (yalnız arka plan bilgisi): TYT Matematik (sınava 12 gün var)");
-    expect(text).toContain("zayıf: Kesirler");
-    expect(text).toContain("SON SOHBET");
-    expect(text).toMatch(/15-25 saniye/);
-    expect(text).toContain("TEK, doğal bir soru ya da pas cümlesi");
-    expect(text).toContain("benzetme");
-    expect(text).toContain("tahtaya_yaz");
-    expect(text).toContain("eski konuya geri dönme");
-    expect(text).toContain("Robotik kalıp yok");
-    expect(text).not.toContain("DENEME:");
+describe("yönerge (yazı tabanlı ses motoru)", () => {
+  it("konu-tarafsız: kural en başta; hazırlık yalnız son satırda pasif bilgi; ruh hali yalnız ton", () => {
+    const text = buildVoiceInstructions({ prep: { title: "**Seçili** hazırlık", daysLeft: 12 }, mood: null });
+    expect(text.startsWith(TOPIC_FREEDOM_RULE)).toBe(true);
+    const last = text.split("\n\n").at(-1)!;
+    expect(last).toContain("PASİF BİLGİ (yalnız öğrenci bu bağlamdan söz ederse kullan)");
+    expect(last).toContain("«Seçili hazırlık», sınava 12 gün");
+    expect(text).toContain(VOICE_HEARING_RULE);
+    expect(text).toContain("[[tahta|formula|");
+    expect(text).not.toContain("tahtaya_yaz");
+    expect(buildVoiceInstructions({ prep: null, mood: null })).not.toContain("PASİF BİLGİ");
   });
 
-  it("son sohbet düz metin (Markdown okunmaz); iç sistem adı sızmaz", () => {
-    const text = buildRealtimeInstructions(input);
-    const history = text.slice(text.indexOf("SON SOHBET"));
-    expect(history).not.toMatch(/\*\*|==|\$|>/);
-    expect(plainHistoryText("**a** ==b== `c` # d")).toBe("a b c d");
+  it("iç sistem adı sızmaz; geçmiş metni düz yazı olur", () => {
+    const text = buildVoiceInstructions({ prep: { title: "Hazırlık", daysLeft: null }, mood: null });
     for (const internal of ["exam_prep", "mistake_entries", "ai_usage", "teacher.v2", "credit", "supabase", "REALTIME_", "tutor_"]) {
       expect(text, internal).not.toContain(internal);
     }
+    expect(plainHistoryText("**a** ==b== `c` # d")).toBe("a b c d");
   });
 
-  it("ad yoksa ad uydurulmaz; deneme kuralı yalnız denemede", () => {
-    const text = buildRealtimeInstructions({ ...input, name: null, history: [], trial: true });
-    expect(text).toContain("ad uydurma");
-    expect(text).toContain("DENEME:");
-    expect(text).toContain("Süreyi, ücreti ya da paketleri anma");
+  it("açılış selamı modelsiz: ad varsa adıyla, yoksa ad uydurmadan; konu önermez", () => {
+    expect(voiceGreeting("Ada")).toBe("Merhaba Ada! Seni dinliyorum, ne sormak istersin?");
+    expect(voiceGreeting(null)).toBe("Merhaba! Seni dinliyorum, ne sormak istersin?");
   });
 });
 
 describe("kullanım kaydı", () => {
-  it("ses, metin, görsel ve önbellekli girdi ayrı model adlarıyla; sıfır satır yazılmaz", () => {
-    const usage = sanitizeUsage({ textIn: 1000, textOut: 200, audioIn: 300, audioOut: 1500, cachedText: 4000, transcribeAudio: 100, responses: 3 })!;
-    const rows = realtimeUsageRows(usage);
-    expect(rows).toEqual([
-      { model: REALTIME_MODEL, tokensIn: 1000, tokensOut: 200 },
-      { model: `${REALTIME_MODEL}-audio`, tokensIn: 300, tokensOut: 1500 },
-      { model: `${REALTIME_MODEL}-cached-text`, tokensIn: 4000, tokensOut: 0 },
-      { model: "gpt-4o-transcribe", tokensIn: 30, tokensOut: 0 },
-    ]);
-    // 1000×0,6 + 200×2,4 + 300×10 + 1500×20 + 4000×0,06 (1M başına) + 30 KB × 0,033333/1000
-    expect(estimateRealtimeUsd(usage)).toBeCloseTo(0.03432 + 0.001, 4);
-  });
-
-  it("bozuk sayılar kırpılır; kümülatif görüntü geri gitmez", () => {
-    expect(sanitizeUsage({ textIn: -5, audioOut: "x", imageIn: 1e12 })).toMatchObject({ textIn: 0, imageIn: USAGE_FIELD_CAP });
-    expect(sanitizeUsage(null)).toBeNull();
-    const a = sanitizeUsage({ textIn: 10, audioOut: 50 });
-    const b = sanitizeUsage({ textIn: 5, audioOut: 80 });
-    expect(laterUsage(a, b)).toMatchObject({ textIn: 10, audioOut: 80 });
-  });
-
-  it("fiyat satırları göçte; göç yalnız ekler ve uygulandı diye işaretli (21 Kasım 2026, yayından önce)", () => {
+  it("eski sesten-sese modelin fiyat göçü tarihî kayıt olarak duruyor (yalnız ekler)", () => {
     const sql = read("supabase/migrations/20261121170000_realtime_voice_minute.sql");
     expect(sql).toContain("UYGULANDI: 21 Kasım 2026");
     expect(sql).toContain("('REALTIME_VOICE_MINUTE', 60,");
-    for (const model of ["", "-audio", "-image", "-cached-text", "-cached-audio", "-cached-image"]) {
-      expect(sql).toContain(`'${REALTIME_MODEL}${model}'`);
-    }
     expect(sql.match(/ON CONFLICT \([a-z_]+\) DO NOTHING/g)).toHaveLength(2);
     expect(sql).not.toMatch(/\b(UPDATE|DELETE|DROP|ALTER|CREATE)\b/);
+  });
+
+  it("yeni motorun modelleri fiyat tablosunda (kokpit gideri sayabilsin)", () => {
+    const prices = ["20260914120000_seed_ai_model_prices.sql", "20261121230000_gpt4o_transcribe_price.sql", "20261019130000_audio_credit_15.sql", "20261002100000_gpt6_luna_price.sql"]
+      .map((file) => read(`supabase/migrations/${file}`))
+      .join("\n");
+    for (const model of ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-mini-tts", "gpt-6-luna"]) expect(prices, model).toContain(`'${model}'`);
   });
 
   it("yönetim etiketi Türkçe; dakika kaydı takılı ayırma temizliğinde", () => {
@@ -197,71 +148,24 @@ describe("kullanım kaydı", () => {
   });
 });
 
-describe("OpenAI çağrısı (SDP sunucu üzerinden)", () => {
-  it("oturum ayarı: model, ses, Türkçe döküm, sessizlikle dönüş algılama, tahta aracı", () => {
-    const config = realtimeSessionConfig({ instructions: "x" });
-    expect(config).toMatchObject({
-      type: "realtime",
-      model: "gpt-realtime-2.1-mini",
-      output_modalities: ["audio"],
-      audio: {
-        input: {
-          noise_reduction: { type: "near_field" },
-          transcription: { model: "gpt-4o-transcribe", language: "tr" },
-          turn_detection: { type: "server_vad", interrupt_response: true, create_response: true },
-        },
-        output: { voice: REALTIME_VOICE },
-      },
-      tool_choice: "auto",
-    });
-    expect(config.tools.map((tool) => tool.name)).toEqual(["tahtaya_yaz"]);
-  });
-
-  it("Location başlığından çağrı kimliği", () => {
-    expect(callIdFromLocation("/v1/realtime/calls/rtc_123abc")).toBe("rtc_123abc");
-    expect(callIdFromLocation("https://api.openai.com/v1/realtime/calls/rtc_9?x=1")).toBe("rtc_9");
-    expect(callIdFromLocation(null)).toBeNull();
-    expect(callIdFromLocation("/v1/realtime/calls/<script>")).toBeNull();
-  });
-
-  it("çok parçalı istek: sdp + session, sunucu anahtarı ve gizli öğrenci belirteci", async () => {
-    const fetchImpl = vi.fn(async () => new Response("v=0\r\nanswer", { status: 201, headers: { Location: "/v1/realtime/calls/rtc_42" } }));
-    const result = await createRealtimeCall({
-      apiKey: "sk-live",
-      sdp: "v=0\r\noffer",
-      session: realtimeSessionConfig({ instructions: "talimat" }),
-      userId: "user-1",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-    });
-    expect(result).toEqual({ ok: true, answer: "v=0\r\nanswer", callId: "rtc_42" });
-    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(REALTIME_CALLS_URL);
-    const headers = new Headers(init.headers);
-    expect(headers.get("authorization")).toBe("Bearer sk-live");
-    expect(headers.get("openai-safety-identifier")).toBe(safetyIdentifier("user-1"));
-    expect(safetyIdentifier("user-1")).not.toContain("user-1");
-    const form = init.body as FormData;
-    expect(form.get("sdp")).toBe("v=0\r\noffer");
-    expect(JSON.parse(String(form.get("session")))).toMatchObject({ model: "gpt-realtime-2.1-mini", instructions: "talimat" });
-  });
-
-  it("hata eşlemesi: kota bitti ayrı; SDP olmayan gövde reddedilir", async () => {
-    const quota = await createRealtimeCall({
-      apiKey: "k",
-      sdp: "v=0",
-      session: realtimeSessionConfig({ instructions: "x" }),
-      userId: "u",
-      fetchImpl: (async () => new Response('{"error":{"code":"insufficient_quota"}}', { status: 429 })) as unknown as typeof fetch,
-    });
-    expect(quota).toMatchObject({ ok: false, status: 429, quotaExhausted: true });
-    const bad = await createRealtimeCall({
-      apiKey: "k",
-      sdp: "v=0",
-      session: realtimeSessionConfig({ instructions: "x" }),
-      userId: "u",
-      fetchImpl: (async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch,
-    });
-    expect(bad).toMatchObject({ ok: false, status: 502 });
+describe("eski sesten-sese (Realtime) motor yok", () => {
+  it("motor dosyaları silindi; aktif yolda realtime modeli, WebRTC ya da SDP yok", () => {
+    for (const gone of ["engine.ts", "openai-call.ts", "usage.ts"]) {
+      expect(existsSync(`src/lib/tutor/realtime/${gone}`), gone).toBe(false);
+    }
+    const files = readdirSync("src/lib/tutor/realtime")
+      .filter((file) => file.endsWith(".ts"))
+      .map((file) => `src/lib/tutor/realtime/${file}`)
+      .concat([
+        "src/lib/tutor/realtime-instructions.ts",
+        "src/components/chat/realtime/realtime-voice-bar.tsx",
+        "src/app/api/tutor/realtime-session/route.ts",
+        "src/app/api/tutor/realtime-session/turn/route.ts",
+      ]);
+    for (const file of files) {
+      const source = read(file);
+      expect(source, file).not.toMatch(/gpt-realtime|RTCPeerConnection|createDataChannel|\/v1\/realtime|realtime\/calls|"sdp"|sdp:/);
+    }
   });
 });
 
@@ -331,6 +235,8 @@ describe("fikstür ucu üretimde kapalı", () => {
     const end = await import("@/app/api/e2e/realtime-session/[access]/end/route");
     expect((await end.POST(new Request("http://x", { method: "POST", body: "{}" }), { params: Promise.resolve({ access: "paid" }) })).status).toBe(404);
     expect((await end.GET()).status).toBe(404);
+    const turn = await import("@/app/api/e2e/realtime-session/[access]/turn/route");
+    expect((await turn.POST(new Request("http://x", { method: "POST", body: "{}" }), { params: Promise.resolve({ access: "paid" }) })).status).toBe(404);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });

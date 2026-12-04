@@ -13,10 +13,11 @@ import {
   REALTIME_IMAGE_MAX,
   REALTIME_MINUTE_CREDITS,
   REALTIME_RECONNECTING_TEXT,
+  VOICE_RESEARCHING_TEXT,
   type BoardCard,
   type RealtimeVoiceId,
 } from "@/lib/tutor/realtime/config";
-import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { readVoicePrefs, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import {
   SESSION_BADGE,
@@ -290,13 +291,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         ? tutor.message
         : tutor.reconnecting
           ? REALTIME_RECONNECTING_TEXT
-          : tutor.pushToTalk && tutor.status === "listening"
-            ? tutor.talkHeld
-              ? PTT_HELD_TEXT
-              : PTT_IDLE_TEXT
-            : tutor.muted && tutor.status === "listening"
-              ? MUTED_TEXT
-              : STATUS_TEXT[tutor.status];
+          : tutor.researching && tutor.status === "thinking"
+            ? VOICE_RESEARCHING_TEXT
+            : tutor.pushToTalk && tutor.status === "listening"
+              ? tutor.talkHeld
+                ? PTT_HELD_TEXT
+                : PTT_IDLE_TEXT
+              : tutor.muted && tutor.status === "listening"
+                ? MUTED_TEXT
+                : STATUS_TEXT[tutor.status];
 
   const problem = tutor.status === "error" ? tutor.problem : null;
   const action = problem ? PROBLEM_ACTION[problem] : null;
@@ -315,9 +318,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   );
   const infoStatus: SessionBadgeStatus | null = tutor.reconnecting
     ? "reconnecting"
-    : tutor.status === "connecting" || live
-      ? (tutor.status as SessionBadgeStatus)
-      : null;
+    : tutor.researching && tutor.status === "thinking"
+      ? "researching"
+      : tutor.status === "connecting" || live
+        ? (tutor.status as SessionBadgeStatus)
+        : null;
   const info = infoStatus ? (
     <SessionInfo
       status={infoStatus}
@@ -357,9 +362,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             <span className="cx-rv-status-text">{statusText}</span>
           </div>
         )}
-        {notice ? (
+        {notice || tutor.notice ? (
           <p className="cx-rv-notice" role="alert">
-            {notice}
+            {notice ?? tutor.notice}
           </p>
         ) : null}
         {live && tutor.lowCredit ? (

@@ -11,6 +11,6 @@ export async function POST(request: Request, context: { params: Promise<{ access
   if (!fixture) return fixtureNotFound();
   const parsed = connectedBodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-  const outcome = await connectRealtimeSession(FIXTURE_SERVICE, fixtureDeps(fixture.access, fixture.voice), { userId: FIXTURE_USER_ID, body: parsed.data });
+  const outcome = await connectRealtimeSession(FIXTURE_SERVICE, fixtureDeps(fixture.access), { userId: FIXTURE_USER_ID, body: parsed.data });
   return NextResponse.json(outcome.body, { status: outcome.status });
 }

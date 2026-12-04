@@ -12,6 +12,7 @@ import {
   paidUntilMs,
   refundPlan,
   tickDecision,
+  turnWindowOpen,
   watchdogDueMs,
   type MinuteCharge,
 } from "@/lib/tutor/realtime/billing";
@@ -25,36 +26,33 @@ import {
   REALTIME_VOICE_IDS,
   REALTIME_WARN_SECONDS,
   REFUSAL_MESSAGE,
-  SDP_MAX_CHARS,
   TRANSCRIPT_MAX_TURNS,
   insufficientVoiceMessage,
   type RealtimeAccess,
   type RealtimeConnectedResponse,
-  type RealtimeCreateResponse,
   type RealtimeEndReason,
   type RealtimeEndResponse,
   type RealtimeFailure,
   type RealtimeFailureCode,
   type RealtimeMinuteOk,
   type RealtimeTickResponse,
-  type RealtimeUsageSnapshot,
+  realtimeVoice,
 } from "@/lib/tutor/realtime/config";
-import { createRealtimeCall, hangupRealtimeCall, realtimeSessionConfig, realtimeVoice } from "@/lib/tutor/realtime/openai-call";
-import { loadVoiceContext, recordRealtimeUsage, saveVoiceConversation, type VoiceContext } from "@/lib/tutor/realtime/persist";
+import { loadVoiceContext, saveVoiceConversation, type VoiceContext } from "@/lib/tutor/realtime/persist";
 import { defaultRealtimeStore, type RealtimeSessionState, type RealtimeStore } from "@/lib/tutor/realtime/store";
 import { composeSavedTurns, type SavedTurn } from "@/lib/tutor/realtime/transcript";
-import { laterUsage, sanitizeUsage } from "@/lib/tutor/realtime/usage";
 
 /*
-  Canlı sesli öğretmenin sunucu akışı (21 Kasım 2026; ücret 3 Aralık 2026 Merkezi Kredi). Dört uç (/realtime-session,
-  /connected, /tick, /end) ve bekçi bu dosyadaki işlevleri çağırır; uç dosyaları yalnız kimlik, bayrak ve hız sınırını
+  Canlı sesli öğretmenin sunucu akışı (21 Kasım 2026; ücret 3 Aralık 2026 Merkezi Kredi; 4 Aralık 2026'dan beri yazı
+  tabanlı ses motoru: sözler /turn ucunda işlenir). Uçlar (/realtime-session, /connected, /tick, /end, /turn) ve bekçi bu
+  dosyadaki işlevleri çağırır; uç dosyaları yalnız kimlik, bayrak ve hız sınırını
   yapar. Bağımlılıklar (`RealtimeDeps`) dışarıdan verilebilir: birim testleri sahteyle, fikstür ucu kimliksiz ve kredisiz
   bir yolla aynı kodu koşar.
 
   Kural özeti (ayrıntı `billing.ts`):
   - Açılış: paket kilidi yok. Kurucu muaf; öbür herkesin bakiyesi bir dakikaya (15 Kredi) yetmeli, yetmiyorsa
-    `INSUFFICIENT_CREDITS` (hiçbir şey düşmez). Sonra OpenAI çağrısı. Kredi açılışta DÜŞMEZ.
-  - /connected: bağlantı gerçekten kurulunca ilk dakikanın 15 Kredisi düşer. Yetmezse görüşme kapanır
+    `INSUFFICIENT_CREDITS` (hiçbir şey düşmez). Açılışta OpenAI'ye istek gitmez; kredi açılışta DÜŞMEZ.
+  - /connected: oturum hazır olunca (mikrofon izni ve açılıştan sonra) ilk dakikanın 15 Kredisi düşer. Yetmezse görüşme kapanır
     (`INSUFFICIENT_CREDITS`).
   - /tick: dakika başlayınca (sunucu saatiyle) o dakikanın 15 Kredisi düşer, aynı dakika ikinci kez kesilmez; yetmezse
     eksiye düşürmeden görüşme kapanır (402). Cevap bir sonraki dakikaya bakiyenin yetip yetmediğini söyler (istemci son
@@ -84,10 +82,7 @@ export type RealtimeDeps = {
   /** Dakikanın iadesi (aynı havuzlara, bir kez). */
   refund: (service: SupabaseClient, input: { userId: string; key: string; reason: string }) => Promise<{ ok: boolean; refunded: number }>;
   loadContext: typeof loadVoiceContext;
-  createCall: typeof createRealtimeCall;
-  hangup: typeof hangupRealtimeCall;
   saveConversation: typeof saveVoiceConversation;
-  recordUsage: typeof recordRealtimeUsage;
 };
 
 export function defaultRealtimeDeps(overrides: Partial<RealtimeDeps> = {}): RealtimeDeps {
@@ -111,10 +106,7 @@ export function defaultRealtimeDeps(overrides: Partial<RealtimeDeps> = {}): Real
     refund: (service, input) =>
       refundCreditsByKey(service, { userId: input.userId, originalIdempotencyKey: input.key, reason: input.reason }),
     loadContext: loadVoiceContext,
-    createCall: createRealtimeCall,
-    hangup: hangupRealtimeCall,
     saveConversation: saveVoiceConversation,
-    recordUsage: recordRealtimeUsage,
     ...overrides,
   };
 }
@@ -142,21 +134,6 @@ function insufficient(available: number): Outcome<RealtimeFailure> {
   };
 }
 
-export const createBodySchema = z.object({
-  sdp: z.string().min(10).max(SDP_MAX_CHARS),
-  conversationId: z.string().uuid().nullish(),
-  prepId: z.string().uuid().nullish(),
-  /** Öğretmenin sesi (4 Aralık 2026): yalnız listedeki sesler; yeniden bağlanmada oturumun sesi kalır. */
-  voice: z.enum(REALTIME_VOICE_IDS).optional(),
-  /** Başlangıç konuşma hızı; listede yoksa normal. */
-  speed: z.number().min(0.5).max(1.5).optional(),
-  /** Bağlantı kopunca aynı oturuma yeniden bağlanma (ek dakika ya da kredi yok). */
-  resumeSessionId: z.string().uuid().optional(),
-});
-
-/** Bir oturumda en çok bu kadar yeniden bağlanma (istemci her kopuşta en çok 3 dener; kötüye kullanım sınırı). */
-export const REALTIME_RESUME_MAX = 10;
-
 export const connectedBodySchema = z.object({
   sessionId: z.string().uuid(),
 });
@@ -164,6 +141,7 @@ export const connectedBodySchema = z.object({
 export const tickBodySchema = z.object({
   sessionId: z.string().uuid(),
   minute: z.number().int().min(2).max(1000),
+  /** Eski sekmelerin kullanım alanı: yok sayılır (gider her sözde tur ucunda yazılır). */
   usage: z.unknown().optional(),
 });
 
@@ -242,21 +220,17 @@ async function refundMinutes(
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */
-/* Kapanış: çağrıyı kapat, kurala göre iade et (bir kez).                                                             */
+/* Kapanış: kurala göre iade et (bir kez).                                                             */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/** Oturumu kapatır (çağrı + iadeler). Kilit çağıranda. Zaten kapalıysa dokunmaz. */
+/** Oturumu kapatır (iadeler). Kilit çağıranda. Zaten kapalıysa dokunmaz. */
 async function finalize(
   service: SupabaseClient,
   deps: RealtimeDeps,
   state: RealtimeSessionState,
-  input: { reason: RealtimeEndReason; at: number; hangupAfterResponse?: boolean },
+  input: { reason: RealtimeEndReason; at: number },
 ): Promise<RealtimeSessionState> {
   if (state.status === "ended") return state;
-  // Öğrenci bitirdiyse bağlantıyı istemci zaten kapattı: çağrının sunucuda kapatılması yanıtı bekletmez (yanıttan sonra).
-  const apiKey = deps.apiKey;
-  if (apiKey && input.hangupAfterResponse) deps.schedule(() => deps.hangup(apiKey, state.callId).then(() => undefined));
-  else if (apiKey) await deps.hangup(apiKey, state.callId);
   if (current(state)) {
     // Ücrete esas bitiş ödenen süreyi geçemez (bekçi geç kalsa da fazladan süre yazılmaz).
     const endedAt =
@@ -294,21 +268,20 @@ async function withLock<T>(
 
 /**
  * Bağlantı penceresinin ya da ödenen sürenin bitiminden sonra çalışır: bağlantı bildirilmediyse ya da süre uzamadıysa
- * (yeni dakika düşmediyse) çağrıyı kapatır. Durum okunamazsa (Redis ulaşılamıyor) elindeki çağrı kimliğiyle kapatır:
- * bedava konuşma kalmasın.
+ * (yeni dakika düşmediyse) oturumu kapatır. Durum okunamazsa (Redis ulaşılamıyor) dokunmaz: tur ucu da durumu okuyamadığı
+ * için söz işlemez (bedava konuşma kalmaz).
  */
 export async function runRealtimeWatchdog(
   service: SupabaseClient,
   deps: RealtimeDeps,
-  input: { sessionId: string; callId: string | null; minutesAtSchedule: number; connectedAtSchedule?: boolean; dueAt: number },
-): Promise<"extended" | "ended" | "closed" | "hung_up_blind"> {
+  input: { sessionId: string; minutesAtSchedule: number; connectedAtSchedule?: boolean; dueAt: number },
+): Promise<"extended" | "ended" | "closed" | "unreadable"> {
   const wait = input.dueAt - deps.now();
   if (wait > 0) await deps.sleep(wait);
   const read = await deps.store.get(input.sessionId);
   if (!read.ok) {
-    if (deps.apiKey) await deps.hangup(deps.apiKey, input.callId);
-    console.warn("realtime_watchdog_blind_hangup", { sessionId: input.sessionId });
-    return "hung_up_blind";
+    console.warn("realtime_watchdog_unreadable", { sessionId: input.sessionId });
+    return "unreadable";
   }
   const moved = (state: RealtimeSessionState) =>
     state.minutes.length > input.minutesAtSchedule || (!input.connectedAtSchedule && state.connectedAt !== null);
@@ -323,15 +296,11 @@ export async function runRealtimeWatchdog(
       const latest = fresh.ok ? fresh.value : null;
       if (!latest || latest.status === "ended") return "closed" as const;
       if (moved(latest)) return "extended" as const;
-      // Bağlantı hiç bildirilmedi: kredi düşmedi, çağrı kapanır. Bağlandıysa süre uzamadı.
+      // Bağlantı hiç bildirilmedi: kredi düşmedi, oturum kapanır. Bağlandıysa süre uzamadı.
       await finalize(service, deps, latest, {
         reason: latest.connectedAt === null ? "disconnected" : "watchdog",
         at: deps.now(),
       });
-      if (!latest.usageRecorded && latest.usage) {
-        await deps.recordUsage(service, { userId: latest.userId, usage: latest.usage });
-        latest.usageRecorded = true;
-      }
       await deps.store.put(latest);
       console.info("realtime_session_ended", {
         sessionId: latest.id,
@@ -349,7 +318,6 @@ function scheduleWatchdog(service: SupabaseClient, deps: RealtimeDeps, state: Re
   deps.schedule(() =>
     runRealtimeWatchdog(service, deps, {
       sessionId: state.id,
-      callId: state.callId,
       minutesAtSchedule: state.minutes.length,
       connectedAtSchedule: state.connectedAt !== null,
       dueAt,
@@ -381,72 +349,73 @@ async function closePrevious(service: SupabaseClient, deps: RealtimeDeps, userId
   return true;
 }
 
-export type CreateInput = {
-  userId: string;
-  body: z.infer<typeof createBodySchema>;
-};
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* Yazı tabanlı ses motoru (4 Aralık 2026): oturum SDP'siz açılır, sözler tur ucunda işlenir                         */
+/* ---------------------------------------------------------------------------------------------------------------- */
 
-export async function createRealtimeSession(
+export const voiceCreateBodySchema = z.object({
+  conversationId: z.string().uuid().nullish(),
+  prepId: z.string().uuid().nullish(),
+  /** Öğretmenin sesi (yalnız listedeki sesler); görüşme boyunca aynı. */
+  voice: z.enum(REALTIME_VOICE_IDS).optional(),
+  /** Başlangıç konuşma hızı (her tur kendi hızını gönderir). */
+  speed: z.number().min(0.5).max(1.5).optional(),
+});
+
+export type VoiceCreateResponse =
+  | {
+      ok: true;
+      sessionId: string;
+      access: RealtimeAccess;
+      minuteSeconds: number;
+      minuteCredits: number;
+      warnSeconds: number;
+      maxSeconds: number;
+      tickLeadSeconds: number;
+      boardCardMax: number;
+    }
+  | RealtimeFailure;
+
+/**
+ * Oturum açılışı (yazı tabanlı motor). Kural eskisiyle aynı: paket kilidi yok, kurucu muaf, öbür herkesin bakiyesi bir
+ * dakikaya (15 Kredi) yetmeli; kredi açılışta DÜŞMEZ (ilk dakika /connected'da). OpenAI'ye açılışta istek gitmez:
+ * yönerge (konu-tarafsız), kayıtlı son mesajlar ve açılış selamı oturum durumuna bir kez yazılır.
+ */
+export async function createVoiceSession(
   service: SupabaseClient,
   deps: RealtimeDeps,
-  input: CreateInput,
-): Promise<Outcome<RealtimeCreateResponse>> {
+  input: { userId: string; body: z.infer<typeof voiceCreateBodySchema> },
+): Promise<Outcome<VoiceCreateResponse>> {
   if (!deps.apiKey) return refusal(503, "unavailable");
   const { userId, body } = input;
-  if (!/^v=0/.test(body.sdp.trim())) return refusal(400, "failed");
-  if (body.resumeSessionId) return resumeRealtimeSession(service, deps, { userId, body, sessionId: body.resumeSessionId });
-
   const decision = await deps.access(service, userId);
   const access: RealtimeAccess = decision.kind;
-  // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; bakiye bir dakikaya yetmeli. Burada kredi DÜŞMEZ.
   if (access !== "founder") {
     const balance = await deps.balance(service, userId);
     if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
   }
-
-  // Talimatın okumaları önceki oturum kapanırken paralel başlar (açılış gecikmesi kısalsın).
+  // Yönergenin okumaları önceki oturum kapanırken paralel başlar (açılış gecikmesi kısalsın).
   const contextWork: Promise<VoiceContext> = deps.loadContext(service, userId, {
     conversationId: body.conversationId ?? null,
     prepId: body.prepId ?? null,
-    trial: false,
   });
-
   if (!(await closePrevious(service, deps, userId))) {
     void contextWork.catch(() => undefined);
     return refusal(503, "busy");
   }
-
-  const sessionId = deps.newId();
   let context: VoiceContext;
   try {
     context = await contextWork;
   } catch {
     return refusal(503, "failed");
   }
-
-  const call = await deps.createCall({
-    apiKey: deps.apiKey,
-    sdp: body.sdp,
-    session: realtimeSessionConfig({
-      instructions: context.instructions,
-      sttTerms: context.sttTerms ?? [],
-      voice: body.voice,
-      speed: body.speed,
-    }),
-    userId,
-  });
-  if (!call.ok) {
-    console.warn("realtime_call_create_failed", { status: call.status, quota: call.quotaExhausted, detail: call.message.slice(0, 160) });
-    return refusal(call.quotaExhausted ? 503 : 502, call.quotaExhausted ? "unavailable" : "failed");
-  }
-
+  const sessionId = deps.newId();
   const state: RealtimeSessionState = {
     id: sessionId,
     userId,
     billing: 2,
-    callId: call.callId,
+    engine: "text",
     voice: realtimeVoice(body.voice),
-    reconnects: 0,
     access,
     startedAt: deps.now(),
     connectedAt: null,
@@ -458,25 +427,21 @@ export async function createRealtimeSession(
     endReason: null,
     conversationId: context.conversationId,
     prepId: context.prepId,
-    usage: null,
-    usageRecorded: false,
     saved: false,
     savedConversationId: null,
+    instructions: context.instructions,
+    seedHistory: context.seedHistory.slice(-6),
+    greeting: context.greeting,
   };
   const stored = (await deps.store.put(state)) && (await deps.store.setUserSession(userId, sessionId));
-  if (!stored) {
-    // Süre sayılamaz: çağrı açık bırakılmaz (kredi düşmedi).
-    await deps.hangup(deps.apiKey, call.callId);
-    return refusal(503, "busy");
-  }
+  if (!stored) return refusal(503, "busy");
   scheduleWatchdog(service, deps, state);
-  console.info("realtime_session_started", { sessionId, access, hasCallId: Boolean(call.callId) });
+  console.info("voice_session_started", { sessionId, access, engine: "text" });
   return {
     status: 200,
     body: {
       ok: true,
       sessionId,
-      sdp: call.answer,
       access,
       minuteSeconds: REALTIME_MINUTE_SECONDS,
       minuteCredits: REALTIME_MINUTE_CREDITS,
@@ -488,104 +453,27 @@ export async function createRealtimeSession(
   };
 }
 
-/* ---------------------------------------------------------------------------------------------------------------- */
-/* Yeniden bağlanma (4 Aralık 2026): aynı oturum, yeni bağlantı, ek kredi yok                                        */
-/* ---------------------------------------------------------------------------------------------------------------- */
-
 /**
- * Wi-Fi / mobil veri geçişinde kopan bağlantı için yeni bir OpenAI çağrısı AYNI oturuma bağlanır. Dakikalar bağlantı
- * anından (sunucu saatiyle) saymayı sürdürür: yeniden bağlanma ne yeni dakika ne kredi düşürür, /connected yeniden
- * çağrılmaz. Konuşma geçmişini istemci yeni bağlantıya aktarır (satırlar ve görselin notu); talimat "selam verme,
- * kaldığın yerden sürdür" der. Oturumun sesi korunur. Eski çağrı kapatılır. Bağlantısı hiç kurulmamış, kapanmış ya da
- * başkasının oturumu yeniden açılmaz.
+ * Tur ucunun oturum denetimi: öğrencinin, açık, yazı tabanlı motorun oturumu; bağlantı bildirilmiş ve ödenen süre
+ * dolmamış olmalı (`turnWindowOpen`). Değilse ret (söz işlenmez, model çağrılmaz).
  */
-async function resumeRealtimeSession(
-  service: SupabaseClient,
+export async function loadVoiceTurnState(
   deps: RealtimeDeps,
-  input: { userId: string; body: z.infer<typeof createBodySchema>; sessionId: string },
-): Promise<Outcome<RealtimeCreateResponse>> {
-  const apiKey = deps.apiKey;
-  if (!apiKey) return refusal(503, "unavailable");
-  const { userId, body, sessionId } = input;
-  const read = await deps.store.get(sessionId);
-  if (!read.ok) return refusal(503, "busy");
-  const before = read.value;
-  if (!before || before.userId !== userId || !current(before)) return refusal(404, "session_gone");
-  if (before.status === "ended") return refusal(409, before.endReason === "quota" ? "quota" : "session_gone");
-  if (before.connectedAt === null || (before.reconnects ?? 0) >= REALTIME_RESUME_MAX) return refusal(409, "session_gone");
-
-  let context: VoiceContext;
-  try {
-    context = await deps.loadContext(service, userId, {
-      conversationId: before.conversationId,
-      prepId: before.prepId,
-      trial: false,
-      resumed: true,
-    });
-  } catch {
-    return refusal(503, "failed");
+  input: { userId: string; sessionId: string },
+): Promise<{ ok: true; state: RealtimeSessionState } | { ok: false; outcome: Outcome<RealtimeFailure> }> {
+  const read = await deps.store.get(input.sessionId);
+  if (!read.ok) return { ok: false, outcome: refusal(503, "busy") };
+  const state = read.value;
+  if (!state || state.userId !== input.userId || !current(state) || state.engine !== "text") {
+    return { ok: false, outcome: refusal(404, "session_gone") };
   }
-  const call = await deps.createCall({
-    apiKey,
-    sdp: body.sdp,
-    session: realtimeSessionConfig({
-      instructions: context.instructions,
-      sttTerms: context.sttTerms ?? [],
-      voice: before.voice,
-      speed: body.speed,
-    }),
-    userId,
-  });
-  if (!call.ok) {
-    console.warn("realtime_resume_call_failed", { status: call.status, quota: call.quotaExhausted });
-    return refusal(call.quotaExhausted ? 503 : 502, call.quotaExhausted ? "unavailable" : "failed");
+  if (state.status === "ended") {
+    return { ok: false, outcome: refusal(409, state.endReason === "quota" ? "quota" : "session_gone") };
   }
-  const dropNewCall = () => deps.schedule(() => deps.hangup(apiKey, call.callId).then(() => undefined));
-  return withLock<Outcome<RealtimeCreateResponse>>(
-    deps,
-    sessionId,
-    async () => {
-      const fresh = await deps.store.get(sessionId);
-      const state = fresh.ok ? fresh.value : null;
-      if (!state || state.userId !== userId || state.status === "ended") {
-        dropNewCall();
-        return refusal(409, state?.endReason === "quota" ? "quota" : "session_gone");
-      }
-      const previousCall = state.callId;
-      state.callId = call.callId;
-      state.reconnects = (state.reconnects ?? 0) + 1;
-      if (!(await deps.store.put(state))) {
-        dropNewCall();
-        return refusal(503, "busy");
-      }
-      if (previousCall && previousCall !== call.callId) {
-        deps.schedule(() => deps.hangup(apiKey, previousCall).then(() => undefined));
-      }
-      // Bekçi yeni çağrı kimliğini bilsin (ödenen süre aynı; yeni dakika yok).
-      scheduleWatchdog(service, deps, state);
-      console.info("realtime_session_resumed", { sessionId, reconnects: state.reconnects });
-      return {
-        status: 200,
-        body: {
-          ok: true,
-          sessionId,
-          sdp: call.answer,
-          access: state.access,
-          minuteSeconds: REALTIME_MINUTE_SECONDS,
-          minuteCredits: REALTIME_MINUTE_CREDITS,
-          warnSeconds: REALTIME_WARN_SECONDS,
-          maxSeconds: REALTIME_MAX_SESSION_SECONDS,
-          tickLeadSeconds: REALTIME_TICK_LEAD_SECONDS,
-          boardCardMax: BOARD_CARD_MAX,
-          resumed: true,
-        },
-      };
-    },
-    () => {
-      dropNewCall();
-      return refusal(503, "busy");
-    },
-  );
+  if (!turnWindowOpen({ connectedAt: state.connectedAt, minutes: state.minutes.length, now: deps.now() })) {
+    return { ok: false, outcome: refusal(409, state.connectedAt === null ? "session_gone" : "quota") };
+  }
+  return { ok: true, state };
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */
@@ -649,7 +537,6 @@ export async function tickRealtimeSession(
       const state = read.value;
       if (!state || state.userId !== userId || !current(state)) return refusal(404, "session_gone");
       if (state.status === "ended") return refusal(409, state.endReason === "quota" ? "quota" : "session_gone");
-      state.usage = laterUsage(state.usage, sanitizeUsage(body.usage));
       const now = deps.now();
       const decision = tickDecision({
         connectedAt: state.connectedAt,
@@ -707,11 +594,7 @@ export async function endRealtimeSession(
       const state = read.value;
       if (!state || state.userId !== userId) return refusal(404, "session_gone");
       const now = deps.now();
-      state.usage = laterUsage(state.usage, sanitizeUsage(body.usage));
-
-      if (state.status === "active") {
-        await finalize(service, deps, state, { reason: body.reason, at: now, hangupAfterResponse: true });
-      }
+      if (state.status === "active") await finalize(service, deps, state, { reason: body.reason, at: now });
 
       let messages: SavedTurn[] = [];
       if (!state.saved) {
@@ -729,10 +612,6 @@ export async function endRealtimeSession(
             state.savedConversationId = saved;
           }
         }
-      }
-      if (!state.usageRecorded && state.usage) {
-        await deps.recordUsage(service, { userId, usage: state.usage });
-        state.usageRecorded = true;
       }
       await deps.store.put(state);
       const minutes = current(state) ? chargedMinutes(state.minutes) : 0;
@@ -756,9 +635,4 @@ export async function endRealtimeSession(
     },
     () => refusal(503, "busy"),
   );
-}
-
-/** Gövdeden kullanım (testler ve fikstür için dışa açık). */
-export function usageFromBody(raw: unknown): RealtimeUsageSnapshot | null {
-  return sanitizeUsage(raw);
 }

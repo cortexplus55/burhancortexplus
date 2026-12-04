@@ -14,7 +14,7 @@ import {
 } from "@/lib/companion/daily-mood";
 import { moodPrompt } from "@/lib/learning/session-signals";
 import { openingStage } from "@/lib/learning/lesson-open";
-import { buildRealtimeInstructions } from "@/lib/tutor/realtime-instructions";
+import { buildVoiceInstructions } from "@/lib/tutor/realtime-instructions";
 import {
   buildChatActions,
   conversationTopic,
@@ -92,17 +92,9 @@ describe("günlük ruh hali", () => {
     expect(moodPrompt("ready")).toContain(getDailyMoodPromptDirective("great"));
   });
 
-  it("canlı sesli öğretmenin talimatı ruh halini taşır; normalde taşımaz", () => {
-    const base: Parameters<typeof buildRealtimeInstructions>[0] = {
-      name: "Deniz",
-      calibration: "",
-      context: "",
-      prep: null,
-      history: [],
-      trial: false,
-    };
-    const stressed = buildRealtimeInstructions({ ...base, mood: "stressed" });
-    const normal = buildRealtimeInstructions({ ...base, mood: "normal" });
+  it("canlı sesli öğretmenin yönergesi ruh halini taşır; normalde taşımaz", () => {
+    const stressed = buildVoiceInstructions({ prep: null, mood: "stressed" });
+    const normal = buildVoiceInstructions({ prep: null, mood: "normal" });
     expect(stressed).toContain(getDailyMoodPromptDirective("stressed"));
     expect(normal).not.toContain(getDailyMoodPromptDirective("stressed"));
   });

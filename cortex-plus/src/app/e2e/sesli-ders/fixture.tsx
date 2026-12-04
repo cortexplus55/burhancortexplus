@@ -4,7 +4,7 @@ import { useState } from "react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
 import { RealtimeVoiceBar } from "@/components/chat/realtime/realtime-voice-bar";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
-import type { TranscriptUpdate } from "@/lib/tutor/realtime/engine";
+import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import type { RealtimeEndResult } from "@/lib/tutor/realtime/use-realtime-tutor";
 
 /*

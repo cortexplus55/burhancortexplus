@@ -1,0 +1,158 @@
+import { VOICE_GROUNDING_TIMEOUT_MS } from "@/lib/tutor/realtime/config";
+
+/*
+  Sesli öğretmenin araştırma katmanı (4 Aralık 2026, yazı tabanlı ses motoru). Gecikme için yalnız gerektiğinde çalışır:
+    - Belge araması (öğrencinin yüklediği belgeler, mevcut RAG): soru öğrencinin kendi materyaline gönderme yapıyorsa.
+    - Web araması (OpenAI web arama aracı; depoda başka web/bilgi arama aracı yok): konuşma tanıma bir kelimeden emin
+      değilse ("[belirsiz: …]") ya da soru güncel, resmî ya da doğrulama gerektiren bir bilgi istiyorsa.
+  Basit açıklama, sohbet ve hesap sorularında arama yok. Ayrıca öğretmenin kendisi tanımadığı bir terim için arama
+  aracını (`arastir`) çağırabilir (`voice-turn.ts`). Karar modelsizdir ve dersten bağımsızdır: hiçbir ders, terim ya da
+  örnek listesi taşımaz; yalnız Türkçenin genel ifade kalıplarına bakar.
+
+  Belge ve web aynı anda çalışır; toplam süre VOICE_GROUNDING_TIMEOUT_MS. Süre dolarsa elde ne varsa onunla devam
+  edilir ve yönergeye "doğrulayamadın" notu girer: öğretmen uydurmaz, doğrulayamadığını söyler.
+*/
+
+export type GroundingPlan = { documents: boolean; web: boolean; webQuery: string | null; reasons: string[] };
+
+/**
+ * Kelime başı: JavaScript'in `\b`'si yalnız ASCII harfleri tanır ("ş", "ö" ile başlayan kelimede sınır bulmaz); bu
+ * yüzden harf ve rakam tabanlı geriye bakış.
+ */
+const START = "(?<![\\p{L}\\p{N}])";
+
+/** Öğrencinin kendi materyaline gönderme (belge, not, dosya, sayfa). */
+const MATERIAL_CUE = new RegExp(
+  `${START}(belge(m|ler|lerim|mde|mdeki|deki|de|yi)?|dosya(m|mda|daki|yı)?|not(um|umda|umdaki|larım|larımda|larımdaki|larda|lardaki)(?![\\p{L}])|ders not(u|ları|larımda)|pdf|slayt(lar|ta|taki)?|sunum(da|daki)?|yüklediğim|yüklediğin|kitabımda|kitaptaki|föy(de|deki)?|sayfa \\d+|\\d+\\. sayfa)`,
+  "iu",
+);
+
+/** Güncel, resmî ya da doğrulama gerektiren bilgi (dersten bağımsız ifade kalıpları). */
+const VERIFY_CUE = new RegExp(
+  `${START}(güncel|en son|son durum|şu an(ki|da)?|günümüzde|bugün(kü)?|bu yıl(ki)?|geçen yıl|20[2-3]\\d|yürürlük(te|teki)?|mevzuat|yönetmeli(k|ğ)|genelge|resm[iî] gazete|kanun(un|da)? (no|numara|\\d)|madde \\d+|istatisti(k|ğ)|nüfus(u)?|fiyat(ı)?|kim (kazandı|seçildi|atandı)|teyit|doğrula|kaynağı (ne|nedir)|kaynak göster)`,
+  "iu",
+);
+
+/** Arama kararı (saf). */
+export function planGrounding(input: { text: string; uncertain: readonly string[] }): GroundingPlan {
+  const text = input.text.trim();
+  const reasons: string[] = [];
+  const documents = MATERIAL_CUE.test(text);
+  if (documents) reasons.push("material");
+  const uncertain = input.uncertain.filter((word) => word.trim());
+  if (uncertain.length) reasons.push("uncertain");
+  const verify = VERIFY_CUE.test(text);
+  if (verify) reasons.push("verify");
+  const web = uncertain.length > 0 || verify;
+  const webQuery = web ? webQueryFor(text, uncertain) : null;
+  return { documents, web, webQuery, reasons };
+}
+
+/**
+ * Web sorgusu: belirsiz kelimeler öne (doğrulanacak olan onlar), ardından sözün kendisi. Sorgu ders terimi olarak
+ * çerçevelenir: bozuk duyulmuş sıradan kelimeler kişi ya da firma kayıtlarıyla eşleşmesin.
+ */
+export function webQueryFor(text: string, uncertain: readonly string[]): string {
+  const clipped = text.length > 300 ? `${text.slice(0, 299).trimEnd()}…` : text;
+  if (!uncertain.length) return clipped;
+  return (
+    `Ders ya da sınav konusu olarak ${uncertain.map((word) => `"${word}"`).join(" ")} diye bir terim var mı, ne anlama ` +
+    `gelir? Ses tanıma kelimeyi bozmuş olabilir; benzer sesli akademik terimi düşün. Bağlam: ${clipped}`
+  );
+}
+
+export type DocumentSnippet = { documentName: string; pageNumber: number | null; content: string };
+export type WebFinding = { text: string };
+
+export type GroundingResult = {
+  documents: DocumentSnippet[];
+  web: WebFinding | null;
+  /** Süre doldu ya da arama düştü: istenen bir kaynak gelmedi. */
+  missing: ("documents" | "web")[];
+  ms: number;
+};
+
+export type GroundingDeps = {
+  searchDocuments: (query: string, signal: AbortSignal) => Promise<DocumentSnippet[]>;
+  searchWeb: (query: string, signal: AbortSignal) => Promise<WebFinding | null>;
+  now: () => number;
+};
+
+const SNIPPET_CHARS = 700;
+const SNIPPET_MAX = 4;
+
+/** İstenen aramaları aynı anda çalıştırır; toplam süre dolunca elindekiyle döner (asla fırlatmaz). */
+export async function runGrounding(
+  plan: GroundingPlan,
+  deps: GroundingDeps,
+  input: { query: string; signal: AbortSignal; timeoutMs?: number },
+): Promise<GroundingResult> {
+  const started = deps.now();
+  const timeoutMs = input.timeoutMs ?? VOICE_GROUNDING_TIMEOUT_MS;
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  input.signal.addEventListener("abort", stop, { once: true });
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const deadline = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  const settle = async <T>(work: Promise<T>): Promise<T | "timeout" | "failed"> => {
+    try {
+      return await Promise.race([work, deadline]);
+    } catch {
+      return "failed";
+    }
+  };
+  const [documents, web] = await Promise.all([
+    plan.documents ? settle(deps.searchDocuments(input.query, controller.signal)) : Promise.resolve(null),
+    plan.web ? settle(deps.searchWeb(plan.webQuery ?? input.query, controller.signal)) : Promise.resolve(null),
+  ]);
+  if (timer) clearTimeout(timer);
+  // Süresi dolan arama durdurulur (gider ve bağlantı boşa sürmesin).
+  controller.abort();
+  input.signal.removeEventListener("abort", stop);
+  const missing: ("documents" | "web")[] = [];
+  const docs =
+    Array.isArray(documents)
+      ? documents.slice(0, SNIPPET_MAX).map((item) => ({ ...item, content: clip(item.content, SNIPPET_CHARS) }))
+      : [];
+  if (plan.documents && !Array.isArray(documents)) missing.push("documents");
+  const found = web && typeof web === "object" && "text" in web && web.text.trim() ? { text: clip(web.text, 1400) } : null;
+  if (plan.web && !found) missing.push("web");
+  return { documents: docs, web: found, missing, ms: deps.now() - started };
+}
+
+const clip = (text: string, max: number) => {
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
+};
+
+/**
+ * Araştırmanın yönergeye giren bloğu (sistem mesajı, öğrencinin sözünden hemen önce). Bulunamayan ya da süresi dolan
+ * kaynak açıkça söylenir: öğretmen doğrulayamadığı bilgiyi uydurmaz.
+ */
+export function groundingBlock(result: GroundingResult | null): string | null {
+  if (!result) return null;
+  const lines: string[] = [];
+  if (result.documents.length) {
+    lines.push("ÖĞRENCİNİN BELGELERİNDEN (yalnız bu satırlar belgede gerçekten yazıyor):");
+    for (const item of result.documents) {
+      const page = item.pageNumber ? `, s. ${item.pageNumber}` : "";
+      lines.push(`- [${clip(item.documentName, 80)}${page}] ${item.content}`);
+    }
+  }
+  if (result.web) {
+    lines.push(
+      "WEB ARAŞTIRMASI (doğrulanmış kaynaklardan özet; içinde yaşayan bir kişinin adı, iletişim, iş ya da kişisel " +
+        "bilgisi varsa öğrenciye söyleme, soruyu ders terimi olarak netleştir):",
+      result.web.text,
+    );
+  }
+  if (result.missing.length) {
+    const what = result.missing.map((kind) => (kind === "documents" ? "öğrencinin belgeleri" : "web kaynakları")).join(" ve ");
+    lines.push(
+      `ARAŞTIRMA EKSİK: ${what} süre içinde doğrulanamadı. Emin olmadığın kısmı uydurma; doğrulayamadığını tek cümleyle açıkça söyle.`,
+    );
+  }
+  return lines.length ? lines.join("\n") : null;
+}
