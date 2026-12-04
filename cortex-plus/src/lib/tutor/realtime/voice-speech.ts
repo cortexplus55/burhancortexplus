@@ -90,10 +90,19 @@ export async function searchVoiceDocuments(
   return matches.map((match) => ({ documentName: match.documentName, pageNumber: match.pageNumber, content: match.content }));
 }
 
+/*
+  Canlı ölçüm (4 Aralık 2026): bir ders terimi ses tanımada iki sıradan kelimeye bozulunca arama, o kelimelerle eşleşen
+  gerçek bir kişinin adını ve çalıştığı yeri buldu, öğretmen de bunu öğrenciye söyledi. Arama bu yüzden ders bağlamıyla
+  sınırlı ve yaşayan kişilerin kişisel bilgisini yazmaz; bozuk duyulmuş kelime için benzer sesli ders terimi önerir.
+*/
 export const WEB_SEARCH_INSTRUCTION =
-  "Türkçe yaz. Aşağıdaki soruyu ya da terimi web'de doğrula. En çok dört kısa cümleyle yalnız güvenilir kaynaklarda " +
-  "doğrulanmış bilgiyi yaz ve kaynak sitelerin adlarını parantez içinde ver. Terim gerçekten yoksa ya da " +
-  "doğrulanamıyorsa yalnız 'doğrulanamadı' yaz ve en çok iki gerçek yakın terimi öner. Tahmin etme.";
+  "Türkçe yaz. Bir öğrencinin ders, sınav ya da genel kültür sorusunu doğruluyorsun: aşağıdaki soruyu ya da terimi " +
+  "ders bağlamında web'de doğrula. En çok dört kısa cümleyle yalnız güvenilir kaynaklarda doğrulanmış bilgiyi yaz ve " +
+  "kaynak sitelerin adlarını parantez içinde ver. Sorudaki kelimeler ses tanımada bozulmuş olabilir: benzer sesli bir " +
+  "ders terimi varsa onu öner. Terim gerçekten yoksa ya da doğrulanamıyorsa yalnız 'doğrulanamadı' yaz ve en çok iki " +
+  "gerçek yakın terimi öner. Tahmin etme. Kişi kaydı, rehber, firma, meslek odası ve sosyal medya sayfalarını kaynak " +
+  "alma. Yaşayan bir kişinin adını, iletişim, adres, iş ya da kişisel bilgisini hiç yazma, adını anma bile " +
+  "(tarihî ve bilimsel kişiler ders konusudur); soru böyle bir kişiyle eşleşiyorsa yalnız 'kişisel bilgi verilmez' yaz.";
 
 export async function searchVoiceWeb(
   client: OpenAI,

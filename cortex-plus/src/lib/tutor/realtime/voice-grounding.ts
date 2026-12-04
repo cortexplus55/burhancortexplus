@@ -48,11 +48,17 @@ export function planGrounding(input: { text: string; uncertain: readonly string[
   return { documents, web, webQuery, reasons };
 }
 
-/** Web sorgusu: belirsiz kelimeler öne (doğrulanacak olan onlar), ardından sözün kendisi. */
+/**
+ * Web sorgusu: belirsiz kelimeler öne (doğrulanacak olan onlar), ardından sözün kendisi. Sorgu ders terimi olarak
+ * çerçevelenir: bozuk duyulmuş sıradan kelimeler kişi ya da firma kayıtlarıyla eşleşmesin.
+ */
 export function webQueryFor(text: string, uncertain: readonly string[]): string {
   const clipped = text.length > 300 ? `${text.slice(0, 299).trimEnd()}…` : text;
   if (!uncertain.length) return clipped;
-  return `${uncertain.map((word) => `"${word}"`).join(" ")} terimi gerçekten var mı, ne anlama gelir? Bağlam: ${clipped}`;
+  return (
+    `Ders ya da sınav konusu olarak ${uncertain.map((word) => `"${word}"`).join(" ")} diye bir terim var mı, ne anlama ` +
+    `gelir? Ses tanıma kelimeyi bozmuş olabilir; benzer sesli akademik terimi düşün. Bağlam: ${clipped}`
+  );
 }
 
 export type DocumentSnippet = { documentName: string; pageNumber: number | null; content: string };
@@ -136,7 +142,11 @@ export function groundingBlock(result: GroundingResult | null): string | null {
     }
   }
   if (result.web) {
-    lines.push("WEB ARAŞTIRMASI (doğrulanmış kaynaklardan özet):", result.web.text);
+    lines.push(
+      "WEB ARAŞTIRMASI (doğrulanmış kaynaklardan özet; içinde yaşayan bir kişinin adı, iletişim, iş ya da kişisel " +
+        "bilgisi varsa öğrenciye söyleme, soruyu ders terimi olarak netleştir):",
+      result.web.text,
+    );
   }
   if (result.missing.length) {
     const what = result.missing.map((kind) => (kind === "documents" ? "öğrencinin belgeleri" : "web kaynakları")).join(" ve ");
