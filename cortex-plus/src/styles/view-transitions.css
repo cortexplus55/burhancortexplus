@@ -1,0 +1,103 @@
+/*
+ * Sinematik ekran geçişi (5 Aralık 2026, `lib/ui/view-transition-nav.ts`). Yalnız geçiş sürerken (`html[data-vt]`)
+ * adlar verilir: üst çubuk ve telefonun alt çubuğu yerinde durur, aktif sekme hapı eski yerinden yenisine süzülür,
+ * içerik yönüne göre kayarak gelir.
+ *
+ * Eski ekran tam opak ve yerinde kalır; yeni ekran onun üstüne opaklıkla gelir. İkisi birlikte kaymadığı için kenarda
+ * boşluk açılmaz ve iki görüntü toplanıp parlamaz (`mix-blend-mode: normal`). Hareket azaltmada geçiş hiç başlamaz
+ * (işlev tarafında); buradaki kural ikinci güvence.
+ */
+
+html[data-vt] .cx-home-top {
+  view-transition-name: cx-top;
+}
+
+html[data-vt] .cp-sor-bottomnav {
+  view-transition-name: cx-bottomnav;
+}
+
+html[data-vt] .cx-home-tab[aria-current="page"] {
+  view-transition-name: cx-tab-top;
+}
+
+html[data-vt] .cp-sor-bottomnav-link[aria-current="page"] {
+  view-transition-name: cx-tab-bottom;
+}
+
+/* Çubuklar yerinde: eski görüntü gizli, yenisi hemen. */
+::view-transition-group(cx-top),
+::view-transition-group(cx-bottomnav) {
+  animation: none;
+}
+
+::view-transition-old(cx-top),
+::view-transition-old(cx-bottomnav) {
+  display: none;
+}
+
+::view-transition-new(cx-top),
+::view-transition-new(cx-bottomnav) {
+  animation: none;
+}
+
+/* Aktif sekme hapı: eski yerinden yenisine, hafif yaylı. */
+::view-transition-group(cx-tab-top),
+::view-transition-group(cx-tab-bottom) {
+  animation-duration: 360ms;
+  animation-timing-function: cubic-bezier(0.3, 1.25, 0.6, 1);
+}
+
+::view-transition-old(cx-tab-top),
+::view-transition-old(cx-tab-bottom),
+::view-transition-new(cx-tab-top),
+::view-transition-new(cx-tab-bottom) {
+  animation-duration: 240ms;
+}
+
+/* İçerik: eski yerinde ve opak; yeni onun üstüne gelir. */
+::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: cx-vt-rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-vt="forward"]::view-transition-new(root) {
+  animation-name: cx-vt-from-right;
+}
+
+html[data-vt="back"]::view-transition-new(root) {
+  animation-name: cx-vt-from-left;
+}
+
+@keyframes cx-vt-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes cx-vt-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+@keyframes cx-vt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

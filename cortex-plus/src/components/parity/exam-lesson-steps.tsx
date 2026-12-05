@@ -80,6 +80,7 @@ import { LiveWords } from "@/components/parity/live-notebook/live-words";
 import { useLivePrefs } from "@/components/parity/live-notebook/live-prefs";
 import { useLiveWriting } from "@/components/parity/live-notebook/use-live-writing";
 import { LiveControls, LivePen } from "@/components/parity/live-notebook/live-controls";
+import { useStepEnter } from "@/lib/ui/use-step-enter";
 import "@/styles/live-notebook.css";
 import "@/styles/exam-lesson-steps.css";
 
@@ -1077,8 +1078,14 @@ export function ExamLessonSteps({
   sourceCorrection = null,
   brief = null,
   live = null,
+  stepMotion = false,
 }: {
   lesson: PlayLesson;
+  /**
+   * Sinematik adım geçişi (5 Aralık 2026): yeni adım ilerleme yönünden kayarak gelir (`useStepEnter`). Yalnız yol
+   * dersinde verilir; tur, ders sayfası ve fikstürler bugünkü gibi.
+   */
+  stepMotion?: boolean;
   /**
    * Canlı Defter Modu (28 Kasım 2026): anlatım ve kapanış adımları kelime kelime yazılır, vurgular fosforlu kalemle
    * çizilir; Gece / Defter görünümü ve hız bu cihazda saklanır. Yalnız yol dersinde verilir; verilmezse ders bugünkü
@@ -1275,6 +1282,7 @@ export function ExamLessonSteps({
   const liveOn = Boolean(live);
   const livePrefs = useLivePrefs();
   const liveScopeRef = useRef<HTMLDivElement | null>(null);
+  useStepEnter(() => [liveScopeRef.current], index, stepMotion);
   const livePenRef = useRef<HTMLSpanElement | null>(null);
   const lessonStars = prepStars("lesson", null, null);
   const knownMinutes = typeof plannedMinutes === "number" && plannedMinutes > 0 ? plannedMinutes : null;

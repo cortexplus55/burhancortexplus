@@ -67,6 +67,7 @@ export function QuizPlay({ life }: { life: NodeLifecycle }) {
             mood={isTimedExam ? null : mood}
             usedHint={Boolean(hintAt[String(index)])}
             eliminated={eliminatedAt[String(index)]}
+            stepMotion={!isTimedExam}
             serverCheck={payload.answerCheck === "server" && !isTimedExam}
             checkError={answerCheckError}
             onContinue={() => {

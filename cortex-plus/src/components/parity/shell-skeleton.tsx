@@ -15,6 +15,8 @@ import { meterValue } from "@/lib/credits/wallet-view";
 import type { PlanIdentity } from "@/lib/student/plan-identity";
 import { readShellSnapshot } from "@/lib/ui/shell-snapshot";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
+import { usePathCommitted } from "@/lib/ui/view-transition-nav";
+import "@/styles/view-transitions.css";
 import { cn } from "@/lib/utils";
 
 /**
@@ -139,6 +141,8 @@ function SkeletonContent({ kind }: { kind: SkeletonKind }) {
 
 export function ShellSkeleton() {
   const pathname = usePathname() ?? "";
+  // Sinematik geçiş (5 Aralık 2026): sekmeye dokununca iskelet hemen gelir; geçiş onu beklemez, onunla sürer.
+  usePathCommitted(pathname);
   const kind = skeletonKind(pathname);
   const loadingLabel = "Sayfa yükleniyor";
   // Sunucu çiziminde ve hidrasyonda null (uyuşmazlık olmasın); uygulama içi geçişte son görünen kabuk.

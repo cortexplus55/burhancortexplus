@@ -72,6 +72,8 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
             }}
             // Canlı Defter (28 Kasım 2026): adım ilk girişte kelime kelime yazılır; başlanmış derste metin tam açık.
             live={{ autoplay: !startedBefore }}
+            // Sinematik adım geçişi (5 Aralık 2026): yeni adım ilerleme yönünden kayarak gelir.
+            stepMotion
           />
           </>
         ) : (
