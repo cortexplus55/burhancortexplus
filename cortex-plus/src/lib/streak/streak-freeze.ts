@@ -15,6 +15,8 @@ export type StreakFreezeView = {
   used: boolean;
   /** Gösterilen seri kalkanla ayakta. */
   protected: boolean;
+  /** Bugün (Türkiye günü) çalışıldı: seri ateşi yanık (5 Aralık 2026). */
+  activeToday?: boolean;
 };
 
 export function freezeAllowance(isPremium: boolean): number {

@@ -45,7 +45,7 @@ describe("yıldız kuralları", () => {
     expect(duelStars(0)).toBe(30);
     expect(duelStars(7)).toBe(100);
     expect(duelStars(20)).toBe(130);
-    expect(STAR_RULES.map((rule) => rule.amount)).toEqual(["300", "10–210", "30–130", "100", "100 + 50", "50", "25", "10", "15"]);
+    expect(STAR_RULES.map((rule) => rule.amount)).toEqual(["300", "10–210", "30–130", "100", "100 + 50", "50", "25", "10", "20", "15"]);
     expect(todayLine(11)).toBe("Yıldızlar: bugün 11 · hedef 50");
   });
 

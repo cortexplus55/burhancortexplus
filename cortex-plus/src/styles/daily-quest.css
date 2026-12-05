@@ -1,0 +1,194 @@
+/*
+ * Günlük görev kartı ve seri ateşi (5 Aralık 2026). Sade: tek kart, üç satır, tek ana düğme (yalnız ödül hazırken).
+ * Biten görev yeşil; altın yalnız seri alevinde. Kart, Seri penceresindeki öbür kartlarla (`.cp-jr-week`) aynı yüzeyde.
+ * Renkler belirteçlerden, iki temada okunur.
+ */
+
+.cp-quest {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 16px;
+  border: 1px solid var(--cp-border);
+  border-radius: 1.1rem;
+  background: var(--c-surface-1);
+  text-align: left;
+}
+
+.cp-quest-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cp-quest-head h3 {
+  margin: 0;
+  font: 600 1rem / 1.25 var(--font-ui);
+  letter-spacing: -0.01em;
+  color: var(--cx-text-primary, var(--c-text));
+}
+
+.cp-quest-count {
+  font: 500 0.8125rem / 1 var(--font-mono, ui-monospace);
+  color: var(--cx-text-secondary, var(--c-text-muted));
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-quest-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cp-quest-task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 0.85rem;
+  background: var(--c-surface-2);
+}
+
+.cp-quest-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--cx-border-2, #334155);
+  border-radius: 999px;
+  color: var(--cx-text-inverted, #090a0f);
+}
+
+.cp-quest-task.is-done .cp-quest-mark {
+  border-color: var(--cx-success, #34d399);
+  background: var(--cx-success, #34d399);
+}
+
+.cp-quest-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cp-quest-text strong {
+  font: 600 0.9375rem / 1.25 var(--font-ui);
+  color: var(--cx-text-primary, var(--c-text));
+}
+
+.cp-quest-task.is-done .cp-quest-text strong {
+  color: var(--cx-text-secondary, var(--c-text-muted));
+}
+
+.cp-quest-text > span:not(.sr-only) {
+  font: 400 0.8125rem / 1.35 var(--font-ui);
+  color: var(--cx-text-secondary, var(--c-text-muted));
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-quest-go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--cx-bg-3, var(--c-surface-1));
+  color: var(--cx-text-primary, var(--c-text));
+  font: 600 0.8125rem / 1 var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.cp-quest-go:focus-visible,
+.cp-quest-claim:focus-visible {
+  outline: 2px solid var(--cx-focus, #22d3ee);
+  outline-offset: 3px;
+}
+
+.cp-quest-claim {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-action, #4353f3);
+  color: var(--c-on-action, #fff);
+  font: 600 0.9375rem / 1 var(--font-ui);
+  cursor: pointer;
+}
+
+.cp-quest-claim:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.cp-quest-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font: 400 0.8125rem / 1.35 var(--font-ui);
+  color: var(--cx-text-secondary, var(--c-text-muted));
+}
+
+.cp-quest-foot.is-claimed {
+  color: var(--cx-success, #34d399);
+}
+
+.cp-quest-error {
+  margin: 0;
+  font: 400 0.8125rem / 1.35 var(--font-ui);
+  color: var(--cx-danger, #f87171);
+}
+
+@media (max-width: 380px) {
+  .cp-quest-task {
+    flex-wrap: wrap;
+  }
+  .cp-quest-go {
+    margin-left: 34px;
+  }
+}
+
+/* Seri ateşi: bugün çalışılmadıysa alev sönük; günün ilk etkinliğinde bir kez yanar. */
+.cx-home-streak[data-lit="false"] svg {
+  color: var(--cx-text-disabled, #64748b);
+  opacity: 0.8;
+}
+
+.cx-home-streak[data-lit="true"] svg {
+  color: var(--cx-text-highlight, #fbbf24);
+}
+
+.cx-home-streak[data-ignite="true"] svg {
+  animation: cx-streak-ignite 0.7s var(--cx-ease-out, ease-out);
+}
+
+@keyframes cx-streak-ignite {
+  0% {
+    transform: scale(0.8);
+    filter: drop-shadow(0 0 0 rgba(251, 191, 36, 0));
+  }
+  45% {
+    transform: scale(1.18);
+    filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.7));
+  }
+  100% {
+    transform: none;
+    filter: drop-shadow(0 0 0 rgba(251, 191, 36, 0));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-home-streak[data-ignite="true"] svg {
+    animation: none;
+  }
+}

@@ -11,6 +11,7 @@ import {
   type BadgeState,
 } from "@/lib/gamification/badges";
 import { BadgeArt } from "@/components/parity/badge-art";
+import { DailyQuestCard } from "@/components/parity/daily-quest-card";
 import { dailyGoalLabel, streakRecordLine } from "@/lib/student/learning-prefs";
 import "@/styles/parity-shell.css";
 
@@ -141,7 +142,11 @@ export function JourneyDialog({
           </div>
         ) : journey ? (
           tab === "streak" ? (
-            <StreakTab journey={journey} onShowBadges={() => setTab("badges")} />
+            <>
+              {/* Günlük görevler (5 Aralık 2026): serinin başında; kendi verisini okur, düşerse çizilmez. */}
+              <DailyQuestCard onNavigate={onClose} />
+              <StreakTab journey={journey} onShowBadges={() => setTab("badges")} />
+            </>
           ) : (
             <BadgesTab journey={journey} onNavigate={onClose} />
           )
