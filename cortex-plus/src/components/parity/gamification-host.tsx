@@ -54,10 +54,12 @@ export function GamificationHost() {
 
   useEffect(() => {
     const onEarn = async (event: Event) => {
-      const earned = Number((event as CustomEvent<StarsChangedDetail | undefined>).detail?.earned) || 0;
+      const detail = (event as CustomEvent<StarsChangedDetail | undefined>).detail;
+      const earned = Number(detail?.earned) || 0;
       if (earned <= 0) return;
+      const todayEarned = typeof detail?.todayEarned === "number" ? detail.todayEarned : undefined;
       const me = await fetchMyStars();
-      const { celebration, seen } = celebrationFor({ earned, me, day: istanbulDay(), seen: readSeen() });
+      const { celebration, seen } = celebrationFor({ earned, todayEarned, me, day: istanbulDay(), seen: readSeen() });
       if (celebration.kind === "complete") {
         feedback("complete");
         return;

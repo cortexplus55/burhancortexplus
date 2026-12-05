@@ -3,7 +3,7 @@
 import { syncLearningPrefsOnce } from "@/lib/client/learning-prefs-store";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import { HOME_START_EVENT } from "@/lib/ui/home-events";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,8 @@ import { BadgeUnlockNotice } from "@/components/parity/badge-unlock-notice";
 import type { BadgeJourney } from "@/lib/gamification/badges";
 import { ParityDialogHost, MenuDialogUrlSync } from "@/components/parity/parity-dialog-host";
 import { GamificationHost } from "@/components/parity/gamification-host";
+import { STARS_CHANGED_EVENT } from "@/lib/stars/events";
+import "@/styles/daily-quest.css";
 import { PlusLimitBanner } from "@/components/paywall/plus-limit-banner";
 import { PromoBanner, type PromoCampaign } from "@/components/paywall/promo-banner";
 import type { StudentAccountContext } from "@/lib/student/account-context";
@@ -260,12 +262,36 @@ export function ParitySorShell({
     if (account?.canSpend) setLimitDismissed(false);
   }, [account?.canSpend]);
 
+  /*
+    Seri ateşi (5 Aralık 2026): bugün çalışılmadıysa alev sönük; günün ilk etkinliği bitince (yıldız kazanıldı olayı)
+    seri yeniden okunur ve alev bir kez yanar. Hareket azaltmada yanma hareketsiz.
+  */
+  const [activeToday, setActiveToday] = useState<boolean | null>(null);
+  const [ignite, setIgnite] = useState(false);
+  const activeTodayRef = useRef<boolean | null>(null);
+  const [streakTick, setStreakTick] = useState(0);
+  useEffect(() => {
+    const onEarn = () => setStreakTick((value) => value + 1);
+    window.addEventListener(STARS_CHANGED_EVENT, onEarn);
+    return () => window.removeEventListener(STARS_CHANGED_EVENT, onEarn);
+  }, []);
+  useEffect(() => {
+    if (!ignite) return;
+    const timer = window.setTimeout(() => setIgnite(false), 800);
+    return () => window.clearTimeout(timer);
+  }, [ignite]);
+
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/streak")
+    fetch("/api/streak", { cache: "no-store" })
       .then(async (res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled) return;
+        if (typeof data?.activeToday === "boolean") {
+          if (activeTodayRef.current === false && data.activeToday) setIgnite(true);
+          activeTodayRef.current = data.activeToday;
+          setActiveToday(data.activeToday);
+        }
         const days = Number(data?.streak ?? 0);
         setFreezeState({
           remaining: Number(data?.freezeRemaining ?? 0),
@@ -289,7 +315,7 @@ export function ParitySorShell({
     return () => {
       cancelled = true;
     };
-  }, [streak]);
+  }, [streak, streakTick]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -401,7 +427,9 @@ export function ParitySorShell({
             <button
               type="button"
               className="cx-home-streak cx-glass"
-              aria-label={`Seri: ${streakCount} gün. Seri ve rozetleri aç`}
+              data-lit={activeToday == null ? undefined : activeToday}
+              data-ignite={ignite || undefined}
+              aria-label={`Seri: ${streakCount} gün${activeToday === false ? ", bugün henüz çalışmadın" : ""}. Seri, rozetler ve günlük görevler`}
               aria-haspopup="dialog"
               onClick={() => {
                 setJourneyTab("streak");

@@ -4005,7 +4005,8 @@ Bekçi: `bekleme-oyunu.test.tsx` (3 sn kapısı, istek, cevap `practice` ile, bi
 
 ### Oyunlaştırma (5 Aralık 2026) — seviye, kutlama, ses, titreşim
 
-Ürün sahibinin kararları (4–5 Aralık): yıldızlar XP olur (tek puan, eski yıldızlar korunur), kutlama + ses + titreşim,
+Ürün sahibinin kararları (4–5 Aralık): yıldızlar XP olur (tek puan, eski yıldızlar korunur; **ekranda "Yıldız" ve "Seviye N"
+adı kalır, "XP" yazılmaz**, Burhan 5 Aralık 2026), kutlama + ses + titreşim,
 ses ve titreşim varsayılan açık ve Ayarlar'dan kapatılır (kütüphane, sessiz ortam), abartısız ve şık; haftalık lig yok,
 kredi yok. Göç yok. Yeniden açmayın:
 
@@ -4022,4 +4023,20 @@ kredi yok. Göç yok. Yeniden açmayın:
 
 Bekçi: `oyunlastirma.test.tsx` (seviye eğrisi, kutlama kararı, tercih ve kapılar, ton süreleri, Ayarlar, kutlama katmanı, sayaç, D/Y kartı,
 stüdyo, günlük tekrar yıldızı), `stars.test.tsx` (kural listesi), e2e `oyunlastirma.spec.ts` (375 ve 1280 px, iki tema; fikstür `/e2e/oyunlastirma`).
-Sıradaki (bu PR'da yok): günlük görev kartı ve seri ateşi.
+
+### Günlük görevler ve seri ateşi (5 Aralık 2026)
+
+Oyunlaştırmanın ikinci PR'ı (ürün sahibinin kararları: "günlük görev + seri ateşi", ödül "XP ve seri, kredi yok", "XP
+yalnız öğrenmeye", düzen sade). Yeni tablo ve göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Üç görev, hepsi öğrenme adımı:** (1) "Bir etkinlik bitir" (bugün `prep` yıldızı, anahtar `attempt:` / `review:` / `video:`; soru bildirimi, ikiz soru ve tekrar bonusu sayılmaz), (2) bugün günü gelen tekrar varsa "Günü gelen tekrarını bitir" (bitti = `review-day:` yıldızı; bağlantı en çok soru bekleyen hazırlığın `/tekrar`ı), yoksa "Öğretmenle konuş" (bugünkü sohbet yıldızı, 3 mesajdan sonra), (3) "Günlük 50 yıldız" (bonussuz bugün sayacı ya da hedef bonusu yazılmış). Ekran açmak görev değil | `src/lib/gamification/daily-quest.ts` (saf) |
+| **Veri öğrencinin kendi kayıtlarından:** bugünkü `star_events` + sınavı geçmemiş hazırlıklardaki günü gelmiş `exam_prep_review_items`. Yıldızlar okunamazsa kart hiç çizilmez; tekrar okunamazsa 0 sayılır | `load-daily-quest.ts` |
+| **Ödül:** üçü bitince tek ana düğme "Ödülü al · +20 yıldız" (`DAILY_QUEST_STARS`); kaynak `daily_goal`, anahtar `quest:<gün>` (`award_stars` aynı anahtarı ikinci kez yazmaz). Bitmeden 409 `quest_incomplete`; alınmışsa `stars: 0`; yazım düşerse 503. Kredi yok. Ödül bonus sayılır: "bugün" sayacına ve 50 hedefine girmez | `GET/POST /api/gunluk-gorev` |
+| **Kart Seri penceresinin başında** (üst çubuktaki alev düğmesi açar), pencerenin öbür kartlarıyla aynı yüzey (`.cp-jr-week`). Biten görev yeşil işaretli, bitmeyenin yanında gideceği yer (44 px); ödül düğmesi 48 px | `daily-quest-card.tsx`, `journey-dialog.tsx`, `styles/daily-quest.css` |
+| **Kazanç olayı bonusu ayırır:** `announceStarsEarned(earned, { todayEarned })`; görev ödülü `todayEarned: 0` verir, kutlama katmanı hedefi yeni geçilmiş sanmaz (seviye atlaması yine kutlanır). Verilmezse hepsi "bugün"e sayılır (eski çağıranlar değişmedi) | `stars/events.ts`, `celebration.ts`, `gamification-host.tsx` |
+| **Seri ateşi:** `/api/streak` `activeToday` döner (son etkinlik günü = bugün). Bugün çalışılmadıysa alev sönük (`data-lit="false"`, ekran okuyucu "bugün henüz çalışmadın" duyar); yıldız olayında seri yeniden okunur, sönükken yanarsa alev bir kez parlar (`data-ignite`, 0,7 sn; hareket azaltmada yok) | `sor-shell.tsx`, `record-activity.ts`, `streak/route.ts` |
+
+Bekçi: `gunluk-gorev.test.tsx` (görev kararları, veri okuyucu, uç: 409 / günde bir / 503, kart, ödülün kutlamayı yanıltmaması, seri ateşi),
+e2e `gunluk-gorev.spec.ts` (375 ve 1280 px, iki tema: yarım gün, ödül, alev; fikstür `/e2e/ana-ekran?hazirlik=1`, API cevapları test içinde).

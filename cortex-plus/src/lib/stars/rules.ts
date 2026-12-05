@@ -102,6 +102,7 @@ export const STAR_RULES: { source: StarSource | "invite_pair"; title: string; de
   { source: "prep_joined", title: "Hazırlığına yeni öğrenci", detail: "Biri okulda paylaştığın hazırlığa katıldığında", amount: "50" },
   { source: "daily_goal", title: "Günlük yıldız hedefi", detail: `Bir günde ${DAILY_STAR_GOAL} yıldız kazan`, amount: String(DAILY_GOAL_BONUS) },
   { source: "prep", title: "Günlük tekrar", detail: "Günü gelen tekrar sorularını bitir (hazırlık başına günde bir)", amount: String(REVIEW_DAY_STARS) },
+  { source: "daily_goal", title: "Günlük görevler", detail: "Seri penceresindeki üç görevi bitir, ödülü al", amount: "20" },
   { source: "chat", title: "Öğretmenle sohbet", detail: "Günde bir kez, 3 mesajdan sonra", amount: "15" },
 ];
 
@@ -110,7 +111,7 @@ export const STAR_SOURCE_LABEL: Record<StarSource, string> = {
   prep: "Sınava hazırlık",
   duel: "Düello",
   chat: "Öğretmenle sohbet",
-  daily_goal: "Günlük yıldız hedefi",
+  daily_goal: "Günlük hedef ve görevler",
   weekly_streak: "Haftalık seri",
   invite: "Arkadaşını davet et",
   invite_welcome: "Davetle katılma",
