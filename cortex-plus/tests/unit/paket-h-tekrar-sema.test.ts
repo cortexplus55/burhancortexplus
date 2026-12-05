@@ -5,6 +5,7 @@ import {
   DIAGRAM_COMPLETION_SYSTEM,
   diagramCompletionUserPrompt,
   dropRepeatedChecks,
+  openerCheckLast,
   parseDiagramCompletion,
   repeatedCheck,
   sameLessonQuestion,
@@ -219,8 +220,9 @@ describe("Paket H · diagram_card yoksa dersi gören tek küçük tamamlama ça�
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const broken = await run([JSON.stringify(demandLesson), "{ bozuk"]);
     expect(broken.writes).toHaveLength(2);
+    // 5 Aralık 2026: ilk ekranın sorusu sonda ("önce dene" kalktı).
     expect(broken.result.lesson!.screens.map((screen) => screen.blocks.map((block) => block.type))).toEqual(
-      demandLesson.screens.map((screen) => screen.blocks.map((block) => block.type)),
+      demandLesson.screens.map((screen, index) => (index ? screen : openerCheckLast(screen)).blocks.map((block) => block.type)),
     );
     expect(info).toHaveBeenCalledWith("teacher_lesson_diagram", expect.objectContaining({ verdict: "unparsed" }));
     // Derste ya da kaynakta olmayan sayı (99 TL) kartı düşürür.

@@ -58,7 +58,7 @@ const GROUPS: { title: string; lead: string; items: Feature[] }[] = [
     title: "Öğren",
     lead: "Bir konuyu sana uyan yoldan çalış.",
     items: [
-      { icon: "ders", title: "Ders", body: "Kısa ekranlar, önce dene soruları, tablolar ve ezber kodları. Sınavda sorulacak yer turuncu.", feature: "lesson" },
+      { icon: "ders", title: "Ders", body: "Kısa ekranlar, her ekranın sonunda bir soru, tablolar ve ezber kodları. Sınavda sorulacak yer turuncu.", feature: "lesson" },
       { icon: "podcast", title: "Podcast", body: "İki öğretmen konuyu konuşarak anlatır; beş farklı tür, sesi dahil.", feature: "podcast" },
       { icon: "video", title: "1 Dk Çizimli Video", body: "Bir dakikalık anlatım; kilit bilgi ekranda büyük yazılı.", feature: "sketch_video" },
       { icon: "kartlar", title: "Kartlar ve tekrar", body: "Zorlandığın kart önce gelir; aralıklı tekrarla unutmazsın.", feature: "flashcards" },

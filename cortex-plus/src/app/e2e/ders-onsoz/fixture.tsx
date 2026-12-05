@@ -12,12 +12,15 @@ export function DersOnsozFixture({
   autoOpen,
   cramLocked,
   writing = false,
+  previewPending = false,
 }: {
   lesson: PublicLessonV3;
   autoOpen: boolean;
   cramLocked: boolean;
   /** Ders açıldı, kalan kavramlar yazılıyor (ana yazım bitmedi). */
   writing?: boolean;
+  /** İlk ekranın anlatımı gösteriliyor, sorusu hazırlanıyor (5 Aralık 2026). */
+  previewPending?: boolean;
 }) {
   return (
     <main className="cp-exam-page cp-exam-node">
@@ -27,6 +30,7 @@ export function DersOnsozFixture({
         plannedMinutes={7}
         building={writing}
         writingDone={!writing}
+        previewPending={previewPending}
         brief={{ autoOpen, levelLabel: "Temel", cramHref: "/deneme-sinavlari/fikstur/sinav-sabahi", cramLocked }}
       />
     </main>

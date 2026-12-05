@@ -3963,6 +3963,25 @@ bir adresle ve `SENTRY_AUTH_TOKEN=` boş derleyin (kaynak haritası yüklenmesin
 
 Sonuç (gzip): gerçek Vercel önizlemesinde tanıtım ana sayfası 342 → 310 KB (−%9). Girişli sayfalar önizlemede ölçülemedi;
 yerel sahte-adresli derleme (ana ekran ~742 → 686, Stüdyo ~412 → 367 …) iyimser çıktı: aynı yöntem tanıtım sayfası için
-268 dedi, gerçek 310. Ana ekran CSS 27 → 26 dosya, 125 → 118 KB. Kalan büyük kalemler (karar ister): KaTeX (~430 KB çıplak) sohbetin Markdown'ı yüzünden ana ekranda —
-tembel yükleme 6 Kasım'da ham TeX yanıp sönmesiyle geri alınmıştı, okunur Unicode yedeğiyle yeniden denenebilir; zod ana
-ekrana `message-actions → tutor-reply → check-question → tutor-quant → lesson-claims → lesson-play` zinciriyle giriyor.
+268 dedi, gerçek 310. Ana ekran CSS 27 → 26 dosya, 125 → 118 KB. Kalan büyük kalemler: KaTeX (~430 KB çıplak) sohbetin
+Markdown'ı yüzünden ana ekranda; zod ana ekrana `message-actions → tutor-reply → check-question → tutor-quant → lesson-claims →
+lesson-play` zinciriyle giriyor. **İkisine de dokunulmaz** (Burhan, 4 Aralık 2026: formül sıçraması ve regresyon riski).
+
+### Ders açılışı: "önce dene" kalktı (5 Aralık 2026)
+
+Ölçüm (Vercel `teacher_lesson` günlüğü, yüksüz, normal işlem): öğrencinin ilk kez açtığı (o an yazılan) dersin ilk ekranı
+12–29 sn (hızlı işlemde 7–9); ilk jeton ~2,6 sn. Sebep: ilk ekranın ilk bloğu "önce dene" sorusuydu, yazar onu ikinci
+sorusu, gerekçeleri ve açıklamasıyla bitirmeden anlatıma geçmiyordu; ayrıca anlatım ön yayımla gösterilip denetlenmiş soru
+gelince sorunun arkasına saklanabiliyordu. Ürün sahibinin kararı: **"önce dene" kalksın**. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Ders kısa anlatımla açılır (ilk ekranın İLK bloğu 'text', 40-90 kelime); ilk ekranın sorusu da öbür ekranlar gibi SON blok, tercihen yaygın yanılgıyı yoklayan doğru/yanlış; soru anlatımın cümlesini geri sormaz, kuralı yeni bir sayıya ya da duruma uygulatır. Şema örneğinin ilk ekranı metin → soru. 1 Ekim'in "ders önce dene ile açılır" kuralı bilerek değişti | `teacher-lesson.ts` (`TEACHER_SYSTEM` AKIŞ 3-4, `SCHEMA`) |
+| Yazar soruyu yine başa yazarsa yayın yolu ilk ekranın sorusunu sona alır (`openerCheckLast`; metne dokunmaz, yalnız bloğun yeri). Yapı denetiminde soruyla açılan ilk ekran düşük önem; "her ekran soruyla biter" kuralı ilk ekranı da kapsar ve üstteki cümleyi geri soran ilk soru öbür ekranlar gibi orta önemle işaretlenir | `headerStructureIssues`, `teacher-lesson-run.ts` (`addScreen`) |
+| **Ön yayım ekran bitmeden:** okuyucu yazılmakta olan ekranın biten bloklarını verir (`LessonStreamReader.openScreen`); ilk ekranın anlatımı soru yazılırken yayımlanır ve biten her blokla büyür (yalnız büyüyünce yeniden yazılır, sırayla kayda düşer). Büyüme düzeltme sayılmaz (`previewMatches`: gösterilen bloklar denetlenmiş ekranın başıysa eşleşir). Denetlenmemiş soru yine gösterilmez | `lesson-stream.ts`, `teacher-lesson-run.ts` (`previewOpenScreen`, `sendPreview`) |
+| Ön yayım `previewPending` taşır: ders ekranında o ekranda "Devam et" yerine "Bu ekranın sorusu hazırlanıyor; sen anlatımı oku." (`QUESTION_PENDING_LINE`); denetlenmiş ilk ekran gelince bayrak düşer, soru ekranın sonunda açılır. Kayıtlı eski derslerin "önce dene" ekranı (`checkFirst`) eskisi gibi çizilir | `node/lesson.ts`, `exam-node/lesson.tsx`, `exam-lesson-steps.tsx` |
+| Tanıtım metinleri "önce dene soruları" demez (`/ozellikler`, `/sinav-hazirligi`, "Plus'ın bir ayı", `/llms.txt`). Bilinen açık: misafir turunun ders ekranı (ürünün kendi bileşeni, örnek veri) hâlâ soruyla açılıyor (`guest-tour.ts`, `guest-tracks/*`; e2e `donusum`, `faz9-kahraman`, `brans-demo`, `ozel-ders` buna dayanıyor) | — |
+
+Canlı ölçüm (yerel, onaylı ~0,08 $; eski ve yeni istem aynı anda, normal işlem + düşük düşünme, akış ilk ekranda kesildi): ilk ekranın gösterilebildiği an eski ortanca ~7,5 sn, yeni ~5,3 sn (8 eşli denemenin 8'inde yeni önde). Canlıda bu süreye rota hazırlığı (1–3 sn) ve daha uzun kaynak eklenir. İlk sürümde 8 denemenin birinde yazar ilk ekranı yalnız soruyla açtı, ikisinde soru anlatımın cevabını geri sordu; kural sıkılaştırılınca 8 denemenin 8'i anlatımla açıldı, geri soran soru yok. Ölçüm betiği `tests/unit/_tmp/ilk-ekran-olcum.test.ts` (yerel, git dışı).
+
+Bekçi: `ilk-ekran-erken.test.tsx` (okuyucu, sona alma, istem, yayın sırası, bekleme satırı), güncellenen `lesson-stream-pipeline`, `teacher-lesson`, `lesson-v3-zscore`, `ekran-ici-tekrar`, `paket-h-tekrar-sema`, `lesson-teaching-quality`.

@@ -60,10 +60,11 @@ const lesson: LessonV3 = {
       heading: "Maddi Yaptırım",
       concept: "Maddi Yaptırım",
       lead: "Hukuku öteki kurallardan ayıran şey",
+      // 5 Aralık 2026: "önce dene" kalktı; ders kısa anlatımla açılır, ilk ekranın sorusu da sonda.
       blocks: [
-        opener,
         { type: "text", text: "Hukuku diğer sosyal kurallardan ayıran şey **maddi yaptırım**dır; devlet zorlar." },
         { type: "note", note: { title: "Örnek vaka: Ceza ve tazminat", body: "Kırmızıda geçip çarparsan devlete ödediğin ceza, hasarı ödemen tazminattır.", tone: "info" } },
+        opener,
       ],
     },
     {
@@ -214,13 +215,15 @@ describe("kavram kavram denetim ve yayım", () => {
     expect(result.dropped).toEqual([]);
     expect(calls).toHaveLength(0);
     expect(published[0]).toMatchObject({ screens: 1, done: false });
-    // Stream-first (3 Kasım 2026): ilk ekran denetim beklenmeden ön yayımlanır, sonra denetlenmiş hâli.
-    expect(published.map((item) => item.screens)).toEqual([1, 1, 2, 3]);
+    // Stream-first (3 Kasım 2026): ilk ekran denetim beklenmeden ön yayımlanır, sonra denetlenmiş hâli. 5 Aralık 2026:
+    // ön yayım biten her anlatım bloğuyla büyür (metin, sonra not), soru yazılırken.
+    expect(published.map((item) => item.screens)).toEqual([1, 1, 1, 2, 3]);
     const { firstScreenMs, firstPartMs, firstPublishMs, writeMs } = result.timing;
     expect([firstScreenMs, firstPartMs, firstPublishMs, writeMs].every((v) => typeof v === "number" && v >= 0)).toBe(true);
     expect(firstScreenMs!).toBeLessThanOrEqual(firstPartMs!);
-    // Stream-first: ilk yayım ilk ekrandan hemen sonra, kavramın kapanmasını beklemez.
-    expect(firstScreenMs!).toBeLessThanOrEqual(firstPublishMs!);
+    // Stream-first: ilk yayım kavramın kapanmasını beklemez. 5 Aralık 2026: ilk ekranın anlatımı ekran bütünüyle
+    // bitmeden (sorusu yazılırken) yayımlanır; ilk yayım ilk ekranın ayrışmasından da önce olabilir.
+    expect(firstPublishMs!).toBeLessThanOrEqual(firstPartMs!);
   });
 
   it("stream-first: ilk ekran denetimi beklemeden, sorusuz yayımlanır; soru denetimden sonra gelir", async () => {
@@ -250,8 +253,12 @@ describe("kavram kavram denetim ve yayım", () => {
       },
     );
     expect(events[0]!.sanityDone).toBe(0);
-    expect(events[0]!.blocks).not.toContain("check");
-    expect(events[1]!.blocks).toContain("check");
+    const settled = events.findIndex((event) => event.blocks.includes("check"));
+    expect(settled).toBeGreaterThan(0);
+    expect(events.slice(0, settled).every((event) => !event.blocks.includes("check"))).toBe(true);
+    expect(events[settled]!.sanityDone).toBeGreaterThan(0);
+    // İlk ekranın sorusu da sonda (5 Aralık 2026).
+    expect(events[settled]!.blocks.at(-1)).toBe("check");
     expect(result.timing.previewMs).not.toBeNull();
     expect(result.timing.previewMs!).toBeLessThanOrEqual(result.timing.firstPartMs ?? Infinity);
     expect(result.lesson?.screens[0]!.blocks.map((block) => block.type)).toContain("check");

@@ -41,6 +41,7 @@ import {
   parseDiagramCompletion,
   parseTeacherLesson,
   parseTeacherScreen,
+  openerCheckLast,
   settleCheckKeys,
   shuffleLessonChecks,
   stripLessonIssueTags,
@@ -340,6 +341,11 @@ export type PublishedLesson = {
    */
   previewCorrected?: boolean;
   /**
+   * Ön yayım (5 Aralık 2026): ilk ekranın anlatımı gösteriliyor, sorusu yazılıyor ya da denetleniyor. Ekran
+   * "Devam et" yerine "Soru hazırlanıyor" der; denetlenmiş ilk ekran gelince alan düşer.
+   */
+  previewPending?: boolean;
+  /**
    * Yazarın akışı bitti ve bütün kavramlar yayımlandı (3 Kasım 2026, canlı: son ekranda "yazıyor" kartı ~30 sn).
    * Sonrasında yalnız isteğe bağlı ekler (dört parça onarımı, kapsam, şema) koşar; öğrenci onları beklemez.
    */
@@ -356,12 +362,17 @@ export function previewScreen(screen: LessonScreen): LessonScreen | null {
   return { ...screen, blocks };
 }
 
-/** Ön yayımlanan ekran ile denetimden çıkan ilk ekranın anlatımı aynı mı (soru hariç). */
+/**
+ * Ön yayımlanan ekran denetimden çıkan ilk ekranın başı mı (soru hariç). 5 Aralık 2026: anlatım soru yazılırken
+ * gösterildiği için denetlenen ekran ön yayımdan uzun olabilir (sonradan gelen not ya da formül); büyüme düzeltme
+ * sayılmaz, yalnız gösterilen bir blok değiştiyse ya da düştüyse düzeltmedir.
+ */
 export function previewMatches(preview: LessonScreen, settled: LessonScreen | undefined): boolean {
-  if (!settled) return false;
-  const body = (screen: LessonScreen) =>
-    JSON.stringify({ heading: screen.heading, blocks: screen.blocks.filter((block) => block.type !== "check") });
-  return body(preview) === body(settled);
+  if (!settled || preview.heading !== settled.heading) return false;
+  const content = (screen: LessonScreen) => screen.blocks.filter((block) => block.type !== "check").map((block) => JSON.stringify(block));
+  const shown = content(preview);
+  const final = content(settled);
+  return shown.length <= final.length && shown.every((block, index) => block === final[index]);
 }
 
 export type LessonIo = {
@@ -520,14 +531,19 @@ export async function teacherLessonPipeline(
       Denetlenmemiş soru gösterilmez: ön yayımda soru blokları yoktur; soru denetimden sonra eklenir.
       Denetim ekranı düzeltirse ekran yerinde güncellenir (`previewCorrected`), atarsa ders denetlenmiş
       hâliyle sürer. Sonraki ekranlar her zaman denetlenmiş gelir. `input.streamFirst === false` eski yol.
+      5 Aralık 2026 ("önce dene" kalktı): ilk ekranın anlatımı, ekran bütünüyle bitmeden — sorusu yazılırken —
+      biten her blokla yayımlanır (`reader.openScreen`); ön yayım büyür, sırayla kayda düşer.
     */
     let preview: { screen: LessonScreen; sent: Promise<void> } | null = null;
+    let settledFirst = false;
     const sendPreview = (screen: LessonScreen) => {
-      if (!options.onPublish || input.streamFirst === false || preview) return;
+      if (!options.onPublish || input.streamFirst === false || settledFirst) return;
       // Ön yayım da kaynak düzeltme bekçisinden geçer: denetlenmemiş ekran yanlış bağıntıyı bir an bile göstermesin.
       const guarded = guardScreensForCorrection([screen], mode === "topic" ? null : lessonCorrectionNow(input)).screens[0];
       const shown = guarded ? previewScreen(guarded) : null;
       if (!shown) return;
+      // Yalnız büyüyen ön yayım yeniden yazılır: aynı bloklar ikinci kez kayda gitmez.
+      if (preview && shown.blocks.length <= (preview as { screen: LessonScreen }).screen.blocks.length) return;
       const lesson = stripLessonIssueTags({
         format: LESSON_V3_FORMAT,
         ...(headerOf(reader.header) ?? { title: input.topicLabel }),
@@ -535,12 +551,23 @@ export async function teacherLessonPipeline(
       });
       timing.previewMs ??= sinceStart();
       timing.firstPublishMs ??= timing.previewMs;
+      const before = preview ? (preview as { sent: Promise<void> }).sent : Promise.resolve();
+      const publish = options.onPublish;
       preview = {
         screen: shown,
-        sent: Promise.resolve(
-          options.onPublish({ lesson, done: false, upcoming: [], ...(plannedScreens ? { plannedScreens } : {}) }),
-        ).catch(() => undefined),
+        sent: before
+          .then(() =>
+            publish({ lesson, done: false, upcoming: [], previewPending: true, ...(plannedScreens ? { plannedScreens } : {}) }),
+          )
+          .catch(() => undefined),
       };
+    };
+    /** İlk ekranın biten anlatım blokları, ekranın sorusu yazılırken (ilk kavram ayrışmadan önce). */
+    const previewOpenScreen = () => {
+      if (parts.length || settledFirst) return;
+      const open = parseTeacherScreen(reader.openScreen());
+      if (!open) return;
+      sendPreview(openerCheckLast(open));
     };
 
     const reviewPart = async (index: number, _options: { early?: boolean } = {}): Promise<PartOutcome> => {
@@ -609,8 +636,10 @@ export async function teacherLessonPipeline(
     };
 
     const addScreen = (raw: unknown) => {
-      const screen = parseTeacherScreen(raw);
-      if (!screen) return;
+      const parsed = parseTeacherScreen(raw);
+      if (!parsed) return;
+      // Dersin ilk ekranı: soru başa yazıldıysa sona alınır ("önce dene" kalktı, 5 Aralık 2026).
+      const screen = parts.length ? parsed : openerCheckLast(parsed);
       const concept = screenConcept(screen);
       const key = concept.toLocaleLowerCase("tr");
       const open = parts[parts.length - 1];
@@ -632,14 +661,15 @@ export async function teacherLessonPipeline(
 
     const writing = io
       .write(teacherSystem(mode), teacherUserPrompt(input), (delta) => {
-        for (const raw of reader.feed(delta)) {
-          if (!header) {
-            header = headerOf(reader.header);
-            plannedScreens ??= plannedScreensOf(reader.header);
-            if (header) headerResolve(header);
-          }
-          addScreen(raw);
+        const found = reader.feed(delta);
+        if (!header && reader.header) {
+          header = headerOf(reader.header);
+          plannedScreens ??= plannedScreensOf(reader.header);
+          if (header) headerResolve(header);
         }
+        for (const raw of found) addScreen(raw);
+        // İlk ekranın biten anlatımı, ekranın sorusu yazılırken öğrenciye (5 Aralık 2026).
+        previewOpenScreen();
       })
       .then(
         (result) => ({ ...result, error: null as string | null }),
@@ -683,6 +713,7 @@ export async function teacherLessonPipeline(
           timing.firstPublishMs ??= sinceStart();
           failure = [];
           // Ön yayım bu yayımdan önce kayda düşsün: sıra tersine dönerse denetlenmemiş hâl geri gelir.
+          settledFirst = true;
           if (preview) await (preview as { sent: Promise<void> }).sent;
         }
         if (outcome.closing) publishedClosing = outcome.closing;

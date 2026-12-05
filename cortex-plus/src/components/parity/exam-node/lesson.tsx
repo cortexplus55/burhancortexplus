@@ -33,6 +33,8 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
             upcoming={lessonBuilding ? (payload.upcoming ?? []) : []}
             plannedScreens={lessonBuilding ? (payload.plannedScreens ?? null) : null}
             writingDone={lessonBuilding && payload.writingDone === true}
+            // İlk ekranın sorusu hazırlanıyor (5 Aralık 2026): o ekranda "Devam et" bekler.
+            previewPending={lessonBuilding && (payload as { previewPending?: boolean }).previewPending === true}
             noteWarnings={readNoteWarnings(payload.noteWarnings)}
             sourceCorrection={readSourceCorrectionWarning(
               payload.sourceCorrectionWarning ??

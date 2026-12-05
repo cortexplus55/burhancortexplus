@@ -94,6 +94,71 @@ export class LessonStreamReader {
     return found;
   }
 
+  /**
+   * Yazılmakta olan ekranın şimdiye kadar biten blokları (5 Aralık 2026): ilk ekranın anlatımı, ekranın sorusu
+   * yazılırken öğrenciye gösterilsin. Ekran nesnesinde "blocks"tan önce gelen alanlar (heading, concept, lead) ve
+   * tamamlanmış bloklar döner; açık ekran yoksa, tamamlanmış blok yoksa ya da biçim tutmazsa null. Metne dokunmaz.
+   */
+  openScreen(): unknown | null {
+    if (this.screensDepth < 0 || this.elementStart < 0) return null;
+    const raw = this.text.slice(this.elementStart, this.pos);
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let stringStart = -1;
+    let lastString: string | null = null;
+    let key: string | null = null;
+    let blocksAt = -1;
+    let lastBlockEnd = -1;
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw[i]!;
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') {
+          inString = false;
+          if (depth === 1) {
+            try {
+              lastString = JSON.parse(raw.slice(stringStart, i + 1)) as string;
+            } catch {
+              lastString = null;
+            }
+          }
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        stringStart = i;
+        continue;
+      }
+      if (ch === ":" && depth === 1) {
+        key = lastString;
+        continue;
+      }
+      if (ch === "," && depth === 1) {
+        key = null;
+        continue;
+      }
+      if (ch === "{" || ch === "[") {
+        depth += 1;
+        if (ch === "[" && depth === 2 && key === "blocks" && blocksAt < 0) blocksAt = i;
+        continue;
+      }
+      if (ch === "}" || ch === "]") {
+        if (ch === "}" && blocksAt >= 0 && depth === 3) lastBlockEnd = i;
+        if (ch === "]" && blocksAt >= 0 && depth === 2) break;
+        depth -= 1;
+      }
+    }
+    if (blocksAt < 0 || lastBlockEnd < 0) return null;
+    try {
+      return JSON.parse(`${raw.slice(0, lastBlockEnd + 1)}]}`) as unknown;
+    } catch {
+      return null;
+    }
+  }
+
   /** Şimdiye kadar gelen metnin tamamı (akış bitince bütün ders bunun ayrıştırılmasıdır). */
   get fullText(): string {
     return this.text;

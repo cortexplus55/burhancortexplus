@@ -30,7 +30,7 @@ export const metadata = pageMetadata({
 */
 const PATH: { icon: Icon3DName; title: string; body: string; feature: FeatureKey }[] = [
   { icon: "alistirma", title: "Seviye tespiti", body: "İstersen kısa bir testle başla; sıran ve düzeyin buna göre ayarlanır.", feature: "practice_set" },
-  { icon: "ders", title: "Ders", body: "Her konu kısa ekranlarla anlatılır; önce dene soruları ve tablolarla.", feature: "lesson" },
+  { icon: "ders", title: "Ders", body: "Her konu kısa ekranlarla anlatılır; her ekran bir soruyla biter, tablolarla.", feature: "lesson" },
   { icon: "podcast", title: "Podcast", body: "Aynı konuyu iki öğretmenin konuşmasından dinle.", feature: "podcast" },
   { icon: "konu-testi", title: "Konu testi", body: "Konunun sonunda kontrol; her şıkkın açıklamasıyla.", feature: "quiz" },
   { icon: "yazili", title: "Yazılı deneme", body: "Bütün konulardan, gerçek sınav gibi. Kâğıda çözüp fotoğrafla da gönderebilirsin.", feature: "written_exam" },

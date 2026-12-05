@@ -1753,6 +1753,34 @@
   font-size: 0.8rem;
   opacity: 0.85;
 }
+/* İlk ekranın sorusu yazılırken (5 Aralık 2026): "Devam et"in yerinde sakin satır; soru gelince ekranın sonunda açılır. */
+.als-question-pending {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  margin: 1rem 0 0;
+  padding: 0.6rem 1rem;
+  border-radius: 9999px;
+  background: var(--cx-bg-2, var(--cp-surface-2));
+  color: var(--cx-text-secondary, var(--cp-muted));
+  font-size: 0.875rem;
+}
+.als-question-pending-dots {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: var(--cx-text-brand, currentColor);
+  animation: als-question-pending-pulse 1.2s ease-in-out infinite;
+}
+@keyframes als-question-pending-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .als-question-pending-dots { animation: none; }
+}
 .als-feedback {
   z-index: 4;
 }

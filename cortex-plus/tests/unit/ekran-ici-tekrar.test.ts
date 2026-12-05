@@ -286,7 +286,8 @@ describe("ders hattı: süzgeç yayımdan önce çalışır, günlüğe yazar", 
     );
     const blocks = result.lesson!.screens[0]!.blocks;
     expect(blocks.some((block) => block.type === "note" && block.note.title.startsWith("Örnek vaka"))).toBe(false);
-    expect(blocks.map((block) => block.type)).toEqual(["check", "text", "table", "example", "diagram_card"]);
+    // 5 Aralık 2026: ilk ekranın sorusu sonda ("önce dene" kalktı); yazar başa yazsa da yayın yolu sona alır.
+    expect(blocks.map((block) => block.type)).toEqual(["text", "table", "example", "diagram_card", "check"]);
     expect(info).toHaveBeenCalledWith("teacher_lesson_teaching_flags", expect.objectContaining({ deduped: 1 }));
     info.mockRestore();
   });
