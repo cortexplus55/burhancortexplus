@@ -18,6 +18,27 @@ export const PUSH_TOKEN_KEY = "cp.push.token";
 
 export type PushPermission = "granted" | "denied" | "prompt" | "unavailable";
 
+/**
+ * Uzaktan bildirim kaydı denenebilir mi (5 Aralık 2026, mağaza hazırlığı). Android'de Capacitor'un `register()`ı
+ * Firebase ayarı (`google-services.json`) olmadan uygulamayı kapatıyor (eklentinin hatası çağrı iş parçacığında
+ * yeniden fırlatılıyor). Android'de yalnız uygulamanın eklentisi Firebase'in derlemede olduğunu söylerse kayıt yapılır;
+ * eklenti ya da yöntem yoksa yapılmaz. iOS'ta kayıt Apple'a gider, yetenek yoksa yalnız hata olayı gelir: her zaman
+ * denenir. İzin istemek bundan bağımsız: yerel çalışma hatırlatmaları aynı izinle çalışır.
+ */
+export async function pushRegistrable(): Promise<boolean> {
+  const platform = getNativePlatform();
+  if (platform === "ios") return true;
+  if (platform !== "android") return false;
+  try {
+    const { cortexDevice } = await import("@/lib/platform/native-device");
+    const device = await cortexDevice();
+    if (!device || typeof device.pushAvailable !== "function") return false;
+    return (await device.pushAvailable()).available === true;
+  } catch {
+    return false;
+  }
+}
+
 async function storeToken(token: string | null): Promise<void> {
   try {
     const { Preferences } = await import("@capacitor/preferences");
@@ -89,7 +110,7 @@ export async function initNativePush(navigate: (path: string) => void): Promise<
       const path = pushActionPath(notification?.data);
       if (path) navigate(path);
     });
-    if ((await pushPermissionState()) === "granted") await PushNotifications.register();
+    if ((await pushPermissionState()) === "granted" && (await pushRegistrable())) await PushNotifications.register();
   } catch {
     listenersReady = false;
   }
@@ -122,7 +143,8 @@ export async function requestPushPermission(): Promise<boolean> {
     const { PushNotifications } = await import("@capacitor/push-notifications");
     const { receive } = await PushNotifications.requestPermissions();
     if (receive !== "granted") return false;
-    await PushNotifications.register();
+    // İzin yerel hatırlatmalar için de geçerli; uzaktan kayıt yalnız yapılabiliyorsa.
+    if (await pushRegistrable()) await PushNotifications.register();
     return true;
   } catch {
     return false;

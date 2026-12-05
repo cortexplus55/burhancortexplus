@@ -99,3 +99,8 @@ app/src/main/assets/public
 app/src/main/assets/capacitor.config.json
 app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
+
+# Mağaza imzası (5 Aralık 2026): anahtar ve şifreler depoya girmez.
+keystore.properties
+*.jks
+*.keystore
