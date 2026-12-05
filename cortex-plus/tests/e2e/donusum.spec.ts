@@ -124,7 +124,7 @@ test.describe("dönüşüm paketi", { tag: ["@public"] }, () => {
       // Ürün ekranının altında "sıradaki adım" düğmesi: adım oynanmadan da ilerlenir.
       await expect(tour.getByRole("button", { name: "Öğrendiğin kuralı soruda dene" })).toBeVisible();
       await check("ders");
-      // Önce dene sorusu yerelde, ürünle aynı işlevle notlanır; ardından formül kartı ve sınav tuzağı açılır.
+      // Anlatım, formül kartı ve sınav tuzağı ekranda; ekranın sonundaki soru yerelde, ürünle aynı işlevle notlanır (5 Aralık 2026: "önce dene" kalktı).
       await app.getByRole("button", { name: /^Devam et/ }).click();
       await app.getByRole("button", { name: /Yanlış/ }).click();
       await expect(app.locator(".katex").first()).toBeVisible();

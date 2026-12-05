@@ -64,7 +64,7 @@ export type JourneyStep = {
 export const JOURNEY_STEPS: JourneyStep[] = [
   { id: "upload", short: "Not", title: "Notunu tarama çekirdeğine bırak", guide: "Örnek notu ders çekirdeğine götür ya da kendi notunu bırak" },
   { id: "roadmap", short: "Yol", title: "Yol haritan çıktı", guide: "1. dersi aç" },
-  { id: "lesson", short: "Ders", title: "Ders ekranın", guide: "Önce dene, sonra kuralı oku; dersi sonuna kadar ilerlet" },
+  { id: "lesson", short: "Ders", title: "Ders ekranın", guide: "Kuralı oku, ekranın sonundaki soruyla dene; dersi sonuna kadar ilerlet" },
   { id: "question", short: "Soru", title: "Konu testi", guide: "Bir şık seç ve kontrol et; takılırsan iki şık ipucunu aç" },
   { id: "cards", short: "Kart", title: "Akıllı kartlar", guide: "Önce hatırla, karta dokun, sonra kendini değerlendir" },
   { id: "check", short: "D/Y", title: "Doğru / Yanlış", guide: "Önerme doğru mu, yanlış mı?" },

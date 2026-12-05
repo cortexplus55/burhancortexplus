@@ -275,7 +275,7 @@ test.describe("branşa özel misafir demosu", { tag: ["@public"] }, () => {
     await expect(app.locator('[role="radiogroup"] > button')).toHaveCount(5, { timeout: 30_000 });
     await expect(app).toContainText("K⁺ kanallarını bloke ederek QT aralığını uzatır");
     await expect(page.locator(".lj-studio [data-warning]")).toContainText("TUS spotu");
-    // Ders ekranındaki sınıflandırma: Na⁺, K⁺, Ca²⁺, β₁ (önce dene cevaplanınca anlatım açılır).
+    // Ders ekranındaki sınıflandırma: Na⁺, K⁺, Ca²⁺, β₁ (anlatım ilk ekranda açık, soru ekranın sonunda).
     await page.getByRole("button", { name: /^Adım 3: / }).click();
     await expect(app.locator(".als")).toBeVisible({ timeout: 30_000 });
     await app.getByRole("button", { name: /^Devam et/ }).click();

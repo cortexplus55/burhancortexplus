@@ -134,8 +134,9 @@ describe("turun örnek verisi ürünün veri biçiminde ve doğru", () => {
     expect(parsed.success).toBe(true);
     expect(TOUR_LESSON.screens).toHaveLength(2);
     for (const screenItem of TOUR_LESSON.screens) expect(screenCheck(screenItem), screenItem.heading).toBeTruthy();
-    // İlk ekran "önce dene": soru ilk blok.
-    expect(TOUR_LESSON.screens[0]!.blocks[0]!.type).toBe("check");
+    // 5 Aralık 2026 ("önce dene" kalktı): ilk ekran da anlatımla açılır, sorusu son blok.
+    expect(TOUR_LESSON.screens[0]!.blocks[0]!.type).toBe("text");
+    expect(TOUR_LESSON.screens[0]!.blocks.at(-1)!.type).toBe("check");
     const kinds = TOUR_LESSON.screens.flatMap((item) => item.blocks.map((block) => block.type));
     for (const kind of ["formula", "exam_trap_card", "memory_hook_card", "example"]) expect(kinds, kind).toContain(kind);
     const sealed = JSON.stringify(sealLessonV3ForPlay(TOUR_LESSON));
@@ -145,14 +146,15 @@ describe("turun örnek verisi ürünün veri biçiminde ve doğru", () => {
 
   it("ders soruları ürünle aynı işlevle notlanır", () => {
     const stored = v3ToV2(TOUR_LESSON);
-    // 1. ekran: √((−5)²) = −5 önermesi yanlış.
+    // 1. ekran: anlatımdaki sayı −5, sorulan yeni sayı −7; √((−7)²) = −7 önermesi yanlış.
     expect(Math.sqrt((-5) ** 2)).toBe(5);
+    expect(Math.sqrt((-7) ** 2)).toBe(7);
     const right = gradeLessonSectionCheck(stored, 0, { pick: 1 }, "primary", "tr");
     expect(right?.correct).toBe(true);
     expect(right?.retryCheck).toBeTruthy();
     const wrong = gradeLessonSectionCheck(stored, 0, { pick: 0 }, "primary", "tr");
     expect(wrong?.correct).toBe(false);
-    expect(wrong?.corrected).toContain("|−5| = 5");
+    expect(wrong?.corrected).toContain("|−7| = 7");
     // 2. ekran: x < 0 iken √(x²) = −x.
     for (const x of [-3, -0.5, -12]) expect(Math.sqrt(x ** 2)).toBe(-x);
     expect(gradeLessonSectionCheck(stored, 1, { pick: 1 }, "primary", "tr")?.correct).toBe(true);
@@ -424,17 +426,19 @@ describe("ürün ekranları örnek veriyle, istek atmadan çalışır", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it("ders: ürünün ders ekranı açılır ve önce dene sorusu yerelde notlanır", async () => {
+  it("ders: ürünün ders ekranı açılır; anlatım önce, ekranın sonundaki soru yerelde notlanır", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     const { container } = render(<TourProductScreen screen="lesson" onDone={noop} onExit={noop} onQuestion={noop} onTruth={noop} />);
     expect(container.querySelector(".tp-app .als")).toBeTruthy();
     expect(screen.getByText(TOUR_LESSON.title)).toBeTruthy();
     click(/^Devam et/);
+    // Anlatım, formül ve sınav tuzağı soru cevaplanmadan önce ekranda; soru en sonda.
+    expect(container.querySelector(".als-formula-card")).toBeTruthy();
     expect(screen.getByText(screenCheck(TOUR_LESSON.screens[0]!)!.prompt)).toBeTruthy();
     click(/Doğru/);
-    // Yanlış cevap: ürünün geri bildirimi ("Doğrusu") ve ardından açılan sınav tuzağı kartı aynı doğruyu yazar.
-    expect((await screen.findAllByText(/√\(\(−5\)²\) = \|−5\| = 5/, { selector: ".als *" }, { timeout: 3000 })).length).toBeGreaterThan(0);
+    // Yanlış cevap: ürünün geri bildirimi ("Doğrusu") soruda sorulan yeni sayıyla aynı kuralı yazar.
+    expect((await screen.findAllByText(/√\(\(−7\)²\) = \|−7\| = 7/, { selector: ".als *" }, { timeout: 3000 })).length).toBeGreaterThan(0);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

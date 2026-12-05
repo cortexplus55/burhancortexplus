@@ -28,22 +28,8 @@ export const HUKUK_LESSON: LessonV3 = {
     {
       heading: "Her kanuna 301 oy mu gerekir?",
       concept: "Toplantı ve karar yeter sayısı",
-      lead: "Önce dene, sonra kuralı gör.",
+      lead: "Kuralı oku, sonra soruda dene.",
       blocks: [
-        {
-          type: "check",
-          check: {
-            type: "trueFalse",
-            prompt: "TBMM'de bir kanunun kabulü için her durumda en az 301 milletvekilinin olumlu oyu gerekir.",
-            options: ["Doğru", "Yanlış"],
-            answerIndex: 1,
-            explanation:
-              "Kanun, toplantıya katılanların salt çoğunluğuyla kabul edilir; bu sayı 151'den az olamaz. 301 üye tamsayısının salt çoğunluğudur ve geri gönderilen kanun gibi özel durumlarda aranır.",
-            corrected: "Kanun, katılanların salt çoğunluğuyla kabul edilir; karar yeter sayısı 151'den az olamaz.",
-            whyWrong: "Üye tamsayısının salt çoğunluğunu (301) katılanların salt çoğunluğuyla karıştırmak sık yapılan hatadır.",
-            misconception: "Her kanun için 301 oy gerekir",
-          },
-        },
         {
           type: "text",
           text: "TBMM **600** üyeden oluşur. ==Toplantı yeter sayısı üye tamsayısının üçte biridir: 200==. Karar için **katılanların salt çoğunluğu** yeter; ancak karar yeter sayısı ==üye tamsayısının dörtte birinin bir fazlasından (151) az olamaz==. **Üye tamsayısının salt çoğunluğu** ise yarıdan bir fazladır: 301.",
@@ -54,6 +40,21 @@ export const HUKUK_LESSON: LessonV3 = {
             title: "Sınav tuzağı",
             body: "Geri gönderilen kanunu TBMM üye tamsayısının salt çoğunluğu (301) ile aynen kabul edebilir.",
             tone: "exam",
+          },
+        },
+        {
+          type: "check",
+          check: {
+            type: "trueFalse",
+            // Soru anlatımdaki sayıyı değil kuralı sorar: aynı kural yeni bir oturuma uygulanır.
+            prompt: "400 milletvekilinin katıldığı bir oturumda kanunun kabulü için 301 oy gerekir.",
+            options: ["Doğru", "Yanlış"],
+            answerIndex: 1,
+            explanation:
+              "Katılanların salt çoğunluğu 400 / 2 + 1 = 201'dir ve 151'in üstündedir; kanun 201 oyla kabul edilir. 301 üye tamsayısının salt çoğunluğudur ve geri gönderilen kanun gibi özel durumlarda aranır.",
+            corrected: "400 milletvekilinin katıldığı oturumda kanun 201 oyla kabul edilir.",
+            whyWrong: "Üye tamsayısının salt çoğunluğunu (301) katılanların salt çoğunluğuyla karıştırmak sık yapılan hatadır.",
+            misconception: "Her kanun için 301 oy gerekir",
           },
         },
       ],

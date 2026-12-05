@@ -28,22 +28,8 @@ export const MUHENDISLIK_LESSON: LessonV3 = {
     {
       heading: "Ağır cisme daha büyük kuvvet mi?",
       concept: "Arşimet ilkesi",
-      lead: "Önce dene, sonra kuralı gör.",
+      lead: "Kuralı oku, sonra soruda dene.",
       blocks: [
-        {
-          type: "check",
-          check: {
-            type: "trueFalse",
-            prompt: "Aynı hacimdeki demir ve tahta bilye suya tamamen batırılırsa demir bilyeye daha büyük kaldırma kuvveti etki eder.",
-            options: ["Doğru", "Yanlış"],
-            answerIndex: 1,
-            explanation:
-              "İki bilye de tamamen battığı için batan hacim aynı, sıvı da aynıdır; kaldırma kuvvetleri eşittir. Cismin yoğunluğu kaldırma kuvvetine girmez.",
-            corrected: "Aynı hacimde tamamen batan iki cisme eşit kaldırma kuvveti etki eder.",
-            whyWrong: "Ağır cisme büyük kuvvet sanmak cismin yoğunluğunu formüle sokmaktır; kaldırma kuvvetini sıvının yoğunluğu belirler.",
-            misconception: "Kaldırma kuvveti cismin yoğunluğuna bağlıdır",
-          },
-        },
         {
           type: "text",
           text: "**Kaldırma kuvveti**, cismin yerini değiştirdiği sıvının ağırlığıdır (Arşimet ilkesi): ==hesaba cismin değil sıvının yoğunluğu girer==.",
@@ -67,6 +53,21 @@ export const MUHENDISLIK_LESSON: LessonV3 = {
             title: "Hoca uyarısı",
             body: "Kaldırma kuvvetinde cismin değil sıvının yoğunluğu (d_sıvı) alınır; SI birimi (N / Pa) yazılmazsa −5 puan kırılır!",
             tone: "warn",
+          },
+        },
+        {
+          type: "check",
+          check: {
+            type: "trueFalse",
+            // Soru anlatımdaki cümleyi değil kuralı sorar: aynı kural başka bir sıvıya uygulanır.
+            prompt: "Aynı bilye önce suya, sonra yoğunluğu daha büyük tuzlu suya tamamen batırılırsa iki durumda da kaldırma kuvveti aynıdır.",
+            options: ["Doğru", "Yanlış"],
+            answerIndex: 1,
+            explanation:
+              "Batan hacim aynı kalır ama sıvının yoğunluğu büyür; F_k = V · d_sıvı · g olduğundan tuzlu suda kaldırma kuvveti daha büyüktür.",
+            corrected: "Aynı cisim yoğunluğu daha büyük sıvıya tamamen batırılırsa kaldırma kuvveti artar.",
+            whyWrong: "Kaldırma kuvvetini yalnız cisme bağlamak, formüldeki sıvı yoğunluğunu unutmaktır.",
+            misconception: "Kaldırma kuvveti yalnız cisme bağlıdır",
           },
         },
       ],
