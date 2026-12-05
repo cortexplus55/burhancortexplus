@@ -37,6 +37,7 @@ export function OralSetup({ life }: { life: NodeLifecycle }) {
           title="Sözlü deneme sınavı oluşturuluyor"
           kind="oral"
           topic={topicLabel}
+          reviewPrepId={prepId}
           onClose={() => router.push(`/deneme-sinavlari/${prepId}`)}
         />
       ) : null}

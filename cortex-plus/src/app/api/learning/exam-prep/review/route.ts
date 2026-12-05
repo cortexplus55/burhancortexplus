@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
-import { answerReviewItem } from "@/lib/learning/review-items-store";
+import { WAIT_REVIEW_MAX, answerReviewItem, loadWaitReviewItems } from "@/lib/learning/review-items-store";
 import { recordUserActivity } from "@/lib/streak/record-activity";
 import { recordReviewAnswerEvidence } from "@/lib/learning/learning-tracking-persist";
 
@@ -20,6 +20,50 @@ const bodySchema = z.object({
   quality: z.union([z.literal(1), z.literal(4), z.literal(5)]).optional(),
   practice: z.boolean().optional(),
 });
+
+const waitQuerySchema = z.object({
+  prepId: z.string().uuid(),
+  limit: z.coerce.number().int().min(1).max(WAIT_REVIEW_MAX).default(3),
+});
+
+/**
+ * Bekleme oyunu (5 Aralık 2026): içerik yazılırken bekleme kartında gösterilen kayıtlı tekrar soruları. Salt okuma;
+ * model, kredi ve yazım yok. Özellik kapalıysa, sınav geçtiyse ya da kayıtlı soru yoksa boş liste (kart ısıtma
+ * kartlarıyla kalır). Cevap yine `POST` ile (`practice: true`), notlama sunucuda.
+ */
+export async function GET(request: Request) {
+  const guard = await withUser(request, { scope: "prep-review-wait", limit: 20, dailyLimit: 300 });
+  if (!guard.ok) return guard.response;
+  const { userId, service } = guard.ctx;
+
+  const params = new URL(request.url).searchParams;
+  const parsed = waitQuerySchema.safeParse({ prepId: params.get("prepId"), limit: params.get("limit") ?? undefined });
+  if (!parsed.success) return errorResponse(400, "invalid_input");
+  const { prepId, limit } = parsed.data;
+  const headers = { "Cache-Control": "no-store" };
+
+  try {
+    if (!(await isFeatureEnabled(service, SPACED_REVIEW_FLAG))) return NextResponse.json({ items: [] }, { headers });
+  } catch {
+    return NextResponse.json({ items: [] }, { headers });
+  }
+
+  const { data: prep } = await service
+    .from("exam_preps")
+    .select("id, exam_date")
+    .eq("id", prepId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!prep) return errorResponse(404, "not_found");
+
+  const items = await loadWaitReviewItems(service, {
+    userId,
+    prepId,
+    examDate: (prep.exam_date as string | null) ?? null,
+    limit,
+  });
+  return NextResponse.json({ items }, { headers });
+}
 
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "prep-review", limit: 40, dailyLimit: 600 });

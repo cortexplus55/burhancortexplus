@@ -3985,3 +3985,20 @@ gelince sorunun arkasına saklanabiliyordu. Ürün sahibinin kararı: **"önce d
 Canlı ölçüm (yerel, onaylı ~0,08 $; eski ve yeni istem aynı anda, normal işlem + düşük düşünme, akış ilk ekranda kesildi): ilk ekranın gösterilebildiği an eski ortanca ~7,5 sn, yeni ~5,3 sn (8 eşli denemenin 8'inde yeni önde). Canlıda bu süreye rota hazırlığı (1–3 sn) ve daha uzun kaynak eklenir. İlk sürümde 8 denemenin birinde yazar ilk ekranı yalnız soruyla açtı, ikisinde soru anlatımın cevabını geri sordu; kural sıkılaştırılınca 8 denemenin 8'i anlatımla açıldı, geri soran soru yok. Ölçüm betiği `tests/unit/_tmp/ilk-ekran-olcum.test.ts` (yerel, git dışı).
 
 Bekçi: `ilk-ekran-erken.test.tsx` (okuyucu, sona alma, istem, yayın sırası, bekleme satırı), güncellenen `lesson-stream-pipeline`, `teacher-lesson`, `lesson-v3-zscore`, `ekran-ici-tekrar`, `paket-h-tekrar-sema`, `lesson-teaching-quality`.
+
+### Bekleme oyunu (5 Aralık 2026) — beklerken kayıtlı tekrar soruları
+
+Ürün sahibinin kararı: "beklemeyi kısalt + oyuna çevir" (ek model maliyeti yok, önceden üretim yok). Hiçbir içerik önceden
+yazılmadığı için (3 Aralık) öğrenci `Aç` deyince 10–90 sn bekler; o sürede bekleme kartında bu hazırlığın kayıtlı tekrar
+soruları oynar. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Yalnız hazırlığa bağlı beklemelerde** (`reviewPrepId`): yol adımı (ders, test, kartlar, doğru/yanlış, soru-cevap …), sözlü kurulumu ve hazırlığın podcast'i. Çalışma Stüdyosu beklemesi hazırlığa bağlı değil: oyun yok, ısıtma kartları eskisi gibi. Kayıtlı içerik açılırken (`reviewSaved`) ve hata ekranında yok | `generation-wait-card.tsx`, `node-generation-progress.tsx`, `open-screens.tsx`, `oral.tsx`, `prep-podcast-session.tsx` |
+| **Bekleme 3 sn'yi aşarsa** açılır (`WAIT_REVIEW_DELAY_MS`): anında açılan içerikte hiçbir istek atılmaz, hiçbir şey çizilmez. En çok 3 soru (`WAIT_REVIEW_COUNT`); içerik gelince kart ve oyun birlikte kalkar, yarım soru kaybolur, cevaplanan çoktan kayıtlı | `wait-review-game.tsx` |
+| **Sorular:** günü gelenler önce (cevap tekrar takvimini ilerletir), eksik kalırsa hazırlığın günü gelmemiş kayıtlı soruları (yalnız notlanır, takvim değişmez); istemci hepsini `practice: true` ile gönderir, sunucu günü gelmiş olanı yine gerçek cevap sayar. Sınav geçtiyse, kayıt yoksa, özellik anahtarı (`spaced_review`) kapalıysa ya da okuma düşerse boş liste: kart ısıtma kartlarıyla kalır. **Model yok, kredi yok**; notlama sunucuda, cevap anahtarı soruyla birlikte gitmez | `GET /api/learning/exam-prep/review?prepId=&limit=` (salt okuma, `no-store`, en çok `WAIT_REVIEW_MAX` = 5), `review-items-store.ts` `loadWaitReviewItems` |
+| Oyun görününce **ısıtma kartları kapanır** (öğrenci yeniden açabilir); oyun hazırlıktaki "Bugünkü tekrar" oynatıcısıyla aynı bileşen (`PrepReviewSession embedded`): kapatma bağlantısı, sayfa başlığı (h1) ve "kalan tekrar" yenilemesi yok, bitince tek satır ("Tekrar tamam · N sorudan M doğru") | `prep-review-session.tsx`, `generation-warmup.tsx` `collapsed`, `prep-review.css` `.cp-review--embedded` |
+| **XP yok:** oyunlaştırma (XP = yıldızlar) ayrı PR; bu işte puan, kutlama ve ses eklenmedi | — |
+
+Bekçi: `bekleme-oyunu.test.tsx` (3 sn kapısı, istek, cevap `practice` ile, bitiş satırı, Stüdyo'da istek yok, ısıtmanın kapanması, sunucu seçimi),
+`bekleme-oyunu-uc.test.ts` (uç: kimlik, limit, sahiplik, anahtar kapalı, cevap anahtarı yok), e2e `bekleme-oyunu.spec.ts` (375 ve 1280 px, fikstür `/e2e/bekleme`).

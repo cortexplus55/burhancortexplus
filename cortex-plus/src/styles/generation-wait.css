@@ -221,3 +221,9 @@
     animation: none;
   }
 }
+
+/* Bekleme oyunu (5 Aralık 2026): kartın genişliğinde, ısıtma kartlarının üstünde. */
+.gw-review {
+  width: 100%;
+  text-align: left;
+}

@@ -195,6 +195,7 @@ export function PrepPodcastSession({
         title="Podcast hazırlanıyor…"
         kind="podcast"
         topic={topicLabel}
+        reviewPrepId={prepId}
         note={queued ? BUSY_NOTE : undefined}
         stepsSlot={<PodcastStatusSteps status={stage} announce={false} />}
         onClose={() => router.push(home)}
