@@ -25,6 +25,8 @@ import { EntitlementUiProvider } from "@/components/entitlements/entitlement-ui"
 import type { EntitlementSnapshot } from "@/lib/entitlements/types";
 import { isLibraryPath, studentTopTabs, studentBottomTabs } from "@/components/parity/student-shell-nav";
 import { useRefreshCachedRender } from "@/lib/ui/route-freshness";
+import { navigateWithTransition, tabDirection, usePathCommitted } from "@/lib/ui/view-transition-nav";
+import "@/styles/view-transitions.css";
 import { rememberShell } from "@/lib/ui/shell-snapshot";
 import { OPEN_STREAK_EVENT, AccountCapsule, ProfileRing, ProfileSidePanel } from "@/components/parity/profile-identity";
 import { planIdentity } from "@/lib/student/plan-identity";
@@ -161,6 +163,9 @@ export function ParitySorShell({
   const libraryActive = isLibraryPath(pathname ?? "");
   const router = useRouter();
   useRefreshCachedRender(renderId, router);
+  // Sinematik geçiş (5 Aralık 2026): sekmelerin ve "Geri"nin geçişi yeni ekran çizilince sürer.
+  usePathCommitted(pathname);
+  const pushPath = useCallback((href: string) => router.push(href), [router]);
   useEffect(() => {
     const refresh = () => router.refresh();
     window.addEventListener(ACCOUNT_REFRESH_EVENT, refresh);
@@ -400,6 +405,9 @@ export function ParitySorShell({
                       href={tab.href}
                       className={cn("cx-home-tab", active && "is-active cx-glass")}
                       aria-current={active ? "page" : undefined}
+                      onClick={(event) =>
+                        navigateWithTransition(event, { href: tab.href, push: pushPath, direction: tabDirection(pathname ?? "", tab.href) })
+                      }
                     >
                       <Icon className="cx-home-tab-icon" aria-hidden />
                       <span>{tab.label}</span>
@@ -465,7 +473,11 @@ export function ParitySorShell({
 
       {showBack && backHref ? (
         <div className="cx-shell-back">
-          <Link href={backHref} className="cx-shell-back-link cx-glass">
+          <Link
+            href={backHref}
+            className="cx-shell-back-link cx-glass"
+            onClick={(event) => navigateWithTransition(event, { href: backHref, push: pushPath, direction: "back" })}
+          >
             <ArrowLeft aria-hidden />
             Geri
           </Link>
@@ -505,6 +517,9 @@ export function ParitySorShell({
                 href={tab.href}
                 className={cn("cp-sor-bottomnav-link", active && "cp-sor-bottomnav-link--active cx-glass")}
                 aria-current={active ? "page" : undefined}
+                onClick={(event) =>
+                  navigateWithTransition(event, { href: tab.href, push: pushPath, direction: tabDirection(pathname ?? "", tab.href) })
+                }
               >
                 <Icon className="h-5 w-5" aria-hidden />
                 <span>{tab.shortLabel ?? tab.label}</span>
@@ -532,6 +547,9 @@ export function ParitySorShell({
                 className={cn("cp-sor-bottomnav-link", active && "cp-sor-bottomnav-link--active cx-glass")}
                 aria-current={active ? "page" : undefined}
                 aria-label={identity.aria}
+                onClick={(event) =>
+                  navigateWithTransition(event, { href: tab.href, push: pushPath, direction: tabDirection(pathname ?? "", tab.href) })
+                }
               >
                 <ProfileRing initial={initial} identity={identity} size="s" />
                 <span aria-hidden>{tab.label}</span>

@@ -11,6 +11,7 @@ import type { Mood } from "@/lib/learning/session-signals";
 import { VOIDED_FIXED_LINE, VOIDED_LINE } from "@/lib/learning/question-report/copy";
 import { feedback } from "@/lib/feedback/feedback";
 import { wrongPickCoaching } from "@/lib/learning/tutor-rhythm";
+import { useStepEnter } from "@/lib/ui/use-step-enter";
 import "@/styles/question-report.css";
 
 export function ExamQuizPlay({
@@ -35,6 +36,7 @@ export function ExamQuizPlay({
   serverCheck = false,
   checkError = null,
   eliminated,
+  stepMotion = false,
 }: {
   questions: PublicQuizQuestion[];
   index: number;
@@ -81,6 +83,8 @@ export function ExamQuizPlay({
   checkError?: string | null;
   /** "İki Şık Arasında Kaldım" ile elenen çeldiriciler (Faz 5 §3.1): üstü çizili, seçilemez. */
   eliminated?: readonly string[];
+  /** Sinematik soru geçişi (5 Aralık 2026): yeni soru sağdan kayarak gelir. Yalnız yol testinde verilir. */
+  stepMotion?: boolean;
 }) {
   const [revealed, setRevealed] = useState(locked);
   const [acting, setActing] = useState(false);
@@ -93,6 +97,9 @@ export function ExamQuizPlay({
   const selected = selectedOptions(value);
   const selectedKey = selected.join("|");
   const optionsRef = useRef<HTMLDivElement | null>(null);
+  const stemRef = useRef<HTMLHeadingElement | null>(null);
+  // Soru kökü ve şıklar kayar; sayaç, ilerleme çubuğu ve "Kontrol et" çubuğu yerinde durur.
+  useStepEnter(() => [stemRef.current, optionsRef.current], index, stepMotion);
   const twoSlotRef = useRef<HTMLDivElement | null>(null);
   const seenSelection = useRef({ index, key: selectedKey });
   /*
@@ -215,7 +222,7 @@ export function ExamQuizPlay({
         />
       </div>
 
-      <h2 className="text-lg sm:text-xl font-semibold text-[var(--cp-text)] leading-relaxed">
+      <h2 ref={stemRef} className="text-lg sm:text-xl font-semibold text-[var(--cp-text)] leading-relaxed">
         <RichBody text={question.text} />
       </h2>
       {/* kıyas ürünündeki gibi kökün hemen altında (17 Ekim 2026). */}
