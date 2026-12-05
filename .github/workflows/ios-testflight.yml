@@ -1,0 +1,136 @@
+name: iOS TestFlight
+
+# Cortex Plus iOS uygulamasını imzalar ve App Store Connect'e (TestFlight) yükler. Mac gerekmez: derleme GitHub'ın
+# macOS sunucusunda çalışır, sertifika ve profil Apple'ın API anahtarıyla bulutta kendiliğinden oluşturulur
+# (otomatik imza, bulutta yönetilen dağıtım sertifikası).
+#
+# Yalnız elle başlatılır (Actions → "iOS TestFlight" → Run workflow): her koşu ücretli macOS dakikası harcar.
+#
+# Gerekli repo sırları (Settings → Secrets and variables → Actions):
+#   ASC_KEY_ID      App Store Connect → Users and Access → Integrations → App Store Connect API → anahtar kimliği
+#   ASC_ISSUER_ID   Aynı sayfanın üstündeki "Issuer ID"
+#   ASC_KEY_P8      İndirilen AuthKey_<kimlik>.p8 dosyasının TÜM metni (-----BEGIN PRIVATE KEY----- dahil)
+#   APPLE_TEAM_ID   Apple Developer → Membership → Team ID (10 karakter)
+# Anahtarın rolü "App Manager" ya da "Admin" olmalı (sertifika ve profil oluşturabilmesi için).
+# Hiçbir değer depoya yazılmaz.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Pazarlama sürümü (örn. 1.0)"
+        required: true
+        default: "1.0"
+      upload:
+        description: "App Store Connect'e yükle (kapalıysa yalnız imzalı arşiv derlenir)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: cortex-plus
+
+jobs:
+  archive:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Sırlar tanımlı mı?
+        working-directory: .
+        run: |
+          missing=""
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Eksik repo sırları:$missing (ayrıntı: bu dosyanın başındaki açıklama)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cortex-plus/package-lock.json
+
+      - name: En yeni kararlı Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - run: npm ci
+
+      - name: Yerel projeyi eşitle
+        run: npx cap sync ios
+
+      - name: App Store Connect anahtarını yaz
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Arşivle (imzalı)
+        run: |
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            MARKETING_VERSION="${{ inputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      - name: Dışa aktarma ayarı
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>destination</key><string>${{ inputs.upload && 'upload' || 'export' }}</string>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Dışa aktar ve (seçiliyse) App Store Connect'e yükle
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Anahtarı sil
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.upload }}
+        with:
+          name: cortex-plus-ios-ipa
+          path: ${{ runner.temp }}/export/*.ipa
+          if-no-files-found: error
+          retention-days: 7
