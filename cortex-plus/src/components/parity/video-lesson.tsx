@@ -19,7 +19,7 @@ import {
   type VideoJobStageView,
   type VideoJobView,
 } from "@/lib/learning/video-job-view";
-import { STARS_CHANGED_EVENT } from "@/components/parity/stars-dialog";
+import { announceStarsEarned } from "@/lib/stars/events";
 import { DiagramCard } from "@/components/parity/diagram-card";
 // Çizimli videoda formül adımı içeriğin kendisi: KaTeX eşzamanlı kalır, biçimi de burada (6 Kasım 2026).
 import "katex/dist/katex.min.css";
@@ -572,7 +572,7 @@ export function VideoLessonPlayer({
       const body = (await res.json().catch(() => ({}))) as { stars?: number };
       if ((body.stars ?? 0) > 0) {
         toast.success(`+${body.stars} yıldız`);
-        window.dispatchEvent(new Event(STARS_CHANGED_EVENT));
+        announceStarsEarned(body.stars ?? 0);
       }
     } catch {
       // Tamamlama kaydı düşse de öğrenci yoluna döner.

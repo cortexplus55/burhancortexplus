@@ -38,7 +38,7 @@ vi.mock("@/components/learning/studio/studio-setup", () => ({
   StudioSetup: () => null,
   StudioSourcePicker: () => null,
 }));
-vi.mock("@/lib/learning/studio-sound", () => ({ playPlusTone: vi.fn() }));
+vi.mock("@/lib/feedback/feedback", () => ({ feedback: vi.fn(), previewFeedbackSound: vi.fn() }));
 
 import { AdaptiveStudySession } from "@/components/parity/adaptive-study-session";
 import { MistakeRunner } from "@/components/parity/mistake-runner";

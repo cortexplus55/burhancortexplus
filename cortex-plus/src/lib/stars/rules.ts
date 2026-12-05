@@ -24,6 +24,16 @@ export type StarSource =
 /** Günlük yıldız hedefi; üst çubukta "bugün N · hedef 50". Tavan değildir, kazanç kesilmez. */
 export const DAILY_STAR_GOAL = 50;
 
+/** Günlük hedefe ulaşınca eklenen bonus (`award_stars` veritabanında yazar; sayı orada da 25). */
+export const DAILY_GOAL_BONUS = 25;
+
+/**
+ * Günü gelen tekrarı bitirme (5 Aralık 2026, ürün sahibinin kararı: "XP yalnız öğrenmeye: … biten günlük tekrar").
+ * Hazırlık başına günde bir kez, o günün son günü gelmiş sorusu cevaplanınca; kaynak `prep` (yeni kaynak türü ve göç
+ * yok), anahtar `review-day:<hazırlık>:<gün>`.
+ */
+export const REVIEW_DAY_STARS = 10;
+
 /** Sıralama bu kadar kişi yıldız kazanınca başlar; o zamana dek geçen haftanın kazananları. */
 export const LEADERBOARD_MIN_PEOPLE = 3;
 
@@ -90,7 +100,8 @@ export const STAR_RULES: { source: StarSource | "invite_pair"; title: string; de
   { source: "weekly_streak", title: "Haftalık seri", detail: "Haftanın 5 gününde günlük hedefe ulaş", amount: "100" },
   { source: "invite_pair", title: "Arkadaşını davet et", detail: "3 ayrı günde yıldız kazandığında", amount: "100 + 50" },
   { source: "prep_joined", title: "Hazırlığına yeni öğrenci", detail: "Biri okulda paylaştığın hazırlığa katıldığında", amount: "50" },
-  { source: "daily_goal", title: "Günlük yıldız hedefi", detail: `Bir günde ${DAILY_STAR_GOAL} yıldız kazan`, amount: "25" },
+  { source: "daily_goal", title: "Günlük yıldız hedefi", detail: `Bir günde ${DAILY_STAR_GOAL} yıldız kazan`, amount: String(DAILY_GOAL_BONUS) },
+  { source: "prep", title: "Günlük tekrar", detail: "Günü gelen tekrar sorularını bitir (hazırlık başına günde bir)", amount: String(REVIEW_DAY_STARS) },
   { source: "chat", title: "Öğretmenle sohbet", detail: "Günde bir kez, 3 mesajdan sonra", amount: "15" },
 ];
 

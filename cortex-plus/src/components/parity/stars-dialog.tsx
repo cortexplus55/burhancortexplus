@@ -9,6 +9,9 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import "@/styles/stars.css";
 import { STAR_RULES, STAR_SOURCE_LABEL, type StarSource } from "@/lib/stars/rules";
+import { STARS_CHANGED_EVENT } from "@/lib/stars/events";
+import { fetchMyStars } from "@/lib/stars/my-stars-client";
+import { LevelBar } from "@/components/parity/level-bar";
 import {
   starsToTop,
   toLeaderboardRows,
@@ -140,6 +143,9 @@ export function StarsDialog({ open, onClose }: { open: boolean; onClose: () => v
           </div>
         </section>
 
+        {/* Seviye (5 Aralık 2026): yıldızlar tek puan; seviye tüm zamanların toplamından. */}
+        {me ? <LevelBar total={me.all} /> : null}
+
         <div className="cp-stars-scopes" role="tablist" aria-label="Sıralama">
           {SCOPES.map(({ id, label, icon: Icon }) => (
             <button
@@ -268,7 +274,7 @@ export function StarsDialog({ open, onClose }: { open: boolean; onClose: () => v
             </header>
             <ul className="cp-stars-rules">
               {STAR_RULES.map((rule) => (
-                <li key={rule.source}>
+                <li key={rule.title}>
                   <span>
                     <strong>{rule.title}</strong>
                     <span>{rule.detail}</span>
@@ -287,8 +293,8 @@ export function StarsDialog({ open, onClose }: { open: boolean; onClose: () => v
   );
 }
 
-/** Kazanç olunca üst çubuk sayısı tazelenir (sonuç ekranı bu olayı yayar). */
-export const STARS_CHANGED_EVENT = "cp:stars-changed";
+/** Kazanç olunca üst çubuk sayısı tazelenir (sonuç ekranı bu olayı yayar). Olay adı tek kaynaktan. */
+export { STARS_CHANGED_EVENT };
 
 /**
  * Üst çubuktaki yıldız düğmesi (kıyas ürünü: "Yıldızlar: bugün 11 / 50"). Bugünün sayısı
@@ -300,14 +306,9 @@ export function StarsButton() {
   const [today, setToday] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
-    try {
-      const res = await fetch("/api/stars?only=me", { cache: "no-store" });
-      if (!res.ok) return;
-      const body = (await res.json()) as { me: unknown };
-      setToday(toMyStars(body.me).today);
-    } catch {
-      // Sayı gösterilmezse düğme yine çalışır.
-    }
+    // Kutlama katmanı aynı olayda aynı sayıyı ister: tek istek (`fetchMyStars`). Düşerse düğme sayısız çalışır.
+    const me = await fetchMyStars();
+    if (me) setToday(me.today);
   }, []);
 
   useEffect(() => {

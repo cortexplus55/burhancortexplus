@@ -14,6 +14,7 @@ import { JourneyDialog, type JourneyTab } from "@/components/parity/journey-dial
 import { BadgeUnlockNotice } from "@/components/parity/badge-unlock-notice";
 import type { BadgeJourney } from "@/lib/gamification/badges";
 import { ParityDialogHost, MenuDialogUrlSync } from "@/components/parity/parity-dialog-host";
+import { GamificationHost } from "@/components/parity/gamification-host";
 import { PlusLimitBanner } from "@/components/paywall/plus-limit-banner";
 import { PromoBanner, type PromoCampaign } from "@/components/paywall/promo-banner";
 import type { StudentAccountContext } from "@/lib/student/account-context";
@@ -594,6 +595,7 @@ export function ParitySorShell({
           402 INSUFFICIENT_CREDITS dönünce ya da bir bileşen kapısı açınca gelir; çalışma altında yerinde kalır. */}
       {account?.isAdmin ? null : <InsufficientCreditsHost />}
       <ParityDialogHost onOpenMenu={openMenuFromUrl} plan={planView} />
+      <GamificationHost />
       <Suspense fallback={null}>
         <MenuDialogUrlSync onOpen={openMenuFromUrl} />
       </Suspense>

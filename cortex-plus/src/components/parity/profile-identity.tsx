@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { levelInfo } from "@/lib/stars/level";
 import { NativePushTokenField } from "@/components/native/native-push-token-field";
 import { DailyMoodPill } from "@/components/companion/daily-mood-pill";
 import { usePathname } from "next/navigation";
@@ -180,6 +181,8 @@ export function ProfileCard({
           </span>
           <span className="cx-pp-stat-value">
             <strong>{data?.stars ?? "—"}</strong>
+            {/* Seviye (5 Aralık 2026): yıldızlar tek puan, seviye toplamdan. */}
+            {typeof data?.stars === "number" ? <span className="cx-pp-stat-sub">Seviye {levelInfo(data.stars).level}</span> : null}
           </span>
         </button>
       </div>

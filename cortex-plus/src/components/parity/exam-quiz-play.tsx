@@ -9,7 +9,7 @@ import { RichBody } from "@/components/parity/lesson-rich-text";
 import { CoachLine, StreakBadge } from "@/components/learning/coach-chrome";
 import type { Mood } from "@/lib/learning/session-signals";
 import { VOIDED_FIXED_LINE, VOIDED_LINE } from "@/lib/learning/question-report/copy";
-import { triggerHaptic } from "@/lib/platform/native";
+import { feedback } from "@/lib/feedback/feedback";
 import { wrongPickCoaching } from "@/lib/learning/tutor-rhythm";
 import "@/styles/question-report.css";
 
@@ -123,6 +123,20 @@ export function ExamQuizPlay({
     if (feedbackOpen && !before.open && before.index === index) revealInView(feedbackRef.current);
   }, [feedbackOpen, index]);
 
+  /*
+    Ses ve titreşim (5 Aralık 2026, oyunlaştırma): yalnız bu oturumda "Kontrol et"e basılan soru için, sonuç belli olunca
+    bir kez (sunucuda notlanan soruda anahtar cevaptan sonra gelir). Kayıttan kilitli açılan ya da geri dönülen soru çalmaz.
+  */
+  const pendingFeedbackRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (pendingFeedbackRef.current !== index || !feedbackOpen || !question) return;
+    pendingFeedbackRef.current = null;
+    if (question.voided) return;
+    const chosen = mapToOptions(question.options, selectedOptions(value));
+    const right = mapToOptions(question.options, Array.isArray(question.correct) ? question.correct : []);
+    feedback(sameOptionSet(chosen, right) ? "correct" : "wrong");
+  }, [feedbackOpen, index, question, value]);
+
   if (!question) return null;
 
   /*
@@ -158,8 +172,9 @@ export function ExamQuizPlay({
     if (!examMode && (hasCorrect || serverCheck) && !revealed) {
       setRevealed(true);
       onReveal?.();
-      // Mobil uygulamada dokunsal geri bildirim (26 Kasım 2026): doğruda kısa onay, yanlışta uyarı; web'de hiçbir şey.
-      if (hasCorrect) void triggerHaptic(isCorrect ? "success" : "warning");
+      // Ses ve titreşim (5 Aralık 2026; 26 Kasım'daki dokunsal geri bildirimi de kapsar): bu sekmede kilitlenen soru için,
+      // sonuç belli olunca bir kez. Sunucuda notlanan soruda anahtar cevaptan sonra gelir; o an çalar.
+      pendingFeedbackRef.current = index;
       return;
     }
     if (finishing) setActing(true);

@@ -2,8 +2,9 @@
 
 /** Sonuç: yıldız, yazılı deneme sonucu, "+%X kazandın" ve etkinliğin sonuç ekranı. */
 import { dedupePathLabels } from "@/lib/learning/path-labels";
-import { MoreHorizontal, Star, Swords } from "lucide-react";
+import { MoreHorizontal, Swords } from "lucide-react";
 import { ExamFinishButton } from "@/components/parity/exam-finish-button";
+import { StarsCountUp } from "@/components/parity/stars-count-up";
 import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
 import { PodcastStatusSteps, reportPodcastReady, usePodcastServerStatus } from "@/components/parity/podcast-status-steps";
 import { furtherPodcastStatus } from "@/lib/learning/podcast-status";
@@ -37,9 +38,8 @@ export function StarsEarned({ life }: { life: NodeLifecycle }) {
   return (
     <>
       {stage === "result" && starsEarned > 0 ? (
-        <p className="cp-stars-earned" role="status">
-          <Star className="h-4 w-4" aria-hidden />+{starsEarned} yıldız
-        </p>
+        // Sayarak yükselir (5 Aralık 2026, oyunlaştırma); durum sayaç bileşeninde, çizim bileşeni durum tutmaz.
+        <StarsCountUp value={starsEarned} />
       ) : null}
     </>
   );

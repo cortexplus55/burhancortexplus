@@ -45,7 +45,7 @@ describe("yıldız kuralları", () => {
     expect(duelStars(0)).toBe(30);
     expect(duelStars(7)).toBe(100);
     expect(duelStars(20)).toBe(130);
-    expect(STAR_RULES.map((rule) => rule.amount)).toEqual(["300", "10–210", "30–130", "100", "100 + 50", "50", "25", "15"]);
+    expect(STAR_RULES.map((rule) => rule.amount)).toEqual(["300", "10–210", "30–130", "100", "100 + 50", "50", "25", "10", "15"]);
     expect(todayLine(11)).toBe("Yıldızlar: bugün 11 · hedef 50");
   });
 
@@ -85,7 +85,9 @@ describe("yıldız veren yerler", () => {
     expect(profile).toContain('<span className="cx-pp-stat-label">Yıldızlar</span>');
     expect(profile).toContain('params.set("dialog", "stars");');
     expect(read("src/components/parity/parity-dialog-host.tsx")).toContain('<StarsDialog open={dialog === "stars"} onClose={closeDialog} />');
-    expect(read("src/components/parity/exam-node-session.tsx")).toContain("+{starsEarned} yıldız");
+    // 5 Aralık 2026 (oyunlaştırma): "+N yıldız" sayarak yükselir; sayaç ayrı bileşende.
+    expect(read("src/components/parity/exam-node-session.tsx")).toContain("<StarsCountUp value={starsEarned} />");
+    expect(read("src/components/parity/stars-count-up.tsx")).toContain("+{target} yıldız");
     expect(read("src/app/deneme-sinavlari/okulum/page.tsx")).toContain('p_period: "last_week", p_limit: 3');
     expect(read("src/app/api/profile/me/route.ts")).toContain("stars_hidden: z.boolean().optional(),");
   });

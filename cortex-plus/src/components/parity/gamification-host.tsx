@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Sparkles, Target } from "lucide-react";
+import { feedback } from "@/lib/feedback/feedback";
+import { istanbulDay } from "@/lib/istanbul-day";
+import {
+  CELEBRATION_COPY,
+  celebrationFor,
+  parseCelebrationSeen,
+  type Celebration,
+  type CelebrationSeen,
+} from "@/lib/stars/celebration";
+import { STARS_CHANGED_EVENT, type StarsChangedDetail } from "@/lib/stars/events";
+import { fetchMyStars } from "@/lib/stars/my-stars-client";
+import "@/styles/celebration.css";
+
+/**
+ * Kutlama katmanı (5 Aralık 2026, oyunlaştırma). Öğrenci kabuğunun her görünümünde (ders ve test oturumu dahil) bağlı;
+ * yıldız kazanıldı olayını dinler (`announceStarsEarned`).
+ *
+ * - Sıradan kazanç: yalnız kısa ses ve titreşim (sonuç ekranı "+N yıldız"ı zaten yazar).
+ * - Günlük hedef ilk kez geçildi: üstte küçük bir kart, "Günlük hedef tamam · Bugün N yıldız · +25 bonus".
+ * - Seviye atlandı: üstte küçük bir kart, "Seviye 5", çubuk dolar.
+ *
+ * Abartısız: konfeti, tam ekran perde ya da üst üste bildirim yok; kart 2,8 sn sonra kendiliğinden kalkar, dokunulunca
+ * hemen; ekran okuyucuya tek cümle. Hareket azaltmada animasyonsuz. Ses ve titreşim Ayarlar'dan kapatılır.
+ */
+
+const SEEN_KEY = "cp:kutlama";
+export const CELEBRATION_VISIBLE_MS = 2_800;
+
+function readSeen(): CelebrationSeen {
+  try {
+    return parseCelebrationSeen(window.localStorage.getItem(SEEN_KEY));
+  } catch {
+    return parseCelebrationSeen(null);
+  }
+}
+
+function writeSeen(seen: CelebrationSeen): void {
+  try {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+  } catch {
+    // Depolama kapalı: aynı kutlama yeniden çıkabilir; zararsız.
+  }
+}
+
+type Shown = Exclude<Celebration, { kind: "complete" }> & { id: number };
+
+export function GamificationHost() {
+  const [shown, setShown] = useState<Shown | null>(null);
+  const counter = useRef(0);
+
+  useEffect(() => {
+    const onEarn = async (event: Event) => {
+      const earned = Number((event as CustomEvent<StarsChangedDetail | undefined>).detail?.earned) || 0;
+      if (earned <= 0) return;
+      const me = await fetchMyStars();
+      const { celebration, seen } = celebrationFor({ earned, me, day: istanbulDay(), seen: readSeen() });
+      if (celebration.kind === "complete") {
+        feedback("complete");
+        return;
+      }
+      writeSeen(seen);
+      feedback(celebration.kind);
+      counter.current += 1;
+      setShown({ ...celebration, id: counter.current });
+    };
+    window.addEventListener(STARS_CHANGED_EVENT, onEarn);
+    return () => window.removeEventListener(STARS_CHANGED_EVENT, onEarn);
+  }, []);
+
+  useEffect(() => {
+    if (!shown) return;
+    const timer = window.setTimeout(() => setShown(null), CELEBRATION_VISIBLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [shown]);
+
+  if (!shown) return null;
+  const level = shown.kind === "levelUp";
+  return (
+    <div className="cp-celebrate-layer">
+      <button
+        key={shown.id}
+        type="button"
+        className="cp-celebrate"
+        data-kind={shown.kind}
+        role="status"
+        aria-live="polite"
+        onClick={() => setShown(null)}
+      >
+        <span className="cp-celebrate-icon" aria-hidden>
+          {level ? <Sparkles className="h-5 w-5" /> : <Target className="h-5 w-5" />}
+        </span>
+        <span className="cp-celebrate-text">
+          <strong>{level ? CELEBRATION_COPY.levelUpTitle(shown.level) : CELEBRATION_COPY.goalTitle}</strong>
+          <span>{level ? CELEBRATION_COPY.levelUpBody : CELEBRATION_COPY.goalBody(shown.today, shown.bonus)}</span>
+          {level ? (
+            <span className="cp-celebrate-bar" aria-hidden>
+              <span style={{ ["--to" as string]: `${Math.max(4, shown.pct)}%` }} />
+            </span>
+          ) : null}
+        </span>
+      </button>
+    </div>
+  );
+}
