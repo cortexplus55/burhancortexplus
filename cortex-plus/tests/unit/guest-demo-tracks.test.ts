@@ -153,7 +153,12 @@ describe("dört branş, yedi adım: her adım branşın kendi verisi", () => {
         // Şemanın kapıları (anahtar hizalama, güvensiz soru, çelişen sahne) hiçbir şeyi değiştirmez ya da düşürmez.
         expect(parsed.data).toEqual(content.lesson);
         expect(content.lesson.screens).toHaveLength(2);
-        expect(content.lesson.screens[0]!.blocks[0]!.type).toBe("check");
+        // 5 Aralık 2026 ("önce dene" kalktı): her ekran anlatımla açılır, sorusu ekranın son bloğudur; ilk ekran da öyle.
+        for (const screen of content.lesson.screens) {
+          expect(screen.blocks[0]!.type, screen.heading).not.toBe("check");
+          expect(screen.blocks.at(-1)!.type, screen.heading).toBe("check");
+          expect(screen.blocks.filter((block) => block.type === "check"), screen.heading).toHaveLength(1);
+        }
         const kinds = content.lesson.screens.flatMap((screen) => screen.blocks.map((block) => block.type));
         for (const kind of ["exam_trap_card", "memory_hook_card", "example"]) expect(kinds, kind).toContain(kind);
         const stored = v3ToV2(content.lesson);

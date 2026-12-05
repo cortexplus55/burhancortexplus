@@ -28,22 +28,8 @@ export const TUS_LESSON: LessonV3 = {
     {
       heading: "Beta blokerler hangi sınıfta?",
       concept: "Vaughan-Williams sınıfları",
-      lead: "Önce dene, sonra tabloyu gör.",
+      lead: "Tabloyu oku, sonra soruda dene.",
       blocks: [
-        {
-          type: "check",
-          check: {
-            type: "trueFalse",
-            prompt: "Vaughan-Williams sınıflandırmasında beta blokerler Sınıf III'te yer alır.",
-            options: ["Doğru", "Yanlış"],
-            answerIndex: 1,
-            explanation:
-              "Sınıf numarası hedefi söyler: I Na⁺, II β₁ reseptörü, III K⁺, IV Ca²⁺ kanalı. Beta blokerler Sınıf II'dir; sotalol β blokajına ek olarak K⁺ kanalını da bloke ettiği için Sınıf III sayılır.",
-            corrected: "Beta blokerler Sınıf II'dir; Sınıf III ilaçlar K⁺ kanal blokörleridir.",
-            whyWrong: "Sotalolün β blokajı yapması bütün beta blokerleri Sınıf III yapmaz; sınıfı K⁺ kanal blokajı belirler.",
-            misconception: "Beta blokerler Sınıf III'tür",
-          },
-        },
         {
           type: "text",
           text: "Vaughan-Williams sınıflandırması ilacı **hedefine** göre adlandırır: ==Sınıf I Na⁺, II β₁ reseptörü, III K⁺, IV Ca²⁺ kanalı==. Sınıf I üçe ayrılır: Ia aksiyon potansiyelini uzatır (kinidin), Ib kısaltır (lidokain), Ic değiştirmez ama QRS'yi belirgin genişletir (flekainid). Sınıf III'te amiodaron ve sotalol, Sınıf IV'te verapamil vardır.",
@@ -54,6 +40,21 @@ export const TUS_LESSON: LessonV3 = {
             title: "TUS spotu",
             body: "Amiodaron Sınıf III olmasına rağmen tüm sınıfların özelliğini taşır; tiroid ve akciğer toksisitesi mutlaka sorulur.",
             tone: "exam",
+          },
+        },
+        {
+          type: "check",
+          check: {
+            type: "trueFalse",
+            // Soru anlatımdaki cümleyi değil tabloyu sorar: sınıf hedeften çıkarılır.
+            prompt: "Vaughan-Williams sınıflandırmasında metoprolol Sınıf III'te yer alır.",
+            options: ["Doğru", "Yanlış"],
+            answerIndex: 1,
+            explanation:
+              "Sınıf numarası hedefi söyler: I Na⁺, II β₁ reseptörü, III K⁺, IV Ca²⁺ kanalı. Metoprolol β₁ reseptörünü bloke eder, bu yüzden Sınıf II'dir; sotalol β blokajına ek olarak K⁺ kanalını da bloke ettiği için Sınıf III sayılır.",
+            corrected: "Metoprolol Sınıf II'dir; Sınıf III ilaçlar K⁺ kanal blokörleridir.",
+            whyWrong: "Sotalolün β blokajı yapması bütün beta blokerleri Sınıf III yapmaz; sınıfı K⁺ kanal blokajı belirler.",
+            misconception: "Beta blokerler Sınıf III'tür",
           },
         },
       ],

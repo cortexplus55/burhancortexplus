@@ -35,21 +35,8 @@ export const TOUR_LESSON: LessonV3 = {
     {
       heading: "Kare ile kök birbirini götürür mü?",
       concept: "Çift dereceli kök",
-      lead: "Önce dene, sonra kuralı gör.",
+      lead: "Kuralı oku, sonra soruda dene.",
       blocks: [
-        {
-          type: "check",
-          check: {
-            type: "trueFalse",
-            prompt: "√((−5)²) işleminin sonucu −5'tir.",
-            options: ["Doğru", "Yanlış"],
-            answerIndex: 1,
-            explanation: "(−5)² = 25 ve √25 = 5. Çift dereceli kökün sonucu negatif olamaz; sayı kökten mutlak değerle çıkar.",
-            corrected: "√((−5)²) = |−5| = 5",
-            whyWrong: "Kare ile kökü birbirini götürür saymak eksiyi dışarı taşır; çift dereceli kök bunu yapmaz.",
-            misconception: "Kare ile kök her zaman birbirini götürür",
-          },
-        },
         {
           type: "text",
           text: "Köklü sayı şu sorunun cevabıdır: hangi sayının karesi (ya da n. kuvveti) kökün içindeki sayıyı verir? **Çift dereceli** kökte bu cevap negatif olamaz. Bu yüzden ==sayı kökten mutlak değerle çıkar==.",
@@ -72,6 +59,20 @@ export const TOUR_LESSON: LessonV3 = {
             wrong: "√((−5)²) = −5",
             right: "√((−5)²) = |−5| = 5",
             tell: "Kökün derecesi çiftse sonucu mutlak değer içinde yaz, sonra işarete karar ver.",
+          },
+        },
+        {
+          type: "check",
+          check: {
+            type: "trueFalse",
+            // Soru anlatımdaki sayıyı değil kuralı sorar: aynı kural yeni bir sayıya uygulanır.
+            prompt: "√((−7)²) işleminin sonucu −7'dir.",
+            options: ["Doğru", "Yanlış"],
+            answerIndex: 1,
+            explanation: "(−7)² = 49 ve √49 = 7. Çift dereceli kökün sonucu negatif olamaz; sayı kökten mutlak değerle çıkar.",
+            corrected: "√((−7)²) = |−7| = 7",
+            whyWrong: "Kare ile kökü birbirini götürür saymak eksiyi dışarı taşır; çift dereceli kök bunu yapmaz.",
+            misconception: "Kare ile kök her zaman birbirini götürür",
           },
         },
       ],

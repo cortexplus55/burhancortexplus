@@ -165,7 +165,7 @@ test.describe("Faz 9: misafir kahramanı ve birinci adım", { tag: ["@public"] }
         [...document.fonts].filter((face) => /KaTeX_(Main|Math)/.test(face.family) && face.status !== "unloaded").map((face) => face.family),
       );
       expect(requested).toEqual(expect.arrayContaining(["KaTeX_Main", "KaTeX_Math"]));
-      // Öğrenci dersin girişini okur (2 sn), önce dene sorusunu cevaplar: formül kartı açıldığında yazı tipleri hazır.
+      // Öğrenci dersin girişini okur (2 sn), ilk ekranın anlatımına geçer: formül kartı görününce yazı tipleri hazır.
       await page.waitForTimeout(2000);
       await app.getByRole("button", { name: /^Devam et/ }).click();
       await app.getByRole("button", { name: /Yanlış/ }).click();
