@@ -48,6 +48,12 @@ export type CortexDevicePlugin = {
   mediaStop(): Promise<void>;
   /** Google ve Apple ile giriş (4 Aralık 2026): iOS dönüş adresini verir, Android tarayıcıyı açar (`opened`). */
   startAuthSession?(options: { url: string; callbackScheme: string }): Promise<AuthSessionResult>;
+  /**
+   * Android'de uzaktan bildirim kaydı yapılabilir mi (5 Aralık 2026): Firebase ayar dosyası (`google-services.json`)
+   * derlemeye girdiyse true. Yoksa kayıt denenmez: Capacitor'un kaydı Firebase'siz uygulamayı çökertir. Bu yöntemi
+   * taşımayan eski sürüm de "yok" sayılır.
+   */
+  pushAvailable?(): Promise<{ available: boolean }>;
   addListener(event: "mediaAction", handler: (event: NativeMediaEvent) => void): Promise<ListenerHandle>;
 };
 

@@ -135,6 +135,18 @@ public class CortexDevicePlugin extends Plugin {
         call.resolve(result);
     }
 
+    /**
+     * Uzaktan bildirim kaydı yapılabilir mi (5 Aralık 2026): google-services eklentisi `google_app_id` kaynağını yazar ve
+     * Firebase bununla kendiliğinden başlar. Kaynak yoksa Capacitor'un kaydı uygulamayı çökertir; sayfa kaydı denemez.
+     */
+    @PluginMethod
+    public void pushAvailable(PluginCall call) {
+        int id = getContext().getResources().getIdentifier("google_app_id", "string", getContext().getPackageName());
+        JSObject result = new JSObject();
+        result.put("available", id != 0);
+        call.resolve(result);
+    }
+
     @PluginMethod
     public void requestReview(PluginCall call) {
         FragmentActivity activity = getActivity();

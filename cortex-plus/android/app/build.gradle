@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+/*
+ * Mağaza imzası (5 Aralık 2026). Yükleme anahtarı ve şifreleri depoda değil: `android/keystore.properties` (depoya
+ * girmez, örneği `keystore.properties.example`). Dosya yoksa (CI, başka bilgisayar) yayın derlemesi bugünkü gibi
+ * imzasız çıkar. Play'e her yüklemede `versionCode` bir artar: `-PversionCode=2` ile verilir, yoksa 1.
+ */
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { stream -> keystoreProperties.load(stream) }
+}
+def releaseVersionCode = project.hasProperty("versionCode") ? project.property("versionCode").toString().toInteger() : 1
+def releaseVersionName = project.hasProperty("versionName") ? project.property("versionName").toString() : "1.0"
+
 android {
     namespace = "app.cortexplus.mobile"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +20,8 @@ android {
         applicationId "app.cortexplus.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode releaseVersionCode
+        versionName releaseVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +29,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties["storeFile"])
+                storePassword keystoreProperties["storePassword"]
+                keyAlias keystoreProperties["keyAlias"]
+                keyPassword keystoreProperties["keyPassword"]
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
