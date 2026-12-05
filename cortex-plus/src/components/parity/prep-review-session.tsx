@@ -10,6 +10,8 @@ import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line"
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 import { trueFalseIndexes } from "@/lib/learning/lesson-chrome";
 import type { ReviewAnswerOutcome, ServedReviewItem } from "@/lib/learning/review-items";
+import { feedback as playFeedback } from "@/lib/feedback/feedback";
+import { announceStarsEarned } from "@/lib/stars/events";
 import "@/styles/prep-review.css";
 
 /** Ekran metinleri tek yerde; bekçi test bunları okur. */
@@ -164,8 +166,12 @@ export function PrepReviewSession({
         setFailed(true);
         return;
       }
-      const data = (await res.json()) as ReviewAnswerOutcome;
+      const data = (await res.json()) as ReviewAnswerOutcome & { stars?: number };
       setFeedback({ ...data, picks: Array.isArray(body.pick) ? body.pick : body.pick ? [body.pick] : [] });
+      // Seçmeli soruda ses ve titreşim; kartta (hatırladım/hatırlamadım) öğrencinin kendi değerlendirmesi: ses yok.
+      if (item.mode === "choice") playFeedback(data.correct ? "correct" : "wrong");
+      // Günün son tekrarı: +10 yıldız; kutlama katmanı sesi ve gerekirse seviye/hedef kartını çalar.
+      if (typeof data.stars === "number" && data.stars > 0) announceStarsEarned(data.stars);
       setAnswered((value) => value + 1);
       if (data.correct) setRight((value) => value + 1);
       if (typeof data.remaining === "number") setRemaining(data.remaining);

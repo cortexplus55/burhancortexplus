@@ -4002,3 +4002,24 @@ soruları oynar. Yeniden açmayın:
 
 Bekçi: `bekleme-oyunu.test.tsx` (3 sn kapısı, istek, cevap `practice` ile, bitiş satırı, Stüdyo'da istek yok, ısıtmanın kapanması, sunucu seçimi),
 `bekleme-oyunu-uc.test.ts` (uç: kimlik, limit, sahiplik, anahtar kapalı, cevap anahtarı yok), e2e `bekleme-oyunu.spec.ts` (375 ve 1280 px, fikstür `/e2e/bekleme`).
+
+### Oyunlaştırma (5 Aralık 2026) — seviye, kutlama, ses, titreşim
+
+Ürün sahibinin kararları (4–5 Aralık): yıldızlar XP olur (tek puan, eski yıldızlar korunur), kutlama + ses + titreşim,
+ses ve titreşim varsayılan açık ve Ayarlar'dan kapatılır (kütüphane, sessiz ortam), abartısız ve şık; haftalık lig yok,
+kredi yok. Göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Seviye yıldızlardan:** ayrı puan ya da tablo yok; tüm zamanların yıldız toplamından saf hesap. 1 → 2 için 100 yıldız, her seviye 50 fazla (2 → 3: 150 …); düzenli öğrenci bir ayda ~8. seviye. Ekranda "Yıldız" adı kalır, yanında "Seviye N" | `src/lib/stars/level.ts`, `level-bar.tsx` (Yıldızlar penceresi), profil panelindeki yıldız kutusu |
+| **Kazanç olayı tek giriş:** `announceStarsEarned(earned)` (`detail.earned`, bonuslar dahil); sonuç ekranı, video ve günlük tekrar bildirir. Üst çubuk düğmesi ve kutlama katmanı aynı olayda `/api/stars?only=me`'yi tek istekle okur (`fetchMyStars`, 1,5 sn) | `src/lib/stars/events.ts`, `my-stars-client.ts` |
+| **Kutlama katmanı** kabuğun her görünümünde (oturum ekranı dahil). Sıradan kazanç: yalnız kısa ton. Seviye atlandı ya da günlük hedef (50) ilk kez geçildi: üstte tek küçük kart (2,8 sn, dokununca kalkar, konfeti ve perde yok). Öncelik seviye > hedef; aynı seviye ve aynı günün hedefi cihazda bir kez (`cp:kutlama`). Hedef geçişi "bugün − kazanç" ile tahmin edilir (bugün sayacı bonusu saymaz, kazanç sayar) | `gamification-host.tsx`, `src/lib/stars/celebration.ts` |
+| **Ses ve titreşim tek giriş:** `feedback(kind)` (correct, wrong, complete, goal, levelUp). Sesler tarayıcıda üretilen kısa yumuşak tonlar (dosya ve ağ yok), düşük düzey (`MASTER_GAIN` 0,07) ve süzgeçli, en uzunu < 1 sn; yanlışta tek alçak nota. Titreşim uygulamada telefonun motoru (doğruda "success", yanlışta "warning": 26 Kasım davranışı), web'de destekleyen tarayıcıda çok kısa. Sekme görünmüyorsa çalmaz, aynı tür 200 ms içinde bir kez | `src/lib/feedback/feedback.ts` |
+| **Tercih** `cp:ses-titresim` (bu cihaz), varsayılan ikisi de açık; Ayarlar → "Ses ve titreşim" iki anahtar, ses açılınca örnek ton bir kez. Faz 4A'nın `components/arena/feedback-prefs.ts`i (varsayılan kapalı) yalnız geliştirici galerisinde, ürün okumaz | `src/lib/feedback/prefs.ts`, `feedback-settings.tsx`, `ayarlar/page.tsx` |
+| **Ses çalan anlar:** test (bu oturumda "Kontrol et"e basılan soru, sonuç belli olunca bir kez; kayıttan kilitli açılan soru çalmaz), ders içi soru (kısmen doğruda ses yok), doğru/yanlış kartı, günü gelen tekrar ve bekleme oyunu (yalnız seçmeli soruda), Çalışma Stüdyosu testi ve D/Y, etkinlik sonu. Stüdyodaki eski "yalnız Plus'a ses" (`studio-sound.ts`) kalktı: ses herkese | `exam-quiz-play.tsx`, `exam-lesson-steps.tsx`, `true-false-focus-card.tsx`, `prep-review-session.tsx`, `studio/*` |
+| **"+N yıldız" sayar:** sonuç ekranında 0,6 sn'de yükselir, bitince bir kez hafifçe büyür; ekran okuyucu yalnız son değeri duyar; hareket azaltmada doğrudan son değer. Durum ayrı bileşende (çizim bileşeni durum tutmaz) | `stars-count-up.tsx`, `exam-node/result.tsx` |
+| **Biten günlük tekrar yıldızı** (XP yalnız öğrenmeye): o günün son günü gelmiş sorusu cevaplanınca hazırlık başına günde bir kez +10 (`REVIEW_DAY_STARS`; kaynak `prep`, anahtar `review-day:<hazırlık>:<gün>`, yeni kaynak türü ve göç yok). Soru başına yıldız yok; hedefli tekrar (`practice`) sayılmaz. 20 Ekim'in "tekrarda yıldız yok" kuralı bilerek değişti | `review/route.ts` (POST), `rules.ts` |
+
+Bekçi: `oyunlastirma.test.tsx` (seviye eğrisi, kutlama kararı, tercih ve kapılar, ton süreleri, Ayarlar, kutlama katmanı, sayaç, D/Y kartı,
+stüdyo, günlük tekrar yıldızı), `stars.test.tsx` (kural listesi), e2e `oyunlastirma.spec.ts` (375 ve 1280 px, iki tema; fikstür `/e2e/oyunlastirma`).
+Sıradaki (bu PR'da yok): günlük görev kartı ve seri ateşi.

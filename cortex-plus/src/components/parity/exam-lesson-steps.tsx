@@ -1,6 +1,7 @@
 "use client";
 
 import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text";
+import { feedback } from "@/lib/feedback/feedback";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1555,6 +1556,9 @@ export function ExamLessonSteps({
       try {
         const result = await gradeCheck(sectionIndex, answer, variant);
         setGradeResult(result);
+        // Oyunlaştırma (5 Aralık 2026): doğruda kısa ton, yanlışta tek alçak nota; kısmen doğruda ses yok.
+        if (result.correct) feedback("correct");
+        else if (!result.half) feedback("wrong");
         setRevealed(true);
         if (typeof answer.pick === "number") setPicked(answer.pick);
         if (result.retryCheck && step.kind === "section") {
@@ -1588,6 +1592,7 @@ export function ExamLessonSteps({
     if (typeof answer.pick === "number") {
       setPicked(answer.pick);
       setRevealed(true);
+      feedback(answer.pick === (check as { answerIndex?: number }).answerIndex ? "correct" : "wrong");
       if (
         step.kind === "section" &&
         answer.pick !== (check as { answerIndex?: number }).answerIndex

@@ -15,8 +15,7 @@ import {
 import { reopenLabel, studioRegenerateLabel } from "@/lib/learning/regenerate-copy";
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import { RichBody } from "@/components/parity/lesson-rich-text";
-import { playPlusTone } from "@/lib/learning/studio-sound";
-import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { feedback } from "@/lib/feedback/feedback";
 import {
   documentSuggestions,
   sourceNotice,
@@ -70,7 +69,6 @@ export function TrueFalseStudio({
   const [setId, setSetId] = useState<string | null>(null);
   const [pastSets, setPastSets] = useState<{ id: string; topic: string; items: Item[] }[]>([]);
   const [reopened, setReopened] = useState(false);
-  const isPlus = Boolean(useStudentShellAccount()?.isPremium);
   const wait = useStudioWait();
 
   const item = items[index];
@@ -135,7 +133,7 @@ export function TrueFalseStudio({
     const ok = value === item.correct;
     if (ok) setScore((n) => n + 1);
     else setMissed((list) => [...list, item]);
-    if (isPlus) playPlusTone(ok ? "correct" : "wrong");
+    feedback(ok ? "correct" : "wrong");
     setPhase("reveal");
   }
 

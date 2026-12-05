@@ -5,10 +5,15 @@ import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags"
 import { WAIT_REVIEW_MAX, answerReviewItem, loadWaitReviewItems } from "@/lib/learning/review-items-store";
 import { recordUserActivity } from "@/lib/streak/record-activity";
 import { recordReviewAnswerEvidence } from "@/lib/learning/learning-tracking-persist";
+import { awardStars } from "@/lib/stars/award";
+import { REVIEW_DAY_STARS } from "@/lib/stars/rules";
+import { istanbulDay } from "@/lib/istanbul-day";
 
 /**
  * Günü gelen tekrarın cevabı (20 Ekim 2026). Not sunucuda: doğru cevap tarayıcıya cevaptan önce
- * gitmez (Yanlışlar Defteri'nin kalıbı). Kredi yok, model yok, yıldız yok (ürün sahibinin kararı).
+ * gitmez (Yanlışlar Defteri'nin kalıbı). Kredi yok, model yok. Yıldız: 5 Aralık 2026'dan beri (ürün sahibinin kararı,
+ * "XP yalnız öğrenmeye: … biten günlük tekrar") o günün son günü gelmiş sorusu cevaplanınca hazırlık başına günde bir
+ * kez +10 (`REVIEW_DAY_STARS`); soru başına yıldız yok, hedefli tekrar (`practice`) sayılmaz.
  * Faz 4: cevap konu kanıtıdır (tekrar cevabı ağırlığıyla, `recordReviewAnswerEvidence`); `practice` (ücretsiz hedefli
  * tekrar) günü gelmemiş kayıtlı soruyu da notlar, tekrar takvimini değiştirmez.
  */
@@ -113,8 +118,14 @@ export async function POST(request: Request) {
     // Seri ek bilgi; cevap kaydedildi.
   }
 
+  // Günün tekrarı bitti: hazırlık başına günde bir kez yıldız (aynı anahtar ikinci kez yazılmaz; düşerse cevap geçerli).
+  const stars =
+    !outcome.practiced && outcome.remaining === 0
+      ? await awardStars(service, { userId, source: "prep", ref: `review-day:${prepId}:${istanbulDay()}`, amount: REVIEW_DAY_STARS })
+      : 0;
+
   // Konu adı kanıt yazımı için; cevapta dönmez (tarayıcıya yalnız sonucun kendisi).
   const publicOutcome: Partial<typeof outcome> = { ...outcome };
   delete publicOutcome.topicLabel;
-  return NextResponse.json({ ok: true, ...publicOutcome });
+  return NextResponse.json({ ok: true, ...publicOutcome, ...(stars > 0 ? { stars } : {}) });
 }

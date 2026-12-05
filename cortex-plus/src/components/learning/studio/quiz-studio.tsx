@@ -18,9 +18,8 @@ import { RichBody } from "@/components/parity/lesson-rich-text";
 
 /** 20 soruluk test sunucuda 60-90 sn sürebiliyor: kesin durdurma 3 dk'da (uyarı yine 45 sn'de). */
 const QUIZ_TIMEOUT_MS = 180_000;
-import { playPlusTone } from "@/lib/learning/studio-sound";
+import { feedback } from "@/lib/feedback/feedback";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
-import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
   consumeAutoStartParam,
   documentSuggestions,
@@ -128,7 +127,6 @@ export function QuizStudio({
   // Merkezi Kredi kural D (3 Aralık 2026): oturumun eski setleri (0 Kredi) ve "Açıldı · 0 Kredi" rozeti.
   const [pastSets, setPastSets] = useState<{ id: string; title: string; questions: Question[] }[]>([]);
   const [reopened, setReopened] = useState(false);
-  const isPlus = Boolean(useStudentShellAccount()?.isPremium);
   const wait = useStudioWait({ timeoutMs: QUIZ_TIMEOUT_MS });
 
   const question = questions[index];
@@ -212,7 +210,7 @@ export function QuizStudio({
     setAnswers((prev) => ({ ...prev, [question.id]: option }));
     const ok = option === question.correct;
     if (ok) setScore((n) => n + 1);
-    if (isPlus) playPlusTone(ok ? "correct" : "wrong");
+    feedback(ok ? "correct" : "wrong");
     setPhase("reveal");
   }
 

@@ -13,7 +13,7 @@ import { CortexMark } from "@/components/brand/cortex-mark";
 import { STUDIO_INTRO } from "@/lib/learning/studio-intro";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { STUDIO_NEXT, studioHref, type StudioToolId } from "@/lib/learning/studio-next";
-import { playPlusTone } from "@/lib/learning/studio-sound";
+import { feedback } from "@/lib/feedback/feedback";
 import { downloadStudioCard } from "@/lib/learning/studio-share-card";
 import { studentOutputPayload } from "@/lib/learning/student-output-firewall";
 import { cn } from "@/lib/utils";
@@ -261,11 +261,10 @@ export function StudioResults({
   previousSets?: { id: string; label: string; onOpen: () => void }[];
 }) {
   const next = STUDIO_NEXT[tool];
-  const isPlus = Boolean(useStudentShellAccount()?.isPremium);
-
+  // Sonuç ekranı açılınca bir kez (5 Aralık 2026: ses herkese, Ayarlar'dan kapatılır; önce yalnız Plus'taydı).
   useEffect(() => {
-    if (isPlus) playPlusTone("fanfare");
-  }, [isPlus]);
+    feedback("complete");
+  }, []);
 
   return (
     <div className="ls-results">

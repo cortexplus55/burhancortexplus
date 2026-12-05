@@ -24,6 +24,7 @@ import { NotificationPreferencesPanel } from "@/components/notifications/notific
 import { publicPreferences } from "@/lib/notifications/preference-api";
 import { loadNotificationPreferences } from "@/lib/notifications/preferences";
 import { AppearanceRow } from "@/components/parity/appearance-row";
+import { FeedbackSettings } from "@/components/parity/feedback-settings";
 import { requireUser } from "@/lib/auth/session";
 import { getSessionUserContext } from "@/lib/auth/session-context";
 import { formatDate } from "@/lib/format";
@@ -187,6 +188,11 @@ export default async function AyarlarPage() {
 
         <Group title="Görünüm" description="Uygulamanın teması. Sistem, cihazının ayarını izler.">
           <AppearanceRow />
+        </Group>
+
+        {/* Oyunlaştırma (5 Aralık 2026): ses ve titreşim varsayılan açık; kütüphanede ya da sessiz ortamda buradan kapatılır. */}
+        <Group title="Ses ve titreşim" description="Doğru cevapta, etkinlik bitince ve seviye atlayınca kısa bir ses ve titreşim. Bu cihazda geçerli.">
+          <FeedbackSettings />
         </Group>
 
         {/*

@@ -17,7 +17,7 @@ import { answerSaveSummary, clearAttemptDraft, countAnswerKeys, diffAnswerKeys, 
 import { describeGenerationFailure, generationFailureCode, type GenerationFailure } from "@/lib/learning/generation-failure";
 import { useIsFounder, useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { creditGateCopy } from "@/lib/billing/free-reach";
-import { STARS_CHANGED_EVENT } from "@/components/parity/stars-dialog";
+import { announceStarsEarned } from "@/lib/stars/events";
 import type { CoachMessage } from "@/components/parity/exam-node-coach";
 import { readPlayLessonV3 } from "@/lib/learning/lesson-play-v3";
 import type { CheckGradeVariant, GradeCheckResult, LessonCheckAnswer } from "@/lib/learning/lesson-play";
@@ -1561,7 +1561,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     });
     const earned = Number(data.stars) || 0;
     setStarsEarned(earned);
-    if (earned > 0) window.dispatchEvent(new Event(STARS_CHANGED_EVENT));
+    // Kutlama katmanı (5 Aralık 2026): ses, titreşim; seviye ya da günlük hedef geçildiyse küçük kart.
+    announceStarsEarned(earned);
     const graded = data.oralGrade as { items?: { index: number; correct: boolean; gap: string | null }[]; scoreRationale?: string } | null;
     setOralGrade(graded && Array.isArray(graded.items) ? { items: graded.items, scoreRationale: graded.scoreRationale } : null);
     if (data.review) setWrittenReview(data.review as WrittenExamReview);

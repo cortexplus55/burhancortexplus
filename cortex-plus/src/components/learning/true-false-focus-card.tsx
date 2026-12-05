@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CoachLine, StreakBadge } from "@/components/learning/coach-chrome";
 import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line";
 import type { Mood } from "@/lib/learning/session-signals";
+import { feedback } from "@/lib/feedback/feedback";
 import "@/styles/true-false-focus.css";
 
 /**
@@ -75,7 +76,15 @@ export function TrueFalseFocusCard({
   streakBefore?: number;
   mood?: Mood | null;
 }) {
-  useTrueFalseKeys({ active: true, revealed, onPick, onNext });
+  // Ses ve titreşim (5 Aralık 2026): cevap anında bir kez; doğruda kısa ton, yanlışta tek alçak nota.
+  const pick = useCallback(
+    (value: boolean) => {
+      if (!revealed) feedback(value === correct ? "correct" : "wrong");
+      onPick(value);
+    },
+    [revealed, correct, onPick],
+  );
+  useTrueFalseKeys({ active: true, revealed, onPick: pick, onNext });
   const right = picked === correct;
   const streakNow = revealed && right ? streakBefore + 1 : 0;
   return (
@@ -103,7 +112,7 @@ export function TrueFalseFocusCard({
               revealed && correct === value && "is-correct",
               revealed && picked === value && correct !== value && "is-wrong",
             )}
-            onClick={() => onPick(value)}
+            onClick={() => pick(value)}
           >
             {value ? <Check className="h-7 w-7" aria-hidden /> : <X className="h-7 w-7" aria-hidden />}
             <span>{value ? "Doğru" : "Yanlış"}</span>
