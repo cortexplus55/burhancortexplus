@@ -4040,3 +4040,21 @@ yalnız öğrenmeye", düzen sade). Yeni tablo ve göç yok. Yeniden açmayın:
 
 Bekçi: `gunluk-gorev.test.tsx` (görev kararları, veri okuyucu, uç: 409 / günde bir / 503, kart, ödülün kutlamayı yanıltmaması, seri ateşi),
 e2e `gunluk-gorev.spec.ts` (375 ve 1280 px, iki tema: yarım gün, ödül, alev; fikstür `/e2e/ana-ekran?hazirlik=1`, API cevapları test içinde).
+
+### Sinematik geçişler (5 Aralık 2026)
+
+Oyunlaştırmadan sonraki adım (ürün sahibinin kararı: "oyunlaştırılmış + sinematik ama düzen sade"; hareket beklemeye
+dönüşmez, önce tepki sonra animasyon). Göç ve yeni paket yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Sekme geçişi tarayıcının görünüm geçişiyle** (View Transitions): yalnız kabuğun sekmeleri (üst tepsi, telefonun alt çubuğu, Profil) ve "Geri" bağlantısı. Yön sekme sırasından (`tabDirection`: sağdaki sekme ileri = sağdan, soldaki geri = soldan, aynı sekmenin alt sayfasından sekmeye dönüş geri, öbürleri yerinde belirir). Gezinme geçişin içinde `router.push` ile; Next'in `Link`i `preventDefault` edilmiş tıklamada kendi gezinmesini yapmaz | `src/lib/ui/view-transition-nav.ts`, `sor-shell.tsx` |
+| **Destek yoksa, "hareketi azalt" açıksa, değiştirici tuş / orta tık varsa, hedef aynı sayfaysa ya da başka siteyse hiçbir şey yapılmaz** (bağlantı bugünkü gibi). Geçiş başlatılamazsa gezinme yine olur | `navigateWithTransition` |
+| **Geçiş yeni ekranı en çok 450 ms bekler** (`VIEW_TRANSITION_WAIT_MS`): kabuk ve anında iskelet yeni adresi ekrana işlenir işlenmez bildirir (`usePathCommitted`); ana sekmelerin iskeleti olduğu için yeni ekran hemen gelir. Gelmezse beklenmez | `shell-skeleton.tsx` |
+| **Görünüm:** adlar yalnız geçiş sürerken (`html[data-vt]`). Üst çubuk ve alt çubuk yerinde (eski görüntü gizli, yenisi hemen); aktif sekme hapı eski yerinden yenisine süzülür (360 ms, hafif yaylı; tasarım sistemi "aktif cam hap sekmeler arasında kayar"); içerik: eski ekran opak ve yerinde, yeni ekran üstüne 320 ms'de kayarak gelir (28 px). İkisi birlikte kaymadığı için kenarda boşluk açılmaz, `mix-blend-mode: normal` ile parlama yok | `styles/view-transitions.css` |
+| **Ders adımı ve test sorusu yalnız girişte kayar** (`useStepEnter`, Web Animations): ileri sağdan, geri soldan, 24 px, 300 ms, opaklık 0,35'ten (yeni adım hemen okunur ve dokunulur). Eski adım beklenmez, durum sıfırlanmaz (yeniden takma yok). Testte kök ve şıklar kayar; sayaç, ilerleme çubuğu ve "Kontrol et" çubuğu yerinde. İlk çizimde ve hareket azaltmada yok | `src/lib/ui/use-step-enter.ts` |
+| **Yalnız yol dersinde ve süresiz yol testinde açık** (`stepMotion`; süreli denemede kapalı). Tur, ders sayfası ve fikstürler bugünkü gibi; fikstür `/e2e/canli-defter?gecis=1` açar | `exam-node/lesson.tsx`, `exam-node/quiz.tsx` |
+
+Bekçi: `sinematik-gecisler.test.tsx` (yön, destek/hareket azaltma/değiştirici tuş, bekleme ve üst sınır, adım girişi, bağlantılar, CSS),
+e2e `sinematik-gecisler.spec.ts` (375 ve 1280 px, iki tema: geçiş ortada durdurulup görüntülenir, yön ve süzülen hap, çubuklar
+yerinde, hareket azaltmada geçiş yok, ders adımı yönü ve yana taşma; fikstür `/e2e/gecis/[sayfa]`).

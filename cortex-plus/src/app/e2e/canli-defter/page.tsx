@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
  * formül kartı, sınav ipucu, sınav tuzağı, hafıza çivisi, soru ve "Bu Konudan Aklında Kalsın".
  *
  * `?durum=baslanmis`: ders daha önce başlanmış (yazım kendiliğinden başlamaz, metin tam açık gelir).
+ * `?gecis=1`: sinematik adım geçişi açık (yol dersindeki gibi; 5 Aralık 2026).
  */
 const LESSON = {
   format: 3,
@@ -91,5 +92,7 @@ const LESSON = {
 export default async function CanliDefterPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const params = await searchParams;
-  return <CanliDefterFixture lesson={sealLessonV3ForPlay(LESSON)} autoplay={params.durum !== "baslanmis"} />;
+  return (
+    <CanliDefterFixture lesson={sealLessonV3ForPlay(LESSON)} autoplay={params.durum !== "baslanmis"} stepMotion={params.gecis === "1"} />
+  );
 }
