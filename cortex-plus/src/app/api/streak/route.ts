@@ -14,5 +14,7 @@ export async function GET(request: Request) {
     freezeRemaining: state.remaining,
     freezeUsed: state.used,
     freezeProtected: state.protected,
+    // Seri ateşi (5 Aralık 2026): bugün çalışıldıysa alev yanık.
+    activeToday: state.activeToday === true,
   });
 }

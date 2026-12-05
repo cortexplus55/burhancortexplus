@@ -8,7 +8,8 @@ import { levelInfo } from "@/lib/stars/level";
  *
  * Günlük hedef: "bugün" sayacı bonusları saymaz ama kazanç toplamı (`earned`) hedef bonusunu içerebilir; bu yüzden
  * "önce" değeri `today - earned` ile alttan tahmin edilir. Kazanç hedefi geçirdiyse bonus da yazılmıştır ve tahmin
- * hedefin altında kalır; hedef zaten geçilmişse bonus yoktur ve tahmin hedefin üstünde kalır.
+ * hedefin altında kalır; hedef zaten geçilmişse bonus yoktur ve tahmin hedefin üstünde kalır. Kazancın "bugün" sayacına
+ * girmeyen bir bonus olduğu biliniyorsa (`todayEarned`, günlük görev ödülünde 0) "önce" değeri onunla alınır.
  */
 
 export type CelebrationSeen = { level: number; goalDay: string | null };
@@ -20,6 +21,8 @@ export type Celebration =
 
 export function celebrationFor(input: {
   earned: number;
+  /** Kazancın "bugün" sayacına giren kısmı; verilmezse `earned`. */
+  todayEarned?: number;
   me: { all: number; today: number } | null;
   day: string;
   seen: CelebrationSeen;
@@ -31,7 +34,8 @@ export function celebrationFor(input: {
   if (after.level > before.level && after.level > seen.level) {
     return { celebration: { kind: "levelUp", level: after.level, pct: after.pct }, seen: { ...seen, level: after.level } };
   }
-  const crossed = me.today >= DAILY_STAR_GOAL && me.today - earned < DAILY_STAR_GOAL;
+  const todayEarned = typeof input.todayEarned === "number" ? Math.max(0, input.todayEarned) : earned;
+  const crossed = me.today >= DAILY_STAR_GOAL && me.today - todayEarned < DAILY_STAR_GOAL;
   if (crossed && seen.goalDay !== day) {
     return { celebration: { kind: "goal", today: me.today, bonus: DAILY_GOAL_BONUS }, seen: { ...seen, goalDay: day } };
   }

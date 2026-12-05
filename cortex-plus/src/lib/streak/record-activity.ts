@@ -145,6 +145,7 @@ async function readUserStreakState(
     allowance,
     used,
     protected: live.protected || used,
+    activeToday: last === today,
   };
 }
 
