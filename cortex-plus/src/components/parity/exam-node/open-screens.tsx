@@ -83,6 +83,7 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
           kind={kind}
           documentFree={!sourceName}
           topic={topicLabel}
+          reviewPrepId={backgroundFailed ? null : prepId}
           failed={backgroundFailed ? "Bu sefer hazırlanamadı. Yeniden deneyebilirsin." : null}
           refunded={backgroundFailed}
           onRetry={
@@ -121,6 +122,7 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
           sourceName={sourceName}
           documentFree={!sourceName}
           topic={topicLabel}
+          reviewPrepId={reviewSaved && !rewriteLesson ? null : prepId}
           note={queueNote ? BUSY_NOTE : undefined}
           warnSlow={showsSlowWarning(kind)}
           onClose={() => router.push(`/deneme-sinavlari/${prepId}`)}

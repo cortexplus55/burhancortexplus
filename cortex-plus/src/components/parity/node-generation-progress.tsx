@@ -41,6 +41,7 @@ export function NodeGenerationProgress({
   promised,
   documentFree,
   stepsSlot,
+  reviewPrepId = null,
   failed = null,
   refunded = false,
   onRetry,
@@ -53,6 +54,8 @@ export function NodeGenerationProgress({
   kind?: string | null;
   /** Gerçek adımlar (podcast: sunucudaki sıraya alındı → senaryo → ses → hazır). */
   stepsSlot?: ReactNode;
+  /** Bekleme oyunu (5 Aralık 2026): bu hazırlığın kayıtlı tekrar soruları beklerken oynar; kayıtlı içerik açılırken verilmez. */
+  reviewPrepId?: string | null;
   /** Belgesiz hazırlık: 1. aşama "Konu taranıyor". */
   documentFree?: boolean;
   onClose?: () => void;
@@ -81,6 +84,7 @@ export function NodeGenerationProgress({
       note={note ?? null}
       warnSlow={warnSlow}
       stepsSlot={stepsSlot}
+      reviewPrepId={reviewPrepId}
       ready={ready}
       promised={promised}
       failed={failed}

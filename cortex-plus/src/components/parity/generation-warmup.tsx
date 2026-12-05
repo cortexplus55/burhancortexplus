@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Zap } from "lucide-react";
 import { warmupCards, warmupTips, type WarmupQuiz } from "@/lib/learning/generation-warmup";
 
@@ -9,10 +9,22 @@ import { warmupCards, warmupTips, type WarmupQuiz } from "@/lib/learning/generat
  * kredi düşmesin. Refleks sorusu yalnız hazırlığın kendi içeriğinden verilirse (`reflex`) görünür: konuyla
  * ilgisiz hazır soru gösterilmez (10 Kasım 2026).
  */
-export function GenerationWarmup({ topic = "", reflex = null }: { topic?: string; reflex?: WarmupQuiz | null }) {
+export function GenerationWarmup({
+  topic = "",
+  reflex = null,
+  collapsed = false,
+}: {
+  topic?: string;
+  reflex?: WarmupQuiz | null;
+  /** Bekleme oyunu açılınca (5 Aralık 2026) ısıtma kartları kapanır; öğrenci dilerse yeniden açar. */
+  collapsed?: boolean;
+}) {
   const cards = useMemo(() => warmupCards(topic), [topic]);
   const tips = useMemo(() => warmupTips(topic), [topic]);
   const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (collapsed) setOpen(false);
+  }, [collapsed]);
   const [tab, setTab] = useState<"cards" | "tips" | "reflex">("cards");
   const [cardAt, setCardAt] = useState(0);
   const [flipped, setFlipped] = useState(false);

@@ -38,6 +38,12 @@ export const TARGETED_REVIEW_COPY = {
   done: "Hedefli tekrar bitti",
 } as const;
 
+/** Bekleme oyunu (5 Aralık 2026): içerik yazılırken bekleme kartında oynayan kısa tekrar. */
+export const WAIT_REVIEW_COPY = {
+  title: "Beklerken tekrar",
+  done: "Tekrar tamam",
+} as const;
+
 type Feedback = ReviewAnswerOutcome & { picks: string[] };
 
 /**
@@ -53,6 +59,7 @@ export function PrepReviewSession({
   items,
   total,
   practice = false,
+  embedded = false,
 }: {
   prepId: string;
   prepTitle: string;
@@ -60,8 +67,15 @@ export function PrepReviewSession({
   total: number;
   /** Hedefli tekrar: günü gelmemiş kayıtlı sorular da sorulur, takvim değişmez (kredi yok). */
   practice?: boolean;
+  /**
+   * Bekleme oyunu: üretim bekleme kartının içinde oynar. Kapatma bağlantısı, sayfa başlığı, "kalan tekrar" yenilemesi
+   * ve "Yoluna dön" yok (sayfadan ayrılmak içeriğin açılmasıdır); bitince tek satır. Başlıklar kartın h1/h2'sinin altında.
+   */
+  embedded?: boolean;
 }) {
-  const copy = practice
+  const copy = embedded
+    ? { title: WAIT_REVIEW_COPY.title, empty: "", done: WAIT_REVIEW_COPY.done, roundDone: WAIT_REVIEW_COPY.done }
+    : practice
     ? { title: TARGETED_REVIEW_COPY.title, empty: TARGETED_REVIEW_COPY.empty, done: TARGETED_REVIEW_COPY.done, roundDone: PREP_REVIEW_COPY.roundDone }
     : PREP_REVIEW_COPY;
   const router = useRouter();
@@ -78,11 +92,24 @@ export function PrepReviewSession({
   const [answered, setAnswered] = useState(0);
   const [remaining, setRemaining] = useState<number | null>(null);
 
-  const close = (
+  const close = embedded ? null : (
     <Link href={home} className="cp-review-close" aria-label="Kapat">
       <X className="h-5 w-5" aria-hidden />
     </Link>
   );
+  const rootClass = embedded ? "cp-review cp-review--embedded" : "cp-review";
+
+  if (embedded && (!items.length || finished)) {
+    // Oyun bitti ya da soru yok: kart ısıtma kartlarıyla sürer; yalnız bitiş satırı kalır.
+    if (!items.length) return null;
+    return (
+      <div className={rootClass} role="status">
+        <p className="cp-review-wait-done">
+          {answered > 0 ? `${copy.done} · ${answered} sorudan ${right} doğru` : copy.done}
+        </p>
+      </div>
+    );
+  }
 
   if (!items.length || finished) {
     // Hedefli turda takvim değişmez: yenileme aynı soruları getirir, "kalan" yok.
@@ -126,7 +153,7 @@ export function PrepReviewSession({
       const res = await fetch("/api/learning/exam-prep/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prepId, itemId: item.id, ...body, ...(practice ? { practice: true } : {}) }),
+        body: JSON.stringify({ prepId, itemId: item.id, ...body, ...(practice || embedded ? { practice: true } : {}) }),
       });
       // Başka bir sekmede bitmiş ya da günü değişmiş: soru geçilir, hata ekranı yok.
       if (res.status === 404 || res.status === 409) {
@@ -173,11 +200,14 @@ export function PrepReviewSession({
 
   const pct = Math.round(((index + (settled ? 1 : 0)) / items.length) * 100);
 
+  const Kicker = embedded ? "h3" : "h1";
+  const Prompt = embedded ? "h4" : "h2";
+
   return (
-    <div className="cp-review">
+    <div className={rootClass}>
       {close}
       <header className="cp-review-head">
-        <h1 className="cp-review-kicker">{copy.title}</h1>
+        <Kicker className="cp-review-kicker">{copy.title}</Kicker>
         <p className="cp-review-count">
           {index + 1} / {items.length}
         </p>
@@ -186,16 +216,16 @@ export function PrepReviewSession({
         <span style={{ width: `${pct}%` }} />
       </div>
       <div className="cp-review-chips">
-        <span className="cp-review-chip">{item.sourceLabel}</span>
-        {item.reasonLabel ? <span className="cp-review-chip cp-review-chip--exam">{item.reasonLabel}</span> : null}
+        {embedded ? null : <span className="cp-review-chip">{item.sourceLabel}</span>}
+        {item.reasonLabel && !embedded ? <span className="cp-review-chip cp-review-chip--exam">{item.reasonLabel}</span> : null}
         {item.topicLabel ? <span className="cp-review-chip">{item.topicLabel}</span> : null}
       </div>
 
       {item.mode === "choice" ? (
         <>
-          <h2 className="cp-review-prompt">
+          <Prompt className="cp-review-prompt">
             <RichBody text={item.prompt} topicHint={item.topicLabel ?? ""} />
-          </h2>
+          </Prompt>
           {item.multi ? <p className="cp-review-hint">{PREP_REVIEW_COPY.multiHint}</p> : null}
           <div className="cp-review-options" role={item.multi ? "group" : "radiogroup"} aria-label="Şıklar">
             {item.options.map((option, optionIndex) => {

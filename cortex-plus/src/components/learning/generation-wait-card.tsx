@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Check, Clock, LoaderCircle, RotateCcw, X } from "lucide-react";
 import { CortexLogoMotion } from "@/components/brand/cortex-logo-motion";
 import { GenerationWarmup } from "@/components/parity/generation-warmup";
+import { WaitReviewGame } from "@/components/learning/wait-review-game";
 import { FEATURE_ESTIMATES, estimateLabel, type FeatureKey } from "@/lib/credits/config";
 import { cn } from "@/lib/utils";
 import "@/styles/node-generation-progress.css";
@@ -15,7 +16,9 @@ import "@/styles/generation-wait.css";
   (1) gerçekçi ortalama süre ("Ort. ~10–15 sn", `config.ts` → `estimateLabel`),
   (2) aşama aşama ilerleyen durum satırı ("Notların taranıyor → Kavramlar düzenleniyor → İçerik hazırlanıyor"; son
       aşama cevap gelene kadar etkin kalır, sahte "bitti" yok),
-  (3) "Zihin Isıtma" (`GenerationWarmup`, model çağrısı yok).
+  (3) "Zihin Isıtma" (`GenerationWarmup`, model çağrısı yok),
+  (4) bekleme oyunu (5 Aralık 2026, `WaitReviewGame`): hazırlığın kayıtlı tekrar sorularından en çok üçü; yalnız hazırlığa
+      bağlı beklemelerde (`reviewPrepId`) ve bekleme 3 sn'yi aşarsa; oyun görününce ısıtma kartları kapanır.
   45 sn'de net uyarı ve "Tekrar dene"; hata ekranı "Tekrar dene" / "Başa dön". Uzun adımda (podcast, video, yazılı
   deneme) "sayfadan ayrılabilirsin" notu: iş sunucuda sürer, köşedeki gösterge izler.
   Çalışma Stüdyosu (`StudioWaiting`) ve yol adımının "hazırlanıyor" ekranı (`NodeGenerationProgress`) bu kartı çizer.
@@ -64,6 +67,8 @@ export type GenerationWaitCardProps = {
   /** Dışarıdan yönetilen 45 sn uyarısı (Stüdyo); verilmezse kart kendi sayar (`warnSlow`). */
   slow?: boolean;
   warnSlow?: boolean;
+  /** Yol adımı beklemesi: bu hazırlığın kayıtlı tekrar soruları beklerken oynar (Stüdyo beklemesinde verilmez). */
+  reviewPrepId?: string | null;
   /** Hata: kart hata ekranına döner. */
   failed?: string | null;
   /** Hata kredi iadesiyle bittiyse "Kredin iade edildi." */
@@ -97,12 +102,14 @@ export function GenerationWaitCard({
   stepsSlot,
   ready,
   promised,
+  reviewPrepId = null,
   onRetry,
   onBack,
   onClose,
   headingLevel = 2,
   className,
 }: GenerationWaitCardProps) {
+  const [reviewShown, setReviewShown] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const began = startedAt ?? openedAt;
   const [now, setNow] = useState(() => Date.now());
@@ -204,8 +211,9 @@ export function GenerationWaitCard({
           ) : null}
         </div>
       ) : null}
+      {reviewPrepId ? <WaitReviewGame prepId={reviewPrepId} onShown={setReviewShown} /> : null}
       <div className="gw-warmup">
-        <GenerationWarmup topic={topic ?? ""} />
+        <GenerationWarmup topic={topic ?? ""} collapsed={reviewShown} />
       </div>
     </div>
   );

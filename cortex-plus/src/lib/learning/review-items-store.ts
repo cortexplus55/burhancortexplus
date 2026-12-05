@@ -303,6 +303,46 @@ export async function loadTargetedReviewItems(
   return { items: sealed.slice(0, input.limit ?? REVIEW_SESSION_SIZE), total: sealed.length };
 }
 
+/** Bekleme oyunundaki soru sayısı üst sınırı (içerik üretilirken beklenen süre ~10-90 sn). */
+export const WAIT_REVIEW_MAX = 5;
+
+/**
+ * Bekleme oyunu (5 Aralık 2026, ürün sahibinin kararı: "bekleme oyuna dönsün"): öğrenci bir içeriğin yazılmasını
+ * beklerken bu hazırlığın kayıtlı tekrar sorularından birkaçı. Önce günü gelenler (cevap tekrar takvimini
+ * ilerletir), eksik kalırsa günü gelmemiş kayıtlı sorular (cevap yalnız notlanır, takvim değişmez: istemci hepsini
+ * `practice` ile gönderir, sunucu günü gelmiş olanı yine gerçek cevap sayar). Model yok, kredi yok. Sınav geçtiyse
+ * ya da okuma düşerse boş döner: bekleme kartı ısıtma kartlarıyla kalır.
+ */
+export async function loadWaitReviewItems(
+  service: SupabaseClient,
+  input: { userId: string; prepId: string; examDate: string | null; limit?: number; now?: Date },
+): Promise<ServedReviewItem[]> {
+  const limit = Math.max(1, Math.min(WAIT_REVIEW_MAX, Math.floor(input.limit ?? 3)));
+  const today = istanbulDay(input.now);
+  const exam = examDay(input.examDate);
+  if (exam && exam < today) return [];
+  try {
+    const due = await loadDueReviewItems(service, { ...input, limit });
+    const picked = [...due.items];
+    if (picked.length < limit) {
+      const fill = await loadTargetedReviewItems(service, {
+        userId: input.userId,
+        prepId: input.prepId,
+        topicLabels: [],
+        limit: limit * 2,
+      });
+      const taken = new Set(picked.map((item) => item.id));
+      for (const item of fill.items) {
+        if (picked.length >= limit) break;
+        if (!taken.has(item.id)) picked.push(item);
+      }
+    }
+    return picked.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
 type AnswerRow = ReviewItemRow & {
   correct_count: number;
   last_answered_on: string | null;
