@@ -107,8 +107,19 @@ giriş istemez çünkü üçüncü taraf girişi yoktur.
 
 1. Apple Developer (99 $/yıl) → App ID `app.cortexplus.mobile`: **Push Notifications**, **Associated Domains**,
    (giriş açılacaksa) Services ID için **Sign in with Apple**.
-2. Xcode'da (Mac) `ios/App/App.xcodeproj` → Signing → Team; `aps-environment` dağıtımda `production` olur (Xcode
-   otomatik). Archive → App Store Connect'e yükle. CI simülatör derlemesi alır, imzalı arşiv Mac'te.
+2. **Mac gerekmez (5 Aralık 2026 kararı: kurucunun Mac'i eski, yeni Xcode çalışmıyor).** İmzalı arşiv GitHub'ın macOS
+   sunucusunda üretilir: `.github/workflows/ios-testflight.yml` ("iOS TestFlight", yalnız elle başlatılır). Sertifika
+   ve profil Apple'ın API anahtarıyla bulutta oluşur (otomatik imza); `aps-environment` dağıtımda `production` olur.
+   Kurulum (Apple üyeliği açılınca, bir kez):
+   1. Developer portalında App ID `app.cortexplus.mobile` (Push, Associated Domains) ve App Store Connect'te uygulama
+      kaydı.
+   2. App Store Connect → Users and Access → Integrations → **App Store Connect API** → anahtar oluştur (rol **App
+      Manager** ya da Admin) → `.p8` dosyasını indir (bir kez indirilir).
+   3. GitHub → repo → Settings → Secrets and variables → Actions → şu dört sır: `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+      `ASC_KEY_P8` (dosyanın tüm metni), `APPLE_TEAM_ID`.
+   4. Actions → **iOS TestFlight** → Run workflow (sürüm "1.0", yükle açık). Derleme ~15 dk; bitince build App Store
+      Connect → TestFlight'ta görünür. Build numarası her koşuda `github.run_number`.
+   Simülatör derlemesi (`mobile-build.yml`) imzasız kalır.
 3. App Store Connect: App Privacy (uyumluluk belgesi §2), yaş 4+, abonelik grubu ve 5 ürün, inceleme notu
    (`MAGAZA-UYUMLULUK-KONTROL.md` §4) + test hesabı.
 
