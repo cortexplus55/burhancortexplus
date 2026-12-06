@@ -129,7 +129,7 @@ async function walkFirstRunToReady(page: Page) {
   await flow.getByLabel("Adın").fill("Deniz");
   await firstRunStep(page, 2, next);
   await firstRunStep(page, 3, next);
-  await button(/YKS & LGS/).click();
+  await button(/Lise & Yazılı/).click();
   await firstRunStep(page, 4, next);
   await button(/12\. sınıf/).click();
   await firstRunStep(page, 5, next);
@@ -167,15 +167,17 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     await noHorizontalOverflow(page);
     expect(await flow.evaluate((node) => node.scrollLeft)).toBe(0);
     await flow.getByRole("button", { name: "Planımı kaydet" }).click();
-    const create = flow.getByRole("button", { name: "Hesabımı oluştur" });
+    // Kayıt sayfası tasarımdaki gibi: başlık, profil satırı, giriş düğmeleri, hukuki satır. Apple / Google düğmeleri
+    // yalnız MOBILE_NATIVE_OAUTH açıkken çizilir; e-posta düğmesi her zaman vardır.
+    const sheet = flow.getByRole("dialog", { name: "Planını kaydet" });
+    await expect(sheet.getByRole("heading", { name: /Çalışma planını\s+kaydet/ })).toBeVisible();
+    await expect(sheet.getByText(/Kullanım Koşulları/)).toBeVisible();
+    const create = sheet.getByRole("button", { name: "E-posta ile devam et" });
     await expect(create).toBeVisible();
-    for (const name of ["Hesabımı oluştur", /Zaten hesabım var/]) {
-      const box = await flow.getByRole("button", { name }).first().boundingBox();
-      expect(box!.height, String(name)).toBeGreaterThanOrEqual(44);
-    }
+    expect((await create.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await create.click();
     await expect(flow).toHaveCount(0);
-    // Sınıf ve hedef akıştan gelir: sihirbaz doğrudan hesap adımında açılır (onaylar ve giriş seçenekleri orada).
+    // Sınıf ve hedef akıştan gelir: sihirbaz doğrudan hesap adımında açılır (yaş beyanı ve metin onayları orada).
     await expect(page.getByRole("heading", { name: "Hesabını oluştur" })).toBeVisible({ timeout: 30_000 });
     await page.goto("/kayit");
     await page.waitForLoadState("domcontentloaded");
@@ -190,7 +192,7 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     const flow = page.locator(".cpfr");
     await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
     await walkFirstRunToReady(page);
-    const sample = flow.getByRole("button", { name: /örnek dersi incele/ });
+    const sample = flow.getByRole("button", { name: /ilk dersi dene/ });
     expect((await sample.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await sample.click();
     await expect(page).toHaveURL(/\/ornek/, { timeout: 30_000 });
@@ -203,11 +205,15 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     await expect(page.locator(".cpfr")).toHaveCount(0);
   });
 
-  test("karşılamadan \"Giriş yap\" girişe götürür ve akış bir daha açılmaz", async ({ page }) => {
+  test("karşılamadan \"Giriş yap\" giriş sayfasını açar; e-posta girişe götürür ve akış bir daha açılmaz", async ({ page }) => {
     await page.goto("/kayit");
     const flow = page.locator(".cpfr");
     await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     await flow.getByRole("button", { name: /Giriş yap/ }).click();
+    const sheet = flow.getByRole("dialog", { name: "Giriş yap" });
+    await expect(sheet.getByRole("heading", { name: /Tekrar\s+hoş\s+geldin/ })).toBeVisible();
+    await sheet.getByRole("button", { name: "E-posta ile devam et" }).click();
     await expect(page).toHaveURL(/\/giris/, { timeout: 30_000 });
     await expect(page.locator(".cpfr")).toHaveCount(0);
   });

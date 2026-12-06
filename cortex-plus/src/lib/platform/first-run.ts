@@ -1,18 +1,20 @@
 import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, type StudyHour } from "@/lib/notifications/schedule";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
 import { SUBJECT_OPTIONS } from "@/lib/parity/signup";
-import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 
 /**
- * Mobil uygulamanın ilk açılış akışı v2 (6 Aralık 2026, ürün sahibinin onayladığı tasarım). Saf: adımlar, seçenekler,
- * metinler, kurallar ve cevapların bildiğimiz alanlara eşlemesi burada; ekran `native-first-run.tsx`.
+ * Mobil uygulamanın ilk açılış akışı v2 (6 Aralık 2026). Saf: adımlar, seçenekler, metinler, kurallar ve cevapların
+ * bildiğimiz alanlara eşlemesi burada; ekran `native-first-run.tsx`.
+ *
+ * TASARIM TEK KAYNAKTIR (ürün sahibinin kararı, 6 Aralık 2026: "bu tasarımın aynısı olacak; site kuralları mobil için
+ * geçerli değil"): metinler, seçenekler, sıra ve vurgular onaylanan prototipten birebir alınır; sitenin metin ve
+ * yazı tipi kuralları bu akışa uygulanmaz. Prototipte değişiklik istenirse önce tasarım değişir.
  *
  * Akış kayıttan ÖNCE çalışır (uygulamada oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez). Cevaplar
- * cihazda saklanır ve bugün gerçekten kullanılan yerlere gider:
+ * cihazda saklanır ve bugün bildiğimiz yerlere gider:
  * - ad, sınıf, hedef, odak dersi, anlatım stili → kayıt sihirbazının taslağı (`signup-wizard.tsx`),
- * - akşam saati → girişten sonra hatırlatma saati (`first-run-sync.ts`, yalnız 18:30–21:00 arası seçildiyse).
- * Öbür cevaplar (süre, zorluklar, öğrenme biçimi) yalnız özet kartında gösterilir; ekranda bunlar için tutulamayan
- * bir söz yazılmaz ("Misafire gösterilen her söz bugün çalışıyor").
+ * - çalışma saati → girişten sonra hatırlatma saati (`first-run-sync.ts`; ürünün hatırlatma saatleri 18:30–21:00,
+ *   pencere bunlardan birini kapsıyorsa yazılır).
  */
 
 export const FIRST_RUN_KEY = "cp.native.first-run.v2";
@@ -90,13 +92,14 @@ export const WINDOW_HOURS = 3;
 type Option = { id: string; title: string; hint?: string; hue?: Hue };
 
 export const GOALS: (Option & { id: GoalId })[] = [
-  { id: "okul", title: "Okul yazılıları", hint: "5–12. sınıf · dönem yazılıları", hue: "o" },
+  { id: "okul", title: "Lise & Yazılı", hint: "9–12. sınıf · dönem yazılıları", hue: "o" },
   { id: "yks", title: "YKS & LGS Kampı", hint: "TYT · AYT · LGS", hue: "m" },
   { id: "uni", title: "Üniversite Vize & Final", hint: "Ders slaytların ve çıkmış sorular", hue: "v" },
   { id: "akad", title: "KPSS · TUS · DUS · ALES", hint: "DGS · YDS · dosya yüklemeden başla", hue: "c" },
 ];
 
-type Detail = Option & { gradeLevel: string; learningGoal: string };
+/** `gradeLevel` yoksa (TYT / AYT: sınıf bilinmiyor) kayıt sihirbazı sınıfı kendi adımında sorar. */
+type Detail = Option & { gradeLevel?: string; learningGoal: string };
 
 const SCHOOL = "Okul sınavları";
 const UNI = { gradeLevel: "Üniversite", learningGoal: "Üniversite vize ve final" };
@@ -104,17 +107,19 @@ const OTHER_GOAL = "Diğer / konu pekiştirme";
 
 /** Her ayrıntı kayıttaki `GRADE_OPTIONS` ve `GOAL_OPTIONS` değerlerine yazılır; yeni alan yok. */
 export const DETAILS: Record<GoalId, Detail[]> = {
-  okul: ["5", "6", "7", "8", "9", "10", "11", "12"].map((grade) => ({
+  okul: ["9", "10", "11", "12"].map((grade) => ({
     id: `s${grade}`,
     title: `${grade}. sınıf`,
     gradeLevel: `${grade}. sınıf`,
     learningGoal: SCHOOL,
   })),
   yks: [
-    { id: "lgs", title: "8. sınıf · LGS", gradeLevel: "8. sınıf", learningGoal: "LGS hazırlık" },
-    { id: "y11", title: "11. sınıf · YKS", gradeLevel: "11. sınıf", learningGoal: "YKS hazırlık" },
-    { id: "y12", title: "12. sınıf · YKS", gradeLevel: "12. sınıf", learningGoal: "YKS hazırlık" },
-    { id: "mezun", title: "Mezun · YKS", gradeLevel: "Mezun", learningGoal: "YKS hazırlık" },
+    { id: "tyt", title: "TYT", learningGoal: "YKS hazırlık" },
+    { id: "say", title: "AYT Sayısal", learningGoal: "YKS hazırlık" },
+    { id: "ea", title: "AYT Eşit Ağırlık", learningGoal: "YKS hazırlık" },
+    { id: "soz", title: "AYT Sözel", learningGoal: "YKS hazırlık" },
+    { id: "dil", title: "YDT", learningGoal: "YKS hazırlık" },
+    { id: "lgs", title: "LGS", gradeLevel: "8. sınıf", learningGoal: "LGS hazırlık" },
   ],
   uni: [
     { id: "tip", title: "Tıp", ...UNI },
@@ -136,17 +141,13 @@ export const DETAILS: Record<GoalId, Detail[]> = {
 
 export const DETAIL_HEADLINE: Record<GoalId, string> = {
   okul: "~Kaçıncı/*sınıftasın?*",
-  yks: "~Kaçıncı/*sınıftasın?*",
+  yks: "~Hangi sınava/*giriyorsun?*",
   uni: "~Hangi/*bölümdesin?*",
   akad: "~Hangi sınava/*giriyorsun?*",
 };
 
-export const DETAIL_SUB: Record<GoalId, string> = {
-  okul: "Soru biçimini ve seviyeyi buna göre ayarlarız.",
-  yks: "Soru biçimini ve seviyeyi buna göre ayarlarız.",
-  uni: "Dersleri buna göre listeleriz.",
-  akad: "Hazır müfredatı buna göre açarız.",
-};
+const DETAIL_SUB_TEXT = "Konuları tam buna göre açarız.";
+export const DETAIL_SUB: Record<GoalId, string> = { okul: DETAIL_SUB_TEXT, yks: DETAIL_SUB_TEXT, uni: DETAIL_SUB_TEXT, akad: DETAIL_SUB_TEXT };
 
 export const EXAM_DATES: (Option & { days: string })[] = [
   { id: "hafta", title: "Bu hafta", days: "7" },
@@ -157,15 +158,8 @@ export const EXAM_DATES: (Option & { days: string })[] = [
 ];
 
 const list = (...titles: string[]): Option[] => titles.map((title) => ({ id: title, title }));
-const SCHOOL_SUBJECTS = list(...SUBJECT_OPTIONS.map((subject) => subject.label), "Edebiyat", "Diğer");
-const UNI_SUBJECTS: Record<string, Option[]> = {
-  tip: list("Anatomi", "Fizyoloji", "Biyokimya", "Histoloji", "Mikrobiyoloji", "Patoloji", "Farmakoloji", "Diğer"),
-  muh: list("Kalkülüs", "Lineer Cebir", "Fizik", "Diferansiyel Denklemler", "Programlama", "Statik", "Devreler", "Diğer"),
-  huk: list("Anayasa", "Medeni Hukuk", "Borçlar", "Ceza", "İdare", "Ticaret", "Diğer"),
-  iibf: list("İktisat", "Muhasebe", "İstatistik", "İşletme", "Finans", "Hukuk", "Diğer"),
-  egt: list("Eğitim Bilimleri", "Gelişim Psikolojisi", "Öğretim Yöntemleri", "Ölçme", "Diğer"),
-  dig: list("Matematik", "Fizik", "Kimya", "Biyoloji", "İstatistik", "İktisat", "Hukuk", "Diğer"),
-};
+const SCHOOL_SUBJECTS = list("Matematik", "Fizik", "Kimya", "Biyoloji", "Edebiyat", "Tarih", "Coğrafya", "İngilizce", "Felsefe", "Diğer");
+const UNI_SUBJECTS = list("Anatomi", "Fizyoloji", "Biyokimya", "Kalkülüs", "Fizik", "İstatistik", "Hukuk", "İktisat", "Muhasebe", "Diğer");
 const ACADEMIC_SUBJECTS = list(
   "Genel Yetenek",
   "Genel Kültür",
@@ -178,8 +172,9 @@ const ACADEMIC_SUBJECTS = list(
   "Diğer",
 );
 
-export function subjectsFor(goal: GoalId | "", detail: string): Option[] {
-  if (goal === "uni") return UNI_SUBJECTS[detail] ?? UNI_SUBJECTS.dig;
+/** Dersler hedefe göre (tasarımdaki üç liste): okul ve YKS aynı listeyi görür. */
+export function subjectsFor(goal: GoalId | ""): Option[] {
+  if (goal === "uni") return UNI_SUBJECTS;
   if (goal === "akad") return ACADEMIC_SUBJECTS;
   return SCHOOL_SUBJECTS;
 }
@@ -203,10 +198,9 @@ export const DEMO = {
   ],
   correct: "B",
   right: "Doğru bildin. Derste, testte ve öğretmende hep senin notundaki kural geçerli.",
-  wrong: "Notunda g = 10 yazıyor: 5 × 10 = 50 N. Cortex Plus hep senin notundaki kuralı kullanır.",
+  wrong: "Notunda g = 10 yazıyor: 5 × 10 = 50 N. Cortex hep senin notundaki kuralı kullanır.",
 } as const;
 
-/** Paket bazlı özellik kilidi yok (3 Aralık 2026, Merkezi Kredi): beş yol da kredisi yeten herkese açık; etiket yok. */
 export const LEARN: (Option & { id: LearnId })[] = [
   { id: "oku", title: "Okuyarak", hint: "Konu anlatımı ve akıllı kartlar", hue: "o" },
   { id: "din", title: "Dinleyerek", hint: "İki sesli podcast", hue: "m" },
@@ -247,7 +241,7 @@ export const STYLES: { id: StyleId; title: string; short: string; body: string; 
 
 export const SOURCES: Option[] = [
   { id: "foto", title: "Fotoğraf çek", hint: "Defterin ya da takıldığın soru", hue: "o" },
-  { id: "dosya", title: "Dosya yükle", hint: "PDF, PPTX, DOCX", hue: "v" },
+  { id: "dosya", title: "Dosya yükle", hint: "PDF, PPTX, DOCX · 80+ sayfa olur", hue: "v" },
   { id: "hazir", title: "Hazır müfredattan seç", hint: "Dosya yüklemeden tek dokunuşla", hue: "c" },
 ];
 
@@ -269,16 +263,16 @@ export const HEADLINES: Partial<Record<number, string>> = {
 
 export const SUBS: Partial<Record<number, string>> = {
   [STEP.name]: "Öğretmenin seni adınla çağıracak.",
-  [STEP.goal]: "Soru biçimini ve seviyeyi ona göre kurarız.",
-  [STEP.examDate]: "Plan kalan güne göre kurulur. Tarihi hazırlığını açarken netleştirirsin.",
+  [STEP.goal]: "Müfredatı ve soru tipini ona göre kurarız.",
+  [STEP.examDate]: "Planı kalan güne göre sıkıştırır ya da yayarız.",
   [STEP.subjects]: "Birden fazla seçebilirsin.",
-  [STEP.pains]: "Sana uyanların hepsini işaretle.",
+  [STEP.pains]: "Dürüst ol, plan buna göre kurulur.",
   [STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
-  [STEP.commit]: "Örnek bir gün böyle geçer. Süreyi sonra da değiştirebilirsin.",
-  [STEP.time]: "Şeridi sürükle.",
+  [STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
+  [STEP.time]: "Şeridi sürükle. Hatırlatmayı o saate koyarız.",
   [STEP.learn]: "Dokun ve nasıl olduğuna bak. Hepsini seçebilirsin.",
   [STEP.style]: "İstediğin an değiştirebilirsin.",
-  [STEP.source]: "Hesabını açınca ilk adımın bu olur.",
+  [STEP.source]: "Hesap açmadan dene. Beğenirsen kaydedersin.",
 };
 
 export const COPY = {
@@ -295,7 +289,7 @@ export const COPY = {
   teacherHello: "Ben senin özel öğretmeninim. Notunu getir, birlikte çözelim.",
   meetText: "tanıştığımıza sevindim. Planını birlikte kuralım, iki dakika sürer.",
   meetCta: "Hadi başlayalım",
-  doneText: "hepsi bu kadar. Şimdi planını hazırlıyorum.",
+  doneText: "hepsi bu kadar. Şimdi sana özel planını kuruyorum.",
   daysLeft: "gün kaldı",
   daysUnknown: "belli olunca güncellersin",
   demoTag: "20 saniyede dene",
@@ -316,7 +310,10 @@ export const COPY = {
   styleLabel: "Anlatım stili",
   styleQuestion: "5 kg’lık cismin ağırlığı kaç N?",
   plan: "Planımı hazırla",
-  building: "Planın hazırlanıyor",
+  building: "Planın kuruluyor",
+  buildingLabel: "Plan hazırlanıyor",
+  plusTag: "Plus",
+  examSheet: "Sınav sabahı kağıdı",
   waiting: "Beklerken · öğretmenin neler yapar",
   readyTag: "Hazır",
   studyTime: "Çalışma zamanı",
@@ -326,14 +323,25 @@ export const COPY = {
   focus: "Odak",
   allSubjects: "Tüm dersler",
   save: "Planımı kaydet",
-  sample: "Kaydetmeden önce örnek dersi incele",
+  sampleLead: "Kaydetmeden önce",
+  sampleStrong: "ilk dersi dene",
   sheetTitle: "~Çalışma planını/*kaydet.*",
-  sheetBody: "Planın, ilerlemen ve ilk dersin tüm cihazlarında seninle olsun. Kart istemiyoruz.",
-  sheetGift: WELCOME_GIFT_SENTENCE,
-  createAccount: "Hesabımı oluştur",
-  haveAccountLong: "Zaten hesabım var · Giriş yap",
-  sheetNote: "Bir sonraki adımda onayları verir, hesabını açarsın.",
-  exitTitle: "~Planını kaydetmeden/*çıkıyor musun?*",
+  sheetBody: "Planın, ilerlemen ve ilk dersin tüm cihazlarında seninle olsun. Ücretsiz başla, kart istemiyoruz.",
+  loginTitle: "~Tekrar/*hoş* *geldin.*",
+  loginBody: "Hesabınla devam et. Planın ve ilerlemen yerinde.",
+  saveLabel: "Planını kaydet",
+  exitLabel: "Çıkış onayı",
+  withApple: "Apple ile devam et",
+  withGoogle: "Google ile devam et",
+  withEmail: "E-posta ile devam et",
+  legalLead: "Devam ederek",
+  legalTerms: "Kullanım Koşulları",
+  legalAnd: "ve",
+  legalPrivacy: "Gizlilik Politikası",
+  legalTail: "’nı kabul etmiş olursun.",
+  authFailed: "Giriş başlatılamadı. Bağlantını kontrol edip yeniden dene.",
+  authUpdate: "Bu giriş için uygulamanın yeni sürümü gerekiyor. E-postanla devam edebilirsin.",
+  exitTitle: "~Planını kaydetmeden/*çıkıyor* *musun?*",
   exitBody: "Çıkarsan seçimlerin silinir, bir dahaki sefere baştan başlarsın.",
   exitStay: "Planımı kaydet",
   exitLeave: "Yine de çık",
@@ -526,7 +534,7 @@ export function hourRange(startHour: number): string {
 
 /**
  * Seçilen pencere ürünün hatırlatma saatlerinden (18:30, 19:00, 20:00, 21:00) birini kapsıyorsa o saat; kapsamıyorsa
- * null (hatırlatma saati değişmez). Gece 22:00–08:00 sessizdir, o yüzden başka saat sözü verilmez.
+ * null (hatırlatma saati değişmez; gece 22:00–08:00 sessizdir).
  */
 export function reminderHourFor(startHour: number): StudyHour | null {
   const end = startHour + WINDOW_HOURS;
@@ -539,24 +547,16 @@ export function reminderHourFor(startHour: number): StudyHour | null {
   return preferred.hour;
 }
 
-const REMINDER_AT: Record<number, string> = { 18: "18:30’da", 19: "19:00’da", 20: "20:00’de", 21: "21:00’de" };
-
-export function reminderNote(startHour: number): string {
-  const hour = reminderHourFor(startHour);
-  if (hour !== null) return `Hatırlatman ${REMINDER_AT[hour]} gelir. Ayarlar’dan değiştirebilirsin.`;
-  return "Hatırlatmalar akşam gelir (18:30–21:00). Saatini Ayarlar’dan seçersin.";
-}
-
 export function buildItems(minutes: number): { at: number; text: string }[] {
   return [
-    { at: 18, text: "Sınavına göre soru biçimi ayarlanıyor" },
-    { at: 42, text: "Zorlandığın dersler not ediliyor" },
-    { at: 68, text: `Günlük ${minutes} dakikan plana işleniyor` },
+    { at: 18, text: "Müfredatın ve soru tipin eşleniyor" },
+    { at: 42, text: "Zorlandığın dersler öne alınıyor" },
+    { at: 68, text: `Günlük ${minutes} dakikan yerleşiyor` },
     { at: 92, text: "Öğretmeninin anlatım stili ayarlanıyor" },
   ];
 }
 
-export const GOAL_SHORT: Record<GoalId, string> = { okul: "Okul", yks: "YKS & LGS", uni: "Üniversite", akad: "Sınav hazırlığı" };
+export const GOAL_SHORT: Record<GoalId, string> = { okul: "Lise", yks: "YKS & LGS", uni: "Üniversite", akad: "Sınav hazırlığı" };
 
 export function detailOf(answers: FirstRunAnswers): Detail | null {
   if (!answers.goal) return null;

@@ -1,15 +1,17 @@
 /*
  * Mobil ilk açılış akışı v2 (6 Aralık 2026). Yalnız `.cpfr` kökünün altında; uygulamanın geri kalanına dokunmaz.
- * Renk logonun şeridinden, zemin nötr siyah; süreler ve eğriler onaylanan tasarımdan birebir (AGENTS.md).
+ * Renk logonun şeridinden, zemin nötr siyah; yazı tipleri, süreler ve eğriler onaylanan tasarımdan birebir (AGENTS.md).
  */
 .cpfr {
-  --fr-sans: var(--font-ui, "Figtree", system-ui, sans-serif);
-  --fr-mono: var(--font-mono, monospace);
-  --fr-serif: var(--font-fr-serif, Georgia, serif);
-  --fr-hand: var(--font-fr-hand, cursive);
+  --fr-sans: var(--font-fr-sans, "Plus Jakarta Sans"), system-ui, sans-serif;
+  --fr-mono: var(--font-fr-mono, "IBM Plex Mono"), ui-monospace, monospace;
+  --fr-serif: var(--font-fr-serif, "Newsreader"), Georgia, serif;
+  --fr-hand: var(--font-fr-hand, "Caveat"), cursive;
   --fr-k: 1;
-  --fr-top: calc(env(safe-area-inset-top, 0px) + 14px);
-  --fr-bot: calc(max(env(safe-area-inset-bottom, 0px), 14px) + 12px);
+  /* Tasarımın ölçüsü: iPhone'da üst 58 (47 durum çubuğu + 11), alt 34 (ana ekran çizgisi);
+     Android'de web görünümü sistem çubuklarının arasındadır (36 − 24 = 12, 28 − 16 = 12). */
+  --fr-top: calc(env(safe-area-inset-top, 0px) + 11px);
+  --fr-bot: max(env(safe-area-inset-bottom, 0px), 14px);
   position: fixed;
   inset: 0;
   z-index: 120;
@@ -22,6 +24,8 @@
   background: #050506;
   color: #fff;
   font-family: var(--fr-sans);
+  /* Tasarım tarayıcının varsayılan satır aralığıyla çizildi; uygulamanın 1,5'i her satırı uzatıyordu. */
+  line-height: normal;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-user-select: none;
@@ -43,6 +47,11 @@
 .cpfr [tabindex]:focus-visible {
   outline: 2px solid #7dd3fc;
   outline-offset: 3px;
+}
+/* Başlık yalnız ekran okuyucu için odaklanır; çerçevesi çizilmez. */
+.cpfr .h1:focus,
+.cpfr .h1:focus-visible {
+  outline: none;
 }
 .cpfr .mono {
   font-family: var(--fr-mono);
@@ -1376,6 +1385,10 @@
 .cpfr[data-p="android"] .sheet {
   border-radius: 28px;
 }
+.cpfr[data-p="android"] {
+  --fr-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  --fr-bot: max(env(safe-area-inset-bottom, 0px), 12px);
+}
 .cpfr .toast {
   top: calc(var(--fr-top) + 6px);
 }
@@ -1387,12 +1400,29 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.cpfr .rn {
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: #8f8f99;
-  text-align: center;
-  margin: 0;
+/* Sayfa tutamağı: iOS 36×5, Android 32×4 (tasarımdaki ölçüler). */
+.cpfr .sheet .grip {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: #34343c;
+  margin: 0 auto 16px;
+}
+.cpfr[data-p="android"] .sheet .grip {
+  width: 32px;
+  height: 4px;
+}
+.cpfr .sb:disabled {
+  opacity: 0.6;
+}
+/* Görünen ölçü tasarımdaki gibi 36 px; dokunma alanı 44 px. */
+.cpfr .chip.hit {
+  position: relative;
+}
+.cpfr .chip.hit::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 .cpfr .ans {
   position: relative;

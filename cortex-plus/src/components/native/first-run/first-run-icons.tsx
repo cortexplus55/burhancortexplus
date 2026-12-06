@@ -25,6 +25,7 @@ export const ICON = {
   moon: "M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z",
   check: "M5 12.5l4.5 4.5L19 7.5",
   cross: "M6 6l12 12M18 6L6 18",
+  mail: "M4 6h16v12H4zM4 7l8 6 8-6",
   arrow: "M5 12h14M13 6l6 6-6 6",
   backIos: "M15 5l-7 7 7 7",
   backAndroid: "M19 12H5M11 6l-6 6 6 6",

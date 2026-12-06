@@ -2,7 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
 import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
+import { startNativeOAuth, type NativeOAuthProvider } from "@/lib/platform/native-auth";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import {
   COPY,
@@ -38,7 +40,6 @@ import {
   nextBlocked,
   previousStep,
   profileLine,
-  reminderNote,
   segmentFill,
   slotIndex,
   styleOf,
@@ -64,16 +65,20 @@ import "@/styles/first-run.css";
 
 /**
  * Mobil uygulamanın ilk açılış akışı v2 (6 Aralık 2026): karşılamadan "Planımı kaydet"e 18 adım. Yalnız uygulamada,
- * oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez (`native-first-run-gate.tsx`). Tasarım, süreler ve
- * eğriler ürün sahibinin onayladığı prototipten birebir; kurallar ve metinler `first-run.ts`'te (saf).
+ * oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez (`native-first-run-gate.tsx`). Ekranlar, metinler,
+ * yazı tipleri, süreler ve eğriler ürün sahibinin onayladığı prototipin AYNISI (karar: 6 Aralık 2026; sitenin metin
+ * ve yazı tipi kuralları bu akışa uygulanmaz); kurallar ve metinler `first-run.ts`'te (saf).
  *
  * Geçişler CSS'te (`first-run.css`): soru → soru bulanıklaşıp söner ve kelime kelime gelir, bölüm aralarında kurdele
  * perdesi, hedef kilitlenince dairesel açılış. Kurdele kalıcı katmandır; yalnız kök sınıf (`a-*`) değişir.
- * Hesap burada açılmaz: son sayfa öğrenciyi kayıt sihirbazının onay adımına bırakır (KVKK, yaş ve giriş seçenekleri
- * orada); cevaplar sihirbaza ön dolum olarak taşınır.
+ *
+ * Sayfalar tasarımdaki gibi: "Planını kaydet" ve "Giriş yap" sayfalarında Apple / Google / e-posta düğmeleri.
+ * Kayıtta düğmeler öğrenciyi sihirbazın hesap adımına bırakır (yaş beyanı ve metin onayları yasal olarak orada
+ * verilir; cevaplar ön dolum olarak taşınır). Girişte Apple ve Google doğrudan sistemin güvenli penceresini açar.
+ * Apple ve Google düğmeleri uygulamada bu giriş açıkken çizilir (`MOBILE_NATIVE_OAUTH`); kapalıyken yalnız e-posta.
  */
 
-type Sheet = "" | "save" | "exit";
+type Sheet = "" | "save" | "login" | "exit";
 type Ui = {
   step: number;
   dir: "f" | "b";
@@ -88,6 +93,7 @@ type Ui = {
   typedDone: boolean;
   styleTyped: number;
   progress: number;
+  toast: string;
 };
 
 const INITIAL_UI: Ui = {
@@ -104,6 +110,7 @@ const INITIAL_UI: Ui = {
   typedDone: true,
   styleTyped: 9999,
   progress: 0,
+  toast: "",
 };
 
 const LEAVE_MS = 210;
@@ -168,6 +175,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [answers, setAnswers] = useState<FirstRunAnswers>(EMPTY_ANSWERS);
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
   const [scale, setScale] = useState(1);
+  const [oauth, setOauth] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const platform = getNativePlatform() === "android" ? "android" : "ios";
 
   // Olay işleyicileri son durumu buradan okur (her çizimden sonra güncellenir; çizim sırasında ref yazılmaz).
@@ -181,6 +190,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const styleTyping = useRef<ReturnType<typeof setInterval> | null>(null);
   const building = useRef<ReturnType<typeof setInterval> | null>(null);
   const dragging = useRef<"" | "dial" | "track" | "slide">("");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const patch = useCallback((next: Partial<Ui>) => setUi((current) => ({ ...current, ...next })), []);
   const answer = useCallback((next: Partial<FirstRunAnswers>) => setAnswers((current) => ({ ...current, ...next })), []);
@@ -198,9 +208,15 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     measure();
     window.addEventListener("resize", measure);
     const pending = timers.current;
+    let active = true;
+    void loadMobileConfig().then((config) => {
+      if (active) setOauth(Boolean(config?.nativeOAuth));
+    });
     return () => {
+      active = false;
       window.removeEventListener("resize", measure);
       pending.forEach(clearTimeout);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
       if (typing.current) clearInterval(typing.current);
       if (styleTyping.current) clearInterval(styleTyping.current);
       if (building.current) clearInterval(building.current);
@@ -360,6 +376,32 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       if (to !== pathname) router.push(to);
     },
     [onClose, pathname, router],
+  );
+
+  const say = useCallback(
+    (text: string) => {
+      patch({ toast: text });
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => patch({ toast: "" }), 2600);
+    },
+    [patch],
+  );
+
+  /** Giriş sayfası: Apple ve Google sistemin güvenli penceresinde; dönüş `/auth/callback` (giriş sayfasıyla aynı yol). */
+  const signIn = useCallback(
+    async (provider: NativeOAuthProvider) => {
+      if (authBusy) return;
+      setAuthBusy(true);
+      void triggerHaptic("light");
+      const outcome = await startNativeOAuth(provider, "/ogretmen");
+      if (outcome === "redirected" || outcome === "opened") {
+        markFirstRunSeen();
+        if (outcome === "redirected") return;
+      } else if (outcome === "failed") say(COPY.authFailed);
+      else if (outcome === "unavailable") say(COPY.authUpdate);
+      setAuthBusy(false);
+    },
+    [authBusy, say],
   );
 
   const lock = useCallback(() => {
@@ -675,7 +717,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       </div>
     );
   } else if (step === STEP.detail || step === STEP.subjects) {
-    const items = step === STEP.detail ? DETAILS[answers.goal || "okul"] : subjectsFor(answers.goal, answers.detail);
+    const items = step === STEP.detail ? DETAILS[answers.goal || "okul"] : subjectsFor(answers.goal);
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
@@ -901,7 +943,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
         </p>
-        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 24 }}>
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 26 }}>
           <div className="e" style={{ ...delay(300), display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
             <Icon name={slot.icon} size={30} width={1.7} color="#fff" />
             <div aria-live="polite" style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-.035em", lineHeight: 1.1, marginTop: 4 }}>
@@ -956,9 +998,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               );
             })}
           </div>
-          <p className="rn e" style={delay(520)} aria-live="polite">
-            {reminderNote(answers.startHour)}
-          </p>
         </div>
       </div>
     );
@@ -1071,8 +1110,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           </span>
           <button
             type="button"
-            className="chip"
-            style={{ height: 44 }}
+            className="chip hit"
+            style={{ height: 36 }}
             onClick={() => {
               stopBuild();
               go(STEP.ready, "f", true);
@@ -1086,7 +1125,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             <circle cx="98" cy="98" r="86" fill="none" stroke="#141418" strokeWidth="10" />
             <circle className="ring" cx="98" cy="98" r="86" fill="none" stroke="url(#cpfr-rb)" strokeWidth="10" strokeLinecap="round" style={{ strokeDasharray: `${((RING_LENGTH * ui.progress) / 100).toFixed(1)} 999` }} />
           </svg>
-          <div role="progressbar" aria-label={COPY.building} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.progress} style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div role="progressbar" aria-label={COPY.buildingLabel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.progress} style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
             <span style={{ fontSize: 50, fontWeight: 700, letterSpacing: "-.04em", fontVariantNumeric: "tabular-nums" }}>%{ui.progress}</span>
           </div>
         </div>
@@ -1219,7 +1258,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           <button type="button" className="ib" aria-label={COPY.back} onClick={() => void back()}>
             <Icon name={platform === "android" ? "backAndroid" : "backIos"} size={20} width={2.2} />
           </button>
-          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum: ${segments.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
+          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
             {segments.fills.map((fill, index) => (
               <div key={index} className="sg">
                 <i style={{ width: `${fill}%` }} />
@@ -1296,13 +1335,13 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             </button>
           </div>
           {step === STEP.welcome ? (
-            <button type="button" className="lk" onClick={() => finish("/giris")}>
+            <button type="button" className="lk" onClick={() => patch({ sheet: "login" })}>
               {COPY.haveAccount} <b>{COPY.login}</b>
             </button>
           ) : null}
           {step === STEP.ready ? (
             <button type="button" className="lk" onClick={() => finish("/ornek")}>
-              {COPY.sample}
+              {COPY.sampleLead} <b>{COPY.sampleStrong}</b>
             </button>
           ) : null}
         </div>
@@ -1327,40 +1366,9 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       {ui.sheet ? (
         <>
           <div className="scrim" onClick={() => patch({ sheet: "" })} />
-          <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="cpfr-sheet-title">
-            <div style={{ width: 36, height: 5, borderRadius: 999, background: "#34343c", margin: "0 auto 16px" }} />
-            {ui.sheet === "save" ? (
-              <>
-                <button type="button" className="ib" style={{ position: "absolute", right: 14, top: 16 }} aria-label={COPY.close} onClick={() => patch({ sheet: "" })}>
-                  <Icon name="cross" size={16} width={2.4} />
-                </button>
-                <SheetTitle source={COPY.sheetTitle} />
-                <p className="sub" style={{ fontSize: 14 }}>
-                  {COPY.sheetBody}
-                </p>
-                <div style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 18, background: "#151519", padding: "10px 12px", marginTop: 16 }}>
-                  <Initial name={name} size={38} />
-                  <span className="tx">
-                    <b style={{ fontSize: 14.5 }}>{name || "Senin planın"}</b>
-                    <i>
-                      {answers.minutes} {COPY.perDay} · {slot.title} · {style.title}
-                    </i>
-                  </span>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 16 }}>
-                  <button type="button" className="cta mo" style={{ flex: "none" }} onClick={() => finish("/kayit")}>
-                    {COPY.createAccount}
-                    <Icon name="arrow" size={18} width={2.2} />
-                  </button>
-                  <button type="button" className="sb d" onClick={() => finish("/giris")}>
-                    {COPY.haveAccountLong}
-                  </button>
-                </div>
-                <p style={{ margin: "14px 0 0", fontSize: 12, lineHeight: 1.45, color: "#9A9AA4", textAlign: "center" }}>
-                  {COPY.sheetGift} {COPY.sheetNote}
-                </p>
-              </>
-            ) : (
+          <div className="sheet" role="dialog" aria-modal="true" aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" ? COPY.login : COPY.saveLabel}>
+            <div className="grip" />
+            {ui.sheet === "exit" ? (
               <>
                 <SheetTitle source={COPY.exitTitle} />
                 <p className="sub" style={{ fontSize: 14 }}>
@@ -1384,21 +1392,90 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   </button>
                 </div>
               </>
+            ) : (
+              <>
+                <button type="button" className="ib" style={{ position: "absolute", right: 14, top: 16, width: 40, height: 40 }} aria-label={COPY.close} onClick={() => patch({ sheet: "" })}>
+                  <Icon name="cross" size={16} width={2.4} />
+                </button>
+                <SheetTitle source={ui.sheet === "login" ? COPY.loginTitle : COPY.sheetTitle} padded animate />
+                <p className="sub" style={{ fontSize: 14 }}>
+                  {ui.sheet === "login" ? COPY.loginBody : COPY.sheetBody}
+                </p>
+                {ui.sheet === "save" ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 18, background: "#151519", padding: "10px 12px", marginTop: 16 }}>
+                    <Initial name={name} size={38} />
+                    <span className="tx">
+                      <b style={{ fontSize: 14.5 }}>{name || "Senin planın"}</b>
+                      <i>
+                        {answers.minutes} {COPY.perDay} · {slot.title} · {style.title}
+                      </i>
+                    </span>
+                  </div>
+                ) : null}
+                <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 16 }}>
+                  {oauth && platform === "ios" ? (
+                    <button type="button" className="sb w" disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("apple") : finish("/kayit"))}>
+                      <AppleMark />
+                      {COPY.withApple}
+                    </button>
+                  ) : null}
+                  {oauth ? (
+                    <button type="button" className={`sb ${platform === "ios" ? "d" : "w"}`} disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("google") : finish("/kayit"))}>
+                      <GoogleMark color={platform === "ios" ? "#fff" : "#050506"} />
+                      {COPY.withGoogle}
+                    </button>
+                  ) : null}
+                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => finish(ui.sheet === "login" ? "/giris" : "/kayit")}>
+                    <Icon name="mail" size={18} width={1.8} />
+                    {COPY.withEmail}
+                  </button>
+                </div>
+                <p style={{ margin: "14px 0 0", fontSize: 12, lineHeight: 1.45, color: "#7C7C86", textAlign: "center" }}>
+                  {COPY.legalLead} <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalTerms}</span> {COPY.legalAnd}{" "}
+                  <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalPrivacy}</span>
+                  {COPY.legalTail}
+                </p>
+              </>
             )}
           </div>
         </>
+      ) : null}
+
+      {ui.toast ? (
+        <div className="toast" role="status">
+          {ui.toast}
+        </div>
       ) : null}
     </div>
   );
 }
 
-function SheetTitle({ source }: { source: string }) {
+function AppleMark() {
   return (
-    <h2 id="cpfr-sheet-title" className="h1" style={{ fontSize: 27, paddingRight: 46 }}>
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="#050506" aria-hidden="true">
+      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+    </svg>
+  );
+}
+
+function GoogleMark({ color }: { color: string }) {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill={color} aria-hidden="true">
+      <path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z" />
+    </svg>
+  );
+}
+
+/** Sayfa başlığı. Kayıt ve giriş sayfasında kelimeler tasarımdaki gibi sırayla gelir; çıkış onayında başlık durağan. */
+function SheetTitle({ source, padded = false, animate = false }: { source: string; padded?: boolean; animate?: boolean }) {
+  return (
+    <h2 className="h1" style={{ fontSize: 27, paddingRight: padded ? 46 : undefined }}>
       {headlineWords(source).map((word, index) => (
         <Fragment key={`${index}-${word.text}`}>
           {word.lineBreak ? <span className="br" /> : null}
-          <span className={`${word.dim ? "g" : ""}${word.serif ? " s" : ""}`}>{word.text}</span>{" "}
+          <span className={`${word.dim ? "g" : ""}${word.serif ? " s" : ""}`} style={animate ? delay(word.delay) : undefined}>
+            {word.text}
+          </span>{" "}
         </Fragment>
       ))}
     </h2>
@@ -1560,7 +1637,10 @@ function BuildVignette({ index }: { index: number }) {
         <i style={{ height: 12, borderRadius: 3, background: "#E0409A44" }} />
       </div>
       <div>
-        <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.3 }}>Sınav sabahı kâğıdı</div>
+        <span className="mono tag" style={{ background: "#F59E0B2e", color: "#FBBF24" }}>
+          {COPY.plusTag}
+        </span>
+        <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.3, marginTop: 7 }}>{COPY.examSheet}</div>
         <div style={{ fontSize: 13, lineHeight: 1.4, color: "#B4B4BD", marginTop: 4 }}>Formüller, tuzaklar ve yanlışların tek sayfada.</div>
       </div>
     </div>
