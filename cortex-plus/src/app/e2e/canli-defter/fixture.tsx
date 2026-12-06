@@ -14,7 +14,7 @@ export function CanliDefterFixture({ lesson, autoplay, stepMotion = false }: { l
         lesson={lesson}
         closeHref="/e2e/canli-defter"
         plannedMinutes={6}
-        brief={{ autoOpen: autoplay, levelLabel: "Temel", cramHref: "/deneme-sinavlari/fikstur/sinav-sabahi", cramLocked: false }}
+        brief={{ autoOpen: autoplay, levelLabel: "Temel", cramHref: "/deneme-sinavlari/fikstur/sinav-sabahi", cramCost: null }}
         live={{ autoplay }}
         stepMotion={stepMotion}
       />

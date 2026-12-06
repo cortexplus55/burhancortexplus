@@ -2337,14 +2337,14 @@
   background: var(--cx-bg-3);
 }
 
-.als-closing-plus {
+.als-closing-cost {
   flex: none;
   padding: 0.15rem 0.55rem;
   border-radius: 9999px;
-  background: var(--cx-highlight-weak);
-  color: var(--cx-text-highlight);
+  background: var(--cx-bg-3);
+  color: var(--cx-text-secondary);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 @media (max-width: 640px) {

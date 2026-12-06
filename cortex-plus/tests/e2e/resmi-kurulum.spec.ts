@@ -42,11 +42,11 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
   test("YKS: alan çipi → konu ağacı → tarih → gövde (sayılar birebir)", async ({ page }) => {
     await page.goto("/e2e/resmi-kurulum");
     await screenOk(page);
-    await page.getByRole("button", { name: /YKS \(TYT · AYT · YDT\)/ }).click();
+    await page.getByRole("button", { name: /YKS \(TYT · AYT\)/ }).click();
     await page.getByRole("radio", { name: "🎯 Sadece TYT (Temel)" }).click();
     await expect(page.getByTestId("setup-summary")).toHaveText("9 ders · 85 ünite · 652 kazanım");
-    await page.getByRole("radio", { name: "🌍 Dil (TYT + YDT)" }).click();
-    await expect(page.getByTestId("ydt-note")).toContainText("yolun şimdilik TYT konularıyla kurulur");
+    // YDT (Dil) seçeneği yok: ayrı müfredatı ve yolu yok (6 Aralık 2026).
+    await expect(page.getByRole("radio", { name: /YDT/ })).toHaveCount(0);
     await page.getByRole("radio", { name: "🔢 Sayısal (TYT + AYT MF)" }).click();
     await expect(page.getByTestId("setup-summary")).toHaveText("13 ders · 123 ünite · 972 kazanım");
     await screenOk(page);

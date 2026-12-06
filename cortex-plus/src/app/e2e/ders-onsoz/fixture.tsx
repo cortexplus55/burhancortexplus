@@ -10,13 +10,13 @@ import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 export function DersOnsozFixture({
   lesson,
   autoOpen,
-  cramLocked,
+  cramCost,
   writing = false,
   previewPending = false,
 }: {
   lesson: PublicLessonV3;
   autoOpen: boolean;
-  cramLocked: boolean;
+  cramCost: number | null;
   /** Ders açıldı, kalan kavramlar yazılıyor (ana yazım bitmedi). */
   writing?: boolean;
   /** İlk ekranın anlatımı gösteriliyor, sorusu hazırlanıyor (5 Aralık 2026). */
@@ -31,7 +31,7 @@ export function DersOnsozFixture({
         building={writing}
         writingDone={!writing}
         previewPending={previewPending}
-        brief={{ autoOpen, levelLabel: "Temel", cramHref: "/deneme-sinavlari/fikstur/sinav-sabahi", cramLocked }}
+        brief={{ autoOpen, levelLabel: "Temel", cramHref: "/deneme-sinavlari/fikstur/sinav-sabahi", cramCost }}
       />
     </main>
   );

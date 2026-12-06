@@ -1,4 +1,5 @@
-import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, type StudyHour } from "@/lib/notifications/schedule";
+import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, studySlotLabel, type StudyHour } from "@/lib/notifications/schedule";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
 import { SUBJECT_OPTIONS } from "@/lib/parity/signup";
 
@@ -9,6 +10,10 @@ import { SUBJECT_OPTIONS } from "@/lib/parity/signup";
  * TASARIM TEK KAYNAKTIR (ürün sahibinin kararı, 6 Aralık 2026: "bu tasarımın aynısı olacak; site kuralları mobil için
  * geçerli değil"): metinler, seçenekler, sıra ve vurgular onaylanan prototipten birebir alınır; sitenin metin ve
  * yazı tipi kuralları bu akışa uygulanmaz. Prototipte değişiklik istenirse önce tasarım değişir.
+ *
+ * TEK İSTİSNA, ürünün gerçekliği (6 Aralık 2026, mağaza incelemesi öncesi): akış üründe olmayan bir şey vaat etmez.
+ * YDT seçeneği yok (YDT için ayrı müfredat ve yol yok), "Plus" etiketi yok (merkezi kredi: paket kilidi yok, işin
+ * Kredi bedeli yazılır), hatırlatma cümlesi yalnız gerçekten kurulan yerel hatırlatmayı söyler.
  *
  * Akış kayıttan ÖNCE çalışır (uygulamada oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez). Cevaplar
  * cihazda saklanır ve bugün bildiğimiz yerlere gider:
@@ -118,7 +123,6 @@ export const DETAILS: Record<GoalId, Detail[]> = {
     { id: "say", title: "AYT Sayısal", learningGoal: "YKS hazırlık" },
     { id: "ea", title: "AYT Eşit Ağırlık", learningGoal: "YKS hazırlık" },
     { id: "soz", title: "AYT Sözel", learningGoal: "YKS hazırlık" },
-    { id: "dil", title: "YDT", learningGoal: "YKS hazırlık" },
     { id: "lgs", title: "LGS", gradeLevel: "8. sınıf", learningGoal: "LGS hazırlık" },
   ],
   uni: [
@@ -269,7 +273,7 @@ export const SUBS: Partial<Record<number, string>> = {
   [STEP.pains]: "Dürüst ol, plan buna göre kurulur.",
   [STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
   [STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
-  [STEP.time]: "Şeridi sürükle. Hatırlatmayı o saate koyarız.",
+  [STEP.time]: "Şeridi sürükle, çalışma saatini seç.",
   [STEP.learn]: "Dokun ve nasıl olduğuna bak. Hepsini seçebilirsin.",
   [STEP.style]: "İstediğin an değiştirebilirsin.",
   [STEP.source]: "Hesap açmadan dene. Beğenirsen kaydedersin.",
@@ -312,7 +316,7 @@ export const COPY = {
   plan: "Planımı hazırla",
   building: "Planın kuruluyor",
   buildingLabel: "Plan hazırlanıyor",
-  plusTag: "Plus",
+  examSheetCost: `${CREDIT_COSTS.cram_sheet} Kredi`,
   examSheet: "Sınav sabahı kağıdı",
   waiting: "Beklerken · öğretmenin neler yapar",
   readyTag: "Hazır",
@@ -545,6 +549,21 @@ export function reminderHourFor(startHour: number): StudyHour | null {
   if (inside.length === 0) return null;
   const preferred = inside.find((slot) => slot.hour === DEFAULT_STUDY_HOUR) ?? inside[0];
   return preferred.hour;
+}
+
+/**
+ * Saat ekranındaki hatırlatma satırı: yalnız gerçekten kurulan yerel hatırlatmayı söyler. Pencere ürünün hatırlatma
+ * saatlerinden birini kapsıyorsa o saat (girişten sonra tercihe yazılır, bildirim izni verilirse gelir); kapsamıyorsa
+ * hatırlatma yok denir ve saatler söylenir.
+ */
+export function reminderLine(startHour: number): string {
+  const hour = reminderHourFor(startHour);
+  if (hour === null) {
+    const first = STUDY_SLOTS[0].label;
+    const last = STUDY_SLOTS[STUDY_SLOTS.length - 1].label;
+    return `Bu saatlerde hatırlatma gelmez. Hatırlatmalar akşam ${first}–${last} arası.`;
+  }
+  return `Hatırlatma ${studySlotLabel(hour)} · bildirimlere izin verirsen gelir.`;
 }
 
 export function buildItems(minutes: number): { at: number; text: string }[] {

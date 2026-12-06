@@ -89,26 +89,21 @@ export type AlanDef = {
   /** Tablo 1E'deki puan türü. */
   scoreType: string;
   aytKeys: string[];
-  /** YDT: kazanım kaydı yok; dürüst not. */
-  ydt: boolean;
 };
 
 export const YKS_ALANLAR: AlanDef[] = [
-  { id: "tyt", chip: "🎯 Sadece TYT (Temel)", scoreType: "TYT", aytKeys: [], ydt: false },
-  { id: "say", chip: "🔢 Sayısal (TYT + AYT MF)", scoreType: "SAY", aytKeys: ["ayt-matematik", "ayt-fizik", "ayt-kimya", "ayt-biyoloji"], ydt: false },
-  { id: "ea", chip: "⚖️ Eşit Ağırlık (TYT + AYT TM)", scoreType: "EA", aytKeys: ["ayt-matematik", "ayt-tde", "ayt-tarih", "ayt-cografya"], ydt: false },
+  { id: "tyt", chip: "🎯 Sadece TYT (Temel)", scoreType: "TYT", aytKeys: [] },
+  { id: "say", chip: "🔢 Sayısal (TYT + AYT MF)", scoreType: "SAY", aytKeys: ["ayt-matematik", "ayt-fizik", "ayt-kimya", "ayt-biyoloji"] },
+  { id: "ea", chip: "⚖️ Eşit Ağırlık (TYT + AYT TM)", scoreType: "EA", aytKeys: ["ayt-matematik", "ayt-tde", "ayt-tarih", "ayt-cografya"] },
   {
     id: "soz",
     chip: "📖 Sözel (TYT + AYT TS)",
     scoreType: "SÖZ",
     aytKeys: ["ayt-tde", "ayt-tarih", "ayt-cografya", "ayt-felsefe-grubu", "ayt-dkab"],
-    ydt: false,
   },
-  { id: "dil", chip: "🌍 Dil (TYT + YDT)", scoreType: "DİL", aytKeys: [], ydt: true },
+  // Dil (YDT) seçeneği 6 Aralık 2026'da kalktı: YDT için kazanım listesi ve ayrı yol yok; seçenek yalnız TYT kuruyordu.
+  // `YksAlan` türü ve kurulum ucu eski kayıtlar için "dil"i tanır; listede olmadığı için ?alan=dil yok sayılır.
 ];
-
-export const YDT_NOTE =
-  "YDT (Yabancı Dil Testi, 80 soru) için resmî bir kazanım listesi yayımlanmıyor; bu yüzden konu ağacı yok. Dil alanında yolun şimdilik TYT konularıyla kurulur; YDT çalışmasını ayrıca planlaman gerekir.";
 
 export const LGS_PROGRAM_IDS = [
   "lgs-2027-turkce",

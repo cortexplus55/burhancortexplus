@@ -34,10 +34,10 @@ describe("YKS alan → ders (ÖSYM 2026-YKS Kılavuzu Tablo 1E)", () => {
       "ayt-dkab",
     ]);
   });
-  it("Sadece TYT ve DİL yalnız TYT dersleri; DİL YDT notu taşır", () => {
+  it("Sadece TYT yalnız TYT dersleri; YDT (Dil) seçeneği yok: ayrı müfredatı ve yolu yok", () => {
     expect(subjectKeysForAlan("tyt")).toEqual(TYT_SUBJECTS.map((s) => s.key));
-    expect(subjectKeysForAlan("dil")).toEqual(TYT_SUBJECTS.map((s) => s.key));
-    expect(YKS_ALANLAR.find((a) => a.id === "dil")?.ydt).toBe(true);
+    expect(YKS_ALANLAR.map((a) => a.id)).toEqual(["tyt", "say", "ea", "soz"]);
+    expect(YKS_ALANLAR.some((a) => a.chip.includes("YDT"))).toBe(false);
   });
   it("her alan anahtarı tanımlı bir AYT dersine işaret eder", () => {
     const keys = new Set(AYT_SUBJECTS.map((s) => s.key));
