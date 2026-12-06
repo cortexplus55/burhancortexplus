@@ -80,7 +80,8 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
     await screenOk(page);
     await page.getByRole("button", { name: "Taramayı atla" }).click();
     await expect(page.getByRole("radio", { name: /AYT/ })).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByRole("radio", { name: /YDT/ })).toHaveAttribute("aria-checked", "false");
+    // YDT tarihi önerilmez: YDT için ayrı müfredat ve yol yok (6 Aralık 2026).
+    await expect(page.getByRole("radio", { name: /YDT/ })).toHaveCount(0);
     await page.getByRole("radio", { name: "1 sa 30 dk" }).click();
     await expect(page.getByTestId("setup-promise")).toContainText(`${units} üniteyle`);
     await expect(page.getByTestId("setup-promise")).toContainText("“Zayıf” dediğin 1 ünite");
