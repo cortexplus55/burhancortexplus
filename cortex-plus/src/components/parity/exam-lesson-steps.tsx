@@ -889,8 +889,8 @@ export type LessonBriefOptions = {
   levelLabel?: string | null;
   /** Sınav Sabahı Kağıdı adresi (bütün hazırlığın tekrarı); yoksa kapanışta bağlantı yok. */
   cramHref?: string | null;
-  /** Kâğıt bu hesapta Plus'ta (bağlantıda rozet; kapı kâğıdın sayfasında). */
-  cramLocked?: boolean;
+  /** Kâğıdın ilk açılış bedeli (Kredi; sonraki açılışlar 0). Yoksa bağlantıda rozet yok (kurucu sınırsız). */
+  cramCost?: number | null;
 };
 
 /** Canlı Defter Modu ayarı (`lesson.tsx` verir). */
@@ -1019,13 +1019,13 @@ function LessonPreface({
 function LessonClosing({
   points,
   cramHref,
-  cramLocked,
+  cramCost,
   topicHint,
   live = false,
 }: {
   points: string[];
   cramHref?: string | null;
-  cramLocked?: boolean;
+  cramCost?: number | null;
   topicHint: string;
   live?: boolean;
 }) {
@@ -1048,7 +1048,7 @@ function LessonClosing({
           <span>
             {BRIEF_COPY.cramLead}: <strong>{CRAM_SHEET_NAME_TITLE}</strong>
           </span>
-          {cramLocked ? <span className="als-closing-plus">Plus</span> : null}
+          {cramCost ? <span className="als-closing-cost">İlk açılış {cramCost} Kredi</span> : null}
         </ExternalAnchor>
       ) : null}
     </LiveWords>
@@ -2044,7 +2044,7 @@ export function ExamLessonSteps({
                 <LessonClosing
                   points={step.points}
                   cramHref={brief?.cramHref}
-                  cramLocked={brief?.cramLocked}
+                  cramCost={brief?.cramCost}
                   topicHint={mathTopicHint}
                   live={liveOn}
                 />

@@ -9,14 +9,12 @@ import { readNoteWarnings } from "@/lib/learning/formula-typos";
 import { readSourceCorrectionWarning } from "@/lib/learning/source-correction";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import { lessonLevelLabel } from "@/lib/learning/lesson-brief";
-import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 import { SessionTools } from "./chrome";
 
 export function LessonPlay({ life }: { life: NodeLifecycle }) {
   const { prepId, language, sources, activityMinutes, router, stage, loading, payload, attemptId, finish, structuredLesson, lessonBuilding, gradeLessonCheck, reexplainStep, reexplainBadge, familiarity, startedBefore } = life;
-  // Sınav Sabahı Kağıdı ücretsiz hesapta Plus'ta (kapı kâğıdın sayfasında); bağlantı yalnız rozet taşır.
-  const cramLocked = useStudentShellAccount()?.showsUpgradeChrome === true;
   return (
     <>
       {stage === "play" && payload.type === "lesson" ? (
@@ -68,7 +66,8 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
               autoOpen: !startedBefore,
               levelLabel: lessonLevelLabel(familiarity),
               cramHref: examPrepCramSheetHref(prepId),
-              cramLocked,
+              // Merkezi kredi (3 Aralık 2026): paket kilidi yok; kâğıdın ilk açılışı Kredi, sonrası 0.
+              cramCost: CREDIT_COSTS.cram_sheet,
             }}
             // Canlı Defter (28 Kasım 2026): adım ilk girişte kelime kelime yazılır; başlanmış derste metin tam açık.
             live={{ autoplay: !startedBefore }}

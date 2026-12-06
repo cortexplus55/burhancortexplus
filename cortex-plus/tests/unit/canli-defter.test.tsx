@@ -105,7 +105,7 @@ function renderLesson(options: { autoplay?: boolean; live?: boolean } = {}) {
       lesson={LESSON}
       closeHref="/x"
       plannedMinutes={5}
-      brief={{ autoOpen: autoplay, levelLabel: "Temel", cramHref: "/kagit", cramLocked: false }}
+      brief={{ autoOpen: autoplay, levelLabel: "Temel", cramHref: "/kagit", cramCost: null }}
       live={options.live === false ? null : { autoplay }}
     />,
   );

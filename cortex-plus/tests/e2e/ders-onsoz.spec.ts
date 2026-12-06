@@ -146,7 +146,8 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator(".als-closing-icon")).toHaveCount(3);
       const link = page.getByRole("link", { name: /Sınav Sabahı Kağıdı/ });
       await expect(link).toHaveAttribute("target", "_blank");
-      await expect(link).toContainText("Plus");
+      await expect(link).toContainText("İlk açılış 3 Kredi");
+      await expect(link).not.toContainText("Plus");
       for (const target of await tapTargets(page, ".als-closing-cram, .als-cta")) expect(target.height, target.text).toBeGreaterThanOrEqual(minTap);
       const report = await overflowReport(page);
       expect(report.overflow).toBeLessThanOrEqual(0);

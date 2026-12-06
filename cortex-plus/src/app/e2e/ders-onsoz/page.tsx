@@ -118,7 +118,7 @@ export default async function DersOnsozPage({ searchParams }: { searchParams: Pr
     <DersOnsozFixture
       lesson={sealLessonV3ForPlay(lesson)}
       autoOpen={params.durum !== "baslanmis"}
-      cramLocked={params.plan === "ucretsiz"}
+      cramCost={params.plan === "ucretsiz" ? 3 : null}
       writing={params.durum === "yaziliyor" || preview}
       previewPending={preview}
     />

@@ -4091,6 +4091,17 @@ Tasarımın 28 ekranı (iOS 390×844: 18 adım, kilit anı, kayıt / çıkış /
 titreşim, klavye, güvenli alanlar, sistem geri hareketi ve bulanıklık performansı ilk cihaz derlemesinde bakılmalı.
 Yerel geliştirme sunucusunda sol alttaki Next göstergesi "Atla" düğmesinin üstüne biner; e2e onu gizler (üretimde yok).
 
+**"Tasarım tek kaynak" kuralının tek istisnası: ürünün gerçekliği (6 Aralık 2026, mağaza incelemesi öncesi, ürün sahibinin isteği).**
+Akış üründe olmayan bir şeyi göstermez ya da vaat etmez. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| "Plus" paket etiketi yok (merkezi kredi, 3 Aralık): sınav sabahı kartında `COPY.examSheetCost` (`CREDIT_COSTS.cram_sheet` Kredi), nötr renk. Ders sonundaki "Sınav Sabahı Kağıdı" bağlantısında da "Plus" yerine "İlk açılış 3 Kredi" (`cramCost`; eski `cramLocked` kalktı) | `first-run.ts`, `exam-lesson-steps.tsx`, `exam-node/lesson.tsx` |
+| YDT seçeneği yok: YDT için kazanım listesi ve ayrı yol yok. İlk açılışın YKS ayrıntısından ve resmî kurulumun alanlarından ("Dil (TYT + YDT)", yalnız TYT kuruyordu) kalktı; sınav düğmesi "YKS (TYT · AYT)". `YksAlan` türü ve kurulum ucu eski kayıtlar için "dil"i tanır; listede olmadığı için `?alan=dil` yok sayılır, saklı ilk açılış cevabındaki "dil" boş sayılır | `first-run.ts`, `yks-alan.ts`, `official-setup-flow.tsx` |
+| Saat ekranı hatırlatma vaat etmez ("Şeridi sürükle, çalışma saatini seç."). Altındaki satır (`reminderLine`) yalnız gerçekten kurulan yerel hatırlatmayı söyler: pencere 18:30 / 19:00 / 20:00 / 21:00'dan birini kapsıyorsa "Hatırlatma 19:00 · bildirimlere izin verirsen gelir.", kapsamıyorsa "Bu saatlerde hatırlatma gelmez…" | `first-run.ts`, `native-first-run.tsx` |
+
+Bekçi: `magaza-gerceklik-farklari.test.ts`.
+
 Bekçi: `mobil-ilk-acilis-v2.test.tsx` (metin ve seçeneklerin tasarımla birebirliği, eşlemeler, mutlu yol sahte saatle, demo kilidi, geri tuşu,
 kayıt / giriş / çıkış sayfaları ve düğme sırası, OAuth kapalıyken yalnız e-posta, kapı koşulları, dört yazı tipi, CSS süreleri), e2e `mobil-uygulama.spec.ts`
 (akış baştan sona → kayıt sayfası → hesap adımı ve ön dolum; hareket azaltmada → örnek ders; "Giriş yap" sayfası; ikinci açılışta yok).

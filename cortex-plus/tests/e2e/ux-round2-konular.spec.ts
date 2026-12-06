@@ -5,7 +5,7 @@ for (const width of [320, 375, 412]) {
   test(`Konular: ders düzeyinde toplu işaretleme @ ${width}px`, { tag: ["@public"] }, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/e2e/resmi-kurulum");
-    await page.getByRole("button", { name: /YKS \(TYT · AYT · YDT\)/ }).click();
+    await page.getByRole("button", { name: /YKS \(TYT · AYT\)/ }).click();
     await page.getByRole("radio", { name: "🎯 Sadece TYT (Temel)" }).click();
     await page.getByRole("button", { name: "Konuları gör" }).click();
     const ders = page.locator("details", { hasText: "TYT Türkçe" });

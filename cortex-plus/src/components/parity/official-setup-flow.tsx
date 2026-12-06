@@ -23,7 +23,6 @@ import {
   OSYM_YKS_GUIDE_URL,
   SETUP_EXAMS,
   subjectKeysForAlan,
-  YDT_NOTE,
   YKS_ALANLAR,
   type SetupExam,
   type YksAlan,
@@ -93,7 +92,7 @@ const EXAM_LABEL: Record<SetupExam, string> = {
   dus: "DUS",
 };
 const EXAM_CARD: Record<SetupExam, [string, string]> = {
-  yks: ["YKS (TYT · AYT · YDT)", "ÖSYM Yükseköğretim Kurumları Sınavı"],
+  yks: ["YKS (TYT · AYT)", "ÖSYM Yükseköğretim Kurumları Sınavı"],
   lgs: ["LGS", "Liselere Geçiş Sistemi merkezî sınavı"],
   kpss: ["KPSS", TREE_EXAMS.kpss.card],
   ales: ["ALES", TREE_EXAMS.ales.card],
@@ -217,11 +216,10 @@ export function OfficialSetupFlow({
   const weakCount = topics.filter((t) => ratings[t.unitId] === "zayif").length;
   const knownCount = topics.filter((t) => ratings[t.unitId] === "iyi").length;
   const scanUsed = topics.filter((t) => !selfRatings[t.unitId] && scanRatings[t.unitId] && scanRatings[t.unitId] !== "orta").length;
-  const alanDef = YKS_ALANLAR.find((a) => a.id === alan) ?? null;
   const treeDef = isTreeExam(exam) ? TREE_EXAMS[exam] : null;
 
   const examDates = useMemo(() => {
-    const wanted = exam === "lgs" ? ["LGS"] : isTreeExam(exam) ? [TREE_EXAMS[exam].structureExam] : ["TYT", "AYT", "YDT"];
+    const wanted = exam === "lgs" ? ["LGS"] : isTreeExam(exam) ? [TREE_EXAMS[exam].structureExam] : ["TYT", "AYT"];
     return upcomingOfficialExams(today, 40).filter((e) => wanted.includes(e.exam));
   }, [exam, today]);
 
@@ -250,7 +248,7 @@ export function OfficialSetupFlow({
   function goDate() {
     if (!examDate) {
       const usesAyt = topics.some((t) => t.part === "AYT");
-      const want = exam === "lgs" ? "LGS" : treeDef ? treeDef.structureExam : alan === "dil" ? "YDT" : usesAyt ? "AYT" : "TYT";
+      const want = exam === "lgs" ? "LGS" : treeDef ? treeDef.structureExam : usesAyt ? "AYT" : "TYT";
       const hit = examDates.find((e) => e.exam === want) ?? examDates[0];
       if (hit) {
         setExamDate(hit.date);
@@ -445,11 +443,6 @@ export function OfficialSetupFlow({
             />
             <span>Yalnızca Tek Ders Seç</span>
           </label>
-          {alanDef?.ydt ? (
-            <p className="osf-note" data-testid="ydt-note">
-              {YDT_NOTE}
-            </p>
-          ) : null}
           <ul className="osf-subjects">
             {tree.subjects.map((s) => {
               const on = selection.subjectKeys.includes(s.key);

@@ -154,7 +154,7 @@ describe("kurallar (saf)", async () => {
       ["KPSS · TUS · DUS · ALES", "DGS · YDS · dosya yüklemeden başla"],
     ]);
     expect(fr.DETAILS.okul.map((item) => item.title)).toEqual(["9. sınıf", "10. sınıf", "11. sınıf", "12. sınıf"]);
-    expect(fr.DETAILS.yks.map((item) => item.title)).toEqual(["TYT", "AYT Sayısal", "AYT Eşit Ağırlık", "AYT Sözel", "YDT", "LGS"]);
+    expect(fr.DETAILS.yks.map((item) => item.title)).toEqual(["TYT", "AYT Sayısal", "AYT Eşit Ağırlık", "AYT Sözel", "LGS"]);
     expect(fr.DETAILS.uni.map((item) => item.title)).toEqual(["Tıp", "Mühendislik", "Hukuk", "İİBF", "Eğitim", "Diğer"]);
     expect(fr.DETAILS.akad.map((item) => item.title)).toEqual(["KPSS", "TUS", "DUS", "ALES", "DGS", "YDS"]);
     expect(fr.DETAIL_HEADLINE).toEqual({
@@ -174,7 +174,7 @@ describe("kurallar (saf)", async () => {
       [fr.STEP.pains]: "Dürüst ol, plan buna göre kurulur.",
       [fr.STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
       [fr.STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
-      [fr.STEP.time]: "Şeridi sürükle. Hatırlatmayı o saate koyarız.",
+      [fr.STEP.time]: "Şeridi sürükle, çalışma saatini seç.",
       [fr.STEP.learn]: "Dokun ve nasıl olduğuna bak. Hepsini seçebilirsin.",
       [fr.STEP.style]: "İstediğin an değiştirebilirsin.",
       [fr.STEP.source]: "Hesap açmadan dene. Beğenirsen kaydedersin.",
@@ -407,7 +407,7 @@ describe("ekran", async () => {
     fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
     tick(3000);
     expect(screen.getByText("İkindi")).toBeTruthy();
-    expect(screen.getByText("Şeridi sürükle. Hatırlatmayı o saate koyarız.")).toBeTruthy();
+    expect(screen.getByText("Şeridi sürükle, çalışma saatini seç.")).toBeTruthy();
     choose("Sabah");
     expect(screen.getByText("07:00 – 10:00")).toBeTruthy();
     next();

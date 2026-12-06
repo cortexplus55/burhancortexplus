@@ -35,6 +35,7 @@ import {
   headlineFor,
   headlineWords,
   hourRange,
+  reminderLine,
   minutesFromAngle,
   minutesReaction,
   nextBlocked,
@@ -952,6 +953,9 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             <div className="mono" style={{ color: "#C9C9D1", fontSize: 12 }}>
               {hourRange(answers.startHour)}
             </div>
+            <div style={{ color: "#B4B4BD", fontSize: 13, lineHeight: 1.4, textAlign: "center", marginTop: 6, maxWidth: 300 }}>
+              {reminderLine(answers.startHour)}
+            </div>
           </div>
           <div className="e" style={delay(380)}>
             <div
@@ -1637,8 +1641,8 @@ function BuildVignette({ index }: { index: number }) {
         <i style={{ height: 12, borderRadius: 3, background: "#E0409A44" }} />
       </div>
       <div>
-        <span className="mono tag" style={{ background: "#F59E0B2e", color: "#FBBF24" }}>
-          {COPY.plusTag}
+        <span className="mono tag" style={{ background: "#FFFFFF14", color: "#E4E4EA" }}>
+          {COPY.examSheetCost}
         </span>
         <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.3, marginTop: 7 }}>{COPY.examSheet}</div>
         <div style={{ fontSize: 13, lineHeight: 1.4, color: "#B4B4BD", marginTop: 4 }}>Formüller, tuzaklar ve yanlışların tek sayfada.</div>

@@ -219,12 +219,12 @@ describe("ders ekranı: başlanmış ders", () => {
 });
 
 describe("ders ekranı: konu sonu", () => {
-  function toEnd(cramLocked = false) {
+  function toEnd(cramCost: number | null = null) {
     render(
       <ExamLessonSteps
         lesson={play(POOL)}
         closeHref="/deneme-sinavlari/p"
-        brief={{ autoOpen: false, cramHref: "/deneme-sinavlari/p/sinav-sabahi", cramLocked }}
+        brief={{ autoOpen: false, cramHref: "/deneme-sinavlari/p/sinav-sabahi", cramCost }}
       />,
     );
     for (let guard = 0; guard < 20 && !screen.queryByRole("heading", { level: 1, name: BRIEF_COPY.closingTitle }); guard += 1) {
@@ -242,12 +242,15 @@ describe("ders ekranı: konu sonu", () => {
     expect(link.getAttribute("href")).toBe("/deneme-sinavlari/p/sinav-sabahi");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.textContent).not.toContain("Plus");
+    expect(link.textContent).not.toContain("Kredi");
     expect(screen.getByRole("button", { name: "Dersi bitir" })).toBeTruthy();
   });
 
-  it("kâğıt bu hesapta Plus'taysa bağlantıda rozet", () => {
-    toEnd(true);
-    expect(screen.getByRole("link", { name: /Sınav Sabahı Kağıdı/ }).textContent).toContain("Plus");
+  it("bağlantıda kâğıdın ilk açılış bedeli yazar, 'Plus' yazmaz (merkezi kredi)", () => {
+    toEnd(3);
+    const text = screen.getByRole("link", { name: /Sınav Sabahı Kağıdı/ }).textContent ?? "";
+    expect(text).toContain("İlk açılış 3 Kredi");
+    expect(text).not.toContain("Plus");
   });
 });
 
