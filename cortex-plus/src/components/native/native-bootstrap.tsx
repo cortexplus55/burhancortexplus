@@ -6,8 +6,9 @@ import { toast } from "sonner";
 import { isNativeApp, useNetworkStatus } from "@/lib/platform/native";
 import { appUrlPath } from "@/lib/platform/native-links";
 import { BACK_EXIT_HINT, decideBack } from "@/lib/platform/native-back";
+import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { NativePullRefresh } from "@/components/native/native-pull-refresh";
-import { NativeGuestIntro } from "@/components/native/native-guest-intro";
+import { NativeFirstRunGate } from "@/components/native/native-first-run-gate";
 import { initNativePush } from "@/lib/platform/native-push";
 import { initLocalReminderTaps, REMINDERS_CHANGED_EVENT, syncLocalReminders } from "@/lib/platform/native-reminders";
 import { markReviewInstall } from "@/lib/platform/native-review";
@@ -22,7 +23,8 @@ import "@/styles/native-app.css";
  * - Açılış ekranı sayfa hazır olunca kapanır (yapılandırmadaki 2,5 sn yalnız emniyet).
  * - Durum çubuğu koyu zeminde açık yazı.
  * - Android geri tuşu: geçmiş varsa bir sayfa geri; ana sekmenin kökündeyken ilk basış "Çıkmak için tekrar bas",
- *   2 sn içindeki ikinci basış uygulamayı kapatır (4 Aralık 2026, `native-back.ts`).
+ *   2 sn içindeki ikinci basış uygulamayı kapatır (4 Aralık 2026, `native-back.ts`). İlk açılış akışı açıkken tuş
+ *   önce ona gider (6 Aralık 2026, `native-back-intercept.ts`).
  * - Uygulamayı açan bağlantı (bildirim, evrensel bağlantı) kendi alan adımızsa o sayfa açılır. Google ve Apple ile
  *   girişin dönüşü (`/auth/callback`) tam sayfa geçişiyle açılır: oturumu sunucu ucu kurar.
  * - Klavye açıkken alt sekme çubuğu gizlenir (`cx-keyboard-open`): yazı alanının üstüne binmez.
@@ -58,6 +60,8 @@ export function NativeBootstrap() {
         const { App } = await import("@capacitor/app");
         let lastHintAt: number | null = null;
         const back = await App.addListener("backButton", ({ canGoBack }) => {
+          // Açık ilk açılış akışı geri tuşunu önce görür (önceki adım, sayfa kapatma).
+          if (runNativeBackHandler()) return;
           const action = decideBack(canGoBack, lastHintAt, Date.now());
           if (action.kind === "back") window.history.back();
           else if (action.kind === "exit") void App.exitApp();
@@ -118,7 +122,7 @@ export function NativeBootstrap() {
     <>
       <NativeOfflineLayer />
       <NativePullRefresh />
-      <NativeGuestIntro />
+      <NativeFirstRunGate />
       <NativeUpdateGate />
       <NativeLockGate />
     </>

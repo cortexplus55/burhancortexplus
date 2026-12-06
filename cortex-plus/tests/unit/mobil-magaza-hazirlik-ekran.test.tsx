@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 /*
   Mobil mağaza hazırlığı, ekranlar (4 Aralık 2026): abonelik ekranında satın alma düğmeleri sunucunun kararıyla açılır
   ve RevenueCat'i öğrencinin kimliğiyle kurar; uygulamada Apple ve Google ile giriş anahtarla açılır (önce Apple);
-  kırpma ekranı; misafir karşılaması yalnız uygulamada.
+  kırpma ekranı. Misafir karşılamasının yerini 6 Aralık 2026'da ilk açılış akışı aldı (`mobil-ilk-acilis-v2.test.tsx`).
 */
 
 const native = vi.hoisted(() => ({ value: true }));
@@ -126,9 +126,8 @@ describe("uygulamada Apple ve Google ile giriş", async () => {
   });
 });
 
-describe("kırpma ekranı ve misafir karşılaması", async () => {
+describe("kırpma ekranı", async () => {
   const { PhotoCropper, CROP_COPY } = await import("@/components/learning/photo-cropper");
-  const { NativeGuestIntro, GUEST_INTRO_COPY, GUEST_INTRO_SLIDES, GUEST_INTRO_KEY } = await import("@/components/native/native-guest-intro");
 
   it("kırpma: pencere, çerçeve ve üç eylem; 'Tamamını kullan' dosyayı olduğu gibi verir", () => {
     vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:x", revokeObjectURL: () => undefined });
@@ -139,26 +138,5 @@ describe("kırpma ekranı ve misafir karşılaması", async () => {
     expect(screen.getByTestId("crop-frame")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: CROP_COPY.whole }));
     expect(onDone).toHaveBeenCalledWith(file);
-  });
-
-  it("misafir karşılaması: üç ekran, sonda kayıt, giriş ve örnek ders; bir kez", () => {
-    render(<NativeGuestIntro />);
-    expect(screen.getByRole("heading", { name: GUEST_INTRO_SLIDES[0].title })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: GUEST_INTRO_COPY.next }));
-    fireEvent.click(screen.getByRole("button", { name: GUEST_INTRO_COPY.next }));
-    expect(screen.getByRole("heading", { name: GUEST_INTRO_SLIDES[2].title })).toBeTruthy();
-    expect(screen.getByRole("button", { name: GUEST_INTRO_COPY.start })).toBeTruthy();
-    expect(screen.getByRole("button", { name: GUEST_INTRO_COPY.login })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: GUEST_INTRO_COPY.sample }));
-    expect(window.localStorage.getItem(GUEST_INTRO_KEY)).toBe("1");
-    cleanup();
-    render(<NativeGuestIntro />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("web'de karşılama hiç çizilmez", () => {
-    native.value = false;
-    render(<NativeGuestIntro />);
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -1,0 +1,35 @@
+import { FIRST_RUN_ANSWERS_KEY, reminderHourFor } from "@/lib/platform/first-run";
+import { readFirstRunAnswers } from "@/lib/platform/first-run-storage";
+import { isNativeApp } from "@/lib/platform/native";
+import { REMINDERS_CHANGED_EVENT } from "@/lib/platform/native-reminders";
+
+/**
+ * İlk açılış akışında seçilen çalışma saati girişten sonra hatırlatma saatine yazılır (6 Aralık 2026). Yalnız seçilen
+ * pencere ürünün hatırlatma saatlerinden birini (18:30–21:00) kapsıyorsa; kapsamıyorsa hiçbir şey değişmez (akış o
+ * durumda "Saatini Ayarlar'dan seçersin" der). Cihaz başına bir kez; yazım düşerse bir sonraki açılışta yeniden denenir.
+ */
+
+export const FIRST_RUN_SYNCED_KEY = `${FIRST_RUN_ANSWERS_KEY}.synced`;
+
+export async function syncFirstRunAfterLogin(): Promise<void> {
+  if (!isNativeApp()) return;
+  try {
+    if (window.localStorage.getItem(FIRST_RUN_SYNCED_KEY) === "1") return;
+    const answers = readFirstRunAnswers();
+    if (!answers) return;
+    const hour = reminderHourFor(answers.startHour);
+    if (hour !== null) {
+      const response = await fetch("/api/notification-preferences", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ preferredStudyHour: hour }),
+      });
+      if (!response.ok) return;
+      window.dispatchEvent(new Event(REMINDERS_CHANGED_EVENT));
+    }
+    window.localStorage.setItem(FIRST_RUN_SYNCED_KEY, "1");
+  } catch {
+    /* hatırlatma saati Ayarlar'dan her zaman seçilebilir */
+  }
+}

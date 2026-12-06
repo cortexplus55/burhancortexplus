@@ -50,6 +50,8 @@ import { PasswordToggle } from "@/components/auth/password-toggle";
 import { foldTr } from "@/lib/documents/page-analysis";
 import { supabaseConfigIssue } from "@/lib/supabase/config-check";
 import { readGuestMarker } from "@/lib/documents/guest-handoff";
+import { FIRST_RUN_DONE_EVENT } from "@/lib/platform/first-run";
+import { readFirstRunSignupPreset } from "@/lib/platform/first-run-storage";
 import { SignupPremiumShell } from "@/components/layout/signup-premium-shell";
 import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import "@/styles/cortex-premium.css";
@@ -96,6 +98,31 @@ export function SignupWizard() {
     if (stepIndex === 0) return;
     setStepIndex((i) => i - 1);
   }
+
+  /*
+   * Uygulamanın ilk açılış akışı (6 Aralık 2026) ad, sınıf, hedef ve anlatım stilini zaten sordu: sihirbaz o
+   * cevaplarla dolu açılır ve doğrudan hesap adımına geçer (öğrenci geri dönüp değiştirebilir). Yalnız boş alanlar
+   * dolar. Akış bu sayfanın üstünde kapanırken de aynı olay gelir.
+   */
+  useEffect(() => {
+    const apply = () => {
+      const preset = readFirstRunSignupPreset();
+      if (!preset) return;
+      setDraft((d) => ({
+        ...d,
+        gradeLevel: d.gradeLevel ?? preset.gradeLevel,
+        learningGoal: d.learningGoal ?? preset.learningGoal,
+        focusSubject: d.focusSubject ?? preset.focusSubject,
+        tutorStyle: d.tutorStyle ?? preset.tutorStyle,
+      }));
+      if (preset.fullName) setFullName((current) => current || preset.fullName);
+      const account = steps.indexOf("account");
+      if (preset.gradeLevel && preset.learningGoal && account >= 0) setStepIndex(account);
+    };
+    apply();
+    window.addEventListener(FIRST_RUN_DONE_EVENT, apply);
+    return () => window.removeEventListener(FIRST_RUN_DONE_EVENT, apply);
+  }, [steps]);
 
   /** Onay adımında eksik olan ilk şey (yoksa null). Google ve e-posta yolu aynı kuralı kullanır. */
   function consentIssue(): string | null {
