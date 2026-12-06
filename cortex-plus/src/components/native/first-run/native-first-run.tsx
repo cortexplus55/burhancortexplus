@@ -1,0 +1,1648 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
+import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
+import { startNativeOAuth, type NativeOAuthProvider } from "@/lib/platform/native-auth";
+import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
+import {
+  COPY,
+  DEMO,
+  DETAILS,
+  EMPTY_ANSWERS,
+  EXAM_DATES,
+  GOALS,
+  HOUR_MAX,
+  HOUR_MIN,
+  LEARN,
+  MINUTES_MAX,
+  MINUTES_MIN,
+  MINUTES_STEP,
+  PAINS,
+  SKIPPABLE,
+  SOURCES,
+  STEP,
+  STYLES,
+  WIPE_INTO,
+  buildItems,
+  clampHour,
+  clampMinutes,
+  dayParts,
+  daySlots,
+  durationLabel,
+  firstName,
+  headlineFor,
+  headlineWords,
+  hourRange,
+  minutesFromAngle,
+  minutesReaction,
+  nextBlocked,
+  previousStep,
+  profileLine,
+  segmentFill,
+  slotIndex,
+  styleOf,
+  subFor,
+  subjectsFor,
+  toggled,
+  withGoal,
+  type FirstRunAnswers,
+  type GoalId,
+  type LearnId,
+  type StyleId,
+} from "@/lib/platform/first-run";
+import {
+  announceFirstRunDone,
+  clearFirstRunAnswers,
+  markFirstRunSeen,
+  saveFirstRunAnswers,
+} from "@/lib/platform/first-run-storage";
+import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
+import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
+import { FirstRunRibbon } from "@/components/native/first-run/ribbon";
+import "@/styles/first-run.css";
+
+/**
+ * Mobil uygulamanın ilk açılış akışı v2 (6 Aralık 2026): karşılamadan "Planımı kaydet"e 18 adım. Yalnız uygulamada,
+ * oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez (`native-first-run-gate.tsx`). Ekranlar, metinler,
+ * yazı tipleri, süreler ve eğriler ürün sahibinin onayladığı prototipin AYNISI (karar: 6 Aralık 2026; sitenin metin
+ * ve yazı tipi kuralları bu akışa uygulanmaz); kurallar ve metinler `first-run.ts`'te (saf).
+ *
+ * Geçişler CSS'te (`first-run.css`): soru → soru bulanıklaşıp söner ve kelime kelime gelir, bölüm aralarında kurdele
+ * perdesi, hedef kilitlenince dairesel açılış. Kurdele kalıcı katmandır; yalnız kök sınıf (`a-*`) değişir.
+ *
+ * Sayfalar tasarımdaki gibi: "Planını kaydet" ve "Giriş yap" sayfalarında Apple / Google / e-posta düğmeleri.
+ * Kayıtta düğmeler öğrenciyi sihirbazın hesap adımına bırakır (yaş beyanı ve metin onayları yasal olarak orada
+ * verilir; cevaplar ön dolum olarak taşınır). Girişte Apple ve Google doğrudan sistemin güvenli penceresini açar.
+ * Apple ve Google düğmeleri uygulamada bu giriş açıkken çizilir (`MOBILE_NATIVE_OAUTH`); kapalıyken yalnız e-posta.
+ */
+
+type Sheet = "" | "save" | "login" | "exit";
+type Ui = {
+  step: number;
+  dir: "f" | "b";
+  leaving: boolean;
+  wipe: boolean;
+  sheet: Sheet;
+  slide: number;
+  reveal: 0 | 1 | 2;
+  drag: boolean;
+  open: LearnId | "";
+  typed: number;
+  typedDone: boolean;
+  styleTyped: number;
+  progress: number;
+  toast: string;
+};
+
+const INITIAL_UI: Ui = {
+  step: STEP.welcome,
+  dir: "f",
+  leaving: false,
+  wipe: false,
+  sheet: "",
+  slide: 0,
+  reveal: 0,
+  drag: false,
+  open: "",
+  typed: 9999,
+  typedDone: true,
+  styleTyped: 9999,
+  progress: 0,
+  toast: "",
+};
+
+const LEAVE_MS = 210;
+const WIPE_SWAP_MS = 440;
+const WIPE_END_MS = 980;
+const TYPE_MS = 26;
+const STYLE_TYPE_MS = 18;
+const BUILD_TICK_MS = 80;
+const DIAL_LENGTH = 2 * Math.PI * 104;
+const RING_LENGTH = 2 * Math.PI * 86;
+const WEEK_DAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+const WEEK_COLORS = ["#FFA45C", "#F77A72", "#F0508A", "#C56BD0", "#A78BFA", "#6FA4F8", "#38BDF8"];
+const GOAL_ICON: Record<GoalId, IconName> = { okul: "okul", yks: "yks", uni: "uni", akad: "akad" };
+
+const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
+
+function reducedMotion(): boolean {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
+function Headline({ source, size, id }: { source: string; size?: number; id?: string }) {
+  const ref = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+  }, []);
+  const words = headlineWords(source);
+  return (
+    <h1 ref={ref} id={id} tabIndex={-1} className="h1" style={size ? { fontSize: size, lineHeight: 1.06 } : undefined}>
+      {words.map((word, index) => (
+        <Fragment key={`${index}-${word.text}`}>
+          {word.lineBreak ? <span className="br" /> : null}
+          <span className={`${word.dim ? "g" : ""}${word.serif ? " s" : ""}`} style={delay(word.delay)}>
+            {word.text}
+          </span>{" "}
+        </Fragment>
+      ))}
+    </h1>
+  );
+}
+
+function Typed({ text, count }: { text: string; count: number }) {
+  const shown = Math.min(count, text.length);
+  return (
+    <>
+      <span aria-hidden="true">{text.slice(0, shown)}</span>
+      <span className="car" aria-hidden="true" />
+      <span aria-hidden="true" style={{ opacity: 0 }}>
+        {text.slice(shown)}
+      </span>
+      <span className="sr">{text}</span>
+    </>
+  );
+}
+
+export function NativeFirstRun({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const pathname = usePathname() ?? "/";
+  const [answers, setAnswers] = useState<FirstRunAnswers>(EMPTY_ANSWERS);
+  const [ui, setUi] = useState<Ui>(INITIAL_UI);
+  const [scale, setScale] = useState(1);
+  const [oauth, setOauth] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const platform = getNativePlatform() === "android" ? "android" : "ios";
+
+  // Olay işleyicileri son durumu buradan okur (her çizimden sonra güncellenir; çizim sırasında ref yazılmaz).
+  const latest = useRef({ answers, ui });
+  useEffect(() => {
+    latest.current = { answers, ui };
+  });
+  const busy = useRef(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const typing = useRef<ReturnType<typeof setInterval> | null>(null);
+  const styleTyping = useRef<ReturnType<typeof setInterval> | null>(null);
+  const building = useRef<ReturnType<typeof setInterval> | null>(null);
+  const dragging = useRef<"" | "dial" | "track" | "slide">("");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const patch = useCallback((next: Partial<Ui>) => setUi((current) => ({ ...current, ...next })), []);
+  const answer = useCallback((next: Partial<FirstRunAnswers>) => setAnswers((current) => ({ ...current, ...next })), []);
+  const later = useCallback((run: () => void, ms: number) => {
+    timers.current.push(setTimeout(run, ms));
+  }, []);
+
+  const stopBuild = useCallback(() => {
+    if (building.current) clearInterval(building.current);
+    building.current = null;
+  }, []);
+
+  useEffect(() => {
+    const measure = () => setScale(Math.max(0.9, Math.min(1.8, window.innerWidth / 390)));
+    measure();
+    window.addEventListener("resize", measure);
+    const pending = timers.current;
+    let active = true;
+    void loadMobileConfig().then((config) => {
+      if (active) setOauth(Boolean(config?.nativeOAuth));
+    });
+    return () => {
+      active = false;
+      window.removeEventListener("resize", measure);
+      pending.forEach(clearTimeout);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      if (typing.current) clearInterval(typing.current);
+      if (styleTyping.current) clearInterval(styleTyping.current);
+      if (building.current) clearInterval(building.current);
+    };
+  }, []);
+
+  const typeText = useCallback(
+    (length: number, done: () => void) => {
+      if (typing.current) clearInterval(typing.current);
+      if (reducedMotion()) {
+        patch({ typed: length, typedDone: true });
+        done();
+        return;
+      }
+      let count = 0;
+      patch({ typed: 0, typedDone: false });
+      typing.current = setInterval(() => {
+        count += 1;
+        patch({ typed: count });
+        if (count >= length) {
+          if (typing.current) clearInterval(typing.current);
+          patch({ typedDone: true });
+          done();
+        }
+      }, TYPE_MS);
+    },
+    [patch],
+  );
+
+  const typeStyle = useCallback(
+    (style: StyleId) => {
+      if (styleTyping.current) clearInterval(styleTyping.current);
+      const length = (STYLES.find((item) => item.id === style) ?? STYLES[1]).reply.length;
+      if (reducedMotion()) {
+        patch({ styleTyped: length });
+        return;
+      }
+      let count = 0;
+      patch({ styleTyped: 0 });
+      styleTyping.current = setInterval(() => {
+        count += 1;
+        patch({ styleTyped: count });
+        if (count >= length && styleTyping.current) clearInterval(styleTyping.current);
+      }, STYLE_TYPE_MS);
+    },
+    [patch],
+  );
+
+  // `go` ve `enter` birbirini çağırır (ara ekran bitince kendiliğinden ilerler): `go` bir ref üzerinden okunur.
+  const goRef = useRef<(step: number, dir: "f" | "b", wipe?: boolean) => void>(() => undefined);
+
+  const enter = useCallback(
+    (step: number) => {
+      if (typing.current) clearInterval(typing.current);
+      if (step === STEP.meet) {
+        patch({ typed: 0, typedDone: false });
+        later(() => typeText(COPY.meetText.length, () => undefined), 520);
+      } else if (step === STEP.done) {
+        patch({ typed: 0, typedDone: false });
+        later(() => typeText(COPY.doneText.length, () => later(() => goRef.current(STEP.build, "f"), 800)), 520);
+      } else if (step === STEP.style) {
+        later(() => typeStyle(latest.current.answers.style), 500);
+      } else if (step === STEP.build) {
+        stopBuild();
+        patch({ progress: 0 });
+        let progress = 0;
+        building.current = setInterval(() => {
+          progress += 1;
+          if (progress >= 100) {
+            stopBuild();
+            patch({ progress: 100 });
+            later(() => goRef.current(STEP.ready, "f", true), 600);
+          } else patch({ progress });
+        }, BUILD_TICK_MS);
+      } else if (step === STEP.ready) {
+        void triggerHaptic("success");
+      }
+    },
+    [later, patch, stopBuild, typeStyle, typeText],
+  );
+
+  const go = useCallback(
+    (step: number, dir: "f" | "b", wipe = false) => {
+      if (busy.current) return;
+      busy.current = true;
+      stopBuild();
+      if (reducedMotion()) {
+        patch({ step, dir, sheet: "", leaving: false, wipe: false });
+        busy.current = false;
+        enter(step);
+        return;
+      }
+      if (wipe) {
+        patch({ wipe: true, dir });
+        later(() => {
+          patch({ step, sheet: "" });
+          enter(step);
+        }, WIPE_SWAP_MS);
+        later(() => {
+          patch({ wipe: false });
+          busy.current = false;
+        }, WIPE_END_MS);
+        return;
+      }
+      patch({ leaving: true, dir });
+      later(() => {
+        patch({ step, leaving: false, sheet: "" });
+        busy.current = false;
+        enter(step);
+      }, LEAVE_MS);
+    },
+    [enter, later, patch, stopBuild],
+  );
+  useEffect(() => {
+    goRef.current = go;
+  }, [go]);
+
+  const forward = useCallback(() => {
+    const { step } = latest.current.ui;
+    if (step === STEP.ready) {
+      patch({ sheet: "save" });
+      return;
+    }
+    const next = step + 1;
+    go(next, "f", WIPE_INTO.includes(next));
+  }, [go, patch]);
+
+  const back = useCallback((): boolean => {
+    const { step, sheet } = latest.current.ui;
+    if (sheet) {
+      patch({ sheet: "" });
+      return true;
+    }
+    if (step === STEP.ready) {
+      patch({ sheet: "exit" });
+      return true;
+    }
+    if (step === STEP.done || step === STEP.build) return true;
+    const previous = previousStep(step);
+    if (previous === null) return false;
+    go(previous, "b");
+    return true;
+  }, [go, patch]);
+
+  useEffect(() => {
+    setNativeBackHandler(back);
+    return () => setNativeBackHandler(null);
+  }, [back]);
+
+  const finish = useCallback(
+    (to: "/kayit" | "/giris" | "/ornek") => {
+      if (to === "/kayit") saveFirstRunAnswers(latest.current.answers);
+      markFirstRunSeen();
+      announceFirstRunDone();
+      void triggerHaptic("light");
+      onClose();
+      if (to !== pathname) router.push(to);
+    },
+    [onClose, pathname, router],
+  );
+
+  const say = useCallback(
+    (text: string) => {
+      patch({ toast: text });
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => patch({ toast: "" }), 2600);
+    },
+    [patch],
+  );
+
+  /** Giriş sayfası: Apple ve Google sistemin güvenli penceresinde; dönüş `/auth/callback` (giriş sayfasıyla aynı yol). */
+  const signIn = useCallback(
+    async (provider: NativeOAuthProvider) => {
+      if (authBusy) return;
+      setAuthBusy(true);
+      void triggerHaptic("light");
+      const outcome = await startNativeOAuth(provider, "/ogretmen");
+      if (outcome === "redirected" || outcome === "opened") {
+        markFirstRunSeen();
+        if (outcome === "redirected") return;
+      } else if (outcome === "failed") say(COPY.authFailed);
+      else if (outcome === "unavailable") say(COPY.authUpdate);
+      setAuthBusy(false);
+    },
+    [authBusy, say],
+  );
+
+  const lock = useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    dragging.current = "";
+    void triggerHaptic("heavy");
+    patch({ slide: 1, drag: false, reveal: 1 });
+    later(() => void triggerHaptic("success"), 650);
+    const hold = reducedMotion() ? 900 : 1650;
+    later(() => patch({ step: STEP.time, dir: "f" }), hold);
+    later(() => patch({ reveal: 2 }), hold + 70);
+    later(() => {
+      patch({ reveal: 0, slide: 0 });
+      busy.current = false;
+    }, hold + 770);
+  }, [later, patch]);
+
+  const capture = (event: PointerEvent<HTMLElement>) => {
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      /* yakalanamazsa sürükleme öğenin içinde sürer */
+    }
+  };
+
+  const setDial = (event: PointerEvent<HTMLElement>, guard: boolean) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - (box.left + box.width / 2);
+    const y = event.clientY - (box.top + box.height / 2);
+    let angle = Math.atan2(x, -y);
+    if (angle < 0) angle += 2 * Math.PI;
+    const previous = latest.current.answers.minutes;
+    const minutes = minutesFromAngle(angle / (2 * Math.PI), previous, guard);
+    if (minutes !== previous) {
+      answer({ minutes });
+      void triggerHaptic("selection");
+    }
+  };
+
+  const setTrack = (event: PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const hour = clampHour(HOUR_MIN + ((event.clientX - box.left) / box.width) * 18 - 1.5);
+    if (hour !== latest.current.answers.startHour) {
+      answer({ startHour: hour });
+      void triggerHaptic("selection");
+    }
+  };
+
+  const setSlide = (event: PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const travel = box.width - 62;
+    patch({ slide: Math.max(0, Math.min(1, (event.clientX - box.left - 31) / travel)) });
+  };
+
+  const endDrag = () => {
+    dragging.current = "";
+    patch({ drag: false });
+  };
+
+  const arrowKeys = (event: KeyboardEvent<HTMLElement>, change: (direction: 1 | -1) => void) => {
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+      event.preventDefault();
+      change(1);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+      event.preventDefault();
+      change(-1);
+    }
+  };
+
+  const pick = (next: Partial<FirstRunAnswers>) => {
+    void triggerHaptic("light");
+    answer(next);
+  };
+
+  const { step } = ui;
+  const name = firstName(answers.name);
+  const interstitial = step === STEP.meet || step === STEP.done;
+  const scene = step === STEP.welcome ? "a-hero" : interstitial ? "a-mid" : step === STEP.build ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
+  const segments = segmentFill(step);
+  const showTop = (step >= STEP.name && step <= STEP.source && step !== STEP.meet) || step === STEP.ready;
+  const showBottom = step !== STEP.commit && step !== STEP.done && step !== STEP.build;
+  const blocked = nextBlocked(step, answers);
+  const moment = step === STEP.welcome || step === STEP.meet || step === STEP.ready;
+  const slots = daySlots(answers.goal);
+  const slot = slots[slotIndex(answers.startHour)];
+  const style = styleOf(answers);
+  const styleIndex = STYLES.findIndex((item) => item.id === style.id);
+  const reaction = minutesReaction(answers.minutes);
+  const weekly = durationLabel(answers.minutes * 7);
+  const subjectCount = answers.subjects.length;
+  const ctaLabel =
+    step === STEP.welcome
+      ? COPY.start
+      : step === STEP.meet
+        ? COPY.meetCta
+        : step === STEP.subjects && subjectCount
+          ? `${COPY.next} · ${subjectCount} seçildi`
+          : step === STEP.source
+            ? COPY.plan
+            : step === STEP.ready
+              ? COPY.save
+              : COPY.next;
+  const vignette = ui.progress < 34 ? 0 : ui.progress < 67 ? 1 : 2;
+  const interText = step === STEP.done ? COPY.doneText : COPY.meetText;
+  const rootStyle = { "--fr-k": scale } as CSSProperties;
+
+  let screen: ReactNode = null;
+
+  if (step === STEP.welcome) {
+    screen = (
+      <div className="scr" style={{ paddingTop: 6 }}>
+        <div className="e" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-mark.png" alt="" width={38} height={38} style={{ display: "block" }} />
+          <span style={{ fontWeight: 700, fontSize: 17, letterSpacing: "-.02em" }}>{COPY.brand}</span>
+        </div>
+        <div style={{ flex: 1, minHeight: 250, position: "relative", marginTop: 10 }} aria-hidden="true">
+          <div className="e" style={{ ...delay(250), position: "absolute", left: 0, top: "5%", width: "64%" }}>
+            <div className="bob">
+              <div className="paper" style={{ padding: "14px 16px 18px", transform: "rotate(-6deg)" }}>
+                <div className="hw" style={{ fontSize: 16, color: "#7A7263" }}>
+                  Fizik · 2. hafta
+                </div>
+                <div className="hw" style={{ fontSize: 25, lineHeight: 1.08, marginTop: 6, whiteSpace: "nowrap" }}>
+                  Sınavda <span className="mk">g = 10</span>
+                  <br />
+                  alınacak!
+                </div>
+                <div className="hw" style={{ fontSize: 19, color: "#4A4336", marginTop: 10 }}>
+                  G = m · g
+                </div>
+                <div className="beam" />
+              </div>
+            </div>
+          </div>
+          <div className="e" style={{ ...delay(650), position: "absolute", right: 0, top: "36%", width: "60%" }}>
+            <div className="bob" style={{ animationDelay: "-2s" }}>
+              <div className="gc" style={{ transform: "rotate(4deg)" }}>
+                <span className="mono tag" data-hue="o">
+                  Hocanın kuralı
+                </span>
+                <div style={{ fontSize: 27, fontWeight: 700, letterSpacing: "-.03em", marginTop: 10 }}>g = 10 m/s²</div>
+                <div style={{ fontSize: 12, color: "#8F8F99", marginTop: 4 }}>Sayfa 4 · senin notundan</div>
+              </div>
+            </div>
+          </div>
+          <div className="e" style={{ ...delay(950), position: "absolute", left: "4%", top: "68%", width: "66%" }}>
+            <div className="bob" style={{ animationDelay: "-4s" }}>
+              <div className="gc" style={{ transform: "rotate(-2deg)" }}>
+                <span className="mono tag" data-hue="m">
+                  Sınav tuzağı
+                </span>
+                <div style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 8, color: "#E7E7EC" }}>
+                  9,8 alırsan 49 N bulursun. Hocan 50 N istiyor.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style={{ paddingTop: 18 }}>
+          <Headline source={headlineFor(step, answers)} size={38} id="cpfr-title" />
+          <p className="sub e" style={delay(520)}>
+            {COPY.welcomeBody}
+          </p>
+        </div>
+      </div>
+    );
+  } else if (step === STEP.name) {
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <div className="e" style={{ ...delay(340), marginTop: 38 }}>
+          <input
+            className="nm"
+            type="text"
+            aria-label={COPY.nameLabel}
+            placeholder={COPY.namePlaceholder}
+            value={answers.name}
+            onChange={(event) => answer({ name: event.target.value })}
+            autoComplete="given-name"
+            enterKeyHint="next"
+            maxLength={18}
+          />
+          <div className="ul">
+            <i style={{ width: `${Math.min(100, answers.name.length * 14)}%` }} />
+          </div>
+        </div>
+        <div className="e" style={{ ...delay(440), display: "flex", gap: 10, alignItems: "flex-end", marginTop: 30 }}>
+          <span className="av">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo-mark.png" alt="" width={24} height={24} />
+          </span>
+          <div className="bub ai">
+            {name ? `Merhaba ${name}!` : "Merhaba!"} {COPY.teacherHello}
+          </div>
+        </div>
+      </div>
+    );
+  } else if (interstitial) {
+    screen = (
+      <div className="scr mid" style={{ justifyContent: "center", paddingBottom: 70 }}>
+        <div className="orb e">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-mark.png" alt="" width={58} height={58} />
+        </div>
+        <div className="itx" style={{ marginTop: 30 }}>
+          <div className="e" style={{ ...delay(160), fontSize: 46, fontWeight: 700, letterSpacing: "-.04em", lineHeight: 1.05 }}>
+            {name ? `${name},` : "Merhaba,"}
+          </div>
+          <p className="e" style={{ ...delay(280), margin: "14px 0 0", fontSize: 18, lineHeight: 1.45, color: "#E7E7EC", maxWidth: 292, minHeight: 80 }}>
+            <Typed text={interText} count={ui.typed} />
+          </p>
+        </div>
+      </div>
+    );
+  } else if (step === STEP.goal || step === STEP.examDate || step === STEP.pains || step === STEP.source) {
+    const examDate = EXAM_DATES.find((item) => item.id === answers.examDate);
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        {step === STEP.examDate ? (
+          <div className="e" aria-live="polite" style={{ ...delay(220), display: "flex", alignItems: "baseline", gap: 10, marginTop: 16 }}>
+            <span className="num" style={{ fontSize: 60, lineHeight: 1 }}>
+              {examDate ? examDate.days : "—"}
+            </span>
+            <span className="mono" style={{ color: "#8F8F99" }}>
+              {examDate?.id === "bilmem" ? COPY.daysUnknown : COPY.daysLeft}
+            </span>
+          </div>
+        ) : null}
+        <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: step === STEP.examDate ? 16 : 22 }}>
+          {step === STEP.goal
+            ? GOALS.map((item, index) => {
+                const on = answers.goal === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`opt big e${on ? " on" : ""}`}
+                    aria-pressed={on}
+                    style={delay(240 + index * 55)}
+                    onClick={() => {
+                      void triggerHaptic("light");
+                      setAnswers((current) => withGoal(current, item.id));
+                    }}
+                  >
+                    <span className="tl" data-hue={item.hue}>
+                      <Icon name={GOAL_ICON[item.id]} />
+                    </span>
+                    <span className="tx">
+                      <b>{item.title}</b>
+                      <i>{item.hint}</i>
+                    </span>
+                    <CheckDot />
+                  </button>
+                );
+              })
+            : null}
+          {step === STEP.examDate
+            ? EXAM_DATES.map((item, index) => {
+                const on = answers.examDate === item.id;
+                return (
+                  <button key={item.id} type="button" className={`opt pl e${on ? " on" : ""}`} aria-pressed={on} style={delay(240 + index * 55)} onClick={() => pick({ examDate: item.id })}>
+                    <span className="tx">
+                      <b>{item.title}</b>
+                    </span>
+                    <CheckDot />
+                  </button>
+                );
+              })
+            : null}
+          {step === STEP.pains
+            ? PAINS.map((item, index) => {
+                const on = answers.pains.includes(item.id);
+                return (
+                  <button key={item.id} type="button" className={`opt e${on ? " on" : ""}`} aria-pressed={on} style={delay(240 + index * 55)} onClick={() => pick({ pains: toggled(answers.pains, item.id) })}>
+                    <span className="tl" data-hue={item.hue}>
+                      <Icon name={item.id as IconName} />
+                    </span>
+                    <span className="tx">
+                      <b>{item.title}</b>
+                    </span>
+                    <CheckDot />
+                  </button>
+                );
+              })
+            : null}
+          {step === STEP.source
+            ? SOURCES.map((item, index) => {
+                const on = answers.source === item.id;
+                return (
+                  <button key={item.id} type="button" className={`opt big e${on ? " on" : ""}`} aria-pressed={on} style={delay(240 + index * 55)} onClick={() => pick({ source: item.id })}>
+                    <span className="tl" data-hue={item.hue}>
+                      <Icon name={item.id as IconName} />
+                    </span>
+                    <span className="tx">
+                      <b>{item.title}</b>
+                      <i>{item.hint}</i>
+                    </span>
+                    <CheckDot />
+                  </button>
+                );
+              })
+            : null}
+        </div>
+      </div>
+    );
+  } else if (step === STEP.detail || step === STEP.subjects) {
+    const items = step === STEP.detail ? DETAILS[answers.goal || "okul"] : subjectsFor(answers.goal);
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 9, marginTop: 22 }}>
+          {items.map((item, index) => {
+            const on = step === STEP.detail ? answers.detail === item.id : answers.subjects.includes(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`opt tile${step === STEP.detail ? " tall" : ""} e${on ? " on" : ""}`}
+                aria-pressed={on}
+                style={delay(240 + index * 55)}
+                onClick={() => pick(step === STEP.detail ? { detail: item.id } : { subjects: toggled(answers.subjects, item.id) })}
+              >
+                <span className="tx">
+                  <b>{item.title}</b>
+                </span>
+                <CheckDot />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  } else if (step === STEP.demo) {
+    const picked = answers.demoAnswer;
+    screen = (
+      <div className="scr">
+        <div className="e">
+          <span className="mono tag" style={{ background: "#ffffff14", color: "#D8D8DE" }}>
+            {COPY.demoTag}
+          </span>
+        </div>
+        <div style={{ height: 12, flex: "none" }} />
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <div className="e" style={{ ...delay(300), marginTop: 18 }}>
+          <div className="paper" style={{ padding: "11px 16px 13px", transform: "rotate(-1.5deg)" }}>
+            <div className="mono" style={{ color: "#8a8170" }}>
+              {COPY.demoNote}
+            </div>
+            <div className="hw" style={{ fontSize: 27, lineHeight: 1.1, marginTop: 3 }}>
+              Sınavda <span className="mk">g = 10 m/s²</span> alınacak!
+            </div>
+          </div>
+        </div>
+        <div className="e" style={{ ...delay(380), fontSize: 16, fontWeight: 600, letterSpacing: "-.01em", marginTop: 20 }}>
+          {DEMO.question}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 9, marginTop: 12 }}>
+          {DEMO.options.map((option, index) => {
+            const kind = !picked ? "idle" : option.id === picked ? (option.id === DEMO.correct ? "ok" : "bad") : option.id === DEMO.correct ? "miss" : "dim";
+            const mark = kind === "ok" || kind === "miss" ? "✓ " : kind === "bad" ? "✕ " : "";
+            const spoken = kind === "ok" ? "Doğru" : kind === "bad" ? "Yanlış" : kind === "miss" ? "Doğru cevap" : "";
+            return (
+              <button
+                key={option.id}
+                type="button"
+                className="ans e"
+                data-k={kind}
+                disabled={Boolean(picked)}
+                style={delay(440 + index * 60)}
+                onClick={() => {
+                  if (latest.current.answers.demoAnswer) return;
+                  void triggerHaptic(option.id === DEMO.correct ? "success" : "warning");
+                  answer({ demoAnswer: option.id });
+                }}
+              >
+                <span className="mono" aria-hidden="true">
+                  {mark}
+                  {option.id}
+                </span>
+                <b>{option.title}</b>
+                {spoken ? <span className="sr">{spoken}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+        {picked ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }} aria-live="polite">
+            <div className="e" style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 16, background: "#0f0f12", boxShadow: "inset 0 0 0 1px #ffffff12", padding: "11px 14px" }}>
+              <span style={{ width: 30, height: 30, borderRadius: "50%", background: "#F871711f", color: "#F87171", display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                <Icon name="cross" size={14} width={3} />
+              </span>
+              <span className="tx">
+                <b style={{ fontSize: 14, color: "#B4B4BD" }}>{COPY.demoGeneric}</b>
+                <i>{COPY.demoGenericHint}</i>
+              </span>
+            </div>
+            <div className="e" style={{ ...delay(140), display: "flex", alignItems: "center", gap: 12, borderRadius: 16, background: "#17171c", boxShadow: "inset 0 0 0 1px #34D39966", padding: "11px 14px" }}>
+              <span style={{ width: 30, height: 30, borderRadius: "50%", background: "#34D399", color: "#050506", display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                <Icon name="check" size={14} width={3.2} />
+              </span>
+              <span className="tx">
+                <b style={{ fontSize: 14 }}>{COPY.demoOurs}</b>
+                <i style={{ color: "#B4B4BD" }}>{COPY.demoOursHint}</i>
+              </span>
+            </div>
+            <div className="e" style={{ ...delay(260), fontSize: 13, color: "#9A9AA4", padding: "0 2px" }}>
+              {picked === DEMO.correct ? DEMO.right : DEMO.wrong}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  } else if (step === STEP.minutes) {
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16 }}>
+          <div className="e" style={{ ...delay(300), height: 34 }}>
+            <span className={`rc ${reaction.index % 2 ? "b" : "a"}`}>{reaction.text}</span>
+          </div>
+          <div className="e" style={delay(360)}>
+            <div
+              className={`dial${ui.drag ? " dg" : ""}`}
+              role="slider"
+              tabIndex={0}
+              aria-label={COPY.minutesLabel}
+              aria-valuemin={MINUTES_MIN}
+              aria-valuemax={MINUTES_MAX}
+              aria-valuenow={answers.minutes}
+              onPointerDown={(event) => {
+                dragging.current = "dial";
+                capture(event);
+                patch({ drag: true });
+                setDial(event, false);
+              }}
+              onPointerMove={(event) => {
+                if (dragging.current === "dial") setDial(event, true);
+              }}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={(event) => arrowKeys(event, (direction) => answer({ minutes: clampMinutes(latest.current.answers.minutes + direction * MINUTES_STEP) }))}
+            >
+              <svg width="252" height="252" viewBox="0 0 252 252" aria-hidden="true" style={{ display: "block", transform: "rotate(-90deg)" }}>
+                <defs>
+                  <linearGradient id="cpfr-dial" x1="0" y1="0" x2="252" y2="252" gradientUnits="userSpaceOnUse">
+                    <stop offset="0" stopColor="#38BDF8" />
+                    <stop offset=".35" stopColor="#A78BFA" />
+                    <stop offset=".68" stopColor="#F0508A" />
+                    <stop offset="1" stopColor="#FFA45C" />
+                  </linearGradient>
+                </defs>
+                <circle cx="126" cy="126" r="104" fill="none" stroke="#141418" strokeWidth="22" />
+                <path d={DIAL_TICKS_MINOR} stroke="#ffffff24" strokeWidth="1.5" strokeLinecap="round" />
+                <path d={DIAL_TICKS_MAJOR} stroke="#ffffff59" strokeWidth="1.5" strokeLinecap="round" />
+                <circle
+                  className="arc"
+                  cx="126"
+                  cy="126"
+                  r="104"
+                  fill="none"
+                  stroke="url(#cpfr-dial)"
+                  strokeWidth="22"
+                  strokeLinecap="round"
+                  style={{ strokeDasharray: `${((DIAL_LENGTH * answers.minutes) / MINUTES_MAX).toFixed(1)} 999` }}
+                />
+              </svg>
+              <div className="kn" style={{ transform: `rotate(${Math.round((answers.minutes / MINUTES_MAX) * 360)}deg)` }}>
+                <i />
+              </div>
+              <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+                <div style={{ fontSize: 66, fontWeight: 700, letterSpacing: "-.05em", lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{answers.minutes}</div>
+                <div className="mono" style={{ color: "#8F8F99", marginTop: 6 }}>
+                  {COPY.perDay}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="e" style={{ ...delay(440), fontSize: 14, color: "#9A9AA4" }}>
+            {COPY.weekly}{" "}
+            <span className="num" style={{ fontSize: 17 }}>
+              {weekly}
+            </span>{" "}
+            {COPY.weeklyTail}
+          </div>
+        </div>
+      </div>
+    );
+  } else if (step === STEP.commit) {
+    const parts = dayParts(answers.minutes);
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <div className="e" style={{ ...delay(320), borderRadius: 22, background: "#0f0f12", boxShadow: "inset 0 0 0 1px #ffffff12", padding: 18, marginTop: 24 }}>
+          <div className="mono" style={{ color: "#8F8F99" }}>
+            {answers.minutes} dakika nasıl geçer
+          </div>
+          <div style={{ display: "flex", gap: 4, height: 14, marginTop: 14 }} aria-hidden="true">
+            {parts.map((part) => (
+              <div key={part.title} style={{ flex: `${Math.max(part.minutes, 1)} 1 0`, borderRadius: 6, background: part.color }} />
+            ))}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", marginTop: 12 }}>
+            {parts.map((part) => (
+              <div key={part.title} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 38 }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: part.color, flex: "none" }} />
+                <span style={{ flex: 1, fontSize: 14.5, fontWeight: 500 }}>{part.title}</span>
+                <span style={{ fontSize: 14.5, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{part.minutes} dk</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <p className="e" style={{ ...delay(420), margin: "16px 2px 0", fontSize: 13.5, lineHeight: 1.5, color: "#9A9AA4" }}>
+          {COPY.commitNote}
+        </p>
+      </div>
+    );
+  } else if (step === STEP.time) {
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 26 }}>
+          <div className="e" style={{ ...delay(300), display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            <Icon name={slot.icon} size={30} width={1.7} color="#fff" />
+            <div aria-live="polite" style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-.035em", lineHeight: 1.1, marginTop: 4 }}>
+              {slot.title}
+            </div>
+            <div className="mono" style={{ color: "#C9C9D1", fontSize: 12 }}>
+              {hourRange(answers.startHour)}
+            </div>
+          </div>
+          <div className="e" style={delay(380)}>
+            <div
+              className={`trk${ui.drag ? " dg" : ""}`}
+              role="slider"
+              tabIndex={0}
+              aria-label={COPY.timeLabel}
+              aria-valuemin={HOUR_MIN}
+              aria-valuemax={HOUR_MAX}
+              aria-valuenow={answers.startHour}
+              aria-valuetext={hourRange(answers.startHour)}
+              style={{ "--fr-h": (answers.startHour - HOUR_MIN) / 18 } as CSSProperties}
+              onPointerDown={(event) => {
+                dragging.current = "track";
+                capture(event);
+                patch({ drag: true });
+                setTrack(event);
+              }}
+              onPointerMove={(event) => {
+                if (dragging.current === "track") setTrack(event);
+              }}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={(event) => arrowKeys(event, (direction) => answer({ startHour: clampHour(latest.current.answers.startHour + direction * 0.5) }))}
+            >
+              <div className="thr" />
+              <div className="win">
+                <div className="day" />
+              </div>
+            </div>
+            <div className="mono" aria-hidden="true" style={{ display: "flex", justifyContent: "space-between", color: "#6F6F79", marginTop: 8, padding: "0 2px" }}>
+              {["06", "09", "12", "15", "18", "21", "24"].map((label) => (
+                <span key={label}>{label}</span>
+              ))}
+            </div>
+          </div>
+          <div className="e" style={{ ...delay(460), display: "flex", flexWrap: "wrap", gap: 5, justifyContent: "center" }}>
+            {slots.map((item) => {
+              const on = item.id === slot.id;
+              return (
+                <button key={item.id} type="button" className={`chip tc${on ? " on" : ""}`} aria-pressed={on} onClick={() => pick({ startHour: item.preset })}>
+                  {item.title}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  } else if (step === STEP.learn) {
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 18, paddingBottom: 8 }}>
+          {LEARN.map((item, index) => {
+            const on = answers.learn.includes(item.id);
+            const open = on && ui.open === item.id;
+            return (
+              <div key={item.id} className={`lc e${on ? " on" : ""}`} style={delay(240 + index * 55)}>
+                <button
+                  type="button"
+                  className="lch"
+                  aria-pressed={on}
+                  aria-expanded={open}
+                  onClick={() => {
+                    void triggerHaptic("light");
+                    if (on && ui.open === item.id) {
+                      answer({ learn: answers.learn.filter((id) => id !== item.id) });
+                      patch({ open: "" });
+                    } else {
+                      if (!on) answer({ learn: [...answers.learn, item.id] });
+                      patch({ open: item.id });
+                    }
+                  }}
+                >
+                  <span className="tl" data-hue={item.hue}>
+                    <Icon name={item.id === "soru" ? "test" : (item.id as IconName)} size={21} />
+                  </span>
+                  <span className="tx">
+                    <b>{item.title}</b>
+                    <i>{item.hint}</i>
+                  </span>
+                  <CheckDot />
+                </button>
+                {open ? <LearnPreview id={item.id} /> : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  } else if (step === STEP.style) {
+    const typedAll = ui.styleTyped >= style.reply.length;
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <div className="e" style={{ ...delay(300), display: "flex", flexDirection: "column", gap: 10, marginTop: 22, borderRadius: 24, background: "#0b0b0d", boxShadow: "inset 0 0 0 1px #ffffff12", padding: "16px 14px", minHeight: 232 }}>
+          <div className="bub me">{COPY.styleQuestion}</div>
+          <div style={{ display: "flex", gap: 9, alignItems: "flex-end" }}>
+            <span className="av">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo-mark.png" alt="" width={24} height={24} />
+            </span>
+            <div className="bub ai" style={{ flex: 1 }}>
+              <Typed text={style.reply} count={ui.styleTyped} />
+            </div>
+          </div>
+          {style.chip && typedAll ? (
+            <div className="e" style={{ alignSelf: "flex-start", marginLeft: 43 }}>
+              <span className="chip" style={{ height: 34, background: "#17171b", color: "#E7E7EC" }}>
+                {style.chip}
+              </span>
+            </div>
+          ) : null}
+        </div>
+        <div className="e seg" style={{ ...delay(380), marginTop: 16 }} role="radiogroup" aria-label={COPY.styleLabel}>
+          <div className="th" style={{ transform: `translateX(${styleIndex * 100}%)` }} />
+          {STYLES.map((item) => {
+            const on = item.id === style.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={on ? "on" : undefined}
+                onClick={() => {
+                  if (on) return;
+                  void triggerHaptic("light");
+                  answer({ style: item.id });
+                  typeStyle(item.id);
+                }}
+              >
+                {item.title}
+              </button>
+            );
+          })}
+        </div>
+        <p className="e" style={{ ...delay(440), margin: "14px 4px 0", fontSize: 14, lineHeight: 1.45, color: "#9A9AA4", textAlign: "center" }}>
+          {style.body}
+        </p>
+      </div>
+    );
+  } else if (step === STEP.build) {
+    screen = (
+      <div className="scr mid">
+        <div className="e" style={{ alignSelf: "stretch", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span className="mono" style={{ color: "#C9C9D1" }}>
+            {COPY.building}
+          </span>
+          <button
+            type="button"
+            className="chip hit"
+            style={{ height: 36 }}
+            onClick={() => {
+              stopBuild();
+              go(STEP.ready, "f", true);
+            }}
+          >
+            {COPY.skip}
+          </button>
+        </div>
+        <div className="e" style={{ ...delay(150), position: "relative", width: 196, height: 196, marginTop: 26, flex: "none" }}>
+          <svg width="196" height="196" viewBox="0 0 196 196" aria-hidden="true" style={{ display: "block", transform: "rotate(-90deg)" }}>
+            <circle cx="98" cy="98" r="86" fill="none" stroke="#141418" strokeWidth="10" />
+            <circle className="ring" cx="98" cy="98" r="86" fill="none" stroke="url(#cpfr-rb)" strokeWidth="10" strokeLinecap="round" style={{ strokeDasharray: `${((RING_LENGTH * ui.progress) / 100).toFixed(1)} 999` }} />
+          </svg>
+          <div role="progressbar" aria-label={COPY.buildingLabel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.progress} style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <span style={{ fontSize: 50, fontWeight: 700, letterSpacing: "-.04em", fontVariantNumeric: "tabular-nums" }}>%{ui.progress}</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 26, alignSelf: "stretch", textAlign: "left", padding: "0 6px" }}>
+          {buildItems(answers.minutes).map((item) => {
+            const done = ui.progress >= item.at;
+            return (
+              <div key={item.text} style={{ display: "flex", alignItems: "center", gap: 12, opacity: done ? 1 : 0.42, transition: "opacity .5s" }}>
+                <span style={{ width: 20, height: 20, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", background: done ? "#fff" : "transparent", boxShadow: `inset 0 0 0 1.5px ${done ? "#fff" : "#ffffff40"}`, transition: "background .3s" }}>
+                  {done ? <Icon name="check" size={11} width={3.6} color="#050506" /> : null}
+                </span>
+                <span style={{ fontSize: 14, lineHeight: 1.3 }}>{item.text}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ alignSelf: "stretch", marginTop: "auto", paddingTop: 20, textAlign: "left" }}>
+          <div className="mono" style={{ color: "#8F8F99", marginBottom: 9 }}>
+            {COPY.waiting}
+          </div>
+          <BuildVignette index={vignette} />
+          <div style={{ display: "flex", gap: 5, justifyContent: "center", marginTop: 12 }} aria-hidden="true">
+            {[0, 1, 2].map((dot) => (
+              <i key={dot} style={{ width: dot === vignette ? 18 : 5, height: 5, borderRadius: 5, background: dot === vignette ? "#fff" : "#ffffff33", transition: "width .4s cubic-bezier(.22,1,.36,1),background .4s" }} />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  } else if (step === STEP.ready) {
+    const barHeight = Math.max(12, Math.min(44, Math.round((answers.minutes / MINUTES_MAX) * 44) + 8));
+    const focus = answers.subjects.length ? answers.subjects : [COPY.allSubjects];
+    const cell: CSSProperties = { borderRadius: 18, background: "#141418", padding: "12px 14px" };
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <div className="e" style={{ ...delay(300), borderRadius: 26, background: "#0d0d10", boxShadow: "inset 0 0 0 1px #ffffff14,0 30px 60px -30px #000", padding: 8, marginTop: 20, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ ...cell, display: "flex", alignItems: "center", gap: 12 }}>
+            <Initial name={name} size={44} />
+            <span className="tx">
+              <b>{name || "Senin planın"}</b>
+              <i>{profileLine(answers)}</i>
+            </span>
+            <span className="mono tag" style={{ background: "#34D39926", color: "#6EE7B7" }}>
+              {COPY.readyTag}
+            </span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
+            <div style={cell}>
+              <div className="mono" style={{ color: "#8F8F99" }}>
+                {COPY.studyTime}
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{slot.title}</div>
+              <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 2 }}>{hourRange(answers.startHour)}</div>
+            </div>
+            <div style={cell}>
+              <div className="mono" style={{ color: "#8F8F99" }}>
+                {COPY.teacher}
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{style.title}</div>
+              <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 2 }}>{style.short}</div>
+            </div>
+          </div>
+          <div style={{ ...cell, padding: "13px 14px" }}>
+            <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
+              <div>
+                <div className="mono" style={{ color: "#8F8F99" }}>
+                  {COPY.dailyGoal}
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <span className="num" style={{ fontSize: 32, lineHeight: 1 }}>
+                    {answers.minutes}
+                  </span>
+                  <span style={{ fontSize: 14, color: "#B4B4BD", fontWeight: 500 }}> {COPY.perDay}</span>
+                </div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <span className="mono tag" style={{ background: "#ffffff14", color: "#E7E7EC" }}>
+                  {COPY.lockedTag}
+                </span>
+                <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 6 }}>haftada {weekly}</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }} aria-hidden="true">
+              {WEEK_DAYS.map((day, index) => (
+                <div key={day} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
+                  <div style={{ width: 28, height: 44, borderRadius: 9, background: "#1d1d22", display: "flex", alignItems: "flex-end", overflow: "hidden" }}>
+                    <div className="e" style={{ ...delay(500 + index * 60), width: "100%", height: barHeight, borderRadius: 9, background: WEEK_COLORS[index] }} />
+                  </div>
+                  <span className="mono" style={{ fontSize: 9, color: "#7C7C86" }}>
+                    {day}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={cell}>
+            <div className="mono" style={{ color: "#8F8F99" }}>
+              {COPY.focus}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+              {focus.map((subject) => (
+                <span key={subject} style={{ height: 28, padding: "0 11px", borderRadius: 999, background: "#1f1f25", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center" }}>
+                  {subject}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* "overflow: clip" tanımayan eski WebView'de odak kökü kaydırabilir: kök hep (0, 0)'da kalır. */
+  const pinRoot = (event: UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    if (event.target !== el) return;
+    if (el.scrollLeft !== 0) el.scrollLeft = 0;
+    if (el.scrollTop !== 0) el.scrollTop = 0;
+  };
+
+  return (
+    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot}>
+      <FirstRunRibbon />
+      {step === STEP.time ? <div className="tg" style={{ background: slot.color }} /> : null}
+      <div className="vg" />
+
+      {showTop ? (
+        <div className="top">
+          <button type="button" className="ib" aria-label={COPY.back} onClick={() => void back()}>
+            <Icon name={platform === "android" ? "backAndroid" : "backIos"} size={20} width={2.2} />
+          </button>
+          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
+            {segments.fills.map((fill, index) => (
+              <div key={index} className="sg">
+                <i style={{ width: `${fill}%` }} />
+              </div>
+            ))}
+          </div>
+          <div className="mono" style={{ minWidth: 66, textAlign: "right", color: "#8F8F99" }}>
+            {segments.name}
+          </div>
+        </div>
+      ) : (
+        <div className="notop" />
+      )}
+
+      <div className={`st${ui.leaving ? " out" : ""}`} key={step}>
+        {screen}
+      </div>
+
+      {step === STEP.commit ? (
+        <div className="bot e" style={delay(500)}>
+          <div
+            className={`sl${ui.drag ? " dg" : ""}`}
+            style={{ "--fr-s": ui.slide } as CSSProperties}
+            onPointerDown={(event) => {
+              const box = event.currentTarget.getBoundingClientRect();
+              if (event.clientX - box.left > 96 + latest.current.ui.slide * (box.width - 62)) return;
+              dragging.current = "slide";
+              capture(event);
+              patch({ drag: true });
+            }}
+            onPointerMove={(event) => {
+              if (dragging.current === "slide") setSlide(event);
+            }}
+            onPointerUp={() => {
+              if (dragging.current !== "slide") return;
+              dragging.current = "";
+              if (latest.current.ui.slide > 0.8) lock();
+              else patch({ slide: 0, drag: false });
+            }}
+            onPointerCancel={() => {
+              dragging.current = "";
+              patch({ slide: 0, drag: false });
+            }}
+          >
+            <div className="fl" />
+            <div className="lb" aria-hidden="true">
+              {COPY.slide}
+            </div>
+            <button
+              type="button"
+              className="kb"
+              aria-label={COPY.slideLabel}
+              onClick={(event) => {
+                // Klavye ve ekran okuyucu (detail 0) tek basışla kilitler; parmakla kaydırmak gerekir.
+                if (event.detail === 0) lock();
+              }}
+            >
+              <Icon name="arrow" width={2.4} />
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {showBottom ? (
+        <div className={`bot${step === STEP.meet && !ui.typedDone ? " hid" : ""}`}>
+          <div style={{ display: "flex", gap: 8 }}>
+            {SKIPPABLE.includes(step) ? (
+              <button type="button" className="gh" onClick={forward}>
+                {COPY.skip}
+              </button>
+            ) : null}
+            <button type="button" className={`cta${moment ? " mo" : ""}`} disabled={blocked} onClick={forward}>
+              {ctaLabel}
+              <Icon name="arrow" size={18} width={2.2} />
+            </button>
+          </div>
+          {step === STEP.welcome ? (
+            <button type="button" className="lk" onClick={() => patch({ sheet: "login" })}>
+              {COPY.haveAccount} <b>{COPY.login}</b>
+            </button>
+          ) : null}
+          {step === STEP.ready ? (
+            <button type="button" className="lk" onClick={() => finish("/ornek")}>
+              {COPY.sampleLead} <b>{COPY.sampleStrong}</b>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {!showBottom && step !== STEP.commit ? <div className="nobot" /> : null}
+
+      {ui.reveal > 0 ? (
+        <div className={`rv${ui.reveal === 2 ? " go" : ""}`} role="status">
+          <div className="rvc">
+            <Icon name="check" size={44} width={2.6} color="#C2278F" />
+          </div>
+          <div className="e" style={{ ...delay(650), fontSize: 30, fontWeight: 700, letterSpacing: "-.03em", marginTop: 28 }}>
+            {COPY.locked}
+          </div>
+          <div className="e mono" style={{ ...delay(760), fontSize: 12, marginTop: 8, color: "#fff" }}>
+            {answers.minutes} {COPY.perDay}
+          </div>
+        </div>
+      ) : null}
+      {ui.wipe ? <div className="wp" aria-hidden="true" /> : null}
+
+      {ui.sheet ? (
+        <>
+          <div className="scrim" onClick={() => patch({ sheet: "" })} />
+          <div className="sheet" role="dialog" aria-modal="true" aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" ? COPY.login : COPY.saveLabel}>
+            <div className="grip" />
+            {ui.sheet === "exit" ? (
+              <>
+                <SheetTitle source={COPY.exitTitle} />
+                <p className="sub" style={{ fontSize: 14 }}>
+                  {COPY.exitBody}
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 20 }}>
+                  <button type="button" className="cta mo" style={{ flex: "none" }} onClick={() => patch({ sheet: "save" })}>
+                    {COPY.exitStay}
+                  </button>
+                  <button
+                    type="button"
+                    className="sb k"
+                    onClick={() => {
+                      clearFirstRunAnswers();
+                      setAnswers(EMPTY_ANSWERS);
+                      patch({ sheet: "" });
+                      go(STEP.welcome, "b", true);
+                    }}
+                  >
+                    {COPY.exitLeave}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button type="button" className="ib" style={{ position: "absolute", right: 14, top: 16, width: 40, height: 40 }} aria-label={COPY.close} onClick={() => patch({ sheet: "" })}>
+                  <Icon name="cross" size={16} width={2.4} />
+                </button>
+                <SheetTitle source={ui.sheet === "login" ? COPY.loginTitle : COPY.sheetTitle} padded animate />
+                <p className="sub" style={{ fontSize: 14 }}>
+                  {ui.sheet === "login" ? COPY.loginBody : COPY.sheetBody}
+                </p>
+                {ui.sheet === "save" ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 18, background: "#151519", padding: "10px 12px", marginTop: 16 }}>
+                    <Initial name={name} size={38} />
+                    <span className="tx">
+                      <b style={{ fontSize: 14.5 }}>{name || "Senin planın"}</b>
+                      <i>
+                        {answers.minutes} {COPY.perDay} · {slot.title} · {style.title}
+                      </i>
+                    </span>
+                  </div>
+                ) : null}
+                <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 16 }}>
+                  {oauth && platform === "ios" ? (
+                    <button type="button" className="sb w" disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("apple") : finish("/kayit"))}>
+                      <AppleMark />
+                      {COPY.withApple}
+                    </button>
+                  ) : null}
+                  {oauth ? (
+                    <button type="button" className={`sb ${platform === "ios" ? "d" : "w"}`} disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("google") : finish("/kayit"))}>
+                      <GoogleMark color={platform === "ios" ? "#fff" : "#050506"} />
+                      {COPY.withGoogle}
+                    </button>
+                  ) : null}
+                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => finish(ui.sheet === "login" ? "/giris" : "/kayit")}>
+                    <Icon name="mail" size={18} width={1.8} />
+                    {COPY.withEmail}
+                  </button>
+                </div>
+                <p style={{ margin: "14px 0 0", fontSize: 12, lineHeight: 1.45, color: "#7C7C86", textAlign: "center" }}>
+                  {COPY.legalLead} <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalTerms}</span> {COPY.legalAnd}{" "}
+                  <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalPrivacy}</span>
+                  {COPY.legalTail}
+                </p>
+              </>
+            )}
+          </div>
+        </>
+      ) : null}
+
+      {ui.toast ? (
+        <div className="toast" role="status">
+          {ui.toast}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AppleMark() {
+  return (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="#050506" aria-hidden="true">
+      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+    </svg>
+  );
+}
+
+function GoogleMark({ color }: { color: string }) {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill={color} aria-hidden="true">
+      <path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z" />
+    </svg>
+  );
+}
+
+/** Sayfa başlığı. Kayıt ve giriş sayfasında kelimeler tasarımdaki gibi sırayla gelir; çıkış onayında başlık durağan. */
+function SheetTitle({ source, padded = false, animate = false }: { source: string; padded?: boolean; animate?: boolean }) {
+  return (
+    <h2 className="h1" style={{ fontSize: 27, paddingRight: padded ? 46 : undefined }}>
+      {headlineWords(source).map((word, index) => (
+        <Fragment key={`${index}-${word.text}`}>
+          {word.lineBreak ? <span className="br" /> : null}
+          <span className={`${word.dim ? "g" : ""}${word.serif ? " s" : ""}`} style={animate ? delay(word.delay) : undefined}>
+            {word.text}
+          </span>{" "}
+        </Fragment>
+      ))}
+    </h2>
+  );
+}
+
+function Initial({ name, size }: { name: string; size: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        background: "linear-gradient(120deg,#FFA45C,#F0508A 40%,#8B5CF6 75%,#38BDF8)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: size > 40 ? 18 : 15,
+        fontWeight: 700,
+        color: "#050506",
+        flex: "none",
+      }}
+    >
+      {name ? name.charAt(0) : "C"}
+    </span>
+  );
+}
+
+const PILL: CSSProperties = { height: 30, padding: "0 12px", borderRadius: 999, background: "#17171b", display: "flex", alignItems: "center", color: "#8F8F99" };
+
+function LearnPreview({ id }: { id: LearnId }) {
+  if (id === "oku") {
+    return (
+      <div className="lcp">
+        <span className="mono" style={{ color: "#FFB37A" }}>
+          Formül kartı
+        </span>
+        <div style={{ fontSize: 21, fontWeight: 700, letterSpacing: "-.02em", marginTop: 5 }}>G = m · g</div>
+        <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 3 }}>Hocanın kuralı: g = 10 · sayfa 4</div>
+      </div>
+    );
+  }
+  if (id === "din") {
+    return (
+      <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div className="wv" aria-hidden="true">
+          {[-0.1, -0.5, -0.9, -0.3, -0.7, -0.2, -0.6, -0.4].map((offset) => (
+            <i key={offset} style={{ animationDelay: `${offset}s` }} />
+          ))}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="mono" style={{ color: "#F58AC4" }}>
+            Ada &amp; Kerem · 5 dk
+          </div>
+          <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#8F8F99" }}>
+            <span style={{ color: "#fff" }}>“Peki g neden 10</span> alınıyor, Kerem?”
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (id === "soru") {
+    return (
+      <div className="lcp">
+        <div style={{ fontSize: 13.5, fontWeight: 500 }}>5 kg’lık cismin ağırlığı?</div>
+        <div style={{ display: "flex", gap: 6, marginTop: 9 }}>
+          <span className="mono" style={PILL}>
+            A · 49 N
+          </span>
+          <span className="mono" style={{ ...PILL, background: "#34D399", color: "#050506" }}>
+            B · 50 N ✓
+          </span>
+          <span className="mono" style={PILL}>
+            C · 45 N
+          </span>
+        </div>
+      </div>
+    );
+  }
+  if (id === "izle") {
+    return (
+      <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <svg width="64" height="50" viewBox="0 0 64 50" fill="none" aria-hidden="true">
+          <path className="dws" d="M8 42V10l44 32H8z" stroke="#7DD3FC" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M8 34h8v8" stroke="#A78BFA" strokeWidth="1.5" />
+        </svg>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="mono" style={{ color: "#7FE7F7" }}>
+            1 dk · çizimli
+          </div>
+          <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#D8D8DE" }}>Dik açı burada. Karşısındaki kenar en uzunu.</div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+      <span className="mic">
+        <Icon name="konus" size={18} width={2} />
+      </span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="mono" style={{ color: "#B9A2FF" }}>
+          Sözlü sınav · dinliyorum
+        </div>
+        <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#D8D8DE" }}>“Newton’un ikinci yasasını kendi cümlenle anlat.”</div>
+      </div>
+    </div>
+  );
+}
+
+function BuildVignette({ index }: { index: number }) {
+  if (index === 0) {
+    return (
+      <div key="v0" className="e gc" style={{ display: "flex", gap: 14, alignItems: "center", minHeight: 118 }}>
+        <div className="paper" style={{ width: 118, flex: "none", padding: "8px 10px", boxShadow: "none" }} aria-hidden="true">
+          <div className="hw" style={{ fontSize: 16, lineHeight: 1.25 }}>
+            2x + 6 = 14
+          </div>
+          <div className="hw" style={{ fontSize: 16, lineHeight: 1.25, background: "#F8717140", borderRadius: 4, margin: "0 -4px", padding: "0 4px" }}>
+            2x = 14 + 6
+          </div>
+          <div className="hw" style={{ fontSize: 16, lineHeight: 1.25 }}>
+            x = 10
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.3 }}>El yazını satır satır okur</div>
+          <div style={{ fontSize: 13, lineHeight: 1.4, color: "#F8A0A0", marginTop: 5 }}>2. satır: işaret hatası burada.</div>
+        </div>
+      </div>
+    );
+  }
+  if (index === 1) {
+    return (
+      <div key="v1" className="e gc" style={{ minHeight: 118 }}>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>İki şık arasında kaldıysan</div>
+        <div style={{ display: "flex", gap: 6, marginTop: 10 }} aria-hidden="true">
+          <span className="mono" style={{ ...PILL, background: "#A78BFA33", color: "#D6C8FF" }}>
+            B · 50 N
+          </span>
+          <span className="mono" style={{ ...PILL, background: "#A78BFA33", color: "#D6C8FF" }}>
+            A · 49 N
+          </span>
+        </div>
+        <div style={{ fontSize: 13, lineHeight: 1.4, color: "#B4B4BD", marginTop: 10 }}>Cevabı söylemez. İkisinin farkını gösterir: “g için notunda ne yazıyor?”</div>
+      </div>
+    );
+  }
+  return (
+    <div key="v2" className="e gc" style={{ display: "flex", gap: 14, alignItems: "center", minHeight: 118 }}>
+      <div style={{ width: 76, height: 94, borderRadius: 8, background: "#fff", flex: "none", padding: "9px 8px", display: "flex", flexDirection: "column", gap: 5 }} aria-hidden="true">
+        <i style={{ height: 5, width: "70%", borderRadius: 3, background: "#050506" }} />
+        <i style={{ height: 3, borderRadius: 3, background: "#C9C9D1" }} />
+        <i style={{ height: 3, width: "86%", borderRadius: 3, background: "#C9C9D1" }} />
+        <i style={{ height: 12, borderRadius: 3, background: "#FF8A3D55" }} />
+        <i style={{ height: 3, borderRadius: 3, background: "#C9C9D1" }} />
+        <i style={{ height: 3, width: "60%", borderRadius: 3, background: "#C9C9D1" }} />
+        <i style={{ height: 12, borderRadius: 3, background: "#E0409A44" }} />
+      </div>
+      <div>
+        <span className="mono tag" style={{ background: "#F59E0B2e", color: "#FBBF24" }}>
+          {COPY.plusTag}
+        </span>
+        <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.3, marginTop: 7 }}>{COPY.examSheet}</div>
+        <div style={{ fontSize: 13, lineHeight: 1.4, color: "#B4B4BD", marginTop: 4 }}>Formüller, tuzaklar ve yanlışların tek sayfada.</div>
+      </div>
+    </div>
+  );
+}

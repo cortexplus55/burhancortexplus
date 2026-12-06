@@ -10,6 +10,7 @@ import {
   CAMERA_UNAVAILABLE_MESSAGE,
   takeNativePhoto,
 } from "@/lib/platform/native-camera";
+import { syncFirstRunAfterLogin } from "@/lib/platform/first-run-sync";
 import { LEVEL_GROUPS, levelGroup, preselectLevel, type LevelGroupId } from "@/lib/platform/native-onboarding";
 import { pushPermissionState, requestPushPermission, type PushPermission } from "@/lib/platform/native-push";
 import {
@@ -56,6 +57,10 @@ async function markOnboardingDone(): Promise<void> {
 /** Öğrenci kabuğunda bir kez kurulur; yalnız uygulamada ve ilk açılışta açılır. */
 export function NativeOnboardingGate({ suppressed = false }: { suppressed?: boolean }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    // İlk açılış akışında (kayıttan önce) seçilen akşam saati hatırlatma saatine yazılır; bir kez.
+    void syncFirstRunAfterLogin();
+  }, []);
   useEffect(() => {
     if (suppressed || !isNativeApp()) return;
     let active = true;
