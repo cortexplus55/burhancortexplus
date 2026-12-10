@@ -1,3 +1,6 @@
+import { appleConfigProblems } from "@/lib/auth/apple-server";
+import { appleSecretExpiry, appleSignInHealth } from "@/lib/auth/apple-secret-expiry";
+import { istanbulDay } from "@/lib/istanbul-day";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminBadge, AdminCard, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
 import { SmtpTestButton } from "@/components/admin/smtp-test-button";
@@ -132,6 +135,12 @@ export default async function AdminSistemPage() {
       name: "Ses modeli",
       note: `Sesli oku, podcast, Sınav Radyosu'nun yeni sesi ve sesli öğretmen. Etkin: ${speech.model} · yedek: ${speech.fallback ?? "yok"} · ${speech.shutdownLabel}.`,
       health: speech.health,
+    },
+    {
+      // G-3 (10 Aralık 2026): sırlar yoksa kırmızı; App Store'a göndermeden önce kurulmalı (5.1.1(v)).
+      name: "Apple ile giriş",
+      note: "Hesap silinirken Apple'daki yetkilendirmenin iptali ve web / Android gizli anahtarının süresi.",
+      health: appleSignInHealth({ problems: appleConfigProblems(), expiry: appleSecretExpiry(), todayIso: istanbulDay() }),
     },
   ];
   const infraWorst = worstHealth(infra.map((row) => row.health.state));

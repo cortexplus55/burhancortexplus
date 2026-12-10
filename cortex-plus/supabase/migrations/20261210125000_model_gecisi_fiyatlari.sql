@@ -1,6 +1,6 @@
 -- Model geçişi fiyat satırları (10 Aralık 2026, L-0). Yalnız EKLER; var olan hiçbir satıra, tabloya ya da işleve
 -- dokunmaz; iki kez çalışınca aynı sonuç (ON CONFLICT DO NOTHING). Kayıt satırı:
---   insert into supabase_migrations.schema_migrations (version, name) values ('20261210120000', 'model_gecisi_fiyatlari')
+--   insert into supabase_migrations.schema_migrations (version, name) values ('20261210125000', 'model_gecisi_fiyatlari')
 --     on conflict (version) do nothing;
 --
 -- Sıra: kod yayınından ÖNCE ya da SONRA fark etmez. Göçten önce de kod çalışır; eksik olan yalnız gider görünümüdür:

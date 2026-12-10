@@ -22,7 +22,7 @@ describe("görsel model fiyat satırı", () => {
   it("varsayılan resim modeli gpt-image-2.6-flare ve fiyat satırı var", () => {
     expect(readFileSync("src/lib/ai/model-retirement.ts", "utf8")).toContain('image: "gpt-image-2.6-flare"');
     expect(readFileSync("src/lib/env.ts", "utf8")).toContain("OPENAI_IMAGE_MODEL: modelSetting(LIVE_MODELS.image)");
-    const sql = readFileSync("supabase/migrations/20261210120000_model_gecisi_fiyatlari.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/20261210125000_model_gecisi_fiyatlari.sql", "utf8");
     expect(sql).toContain("('gpt-image-2.6-flare', 20.0, 0)");
   });
 });

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { guestLimit } from "@/lib/api/guards";
 import { afterProviderSignIn, providerSignInDeps } from "@/lib/auth/after-provider-sign-in";
 import { appleName, hasAccountName } from "@/lib/auth/apple-name";
+import { captureAppleTokenFromCode } from "@/lib/auth/apple-server";
+import { runAfterResponse } from "@/lib/auth/after-response";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { allowedOrigins } from "@/lib/security/csrf";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -16,8 +18,9 @@ export const dynamic = "force-dynamic";
  *
  * - Yalnız kendi sayfamızdan: `Origin` izinli kökenlerden biri olmalı (yoksa 403); IP başına dakikada 10.
  * - Apple'ın verdiği ad yalnız hesapta ad yoksa yazılır (Apple adı yalnız ilk yetkilendirmede verir).
- * - `authorizationCode` G-3'te (hesap silinirken Apple belirtecini geri alma) saklanacak; bu sürümde kullanılmaz,
- *   günlüğe de yazılmaz.
+ * - `authorizationCode` (G-3): yanıttan sonra Apple'ın belirteç ucunda yenileme belirtecine çevrilir ve şifreli
+ *   saklanır (`apple-server.ts`); hesap silinirken Apple'da iptal edilir. Kod ve belirteç günlüğe yazılmaz; sırlar
+ *   yoksa bu adım atlanır, giriş etkilenmez.
  */
 
 const bodySchema = z.object({
@@ -70,6 +73,13 @@ export async function POST(request: Request) {
         .eq("id", user.id);
       if (profileError) console.warn("apple_profile_name_write_failed", { userId: user.id, code: profileError.code });
     }
+  }
+
+  const code = body.provider === "apple" ? body.authorizationCode?.trim() : undefined;
+  if (code) {
+    const service = createServiceClient();
+    const signedIn = current;
+    runAfterResponse(() => captureAppleTokenFromCode(service, signedIn, code));
   }
 
   const redirect = await afterProviderSignIn(

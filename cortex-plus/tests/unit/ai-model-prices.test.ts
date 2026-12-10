@@ -24,7 +24,7 @@ const MIGRATIONS = [
   "20261002100000_gpt6_luna_price.sql",
   "20261121170000_realtime_voice_minute.sql",
   "20261121230000_gpt4o_transcribe_price.sql",
-  "20261210120000_model_gecisi_fiyatlari.sql",
+  "20261210125000_model_gecisi_fiyatlari.sql",
 ].map((file) => path.resolve(__dirname, "../../supabase/migrations", file));
 
 function pricedModels(): Map<string, { input: number; output: number }> {

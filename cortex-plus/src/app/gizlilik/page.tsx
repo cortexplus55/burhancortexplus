@@ -33,6 +33,7 @@ export default function GizlilikPage() {
           heading: "Toplanan veriler",
           body: [
             "Hesap bilgileri: ad soyad, e-posta adresi, seçtiğin sınıf, hedef sınav ve sınav tarihin; yazarsan okulun.",
+            "Google ya da Apple ile giriş: sağlayıcının ilettiği ad, e-posta (Apple'da gizlediysen yönlendirme adresi) ve hesap kimliği. Apple ile girersen, hesabını silince Apple'daki yetkilendirmeyi iptal etmek için Apple'ın giriş belirtecini şifreli saklarız.",
             "Yüklediğin içerik: ders notları, PDF, Word ve sunu dosyaları, defter ve soru fotoğrafları ile bunlardan çıkarılan metin.",
             "Öğrenme kayıtları: öğretmenle sohbetlerin, test ve deneme cevapların, puanların, ilerlemen, yanlışların ve tekrar kartların.",
             "Sesli öğretmen: canlı sesli öğretmende ve sözlü pratikte konuşman gerçek zamanlı olarak yazıya çevrilmek ve cevaplanmak üzere işlenir; ses kaydı saklanmaz, konuşmanın yazılı dökümü sohbetinde kalır.",
@@ -58,6 +59,7 @@ export default function GizlilikPage() {
             "Supabase — veritabanı, dosya depolama ve oturum (Almanya, Frankfurt).",
             "Vercel — web sitesinin ve uygulamanın sunucusu (Almanya, Frankfurt).",
             "Resend ve Google — e-posta gönderimi; Google ile giriş (ABD).",
+            "Apple — Apple ile giriş ve hesabını silince Apple'daki yetkilendirmenin iptali (ABD).",
             "PayTR — web sitesinde ödemenin alınması ve iadesi (Türkiye).",
             "Apple ve Google — mobil uygulamada bildirimlerin telefonuna iletilmesi ve uygulama mağazasından yapılan satın alma (ABD).",
             "RevenueCat — mobil uygulamada mağazadan satın alırsan aboneliğinin hesabına tanımlanması (ABD).",

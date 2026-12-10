@@ -4442,10 +4442,31 @@ modeli `gpt-image-1.5` 1 Aralık'ta zaten kapanmıştı. Ürün sahibinin kararl
 
 Ölçüm (10 Aralık 2026, aynı 10 cümle × 5 ses, eski ve yeni model, ~0,22 $): ortanca süre 1,50 → 1,58 sn; 900 karakter
 0,015 $ → **0,030 $ (2 kat; kredi tarifesine dokunulmadı, karar ürün sahibinde)**; dosya 1,76 kat büyük; görsel resim
-başı 0,013 $ → 0,02 $ (1,5 kat). Göç `20261210120000_model_gecisi_fiyatlari.sql` yalnız fiyat satırı ekler; kod onsuz
+başı 0,013 $ → 0,02 $ (1,5 kat). Göç `20261210125000_model_gecisi_fiyatlari.sql` yalnız fiyat satırı ekler; kod onsuz
 çalışır (gider görünümü eksik kalır).
 
 Bekçi: `ses-modeli-gecisi.test.ts` (harita, ortam, istek yakalayıcısı, Realtime istemcisi sahte soketle, yedek ses
 modeli, birebir okuma, eski önbellek planı, birleştirme, panel satırı, bekçiler), güncellenen `ai-model-prices`,
 `audio-credits`, `canli-ses-turkce-stt`, `image-model-price`, `ogretmen-karakterleri`, `paket-j2`, `paket-j-denetim`,
 `photo-documents`, `sesli-ogretmen-yazi-motoru-sunucu`.
+
+### Hesap silmede Apple iptali, giriş yöntemleri, gizli anahtar hatırlatması (10 Aralık 2026, G-3)
+
+App Store 5.1.1(v): Apple ile açılmış hesap silinince Apple'daki yetkilendirme de iptal edilmeli. Kurulum ve cihaz listesi:
+`cortex-plus/docs/delivery/GIRIS-SAGLAYICILARI.md`. Göç `20261210120000_apple_sign_in_tokens.sql` yalnız ekler; **kod
+yayınından sonra** uygulanır (kod onsuz çalışır: saklama ve iptal atlanır). Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Belirteç saklama:** iPhone yerel girişinde `authorizationCode` yanıttan sonra Apple'ın belirteç ucunda (`/auth/token`, `client_id` = paket kimliği) yenileme belirtecine çevrilir; web ve Android'de Supabase oturumunun `provider_refresh_token`'ı (`client_id` = Services ID) `/auth/callback`'te alınır. Supabase belgesi bu alanı Apple için garanti etmez: gelmezse yalnız iPhone yerel girişinin belirteci saklanır. Belirteç AES-256-GCM ile şifreli (anahtar `APP_SECRET`'ten HKDF, amaç `apple-refresh-token`); düz metin, kod ve belirteç günlüğe ve denetim kaydına yazılmaz | `apple-server.ts`, `token-crypto.ts`, `provider-session/route.ts`, `auth/callback/route.ts`, `after-response.ts` |
+| **Silmede iptal:** `purgeUserData`'nın en başında (uygulama içi, e-postayla ve yeni hesap silme aynı yoldan) Apple'ın iptal ucu (`/auth/revoke`). Başarıda satır silinir; başarısızsa silme DURMAZ: satır "bekliyor", denetim kaydı (`auth.apple_revoke_failed`), günlük tur (`subscription-renewal` → `runAppleDailyTasks`) bir kez daha dener ve sonuç ne olursa olsun satırı siler. Tabloda hesaba yabancı anahtar yok (satır o tek deneme için hesaptan sonra yaşar) | `revokeStoredAppleToken`, `retryPendingAppleRevokes`, `account-deletion.ts` |
+| **İstemci sırrı** her istekte 5 dakikalık ES256 JWT (`kid`, `iss` Team ID, `aud` Apple, `sub` istemci kimliği; Apple sınırı 15.777.000 sn). Sırlar ortamdan: `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (.p8, `\n`'li tek satır olabilir), `APPLE_SERVICES_ID`, `APP_SECRET`. Biri eksik ya da anahtar P-256 değilse saklama ve iptal atlanır, `/admin/sistem` "Apple ile giriş" satırı **kırmızı** ("Apple iptali kurulmadı; mağazaya gönderme") | `appleConfigProblems`, `appleSignInHealth` |
+| **Apple bildirimleri** `/api/webhooks/apple-signin` (köken denetiminden `/api/webhooks/` önekiyle muaf; kimlik imzadan): JWS Apple'ın açık anahtarlarıyla (`/auth/keys`, 1 saat önbellek, bilinmeyen `kid`'de bir kez tazelenir) doğrulanır, `iss` Apple, `aud` paket kimliği ya da Services ID; `events` nesne ya da JSON dizgesi. `consent-revoked` → saklı belirteç silinir + `admin_reset_device_sessions` (bütün oturumlar); `account-deleted` → YALNIZ denetim kaydı ve kurucuya bildirim (hesap kendiliğinden silinmez); `email-disabled/enabled` → denetim kaydı. Hesap önce belirteç tablosundan, yoksa `user_id_for_apple_sub` (auth.identities) ile bulunur; bulunamazsa 200. Geçersiz imza 400 + güvenlik kaydı | `apple-notifications.ts`, `webhooks/apple-signin/route.ts` |
+| **Ayarlar → Giriş yöntemleri:** E-posta ve şifre, Google, Apple; "Bağlı" ya da "Bağla"; Apple'ın gizli adresi "Apple ile gizlenen e-posta". "Bağla" ve "Kaldır" yalnız `AUTH_MANUAL_LINKING=on` iken (Supabase'de elle bağlama açılınca; ayar herkese açık uçta görünmüyor). Bağlama girişle aynı dönüş yolundan (`linkIdentity`; web yönlendirme, uygulamada güvenli pencere, iPhone'da Apple için kimlik belirteciyle). "Kaldır" yalnız Google ve Apple için ve onay penceresiyle; son yöntem kaldırılamaz (istemci ve sunucu aynı kural, `canRemoveIdentity`); Apple kaldırılınca saklı belirteç iptal edilir. E-posta ve şifre bağlı değilse "Şifre belirle" (`/sifremi-unuttum`); kapalı sağlayıcı satırı çizilmez | `sign-in-methods.ts`, `sign-in-methods-card.tsx`, `api/auth/identity/unlink` |
+| **Gizli anahtarın süresi** (web ve Android girişi; 6 ayda bir): `scripts/apple-client-secret.mjs` (ağsız, dosya yazmaz) JWT'yi ve bitiş tarihini basar; `APPLE_OAUTH_SECRET_EXPIRES_AT` (YYYY-MM-DD). Günlük tur 30 ve 7 gün kala ve süresi geçince birer kez kurucuya e-posta (uyarı türü `credential`, anahtar `apple-oauth-secret:<tarih>:<eşik>`; vergi hatırlatması kalıbı). `/admin/sistem` kalan günü yazar; iPhone yerel girişi bu anahtara bağlı değildir | `apple-secret-expiry.ts`, `apple-daily.ts`, `alerts.ts` (`credential`, `account` bir kez) |
+| **Hukuki metin 2026-12-10** (yeni onay sürümü; açık başka hukuki değişiklik yoktu): KVKK aydınlatma metni Apple'ı kimlik sağlayıcı (ad, e-posta, gizli yönlendirme adresi, hesap kimliği), alıcı ve veri kaynağı (Apple hesap bildirimleri) olarak anar; giriş belirtecinin şifreli saklanması ve silmede iptali "Ne kadar saklıyoruz"da. Gizlilik Politikası aynı liste. Herkes bir sonraki girişte bir kez onaylar | `kvkk-text.ts`, `versions.ts`, `gizlilik/page.tsx` |
+
+Bekçi: `giris-saglayicilari-tamam.test.ts` (şifreleme, istemci sırrı imzası, sahte Apple uçlarıyla takas ve iptal, silmede
+başarısız iptalin silmeyi durdurmaması ve günlük tekrar, bildirim imzası, süre hatırlatması, giriş yöntemi kuralı, betik,
+göç PGlite'ta), `giris-saglayicilari-tamam-uclar.test.ts` (bildirim ucu, kaldırma ucu), `giris-yontemleri-kart.test.tsx`.
+Gerçek Apple uçları testte çağrılmaz: belirteç takası, iptal ve bildirim cihazda / canlıda denenmeli.

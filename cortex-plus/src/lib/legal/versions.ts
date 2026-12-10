@@ -10,7 +10,9 @@
  * Sürüm değişince öğrenci bir sonraki girişinde yeni metni görür ve yeniden onaylar (onay kapısı,
  * `consent-gate.tsx`); aynı sürümü onaylamış öğrenciye bir daha sorulmaz.
  *
- * kvkk_aydinlatma    src/lib/legal/kvkk-text.ts   — 26 Kasım 2026 (mobil uygulama: bildirim anahtarı, Apple/Google, RevenueCat,
+ * kvkk_aydinlatma    src/lib/legal/kvkk-text.ts   — 10 Aralık 2026 (Apple ile giriş: Apple kimlik sağlayıcı ve alıcı, giriş
+ *                    belirtecinin şifreli saklanıp silmede iptali, Apple hesap bildirimleri); 26 Kasım 2026 (mobil uygulama:
+ *                    bildirim anahtarı, Apple/Google, RevenueCat,
  *                    giriş yapmadan silme); 8 Kasım (IP); 7 Kasım (çocuk özeti, tedarikçiler, saklama, başvuru);
  *                    15 Kasım 2026 metin açıklamasıydı, onay sürümü değişmemişti (`KVKK_NON_MATERIAL_REVISIONS`)
  * kullanim_kosullari src/lib/legal/terms-text.ts  — 3 Aralık 2026 (Merkezi Kredi: iki havuz, Ek Kredi, hoş geldin hediyesi,
@@ -20,7 +22,7 @@
 export const LEGAL_VERSIONS = {
   // 26 Kasım 2026 (mağaza uyumluluğu): yeni alıcılar (Apple, Google bildirim ve mağaza, RevenueCat) ve yeni veri
   // (bildirim cihaz anahtarı): KVKK'ya göre esaslı değişiklik, yeniden onay istenir.
-  kvkk_aydinlatma: "2026-11-26",
+  kvkk_aydinlatma: "2026-12-10",
   // 3 Aralık 2026 (Merkezi Kredi, Burhan'ın kararı): hizmet krediyle; iki havuz (Paket Kredisi dönemle sıfırlanır, Ek
   // Kredi süresiz), harcama önce Paket Kredisi, doğrulanmış hesaba bir kez hoş geldin hediyesi, açılmış içerik 0 Kredi,
   // düşen üretimde iade, paket bazlı özellik kilidi yok. 26 Kasım: web satışı ile mağaza aboneliği ayrı yazıldı.
@@ -36,7 +38,7 @@ export type ConsentType = keyof typeof LEGAL_VERSIONS;
  * gerekçesiyle durur; bekçi (`uyum-paketi.test.ts`) metnin özetini bu tarihle tutar, gerekçesiz değişiklikte düşer.
  * Onay kaydı öğrencinin onay zamanını da taşır: "o gün ne yazıyordu" sorusu tarihle git geçmişinden cevaplanır.
  */
-export const KVKK_TEXT_DATE: string = "2026-11-26";
+export const KVKK_TEXT_DATE: string = "2026-12-10";
 
 // 26 Kasım 2026: onay sürümü 2026-11-26'ya yükseldi; 15 Kasım'ın gerekçeli açıklaması (kişiye özel anlatım ve eksik
 // analizi, m.5/2-c) artık onaylanan metnin parçası, liste boşaldı (git geçmişinde duruyor).
@@ -61,7 +63,7 @@ export const COOKIE_POLICY_VERSION = "2026-11-07";
 /** Onay kapısında gösterilen "ne değişti" notu. Sürüm değişince bu cümle de değişir. */
 export const LEGAL_CHANGE_NOTES: Record<ConsentType, string> = {
   kvkk_aydinlatma:
-    "Mobil uygulama için bildirim cihaz anahtarı, canlı sesli öğretmen, Apple ve Google'ın bildirim ve mağaza hizmetleri ile mağaza aboneliğini hesabına tanımlayan RevenueCat eklendi; hesabını giriş yapmadan silme yolu yazıldı.",
+    "Apple ile giriş eklendi: Apple'ın ilettiği ad, e-posta (gizli yönlendirme adresi dahil) ve hesap kimliği; hesabını silince Apple'daki yetkilendirmeyi iptal etmek için şifreli saklanan giriş belirteci ve Apple hesabındaki değişikliklerin bize bildirilmesi.",
   kullanim_kosullari:
     "Hizmet artık krediyle çalışıyor: paketin Paket Kredisi dönem sonunda sıfırlanır, Ek Kredi süresizdir; harcamada önce Paket Kredisi kullanılır. Onaylı hesaba bir kez hoş geldin hediyesi tanımlanır, açılmış içeriği yeniden açmak kredi düşürmez, yarıda kalan üretimin kredisi iade edilir ve paket bazlı özellik kilidi yoktur.",
 };

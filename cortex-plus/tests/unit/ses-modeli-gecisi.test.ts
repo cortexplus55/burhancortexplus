@@ -481,3 +481,15 @@ describe("bekçi", () => {
     for (const row of RETIRED_MODELS) expect(doc, row.model).toContain(`\`${row.model}\``);
   });
 });
+
+describe("göç sürüm numarası benzersiz", () => {
+  it("10 Aralık 2026'dan sonraki her göçün sürümü tek (aynı gün iki dal aynı numarayı yazmıştı)", async () => {
+    const { readdirSync } = await import("node:fs");
+    const versions = readdirSync("supabase/migrations")
+      .filter((name) => name.endsWith(".sql"))
+      .map((name) => name.split("_")[0]!)
+      .filter((version) => version >= "20261210000000");
+    expect(versions.length).toBeGreaterThan(0);
+    expect(new Set(versions).size).toBe(versions.length);
+  });
+});
