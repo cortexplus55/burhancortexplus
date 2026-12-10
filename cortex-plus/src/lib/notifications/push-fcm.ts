@@ -85,11 +85,12 @@ export async function sendFcm(
   payload: PushPayload,
   fetcher: typeof fetch = fetch,
 ): Promise<DeliveryResult> {
-  const result: DeliveryResult = { delivered: 0, invalidTokens: [], failed: 0 };
+  const result: DeliveryResult = { delivered: 0, invalidTokens: [], failed: 0, reasons: [] };
   if (!tokens.length) return result;
   const bearer = await accessToken(config, fetcher).catch(() => null);
   if (!bearer) {
     result.failed = tokens.length;
+    result.reasons!.push("Google erişim anahtarı alınamadı (FCM kimlik bilgisi)");
     return result;
   }
   const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(config.projectId)}/messages:send`;
@@ -108,10 +109,13 @@ export async function sendFcm(
           continue;
         }
         const body = await response.json().catch(() => null);
+        const error = (body as { error?: { status?: string; message?: string } } | null)?.error;
+        result.reasons!.push(`${response.status} ${error?.status ?? ""} ${error?.message?.slice(0, 120) ?? ""}`.replace(/\s+/g, " ").trim());
         if (fcmTokenInvalid(response.status, body)) result.invalidTokens.push(token);
         else result.failed += 1;
-      } catch {
+      } catch (error) {
         result.failed += 1;
+        result.reasons!.push(`bağlantı: ${error instanceof Error ? error.message.slice(0, 80) : "hata"}`);
       }
     }
   };

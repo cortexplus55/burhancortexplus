@@ -26,6 +26,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "email.single_sent": "Tek kişiye e-posta gönderildi",
   "email.test_sent": "Deneme e-postası gönderildi",
   "email.resend_probe": "Resend gönderim testi yapıldı",
+  "email.smtp_probe": "Yedek SMTP gönderim testi yapıldı",
   "email.lifecycle_test": "Otomatik e-posta denemesi gönderildi",
   "email.referral_cap.saved": "Davet hediyesi günlük tavanı değiştirildi",
   "cockpit.fx_rate.saved": "Dolar kuru kaydedildi",
@@ -36,6 +37,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "founder_cockpit.expense.deleted": "Yurt dışı fatura silindi",
   "founder_cockpit.breaker.reset": "Koruma modu kaldırıldı",
   "founder_cockpit.alert.test": "Deneme alarm e-postası gönderildi",
+  "founder_cockpit.push.test": "Deneme telefon bildirimi gönderildi",
   "founder_cockpit.check.run": "Sağlık kontrolü elle çalıştırıldı",
   "founder_cockpit.export": "Mali müşavir paketi indirildi",
   "prompt.activated": "Bir AI talimatı yayına alındı",
@@ -103,6 +105,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 /** İşlem kaydının "ilgili kayıt" türü (`entity_type`) — ham tablo adı gösterilmez. */
 export const ENTITY_LABELS: Record<string, string> = {
+  user_push_tokens: "Telefon bildirim anahtarı",
   admin_gate: "Yönetim girişi",
   credit_rule: "Kredi kuralı",
   day: "Gün",

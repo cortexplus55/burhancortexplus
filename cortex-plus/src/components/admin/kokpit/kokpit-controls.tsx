@@ -1,8 +1,9 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { pushTestLine, type PushTestPlatform } from "@/lib/notifications/push-test-copy";
 
 /*
   Kurucu Kokpiti düğmeleri (Faz 13). Her biri kendi ucunu çağırır, sonucu bildirimle söyler ve sayfayı yeniler.
@@ -150,3 +151,43 @@ export function MonthPicker({
 }
 
 export { call as kokpitCall };
+
+/** "Kendime deneme bildirimi gönder" (L-1): sağlayıcının gerçek cevabı kartın altında kalır. */
+export function TestPushButton() {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [lines, setLines] = useState<string[] | null>(null);
+  return (
+    <div className="adm-kokpit-pushtest">
+      <button
+        type="button"
+        className="adm-btn"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await call("/api/admin/kokpit/test-push", { method: "POST" });
+            const rows = Array.isArray(result.body?.platforms) ? (result.body.platforms as PushTestPlatform[]) : [];
+            setLines(rows.map(pushTestLine));
+            if (!result.ok) {
+              toast.error(result.message ?? "Deneme bildirimi gönderilemedi.");
+              return;
+            }
+            const delivered = rows.reduce((sum, row) => sum + row.delivered, 0);
+            if (delivered) toast.success(`Sağlayıcı kabul etti: ${delivered} cihaz.`);
+            else toast.error("Sağlayıcı bildirimi kabul etmedi; ayrıntı kartta.");
+            router.refresh();
+          })
+        }
+      >
+        {pending ? "Gönderiliyor…" : "Kendime deneme bildirimi gönder"}
+      </button>
+      {lines && lines.length ? (
+        <ul className="adm-kokpit-pushtest-result" aria-live="polite">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

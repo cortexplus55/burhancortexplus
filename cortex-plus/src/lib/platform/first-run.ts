@@ -56,6 +56,22 @@ export const STEP = {
 export const LAST_STEP = STEP.ready;
 export const STEP_COUNT = LAST_STEP + 1;
 
+/**
+ * İlk açılış hunisi (10 Aralık 2026, L-1): kimliksiz günlük sayacın kabul ettiği adımlar. On iki adımın adı STEP'ten,
+ * sonda "save" (planı kaydet sayfası açıldı). Sunucu bu listede olmayan adımı reddeder.
+ */
+export type FirstRunMetricStep = keyof typeof STEP | "save";
+export const FIRST_RUN_METRIC_STEPS: readonly FirstRunMetricStep[] = [
+  ...(Object.keys(STEP) as (keyof typeof STEP)[]),
+  "save",
+];
+
+/** Adım numarasının huni adı (STEP'teki sırayla). */
+export function firstRunStepKey(step: number): keyof typeof STEP | null {
+  const entry = (Object.entries(STEP) as [keyof typeof STEP, number][]).find(([, value]) => value === step);
+  return entry ? entry[0] : null;
+}
+
 export type GoalId = "okul" | "yks" | "uni" | "akad";
 export type StyleId = "sokr" | "adim" | "dogr";
 export type SourceId = "foto" | "dosya" | "hazir";

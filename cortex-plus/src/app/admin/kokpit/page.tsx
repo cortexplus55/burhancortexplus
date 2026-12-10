@@ -11,6 +11,7 @@ import {
   CheckNowButton,
   MonthPicker,
   TestAlertButton,
+  TestPushButton,
 } from "@/components/admin/kokpit/kokpit-controls";
 import { KokpitExpenses } from "@/components/admin/kokpit/kokpit-expenses";
 import { KokpitSettingsForm } from "@/components/admin/kokpit/kokpit-settings-form";
@@ -54,6 +55,8 @@ import { speechModelStatus } from "@/lib/admin/speech-model-status";
 import { retiredEnvSettings } from "@/lib/ai/model-retirement";
 import { speechFallbackModel, speechModel } from "@/lib/ai/speech";
 import { readSpeechHealth } from "@/lib/ai/speech-health";
+import { loadPushOverview } from "@/lib/notifications/push-diagnostics";
+import { FUNNEL_DAYS, loadFirstRunFunnel } from "@/lib/founder-cockpit/first-run-funnel-load";
 
 export const metadata = { title: "Yönetim · Kurucu Kokpiti" };
 export const dynamic = "force-dynamic";
@@ -161,6 +164,8 @@ export default async function FounderCockpitPage({
     else months.add(item.period);
   }
   const speechHealthPromise = readSpeechHealth().catch(() => ({ lastOk: null, missing: null }));
+  const pushPromise = loadPushOverview(service);
+  const funnelPromise = loadFirstRunFunnel(service, today);
   const [snapshot, todaySpend, alerts, ...bundleList] = await Promise.all([
     loadLatestSnapshot(service),
     readAiSpend(service, istanbulDayStartIso(now)).catch(() => null),
@@ -175,7 +180,8 @@ export default async function FounderCockpitPage({
   const bundle = bundles.get(month)!;
   const { finance } = bundle;
 
-  const speechHealth = await speechHealthPromise;
+  const [speechHealth, push, funnel] = await Promise.all([speechHealthPromise, pushPromise, funnelPromise]);
+  const funnelStart = funnel?.[0]?.total ?? 0;
   const speech = speechModelStatus({
     model: speechModel(),
     fallback: speechFallbackModel(),
@@ -313,6 +319,55 @@ export default async function FounderCockpitPage({
           <AdminEmpty title="Kayıtlı kontrol yok">
             &quot;Şimdi kontrol et&quot; ile ilk kontrolü çalıştır.
           </AdminEmpty>
+        )}
+      </AdminCard>
+
+      <AdminCard
+        title="Telefon bildirimi"
+        desc="Kayıtlı cihaz anahtarları ve sağlayıcı kimlik bilgileri (değerleri gösterilmez). Deneme bildirimi yalnız senin telefonlarına gider; sonuç sağlayıcının gerçek cevabıdır."
+        actions={<TestPushButton />}
+      >
+        <div className="adm-stats">
+          <div className="adm-stat">
+            <span className="adm-stat-label">Kayıtlı anahtar · iOS</span>
+            <span className="adm-stat-value">{push.tokens ? formatNumber(push.tokens.ios) : "okunamadı"}</span>
+            <span className="adm-stat-hint">APNs kimlik bilgisi {push.configured.ios ? "tanımlı" : "tanımlı değil"}</span>
+          </div>
+          <div className="adm-stat">
+            <span className="adm-stat-label">Kayıtlı anahtar · Android</span>
+            <span className="adm-stat-value">{push.tokens ? formatNumber(push.tokens.android) : "okunamadı"}</span>
+            <span className="adm-stat-hint">FCM kimlik bilgisi {push.configured.android ? "tanımlı" : "tanımlı değil"}</span>
+          </div>
+        </div>
+        {push.tableMissing ? (
+          <AdminNote tone="warn">Cihaz anahtarı tablosu bulunamadı.</AdminNote>
+        ) : null}
+      </AdminCard>
+
+      <AdminCard
+        title={`İlk açılış hunisi · son ${FUNNEL_DAYS} gün`}
+        desc="Uygulamanın ilk açılış akışında her adıma kaç kez ilk kez girildi. Kimliksiz günlük toplam sayıdır: kişi, cihaz, IP ya da çerez saklanmaz."
+      >
+        {funnel == null ? (
+          <AdminEmpty title="Huni okunamadı">Tablo henüz yoksa veritabanı değişikliğinden sonra burada görünür.</AdminEmpty>
+        ) : funnelStart === 0 ? (
+          <AdminEmpty title="Henüz sayım yok" />
+        ) : (
+          <ol className="adm-kokpit-funnel">
+            {funnel.map((row) => (
+              <li key={row.step} className="adm-kokpit-funnel-row">
+                <span className="min-w-0">{row.label}</span>
+                <span className="adm-num text-right">{formatNumber(row.total)}</span>
+                <span className="adm-num text-right">{row.share == null ? "—" : `%${row.share}`}</span>
+                <span className="adm-kokpit-funnel-bar" aria-hidden>
+                  <span style={{ width: `${row.share ?? 0}%` }} />
+                </span>
+                <span className="adm-tool-hint" style={{ gridColumn: "1 / -1" }}>
+                  iOS {formatNumber(row.ios)} · Android {formatNumber(row.android)}
+                </span>
+              </li>
+            ))}
+          </ol>
         )}
       </AdminCard>
 

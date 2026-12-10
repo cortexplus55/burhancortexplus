@@ -18,7 +18,7 @@ import {
   type CampaignProgress,
 } from "@/lib/email/campaign";
 import { REFERRAL_CAP_MAX, REFERRAL_CAP_MIN } from "@/lib/email/referral-cap";
-import { sendEmail, sendResendProbe } from "@/lib/email/mailer";
+import { sendEmail, sendResendProbe, sendSmtpProbe } from "@/lib/email/mailer";
 import { renderLifecycleSample } from "@/lib/email/lifecycle";
 import { LIFECYCLE_MAILS, type LifecycleMailId } from "@/lib/email/lifecycle-templates";
 import { describeResendStatus, readResendStatus } from "@/lib/email/resend-status";
@@ -229,6 +229,38 @@ export async function testResendDelivery(): Promise<
     return { ok: false, error: `Resend gönderemedi: ${result.reason.slice(0, 220)}`, summary };
   }
   return { ok: true, to: user.email, summary };
+}
+
+/**
+ * "Yedek SMTP ile kendime deneme gönder" (10 Aralık 2026, L-1): yalnız Workspace SMTP ile, Resend'e uğramadan gönderir
+ * ve sunucunun gerçek cevabını gösterir. Resend kotası dolunca doğrulama ve şifre e-postaları bu yoldan gider.
+ */
+export async function testSmtpDelivery(): Promise<{ ok: true; to: string } | { ok: false; error: string }> {
+  const actor = await checkFounderActor();
+  if (!actor.ok) return { ok: false, error: actor.error };
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user?.email) return { ok: false, error: "Hesabının e-posta adresi okunamadı." };
+  const body = "Bu bir gönderim testidir: yedek SMTP üzerinden, Resend'e uğramadan gönderildi. Bu e-postayı görüyorsan yedek yol çalışıyor.";
+  const result = await sendSmtpProbe({
+    to: user.email,
+    subject: "[Deneme] Cortex Plus · Yedek SMTP gönderim testi",
+    html: `<p>${body}</p>`,
+    text: body,
+  });
+  await auditLog(createServiceClient(), {
+    actorId: actor.userId,
+    action: "email.smtp_probe",
+    entityType: "email_campaign",
+    metadata: { ok: result.ok },
+  });
+  if (!result.ok) {
+    const reason = result.reason === "smtp_not_configured" ? "Yedek SMTP tanımlı değil (SMTP_PASS ve EMAIL_FROM)." : result.reason;
+    return { ok: false, error: `Yedek SMTP gönderemedi: ${reason}` };
+  }
+  return { ok: true, to: user.email };
 }
 
 const lifecycleIds = new Set<string>(LIFECYCLE_MAILS.map((mail) => mail.id));

@@ -385,8 +385,8 @@ describe("evrensel bağlantılar ve yerel dosyalar", () => {
     expect(entitlements).toContain("<string>webcredentials:cortexplus.app</string>");
     const plist = read("ios/App/App/Info.plist");
     expect(plist).toMatch(/<key>CFBundleURLSchemes<\/key>\s*<array>\s*<string>app\.cortexplus\.mobile<\/string>/);
-    // iPad çoklu görev: dört yön (App Store Connect yükleme doğrulaması).
-    expect(plist).toContain("UIInterfaceOrientationLandscapeLeft");
+    // 10 Aralık 2026 (L-1): 1.0 sürümü yalnız iPhone; iPad yönleri ve iPad çoklu görev kuralı kalktı.
+    expect(plist).not.toContain("UISupportedInterfaceOrientations~ipad");
   });
 
   it("RevenueCat eklentisi iki projede de bağlı; reklam ya da takip SDK'sı yok", () => {

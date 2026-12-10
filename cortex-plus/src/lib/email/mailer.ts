@@ -1,5 +1,5 @@
 import "server-only";
-import { createSmtpTransport, getSmtpConfig } from "@/lib/email/smtp";
+import { createSmtpTransport, getSmtpConfig, type SmtpConfig } from "@/lib/email/smtp";
 import { escapeHtml, personName } from "@/lib/email/escape";
 import { emailBrandHeader } from "@/lib/email/brand-header";
 
@@ -89,6 +89,30 @@ function appUrl() {
   return process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "";
 }
 
+/** Workspace SMTP ile tek gönderim; hata nedeni (parolasız, kısaltılmış) yalnız tanı için döner. */
+async function sendViaSmtp(
+  config: SmtpConfig,
+  mail: { to: string; subject: string; html: string; text: string; headers?: Record<string, string> },
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  try {
+    const transport = createSmtpTransport(config);
+    await transport.sendMail({
+      from: config.from,
+      to: mail.to,
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
+      // DELIVERABILITY P1 — Outlook/Hotmail için tutarlı From + unsubscribe
+      replyTo: config.user,
+      headers: { "X-Entity-Ref-ID": `cortexplus-${Date.now()}`, ...(mail.headers ?? UNSUBSCRIBE_HEADERS) },
+    });
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "smtp_send_failed";
+    return { ok: false, reason: message.split(config.pass).join("•••").slice(0, 240) };
+  }
+}
+
 export async function sendEmail({
   to,
   subject,
@@ -120,22 +144,9 @@ export async function sendEmail({
       continue;
     }
     if (!config) continue;
-    try {
-      const transport = createSmtpTransport(config);
-      await transport.sendMail({
-        from: config.from,
-        to,
-        subject,
-        html,
-        text,
-        // DELIVERABILITY P1 — Outlook/Hotmail için tutarlı From + unsubscribe
-        replyTo: config.user,
-        headers: { "X-Entity-Ref-ID": `cortexplus-${Date.now()}`, ...(headers ?? UNSUBSCRIBE_HEADERS) },
-      });
-      return { ok: true, via: "smtp" };
-    } catch {
-      lastReason = "smtp_send_failed";
-    }
+    const result = await sendViaSmtp(config, { to, subject, html, text, headers });
+    if (result.ok) return { ok: true, via: "smtp" };
+    lastReason = "smtp_send_failed";
   }
   console.error("email_send_failed", { tried, reason: lastReason.slice(0, 200) });
   return { ok: false, reason: lastReason, tried };
@@ -152,6 +163,21 @@ export async function sendResendProbe(input: {
   text: string;
 }): Promise<{ ok: true } | { ok: false; reason: string }> {
   return sendViaResend({ ...input, headers: undefined, idempotencyKey: undefined });
+}
+
+/**
+ * Yönetim tanısı (10 Aralık 2026, L-1): YALNIZ yedek SMTP ile gönderir ve sunucunun gerçek cevabını döner. Resend
+ * kotası dolduğunda doğrulama e-postasının taşıyacağı yolun çalıştığını kanıtlamak için.
+ */
+export async function sendSmtpProbe(input: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const config = getSmtpConfig();
+  if (!config) return { ok: false, reason: "smtp_not_configured" };
+  return sendViaSmtp(config, input);
 }
 
 function layout(title: string, body: string, cta?: { href: string; label: string }) {
