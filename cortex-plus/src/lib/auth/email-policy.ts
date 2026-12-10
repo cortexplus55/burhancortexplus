@@ -1,3 +1,4 @@
+import { isAppleRelayEmail } from "@/lib/auth/apple-relay";
 import { normalizeCanonicalEmail } from "@/lib/auth/canonical-email";
 
 /**
@@ -56,11 +57,17 @@ export const DISPOSABLE_EMAIL_MESSAGE =
   "Geçici e-posta adresleriyle kayıt olunamıyor. Kalıcı bir adres kullanırsan " +
   "şifreni unuttuğunda hesabını geri alabilirsin.";
 
-/** Alan adı engelli mi. `blocked` verilmezse koddaki yedek liste kullanılır. */
+/**
+ * Alan adı engelli mi. `blocked` verilmezse koddaki yedek liste kullanılır.
+ *
+ * Apple'ın "E-postamı Gizle" aktarım adresi (`privaterelay.appleid.com`, 10 Aralık 2026) hiçbir listede engelli
+ * sayılmaz: tek kullanımlık değil, Apple hesabına bağlı kalıcı bir iletim adresi (`apple-relay.ts`).
+ */
 export function isDisposableEmail(
   raw: string,
   blocked?: Set<string> | string[],
 ): boolean {
+  if (isAppleRelayEmail(raw)) return false;
   const domain = emailDomain(raw);
   if (!domain) return false;
   const list =

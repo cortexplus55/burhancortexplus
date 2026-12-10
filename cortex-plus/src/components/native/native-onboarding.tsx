@@ -11,7 +11,7 @@ import {
   takeNativePhoto,
 } from "@/lib/platform/native-camera";
 import { syncFirstRunAfterLogin } from "@/lib/platform/first-run-sync";
-import { clearFirstRunStart, readFirstRunAnswers, readFirstRunStart } from "@/lib/platform/first-run-storage";
+import { clearFirstRunStart, markFirstRunSeen, readFirstRunAnswers, readFirstRunStart } from "@/lib/platform/first-run-storage";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { afterPaint, holdSplash, releaseSplash } from "@/lib/platform/native-splash";
 import {
@@ -149,6 +149,9 @@ export function NativeOnboardingGate({ suppressed = false }: { suppressed?: bool
     () => false,
   );
   useEffect(() => {
+    // Oturum gerçekten açık (öğrenci kabuğu): ilk açılış akışı artık "görüldü" (10 Aralık 2026). Google / Apple
+    // penceresinin açılması yetmez; giriş yapmadan dönen öğrenci akışı kaybetmez.
+    if (isNativeApp()) markFirstRunSeen();
     // İlk açılış akışında (kayıttan önce) seçilen akşam saati hatırlatma saatine yazılır; bir kez.
     void syncFirstRunAfterLogin();
   }, []);

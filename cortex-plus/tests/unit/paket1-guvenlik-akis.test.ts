@@ -68,7 +68,13 @@ afterEach(() => {
 });
 
 describe("Google ile sahiplenme: öbür oturumlar kapanır, hata günlüğe yazılır", () => {
-  const unverifiedGoogle = { id: "u1", app_metadata: { email_unverified: true, providers: ["email", "google"] } };
+  // 10 Aralık 2026: sahiplenme için Google (ya da Apple) kimliği bu adresi doğrulanmış vermeli.
+  const unverifiedGoogle = {
+    id: "u1",
+    email: "ogrenci@example.com",
+    app_metadata: { email_unverified: true, providers: ["email", "google"] },
+    identities: [{ provider: "google", identity_data: { email: "ogrenci@example.com", email_verified: true } }],
+  };
 
   it("sahiplenme başarılıysa signOut({ scope: 'others' }) çağrılır ve giriş sürer", async () => {
     state.user = unverifiedGoogle;

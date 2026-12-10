@@ -21,6 +21,9 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signInW
 
 import GirisPage from "@/app/giris/giris-inner";
 
+// Supabase'de bugün yalnız Google açık (10 Aralık 2026, Apple henüz kurulmadı).
+const GOOGLE_ONLY = { enabled: { google: true, apple: false }, nativeOAuth: false };
+
 const UA = {
   instagramIos:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 337.0.3.23.54 (iPhone14,5; iOS 17_5; tr_TR; tr; scale=3.00; 1170x2532; 615215290)",
@@ -57,7 +60,7 @@ describe("uygulamanın tarayıcısı: Google girişi", () => {
 
   it("girişte Instagram tarayıcısında Google düğmesi yerine yol gösterir", () => {
     vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(UA.instagramIos);
-    render(<GirisPage />);
+    render(<GirisPage social={GOOGLE_ONLY} />);
     expect(screen.queryByRole("button", { name: "Google ile devam et" })).toBeNull();
     expect(screen.queryByText(/Google ile devam ederek/)).toBeNull();
     expect(screen.getByRole("note").textContent).toMatch(
@@ -69,7 +72,7 @@ describe("uygulamanın tarayıcısı: Google girişi", () => {
 
   it("gerçek tarayıcıda Google düğmesi ve onay satırı durur", () => {
     vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(UA.safariIos);
-    render(<GirisPage />);
+    render(<GirisPage social={GOOGLE_ONLY} />);
     expect(screen.getByRole("button", { name: "Google ile devam et" })).toBeTruthy();
     expect(screen.getByText(/Google ile devam ederek/)).toBeTruthy();
     expect(screen.queryByRole("note")).toBeNull();
@@ -77,10 +80,10 @@ describe("uygulamanın tarayıcısı: Google girişi", () => {
 
   it("kayıt sihirbazı da aynı kuralı kullanır", () => {
     const wizard = read("src/app/kayit/signup-wizard.tsx");
-    expect(wizard).toContain("const blockedApp = useGoogleBlockedWebViewApp();");
-    // 4 Aralık 2026: uygulamada önce Apple/Google ile giriş (anahtar kapalıyken bugünkü not), öbür web görünümlerinde not.
-    expect(wizard).toMatch(/blockedApp === NATIVE_APP_LABEL \? \(\s*<NativeSocialSignIn/);
-    expect(wizard).toMatch(/: blockedApp \? \(\s*<GoogleBlockedNote/);
+    // 10 Aralık 2026: tek bileşen ve tek seçim (`useSocialProviders`); Google'ın reddettiği tarayıcıda not.
+    expect(wizard).toContain("const { platform: signInPlatform, providers, blockedApp } = useSocialProviders(social);");
+    expect(wizard).toContain('<SocialSignInButtons providers={providers} next="/kayit/tamamla" prepare={prepareOAuthSignup} />');
+    expect(wizard).toMatch(/\{blockedApp \? \(\s*<GoogleBlockedNote/);
   });
 });
 
@@ -109,7 +112,7 @@ describe("başka tarayıcıda onaylanan kayıt: dönüş adresi kaybolmaz", () =
 
   it("girişte Instagram tarayıcısında alt başlık Google'dan söz etmez", () => {
     vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(UA.instagramAndroid);
-    render(<GirisPage />);
+    render(<GirisPage social={GOOGLE_ONLY} />);
     expect(screen.getByText("E-postanla giriş yap.")).toBeTruthy();
     expect(screen.queryByText(/Google ile saniyeler içinde/)).toBeNull();
   });

@@ -1,0 +1,40 @@
+"use client";
+
+import { createClient } from "@/lib/supabase/client";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
+import type { SocialProvider } from "@/lib/auth/sign-in-providers";
+
+/**
+ * Web'de Google ve Apple ile giriş / kayıt (10 Aralık 2026). Supabase'in web akışı: sayfa sağlayıcıya gider, dönüş
+ * `/auth/callback?next=…&p=<sağlayıcı>`. `p` yalnız işarettir (hata sayfasını seçer); oturumu kod açar.
+ */
+
+export type WebOAuthOutcome = "redirected" | "failed";
+
+/** Dönüş yolu: yalnız site içi `next`, sağlayıcı işaretiyle. */
+export function oauthCallbackPath(next: string, provider: SocialProvider): string {
+  const params = new URLSearchParams({ next: safeNextPath(next), p: provider });
+  return `/auth/callback?${params.toString()}`;
+}
+
+/** Google hesap seçimini her seferinde gösterir (öğrenci yanlış hesapla girmesin). */
+export function providerQueryParams(provider: SocialProvider): Record<string, string> | undefined {
+  return provider === "google" ? { prompt: "select_account" } : undefined;
+}
+
+export async function startWebOAuth(provider: SocialProvider, next: string): Promise<WebOAuthOutcome> {
+  try {
+    const supabase = createClient();
+    const queryParams = providerQueryParams(provider);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${window.location.origin}${oauthCallbackPath(next, provider)}`,
+        ...(queryParams ? { queryParams } : {}),
+      },
+    });
+    return error ? "failed" : "redirected";
+  } catch {
+    return "failed";
+  }
+}

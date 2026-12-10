@@ -200,9 +200,11 @@ describe("#1 hemen gir, içeride onayla", () => {
     expect(banner).toContain("📩 Hesabını güvenceye almak için e-postanı doğrula.");
     // Kabukta Suspense istemesin: adres window'dan okunur (yalnız açıklamada anılır).
     expect(banner).not.toMatch(/import \{[^}]*useSearchParams/);
-    const callback = read("src/app/auth/callback/route.ts");
-    expect(callback).toContain('providers.includes("google")');
-    expect(callback).toContain("password: randomBytes(24).toString(\"base64url\")");
+    // 10 Aralık 2026: dönüş sonrası tek işlevde; Google ya da Apple bu adresi doğrulanmış vermeli.
+    expect(read("src/app/auth/callback/route.ts")).toContain("afterProviderSignIn(");
+    const after = read("src/lib/auth/after-provider-sign-in.ts");
+    expect(after).toContain('const CLAIM_PROVIDERS = new Set(["google", "apple"]);');
+    expect(after).toContain("password: randomBytes(24).toString(\"base64url\")");
   });
 });
 

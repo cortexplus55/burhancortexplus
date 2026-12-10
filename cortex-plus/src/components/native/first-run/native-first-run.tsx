@@ -4,7 +4,8 @@ import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties,
 import { usePathname, useRouter } from "next/navigation";
 import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
 import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
-import { startNativeOAuth, type NativeOAuthProvider } from "@/lib/platform/native-auth";
+import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
+import { signInProviders, type SocialProvider } from "@/lib/auth/sign-in-providers";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
 import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
@@ -102,7 +103,10 @@ import "@/styles/first-run.css";
  * Sayfalar tasarımdaki gibi: "Planını kaydet" ve "Giriş yap" sayfalarında Apple / Google / e-posta düğmeleri.
  * Kayıtta düğmeler öğrenciyi sihirbazın hesap adımına bırakır (yaş beyanı ve metin onayları yasal olarak orada
  * verilir; cevaplar ön dolum olarak taşınır). Girişte Apple ve Google doğrudan sistemin güvenli penceresini açar.
- * Apple ve Google düğmeleri uygulamada bu giriş açıkken çizilir (`MOBILE_NATIVE_OAUTH`); kapalıyken yalnız e-posta.
+ * Apple ve Google düğmeleri uygulamada bu giriş açıkken ve sağlayıcı Supabase'de açıkken çizilir (`MOBILE_NATIVE_OAUTH`,
+ * `/api/mobile/config` → `providers`); düğmeler ortak bileşenden (`SocialSignInButtons`, 10 Aralık 2026). Akış ancak
+ * oturum gerçekten açılınca "görüldü" işaretlenir (öğrenci kabuğunda, `NativeOnboardingGate`): tarayıcıdan giriş
+ * yapmadan dönen öğrenci akışı kaybetmez.
  *
  * Sayfa (10 Aralık 2026, PR-1): tek konum (alt), tek hareket (aşağıdan yukarı, 360–380 ms) ve aynı yoldan kapanış;
  * açıkken arka plan `inert` ve karartılmış, sayfa her şeyin üstünde. Android geri tuşu ve Esc kapatır, odak açan
@@ -212,7 +216,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [answers, setAnswers] = useState<FirstRunAnswers>(EMPTY_ANSWERS);
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
   const [scale, setScale] = useState(1);
-  const [oauth, setOauth] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState<SocialProvider[]>([]);
+  const oauth = oauthProviders.length > 0;
   const [authBusy, setAuthBusy] = useState(false);
   const login = usePasswordSignIn();
   // 10. adım: öğretmen karakteri (10 Aralık 2026, PR-3). Ses kendiliğinden çalmaz; kaydırınca ya da adımdan çıkınca durur.
@@ -265,7 +270,14 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     const pending = timers.current;
     let active = true;
     void loadMobileConfig().then((config) => {
-      if (active) setOauth(Boolean(config?.nativeOAuth));
+      if (!active) return;
+      setOauthProviders(
+        signInProviders({
+          platform: getNativePlatform() === "android" ? "android" : "ios",
+          enabled: config?.providers ?? null,
+          nativeOAuth: Boolean(config?.nativeOAuth),
+        }),
+      );
     });
     return () => {
       active = false;
@@ -527,23 +539,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     [patch],
   );
 
-  /** Giriş sayfası: Apple ve Google sistemin güvenli penceresinde; dönüş `/auth/callback` (giriş sayfasıyla aynı yol). */
-  const signIn = useCallback(
-    async (provider: NativeOAuthProvider) => {
-      if (authBusy) return;
-      setAuthBusy(true);
-      void triggerHaptic("light");
-      const outcome = await startNativeOAuth(provider, "/ogretmen");
-      if (outcome === "redirected" || outcome === "opened") {
-        markFirstRunSeen();
-        if (outcome === "redirected") return;
-      } else if (outcome === "failed") say(COPY.authFailed);
-      else if (outcome === "unavailable") say(COPY.authUpdate);
-      setAuthBusy(false);
-    },
-    [authBusy, say],
-  );
-
   /**
    * Kayıt sayfası hazır mı (10 Aralık 2026, PR-2): cevaplardan çıkmayan tek soru (sınıf) ve üç onay. Eksik varsa düğme
    * çalışmaz, eksik satır vurgulanır ve oraya kaydırılır (düğme sebepsiz soluk bekletilmez).
@@ -577,21 +572,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     const payload = firstRunSignupPayload(saved, { age: ageDeclarationOf(age), kvkk, terms }, { referralCode: readReferralCode() });
     stashSignupPayload(payload);
     return payload;
-  };
-
-  /** Apple / Google ile kayıt: web'deki Google kaydıyla aynı yol (yük bırakılır, dönüşte `/kayit/tamamla` yazar). */
-  const signUpWith = async (provider: NativeOAuthProvider) => {
-    if (authBusy) return;
-    if (!prepareSignup()) return;
-    setAuthBusy(true);
-    void triggerHaptic("light");
-    const outcome = await startNativeOAuth(provider, "/kayit/tamamla");
-    if (outcome === "redirected" || outcome === "opened") {
-      markFirstRunSeen();
-      if (outcome === "redirected") return;
-    } else if (outcome === "failed") say(COPY.authFailed);
-    else if (outcome === "unavailable") say(COPY.authUpdate);
-    setAuthBusy(false);
   };
 
   /** E-postayla kayıt: sayfanın içinde biter; sihirbaz açılmaz. Hesap açılınca öğrenci doğrudan ana ekrana düşer. */
@@ -1911,18 +1891,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   </div>
                 ) : null}
                 <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 16 }}>
-                  {oauth && platform === "ios" ? (
-                    <button type="button" className="sb w" disabled={authBusy} onClick={() => void (ui.sheet === "login" ? signIn("apple") : signUpWith("apple"))}>
-                      <AppleMark />
-                      {COPY.withApple}
-                    </button>
-                  ) : null}
-                  {oauth ? (
-                    <button type="button" className={`sb ${platform === "ios" ? "d" : "w"}`} disabled={authBusy} onClick={() => void (ui.sheet === "login" ? signIn("google") : signUpWith("google"))}>
-                      <GoogleMark color={platform === "ios" ? "#fff" : "#050506"} />
-                      {COPY.withGoogle}
-                    </button>
-                  ) : null}
+                  {/* Apple / Google: ortak bileşen. Girişte dönüş ana ekrana; kayıtta onaylar ve yük önce, dönüş
+                      `/kayit/tamamla` (web'deki kayıtla aynı yol). */}
+                  <SocialSignInButtons
+                    variant="first-run"
+                    providers={oauthProviders}
+                    next={ui.sheet === "login" ? "/ogretmen" : "/kayit/tamamla"}
+                    prepare={ui.sheet === "login" ? undefined : () => prepareSignup() !== null}
+                    onBusyChange={setAuthBusy}
+                    onStart={() => void triggerHaptic("light")}
+                  />
                   <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => {
                       if (ui.sheet === "login") patch({ sheet: "email" });
                       else if (requireSignupReady()) patch({ sheet: "signup" });
@@ -1952,22 +1930,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
     </div>
-  );
-}
-
-function AppleMark() {
-  return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="#050506" aria-hidden="true">
-      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
-    </svg>
-  );
-}
-
-function GoogleMark({ color }: { color: string }) {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill={color} aria-hidden="true">
-      <path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z" />
-    </svg>
   );
 }
 

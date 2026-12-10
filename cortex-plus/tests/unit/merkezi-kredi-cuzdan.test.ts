@@ -183,7 +183,9 @@ describe("hoş geldin hediyesi: doğrulamadan önce 0, sonra 25, tekrarında yin
   it("dört tetik aynı işlevi çağırır: doğrulama ucu, Google dönüşü, kayıt tamamlama, kurulum", () => {
     const read = (path: string) => readFileSync(path, "utf8");
     expect(read("src/app/api/auth/eposta-dogrula/route.ts")).toContain("grantWelcomeWithNotice(");
-    expect(read("src/app/auth/callback/route.ts")).toContain("grantWelcomeWithNotice(");
+    // Google / Apple dönüşü tek işlevden (10 Aralık 2026, `after-provider-sign-in.ts`).
+    expect(read("src/app/auth/callback/route.ts")).toContain("providerSignInDeps(");
+    expect(read("src/lib/auth/after-provider-sign-in.ts")).toContain("grantWelcomeWithNotice(");
     // Kayıt tamamlama (`completeSignup`) ve kurulum yolu (`triggerWelcomeEmail`, /onboarding) aynı dosyada.
     const actions = read("src/app/kayit/actions.ts");
     expect(actions.match(/grantWelcomeWithNotice\(/g)).toHaveLength(2);

@@ -693,3 +693,43 @@ html:not(.cx-native) body:has([data-cookie-banner]) .cinematic-marketing {
 .cp-legal-dialog-body[data-initial-focus]:focus {
   outline: none;
 }
+
+/* Onay ekranı: Google / Apple ile yeni hesap açılıyor (10 Aralık 2026, `onay-client.tsx`). */
+.cp-new-account {
+  margin: 0 0 1.1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.875rem;
+  background: var(--cx-bg-2, rgba(255, 255, 255, 0.06));
+}
+.cp-new-account-lead {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--c-text);
+}
+.cp-new-account-email {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--c-text-muted);
+  overflow-wrap: anywhere;
+}
+.cp-new-account-other {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 0.35rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--c-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cp-new-account-other:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

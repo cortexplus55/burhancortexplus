@@ -22,7 +22,10 @@ const native = vi.hoisted(() => ({ value: true, platform: "ios" as "ios" | "andr
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), pathname: "/kayit" }));
 const signup = vi.hoisted(() => ({ complete: vi.fn(async (_payload: unknown) => ({ ok: true as const, redirectTo: "/ogretmen" })) }));
 const haptic = vi.hoisted(() => vi.fn(async () => undefined));
-const mobile = vi.hoisted(() => ({ nativeOAuth: true as boolean | null }));
+const mobile = vi.hoisted(() => ({
+  nativeOAuth: true as boolean | null,
+  providers: { google: true, apple: true } as { google: boolean; apple: boolean } | null,
+}));
 const oauth = vi.hoisted(() => ({ start: vi.fn(async () => "opened" as string) }));
 
 vi.mock("next/navigation", () => ({
@@ -35,7 +38,8 @@ vi.mock("@/lib/platform/native", async (importOriginal) => {
 });
 vi.mock("@/components/native/first-run/first-run-fonts", () => ({ FIRST_RUN_FONT_CLASS: "fr-fonts" }));
 vi.mock("@/lib/platform/mobile-config-client", () => ({
-  loadMobileConfig: async () => (mobile.nativeOAuth === null ? null : { nativeOAuth: mobile.nativeOAuth }),
+  loadMobileConfig: async () =>
+    mobile.nativeOAuth === null ? null : { nativeOAuth: mobile.nativeOAuth, providers: mobile.providers },
 }));
 vi.mock("@/lib/platform/native-auth", () => ({ startNativeOAuth: oauth.start }));
 const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(async () => ({ error: null as null | { message: string } })) }));
@@ -58,6 +62,7 @@ afterEach(() => {
   native.platform = "ios";
   nav.pathname = "/kayit";
   mobile.nativeOAuth = true;
+  mobile.providers = { google: true, apple: true };
   window.localStorage.clear();
 });
 
@@ -381,7 +386,8 @@ describe("ekran", async () => {
       ageDeclaration: { minor: false, guardianAck: false },
     });
     expect(Object.keys(payload.consentEvidence).sort()).toEqual(["kullanim_kosullari", "kvkk_aydinlatma"]);
-    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
+    // 10 Aralık 2026: pencere açılınca akış "görüldü" sayılmaz; oturum açılınca öğrenci kabuğu işaretler.
+    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBeNull();
     expect(storage.readFirstRunSignupPreset()).toEqual({
       fullName: "elif",
       gradeLevel: "12. sınıf",
@@ -553,7 +559,7 @@ describe("ekran", async () => {
     expect(screen.getByRole("button", { name: new RegExp(fr.COPY.save) })).toBeTruthy();
   });
 
-  it("Android'de Apple yok, Google beyaz; uygulamada bu giriş kapalıysa yalnız e-posta", async () => {
+  it("Android'de Google beyaz, Apple koyu (10 Aralık 2026); uygulamada bu giriş kapalıysa yalnız e-posta", async () => {
     native.platform = "android";
     const view = render(<NativeFirstRun onClose={() => undefined} />);
     await flush();
@@ -561,9 +567,20 @@ describe("ekran", async () => {
     const sheet = screen.getByRole("dialog", { name: fr.COPY.login });
     expect([...sheet.querySelectorAll("button.sb")].map((button) => [button.textContent, button.className])).toEqual([
       [fr.COPY.withGoogle, "sb w"],
+      [fr.COPY.withApple, "sb d"],
       [fr.COPY.withEmail, "sb d"],
     ]);
     view.unmount();
+
+    // Apple Supabase'de kapalıysa iPhone'da Google da çizilmez (App Store 4.8): yalnız e-posta.
+    mobile.providers = { google: true, apple: false };
+    native.platform = "ios";
+    const ios = render(<NativeFirstRun onClose={() => undefined} />);
+    await flush();
+    choose(new RegExp(fr.COPY.login));
+    expect([...screen.getByRole("dialog", { name: fr.COPY.login }).querySelectorAll("button.sb")].map((button) => button.textContent)).toEqual([fr.COPY.withEmail]);
+    ios.unmount();
+    mobile.providers = { google: true, apple: true };
 
     mobile.nativeOAuth = false;
     native.platform = "ios";
@@ -584,13 +601,21 @@ describe("ekran", async () => {
     choose(fr.COPY.withGoogle);
     await flush();
     expect(oauth.start).toHaveBeenCalledWith("google", "/ogretmen");
-    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
+    // 10 Aralık 2026: tarayıcının açılması akışı "görüldü" yapmaz (oturum açılınca öğrenci kabuğu işaretler).
+    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBeNull();
     expect(storage.readFirstRunAnswers()).toBeNull();
+    // Android: tarayıcıdan giriş yapmadan dönülünce düğmeler açılır.
+    expect(screen.getByRole("button", { name: fr.COPY.withApple }).hasAttribute("disabled")).toBe(true);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    tick(1500);
+    expect(screen.getByRole("button", { name: fr.COPY.withApple }).hasAttribute("disabled")).toBe(false);
 
     oauth.start.mockResolvedValueOnce("failed");
     choose(fr.COPY.withApple);
     await flush();
-    expect(screen.getByRole("status").textContent).toBe(fr.COPY.authFailed);
+    expect(screen.getByRole("alert").textContent).toContain(fr.COPY.authFailed);
+    expect(screen.getByRole("button", { name: "Tekrar dene" })).toBeTruthy();
 
     // E-posta web giriş sayfasına düşmez (10 Aralık 2026, PR-1): sayfanın ikinci görünümü.
     choose(fr.COPY.withEmail);

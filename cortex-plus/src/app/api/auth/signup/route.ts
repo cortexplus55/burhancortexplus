@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { isAppleRelayEmail } from "@/lib/auth/apple-relay";
 import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/server";
 import { guestLimit } from "@/lib/api/guards";
@@ -103,7 +104,8 @@ export async function POST(request: Request) {
     .select("domain")
     .eq("domain", emailDomain(email))
     .limit(1);
-  if (isDisposableEmail(email) || (blockedRows ?? []).length > 0) {
+  // Apple aktarım adresi tabloya yanlışlıkla eklense de reddedilmez (`apple-relay.ts`).
+  if (isDisposableEmail(email) || ((blockedRows ?? []).length > 0 && !isAppleRelayEmail(email))) {
     return NextResponse.json({ error: DISPOSABLE_EMAIL_MESSAGE }, { status: 400 });
   }
   // Aynı kutunun başka yazımı: önce profildeki kanonik adres (Faz 2 göçü), sonra auth tablosu üzerinden (eski hesaplar).

@@ -19,6 +19,8 @@ vi.mock("@/lib/supabase/client", () => ({
 
 import GirisPage from "@/app/giris/giris-inner";
 
+const SOCIAL = { enabled: { google: true, apple: false }, nativeOAuth: false };
+
 afterEach(() => {
   cleanup();
   push.mockReset();
@@ -36,7 +38,7 @@ describe("giriş sayfası", () => {
   it("does not follow an off-site next after a password login (open redirect)", async () => {
     search = "next=https://evil.example/steal";
     signInWithPassword.mockResolvedValue({ error: null });
-    render(<GirisPage />);
+    render(<GirisPage social={SOCIAL} />);
     submit();
     await waitFor(() => expect(push).toHaveBeenCalledWith("/ogretmen")); // 6 Kasım 2026: yedek ev /ogretmen
   });
@@ -44,7 +46,7 @@ describe("giriş sayfası", () => {
   it("still follows a same-site next", async () => {
     search = "next=/pay";
     signInWithPassword.mockResolvedValue({ error: null });
-    render(<GirisPage />);
+    render(<GirisPage social={SOCIAL} />);
     submit();
     await waitFor(() => expect(push).toHaveBeenCalledWith("/pay"));
   });
@@ -52,7 +54,7 @@ describe("giriş sayfası", () => {
   it("says the email needs confirming and offers a resend link instead of 'wrong credentials'", async () => {
     search = "";
     signInWithPassword.mockResolvedValue({ error: { message: "Email not confirmed" } });
-    render(<GirisPage />);
+    render(<GirisPage social={SOCIAL} />);
     submit();
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/doğrulaman gerekiyor/)));
     expect(screen.getByRole("link", { name: "yenisini gönder" }).getAttribute("href")).toBe("/email-dogrula");
@@ -60,7 +62,7 @@ describe("giriş sayfası", () => {
 
   it("shows the consent notice next to Google sign-in", () => {
     search = "";
-    render(<GirisPage />);
+    render(<GirisPage social={SOCIAL} />);
     expect(screen.getByText(/Google ile devam ederek/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Kullanım Koşulları" }).getAttribute("href")).toBe("/kullanim-kosullari");
   });
