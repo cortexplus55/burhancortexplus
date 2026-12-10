@@ -121,7 +121,7 @@ describe("2–3. karşılamanın ekran kartı yükü", () => {
 
   it("akış açıkken arkadaki sayfa çizilmez; çerez bandı uygulamada gizli", () => {
     const nativeCss = read("src/styles/native-app.css").replace(/\s+/g, " ");
-    expect(nativeCss).toContain("html.cx-native body:has(> .cpfr) > :not(.cpfr) { visibility: hidden; content-visibility: hidden; }");
+    expect(nativeCss).toContain("html.cx-native body:has(> .cpfr) > :not(.cpfr):not(:has(.cp-legal-dialog)) { visibility: hidden; content-visibility: hidden; }");
     expect(nativeCss).toContain("html.cx-native [data-cookie-banner] { display: none !important; }");
   });
 

@@ -134,8 +134,31 @@ for (const viewport of [
       await expect(sheet).toContainText("Hesabın doğrulanınca 25 Kredi Hediye yüklenir.");
       await expect(sheet).not.toContainText(/kart istemiyoruz/i);
       await info.attach("13-planini-kaydet", { body: await page.screenshot(), contentType: "image/png" });
+      // 10 Aralık 2026 (PR-2): kayıt sayfanın içinde biter. TYT sınıfı söylemediği için tek soru (sınıf), yaş ve iki
+      // okumalı onay verilmeden hiçbir şey saklanmaz; verilince ilk adım saklanır ve e-postayla kayıt görünümü açılır.
       await sheet.getByRole("button", { name: "E-posta ile devam et" }).click();
-      await expect(flow).toHaveCount(0);
+      expect(await page.evaluate(() => window.localStorage.getItem("cp.native.first-run.start.v1"))).toBeNull();
+      await sheet.getByRole("radio", { name: "12. sınıf" }).check();
+      await sheet.getByRole("radio", { name: "18 yaşında ya da büyüğüm" }).check();
+      for (const name of [/KVKK Aydınlatma Metni'ni okudum/, /Kullanım Koşulları'nı okudum/]) {
+        await sheet.getByRole("checkbox", { name }).click();
+        const reader = page.locator(".cp-legal-dialog");
+        await expect(reader).toBeVisible();
+        await reader.locator(".cp-legal-dialog-body").evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+        });
+        await reader.getByRole("button", { name: "Okudum, onaylıyorum" }).click();
+        await expect(reader).toHaveCount(0);
+      }
+      await sheet.getByRole("button", { name: "E-posta ile devam et" }).click();
+      await expect(flow.getByRole("button", { name: "Hesabımı aç" })).toBeVisible();
+      // İlk adım hesabı açma düğmesiyle saklanır (sunucu cevabı burada taklit; hesap açılmaz).
+      expect(await page.evaluate(() => window.localStorage.getItem("cp.native.first-run.start.v1"))).toBeNull();
+      await page.route("**/api/auth/signup", (route) => route.fulfill({ status: 409, json: { error: "Bu e-postayla daha önce hesap açılmış." } }));
+      await sheet.getByLabel("E-posta").fill("deniz@example.com");
+      await sheet.getByLabel("Şifre", { exact: true }).fill("Guclu1234");
+      await sheet.getByRole("button", { name: "Hesabımı aç" }).click();
+      await expect(sheet.getByRole("alert")).toHaveText("Bu e-postayla daha önce hesap açılmış.");
       const saved = await page.evaluate(() => JSON.parse(window.localStorage.getItem("cp.native.first-run.start.v1") ?? "null"));
       expect(saved).toMatchObject({ source: "hazir" });
     });

@@ -87,7 +87,8 @@ test.describe("uygulama içinde (Android)", () => {
     await expect(bar).toBeVisible();
     await expect(bar).toContainText("Bağlantı koptu — tekrar dene");
     const retry = bar.getByRole("button", { name: "Tekrar dene" });
-    expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // Çubuk giriş hareketiyle ve yazı tipi yüklenirken yerleşir; ölçü yerleşince alınır (şart aynı: 44 px).
+    await expect.poll(async () => (await retry.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await noHorizontalOverflow(page);
     await context.setOffline(false);
     await expect(bar).toHaveCount(0);
@@ -117,6 +118,28 @@ async function firstRunStep(page: Page, step: number, act: () => Promise<void>, 
     if ((await flow.getAttribute("data-step")) !== String(step)) await act();
     await expect(flow).toHaveAttribute("data-step", String(step), { timeout: 2_500 });
   }).toPass({ timeout });
+}
+
+/**
+ * Kayıt sayfasında yaş ve iki okumalı onay. Okuma penceresi akışın üstünde görünür olmalı (uygulamada akış açıkken
+ * arkadaki sayfa gizlenir; pencere bu kuraldan muaf).
+ */
+async function giveSignupConsent(page: Page) {
+  const sheet = page.locator(".cpfr").getByRole("dialog", { name: "Planını kaydet" });
+  await sheet.getByRole("radio", { name: "18 yaşında ya da büyüğüm" }).check();
+  for (const name of [/KVKK Aydınlatma Metni'ni okudum/, /Kullanım Koşulları'nı okudum/]) {
+    await sheet.getByRole("checkbox", { name }).click();
+    const reader = page.locator(".cp-legal-dialog");
+    await expect(reader).toBeVisible();
+    const box = await reader.boundingBox();
+    expect(box!.height).toBeGreaterThan(200);
+    await reader.locator(".cp-legal-dialog-body").evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await reader.getByRole("button", { name: "Okudum, onaylıyorum" }).click();
+    await expect(reader).toHaveCount(0);
+    await expect(sheet.getByRole("checkbox", { name })).toHaveAttribute("aria-checked", "true");
+  }
 }
 
 async function walkFirstRunToReady(page: Page) {
@@ -153,7 +176,7 @@ async function walkFirstRunToReady(page: Page) {
 test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
   test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("karşılama → sorular → plan → hesap adımı; cevaplar kayda taşınır, ikinci açılışta akış yok", async ({ page }) => {
+  test("karşılama → sorular → plan → kayıt sayfanın içinde: onaylar, eksik vurgusu, e-postayla hesap isteği", async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto("/kayit");
     const flow = page.locator(".cpfr");
@@ -168,22 +191,43 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     await noHorizontalOverflow(page);
     expect(await flow.evaluate((node) => node.scrollLeft)).toBe(0);
     await flow.getByRole("button", { name: "Planımı kaydet" }).click();
-    // Kayıt sayfası tasarımdaki gibi: başlık, profil satırı, giriş düğmeleri, hukuki satır. Apple / Google düğmeleri
-    // yalnız MOBILE_NATIVE_OAUTH açıkken çizilir; e-posta düğmesi her zaman vardır.
+    // Kayıt sayfası (10 Aralık 2026, PR-2): başlık, profil satırı, yaş ve iki okumalı onay, giriş düğmeleri. Apple /
+    // Google yalnız MOBILE_NATIVE_OAUTH açıkken; e-posta her zaman. Kayıt sihirbazı açılmaz.
     const sheet = flow.getByRole("dialog", { name: "Planını kaydet" });
     await expect(sheet.getByRole("heading", { name: /Çalışma planını\s+kaydet/ })).toBeVisible();
-    await expect(sheet.getByText(/Kullanım Koşulları/)).toBeVisible();
     const create = sheet.getByRole("button", { name: "E-posta ile devam et" });
     await expect(create).toBeVisible();
     expect((await create.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await create.click();
-    await expect(flow).toHaveCount(0);
-    // Sınıf ve hedef akıştan gelir: sihirbaz doğrudan hesap adımında açılır (yaş beyanı ve metin onayları orada).
-    await expect(page.getByRole("heading", { name: "Hesabını oluştur" })).toBeVisible({ timeout: 30_000 });
-    await page.goto("/kayit");
-    await page.waitForLoadState("domcontentloaded");
-    await expect(page.getByRole("heading", { name: "Hesabını oluştur" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(".cpfr")).toHaveCount(0);
+    // Onaysız: kayıt görünümü açılmaz, yaş satırı vurgulanır.
+    await expect(sheet.locator('[data-row="age"]')).toHaveAttribute("data-missing", "true");
+    await expect(sheet.getByRole("button", { name: "Hesabımı aç" })).toHaveCount(0);
+    await giveSignupConsent(page);
+    await expect(sheet.locator("[data-missing]")).toHaveCount(0);
+    await create.click();
+    const requests: Record<string, unknown>[] = [];
+    await page.route("**/api/auth/signup", async (route) => {
+      requests.push(route.request().postDataJSON());
+      await route.fulfill({ status: 409, json: { error: "Bu e-postayla daha önce hesap açılmış." } });
+    });
+    await sheet.getByLabel("E-posta").fill("deniz@example.com");
+    await sheet.getByLabel("Şifre", { exact: true }).fill("Guclu1234");
+    await sheet.getByRole("button", { name: "Hesabımı aç" }).click();
+    await expect(sheet.getByRole("alert")).toHaveText("Bu e-postayla daha önce hesap açılmış.");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      email: "deniz@example.com",
+      fullName: "Deniz",
+      gradeLevel: "12. sınıf",
+      learningGoal: "Okul sınavları",
+      termsAccepted: true,
+      kvkkAccepted: true,
+      ageConfirmed: true,
+    });
+    // Sayfa açık kalır; kayıt sihirbazına gidilmedi.
+    await expect(flow).toHaveCount(1);
+    expect(new URL(page.url()).pathname).toBe("/kayit");
+    await noHorizontalOverflow(page);
   });
 
   test("hareket azaltmada akış anında ilerler; örnek ders girişsiz açılır, veli ödeme satırı görünmez", async ({ page }) => {
@@ -338,6 +382,41 @@ for (const size of [
       expect(button.y + button.height).toBeLessThanOrEqual(Math.round(size.height * 0.55));
       await expect(page).toHaveURL(/\/kayit/);
       await expect(page.getByText("Ücretsiz dene")).toHaveCount(0);
+    });
+
+    test("kayıt sayfası: onaylar sayfanın içinde, eksik satır görünür, kayıt görünümünde klavyede düğme görünür", async ({ page }, testInfo) => {
+      test.setTimeout(150_000);
+      await page.goto("/kayit");
+      await expect(page.locator(".cpfr")).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+      await walkFirstRunToReady(page);
+      const flow = page.locator(".cpfr");
+      await flow.getByRole("button", { name: "Planımı kaydet" }).click();
+      const sheet = flow.getByRole("dialog", { name: "Planını kaydet" });
+      await expect(sheet).toBeVisible();
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: testInfo.outputPath(`kayit-sayfasi-${size.width}.png`) });
+      await sheet.getByRole("button", { name: "E-posta ile devam et" }).click();
+      const missing = sheet.locator('[data-row="age"]');
+      await expect(missing).toHaveAttribute("data-missing", "true");
+      // Vurgulanan satır görünür alanda (sayfa oraya kayar).
+      await expect(missing).toBeInViewport();
+      await expect(sheet.getByRole("alert")).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`kayit-eksik-${size.width}.png`) });
+      // Dokunma hedefleri: yaş seçenekleri, onay satırları, düğmeler.
+      expect(await smallTargets(page, ".cpfr .sheet button.sb, .cpfr .sheet .cp-age-choice, .cpfr .sheet .cp-legal-row")).toEqual([]);
+      await giveSignupConsent(page);
+      await page.screenshot({ path: testInfo.outputPath(`kayit-onaylandi-${size.width}.png`) });
+      await sheet.getByRole("button", { name: "E-posta ile devam et" }).click();
+      const email = sheet.getByLabel("E-posta");
+      await expect(email).toBeVisible();
+      await email.focus();
+      // Klavye: görünür alan küçülür, sayfa onun üstüne çıkar; düğme görünür kalır.
+      await page.setViewportSize({ width: size.width, height: Math.round(size.height * 0.55) });
+      await page.evaluate(() => window.visualViewport?.dispatchEvent(new Event("resize")));
+      await expect(sheet.getByRole("button", { name: "Hesabımı aç" })).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`kayit-eposta-klavye-${size.width}.png`) });
+      await page.setViewportSize(size);
+      await noHorizontalOverflow(page);
     });
 
     test("çerez bandı uygulamada yok, analitik yüklenmez; giriş sayfasında pazarlama başlığı yok", async ({ browser }) => {

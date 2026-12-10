@@ -72,6 +72,8 @@ export type FirstRunAnswers = {
   startHour: number;
   style: StyleId;
   source: SourceId | "";
+  /** Kayıt sayfasında sorulan tek soru (10 Aralık 2026, PR-2): ayrıntı sınıfı söylemiyorsa (TYT/AYT) sınıf. */
+  grade: string;
 };
 
 export const EMPTY_ANSWERS: FirstRunAnswers = {
@@ -85,6 +87,7 @@ export const EMPTY_ANSWERS: FirstRunAnswers = {
   startHour: 18,
   style: "adim",
   source: "",
+  grade: "",
 };
 
 export const MINUTES_MIN = 5;
@@ -103,7 +106,7 @@ export const GOALS: (Option & { id: GoalId })[] = [
   { id: "akad", title: "KPSS · TUS · DUS · ALES", hint: "DGS · YDS · dosya yüklemeden başla", hue: "c" },
 ];
 
-/** `gradeLevel` yoksa (TYT / AYT: sınıf bilinmiyor) kayıt sihirbazı sınıfı kendi adımında sorar. */
+/** `gradeLevel` yoksa (TYT / AYT: sınıf bilinmiyor) sınıf "Planını kaydet" sayfasında tek soru olarak sorulur (10 Aralık 2026). */
 type Detail = Option & { gradeLevel?: string; learningGoal: string };
 
 const SCHOOL = "Okul sınavları";
@@ -333,6 +336,16 @@ export const COPY = {
   close: "Kapat",
   // Uygulama içinde e-postayla giriş (10 Aralık 2026, PR-1): "Giriş yap" sayfasının ikinci görünümü; web giriş
   // sayfasına düşülmez.
+  // Kayıt sayfası (10 Aralık 2026, PR-2): kayıt sayfanın içinde biter; sihirbaz açılmaz.
+  gradeQuestion: "Kaçıncı sınıftasın?",
+  gradeHint: "Kayıt için tek soru; konuları buna göre açarız.",
+  consentHeading: "Kaydetmeden önce",
+  signupTitle: "~E-postanla/*hesap* *aç.*",
+  signupBody: "Şifre en az 8 karakter; büyük harf, küçük harf ve rakam içersin. Doğrulama bağlantısı e-postana gelir.",
+  createAccount: "Hesabımı aç",
+  creatingAccount: "Hesabın açılıyor…",
+  otherSignupWays: "Diğer kayıt yolları",
+  accountCreatedLogin: "Hesabın açıldı ama giriş yapılamadı. E-posta ve şifrenle giriş yap.",
   emailTitle: "~E-postanla/*giriş* *yap.*",
   emailBody: "Hesabının e-postası ve şifresi.",
   emailLabel: "E-posta",
@@ -620,12 +633,31 @@ export type FirstRunSignupPreset = {
 };
 
 /** Kayıt sihirbazına giden ön dolum: yalnız kayıttaki bildiğimiz değerler. */
+/**
+ * Ayrıntı sınıfı söylemiyorsa (YKS'de TYT/AYT) kayıt sayfasında tek soru (10 Aralık 2026, PR-2). Seçenekler kayıttaki
+ * bildiğimiz değerler (`GRADE_OPTIONS`); YKS'ye giren 11, 12 ya da mezun.
+ */
+export const SIGNUP_GRADE_CHOICES = ["11. sınıf", "12. sınıf", "Mezun"] as const;
+
+/** Cevaplardan çıkmayan zorunlu kayıt alanı (yoksa null). */
+export function missingSignupField(answers: FirstRunAnswers): "grade" | null {
+  return signupPresetFrom(answers).gradeLevel ? null : "grade";
+}
+
+/**
+ * Kayıt sayfası sınıfı sorar mı: seçilen ayrıntı sınıfı söylemiyorsa (YKS'de TYT ve AYT). Öğrenci sınıfı seçince de
+ * soru görünür kalır (seçtiğini görür, değiştirebilir); `missingSignupField` ise yalnız henüz seçilmediyse "grade" der.
+ */
+export function signupAsksGrade(answers: FirstRunAnswers): boolean {
+  return !detailOf(answers)?.gradeLevel;
+}
+
 export function signupPresetFrom(answers: FirstRunAnswers): FirstRunSignupPreset {
   const detail = detailOf(answers);
   const known = new Set(SUBJECT_OPTIONS.map((subject) => subject.label));
   return {
     fullName: answers.name.trim(),
-    gradeLevel: detail?.gradeLevel,
+    gradeLevel: detail?.gradeLevel ?? ((SIGNUP_GRADE_CHOICES as readonly string[]).includes(answers.grade) ? answers.grade : undefined),
     learningGoal: detail?.learningGoal,
     focusSubject: answers.subjects.find((subject) => known.has(subject)),
     tutorStyle: styleOf(answers).tutorStyle,
@@ -651,6 +683,7 @@ export function parseAnswers(raw: string | null | undefined): FirstRunAnswers | 
       startHour: clampHour(Number(value.startHour) || EMPTY_ANSWERS.startHour),
       style: STYLES.some((item) => item.id === value.style) ? (value.style as StyleId) : EMPTY_ANSWERS.style,
       source: SOURCES.find((item) => item.id === value.source)?.id ?? "",
+      grade: typeof value.grade === "string" && (SIGNUP_GRADE_CHOICES as readonly string[]).includes(value.grade) ? value.grade : "",
     };
   } catch {
     return null;

@@ -8,8 +8,25 @@ import { startNativeOAuth, type NativeOAuthProvider } from "@/lib/platform/nativ
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
 import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
+import { createEmailAccount } from "@/lib/auth/email-signup";
+import { completeSignupWithRetry } from "@/lib/auth/finish-signup";
+import { passwordIssues } from "@/lib/auth/password";
+import { DISPOSABLE_EMAIL_MESSAGE, isDisposableEmail } from "@/lib/auth/email-policy";
+import { signupConsentIssue, type SignupConsentKey } from "@/lib/legal/signup-consent";
+import { ReadGate, type ReadGateChange } from "@/components/legal/read-gate";
+import { AgeDeclarationField, EMPTY_AGE, ageDeclarationOf, type AgeValue } from "@/components/legal/age-declaration";
+import {
+  clearSignupPayload,
+  firstRunEmailSignupBody,
+  firstRunSignupPayload,
+  readReferralCode,
+  stashSignupPayload,
+} from "@/lib/platform/first-run-signup";
 import {
   COPY,
+  SIGNUP_GRADE_CHOICES,
+  signupAsksGrade,
+  missingSignupField,
   DEMO,
   DETAILS,
   EMPTY_ANSWERS,
@@ -93,7 +110,10 @@ import "@/styles/first-run.css";
  * ister (`usePasswordSignIn`, web giriş sayfasıyla ortak); klavye açılınca alan ve düğme görünür kalır.
  */
 
-type Sheet = "" | "save" | "login" | "exit" | "email";
+type Sheet = "" | "save" | "login" | "exit" | "email" | "signup";
+/** Kayıt sayfasında eksik olan ilk şey: tek soru (sınıf) ya da onaylardan biri. */
+type SignupGap = SignupConsentKey | "grade";
+const UNREAD: ReadGateChange = { checked: false, evidence: null };
 type Ui = {
   step: number;
   /** Plan adımı önce kurulur (`build`), halka dolunca plan kartı açılır (`plan`). */
@@ -195,6 +215,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [oauth, setOauth] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const login = usePasswordSignIn();
+  // Kayıt sayfası (10 Aralık 2026, PR-2): onaylar ve e-postayla hesap açma sayfanın içinde.
+  const [age, setAge] = useState<AgeValue>(EMPTY_AGE);
+  const [kvkk, setKvkk] = useState<ReadGateChange>(UNREAD);
+  const [terms, setTerms] = useState<ReadGateChange>(UNREAD);
+  const [gap, setGap] = useState<{ key: SignupGap; message: string } | null>(null);
+  const [signupEmail, setSignupEmail] = useState("");
+  const [signupPassword, setSignupPassword] = useState("");
+  const [signupShow, setSignupShow] = useState(false);
+  const [signupBusy, setSignupBusy] = useState(false);
+  const [signupError, setSignupError] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const sheetOpener = useRef<HTMLElement | null>(null);
@@ -380,10 +410,17 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   const back = useCallback((): boolean => {
     const { step, sheet, phase } = latest.current.ui;
+    // Okuma penceresi (KVKK, Kullanım Koşulları) açıksa geri yalnız onu kapatır; kayıt sayfası yerinde kalır.
+    const reader = document.querySelector<HTMLElement>(".cp-legal-dialog .cp-legal-close");
+    if (reader) {
+      reader.click();
+      return true;
+    }
     if (sheet) {
-      // E-posta görünümünden geri: giriş yollarına; öbür sayfalar kapanır.
+      // E-posta görünümünden geri: giriş (ya da kayıt) yollarına; öbür sayfalar kapanır.
       if (sheet === "email" && !login.loading) patch({ sheet: "login" });
-      else closeSheet();
+      else if (sheet === "signup" && !signupBusy) patch({ sheet: "save" });
+      else if (!signupBusy) closeSheet();
       return true;
     }
     if (step === STEP.ready) {
@@ -395,7 +432,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     if (previous === null) return false;
     go(previous, "b");
     return true;
-  }, [closeSheet, go, login.loading, openSheet, patch]);
+  }, [closeSheet, go, login.loading, openSheet, patch, signupBusy]);
 
   useEffect(() => {
     setNativeBackHandler(back);
@@ -408,6 +445,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     if (!sheetOpen) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Okuma penceresi kendi Esc'ini işler; sayfa kapanmaz.
+      if (document.querySelector(".cp-legal-dialog")) return;
       event.preventDefault();
       back();
     };
@@ -448,13 +487,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   }, [sheetOpen]);
 
   const finish = useCallback(
-    (to: "/kayit" | "/giris" | "/ornek" | "/sifremi-unuttum") => {
-      if (to === "/kayit") {
-        const saved = latest.current.answers;
-        saveFirstRunAnswers(saved);
-        // İlk adım yalnız saklanır: hesap açılıp doğrulanınca giriş sonrası açılış başlatır.
-        if (saved.source) saveFirstRunStart(saved.source);
-      }
+    (to: "/ornek" | "/sifremi-unuttum") => {
+      // Kayıt artık sayfanın içinde biter (10 Aralık 2026, PR-2); cevaplar ve ilk adım `prepareSignup`ta saklanır.
       markFirstRunSeen();
       announceFirstRunDone();
       void triggerHaptic("light");
@@ -489,6 +523,106 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     },
     [authBusy, say],
   );
+
+  /**
+   * Kayıt sayfası hazır mı (10 Aralık 2026, PR-2): cevaplardan çıkmayan tek soru (sınıf) ve üç onay. Eksik varsa düğme
+   * çalışmaz, eksik satır vurgulanır ve oraya kaydırılır (düğme sebepsiz soluk bekletilmez).
+   */
+  const signupGapFor = (current: FirstRunAnswers): { key: SignupGap; message: string } | null => {
+    if (missingSignupField(current) === "grade") return { key: "grade", message: COPY.gradeQuestion };
+    return signupConsentIssue(ageDeclarationOf(age), kvkk, terms);
+  };
+  const signupGap = () => signupGapFor(latest.current.answers);
+
+  const requireSignupReady = (): boolean => {
+    const missing = signupGap();
+    setGap(missing);
+    if (!missing) return true;
+    void triggerHaptic("warning");
+    window.requestAnimationFrame(() => {
+      const row = sheetRef.current?.querySelector<HTMLElement>(`[data-row="${missing.key}"]`);
+      if (row && typeof row.scrollIntoView === "function") {
+        row.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      }
+    });
+    return false;
+  };
+
+  /** Yük hazırlanır ve bırakılır; cevaplar ve ilk adım saklanır (giriş sonrası açılış okur). */
+  const prepareSignup = () => {
+    if (!requireSignupReady()) return null;
+    const saved = latest.current.answers;
+    saveFirstRunAnswers(saved);
+    if (saved.source) saveFirstRunStart(saved.source);
+    const payload = firstRunSignupPayload(saved, { age: ageDeclarationOf(age), kvkk, terms }, { referralCode: readReferralCode() });
+    stashSignupPayload(payload);
+    return payload;
+  };
+
+  /** Apple / Google ile kayıt: web'deki Google kaydıyla aynı yol (yük bırakılır, dönüşte `/kayit/tamamla` yazar). */
+  const signUpWith = async (provider: NativeOAuthProvider) => {
+    if (authBusy) return;
+    if (!prepareSignup()) return;
+    setAuthBusy(true);
+    void triggerHaptic("light");
+    const outcome = await startNativeOAuth(provider, "/kayit/tamamla");
+    if (outcome === "redirected" || outcome === "opened") {
+      markFirstRunSeen();
+      if (outcome === "redirected") return;
+    } else if (outcome === "failed") say(COPY.authFailed);
+    else if (outcome === "unavailable") say(COPY.authUpdate);
+    setAuthBusy(false);
+  };
+
+  /** E-postayla kayıt: sayfanın içinde biter; sihirbaz açılmaz. Hesap açılınca öğrenci doğrudan ana ekrana düşer. */
+  const emailSignUp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (signupBusy) return;
+    const issue = passwordIssues(signupPassword)[0];
+    if (issue) {
+      setSignupError(issue);
+      return;
+    }
+    if (isDisposableEmail(signupEmail)) {
+      setSignupError(DISPOSABLE_EMAIL_MESSAGE);
+      return;
+    }
+    const payload = prepareSignup();
+    if (!payload) {
+      patch({ sheet: "save" });
+      return;
+    }
+    setSignupBusy(true);
+    setSignupError("");
+    void triggerHaptic("light");
+    const result = await createEmailAccount(firstRunEmailSignupBody(payload, signupEmail, signupPassword));
+    if (result.kind === "error") {
+      setSignupBusy(false);
+      setSignupError(result.message);
+      void triggerHaptic("warning");
+      return;
+    }
+    if (result.kind === "created") {
+      setSignupBusy(false);
+      login.setEmail(signupEmail.trim());
+      patch({ sheet: "email" });
+      say(COPY.accountCreatedLogin);
+      return;
+    }
+    const done = await completeSignupWithRetry(payload);
+    void triggerHaptic("success");
+    markFirstRunSeen();
+    announceFirstRunDone();
+    onClose();
+    if (done.ok) {
+      clearSignupPayload();
+      router.replace(guestHandoffTarget(done.redirectTo, { explicitNext: false }));
+      router.refresh();
+      return;
+    }
+    // Profil yazılamadıysa tamamlama sayfası bırakılan yükle yeniden dener.
+    router.push("/kayit/tamamla");
+  };
 
   /** E-postayla giriş: web giriş sayfasıyla aynı mantık; başarıda akış kapanır ve ana ekran açılır. */
   const emailSignIn = async (event: FormEvent<HTMLFormElement>) => {
@@ -596,6 +730,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const styleIndex = STYLES.findIndex((item) => item.id === style.id);
   const reaction = minutesReaction(answers.minutes);
   const weekly = durationLabel(answers.minutes * 7);
+  // Kayıt sayfasında vurgulanan eksik: öğrenci düzelttikçe bir sonrakine geçer, hepsi tamamsa kalkar.
+  const liveGap = gap ? signupGapFor(answers) : null;
   const ctaLabel =
     step === STEP.welcome
       ? COPY.start
@@ -1450,6 +1586,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             role="dialog"
             aria-modal="true"
             aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : COPY.saveLabel}
+            aria-busy={signupBusy || undefined}
           >
             <div className="grip" />
             {ui.sheet === "exit" ? (
@@ -1475,6 +1612,72 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     {COPY.exitLeave}
                   </button>
                 </div>
+              </>
+            ) : ui.sheet === "signup" ? (
+              <>
+                <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
+                  <Icon name="cross" size={16} width={2.4} />
+                </button>
+                <SheetTitle source={COPY.signupTitle} padded />
+                <p className="sub" style={{ fontSize: 14 }}>
+                  {COPY.signupBody}
+                </p>
+                <form className="lf" onSubmit={(event) => void emailSignUp(event)}>
+                  <label className="fl2">
+                    <span className="mono">{COPY.emailLabel}</span>
+                    <input
+                      className="fi"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      enterKeyHint="next"
+                      value={signupEmail}
+                      onChange={(event) => setSignupEmail(event.target.value)}
+                      aria-invalid={signupError ? true : undefined}
+                    />
+                  </label>
+                  <div className="fl2">
+                    <label className="mono" htmlFor="cpfr-signup-password">
+                      {COPY.passwordLabel}
+                    </label>
+                    <span className="pw">
+                      <input
+                        id="cpfr-signup-password"
+                        className="fi"
+                        type={signupShow ? "text" : "password"}
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        enterKeyHint="go"
+                        value={signupPassword}
+                        onChange={(event) => setSignupPassword(event.target.value)}
+                        aria-invalid={signupError ? true : undefined}
+                        aria-describedby={signupError ? "cpfr-signup-error" : undefined}
+                      />
+                      <button type="button" className="eye" aria-label={signupShow ? COPY.hidePassword : COPY.showPassword} aria-pressed={signupShow} onClick={() => setSignupShow((current) => !current)}>
+                        <Icon name={signupShow ? "eyeOff" : "eye"} size={18} width={1.9} />
+                      </button>
+                    </span>
+                  </div>
+                  {signupError ? (
+                    <p className="fe" id="cpfr-signup-error" role="alert">
+                      {signupError}
+                    </p>
+                  ) : null}
+                  <button type="submit" className="cta" style={{ flex: "none", marginTop: 6 }} disabled={signupBusy} aria-busy={signupBusy}>
+                    {signupBusy ? COPY.creatingAccount : COPY.createAccount}
+                  </button>
+                </form>
+                {oauth ? (
+                  <div className="la">
+                    <button type="button" className="lk" onClick={() => patch({ sheet: "save" })}>
+                      {COPY.otherSignupWays}
+                    </button>
+                  </div>
+                ) : null}
               </>
             ) : ui.sheet === "email" ? (
               <>
@@ -1502,10 +1705,13 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                       aria-invalid={login.error ? true : undefined}
                     />
                   </label>
-                  <label className="fl2">
-                    <span className="mono">{COPY.passwordLabel}</span>
+                  <div className="fl2">
+                    <label className="mono" htmlFor="cpfr-login-password">
+                      {COPY.passwordLabel}
+                    </label>
                     <span className="pw">
                       <input
+                        id="cpfr-login-password"
                         className="fi"
                         type={login.showPassword ? "text" : "password"}
                         autoComplete="current-password"
@@ -1520,7 +1726,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                         <Icon name={login.showPassword ? "eyeOff" : "eye"} size={18} width={1.9} />
                       </button>
                     </span>
-                  </label>
+                  </div>
                   {login.error ? (
                     <p className="fe" id="cpfr-login-error" role="alert">
                       {login.error}
@@ -1574,29 +1780,92 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     </span>
                   </div>
                 ) : null}
+                {ui.sheet === "save" && signupAsksGrade(answers) ? (
+                  <div className="cr" data-row="grade" data-missing={liveGap?.key === "grade" || undefined}>
+                    <div className="mono" style={{ color: "#8f8f99" }}>
+                      {COPY.gradeQuestion}
+                    </div>
+                    <div className="pills" role="radiogroup" aria-label={COPY.gradeQuestion} style={{ marginTop: 8 }}>
+                      {SIGNUP_GRADE_CHOICES.map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          role="radio"
+                          aria-checked={answers.grade === choice}
+                          className={`chip pk${answers.grade === choice ? " on" : ""}`}
+                          onClick={() => pick({ grade: choice })}
+                        >
+                          {choice}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="fh2" style={{ marginTop: 6, color: "#8f8f99" }}>
+                      {COPY.gradeHint}
+                    </p>
+                  </div>
+                ) : null}
+                {ui.sheet === "save" ? (
+                  <div className="cs" data-consent>
+                    <div className="cr" data-row="age" data-missing={liveGap?.key === "age" || undefined}>
+                      <AgeDeclarationField value={age} onChange={setAge} />
+                    </div>
+                    <div className="cr" data-row="kvkk" data-missing={liveGap?.key === "kvkk" || undefined}>
+                      <ReadGate
+                        docId="kvkk_aydinlatma"
+                        linkText="KVKK Aydınlatma Metni"
+                        after="'ni okudum ve anladım."
+                        ariaLabel="KVKK Aydınlatma Metni'ni okudum ve anladım"
+                        checked={kvkk.checked}
+                        onChange={setKvkk}
+                      />
+                    </div>
+                    <div className="cr" data-row="terms" data-missing={liveGap?.key === "terms" || undefined}>
+                      <ReadGate
+                        docId="kullanim_kosullari"
+                        linkText="Kullanım Koşulları"
+                        after="'nı okudum ve kabul ediyorum."
+                        ariaLabel="Kullanım Koşulları'nı okudum ve kabul ediyorum"
+                        checked={terms.checked}
+                        onChange={setTerms}
+                      />
+                    </div>
+                    {liveGap ? (
+                      <p className="fe" role="alert">
+                        {liveGap.message}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 16 }}>
                   {oauth && platform === "ios" ? (
-                    <button type="button" className="sb w" disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("apple") : finish("/kayit"))}>
+                    <button type="button" className="sb w" disabled={authBusy} onClick={() => void (ui.sheet === "login" ? signIn("apple") : signUpWith("apple"))}>
                       <AppleMark />
                       {COPY.withApple}
                     </button>
                   ) : null}
                   {oauth ? (
-                    <button type="button" className={`sb ${platform === "ios" ? "d" : "w"}`} disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("google") : finish("/kayit"))}>
+                    <button type="button" className={`sb ${platform === "ios" ? "d" : "w"}`} disabled={authBusy} onClick={() => void (ui.sheet === "login" ? signIn("google") : signUpWith("google"))}>
                       <GoogleMark color={platform === "ios" ? "#fff" : "#050506"} />
                       {COPY.withGoogle}
                     </button>
                   ) : null}
-                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => (ui.sheet === "login" ? patch({ sheet: "email" }) : finish("/kayit"))}>
+                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => {
+                      if (ui.sheet === "login") patch({ sheet: "email" });
+                      else if (requireSignupReady()) patch({ sheet: "signup" });
+                    }}
+                  >
                     <Icon name="mail" size={18} width={1.8} />
                     {COPY.withEmail}
                   </button>
                 </div>
-                <p style={{ margin: "14px 0 0", fontSize: 12, lineHeight: 1.45, color: "#7C7C86", textAlign: "center" }}>
-                  {COPY.legalLead} <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalTerms}</span> {COPY.legalAnd}{" "}
-                  <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalPrivacy}</span>
-                  {COPY.legalTail}
-                </p>
+                {/* Kayıtta onay açık ve okumalı (yukarıdaki kutular); bu satır yalnız girişte. */}
+                {ui.sheet === "login" ? (
+                  <p style={{ margin: "14px 0 0", fontSize: 12, lineHeight: 1.45, color: "#7C7C86", textAlign: "center" }}>
+                    {COPY.legalLead} <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalTerms}</span> {COPY.legalAnd}{" "}
+                    <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalPrivacy}</span>
+                    {COPY.legalTail}
+                  </p>
+                ) : null}
               </>
             )}
           </div>

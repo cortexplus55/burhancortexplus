@@ -21,6 +21,8 @@ import {
 } from "@/components/legal/age-declaration";
 import type { ConsentEvidence } from "@/lib/legal/consent-evidence";
 import { ageProblem } from "@/lib/legal/consent-age";
+import { signupAcceptance, signupConsentEvidence, signupConsentIssue } from "@/lib/legal/signup-consent";
+import { createEmailAccount } from "@/lib/auth/email-signup";
 import { createClient } from "@/lib/supabase/client";
 import { passwordIssues } from "@/lib/auth/password";
 import {
@@ -124,24 +126,16 @@ export function SignupWizard() {
     return () => window.removeEventListener(FIRST_RUN_DONE_EVENT, apply);
   }, [steps]);
 
-  /** Onay adımında eksik olan ilk şey (yoksa null). Google ve e-posta yolu aynı kuralı kullanır. */
+  /**
+   * Onay adımında eksik olan ilk şey (yoksa null). Google ve e-posta yolu aynı kuralı kullanır; uygulamanın
+   * "Planını kaydet" sayfası da (`signup-consent.ts`, 10 Aralık 2026).
+   */
   function consentIssue(): string | null {
-    const ageIssue = ageProblem(ageDeclarationOf(age));
-    if (ageIssue) return ageIssue;
-    if (!kvkkRead.checked || !kvkkRead.evidence) {
-      return "KVKK Aydınlatma Metni'ni açıp sonuna kadar okumalı ve onaylamalısın.";
-    }
-    if (!termsRead.checked || !termsRead.evidence) {
-      return "Kullanım Koşulları'nı açıp sonuna kadar okumalı ve kabul etmelisin.";
-    }
-    return null;
+    return signupConsentIssue(ageDeclarationOf(age), kvkkRead, termsRead)?.message ?? null;
   }
 
   function consentEvidence(): ConsentEvidence {
-    return {
-      ...(kvkkRead.evidence ? { kvkk_aydinlatma: kvkkRead.evidence } : {}),
-      ...(termsRead.evidence ? { kullanim_kosullari: termsRead.evidence } : {}),
-    };
+    return signupConsentEvidence(kvkkRead, termsRead);
   }
 
   function buildPayload(): SignupPayload {
@@ -169,9 +163,7 @@ export function SignupWizard() {
       ageDeclaration: ageDeclarationOf(age) ?? undefined,
       marketingEmail: marketing || undefined,
       // Faz 2 (madde 6): Google ile kayıtta da aynı üç onay sunucuya gider (yük `/kayit/tamamla`da okunur).
-      ...(kvkkRead.checked && kvkkRead.evidence ? { kvkkAccepted: true as const } : {}),
-      ...(termsRead.checked && termsRead.evidence ? { termsAccepted: true as const } : {}),
-      ...(!ageProblem(ageDeclarationOf(age)) ? { ageConfirmed: true as const } : {}),
+      ...signupAcceptance(ageDeclarationOf(age), kvkkRead, termsRead),
     };
   }
 
@@ -284,57 +276,38 @@ export function SignupWizard() {
     // 8 Kasım 2026: Supabase'in kendi kayıt yolu (`auth.signUp` + kendi e-postası) KALDIRILDI. O e-posta gelmiyordu
     // (saatte 30, Gmail SMTP) ve öğrenciyi "doğrulama e-postası bekleniyor" ekranında bırakıyordu. Uç düşerse
     // (5xx, ağ) aynı uca bir kez daha denenir; yine düşerse öğrenci nedenini bilerek yeniden dener.
-    const failedText = "Kayıt şu an tamamlanamadı. Birkaç saniye sonra yeniden dene.";
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const response = await fetch("/api/auth/signup", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email,
-            password,
-            fullName: payload.fullName,
-            gradeLevel: payload.gradeLevel,
-            learningGoal: payload.learningGoal,
-            tutorStyle: payload.tutorStyle,
-            avatarEmoji: payload.avatarEmoji,
-            consentAcceptedAt: payload.consentAcceptedAt,
-            consentEvidence: payload.consentEvidence,
-            ageDeclaration: payload.ageDeclaration,
-            marketingEmail: payload.marketingEmail,
-            next: safeNextPath(searchParams.get("next"), ""),
-            referralCode: payload.referralCode,
-            // Faz 2 (madde 6): sunucu üç onayı da `true` olarak ister; buraya yalnız consentIssue() geçince gelinir.
-            termsAccepted: termsRead.checked === true,
-            kvkkAccepted: kvkkRead.checked === true,
-            ageConfirmed: !ageProblem(ageDeclarationOf(age)),
-          }),
-        });
-        const body = (await response.json().catch(() => ({}))) as { error?: string; fallback?: boolean };
-        if (response.ok) {
-          const { error: signInError } = await createClient().auth.signInWithPassword({ email, password });
-          if (!signInError) {
-            router.refresh();
-            router.push("/kayit/tamamla");
-            return;
-          }
-          setLoading(false);
-          toast.error("Hesabın açıldı ama giriş yapılamadı. Giriş sayfasından e-posta ve şifrenle devam et.");
-          router.push("/giris");
-          return;
-        }
-        if (response.status < 500 && !body.fallback) {
-          setLoading(false);
-          toast.error(body.error ?? failedText);
-          return;
-        }
-      } catch {
-        /* ağ kopması: bir kez daha denenir */
-      }
-      if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, 1_500));
+    // Ortak yol (10 Aralık 2026, `email-signup.ts`): uygulamanın "Planını kaydet" sayfası da aynısını kullanır.
+    const result = await createEmailAccount({
+      email,
+      password,
+      fullName: payload.fullName,
+      gradeLevel: payload.gradeLevel,
+      learningGoal: payload.learningGoal,
+      tutorStyle: payload.tutorStyle,
+      avatarEmoji: payload.avatarEmoji,
+      consentAcceptedAt: payload.consentAcceptedAt,
+      consentEvidence: payload.consentEvidence,
+      ageDeclaration: payload.ageDeclaration,
+      marketingEmail: payload.marketingEmail,
+      next: safeNextPath(searchParams.get("next"), ""),
+      referralCode: payload.referralCode,
+      // Faz 2 (madde 6): sunucu üç onayı da `true` olarak ister; buraya yalnız consentIssue() geçince gelinir.
+      termsAccepted: termsRead.checked === true,
+      kvkkAccepted: kvkkRead.checked === true,
+      ageConfirmed: !ageProblem(ageDeclarationOf(age)),
+    });
+    if (result.kind === "signed-in") {
+      router.refresh();
+      router.push("/kayit/tamamla");
+      return;
     }
     setLoading(false);
-    toast.error(failedText);
+    if (result.kind === "created") {
+      toast.error("Hesabın açıldı ama giriş yapılamadı. Giriş sayfasından e-posta ve şifrenle devam et.");
+      router.push("/giris");
+      return;
+    }
+    toast.error(result.message);
   }
 
   /** Google ve (uygulamada) Apple ile kayıt: onay kutuları ve kayıt bilgisi dönüşten önce hazırlanır. */

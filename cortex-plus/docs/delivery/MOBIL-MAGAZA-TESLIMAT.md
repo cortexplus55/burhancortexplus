@@ -84,6 +84,9 @@ da sunulur; ikisi aynı anahtarla açılır (`MOBILE_NATIVE_OAUTH=on`). Önce:
 Anahtar kapalıyken uygulamada e-posta ve şifre ile giriş (bugünkü davranış); Apple incelemesi bu durumda Apple ile
 giriş istemez çünkü üçüncü taraf girişi yoktur.
 
+Kayıt da aynı pencereden (10 Aralık 2026): ilk açılışın "Planını kaydet" sayfasında yaş ve iki okumalı onaydan sonra
+Apple / Google kayıt yükünü bırakır ve `/kayit/tamamla` dönüşüyle açılır; ek bir ayar gerekmez.
+
 ## 6. Google Play'e ilk AAB
 
 1. **Play Console** (25 $ bir kez): Uygulama oluştur → ad "Cortex Plus", dil Türkçe, uygulama, ücretsiz.
