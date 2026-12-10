@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { CalendarClock, ChevronRight, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
@@ -10,16 +10,9 @@ import { PrepDeleteButton } from "@/components/parity/prep-delete-button";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import { WRITTEN_EXAM_AVAILABILITY } from "@/lib/marketing/plan-copy";
-import {
-  draftStarted,
-  dropExamWizardDraft,
-  fetchExamWizardDraft,
-  readExamWizardDraft,
-  startedDraft,
-  writeExamWizardDraft,
-  type ExamWizardDraft,
-  setExamWizardDraftOwner,
-} from "@/lib/learning/exam-wizard-draft";
+import { setExamWizardDraftOwner } from "@/lib/learning/exam-wizard-draft";
+import { useWizardDraft } from "@/components/parity/use-wizard-draft";
+import { MobileExamList, NewPrepOptions } from "@/components/mobile/mobile-exam-list";
 
 export type ExamPrepCard = {
   id: string;
@@ -32,6 +25,8 @@ export type ExamPrepCard = {
   targetScore: number | null;
   /** Sınav tarihi var: kartın başında kalan süre çipi (8 Kasım 2026). */
   dated?: boolean;
+  /** Sınav günü ("YYYY-MM-DD"); uygulamadaki listenin tarih sütunu ve haftalık grupları (10 Aralık 2026). */
+  examDate?: string | null;
   continueHref: string;
   /** Sınav günü geçti ("Geçmiş" sekmesi). */
   past?: boolean;
@@ -57,7 +52,19 @@ const CATALOG_TILES: { href: string; label: string; icon: Icon3DName }[] = [
   { href: "/deneme-sinavlari/resmi", label: "Resmî sınavlar", icon: "resmi-sinavlar" },
 ];
 
-export function ParityExamPrep({ cards, userId = null }: { cards: ExamPrepCard[]; userId?: string | null }) {
+export function ParityExamPrep({
+  cards,
+  userId = null,
+  native = false,
+  today = null,
+}: {
+  cards: ExamPrepCard[];
+  userId?: string | null;
+  /** Uygulama (10 Aralık 2026, PR-5): tarih sütunlu, haftalık gruplu liste ve "Yeni hazırlık başlat". Web değişmez. */
+  native?: boolean;
+  /** İstanbul günü ("YYYY-MM-DD"), sunucudan: tarih grupları sunucu ve tarayıcıda aynı. */
+  today?: string | null;
+}) {
   setExamWizardDraftOwner(userId);
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
   const [howOpen, setHowOpen] = useState(false);
@@ -109,7 +116,9 @@ export function ParityExamPrep({ cards, userId = null }: { cards: ExamPrepCard[]
       {/* Haftalık kısa anket (kapalı beta): o hafta çalışana haftada bir kez; kararı sunucu verir. */}
       <WeeklySurveyCard />
 
-      {cards.length ? (
+      {native && cards.length && today ? (
+        <MobileExamList cards={cards} today={today} />
+      ) : cards.length ? (
         <section className="cp-prep-row-section" aria-labelledby="my-preps-title">
           <div className="cp-prep-list-head">
             <div className="cp-prep-when" role="tablist" aria-label="Hazırlıklar">
@@ -171,7 +180,9 @@ export function ParityExamPrep({ cards, userId = null }: { cards: ExamPrepCard[]
         </article>
       )}
 
-      <WizardDrafts />
+      {native && cards.length && today ? null : <WizardDrafts />}
+
+      {native ? <NewPrepOptions /> : null}
 
       {howOpen ? (
         <div
@@ -226,29 +237,7 @@ export function ParityExamPrep({ cards, userId = null }: { cards: ExamPrepCard[]
  * sunucudaki (başka cihazda bırakılan) gösterilir. Sunucuda yarım hazırlık açılmıyor.
  */
 function WizardDrafts() {
-  const [draft, setDraft] = useState<{ name: string } | null>(null);
-
-  useEffect(() => {
-    const show = (saved: ExamWizardDraft) => {
-      if (!draftStarted(saved)) return;
-      setDraft({ name: saved.title?.trim() || saved.subject.trim() || "Adsız hazırlık" });
-    };
-    const local = startedDraft(readExamWizardDraft());
-    if (local) {
-      show(local);
-      return;
-    }
-    let cancelled = false;
-    void fetchExamWizardDraft().then((remote) => {
-      if (cancelled || !startedDraft(remote)) return;
-      writeExamWizardDraft(remote!);
-      show(remote!);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
+  const { draft, drop } = useWizardDraft();
   if (!draft) return null;
   return (
     <section className="cp-prep-drafts" aria-label="Taslaklar">
@@ -263,10 +252,7 @@ function WizardDrafts() {
           type="button"
           className="cp-prep-draft-drop"
           aria-label="Taslağı sil"
-          onClick={() => {
-            void dropExamWizardDraft();
-            setDraft(null);
-          }}
+          onClick={drop}
         >
           <Trash2 className="h-4 w-4" aria-hidden />
         </button>

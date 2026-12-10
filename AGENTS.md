@@ -4269,3 +4269,26 @@ hiç görülmedi). Yeniden açmayın:
 Bekçi: `ilk-acilis-yazi-tipleri-yerel.test.ts` (Google içe aktarımı yok, sekiz dosya geçerli woff2, harf aralıkları, zincir,
 lisans), `mobil-tema-galeri.test.tsx` (sekiz `preload: false`), e2e `mobil-ana-ekran.spec.ts` (uygulamada Jakarta yüklü, web'de hiç istenmiyor),
 `eklenti-then-bekleyisi.test.ts` (telefondaki gibi davranan sahte eklentiyle; eski kodda `cortexDevice()` asılı kalır).
+
+## Mobil Sınavlar ve profil (10 Aralık 2026, PR-5) — tarih sütunu, haftalık gruplar, sekmesiz profil
+
+Mobil kalite paketinin beşinci PR'ı. Hepsi **yalnız uygulamada** (sunucu tarayıcı kimliğinden karar verir,
+`readNativeRequest`); web'deki liste ve profil değişmez (e2e ölçer). Göç yok, yeni tablo yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Sınavlar listesi:** sayılı sekmeler (Yaklaşanlar N · Taslaklar N · Geçmiş N); solda tarih sütunu (gün, ay kısaltması, altında "Bugün"/"Yarın"/"N gün sonra"; geçmişte "Dün"/"N gün önce"), sağda kenarlıksız kart. Gruplar İstanbul günüyle, hafta pazartesi başlar: "Bu hafta", "Gelecek hafta", "Daha sonra", tarihsizler sonda "Tarih belli değil". Tarihliler en yakın önce, tarihsizler gelen sırayla. Saf mantık tek dosyada, "bugün" sunucudan gelir (sunucu ve tarayıcı aynı grubu çizer) | `src/lib/mobile/exam-list.ts`, `mobile-exam-list.tsx`, `deneme-sinavlari/page.tsx` |
+| Kart: ders etiketi (mono), başlık, ilerleme çubuğu, "%X tamamlandı · Hedef %Y" (hedef 1–100 değilse yazılmaz), "Sıradaki" satırı, silme düğmesi (21 Kasım kuralı) ve "Devam et". **Ekranda tek birincil düğme:** yalnız ilk kartın "Devam et"i; öbürleri sakin. Geçmiş kartında "Aç" | aynı |
+| **Durum rozeti ("Yolunda"/"Geride") çizilmez:** liste gerçek bir tahmin taşımıyor (tahmin hazırlık sayfasında, `buildPrepProgressView`, 24 hazırlık için ağır). Rozet ancak listeye ölçülmüş tahmin gelirse eklenir; uydurma gösterge yok | — |
+| Taslak sekmesi: bugünkü yarım kurulum taslağı (bu cihaz, yoksa sunucu; tek kaynak `useWizardDraft`). "Konuları gör" kurulumu kaldığı yerden açar, "Sil" onay penceresiyle (`ConfirmDialog`) | `use-wizard-draft.ts` |
+| Listenin altında "Yeni hazırlık başlat": Notunu yükle · Hazır müfredat · Resmî sınav (bugünkü yollar). Üstteki Okulum/Müfredat/Resmî kutuları, arama ve haftalık anket kalır | `NEW_PREP_OPTIONS` |
+| **Profil (/profil, uygulamada):** üstte kimlik (baş harfli halka, ad, kredi satırı → `/krediler`), **Günlük hedef** (öğrencinin son hazırlığında seçtiği dakika, `exam_preps.daily_minutes`; hiçbir hazırlıkta yoksa blok çizilmez) ve bu haftanın yedi günü (`user_activity_days`, profil panelinin haftası), **Seviye ve yıldız** (`level.ts`) + "Günlük görevler"/seri kısayolu (Seri penceresi), **Bu hafta** (son 7 günde biten farklı ders adımları ve günlük çubuklar, `exam_prep_node_attempts` bitmiş kayıtlar; veri yoksa dürüst boş durum) ve "Tüm istatistikler" → `/ilerleme`. Altında bugünkü profil listesi aynen; kartın başı ve sayaçları ikinci kez çizilmez (`ProfileCard hideSummary`). Ek iki okuma yalnız uygulamada; cevap anahtarı sütunu (`payload`) okunmaz | `mobile-profile.tsx`, `profile-week.ts` (saf), `profile-week-load.ts`, `profil/page.tsx` |
+| Ders programı fotoğrafı ve özel hatırlatıcı **yapılmadı** (iş emrinin kapsamı dışında) | — |
+| **İskeletler:** uygulamada Sınavlar ve profilin blok ölçülerinde (`MobileExamsSkeleton`, `MobileProfileSkeleton`; ayrı hafif dosya, anında iskelet sayfanın bileşenlerini yüklemesin); web iskeleti uygulamada gizlenir (`cx-skel--web`). `skeletonKind` değişmedi; liste iskeleti yolu da okur | `mobile-skeletons.tsx`, `shell-skeleton.tsx`, `mobile.css` |
+| Uygulama tanıma ortak yardımcıda (ana ekran, Sınavlar, profil) | `src/lib/platform/native-request.ts` |
+
+Galeri: `/e2e/mobil/sinavlar-liste` (`?durum=bos`), `/e2e/mobil/profil-mobil` (`?durum=bos`), `/e2e/mobil/iskelet-pr5`; "bugün" sabit
+(2026-12-10). Bekçi: `mobil-sinavlar-profil.test.tsx` (gruplar ve hafta sınırı, yıl sonu, göreli günler, sekme sayıları, tek birincil düğme,
+haftalık özet, bağlantılar), e2e `mobil-sinavlar-profil.spec.ts` (360, 390, 1280 px, iki tema: taşma, yazı ≥ 11 px, dokunma ≥ 44 px,
+karşıtlık, açılış kayması ≤ 0,02; sekmeler, gruplar, silme ve taslak onayı, profil blokları; web hâli). Güncellenen eski test:
+`mobil-ana-ekran-gezinme.test.tsx` (uygulama tanıma ortak yardımcıya taşındı).

@@ -23,8 +23,7 @@ import { getUserStreak } from "@/lib/streak/record-activity";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
 import { loadNearestExamCountdown } from "@/lib/learning/exam-countdown-load";
 import { loadContinueStep, loadLastStudiedPrepId } from "@/lib/learning/prep-cards";
-import { headers } from "next/headers";
-import { isNativeUserAgent } from "@/lib/platform/native-ua";
+import { readNativeRequest } from "@/lib/platform/native-request";
 import { MobileHome } from "@/components/mobile/mobile-home";
 import { askTopicFromConversations, homePrepsFromCockpit } from "@/lib/mobile/home-server";
 import { pathSkipKindsForView } from "@/lib/billing/node-free-meter";
@@ -43,15 +42,6 @@ import "@/styles/ui-v2-ogretmen.css";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 
 export const metadata = { title: "Sor" };
-
-/** İstek uygulamadan mı (tarayıcı kimliği). İstek dışında (test) ya da okunamazsa hayır. */
-async function readNativeRequest(): Promise<boolean> {
-  try {
-    return isNativeUserAgent((await headers()).get("user-agent"));
-  } catch {
-    return false;
-  }
-}
 
 export default async function OgretmenPage({
   searchParams,

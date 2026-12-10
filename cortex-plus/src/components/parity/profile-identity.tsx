@@ -112,6 +112,7 @@ export function ProfileCard({
   aside,
   onLeave,
   streak = null,
+  hideSummary = false,
 }: {
   name: string;
   initial: string;
@@ -130,6 +131,11 @@ export function ProfileCard({
    * dondurmasız hesaplıyor, veri gelmeyince "—" bırakıyordu; üst çubukta seri görünürken panel boştu.
    */
   streak?: number | null;
+  /**
+   * Uygulamadaki profil (10 Aralık 2026, PR-5): kimlik, seri ve yıldız üstteki mobil bloklarda; kartta ikinci kez
+   * çizilmez. Liste (ayarlar, plan, hesap) aynen kalır.
+   */
+  hideSummary?: boolean;
 }) {
   const pathname = usePathname();
   const dashboard = data?.dashboard ?? null;
@@ -151,6 +157,7 @@ export function ProfileCard({
 
   return (
     <div className={cn("cx-pp", `cx-pp--${identity.look}`)}>
+      {hideSummary ? null : (
       <div className="cx-pp-head">
         <ProfileRing initial={initial} identity={identity} size="l" />
         <div className="cx-pp-id">
@@ -162,7 +169,9 @@ export function ProfileCard({
         </div>
         {aside}
       </div>
+      )}
 
+      {hideSummary ? null : (
       <div className="cx-pp-stats">
         <button type="button" className="cx-pp-stat" onClick={openStreak}>
           <span className="cx-pp-stat-top">
@@ -186,6 +195,7 @@ export function ProfileCard({
           </span>
         </button>
       </div>
+      )}
 
       {/* Günlük ruh hali (30 Kasım 2026): baloncuk günde bir kez çıkar; gün içinde buradan değişir. */}
       <DailyMoodPill />
