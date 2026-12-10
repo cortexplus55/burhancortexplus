@@ -103,9 +103,8 @@ for (const size of [
       const ready = page.getByRole("link", { name: "Hazır · Aç (0 Kredi)" });
       await expect(ready).toBeVisible({ timeout: 10_000 });
       await expect(ready).toHaveAttribute("href", "/studio/podcast?podcastId=pod-1");
-      // Değişken kapanışta atanıyor; TypeScript onu `null` sanıp `never`a daraltıyor.
-      const sent = body as Record<string, unknown> | null;
-      expect(sent?.topics).toEqual(["Mitoz Bölünme", "Mayoz Bölünme"]);
+      // Gövde yakalayıcının içinde atanıyor; TypeScript burada değişkeni null sanıp "never"a daraltıyordu (main tip denetimi).
+      expect((body as Record<string, unknown> | null)?.topics).toEqual(["Mitoz Bölünme", "Mayoz Bölünme"]);
       await shot(page, `coklu-${size.width}-sohbet-hazir`, (name) => testInfo.outputPath(name));
     });
   });
