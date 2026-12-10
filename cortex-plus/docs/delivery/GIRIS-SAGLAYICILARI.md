@@ -24,7 +24,7 @@ Kimlikler gizli değildir (Team ID evrensel bağlantı dosyasında, Services ID 
 | §4 `APPLE_TEAM_ID`, `APPLE_SERVICES_ID` | **Eklendi** (Production; sonraki yayında geçerli) |
 | §1.3 Anahtar (`.p8`), `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | **Burhan'da**: anahtar özel bilgi, yalnız sahibi indirir ve Vercel'e girer |
 | §5 Gizli anahtar → Supabase Apple Secret Key, §2.1 Apple Enable | **Burhan'da** (gizli anahtar sohbete ve depoya yazılmaz). Client IDs: `app.cortexplus.web,app.cortexplus.mobile` |
-| §3 Google izin ekranı | Bekliyor: istemci `831373547846` numaralı projede; denetim için o projeye erişimi olan hesapla giriş gerekiyor |
+| §3 Google izin ekranı | **Tamam** (proje `cortexplus-auth`, `cortexplus@cortexplus.app` hesabında): yayında, ad/destek e-postası/bağlantılar doğru; logo (`public/icon-maskable-512.png`) yüklendi, marka doğrulandı ve yayımlandı (Burhan'ın onayıyla). Hesap seçim ekranı artık Supabase adresi yerine "Cortex Plus uygulamasına devam edin" ve logoyu gösteriyor |
 | §2.4 manual linking, `MOBILE_NATIVE_OAUTH`, `MOBILE_APPLE_NATIVE`, `AUTH_MANUAL_LINKING` | Kapalı; §6 sırasıyla Apple açıldıktan sonra |
 
 ## 1. Apple Developer (developer.apple.com → Certificates, Identifiers & Profiles)
