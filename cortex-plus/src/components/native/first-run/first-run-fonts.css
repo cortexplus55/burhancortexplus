@@ -1,0 +1,11 @@
+/*
+ * İlk açılışın dört yazı tipi iki kesitten (latin, latin-ext) kurulur; `first-run-fonts.ts`. Değişken iki aileyi
+ * sırayla zincirler: tarayıcı her harfi kendi kesitinden çizer (unicode-range). Kesitlerin değişkenleri aynı
+ * öğede tanımlı olduğu için (`FIRST_RUN_FONT_CLASS`) zincir de o öğede çözülür.
+ */
+.cx-fr-fonts {
+  --font-fr-sans: var(--font-fr-sans-l), var(--font-fr-sans-x);
+  --font-fr-mono: var(--font-fr-mono-l), var(--font-fr-mono-x);
+  --font-fr-serif: var(--font-fr-serif-l), var(--font-fr-serif-x);
+  --font-fr-hand: var(--font-fr-hand-l), var(--font-fr-hand-x);
+}

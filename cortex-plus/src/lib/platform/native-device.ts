@@ -59,6 +59,22 @@ export type CortexDevicePlugin = {
 
 export const CORTEX_DEVICE_PLUGIN = "CortexDevice";
 
+/**
+ * Capacitor eklenti nesnesi her ad için bir yöntem döndürür, `then` dahil. Söz (Promise) bir nesneyle çözülürken
+ * JavaScript önce `nesne.then`'e bakar; eklenti `then`'i yerel bir yöntem sanıp çağırır, telefonda "then() is not
+ * implemented" ile düşer ve söz hiç çözülmez (10 Aralık 2026, canlı denetimde bulundu: `cortexDevice()` ve yerel
+ * hatırlatmalar telefonda sonsuza kadar bekliyordu). Bir eklentiyi sözden geçirmeden önce buradan geçirin: `then`
+ * yok sayılır, öbür her ad eklentiye gider.
+ */
+export function withoutThen<T extends object>(plugin: T): T {
+  return new Proxy(plugin, {
+    get(target, prop, receiver) {
+      if (prop === "then") return undefined;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
+
 let loading: Promise<CortexDevicePlugin | null> | null = null;
 
 /** Eklenti (uygulamada ve bu sürüm taşıyorsa); aksi hâlde `null`. Hiçbir zaman atmaz. */
@@ -66,7 +82,9 @@ export function cortexDevice(): Promise<CortexDevicePlugin | null> {
   if (!isNativeApp()) return Promise.resolve(null);
   loading ??= import("@capacitor/core")
     .then(({ Capacitor, registerPlugin }) =>
-      Capacitor.isPluginAvailable(CORTEX_DEVICE_PLUGIN) ? registerPlugin<CortexDevicePlugin>(CORTEX_DEVICE_PLUGIN) : null,
+      Capacitor.isPluginAvailable(CORTEX_DEVICE_PLUGIN)
+        ? withoutThen(registerPlugin<CortexDevicePlugin>(CORTEX_DEVICE_PLUGIN))
+        : null,
     )
     .catch(() => null);
   return loading;

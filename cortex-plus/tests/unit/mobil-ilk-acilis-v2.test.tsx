@@ -903,7 +903,8 @@ describe("bağlantılar ve onaylanan geçiş ölçüleri", () => {
     const layout = read("src/app/layout.tsx");
     expect(layout).not.toMatch(/Newsreader|Caveat\(|Plus_Jakarta_Sans|IBM_Plex_Mono/);
     const fonts = read("src/components/native/first-run/first-run-fonts.ts");
-    for (const name of ["Plus_Jakarta_Sans", "IBM_Plex_Mono", "Newsreader", "Caveat"]) expect(fonts).toContain(`${name}(`);
+    // 10 Aralık 2026: dosyalar depoda (`fonts/`); kurulum Google'a bağlanmaz (bkz. ilk-acilis-yazi-tipleri-yerel.test.ts).
+    for (const name of ["jakarta", "plex-mono", "newsreader-italic", "caveat"]) expect(fonts).toContain(`./fonts/${name}-latin.woff2`);
     expect(fonts.match(/latin-ext/g)?.length).toBeGreaterThanOrEqual(4);
     for (const variable of ["--font-fr-sans", "--font-fr-mono", "--font-fr-serif", "--font-fr-hand"]) {
       expect(fonts).toContain(variable);
