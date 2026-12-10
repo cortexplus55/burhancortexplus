@@ -24,6 +24,13 @@ export const VAD_MIN_RMS = 0.015;
 export const VAD_NOISE_FACTOR = 2.5;
 /** Söz sürerken eşik bu orana iner (histerezis). */
 export const VAD_HOLD_RATIO = 0.7;
+/**
+ * Yankı koruması (10 Aralık 2026): öğretmen boşuna bekletildiyse (dinleme bekçisi "yankı" ya da "gürültü" dedi) öğretmen
+ * konuşurkenki eşik her seferinde ECHO_GUARD_STEP kat yükselir, en çok ECHO_GUARD_MAX kat. Cihazın hoparlörü mikrofona
+ * ne kadar sızıyorsa eşik o kadar yükselir; görüşme boyunca kalır.
+ */
+export const ECHO_GUARD_STEP = 1.5;
+export const ECHO_GUARD_MAX = 2.25;
 
 export type VadEvent = { type: "start"; at: number } | { type: "end"; at: number; lastVoiceAt: number };
 
@@ -33,6 +40,7 @@ export class EnergyVad {
   private voicedMs = 0;
   private silenceMs = 0;
   private lastVoiceAt = 0;
+  private echoGuard = 1;
 
   constructor(private readonly config: { silenceMs?: number; minSpeechMs?: number } = {}) {}
 
@@ -42,7 +50,13 @@ export class EnergyVad {
 
   /** Eşik (öğretmen konuşurken yükselir). */
   threshold(echo: boolean): number {
-    return Math.max(VAD_MIN_RMS, this.noise * VAD_NOISE_FACTOR) * (echo ? ECHO_FACTOR : 1);
+    return Math.max(VAD_MIN_RMS, this.noise * VAD_NOISE_FACTOR) * (echo ? ECHO_FACTOR * this.echoGuard : 1);
+  }
+
+  /** Öğretmen boşuna bekletildi: yankı eşiği bir basamak yükselir. */
+  raiseEchoGuard(): number {
+    this.echoGuard = Math.min(ECHO_GUARD_MAX, this.echoGuard * ECHO_GUARD_STEP);
+    return this.echoGuard;
   }
 
   reset(): void {

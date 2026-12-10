@@ -82,6 +82,8 @@ export class SpeechPacer {
   private pendingStart: number | null = null;
   /** Konuşma hızı (karakter / ms). */
   private rate: number;
+  /** Ses duraklatıldı (öğrenci konuşmaya başladı, karar bekleniyor): kelimeler bu anda bekler. */
+  private pausedAt: number | null = null;
 
   constructor(options: { charsPerSecond?: number } = {}) {
     this.rate = clampRate(options.charsPerSecond ?? DEFAULT_SPEECH_CHARS_PER_SECOND) / 1000;
@@ -155,6 +157,22 @@ export class SpeechPacer {
     }
   }
 
+  /**
+   * Ses duraklatıldı (10 Aralık 2026): çalan sözün kelimeleri olduğu yerde bekler. `resume` ile kaldığı yerden sürer;
+   * `interrupt` gelirse o an görünen kelimede donar.
+   */
+  pause(now: number): void {
+    if (this.pausedAt === null) this.pausedAt = now;
+  }
+
+  resume(now: number): void {
+    if (this.pausedAt === null) return;
+    const waited = Math.max(0, now - this.pausedAt);
+    this.pausedAt = null;
+    const turn = this.playing();
+    if (turn && turn.startedAt !== null) turn.startedAt += waited;
+  }
+
   /** Sözü sesi beklemeden tamamen gösterir (sesi üretilemeyen cümle: metin kaybolmaz). */
   reveal(id: string, now: number): void {
     const turn = this.turns.get(id);
@@ -183,6 +201,8 @@ export class SpeechPacer {
    */
   interrupt(now: number): string[] {
     this.pendingStart = null;
+    const at = this.pausedAt !== null ? Math.min(now, this.pausedAt) : now;
+    this.pausedAt = null;
     const frozen: string[] = [];
     for (const id of this.order) {
       const turn = this.turns.get(id)!;
@@ -190,7 +210,7 @@ export class SpeechPacer {
       if (!turn.text.trim() && turn.startedAt === null) {
         turn.frozenAt = 0;
       } else {
-        turn.frozenAt = this.visibleRaw(turn, now).length;
+        turn.frozenAt = this.visibleRaw(turn, at).length;
       }
       frozen.push(id);
     }
@@ -213,7 +233,8 @@ export class SpeechPacer {
       if (!turn.final || turn.finalAt === null || now - turn.finalAt < NO_AUDIO_FALLBACK_MS) return "";
       startedAt = turn.finalAt + NO_AUDIO_FALLBACK_MS;
     }
-    return revealUpTo(turn.text, Math.floor((now - startedAt) * (turn.rate ?? this.rate)));
+    const at = this.pausedAt !== null ? Math.min(now, this.pausedAt) : now;
+    return revealUpTo(turn.text, Math.floor(Math.max(0, at - startedAt) * (turn.rate ?? this.rate)));
   }
 
   /** Sözün şu an görünen hâli. */

@@ -7,6 +7,7 @@ import {
   VOICE_UNCERTAIN_MAX,
   VOICE_UNCERTAIN_PROBABILITY,
 } from "@/lib/tutor/realtime/config";
+import { meanTokenProbability } from "@/lib/tutor/realtime/listen-guard";
 import { buildTranscriptionPrompt } from "@/lib/tutor/realtime/stt-prompt";
 
 /*
@@ -28,6 +29,8 @@ export type SttResult = {
   fallback: boolean;
   /** Sesin süresi (sn); gider kaydı için. */
   seconds: number;
+  /** Dökümün ortalama belirteç olasılığı (0-1); model döndürmediyse null. Dinleme bekçisi okur. */
+  confidence: number | null;
 };
 
 export class SttFailedError extends Error {
@@ -114,7 +117,14 @@ export async function transcribeVoice(
   const seconds = audioSeconds(file);
   try {
     const primary = await transcribeWith(client, VOICE_STT_MODEL, file, input.signal);
-    return { text: primary.text, uncertain: uncertainWords(primary.logprobs), model: VOICE_STT_MODEL, fallback: false, seconds };
+    return {
+      text: primary.text,
+      uncertain: uncertainWords(primary.logprobs),
+      model: VOICE_STT_MODEL,
+      fallback: false,
+      seconds,
+      confidence: meanTokenProbability(primary.logprobs as { logprob?: number }[] | null),
+    };
   } catch (error) {
     if (input.signal.aborted) throw error;
     input.log?.("voice_stt_fallback", {
@@ -125,7 +135,14 @@ export async function transcribeVoice(
   }
   try {
     const backup = await transcribeWith(client, VOICE_STT_FALLBACK_MODEL, file, input.signal);
-    return { text: backup.text, uncertain: uncertainWords(backup.logprobs), model: VOICE_STT_FALLBACK_MODEL, fallback: true, seconds };
+    return {
+      text: backup.text,
+      uncertain: uncertainWords(backup.logprobs),
+      model: VOICE_STT_FALLBACK_MODEL,
+      fallback: true,
+      seconds,
+      confidence: meanTokenProbability(backup.logprobs as { logprob?: number }[] | null),
+    };
   } catch (error) {
     if (input.signal.aborted) throw error;
     throw new SttFailedError();

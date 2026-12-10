@@ -19,6 +19,8 @@ import type { VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
     image         öğrencinin fotoğrafı (JPEG / PNG / WEBP)
     speed         konuşma hızı (0.9 / 1 / 1.15)
     clientTiming  önceki turun istemci ölçümü (JSON; yalnız kayıt)
+    teacherRecent öğretmen o sırada konuşuyorduysa az önce söylediği söz (dinleme bekçisi yankıyı buna bakarak ayırır)
+    afterHoldMs   öğretmen susturulduktan sonra sesin sürdüğü süre (ms)
   Ses ve görsel yalnız modele gider, saklanmaz.
 */
 
@@ -35,6 +37,7 @@ const historySchema = z
   .array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(VOICE_HISTORY_TURN_CHARS * 2) }))
   .max(VOICE_HISTORY_TURNS * 2);
 const priorSchema = z.array(z.string().max(2000)).max(VOICE_AUDIO_PARTS_MAX);
+export const TEACHER_RECENT_MAX_CHARS = 2400;
 const timingSchema = z.record(z.string(), z.union([z.number(), z.string(), z.null()])).optional();
 
 export type VoiceTurnRequest = {
@@ -46,6 +49,8 @@ export type VoiceTurnRequest = {
   history: VoiceHistoryTurn[];
   image: File | null;
   clientTiming: Record<string, number | string | null> | null;
+  teacherRecent: string | null;
+  afterHoldMs: number | null;
 };
 
 function json(raw: FormDataEntryValue | null): unknown {
@@ -84,6 +89,10 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
     if (!IMAGE_TYPES.test(rawImage.type || "") || rawImage.size > VOICE_IMAGE_MAX_BYTES) return { ok: false, error: "invalid_image" };
     image = rawImage;
   }
+  const rawTeacher = form.get("teacherRecent");
+  const teacherRecent = typeof rawTeacher === "string" && rawTeacher.trim() ? rawTeacher.trim().slice(-TEACHER_RECENT_MAX_CHARS) : null;
+  const rawAfterHold = Number(form.get("afterHoldMs"));
+  const afterHoldMs = form.get("afterHoldMs") !== null && Number.isFinite(rawAfterHold) ? Math.max(0, Math.min(60_000, rawAfterHold)) : null;
   const kind = fields.data.kind;
   if (kind === "speech" && !audioParts.length && !prior.data.length) return { ok: false, error: "no_audio" };
   if (kind === "image" && !image) return { ok: false, error: "no_image" };
@@ -98,6 +107,8 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
       history: history.data.map((turn) => ({ role: turn.role, text: turn.text.slice(0, VOICE_HISTORY_TURN_CHARS) })),
       image,
       clientTiming: timing.success && timing.data ? timing.data : null,
+      teacherRecent,
+      afterHoldMs,
     },
   };
 }

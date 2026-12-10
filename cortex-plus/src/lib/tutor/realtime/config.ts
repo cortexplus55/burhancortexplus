@@ -156,7 +156,18 @@ export type VoiceTurnTiming = {
 /** Sunucunun NDJSON akışındaki olaylar (POST /api/tutor/realtime-session/turn). */
 export type VoiceTurnEvent =
   /** Yazıya döküm: birleşen sözlerin tamamı; `uncertain` düşük güvenli kelimeler (ekranda gösterilmez). */
-  | { t: "stt"; text: string; uncertain: string[]; model: string; fallback: boolean }
+  | {
+      t: "stt";
+      text: string;
+      uncertain: string[];
+      model: string;
+      fallback: boolean;
+      /**
+       * Söz cevaplanmayacak (10 Aralık 2026, dinleme bekçisi): "echo" öğretmenin kendi sesi, "noise" söz olmayan ses.
+       * İstemci satırı göstermez; öğretmen susturulduysa kaldığı yerden sürdürür.
+       */
+      ignored?: "echo" | "noise";
+    }
   /** Öğretmen araştırıyor (belge ya da web). */
   | { t: "status"; status: "researching" | "answering" }
   /** Bekleme cümlesi ("Bir bakayım."): yalnız ses, geçmişe girmez. */

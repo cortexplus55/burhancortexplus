@@ -19,6 +19,9 @@ export type PlaybackHandlers = {
 
 export type PlaybackSink = {
   play: (clip: AudioClip, rate: number, handlers: PlaybackHandlers) => () => void;
+  /** Çalan sesi olduğu yerde bekletir / sürdürür (yoksa kuyruk yalnız yeni cümle başlatmaz). */
+  pause?: () => void;
+  resume?: () => void;
 };
 
 export type QueueEvents = {
@@ -42,6 +45,7 @@ export class SentenceAudioQueue {
   private current: string | null = null;
   private epoch = 0;
   private rate = 1;
+  private held = false;
 
   constructor(
     private readonly sink: PlaybackSink,
@@ -75,8 +79,31 @@ export class SentenceAudioQueue {
     this.pump();
   }
 
+  /** Bekletiliyor mu (öğrenci konuşmaya başladı, karar bekleniyor). */
+  get onHold(): boolean {
+    return this.held;
+  }
+
+  /**
+   * Bekletme (10 Aralık 2026): çalan ses olduğu yerde durur, gelen cümleler sırada birikir, hiçbir şey atılmaz.
+   * `release` ile kaldığı yerden sürer; `clear` bekletmeyi de bitirir.
+   */
+  hold(): void {
+    if (this.held) return;
+    this.held = true;
+    if (this.current !== null) this.sink.pause?.();
+  }
+
+  release(): void {
+    if (!this.held) return;
+    this.held = false;
+    if (this.current !== null) this.sink.resume?.();
+    else this.pump();
+  }
+
   /** Çalanı keser, bekleyenleri atar. */
   clear(): void {
+    this.held = false;
     this.epoch += 1;
     const stop = this.stop;
     this.stop = null;
@@ -88,7 +115,7 @@ export class SentenceAudioQueue {
   }
 
   private pump(): void {
-    if (this.current !== null) return;
+    if (this.current !== null || this.held) return;
     if (this.filler && !this.entries.has(this.next)) {
       const clip = this.filler;
       this.filler = null;
@@ -169,6 +196,8 @@ const SILENT_WAV_BYTES = new Uint8Array([
 let element: HTMLAudioElement | null = null;
 let context: AudioContext | null = null;
 let silentUrl: string | null = null;
+/** Çalan cümle bekletiliyor: öğe duraklatılmış olsa da üstüne sessiz ses yazılmaz. */
+let heldClip = false;
 
 function silentWavUrl(): string {
   if (!silentUrl) silentUrl = URL.createObjectURL(new Blob([SILENT_WAV_BYTES as BlobPart], { type: "audio/wav" }));
@@ -206,7 +235,7 @@ export function sharedAudioContext(): AudioContext | null {
 export function primeVoiceEngine(): void {
   sharedAudioContext();
   const audio = audioElement();
-  if (!audio || !audio.paused) return;
+  if (!audio || !audio.paused || heldClip) return;
   try {
     audio.src = silentWavUrl();
     void audio.play().catch(() => undefined);
@@ -218,6 +247,19 @@ export function primeVoiceEngine(): void {
 /** Tarayıcının çalıcısı: paylaşılan tek ses öğesi, her cümle bir nesne adresi. */
 export function elementSink(): PlaybackSink {
   return {
+    pause: () => {
+      heldClip = true;
+      try {
+        audioElement()?.pause();
+      } catch {
+        // öğe yok ya da çalmıyor
+      }
+    },
+    resume: () => {
+      heldClip = false;
+      const audio = audioElement();
+      if (audio && audio.paused && audio.src) void audio.play().catch(() => undefined);
+    },
     play: (clip, rate, handlers) => {
       const audio = audioElement();
       if (!audio) {
@@ -258,6 +300,7 @@ export function elementSink(): PlaybackSink {
       });
       return () => {
         stopped = true;
+        heldClip = false;
         try {
           audio.pause();
         } catch {

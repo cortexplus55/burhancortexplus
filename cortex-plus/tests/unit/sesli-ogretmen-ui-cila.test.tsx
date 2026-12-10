@@ -214,8 +214,11 @@ describe("ses çubuğu: sesle eşzamanlı söz, araya girme, durdurma", () => {
     expect(lastAssistant(onTranscript)).toMatchObject({ role: "assistant", text: LONG_ANSWER, final: true });
   });
 
-  it("araya girme: istek iptal (AbortController), ses kuyruğu boşalır, söz okunan kelimede donar; okunmamış kısım ne ekrana ne sohbete", async () => {
-    const view = voiceClient();
+  it("araya girme: öğretmen önce bekletilir; söz gerçekse istek iptal (AbortController), ses kuyruğu boşalır, söz okunan kelimede donar", async () => {
+    const view = voiceClient({
+      turn: (request, index) =>
+        request.kind !== "speech" ? undefined : index <= 1 ? speechReply("Pay nedir?", LONG_ANSWER) : speechReply("Bir saniye dur.", "Tabii."),
+    });
     const onTranscript = vi.fn();
     render(<RealtimeVoiceBar onTranscript={onTranscript} onEnded={vi.fn()} deps={view.deps} />);
     await connect(view);
@@ -227,20 +230,25 @@ describe("ses çubuğu: sesle eşzamanlı söz, araya girme, durdurma", () => {
     expect(before.length).toBeGreaterThan(0);
     expect(before.length).toBeLessThan(LONG_ANSWER.length);
     const turnCall = view.calls.filter((call) => call.turn?.kind === "speech").at(-1)!;
-    // Öğrenci konuşmaya başladı: öğretmen susar.
+    // Ses algılandı: öğretmen kesilmez, bekletilir (10 Aralık 2026). Kelimeler olduğu yerde bekler.
     act(() => view.capture().callbacks.onSpeechStart(view.clock.now));
-    expect(turnCall.signal?.aborted).toBe(true);
-    expect(view.sink.plays.at(-1)!.stopped).toBe(true);
-    expect(lastAssistant(onTranscript)).toMatchObject({ role: "assistant", text: before, final: true });
+    expect(turnCall.signal?.aborted).toBe(false);
+    expect(view.sink.plays.at(-1)!.stopped).toBe(false);
     expect(screen.getAllByText("Dinliyor").length).toBeGreaterThan(0);
-    // Geçen zaman görünen metni değiştirmez.
-    view.clock.now += 10_000;
+    view.clock.now += 3_000;
     act(() => view.flushFrames());
     expect(lastAssistant(onTranscript)!.text).toBe(before);
+    // Söz bitti ve gerçek söz çıktı: araya girme kesinleşir.
+    const heldPlay = view.sink.plays.at(-1)!;
+    act(() => view.say());
+    await waitFor(() => expect(turnCall.signal?.aborted).toBe(true));
+    expect(heldPlay.stopped).toBe(true);
+    const assistantLines = onTranscript.mock.calls.map((args) => args[0] as { role: string; text: string; final: boolean });
+    expect(assistantLines).toContainEqual(expect.objectContaining({ role: "assistant", text: before, final: true }));
     fireEvent.click(screen.getByRole("button", { name: "Dersi bitir" }));
     await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/end"))).toBe(true));
     const turns = view.calls.find((call) => call.url.endsWith("/end"))!.body!.turns as { role: string; text: string }[];
-    expect(turns.at(-1)).toEqual({ role: "assistant", text: before });
+    expect(turns).toContainEqual({ role: "assistant", text: before });
     expect(turns.some((turn) => turn.text === LONG_ANSWER)).toBe(false);
   });
 
