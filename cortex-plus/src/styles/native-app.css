@@ -642,9 +642,16 @@ html.cx-native.cx-keyboard-open .cp-sor-bottomnav {
 
 /* İlk açılış akışı açıkken arkadaki sayfa çizilmez (10 Aralık 2026, PR-1): akış opak ve tam ekran olduğu hâlde
    altındaki kayıt sayfası ekran kartında ~42 MB katman tutuyordu. Akış gövdenin doğrudan çocuğu. */
-html.cx-native body:has(> .cpfr) > :not(.cpfr) {
+html.cx-native body:has(> .cpfr) > :not(.cpfr):not(:has(.cp-legal-dialog)) {
   visibility: hidden;
   content-visibility: hidden;
+}
+/* Kayıt sayfasındaki okuma penceresi (10 Aralık 2026, PR-2) akışın üstünde açılır. */
+html.cx-native body:has(> .cpfr) .cp-legal-backdrop {
+  z-index: 140;
+}
+html.cx-native body:has(> .cpfr) .cp-legal-dialog {
+  z-index: 141;
 }
 
 /* Çerez bandı uygulamada yok (10 Aralık 2026, PR-1). Bileşen zaten çizmez; bu kural güvenlik ağıdır. Bant için

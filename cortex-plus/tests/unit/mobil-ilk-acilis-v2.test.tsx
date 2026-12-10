@@ -11,20 +11,22 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
   - Kurallar saf (`first-run.ts`): zorunlu seçim, atlanabilir adımlar, geri, hedef değişince sıfırlama, dakika dağılımı,
     saat → hatırlatma saati, cevapların kayıttaki bildiğimiz değerlere eşlemesi.
   - Ekran yalnız uygulamada, cihaz başına bir kez; eski karşılamayı görmüş cihaz yeniden görmez.
-  - "Planını kaydet" ve "Giriş yap" sayfaları tasarımdaki gibi Apple / Google / e-posta düğmeleriyle. Kayıtta düğmeler
-    kayıt sihirbazının hesap adımına bırakır (yaş beyanı ve metin onayları orada), cevaplar ön dolum olarak taşınır;
-    girişte Apple ve Google sistemin güvenli penceresini açar.
+  - "Planını kaydet" ve "Giriş yap" sayfaları tasarımdaki gibi Apple / Google / e-posta düğmeleriyle. Kayıt sayfanın
+    içinde biter (10 Aralık 2026, PR-2): yaş beyanı ve iki okumalı onay sayfada; eksik onay vurgulanır, düğme çalışmaz.
+    Apple / Google yükü bırakıp sistemin güvenli penceresini `/kayit/tamamla` dönüşüyle açar; e-posta sayfanın içinde
+    hesap açar ve öğrenciyi doğrudan ana ekrana götürür.
   - Geçiş süreleri ve eğrileri stil dosyasında sabit (onaylanan tasarımın ölçüleri).
 */
 
 const native = vi.hoisted(() => ({ value: true, platform: "ios" as "ios" | "android" }));
-const nav = vi.hoisted(() => ({ push: vi.fn(), pathname: "/kayit" }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), pathname: "/kayit" }));
+const signup = vi.hoisted(() => ({ complete: vi.fn(async (_payload: unknown) => ({ ok: true as const, redirectTo: "/ogretmen" })) }));
 const haptic = vi.hoisted(() => vi.fn(async () => undefined));
 const mobile = vi.hoisted(() => ({ nativeOAuth: true as boolean | null }));
 const oauth = vi.hoisted(() => ({ start: vi.fn(async () => "opened" as string) }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: () => undefined, push: nav.push }),
+  useRouter: () => ({ refresh: () => undefined, push: nav.push, replace: nav.replace }),
   usePathname: () => nav.pathname,
 }));
 vi.mock("@/lib/platform/native", async (importOriginal) => {
@@ -38,6 +40,7 @@ vi.mock("@/lib/platform/mobile-config-client", () => ({
 vi.mock("@/lib/platform/native-auth", () => ({ startNativeOAuth: oauth.start }));
 const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(async () => ({ error: null as null | { message: string } })) }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signInWithPassword: auth.signInWithPassword } }) }));
+vi.mock("@/app/kayit/actions", () => ({ completeSignup: signup.complete }));
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 
@@ -300,6 +303,21 @@ describe("ekran", async () => {
     });
   };
 
+  /** Kayıt sayfasında yaş ve iki okumalı onay (jsdom'da metin kaydırma gerektirmeden sona ulaşmış sayılır). */
+  async function giveConsent() {
+    fireEvent.click(screen.getByRole("radio", { name: "18 yaşında ya da büyüğüm" }));
+    for (const name of [/KVKK Aydınlatma Metni'ni okudum/, /Kullanım Koşulları'nı okudum/]) {
+      fireEvent.click(screen.getByRole("checkbox", { name }));
+      await flush();
+      tick(400);
+      const confirm = screen.getAllByRole("button", { name: "Okudum, onaylıyorum" }).at(-1) as HTMLButtonElement;
+      expect(confirm.disabled).toBe(false);
+      fireEvent.click(confirm);
+      await flush();
+      tick(400);
+    }
+  }
+
   it("mutlu yol: 12 adım, sonda tasarımdaki kayıt sayfası; cevaplar ve ilk adım saklanır, sihirbaza ön dolum olur", async () => {
     const seen: number[] = [];
     const onClose = walkToReady(vi.fn(), seen);
@@ -321,17 +339,45 @@ describe("ekran", async () => {
     expect(sheet.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Çalışma planını kaydet.");
     expect(sheet.textContent).toContain(fr.COPY.sheetBody);
     expect(sheet.textContent).toContain("45 dk / gün · Akşam · Adım adım");
-    expect(sheet.textContent).toContain("Devam ederek Kullanım Koşulları ve Gizlilik Politikası’nı kabul etmiş olursun.");
+    // Kayıtta onay açık ve okumalı: "devam ederek kabul" satırı yok, yaş ve iki ayrı kutu var.
+    expect(sheet.textContent).not.toContain("Devam ederek Kullanım Koşulları");
+    expect(sheet.querySelector('[data-row="age"]')).not.toBeNull();
+    expect(screen.getByRole("checkbox", { name: /KVKK Aydınlatma Metni'ni okudum/ })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /Kullanım Koşulları'nı okudum/ })).toBeTruthy();
+    // Sınıf ayrıntıdan geldiği için sınıf sorusu yok.
+    expect(sheet.querySelector('[data-row="grade"]')).toBeNull();
     // iOS: Apple (beyaz), Google (koyu), e-posta; sırası tasarımdaki gibi.
     expect([...sheet.querySelectorAll("button.sb")].map((button) => [button.textContent, button.className])).toEqual([
       [fr.COPY.withApple, "sb w"],
       [fr.COPY.withGoogle, "sb d"],
       [fr.COPY.withEmail, "sb k"],
     ]);
+    // Onay vermeden Apple: pencere açılmaz, eksik satır vurgulanır ve söylenir.
     choose(fr.COPY.withApple);
-    // Kayıtta düğme hesap adımına bırakır: yaş beyanı ve metin onayları orada; giriş penceresi burada açılmaz.
     expect(oauth.start).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(sheet.querySelector('[data-row="age"]')?.hasAttribute("data-missing")).toBe(true);
+    expect(sheet.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(storage.readFirstRunStart()).toBeNull();
+    await giveConsent();
+    expect(sheet.querySelector("[data-missing]")).toBeNull();
+    expect(sheet.querySelector('[role="alert"]')).toBeNull();
+    choose(fr.COPY.withApple);
+    await flush();
+    // Yük bırakılır (dönüşte `/kayit/tamamla` yazar), sistemin penceresi kayıt dönüşüyle açılır.
+    expect(oauth.start).toHaveBeenCalledWith("apple", "/kayit/tamamla");
+    const payload = JSON.parse(window.localStorage.getItem("cortex-signup-payload") ?? "{}");
+    expect(payload).toMatchObject({
+      role: "student",
+      fullName: "elif",
+      gradeLevel: "12. sınıf",
+      learningGoal: "Okul sınavları",
+      tutorStyle: "step_by_step",
+      termsAccepted: true,
+      kvkkAccepted: true,
+      ageConfirmed: true,
+      ageDeclaration: { minor: false, guardianAck: false },
+    });
+    expect(Object.keys(payload.consentEvidence).sort()).toEqual(["kullanim_kosullari", "kvkk_aydinlatma"]);
     expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
     expect(storage.readFirstRunSignupPreset()).toEqual({
       fullName: "elif",
@@ -341,8 +387,125 @@ describe("ekran", async () => {
       tutorStyle: "step_by_step",
     });
     expect(storage.readFirstRunStart()).toMatchObject({ source: "foto" });
-    // Zaten kayıt sayfasındayız: yönlendirme yok, sihirbaz olayla dolar.
+    // Sihirbaz açılmaz: yönlendirme yok.
     expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it("e-postayla kayıt sayfanın içinde biter: hesap açılır, kayıt tamamlanır, ana ekran açılır", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const onClose = walkToReady(vi.fn());
+    await flush();
+    choose(fr.COPY.save);
+    const sheet = screen.getByRole("dialog", { name: fr.COPY.saveLabel });
+    // Onaysız e-posta: kayıt görünümü açılmaz.
+    choose(fr.COPY.withEmail);
+    expect(screen.queryByRole("button", { name: fr.COPY.createAccount })).toBeNull();
+    expect(sheet.querySelector('[data-row="age"]')?.hasAttribute("data-missing")).toBe(true);
+    await giveConsent();
+    choose(fr.COPY.withEmail);
+    const email = screen.getByLabelText(fr.COPY.emailLabel);
+    const password = screen.getByLabelText(fr.COPY.passwordLabel);
+    fireEvent.change(email, { target: { value: "elif@example.com" } });
+    // Zayıf şifre: istek atılmaz, alanın altında söylenir.
+    fireEvent.change(password, { target: { value: "kisa" } });
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.createAccount }));
+    await flush();
+    expect(calls).toHaveLength(0);
+    expect(screen.getByRole("alert").textContent).toContain("en az 8");
+    fireEvent.change(password, { target: { value: "Guclu1234" } });
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.createAccount }));
+    await flush();
+    await flush();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("/api/auth/signup");
+    expect(calls[0].body).toMatchObject({
+      email: "elif@example.com",
+      password: "Guclu1234",
+      fullName: "elif",
+      gradeLevel: "12. sınıf",
+      learningGoal: "Okul sınavları",
+      termsAccepted: true,
+      kvkkAccepted: true,
+      ageConfirmed: true,
+    });
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "elif@example.com", password: "Guclu1234" });
+    expect(signup.complete).toHaveBeenCalledTimes(1);
+    expect(signup.complete.mock.calls[0][0]).toMatchObject({ fullName: "elif", kvkkAccepted: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(nav.replace).toHaveBeenCalledWith("/ogretmen");
+    // Bırakılan yük temizlenir; ilk adım giriş sonrası açılış için saklı.
+    expect(window.localStorage.getItem("cortex-signup-payload")).toBeNull();
+    expect(storage.readFirstRunStart()).toMatchObject({ source: "foto" });
+  });
+
+  it("sınıfı söylemeyen hedefte (TYT) kayıt sayfasında tek soru; cevap yüke yazılır", async () => {
+    render(<NativeFirstRun onClose={vi.fn()} />);
+    next();
+    fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Ece" } });
+    next();
+    choose(/YKS & LGS/);
+    next();
+    choose("TYT");
+    next();
+    for (let i = 0; i < 2; i += 1) {
+      choose(fr.COPY.skip);
+      tick(1200);
+    }
+    next();
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
+    tick(3000);
+    next();
+    next();
+    choose(fr.COPY.skip);
+    tick(1500);
+    // Plan kuruluyor: "Atla" plan kartını hemen açar.
+    choose(fr.COPY.skip);
+    tick(1200);
+    await flush();
+    choose(fr.COPY.save);
+    const sheet = screen.getByRole("dialog", { name: fr.COPY.saveLabel });
+    expect(sheet.querySelector('[data-row="grade"]')).not.toBeNull();
+    await giveConsent();
+    choose(fr.COPY.withGoogle);
+    // Önce sınıf sorulur: pencere açılmaz.
+    expect(oauth.start).not.toHaveBeenCalled();
+    expect(sheet.querySelector('[data-row="grade"]')?.hasAttribute("data-missing")).toBe(true);
+    expect(sheet.querySelector('[role="alert"]')?.textContent).toBe(fr.COPY.gradeQuestion);
+    fireEvent.click(screen.getByRole("radio", { name: "12. sınıf" }));
+    expect(sheet.querySelector("[data-missing]")).toBeNull();
+    choose(fr.COPY.withGoogle);
+    await flush();
+    expect(oauth.start).toHaveBeenCalledWith("google", "/kayit/tamamla");
+    expect(JSON.parse(window.localStorage.getItem("cortex-signup-payload") ?? "{}")).toMatchObject({
+      gradeLevel: "12. sınıf",
+      learningGoal: "YKS hazırlık",
+    });
+  });
+
+  it("okuma penceresi açıkken geri tuşu ve Esc yalnız pencereyi kapatır", async () => {
+    walkToReady(vi.fn());
+    await flush();
+    choose(fr.COPY.save);
+    fireEvent.click(screen.getByRole("checkbox", { name: /KVKK Aydınlatma Metni'ni okudum/ }));
+    await flush();
+    tick(400);
+    expect(document.querySelector(".cp-legal-dialog")).not.toBeNull();
+    let handled = false;
+    act(() => {
+      handled = runNativeBackHandler();
+    });
+    expect(handled).toBe(true);
+    await flush();
+    tick(400);
+    expect(document.querySelector(".cp-legal-dialog")).toBeNull();
+    expect(screen.getByRole("dialog", { name: fr.COPY.saveLabel })).toBeTruthy();
   });
 
   it("plan kurulurken geri yok; 'Atla' plan kartını kurdele perdesiyle hemen açar", () => {

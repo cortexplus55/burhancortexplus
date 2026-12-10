@@ -1699,3 +1699,92 @@
   gap: 4px 14px;
   margin-top: 6px;
 }
+
+/* Kayıt sayfasındaki onaylar ve tek soru (10 Aralık 2026, PR-2). Bileşenler sitenin kayıt sihirbazındakiyle aynı
+   (`AgeDeclarationField`, `ReadGate`); burada yalnız akışın diline uyarlanır. Eksik satır vurgulanır. */
+.cpfr .cs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cpfr .cr {
+  border-radius: 16px;
+  padding: 10px 12px;
+  background: #121215;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+  transition:
+    box-shadow 0.2s,
+    background 0.2s;
+}
+.cpfr .sheet > .cr {
+  margin-top: 14px;
+}
+.cpfr .cr[data-missing] {
+  background: #1a1012;
+  box-shadow: inset 0 0 0 1.5px #f87171;
+}
+.cpfr .cs .fe {
+  margin: 0 2px;
+}
+.cpfr .cs .cp-legal-row {
+  min-height: 44px;
+  align-items: center;
+  color: #c9c9d1;
+  font-size: 13.5px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cpfr .cs .cp-legal-link {
+  color: #fff;
+}
+.cpfr .cs .cp-legal-hint {
+  color: #8f8f99;
+}
+.cpfr .cs .cp-legal-hint[data-read="true"] {
+  color: #34d399;
+}
+.cpfr .cs [data-slot="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 7px;
+  border: 1.5px solid #8f8f99;
+  background: transparent;
+  color: #050506;
+}
+.cpfr .cs [data-slot="checkbox"][data-checked] {
+  border-color: #fff;
+  background: #fff;
+}
+.cpfr .cs .cp-age-legend {
+  margin: 0 0 8px;
+  font: 500 10.5px var(--fr-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #8f8f99;
+}
+.cpfr .cs .cp-age-choices {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.cpfr .cs .cp-age-choice {
+  min-height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: #17171b;
+  box-shadow: inset 0 0 0 1px #ffffff17;
+  color: #e7e7ec;
+  font-size: 13.5px;
+}
+.cpfr .cs .cp-age-choice:has(input:checked) {
+  background: #fff;
+  color: #050506;
+  box-shadow: none;
+}
+.cpfr .cs .cp-age-choice input {
+  accent-color: #050506;
+}
+.cpfr .cs .cp-age-guardian {
+  margin-top: 8px;
+}
