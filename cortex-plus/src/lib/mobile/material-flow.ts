@@ -36,6 +36,9 @@ export const FLOW_JOBS = [
   "test",
   "dogru-yanlis",
   "video",
+  "sozlu",
+  "yazili",
+  "anlat",
 ] as const;
 export type FlowJob = (typeof FLOW_JOBS)[number];
 
@@ -87,6 +90,28 @@ export const FLOW_JOB_INFO: Record<FlowJob, FlowJobInfo> = {
     create: "Videoyu oluştur",
     action: "SKETCH_VIDEO_GENERATE",
     studioPath: null,
+  },
+  // 10 Aralık 2026: çoklu konu bu üç stüdyoya da geldi; akış onları da açar.
+  sozlu: {
+    studioId: "sozlu",
+    name: "Sözlü Sınav",
+    create: "Sözlü sınavı başlat",
+    action: "ORAL_EXAM_GENERATE",
+    studioPath: "/studio/sozlu",
+  },
+  yazili: {
+    studioId: "yazili",
+    name: "Yazılı deneme",
+    create: "Yazılıyı oluştur",
+    action: "PRACTICE_EXAM_GENERATE",
+    studioPath: "/studio/yazili",
+  },
+  anlat: {
+    studioId: "anlat",
+    name: "Anlatarak Öğren",
+    create: "Anlatmaya başla",
+    action: "ORAL_EXAM_GENERATE",
+    studioPath: "/studio/anlat",
   },
 };
 

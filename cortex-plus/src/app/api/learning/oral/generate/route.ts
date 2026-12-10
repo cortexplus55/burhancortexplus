@@ -5,6 +5,8 @@ import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
 import { teacherOralLoop } from "@/lib/learning/teacher-practice";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
 import { parseExaminerVibe } from "@/lib/learning/examiner-vibe";
+import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
+import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 
 const bodySchema = z.object({
   topic: z.string().min(3).max(300),
@@ -14,6 +16,11 @@ const bodySchema = z.object({
   documentId: z.string().uuid().optional(),
   /** Hoca karakteri. Yoksa destekleyici — mevcut çağrılar kırılmasın. */
   examinerVibe: z.string().optional(),
+  /**
+   * Birden çok konu (10 Aralık 2026): 2–6 konu; motora giden ad listeden kurulur, belgeyle her konunun sayfaları
+   * birleşir (toplam ≤ 14 sayfa, bedel aynı). Yoksa tek konu (`topic`).
+   */
+  topics: studioTopicsSchema.optional(),
 });
 
 /**
@@ -29,10 +36,11 @@ export async function POST(request: Request) {
   const parsedBody = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
   const { count, documentId } = parsedBody.data;
-  const topic = parsedBody.data.topic.trim();
+  const topics = parsedBody.data.topics ? uniqueTopics(parsedBody.data.topics) : undefined;
+  const topic = studioTopicLabel(parsedBody.data.topic, topics);
   const examinerVibe = parseExaminerVibe(parsedBody.data.examinerVibe);
 
-  const source = await studioTeacherSource(service, { userId, topic, documentId });
+  const source = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
   if (!source) return errorResponse(409, "document_not_ready");
 
   const outcome = await runWithTeacherModel(service, {

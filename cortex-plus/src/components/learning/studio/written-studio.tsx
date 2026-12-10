@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { toast } from "sonner";
 import {
   postStudio,
@@ -13,6 +14,7 @@ import {
 } from "@/components/learning/studio/studio-shared";
 import { studioRegenerateLabel } from "@/lib/learning/regenerate-copy";
 import {
+  autoStartReady,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
@@ -20,6 +22,7 @@ import {
   StudioSourcePicker,
   type StudioDocument,
   type StudioSourceMode,
+  useStudioAutoStart,
 } from "@/components/learning/studio/studio-setup";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
@@ -51,13 +54,19 @@ const LETTERS = ["A", "B", "C", "D", "E"];
 export function WrittenStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
+  autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
+  /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
+  autoStart?: boolean;
 }) {
   const [phase, setPhase] = useState<"entry" | "loading" | "play" | "grading" | "results">(
     "entry",
@@ -80,6 +89,19 @@ export function WrittenStudio({
   const question = questions[index];
   const activeDocument = sourceMode === "document" ? documents.find((d) => d.id === documentId) ?? null : null;
 
+  // `?baslat=1` (10 Aralık 2026, "Ne hakkında olsun?" akışı): konu ve belgeyle bir kez kendiliğinden başlar.
+  useStudioAutoStart(
+    autoStart,
+    initialTopic,
+    autoStartReady({ conversation: false, sourceMode, hasDocument: Boolean(activeDocument), topic: initialTopic }),
+    (next) => void start(next),
+  );
+
+  const withTopics = (text: string) => {
+    const list = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return list ? { topics: list } : {};
+  };
+
   async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !activeDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
@@ -98,6 +120,7 @@ export function WrittenStudio({
     }>("/api/learning/exam/generate", {
       topic,
       questionCount: count,
+      ...withTopics(topic),
       difficulty: "medium",
       ...(activeDocument ? { documentId: activeDocument.id } : {}),
       ...reusePrep,

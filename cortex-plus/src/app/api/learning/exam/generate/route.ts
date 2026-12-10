@@ -5,6 +5,8 @@ import { isPremiumUser } from "@/lib/ai/generate";
 import { createMockExam } from "@/lib/learning/mock-exam/create";
 import { STUDIO_EXAM_TYPE } from "@/lib/learning/studio-exam";
 import { studioExamTopics, type StudioExamTopic } from "@/lib/learning/studio-exam-topics";
+import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
+import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 
 /** Konu başına öğretmen motoru (yazar + denetim + düzeltme), sekizli dalgalar. */
 export const maxDuration = 300;
@@ -17,6 +19,11 @@ const bodySchema = z.object({
   prepId: z.string().uuid().optional(),
   /** Araçlar'da seçilen belge (19 Ekim 2026): konular belgenin kendi konularından. */
   documentId: z.string().uuid().optional(),
+  /**
+   * Birden çok konu (10 Aralık 2026): 2–6 konu. Belgeyle her biri belgenin kendi konusuyla eşlenir; belgesiz her konu
+   * kâğıtta ayrı bölüm olur. Sorular konulara deneme motorunun bugünkü dağılımıyla yayılır.
+   */
+  topics: studioTopicsSchema.optional(),
 });
 
 export async function POST(request: Request) {
@@ -26,7 +33,9 @@ export async function POST(request: Request) {
 
   const parsedBody = bodySchema.safeParse(await request.json());
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
-  const { topic, questionCount, prepId, documentId } = parsedBody.data;
+  const { questionCount, prepId, documentId } = parsedBody.data;
+  const topics = parsedBody.data.topics ? uniqueTopics(parsedBody.data.topics) : undefined;
+  const topic = studioTopicLabel(parsedBody.data.topic, topics);
 
   // Stüdyo: prep yoksa geçici prep veya topic-only deneme.
   let resolvedPrepId = prepId;
@@ -37,9 +46,11 @@ export async function POST(request: Request) {
       ? source.fileName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || topic
       : topic;
   if (!resolvedPrepId) {
-    let studioTopics: StudioExamTopic[] = [{ label: topic, refs: [] }];
+    let studioTopics: StudioExamTopic[] = topics
+      ? topics.map((label) => ({ label, refs: [] }))
+      : [{ label: topic, refs: [] }];
     if (documentId) {
-      const picked = await studioExamTopics(service, userId, documentId, topic, questionCount);
+      const picked = await studioExamTopics(service, userId, documentId, topic, questionCount, topics);
       if (!picked) return errorResponse(409, "document_not_ready");
       studioTopics = picked.topics;
       source = { kind: "document", wholeDocument: picked.wholeDocument, matched: picked.matched, fileName: picked.fileName };
@@ -72,7 +83,8 @@ export async function POST(request: Request) {
     isPremium: await isPremiumUser(service, userId),
     prepId: resolvedPrepId,
     // Belgeden: konular zaten belgenin konuları; konu adıyla süzülmez.
-    topicLabel: source.kind === "document" ? undefined : topic,
+    // Birden çok konuda konu adıyla süzülmez: her konu kâğıtta yer alır.
+    topicLabel: source.kind === "document" || topics ? undefined : topic,
     questionCount,
     preset: questionCount <= 12 ? "short" : "standard",
   });
