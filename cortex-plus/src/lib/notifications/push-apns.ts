@@ -19,7 +19,13 @@ export type ApnsConfig = {
 };
 
 export type PushPayload = { title: string; body: string; url: string | null };
-export type DeliveryResult = { delivered: number; invalidTokens: string[]; failed: number };
+export type DeliveryResult = {
+  delivered: number;
+  invalidTokens: string[];
+  failed: number;
+  /** Başarısız gönderimlerde sağlayıcının cevabı ("400 BadDeviceToken"); yönetimdeki deneme bildirimi gösterir. */
+  reasons?: string[];
+};
 
 const PRODUCTION_HOST = "https://api.push.apple.com";
 const SANDBOX_HOST = "https://api.sandbox.push.apple.com";
@@ -75,7 +81,7 @@ export function apnsTokenInvalid(status: number, reason: string | null): boolean
 }
 
 export async function sendApns(config: ApnsConfig, tokens: readonly string[], payload: PushPayload): Promise<DeliveryResult> {
-  const result: DeliveryResult = { delivered: 0, invalidTokens: [], failed: 0 };
+  const result: DeliveryResult = { delivered: 0, invalidTokens: [], failed: 0, reasons: [] };
   if (!tokens.length) return result;
   const jwt = apnsProviderToken(config, Math.floor(Date.now() / 1000));
   const body = apnsBody(payload);
@@ -106,7 +112,10 @@ export async function sendApns(config: ApnsConfig, tokens: readonly string[], pa
             });
             request.setTimeout(REQUEST_TIMEOUT_MS, () => {
               request.close();
-              finish(() => (result.failed += 1));
+              finish(() => {
+                result.failed += 1;
+                result.reasons!.push("zaman aşımı");
+              });
             });
             request.on("response", (headers) => {
               status = Number(headers[":status"] ?? 0);
@@ -127,11 +136,17 @@ export async function sendApns(config: ApnsConfig, tokens: readonly string[], pa
                 } catch {
                   reason = null;
                 }
+                result.reasons!.push(`${status} ${reason ?? "bilinmeyen"}`);
                 if (apnsTokenInvalid(status, reason)) result.invalidTokens.push(token);
                 else result.failed += 1;
               }),
             );
-            request.on("error", () => finish(() => (result.failed += 1)));
+            request.on("error", (error) =>
+              finish(() => {
+                result.failed += 1;
+                result.reasons!.push(`bağlantı: ${error instanceof Error ? error.message.slice(0, 80) : "hata"}`);
+              }),
+            );
             request.end(body);
           }),
       ),

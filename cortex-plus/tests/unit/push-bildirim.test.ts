@@ -241,7 +241,8 @@ describe("öğrenciye gönderim", () => {
       { title: "T", body: "B", url: null },
       fetcher as never,
     );
-    expect(result).toEqual({ delivered: 0, invalidTokens: [], failed: 1 });
+    // L-1 (10 Aralık 2026): kurucunun deneme bildirimi nedeni gösterir.
+    expect(result).toEqual({ delivered: 0, invalidTokens: [], failed: 1, reasons: ["Google erişim anahtarı alınamadı (FCM kimlik bilgisi)"] });
   });
 });
 

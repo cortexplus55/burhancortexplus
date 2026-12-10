@@ -7,7 +7,7 @@ import { requireFounderPage } from "@/lib/auth/admin-guard";
 import { listCampaigns, type CampaignRow } from "@/lib/email/campaign";
 import { resendConfigured } from "@/lib/email/mailer";
 import { describeResendStatus, readResendStatus } from "@/lib/email/resend-status";
-import { ResendProbeButton } from "@/components/admin/resend-status-card";
+import { ResendProbeButton, SmtpProbeButton } from "@/components/admin/resend-status-card";
 import { LifecycleMailsCard } from "@/components/admin/lifecycle-mails-card";
 import { LIFECYCLE_MAILS } from "@/lib/email/lifecycle-templates";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -111,7 +111,10 @@ export default async function AdminEpostaPage() {
           <AdminBadge tone={resendStatus.tone}>{resendStatus.title}</AdminBadge>
         </div>
         <p className="mb-3 text-sm text-[var(--adm-muted)]">{resendStatus.action}</p>
-        <ResendProbeButton />
+        <div className="flex flex-wrap items-start gap-4">
+          <ResendProbeButton />
+          <SmtpProbeButton />
+        </div>
       </AdminCard>
 
       <AdminCard

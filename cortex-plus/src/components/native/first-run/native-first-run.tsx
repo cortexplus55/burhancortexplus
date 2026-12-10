@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
+import { reportFirstRunStep } from "@/lib/platform/first-run-metric";
 import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
 import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
 import { signInProviders, type SocialProvider } from "@/lib/auth/sign-in-providers";
@@ -42,6 +43,7 @@ import {
   SOURCES,
   STEP,
   STEP_COUNT,
+  firstRunStepKey,
   WIPE_INTO,
   buildItems,
   clampHour,
@@ -458,6 +460,15 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     setNativeBackHandler(back);
     return () => setNativeBackHandler(null);
   }, [back]);
+
+  // İlk açılış hunisi (L-1): her adıma bu açılışta ilk girişte bir kez, kimliksiz sayaç. Beklemez, atmaz.
+  useEffect(() => {
+    const key = firstRunStepKey(ui.step);
+    if (key) reportFirstRunStep(key);
+  }, [ui.step]);
+  useEffect(() => {
+    if (ui.sheet === "save") reportFirstRunStep("save");
+  }, [ui.sheet]);
 
   // 10. adım: girişte seçili kart ortaya alınır (anında); adımdan çıkınca çalan örnek durur.
   const stopSample = sample.stop;

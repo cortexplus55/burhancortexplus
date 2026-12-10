@@ -599,6 +599,14 @@
 .adm-kokpit-service[data-level="critical"] { border-color: rgba(248, 113, 113, 0.5); }
 .adm-kokpit-service-summary { margin: 0; font-size: 0.875rem; }
 
+/* Telefon bildirimi sınama kartı (10 Aralık 2026, L-1). */
+.adm-kokpit-pushtest { display: grid; gap: 0.5rem; justify-items: start; }
+.adm-kokpit-pushtest-result { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+.adm-kokpit-funnel { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
+.adm-kokpit-funnel-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem 3.5rem; gap: 0.6rem; align-items: center; font-size: 0.875rem; }
+.adm-kokpit-funnel-bar { grid-column: 1 / -1; height: 6px; border-radius: 999px; background: var(--adm-line); overflow: hidden; }
+.adm-kokpit-funnel-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--adm-gold); }
+
 .adm-kokpit-tax { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
 .adm-kokpit-tax-item {
   display: grid;

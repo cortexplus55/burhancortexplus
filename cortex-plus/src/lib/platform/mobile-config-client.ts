@@ -9,7 +9,8 @@ import type { MobileConfig } from "@/lib/platform/mobile-config";
 
 let pending: Promise<MobileConfig | null> | null = null;
 
-async function appVersion(): Promise<string | null> {
+/** Uygulamanın sürümü ("1.0.3"); okunamazsa null. */
+export async function nativeAppVersion(): Promise<string | null> {
   try {
     const { App } = await import("@capacitor/app");
     return (await App.getInfo()).version;
@@ -21,7 +22,7 @@ async function appVersion(): Promise<string | null> {
 async function fetchConfig(): Promise<MobileConfig | null> {
   const platform = getNativePlatform();
   if (platform === "web") return null;
-  const version = await appVersion();
+  const version = await nativeAppVersion();
   const query = new URLSearchParams({ platform });
   if (version) query.set("version", version);
   try {

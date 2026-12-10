@@ -89,28 +89,42 @@ Gizlilik politikası adresi: `https://cortexplus.app/gizlilik`. Destek adresi: `
 
 ## 4. İnceleme ekibi için not ve demo hesap
 
-**Demo hesap** (kurucu oluşturur; şifre yalnız mağaza panelinin "Sign-in information" alanına yazılır, depoya ve
-belgeye yazılmaz):
+**Demo hesap** (10 Aralık 2026'dan beri betikle; şifre yalnız mağaza panelinin "Sign-in information" alanına ve
+kurucunun yerel ortamına yazılır, depoya ve belgeye yazılmaz):
 
-1. Ayrı bir inceleme adresi açın (kurucu hesabının `+etiket`i değil: `+etiket` aynı kutuya katlanır, kayıt 409 verir).
-2. `/kayit`'ten e-posta ve şifreyle kayıt, e-posta doğrulaması.
-3. `/admin` → Kullanıcılar → hesaba Plus tanımla (ödeme kaydı yazılmaz), en az 30 gün.
-4. Hesapta örnek bir sınav hazırlığı kurun (kısa bir ders notu PDF'i), ilk ders açılmış olsun.
-5. İnceleme ekibi hesabı silebilir: silinirse aynı adımlarla yeniden açın; ikinci bir yedek hesap hazır tutun.
+1. Ayrı bir inceleme adresi seçin (kurucu hesabının `+etiket`i değil: `+etiket` aynı kutuya katlanır, kayıt 409 verir).
+2. Yerelde `.env.local`'a `REVIEW_ACCOUNT_EMAIL` ve `REVIEW_ACCOUNT_PASSWORD` (en az 12 karakter, büyük harf, küçük
+   harf, rakam) yazın; `SUPABASE_SECRET_KEY` zaten orada olmalı.
+3. `REVIEW_SEED_ONAY=evet node scripts/seed-review-account.mjs` (önce `--dry-run` ile bakın). Betik yalnız
+   `dgjfyewgrukglsehyntc` projesinde çalışır; hesabı e-posta göndermeden açar, 30 günlük Plus ve 600 Paket Kredisi
+   tanımlar, hazır müfredattan "YKS TYT Temel Matematik Hazırlığı"nı kurulumun kendi ucuyla kurar (model çağrısı yok;
+   kurulumun 2 Kredisi paket yeniden yazılınca sıfırlanır). Tekrar çalıştırmak güvenlidir: Plus ve kredi yenilenir,
+   hazırlık ikinci kez kurulmaz.
+4. İnceleme ekibi hesabı silerse aynı komutla yeniden açın. Kaldırmak: `--remove` (yalnız inceleme işaretli hesabı siler).
 
-**İnceleme notu (Notes for review), önerilen metin:**
+**İnceleme notu (Notes for review), önerilen metin (taslak, 10 Aralık 2026):**
 
-> Cortex Plus, öğrencinin kendi ders notundan ders, test, kart ve çalışma planı hazırlayan bir eğitim uygulamasıdır.
-> Uygulamaya özgü yetenekler: kamerayla defter tarama, anlık bildirim ve telefonda kurulan yerel çalışma hatırlatması,
-> canlı sesli öğretmen (mikrofon), Sınav Radyosu ve podcast'in arka planda ve kilit ekranı denetimleriyle çalması,
-> yüz tanıma / parmak izi ile uygulama kilidi (Ayarlar → Giriş ve güvenlik), titreşim ve paylaşım menüsü, çevrimdışı
-> ekranı. Düelloda oyuncu adları süzülür; her oyuncu "Bildir" ve "Engelle" ile bildirilebilir. Giriş yöntemleri:
-> e-posta ve şifre, Google ve Sign in with Apple (Google gösterildiği her yerde Apple da gösterilir; iPhone'da Sign in
-> with Apple sistemin kendi sayfasıyla açılır). Apple ile açılmış hesap silinince Apple'daki yetkilendirme (belirteç)
-> iptal edilir. Hesap silme: Profil → Ayarlar → Hesabı sil → Hesabımı kalıcı olarak sil. Giriş yapmadan silme:
-> https://cortexplus.app/hesap-silme. Yapay zekâ yanıtını bildirme: her yanıtın altındaki "Bildir". Uygulama içinde
-> dijital içerik yalnız App Store / Google Play aboneliğiyle satılır; uygulamada başka ödeme yolu ya da dışarıya
-> yönlendirme yoktur.
+> Cortex Plus is a study app for Turkish students: it turns the student's own class notes (PDF, slides, photos of a
+> notebook) or the official curriculum into lessons, quizzes, flashcards and a day-by-day study plan.
+> Demo account: use the e-mail and password in "Sign-in information". It has an active 30-day Plus subscription and a
+> ready-made study plan ("YKS TYT Temel Matematik Hazırlığı") on the Exams tab.
+> App-specific features: notebook scanning with the camera, push and on-device study reminders, live voice tutor
+> (microphone; the "Konuş" button of the tutor), exam radio and podcasts that keep playing in the
+> background with lock-screen controls, app lock with Face ID / Touch ID (Settings → Login and security), haptics,
+> share sheet and an offline screen. Version 1.0 is iPhone only.
+> Sign-in methods: e-mail and password, Google and Sign in with Apple (wherever Google is shown, Sign in with Apple is
+> shown too; on iPhone Sign in with Apple opens the system sheet). When an account created with Apple is deleted, its
+> Apple authorization (token) is revoked.
+> Account deletion: Profile → Settings → Delete account → "Hesabımı kalıcı olarak sil". Deletion without signing in:
+> https://cortexplus.app/hesap-silme. Reporting an answer of the tutor: "Bildir" under every answer. User-generated
+> content is limited to duel player names: names are filtered, every player can be reported and blocked.
+> Digital content is sold in the app only through App Store / Google Play subscriptions; there is no other payment
+> method or link to an outside purchase in the app.
+
+Türkçe özet (kurucunun okuması için): demo hesap e-posta ve şifreyle girer; 30 günlük Plus ve hazır bir hazırlık var;
+uygulamaya özgü yetenekler listelenir; 1.0 yalnız iPhone; giriş yöntemleri (e-posta, Google, Apple; Apple ile açılan hesap silinince Apple yetkisi iptal edilir); hesap silme ve "Bildir" yolları; uygulamada yalnız mağaza
+aboneliği satılır. Mağaza denemesi (L-2) yayına çıkınca nota "3 günlük ücretsiz Plus denemesi yalnız aylık Plus'ta"
+cümlesi eklenir.
 
 ## 5. Mağaza panelinde yapılacaklar (kurucu aksiyonu)
 
