@@ -331,6 +331,20 @@ export const COPY = {
   exitStay: "Planımı kaydet",
   exitLeave: "Yine de çık",
   close: "Kapat",
+  // Uygulama içinde e-postayla giriş (10 Aralık 2026, PR-1): "Giriş yap" sayfasının ikinci görünümü; web giriş
+  // sayfasına düşülmez.
+  emailTitle: "~E-postanla/*giriş* *yap.*",
+  emailBody: "Hesabının e-postası ve şifresi.",
+  emailLabel: "E-posta",
+  passwordLabel: "Şifre",
+  showPassword: "Şifreyi göster",
+  hidePassword: "Şifreyi gizle",
+  forgot: "Şifremi unuttum",
+  signIn: "Giriş yap",
+  signingIn: "Giriş yapılıyor…",
+  otherWays: "Diğer giriş yolları",
+  unconfirmedLead: "E-postanı doğrulaman gerekiyor.",
+  unconfirmedLink: "Doğrulama e-postasını yeniden gönder",
 } as const;
 
 export const SEGMENTS: { from: number; to: number; name: string }[] = [

@@ -1,5 +1,5 @@
 // Mobil uygulama simgeleri ve açılış ekranı (26 Kasım 2026). Kaynak: sitenin kendi 3B işareti
-// (`public/logo-mark-trim.png`), zemin uygulamanın açılış rengi #05070E. Çıktılar Android ve iOS projelerine yazılır;
+// (`public/logo-mark-trim.png`), zemin uygulamanın açılış rengi #050506 (ilk açılış akışının zemini; 10 Aralık 2026). Çıktılar Android ve iOS projelerine yazılır;
 // logo değişirse bu betik yeniden çalıştırılır:  node scripts/mobile-assets.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -8,7 +8,7 @@ import sharp from "sharp";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MARK = path.join(root, "public/logo-mark-trim.png");
-const BACKGROUND = { r: 5, g: 7, b: 14, alpha: 1 };
+const BACKGROUND = { r: 5, g: 5, b: 6, alpha: 1 };
 
 /** Kare ya da dikdörtgen zemin + ortada işaret. `markShare`: işaretin genişliği / tuvalin kısa kenarı. */
 async function compose(width, height, markShare, { transparent = false } = {}) {

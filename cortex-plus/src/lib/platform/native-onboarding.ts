@@ -97,3 +97,44 @@ export function preselectLevel(
   }
   return null;
 }
+
+/**
+ * Giriş sonrası açılışta hangi adımlar açılır (10 Aralık 2026, PR-1). Önceden karar yalnız cihazdaki "görüldü"
+ * işaretine bakıyordu: hazırlıkları olan öğrenci yeni telefonda (ya da uygulamayı yeniden kurunca) yine "Hangi sınava
+ * hazırlanıyorsun?" görüyordu.
+ *
+ * Adımlar: 0 seviye · 1 ilk adım · 2 bildirim · 3 ilk açılışta seçilen ilk adım (doğrulama ve başlatma).
+ * - İlk açılışta seçilen ilk adım bekliyorsa o açılır (bildirim adımı izin sorulabiliyorsa arkasından).
+ * - Profil okunamazsa seviye ve ilk adım açılmaz (yanlışlıkla eski karşılamayı göstermek yerine hiçbir şey).
+ * - Öğrencinin en az bir hazırlığı varsa, profilinde sınıf ve hedef doluysa ya da ilk açılış cevapları bu cihazdaysa
+ *   seviye ve ilk adım sorulmaz; yalnız bildirim adımı kalabilir (izin henüz sorulmadıysa).
+ */
+export type OnboardingStep = 0 | 1 | 2 | 3;
+
+export type OnboardingFacts = {
+  /** Cihazda açılış bitti işareti. */
+  done: boolean;
+  /** İlk açılışta seçilen ilk adım bekliyor mu. */
+  hasStart: boolean;
+  /** Bu cihazda ilk açılış cevapları var mı. */
+  hasFirstRunAnswers: boolean;
+  /** `/api/app/onboarding`; okunamadıysa null. */
+  /** `hasPrep`: null hazırlıklar okunamadı demek (seviye sorulmaz); yoksa eski sunucu (yalnız profile bakılır). */
+  profile: { gradeLevel: string | null; learningGoal: string | null; hasPrep?: boolean | null } | null;
+  permission: "granted" | "denied" | "prompt" | "unavailable";
+};
+
+export function onboardingKnowsStudent(facts: OnboardingFacts): boolean {
+  const profile = facts.profile;
+  if (facts.hasFirstRunAnswers) return true;
+  if (!profile) return false;
+  return profile.hasPrep === true || Boolean(profile.gradeLevel?.trim() && profile.learningGoal?.trim());
+}
+
+export function onboardingSteps(facts: OnboardingFacts): OnboardingStep[] {
+  const canAsk = facts.permission === "prompt";
+  if (facts.hasStart) return facts.done || !canAsk ? [3] : [3, 2];
+  if (facts.done || !facts.profile) return [];
+  if (onboardingKnowsStudent(facts) || facts.profile.hasPrep === null) return canAsk ? [2] : [];
+  return facts.permission === "granted" ? [0, 1] : [0, 1, 2];
+}

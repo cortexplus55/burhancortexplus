@@ -9,8 +9,8 @@ import { NativeSocialSignIn } from "@/components/auth/native-social-sign-in";
 import { NATIVE_APP_LABEL } from "@/lib/auth/in-app-browser";
 import { useGoogleBlockedWebViewApp } from "@/lib/auth/in-app-browser";
 import { createClient } from "@/lib/supabase/client";
+import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
 import { signInWithGoogle } from "@/lib/auth/google-oauth";
-import { authErrorMessage } from "@/lib/auth/messages";
 import { OTHER_DEVICE_NOTE, OTHER_DEVICE_PARAM } from "@/lib/auth/device-limit";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { guestHandoffTarget, readGuestMarker } from "@/lib/documents/guest-handoff";
@@ -34,52 +34,35 @@ export default function GirisPage() {
   // Hesap en çok 2 cihazda açık kalır (31 Ekim 2026): üçüncü cihaz girince en eski cihazın oturumu kapanır ve o
   // tarayıcı buraya düşer. Neden yazmazsak öğrenci şifresinin çalındığını ya da bir hata olduğunu sanır.
   const otherDevice = params.get("oturum") === OTHER_DEVICE_PARAM;
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  // E-posta ve şifreyle giriş: uygulamanın ilk açılış akışıyla ortak mantık (10 Aralık 2026, `use-password-sign-in.ts`).
+  const {
+    email,
+    setEmail,
+    password,
+    setPassword,
+    showPassword,
+    toggleShowPassword,
+    loading,
+    unconfirmed,
+    googleHint,
+    submit,
+  } = usePasswordSignIn();
   // Faz 5 §1.3: ana sayfada seçilen dosya bu sekmede bekliyorsa adı (giriş sonrası kurulum sihirbazına aktarılır).
   const [guestDocument, setGuestDocument] = useState<string | null>(null);
   useEffect(() => {
     const marker = readGuestMarker();
     if (marker) setGuestDocument(marker.names.length === 1 ? `“${marker.names[0]}”` : `${marker.names.length} dosya`);
   }, []);
-  // Hesap Google ile açılmış ve şifresi yoksa (8 Kasım 2026): "Giriş başarısız" yerine nedeni söyleyen not.
-  const [googleHint, setGoogleHint] = useState<string | null>(null);
   // Instagram / Facebook / TikTok tarayıcısında Google girişi reddediliyor (beta duyurusu, 20 Ekim 2026).
   const blockedApp = useGoogleBlockedWebViewApp();
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    setGoogleHint(null);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (error) {
-      // "Giriş başarısız" her hatada aynıydı; e-postasını doğrulamamış
-      // öğrenci şifresini yanlış sanıyordu.
-      const needsConfirm = error.message.toLowerCase().includes("email not confirmed");
-      setUnconfirmed(needsConfirm);
-      if (needsConfirm) {
-        try {
-          sessionStorage.setItem("cortex-signup-email", email);
-        } catch {
-          /* ignore */
-        }
-      }
-      toast.error(authErrorMessage(error));
-      // Yanlış şifrenin tek sebebi şifrenin hiç olmaması olabilir: Google ile açılmış hesap.
-      if (!needsConfirm) {
-        const response = await fetch("/api/auth/giris-ipucu", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email }),
-        }).catch(() => null);
-        const body = (await response?.json().catch(() => null)) as { hint?: string | null } | null;
-        setGoogleHint(body?.hint ?? null);
-      }
+    // "Giriş başarısız" her hatada aynıydı; e-postasını doğrulamamış öğrenci şifresini yanlış sanıyordu. Yanlış
+    // şifrenin tek sebebi şifrenin hiç olmaması olabilir (Google ile açılmış hesap): ipucu `googleHint`te.
+    const result = await submit();
+    if (!result.ok) {
+      toast.error(result.message);
       return;
     }
     // Faz 5 §1.3: ana sayfada dosya bırakan misafir girişten sonra kurulum sihirbazına gider (dosya orada eklenir).
@@ -215,7 +198,7 @@ export default function GirisPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              <PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} controls="password" />
+              <PasswordToggle shown={showPassword} onToggle={toggleShowPassword} controls="password" />
             </div>
           </div>
           <button type="submit" disabled={loading} aria-busy={loading} className="cortex-premium-btn-primary w-full">

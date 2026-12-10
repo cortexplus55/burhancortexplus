@@ -206,7 +206,7 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     await expect(page.locator(".cpfr")).toHaveCount(0);
   });
 
-  test("karşılamadan \"Giriş yap\" giriş sayfasını açar; e-posta girişe götürür ve akış bir daha açılmaz", async ({ page }) => {
+  test("karşılamadan \"Giriş yap\": e-posta girişi sayfanın içinde; şifremi unuttum çıkar ve akış bir daha açılmaz", async ({ page }) => {
     await page.goto("/kayit");
     const flow = page.locator(".cpfr");
     await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
@@ -215,7 +215,11 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     const sheet = flow.getByRole("dialog", { name: "Giriş yap" });
     await expect(sheet.getByRole("heading", { name: /Tekrar\s+hoş\s+geldin/ })).toBeVisible();
     await sheet.getByRole("button", { name: "E-posta ile devam et" }).click();
-    await expect(page).toHaveURL(/\/giris/, { timeout: 30_000 });
+    // Web giriş sayfasına düşmez (10 Aralık 2026, PR-1).
+    await expect(sheet.getByRole("heading", { name: /E-postanla\s+giriş\s+yap/ })).toBeVisible();
+    await expect(page).toHaveURL(/\/kayit/);
+    await sheet.getByRole("button", { name: "Şifremi unuttum" }).click();
+    await expect(page).toHaveURL(/\/sifremi-unuttum/, { timeout: 30_000 });
     await expect(page.locator(".cpfr")).toHaveCount(0);
   });
 
@@ -225,6 +229,193 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     await expect(page).toHaveURL(/\/kayit\?ref=DAVET42$/);
   });
 });
+
+/*
+  Açılış ve giriş kırıkları (10 Aralık 2026, PR-1; Android ekran kaydından): ana düğme ilk boyamadan en geç 600 ms
+  sonra; "Giriş yap" sayfası tek konumda, arka plan kilitli, kapanınca düğme yerinde; e-posta girişi uygulama
+  görünümünde ve klavye açılınca düğme görünür; çerez bandı uygulamada yok; hesabı olan öğrenciye eski karşılama
+  yok; bildirim adımı izin asılı kalsa da kapanır.
+*/
+const FIRST_RUN_SEEN = "cp.native.first-run.v2";
+
+/** Akış ve ana düğme ilk görüldükleri anı (performance.now) kaydeder. */
+async function watchFirstPaint(page: Page) {
+  await page.addInitScript(() => {
+    const marks = { flow: 0, cta: 0, link: 0 };
+    (window as unknown as { __cpfrMarks: typeof marks }).__cpfrMarks = marks;
+    const visible = (node: Element | null) => {
+      if (!node) return false;
+      const box = node.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) return false;
+      const style = getComputedStyle(node);
+      return style.visibility !== "hidden" && Number(style.opacity) > 0.95 && !(node as HTMLButtonElement).disabled;
+    };
+    const tick = () => {
+      const now = performance.now();
+      if (!marks.flow && document.querySelector(".cpfr")) marks.flow = now;
+      if (!marks.cta && visible(document.querySelector(".cpfr .bot .cta"))) marks.cta = now;
+      if (!marks.link && visible(document.querySelector(".cpfr .bot .lk"))) marks.link = now;
+      if (!marks.cta || !marks.link) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+for (const size of [
+  { width: 360, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`açılış ve giriş kırıkları (${size.width}×${size.height})`, () => {
+    test.use({ userAgent: APP_ANDROID, viewport: size, hasTouch: true, isMobile: true });
+
+    test("ana düğme ve 'Giriş yap' ilk boyamadan en geç 600 ms sonra görünür", async ({ page }) => {
+      await watchFirstPaint(page);
+      await page.goto("/kayit");
+      const flow = page.locator(".cpfr");
+      await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+      await expect(flow.locator(".bot .cta")).toBeVisible();
+      const marks = await page.evaluate(() => (window as unknown as { __cpfrMarks: { flow: number; cta: number; link: number } }).__cpfrMarks);
+      expect(marks.flow).toBeGreaterThan(0);
+      expect(marks.cta - marks.flow).toBeLessThanOrEqual(600);
+      expect(marks.link - marks.flow).toBeLessThanOrEqual(600);
+      // Akışın altındaki kayıt sayfası çizilmez (ekran kartı bütçesi).
+      expect(await page.locator("body > main, body > div:not(.cpfr)").evaluateAll((nodes) => nodes.filter((node) => getComputedStyle(node).visibility !== "hidden").length)).toBe(0);
+    });
+
+    test("'Giriş yap' sayfası altta, tek hareketle açılır; arka plan kilitli; kapanınca ana düğme yerinde", async ({ page }) => {
+      await page.goto("/kayit");
+      const flow = page.locator(".cpfr");
+      await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+      await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      const opener = flow.getByRole("button", { name: /Giriş yap/ });
+      await opener.click();
+      const sheet = flow.getByRole("dialog", { name: "Giriş yap" });
+      await expect(sheet).toBeVisible();
+      await page.waitForTimeout(500);
+      const box = (await sheet.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width + 0.5);
+      expect(Math.abs(box.x - (size.width - box.x - box.width))).toBeLessThanOrEqual(1);
+      expect(box.y + box.height).toBeGreaterThan(size.height - 40);
+      // Sayfa her şeyin üstünde; arka plan etkileşime kapalı.
+      const topmost = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".sheet") !== null, { x: box.x + box.width / 2, y: box.y + 30 });
+      expect(topmost).toBe(true);
+      for (const part of [".st", ".bot"]) expect(await flow.locator(part).first().getAttribute("inert")).not.toBeNull();
+      await noHorizontalOverflow(page);
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+      await expect(flow.locator(".scrim")).toHaveCount(0);
+      await expect(flow.locator(".bot .cta")).toBeVisible();
+      expect(await flow.locator(".bot").getAttribute("inert")).toBeNull();
+      await expect(opener).toBeFocused();
+      // İkinci açılış da aynı yerde.
+      await opener.click();
+      await expect(sheet).toBeVisible();
+      await page.waitForTimeout(500);
+      const again = (await sheet.boundingBox())!;
+      expect(Math.abs(again.x - box.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(again.y - box.y)).toBeLessThanOrEqual(1);
+    });
+
+    test("e-posta girişi uygulama görünümünde; klavye açılınca alan ve düğme görünür", async ({ page }) => {
+      await page.goto("/kayit");
+      const flow = page.locator(".cpfr");
+      await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+      await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      await flow.getByRole("button", { name: /Giriş yap/ }).click();
+      await flow.getByRole("button", { name: "E-posta ile devam et" }).click();
+      const sheet = flow.getByRole("dialog", { name: "Giriş yap" });
+      const email = sheet.getByRole("textbox", { name: "E-posta" });
+      await expect(email).toBeFocused();
+      await email.fill("ogrenci@example.com");
+      await sheet.getByLabel("Şifre", { exact: true }).fill("Sifre1234!");
+      // Android klavyesi: görünüm küçülür (resizes-content).
+      await page.setViewportSize({ width: size.width, height: Math.round(size.height * 0.55) });
+      await page.waitForTimeout(400);
+      const submit = sheet.getByRole("button", { name: "Giriş yap" });
+      const button = (await submit.boundingBox())!;
+      expect(button.y).toBeGreaterThanOrEqual(0);
+      expect(button.y + button.height).toBeLessThanOrEqual(Math.round(size.height * 0.55));
+      await expect(page).toHaveURL(/\/kayit/);
+      await expect(page.getByText("Ücretsiz dene")).toHaveCount(0);
+    });
+
+    test("çerez bandı uygulamada yok, analitik yüklenmez; giriş sayfasında pazarlama başlığı yok", async ({ browser }) => {
+      // Tercih çerezi olmayan temiz tarayıcı: web'de bant burada çıkardı.
+      const context = await browser.newContext({ userAgent: APP_ANDROID, viewport: size, hasTouch: true, isMobile: true, storageState: { cookies: [], origins: [] } });
+      const page = await context.newPage();
+      const analytics: string[] = [];
+      page.on("request", (request) => {
+        if (/posthog/i.test(request.url())) analytics.push(request.url());
+      });
+      await page.addInitScript((key) => window.localStorage.setItem(key, "1"), FIRST_RUN_SEEN);
+      await page.goto("/giris");
+      await expect(page.getByRole("heading", { name: "Tekrar hoş geldin" })).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(1500);
+      await expect(page.locator("[data-cookie-banner]")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Ücretsiz dene" })).toBeHidden();
+      await expect(page.getByRole("link", { name: "Ana sayfaya dön" })).toBeHidden();
+      await noHorizontalOverflow(page);
+      await page.goto("/kayit");
+      await page.waitForTimeout(1500);
+      await expect(page.locator("[data-cookie-banner]")).toHaveCount(0);
+      expect(analytics).toEqual([]);
+      await context.close();
+    });
+
+    test("hazırlığı olan hesapta eski karşılama açılmaz", async ({ page }) => {
+      await page.route("**/api/app/onboarding", (route) =>
+        route.fulfill({ json: { gradeLevel: null, learningGoal: null, firstName: "Deniz", voiceTutor: false, hasPrep: true, verified: true } }),
+      );
+      await page.goto("/e2e/ana-ekran");
+      await expect(page.locator("html")).toHaveClass(/cx-native/);
+      await expect(page.locator(".cp-sor-root").first()).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(1500);
+      await expect(page.getByText("Hangi sınava hazırlanıyorsun?")).toHaveCount(0);
+      await expect(page.locator("[data-native-onboarding]")).toHaveCount(0);
+      await expect(page.locator("[data-native-onboarding-cover]")).toHaveCount(0);
+    });
+
+    test("bildirim izni asılı kalsa da 'Şimdi değil' kapatır; cevap gelmezse akış kendiliğinden kapanır", async ({ page }) => {
+      // Köprü taklidi: bildirim izni "sorulabilir", izin isteği ve kayıt hiç cevap vermez.
+      await page.addInitScript(() => {
+        (window as unknown as { Capacitor: unknown }).Capacitor = {
+          PluginHeaders: [
+            {
+              name: "PushNotifications",
+              methods: ["checkPermissions", "requestPermissions", "register"].map((name) => ({ name, rtype: "promise" })),
+            },
+          ],
+          nativePromise: (plugin: string, method: string) =>
+            plugin === "PushNotifications" && method === "checkPermissions" ? Promise.resolve({ receive: "prompt" }) : new Promise(() => undefined),
+        };
+      });
+      await page.route("**/api/app/onboarding", (route) =>
+        route.fulfill({ json: { gradeLevel: "12. sınıf", learningGoal: "YKS hazırlık", firstName: "Deniz", voiceTutor: false, hasPrep: true, verified: true } }),
+      );
+      await page.goto("/e2e/ana-ekran");
+      const dialog = page.locator("[data-native-onboarding]");
+      await expect(dialog.getByRole("heading", { name: "Hatırlatmaları açalım mı?" })).toBeVisible({ timeout: 30_000 });
+      // Hesabı tanıdığımız öğrenciye seviye sorulmaz.
+      await expect(page.getByText("Hangi sınava hazırlanıyorsun?")).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Bildirimleri aç" }).click();
+      const notNow = dialog.getByRole("button", { name: "Şimdi değil" });
+      await expect(notNow).toBeEnabled();
+      await notNow.click();
+      await expect(dialog).toHaveCount(0);
+
+      // Aynı cihazda yeniden: bu kez izin cevapsız kalır, en geç ~3 sn'de akış kapanır.
+      await page.evaluate(() => {
+        window.localStorage.removeItem("CapacitorStorage.cp.native.onboarding.v1");
+        window.localStorage.removeItem("cp.native.onboarding.done");
+      });
+      await page.reload();
+      await expect(dialog.getByRole("heading", { name: "Hatırlatmaları açalım mı?" })).toBeVisible({ timeout: 30_000 });
+      await dialog.getByRole("button", { name: "Bildirimleri aç" }).click();
+      await expect(dialog).toHaveCount(0, { timeout: 6_000 });
+    });
+  });
+}
 
 test.describe("uygulama içinde (iOS)", () => {
   test.use({ userAgent: APP_IOS, viewport: { width: 390, height: 844 } });
@@ -245,6 +436,16 @@ test.describe("uygulama içinde (iOS)", () => {
 
 test.describe("tarayıcıda (web)", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test("giriş sayfasında pazarlama kabuğu ve çerez bandı bugünkü gibi", async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: { cookies: [], origins: [] } });
+    const page = await context.newPage();
+    await page.goto("/giris");
+    await expect(page.getByRole("heading", { name: "Tekrar hoş geldin" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("link", { name: "Ücretsiz dene" })).toBeVisible();
+    await expect(page.locator("[data-cookie-banner]")).toBeVisible({ timeout: 10_000 });
+    await context.close();
+  });
 
   test("açılış akışı, uygulama sınıfı ve viewport değişikliği yok", async ({ page }) => {
     await page.goto("/e2e/ana-ekran");

@@ -36,6 +36,8 @@ vi.mock("@/lib/platform/mobile-config-client", () => ({
   loadMobileConfig: async () => (mobile.nativeOAuth === null ? null : { nativeOAuth: mobile.nativeOAuth }),
 }));
 vi.mock("@/lib/platform/native-auth", () => ({ startNativeOAuth: oauth.start }));
+const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(async () => ({ error: null as null | { message: string } })) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signInWithPassword: auth.signInWithPassword } }) }));
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 
@@ -402,7 +404,7 @@ describe("ekran", async () => {
     expect([...screen.getByRole("dialog", { name: fr.COPY.login }).querySelectorAll("button.sb")].map((button) => button.textContent)).toEqual([fr.COPY.withEmail]);
   });
 
-  it("giriş sayfası: 'Tekrar hoş geldin'; Apple ve Google güvenli pencereyi açar, e-posta giriş sayfasına gider", async () => {
+  it("giriş sayfası: 'Tekrar hoş geldin'; Apple ve Google güvenli pencereyi açar, e-posta sayfanın içinde girer", async () => {
     const onClose = vi.fn();
     render(<NativeFirstRun onClose={onClose} />);
     await flush();
@@ -421,9 +423,83 @@ describe("ekran", async () => {
     await flush();
     expect(screen.getByRole("status").textContent).toBe(fr.COPY.authFailed);
 
+    // E-posta web giriş sayfasına düşmez (10 Aralık 2026, PR-1): sayfanın ikinci görünümü.
     choose(fr.COPY.withEmail);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(nav.push).not.toHaveBeenCalledWith("/giris");
+    const emailSheet = screen.getByRole("dialog", { name: fr.COPY.login });
+    expect(emailSheet.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("E-postanla giriş yap.");
+    const password = emailSheet.querySelector<HTMLInputElement>("input[autocomplete=current-password]")!;
+    expect(password.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.showPassword }));
+    expect(password.type).toBe("text");
+    fireEvent.change(emailSheet.querySelector("input[type=email]")!, { target: { value: "elif@example.com" } });
+    fireEvent.change(password, { target: { value: "yanlis" } });
+
+    // Hata alanın altında, Türkçe; sayfa açık kalır.
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { message: "Invalid login credentials" } });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ hint: null }))));
+    fireEvent.submit(emailSheet.querySelector("form")!);
+    expect(screen.getByRole("button", { name: fr.COPY.signingIn })).toBeTruthy();
+    await flush();
+    await flush();
+    expect(screen.getByRole("alert").textContent).not.toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.change(password, { target: { value: "dogru-sifre" } });
+    fireEvent.submit(emailSheet.querySelector("form")!);
+    await flush();
+    await flush();
+    expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ email: "elif@example.com", password: "dogru-sifre" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(nav.push).toHaveBeenCalledWith("/giris");
+    expect(nav.push).toHaveBeenCalledWith("/ogretmen");
+    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
+  });
+
+  it("sayfa tek yoldan açılır ve kapanır: arka plan kilitli, Esc kapatır, odak açan düğmeye döner", async () => {
+    render(<NativeFirstRun onClose={() => undefined} />);
+    await flush();
+    const opener = screen.getByRole("button", { name: new RegExp(fr.COPY.login) });
+    opener.focus();
+    fireEvent.click(opener);
+    const sheet = screen.getByRole("dialog", { name: fr.COPY.login });
+    expect(document.activeElement).toBe(sheet);
+    // Arka plan (adım, alt çubuk) etkileşime kapalı.
+    expect(document.querySelector(".cpfr .st")?.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector(".cpfr .bot")?.hasAttribute("inert")).toBe(true);
+    fireEvent.keyDown(window, { key: "Escape" });
+    // Aynı yoldan iner, sonra kalkar.
+    expect(sheet.className).toContain("out");
+    expect(document.querySelector(".cpfr .scrim")?.className).toContain("out");
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.queryByRole("dialog", { name: fr.COPY.login })).toBeNull();
+    expect(document.querySelector(".cpfr .scrim")).toBeNull();
+    expect(document.querySelector(".cpfr .bot")?.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    // Ana düğme yerinde.
+    expect(screen.getByRole("button", { name: new RegExp(fr.COPY.start) })).toBeTruthy();
+  });
+
+  it("e-posta görünümünden geri tuşu giriş yollarına, ikinci basış sayfayı kapatır", async () => {
+    const { runNativeBackHandler } = await import("@/lib/platform/native-back-intercept");
+    render(<NativeFirstRun onClose={() => undefined} />);
+    await flush();
+    choose(new RegExp(fr.COPY.login));
+    choose(fr.COPY.withEmail);
+    expect(document.querySelector(".cpfr .sheet")?.getAttribute("data-sheet")).toBe("email");
+    act(() => {
+      expect(runNativeBackHandler()).toBe(true);
+    });
+    expect(document.querySelector(".cpfr .sheet")?.getAttribute("data-sheet")).toBe("login");
+    act(() => {
+      expect(runNativeBackHandler()).toBe(true);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(document.querySelector(".cpfr .sheet")).toBeNull();
   });
 
   it("zorunlu adımda düğme kapalı; deneme cevabı kilitlenir ve karşılaştırma gelir", () => {
@@ -504,8 +580,9 @@ describe("ekran", async () => {
     expect(await screen.findByRole("button", { name: new RegExp(fr.COPY.start) })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: new RegExp(fr.COPY.login) }));
     fireEvent.click(await screen.findByRole("button", { name: fr.COPY.withEmail }));
+    fireEvent.click(await screen.findByRole("button", { name: fr.COPY.forgot }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(nav.push).toHaveBeenCalledWith("/giris");
+    expect(nav.push).toHaveBeenCalledWith("/sifremi-unuttum");
     expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
     view.unmount();
 

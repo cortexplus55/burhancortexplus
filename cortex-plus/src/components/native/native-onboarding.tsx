@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { BellRing, Camera, Check, FileUp, ImagePlus, LibraryBig, MailCheck, MessageCircle, Mic } from "lucide-react";
 import { toast } from "sonner";
@@ -11,7 +11,9 @@ import {
   takeNativePhoto,
 } from "@/lib/platform/native-camera";
 import { syncFirstRunAfterLogin } from "@/lib/platform/first-run-sync";
-import { clearFirstRunStart, readFirstRunStart } from "@/lib/platform/first-run-storage";
+import { clearFirstRunStart, readFirstRunAnswers, readFirstRunStart } from "@/lib/platform/first-run-storage";
+import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
+import { afterPaint, holdSplash, releaseSplash } from "@/lib/platform/native-splash";
 import {
   START_COPY,
   VERIFY_ACTIONS,
@@ -20,8 +22,16 @@ import {
   verifyCopy,
   type FirstRunStart,
 } from "@/lib/platform/first-run-start";
-import { LEVEL_GROUPS, levelGroup, preselectLevel, type LevelGroupId } from "@/lib/platform/native-onboarding";
+import {
+  LEVEL_GROUPS,
+  levelGroup,
+  onboardingSteps,
+  preselectLevel,
+  type LevelGroupId,
+  type OnboardingStep,
+} from "@/lib/platform/native-onboarding";
 import { pushPermissionState, requestPushPermission, type PushPermission } from "@/lib/platform/native-push";
+import { withTimeout } from "@/lib/platform/with-timeout";
 import {
   GUEST_DOCUMENT_NEXT,
   GUEST_HANDOFF_MAX_FILES,
@@ -45,13 +55,44 @@ import { firstStepPlan } from "@/lib/student/first-step";
  * akışta ve kayıtta verildi): açılış o işi başlatır. Hesap doğrulanmadıysa (25 Kredi Hediye doğrulamada tanımlanır)
  * önce doğrulama istenir, doğrulanınca iş kendiliğinden başlar: fotoğrafta kamera açılır, hazır müfredatta kurulum
  * açılır, dosyada seçici tek dokunuşla açılır. "Sonra" denirse seçim bekler, sonraki açılışta yeniden sorulur.
+ *
+ * 10 Aralık 2026 (PR-1):
+ * - Hazırlığı olan, profilinde sınıf ve hedef dolu olan ya da ilk açılış cevapları bu cihazda olan öğrenciye seviye ve
+ *   ilk adım hiç sorulmaz (`onboardingSteps`); yalnız bildirim adımı kalabilir. Karar ana ekran çizilmeden verilir:
+ *   karar beklenirken yerel açılış ekranı kalkmaz, sayfa içi geçişte ana ekranın üstünde opak bir örtü durur.
+ * - Bildirim adımı kilitlenmez: izin en çok 3 sn, kayıt en çok 2 sn beklenir; "Şimdi değil" ve Android geri tuşu her
+ *   an katmanı kapatır; düğmeler her durumda yeniden açılır (`finally`).
+ * - Görünüm ilk açılışın dilinde: zemin #050506, beyaz hap birincil düğme.
  */
 
 export const NATIVE_ONBOARDING_KEY = "cp.native.onboarding.v1";
+/** Senkron okunabilen yansı: karar beklenirken örtünün gerekip gerekmediğini ilk karede bilmek için. */
+export const NATIVE_ONBOARDING_MIRROR = "cp.native.onboarding.done";
+const SPLASH_KEY = "onboarding";
+/** Profil ve izin okuması en çok bu kadar beklenir; sonra karar verilir. */
+const DECIDE_WAIT_MS = 3500;
+/** Hiçbir bekleme bu kadarı aşmaz: katman kapanır, düğmeler açılır. */
+const STEP_WAIT_MS = 3000;
 
 type Intent = "photos" | "teacher" | "curriculum" | null;
 /** 0 seviye · 1 ilk adım · 2 bildirim · 3 ilk açılışta seçilen ilk adım (doğrulama ve başlatma). */
-type Step = 0 | 1 | 2 | 3;
+type Step = OnboardingStep;
+
+function mirrorDone(): boolean {
+  try {
+    return window.localStorage.getItem(NATIVE_ONBOARDING_MIRROR) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeMirror(): void {
+  try {
+    window.localStorage.setItem(NATIVE_ONBOARDING_MIRROR, "1");
+  } catch {
+    /* yansı yalnız örtü kararı için */
+  }
+}
 
 async function onboardingDone(): Promise<boolean> {
   try {
@@ -63,6 +104,7 @@ async function onboardingDone(): Promise<boolean> {
 }
 
 async function markOnboardingDone(): Promise<void> {
+  writeMirror();
   try {
     const { Preferences } = await import("@capacitor/preferences");
     await Preferences.set({ key: NATIVE_ONBOARDING_KEY, value: "1" });
@@ -71,12 +113,41 @@ async function markOnboardingDone(): Promise<void> {
   }
 }
 
+type Decision = { steps: Step[]; fallback: Step[]; profile: Profile | null; permission: PushPermission };
+
+/** Açılışın kararı: cihaz işareti, ilk açılışta seçilen adım, profil (hazırlık, sınıf, hedef) ve bildirim izni. */
+async function decideOnboarding(): Promise<Decision> {
+  const done = await withTimeout(onboardingDone(), STEP_WAIT_MS, mirrorDone());
+  if (done) writeMirror();
+  const start = readFirstRunStart();
+  if (done && !start) return { steps: [], fallback: [], profile: null, permission: "unavailable" };
+  const [profile, permission] = await Promise.all([
+    fetchProfile(DECIDE_WAIT_MS),
+    withTimeout<PushPermission>(pushPermissionState(), STEP_WAIT_MS, "unavailable"),
+  ]);
+  const facts = { done, hasFirstRunAnswers: readFirstRunAnswers() !== null, profile, permission };
+  const steps = onboardingSteps({ ...facts, hasStart: Boolean(start) });
+  const fallback = onboardingSteps({ ...facts, hasStart: false });
+  // Tanıdığımız öğrenciye hiçbir şey sorulmayacaksa bir daha bakılmaz.
+  if (!done && !steps.length && profile) await withTimeout(markOnboardingDone(), STEP_WAIT_MS, undefined);
+  return { steps, fallback, profile, permission };
+}
+
+const subscribeNever = () => () => undefined;
+
 /**
  * Öğrenci kabuğunda bir kez kurulur; yalnız uygulamada ve ilk açılışta açılır. Açılış bitmiş olsa da ilk açılış
  * akışında seçilen ilk adım hâlâ bekliyorsa (öğrenci "Sonra" dediyse) yalnız o adım açılır.
  */
 export function NativeOnboardingGate({ suppressed = false }: { suppressed?: boolean }) {
-  const [open, setOpen] = useState<{ startOnly: boolean } | null>(null);
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [checked, setChecked] = useState(false);
+  // İlk karede (sayfa içi geçişte de) karar gerekip gerekmediği; sunucuda ve hidrasyonda false.
+  const mayOpen = useSyncExternalStore(
+    subscribeNever,
+    () => isNativeApp() && (!mirrorDone() || readFirstRunStart() !== null),
+    () => false,
+  );
   useEffect(() => {
     // İlk açılış akışında (kayıttan önce) seçilen akşam saati hatırlatma saatine yazılır; bir kez.
     void syncFirstRunAfterLogin();
@@ -84,17 +155,37 @@ export function NativeOnboardingGate({ suppressed = false }: { suppressed?: bool
   useEffect(() => {
     if (suppressed || !isNativeApp()) return;
     let active = true;
-    void onboardingDone().then((done) => {
+    holdSplash(SPLASH_KEY);
+    void decideOnboarding().then((result) => {
       if (!active) return;
-      if (!done) setOpen({ startOnly: false });
-      else if (readFirstRunStart()) setOpen({ startOnly: true });
+      setChecked(true);
+      if (result.steps.length) setDecision(result);
+      else afterPaint(() => releaseSplash(SPLASH_KEY));
     });
     return () => {
       active = false;
+      releaseSplash(SPLASH_KEY);
     };
   }, [suppressed]);
-  if (!open) return null;
-  return <NativeOnboarding startOnly={open.startOnly} onClose={() => setOpen(null)} />;
+  // Açılışın ilk karesi boyandı: açılış ekranı kalkabilir.
+  useEffect(() => {
+    if (decision) afterPaint(() => releaseSplash(SPLASH_KEY));
+  }, [decision]);
+  if (suppressed) return null;
+  if (decision) {
+    return (
+      <NativeOnboarding
+        steps={decision.steps}
+        fallback={decision.fallback}
+        initialProfile={decision.profile}
+        initialPermission={decision.permission}
+        onClose={() => setDecision(null)}
+      />
+    );
+  }
+  // Karar beklenirken ana ekran görünüp katmanın altında kaybolmasın: opak örtü.
+  if (mayOpen && !checked) return <div className="cx-nob cx-nob-cover" aria-hidden="true" data-native-onboarding-cover />;
+  return null;
 }
 
 type Profile = {
@@ -105,30 +196,52 @@ type Profile = {
   /** Hesap doğrulandı mı (Google ya da onaylı e-posta); yoksa ilk adım başlamaz. */
   verified?: boolean;
   createdAt?: string | null;
+  /** Öğrencinin hazırlığı var mı; null okunamadı. */
+  hasPrep?: boolean | null;
 };
 
-async function fetchProfile(): Promise<Profile | null> {
+async function fetchProfile(timeoutMs?: number): Promise<Profile | null> {
+  const controller = typeof AbortController === "function" && timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const response = await fetch("/api/app/onboarding", { credentials: "same-origin", cache: "no-store" });
+    const response = await fetch("/api/app/onboarding", { credentials: "same-origin", cache: "no-store", signal: controller?.signal });
     return response.ok ? ((await response.json()) as Profile) : null;
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
-export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () => void; startOnly?: boolean }) {
+export function NativeOnboarding({
+  onClose,
+  steps,
+  fallback = [],
+  initialProfile = null,
+  initialPermission = "prompt",
+}: {
+  onClose: () => void;
+  /** Açılacak adımlar (`onboardingSteps`); ilk adım ilk açılır. */
+  steps: Step[];
+  /** İlk açılışta seçilen adım bu hesaba ait değilse yerine açılacak adımlar. */
+  fallback?: Step[];
+  initialProfile?: Profile | null;
+  initialPermission?: PushPermission;
+}) {
   const router = useRouter();
   // Açılış yalnız istemcide ve gerektiğinde takılır: depo ilk çizimde okunabilir.
-  const [start, setStart] = useState<FirstRunStart | null>(() => readFirstRunStart());
-  const [step, setStep] = useState<Step>(() => (start ? 3 : 0));
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [groupId, setGroupId] = useState<LevelGroupId | null>(null);
-  const [choiceId, setChoiceId] = useState<string | null>(null);
+  const [start, setStart] = useState<FirstRunStart | null>(() => (steps.includes(3) ? readFirstRunStart() : null));
+  const [flow, setFlow] = useState<Step[]>(() => (steps.includes(3) && !start ? fallback : steps));
+  const [step, setStep] = useState<Step>(() => flow[0] ?? 2);
+  const [profile, setProfile] = useState<Profile | null>(initialProfile);
+  const preset = initialProfile ? preselectLevel(initialProfile.gradeLevel, initialProfile.learningGoal) : null;
+  const [groupId, setGroupId] = useState<LevelGroupId | null>(preset?.groupId ?? null);
+  const [choiceId, setChoiceId] = useState<string | null>(preset?.choiceId ?? null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [intent, setIntent] = useState<Intent>(null);
   const [photos, setPhotos] = useState<File[]>([]);
-  const [permission, setPermission] = useState<PushPermission>("prompt");
+  const [permission, setPermission] = useState<PushPermission>(initialPermission);
   const [finishing, setFinishing] = useState(false);
   const [checking, setChecking] = useState(false);
   const [sending, setSending] = useState(false);
@@ -137,18 +250,23 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
   const fileRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const autoStarted = useRef(false);
-  const wasVerified = useRef<boolean | null>(null);
+  const wasVerified = useRef<boolean | null>(initialProfile ? initialProfile.verified === true : null);
+  // Katman bir kez kapanır: "Şimdi değil" izin beklenirken de çalışır, iki kapanış yarışmaz.
+  const closed = useRef(false);
 
+  // Kapı profili ve izni okuduysa yeniden okunmaz.
+  const hasInitialProfile = initialProfile !== null;
   useEffect(() => {
+    if (hasInitialProfile) return;
     let active = true;
     void fetchProfile().then((data) => {
       if (!active || !data) return;
       setProfile(data);
       wasVerified.current = data.verified === true;
-      const preset = preselectLevel(data.gradeLevel, data.learningGoal);
-      if (preset) {
-        setGroupId(preset.groupId);
-        setChoiceId(preset.choiceId);
+      const found = preselectLevel(data.gradeLevel, data.learningGoal);
+      if (found) {
+        setGroupId(found.groupId);
+        setChoiceId(found.choiceId);
       }
     });
     void pushPermissionState().then((state) => {
@@ -157,7 +275,7 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasInitialProfile]);
 
   // İlk adım yalnız seçimden sonra açılmış hesaba uygulanır; var olan hesabıyla giren başkası görmez.
   useEffect(() => {
@@ -165,9 +283,15 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
     if (startBelongsToAccount(start, profile.createdAt)) return;
     clearFirstRunStart();
     setStart(null);
-    if (startOnly) onClose();
-    else setStep(0);
-  }, [start, profile, startOnly, onClose]);
+    if (!fallback.length) {
+      closed.current = true;
+      void markOnboardingDone();
+      onClose();
+      return;
+    }
+    setFlow(fallback);
+    setStep(fallback[0]);
+  }, [start, profile, fallback, onClose]);
 
   /** Doğrulamaya yeniden bakar; doğrulandıysa oturum belirteci tazelenir (doğrulama şeridi de kalkar). */
   const recheck = useCallback(async (silent: boolean) => {
@@ -274,44 +398,79 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
     setIntent("teacher");
   }
 
+  /**
+   * Açılışı bitirir. Asılı kalmaz (10 Aralık 2026, PR-1): izin isteği süreyle sınırlı (`requestPushPermission`), cihaz
+   * işareti beklenmez, düğmeler her durumda yeniden açılır. "Şimdi değil" izin beklenirken de çalışır: ilk kapanış
+   * kazanır, ötekisi hiçbir şey yapmaz.
+   */
   async function finish(allowPush: boolean, chosen: Intent = intent, held: File[] = photos) {
+    if (closed.current) return;
     setFinishing(true);
-    if (allowPush) {
-      const granted = await requestPushPermission();
-      setPermission(granted ? "granted" : "denied");
-    }
-    await markOnboardingDone();
-    void triggerHaptic("success");
-    if (chosen === "photos" && held.length) {
-      clearFirstRunStart();
-      await holdGuestDocuments(held);
+    try {
+      if (allowPush) {
+        const granted = await requestPushPermission();
+        if (closed.current) return;
+        if (granted) setPermission("granted");
+      }
+      if (closed.current) return;
+      closed.current = true;
+      void markOnboardingDone();
+      void triggerHaptic("success");
+      if (chosen === "photos" && held.length) {
+        clearFirstRunStart();
+        await withTimeout(holdGuestDocuments(held), STEP_WAIT_MS, undefined);
+        onClose();
+        router.push(GUEST_DOCUMENT_NEXT);
+        return;
+      }
+      if (chosen === "curriculum") {
+        clearFirstRunStart();
+        onClose();
+        router.push(firstStepPlan({ gradeLevel: profile?.gradeLevel, goalText: profile?.learningGoal }).curriculumHref);
+        return;
+      }
       onClose();
-      router.push(GUEST_DOCUMENT_NEXT);
-      return;
+      if (chosen === "teacher") router.push("/ogretmen");
+    } finally {
+      setFinishing(false);
     }
-    if (chosen === "curriculum") {
-      clearFirstRunStart();
-      onClose();
-      router.push(firstStepPlan({ gradeLevel: profile?.gradeLevel, goalText: profile?.learningGoal }).curriculumHref);
-      return;
-    }
-    onClose();
-    if (chosen === "teacher") router.push("/ogretmen");
   }
+
+  /** Bildirim adımı açılacak mı (izin sorulabiliyorsa ya da kapalı olduğu söylenecekse). */
+  const asksPush = flow.includes(2) && permission !== "granted";
 
   /** İlk açılışta seçilen işi başlatır: bildirim izni sorulmadıysa önce o, sonra iş. */
   function proceed(chosen: Intent, held: File[] = photos) {
     void triggerHaptic("light");
     setIntent(chosen);
-    if (!startOnly && permission !== "granted") setStep(2);
+    if (asksPush) setStep(2);
     else void finish(false, chosen, held);
   }
 
   /** "Sonra": seçim bekler; sonraki açılışta yalnız bu adım yeniden açılır. */
-  async function later() {
-    await markOnboardingDone();
+  function later() {
+    if (closed.current) return;
+    closed.current = true;
+    void markOnboardingDone();
     onClose();
   }
+
+  // Android geri tuşu: bildirim adımında "Şimdi değil"; ilk adımdan seviyeye; ilk ekranda katmanı kapatır.
+  const backAction = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    backAction.current = () => {
+      if (step === 2) void finish(false);
+      else if (step === 1 && flow.includes(0)) setStep(0);
+      else later();
+    };
+  });
+  useEffect(() => {
+    setNativeBackHandler(() => {
+      backAction.current();
+      return true;
+    });
+    return () => setNativeBackHandler(null);
+  }, []);
 
   async function resendVerification() {
     if (sending) return;
@@ -347,7 +506,7 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
 
   const voice = profile?.voiceTutor === true;
   const greeting = profile?.firstName ? `Hoş geldin ${profile.firstName}!` : "Hoş geldin!";
-  const flowSteps: Step[] = start ? (startOnly ? [3] : [3, 2]) : [0, 1, 2];
+  const flowSteps: Step[] = flow;
   const flowIndex = Math.max(0, flowSteps.indexOf(step));
   const startCopy = start ? START_COPY[start.source] : null;
   const verify = start ? verifyCopy(start.source) : null;
@@ -483,8 +642,8 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
                 disabled={!intent}
                 onClick={() => {
                   void triggerHaptic("light");
-                  if (permission === "granted") void finish(false);
-                  else setStep(2);
+                  if (asksPush) setStep(2);
+                  else void finish(false);
                 }}
               >
                 Devam et
@@ -494,8 +653,8 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
                 className="cx-nob-secondary"
                 onClick={() => {
                   setIntent(null);
-                  if (permission === "granted") void finish(false);
-                  else setStep(2);
+                  if (asksPush) setStep(2);
+                  else void finish(false, null);
                 }}
               >
                 Bu adımı geç
@@ -530,7 +689,8 @@ export function NativeOnboarding({ onClose, startOnly = false }: { onClose: () =
                   <button type="button" className="cx-nob-primary" disabled={finishing} onClick={() => void finish(true)}>
                     Bildirimleri aç
                   </button>
-                  <button type="button" className="cx-nob-secondary" disabled={finishing} onClick={() => void finish(false)}>
+                  {/* İzin beklenirken de çalışır: katman her an kapanır (10 Aralık 2026). */}
+                  <button type="button" className="cx-nob-secondary" onClick={() => void finish(false)}>
                     Şimdi değil
                   </button>
                 </>

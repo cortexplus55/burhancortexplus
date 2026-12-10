@@ -43,7 +43,8 @@ vi.mock("@/lib/platform/native-camera", () => ({
 }));
 
 const permission = vi.hoisted(() => ({ state: "prompt" as "prompt" | "granted" | "denied" }));
-vi.mock("@/lib/platform/native-push", () => ({
+vi.mock("@/lib/platform/native-push", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform/native-push")>()),
   pushPermissionState: vi.fn(async () => permission.state),
   requestPushPermission: vi.fn(async () => true),
 }));
@@ -58,7 +59,7 @@ vi.mock("@/lib/documents/guest-handoff", async (importOriginal) => {
 const guard = vi.hoisted(() => ({ user: null as unknown }));
 vi.mock("@/lib/api/guards", () => {
   const single = (data: unknown) => {
-    const chain = { select: () => chain, eq: () => chain, order: () => chain, limit: () => chain, maybeSingle: async () => ({ data }) };
+    const chain = { select: () => chain, eq: () => chain, not: () => chain, order: () => chain, limit: () => chain, maybeSingle: async () => ({ data }) };
     return chain;
   };
   return {
@@ -187,7 +188,7 @@ describe("2. ilk adım yalnız saklanır; doğrulanmış hesapta başlar", () =>
   it("doğrulanmamış hesapta iş başlamaz: doğrulama kartı; doğrulanınca hazır müfredat kendiliğinden açılır", async () => {
     saveFirstRunStart("hazir");
     reply.queue = [{ verified: false, createdAt: new Date(Date.now() + 60_000).toISOString() }];
-    render(<NativeOnboarding onClose={() => undefined} />);
+    render(<NativeOnboarding steps={[3, 2]} fallback={[2]} onClose={() => undefined} />);
     expect(await screen.findByRole("heading", { name: "Hazır müfredatla başlıyoruz" })).toBeTruthy();
     // Seviye ve "ilk adımı şimdi at" sorulmaz: ikisi akışta verildi.
     expect(screen.queryByText("İlk adımı şimdi at")).toBeNull();
@@ -214,7 +215,7 @@ describe("2. ilk adım yalnız saklanır; doğrulanmış hesapta başlar", () =>
     permission.state = "granted";
     saveFirstRunStart("foto");
     reply.last = { verified: true, createdAt: new Date(Date.now() + 60_000).toISOString() };
-    render(<NativeOnboarding onClose={() => undefined} />);
+    render(<NativeOnboarding steps={[3]} onClose={() => undefined} />);
     expect(await screen.findByRole("heading", { name: "Notunun fotoğrafını çekelim" })).toBeTruthy();
     await waitFor(() => expect(takeNativePhoto).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/1 sayfa hazır/)).toBeTruthy();
@@ -230,7 +231,7 @@ describe("2. ilk adım yalnız saklanır; doğrulanmış hesapta başlar", () =>
     permission.state = "granted";
     saveFirstRunStart("dosya");
     reply.last = { verified: true, createdAt: new Date(Date.now() + 60_000).toISOString() };
-    const { container } = render(<NativeOnboarding onClose={() => undefined} />);
+    const { container } = render(<NativeOnboarding steps={[3]} onClose={() => undefined} />);
     expect(await screen.findByRole("heading", { name: "Notunu yükleyelim" })).toBeTruthy();
     await act(async () => undefined);
     expect(takeNativePhoto).not.toHaveBeenCalled();
@@ -246,7 +247,8 @@ describe("2. ilk adım yalnız saklanır; doğrulanmış hesapta başlar", () =>
   it("seçimden önce açılmış hesap (aynı telefonda başkası) bu seçimi görmez; kayıt silinir", async () => {
     saveFirstRunStart("foto");
     reply.last = { verified: true, createdAt: OLD_ACCOUNT };
-    render(<NativeOnboarding onClose={() => undefined} />);
+    // Kapı yedek adımları hesaplar; bu hesapta profil boş olsaydı seviye sorulurdu.
+    render(<NativeOnboarding steps={[3, 2]} fallback={[0, 1, 2]} onClose={() => undefined} />);
     expect(await screen.findByText("Hangi sınava hazırlanıyorsun?")).toBeTruthy();
     await waitFor(() => expect(readFirstRunStart()).toBeNull());
     expect(takeNativePhoto).not.toHaveBeenCalled();
