@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NOT_STUDIO_EXAM_FILTER } from "@/lib/learning/studio-exam";
-import { nextPrepStep, type PrepCardNode } from "@/lib/learning/prep-cards";
+import { nextPrepStep, nextPrepSteps, type PrepCardNode } from "@/lib/learning/prep-cards";
 import { pathCompletion } from "@/lib/learning/prep-metrics";
 import { applyDisplayDates, pathOriginDay } from "@/lib/learning/path-dates";
 import { PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
@@ -170,6 +170,8 @@ export async function loadHomeCockpit(
       }),
       progress: pathCompletion(steps.map((row) => ({ status: (row.status as PrepCardNode["status"]) ?? "locked", kind: row.kind }))),
       next,
+      // Mobil ana ekranın kartı (10 Aralık 2026): sıradaki iki adım, aynı satırlardan (yeni sorgu yok).
+      upcoming: nextPrepSteps(id, cardNodes, skipKinds, 2),
       topics,
       currentTopic: nextTopic >= 0 ? nextTopic : firstOpen >= 0 ? firstOpen : 0,
       href: `/deneme-sinavlari/${id}`,

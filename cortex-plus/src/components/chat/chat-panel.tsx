@@ -71,7 +71,7 @@ import { SubjectModal } from "@/components/parity/subject-modal";
 import { UploadModal } from "@/components/parity/upload-modal";
 import { MathKeyboard } from "@/components/parity/math-keyboard";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
-import { HOME_START_EVENT, TUTOR_HISTORY_EVENT, type TutorHistoryDetail } from "@/lib/ui/home-events";
+import { HOME_SEND_EVENT, HOME_START_EVENT, TUTOR_HISTORY_EVENT, type HomeSendDetail, type TutorHistoryDetail } from "@/lib/ui/home-events";
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
 import { AiNotice } from "@/components/legal/ai-notice";
 import { TutorReplyView } from "@/components/chat/tutor-reply-view";
@@ -424,6 +424,7 @@ function ChatPanelSession({
   examChrome = false,
   homeCockpit,
   homeTools,
+  mobileHome,
   onLiveTalk,
   liveTalkSlot,
   studentFirstName,
@@ -457,6 +458,12 @@ function ChatPanelSession({
   homeCockpit?: React.ReactNode;
   /** İnce çubuktaki ok düğmesinin açtığı çalışma araçları tepsisi (bir bağlantıya basınca kapanır). */
   homeTools?: React.ReactNode;
+  /**
+   * Mobil ana ekran (10 Aralık 2026, PR-4B; yalnız uygulamada, sayfa sunucuda karar verir): boş ekranda selam, gösterge
+   * ve kartlar yerine bu çizilir; yazma alanı gizlenir, "Öğretmenine sor" çubuğu öğretmenin ilk sözünü açar. Sohbet
+   * başlayınca bugünkü görünüm sürer.
+   */
+  mobileHome?: React.ReactNode;
   initialConversationId?: string;
   initialDocumentId?: string;
   initialMessages?: Message[];
@@ -2210,7 +2217,9 @@ function ChatPanelSession({
   const showParityEmpty = isParitySor && messages.length === 0 && !loading;
   const showParityThread = isParitySor && (messages.length > 0 || loading);
   /** Ana ekran göstergesi (13 Kasım 2026): boş ekranda beş parça, yazma alanı ince çubuk. */
-  const cockpitMode = Boolean(homeCockpit) && showParityEmpty && !examChrome;
+  // Ek seçilince (fotoğraf, dosya) ana ekran kalkar, yazma alanı ve üç niyet görünür.
+  const mobileHomeMode = Boolean(mobileHome) && showParityEmpty && !examChrome && !pendingFile && !pendingRemote;
+  const cockpitMode = Boolean(homeCockpit) && showParityEmpty && !examChrome && !mobileHomeMode;
   // Öğretmen v3'te ana ekranda da sohbetin kapsülü (30 Kasım 2026, sadeleştirme): ince çubuk ve geniş kutu yok.
   const slimComposer = cockpitMode && !wideComposer && !v3;
 
@@ -2279,6 +2288,29 @@ function ChatPanelSession({
     // openWelcome her çizimde yeniden kuruluyor; tetikleyiciler aşağıdakiler.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examChrome, isParitySor, startGreeting, messages.length, v3]);
+
+  // "+" sayfasının "Öğretmenine gönder" satırları (10 Aralık 2026, PR-4B): aynı dokunuşta kamera ya da galeri açılır;
+  // başka sayfadan gelindiyse (dokunuş yok) dosya penceresi açılır. "Soru yaz" öğretmenin ilk sözünü açar.
+  useEffect(() => {
+    if (examChrome || !isParitySor) return;
+    const onSend = (event: Event) => {
+      const detail = (event as CustomEvent<HomeSendDetail>).detail;
+      if (!detail) return;
+      event.preventDefault();
+      if (detail.kind === "yaz") {
+        window.dispatchEvent(new Event(HOME_START_EVENT));
+        return;
+      }
+      if (detail.arrived || detail.kind === "dosya") {
+        setUploadOpen(true);
+        return;
+      }
+      if (detail.kind === "kamera") cameraInputRef.current?.click();
+      else fileInputRef.current?.click();
+    };
+    window.addEventListener(HOME_SEND_EVENT, onSend);
+    return () => window.removeEventListener(HOME_SEND_EVENT, onSend);
+  }, [examChrome, isParitySor]);
 
   // Öneri çipleri yalnızca dolu, hatasız bir yanıtın ardından çıkıyor:
   // yazarken, hata ekranında ya da kullanıcı sırasındayken görünmüyor.
@@ -3169,8 +3201,9 @@ function ChatPanelSession({
               </div>
             </div>
           ) : null}
+          {mobileHomeMode ? <div className="cxm-home-stage">{mobileHome}</div> : null}
           {cockpitMode ? <div className="cx-home-stage">{homeCockpit}</div> : null}
-          {showParityEmpty && !examChrome && !cockpitMode ? (
+          {showParityEmpty && !examChrome && !cockpitMode && !mobileHomeMode ? (
             <div className={cn("cp-sor-hero", heroFooter || heroLead ? "cp-sor-hero--rich" : null, heroLead ? "cp-sor-hero--lead" : null)}>
               <h1 className="cp-sor-hero-title">
                 {greetingLine ?? "Merhaba!"}
@@ -4013,21 +4046,20 @@ function ChatPanelSession({
           }}
         />
         {/* "+" menüsündeki "Fotoğraf çek" ana ekranda da arka kamerayı açar (30 Kasım 2026, canlı test: giriş yalnız
-            sohbet ekranında vardı, ana ekranda düğme hiçbir şey yapmıyordu). */}
-        {v3 ? (
-          <input
-            ref={cameraInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) attachPending(file);
-            }}
-          />
-        ) : null}
+            sohbet ekranında vardı, ana ekranda düğme hiçbir şey yapmıyordu). 10 Aralık 2026 (PR-4B): alt çubuğun "+"
+            sayfasındaki "Kamera" her görünümde aynı girişi açar. */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) attachPending(file);
+          }}
+        />
 
         {moodBubble}
         {/* Öğretmen v3 ana ekranında eski araç satırı yok: periyodik tablo "+" menüsünden, burada açılır. */}

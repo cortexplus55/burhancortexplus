@@ -1,4 +1,5 @@
 import { actionCreditCost, CREDIT_COSTS } from "@/lib/credits/config";
+import type { CockpitPrep } from "@/lib/learning/home-cockpit-model";
 import { STUDIOS, type Studio } from "@/lib/parity/studios";
 
 /**
@@ -12,6 +13,8 @@ export type HomeStep = { kind: string; kindLabel: string; heading: string; minut
 /** Ana ekrandaki hazırlık kartı ("Kaldığın yerden devam" kartının büyümüş hâli). */
 export type HomePrep = {
   prepId: string;
+  /** Hazırlık sayfası; sıradaki adım yoksa "Devam et" oraya gider. */
+  href?: string;
   title: string;
   subject: string | null;
   /** Yolun tamamlaması (İlerleme'deki "Tamamlama" ile aynı hesap). */
@@ -173,4 +176,26 @@ export function homeChipHref(id: string, lastPrepId: string | null): string {
 export function askBarText(resumeTopic: string | null): string {
   const topic = resumeTopic?.trim();
   return topic ? `«${topic}» konusunda kaldığın yerden sor` : "Öğretmenine sor";
+}
+
+/**
+ * Ana ekranın hazırlıkları (`loadHomeCockpit` satırlarından; yeni sorgu yok): son çalışılan önce, sonra
+ * sınavı geçmemişler ana ekranın sırasıyla, en sonda sınavı geçmişler. Durum rozeti tahmin kapısı olmadan yazılmaz.
+ */
+export function homePrepsFromCockpit(cockpit: readonly CockpitPrep[], lastStudiedId: string | null): HomePrep[] {
+  const rows = cockpit.map((prep) => ({
+    prepId: prep.id,
+    href: prep.href,
+    title: prep.title,
+    subject: prep.subject,
+    progressPct: Math.max(0, Math.min(100, Math.round(prep.progress.pct))),
+    daysLeft: prep.daysLeft,
+    steps: (prep.upcoming ?? []).slice(0, 2).map((step) => ({ ...step, minutes: step.minutes ?? null })),
+    status: null,
+  }));
+  const rank = (prep: HomePrep) => (prep.prepId === lastStudiedId ? 0 : prep.daysLeft !== null && prep.daysLeft < 0 ? 2 : 1);
+  return rows
+    .map((prep, index) => ({ prep, index }))
+    .sort((a, b) => rank(a.prep) - rank(b.prep) || a.index - b.index)
+    .map(({ prep }) => prep);
 }

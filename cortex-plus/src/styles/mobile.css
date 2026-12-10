@@ -126,21 +126,33 @@
   transform: translateY(100%);
   opacity: 0;
 }
+/* Tablet ve masaüstünde (≥768 px) üst çubuğun "Başla"sının altında açılır pencere: sağ üstte, 440 px. */
 @media (min-width: 768px) {
+  .cxm-sheet-backdrop {
+    background: rgba(0, 0, 0, 0.32);
+  }
   .cxm-sheet {
-    left: 50%;
-    right: auto;
+    left: auto;
+    right: 24px;
     bottom: auto;
-    top: 50%;
-    width: min(520px, calc(100vw - 32px));
-    max-height: min(760px, calc(100dvh - 64px));
-    border-radius: 32px;
-    transform: translate(-50%, -50%);
+    top: 88px;
+    width: min(440px, calc(100vw - 48px));
+    max-height: calc(100dvh - 112px);
+    border-radius: 24px;
+    box-shadow: var(--cx-shadow-popover, 0 8px 32px rgba(0, 0, 0, 0.32));
+    transform-origin: top right;
   }
   .cxm-sheet[data-starting-style],
   .cxm-sheet[data-ending-style] {
-    transform: translate(-50%, calc(-50% + 16px));
+    transform: scale(0.96);
   }
+  .cxm-sheet-grip {
+    display: none;
+  }
+}
+/* "Başla" "+" bölgesinde (Çalışma Stüdyosu ve araçlar) etkin görünür. */
+.cx-home-start.is-active {
+  box-shadow: inset 0 0 0 1.5px var(--cx-text-primary);
 }
 .cxm-sheet-grip {
   width: 40px;
@@ -491,11 +503,13 @@
   color: var(--cx-text-secondary);
 }
 .cxm-step-text strong {
+  display: -webkit-box;
   overflow: hidden;
   font-size: 15px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .cxm-continue {
   display: inline-flex;
@@ -639,4 +653,79 @@
   min-height: 100dvh;
   background: var(--cx-bg-0);
   color: var(--cx-text-primary);
+}
+
+/* Sor çubuğu düğme (öğretmenin ilk sözünü açar). */
+button.cxm-ask {
+  border: 0;
+  font: inherit;
+  font-size: 14.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Tablet ve geniş ekranda (uygulama iPad'de) ana ekran ortada, telefon genişliğinde. */
+@media (min-width: 768px) {
+  .cxm-home {
+    width: min(560px, 100%);
+    margin: 0 auto;
+  }
+  .cxm-ask {
+    left: 50%;
+    right: auto;
+    width: min(536px, calc(100% - 24px));
+    transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  }
+}
+
+/*
+  Mobil ana ekran sohbet panelinin boş durumunda (`.cxm-home-stage`): yazma alanı gizli; "Öğretmenine sor" çubuğu
+  öğretmenin ilk sözünü açınca sohbet başlar, aşama kalkar ve yazma alanı görünür.
+*/
+.cp-sor-root:has(.cxm-home-stage) .cp-sor-composer-zone {
+  display: none;
+}
+.cxm-home-stage {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+/* Uygulamanın ana ekranında üst çubukta logo yerine selam (aşama varken). */
+.cx-home-greeting {
+  display: none;
+}
+@media (max-width: 767px) {
+  html.cx-native .cp-sor-root:has(.cxm-home-stage) .cx-home-top .cx-home-logo {
+    display: none;
+  }
+  html.cx-native .cp-sor-root:has(.cxm-home-stage) .cx-home-greeting {
+    display: block;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: clamp(18px, 5.2vw, 22px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--cx-text-primary);
+  }
+  /* Sor çubuğu alt çubuğun hemen üstünde (alt çubuk 64 px + 8 px boşluk). */
+  .cp-sor-root:has(> .cp-sor-bottomnav) .cxm-ask {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+  }
+}
+
+/* Anında iskelet: uygulamada mobil ana ekranın blokları, web'de bugünkü iskelet (`shell-skeleton.tsx`). */
+.cxm-skel-native {
+  display: none;
+}
+html.cx-native .cxm-skel-native {
+  display: flex;
+}
+html.cx-native .cx-skel--home {
+  display: none;
 }

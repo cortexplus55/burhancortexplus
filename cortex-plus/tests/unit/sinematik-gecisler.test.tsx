@@ -55,12 +55,15 @@ afterEach(() => {
 
 describe("sekme yönü", () => {
   it("sağdaki sekme ileri, soldaki geri; alt sayfadan sekmenin kendisine dönüş geri; sekme dışı yerinde", () => {
+    // 10 Aralık 2026 (PR-4B): görünür sıra Ana Sayfa, Sınavlar, Kütüphane, Profil; "+" bölgesi (/araclar) sekme değil.
     expect(tabDirection("/ogretmen", "/deneme-sinavlari")).toBe("forward");
-    expect(tabDirection("/deneme-sinavlari", "/araclar")).toBe("forward");
-    expect(tabDirection("/araclar", "/ogretmen")).toBe("back");
+    expect(tabDirection("/deneme-sinavlari", "/dokumanlar")).toBe("forward");
+    expect(tabDirection("/dokumanlar", "/ogretmen")).toBe("back");
     expect(tabDirection("/profil", "/deneme-sinavlari")).toBe("back");
+    expect(tabDirection("/profil", "/dokumanlar")).toBe("back");
     expect(tabDirection("/deneme-sinavlari/abc", "/deneme-sinavlari")).toBe("back");
     expect(tabDirection("/dokumanlar", "/araclar")).toBe("fade");
+    expect(tabDirection("/araclar", "/ogretmen")).toBe("fade");
     expect(tabDirection("/ogretmen", "/ogretmen")).toBe("fade");
   });
 });
@@ -199,7 +202,9 @@ describe("adım girişi", () => {
 describe("bağlantılar ve görünüm", () => {
   it("kabuğun sekmeleri ve Geri geçişle; kabuk ve iskelet yeni adresi bildirir", () => {
     const shell = readFileSync("src/components/parity/sor-shell.tsx", "utf8");
-    expect(shell.match(/navigateWithTransition\(event, \{ href: tab\.href, push: pushPath, direction: tabDirection\(pathname/g)?.length).toBe(3);
+    // Üst tepsi sekmeleri ve alt çubuğun ortak parçası (10 Aralık 2026: `StudentBottomNav`).
+    expect(shell.match(/navigateWithTransition\(event, \{ href: tab\.href, push: pushPath, direction: tabDirection\(pathname/g)?.length).toBe(1);
+    expect(shell).toContain('onTab={(event, href) => navigateWithTransition(event, { href, push: pushPath, direction: tabDirection(pathname ?? "", href) })}');
     expect(shell).toContain('navigateWithTransition(event, { href: backHref, push: pushPath, direction: "back" })');
     expect(shell).toContain("usePathCommitted(pathname);");
     expect(readFileSync("src/components/parity/shell-skeleton.tsx", "utf8")).toContain("usePathCommitted(pathname);");

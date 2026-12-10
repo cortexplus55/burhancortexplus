@@ -2750,7 +2750,7 @@ etiketleri, "Plus'a geç"). Ayrıntılı ölçüler skill'in depo kararı 13'te.
 | Emoji avatar yerine **profil kapsülü**: halkalı baş harf, ad, plan etiketi; `aria-label` planı söyler ("Profil, Plus, 5 gün kaldı"). Plan tek kaynaktan (`planIdentity`): kurucu → Sigma görünümü "Kurucu"; Sigma; `plus-haftalik` → "Plus · N gün" (dönem sonundan, okunamazsa düz Plus); Plus; ücretsiz. Önizlemedeki kurucu ücretsiz görünür. Sigma tonları yalnız plan kimliğinde, hata kırmızısı değil | `plan-identity.ts`, `profile-identity.tsx`, `cx-profile.css` |
 | Kapsül **yan paneli** açar (480 px, Esc ve dışarıya dokunuş kapatır, odak kapsüle döner); veri açılınca yalnız okuyan uçtan (`GET /api/student/profile-panel`: `loadProfileDashboard` + `my_stars`). "Mevcut seri" kabuğun seri penceresini açar (`OPEN_STREAK_EVENT`), "Yıldızlar" `?dialog=stars`. **`/profil` aynı kartı tam sayfa çizer**; eski profil paneli ve sayfadaki davet kartı kullanılmıyor ("Davet et" listede tek satır) | `api/student/profile-panel`, `profil/page.tsx` |
 | **Logo** 76×49 (telefonda 56×36), düz `<img>` + iki maskeli katman, hareket azaltmada durur; "Cortex" beyaz, "Plus" gradyan. Logo dosyası değişmez | `cx-shell.css` |
-| **Telefon alt çubuğu** beş öğe (Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil), 64 px tepsi, 56 px öğe, Profil'de 28 px planlı halka; üst çubukta kapsül ve eski ızgara düğmesi yok. Tablette ızgara `auto 1fr auto`, kapsül yalnız halka, Plus hapı kısa | `cx-shell.css` |
+| **Telefon alt çubuğu** ~~beş öğe (Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil)~~ **10 Aralık 2026'dan beri dört öğe ve ayrı "+" (PR-4B bölümü)**, 64 px tepsi, 56 px öğe, Profil'de 28 px planlı halka; üst çubukta kapsül ve eski ızgara düğmesi yok. Tablette ızgara `auto 1fr auto`, kapsül yalnız halka, Plus hapı kısa | `cx-shell.css` |
 | **/yardim ve /mobil-uygulama**: oturum açık öğrenciye uygulama kabuğu (aynı içerik, `cx-mk-body` mk-* sınıflarını kabuğun diline çevirir; misafir kayıt çağrısı yok), misafire bugünkü pazarlama sayfası. Oturum okuması düşerse misafir görünümü | `optional-shell.ts`, `cx-pages.css` |
 | **/davet**: büyük altın kart sade (bg-1, 3B görsel ve altın rozet yok; metinler aynı) | `cx-pages.css` |
 
@@ -3170,7 +3170,7 @@ Tek kod tabanı kararı (26 Kasım) aynen; yeni göç yok. Yeniden açmayın:
 | Bildirim izni bağlamsal: soğuk açılışta değil; arka planda video ya da podcast ilk kez başlatılınca bir kez (`askPushInContext`). Mağaza değerlendirmesi: bir %80+ puanlı etkinlik ya da ikinci ders, ilk açılıştan 3 gün sonra, en çok 90 günde bir (önce 3 başarı / 120 gün) | `native-push.ts`, `native-review.ts`, `use-node-lifecycle.ts` |
 | Android dikey kilit (`screenOrientation="portrait"`; iPhone zaten dikey, iPad dört yön). Reklam/takip SDK'sı yok (bekçi `package.json` ve `NSUserTrackingUsageDescription`'ı tarar) | `AndroidManifest.xml`, `Info.plist` |
 
-Bilerek yapılmayan: alt sekme çubuğu **beşli kalır** (Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil; 26 Kasım kararı — Profil hesap silme ve ayarların App Review'da bulunduğu yer). Varsayılan tema zaten koyu (`providers.tsx`).
+Bilerek yapılmayan: alt sekme çubuğu **beşli kalır** (Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil; 26 Kasım kararı — Profil hesap silme ve ayarların App Review'da bulunduğu yer). **10 Aralık 2026'da değişti:** dört öğe (Ana Sayfa, Sınavlar, Kütüphane, Profil) ve ayrı "+"; Profil sekmesi duruyor (PR-4B bölümü). Varsayılan tema zaten koyu (`providers.tsx`).
 
 Bekçi: `mobil-magaza-hazirlik.test.ts` (olay eşlemesi, kimlik, tek cüzdan çağrıları, uç, ayar, derin bağlantılar, yerel dosyalar, kırpma, geri tuşu), `mobil-magaza-hazirlik-ekran.test.tsx`; e2e `mobil-uygulama.spec.ts` (ilk açılış akışı v2, `/ornek`, davet kodu).
 
@@ -4227,3 +4227,27 @@ tema katmanı yalnız galeri fikstüründe yüklenir, 4B'de bağlanır. Göç yo
 Bekçi: `mobil-tema-galeri.test.tsx` (gruplar ve bedeller, kısa açıklamalar, tema seçicileri, web kökü, bileşenler), e2e
 `mobil-tema-galeri.spec.ts` (360×800 ve 390×844: her ekranda zemin #050506, yana taşma 0, yazı ≥ 11 px, dokunma ≥ 44 px,
 yazı/zemin karşıtlığı ≥ 3; "+" 56 px, Esc ve odak dönüşü, dışarı dokunuş; web'de tema yok).
+
+## Mobil ana ekran ve gezinme (10 Aralık 2026, PR-4B) — dört sekme ve "+", uygulamada yeni ana ekran
+
+Mobil kalite paketinin dördüncü PR'ının ikinci yarısı. 4A'nın tema katmanı ve parçaları gerçek sayfalara bağlandı. Göç
+yok. 13 Kasım'ın beşli alt çubuğu ve 26 Kasım / 4 Aralık'ın "alt çubuk beşli kalır" kararı **bilerek değişti**; masaüstü
+"Başla"nın öğretmeni açması da değişti. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Gezinme her yerde (web ve uygulama):** `studentBottomTabs` Ana Sayfa, Sınavlar, Profil; Stüdyo sekmesi yok. Telefonda hap tepside dört öğe (Kütüphane düğmesi dahil) ve ayrı 56 px "+"; masaüstü tepsisinde iki sekme ve Kütüphane. Kabuk ve anında iskelet aynı parçayı çizer (`StudentBottomNav`; `nav.cp-sor-bottomnav` sınıfı yerinde, ona bağlı sayfa kuralları değişmedi). `/araclar` yerinde, "+" sayfasının "Tüm araçlar" satırından açılır | `student-bottom-nav.tsx`, `student-shell-nav.ts`, `cx-shell.css` |
+| **"+" bölgesi:** `/araclar`, `/studio/*`, `/soru-coz`, `/quizler`, `/flashcardlar`, `/gunluk` (`isPlusPath`): hiçbir sekme etkin değil; telefonda "+" (halka, `aria-current`), masaüstünde "Başla" etkin. Sekme yönü görünür sıradan: Ana Sayfa, Sınavlar, Kütüphane, Profil; "+" bölgesi sekme değil (`tabDirection` yerinde belirir) | `isPlusPath`, `view-transition-nav.ts` |
+| **Masaüstü "Başla"** aynı eylem listesini açar (≥768 px sağ üstte açılır pencere, 440 px; Esc ve dışarı kapatır, odak "Başla"ya döner). Öğretmenle konuşma listenin "Soru yaz" satırında; ana ekranın ortasındaki "Başla" yerinde | `sor-shell.tsx`, `mobile.css` |
+| **Öğretmenine gönder:** sohbet bu sayfadaysa (`HOME_SEND_EVENT`, iptal edilebilir) Kamera ve Fotoğraflar aynı dokunuşta dosya seçiciyi açar (seçici dokunuş ister), Dosyalar yükleme penceresini, Soru yaz öğretmenin ilk sözünü açar; değilse satır `/ogretmen?gonder=<tür>` adresine gider ve oraya varınca yükleme penceresi açılır (dokunuş yok). Ek seçilince ana ekran kalkar, yazma alanı ve üç niyet görünür. Kamera girişi ana ekranda her görünümde (önce yalnız öğretmen v3'te) | `home-events.ts`, `chat-panel.tsx`, `sor-shell.tsx` |
+| **Mobil ana ekran yalnız uygulamada** (sunucu tarayıcı kimliğinden karar verir; `readNativeRequest`), sohbet açık değilken: üst çubukta logonun yerinde "Merhaba {Ad}" (seri, kredi, çan yerinde), hızlı çipler, hazırlık kartları (son çalışılan önce, sonra ana ekranın sırası, sınavı geçmişler en sonda; sıradaki iki adım türü ve süresiyle; tek birincil "Devam et"), hazırlığı yoksa bugünkü ilk adım başlatıcısı, altta "Öğretmenine sor" (son 7 günün konuşma konusu; dokununca öğretmenin ilk sözü). Web'de ana ekran bugünkü gibi (gösterge ya da selam). Satış kartı yok | `ogretmen/page.tsx`, `chat-panel.tsx` (`mobileHome`), `mobile-home.tsx` |
+| **Yeni sorgu yok, bir istisna:** kartlar ana ekranın gösterge verisinden (`loadHomeCockpit` artık sıradaki iki adımı da verir, `nextPrepSteps`; aynı satırlar); son çalışılan hazırlık yalnız uygulamada ve hazırlık varken, göstergeyle aynı turda tek sorguyla (`loadLastStudiedPrepId`; düşerse ana ekranın sırası). Sayfa sorgu bütçesi aşılmadı | `home-cockpit.ts`, `prep-cards.ts`, `home.ts` (`homePrepsFromCockpit`), `home-server.ts` |
+| **Tema ve yazı tipi bütün uygulama ekranlarında:** kök düzen `native-theme.css`'i ve ilk açılışın yazı tipi değişkenlerini yükler; yazı tipleri `preload: false` (web hiçbir yazıda kullanmadığı için dosyaları **hiç indirmez**; ölçüldü: tanıtım sayfasında ve web ana ekranında bu ailelerin hiçbir dosyası istenmiyor). Uygulamada `--font-ui` / `--font-mono` Plus Jakarta Sans / IBM Plex Mono'ya çevrilir. Geliştirme sunucusu yazı tipini Google'dan indiremezse sınıf adı tutmaz; ölçüm üretim derlemesiyle (`CI=1 npx playwright test`) | `layout.tsx`, `first-run-fonts.ts`, `native-theme.css` |
+| **Anında iskelet:** uygulamada ana ekranın blokları (`MobileHomeSkeleton`, CSS seçer), web'de bugünkü iskelet; ana ekranın açılışında düzen kayması ≤ 0,02 (üretim derlemesinde ölçüldü) | `shell-skeleton.tsx`, `mobile.css` |
+
+Değiştirilen eski testler (eski kararı kodluyorlardı): `ana-ekran-8-kasim` (Stüdyo sekmesi), `kabuk-aktif-sekme` (/araclar'da sekme),
+`profil-kutuphane` (beş öğe), `separate-paths` (sekme adları), `sor-shell-founder-exam` (Başla), `sinematik-gecisler` (yön sırası ve
+geçiş çağrıları), `mobil-denetim-6-kasim` (alt çubuğun yeri), `ekran-onbellek` (iskelette seçili sekme), `mobil-tema-galeri` (kök
+düzen ve sor çubuğu); e2e `kabuk.spec.ts` (dört öğe + 56 px "+"), `authenticated.spec.ts` (iki sekme, Başla → Tüm araçlar),
+`ana-ekran.spec.ts` (Stüdyo sekmesi), `ana-ekran-kokpit.spec.ts` (Başla → Soru yaz). Bekçi: `mobil-ana-ekran-gezinme.test.tsx`, e2e `mobil-ana-ekran.spec.ts` (360, 375, 390 px
+iki temada uygulama; 390 web; 1280 masaüstü; yazı tipi indirme ve kayma ölçümü).

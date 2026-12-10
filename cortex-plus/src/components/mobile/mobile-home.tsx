@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode, type UIEvent } from "react";
 import { ArrowRight, MessageCircle, Sparkles } from "lucide-react";
 import { KIND_ICON } from "@/components/parity/continue-line";
 import { askBarText, HOME_CHIPS, homeChipHref, prepDayBadge, prepTabLabel, type HomePrep } from "@/lib/mobile/home";
+import { HOME_START_EVENT } from "@/lib/ui/home-events";
 import "@/styles/mobile.css";
 
 /**
@@ -18,19 +20,24 @@ export function MobileHome({
   preps,
   lastPrepId,
   resumeTopic,
-  askHref = "/ogretmen?basla=1",
   emptyState,
 }: {
   top?: ReactNode;
   preps: HomePrep[];
   lastPrepId: string | null;
   resumeTopic: string | null;
-  askHref?: string;
   /** Hazırlığı olmayan öğrenciye (bugünkü ilk adım başlatıcısı). */
   emptyState?: ReactNode;
 }) {
   const [page, setPage] = useState(0);
   const track = useRef<HTMLDivElement | null>(null);
+  const router = useRouter();
+  /** "Öğretmenine sor": sayfada öğretmen sohbeti varsa ilk sözünü orada açar; yoksa ana ekrana gider ve orada açar. */
+  const ask = () => {
+    const event = new Event(HOME_START_EVENT, { cancelable: true });
+    window.dispatchEvent(event);
+    if (!event.defaultPrevented) router.push("/ogretmen?basla=1");
+  };
 
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const node = event.currentTarget;
@@ -80,11 +87,11 @@ export function MobileHome({
         emptyState ?? null
       )}
 
-      <Link href={askHref} className="cxm-ask" data-ask-bar>
+      <button type="button" className="cxm-ask" data-ask-bar onClick={ask}>
         <MessageCircle aria-hidden />
         <span>{askBarText(resumeTopic)}</span>
         <ArrowRight className="cxm-ask-go" aria-hidden />
-      </Link>
+      </button>
     </div>
   );
 }
@@ -92,6 +99,7 @@ export function MobileHome({
 function PrepCard({ prep, primary }: { prep: HomePrep; primary: boolean }) {
   const badge = prepDayBadge(prep.daysLeft);
   const [first] = prep.steps;
+  const target = first?.href ?? prep.href;
   return (
     <article className="cxm-prep" data-prep={prep.prepId} aria-label={prep.title}>
       <span className="cxm-prep-tab">{prepTabLabel(prep)}</span>
@@ -115,7 +123,7 @@ function PrepCard({ prep, primary }: { prep: HomePrep; primary: boolean }) {
             {prep.steps.slice(0, 2).map((step, index) => {
               const Icon = KIND_ICON[step.kind] ?? Sparkles;
               return (
-                <li key={step.href} className="cxm-step" data-next={index === 0 || undefined}>
+                <li key={`${index}-${step.href}`} className="cxm-step" data-next={index === 0 || undefined}>
                   <span className="cxm-step-icon" aria-hidden>
                     <Icon />
                   </span>
@@ -131,9 +139,9 @@ function PrepCard({ prep, primary }: { prep: HomePrep; primary: boolean }) {
             })}
           </ol>
         ) : null}
-        {first ? (
-          <Link href={first.href} className={primary ? "cxm-continue" : "cxm-continue cxm-continue--quiet"}>
-            Devam et
+        {target ? (
+          <Link href={target} className={primary ? "cxm-continue" : "cxm-continue cxm-continue--quiet"}>
+            {first ? "Devam et" : "Hazırlığa git"}
             <ArrowRight aria-hidden />
           </Link>
         ) : null}
@@ -143,16 +151,12 @@ function PrepCard({ prep, primary }: { prep: HomePrep; primary: boolean }) {
 }
 
 /**
- * Ana ekranın iskeleti (PR-4): gerçek içerikle aynı blok ölçüleri (üst satır, çipler, hazırlık kartı, sor çubuğu);
+ * Ana ekranın iskeleti (PR-4): gerçek içerikle aynı blok ölçüleri (çipler, hazırlık kartı; selam üst çubukta);
  * içerik gelince düzen kaymaz. Veri ve oturum okumaz.
  */
-export function MobileHomeSkeleton() {
+export function MobileHomeSkeleton({ className }: { className?: string } = {}) {
   return (
-    <div className="cxm-home cxm-skel" aria-busy="true" aria-label="Yükleniyor" data-mobile-home-skeleton>
-      <div className="cxm-hometop">
-        <span className="cxm-skel-line" style={{ width: 150, height: 24 }} />
-        <span className="cxm-skel-line" style={{ width: 132, height: 36, borderRadius: 999 }} />
-      </div>
+    <div className={className ? `cxm-home cxm-skel ${className}` : "cxm-home cxm-skel"} aria-hidden data-mobile-home-skeleton>
       <div className="cxm-chips" aria-hidden>
         {[92, 104, 76, 118].map((width) => (
           <span key={width} className="cxm-skel-line" style={{ width, height: 44, borderRadius: 999, flex: "none" }} />

@@ -52,11 +52,17 @@ html.cx-native.dark {
   --cx-focus: #7dd3fc;
 }
 
-/* Yazı tipleri: değişkenleri tanımlayan öğede çözülür (yoksa bugünkü yazı tipine düşer; geçersiz değer kalmaz). */
-html.cx-native.dark,
+/*
+  Yazı tipleri: `--font-fr-*` değişkenleri gövdede (kök düzen) tanımlı; aynı öğede çözülür, alt öğeler hazır değeri
+  devralır. Değişken yoksa bugünkü yazı tipine düşer (geçersiz değer kalmaz). `--font-ui` ve `--font-mono` de
+  çevrilir: uygulamanın kuralları çoğunlukla onları okur.
+*/
+html.cx-native.dark body,
 html.cx-native.dark .cxm-root {
-  --cx-font-sans: var(--font-fr-sans, var(--font-sans, system-ui)), system-ui, sans-serif;
-  --cx-font-mono: var(--font-fr-mono, var(--font-mono, ui-monospace)), ui-monospace, monospace;
+  --font-ui: var(--font-fr-sans, "Figtree"), system-ui, sans-serif;
+  --font-mono: var(--font-fr-mono, var(--font-jetbrains-mono, "JetBrains Mono")), ui-monospace, monospace;
+  --cx-font-sans: var(--font-ui);
+  --cx-font-mono: var(--font-mono);
 }
 
 html.cx-native.dark :where(body, .cxm-root) {

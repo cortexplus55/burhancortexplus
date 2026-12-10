@@ -7,6 +7,9 @@ import "./globals.css";
 import "@/styles/premium-design-system.css";
 // Telefonda dokunma alanı tabanı 36 px (6 Kasım 2026 mobil denetimi): her sayfada geçerli tek kural.
 import "@/styles/mobile-tap-targets.css";
+// Mobil tema katmanı (10 Aralık 2026, PR-4B): bütün kuralları `html.cx-native` altında; web'de hiçbir şey değişmez.
+import "@/styles/native-theme.css";
+import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { Providers } from "@/components/providers";
 import { InAppBrowserBanner } from "@/components/layout/in-app-browser-banner";
 import { SkipLink } from "@/components/layout/skip-link";
@@ -121,7 +124,7 @@ export default function RootLayout({
   return (
     <html lang="tr" suppressHydrationWarning>
       <body
-        className={`${figtree.variable} ${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable} min-h-screen antialiased bg-background text-foreground`}
+        className={`${figtree.variable} ${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable} ${FIRST_RUN_FONT_CLASS} min-h-screen antialiased bg-background text-foreground`}
       >
         {/*
           Mobil uygulama (26 Kasım 2026): React ve köprü yüklenmeden çalışan tek satır. Uygulamadaysa <html>e "cx-native"

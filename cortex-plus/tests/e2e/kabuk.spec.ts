@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
   bütün öğrenci sayfalarında aynı. Ana ekran, sınavlar listesi ve hazırlık sayfası (odak kabuğu) yan yana ölçülür:
   çubuğun her öğesi aynı yerde ve aynı boyda; yana taşma yok; telefonda alt çubuk görünür. Faz 2 (13 Kasım 2026):
   alt çubukta 5 öğe (Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil), öğe 56 px; logo 76×49; avatar yerine kapsül.
+  10 Aralık 2026 (PR-4B): alt çubukta 4 öğe (Ana Sayfa, Sınavlar, Kütüphane, Profil) ve ayrı 56 px "+".
   Fikstürlerin üçü de ücretsiz hesap, böylece öğeler birebir karşılaştırılır. 3 Aralık 2026 (Merkezi Kredi): "Plus'a geç"
   hapının yerinde ⚡ kredi göstergesi (`.cx-home-credits`), her hesapta.
 */
@@ -50,11 +51,14 @@ async function measure(page: Page) {
     const tabs = bottomVisible
       ? [...document.querySelectorAll<HTMLElement>(".cp-sor-bottomnav-link")].map((link) => Math.round(link.getBoundingClientRect().height))
       : [];
+    const plusBox = bottomVisible ? document.querySelector(".cp-sor-bottomnav-plus")?.getBoundingClientRect() : null;
+    const plus = plusBox ? [Math.round(plusBox.width), Math.round(plusBox.height)] : null;
     return {
       rects,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       bottomVisible,
       tabs,
+      plus,
       oldBar: document.querySelectorAll("header.cp-sor-top, .cp-stars-btn, .cp-founder-chip, .cp-exam-back").length,
     };
   }, PARTS);
@@ -95,8 +99,10 @@ for (const width of [375, 768, 1180, 1280]) {
       expect(m.oldBar, `${item.key} eski çubuk öğesi`).toBe(0);
       if (width < 768) {
         expect(m.bottomVisible, `${item.key} alt çubuk`).toBe(true);
-        expect(m.tabs).toHaveLength(5);
+        // 10 Aralık 2026 (PR-4B): hap tepside dört öğe ve ayrı 56 px "+".
+        expect(m.tabs).toHaveLength(4);
         for (const height of m.tabs) expect(height).toBeGreaterThanOrEqual(56);
+        expect(m.plus).toEqual([56, 56]);
         expect(m.rects[".cx-home-logo .lg"]?.slice(2)).toEqual([56, 36]);
       } else {
         expect(m.bottomVisible, `${item.key} alt çubuk masaüstünde yok`).toBe(false);

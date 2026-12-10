@@ -78,8 +78,10 @@ describe("aktif sekme", () => {
     expect(activeTabs("/deneme-sinavlari/abc/sohbet", "exam").top).toEqual([{ text: "Sınavlar", glass: true }]);
   });
 
-  it("Çalışma Stüdyosu sayfasında yalnız o sekme; başka sayfada sekme işaretli değil", () => {
-    expect(activeTabs("/araclar").top).toEqual([{ text: "Çalışma Stüdyosu", glass: true }]);
+  it("Çalışma Stüdyosu (\"+\" bölgesi) ve Kütüphane sayfalarında hiçbir sekme işaretli değil (10 Aralık 2026, PR-4B)", () => {
+    expect(activeTabs("/araclar").top).toEqual([]);
+    expect(activeTabs("/araclar").bottom).toEqual([]);
+    expect(activeTabs("/soru-coz").bottom).toEqual([]);
     expect(activeTabs("/dokumanlar").top).toEqual([]);
   });
 

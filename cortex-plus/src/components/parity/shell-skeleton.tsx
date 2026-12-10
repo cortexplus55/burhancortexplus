@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, Flame, Library, Sparkles, Zap } from "lucide-react";
-import { isLibraryPath, studentBottomTabs, studentTopTabs } from "@/components/parity/student-shell-nav";
+import { isLibraryPath, studentTopTabs } from "@/components/parity/student-shell-nav";
 import { ProfileRing } from "@/components/parity/profile-identity";
 import { getCreditState, subscribeCredits } from "@/lib/credits/wallet-store";
 import { meterValue } from "@/lib/credits/wallet-view";
@@ -17,6 +17,8 @@ import { readShellSnapshot } from "@/lib/ui/shell-snapshot";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
 import { usePathCommitted } from "@/lib/ui/view-transition-nav";
 import "@/styles/view-transitions.css";
+import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
+import { MobileHomeSkeleton } from "@/components/mobile/mobile-home";
 import { cn } from "@/lib/utils";
 
 /**
@@ -73,13 +75,17 @@ function Block({ className }: { className: string }) {
 
 function SkeletonContent({ kind }: { kind: SkeletonKind }) {
   if (kind === "home") {
+    // Uygulamada mobil ana ekranın iskeleti (10 Aralık 2026, PR-4B; CSS seçer, html.cx-native): aynı blok ölçüleri.
     return (
+      <>
+      <MobileHomeSkeleton className="cxm-skel-native" />
       <div className="cx-skel cx-skel--home">
         <Block className="cx-skel-line cx-skel-line--hero" />
         <Block className="cx-skel-line cx-skel-line--sub" />
         <Block className="cx-skel-card cx-skel-card--resume" />
         <Block className="cx-skel-composer" />
       </div>
+      </>
     );
   }
   if (kind === "prep") {
@@ -240,46 +246,12 @@ export function ShellSkeleton() {
         <SkeletonContent kind={kind} />
       </main>
 
-      <nav className="cp-sor-bottomnav" aria-label="Ana gezinme">
-        {studentBottomTabs
-          .filter((tab) => tab.id !== "profile")
-          .map((tab) => {
-            const Icon = tab.icon;
-            const active = tab.match(pathname) && !libraryActive;
-            return (
-              <Link
-                key={tab.id}
-                href={tab.href}
-                className={cn("cp-sor-bottomnav-link", active && "cp-sor-bottomnav-link--active cx-glass")}
-                aria-current={active ? "page" : undefined}
-              >
-                <Icon className="h-5 w-5" aria-hidden />
-                <span>{tab.shortLabel ?? tab.label}</span>
-              </Link>
-            );
-          })}
-        <span className={cn("cp-sor-bottomnav-link", libraryActive && "cp-sor-bottomnav-link--active cx-glass")} aria-hidden>
-          <Library className="h-5 w-5" aria-hidden />
-          <span>Kütüphane</span>
-        </span>
-        {studentBottomTabs
-          .filter((tab) => tab.id === "profile")
-          .map((tab) => {
-            const active = tab.match(pathname);
-            return (
-              <Link
-                key={tab.id}
-                href={tab.href}
-                className={cn("cp-sor-bottomnav-link", active && "cp-sor-bottomnav-link--active cx-glass")}
-                aria-current={active ? "page" : undefined}
-                aria-label="Profil"
-              >
-                <ProfileRing initial={snapshot?.initial ?? ""} identity={identity} size="s" />
-                <span aria-hidden>{tab.label}</span>
-              </Link>
-            );
-          })}
-      </nav>
+      <StudentBottomNav
+        pathname={pathname}
+        profileIcon={<ProfileRing initial={snapshot?.initial ?? ""} identity={identity} size="s" />}
+        profileLabel="Profil"
+        skeleton
+      />
     </div>
   );
 }

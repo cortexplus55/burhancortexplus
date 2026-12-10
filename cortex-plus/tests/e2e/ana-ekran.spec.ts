@@ -114,8 +114,9 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await page.goto("/e2e/studyo");
     await expect(page.getByRole("heading", { name: "Bugün nasıl çalışmak istersin?" })).toBeVisible();
-    const tabName = size.width < 768 ? "Stüdyo" : "Çalışma Stüdyosu";
-    await expect(page.getByRole("link", { name: tabName, exact: true }).first()).toBeAttached();
+    // 10 Aralık 2026 (PR-4B): Stüdyo sekmesi yok; telefonda "+", masaüstünde "Başla" aynı eylem listesini açar.
+    if (size.width < 768) await expect(page.getByRole("button", { name: "Yeni", exact: true })).toBeAttached();
+    else await expect(page.locator("header.cx-home-top .cx-home-start")).toBeAttached();
     const cards = page.locator(".sg-card");
     await expect(cards).toHaveCount(10);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
