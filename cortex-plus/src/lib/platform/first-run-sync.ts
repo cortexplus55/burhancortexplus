@@ -6,7 +6,9 @@ import { REMINDERS_CHANGED_EVENT } from "@/lib/platform/native-reminders";
 /**
  * İlk açılış akışında seçilen çalışma saati girişten sonra hatırlatma saatine yazılır (6 Aralık 2026). Yalnız seçilen
  * pencere ürünün hatırlatma saatlerinden birini (18:30–21:00) kapsıyorsa; kapsamıyorsa hiçbir şey değişmez (akış o
- * durumda "Saatini Ayarlar'dan seçersin" der). Cihaz başına bir kez; yazım düşerse bir sonraki açılışta yeniden denenir.
+ * durumda "Bu saatlerde hatırlatma gelmez" der, `reminderLine`). Yazılan saat yerel hatırlatmayı yeniden kurar
+ * (`REMINDERS_CHANGED_EVENT` → `/api/app/reminders` → `local-reminders.ts`, aynı saat ve dakika); bildirim izni
+ * yoksa telefon göstermez, akış bunu da söyler. Cihaz başına bir kez; yazım düşerse bir sonraki açılışta yeniden denenir.
  */
 
 export const FIRST_RUN_SYNCED_KEY = `${FIRST_RUN_ANSWERS_KEY}.synced`;
