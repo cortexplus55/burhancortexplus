@@ -8,6 +8,8 @@ import E2eAnaEkranPage from "@/app/e2e/ana-ekran/page";
 import type { HomePrep } from "@/lib/mobile/home";
 import { GalleryHome } from "./gallery-home";
 import { GalleryExams, GalleryProfile, GallerySkeletons } from "./gallery-pr5";
+import { GalleryFlow, GalleryProductionCard, GalleryTeacherEmpty } from "./gallery-pr6";
+import { isFlowJob } from "@/lib/mobile/material-flow";
 import "@/styles/native-theme.css";
 import "@/styles/mobile.css";
 
@@ -21,6 +23,9 @@ export const dynamic = "force-dynamic";
  *
  * PR-5 (10 Aralık 2026): `sinavlar-liste` (`?durum=bos`), `profil-mobil` (`?durum=bos`), `iskelet-pr5`: uygulamadaki
  * Sınavlar listesi ve profil, gerçek bileşenlerle.
+ *
+ * PR-6 (10 Aralık 2026): `uret-<iş>` ("Ne hakkında olsun?" akışı; `?durum=bos` hazırlıksız), `ogretmen-bos` (sade
+ * selam ve bağlam şeridi), `uretim-podcast` / `uretim-video` (sohbetteki üretim kartı; uçlar testte yakalanır).
  */
 
 const STEP = (kind: string, kindLabel: string, heading: string, minutes: number, id: string) => ({
@@ -81,5 +86,12 @@ export default async function E2eMobileGalleryPage({
   if (ekran === "sinavlar-liste") return shell(<GalleryExams empty={durum === "bos"} />);
   if (ekran === "profil-mobil") return shell(<GalleryProfile empty={durum === "bos"} />);
   if (ekran === "iskelet-pr5") return shell(<GallerySkeletons />);
+  if (ekran.startsWith("uret-")) {
+    const job = ekran.slice("uret-".length);
+    if (isFlowJob(job)) return shell(<GalleryFlow job={job} empty={durum === "bos"} />);
+  }
+  if (ekran === "ogretmen-bos") return shell(<GalleryTeacherEmpty />);
+  if (ekran === "uretim-podcast") return shell(<GalleryProductionCard job="podcast" />);
+  if (ekran === "uretim-video") return shell(<GalleryProductionCard job="video" />);
   notFound();
 }

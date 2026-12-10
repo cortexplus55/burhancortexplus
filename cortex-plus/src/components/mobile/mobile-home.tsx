@@ -50,7 +50,7 @@ export function MobileHome({
       {top}
       <nav className="cxm-chips" aria-label="Hızlı eylemler">
         {HOME_CHIPS.map((chip) => (
-          <Link key={chip.id} href={homeChipHref(chip.id, lastPrepId)} className="cxm-chip" data-chip={chip.id}>
+          <Link key={chip.id} href={homeChipHref(chip.id, lastPrepId, { flow: true })} className="cxm-chip" data-chip={chip.id}>
             {chip.title}
           </Link>
         ))}

@@ -17,6 +17,53 @@ const WELCOME_CPS = 220;
 export function TeacherV3Welcome({
   firstName,
   prepTitle,
+  minimal = false,
+  disabled,
+  onPick,
+  onResume,
+}: {
+  firstName?: string | null;
+  prepTitle?: string | null;
+  /**
+   * Uygulamada (10 Aralık 2026, mobil PR-6): ortada yalnız selam; adın harfleri bir kez kurdele renkleriyle boyanır
+   * (hareket azaltmada düz). Haplar, gövde cümlesi ve devam isteği yok; bağlam kapsülün üstündeki şeritte.
+   */
+  minimal?: boolean;
+  disabled?: boolean;
+  onPick: (text: string) => void;
+  onResume: (offer: ResumeOffer) => void;
+}) {
+  if (minimal) return <MinimalWelcome firstName={firstName} />;
+  return <FullWelcome firstName={firstName} prepTitle={prepTitle} disabled={disabled} onPick={onPick} onResume={onResume} />;
+}
+
+function MinimalWelcome({ firstName }: { firstName?: string | null }) {
+  const name = String(firstName ?? "").trim();
+  const letters = [...name];
+  return (
+    <section className="cx-v3-welcome cxm-hello" aria-label="Karşılama" data-minimal-welcome>
+      <h2 className="cxm-hello-text">
+        <span className="sr-only">{name ? `Selam ${name}!` : "Selam!"}</span>
+        <span aria-hidden>
+          Selam
+          {name ? " " : ""}
+          <span className="cxm-hello-name">
+            {letters.map((letter, index) => (
+              <span key={index} className="cxm-hello-letter" style={{ ["--i" as string]: index }}>
+                {letter}
+              </span>
+            ))}
+          </span>
+          !
+        </span>
+      </h2>
+    </section>
+  );
+}
+
+function FullWelcome({
+  firstName,
+  prepTitle,
   disabled,
   onPick,
   onResume,

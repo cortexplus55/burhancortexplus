@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function StudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ topic?: string; documentId?: string }>;
+  searchParams: Promise<{ topic?: string; documentId?: string; baslat?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const [creditCost, documents, params] = await Promise.all([
@@ -25,6 +25,7 @@ export default async function StudioPage({
       initialTopic={params.topic ?? ""}
       documents={documents}
       initialDocumentId={initialDocumentId}
+      autoStart={params.baslat === "1"}
     />
   );
 }

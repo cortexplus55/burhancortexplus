@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function PodcastStudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ topic?: string; documentId?: string; podcastId?: string }>;
+  searchParams: Promise<{ topic?: string; documentId?: string; podcastId?: string; baslat?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const params = await searchParams;
@@ -59,6 +59,7 @@ export default async function PodcastStudioPage({
         createdAt: p.created_at as string,
       }))}
       savedEpisode={savedEpisode?.chapters.length ? savedEpisode : null}
+      autoStart={params.baslat === "1" && !params.podcastId}
     />
   );
 }

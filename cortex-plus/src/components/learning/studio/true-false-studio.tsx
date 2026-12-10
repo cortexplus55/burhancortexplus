@@ -17,6 +17,7 @@ import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { feedback } from "@/lib/feedback/feedback";
 import {
+  autoStartReady,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
@@ -24,6 +25,7 @@ import {
   StudioSourcePicker,
   type StudioDocument,
   type StudioSourceMode,
+  useStudioAutoStart,
 } from "@/components/learning/studio/studio-setup";
 import { cn } from "@/lib/utils";
 import { useTrueFalseKeys } from "@/components/learning/true-false-focus-card";
@@ -43,11 +45,14 @@ export function TrueFalseStudio({
   initialTopic = "",
   documents = [],
   initialDocumentId = null,
+  autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
+  /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
+  autoStart?: boolean;
 }) {
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId ?? documents[0]?.id ?? null);
@@ -72,6 +77,14 @@ export function TrueFalseStudio({
   const wait = useStudioWait();
 
   const item = items[index];
+
+  // `?baslat=1` (10 Aralık 2026, "Ne hakkında olsun?" akışı): konu ve belgeyle bir kez kendiliğinden başlar.
+  useStudioAutoStart(
+    autoStart,
+    initialTopic,
+    autoStartReady({ conversation: false, sourceMode, hasDocument: Boolean(sourceDocument), topic: initialTopic }),
+    (next) => void start(next),
+  );
 
   async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !sourceDocument) {

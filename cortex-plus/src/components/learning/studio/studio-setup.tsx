@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -220,6 +220,33 @@ export function consumeAutoStartParam(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * `?baslat=1` ile açılan stüdyo üretimi bir kez kendiliğinden başlatır (4 Aralık 2026 sesli görüşme kısayolu; 10 Aralık
+ * 2026'dan beri "Ne hakkında olsun?" akışının son düğmesi de, konu ve belgeyle). Parametre hemen silinir (yenilemede
+ * ikinci kredi yok). Kaynak hazır değilse (belge listede yok) ya da konu boşsa başlamaz; öğrenci sayfayı görür.
+ * Aynı uç ve aynı kredi yolu: düğmeye basmakla aynı `start`.
+ */
+export function useStudioAutoStart(enabled: boolean, topic: string, ready: boolean, start: (topic: string) => void): void {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!enabled || done.current) return;
+    done.current = true;
+    if (!consumeAutoStartParam()) return;
+    const text = topic.trim();
+    if (!ready || text.length < 3) return;
+    start(text);
+    // Yalnız açılışta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
+/** Konu modunda "belgenin tamamı" bir konu değildir: belge yoksa kendiliğinden başlatma yok. */
+export function autoStartReady(input: { conversation: boolean; sourceMode: StudioSourceMode; hasDocument: boolean; topic: string }): boolean {
+  if (input.conversation) return true;
+  if (input.sourceMode === "document") return input.hasDocument;
+  return input.topic.trim() !== WHOLE_DOCUMENT_TOPIC;
 }
 
 export function StudioSetup({ className, children }: { className?: string; children: React.ReactNode }) {
