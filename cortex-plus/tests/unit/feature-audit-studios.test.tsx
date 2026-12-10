@@ -253,7 +253,8 @@ describe("yazılı deneme aracı belgeden", () => {
   it("uç belgeyi konuların kaynağına yazar; geçici hazırlığa belge kimliği yazmaz", () => {
     const route = read("src/app/api/learning/exam/generate/route.ts");
     expect(route).toContain("documentId: z.string().uuid().optional()");
-    expect(route).toContain("studioExamTopics(service, userId, documentId, topic, questionCount)");
+    // 10 Aralık 2026: birden çok konu da gider (`topics`); kural aynı: konular belgeden seçilir.
+    expect(route).toContain("studioExamTopics(service, userId, documentId, topic, questionCount, topics)");
     expect(route).toContain("source_refs: row.refs");
     expect(route).not.toMatch(/document_id:\s*documentId/);
     expect(read("src/app/dokumanlar/[documentId]/page.tsx")).toContain("/studio/yazili?documentId=");

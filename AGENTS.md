@@ -4327,9 +4327,22 @@ Stüdyo uçları (kartlar, podcast, doğru/yanlış, konu testi) önce yalnız t
 | **Belgesiz:** yazara konuların adları ve aynı kapsam satırı gider | `studioTeacherSource` |
 | Akışın özetinde her konu ayrı numaralı kart, tek tek çıkarılır (iki konudan biri çıkınca tek konu, son kart çıkınca "Materyal ekle") | `materialCards`, `withoutMaterialCard` |
 | Stüdyo sayfaları `?topics=`i okur (`readStudioTopics`), kutuda listenin adı görünür; öğrenci kutudaki adı değiştirmezse liste uca gider, değiştirirse (yeni konu yazdı) liste düşer, tek konu yolu (`studioTopicsForRequest`) | dört stüdyo ve sayfası |
-| Tek konuda (liste yokken) davranış birebir aynı; açıklama (Anlatarak Öğren), sözlü, yazılı deneme ve sohbetteki üretim kartı tek konuda kaldı | — |
+| Tek konuda (liste yokken) davranış birebir aynı | — |
 
 Bekçi: `mobil-coklu-konu.test.tsx` (liste kuralları, şema, görünen ad sınırı, seçim → adres, çoklu ve tek seçim ekranı, sayfa birleşimi ve 14 sayfa sınırı, bulunmayan konu, tek konu aynı); güncellenen `mobil-materyal-akisi.test.tsx` ve e2e `mobil-materyal-akisi.spec.ts` (tek seçim yerine onay kutuları; iki konunun isteği).
+
+**Kalan dört yer (10 Aralık 2026, aynı gün, ürün sahibinin onayı):** Sözlü Sınav, Anlatarak Öğren, Yazılı deneme ve sohbetteki üretim isteği de birden çok konu alır. Göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Sözlü (`oral/generate`) ve Anlatarak Öğren (`explain`) uçları aynı `topics` listesini alır; kaynak `studioTeacherSource`'tan (belgeyle konuların sayfaları birleşir, bedel aynı) | `oral/generate/route.ts`, `explain/route.ts` |
+| **Yazılı deneme:** belgeyle her konu belgenin kendi konusuyla eşlenir (`studioExamTopics(…, topics)`; bulunmayan atlanır, hiçbiri yoksa belgenin tamamı); belgesiz her konu kâğıtta ayrı bölüm olur ve deneme konu adıyla süzülmez (`topicLabel` boş). Sorular konulara deneme motorunun bugünkü dağılımıyla yayılır | `exam/generate/route.ts`, `studio-exam-topics.ts` |
+| Üç stüdyo sayfası `?topics=`i okur; kutudaki ad değişmediyse liste uca gider (`studioTopicsForRequest`). Sözlü ve Yazılı `?baslat=1` ile kendiliğinden başlar (`useStudioAutoStart`); **Anlatarak Öğren başlamaz**: önce öğrenci yazar, ücret anlatım değerlendirilince düşer | üç stüdyo ve sayfası |
+| "Ne hakkında olsun?" akışı üç işi de açar (`FLOW_JOBS`: sozlu, yazili, anlat; uygulamada "+" ve çipler akışa gider). Anlatarak Öğren'in adresinde `baslat` yok (`FLOW_JOB_INFO.anlat.autoStart: false`) | `material-flow.ts` |
+| **Sohbet:** araç isteği konu sayıyorsa ("mitoz ve mayoz için podcast", "A, B ve C konularında test"; `requestedTopicList`, modelsiz, virgül / "ve" / "ile") her parça hazırlığın bir konusuyla eşlenir. **Hepsi eşleşmezse çoklu yol açılmaz** (konu sessizce düşmesin), tek konu yolu çalışır. Hepsi eşleşince podcast, test, kartlar, doğru/yanlış, sözlü ve yazılı bağlantısı Çalışma Stüdyosu'nu konu listesi ve hazırlığın belgesiyle açar (bağlam "Hazırlık · N konu"); video ve sınav sabahı kâğıdı tek konu kalır. Tek konuda bağlantılar birebir aynı | `chat-material-link.ts` (`MatchedPrep.topics`, `prepAction`), `chat-material-load.ts` (`documentId`) |
+| **Uygulamada çoklu konulu podcast kartı:** stüdyo bağlantısı konu listesiyle gelince kart olur: konular, "Oluştur · 15 Kredi", stüdyo ucu (`/api/learning/podcast/generate`, bugünkü kredi yolu). Uç eşzamanlı ve iş kaydı tutmadığı için aşama uydurulmaz: "Hazırlanıyor · Ort. ~45–60 sn". Bitince kayıtlı podcast 0 Kredi ile açılır (`/studio/podcast?podcastId=`); 402'de tek "Yetersiz Kredi" penceresi; düşerse "Kredin iade edildi" + "Yeniden dene". Konulu tek podcast ve video kartı (PR-6) değişmedi | `chat-production.ts` (`studioProductionTarget`), `chat-studio-production-card.tsx` |
+
+Bekçi: `coklu-konu-kalanlar.test.tsx` (uçlar, sayfalar, yazılı denemede eşleme ve belgenin tamamına genişleme, akış adresleri, sohbetin konu listesi ve kısmi eşleşme, kart: 15 Kredi, hazır bağlantı, Yetersiz Kredi, iade); güncellenen `mobil-materyal-akisi.test.tsx` ve e2e (Sözlü artık akışta), `feature-audit-studios.test.tsx` ve `launch-latency.test.ts` (uç satırı `topics`'i de geçiriyor).
 
 ## Google ve Apple ile giriş (10 Aralık 2026, G-1) — her yüzeyde iki düğme, tek dönüş yolu
 

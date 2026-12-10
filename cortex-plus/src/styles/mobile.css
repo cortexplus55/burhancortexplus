@@ -1720,6 +1720,22 @@ html.cx-native .cx-skel--web {
   font-family: var(--cx-font-mono, ui-monospace, monospace);
   font-size: 11px !important;
 }
+/* Birden çok konulu podcast kartı: konu listesi (10 Aralık 2026). */
+.cxm-prod-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cxm-prod-topics li {
+  padding: 4px 10px;
+  border-radius: var(--cx-radius-max, 6000px);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+  font-size: 13px;
+}
 .cxm-prod-stage {
   display: flex;
   align-items: center;

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { ChatProductionCard } from "@/components/mobile/chat-production-card";
-import { productionTarget } from "@/lib/mobile/chat-production";
+import { ChatStudioProductionCard } from "@/components/mobile/chat-studio-production-card";
+import { productionTarget, studioProductionTarget } from "@/lib/mobile/chat-production";
 import { useNativeApp } from "@/lib/platform/use-native-app";
 import { Markdown } from "@/components/markdown";
 import { SourceBadge } from "@/components/chat/source-badge";
@@ -57,11 +58,23 @@ export function V3StudioActions({ actions }: { actions: ChatAction[] }) {
         return target ? [{ action, target }] : [];
       })
     : [];
-  const links = actions.filter((action) => !cards.some((card) => card.action === action));
+  // Birden çok konulu podcast (10 Aralık 2026): stüdyo bağlantısı konu listesiyle kart olur.
+  const studioCards = native
+    ? actions.flatMap((action) => {
+        const target = action.kind === "podcast" ? studioProductionTarget(action.href) : null;
+        return target ? [{ action, target }] : [];
+      })
+    : [];
+  const links = actions.filter(
+    (action) => !cards.some((card) => card.action === action) && !studioCards.some((card) => card.action === action),
+  );
   return (
     <>
       {cards.map(({ action, target }) => (
         <ChatProductionCard key={action.href} target={target} context={action.context} />
+      ))}
+      {studioCards.map(({ action, target }) => (
+        <ChatStudioProductionCard key={action.href} target={target} context={action.context} />
       ))}
       {links.length ? (
         <nav className="cx-v3-tools" aria-label="Çalışma araçları">

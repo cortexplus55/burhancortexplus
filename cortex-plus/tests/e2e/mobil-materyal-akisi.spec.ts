@@ -205,7 +205,8 @@ test.describe("PR-6 '+' sayfası: uygulamada akış, web'de bugünkü stüdyo", 
       await open(page, "/e2e/mobil/arti");
       await expect(page.locator("[data-plus-item='podcast']")).toHaveAttribute("href", "/uret/podcast");
       await expect(page.locator("[data-plus-item='flashcard']")).toHaveAttribute("href", "/uret/kartlar");
-      await expect(page.locator("[data-plus-item='sozlu']")).not.toHaveAttribute("href", /\/uret\//);
+      await expect(page.locator("[data-plus-item='sozlu']")).toHaveAttribute("href", "/uret/sozlu");
+      await expect(page.locator("[data-plus-item='radyo']")).not.toHaveAttribute("href", /\/uret\//);
     });
   });
 });

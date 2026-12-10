@@ -36,6 +36,9 @@ export const FLOW_JOBS = [
   "test",
   "dogru-yanlis",
   "video",
+  "sozlu",
+  "yazili",
+  "anlat",
 ] as const;
 export type FlowJob = (typeof FLOW_JOBS)[number];
 
@@ -50,6 +53,11 @@ type FlowJobInfo = {
   action: ActionCode;
   /** Stüdyo sayfası; video hazırlığın video sayfasındadır (null). */
   studioPath: string | null;
+  /**
+   * Stüdyo açılınca üretim kendiliğinden başlar mı (`baslat=1`). Anlatarak Öğren'de önce öğrenci yazar; ücret anlatım
+   * değerlendirilince düşer, bu yüzden başlatma işareti gitmez.
+   */
+  autoStart?: boolean;
 };
 
 export const FLOW_JOB_INFO: Record<FlowJob, FlowJobInfo> = {
@@ -87,6 +95,29 @@ export const FLOW_JOB_INFO: Record<FlowJob, FlowJobInfo> = {
     create: "Videoyu oluştur",
     action: "SKETCH_VIDEO_GENERATE",
     studioPath: null,
+  },
+  // 10 Aralık 2026: çoklu konu bu üç stüdyoya da geldi; akış onları da açar.
+  sozlu: {
+    studioId: "sozlu",
+    name: "Sözlü Sınav",
+    create: "Sözlü sınavı başlat",
+    action: "ORAL_EXAM_GENERATE",
+    studioPath: "/studio/sozlu",
+  },
+  yazili: {
+    studioId: "yazili",
+    name: "Yazılı deneme",
+    create: "Yazılıyı oluştur",
+    action: "PRACTICE_EXAM_GENERATE",
+    studioPath: "/studio/yazili",
+  },
+  anlat: {
+    studioId: "anlat",
+    name: "Anlatarak Öğren",
+    create: "Anlatmaya başla",
+    action: "ORAL_EXAM_GENERATE",
+    studioPath: "/studio/anlat",
+    autoStart: false,
   },
 };
 
@@ -283,7 +314,7 @@ export function flowLaunchHref(
       params.set("topic", material.topic.trim());
       break;
   }
-  params.set("baslat", "1");
+  if (FLOW_JOB_INFO[job].autoStart !== false) params.set("baslat", "1");
   return `${path}?${params.toString()}`;
 }
 

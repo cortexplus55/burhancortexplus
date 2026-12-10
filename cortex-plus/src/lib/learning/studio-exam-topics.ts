@@ -45,6 +45,8 @@ export async function studioExamTopics(
   documentId: string,
   topic: string,
   questionCount: number,
+  /** Birden çok konu (10 Aralık 2026): her biri belgenin kendi konusuyla eşlenir; bulunmayan atlanır. */
+  requested?: readonly string[],
 ): Promise<StudioExamTopics | null> {
   const { data: doc } = await service
     .from("documents")
@@ -87,6 +89,17 @@ export async function studioExamTopics(
   };
 
   if (isWholeDocumentRequest(topic)) return { fileName, topics: whole(), wholeDocument: true, matched: true };
+  if (requested && requested.length >= 2) {
+    const picked: StudioExamTopic[] = [];
+    for (const item of requested) {
+      const hit = study
+        .map((row) => ({ row, score: titleScore(row.title, item) }))
+        .sort((a, b) => b.score - a.score)[0];
+      if (hit && hit.score > 0 && !picked.some((row) => row.refs[0]?.nodeId === hit.row.id)) picked.push(asTopic(hit.row));
+    }
+    if (picked.length) return { fileName, topics: picked, wholeDocument: false, matched: true };
+    return { fileName, topics: whole(), wholeDocument: true, matched: false };
+  }
   const best = study
     .map((row) => ({ row, score: titleScore(row.title, topic) }))
     .sort((a, b) => b.score - a.score)[0];

@@ -3,6 +3,7 @@ import {
   PODCAST_STATUS_LABEL,
   parsePodcastStatus,
 } from "@/lib/learning/podcast-status";
+import { readStudioTopics, topicsDisplayLabel } from "@/lib/learning/studio-topics";
 import {
   videoJobStages,
   type VideoJobStageView,
@@ -88,3 +89,46 @@ export function productionReadyHref(
   }
   return `/deneme-sinavlari/${target.prepId}/podcast?topicId=${encodeURIComponent(target.topicId)}`;
 }
+
+/**
+ * Birden çok konulu podcast isteği (10 Aralık 2026): öğretmen bağlantısı Çalışma Stüdyosu'nun podcast sayfasını konu
+ * listesiyle açıyorsa (`/studio/podcast?topic=…&topics=A&topics=B[&documentId=…]`) kart stüdyo ucunu çağırır. O uç
+ * eşzamanlıdır ve iş kaydı tutmaz: kart yalnız "Hazırlanıyor" ve ortalama süreyi söyler, aşama uydurmaz.
+ */
+export type StudioPodcastTarget = {
+  job: "podcast";
+  topics: string[];
+  documentId: string | null;
+};
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const STUDIO_PODCAST_PATH = /^\/studio\/podcast\?(.*)$/;
+
+export function studioProductionTarget(href: string): StudioPodcastTarget | null {
+  const match = STUDIO_PODCAST_PATH.exec(href.trim());
+  if (!match) return null;
+  const params = new URLSearchParams(match[1] ?? "");
+  const topics = readStudioTopics(params.getAll("topics"));
+  if (topics.length < 2) return null;
+  const documentId = params.get("documentId");
+  return { job: "podcast", topics, documentId: documentId && UUID.test(documentId) ? documentId : null };
+}
+
+
+
+/** Stüdyo podcast ucunun gövdesi (konu listesi + varsa belge). */
+export function studioPodcastBody(target: StudioPodcastTarget, length: string): Record<string, unknown> {
+  return {
+    topic: topicsDisplayLabel(target.topics),
+    topics: target.topics,
+    length,
+    ...(target.documentId ? { documentId: target.documentId } : {}),
+  };
+}
+
+/** Hazır stüdyo podcast'ini kayıttan açan bağlantı (0 Kredi); kayıt yazılamadıysa stüdyonun kendisi. */
+export function studioPodcastReadyHref(podcastId: string | null): string {
+  return podcastId ? `/studio/podcast?podcastId=${encodeURIComponent(podcastId)}` : "/studio/podcast";
+}
+
+export const PRODUCTION_PREPARING = "Hazırlanıyor";

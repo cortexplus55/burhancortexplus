@@ -67,12 +67,14 @@ afterEach(() => {
 });
 
 describe("akışın kuralları", () => {
-  it("beş iş tanınır, stüdyoya eşlenir, adresi /uret/<iş>", () => {
-    for (const job of ["podcast", "kartlar", "test", "dogru-yanlis", "video"]) expect(isFlowJob(job)).toBe(true);
-    expect(isFlowJob("sozlu")).toBe(false);
+  // 10 Aralık 2026: çoklu konuyla Sözlü, Yazılı deneme ve Anlatarak Öğren de akışa girdi (önce beş işti).
+  it("sekiz iş tanınır, stüdyoya eşlenir, adresi /uret/<iş>", () => {
+    for (const job of ["podcast", "kartlar", "test", "dogru-yanlis", "video", "sozlu", "yazili", "anlat"]) expect(isFlowJob(job)).toBe(true);
+    expect(isFlowJob("radyo")).toBe(false);
     expect(flowJobForStudio("flashcard")).toBe("kartlar");
     expect(flowJobForStudio("quiz")).toBe("test");
-    expect(flowJobForStudio("yazili")).toBeNull();
+    expect(flowJobForStudio("yazili")).toBe("yazili");
+    expect(flowJobForStudio("radyo")).toBeNull();
     expect(flowHref("podcast")).toBe("/uret/podcast");
   });
 
@@ -118,7 +120,9 @@ describe("akışın kuralları", () => {
     expect(appRows.find((row) => row.id === "podcast")?.href).toBe("/uret/podcast");
     expect(appRows.find((row) => row.id === "quiz")?.href).toBe("/uret/test");
     expect(webRows.find((row) => row.id === "podcast")?.href).toBe("/studio/podcast");
-    expect(appRows.find((row) => row.id === "sozlu")?.href).toBe(webRows.find((row) => row.id === "sozlu")?.href);
+    expect(appRows.find((row) => row.id === "sozlu")?.href).toBe("/uret/sozlu");
+    expect(webRows.find((row) => row.id === "sozlu")?.href).toBe("/studio/sozlu");
+    expect(appRows.find((row) => row.id === "radyo")?.href).toBe(webRows.find((row) => row.id === "radyo")?.href);
     expect(homeChipHref("flashcard", null, { flow: true })).toBe("/uret/kartlar");
     expect(homeChipHref("flashcard", null)).toBe("/studio/flashcard");
   });
