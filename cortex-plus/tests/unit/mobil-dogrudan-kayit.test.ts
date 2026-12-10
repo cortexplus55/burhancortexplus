@@ -190,3 +190,16 @@ describe("görünüm", () => {
     expect(native).toMatch(/body:has\(> \.cpfr\) \.cp-legal-dialog \{ z-index: 141; \}/);
   });
 });
+
+describe("sınıf sorusu görünür kalır", () => {
+  it("TYT sınıfı söylemez: soru sınıf seçildikten sonra da sorulur; lise ayrıntısında hiç sorulmaz", async () => {
+    const fr = await import("@/lib/platform/first-run");
+    const tyt = { ...fr.EMPTY_ANSWERS, name: "Ece", goal: "yks" as const, detail: "tyt" };
+    expect(fr.signupAsksGrade(tyt)).toBe(true);
+    expect(fr.missingSignupField(tyt)).toBe("grade");
+    const picked = { ...tyt, grade: "12. sınıf" };
+    expect(fr.signupAsksGrade(picked)).toBe(true);
+    expect(fr.missingSignupField(picked)).toBeNull();
+    expect(fr.signupAsksGrade({ ...fr.EMPTY_ANSWERS, name: "Ali", goal: "okul" as const, detail: "s12" })).toBe(false);
+  });
+});
