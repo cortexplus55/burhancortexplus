@@ -486,7 +486,12 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
                 </span>
               </label>
               {/* Google ve Apple ile kayıt: tek bileşen; onaylar ve yük başlamadan hazırlanır (10 Aralık 2026). */}
-              <SocialSignInButtons providers={providers} next="/kayit/tamamla" prepare={prepareOAuthSignup} />
+              <SocialSignInButtons
+                providers={providers}
+                appleNative={social.appleNative}
+                next="/kayit/tamamla"
+                prepare={prepareOAuthSignup}
+              />
               {blockedApp ? (
                 <GoogleBlockedNote app={blockedApp} className="border-[var(--mk-border)] text-[var(--mk-muted)]" />
               ) : signInPlatform !== "web" && !providers.length ? (

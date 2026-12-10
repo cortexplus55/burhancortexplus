@@ -24,6 +24,7 @@ değişkenidir ya da yerel imzalama anahtarıdır.
 | `REVENUECAT_ANDROID_API_KEY` | Aynı yerden Google Play uygulamasının **genel** anahtarı (`goog_…`) | Google Play bağlanınca |
 | `MOBILE_STORE_BILLING` | `on` → uygulamada satın alma düğmeleri açılır. **Sandbox'ta bir satın alma ve bir iade denenmeden açmayın** | En son |
 | `MOBILE_NATIVE_OAUTH` | `on` → uygulamada "Apple ile devam et" ve "Google ile devam et" görünür | Supabase ayarları (§5) bitince |
+| `MOBILE_APPLE_NATIVE` | `on` → iPhone'da "Apple ile devam et" sistemin kendi Apple sayfasını açar (Face ID); kapalıyken güvenli pencere | §5'in 5. adımı bitince |
 | `APPLE_TEAM_ID` | Apple Developer → Membership → Team ID (10 karakter). `/.well-known/apple-app-site-association` bunu yazar | Apple hesabı açılınca |
 | `ANDROID_CERT_FINGERPRINTS` | `/.well-known/assetlinks.json` için SHA-256 parmak izleri, virgülle: **yükleme anahtarı** + **Play uygulama imzalama anahtarı** | Play Console'da uygulama oluşturulunca |
 | `APPLE_APP_STORE_ID` | App Store Connect → App Information → Apple ID (rakam). Güncelleme ekranının "Güncelle" bağlantısı | App Store kaydı açılınca |
@@ -80,6 +81,11 @@ da sunulur; ikisi aynı anahtarla açılır (`MOBILE_NATIVE_OAUTH=on`). Önce:
    anahtar girilir (Supabase bunu gizli istemci olarak saklar).
 3. Google sağlayıcısı zaten açık (web girişi).
 4. Vercel'de `MOBILE_NATIVE_OAUTH=on`.
+5. **iPhone'da yerel Apple sayfası (G-2, 10 Aralık 2026):** Supabase → Authentication → Providers → Apple →
+   **Client IDs** listesine uygulamanın paket kimliğini (`app.cortexplus.mobile`) ekle (Services ID de listede kalır);
+   Apple Developer'da App ID `app.cortexplus.mobile` için **Sign in with Apple** açık olmalı; yeni iOS derlemesi
+   TestFlight'tan yüklendikten sonra Vercel'de `MOBILE_APPLE_NATIVE=on`. Paket kimliği listede yoksa Supabase yerel
+   girişi reddeder; anahtar kapalıyken ve eski sürümde güvenli pencere akışı çalışır.
 
 Anahtar kapalıyken uygulamada e-posta ve şifre ile giriş (bugünkü davranış); Apple incelemesi bu durumda Apple ile
 giriş istemez çünkü üçüncü taraf girişi yoktur.
@@ -109,7 +115,7 @@ Apple / Google kayıt yükünü bırakır ve `/kayit/tamamla` dönüşüyle aç�
 ## 7. App Store (hemen ardından)
 
 1. Apple Developer (99 $/yıl) → App ID `app.cortexplus.mobile`: **Push Notifications**, **Associated Domains**,
-   (giriş açılacaksa) Services ID için **Sign in with Apple**.
+   **Sign in with Apple** (App ID'nin kendisinde de: yerel Apple sayfası, G-2; ve web girişi için Services ID'de).
 2. **Mac gerekmez (5 Aralık 2026 kararı: kurucunun Mac'i eski, yeni Xcode çalışmıyor).** İmzalı arşiv GitHub'ın macOS
    sunucusunda üretilir: `.github/workflows/ios-testflight.yml` ("iOS TestFlight", yalnız elle başlatılır). Sertifika
    ve profil Apple'ın API anahtarıyla bulutta oluşur (otomatik imza); `aps-environment` dağıtımda `production` olur.

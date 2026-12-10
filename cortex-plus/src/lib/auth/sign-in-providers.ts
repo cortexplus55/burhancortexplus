@@ -52,7 +52,12 @@ export function providerConsentLead(providers: SocialProvider[]): string {
 }
 
 /** Sayfaya sunucudan giden ayar (`sign-in-surface.ts`); platforma göre seçim tarayıcıda. */
-export type SocialSignInConfig = { enabled: AuthProviders | null; nativeOAuth: boolean };
+export type SocialSignInConfig = {
+  enabled: AuthProviders | null;
+  nativeOAuth: boolean;
+  /** iPhone'da yerel Apple girişi (`MOBILE_APPLE_NATIVE`, 10 Aralık 2026, G-2); kapalıyken güvenli pencere. */
+  appleNative?: boolean;
+};
 
 /** Dönüş adresindeki sağlayıcı işareti (`?p=`); başka her değer yok sayılır. */
 export function parseSocialProvider(value: string | null | undefined): SocialProvider | null {

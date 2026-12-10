@@ -14,6 +14,9 @@ import { appVersionStatus, storeUrl, versionPolicy, type AppStorePlatform, type 
  * - `revenueCatApiKey`: RevenueCat'in genel SDK anahtarı; yalnız satın alma açıkken dolu.
  * - `providers` (10 Aralık 2026): Supabase'de açık giriş sağlayıcıları (`provider-settings.ts`); bilinmiyorsa `null`.
  *   Uygulamanın ilk açılış akışı düğmeleri bununla ve `nativeOAuth` ile seçer (`signInProviders`).
+ * - `appleNative` (10 Aralık 2026, G-2): `MOBILE_APPLE_NATIVE=on` iken iPhone'da "Apple ile devam et" sistemin kendi
+ *   Apple sayfasını açar (`apple-native.ts`). Yalnız Supabase'de Apple sağlayıcısının "Client IDs" listesine paket
+ *   kimliği (`app.cortexplus.mobile`) eklendikten sonra açılır; kapalıyken güvenli pencere akışı.
  */
 
 type Env = Record<string, string | undefined>;
@@ -28,6 +31,7 @@ export type MobileConfig = {
   revenueCatApiKey: string | null;
   maintenanceMode: { active: boolean; message: string | null };
   nativeOAuth: boolean;
+  appleNative: boolean;
   providers: AuthProviders | null;
 };
 
@@ -58,6 +62,7 @@ export function buildMobileConfig(
     revenueCatApiKey: billing.apiKey,
     maintenanceMode: { active: maintenance, message: maintenance ? (message || MAINTENANCE_DEFAULT_MESSAGE) : null },
     nativeOAuth: on(env.MOBILE_NATIVE_OAUTH),
+    appleNative: on(env.MOBILE_APPLE_NATIVE),
     providers,
   };
 }

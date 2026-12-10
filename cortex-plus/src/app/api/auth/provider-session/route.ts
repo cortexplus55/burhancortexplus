@@ -1,0 +1,81 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { guestLimit } from "@/lib/api/guards";
+import { afterProviderSignIn, providerSignInDeps } from "@/lib/auth/after-provider-sign-in";
+import { appleName, hasAccountName } from "@/lib/auth/apple-name";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
+import { allowedOrigins } from "@/lib/security/csrf";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Kimlik belirteciyle açılan oturumdan sonrası (10 Aralık 2026, G-2: iPhone'da yerel Apple girişi). Oturum tarayıcıda
+ * `signInWithIdToken` ile açılır; bu uç `/auth/callback`'in kod değiş tokuşundan sonra yaptığını yapar: doğrulanmamış
+ * hesabı sahiplenme, hoş geldin kredisi, onay ekranı, `next` (`after-provider-sign-in.ts`). Cevap `{ redirect }`.
+ *
+ * - Yalnız kendi sayfamızdan: `Origin` izinli kökenlerden biri olmalı (yoksa 403); IP başına dakikada 10.
+ * - Apple'ın verdiği ad yalnız hesapta ad yoksa yazılır (Apple adı yalnız ilk yetkilendirmede verir).
+ * - `authorizationCode` G-3'te (hesap silinirken Apple belirtecini geri alma) saklanacak; bu sürümde kullanılmaz,
+ *   günlüğe de yazılmaz.
+ */
+
+const bodySchema = z.object({
+  provider: z.enum(["apple", "google"]).default("apple"),
+  next: z.string().max(500).optional(),
+  authorizationCode: z.string().max(4000).optional(),
+  givenName: z.string().max(200).optional(),
+  familyName: z.string().max(200).optional(),
+});
+
+const PROVIDER_SESSION_LIMIT = 10;
+
+export async function POST(request: Request) {
+  const origin = request.headers.get("origin")?.trim() ?? "";
+  const allowed = allowedOrigins({
+    requestOrigin: new URL(request.url).origin,
+    appUrl: process.env.NEXT_PUBLIC_APP_URL ?? null,
+  });
+  if (!origin || !allowed.has(origin)) {
+    return NextResponse.json({ error: "cross_origin_blocked" }, { status: 403 });
+  }
+  const limited = await guestLimit(request, { scope: "provider-session", limit: PROVIDER_SESSION_LIMIT, windowSeconds: 60 });
+  if (limited) return limited;
+
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+  const body = parsed.data;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const fromProvider = (user.identities ?? []).some((identity) => identity.provider === body.provider);
+  if (!fromProvider) return NextResponse.json({ error: "not_provider_session" }, { status: 403 });
+
+  let current = user;
+  const name = body.provider === "apple" ? appleName(body.givenName, body.familyName) : null;
+  if (name && !hasAccountName(user.user_metadata)) {
+    const { data, error } = await supabase.auth.updateUser({
+      data: { full_name: name.fullName, given_name: name.givenName, family_name: name.familyName },
+    });
+    if (error) console.warn("apple_name_write_failed", { userId: user.id, code: error.code ?? null });
+    else if (data.user) current = data.user;
+    const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle();
+    if (!profile?.full_name?.trim()) {
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({ full_name: name.fullName })
+        .eq("id", user.id);
+      if (profileError) console.warn("apple_profile_name_write_failed", { userId: user.id, code: profileError.code });
+    }
+  }
+
+  const redirect = await afterProviderSignIn(
+    current,
+    safeNextPath(body.next),
+    providerSignInDeps(supabase, createServiceClient),
+  );
+  return NextResponse.json({ redirect });
+}

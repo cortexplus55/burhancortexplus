@@ -111,7 +111,7 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
           </p>
         ) : null}
         {/* Google ve Apple ile devam et: tek bileşen (10 Aralık 2026). Yeni hesap açılırsa onaylar `/onay`da alınır. */}
-        <SocialSignInButtons providers={providers} next={afterSignIn} />
+        <SocialSignInButtons providers={providers} appleNative={social.appleNative} next={afterSignIn} />
         {blockedApp ? (
           <GoogleBlockedNote app={blockedApp} className="border-[var(--cpx-border)] text-[var(--cpx-muted)]" />
         ) : platform !== "web" && !providers.length ? (

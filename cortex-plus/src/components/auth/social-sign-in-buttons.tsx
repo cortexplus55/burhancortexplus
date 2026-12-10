@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { SOCIAL_SIGN_IN_COPY, type SocialProvider } from "@/lib/auth/sign-in-providers";
 import { startWebOAuth } from "@/lib/auth/oauth-start";
+import { appleNativeAvailable, startNativeApple } from "@/lib/auth/apple-native";
 import { startNativeOAuth } from "@/lib/platform/native-auth";
 import { nativePluginHasMethod } from "@/lib/platform/native-device";
 import { useNativeApp } from "@/lib/platform/use-native-app";
@@ -20,6 +21,8 @@ import { cn } from "@/lib/utils";
  * - Android'de giriş telefonun tarayıcısında açılır; öğrenci giriş yapmadan uygulamaya dönerse düğmeler uygulama öne
  *   gelince açılır (takılı "bekliyor" kalmaz).
  * - Uygulamanın eski sürümü güvenli pencereyi açamıyorsa düğmeler çizilmez (ölü düğme yok).
+ * - iPhone'da "Apple ile devam et" (G-2): `appleNative` açık ve uygulamanın bu sürümü taşıyorsa sistemin kendi Apple
+ *   sayfası (`apple-native.ts`); değilse güvenli pencere. Eski sürümde ya da yöntem yoksa güvenli pencereye düşer.
  */
 
 export type SocialButtonsVariant = "web" | "first-run";
@@ -29,6 +32,8 @@ export const ANDROID_RETURN_UNLOCK_MS = 1_500;
 
 type Props = {
   providers: SocialProvider[];
+  /** iPhone'da yerel Apple girişi açık mı (`MOBILE_APPLE_NATIVE`). */
+  appleNative?: boolean;
   /** Girişten sonra gidilecek yol (kayıtta `/kayit/tamamla`). */
   next: string;
   /** Başlamadan önce (kayıtta onaylar ve yük); `false` dönerse başlamaz. */
@@ -43,6 +48,7 @@ type Props = {
 
 export function SocialSignInButtons({
   providers,
+  appleNative = false,
   next,
   prepare,
   variant = "web",
@@ -132,6 +138,17 @@ export function SocialSignInButtons({
         setError({ message: SOCIAL_SIGN_IN_COPY.failed, provider });
       }
       return;
+    }
+    if (provider === "apple" && appleNativeAvailable(appleNative)) {
+      const apple = await startNativeApple(next);
+      if (apple === "redirected") return;
+      if (apple !== "unavailable") {
+        setBusy(null);
+        if (apple === "failed") setError({ message: SOCIAL_SIGN_IN_COPY.failed, provider });
+        // "cancelled": sessiz.
+        return;
+      }
+      // "unavailable": bu sürümde yöntem yok; güvenli pencereyle sürer.
     }
     const outcome = await startNativeOAuth(provider, next);
     if (outcome === "redirected") return;
