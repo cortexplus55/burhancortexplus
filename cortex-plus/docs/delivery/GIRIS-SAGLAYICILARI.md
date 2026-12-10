@@ -8,6 +8,25 @@ Bugünkü durum (10 Aralık 2026, Supabase'in herkese açık ayar ucundan okundu
 açılmadan önce bütün adımlar bitmeli; App Store'a göndermeden önce özellikle "Apple iptali" (§1–§4) zorunlu
 (App Store 5.1.1(v)).
 
+### Panel durumu (10 Aralık 2026 akşamı, Burhan'ın isteğiyle Claude yaptı)
+
+Kimlikler gizli değildir (Team ID evrensel bağlantı dosyasında, Services ID giriş adresinde herkese görünür).
+
+| Adım | Durum |
+|---|---|
+| Göç `20261210120000_apple_sign_in_tokens.sql` (§6.1) | **Canlıda**, kayıt satırıyla (`docs/operasyon/goc-kayitlari.md`) |
+| §1.1 App ID `app.cortexplus.mobile` (Sign in with Apple birincil, Push Notifications, Associated Domains) | **Yapıldı** (hesapta App ID hiç yoktu, yeni kaydedildi) |
+| §1.2 Services ID | **`app.cortexplus.web`**, birincil App ID `app.cortexplus.mobile`, alan adı ve dönüş adresi §1.2'deki gibi |
+| §1.4 E-posta kaynakları | **`cortexplus.app`** ve **`cortexplus@cortexplus.app`**, ikisi de SPF yeşil |
+| §1.5 Sunucudan sunucuya bildirim adresi | **App ID'de** `https://cortexplus.app/api/webhooks/apple-signin` |
+| §1.6 Team ID | **`TH446ZNT48`** |
+| §2.3 Redirect URL `app.cortexplus.mobile://auth/callback**` | **Eklendi** (`https://cortexplus.app/**` zaten vardı) |
+| §4 `APPLE_TEAM_ID`, `APPLE_SERVICES_ID` | **Eklendi** (Production; sonraki yayında geçerli) |
+| §1.3 Anahtar (`.p8`), `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | **Burhan'da**: anahtar özel bilgi, yalnız sahibi indirir ve Vercel'e girer |
+| §5 Gizli anahtar → Supabase Apple Secret Key, §2.1 Apple Enable | **Burhan'da** (gizli anahtar sohbete ve depoya yazılmaz). Client IDs: `app.cortexplus.web,app.cortexplus.mobile` |
+| §3 Google izin ekranı | **Tamam** (proje `cortexplus-auth`, `cortexplus@cortexplus.app` hesabında): yayında, ad/destek e-postası/bağlantılar doğru; logo (`public/icon-maskable-512.png`) yüklendi, marka doğrulandı ve yayımlandı (Burhan'ın onayıyla). Hesap seçim ekranı artık Supabase adresi yerine "Cortex Plus uygulamasına devam edin" ve logoyu gösteriyor |
+| §2.4 manual linking, `MOBILE_NATIVE_OAUTH`, `MOBILE_APPLE_NATIVE`, `AUTH_MANUAL_LINKING` | Kapalı; §6 sırasıyla Apple açıldıktan sonra |
+
 ## 1. Apple Developer (developer.apple.com → Certificates, Identifiers & Profiles)
 
 1. **App ID** `app.cortexplus.mobile` → Capabilities → **Sign in with Apple** işaretli (iPhone'daki yerel Apple sayfası

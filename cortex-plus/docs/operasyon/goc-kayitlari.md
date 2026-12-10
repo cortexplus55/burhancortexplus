@@ -310,6 +310,23 @@ repodaki göç dosyalarından okunan durum canlıdan geride kalmıştı). Dört 
 **Geri alma:** beklenmiyor. Gerekirse işlev başına `GRANT EXECUTE ON FUNCTION … TO anon, authenticated` ile yetki geri verilir
 (`search_path` ayarı zararsızdır, geri alınmaz). Yalnız Burhan'ın kararıyla.
 
+## 20261210120000 · apple_sign_in_tokens (PR #804)
+
+| | |
+|---|---|
+| Onaylayan | Burhan (10 Aralık 2026, sohbette: "önce canlıya al sonra … senin yapacakların diye açıkladığın yerleri eksiksiz ve kusursuz yap") |
+| Uygulama | 10 Aralık 2026, #804'ün üretim yayını tamamlandıktan sonra (Apple bildirim ucu canlıda 400 döndükten sonra). Supabase SQL, göç + kayıt satırı tek çalıştırmada |
+| Uygulayan | Claude, Burhan'ın onayıyla |
+| Değişen | Yalnız ekleme: `apple_sign_in_tokens` tablosu ve iki dizini; satır güvenliği açık, politika yok, `PUBLIC`/`anon`/`authenticated` için `REVOKE ALL`, `service_role` için okuma/yazma; `user_id_for_apple_sub(text)` işlevi (SECURITY DEFINER, `search_path = public, pg_temp`, yalnız `service_role`). Var olan hiçbir tablo, sütun, kısıt ya da satır değişmedi |
+
+**Uygulamadan önce:** tablo ve işlev yoktu; kod göçsüz çalışıyordu (belirteç saklama ve iptal atlanıyordu).
+
+**Doğrulama (salt okuma):** tablo var, satır güvenliği açık; `anon` ve `authenticated` okuyamıyor; işlevi `authenticated` çağıramıyor,
+`service_role` çağırabiliyor; `schema_migrations`'ta `20261210120000 / apple_sign_in_tokens` kaydı var.
+
+**Geri alma:** gerekmez (kod tablosuz da çalışır). Tabloyu kaldırmak yalnız Burhan'ın kararıyla; kaldırılırsa hesap silmede Apple
+iptali yapılamaz (App Store 5.1.1(v)).
+
 ## İstatistik işlemleri (göç değil)
 
 | Zaman (UTC) | İşlem | Onay | Sonuç |
