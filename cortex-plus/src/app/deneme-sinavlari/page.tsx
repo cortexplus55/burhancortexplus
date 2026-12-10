@@ -9,6 +9,8 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { loadNearestExamCountdown } from "@/lib/learning/exam-countdown-load";
 import { ProgressFreshness } from "@/components/parity/progress-freshness";
 import { PROGRESS_SCOPE_PREP_LIST } from "@/lib/learning/progress-freshness";
+import { readNativeRequest } from "@/lib/platform/native-request";
+import { istanbulDay } from "@/lib/istanbul-day";
 
 export const metadata = { title: "Sınav hazırlığı" };
 
@@ -35,19 +37,21 @@ export default async function DenemeSinavlariPage({
   if (tab && TAB_PAGES[tab]) redirect(TAB_PAGES[tab]);
 
   const { supabase, user } = await requireStudentArea();
-  const [shell, cards, countdown] = await Promise.all([
+  const [shell, cards, countdown, native] = await Promise.all([
     loadParityShellProps(supabase, user.id, user.email),
     pathSkipKinds(createServiceClient(), user.id)
       .catch(() => new Set<string>())
       .then((skip) => loadPrepCards(supabase, user.id, 24, skip)),
     loadNearestExamCountdown(supabase, user.id),
+    readNativeRequest(),
   ]);
 
   return (
     <ParitySorShell {...shell} countdown={countdown}>
       {/* İlerleme önbelleği (1 Aralık 2026): kartların tamamlaması ve "Sıradaki" bitişten sonra yenilenmeden güncel. */}
       <ProgressFreshness scope={PROGRESS_SCOPE_PREP_LIST} renderedAt={Date.now()} />
-      <ParityExamPrep cards={cards} userId={user.id} />
+      {/* Uygulamada (10 Aralık 2026, PR-5) tarih sütunlu, haftalık gruplu liste; web bugünkü gibi. */}
+      <ParityExamPrep cards={cards} userId={user.id} native={native} today={native ? istanbulDay() : null} />
     </ParitySorShell>
   );
 }

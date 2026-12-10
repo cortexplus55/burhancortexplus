@@ -729,3 +729,521 @@ html.cx-native .cxm-skel-native {
 html.cx-native .cx-skel--home {
   display: none;
 }
+
+/*
+ * Uygulamadaki Sınavlar listesi (10 Aralık 2026, PR-5; `mobile-exam-list.tsx`). Yalnız uygulamada çizilir.
+ * Solda tarih sütunu, sağda kenarlıksız kart; tek birincil düğme ilk kartta.
+ */
+.cxm-exams {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 8px;
+}
+.cxm-exams-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--cx-bg-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cxm-exams-tabs::-webkit-scrollbar {
+  display: none;
+}
+.cxm-exams-tab {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.cxm-exams-tab.is-on {
+  background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
+}
+.cxm-exams-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.cxm-exams-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cxm-exams-group-title {
+  margin: 0;
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cx-text-secondary);
+}
+.cxm-exams-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cxm-exams-empty {
+  margin: 0;
+  padding: 18px;
+  border-radius: 20px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.cxm-exam-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.cxm-exam-date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding-top: 14px;
+  text-align: center;
+}
+.cxm-exam-date strong {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-text-primary);
+}
+.cxm-exam-date-month {
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cx-text-secondary);
+}
+.cxm-exam-date-rel {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--cx-text-secondary);
+}
+.cxm-exam-date.is-undated .cxm-exam-date-rel {
+  margin-top: 0;
+}
+.cxm-exam-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-radius: 24px;
+  background: var(--cx-bg-1);
+}
+.cxm-exam-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin: -6px -6px -6px 0;
+}
+.cxm-exam-subject {
+  overflow: hidden;
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--cx-text-secondary);
+}
+.cxm-exam-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.cxm-exam-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--cx-bg-2);
+}
+.cxm-exam-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cx-gradient-signature);
+}
+.cxm-exam-line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--cx-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.cxm-exam-next {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--cx-bg-2);
+}
+.cxm-exam-next-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.cxm-exam-next-text small {
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cx-text-secondary);
+}
+.cxm-exam-next-text strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.cxm-exam-next-min {
+  flex: none;
+  font-size: 12px;
+  color: var(--cx-text-secondary);
+}
+.cxm-exam-go {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.cxm-exam-go svg {
+  width: 16px;
+  height: 16px;
+}
+.cxm-exam-go.is-primary {
+  background: var(--cx-gradient-brand);
+  color: var(--cx-text-on-brand);
+}
+.cxm-exam-go.is-quiet {
+  background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
+}
+.cxm-exam-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cxm-exam-draft-actions .cxm-exam-go {
+  flex: 1 1 140px;
+}
+.cxm-newprep {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 24px;
+}
+.cxm-newprep-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border-radius: 24px;
+  background: var(--cx-bg-1);
+  list-style: none;
+}
+.cxm-newprep-list li + li {
+  border-top: 1px solid var(--cx-bg-2);
+}
+.cxm-newprep-row {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  color: var(--cx-text-primary);
+  text-decoration: none;
+}
+.cxm-newprep-ico {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--cx-bg-2);
+}
+.cxm-newprep-ico svg {
+  width: 20px;
+  height: 20px;
+}
+.cxm-newprep-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.cxm-newprep-text strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cxm-newprep-text span {
+  font-size: 13px;
+  color: var(--cx-text-secondary);
+}
+.cxm-newprep-chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--cx-text-secondary);
+}
+
+/*
+ * Uygulamadaki profilin üst blokları (10 Aralık 2026, PR-5; `mobile-profile.tsx`). Altındaki profil listesi
+ * (`cx-pp`) bugünkü stilleriyle kalır.
+ */
+.cxm-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.cxm-profile-id {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 2px 6px;
+}
+.cxm-profile-id-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.cxm-profile-name {
+  margin: 0;
+  overflow: hidden;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cxm-profile-meta {
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cx-text-secondary);
+}
+.cxm-profile-credits {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-text-primary);
+  text-decoration: none;
+}
+.cxm-profile-credits svg {
+  width: 16px;
+  height: 16px;
+  color: var(--cx-text-highlight, #fbbf24);
+}
+.cxm-profile-plan {
+  font-weight: 500;
+  color: var(--cx-text-secondary);
+}
+.cxm-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--cx-bg-1);
+}
+.cxm-profile-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cxm-profile-card-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.cxm-profile-goal-min {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cxm-profile-days,
+.cxm-profile-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cxm-profile-day,
+.cxm-profile-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.cxm-profile-day-dot {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--cx-bg-2);
+}
+.cxm-profile-day.is-on .cxm-profile-day-dot {
+  background: var(--cx-gradient-signature);
+  color: #fff;
+}
+.cxm-profile-day.is-today .cxm-profile-day-dot {
+  box-shadow: 0 0 0 2px var(--cx-text-primary);
+}
+.cxm-profile-day-dot svg {
+  width: 16px;
+  height: 16px;
+}
+.cxm-profile-day-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cx-text-secondary);
+}
+.cxm-profile-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-text-secondary);
+}
+.cxm-profile-stars svg {
+  width: 16px;
+  height: 16px;
+  color: var(--cx-text-highlight, #fbbf24);
+}
+.cxm-profile-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cxm-profile-chip {
+  display: inline-flex;
+  min-height: 44px;
+  flex: 1 1 140px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.cxm-profile-chip svg {
+  width: 16px;
+  height: 16px;
+}
+.cxm-profile-week-line {
+  margin: -4px 0 0;
+  font-size: 14px;
+  color: var(--cx-text-secondary);
+}
+.cxm-profile-bar-track {
+  display: flex;
+  width: 100%;
+  max-width: 28px;
+  height: 72px;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--cx-bg-2);
+}
+.cxm-profile-bar-track i {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  background: var(--cx-gradient-signature);
+}
+.cxm-profile-bar.is-today .cxm-profile-day-label {
+  color: var(--cx-text-primary);
+}
+.cxm-profile-more {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cx-text-primary);
+  text-decoration: none;
+}
+.cxm-profile-more svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Uygulamada Sınavlar ve profil iskeletleri (10 Aralık 2026, PR-5): web iskeleti gizlenir. */
+html.cx-native .cx-skel--web {
+  display: none;
+}
+.cxm-exams.cxm-skel,
+.cxm-profile.cxm-skel {
+  pointer-events: none;
+}
+
+/* Kartın silme düğmesi uygulamada her genişlikte 44 px (masaüstü listede 40; tablet de dokunmatik). */
+.cxm-exam-card-top .cp-prep-card-delete {
+  width: 44px;
+  height: 44px;
+}

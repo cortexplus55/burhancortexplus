@@ -125,7 +125,8 @@ describe("ana ekran sayfası", () => {
 
   it("mobil ana ekran yalnız uygulamada (tarayıcı kimliği) ve sohbet açık değilken; yeni sorgu yalnız son çalışılan", () => {
     expect(page).toContain("const native = !hasConversation && (await readNativeRequest());");
-    expect(page).toContain("isNativeUserAgent((await headers()).get(\"user-agent\"))");
+    // 10 Aralık 2026 (PR-5): tanıma ortak yardımcıda (Sınavlar ve profil de kullanır).
+    expect(read("src/lib/platform/native-request.ts")).toContain("isNativeUserAgent((await headers()).get(\"user-agent\"))");
     expect(page).toContain("native && withPreps ? loadLastStudiedPrepId(supabase, user.id) : Promise.resolve(null)");
     expect(page).toMatch(/<ChatPanel\s+mobileHome=\{mobileHome\}/);
   });

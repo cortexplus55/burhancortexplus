@@ -105,6 +105,7 @@ export function toPrepCard(
     topicsTotal: progress.total,
     targetScore: prep.target_score,
     dated: Boolean(prep.exam_date),
+    examDate: prep.exam_date ?? null,
     continueHref: `/deneme-sinavlari/${prep.id}`,
     next: nextStep,
     // "Geçmiş" sekmesi: sınav günü geride kalanlar (İstanbul günü).
