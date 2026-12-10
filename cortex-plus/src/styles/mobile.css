@@ -1317,6 +1317,9 @@ html.cx-native .cx-skel--web {
   color: var(--cx-text-secondary);
 }
 .cxm-flow-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
   color: var(--cx-text-primary);
   font-weight: 600;
 }
@@ -1470,7 +1473,7 @@ html.cx-native .cx-skel--web {
   overflow-x: auto;
 }
 .cxm-flow-filter {
-  min-height: 40px;
+  min-height: 44px;
   flex: none;
   padding: 0 16px;
   border: 0;
@@ -1566,7 +1569,7 @@ html.cx-native .cx-skel--web {
 .cxm-ctx-strip {
   display: inline-flex;
   max-width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   align-items: center;
   gap: 8px;
   align-self: flex-start;

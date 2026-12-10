@@ -135,13 +135,14 @@ test.describe("PR-6 üretim kartı (390 px, uygulama)", () => {
 
   test("podcast: aşama iş kaydından, bitince Hazır · Aç (0 Kredi)", async ({ page }, testInfo) => {
     let done = false;
-    await page.route("**/api/learning/exam-prep/podcast/status**", (route) =>
-      route.fulfill({ json: { ok: true, status: done ? "ready" : "synthesizing_audio", errorCode: null } }),
-    );
+    // Son kaydedilen yol önce eşleşir: genel podcast ucu önce, durum ucu sonra.
     await page.route("**/api/learning/exam-prep/podcast**", (route) => {
       if (route.request().method() === "POST") return route.fulfill({ status: 202, json: { ok: true, pending: true, job: "j" } });
       return route.fulfill({ json: { ok: true, job: { status: done ? "done" : "running", startedAt: 1 } } });
     });
+    await page.route("**/api/learning/exam-prep/podcast/status**", (route) =>
+      route.fulfill({ json: { ok: true, status: done ? "ready" : "synthesizing_audio", errorCode: null } }),
+    );
     await open(page, "/e2e/mobil/uretim-podcast");
     await page.getByRole("button", { name: /Oluştur · \d+ Kredi/ }).click();
     await expect(page.getByText("Ses hazırlanıyor")).toBeVisible();
