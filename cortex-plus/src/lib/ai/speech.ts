@@ -5,6 +5,9 @@ import { env } from "@/lib/env";
 import { mp3DurationMs } from "@/lib/audio/mp3-duration";
 import type { SpeakerId } from "@/lib/learning/podcast-script";
 import { MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
+import { teacherCharacter, TUTOR_SPEECH_STYLE, type TeacherCharacterId } from "@/lib/teacher/characters";
+
+export { TUTOR_SPEECH_STYLE };
 
 /**
  * Sunucu tarafı ses: podcast için seslendirme, sözlü sınav için çözümleme.
@@ -29,18 +32,25 @@ const SPEAKER_STYLE: Record<SpeakerId, string> = {
  * v3, 21 Kasım 2026): canlı sesli öğretmenle aynı ses ("marin"), sıcak bir özel ders hocası tonu ve tıbbi, bilimsel,
  * yabancı terimlerin doğal okunuşu. Metin buraya gelmeden akademik seslendirme motorundan geçmiştir.
  */
-export type SpeechStyle = "tutor";
+/**
+ * Öğretmen karakterleri (10 Aralık 2026, PR-3): "tutor" varsayılan karakterdir (Bilge: `marin`, `TUTOR_SPEECH_STYLE`;
+ * önbellek anahtarı eskisiyle birebir). Öbür karakterler kendi üslubunu taşır ("tutor:aras", "tutor:duru"): sesleri ve
+ * tonları `characters.ts`'ten; anahtar üslubu içerdiği için önbellek karışmaz.
+ */
+export type SpeechStyle = "tutor" | `tutor:${Exclude<TeacherCharacterId, "bilge">}`;
 
-const TUTOR_VOICE = "marin";
-export const TUTOR_SPEECH_STYLE =
-  "Türkçe konuşan, sıcak, sabırlı ve samimi bir özel ders öğretmenisin; öğrencine birebir anlatıyorsun. Doğal hızda, " +
-  "akıcı ve canlı konuş: takdir ve cesaretlendirme cümlelerinde sesine içten bir gülümseme kat, açıklamada sakin ve net ol, " +
-  "soruyu merak uyandıran bir tonla sor. Tıbbi, bilimsel ve yabancı kökenli terimleri (ilaç, hastalık, anatomi, hukuk ve " +
-  "mühendislik terimleri) Türkiye'deki hekimlerin ve öğretmenlerin söylediği doğal telaffuzla oku; Latince ve İngilizce " +
-  "kökenli adları harf harf heceleme. Ses yüksekliğini sabit tut.";
+/** Karakterin seslendirme üslubu: varsayılanda "tutor" (anahtar değişmez). */
+export function tutorSpeechStyle(character?: unknown): SpeechStyle {
+  const id = teacherCharacter(character).id;
+  return id === "bilge" ? "tutor" : `tutor:${id}`;
+}
+
+function styleCharacter(style: SpeechStyle) {
+  return teacherCharacter(style === "tutor" ? "bilge" : style.slice("tutor:".length));
+}
 
 export function voiceFor(speaker: SpeakerId, style?: SpeechStyle): string {
-  if (style === "tutor") return TUTOR_VOICE;
+  if (style) return styleCharacter(style).voice;
   return VOICE[speaker] ?? VOICE.ada;
 }
 
@@ -82,7 +92,7 @@ export async function synthesizeLine(
       model: env.OPENAI_TTS_MODEL,
       voice: voiceFor(speaker, style),
       input,
-      instructions: style === "tutor" ? TUTOR_SPEECH_STYLE : SPEAKER_STYLE[speaker],
+      instructions: style ? styleCharacter(style).speechInstructions : SPEAKER_STYLE[speaker],
       response_format: "mp3",
     }, { signal: AbortSignal.timeout(TTS_LINE_TIMEOUT_MS) });
 

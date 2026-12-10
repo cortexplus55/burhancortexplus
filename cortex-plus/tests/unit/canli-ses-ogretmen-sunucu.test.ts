@@ -219,7 +219,8 @@ describe("oturum açılışı: paket kilidi yok, kredi açılışta düşmez", (
     });
     // İstemciye anahtar gitmez.
     expect(JSON.stringify(outcome.body)).not.toContain("sk-test");
-    expect(h.deps.loadContext).toHaveBeenCalledWith(service, USER, { conversationId: null, prepId: null });
+    // Öğretmen karakteri (10 Aralık 2026, PR-3): sesinden çıkar; varsayılan ses (marin) Bilge.
+    expect(h.deps.loadContext).toHaveBeenCalledWith(service, USER, { conversationId: null, prepId: null, character: "bilge" });
   });
 
   it("bakiye < 15: 402 INSUFFICIENT_CREDITS (gereken, mevcut, eksik), kesinti yok, oturum açılmaz", async () => {

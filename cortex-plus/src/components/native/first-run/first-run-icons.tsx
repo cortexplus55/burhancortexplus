@@ -31,6 +31,8 @@ export const ICON = {
   arrow: "M5 12h14M13 6l6 6-6 6",
   backIos: "M15 5l-7 7 7 7",
   backAndroid: "M19 12H5M11 6l-6 6 6 6",
+  play: "M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13",
+  pause: "M8 5v14M16 5v14",
 } as const;
 
 export type IconName = keyof typeof ICON;

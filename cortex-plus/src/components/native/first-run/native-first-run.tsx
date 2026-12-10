@@ -40,7 +40,6 @@ import {
   SOURCES,
   STEP,
   STEP_COUNT,
-  STYLES,
   WIPE_INTO,
   buildItems,
   clampHour,
@@ -63,7 +62,7 @@ import {
   segmentFill,
   slotIndex,
   sourceOf,
-  styleOf,
+  characterOf,
   subFor,
   subjectsFor,
   teacherGreeting,
@@ -71,7 +70,6 @@ import {
   withGoal,
   type FirstRunAnswers,
   type GoalId,
-  type StyleId,
 } from "@/lib/platform/first-run";
 import {
   announceFirstRunDone,
@@ -82,7 +80,9 @@ import {
 } from "@/lib/platform/first-run-storage";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
-import { FirstRunRibbon } from "@/components/native/first-run/ribbon";
+import { CharacterRibbon, FirstRunRibbon } from "@/components/native/first-run/ribbon";
+import { useCharacterSample } from "@/components/teacher/use-character-sample";
+import { CHARACTER_SAMPLE_QUESTION, TEACHER_CHARACTERS, teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import "@/styles/first-run.css";
 
 /**
@@ -214,6 +214,11 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [oauth, setOauth] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const login = usePasswordSignIn();
+  // 10. adım: öğretmen karakteri (10 Aralık 2026, PR-3). Ses kendiliğinden çalmaz; kaydırınca ya da adımdan çıkınca durur.
+  const sample = useCharacterSample();
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  /** Kodla yapılan kaydırma bitene kadar (zaman damgası) kaydırma seçimi değiştirmez. */
+  const carouselProgrammatic = useRef(0);
   // Kayıt sayfası (10 Aralık 2026, PR-2): onaylar ve e-postayla hesap açma sayfanın içinde.
   const [age, setAge] = useState<AgeValue>(EMPTY_AGE);
   const [kvkk, setKvkk] = useState<ReadGateChange>(UNREAD);
@@ -271,10 +276,11 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  const typeStyle = useCallback(
-    (style: StyleId) => {
+  /** 10. adımda seçili karakterin örnek cevabı daktiloyla yazılır (bugünkü hız). */
+  const typeSample = useCallback(
+    (id: TeacherCharacterId) => {
       if (styleTyping.current) clearInterval(styleTyping.current);
-      const length = (STYLES.find((item) => item.id === style) ?? STYLES[1]).reply.length;
+      const length = teacherCharacter(id).sample.length;
       if (reducedMotion()) {
         patch({ styleTyped: length });
         return;
@@ -319,7 +325,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const enter = useCallback(
     (step: number) => {
       if (step === STEP.style) {
-        later(() => typeStyle(latest.current.answers.style), 500);
+        later(() => typeSample(latest.current.answers.character), 500);
       } else if (step === STEP.ready) {
         stopBuild();
         patch({ phase: "build", progress: 0 });
@@ -334,7 +340,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         }, BUILD_TICK_MS);
       }
     },
-    [later, patch, showPlan, stopBuild, typeStyle],
+    [later, patch, showPlan, stopBuild, typeSample],
   );
 
   const go = useCallback(
@@ -437,6 +443,20 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     setNativeBackHandler(back);
     return () => setNativeBackHandler(null);
   }, [back]);
+
+  // 10. adım: girişte seçili kart ortaya alınır (anında); adımdan çıkınca çalan örnek durur.
+  const stopSample = sample.stop;
+  useEffect(() => {
+    if (ui.step !== STEP.style) {
+      stopSample();
+      return;
+    }
+    const track = carouselRef.current;
+    const card = track?.querySelector<HTMLElement>(`[data-character="${latest.current.answers.character}"]`);
+    if (!track || !card || typeof track.scrollTo !== "function") return;
+    carouselProgrammatic.current = Date.now() + 450;
+    track.scrollTo({ left: card.offsetLeft - (track.clientWidth - card.offsetWidth) / 2, behavior: "auto" });
+  }, [ui.step, stopSample]);
 
   // Sayfa açıkken: Esc kapatır; odak sayfaya (e-posta görünümünde e-posta alanına) taşınır.
   const sheetOpen = ui.sheet !== "";
@@ -714,6 +734,51 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     answer(next);
   };
 
+  /** Seçili kartı şeridin ortasına alır (hareket azaltmada ve ilk girişte anında). */
+  const centerCharacter = (id: TeacherCharacterId, smooth: boolean) => {
+    const track = carouselRef.current;
+    const card = track?.querySelector<HTMLElement>(`[data-character="${id}"]`);
+    if (!track || !card || typeof track.scrollTo !== "function") return;
+    carouselProgrammatic.current = Date.now() + 450;
+    track.scrollTo({ left: card.offsetLeft - (track.clientWidth - card.offsetWidth) / 2, behavior: smooth && !reducedMotion() ? "smooth" : "auto" });
+  };
+
+  const pickCharacter = (id: TeacherCharacterId, scroll: boolean) => {
+    if (sample.playing && sample.playing !== id) sample.stop();
+    if (id !== latest.current.answers.character) {
+      void triggerHaptic("light");
+      answer({ character: id });
+      typeSample(id);
+    }
+    if (scroll) centerCharacter(id, true);
+  };
+
+  /** Parmakla kaydırınca ortadaki kart seçilir. */
+  const onCarouselScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (Date.now() < carouselProgrammatic.current) return;
+    const track = event.currentTarget;
+    const middle = track.scrollLeft + track.clientWidth / 2;
+    let nearest: string | undefined;
+    let distance = Infinity;
+    for (const card of track.querySelectorAll<HTMLElement>("[data-character]")) {
+      const gap = Math.abs(card.offsetLeft + card.offsetWidth / 2 - middle);
+      if (gap < distance) {
+        distance = gap;
+        nearest = card.dataset.character;
+      }
+    }
+    if (nearest && nearest !== latest.current.answers.character) pickCharacter(nearest as TeacherCharacterId, false);
+  };
+
+  const onCharacterKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!delta) return;
+    event.preventDefault();
+    const next = TEACHER_CHARACTERS[Math.min(TEACHER_CHARACTERS.length - 1, Math.max(0, index + delta))];
+    pickCharacter(next.id, true);
+    carouselRef.current?.querySelector<HTMLElement>(`[data-character="${next.id}"]`)?.focus();
+  };
+
   const { step } = ui;
   const name = firstName(answers.name);
   const building = step === STEP.ready && ui.phase === "build";
@@ -725,8 +790,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const moment = step === STEP.welcome || step === STEP.ready;
   const slots = daySlots(answers.goal);
   const slot = slots[slotIndex(answers.startHour)];
-  const style = styleOf(answers);
-  const styleIndex = STYLES.findIndex((item) => item.id === style.id);
+  const character = characterOf(answers);
   const reaction = minutesReaction(answers.minutes);
   const weekly = durationLabel(answers.minutes * 7);
   // Kayıt sayfasında vurgulanan eksik: öğrenci düzelttikçe bir sonrakine geçer, hepsi tamamsa kalkar.
@@ -1249,58 +1313,68 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       </div>
     );
   } else if (step === STEP.style) {
-    const typedAll = ui.styleTyped >= style.reply.length;
+    // Öğretmen karakteri (10 Aralık 2026, PR-3): adım sayısı 12 kalır; anlatım yöntemi varsayılanla kalır.
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
         </p>
-        <div className="e" style={{ ...delay(300), display: "flex", flexDirection: "column", gap: 10, marginTop: 22, borderRadius: 24, background: "#0b0b0d", boxShadow: "inset 0 0 0 1px #ffffff12", padding: "16px 14px", minHeight: 232 }}>
-          <div className="bub me">{COPY.styleQuestion}</div>
-          <div style={{ display: "flex", gap: 9, alignItems: "flex-end" }}>
-            <span className="av">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo-mark.png" alt="" width={24} height={24} />
-            </span>
-            <div className="bub ai" style={{ flex: 1 }}>
-              <Typed text={style.reply} count={ui.styleTyped} />
-            </div>
-          </div>
-          {style.chip && typedAll ? (
-            <div className="e" style={{ alignSelf: "flex-start", marginLeft: 43 }}>
-              <span className="chip" style={{ height: 34, background: "#17171b", color: "#E7E7EC" }}>
-                {style.chip}
-              </span>
-            </div>
-          ) : null}
-        </div>
-        <div className="e seg" style={{ ...delay(380), marginTop: 16 }} role="radiogroup" aria-label={COPY.styleLabel}>
-          <div className="th" style={{ transform: `translateX(${styleIndex * 100}%)` }} />
-          {STYLES.map((item) => {
-            const on = item.id === style.id;
+        <div
+          ref={carouselRef}
+          className="e chs"
+          style={delay(300)}
+          role="radiogroup"
+          aria-label={COPY.characterLabel}
+          onScroll={onCarouselScroll}
+          data-character-carousel
+        >
+          {TEACHER_CHARACTERS.map((item, index) => {
+            const on = item.id === character.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 role="radio"
                 aria-checked={on}
-                className={on ? "on" : undefined}
-                onClick={() => {
-                  if (on) return;
-                  void triggerHaptic("light");
-                  answer({ style: item.id });
-                  typeStyle(item.id);
-                }}
+                tabIndex={on ? 0 : -1}
+                className={`chc${on ? " on" : ""}`}
+                data-character={item.id}
+                onClick={() => pickCharacter(item.id, true)}
+                onKeyDown={(event) => onCharacterKey(event, index)}
               >
-                {item.title}
+                <CharacterRibbon shape={item.id} from={item.hue.from} to={item.hue.to} size={112} />
+                <b>{item.name}</b>
+                <span className="mono">{item.tag}</span>
               </button>
             );
           })}
         </div>
-        <p className="e" style={{ ...delay(440), margin: "14px 4px 0", fontSize: 14, lineHeight: 1.45, color: "#9A9AA4", textAlign: "center" }}>
-          {style.body}
+        <p className="e chb" style={delay(360)}>
+          {character.blurb}
         </p>
+        <div className="e chx" style={delay(420)}>
+          <div className="bub me">{CHARACTER_SAMPLE_QUESTION}</div>
+          <div style={{ display: "flex", gap: 9, alignItems: "flex-end" }}>
+            <span className="av">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo-mark.png" alt="" width={24} height={24} />
+            </span>
+            <div className="bub ai" style={{ flex: 1 }}>
+              <Typed text={character.sample} count={ui.styleTyped} />
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="e chl"
+          style={delay(480)}
+          aria-pressed={sample.playing === character.id}
+          onClick={() => sample.toggle(character.id)}
+        >
+          <Icon name={sample.playing === character.id ? "pause" : "play"} size={16} width={2.2} />
+          {sample.playing === character.id ? COPY.characterStop : COPY.characterListen}
+        </button>
       </div>
     );
   } else if (building) {
@@ -1380,8 +1454,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               <div className="mono" style={{ color: "#8F8F99" }}>
                 {COPY.teacher}
               </div>
-              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{style.title}</div>
-              <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 2 }}>{style.short}</div>
+              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{character.name}</div>
+              <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 2 }}>{character.tag}</div>
             </div>
           </div>
           <div style={{ ...cell, padding: "13px 14px" }}>
@@ -1774,7 +1848,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     <span className="tx">
                       <b style={{ fontSize: 14.5 }}>{name || "Senin planın"}</b>
                       <i>
-                        {answers.minutes} {COPY.perDay} · {slot.title} · {style.title}
+                        {answers.minutes} {COPY.perDay} · {slot.title} · {character.name}
                       </i>
                     </span>
                   </div>

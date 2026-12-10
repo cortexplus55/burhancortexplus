@@ -2,7 +2,7 @@ import "server-only";
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
-import { TUTOR_SPEECH_STYLE } from "@/lib/ai/speech";
+import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 import { searchDocumentChunks } from "@/lib/rag/pipeline";
 import { verbalizeAcademicTextForTurkishSpeech } from "@/lib/speech/academic-to-turkish-speech";
 import { VOICE_TTS_FORMAT, type RealtimeVoiceId } from "@/lib/tutor/realtime/config";
@@ -11,7 +11,7 @@ import type { DocumentSnippet, WebFinding } from "@/lib/tutor/realtime/voice-gro
 /*
   Yazı tabanlı ses motorunun sunucu bağdaştırıcıları (4 Aralık 2026): cümle seslendirme, belge araması, web araması.
 
-  Seslendirme: OPENAI_TTS_MODEL (gpt-4o-mini-tts), öğretmenin seçtiği ses (Kadın Hoca `marin`, Erkek Hoca `cedar`) ve
+  Seslendirme: OPENAI_TTS_MODEL (gpt-4o-mini-tts), öğretmen karakterinin sesi ve tonu (10 Aralık 2026: Aras, Bilge, Duru) ve
   hız (0.9 / 1 / 1.15) her isteğe birebir gider. Metin önce akademik seslendirme motorundan geçer (formül, simge,
   kısaltma Türkçe okunur). Bekleme cümlesi ("Bir bakayım.") ses + hız başına süreç belleğinde tutulur: her aramada
   yeniden üretilmez.
@@ -50,7 +50,8 @@ export async function synthesizeVoiceSentence(
       model: ttsModel(),
       voice: input.voice,
       input: spoken,
-      instructions: TUTOR_SPEECH_STYLE,
+      // Öğretmen karakterinin tonu (10 Aralık 2026); `marin` (Bilge) bugünkü tonla birebir.
+      instructions: teacherCharacterByVoice(input.voice).speechInstructions,
       response_format: VOICE_TTS_FORMAT,
       speed: input.speed,
     },

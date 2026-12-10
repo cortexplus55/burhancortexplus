@@ -41,6 +41,7 @@ import {
 import { loadVoiceContext, saveVoiceConversation, type VoiceContext } from "@/lib/tutor/realtime/persist";
 import { defaultRealtimeStore, type RealtimeSessionState, type RealtimeStore } from "@/lib/tutor/realtime/store";
 import { composeSavedTurns, type SavedTurn } from "@/lib/tutor/realtime/transcript";
+import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 
 /*
   Canlı sesli öğretmenin sunucu akışı (21 Kasım 2026; ücret 3 Aralık 2026 Merkezi Kredi; 4 Aralık 2026'dan beri yazı
@@ -356,7 +357,7 @@ async function closePrevious(service: SupabaseClient, deps: RealtimeDeps, userId
 export const voiceCreateBodySchema = z.object({
   conversationId: z.string().uuid().nullish(),
   prepId: z.string().uuid().nullish(),
-  /** Öğretmenin sesi (yalnız listedeki sesler); görüşme boyunca aynı. */
+  /** Öğretmen karakterinin sesi (yalnız karakter sesleri; 10 Aralık 2026); görüşme boyunca aynı. */
   voice: z.enum(REALTIME_VOICE_IDS).optional(),
   /** Başlangıç konuşma hızı (her tur kendi hızını gönderir). */
   speed: z.number().min(0.5).max(1.5).optional(),
@@ -395,9 +396,12 @@ export async function createVoiceSession(
     if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
   }
   // Yönergenin okumaları önceki oturum kapanırken paralel başlar (açılış gecikmesi kısalsın).
+  const voice = realtimeVoice(body.voice);
   const contextWork: Promise<VoiceContext> = deps.loadContext(service, userId, {
     conversationId: body.conversationId ?? null,
     prepId: body.prepId ?? null,
+    // Öğretmen karakteri sesinden (her karakterin tek sesi; 10 Aralık 2026): yönergeye üslup satırı.
+    character: teacherCharacterByVoice(voice).id,
   });
   if (!(await closePrevious(service, deps, userId))) {
     void contextWork.catch(() => undefined);
@@ -415,7 +419,7 @@ export async function createVoiceSession(
     userId,
     billing: 2,
     engine: "text",
-    voice: realtimeVoice(body.voice),
+    voice,
     access,
     startedAt: deps.now(),
     connectedAt: null,
