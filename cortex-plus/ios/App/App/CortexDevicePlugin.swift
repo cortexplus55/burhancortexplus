@@ -23,11 +23,16 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "requestReview", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "mediaUpdate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "mediaStop", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "startAuthSession", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "startAuthSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signInWithApple", returnType: CAPPluginReturnPromise)
     ]
 
     /// Süren güvenli giriş penceresi (Google ve Apple ile giriş; 4 Aralık 2026). Pencere kapanana kadar tutulur.
     private var authSession: ASWebAuthenticationSession?
+
+    /// Süren yerel Apple girişi (10 Aralık 2026, G-2). Sistem sayfası kapanana kadar çağrı ve denetleyici tutulur.
+    private var appleCall: CAPPluginCall?
+    private var appleController: ASAuthorizationController?
 
     @objc func biometricStatus(_ call: CAPPluginCall) {
         let biometricContext = LAContext()
@@ -136,6 +141,76 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["cancelled": true, "error": "start_failed"])
             }
         }
+    }
+}
+
+extension CortexDevicePlugin {
+    /// iPhone'da Apple ile giriş (10 Aralık 2026, G-2): tarayıcı penceresi değil, sistemin kendi Apple sayfası (Face ID
+    /// ile tek dokunuş). Sayfa nonce'un SHA-256 özetini verir (Apple'a giden), ham hâlini kendisi Supabase'e verir.
+    /// Dönüş: { identityToken, authorizationCode, givenName?, familyName?, email? } ya da { cancelled: true }.
+    /// Apple adı ve e-postayı yalnız ilk yetkilendirmede verir.
+    @objc func signInWithApple(_ call: CAPPluginCall) {
+        guard let nonce = call.getString("nonce"), !nonce.isEmpty else {
+            call.reject("invalid_nonce")
+            return
+        }
+        let scopes = (call.getArray("scopes") ?? ["email", "fullName"]).compactMap { $0 as? String }
+        DispatchQueue.main.async {
+            if self.appleCall != nil {
+                call.resolve(["cancelled": true, "error": "busy"])
+                return
+            }
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            var requested: [ASAuthorization.Scope] = []
+            if scopes.contains("email") { requested.append(.email) }
+            if scopes.contains("fullName") { requested.append(.fullName) }
+            request.requestedScopes = requested
+            request.nonce = nonce
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = self
+            controller.presentationContextProvider = self
+            self.appleCall = call
+            self.appleController = controller
+            controller.performRequests()
+        }
+    }
+
+    private func finishApple(_ result: [String: Any]) {
+        let call = appleCall
+        appleCall = nil
+        appleController = nil
+        call?.resolve(result)
+    }
+}
+
+extension CortexDevicePlugin: ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    public func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        return bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+
+    public func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let tokenData = credential.identityToken,
+              let token = String(data: tokenData, encoding: .utf8) else {
+            finishApple(["error": "no_token"])
+            return
+        }
+        var result: [String: Any] = ["identityToken": token]
+        if let codeData = credential.authorizationCode, let code = String(data: codeData, encoding: .utf8) {
+            result["authorizationCode"] = code
+        }
+        if let given = credential.fullName?.givenName, !given.isEmpty { result["givenName"] = given }
+        if let family = credential.fullName?.familyName, !family.isEmpty { result["familyName"] = family }
+        if let email = credential.email, !email.isEmpty { result["email"] = email }
+        finishApple(result)
+    }
+
+    public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+            finishApple(["cancelled": true])
+            return
+        }
+        finishApple(["error": (error as NSError).localizedDescription])
     }
 }
 

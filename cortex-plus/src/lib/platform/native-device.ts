@@ -38,6 +38,17 @@ export type NativeMediaEvent = { action: NativeMediaAction; positionMs?: number 
 
 export type AuthSessionResult = { callbackUrl?: string; opened?: boolean; cancelled?: boolean; error?: string };
 
+/** Yerel Apple girişinin cevabı; Apple adı ve e-postayı yalnız ilk yetkilendirmede verir. */
+export type AppleSignInResult = {
+  identityToken?: string;
+  authorizationCode?: string;
+  givenName?: string;
+  familyName?: string;
+  email?: string;
+  cancelled?: boolean;
+  error?: string;
+};
+
 type ListenerHandle = { remove: () => Promise<void> };
 
 export type CortexDevicePlugin = {
@@ -48,6 +59,11 @@ export type CortexDevicePlugin = {
   mediaStop(): Promise<void>;
   /** Google ve Apple ile giriş (4 Aralık 2026): iOS dönüş adresini verir, Android tarayıcıyı açar (`opened`). */
   startAuthSession?(options: { url: string; callbackScheme: string }): Promise<AuthSessionResult>;
+  /**
+   * iPhone'da yerel Apple girişi (10 Aralık 2026, G-2): `nonce` ham nonce'un SHA-256 özetidir. Yalnız yeni iOS
+   * sürümünde var; varlığı `nativePluginHasMethod("signInWithApple")` ile sorulur.
+   */
+  signInWithApple?(options: { nonce: string; scopes: string[] }): Promise<AppleSignInResult>;
   /**
    * Android'de uzaktan bildirim kaydı yapılabilir mi (5 Aralık 2026): Firebase ayar dosyası (`google-services.json`)
    * derlemeye girdiyse true. Yoksa kayıt denenmez: Capacitor'un kaydı Firebase'siz uygulamayı çökertir. Bu yöntemi

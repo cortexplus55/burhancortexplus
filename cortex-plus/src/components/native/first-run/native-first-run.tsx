@@ -217,6 +217,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
   const [scale, setScale] = useState(1);
   const [oauthProviders, setOauthProviders] = useState<SocialProvider[]>([]);
+  const [appleNative, setAppleNative] = useState(false);
   const oauth = oauthProviders.length > 0;
   const [authBusy, setAuthBusy] = useState(false);
   const login = usePasswordSignIn();
@@ -271,6 +272,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     let active = true;
     void loadMobileConfig().then((config) => {
       if (!active) return;
+      setAppleNative(Boolean(config?.appleNative));
       setOauthProviders(
         signInProviders({
           platform: getNativePlatform() === "android" ? "android" : "ios",
@@ -1896,6 +1898,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   <SocialSignInButtons
                     variant="first-run"
                     providers={oauthProviders}
+                    appleNative={appleNative}
                     next={ui.sheet === "login" ? "/ogretmen" : "/kayit/tamamla"}
                     prepare={ui.sheet === "login" ? undefined : () => prepareSignup() !== null}
                     onBusyChange={setAuthBusy}

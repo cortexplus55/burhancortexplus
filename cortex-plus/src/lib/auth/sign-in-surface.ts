@@ -11,5 +11,6 @@ export async function socialSignInConfig(env: Record<string, string | undefined>
   return {
     enabled: await loadAuthProviders({ env }),
     nativeOAuth: env.MOBILE_NATIVE_OAUTH?.trim().toLowerCase() === "on",
+    appleNative: env.MOBILE_APPLE_NATIVE?.trim().toLowerCase() === "on",
   };
 }
