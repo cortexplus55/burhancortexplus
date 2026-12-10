@@ -82,7 +82,10 @@ describe("uygulamanın tarayıcısı: Google girişi", () => {
     const wizard = read("src/app/kayit/signup-wizard.tsx");
     // 10 Aralık 2026: tek bileşen ve tek seçim (`useSocialProviders`); Google'ın reddettiği tarayıcıda not.
     expect(wizard).toContain("const { platform: signInPlatform, providers, blockedApp } = useSocialProviders(social);");
-    expect(wizard).toContain('<SocialSignInButtons providers={providers} next="/kayit/tamamla" prepare={prepareOAuthSignup} />');
+    // G-2: iPhone'da yerel Apple sayfası anahtarı da geçer (appleNative).
+    expect(wizard).toMatch(
+      /<SocialSignInButtons\s+providers=\{providers\}\s+appleNative=\{social\.appleNative\}\s+next="\/kayit\/tamamla"\s+prepare=\{prepareOAuthSignup\}\s*\/>/,
+    );
     expect(wizard).toMatch(/\{blockedApp \? \(\s*<GoogleBlockedNote/);
   });
 });
