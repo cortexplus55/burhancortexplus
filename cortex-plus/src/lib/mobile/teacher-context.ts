@@ -23,7 +23,7 @@ export function teacherContextOptions(
     return preps.map((prep) => ({
       id: prep.id,
       title: prep.title,
-      detail: [prepDayBadge(prep.daysLeft), `%${prep.progress.pct}`]
+      detail: [prepDayBadge(prep.daysLeft ?? null), prep.progress ? `%${prep.progress.pct}` : null]
         .filter(Boolean)
         .join(" · "),
     }));

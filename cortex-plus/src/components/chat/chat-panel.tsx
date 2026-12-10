@@ -2914,7 +2914,7 @@ function ChatPanelSession({
   */
   if (v3Thread) {
     const welcomeOpen = !loading && liveEntries.length === 0 && messages.length > 0 && messages.every((item) => item.local);
-    const contextOptions = teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null);
+    const contextOptions = nativeApp ? teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null) : [];
     const lastIndex = messages.length - 1;
     // Çok sorulu sayfada sıradaki soru öğrenci balonu olmadan istenir: çözüm beklenirken de bekleme satırı görünür.
     const pendingRow = loading && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
