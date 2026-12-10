@@ -1,5 +1,6 @@
 import "server-only";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
+import { revokeStoredAppleToken } from "@/lib/auth/apple-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOwnedDocumentStoragePath } from "@/lib/documents/storage-path";
 import { missingRelation } from "@/lib/learning/missing-column";
@@ -133,6 +134,10 @@ export async function finalizeCompletedDeletions(service: SupabaseClient, limit 
 export async function purgeUserData(service: SupabaseClient, userId: string): Promise<
   { ok: true } | { ok: false; error: string }
 > {
+  // G-3 (10 Aralık 2026, App Store 5.1.1(v)): Apple ile açılmış hesapta Apple'daki yetkilendirme önce iptal edilir.
+  // Başarısızsa silme DURMAZ: satır "bekliyor" kalır, günlük tur bir kez daha dener (`retryPendingAppleRevokes`).
+  await revokeStoredAppleToken(service, userId).catch(() => "none");
+
   let step = "profile_disable";
   try {
     const { error: disableError } = await service.from("profiles")

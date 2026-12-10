@@ -22,17 +22,28 @@ export function providerQueryParams(provider: SocialProvider): Record<string, st
   return provider === "google" ? { prompt: "select_account" } : undefined;
 }
 
-export async function startWebOAuth(provider: SocialProvider, next: string): Promise<WebOAuthOutcome> {
+/**
+ * `link: true` (G-3, Ayarlar → Giriş yöntemleri): oturum açıkken sağlayıcıyı bu hesaba bağlar (`linkIdentity`; Supabase'de
+ * elle bağlama açık olmalı). Dönüş aynı yoldan.
+ */
+export async function startWebOAuth(
+  provider: SocialProvider,
+  next: string,
+  options: { link?: boolean } = {},
+): Promise<WebOAuthOutcome> {
   try {
     const supabase = createClient();
     const queryParams = providerQueryParams(provider);
-    const { error } = await supabase.auth.signInWithOAuth({
+    const credentials = {
       provider,
       options: {
         redirectTo: `${window.location.origin}${oauthCallbackPath(next, provider)}`,
         ...(queryParams ? { queryParams } : {}),
       },
-    });
+    };
+    const { error } = options.link
+      ? await supabase.auth.linkIdentity(credentials)
+      : await supabase.auth.signInWithOAuth(credentials);
     return error ? "failed" : "redirected";
   } catch {
     return "failed";

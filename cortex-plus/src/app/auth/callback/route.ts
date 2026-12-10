@@ -4,6 +4,8 @@ import { exchangeFailurePath, providerFailurePath } from "@/lib/auth/link-failur
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { afterProviderSignIn, providerSignInDeps } from "@/lib/auth/after-provider-sign-in";
 import { parseSocialProvider } from "@/lib/auth/sign-in-providers";
+import { captureAppleProviderToken } from "@/lib/auth/apple-server";
+import { runAfterResponse } from "@/lib/auth/after-response";
 
 /**
  * Google ve Apple ile girişin dönüşü (web, Android tarayıcısı ve iPhone'un güvenli penceresi aynı uç).
@@ -29,6 +31,14 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      // G-3: Apple ile web / Android girişinde (ve Apple bağlamada) Supabase oturumunun sağlayıcı yenileme belirteci
+      // şifreli saklanır; hesap silinirken Apple'da iptal edilir. Supabase belgesi Apple için bu alanı garanti etmez:
+      // gelmezse yalnız iPhone'daki yerel girişin belirteci saklanır.
+      const providerRefresh = data?.session?.provider_refresh_token ?? null;
+      if (provider === "apple" && providerRefresh && data?.user) {
+        const user = data.user;
+        runAfterResponse(() => captureAppleProviderToken(createServiceClient(), user, providerRefresh));
+      }
       const target = await afterProviderSignIn(
         data?.user ?? null,
         next,

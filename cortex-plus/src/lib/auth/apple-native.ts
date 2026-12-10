@@ -43,7 +43,7 @@ export async function createAppleNonce(): Promise<{ raw: string; hashed: string 
  * Akışın tamamı. "redirected": oturum açıldı ve sayfa yönleniyor (düğmeler kilitli kalır). Sunucu adımı düşerse
  * oturum yine açıktır: öğrenci `next`e gider (onay kapısı ve hoş geldin kredisi orada da tamamlanır).
  */
-export async function startNativeApple(next: string): Promise<AppleNativeOutcome> {
+export async function startNativeApple(next: string, options: { link?: boolean } = {}): Promise<AppleNativeOutcome> {
   const device = await cortexDevice();
   if (!device?.signInWithApple) return "unavailable";
   const nonce = await createAppleNonce();
@@ -57,11 +57,11 @@ export async function startNativeApple(next: string): Promise<AppleNativeOutcome
   if (!result.identityToken) return "failed";
 
   const supabase = createClient();
-  const { error } = await supabase.auth.signInWithIdToken({
-    provider: "apple",
-    token: result.identityToken,
-    nonce: nonce.raw,
-  });
+  // G-3: Ayarlar'dan bağlamada aynı belirteç bu hesaba bağlanır (`linkIdentity`, kimlik belirteciyle).
+  const credentials = { provider: "apple" as const, token: result.identityToken, nonce: nonce.raw };
+  const { error } = options.link
+    ? await supabase.auth.linkIdentity(credentials)
+    : await supabase.auth.signInWithIdToken(credentials);
   if (error) {
     console.warn("apple_native_sign_in_failed", { code: error.code ?? null, status: error.status ?? null });
     return "failed";

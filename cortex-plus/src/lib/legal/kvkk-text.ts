@@ -49,7 +49,7 @@ export const KVKK_SECTIONS: LegalSection[] = [
   {
     heading: "Hangi verileri işliyoruz",
     body: [
-      "Kimlik ve iletişim: ad soyad ve e-posta adresi. Google ile girersen Google'ın bize ilettiği ad ve e-posta adresi.",
+      "Kimlik ve iletişim: ad soyad ve e-posta adresi. Google ya da Apple ile girersen sağlayıcının bize ilettiği ad, e-posta adresi ve hesap kimliği; Apple'da e-postanı gizlersen Apple'ın verdiği yönlendirme adresi. Apple ile girersen, hesabını silince Apple'daki yetkilendirmeyi iptal edebilmek için Apple'ın giriş belirtecini şifreli saklarız.",
       "Öğrenim bilgileri: sınıfın, hedef sınavın, yazarsan okulun, anlatım tercihin, çalışma tercihlerin ve sınav tarihin.",
       "Yüklediğin içerik: ders notların, belgelerin ve fotoğrafların ile bunlardan çıkarılan metin.",
       "Öğrenme kayıtları: sohbet mesajların, test ve deneme cevapların, puanların, ilerlemen, yanlışların, yıldızların ve bunlardan otomatik çıkarılan kısa öğrenme özeti.",
@@ -89,7 +89,7 @@ export const KVKK_SECTIONS: LegalSection[] = [
   {
     heading: "Verileri nasıl topluyoruz",
     body: [
-      "Kayıt formundan, web sitesindeki ve mobil uygulamadaki ekranlardan, yüklediğin dosyalardan, Google ile girmeyi seçersen Google'dan, ödeme yaptığında ödeme kuruluşunun ya da uygulama mağazasının bildirimlerinden ve çerezlerden; elektronik ortamda, otomatik ve kısmen otomatik yollarla.",
+      "Kayıt formundan, web sitesindeki ve mobil uygulamadaki ekranlardan, yüklediğin dosyalardan, Google ya da Apple ile girmeyi seçersen o sağlayıcıdan (Apple ile girdiysen Apple hesabında yaptığın değişikliklerin bildirimi de: uygulamanın erişimini kaldırma, Apple hesabını silme, e-posta yönlendirmesini açıp kapama), ödeme yaptığında ödeme kuruluşunun ya da uygulama mağazasının bildirimlerinden ve çerezlerden; elektronik ortamda, otomatik ve kısmen otomatik yollarla.",
     ],
   },
   {
@@ -100,6 +100,7 @@ export const KVKK_SECTIONS: LegalSection[] = [
       "Vercel — sitenin barındırılması (işlem Almanya, Frankfurt bölgesinde; içerik dağıtım ağı küresel; şirket ABD).",
       "OpenAI — ders, test ve podcast üretimi, sohbet, fotoğraf okuma, seslendirme ve konuşmayı yazıya çevirme (ABD). OpenAI, bu yolla gönderilen içeriği kendi modellerini eğitmek için kullanmaz; kötüye kullanım denetimi için en çok 30 gün saklayabilir.",
       "Google — e-posta gönderimi ve Google ile giriş (ABD). E-posta gönderiminde Resend de kullanılabilir (ABD).",
+      "Apple — Apple ile giriş, hesabını silince Apple'daki yetkilendirmenin iptali ve Apple hesabındaki değişikliklerin bize bildirilmesi (ABD).",
       "Upstash — hız sınırı ve kısa süreli kilit kayıtları (kullanıcı kimliği ya da IP adresi; dakikalar ya da günler içinde silinir).",
       "Sentry — hata kayıtları; kişisel veriler ayıklanarak gönderilir.",
       "PostHog — yalnız analitik çerezlere izin verirsen, sayfa ve özellik kullanım sayıları (Avrupa Birliği sunucuları).",
@@ -126,6 +127,7 @@ export const KVKK_SECTIONS: LegalSection[] = [
       "Mobil uygulamada mağazadan aldığın abonelik hesabını silince kendiliğinden iptal olmaz; aboneliği App Store ya da Google Play'in abonelik ayarlarından iptal edersin.",
       "Ödeme yapılmış hesaplarda ödeme kayıtları vergi ve ticaret mevzuatının öngördüğü süre (10 yıla kadar) saklanır; bu yüzden giriş kapatılır, e-posta adresi anonimleştirilir, ödeme kaydı kalır. Ödeme onayının kanıt kaydı (zaman ve IP adresi) da ödeme kaydıyla birlikte kalır.",
       "Hangi metni ne zaman onayladığının kaydı, olası bir uyuşmazlıkta kanıt olarak hesabınla (ödeme kaydı varsa onunla) birlikte saklanır.",
+      "Apple giriş belirteci Apple ile girdiğin sürece saklanır; hesabını silince Apple'da iptal edilip silinir, iptal o an olmazsa ertesi gün bir kez daha denenir ve yine silinir. Apple bağlantısını Ayarlar'dan kaldırırsan da iptal edilir.",
       "Hız sınırı ve kilit kayıtları dakikalar ya da günler içinde kendiliğinden silinir; hata kayıtları hata izleme hizmetinde en çok 90 gün tutulur. Çerezlerin süreleri Çerez Politikası'nda yazar.",
     ],
   },
