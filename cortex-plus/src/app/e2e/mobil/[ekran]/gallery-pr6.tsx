@@ -9,6 +9,8 @@ import { teacherContextOptions } from "@/lib/mobile/teacher-context";
 import type { FlowJob, FlowPrep } from "@/lib/mobile/material-flow";
 import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import "@/styles/teacher-v3.css";
+import { ChatStudioProductionCard } from "@/components/mobile/chat-studio-production-card";
+import { studioProductionTarget } from "@/lib/mobile/chat-production";
 
 /** PR-6 galerisi (10 Aralık 2026): sabit örnek veri; ağ istekleri testte yakalanır. */
 export const GALLERY_PREP_ID = "11111111-1111-4111-8111-111111111111";
@@ -82,6 +84,19 @@ export function GalleryProductionCard({ job }: { job: "podcast" | "video" }) {
   return (
     <div className="cx-v3" style={{ padding: 16 }}>
       <ChatProductionCard target={{ job, prepId: GALLERY_PREP_ID, topicId: GALLERY_TOPIC_ID }} context="Biyoloji · Hücre Bölünmeleri · Mitoz bölünme" />
+    </div>
+  );
+}
+
+/** Sohbette birden çok konulu podcast isteği (10 Aralık 2026): stüdyo bağlantısı konu listesiyle. */
+export function GalleryStudioProductionCard() {
+  const target = studioProductionTarget(
+    "/studio/podcast?topic=Mitoz+B%C3%B6l%C3%BCnme+ve+Mayoz+B%C3%B6l%C3%BCnme&topics=Mitoz+B%C3%B6l%C3%BCnme&topics=Mayoz+B%C3%B6l%C3%BCnme",
+  );
+  if (!target) return null;
+  return (
+    <div className="cx-v3" style={{ padding: 16 }}>
+      <ChatStudioProductionCard target={target} context="Biyoloji · 2 konu" />
     </div>
   );
 }

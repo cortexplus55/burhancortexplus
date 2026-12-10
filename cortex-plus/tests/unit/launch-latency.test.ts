@@ -238,7 +238,8 @@ describe("anlatarak öğren belgeden de çalışır", () => {
     expect(buildExplainPrompt("Aksiyon potansiyeli", "Anlatım")).not.toContain("KAYNAK");
     const { readFileSync } = await import("node:fs");
     const route = readSource("src/app/api/learning/explain/route.ts");
-    expect(route).toContain("studioTeacherSource(service, { userId, topic, documentId })");
+    // 10 Aralık 2026: birden çok konu da gider (`topics`); kural aynı: kaynak belgeden okunur.
+    expect(route).toContain("studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) })");
     expect(readSource("src/app/studio/anlat/page.tsx")).toContain("loadCompletedDocumentOptions");
   });
 });

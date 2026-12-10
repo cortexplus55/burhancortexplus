@@ -16,6 +16,7 @@
  */
 
 import type { StudyNodeRef, StudyToolId } from "@/lib/learning/study-tools";
+import { STUDIO_MAX_TOPICS, topicsDisplayLabel } from "@/lib/learning/studio-topics";
 import {
   mockExamSetupHref,
   openStudyActivity,
@@ -34,13 +35,23 @@ export type ChatPrepCandidate = {
   /** İstanbul günüyle sınava kalan gün; tarih yoksa null. */
   daysLeft: number | null;
   topics: ChatTopicCandidate[];
+  /** Hazırlığın ana belgesi (çoklu konu stüdyo bağlantısı belgeden hazırlansın; 10 Aralık 2026). Yoksa null. */
+  documentId?: string | null;
 };
 
 export type ChatDocumentCandidate = { id: string; name: string };
 
 export type ChatMaterialIndex = { preps: ChatPrepCandidate[]; documents: ChatDocumentCandidate[] };
 
-export type MatchedPrep = { prep: ChatPrepCandidate; topic: ChatTopicCandidate | null };
+export type MatchedPrep = {
+  prep: ChatPrepCandidate;
+  topic: ChatTopicCandidate | null;
+  /**
+   * Mesaj birden çok konu sayıyorsa ("mitoz ve mayoz için podcast", "A, B ve C konularında test"; 10 Aralık 2026) bu
+   * hazırlıkta eşleşen konular, mesajdaki sırayla (2–6). Tek konuda yok.
+   */
+  topics?: ChatTopicCandidate[];
+};
 
 export type ChatMaterialMatch = {
   preps: MatchedPrep[];
@@ -172,6 +183,8 @@ export function matchChatMaterial(
   const toolFree = toolTurn ? withoutToolPhrases(message) : message;
   const messageWords = stated ? words(stated) : asked ? [...words(toolFree), ...words(asked)] : words(toolFree);
   const materialCue = MATERIAL_CUE_RE.test(text);
+  // Birden çok konu: araç isteğinde konu listesi ("A ve B için", "A, B ve C konularında"); her parça ayrı eşlenir.
+  const listParts = toolTurn ? requestedTopicList(message) : [];
 
   const weight = stemWeights([
     ...index.preps.flatMap((prep) => [prep.title, prep.subject ?? "", ...prep.topics.map((topic) => topic.label)]),
@@ -192,7 +205,8 @@ export function matchChatMaterial(
           topic = candidate;
         }
       }
-      return { prep, topic, score: Math.max(ownScore, topicScore) };
+      const listed = listParts.length >= 2 ? listedTopics(prep, listParts, weight) : [];
+      return { prep, topic, topics: listed.length >= 2 ? listed : undefined, score: Math.max(ownScore, topicScore) };
     })
     .filter((row) => row.score > 0)
     .sort((a, b) => b.score - a.score);
@@ -209,7 +223,7 @@ export function matchChatMaterial(
     const preps = scored
       .filter((row) => row.score >= best - 0.05)
       .slice(0, 3)
-      .map(({ prep, topic }) => ({ prep, topic }));
+      .map(({ prep, topic, topics }) => (topics ? { prep, topic: topics[0] ?? topic, topics } : { prep, topic }));
     return { preps, documents, reason: "named", materialCue };
   }
 
@@ -270,6 +284,55 @@ export function requestedTopic(message: string): string | null {
   const folded = fold(topic);
   if (DEICTIC_TOPIC_RE.test(folded) || /^(?:bu|şu|aynı)\b/u.test(folded)) return null;
   return topic;
+}
+
+/**
+ * Konu listesi ifadesi (10 Aralık 2026): tek konudaki kalıbın virgüle izin veren hâli; yalnız çoklu konuyu tanımak için
+ * (tek konu yolu `requestedTopic` aynen kalır, "Merhaba, …" gibi cümleler tek konuyu bozmasın).
+ */
+const TOPIC_LIST_RE =
+  /(?:^|[.!?\n]\s*)(?:bana\s+)?([\p{L}\d][\p{L}\d\s,'’\-]{1,160}?)\s+(?:konularında|konularından|konuları\s+için|konularıyla|konusunda|konusundan|konusu\s+için|hakkında|için)\s+/u;
+
+/**
+ * Mesajın saydığı konular ("mitoz ve mayoz için …", "A, B ve C konularında …"): virgül, "ve", "ile" ile ayrılan
+ * parçalar, her biri tek konu kuralından geçer; 2'den azsa boş liste. Modelsiz; konu adı bilinmez.
+ */
+export function requestedTopicList(message: string): string[] {
+  const match = message.match(TOPIC_LIST_RE);
+  if (!match) return [];
+  const parts = (match[1] ?? "")
+    .split(/\s*,\s*|\s+(?:ve|ile)\s+/u)
+    .map((part) => cleanTopic(part))
+    .filter((part): part is string => Boolean(part));
+  const unique = [...new Set(parts.map((part) => part.trim()))].slice(0, STUDIO_MAX_TOPICS);
+  return unique.length >= 2 ? unique : [];
+}
+
+/**
+ * Listedeki her parçayı hazırlığın en iyi eşleşen konusuna bağlar (sırayla, tekrar yok). Bir parça hiçbir konuya
+ * uymuyorsa boş liste: öğrencinin istediği konu sessizce düşmesin, tek konu yolu çalışsın.
+ */
+function listedTopics(
+  prep: ChatPrepCandidate,
+  parts: readonly string[],
+  weight: (word: string) => number,
+): ChatTopicCandidate[] {
+  const found: ChatTopicCandidate[] = [];
+  for (const part of parts) {
+    const partWords = words(part);
+    let best: ChatTopicCandidate | null = null;
+    let bestScore = 0;
+    for (const candidate of prep.topics) {
+      const score = phraseScore(candidate.label, partWords, weight);
+      if (score > bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+    if (!best) return [];
+    if (!found.some((item) => item.id === best.id)) found.push(best);
+  }
+  return found.slice(0, STUDIO_MAX_TOPICS);
 }
 
 /** Sohbetin konusu: öğrencinin en yeni mesajından geriye, açıkça istenen ilk konu. Yoksa null. */
@@ -395,6 +458,20 @@ function prepAction(
   nodes: readonly StudyNodeRef[],
 ): ChatAction | null {
   const { prep, topic } = match;
+  // Birden çok konu: araç Çalışma Stüdyosu'nda konu listesiyle (ve hazırlığın belgesiyle) açılır; video ve sınav sabahı
+  // kâğıdı tek hazırlık / tek konu kalır.
+  if (match.topics && match.topics.length >= 2 && STUDIO_HREF[kind as ChatTool] && kind !== "video") {
+    const labels = match.topics.map((item) => item.label);
+    const params = new URLSearchParams({ topic: topicsDisplayLabel(labels) });
+    for (const label of labels) params.append("topics", label);
+    if (prep.documentId) params.set("documentId", prep.documentId);
+    return {
+      kind,
+      label: ACTION_LABEL[kind],
+      context: `${prep.title} · ${labels.length} konu`,
+      href: `${STUDIO_HREF[kind as ChatTool]}?${params.toString()}`,
+    };
+  }
   const context = topic ? `${prep.title} · ${topic.label}` : prep.title;
   const action = (href: string): ChatAction => ({ kind, label: ACTION_LABEL[kind], context, href });
   const topics = prep.topics.map((item) => ({ id: item.id, label: item.label }));

@@ -53,6 +53,11 @@ type FlowJobInfo = {
   action: ActionCode;
   /** Stüdyo sayfası; video hazırlığın video sayfasındadır (null). */
   studioPath: string | null;
+  /**
+   * Stüdyo açılınca üretim kendiliğinden başlar mı (`baslat=1`). Anlatarak Öğren'de önce öğrenci yazar; ücret anlatım
+   * değerlendirilince düşer, bu yüzden başlatma işareti gitmez.
+   */
+  autoStart?: boolean;
 };
 
 export const FLOW_JOB_INFO: Record<FlowJob, FlowJobInfo> = {
@@ -112,6 +117,7 @@ export const FLOW_JOB_INFO: Record<FlowJob, FlowJobInfo> = {
     create: "Anlatmaya başla",
     action: "ORAL_EXAM_GENERATE",
     studioPath: "/studio/anlat",
+    autoStart: false,
   },
 };
 
@@ -308,7 +314,7 @@ export function flowLaunchHref(
       params.set("topic", material.topic.trim());
       break;
   }
-  params.set("baslat", "1");
+  if (FLOW_JOB_INFO[job].autoStart !== false) params.set("baslat", "1");
   return `${path}?${params.toString()}`;
 }
 

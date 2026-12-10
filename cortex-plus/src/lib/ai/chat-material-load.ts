@@ -33,7 +33,7 @@ export async function loadChatMaterialIndex(service: SupabaseClient, userId: str
   const [{ data: preps, error: prepError }, { data: docs }] = await Promise.all([
     service
       .from("exam_preps")
-      .select("id, title, exam_type, exam_date, created_at")
+      .select("id, title, exam_type, exam_date, created_at, document_id")
       .eq("user_id", userId)
       .neq("exam_type", "hedef")
       .or(NOT_STUDIO_EXAM_FILTER)
@@ -64,6 +64,7 @@ export async function loadChatMaterialIndex(service: SupabaseClient, userId: str
       title: String(row.title ?? ""),
       subject: typeof row.exam_type === "string" && row.exam_type !== "hedef" ? row.exam_type : null,
       daysLeft: daysUntil((row.exam_date as string | null) ?? null, today),
+      documentId: typeof row.document_id === "string" ? row.document_id : null,
       topics: (topics ?? [])
         .filter((topic) => String(topic.exam_prep_id) === String(row.id))
         .map((topic) => ({
