@@ -297,6 +297,16 @@ button.cx-nob-option.cx-nob-option-main.is-selected {
   line-height: 1.5;
   color: var(--cx-text-reading, var(--cx-text-primary));
 }
+/* İlk açılışta seçilen işin doğrulama kartı (10 Aralık 2026): hesap doğrulanınca iş kendiliğinden başlar. */
+.cx-nob-verify {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--cx-radius-l, 24px);
+  background: var(--cx-brand-weak, var(--cx-bg-2));
+  box-shadow: inset 0 0 0 1.5px var(--cx-brand);
+}
 .cx-nob-error {
   margin: 0;
   font-size: 14px;

@@ -107,8 +107,9 @@ test.describe("uygulama içinde (Android)", () => {
 });
 
 /*
-  İlk açılış akışı v2 (6 Aralık 2026): eski üç ekranlı karşılamanın yerini alan 18 adımlı akış. Adım `data-step`ten okunur;
-  geçiş sürerken gelen dokunuş yok sayıldığı için her ilerleme adım değişene kadar yeniden denenir.
+  İlk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026). Adım `data-step`ten okunur, plan adımının iki yüzü
+  (kuruluyor / hazır) `data-phase`ten; geçiş sürerken gelen dokunuş yok sayıldığı için her ilerleme adım değişene kadar
+  yeniden denenir.
 */
 async function firstRunStep(page: Page, step: number, act: () => Promise<void>, timeout = 20_000) {
   const flow = page.locator(".cpfr");
@@ -125,27 +126,27 @@ async function walkFirstRunToReady(page: Page) {
   const button = (name: string | RegExp) => flow.getByRole("button", { name }).first();
   const next = () => flow.locator(".bot .cta").click({ timeout: 2_000 });
   const skip = () => button(/^Atla$/).click({ timeout: 2_000 });
-  await firstRunStep(page, 1, () => button("Ücretsiz başla").click({ timeout: 2_000 }));
+  await firstRunStep(page, 1, () => button("25 Kredi Hediye · Hemen Başla").click({ timeout: 2_000 }));
   await flow.getByLabel("Adın").fill("Deniz");
+  // Tanışma ara ekranı yok: ad ekranından doğrudan hedefe.
   await firstRunStep(page, 2, next);
-  await firstRunStep(page, 3, next);
   await button(/Lise & Yazılı/).click();
-  await firstRunStep(page, 4, next);
+  await firstRunStep(page, 3, next);
   await button(/12\. sınıf/).click();
-  await firstRunStep(page, 5, next);
-  for (const step of [6, 7, 8, 9]) await firstRunStep(page, step, skip);
-  await firstRunStep(page, 10, next);
+  await firstRunStep(page, 4, next);
+  // Sınava kalan + dersler ve hocanın kuralı atlanabilir.
+  for (const step of [5, 6]) await firstRunStep(page, step, skip);
+  await firstRunStep(page, 7, next);
   // Parmakla kaydırılır; klavye ve ekran okuyucu tek basışla kilitler.
-  await firstRunStep(page, 11, async () => {
+  await firstRunStep(page, 8, async () => {
     await button("Hedefimi kilitle").focus();
     await page.keyboard.press("Enter");
   });
-  await firstRunStep(page, 12, next);
-  await firstRunStep(page, 13, skip);
-  await firstRunStep(page, 14, next);
-  await firstRunStep(page, 15, skip);
-  await expect(flow).toHaveAttribute("data-step", "16", { timeout: 15_000 });
-  await firstRunStep(page, 17, skip);
+  await firstRunStep(page, 9, next);
+  await firstRunStep(page, 10, next);
+  await firstRunStep(page, 11, skip);
+  // Plan kuruluyor (~6 sn), sonra kurdele perdesiyle plan kartı.
+  await expect(flow).toHaveAttribute("data-phase", "plan", { timeout: 20_000 });
   await expect(flow.getByRole("heading", { name: /Deniz, planın\s+hazır/ })).toBeVisible();
 }
 
@@ -158,7 +159,7 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     const flow = page.locator(".cpfr");
     await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
     await expect(flow.getByRole("heading", { name: /Notunu yükle/ })).toBeVisible();
-    for (const name of ["Ücretsiz başla", /Giriş yap/]) {
+    for (const name of ["25 Kredi Hediye · Hemen Başla", /Giriş yap/]) {
       const box = await flow.getByRole("button", { name }).first().boundingBox();
       expect(box!.height, String(name)).toBeGreaterThanOrEqual(44);
     }
@@ -192,7 +193,7 @@ test.describe("ilk açılış akışı v2 (Android, 6 Aralık 2026)", () => {
     const flow = page.locator(".cpfr");
     await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
     await walkFirstRunToReady(page);
-    const sample = flow.getByRole("button", { name: /ilk dersi dene/ });
+    const sample = flow.getByRole("button", { name: "Kaydetmeden önce örnek dersi incele" });
     expect((await sample.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await sample.click();
     await expect(page).toHaveURL(/\/ornek/, { timeout: 30_000 });

@@ -7,7 +7,9 @@ import {
   signupPresetFrom,
   type FirstRunAnswers,
   type FirstRunSignupPreset,
+  type SourceId,
 } from "@/lib/platform/first-run";
+import { FIRST_RUN_START_KEY, parseFirstRunStart, type FirstRunStart } from "@/lib/platform/first-run-start";
 import { isNativeApp } from "@/lib/platform/native";
 
 /** İlk açılış akışının cihazdaki kaydı (6 Aralık 2026). Depo okunamazsa akış açılmaz, yazılamazsa sessizce geçilir. */
@@ -57,6 +59,34 @@ export function readFirstRunSignupPreset(): FirstRunSignupPreset | null {
   if (!isNativeApp()) return null;
   const answers = readFirstRunAnswers();
   return answers ? signupPresetFrom(answers) : null;
+}
+
+/** "İlk adım" seçimi: yalnız "Planımı kaydet"te yazılır; hesap doğrulanınca giriş sonrası açılış başlatır. */
+export function saveFirstRunStart(source: SourceId, now: number = Date.now()): void {
+  try {
+    window.localStorage.setItem(FIRST_RUN_START_KEY, JSON.stringify({ source, savedAt: now }));
+  } catch {
+    /* yazılamazsa ilk adım kendiliğinden başlamaz; öğrenci uygulamada kendisi seçer */
+  }
+}
+
+export function readFirstRunStart(now: number = Date.now()): FirstRunStart | null {
+  try {
+    const raw = window.localStorage.getItem(FIRST_RUN_START_KEY);
+    const start = parseFirstRunStart(raw, now);
+    if (raw && !start) window.localStorage.removeItem(FIRST_RUN_START_KEY);
+    return start;
+  } catch {
+    return null;
+  }
+}
+
+export function clearFirstRunStart(): void {
+  try {
+    window.localStorage.removeItem(FIRST_RUN_START_KEY);
+  } catch {
+    /* yok say */
+  }
 }
 
 export function announceFirstRunDone(): void {

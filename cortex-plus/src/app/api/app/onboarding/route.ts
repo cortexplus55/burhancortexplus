@@ -5,6 +5,7 @@ import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
 import { resolveLevelChoice } from "@/lib/platform/native-onboarding";
+import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 
 /**
  * Mobil uygulamanın açılış akışı (26 Kasım 2026, Aşama 1).
@@ -19,17 +20,23 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const { supabase, service, userId } = guard.ctx;
 
-  const [profile, goal, voiceTutor] = await Promise.all([
+  const [profile, goal, voiceTutor, account] = await Promise.all([
     supabase.from("profiles").select("grade_level, full_name").eq("id", userId).maybeSingle(),
     supabase.from("learning_goals").select("goal_text").eq("user_id", userId).order("created_at").limit(1).maybeSingle(),
     isFeatureEnabled(service, TEACHER_V2_FLAG, userId).catch(() => false),
+    supabase.auth.getUser().catch(() => null),
   ]);
   const fullName = String((profile.data as { full_name?: string | null } | null)?.full_name ?? "").trim();
+  const user = account?.data.user ?? null;
   return NextResponse.json({
     gradeLevel: (profile.data as { grade_level?: string | null } | null)?.grade_level ?? null,
     learningGoal: (goal.data as { goal_text?: string | null } | null)?.goal_text ?? null,
     firstName: fullName ? fullName.split(/\s+/)[0] : null,
     voiceTutor,
+    // İlk açılışın "İlk adım"ı (10 Aralık 2026): doğrulanmamış hesapta iş başlamaz (25 Kredi Hediye doğrulamada
+    // tanımlanır); seçim yalnız seçimden sonra açılmış hesaba uygulanır. Kullanıcı okunamazsa doğrulanmamış sayılır.
+    verified: user ? !emailUnverifiedFromMetadata(user.app_metadata) : false,
+    createdAt: user?.created_at ?? null,
   });
 }
 

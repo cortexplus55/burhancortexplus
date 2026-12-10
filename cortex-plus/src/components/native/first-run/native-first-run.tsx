@@ -15,14 +15,13 @@ import {
   GOALS,
   HOUR_MAX,
   HOUR_MIN,
-  LEARN,
   MINUTES_MAX,
   MINUTES_MIN,
   MINUTES_STEP,
-  PAINS,
   SKIPPABLE,
   SOURCES,
   STEP,
+  STEP_COUNT,
   STYLES,
   WIPE_INTO,
   buildItems,
@@ -31,7 +30,9 @@ import {
   dayParts,
   daySlots,
   durationLabel,
+  examDateOf,
   firstName,
+  focusCtaLabel,
   headlineFor,
   headlineWords,
   hourRange,
@@ -43,14 +44,15 @@ import {
   profileLine,
   segmentFill,
   slotIndex,
+  sourceOf,
   styleOf,
   subFor,
   subjectsFor,
+  teacherGreeting,
   toggled,
   withGoal,
   type FirstRunAnswers,
   type GoalId,
-  type LearnId,
   type StyleId,
 } from "@/lib/platform/first-run";
 import {
@@ -58,6 +60,7 @@ import {
   clearFirstRunAnswers,
   markFirstRunSeen,
   saveFirstRunAnswers,
+  saveFirstRunStart,
 } from "@/lib/platform/first-run-storage";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
@@ -65,13 +68,17 @@ import { FirstRunRibbon } from "@/components/native/first-run/ribbon";
 import "@/styles/first-run.css";
 
 /**
- * Mobil uygulamanın ilk açılış akışı v2 (6 Aralık 2026): karşılamadan "Planımı kaydet"e 18 adım. Yalnız uygulamada,
- * oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez (`native-first-run-gate.tsx`). Ekranlar, metinler,
- * yazı tipleri, süreler ve eğriler ürün sahibinin onayladığı prototipin AYNISI (karar: 6 Aralık 2026; sitenin metin
- * ve yazı tipi kuralları bu akışa uygulanmaz); kurallar ve metinler `first-run.ts`'te (saf).
+ * Mobil uygulamanın ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026): karşılamadan "Planımı kaydet"e
+ * 12 adım. Yalnız uygulamada, oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez
+ * (`native-first-run-gate.tsx`). Görünüm, yazı tipleri, süreler ve eğriler onaylanan kurdele tasarımından; kurallar
+ * ve metinler `first-run.ts`'te (saf).
  *
- * Geçişler CSS'te (`first-run.css`): soru → soru bulanıklaşıp söner ve kelime kelime gelir, bölüm aralarında kurdele
- * perdesi, hedef kilitlenince dairesel açılış. Kurdele kalıcı katmandır; yalnız kök sınıf (`a-*`) değişir.
+ * Geçişler CSS'te (`first-run.css`): soru → soru bulanıklaşıp söner ve kelime kelime gelir, plan adımında kurdele
+ * perdesi (önce "plan kuruluyor", halka dolunca plan kartı), hedef kilitlenince dairesel açılış. Kurdele kalıcı
+ * katmandır; yalnız kök sınıf (`a-*`) değişir.
+ *
+ * Hesap açılmadan hiçbir şey yüklenmez: "İlk adım" seçimi yalnız saklanır (`saveFirstRunStart`), hesap doğrulanınca
+ * giriş sonrası açılış başlatır.
  *
  * Sayfalar tasarımdaki gibi: "Planını kaydet" ve "Giriş yap" sayfalarında Apple / Google / e-posta düğmeleri.
  * Kayıtta düğmeler öğrenciyi sihirbazın hesap adımına bırakır (yaş beyanı ve metin onayları yasal olarak orada
@@ -82,6 +89,8 @@ import "@/styles/first-run.css";
 type Sheet = "" | "save" | "login" | "exit";
 type Ui = {
   step: number;
+  /** Plan adımı önce kurulur (`build`), halka dolunca plan kartı açılır (`plan`). */
+  phase: "build" | "plan";
   dir: "f" | "b";
   leaving: boolean;
   wipe: boolean;
@@ -89,9 +98,6 @@ type Ui = {
   slide: number;
   reveal: 0 | 1 | 2;
   drag: boolean;
-  open: LearnId | "";
-  typed: number;
-  typedDone: boolean;
   styleTyped: number;
   progress: number;
   toast: string;
@@ -99,6 +105,7 @@ type Ui = {
 
 const INITIAL_UI: Ui = {
   step: STEP.welcome,
+  phase: "build",
   dir: "f",
   leaving: false,
   wipe: false,
@@ -106,9 +113,6 @@ const INITIAL_UI: Ui = {
   slide: 0,
   reveal: 0,
   drag: false,
-  open: "",
-  typed: 9999,
-  typedDone: true,
   styleTyped: 9999,
   progress: 0,
   toast: "",
@@ -117,9 +121,9 @@ const INITIAL_UI: Ui = {
 const LEAVE_MS = 210;
 const WIPE_SWAP_MS = 440;
 const WIPE_END_MS = 980;
-const TYPE_MS = 26;
 const STYLE_TYPE_MS = 18;
-const BUILD_TICK_MS = 80;
+/** Plan kuruluyor halkası ~6 sn (100 adım); "Atla" ile hemen geçilir. */
+const BUILD_TICK_MS = 60;
 const DIAL_LENGTH = 2 * Math.PI * 104;
 const RING_LENGTH = 2 * Math.PI * 86;
 const WEEK_DAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
@@ -187,9 +191,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   });
   const busy = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const typing = useRef<ReturnType<typeof setInterval> | null>(null);
   const styleTyping = useRef<ReturnType<typeof setInterval> | null>(null);
-  const building = useRef<ReturnType<typeof setInterval> | null>(null);
+  const buildTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const dragging = useRef<"" | "dial" | "track" | "slide">("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -200,8 +203,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   }, []);
 
   const stopBuild = useCallback(() => {
-    if (building.current) clearInterval(building.current);
-    building.current = null;
+    if (buildTimer.current) clearInterval(buildTimer.current);
+    buildTimer.current = null;
   }, []);
 
   useEffect(() => {
@@ -218,34 +221,10 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       window.removeEventListener("resize", measure);
       pending.forEach(clearTimeout);
       if (toastTimer.current) clearTimeout(toastTimer.current);
-      if (typing.current) clearInterval(typing.current);
       if (styleTyping.current) clearInterval(styleTyping.current);
-      if (building.current) clearInterval(building.current);
+      if (buildTimer.current) clearInterval(buildTimer.current);
     };
   }, []);
-
-  const typeText = useCallback(
-    (length: number, done: () => void) => {
-      if (typing.current) clearInterval(typing.current);
-      if (reducedMotion()) {
-        patch({ typed: length, typedDone: true });
-        done();
-        return;
-      }
-      let count = 0;
-      patch({ typed: 0, typedDone: false });
-      typing.current = setInterval(() => {
-        count += 1;
-        patch({ typed: count });
-        if (count >= length) {
-          if (typing.current) clearInterval(typing.current);
-          patch({ typedDone: true });
-          done();
-        }
-      }, TYPE_MS);
-    },
-    [patch],
-  );
 
   const typeStyle = useCallback(
     (style: StyleId) => {
@@ -266,37 +245,51 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     [patch],
   );
 
-  // `go` ve `enter` birbirini çağırır (ara ekran bitince kendiliğinden ilerler): `go` bir ref üzerinden okunur.
-  const goRef = useRef<(step: number, dir: "f" | "b", wipe?: boolean) => void>(() => undefined);
+  /** Plan kuruldu: kurdele perdesi geçer, perdenin ortasında plan kartı açılır. */
+  const showPlan = useCallback(function reveal() {
+    if (latest.current.ui.phase === "plan" || latest.current.ui.step !== STEP.ready) return;
+    if (busy.current) {
+      // Plan adımına giriş perdesi sürerken: perde bitince yeniden dene.
+      later(reveal, 200);
+      return;
+    }
+    stopBuild();
+    if (reducedMotion()) {
+      patch({ phase: "plan", progress: 100 });
+      void triggerHaptic("success");
+      return;
+    }
+    busy.current = true;
+    patch({ wipe: true, dir: "f", progress: 100 });
+    later(() => {
+      patch({ phase: "plan" });
+      void triggerHaptic("success");
+    }, WIPE_SWAP_MS);
+    later(() => {
+      patch({ wipe: false });
+      busy.current = false;
+    }, WIPE_END_MS);
+  }, [later, patch, stopBuild]);
 
   const enter = useCallback(
     (step: number) => {
-      if (typing.current) clearInterval(typing.current);
-      if (step === STEP.meet) {
-        patch({ typed: 0, typedDone: false });
-        later(() => typeText(COPY.meetText.length, () => undefined), 520);
-      } else if (step === STEP.done) {
-        patch({ typed: 0, typedDone: false });
-        later(() => typeText(COPY.doneText.length, () => later(() => goRef.current(STEP.build, "f"), 800)), 520);
-      } else if (step === STEP.style) {
+      if (step === STEP.style) {
         later(() => typeStyle(latest.current.answers.style), 500);
-      } else if (step === STEP.build) {
+      } else if (step === STEP.ready) {
         stopBuild();
-        patch({ progress: 0 });
+        patch({ phase: "build", progress: 0 });
         let progress = 0;
-        building.current = setInterval(() => {
+        buildTimer.current = setInterval(() => {
           progress += 1;
           if (progress >= 100) {
             stopBuild();
             patch({ progress: 100 });
-            later(() => goRef.current(STEP.ready, "f", true), 600);
+            later(showPlan, 600);
           } else patch({ progress });
         }, BUILD_TICK_MS);
-      } else if (step === STEP.ready) {
-        void triggerHaptic("success");
       }
     },
-    [later, patch, stopBuild, typeStyle, typeText],
+    [later, patch, showPlan, stopBuild, typeStyle],
   );
 
   const go = useCallback(
@@ -331,9 +324,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     },
     [enter, later, patch, stopBuild],
   );
-  useEffect(() => {
-    goRef.current = go;
-  }, [go]);
 
   const forward = useCallback(() => {
     const { step } = latest.current.ui;
@@ -346,16 +336,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   }, [go, patch]);
 
   const back = useCallback((): boolean => {
-    const { step, sheet } = latest.current.ui;
+    const { step, sheet, phase } = latest.current.ui;
     if (sheet) {
       patch({ sheet: "" });
       return true;
     }
     if (step === STEP.ready) {
-      patch({ sheet: "exit" });
+      // Plan kurulurken geri yok; plan hazırda geri çıkış onayını açar.
+      if (phase === "plan") patch({ sheet: "exit" });
       return true;
     }
-    if (step === STEP.done || step === STEP.build) return true;
     const previous = previousStep(step);
     if (previous === null) return false;
     go(previous, "b");
@@ -369,7 +359,12 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   const finish = useCallback(
     (to: "/kayit" | "/giris" | "/ornek") => {
-      if (to === "/kayit") saveFirstRunAnswers(latest.current.answers);
+      if (to === "/kayit") {
+        const saved = latest.current.answers;
+        saveFirstRunAnswers(saved);
+        // İlk adım yalnız saklanır: hesap açılıp doğrulanınca giriş sonrası açılış başlatır.
+        if (saved.source) saveFirstRunStart(saved.source);
+      }
       markFirstRunSeen();
       announceFirstRunDone();
       void triggerHaptic("light");
@@ -480,34 +475,30 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   const { step } = ui;
   const name = firstName(answers.name);
-  const interstitial = step === STEP.meet || step === STEP.done;
-  const scene = step === STEP.welcome ? "a-hero" : interstitial ? "a-mid" : step === STEP.build ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
+  const building = step === STEP.ready && ui.phase === "build";
+  const scene = step === STEP.welcome ? "a-hero" : building ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
   const segments = segmentFill(step);
-  const showTop = (step >= STEP.name && step <= STEP.source && step !== STEP.meet) || step === STEP.ready;
-  const showBottom = step !== STEP.commit && step !== STEP.done && step !== STEP.build;
+  const showTop = step >= STEP.name && !building;
+  const showBottom = step !== STEP.commit && !building;
   const blocked = nextBlocked(step, answers);
-  const moment = step === STEP.welcome || step === STEP.meet || step === STEP.ready;
+  const moment = step === STEP.welcome || step === STEP.ready;
   const slots = daySlots(answers.goal);
   const slot = slots[slotIndex(answers.startHour)];
   const style = styleOf(answers);
   const styleIndex = STYLES.findIndex((item) => item.id === style.id);
   const reaction = minutesReaction(answers.minutes);
   const weekly = durationLabel(answers.minutes * 7);
-  const subjectCount = answers.subjects.length;
   const ctaLabel =
     step === STEP.welcome
       ? COPY.start
-      : step === STEP.meet
-        ? COPY.meetCta
-        : step === STEP.subjects && subjectCount
-          ? `${COPY.next} · ${subjectCount} seçildi`
-          : step === STEP.source
-            ? COPY.plan
-            : step === STEP.ready
-              ? COPY.save
-              : COPY.next;
+      : step === STEP.focus
+        ? focusCtaLabel(answers)
+        : step === STEP.source
+          ? COPY.plan
+          : step === STEP.ready
+            ? COPY.save
+            : COPY.next;
   const vignette = ui.progress < 34 ? 0 : ui.progress < 67 ? 1 : 2;
-  const interText = step === STEP.done ? COPY.doneText : COPY.meetText;
   const rootStyle = { "--fr-k": scale } as CSSProperties;
 
   let screen: ReactNode = null;
@@ -599,48 +590,21 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo-mark.png" alt="" width={24} height={24} />
           </span>
-          <div className="bub ai">
-            {name ? `Merhaba ${name}!` : "Merhaba!"} {COPY.teacherHello}
+          {/* Tanışma ekranının yerine: ad yazılınca öğretmen adıyla selam verir (`aria-live`, yazdıkça değişir). */}
+          <div className="bub ai" aria-live="polite">
+            {teacherGreeting(answers.name)}
           </div>
         </div>
       </div>
     );
-  } else if (interstitial) {
-    screen = (
-      <div className="scr mid" style={{ justifyContent: "center", paddingBottom: 70 }}>
-        <div className="orb e">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-mark.png" alt="" width={58} height={58} />
-        </div>
-        <div className="itx" style={{ marginTop: 30 }}>
-          <div className="e" style={{ ...delay(160), fontSize: 46, fontWeight: 700, letterSpacing: "-.04em", lineHeight: 1.05 }}>
-            {name ? `${name},` : "Merhaba,"}
-          </div>
-          <p className="e" style={{ ...delay(280), margin: "14px 0 0", fontSize: 18, lineHeight: 1.45, color: "#E7E7EC", maxWidth: 292, minHeight: 80 }}>
-            <Typed text={interText} count={ui.typed} />
-          </p>
-        </div>
-      </div>
-    );
-  } else if (step === STEP.goal || step === STEP.examDate || step === STEP.pains || step === STEP.source) {
-    const examDate = EXAM_DATES.find((item) => item.id === answers.examDate);
+  } else if (step === STEP.goal || step === STEP.source) {
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
         </p>
-        {step === STEP.examDate ? (
-          <div className="e" aria-live="polite" style={{ ...delay(220), display: "flex", alignItems: "baseline", gap: 10, marginTop: 16 }}>
-            <span className="num" style={{ fontSize: 60, lineHeight: 1 }}>
-              {examDate ? examDate.days : "—"}
-            </span>
-            <span className="mono" style={{ color: "#8F8F99" }}>
-              {examDate?.id === "bilmem" ? COPY.daysUnknown : COPY.daysLeft}
-            </span>
-          </div>
-        ) : null}
-        <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: step === STEP.examDate ? 16 : 22 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 22 }}>
           {step === STEP.goal
             ? GOALS.map((item, index) => {
                 const on = answers.goal === item.id;
@@ -668,35 +632,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 );
               })
             : null}
-          {step === STEP.examDate
-            ? EXAM_DATES.map((item, index) => {
-                const on = answers.examDate === item.id;
-                return (
-                  <button key={item.id} type="button" className={`opt pl e${on ? " on" : ""}`} aria-pressed={on} style={delay(240 + index * 55)} onClick={() => pick({ examDate: item.id })}>
-                    <span className="tx">
-                      <b>{item.title}</b>
-                    </span>
-                    <CheckDot />
-                  </button>
-                );
-              })
-            : null}
-          {step === STEP.pains
-            ? PAINS.map((item, index) => {
-                const on = answers.pains.includes(item.id);
-                return (
-                  <button key={item.id} type="button" className={`opt e${on ? " on" : ""}`} aria-pressed={on} style={delay(240 + index * 55)} onClick={() => pick({ pains: toggled(answers.pains, item.id) })}>
-                    <span className="tl" data-hue={item.hue}>
-                      <Icon name={item.id as IconName} />
-                    </span>
-                    <span className="tx">
-                      <b>{item.title}</b>
-                    </span>
-                    <CheckDot />
-                  </button>
-                );
-              })
-            : null}
           {step === STEP.source
             ? SOURCES.map((item, index) => {
                 const on = answers.source === item.id;
@@ -717,8 +652,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     );
-  } else if (step === STEP.detail || step === STEP.subjects) {
-    const items = step === STEP.detail ? DETAILS[answers.goal || "okul"] : subjectsFor(answers.goal);
+  } else if (step === STEP.detail) {
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
@@ -726,16 +660,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           {subFor(step, answers)}
         </p>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 9, marginTop: 22 }}>
-          {items.map((item, index) => {
-            const on = step === STEP.detail ? answers.detail === item.id : answers.subjects.includes(item.id);
+          {DETAILS[answers.goal || "okul"].map((item, index) => {
+            const on = answers.detail === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                className={`opt tile${step === STEP.detail ? " tall" : ""} e${on ? " on" : ""}`}
+                className={`opt tile tall e${on ? " on" : ""}`}
                 aria-pressed={on}
                 style={delay(240 + index * 55)}
-                onClick={() => pick(step === STEP.detail ? { detail: item.id } : { subjects: toggled(answers.subjects, item.id) })}
+                onClick={() => pick({ detail: item.id })}
               >
                 <span className="tx">
                   <b>{item.title}</b>
@@ -745,6 +679,72 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             );
           })}
         </div>
+      </div>
+    );
+  } else if (step === STEP.focus) {
+    // Sınava kalan süre ve zorlandığın dersler tek ekranda (10 Aralık 2026: iki anket adımı birleşti).
+    const examDate = examDateOf(answers);
+    const known = examDate && examDate.id !== "bilmem";
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <section className="e fs" style={delay(300)} aria-labelledby="cpfr-exam">
+          <div className="fh">
+            <span className="mono" id="cpfr-exam">
+              {COPY.examLabel}
+            </span>
+            <span className="fv" aria-live="polite">
+              {known ? (
+                <>
+                  <span className="num">{examDate.days}</span> <span className="mono">{COPY.daysLeft}</span>
+                </>
+              ) : examDate ? (
+                <span className="mono">{COPY.daysUnknown}</span>
+              ) : null}
+            </span>
+          </div>
+          <div className="pills">
+            {EXAM_DATES.map((item) => {
+              const on = answers.examDate === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`chip pk${on ? " on" : ""}`}
+                  aria-pressed={on}
+                  aria-label={item.title}
+                  onClick={() => pick({ examDate: item.id })}
+                >
+                  {item.short}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section className="e fs" style={{ ...delay(380), marginTop: 22 }} aria-labelledby="cpfr-subjects">
+          <div className="fh">
+            <span className="mono" id="cpfr-subjects">
+              {COPY.subjectsLabel}
+            </span>
+            <span className="mono" style={{ color: "#6F6F79" }}>
+              {COPY.subjectsHint}
+            </span>
+          </div>
+          <div className="pills">
+            {subjectsFor(answers.goal).map((item) => {
+              const on = answers.subjects.includes(item.id);
+              return (
+                <button key={item.id} type="button" className={`chip pk${on ? " on" : ""}`} aria-pressed={on} onClick={() => pick({ subjects: toggled(answers.subjects, item.id) })}>
+                  {on ? <Icon name="check" size={13} width={3} /> : null}
+                  {item.title}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
     );
   } else if (step === STEP.demo) {
@@ -1005,51 +1005,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     );
-  } else if (step === STEP.learn) {
-    screen = (
-      <div className="scr">
-        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
-        <p className="sub e" style={delay(230)}>
-          {subFor(step, answers)}
-        </p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 18, paddingBottom: 8 }}>
-          {LEARN.map((item, index) => {
-            const on = answers.learn.includes(item.id);
-            const open = on && ui.open === item.id;
-            return (
-              <div key={item.id} className={`lc e${on ? " on" : ""}`} style={delay(240 + index * 55)}>
-                <button
-                  type="button"
-                  className="lch"
-                  aria-pressed={on}
-                  aria-expanded={open}
-                  onClick={() => {
-                    void triggerHaptic("light");
-                    if (on && ui.open === item.id) {
-                      answer({ learn: answers.learn.filter((id) => id !== item.id) });
-                      patch({ open: "" });
-                    } else {
-                      if (!on) answer({ learn: [...answers.learn, item.id] });
-                      patch({ open: item.id });
-                    }
-                  }}
-                >
-                  <span className="tl" data-hue={item.hue}>
-                    <Icon name={item.id === "soru" ? "test" : (item.id as IconName)} size={21} />
-                  </span>
-                  <span className="tx">
-                    <b>{item.title}</b>
-                    <i>{item.hint}</i>
-                  </span>
-                  <CheckDot />
-                </button>
-                {open ? <LearnPreview id={item.id} /> : null}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
   } else if (step === STEP.style) {
     const typedAll = ui.styleTyped >= style.reply.length;
     screen = (
@@ -1105,22 +1060,14 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </p>
       </div>
     );
-  } else if (step === STEP.build) {
+  } else if (building) {
     screen = (
       <div className="scr mid">
         <div className="e" style={{ alignSelf: "stretch", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span className="mono" style={{ color: "#C9C9D1" }}>
             {COPY.building}
           </span>
-          <button
-            type="button"
-            className="chip hit"
-            style={{ height: 36 }}
-            onClick={() => {
-              stopBuild();
-              go(STEP.ready, "f", true);
-            }}
-          >
+          <button type="button" className="chip hit" style={{ height: 36 }} onClick={showPlan}>
             {COPY.skip}
           </button>
         </div>
@@ -1163,10 +1110,11 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     const barHeight = Math.max(12, Math.min(44, Math.round((answers.minutes / MINUTES_MAX) * 44) + 8));
     const focus = answers.subjects.length ? answers.subjects : [COPY.allSubjects];
     const cell: CSSProperties = { borderRadius: 18, background: "#141418", padding: "12px 14px" };
+    const firstStep = sourceOf(answers);
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
-        <div className="e" style={{ ...delay(300), borderRadius: 26, background: "#0d0d10", boxShadow: "inset 0 0 0 1px #ffffff14,0 30px 60px -30px #000", padding: 8, marginTop: 20, display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="e pc" style={{ ...delay(300), borderRadius: 26, background: "#0d0d10", boxShadow: "inset 0 0 0 1px #ffffff14,0 30px 60px -30px #000", padding: 8, marginTop: 20, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ ...cell, display: "flex", alignItems: "center", gap: 12 }}>
             <Initial name={name} size={44} />
             <span className="tx">
@@ -1213,7 +1161,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 6 }}>haftada {weekly}</div>
               </div>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }} aria-hidden="true">
+            <div className="wk" style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }} aria-hidden="true">
               {WEEK_DAYS.map((day, index) => (
                 <div key={day} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
                   <div style={{ width: 28, height: 44, borderRadius: 9, background: "#1d1d22", display: "flex", alignItems: "flex-end", overflow: "hidden" }}>
@@ -1226,17 +1174,33 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               ))}
             </div>
           </div>
-          <div style={cell}>
-            <div className="mono" style={{ color: "#8F8F99" }}>
-              {COPY.focus}
+          <div style={{ display: "grid", gridTemplateColumns: firstStep ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}>
+            <div style={cell}>
+              <div className="mono" style={{ color: "#8F8F99" }}>
+                {COPY.focus}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                {focus.map((subject) => (
+                  <span key={subject} style={{ height: 28, padding: "0 11px", borderRadius: 999, background: "#1f1f25", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center" }}>
+                    {subject}
+                  </span>
+                ))}
+              </div>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-              {focus.map((subject) => (
-                <span key={subject} style={{ height: 28, padding: "0 11px", borderRadius: 999, background: "#1f1f25", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center" }}>
-                  {subject}
-                </span>
-              ))}
-            </div>
+            {firstStep ? (
+              <div style={cell} data-first-step={firstStep.id}>
+                <div className="mono" style={{ color: "#8F8F99" }}>
+                  {COPY.firstStep}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                  <span className="tl" data-hue={firstStep.hue} style={{ width: 28, height: 28, borderRadius: 9 }}>
+                    <Icon name={firstStep.id as IconName} size={15} />
+                  </span>
+                  <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>{firstStep.title}</span>
+                </div>
+                <div style={{ fontSize: 12, color: "#8F8F99", marginTop: 6, lineHeight: 1.3 }}>{COPY.firstStepWait}</div>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
@@ -1252,7 +1216,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot}>
+    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} data-phase={step === STEP.ready ? ui.phase : undefined} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot}>
       <FirstRunRibbon />
       {step === STEP.time ? <div className="tg" style={{ background: slot.color }} /> : null}
       <div className="vg" />
@@ -1262,7 +1226,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           <button type="button" className="ib" aria-label={COPY.back} onClick={() => void back()}>
             <Icon name={platform === "android" ? "backAndroid" : "backIos"} size={20} width={2.2} />
           </button>
-          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
+          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}, adım ${step + 1} / ${STEP_COUNT}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
             {segments.fills.map((fill, index) => (
               <div key={index} className="sg">
                 <i style={{ width: `${fill}%` }} />
@@ -1277,7 +1241,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         <div className="notop" />
       )}
 
-      <div className={`st${ui.leaving ? " out" : ""}`} key={step}>
+      <div className={`st${ui.leaving ? " out" : ""}`} key={step === STEP.ready ? `ready-${ui.phase}` : step}>
         {screen}
       </div>
 
@@ -1326,7 +1290,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
       {showBottom ? (
-        <div className={`bot${step === STEP.meet && !ui.typedDone ? " hid" : ""}`}>
+        <div className="bot">
           <div style={{ display: "flex", gap: 8 }}>
             {SKIPPABLE.includes(step) ? (
               <button type="button" className="gh" onClick={forward}>
@@ -1510,86 +1474,6 @@ function Initial({ name, size }: { name: string; size: number }) {
 }
 
 const PILL: CSSProperties = { height: 30, padding: "0 12px", borderRadius: 999, background: "#17171b", display: "flex", alignItems: "center", color: "#8F8F99" };
-
-function LearnPreview({ id }: { id: LearnId }) {
-  if (id === "oku") {
-    return (
-      <div className="lcp">
-        <span className="mono" style={{ color: "#FFB37A" }}>
-          Formül kartı
-        </span>
-        <div style={{ fontSize: 21, fontWeight: 700, letterSpacing: "-.02em", marginTop: 5 }}>G = m · g</div>
-        <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 3 }}>Hocanın kuralı: g = 10 · sayfa 4</div>
-      </div>
-    );
-  }
-  if (id === "din") {
-    return (
-      <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div className="wv" aria-hidden="true">
-          {[-0.1, -0.5, -0.9, -0.3, -0.7, -0.2, -0.6, -0.4].map((offset) => (
-            <i key={offset} style={{ animationDelay: `${offset}s` }} />
-          ))}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="mono" style={{ color: "#F58AC4" }}>
-            Ada &amp; Kerem · 5 dk
-          </div>
-          <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#8F8F99" }}>
-            <span style={{ color: "#fff" }}>“Peki g neden 10</span> alınıyor, Kerem?”
-          </div>
-        </div>
-      </div>
-    );
-  }
-  if (id === "soru") {
-    return (
-      <div className="lcp">
-        <div style={{ fontSize: 13.5, fontWeight: 500 }}>5 kg’lık cismin ağırlığı?</div>
-        <div style={{ display: "flex", gap: 6, marginTop: 9 }}>
-          <span className="mono" style={PILL}>
-            A · 49 N
-          </span>
-          <span className="mono" style={{ ...PILL, background: "#34D399", color: "#050506" }}>
-            B · 50 N ✓
-          </span>
-          <span className="mono" style={PILL}>
-            C · 45 N
-          </span>
-        </div>
-      </div>
-    );
-  }
-  if (id === "izle") {
-    return (
-      <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <svg width="64" height="50" viewBox="0 0 64 50" fill="none" aria-hidden="true">
-          <path className="dws" d="M8 42V10l44 32H8z" stroke="#7DD3FC" strokeWidth="2" strokeLinejoin="round" />
-          <path d="M8 34h8v8" stroke="#A78BFA" strokeWidth="1.5" />
-        </svg>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="mono" style={{ color: "#7FE7F7" }}>
-            1 dk · çizimli
-          </div>
-          <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#D8D8DE" }}>Dik açı burada. Karşısındaki kenar en uzunu.</div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-      <span className="mic">
-        <Icon name="konus" size={18} width={2} />
-      </span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div className="mono" style={{ color: "#B9A2FF" }}>
-          Sözlü sınav · dinliyorum
-        </div>
-        <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#D8D8DE" }}>“Newton’un ikinci yasasını kendi cümlenle anlat.”</div>
-      </div>
-    </div>
-  );
-}
 
 function BuildVignette({ index }: { index: number }) {
   if (index === 0) {

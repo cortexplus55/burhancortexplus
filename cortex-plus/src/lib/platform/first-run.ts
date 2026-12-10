@@ -1,25 +1,30 @@
 import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, studySlotLabel, type StudyHour } from "@/lib/notifications/schedule";
-import { CREDIT_COSTS } from "@/lib/credits/config";
+import { CREDIT_COSTS, WELCOME_CREDITS, WELCOME_CTA } from "@/lib/credits/config";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
 import { SUBJECT_OPTIONS } from "@/lib/parity/signup";
 
 /**
- * Mobil uygulamanın ilk açılış akışı v2 (6 Aralık 2026). Saf: adımlar, seçenekler, metinler, kurallar ve cevapların
- * bildiğimiz alanlara eşlemesi burada; ekran `native-first-run.tsx`.
+ * Mobil uygulamanın ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026). Saf: adımlar, seçenekler, metinler,
+ * kurallar ve cevapların bildiğimiz alanlara eşlemesi burada; ekran `native-first-run.tsx`.
  *
- * TASARIM TEK KAYNAKTIR (ürün sahibinin kararı, 6 Aralık 2026: "bu tasarımın aynısı olacak; site kuralları mobil için
- * geçerli değil"): metinler, seçenekler, sıra ve vurgular onaylanan prototipten birebir alınır; sitenin metin ve
- * yazı tipi kuralları bu akışa uygulanmaz. Prototipte değişiklik istenirse önce tasarım değişir.
+ * Görünüm, geçişler ve yazı tipleri onaylanan kurdele tasarımından (6 Aralık 2026). 10 Aralık 2026'da ürün sahibinin
+ * kararıyla akış 18 ekrandan 12 adıma indi: tanışma ve "hepsi bu kadar" ara ekranları kalktı (selam ad ekranındaki
+ * baloncukta), "sınava kalan" ile "zorlandığın dersler" tek ekranda, "zorluklar" ve "öğrenme biçimi" anketleri kalktı,
+ * "plan kuruluyor" plan hazır adımının girişi oldu. Çekirdek ekranlar (karşılama, ad, hedef, sınıf, hocanın kuralı,
+ * günlük süre, hedefi kilitle, çalışma zamanı, plan hazır, planı kaydet) ve kurdele geçişleri aynen.
  *
- * TEK İSTİSNA, ürünün gerçekliği (6 Aralık 2026, mağaza incelemesi öncesi): akış üründe olmayan bir şey vaat etmez.
- * YDT seçeneği yok (YDT için ayrı müfredat ve yol yok), "Plus" etiketi yok (merkezi kredi: paket kilidi yok, işin
- * Kredi bedeli yazılır), hatırlatma cümlesi yalnız gerçekten kurulan yerel hatırlatmayı söyler.
+ * Akış üründe olmayan bir şey vaat etmez: YDT seçeneği yok, "Plus" etiketi yok (merkezi kredi: işin Kredi bedeli
+ * yazılır), hatırlatma cümlesi yalnız gerçekten kurulan yerel hatırlatmayı söyler; eski ücretsiz katman sözleri ve
+ * teknoloji etiketi yazılmaz (bekçi: `mobil-acilis-5-duzeltme.test.ts`). Hesap açılmadan hiçbir şey yüklenmez ya da üretilmez:
+ * "İlk adım" seçimi yalnız saklanır; hesap açılıp doğrulanınca (25 Kredi Hediye) giriş sonrası açılış o işi
+ * kendiliğinden başlatır (`first-run-start.ts`, `native-onboarding.tsx`).
  *
  * Akış kayıttan ÖNCE çalışır (uygulamada oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez). Cevaplar
  * cihazda saklanır ve bugün bildiğimiz yerlere gider:
  * - ad, sınıf, hedef, odak dersi, anlatım stili → kayıt sihirbazının taslağı (`signup-wizard.tsx`),
  * - çalışma saati → girişten sonra hatırlatma saati (`first-run-sync.ts`; ürünün hatırlatma saatleri 18:30–21:00,
- *   pencere bunlardan birini kapsıyorsa yazılır).
+ *   pencere bunlardan birini kapsıyorsa yazılır),
+ * - ilk adım (fotoğraf, dosya, hazır müfredat) → doğrulanmış hesapta kendiliğinden başlayan ilk iş.
  */
 
 export const FIRST_RUN_KEY = "cp.native.first-run.v2";
@@ -29,31 +34,30 @@ export const FIRST_RUN_ANSWERS_KEY = "cp.native.first-run.answers.v2";
 export const FIRST_RUN_DONE_EVENT = "cp:first-run:done";
 export const FIRST_RUN_PATHS = ["/kayit", "/giris"] as const;
 
+/**
+ * On iki adım. `focus`: sınava kalan süre ve zorlandığın dersler tek ekranda. `ready`: önce plan kurulur (halka,
+ * atlanabilir), halka dolunca kurdele perdesiyle plan kartı açılır; ikisi tek adımdır.
+ */
 export const STEP = {
   welcome: 0,
   name: 1,
-  meet: 2,
-  goal: 3,
-  detail: 4,
-  examDate: 5,
-  subjects: 6,
-  pains: 7,
-  demo: 8,
-  minutes: 9,
-  commit: 10,
-  time: 11,
-  learn: 12,
-  style: 13,
-  source: 14,
-  done: 15,
-  build: 16,
-  ready: 17,
+  goal: 2,
+  detail: 3,
+  focus: 4,
+  demo: 5,
+  minutes: 6,
+  commit: 7,
+  time: 8,
+  style: 9,
+  source: 10,
+  ready: 11,
 } as const;
 export const LAST_STEP = STEP.ready;
+export const STEP_COUNT = LAST_STEP + 1;
 
 export type GoalId = "okul" | "yks" | "uni" | "akad";
 export type StyleId = "sokr" | "adim" | "dogr";
-export type LearnId = "oku" | "din" | "soru" | "izle" | "konus";
+export type SourceId = "foto" | "dosya" | "hazir";
 export type Hue = "o" | "m" | "v" | "b" | "c";
 
 export type FirstRunAnswers = {
@@ -62,14 +66,12 @@ export type FirstRunAnswers = {
   detail: string;
   examDate: string;
   subjects: string[];
-  pains: string[];
   demoAnswer: string;
   minutes: number;
   /** Seçilen üç saatlik pencerenin başlangıcı (6–21, yarım saat adımı). */
   startHour: number;
-  learn: LearnId[];
   style: StyleId;
-  source: string;
+  source: SourceId | "";
 };
 
 export const EMPTY_ANSWERS: FirstRunAnswers = {
@@ -78,11 +80,9 @@ export const EMPTY_ANSWERS: FirstRunAnswers = {
   detail: "",
   examDate: "",
   subjects: [],
-  pains: [],
   demoAnswer: "",
   minutes: 45,
   startHour: 18,
-  learn: [],
   style: "adim",
   source: "",
 };
@@ -153,12 +153,13 @@ export const DETAIL_HEADLINE: Record<GoalId, string> = {
 const DETAIL_SUB_TEXT = "Konuları tam buna göre açarız.";
 export const DETAIL_SUB: Record<GoalId, string> = { okul: DETAIL_SUB_TEXT, yks: DETAIL_SUB_TEXT, uni: DETAIL_SUB_TEXT, akad: DETAIL_SUB_TEXT };
 
-export const EXAM_DATES: (Option & { days: string })[] = [
-  { id: "hafta", title: "Bu hafta", days: "7" },
-  { id: "ay", title: "2–4 hafta içinde", days: "21" },
-  { id: "uc", title: "1–3 ay içinde", days: "60" },
-  { id: "uzun", title: "3 aydan sonra", days: "90+" },
-  { id: "bilmem", title: "Henüz belli değil", days: "?" },
+/** `short`: sınav & dersler ekranının hapı (küçük telefonda iki satıra sığsın; tam ad erişilebilir adda). */
+export const EXAM_DATES: (Option & { days: string; short: string })[] = [
+  { id: "hafta", title: "Bu hafta", short: "Bu hafta", days: "7" },
+  { id: "ay", title: "2–4 hafta içinde", short: "2–4 hafta", days: "21" },
+  { id: "uc", title: "1–3 ay içinde", short: "1–3 ay", days: "60" },
+  { id: "uzun", title: "3 aydan sonra", short: "3 ay +", days: "90+" },
+  { id: "bilmem", title: "Henüz belli değil", short: "Belli değil", days: "?" },
 ];
 
 const list = (...titles: string[]): Option[] => titles.map((title) => ({ id: title, title }));
@@ -183,15 +184,6 @@ export function subjectsFor(goal: GoalId | ""): Option[] {
   return SCHOOL_SUBJECTS;
 }
 
-export const PAINS: Option[] = [
-  { id: "basla", title: "Nereden başlayacağımı bilmiyorum", hue: "o" },
-  { id: "uzun", title: "Notum çok uzun, özetleyemiyorum", hue: "m" },
-  { id: "anla", title: "Anlamadan ezberliyorum", hue: "v" },
-  { id: "soru", title: "Soru çözerken takılıyorum", hue: "b" },
-  { id: "sure", title: "Sınavda süre yetmiyor", hue: "c" },
-  { id: "hoca", title: "Hocamın kuralı kitaptan farklı", hue: "o" },
-];
-
 /** "Hocanın kuralı" denemesi: notta g = 10 yazıyor; doğru cevap notun kuralıyla bulunan şık. */
 export const DEMO = {
   question: "Kütlesi 5 kg olan cismin ağırlığı kaç N?",
@@ -204,14 +196,6 @@ export const DEMO = {
   right: "Doğru bildin. Derste, testte ve öğretmende hep senin notundaki kural geçerli.",
   wrong: "Notunda g = 10 yazıyor: 5 × 10 = 50 N. Cortex hep senin notundaki kuralı kullanır.",
 } as const;
-
-export const LEARN: (Option & { id: LearnId })[] = [
-  { id: "oku", title: "Okuyarak", hint: "Konu anlatımı ve akıllı kartlar", hue: "o" },
-  { id: "din", title: "Dinleyerek", hint: "İki sesli podcast", hue: "m" },
-  { id: "soru", title: "Soru çözerek", hint: "Konu testi, doğru / yanlış", hue: "v" },
-  { id: "izle", title: "İzleyerek", hint: "1 dakikalık çizimli video", hue: "c" },
-  { id: "konus", title: "Konuşarak", hint: "Canlı sözlü sınav", hue: "b" },
-];
 
 export const STYLES: { id: StyleId; title: string; short: string; body: string; reply: string; chip: string; tutorStyle: TutorStyle }[] = [
   {
@@ -243,7 +227,7 @@ export const STYLES: { id: StyleId; title: string; short: string; body: string; 
   },
 ];
 
-export const SOURCES: Option[] = [
+export const SOURCES: (Option & { id: SourceId })[] = [
   { id: "foto", title: "Fotoğraf çek", hint: "Defterin ya da takıldığın soru", hue: "o" },
   { id: "dosya", title: "Dosya yükle", hint: "PDF, PPTX, DOCX · 80+ sayfa olur", hue: "v" },
   { id: "hazir", title: "Hazır müfredattan seç", hint: "Dosya yüklemeden tek dokunuşla", hue: "c" },
@@ -254,13 +238,10 @@ export const HEADLINES: Partial<Record<number, string>> = {
   [STEP.welcome]: "~Notunu yükle./Hocan gibi *öğretsin.*",
   [STEP.name]: "~Sana nasıl/hitap *edelim?*",
   [STEP.goal]: "~Hangi sınava/*hazırlanıyorsun?*",
-  [STEP.examDate]: "~Sınavına/ne kadar *kaldı?*",
-  [STEP.subjects]: "~Hangi derslerde/*zorlanıyorsun?*",
-  [STEP.pains]: "~Çalışırken seni/en çok ne *yoruyor?*",
+  [STEP.focus]: "~Sınavın ne zaman,/hangi ders *zor?*",
   [STEP.demo]: "~Hocanın kuralı/her şeyin *önünde.*",
   [STEP.minutes]: "~Günde ne kadar/*ayırabilirsin?*",
   [STEP.time]: "~Genelde ne zaman/*çalışırsın?*",
-  [STEP.learn]: "~Nasıl öğrenmeyi/*seversin?*",
   [STEP.style]: "~Öğretmenin/nasıl *anlatsın?*",
   [STEP.source]: "~İlk dersin için/neyle *başlayalım?*",
 };
@@ -268,21 +249,18 @@ export const HEADLINES: Partial<Record<number, string>> = {
 export const SUBS: Partial<Record<number, string>> = {
   [STEP.name]: "Öğretmenin seni adınla çağıracak.",
   [STEP.goal]: "Müfredatı ve soru tipini ona göre kurarız.",
-  [STEP.examDate]: "Planı kalan güne göre sıkıştırır ya da yayarız.",
-  [STEP.subjects]: "Birden fazla seçebilirsin.",
-  [STEP.pains]: "Dürüst ol, plan buna göre kurulur.",
+  [STEP.focus]: "Planı kalan güne sığdırır, zor dersi öne alırız.",
   [STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
   [STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
   [STEP.time]: "Şeridi sürükle, çalışma saatini seç.",
-  [STEP.learn]: "Dokun ve nasıl olduğuna bak. Hepsini seçebilirsin.",
   [STEP.style]: "İstediğin an değiştirebilirsin.",
-  [STEP.source]: "Hesap açmadan dene. Beğenirsen kaydedersin.",
+  [STEP.source]: "Seçimini saklarız. Hesabın açılıp doğrulanınca ilk dersin bununla başlar.",
 };
 
 export const COPY = {
   brand: "Cortex Plus",
   welcomeBody: "Slaytın, defterin, çıkmış sorular. Hocanın kuralı neyse ders de o.",
-  start: "Ücretsiz başla",
+  start: WELCOME_CTA,
   haveAccount: "Hesabın var mı?",
   login: "Giriş yap",
   next: "Devam",
@@ -291,14 +269,15 @@ export const COPY = {
   namePlaceholder: "Adını yaz",
   nameLabel: "Adın",
   teacherHello: "Ben senin özel öğretmeninim. Notunu getir, birlikte çözelim.",
-  meetText: "tanıştığımıza sevindim. Planını birlikte kuralım, iki dakika sürer.",
-  meetCta: "Hadi başlayalım",
-  doneText: "hepsi bu kadar. Şimdi sana özel planını kuruyorum.",
+  teacherMet: "tanıştığımıza sevindim. Planını birlikte kuralım, bir dakika sürer.",
+  examLabel: "Sınava kalan",
+  subjectsLabel: "Zorlandığın dersler",
+  subjectsHint: "Birden fazla seçebilirsin",
   daysLeft: "gün kaldı",
   daysUnknown: "belli olunca güncellersin",
   demoTag: "20 saniyede dene",
   demoNote: "Senin notun · sayfa 4",
-  demoGeneric: "Genel yapay zekâ · 49 N",
+  demoGeneric: "Sıradan çözümler · 49 N",
   demoGenericHint: "Ezberden g = 9,8 alır",
   demoOurs: "Cortex Plus · 50 N",
   demoOursHint: "Notundaki g = 10 kuralını kullanır",
@@ -313,6 +292,8 @@ export const COPY = {
   timeLabel: "Çalışma saati",
   styleLabel: "Anlatım stili",
   styleQuestion: "5 kg’lık cismin ağırlığı kaç N?",
+  firstStep: "İlk adım",
+  firstStepWait: "Hesabın doğrulanınca başlar",
   plan: "Planımı hazırla",
   building: "Planın kuruluyor",
   buildingLabel: "Plan hazırlanıyor",
@@ -328,9 +309,9 @@ export const COPY = {
   allSubjects: "Tüm dersler",
   save: "Planımı kaydet",
   sampleLead: "Kaydetmeden önce",
-  sampleStrong: "ilk dersi dene",
+  sampleStrong: "örnek dersi incele",
   sheetTitle: "~Çalışma planını/*kaydet.*",
-  sheetBody: "Planın, ilerlemen ve ilk dersin tüm cihazlarında seninle olsun. Ücretsiz başla, kart istemiyoruz.",
+  sheetBody: `Planın ve ilerlemen tüm cihazlarında seninle olsun. Hesabın doğrulanınca ${WELCOME_CREDITS} Kredi Hediye yüklenir.`,
   loginTitle: "~Tekrar/*hoş* *geldin.*",
   loginBody: "Hesabınla devam et. Planın ve ilerlemen yerinde.",
   saveLabel: "Planını kaydet",
@@ -356,12 +337,15 @@ export const SEGMENTS: { from: number; to: number; name: string }[] = [
   { from: STEP.name, to: STEP.name, name: "Sen" },
   { from: STEP.goal, to: STEP.demo, name: "Hedef" },
   { from: STEP.minutes, to: STEP.time, name: "Ritim" },
-  { from: STEP.learn, to: STEP.source, name: "Öğretmen" },
+  { from: STEP.style, to: STEP.source, name: "Öğretmen" },
 ];
 
-export const SKIPPABLE: readonly number[] = [STEP.examDate, STEP.subjects, STEP.pains, STEP.demo, STEP.learn, STEP.source];
-/** Kurdele perdesiyle girilen ekranlar. */
-export const WIPE_INTO: readonly number[] = [STEP.meet, STEP.done, STEP.ready];
+export const SKIPPABLE: readonly number[] = [STEP.focus, STEP.demo, STEP.source];
+/**
+ * Kurdele perdesiyle girilen adım: plan adımı (önce "plan kuruluyor"). Halka dolunca plan kartı da aynı perdeyle
+ * açılır (`native-first-run.tsx`).
+ */
+export const WIPE_INTO: readonly number[] = [STEP.ready];
 
 export type HeadlineWord = { text: string; dim: boolean; serif: boolean; lineBreak: boolean; delay: number };
 
@@ -415,16 +399,10 @@ export function nextBlocked(step: number, answers: FirstRunAnswers): boolean {
       return !answers.goal;
     case STEP.detail:
       return !answers.detail;
-    case STEP.examDate:
+    case STEP.focus:
       return !answers.examDate;
-    case STEP.subjects:
-      return answers.subjects.length === 0;
-    case STEP.pains:
-      return answers.pains.length === 0;
     case STEP.demo:
       return !answers.demoAnswer;
-    case STEP.learn:
-      return answers.learn.length === 0;
     case STEP.source:
       return !answers.source;
     default:
@@ -432,11 +410,9 @@ export function nextBlocked(step: number, answers: FirstRunAnswers): boolean {
   }
 }
 
-/** Geri: tanışma ve "hepsi bu kadar" ara ekranlarına dönülmez; ilk ekranda ve plan kurulurken geri yok. */
+/** Geri: ilk ekranda ve plan adımında (kurulurken ve hazırken) geri yok; plan hazırda geri çıkış onayını açar. */
 export function previousStep(step: number): number | null {
-  if (step <= STEP.welcome || step === STEP.done || step === STEP.build || step === STEP.ready) return null;
-  if (step === STEP.goal) return STEP.name;
-  if (step === STEP.meet) return STEP.name;
+  if (step <= STEP.welcome || step >= STEP.ready) return null;
   return step - 1;
 }
 
@@ -592,6 +568,25 @@ export function styleOf(answers: FirstRunAnswers) {
   return STYLES.find((style) => style.id === answers.style) ?? STYLES[1];
 }
 
+export function sourceOf(answers: FirstRunAnswers) {
+  return SOURCES.find((source) => source.id === answers.source) ?? null;
+}
+
+export function examDateOf(answers: FirstRunAnswers) {
+  return EXAM_DATES.find((item) => item.id === answers.examDate) ?? null;
+}
+
+/** Ad ekranındaki öğretmen baloncuğu: ad yazılınca tanışma cümlesi (eski tanışma ekranının yerine). */
+export function teacherGreeting(name: string): string {
+  const first = firstName(name);
+  return first.length >= 2 ? `Merhaba ${first}, ${COPY.teacherMet}` : `Merhaba! ${COPY.teacherHello}`;
+}
+
+/** Odak ekranının ana düğmesi: seçilen ders sayısını söyler. */
+export function focusCtaLabel(answers: FirstRunAnswers): string {
+  return answers.subjects.length ? `${COPY.next} · ${answers.subjects.length} ders` : COPY.next;
+}
+
 /** Hedef değişince ayrıntı ve dersler sıfırlanır (başka hedefin seçenekleri taşınmaz). */
 export function withGoal(answers: FirstRunAnswers, goal: GoalId): FirstRunAnswers {
   if (answers.goal === goal) return answers;
@@ -638,12 +633,10 @@ export function parseAnswers(raw: string | null | undefined): FirstRunAnswers | 
       detail: goal && DETAILS[goal].some((item) => item.id === value.detail) ? String(value.detail) : "",
       examDate: EXAM_DATES.some((item) => item.id === value.examDate) ? String(value.examDate) : "",
       subjects: strings(value.subjects),
-      pains: strings(value.pains).filter((id) => PAINS.some((item) => item.id === id)),
       minutes: clampMinutes(Number(value.minutes) || EMPTY_ANSWERS.minutes),
       startHour: clampHour(Number(value.startHour) || EMPTY_ANSWERS.startHour),
-      learn: strings(value.learn).filter((id): id is LearnId => LEARN.some((item) => item.id === id)),
       style: STYLES.some((item) => item.id === value.style) ? (value.style as StyleId) : EMPTY_ANSWERS.style,
-      source: SOURCES.some((item) => item.id === value.source) ? String(value.source) : "",
+      source: SOURCES.find((item) => item.id === value.source)?.id ?? "",
     };
   } catch {
     return null;

@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /*
-  Mobil ilk açılış akışı v2 (6 Aralık 2026): karşılamadan "Planımı kaydet"e 18 adım.
-  TASARIM TEK KAYNAK (ürün sahibinin kararı, 6 Aralık 2026: "bu tasarımın aynısı olacak; site kuralları mobil için
-  geçerli değil"): metinler, seçenekler, yazı tipleri ve sayfalar onaylanan prototipten birebir.
+  Mobil ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026): karşılamadan "Planımı kaydet"e 12 adım.
+  Görünüm, yazı tipleri ve geçişler onaylanan kurdele tasarımından; tanışma ve "hepsi bu kadar" ara ekranları kalktı,
+  sınava kalan süre ile zorlandığın dersler tek ekranda, plan kuruluyor plan adımının girişi.
   - Kurallar saf (`first-run.ts`): zorunlu seçim, atlanabilir adımlar, geri, hedef değişince sıfırlama, dakika dağılımı,
     saat → hatırlatma saati, cevapların kayıttaki bildiğimiz değerlere eşlemesi.
   - Ekran yalnız uygulamada, cihaz başına bir kez; eski karşılamayı görmüş cihaz yeniden görmez.
@@ -61,9 +61,12 @@ describe("kurallar (saf)", async () => {
   const { GRADE_OPTIONS, GOAL_OPTIONS } = await import("@/lib/parity/signup");
   const { STUDY_SLOTS } = await import("@/lib/notifications/schedule");
 
-  it("zorunlu seçim yapılmadan ana düğme kapalı; atlanabilir adımlar listeli", () => {
+  it("on iki adım: sıra sabit; zorunlu seçim yapılmadan ana düğme kapalı; atlanabilir adımlar listeli", () => {
+    expect(fr.STEP_COUNT).toBe(12);
+    expect(Object.values(fr.STEP)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(Object.keys(fr.STEP)).toEqual(["welcome", "name", "goal", "detail", "focus", "demo", "minutes", "commit", "time", "style", "source", "ready"]);
     const empty = fr.EMPTY_ANSWERS;
-    for (const step of [fr.STEP.name, fr.STEP.goal, fr.STEP.detail, fr.STEP.examDate, fr.STEP.subjects, fr.STEP.pains, fr.STEP.demo, fr.STEP.learn, fr.STEP.source]) {
+    for (const step of [fr.STEP.name, fr.STEP.goal, fr.STEP.detail, fr.STEP.focus, fr.STEP.demo, fr.STEP.source]) {
       expect(fr.nextBlocked(step, empty), `adım ${step}`).toBe(true);
     }
     for (const step of [fr.STEP.welcome, fr.STEP.minutes, fr.STEP.time, fr.STEP.style, fr.STEP.ready]) {
@@ -71,18 +74,31 @@ describe("kurallar (saf)", async () => {
     }
     expect(fr.nextBlocked(fr.STEP.name, { ...empty, name: "E" })).toBe(true);
     expect(fr.nextBlocked(fr.STEP.name, { ...empty, name: "Elif" })).toBe(false);
-    expect([...fr.SKIPPABLE].sort((a, b) => a - b)).toEqual([fr.STEP.examDate, fr.STEP.subjects, fr.STEP.pains, fr.STEP.demo, fr.STEP.learn, fr.STEP.source]);
+    // Odak ekranı: sınav tarihi seçilince açılır; dersler isteğe bağlı ve düğmede sayılır.
+    expect(fr.nextBlocked(fr.STEP.focus, { ...empty, subjects: ["Fizik"] })).toBe(true);
+    expect(fr.nextBlocked(fr.STEP.focus, { ...empty, examDate: "ay" })).toBe(false);
+    expect(fr.focusCtaLabel({ ...empty, subjects: ["Fizik", "Kimya"] })).toBe("Devam · 2 ders");
+    expect(fr.focusCtaLabel(empty)).toBe("Devam");
+    expect([...fr.SKIPPABLE].sort((a, b) => a - b)).toEqual([fr.STEP.focus, fr.STEP.demo, fr.STEP.source]);
     // Ad, hedef ve sınıf atlanamaz: kayıt sihirbazının ön dolumu bunlara dayanır.
     for (const step of [fr.STEP.name, fr.STEP.goal, fr.STEP.detail]) expect(fr.SKIPPABLE).not.toContain(step);
   });
 
-  it("geri: ara ekranlara dönülmez; ilk ekranda, plan kurulurken ve plan hazırda geri yok", () => {
+  it("geri: ilk ekranda ve plan adımında geri yok; plan adımına kurdele perdesiyle girilir", () => {
     expect(fr.previousStep(fr.STEP.welcome)).toBeNull();
     expect(fr.previousStep(fr.STEP.name)).toBe(fr.STEP.welcome);
     expect(fr.previousStep(fr.STEP.goal)).toBe(fr.STEP.name);
+    expect(fr.previousStep(fr.STEP.focus)).toBe(fr.STEP.detail);
     expect(fr.previousStep(fr.STEP.time)).toBe(fr.STEP.commit);
-    for (const step of [fr.STEP.done, fr.STEP.build, fr.STEP.ready]) expect(fr.previousStep(step)).toBeNull();
-    expect([...fr.WIPE_INTO]).toEqual([fr.STEP.meet, fr.STEP.done, fr.STEP.ready]);
+    expect(fr.previousStep(fr.STEP.source)).toBe(fr.STEP.style);
+    expect(fr.previousStep(fr.STEP.ready)).toBeNull();
+    expect([...fr.WIPE_INTO]).toEqual([fr.STEP.ready]);
+  });
+
+  it("ad ekranındaki öğretmen baloncuğu adı yazılınca tanışır (tanışma ekranının yerine)", () => {
+    expect(fr.teacherGreeting("")).toBe("Merhaba! Ben senin özel öğretmeninim. Notunu getir, birlikte çözelim.");
+    expect(fr.teacherGreeting("e")).toBe("Merhaba! Ben senin özel öğretmeninim. Notunu getir, birlikte çözelim.");
+    expect(fr.teacherGreeting(" elif ")).toBe("Merhaba Elif, tanıştığımıza sevindim. Planını birlikte kuralım, bir dakika sürer.");
   });
 
   it("hedef değişince ayrıntı ve dersler sıfırlanır; aynı hedefte kalır", () => {
@@ -146,7 +162,7 @@ describe("kurallar (saf)", async () => {
     expect(fr.reminderHourFor(7)).toBeNull();
   });
 
-  it("metinler ve seçenekler onaylanan tasarımdan birebir", () => {
+  it("metinler ve seçenekler: tasarımdan; 10 Aralık 2026'da değişenler kredi modeline ve 12 adıma göre", () => {
     expect(fr.GOALS.map((goal) => [goal.title, goal.hint])).toEqual([
       ["Lise & Yazılı", "9–12. sınıf · dönem yazılıları"],
       ["YKS & LGS Kampı", "TYT · AYT · LGS"],
@@ -169,20 +185,20 @@ describe("kurallar (saf)", async () => {
     expect(fr.SUBS).toEqual({
       [fr.STEP.name]: "Öğretmenin seni adınla çağıracak.",
       [fr.STEP.goal]: "Müfredatı ve soru tipini ona göre kurarız.",
-      [fr.STEP.examDate]: "Planı kalan güne göre sıkıştırır ya da yayarız.",
-      [fr.STEP.subjects]: "Birden fazla seçebilirsin.",
-      [fr.STEP.pains]: "Dürüst ol, plan buna göre kurulur.",
+      [fr.STEP.focus]: "Planı kalan güne sığdırır, zor dersi öne alırız.",
       [fr.STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
       [fr.STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
       [fr.STEP.time]: "Şeridi sürükle, çalışma saatini seç.",
-      [fr.STEP.learn]: "Dokun ve nasıl olduğuna bak. Hepsini seçebilirsin.",
       [fr.STEP.style]: "İstediğin an değiştirebilirsin.",
-      [fr.STEP.source]: "Hesap açmadan dene. Beğenirsen kaydedersin.",
+      [fr.STEP.source]: "Seçimini saklarız. Hesabın açılıp doğrulanınca ilk dersin bununla başlar.",
     });
+    expect(fr.headlineFor(fr.STEP.focus, fr.EMPTY_ANSWERS)).toBe("~Sınavın ne zaman,/hangi ders *zor?*");
     expect(fr.SOURCES.map((item) => item.hint)).toEqual(["Defterin ya da takıldığın soru", "PDF, PPTX, DOCX · 80+ sayfa olur", "Dosya yüklemeden tek dokunuşla"]);
-    expect(fr.COPY.doneText).toBe("hepsi bu kadar. Şimdi sana özel planını kuruyorum.");
+    expect(fr.COPY.start).toBe("25 Kredi Hediye · Hemen Başla");
+    expect(`${fr.COPY.sampleLead} ${fr.COPY.sampleStrong}`).toBe("Kaydetmeden önce örnek dersi incele");
+    expect(fr.COPY.demoGeneric).toBe("Sıradan çözümler · 49 N");
     expect(fr.COPY.building).toBe("Planın kuruluyor");
-    expect(fr.COPY.sheetBody).toBe("Planın, ilerlemen ve ilk dersin tüm cihazlarında seninle olsun. Ücretsiz başla, kart istemiyoruz.");
+    expect(fr.COPY.sheetBody).toBe("Planın ve ilerlemen tüm cihazlarında seninle olsun. Hesabın doğrulanınca 25 Kredi Hediye yüklenir.");
     expect(fr.COPY.loginTitle).toBe("~Tekrar/*hoş* *geldin.*");
     expect(fr.COPY.loginBody).toBe("Hesabınla devam et. Planın ve ilerlemen yerinde.");
     expect(fr.buildItems(45).map((item) => item.text).slice(0, 3)).toEqual(["Müfredatın ve soru tipin eşleniyor", "Zorlandığın dersler öne alınıyor", "Günlük 45 dakikan yerleşiyor"]);
@@ -197,8 +213,12 @@ describe("kurallar (saf)", async () => {
   it("saklanan cevap doğrulanır: bozuk kayıt null, tanınmayan değer atılır", () => {
     expect(fr.parseAnswers("{")).toBeNull();
     expect(fr.parseAnswers(null)).toBeNull();
-    const parsed = fr.parseAnswers(JSON.stringify({ name: "Elif", goal: "x", detail: "s9", minutes: 999, startHour: 3, style: "?", learn: ["oku", "uçarak"], pains: ["anla", "zz"] }));
-    expect(parsed).toMatchObject({ name: "Elif", goal: "", detail: "", minutes: fr.MINUTES_MAX, startHour: fr.HOUR_MIN, style: "adim", learn: ["oku"], pains: ["anla"] });
+    const parsed = fr.parseAnswers(JSON.stringify({ name: "Elif", goal: "x", detail: "s9", minutes: 999, startHour: 3, style: "?", source: "uçak", learn: ["oku"], pains: ["anla"] }));
+    expect(parsed).toMatchObject({ name: "Elif", goal: "", detail: "", minutes: fr.MINUTES_MAX, startHour: fr.HOUR_MIN, style: "adim", source: "" });
+    // Kalkan anketlerin (öğrenme biçimi, zorluklar) eski kayıttaki değerleri taşınmaz.
+    expect(parsed).not.toHaveProperty("learn");
+    expect(parsed).not.toHaveProperty("pains");
+    expect(fr.parseAnswers(JSON.stringify({ source: "hazir" }))?.source).toBe("hazir");
   });
 
   it("başlık biçimi: satır, gri satır ve tırnaklı vurgu", () => {
@@ -220,42 +240,53 @@ describe("ekran", async () => {
   const { runNativeBackHandler } = await import("@/lib/platform/native-back-intercept");
 
   const tick = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const stepOf = () => Number(document.querySelector(".cpfr")?.getAttribute("data-step"));
   const next = () => {
-    fireEvent.click(screen.getByRole("button", { name: /^(Devam|Ücretsiz başla|Hadi başlayalım|Planımı hazırla)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Devam|25 Kredi Hediye|Planımı hazırla)/ }));
     tick(1200);
   };
   const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
-  function walkToReady(onClose = vi.fn()) {
+  function walkToReady(onClose = vi.fn(), seen: number[] = []) {
+    const mark = () => {
+      if (!seen.includes(stepOf())) seen.push(stepOf());
+    };
     render(<NativeFirstRun onClose={onClose} />);
+    mark();
     next();
+    mark();
     fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "elif" } });
     next();
-    tick(4000);
-    next();
+    mark();
     choose(/Lise & Yazılı/);
     next();
+    mark();
     choose("12. sınıf");
     next();
+    mark();
+    // Sınava kalan + zorlandığın dersler tek ekranda.
     choose("2–4 hafta içinde");
-    next();
     choose("Fizik");
+    expect(screen.getByRole("button", { name: /^Devam · 1 ders/ })).toBeTruthy();
     next();
-    choose(/Anlamadan ezberliyorum/);
-    next();
+    mark();
     choose(/50 N/);
     next();
+    mark();
     next();
+    mark();
     // Hedefi kilitle: klavye ve ekran okuyucu yolu (detail 0).
     fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
     tick(3000);
+    mark();
     next();
-    choose(/Okuyarak/);
+    mark();
     next();
-    next();
+    mark();
     choose(/Fotoğraf çek/);
     next();
-    tick(4000);
+    mark();
+    // Plan kuruluyor (~6 sn) → kurdele perdesi → plan kartı.
     tick(12_000);
     return onClose;
   }
@@ -267,13 +298,22 @@ describe("ekran", async () => {
     });
   };
 
-  it("mutlu yol: 18 adım, sonda tasarımdaki kayıt sayfası; cevaplar saklanır ve sihirbaza ön dolum olur", async () => {
-    const onClose = walkToReady();
+  it("mutlu yol: 12 adım, sonda tasarımdaki kayıt sayfası; cevaplar ve ilk adım saklanır, sihirbaza ön dolum olur", async () => {
+    const seen: number[] = [];
+    const onClose = walkToReady(vi.fn(), seen);
     await flush();
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(document.querySelector(".cpfr")?.getAttribute("data-phase")).toBe("plan");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Elif");
     expect(screen.getByText("Lise · 12. sınıf")).toBeTruthy();
     expect(screen.getByText("Fizik")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Kaydetmeden önce ilk dersi dene" })).toBeTruthy();
+    // Plan kartında seçilen ilk adım ve ne zaman başlayacağı.
+    const first = document.querySelector('[data-first-step="foto"]');
+    expect(first?.textContent).toContain("Fotoğraf çek");
+    expect(first?.textContent).toContain("Hesabın doğrulanınca başlar");
+    expect(screen.getByRole("button", { name: "Kaydetmeden önce örnek dersi incele" })).toBeTruthy();
+    // Hesap açılmadan ilk adım saklanmaz bile: yalnız "Planımı kaydet"te.
+    expect(storage.readFirstRunStart()).toBeNull();
     choose(fr.COPY.save);
     const sheet = screen.getByRole("dialog", { name: fr.COPY.saveLabel });
     expect(sheet.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Çalışma planını kaydet.");
@@ -298,8 +338,48 @@ describe("ekran", async () => {
       focusSubject: "Fizik",
       tutorStyle: "step_by_step",
     });
+    expect(storage.readFirstRunStart()).toMatchObject({ source: "foto" });
     // Zaten kayıt sayfasındayız: yönlendirme yok, sihirbaz olayla dolar.
     expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it("plan kurulurken geri yok; 'Atla' plan kartını kurdele perdesiyle hemen açar", () => {
+    render(<NativeFirstRun onClose={() => undefined} />);
+    next();
+    fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Ece" } });
+    next();
+    choose(/YKS & LGS/);
+    next();
+    choose("TYT");
+    next();
+    for (let i = 0; i < 2; i += 1) {
+      choose(fr.COPY.skip);
+      tick(1200);
+    }
+    next();
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
+    tick(3000);
+    next();
+    next();
+    choose(fr.COPY.skip);
+    tick(1500);
+    expect(stepOf()).toBe(fr.STEP.ready);
+    const root = document.querySelector(".cpfr");
+    expect(root?.getAttribute("data-phase")).toBe("build");
+    expect(screen.getByRole("progressbar", { name: fr.COPY.buildingLabel })).toBeTruthy();
+    let handled = false;
+    act(() => {
+      handled = runNativeBackHandler();
+    });
+    expect(handled).toBe(true);
+    expect(screen.queryByRole("dialog", { name: fr.COPY.exitLabel })).toBeNull();
+    choose(fr.COPY.skip);
+    expect(root?.querySelector(".wp")).not.toBeNull();
+    tick(1200);
+    expect(root?.getAttribute("data-phase")).toBe("plan");
+    // İlk adım atlandıysa kartta yer tutmaz.
+    expect(document.querySelector("[data-first-step]")).toBeNull();
+    expect(screen.getByRole("button", { name: new RegExp(fr.COPY.save) })).toBeTruthy();
   });
 
   it("Android'de Apple yok, Google beyaz; uygulamada bu giriş kapalıysa yalnız e-posta", async () => {
@@ -351,18 +431,15 @@ describe("ekran", async () => {
     next();
     expect((screen.getByRole("button", { name: /^Devam/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Can" } });
-    expect(screen.getByText(/Merhaba Can!/)).toBeTruthy();
+    expect(screen.getByText(/Merhaba Can, tanıştığımıza sevindim/)).toBeTruthy();
     next();
-    tick(4000);
-    next();
+    // Tanışma ara ekranı yok: ad ekranından doğrudan hedefe.
+    expect(stepOf()).toBe(fr.STEP.goal);
     choose(/Lise & Yazılı/);
     next();
     choose("9. sınıf");
     next();
-    choose(fr.COPY.skip);
-    tick(1200);
-    choose(fr.COPY.skip);
-    tick(1200);
+    expect((screen.getByRole("button", { name: /^Devam/ }) as HTMLButtonElement).disabled).toBe(true);
     choose(fr.COPY.skip);
     tick(1200);
     choose(/49 N/);
@@ -388,33 +465,37 @@ describe("ekran", async () => {
     expect(runNativeBackHandler()).toBe(false);
   });
 
-  it("çalışma zamanı ve öğrenme biçimi: tasarımdaki alt yazı; dokunulan kart yerinde açılır", () => {
+  it("çalışma zamanı: hatırlatma satırı yalnız gerçekten kurulan yerel hatırlatmayı söyler; sonra öğretmen stili", () => {
     render(<NativeFirstRun onClose={() => undefined} />);
     next();
     fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Elif" } });
-    next();
-    tick(4000);
     next();
     choose(/Üniversite Vize/);
     next();
     choose("Tıp");
     next();
-    for (let i = 0; i < 4; i += 1) {
+    // Üniversitede dersler hedefin listesinden.
+    expect(screen.getByRole("button", { name: "Anatomi" })).toBeTruthy();
+    for (let i = 0; i < 2; i += 1) {
       choose(fr.COPY.skip);
       tick(1200);
     }
     next();
     fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
     tick(3000);
+    expect(stepOf()).toBe(fr.STEP.time);
     expect(screen.getByText("İkindi")).toBeTruthy();
     expect(screen.getByText("Şeridi sürükle, çalışma saatini seç.")).toBeTruthy();
+    expect(screen.queryByText(/Hatırlatmayı o saate/)).toBeNull();
     choose("Sabah");
     expect(screen.getByText("07:00 – 10:00")).toBeTruthy();
+    expect(screen.getByText("Bu saatlerde hatırlatma gelmez. Hatırlatmalar akşam 18:30–21:00 arası.")).toBeTruthy();
+    choose("Akşam");
+    expect(screen.getByText("18:00 – 21:00")).toBeTruthy();
+    expect(screen.getByText("Hatırlatma 19:00 · bildirimlere izin verirsen gelir.")).toBeTruthy();
     next();
-    const podcast = screen.getByRole("button", { name: /Dinleyerek/ });
-    fireEvent.click(podcast);
-    expect(podcast.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText(/Ada & Kerem/)).toBeTruthy();
+    expect(stepOf()).toBe(fr.STEP.style);
+    expect(screen.getByRole("radiogroup", { name: fr.COPY.styleLabel })).toBeTruthy();
   });
 
   it("kapı: yalnız uygulamada, kayıt ve girişte, cihaz başına bir kez; eski karşılamayı görmüş cihaz görmez", async () => {

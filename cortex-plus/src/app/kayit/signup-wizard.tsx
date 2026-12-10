@@ -442,7 +442,7 @@ export function SignupWizard() {
 
         {step === "tutor-style" ? (
           <StepShell
-            title="AI öğretmenin nasıl anlatsın?"
+            title="Öğretmenin nasıl anlatsın?"
             subtitle="Tercihini istediğin zaman profilden değiştirebilirsin."
           >
             <div className="space-y-3">
@@ -478,7 +478,7 @@ export function SignupWizard() {
           >
             {entryPrompt ? (
               <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100/90">
-                Kayıt sonrası AI öğretmene iletilecek soru:{" "}
+                Kayıt sonrası öğretmenine iletilecek soru:{" "}
                 <span className="font-medium text-amber-50">&ldquo;{entryPrompt}&rdquo;</span>
               </p>
             ) : null}
