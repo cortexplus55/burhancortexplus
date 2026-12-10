@@ -103,7 +103,9 @@ for (const size of [
       const ready = page.getByRole("link", { name: "Hazır · Aç (0 Kredi)" });
       await expect(ready).toBeVisible({ timeout: 10_000 });
       await expect(ready).toHaveAttribute("href", "/studio/podcast?podcastId=pod-1");
-      expect(body?.topics).toEqual(["Mitoz Bölünme", "Mayoz Bölünme"]);
+      // Değişken kapanışta atanıyor; TypeScript onu `null` sanıp `never`a daraltıyor.
+      const sent = body as Record<string, unknown> | null;
+      expect(sent?.topics).toEqual(["Mitoz Bölünme", "Mayoz Bölünme"]);
       await shot(page, `coklu-${size.width}-sohbet-hazir`, (name) => testInfo.outputPath(name));
     });
   });
