@@ -1739,3 +1739,15 @@ html.cx-native .cx-skel--web {
   justify-content: center;
   text-decoration: none;
 }
+
+/* Akış ve selam: başlığa programla verilen odak çerçeve çizmez (ekran okuyucu için odak, gözle görülür kutu yok). */
+:root .cxm-flow-title:focus,
+:root .cxm-flow-title:focus-visible {
+  outline: none;
+}
+/* Sade selam öğretmen karşılamasının sütun düzenini ezer: ad ortada durur. */
+.cx-v3-welcome.cxm-hello {
+  display: grid;
+  min-height: 46vh;
+  place-items: center;
+}

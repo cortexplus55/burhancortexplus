@@ -70,7 +70,9 @@ export function GalleryTeacherEmpty() {
       <TeacherV3Welcome firstName="Deniz" minimal onPick={() => undefined} onResume={() => undefined} />
       <div className="cx-v3-dock" style={{ marginTop: "auto" }}>
         <TeacherContextStrip options={options} selectedId={selected} onSelect={setSelected} />
-        <p data-selected-context>{selected ?? "genel"}</p>
+        <p data-selected-context className="sr-only">
+          {selected ?? "genel"}
+        </p>
       </div>
     </div>
   );

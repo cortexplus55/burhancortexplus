@@ -120,6 +120,7 @@ for (const size of [
       const sheet = page.getByRole("dialog");
       await expect(sheet).toBeVisible();
       await expect(page.getByRole("radio", { name: /Biyoloji/ })).toHaveAttribute("aria-checked", "true");
+      await page.waitForTimeout(600);
       await shot(page, `pr6-${size.width}-baglam-secici`, (name) => testInfo.outputPath(name));
       await page.getByRole("radio", { name: /Genel/ }).click();
       await expect(sheet).toBeHidden();
