@@ -150,7 +150,8 @@ describe("podcast oynatıcısı bir oturum ekranı", () => {
     const shell = read("src/components/parity/sor-shell.tsx");
     // 13 Kasım 2026 (kabuk): oturum kipinde (ders, test, podcast, fiyat) üst çubuk ve alt menü yok.
     expect(shell).toContain('const showTopBar = chrome !== "session";');
-    expect(shell).toContain('{showTopBar ? <nav className="cp-sor-bottomnav"');
+    expect(shell).toMatch(/\{showTopBar \? \(\s*<StudentBottomNav/);
+    expect(read("src/components/parity/student-bottom-nav.tsx")).toContain('<nav className="cp-sor-bottomnav"');
   });
 
   it("yoldaki podcast düğümü de oturum kabuğunda", () => {

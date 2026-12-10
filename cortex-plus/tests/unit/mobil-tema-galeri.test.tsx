@@ -16,6 +16,9 @@ import {
 } from "@/lib/mobile/home";
 import { STUDIOS } from "@/lib/parity/studios";
 
+const nav = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: nav.push }), usePathname: () => "/ogretmen" }));
+
 vi.mock("@/lib/platform/native", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/platform/native")>()),
   triggerHaptic: vi.fn(async () => undefined),
@@ -151,11 +154,13 @@ describe("mobil tema katmanı", () => {
     expect(css).toMatch(/--cx-gradient-signature:\s*var\(--cx-ribbon\)/);
   });
 
-  it("web kökü bu dosyayı ve ilk açılışın yazı tiplerini yüklemez", () => {
+  it("kök düzen katmanı ve yazı tipi değişkenlerini yükler; yazı tipleri önden indirilmez (web kullanmaz)", () => {
+    // 10 Aralık 2026 (PR-4B): tema bütün uygulama ekranlarına (yalnız html.cx-native altında).
     const layout = read("src/app/layout.tsx");
-    expect(layout).not.toMatch(/native-theme\.css/);
-    expect(layout).not.toMatch(/first-run-fonts/);
-    expect(read("src/app/globals.css")).not.toMatch(/native-theme/);
+    expect(layout).toMatch(/import "@\/styles\/native-theme\.css";/);
+    expect(layout).toContain("${FIRST_RUN_FONT_CLASS}");
+    const fonts = read("src/components/native/first-run/first-run-fonts.ts");
+    expect(fonts.match(/^\s*preload: false,$/gm)?.length).toBe(4);
   });
 
   it("yeni öğrenci metinlerinde teknoloji etiketi yok", () => {
@@ -216,7 +221,22 @@ describe("mobil bileşenler", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(2);
     expect(screen.getByText("Bugün")).toBeTruthy();
     expect(screen.getByText("12 gün kaldı")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Hücre bölünmesi/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Hücre bölünmesi/ })).toBeTruthy();
+  });
+
+  it("Öğretmenine sor: sohbet dinliyorsa ilk sözü orada açar, yoksa ana ekrana gider", async () => {
+    const { HOME_START_EVENT } = await import("@/lib/ui/home-events");
+    const { MobileHome } = await import("@/components/mobile/mobile-home");
+    render(<MobileHome preps={[PREP]} lastPrepId="p1" resumeTopic={null} />);
+    nav.push.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /Öğretmenine sor/ }));
+    expect(nav.push).toHaveBeenCalledWith("/ogretmen?basla=1");
+    nav.push.mockClear();
+    const listen = (event: Event) => event.preventDefault();
+    window.addEventListener(HOME_START_EVENT, listen);
+    fireEvent.click(screen.getByRole("button", { name: /Öğretmenine sor/ }));
+    window.removeEventListener(HOME_START_EVENT, listen);
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it("ana ekran: hazırlık yoksa ilk adım (çağıranın verdiği) çizilir, kart çizilmez", async () => {
@@ -224,7 +244,7 @@ describe("mobil bileşenler", () => {
     render(<MobileHome preps={[]} lastPrepId={null} resumeTopic={null} emptyState={<p>İlk adım</p>} />);
     expect(screen.getByText("İlk adım")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Devam et/ })).toBeNull();
-    expect(screen.getByRole("link", { name: /Öğretmenine sor/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Öğretmenine sor/ })).toBeTruthy();
   });
 });
 

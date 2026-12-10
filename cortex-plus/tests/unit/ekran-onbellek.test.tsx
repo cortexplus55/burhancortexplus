@@ -100,10 +100,10 @@ describe("anında iskelet", () => {
   it("dokunulan sekme hemen seçili; son görünen kabuğun serisi, adı ve kredisi çubukta", () => {
     rememberShell({ name: "Deniz", initial: "D", identity: { kind: "plus", look: "plus", label: "Plus", mark: "+", daysLeft: null, aria: "Profil, Plus plan" }, streak: 7 });
     hydrateCredits({ periodCredits: 100, periodCreditsTotal: 600, periodExpiresAt: null, bonusTopupCredits: 20, totalCredits: 120, unlimited: false });
-    nav.pathname = "/araclar";
+    nav.pathname = "/deneme-sinavlari";
     render(<ShellSkeleton />);
     const current = screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
-    expect(current.map((link) => link.textContent)).toContain("Çalışma Stüdyosu");
+    expect(current.map((link) => link.textContent)).toContain("Sınavlar");
     expect(screen.getByText("Deniz")).toBeTruthy();
     expect(screen.getByText("7")).toBeTruthy();
     expect(screen.getByText("120")).toBeTruthy();

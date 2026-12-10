@@ -195,7 +195,7 @@ test("12'den fazla konu: halka kesintisiz, seçim kaydırıcıyla, seçili konu 
   await expect(page.getByRole("slider", { name: "Konular" })).toHaveAttribute("aria-valuetext", "6 / 18");
 });
 
-test("hazırlığı olmayan hesap: boş durum bugünkü hâlinde, üst çubuk yeni; Başla öğretmenin ilk sözünü açar", { tag: ["@public"] }, async ({ page }) => {
+test("hazırlığı olmayan hesap: boş durum bugünkü hâlinde, üst çubuk yeni; Başla → Soru yaz öğretmenin ilk sözünü açar", { tag: ["@public"] }, async ({ page }) => {
   await prepare(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/e2e/ana-ekran?plan=plus");
@@ -205,7 +205,9 @@ test("hazırlığı olmayan hesap: boş durum bugünkü hâlinde, üst çubuk ye
   // Tıklamadan önce sohbet bileşeni hidrasyonu bitirmiş olsun (yazma alanını ölçtüğü an; CI'ın geliştirme sunucusunda
   // derleme yavaşken tıklama hidrasyondan önce düşüp kayboluyordu).
   await expect(page.locator(".cp-sor-view[data-composer-measured]")).toBeAttached({ timeout: 30_000 });
+  // 10 Aralık 2026 (PR-4B): üst çubuğun "Başla"sı eylem listesini açar; öğretmenle konuşma "Soru yaz" satırında.
   await page.locator(".cx-home-start").click();
+  await page.getByRole("dialog", { name: "Ne yapmak istersin?" }).getByRole("link", { name: /Soru yaz/ }).click();
   await expect(page.locator(".cp-teacher-greeting")).toContainText("Bugün ne çalışmak istersin?");
 });
 

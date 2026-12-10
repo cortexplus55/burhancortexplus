@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, type RefObject } from "react";
+import { useEffect, type MouseEvent, type RefObject } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Camera, ChevronRight, FileText, Images, PencilLine, X } from "lucide-react";
 import { Icon3D } from "@/components/ui/icon-3d";
-import { PLUS_ALL_TOOLS, PLUS_CLOSE_LABEL, plusGroups, type PlusItem } from "@/lib/mobile/home";
+import { PLUS_ALL_TOOLS, PLUS_CLOSE_LABEL, plusGroups, type PlusItem, type TeacherSendId } from "@/lib/mobile/home";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { triggerHaptic } from "@/lib/platform/native";
 import "@/styles/mobile.css";
@@ -25,12 +25,15 @@ export function PlusSheet({
   lastPrepId,
   returnFocusRef,
   onNavigate,
+  onSend,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lastPrepId: string | null;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onNavigate?: (href: string) => void;
+  /** "Öğretmenine gönder" satırı: öğretmen sohbeti bu sayfadaysa olayı iptal edip aynı dokunuşta işi açar. */
+  onSend?: (kind: TeacherSendId, event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -97,9 +100,10 @@ export function PlusSheet({
                             href={item.href}
                             className="cxm-send-btn"
                             data-plus-item={item.id}
-                            onClick={() => {
+                            onClick={(event) => {
                               void triggerHaptic("light");
-                              onNavigate?.(item.href);
+                              onSend?.(item.id as TeacherSendId, event);
+                              if (!event.defaultPrevented) onNavigate?.(item.href);
                               onOpenChange(false);
                             }}
                           >

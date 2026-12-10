@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function E2eAnaEkranPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ogretmen?: string; durum?: string; plan?: string; hazirlik?: string; konu?: string; hak?: string; kota?: string; buyume?: string; konus?: string; ruh?: string }>;
+  searchParams: Promise<{ ogretmen?: string; durum?: string; plan?: string; hazirlik?: string; konu?: string; hak?: string; kota?: string; buyume?: string; konus?: string; ruh?: string; mobil?: string }>;
 }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const params = await searchParams;
@@ -40,6 +40,7 @@ export default async function E2eAnaEkranPage({
       quota={params.kota === "90" ? 90 : params.kota === "100" ? 100 : undefined}
       growth={params.buyume === "1"}
       moodBubble={params.ruh === "1"}
+      mobile={params.mobil === "1"}
     />
   );
 }

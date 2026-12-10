@@ -22,7 +22,11 @@ import { loadRecentConversations } from "@/lib/student/recent-conversations";
 import { getUserStreak } from "@/lib/streak/record-activity";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
 import { loadNearestExamCountdown } from "@/lib/learning/exam-countdown-load";
-import { loadContinueStep } from "@/lib/learning/prep-cards";
+import { loadContinueStep, loadLastStudiedPrepId } from "@/lib/learning/prep-cards";
+import { headers } from "next/headers";
+import { isNativeUserAgent } from "@/lib/platform/native-ua";
+import { MobileHome } from "@/components/mobile/mobile-home";
+import { askTopicFromConversations, homePrepsFromCockpit } from "@/lib/mobile/home-server";
 import { pathSkipKindsForView } from "@/lib/billing/node-free-meter";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
@@ -39,6 +43,15 @@ import "@/styles/ui-v2-ogretmen.css";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 
 export const metadata = { title: "Sor" };
+
+/** İstek uygulamadan mı (tarayıcı kimliği). İstek dışında (test) ya da okunamazsa hayır. */
+async function readNativeRequest(): Promise<boolean> {
+  try {
+    return isNativeUserAgent((await headers()).get("user-agent"));
+  } catch {
+    return false;
+  }
+}
 
 export default async function OgretmenPage({
   searchParams,
@@ -196,7 +209,13 @@ export default async function OgretmenPage({
   };
   const startGreeting = companionStartGreeting(companionSignals);
   const style = parseTutorStyle(profile?.tutor_style);
-  const cockpit = withPreps ? await loadHomeCockpit(supabase, user.id, skipKinds).catch(() => []) : [];
+  // Mobil ana ekran (10 Aralık 2026, PR-4B): yalnız uygulamada (tarayıcı kimliği), sohbet açık değilken. Kartlar ana
+  // ekranın gösterge verisinden; sıra için son çalışılan hazırlık aynı turda okunur (okuma düşerse ana ekranın sırası).
+  const native = !hasConversation && (await readNativeRequest());
+  const [cockpit, lastStudiedId] = await Promise.all([
+    withPreps ? loadHomeCockpit(supabase, user.id, skipKinds).catch(() => []) : Promise.resolve([]),
+    native && withPreps ? loadLastStudiedPrepId(supabase, user.id) : Promise.resolve(null),
+  ]);
   const continueStep =
     withPreps && cockpit.length === 0
       ? await loadContinueStep(supabase, user.id, skipKinds).catch(() => null)
@@ -226,8 +245,19 @@ export default async function OgretmenPage({
           .catch(() => undefined)
       : undefined;
 
+  const mobilePreps = native ? homePrepsFromCockpit(cockpit, lastStudiedId) : [];
+  const mobileHome = native ? (
+    <MobileHome
+      preps={mobilePreps}
+      lastPrepId={lastStudiedId ?? mobilePreps[0]?.prepId ?? null}
+      resumeTopic={askTopicFromConversations(conversations)}
+      emptyState={prepCount === 0 ? heroCards : undefined}
+    />
+  ) : undefined;
+
   const panel = (
       <ChatPanel
+        mobileHome={mobileHome}
         homeCockpit={cockpit.length ? <HomeCockpit aside={inviteStrip} /> : undefined}
         homeTools={cockpit.length ? <HomeToolsTray /> : undefined}
         variant="parity"
@@ -266,6 +296,7 @@ export default async function OgretmenPage({
   return (
     <ParitySorShell
       home
+      homeGreeting={native ? (companionSignals.firstName ? `Merhaba ${companionSignals.firstName}` : "Merhaba") : undefined}
       renderId={randomUUID()}
       userInitial={parityUserInitial(profile?.full_name, user.email)}
       userName={parityShellName(profile?.full_name, user.email)}
