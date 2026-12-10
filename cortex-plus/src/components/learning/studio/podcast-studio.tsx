@@ -24,6 +24,7 @@ import {
   type PodcastChapter,
 } from "@/lib/learning/podcast-script";
 import {
+  autoStartReady,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
@@ -31,6 +32,7 @@ import {
   StudioSourcePicker,
   type StudioDocument,
   type StudioSourceMode,
+  useStudioAutoStart,
 } from "@/components/learning/studio/studio-setup";
 import {
   DEFAULT_PODCAST_LENGTH,
@@ -93,6 +95,7 @@ export function PodcastStudio({
   initialDocumentId = null,
   library = [],
   savedEpisode = null,
+  autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
@@ -103,6 +106,8 @@ export function PodcastStudio({
   library?: PodcastLibraryItem[];
   /** `?podcastId=` ile açılan kayıtlı bölüm; sese doğrudan geçer. */
   savedEpisode?: SavedEpisode | null;
+  /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
+  autoStart?: boolean;
 }) {
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId ?? documents[0]?.id ?? null);
@@ -315,6 +320,14 @@ export function PodcastStudio({
     await fetchAudio(episode.chapters);
     setPhase("play");
   }
+
+  // `?baslat=1` (10 Aralık 2026, "Ne hakkında olsun?" akışı): konu ve belgeyle bir kez kendiliğinden başlar.
+  useStudioAutoStart(
+    autoStart,
+    initialTopic,
+    autoStartReady({ conversation: false, sourceMode, hasDocument: Boolean(sourceDocument), topic: initialTopic }),
+    (next) => void start(next),
+  );
 
   async function start(nextTopic: string) {
     setPhase("loading");

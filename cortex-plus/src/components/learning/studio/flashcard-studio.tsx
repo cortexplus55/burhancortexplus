@@ -15,12 +15,13 @@ import { reopenLabel, studioRegenerateLabel } from "@/lib/learning/regenerate-co
 import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components/learning/studio/studio-waiting";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
-  consumeAutoStartParam,
+  autoStartReady,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
   StudioConversationLine,
   StudioSetup,
+  useStudioAutoStart,
   StudioSourcePicker,
   type StudioConversationSource,
   type StudioDocument,
@@ -81,15 +82,14 @@ export function FlashcardStudio({
 
   const card = cards[index];
 
-  // Sohbet kaynağıyla `?baslat=1`: üretim bir kez kendiliğinden başlar (adresten silinir; yenilemede tekrar yok).
-  const autoStartedRef = useRef(false);
-  useEffect(() => {
-    if (!conversation || !autoStart || autoStartedRef.current) return;
-    autoStartedRef.current = true;
-    if (consumeAutoStartParam()) void start(conversation.topic);
-    // Yalnız açılışta.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // `?baslat=1`: sesli görüşme kısayolu ya da "Ne hakkında olsun?" akışı; üretim bir kez kendiliğinden başlar.
+  const autoTopic = conversation ? conversation.topic : initialTopic;
+  useStudioAutoStart(
+    autoStart,
+    autoTopic,
+    autoStartReady({ conversation: Boolean(conversation), sourceMode, hasDocument: Boolean(sourceDocument), topic: autoTopic }),
+    (next) => void start(next),
+  );
 
   async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (!conversation && sourceMode === "document" && !sourceDocument) {

@@ -1,0 +1,192 @@
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+/*
+  Mobil kalite paketi PR-6 (10 Aralık 2026): "Ne hakkında olsun?" akışı, öğretmen ekranının sade selamı ve bağlam
+  şeridi, sohbetteki üretim kartı. Galeri fikstürleri gerçek bileşenlerle, sabit örnek veriyle; üretim kartının uçları
+  testte yakalanır (model çağrısı yok). 360 ve 390 px: üç ekran, Android geri tuşu her ekranda bir geri, yana taşma
+  yok, dokunma ≥ 44 px; üretim kartında aşama satırı iş kaydından ve "Yetersiz Kredi". Web hâli: "+" satırları bugünkü
+  stüdyolara. Görüntüler `GALERI_KLASOR` verilirse oraya.
+*/
+
+const APP_ANDROID =
+  "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)";
+const ONBOARDING_STORAGE = "CapacitorStorage.cp.native.onboarding.v1";
+
+async function shot(page: Page, name: string, outputPath: (name: string) => string) {
+  const dir = process.env.GALERI_KLASOR;
+  await page.screenshot({ path: dir ? path.join(dir, `${name}.png`) : outputPath(`${name}.png`), fullPage: true });
+}
+
+async function prepare(page: Page) {
+  await page.addInitScript((key) => {
+    window.localStorage.setItem(key, "1");
+    window.localStorage.setItem("cortex-gamification-v1", "1");
+  }, ONBOARDING_STORAGE);
+}
+
+async function open(page: Page, url: string) {
+  await page.goto(url);
+  await expect(page.locator("[data-gallery]")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("[data-native-onboarding-cover]")).toHaveCount(0, { timeout: 30_000 });
+}
+
+async function checkLayout(page: Page, selector: string) {
+  const report = await page.evaluate((scope) => {
+    const overflow = document.documentElement.scrollWidth - window.innerWidth;
+    const small = [...document.querySelectorAll<HTMLElement>(`${scope} button, ${scope} a`)]
+      .filter((node) => node.offsetParent !== null && !node.hasAttribute("data-e2e-back"))
+      .map((node) => {
+        const box = node.getBoundingClientRect();
+        return { text: node.textContent?.trim().slice(0, 24), width: box.width, height: box.height };
+      })
+      .filter((item) => item.height < 44 || item.width < 44);
+    return { overflow, small };
+  }, selector);
+  expect(report.overflow, "yana taşma").toBeLessThanOrEqual(0);
+  expect(report.small, "dokunma alanı").toEqual([]);
+}
+
+for (const size of [
+  { width: 360, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`PR-6 akış ${size.width} px`, () => {
+    test.use({ userAgent: APP_ANDROID, viewport: size, hasTouch: true, isMobile: true, colorScheme: "dark" });
+    test.beforeEach(async ({ page }) => prepare(page));
+
+    test("üç ekran, geri tuşu her ekranda bir geri, son düğme stüdyoyu seçimle açar", async ({ page }, testInfo) => {
+      await open(page, "/e2e/mobil/uret-podcast");
+      await expect(page.locator("html")).toHaveClass(/cx-native/);
+      await expect(page.getByRole("heading", { name: "Ne hakkında olsun?" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Fotoğraf çek" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Konuyu yaz" })).toBeVisible();
+      await checkLayout(page, ".cxm-flow");
+      await shot(page, `pr6-${size.width}-1-kaynak`, (name) => testInfo.outputPath(name));
+
+      await page.getByText("Biyoloji · Hücre Bölünmeleri").click();
+      await expect(page.getByRole("heading", { name: "Hangi konu?" })).toBeVisible();
+      await expect(page.getByRole("group", { name: "Süzgeç" })).toBeVisible();
+      await page.getByRole("button", { name: "Zayıf" }).click();
+      await expect(page.getByRole("radio")).toHaveCount(1);
+      await page.getByRole("radio", { name: /Mitoz bölünme/ }).click();
+      await expect(page.getByRole("button", { name: "Seçileni kullan" })).toBeVisible();
+      await checkLayout(page, ".cxm-flow");
+      await shot(page, `pr6-${size.width}-2-konular`, (name) => testInfo.outputPath(name));
+
+      await page.getByRole("button", { name: "Seçileni kullan" }).click();
+      await expect(page.getByRole("heading", { name: "Materyal" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Podcast oluştur · \d+ Kredi/ })).toBeVisible();
+      await checkLayout(page, ".cxm-flow");
+      await shot(page, `pr6-${size.width}-3-materyal`, (name) => testInfo.outputPath(name));
+
+      // Android geri tuşu: materyal → konular → kaynak → sayfaya bırakır.
+      const back = page.locator("[data-e2e-back]");
+      await back.dispatchEvent("click");
+      await expect(page.getByRole("heading", { name: "Hangi konu?" })).toBeVisible();
+      await back.dispatchEvent("click");
+      await expect(page.getByRole("heading", { name: "Ne hakkında olsun?" })).toBeVisible();
+      await back.dispatchEvent("click");
+      await expect(back).toHaveAttribute("data-passed", "1");
+
+      // Yeniden ilerle, son düğme bugünkü stüdyoyu seçim ve kendiliğinden başlatmayla açar.
+      await page.getByText("Biyoloji · Hücre Bölünmeleri").click();
+      await page.getByRole("button", { name: "Hazırlığın tamamını kullan" }).click();
+      const [request] = await Promise.all([
+        page.waitForRequest((req) => req.url().includes("/studio/podcast") && req.url().includes("baslat=1")),
+        page.getByRole("button", { name: /Podcast oluştur · \d+ Kredi/ }).click(),
+      ]);
+      expect(new URL(request.url()).searchParams.get("topic")).toBe("Biyoloji · Hücre Bölünmeleri");
+    });
+
+    test("video: konu seçmeden devam yok; hazırlıksız boş durum", async ({ page }) => {
+      await open(page, "/e2e/mobil/uret-video");
+      await expect(page.getByRole("button", { name: "Fotoğraf çek" })).toHaveCount(0);
+      await page.getByText("Biyoloji · Hücre Bölünmeleri").click();
+      await expect(page.getByRole("button", { name: "Bir konu seç" })).toBeDisabled();
+      await open(page, "/e2e/mobil/uret-kartlar?durum=bos");
+      await expect(page.getByText("Henüz bir hazırlığın yok.")).toBeVisible();
+      await checkLayout(page, ".cxm-flow");
+    });
+
+    test("öğretmen ekranı: sade selam ve bağlam şeridi", async ({ page }, testInfo) => {
+      await open(page, "/e2e/mobil/ogretmen-bos");
+      await expect(page.getByRole("heading", { name: "Selam Deniz!" })).toBeVisible();
+      const strip = page.getByRole("button", { name: /Bağlam: Biyoloji/ });
+      await expect(strip).toBeVisible();
+      await page.waitForTimeout(1200);
+      await shot(page, `pr6-${size.width}-ogretmen-bos`, (name) => testInfo.outputPath(name));
+      await strip.click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet).toBeVisible();
+      await expect(page.getByRole("radio", { name: /Biyoloji/ })).toHaveAttribute("aria-checked", "true");
+      await shot(page, `pr6-${size.width}-baglam-secici`, (name) => testInfo.outputPath(name));
+      await page.getByRole("radio", { name: /Genel/ }).click();
+      await expect(sheet).toBeHidden();
+      await expect(page.locator("[data-selected-context]")).toHaveText("genel");
+      await expect(page.getByRole("button", { name: /Bağlam: Genel/ })).toBeFocused();
+    });
+  });
+}
+
+test.describe("PR-6 üretim kartı (390 px, uygulama)", () => {
+  test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
+  test.beforeEach(async ({ page }) => prepare(page));
+
+  test("podcast: aşama iş kaydından, bitince Hazır · Aç (0 Kredi)", async ({ page }, testInfo) => {
+    let done = false;
+    await page.route("**/api/learning/exam-prep/podcast/status**", (route) =>
+      route.fulfill({ json: { ok: true, status: done ? "ready" : "synthesizing_audio", errorCode: null } }),
+    );
+    await page.route("**/api/learning/exam-prep/podcast**", (route) => {
+      if (route.request().method() === "POST") return route.fulfill({ status: 202, json: { ok: true, pending: true, job: "j" } });
+      return route.fulfill({ json: { ok: true, job: { status: done ? "done" : "running", startedAt: 1 } } });
+    });
+    await open(page, "/e2e/mobil/uretim-podcast");
+    await page.getByRole("button", { name: /Oluştur · \d+ Kredi/ }).click();
+    await expect(page.getByText("Ses hazırlanıyor")).toBeVisible();
+    await shot(page, "pr6-uretim-asama", (name) => testInfo.outputPath(name));
+    done = true;
+    const ready = page.getByRole("link", { name: "Hazır · Aç (0 Kredi)" });
+    await expect(ready).toBeVisible({ timeout: 10_000 });
+    await expect(ready).toHaveAttribute("href", /\/podcast\?topicId=/);
+    await shot(page, "pr6-uretim-hazir", (name) => testInfo.outputPath(name));
+  });
+
+  test("kredi yetmezse tek Yetersiz Kredi olayı, kart başa döner", async ({ page }) => {
+    await page.route("**/api/learning/exam-prep/video**", (route) =>
+      route.fulfill({ status: 402, json: { code: "INSUFFICIENT_CREDITS", required: 8, available: 2, deficit: 6 } }),
+    );
+    await open(page, "/e2e/mobil/uretim-video");
+    await page.evaluate(() => {
+      (window as unknown as { __credit: number }).__credit = 0;
+      window.addEventListener("cp:insufficient-credits", () => {
+        (window as unknown as { __credit: number }).__credit += 1;
+      });
+    });
+    await page.getByRole("button", { name: /Oluştur · \d+ Kredi/ }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __credit: number }).__credit)).toBe(1);
+    await expect(page.getByRole("button", { name: /Oluştur · \d+ Kredi/ })).toBeVisible();
+  });
+});
+
+test.describe("PR-6 '+' sayfası: uygulamada akış, web'de bugünkü stüdyo", () => {
+  test("web: üretim satırları stüdyolara gider", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "/e2e/mobil/arti");
+    await expect(page.locator("html")).not.toHaveClass(/cx-native/);
+    await expect(page.locator("[data-plus-item='podcast']")).toHaveAttribute("href", /^\/studio\/podcast/);
+    await expect(page.locator("[data-plus-item='quiz']")).toHaveAttribute("href", /\/studio\/quiz/);
+  });
+
+  test.describe("uygulama", () => {
+    test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    test.beforeEach(async ({ page }) => prepare(page));
+    test("uygulama: üretim satırları akışı açar", async ({ page }) => {
+      await open(page, "/e2e/mobil/arti");
+      await expect(page.locator("[data-plus-item='podcast']")).toHaveAttribute("href", "/uret/podcast");
+      await expect(page.locator("[data-plus-item='flashcard']")).toHaveAttribute("href", "/uret/kartlar");
+      await expect(page.locator("[data-plus-item='sozlu']")).not.toHaveAttribute("href", /\/uret\//);
+    });
+  });
+});

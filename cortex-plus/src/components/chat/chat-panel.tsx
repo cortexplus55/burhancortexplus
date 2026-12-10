@@ -3,7 +3,7 @@
 import { LIVE_HEADER, splitLiveBody } from "@/lib/ai/chat-live";
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
 import { ONE_MOVE_MAX_CHIPS } from "@/lib/ai/teacher-v2";
-import { useCallback, useRef, useState, useEffect, type ComponentProps } from "react";
+import { useCallback, useContext, useRef, useState, useEffect, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { useLearningTimer } from "@/components/learning/use-learning-timer";
 import { isProblemQuestion, solvedLabel } from "@/lib/learning/solved-card";
@@ -75,7 +75,15 @@ import { HOME_SEND_EVENT, HOME_START_EVENT, TUTOR_HISTORY_EVENT, type HomeSendDe
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
 import { AiNotice } from "@/components/legal/ai-notice";
 import { TutorReplyView } from "@/components/chat/tutor-reply-view";
-import { useSelectedCockpitPrepId, useSelectedCockpitPrepTitle } from "@/components/parity/home-selection";
+import {
+  HomeSelectionContext,
+  useSelectCockpitPrep,
+  useSelectedCockpitPrepId,
+  useSelectedCockpitPrepTitle,
+} from "@/components/parity/home-selection";
+import { TeacherContextStrip } from "@/components/mobile/teacher-context-strip";
+import { resolveContextPrepId, teacherContextOptions } from "@/lib/mobile/teacher-context";
+import { useNativeApp } from "@/lib/platform/use-native-app";
 import { SourceModePill } from "@/components/chat/source-mode-pill";
 import { TutorModeSwitcher } from "@/components/chat/tutor-mode-switcher";
 import { TeacherDossierPanel } from "@/components/chat/teacher-dossier-panel";
@@ -529,6 +537,12 @@ function ChatPanelSession({
   // Ana ekranda seçili hazırlık (15 Kasım 2026): sohbet o hazırlığın bağlamında başlar; hazırlık sohbetinde prepId geçerli.
   const cockpitPrepId = useSelectedCockpitPrepId();
   const cockpitPrepTitle = useSelectedCockpitPrepTitle();
+  // Öğretmen ekranının bağlam şeridi (10 Aralık 2026, mobil PR-6; yalnız uygulamada): "Genel" seçilince mesaj hiçbir
+  // hazırlığın bağlamında gitmez. Şeridin hazırlık listesi ana ekranın seçiminden.
+  const nativeApp = useNativeApp();
+  const homeSelection = useContext(HomeSelectionContext);
+  const selectCockpitPrep = useSelectCockpitPrep();
+  const [contextGeneral, setContextGeneral] = useState(false);
   // Kurucuda kota ve mesaj başı maliyet satırı yok: hiçbir mesaj kredi düşürmüyor.
   const founder = shellAccount?.isAdmin === true;
   const allowAdvanced = shellAccount?.audience === "sigma";
@@ -1962,7 +1976,12 @@ function ChatPanelSession({
     if (v3) setWaitStartedAt(startedAt);
     // Öğretmen v3: karşılama, ana ekranda seçim yokken en son çalışılan hazırlığı anar; aynı hazırlık bağlam olarak gider
     // (sahipliği sunucu doğrular).
-    const contextPrepId = options?.contextPrepId ?? cockpitPrepId ?? (v3 ? fallbackPrep?.id : undefined);
+    const contextPrepId = resolveContextPrepId({
+      explicit: options?.contextPrepId,
+      general: contextGeneral,
+      cockpit: cockpitPrepId,
+      fallback: v3 ? (fallbackPrep?.id ?? null) : null,
+    });
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -2895,6 +2914,7 @@ function ChatPanelSession({
   */
   if (v3Thread) {
     const welcomeOpen = !loading && liveEntries.length === 0 && messages.length > 0 && messages.every((item) => item.local);
+    const contextOptions = teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null);
     const lastIndex = messages.length - 1;
     // Çok sorulu sayfada sıradaki soru öğrenci balonu olmadan istenir: çözüm beklenirken de bekleme satırı görünür.
     const pendingRow = loading && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
@@ -2919,6 +2939,7 @@ function ChatPanelSession({
               {welcomeOpen ? (
                 <TeacherV3Welcome
                   firstName={studentFirstName}
+                  minimal={nativeApp}
                   prepTitle={cockpitPrepTitle ?? fallbackPrep?.title ?? null}
                   disabled={loading || liveOn}
                   onPick={(text) => void send(text, false, undefined, false, { welcomeAnswer: true })}
@@ -3073,6 +3094,20 @@ function ChatPanelSession({
             </button>
           ) : null}
           <div ref={v3DockRef} className="cx-v3-dock">
+            {nativeApp && welcomeOpen && !liveOn && !liveTalkSlot && contextOptions.length ? (
+              <TeacherContextStrip
+                options={contextOptions}
+                selectedId={contextGeneral ? null : (cockpitPrepId ?? fallbackPrep?.id ?? null)}
+                onSelect={(prepId) => {
+                  if (prepId === null) {
+                    setContextGeneral(true);
+                    return;
+                  }
+                  setContextGeneral(false);
+                  selectCockpitPrep(prepId);
+                }}
+              />
+            ) : null}
             {liveTalkSlot || liveOn ? null : dossierAnchor}
             {liveTalkSlot ??
               (liveOn ? (

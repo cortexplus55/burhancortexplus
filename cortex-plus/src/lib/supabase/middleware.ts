@@ -83,6 +83,8 @@ const PROTECTED_PREFIXES = [
   "/araclar",
   // Sınav Radyosu (1 Aralık 2026): oturumsuz ziyaretçi girişe "next" ile gider, girince radyoya döner.
   "/sinav-radyosu",
+  // "Ne hakkında olsun?" akışı (10 Aralık 2026, mobil PR-6): oturumsuz ziyaretçi girişe "next" ile gider.
+  "/uret",
   "/ilerleme",
   "/krediler",
   "/siniflar",

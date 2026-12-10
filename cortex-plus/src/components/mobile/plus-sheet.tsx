@@ -8,6 +8,7 @@ import { Icon3D } from "@/components/ui/icon-3d";
 import { PLUS_ALL_TOOLS, PLUS_CLOSE_LABEL, plusGroups, type PlusItem, type TeacherSendId } from "@/lib/mobile/home";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { triggerHaptic } from "@/lib/platform/native";
+import { useNativeApp } from "@/lib/platform/use-native-app";
 import "@/styles/mobile.css";
 
 const SEND_ICON = { kamera: Camera, foto: Images, dosya: FileText, yaz: PencilLine } as const;
@@ -44,7 +45,9 @@ export function PlusSheet({
     return () => setNativeBackHandler(null);
   }, [open, onOpenChange]);
 
-  const groups = plusGroups(lastPrepId);
+  // Uygulamada (10 Aralık 2026, PR-6) üretim satırları önce "Ne hakkında olsun?" akışını açar.
+  const native = useNativeApp();
+  const groups = plusGroups(lastPrepId, { flow: native });
   const row = (item: PlusItem, featured: boolean, groupId: string) => {
     const SendIcon = groupId === "gonder" ? SEND_ICON[item.id as keyof typeof SEND_ICON] : null;
     return (

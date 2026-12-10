@@ -1,6 +1,7 @@
 import { actionCreditCost, CREDIT_COSTS } from "@/lib/credits/config";
 import type { CockpitPrep } from "@/lib/learning/home-cockpit-model";
 import { STUDIOS, type Studio } from "@/lib/parity/studios";
+import { flowHref, flowJobForStudio } from "@/lib/mobile/material-flow";
 
 /**
  * Mobil ana ekran ve "+" eylem sayfası (10 Aralık 2026, PR-4): saf veri ve kurallar. Ekran bileşenleri yalnız çizer.
@@ -94,7 +95,16 @@ export const PLUS_SHORT_BLURBS: Record<string, string> = {
 const LESSON_AND_REVIEW = ["flashcard", "podcast", "radyo", "video", "anlat"] as const;
 const SELF_TEST = ["quiz", "dogru-yanlis", "sozlu", "yazili"] as const;
 
-function studioItems(ids: readonly string[], lastPrepId: string | null): PlusItem[] {
+/**
+ * Uygulamada (10 Aralık 2026, PR-6) podcast, kartlar, konu testi, doğru/yanlış ve video önce "Ne hakkında olsun?"
+ * akışını açar; web bugünkü stüdyo sayfasına gider.
+ */
+function launchHref(studio: Studio, lastPrepId: string | null, flow: boolean): string {
+  const job = flow ? flowJobForStudio(studio.id) : null;
+  return job ? flowHref(job) : studioHref(studio, lastPrepId);
+}
+
+function studioItems(ids: readonly string[], lastPrepId: string | null, flow: boolean): PlusItem[] {
   return ids.flatMap((id) => {
     const studio = STUDIOS.find((item) => item.id === id);
     if (!studio) return [];
@@ -103,7 +113,7 @@ function studioItems(ids: readonly string[], lastPrepId: string | null): PlusIte
         id: studio.id,
         title: studio.title,
         blurb: PLUS_SHORT_BLURBS[studio.id] ?? studio.blurb,
-        href: studioHref(studio, lastPrepId),
+        href: launchHref(studio, lastPrepId, flow),
         cost: studioCost(studio),
         icon: studio.icon,
         accent: studio.accent,
@@ -116,7 +126,8 @@ function studioItems(ids: readonly string[], lastPrepId: string | null): PlusIte
  * "+" eylem sayfasının grupları (sırayla): Öğretmenine gönder · Çalışma planı (tek öne çıkan satır) · Ders ve tekrar ·
  * Kendini dene. Sonda "Tüm araçlar" (`/araclar`). Oyun, simülasyon ve "öğrenme uygulamaları" grubu yok.
  */
-export function plusGroups(lastPrepId: string | null): PlusGroup[] {
+export function plusGroups(lastPrepId: string | null, options: { flow?: boolean } = {}): PlusGroup[] {
+  const flow = options.flow === true;
   return [
     {
       id: "gonder",
@@ -147,8 +158,8 @@ export function plusGroups(lastPrepId: string | null): PlusGroup[] {
         },
       ],
     },
-    { id: "ders", title: "Ders ve tekrar", items: studioItems(LESSON_AND_REVIEW, lastPrepId) },
-    { id: "dene", title: "Kendini dene", items: studioItems(SELF_TEST, lastPrepId) },
+    { id: "ders", title: "Ders ve tekrar", items: studioItems(LESSON_AND_REVIEW, lastPrepId, flow) },
+    { id: "dene", title: "Kendini dene", items: studioItems(SELF_TEST, lastPrepId, flow) },
   ];
 }
 
@@ -167,9 +178,9 @@ export const HOME_CHIPS = [
   { id: "sozlu", title: "Sözlü sınav" },
 ] as const;
 
-export function homeChipHref(id: string, lastPrepId: string | null): string {
+export function homeChipHref(id: string, lastPrepId: string | null, options: { flow?: boolean } = {}): string {
   const studio = STUDIOS.find((item) => item.id === id);
-  return studio ? studioHref(studio, lastPrepId) : "/araclar";
+  return studio ? launchHref(studio, lastPrepId, options.flow === true) : "/araclar";
 }
 
 /** Ana ekrandaki "Öğretmenine sor" çubuğu: son konuşmanın konusu varsa onu anar. */
