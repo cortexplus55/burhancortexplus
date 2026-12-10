@@ -135,7 +135,7 @@ test.describe("PR-5 davranış (390 px, uygulama)", () => {
     await open(page, "/e2e/mobil/sinavlar-liste");
     const tabs = page.getByRole("tab");
     await expect(tabs).toHaveText(["Yaklaşanlar 4", "Taslaklar 0", "Geçmiş 1"]);
-    await expect(page.locator(".cxm-exams-group-title")).toHaveText(["Bu hafta", "Gelecek hafta", "Daha sonra", "Tarih belli değil"]);
+    await expect(page.locator(".cxm-exams .cxm-exams-group-title")).toHaveText(["Bu hafta", "Gelecek hafta", "Daha sonra", "Tarih belli değil"]);
     const rows = page.locator(".cxm-exams-panel .cxm-exam-row");
     await expect(rows.locator(".cxm-exam-title")).toHaveText([
       "Biyoloji: Hücre bölünmeleri",

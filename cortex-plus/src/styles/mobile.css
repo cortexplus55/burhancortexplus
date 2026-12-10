@@ -1241,3 +1241,9 @@ html.cx-native .cx-skel--web {
 .cxm-profile.cxm-skel {
   pointer-events: none;
 }
+
+/* Kartın silme düğmesi uygulamada her genişlikte 44 px (masaüstü listede 40; tablet de dokunmatik). */
+.cxm-exam-card-top .cp-prep-card-delete {
+  width: 44px;
+  height: 44px;
+}

@@ -4290,5 +4290,6 @@ Mobil kalite paketinin beşinci PR'ı. Hepsi **yalnız uygulamada** (sunucu tara
 Galeri: `/e2e/mobil/sinavlar-liste` (`?durum=bos`), `/e2e/mobil/profil-mobil` (`?durum=bos`), `/e2e/mobil/iskelet-pr5`; "bugün" sabit
 (2026-12-10). Bekçi: `mobil-sinavlar-profil.test.tsx` (gruplar ve hafta sınırı, yıl sonu, göreli günler, sekme sayıları, tek birincil düğme,
 haftalık özet, bağlantılar), e2e `mobil-sinavlar-profil.spec.ts` (360, 390, 1280 px, iki tema: taşma, yazı ≥ 11 px, dokunma ≥ 44 px,
-karşıtlık, açılış kayması ≤ 0,02; sekmeler, gruplar, silme ve taslak onayı, profil blokları; web hâli). Güncellenen eski test:
-`mobil-ana-ekran-gezinme.test.tsx` (uygulama tanıma ortak yardımcıya taşındı).
+karşıtlık, açılış kayması ≤ 0,02; sekmeler, gruplar, silme ve taslak onayı, profil blokları; web hâli). Güncellenen eski testler:
+`mobil-ana-ekran-gezinme.test.tsx` (uygulama tanıma ortak yardımcıya taşındı), `kredi-kapisi.test.ts` (plan okuyan dosya listesine galerinin profil
+fikstürü). Kartın silme düğmesi uygulamada her genişlikte 44 px (masaüstü listede 40).
