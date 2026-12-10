@@ -41,7 +41,9 @@ describe("Google ile ilk giriş: aynı kutunun hesabı varsa kilit yok, giriş y
   it("veritabanı kalkanının hatası 'hesap var' ekranına gider", () => {
     const params = new URLSearchParams({ error: "server_error", error_code: "unexpected_failure", error_description: "Database error saving new user" });
     expect(providerFailurePath(params)).toBe("/auth/auth-code-error?neden=hesap-var");
-    expect(providerFailurePath(new URLSearchParams({ error: "access_denied" }))).toBe("/auth/auth-code-error?neden=saglayici");
+    expect(providerFailurePath(new URLSearchParams({ error: "server_error" }))).toBe("/auth/auth-code-error?neden=saglayici");
+    // 10 Aralık 2026: öğrencinin vazgeçmesi hata değil; sessizce giriş sayfasına.
+    expect(providerFailurePath(new URLSearchParams({ error: "access_denied" }))).toBe("/giris");
   });
   it("hata ekranı cümleyi ve giriş/şifre sıfırlama yolunu gösterir", () => {
     const page = readFileSync("src/app/auth/auth-code-error/page.tsx", "utf8");

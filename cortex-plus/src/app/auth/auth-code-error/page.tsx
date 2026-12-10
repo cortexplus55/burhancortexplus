@@ -82,20 +82,39 @@ export default async function AuthCodeErrorPage({
     );
   }
 
-  // Google onayı iptal edildiğinde ya da sağlayıcı hata verdiğinde e-posta
-  // bağlantısı diye bir şey yok; "bağlantının süresi doldu" demek öğrenciyi
-  // olmayan bir e-postayı aramaya gönderiyordu.
+  // Google ya da Apple ile giriş yarım kaldı (10 Aralık 2026): kod geldi ama oturuma çevrilemedi (uygulama arka planda
+  // kapatıldı ve giriş anahtarı kayboldu, ya da kodun süresi doldu). E-posta bağlantısı sayfası değil; yeniden dene.
+  if (neden === "giris-yarim") {
+    const next = safeNextPath(rawNext ?? null);
+    const retry = next.startsWith("/kayit") ? "/kayit" : next === "/ogretmen" ? "/giris" : `/giris?next=${encodeURIComponent(next)}`;
+    return (
+      <MarketingPage variant="auth" title="Giriş tamamlanamadı" description="Giriş penceresinden dönerken bağlantı yarıda kaldı.">
+        <ResultCard
+          icon={LinkIcon}
+          tone="error"
+          detail="Hesabında bir değişiklik yapılmadı. Aynı yöntemle yeniden dene; tekrar olursa e-posta ve şifrenle giriş yapabilirsin."
+          primaryHref={retry}
+          primaryLabel="Tekrar dene"
+          secondaryHref="/yardim"
+          secondaryLabel="Yardım sayfası"
+        />
+      </MarketingPage>
+    );
+  }
+
+  // Sağlayıcı hata verdiğinde e-posta bağlantısı diye bir şey yok; "bağlantının süresi doldu" demek öğrenciyi olmayan
+  // bir e-postayı aramaya gönderiyordu. Öğrencinin kendi vazgeçmesi buraya gelmez (sessizce geri, `link-failure.ts`).
   if (neden === "saglayici") {
     return (
       <MarketingPage
         variant="auth"
-        title="Google ile giriş tamamlanmadı"
-        description="Google onayı iptal edilmiş ya da Google bir hata döndürmüş olabilir."
+        title="Giriş tamamlanmadı"
+        description="Google ya da Apple girişi bir hata döndürdü."
       >
         <ResultCard
           icon={LinkIcon}
           tone="error"
-          detail="Hesabında bir değişiklik yapılmadı. Giriş ekranından Google ile yeniden deneyebilir ya da e-posta ve şifrenle giriş yapabilirsin."
+          detail="Hesabında bir değişiklik yapılmadı. Giriş ekranından yeniden deneyebilir ya da e-posta ve şifrenle giriş yapabilirsin."
           primaryHref="/giris"
           primaryLabel="Giriş ekranına dön"
           secondaryHref="/yardim"

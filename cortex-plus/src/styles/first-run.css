@@ -1910,3 +1910,14 @@
     gap: 8px;
   }
 }
+
+/* Google ve Apple ile devam et (10 Aralık 2026): ortak bileşen (`SocialSignInButtons variant="first-run"`), düğmeler
+   tasarımın sütun aralığıyla. */
+.cpfr .cx-social {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.cpfr .cx-social .fe button {
+  color: #fff;
+}

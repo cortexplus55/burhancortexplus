@@ -59,6 +59,9 @@ function HesapSilmeContent({ signedIn }: { signedIn: boolean }) {
           <li>Profil → Ayarlar → «Hesabı sil» bölümünü aç.</li>
           <li>«Hesabımı kalıcı olarak sil»e dokun ve onayla. Silme hemen başlar.</li>
         </ol>
+        <p data-apple-relay-note>
+          Apple ile kayıt olduysan ve e-postanı gizlediysen: uygulamada Ayarlar → Hesabı sil.
+        </p>
         <p>
           {signedIn ? (
             <Link href="/ayarlar#hesabi-sil" className="cx-del-link">

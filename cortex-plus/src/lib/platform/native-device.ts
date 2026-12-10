@@ -75,6 +75,22 @@ export function withoutThen<T extends object>(plugin: T): T {
   });
 }
 
+/**
+ * Eklenti bu yöntemi taşıyor mu (10 Aralık 2026)? Capacitor eklenti nesnesi her ada bir işlev döndürdüğü için
+ * `plugin.yöntem` her zaman doludur; gerçek liste yerel köprünün eklenti başlıklarındadır
+ * (`window.Capacitor.PluginHeaders`). Liste okunamazsa `true` (eski davranış: çağrı denenir, düşerse hata söylenir).
+ */
+export function nativePluginHasMethod(method: string, pluginName: string = CORTEX_DEVICE_PLUGIN): boolean {
+  if (typeof window === "undefined") return false;
+  const headers = (window as unknown as { Capacitor?: { PluginHeaders?: unknown } }).Capacitor?.PluginHeaders;
+  if (!Array.isArray(headers)) return true;
+  const plugin = headers.find((entry) => (entry as { name?: unknown })?.name === pluginName) as
+    | { methods?: { name?: unknown }[] }
+    | undefined;
+  if (!plugin || !Array.isArray(plugin.methods)) return false;
+  return plugin.methods.some((entry) => entry?.name === method);
+}
+
 let loading: Promise<CortexDevicePlugin | null> | null = null;
 
 /** Eklenti (uygulamada ve bu sürüm taşıyorsa); aksi hâlde `null`. Hiçbir zaman atmaz. */

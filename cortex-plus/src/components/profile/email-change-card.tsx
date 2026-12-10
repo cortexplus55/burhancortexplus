@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { authErrorMessage } from "@/lib/auth/messages";
+import { displayEmail } from "@/lib/auth/apple-relay";
 
 /**
  * E-posta adresi ve değiştirme.
@@ -17,16 +18,22 @@ import { authErrorMessage } from "@/lib/auth/messages";
  *
  * Google ile açılmış hesapta form yok: giriş adresi Google hesabından
  * geliyor, burada değiştirmek iki farklı adresli bir hesap bırakırdı.
+ *
+ * Apple (10 Aralık 2026): aynı kural; "E-postamı Gizle" aktarım adresi ham gösterilmez ("Apple ile gizlenen e-posta").
  */
 export function EmailChangeCard({
   email,
   pendingEmail,
   hasPasswordLogin,
+  signInProvider = "google",
 }: {
   email: string | null;
   pendingEmail: string | null;
   hasPasswordLogin: boolean;
+  /** Şifresiz hesabın sağlayıcısı (Google ya da Apple). */
+  signInProvider?: "google" | "apple" | null;
 }) {
+  const providerName = signInProvider === "apple" ? "Apple" : "Google";
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,7 +72,7 @@ export function EmailChangeCard({
   return (
     <div className="space-y-3 text-sm">
       <p>
-        E-posta: <strong className="break-all">{email ?? "—"}</strong>
+        E-posta: <strong className="break-all">{displayEmail(email) ?? "—"}</strong>
       </p>
 
       {sentTo ? (
@@ -78,7 +85,8 @@ export function EmailChangeCard({
 
       {!hasPasswordLogin ? (
         <p className="text-[var(--cp-muted)]">
-          Google ile giriş yapıyorsun; adresin Google hesabından geliyor. Adresi Google hesabında değiştirebilirsin.
+          {providerName} ile giriş yapıyorsun; adresin {providerName} hesabından geliyor. Adresi {providerName} hesabında
+          değiştirebilirsin.
         </p>
       ) : editing ? (
         <form onSubmit={submit} className="flex flex-wrap items-center gap-2">

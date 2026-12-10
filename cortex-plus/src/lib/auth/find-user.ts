@@ -26,9 +26,28 @@ export async function findAuthUserByEmail(service: SupabaseClient, email: string
 
 /** Hesap yalnız Google ile açılmış mı (şifre kimliği yok)? */
 export function isGoogleOnly(user: Pick<User, "app_metadata"> | null | undefined): boolean {
+  return oauthOnlyProvider(user) === "google";
+}
+
+/**
+ * Hesabın şifresi yoksa hangi sağlayıcıyla açıldığı (10 Aralık 2026: Apple da). İkisi de bağlıysa önce Google
+ * (eski ipucu aynen kalsın); şifre kimliği varsa `null`.
+ */
+export function oauthOnlyProvider(user: Pick<User, "app_metadata"> | null | undefined): "google" | "apple" | null {
   const providers = (user?.app_metadata?.providers ?? []) as string[];
-  return providers.includes("google") && !providers.includes("email");
+  if (providers.includes("email")) return null;
+  if (providers.includes("google")) return "google";
+  if (providers.includes("apple")) return "apple";
+  return null;
 }
 
 export const GOOGLE_ONLY_NOTE =
   "Bu hesap Google ile açılmış, şifresi yok. «Google ile devam et» ile gir; e-posta ve şifreyle girmek istersen «Şifremi unuttum» ile bir şifre belirle.";
+
+export const APPLE_ONLY_NOTE =
+  "Bu hesap Apple ile açılmış; «Apple ile devam et» ile gir. E-posta ve şifreyle girmek istersen «Şifremi unuttum» ile bir şifre belirle.";
+
+export function oauthOnlyNote(user: Pick<User, "app_metadata"> | null | undefined): string | null {
+  const provider = oauthOnlyProvider(user);
+  return provider === "google" ? GOOGLE_ONLY_NOTE : provider === "apple" ? APPLE_ONLY_NOTE : null;
+}

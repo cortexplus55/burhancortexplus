@@ -51,10 +51,3 @@ export function authErrorMessage(error: AuthError | null | undefined): string {
   // Tanınmayan hata: Supabase'in İngilizce ham metni ekrana çıkmasın.
   return "İşlem tamamlanamadı. Bilgilerini kontrol edip tekrar dene; sorun sürerse cortexplus@cortexplus.app adresine yaz.";
 }
-
-export function authCallbackUrl(nextPath: string): string {
-  if (typeof window === "undefined") {
-    return `/auth/callback?next=${encodeURIComponent(nextPath)}`;
-  }
-  return `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
-}

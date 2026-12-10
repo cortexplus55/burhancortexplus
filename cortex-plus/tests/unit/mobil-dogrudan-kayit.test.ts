@@ -61,7 +61,9 @@ describe("onay kuralı tek yerde", async () => {
     const flow = read("src/components/native/first-run/native-first-run.tsx");
     expect(flow).toContain("signupConsentIssue(");
     expect(flow).toContain("createEmailAccount(");
-    expect(flow).toContain('startNativeOAuth(provider, "/kayit/tamamla")');
+    // 10 Aralık 2026: Apple / Google ortak bileşenden; kayıtta dönüş `/kayit/tamamla`, onaylar ve yük önce.
+    expect(flow).toContain('next={ui.sheet === "login" ? "/ogretmen" : "/kayit/tamamla"}');
+    expect(flow).toContain('prepare={ui.sheet === "login" ? undefined : () => prepareSignup() !== null}');
     expect(read("src/app/kayit/tamamla/finalizer.tsx")).toContain("completeSignupWithRetry(");
   });
 });

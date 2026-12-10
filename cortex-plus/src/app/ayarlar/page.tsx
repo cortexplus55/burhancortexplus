@@ -28,6 +28,8 @@ import { FeedbackSettings } from "@/components/parity/feedback-settings";
 import { requireUser } from "@/lib/auth/session";
 import { getSessionUserContext } from "@/lib/auth/session-context";
 import { formatDate } from "@/lib/format";
+import { displayEmail } from "@/lib/auth/apple-relay";
+import { oauthOnlyProvider } from "@/lib/auth/find-user";
 import { getStudentAccountContext } from "@/lib/student/account-context";
 import { createServiceClient } from "@/lib/supabase/server";
 import { FounderBadge } from "@/components/student/founder-chip";
@@ -131,7 +133,7 @@ export default async function AyarlarPage() {
           </span>
           <span className="cp-set-hero-text">
             <strong>{name}</strong>
-            <span>{[grade, school].filter(Boolean).join(" · ") || user.email}</span>
+            <span>{[grade, school].filter(Boolean).join(" · ") || displayEmail(user.email)}</span>
             <span className="cp-set-hero-plan">
               {account.isAdmin ? (
                 <FounderBadge />
@@ -214,6 +216,7 @@ export default async function AyarlarPage() {
         <Group title="Giriş ve güvenlik" description="Giriş yaptığın adres ve şifren.">
           <EmailChangeCard
             email={user.email ?? null}
+            signInProvider={oauthOnlyProvider(user)}
             pendingEmail={(user as { new_email?: string | null }).new_email ?? null}
             hasPasswordLogin={
               (user.identities ?? []).some((identity) => identity.provider === "email") ||

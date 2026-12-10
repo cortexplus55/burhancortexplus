@@ -9,6 +9,8 @@ export default function SifremiUnuttumPage() {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  // Hesap Google ya da Apple ile açılmışsa (şifresi yok) bunu da söyleriz (10 Aralık 2026; giriş ipucuyla aynı uç).
+  const [providerHint, setProviderHint] = useState<string | null>(null);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -23,6 +25,14 @@ export default function SifremiUnuttumPage() {
       }).catch(() => null);
       if (response?.ok) {
         setSent(true);
+        void fetch("/api/auth/giris-ipucu", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        })
+          .then((hint) => (hint.ok ? (hint.json() as Promise<{ hint?: string | null }>) : null))
+          .then((body) => setProviderHint(body?.hint ?? null))
+          .catch(() => undefined);
       } else if (response?.status === 429) {
         toast.error("Çok sık denendi. Biraz bekleyip yeniden dene.");
       } else if (response?.status === 400) {
@@ -45,7 +55,13 @@ export default function SifremiUnuttumPage() {
           Girdiğin adrese ait bir hesap varsa şifre sıfırlama bağlantısını
           gönderdik. Gelen kutunu ve spam klasörünü kontrol et.
         </p>
-      ) : (
+      ) : null}
+      {sent && providerHint ? (
+        <p role="status" className="mt-3 rounded-xl border border-[var(--cpx-border)] px-4 py-3 text-sm text-[var(--cpx-muted)]">
+          {providerHint}
+        </p>
+      ) : null}
+      {sent ? null : (
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="email" className="text-sm font-medium text-[var(--cpx-muted)]">

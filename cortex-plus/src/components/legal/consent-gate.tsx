@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
 import { NativePushTokenField } from "@/components/native/native-push-token-field";
@@ -142,7 +142,16 @@ const DOC_COPY: Record<ConsentType, { linkText: string; after: string; ariaLabel
   },
 };
 
-export function ConsentGateDialog({ state, onDone }: { state: GateState; onDone: () => void }) {
+export function ConsentGateDialog({
+  state,
+  onDone,
+  lead = null,
+}: {
+  state: GateState;
+  onDone: () => void;
+  /** Gövdenin başında (onay ekranında yeni hesap bilgisi, 10 Aralık 2026). */
+  lead?: ReactNode;
+}) {
   const [reads, setReads] = useState<Partial<Record<ConsentType, ReadGateChange>>>({});
   const [age, setAge] = useState<AgeValue>(EMPTY_AGE);
   const [busy, setBusy] = useState(false);
@@ -204,6 +213,7 @@ export function ConsentGateDialog({ state, onDone }: { state: GateState; onDone:
             </div>
           </div>
           <div className="cp-legal-dialog-body" ref={bodyRef} tabIndex={-1} data-initial-focus>
+            {lead}
             <p className="cp-consent-gate-intro">
               Cortex Plus&apos;ı kullanmaya devam etmek için aşağıdaki metinleri açıp sonuna kadar okuman ve onaylaman
               gerekiyor.

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { isNativeApp, useNetworkStatus } from "@/lib/platform/native";
 import { appUrlPath } from "@/lib/platform/native-links";
+import { consumeAuthReturn } from "@/lib/platform/native-auth";
 import { BACK_EXIT_HINT, decideBack } from "@/lib/platform/native-back";
 import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { NativePullRefresh } from "@/components/native/native-pull-refresh";
@@ -28,7 +29,8 @@ import "@/styles/native-app.css";
  *   2 sn içindeki ikinci basış uygulamayı kapatır (4 Aralık 2026, `native-back.ts`). İlk açılış akışı açıkken tuş
  *   önce ona gider (6 Aralık 2026, `native-back-intercept.ts`).
  * - Uygulamayı açan bağlantı (bildirim, evrensel bağlantı) kendi alan adımızsa o sayfa açılır. Google ve Apple ile
- *   girişin dönüşü (`/auth/callback`) tam sayfa geçişiyle açılır: oturumu sunucu ucu kurar.
+ *   girişin dönüşü (`/auth/callback`) tam sayfa geçişiyle açılır: oturumu sunucu ucu kurar. Uygulama arka planda
+ *   kapatılmışken gelen dönüş soğuk açılışta da işlenir (açılış adresi, 10 Aralık 2026); aynı dönüş iki kez işlenmez.
  * - Klavye açıkken alt sekme çubuğu gizlenir (`cx-keyboard-open`): yazı alanının üstüne binmez.
  * - Anlık bildirim dinleyicileri; izin daha önce verilmişse cihaz kaydı yenilenir.
  * - Bağlantı kopunca üstte "Bağlantı koptu — tekrar dene" çubuğu.
@@ -71,9 +73,19 @@ export function NativeBootstrap() {
         const open = await App.addListener("appUrlOpen", ({ url }) => {
           const path = appUrlPath(url);
           if (!path) return;
-          if (path.startsWith("/auth/")) window.location.assign(path);
-          else navigate(path);
+          if (path.startsWith("/auth/")) {
+            const auth = consumeAuthReturn(url);
+            if (auth) window.location.assign(auth);
+          } else navigate(path);
         });
+        // Soğuk açılış: uygulama Google / Apple dönüşüyle başlatıldıysa olay dinleyiciden önce gelmiş olabilir.
+        try {
+          const launch = await App.getLaunchUrl();
+          const auth = consumeAuthReturn(launch?.url);
+          if (auth && active) window.location.assign(auth);
+        } catch {
+          /* açılış adresi okunamazsa olay dinleyicisi yeter */
+        }
         const resume = await App.addListener("appStateChange", ({ isActive }) => {
           if (isActive) void syncLocalReminders();
         });
