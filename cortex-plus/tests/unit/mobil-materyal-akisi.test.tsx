@@ -181,8 +181,8 @@ describe("ekranlar", () => {
     fireEvent.click(screen.getByText("Biyoloji · Hücre"));
     expect(screen.getByRole("heading", { name: "Hangi konu?" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hazırlığın tamamını kullan" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: /Mitoz bölünme/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Seçileni kullan" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Mitoz bölünme/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Seçilenleri kullan (1)" }));
     expect(screen.getByRole("heading", { name: "Materyal" })).toBeTruthy();
     const create = screen.getByRole("button", { name: `Podcast oluştur · ${flowCost("podcast")} Kredi` });
     fireEvent.click(create);

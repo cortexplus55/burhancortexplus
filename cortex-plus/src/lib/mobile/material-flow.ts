@@ -1,5 +1,6 @@
 import { actionCreditCost } from "@/lib/credits/config";
 import type { ActionCode } from "@/lib/env";
+import { joinTopicLabels, STUDIO_MAX_TOPICS, topicsDisplayLabel } from "@/lib/learning/studio-topics";
 
 /**
  * "Ne hakkında olsun?" akışı (10 Aralık 2026, mobil kalite paketi PR-6): uygulamada çipten ya da "+" sayfasından
@@ -7,9 +8,24 @@ import type { ActionCode } from "@/lib/env";
  * Akış yeni bir üretim yolu açmaz: son düğme bugünkü stüdyo sayfasını (ya da hazırlığın video sayfasını) seçimle ve
  * kendiliğinden başlatmayla açar; uç, kredi ve bekleme ekranı aynı.
  *
- * Uçlar bugün tek konu ve tek belge alır (`topic` 3–500 karakter, isteğe bağlı `documentId`; video `topicId`):
- * seçim buna göre sınırlı — tek konu ya da hazırlığın tamamı, tek materyal. Uç değişikliği ayrı karardır.
+ * Konular çoklu seçilir (10 Aralık 2026, ürün sahibinin kararı): stüdyo uçları `topics` listesini alır (2–6 konu,
+ * `studio-topics.ts`); belgeyle her konunun sayfaları birleşir, toplam sayfa "belgenin tamamı" sınırını geçmez (bedel
+ * aynı). Video tek konudan (1 dakikalık özet; uç `topicId` ister).
  */
+
+/** Bir seferde seçilebilecek en çok konu (uçların sınırı). */
+export const FLOW_MAX_TOPICS = STUDIO_MAX_TOPICS;
+
+/** Video tek konu, öbür işler çoklu seçim. */
+export function multiTopic(job: FlowJob): boolean {
+  return job !== "video";
+}
+
+/** Konular ekranının alt düğmesi: hiç seçim yokken hazırlığın tamamı; seçim varsa sayısıyla. */
+export function topicsButtonLabel(job: FlowJob, selected: number): string {
+  if (!multiTopic(job)) return selected ? "Seçileni kullan" : "Bir konu seç";
+  return selected ? `Seçilenleri kullan (${selected})` : "Hazırlığın tamamını kullan";
+}
 
 /** Stüdyo ucunun "belgenin tamamı" ifadesi (`studio-setup.tsx` ile aynı; sunucu `isWholeDocumentRequest` ile tanır). */
 export const WHOLE_DOCUMENT_TOPIC = "Belgenin tamamı";
@@ -146,6 +162,13 @@ export type FlowMaterial =
       topicLabel: string;
       documentId: string | null;
     }
+  | {
+      kind: "prep-topics";
+      prepId: string;
+      prepTitle: string;
+      topics: { id: string; label: string }[];
+      documentId: string | null;
+    }
   | { kind: "document"; documentId: string; fileName: string }
   | { kind: "text"; topic: string };
 
@@ -159,11 +182,44 @@ export function materialCard(material: FlowMaterial): {
       return { title: material.prepTitle, detail: "Hazırlığın tamamı" };
     case "prep-topic":
       return { title: material.topicLabel, detail: material.prepTitle };
+    case "prep-topics":
+      return {
+        title: `${material.topics.length} konu`,
+        detail: `${joinTopicLabels(material.topics.map((topic) => topic.label))} · ${material.prepTitle}`,
+      };
     case "document":
       return { title: material.fileName, detail: "Yüklediğin belge" };
     case "text":
       return { title: material.topic, detail: "Yazdığın konu" };
   }
+}
+
+/**
+ * Materyal özetinin kartları: birden çok konuda her konu ayrı numaralı kart (tek tek çıkarılır); öbür türlerde tek kart.
+ */
+export function materialCards(material: FlowMaterial): { key: string; title: string; detail: string }[] {
+  if (material.kind === "prep-topics") {
+    return material.topics.map((topic) => ({ key: topic.id, title: topic.label, detail: material.prepTitle }));
+  }
+  return [{ key: material.kind, ...materialCard(material) }];
+}
+
+/** Bir kartı çıkarınca kalan materyal: iki konudan biri çıkınca tek konu, son kart çıkınca materyal yok. */
+export function withoutMaterialCard(material: FlowMaterial, key: string): FlowMaterial | null {
+  if (material.kind !== "prep-topics") return null;
+  const rest = material.topics.filter((topic) => topic.id !== key);
+  if (rest.length >= 2) return { ...material, topics: rest };
+  if (rest.length === 1) {
+    return {
+      kind: "prep-topic",
+      prepId: material.prepId,
+      prepTitle: material.prepTitle,
+      topicId: rest[0].id,
+      topicLabel: rest[0].label,
+      documentId: material.documentId,
+    };
+  }
+  return null;
 }
 
 /** Yazılan konu stüdyo ucunun kabul ettiği uzunlukta mı (3–500). */
@@ -211,6 +267,14 @@ export function flowLaunchHref(
       params.set("topic", material.topicLabel);
       if (material.documentId) params.set("documentId", material.documentId);
       break;
+    case "prep-topics": {
+      // Uç listeyi `topics` diye alır; `topic` kutuda görünen ad (300 harf sınırına sığar).
+      const labels = material.topics.map((topic) => topic.label);
+      params.set("topic", topicsDisplayLabel(labels));
+      for (const label of labels) params.append("topics", label);
+      if (material.documentId) params.set("documentId", material.documentId);
+      break;
+    }
     case "document":
       params.set("topic", WHOLE_DOCUMENT_TOPIC);
       params.set("documentId", material.documentId);

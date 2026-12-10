@@ -4,6 +4,7 @@ import { documentRunningHeaders, ensureCleanPages } from "@/lib/documents/clean-
 import { loadDocumentGenerationContext, topicScopeLine } from "@/lib/documents/generation-context";
 import { corePageRun } from "@/lib/learning/core-pages";
 import type { TeacherLessonMode } from "@/lib/learning/teacher-lesson";
+import { topicsScopeLine } from "@/lib/learning/studio-topics";
 
 export type StudioTeacherSource = {
   mode: TeacherLessonMode;
@@ -45,12 +46,21 @@ export function conversationTeacherSource(text: string): StudioTeacherSource {
  */
 export async function studioTeacherSource(
   service: SupabaseClient,
-  input: { userId: string; topic: string; documentId?: string | null },
+  input: { userId: string; topic: string; documentId?: string | null; topics?: readonly string[] },
 ): Promise<StudioTeacherSource | null> {
+  // Birden çok konu (10 Aralık 2026): belgesiz istekte yazar konuların adlarını ve "her birine yer ver" satırını alır.
+  const many = input.topics && input.topics.length >= 2 ? input.topics : undefined;
   if (!input.documentId) {
-    return { mode: "topic", pages: [], edges: [], fileName: null, wholeDocument: false, matched: true, scopeLine: "" };
+    const scopeLine = many ? topicsScopeLine(many) : "";
+    return { mode: "topic", pages: [], edges: [], fileName: null, wholeDocument: false, matched: true, scopeLine };
   }
-  const context = await loadDocumentGenerationContext(service, input.userId, input.documentId, input.topic);
+  const context = await loadDocumentGenerationContext(
+    service,
+    input.userId,
+    input.documentId,
+    input.topic,
+    many ? { topics: many } : {},
+  );
   if (!context) return null;
   const edges = await documentRunningHeaders(service, input.documentId);
   const clean = await ensureCleanPages(service, {
@@ -58,7 +68,8 @@ export async function studioTeacherSource(
     documentId: input.documentId,
     // Konu istendiyse bitişik çekirdek (ders gibi tek birim); tamamı istendiyse her konudan seçilmiş
     // sayfalar olduğu gibi (19 Ekim 2026: 8 sayfalık notta podcast son iki dönemi atlıyordu).
-    pages: context.wholeDocument ? context.topicPages : corePageRun(context.topicPages),
+    // Birden çok konuda her konunun sayfaları zaten seçili (toplam ≤ 14); bitişik çekirdeğe kesilmez.
+    pages: context.wholeDocument || context.topicTitles ? context.topicPages : corePageRun(context.topicPages),
     edges,
   });
   if (!clean.length) return null;
@@ -69,6 +80,6 @@ export async function studioTeacherSource(
     fileName: context.fileName,
     wholeDocument: context.wholeDocument,
     matched: context.matched,
-    scopeLine: topicScopeLine(context, input.topic),
+    scopeLine: context.topicTitles ? topicsScopeLine(context.topicTitles) : topicScopeLine(context, input.topic),
   };
 }

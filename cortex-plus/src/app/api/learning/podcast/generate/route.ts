@@ -4,6 +4,8 @@ import { errorResponse, withUser } from "@/lib/api/guards";
 import { parsePodcastLength } from "@/lib/learning/podcast-formats";
 import { runTeacherPodcast } from "@/lib/learning/teacher-podcast-run";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
+import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
+import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 
 const bodySchema = z.object({
   topic: z.string().min(3).max(300),
@@ -11,6 +13,11 @@ const bodySchema = z.object({
   documentId: z.string().uuid().optional(),
   /** Tür ve süre (Özet 1 dk, Diyalog 5, Soru-Cevap 7, Basit 5, Derinlemesine 10); 19 Ekim 2026'dan beri seçilir. */
   length: z.string().max(20).optional(),
+  /**
+   * Birden çok konu (10 Aralık 2026): 2–6 konu; motora giden ad listeden kurulur, belgeyle her konunun sayfaları
+   * birleşir (toplam ≤ 14 sayfa, bedel aynı). Yoksa tek konu (`topic`).
+   */
+  topics: studioTopicsSchema.optional(),
 });
 
 /*
@@ -31,11 +38,13 @@ export async function POST(request: Request) {
 
   const parsedBody = bodySchema.safeParse(await request.json());
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
-  const { topic, documentId } = parsedBody.data;
+  const { documentId } = parsedBody.data;
+  const topics = parsedBody.data.topics ? uniqueTopics(parsedBody.data.topics) : undefined;
+  const topic = studioTopicLabel(parsedBody.data.topic, topics);
   const length = parsePodcastLength(parsedBody.data.length);
 
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
-  const source = await studioTeacherSource(service, { userId, topic, documentId });
+  const source = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
   if (!source) return errorResponse(409, "document_not_ready");
 
   const outcome = await runTeacherPodcast(service, {

@@ -25,11 +25,15 @@ import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import {
   filterTopics,
   FLOW_FILTER_LABEL,
+  FLOW_MAX_TOPICS,
+  multiTopic,
+  topicsButtonLabel,
   FLOW_JOB_INFO,
   FLOW_TOPIC_STATUS_LABEL,
   flowCreateLabel,
   flowLaunchHref,
-  materialCard,
+  materialCards,
+  withoutMaterialCard,
   prepLine,
   topicFilters,
   validTypedTopic,
@@ -66,7 +70,9 @@ export function MaterialFlow({
   const video = job === "video";
   const [step, setStep] = useState<Step>("source");
   const [prepId, setPrepId] = useState<string | null>(null);
-  const [topicId, setTopicId] = useState<string | null>(null);
+  // Seçilen konular, seçim sırasıyla (video tek konu; öbürleri en çok FLOW_MAX_TOPICS).
+  const [picked, setPicked] = useState<string[]>([]);
+  const multi = multiTopic(job);
   const [filter, setFilter] = useState<FlowTopicFilter>("all");
   const [material, setMaterial] = useState<FlowMaterial | null>(null);
   const [allPreps, setAllPreps] = useState(false);
@@ -90,7 +96,9 @@ export function MaterialFlow({
   const back = (): boolean => {
     if (step === "summary") {
       setStep(
-        material?.kind === "prep-topic" || material?.kind === "prep-all"
+        material?.kind === "prep-topic" ||
+          material?.kind === "prep-topics" ||
+          material?.kind === "prep-all"
           ? "topics"
           : "source",
       );
@@ -155,15 +163,26 @@ export function MaterialFlow({
 
   const pickPrep = (id: string) => {
     setPrepId(id);
-    setTopicId(null);
+    setPicked([]);
     setFilter("all");
     setStep("topics");
   };
 
   const useTopics = () => {
     if (!prep) return;
-    const topic = prep.topics.find((item) => item.id === topicId) ?? null;
-    if (topic) {
+    const chosen = picked
+      .map((id) => prep.topics.find((item) => item.id === id))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const topic = chosen.length === 1 ? chosen[0] : null;
+    if (chosen.length >= 2 && multi) {
+      setMaterial({
+        kind: "prep-topics",
+        prepId: prep.id,
+        prepTitle: prep.title,
+        topics: chosen.map((item) => ({ id: item.id, label: item.label })),
+        documentId: prep.documentId,
+      });
+    } else if (topic) {
       setMaterial({
         kind: "prep-topic",
         prepId: prep.id,
@@ -194,7 +213,8 @@ export function MaterialFlow({
   };
 
   const visiblePreps = allPreps ? preps : preps.slice(0, PREPS_SHOWN);
-  const card = material ? materialCard(material) : null;
+  const cards = material ? materialCards(material) : [];
+  const card = cards[0] ?? null;
 
   return (
     <div className="cxm-flow" data-step={step}>
@@ -411,22 +431,32 @@ export function MaterialFlow({
           {topics.length ? (
             <ul
               className="cxm-flow-list"
-              role="radiogroup"
+              role={multi ? "group" : "radiogroup"}
               aria-label="Konular"
             >
               {topics.map((topic) => {
-                const on = topic.id === topicId;
+                const on = picked.includes(topic.id);
+                const full = multi && !on && picked.length >= FLOW_MAX_TOPICS;
                 return (
                   <li key={topic.id}>
                     <button
                       type="button"
-                      role="radio"
+                      role={multi ? "checkbox" : "radio"}
                       aria-checked={on}
+                      disabled={full}
                       className={cn(
                         "cxm-flow-row cxm-flow-topic",
                         on && "is-on",
                       )}
-                      onClick={() => setTopicId(on ? null : topic.id)}
+                      onClick={() =>
+                        setPicked((current) =>
+                          on
+                            ? current.filter((id) => id !== topic.id)
+                            : multi
+                              ? [...current, topic.id]
+                              : [topic.id],
+                        )
+                      }
                     >
                       <span className="cxm-flow-check" aria-hidden>
                         {on ? <Check /> : null}
@@ -453,18 +483,19 @@ export function MaterialFlow({
           ) : (
             <p className="cxm-flow-note">Bu süzgeçte konu yok.</p>
           )}
+          {multi && picked.length >= FLOW_MAX_TOPICS ? (
+            <p className="cxm-flow-note" role="status">
+              Bir seferde en çok {FLOW_MAX_TOPICS} konu seçebilirsin.
+            </p>
+          ) : null}
           <div className="cxm-flow-dock">
             <button
               type="button"
               className="cxm-flow-primary"
               onClick={useTopics}
-              disabled={video && !topicId}
+              disabled={!multi && picked.length === 0}
             >
-              {topicId
-                ? "Seçileni kullan"
-                : video
-                  ? "Bir konu seç"
-                  : "Hazırlığın tamamını kullan"}
+              {topicsButtonLabel(job, picked.length)}
             </button>
           </div>
         </section>
@@ -480,25 +511,27 @@ export function MaterialFlow({
           >
             Materyal
           </h1>
-          {card ? (
+          {cards.length ? (
             <ol className="cxm-flow-materials">
-              <li className="cxm-flow-material">
-                <span className="cxm-flow-material-num" aria-hidden>
-                  1
-                </span>
-                <span className="cxm-flow-row-text">
-                  <strong>{card.title}</strong>
-                  <span>{card.detail}</span>
-                </span>
-                <button
-                  type="button"
-                  className="cxm-flow-remove"
-                  aria-label={`${card.title} materyalini çıkar`}
-                  onClick={() => setMaterial(null)}
-                >
-                  <X aria-hidden />
-                </button>
-              </li>
+              {cards.map((item, index) => (
+                <li key={item.key} className="cxm-flow-material">
+                  <span className="cxm-flow-material-num" aria-hidden>
+                    {index + 1}
+                  </span>
+                  <span className="cxm-flow-row-text">
+                    <strong>{item.title}</strong>
+                    <span>{item.detail}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="cxm-flow-remove"
+                    aria-label={`${item.title} materyalini çıkar`}
+                    onClick={() => setMaterial(material ? withoutMaterialCard(material, item.key) : null)}
+                  >
+                    <X aria-hidden />
+                  </button>
+                </li>
+              ))}
             </ol>
           ) : (
             <p className="cxm-flow-note">Materyal seçmedin.</p>
@@ -513,7 +546,7 @@ export function MaterialFlow({
             </button>
           ) : null}
           <p className="cxm-flow-note">
-            Şimdilik tek materyal: bir konu, hazırlığın tamamı ya da bir belge.
+            Bir seferde bir hazırlıktan en çok {FLOW_MAX_TOPICS} konu, hazırlığın tamamı ya da bir belge.
           </p>
           <div className="cxm-flow-dock">
             <button

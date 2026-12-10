@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { toast } from "sonner";
 import {
   postStudio,
@@ -44,6 +45,7 @@ const CARD_COUNTS = [
 export function FlashcardStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
   conversation = null,
@@ -51,6 +53,8 @@ export function FlashcardStudio({
 }: {
   creditCost: number | null;
   initialTopic?: string;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
   /** Hazır belgeler; seçilirse kartlar yalnızca o belgeden (19 Ekim 2026'dan beri burada seçilir). */
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
@@ -91,6 +95,11 @@ export function FlashcardStudio({
     (next) => void start(next),
   );
 
+  const withTopics = (text: string) => {
+    const topics = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return topics ? { topics } : {};
+  };
+
   async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (!conversation && sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
@@ -113,6 +122,7 @@ export function FlashcardStudio({
       {
         topic,
         count,
+        ...withTopics(topic),
         ...(conversation ? { conversationId: conversation.id } : sourceDocument ? { documentId: sourceDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },
