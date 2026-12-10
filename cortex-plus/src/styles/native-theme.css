@@ -1,0 +1,101 @@
+/*
+  Mobil tema katmanı (10 Aralık 2026, PR-4A). İlk açılışın onaylı dili (nötr siyah #050506, basamaklı nötr yüzeyler,
+  beyaz hap birincil eylem + koyu yazı, kurdele gradyanı yalnız ilerleme, rozet ve kutlama anında) uygulamanın
+  ekranlarına taşınır. Bütün kurallar `html.cx-native` altında: web'de tek satır değişmez. Değerler `first-run.css`ten.
+  Yalnız koyu temada (uygulamanın varsayılanı); açık tema seçen öğrencinin uygulaması bugünkü açık paletle kalır.
+
+  Yazı: metin Plus Jakarta Sans, etiket IBM Plex Mono (ilk açılışın yazı tipleri; değişkenleri `--font-fr-*`). Newsreader
+  italik yalnız ekran başlığındaki tek vurgu kelimesinde, gövdede yok. Web bu yazı tiplerini indirmez: hiçbir web
+  öğesi bu aileleri kullanmaz (yazı tipi dosyası ancak kullanılınca istenir).
+*/
+html.cx-native.dark {
+  --cx-bg-0: #050506;
+  --cx-bg-1: #0f0f12;
+  --cx-bg-2: #17171b;
+  --cx-bg-3: #1f1f24;
+  --cx-bg-4: #2c2c33;
+  --cx-border: #ffffff12;
+  --cx-border-2: #ffffff1f;
+  --cx-dim: rgba(5, 5, 6, 0.82);
+
+  --cx-text-primary: #ffffff;
+  --cx-text-reading: #e7e7ec;
+  --cx-text-secondary: #9a9aa4;
+  --cx-text-tertiary: #85858f;
+  --cx-text-disabled: #55555f;
+  --cx-text-brand: #e7e7ec;
+  --cx-text-on-brand: #050506;
+  --cx-text-inverted: #050506;
+
+  /* Birincil eylem: beyaz hap, koyu yazı. Kurdele gradyanı düğme zemini değil. */
+  --cx-gradient-brand: #ffffff;
+  --cx-brand-strong: #ffffff;
+  --cx-brand-weak: #17171b;
+  --cx-brand-weak-plus: #1f1f24;
+  --c-action: #ffffff;
+  --c-action-hover: #e7e7ec;
+  --c-action-pressed: #d4d4d8;
+  --c-action-soft: #1f1f24;
+  --c-on-action: #050506;
+  --glow-action: none;
+  /* İlerleme, rozet ve kutlama anı: kurdele. */
+  --cx-ribbon: linear-gradient(100deg, #ffa45c, #f0508a 38%, #8b5cf6 66%, #3b82f6 84%, #22d3ee);
+  --cx-gradient-signature: var(--cx-ribbon);
+  --cx-gradient-brand-text: var(--cx-ribbon);
+
+  /* Cam yüzey düz basamağa iner (kenarlıksız kart, basamak rengiyle derinlik). */
+  --cx-glass-background: #17171b;
+  --cx-glass-rim: linear-gradient(180deg, #ffffff1f, #ffffff08);
+  --cx-glass-bevel: none;
+  --cx-shadow-popover: 0 12px 40px rgba(0, 0, 0, 0.55);
+
+  --cx-focus: #7dd3fc;
+}
+
+/* Yazı tipleri: değişkenleri tanımlayan öğede çözülür (yoksa bugünkü yazı tipine düşer; geçersiz değer kalmaz). */
+html.cx-native.dark,
+html.cx-native.dark .cxm-root {
+  --cx-font-sans: var(--font-fr-sans, var(--font-sans, system-ui)), system-ui, sans-serif;
+  --cx-font-mono: var(--font-fr-mono, var(--font-mono, ui-monospace)), ui-monospace, monospace;
+}
+
+html.cx-native.dark :where(body, .cxm-root) {
+  background: var(--cx-bg-0);
+  font-family: var(--cx-font-sans);
+}
+
+/* Sayfa (sheet) hareketi 320–420 ms; hareket azaltmada yok. */
+@media (prefers-reduced-motion: reduce) {
+  html.cx-native.dark :where(.cxm-sheet, .cx-tcs-dialog) {
+    transition: none;
+  }
+}
+
+/*
+  Ana eylem zemini beyaz olunca yazısını sabit beyaz yazan eski kurallar (taranarak bulundu) koyu yazıya çevrilir;
+  yoksa beyaz zeminde beyaz yazı kalırdı.
+*/
+html.cx-native.dark
+  :is(
+    .apw-cta,
+    .apw-cal-day--on,
+    .cp-oral-cta,
+    .cp-oral-mic-btn,
+    .cp-answer-mode em,
+    .cp-paper-primary,
+    .cp-exam-continue,
+    .cp-exam-discover-cta,
+    .cp-subject-add-form button,
+    .cp-send,
+    .cp-prep-basics button:not(.cp-prep-basics-link):not(.cp-prep-basics-delete),
+    .cp-path-jump,
+    .cp-qreport-send,
+    .tf-focus-next,
+    .cp-twin-check,
+    .cp-video-primary,
+    .cp-video-finish,
+    .bg-\[var\(--c-action\)\].text-white,
+    .bg-\[var\(--cp-action\)\].text-white
+  ) {
+  color: var(--c-on-action);
+}

@@ -4209,3 +4209,21 @@ eski ses eşlemesi, sunucu bilinmeyen sesi reddeder, içerik motorlarında karak
 örnekleri, seçici ve Ayarlar satırı, girişten sonra yazım), `mobil-ilk-acilis-v2.test.tsx` (10. adım), e2e
 `ogretmen-karakterleri.spec.ts` (360×800 ve 390×844: şerit, ortalama, seçim, dinle, kaydırma, hareket azaltma; Ayarlar
 satırı web 1280 ve uygulama 390), `canli-ses.spec.ts` (ses ayarları penceresi).
+
+## Mobil tema ve galeri (10 Aralık 2026, PR-4A) — ilk açılışın dili uygulamanın ekranlarına, yalnız uygulamada
+
+Mobil kalite paketinin dördüncü PR'ının ilk yarısı (onay kapısı). Gerçek sayfalar bu PR'da değişmez; yeni parçalar ve
+tema katmanı yalnız galeri fikstüründe yüklenir, 4B'de bağlanır. Göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Tema katmanı yalnız uygulamada:** bütün kurallar `html.cx-native` (ve koyu tema `.dark`) altında; web'de tek satır değişmez (bekçi her seçiciyi tarar). Değerler ilk açılıştan: zemin #050506, basamaklı nötr yüzeyler (#0f0f12 → #2c2c33), metin #fff / #9a9aa4. Açık tema seçen öğrencinin uygulaması bugünkü açık paletle kalır | `src/styles/native-theme.css` |
+| **Birincil eylem beyaz hap, koyu yazı:** `--cx-gradient-brand`, `--cx-brand-strong`, `--c-action` beyaz, `--c-on-action` #050506, `--glow-action` yok. Yazısını sabit beyaz yazan eski ana düğme kuralları (CSS taraması: 17 kural ve iki Tailwind `text-white` düğmesi) uygulamada koyu yazıya çevrilir. **Yeni bir ana düğme yazarken yazı rengi `var(--c-on-action)`**, sabit beyaz yazılmaz; yoksa uygulamada beyaz zemine beyaz yazı kalır. Kurdele gradyanı (`--cx-ribbon`) yalnız ilerleme, rozet ve kutlama anında (`--cx-gradient-signature`) | `native-theme.css` |
+| **Yazı tipi:** metin Plus Jakarta Sans, etiket IBM Plex Mono (ilk açılışın `next/font` değişkenleri `--font-fr-*`); değişken yoksa bugünkü yazı tipine düşer. Kök düzen bu dosyayı ve ilk açılışın yazı tiplerini yüklemez (bekçi) | `native-theme.css`, `first-run-fonts.ts` |
+| **Yeni parçalar** (yalnız çizer, veri ve kural saf dosyada): dört sekme + ayrı 56 px "+" alt çubuğu (`MobileTabBar`), "+" eylem sayfası (`PlusSheet`: Öğretmenine gönder · Çalışma planı · Ders ve tekrar · Kendini dene · Tüm araçlar; alttan sayfa, odak tuzağı, Esc / dışarı / Android geri kapatır, odak "+"ya döner), ana ekran (`MobileHome`: çipler, dosya sekmeli hazırlık kartı, iki hazırlıkta yatay kaydırma ve noktalar, tek birincil "Devam et", "Öğretmenine sor" çubuğu) ve iskeleti (`MobileHomeSkeleton`). Kartlar kenarlıksız, dokunma ≥ 44 px, yazı ≥ 11 px | `src/components/mobile/*`, `src/styles/mobile.css` |
+| **Kural ve metin tek yerde:** gruplar ve sıra (`plusGroups`), stüdyo bedeli `config.ts`'ten (`studioCost`: soru çözümü soru başına, radyo 0 Kredi, Anlatarak Öğren sözlüyle aynı), "+" sayfasının tek satırlık açıklamaları (`PLUS_SHORT_BLURBS`, ≤ 38 karakter), kalan gün rozeti, dosya sekmesi, sor çubuğu cümlesi. Oyun, simülasyon, paket kilidi yok | `src/lib/mobile/home.ts` |
+| **Galeri** `/e2e/mobil/[ekran]`: `ana-ekran` (`?durum=hazirlik|iki|bos`), `arti`, `sinavlar`, `profil`, `ogretmen`, `iskelet`; sabit örnek veri, veritabanısız; uygulama kimliğiyle açılınca tema uygulanır | `src/app/e2e/mobil/[ekran]/` |
+
+Bekçi: `mobil-tema-galeri.test.tsx` (gruplar ve bedeller, kısa açıklamalar, tema seçicileri, web kökü, bileşenler), e2e
+`mobil-tema-galeri.spec.ts` (360×800 ve 390×844: her ekranda zemin #050506, yana taşma 0, yazı ≥ 11 px, dokunma ≥ 44 px,
+yazı/zemin karşıtlığı ≥ 3; "+" 56 px, Esc ve odak dönüşü, dışarı dokunuş; web'de tema yok).
