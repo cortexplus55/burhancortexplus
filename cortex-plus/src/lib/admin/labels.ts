@@ -105,6 +105,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 /** İşlem kaydının "ilgili kayıt" türü (`entity_type`) — ham tablo adı gösterilmez. */
 export const ENTITY_LABELS: Record<string, string> = {
+  user_push_tokens: "Telefon bildirim anahtarı",
   admin_gate: "Yönetim girişi",
   credit_rule: "Kredi kuralı",
   day: "Gün",
