@@ -3,7 +3,7 @@
 import { LIVE_HEADER, splitLiveBody } from "@/lib/ai/chat-live";
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
 import { ONE_MOVE_MAX_CHIPS } from "@/lib/ai/teacher-v2";
-import { useCallback, useRef, useState, useEffect, type ComponentProps } from "react";
+import { useCallback, useContext, useRef, useState, useEffect, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { useLearningTimer } from "@/components/learning/use-learning-timer";
 import { isProblemQuestion, solvedLabel } from "@/lib/learning/solved-card";
@@ -71,11 +71,19 @@ import { SubjectModal } from "@/components/parity/subject-modal";
 import { UploadModal } from "@/components/parity/upload-modal";
 import { MathKeyboard } from "@/components/parity/math-keyboard";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
-import { HOME_START_EVENT, TUTOR_HISTORY_EVENT, type TutorHistoryDetail } from "@/lib/ui/home-events";
+import { HOME_SEND_EVENT, HOME_START_EVENT, TUTOR_HISTORY_EVENT, type HomeSendDetail, type TutorHistoryDetail } from "@/lib/ui/home-events";
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
 import { AiNotice } from "@/components/legal/ai-notice";
 import { TutorReplyView } from "@/components/chat/tutor-reply-view";
-import { useSelectedCockpitPrepId, useSelectedCockpitPrepTitle } from "@/components/parity/home-selection";
+import {
+  HomeSelectionContext,
+  useSelectCockpitPrep,
+  useSelectedCockpitPrepId,
+  useSelectedCockpitPrepTitle,
+} from "@/components/parity/home-selection";
+import { TeacherContextStrip } from "@/components/mobile/teacher-context-strip";
+import { resolveContextPrepId, teacherContextOptions } from "@/lib/mobile/teacher-context";
+import { useNativeApp } from "@/lib/platform/use-native-app";
 import { SourceModePill } from "@/components/chat/source-mode-pill";
 import { TutorModeSwitcher } from "@/components/chat/tutor-mode-switcher";
 import { TeacherDossierPanel } from "@/components/chat/teacher-dossier-panel";
@@ -424,6 +432,7 @@ function ChatPanelSession({
   examChrome = false,
   homeCockpit,
   homeTools,
+  mobileHome,
   onLiveTalk,
   liveTalkSlot,
   studentFirstName,
@@ -457,6 +466,12 @@ function ChatPanelSession({
   homeCockpit?: React.ReactNode;
   /** İnce çubuktaki ok düğmesinin açtığı çalışma araçları tepsisi (bir bağlantıya basınca kapanır). */
   homeTools?: React.ReactNode;
+  /**
+   * Mobil ana ekran (10 Aralık 2026, PR-4B; yalnız uygulamada, sayfa sunucuda karar verir): boş ekranda selam, gösterge
+   * ve kartlar yerine bu çizilir; yazma alanı gizlenir, "Öğretmenine sor" çubuğu öğretmenin ilk sözünü açar. Sohbet
+   * başlayınca bugünkü görünüm sürer.
+   */
+  mobileHome?: React.ReactNode;
   initialConversationId?: string;
   initialDocumentId?: string;
   initialMessages?: Message[];
@@ -522,6 +537,12 @@ function ChatPanelSession({
   // Ana ekranda seçili hazırlık (15 Kasım 2026): sohbet o hazırlığın bağlamında başlar; hazırlık sohbetinde prepId geçerli.
   const cockpitPrepId = useSelectedCockpitPrepId();
   const cockpitPrepTitle = useSelectedCockpitPrepTitle();
+  // Öğretmen ekranının bağlam şeridi (10 Aralık 2026, mobil PR-6; yalnız uygulamada): "Genel" seçilince mesaj hiçbir
+  // hazırlığın bağlamında gitmez. Şeridin hazırlık listesi ana ekranın seçiminden.
+  const nativeApp = useNativeApp();
+  const homeSelection = useContext(HomeSelectionContext);
+  const selectCockpitPrep = useSelectCockpitPrep();
+  const [contextGeneral, setContextGeneral] = useState(false);
   // Kurucuda kota ve mesaj başı maliyet satırı yok: hiçbir mesaj kredi düşürmüyor.
   const founder = shellAccount?.isAdmin === true;
   const allowAdvanced = shellAccount?.audience === "sigma";
@@ -1955,7 +1976,12 @@ function ChatPanelSession({
     if (v3) setWaitStartedAt(startedAt);
     // Öğretmen v3: karşılama, ana ekranda seçim yokken en son çalışılan hazırlığı anar; aynı hazırlık bağlam olarak gider
     // (sahipliği sunucu doğrular).
-    const contextPrepId = options?.contextPrepId ?? cockpitPrepId ?? (v3 ? fallbackPrep?.id : undefined);
+    const contextPrepId = resolveContextPrepId({
+      explicit: options?.contextPrepId,
+      general: contextGeneral,
+      cockpit: cockpitPrepId,
+      fallback: v3 ? (fallbackPrep?.id ?? null) : null,
+    });
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -2210,7 +2236,9 @@ function ChatPanelSession({
   const showParityEmpty = isParitySor && messages.length === 0 && !loading;
   const showParityThread = isParitySor && (messages.length > 0 || loading);
   /** Ana ekran göstergesi (13 Kasım 2026): boş ekranda beş parça, yazma alanı ince çubuk. */
-  const cockpitMode = Boolean(homeCockpit) && showParityEmpty && !examChrome;
+  // Ek seçilince (fotoğraf, dosya) ana ekran kalkar, yazma alanı ve üç niyet görünür.
+  const mobileHomeMode = Boolean(mobileHome) && showParityEmpty && !examChrome && !pendingFile && !pendingRemote;
+  const cockpitMode = Boolean(homeCockpit) && showParityEmpty && !examChrome && !mobileHomeMode;
   // Öğretmen v3'te ana ekranda da sohbetin kapsülü (30 Kasım 2026, sadeleştirme): ince çubuk ve geniş kutu yok.
   const slimComposer = cockpitMode && !wideComposer && !v3;
 
@@ -2279,6 +2307,29 @@ function ChatPanelSession({
     // openWelcome her çizimde yeniden kuruluyor; tetikleyiciler aşağıdakiler.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examChrome, isParitySor, startGreeting, messages.length, v3]);
+
+  // "+" sayfasının "Öğretmenine gönder" satırları (10 Aralık 2026, PR-4B): aynı dokunuşta kamera ya da galeri açılır;
+  // başka sayfadan gelindiyse (dokunuş yok) dosya penceresi açılır. "Soru yaz" öğretmenin ilk sözünü açar.
+  useEffect(() => {
+    if (examChrome || !isParitySor) return;
+    const onSend = (event: Event) => {
+      const detail = (event as CustomEvent<HomeSendDetail>).detail;
+      if (!detail) return;
+      event.preventDefault();
+      if (detail.kind === "yaz") {
+        window.dispatchEvent(new Event(HOME_START_EVENT));
+        return;
+      }
+      if (detail.arrived || detail.kind === "dosya") {
+        setUploadOpen(true);
+        return;
+      }
+      if (detail.kind === "kamera") cameraInputRef.current?.click();
+      else fileInputRef.current?.click();
+    };
+    window.addEventListener(HOME_SEND_EVENT, onSend);
+    return () => window.removeEventListener(HOME_SEND_EVENT, onSend);
+  }, [examChrome, isParitySor]);
 
   // Öneri çipleri yalnızca dolu, hatasız bir yanıtın ardından çıkıyor:
   // yazarken, hata ekranında ya da kullanıcı sırasındayken görünmüyor.
@@ -2863,6 +2914,7 @@ function ChatPanelSession({
   */
   if (v3Thread) {
     const welcomeOpen = !loading && liveEntries.length === 0 && messages.length > 0 && messages.every((item) => item.local);
+    const contextOptions = nativeApp ? teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null) : [];
     const lastIndex = messages.length - 1;
     // Çok sorulu sayfada sıradaki soru öğrenci balonu olmadan istenir: çözüm beklenirken de bekleme satırı görünür.
     const pendingRow = loading && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
@@ -2887,6 +2939,7 @@ function ChatPanelSession({
               {welcomeOpen ? (
                 <TeacherV3Welcome
                   firstName={studentFirstName}
+                  minimal={nativeApp}
                   prepTitle={cockpitPrepTitle ?? fallbackPrep?.title ?? null}
                   disabled={loading || liveOn}
                   onPick={(text) => void send(text, false, undefined, false, { welcomeAnswer: true })}
@@ -3041,6 +3094,20 @@ function ChatPanelSession({
             </button>
           ) : null}
           <div ref={v3DockRef} className="cx-v3-dock">
+            {nativeApp && welcomeOpen && !liveOn && !liveTalkSlot && contextOptions.length ? (
+              <TeacherContextStrip
+                options={contextOptions}
+                selectedId={contextGeneral ? null : (cockpitPrepId ?? fallbackPrep?.id ?? null)}
+                onSelect={(prepId) => {
+                  if (prepId === null) {
+                    setContextGeneral(true);
+                    return;
+                  }
+                  setContextGeneral(false);
+                  selectCockpitPrep(prepId);
+                }}
+              />
+            ) : null}
             {liveTalkSlot || liveOn ? null : dossierAnchor}
             {liveTalkSlot ??
               (liveOn ? (
@@ -3169,8 +3236,9 @@ function ChatPanelSession({
               </div>
             </div>
           ) : null}
+          {mobileHomeMode ? <div className="cxm-home-stage">{mobileHome}</div> : null}
           {cockpitMode ? <div className="cx-home-stage">{homeCockpit}</div> : null}
-          {showParityEmpty && !examChrome && !cockpitMode ? (
+          {showParityEmpty && !examChrome && !cockpitMode && !mobileHomeMode ? (
             <div className={cn("cp-sor-hero", heroFooter || heroLead ? "cp-sor-hero--rich" : null, heroLead ? "cp-sor-hero--lead" : null)}>
               <h1 className="cp-sor-hero-title">
                 {greetingLine ?? "Merhaba!"}
@@ -4013,21 +4081,20 @@ function ChatPanelSession({
           }}
         />
         {/* "+" menüsündeki "Fotoğraf çek" ana ekranda da arka kamerayı açar (30 Kasım 2026, canlı test: giriş yalnız
-            sohbet ekranında vardı, ana ekranda düğme hiçbir şey yapmıyordu). */}
-        {v3 ? (
-          <input
-            ref={cameraInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) attachPending(file);
-            }}
-          />
-        ) : null}
+            sohbet ekranında vardı, ana ekranda düğme hiçbir şey yapmıyordu). 10 Aralık 2026 (PR-4B): alt çubuğun "+"
+            sayfasındaki "Kamera" her görünümde aynı girişi açar. */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) attachPending(file);
+          }}
+        />
 
         {moodBubble}
         {/* Öğretmen v3 ana ekranında eski araç satırı yok: periyodik tablo "+" menüsünden, burada açılır. */}

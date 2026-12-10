@@ -5,26 +5,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /*
-  Mobil ilk açılış akışı v2 (6 Aralık 2026): karşılamadan "Planımı kaydet"e 18 adım.
-  TASARIM TEK KAYNAK (ürün sahibinin kararı, 6 Aralık 2026: "bu tasarımın aynısı olacak; site kuralları mobil için
-  geçerli değil"): metinler, seçenekler, yazı tipleri ve sayfalar onaylanan prototipten birebir.
+  Mobil ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026): karşılamadan "Planımı kaydet"e 12 adım.
+  Görünüm, yazı tipleri ve geçişler onaylanan kurdele tasarımından; tanışma ve "hepsi bu kadar" ara ekranları kalktı,
+  sınava kalan süre ile zorlandığın dersler tek ekranda, plan kuruluyor plan adımının girişi.
   - Kurallar saf (`first-run.ts`): zorunlu seçim, atlanabilir adımlar, geri, hedef değişince sıfırlama, dakika dağılımı,
     saat → hatırlatma saati, cevapların kayıttaki bildiğimiz değerlere eşlemesi.
   - Ekran yalnız uygulamada, cihaz başına bir kez; eski karşılamayı görmüş cihaz yeniden görmez.
-  - "Planını kaydet" ve "Giriş yap" sayfaları tasarımdaki gibi Apple / Google / e-posta düğmeleriyle. Kayıtta düğmeler
-    kayıt sihirbazının hesap adımına bırakır (yaş beyanı ve metin onayları orada), cevaplar ön dolum olarak taşınır;
-    girişte Apple ve Google sistemin güvenli penceresini açar.
+  - "Planını kaydet" ve "Giriş yap" sayfaları tasarımdaki gibi Apple / Google / e-posta düğmeleriyle. Kayıt sayfanın
+    içinde biter (10 Aralık 2026, PR-2): yaş beyanı ve iki okumalı onay sayfada; eksik onay vurgulanır, düğme çalışmaz.
+    Apple / Google yükü bırakıp sistemin güvenli penceresini `/kayit/tamamla` dönüşüyle açar; e-posta sayfanın içinde
+    hesap açar ve öğrenciyi doğrudan ana ekrana götürür.
   - Geçiş süreleri ve eğrileri stil dosyasında sabit (onaylanan tasarımın ölçüleri).
 */
 
 const native = vi.hoisted(() => ({ value: true, platform: "ios" as "ios" | "android" }));
-const nav = vi.hoisted(() => ({ push: vi.fn(), pathname: "/kayit" }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), pathname: "/kayit" }));
+const signup = vi.hoisted(() => ({ complete: vi.fn(async (_payload: unknown) => ({ ok: true as const, redirectTo: "/ogretmen" })) }));
 const haptic = vi.hoisted(() => vi.fn(async () => undefined));
-const mobile = vi.hoisted(() => ({ nativeOAuth: true as boolean | null }));
+const mobile = vi.hoisted(() => ({
+  nativeOAuth: true as boolean | null,
+  providers: { google: true, apple: true } as { google: boolean; apple: boolean } | null,
+}));
 const oauth = vi.hoisted(() => ({ start: vi.fn(async () => "opened" as string) }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: () => undefined, push: nav.push }),
+  useRouter: () => ({ refresh: () => undefined, push: nav.push, replace: nav.replace }),
   usePathname: () => nav.pathname,
 }));
 vi.mock("@/lib/platform/native", async (importOriginal) => {
@@ -33,9 +38,13 @@ vi.mock("@/lib/platform/native", async (importOriginal) => {
 });
 vi.mock("@/components/native/first-run/first-run-fonts", () => ({ FIRST_RUN_FONT_CLASS: "fr-fonts" }));
 vi.mock("@/lib/platform/mobile-config-client", () => ({
-  loadMobileConfig: async () => (mobile.nativeOAuth === null ? null : { nativeOAuth: mobile.nativeOAuth }),
+  loadMobileConfig: async () =>
+    mobile.nativeOAuth === null ? null : { nativeOAuth: mobile.nativeOAuth, providers: mobile.providers },
 }));
 vi.mock("@/lib/platform/native-auth", () => ({ startNativeOAuth: oauth.start }));
+const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(async () => ({ error: null as null | { message: string } })) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signInWithPassword: auth.signInWithPassword } }) }));
+vi.mock("@/app/kayit/actions", () => ({ completeSignup: signup.complete }));
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 
@@ -53,6 +62,7 @@ afterEach(() => {
   native.platform = "ios";
   nav.pathname = "/kayit";
   mobile.nativeOAuth = true;
+  mobile.providers = { google: true, apple: true };
   window.localStorage.clear();
 });
 
@@ -61,9 +71,12 @@ describe("kurallar (saf)", async () => {
   const { GRADE_OPTIONS, GOAL_OPTIONS } = await import("@/lib/parity/signup");
   const { STUDY_SLOTS } = await import("@/lib/notifications/schedule");
 
-  it("zorunlu seçim yapılmadan ana düğme kapalı; atlanabilir adımlar listeli", () => {
+  it("on iki adım: sıra sabit; zorunlu seçim yapılmadan ana düğme kapalı; atlanabilir adımlar listeli", () => {
+    expect(fr.STEP_COUNT).toBe(12);
+    expect(Object.values(fr.STEP)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(Object.keys(fr.STEP)).toEqual(["welcome", "name", "goal", "detail", "focus", "demo", "minutes", "commit", "time", "style", "source", "ready"]);
     const empty = fr.EMPTY_ANSWERS;
-    for (const step of [fr.STEP.name, fr.STEP.goal, fr.STEP.detail, fr.STEP.examDate, fr.STEP.subjects, fr.STEP.pains, fr.STEP.demo, fr.STEP.learn, fr.STEP.source]) {
+    for (const step of [fr.STEP.name, fr.STEP.goal, fr.STEP.detail, fr.STEP.focus, fr.STEP.demo, fr.STEP.source]) {
       expect(fr.nextBlocked(step, empty), `adım ${step}`).toBe(true);
     }
     for (const step of [fr.STEP.welcome, fr.STEP.minutes, fr.STEP.time, fr.STEP.style, fr.STEP.ready]) {
@@ -71,18 +84,31 @@ describe("kurallar (saf)", async () => {
     }
     expect(fr.nextBlocked(fr.STEP.name, { ...empty, name: "E" })).toBe(true);
     expect(fr.nextBlocked(fr.STEP.name, { ...empty, name: "Elif" })).toBe(false);
-    expect([...fr.SKIPPABLE].sort((a, b) => a - b)).toEqual([fr.STEP.examDate, fr.STEP.subjects, fr.STEP.pains, fr.STEP.demo, fr.STEP.learn, fr.STEP.source]);
+    // Odak ekranı: sınav tarihi seçilince açılır; dersler isteğe bağlı ve düğmede sayılır.
+    expect(fr.nextBlocked(fr.STEP.focus, { ...empty, subjects: ["Fizik"] })).toBe(true);
+    expect(fr.nextBlocked(fr.STEP.focus, { ...empty, examDate: "ay" })).toBe(false);
+    expect(fr.focusCtaLabel({ ...empty, subjects: ["Fizik", "Kimya"] })).toBe("Devam · 2 ders");
+    expect(fr.focusCtaLabel(empty)).toBe("Devam");
+    expect([...fr.SKIPPABLE].sort((a, b) => a - b)).toEqual([fr.STEP.focus, fr.STEP.demo, fr.STEP.source]);
     // Ad, hedef ve sınıf atlanamaz: kayıt sihirbazının ön dolumu bunlara dayanır.
     for (const step of [fr.STEP.name, fr.STEP.goal, fr.STEP.detail]) expect(fr.SKIPPABLE).not.toContain(step);
   });
 
-  it("geri: ara ekranlara dönülmez; ilk ekranda, plan kurulurken ve plan hazırda geri yok", () => {
+  it("geri: ilk ekranda ve plan adımında geri yok; plan adımına kurdele perdesiyle girilir", () => {
     expect(fr.previousStep(fr.STEP.welcome)).toBeNull();
     expect(fr.previousStep(fr.STEP.name)).toBe(fr.STEP.welcome);
     expect(fr.previousStep(fr.STEP.goal)).toBe(fr.STEP.name);
+    expect(fr.previousStep(fr.STEP.focus)).toBe(fr.STEP.detail);
     expect(fr.previousStep(fr.STEP.time)).toBe(fr.STEP.commit);
-    for (const step of [fr.STEP.done, fr.STEP.build, fr.STEP.ready]) expect(fr.previousStep(step)).toBeNull();
-    expect([...fr.WIPE_INTO]).toEqual([fr.STEP.meet, fr.STEP.done, fr.STEP.ready]);
+    expect(fr.previousStep(fr.STEP.source)).toBe(fr.STEP.style);
+    expect(fr.previousStep(fr.STEP.ready)).toBeNull();
+    expect([...fr.WIPE_INTO]).toEqual([fr.STEP.ready]);
+  });
+
+  it("ad ekranındaki öğretmen baloncuğu adı yazılınca tanışır (tanışma ekranının yerine)", () => {
+    expect(fr.teacherGreeting("")).toBe("Merhaba! Ben senin özel öğretmeninim. Notunu getir, birlikte çözelim.");
+    expect(fr.teacherGreeting("e")).toBe("Merhaba! Ben senin özel öğretmeninim. Notunu getir, birlikte çözelim.");
+    expect(fr.teacherGreeting(" elif ")).toBe("Merhaba Elif, tanıştığımıza sevindim. Planını birlikte kuralım, bir dakika sürer.");
   });
 
   it("hedef değişince ayrıntı ve dersler sıfırlanır; aynı hedefte kalır", () => {
@@ -146,7 +172,7 @@ describe("kurallar (saf)", async () => {
     expect(fr.reminderHourFor(7)).toBeNull();
   });
 
-  it("metinler ve seçenekler onaylanan tasarımdan birebir", () => {
+  it("metinler ve seçenekler: tasarımdan; 10 Aralık 2026'da değişenler kredi modeline ve 12 adıma göre", () => {
     expect(fr.GOALS.map((goal) => [goal.title, goal.hint])).toEqual([
       ["Lise & Yazılı", "9–12. sınıf · dönem yazılıları"],
       ["YKS & LGS Kampı", "TYT · AYT · LGS"],
@@ -169,20 +195,21 @@ describe("kurallar (saf)", async () => {
     expect(fr.SUBS).toEqual({
       [fr.STEP.name]: "Öğretmenin seni adınla çağıracak.",
       [fr.STEP.goal]: "Müfredatı ve soru tipini ona göre kurarız.",
-      [fr.STEP.examDate]: "Planı kalan güne göre sıkıştırır ya da yayarız.",
-      [fr.STEP.subjects]: "Birden fazla seçebilirsin.",
-      [fr.STEP.pains]: "Dürüst ol, plan buna göre kurulur.",
+      [fr.STEP.focus]: "Planı kalan güne sığdırır, zor dersi öne alırız.",
       [fr.STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
       [fr.STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
       [fr.STEP.time]: "Şeridi sürükle, çalışma saatini seç.",
-      [fr.STEP.learn]: "Dokun ve nasıl olduğuna bak. Hepsini seçebilirsin.",
-      [fr.STEP.style]: "İstediğin an değiştirebilirsin.",
-      [fr.STEP.source]: "Hesap açmadan dene. Beğenirsen kaydedersin.",
+      // 10 Aralık 2026 (PR-3): 10. adım öğretmen karakterini seçer.
+      [fr.STEP.style]: "Sesini dinle, sana uyanı seç. İstediğin an değiştirirsin.",
+      [fr.STEP.source]: "Seçimini saklarız. Hesabın açılıp doğrulanınca ilk dersin bununla başlar.",
     });
+    expect(fr.headlineFor(fr.STEP.focus, fr.EMPTY_ANSWERS)).toBe("~Sınavın ne zaman,/hangi ders *zor?*");
     expect(fr.SOURCES.map((item) => item.hint)).toEqual(["Defterin ya da takıldığın soru", "PDF, PPTX, DOCX · 80+ sayfa olur", "Dosya yüklemeden tek dokunuşla"]);
-    expect(fr.COPY.doneText).toBe("hepsi bu kadar. Şimdi sana özel planını kuruyorum.");
+    expect(fr.COPY.start).toBe("25 Kredi Hediye · Hemen Başla");
+    expect(`${fr.COPY.sampleLead} ${fr.COPY.sampleStrong}`).toBe("Kaydetmeden önce örnek dersi incele");
+    expect(fr.COPY.demoGeneric).toBe("Sıradan çözümler · 49 N");
     expect(fr.COPY.building).toBe("Planın kuruluyor");
-    expect(fr.COPY.sheetBody).toBe("Planın, ilerlemen ve ilk dersin tüm cihazlarında seninle olsun. Ücretsiz başla, kart istemiyoruz.");
+    expect(fr.COPY.sheetBody).toBe("Planın ve ilerlemen tüm cihazlarında seninle olsun. Hesabın doğrulanınca 25 Kredi Hediye yüklenir.");
     expect(fr.COPY.loginTitle).toBe("~Tekrar/*hoş* *geldin.*");
     expect(fr.COPY.loginBody).toBe("Hesabınla devam et. Planın ve ilerlemen yerinde.");
     expect(fr.buildItems(45).map((item) => item.text).slice(0, 3)).toEqual(["Müfredatın ve soru tipin eşleniyor", "Zorlandığın dersler öne alınıyor", "Günlük 45 dakikan yerleşiyor"]);
@@ -197,8 +224,12 @@ describe("kurallar (saf)", async () => {
   it("saklanan cevap doğrulanır: bozuk kayıt null, tanınmayan değer atılır", () => {
     expect(fr.parseAnswers("{")).toBeNull();
     expect(fr.parseAnswers(null)).toBeNull();
-    const parsed = fr.parseAnswers(JSON.stringify({ name: "Elif", goal: "x", detail: "s9", minutes: 999, startHour: 3, style: "?", learn: ["oku", "uçarak"], pains: ["anla", "zz"] }));
-    expect(parsed).toMatchObject({ name: "Elif", goal: "", detail: "", minutes: fr.MINUTES_MAX, startHour: fr.HOUR_MIN, style: "adim", learn: ["oku"], pains: ["anla"] });
+    const parsed = fr.parseAnswers(JSON.stringify({ name: "Elif", goal: "x", detail: "s9", minutes: 999, startHour: 3, style: "?", source: "uçak", learn: ["oku"], pains: ["anla"] }));
+    expect(parsed).toMatchObject({ name: "Elif", goal: "", detail: "", minutes: fr.MINUTES_MAX, startHour: fr.HOUR_MIN, style: "adim", source: "" });
+    // Kalkan anketlerin (öğrenme biçimi, zorluklar) eski kayıttaki değerleri taşınmaz.
+    expect(parsed).not.toHaveProperty("learn");
+    expect(parsed).not.toHaveProperty("pains");
+    expect(fr.parseAnswers(JSON.stringify({ source: "hazir" }))?.source).toBe("hazir");
   });
 
   it("başlık biçimi: satır, gri satır ve tırnaklı vurgu", () => {
@@ -218,44 +249,56 @@ describe("ekran", async () => {
   const fr = await import("@/lib/platform/first-run");
   const storage = await import("@/lib/platform/first-run-storage");
   const { runNativeBackHandler } = await import("@/lib/platform/native-back-intercept");
+  const ch = await import("@/lib/teacher/characters");
 
   const tick = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const stepOf = () => Number(document.querySelector(".cpfr")?.getAttribute("data-step"));
   const next = () => {
-    fireEvent.click(screen.getByRole("button", { name: /^(Devam|Ücretsiz başla|Hadi başlayalım|Planımı hazırla)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Devam|25 Kredi Hediye|Planımı hazırla)/ }));
     tick(1200);
   };
   const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
-  function walkToReady(onClose = vi.fn()) {
+  function walkToReady(onClose = vi.fn(), seen: number[] = []) {
+    const mark = () => {
+      if (!seen.includes(stepOf())) seen.push(stepOf());
+    };
     render(<NativeFirstRun onClose={onClose} />);
+    mark();
     next();
+    mark();
     fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "elif" } });
     next();
-    tick(4000);
-    next();
+    mark();
     choose(/Lise & Yazılı/);
     next();
+    mark();
     choose("12. sınıf");
     next();
+    mark();
+    // Sınava kalan + zorlandığın dersler tek ekranda.
     choose("2–4 hafta içinde");
-    next();
     choose("Fizik");
+    expect(screen.getByRole("button", { name: /^Devam · 1 ders/ })).toBeTruthy();
     next();
-    choose(/Anlamadan ezberliyorum/);
-    next();
+    mark();
     choose(/50 N/);
     next();
+    mark();
     next();
+    mark();
     // Hedefi kilitle: klavye ve ekran okuyucu yolu (detail 0).
     fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
     tick(3000);
+    mark();
     next();
-    choose(/Okuyarak/);
+    mark();
     next();
-    next();
+    mark();
     choose(/Fotoğraf çek/);
     next();
-    tick(4000);
+    mark();
+    // Plan kuruluyor (~6 sn) → kurdele perdesi → plan kartı.
     tick(12_000);
     return onClose;
   }
@@ -267,30 +310,84 @@ describe("ekran", async () => {
     });
   };
 
-  it("mutlu yol: 18 adım, sonda tasarımdaki kayıt sayfası; cevaplar saklanır ve sihirbaza ön dolum olur", async () => {
-    const onClose = walkToReady();
+  /** Kayıt sayfasında yaş ve iki okumalı onay (jsdom'da metin kaydırma gerektirmeden sona ulaşmış sayılır). */
+  async function giveConsent() {
+    fireEvent.click(screen.getByRole("radio", { name: "18 yaşında ya da büyüğüm" }));
+    for (const name of [/KVKK Aydınlatma Metni'ni okudum/, /Kullanım Koşulları'nı okudum/]) {
+      fireEvent.click(screen.getByRole("checkbox", { name }));
+      await flush();
+      tick(400);
+      const confirm = screen.getAllByRole("button", { name: "Okudum, onaylıyorum" }).at(-1) as HTMLButtonElement;
+      expect(confirm.disabled).toBe(false);
+      fireEvent.click(confirm);
+      await flush();
+      tick(400);
+    }
+  }
+
+  it("mutlu yol: 12 adım, sonda tasarımdaki kayıt sayfası; cevaplar ve ilk adım saklanır, sihirbaza ön dolum olur", async () => {
+    const seen: number[] = [];
+    const onClose = walkToReady(vi.fn(), seen);
     await flush();
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(document.querySelector(".cpfr")?.getAttribute("data-phase")).toBe("plan");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Elif");
     expect(screen.getByText("Lise · 12. sınıf")).toBeTruthy();
     expect(screen.getByText("Fizik")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Kaydetmeden önce ilk dersi dene" })).toBeTruthy();
+    // Plan kartında seçilen ilk adım ve ne zaman başlayacağı.
+    const first = document.querySelector('[data-first-step="foto"]');
+    expect(first?.textContent).toContain("Fotoğraf çek");
+    expect(first?.textContent).toContain("Hesabın doğrulanınca başlar");
+    expect(screen.getByRole("button", { name: "Kaydetmeden önce örnek dersi incele" })).toBeTruthy();
+    // Hesap açılmadan ilk adım saklanmaz bile: yalnız "Planımı kaydet"te.
+    expect(storage.readFirstRunStart()).toBeNull();
     choose(fr.COPY.save);
     const sheet = screen.getByRole("dialog", { name: fr.COPY.saveLabel });
     expect(sheet.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Çalışma planını kaydet.");
     expect(sheet.textContent).toContain(fr.COPY.sheetBody);
-    expect(sheet.textContent).toContain("45 dk / gün · Akşam · Adım adım");
-    expect(sheet.textContent).toContain("Devam ederek Kullanım Koşulları ve Gizlilik Politikası’nı kabul etmiş olursun.");
+    // 10 Aralık 2026 (PR-3): profil satırında anlatım stili yerine öğretmen karakteri (varsayılan Bilge).
+    expect(sheet.textContent).toContain("45 dk / gün · Akşam · Bilge");
+    // Kayıtta onay açık ve okumalı: "devam ederek kabul" satırı yok, yaş ve iki ayrı kutu var.
+    expect(sheet.textContent).not.toContain("Devam ederek Kullanım Koşulları");
+    expect(sheet.querySelector('[data-row="age"]')).not.toBeNull();
+    expect(screen.getByRole("checkbox", { name: /KVKK Aydınlatma Metni'ni okudum/ })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /Kullanım Koşulları'nı okudum/ })).toBeTruthy();
+    // Sınıf ayrıntıdan geldiği için sınıf sorusu yok.
+    expect(sheet.querySelector('[data-row="grade"]')).toBeNull();
     // iOS: Apple (beyaz), Google (koyu), e-posta; sırası tasarımdaki gibi.
     expect([...sheet.querySelectorAll("button.sb")].map((button) => [button.textContent, button.className])).toEqual([
       [fr.COPY.withApple, "sb w"],
       [fr.COPY.withGoogle, "sb d"],
       [fr.COPY.withEmail, "sb k"],
     ]);
+    // Onay vermeden Apple: pencere açılmaz, eksik satır vurgulanır ve söylenir.
     choose(fr.COPY.withApple);
-    // Kayıtta düğme hesap adımına bırakır: yaş beyanı ve metin onayları orada; giriş penceresi burada açılmaz.
     expect(oauth.start).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
+    expect(sheet.querySelector('[data-row="age"]')?.hasAttribute("data-missing")).toBe(true);
+    expect(sheet.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(storage.readFirstRunStart()).toBeNull();
+    await giveConsent();
+    expect(sheet.querySelector("[data-missing]")).toBeNull();
+    expect(sheet.querySelector('[role="alert"]')).toBeNull();
+    choose(fr.COPY.withApple);
+    await flush();
+    // Yük bırakılır (dönüşte `/kayit/tamamla` yazar), sistemin penceresi kayıt dönüşüyle açılır.
+    expect(oauth.start).toHaveBeenCalledWith("apple", "/kayit/tamamla");
+    const payload = JSON.parse(window.localStorage.getItem("cortex-signup-payload") ?? "{}");
+    expect(payload).toMatchObject({
+      role: "student",
+      fullName: "elif",
+      gradeLevel: "12. sınıf",
+      learningGoal: "Okul sınavları",
+      tutorStyle: "step_by_step",
+      termsAccepted: true,
+      kvkkAccepted: true,
+      ageConfirmed: true,
+      ageDeclaration: { minor: false, guardianAck: false },
+    });
+    expect(Object.keys(payload.consentEvidence).sort()).toEqual(["kullanim_kosullari", "kvkk_aydinlatma"]);
+    // 10 Aralık 2026: pencere açılınca akış "görüldü" sayılmaz; oturum açılınca öğrenci kabuğu işaretler.
+    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBeNull();
     expect(storage.readFirstRunSignupPreset()).toEqual({
       fullName: "elif",
       gradeLevel: "12. sınıf",
@@ -298,11 +395,171 @@ describe("ekran", async () => {
       focusSubject: "Fizik",
       tutorStyle: "step_by_step",
     });
-    // Zaten kayıt sayfasındayız: yönlendirme yok, sihirbaz olayla dolar.
+    expect(storage.readFirstRunStart()).toMatchObject({ source: "foto" });
+    // Sihirbaz açılmaz: yönlendirme yok.
     expect(nav.push).not.toHaveBeenCalled();
   });
 
-  it("Android'de Apple yok, Google beyaz; uygulamada bu giriş kapalıysa yalnız e-posta", async () => {
+  it("e-postayla kayıt sayfanın içinde biter: hesap açılır, kayıt tamamlanır, ana ekran açılır", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const onClose = walkToReady(vi.fn());
+    await flush();
+    choose(fr.COPY.save);
+    const sheet = screen.getByRole("dialog", { name: fr.COPY.saveLabel });
+    // Onaysız e-posta: kayıt görünümü açılmaz.
+    choose(fr.COPY.withEmail);
+    expect(screen.queryByRole("button", { name: fr.COPY.createAccount })).toBeNull();
+    expect(sheet.querySelector('[data-row="age"]')?.hasAttribute("data-missing")).toBe(true);
+    await giveConsent();
+    choose(fr.COPY.withEmail);
+    const email = screen.getByLabelText(fr.COPY.emailLabel);
+    const password = screen.getByLabelText(fr.COPY.passwordLabel);
+    fireEvent.change(email, { target: { value: "elif@example.com" } });
+    // Zayıf şifre: istek atılmaz, alanın altında söylenir.
+    fireEvent.change(password, { target: { value: "kisa" } });
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.createAccount }));
+    await flush();
+    expect(calls).toHaveLength(0);
+    expect(screen.getByRole("alert").textContent).toContain("en az 8");
+    fireEvent.change(password, { target: { value: "Guclu1234" } });
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.createAccount }));
+    await flush();
+    await flush();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("/api/auth/signup");
+    expect(calls[0].body).toMatchObject({
+      email: "elif@example.com",
+      password: "Guclu1234",
+      fullName: "elif",
+      gradeLevel: "12. sınıf",
+      learningGoal: "Okul sınavları",
+      termsAccepted: true,
+      kvkkAccepted: true,
+      ageConfirmed: true,
+    });
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "elif@example.com", password: "Guclu1234" });
+    expect(signup.complete).toHaveBeenCalledTimes(1);
+    expect(signup.complete.mock.calls[0][0]).toMatchObject({ fullName: "elif", kvkkAccepted: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(nav.replace).toHaveBeenCalledWith("/ogretmen");
+    // Bırakılan yük temizlenir; ilk adım giriş sonrası açılış için saklı.
+    expect(window.localStorage.getItem("cortex-signup-payload")).toBeNull();
+    expect(storage.readFirstRunStart()).toMatchObject({ source: "foto" });
+  });
+
+  it("sınıfı söylemeyen hedefte (TYT) kayıt sayfasında tek soru; cevap yüke yazılır", async () => {
+    render(<NativeFirstRun onClose={vi.fn()} />);
+    next();
+    fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Ece" } });
+    next();
+    choose(/YKS & LGS/);
+    next();
+    choose("TYT");
+    next();
+    for (let i = 0; i < 2; i += 1) {
+      choose(fr.COPY.skip);
+      tick(1200);
+    }
+    next();
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
+    tick(3000);
+    next();
+    next();
+    choose(fr.COPY.skip);
+    tick(1500);
+    // Plan kuruluyor: "Atla" plan kartını hemen açar.
+    choose(fr.COPY.skip);
+    tick(1200);
+    await flush();
+    choose(fr.COPY.save);
+    const sheet = screen.getByRole("dialog", { name: fr.COPY.saveLabel });
+    expect(sheet.querySelector('[data-row="grade"]')).not.toBeNull();
+    await giveConsent();
+    choose(fr.COPY.withGoogle);
+    // Önce sınıf sorulur: pencere açılmaz.
+    expect(oauth.start).not.toHaveBeenCalled();
+    expect(sheet.querySelector('[data-row="grade"]')?.hasAttribute("data-missing")).toBe(true);
+    expect(sheet.querySelector('[role="alert"]')?.textContent).toBe(fr.COPY.gradeQuestion);
+    fireEvent.click(screen.getByRole("radio", { name: "12. sınıf" }));
+    expect(sheet.querySelector("[data-missing]")).toBeNull();
+    // Seçilen sınıf görünür kalır (öğrenci seçtiğini görür, değiştirebilir); satır kaybolmaz.
+    expect(screen.getByRole("radio", { name: "12. sınıf" }).getAttribute("aria-checked")).toBe("true");
+    expect(sheet.querySelector('[data-row="grade"]')).not.toBeNull();
+    choose(fr.COPY.withGoogle);
+    await flush();
+    expect(oauth.start).toHaveBeenCalledWith("google", "/kayit/tamamla");
+    expect(JSON.parse(window.localStorage.getItem("cortex-signup-payload") ?? "{}")).toMatchObject({
+      gradeLevel: "12. sınıf",
+      learningGoal: "YKS hazırlık",
+    });
+  });
+
+  it("okuma penceresi açıkken geri tuşu ve Esc yalnız pencereyi kapatır", async () => {
+    walkToReady(vi.fn());
+    await flush();
+    choose(fr.COPY.save);
+    fireEvent.click(screen.getByRole("checkbox", { name: /KVKK Aydınlatma Metni'ni okudum/ }));
+    await flush();
+    tick(400);
+    expect(document.querySelector(".cp-legal-dialog")).not.toBeNull();
+    let handled = false;
+    act(() => {
+      handled = runNativeBackHandler();
+    });
+    expect(handled).toBe(true);
+    await flush();
+    tick(400);
+    expect(document.querySelector(".cp-legal-dialog")).toBeNull();
+    expect(screen.getByRole("dialog", { name: fr.COPY.saveLabel })).toBeTruthy();
+  });
+
+  it("plan kurulurken geri yok; 'Atla' plan kartını kurdele perdesiyle hemen açar", () => {
+    render(<NativeFirstRun onClose={() => undefined} />);
+    next();
+    fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Ece" } });
+    next();
+    choose(/YKS & LGS/);
+    next();
+    choose("TYT");
+    next();
+    for (let i = 0; i < 2; i += 1) {
+      choose(fr.COPY.skip);
+      tick(1200);
+    }
+    next();
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
+    tick(3000);
+    next();
+    next();
+    choose(fr.COPY.skip);
+    tick(1500);
+    expect(stepOf()).toBe(fr.STEP.ready);
+    const root = document.querySelector(".cpfr");
+    expect(root?.getAttribute("data-phase")).toBe("build");
+    expect(screen.getByRole("progressbar", { name: fr.COPY.buildingLabel })).toBeTruthy();
+    let handled = false;
+    act(() => {
+      handled = runNativeBackHandler();
+    });
+    expect(handled).toBe(true);
+    expect(screen.queryByRole("dialog", { name: fr.COPY.exitLabel })).toBeNull();
+    choose(fr.COPY.skip);
+    expect(root?.querySelector(".wp")).not.toBeNull();
+    tick(1200);
+    expect(root?.getAttribute("data-phase")).toBe("plan");
+    // İlk adım atlandıysa kartta yer tutmaz.
+    expect(document.querySelector("[data-first-step]")).toBeNull();
+    expect(screen.getByRole("button", { name: new RegExp(fr.COPY.save) })).toBeTruthy();
+  });
+
+  it("Android'de Google beyaz, Apple koyu (10 Aralık 2026); uygulamada bu giriş kapalıysa yalnız e-posta", async () => {
     native.platform = "android";
     const view = render(<NativeFirstRun onClose={() => undefined} />);
     await flush();
@@ -310,9 +567,20 @@ describe("ekran", async () => {
     const sheet = screen.getByRole("dialog", { name: fr.COPY.login });
     expect([...sheet.querySelectorAll("button.sb")].map((button) => [button.textContent, button.className])).toEqual([
       [fr.COPY.withGoogle, "sb w"],
+      [fr.COPY.withApple, "sb d"],
       [fr.COPY.withEmail, "sb d"],
     ]);
     view.unmount();
+
+    // Apple Supabase'de kapalıysa iPhone'da Google da çizilmez (App Store 4.8): yalnız e-posta.
+    mobile.providers = { google: true, apple: false };
+    native.platform = "ios";
+    const ios = render(<NativeFirstRun onClose={() => undefined} />);
+    await flush();
+    choose(new RegExp(fr.COPY.login));
+    expect([...screen.getByRole("dialog", { name: fr.COPY.login }).querySelectorAll("button.sb")].map((button) => button.textContent)).toEqual([fr.COPY.withEmail]);
+    ios.unmount();
+    mobile.providers = { google: true, apple: true };
 
     mobile.nativeOAuth = false;
     native.platform = "ios";
@@ -322,7 +590,7 @@ describe("ekran", async () => {
     expect([...screen.getByRole("dialog", { name: fr.COPY.login }).querySelectorAll("button.sb")].map((button) => button.textContent)).toEqual([fr.COPY.withEmail]);
   });
 
-  it("giriş sayfası: 'Tekrar hoş geldin'; Apple ve Google güvenli pencereyi açar, e-posta giriş sayfasına gider", async () => {
+  it("giriş sayfası: 'Tekrar hoş geldin'; Apple ve Google güvenli pencereyi açar, e-posta sayfanın içinde girer", async () => {
     const onClose = vi.fn();
     render(<NativeFirstRun onClose={onClose} />);
     await flush();
@@ -333,17 +601,99 @@ describe("ekran", async () => {
     choose(fr.COPY.withGoogle);
     await flush();
     expect(oauth.start).toHaveBeenCalledWith("google", "/ogretmen");
-    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
+    // 10 Aralık 2026: tarayıcının açılması akışı "görüldü" yapmaz (oturum açılınca öğrenci kabuğu işaretler).
+    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBeNull();
     expect(storage.readFirstRunAnswers()).toBeNull();
+    // Android: tarayıcıdan giriş yapmadan dönülünce düğmeler açılır.
+    expect(screen.getByRole("button", { name: fr.COPY.withApple }).hasAttribute("disabled")).toBe(true);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    tick(1500);
+    expect(screen.getByRole("button", { name: fr.COPY.withApple }).hasAttribute("disabled")).toBe(false);
 
     oauth.start.mockResolvedValueOnce("failed");
     choose(fr.COPY.withApple);
     await flush();
-    expect(screen.getByRole("status").textContent).toBe(fr.COPY.authFailed);
+    expect(screen.getByRole("alert").textContent).toContain(fr.COPY.authFailed);
+    expect(screen.getByRole("button", { name: "Tekrar dene" })).toBeTruthy();
 
+    // E-posta web giriş sayfasına düşmez (10 Aralık 2026, PR-1): sayfanın ikinci görünümü.
     choose(fr.COPY.withEmail);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(nav.push).not.toHaveBeenCalledWith("/giris");
+    const emailSheet = screen.getByRole("dialog", { name: fr.COPY.login });
+    expect(emailSheet.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("E-postanla giriş yap.");
+    const password = emailSheet.querySelector<HTMLInputElement>("input[autocomplete=current-password]")!;
+    expect(password.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.showPassword }));
+    expect(password.type).toBe("text");
+    fireEvent.change(emailSheet.querySelector("input[type=email]")!, { target: { value: "elif@example.com" } });
+    fireEvent.change(password, { target: { value: "yanlis" } });
+
+    // Hata alanın altında, Türkçe; sayfa açık kalır.
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { message: "Invalid login credentials" } });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ hint: null }))));
+    fireEvent.submit(emailSheet.querySelector("form")!);
+    expect(screen.getByRole("button", { name: fr.COPY.signingIn })).toBeTruthy();
+    await flush();
+    await flush();
+    expect(screen.getByRole("alert").textContent).not.toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.change(password, { target: { value: "dogru-sifre" } });
+    fireEvent.submit(emailSheet.querySelector("form")!);
+    await flush();
+    await flush();
+    expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ email: "elif@example.com", password: "dogru-sifre" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(nav.push).toHaveBeenCalledWith("/giris");
+    expect(nav.push).toHaveBeenCalledWith("/ogretmen");
+    expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
+  });
+
+  it("sayfa tek yoldan açılır ve kapanır: arka plan kilitli, Esc kapatır, odak açan düğmeye döner", async () => {
+    render(<NativeFirstRun onClose={() => undefined} />);
+    await flush();
+    const opener = screen.getByRole("button", { name: new RegExp(fr.COPY.login) });
+    opener.focus();
+    fireEvent.click(opener);
+    const sheet = screen.getByRole("dialog", { name: fr.COPY.login });
+    expect(document.activeElement).toBe(sheet);
+    // Arka plan (adım, alt çubuk) etkileşime kapalı.
+    expect(document.querySelector(".cpfr .st")?.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector(".cpfr .bot")?.hasAttribute("inert")).toBe(true);
+    fireEvent.keyDown(window, { key: "Escape" });
+    // Aynı yoldan iner, sonra kalkar.
+    expect(sheet.className).toContain("out");
+    expect(document.querySelector(".cpfr .scrim")?.className).toContain("out");
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.queryByRole("dialog", { name: fr.COPY.login })).toBeNull();
+    expect(document.querySelector(".cpfr .scrim")).toBeNull();
+    expect(document.querySelector(".cpfr .bot")?.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    // Ana düğme yerinde.
+    expect(screen.getByRole("button", { name: new RegExp(fr.COPY.start) })).toBeTruthy();
+  });
+
+  it("e-posta görünümünden geri tuşu giriş yollarına, ikinci basış sayfayı kapatır", async () => {
+    const { runNativeBackHandler } = await import("@/lib/platform/native-back-intercept");
+    render(<NativeFirstRun onClose={() => undefined} />);
+    await flush();
+    choose(new RegExp(fr.COPY.login));
+    choose(fr.COPY.withEmail);
+    expect(document.querySelector(".cpfr .sheet")?.getAttribute("data-sheet")).toBe("email");
+    act(() => {
+      expect(runNativeBackHandler()).toBe(true);
+    });
+    expect(document.querySelector(".cpfr .sheet")?.getAttribute("data-sheet")).toBe("login");
+    act(() => {
+      expect(runNativeBackHandler()).toBe(true);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(document.querySelector(".cpfr .sheet")).toBeNull();
   });
 
   it("zorunlu adımda düğme kapalı; deneme cevabı kilitlenir ve karşılaştırma gelir", () => {
@@ -351,18 +701,15 @@ describe("ekran", async () => {
     next();
     expect((screen.getByRole("button", { name: /^Devam/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Can" } });
-    expect(screen.getByText(/Merhaba Can!/)).toBeTruthy();
+    expect(screen.getByText(/Merhaba Can, tanıştığımıza sevindim/)).toBeTruthy();
     next();
-    tick(4000);
-    next();
+    // Tanışma ara ekranı yok: ad ekranından doğrudan hedefe.
+    expect(stepOf()).toBe(fr.STEP.goal);
     choose(/Lise & Yazılı/);
     next();
     choose("9. sınıf");
     next();
-    choose(fr.COPY.skip);
-    tick(1200);
-    choose(fr.COPY.skip);
-    tick(1200);
+    expect((screen.getByRole("button", { name: /^Devam/ }) as HTMLButtonElement).disabled).toBe(true);
     choose(fr.COPY.skip);
     tick(1200);
     choose(/49 N/);
@@ -388,33 +735,109 @@ describe("ekran", async () => {
     expect(runNativeBackHandler()).toBe(false);
   });
 
-  it("çalışma zamanı ve öğrenme biçimi: tasarımdaki alt yazı; dokunulan kart yerinde açılır", () => {
+  it("çalışma zamanı: hatırlatma satırı yalnız gerçekten kurulan yerel hatırlatmayı söyler; sonra öğretmen stili", () => {
     render(<NativeFirstRun onClose={() => undefined} />);
     next();
     fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Elif" } });
-    next();
-    tick(4000);
     next();
     choose(/Üniversite Vize/);
     next();
     choose("Tıp");
     next();
-    for (let i = 0; i < 4; i += 1) {
+    // Üniversitede dersler hedefin listesinden.
+    expect(screen.getByRole("button", { name: "Anatomi" })).toBeTruthy();
+    for (let i = 0; i < 2; i += 1) {
       choose(fr.COPY.skip);
       tick(1200);
     }
     next();
     fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
     tick(3000);
+    expect(stepOf()).toBe(fr.STEP.time);
     expect(screen.getByText("İkindi")).toBeTruthy();
     expect(screen.getByText("Şeridi sürükle, çalışma saatini seç.")).toBeTruthy();
+    expect(screen.queryByText(/Hatırlatmayı o saate/)).toBeNull();
     choose("Sabah");
     expect(screen.getByText("07:00 – 10:00")).toBeTruthy();
+    expect(screen.getByText("Bu saatlerde hatırlatma gelmez. Hatırlatmalar akşam 18:30–21:00 arası.")).toBeTruthy();
+    choose("Akşam");
+    expect(screen.getByText("18:00 – 21:00")).toBeTruthy();
+    expect(screen.getByText("Hatırlatma 19:00 · bildirimlere izin verirsen gelir.")).toBeTruthy();
     next();
-    const podcast = screen.getByRole("button", { name: /Dinleyerek/ });
-    fireEvent.click(podcast);
-    expect(podcast.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText(/Ada & Kerem/)).toBeTruthy();
+    expect(stepOf()).toBe(fr.STEP.style);
+    // 10 Aralık 2026 (PR-3): anlatım stili yerine öğretmen karakteri.
+    expect(screen.getByRole("radiogroup", { name: fr.COPY.characterLabel })).toBeTruthy();
+  });
+
+  it("10. adım öğretmen karakteri (PR-3): üç kart, varsayılan Bilge; seçim örnek cevabı yazar; 'Sesini dinle' kendiliğinden çalmaz; ok tuşları; cevaplara girer", () => {
+    class FakeAudio {
+      static made: FakeAudio[] = [];
+      src = "";
+      paused = true;
+      currentTime = 0;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        FakeAudio.made.push(this);
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+    }
+    vi.stubGlobal("Audio", FakeAudio);
+    render(<NativeFirstRun onClose={() => undefined} />);
+    next();
+    fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Elif" } });
+    next();
+    choose(/Üniversite Vize/);
+    next();
+    choose("Tıp");
+    next();
+    for (let i = 0; i < 2; i += 1) {
+      choose(fr.COPY.skip);
+      tick(1200);
+    }
+    next();
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
+    tick(3000);
+    next();
+    expect(stepOf()).toBe(fr.STEP.style);
+    expect(screen.getByRole("heading", { level: 1 }).textContent?.replace(/\s+/g, " ")).toContain("Öğretmenin nasıl biri olsun?");
+    const group = screen.getByRole("radiogroup", { name: fr.COPY.characterLabel });
+    const radios = [...group.querySelectorAll('[role="radio"]')].map((node) => node.getAttribute("data-character"));
+    expect(radios).toEqual(["aras", "bilge", "duru"]);
+    expect(screen.getByRole("radio", { name: /^Bilge/ }).getAttribute("aria-checked")).toBe("true");
+    tick(3000);
+    const { TEACHER_CHARACTERS } = ch;
+    expect(document.querySelector(".chx .bub.ai")?.textContent).toContain(TEACHER_CHARACTERS[1].sample);
+    // Ses kendiliğinden çalmaz.
+    expect(FakeAudio.made).toHaveLength(0);
+    fireEvent.click(screen.getByRole("radio", { name: /^Aras/ }));
+    expect(screen.getByRole("radio", { name: /^Aras/ }).getAttribute("aria-checked")).toBe("true");
+    tick(3000);
+    expect(document.querySelector(".chx .bub.ai")?.textContent).toContain(TEACHER_CHARACTERS[0].sample);
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.characterListen }));
+    expect(FakeAudio.made.at(-1)?.src).toBe("/ornek/ogretmen-aras.mp3");
+    expect(FakeAudio.made.at(-1)?.paused).toBe(false);
+    // Başka karaktere geçince çalan ses durur; ok tuşu seçimi taşır.
+    fireEvent.keyDown(screen.getByRole("radio", { name: /^Aras/ }), { key: "ArrowRight" });
+    expect(screen.getByRole("radio", { name: /^Bilge/ }).getAttribute("aria-checked")).toBe("true");
+    expect(FakeAudio.made.at(-1)?.paused).toBe(true);
+    fireEvent.keyDown(screen.getByRole("radio", { name: /^Bilge/ }), { key: "ArrowRight" });
+    expect(screen.getByRole("radio", { name: /^Duru/ }).getAttribute("aria-checked")).toBe("true");
+    next();
+    expect(stepOf()).toBe(fr.STEP.source);
+    choose(/Fotoğraf çek/);
+    next();
+    tick(12_000);
+    // Plan kartında öğretmen karakteri; kayıt sayfası açılınca cevaplar karakteri taşır.
+    expect(document.querySelector(".cpfr")?.textContent).toContain("Canlı ve neşeli");
+    choose(fr.COPY.save);
+    expect(screen.getByRole("dialog", { name: fr.COPY.saveLabel }).textContent).toContain("Duru");
   });
 
   it("kapı: yalnız uygulamada, kayıt ve girişte, cihaz başına bir kez; eski karşılamayı görmüş cihaz görmez", async () => {
@@ -423,8 +846,9 @@ describe("ekran", async () => {
     expect(await screen.findByRole("button", { name: new RegExp(fr.COPY.start) })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: new RegExp(fr.COPY.login) }));
     fireEvent.click(await screen.findByRole("button", { name: fr.COPY.withEmail }));
+    fireEvent.click(await screen.findByRole("button", { name: fr.COPY.forgot }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(nav.push).toHaveBeenCalledWith("/giris");
+    expect(nav.push).toHaveBeenCalledWith("/sifremi-unuttum");
     expect(window.localStorage.getItem(fr.FIRST_RUN_KEY)).toBe("1");
     view.unmount();
 
@@ -504,7 +928,8 @@ describe("bağlantılar ve onaylanan geçiş ölçüleri", () => {
     const layout = read("src/app/layout.tsx");
     expect(layout).not.toMatch(/Newsreader|Caveat\(|Plus_Jakarta_Sans|IBM_Plex_Mono/);
     const fonts = read("src/components/native/first-run/first-run-fonts.ts");
-    for (const name of ["Plus_Jakarta_Sans", "IBM_Plex_Mono", "Newsreader", "Caveat"]) expect(fonts).toContain(`${name}(`);
+    // 10 Aralık 2026: dosyalar depoda (`fonts/`); kurulum Google'a bağlanmaz (bkz. ilk-acilis-yazi-tipleri-yerel.test.ts).
+    for (const name of ["jakarta", "plex-mono", "newsreader-italic", "caveat"]) expect(fonts).toContain(`./fonts/${name}-latin.woff2`);
     expect(fonts.match(/latin-ext/g)?.length).toBeGreaterThanOrEqual(4);
     for (const variable of ["--font-fr-sans", "--font-fr-mono", "--font-fr-serif", "--font-fr-hand"]) {
       expect(fonts).toContain(variable);

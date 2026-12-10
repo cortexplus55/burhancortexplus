@@ -16,7 +16,7 @@ export function PremiumAuthShell({
   return (
     <div className="cortex-premium-auth">
       <div className="cortex-premium-auth__grid">
-        <aside className="cortex-premium-auth__hero" aria-hidden={true}>
+        <aside className="cortex-premium-auth__hero" aria-hidden={true} data-web-only>
           <div className="cortex-premium-auth__hero-inner">
             <AuthHeroRing />
             <AuthLogo decorative />
@@ -50,6 +50,7 @@ export function PremiumAuthShell({
         <div className="cortex-premium-auth__panel">
           <div className="cortex-premium-auth__topbar">
             <Link
+              data-web-only
               href="/"
               className="cortex-premium-auth__logo inline-flex items-center gap-2"
             >
@@ -58,7 +59,9 @@ export function PremiumAuthShell({
             </Link>
             {/* Yeni görünümde telefonda logo burada; geniş ekranda sol panelde. */}
             <AuthLogo className="cx-auth-logo--head" />
+            {/* Uygulamada pazarlama başlığı yok (10 Aralık 2026, PR-1): "Ücretsiz dene" ve ana sayfa bağlantısı web'de. */}
             <Link
+              data-web-only
               href="/kayit"
               className="cp-tap text-sm font-medium text-[var(--cpx-gold-hover)] hover:underline"
             >
@@ -77,10 +80,12 @@ export function PremiumAuthShell({
             <div className="mt-6">{children}</div>
           </div>
           <p className="mx-auto mt-8 max-w-sm text-center text-xs text-[var(--cpx-muted)]">
-            <Link href="/" className="underline hover:text-[var(--cpx-text)]">
-              Ana sayfaya dön
-            </Link>
-            {" · "}
+            <span data-web-only>
+              <Link href="/" className="underline hover:text-[var(--cpx-text)]">
+                Ana sayfaya dön
+              </Link>
+              {" · "}
+            </span>
             <Link href="/yardim" className="underline hover:text-[var(--cpx-text)]">
               Yardım
             </Link>

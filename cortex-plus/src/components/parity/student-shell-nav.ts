@@ -46,7 +46,7 @@ export const CANONICAL_FEATURES = {
 } as const;
 
 /**
- * Ana Sayfa · Sınavlar · Araçlar · Profil
+ * Ana Sayfa · Sınavlar · Profil (+ Kütüphane düğmesi ve ayrı "+")
  *
  * 30 Eylül 2026: Ana Sayfa sohbet (kıyas ürününde ilk sekme "Sor"). Ayrı "AI"
  * sekmesi aynı yere gidiyordu; yerini kıyas ürününün ikinci sekmesi Sınavlar aldı.
@@ -73,21 +73,8 @@ export const studentBottomTabs: StudentNavItem[] = [
     icon: Target,
     match: (p) => p.startsWith("/deneme-sinavlari"),
   },
-  {
-    id: "tools",
-    href: "/araclar",
-    // 8 Kasım 2026: "Araçlar" → "Çalışma Stüdyosu" (sayfanın asıl işi stüdyolar). Telefonun alt menüsünde "Stüdyo".
-    label: "Çalışma Stüdyosu",
-    shortLabel: "Stüdyo",
-    icon: Sparkles,
-    match: (p) =>
-      p.startsWith("/araclar") ||
-      p.startsWith("/studio") ||
-      p.startsWith("/quizler") ||
-      p.startsWith("/flashcardlar") ||
-      p.startsWith("/soru-coz") ||
-      p.startsWith("/gunluk"),
-  },
+  // 10 Aralık 2026 (PR-4B, ürün sahibinin kararı): Stüdyo sekmesi kalktı; araçlar "+" eylem sayfasında (telefon) ve
+  // üst çubuğun "Başla" listesinde (masaüstü). /araclar yerinde, "Tüm araçlar" satırından açılır.
   {
     id: "profile",
     href: "/profil",
@@ -98,6 +85,21 @@ export const studentBottomTabs: StudentNavItem[] = [
 ];
 
 export const studentTopTabs: StudentNavItem[] = studentBottomTabs;
+
+/**
+ * "+" eylem sayfasının bölgesi (10 Aralık 2026, PR-4B): Çalışma Stüdyosu ve araçların sayfaları. Burada hiçbir sekme
+ * etkin değil; telefonda "+" düğmesi, masaüstünde "Başla" etkin görünür.
+ */
+export function isPlusPath(path: string): boolean {
+  return (
+    path.startsWith("/araclar") ||
+    path.startsWith("/studio") ||
+    path.startsWith("/quizler") ||
+    path.startsWith("/flashcardlar") ||
+    path.startsWith("/soru-coz") ||
+    path.startsWith("/gunluk")
+  );
+}
 
 function underAny(path: string, bases: readonly string[]): boolean {
   return bases.some((base) => path === base || path.startsWith(`${base}/`));

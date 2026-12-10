@@ -8,6 +8,8 @@ import { generateExamQuiz } from "@/lib/learning/exam-quiz-generate";
 import { hasChoiceAnswerKey } from "@/lib/learning/answer-key";
 import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
 import { loadConversationSource } from "@/lib/tutor/realtime/conversation-source";
+import { studioTopicLabel, topicsScopeLine, uniqueTopics } from "@/lib/learning/studio-topics";
+import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 
 const schema = z.object({
   topic: z.string().min(3).max(500),
@@ -27,6 +29,11 @@ const schema = z.object({
    * sayılır.
    */
   conversationId: z.string().uuid().optional(),
+  /**
+   * Birden çok konu (10 Aralık 2026): 2–6 konu; motora giden ad listeden kurulur, belgeyle her konunun sayfaları
+   * birleşir (toplam ≤ 14 sayfa, bedel aynı). Yoksa tek konu (`topic`).
+   */
+  topics: studioTopicsSchema.optional(),
 });
 
 export async function POST(request: Request) {
@@ -45,8 +52,10 @@ export async function POST(request: Request) {
   if (!parsedBody.success) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
-  const { topic, count, difficulty, conversationId } = parsedBody.data;
+  const { count, difficulty, conversationId } = parsedBody.data;
   const documentId = conversationId ? undefined : parsedBody.data.documentId;
+  const topics = conversationId || !parsedBody.data.topics ? undefined : uniqueTopics(parsedBody.data.topics);
+  const topic = studioTopicLabel(parsedBody.data.topic, topics);
   const questionCount = count ?? 5;
 
   // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; kredi yetmezse motor 402 `INSUFFICIENT_CREDITS` döner.
@@ -60,8 +69,10 @@ export async function POST(request: Request) {
   // Belge modu: kredi ayırmadan önce belgenin hazır ve dolu olduğunu doğrula;
   // yoksa öğrenci hem kredi kaybetmez hem de net bir sebep görür.
   const docContext = documentId
-    ? await loadDocumentGenerationContext(service, userId, documentId, topic)
+    ? await loadDocumentGenerationContext(service, userId, documentId, topic, topics ? { topics } : {})
     : null;
+  // Birden çok konuda yazara "her konuya yer ver" satırı (belgeyle bulunan konuların adlarıyla).
+  const topicsLine = topics ? topicsScopeLine(docContext?.topicTitles ?? topics) : "";
   if (documentId && !docContext) {
     return NextResponse.json({ error: "document_not_ready" }, { status: 409 });
   }
@@ -125,8 +136,8 @@ export async function POST(request: Request) {
     userPrompt: conversation
       ? `Kaynak: öğrencinin öğretmeniyle yaptığı sesli ders görüşmesinin dökümü. Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Soruları YALNIZCA görüşmede öğretmenin anlattığı bilgiden üret; görüşmenin kendisini ("görüşmede", "öğretmen dedi ki") sorma.\n\nGörüşme dökümü:\n${conversation.text}`
       : docContext
-        ? `Belge: ${docContext.fileName}. Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Soruları YALNIZCA belge alıntısındaki bilgiden üret.\n\nBelge alıntısı:\n${docContext.excerpt}`
-        : `Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Konuda olmayan formül yazma.`,
+        ? `Belge: ${docContext.fileName}. Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Soruları YALNIZCA belge alıntısındaki bilgiden üret.${topicsLine ? ` ${topicsLine}` : ""}\n\nBelge alıntısı:\n${docContext.excerpt}`
+        : `Konu: ${topic}. ${questionCount} çoktan seçmeli soru yaz. ${difficultyHint} Çeldiriciler gerçek bir yanılgıdan gelsin. Konuda olmayan formül yazma.${topicsLine ? ` ${topicsLine}` : ""}`,
   });
 
   if (!outcome.ok) {

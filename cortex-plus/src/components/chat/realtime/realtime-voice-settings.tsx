@@ -2,16 +2,15 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Settings2 } from "lucide-react";
-import {
-  REALTIME_SPEED_OPTIONS,
-  REALTIME_VOICE_OPTIONS,
-  type RealtimeVoiceId,
-} from "@/lib/tutor/realtime/config";
+import { REALTIME_SPEED_OPTIONS, type RealtimeVoiceId } from "@/lib/tutor/realtime/config";
+import { TeacherCharacterPicker } from "@/components/teacher/teacher-character-picker";
+import { teacherCharacter, teacherCharacterByVoice } from "@/lib/teacher/characters";
 
 /*
   Görüşme sırasında üst bilgi şeridindeki kompakt "Ses ayarları" menüsü (4 Aralık 2026, Burhan):
-    - Öğretmenin sesi: Kadın Hoca / Erkek Hoca. Ses görüşme sürerken değişmez (Realtime kuralı): seçim bir sonraki
-      görüşmede geçerli ve menü bunu söyler.
+    - Öğretmenin: Aras / Bilge / Duru (10 Aralık 2026, PR-3; eski "Kadın Hoca / Erkek Hoca" seçimi karakterlere döndü:
+      `marin` Bilge, `cedar` Aras). Karakter sesi ve üslubu birlikte seçer; görüşme sürerken değişmez, seçim bir sonraki
+      görüşmede geçerli ve menü bunu söyler. Her satırda "Dinle" (statik örnek).
     - Konuşma hızı: Yavaş / Normal / Hızlı; hemen (iki cevap arasında) uygulanır.
     - Bas-Konuş: açıkken mikrofon yalnız tuşa basılı tutarken açılır.
   Seçimler bu tarayıcıda saklanır (`voice-prefs.ts`; kaydı çağıran yapar). Esc ve dışarı dokunuş kapatır, odak düğmeye
@@ -23,7 +22,7 @@ export const NEXT_CALL_NOTE = "Sonraki görüşmede geçerli";
 export const PTT_LABEL = "Bas-Konuş";
 export const PTT_HINT = "Açıkken mikrofon yalnız tuşa basılı tutarken açılır.";
 /** Menünün kabaca yüksekliği (px): altta bu kadar yer yoksa yukarı açılır. */
-const PANEL_ROOM = 360;
+const PANEL_ROOM = 480;
 
 export function RealtimeVoiceSettings(props: {
   voice: RealtimeVoiceId;
@@ -68,7 +67,8 @@ export function RealtimeVoiceSettings(props: {
     };
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPointer, true);
-    panelRef.current?.querySelector<HTMLElement>("input:checked, button")?.focus();
+    const panel = panelRef.current;
+    (panel?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? panel?.querySelector<HTMLElement>("input:checked, button"))?.focus();
     return () => {
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onPointer, true);
@@ -100,21 +100,13 @@ export function RealtimeVoiceSettings(props: {
           aria-label={VOICE_SETTINGS_LABEL}
         >
           <fieldset className="cx-rv-settings-group">
-            <legend>Öğretmenin sesi</legend>
-            <div className="cx-rv-seg">
-              {REALTIME_VOICE_OPTIONS.map((option) => (
-                <label key={option.id} className="cx-rv-seg-option">
-                  <input
-                    type="radio"
-                    name={`${id}-voice`}
-                    value={option.id}
-                    checked={props.voice === option.id}
-                    onChange={() => props.onVoice(option.id)}
-                  />
-                  <span>{option.label}</span>
-                </label>
-              ))}
-            </div>
+            <legend>Öğretmenin</legend>
+            <TeacherCharacterPicker
+              compact
+              label="Öğretmenin"
+              value={teacherCharacterByVoice(props.voice).id}
+              onChange={(character) => props.onVoice(teacherCharacter(character).voice)}
+            />
             {nextCall ? (
               <p className="cx-rv-settings-note" role="status">
                 {NEXT_CALL_NOTE}

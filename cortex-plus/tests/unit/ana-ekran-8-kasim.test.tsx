@@ -82,14 +82,11 @@ describe("yerleşim: üste binme yok (#604)", () => {
   });
 });
 
-describe("Çalışma Stüdyosu sekmesi", () => {
-  it("sekmenin adı Çalışma Stüdyosu; telefonun alt menüsünde Stüdyo; adres aynı", () => {
-    const tab = studentBottomTabs.find((item) => item.id === "tools")!;
-    expect(tab.label).toBe("Çalışma Stüdyosu");
-    expect(tab.shortLabel).toBe("Stüdyo");
-    expect(tab.href).toBe("/araclar");
-    expect(read("src/components/parity/sor-shell.tsx")).toContain("{tab.shortLabel ?? tab.label}");
+describe("Çalışma Stüdyosu sayfası", () => {
+  it("sekme değil (10 Aralık 2026, PR-4B): adres ve sayfa adı aynı, \"+\" sayfasının Tüm araçlar satırından açılır", () => {
+    expect(studentBottomTabs.some((item) => item.href === "/araclar")).toBe(false);
     expect(read("src/app/araclar/page.tsx")).toContain('title: "Çalışma Stüdyosu"');
+    expect(read("src/lib/mobile/home.ts")).toContain('PLUS_ALL_TOOLS = { title: "Tüm araçlar", href: "/araclar" }');
   });
 
   it("sayfa stüdyolarla başlar; sekme, arama ve ders süzgeci kalktı", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -21,12 +22,13 @@ const QUIZ_TIMEOUT_MS = 180_000;
 import { feedback } from "@/lib/feedback/feedback";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import {
-  consumeAutoStartParam,
+  autoStartReady,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
   StudioConversationLine,
   StudioSetup,
+  useStudioAutoStart,
   StudioSourcePicker,
   type StudioConversationSource,
   type StudioDocument,
@@ -82,6 +84,7 @@ export function localQuizStats(
 export function QuizStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
   conversation = null,
@@ -89,6 +92,8 @@ export function QuizStudio({
 }: {
   creditCost: number | null;
   initialTopic?: string;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
   /** Hazır (parse edilmiş) belgeler — "Belgem" kaynağı için. */
   documents?: QuizDocumentOption[];
   initialDocumentId?: string | null;
@@ -135,15 +140,19 @@ export function QuizStudio({
       ? documents.find((d) => d.id === documentId) ?? null
       : null;
 
-  // Sohbet kaynağıyla `?baslat=1`: üretim bir kez kendiliğinden başlar (adresten silinir; yenilemede tekrar yok).
-  const autoStartedRef = useRef(false);
-  useEffect(() => {
-    if (!conversation || !autoStart || autoStartedRef.current) return;
-    autoStartedRef.current = true;
-    if (consumeAutoStartParam()) void start(conversation.topic);
-    // Yalnız açılışta.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // `?baslat=1`: sesli görüşme kısayolu ya da "Ne hakkında olsun?" akışı; üretim bir kez kendiliğinden başlar.
+  const autoTopic = conversation ? conversation.topic : initialTopic;
+  useStudioAutoStart(
+    autoStart,
+    autoTopic,
+    autoStartReady({ conversation: Boolean(conversation), sourceMode, hasDocument: Boolean(activeDocument), topic: autoTopic }),
+    (next) => void start(next),
+  );
+
+  const withTopics = (text: string) => {
+    const topics = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return topics ? { topics } : {};
+  };
 
   async function start(nextTopic: string, options: { regenerate?: boolean } = {}) {
     if (!conversation && sourceMode === "document" && !activeDocument) {
@@ -171,6 +180,7 @@ export function QuizStudio({
         topic: nextTopic,
         count,
         difficulty,
+        ...withTopics(nextTopic),
         ...(conversation ? { conversationId: conversation.id } : activeDocument ? { documentId: activeDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },

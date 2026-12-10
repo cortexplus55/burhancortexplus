@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { isNativeApp, useNetworkStatus } from "@/lib/platform/native";
 import { appUrlPath } from "@/lib/platform/native-links";
+import { consumeAuthReturn } from "@/lib/platform/native-auth";
 import { BACK_EXIT_HINT, decideBack } from "@/lib/platform/native-back";
 import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { NativePullRefresh } from "@/components/native/native-pull-refresh";
@@ -15,18 +16,21 @@ import { markReviewInstall } from "@/lib/platform/native-review";
 import { OfflineBar } from "@/components/native/offline-bar";
 import { NativeLockGate } from "@/components/native/native-lock-gate";
 import { NativeUpdateGate } from "@/components/native/native-update-gate";
+import { afterPaint, splashBootReady } from "@/lib/platform/native-splash";
 import "@/styles/native-app.css";
 
 /**
  * Mobil uygulamanın açılışı (26 Kasım 2026, Aşama 1). Kök düzende bir kez; web'de hiçbir şey yapmaz ve çizmez.
  *
- * - Açılış ekranı sayfa hazır olunca kapanır (yapılandırmadaki 2,5 sn yalnız emniyet).
+ * - Açılış ekranı ilk anlamlı boyamada kapanır (10 Aralık 2026, `native-splash.ts`): kabuk iki kare boyanınca hazır der;
+ *   ilk açılış akışı ve giriş sonrası karşılama kendi ilk kareleri boyanana kadar ekranı tutar. Üst sınır 4 sn.
  * - Durum çubuğu koyu zeminde açık yazı.
  * - Android geri tuşu: geçmiş varsa bir sayfa geri; ana sekmenin kökündeyken ilk basış "Çıkmak için tekrar bas",
  *   2 sn içindeki ikinci basış uygulamayı kapatır (4 Aralık 2026, `native-back.ts`). İlk açılış akışı açıkken tuş
  *   önce ona gider (6 Aralık 2026, `native-back-intercept.ts`).
  * - Uygulamayı açan bağlantı (bildirim, evrensel bağlantı) kendi alan adımızsa o sayfa açılır. Google ve Apple ile
- *   girişin dönüşü (`/auth/callback`) tam sayfa geçişiyle açılır: oturumu sunucu ucu kurar.
+ *   girişin dönüşü (`/auth/callback`) tam sayfa geçişiyle açılır: oturumu sunucu ucu kurar. Uygulama arka planda
+ *   kapatılmışken gelen dönüş soğuk açılışta da işlenir (açılış adresi, 10 Aralık 2026); aynı dönüş iki kez işlenmez.
  * - Klavye açıkken alt sekme çubuğu gizlenir (`cx-keyboard-open`): yazı alanının üstüne binmez.
  * - Anlık bildirim dinleyicileri; izin daha önce verilmişse cihaz kaydı yenilenir.
  * - Bağlantı kopunca üstte "Bağlantı koptu — tekrar dene" çubuğu.
@@ -43,13 +47,9 @@ export function NativeBootstrap() {
     let active = true;
     const navigate = (path: string) => router.push(path);
 
+    afterPaint(splashBootReady);
+
     void (async () => {
-      try {
-        const { SplashScreen } = await import("@capacitor/splash-screen");
-        await SplashScreen.hide({ fadeOutDuration: 200 });
-      } catch {
-        /* yapılandırmadaki süre dolunca kendiliğinden kapanır */
-      }
       try {
         const { StatusBar, Style } = await import("@capacitor/status-bar");
         await StatusBar.setStyle({ style: Style.Dark });
@@ -73,9 +73,19 @@ export function NativeBootstrap() {
         const open = await App.addListener("appUrlOpen", ({ url }) => {
           const path = appUrlPath(url);
           if (!path) return;
-          if (path.startsWith("/auth/")) window.location.assign(path);
-          else navigate(path);
+          if (path.startsWith("/auth/")) {
+            const auth = consumeAuthReturn(url);
+            if (auth) window.location.assign(auth);
+          } else navigate(path);
         });
+        // Soğuk açılış: uygulama Google / Apple dönüşüyle başlatıldıysa olay dinleyiciden önce gelmiş olabilir.
+        try {
+          const launch = await App.getLaunchUrl();
+          const auth = consumeAuthReturn(launch?.url);
+          if (auth && active) window.location.assign(auth);
+        } catch {
+          /* açılış adresi okunamazsa olay dinleyicisi yeter */
+        }
         const resume = await App.addListener("appStateChange", ({ isActive }) => {
           if (isActive) void syncLocalReminders();
         });

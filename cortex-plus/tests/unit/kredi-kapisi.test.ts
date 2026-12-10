@@ -100,6 +100,9 @@ describe("bekçi: yeni plan okuyan bileşen yok", () => {
     };
     for (const dir of ["src/components", "src/app"]) walk(path.join(root, dir));
     const readers = files.filter((f) => /\bplanIdentity\(/.test(readFileSync(path.join(root, f), "utf8"))).sort();
-    expect(readers).toEqual(["src/app/e2e/profil/fixture.tsx", "src/app/profil/page.tsx", "src/components/parity/sor-shell.tsx"].sort());
+    // 10 Aralık 2026 (PR-5): mobil galerinin profil fikstürü de okur (yalnız test fikstürü, E2E_FIXTURE=1).
+    expect(readers).toEqual(
+      ["src/app/e2e/mobil/[ekran]/gallery-pr5.tsx", "src/app/e2e/profil/fixture.tsx", "src/app/profil/page.tsx", "src/components/parity/sor-shell.tsx"].sort(),
+    );
   });
 });

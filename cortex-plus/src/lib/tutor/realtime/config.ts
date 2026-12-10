@@ -1,4 +1,5 @@
 import { LIVE_VOICE_BILLING } from "@/lib/credits/config";
+import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
 
 /*
   Canlı sesli öğretmen ("Konuş", teacher.v2; 21 Kasım 2026, Burhan'ın kararları). Sunucu ve istemcinin ortak sabitleri
@@ -29,15 +30,19 @@ import { LIVE_VOICE_BILLING } from "@/lib/credits/config";
 export const REALTIME_VOICE = "marin";
 
 /**
- * Öğrencinin seçebildiği öğretmen sesleri (4 Aralık 2026, Burhan): "Kadın Hoca" `marin`, "Erkek Hoca" `cedar` (OpenAI'nin
- * en iyi kalite önerisi; ikisi de Türkçeyi anlaşılır okudu). Ses oturum boyunca aynı kalır: seçim bir SONRAKİ
- * görüşmede geçerli olur. Sunucu yalnız bu listeyi kabul eder.
+ * Öğrencinin seçebildiği öğretmenler (10 Aralık 2026, PR-3): 4 Aralık'ın "Kadın Hoca / Erkek Hoca" seçimi öğretmen
+ * karakterlerine döndü (Aras, Bilge, Duru; `characters.ts`). Her karakterin tek sesi var; ses oturum boyunca aynı kalır
+ * (seçim bir SONRAKİ görüşmede geçerli). Sunucu yalnız karakter seslerini kabul eder. Eski kayıtlı tercih kaybolmaz:
+ * `marin` Bilge'nin, `cedar` Aras'ın sesi.
  */
-export const REALTIME_VOICE_OPTIONS = [
-  { id: "marin", label: "Kadın Hoca" },
-  { id: "cedar", label: "Erkek Hoca" },
-] as const;
-export type RealtimeVoiceId = (typeof REALTIME_VOICE_OPTIONS)[number]["id"];
+export const REALTIME_VOICE_OPTIONS = TEACHER_CHARACTERS.map((character) => ({
+  id: character.voice,
+  label: character.name,
+  tag: character.tag,
+  character: character.id,
+  sampleAudio: character.sampleAudio,
+}));
+export type RealtimeVoiceId = string;
 export const REALTIME_VOICE_IDS = REALTIME_VOICE_OPTIONS.map((option) => option.id) as [RealtimeVoiceId, ...RealtimeVoiceId[]];
 
 /** Listede olmayan değer varsayılan sese düşer. */

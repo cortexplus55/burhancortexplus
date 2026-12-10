@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isVersion } from "@/lib/platform/app-version";
 import { buildMobileConfig } from "@/lib/platform/mobile-config";
+import { loadAuthProviders } from "@/lib/auth/provider-settings";
 import { nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
 
 export const dynamic = "force-dynamic";
@@ -18,5 +19,9 @@ export async function GET(request: Request) {
   if (!platform) return NextResponse.json({ error: "invalid_platform" }, { status: 400 });
   const versionParam = url.searchParams.get("version");
   const version = isVersion(versionParam) ? versionParam.trim() : null;
-  return NextResponse.json(buildMobileConfig(platform, version), { headers: { "Cache-Control": "no-store" } });
+  // Giriş sağlayıcıları Supabase'in ayar ucundan (5 dk önbellek; okunamazsa son bilinen, hiç bilinmiyorsa null).
+  const providers = await loadAuthProviders();
+  return NextResponse.json(buildMobileConfig(platform, version, process.env, providers), {
+    headers: { "Cache-Control": "no-store" },
+  });
 }

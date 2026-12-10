@@ -7,7 +7,7 @@ import { grantWelcomeWithNotice } from "@/lib/credits/welcome";
 import { z } from "zod";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { homePathForRole, isOptionalPhoneValid } from "@/lib/parity/signup";
-import { resolveFullName } from "@/lib/auth/resolve-full-name";
+import { nameless, resolveFullName } from "@/lib/auth/resolve-full-name";
 import { consentMoment, recordSignupConsent, requestIp } from "@/lib/legal/record-consent";
 import { ageDeclarationSchema, consentEvidenceSchema } from "@/lib/legal/consent-evidence";
 import { recordSignupMarketingConsent } from "@/lib/email/preferences";
@@ -95,7 +95,8 @@ async function completeSignupInner(
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
   const fullName = resolveFullName(parsed.data.fullName, user);
-  if (fullName.length < 2) return { ok: false, error: "Ad soyad gerekli." };
+  // Apple ile açılan hesapta ad gelmeyebilir (10 Aralık 2026): hesap adsız açılır, selam "Merhaba" olur.
+  if (fullName.length < 2 && !nameless(user)) return { ok: false, error: "Ad soyad gerekli." };
   const payload = { ...parsed.data, fullName, role: "student" as const };
   if (
     payload.parentPhone &&
@@ -109,7 +110,7 @@ async function completeSignupInner(
   const { error: profileError } = await supabase.from("profiles").upsert(
     {
       id: user.id,
-      full_name: payload.fullName,
+      full_name: payload.fullName || null,
       grade_level: payload.gradeLevel ?? null,
       school_name: payload.schoolName ?? null,
       focus_subject: payload.focusSubject ?? null,

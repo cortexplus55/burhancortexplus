@@ -19,6 +19,8 @@ import {
 } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { readVoicePrefs, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
+import { loadTeacherCharacter, saveTeacherCharacter, TEACHER_CHARACTER_EVENT } from "@/lib/teacher/character-client";
+import { teacherCharacter, teacherCharacterByVoice } from "@/lib/teacher/characters";
 import {
   SESSION_BADGE,
   formatElapsed,
@@ -186,6 +188,17 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setPrefs(next);
     writeVoicePrefs(next);
   };
+  // Öğretmen karakteri (10 Aralık 2026): hesaptaki seçim tek kaynak; bu cihazdaki ses ayarı onun yansısı. Açılışta
+  // hesaptan tazelenir; Ayarlar'dan ya da başka bir yerden değişince olayla gelir.
+  useEffect(() => {
+    const onCharacter = (event: Event) => {
+      const voice = teacherCharacter((event as CustomEvent<unknown>).detail).voice;
+      setPrefs((current) => (current.voice === voice ? current : { ...current, voice }));
+    };
+    window.addEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
+    void loadTeacherCharacter();
+    return () => window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
+  }, []);
 
   const report = (result: RealtimeEndResult) => {
     if (reportedRef.current) return;
@@ -246,7 +259,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       sessionVoice={sessionVoice}
       speed={tutor.speed}
       pushToTalk={tutor.pushToTalk}
-      onVoice={(voice) => savePrefs({ ...prefs, voice })}
+      onVoice={(voice) => {
+        savePrefs({ ...prefs, voice });
+        void saveTeacherCharacter(teacherCharacterByVoice(voice).id);
+      }}
       onSpeed={(speed) => {
         tutor.setSpeed(speed);
         savePrefs({ ...prefs, speed });

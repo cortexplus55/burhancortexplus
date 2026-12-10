@@ -5,6 +5,8 @@ import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
 import { teacherTrueFalseLoop, type TrueFalseItem } from "@/lib/learning/teacher-practice";
 import { sameTrueFalseFact } from "@/lib/learning/true-false-quality";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
+import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
+import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
 
 export const maxDuration = 300;
@@ -39,6 +41,11 @@ const bodySchema = z.object({
   documentId: z.string().uuid().optional(),
   /** "Yeni Önermelerle Üret" (3 Aralık 2026, kural D): bu oturumun önceki set kimlikleri; önermeler sunucuda okunur. */
   previousSetIds: z.array(z.string().uuid()).max(10).optional(),
+  /**
+   * Birden çok konu (10 Aralık 2026): 2–6 konu; motora giden ad listeden kurulur, belgeyle her konunun sayfaları
+   * birleşir (toplam ≤ 14 sayfa, bedel aynı). Yoksa tek konu (`topic`).
+   */
+  topics: studioTopicsSchema.optional(),
 });
 
 /**
@@ -55,12 +62,13 @@ export async function POST(request: Request) {
   const parsedBody = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
   const { count, documentId } = parsedBody.data;
-  const topic = parsedBody.data.topic.trim();
+  const topics = parsedBody.data.topics ? uniqueTopics(parsedBody.data.topics) : undefined;
+  const topic = studioTopicLabel(parsedBody.data.topic, topics);
 
   // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; kredi yetmezse motor 402 `INSUFFICIENT_CREDITS` döner.
 
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
-  const source = await studioTeacherSource(service, { userId, topic, documentId });
+  const source = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
   if (!source) return errorResponse(409, "document_not_ready");
   // Yeni set (kural D): önceki setlerin önermeleri yazara kuralla gider; kalıp kopyası elenir. Eski set silinmez.
   const previousQuestions = parsedBody.data.previousSetIds?.length

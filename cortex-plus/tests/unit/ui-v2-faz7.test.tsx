@@ -113,7 +113,7 @@ describe("sayfalar bayrağı okur, kapalıyken sarmalayıcı yok", () => {
 
 describe("giriş: alanlar ve şifre göster / gizle", () => {
   it("autocomplete ve inputmode doğru, autocomplete=off yok", () => {
-    render(<GirisPage />);
+    render(<GirisPage social={{ enabled: { google: true, apple: false }, nativeOAuth: false }} />);
     const email = screen.getByLabelText("E-posta");
     expect(email.getAttribute("autocomplete")).toBe("email");
     expect(email.getAttribute("inputmode")).toBe("email");
@@ -125,7 +125,7 @@ describe("giriş: alanlar ve şifre göster / gizle", () => {
   });
 
   it("düğme alanın türünü değiştirir; ad ve basılı durumu söyler", () => {
-    render(<GirisPage />);
+    render(<GirisPage social={{ enabled: { google: true, apple: false }, nativeOAuth: false }} />);
     const field = screen.getByLabelText("Şifre");
     const toggle = screen.getByRole("button", { name: "Şifreyi göster" });
     expect(field.getAttribute("type")).toBe("password");

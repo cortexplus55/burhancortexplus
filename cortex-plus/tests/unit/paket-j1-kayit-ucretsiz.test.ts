@@ -183,21 +183,28 @@ describe("#1 hemen gir, içeride onayla", () => {
 
   it("sihirbaz sunucu kaydı + şifreyle giriş; düşerse AYNI uca yeniden (Supabase'in kendi e-postası yok); şerit kabukta; Google ile girilince şifre değişir", () => {
     const wizard = read("src/app/kayit/signup-wizard.tsx");
-    expect(wizard).toContain('await fetch("/api/auth/signup"');
-    expect(wizard).toContain("await createClient().auth.signInWithPassword({ email, password })");
+    // 10 Aralık 2026 (PR-2): hesap açma ortak dosyada (`email-signup.ts`); sihirbaz ve uygulamanın kayıt sayfası çağırır.
+    expect(wizard).toContain("createEmailAccount(");
+    const shared = read("src/lib/auth/email-signup.ts");
+    expect(shared).toContain('await fetch("/api/auth/signup"');
+    expect(shared).toContain("await createClient().auth.signInWithPassword({ email: body.email, password: body.password })");
     // 8 Kasım 2026: Supabase'in kendi kayıt yolu ve e-postası kalktı; yalnız bizim uç (doğrulama Resend'den).
-    expect(wizard).not.toContain("auth.signUp(");
-    expect(wizard).not.toContain("emailRedirectTo");
-    expect(wizard).toContain("if (response.status < 500 && !body.fallback)");
-    expect(wizard).toContain("attempt < 2");
+    for (const source of [wizard, shared]) {
+      expect(source).not.toContain("auth.signUp(");
+      expect(source).not.toContain("emailRedirectTo");
+    }
+    expect(shared).toContain("if (response.status < 500 && !parsed.fallback)");
+    expect(shared).toContain("attempt < 2");
     expect(read("src/components/parity/sor-shell.tsx")).toContain("{account?.isAdmin ? null : <EmailVerifyBanner initialUnverified={emailUnverified} />}");
     const banner = read("src/components/auth/email-verify-banner.tsx");
     expect(banner).toContain("📩 Hesabını güvenceye almak için e-postanı doğrula.");
     // Kabukta Suspense istemesin: adres window'dan okunur (yalnız açıklamada anılır).
     expect(banner).not.toMatch(/import \{[^}]*useSearchParams/);
-    const callback = read("src/app/auth/callback/route.ts");
-    expect(callback).toContain('providers.includes("google")');
-    expect(callback).toContain("password: randomBytes(24).toString(\"base64url\")");
+    // 10 Aralık 2026: dönüş sonrası tek işlevde; Google ya da Apple bu adresi doğrulanmış vermeli.
+    expect(read("src/app/auth/callback/route.ts")).toContain("afterProviderSignIn(");
+    const after = read("src/lib/auth/after-provider-sign-in.ts");
+    expect(after).toContain('const CLAIM_PROVIDERS = new Set(["google", "apple"]);');
+    expect(after).toContain("password: randomBytes(24).toString(\"base64url\")");
   });
 });
 

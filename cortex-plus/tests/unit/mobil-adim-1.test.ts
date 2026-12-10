@@ -240,8 +240,9 @@ describe("yerel çalışma hatırlatması", async () => {
 
 describe("yerel hatırlatma ucu", async () => {
   const userId = "99999999-8888-4777-8666-555555555555";
-  // Sınav tarihi bugüne göre (sabit "2026-12-10" o gün geldiğinde plan boşaldı ve test düşmeye başladı).
-  const examDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  // Sınav tarihi bugüne göre (30 gün sonra): sabit tarih o gün gelince sınav günü olur ve hatırlatma kurulmaz
+  // (10 Aralık 2026'da tam bu yüzden düştü).
+  const examDate = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
   const preps = [{ id: "p1", title: "Kimya", exam_date: examDate, exam_type: "tyt", created_at: "2026-11-01" }];
   const builder = () => {
     const chain: Record<string, unknown> = {};

@@ -153,6 +153,7 @@ import { recordLessonTiming } from "@/lib/admin/beta-metrics";
 import { chatRequestHash, chatResultResponse, prepareChatOperation, streamedChatResultResponse, type SavedChatResult } from "@/lib/ai/chat-operation";
 import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
 import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { characterPromptLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 
 export const maxDuration = 300;
@@ -202,6 +203,9 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   const guard = await withUser(request, { scope: "chat", limit: 40, trackSharing: true });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
+  // Öğretmen karakteri (10 Aralık 2026): yalnız üslup. Doğruluk ve kaynak kurallarından SONRA, üslup bloğunda durur;
+  // varsayılanda (Bilge) boş, istem bayt bayt aynı.
+  const characterLine = characterPromptLine(teacherCharacterFromMetadata(guard.ctx.userMetadata));
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { message, useDocuments, documentsOnly, operationId: providedId, ...rest } = parsed.data;
@@ -726,7 +730,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const calibrationLine = await calibrationEarly.then((block) => (block ? PARAGRAPH + block : ""));
       const requestMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         // Konu kilidi yok (4 Aralık 2026, Burhan): ana sohbette seçili hazırlık yalnız arka plan; kural istemin en başında.
-        { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL}\n\nDİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}\n\n${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
+        { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL}\n\nDİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}\n\n${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${characterLine ? ` ${characterLine}` : ""}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
         ...history,
         { role: "user", content: imageUrl ? [{ type: "text", text: message }, { type: "image_url", image_url: visionImage(imageUrl) }] : message },
       ];
@@ -880,6 +884,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             topic: lastLesson?.title ?? null,
             learnerLines: [
               teacherStyleLine(tutorStyle),
+              ...(characterLine ? [characterLine] : []),
               moodLine.trim(),
               tutorHistoryLine(examContext?.history ?? []),
               ...memoryLines,

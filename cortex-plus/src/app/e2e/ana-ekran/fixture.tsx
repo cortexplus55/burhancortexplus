@@ -5,6 +5,8 @@ import { ChatPanel } from "@/components/chat/chat-panel";
 import { TutorHistoryPanel } from "@/components/parity/tutor-history-panel";
 import { actionMarker } from "@/lib/ai/chat-material-link";
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { MobileHome } from "@/components/mobile/mobile-home";
+import { homePrepsFromCockpit } from "@/lib/mobile/home";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
 import { HomeCockpit, HomeSelectionProvider, HomeToolsTray } from "@/components/parity/home-cockpit";
 import { InviteStrip } from "@/components/growth/invite-strip";
@@ -208,6 +210,10 @@ export function fixtureCockpit({
       behind: true,
       progress: fresh ? { done: 0, total: 48, pct: 0 } : { done: 13, total: 48, pct: 27 },
       next: step("Mitoz ve mayoz arasındaki farklar"),
+      upcoming: [
+        { kind: "quiz", kindLabel: "Konu testi", heading: "Mitoz ve mayoz arasındaki farklar", minutes: 8, href: "/e2e/ana-ekran?hazirlik=1&tiklandi=1" },
+        { kind: "flashcards", kindLabel: "Kartlarla tekrar", heading: "Mayoz bölünme", minutes: 6, href: "/e2e/ana-ekran?hazirlik=1&tiklandi=1" },
+      ],
       topics: manyTopics ? many : biology,
       currentTopic: manyTopics ? 5 : fresh ? 0 : 2,
       href: "/e2e/ana-ekran?hazirlik=1&tiklandi=1",
@@ -222,6 +228,10 @@ export function fixtureCockpit({
       behind: false,
       progress: { done: 4, total: 60, pct: 7 },
       next: step("Kuvvet ve hareket", "Konu anlatımı"),
+      upcoming: [
+        { kind: "lesson", kindLabel: "Konu anlatımı", heading: "Kuvvet ve hareket", minutes: 12, href: "/e2e/ana-ekran?hazirlik=1&tiklandi=1" },
+        { kind: "quiz", kindLabel: "Konu testi", heading: "Kuvvet ve hareket", minutes: 8, href: "/e2e/ana-ekran?hazirlik=1&tiklandi=1" },
+      ],
       topics: topics(["Fizik bilimine giriş", "Madde ve özellikleri", "Kuvvet ve hareket", "Enerji"], 1),
       currentTopic: 1,
       href: "/e2e/ana-ekran?hazirlik=1&tiklandi=1",
@@ -370,7 +380,10 @@ export function AnaEkranFixture({
   growth = false,
   quickCheck = false,
   moodBubble = false,
+  mobile = false,
 }: {
+  /** `?mobil=1`: uygulamadaki mobil ana ekran (10 Aralık 2026, PR-4B; sayfa bunu yalnız uygulamada çizer). */
+  mobile?: boolean;
   /** `?ruh=1`: günlük ruh hali baloncuğu (bugün sorulmadı; 30 Kasım 2026). */
   moodBubble?: boolean;
   /** `?ogretmen=v2`: öğretmen hissi bayrağı açık (öğretmen v3 ekranı). */
@@ -409,9 +422,19 @@ export function AnaEkranFixture({
     <FirstStepLauncher firstName="Öğrenci" gradeLevel="12. sınıf" goalText="YKS hazırlık" />
   );
   const [talking, setTalking] = useState(false);
+  const mobileHome =
+    mobile && !conversation ? (
+      <MobileHome
+        preps={homePrepsFromCockpit(cockpit, cockpit.length ? "biyoloji" : null)}
+        lastPrepId={cockpit.length ? "biyoloji" : null}
+        resumeTopic={cockpit.length ? "Hücre bölünmesi" : null}
+        emptyState={<FirstStepLauncher firstName="Öğrenci" gradeLevel="12. sınıf" goalText="YKS hazırlık" />}
+      />
+    ) : undefined;
   const v3Messages = welcome ? V3_WELCOME : followUps ? V3_FOLLOW_MESSAGES : null;
   const panel = (
       <ChatPanel
+        mobileHome={mobileHome}
         homeCockpit={cockpit.length ? <HomeCockpit aside={growth ? <InviteStrip url="https://cortexplus.app/kayit?ref=ORNEK" plan="free" /> : undefined} /> : undefined}
         homeTools={cockpit.length ? <HomeToolsTray freeAccount={!plus} /> : undefined}
         variant="parity"
@@ -456,6 +479,7 @@ export function AnaEkranFixture({
   return (
     <ParitySorShell
       home
+      homeGreeting={mobile ? "Merhaba Öğrenci" : undefined}
       userInitial="Ö"
       userName="Öğrenci"
       streak={2}

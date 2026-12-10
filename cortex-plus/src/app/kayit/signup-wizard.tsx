@@ -21,7 +21,8 @@ import {
 } from "@/components/legal/age-declaration";
 import type { ConsentEvidence } from "@/lib/legal/consent-evidence";
 import { ageProblem } from "@/lib/legal/consent-age";
-import { createClient } from "@/lib/supabase/client";
+import { signupAcceptance, signupConsentEvidence, signupConsentIssue } from "@/lib/legal/signup-consent";
+import { createEmailAccount } from "@/lib/auth/email-signup";
 import { passwordIssues } from "@/lib/auth/password";
 import {
   DISPOSABLE_EMAIL_MESSAGE,
@@ -39,13 +40,12 @@ import {
   TUTOR_STYLE_OPTIONS,
   type SignupPayload,
 } from "@/lib/parity/signup";
-import { authCallbackUrl } from "@/lib/auth/messages";
-import { signInWithGoogle } from "@/lib/auth/google-oauth";
-import { NATIVE_APP_LABEL, useGoogleBlockedWebViewApp } from "@/lib/auth/in-app-browser";
+import { NATIVE_APP_LABEL } from "@/lib/auth/in-app-browser";
+import type { SocialSignInConfig } from "@/lib/auth/sign-in-providers";
+import { useSocialProviders } from "@/lib/auth/use-social-providers";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { GoogleBlockedNote } from "@/components/auth/google-blocked-note";
-import { NativeSocialSignIn } from "@/components/auth/native-social-sign-in";
-import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
+import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
 import { PasswordToggle } from "@/components/auth/password-toggle";
 import { foldTr } from "@/lib/documents/page-analysis";
 import { supabaseConfigIssue } from "@/lib/supabase/config-check";
@@ -57,7 +57,7 @@ import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import "@/styles/cortex-premium.css";
 import "@/styles/signup-wizard.css";
 
-export function SignupWizard() {
+export function SignupWizard({ social }: { social: SocialSignInConfig }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [entryPrompt, setEntryPrompt] = useState<string | null>(null);
@@ -84,7 +84,8 @@ export function SignupWizard() {
   // Ana sayfanın kokpitinde kendi dosyasını bırakan misafir (`?kaynak=belge`, 11 Kasım 2026): dosya tarayıcıda
   // bekliyor; kayıt bitince kurulumda sunulur. Burada yalnız adı hatırlatılır, hiçbir şey yüklenmez.
   const [guestDocument, setGuestDocument] = useState<string | null>(null);
-  const blockedApp = useGoogleBlockedWebViewApp();
+  // Google ve Apple ile kayıt (10 Aralık 2026): düğmeler Supabase'de açık sağlayıcılardan ve bu tarayıcıdan seçilir.
+  const { platform: signInPlatform, providers, blockedApp } = useSocialProviders(social);
 
   const steps = useMemo(() => stepIdsForRole("student"), []);
   const step = steps[stepIndex] ?? "role";
@@ -124,24 +125,16 @@ export function SignupWizard() {
     return () => window.removeEventListener(FIRST_RUN_DONE_EVENT, apply);
   }, [steps]);
 
-  /** Onay adımında eksik olan ilk şey (yoksa null). Google ve e-posta yolu aynı kuralı kullanır. */
+  /**
+   * Onay adımında eksik olan ilk şey (yoksa null). Google ve e-posta yolu aynı kuralı kullanır; uygulamanın
+   * "Planını kaydet" sayfası da (`signup-consent.ts`, 10 Aralık 2026).
+   */
   function consentIssue(): string | null {
-    const ageIssue = ageProblem(ageDeclarationOf(age));
-    if (ageIssue) return ageIssue;
-    if (!kvkkRead.checked || !kvkkRead.evidence) {
-      return "KVKK Aydınlatma Metni'ni açıp sonuna kadar okumalı ve onaylamalısın.";
-    }
-    if (!termsRead.checked || !termsRead.evidence) {
-      return "Kullanım Koşulları'nı açıp sonuna kadar okumalı ve kabul etmelisin.";
-    }
-    return null;
+    return signupConsentIssue(ageDeclarationOf(age), kvkkRead, termsRead)?.message ?? null;
   }
 
   function consentEvidence(): ConsentEvidence {
-    return {
-      ...(kvkkRead.evidence ? { kvkk_aydinlatma: kvkkRead.evidence } : {}),
-      ...(termsRead.evidence ? { kullanim_kosullari: termsRead.evidence } : {}),
-    };
+    return signupConsentEvidence(kvkkRead, termsRead);
   }
 
   function buildPayload(): SignupPayload {
@@ -169,9 +162,7 @@ export function SignupWizard() {
       ageDeclaration: ageDeclarationOf(age) ?? undefined,
       marketingEmail: marketing || undefined,
       // Faz 2 (madde 6): Google ile kayıtta da aynı üç onay sunucuya gider (yük `/kayit/tamamla`da okunur).
-      ...(kvkkRead.checked && kvkkRead.evidence ? { kvkkAccepted: true as const } : {}),
-      ...(termsRead.checked && termsRead.evidence ? { termsAccepted: true as const } : {}),
-      ...(!ageProblem(ageDeclarationOf(age)) ? { ageConfirmed: true as const } : {}),
+      ...signupAcceptance(ageDeclarationOf(age), kvkkRead, termsRead),
     };
   }
 
@@ -284,57 +275,38 @@ export function SignupWizard() {
     // 8 Kasım 2026: Supabase'in kendi kayıt yolu (`auth.signUp` + kendi e-postası) KALDIRILDI. O e-posta gelmiyordu
     // (saatte 30, Gmail SMTP) ve öğrenciyi "doğrulama e-postası bekleniyor" ekranında bırakıyordu. Uç düşerse
     // (5xx, ağ) aynı uca bir kez daha denenir; yine düşerse öğrenci nedenini bilerek yeniden dener.
-    const failedText = "Kayıt şu an tamamlanamadı. Birkaç saniye sonra yeniden dene.";
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const response = await fetch("/api/auth/signup", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email,
-            password,
-            fullName: payload.fullName,
-            gradeLevel: payload.gradeLevel,
-            learningGoal: payload.learningGoal,
-            tutorStyle: payload.tutorStyle,
-            avatarEmoji: payload.avatarEmoji,
-            consentAcceptedAt: payload.consentAcceptedAt,
-            consentEvidence: payload.consentEvidence,
-            ageDeclaration: payload.ageDeclaration,
-            marketingEmail: payload.marketingEmail,
-            next: safeNextPath(searchParams.get("next"), ""),
-            referralCode: payload.referralCode,
-            // Faz 2 (madde 6): sunucu üç onayı da `true` olarak ister; buraya yalnız consentIssue() geçince gelinir.
-            termsAccepted: termsRead.checked === true,
-            kvkkAccepted: kvkkRead.checked === true,
-            ageConfirmed: !ageProblem(ageDeclarationOf(age)),
-          }),
-        });
-        const body = (await response.json().catch(() => ({}))) as { error?: string; fallback?: boolean };
-        if (response.ok) {
-          const { error: signInError } = await createClient().auth.signInWithPassword({ email, password });
-          if (!signInError) {
-            router.refresh();
-            router.push("/kayit/tamamla");
-            return;
-          }
-          setLoading(false);
-          toast.error("Hesabın açıldı ama giriş yapılamadı. Giriş sayfasından e-posta ve şifrenle devam et.");
-          router.push("/giris");
-          return;
-        }
-        if (response.status < 500 && !body.fallback) {
-          setLoading(false);
-          toast.error(body.error ?? failedText);
-          return;
-        }
-      } catch {
-        /* ağ kopması: bir kez daha denenir */
-      }
-      if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, 1_500));
+    // Ortak yol (10 Aralık 2026, `email-signup.ts`): uygulamanın "Planını kaydet" sayfası da aynısını kullanır.
+    const result = await createEmailAccount({
+      email,
+      password,
+      fullName: payload.fullName,
+      gradeLevel: payload.gradeLevel,
+      learningGoal: payload.learningGoal,
+      tutorStyle: payload.tutorStyle,
+      avatarEmoji: payload.avatarEmoji,
+      consentAcceptedAt: payload.consentAcceptedAt,
+      consentEvidence: payload.consentEvidence,
+      ageDeclaration: payload.ageDeclaration,
+      marketingEmail: payload.marketingEmail,
+      next: safeNextPath(searchParams.get("next"), ""),
+      referralCode: payload.referralCode,
+      // Faz 2 (madde 6): sunucu üç onayı da `true` olarak ister; buraya yalnız consentIssue() geçince gelinir.
+      termsAccepted: termsRead.checked === true,
+      kvkkAccepted: kvkkRead.checked === true,
+      ageConfirmed: !ageProblem(ageDeclarationOf(age)),
+    });
+    if (result.kind === "signed-in") {
+      router.refresh();
+      router.push("/kayit/tamamla");
+      return;
     }
     setLoading(false);
-    toast.error(failedText);
+    if (result.kind === "created") {
+      toast.error("Hesabın açıldı ama giriş yapılamadı. Giriş sayfasından e-posta ve şifrenle devam et.");
+      router.push("/giris");
+      return;
+    }
+    toast.error(result.message);
   }
 
   /** Google ve (uygulamada) Apple ile kayıt: onay kutuları ve kayıt bilgisi dönüşten önce hazırlanır. */
@@ -348,15 +320,6 @@ export function SignupWizard() {
     return true;
   }
 
-  async function googleSignup() {
-    if (!prepareOAuthSignup()) return;
-    const supabase = createClient();
-    const { error } = await signInWithGoogle(
-      supabase,
-      authCallbackUrl("/kayit/tamamla"),
-    );
-    if (error) toast.error("Google ile kayıt başlatılamadı.");
-  }
 
   const headerStart =
     stepIndex > 0 ? (
@@ -370,6 +333,7 @@ export function SignupWizard() {
       </button>
     ) : (
       <Link
+        data-web-only
         href="/"
         className="cx-auth-home text-sm font-semibold text-[var(--cpx-gold-hover)]"
       >
@@ -442,7 +406,7 @@ export function SignupWizard() {
 
         {step === "tutor-style" ? (
           <StepShell
-            title="AI öğretmenin nasıl anlatsın?"
+            title="Öğretmenin nasıl anlatsın?"
             subtitle="Tercihini istediğin zaman profilden değiştirebilirsin."
           >
             <div className="space-y-3">
@@ -478,7 +442,7 @@ export function SignupWizard() {
           >
             {entryPrompt ? (
               <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100/90">
-                Kayıt sonrası AI öğretmene iletilecek soru:{" "}
+                Kayıt sonrası öğretmenine iletilecek soru:{" "}
                 <span className="font-medium text-amber-50">&ldquo;{entryPrompt}&rdquo;</span>
               </p>
             ) : null}
@@ -521,23 +485,21 @@ export function SignupWizard() {
                   <span className="cp-legal-hint">{MARKETING_CONSENT_HINT}</span>
                 </span>
               </label>
-              {blockedApp === NATIVE_APP_LABEL ? (
-                <NativeSocialSignIn
-                  next="/kayit/tamamla"
-                  prepare={prepareOAuthSignup}
-                  noteClassName="border-[var(--mk-border)] text-[var(--mk-muted)]"
-                />
-              ) : blockedApp ? (
-                <GoogleBlockedNote
-                  app={blockedApp}
-                  className="border-[var(--mk-border)] text-[var(--mk-muted)]"
-                />
-              ) : (
-                <>
-                  <GoogleSignInButton onClick={googleSignup} disabled={loading} label="Google ile tek dokunuşla devam et" />
-                  <p className="signup-or text-center text-xs text-[var(--mk-muted)]">ya da e-postanla</p>
-                </>
-              )}
+              {/* Google ve Apple ile kayıt: tek bileşen; onaylar ve yük başlamadan hazırlanır (10 Aralık 2026). */}
+              <SocialSignInButtons
+                providers={providers}
+                appleNative={social.appleNative}
+                next="/kayit/tamamla"
+                prepare={prepareOAuthSignup}
+              />
+              {blockedApp ? (
+                <GoogleBlockedNote app={blockedApp} className="border-[var(--mk-border)] text-[var(--mk-muted)]" />
+              ) : signInPlatform !== "web" && !providers.length ? (
+                <GoogleBlockedNote app={NATIVE_APP_LABEL} className="border-[var(--mk-border)] text-[var(--mk-muted)]" />
+              ) : null}
+              {providers.length ? (
+                <p className="signup-or text-center text-xs text-[var(--mk-muted)]">ya da e-postanla</p>
+              ) : null}
             </div>
             <form onSubmit={submitAccount} className="signup-account-panel space-y-4">
               <div className="space-y-2">
@@ -605,7 +567,7 @@ export function SignupWizard() {
                 type="submit"
                 disabled={loading}
                 aria-busy={loading}
-                className={blockedApp ? "signup-continue w-full" : "mk-btn-outline w-full py-3 text-sm font-semibold"}
+                className={providers.length ? "mk-btn-outline w-full py-3 text-sm font-semibold" : "signup-continue w-full"}
               >
                 {loading ? "Oluşturuluyor…" : "E-postayla hesabı oluştur"}
               </button>

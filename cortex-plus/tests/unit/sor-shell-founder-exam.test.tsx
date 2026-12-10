@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
-import { HOME_START_EVENT } from "@/lib/ui/home-events";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { HOME_SEND_EVENT } from "@/lib/ui/home-events";
 import type { StudentAccountContext } from "@/lib/student/account-context";
 import { FOUNDER_CREDIT_LABEL } from "@/lib/credits/chip-label";
 
@@ -109,21 +109,31 @@ describe("sor-shell kurucu", () => {
     expect(close?.getAttribute("aria-label")).toBe("Kapat");
   });
 
-  it("Başla: sayfada öğretmen sohbeti dinliyorsa orada açılır, yoksa ana ekrana gider", () => {
+  it("Başla (10 Aralık 2026, PR-4B): eylem listesini açar; Soru yaz, sohbet dinliyorsa aynı dokunuşta orada açılır", async () => {
     const { container } = render(
       <ParitySorShell userInitial="K" account={account()} chrome="app">
         <div>sınavlar</div>
       </ParitySorShell>,
     );
     push.mockClear();
-    fireEvent.click(container.querySelector(".cx-home-start")!);
-    expect(push).toHaveBeenCalledWith("/ogretmen?basla=1");
-    push.mockClear();
-    const listen = (event: Event) => event.preventDefault();
-    window.addEventListener(HOME_START_EVENT, listen);
-    fireEvent.click(container.querySelector(".cx-home-start")!);
-    window.removeEventListener(HOME_START_EVENT, listen);
+    const start = container.querySelector(".cx-home-start")!;
+    expect(start.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(start);
     expect(push).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog", { name: "Ne yapmak istersin?" });
+    expect(start.getAttribute("aria-expanded")).toBe("true");
+    const write = within(dialog).getByRole("link", { name: /Soru yaz/ });
+    expect(write.getAttribute("href")).toBe("/ogretmen?gonder=yaz");
+    const seen: string[] = [];
+    const listen = (event: Event) => {
+      seen.push((event as CustomEvent<{ kind: string }>).detail.kind);
+      event.preventDefault();
+    };
+    window.addEventListener(HOME_SEND_EVENT, listen);
+    const allowed = fireEvent.click(write);
+    window.removeEventListener(HOME_SEND_EVENT, listen);
+    expect(seen).toEqual(["yaz"]);
+    expect(allowed).toBe(false);
   });
 
   it("alt sayfalarda içeriğin sol üstünde Geri; hazırlık sayfasının kendisinde ve oturumda yok", () => {

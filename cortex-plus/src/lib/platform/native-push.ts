@@ -2,6 +2,7 @@
 
 import { isNativeApp, getNativePlatform } from "@/lib/platform/native";
 import { pushActionPath } from "@/lib/platform/native-links";
+import { withTimeout } from "@/lib/platform/with-timeout";
 
 /**
  * Mobil uygulamada anlık bildirim (26 Kasım 2026, Aşama 1). Yalnız uygulamada çalışır; web'de her işlev
@@ -136,15 +137,34 @@ export async function askPushInContext(): Promise<void> {
   }
 }
 
-/** Sistem iznini ister; verilirse cihazı kaydeder. Öğrencinin dokunuşuyla çağrılır. */
+/** İzin sorusunun ve cihaz kaydının en uzun bekleneceği süre (10 Aralık 2026, PR-1). */
+export const PUSH_PERMISSION_WAIT_MS = 3000;
+export const PUSH_REGISTER_WAIT_MS = 2000;
+
+/**
+ * Sistem iznini ister; verilirse cihazı kaydeder. Öğrencinin dokunuşuyla çağrılır.
+ *
+ * Asılı kalmaz (10 Aralık 2026, PR-1): açılıştaki bildirim adımında "İzin ver"den sonra iki düğme de kapalı kalıyordu;
+ * izin sorusu ve `register()` süresiz bekleniyordu. Şimdi izin en çok 3 sn, kayıt en çok 2 sn beklenir; süre dolunca
+ * akış kapanır, istek ve kayıt arkada sürer (izin sonradan verilirse cihaz yine kaydedilir).
+ */
 export async function requestPushPermission(): Promise<boolean> {
   if (!isNativeApp()) return false;
   try {
     const { PushNotifications } = await import("@capacitor/push-notifications");
-    const { receive } = await PushNotifications.requestPermissions();
-    if (receive !== "granted") return false;
-    // İzin yerel hatırlatmalar için de geçerli; uzaktan kayıt yalnız yapılabiliyorsa.
-    if (await pushRegistrable()) await PushNotifications.register();
+    const register = async () => {
+      // İzin yerel hatırlatmalar için de geçerli; uzaktan kayıt yalnız yapılabiliyorsa.
+      if (await pushRegistrable()) await PushNotifications.register();
+    };
+    const asked = PushNotifications.requestPermissions().then((result) => result.receive === "granted");
+    const answer = await withTimeout<boolean | null>(asked, PUSH_PERMISSION_WAIT_MS, null);
+    if (answer === null) {
+      // Süre doldu: cevap sonradan gelirse kayıt arkada yapılır.
+      void asked.then((granted) => (granted ? register() : undefined)).catch(() => undefined);
+      return false;
+    }
+    if (!answer) return false;
+    await withTimeout(register().then(() => true), PUSH_REGISTER_WAIT_MS, false);
     return true;
   } catch {
     return false;

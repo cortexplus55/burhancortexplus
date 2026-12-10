@@ -12,6 +12,7 @@ import {
   type CookieConsentAction,
 } from "@/lib/consent/cookie-consent";
 import { hasSessionCookie } from "@/lib/consent/session-cookie";
+import { isNativeApp } from "@/lib/platform/native";
 import { COOKIE_CATEGORY_LABELS } from "@/lib/legal/cookie-text";
 import "@/styles/legal-consent.css";
 
@@ -23,6 +24,10 @@ import "@/styles/legal-consent.css";
   - Giriş yapmış öğrencinin bu sürümdeki tercihi hesaptan geri yüklenir; başka cihazda yeniden sorulmaz.
   - 11 Kasım 2026: bant ince bir alt şerit (masaüstünde tek satır). Önceki yüksek kutu sol altta içeriğin üstünü
     kapatıyordu. Metin tek cümleye indi; üç düğme ve politika bağlantısı aynen duruyor.
+  - 10 Aralık 2026 (mobil uygulama, PR-1): uygulamada bant hiç çizilmez. Klavyenin üstünde giriş alanını ve ana
+    ekranda içeriği örtüyordu. Analitik varsayılan kapalı kalır (izin yokken PostHog yüklenmez); hesaptaki tercih de
+    uygulamada geri yüklenmez. Öğrenci tercihi Ayarlar → Gizlilik ve yasal'dan bugünkü yoldan değiştirir (pencere
+    aynı bileşenden açılır). Güvenlik ağı: `native-app.css` uygulamada bandı gizler.
 */
 
 /** Bandın görünmediği yollar: test fikstürleri (e2e tercih çerezini kendisi koyar). */
@@ -42,6 +47,8 @@ export function CookieBanner() {
       setAnalytics(existing.a);
       return;
     }
+    // Uygulamada bant yok: izin verilmediği sürece analitik kapalı kalır.
+    if (isNativeApp()) return;
     if (!hasSessionCookie()) {
       setVisible(true);
       return;

@@ -307,7 +307,10 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
     fireEvent.click(screen.getByRole("radio", { name: /Hızlı/ }));
     expect(JSON.parse(window.localStorage.getItem(VOICE_PREFS_KEY)!)).toMatchObject({ speed: 1.15, voice: "cedar" });
-    fireEvent.click(screen.getByRole("radio", { name: "Kadın Hoca" }));
+    // 10 Aralık 2026 (PR-3): "Kadın Hoca / Erkek Hoca" öğretmen karakterlerine döndü; eski "cedar" Aras, "marin" Bilge.
+    expect(screen.getByRole("radio", { name: /^Aras/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /^Bilge/ }));
+    expect(JSON.parse(window.localStorage.getItem(VOICE_PREFS_KEY)!)).toMatchObject({ voice: "marin" });
     expect(screen.getByText(NEXT_CALL_NOTE)).toBeTruthy();
     // Esc menüyü kapatır, odak düğmeye döner.
     fireEvent.keyDown(document, { key: "Escape" });

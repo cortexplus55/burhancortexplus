@@ -1,0 +1,23 @@
+[
+  {
+    "id": "aras",
+    "voice": "cedar",
+    "text": "Mitoz aynısından iki hücre verir. Mayoz kromozomu yarıya indirir, dört hücre çıkarır.",
+    "durationMs": 6768,
+    "bytes": 108288
+  },
+  {
+    "id": "bilge",
+    "voice": "marin",
+    "text": "Yavaş gidelim: mitozda hücre ikiye bölünür. Mayozu sonra birlikte açarız.",
+    "durationMs": 6168,
+    "bytes": 98688
+  },
+  {
+    "id": "duru",
+    "voice": "coral",
+    "text": "Mitoz fotokopi gibi: aynısından iki tane! Mayoz kartları karıştırıp dört yeni hücre yapar.",
+    "durationMs": 7656,
+    "bytes": 122496
+  }
+]

@@ -16,6 +16,7 @@ import {
   reexplainUserPrompt,
 } from "@/lib/learning/step-reexplain";
 import { studentOutputText } from "@/lib/learning/student-output-firewall";
+import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 
 const bodySchema = z.object({
   prepId: z.string().uuid(),
@@ -80,6 +81,7 @@ export async function POST(request: Request) {
   const topicLabel = typeof topicTitle === "string" && topicTitle.trim() ? topicTitle.trim() : String(prep.title);
 
   const premium = await isPremiumUser(service, userId);
+  const characterLine = characterShortLine(teacherCharacterFromMetadata(guard.ctx.userMetadata));
   const stepKey = reexplainStepKey(parsed.data.heading, parsed.data.text);
   const variant = Math.min(REEXPLAIN_VARIANTS_MAX - 1, (parsed.data.previous ?? []).length);
 
@@ -129,7 +131,8 @@ export async function POST(request: Request) {
     schemaHint: 'JSON: {"reply":string}. Türkçe; 4-8 cümle, son satır "Kısaca:" ile başlar.',
     // Adımın sayıları notun sayılarıdır: yazar "düzeltmesin" (tek istem; ayrı denetçi yok).
     systemAddendum: [SOURCE_NUMBER_PRIORITY, calibration.block].join(PARAGRAPH),
-    userPrompt: `${teacherPersona()}\n${reexplainUserPrompt({
+    // Öğretmen karakteri (10 Aralık 2026): kısa üslup satırı; varsayılanda (Bilge) boş, istem aynı.
+    userPrompt: `${teacherPersona()}\n${characterLine ? `${characterLine}\n` : ""}${reexplainUserPrompt({
       prepTitle: String(prep.title),
       topicLabel,
       heading: parsed.data.heading,

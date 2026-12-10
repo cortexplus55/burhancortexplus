@@ -1,13 +1,33 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
 import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
-import { startNativeOAuth, type NativeOAuthProvider } from "@/lib/platform/native-auth";
+import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
+import { signInProviders, type SocialProvider } from "@/lib/auth/sign-in-providers";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
+import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
+import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
+import { createEmailAccount } from "@/lib/auth/email-signup";
+import { completeSignupWithRetry } from "@/lib/auth/finish-signup";
+import { passwordIssues } from "@/lib/auth/password";
+import { DISPOSABLE_EMAIL_MESSAGE, isDisposableEmail } from "@/lib/auth/email-policy";
+import { signupConsentIssue, type SignupConsentKey } from "@/lib/legal/signup-consent";
+import { ReadGate, type ReadGateChange } from "@/components/legal/read-gate";
+import { AgeDeclarationField, EMPTY_AGE, ageDeclarationOf, type AgeValue } from "@/components/legal/age-declaration";
+import {
+  clearSignupPayload,
+  firstRunEmailSignupBody,
+  firstRunSignupPayload,
+  readReferralCode,
+  stashSignupPayload,
+} from "@/lib/platform/first-run-signup";
 import {
   COPY,
+  SIGNUP_GRADE_CHOICES,
+  signupAsksGrade,
+  missingSignupField,
   DEMO,
   DETAILS,
   EMPTY_ANSWERS,
@@ -15,15 +35,13 @@ import {
   GOALS,
   HOUR_MAX,
   HOUR_MIN,
-  LEARN,
   MINUTES_MAX,
   MINUTES_MIN,
   MINUTES_STEP,
-  PAINS,
   SKIPPABLE,
   SOURCES,
   STEP,
-  STYLES,
+  STEP_COUNT,
   WIPE_INTO,
   buildItems,
   clampHour,
@@ -31,7 +49,9 @@ import {
   dayParts,
   daySlots,
   durationLabel,
+  examDateOf,
   firstName,
+  focusCtaLabel,
   headlineFor,
   headlineWords,
   hourRange,
@@ -43,55 +63,74 @@ import {
   profileLine,
   segmentFill,
   slotIndex,
-  styleOf,
+  sourceOf,
+  characterOf,
   subFor,
   subjectsFor,
+  teacherGreeting,
   toggled,
   withGoal,
   type FirstRunAnswers,
   type GoalId,
-  type LearnId,
-  type StyleId,
 } from "@/lib/platform/first-run";
 import {
   announceFirstRunDone,
   clearFirstRunAnswers,
   markFirstRunSeen,
   saveFirstRunAnswers,
+  saveFirstRunStart,
 } from "@/lib/platform/first-run-storage";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
-import { FirstRunRibbon } from "@/components/native/first-run/ribbon";
+import { CharacterRibbon, FirstRunRibbon } from "@/components/native/first-run/ribbon";
+import { useCharacterSample } from "@/components/teacher/use-character-sample";
+import { CHARACTER_SAMPLE_QUESTION, TEACHER_CHARACTERS, teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import "@/styles/first-run.css";
 
 /**
- * Mobil uygulamanın ilk açılış akışı v2 (6 Aralık 2026): karşılamadan "Planımı kaydet"e 18 adım. Yalnız uygulamada,
- * oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez (`native-first-run-gate.tsx`). Ekranlar, metinler,
- * yazı tipleri, süreler ve eğriler ürün sahibinin onayladığı prototipin AYNISI (karar: 6 Aralık 2026; sitenin metin
- * ve yazı tipi kuralları bu akışa uygulanmaz); kurallar ve metinler `first-run.ts`'te (saf).
+ * Mobil uygulamanın ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026): karşılamadan "Planımı kaydet"e
+ * 12 adım. Yalnız uygulamada, oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez
+ * (`native-first-run-gate.tsx`). Görünüm, yazı tipleri, süreler ve eğriler onaylanan kurdele tasarımından; kurallar
+ * ve metinler `first-run.ts`'te (saf).
  *
- * Geçişler CSS'te (`first-run.css`): soru → soru bulanıklaşıp söner ve kelime kelime gelir, bölüm aralarında kurdele
- * perdesi, hedef kilitlenince dairesel açılış. Kurdele kalıcı katmandır; yalnız kök sınıf (`a-*`) değişir.
+ * Geçişler CSS'te (`first-run.css`): soru → soru bulanıklaşıp söner ve kelime kelime gelir, plan adımında kurdele
+ * perdesi (önce "plan kuruluyor", halka dolunca plan kartı), hedef kilitlenince dairesel açılış. Kurdele kalıcı
+ * katmandır; yalnız kök sınıf (`a-*`) değişir.
+ *
+ * Hesap açılmadan hiçbir şey yüklenmez: "İlk adım" seçimi yalnız saklanır (`saveFirstRunStart`), hesap doğrulanınca
+ * giriş sonrası açılış başlatır.
  *
  * Sayfalar tasarımdaki gibi: "Planını kaydet" ve "Giriş yap" sayfalarında Apple / Google / e-posta düğmeleri.
  * Kayıtta düğmeler öğrenciyi sihirbazın hesap adımına bırakır (yaş beyanı ve metin onayları yasal olarak orada
  * verilir; cevaplar ön dolum olarak taşınır). Girişte Apple ve Google doğrudan sistemin güvenli penceresini açar.
- * Apple ve Google düğmeleri uygulamada bu giriş açıkken çizilir (`MOBILE_NATIVE_OAUTH`); kapalıyken yalnız e-posta.
+ * Apple ve Google düğmeleri uygulamada bu giriş açıkken ve sağlayıcı Supabase'de açıkken çizilir (`MOBILE_NATIVE_OAUTH`,
+ * `/api/mobile/config` → `providers`); düğmeler ortak bileşenden (`SocialSignInButtons`, 10 Aralık 2026). Akış ancak
+ * oturum gerçekten açılınca "görüldü" işaretlenir (öğrenci kabuğunda, `NativeOnboardingGate`): tarayıcıdan giriş
+ * yapmadan dönen öğrenci akışı kaybetmez.
+ *
+ * Sayfa (10 Aralık 2026, PR-1): tek konum (alt), tek hareket (aşağıdan yukarı, 360–380 ms) ve aynı yoldan kapanış;
+ * açıkken arka plan `inert` ve karartılmış, sayfa her şeyin üstünde. Android geri tuşu ve Esc kapatır, odak açan
+ * öğeye döner. Girişte "E-posta ile devam et" web giriş sayfasına düşmez: sayfanın ikinci görünümü e-posta ve şifre
+ * ister (`usePasswordSignIn`, web giriş sayfasıyla ortak); klavye açılınca alan ve düğme görünür kalır.
  */
 
-type Sheet = "" | "save" | "login" | "exit";
+type Sheet = "" | "save" | "login" | "exit" | "email" | "signup";
+/** Kayıt sayfasında eksik olan ilk şey: tek soru (sınıf) ya da onaylardan biri. */
+type SignupGap = SignupConsentKey | "grade";
+const UNREAD: ReadGateChange = { checked: false, evidence: null };
 type Ui = {
   step: number;
+  /** Plan adımı önce kurulur (`build`), halka dolunca plan kartı açılır (`plan`). */
+  phase: "build" | "plan";
   dir: "f" | "b";
   leaving: boolean;
   wipe: boolean;
   sheet: Sheet;
+  /** Sayfa kapanıyor: aynı yoldan aşağı iner, sonra kalkar. */
+  sheetOut: boolean;
   slide: number;
   reveal: 0 | 1 | 2;
   drag: boolean;
-  open: LearnId | "";
-  typed: number;
-  typedDone: boolean;
   styleTyped: number;
   progress: number;
   toast: string;
@@ -99,27 +138,28 @@ type Ui = {
 
 const INITIAL_UI: Ui = {
   step: STEP.welcome,
+  phase: "build",
   dir: "f",
   leaving: false,
   wipe: false,
   sheet: "",
+  sheetOut: false,
   slide: 0,
   reveal: 0,
   drag: false,
-  open: "",
-  typed: 9999,
-  typedDone: true,
   styleTyped: 9999,
   progress: 0,
   toast: "",
 };
 
 const LEAVE_MS = 210;
+/** Sayfanın kapanış hareketi (CSS `cpfr-shd` ile aynı). */
+const SHEET_OUT_MS = 360;
 const WIPE_SWAP_MS = 440;
 const WIPE_END_MS = 980;
-const TYPE_MS = 26;
 const STYLE_TYPE_MS = 18;
-const BUILD_TICK_MS = 80;
+/** Plan kuruluyor halkası ~6 sn (100 adım); "Atla" ile hemen geçilir. */
+const BUILD_TICK_MS = 60;
 const DIAL_LENGTH = 2 * Math.PI * 104;
 const RING_LENGTH = 2 * Math.PI * 86;
 const WEEK_DAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
@@ -176,8 +216,29 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [answers, setAnswers] = useState<FirstRunAnswers>(EMPTY_ANSWERS);
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
   const [scale, setScale] = useState(1);
-  const [oauth, setOauth] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState<SocialProvider[]>([]);
+  const [appleNative, setAppleNative] = useState(false);
+  const oauth = oauthProviders.length > 0;
   const [authBusy, setAuthBusy] = useState(false);
+  const login = usePasswordSignIn();
+  // 10. adım: öğretmen karakteri (10 Aralık 2026, PR-3). Ses kendiliğinden çalmaz; kaydırınca ya da adımdan çıkınca durur.
+  const sample = useCharacterSample();
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  /** Kodla yapılan kaydırma bitene kadar (zaman damgası) kaydırma seçimi değiştirmez. */
+  const carouselProgrammatic = useRef(0);
+  // Kayıt sayfası (10 Aralık 2026, PR-2): onaylar ve e-postayla hesap açma sayfanın içinde.
+  const [age, setAge] = useState<AgeValue>(EMPTY_AGE);
+  const [kvkk, setKvkk] = useState<ReadGateChange>(UNREAD);
+  const [terms, setTerms] = useState<ReadGateChange>(UNREAD);
+  const [gap, setGap] = useState<{ key: SignupGap; message: string } | null>(null);
+  const [signupEmail, setSignupEmail] = useState("");
+  const [signupPassword, setSignupPassword] = useState("");
+  const [signupShow, setSignupShow] = useState(false);
+  const [signupBusy, setSignupBusy] = useState(false);
+  const [signupError, setSignupError] = useState("");
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetOpener = useRef<HTMLElement | null>(null);
   const platform = getNativePlatform() === "android" ? "android" : "ios";
 
   // Olay işleyicileri son durumu buradan okur (her çizimden sonra güncellenir; çizim sırasında ref yazılmaz).
@@ -187,9 +248,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   });
   const busy = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const typing = useRef<ReturnType<typeof setInterval> | null>(null);
   const styleTyping = useRef<ReturnType<typeof setInterval> | null>(null);
-  const building = useRef<ReturnType<typeof setInterval> | null>(null);
+  const buildTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const dragging = useRef<"" | "dial" | "track" | "slide">("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -200,8 +260,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   }, []);
 
   const stopBuild = useCallback(() => {
-    if (building.current) clearInterval(building.current);
-    building.current = null;
+    if (buildTimer.current) clearInterval(buildTimer.current);
+    buildTimer.current = null;
   }, []);
 
   useEffect(() => {
@@ -211,46 +271,31 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     const pending = timers.current;
     let active = true;
     void loadMobileConfig().then((config) => {
-      if (active) setOauth(Boolean(config?.nativeOAuth));
+      if (!active) return;
+      setAppleNative(Boolean(config?.appleNative));
+      setOauthProviders(
+        signInProviders({
+          platform: getNativePlatform() === "android" ? "android" : "ios",
+          enabled: config?.providers ?? null,
+          nativeOAuth: Boolean(config?.nativeOAuth),
+        }),
+      );
     });
     return () => {
       active = false;
       window.removeEventListener("resize", measure);
       pending.forEach(clearTimeout);
       if (toastTimer.current) clearTimeout(toastTimer.current);
-      if (typing.current) clearInterval(typing.current);
       if (styleTyping.current) clearInterval(styleTyping.current);
-      if (building.current) clearInterval(building.current);
+      if (buildTimer.current) clearInterval(buildTimer.current);
     };
   }, []);
 
-  const typeText = useCallback(
-    (length: number, done: () => void) => {
-      if (typing.current) clearInterval(typing.current);
-      if (reducedMotion()) {
-        patch({ typed: length, typedDone: true });
-        done();
-        return;
-      }
-      let count = 0;
-      patch({ typed: 0, typedDone: false });
-      typing.current = setInterval(() => {
-        count += 1;
-        patch({ typed: count });
-        if (count >= length) {
-          if (typing.current) clearInterval(typing.current);
-          patch({ typedDone: true });
-          done();
-        }
-      }, TYPE_MS);
-    },
-    [patch],
-  );
-
-  const typeStyle = useCallback(
-    (style: StyleId) => {
+  /** 10. adımda seçili karakterin örnek cevabı daktiloyla yazılır (bugünkü hız). */
+  const typeSample = useCallback(
+    (id: TeacherCharacterId) => {
       if (styleTyping.current) clearInterval(styleTyping.current);
-      const length = (STYLES.find((item) => item.id === style) ?? STYLES[1]).reply.length;
+      const length = teacherCharacter(id).sample.length;
       if (reducedMotion()) {
         patch({ styleTyped: length });
         return;
@@ -266,37 +311,51 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     [patch],
   );
 
-  // `go` ve `enter` birbirini çağırır (ara ekran bitince kendiliğinden ilerler): `go` bir ref üzerinden okunur.
-  const goRef = useRef<(step: number, dir: "f" | "b", wipe?: boolean) => void>(() => undefined);
+  /** Plan kuruldu: kurdele perdesi geçer, perdenin ortasında plan kartı açılır. */
+  const showPlan = useCallback(function reveal() {
+    if (latest.current.ui.phase === "plan" || latest.current.ui.step !== STEP.ready) return;
+    if (busy.current) {
+      // Plan adımına giriş perdesi sürerken: perde bitince yeniden dene.
+      later(reveal, 200);
+      return;
+    }
+    stopBuild();
+    if (reducedMotion()) {
+      patch({ phase: "plan", progress: 100 });
+      void triggerHaptic("success");
+      return;
+    }
+    busy.current = true;
+    patch({ wipe: true, dir: "f", progress: 100 });
+    later(() => {
+      patch({ phase: "plan" });
+      void triggerHaptic("success");
+    }, WIPE_SWAP_MS);
+    later(() => {
+      patch({ wipe: false });
+      busy.current = false;
+    }, WIPE_END_MS);
+  }, [later, patch, stopBuild]);
 
   const enter = useCallback(
     (step: number) => {
-      if (typing.current) clearInterval(typing.current);
-      if (step === STEP.meet) {
-        patch({ typed: 0, typedDone: false });
-        later(() => typeText(COPY.meetText.length, () => undefined), 520);
-      } else if (step === STEP.done) {
-        patch({ typed: 0, typedDone: false });
-        later(() => typeText(COPY.doneText.length, () => later(() => goRef.current(STEP.build, "f"), 800)), 520);
-      } else if (step === STEP.style) {
-        later(() => typeStyle(latest.current.answers.style), 500);
-      } else if (step === STEP.build) {
+      if (step === STEP.style) {
+        later(() => typeSample(latest.current.answers.character), 500);
+      } else if (step === STEP.ready) {
         stopBuild();
-        patch({ progress: 0 });
+        patch({ phase: "build", progress: 0 });
         let progress = 0;
-        building.current = setInterval(() => {
+        buildTimer.current = setInterval(() => {
           progress += 1;
           if (progress >= 100) {
             stopBuild();
             patch({ progress: 100 });
-            later(() => goRef.current(STEP.ready, "f", true), 600);
+            later(showPlan, 600);
           } else patch({ progress });
         }, BUILD_TICK_MS);
-      } else if (step === STEP.ready) {
-        void triggerHaptic("success");
       }
     },
-    [later, patch, stopBuild, typeStyle, typeText],
+    [later, patch, showPlan, stopBuild, typeSample],
   );
 
   const go = useCallback(
@@ -331,45 +390,139 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     },
     [enter, later, patch, stopBuild],
   );
-  useEffect(() => {
-    goRef.current = go;
-  }, [go]);
 
-  const forward = useCallback(() => {
+  /** Sayfayı açar; kapanınca odak açan öğeye döner. */
+  const openSheet = useCallback(
+    (sheet: Exclude<Sheet, "">, opener?: HTMLElement | null) => {
+      if (!latest.current.ui.sheet) {
+        // Dokunuşla açılınca düğme odak almayabilir (mobil): açan öğe olaydan gelir.
+        const active = document.activeElement;
+        sheetOpener.current = opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+      }
+      patch({ sheet, sheetOut: false });
+    },
+    [patch],
+  );
+
+  // Odak, sayfa kalkıp arka planın kilidi (`inert`) açıldıktan sonra açan öğeye döner (aşağıdaki etki).
+  const restoreFocus = useRef(false);
+  const closeSheet = useCallback(() => {
+    const { sheet, sheetOut } = latest.current.ui;
+    if (!sheet || sheetOut) return;
+    restoreFocus.current = true;
+    if (reducedMotion()) {
+      patch({ sheet: "", sheetOut: false });
+      return;
+    }
+    patch({ sheetOut: true });
+    later(() => patch({ sheet: "", sheetOut: false }), SHEET_OUT_MS);
+  }, [later, patch]);
+
+  const forward = useCallback((event?: { currentTarget: EventTarget | null }) => {
     const { step } = latest.current.ui;
     if (step === STEP.ready) {
-      patch({ sheet: "save" });
+      openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
       return;
     }
     const next = step + 1;
     go(next, "f", WIPE_INTO.includes(next));
-  }, [go, patch]);
+  }, [go, openSheet]);
 
   const back = useCallback((): boolean => {
-    const { step, sheet } = latest.current.ui;
+    const { step, sheet, phase } = latest.current.ui;
+    // Okuma penceresi (KVKK, Kullanım Koşulları) açıksa geri yalnız onu kapatır; kayıt sayfası yerinde kalır.
+    const reader = document.querySelector<HTMLElement>(".cp-legal-dialog .cp-legal-close");
+    if (reader) {
+      reader.click();
+      return true;
+    }
     if (sheet) {
-      patch({ sheet: "" });
+      // E-posta görünümünden geri: giriş (ya da kayıt) yollarına; öbür sayfalar kapanır.
+      if (sheet === "email" && !login.loading) patch({ sheet: "login" });
+      else if (sheet === "signup" && !signupBusy) patch({ sheet: "save" });
+      else if (!signupBusy) closeSheet();
       return true;
     }
     if (step === STEP.ready) {
-      patch({ sheet: "exit" });
+      // Plan kurulurken geri yok; plan hazırda geri çıkış onayını açar.
+      if (phase === "plan") openSheet("exit");
       return true;
     }
-    if (step === STEP.done || step === STEP.build) return true;
     const previous = previousStep(step);
     if (previous === null) return false;
     go(previous, "b");
     return true;
-  }, [go, patch]);
+  }, [closeSheet, go, login.loading, openSheet, patch, signupBusy]);
 
   useEffect(() => {
     setNativeBackHandler(back);
     return () => setNativeBackHandler(null);
   }, [back]);
 
+  // 10. adım: girişte seçili kart ortaya alınır (anında); adımdan çıkınca çalan örnek durur.
+  const stopSample = sample.stop;
+  useEffect(() => {
+    if (ui.step !== STEP.style) {
+      stopSample();
+      return;
+    }
+    const track = carouselRef.current;
+    const card = track?.querySelector<HTMLElement>(`[data-character="${latest.current.answers.character}"]`);
+    if (!track || !card || typeof track.scrollTo !== "function") return;
+    carouselProgrammatic.current = Date.now() + 450;
+    track.scrollTo({ left: card.offsetLeft - (track.clientWidth - card.offsetWidth) / 2, behavior: "auto" });
+  }, [ui.step, stopSample]);
+
+  // Sayfa açıkken: Esc kapatır; odak sayfaya (e-posta görünümünde e-posta alanına) taşınır.
+  const sheetOpen = ui.sheet !== "";
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Okuma penceresi kendi Esc'ini işler; sayfa kapanmaz.
+      if (document.querySelector(".cp-legal-dialog")) return;
+      event.preventDefault();
+      back();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sheetOpen, back]);
+
+  useEffect(() => {
+    if (!ui.sheet) {
+      if (!restoreFocus.current) return;
+      restoreFocus.current = false;
+      const opener = sheetOpener.current;
+      sheetOpener.current = null;
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+      return;
+    }
+    const target = ui.sheet === "email" ? sheetRef.current?.querySelector<HTMLInputElement>("input[type=email]") : sheetRef.current;
+    target?.focus({ preventScroll: true });
+  }, [ui.sheet]);
+
+  // Klavye açılınca sayfa klavyenin üstünde kalır (iOS görünür alanı küçültür; Android'de sayfa zaten küçülür).
+  useEffect(() => {
+    const root = rootRef.current;
+    const viewport = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!sheetOpen || !root || !viewport) return;
+    const place = () => {
+      const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      root.style.setProperty("--fr-kb", `${Math.round(covered)}px`);
+    };
+    place();
+    viewport.addEventListener("resize", place);
+    viewport.addEventListener("scroll", place);
+    return () => {
+      viewport.removeEventListener("resize", place);
+      viewport.removeEventListener("scroll", place);
+      root.style.removeProperty("--fr-kb");
+    };
+  }, [sheetOpen]);
+
   const finish = useCallback(
-    (to: "/kayit" | "/giris" | "/ornek") => {
-      if (to === "/kayit") saveFirstRunAnswers(latest.current.answers);
+    (to: "/ornek" | "/sifremi-unuttum") => {
+      // Kayıt artık sayfanın içinde biter (10 Aralık 2026, PR-2); cevaplar ve ilk adım `prepareSignup`ta saklanır.
       markFirstRunSeen();
       announceFirstRunDone();
       void triggerHaptic("light");
@@ -388,22 +541,108 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     [patch],
   );
 
-  /** Giriş sayfası: Apple ve Google sistemin güvenli penceresinde; dönüş `/auth/callback` (giriş sayfasıyla aynı yol). */
-  const signIn = useCallback(
-    async (provider: NativeOAuthProvider) => {
-      if (authBusy) return;
-      setAuthBusy(true);
-      void triggerHaptic("light");
-      const outcome = await startNativeOAuth(provider, "/ogretmen");
-      if (outcome === "redirected" || outcome === "opened") {
-        markFirstRunSeen();
-        if (outcome === "redirected") return;
-      } else if (outcome === "failed") say(COPY.authFailed);
-      else if (outcome === "unavailable") say(COPY.authUpdate);
-      setAuthBusy(false);
-    },
-    [authBusy, say],
-  );
+  /**
+   * Kayıt sayfası hazır mı (10 Aralık 2026, PR-2): cevaplardan çıkmayan tek soru (sınıf) ve üç onay. Eksik varsa düğme
+   * çalışmaz, eksik satır vurgulanır ve oraya kaydırılır (düğme sebepsiz soluk bekletilmez).
+   */
+  const signupGapFor = (current: FirstRunAnswers): { key: SignupGap; message: string } | null => {
+    if (missingSignupField(current) === "grade") return { key: "grade", message: COPY.gradeQuestion };
+    return signupConsentIssue(ageDeclarationOf(age), kvkk, terms);
+  };
+  const signupGap = () => signupGapFor(latest.current.answers);
+
+  const requireSignupReady = (): boolean => {
+    const missing = signupGap();
+    setGap(missing);
+    if (!missing) return true;
+    void triggerHaptic("warning");
+    window.requestAnimationFrame(() => {
+      const row = sheetRef.current?.querySelector<HTMLElement>(`[data-row="${missing.key}"]`);
+      if (row && typeof row.scrollIntoView === "function") {
+        row.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      }
+    });
+    return false;
+  };
+
+  /** Yük hazırlanır ve bırakılır; cevaplar ve ilk adım saklanır (giriş sonrası açılış okur). */
+  const prepareSignup = () => {
+    if (!requireSignupReady()) return null;
+    const saved = latest.current.answers;
+    saveFirstRunAnswers(saved);
+    if (saved.source) saveFirstRunStart(saved.source);
+    const payload = firstRunSignupPayload(saved, { age: ageDeclarationOf(age), kvkk, terms }, { referralCode: readReferralCode() });
+    stashSignupPayload(payload);
+    return payload;
+  };
+
+  /** E-postayla kayıt: sayfanın içinde biter; sihirbaz açılmaz. Hesap açılınca öğrenci doğrudan ana ekrana düşer. */
+  const emailSignUp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (signupBusy) return;
+    const issue = passwordIssues(signupPassword)[0];
+    if (issue) {
+      setSignupError(issue);
+      return;
+    }
+    if (isDisposableEmail(signupEmail)) {
+      setSignupError(DISPOSABLE_EMAIL_MESSAGE);
+      return;
+    }
+    const payload = prepareSignup();
+    if (!payload) {
+      patch({ sheet: "save" });
+      return;
+    }
+    setSignupBusy(true);
+    setSignupError("");
+    void triggerHaptic("light");
+    const result = await createEmailAccount(firstRunEmailSignupBody(payload, signupEmail, signupPassword));
+    if (result.kind === "error") {
+      setSignupBusy(false);
+      setSignupError(result.message);
+      void triggerHaptic("warning");
+      return;
+    }
+    if (result.kind === "created") {
+      setSignupBusy(false);
+      login.setEmail(signupEmail.trim());
+      patch({ sheet: "email" });
+      say(COPY.accountCreatedLogin);
+      return;
+    }
+    const done = await completeSignupWithRetry(payload);
+    void triggerHaptic("success");
+    markFirstRunSeen();
+    announceFirstRunDone();
+    onClose();
+    if (done.ok) {
+      clearSignupPayload();
+      router.replace(guestHandoffTarget(done.redirectTo, { explicitNext: false }));
+      router.refresh();
+      return;
+    }
+    // Profil yazılamadıysa tamamlama sayfası bırakılan yükle yeniden dener.
+    router.push("/kayit/tamamla");
+  };
+
+  /** E-postayla giriş: web giriş sayfasıyla aynı mantık; başarıda akış kapanır ve ana ekran açılır. */
+  const emailSignIn = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (login.loading) return;
+    void triggerHaptic("light");
+    const result = await login.submit();
+    if (!result.ok) {
+      void triggerHaptic("warning");
+      return;
+    }
+    void triggerHaptic("success");
+    markFirstRunSeen();
+    announceFirstRunDone();
+    onClose();
+    router.push(guestHandoffTarget("/ogretmen", { explicitNext: false }));
+    router.refresh();
+  };
 
   const lock = useCallback(() => {
     if (busy.current) return;
@@ -478,36 +717,78 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     answer(next);
   };
 
+  /** Seçili kartı şeridin ortasına alır (hareket azaltmada ve ilk girişte anında). */
+  const centerCharacter = (id: TeacherCharacterId, smooth: boolean) => {
+    const track = carouselRef.current;
+    const card = track?.querySelector<HTMLElement>(`[data-character="${id}"]`);
+    if (!track || !card || typeof track.scrollTo !== "function") return;
+    carouselProgrammatic.current = Date.now() + 450;
+    track.scrollTo({ left: card.offsetLeft - (track.clientWidth - card.offsetWidth) / 2, behavior: smooth && !reducedMotion() ? "smooth" : "auto" });
+  };
+
+  const pickCharacter = (id: TeacherCharacterId, scroll: boolean) => {
+    if (sample.playing && sample.playing !== id) sample.stop();
+    if (id !== latest.current.answers.character) {
+      void triggerHaptic("light");
+      answer({ character: id });
+      typeSample(id);
+    }
+    if (scroll) centerCharacter(id, true);
+  };
+
+  /** Parmakla kaydırınca ortadaki kart seçilir. */
+  const onCarouselScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (Date.now() < carouselProgrammatic.current) return;
+    const track = event.currentTarget;
+    const middle = track.scrollLeft + track.clientWidth / 2;
+    let nearest: string | undefined;
+    let distance = Infinity;
+    for (const card of track.querySelectorAll<HTMLElement>("[data-character]")) {
+      const gap = Math.abs(card.offsetLeft + card.offsetWidth / 2 - middle);
+      if (gap < distance) {
+        distance = gap;
+        nearest = card.dataset.character;
+      }
+    }
+    if (nearest && nearest !== latest.current.answers.character) pickCharacter(nearest as TeacherCharacterId, false);
+  };
+
+  const onCharacterKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!delta) return;
+    event.preventDefault();
+    const next = TEACHER_CHARACTERS[Math.min(TEACHER_CHARACTERS.length - 1, Math.max(0, index + delta))];
+    pickCharacter(next.id, true);
+    carouselRef.current?.querySelector<HTMLElement>(`[data-character="${next.id}"]`)?.focus();
+  };
+
   const { step } = ui;
   const name = firstName(answers.name);
-  const interstitial = step === STEP.meet || step === STEP.done;
-  const scene = step === STEP.welcome ? "a-hero" : interstitial ? "a-mid" : step === STEP.build ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
+  const building = step === STEP.ready && ui.phase === "build";
+  const scene = step === STEP.welcome ? "a-hero" : building ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
   const segments = segmentFill(step);
-  const showTop = (step >= STEP.name && step <= STEP.source && step !== STEP.meet) || step === STEP.ready;
-  const showBottom = step !== STEP.commit && step !== STEP.done && step !== STEP.build;
+  const showTop = step >= STEP.name && !building;
+  const showBottom = step !== STEP.commit && !building;
   const blocked = nextBlocked(step, answers);
-  const moment = step === STEP.welcome || step === STEP.meet || step === STEP.ready;
+  const moment = step === STEP.welcome || step === STEP.ready;
   const slots = daySlots(answers.goal);
   const slot = slots[slotIndex(answers.startHour)];
-  const style = styleOf(answers);
-  const styleIndex = STYLES.findIndex((item) => item.id === style.id);
+  const character = characterOf(answers);
   const reaction = minutesReaction(answers.minutes);
   const weekly = durationLabel(answers.minutes * 7);
-  const subjectCount = answers.subjects.length;
+  // Kayıt sayfasında vurgulanan eksik: öğrenci düzelttikçe bir sonrakine geçer, hepsi tamamsa kalkar.
+  const liveGap = gap ? signupGapFor(answers) : null;
   const ctaLabel =
     step === STEP.welcome
       ? COPY.start
-      : step === STEP.meet
-        ? COPY.meetCta
-        : step === STEP.subjects && subjectCount
-          ? `${COPY.next} · ${subjectCount} seçildi`
-          : step === STEP.source
-            ? COPY.plan
-            : step === STEP.ready
-              ? COPY.save
-              : COPY.next;
+      : step === STEP.focus
+        ? focusCtaLabel(answers)
+        : step === STEP.source
+          ? COPY.plan
+          : step === STEP.ready
+            ? COPY.save
+            : COPY.next;
   const vignette = ui.progress < 34 ? 0 : ui.progress < 67 ? 1 : 2;
-  const interText = step === STEP.done ? COPY.doneText : COPY.meetText;
   const rootStyle = { "--fr-k": scale } as CSSProperties;
 
   let screen: ReactNode = null;
@@ -599,48 +880,21 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo-mark.png" alt="" width={24} height={24} />
           </span>
-          <div className="bub ai">
-            {name ? `Merhaba ${name}!` : "Merhaba!"} {COPY.teacherHello}
+          {/* Tanışma ekranının yerine: ad yazılınca öğretmen adıyla selam verir (`aria-live`, yazdıkça değişir). */}
+          <div className="bub ai" aria-live="polite">
+            {teacherGreeting(answers.name)}
           </div>
         </div>
       </div>
     );
-  } else if (interstitial) {
-    screen = (
-      <div className="scr mid" style={{ justifyContent: "center", paddingBottom: 70 }}>
-        <div className="orb e">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-mark.png" alt="" width={58} height={58} />
-        </div>
-        <div className="itx" style={{ marginTop: 30 }}>
-          <div className="e" style={{ ...delay(160), fontSize: 46, fontWeight: 700, letterSpacing: "-.04em", lineHeight: 1.05 }}>
-            {name ? `${name},` : "Merhaba,"}
-          </div>
-          <p className="e" style={{ ...delay(280), margin: "14px 0 0", fontSize: 18, lineHeight: 1.45, color: "#E7E7EC", maxWidth: 292, minHeight: 80 }}>
-            <Typed text={interText} count={ui.typed} />
-          </p>
-        </div>
-      </div>
-    );
-  } else if (step === STEP.goal || step === STEP.examDate || step === STEP.pains || step === STEP.source) {
-    const examDate = EXAM_DATES.find((item) => item.id === answers.examDate);
+  } else if (step === STEP.goal || step === STEP.source) {
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
         </p>
-        {step === STEP.examDate ? (
-          <div className="e" aria-live="polite" style={{ ...delay(220), display: "flex", alignItems: "baseline", gap: 10, marginTop: 16 }}>
-            <span className="num" style={{ fontSize: 60, lineHeight: 1 }}>
-              {examDate ? examDate.days : "—"}
-            </span>
-            <span className="mono" style={{ color: "#8F8F99" }}>
-              {examDate?.id === "bilmem" ? COPY.daysUnknown : COPY.daysLeft}
-            </span>
-          </div>
-        ) : null}
-        <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: step === STEP.examDate ? 16 : 22 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 22 }}>
           {step === STEP.goal
             ? GOALS.map((item, index) => {
                 const on = answers.goal === item.id;
@@ -668,35 +922,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 );
               })
             : null}
-          {step === STEP.examDate
-            ? EXAM_DATES.map((item, index) => {
-                const on = answers.examDate === item.id;
-                return (
-                  <button key={item.id} type="button" className={`opt pl e${on ? " on" : ""}`} aria-pressed={on} style={delay(240 + index * 55)} onClick={() => pick({ examDate: item.id })}>
-                    <span className="tx">
-                      <b>{item.title}</b>
-                    </span>
-                    <CheckDot />
-                  </button>
-                );
-              })
-            : null}
-          {step === STEP.pains
-            ? PAINS.map((item, index) => {
-                const on = answers.pains.includes(item.id);
-                return (
-                  <button key={item.id} type="button" className={`opt e${on ? " on" : ""}`} aria-pressed={on} style={delay(240 + index * 55)} onClick={() => pick({ pains: toggled(answers.pains, item.id) })}>
-                    <span className="tl" data-hue={item.hue}>
-                      <Icon name={item.id as IconName} />
-                    </span>
-                    <span className="tx">
-                      <b>{item.title}</b>
-                    </span>
-                    <CheckDot />
-                  </button>
-                );
-              })
-            : null}
           {step === STEP.source
             ? SOURCES.map((item, index) => {
                 const on = answers.source === item.id;
@@ -717,8 +942,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     );
-  } else if (step === STEP.detail || step === STEP.subjects) {
-    const items = step === STEP.detail ? DETAILS[answers.goal || "okul"] : subjectsFor(answers.goal);
+  } else if (step === STEP.detail) {
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
@@ -726,16 +950,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           {subFor(step, answers)}
         </p>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 9, marginTop: 22 }}>
-          {items.map((item, index) => {
-            const on = step === STEP.detail ? answers.detail === item.id : answers.subjects.includes(item.id);
+          {DETAILS[answers.goal || "okul"].map((item, index) => {
+            const on = answers.detail === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                className={`opt tile${step === STEP.detail ? " tall" : ""} e${on ? " on" : ""}`}
+                className={`opt tile tall e${on ? " on" : ""}`}
                 aria-pressed={on}
                 style={delay(240 + index * 55)}
-                onClick={() => pick(step === STEP.detail ? { detail: item.id } : { subjects: toggled(answers.subjects, item.id) })}
+                onClick={() => pick({ detail: item.id })}
               >
                 <span className="tx">
                   <b>{item.title}</b>
@@ -745,6 +969,72 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             );
           })}
         </div>
+      </div>
+    );
+  } else if (step === STEP.focus) {
+    // Sınava kalan süre ve zorlandığın dersler tek ekranda (10 Aralık 2026: iki anket adımı birleşti).
+    const examDate = examDateOf(answers);
+    const known = examDate && examDate.id !== "bilmem";
+    screen = (
+      <div className="scr">
+        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
+        <p className="sub e" style={delay(230)}>
+          {subFor(step, answers)}
+        </p>
+        <section className="e fs" style={delay(300)} aria-labelledby="cpfr-exam">
+          <div className="fh">
+            <span className="mono" id="cpfr-exam">
+              {COPY.examLabel}
+            </span>
+            <span className="fv" aria-live="polite">
+              {known ? (
+                <>
+                  <span className="num">{examDate.days}</span> <span className="mono">{COPY.daysLeft}</span>
+                </>
+              ) : examDate ? (
+                <span className="mono">{COPY.daysUnknown}</span>
+              ) : null}
+            </span>
+          </div>
+          <div className="pills">
+            {EXAM_DATES.map((item) => {
+              const on = answers.examDate === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`chip pk${on ? " on" : ""}`}
+                  aria-pressed={on}
+                  aria-label={item.title}
+                  onClick={() => pick({ examDate: item.id })}
+                >
+                  {item.short}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section className="e fs" style={{ ...delay(380), marginTop: 22 }} aria-labelledby="cpfr-subjects">
+          <div className="fh">
+            <span className="mono" id="cpfr-subjects">
+              {COPY.subjectsLabel}
+            </span>
+            <span className="mono" style={{ color: "#6F6F79" }}>
+              {COPY.subjectsHint}
+            </span>
+          </div>
+          <div className="pills">
+            {subjectsFor(answers.goal).map((item) => {
+              const on = answers.subjects.includes(item.id);
+              return (
+                <button key={item.id} type="button" className={`chip pk${on ? " on" : ""}`} aria-pressed={on} onClick={() => pick({ subjects: toggled(answers.subjects, item.id) })}>
+                  {on ? <Icon name="check" size={13} width={3} /> : null}
+                  {item.title}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
     );
   } else if (step === STEP.demo) {
@@ -1005,122 +1295,79 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     );
-  } else if (step === STEP.learn) {
-    screen = (
-      <div className="scr">
-        <Headline source={headlineFor(step, answers)} id="cpfr-title" />
-        <p className="sub e" style={delay(230)}>
-          {subFor(step, answers)}
-        </p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 18, paddingBottom: 8 }}>
-          {LEARN.map((item, index) => {
-            const on = answers.learn.includes(item.id);
-            const open = on && ui.open === item.id;
-            return (
-              <div key={item.id} className={`lc e${on ? " on" : ""}`} style={delay(240 + index * 55)}>
-                <button
-                  type="button"
-                  className="lch"
-                  aria-pressed={on}
-                  aria-expanded={open}
-                  onClick={() => {
-                    void triggerHaptic("light");
-                    if (on && ui.open === item.id) {
-                      answer({ learn: answers.learn.filter((id) => id !== item.id) });
-                      patch({ open: "" });
-                    } else {
-                      if (!on) answer({ learn: [...answers.learn, item.id] });
-                      patch({ open: item.id });
-                    }
-                  }}
-                >
-                  <span className="tl" data-hue={item.hue}>
-                    <Icon name={item.id === "soru" ? "test" : (item.id as IconName)} size={21} />
-                  </span>
-                  <span className="tx">
-                    <b>{item.title}</b>
-                    <i>{item.hint}</i>
-                  </span>
-                  <CheckDot />
-                </button>
-                {open ? <LearnPreview id={item.id} /> : null}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
   } else if (step === STEP.style) {
-    const typedAll = ui.styleTyped >= style.reply.length;
+    // Öğretmen karakteri (10 Aralık 2026, PR-3): adım sayısı 12 kalır; anlatım yöntemi varsayılanla kalır.
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
         </p>
-        <div className="e" style={{ ...delay(300), display: "flex", flexDirection: "column", gap: 10, marginTop: 22, borderRadius: 24, background: "#0b0b0d", boxShadow: "inset 0 0 0 1px #ffffff12", padding: "16px 14px", minHeight: 232 }}>
-          <div className="bub me">{COPY.styleQuestion}</div>
-          <div style={{ display: "flex", gap: 9, alignItems: "flex-end" }}>
-            <span className="av">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo-mark.png" alt="" width={24} height={24} />
-            </span>
-            <div className="bub ai" style={{ flex: 1 }}>
-              <Typed text={style.reply} count={ui.styleTyped} />
-            </div>
-          </div>
-          {style.chip && typedAll ? (
-            <div className="e" style={{ alignSelf: "flex-start", marginLeft: 43 }}>
-              <span className="chip" style={{ height: 34, background: "#17171b", color: "#E7E7EC" }}>
-                {style.chip}
-              </span>
-            </div>
-          ) : null}
-        </div>
-        <div className="e seg" style={{ ...delay(380), marginTop: 16 }} role="radiogroup" aria-label={COPY.styleLabel}>
-          <div className="th" style={{ transform: `translateX(${styleIndex * 100}%)` }} />
-          {STYLES.map((item) => {
-            const on = item.id === style.id;
+        <div
+          ref={carouselRef}
+          className="e chs"
+          style={delay(300)}
+          role="radiogroup"
+          aria-label={COPY.characterLabel}
+          onScroll={onCarouselScroll}
+          data-character-carousel
+        >
+          {TEACHER_CHARACTERS.map((item, index) => {
+            const on = item.id === character.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 role="radio"
                 aria-checked={on}
-                className={on ? "on" : undefined}
-                onClick={() => {
-                  if (on) return;
-                  void triggerHaptic("light");
-                  answer({ style: item.id });
-                  typeStyle(item.id);
-                }}
+                tabIndex={on ? 0 : -1}
+                className={`chc${on ? " on" : ""}`}
+                data-character={item.id}
+                onClick={() => pickCharacter(item.id, true)}
+                onKeyDown={(event) => onCharacterKey(event, index)}
               >
-                {item.title}
+                <CharacterRibbon shape={item.id} from={item.hue.from} to={item.hue.to} size={112} />
+                <b>{item.name}</b>
+                <span className="mono">{item.tag}</span>
               </button>
             );
           })}
         </div>
-        <p className="e" style={{ ...delay(440), margin: "14px 4px 0", fontSize: 14, lineHeight: 1.45, color: "#9A9AA4", textAlign: "center" }}>
-          {style.body}
+        <p className="e chb" style={delay(360)}>
+          {character.blurb}
         </p>
+        <div className="e chx" style={delay(420)}>
+          <div className="bub me">{CHARACTER_SAMPLE_QUESTION}</div>
+          <div style={{ display: "flex", gap: 9, alignItems: "flex-end" }}>
+            <span className="av">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo-mark.png" alt="" width={24} height={24} />
+            </span>
+            <div className="bub ai" style={{ flex: 1 }}>
+              <Typed text={character.sample} count={ui.styleTyped} />
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="e chl"
+          style={delay(480)}
+          aria-pressed={sample.playing === character.id}
+          onClick={() => sample.toggle(character.id)}
+        >
+          <Icon name={sample.playing === character.id ? "pause" : "play"} size={16} width={2.2} />
+          {sample.playing === character.id ? COPY.characterStop : COPY.characterListen}
+        </button>
       </div>
     );
-  } else if (step === STEP.build) {
+  } else if (building) {
     screen = (
       <div className="scr mid">
         <div className="e" style={{ alignSelf: "stretch", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span className="mono" style={{ color: "#C9C9D1" }}>
             {COPY.building}
           </span>
-          <button
-            type="button"
-            className="chip hit"
-            style={{ height: 36 }}
-            onClick={() => {
-              stopBuild();
-              go(STEP.ready, "f", true);
-            }}
-          >
+          <button type="button" className="chip hit" style={{ height: 36 }} onClick={showPlan}>
             {COPY.skip}
           </button>
         </div>
@@ -1163,10 +1410,11 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     const barHeight = Math.max(12, Math.min(44, Math.round((answers.minutes / MINUTES_MAX) * 44) + 8));
     const focus = answers.subjects.length ? answers.subjects : [COPY.allSubjects];
     const cell: CSSProperties = { borderRadius: 18, background: "#141418", padding: "12px 14px" };
+    const firstStep = sourceOf(answers);
     screen = (
       <div className="scr">
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
-        <div className="e" style={{ ...delay(300), borderRadius: 26, background: "#0d0d10", boxShadow: "inset 0 0 0 1px #ffffff14,0 30px 60px -30px #000", padding: 8, marginTop: 20, display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="e pc" style={{ ...delay(300), borderRadius: 26, background: "#0d0d10", boxShadow: "inset 0 0 0 1px #ffffff14,0 30px 60px -30px #000", padding: 8, marginTop: 20, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ ...cell, display: "flex", alignItems: "center", gap: 12 }}>
             <Initial name={name} size={44} />
             <span className="tx">
@@ -1189,8 +1437,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               <div className="mono" style={{ color: "#8F8F99" }}>
                 {COPY.teacher}
               </div>
-              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{style.title}</div>
-              <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 2 }}>{style.short}</div>
+              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{character.name}</div>
+              <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 2 }}>{character.tag}</div>
             </div>
           </div>
           <div style={{ ...cell, padding: "13px 14px" }}>
@@ -1213,7 +1461,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 6 }}>haftada {weekly}</div>
               </div>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }} aria-hidden="true">
+            <div className="wk" style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }} aria-hidden="true">
               {WEEK_DAYS.map((day, index) => (
                 <div key={day} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
                   <div style={{ width: 28, height: 44, borderRadius: 9, background: "#1d1d22", display: "flex", alignItems: "flex-end", overflow: "hidden" }}>
@@ -1226,17 +1474,33 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               ))}
             </div>
           </div>
-          <div style={cell}>
-            <div className="mono" style={{ color: "#8F8F99" }}>
-              {COPY.focus}
+          <div style={{ display: "grid", gridTemplateColumns: firstStep ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}>
+            <div style={cell}>
+              <div className="mono" style={{ color: "#8F8F99" }}>
+                {COPY.focus}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                {focus.map((subject) => (
+                  <span key={subject} style={{ height: 28, padding: "0 11px", borderRadius: 999, background: "#1f1f25", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center" }}>
+                    {subject}
+                  </span>
+                ))}
+              </div>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-              {focus.map((subject) => (
-                <span key={subject} style={{ height: 28, padding: "0 11px", borderRadius: 999, background: "#1f1f25", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center" }}>
-                  {subject}
-                </span>
-              ))}
-            </div>
+            {firstStep ? (
+              <div style={cell} data-first-step={firstStep.id}>
+                <div className="mono" style={{ color: "#8F8F99" }}>
+                  {COPY.firstStep}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                  <span className="tl" data-hue={firstStep.hue} style={{ width: 28, height: 28, borderRadius: 9 }}>
+                    <Icon name={firstStep.id as IconName} size={15} />
+                  </span>
+                  <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>{firstStep.title}</span>
+                </div>
+                <div style={{ fontSize: 12, color: "#8F8F99", marginTop: 6, lineHeight: 1.3 }}>{COPY.firstStepWait}</div>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
@@ -1252,17 +1516,17 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot}>
+    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} data-phase={step === STEP.ready ? ui.phase : undefined} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot} ref={rootRef}>
       <FirstRunRibbon />
       {step === STEP.time ? <div className="tg" style={{ background: slot.color }} /> : null}
       <div className="vg" />
 
       {showTop ? (
-        <div className="top">
+        <div className="top" inert={sheetOpen || undefined}>
           <button type="button" className="ib" aria-label={COPY.back} onClick={() => void back()}>
             <Icon name={platform === "android" ? "backAndroid" : "backIos"} size={20} width={2.2} />
           </button>
-          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
+          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}, adım ${step + 1} / ${STEP_COUNT}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
             {segments.fills.map((fill, index) => (
               <div key={index} className="sg">
                 <i style={{ width: `${fill}%` }} />
@@ -1277,7 +1541,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         <div className="notop" />
       )}
 
-      <div className={`st${ui.leaving ? " out" : ""}`} key={step}>
+      <div className={`st${ui.leaving ? " out" : ""}`} key={step === STEP.ready ? `ready-${ui.phase}` : step} inert={sheetOpen || undefined}>
         {screen}
       </div>
 
@@ -1326,7 +1590,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
       {showBottom ? (
-        <div className={`bot${step === STEP.meet && !ui.typedDone ? " hid" : ""}`}>
+        <div className="bot" inert={sheetOpen || undefined}>
           <div style={{ display: "flex", gap: 8 }}>
             {SKIPPABLE.includes(step) ? (
               <button type="button" className="gh" onClick={forward}>
@@ -1339,7 +1603,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             </button>
           </div>
           {step === STEP.welcome ? (
-            <button type="button" className="lk" onClick={() => patch({ sheet: "login" })}>
+            <button type="button" className="lk" onClick={(event) => openSheet("login", event.currentTarget)}>
               {COPY.haveAccount} <b>{COPY.login}</b>
             </button>
           ) : null}
@@ -1369,8 +1633,17 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
       {ui.sheet ? (
         <>
-          <div className="scrim" onClick={() => patch({ sheet: "" })} />
-          <div className="sheet" role="dialog" aria-modal="true" aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" ? COPY.login : COPY.saveLabel}>
+          <div className={`scrim${ui.sheetOut ? " out" : ""}`} onClick={closeSheet} />
+          <div
+            ref={sheetRef}
+            tabIndex={-1}
+            className={`sheet${ui.sheetOut ? " out" : ""}`}
+            data-sheet={ui.sheet}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : COPY.saveLabel}
+            aria-busy={signupBusy || undefined}
+          >
             <div className="grip" />
             {ui.sheet === "exit" ? (
               <>
@@ -1379,7 +1652,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   {COPY.exitBody}
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 20 }}>
-                  <button type="button" className="cta mo" style={{ flex: "none" }} onClick={() => patch({ sheet: "save" })}>
+                  <button type="button" className="cta mo" style={{ flex: "none" }} onClick={() => openSheet("save")}>
                     {COPY.exitStay}
                   </button>
                   <button
@@ -1388,7 +1661,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     onClick={() => {
                       clearFirstRunAnswers();
                       setAnswers(EMPTY_ANSWERS);
-                      patch({ sheet: "" });
+                      patch({ sheet: "", sheetOut: false });
                       go(STEP.welcome, "b", true);
                     }}
                   >
@@ -1396,9 +1669,156 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   </button>
                 </div>
               </>
+            ) : ui.sheet === "signup" ? (
+              <>
+                <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
+                  <Icon name="cross" size={16} width={2.4} />
+                </button>
+                <SheetTitle source={COPY.signupTitle} padded />
+                <p className="sub" style={{ fontSize: 14 }}>
+                  {COPY.signupBody}
+                </p>
+                <form className="lf" onSubmit={(event) => void emailSignUp(event)}>
+                  <label className="fl2">
+                    <span className="mono">{COPY.emailLabel}</span>
+                    <input
+                      className="fi"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      enterKeyHint="next"
+                      value={signupEmail}
+                      onChange={(event) => setSignupEmail(event.target.value)}
+                      aria-invalid={signupError ? true : undefined}
+                    />
+                  </label>
+                  <div className="fl2">
+                    <label className="mono" htmlFor="cpfr-signup-password">
+                      {COPY.passwordLabel}
+                    </label>
+                    <span className="pw">
+                      <input
+                        id="cpfr-signup-password"
+                        className="fi"
+                        type={signupShow ? "text" : "password"}
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        enterKeyHint="go"
+                        value={signupPassword}
+                        onChange={(event) => setSignupPassword(event.target.value)}
+                        aria-invalid={signupError ? true : undefined}
+                        aria-describedby={signupError ? "cpfr-signup-error" : undefined}
+                      />
+                      <button type="button" className="eye" aria-label={signupShow ? COPY.hidePassword : COPY.showPassword} aria-pressed={signupShow} onClick={() => setSignupShow((current) => !current)}>
+                        <Icon name={signupShow ? "eyeOff" : "eye"} size={18} width={1.9} />
+                      </button>
+                    </span>
+                  </div>
+                  {signupError ? (
+                    <p className="fe" id="cpfr-signup-error" role="alert">
+                      {signupError}
+                    </p>
+                  ) : null}
+                  <button type="submit" className="cta" style={{ flex: "none", marginTop: 6 }} disabled={signupBusy} aria-busy={signupBusy}>
+                    {signupBusy ? COPY.creatingAccount : COPY.createAccount}
+                  </button>
+                </form>
+                {oauth ? (
+                  <div className="la">
+                    <button type="button" className="lk" onClick={() => patch({ sheet: "save" })}>
+                      {COPY.otherSignupWays}
+                    </button>
+                  </div>
+                ) : null}
+              </>
+            ) : ui.sheet === "email" ? (
+              <>
+                <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
+                  <Icon name="cross" size={16} width={2.4} />
+                </button>
+                <SheetTitle source={COPY.emailTitle} padded />
+                <p className="sub" style={{ fontSize: 14 }}>
+                  {COPY.emailBody}
+                </p>
+                <form className="lf" onSubmit={(event) => void emailSignIn(event)} noValidate={false}>
+                  <label className="fl2">
+                    <span className="mono">{COPY.emailLabel}</span>
+                    <input
+                      className="fi"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      enterKeyHint="next"
+                      value={login.email}
+                      onChange={(event) => login.setEmail(event.target.value)}
+                      aria-invalid={login.error ? true : undefined}
+                    />
+                  </label>
+                  <div className="fl2">
+                    <label className="mono" htmlFor="cpfr-login-password">
+                      {COPY.passwordLabel}
+                    </label>
+                    <span className="pw">
+                      <input
+                        id="cpfr-login-password"
+                        className="fi"
+                        type={login.showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        required
+                        enterKeyHint="go"
+                        value={login.password}
+                        onChange={(event) => login.setPassword(event.target.value)}
+                        aria-invalid={login.error ? true : undefined}
+                        aria-describedby={login.error ? "cpfr-login-error" : undefined}
+                      />
+                      <button type="button" className="eye" aria-label={login.showPassword ? COPY.hidePassword : COPY.showPassword} aria-pressed={login.showPassword} onClick={login.toggleShowPassword}>
+                        <Icon name={login.showPassword ? "eyeOff" : "eye"} size={18} width={1.9} />
+                      </button>
+                    </span>
+                  </div>
+                  {login.error ? (
+                    <p className="fe" id="cpfr-login-error" role="alert">
+                      {login.error}
+                    </p>
+                  ) : null}
+                  {login.googleHint ? (
+                    <p className="fh2" role="status">
+                      {login.googleHint}
+                    </p>
+                  ) : null}
+                  {login.unconfirmed ? (
+                    <p className="fh2" role="status">
+                      {COPY.unconfirmedLead}{" "}
+                      <a href="/email-dogrula" onClick={() => markFirstRunSeen()}>
+                        {COPY.unconfirmedLink}
+                      </a>
+                    </p>
+                  ) : null}
+                  <button type="submit" className="cta" style={{ flex: "none", marginTop: 6 }} disabled={login.loading} aria-busy={login.loading}>
+                    {login.loading ? COPY.signingIn : COPY.signIn}
+                  </button>
+                </form>
+                <div className="la">
+                  <button type="button" className="lk" onClick={() => finish("/sifremi-unuttum")}>
+                    {COPY.forgot}
+                  </button>
+                  {oauth ? (
+                    <button type="button" className="lk" onClick={() => patch({ sheet: "login" })}>
+                      {COPY.otherWays}
+                    </button>
+                  ) : null}
+                </div>
+              </>
             ) : (
               <>
-                <button type="button" className="ib" style={{ position: "absolute", right: 14, top: 16, width: 40, height: 40 }} aria-label={COPY.close} onClick={() => patch({ sheet: "" })}>
+                <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
                 <SheetTitle source={ui.sheet === "login" ? COPY.loginTitle : COPY.sheetTitle} padded animate />
@@ -1411,34 +1831,96 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     <span className="tx">
                       <b style={{ fontSize: 14.5 }}>{name || "Senin planın"}</b>
                       <i>
-                        {answers.minutes} {COPY.perDay} · {slot.title} · {style.title}
+                        {answers.minutes} {COPY.perDay} · {slot.title} · {character.name}
                       </i>
                     </span>
                   </div>
                 ) : null}
+                {ui.sheet === "save" && signupAsksGrade(answers) ? (
+                  <div className="cr" data-row="grade" data-missing={liveGap?.key === "grade" || undefined}>
+                    <div className="mono" style={{ color: "#8f8f99" }}>
+                      {COPY.gradeQuestion}
+                    </div>
+                    <div className="pills" role="radiogroup" aria-label={COPY.gradeQuestion} style={{ marginTop: 8 }}>
+                      {SIGNUP_GRADE_CHOICES.map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          role="radio"
+                          aria-checked={answers.grade === choice}
+                          className={`chip pk${answers.grade === choice ? " on" : ""}`}
+                          onClick={() => pick({ grade: choice })}
+                        >
+                          {choice}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="fh2" style={{ marginTop: 6, color: "#8f8f99" }}>
+                      {COPY.gradeHint}
+                    </p>
+                  </div>
+                ) : null}
+                {ui.sheet === "save" ? (
+                  <div className="cs" data-consent>
+                    <div className="cr" data-row="age" data-missing={liveGap?.key === "age" || undefined}>
+                      <AgeDeclarationField value={age} onChange={setAge} />
+                    </div>
+                    <div className="cr" data-row="kvkk" data-missing={liveGap?.key === "kvkk" || undefined}>
+                      <ReadGate
+                        docId="kvkk_aydinlatma"
+                        linkText="KVKK Aydınlatma Metni"
+                        after="'ni okudum ve anladım."
+                        ariaLabel="KVKK Aydınlatma Metni'ni okudum ve anladım"
+                        checked={kvkk.checked}
+                        onChange={setKvkk}
+                      />
+                    </div>
+                    <div className="cr" data-row="terms" data-missing={liveGap?.key === "terms" || undefined}>
+                      <ReadGate
+                        docId="kullanim_kosullari"
+                        linkText="Kullanım Koşulları"
+                        after="'nı okudum ve kabul ediyorum."
+                        ariaLabel="Kullanım Koşulları'nı okudum ve kabul ediyorum"
+                        checked={terms.checked}
+                        onChange={setTerms}
+                      />
+                    </div>
+                    {liveGap ? (
+                      <p className="fe" role="alert">
+                        {liveGap.message}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 16 }}>
-                  {oauth && platform === "ios" ? (
-                    <button type="button" className="sb w" disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("apple") : finish("/kayit"))}>
-                      <AppleMark />
-                      {COPY.withApple}
-                    </button>
-                  ) : null}
-                  {oauth ? (
-                    <button type="button" className={`sb ${platform === "ios" ? "d" : "w"}`} disabled={authBusy} onClick={() => (ui.sheet === "login" ? void signIn("google") : finish("/kayit"))}>
-                      <GoogleMark color={platform === "ios" ? "#fff" : "#050506"} />
-                      {COPY.withGoogle}
-                    </button>
-                  ) : null}
-                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => finish(ui.sheet === "login" ? "/giris" : "/kayit")}>
+                  {/* Apple / Google: ortak bileşen. Girişte dönüş ana ekrana; kayıtta onaylar ve yük önce, dönüş
+                      `/kayit/tamamla` (web'deki kayıtla aynı yol). */}
+                  <SocialSignInButtons
+                    variant="first-run"
+                    providers={oauthProviders}
+                    appleNative={appleNative}
+                    next={ui.sheet === "login" ? "/ogretmen" : "/kayit/tamamla"}
+                    prepare={ui.sheet === "login" ? undefined : () => prepareSignup() !== null}
+                    onBusyChange={setAuthBusy}
+                    onStart={() => void triggerHaptic("light")}
+                  />
+                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => {
+                      if (ui.sheet === "login") patch({ sheet: "email" });
+                      else if (requireSignupReady()) patch({ sheet: "signup" });
+                    }}
+                  >
                     <Icon name="mail" size={18} width={1.8} />
                     {COPY.withEmail}
                   </button>
                 </div>
-                <p style={{ margin: "14px 0 0", fontSize: 12, lineHeight: 1.45, color: "#7C7C86", textAlign: "center" }}>
-                  {COPY.legalLead} <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalTerms}</span> {COPY.legalAnd}{" "}
-                  <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalPrivacy}</span>
-                  {COPY.legalTail}
-                </p>
+                {/* Kayıtta onay açık ve okumalı (yukarıdaki kutular); bu satır yalnız girişte. */}
+                {ui.sheet === "login" ? (
+                  <p style={{ margin: "14px 0 0", fontSize: 12, lineHeight: 1.45, color: "#7C7C86", textAlign: "center" }}>
+                    {COPY.legalLead} <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalTerms}</span> {COPY.legalAnd}{" "}
+                    <span style={{ color: "#C9C9D1", textDecoration: "underline" }}>{COPY.legalPrivacy}</span>
+                    {COPY.legalTail}
+                  </p>
+                ) : null}
               </>
             )}
           </div>
@@ -1451,22 +1933,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
     </div>
-  );
-}
-
-function AppleMark() {
-  return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="#050506" aria-hidden="true">
-      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
-    </svg>
-  );
-}
-
-function GoogleMark({ color }: { color: string }) {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill={color} aria-hidden="true">
-      <path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z" />
-    </svg>
   );
 }
 
@@ -1510,86 +1976,6 @@ function Initial({ name, size }: { name: string; size: number }) {
 }
 
 const PILL: CSSProperties = { height: 30, padding: "0 12px", borderRadius: 999, background: "#17171b", display: "flex", alignItems: "center", color: "#8F8F99" };
-
-function LearnPreview({ id }: { id: LearnId }) {
-  if (id === "oku") {
-    return (
-      <div className="lcp">
-        <span className="mono" style={{ color: "#FFB37A" }}>
-          Formül kartı
-        </span>
-        <div style={{ fontSize: 21, fontWeight: 700, letterSpacing: "-.02em", marginTop: 5 }}>G = m · g</div>
-        <div style={{ fontSize: 12.5, color: "#8F8F99", marginTop: 3 }}>Hocanın kuralı: g = 10 · sayfa 4</div>
-      </div>
-    );
-  }
-  if (id === "din") {
-    return (
-      <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div className="wv" aria-hidden="true">
-          {[-0.1, -0.5, -0.9, -0.3, -0.7, -0.2, -0.6, -0.4].map((offset) => (
-            <i key={offset} style={{ animationDelay: `${offset}s` }} />
-          ))}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="mono" style={{ color: "#F58AC4" }}>
-            Ada &amp; Kerem · 5 dk
-          </div>
-          <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#8F8F99" }}>
-            <span style={{ color: "#fff" }}>“Peki g neden 10</span> alınıyor, Kerem?”
-          </div>
-        </div>
-      </div>
-    );
-  }
-  if (id === "soru") {
-    return (
-      <div className="lcp">
-        <div style={{ fontSize: 13.5, fontWeight: 500 }}>5 kg’lık cismin ağırlığı?</div>
-        <div style={{ display: "flex", gap: 6, marginTop: 9 }}>
-          <span className="mono" style={PILL}>
-            A · 49 N
-          </span>
-          <span className="mono" style={{ ...PILL, background: "#34D399", color: "#050506" }}>
-            B · 50 N ✓
-          </span>
-          <span className="mono" style={PILL}>
-            C · 45 N
-          </span>
-        </div>
-      </div>
-    );
-  }
-  if (id === "izle") {
-    return (
-      <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <svg width="64" height="50" viewBox="0 0 64 50" fill="none" aria-hidden="true">
-          <path className="dws" d="M8 42V10l44 32H8z" stroke="#7DD3FC" strokeWidth="2" strokeLinejoin="round" />
-          <path d="M8 34h8v8" stroke="#A78BFA" strokeWidth="1.5" />
-        </svg>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="mono" style={{ color: "#7FE7F7" }}>
-            1 dk · çizimli
-          </div>
-          <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#D8D8DE" }}>Dik açı burada. Karşısındaki kenar en uzunu.</div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="lcp" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-      <span className="mic">
-        <Icon name="konus" size={18} width={2} />
-      </span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div className="mono" style={{ color: "#B9A2FF" }}>
-          Sözlü sınav · dinliyorum
-        </div>
-        <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4, color: "#D8D8DE" }}>“Newton’un ikinci yasasını kendi cümlenle anlat.”</div>
-      </div>
-    </div>
-  );
-}
 
 function BuildVignette({ index }: { index: number }) {
   if (index === 0) {

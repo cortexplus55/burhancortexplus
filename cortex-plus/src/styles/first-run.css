@@ -107,13 +107,25 @@
   animation: cpfr-fl 9s ease-in-out infinite alternate;
   transform-origin: center;
 }
-.cpfr .amb .sd path {
-  transform-box: fill-box;
+/* Ekran kartı bütçesi (10 Aralık 2026, PR-1): her ipliğin ayrı dalgalanması 11 ayrı katman açıyordu (~50 MB) ve
+   ışık atımları (stroke-dashoffset) ipliklerin bütün katmanını her karede yeniden çizdiriyordu. Zayıf Android
+   telefonlarda çizim yetişmeyince ekran parça parça geliyordu (ana düğme, sayfa ve karartma eksik ya da bayat).
+   Şimdi iplikler tek katman olarak dalgalanır; atımlar küçük, kendi katmanında yol boyunca kayan ışıklardır. */
+.cpfr .amb .sd {
   transform-origin: center;
   animation: cpfr-fl 7s ease-in-out infinite alternate;
 }
 .cpfr .amb .pu {
-  stroke-dasharray: 46 954;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 38px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #ffffff00, #ffffffe6 70%, #fff);
+  offset-rotate: auto;
+  offset-anchor: 100% 50%;
+  will-change: transform;
   animation: cpfr-pu 5.5s linear infinite;
 }
 @keyframes cpfr-fl {
@@ -126,10 +138,10 @@
 }
 @keyframes cpfr-pu {
   from {
-    stroke-dashoffset: 1000;
+    offset-distance: 0%;
   }
   to {
-    stroke-dashoffset: 0;
+    offset-distance: 100%;
   }
 }
 .cpfr.a-hero .amb {
@@ -345,11 +357,24 @@
   cursor: default;
   transform: none;
 }
+/* Gradyanın kayması arka plan konumuyla değil, kayan bir sözde öğeyle (10 Aralık 2026): arka plan konumu düğmeyi
+   her karede yeniden çizdiriyordu. */
 .cpfr .cta.mo {
-  background: linear-gradient(100deg, #d03a8c, #7c3aed 48%, #2563eb);
-  background-size: 170% 100%;
+  background: #7c3aed;
   color: #fff;
   box-shadow: 0 14px 40px -12px #7c3aedb3;
+  isolation: isolate;
+}
+.cpfr .cta.mo::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 170%;
+  z-index: -1;
+  background: linear-gradient(100deg, #d03a8c, #7c3aed 48%, #2563eb);
+  will-change: transform;
   animation: cpfr-dr 5s ease-in-out infinite alternate;
 }
 .cpfr .cta.mo::after {
@@ -367,7 +392,7 @@
 }
 @keyframes cpfr-dr {
   to {
-    background-position: 100% 0;
+    transform: translateX(-41.18%);
   }
 }
 @keyframes cpfr-sh {
@@ -1263,12 +1288,22 @@
 .cpfr .ring {
   transition: stroke-dasharray 0.14s linear;
 }
+/* Sayfa (10 Aralık 2026, PR-1): tek konum (alt), tek hareket; aynı yoldan iner. Karartma ve sayfa her şeyin
+   üstünde (perde, açılış ve kurdele katmanları dahil). */
 .cpfr .scrim {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 20;
   background: #000000bf;
-  animation: cpfr-fd 0.25s ease both;
+  animation: cpfr-fd 0.36s ease both;
+}
+.cpfr .scrim.out {
+  animation: cpfr-fdo 0.36s ease both;
+}
+@keyframes cpfr-fdo {
+  to {
+    opacity: 0;
+  }
 }
 @keyframes cpfr-fd {
   from {
@@ -1279,17 +1314,38 @@
   position: absolute;
   left: 8px;
   right: 8px;
-  z-index: 6;
+  z-index: 21;
   background: #0e0e11;
   box-shadow:
     inset 0 0 0 1px #ffffff17,
     0 -20px 60px #000;
   padding: 12px 16px 18px;
-  animation: cpfr-shu 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  max-height: calc(100% - var(--fr-top) - 16px - var(--fr-kb, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  animation: cpfr-shu 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cpfr .sheet::-webkit-scrollbar {
+  display: none;
+}
+.cpfr .sheet:focus,
+.cpfr .sheet:focus-visible {
+  outline: none;
+}
+.cpfr .sheet.out {
+  animation: cpfr-shd 0.36s cubic-bezier(0.4, 0, 1, 1) both;
 }
 @keyframes cpfr-shu {
   from {
-    transform: translateY(110%);
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+@keyframes cpfr-shd {
+  to {
+    transform: translateY(100%);
+    opacity: 0;
   }
 }
 .cpfr .sb {
@@ -1323,7 +1379,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  z-index: 10;
+  z-index: 30;
   border-radius: 18px;
   background: #19191e;
   box-shadow:
@@ -1377,7 +1433,7 @@
   margin-inline: auto;
 }
 .cpfr .sheet {
-  bottom: 8px;
+  bottom: calc(8px + var(--fr-kb, 0px));
   border-radius: 34px;
   max-width: 504px;
   margin-inline: auto;
@@ -1488,4 +1544,380 @@
 .cpfr [data-hue="c"] {
   background: #22d3ee26;
   color: #7fe7f7;
+}
+
+/*
+ * 12 adımlık akış (10 Aralık 2026).
+ * Karşılamada gri satır kurdelenin koyu kısmının üstünde sönük kalıyordu: açık arduvaz ton ve hafif koyu hale;
+ * altındaki parlak beyaz satırla sıra korunur (#CBD5E1 < #FFFFFF).
+ */
+.cpfr.a-hero .h1 .g {
+  color: #cbd5e1;
+  text-shadow: 0 2px 22px #050506d9;
+}
+/* Sınav & dersler ekranı: iki bölüm, başlık satırı ve seçilebilir haplar (dokunma 44 px). */
+.cpfr .fs {
+  margin-top: 18px;
+}
+.cpfr .fh {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  margin-bottom: 10px;
+  color: #8f8f99;
+}
+.cpfr .fv {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.cpfr .fv .num {
+  font-size: 22px;
+  line-height: 1;
+}
+.cpfr .pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cpfr .chip.pk {
+  height: 44px;
+  padding: 0 15px;
+  gap: 6px;
+  font-size: 14px;
+  color: #d4d4dc;
+}
+.cpfr .chip.pk.on {
+  color: #050506;
+  animation: cpfr-pk 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes cpfr-pk {
+  from {
+    transform: scale(0.92);
+  }
+}
+/*
+ * Kısa ekranlı telefonlarda (iPhone SE, 667 px) plan kartı kaydırmadan sığsın: süs olan hafta çubukları gizlenir,
+ * aralıklar daralır. Bilgi kaybı yok: haftalık toplam kartın sağ üstünde yazılı.
+ */
+@media (max-height: 700px) {
+  .cpfr .pc {
+    margin-top: 14px !important;
+    gap: 6px !important;
+  }
+  .cpfr .pc .wk {
+    display: none !important;
+  }
+}
+
+/* Sayfanın kapat düğmesi ve uygulama içi e-posta girişi (10 Aralık 2026, PR-1). */
+.cpfr .ib.sx {
+  position: absolute;
+  right: 14px;
+  top: 16px;
+  width: 44px;
+  height: 44px;
+}
+.cpfr .lf {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+.cpfr .fl2 {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cpfr .fl2 .mono {
+  color: #8f8f99;
+}
+.cpfr .fi {
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-radius: 16px;
+  background: #17171b;
+  box-shadow: inset 0 0 0 1px #ffffff17;
+  color: #fff;
+  font: 500 16px var(--fr-sans);
+  padding: 0 16px;
+  outline: 0;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: box-shadow 0.2s;
+}
+.cpfr .fi:focus {
+  box-shadow:
+    inset 0 0 0 1px #ffffff40,
+    0 0 0 3px #7dd3fc40;
+}
+.cpfr .fi[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px #f87171a6;
+}
+.cpfr .pw {
+  position: relative;
+  display: block;
+}
+.cpfr .pw .fi {
+  padding-right: 52px;
+}
+.cpfr .eye {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9a9aa4;
+}
+.cpfr .fe {
+  margin: -2px 2px 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: #fca5a5;
+}
+.cpfr .fh2 {
+  margin: 0 2px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #c9c9d1;
+}
+.cpfr .fh2 a {
+  color: #fff;
+  text-decoration: underline;
+}
+.cpfr .la {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+}
+
+/* Kayıt sayfasındaki onaylar ve tek soru (10 Aralık 2026, PR-2). Bileşenler sitenin kayıt sihirbazındakiyle aynı
+   (`AgeDeclarationField`, `ReadGate`); burada yalnız akışın diline uyarlanır. Eksik satır vurgulanır. */
+.cpfr .cs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cpfr .cr {
+  border-radius: 16px;
+  padding: 10px 12px;
+  background: #121215;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+  transition:
+    box-shadow 0.2s,
+    background 0.2s;
+}
+.cpfr .sheet > .cr {
+  margin-top: 14px;
+}
+.cpfr .cr[data-missing] {
+  background: #1a1012;
+  box-shadow: inset 0 0 0 1.5px #f87171;
+}
+.cpfr .cs .fe {
+  margin: 0 2px;
+}
+.cpfr .cs .cp-legal-row {
+  min-height: 44px;
+  align-items: center;
+  color: #c9c9d1;
+  font-size: 13.5px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cpfr .cs .cp-legal-link {
+  color: #fff;
+}
+.cpfr .cs .cp-legal-hint {
+  color: #8f8f99;
+}
+.cpfr .cs .cp-legal-hint[data-read="true"] {
+  color: #34d399;
+}
+.cpfr .cs [data-slot="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 7px;
+  border: 1.5px solid #8f8f99;
+  background: transparent;
+  color: #050506;
+}
+.cpfr .cs [data-slot="checkbox"][data-checked] {
+  border-color: #fff;
+  background: #fff;
+}
+.cpfr .cs .cp-age-legend {
+  margin: 0 0 8px;
+  font: 500 10.5px var(--fr-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #8f8f99;
+}
+.cpfr .cs .cp-age-choices {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.cpfr .cs .cp-age-choice {
+  min-height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: #17171b;
+  box-shadow: inset 0 0 0 1px #ffffff17;
+  color: #e7e7ec;
+  font-size: 13.5px;
+}
+.cpfr .cs .cp-age-choice:has(input:checked) {
+  background: #fff;
+  color: #050506;
+  box-shadow: none;
+}
+.cpfr .cs .cp-age-choice input {
+  accent-color: #050506;
+}
+.cpfr .cs .cp-age-guardian {
+  margin-top: 8px;
+}
+
+/* 10. adım: öğretmen karakteri (10 Aralık 2026, PR-3). Yatay kaydırılan üç kart; seçili kart ortada ve beyaz halkalı.
+   Kartın görseli kurdeleden türeyen soyut biçim (`CharacterRibbon`); maskot ya da insan çizimi yok. */
+.cpfr .chs {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  margin: 18px -20px 0;
+  padding: 6px 20px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 20px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.cpfr .chs::-webkit-scrollbar {
+  display: none;
+}
+.cpfr .chc {
+  display: flex;
+  flex: 0 0 62%;
+  max-width: 230px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 150px;
+  padding: 14px 10px 12px;
+  border: 0;
+  border-radius: 24px;
+  background: #0f0f12;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+  color: #c9c9d1;
+  font: inherit;
+  scroll-snap-align: center;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+.cpfr .chc:first-child {
+  margin-left: calc(19% - 20px);
+}
+.cpfr .chc:last-child {
+  margin-right: calc(19% - 20px);
+}
+.cpfr .chc b {
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: -0.01em;
+}
+.cpfr .chc .mono {
+  color: #8f8f99;
+}
+.cpfr .chc.on {
+  background: #17171b;
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+.cpfr .chc:not(.on) {
+  transform: scale(0.94);
+}
+.cpfr .chc:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 3px;
+}
+.cpfr .chb {
+  margin: 10px 4px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #9a9aa4;
+  text-align: center;
+}
+.cpfr .chx {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 22px;
+  background: #0b0b0d;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.cpfr .chl {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #17171b;
+  color: #e7e7ec;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cpfr .chl[aria-pressed="true"] {
+  background: #fff;
+  color: #050506;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cpfr .chc {
+    transition: none;
+  }
+  .cpfr .chs {
+    scroll-behavior: auto;
+  }
+}
+@media (max-height: 720px) {
+  .cpfr .chc {
+    min-height: 128px;
+    padding: 10px 8px;
+  }
+  .cpfr .chx {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+}
+
+/* Google ve Apple ile devam et (10 Aralık 2026): ortak bileşen (`SocialSignInButtons variant="first-run"`), düğmeler
+   tasarımın sütun aralığıyla. */
+.cpfr .cx-social {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.cpfr .cx-social .fe button {
+  color: #fff;
 }

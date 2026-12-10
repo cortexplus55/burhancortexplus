@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, type MouseEvent } from "react";
-import { studentBottomTabs } from "@/components/parity/student-shell-nav";
+import { isLibraryPath, studentBottomTabs } from "@/components/parity/student-shell-nav";
 
 /**
  * Sinematik ekran geçişi (5 Aralık 2026, ürün sahibinin kararı: "oyunlaştırılmış + sinematik ama düzen sade"). Ana
@@ -69,8 +69,13 @@ export function canViewTransition(): boolean {
   return typeof (document as DocumentWithTransitions).startViewTransition === "function" && !prefersReducedMotion();
 }
 
+/** Alt çubuktaki görünür sıra (10 Aralık 2026, PR-4B): Ana Sayfa, Sınavlar, Kütüphane, Profil. "+" bölgesi sekme değil. */
+const TAB_ORDER = ["home", "exams", "library", "profile"] as const;
+
 function tabIndex(pathname: string): number {
-  return studentBottomTabs.findIndex((tab) => tab.match(pathname));
+  if (isLibraryPath(pathname)) return TAB_ORDER.indexOf("library");
+  const id = studentBottomTabs.find((tab) => tab.match(pathname))?.id;
+  return id ? TAB_ORDER.indexOf(id as (typeof TAB_ORDER)[number]) : -1;
 }
 
 /**

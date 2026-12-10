@@ -36,7 +36,7 @@ export function SignupPremiumShell({
         />
       </div>
       <div className="cortex-premium-auth__grid cortex-premium-signup__grid">
-        <aside className="cortex-premium-auth__hero hidden lg:block">
+        <aside className="cortex-premium-auth__hero hidden lg:block" data-web-only>
           <div className="cortex-premium-auth__hero-inner">
             <AuthHeroRing />
             <AuthLogo />
@@ -88,10 +88,13 @@ export function SignupPremiumShell({
             <Link href={loginHref} className="underline hover:text-[var(--cpx-text)]">
               Zaten hesabın var mı? Giriş yap
             </Link>
-            {" · "}
-            <Link href="/" className="underline hover:text-[var(--cpx-text)]">
-              Ana sayfa
-            </Link>
+            {/* Uygulamada ana sayfa (tanıtım) bağlantısı yok (10 Aralık 2026, PR-1). */}
+            <span data-web-only>
+              {" · "}
+              <Link href="/" className="underline hover:text-[var(--cpx-text)]">
+                Ana sayfa
+              </Link>
+            </span>
           </p>
         </div>
       </div>

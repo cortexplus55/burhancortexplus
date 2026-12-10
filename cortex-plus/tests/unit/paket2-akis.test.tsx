@@ -37,6 +37,9 @@ vi.mock("@/components/learning/studio/studio-setup", () => ({
   StudioChoices: () => null,
   StudioSetup: () => null,
   StudioSourcePicker: () => null,
+  // PR-6 (10 Aralık 2026): stüdyolar `?baslat=1` için ortak kancayı her çizimde çağırır.
+  useStudioAutoStart: () => undefined,
+  autoStartReady: () => false,
 }));
 vi.mock("@/lib/feedback/feedback", () => ({ feedback: vi.fn(), previewFeedbackSound: vi.fn() }));
 

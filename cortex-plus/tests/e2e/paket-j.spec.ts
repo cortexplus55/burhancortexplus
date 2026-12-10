@@ -35,7 +35,7 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     await page.locator(".signup-wizard .grid-cols-2 button").first().click();
     await page.getByRole("button", { name: "Devam" }).click();
 
-    await expect(page.getByRole("heading", { name: "AI öğretmenin nasıl anlatsın?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Öğretmenin nasıl anlatsın?" })).toBeVisible();
     await page.locator(".signup-wizard .space-y-3 button").first().click();
     await page.getByRole("button", { name: "Devam" }).click();
 

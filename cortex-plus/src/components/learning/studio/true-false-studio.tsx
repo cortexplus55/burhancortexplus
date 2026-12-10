@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -17,6 +18,7 @@ import { StudioWaiting, studioFailureMessage, useStudioWait } from "@/components
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { feedback } from "@/lib/feedback/feedback";
 import {
+  autoStartReady,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
@@ -24,6 +26,7 @@ import {
   StudioSourcePicker,
   type StudioDocument,
   type StudioSourceMode,
+  useStudioAutoStart,
 } from "@/components/learning/studio/studio-setup";
 import { cn } from "@/lib/utils";
 import { useTrueFalseKeys } from "@/components/learning/true-false-focus-card";
@@ -41,13 +44,19 @@ const ITEM_COUNTS = [
 export function TrueFalseStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
+  autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
+  /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
+  autoStart?: boolean;
 }) {
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId ?? documents[0]?.id ?? null);
@@ -73,6 +82,19 @@ export function TrueFalseStudio({
 
   const item = items[index];
 
+  // `?baslat=1` (10 Aralık 2026, "Ne hakkında olsun?" akışı): konu ve belgeyle bir kez kendiliğinden başlar.
+  useStudioAutoStart(
+    autoStart,
+    initialTopic,
+    autoStartReady({ conversation: false, sourceMode, hasDocument: Boolean(sourceDocument), topic: initialTopic }),
+    (next) => void start(next),
+  );
+
+  const withTopics = (text: string) => {
+    const topics = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return topics ? { topics } : {};
+  };
+
   async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
@@ -95,6 +117,7 @@ export function TrueFalseStudio({
       {
         topic,
         count,
+        ...withTopics(topic),
         ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },

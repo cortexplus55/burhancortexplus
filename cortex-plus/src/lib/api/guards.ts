@@ -38,6 +38,11 @@ export type ApiContext = {
    * doğrulama turu ödemesin diye burada duruyor.
    */
   supabase: Awaited<ReturnType<typeof createClient>>;
+  /**
+   * Oturum kaydının kullanıcı bilgisi (`user_metadata`; kapının zaten okuduğu kullanıcıdan, ek istek yok). Güvenlik
+   * kararı için kullanılmaz (öğrenci değiştirebilir); yalnız tercihler (öğretmen karakteri, 10 Aralık 2026).
+   */
+  userMetadata?: Record<string, unknown>;
 };
 
 export type GuardOptions = {
@@ -265,6 +270,7 @@ export async function withUser(
       isAdmin,
       service,
       supabase,
+      userMetadata: (user.user_metadata ?? {}) as Record<string, unknown>,
     },
   };
 }

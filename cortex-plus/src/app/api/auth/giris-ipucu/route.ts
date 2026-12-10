@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { guestLimit } from "@/lib/api/guards";
 import { createServiceClient } from "@/lib/supabase/server";
-import { findAuthUserByEmail, GOOGLE_ONLY_NOTE, isGoogleOnly } from "@/lib/auth/find-user";
+import { findAuthUserByEmail, oauthOnlyNote } from "@/lib/auth/find-user";
 
 export const dynamic = "force-dynamic";
 
@@ -28,5 +28,6 @@ export async function POST(request: Request) {
   });
   if (perAddress) return perAddress;
   const user = await findAuthUserByEmail(createServiceClient(), parsed.data.email).catch(() => null);
-  return NextResponse.json({ hint: isGoogleOnly(user) ? GOOGLE_ONLY_NOTE : null });
+  // 10 Aralık 2026: yalnız Apple ile açılmış hesap da söylenir ("Apple ile devam et").
+  return NextResponse.json({ hint: oauthOnlyNote(user) });
 }

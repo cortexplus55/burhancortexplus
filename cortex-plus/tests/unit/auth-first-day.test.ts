@@ -4,6 +4,7 @@ import { resolveFullName } from "@/lib/auth/resolve-full-name";
 const exchange = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { exchangeCodeForSession: exchange } }),
+  createServiceClient: () => ({}),
 }));
 
 describe("resolveFullName (Google ile kayıtta boş ad)", () => {
@@ -31,8 +32,10 @@ describe("auth callback", () => {
     return res.headers.get("location");
   }
 
-  it("sends a cancelled/failed Google consent to the provider message, not 'link expired'", async () => {
-    expect(await callback("?error=access_denied&error_description=cancelled")).toBe(
+  it("a cancelled Google / Apple consent quietly returns to sign-in (10 Aralık 2026); a provider error gets its page", async () => {
+    expect(await callback("?error=access_denied&error_description=cancelled")).toBe("https://cortexplus.app/giris");
+    expect(await callback("?error=access_denied&next=/kayit/tamamla")).toBe("https://cortexplus.app/kayit");
+    expect(await callback("?error=server_error&error_description=boom")).toBe(
       "https://cortexplus.app/auth/auth-code-error?neden=saglayici",
     );
     expect(exchange).not.toHaveBeenCalled();

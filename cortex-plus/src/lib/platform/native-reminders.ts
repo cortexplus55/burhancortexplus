@@ -2,6 +2,7 @@
 
 import { isNativeApp } from "@/lib/platform/native";
 import { pushActionPath } from "@/lib/platform/native-links";
+import { withoutThen } from "@/lib/platform/native-device";
 import {
   LOCAL_REMINDER_ID_BASE,
   LOCAL_REMINDER_ID_SPAN,
@@ -30,7 +31,8 @@ type LocalNotificationsApi = (typeof import("@capacitor/local-notifications"))["
 async function localNotifications(): Promise<LocalNotificationsApi | null> {
   if (!isNativeApp()) return null;
   try {
-    return (await import("@capacitor/local-notifications")).LocalNotifications;
+    // Eklenti sözden geçerken `then` sorulmasın (bkz. `withoutThen`); yoksa telefonda bu bekleyiş hiç bitmez.
+    return withoutThen((await import("@capacitor/local-notifications")).LocalNotifications);
   } catch {
     return null;
   }

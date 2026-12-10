@@ -61,6 +61,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "subscription.test_granted": "Deneme amaçlı abonelik tanımlandı",
   "support.created": "Destek talebi açıldı",
   "privacy.account_deleted_by_email": "Hesap, e-postadaki onay bağlantısıyla silindi",
+  "auth.new_account_discarded": "Girişte yanlışlıkla açılan boş hesap öğrencinin isteğiyle silindi",
   "ai.reply_reported": "Öğretmen yanıtı bildirildi",
   "support.answered": "Destek talebi cevaplandı olarak işaretlendi",
   "duel.report_hidden": "Düello oyuncusunun adı gizlendi",

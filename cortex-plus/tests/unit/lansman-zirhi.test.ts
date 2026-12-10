@@ -266,8 +266,9 @@ describe("paylaşım ve davet", () => {
     const wizard = read("src/app/kayit/signup-wizard.tsx");
     const account = wizard.slice(wizard.indexOf('step === "account"'));
     // 7 Kasım 2026: onay kutuları metni açtıran `ReadGate` (uyum paketi); yine Google'ın ve formun üstünde.
+    // 10 Aralık 2026: Google ve Apple tek bileşenden (`SocialSignInButtons`).
     const consent = account.indexOf("<ReadGate");
-    const google = account.indexOf("<GoogleSignInButton");
+    const google = account.indexOf("<SocialSignInButtons");
     const form = account.indexOf("<form onSubmit={submitAccount}");
     expect(consent).toBeGreaterThan(0);
     expect(consent).toBeLessThan(google);

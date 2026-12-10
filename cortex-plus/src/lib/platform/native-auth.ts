@@ -1,23 +1,28 @@
 import { createClient } from "@/lib/supabase/client";
-import { cortexDevice } from "@/lib/platform/native-device";
+import { cortexDevice, nativePluginHasMethod } from "@/lib/platform/native-device";
 import { appUrlPath } from "@/lib/platform/native-links";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
+import { providerQueryParams } from "@/lib/auth/oauth-start";
+import type { SocialProvider } from "@/lib/auth/sign-in-providers";
 
 /**
  * Mobil uygulamada Google ve Apple ile giriş (4 Aralık 2026). Google uygulamanın web görünümünde girişi reddeder
  * ("disallowed_useragent"); giriş sistemin güvenli penceresinde açılır (iOS ASWebAuthenticationSession, Android
  * telefonun tarayıcısı) ve `app.cortexplus.mobile://auth/callback?code=…` ile uygulamaya döner. Kod, sitenin bugünkü
- * `/auth/callback` ucunda oturuma çevrilir (PKCE doğrulayıcısı web görünümünün çerezinde): profil, hoş geldin kredisi,
- * onay kayıtları web'deki girişle aynı yoldan.
+ * `/auth/callback` ucunda oturuma çevrilir (PKCE doğrulayıcısı web görünümünün kalıcı çerezinde): sonrası web'deki
+ * girişle aynı tek işlevden (`after-provider-sign-in.ts`).
  *
- * Apple App Store 4.8: uygulamada Google ile giriş varsa Apple ile giriş de sunulur; ikisi aynı anahtarla açılır
- * (`MOBILE_NATIVE_OAUTH`, `/api/mobile/config`). Ürün sahibinin işi: Supabase'de Apple sağlayıcısı ve yönlendirme
- * izin listesine `app.cortexplus.mobile://auth/callback` (`docs/delivery/MOBIL-MAGAZA-TESLIMAT.md`).
+ * Apple App Store 4.8: uygulamada Google ile giriş varsa Apple ile giriş de sunulur. Hangi düğmenin çizileceği
+ * `sign-in-providers.ts`'te (Supabase'de açık sağlayıcılar + `MOBILE_NATIVE_OAUTH`).
+ *
+ * 10 Aralık 2026: dönüş adresi sağlayıcı işaretini taşır (`&p=`); uygulama arka planda kapatılmışken gelen dönüş
+ * soğuk açılışta da işlenir (`consumeAuthReturn`, açılış adresi); aynı dönüş iki kez işlenmez.
  */
 
 export const NATIVE_AUTH_SCHEME = "app.cortexplus.mobile";
 export const NATIVE_AUTH_CALLBACK = `${NATIVE_AUTH_SCHEME}://auth/callback`;
 
-export type NativeOAuthProvider = "google" | "apple";
+export type NativeOAuthProvider = SocialProvider;
 export type NativeOAuthOutcome = "redirected" | "opened" | "cancelled" | "unavailable" | "failed";
 
 /** Uygulamanın dönüş adresi → sitenin `/auth/callback` yolu (yalnız bu yol; başka her adres yok sayılır). */
@@ -27,21 +32,42 @@ export function nativeAuthCallbackPath(url: string | null | undefined): string |
 }
 
 /** Girişten sonra gidilecek yol dönüş adresine `next` olarak eklenir; yalnız site içi yol. */
-export function nativeAuthRedirectTo(next: string): string {
-  const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/ogretmen";
-  return `${NATIVE_AUTH_CALLBACK}?next=${encodeURIComponent(safe)}`;
+export function nativeAuthRedirectTo(next: string, provider?: SocialProvider): string {
+  const params = new URLSearchParams({ next: safeNextPath(next) });
+  if (provider) params.set("p", provider);
+  return `${NATIVE_AUTH_CALLBACK}?${params.toString()}`;
+}
+
+/** Aynı dönüş iki kez işlenmesin (açılış adresi her yeniden yüklemede yine okunur; kod tek kullanımlık). */
+export const AUTH_RETURN_KEY = "cp.native.auth-return";
+
+/**
+ * Uygulamayı açan adres bir giriş dönüşüyse yolunu verir ve "işlendi" diye işaretler; daha önce işlendiyse ya da
+ * dönüş değilse `null`.
+ */
+export function consumeAuthReturn(url: string | null | undefined): string | null {
+  const path = appUrlPath(url);
+  if (!path || !path.startsWith("/auth/")) return null;
+  try {
+    if (window.sessionStorage.getItem(AUTH_RETURN_KEY) === url) return null;
+    window.sessionStorage.setItem(AUTH_RETURN_KEY, url ?? "");
+  } catch {
+    /* depolama kapalıysa yine işlenir */
+  }
+  return path;
 }
 
 export async function startNativeOAuth(provider: NativeOAuthProvider, next: string): Promise<NativeOAuthOutcome> {
   const device = await cortexDevice();
-  if (!device?.startAuthSession) return "unavailable";
+  if (!device?.startAuthSession || !nativePluginHasMethod("startAuthSession")) return "unavailable";
   const supabase = createClient();
+  const queryParams = providerQueryParams(provider);
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
     options: {
-      redirectTo: nativeAuthRedirectTo(next),
+      redirectTo: nativeAuthRedirectTo(next, provider),
       skipBrowserRedirect: true,
-      ...(provider === "google" ? { queryParams: { prompt: "select_account" } } : {}),
+      ...(queryParams ? { queryParams } : {}),
     },
   });
   if (error || !data?.url) return "failed";
@@ -57,7 +83,7 @@ export async function startNativeOAuth(provider: NativeOAuthProvider, next: stri
     window.location.assign(path);
     return "redirected";
   }
-  // Android: tarayıcı açıldı; dönüş `appUrlOpen` ile gelir (`native-bootstrap.tsx`).
+  // Android: tarayıcı açıldı; dönüş `appUrlOpen` ya da soğuk açılışta açılış adresiyle gelir (`native-bootstrap.tsx`).
   if (result.opened) return "opened";
   return result.error && result.error !== "start_failed" ? "failed" : "cancelled";
 }

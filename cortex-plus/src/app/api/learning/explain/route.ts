@@ -10,6 +10,8 @@ import {
   isLongEnough,
 } from "@/lib/learning/explain-review";
 import { saveExplainAttempt } from "@/lib/learning/explain-history-store";
+import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
+import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 
 /**
  * Öğrencinin anlatımını değerlendirir.
@@ -25,6 +27,11 @@ const bodySchema = z.object({
   /** Belgeden (24 Ekim 2026): anlatım öğrencinin kendi notuna göre değerlendirilir. */
   documentId: z.string().uuid().optional(),
   probe: z.string().max(800).optional(),
+  /**
+   * Birden çok konu (10 Aralık 2026): 2–6 konu; motora giden ad listeden kurulur, belgeyle her konunun sayfaları
+   * birleşir (toplam ≤ 14 sayfa, bedel aynı). Yoksa tek konu (`topic`).
+   */
+  topics: studioTopicsSchema.optional(),
 });
 
 /** Değerlendirmeye giden kaynak metnin üst sınırı (karakter). */
@@ -37,7 +44,9 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(await request.json());
   if (!parsed.success) return errorResponse(400, "invalid_input");
-  const { topic, explanation, documentId, probe } = parsed.data;
+  const { explanation, documentId, probe } = parsed.data;
+  const topics = parsed.data.topics ? uniqueTopics(parsed.data.topics) : undefined;
+  const topic = studioTopicLabel(parsed.data.topic, topics);
 
   // Üç kelimelik bir anlatımı modele göndermek hem parayı hem öğrencinin
   // zamanını harcar; geri dönecek şey de "daha çok anlat" olurdu. Eşik ekranla
@@ -47,7 +56,9 @@ export async function POST(request: Request) {
   }
 
   // Hak ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
-  const source = documentId ? await studioTeacherSource(service, { userId, topic, documentId }) : null;
+  const source = documentId
+    ? await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) })
+    : null;
   if (documentId && !source) return errorResponse(409, "document_not_ready");
   const sourceText = source ? source.pages.map((page) => page.text).join("\n\n").slice(0, SOURCE_CHAR_CAP) : undefined;
 

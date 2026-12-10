@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { Mic } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -15,6 +16,7 @@ import {
 import { createRecognizer, speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import {
+  autoStartReady,
   documentSuggestions,
   sourceNotice,
   StudioChoices,
@@ -22,6 +24,7 @@ import {
   StudioSourcePicker,
   type StudioDocument,
   type StudioSourceMode,
+  useStudioAutoStart,
 } from "@/components/learning/studio/studio-setup";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
@@ -45,13 +48,19 @@ const QUESTION_COUNTS = [
 export function OralStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
+  autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
+  /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
+  autoStart?: boolean;
 }) {
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId ?? documents[0]?.id ?? null);
@@ -98,6 +107,19 @@ export function OralStudio({
     session.beginAnswer();
   }
 
+  // `?baslat=1` (10 Aralık 2026, "Ne hakkında olsun?" akışı): konu ve belgeyle bir kez kendiliğinden başlar.
+  useStudioAutoStart(
+    autoStart,
+    initialTopic,
+    autoStartReady({ conversation: false, sourceMode, hasDocument: Boolean(sourceDocument), topic: initialTopic }),
+    (next) => void start(next),
+  );
+
+  const withTopics = (text: string) => {
+    const list = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return list ? { topics: list } : {};
+  };
+
   async function start(topic: string) {
     if (sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
@@ -112,6 +134,7 @@ export function OralStudio({
       topic,
       count,
       examinerVibe,
+      ...withTopics(topic),
       ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
     });
     if ("paywall" in result) {

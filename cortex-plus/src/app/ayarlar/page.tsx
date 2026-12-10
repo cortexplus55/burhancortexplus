@@ -28,12 +28,16 @@ import { FeedbackSettings } from "@/components/parity/feedback-settings";
 import { requireUser } from "@/lib/auth/session";
 import { getSessionUserContext } from "@/lib/auth/session-context";
 import { formatDate } from "@/lib/format";
+import { displayEmail } from "@/lib/auth/apple-relay";
+import { oauthOnlyProvider } from "@/lib/auth/find-user";
 import { getStudentAccountContext } from "@/lib/student/account-context";
 import { createServiceClient } from "@/lib/supabase/server";
 import { FounderBadge } from "@/components/student/founder-chip";
 import { DialogLink } from "@/components/parity/dialog-link";
 import { WorkCapacityCard } from "@/components/profile/work-capacity-card";
 import { TutorMemoryCard } from "@/components/settings/tutor-memory-card";
+import { TeacherCharacterSetting } from "@/components/settings/teacher-character-setting";
+import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { AppLockSetting } from "@/components/native/app-lock-setting";
 import { DuelBlocksCard } from "@/components/settings/duel-blocks-card";
 import "@/styles/report-card.css";
@@ -129,7 +133,7 @@ export default async function AyarlarPage() {
           </span>
           <span className="cp-set-hero-text">
             <strong>{name}</strong>
-            <span>{[grade, school].filter(Boolean).join(" · ") || user.email}</span>
+            <span>{[grade, school].filter(Boolean).join(" · ") || displayEmail(user.email)}</span>
             <span className="cp-set-hero-plan">
               {account.isAdmin ? (
                 <FounderBadge />
@@ -151,6 +155,8 @@ export default async function AyarlarPage() {
               { href: "/ayarlar?dialog=profile&sekme=tercihler", icon: BookOpenCheck, title: "Öğrenme tercihleri", hint: "Öğretmen stili, günlük hedef, öneriler, okuma ve ses" },
             ]}
           />
+          {/* Öğretmen karakteri (10 Aralık 2026, PR-3): seçim oturum kaydında; sayfa ek sorgu yapmaz. */}
+          <TeacherCharacterSetting initial={teacherCharacterFromMetadata(user.user_metadata)} />
         </Group>
 
         {/* Öğretmen v3 (teacher.v2): öğretmen notları. Sorgu bütçesine girmez; bileşen notları açılınca uçtan ister,
@@ -210,6 +216,7 @@ export default async function AyarlarPage() {
         <Group title="Giriş ve güvenlik" description="Giriş yaptığın adres ve şifren.">
           <EmailChangeCard
             email={user.email ?? null}
+            signInProvider={oauthOnlyProvider(user)}
             pendingEmail={(user as { new_email?: string | null }).new_email ?? null}
             hasPasswordLogin={
               (user.identities ?? []).some((identity) => identity.provider === "email") ||

@@ -25,6 +25,11 @@ export type DocumentGenerationContext = {
   matched: boolean;
   /** İsteğin eşleştiği belge konusunun kendi adı (konu haritasından); başlıktan ya da tamamdan geldiyse yok. */
   topicTitle?: string;
+  /**
+   * Birden çok konu istendiyse (10 Aralık 2026) belgede bulunan konuların adları, istek sırasıyla. Yalnız bu durumda
+   * dolu; `topicPages` her konunun sayfalarının birleşimidir ve motor bitişik çekirdeğe kesmez.
+   */
+  topicTitles?: string[];
 };
 
 type PageIndexRow = {
@@ -225,7 +230,7 @@ export async function loadDocumentGenerationContext(
   userId: string,
   documentId: string,
   topic: string,
-  options: { maxChars?: number } = {},
+  options: { maxChars?: number; topics?: readonly string[] } = {},
 ): Promise<DocumentGenerationContext | null> {
   const { data: doc, error: docError } = await service
     .from("documents")
@@ -250,7 +255,41 @@ export async function loadDocumentGenerationContext(
   let whole = isWholeDocumentRequest(topic);
   let matched = true;
   let topicTitle: string | undefined;
-  if (!whole) {
+  let topicTitles: string[] | undefined;
+  const many = options.topics && options.topics.length >= 2 ? options.topics : null;
+  if (many && !whole) {
+    // Birden çok konu: her konunun sayfaları ayrı bulunur (tek konudaki sırayla), konu başına pay; toplam en çok
+    // `WHOLE_DOCUMENT_PAGES` (belgenin tamamıyla aynı sınır, bedel değişmez). Belgede bulunmayan konu atlanır;
+    // hiçbiri yoksa tek konudaki gibi belgenin tamamına genişler.
+    const share = Math.max(2, Math.floor(WHOLE_DOCUMENT_PAGES / many.length));
+    const found: { title: string; pages: number[] }[] = [];
+    for (const item of many) {
+      if (isWholeDocumentRequest(item)) {
+        whole = true;
+        break;
+      }
+      const linked = await linkedTopicPages(service, documentId, item);
+      if (linked === null) return null;
+      let pages = linked.pages.filter((number) => readableNumbers.has(number));
+      const title = pages.length && linked.title ? linked.title : item;
+      if (!pages.length) {
+        pages = readable.map((page) => ({
+          number: page.page_number,
+          score: Math.max(0, ...(page.headings ?? []).map((heading) => titleScore(heading, item))),
+        })).filter((page) => page.score > 0).sort((a, b) => b.score - a.score).map((page) => page.number);
+      }
+      if (pages.length) found.push({ title, pages: representativePages(pages, share) });
+    }
+    if (!whole) {
+      if (found.length) {
+        selected = [...new Set(found.flatMap((item) => item.pages))].sort((a, b) => a - b).slice(0, WHOLE_DOCUMENT_PAGES);
+        topicTitles = found.map((item) => item.title);
+      } else {
+        whole = true;
+        matched = false;
+      }
+    }
+  } else if (!whole) {
     const linked = await linkedTopicPages(service, documentId, topic);
     if (linked === null) return null;
     selected = linked.pages.filter((number) => readableNumbers.has(number));
@@ -278,7 +317,7 @@ export async function loadDocumentGenerationContext(
   if (whole) selected = await wholeDocumentPages(service, documentId, allReadable);
   if (!selected.length) return null;
 
-  const chosenNumbers = whole ? selected : representativePages(selected);
+  const chosenNumbers = whole || topicTitles ? selected : representativePages(selected);
   const { data: pages, error: pagesError } = await service.from("document_pages")
     .select("page_number, text_content, formulas, extraction_ok, page_kind")
     .eq("document_id", documentId)
@@ -304,6 +343,15 @@ export async function loadDocumentGenerationContext(
     }
   }
   return excerpt.trim()
-    ? { documentId, fileName, excerpt, topicPages: selected, wholeDocument: whole, matched, ...(topicTitle ? { topicTitle } : {}) }
+    ? {
+        documentId,
+        fileName,
+        excerpt,
+        topicPages: selected,
+        wholeDocument: whole,
+        matched,
+        ...(topicTitle ? { topicTitle } : {}),
+        ...(topicTitles && !whole ? { topicTitles } : {}),
+      }
     : null;
 }

@@ -151,7 +151,7 @@ describe("kabuk", () => {
     expect(dialog.querySelector('[data-testid="admin-panel-link"] svg')).not.toBeNull();
   });
 
-  it("telefon alt çubuğu beş öğe; Kütüphane sayfasında Kütüphane etkin, Profil planlı halkayla", () => {
+  it("telefon alt çubuğu dört öğe ve ayrı +; Kütüphane sayfasında Kütüphane etkin, Profil planlı halkayla", () => {
     pathname = "/dokumanlar";
     const { container } = render(
       <ParitySorShell userInitial="A" userName="Ali" streak={0} account={account({ isPremium: true, subscriptionBadge: "Plus", planSlug: "plus-aylik" })}>
@@ -159,11 +159,13 @@ describe("kabuk", () => {
       </ParitySorShell>,
     );
     const items = [...container.querySelectorAll(".cp-sor-bottomnav .cp-sor-bottomnav-link")];
-    expect(items.map((el) => el.querySelector(":scope > span:last-child")?.textContent)).toEqual(["Ana Sayfa", "Sınavlar", "Stüdyo", "Kütüphane", "Profil"]);
-    expect(items[3].className).toContain("cp-sor-bottomnav-link--active");
+    // 10 Aralık 2026 (PR-4B): hap tepside dört öğe, sağında ayrı 56 px "+" (Stüdyo sekmesi "+" sayfasına taşındı).
+    expect(items.map((el) => el.querySelector(":scope > span:last-child")?.textContent)).toEqual(["Ana Sayfa", "Sınavlar", "Kütüphane", "Profil"]);
+    expect(items[2].className).toContain("cp-sor-bottomnav-link--active");
     expect(items[0].className).not.toContain("--active");
-    expect(items[4].getAttribute("aria-label")).toBe("Profil, Plus plan");
-    expect(items[4].querySelector(".cx-pring--s.cx-pring--plus")).not.toBeNull();
+    expect(items[3].getAttribute("aria-label")).toBe("Profil, Plus plan");
+    expect(items[3].querySelector(".cx-pring--s.cx-pring--plus")).not.toBeNull();
+    expect(container.querySelector(".cp-sor-bottomnav > .cp-sor-bottomnav-plus")?.getAttribute("aria-label")).toBe("Yeni");
     expect(container.querySelector(".cx-home-more")?.className).toContain("is-active");
   });
 

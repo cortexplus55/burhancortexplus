@@ -202,8 +202,14 @@ for (const width of [375, 1280]) {
       expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(40);
     }
     await panel.getByRole("radio", { name: /Hızlı/ }).click();
-    await panel.getByRole("radio", { name: "Erkek Hoca" }).click();
+    // 10 Aralık 2026 (PR-3): "Kadın / Erkek Hoca" öğretmen karakterlerine döndü (Aras, Bilge, Duru; her satırda "Dinle").
+    await expect(panel.getByRole("radio", { name: /^Bilge/ })).toHaveAttribute("aria-checked", "true");
+    for (const row of await panel.locator(".cx-tcp-pick, .cx-tcp-listen").all()) {
+      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await panel.getByRole("radio", { name: /^Aras/ }).click();
     await expect(panel.getByText("Sonraki görüşmede geçerli")).toBeVisible();
+    await noOverflow(page);
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
     await expect(settings).toBeFocused();

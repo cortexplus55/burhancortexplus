@@ -8,6 +8,7 @@ import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 import { buildVoiceInstructions, voiceGreeting, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import { conversationTitleFrom, type SavedTurn } from "@/lib/tutor/realtime/transcript";
+import type { TeacherCharacterId } from "@/lib/teacher/characters";
 
 /*
   Sesli dersin veritabanı işleri (4 Aralık 2026'dan beri yazı tabanlı ses motoru): yönergenin okumaları ve konuşmanın
@@ -57,7 +58,7 @@ function daysLeft(examDate: unknown, now: Date): number | null {
 export async function loadVoiceContext(
   service: SupabaseClient,
   userId: string,
-  input: { conversationId: string | null; prepId: string | null; now?: Date },
+  input: { conversationId: string | null; prepId: string | null; now?: Date; character?: TeacherCharacterId | null },
 ): Promise<VoiceContext> {
   const now = input.now ?? new Date();
   const [profile, conversation, prep, todayMood] = await Promise.all([
@@ -119,7 +120,11 @@ export async function loadVoiceContext(
     .map((row) => ({ role: row.role as "user" | "assistant", text: String(row.content ?? "") }));
   const prepMeta = prepId ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
   return {
-    instructions: buildVoiceInstructions({ prep: prepMeta, mood: todayMood ? dailyMoodFromStored(todayMood) : null }),
+    instructions: buildVoiceInstructions({
+      prep: prepMeta,
+      mood: todayMood ? dailyMoodFromStored(todayMood) : null,
+      character: input.character ?? null,
+    }),
     conversationId,
     prepId,
     seedHistory: turns.filter((turn) => turn.text.trim()),

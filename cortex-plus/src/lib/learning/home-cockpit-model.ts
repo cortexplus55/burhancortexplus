@@ -12,6 +12,8 @@ export type CockpitStep = {
   locked?: boolean;
 };
 
+export type CockpitUpcoming = { kind: string; kindLabel: string; heading: string; minutes: number | null; href: string };
+
 export type CockpitTopic = {
   id: string;
   label: string;
@@ -33,6 +35,8 @@ export type CockpitPrep = {
   /** Yolun tamamlaması (devam kartı ve İlerleme'deki "Tamamlama" ile aynı hesap). */
   progress: { done: number; total: number; pct: number };
   next: CockpitStep | null;
+  /** Sıradaki en çok iki adım, türü ve süresiyle (mobil ana ekranın kartı; 10 Aralık 2026). */
+  upcoming?: CockpitUpcoming[];
   topics: CockpitTopic[];
   /** Açılışta seçili konu: sıradaki adımın konusu, yoksa ilk bitmemiş konu. */
   currentTopic: number;

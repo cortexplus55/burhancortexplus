@@ -37,7 +37,9 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
     ).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Ana bölümler" })).toBeVisible();
 
-    // Profil üst çubukta yalnız kapsülde (sekme tepsisinde üç sekme: Ana Sayfa, Sınavlar, Çalışma Stüdyosu).
+    // Profil üst çubukta yalnız kapsülde (sekme tepsisinde iki sekme: Ana Sayfa, Sınavlar; 10 Aralık 2026'dan beri
+    // araçlar "Başla"nın açtığı eylem listesinde).
+    await expect(page.locator("header.cx-home-top .cx-home-tab")).toHaveCount(2);
     // Faz 2 (13 Kasım 2026): kapsülün adı planı söyler ("Profil, Ücretsiz plan", "Profil, Plus plan" …).
     const capsule = page.locator("header.cx-home-top .cx-capsule");
     await expect(capsule).toBeVisible();
@@ -90,17 +92,25 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
     await page.goto("/ogretmen");
     await skeletonGone("/ogretmen");
     const first = await tap("Sınavlar");
-    const studio = await tap("Çalışma Stüdyosu");
+    const home = await tap("Ana Sayfa");
     const back = await tap("Sınavlar");
     test.info().annotations.push({
       type: "süre",
-      description: `Sınavlar ilk: tepki ${first.feedbackMs} ms, sayfa ${first.pageMs} ms · Stüdyo: tepki ${studio.feedbackMs} ms, sayfa ${studio.pageMs} ms · Sınavlar dönüş: ${back.pageMs} ms`,
+      description: `Sınavlar ilk: tepki ${first.feedbackMs} ms, sayfa ${first.pageMs} ms · Ana Sayfa: tepki ${home.feedbackMs} ms, sayfa ${home.pageMs} ms · Sınavlar dönüş: ${back.pageMs} ms`,
     });
-    console.log("sayfa_gecisi", JSON.stringify({ first, studio, back }));
+    console.log("sayfa_gecisi", JSON.stringify({ first, home, back }));
     // Dokunuşa tepki bir saniyenin altında (iskelet ya da önbellek); önbellekten dönüş iskeletsiz ve hızlı.
     expect(first.feedbackMs).toBeLessThan(1_000);
-    expect(studio.feedbackMs).toBeLessThan(1_000);
+    expect(home.feedbackMs).toBeLessThan(1_000);
     expect(back.pageMs).toBeLessThan(1_500);
+
+    // 10 Aralık 2026 (PR-4B): "Başla" eylem listesini açar; "Tüm araçlar" Çalışma Stüdyosu'na götürür.
+    await page.locator("header.cx-home-top .cx-home-start").click();
+    const sheet = page.getByRole("dialog", { name: "Ne yapmak istersin?" });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("link", { name: /Tüm araçlar/ }).click();
+    await expect(page).toHaveURL(/\/araclar/);
+    await skeletonGone("/araclar");
   });
 
   /*

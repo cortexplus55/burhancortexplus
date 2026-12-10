@@ -7,6 +7,8 @@ import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
 import { conversationTeacherSource, studioTeacherSource, type StudioTeacherSource } from "@/lib/learning/studio-teacher-source";
 import { loadConversationSource } from "@/lib/tutor/realtime/conversation-source";
 import { loadStudioPreviousQuestions } from "@/lib/learning/regeneration-items";
+import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
+import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 
 const bodySchema = z.object({
   topic: z.string().min(3).max(300),
@@ -18,6 +20,11 @@ const bodySchema = z.object({
   outcomeId: z.string().regex(/^[a-z0-9-]{3,60}#\d{1,4}$/).optional(),
   /** "Yeni Kartlarla Üret" (3 Aralık 2026, kural D): bu oturumun önceki deste kimlikleri; kartlar sunucuda okunur. */
   previousSetIds: z.array(z.string().uuid()).max(10).optional(),
+  /**
+   * Birden çok konu (10 Aralık 2026): 2–6 konu; motora giden ad listeden kurulur, belgeyle her konunun sayfaları
+   * birleşir (toplam ≤ 14 sayfa, bedel aynı). Yoksa tek konu (`topic`).
+   */
+  topics: studioTopicsSchema.optional(),
   /**
    * Sesli görüşme sonu kısayolu (4 Aralık 2026): kartlar bu sohbetin metninden. Sahiplik sunucuda; verilince belge
    * yok sayılır.
@@ -38,8 +45,10 @@ export async function POST(request: Request) {
 
   const parsedBody = bodySchema.safeParse(await request.json());
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
-  const { topic, count, outcomeId, conversationId } = parsedBody.data;
+  const { count, outcomeId, conversationId } = parsedBody.data;
   const documentId = conversationId ? undefined : parsedBody.data.documentId;
+  const topics = conversationId || !parsedBody.data.topics ? undefined : uniqueTopics(parsedBody.data.topics);
+  const topic = studioTopicLabel(parsedBody.data.topic, topics);
 
   // Merkezi Kredi (3 Aralık 2026): paket kilidi yok; kredi yetmezse motor 402 `INSUFFICIENT_CREDITS` döner.
 
@@ -50,7 +59,7 @@ export async function POST(request: Request) {
     if (!conversation) return errorResponse(409, "conversation_not_ready");
     source = conversationTeacherSource(conversation.text);
   } else {
-    source = await studioTeacherSource(service, { userId, topic, documentId });
+    source = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
   }
   if (!source) return errorResponse(409, "document_not_ready");
   // Yeni deste (kural D): önceki destelerin kartları yazara kuralla gider; kalıp kopyası kart elenir. Eski deste silinmez.

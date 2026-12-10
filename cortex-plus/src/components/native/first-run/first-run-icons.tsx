@@ -26,9 +26,13 @@ export const ICON = {
   check: "M5 12.5l4.5 4.5L19 7.5",
   cross: "M6 6l12 12M18 6L6 18",
   mail: "M4 6h16v12H4zM4 7l8 6 8-6",
+  eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z",
+  eyeOff: "M3 3l18 18M10.6 5.1A10.8 10.8 0 0112 5c6.4 0 10 7 10 7a18 18 0 01-3.1 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 005.4-1.6M9.9 9.9a3 3 0 004.2 4.2",
   arrow: "M5 12h14M13 6l6 6-6 6",
   backIos: "M15 5l-7 7 7 7",
   backAndroid: "M19 12H5M11 6l-6 6 6 6",
+  play: "M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13",
+  pause: "M8 5v14M16 5v14",
 } as const;
 
 export type IconName = keyof typeof ICON;

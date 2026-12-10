@@ -112,7 +112,7 @@ describe("web ile iOS / Android ayrımı", () => {
     expect(config).toContain('appId: "app.cortexplus.mobile"');
     expect(config).toContain('url: PRODUCTION_URL');
     expect(config).toContain('"https://cortexplus.app"');
-    expect(config).toContain('"#05070E"');
+    expect(config).toContain('"#050506"');
   });
 });
 

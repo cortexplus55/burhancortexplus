@@ -101,28 +101,27 @@ describe("abonelik ekranı: mağaza satın alması", async () => {
   });
 });
 
-describe("uygulamada Apple ve Google ile giriş", async () => {
-  const { NativeSocialSignIn, NATIVE_SIGN_IN_COPY } = await import("@/components/auth/native-social-sign-in");
+describe("uygulamada Apple ve Google ile giriş (10 Aralık 2026: tek bileşen)", async () => {
+  const { SocialSignInButtons } = await import("@/components/auth/social-sign-in-buttons");
+  const { SOCIAL_SIGN_IN_COPY, signInProviders } = await import("@/lib/auth/sign-in-providers");
 
-  it("anahtar kapalıyken bugünkü not (e-posta ile giriş)", async () => {
-    render(<NativeSocialSignIn next="/ogretmen" />);
-    await waitFor(() => expect(screen.getByRole("note").textContent).toMatch(/e-posta ve şifrenle/));
+  it("anahtar kapalıyken uygulamada hiçbir sağlayıcı düğmesi yok (sayfa bugünkü notu gösterir)", () => {
+    expect(signInProviders({ platform: "ios", enabled: { google: true, apple: true }, nativeOAuth: false })).toEqual([]);
   });
 
-  it("açıkken Apple önce, Google sonra; ikisi de 44 px dokunma alanı sınıfıyla", async () => {
-    config.nativeOAuth = true;
-    render(<NativeSocialSignIn next="/ogretmen" />);
+  it("iPhone'da Apple önce, Google sonra; ikisi de 48 px", async () => {
+    render(<SocialSignInButtons providers={["apple", "google"]} next="/ogretmen" />);
     const buttons = await screen.findAllByRole("button");
-    expect(buttons.map((button) => button.textContent?.trim())).toEqual([NATIVE_SIGN_IN_COPY.apple, NATIVE_SIGN_IN_COPY.google]);
-    for (const button of buttons) expect(button.className).toContain("min-h-11");
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([SOCIAL_SIGN_IN_COPY.apple, SOCIAL_SIGN_IN_COPY.google]);
+    for (const button of buttons) expect(button.className).toContain("min-h-12");
   });
 
   it("kayıtta onaylar eksikse başlamaz", async () => {
-    config.nativeOAuth = true;
     const prepare = vi.fn(() => false);
-    render(<NativeSocialSignIn next="/kayit/tamamla" prepare={prepare} />);
-    fireEvent.click(await screen.findByRole("button", { name: NATIVE_SIGN_IN_COPY.apple }));
+    render(<SocialSignInButtons providers={["apple", "google"]} next="/kayit/tamamla" prepare={prepare} />);
+    fireEvent.click(await screen.findByRole("button", { name: SOCIAL_SIGN_IN_COPY.apple }));
     expect(prepare).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: SOCIAL_SIGN_IN_COPY.apple }).hasAttribute("disabled")).toBe(false);
   });
 });
 

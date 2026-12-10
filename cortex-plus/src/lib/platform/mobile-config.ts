@@ -1,3 +1,4 @@
+import type { AuthProviders } from "@/lib/auth/sign-in-providers";
 import { storeBillingFor } from "@/lib/billing/store-billing-config";
 import { appVersionStatus, storeUrl, versionPolicy, type AppStorePlatform, type AppVersionStatus } from "@/lib/platform/app-version";
 
@@ -11,6 +12,11 @@ import { appVersionStatus, storeUrl, versionPolicy, type AppStorePlatform, type 
  *   Yalnız Supabase'de Apple sağlayıcısı açıldıktan ve `app.cortexplus.mobile://auth/callback` yönlendirme adresi
  *   izin listesine eklendikten sonra açılır (ürün sahibinin işi); kapalıyken uygulamada e-posta ile giriş.
  * - `revenueCatApiKey`: RevenueCat'in genel SDK anahtarı; yalnız satın alma açıkken dolu.
+ * - `providers` (10 Aralık 2026): Supabase'de açık giriş sağlayıcıları (`provider-settings.ts`); bilinmiyorsa `null`.
+ *   Uygulamanın ilk açılış akışı düğmeleri bununla ve `nativeOAuth` ile seçer (`signInProviders`).
+ * - `appleNative` (10 Aralık 2026, G-2): `MOBILE_APPLE_NATIVE=on` iken iPhone'da "Apple ile devam et" sistemin kendi
+ *   Apple sayfasını açar (`apple-native.ts`). Yalnız Supabase'de Apple sağlayıcısının "Client IDs" listesine paket
+ *   kimliği (`app.cortexplus.mobile`) eklendikten sonra açılır; kapalıyken güvenli pencere akışı.
  */
 
 type Env = Record<string, string | undefined>;
@@ -25,6 +31,8 @@ export type MobileConfig = {
   revenueCatApiKey: string | null;
   maintenanceMode: { active: boolean; message: string | null };
   nativeOAuth: boolean;
+  appleNative: boolean;
+  providers: AuthProviders | null;
 };
 
 export const MAINTENANCE_DEFAULT_MESSAGE =
@@ -34,7 +42,12 @@ function on(value: string | undefined): boolean {
   return value?.trim().toLowerCase() === "on";
 }
 
-export function buildMobileConfig(platform: AppStorePlatform, version: string | null, env: Env = process.env): MobileConfig {
+export function buildMobileConfig(
+  platform: AppStorePlatform,
+  version: string | null,
+  env: Env = process.env,
+  providers: AuthProviders | null = null,
+): MobileConfig {
   const policy = versionPolicy(platform, env);
   const billing = storeBillingFor(platform, env);
   const maintenance = on(env.MOBILE_MAINTENANCE_MODE);
@@ -49,5 +62,7 @@ export function buildMobileConfig(platform: AppStorePlatform, version: string | 
     revenueCatApiKey: billing.apiKey,
     maintenanceMode: { active: maintenance, message: maintenance ? (message || MAINTENANCE_DEFAULT_MESSAGE) : null },
     nativeOAuth: on(env.MOBILE_NATIVE_OAUTH),
+    appleNative: on(env.MOBILE_APPLE_NATIVE),
+    providers,
   };
 }

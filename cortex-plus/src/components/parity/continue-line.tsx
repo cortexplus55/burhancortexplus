@@ -22,7 +22,7 @@ import type { ContinueStep } from "@/lib/learning/prep-cards";
 import { subjectLook } from "@/lib/ui/subject-look";
 
 /** Adım türünün simgesi (yoldaki düğümlerle aynı anlam). */
-const KIND_ICON: Record<string, LucideIcon> = {
+export const KIND_ICON: Record<string, LucideIcon> = {
   lesson: BookOpenText,
   quiz: ListChecks,
   final_check: ListChecks,

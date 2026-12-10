@@ -41,23 +41,41 @@ export function nextPrepStep(
   nodes: readonly PrepCardNode[],
   skipKinds: ReadonlySet<string> = new Set(),
 ): ExamPrepCard["next"] {
-  const next = [...nodes]
+  return nextPrepSteps(prepId, nodes, skipKinds, 1)[0] ?? null;
+}
+
+/**
+ * Sırayla ilk `count` geçilmemiş adım (mobil ana ekranın kartı sıradaki iki adımı gösterir; 10 Aralık 2026). İlki
+ * `nextPrepStep` ile aynı adımdır.
+ */
+export function nextPrepSteps(
+  prepId: string,
+  nodes: readonly PrepCardNode[],
+  skipKinds: ReadonlySet<string> = new Set(),
+  count = 2,
+): NonNullable<ExamPrepCard["next"]>[] {
+  const upcoming = [...nodes]
     // Sıralı yol (3 Aralık 2026): "Sıradaki" yolun etkin adımı, sırayla ilk geçilmemiş (bitmemiş, atlanmamış) adım.
     .filter((node) => (node.status === "ready" || node.status === "locked") && node.id && node.kind && node.kind in PLAN_NODE_META)
     .filter((node) => !skipKinds.has(node.kind as string))
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
-  if (!next?.id || !next.kind) return null;
-  const kind = next.kind as PlanNodeKind;
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    .slice(0, count);
   // Ayırt edici adım adı (1 Aralık 2026): aynı konudaki ikinci test "Pekiştirme testi"; yol ve adım sayfasıyla aynı işlev.
   const steps = nodes.flatMap((node) => (node.kind ? [{ ...node, kind: node.kind }] : []));
-  const own = steps.find((node) => node.id === next.id) ?? { ...next, kind };
-  return {
-    kind,
-    kindLabel: pathStepLabel(own, steps),
-    heading: nodeHeading({ kind, title: next.title, sessionMeta: next.sessionMeta }),
-    minutes: activityDurationMinutes(kind, { known: next.sessionMeta?.activityMinutes ?? null }),
-    href: examPrepNodeHref(prepId, next.id),
-  };
+  return upcoming.flatMap((next) => {
+    if (!next.id || !next.kind) return [];
+    const kind = next.kind as PlanNodeKind;
+    const own = steps.find((node) => node.id === next.id) ?? { ...next, kind };
+    return [
+      {
+        kind,
+        kindLabel: pathStepLabel(own, steps),
+        heading: nodeHeading({ kind, title: next.title, sessionMeta: next.sessionMeta }),
+        minutes: activityDurationMinutes(kind, { known: next.sessionMeta?.activityMinutes ?? null }),
+        href: examPrepNodeHref(prepId, next.id),
+      },
+    ];
+  });
 }
 
 export function toPrepCard(
@@ -87,6 +105,7 @@ export function toPrepCard(
     topicsTotal: progress.total,
     targetScore: prep.target_score,
     dated: Boolean(prep.exam_date),
+    examDate: prep.exam_date ?? null,
     continueHref: `/deneme-sinavlari/${prep.id}`,
     next: nextStep,
     // "Geçmiş" sekmesi: sınav günü geride kalanlar (İstanbul günü).
@@ -282,4 +301,23 @@ export async function loadContinueStep(
     ),
     daysLeft,
   };
+}
+
+/**
+ * Son çalışılan hazırlık (mobil ana ekranın kart sırası; 10 Aralık 2026): en son güncellenen etkinlik kaydının
+ * hazırlığı. Okuma düşerse null (kartlar ana ekranın kendi sırasında kalır).
+ */
+export async function loadLastStudiedPrepId(supabase: SupabaseClient, userId: string): Promise<string | null> {
+  try {
+    const { data } = await supabase
+      .from("exam_prep_node_attempts")
+      .select("exam_prep_id")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return data?.exam_prep_id ? String(data.exam_prep_id) : null;
+  } catch {
+    return null;
+  }
 }

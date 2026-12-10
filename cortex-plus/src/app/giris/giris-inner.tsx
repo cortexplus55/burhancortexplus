@@ -2,15 +2,13 @@
 
 import Link from "next/link";
 import { PremiumAuthShell } from "@/components/layout/premium-auth-shell";
-import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { PasswordToggle } from "@/components/auth/password-toggle";
 import { GoogleBlockedNote } from "@/components/auth/google-blocked-note";
-import { NativeSocialSignIn } from "@/components/auth/native-social-sign-in";
+import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
 import { NATIVE_APP_LABEL } from "@/lib/auth/in-app-browser";
-import { useGoogleBlockedWebViewApp } from "@/lib/auth/in-app-browser";
-import { createClient } from "@/lib/supabase/client";
-import { signInWithGoogle } from "@/lib/auth/google-oauth";
-import { authErrorMessage } from "@/lib/auth/messages";
+import { providerConsentLead, type SocialSignInConfig } from "@/lib/auth/sign-in-providers";
+import { useSocialProviders } from "@/lib/auth/use-social-providers";
+import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
 import { OTHER_DEVICE_NOTE, OTHER_DEVICE_PARAM } from "@/lib/auth/device-limit";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { guestHandoffTarget, readGuestMarker } from "@/lib/documents/guest-handoff";
@@ -18,7 +16,7 @@ import { toast } from "sonner";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-export default function GirisPage() {
+export default function GirisPage({ social }: { social: SocialSignInConfig }) {
   const router = useRouter();
   const params = useSearchParams();
   // Giriş sonrası varsayılan ana sayfa öğrenme döngüsü (dashboard); AI sohbet
@@ -34,52 +32,37 @@ export default function GirisPage() {
   // Hesap en çok 2 cihazda açık kalır (31 Ekim 2026): üçüncü cihaz girince en eski cihazın oturumu kapanır ve o
   // tarayıcı buraya düşer. Neden yazmazsak öğrenci şifresinin çalındığını ya da bir hata olduğunu sanır.
   const otherDevice = params.get("oturum") === OTHER_DEVICE_PARAM;
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  // E-posta ve şifreyle giriş: uygulamanın ilk açılış akışıyla ortak mantık (10 Aralık 2026, `use-password-sign-in.ts`).
+  const {
+    email,
+    setEmail,
+    password,
+    setPassword,
+    showPassword,
+    toggleShowPassword,
+    loading,
+    unconfirmed,
+    googleHint,
+    submit,
+  } = usePasswordSignIn();
   // Faz 5 §1.3: ana sayfada seçilen dosya bu sekmede bekliyorsa adı (giriş sonrası kurulum sihirbazına aktarılır).
   const [guestDocument, setGuestDocument] = useState<string | null>(null);
   useEffect(() => {
     const marker = readGuestMarker();
     if (marker) setGuestDocument(marker.names.length === 1 ? `“${marker.names[0]}”` : `${marker.names.length} dosya`);
   }, []);
-  // Hesap Google ile açılmış ve şifresi yoksa (8 Kasım 2026): "Giriş başarısız" yerine nedeni söyleyen not.
-  const [googleHint, setGoogleHint] = useState<string | null>(null);
-  // Instagram / Facebook / TikTok tarayıcısında Google girişi reddediliyor (beta duyurusu, 20 Ekim 2026).
-  const blockedApp = useGoogleBlockedWebViewApp();
+  // Google ve Apple (10 Aralık 2026): hangi düğmenin çizileceği Supabase'de açık sağlayıcılardan ve bu tarayıcıdan
+  // (uygulama, Instagram / Facebook / TikTok tarayıcısı) seçilir; Google'ın reddettiği tarayıcıda not gösterilir.
+  const { platform, providers, blockedApp } = useSocialProviders(social);
+  const afterSignIn = guestHandoffTarget(next, { explicitNext: Boolean(params.get("next")) });
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    setGoogleHint(null);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (error) {
-      // "Giriş başarısız" her hatada aynıydı; e-postasını doğrulamamış
-      // öğrenci şifresini yanlış sanıyordu.
-      const needsConfirm = error.message.toLowerCase().includes("email not confirmed");
-      setUnconfirmed(needsConfirm);
-      if (needsConfirm) {
-        try {
-          sessionStorage.setItem("cortex-signup-email", email);
-        } catch {
-          /* ignore */
-        }
-      }
-      toast.error(authErrorMessage(error));
-      // Yanlış şifrenin tek sebebi şifrenin hiç olmaması olabilir: Google ile açılmış hesap.
-      if (!needsConfirm) {
-        const response = await fetch("/api/auth/giris-ipucu", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email }),
-        }).catch(() => null);
-        const body = (await response?.json().catch(() => null)) as { hint?: string | null } | null;
-        setGoogleHint(body?.hint ?? null);
-      }
+    // "Giriş başarısız" her hatada aynıydı; e-postasını doğrulamamış öğrenci şifresini yanlış sanıyordu. Yanlış
+    // şifrenin tek sebebi şifrenin hiç olmaması olabilir (Google ile açılmış hesap): ipucu `googleHint`te.
+    const result = await submit();
+    if (!result.ok) {
+      toast.error(result.message);
       return;
     }
     // Faz 5 §1.3: ana sayfada dosya bırakan misafir girişten sonra kurulum sihirbazına gider (dosya orada eklenir).
@@ -87,23 +70,13 @@ export default function GirisPage() {
     router.refresh();
   }
 
-  async function google() {
-    const supabase = createClient();
-    const origin = window.location.origin;
-    const { error } = await signInWithGoogle(
-      supabase,
-      `${origin}/auth/callback?next=${encodeURIComponent(guestHandoffTarget(next, { explicitNext: Boolean(params.get("next")) }))}`,
-    );
-    if (error) toast.error("Google ile giriş başlatılamadı.");
-  }
-
   return (
     <PremiumAuthShell
       title="Tekrar hoş geldin"
       subtitle={
-        blockedApp
-          ? "E-postanla giriş yap."
-          : "Google ile saniyeler içinde devam et veya e-postanla giriş yap."
+        providers.length
+          ? `${providerConsentLead(providers)} saniyeler içinde devam et veya e-postanla giriş yap.`
+          : "E-postanla giriş yap."
       }
     >
       <div className="space-y-4">
@@ -137,36 +110,17 @@ export default function GirisPage() {
             {OTHER_DEVICE_NOTE}
           </p>
         ) : null}
-        {blockedApp === NATIVE_APP_LABEL ? (
-          // Mobil uygulama (4 Aralık 2026): Apple ve Google ile giriş sistemin güvenli penceresinde.
-          <NativeSocialSignIn
-            next={guestHandoffTarget(next, { explicitNext: Boolean(params.get("next")) })}
-            noteClassName="border-[var(--cpx-border)] text-[var(--cpx-muted)]"
-          >
-            <p className="text-center text-xs text-[var(--cpx-muted)]">
-              Apple ya da Google ile devam ederek{" "}
-              <Link href="/kullanim-kosullari" className="underline">
-                Kullanım Koşulları
-              </Link>
-              {" ve "}
-              <Link href="/kvkk" className="underline">
-                KVKK Aydınlatma Metni
-              </Link>
-              &apos;ni kabul etmiş olursun.
-            </p>
-          </NativeSocialSignIn>
-        ) : blockedApp ? (
-          <GoogleBlockedNote
-            app={blockedApp}
-            className="border-[var(--cpx-border)] text-[var(--cpx-muted)]"
-          />
-        ) : (
+        {/* Google ve Apple ile devam et: tek bileşen (10 Aralık 2026). Yeni hesap açılırsa onaylar `/onay`da alınır. */}
+        <SocialSignInButtons providers={providers} appleNative={social.appleNative} next={afterSignIn} />
+        {blockedApp ? (
+          <GoogleBlockedNote app={blockedApp} className="border-[var(--cpx-border)] text-[var(--cpx-muted)]" />
+        ) : platform !== "web" && !providers.length ? (
+          <GoogleBlockedNote app={NATIVE_APP_LABEL} className="border-[var(--cpx-border)] text-[var(--cpx-muted)]" />
+        ) : null}
+        {providers.length ? (
           <>
-            <GoogleSignInButton onClick={google} disabled={loading} />
-            {/* Google ile ilk girişte hesap burada da açılabiliyor; kayıt
-                sihirbazındaki onay kutusu bu yolda hiç görünmüyordu. */}
             <p className="text-center text-xs text-[var(--cpx-muted)]">
-              Google ile devam ederek{" "}
+              {providerConsentLead(providers)} devam ederek{" "}
               <Link href="/kullanim-kosullari" className="underline">
                 Kullanım Koşulları
               </Link>
@@ -176,14 +130,13 @@ export default function GirisPage() {
               </Link>
               &apos;ni kabul etmiş olursun.
             </p>
-
             <div className="flex items-center gap-3 text-xs text-[var(--cpx-muted)]">
               <span className="h-px flex-1 bg-[var(--cpx-border)]" aria-hidden />
               veya e-posta ile
               <span className="h-px flex-1 bg-[var(--cpx-border)]" aria-hidden />
             </div>
           </>
-        )}
+        ) : null}
 
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -215,7 +168,7 @@ export default function GirisPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              <PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} controls="password" />
+              <PasswordToggle shown={showPassword} onToggle={toggleShowPassword} controls="password" />
             </div>
           </div>
           <button type="submit" disabled={loading} aria-busy={loading} className="cortex-premium-btn-primary w-full">

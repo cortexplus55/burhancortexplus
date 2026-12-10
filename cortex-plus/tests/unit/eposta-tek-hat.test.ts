@@ -127,7 +127,9 @@ describe("Supabase'in kendi e-postası kodda kalmadı", () => {
 
   it("şifremi unuttum ve kayıt sayfaları yalnız kendi uçlarımızı çağırır", () => {
     expect(read("src/app/sifremi-unuttum/page.tsx")).toContain('"/api/auth/sifre-sifirla"');
-    expect(read("src/app/kayit/signup-wizard.tsx")).toContain('"/api/auth/signup"');
+    // 10 Aralık 2026 (PR-2): kayıt isteği ortak dosyada; sihirbaz ve uygulamanın kayıt sayfası onu çağırır.
+    expect(read("src/app/kayit/signup-wizard.tsx")).toContain("createEmailAccount(");
+    expect(read("src/lib/auth/email-signup.ts")).toContain('"/api/auth/signup"');
     expect(read("src/app/email-dogrula/page.tsx")).toContain('"/api/auth/eposta-dogrula/gonder"');
   });
 });

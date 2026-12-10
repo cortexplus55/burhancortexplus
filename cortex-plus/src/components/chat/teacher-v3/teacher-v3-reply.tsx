@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
+import { ChatProductionCard } from "@/components/mobile/chat-production-card";
+import { ChatStudioProductionCard } from "@/components/mobile/chat-studio-production-card";
+import { productionTarget, studioProductionTarget } from "@/lib/mobile/chat-production";
+import { useNativeApp } from "@/lib/platform/use-native-app";
 import { Markdown } from "@/components/markdown";
 import { SourceBadge } from "@/components/chat/source-badge";
 import { MathText } from "@/components/learning/math-text";
@@ -45,19 +49,47 @@ function SegmentedBody({ body }: { body: string }) {
 
 /** Stüdyo düğmeleri (sunucunun işareti): sakin cam haplar; ekranın marka düğmesi yazma alanında kalır. */
 export function V3StudioActions({ actions }: { actions: ChatAction[] }) {
+  // Uygulamada (10 Aralık 2026, mobil PR-6) konuyla gelen podcast ve çizimli video isteği üretim kartı olur.
+  const native = useNativeApp();
   if (!actions.length) return null;
+  const cards = native
+    ? actions.flatMap((action) => {
+        const target = action.kind === "podcast" || action.kind === "video" ? productionTarget(action.href) : null;
+        return target ? [{ action, target }] : [];
+      })
+    : [];
+  // Birden çok konulu podcast (10 Aralık 2026): stüdyo bağlantısı konu listesiyle kart olur.
+  const studioCards = native
+    ? actions.flatMap((action) => {
+        const target = action.kind === "podcast" ? studioProductionTarget(action.href) : null;
+        return target ? [{ action, target }] : [];
+      })
+    : [];
+  const links = actions.filter(
+    (action) => !cards.some((card) => card.action === action) && !studioCards.some((card) => card.action === action),
+  );
   return (
-    <nav className="cx-v3-tools" aria-label="Çalışma araçları">
-      {actions.map((action) => (
-        <Link key={action.href} href={action.href} className="cx-v3-tool" data-kind={action.kind}>
-          <span className="cx-v3-tool-text">
-            <span className="cx-v3-tool-label">{action.label}</span>
-            {action.context ? <span className="cx-v3-tool-context">{action.context}</span> : null}
-          </span>
-          <ArrowRight aria-hidden />
-        </Link>
+    <>
+      {cards.map(({ action, target }) => (
+        <ChatProductionCard key={action.href} target={target} context={action.context} />
       ))}
-    </nav>
+      {studioCards.map(({ action, target }) => (
+        <ChatStudioProductionCard key={action.href} target={target} context={action.context} />
+      ))}
+      {links.length ? (
+        <nav className="cx-v3-tools" aria-label="Çalışma araçları">
+          {links.map((action) => (
+            <Link key={action.href} href={action.href} className="cx-v3-tool" data-kind={action.kind}>
+              <span className="cx-v3-tool-text">
+                <span className="cx-v3-tool-label">{action.label}</span>
+                {action.context ? <span className="cx-v3-tool-context">{action.context}</span> : null}
+              </span>
+              <ArrowRight aria-hidden />
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+    </>
   );
 }
 

@@ -441,24 +441,71 @@
   }
 }
 
-/* ---------- Telefon alt çubuğu (<768 px, tasarım tahtası "Telefon", 13 Kasım 2026): bg-1 hap tepsi, 64 px,
-   beş öğe (Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil), öğe 56 px, etkin öğe cam ---------- */
+/* ---------- Telefon alt çubuğu (<768 px; 10 Aralık 2026, PR-4B): bg-1 hap tepside dört öğe (Ana Sayfa, Sınavlar,
+   Kütüphane, Profil), öğe 56 px, etkin öğe cam; sağında ayrı 56 px yuvarlak "+" (13 Kasım'ın beşli tepsisi değişti) ---------- */
 @media (max-width: 767px) {
   .cp-sor-root .cp-sor-bottomnav {
-    grid-template-columns: repeat(5, 1fr);
-    gap: var(--cx-space-2);
+    display: flex;
+    align-items: center;
+    gap: var(--cx-space-8);
     margin: 0 var(--cx-space-16) calc(var(--cx-space-8) + env(safe-area-inset-bottom, 0px));
     bottom: calc(var(--cx-space-8) + env(safe-area-inset-bottom, 0px));
     min-height: 64px;
     box-sizing: border-box;
-    padding: var(--cx-space-4);
+    padding: 0;
     border: 0;
-    border-radius: var(--cx-radius-max);
-    background: var(--cx-bg-1);
-    box-shadow: var(--cx-shadow-popover);
+    background: transparent;
+    box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  .cp-sor-root .cp-sor-bottomnav-tray {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--cx-space-2);
+    min-height: 64px;
+    box-sizing: border-box;
+    padding: var(--cx-space-4);
+    border-radius: var(--cx-radius-max);
+    background: var(--cx-bg-1);
+    box-shadow: var(--cx-shadow-popover);
+  }
+  .cp-sor-root .cp-sor-bottomnav-plus {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--cx-gradient-brand);
+    color: var(--cx-text-on-brand);
+    box-shadow: var(--cx-shadow-popover);
+    cursor: pointer;
+  }
+  .cp-sor-root .cp-sor-bottomnav-plus svg {
+    width: 26px;
+    height: 26px;
+    transition: transform 0.26s var(--cx-ease-settle);
+  }
+  .cp-sor-root .cp-sor-bottomnav-plus[data-open] svg {
+    transform: rotate(45deg);
+  }
+  /* "+" bölgesinde (Çalışma Stüdyosu ve araçlar) hiçbir sekme etkin değil; "+" çevresinde halka. */
+  .cp-sor-root .cp-sor-bottomnav-plus[data-on]:not([data-open]) {
+    box-shadow:
+      0 0 0 3px var(--cx-bg-0),
+      0 0 0 5px var(--cx-text-primary);
+  }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .cp-sor-root .cp-sor-bottomnav-plus svg {
+    transition: none;
+  }
+}
+@media (max-width: 767px) {
   .cp-sor-root .cp-sor-bottomnav-link {
     gap: var(--cx-space-2);
     min-width: 0;

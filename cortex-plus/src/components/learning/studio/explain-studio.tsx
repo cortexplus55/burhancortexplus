@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 
 import { toast } from "sonner";
 import { RotateCcw } from "lucide-react";
@@ -62,6 +63,7 @@ const VERDICT_TONE: Record<string, string> = {
 export function ExplainStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
 }: {
@@ -69,6 +71,8 @@ export function ExplainStudio({
   initialTopic?: string;
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
 }) {
   // Belgeden de (24 Ekim 2026): anlatım öğrencinin kendi notuna göre değerlendirilir.
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
@@ -112,6 +116,11 @@ export function ExplainStudio({
     };
   }, []);
 
+  const withTopics = (text: string) => {
+    const list = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return list ? { topics: list } : {};
+  };
+
   async function submit() {
     setPhase("loading");
     const result = await postStudio<
@@ -119,6 +128,7 @@ export function ExplainStudio({
     >("/api/learning/explain", {
       topic,
       explanation: text,
+      ...withTopics(topic),
       probe: probe ?? undefined,
       ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
     });

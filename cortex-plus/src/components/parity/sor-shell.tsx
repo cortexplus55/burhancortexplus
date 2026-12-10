@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
-import { HOME_START_EVENT } from "@/lib/ui/home-events";
+import { HOME_SEND_EVENT, HOME_START_EVENT, isHomeSendKind, type HomeSendKind } from "@/lib/ui/home-events";
+import { PlusSheet } from "@/components/mobile/plus-sheet";
+import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
 import { cn } from "@/lib/utils";
 import { readStreakFromStorage } from "@/components/parity/gamification";
 import { StreakFreezeBadge, type StreakFreezeBadgeState } from "@/components/parity/streak-freeze-badge";
@@ -23,7 +25,7 @@ import type { StudentAccountContext } from "@/lib/student/account-context";
 import { StudentShellProvider } from "@/lib/student/student-shell-context";
 import { EntitlementUiProvider } from "@/components/entitlements/entitlement-ui";
 import type { EntitlementSnapshot } from "@/lib/entitlements/types";
-import { isLibraryPath, studentTopTabs, studentBottomTabs } from "@/components/parity/student-shell-nav";
+import { isLibraryPath, isPlusPath, studentTopTabs } from "@/components/parity/student-shell-nav";
 import { useRefreshCachedRender } from "@/lib/ui/route-freshness";
 import { navigateWithTransition, tabDirection, usePathCommitted } from "@/lib/ui/view-transition-nav";
 import "@/styles/view-transitions.css";
@@ -101,10 +103,16 @@ export function ParitySorShell({
   backHref,
   countdown = null,
   home = false,
+  homeGreeting,
   closeHref,
   entitlements,
   renderId,
 }: {
+  /**
+   * Uygulamanın mobil ana ekranında (10 Aralık 2026, PR-4B) üst çubukta logonun yerinde selam ("Merhaba Deniz"). Yalnız
+   * mobil ana ekran görünürken ve uygulamada çizilir (CSS); web'de logo kalır.
+   */
+  homeGreeting?: string;
   /**
    * Sunucu çiziminin kimliği (4 Aralık 2026): istemci önbelleğinden yeniden gösterilen çizim arkada tazelenir
    * ("anında eskisi, arkada tazele", `route-freshness.ts`). Yükleyici (`loadParityShellProps`) verir.
@@ -177,6 +185,29 @@ export function ParitySorShell({
   }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  // "+" eylem sayfası (10 Aralık 2026, PR-4B): telefonda "+", masaüstünde "Başla" açar; odak açan düğmeye döner.
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [plusOpener, setPlusOpener] = useState<"plus" | "start">("plus");
+  const plusButtonRef = useRef<HTMLButtonElement | null>(null);
+  const startButtonRef = useRef<HTMLButtonElement | null>(null);
+  const openPlus = (opener: "plus" | "start") => {
+    if (plusOpen && plusOpener === opener) {
+      setPlusOpen(false);
+      return;
+    }
+    setPlusOpener(opener);
+    setPlusOpen(true);
+    void triggerHaptic("light");
+  };
+  /**
+   * "Öğretmenine gönder": öğretmen sohbeti bu sayfadaysa kamera, galeri, dosya penceresi ya da yazma alanı aynı
+   * dokunuşta açılır (dosya seçici dokunuş ister); değilse bağlantı `/ogretmen?gonder=` adresine gider.
+   */
+  const sendToTeacher = (kind: HomeSendKind, event: React.MouseEvent<HTMLAnchorElement>) => {
+    const send = new CustomEvent(HOME_SEND_EVENT, { cancelable: true, detail: { kind } });
+    window.dispatchEvent(send);
+    if (send.defaultPrevented) event.preventDefault();
+  };
   const [streakCount, setStreakCount] = useState(streak);
   const [freezeState, setFreezeState] = useState<StreakFreezeBadgeState | null>(streakFreeze ?? null);
   const [journeyOpen, setJourneyOpen] = useState(false);
@@ -239,12 +270,6 @@ export function ParitySorShell({
     if ((movedInApp || sameSite) && window.history.length > 1) router.back();
     else router.push(closeHref ?? "/ogretmen");
   };
-  const startTeacher = () => {
-    // Sayfada öğretmen sohbeti varsa (ana ekran) ilk sözü orada açar; yoksa ana ekrana gider ve orada açar.
-    const event = new Event(HOME_START_EVENT, { cancelable: true });
-    window.dispatchEvent(event);
-    if (!event.defaultPrevented) router.push("/ogretmen?basla=1");
-  };
   // Başka sayfadaki "Başla" ana ekrana `?basla=1` ile gelir: öğretmenin ilk sözü açılır, adres temizlenir.
   // (Çocukların etkileri önce çalışır; sohbetin dinleyicisi bu anda hazır.)
   useEffect(() => {
@@ -255,6 +280,18 @@ export function ParitySorShell({
     const query = params.toString();
     window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
     window.dispatchEvent(new Event(HOME_START_EVENT));
+  }, [pathname]);
+  // "+" sayfasından başka bir sayfada seçilen "Öğretmenine gönder" satırı ana ekrana `?gonder=` ile gelir: sohbet
+  // dosya penceresini açar (dokunuş olmadan seçici açılamaz) ya da yazma alanını açar; adres temizlenir.
+  useEffect(() => {
+    if (pathname !== "/ogretmen") return;
+    const params = new URLSearchParams(window.location.search);
+    const kind = params.get("gonder");
+    if (!kind) return;
+    params.delete("gonder");
+    const query = params.toString();
+    window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
+    if (isHomeSendKind(kind)) window.dispatchEvent(new CustomEvent(HOME_SEND_EVENT, { detail: { kind, arrived: true } }));
   }, [pathname]);
   const openConversation = (id: string) =>
     conversationBaseHref
@@ -392,6 +429,7 @@ export function ParitySorShell({
               Cortex <span className="gp">Plus</span>
             </span>
           </Link>
+          {homeGreeting ? <h1 className="cx-home-greeting">{homeGreeting}</h1> : null}
           <div className="cx-home-nav">
             <nav className="cx-home-tray" aria-label="Ana bölümler">
               {studentTopTabs
@@ -428,7 +466,16 @@ export function ParitySorShell({
             </button>
           </div>
           <div className="cx-home-actions">
-            <button type="button" className="cx-home-start cx-glass" onClick={startTeacher}>
+            {/* Masaüstü "Başla" (10 Aralık 2026, PR-4B): telefonun "+"sıyla aynı eylem listesini açar; öğretmenle konuşma
+                listenin "Soru yaz" satırında. "+" bölgesinde (Çalışma Stüdyosu ve araçlar) etkin görünür. */}
+            <button
+              ref={startButtonRef}
+              type="button"
+              className={cn("cx-home-start cx-glass", isPlusPath(pathname ?? "") && "is-active")}
+              aria-haspopup="dialog"
+              aria-expanded={plusOpen && plusOpener === "start"}
+              onClick={() => openPlus("start")}
+            >
               <Sparkles aria-hidden />
               <span className="cx-home-start-label">Başla</span>
             </button>
@@ -502,61 +549,31 @@ export function ParitySorShell({
       {/* cx-app-main: girişli sayfa kuralları (cx-pages.css, 13 Kasım 2026); odak görünümleri (ders, test, fiyat) almaz. */}
       <main id={MAIN_CONTENT_ID} className={cn("cp-sor-main", chrome === "app" && !closeHref && "cx-app-main")}>{children}</main>
 
-      {/* Telefon alt çubuğu (13 Kasım 2026, Faz 2): Ana Sayfa, Sınavlar, Stüdyo, Kütüphane, Profil. Profil sekmesinde
-          planlı 28 px halka; Kütüphane paneli açar. */}
+      {/* Telefon alt çubuğu (10 Aralık 2026, PR-4B): dört öğeli hap tepsi (Ana Sayfa, Sınavlar, Kütüphane, Profil) ve
+          ayrı 56 px "+". "+" eylem sayfasını açar; Kütüphane paneli açar; Profil sekmesinde planlı 28 px halka. */}
       {/* Uygulamada sekme geçişinde hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz. */}
-      {showTopBar ? <nav className="cp-sor-bottomnav" aria-label="Ana gezinme" onClickCapture={() => void triggerHaptic("selection")}>
-        {studentBottomTabs
-          .filter((tab) => tab.id !== "profile")
-          .map((tab) => {
-            const Icon = tab.icon;
-            const active = tab.match(pathname) && !libraryActive;
-            return (
-              <Link
-                key={tab.id}
-                href={tab.href}
-                className={cn("cp-sor-bottomnav-link", active && "cp-sor-bottomnav-link--active cx-glass")}
-                aria-current={active ? "page" : undefined}
-                onClick={(event) =>
-                  navigateWithTransition(event, { href: tab.href, push: pushPath, direction: tabDirection(pathname ?? "", tab.href) })
-                }
-              >
-                <Icon className="h-5 w-5" aria-hidden />
-                <span>{tab.shortLabel ?? tab.label}</span>
-              </Link>
-            );
-          })}
-        <button
-          type="button"
-          className={cn("cp-sor-bottomnav-link", libraryActive && "cp-sor-bottomnav-link--active cx-glass")}
-          aria-haspopup="dialog"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen(true)}
-        >
-          <Library className="h-5 w-5" aria-hidden />
-          <span>Kütüphane</span>
-        </button>
-        {studentBottomTabs
-          .filter((tab) => tab.id === "profile")
-          .map((tab) => {
-            const active = tab.match(pathname);
-            return (
-              <Link
-                key={tab.id}
-                href={tab.href}
-                className={cn("cp-sor-bottomnav-link", active && "cp-sor-bottomnav-link--active cx-glass")}
-                aria-current={active ? "page" : undefined}
-                aria-label={identity.aria}
-                onClick={(event) =>
-                  navigateWithTransition(event, { href: tab.href, push: pushPath, direction: tabDirection(pathname ?? "", tab.href) })
-                }
-              >
-                <ProfileRing initial={initial} identity={identity} size="s" />
-                <span aria-hidden>{tab.label}</span>
-              </Link>
-            );
-          })}
-      </nav> : null}
+      {showTopBar ? (
+        <StudentBottomNav
+          pathname={pathname ?? ""}
+          profileIcon={<ProfileRing initial={initial} identity={identity} size="s" />}
+          profileLabel={identity.aria}
+          libraryOpen={menuOpen}
+          onLibrary={() => setMenuOpen(true)}
+          plusOpen={plusOpen && plusOpener === "plus"}
+          onPlus={() => openPlus("plus")}
+          plusRef={plusButtonRef}
+          onTab={(event, href) => navigateWithTransition(event, { href, push: pushPath, direction: tabDirection(pathname ?? "", href) })}
+          onClickCapture={() => void triggerHaptic("selection")}
+        />
+      ) : null}
+
+      <PlusSheet
+        open={plusOpen}
+        onOpenChange={setPlusOpen}
+        lastPrepId={null}
+        returnFocusRef={plusOpener === "start" ? startButtonRef : plusButtonRef}
+        onSend={sendToTeacher}
+      />
 
       {menuOpen && chrome === "exam" ? (
         <ExamChatMenu

@@ -1,0 +1,116 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Loader2 } from "lucide-react";
+import { estimateLabel } from "@/lib/credits/config";
+import { DEFAULT_PODCAST_LENGTH } from "@/lib/learning/podcast-formats";
+import {
+  announceInsufficientCredits,
+  insufficientCreditsDetail,
+  isInsufficientCreditsCode,
+} from "@/lib/learning/path-step-access";
+import {
+  PRODUCTION_FAILED,
+  PRODUCTION_NAME,
+  PRODUCTION_PREPARING,
+  PRODUCTION_READY_LABEL,
+  productionCost,
+  productionCreateLabel,
+  studioPodcastBody,
+  studioPodcastReadyHref,
+  type StudioPodcastTarget,
+} from "@/lib/mobile/chat-production";
+import "@/styles/mobile.css";
+
+type State =
+  | { kind: "idle" }
+  | { kind: "running" }
+  | { kind: "ready"; href: string }
+  | { kind: "failed" };
+
+/**
+ * Sohbette birden çok konulu podcast isteği (10 Aralık 2026; yalnız uygulamada): Çalışma Stüdyosu'nun podcast ucu
+ * konu listesiyle, bugünkü kredi yolundan (15 Kredi, ses dahil). Uç eşzamanlı ve iş kaydı tutmadığı için kart aşama
+ * uydurmaz: "Hazırlanıyor" ve ortalama süre. Bitince kayıtlı podcast 0 Kredi ile açılır; düşerse kredi iade edilmiştir.
+ */
+export function ChatStudioProductionCard({ target, context }: { target: StudioPodcastTarget; context: string }) {
+  const [state, setState] = useState<State>({ kind: "idle" });
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  async function start() {
+    setState({ kind: "running" });
+    try {
+      const res = await fetch("/api/learning/podcast/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(studioPodcastBody(target, DEFAULT_PODCAST_LENGTH)),
+      });
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!alive.current) return;
+      if (res.status === 402) {
+        if (isInsufficientCreditsCode(body.code ?? body.error)) {
+          announceInsufficientCredits(insufficientCreditsDetail(body, productionCost("podcast")));
+        }
+        return setState({ kind: "idle" });
+      }
+      if (res.ok && Array.isArray(body.chapters)) {
+        const podcastId = typeof body.podcastId === "string" ? body.podcastId : null;
+        return setState({ kind: "ready", href: studioPodcastReadyHref(podcastId) });
+      }
+      setState({ kind: "failed" });
+    } catch {
+      if (alive.current) setState({ kind: "failed" });
+    }
+  }
+
+  const estimate = estimateLabel("podcast");
+  // Sohbet bağlantısının bağlamı "Hazırlık · N konu"; konu sayısı kartta ayrıca yazıyor, iki kez görünmesin.
+  const shownContext = context.replace(/ · \d+ konu$/, "");
+  return (
+    <section className="cxm-prod" aria-label={`${PRODUCTION_NAME.podcast} isteği`} data-production="podcast-topics">
+      <div className="cxm-prod-head">
+        <strong>{PRODUCTION_NAME.podcast}</strong>
+        <span>{shownContext}</span>
+        <span className="cxm-prod-meta">{target.topics.length} konu</span>
+      </div>
+      <ul className="cxm-prod-topics" aria-label="Konular">
+        {target.topics.map((topic) => (
+          <li key={topic}>{topic}</li>
+        ))}
+      </ul>
+      {state.kind === "idle" ? (
+        <button type="button" className="cxm-flow-primary" onClick={() => void start()}>
+          {productionCreateLabel("podcast")}
+        </button>
+      ) : null}
+      {state.kind === "running" ? (
+        <p className="cxm-prod-stage" role="status" aria-live="polite">
+          <Loader2 aria-hidden className="animate-spin" />
+          {estimate ? `${PRODUCTION_PREPARING} · ${estimate}` : PRODUCTION_PREPARING}
+        </p>
+      ) : null}
+      {state.kind === "ready" ? (
+        <Link href={state.href} className="cxm-flow-primary cxm-prod-open">
+          {PRODUCTION_READY_LABEL}
+        </Link>
+      ) : null}
+      {state.kind === "failed" ? (
+        <>
+          <p className="cxm-prod-stage" role="status">
+            {PRODUCTION_FAILED}
+          </p>
+          <button type="button" className="cxm-flow-more" onClick={() => void start()}>
+            Yeniden dene
+          </button>
+        </>
+      ) : null}
+    </section>
+  );
+}

@@ -20,7 +20,26 @@
 
 const EMAIL_LINK_CODES = /^(otp_|flow_state_|email_)/;
 
-export function providerFailurePath(params: URLSearchParams): string | null {
+/**
+ * Öğrencinin kendi vazgeçmesi (10 Aralık 2026): Google ya da Apple sayfasında "İptal" hata değildir. Sessizce geldiği
+ * yüzeye döner (kayıttan geldiyse kayıt, değilse giriş); hata sayfası ya da bildirim yok.
+ */
+const CANCEL_ERRORS = new Set(["access_denied", "user_cancelled_authorize", "user_cancelled_login"]);
+
+export function isProviderCancel(params: URLSearchParams): boolean {
+  const error = params.get("error") ?? "";
+  const description = params.get("error_description") ?? "";
+  if (EMAIL_LINK_CODES.test(params.get("error_code") ?? "")) return false;
+  return CANCEL_ERRORS.has(error) || /cancel/i.test(description);
+}
+
+/** Vazgeçen öğrencinin döneceği yüzey. */
+export function cancelReturnPath(next: string): string {
+  if (next.startsWith("/kayit")) return "/kayit";
+  return next === "/ogretmen" ? "/giris" : `/giris?next=${encodeURIComponent(next)}`;
+}
+
+export function providerFailurePath(params: URLSearchParams, next = "/ogretmen"): string | null {
   const error = params.get("error");
   if (!error) return null;
   const code = params.get("error_code") ?? "";
@@ -28,6 +47,7 @@ export function providerFailurePath(params: URLSearchParams): string | null {
   if (EMAIL_LINK_CODES.test(code) || /email link|otp/i.test(description)) {
     return "/auth/auth-code-error";
   }
+  if (isProviderCancel(params)) return cancelReturnPath(next);
   // Faz 2 (madde 4): Google ile ilk girişte aynı kutunun başka yazımıyla açılmış bir hesap varsa veritabanının kanonik
   // e-posta kalkanı yeni hesabı açtırmaz; Supabase bunu "Database error saving new user" diye döndürür. Öğrenci
   // kilitlenmez: var olan hesabına giriş yapması söylenir.
@@ -37,10 +57,19 @@ export function providerFailurePath(params: URLSearchParams): string | null {
   return "/auth/auth-code-error?neden=saglayici";
 }
 
+/**
+ * Kod oturuma çevrilemedi. `provider` doluysa (dönüş adresindeki `?p=google|apple`) bu bir Google / Apple girişidir:
+ * PKCE anahtarı kaybolduysa (uygulama arka planda kapatıldı, çerez gitti) e-posta bağlantısı sayfası yerine dostça
+ * "Giriş tamamlanamadı · Tekrar dene" (10 Aralık 2026).
+ */
 export function exchangeFailurePath(
   error: { code?: string | null; name?: string | null } | null,
   next: string,
+  provider: "google" | "apple" | null = null,
 ): string {
+  if (provider) {
+    return `/auth/auth-code-error?neden=giris-yarim&next=${encodeURIComponent(next)}`;
+  }
   if (error?.code === "pkce_code_verifier_not_found" || error?.name === "AuthPKCECodeVerifierMissingError") {
     return `/auth/auth-code-error?neden=baska-tarayici&next=${encodeURIComponent(next)}`;
   }
