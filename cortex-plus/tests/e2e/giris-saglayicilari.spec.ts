@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /*
   Google ve Apple ile giriş / kayıt (10 Aralık 2026, G-1). Supabase'in ayar ucu e2e'de yok: giriş fikstürü
@@ -75,12 +75,49 @@ test.describe("Instagram tarayıcısı", () => {
 
   test("Google yok (not), Apple var", async ({ page }) => {
     await page.goto("/e2e/giris?saglayici=google,apple");
-    const buttons = await providerButtons(page);
-    expect(buttons.map((button) => button.provider)).toEqual(["apple"]);
+    // Giriş sayfası durağan: sunucu tarayıcıyı tanımaz, Google'ı tarayıcı sayfayı çalıştırınca (hidrasyon) kaldırır.
+    // O ana kadar düğmeler bir şey yapmaz; son durumu bekle.
+    await expect
+      .poll(async () => (await providerButtons(page)).map((button) => button.provider), { timeout: 15_000 })
+      .toEqual(["apple"]);
     await expect(page.getByRole("note")).toContainText("Instagram uygulamasının tarayıcısındasın");
     await noHorizontalOverflow(page);
   });
 });
+
+/**
+ * Giriş penceresi 0,38 sn'de aşağıdan kayarak ve belirerek açılır (PR-1). Ölçüm ve ekran görüntüsü ancak animasyon
+ * bitince: önce çekilen görüntüde pencere yarı saydam görünür, alttaki düğmeler içinden seçilir (11 Aralık 2026'da
+ * iOS görüntüsünde oldu; katman sırası doğruydu).
+ */
+async function waitSheetSettled(sheet: Locator) {
+  await expect
+    .poll(
+      () =>
+        sheet.evaluate((node) => {
+          const style = getComputedStyle(node);
+          const running = node.getAnimations().some((animation) => animation.playState === "running");
+          return !running && style.opacity === "1" && (style.transform === "none" || style.transform === "matrix(1, 0, 0, 1, 0, 0)");
+        }),
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+}
+
+/** Pencere açıkken alttaki düğmeler ("25 Kredi Hediye", "Giriş yap") üstte değil: ortalarındaki en üst öğe pencere ya da karartma. */
+async function bottomButtonsCovered(page: Page) {
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".cpfr .bot button")]
+      .filter((node) => node.getBoundingClientRect().height > 0)
+      .map((node) => {
+        const box = node.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return { text: node.textContent?.trim(), covered: Boolean(top && !node.contains(top) && top.closest(".sheet, .scrim")) };
+      }),
+  );
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) expect(row, String(row.text)).toMatchObject({ covered: true });
+}
 
 /** Uygulama köprüsü taklidi: eklentinin güvenli pencere yöntemi var (`nativePluginHasMethod`). */
 async function fakeBridge(page: Page) {
@@ -127,7 +164,8 @@ for (const size of [
       await flow.getByRole("button", { name: /Giriş yap/ }).click();
       const sheet = flow.getByRole("dialog", { name: "Giriş yap" });
       await expect(sheet.getByRole("button", { name: "Google ile devam et" })).toBeVisible();
-      await page.waitForTimeout(500);
+      await waitSheetSettled(sheet);
+      await bottomButtonsCovered(page);
       const rows = await sheet.locator("button.sb").evaluateAll((nodes) =>
         nodes.map((node) => {
           const box = node.getBoundingClientRect();
@@ -157,11 +195,20 @@ test.describe("uygulama ilk açılış (iOS 390px)", () => {
     await flow.getByRole("button", { name: /Giriş yap/ }).click();
     const sheet = flow.getByRole("dialog", { name: "Giriş yap" });
     await expect(sheet.getByRole("button", { name: "Apple ile devam et" })).toBeVisible();
-    expect(await sheet.locator("button.sb").evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim()))).toEqual([
-      "Apple ile devam et",
-      "Google ile devam et",
-      "E-posta ile devam et",
-    ]);
+    await waitSheetSettled(sheet);
+    const rows = await sheet.locator("button.sb").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return { text: node.textContent?.trim(), width: Math.round(box.width), height: box.height };
+      }),
+    );
+    expect(rows.map((row) => row.text)).toEqual(["Apple ile devam et", "Google ile devam et", "E-posta ile devam et"]);
+    for (const row of rows) {
+      expect(row.height).toBeGreaterThanOrEqual(48);
+      expect(row.width).toBe(rows[0].width);
+    }
+    await bottomButtonsCovered(page);
+    await noHorizontalOverflow(page);
     await page.screenshot({ path: "test-results/giris-saglayicilari-ios-390.png" });
 
     await page.unroute("**/api/mobile/config**");
@@ -170,7 +217,7 @@ test.describe("uygulama ilk açılış (iOS 390px)", () => {
     await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
     await flow.getByRole("button", { name: /Giriş yap/ }).click();
     await expect(sheet.getByRole("button", { name: "E-posta ile devam et" })).toBeVisible();
-    await page.waitForTimeout(500);
+    await waitSheetSettled(sheet);
     expect(await sheet.locator("button.sb").evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim()))).toEqual([
       "E-posta ile devam et",
     ]);
