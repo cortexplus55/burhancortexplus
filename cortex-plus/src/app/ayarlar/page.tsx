@@ -30,6 +30,9 @@ import { getSessionUserContext } from "@/lib/auth/session-context";
 import { formatDate } from "@/lib/format";
 import { displayEmail } from "@/lib/auth/apple-relay";
 import { oauthOnlyProvider } from "@/lib/auth/find-user";
+import { socialSignInConfig } from "@/lib/auth/sign-in-surface";
+import { signInMethodRows } from "@/lib/auth/sign-in-methods";
+import { SignInMethodsCard } from "@/components/settings/sign-in-methods-card";
 import { getStudentAccountContext } from "@/lib/student/account-context";
 import { createServiceClient } from "@/lib/supabase/server";
 import { FounderBadge } from "@/components/student/founder-chip";
@@ -95,7 +98,7 @@ export default async function AyarlarPage() {
   // yoksa depo eski hatırlatma sütununu okur. Ad, avatar, okul ve sınıf ayrı profil sorgusu yerine kabukla aynı
   // oturum bağlamından (istekte bir kez; profil güncellemesi bağlamı tazeler): sayfanın sorgu sayısı değişmedi.
   const service = createServiceClient();
-  const [{ data: deletionRequest }, account, sessionContext, { data: marketingPref }, notificationPrefs] = await Promise.all([
+  const [{ data: deletionRequest }, account, sessionContext, { data: marketingPref }, notificationPrefs, social] = await Promise.all([
     supabase
       .from("data_deletion_requests")
       .select("id, status, requested_at")
@@ -108,6 +111,8 @@ export default async function AyarlarPage() {
     // Kampanya izni yalnız sunucu anahtarıyla okunur (satır güvenliği tarayıcıya kapalı). 7 Kasım 2026.
     service.from("email_preferences").select("marketing").eq("user_id", user.id).maybeSingle(),
     loadNotificationPreferences(service, user.id),
+    // G-3: Giriş yöntemleri için açık sağlayıcılar (Supabase'in herkese açık ayar ucu, 5 dk önbellek; veritabanı sorgusu değil).
+    socialSignInConfig(),
   ]);
   // Okuma düşerse ad "Öğrenci" varsayılır.
   const profile = sessionContext.profile;
@@ -222,6 +227,17 @@ export default async function AyarlarPage() {
               (user.identities ?? []).some((identity) => identity.provider === "email") ||
               user.app_metadata?.provider === "email"
             }
+          />
+          {/* G-3 (10 Aralık 2026): E-posta ve şifre, Google, Apple; elle bağlama açıksa "Bağla" ve "Kaldır". */}
+          <SignInMethodsCard
+            rows={signInMethodRows({
+              identities: user.identities ?? [],
+              email: user.email ?? null,
+              manualLinking: process.env.AUTH_MANUAL_LINKING?.trim().toLowerCase() === "on",
+              enabled: social.enabled,
+            })}
+            nativeOAuth={social.nativeOAuth}
+            appleNative={Boolean(social.appleNative)}
           />
           {/* Mobil uygulamada yüz tanıma / parmak izi kilidi (26 Kasım 2026); web'de ve eski sürümde çizilmez. */}
           <AppLockSetting />

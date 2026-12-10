@@ -1,3 +1,6 @@
+import { appleConfigProblems } from "@/lib/auth/apple-server";
+import { appleSecretExpiry, appleSignInHealth } from "@/lib/auth/apple-secret-expiry";
+import { istanbulDay } from "@/lib/istanbul-day";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminBadge, AdminCard, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
 import { SmtpTestButton } from "@/components/admin/smtp-test-button";
@@ -115,6 +118,12 @@ export default async function AdminSistemPage() {
       name: "OpenAI bağlantısı",
       note: "Bütün dersler, testler, sohbet ve belge okuma buradan.",
       health: openAiHealth({ configured: Boolean(process.env.OPENAI_API_KEY), reach: openAiReach, quotaSeenAt }),
+    },
+    {
+      // G-3 (10 Aralık 2026): sırlar yoksa kırmızı; App Store'a göndermeden önce kurulmalı (5.1.1(v)).
+      name: "Apple ile giriş",
+      note: "Hesap silinirken Apple'daki yetkilendirmenin iptali ve web / Android gizli anahtarının süresi.",
+      health: appleSignInHealth({ problems: appleConfigProblems(), expiry: appleSecretExpiry(), todayIso: istanbulDay() }),
     },
   ];
   const infraWorst = worstHealth(infra.map((row) => row.health.state));

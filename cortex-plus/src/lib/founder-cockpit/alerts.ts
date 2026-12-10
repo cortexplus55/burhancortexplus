@@ -20,7 +20,11 @@ import {
  */
 
 export type AlertSeverity = "info" | "warning" | "critical";
-export type AlertKind = "health" | "budget" | "tax" | "test";
+/**
+ * `credential`: gizli anahtarın bitiş hatırlatması (G-3, Apple); `account`: hesapla ilgili tek seferlik bildirim (Apple
+ * hesabını silen öğrenci). İkisi de vergi hatırlatması gibi anahtar başına bir kez.
+ */
+export type AlertKind = "health" | "budget" | "tax" | "test" | "credential" | "account";
 
 export type AlertCandidate = {
   key: string;
@@ -45,7 +49,9 @@ export function shouldSendAlert(
 ): boolean {
   if (candidate.kind === "test") return true;
   if (!lastSentAt) return true;
-  if (candidate.kind === "tax" || candidate.kind === "budget") return false;
+  if (candidate.kind === "tax" || candidate.kind === "budget" || candidate.kind === "credential" || candidate.kind === "account") {
+    return false;
+  }
   const last = Date.parse(lastSentAt);
   return (
     !Number.isFinite(last) || now.getTime() - last >= HEALTH_ALERT_COOLDOWN_MS

@@ -57,19 +57,27 @@ export function consumeAuthReturn(url: string | null | undefined): string | null
   return path;
 }
 
-export async function startNativeOAuth(provider: NativeOAuthProvider, next: string): Promise<NativeOAuthOutcome> {
+/** `link: true` (G-3): oturum açıkken sağlayıcıyı bu hesaba bağlar (`linkIdentity`); dönüş aynı yoldan. */
+export async function startNativeOAuth(
+  provider: NativeOAuthProvider,
+  next: string,
+  options: { link?: boolean } = {},
+): Promise<NativeOAuthOutcome> {
   const device = await cortexDevice();
   if (!device?.startAuthSession || !nativePluginHasMethod("startAuthSession")) return "unavailable";
   const supabase = createClient();
   const queryParams = providerQueryParams(provider);
-  const { data, error } = await supabase.auth.signInWithOAuth({
+  const credentials = {
     provider,
     options: {
       redirectTo: nativeAuthRedirectTo(next, provider),
       skipBrowserRedirect: true,
       ...(queryParams ? { queryParams } : {}),
     },
-  });
+  };
+  const { data, error } = options.link
+    ? await supabase.auth.linkIdentity(credentials)
+    : await supabase.auth.signInWithOAuth(credentials);
   if (error || !data?.url) return "failed";
   let result;
   try {

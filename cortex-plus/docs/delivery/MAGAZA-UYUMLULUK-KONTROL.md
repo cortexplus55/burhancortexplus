@@ -29,6 +29,7 @@ ile kapalı. Uygulama, Aşama 2 bitmeden mağazaya incelemeye gönderilmez.
 | 4.1 | iOS izin açıklamaları | DÜZELTİLDİ | `Info.plist`: kamera (tarama), galeri (yalnız seçilen fotoğraf), mikrofon (canlı sesli öğretmen, ses saklanmaz). Galeriye ekleme izni, uygulamanın yapmadığı bir işi anlatıyordu ("sınav sabahı kâğıdını kaydetmek"); doğru cümle yazıldı. Anahtar kalıyor: kamera eklentisi bu API'ye bağlı, anahtarsız yükleme reddedilir (ITMS-90683) |
 | 4.2 | Android izinleri | DÜZELTİLDİ (mobil 1. adım) | INTERNET, POST_NOTIFICATIONS, RECORD_AUDIO, MODIFY_AUDIO_SETTINGS; 1. adımla FOREGROUND_SERVICE ve FOREGROUND_SERVICE_MEDIA_PLAYBACK (yalnız ders sesi çalarken açılan medya servisi) ve USE_BIOMETRIC (uygulama kilidi). Yerel bildirim eklentisinin eklediği SCHEDULE_EXACT_ALARM birleşik bildirimden çıkarıldı (`tools:node="remove"`): Google Play bu izni yalnız alarm ve takvim uygulamalarına verir; hatırlatma tam olmayan zamanlamayla kurulur |
 | 4.3 | Öğretmen yanıtını tek yerden bildirme | DÜZELTİLDİ | Testlerde "Soruda hata bildir" vardı, sohbette yalnız başparmak vardı ve "uygunsuz" seçeneği yoktu. Her yanıtın altında "Bildir" → Yanlış bilgi / Uygunsuz ya da zararlı / Başka bir sorun (`message-actions.tsx`, `/api/ai/chat/report`); bildirim yönetimin destek listesine düşer (`/admin/destek`), yanıt olumsuz oy alır |
+| 4.6 | Giriş yöntemleri: Google varsa Apple da (4.8); Apple ile açılan hesap silinince Apple belirteci iptal (5.1.1(v)) | DÜZELTİLDİ (10 Aralık 2026, G-1–G-3) | Her yüzeyde iki düğme (`SocialSignInButtons`), iPhone'da yerel Apple sayfası (`MOBILE_APPLE_NATIVE`), belirteç şifreli saklanır ve `purgeUserData`'nın başında iptal edilir (`apple-server.ts`), Apple bildirimleri `/api/webhooks/apple-signin`. Kurulum ve cihaz listesi: `GIRIS-SAGLAYICILARI.md`. Sırlar yoksa `/admin/sistem` "Apple ile giriş" kırmızı: mağazaya gönderme |
 | 4.4 | Yapay zekâ şeffaflık notu | DÜZELTİLDİ | Hiç yoktu. Öğretmen sohbetinin başında ve dersin giriş ekranında tek cümle (`ai-notice.ts`): yapay zekâ desteklidir, hata yapabilir, resmî sınav kılavuzunun, tıbbi ya da hukuki tavsiyenin yerine geçmez |
 | 4.5 | Mağaza beyan tabloları ve inceleme notu | DÜZELTİLDİ | Bu belge (bölüm 2, 3, 4) |
 | 5.1 | Otomatik testler | DÜZELTİLDİ | `tests/unit/magaza-uyumluluk.test.ts`, `magaza-uyumluluk-ekran.test.tsx`, e2e `magaza-uyumluluk.spec.ts`; 1. adım `mobil-adim-1.test.ts`, `mobil-adim-1-ekran.test.tsx` |
@@ -103,8 +104,10 @@ belgeye yazılmaz):
 > Uygulamaya özgü yetenekler: kamerayla defter tarama, anlık bildirim ve telefonda kurulan yerel çalışma hatırlatması,
 > canlı sesli öğretmen (mikrofon), Sınav Radyosu ve podcast'in arka planda ve kilit ekranı denetimleriyle çalması,
 > yüz tanıma / parmak izi ile uygulama kilidi (Ayarlar → Giriş ve güvenlik), titreşim ve paylaşım menüsü, çevrimdışı
-> ekranı. Düelloda oyuncu adları süzülür; her oyuncu "Bildir" ve "Engelle" ile bildirilebilir. Uygulamada Google ile
-> giriş gösterilmez (yalnız e-posta ve şifre). Hesap silme: Profil → Ayarlar → Hesabı sil → Hesabımı kalıcı olarak sil. Giriş yapmadan silme:
+> ekranı. Düelloda oyuncu adları süzülür; her oyuncu "Bildir" ve "Engelle" ile bildirilebilir. Giriş yöntemleri:
+> e-posta ve şifre, Google ve Sign in with Apple (Google gösterildiği her yerde Apple da gösterilir; iPhone'da Sign in
+> with Apple sistemin kendi sayfasıyla açılır). Apple ile açılmış hesap silinince Apple'daki yetkilendirme (belirteç)
+> iptal edilir. Hesap silme: Profil → Ayarlar → Hesabı sil → Hesabımı kalıcı olarak sil. Giriş yapmadan silme:
 > https://cortexplus.app/hesap-silme. Yapay zekâ yanıtını bildirme: her yanıtın altındaki "Bildir". Uygulama içinde
 > dijital içerik yalnız App Store / Google Play aboneliğiyle satılır; uygulamada başka ödeme yolu ya da dışarıya
 > yönlendirme yoktur.

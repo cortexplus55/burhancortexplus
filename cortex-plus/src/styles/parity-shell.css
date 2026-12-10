@@ -16901,3 +16901,67 @@ a.cp-exam-search {
   font-size: 0.8125rem;
   font-weight: 600;
 }
+
+/* Ayarlar → Giriş yöntemleri (10 Aralık 2026, G-3). */
+.cp-set-methods {
+  display: grid;
+  gap: 0.5rem;
+}
+.cp-set-methods-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--c-text);
+}
+.cp-set-methods ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-set-methods li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 48px;
+}
+.cp-set-methods-text {
+  display: grid;
+  min-width: 0;
+}
+.cp-set-methods-text strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--c-text);
+}
+.cp-set-methods-text span {
+  font-size: 0.8125rem;
+  color: var(--c-text-muted);
+  overflow-wrap: anywhere;
+}
+.cp-set-methods-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+.cp-set-methods-badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--c-success, var(--c-text-muted));
+}
+.cp-set-methods li .cp-set-inline-link {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+.cp-set-methods-note,
+.cp-set-methods-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--c-text-muted);
+}
+.cp-set-methods-error {
+  color: var(--c-danger, var(--c-text));
+}
