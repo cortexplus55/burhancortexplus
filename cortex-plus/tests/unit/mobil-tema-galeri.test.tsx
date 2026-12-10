@@ -160,7 +160,8 @@ describe("mobil tema katmanı", () => {
     expect(layout).toMatch(/import "@\/styles\/native-theme\.css";/);
     expect(layout).toContain("${FIRST_RUN_FONT_CLASS}");
     const fonts = read("src/components/native/first-run/first-run-fonts.ts");
-    expect(fonts.match(/^\s*preload: false,$/gm)?.length).toBe(4);
+    // Dört yazı tipi × iki kesit (latin, latin-ext): sekiz aile, hepsi önden indirilmez.
+    expect(fonts.match(/^\s*preload: false,$/gm)?.length).toBe(8);
   });
 
   it("yeni öğrenci metinlerinde teknoloji etiketi yok", () => {
