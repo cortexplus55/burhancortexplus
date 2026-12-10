@@ -4360,3 +4360,22 @@ işlevi, yeni hesap koşulları), `giris-saglayicilari-ekran.test.tsx` (kilit, s
 logolar, `/onay`), `giris-saglayicilari-uc.test.ts` (silme ucu); e2e `giris-saglayicilari.spec.ts` (360, 390, 1280 px web;
 Instagram; uygulama ilk açılışı Android ve iOS). Gerçek Google / Apple sayfaları e2e'de açılmaz: cihaz listesi G-3'te
 `docs/delivery/GIRIS-SAGLAYICILARI.md`.
+
+### iPhone'da yerel Apple girişi (10 Aralık 2026, G-2)
+
+"Apple ile devam et" iPhone'da tarayıcı penceresi açmaz, sistemin kendi Apple sayfasını açar (Face ID ile tek dokunuş).
+Göç yok; yeni npm paketi yok (uygulamanın kendi eklentisi). Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Eklenti yöntemi** `CortexDevice.signInWithApple({ nonce, scopes })` (ASAuthorization): `{ identityToken, authorizationCode, givenName?, familyName?, email? }` ya da `{ cancelled: true }`; aynı anda tek istek. Yetki dosyasında `com.apple.developer.applesignin` (Default). Yalnız iPhone; Android'de güvenli pencere sürer | `ios/App/App/CortexDevicePlugin.swift`, `App.entitlements` |
+| **Nonce (Supabase belgesi, "Sign in with Apple"):** sayfa 32 rastgele bayt üretir; Apple'a ham nonce'un SHA-256 özeti (küçük harfli onaltılık), Supabase'e (`signInWithIdToken({ provider: "apple", token, nonce })`) ham hâli | `src/lib/auth/apple-native.ts` (`createAppleNonce`, `startNativeApple`) |
+| **Girişten sonrası tek işlevde:** oturum tarayıcıda açılınca `POST /api/auth/provider-session` `{ provider, next, authorizationCode?, givenName?, familyName? }` → `afterProviderSignIn` (sahiplenme, hoş geldin kredisi, onay ekranı, `next`) → `{ redirect }`. Uç yalnız izinli kökenden (`Origin` yoksa ya da yabancıysa 403), IP başına dakikada 10, oturum o sağlayıcıdan değilse 403. Sunucu adımı düşerse oturum açıktır, öğrenci `next`e gider; sunucunun yolu da `safeNextPath`'ten geçer | `src/app/api/auth/provider-session/route.ts` |
+| **Apple'ın adı bir kez:** Apple adı yalnız ilk yetkilendirmede ve yalnız yerel yanıtta verir; hesapta ad yoksa oturum bilgisine (`updateUser`: `full_name`, `given_name`, `family_name`) ve boş profile yazılır, varsa dokunulmaz. Kontrol karakteri temizlenir, parça en çok 60 karakter | `src/lib/auth/apple-name.ts` |
+| **Açılma koşulu** `MOBILE_APPLE_NATIVE=on` (varsayılan kapalı; `/api/mobile/config` → `appleNative`, giriş ve kayıt sayfasında `socialSignInConfig`). Supabase'de Apple sağlayıcısının "Client IDs" listesine paket kimliği (`app.cortexplus.mobile`) eklenmeden yerel giriş hep reddedilir ve bu koddan sezilemez: anahtar o ayardan, Apple Developer'da App ID'ye "Sign in with Apple" eklenmesinden ve yeni iOS derlemesinden sonra açılır. Kapalıyken, Android'de ve yöntemi taşımayan eski sürümde bugünkü güvenli pencere (`startNativeOAuth`) | `mobile-config.ts`, `sign-in-surface.ts`, `social-sign-in-buttons.tsx` (`appleNative`) |
+| Vazgeçmek sessiz (düğmeler açılır); belirteç yok, eklenti hatası ya da Supabase reddi tek cümle + "Tekrar dene" | `social-sign-in-buttons.tsx` |
+| `authorizationCode` bu sürümde yalnız alınır: saklanmaz, günlüğe yazılmaz. Hesap silinirken Apple belirtecinin geri alınması G-3'te | — |
+
+Bekçi: `apple-yerel-giris.test.ts` (uç: köken, oturum, sağlayıcı, ad bir kez, yönlenme, kod günlüğe yazılmaz; ayar anahtarı;
+Swift ve yetki dosyası), `apple-yerel-giris-ekran.test.tsx` (nonce özeti, akış, sessiz vazgeçme, eski sürüme düşüş, ortak
+düğmenin yolu seçmesi). Gerçek Apple sayfası testte açılmaz: cihazda denenmesi gerekir.
