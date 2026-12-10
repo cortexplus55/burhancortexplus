@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -83,6 +84,7 @@ export function localQuizStats(
 export function QuizStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
   conversation = null,
@@ -90,6 +92,8 @@ export function QuizStudio({
 }: {
   creditCost: number | null;
   initialTopic?: string;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
   /** Hazır (parse edilmiş) belgeler — "Belgem" kaynağı için. */
   documents?: QuizDocumentOption[];
   initialDocumentId?: string | null;
@@ -145,6 +149,11 @@ export function QuizStudio({
     (next) => void start(next),
   );
 
+  const withTopics = (text: string) => {
+    const topics = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return topics ? { topics } : {};
+  };
+
   async function start(nextTopic: string, options: { regenerate?: boolean } = {}) {
     if (!conversation && sourceMode === "document" && !activeDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
@@ -171,6 +180,7 @@ export function QuizStudio({
         topic: nextTopic,
         count,
         difficulty,
+        ...withTopics(nextTopic),
         ...(conversation ? { conversationId: conversation.id } : activeDocument ? { documentId: activeDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },

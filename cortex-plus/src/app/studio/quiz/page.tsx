@@ -1,4 +1,5 @@
 import { QuizStudio } from "@/components/learning/studio/quiz-studio";
+import { readStudioTopics, topicsDisplayLabel } from "@/lib/learning/studio-topics";
 import { getCreditCost } from "@/lib/credits/rules";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadCompletedDocumentOptions } from "@/lib/documents/document-options";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function QuizStudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ topic?: string; documentId?: string; sohbet?: string; baslat?: string }>;
+  searchParams: Promise<{ topic?: string; topics?: string | string[]; documentId?: string; sohbet?: string; baslat?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const params = await searchParams;
@@ -24,10 +25,13 @@ export default async function QuizStudioPage({
     params.documentId && documents.some((d) => d.id === params.documentId)
       ? params.documentId
       : null;
+  const initialTopics = readStudioTopics(params.topics);
   return (
     <QuizStudio
       creditCost={creditCost}
-      initialTopic={params.topic ?? ""}
+      // Birden çok konu (10 Aralık 2026, "Ne hakkında olsun?"): `?topics=A&topics=B`; kutuda listenin adı görünür.
+      initialTopic={initialTopics.length ? topicsDisplayLabel(initialTopics) : (params.topic ?? "")}
+      initialTopics={initialTopics}
       documents={documents}
       initialDocumentId={initialDocumentId}
       conversation={conversation}

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { toast } from "sonner";
@@ -91,6 +92,7 @@ const FORMAT_CHOICES = PODCAST_FORMAT_OPTIONS.map((option) => ({
 export function PodcastStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
   library = [],
@@ -99,6 +101,8 @@ export function PodcastStudio({
 }: {
   creditCost: number | null;
   initialTopic?: string;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
   /** Hazır belgeler; seçilirse senaryo yalnızca o belgeden. */
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
@@ -329,6 +333,11 @@ export function PodcastStudio({
     (next) => void start(next),
   );
 
+  const withTopics = (text: string) => {
+    const topics = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return topics ? { topics } : {};
+  };
+
   async function start(nextTopic: string) {
     setPhase("loading");
     setAudioNote(null);
@@ -344,6 +353,7 @@ export function PodcastStudio({
     }>("/api/learning/podcast/generate", {
       topic: nextTopic,
       length,
+      ...withTopics(nextTopic),
       ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
     });
 
