@@ -29,9 +29,14 @@ import { IMAGE_TURN_TEXT, type ConversationStatus, type TranscriptUpdate } from 
     - Birleşen sözler: öğretmen henüz konuşmaya başlamadan öğrenci VOICE_MERGE_GAP_MS (1,5 sn) içinde yeniden konuşursa
       süren tur sessizce kesilir, sözler tek kullanıcı mesajında birleşir (önceki sözün metni ya da sesiyle). Önceki
       sözün metni henüz gelmediyse ara ne olursa olsun birleşir (söz kaybolmasın).
-    - Araya girme: öğretmen konuşurken öğrenci konuşursa (ya da bas-konuşa basarsa) model, arama ve seslendirme istekleri
-      AbortController ile kesilir, ses kuyruğu boşalır, söz o an görünen kelimede donar; okunmamış kısım ne ekrana ne
-      geçmişe düşer.
+    - Araya girme (10 Aralık 2026, "beklet, dinle, karar ver"): öğretmen konuşurken ses algılanırsa öğretmen KESİLMEZ,
+      olduğu yerde bekletilir (ses durur, gelen cümleler sırada birikir, kelimeler bekler). Söz bitince yazıya dökülür
+      (yoklama turu; sunucuya öğretmenin az önceki sözü de gider). Dinleme bekçisi "yankı" ya da "gürültü" derse
+      öğretmen kaldığı yerden sürdürür, satır hiç görünmez ve mikrofonun yankı eşiği yükselir. Gerçek sözse o an
+      araya girme kesinleşir: eski cevabın model, arama ve seslendirme istekleri AbortController ile kesilir, ses
+      kuyruğu boşalır, söz bekletildiği kelimede donar (okunmamış kısım ne ekrana ne geçmişe düşer) ve yoklama turu
+      aynı istekle cevaba dönüşür (ikinci istek yok). Eskiden ses algılanır algılanmaz cevap kesiliyordu: hoparlörden
+      geri giren öğretmen sesi cevabı öldürüyor ve yankıya cevap veriliyordu.
     - Kelimeler çalan sesle eşzamanlı açılır (`SpeechPacer`, cümlenin gerçek ses süresiyle).
     - Ağ ya da sunucu hatasında söz en çok VOICE_TURN_TRIES kez yeniden gönderilir (ek kredi yok: ücret dakikadır);
       olmazsa temiz bir uyarı ve görüşme sürer. Oturum bittiyse (süre, kredi) kanca görüşmeyi kapatır.
@@ -84,6 +89,8 @@ export type VoiceConversationCallbacks = {
   fatal: (code: "session_gone" | "quota" | "max_duration") => void;
   /** Öğretmenin sesi çalıyor mu (yakalama eşiği yükselir). */
   echo: (active: boolean) => void;
+  /** Öğretmen boşuna bekletildi (yankı ya da gürültü): yakalama yankı eşiğini yükseltsin. */
+  falseTrigger?: (why: "echo" | "noise") => void;
   /** Söz açılmayı bekliyor: kanca çizim döngüsünü başlatsın. */
   wake: () => void;
   timing?: (timing: ClientTiming) => void;
@@ -115,6 +122,10 @@ export class VoiceConversation {
   private readonly queue: SentenceAudioQueue;
   private readonly cards: (BoardCard & { afterTurnId: string | null })[] = [];
   private active: Active | null = null;
+  /** Öğretmen bekletilirken gönderilen söz: yazıya dökülene kadar karar yok (yankı mı, gerçek söz mü). */
+  private probe: Active | null = null;
+  /** Öğretmen bekletiliyor (ses durdu, kesilmedi). */
+  private held: { at: number } | null = null;
   private pending: Pending | null = null;
   private userSpeaking = false;
   private seq = 0;
@@ -154,7 +165,12 @@ export class VoiceConversation {
 
   /** Öğrenci ya da öğretmen konuşuyor ya da cevap hazırlanıyor (sessizlik sayacı saymaz). */
   get busy(): boolean {
-    return this.userSpeaking || this.active !== null || this.queue.playing;
+    return this.userSpeaking || this.active !== null || this.probe !== null || this.held !== null || this.queue.playing;
+  }
+
+  /** Öğretmen bekletiliyor (karar bekleniyor). */
+  get holding(): boolean {
+    return this.held !== null;
   }
 
   /** Öğretmen cevap veriyor (hazırlanıyor ya da konuşuyor). */
@@ -197,14 +213,24 @@ export class VoiceConversation {
   speechStart(at: number): void {
     if (this.closed) return;
     this.userSpeaking = true;
+    // Karar bekleyen yoklama varsa bırakılır: yeni parça öncekilerle birlikte yeniden yoklanır.
+    if (this.probe) this.dropProbe();
     const active = this.active;
-    if (active) {
+    if (active && !this.held) {
       const pending = this.pending;
       const unknownText = Boolean(pending?.parts.some((part) => part.text === null));
       const merge =
         !active.audioStarted && pending !== null && (unknownText || at - pending.lastSpeechEnd <= VOICE_MERGE_GAP_MS);
-      this.cut(merge ? "merge" : "barge");
-      if (!merge) this.pending = null;
+      if (merge) {
+        this.cut("merge");
+      } else if (active.audioStarted || this.queue.playing) {
+        // Öğretmen konuşuyor: kesme, beklet. Karar söz yazıya dökülünce verilir.
+        this.pending = null;
+        this.hold();
+      } else {
+        this.cut("barge");
+        this.pending = null;
+      }
     }
     this.setStatus("listening");
   }
@@ -212,7 +238,82 @@ export class VoiceConversation {
   /** Bas-konuş çok kısa basıldı: söz yok. */
   discardSpeech(): void {
     this.userSpeaking = false;
+    if (this.held && !this.probe) {
+      this.releaseHold();
+      return;
+    }
     if (!this.active && !this.queue.playing) this.setStatus("listening");
+  }
+
+  /** Öğretmeni olduğu yerde bekletir (ses durur, hiçbir şey atılmaz). */
+  private hold(): void {
+    const now = this.options.now();
+    this.held = { at: now };
+    this.queue.hold();
+    this.pacer.pause(now);
+    this.options.callbacks.echo(false);
+    this.options.callbacks.wake();
+  }
+
+  /** Bekletilen öğretmen kaldığı yerden sürer. */
+  private releaseHold(): void {
+    if (!this.held) return;
+    this.held = null;
+    const now = this.options.now();
+    this.pacer.resume(now);
+    this.queue.release();
+    if (this.queue.playing) {
+      this.options.callbacks.echo(true);
+      if (!this.userSpeaking) this.setStatus("speaking");
+    } else {
+      this.queueIdle();
+      if (this.active && !this.userSpeaking) this.setStatus("thinking");
+    }
+    this.options.callbacks.wake();
+  }
+
+  private dropProbe(): void {
+    const probe = this.probe;
+    if (!probe) return;
+    this.probe = null;
+    probe.controller.abort();
+    probe.done = true;
+    probe.reply.done = true;
+    probe.reply.discarded = true;
+  }
+
+  /** Yoklama "söz değil" dedi: satır görünmez, öğretmen sürdürür. */
+  private resumeAfterProbe(probe: Active, why: "echo" | "noise"): void {
+    if (this.probe !== probe) return;
+    this.dropProbe();
+    if (probe.userTurnId) this.dropEmptyUserTurn(probe.userTurnId);
+    this.pending = null;
+    this.options.callbacks.researching(false);
+    this.options.callbacks.retrying(false);
+    this.options.callbacks.falseTrigger?.(why);
+    this.releaseHold();
+  }
+
+  /** Yoklama gerçek söz çıktı: araya girme kesinleşir, yoklama turu cevap turu olur. */
+  private promoteProbe(probe: Active): void {
+    this.probe = null;
+    this.cut("barge");
+    this.active = probe;
+    this.queue.begin(this.options.playbackRate?.() ?? 1);
+    this.ttsNoticeShown = false;
+    this.options.callbacks.notice(null);
+    this.setStatus("thinking");
+  }
+
+  /** Öğretmenin az önce söylediği (bekletilen cevap ve bir önceki): yankı ayrımı için sunucuya gider. */
+  private teacherRecentText(): string {
+    const spoken: string[] = [];
+    for (const reply of this.replies.values()) {
+      if (reply.discarded) continue;
+      const text = reply.sentences.filter(Boolean).join(" ").trim();
+      if (text) spoken.push(text);
+    }
+    return spoken.slice(-2).join(" ");
   }
 
   /** Söz bitti (yakalanan ses): tek mesaj olarak gönderilir; birleşen sözler öncekilerle. */
@@ -271,6 +372,8 @@ export class VoiceConversation {
     const active = this.active;
     this.active = null;
     if (active) active.controller.abort();
+    this.dropProbe();
+    this.held = null;
     this.queue.clear();
     const now = this.options.now();
     this.pacer.interrupt(now);
@@ -316,11 +419,19 @@ export class VoiceConversation {
       speechEndAt: pending?.lastSpeechEnd ?? now,
       sentAt: now,
     };
-    this.active = active;
-    this.queue.begin(this.options.playbackRate?.() ?? 1);
-    this.ttsNoticeShown = false;
-    this.options.callbacks.notice(null);
+    // Öğretmen bekletiliyorsa bu bir yoklamadır: eski cevap yerinde durur, karar yazıya dökümle verilir.
+    const held = kind === "speech" ? this.held : null;
+    if (held) {
+      this.probe = active;
+    } else {
+      this.active = active;
+      this.queue.begin(this.options.playbackRate?.() ?? 1);
+      this.ttsNoticeShown = false;
+      this.options.callbacks.notice(null);
+    }
     this.setStatus("thinking");
+    const teacherRecent = held ? this.teacherRecentText() : "";
+    const afterHoldMs = held && pending ? Math.max(0, pending.lastSpeechEnd - held.at) : null;
     let attach: Blob | null = image;
     if (!attach && kind === "speech" && this.lastImage && this.imageTurnsLeft > 0) {
       attach = this.lastImage;
@@ -343,6 +454,8 @@ export class VoiceConversation {
         }
       });
       if (attach) form.set("image", attach, "fotograf.jpg");
+      if (teacherRecent) form.set("teacherRecent", teacherRecent);
+      if (afterHoldMs !== null) form.set("afterHoldMs", String(Math.round(afterHoldMs)));
       if (clientTiming && attempt === 1) form.set("clientTiming", JSON.stringify(flattenTiming(clientTiming)));
       active.sentAt = this.options.now();
       let received = 0;
@@ -360,13 +473,14 @@ export class VoiceConversation {
         this.options.callbacks.retrying(false);
         break;
       } catch (error) {
-        if (active.controller.signal.aborted || this.active !== active) return;
+        if (active.controller.signal.aborted || !this.owns(active)) return;
         if (error instanceof TurnHttpError && error.status !== 429 && error.status < 500) {
           this.options.callbacks.retrying(false);
           const code = error.code;
           if (error.status === 402 || code === "quota" || code === "INSUFFICIENT_CREDITS") this.options.callbacks.fatal("quota");
           else if (code === "max_duration") this.options.callbacks.fatal("max_duration");
           else if (error.status === 404 || error.status === 409) this.options.callbacks.fatal("session_gone");
+          else if (this.probe === active) this.resumeAfterProbe(active, "noise");
           else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.invalid);
           return;
         }
@@ -375,11 +489,13 @@ export class VoiceConversation {
         if (attempt < VOICE_TURN_TRIES) {
           this.options.callbacks.retrying(true);
           await (this.options.sleep ?? defaultSleep)(600 * attempt);
-          if (this.active !== active || active.controller.signal.aborted) return;
+          if (!this.owns(active) || active.controller.signal.aborted) return;
           continue;
         }
         this.options.callbacks.retrying(false);
-        this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
+        // Yoklama gönderilemedi: öğretmen sürdürür (söz kaybolur ama ders kopmaz).
+        if (this.probe === active) this.resumeAfterProbe(active, "noise");
+        else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
         return;
       }
     }
@@ -387,6 +503,29 @@ export class VoiceConversation {
     active.done = true;
     active.reply.done = true;
     this.queueIdle();
+  }
+
+  private owns(active: Active): boolean {
+    return this.active === active || this.probe === active;
+  }
+
+  /** Söz cevaplanmayacak (gürültü): satır görünmez, hata gösterilmez, dinleme sürer. */
+  private ignoreTurn(active: Active): void {
+    active.controller.abort();
+    active.done = true;
+    active.reply.done = true;
+    active.reply.discarded = true;
+    if (active.userTurnId) this.dropEmptyUserTurn(active.userTurnId);
+    this.pending = null;
+    if (this.active === active) {
+      this.active = null;
+      if (!this.queue.playing) {
+        this.options.callbacks.echo(false);
+        if (!this.userSpeaking) this.setStatus("listening");
+      }
+    }
+    this.options.callbacks.researching(false);
+    this.options.callbacks.wake();
   }
 
   private failTurn(active: Active, message: string): void {
@@ -413,10 +552,28 @@ export class VoiceConversation {
   }
 
   private onEvent(active: Active, event: VoiceTurnEvent): void {
+    if (this.probe === active) {
+      // Yoklama: ilk olay yazıya dökümdür. Söz değilse öğretmen sürdürür; sözse araya girme kesinleşir.
+      if (event.t === "stt" && event.ignored) {
+        this.resumeAfterProbe(active, event.ignored);
+        return;
+      }
+      if (event.t === "error" && (event.code === "stt_empty" || event.code === "stt_failed")) {
+        this.resumeAfterProbe(active, "noise");
+        return;
+      }
+      // Boş döküm: karar ardından gelen hata olayıyla verilir.
+      if (event.t === "stt" && !event.text.trim()) return;
+      this.promoteProbe(active);
+    }
     if (this.active !== active) return;
     const now = this.options.now();
     switch (event.t) {
       case "stt": {
+        if (event.ignored) {
+          this.ignoreTurn(active);
+          return;
+        }
         if (!active.userTurnId) break;
         const turn = this.turns.find((entry) => entry.id === active.userTurnId);
         if (turn) {
@@ -506,7 +663,7 @@ export class VoiceConversation {
   }
 
   private queueIdle(): void {
-    if (this.queue.playing) return;
+    if (this.queue.playing || this.queue.onHold) return;
     this.options.callbacks.echo(false);
     const active = this.active;
     if (active && active.done) {

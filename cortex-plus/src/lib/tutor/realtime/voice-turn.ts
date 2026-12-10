@@ -10,6 +10,7 @@ import {
   type VoiceTurnKind,
   type VoiceTurnTiming,
 } from "@/lib/tutor/realtime/config";
+import { classifyHeard, type HeardVerdict } from "@/lib/tutor/realtime/listen-guard";
 import { SpokenTextStream } from "@/lib/tutor/realtime/spoken-text";
 import {
   groundingBlock,
@@ -26,6 +27,9 @@ import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from
   gelir (uçta OpenAI ve RAG; testte sahte). Olaylar `emit` ile sırayla akar (uç onları NDJSON olarak yazar).
 
     1. Yazıya döküm: ses parçaları aynı anda (birleşen sözler), önceki parçaların metniyle tek mesaj olur.
+       Dinleme bekçisi (10 Aralık 2026, `listen-guard.ts`): her parça sınıflanır; öğretmenin kendi sesinin yankısı ve
+       söz olmayan ses (kırıntı, çok düşük güvenli kısa döküm) mesaja girmez. Geriye söz kalmazsa tur burada biter:
+       `stt` olayı `ignored` ile gider, model ve seslendirme çağrılmaz, hata gösterilmez.
     2. Araştırma: yalnız gerektiğinde (`planGrounding`); başlarken "araştırıyor" durumu ve tek bekleme cümlesi (yalnız
        ses, geçmişe girmez). Toplam en çok VOICE_GROUNDING_TIMEOUT_MS.
     3. Cevap: amiral gemisi metin modeli akışla. Öğretmen tanımadığı bir terim için `arastir` aracını çağırırsa (önceden
@@ -48,13 +52,20 @@ export type VoiceTurnInput = {
   instructions: string;
   seedHistory: VoiceHistoryTurn[];
   greeting: string;
+  /** Öğretmen o sırada konuşuyorduysa az önce söylediği söz (yankı ayrımı için). */
+  teacherRecent?: string | null;
+  /** Öğretmen susturulduktan sonra sesin sürdüğü süre (ms). */
+  afterHoldMs?: number | null;
 };
 
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
 
 export type VoiceTurnDeps = {
   now: () => number;
-  stt: (file: File, signal: AbortSignal) => Promise<{ text: string; uncertain: string[]; model: string; fallback: boolean; seconds: number }>;
+  stt: (
+    file: File,
+    signal: AbortSignal,
+  ) => Promise<{ text: string; uncertain: string[]; model: string; fallback: boolean; seconds: number; confidence?: number | null }>;
   llm: (input: {
     messages: VoiceChatMessage[];
     tools: boolean;
@@ -190,8 +201,44 @@ export async function runVoiceTurn(
       deps.usage({ kind: "stt", model: result.model, tokensIn: Math.max(1, Math.round(result.seconds * 3)), tokensOut: 0 });
     }
     timing.sttModel = results.find((result) => result.fallback)?.model ?? results[0]?.model ?? null;
-    userText = mergeUserText([...input.priorText, ...results.map((result) => result.text)]);
-    uncertain = [...new Set(results.flatMap((result) => result.uncertain))].slice(0, 3);
+    // Dinleme bekçisi: yankı ve söz olmayan parçalar mesaja girmez.
+    const heard = results.map((result) => ({
+      result,
+      verdict: classifyHeard({
+        text: result.text,
+        confidence: result.confidence ?? null,
+        seconds: result.seconds,
+        teacherRecent: input.teacherRecent,
+        afterHoldMs: input.afterHoldMs,
+      }),
+    }));
+    const kept = heard.filter((entry) => entry.verdict.verdict === "speech").map((entry) => entry.result);
+    const dropped = heard.filter((entry) => entry.verdict.verdict !== "speech");
+    deps.log("voice_heard", {
+      parts: heard.map((entry) => ({
+        verdict: entry.verdict.verdict,
+        reason: entry.verdict.reason,
+        echoScore: Math.round(entry.verdict.echoScore * 100) / 100,
+        confidence: entry.result.confidence == null ? null : Math.round(entry.result.confidence * 100) / 100,
+        seconds: Math.round(entry.result.seconds * 10) / 10,
+        chars: entry.result.text.length,
+      })),
+      duringPlayback: Boolean(input.teacherRecent),
+      afterHoldMs: input.afterHoldMs ?? null,
+    });
+    userText = mergeUserText([...input.priorText, ...kept.map((result) => result.text)]);
+    uncertain = [...new Set(kept.flatMap((result) => result.uncertain))].slice(0, 3);
+    const anyHeard = results.some((result) => result.text.trim());
+    if (!kept.length && dropped.length && anyHeard && !userText) {
+      // Söz yok: cevap verilmez. (Birleşen önceki sözün metni varsa tur o metinle sürer; gerçek söz cevapsız kalmaz.)
+      const ignored: Exclude<HeardVerdict, "speech"> = dropped.some((entry) => entry.verdict.verdict === "echo") ? "echo" : "noise";
+      send({ t: "stt", text: userText, uncertain: [], model: timing.sttModel ?? "", fallback: results.some((result) => result.fallback), ignored });
+      timing.totalMs = since();
+      send({ t: "timing", timing });
+      send({ t: "done", text: "" });
+      deps.log("voice_turn_ignored", { ignored, ...timing });
+      return;
+    }
     send({
       t: "stt",
       text: userText,

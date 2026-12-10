@@ -83,6 +83,11 @@ export class CaptureCore {
     this.echo = active;
   }
 
+  /** Öğretmen boşuna bekletildi (yankı / gürültü): öğretmen konuşurkenki eşik yükselir. */
+  raiseEchoGuard(): number {
+    return this.vad.raiseEchoGuard();
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted && this.mode === "vad") {

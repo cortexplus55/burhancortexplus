@@ -3849,6 +3849,33 @@ birleştirme, araştırma açık/kapalı/zaman aşımı, seslendirme kuyruğu, a
 noktaları, faturalama, hata dayanıklılığı), güncellenen `canli-ses-*.test.ts(x)`, `sesli-ogretmen-pro-kalite.test.tsx`,
 `sesli-ogretmen-ui-cila.test.tsx`; e2e `canli-ses.spec.ts`, `ogretmen-v3-konus.spec.ts` (sahte mikrofon ve ses, CSP konsolu).
 
+
+## Canlı sesli öğretmen: dinleme sağlamlığı (10 Aralık 2026) — beklet, dinle, karar ver
+
+Burhan: "söylediğimi algılayamıyor; kesin çözüm bul, gerekirse API'yi değiştirelim". Canlı kayıt (4 ve 8 Aralık, dört
+görüşme): öğretmenin sorusundan hemen sonra o sorunun bozuk bir tekrarı, ipucu listesindeki bir dönem adı ve iki harflik
+bir kırıntı öğrenci sözü olarak yazılmış ve cevaplanmış; nadir bir kelime beş ayrı biçimde yazılmış. Dört ayrı zayıflık:
+yankı, ipucundan uydurma, sözün parçalanması, nadir kelime. Bu bölüm ilk üçünün sağlayıcıdan bağımsız kısmını kapatır;
+akışlı yazıya döküm ve anlamdan söz sonu algılama (sağlayıcı kararı Burhan'da) ayrı iştir. Faturalama, uçlar ve
+"yazı tabanlı ses motoru" bölümünün öbür kuralları aynen. Göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Öğretmen konuşurken ses algılanınca cevap KESİLMEZ, bekletilir.** Ses durur (`SentenceAudioQueue.hold`, çalıcıda `pause`), gelen cümleler sırada birikir, kelimeler olduğu yerde bekler (`SpeechPacer.pause`). Söz bitince **yoklama turu** gider (aynı tur ucu; öğretmenin az önceki sözü `teacherRecent` ve sesin bekletmeden sonra ne kadar sürdüğü `afterHoldMs` ile). Yankı ya da gürültüyse öğretmen kaldığı yerden sürer, satır hiç görünmez, uyarı çıkmaz. Gerçek sözse araya girme o an kesinleşir (eski cevabın istekleri iptal, kuyruk boşalır, söz bekletildiği kelimede donar) ve yoklama turu aynı istekle cevaba dönüşür (ikinci istek yok). 4 Aralık'ın "ses algılanır algılanmaz kes" kuralı bilerek değişti. Karar beklerken öğrenci yeniden konuşursa yoklama bırakılır, parçalar tek yoklamada birleşir. Yarım söz atılırsa (sessize alma, kip değişimi, kısa bas-konuş) bekletme bırakılır | `voice-conversation.ts` (`hold`, `releaseHold`, `promoteProbe`, `resumeAfterProbe`), `voice-playback.ts`, `speech-pacer.ts`, `use-realtime-tutor.ts` |
+| **Dinleme bekçisi** (saf, modelsiz; her yazıya dökülen parça cevaplanmadan önce): "speech" / "echo" / "noise". Yankı yalnız öğretmen o sırada konuşuyorsa aranır: duyulan kelimelerin öğretmenin sözünde aynı sırayla bulunma payı (bulanık kelime eşitliği) ≥ 0,6 ise yankı; ≥ 0,34 ise ancak ses öğretmen susturulduktan sonra en çok 250 ms sürdüyse. Araya girme sözleri ("dur", "bir dakika", "anlamadım" …) öğretmenin metninde geçse de sözdür. Gürültü: boş döküm, tek kelimelik bir-iki harfli kırıntı (şık harfi, kısa sayı ve "ne / bu / şu" gibi cevaplar hariç), ortalama belirteç olasılığı 0,3'ün altındaki en çok iki kelimelik döküm. **Şüphede söz kazanır** (yanlış "yankı" öğrenciyi duymamak demektir; yanlış "söz" yalnız eski davranıştır). Eşikler canlıda ölçülmedi: `voice_heard` günlüğü (karar, pay, güven, süre; söz metni yazılmaz) izlenmeli | `listen-guard.ts` |
+| **Söz değilse model ve seslendirme çağrılmaz:** tur `stt` olayını `ignored: "echo" \| "noise"` ile gönderip biter (`voice_turn_ignored`). Birleşen sözde önceki parçanın metni varsa tur o metinle sürer (gerçek söz cevapsız kalmaz). Öğretmen konuşmuyorken gelen gürültü de sessizce düşer (eski "Sesini net duyamadım" uyarısı yalnız gerçekten boş dökümde) | `voice-turn.ts`, `config.ts` (`VoiceTurnEvent`) |
+| **Yankı koruması:** öğretmen boşuna bekletildiyse öğretmen konuşurkenki ses eşiği her seferinde 1,5 kat yükselir, en çok 2,25 kat (`raiseEchoGuard`; görüşme boyunca kalır). Normal eşik değişmez | `voice-vad.ts`, `voice-capture.ts` |
+| **Yazıya döküm ipucunda yalnız kısaltma** (YKS, KOAH, TBMM …). Sıradan kelimeler (dönem adı, organ, matematik terimi) çıkarıldı: model onları ipucusuz da doğru yazar, kısa ya da gürültülü seste ise ipucundaki kelimeyi "duymuş gibi" yazabiliyor. Listeye sıradan kelime eklenmez (bekçi) | `stt-prompt.ts` |
+| Yazıya döküm sonucu ortalama belirteç olasılığını taşır (`confidence`); bekleyen cümlenin üstüne sessiz ses yazılmaz (`heldClip`) | `voice-stt.ts`, `voice-playback.ts` |
+
+Bilinen sınırlar (bu işle kapanmadı): ağır bozulmuş yankı metinden tanınmaz (yalnız zaman kuralı ve yükselen eşik);
+sözün yarıda bölünmesi (1,1 sn sessizlik kuralı) ve nadir kelimenin yanlış duyulması akışlı döküm + anlamdan söz sonu
+algılama ister; yoklama kararı toplu dökümle ~1-2 sn sürer (akışlı dökümde ilk kelimelerle verilebilir).
+
+Bekçi: `sesli-ogretmen-dinleme-bekcisi.test.ts` (bekçi kararları, sunucu turu, istemci bekletme / sürdürme / kesinleşme,
+kuyruk ve hız ayarlayıcısı, yankı koruması, ipucu listesi), güncellenen `sesli-ogretmen-yazi-motoru-istemci.test.ts`,
+`sesli-ogretmen-ui-cila.test.tsx` (araya girme artık yoklamayla kesinleşir).
+
 ## Güvenlik denetimi (4 Aralık 2026) — 27 madde, sabit süreli sır, köken denetimi, zorunlu CSP
 
 Ürün sahibinin 27 maddelik denetimi. Ödeme (PayTR, RevenueCat), giriş (Supabase, Google/Apple), canlı ses (WebRTC),

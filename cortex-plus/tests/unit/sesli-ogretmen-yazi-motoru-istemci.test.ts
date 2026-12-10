@@ -385,10 +385,19 @@ describe("konuşma yöneticisi", () => {
     h.plays[0]!.handlers.onStart(2_000);
     h.clock.now = 2_900;
     h.assistant();
+    // Ses algılandı: öğretmen önce bekletilir (10 Aralık 2026); söz gerçek çıkınca araya girme kesinleşir.
     h.conversation.speechStart(2_900);
+    expect(h.streams[0]!.signal.aborted).toBe(false);
+    expect(h.conversation.holding).toBe(true);
+    h.clock.now = 3_600;
+    h.conversation.segment(h.segment(3_500));
+    await h.tick();
+    h.streams[1]!.send({ t: "stt", text: "Dur", uncertain: [], model: "m", fallback: false });
+    await h.tick();
     expect(h.streams[0]!.signal.aborted).toBe(true);
     expect(h.plays[0]!.stopped).toBe(true);
-    const frozen = h.assistant().at(-1)!;
+    expect(h.conversation.holding).toBe(false);
+    const frozen = h.assistant().find((update) => update.final)!;
     expect(frozen.final).toBe(true);
     expect(frozen.text.length).toBeGreaterThan(0);
     expect(frozen.text).not.toContain("ikinci");
@@ -397,6 +406,7 @@ describe("konuşma yöneticisi", () => {
     expect(saved).toEqual([
       { role: "user", text: "Soru" },
       { role: "assistant", text: frozen.text },
+      { role: "user", text: "Dur" },
     ]);
   });
 

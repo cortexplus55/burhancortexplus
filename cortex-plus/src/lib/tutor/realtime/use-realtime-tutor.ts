@@ -758,6 +758,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           void finishRef.current(code === "quota" ? "quota" : code === "max_duration" ? "max_duration" : "watchdog", { code });
         },
         echo: (on) => captureRef.current?.core.setEcho(on),
+        falseTrigger: () => {
+          captureRef.current?.core.raiseEchoGuard();
+        },
         wake: () => pump(),
         timing: (timing) => optionsRef.current.onTiming?.(timing),
       },
@@ -782,7 +785,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const toggleMute = () => {
     mutedRef.current = !mutedRef.current;
     setMuted(mutedRef.current);
+    const midSpeech = Boolean(captureRef.current?.core.speaking);
     captureRef.current?.core.setMuted(mutedRef.current);
+    // Yarım söz atıldıysa konuşma yöneticisi de bırakır (bekletilen öğretmen sürdürür).
+    if (midSpeech && mutedRef.current) conversationRef.current?.discardSpeech();
     applyMic();
   };
 
@@ -807,7 +813,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     pttOffRef.current = null;
     setPushToTalkState(on);
     setTalkHeld(false);
+    const midSpeech = Boolean(captureRef.current?.core.speaking);
     captureRef.current?.core.setMode(on ? "ptt" : "vad");
+    // Kip değişince yarım söz atılır: konuşma yöneticisi de bırakır (bekletilen öğretmen sürdürür).
+    if (midSpeech) conversationRef.current?.discardSpeech();
     applyMic();
   };
 

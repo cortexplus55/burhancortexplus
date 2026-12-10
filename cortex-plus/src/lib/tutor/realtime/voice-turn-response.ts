@@ -59,6 +59,8 @@ export async function voiceTurnStream(input: {
           instructions: state.instructions ?? "",
           seedHistory: state.seedHistory ?? [],
           greeting: state.greeting ?? DEFAULT_VOICE_GREETING,
+          teacherRecent: body.teacherRecent,
+          afterHoldMs: body.afterHoldMs,
         },
         deps,
         write,

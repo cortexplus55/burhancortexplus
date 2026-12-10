@@ -7,20 +7,24 @@
   girmez (öğrencinin hazırlığının konuları önceden eklenirdi; başka dersten gelen soru o terimlere çekiliyordu). Yalnız
   genel çerçeve, sayı/süre kılavuzu ve her branştan evrensel kısaltma listesi. Metin yalnız yazıya döküm modeline gider;
   öğrenci görmez.
+
+  10 Aralık 2026: liste yalnız kısaltmalara indi (aşağıda). Söz olmayan sesin cevaplanmaması ayrı katmanda
+  (`listen-guard.ts`).
 */
 
-/** Her branştan, Türkçe söylenişi yazımından uzak olan ya da kısa olduğu için kolay yutulan terimler. */
+/**
+ * Yazımı söylenişinden çıkarılamayan kısaltmalar. 10 Aralık 2026: listede yalnız KISALTMA durur. Sıradan kelimeler
+ * (bir dönem adı, bir organ, bir matematik terimi …) çıkarıldı: model onları ipucu olmadan da doğru yazar, ama kısa ya
+ * da gürültülü seste ipucundaki kelimeyi "duymuş gibi" yazabiliyor (canlı kayıtta öğrencinin söylemediği bir dönem adı
+ * tek başına söz olarak yazıldı; kelime bu listedeydi). Listeye sıradan kelime eklenmez (bekçi test tutar).
+ */
 export const STT_UNIVERSAL_TERMS: readonly string[] = [
   // Sınavlar
   "YKS", "TYT", "AYT", "LGS", "KPSS", "ALES", "DGS", "YDS", "TUS", "DUS",
   // Tıp ve biyoloji
-  "KOAH", "EKG", "EEG", "BT", "MR", "ACE", "ATP", "DNA", "RNA", "pH", "hemoglobin", "insülin", "mitoz", "mayoz",
-  // Hukuk ve tarih
-  "TBMM", "AYM", "Yargıtay", "Danıştay", "anayasa", "kararname", "Tanzimat", "Meşrutiyet",
-  // Matematik
-  "sinüs", "kosinüs", "tanjant", "logaritma", "integral", "türev", "limit", "polinom", "mutlak değer",
-  // Fizik, kimya, mühendislik
-  "Bernoulli", "Pascal", "Newton", "joule", "ohm", "entropi", "mol", "asit", "baz", "ivme", "momentum",
+  "KOAH", "EKG", "EEG", "BT", "MR", "ACE", "ATP", "DNA", "RNA", "pH",
+  // Hukuk
+  "TBMM", "AYM",
 ];
 
 /** İpucu metninin toplam boyu (model için kısa tutulur). */
