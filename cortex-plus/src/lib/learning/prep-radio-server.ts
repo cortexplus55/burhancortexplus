@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { createServiceClient } from "@/lib/supabase/server";
-import { audioHash } from "@/lib/ai/speech";
+import { audioHash, legacyAudioHash } from "@/lib/ai/speech";
 import { cachedAudioOnly, readCachedAudio, type AudioRequest } from "@/lib/learning/audio-cache";
 import { MAX_PODCAST_AUDIO_CHARS, MAX_PODCAST_AUDIO_LINES, MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
 import { PLAIN_PODCAST_KEY_SUFFIX, podcastTopicKey } from "@/lib/learning/podcast-episode";
@@ -37,7 +37,13 @@ type PodcastRow = {
 
 export type RadioLine = { chapterIndex: number; speaker: SpeakerId; text: string; url: string; durationMs: number };
 
-type SpeechVariant = { lines: { chapterIndex: number; speaker: SpeakerId; text: string }[]; speech: AudioRequest[]; hashes: string[] };
+type SpeechVariant = {
+  lines: { chapterIndex: number; speaker: SpeakerId; text: string }[];
+  speech: AudioRequest[];
+  hashes: string[];
+  /** Ses modeli geçişinden önceki (gpt-4o-mini-tts) anahtarlar: o dönemde seslendirilmiş bölüm de çalar. */
+  legacyHashes: string[];
+};
 
 /** Bir bölümün çalınabilir biçimleri (süzülmüş ve kayıttaki); ses ucunun sınırlarını aşan biçim düşer. */
 function speechVariants(chapters: unknown): SpeechVariant[] {
@@ -63,6 +69,7 @@ function speechVariants(chapters: unknown): SpeechVariant[] {
       lines: lines.map((line) => ({ chapterIndex: line.chapterIndex, speaker: line.speaker, text: line.text })),
       speech,
       hashes,
+      legacyHashes: speech.map((line) => legacyAudioHash(line.text, line.speaker)),
     });
   }
   return out;
@@ -97,9 +104,12 @@ export async function loadPrepRadio(
       .limit(RADIO_MAX_CANDIDATES);
     if (error || !data?.length) return [];
     const rows = (data as PodcastRow[]).map((row) => ({ row, variants: speechVariants(row.chapters) }));
-    const cached = await readCachedAudio(service, rows.flatMap((entry) => entry.variants.flatMap((variant) => variant.hashes)));
+    const cached = await readCachedAudio(service, rows.flatMap((entry) => entry.variants.flatMap((variant) => [...variant.hashes, ...variant.legacyHashes])));
     const candidates: RadioCandidate[] = rows.flatMap(({ row, variants }) => {
-      const playable = variants.find((variant) => variant.hashes.every((hash) => cached.has(hash)));
+      const playable = variants.find(
+        (variant) =>
+          variant.hashes.every((hash) => cached.has(hash)) || variant.legacyHashes.every((hash) => cached.has(hash)),
+      );
       if (!playable) return [];
       const topicLabel = (row.topic_label ?? "").trim();
       return [{

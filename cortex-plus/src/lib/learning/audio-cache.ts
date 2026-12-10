@@ -1,10 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { createServiceClient } from "@/lib/supabase/server";
-import { audioHash, synthesizeLine, type SpeechStyle } from "@/lib/ai/speech";
+import { audioHash, legacyAudioHash, synthesizeLine, type SpeechStyle } from "@/lib/ai/speech";
 import { PODCAST_TTS_CONCURRENCY, mapWithConcurrency } from "@/lib/learning/podcast-formats";
 import type { SpeakerId } from "@/lib/learning/podcast-script";
-import { env } from "@/lib/env";
 import {
   commitCredits,
   recordUsage,
@@ -79,25 +78,57 @@ export async function countNewAudioChars(
 ): Promise<number> {
   if (!lines.length) return 0;
 
-  const hashes = lines.map((line) => audioHash(line.text, line.speaker, line.style));
-  const { data, error } = await service
-    .from("lesson_audio")
-    .select("hash")
-    .in("hash", [...new Set(hashes)]);
-  if (error) throw new Error("audio_cache_read_failed");
+  const plan = await planAudio(service, lines);
+  if (plan.kind === "current" || plan.kind === "legacy") return 0;
 
-  const cached = new Set((data ?? []).map((row) => row.hash as string));
   const counted = new Set<string>();
   let chars = 0;
-
   for (const [index, line] of lines.entries()) {
-    const hash = hashes[index];
-    if (cached.has(hash) || counted.has(hash)) continue;
+    const hash = plan.hashes[index]!;
+    // Ses modeli geçişi (10 Aralık 2026): ücreti eski modelde ödenmiş satır yeniden seslendirilir ama öğrenciden
+    // ücret alınmaz (`legacyPaid`).
+    if (plan.cache.has(hash) || counted.has(hash) || plan.legacyPaid.has(hash)) continue;
     counted.add(hash);
     chars += line.text.length;
   }
 
   return chars;
+}
+
+type CacheEntry = { path: string; durationMs: number };
+
+/**
+ * Bölümün sesi nereden gelecek (10 Aralık 2026, L-0, ses modeli geçişi):
+ * - "current": bütün satırlar yeni modelin önbelleğinde.
+ * - "legacy": bütün satırlar gpt-4o-mini-tts döneminin önbelleğinde. Öğrenci bu sesin ücretini ödemişti: model
+ *   kapandıktan sonra da depodaki dosyadan, ücretsiz ve yeniden seslendirilmeden çalar.
+ * - "partial": bir kısmı eksik. Bir bölümde iki modelin sesi karışmasın diye bütün satırlar yeni modelle seslendirilir;
+ *   eski önbellekte duran satırların (`legacyPaid`) ücreti öğrenciden alınmaz, maliyeti TTS_MIGRATION koduyla yazılır.
+ * Okuma düşerse fırlatır.
+ */
+type AudioPlan = {
+  kind: "current" | "legacy" | "partial";
+  /** Kullanılacak anahtarlar (legacy'de eski anahtarlar). */
+  hashes: string[];
+  cache: Map<string, CacheEntry>;
+  /** partial: yeni anahtarı eski önbellekte duran satırlar. */
+  legacyPaid: Set<string>;
+};
+
+async function planAudio(service: Service, lines: readonly AudioRequest[]): Promise<AudioPlan> {
+  const hashes = lines.map((line) => audioHash(line.text, line.speaker, line.style));
+  const cache = await readCachedAudio(service, hashes);
+  if (hashes.every((hash) => cache.has(hash))) return { kind: "current", hashes, cache, legacyPaid: new Set() };
+  const legacy = lines.map((line) => legacyAudioHash(line.text, line.speaker, line.style));
+  const legacyCache = await readCachedAudio(service, legacy);
+  if (legacy.every((hash) => legacyCache.has(hash))) {
+    return { kind: "legacy", hashes: legacy, cache: legacyCache, legacyPaid: new Set() };
+  }
+  const legacyPaid = new Set<string>();
+  legacy.forEach((hash, index) => {
+    if (legacyCache.has(hash)) legacyPaid.add(hashes[index]!);
+  });
+  return { kind: "partial", hashes, cache, legacyPaid };
 }
 
 /** Karakter sayısını krediye çevirir; bir karakter bile varsa en az 1 kredi. */
@@ -182,22 +213,14 @@ async function ensureAudio(
 ): Promise<AudioTrack[] | null> {
   if (!lines.length) return null;
 
-  const hashes = lines.map((line) => audioHash(line.text, line.speaker, line.style));
-  const unique = [...new Set(hashes)];
-
-  const { data: cachedRows, error: cacheError } = await service
-    .from("lesson_audio")
-    .select("hash, storage_path, duration_ms")
-    .in("hash", unique);
-  if (cacheError) return null;
-
-  const cache = new Map<string, { path: string; durationMs: number }>();
-  for (const row of cachedRows ?? []) {
-    cache.set(row.hash as string, {
-      path: row.storage_path as string,
-      durationMs: row.duration_ms as number,
-    });
+  let plan: AudioPlan;
+  try {
+    plan = await planAudio(service, lines);
+  } catch {
+    return null;
   }
+  const { hashes, cache, legacyPaid } = plan;
+  const unique = [...new Set(hashes)];
 
   const missing = lines
     .map((line, i) => ({ line, hash: hashes[i] }))
@@ -230,9 +253,9 @@ async function ensureAudio(
         // Sağlayıcı bir satırda takılırsa satır üç kez denenir (19 Ekim 2026). Yükleme de bir kez daha.
         const result = await retrying(() => synthesizeLine(job.line.text, job.line.speaker, job.line.style), SYNTH_RETRY_MS);
         if (!result) throw new Error("speech_failed");
-        const path = `${job.hash.slice(0, 2)}/${job.hash}.mp3`;
+        const path = `${job.hash.slice(0, 2)}/${job.hash}.${result.format.ext}`;
         const upload = () =>
-          service.storage.from(AUDIO_BUCKET).upload(path, result.audio, { contentType: "audio/mpeg", upsert: true });
+          service.storage.from(AUDIO_BUCKET).upload(path, result.audio, { contentType: result.format.mime, upsert: true });
         let { error } = await upload();
         if (error) ({ error } = await upload());
         if (error) throw new Error("storage_failed");
@@ -250,13 +273,10 @@ async function ensureAudio(
         if (writeError) throw new Error("cache_write_failed");
         cache.set(job.hash, { path, durationMs: result.durationMs });
         if (userId) {
-          void recordUsage(service, {
-            userId,
-            actionCode: options?.usageCode ?? "TTS_SYNTHESIZE",
-            model: env.OPENAI_TTS_MODEL,
-            tokensIn: result.chars,
-            tokensOut: 0,
-          });
+          const actionCode = legacyPaid.has(job.hash) ? "TTS_MIGRATION" : options?.usageCode ?? "TTS_SYNTHESIZE";
+          for (const row of result.usage) {
+            void recordUsage(service, { userId, actionCode, model: row.model, tokensIn: row.tokensIn, tokensOut: row.tokensOut });
+          }
         }
         for (let index = 0; index < lines.length; index += 1) {
           if (hashes[index] === job.hash) await emit(index);
@@ -474,14 +494,15 @@ export type CachedOnlyAudio =
  */
 export async function cachedAudioOnly(service: Service, lines: readonly AudioRequest[]): Promise<CachedOnlyAudio> {
   if (!lines.length) return { ok: false, reason: "not_cached" };
-  const hashes = lines.map((line) => audioHash(line.text, line.speaker, line.style));
-  let cache: Map<string, { path: string; durationMs: number }>;
+  let plan: AudioPlan;
   try {
-    cache = await readCachedAudio(service, hashes);
+    plan = await planAudio(service, lines);
   } catch {
     return { ok: false, reason: "audio_unavailable" };
   }
-  if (hashes.some((hash) => !cache.has(hash))) return { ok: false, reason: "not_cached" };
+  // Yeni ya da (ses modeli geçişinden önceki) eski önbellekte tam olan bölüm çalar; karışık bölüm çalmaz.
+  if (plan.kind === "partial") return { ok: false, reason: "not_cached" };
+  const { hashes, cache } = plan;
 
   const paths = [...new Set(hashes.map((hash) => cache.get(hash)!.path))];
   const { data: signed, error } = await service.storage.from(AUDIO_BUCKET).createSignedUrls(paths, SIGNED_URL_SECONDS);

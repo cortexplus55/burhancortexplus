@@ -23,6 +23,7 @@ import { TEACHING_MODES, DIFFICULTY_LEVELS } from "@/lib/adaptive/types";
 import type { UsageCode } from "@/lib/credits/service";
 import { env } from "@/lib/env";
 import { parseModelOutput } from "@/lib/ai/json-repair";
+import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 const DecisionSchema = z
   .object({
@@ -95,7 +96,7 @@ export class OpenAIDecisionProvider implements DecisionProvider {
     const model =
       request.model?.trim() ||
       env.OPENAI_STANDARD_MODEL ||
-      "gpt-4o-mini";
+      LIVE_MODELS.content;
     const provider = role === "fallback" ? "openai_fallback" : "openai_decision";
     const allowed = request.state.allowed_actions;
     const started = Date.now();

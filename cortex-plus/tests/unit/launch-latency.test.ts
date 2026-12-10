@@ -248,8 +248,9 @@ describe("anlatarak öğren belgeden de çalışır", () => {
 describe("video: resim modeli yoksa sıradaki denenir", () => {
   it("merdiven ayarlanan modelden başlar, çalışanı öne alır; yalnız 'model yok' hatası geçirir", async () => {
     const { imageModelLadder, isMissingModelError } = await import("@/lib/learning/video-run");
-    expect(imageModelLadder("gpt-image-1", null)).toEqual(["gpt-image-1", "gpt-image-1.5", "gpt-image-1-mini", "gpt-image-2"]);
-    expect(imageModelLadder("gpt-image-1", "gpt-image-2")[0]).toBe("gpt-image-2");
+    // 10 Aralık 2026: kapanan resim modelleri (gpt-image-1, 1.5, 2) merdivende kalmaz, yerine geçen modele düşer.
+    expect(imageModelLadder("gpt-image-1", null)).toEqual(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"]);
+    expect(imageModelLadder("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")[0]).toBe("gpt-image-2.6-sunburst");
     expect(isMissingModelError({ status: 400, message: "400 The model 'gpt-image-1' does not exist." })).toBe(true);
     expect(isMissingModelError({ status: 404, message: "not found" })).toBe(true);
     expect(isMissingModelError({ status: 400, message: "Invalid size" })).toBe(false);

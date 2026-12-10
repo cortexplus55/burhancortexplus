@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { env } from "@/lib/env";
+import { liveModel } from "@/lib/ai/model-retirement";
 import { recordUsage, type UsageCode } from "@/lib/credits/service";
 import { synthesizeLine } from "@/lib/ai/speech";
 import { AUDIO_BUCKET } from "@/lib/learning/audio-cache";
@@ -162,11 +163,16 @@ export async function sketchScriptLoop(
  * "400 The model 'gpt-image-1' does not exist." Canlı anahtarın projesi bu modeli görmüyor (yerel anahtar görüyor).
  * Model yok derse sıradaki denenir; çalışan model süreç boyunca hatırlanır, sonraki sahneler ondan başlar.
  */
-export const IMAGE_MODEL_FALLBACKS = ["gpt-image-1.5", "gpt-image-1-mini", "gpt-image-2"] as const;
+/*
+  10 Aralık 2026 (L-0): gpt-image-1.5 ve gpt-image-1-mini 1 Aralık 2026'da kapandı; gpt-image-2 10 Şubat 2027'de
+  kapanıyor. Yerine geçenler (OpenAI): gpt-image-2.6-flare ("hızlı görsel üretim") ve gpt-image-2.6-sunburst.
+*/
+export const IMAGE_MODEL_FALLBACKS = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"] as const;
 let workingImageModel: string | null = null;
 
 export function imageModelLadder(configured: string, working: string | null = workingImageModel): string[] {
-  return [...new Set([working, configured, ...IMAGE_MODEL_FALLBACKS].filter((model): model is string => Boolean(model)))];
+  const models = [working, configured, ...IMAGE_MODEL_FALLBACKS].filter((model): model is string => Boolean(model)).map((model) => liveModel(model));
+  return [...new Set(models)];
 }
 
 /** Modelin bu projede olmadığını söyleyen hata (başka bir 400 — ör. parametre — sıradakine geçirmez). */
@@ -227,19 +233,23 @@ async function synthesizeSketchReel(
     script.scenes.map(async (scene, index): Promise<StoredVideoScene> => {
       const voice = await synthesizeLine(speechText(scene.narration), scene.voice);
       if (!voice) throw new Error("speech_failed");
-      const audioPath = `${base}/scene-${index}.mp3`;
+      const audioPath = `${base}/scene-${index}.${voice.format.ext}`;
       const uploaded = await service.storage.from(AUDIO_BUCKET).upload(audioPath, voice.audio, {
-        contentType: "audio/mpeg",
+        contentType: voice.format.mime,
         upsert: true,
       });
       if (uploaded.error) throw new Error("storage_failed");
-      await recordUsage(service, {
-        userId: input.userId,
-        actionCode: input.sharedUsageCode ?? "SKETCH_VIDEO_GENERATE",
-        model: env.OPENAI_TTS_MODEL,
-        tokensIn: voice.chars,
-        tokensOut: 0,
-      }).catch(() => undefined);
+      await Promise.all(
+        voice.usage.map((row) =>
+          recordUsage(service, {
+            userId: input.userId,
+            actionCode: input.sharedUsageCode ?? "SKETCH_VIDEO_GENERATE",
+            model: row.model,
+            tokensIn: row.tokensIn,
+            tokensOut: row.tokensOut,
+          }),
+        ),
+      ).catch(() => undefined);
       return {
         narration: scene.narration,
         imagePath: "",
@@ -344,15 +354,17 @@ export async function runVideoLesson(
           const { image, model: imageModel } = picture;
           const imageType = imageModel.startsWith("dall-e") ? "png" : "webp";
           const imagePath = `${base}/scene-${index}.${imageType}`;
-          const audioPath = `${base}/scene-${index}.mp3`;
+          const audioPath = `${base}/scene-${index}.${voice.format.ext}`;
           const [up1, up2] = await Promise.all([
             service.storage.from(AUDIO_BUCKET).upload(imagePath, image, { contentType: `image/${imageType}`, upsert: true }),
-            service.storage.from(AUDIO_BUCKET).upload(audioPath, voice.audio, { contentType: "audio/mpeg", upsert: true }),
+            service.storage.from(AUDIO_BUCKET).upload(audioPath, voice.audio, { contentType: voice.format.mime, upsert: true }),
           ]);
           if (up1.error || up2.error) throw new Error("storage_failed");
           await Promise.all([
             recordUsage(service, { userId: input.userId, actionCode: usageCode, model: imageModel, tokensIn: 1, tokensOut: 0 }),
-            recordUsage(service, { userId: input.userId, actionCode: usageCode, model: env.OPENAI_TTS_MODEL, tokensIn: voice.chars, tokensOut: 0 }),
+            ...voice.usage.map((row) =>
+              recordUsage(service, { userId: input.userId, actionCode: usageCode, model: row.model, tokensIn: row.tokensIn, tokensOut: row.tokensOut }),
+            ),
           ]).catch(() => undefined);
           return { narration: scene.narration, imagePath, audioPath, durationMs: voice.durationMs, ...(scene.keyFact ? { keyFact: scene.keyFact } : {}) };
         }),

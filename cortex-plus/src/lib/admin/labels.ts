@@ -163,6 +163,7 @@ export const ACTION_LABELS: Record<string, string> = {
   SKETCH_VIDEO_GENERATE: "Çizimli video üretme",
   AUDIO_SYNTHESIZE: "Seslendirme",
   TTS_SYNTHESIZE: "Seslendirme (metinden sese)",
+  TTS_MIGRATION: "Seslendirme (model geçişi, öğrenciden ücretsiz)",
   STT_TRANSCRIBE: "Sesi yazıya çevirme",
   DOCUMENT_CLEAN: "Belge sayfasını temizleme",
   DOCUMENT_SUPPLEMENT_GENERATE: "Ünite eki üretme",

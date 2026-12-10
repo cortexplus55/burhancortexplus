@@ -104,10 +104,14 @@ export const REALTIME_PTT_MIN_MS = 300;
        çalar; kelimeler çalan sesle eşzamanlı ekrana akar (`speech-pacer.ts`).
 */
 
-/** Öğrencinin sözünü yazıya döken model: bu yolda SABİT (genel OPENAI_STT_MODEL ayarı burada kullanılmaz). */
-export const VOICE_STT_MODEL = "gpt-4o-transcribe";
-/** Yalnız VOICE_STT_MODEL hata verirse yedek (kayda geçer). */
-export const VOICE_STT_FALLBACK_MODEL = "gpt-4o-mini-transcribe";
+/**
+ * Öğrencinin sözünü yazıya döken model: bu yolda SABİT (genel OPENAI_STT_MODEL ayarı burada kullanılmaz). 10 Aralık
+ * 2026 (L-0): gpt-4o-transcribe 26 Şubat 2027'de kapanıyor; dosya ucunda çalışan yerine geçen gpt-transcribe (dil,
+ * ipucu ve kelime olasılıkları aynı; aynı ses örneğinde jetonlar ve olasılık dağılımı eşit ölçüldü).
+ */
+export const VOICE_STT_MODEL = "gpt-transcribe";
+/** Yalnız VOICE_STT_MODEL hata verirse bir kez daha (dosya ucunda başka canlı yazıya döküm modeli yok; kayda geçer). */
+export const VOICE_STT_FALLBACK_MODEL = "gpt-transcribe";
 export const VOICE_STT_LANGUAGE = "tr";
 /**
  * Düşük güvenli kelime: yazıya dökümün jeton olasılığı bu değerin altındaysa kelime LLM'e "[belirsiz: kelime]" notuyla
@@ -140,8 +144,11 @@ export const VOICE_AUDIO_MAX_BYTES = 3_000_000;
 export const VOICE_IMAGE_MAX_BYTES = 900_000;
 /** Bir istekte en çok bu kadar ses parçası (birleşen sözler). */
 export const VOICE_AUDIO_PARTS_MAX = 3;
-/** Konuşma hızı TTS isteğine birebir gider (0.9 / 1 / 1.15). */
-export const VOICE_TTS_FORMAT = "mp3" as const;
+/**
+ * Cümle sesinin biçimi. 10 Aralık 2026 (L-0): seslendirme Realtime'a geçti, ses 24 kHz WAV (eskiden mp3). İstemci her
+ * parçanın MIME'ını olaydan okur; eski sunucudan gelen mp3 de çalar. Konuşma hızı isteğe birebir gider (0.9 / 1 / 1.15).
+ */
+export const VOICE_TTS_FORMAT = "wav" as const;
 
 /** Sözün türü: öğrencinin sesi, açılış selamı ya da fotoğraf. */
 export type VoiceTurnKind = "speech" | "greeting" | "image";

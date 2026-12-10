@@ -22,6 +22,9 @@ const MIGRATIONS = [
   "20260925120000_seed_gpt41_mini_price.sql",
   "20260929200000_gpt41_price_yearly_allowance.sql",
   "20261002100000_gpt6_luna_price.sql",
+  "20261121170000_realtime_voice_minute.sql",
+  "20261121230000_gpt4o_transcribe_price.sql",
+  "20261210125000_model_gecisi_fiyatlari.sql",
 ].map((file) => path.resolve(__dirname, "../../supabase/migrations", file));
 
 function pricedModels(): Map<string, { input: number; output: number }> {
@@ -38,8 +41,9 @@ function pricedModels(): Map<string, { input: number; output: number }> {
 describe("ai_model_prices tohumu", () => {
   const priced = pricedModels();
 
-  it("sekiz modelin hepsini okuyabiliyor (luna dahil)", () => {
-    expect(priced.size).toBe(8);
+  it("bütün satırları okuyabiliyor (luna, Realtime, model geçişi dahil)", () => {
+    // 8 ilk tohum + 6 Realtime + gpt-4o-transcribe + 4 model geçişi (10 Aralık 2026).
+    expect(priced.size).toBe(19);
   });
 
   it.each([
@@ -49,7 +53,9 @@ describe("ai_model_prices tohumu", () => {
     ["gelişmiş metin", env.OPENAI_ADVANCED_MODEL],
     ["outline standart", env.OPENAI_OUTLINE_STANDARD_MODEL],
     ["outline büyük belge", env.OPENAI_OUTLINE_LARGE_MODEL],
-    ["seslendirme", env.OPENAI_TTS_MODEL],
+    // Seslendirme Realtime modeli (10 Aralık 2026): metin ve ses satırı ayrı yazılır (`speech.ts` realtimeUsageRows).
+    ["seslendirme (metin)", env.OPENAI_TTS_MODEL],
+    ["seslendirme (ses)", `${env.OPENAI_TTS_MODEL}-audio`],
     ["çözümleme", env.OPENAI_STT_MODEL],
     ["gömme", EMBEDDING_MODEL],
   ])("%s modelinin fiyatı var: %s", (_label, model) => {
@@ -78,22 +84,10 @@ describe("ai_model_prices tohumu", () => {
     expect(sql).toMatch(/TAHMIN/);
   });
 
-  it("ders taslağı standarttan pahalı, gelişmişten pahalı değil", () => {
-    const std = priced.get(env.OPENAI_STANDARD_MODEL)!;
-    const lesson = priced.get(env.OPENAI_LESSON_MODEL)!;
-    const adv = priced.get(env.OPENAI_ADVANCED_MODEL)!;
-    expect(lesson.input).toBeGreaterThan(std.input);
-    expect(lesson.input).toBeLessThanOrEqual(adv.input);
-    expect(lesson.output).toBeGreaterThan(std.output);
-    expect(lesson.output).toBeLessThanOrEqual(adv.output);
-  });
-
-  it("ücretsiz ders modeli abonenin ders modelinden ucuz", () => {
-    // kıyas ürünü gibi: abone daha akıllı modeli alır. İkisi eşitlenirse ücretsiz
-    // hesabın maliyeti ~52 TL'den ~88 TL'ye çıkar (29 Eylül 2026 hesabı).
-    const free = priced.get(env.OPENAI_LESSON_FREE_MODEL)!;
-    const paid = priced.get(env.OPENAI_LESSON_MODEL)!;
-    expect(free.input).toBeLessThan(paid.input);
-    expect(free.output).toBeLessThan(paid.output);
+  it("ders modeli ayarları asıl modele düşer (2 Ekim 2026'dan beri her plan aynı modelde)", () => {
+    // Eski kademe ayrımı (abone gpt-4.1, ücretsiz gpt-4.1-mini) kalktı; 10 Aralık 2026'da ikisi de kapanan model
+    // olduğu için varsayılanları asıl modele (luna) çekildi. Emekli ad ortamda yazılı kalsa da `env.ts` çevirir.
+    expect(env.OPENAI_LESSON_MODEL).toBe(env.OPENAI_CONTENT_MODEL);
+    expect(env.OPENAI_LESSON_FREE_MODEL).toBe(env.OPENAI_CONTENT_MODEL);
   });
 });

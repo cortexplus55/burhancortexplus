@@ -16,6 +16,7 @@ import {
 } from "@/lib/adaptive/tutor-model-router";
 import type { TutorModel } from "@/lib/adaptive/types";
 import { parseModelOutput } from "@/lib/ai/json-repair";
+import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 export type AdaptiveLlmResult<T> = {
   ok: true;
@@ -152,7 +153,7 @@ export async function generateAdaptiveJson<T>(input: {
     if (input.routerEnabled && model !== "gpt-4o") {
       reasons.push("REPEATED_MINI_FAILURE");
       model = "gpt-4o";
-      modelId = (env.OPENAI_ADVANCED_MODEL || "gpt-4o") as string;
+      modelId = (env.OPENAI_ADVANCED_MODEL || LIVE_MODELS.strong) as string;
       const third = await chatJson(client, modelId, input.system, repairUser);
       void recordUsage(input.service, {
         userId: input.userId,

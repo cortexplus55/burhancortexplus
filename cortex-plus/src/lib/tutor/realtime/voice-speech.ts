@@ -1,7 +1,8 @@
 import "server-only";
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { env } from "@/lib/env";
+import { LIVE_MODELS, liveModel } from "@/lib/ai/model-retirement";
+import { speakText, speechModel } from "@/lib/ai/speech";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 import { searchDocumentChunks } from "@/lib/rag/pipeline";
 import { verbalizeAcademicTextForTurkishSpeech } from "@/lib/speech/academic-to-turkish-speech";
@@ -11,8 +12,8 @@ import type { DocumentSnippet, WebFinding } from "@/lib/tutor/realtime/voice-gro
 /*
   Yazı tabanlı ses motorunun sunucu bağdaştırıcıları (4 Aralık 2026): cümle seslendirme, belge araması, web araması.
 
-  Seslendirme: OPENAI_TTS_MODEL (gpt-4o-mini-tts), öğretmen karakterinin sesi ve tonu (10 Aralık 2026: Aras, Bilge, Duru) ve
-  hız (0.9 / 1 / 1.15) her isteğe birebir gider. Metin önce akademik seslendirme motorundan geçer (formül, simge,
+  Seslendirme: `speech.ts` (10 Aralık 2026'dan beri Realtime modeli; bütün seslendirme oradan geçer), öğretmen
+  karakterinin sesi ve tonu (Aras, Bilge, Duru) ve hız (0.9 / 1 / 1.15) her isteğe birebir gider. Metin önce akademik seslendirme motorundan geçer (formül, simge,
   kısaltma Türkçe okunur). Bekleme cümlesi ("Bir bakayım.") ses + hız başına süreç belleğinde tutulur: her aramada
   yeniden üretilmez.
 
@@ -22,12 +23,12 @@ import type { DocumentSnippet, WebFinding } from "@/lib/tutor/realtime/voice-gro
 
 export const VOICE_TTS_TIMEOUT_MS = 15_000;
 /** Web aramasını yapan hızlı model (ana öğretmen değil; yalnız kısa, kaynaklı özet yazar). */
-export const VOICE_SEARCH_MODEL = process.env.OPENAI_VOICE_SEARCH_MODEL?.trim() || "gpt-4.1-mini";
+export const VOICE_SEARCH_MODEL = liveModel(process.env.OPENAI_VOICE_SEARCH_MODEL?.trim() || LIVE_MODELS.content);
 /** [varsayım] Web arama çağrısının birim bedeli (OpenAI fiyat sayfası: bin çağrı 10-25 $); kokpit tahmini için. */
 export const WEB_SEARCH_CALL_USD = 0.025;
 
 export function ttsModel(): string {
-  return env.OPENAI_TTS_MODEL;
+  return speechModel();
 }
 
 /** Seslendirilecek metin: yazışma işaretleri atılır, simge ve kısaltmalar Türkçe okunur. */
@@ -40,24 +41,21 @@ export function speakableText(text: string): string {
 }
 
 export async function synthesizeVoiceSentence(
-  client: OpenAI,
+  _client: OpenAI,
   input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal },
-): Promise<{ audio: Buffer; chars: number }> {
+): Promise<{ audio: Buffer; chars: number; mime: string; usage: { model: string; tokensIn: number; tokensOut: number }[] }> {
   const spoken = speakableText(input.text);
   if (!spoken) throw new Error("tts_empty");
-  const response = await client.audio.speech.create(
-    {
-      model: ttsModel(),
-      voice: input.voice,
-      input: spoken,
-      // Öğretmen karakterinin tonu (10 Aralık 2026); `marin` (Bilge) bugünkü tonla birebir.
-      instructions: teacherCharacterByVoice(input.voice).speechInstructions,
-      response_format: VOICE_TTS_FORMAT,
-      speed: input.speed,
-    },
-    { signal: input.signal, timeout: VOICE_TTS_TIMEOUT_MS, maxRetries: 0 },
-  );
-  return { audio: Buffer.from(await response.arrayBuffer()), chars: spoken.length };
+  const result = await speakText({
+    text: spoken,
+    voice: input.voice,
+    // Öğretmen karakterinin tonu (10 Aralık 2026); `marin` (Bilge) bugünkü tonla birebir.
+    instructions: teacherCharacterByVoice(input.voice).speechInstructions,
+    speed: input.speed,
+    timeoutMs: VOICE_TTS_TIMEOUT_MS,
+    signal: input.signal,
+  });
+  return { audio: result.audio, chars: spoken.length, mime: result.format.mime ?? `audio/${VOICE_TTS_FORMAT}`, usage: result.usage };
 }
 
 const fillerMemo = new Map<string, Promise<string | null>>();
@@ -112,6 +110,8 @@ export async function searchVoiceWeb(
   const response = await client.responses.create(
     {
       model: VOICE_SEARCH_MODEL,
+      // 10 Aralık 2026: gpt-4.1-mini kapanıyor; luna akıl yürüten model, arama süresi (4 sn) için düşük düzey.
+      reasoning: { effort: "low" },
       tools: [{ type: "web_search", search_context_size: "low" }],
       input: `${WEB_SEARCH_INSTRUCTION}\n\nSoru: ${input.query}`,
       max_output_tokens: 400,

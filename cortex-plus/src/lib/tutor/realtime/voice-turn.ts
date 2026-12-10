@@ -72,7 +72,14 @@ export type VoiceTurnDeps = {
     signal: AbortSignal;
     onEvent: (event: { type: "text"; text: string } | { type: "tool"; id: string; name: string; args: string } | { type: "usage"; model: string; tokensIn: number; tokensOut: number }) => void;
   }) => Promise<void>;
-  tts: (input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal }) => Promise<{ audio: Buffer; chars: number }>;
+  tts: (input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal }) => Promise<{
+    audio: Buffer;
+    chars: number;
+    /** Sesin MIME türü (10 Aralık 2026'dan beri "audio/wav"); yoksa VOICE_TTS_FORMAT. */
+    mime?: string;
+    /** Gerçek faturalanan birimler; yoksa karakter sayısı tek satır yazılır. */
+    usage?: { model: string; tokensIn: number; tokensOut: number }[];
+  }>;
   filler: (input: { text: string; voice: RealtimeVoiceId; speed: number }) => Promise<string | null>;
   searchDocuments: (query: string, signal: AbortSignal) => Promise<DocumentSnippet[]>;
   searchWeb: (query: string, signal: AbortSignal) => Promise<WebFinding | null>;
@@ -86,7 +93,7 @@ export type VoiceTurnDeps = {
 
 export const RESEARCH_TOOL = "arastir";
 
-const MIME = `audio/${VOICE_TTS_FORMAT === "mp3" ? "mpeg" : VOICE_TTS_FORMAT}`;
+const MIME = `audio/${VOICE_TTS_FORMAT}`;
 
 /** Birden çok sözün metni tek mesaj olur (boşlar düşer). */
 export function mergeUserText(parts: readonly string[]): string {
@@ -151,8 +158,10 @@ export async function runVoiceTurn(
             const result = await deps.tts({ text, voice: input.voice, speed: input.speed, signal });
             if (!live()) return;
             if (index === 0 && timing.firstAudioReadyMs === null) timing.firstAudioReadyMs = since();
-            deps.usage({ kind: "tts", model: deps.ttsModel, tokensIn: result.chars, tokensOut: 0 });
-            send({ t: "audio", index, audio: result.audio.toString("base64"), mime: MIME });
+            for (const row of result.usage ?? [{ model: deps.ttsModel, tokensIn: result.chars, tokensOut: 0 }]) {
+              deps.usage({ kind: "tts", model: row.model, tokensIn: row.tokensIn, tokensOut: row.tokensOut });
+            }
+            send({ t: "audio", index, audio: result.audio.toString("base64"), mime: result.mime ?? MIME });
             return;
           } catch (error) {
             if (!live()) return;

@@ -32,6 +32,7 @@ import {
   type SkeletonGap,
 } from "@/lib/documents/outline-skeleton";
 import { continuationBase } from "@/lib/documents/topic-title";
+import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 /**
  * Retired routing threshold (19 Ekim 2026: 30 → 12). 27 Ekim 2026: no longer
@@ -63,7 +64,7 @@ export function outlineStandardModel(): string {
   return (
     env.OPENAI_OUTLINE_STANDARD_MODEL?.trim() ||
     env.OPENAI_STANDARD_MODEL?.trim() ||
-    "gpt-4o-mini"
+    LIVE_MODELS.content
   );
 }
 
@@ -71,9 +72,9 @@ export function outlineStrongModel(): string {
   return env.OPENAI_OUTLINE_LARGE_MODEL?.trim() || "gpt-6-luna";
 }
 
-/** Second model when gpt-4.1 keeps failing (env-configurable). */
+/** Second model when the primary outline model keeps failing (env-configurable; 10 Aralık 2026: gpt-6.1-terra). */
 export function outlineFallbackModel(): string {
-  return env.OPENAI_OUTLINE_FALLBACK_MODEL?.trim() || "gpt-4.1-mini";
+  return env.OPENAI_OUTLINE_FALLBACK_MODEL?.trim() || LIVE_MODELS.strong;
 }
 
 /** Huge corpus / page count that cannot fit one reliable gpt-4.1 call. */

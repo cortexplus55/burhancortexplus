@@ -4420,6 +4420,36 @@ Bekçi: `apple-yerel-giris.test.ts` (uç: köken, oturum, sağlayıcı, ad bir k
 Swift ve yetki dosyası), `apple-yerel-giris-ekran.test.tsx` (nonce özeti, akış, sessiz vazgeçme, eski sürüme düşüş, ortak
 düğmenin yolu seçmesi). Gerçek Apple sayfası testte açılmaz: cihazda denenmesi gerekir.
 
+## Ses modeli ve model geçişi (10 Aralık 2026, L-0)
+
+OpenAI'nin kullanımdan kaldırma sayfası (10 Aralık 2026'da okundu): `gpt-4o-mini-tts` 6 Ocak 2027'de, `gpt-4.1` /
+`gpt-4o` / `gpt-4o-mini` / `gpt-4.1-mini` 14 Ocak'ta, `gpt-4o-transcribe` ve mini 26 Şubat'ta kapanıyor; video resim
+modeli `gpt-image-1.5` 1 Aralık'ta zaten kapanmıştı. Ürün sahibinin kararları: ses "Realtime, sunucu üstünden";
+90 gün içinde kapananların hepsi L-0'da geçer. Envanter: `docs/ops/model-envanteri.md`. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Emeklilik haritası tek kaynak** (`RETIRED_MODELS`, `LIVE_MODELS`): rol korur — standart (gpt-4o-mini, gpt-4.1-mini) → `gpt-6-luna`, güçlü (gpt-4.1, gpt-4o) → `gpt-6.1-terra`, ses → `gpt-realtime-2.1-mini`, yazıya döküm → `gpt-transcribe`, görsel → `gpt-image-2.6-flare`. Tarihli anlık görüntüler ana ada düşer. **Yeni model ya da yeni kapanış: önce bu tablo, sonra envanter belgesi** (bekçi belgeyi tarar) | `src/lib/ai/model-retirement.ts` |
+| **Ortamdaki eski ad isteğe gitmez:** Vercel'de `OPENAI_STANDARD_MODEL=gpt-4o-mini` ve `OPENAI_ADVANCED_MODEL=gpt-4.1` yazılı; `env.ts` her model ayarını `liveModel` ile çevirir (`modelSetting`). Koda gömülü kalan ad için istek katmanı (`withLiveModel`) JSON gövdesindeki adı çevirir ve parametreleri uyarlar (`max_tokens` → `max_completion_tokens` ×8 en az 2.000, örnekleme alanları çıkar, düşünme "low"; araçlı sohbette luna yalnız "none"). Terra düşünme düzeyi verilmeden çağrılırsa "low" alır (eski gpt-4.1 çağrı yerleri hızlı bir model için yazıldı). `/admin/sistem` → "Ses modeli" satırı ortamda kalmış emekli ayarları uyarı olarak gösterir | `env.ts`, `openai-client.ts` |
+| **Yedek model** `gpt-6.1-terra` (asıl luna'dan farklı olsun diye; gpt-4.1'den ucuz). Yedek akıl yürüten modelse düşünme düzeyi korunur; terra Chat Completions'ta araç çağıramadığı için araçlı sohbet isteği yedeğe geçmez | `failoverInit` |
+| **Bütün seslendirme `speech.ts`'ten** (bekçi: başka dosyada tırnak içinde ses modeli adı ya da `audio.speech.create` yok). `gpt-realtime-2.1-mini` yalnız Realtime (WebSocket) ucunda çalışıyor: sunucu cümle başına kısa bir oturum açar (Node 22'nin yerleşik WebSocket'i, `Authorization` başlığıyla), `session.update` + metin + `response.create` aynı anda gönderilir, 24 kHz PCM toplanır, sunucuda **16 kHz WAV**'a indirilir (Realtime 16 kHz'i reddediyor). Herhangi bir `error` olayında ses kullanılmaz (ayar reddedilince model metni okumak yerine sohbet ediyor; ölçümde görüldü). Modelin dökümü metinle karşılaştırılır (`verbatimScore`, rakam okunuşa çevrilir); 0,8'in altındaysa bir kez daha okutulur | `realtime-speech.ts`, `speech.ts` |
+| Model "bulunamadı / kapatıldı" derse aynı istek bir kez **yedek ses modeliyle** (`OPENAI_TTS_FALLBACK_MODEL`, varsayılan `gpt-realtime-2.1`) yinelenir, kurucuya saatte en çok bir e-posta (`ADMIN_DIGEST_EMAIL=off` kapatır); son başarılı seslendirme ve "bulunamadı" anı Redis'te | `speech-health.ts` |
+| **Eski sesler ücretsiz çalar, karışmaz:** önbellek anahtarı modeli içerdiği için yeni model yeni anahtar üretir. Bir bölümün bütün satırları eski anahtarla (`legacyAudioHash`: `gpt-4o-mini-tts` + eski sesler, formül eskisiyle birebir) depodaysa mp3'ler ücretsiz ve yeniden seslendirilmeden çalar (radyo dahil). Bir kısmı eksikse bölümün tamamı yeni modelle seslendirilir; eskiden ödenmiş satırın ücreti öğrenciden alınmaz, maliyeti `TTS_MIGRATION` koduyla yazılır | `audio-cache.ts` (`planAudio`), `prep-radio-server.ts` |
+| **Podcast sesleri değişti:** Ada `nova` → `shimmer`, Kerem `onyx` → `ash` (Realtime ses listesinde nova ve onyx yok). Öğretmen karakterlerinin sesleri (`marin`, `cedar`, `coral`) aynı | `speech.ts` → `VOICE` |
+| "Bölümü indir" WAV satırlarını tek başlık altında birleştirir (WAV başlıkları uç uca eklenince dosya bozulur); mp3 bölüm eskisi gibi; karışık biçim birleştirilmez, transkript iner | `concat-audio.ts`, `exam-podcast-player.tsx` |
+| Sesli öğretmen: cümle sesi WAV (`VOICE_TTS_FORMAT`), MIME olaydan; yazıya döküm `gpt-transcribe` (aynı ses örneğinde jetonlar ve olasılık dağılımı eski modelle eşit ölçüldü; dinleme bekçisinin güven eşikleri değişmedi), hata olursa aynı modelle bir kez daha; web araması luna + düşük düzey | `tutor/realtime/*` |
+| Kullanım kaydı gerçek birimlerle: seslendirme iki satır (`<model>` metin girdi/çıktı jetonu, `<model>-audio` ses çıktı jetonu; fiyat satırları 21 Kasım göçünde var) | `realtimeUsageRows` (`speech.ts`), `audio-cache.ts`, `video-run.ts`, `voice-turn.ts` |
+
+Ölçüm (10 Aralık 2026, aynı 10 cümle × 5 ses, eski ve yeni model, ~0,22 $): ortanca süre 1,50 → 1,58 sn; 900 karakter
+0,015 $ → **0,030 $ (2 kat; kredi tarifesine dokunulmadı, karar ürün sahibinde)**; dosya 1,76 kat büyük; görsel resim
+başı 0,013 $ → 0,02 $ (1,5 kat). Göç `20261210125000_model_gecisi_fiyatlari.sql` yalnız fiyat satırı ekler; kod onsuz
+çalışır (gider görünümü eksik kalır).
+
+Bekçi: `ses-modeli-gecisi.test.ts` (harita, ortam, istek yakalayıcısı, Realtime istemcisi sahte soketle, yedek ses
+modeli, birebir okuma, eski önbellek planı, birleştirme, panel satırı, bekçiler), güncellenen `ai-model-prices`,
+`audio-credits`, `canli-ses-turkce-stt`, `image-model-price`, `ogretmen-karakterleri`, `paket-j2`, `paket-j-denetim`,
+`photo-documents`, `sesli-ogretmen-yazi-motoru-sunucu`.
+
 ### Hesap silmede Apple iptali, giriş yöntemleri, gizli anahtar hatırlatması (10 Aralık 2026, G-3)
 
 App Store 5.1.1(v): Apple ile açılmış hesap silinince Apple'daki yetkilendirme de iptal edilmeli. Kurulum ve cihaz listesi:

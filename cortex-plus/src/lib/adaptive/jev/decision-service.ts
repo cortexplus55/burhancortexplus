@@ -37,6 +37,7 @@ import {
 } from "@/lib/adaptive/types";
 import { isFeatureEnabled, JEV_ENABLED_FLAG } from "@/lib/admin/feature-flags";
 import type { JevErrorCode } from "@/lib/adaptive/jev/error-codes";
+import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 const CACHE_MS = 60_000;
 const inflight = new Map<string, Promise<JevDecisionResult>>();
@@ -197,7 +198,7 @@ async function decideUncached(
         sessionId: input.sessionId,
         service: input.service,
         role: jevLowConfidenceMeta ? "primary" : openaiRole,
-        model: env.OPENAI_STANDARD_MODEL || "gpt-4o-mini",
+        model: env.OPENAI_STANDARD_MODEL || LIVE_MODELS.content,
         fallbackReason: jevLowConfidenceMeta ? null : failureReason,
       });
       // Force provider label for low-confidence handoff.
@@ -254,7 +255,7 @@ async function decideWithShadow(
       sessionId: input.sessionId,
       service: input.service,
       role: "primary",
-      model: env.OPENAI_STANDARD_MODEL || "gpt-4o-mini",
+      model: env.OPENAI_STANDARD_MODEL || LIVE_MODELS.content,
     });
     result = await maybeEscalate(input, result);
   } catch (err) {
@@ -402,7 +403,7 @@ async function maybeEscalate(
       sessionId: input.sessionId,
       service: input.service,
       role: "primary",
-      model: env.OPENAI_ADVANCED_MODEL || "gpt-4o",
+      model: env.OPENAI_ADVANCED_MODEL || LIVE_MODELS.strong,
       escalationReason: reason,
     });
     escalated.telemetry = {

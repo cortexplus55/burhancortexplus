@@ -70,13 +70,20 @@ describe("#8 yedek model", () => {
   it("metin uçlarında asıl modelin alanları çıkar, model değişir; öbür uçlarda geçilmez", async () => {
     const { failoverInit, failoverModel } = await import("@/lib/ai/openai-client");
     const init = { method: "POST", body: body("gpt-6-luna", { reasoning_effort: "low", service_tier: "priority" }), headers: { "content-length": "99" } };
-    const next = failoverInit("https://api.openai.com/v1/chat/completions", init, "gpt-4.1");
-    expect(JSON.parse(String(next?.body))).toEqual({ model: "gpt-4.1", messages: [{ role: "user", content: "x" }] });
+    // 10 Aralık 2026 (L-0): yedek gpt-6.1-terra (gpt-4.1 14 Ocak 2027'de kapanıyor). Terra da akıl yürüten model:
+    // düşünme düzeyi korunur, yalnız asıl modele özel hizmet kademesi çıkar.
+    const next = failoverInit("https://api.openai.com/v1/chat/completions", init, "gpt-6.1-terra");
+    expect(JSON.parse(String(next?.body))).toEqual({ model: "gpt-6.1-terra", messages: [{ role: "user", content: "x" }], reasoning_effort: "low" });
     expect(new Headers(next?.headers).has("content-length")).toBe(false);
-    expect(failoverInit("https://api.openai.com/v1/embeddings", init, "gpt-4.1")).toBeNull();
-    expect(failoverInit("https://api.openai.com/v1/chat/completions", { body: body("gpt-4.1") }, "gpt-4.1")).toBeNull();
+    expect(failoverInit("https://api.openai.com/v1/embeddings", init, "gpt-6.1-terra")).toBeNull();
+    expect(failoverInit("https://api.openai.com/v1/chat/completions", { body: body("gpt-6.1-terra") }, "gpt-6.1-terra")).toBeNull();
+    // Akıl yürütmeyen bir yedek yazılırsa düşünme alanları çıkar (eski davranış).
+    const plain = failoverInit("https://api.openai.com/v1/chat/completions", init, "plain-model");
+    expect(JSON.parse(String(plain?.body))).toEqual({ model: "plain-model", messages: [{ role: "user", content: "x" }] });
     expect(failoverModel({ OPENAI_FAILOVER: "off" })).toBeNull();
-    expect(failoverModel({})).toBe("gpt-4.1");
+    expect(failoverModel({})).toBe("gpt-6.1-terra");
+    // Ortamda emekli yedek yazılıysa yerine geçen kullanılır.
+    expect(failoverModel({ OPENAI_FAILOVER_MODEL: "gpt-4.1" })).toBe("gpt-6.1-terra");
   });
 
   function completion(model: string) {
@@ -108,18 +115,18 @@ describe("#8 yedek model", () => {
     return { seen, result };
   }
 
-  it.each([429, 500, 502, 503])("%i → aynı istek gpt-4.1 ile, öğrenci hata görmez", async (status) => {
+  it.each([429, 500, 502, 503])("%i → aynı istek gpt-6.1-terra ile, öğrenci hata görmez", async (status) => {
     const { seen, result } = await run(async () => new Response('{"error":{"message":"busy"}}', { status }));
-    expect(seen).toEqual(["gpt-6-luna", "gpt-4.1"]);
-    expect(result).toBe('{"model":"gpt-4.1"}');
+    expect(seen).toEqual(["gpt-6-luna", "gpt-6.1-terra"]);
+    expect(result).toBe('{"model":"gpt-6.1-terra"}');
   });
 
   it("ağ kopması da yedeğe geçer", async () => {
     const { seen, result } = await run(async () => {
       throw new TypeError("fetch failed");
     });
-    expect(seen).toEqual(["gpt-6-luna", "gpt-4.1"]);
-    expect(result).toBe('{"model":"gpt-4.1"}');
+    expect(seen).toEqual(["gpt-6-luna", "gpt-6.1-terra"]);
+    expect(result).toBe('{"model":"gpt-6.1-terra"}');
   });
 
   it("kota bitti 429'u yedeğe geçmez (aynı hesap), hata çağırana döner", async () => {

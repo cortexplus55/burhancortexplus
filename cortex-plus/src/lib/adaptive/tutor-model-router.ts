@@ -4,6 +4,7 @@
 
 import { env } from "@/lib/env";
 import type { TutorModel } from "@/lib/adaptive/types";
+import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 /** Traceable escalation reason codes (content + decision routing). */
 export type TutorEscalationReason =
@@ -40,8 +41,8 @@ export type TutorRoute = {
 };
 
 export function routeTutorModel(input: TutorRouteInput): TutorRoute {
-  const standard = (env.OPENAI_STANDARD_MODEL || "gpt-4o-mini") as string;
-  const advanced = (env.OPENAI_ADVANCED_MODEL || "gpt-4o") as string;
+  const standard = (env.OPENAI_STANDARD_MODEL || LIVE_MODELS.content) as string;
+  const advanced = (env.OPENAI_ADVANCED_MODEL || LIVE_MODELS.strong) as string;
 
   if (!input.routerEnabled) {
     return {

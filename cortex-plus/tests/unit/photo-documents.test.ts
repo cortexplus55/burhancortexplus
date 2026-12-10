@@ -86,31 +86,32 @@ describe("kademeli okuma", () => {
     expect(mocks.create).toHaveBeenCalledTimes(1);
   });
 
-  it("asıl model okuyamazsa gpt-4.1'e çıkıyor", async () => {
+  // 10 Aralık 2026 (L-0): gpt-4.1 14 Ocak 2027'de kapanıyor; ikinci basamak gpt-6.1-terra.
+  it("asıl model okuyamazsa gpt-6.1-terra'ya çıkıyor", async () => {
     mocks.create
       .mockResolvedValueOnce(reply("[METIN_YOK]"))
       .mockResolvedValueOnce(reply(LONG));
 
     const result = await extractImageText(photo(), "image/jpeg");
     expect(result.ok).toBe(true);
-    expect(result.model).toBe("gpt-4.1");
+    expect(result.model).toBe("gpt-6.1-terra");
     expect(mocks.create).toHaveBeenCalledTimes(2);
     expect(mocks.create.mock.calls[0][0].model).toBe("gpt-6-luna");
-    expect(mocks.create.mock.calls[1][0].model).toBe("gpt-4.1");
+    expect(mocks.create.mock.calls[1][0].model).toBe("gpt-6.1-terra");
   });
 
   /* 20 Ekim 2026: gpt-4o-mini bir fotoğrafı ~25.500 girdi jetonu sayıyordu (luna ~1.050) ve
      işaretli test fotoğrafının üç okumasının üçünde iki sütunlu şıkları yeniden harflendirdi. */
-  it("gpt-4o-mini fotoğraf okumuyor; luna düşük çabayla, gpt-4.1 akıl yürütme parametresiz", async () => {
-    expect(imageReadLadder()).toEqual(["gpt-6-luna", "gpt-4.1"]);
+  it("gpt-4o-mini fotoğraf okumuyor; luna ve terra düşük çabayla", async () => {
+    expect(imageReadLadder()).toEqual(["gpt-6-luna", "gpt-6.1-terra"]);
     mocks.create
       .mockResolvedValueOnce(reply("[METIN_YOK]"))
       .mockResolvedValueOnce(reply(LONG));
     await extractImageText(photo(), "image/jpeg");
 
     expect(mocks.create.mock.calls[0][0].reasoning_effort).toBe("low");
-    // gpt-4.1 akıl yürüten model değil: parametreyi alırsa çağrı 400 ile düşer.
-    expect(mocks.create.mock.calls[1][0]).not.toHaveProperty("reasoning_effort");
+    // terra da akıl yürüten model: düşük düzey (gpt-4.1 döneminde parametre gönderilmiyordu).
+    expect(mocks.create.mock.calls[1][0].reasoning_effort).toBe("low");
   });
 
   /* Kayıt her denemeyi kendi modeliyle yazar; maliyet tablosu model fiyatıyla çarpar. */
@@ -122,7 +123,7 @@ describe("kademeli okuma", () => {
     const result = await extractImageText(photo(), "image/jpeg");
     expect(result.usage).toEqual([
       { model: "gpt-6-luna", tokensIn: 1000, tokensOut: 10 },
-      { model: "gpt-4.1", tokensIn: 800, tokensOut: 60 },
+      { model: "gpt-6.1-terra", tokensIn: 800, tokensOut: 60 },
     ]);
   });
 

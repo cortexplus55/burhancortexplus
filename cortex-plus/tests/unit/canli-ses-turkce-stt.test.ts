@@ -22,7 +22,8 @@ import { VAD_PREFIX_MS, VAD_SILENCE_MS } from "@/lib/tutor/realtime/voice-vad";
   Canlı sesli öğretmende Türkçe algılama (21 Kasım 2026, Burhan; 4 Aralık 2026'dan beri yazı tabanlı ses motoru). Canlıda
   bir kısaltmanın son sesi düşerek yazıldı ve öğretmen bağlamdan belli olduğu hâlde "… derken … mi?" diye dersi böldü.
   Bu dosya dört şeyi tutar:
-    1. yazıya döküm: model sabit (gpt-4o-transcribe), dil açıkça "tr"; mini yalnız hata yedeği ve kayda geçer;
+    1. yazıya döküm: model sabit (gpt-transcribe; 10 Aralık 2026'ya kadar gpt-4o-transcribe), dil açıkça "tr"; hata
+       olursa bir kez daha denenir ve kayda geçer;
     2. ipucu metni KONU-TARAFSIZ: ders adı, konu başlığı, hazırlık adı yok; sayı kılavuzu ve evrensel terimler;
     3. yönerge: seçili hazırlığın konuları okunmaz; bağlamdan belli olan eksik duyuşta doğrulatma yok;
     4. istemcinin söz algılaması 450 ms baş payı, 1100 ms sessizlik.
@@ -74,14 +75,15 @@ function fakeService(tables: Record<string, Handler>) {
 
 type TranscribeBody = { model: string; language: string; prompt: string; response_format: string; include: string[] };
 
-function fakeClient(fail: string[] = []) {
+/** `fail`: bu modellerin çağrıları düşer. `failFirst`: ilk N çağrı (model ne olursa olsun) düşer. */
+function fakeClient(fail: string[] = [], failFirst = 0) {
   const bodies: TranscribeBody[] = [];
   const client = {
     audio: {
       transcriptions: {
         create: vi.fn(async (body: TranscribeBody) => {
           bodies.push(body);
-          if (fail.includes(body.model)) throw Object.assign(new Error("x"), { name: "APIError" });
+          if (fail.includes(body.model) || bodies.length <= failFirst) throw Object.assign(new Error("x"), { name: "APIError" });
           return {
             text: " Yarın sınav var. ",
             logprobs: [
@@ -100,26 +102,27 @@ function fakeClient(fail: string[] = []) {
 const wav = (bytes = 32_044) => new File([new Uint8Array(bytes)], "soz.wav", { type: "audio/wav" });
 
 describe("yazıya döküm: model sabit, dil tr", () => {
-  it("gpt-4o-transcribe, dil açıkça tr, konu-tarafsız ipucu, düşük güven için logprobs", async () => {
+  it("gpt-transcribe, dil açıkça tr, konu-tarafsız ipucu, düşük güven için logprobs", async () => {
     const { client, bodies } = fakeClient();
     const result = await transcribeVoice(client, wav(), { signal: new AbortController().signal });
-    expect(VOICE_STT_MODEL).toBe("gpt-4o-transcribe");
+    // 10 Aralık 2026 (L-0): gpt-4o-transcribe 26 Şubat 2027'de kapanıyor; dosya ucunda yerine geçen gpt-transcribe.
+    expect(VOICE_STT_MODEL).toBe("gpt-transcribe");
     expect(VOICE_STT_LANGUAGE).toBe("tr");
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatchObject({ model: "gpt-4o-transcribe", language: "tr", response_format: "json", include: ["logprobs"] });
+    expect(bodies[0]).toMatchObject({ model: "gpt-transcribe", language: "tr", response_format: "json", include: ["logprobs"] });
     expect(bodies[0]!.prompt).toBe(buildTranscriptionPrompt());
-    expect(result).toMatchObject({ text: "Yarın sınav var.", model: "gpt-4o-transcribe", fallback: false, uncertain: [] });
+    expect(result).toMatchObject({ text: "Yarın sınav var.", model: "gpt-transcribe", fallback: false, uncertain: [] });
     expect(result.seconds).toBeCloseTo(1, 2);
   });
 
-  it("yalnız asıl model hata verirse mini yedeğe geçilir ve kayda geçer; ikisi de düşerse hata", async () => {
+  it("asıl çağrı hata verirse bir kez daha denenir ve kayda geçer; ikisi de düşerse hata", async () => {
     const log = vi.fn();
-    const { client, bodies } = fakeClient([VOICE_STT_MODEL]);
+    const { client, bodies } = fakeClient([], 1);
     const result = await transcribeVoice(client, wav(), { signal: new AbortController().signal, log });
-    expect(bodies.map((body) => body.model)).toEqual(["gpt-4o-transcribe", "gpt-4o-mini-transcribe"]);
+    expect(bodies.map((body) => body.model)).toEqual(["gpt-transcribe", "gpt-transcribe"]);
     expect(result).toMatchObject({ model: VOICE_STT_FALLBACK_MODEL, fallback: true });
     expect(log).toHaveBeenCalledWith("voice_stt_fallback", expect.objectContaining({ model: VOICE_STT_MODEL, fallback: VOICE_STT_FALLBACK_MODEL }));
-    const both = fakeClient([VOICE_STT_MODEL, VOICE_STT_FALLBACK_MODEL]);
+    const both = fakeClient([], 2);
     await expect(transcribeVoice(both.client, wav(), { signal: new AbortController().signal })).rejects.toThrow();
   });
 

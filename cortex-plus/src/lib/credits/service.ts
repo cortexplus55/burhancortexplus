@@ -547,6 +547,8 @@ export async function refundAbandonedDocumentReservations(
 export type UsageCode =
   | ActionCode
   | "TTS_SYNTHESIZE"
+  /** Ses modeli geçişi (10 Aralık 2026, L-0): ücreti eski modelde ödenmiş satırın yeni modelle yeniden seslendirilmesi (öğrenciden ücret alınmaz). */
+  | "TTS_MIGRATION"
   | "STT_TRANSCRIBE"
   /** Adaptive Learning Engine — orchestration (0 student credits). */
   | "ADAPTIVE_JEV"
