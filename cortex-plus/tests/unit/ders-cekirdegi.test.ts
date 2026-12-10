@@ -121,7 +121,10 @@ describe("seçilen gün tur kaydına ve kurulum sihirbazına gider", () => {
   it("kurulum sihirbazı taslağı yoksa tarihi bugün + turda seçilen gün ile açar (sunucudaki taslak yine geçerli)", () => {
     const wizard = readFileSync("src/components/parity/exam-create-wizard.tsx", "utf8").replace(/\r\n/g, "\n");
     expect(wizard).toContain('import { readTourProgress } from "@/lib/marketing/guest-tour-progress";');
-    expect(wizard).toMatch(/if \(local\) \{\s*applyDraft\(local\);\s*\} else \{[\s\S]*?const tourDays = readTourProgress\(\)\?\.days;\s*if \(tourDays\) setExamDate\(isoOf\(addDays\(tourDays\)\)\);\s*\}/);
+    // T-1 (10 Aralık 2026): turun günü yoksa mobil ilk açılışın aralığı (`firstRunExamLeadDays`).
+    expect(wizard).toMatch(
+      /if \(local\) \{\s*applyDraft\(local\);\s*\} else \{[\s\S]*?const tourDays = readTourProgress\(\)\?\.days;[\s\S]*?const leadDays = tourDays \?\? firstRunExamLeadDays\(readFirstRunAnswers\(\)\);\s*if \(leadDays\) setExamDate\(isoOf\(addDays\(leadDays\)\)\);\s*\}/,
+    );
     // Tur kaydı modülü pazarlama metni taşımaz (uygulama paketine girer).
     expect(readFileSync("src/lib/marketing/guest-tour-progress.ts", "utf8")).not.toMatch(/landing-journey/);
   });
