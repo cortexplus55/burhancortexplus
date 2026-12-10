@@ -1872,14 +1872,23 @@ html.cx-native .cx-skel--web {
   height: 52px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: 7px;
+  padding: 0 10px;
   border: 0;
   border-radius: 999px;
   font: inherit;
   font-size: 15px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+}
+/* 360 px: iki düğme yan yana tek satırda kalsın (kart içi ~140 px). */
+@media (max-width: 370px) {
+  .cxm-first-pick,
+  .cxm-first-camera {
+    font-size: 14px;
+    gap: 6px;
+  }
 }
 .cxm-first-pick {
   background: #ffffff;

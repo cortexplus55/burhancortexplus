@@ -140,9 +140,23 @@ for (const size of [
           overflow: document.documentElement.scrollWidth - window.innerWidth,
           buttons: [...document.querySelectorAll<HTMLElement>(".cxm-first-pick, .cxm-first-camera")].map((node) => Math.round(node.getBoundingClientRect().height)),
           rows: [...document.querySelectorAll<HTMLElement>(".cxm-first-row")].map((node) => Math.round(node.getBoundingClientRect().height)),
+          // Düğme yazısı tek satırda ve düğmeye sığar (360 px'te "Fotoğraf çek" iki satıra kırılıyordu).
+          oneLine: [...document.querySelectorAll<HTMLElement>(".cxm-first-pick, .cxm-first-camera")].map((node) => {
+            const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+            let wraps = false;
+            for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+              if (!text.textContent?.trim()) continue;
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              // Kırılan yazı düğümü birden çok satır kutusu verir.
+              if ([...range.getClientRects()].filter((rect) => rect.width > 0).length > 1) wraps = true;
+            }
+            return !wraps && node.scrollWidth <= node.clientWidth;
+          }),
         }));
         expect(result.overflow).toBeLessThanOrEqual(0);
         expect(result.buttons).toEqual([52, 52]);
+        expect(result.oneLine).toEqual([true, true]);
         expect(result.rows.every((height) => height >= 68)).toBe(true);
         await shot(page, `ilk-ekran-${scheme}-${size.width}x${size.height}`, (name) => testInfo.outputPath(name));
       });
