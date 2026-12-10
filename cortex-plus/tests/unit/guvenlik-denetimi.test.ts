@@ -227,6 +227,7 @@ describe("Kimlik: her API ucu sunucuda doğrulanmış oturuma, imzaya ya da aç�
     "src/app/api/payments/parent-link/checkout/route.ts": "imzalı veli bağlantısı",
     "src/app/api/payments/paytr/callback/route.ts": "PayTR imzası (HMAC, sabit sürede)",
     "src/app/api/webhooks/revenuecat/route.ts": "RevenueCat anahtarı (sabit sürede)",
+    "src/app/api/webhooks/apple-signin/route.ts": "Apple'ın imzalı bildirimi (JWS, Apple'ın açık anahtarlarıyla; G-3)",
     "src/app/api/uploads/phone/[token]/route.ts": "telefon yükleme kodu",
     "src/app/api/uploads/phone/[token]/prepare/route.ts": "telefon yükleme kodu",
     "src/app/api/uploads/phone/[token]/complete/route.ts": "telefon yükleme kodu",

@@ -16953,7 +16953,11 @@ a.cp-exam-search {
   color: var(--c-success, var(--c-text-muted));
 }
 .cp-set-methods li .cp-set-inline-link {
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
   flex-shrink: 0;
 }
 .cp-set-methods-note,
