@@ -68,14 +68,18 @@ for (const size of [
       await expect(page.getByRole("heading", { name: "Hangi konu?" })).toBeVisible();
       await expect(page.getByRole("group", { name: "Süzgeç" })).toBeVisible();
       await page.getByRole("button", { name: "Zayıf" }).click();
-      await expect(page.getByRole("radio")).toHaveCount(1);
-      await page.getByRole("radio", { name: /Mitoz bölünme/ }).click();
-      await expect(page.getByRole("button", { name: "Seçileni kullan" })).toBeVisible();
+      await expect(page.getByRole("checkbox")).toHaveCount(1);
+      await page.getByRole("checkbox", { name: /Mitoz bölünme/ }).click();
+      // Çoklu konu (10 Aralık 2026): Tümü süzgecine dönüp ikinci konu seçilir.
+      await page.getByRole("button", { name: "Tümü" }).click();
+      await page.getByRole("checkbox", { name: /Mayoz bölünme/ }).click();
+      await expect(page.getByRole("button", { name: "Seçilenleri kullan (2)" })).toBeVisible();
       await checkLayout(page, ".cxm-flow");
       await shot(page, `pr6-${size.width}-2-konular`, (name) => testInfo.outputPath(name));
 
-      await page.getByRole("button", { name: "Seçileni kullan" }).click();
+      await page.getByRole("button", { name: "Seçilenleri kullan (2)" }).click();
       await expect(page.getByRole("heading", { name: "Materyal" })).toBeVisible();
+      await expect(page.locator(".cxm-flow-material")).toHaveCount(2);
       await expect(page.getByRole("button", { name: /Podcast oluştur · \d+ Kredi/ })).toBeVisible();
       await checkLayout(page, ".cxm-flow");
       await shot(page, `pr6-${size.width}-3-materyal`, (name) => testInfo.outputPath(name));
@@ -97,6 +101,19 @@ for (const size of [
         page.getByRole("button", { name: /Podcast oluştur · \d+ Kredi/ }).click(),
       ]);
       expect(new URL(request.url()).searchParams.get("topic")).toBe("Biyoloji · Hücre Bölünmeleri");
+    });
+
+    test("iki konu: stüdyo isteği iki konuyu da taşır", async ({ page }) => {
+      await open(page, "/e2e/mobil/uret-kartlar");
+      await page.getByText("Biyoloji · Hücre Bölünmeleri").click();
+      await page.getByRole("checkbox", { name: /Mitoz bölünme/ }).click();
+      await page.getByRole("checkbox", { name: /Hücre döngüsü/ }).click();
+      await page.getByRole("button", { name: "Seçilenleri kullan (2)" }).click();
+      const [request] = await Promise.all([
+        page.waitForRequest((req) => req.url().includes("/studio/flashcard") && req.url().includes("baslat=1")),
+        page.getByRole("button", { name: /Kartları oluştur · \d+ Kredi/ }).click(),
+      ]);
+      expect(new URL(request.url()).searchParams.getAll("topics")).toEqual(["Mitoz bölünme", "Hücre döngüsü"]);
     });
 
     test("video: konu seçmeden devam yok; hazırlıksız boş durum", async ({ page }) => {

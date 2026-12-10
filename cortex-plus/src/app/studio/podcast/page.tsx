@@ -1,4 +1,5 @@
 import { PodcastStudio } from "@/components/learning/studio/podcast-studio";
+import { readStudioTopics, topicsDisplayLabel } from "@/lib/learning/studio-topics";
 import { getCreditCost } from "@/lib/credits/rules";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadCompletedDocumentOptions } from "@/lib/documents/document-options";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function PodcastStudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ topic?: string; documentId?: string; podcastId?: string; baslat?: string }>;
+  searchParams: Promise<{ topic?: string; topics?: string | string[]; documentId?: string; podcastId?: string; baslat?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const params = await searchParams;
@@ -46,10 +47,13 @@ export default async function PodcastStudioPage({
       }
     : null;
 
+  const initialTopics = readStudioTopics(params.topics);
   return (
     <PodcastStudio
       creditCost={creditCost}
-      initialTopic={params.topic ?? ""}
+      // Birden çok konu (10 Aralık 2026, "Ne hakkında olsun?"): `?topics=A&topics=B`; kutuda listenin adı görünür.
+      initialTopic={initialTopics.length ? topicsDisplayLabel(initialTopics) : (params.topic ?? "")}
+      initialTopics={initialTopics}
       documents={documents}
       initialDocumentId={initialDocumentId}
       library={(library ?? []).map((p) => ({

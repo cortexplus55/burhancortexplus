@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -43,12 +44,15 @@ const ITEM_COUNTS = [
 export function TrueFalseStudio({
   creditCost,
   initialTopic = "",
+  initialTopics = [],
   documents = [],
   initialDocumentId = null,
   autoStart = false,
 }: {
   creditCost: number | null;
   initialTopic?: string;
+  /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
+  initialTopics?: string[];
   documents?: StudioDocument[];
   initialDocumentId?: string | null;
   /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
@@ -86,6 +90,11 @@ export function TrueFalseStudio({
     (next) => void start(next),
   );
 
+  const withTopics = (text: string) => {
+    const topics = studioTopicsForRequest(text, initialTopic, initialTopics);
+    return topics ? { topics } : {};
+  };
+
   async function start(topic: string, options: { regenerate?: boolean } = {}) {
     if (sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
@@ -108,6 +117,7 @@ export function TrueFalseStudio({
       {
         topic,
         count,
+        ...withTopics(topic),
         ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },
