@@ -55,7 +55,8 @@ function activeTabs(path: string, chrome: "app" | "focus" | "exam" = "app") {
   const bottom = [...container.querySelectorAll<HTMLAnchorElement>(".cp-sor-bottomnav-link")];
   const current = (links: HTMLAnchorElement[]) =>
     links.filter((link) => link.getAttribute("aria-current") === "page").map((link) => ({
-      text: link.textContent?.trim(),
+      // T-1 (10 Aralık 2026): alt çubuk yalnız simge; ad erişilebilir adda.
+      text: link.getAttribute("aria-label") ?? link.textContent?.trim(),
       glass: link.classList.contains("cx-glass"),
     }));
   return { top: current(top), bottom: current(bottom) };

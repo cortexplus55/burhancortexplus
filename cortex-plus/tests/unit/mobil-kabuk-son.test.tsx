@@ -208,7 +208,7 @@ describe("tek ikon dili", () => {
         <Icon3D name="podcast" size={72} />
       </p>,
     );
-    expect(container.querySelector(".cx-emoji")?.textContent).toBe("🔥 ");
+    expect(container.querySelector(".cx-emoji")?.textContent).toBe("🔥");
     expect(container.querySelector("svg.cx-emoji-icon")?.getAttribute("aria-hidden")).toBe("true");
     expect(container.querySelector("p")?.textContent).toBe("🔥 İkiz soru");
     expect(container.querySelector("img.cp-icon3d")).toBeTruthy();

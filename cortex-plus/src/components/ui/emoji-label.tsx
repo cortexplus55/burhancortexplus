@@ -12,9 +12,9 @@ export function EmojiLabel({ text }: { text: string }) {
   if (!emoji || !Icon) return <>{text}</>;
   return (
     <>
-      <span className="cx-emoji">{emoji} </span>
+      <span className="cx-emoji">{emoji}</span>
       <Icon className="cx-emoji-icon" aria-hidden />
-      {rest}
+      {` ${rest}`}
     </>
   );
 }
