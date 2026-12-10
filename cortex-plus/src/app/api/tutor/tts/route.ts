@@ -3,6 +3,8 @@ import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { synthesizeCharged } from "@/lib/learning/audio-cache";
 import { tutorSpeechLines, TUTOR_TTS_MAX_INPUT } from "@/lib/speech/tutor-speech-lines";
+import { tutorSpeechStyle } from "@/lib/ai/speech";
+import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 
 /**
  * Öğretmen sohbetinin sesi (öğretmen v3, 21 Kasım 2026): yanıtın altındaki 🔊 ve "Yanıtları sesli oku" buradan çalar.
@@ -28,10 +30,12 @@ export async function POST(request: Request) {
   const lines = tutorSpeechLines(parsed.data.text);
   if (!lines.length) return errorResponse(400, "invalid_input");
 
+  // Öğretmen karakteri (10 Aralık 2026): ses ve ton hesaptaki seçimden; varsayılanda (Bilge) eskisiyle aynı.
+  const style = tutorSpeechStyle(teacherCharacterFromMetadata(guard.ctx.userMetadata));
   const result = await synthesizeCharged(
     guard.ctx.service,
     guard.ctx.userId,
-    lines.map((text) => ({ text, speaker: "ada" as const, style: "tutor" as const })),
+    lines.map((text) => ({ text, speaker: "ada" as const, style })),
   );
   if (!result.ok && result.reason === "insufficient_credits") {
     return creditRefusalResponse(result);

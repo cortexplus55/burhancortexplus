@@ -1,5 +1,6 @@
 import { BOARD_CARD_MAX } from "@/lib/tutor/realtime/config";
 import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { characterPromptLine, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 import { dailyMoodPromptLine, type DailyMood } from "@/lib/companion/daily-mood";
 
@@ -82,6 +83,8 @@ export function voicePrepMetaLine(prep: VoicePrepMeta): string | null {
 export type VoiceInstructionsInput = {
   prep: VoicePrepMeta;
   mood?: DailyMood | null;
+  /** Öğretmen karakteri (10 Aralık 2026): yalnız üslup; doğruluk kurallarından sonra. Varsayılanda satır yok. */
+  character?: TeacherCharacterId | null;
 };
 
 /** Yazı tabanlı ses motorunun sistem yönergesi (saf). Sıra dosya başındaki açıklamada. */
@@ -93,6 +96,8 @@ export function buildVoiceInstructions(input: VoiceInstructionsInput): string {
     VOICE_HEARING_RULE,
     VOICE_OUTPUT_FORMAT_RULES,
   ];
+  const characterLine = characterPromptLine(input.character);
+  if (characterLine) parts.push(characterLine);
   const moodLine = dailyMoodPromptLine(input.mood);
   if (moodLine) parts.push(moodLine);
   const meta = voicePrepMetaLine(input.prep);

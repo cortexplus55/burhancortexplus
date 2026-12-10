@@ -26,8 +26,11 @@ async function checkScreen(page: Page, info: TestInfo, label: string) {
     const height = window.innerHeight;
     const scr = document.querySelector<HTMLElement>(".cpfr .st .scr");
     const wide = scr ? scr.scrollWidth - scr.clientWidth : 0;
+    // Bilerek yana kayan şerit (10. adımın karakter kartları, 10 Aralık 2026): kartlar kaydırma için ekranın
+    // kenarından taşar; şeridin kendisi ekrana sığmalı (aşağıda), içindeki kartlar sayılmaz.
+    const carousel = document.querySelector<HTMLElement>("[data-character-carousel]");
     const outside = [...document.querySelectorAll<HTMLElement>(".cpfr .st *, .cpfr .bot *, .cpfr .top *")]
-      .filter((node) => node.offsetParent !== null)
+      .filter((node) => node.offsetParent !== null && !carousel?.contains(node))
       .map((node) => ({ node, box: node.getBoundingClientRect() }))
       .filter(({ box }) => box.width > 0 && (box.left < -0.5 || box.right > width + 0.5))
       .map(({ node }) => `${node.tagName}.${node.className}`);
@@ -42,6 +45,10 @@ async function checkScreen(page: Page, info: TestInfo, label: string) {
       .filter((item) => item.height < 44);
     const cta = document.querySelector<HTMLElement>(".cpfr .bot .cta");
     const ctaBottom = cta ? cta.getBoundingClientRect().bottom : 0;
+    if (carousel) {
+      const box = carousel.getBoundingClientRect();
+      if (box.left < -0.5 || box.right > width + 0.5) outside.push("şerit ekrana sığmıyor");
+    }
     return { wide, outside, small, ctaBottom, height };
   });
   await info.attach(label, { body: await page.screenshot(), contentType: "image/png" });

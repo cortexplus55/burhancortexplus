@@ -194,7 +194,8 @@ describe("kurallar (saf)", async () => {
       [fr.STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
       [fr.STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
       [fr.STEP.time]: "Şeridi sürükle, çalışma saatini seç.",
-      [fr.STEP.style]: "İstediğin an değiştirebilirsin.",
+      // 10 Aralık 2026 (PR-3): 10. adım öğretmen karakterini seçer.
+      [fr.STEP.style]: "Sesini dinle, sana uyanı seç. İstediğin an değiştirirsin.",
       [fr.STEP.source]: "Seçimini saklarız. Hesabın açılıp doğrulanınca ilk dersin bununla başlar.",
     });
     expect(fr.headlineFor(fr.STEP.focus, fr.EMPTY_ANSWERS)).toBe("~Sınavın ne zaman,/hangi ders *zor?*");
@@ -243,6 +244,7 @@ describe("ekran", async () => {
   const fr = await import("@/lib/platform/first-run");
   const storage = await import("@/lib/platform/first-run-storage");
   const { runNativeBackHandler } = await import("@/lib/platform/native-back-intercept");
+  const ch = await import("@/lib/teacher/characters");
 
   const tick = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
   const stepOf = () => Number(document.querySelector(".cpfr")?.getAttribute("data-step"));
@@ -338,7 +340,8 @@ describe("ekran", async () => {
     const sheet = screen.getByRole("dialog", { name: fr.COPY.saveLabel });
     expect(sheet.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Çalışma planını kaydet.");
     expect(sheet.textContent).toContain(fr.COPY.sheetBody);
-    expect(sheet.textContent).toContain("45 dk / gün · Akşam · Adım adım");
+    // 10 Aralık 2026 (PR-3): profil satırında anlatım stili yerine öğretmen karakteri (varsayılan Bilge).
+    expect(sheet.textContent).toContain("45 dk / gün · Akşam · Bilge");
     // Kayıtta onay açık ve okumalı: "devam ederek kabul" satırı yok, yaş ve iki ayrı kutu var.
     expect(sheet.textContent).not.toContain("Devam ederek Kullanım Koşulları");
     expect(sheet.querySelector('[data-row="age"]')).not.toBeNull();
@@ -737,7 +740,79 @@ describe("ekran", async () => {
     expect(screen.getByText("Hatırlatma 19:00 · bildirimlere izin verirsen gelir.")).toBeTruthy();
     next();
     expect(stepOf()).toBe(fr.STEP.style);
-    expect(screen.getByRole("radiogroup", { name: fr.COPY.styleLabel })).toBeTruthy();
+    // 10 Aralık 2026 (PR-3): anlatım stili yerine öğretmen karakteri.
+    expect(screen.getByRole("radiogroup", { name: fr.COPY.characterLabel })).toBeTruthy();
+  });
+
+  it("10. adım öğretmen karakteri (PR-3): üç kart, varsayılan Bilge; seçim örnek cevabı yazar; 'Sesini dinle' kendiliğinden çalmaz; ok tuşları; cevaplara girer", () => {
+    class FakeAudio {
+      static made: FakeAudio[] = [];
+      src = "";
+      paused = true;
+      currentTime = 0;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        FakeAudio.made.push(this);
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+    }
+    vi.stubGlobal("Audio", FakeAudio);
+    render(<NativeFirstRun onClose={() => undefined} />);
+    next();
+    fireEvent.change(screen.getByLabelText(fr.COPY.nameLabel), { target: { value: "Elif" } });
+    next();
+    choose(/Üniversite Vize/);
+    next();
+    choose("Tıp");
+    next();
+    for (let i = 0; i < 2; i += 1) {
+      choose(fr.COPY.skip);
+      tick(1200);
+    }
+    next();
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.slideLabel }), { detail: 0 });
+    tick(3000);
+    next();
+    expect(stepOf()).toBe(fr.STEP.style);
+    expect(screen.getByRole("heading", { level: 1 }).textContent?.replace(/\s+/g, " ")).toContain("Öğretmenin nasıl biri olsun?");
+    const group = screen.getByRole("radiogroup", { name: fr.COPY.characterLabel });
+    const radios = [...group.querySelectorAll('[role="radio"]')].map((node) => node.getAttribute("data-character"));
+    expect(radios).toEqual(["aras", "bilge", "duru"]);
+    expect(screen.getByRole("radio", { name: /^Bilge/ }).getAttribute("aria-checked")).toBe("true");
+    tick(3000);
+    const { TEACHER_CHARACTERS } = ch;
+    expect(document.querySelector(".chx .bub.ai")?.textContent).toContain(TEACHER_CHARACTERS[1].sample);
+    // Ses kendiliğinden çalmaz.
+    expect(FakeAudio.made).toHaveLength(0);
+    fireEvent.click(screen.getByRole("radio", { name: /^Aras/ }));
+    expect(screen.getByRole("radio", { name: /^Aras/ }).getAttribute("aria-checked")).toBe("true");
+    tick(3000);
+    expect(document.querySelector(".chx .bub.ai")?.textContent).toContain(TEACHER_CHARACTERS[0].sample);
+    fireEvent.click(screen.getByRole("button", { name: fr.COPY.characterListen }));
+    expect(FakeAudio.made.at(-1)?.src).toBe("/ornek/ogretmen-aras.mp3");
+    expect(FakeAudio.made.at(-1)?.paused).toBe(false);
+    // Başka karaktere geçince çalan ses durur; ok tuşu seçimi taşır.
+    fireEvent.keyDown(screen.getByRole("radio", { name: /^Aras/ }), { key: "ArrowRight" });
+    expect(screen.getByRole("radio", { name: /^Bilge/ }).getAttribute("aria-checked")).toBe("true");
+    expect(FakeAudio.made.at(-1)?.paused).toBe(true);
+    fireEvent.keyDown(screen.getByRole("radio", { name: /^Bilge/ }), { key: "ArrowRight" });
+    expect(screen.getByRole("radio", { name: /^Duru/ }).getAttribute("aria-checked")).toBe("true");
+    next();
+    expect(stepOf()).toBe(fr.STEP.source);
+    choose(/Fotoğraf çek/);
+    next();
+    tick(12_000);
+    // Plan kartında öğretmen karakteri; kayıt sayfası açılınca cevaplar karakteri taşır.
+    expect(document.querySelector(".cpfr")?.textContent).toContain("Canlı ve neşeli");
+    choose(fr.COPY.save);
+    expect(screen.getByRole("dialog", { name: fr.COPY.saveLabel }).textContent).toContain("Duru");
   });
 
   it("kapı: yalnız uygulamada, kayıt ve girişte, cihaz başına bir kez; eski karşılamayı görmüş cihaz görmez", async () => {

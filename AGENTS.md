@@ -4181,3 +4181,31 @@ Bekçi: `mobil-dogrudan-kayit.test.ts` (onay kuralı ve iletiler, ortak hesap a�
 kayıt sayfanın içinde biter ve ana ekran açılır; TYT'de sınıf sorusu; okuma penceresi açıkken geri tuşu), e2e `mobil-uygulama.spec.ts`
 (390×844 baştan sona: eksik vurgusu, onaylar, istek gövdesi ve sunucu hatası sayfada; 360×800 ve 390×844: okuma penceresi
 görünür, eksik satır ekranda, dokunma ≥ 44 px, klavyede "Hesabımı aç" görünür).
+
+## Öğretmen karakterleri (10 Aralık 2026, PR-3) — Aras, Bilge, Duru: üslup ve ses birlikte
+
+Mobil kalite paketinin üçüncü PR'ı (Burhan'ın kararı: öğrenci sesin cinsiyetini değil öğretmenin **kim olduğunu** seçer).
+4 Aralık'ın canlı sesli öğretmendeki "Kadın Hoca / Erkek Hoca" seçimi ve 6 Aralık'ın ilk açılış 10. adımındaki "Öğretmenin
+nasıl anlatsın?" (anlatım stili) seçimi **bilerek değişti**. Göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Tek kaynak:** üç karakter (Aras net ve öz, Bilge sakin ve sabırlı, Duru canlı ve neşeli), her birinde ad, etiket, tarif, üslup satırı (≤400), kısa hâli (≤160), ses, ton, örnek cevap (≤2 cümle) ve örnek sesi. Üslup satırı yalnız üslubu söyler (cümle uzunluğu, tempo, benzetme, takdirin biçimi); doğruluk, kaynak, sayı, kredi, sınav sözü geçmez (bekçi tarar). Robotik açılış yasağı ve sıcak takdir kuralları her karakterde geçerli | `src/lib/teacher/characters.ts` |
+| **Varsayılan Bilge = bugünkü davranış:** üslup satırı boş, ses `marin`, ton `TUTOR_SPEECH_STYLE` (metin bayt bayt aynı, artık `characters.ts`'te; `speech.ts` yeniden dışa verir). Seçimi olmayan öğrencinin sohbet istemi, sesli öğretmen yönergesi, Eğitmene Sor ve Farklı anlat istemi ve ses önbelleği anahtarı (`<model>|marin|tutor|metin`) birebir aynı. Aras ve Duru üstüne satır ekler; seslendirme üslubu `tutor:aras` / `tutor:duru` (kendi anahtarları) | `speech.ts` (`tutorSpeechStyle`, `SpeechStyle`) |
+| **Saklama:** hesap düzeyinde tercih sütunu yok (`learning_preferences` hazırlığa ait); göç yazmamak için seçim oturum kaydının kullanıcı bilgisinde (`user_metadata.teacher_character`, `PATCH /api/teacher/character`, öğrencinin kendi oturumuyla). API kapısı kullanıcı bilgisini zaten okuduğu kullanıcıdan verir (`ApiContext.userMetadata`; ek istek yok). Değer güvenlik ya da ödeme kararına girmez. Bu cihazda yansısı: canlı sesli öğretmenin ses ayarı (her karakterin tek sesi) | `api/teacher/character`, `guards.ts`, `character-client.ts` |
+| **Bağlandığı yerler:** ana ve hazırlık sohbeti (üslup satırı `TOPIC_FREEDOM_RULE`, korkuluk ve `CHAT_NATURAL_VOICE`'tan SONRA; hazırlık sohbetinde öğrenci satırlarına), Eğitmene Sor ve adımı Farklı anlat (kısa hâli), "Sesli oku" (`/api/tutor/tts`: ses ve ton hesaptaki seçimden), canlı sesli öğretmen (yönergeye üslup satırı, cümle seslendirmesine karakterin tonu; ses listesi karakterlerden) | `chat/route.ts`, `coach/route.ts`, `reexplain/route.ts`, `tutor/tts`, `realtime-instructions.ts`, `voice-speech.ts`, `session.ts` |
+| **Girmediği yerler:** ders, test, kart, doğru/yanlış, podcast, video ve deneme motorları (ortak, denetimli içerik; bekçi bu dosyalarda karakter satırı arar) | — |
+| **Canlı sesli öğretmen:** `REALTIME_VOICE_OPTIONS` karakterlerden türer; sunucu yalnız karakter seslerini kabul eder (`marin`, `cedar`, `coral`). Eski kayıtlı tercih kaybolmaz: `marin` Bilge'nin, `cedar` Aras'ın sesi. Ses ayarları penceresinde "Öğretmenin sesi" yerine karakter seçici (ad, etiket, "Dinle"); hız ve Bas-Konuş aynen; seçim sonraki görüşmede ve hesaba da yazılır | `config.ts`, `realtime-voice-settings.tsx`, `realtime-voice-bar.tsx` |
+| **İlk açılışın 10. adımı:** adım sayısı 12 kalır; `STEP.style` karakter seçer ("~Öğretmenin/nasıl biri *olsun?*", "Sesini dinle, sana uyanı seç. İstediğin an değiştirirsin."). Yatay şeritte üç kart (kaydırma, dokunma, ok tuşları; radyo grubu), varsayılan Bilge ortada; görsel kurdeleden türeyen soyut biçim (Aras düz ve keskin, Duru sık dalga, Bilge geniş dalga; maskot ve insan yok); altta örnek cevap daktiloyla ve "Sesini dinle". Ses kendiliğinden çalmaz; kaydırınca, başka karaktere geçince ve adımdan çıkınca durur; hareket azaltmada geçiş ve yazı anında. Anlatım yöntemi (`style`) varsayılanla kalır, alan korunur; `FirstRunAnswers.character`. Plan kartı ve kayıt sayfasının profil satırı karakteri yazar. Girişten sonra seçim hesaba yazılır (varsayılan yazılmaz) | `native-first-run.tsx`, `first-run.ts`, `ribbon.tsx` (`CharacterRibbon`), `first-run-sync.ts` |
+| **Ayarlar → Profil ve öğrenme → "Öğretmenin"** (web'de de): satır seçili karakteri yazar, pencerede aynı seçici; seçim anında hesaba ve bu cihazın ses ayarına. Sayfa ek sorgu yapmaz (seçim oturumdaki kullanıcıdan). Eski "Öğretmen sesi" (cihazın kendi sesi, öğrenme tercihleri penceresi) ayrı ayardır, dokunulmadı | `teacher-character-setting.tsx`, `teacher-character-picker.tsx` |
+| **Ses örnekleri:** tek seferlik yerel betik (`npx tsx scripts/ogretmen-ses-ornekleri.mjs`): karakter başına 1-3 aday (OpenAI belgesindeki 13 sesten), her aday Türkçe yazıya döktürülüp metinle karşılaştırılır (en az tanıma hatası), en çok 8 sn / 150 KB. Seçilen: Aras `cedar`, Bilge `marin`, Duru `coral` (üçü de %0 hata). Çıktı `public/ornek/ogretmen-*.mp3` ve `ogretmen-ornekleri.json`; adaylar ve ölçüm `docs/delivery/ses-adaylari/`. Çalışma anında model çağrısı yok. Son söz Burhan'da (dinleyip değiştirebilir) | `scripts/ogretmen-ses-ornekleri.mjs` |
+
+**Not (kurucu):** OpenAI belgesine göre seslendirme modeli `gpt-4o-mini-tts` **6 Ocak 2027'de kapanıyor** (belge Realtime
+API'ye geçişi öneriyor; o model `/v1/audio/speech` ucunda yok). "Sesli oku", podcast sesi, canlı sesli öğretmenin cümle
+seslendirmesi ve bu örnekler o modeli kullanıyor; kapanmadan önce ayrı bir iş gerekir.
+
+Bekçi: `ogretmen-karakterleri.test.tsx` (varsayılanda istem ve anahtar bayt bayt, ton metni, üslup sınırı ve yasak sözcük,
+eski ses eşlemesi, sunucu bilinmeyen sesi reddeder, içerik motorlarında karakter yok, "Sesli oku" üslubu, karakter ucu, ses
+örnekleri, seçici ve Ayarlar satırı, girişten sonra yazım), `mobil-ilk-acilis-v2.test.tsx` (10. adım), e2e
+`ogretmen-karakterleri.spec.ts` (360×800 ve 390×844: şerit, ortalama, seçim, dinle, kaydırma, hareket azaltma; Ayarlar
+satırı web 1280 ve uygulama 390), `canli-ses.spec.ts` (ses ayarları penceresi).

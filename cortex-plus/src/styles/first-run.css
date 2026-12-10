@@ -1788,3 +1788,125 @@
 .cpfr .cs .cp-age-guardian {
   margin-top: 8px;
 }
+
+/* 10. adım: öğretmen karakteri (10 Aralık 2026, PR-3). Yatay kaydırılan üç kart; seçili kart ortada ve beyaz halkalı.
+   Kartın görseli kurdeleden türeyen soyut biçim (`CharacterRibbon`); maskot ya da insan çizimi yok. */
+.cpfr .chs {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  margin: 18px -20px 0;
+  padding: 6px 20px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 20px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.cpfr .chs::-webkit-scrollbar {
+  display: none;
+}
+.cpfr .chc {
+  display: flex;
+  flex: 0 0 62%;
+  max-width: 230px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 150px;
+  padding: 14px 10px 12px;
+  border: 0;
+  border-radius: 24px;
+  background: #0f0f12;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+  color: #c9c9d1;
+  font: inherit;
+  scroll-snap-align: center;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+.cpfr .chc:first-child {
+  margin-left: calc(19% - 20px);
+}
+.cpfr .chc:last-child {
+  margin-right: calc(19% - 20px);
+}
+.cpfr .chc b {
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: -0.01em;
+}
+.cpfr .chc .mono {
+  color: #8f8f99;
+}
+.cpfr .chc.on {
+  background: #17171b;
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+.cpfr .chc:not(.on) {
+  transform: scale(0.94);
+}
+.cpfr .chc:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 3px;
+}
+.cpfr .chb {
+  margin: 10px 4px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #9a9aa4;
+  text-align: center;
+}
+.cpfr .chx {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 22px;
+  background: #0b0b0d;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.cpfr .chl {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #17171b;
+  color: #e7e7ec;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cpfr .chl[aria-pressed="true"] {
+  background: #fff;
+  color: #050506;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cpfr .chc {
+    transition: none;
+  }
+  .cpfr .chs {
+    scroll-behavior: auto;
+  }
+}
+@media (max-height: 720px) {
+  .cpfr .chc {
+    min-height: 128px;
+    padding: 10px 8px;
+  }
+  .cpfr .chx {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+}

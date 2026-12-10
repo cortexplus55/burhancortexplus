@@ -1,0 +1,177 @@
+/*
+  Öğretmen karakteri seçicisi (10 Aralık 2026, PR-3): Ayarlar penceresi ve canlı sesli öğretmenin ses ayarları. Renkler
+  belirteçlerden (iki tema); seçili satır basamak rengi ve ince halka, kenarlık yok. Dokunma hedefleri en az 44 px.
+*/
+.cx-tcp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cx-tcp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 20px;
+  background: var(--cx-bg-2, #172033);
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+.cx-tcp-row[data-on] {
+  background: var(--cx-bg-3, #1e293b);
+  box-shadow: inset 0 0 0 1.5px var(--cx-text-primary, #fff);
+}
+.cx-tcp-pick {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--cx-text-primary, #fff);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cx-tcp-art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--cx-bg-1, #0f172a);
+}
+.cx-tcp-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.cx-tcp-text strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cx-tcp-tag {
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cx-text-secondary, #94a3b8);
+}
+.cx-tcp-blurb {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--cx-text-secondary, #94a3b8);
+}
+.cx-tcp-listen {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-1, #0f172a);
+  color: var(--cx-text-primary, #fff);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cx-tcp-listen svg {
+  width: 16px;
+  height: 16px;
+}
+.cx-tcp-listen[aria-pressed="true"] {
+  background: var(--cx-text-primary, #fff);
+  color: var(--cx-text-inverted, #090a0f);
+}
+.cx-tcp :is(button):focus-visible {
+  outline: 1px solid var(--cx-focus, #22d3ee);
+  outline-offset: 3px;
+}
+.cx-tcp--compact .cx-tcp-art {
+  width: 52px;
+  height: 36px;
+}
+.cx-tcp--compact .cx-tcp-pick {
+  min-height: 48px;
+}
+
+/* Ayarlar satırı ve penceresi */
+.cx-tcs-dialog {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 85;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  padding: 20px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  border-radius: 28px 28px 0 0;
+  background: var(--cx-bg-1, #0f172a);
+  color: var(--cx-text-primary, #fff);
+  box-shadow: var(--cx-shadow-sheet, 0 -12px 40px rgba(0, 0, 0, 0.5));
+}
+@media (min-width: 640px) {
+  .cx-tcs-dialog {
+    inset: 50% auto auto 50%;
+    width: min(480px, calc(100vw - 32px));
+    transform: translate(-50%, -50%);
+    border-radius: 32px;
+  }
+}
+.cx-tcs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 84;
+  background: var(--cx-dim, rgba(0, 0, 0, 0.8));
+}
+.cx-tcs-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.cx-tcs-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.cx-tcs-head p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--cx-text-secondary, #94a3b8);
+}
+.cx-tcs-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-2, #172033);
+  color: var(--cx-text-primary, #fff);
+  cursor: pointer;
+}
+.cx-tcs-close svg {
+  width: 18px;
+  height: 18px;
+}
+.cx-tcs-note {
+  margin: 12px 4px 0;
+  font-size: 13px;
+  color: var(--cx-text-secondary, #94a3b8);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-tcp-row {
+    transition: none;
+  }
+}

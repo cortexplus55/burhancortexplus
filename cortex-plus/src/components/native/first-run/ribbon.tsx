@@ -75,3 +75,75 @@ export function FirstRunRibbon() {
     </div>
   );
 }
+
+/* ── Öğretmen karakterlerinin soyut biçimi (10 Aralık 2026, PR-3) ───────────────────────────────────────────────────
+   Maskot, insan ya da çizim yok: kurdelenin iplikleri karakterin temposuyla. Aras düz ve keskin (az kıvrım), Duru hızlı
+   ve sık dalgalı, Bilge yavaş ve geniş dalga. Üçü aynı kurdele paletinden, farklı ton ağırlığıyla (`hue`). Yollar saf
+   hesap; yeni görsel dosyası yok. */
+
+type CharacterShape = "aras" | "duru" | "bilge";
+
+/** Bir ipliğin yolu (genişlik 120, yükseklik 72 kutuda; `shift` iplikler arası dikey kayma). */
+export function characterStrandPath(shape: CharacterShape, shift: number): string {
+  const y = 36 + shift;
+  if (shape === "aras") {
+    // Düz giriş, tek keskin kırılma, düz çıkış.
+    return `M0 ${(y + 10).toFixed(1)} L46 ${(y + 10).toFixed(1)} L74 ${(y - 10).toFixed(1)} L120 ${(y - 10).toFixed(1)}`;
+  }
+  const waves = shape === "duru" ? 4 : 1;
+  const amplitude = shape === "duru" ? 9 : 16;
+  const step = 120 / (waves * 2);
+  let d = `M0 ${y.toFixed(1)}`;
+  for (let index = 0; index < waves * 2; index += 1) {
+    const x0 = index * step;
+    const dir = index % 2 === 0 ? -1 : 1;
+    const peak = (y + dir * amplitude).toFixed(1);
+    d += ` C${(x0 + step * 0.36).toFixed(1)} ${peak} ${(x0 + step * 0.64).toFixed(1)} ${peak} ${(x0 + step).toFixed(1)} ${y.toFixed(1)}`;
+  }
+  return d;
+}
+
+const CHARACTER_SHIFTS = [-10, -5, 0, 5, 10];
+
+export function CharacterRibbon({
+  shape,
+  from,
+  to,
+  size = 120,
+}: {
+  shape: CharacterShape;
+  from: string;
+  to: string;
+  size?: number;
+}) {
+  const gradient = `cpfr-ch-${shape}`;
+  return (
+    <svg
+      className="cpfr-ch"
+      data-shape={shape}
+      width={size}
+      height={(size * 72) / 120}
+      viewBox="0 0 120 72"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradient} x1="0" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={from} />
+          <stop offset="1" stopColor={to} />
+        </linearGradient>
+      </defs>
+      {CHARACTER_SHIFTS.map((shift, index) => (
+        <path
+          key={shift}
+          d={characterStrandPath(shape, shift)}
+          stroke={`url(#${gradient})`}
+          strokeWidth={index === 2 ? 3.2 : 1.4}
+          strokeLinecap="round"
+          strokeLinejoin={shape === "aras" ? "miter" : "round"}
+          opacity={index === 2 ? 1 : 0.45 + 0.1 * (2 - Math.abs(index - 2))}
+        />
+      ))}
+    </svg>
+  );
+}

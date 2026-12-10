@@ -34,6 +34,8 @@ import { FounderBadge } from "@/components/student/founder-chip";
 import { DialogLink } from "@/components/parity/dialog-link";
 import { WorkCapacityCard } from "@/components/profile/work-capacity-card";
 import { TutorMemoryCard } from "@/components/settings/tutor-memory-card";
+import { TeacherCharacterSetting } from "@/components/settings/teacher-character-setting";
+import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { AppLockSetting } from "@/components/native/app-lock-setting";
 import { DuelBlocksCard } from "@/components/settings/duel-blocks-card";
 import "@/styles/report-card.css";
@@ -151,6 +153,8 @@ export default async function AyarlarPage() {
               { href: "/ayarlar?dialog=profile&sekme=tercihler", icon: BookOpenCheck, title: "Öğrenme tercihleri", hint: "Öğretmen stili, günlük hedef, öneriler, okuma ve ses" },
             ]}
           />
+          {/* Öğretmen karakteri (10 Aralık 2026, PR-3): seçim oturum kaydında; sayfa ek sorgu yapmaz. */}
+          <TeacherCharacterSetting initial={teacherCharacterFromMetadata(user.user_metadata)} />
         </Group>
 
         {/* Öğretmen v3 (teacher.v2): öğretmen notları. Sorgu bütçesine girmez; bileşen notları açılınca uçtan ister,

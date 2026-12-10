@@ -2,6 +2,7 @@ import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, studySlotLabel, type StudyHour } from 
 import { CREDIT_COSTS, WELCOME_CREDITS, WELCOME_CTA } from "@/lib/credits/config";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
 import { SUBJECT_OPTIONS } from "@/lib/parity/signup";
+import { DEFAULT_TEACHER_CHARACTER, isTeacherCharacterId, teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 
 /**
  * Mobil uygulamanın ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026). Saf: adımlar, seçenekler, metinler,
@@ -74,6 +75,11 @@ export type FirstRunAnswers = {
   source: SourceId | "";
   /** Kayıt sayfasında sorulan tek soru (10 Aralık 2026, PR-2): ayrıntı sınıfı söylemiyorsa (TYT/AYT) sınıf. */
   grade: string;
+  /**
+   * Öğretmen karakteri (10 Aralık 2026, PR-3): 10. adım artık bunu seçer. Anlatım yöntemi (`style`) varsayılanla kalır;
+   * alan korunur (kayıt ön dolumu bozulmasın). Girişten sonra hesaba yazılır (`first-run-sync.ts`).
+   */
+  character: TeacherCharacterId;
 };
 
 export const EMPTY_ANSWERS: FirstRunAnswers = {
@@ -88,6 +94,7 @@ export const EMPTY_ANSWERS: FirstRunAnswers = {
   style: "adim",
   source: "",
   grade: "",
+  character: DEFAULT_TEACHER_CHARACTER,
 };
 
 export const MINUTES_MIN = 5;
@@ -245,7 +252,7 @@ export const HEADLINES: Partial<Record<number, string>> = {
   [STEP.demo]: "~Hocanın kuralı/her şeyin *önünde.*",
   [STEP.minutes]: "~Günde ne kadar/*ayırabilirsin?*",
   [STEP.time]: "~Genelde ne zaman/*çalışırsın?*",
-  [STEP.style]: "~Öğretmenin/nasıl *anlatsın?*",
+  [STEP.style]: "~Öğretmenin/nasıl biri *olsun?*",
   [STEP.source]: "~İlk dersin için/neyle *başlayalım?*",
 };
 
@@ -256,7 +263,7 @@ export const SUBS: Partial<Record<number, string>> = {
   [STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
   [STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
   [STEP.time]: "Şeridi sürükle, çalışma saatini seç.",
-  [STEP.style]: "İstediğin an değiştirebilirsin.",
+  [STEP.style]: "Sesini dinle, sana uyanı seç. İstediğin an değiştirirsin.",
   [STEP.source]: "Seçimini saklarız. Hesabın açılıp doğrulanınca ilk dersin bununla başlar.",
 };
 
@@ -294,6 +301,9 @@ export const COPY = {
   locked: "Hedef kilitlendi",
   timeLabel: "Çalışma saati",
   styleLabel: "Anlatım stili",
+  characterLabel: "Öğretmenin",
+  characterListen: "Sesini dinle",
+  characterStop: "Durdur",
   styleQuestion: "5 kg’lık cismin ağırlığı kaç N?",
   firstStep: "İlk adım",
   firstStepWait: "Hesabın doğrulanınca başlar",
@@ -684,8 +694,14 @@ export function parseAnswers(raw: string | null | undefined): FirstRunAnswers | 
       style: STYLES.some((item) => item.id === value.style) ? (value.style as StyleId) : EMPTY_ANSWERS.style,
       source: SOURCES.find((item) => item.id === value.source)?.id ?? "",
       grade: typeof value.grade === "string" && (SIGNUP_GRADE_CHOICES as readonly string[]).includes(value.grade) ? value.grade : "",
+      character: isTeacherCharacterId(value.character) ? value.character : DEFAULT_TEACHER_CHARACTER,
     };
   } catch {
     return null;
   }
+}
+
+/** Seçili öğretmen karakteri (10. adım; 10 Aralık 2026). */
+export function characterOf(answers: FirstRunAnswers) {
+  return teacherCharacter(answers.character);
 }
