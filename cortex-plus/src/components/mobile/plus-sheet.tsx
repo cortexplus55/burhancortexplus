@@ -1,0 +1,134 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, type RefObject } from "react";
+import { Dialog } from "@base-ui/react/dialog";
+import { Camera, ChevronRight, FileText, Images, PencilLine, X } from "lucide-react";
+import { Icon3D } from "@/components/ui/icon-3d";
+import { PLUS_ALL_TOOLS, PLUS_CLOSE_LABEL, plusGroups, type PlusItem } from "@/lib/mobile/home";
+import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
+import { triggerHaptic } from "@/lib/platform/native";
+import "@/styles/mobile.css";
+
+const SEND_ICON = { kamera: Camera, foto: Images, dosya: FileText, yaz: PencilLine } as const;
+
+export const PLUS_SHEET_TITLE = "Ne yapmak istersin?";
+
+/**
+ * "+" eylem sayfası (10 Aralık 2026, PR-4): telefonda alttan sayfa, masaüstünde aynı liste ortada. Odak tuzağı; Esc,
+ * dışarı dokunuş ve Android geri tuşu kapatır; odak açan düğmeye döner. Gruplar `plusGroups` (saf); her stüdyo satırında
+ * kredi bedeli (`actionCreditCost`). Oyun, simülasyon ve "öğrenme uygulamaları" grubu yok.
+ */
+export function PlusSheet({
+  open,
+  onOpenChange,
+  lastPrepId,
+  returnFocusRef,
+  onNavigate,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  lastPrepId: string | null;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  onNavigate?: (href: string) => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    setNativeBackHandler(() => {
+      onOpenChange(false);
+      return true;
+    });
+    return () => setNativeBackHandler(null);
+  }, [open, onOpenChange]);
+
+  const groups = plusGroups(lastPrepId);
+  const row = (item: PlusItem, featured: boolean, groupId: string) => {
+    const SendIcon = groupId === "gonder" ? SEND_ICON[item.id as keyof typeof SEND_ICON] : null;
+    return (
+      <Link
+        key={item.id}
+        href={item.href}
+        className="cxm-row"
+        data-featured={featured || undefined}
+        data-plus-item={item.id}
+        onClick={() => {
+          void triggerHaptic("light");
+          onNavigate?.(item.href);
+          onOpenChange(false);
+        }}
+      >
+        <span className="cxm-row-icon" aria-hidden style={item.accent ? { color: item.accent } : undefined}>
+          {SendIcon ? <SendIcon /> : item.icon ? <Icon3D name={item.icon} size={32} /> : null}
+        </span>
+        <span className="cxm-row-text">
+          <strong>{item.title}</strong>
+          <span>{item.blurb}</span>
+        </span>
+        {item.cost ? <span className="cxm-row-cost">{item.cost}</span> : <ChevronRight className="cxm-row-chev" aria-hidden />}
+      </Link>
+    );
+  };
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="cxm-sheet-backdrop" />
+        <Dialog.Popup className="cxm-sheet" finalFocus={returnFocusRef} data-plus-sheet>
+          <div className="cxm-sheet-grip" aria-hidden />
+          <div className="cxm-sheet-head">
+            <Dialog.Title render={<h2 />}>{PLUS_SHEET_TITLE}</Dialog.Title>
+            <Dialog.Close className="cxm-sheet-close" aria-label={PLUS_CLOSE_LABEL}>
+              <X aria-hidden />
+            </Dialog.Close>
+          </div>
+          <div className="cxm-sheet-body">
+            {groups.map((group) => (
+              <section key={group.id} className="cxm-group" aria-labelledby={`cxm-g-${group.id}`}>
+                <h3 id={`cxm-g-${group.id}`} className="cxm-group-title">
+                  {group.title}
+                </h3>
+                <div className={group.id === "gonder" ? "cxm-send" : "cxm-rows"}>
+                  {group.id === "gonder"
+                    ? group.items.map((item) => {
+                        const SendIcon = SEND_ICON[item.id as keyof typeof SEND_ICON];
+                        return (
+                          <Link
+                            key={item.id}
+                            href={item.href}
+                            className="cxm-send-btn"
+                            data-plus-item={item.id}
+                            onClick={() => {
+                              void triggerHaptic("light");
+                              onNavigate?.(item.href);
+                              onOpenChange(false);
+                            }}
+                          >
+                            <span className="cxm-send-icon" aria-hidden>
+                              <SendIcon />
+                            </span>
+                            <span>{item.title}</span>
+                          </Link>
+                        );
+                      })
+                    : group.items.map((item) => row(item, Boolean(group.featured), group.id))}
+                </div>
+              </section>
+            ))}
+            <Link
+              href={PLUS_ALL_TOOLS.href}
+              className="cxm-all"
+              data-plus-item="tum-araclar"
+              onClick={() => {
+                onNavigate?.(PLUS_ALL_TOOLS.href);
+                onOpenChange(false);
+              }}
+            >
+              {PLUS_ALL_TOOLS.title}
+              <ChevronRight aria-hidden />
+            </Link>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
