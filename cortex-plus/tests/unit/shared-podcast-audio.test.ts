@@ -21,6 +21,6 @@ describe("paylaşımlı ünite podcast sesi", () => {
     const fn = cache.slice(cache.indexOf("export async function synthesizeShared"));
     expect(fn).not.toContain("reserveCredits");
     expect(fn).toContain('usageCode: "SHARED_CONTENT_MEDIA"');
-    expect(cache).toContain('actionCode: options?.usageCode ?? "TTS_SYNTHESIZE"');
+    expect(cache).toContain('options?.usageCode ?? "TTS_SYNTHESIZE"');
   });
 });

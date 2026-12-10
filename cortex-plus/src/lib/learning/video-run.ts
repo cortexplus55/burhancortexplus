@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { env } from "@/lib/env";
+import { liveModel } from "@/lib/ai/model-retirement";
 import { recordUsage, type UsageCode } from "@/lib/credits/service";
 import { synthesizeLine } from "@/lib/ai/speech";
 import { AUDIO_BUCKET } from "@/lib/learning/audio-cache";
@@ -170,7 +171,8 @@ export const IMAGE_MODEL_FALLBACKS = ["gpt-image-2.6-flare", "gpt-image-2.6-sunb
 let workingImageModel: string | null = null;
 
 export function imageModelLadder(configured: string, working: string | null = workingImageModel): string[] {
-  return [...new Set([working, configured, ...IMAGE_MODEL_FALLBACKS].filter((model): model is string => Boolean(model)))];
+  const models = [working, configured, ...IMAGE_MODEL_FALLBACKS].filter((model): model is string => Boolean(model)).map((model) => liveModel(model));
+  return [...new Set(models)];
 }
 
 /** Modelin bu projede olmadığını söyleyen hata (başka bir 400 — ör. parametre — sıradakine geçirmez). */

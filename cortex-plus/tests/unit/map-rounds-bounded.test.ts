@@ -77,7 +77,8 @@ describe("bounded map round progress labels", () => {
   it("exposes outline model routing constants", () => {
     // 27 Ekim 2026: kısa not da güçlü modele gider; eski 12 sayfa eşiği artık yönlendirmez.
     expect(OUTLINE_MINI_PAGE_LIMIT).toBe(12);
-    expect(outlineStandardModel()).toMatch(/mini|4o/i);
+    // 10 Aralık 2026: gpt-4o-mini kapanıyor; standart harita modeli de luna.
+    expect(outlineStandardModel()).toBe("gpt-6-luna");
     expect(outlineStrongModel()).toBe("gpt-6-luna");
   });
 });
