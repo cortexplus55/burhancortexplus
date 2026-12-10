@@ -16,6 +16,7 @@ import {
   subscribeDailyMood,
 } from "@/lib/companion/daily-mood-store";
 import "@/styles/daily-mood.css";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 /**
  * Profil panelindeki sakin durum satırı (30 Kasım 2026): "Bugünkü ruh hali: 🙂 Normal · Değiştir". Gün içinde ruh
@@ -63,7 +64,7 @@ export function DailyMoodPill() {
         <span className="cx-mood-pill-value">
           {current ? (
             <>
-              <span aria-hidden>{current.emoji}</span> {current.short}
+              <EmojiIcon emoji={current.emoji} /> {current.short}
             </>
           ) : loading ? (
             <span className="cx-mood-pill-wait" aria-hidden />
@@ -84,7 +85,7 @@ export function DailyMoodPill() {
               aria-pressed={mood === option.id}
               onClick={() => choose(option.id)}
             >
-              <span aria-hidden>{option.emoji}</span>
+              <EmojiIcon emoji={option.emoji} />
               <span>{option.title}</span>
             </button>
           ))}

@@ -4,6 +4,7 @@ import {
   streakFreezeTitle,
   type StreakFreezeBadgeState,
 } from "@/lib/learning/streak-freeze-copy";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 export type { StreakFreezeBadgeState };
 
@@ -23,7 +24,7 @@ export function StreakFreezeBadge({
       title={title}
       aria-label={title}
     >
-      <span aria-hidden>🧊</span>
+      <EmojiIcon emoji="🧊" />
       {compact ? null : <span className="cp-streak-freeze-label">{state.protected || state.used ? "Kalkan" : state.remaining}</span>}
     </span>
   );

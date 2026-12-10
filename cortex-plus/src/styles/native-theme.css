@@ -105,3 +105,42 @@ html.cx-native.dark
   ) {
   color: var(--c-on-action);
 }
+
+/*
+  Tek ikon dili (10 Aralık 2026, T-1): uygulamada 3B simge ve etiket başındaki emoji yerine çizgi ikon (24 px, çizgi
+  1,7; renk metinden). Etiketin metni aynı kalır. Büyük çizim (≥56 px) yuvarlak yüzey içinde.
+*/
+html.cx-native :is(img.cp-icon3d, .cx-emoji) {
+  display: none !important;
+}
+html.cx-native .cp-icon3d-line {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: inherit;
+}
+html.cx-native .cp-icon3d-line[data-large] {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--cx-bg-2);
+}
+html.cx-native .cp-icon3d-line svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.7;
+}
+html.cx-native .cp-icon3d-line[data-large] svg {
+  width: 30px;
+  height: 30px;
+}
+html.cx-native .cx-emoji-icon {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 0.35em;
+  vertical-align: -0.2em;
+  stroke-width: 1.7;
+}

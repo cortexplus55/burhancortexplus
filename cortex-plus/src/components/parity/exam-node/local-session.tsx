@@ -3,6 +3,7 @@
 /** Kayıtlardan kurulan adımlar: kayıtlı soru yok / kilitli ve hazır olma ekranı. */
 import { ExamReadinessScreen } from "@/components/parity/exam-readiness-screen";
 import type { NodeLifecycle } from "./use-node-lifecycle";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 export function LocalSessionPlay({ life }: { life: NodeLifecycle }) {
   const { prepId, router, meta, stage, loading, payload, finish } = life;
@@ -11,7 +12,7 @@ export function LocalSessionPlay({ life }: { life: NodeLifecycle }) {
       {stage === "play" && payload.type === "practice_empty" ? (
         <section className="cp-practice-empty">
           <p className="cp-lesson-kicker">{meta.setupLabel}</p>
-          <h1>{payload.locked ? "🔒 Henüz kilitli" : "Kayıtlı soru yok"}</h1>
+          <h1><EmojiLabel text={payload.locked ? "🔒 Henüz kilitli" : "Kayıtlı soru yok"} /></h1>
           <p>{payload.message}</p>
           <button type="button" className="cp-exam-continue" onClick={() => router.push(`/deneme-sinavlari/${prepId}`)}>
             Çalışma yoluna dön

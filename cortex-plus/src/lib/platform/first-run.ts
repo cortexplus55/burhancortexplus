@@ -625,6 +625,17 @@ export function sourceOf(answers: FirstRunAnswers) {
   return SOURCES.find((source) => source.id === answers.source) ?? null;
 }
 
+/**
+ * Kurulumun ön dolu sınav tarihi (10 Aralık 2026, T-1 D8): ilk açılışta seçilen aralığın gün sayısı ("Bu hafta" 7,
+ * "2–4 hafta" 21, "1–3 ay" 60, "3 aydan sonra" 90). "Henüz belli değil" ya da cevap yoksa null (varsayılan 30 gün).
+ * Öğrenci tarih adımında değiştirir; uydurma tarih değil, kendi seçtiği aralığın gün sayısı.
+ */
+export function firstRunExamLeadDays(answers: Pick<FirstRunAnswers, "examDate"> | null | undefined): number | null {
+  const option = EXAM_DATES.find((item) => item.id === answers?.examDate);
+  const days = option ? Number.parseInt(option.days, 10) : Number.NaN;
+  return Number.isFinite(days) && days > 0 ? days : null;
+}
+
 export function examDateOf(answers: FirstRunAnswers) {
   return EXAM_DATES.find((item) => item.id === answers.examDate) ?? null;
 }

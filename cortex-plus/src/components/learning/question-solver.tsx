@@ -55,6 +55,7 @@ import {
 } from "@/lib/solve/solve-session";
 import "@/styles/live-notebook.css";
 import "@/styles/question-solver.css";
+import { EmojiIcon, EmojiLabel } from "@/components/ui/emoji-label";
 
 /*
   Soru çözücü ekranı (25 Ekim 2026). Dört ferah bölüm: (1) fotoğraf + "soruyu böyle okudum",
@@ -336,7 +337,7 @@ export function QuestionSolver({
               className={view === "full" ? "is-on" : undefined}
               onClick={() => setView("full")}
             >
-              ⚡ Adım Adım Çözüm
+              <EmojiLabel text="⚡ Adım Adım Çözüm" />
             </button>
             <button
               type="button"
@@ -345,7 +346,7 @@ export function QuestionSolver({
               className={view === "socratic" ? "is-on" : undefined}
               onClick={() => setView("socratic")}
             >
-              💡 Kendim Deneyeyim (İpucu Modu)
+              <EmojiLabel text="💡 Kendim Deneyeyim (İpucu Modu)" />
             </button>
           </div>
           <div className="cp-solver-pickers">
@@ -481,7 +482,7 @@ function TrustBadge({
   }
   return (
     <span className="cp-solver-shield" title={status === "verified" ? "İki ayrı çözüm ve denetim aynı sonucu verdi" : "İki ayrı çözüm aynı sonucu verdi"}>
-      🛡️ Çift Kontrollü Çözüm
+      <EmojiLabel text="🛡️ Çift Kontrollü Çözüm" />
     </span>
   );
 }
@@ -626,7 +627,7 @@ function CheckedSolutionView({ check, ...props }: SolutionViewProps & { check: S
         )}
         {onReset ? (
           <button type="button" className="cp-solver-secondary" onClick={onReset}>
-            📸 Yeni Soru Yükle
+            <EmojiLabel text="📸 Yeni Soru Yükle" />
           </button>
         ) : null}
       </div>
@@ -752,7 +753,7 @@ function FullSolutionView({
             className={view === "full" ? "is-on" : undefined}
             onClick={openFull}
           >
-            ⚡ Adım Adım Çözüm
+            <EmojiLabel text="⚡ Adım Adım Çözüm" />
           </button>
           <button
             type="button"
@@ -761,7 +762,7 @@ function FullSolutionView({
             className={view === "socratic" ? "is-on" : undefined}
             onClick={openSocratic}
           >
-            💡 Kendim Deneyeyim (İpucu Modu)
+            <EmojiLabel text="💡 Kendim Deneyeyim (İpucu Modu)" />
           </button>
         </div>
         {live && writing.phase === "playing" ? (
@@ -787,7 +788,7 @@ function FullSolutionView({
       <div ref={scopeRef} className={live ? "cp-solver-flow cp-solver-live" : "cp-solver-flow"}>
       {view === "socratic" ? (
         <p className="cp-solver-hintline">
-          <Words text={`💡 ${hint}`} live={live} />
+          <EmojiIcon emoji="💡" /> <Words text={hint} live={live} />
         </p>
       ) : null}
 
@@ -856,7 +857,7 @@ function FullSolutionView({
           <DiscussAction solution={solution} onDiscuss={onDiscuss} />
           {onReset ? (
             <button type="button" className="cp-solver-secondary" onClick={onReset}>
-              📸 Yeni Soru Yükle
+              <EmojiLabel text="📸 Yeni Soru Yükle" />
             </button>
           ) : null}
         </div>
@@ -903,7 +904,7 @@ function DiscussAction({
   if (onDiscuss) {
     return (
       <button type="button" className="cp-solver-discuss" onClick={() => onDiscuss(prompt)}>
-        {label}
+        <EmojiLabel text={label} />
       </button>
     );
   }
@@ -919,7 +920,7 @@ function DiscussAction({
         }
       }}
     >
-      {label}
+      <EmojiLabel text={label} />
     </a>
   );
 }

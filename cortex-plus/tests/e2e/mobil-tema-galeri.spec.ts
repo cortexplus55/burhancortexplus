@@ -40,7 +40,11 @@ async function measure(page: Page) {
       .filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent?.trim()))
       .map((node) => ({ text: node.textContent?.trim().slice(0, 30) ?? "", size: parseFloat(getComputedStyle(node).fontSize) }))
       .filter((item) => item.size < 11);
-    const targets = [...document.querySelectorAll<HTMLElement>(".cxm-root :is(.cxm-tab, .cxm-plus, .cxm-chip, .cxm-continue, .cxm-row, .cxm-send-btn, .cxm-all, .cxm-dot, .cxm-ask, .cxm-sheet-close)")]
+    const targets = [
+      ...document.querySelectorAll<HTMLElement>(
+        ".cxm-root :is(.cp-sor-bottomnav-link, .cp-sor-bottomnav-plus, .cxm-chip, .cxm-continue, .cxm-row, .cxm-send-btn, .cxm-all, .cxm-strip-box, .cxm-askbar-main, .cxm-askbar-mic, .cxm-sheet-close, .cxm-first-pick, .cxm-first-camera, .cxm-first-row)",
+      ),
+    ]
       .filter((node) => node.offsetParent !== null || getComputedStyle(node).position === "fixed")
       .map((node) => {
         const box = node.getBoundingClientRect();
@@ -113,17 +117,20 @@ for (const size of SIZES) {
       });
     }
 
-    test("ana ekran: metin yazı tipi mobil (Plus Jakarta Sans), alt çubukta dört sekme ve 56 px +", async ({ page }) => {
+    test("ana ekran: metin yazı tipi mobil (Plus Jakarta Sans), alt çubukta dört simge sekme ve 62 px +", async ({ page }) => {
       await page.goto("/e2e/mobil/ana-ekran?durum=hazirlik");
       await expect(page.locator("[data-mobile-home]")).toBeVisible({ timeout: 30_000 });
       const font = await page.evaluate(() => getComputedStyle(document.querySelector(".cxm-home")!).fontFamily);
       expect(font).toMatch(/Jakarta/i);
       const nav = page.getByRole("navigation", { name: "Ana gezinme" });
-      await expect(nav.locator(".cxm-tab")).toHaveCount(4);
+      const tabs = nav.locator(".cp-sor-bottomnav-link");
+      await expect(tabs).toHaveCount(4);
+      for (const name of ["Ana Sayfa", "Sınavlar", "Kütüphane", "Profil"]) await expect(nav.getByRole(name === "Kütüphane" ? "button" : "link", { name })).toBeVisible();
+      expect(await tabs.evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? "").trim()))).toEqual(["", "", "", ""]);
       const plus = page.getByRole("button", { name: "Yeni" });
       const box = await plus.boundingBox();
-      expect(Math.round(box!.width)).toBe(56);
-      expect(Math.round(box!.height)).toBe(56);
+      expect(Math.round(box!.width)).toBe(62);
+      expect(Math.round(box!.height)).toBe(62);
       await plus.click();
       const sheet = page.getByRole("dialog", { name: "Ne yapmak istersin?" });
       await expect(sheet).toBeVisible();

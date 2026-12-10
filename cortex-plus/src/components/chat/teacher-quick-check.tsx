@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { MathText } from "@/components/learning/math-text";
 import type { QuickCheck, QuickCheckOption } from "@/lib/teacher/quick-check";
 import "@/styles/teacher-v2-sohbet.css";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 /**
  * Canlı kara tahta (Faz 11, teacher.v2): öğretmenin mini yoklaması ("> ❓ Yoklama:") şıklı kart olarak çizilir. Şıkka
@@ -26,7 +27,7 @@ export function TeacherQuickCheck({
   return (
     <section className="cx-v2-check" aria-label="Mini yoklama" data-locked={locked || undefined}>
       <p className="cx-v2-check-kicker">
-        <span aria-hidden>❓</span> Yoklama
+        <EmojiIcon emoji="❓" /> Yoklama
       </p>
       <div className="cx-v2-check-q">
         <MathText text={check.question} />

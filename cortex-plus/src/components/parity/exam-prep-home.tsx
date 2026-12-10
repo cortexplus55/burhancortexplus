@@ -135,6 +135,7 @@ import "@/styles/prep-home-cx.css";
 import "@/styles/path-step-access.css";
 import "@/styles/report-card.css";
 import { BADGE_LABEL, BADGE_TONE, type MasteryBadge } from "@/lib/learning/mastery-policy";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 import {
   ExamPrepSettingsPanel,
   type PrepSettingsInitial,
@@ -1750,7 +1751,9 @@ function PathSections({
               onClick={() => setOpened((current) => ({ ...current, [section.id]: !open }))}
             >
               <span className="cp-path-section-copy">
-                <strong>{topicOnlyLabel(section.title)}</strong>
+                <strong>
+                  <EmojiLabel text={topicOnlyLabel(section.title)} />
+                </strong>
                 <span className="cp-path-section-meta">
                   {sectionGrade ? <span className="cp-path-section-grade">{sectionGrade} · </span> : null}
                   {when ? <span className="cp-path-section-when">{when}</span> : null}

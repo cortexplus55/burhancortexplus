@@ -6,6 +6,7 @@ import { RichBody } from "@/components/parity/lesson-rich-text";
 import { TWIN_BUTTON, TWIN_UNAVAILABLE, TWIN_WRONG } from "@/lib/learning/twin-question-copy";
 import { sameOptionSet } from "@/lib/learning/exam-quiz";
 import "@/styles/twin-question.css";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 type TwinQuestion = { text: string; options: string[]; multi: boolean };
 type TwinResult = { correct: boolean; correctOptions: string[]; explanation: string | null; message: string };
@@ -92,7 +93,7 @@ export function TwinQuestionCard({ attemptId, index, demo }: { attemptId: string
       <div className="cp-twin-entry">
         <button type="button" className="cp-twin-button" data-testid="twin-button" onClick={open} disabled={state === "loading"} aria-busy={state === "loading" || undefined}>
           {state === "loading" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-          <span>{state === "loading" ? "İkiz soru hazırlanıyor…" : TWIN_BUTTON}</span>
+          <span>{state === "loading" ? "İkiz soru hazırlanıyor…" : <EmojiLabel text={TWIN_BUTTON} />}</span>
         </button>
         {error ? (
           <p className="cp-twin-error" role="alert">
@@ -107,7 +108,7 @@ export function TwinQuestionCard({ attemptId, index, demo }: { attemptId: string
   const done = state === "done" && result;
   return (
     <div className="cp-twin" role="group" aria-label="İkiz soru">
-      <p className="cp-twin-label">🔥 İkiz soru</p>
+      <p className="cp-twin-label"><EmojiLabel text="🔥 İkiz soru" /></p>
       <p className="cp-twin-text">
         <RichBody text={question.text} />
       </p>
@@ -141,7 +142,7 @@ export function TwinQuestionCard({ attemptId, index, demo }: { attemptId: string
       </div>
       {done ? (
         <div className="cp-twin-result" role="status" aria-live="polite">
-          <p className={result.correct ? "cp-twin-ok" : "cp-twin-miss"}>{result.message}</p>
+          <p className={result.correct ? "cp-twin-ok" : "cp-twin-miss"}><EmojiLabel text={result.message} /></p>
           {result.explanation ? (
             <p className="cp-twin-why">
               <RichBody text={result.explanation} />

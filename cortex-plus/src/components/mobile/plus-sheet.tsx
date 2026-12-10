@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, type MouseEvent, type RefObject } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Camera, ChevronRight, FileText, Images, PencilLine, X } from "lucide-react";
-import { Icon3D } from "@/components/ui/icon-3d";
+import { ICON_3D_LINE } from "@/components/ui/line-icon-map";
 import { PLUS_ALL_TOOLS, PLUS_CLOSE_LABEL, plusGroups, type PlusItem, type TeacherSendId } from "@/lib/mobile/home";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { triggerHaptic } from "@/lib/platform/native";
@@ -50,6 +50,7 @@ export function PlusSheet({
   const groups = plusGroups(lastPrepId, { flow: native });
   const row = (item: PlusItem, featured: boolean, groupId: string) => {
     const SendIcon = groupId === "gonder" ? SEND_ICON[item.id as keyof typeof SEND_ICON] : null;
+    const StudioIcon = item.icon ? ICON_3D_LINE[item.icon] : null;
     return (
       <Link
         key={item.id}
@@ -63,8 +64,8 @@ export function PlusSheet({
           onOpenChange(false);
         }}
       >
-        <span className="cxm-row-icon" aria-hidden style={item.accent ? { color: item.accent } : undefined}>
-          {SendIcon ? <SendIcon /> : item.icon ? <Icon3D name={item.icon} size={32} /> : null}
+        <span className="cxm-row-icon" aria-hidden>
+          {SendIcon ? <SendIcon /> : StudioIcon ? <StudioIcon /> : null}
         </span>
         <span className="cxm-row-text">
           <strong>{item.title}</strong>

@@ -5,6 +5,7 @@ import { CheckCircle2, CircleDot, Eye, PenLine, ShieldAlert, X } from "lucide-re
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import type { SolveDone } from "@/lib/solve/solve-client";
 import { CHECK_STATE_TITLE, lineMark, lineNote, type StudentCheck } from "@/lib/solve/student-work";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 /*
   El yazısı çözüm kontrolünün kartı (21 Kasım 2026, `teacher.v2`). Öğrencinin kendi satırları kâğıttaki sırayla:
@@ -105,7 +106,7 @@ export function StudentWorkCheckCard({ phase, check, imageSrc, revealed, onRevea
         <p className="cp-solver-check-explain">{check.explanation}</p>
         {check.question ? (
           <p className="cp-solver-check-question">
-            <span aria-hidden>🤔</span> {check.question}
+            <EmojiIcon emoji="🤔" /> {check.question}
           </p>
         ) : null}
         {phase.status === "uncertain" ? (

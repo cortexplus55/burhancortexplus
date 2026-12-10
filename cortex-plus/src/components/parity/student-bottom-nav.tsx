@@ -1,21 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import type { MouseEvent, ReactNode, Ref } from "react";
+import type { MouseEvent, Ref } from "react";
 import { Library, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isLibraryPath, isPlusPath, studentBottomTabs } from "@/components/parity/student-shell-nav";
 import { PLUS_CLOSE_LABEL, PLUS_LABEL } from "@/lib/mobile/home";
 
 /**
- * Telefon alt çubuğu (10 Aralık 2026, PR-4B; ürün sahibinin kararı): hap tepside dört öğe (Ana Sayfa, Sınavlar,
- * Kütüphane, Profil) ve sağında ayrı 56 px yuvarlak "+". 13 Kasım'ın beşli çubuğu ve 26 Kasım / 4 Aralık'ın "beşli
- * kalır" kararı bilerek değişti: Stüdyo sekmesi "+" eylem sayfasına taşındı. Kabuk ve anında iskelet aynı parçayı
- * çizer (`skeleton`: dokunulmaz yer tutucular, veri yok).
+ * Telefon alt çubuğu (10 Aralık 2026, T-1; onaylı tasarım). Cam tepside dört sekme, YALNIZ SİMGE (Ana Sayfa, Sınavlar,
+ * Kütüphane, Profil; ad ekranda yok, erişilebilir adda), etkin sekmede cam hap ve simgenin altında kısa kurdele çizgi;
+ * sağında 62 px kurdele halkalı "+". PR-4B'nin yazılı sekmeleri ve Profil'deki planlı halka bilerek değişti (tek ikon
+ * dili). Kabuk ve anında iskelet aynı parçayı çizer (`skeleton`: dokunulmaz yer tutucular, veri yok).
  */
 export function StudentBottomNav({
   pathname,
-  profileIcon,
   profileLabel,
   libraryOpen = false,
   onLibrary,
@@ -27,7 +26,6 @@ export function StudentBottomNav({
   skeleton = false,
 }: {
   pathname: string;
-  profileIcon: ReactNode;
   profileLabel: string;
   libraryOpen?: boolean;
   onLibrary?: () => void;
@@ -41,6 +39,7 @@ export function StudentBottomNav({
   const libraryActive = isLibraryPath(pathname);
   const plusActive = isPlusPath(pathname);
   const tab = (id: string) => studentBottomTabs.find((item) => item.id === id)!;
+  const mark = <span className="cp-sor-bottomnav-mark" aria-hidden />;
   const link = (id: "home" | "exams" | "profile") => {
     const item = tab(id);
     const active = item.match(pathname) && !libraryActive && !plusActive;
@@ -51,11 +50,11 @@ export function StudentBottomNav({
         href={item.href}
         className={cn("cp-sor-bottomnav-link", active && "cp-sor-bottomnav-link--active cx-glass")}
         aria-current={active ? "page" : undefined}
-        aria-label={id === "profile" ? profileLabel : undefined}
+        aria-label={id === "profile" ? profileLabel : item.label}
         onClick={(event) => onTab?.(event, item.href)}
       >
-        {id === "profile" ? profileIcon : <Icon className="h-5 w-5" aria-hidden />}
-        <span aria-hidden={id === "profile" ? true : undefined}>{item.shortLabel ?? item.label}</span>
+        <Icon className="cp-sor-bottomnav-icon" aria-hidden />
+        {mark}
       </Link>
     );
   };
@@ -66,26 +65,29 @@ export function StudentBottomNav({
         {link("exams")}
         {skeleton ? (
           <span className={cn("cp-sor-bottomnav-link", libraryActive && "cp-sor-bottomnav-link--active cx-glass")} aria-hidden>
-            <Library className="h-5 w-5" aria-hidden />
-            <span>Kütüphane</span>
+            <Library className="cp-sor-bottomnav-icon" aria-hidden />
+            {mark}
           </span>
         ) : (
           <button
             type="button"
             className={cn("cp-sor-bottomnav-link", libraryActive && "cp-sor-bottomnav-link--active cx-glass")}
+            aria-label="Kütüphane"
             aria-haspopup="dialog"
             aria-expanded={libraryOpen}
             onClick={onLibrary}
           >
-            <Library className="h-5 w-5" aria-hidden />
-            <span>Kütüphane</span>
+            <Library className="cp-sor-bottomnav-icon" aria-hidden />
+            {mark}
           </button>
         )}
         {link("profile")}
       </div>
       {skeleton ? (
         <span className="cp-sor-bottomnav-plus" data-on={plusActive || undefined} aria-hidden>
-          <Plus aria-hidden />
+          <span className="cp-sor-bottomnav-plus-disc">
+            <Plus aria-hidden />
+          </span>
         </span>
       ) : (
         <button
@@ -100,7 +102,9 @@ export function StudentBottomNav({
           aria-expanded={plusOpen}
           onClick={onPlus}
         >
-          <Plus aria-hidden />
+          <span className="cp-sor-bottomnav-plus-disc">
+            <Plus aria-hidden />
+          </span>
         </button>
       )}
     </nav>

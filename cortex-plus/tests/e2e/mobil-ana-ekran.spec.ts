@@ -2,9 +2,10 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 /*
-  Mobil ana ekran ve gezinme (10 Aralık 2026, PR-4B). Uygulama kimliğiyle (html.cx-native) ana ekran: selam üst çubukta,
-  hızlı çipler, hazırlık kartı, "Öğretmenine sor" çubuğu; alt çubukta dört öğe ve ayrı "+". Web'de ana ekran bugünkü
-  gibi, alt çubuk yeni; masaüstünde "Başla" aynı eylem listesini açar. Yazı tipleri web'de hiç indirilmez.
+  Mobil ana ekran ve gezinme (10 Aralık 2026, PR-4B; T-1 ile son hâli). Uygulama kimliğiyle (html.cx-native) ana ekran:
+  selam üst çubukta, sınav şeridi, Genel Hazırlık halkası, iki tonlu başlık, tek "Devam et", dört çip, soru çubuğu; alt
+  çubukta dört simge sekme ve 62 px "+". Yeni öğrencide ilk ekran. Web'de ana ekran bugünkü gibi; masaüstünde "Başla"
+  aynı eylem listesini açar. Yazı tipleri web'de hiç indirilmez.
 */
 
 const APP_ANDROID =
@@ -61,16 +62,18 @@ async function loadedMobileFonts(page: Page) {
   );
 }
 
+const RING_SIZE: Record<string, number> = { "360x800": 184, "375x667": 156, "390x844": 212 };
+
 for (const size of [
   { width: 360, height: 800 },
-  { width: 375, height: 812 },
+  { width: 375, height: 667 },
   { width: 390, height: 844 },
 ] as const) {
   for (const scheme of ["dark", "light"] as const) {
     test.describe(`uygulamada ana ekran ${size.width}×${size.height} ${scheme}`, () => {
       test.use({ userAgent: APP_ANDROID, viewport: size, hasTouch: true, isMobile: true, colorScheme: scheme });
 
-      test("selam, çipler, kart, sor çubuğu ve alt çubuk; taşma ve binme yok", async ({ page }, testInfo) => {
+      test("şerit, halka, iki tonlu başlık, tek Devam et, çipler, soru çubuğu; taşma ve binme yok", async ({ page }, testInfo) => {
         await prepare(page);
         await page.goto(HOME);
         await ready(page);
@@ -78,31 +81,70 @@ for (const size of [
         if (scheme === "light") await page.evaluate(() => document.documentElement.classList.remove("dark"));
         await expect(page.locator(".cx-home-greeting")).toHaveText("Merhaba Öğrenci");
         await expect(page.locator(".cx-home-top .cx-home-logo")).toBeHidden();
-        await expect(page.getByRole("navigation", { name: "Hızlı eylemler" }).getByRole("link")).toHaveCount(7);
-        await expect(page.locator(".cxm-continue:not(.cxm-continue--quiet)")).toHaveCount(1);
+        const strip = page.getByRole("navigation", { name: "Sınavların" });
+        await expect(strip.getByRole("button")).toHaveCount(3);
+        await expect(strip.getByRole("button", { pressed: true })).toHaveAttribute("aria-label", /35 gün/);
+        await expect(strip.getByRole("link", { name: "Yeni sınav hazırlığı" })).toBeVisible();
+        await expect(page.getByRole("img", { name: "Hazırlık yüzde 41" })).toBeVisible();
+        await expect(page.locator(".cxm-focus-muted")).toHaveText("Hücre");
+        await expect(page.getByRole("navigation", { name: "Hızlı eylemler" }).getByRole("link")).toHaveCount(4);
+        await expect(page.locator(".cxm-continue")).toHaveCount(1);
         await expect(page.locator(".cp-sor-composer-zone")).toBeHidden();
         const nav = page.locator(".cp-sor-bottomnav");
         await expect(nav.locator(".cp-sor-bottomnav-link")).toHaveCount(4);
+        const ring = await page.locator(".cxm-ring").boundingBox();
+        expect(Math.round(ring!.width)).toBe(RING_SIZE[`${size.width}x${size.height}`]);
+        await page.evaluate(() => {
+          const scroller = document.querySelector(".cxm-home")?.closest<HTMLElement>("[data-chat-scroll], .cp-sor-thread, main") ?? document.scrollingElement;
+          scroller?.scrollTo({ top: 1e6 });
+          window.scrollTo({ top: 1e6 });
+        });
+        await page.waitForTimeout(300);
         const result = await page.evaluate(() => {
           const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-          const ask = box(".cxm-ask");
+          const ask = box(".cxm-askbar");
           const tray = box(".cp-sor-bottomnav-tray");
           const plus = box(".cp-sor-bottomnav-plus");
-          const small = [...document.querySelectorAll<HTMLElement>(".cxm-chip, .cxm-continue, .cxm-dot, .cxm-ask, .cp-sor-bottomnav-link, .cp-sor-bottomnav-plus")]
+          const order = [".cxm-strip", ".cxm-ring", ".cxm-focus-label", ".cxm-focus-title", ".cxm-focus-step", ".cxm-continue", ".cxm-chips"].map(box);
+          const stacked = order.every((rect, index) => index === 0 || rect.top >= order[index - 1].bottom - 0.5);
+          const small = [...document.querySelectorAll<HTMLElement>(".cxm-chip, .cxm-continue, .cxm-strip-box, .cxm-askbar-main, .cxm-askbar-mic, .cp-sor-bottomnav-link, .cp-sor-bottomnav-plus")]
             .map((node) => node.getBoundingClientRect())
-            .filter((rect) => rect.height < 44);
+            .filter((rect) => rect.height < 44 || rect.width < 44);
           return {
             overflow: document.documentElement.scrollWidth - window.innerWidth,
-            askAboveNav: ask.bottom <= Math.min(tray.top, plus.top) + 0.5,
+            gap: Math.round(Math.min(tray.top, plus.top) - ask.bottom),
+            chipsAboveAsk: order[order.length - 1].bottom <= ask.top + 0.5,
+            stacked,
             plus: [Math.round(plus.width), Math.round(plus.height)],
+            ask: Math.round(ask.height),
             small: small.length,
           };
         });
         expect(result.overflow).toBeLessThanOrEqual(0);
-        expect(result.askAboveNav).toBe(true);
-        expect(result.plus).toEqual([56, 56]);
+        expect(result.gap).toBeGreaterThanOrEqual(10);
+        expect(result.chipsAboveAsk).toBe(true);
+        expect(result.stacked).toBe(true);
+        expect(result.plus).toEqual([62, 62]);
+        expect(result.ask).toBe(54);
         expect(result.small).toBe(0);
-        await shot(page, `ana-ekran-${scheme}-${size.width}`, (name) => testInfo.outputPath(name));
+        await shot(page, `ana-ekran-${scheme}-${size.width}x${size.height}`, (name) => testInfo.outputPath(name));
+      });
+
+      test("yeni öğrencinin ilk ekranı: taşma yok, düğmeler 52 px, satırlar 68 px", async ({ page }, testInfo) => {
+        await prepare(page);
+        await page.goto("/e2e/ana-ekran?mobil=1&plan=plus");
+        await expect(page.locator("[data-mobile-first-screen]")).toBeVisible({ timeout: 30_000 });
+        if (scheme === "light") await page.evaluate(() => document.documentElement.classList.remove("dark"));
+        await expect(page.getByRole("heading", { name: "İlk dersini birlikte kuralım." })).toBeVisible();
+        const result = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          buttons: [...document.querySelectorAll<HTMLElement>(".cxm-first-pick, .cxm-first-camera")].map((node) => Math.round(node.getBoundingClientRect().height)),
+          rows: [...document.querySelectorAll<HTMLElement>(".cxm-first-row")].map((node) => Math.round(node.getBoundingClientRect().height)),
+        }));
+        expect(result.overflow).toBeLessThanOrEqual(0);
+        expect(result.buttons).toEqual([52, 52]);
+        expect(result.rows.every((height) => height >= 68)).toBe(true);
+        await shot(page, `ilk-ekran-${scheme}-${size.width}x${size.height}`, (name) => testInfo.outputPath(name));
       });
     });
   }
@@ -111,15 +153,22 @@ for (const size of [
 test.describe("uygulamada ana ekranın davranışı", () => {
   test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
 
-  test("Öğretmenine sor öğretmenin ilk sözünü açar; ana ekran kalkar, yazma alanı görünür", async ({ page }) => {
+  test("soru çubuğu öğretmenin ilk sözünü açar; ana ekran kalkar, yazma alanı görünür", async ({ page }) => {
     await prepare(page);
     await page.goto(HOME);
     await ready(page);
-    await expect(page.getByRole("button", { name: /Hücre bölünmesi/ })).toBeVisible();
-    await page.locator("[data-ask-bar]").click();
+    await page.getByRole("button", { name: "Bilge'ye sor ya da konuş" }).click();
     await expect(page.locator(".cp-teacher-greeting")).toContainText("Bugün ne çalışmak istersin?");
     await expect(page.locator("[data-mobile-home]")).toHaveCount(0);
     await expect(page.locator(".cp-sor-composer-zone")).toBeVisible();
+  });
+
+  test("sesli konuş: sesli görüşme dinlemiyorsa yazılı sohbet açılır", async ({ page }) => {
+    await prepare(page);
+    await page.goto(HOME);
+    await ready(page);
+    await page.getByRole("button", { name: "Sesli konuş" }).click();
+    await expect(page.locator(".cp-teacher-greeting")).toContainText("Bugün ne çalışmak istersin?");
   });
 
   test("+ sayfası: Kamera aynı dokunuşta dosya seçiciyi açar; Soru yaz ilk sözü açar; Esc ve odak dönüşü", async ({ page }) => {
@@ -146,15 +195,17 @@ test.describe("uygulamada ana ekranın davranışı", () => {
     await expect(page.locator(".cp-teacher-greeting")).toContainText("Bugün ne çalışmak istersin?");
   });
 
-  test("iki ve daha çok hazırlıkta yatay kaydırma ve noktalar; ikinci karta geçiş", async ({ page }) => {
+  test("sınav şeridinde seçim hazırlığı değiştirir ve hatırlanır (çerez)", async ({ page }) => {
     await prepare(page);
     await page.goto(HOME);
     await ready(page);
-    const dots = page.getByRole("tab");
-    expect(await dots.count()).toBeGreaterThanOrEqual(2);
-    await expect(dots.first()).toHaveAttribute("aria-selected", "true");
-    await dots.nth(1).click();
-    await expect(dots.nth(1)).toHaveAttribute("aria-selected", "true");
+    const strip = page.getByRole("navigation", { name: "Sınavların" });
+    await strip.getByRole("button", { name: /127 gün/ }).click();
+    await expect(strip.getByRole("button", { name: /127 gün/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".cxm-focus-title")).toContainText("Fizik");
+    expect(await page.evaluate(() => document.cookie)).toContain("cp_focus_prep=fizik");
+    await strip.getByRole("button", { name: "İng." }).click();
+    await expect(page.locator(".cxm-focus-title")).toContainText("Okuma");
   });
 
   test("yazı tipleri uygulamada yüklenir; ana ekranın açılışında düzen kayması ≤ 0,02", async ({ page }) => {
@@ -170,13 +221,11 @@ test.describe("uygulamada ana ekranın davranışı", () => {
     await page.goto(HOME);
     await ready(page);
     // Yazı tipi dosyası derlemede indirilir; geliştirme sunucusu indiremezse yalnız yedek adı taşır (yerel ölçüm).
-    const family = await page.evaluate(() => getComputedStyle(document.querySelector(".cxm-prep-title")!).fontFamily);
+    const family = await page.evaluate(() => getComputedStyle(document.querySelector(".cxm-focus-title")!).fontFamily);
     expect(family).toMatch(/Jakarta/i);
     const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
     expect(cls).toBeLessThanOrEqual(0.02);
   });
-
-
 });
 
 test.describe("web'de", () => {

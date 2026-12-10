@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { DossierLine } from "@/lib/teacher/dossier";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 type Loaded = { lines: DossierLine[]; empty: boolean };
 
@@ -88,7 +89,7 @@ export function TeacherDossierPanel({
           aria-label="Neye baktım: öğretmenin okuduğu kayıtlar"
           onClick={() => setOpen((next) => !next)}
         >
-          <span aria-hidden>🔎</span>
+          <EmojiIcon emoji="🔎" />
           <span className="cp-ctrl-pill-label">Neye baktım</span>
           <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
         </button>

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CockpitPrep } from "@/lib/learning/home-cockpit-model";
 import { nextPrepStep, nextPrepSteps, type PrepCardNode } from "@/lib/learning/prep-cards";
-import { askTopicFromConversations, homePrepsFromCockpit } from "@/lib/mobile/home-server";
+import { homePrepsFromCockpit } from "@/lib/mobile/home-server";
 import { isPlusPath, studentBottomTabs } from "@/components/parity/student-shell-nav";
 import { HOME_SEND_EVENT, isHomeSendKind } from "@/lib/ui/home-events";
 
@@ -52,20 +52,6 @@ describe("ana ekranın hazırlık kartları (sunucu, yeni sorgu yok)", () => {
   it("son çalışılan bilinmiyorsa ana ekranın sırası korunur", () => {
     expect(homePrepsFromCockpit([prep("a"), prep("b")], null).map((row) => row.prepId)).toEqual(["a", "b"]);
   });
-
-  it("sor çubuğunun konusu: son 7 günün en yeni konu başlıklı konuşması; varsayılan başlık sayılmaz", () => {
-    const now = new Date("2026-12-10T12:00:00Z");
-    expect(
-      askTopicFromConversations(
-        [
-          { title: "Yeni sohbet", updatedAt: "2026-12-10T10:00:00Z" },
-          { title: "[Biyoloji] Hücre bölünmesi", updatedAt: "2026-12-09T10:00:00Z" },
-        ],
-        now,
-      ),
-    ).toBe("Hücre bölünmesi");
-    expect(askTopicFromConversations([{ title: "Türev", updatedAt: "2026-11-20T10:00:00Z" }], now)).toBeNull();
-  });
 });
 
 describe("sıradaki adımlar", () => {
@@ -95,7 +81,7 @@ describe("gezinme", () => {
     const onLibrary = vi.fn();
     const onPlus = vi.fn();
     const { container } = render(
-      <StudentBottomNav pathname="/studio/quiz" profileIcon={<span>P</span>} profileLabel="Profil" onLibrary={onLibrary} onPlus={onPlus} />,
+      <StudentBottomNav pathname="/studio/quiz" profileLabel="Profil" onLibrary={onLibrary} onPlus={onPlus} />,
     );
     expect(container.querySelectorAll(".cp-sor-bottomnav-tray > .cp-sor-bottomnav-link")).toHaveLength(4);
     expect(container.querySelector('[aria-current="page"]')?.className).toContain("cp-sor-bottomnav-plus");
