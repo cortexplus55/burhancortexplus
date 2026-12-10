@@ -644,6 +644,14 @@ export function missingSignupField(answers: FirstRunAnswers): "grade" | null {
   return signupPresetFrom(answers).gradeLevel ? null : "grade";
 }
 
+/**
+ * Kayıt sayfası sınıfı sorar mı: seçilen ayrıntı sınıfı söylemiyorsa (YKS'de TYT ve AYT). Öğrenci sınıfı seçince de
+ * soru görünür kalır (seçtiğini görür, değiştirebilir); `missingSignupField` ise yalnız henüz seçilmediyse "grade" der.
+ */
+export function signupAsksGrade(answers: FirstRunAnswers): boolean {
+  return !detailOf(answers)?.gradeLevel;
+}
+
 export function signupPresetFrom(answers: FirstRunAnswers): FirstRunSignupPreset {
   const detail = detailOf(answers);
   const known = new Set(SUBJECT_OPTIONS.map((subject) => subject.label));

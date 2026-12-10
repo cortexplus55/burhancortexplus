@@ -25,6 +25,7 @@ import {
 import {
   COPY,
   SIGNUP_GRADE_CHOICES,
+  signupAsksGrade,
   missingSignupField,
   DEMO,
   DETAILS,
@@ -1779,7 +1780,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     </span>
                   </div>
                 ) : null}
-                {ui.sheet === "save" && missingSignupField(answers) === "grade" ? (
+                {ui.sheet === "save" && signupAsksGrade(answers) ? (
                   <div className="cr" data-row="grade" data-missing={liveGap?.key === "grade" || undefined}>
                     <div className="mono" style={{ color: "#8f8f99" }}>
                       {COPY.gradeQuestion}

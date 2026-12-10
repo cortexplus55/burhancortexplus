@@ -480,6 +480,9 @@ describe("ekran", async () => {
     expect(sheet.querySelector('[role="alert"]')?.textContent).toBe(fr.COPY.gradeQuestion);
     fireEvent.click(screen.getByRole("radio", { name: "12. sınıf" }));
     expect(sheet.querySelector("[data-missing]")).toBeNull();
+    // Seçilen sınıf görünür kalır (öğrenci seçtiğini görür, değiştirebilir); satır kaybolmaz.
+    expect(screen.getByRole("radio", { name: "12. sınıf" }).getAttribute("aria-checked")).toBe("true");
+    expect(sheet.querySelector('[data-row="grade"]')).not.toBeNull();
     choose(fr.COPY.withGoogle);
     await flush();
     expect(oauth.start).toHaveBeenCalledWith("google", "/kayit/tamamla");
