@@ -8,7 +8,7 @@ Bugünkü durum (10 Aralık 2026, Supabase'in herkese açık ayar ucundan okundu
 açılmadan önce bütün adımlar bitmeli; App Store'a göndermeden önce özellikle "Apple iptali" (§1–§4) zorunlu
 (App Store 5.1.1(v)).
 
-### Panel durumu (10 Aralık 2026 akşamı, Burhan'ın isteğiyle Claude yaptı)
+### Panel durumu (10–11 Aralık 2026, Burhan'ın isteğiyle Claude yaptı; sırları Burhan girdi)
 
 Kimlikler gizli değildir (Team ID evrensel bağlantı dosyasında, Services ID giriş adresinde herkese görünür).
 
@@ -21,11 +21,15 @@ Kimlikler gizli değildir (Team ID evrensel bağlantı dosyasında, Services ID 
 | §1.5 Sunucudan sunucuya bildirim adresi | **App ID'de** `https://cortexplus.app/api/webhooks/apple-signin` |
 | §1.6 Team ID | **`TH446ZNT48`** |
 | §2.3 Redirect URL `app.cortexplus.mobile://auth/callback**` | **Eklendi** (`https://cortexplus.app/**` zaten vardı) |
-| §4 `APPLE_TEAM_ID`, `APPLE_SERVICES_ID` | **Eklendi** (Production; sonraki yayında geçerli) |
-| §1.3 Anahtar (`.p8`), `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | **Burhan'da**: anahtar özel bilgi, yalnız sahibi indirir ve Vercel'e girer |
-| §5 Gizli anahtar → Supabase Apple Secret Key, §2.1 Apple Enable | **Burhan'da** (gizli anahtar sohbete ve depoya yazılmaz). Client IDs: `app.cortexplus.web,app.cortexplus.mobile` |
+| §4 Vercel (Production) | **Beşi tamam**: `APPLE_TEAM_ID`, `APPLE_SERVICES_ID`, `APPLE_KEY_ID` (`C9H9273Z6J`), `APPLE_OAUTH_SECRET_EXPIRES_AT` (`2027-06-08`) Claude; `APPLE_PRIVATE_KEY` (Secret) Burhan |
+| §1.3 Anahtar | **"Cortex Plus Sign in with Apple"**, Key ID `C9H9273Z6J`, birincil App ID `app.cortexplus.mobile`. `.p8` dosyası Burhan'da (Apple bir kez verir); depoya girmez |
+| §5 Gizli anahtar, §2.1 Supabase Apple | **Açık**. Client IDs `app.cortexplus.web,app.cortexplus.mobile`; gizli anahtar 11 Aralık 2026'da üretildi, bitiş **8 Haziran 2027** (betik çıktısı panoya yazıldı, Burhan yapıştırdı). Yenileme §5 |
 | §3 Google izin ekranı | **Tamam** (proje `cortexplus-auth`, `cortexplus@cortexplus.app` hesabında): yayında, ad/destek e-postası/bağlantılar doğru; logo (`public/icon-maskable-512.png`) yüklendi, marka doğrulandı ve yayımlandı (Burhan'ın onayıyla). Hesap seçim ekranı artık Supabase adresi yerine "Cortex Plus uygulamasına devam edin" ve logoyu gösteriyor |
-| §2.4 manual linking, `MOBILE_NATIVE_OAUTH`, `MOBILE_APPLE_NATIVE`, `AUTH_MANUAL_LINKING` | Kapalı; §6 sırasıyla Apple açıldıktan sonra |
+| §6.4 `MOBILE_NATIVE_OAUTH` | **Açık** (`/api/mobile/config` iPhone ve Android'de `nativeOAuth: true`) |
+| `/admin/sistem` "Apple ile giriş" | **Çalışıyor** (11 Aralık 2026): belirteç saklama ve iptal hazır, gizli anahtara 179 gün |
+| Web'de Apple | Supabase isteği Apple'ın giriş sayfasını `app.cortexplus.web` ile açıyor ("Cortex Plus uygulamasına giriş yapmak için…"); uçtan uca giriş cihaz listesinde (§7) |
+| `MOBILE_APPLE_NATIVE` | Kapalı: yeni iOS derlemesi bekliyor |
+| §2.4 manual linking, `AUTH_MANUAL_LINKING` | Kapalı (isteğe bağlı; açmak ürün sahibinin kararı) |
 
 ## 1. Apple Developer (developer.apple.com → Certificates, Identifiers & Profiles)
 
