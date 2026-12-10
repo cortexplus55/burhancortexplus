@@ -1,6 +1,21 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import type OpenAI from "openai";
 import { openaiClient } from "@/lib/ai/openai-client";
+import { isRealtimeModel } from "@/lib/ai/model-retirement";
+import {
+  REALTIME_PCM_RATE,
+  RealtimeSpeechError,
+  pcm16DurationMs,
+  resamplePcm16,
+  STORED_PCM_RATE,
+  speakWithRealtime,
+  verbatimScore,
+  VERBATIM_MIN_SCORE,
+  wavFromPcm16,
+  type RealtimeSpeechUsage,
+} from "@/lib/ai/realtime-speech";
+import { noteSpeechModelMissing, noteSpeechSuccess } from "@/lib/ai/speech-health";
 import { env } from "@/lib/env";
 import { mp3DurationMs } from "@/lib/audio/mp3-duration";
 import type { SpeakerId } from "@/lib/learning/podcast-script";
@@ -10,17 +25,36 @@ import { teacherCharacter, TUTOR_SPEECH_STYLE, type TeacherCharacterId } from "@
 export { TUTOR_SPEECH_STYLE };
 
 /**
- * Sunucu tarafı ses: podcast için seslendirme, sözlü sınav için çözümleme.
+ * Sunucu tarafı ses: podcast, sesli oku, video ve sesli öğretmen için seslendirme; sözlü sınav için çözümleme.
  *
- * Seslendirme cümle başına yapılıyor. Sebebi senkron: her cümlenin süresi
- * kendi dosyasından ölçülüyor, böylece transkript vurgusu tahmine değil
- * gerçek süreye dayanıyor.
+ * BÜTÜN seslendirme bu dosyadan geçer (10 Aralık 2026, L-0): model adı başka dosyada yazılmaz (bekçi tarar). Model
+ * ortamdan (`OPENAI_TTS_MODEL`, yedek `OPENAI_TTS_FALLBACK_MODEL`); emekli bir ad yazılıysa `env.ts` yerine geçen modele
+ * çevirir. gpt-4o-mini-tts 6 Ocak 2027'de kapanıyor; yerine geçen gpt-realtime-2.1-mini yalnız Realtime ucunda çalışır
+ * (`realtime-speech.ts`): ses 24 kHz WAV olarak döner. Model "bulunamadı / kapatıldı" derse aynı istek bir kez yedek
+ * modelle yinelenir ve kurucuya saatte en çok bir uyarı gider (`speech-health.ts`).
+ *
+ * Seslendirme cümle başına yapılıyor. Sebebi senkron: her cümlenin süresi kendi dosyasından ölçülüyor, böylece
+ * transkript vurgusu tahmine değil gerçek süreye dayanıyor.
  */
 
+/*
+  Podcast sesleri. Ada ve Kerem 10 Aralık 2026'ya kadar `nova` ve `onyx` idi; ikisi de Realtime ses listesinde yok
+  (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar). En yakınları: parlak kadın sesi `shimmer`,
+  sakin erkek sesi `ash`. Öğretmen karakterlerinin sesleri (`marin`, `cedar`, `coral`) değişmedi.
+*/
 const VOICE: Record<SpeakerId, string> = {
+  ada: "shimmer",
+  kerem: "ash",
+};
+
+/** gpt-4o-mini-tts dönemindeki sesler: önbellekteki eski seslerin anahtarı (`legacyAudioHash`). */
+const LEGACY_VOICE: Record<SpeakerId, string> = {
   ada: "nova",
   kerem: "onyx",
 };
+
+/** 10 Aralık 2026'ya kadar her seslendirmenin modeli; eski önbellek anahtarı bunu taşır. */
+export const LEGACY_TTS_MODEL = "gpt-4o-mini-tts";
 
 const SPEAKER_STYLE: Record<SpeakerId, string> = {
   ada: "Sıcak, meraklı ve anlaşılır bir öğretmen tonu. Doğal hızda konuş. Ses yüksekliğini sabit tut.",
@@ -28,14 +62,9 @@ const SPEAKER_STYLE: Record<SpeakerId, string> = {
 };
 
 /**
- * Seslendirme üslubu. Varsayılan (yok) podcast ve sözlü sınavın sesidir; "tutor" öğretmen sohbetinin sesidir (öğretmen
- * v3, 21 Kasım 2026): canlı sesli öğretmenle aynı ses ("marin"), sıcak bir özel ders hocası tonu ve tıbbi, bilimsel,
- * yabancı terimlerin doğal okunuşu. Metin buraya gelmeden akademik seslendirme motorundan geçmiştir.
- */
-/**
- * Öğretmen karakterleri (10 Aralık 2026, PR-3): "tutor" varsayılan karakterdir (Bilge: `marin`, `TUTOR_SPEECH_STYLE`;
- * önbellek anahtarı eskisiyle birebir). Öbür karakterler kendi üslubunu taşır ("tutor:aras", "tutor:duru"): sesleri ve
- * tonları `characters.ts`'ten; anahtar üslubu içerdiği için önbellek karışmaz.
+ * Öğretmen karakterleri (10 Aralık 2026, PR-3): "tutor" varsayılan karakterdir (Bilge: `marin`, `TUTOR_SPEECH_STYLE`).
+ * Öbür karakterler kendi üslubunu taşır ("tutor:aras", "tutor:duru"): sesleri ve tonları `characters.ts`'ten; anahtar
+ * üslubu içerdiği için önbellek karışmaz.
  */
 export type SpeechStyle = "tutor" | `tutor:${Exclude<TeacherCharacterId, "bilge">}`;
 
@@ -54,27 +83,178 @@ export function voiceFor(speaker: SpeakerId, style?: SpeechStyle): string {
   return VOICE[speaker] ?? VOICE.ada;
 }
 
+/** Etkin seslendirme modeli (emekli ad `env.ts`'te çevrildi). */
+export function speechModel(): string {
+  return env.OPENAI_TTS_MODEL;
+}
+
+/** Yedek seslendirme modeli; asıl modelle aynıysa yok sayılır. */
+export function speechFallbackModel(): string | null {
+  const fallback = env.OPENAI_TTS_FALLBACK_MODEL?.trim();
+  return fallback && fallback !== speechModel() ? fallback : null;
+}
+
 /**
- * Önbellek anahtarı. Modeli ve sesi de içeriyor: model değişirse eski ses
- * sessizce servis edilmesin, yeniden üretilsin.
+ * Önbellek anahtarı. Modeli ve sesi de içeriyor: model değişirse eski ses sessizce servis edilmesin, yeniden üretilsin.
+ * Bir bölümün eski modelle kalmış sesleri ayrıca `legacyAudioHash` ile bulunur (`audio-cache.ts`).
  */
 export function audioHash(text: string, speaker: SpeakerId, style?: SpeechStyle): string {
-  // Üslupsuz anahtar eskisiyle birebir aynı (önbellekteki podcast sesleri geçerli kalır); üslup anahtara girer.
-  const head = style ? `${env.OPENAI_TTS_MODEL}|${voiceFor(speaker, style)}|${style}` : `${env.OPENAI_TTS_MODEL}|${voiceFor(speaker)}`;
+  const head = style ? `${speechModel()}|${voiceFor(speaker, style)}|${style}` : `${speechModel()}|${voiceFor(speaker)}`;
   return createHash("sha256")
     .update(`${head}|${text.trim()}`)
     .digest("hex");
 }
 
-/** `chars` = API'ye gonderilen karakter sayisi; TTS faturasi bununla olculuyor. */
-export type SynthResult = { audio: Buffer; durationMs: number; chars: number };
+/**
+ * gpt-4o-mini-tts döneminin anahtarı (10 Aralık 2026'ya kadar yazılan bütün sesler). Öğrencinin ücretini ödediği eski
+ * bölüm, model kapandıktan sonra da depodaki dosyasından ücretsiz çalar; formül eskisiyle birebir (bekçi sınar).
+ */
+export function legacyAudioHash(text: string, speaker: SpeakerId, style?: SpeechStyle): string {
+  const head = style
+    ? `${LEGACY_TTS_MODEL}|${styleCharacter(style).voice}|${style}`
+    : `${LEGACY_TTS_MODEL}|${LEGACY_VOICE[speaker] ?? LEGACY_VOICE.ada}`;
+  return createHash("sha256")
+    .update(`${head}|${text.trim()}`)
+    .digest("hex");
+}
+
+export type SpeechAudioFormat = { mime: "audio/wav" | "audio/mpeg"; ext: "wav" | "mp3" };
+
+export type SpeechUsageRow = { model: string; tokensIn: number; tokensOut: number };
 
 /**
- * Satır başına üst sınır (28 Ekim 2026, Paket A). SDK varsayılanı 10 dakika ve 2 yeniden deneme: takılan tek satır
- * bütün podcast'in sesini 7 dakikada zaman aşımına düşürdü. Yeniden denemeyi biz yapıyoruz (`audio-cache.ts`, 3 deneme).
+ * `chars` = gönderilen karakter sayısı. `usage` = gerçek faturalanan birimler (Realtime: metin girdi jetonu, ses ve
+ * döküm çıktı jetonu); kullanım kaydına bu satırlar yazılır (`speechUsageRows`).
+ */
+export type SynthResult = {
+  audio: Buffer;
+  durationMs: number;
+  chars: number;
+  model: string;
+  format: SpeechAudioFormat;
+  usage: SpeechUsageRow[];
+};
+
+/**
+ * Satır başına üst sınır (28 Ekim 2026, Paket A). Takılan tek satır bütün podcast'in sesini zaman aşımına düşürmesin.
+ * Yeniden denemeyi biz yapıyoruz (`audio-cache.ts`, 3 deneme).
  */
 export const TTS_LINE_TIMEOUT_MS = 30_000;
 
+const WAV: SpeechAudioFormat = { mime: "audio/wav", ext: "wav" };
+const MP3: SpeechAudioFormat = { mime: "audio/mpeg", ext: "mp3" };
+
+function realtimeUsageRows(model: string, usage: RealtimeSpeechUsage): SpeechUsageRow[] {
+  // Fiyat satırları (göç 20261121170000): `<model>` metin, `<model>-audio` ses. Ses girdisi yok.
+  return [
+    { model, tokensIn: usage.textIn, tokensOut: usage.textOut },
+    { model: `${model}-audio`, tokensIn: 0, tokensOut: usage.audioOut },
+  ];
+}
+
+export type SpeakInput = {
+  text: string;
+  voice: string;
+  /** Ton talimatı. */
+  instructions: string;
+  speed?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+};
+
+/** Tek modelle tek deneme; birebir okuma kontrolü dahil (Realtime'da tutmazsa bir kez daha). */
+async function speakOnce(model: string, input: SpeakInput, apiKey: string): Promise<SynthResult> {
+  const timeoutMs = input.timeoutMs ?? TTS_LINE_TIMEOUT_MS;
+  if (isRealtimeModel(model)) {
+    let best: { pcm: Buffer; score: number } | null = null;
+    const usage: SpeechUsageRow[] = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await speakWithRealtime({
+        apiKey,
+        model,
+        text: input.text,
+        voice: input.voice,
+        style: input.instructions,
+        speed: input.speed,
+        timeoutMs,
+        signal: input.signal,
+      });
+      usage.push(...realtimeUsageRows(model, result.usage));
+      const score = verbatimScore(input.text, result.transcript);
+      if (!best || score > best.score) best = { pcm: result.pcm, score };
+      if (score >= VERBATIM_MIN_SCORE) break;
+      console.warn("tts_verbatim_mismatch", { model, attempt, score: Number(score.toFixed(2)), chars: input.text.length });
+    }
+    // 24 kHz → 16 kHz (`STORED_PCM_RATE`): konuşma için yeterli, dosya üçte bir küçük.
+    const pcm = resamplePcm16(best!.pcm, REALTIME_PCM_RATE, STORED_PCM_RATE);
+    return {
+      audio: wavFromPcm16(pcm, STORED_PCM_RATE),
+      durationMs: pcm16DurationMs(pcm.length, STORED_PCM_RATE),
+      chars: input.text.length,
+      model,
+      format: WAV,
+      usage,
+    };
+  }
+  // Konuşma ucu (`/v1/audio/speech`) ile çalışan bir model yazılırsa: eski yol (mp3).
+  const openai: OpenAI = openaiClient({ apiKey, timeout: timeoutMs, maxRetries: 0 });
+  const response = await openai.audio.speech.create(
+    {
+      model,
+      voice: input.voice as "alloy",
+      input: input.text,
+      instructions: input.instructions,
+      response_format: "mp3",
+      ...(typeof input.speed === "number" ? { speed: input.speed } : {}),
+    },
+    { signal: input.signal ?? AbortSignal.timeout(timeoutMs) },
+  );
+  const audio = Buffer.from(await response.arrayBuffer());
+  return {
+    audio,
+    durationMs: mp3DurationMs(audio),
+    chars: input.text.length,
+    model,
+    format: MP3,
+    usage: [{ model, tokensIn: input.text.length, tokensOut: 0 }],
+  };
+}
+
+function isModelUnavailable(error: unknown): boolean {
+  if (error instanceof RealtimeSpeechError) return error.code === "model_unavailable";
+  const row = error as { status?: unknown; code?: unknown; message?: unknown } | null;
+  const message = typeof row?.message === "string" ? row.message : "";
+  return row?.status === 404 || row?.code === "model_not_found" || /does not exist|model_not_found|deprecated|not have access to model/i.test(message);
+}
+
+/**
+ * Metni seslendirir. Asıl model "bulunamadı / kapatıldı" derse aynı istek bir kez yedek modelle yinelenir ve kurucuya
+ * uyarı gider. Başka hatalar çağırana fırlatılır (çağıranın kendi yeniden denemesi var).
+ */
+export async function speakText(input: SpeakInput): Promise<SynthResult> {
+  const apiKey = env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error("tts_no_key");
+  const primary = speechModel();
+  try {
+    const result = await speakOnce(primary, input, apiKey);
+    if (result.durationMs > 0) noteSpeechSuccess(primary);
+    return result;
+  } catch (error) {
+    if (!isModelUnavailable(error)) throw error;
+    const fallback = speechFallbackModel();
+    void noteSpeechModelMissing({
+      model: primary,
+      fallback,
+      message: error instanceof Error ? error.message : String(error),
+    }).catch(() => undefined);
+    if (!fallback) throw error;
+    const result = await speakOnce(fallback, input, apiKey);
+    if (result.durationMs > 0) noteSpeechSuccess(fallback);
+    return result;
+  }
+}
+
+/** Podcast, sözlü, video ve sesli oku satırı. Üretilemezse null (çağıran yeniden dener). */
 export async function synthesizeLine(
   text: string,
   speaker: SpeakerId,
@@ -83,25 +263,15 @@ export async function synthesizeLine(
   if (!env.OPENAI_API_KEY) return null;
   const clean = text.trim();
   if (!clean || clean.length > MAX_SPEECH_LINE_CHARS) return null;
-
-  const input = clean;
-
   try {
-    const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: TTS_LINE_TIMEOUT_MS, maxRetries: 0 });
-    const response = await openai.audio.speech.create({
-      model: env.OPENAI_TTS_MODEL,
+    const result = await speakText({
+      text: clean,
       voice: voiceFor(speaker, style),
-      input,
       instructions: style ? styleCharacter(style).speechInstructions : SPEAKER_STYLE[speaker],
-      response_format: "mp3",
-    }, { signal: AbortSignal.timeout(TTS_LINE_TIMEOUT_MS) });
-
-    const audio = Buffer.from(await response.arrayBuffer());
-    const durationMs = mp3DurationMs(audio);
-    // Süre ölçülemediyse bu parçayı önbelleğe almıyoruz: sıfır süreli bir
-    // satır zaman çizelgesini kaydırır ve vurgu sesin gerisinde kalır.
-    if (!durationMs) return null;
-    return { audio, durationMs, chars: input.length };
+    });
+    // Süre ölçülemediyse bu parçayı önbelleğe almıyoruz: sıfır süreli bir satır zaman çizelgesini kaydırır.
+    if (!result.durationMs) return null;
+    return result;
   } catch {
     return null;
   }

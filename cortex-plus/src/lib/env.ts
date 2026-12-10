@@ -2,6 +2,7 @@ import "server-only";
 // Sunucu sırları (OpenAI, Supabase servis anahtarı, PayTR, APP_SECRET …) bu modülden okunur: istemci paketine
 // girerse derleme düşer (güvenlik denetimi, 4 Aralık 2026). Türler (`import type`) istemcide serbest.
 import { z } from "zod";
+import { liveModel, LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 export type DecisionProviderMode = "auto" | "jev" | "openai";
 export type JevAccessMode = "auto" | "typesafe" | "gateway";
@@ -46,6 +47,18 @@ function jevTimeoutFromEnv(value: string | undefined): number {
   return n;
 }
 
+/**
+ * Model ayarı (10 Aralık 2026, L-0): ortamdaki değer emekli bir modelse yerine geçen modele çevrilir
+ * (`model-retirement.ts`). Vercel'de eski bir ad yazılı kalsa da istek kapanmış modele gitmez; yönetim paneli ayarın
+ * kendisini uyarı olarak gösterir.
+ */
+function modelSetting(fallback: string) {
+  return z
+    .string()
+    .default(fallback)
+    .transform((value) => liveModel(value.trim() || fallback));
+}
+
 export const envSchema = z.object({
   NEXT_PUBLIC_APP_NAME: z.string().default("Cortex Plus"),
   NEXT_PUBLIC_APP_URL: z.string().optional(),
@@ -54,14 +67,14 @@ export const envSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().optional(),
   APP_SECRET: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
-  OPENAI_STANDARD_MODEL: z.string().default("gpt-4o-mini"),
+  OPENAI_STANDARD_MODEL: modelSetting(LIVE_MODELS.content),
   /**
    * Asıl model (2 Ekim 2026, ürün sahibinin kararı): ders, podcast, test,
    * deneme, notlama ve AI öğretmen sohbeti — abone de ücretsiz de. Arka
    * plandaki kontrol ve onarım çağrıları OPENAI_STANDARD_MODEL'de kalır,
    * görsel çözüm OPENAI_ADVANCED_MODEL'de.
    */
-  OPENAI_CONTENT_MODEL: z.string().default("gpt-6-luna"),
+  OPENAI_CONTENT_MODEL: modelSetting(LIVE_MODELS.content),
   /*
     Ders, test, podcast, kart, doğru/yanlış, sözlü içerik, hazırlık sohbeti ve
     kavram birimleri yalnız öğretmen motorlarından gelir. Eski yolları seçen
@@ -72,21 +85,21 @@ export const envSchema = z.object({
    * Ders taslağı — abone. Doğrulama ve parça onarımı standart modelde kalır.
    * Kredi eylem kodu değişmez; yalnızca bu çağrının modeli değişir.
    */
-  OPENAI_LESSON_MODEL: z.string().default("gpt-4.1"),
+  OPENAI_LESSON_MODEL: modelSetting(LIVE_MODELS.content),
   /**
    * Ders taslağı — ücretsiz hesap. kıyas ürünü da ücretsizde küçük model kullanıyor
    * (Plus'a "1,4 kat daha akıllı model" vaat ediyor). 29 Eylül 2026 hesabı:
    * günde 6 krediyi tam kullanan ücretsiz hesap gpt-4.1 ile ayda ~88 TL,
    * bu modelle ~52 TL.
    */
-  OPENAI_LESSON_FREE_MODEL: z.string().default("gpt-4.1-mini"),
-  /** Yalnız aboneye açık işler (model-router). gpt-4o'dan ucuz: $2/$8 vs $2,5/$10. */
-  OPENAI_ADVANCED_MODEL: z.string().default("gpt-4.1"),
+  OPENAI_LESSON_FREE_MODEL: modelSetting(LIVE_MODELS.content),
+  /** Yalnız aboneye açık işler (model-router). 10 Aralık 2026: gpt-4.1 kapanıyor → gpt-6.1-terra ($1/$5, gpt-4.1 $2/$8). */
+  OPENAI_ADVANCED_MODEL: modelSetting(LIVE_MODELS.strong),
   /**
    * Eski kısa-not harita modeli. 27 Ekim 2026: konu haritası sayfa sayısından
    * bağımsız güçlü modeli kullanır; bu anahtar artık yönlendirmede okunmaz.
    */
-  OPENAI_OUTLINE_STANDARD_MODEL: z.string().default("gpt-4o-mini"),
+  OPENAI_OUTLINE_STANDARD_MODEL: modelSetting(LIVE_MODELS.content),
   /**
    * One-shot konu haritası (>12 sayfa veya doğrulama yükseltmesi); bütün
    * materyal tek çağrıda. 8 Ekim 2026: gpt-4.1'den luna'ya (kredi sistemi v2).
@@ -94,19 +107,25 @@ export const envSchema = z.object({
    * daha kapsamlı; 100 sayfada $0,30 → ~$0,01. Adı bilerek değişti: Vercel'de
    * eski `OPENAI_OUTLINE_STRONG_MODEL=gpt-4.1` tanımlıysa artık okunmuyor.
    */
-  OPENAI_OUTLINE_LARGE_MODEL: z.string().default("gpt-6-luna"),
+  OPENAI_OUTLINE_LARGE_MODEL: modelSetting(LIVE_MODELS.content),
   /**
-   * gpt-4.1 art arda düşerse sessiz yedek model (öğrenci görmez).
-   * Boşsa gpt-4.1-mini.
+   * Asıl harita modeli art arda düşerse sessiz yedek model (öğrenci görmez).
+   * 10 Aralık 2026: gpt-4.1-mini kapanıyor; yedek asıl modelden farklı olsun diye gpt-6.1-terra.
    */
-  OPENAI_OUTLINE_FALLBACK_MODEL: z.string().default("gpt-4.1-mini"),
-  OPENAI_TTS_MODEL: z.string().default("gpt-4o-mini-tts"),
+  OPENAI_OUTLINE_FALLBACK_MODEL: modelSetting(LIVE_MODELS.strong),
+  /**
+   * Seslendirme (10 Aralık 2026, L-0): gpt-4o-mini-tts 6 Ocak 2027'de kapanıyor; yerine geçen model yalnız Realtime
+   * ucunda çalışır (`realtime-speech.ts`). Yedek yalnız "model yok / kapatıldı" hatasında bir kez denenir.
+   */
+  OPENAI_TTS_MODEL: modelSetting(LIVE_MODELS.speech),
+  OPENAI_TTS_FALLBACK_MODEL: modelSetting(LIVE_MODELS.speechFallback),
   /**
    * Video dersin sahne resimleri (17 Ekim 2026). dall-e-3 de çalışır; boyut ona göre seçilir. 24 Ekim 2026: canlı
-   * anahtarın projesi gpt-image-1'i görmüyor; varsayılan gpt-image-1.5 (yine yoksa `imageModelLadder`).
+   * anahtarın projesi gpt-image-1'i görmüyordu. 10 Aralık 2026: gpt-image-1.5 1 Aralık'ta kapandı, varsayılan
+   * gpt-image-2.6-flare (yoksa `imageModelLadder`).
    */
-  OPENAI_IMAGE_MODEL: z.string().default("gpt-image-1.5"),
-  OPENAI_STT_MODEL: z.string().default("gpt-4o-mini-transcribe"),
+  OPENAI_IMAGE_MODEL: modelSetting(LIVE_MODELS.image),
+  OPENAI_STT_MODEL: modelSetting(LIVE_MODELS.transcribe),
   /** TypeSafe Jev decision engine (server-only; never expose to client). */
   TYPESAFE_API_KEY: z.string().optional(),
   /** Vercel AI Gateway key (server-only). Alternative to TYPESAFE_API_KEY. */
@@ -170,6 +189,7 @@ const parsed = envSchema.safeParse({
   OPENAI_OUTLINE_LARGE_MODEL: process.env.OPENAI_OUTLINE_LARGE_MODEL,
   OPENAI_OUTLINE_FALLBACK_MODEL: process.env.OPENAI_OUTLINE_FALLBACK_MODEL,
   OPENAI_TTS_MODEL: process.env.OPENAI_TTS_MODEL,
+  OPENAI_TTS_FALLBACK_MODEL: process.env.OPENAI_TTS_FALLBACK_MODEL,
   OPENAI_IMAGE_MODEL: process.env.OPENAI_IMAGE_MODEL,
   OPENAI_STT_MODEL: process.env.OPENAI_STT_MODEL,
   TYPESAFE_API_KEY: process.env.TYPESAFE_API_KEY,

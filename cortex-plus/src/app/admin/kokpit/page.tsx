@@ -50,6 +50,10 @@ import {
   upcomingTaxDeadlines,
 } from "@/lib/founder-cockpit/tax-calendar";
 import { estimateFor } from "@/lib/founder-cockpit/tax-run";
+import { speechModelStatus } from "@/lib/admin/speech-model-status";
+import { retiredEnvSettings } from "@/lib/ai/model-retirement";
+import { speechFallbackModel, speechModel } from "@/lib/ai/speech";
+import { readSpeechHealth } from "@/lib/ai/speech-health";
 
 export const metadata = { title: "Yönetim · Kurucu Kokpiti" };
 export const dynamic = "force-dynamic";
@@ -156,6 +160,7 @@ export default async function FounderCockpitPage({
       quarterMonths(item.period).forEach((value) => months.add(value));
     else months.add(item.period);
   }
+  const speechHealthPromise = readSpeechHealth().catch(() => ({ lastOk: null, missing: null }));
   const [snapshot, todaySpend, alerts, ...bundleList] = await Promise.all([
     loadLatestSnapshot(service),
     readAiSpend(service, istanbulDayStartIso(now)).catch(() => null),
@@ -170,6 +175,16 @@ export default async function FounderCockpitPage({
   const bundle = bundles.get(month)!;
   const { finance } = bundle;
 
+  const speechHealth = await speechHealthPromise;
+  const speech = speechModelStatus({
+    model: speechModel(),
+    fallback: speechFallbackModel(),
+    lastOk: speechHealth.lastOk,
+    missing: speechHealth.missing,
+    retiredSettings: retiredEnvSettings(),
+    now,
+  });
+  const SPEECH_LEVEL = { ok: "ok", unknown: "unknown", warn: "warning", critical: "critical", down: "critical" } as const;
   const protectionActive = protectionActiveToday(settings, now);
   const spendUsd = todaySpend ? todaySpend.usd : null;
   const budget = budgetLevel(spendUsd, settings.dailyAiBudgetUsd);
@@ -284,6 +299,15 @@ export default async function FounderCockpitPage({
             {snapshot.services.map((check) => (
               <ServiceCard key={check.id} check={check} />
             ))}
+            <ServiceCard
+              check={{
+                id: "openai",
+                label: "Ses modeli",
+                level: SPEECH_LEVEL[speech.health.state],
+                summary: `${speech.model} · yedek ${speech.fallback ?? "yok"} · ${speech.shutdownLabel}`,
+                detail: `${speech.health.detail} Son başarılı seslendirme: ${speech.lastOkLabel}.`,
+              }}
+            />
           </ul>
         ) : (
           <AdminEmpty title="Kayıtlı kontrol yok">

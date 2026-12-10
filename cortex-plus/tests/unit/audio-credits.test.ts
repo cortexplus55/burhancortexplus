@@ -40,6 +40,9 @@ vi.mock("@/lib/ai/speech", async () => {
     // Gerçek karma ile aynı sözleşme: metin + konuşmacı içerik anahtarı.
     audioHash: (text: string, speaker: string) =>
       createHash("sha256").update(`${speaker}|${text.trim()}`).digest("hex"),
+    // Ses modeli geçişinden (10 Aralık 2026) önceki anahtar: ayrı bir alan (bu dosyanın satırları onu kullanmaz).
+    legacyAudioHash: (text: string, speaker: string) =>
+      createHash("sha256").update(`legacy|${speaker}|${text.trim()}`).digest("hex"),
     synthesizeLine: mocks.synthesizeLine,
     voiceFor: (speaker: string) => speaker,
   };
@@ -116,7 +119,7 @@ beforeEach(() => {
   mocks.synthesizeLine.mockImplementation(async (text: string) => ({
     audio: Buffer.from("mp3"),
     durationMs: 1234,
-    chars: text.length,
+    chars: text.length, format: { mime: "audio/mpeg", ext: "mp3" }, usage: [{ model: "tts", tokensIn: text.length, tokensOut: 0 }],
   }));
 });
 
@@ -177,7 +180,7 @@ describe("ücretli seslendirme yolu", () => {
       peak = Math.max(peak, active);
       await new Promise((resolve) => setTimeout(resolve, 1));
       active -= 1;
-      return { audio: Buffer.from("mp3"), durationMs: 1234, chars: text.length };
+      return { audio: Buffer.from("mp3"), durationMs: 1234, chars: text.length, format: { mime: "audio/mpeg", ext: "mp3" }, usage: [{ model: "tts", tokensIn: text.length, tokensOut: 0 }] };
     });
     const lines = Array.from({ length: 112 }, (_, i) => line(`Cümle ${i}.`));
     const result = await synthesizeCharged(asService(fakeService()), "user-1", lines);
@@ -191,7 +194,7 @@ describe("ücretli seslendirme yolu", () => {
   it("geç bir parçadaki ağ hatası tüm ses rezervasyonunu iade eder", async () => {
     mocks.synthesizeLine.mockImplementation(async (text: string) => {
       if (text === "Cümle 70.") throw new Error("network");
-      return { audio: Buffer.from("mp3"), durationMs: 1234, chars: text.length };
+      return { audio: Buffer.from("mp3"), durationMs: 1234, chars: text.length, format: { mime: "audio/mpeg", ext: "mp3" }, usage: [{ model: "tts", tokensIn: text.length, tokensOut: 0 }] };
     });
     const result = await synthesizeCharged(asService(fakeService()), "user-1",
       Array.from({ length: 112 }, (_, i) => line(`Cümle ${i}.`)));
@@ -446,7 +449,7 @@ describe("satır sesi bir kez düşerse yeniden denenir", () => {
         failedOnce = true;
         throw new Error("network");
       }
-      return { audio: Buffer.from("mp3"), durationMs: 1234, chars: text.length };
+      return { audio: Buffer.from("mp3"), durationMs: 1234, chars: text.length, format: { mime: "audio/mpeg", ext: "mp3" }, usage: [{ model: "tts", tokensIn: text.length, tokensOut: 0 }] };
     });
     const lines = Array.from({ length: 4 }, (_, i) => line(`Cümle ${i}.`));
     const result = await synthesizeCharged(asService(fakeService()), "user-1", lines);

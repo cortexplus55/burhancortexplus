@@ -100,8 +100,12 @@ describe("seslendirme ve önbellek anahtarı", async () => {
     const text = "Mitoz ikiye bölünür.";
     const expected = createHash("sha256").update(`${env.OPENAI_TTS_MODEL}|marin|tutor|${text}`).digest("hex");
     expect(speech.audioHash(text, "ada", "tutor")).toBe(expected);
-    // Üslupsuz (podcast) anahtar da değişmedi.
-    expect(speech.audioHash(text, "ada")).toBe(createHash("sha256").update(`${env.OPENAI_TTS_MODEL}|nova|${text}`).digest("hex"));
+    // Üslupsuz (podcast) anahtar: 10 Aralık 2026'dan beri Ada'nın sesi `shimmer` (Realtime listesinde `nova` yok).
+    expect(speech.audioHash(text, "ada")).toBe(createHash("sha256").update(`${env.OPENAI_TTS_MODEL}|shimmer|${text}`).digest("hex"));
+    // Ses modeli geçişinden önceki anahtar eskisiyle birebir: eski bölümler ücretsiz çalmaya devam eder.
+    expect(speech.legacyAudioHash(text, "ada", "tutor")).toBe(createHash("sha256").update(`gpt-4o-mini-tts|marin|tutor|${text}`).digest("hex"));
+    expect(speech.legacyAudioHash(text, "ada")).toBe(createHash("sha256").update(`gpt-4o-mini-tts|nova|${text}`).digest("hex"));
+    expect(speech.legacyAudioHash(text, "kerem")).toBe(createHash("sha256").update(`gpt-4o-mini-tts|onyx|${text}`).digest("hex"));
   });
 
   it("Aras ve Duru kendi sesi ve üslubuyla ayrı anahtar alır", () => {

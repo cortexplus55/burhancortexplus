@@ -51,7 +51,7 @@ describe("#8 yedek model: zaman aşımı", () => {
     const inner = vi.fn(async (_input: unknown, init?: RequestInit) => {
       const model = JSON.parse(String(init?.body)).model as string;
       seen.push(model);
-      if (model === "gpt-4.1") return new Response("{}", { status: 200 });
+      if (model === "gpt-6.1-terra") return new Response("{}", { status: 200 });
       return new Promise<Response>((_, reject) => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
       });
@@ -60,7 +60,7 @@ describe("#8 yedek model: zaman aşımı", () => {
     const fetcher = guardedFetch(inner as never, 30);
     const response = await fetcher(URL_CHAT, { method: "POST", body: body("luna-x") });
     expect(response.status).toBe(200);
-    expect(seen).toEqual(["luna-x", "gpt-4.1"]);
+    expect(seen).toEqual(["luna-x", "gpt-6.1-terra"]);
     expect(warn).toHaveBeenCalledWith("openai_failover", expect.objectContaining({ reason: "timeout" }));
     warn.mockRestore();
   });

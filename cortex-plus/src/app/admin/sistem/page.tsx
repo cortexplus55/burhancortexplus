@@ -11,6 +11,10 @@ import { CodeAware } from "@/components/admin/code-aware";
 import { loadContentPoolReport } from "@/lib/admin/content-pool-report";
 import { lessonCoverage, POOL_STATE_BADGE, poolRowState } from "@/lib/admin/content-families";
 import { probeOpenAi, probeRedis, readStorageSize } from "@/lib/admin/system-probes";
+import { speechModelStatus } from "@/lib/admin/speech-model-status";
+import { retiredEnvSettings } from "@/lib/ai/model-retirement";
+import { speechFallbackModel, speechModel } from "@/lib/ai/speech";
+import { readSpeechHealth } from "@/lib/ai/speech-health";
 import {
   databaseHealth,
   HEALTH_BADGE,
@@ -96,14 +100,22 @@ export default async function AdminSistemPage() {
   const missingSeller = missingSellerFields();
   const schema = await probeSchema(service);
   const slots = await generationSlotsInUse();
-  const [database, quotaSeenAt, storage, redis, openAiReach, pool] = await Promise.all([
+  const [database, quotaSeenAt, storage, redis, openAiReach, pool, speechHealth] = await Promise.all([
     readDatabaseSize(service).catch(() => null),
     providerQuotaSeenAt().catch(() => null),
     readStorageSize(service),
     probeRedis(),
     probeOpenAi(),
     loadContentPoolReport(service).catch(() => null),
+    readSpeechHealth().catch(() => ({ lastOk: null, missing: null })),
   ]);
+  const speech = speechModelStatus({
+    model: speechModel(),
+    fallback: speechFallbackModel(),
+    lastOk: speechHealth.lastOk,
+    missing: speechHealth.missing,
+    retiredSettings: retiredEnvSettings(),
+  });
   const schemaBroken = schema.filter((check) => !check.ok);
   const schemaCritical = schemaBroken.filter((check) => check.critical);
 
@@ -115,6 +127,11 @@ export default async function AdminSistemPage() {
       name: "OpenAI bağlantısı",
       note: "Bütün dersler, testler, sohbet ve belge okuma buradan.",
       health: openAiHealth({ configured: Boolean(process.env.OPENAI_API_KEY), reach: openAiReach, quotaSeenAt }),
+    },
+    {
+      name: "Ses modeli",
+      note: `Sesli oku, podcast, Sınav Radyosu'nun yeni sesi ve sesli öğretmen. Etkin: ${speech.model} · yedek: ${speech.fallback ?? "yok"} · ${speech.shutdownLabel}.`,
+      health: speech.health,
     },
   ];
   const infraWorst = worstHealth(infra.map((row) => row.health.state));

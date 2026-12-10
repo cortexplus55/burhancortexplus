@@ -1,5 +1,6 @@
 "use client";
 
+import { joinAudio } from "@/lib/audio/concat-audio";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -720,14 +721,17 @@ export function ExamPodcastPlayer({
     const safeName = title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "podcast";
     if (audio?.length && audio.every((line) => line?.url)) {
       try {
-        const blobs = await Promise.all(
+        const parts = await Promise.all(
           audio.map(async (line) => {
             const res = await fetch(line!.url);
             if (!res.ok) throw new Error("audio");
-            return res.blob();
+            return new Uint8Array(await res.arrayBuffer());
           }),
         );
-        save(new Blob(blobs, { type: "audio/mpeg" }), `${safeName}.mp3`);
+        // 10 Aralık 2026'dan beri satırlar WAV: tek başlık altında birleşir (mp3 bölümler eskisi gibi uç uca).
+        const joined = joinAudio(parts);
+        if (!joined) throw new Error("audio_format");
+        save(new Blob([joined.bytes as BlobPart], { type: joined.mime }), `${safeName}.${joined.ext}`);
         return;
       } catch {
         // Ses dosyası tarayıcıdan birleşmezse transkript iner.

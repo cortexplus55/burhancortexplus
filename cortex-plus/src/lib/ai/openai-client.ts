@@ -1,5 +1,6 @@
 import OpenAI, { type ClientOptions } from "openai";
 import { isReasoningModel } from "@/lib/ai/model-params";
+import { LIVE_MODELS, liveModel, retiredModel } from "@/lib/ai/model-retirement";
 
 /**
  * Bütün OpenAI istemcileri buradan açılır (31 Ekim 2026, lansman zırhı).
@@ -59,7 +60,7 @@ type FetchLike = NonNullable<ClientOptions["fetch"]>;
   Otomatik yedek model (31 Ekim 2026, Paket J2 #8, sınav gecesi koruması).
 
   Asıl model (luna) 429 (hız sınırı; kota bitti değil), 500, 502, 503, 504 ya da ağ kopmasıyla düşerse aynı istek bir kez
-  yedek modelle (`OPENAI_FAILOVER_MODEL`, varsayılan gpt-4.1) yinelenir; öğrenci hata görmez. Yalnız metin üretimi
+  yedek modelle (`OPENAI_FAILOVER_MODEL`, varsayılan gpt-6.1-terra; 10 Aralık 2026'ya kadar gpt-4.1) yinelenir; öğrenci hata görmez. Yalnız metin üretimi
   uçlarında (chat/completions, responses): ses, gömme, resim ve denetim uçlarının kendi modelleri var. Yedek modelin
   bilmediği akıl yürütme alanları (reasoning_effort, reasoning, service_tier, verbosity) çıkarılır. Kota bitti 429'unda
   yedek de aynı hesaptan yer: geçilmez, kurucuya uyarı gider. SDK'nın kendi zaman aşımı isteği kestiyse (sinyal iptal)
@@ -72,7 +73,8 @@ const PRIMARY_ONLY_FIELDS = ["reasoning_effort", "reasoning", "service_tier", "v
 
 export function failoverModel(env: Record<string, string | undefined> = process.env): string | null {
   if (/^(off|0|false|kapali|kapalı)$/i.test(env.OPENAI_FAILOVER?.trim() ?? "")) return null;
-  return env.OPENAI_FAILOVER_MODEL?.trim() || "gpt-4.1";
+  // 10 Aralık 2026 (L-0): gpt-4.1 14 Ocak 2027'de kapanıyor; yedek asıl modelden (luna) farklı olsun diye terra.
+  return liveModel(env.OPENAI_FAILOVER_MODEL?.trim() || LIVE_MODELS.strong);
 }
 
 /** Aynı isteğin yedek modelle gövdesi; geçilemiyorsa null. */
@@ -99,8 +101,16 @@ export function failoverInit(
   }
   const current = typeof body.model === "string" ? body.model : "";
   if (!current || current === model || current.startsWith(`${model}-`)) return null;
+  // Terra Chat Completions'ta araç çağrısını desteklemiyor ("Tool calling requires the Responses API"): araçlı sohbet
+  // isteği yedeğe geçmez, çağıranın kendi yeniden denemesi işler.
+  if (path.endsWith("/chat/completions") && Array.isArray(body.tools) && body.tools.length && /terra/i.test(model)) return null;
   const next: Record<string, unknown> = { ...body, model };
-  for (const field of PRIMARY_ONLY_FIELDS) delete next[field];
+  for (const field of PRIMARY_ONLY_FIELDS) {
+    // Yedek de akıl yürüten modelse düşünme düzeyi korunur (yoksa varsayılan "orta" yedeği yavaşlatır).
+    if (field === "reasoning_effort" && isReasoningModel(model)) continue;
+    delete next[field];
+  }
+  if (isReasoningModel(model) && next.reasoning_effort === "minimal") next.reasoning_effort = "low";
   const headers = new Headers(init.headers);
   headers.delete("content-length");
   return { ...init, headers, body: JSON.stringify(next) };
@@ -239,6 +249,77 @@ export function withoutUnsupportedReasoning(
   return { ...init, headers, body: JSON.stringify(next) };
 }
 
+/*
+  Emekli model yakalayıcısı (10 Aralık 2026, L-0). Ortamdaki model adları `env.ts`'te zaten yerine geçen modele çevriliyor;
+  bu kapı koda gömülü kalmış adlar için (uyarlamalı motorun "gpt-4o-mini" etiketleri, eski betikler): JSON gövdeli
+  isteklerde (metin üretimi, görsel, gömme) `model` emekliyse yerine geçen yazılır. Eski model akıl yürütmeyen bir
+  modelse ve yenisi akıl yürütüyorsa parametreler uyarlanır (`samplingParams` ile aynı kural): `max_tokens` →
+  `max_completion_tokens` (8 katı, en az 2.000), `temperature` / `top_p` / ceza alanları çıkar, düşünme düzeyi eskisinin
+  hızına yakın kalsın diye "low" (Sohbet ucunda araçlı istekte luna yalnız "none" kabul ediyor). Model başına bir kez
+  `openai_retired_model_rewritten` günlüğü: çağrı yerini bulup düzeltmek için.
+
+  Terra (güçlü rol, gpt-4.1'in yerine) düşünme düzeyi belirtilmeden çağrılırsa "low" alır: eski çağrı yerleri hızlı,
+  akıl yürütmeyen bir model için yazıldı; varsayılan "orta" onları yavaşlatırdı.
+*/
+const JSON_MODEL_PATH = /\/(chat\/completions|responses|images\/generations|images\/edits|embeddings)$/;
+const NON_REASONING_FIELDS = ["temperature", "top_p", "presence_penalty", "frequency_penalty", "logprobs", "top_logprobs"];
+const rewrittenModelsLogged = new Set<string>();
+
+export function withLiveModel(
+  input: Parameters<FetchLike>[0],
+  init: Parameters<FetchLike>[1],
+): Parameters<FetchLike>[1] {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : null;
+  if (!url || typeof init?.body !== "string") return init;
+  let path: string;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return init;
+  }
+  if (!JSON_MODEL_PATH.test(path)) return init;
+  const body = requestBody(init);
+  const model = typeof body?.model === "string" ? body.model : "";
+  if (!body || !model) return init;
+  const retired = retiredModel(model);
+  const next: Record<string, unknown> = { ...body };
+  let changed = false;
+  if (retired) {
+    next.model = retired.replacement;
+    changed = true;
+    if (!rewrittenModelsLogged.has(model)) {
+      rewrittenModelsLogged.add(model);
+      console.warn("openai_retired_model_rewritten", { from: model, to: retired.replacement, shutdown: retired.shutdown });
+    }
+    const isText = FAILOVER_PATH.test(path);
+    if (isText && !isReasoningModel(model) && isReasoningModel(retired.replacement)) {
+      for (const field of NON_REASONING_FIELDS) delete next[field];
+      if (typeof next.max_tokens === "number") {
+        next.max_completion_tokens = Math.max(2_000, next.max_tokens * 8);
+        delete next.max_tokens;
+      }
+      const toolCall = path.endsWith("/chat/completions") && Array.isArray(next.tools) && (next.tools as unknown[]).length > 0;
+      if (path.endsWith("/chat/completions") && !("reasoning_effort" in next)) next.reasoning_effort = toolCall ? "none" : "low";
+      if (path.endsWith("/responses") && !("reasoning" in next)) next.reasoning = { effort: "low" };
+    }
+  }
+  const target = String(next.model);
+  if (/terra/i.test(target) && FAILOVER_PATH.test(path)) {
+    if (path.endsWith("/chat/completions") && !("reasoning_effort" in next)) {
+      next.reasoning_effort = "low";
+      changed = true;
+    }
+    if (path.endsWith("/responses") && !("reasoning" in next)) {
+      next.reasoning = { effort: "low" };
+      changed = true;
+    }
+  }
+  if (!changed) return init;
+  const headers = new Headers(init.headers);
+  headers.delete("content-length");
+  return { ...init, headers, body: JSON.stringify(next) };
+}
+
 /** Testler için dışa açık; üretimde `createOpenAIClient` kullanır. */
 export function guardedFetch(
   inner?: ClientOptions["fetch"],
@@ -246,7 +327,7 @@ export function guardedFetch(
 ): FetchLike {
   return async (input, rawInit) => {
     const call = inner ?? globalThis.fetch;
-    const init = withoutUnsupportedReasoning(input, rawInit);
+    const init = withoutUnsupportedReasoning(input, withLiveModel(input, rawInit));
     let response: Response;
     try {
       // Yedeğe geçilemeyen istekte (ses, gömme …) süre uygulanmaz: davranış eskisi gibi.
@@ -258,7 +339,7 @@ export function guardedFetch(
       if (!retry) throw error;
       const reason = error instanceof PrimaryDeadlineError ? "timeout" : "network";
       console.warn("openai_failover", { from: modelOf(init), to: failoverModel(), reason });
-      return call(input, retry);
+      return call(input, withLiveModel(input, retry));
     }
     if (!FAILOVER_STATUS.has(response.status)) return response;
     let text = "";
@@ -276,7 +357,7 @@ export function guardedFetch(
     if (!retry || init?.signal?.aborted) return response;
     console.warn("openai_failover", { from: modelOf(init), to: failoverModel(), reason: response.status });
     try {
-      const second = await call(input, retry);
+      const second = await call(input, withLiveModel(input, retry));
       return second.ok ? second : response;
     } catch {
       return response;

@@ -504,10 +504,11 @@ describe("oturum: SDP'siz açılış, tur kapısı", () => {
   });
 });
 
-describe("statik: yazıya döküm modeli sabit, mini yalnız yedek", () => {
-  it("VOICE_STT_MODEL gpt-4o-transcribe; yedek mini yalnız hata dalında", async () => {
-    expect(VOICE_STT_MODEL).toBe("gpt-4o-transcribe");
-    expect(VOICE_STT_FALLBACK_MODEL).toBe("gpt-4o-mini-transcribe");
+describe("statik: yazıya döküm modeli sabit, yedek yalnız hata dalında", () => {
+  it("VOICE_STT_MODEL gpt-transcribe; yedek (aynı model, bir kez daha) yalnız hata dalında", async () => {
+    // 10 Aralık 2026 (L-0): gpt-4o-transcribe ve mini 26 Şubat 2027'de kapanıyor; dosya ucunda tek canlı model var.
+    expect(VOICE_STT_MODEL).toBe("gpt-transcribe");
+    expect(VOICE_STT_FALLBACK_MODEL).toBe("gpt-transcribe");
     const { readFileSync } = await import("node:fs");
     const source = readFileSync("src/lib/tutor/realtime/voice-stt.ts", "utf8");
     expect(source).not.toContain("OPENAI_STT_MODEL)");
