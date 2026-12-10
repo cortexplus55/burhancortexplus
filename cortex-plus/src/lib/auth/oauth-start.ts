@@ -12,8 +12,10 @@ import type { SocialProvider } from "@/lib/auth/sign-in-providers";
 export type WebOAuthOutcome = "redirected" | "failed";
 
 /** Dönüş yolu: yalnız site içi `next`, sağlayıcı işaretiyle. */
-export function oauthCallbackPath(next: string, provider: SocialProvider): string {
+export function oauthCallbackPath(next: string, provider: SocialProvider, options: { link?: boolean } = {}): string {
   const params = new URLSearchParams({ next: safeNextPath(next), p: provider });
+  // G-4: Ayarlar'dan bağlamanın işareti (`l=1`); dönüş sonucu Ayarlar'da söyler, kayıt ve haber dönüşte yazılır.
+  if (options.link) params.set("l", "1");
   return `/auth/callback?${params.toString()}`;
 }
 
@@ -37,7 +39,7 @@ export async function startWebOAuth(
     const credentials = {
       provider,
       options: {
-        redirectTo: `${window.location.origin}${oauthCallbackPath(next, provider)}`,
+        redirectTo: `${window.location.origin}${oauthCallbackPath(next, provider, { link: options.link })}`,
         ...(queryParams ? { queryParams } : {}),
       },
     };

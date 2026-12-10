@@ -54,6 +54,8 @@ const EXEMPT_PREFIXES = [
   "/bildirim-tercihleri",
   // 26 Kasım 2026 (mağaza uyumluluğu): yeni metni onaylamak istemeyen kişi de hesabını silebilmeli.
   "/hesap-silme",
+  // G-4 (11 Aralık 2026): hesabını korumak isteyen kişi onay penceresine takılmaz.
+  "/hesap-guvenligi",
   "/onboarding",
   // Faz 2: Google ile ilk girişin onay ekranı kapının kendisini sayfa olarak gösterir.
   "/onay",

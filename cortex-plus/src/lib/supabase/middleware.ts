@@ -108,6 +108,8 @@ const GUEST_NOT_FOUND_PREFIXES = ["/admin"];
 
 const ONBOARDING_SKIP = [
   "/onboarding",
+  // G-4 (11 Aralık 2026): "Bu ben değilim" sayfası kurulumu bitmemiş hesapta da açılır.
+  "/hesap-guvenligi",
   "/kayit",
   "/profil",
   "/ayarlar",
