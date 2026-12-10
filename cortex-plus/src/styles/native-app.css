@@ -85,7 +85,9 @@ html:not(.cx-native) [data-app-only] {
   }
 }
 
-/* ── İlk açılış akışı ──────────────────────────────────────────────────────────────────── */
+/* ── Giriş sonrası açılış ────────────────────────────────────────────────────────────────
+   10 Aralık 2026 (PR-1): ilk açılış akışının görsel dilinde (zemin #050506, beyaz hap birincil düğme, kurdele
+   ilerlemesi); mavi-mor düğme kalktı. Karar beklenirken aynı zeminde opak örtü (`.cx-nob-cover`). */
 .cx-nob {
   position: fixed;
   inset: 0;
@@ -93,8 +95,8 @@ html:not(.cx-native) [data-app-only] {
   display: flex;
   justify-content: center;
   overflow-y: auto;
-  background: var(--cx-bg-0);
-  color: var(--cx-text-primary);
+  background: #050506;
+  color: #fff;
 }
 .cx-nob-sheet {
   width: 100%;
@@ -113,11 +115,11 @@ html:not(.cx-native) [data-app-only] {
 .cx-nob-progress span {
   height: 4px;
   border-radius: 999px;
-  background: var(--cx-bg-2);
+  background: #17171b;
   transition: background 0.22s ease;
 }
 .cx-nob-progress span.is-done {
-  background: var(--cx-gradient-signature, var(--cx-brand));
+  background: linear-gradient(100deg, #ffa45c, #f0508a 40%, #a78bfa 75%, #38bdf8);
 }
 .cx-nob-step {
   display: flex;
@@ -135,7 +137,7 @@ html:not(.cx-native) [data-app-only] {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: var(--cx-text-secondary);
+  color: #9a9aa4;
 }
 .cx-nob-title {
   margin: 0;
@@ -155,12 +157,12 @@ html:not(.cx-native) [data-app-only] {
   margin: 0;
   font-size: 15px;
   line-height: 1.5;
-  color: var(--cx-text-secondary);
+  color: #9a9aa4;
 }
 .cx-nob-hero-icon {
   width: 40px;
   height: 40px;
-  color: var(--cx-text-brand, var(--cx-brand));
+  color: #f0508a;
 }
 .cx-nob-groups {
   display: grid;
@@ -171,12 +173,12 @@ html:not(.cx-native) [data-app-only] {
 .cx-nob-option {
   min-width: 0;
   border: 0;
-  border-radius: var(--cx-radius-l, 24px);
-  background: var(--cx-bg-1);
+  border-radius: 20px;
+  background: #0f0f12;
   color: inherit;
   font: inherit;
   text-align: left;
-  box-shadow: inset 0 0 0 1.5px transparent;
+  box-shadow: inset 0 0 0 1px #ffffff12;
   transition:
     background 0.16s ease,
     box-shadow 0.16s ease;
@@ -190,8 +192,8 @@ html:not(.cx-native) [data-app-only] {
 }
 .cx-nob-card.is-selected,
 .cx-nob-option.is-selected {
-  background: var(--cx-brand-weak, var(--cx-bg-2));
-  box-shadow: inset 0 0 0 1.5px var(--cx-brand);
+  background: #17171b;
+  box-shadow: inset 0 0 0 1.5px #fff;
 }
 .cx-nob-card-title {
   font-size: 16px;
@@ -201,7 +203,7 @@ html:not(.cx-native) [data-app-only] {
 .cx-nob-card-hint {
   font-size: 13px;
   line-height: 1.4;
-  color: var(--cx-text-secondary);
+  color: #9a9aa4;
 }
 .cx-nob-chips {
   display: flex;
@@ -213,15 +215,15 @@ html:not(.cx-native) [data-app-only] {
   padding: 0 16px;
   border: 0;
   border-radius: var(--cx-radius-max, 6000px);
-  background: var(--cx-bg-2);
-  color: var(--cx-text-secondary);
+  background: #17171b;
+  color: #9a9aa4;
   font: inherit;
   font-size: 14px;
   font-weight: 600;
 }
 .cx-nob-chip.is-selected {
-  background: var(--cx-brand-strong);
-  color: var(--cx-text-on-brand, #fff);
+  background: #fff;
+  color: #050506;
 }
 .cx-nob-options {
   display: flex;
@@ -247,16 +249,16 @@ html:not(.cx-native) [data-app-only] {
   text-align: left;
 }
 button.cx-nob-option.cx-nob-option-main {
-  background: var(--cx-bg-1);
+  background: #0f0f12;
 }
 button.cx-nob-option.cx-nob-option-main.is-selected {
-  background: var(--cx-brand-weak, var(--cx-bg-2));
+  background: #17171b;
 }
 .cx-nob-option-icon {
   width: 28px;
   height: 28px;
   flex: none;
-  color: var(--cx-text-brand, var(--cx-brand));
+  color: #f0508a;
 }
 .cx-nob-option-text {
   display: flex;
@@ -269,7 +271,7 @@ button.cx-nob-option.cx-nob-option-main.is-selected {
   width: 22px;
   height: 22px;
   flex: none;
-  color: var(--cx-success);
+  color: #34d399;
 }
 .cx-nob-option-extra {
   display: inline-flex;
@@ -281,8 +283,8 @@ button.cx-nob-option.cx-nob-option-main.is-selected {
   padding: 0 14px;
   border: 0;
   border-radius: var(--cx-radius-max, 6000px);
-  background: var(--cx-bg-2);
-  color: var(--cx-text-secondary);
+  background: #17171b;
+  color: #9a9aa4;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -295,7 +297,7 @@ button.cx-nob-option.cx-nob-option-main.is-selected {
   gap: 8px;
   font-size: 15px;
   line-height: 1.5;
-  color: var(--cx-text-reading, var(--cx-text-primary));
+  color: #e7e7ec;
 }
 /* İlk açılışta seçilen işin doğrulama kartı (10 Aralık 2026): hesap doğrulanınca iş kendiliğinden başlar. */
 .cx-nob-verify {
@@ -303,14 +305,14 @@ button.cx-nob-option.cx-nob-option-main.is-selected {
   align-items: flex-start;
   gap: 14px;
   padding: 16px;
-  border-radius: var(--cx-radius-l, 24px);
-  background: var(--cx-brand-weak, var(--cx-bg-2));
-  box-shadow: inset 0 0 0 1.5px var(--cx-brand);
+  border-radius: 20px;
+  background: #0f0f12;
+  box-shadow: inset 0 0 0 1px #ffffff2e;
 }
 .cx-nob-error {
   margin: 0;
   font-size: 14px;
-  color: var(--cx-danger);
+  color: #fca5a5;
 }
 .cx-nob-actions {
   display: flex;
@@ -320,7 +322,7 @@ button.cx-nob-option.cx-nob-option-main.is-selected {
 }
 .cx-nob-primary,
 .cx-nob-secondary {
-  min-height: 52px;
+  min-height: 56px;
   padding: 0 24px;
   border: 0;
   border-radius: var(--cx-radius-max, 6000px);
@@ -329,19 +331,19 @@ button.cx-nob-option.cx-nob-option-main.is-selected {
   font-weight: 600;
 }
 .cx-nob-primary {
-  background: var(--cx-gradient-brand, var(--cx-brand-strong));
-  color: var(--cx-text-on-brand, #fff);
+  background: #fff;
+  color: #050506;
 }
 .cx-nob-primary:disabled {
-  background: var(--cx-bg-2);
-  color: var(--cx-text-disabled);
+  background: #131316;
+  color: #55555f;
 }
 .cx-nob-secondary {
   background: transparent;
-  color: var(--cx-text-secondary);
+  color: #c9c9d1;
 }
 .cx-nob :is(button):focus-visible {
-  outline: 1px solid var(--cx-focus);
+  outline: 2px solid #7dd3fc;
   outline-offset: 3px;
 }
 
@@ -636,4 +638,49 @@ html.cx-native.cx-keyboard-open .cp-sor-bottomnav {
   .cx-pull-refresh[data-refreshing] .cx-pull-refresh-icon {
     animation: none;
   }
+}
+
+/* İlk açılış akışı açıkken arkadaki sayfa çizilmez (10 Aralık 2026, PR-1): akış opak ve tam ekran olduğu hâlde
+   altındaki kayıt sayfası ekran kartında ~42 MB katman tutuyordu. Akış gövdenin doğrudan çocuğu. */
+html.cx-native body:has(> .cpfr) > :not(.cpfr) {
+  visibility: hidden;
+  content-visibility: hidden;
+}
+
+/* Çerez bandı uygulamada yok (10 Aralık 2026, PR-1). Bileşen zaten çizmez; bu kural güvenlik ağıdır. Bant için
+   ayrılan sayfa alt payı da uygulamada yok (`legal-consent.css`). */
+html.cx-native [data-cookie-banner] {
+  display: none !important;
+}
+
+/* Uygulamada giriş, kayıt ve şifre sayfaları (10 Aralık 2026, PR-1). Derin bağlantıyla ya da e-postadan dönüşle
+   açılsalar da pazarlama kabuğu çizilmez: yan panel, "Ücretsiz dene" ve ana sayfa bağlantıları `data-web-only`.
+   Görünüm ilk açılışın dilinde: zemin #050506, koyu alanlar, beyaz hap birincil düğme. */
+html.cx-native .cortex-premium-auth {
+  background: #050506;
+}
+html.cx-native .cortex-premium-auth .cortex-premium-auth__card {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+html.cx-native .cortex-premium-auth input.cortex-premium-input {
+  min-height: 52px;
+  border: 0;
+  border-radius: 16px;
+  background: #17171b;
+  box-shadow: inset 0 0 0 1px #ffffff17;
+  color: #fff;
+}
+html.cx-native .cortex-premium-auth button.cortex-premium-btn-primary {
+  min-height: 56px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #050506;
+  box-shadow: none;
+}
+html.cx-native .cortex-premium-auth button.cortex-premium-btn-primary:disabled {
+  background: #131316;
+  color: #55555f;
 }

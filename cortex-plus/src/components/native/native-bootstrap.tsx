@@ -15,12 +15,14 @@ import { markReviewInstall } from "@/lib/platform/native-review";
 import { OfflineBar } from "@/components/native/offline-bar";
 import { NativeLockGate } from "@/components/native/native-lock-gate";
 import { NativeUpdateGate } from "@/components/native/native-update-gate";
+import { afterPaint, splashBootReady } from "@/lib/platform/native-splash";
 import "@/styles/native-app.css";
 
 /**
  * Mobil uygulamanın açılışı (26 Kasım 2026, Aşama 1). Kök düzende bir kez; web'de hiçbir şey yapmaz ve çizmez.
  *
- * - Açılış ekranı sayfa hazır olunca kapanır (yapılandırmadaki 2,5 sn yalnız emniyet).
+ * - Açılış ekranı ilk anlamlı boyamada kapanır (10 Aralık 2026, `native-splash.ts`): kabuk iki kare boyanınca hazır der;
+ *   ilk açılış akışı ve giriş sonrası karşılama kendi ilk kareleri boyanana kadar ekranı tutar. Üst sınır 4 sn.
  * - Durum çubuğu koyu zeminde açık yazı.
  * - Android geri tuşu: geçmiş varsa bir sayfa geri; ana sekmenin kökündeyken ilk basış "Çıkmak için tekrar bas",
  *   2 sn içindeki ikinci basış uygulamayı kapatır (4 Aralık 2026, `native-back.ts`). İlk açılış akışı açıkken tuş
@@ -43,13 +45,9 @@ export function NativeBootstrap() {
     let active = true;
     const navigate = (path: string) => router.push(path);
 
+    afterPaint(splashBootReady);
+
     void (async () => {
-      try {
-        const { SplashScreen } = await import("@capacitor/splash-screen");
-        await SplashScreen.hide({ fadeOutDuration: 200 });
-      } catch {
-        /* yapılandırmadaki süre dolunca kendiliğinden kapanır */
-      }
       try {
         const { StatusBar, Style } = await import("@capacitor/status-bar");
         await StatusBar.setStyle({ style: Style.Dark });

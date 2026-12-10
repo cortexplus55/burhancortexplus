@@ -1,11 +1,13 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
 import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
 import { startNativeOAuth, type NativeOAuthProvider } from "@/lib/platform/native-auth";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
+import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
+import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
 import {
   COPY,
   DEMO,
@@ -84,9 +86,14 @@ import "@/styles/first-run.css";
  * Kayıtta düğmeler öğrenciyi sihirbazın hesap adımına bırakır (yaş beyanı ve metin onayları yasal olarak orada
  * verilir; cevaplar ön dolum olarak taşınır). Girişte Apple ve Google doğrudan sistemin güvenli penceresini açar.
  * Apple ve Google düğmeleri uygulamada bu giriş açıkken çizilir (`MOBILE_NATIVE_OAUTH`); kapalıyken yalnız e-posta.
+ *
+ * Sayfa (10 Aralık 2026, PR-1): tek konum (alt), tek hareket (aşağıdan yukarı, 360–380 ms) ve aynı yoldan kapanış;
+ * açıkken arka plan `inert` ve karartılmış, sayfa her şeyin üstünde. Android geri tuşu ve Esc kapatır, odak açan
+ * öğeye döner. Girişte "E-posta ile devam et" web giriş sayfasına düşmez: sayfanın ikinci görünümü e-posta ve şifre
+ * ister (`usePasswordSignIn`, web giriş sayfasıyla ortak); klavye açılınca alan ve düğme görünür kalır.
  */
 
-type Sheet = "" | "save" | "login" | "exit";
+type Sheet = "" | "save" | "login" | "exit" | "email";
 type Ui = {
   step: number;
   /** Plan adımı önce kurulur (`build`), halka dolunca plan kartı açılır (`plan`). */
@@ -95,6 +102,8 @@ type Ui = {
   leaving: boolean;
   wipe: boolean;
   sheet: Sheet;
+  /** Sayfa kapanıyor: aynı yoldan aşağı iner, sonra kalkar. */
+  sheetOut: boolean;
   slide: number;
   reveal: 0 | 1 | 2;
   drag: boolean;
@@ -110,6 +119,7 @@ const INITIAL_UI: Ui = {
   leaving: false,
   wipe: false,
   sheet: "",
+  sheetOut: false,
   slide: 0,
   reveal: 0,
   drag: false,
@@ -119,6 +129,8 @@ const INITIAL_UI: Ui = {
 };
 
 const LEAVE_MS = 210;
+/** Sayfanın kapanış hareketi (CSS `cpfr-shd` ile aynı). */
+const SHEET_OUT_MS = 360;
 const WIPE_SWAP_MS = 440;
 const WIPE_END_MS = 980;
 const STYLE_TYPE_MS = 18;
@@ -182,6 +194,10 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [scale, setScale] = useState(1);
   const [oauth, setOauth] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const login = usePasswordSignIn();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetOpener = useRef<HTMLElement | null>(null);
   const platform = getNativePlatform() === "android" ? "android" : "ios";
 
   // Olay işleyicileri son durumu buradan okur (her çizimden sonra güncellenir; çizim sırasında ref yazılmaz).
@@ -325,40 +341,114 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     [enter, later, patch, stopBuild],
   );
 
-  const forward = useCallback(() => {
+  /** Sayfayı açar; kapanınca odak açan öğeye döner. */
+  const openSheet = useCallback(
+    (sheet: Exclude<Sheet, "">, opener?: HTMLElement | null) => {
+      if (!latest.current.ui.sheet) {
+        // Dokunuşla açılınca düğme odak almayabilir (mobil): açan öğe olaydan gelir.
+        const active = document.activeElement;
+        sheetOpener.current = opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+      }
+      patch({ sheet, sheetOut: false });
+    },
+    [patch],
+  );
+
+  // Odak, sayfa kalkıp arka planın kilidi (`inert`) açıldıktan sonra açan öğeye döner (aşağıdaki etki).
+  const restoreFocus = useRef(false);
+  const closeSheet = useCallback(() => {
+    const { sheet, sheetOut } = latest.current.ui;
+    if (!sheet || sheetOut) return;
+    restoreFocus.current = true;
+    if (reducedMotion()) {
+      patch({ sheet: "", sheetOut: false });
+      return;
+    }
+    patch({ sheetOut: true });
+    later(() => patch({ sheet: "", sheetOut: false }), SHEET_OUT_MS);
+  }, [later, patch]);
+
+  const forward = useCallback((event?: { currentTarget: EventTarget | null }) => {
     const { step } = latest.current.ui;
     if (step === STEP.ready) {
-      patch({ sheet: "save" });
+      openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
       return;
     }
     const next = step + 1;
     go(next, "f", WIPE_INTO.includes(next));
-  }, [go, patch]);
+  }, [go, openSheet]);
 
   const back = useCallback((): boolean => {
     const { step, sheet, phase } = latest.current.ui;
     if (sheet) {
-      patch({ sheet: "" });
+      // E-posta görünümünden geri: giriş yollarına; öbür sayfalar kapanır.
+      if (sheet === "email" && !login.loading) patch({ sheet: "login" });
+      else closeSheet();
       return true;
     }
     if (step === STEP.ready) {
       // Plan kurulurken geri yok; plan hazırda geri çıkış onayını açar.
-      if (phase === "plan") patch({ sheet: "exit" });
+      if (phase === "plan") openSheet("exit");
       return true;
     }
     const previous = previousStep(step);
     if (previous === null) return false;
     go(previous, "b");
     return true;
-  }, [go, patch]);
+  }, [closeSheet, go, login.loading, openSheet, patch]);
 
   useEffect(() => {
     setNativeBackHandler(back);
     return () => setNativeBackHandler(null);
   }, [back]);
 
+  // Sayfa açıkken: Esc kapatır; odak sayfaya (e-posta görünümünde e-posta alanına) taşınır.
+  const sheetOpen = ui.sheet !== "";
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      back();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sheetOpen, back]);
+
+  useEffect(() => {
+    if (!ui.sheet) {
+      if (!restoreFocus.current) return;
+      restoreFocus.current = false;
+      const opener = sheetOpener.current;
+      sheetOpener.current = null;
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+      return;
+    }
+    const target = ui.sheet === "email" ? sheetRef.current?.querySelector<HTMLInputElement>("input[type=email]") : sheetRef.current;
+    target?.focus({ preventScroll: true });
+  }, [ui.sheet]);
+
+  // Klavye açılınca sayfa klavyenin üstünde kalır (iOS görünür alanı küçültür; Android'de sayfa zaten küçülür).
+  useEffect(() => {
+    const root = rootRef.current;
+    const viewport = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!sheetOpen || !root || !viewport) return;
+    const place = () => {
+      const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      root.style.setProperty("--fr-kb", `${Math.round(covered)}px`);
+    };
+    place();
+    viewport.addEventListener("resize", place);
+    viewport.addEventListener("scroll", place);
+    return () => {
+      viewport.removeEventListener("resize", place);
+      viewport.removeEventListener("scroll", place);
+      root.style.removeProperty("--fr-kb");
+    };
+  }, [sheetOpen]);
+
   const finish = useCallback(
-    (to: "/kayit" | "/giris" | "/ornek") => {
+    (to: "/kayit" | "/giris" | "/ornek" | "/sifremi-unuttum") => {
       if (to === "/kayit") {
         const saved = latest.current.answers;
         saveFirstRunAnswers(saved);
@@ -399,6 +489,24 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     },
     [authBusy, say],
   );
+
+  /** E-postayla giriş: web giriş sayfasıyla aynı mantık; başarıda akış kapanır ve ana ekran açılır. */
+  const emailSignIn = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (login.loading) return;
+    void triggerHaptic("light");
+    const result = await login.submit();
+    if (!result.ok) {
+      void triggerHaptic("warning");
+      return;
+    }
+    void triggerHaptic("success");
+    markFirstRunSeen();
+    announceFirstRunDone();
+    onClose();
+    router.push(guestHandoffTarget("/ogretmen", { explicitNext: false }));
+    router.refresh();
+  };
 
   const lock = useCallback(() => {
     if (busy.current) return;
@@ -1216,13 +1324,13 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} data-phase={step === STEP.ready ? ui.phase : undefined} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot}>
+    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} data-phase={step === STEP.ready ? ui.phase : undefined} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot} ref={rootRef}>
       <FirstRunRibbon />
       {step === STEP.time ? <div className="tg" style={{ background: slot.color }} /> : null}
       <div className="vg" />
 
       {showTop ? (
-        <div className="top">
+        <div className="top" inert={sheetOpen || undefined}>
           <button type="button" className="ib" aria-label={COPY.back} onClick={() => void back()}>
             <Icon name={platform === "android" ? "backAndroid" : "backIos"} size={20} width={2.2} />
           </button>
@@ -1241,7 +1349,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         <div className="notop" />
       )}
 
-      <div className={`st${ui.leaving ? " out" : ""}`} key={step === STEP.ready ? `ready-${ui.phase}` : step}>
+      <div className={`st${ui.leaving ? " out" : ""}`} key={step === STEP.ready ? `ready-${ui.phase}` : step} inert={sheetOpen || undefined}>
         {screen}
       </div>
 
@@ -1290,7 +1398,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
       {showBottom ? (
-        <div className="bot">
+        <div className="bot" inert={sheetOpen || undefined}>
           <div style={{ display: "flex", gap: 8 }}>
             {SKIPPABLE.includes(step) ? (
               <button type="button" className="gh" onClick={forward}>
@@ -1303,7 +1411,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             </button>
           </div>
           {step === STEP.welcome ? (
-            <button type="button" className="lk" onClick={() => patch({ sheet: "login" })}>
+            <button type="button" className="lk" onClick={(event) => openSheet("login", event.currentTarget)}>
               {COPY.haveAccount} <b>{COPY.login}</b>
             </button>
           ) : null}
@@ -1333,8 +1441,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
       {ui.sheet ? (
         <>
-          <div className="scrim" onClick={() => patch({ sheet: "" })} />
-          <div className="sheet" role="dialog" aria-modal="true" aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" ? COPY.login : COPY.saveLabel}>
+          <div className={`scrim${ui.sheetOut ? " out" : ""}`} onClick={closeSheet} />
+          <div
+            ref={sheetRef}
+            tabIndex={-1}
+            className={`sheet${ui.sheetOut ? " out" : ""}`}
+            data-sheet={ui.sheet}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : COPY.saveLabel}
+          >
             <div className="grip" />
             {ui.sheet === "exit" ? (
               <>
@@ -1343,7 +1459,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   {COPY.exitBody}
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 20 }}>
-                  <button type="button" className="cta mo" style={{ flex: "none" }} onClick={() => patch({ sheet: "save" })}>
+                  <button type="button" className="cta mo" style={{ flex: "none" }} onClick={() => openSheet("save")}>
                     {COPY.exitStay}
                   </button>
                   <button
@@ -1352,7 +1468,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     onClick={() => {
                       clearFirstRunAnswers();
                       setAnswers(EMPTY_ANSWERS);
-                      patch({ sheet: "" });
+                      patch({ sheet: "", sheetOut: false });
                       go(STEP.welcome, "b", true);
                     }}
                   >
@@ -1360,9 +1476,87 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   </button>
                 </div>
               </>
+            ) : ui.sheet === "email" ? (
+              <>
+                <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
+                  <Icon name="cross" size={16} width={2.4} />
+                </button>
+                <SheetTitle source={COPY.emailTitle} padded />
+                <p className="sub" style={{ fontSize: 14 }}>
+                  {COPY.emailBody}
+                </p>
+                <form className="lf" onSubmit={(event) => void emailSignIn(event)} noValidate={false}>
+                  <label className="fl2">
+                    <span className="mono">{COPY.emailLabel}</span>
+                    <input
+                      className="fi"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      enterKeyHint="next"
+                      value={login.email}
+                      onChange={(event) => login.setEmail(event.target.value)}
+                      aria-invalid={login.error ? true : undefined}
+                    />
+                  </label>
+                  <label className="fl2">
+                    <span className="mono">{COPY.passwordLabel}</span>
+                    <span className="pw">
+                      <input
+                        className="fi"
+                        type={login.showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        required
+                        enterKeyHint="go"
+                        value={login.password}
+                        onChange={(event) => login.setPassword(event.target.value)}
+                        aria-invalid={login.error ? true : undefined}
+                        aria-describedby={login.error ? "cpfr-login-error" : undefined}
+                      />
+                      <button type="button" className="eye" aria-label={login.showPassword ? COPY.hidePassword : COPY.showPassword} aria-pressed={login.showPassword} onClick={login.toggleShowPassword}>
+                        <Icon name={login.showPassword ? "eyeOff" : "eye"} size={18} width={1.9} />
+                      </button>
+                    </span>
+                  </label>
+                  {login.error ? (
+                    <p className="fe" id="cpfr-login-error" role="alert">
+                      {login.error}
+                    </p>
+                  ) : null}
+                  {login.googleHint ? (
+                    <p className="fh2" role="status">
+                      {login.googleHint}
+                    </p>
+                  ) : null}
+                  {login.unconfirmed ? (
+                    <p className="fh2" role="status">
+                      {COPY.unconfirmedLead}{" "}
+                      <a href="/email-dogrula" onClick={() => markFirstRunSeen()}>
+                        {COPY.unconfirmedLink}
+                      </a>
+                    </p>
+                  ) : null}
+                  <button type="submit" className="cta" style={{ flex: "none", marginTop: 6 }} disabled={login.loading} aria-busy={login.loading}>
+                    {login.loading ? COPY.signingIn : COPY.signIn}
+                  </button>
+                </form>
+                <div className="la">
+                  <button type="button" className="lk" onClick={() => finish("/sifremi-unuttum")}>
+                    {COPY.forgot}
+                  </button>
+                  {oauth ? (
+                    <button type="button" className="lk" onClick={() => patch({ sheet: "login" })}>
+                      {COPY.otherWays}
+                    </button>
+                  ) : null}
+                </div>
+              </>
             ) : (
               <>
-                <button type="button" className="ib" style={{ position: "absolute", right: 14, top: 16, width: 40, height: 40 }} aria-label={COPY.close} onClick={() => patch({ sheet: "" })}>
+                <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
                 <SheetTitle source={ui.sheet === "login" ? COPY.loginTitle : COPY.sheetTitle} padded animate />
@@ -1393,7 +1587,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                       {COPY.withGoogle}
                     </button>
                   ) : null}
-                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => finish(ui.sheet === "login" ? "/giris" : "/kayit")}>
+                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => (ui.sheet === "login" ? patch({ sheet: "email" }) : finish("/kayit"))}>
                     <Icon name="mail" size={18} width={1.8} />
                     {COPY.withEmail}
                   </button>

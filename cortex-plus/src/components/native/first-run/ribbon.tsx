@@ -1,6 +1,10 @@
 /**
  * Kurdele: logodaki şeridin SVG yorumu (6 Aralık 2026). Akış boyunca tek kalıcı katmandır; ekran değişirken yok
  * olmaz, kök sınıfa göre yer, açı ve ölçek değiştirir (`first-run.css`, `.a-*`). Yollar sabit; hareket CSS'te.
+ *
+ * Ekran kartı bütçesi (10 Aralık 2026, PR-1): iplikler tek katman olarak dalgalanır (her ipliğin ayrı animasyonu
+ * 11 katman açıyordu); ışık atımları SVG çizgisi değil, yol boyunca kayan küçük katmanlardır (`offset-path`), böylece
+ * ipliklerin büyük katmanı her karede yeniden çizilmez.
  */
 
 const GLOW_BAND = "M-40.0 247.5C90.0 52.5 200.0 172.5 280.0 342.5C360.0 512.5 450.0 425.0 600.0 150.0L600.0 270.0C450.0 455.0 360.0 347.5 280.0 237.5C200.0 127.5 90.0 187.5 -40.0 352.5Z";
@@ -9,6 +13,7 @@ const BAND_SHINE = "M-40.0 247.5C90.0 52.5 200.0 172.5 280.0 342.5C360.0 512.5 4
 const CENTER = "M-40 300.0C90 120.0 200 150.0 280 290.0S450 440.0 600 210.0";
 
 const STRANDS: { d: string; opacity: number; delay: number }[] = [
+  // `delay`: eski ayrı dalgalanmanın gecikmesi; iplikler artık birlikte dalgalanır (yollar onaylı tasarımla aynı).
   { d: "M-40 254.5C90 61.5 200 169.5 280 335.5S450 427.0 600 158.0", opacity: 0.25, delay: 0.0 },
   { d: "M-40 263.6C90 73.2 200 165.6 280 326.4S450 429.6 600 168.4", opacity: 0.42, delay: -0.6 },
   { d: "M-40 272.7C90 84.9 200 161.7 280 317.3S450 432.2 600 178.8", opacity: 0.54, delay: -1.2 },
@@ -61,23 +66,12 @@ export function FirstRunRibbon() {
             stroke="url(#cpfr-rb)"
             strokeWidth="1.1"
             opacity={strand.opacity}
-            style={{ animationDelay: `${strand.delay}s` }}
-          />
-        ))}
-        {PULSES.map((pulse) => (
-          <path
-            key={pulse.d}
-            className="pu"
-            d={pulse.d}
-            stroke="#fff"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            pathLength={1000}
-            opacity=".9"
-            style={{ animationDelay: `${pulse.delay}s` }}
           />
         ))}
       </svg>
+      {PULSES.map((pulse) => (
+        <span key={pulse.d} className="pu" style={{ offsetPath: `path("${pulse.d}")`, animationDelay: `${pulse.delay}s`, opacity: 0.9 }} />
+      ))}
     </div>
   );
 }

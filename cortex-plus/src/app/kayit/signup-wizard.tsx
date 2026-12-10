@@ -370,6 +370,7 @@ export function SignupWizard() {
       </button>
     ) : (
       <Link
+        data-web-only
         href="/"
         className="cx-auth-home text-sm font-semibold text-[var(--cpx-gold-hover)]"
       >

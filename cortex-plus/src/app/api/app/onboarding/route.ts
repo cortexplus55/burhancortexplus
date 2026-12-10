@@ -9,7 +9,8 @@ import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 
 /**
  * Mobil uygulamanın açılış akışı (26 Kasım 2026, Aşama 1).
- * - GET: ön seçim için profildeki sınıf ve hedef; canlı sesli öğretmen bu öğrenciye açık mı (teacher.v2 bayrağı).
+ * - GET: ön seçim için profildeki sınıf ve hedef; canlı sesli öğretmen bu öğrenciye açık mı (teacher.v2 bayrağı);
+ *   öğrencinin hazırlığı var mı (`hasPrep`, 10 Aralık 2026: varsa seviye ve ilk adım sorulmaz; okunamazsa null).
  * - POST: 1. adımın seçimi profile yazılır: sınıf `profiles.grade_level`, hedef öğrencinin ilk `learning_goals` satırı
  *   (yoksa eklenir). Öğretmen, ders ve test seviyeyi bu iki alandan okur. Yazım öğrencinin kendi oturumuyla
  *   (iki alan da tarayıcı yazma izin listesinde ve profil koruma tetikleyicisinin izin verdiği alanlarda).
@@ -20,11 +21,17 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const { supabase, service, userId } = guard.ctx;
 
-  const [profile, goal, voiceTutor, account] = await Promise.all([
+  const [profile, goal, voiceTutor, account, preps] = await Promise.all([
     supabase.from("profiles").select("grade_level, full_name").eq("id", userId).maybeSingle(),
     supabase.from("learning_goals").select("goal_text").eq("user_id", userId).order("created_at").limit(1).maybeSingle(),
     isFeatureEnabled(service, TEACHER_V2_FLAG, userId).catch(() => false),
     supabase.auth.getUser().catch(() => null),
+    // Çalışma Stüdyosu'nun geçici denemesi ("deneme") ve hedef puan kaydı ("hedef") hazırlık sayılmaz.
+    supabase
+      .from("exam_preps")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .not("exam_type", "in", "(deneme,hedef)"),
   ]);
   const fullName = String((profile.data as { full_name?: string | null } | null)?.full_name ?? "").trim();
   const user = account?.data.user ?? null;
@@ -37,6 +44,7 @@ export async function GET(request: Request) {
     // tanımlanır); seçim yalnız seçimden sonra açılmış hesaba uygulanır. Kullanıcı okunamazsa doğrulanmamış sayılır.
     verified: user ? !emailUnverifiedFromMetadata(user.app_metadata) : false,
     createdAt: user?.created_at ?? null,
+    hasPrep: preps.error ? null : (preps.count ?? 0) > 0,
   });
 }
 
