@@ -565,7 +565,7 @@ export async function POST(request: Request) {
         ]);
       }
       await requestFirstLessonPrefetch(service, { origin: prefetchOrigin, userId, prepId: result.prepId }).catch((error: unknown) =>
-        reportPrepError(error, { step: "create", code: "first_lesson_prefetch_failed", prepId: result.prepId }),
+        reportPrepError(error, { step: "create", code: "first_lesson_request_failed", prepId: result.prepId }),
       );
     });
   }
