@@ -121,6 +121,20 @@ export function planCredits(slug: string | null | undefined): number | null {
   return PLAN_CREDIT_GRANTS.find((plan) => plan.slug === slug)?.credits ?? LEGACY_PLAN_CREDITS[slug] ?? null;
 }
 
+/**
+ * Mağaza aboneliğinin ücretsiz denemesi (L-2, 11 Aralık 2026). Yalnız Plus aylık; deneme boyunca Paket Kredisi planın
+ * gün sayısıyla orantılı (600 × 3 / 30 = 60). Deneme bitip ücretli döneme geçilince planın tam Paket Kredisi yazılır.
+ * Sayılar tek kaynak: abonelik ekranı, deneme teklifi, SQL işlevine giden kredi ve hukuki metin buradan okur.
+ */
+export const STORE_TRIAL_DAYS = 3;
+export const STORE_TRIAL_PLAN_SLUG = "plus-aylik";
+
+export function storeTrialCredits(days: number = STORE_TRIAL_DAYS): number {
+  const plan = PLAN_CREDIT_GRANTS.find((item) => item.slug === STORE_TRIAL_PLAN_SLUG);
+  if (!plan || !Number.isFinite(days) || days <= 0) return 0;
+  return Math.max(1, Math.round((plan.credits * days) / plan.days));
+}
+
 export type TopupPack = {
   slug: string;
   name: string;

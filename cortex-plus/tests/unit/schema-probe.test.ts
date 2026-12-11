@@ -94,6 +94,8 @@ const healthyRows: Rows = {
   // 21 Kasım 2026 (Faz 11): öğretmen notları ve konuşma-hazırlık bağı.
   tutor_memory_notes: {},
   tutor_conversation_preps: {},
+  // 11 Aralık 2026 (L-2): mağaza denemesi kaydı.
+  store_trials: {},
 };
 
 const healthy = () => service({ rows: healthyRows });
@@ -157,7 +159,9 @@ describe("diğer göç dosyaları", () => {
     expect(checks.every((check) => check.ok)).toBe(true);
     // Merkezi Kredi (3 Aralık 2026): eski kredi satırları (credit_reserve, sayaçlı ayırma, kredi v2/v3, ses ve deneme
     // kuralı, tek ders, plus_only_action) kalktı; ayırma/iade, cüzdan havuzları ve kural aynası (2 satır) geldi.
-    expect(checks).toHaveLength(25);
+    // L-2 (11 Aralık 2026): "Mağaza denemesi" satırı (satış anahtarı kapalıyken kritik değil).
+    expect(checks).toHaveLength(26);
+    expect(find(checks, "Mağaza denemesi")).toMatchObject({ ok: true, critical: false });
     expect(find(checks, "Faz 4 kavrama politikası")).toMatchObject({ ok: true, critical: false });
     expect(find(checks, "sohbet geçmişi bağı")).toMatchObject({ ok: true, critical: false });
     expect(find(checks, "Kurucu rolü")).toMatchObject({ ok: true, critical: false });

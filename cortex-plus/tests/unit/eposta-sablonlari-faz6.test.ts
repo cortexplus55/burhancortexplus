@@ -20,11 +20,13 @@ import {
   SAMPLE_PREFERENCES_URL,
   SAMPLE_PREP_ID,
   SAMPLE_SMART_TRAP_NUDGE,
+  SAMPLE_STORE_TRIAL_ENDING,
   SAMPLE_SUBSCRIPTION_EXPIRY_REMINDER,
   SAMPLE_WEEKLY_STUDY_DIGEST,
   SAMPLE_WELCOME_ONBOARDING,
 } from "@/lib/email/templates/sample-inputs";
 import * as smartTrap from "@/lib/email/templates/smart-trap-nudge";
+import * as storeTrial from "@/lib/email/templates/store-trial-ending";
 import * as expiry from "@/lib/email/templates/subscription-expiry-reminder";
 import * as weekly from "@/lib/email/templates/weekly-study-digest";
 import * as welcome from "@/lib/email/templates/welcome-onboarding";
@@ -90,9 +92,16 @@ const ENTRIES: Entry[] = [
     render: () => weekly.renderWeeklyStudyDigest(SAMPLE_WEEKLY_STUDY_DIGEST),
     cta: `${SAMPLE_ORIGIN}/deneme-sinavlari/${SAMPLE_PREP_ID}`,
   },
+  {
+    // Mağaza denemesinin bitiş hatırlatması (L-2, 11 Aralık 2026): hizmet bildirimi.
+    key: "store_trial_ending",
+    module: storeTrial,
+    render: () => storeTrial.renderStoreTrialEnding(SAMPLE_STORE_TRIAL_ENDING),
+    cta: `${SAMPLE_ORIGIN}/pay`,
+  },
 ];
 
-const TRANSACTIONAL = new Set(["welcome_onboarding", "payment_confirmed"]);
+const TRANSACTIONAL = new Set(["welcome_onboarding", "payment_confirmed", "store_trial_ending"]);
 
 /** Düğmenin iki biçimi (Outlook VML ve öbür istemciler) aynı bağlantıyı taşır. */
 function ctaHrefs(html: string): string[] {

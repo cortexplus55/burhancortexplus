@@ -53,6 +53,11 @@ değişkenidir ya da yerel imzalama anahtarıdır.
   Webhook adresi: `https://cortexplus.app/api/webhooks/revenuecat`, Authorization header = `REVENUECAT_WEBHOOK_SECRET`.
 - Mağazalardaki fiyat ve açıklama web planlarıyla aynı tutulur (`plans` tablosu). Mağaza payı (%15–30) mağazadan
   kesilir; kokpitin gelir satırları bunu ayrıca göstermez (sipariş numarası `RC…` ile başlar).
+- **Ücretsiz deneme (11 Aralık 2026, L-2):** yalnız `plus_monthly`, **3 gün**. App Store Connect'te abonelik →
+  "Introductory Offer" → Free Trial, 3 gün, yeni aboneler; Google Play'de `plus_monthly` temel planına teklif →
+  ücretsiz deneme evresi 3 gün (P3D), uygunluk "Yeni müşteri". Süre koddaki `STORE_TRIAL_DAYS` ile aynı olmalı: farklıysa
+  uygulama "ücretsiz" sözünü hiç yazmaz. Deneme bildirimi (`INITIAL_PURCHASE`, `period_type = TRIAL`) ödeme satırı açmaz,
+  hesaba bir kez 60 Paket Kredisi yazar (göç `20261211140000_store_trial.sql` önce uygulanmış olmalı).
 
 ## 4. Derin bağlantılar
 
@@ -132,10 +137,31 @@ Apple / Google kayıt yükünü bırakır ve `/kayit/tamamla` dönüşüyle aç�
 3. App Store Connect: App Privacy (uyumluluk belgesi §2), yaş 4+, abonelik grubu ve 5 ürün, inceleme notu
    (`MAGAZA-UYUMLULUK-KONTROL.md` §4) + test hesabı.
 
+## 7a. Sandbox doğrulama listesi (satın alma açılmadan önce, cihazda)
+
+Her satır App Store Sandbox ve Google Play lisans test hesabıyla, **cihazda** yeşil olmadan `MOBILE_STORE_BILLING`
+açılmaz. Kanıt: `/admin` kokpit (Mağaza denemesi kartı, ödemeler), `/admin/kullanicilar/<hesap>` (abonelik, cüzdan,
+işlem geçmişinde `subscription.store_*` / `payment.store_*`), RevenueCat panelindeki olay geçmişi.
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 1 | Plus'ta "3 gün ücretsiz dene" | Abonelik deneme olarak açık (bitiş = mağazanın deneme bitişi), **60 Paket Kredisi**, `payments`'ta yeni satır **yok**, bildirim "Plus denemen başladı", kokpitte "Deneme başlatan" +1 |
+| 2 | Aynı bildirimin RevenueCat panelinden yeniden gönderilmesi | Hiçbir şey değişmez (kredi, abonelik, bildirim) |
+| 3 | Denemede mağazadan iptal | `cancel_at_period_end`, kokpitte "Denemede iptal eden" +1; bitişte "Plus denemen bitti · ücret alınmadı", hesap krediyle sürer |
+| 4 | Denemeden ücretliye geçiş (Sandbox'ta hızlı yenileme) | `payments`'ta `RC…` satırı, **600 Paket Kredisi** (60'ın üstüne değil, yenilenir), kokpitte "Ücretliye geçen" +1; "ücretsize dönersin" bildirimi **gitmez** |
+| 5 | Bitişten ~24 saat önce | Uygulama içi + telefon bildirimi ve e-posta "Plus denemen yarın bitiyor" (gece 22:00–08:00 değil), bir kez |
+| 6 | İkinci bir deneme (aynı hesap, mağaza yeniden sunarsa) | Abonelik açılır, deneme kredisi **yazılmaz** (hesap başına bir kez) |
+| 7 | Sınav Haftası satın alma | 350 Paket Kredisi, `RC…` ödeme satırı |
+| 8 | Sigma satın alma | 2.200 Paket Kredisi |
+| 9 | Ek Kredi 200 ve 600 | Ek Kredi'ye 200 / 600 (süresiz), Paket Kredisi değişmez |
+| 10 | "Satın Alımları Geri Yükle" (yeni kurulum / başka cihaz) | Planı olan hesapta "geri yüklendi", olmayanda "bulunamadı" |
+| 11 | İade (Sandbox iade / Play test iadesi) | `apply_payment_refund`: ödemenin yazdığı kredi kendi havuzundan geri alınır, `payment.store_refunded` |
+| 12 | Uygulamada deneme sunulmayan hesap (deneme almış Apple ID) | Plus kartında ve teklif ekranında "ücretsiz" kelimesi yok, düğme fiyatla |
+
 ## 8. Açılış sırası (önerilen)
 
 1. Play dahili test: satın alma kapalı (`MOBILE_STORE_BILLING` yok) — uygulama ve bağlantılar denenir.
-2. RevenueCat + ürünler + webhook sırrı → sandbox'ta abonelik, Ek Kredi, iade (kokpitte `payment.store_*` kayıtları,
-   cüzdanda kredi) → `MOBILE_STORE_BILLING=on`.
+2. Göç `20261211140000_store_trial.sql` → RevenueCat + ürünler (deneme teklifiyle) + webhook sırrı → §7a'daki
+   12 satır cihazda yeşil → `MOBILE_STORE_BILLING=on`.
 3. Supabase Apple sağlayıcısı + yönlendirme → `MOBILE_NATIVE_OAUTH=on`.
 4. Kapalı/açık test → üretim.

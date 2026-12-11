@@ -445,5 +445,6 @@ export const LIFECYCLE_MAILS = [
   { id: "exam_eve_cheat_sheet", templateKey: "exam_eve_cheat_sheet", name: "Sınava 48 / 24 saat", when: "Sınavdan 2 gün ve 1 gün önce, 18:30'da." },
   { id: "subscription_expiry_reminder", templateKey: "subscription_expiry_reminder", name: "Paket bitiyor", when: "Ücretli dönem bitmeden 3 gün ve 1 gün önce, 18:30'da." },
   { id: "weekly_study_digest", templateKey: "weekly_study_digest", name: "Haftalık özet", when: "Pazar 19:00'da, son 7 günde çalışan öğrenciye." },
+  { id: "store_trial_ending", templateKey: "store_trial_ending", name: "Mağaza denemesi bitiyor", when: "Uygulamadaki Plus denemesi bitmeden ~24 saat önce, 08:00–22:00 arasında, bir kez." },
 ] as const;
 export type LifecycleMailId = (typeof LIFECYCLE_MAILS)[number]["id"];

@@ -1,0 +1,210 @@
+/*
+  Deneme teklifi ekranı (11 Aralık 2026, L-2; onaylı tasarım). Yalnız uygulamada açılır; değerler uygulama temasının
+  belirteçlerinden (`native-theme.css`: nötr siyah zemin, beyaz hap birincil eylem, kurdele yalnız ilerleme anında).
+  Belirteç yoksa (örnek ekran tarayıcıda) aynı değerlere düşer. Dokunma hedefleri ≥ 44 px; hareket yok.
+*/
+.cx-trial {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  justify-content: center;
+  /* İç sütun içeriği kadar uzar (yoksa kısa ekranda kabın boyuna sıkışıp düğmeleri ezerdi) ve kap kayar. */
+  align-items: flex-start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--cx-bg-0, #050506);
+  color: var(--cx-text-primary, #ffffff);
+  font-family: var(--cx-font-sans, var(--font-ui, system-ui, sans-serif));
+}
+
+.cx-trial-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 30rem);
+  min-height: 100%;
+  padding: calc(env(safe-area-inset-top, 0px) + 20px) 20px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  box-sizing: border-box;
+}
+
+/* Hiçbir öğe sığmayan ekranda küçülmez: kapat 44, birincil 54, ikincil 48 px kalır. */
+.cx-trial-inner > * {
+  flex-shrink: 0;
+}
+
+.cx-trial-close {
+  align-self: flex-end;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 -6px 8px 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-2, #17171b);
+  color: var(--cx-text-primary, #ffffff);
+  cursor: pointer;
+}
+.cx-trial-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cx-trial-title {
+  margin: 0 0 28px;
+  font-size: 31px;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.cx-trial-title em {
+  font-family: var(--font-fr-serif, Georgia, "Times New Roman", serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 1.06em;
+}
+
+.cx-trial-steps {
+  display: grid;
+  gap: 22px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-trial-stop {
+  position: relative;
+  padding-left: 32px;
+}
+/* Dikey kurdele çizgi: bir duraktan ötekine. */
+.cx-trial-stop:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 20px;
+  bottom: -18px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(
+    --cx-ribbon-vertical,
+    linear-gradient(180deg, #ffa45c, #f0508a 38%, #8b5cf6 66%, #3b82f6 84%, #22d3ee)
+  );
+  opacity: 0.75;
+}
+.cx-trial-dot {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid var(--cx-border-2, #ffffff1f);
+  background: var(--cx-bg-0, #050506);
+  box-sizing: border-box;
+}
+.cx-trial-stop[data-stop="today"] .cx-trial-dot {
+  border: 0;
+  background: var(--cx-ribbon, linear-gradient(100deg, #ffa45c, #f0508a 38%, #8b5cf6 66%, #3b82f6 84%, #22d3ee));
+}
+
+.cx-trial-when {
+  margin: 0 0 4px;
+  font-family: var(--cx-font-mono, var(--font-mono, ui-monospace, monospace));
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--cx-text-secondary, #9a9aa4);
+}
+.cx-trial-stop-title {
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.cx-trial-stop-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--cx-text-secondary, #9a9aa4);
+}
+
+.cx-trial-card {
+  margin: 0 0 20px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--cx-bg-1, #0f0f12);
+}
+.cx-trial-card-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.cx-trial-card-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--cx-text-primary, #ffffff);
+}
+
+.cx-trial-start {
+  width: 100%;
+  min-height: 54px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-action, #ffffff);
+  color: var(--c-on-action, #050506);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cx-trial-start:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.cx-trial-continue {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--cx-text-primary, #ffffff);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cx-trial-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 4px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+.cx-trial-links > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--cx-text-secondary, #9a9aa4);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.cx-trial :focus-visible {
+  outline: 2px solid var(--cx-focus, #7dd3fc);
+  outline-offset: 3px;
+}
+
+/* Deneme teklifi açıkken arkadaki sayfa kaymaz. */
+html:has(.cx-trial) body {
+  overflow: hidden;
+}

@@ -153,4 +153,5 @@ export const dedupeKeys = {
   expiry: (subscriptionId: string, window: "3d" | "24h") => `expiry_${window}:${subscriptionId}`,
   weekly: (userId: string, isoWeek: string) => `weekly:${userId}:${isoWeek}`,
   studyReminder: (userId: string, day: string) => `study_reminder:${userId}:${day}`,
+  trialEnd: (subscriptionId: string) => `trial_end_24h:${subscriptionId}`,
 } as const;

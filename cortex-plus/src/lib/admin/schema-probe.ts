@@ -2,7 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ACTION_CODES, CODE_SEEDED_RULE_NOTE, CREDIT_PRICE_TABLE } from "@/lib/credits/price-table";
-import { WELCOME_CREDITS } from "@/lib/credits/config";
+import { STORE_TRIAL_DAYS, WELCOME_CREDITS, storeTrialCredits } from "@/lib/credits/config";
+import { storeBillingSwitchOn } from "@/lib/billing/store-billing-config";
 
 /**
  * Canlı şema koddaki beklentiyle uyuşuyor mu.
@@ -254,12 +255,25 @@ export async function probeSchema(
   // Faz 4 (19 Kasım 2026): kavrama politikası sütunu ve "Farklı anlat" önbelleği. Salt okuma.
   // Faz 11 (21 Kasım 2026, teacher.v2): öğretmen notları ve konuşma-hazırlık bağı. Salt okuma. Kod tablosuz da çalışır
   // (not yazılmaz, geçmiş gruplanmaz), bu yüzden kritik değil.
-  const [masteryPolicy, reexplainCache, tutorNotes, conversationPreps] = await Promise.all([
+  // Mağaza denemesi (L-2, 11 Aralık 2026): tablo ve işlev. İşlev boş girdiyle sorulur ("invalid_request"; hiçbir şey
+  // yazmaz). Mağaza satışı anahtarı açıkken eksikse kritik: deneme bildirimi işlenemez.
+  const [masteryPolicy, reexplainCache, tutorNotes, conversationPreps, storeTrialTable, storeTrialFn] = await Promise.all([
     service.from("exam_prep_topic_mastery").select("policy").limit(1),
     hasTable(service, "exam_prep_step_reexplains"),
     hasTable(service, "tutor_memory_notes"),
     hasTable(service, "tutor_conversation_preps"),
+    hasTable(service, "store_trials"),
+    service.rpc("start_store_trial", {
+      p_user_id: null,
+      p_order_id: "",
+      p_original_transaction_id: null,
+      p_plan_slug: "",
+      p_ends_at: null,
+      p_credits: 0,
+      p_days: 0,
+    }),
   ]);
+  const storeTrialReady = storeTrialTable && !storeTrialFn.error;
   const faz4Schema = !masteryPolicy.error && reexplainCache;
   const missingFaz11 = [
     tutorNotes ? null : "tutor_memory_notes",
@@ -442,6 +456,14 @@ export async function probeSchema(
       detail: missingFaz11.length === 0
         ? "tutor_memory_notes ve tutor_conversation_preps yerinde (20261121150000): öğretmen notları yazılır, sohbet geçmişi hazırlığa göre gruplanır."
         : `Eksik: ${missingFaz11.join(", ")} (20261121150000 uygulanmamış) — öğretmen notları yazılmaz, sohbet geçmişi düz liste kalır.`,
+    },
+    {
+      name: "Mağaza denemesi",
+      ok: storeTrialReady,
+      critical: storeBillingSwitchOn(),
+      detail: storeTrialReady
+        ? `store_trials ve start_store_trial yerinde (20261211140000): Plus aylık ${STORE_TRIAL_DAYS} gün ücretsiz denemeyle başlar, ödeme satırı açılmaz, hesaba bir kez ${storeTrialCredits()} Paket Kredisi.`
+        : "20261211140000 uygulanmamış — mağaza deneme bildirimi işlenemez (uç 500 döner, RevenueCat yeniden gönderir). Mağaza satışı açılmadan önce uygulanmalı.",
     },
   ];
 }

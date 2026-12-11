@@ -3,6 +3,7 @@ import type { ExamEveCheatSheetInput } from "@/lib/email/templates/exam-eve-chea
 import type { FreeFirstUnitCompletedInput } from "@/lib/email/templates/free-first-unit-completed";
 import type { PaymentConfirmedInput } from "@/lib/email/templates/payment-confirmed";
 import type { SmartTrapNudgeInput } from "@/lib/email/templates/smart-trap-nudge";
+import type { StoreTrialEndingInput } from "@/lib/email/templates/store-trial-ending";
 import type { SubscriptionExpiryReminderInput } from "@/lib/email/templates/subscription-expiry-reminder";
 import type { WeeklyStudyDigestInput } from "@/lib/email/templates/weekly-study-digest";
 import type { WelcomeOnboardingInput } from "@/lib/email/templates/welcome-onboarding";
@@ -101,6 +102,13 @@ export const SAMPLE_WEEKLY_STUDY_DIGEST: WeeklyStudyDigestInput = {
   preferencesUrl: SAMPLE_PREFERENCES_URL,
 };
 
+export const SAMPLE_STORE_TRIAL_ENDING: StoreTrialEndingInput = {
+  firstName: "Elif",
+  endsAt: "2026-12-14T07:00:00.000Z",
+  priceKurus: 59900,
+  origin: SAMPLE_ORIGIN,
+};
+
 /** Şablon anahtarı → örnek girdi (`TEMPLATE_KEY` değerleriyle aynı). */
 export const SAMPLE_INPUTS = {
   welcome_onboarding: SAMPLE_WELCOME_ONBOARDING,
@@ -111,6 +119,7 @@ export const SAMPLE_INPUTS = {
   exam_eve_cheat_sheet: SAMPLE_EXAM_EVE_CHEAT_SHEET,
   subscription_expiry_reminder: SAMPLE_SUBSCRIPTION_EXPIRY_REMINDER,
   weekly_study_digest: SAMPLE_WEEKLY_STUDY_DIGEST,
+  store_trial_ending: SAMPLE_STORE_TRIAL_ENDING,
 } as const;
 
 export type SampleTemplateKey = keyof typeof SAMPLE_INPUTS;

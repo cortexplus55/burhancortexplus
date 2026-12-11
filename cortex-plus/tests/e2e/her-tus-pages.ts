@@ -13,6 +13,7 @@ export const FIXTURE_PAGES = [
   "/e2e/bildirim-cani",
   "/e2e/canli-defter",
   "/e2e/deneme",
+  "/e2e/deneme-teklifi",
   "/e2e/ders-mobil",
   "/e2e/ders-onsoz",
   "/e2e/duello",
@@ -34,6 +35,8 @@ export const FIXTURE_PAGES = [
   "/e2e/kurulum",
   "/e2e/liste-suzgec",
   "/e2e/magaza",
+  // Mağaza denemesi sunuluyorken (L-2): Plus kartında deneme sözü ve "3 gün ücretsiz dene".
+  "/e2e/magaza?deneme=1",
   "/e2e/mufredat",
   "/e2e/odeme",
   "/e2e/ogretmen-karakteri",

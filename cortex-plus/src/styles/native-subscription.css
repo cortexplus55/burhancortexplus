@@ -83,6 +83,16 @@
   font: var(--cx-t-body-14);
 }
 
+/* Ücretsiz deneme (L-2): "3 gün ücretsiz dene" ve hemen altında aynı okunurlukta fiyat ve iptal kuralı. */
+.cx-store-plan-trial,
+.cx-store-plan-trial-terms {
+  color: var(--cx-text-primary);
+  font: var(--cx-t-body-14);
+}
+.cx-store-plan-trial {
+  font-weight: 700;
+}
+
 .cx-store-plan-price {
   flex: none;
   font: var(--cx-t-title-s);

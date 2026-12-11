@@ -44,6 +44,7 @@ import { ExamCountdownBadge } from "@/components/parity/exam-countdown-badge";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { CreditMeter } from "@/components/credits/credit-meter";
 import { InsufficientCreditsHost } from "@/components/credits/insufficient-credits-dialog";
+import { TrialOfferHost } from "@/components/billing/trial-offer-host";
 import { RunningJobsIndicator } from "@/components/learning/running-jobs-indicator";
 import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import type { RecentConversation } from "@/lib/student/conversation-time";
@@ -656,6 +657,8 @@ export function ParitySorShell({
       {/* Yetersiz Kredi (3 Aralık 2026): tek pencere, her öğrenci kabuğunda (ders ve test oturumları dahil). Sunucu
           402 INSUFFICIENT_CREDITS dönünce ya da bir bileşen kapısı açınca gelir; çalışma altında yerinde kalır. */}
       {account?.isAdmin ? null : <InsufficientCreditsHost />}
+      {/* Mağazanın ücretsiz denemesi (L-2): yalnız uygulamada, kurucuda yok; sunucu ve mağaza ayrıca karar verir. */}
+      {account?.isAdmin ? null : <TrialOfferHost />}
       <ParityDialogHost onOpenMenu={openMenuFromUrl} plan={planView} />
       <GamificationHost />
       <Suspense fallback={null}>

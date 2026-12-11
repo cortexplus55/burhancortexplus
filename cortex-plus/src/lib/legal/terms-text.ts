@@ -2,6 +2,8 @@ import { sellerField } from "@/lib/legal/seller";
 import { LEGAL_VERSIONS } from "@/lib/legal/versions";
 import type { LegalSection } from "@/lib/legal/legal-types";
 import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
+import { LIVE_VOICE_BILLING, STORE_TRIAL_DAYS, storeTrialCredits } from "@/lib/credits/config";
+import { VOICE_GIFT_MINUTES } from "@/lib/tutor/realtime/voice-gift-rules";
 
 /**
  * Kullanım Koşulları. Ürünün bugünkü davranışına göre yazıldı. 3 Aralık 2026 (Merkezi Kredi, Burhan'ın kararı): hizmet
@@ -16,6 +18,10 @@ import { PLAN_MARKETING_COPY } from "@/lib/marketing/plan-copy";
  * Google Play, otomatik yenilenir, 24 saat kuralı, mağazadan iptal ve iade) ayrı yazıldı; "Bildir" ve yapay zekâ
  * içeriğinin resmî sınav, tıbbi ya da hukuki tavsiye yerine geçmediği eklendi; giriş yapmadan silme yolu yazıldı.
  * Uygulamadaki abonelik ekranının cümleleri `store-products.ts` `storeRenewalTerms` ile aynı kuralı söyler.
+ *
+ * 11 Aralık 2026 (L-2): mağazanın Plus aylık aboneliğinde ücretsiz deneme (süre ve deneme kredisi `config.ts`'ten; ücret
+ * deneme bitince, 24 saat önce iptal edilmezse) ve canlı sesli öğretmenin ilk dakikalarının hediye olması (T-3; süre
+ * `voice-gift-rules.ts`'ten, dakika bedeli `LIVE_VOICE_BILLING`'den).
  *
  * Metin değişince `LEGAL_VERSIONS.kullanim_kosullari` de değişir; öğrenci bir sonraki girişte yeniden onaylar.
  */
@@ -70,8 +76,10 @@ export const TERMS_SECTIONS: LegalSection[] = [
       "Mobil uygulamada App Store ya da Google Play üzerinden satın aldığın abonelik (Sınav Haftası haftalık, Plus ve Sigma aylık) mağaza hesabın üzerinden ücretlendirilir; fiyat ve dönem satın alma ekranında yazar.",
       "Bu abonelik, dönem bitiminden en az 24 saat önce iptal edilmezse aynı süre ve aynı fiyatla otomatik olarak yenilenir; yenileme ücreti dönemin bitişinden önceki 24 saat içinde mağaza tarafından alınır.",
       "Otomatik yenilemeyi App Store ya da Google Play'in abonelik ayarlarından istediğin an kapatabilirsin; iptal, içinde bulunduğun dönemin sonunda geçerli olur ve dönem sonuna kadar planın açık kalır. Kullanılmayan süre için kısmi iade yapılmaz.",
+      `Mağaza o hesap için sunuyorsa Plus aylık abonelik ${STORE_TRIAL_DAYS} gün ücretsiz denemeyle başlar; deneme boyunca ${storeTrialCredits()} Paket Kredisi tanımlanır. Deneme bitmeden en az 24 saat önce mağazanın abonelik ayarlarından iptal edersen ücret alınmaz. İptal etmezsen deneme bittiğinde aylık ücret mağaza tarafından alınır, abonelik aylık olarak yenilenir ve planın Paket Kredisi tanımlanır. Deneme kredisi bir hesaba bir kez tanımlanır.`,
       "Mağazadan yapılan satın almaların iadesi Apple'ın ya da Google'ın iade kurallarına göre, satın aldığın mağaza üzerinden istenir.",
       "Hesabını silmek mağaza aboneliğini kendiliğinden iptal etmez; aboneliği mağazanın abonelik ayarlarından ayrıca iptal etmelisin.",
+      `Canlı sesli öğretmenin ilk ${VOICE_GIFT_MINUTES} dakikası, e-postası doğrulanmış hesaba bir kez hediyedir ve kredi düşmez; aynı e-posta kutusuna bağlı başka bir hesap bu hediyeyi ikinci kez alamaz ve bir günde verilen hediye sayısı sınırlıdır. Hediye süresi dolunca görüşme biter; devam etmek senin onayınla yeni bir görüşmedir ve dakikası ${LIVE_VOICE_BILLING.minuteCredits} Kredi düşer.`,
     ],
   },
   {

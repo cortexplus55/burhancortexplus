@@ -19,6 +19,7 @@ import { renderSmartTrapNudge } from "@/lib/email/templates/smart-trap-nudge";
 import { renderExamEveCheatSheet } from "@/lib/email/templates/exam-eve-cheat-sheet";
 import { renderSubscriptionExpiryReminder } from "@/lib/email/templates/subscription-expiry-reminder";
 import { renderWeeklyStudyDigest } from "@/lib/email/templates/weekly-study-digest";
+import { renderStoreTrialEnding } from "@/lib/email/templates/store-trial-ending";
 import {
   SAMPLE_ACTIVATION_24H,
   SAMPLE_EXAM_EVE_CHEAT_SHEET,
@@ -27,6 +28,7 @@ import {
   SAMPLE_SMART_TRAP_NUDGE,
   SAMPLE_SUBSCRIPTION_EXPIRY_REMINDER,
   SAMPLE_WEEKLY_STUDY_DIGEST,
+  SAMPLE_STORE_TRIAL_ENDING,
   SAMPLE_WELCOME_ONBOARDING,
 } from "@/lib/email/templates/sample-inputs";
 import { renderPaymentConfirmed, type PaymentConfirmedKind } from "@/lib/email/templates/payment-confirmed";
@@ -341,6 +343,7 @@ export function renderLifecycleSample(id: LifecycleMailId, origin: string = appO
   if (id === "exam_eve_cheat_sheet") return renderExamEveCheatSheet(withOrigin(SAMPLE_EXAM_EVE_CHEAT_SHEET));
   if (id === "subscription_expiry_reminder") return renderSubscriptionExpiryReminder(withOrigin(SAMPLE_SUBSCRIPTION_EXPIRY_REMINDER));
   if (id === "weekly_study_digest") return renderWeeklyStudyDigest(withOrigin(SAMPLE_WEEKLY_STUDY_DIGEST));
+  if (id === "store_trial_ending") return renderStoreTrialEnding(withOrigin(SAMPLE_STORE_TRIAL_ENDING));
   const kind: PurchaseKind = id;
   if (kind !== "trial") {
     const names: Record<PaymentConfirmedKind, string> = { plus_monthly: "Plus", plus_weekly: "Sınav Haftası", plus_yearly: "Plus", sigma: "Sigma", addon: "200 Ek Kredi" };

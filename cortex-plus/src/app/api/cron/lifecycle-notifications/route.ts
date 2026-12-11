@@ -15,6 +15,7 @@ import {
   runWeeklyDigest,
   type JobContext,
 } from "@/lib/notifications/jobs/lifecycle";
+import { runTrialEndReminders } from "@/lib/notifications/jobs/store-trial";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -62,6 +63,9 @@ export async function GET(request: Request) {
           break;
         case "free_first_unit":
           results.free_first_unit = await runFreeFirstUnit(context);
+          break;
+        case "trial_end":
+          results.trial_end = await runTrialEndReminders(context);
           break;
         case "smart_trap":
           results[`smart_trap_${job.studyHour}`] = await runSmartTrap(context, job.studyHour);

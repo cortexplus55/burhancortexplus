@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { auditLog } from "@/lib/audit";
 import { storePayloadHash, type RevenueCatEvent, type StoreEventPlan } from "@/lib/billing/revenuecat-webhook";
+import { storeTrialCredits } from "@/lib/credits/config";
 
 /**
  * RevenueCat olayını veritabanına yazar (4 Aralık 2026). Kural ve gerekçe: `revenuecat-webhook.ts`.
@@ -16,6 +17,36 @@ export type ApplyOutcome = { status: "processed" | "ignored" | "retry"; detail: 
 
 type FinalizeResult = { result?: string; payment_id?: string | null };
 type RefundResult = { ok?: boolean; error?: string; noop?: boolean };
+type TrialResult = { ok?: boolean; reason?: string; already_processed?: boolean; credited?: boolean; subscription?: string };
+
+/** İşlev ya da tablo henüz yok (göç uygulanmadı): RevenueCat bildirimi sonra yeniden gönderir. */
+function missingObject(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return error.code === "PGRST202" || error.code === "42883" || error.code === "42P01" || /does not exist|could not find/i.test(error.message ?? "");
+}
+
+/**
+ * Kokpit sayımı (deneme başlatan / ücretliye geçen / iptal eden): denemenin satırına işaret. Asıl iş (plan, kredi) bundan
+ * bağımsız; bu yazım düşerse olay yine işlenmiş sayılır, yalnız günlüğe iner.
+ */
+async function markTrial(
+  service: SupabaseClient,
+  originalTransactionId: string | null,
+  patch: { converted_at?: string; cancelled_at?: string | null },
+): Promise<void> {
+  if (!originalTransactionId) return;
+  try {
+    // Yalnız ücretliye geçmemiş deneme: geçişin ilk anı korunur, ücretli dönemdeki iptal deneme iptali sayılmaz.
+    const { error } = await service
+      .from("store_trials")
+      .update(patch)
+      .eq("original_transaction_id", originalTransactionId)
+      .is("converted_at", null);
+    if (error && !missingObject(error)) console.error("store_trial_mark_failed", { message: error.message });
+  } catch (err) {
+    console.error("store_trial_mark_failed", { message: err instanceof Error ? err.message : String(err) });
+  }
+}
 
 /** Bildirimin saklanan kopyası: kimlik ve ürün; kişisel alan (abone öznitelikleri) saklanmaz. */
 export function storedEventPayload(event: RevenueCatEvent): Record<string, unknown> {
@@ -60,6 +91,32 @@ export async function applyRevenueCatEvent(
 ): Promise<ApplyOutcome> {
   if (plan.kind === "ignore") return { status: "ignored", detail: plan.reason };
 
+  if (plan.kind === "trial_start") {
+    // Ücretsiz deneme: ödeme satırı AÇILMAZ; plan deneme olarak açılır, deneme kredisi hesap başına bir kez (SQL).
+    const { data, error } = await service.rpc("start_store_trial", {
+      p_user_id: plan.userId,
+      p_order_id: plan.orderId,
+      p_original_transaction_id: event.original_transaction_id,
+      p_plan_slug: plan.slug,
+      p_ends_at: plan.expiresAt,
+      p_credits: storeTrialCredits(plan.days),
+      p_days: plan.days,
+    });
+    if (error) return { status: "retry", detail: missingObject(error) ? "trial_function_missing" : "trial_failed" };
+    const result = (data ?? {}) as TrialResult;
+    if (result.ok === false) return { status: "ignored", detail: result.reason ?? "trial_rejected" };
+    if (!result.already_processed) {
+      await note(service, "subscription.store_trial_started", plan.userId, event, {
+        slug: plan.slug,
+        order: plan.orderId,
+        ends_at: plan.expiresAt,
+        credited: result.credited === true,
+        subscription: result.subscription ?? null,
+      });
+    }
+    return { status: "processed", detail: result.already_processed ? "already_processed" : "trial_started", userId: plan.userId };
+  }
+
   if (plan.kind === "purchase") {
     const target = await planIdFor(service, plan.slug);
     if (target === "error") return { status: "retry", detail: "plan_read_failed" };
@@ -93,6 +150,7 @@ export async function applyRevenueCatEvent(
     if (result.result === "completed") {
       await note(service, "payment.store_completed", plan.userId, event, { slug: plan.slug, order: plan.orderId });
     }
+    if (plan.trialConversion) await markTrial(service, event.original_transaction_id, { converted_at: new Date().toISOString() });
     return { status: "processed", detail: result.result ?? "unknown", userId: plan.userId };
   }
 
@@ -139,6 +197,8 @@ export async function applyRevenueCatEvent(
       .eq("plan_id", target.id)
       .eq("status", "active");
     if (error) return { status: "retry", detail: "subscription_update_failed" };
+    // Denemede iptal (ücretliye geçmemiş deneme): kokpit sayımı. Geri alınırsa işaret de kalkar.
+    await markTrial(service, event.original_transaction_id, { cancelled_at: plan.kind === "cancel" ? new Date().toISOString() : null });
     await note(service, plan.kind === "cancel" ? "subscription.store_cancelled" : "subscription.store_uncancelled", plan.userId, event);
     return { status: "processed", detail: plan.kind, userId: plan.userId };
   }
