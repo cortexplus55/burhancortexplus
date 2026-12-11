@@ -6,6 +6,11 @@
  *   node scripts/acilis-kapisi.mjs --db                 # veritabanı kontrolleri de
  *   SITE=https://... node scripts/acilis-kapisi.mjs     # başka bir hedef (önizleme)
  *
+ * Lansman günü maddeleri (L-8, 11 Aralık 2026; `docs/ops/lansman-gunu.md` T-1): yedek son 24 saatte (Supabase günlük
+ * yedeği için SUPABASE_ACCESS_TOKEN; GitHub gece yedeği için `gh` oturumu ya da GITHUB_TOKEN), mobil uygulama ayarı
+ * (`/api/mobile/config`) tutarlı, hukuki metin canlıda depodaki sürümde, ses modeli emekli değil, kritik sistem
+ * satırları (`/api/health` şema ↔ kod). Kararlar `acilis-kapisi-kurallari.mjs`te. Betik yalnız okur.
+ *
  * Neden var: `docs/delivery/ACILIS-KAPISI.md` altı şartı ve her birinin
  * komutunu yazıyor, ama komutlar elle tek tek çalıştırılıyor. Bu projede iki
  * kez "yazıldı ama yayında değil" hatası yaşandı — dört hukuki sayfa dalda
@@ -21,9 +26,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  CHECKPOINT_DETAIL,
+  backupVerdict,
+  healthVerdict,
+  isVercelCheckpoint,
+  legalVersionVerdicts,
+  legalVersionsFromSource,
+  mobileConfigVerdicts,
+  speechModelVerdict,
+} from "./acilis-kapisi-kurallari.mjs";
 
 const SITE = (process.env.SITE ?? "https://cortexplus.app").replace(/\/$/, "");
 const WITH_DB = process.argv.includes("--db");
+const EXPECTED_REF = "dgjfyewgrukglsehyntc";
 // Uygulama klasörü (cortex-plus/), çalıştırılan yerden bağımsız: depo kökünden
 // `node cortex-plus/scripts/acilis-kapisi.mjs --db` da .env.local'ı ve kredi tablosunu bulur.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -71,8 +87,22 @@ async function check(label, fn) {
 
 /** Sayfayı getirir; ağ hatası da başarısızlık sayılır, sessizce geçmez. */
 async function fetchText(url) {
-  const res = await fetch(url, { redirect: "follow" });
+  // Takılan bir bağlantı betiği sonsuza dek bekletmesin (11 Aralık 2026).
+  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(20_000) });
   return { status: res.status, body: await res.text() };
+}
+
+/*
+  Vercel'in bot denetimi (saldırı koruması) açıkken sunucu sayfa yerine "Vercel Security Checkpoint" döndürür. O
+  durumda aşağıdaki her madde yanlış kırmızı olur; betik baştan söyler ve durur (11 Aralık 2026'da bulut
+  ortamından çalıştırılınca görüldü).
+*/
+{
+  const { body } = await fetchText(SITE);
+  if (isVercelCheckpoint(body)) {
+    line(`  ✗  ${SITE}  — ${CHECKPOINT_DETAIL}`);
+    process.exit(1);
+  }
 }
 
 /*
@@ -143,7 +173,7 @@ const LEGAL = [
 const targets = [...new Set([...sitemapUrls, ...LEGAL.map((p) => `${SITE}${p}`)])];
 const broken = [];
 for (const url of targets) {
-  const res = await fetch(url, { redirect: "follow" });
+  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(20_000) });
   if (res.status !== 200) broken.push(`${url.replace(SITE, "")} → ${res.status}`);
 }
 report(
@@ -176,7 +206,11 @@ await check("PostHog anahtarı canlı pakette", async () => {
     const { body: js } = await fetchText(`${SITE}${chunk}`);
     if (js.includes("phc_")) return { ok: true, detail: chunk.split("/").pop() };
   }
-  return { ok: false, detail: `${chunks.length} parçada bulunamadı` };
+  /*
+    7 Kasım 2026'dan beri analitik yalnız çerez izniyle, sonradan yüklenen bir parçada geliyor; anahtar ilk paketlerde
+    olmayabilir. Bulunamaması bozukluk kanıtı değil: ölçülemedi (11 Aralık 2026'da canlıda bu yüzden hep kırmızıydı).
+  */
+  return { ok: null, detail: `${chunks.length} ilk parçada yok; analitik yalnız çerez izniyle yüklenir (tarayıcıda izin verip ağ sekmesine bak)` };
 });
 
 // --- Veritabanı: yeni göç dosyalarının kanıt nesneleri ----------------------
@@ -312,7 +346,127 @@ if (!WITH_DB) {
         detail: `${data?.multiplier ?? "?"} kat`,
       };
     });
+
+    /*
+      Lansman paketinin göçleri (L-8, 11 Aralık 2026). Kod hepsi yokken de çalışır ama özellik kapalı kalır; bu
+      yüzden kapıda. 11 Aralık'ta canlıda altısı uygulanmamıştı. Yalnız okuma: tablonun varlığı ve kural satırı.
+      `20261210130000_guvenlik_search_path` (yalnız işlev ayarı) PostgREST'ten görünmez: /admin/sistem ve SQL ekranı.
+    */
+    const LAUNCH_TABLES = [
+      ["20261210140000 — ilk açılış hunisi tablosu", "first_run_metric_daily"],
+      ["20261211130000 — sesli görüşme hediyesi tablosu", "voice_gift_claims"],
+      ["20261211140000 — mağaza denemesi tablosu", "store_trials"],
+      ["20261211150000 — öğrenci yorumları tablosu", "student_testimonials"],
+    ];
+    for (const [label, table] of LAUNCH_TABLES) {
+      await check(label, () => hasTable(table));
+    }
+    await check("20261211160000 — ders programı fotoğrafı kredi kuralı", async () => {
+      const { data } = await sb
+        .from("credit_rules")
+        .select("credit_cost")
+        .eq("action_code", "SCHEDULE_PHOTO_READ")
+        .maybeSingle();
+      return { ok: Boolean(data), detail: data ? `${data.credit_cost} kredi` : "yok (kesinti tutarı koddan; yalnız yönetim görünümü eksik)" };
+    });
   }
+}
+
+// --- Lansman günü (L-8, 11 Aralık 2026) --------------------------------------
+/*
+  docs/ops/lansman-gunu.md'nin T-1 kapısı: yedek son 24 saatte, mobil uygulama ayarı tutarlı, hukuki metin canlıda
+  depodaki sürümde, ses modeli emekli değil, kritik sistem satırları (şema ↔ kod) yeşil. Hepsi yalnız okur; karar
+  `acilis-kapisi-kurallari.mjs`te (birim testi aynı işlevleri çağırır).
+*/
+
+line();
+line("Lansman günü");
+
+/** Bir okumanın sonucunu kural satırı olarak yazar; ağ hatası geçemez, ölçülemeyen atlanır. */
+function reportVerdict(label, verdict) {
+  report(verdict.ok, label, verdict.detail);
+}
+
+async function fetchJson(url, init) {
+  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(20_000), ...init });
+  const body = await res.text();
+  if (isVercelCheckpoint(body)) throw new Error(CHECKPOINT_DETAIL);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return JSON.parse(body);
+}
+
+/** Supabase günlük yedekleri (Pro): yalnız SUPABASE_ACCESS_TOKEN verilmişse; okunamazsa null. */
+async function readSupabaseBackups() {
+  const token = process.env.SUPABASE_ACCESS_TOKEN?.trim();
+  if (!token) return null;
+  try {
+    return await fetchJson(`https://api.supabase.com/v1/projects/${EXPECTED_REF}/database/backups`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** GitHub gece yedeği: son çalıştırmalar ve her birinin yedek dosyası sayısı; `gh` oturumu ya da GITHUB_TOKEN. */
+async function readGithubBackups() {
+  const repo = process.env.GITHUB_REPOSITORY?.trim() || "cortexplus55/burhancortexplus";
+  const api = async (pathname) => {
+    const token = process.env.GITHUB_TOKEN?.trim() || process.env.GH_TOKEN?.trim();
+    if (token) {
+      return fetchJson(`https://api.github.com/${pathname}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+      });
+    }
+    const { execFileSync } = await import("node:child_process");
+    return JSON.parse(execFileSync("gh", ["api", pathname], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  };
+  try {
+    const list = await api(`repos/${repo}/actions/workflows/veritabani-yedek.yml/runs?per_page=5&status=completed`);
+    const runs = [];
+    for (const run of list.workflow_runs ?? []) {
+      const artifacts = run.conclusion === "success" ? (await api(`repos/${repo}/actions/runs/${run.id}/artifacts`)).total_count ?? 0 : 0;
+      runs.push({ conclusion: run.conclusion, created_at: run.created_at, artifacts });
+    }
+    return { runs };
+  } catch {
+    return null;
+  }
+}
+
+reportVerdict(
+  "Veritabanı yedeği son 24 saatte",
+  backupVerdict({ supabase: await readSupabaseBackups(), github: await readGithubBackups() }),
+);
+
+const mobileConfigs = {};
+for (const platform of ["ios", "android"]) {
+  try {
+    mobileConfigs[platform] = await fetchJson(`${SITE}/api/mobile/config?platform=${platform}`);
+  } catch (error) {
+    mobileConfigs[platform] = null;
+    report(false, `${platform}: /api/mobile/config`, error.message);
+  }
+}
+for (const verdict of mobileConfigVerdicts(mobileConfigs)) {
+  if (verdict.label.endsWith("/api/mobile/config")) continue; // okuma hatası yukarıda yazıldı
+  report(verdict.ok, verdict.label, verdict.detail);
+}
+
+const legalSource = fs.readFileSync(path.join(ROOT, "src", "lib", "legal", "versions.ts"), "utf8");
+for (const verdict of legalVersionVerdicts(sitemapXml, legalVersionsFromSource(legalSource))) {
+  report(verdict.ok, verdict.label, verdict.detail);
+}
+
+reportVerdict(
+  "Ses modeli emekli değil (kod)",
+  speechModelVerdict(fs.readFileSync(path.join(ROOT, "src", "lib", "ai", "model-retirement.ts"), "utf8")),
+);
+
+try {
+  reportVerdict("Kritik sistem satırları (şema ↔ kod, /api/health)", healthVerdict(await fetchJson(`${SITE}/api/health`), EXPECTED_REF));
+} catch (error) {
+  report(false, "Kritik sistem satırları (şema ↔ kod, /api/health)", error.message);
 }
 
 // --- Kapının dışarıdan ölçülemeyen maddeleri --------------------------------
@@ -324,6 +478,10 @@ line("     Test kipinde akış baştan sona çalışır, abonelik açılır, kre
 line("     yüklenir — yalnızca PARA GELMEZ. Atlamak, ürünü sessizce bedava");
 line("     dağıtmak demek.");
 line("  3. Gerçek kartla bir alım ve PayTR panelinden bir iade");
+line("  7a. /admin/sistem → 'Ses modeli' satırı yeşil (Vercel ortamında emekli");
+line("      model ayarı kalmamış; bu betik ortam değişkenlerini okuyamaz)");
+line("  7b. Satın alma açılacaksa: sandbox satırları cihazda yeşil, sonra");
+line("      MOBILE_STORE_BILLING=on (docs/ops/lansman-gunu.md)");
 
 line();
 if (failed) {
