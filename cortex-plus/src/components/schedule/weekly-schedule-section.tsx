@@ -110,6 +110,8 @@ export function WeeklyScheduleSection({ initialEntries }: { initialEntries: Sche
       if (!current.has(key)) return current;
       const next = new Set(current);
       next.delete(key);
+      // Bütün hatalı satırlar düzeltilmeye başlandıysa ileti de kalkar; "Kaydet" yeniden denetler.
+      if (!next.size) setError(null);
       return next;
     });
   }

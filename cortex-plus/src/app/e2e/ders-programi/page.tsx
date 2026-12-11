@@ -3,6 +3,10 @@ import { CalendarView } from "@/components/parity/calendar-view";
 import { CustomRemindersSection } from "@/components/schedule/custom-reminders-section";
 import { WeeklyScheduleSection } from "@/components/schedule/weekly-schedule-section";
 import type { ScheduleEntry } from "@/lib/schedule/weekly-schedule";
+// Takvimim gerçek sayfada öğrenci kabuğunun içinde (`main.cx-app-main`): sekme ve düğme ölçüleri kabuğun stillerinden.
+import "@/styles/parity-shell.css";
+import "@/styles/cx-shell.css";
+import "@/styles/cx-pages.css";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +27,8 @@ export default async function E2eSchedulePage({ searchParams }: { searchParams: 
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const params = await searchParams;
   return (
-    <CalendarView
+    <main className="cp-sor-main cx-app-main">
+      <CalendarView
       items={[]}
       extra={
         <>
@@ -31,6 +36,7 @@ export default async function E2eSchedulePage({ searchParams }: { searchParams: 
           <CustomRemindersSection />
         </>
       }
-    />
+      />
+    </main>
   );
 }

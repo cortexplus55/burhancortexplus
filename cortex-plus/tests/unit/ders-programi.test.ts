@@ -32,6 +32,7 @@ import {
   scheduleFromMetadata,
   weekdayOf,
   type ScheduleEntry,
+  type Weekday,
 } from "@/lib/schedule/weekly-schedule";
 
 vi.mock("@/lib/credits/service", async (importOriginal) => ({
@@ -238,7 +239,7 @@ describe("özel hatırlatıcılar", () => {
   });
 
   it("bildirimler: hatırlatıcı başına seçilen günler, kimlikler 62000–62099, Capacitor gün numarası", () => {
-    const list = Array.from({ length: 12 }, (_, at) => ({ id: `rem-${at}-x`, title: `Hatırlatıcı ${at}`, time: "19:30", days: [1, 2, 3, 4, 5, 6, 7] }));
+    const list = Array.from({ length: 12 }, (_, at) => ({ id: `rem-${at}-x`, title: `Hatırlatıcı ${at}`, time: "19:30", days: [1, 2, 3, 4, 5, 6, 7] as Weekday[] }));
     const notes = customReminderNotifications(list);
     expect(notes).toHaveLength(CUSTOM_REMINDER_MAX * 7);
     for (const note of notes) {
