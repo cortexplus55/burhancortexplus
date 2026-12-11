@@ -71,8 +71,14 @@ for (const size of [
         await setTheme(page, theme);
         await stubSide(page);
         await page.goto("/e2e/ana-ekran?ogretmen=v2&hazirlik=1&ruh=1");
+        // P1 (12 Aralık 2026): ana ekranın üstüne açılmaz; sohbetin başında satır içi hap.
+        await expect(page.getByPlaceholder(PH)).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole("region", { name: "Günlük ruh hali" })).toHaveCount(0);
+        // Sohbetin başı (öğretmenin ilk sözü) açılınca hap görünür.
+        await page.goto("/e2e/ana-ekran?ogretmen=v2&hazirlik=1&ruh=1&durum=karsilama");
         const bubble = page.getByRole("region", { name: "Günlük ruh hali" });
         await expect(bubble).toBeVisible({ timeout: 30_000 });
+        expect(await bubble.evaluate((el) => getComputedStyle(el).position)).toBe("static");
         await expect(bubble.getByRole("heading", { name: "Merhaba Öğrenci, bugün nasıl hissediyorsun?" })).toBeVisible();
         await expect(bubble.getByRole("button")).toHaveCount(5);
         const bubbleBox = await box(page, ".cx-mood-bubble");
@@ -116,7 +122,7 @@ for (const size of [
         await expect(menu).toBeHidden();
 
         // Ertesi açılışta baloncuk yok (bugün cevaplandı).
-        await page.reload();
+        await page.goto("/e2e/ana-ekran?ogretmen=v2&hazirlik=1&ruh=1&durum=karsilama");
         await expect(page.getByPlaceholder(PH)).toBeVisible({ timeout: 30_000 });
         await expect(page.getByRole("region", { name: "Günlük ruh hali" })).toHaveCount(0);
       });

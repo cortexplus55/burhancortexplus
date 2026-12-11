@@ -21,6 +21,7 @@ import {
   storeTrialDays,
 } from "@/lib/platform/native-purchases";
 import { useNativeApp } from "@/lib/platform/use-native-app";
+import { useAutoLayer } from "@/lib/ui/use-auto-layer";
 import type { TrialOfferScreen as TrialOfferScreenType } from "@/components/billing/trial-offer-screen";
 
 /**
@@ -94,19 +95,31 @@ export function TrialOfferHost() {
     };
   }, [native]);
 
-  // Kayıttan sonra bir kez, ana sekmelerden birinde ve açık bir pencere yokken.
+  // Kayıttan sonra bir kez, ana sekmelerden birinde. Kendiliğinden açılan katmanların tek sırasından (P1): ilk ekranda
+  // açılmaz, oturumda başka bir katman açıldıysa açılmaz, sesli görüşme sürerken açılmaz.
+  const offerInfo = offer.info;
+  const autoWanted = Boolean(
+    native &&
+      offerInfo &&
+      !offer.open &&
+      autoRef.current &&
+      !autoShownRef.current &&
+      trialOfferPathAllowed(pathname) &&
+      readFlag(ONBOARDING_DONE_KEY) &&
+      !readFlag(trialOfferSeenKey(offerInfo.userId)) &&
+      !(typeof document !== "undefined" && document.documentElement.classList.contains("cx-call-open")),
+  );
+  const autoLayer = useAutoLayer("trial_offer", autoWanted, closeTrialOffer);
   useEffect(() => {
-    const info = offer.info;
-    if (!native || !info || offer.open || !autoRef.current || autoShownRef.current) return;
-    if (!trialOfferPathAllowed(pathname)) return;
-    if (!readFlag(ONBOARDING_DONE_KEY)) return;
-    const seen = trialOfferSeenKey(info.userId);
-    if (readFlag(seen)) return;
-    if (document.querySelector('[aria-modal="true"], html.cx-call-open')) return;
+    if (!autoLayer.granted || !offerInfo || autoShownRef.current) return;
     autoShownRef.current = true;
-    writeFlag(seen);
+    writeFlag(trialOfferSeenKey(offerInfo.userId));
     openTrialOffer("signup");
-  }, [native, offer.info, offer.open, pathname]);
+  }, [autoLayer.granted, offerInfo]);
+  const releaseAutoLayer = autoLayer.release;
+  useEffect(() => {
+    if (autoShownRef.current && !offer.open) releaseAutoLayer();
+  }, [offer.open, releaseAutoLayer]);
 
   useEffect(() => {
     if (!offer.open || Screen) return;

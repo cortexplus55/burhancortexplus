@@ -2984,6 +2984,8 @@ function ChatPanelSession({
             <div className="cx-v3-col">
               {/* Yapay zekâ şeffaflık notu (26 Kasım 2026, mağaza uyumluluğu): konuşmanın başında, sade tek satır. */}
               <AiNotice kind="teacher" className="cx-v3-ai-notice" />
+              {/* Günlük ruh hali (P1, 12 Aralık 2026): sohbetin başında satır içi hap; ana ekranın üstüne açılmaz. */}
+              {welcomeOpen ? moodBubble : null}
               {welcomeOpen ? (
                 <TeacherV3Welcome
                   firstName={studentFirstName}
@@ -3202,7 +3204,6 @@ function ChatPanelSession({
               ))}
           </div>
         </div>
-        {moodBubble}
         {periodicTableModal}
         <UploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} onPick={attachPending} onRemote={attachRemote} />
 
@@ -4146,7 +4147,6 @@ function ChatPanelSession({
           }}
         />
 
-        {moodBubble}
         {/* Öğretmen v3 ana ekranında eski araç satırı yok: periyodik tablo "+" menüsünden, burada açılır. */}
         {v3 ? periodicTableModal : null}
         <StartHub
