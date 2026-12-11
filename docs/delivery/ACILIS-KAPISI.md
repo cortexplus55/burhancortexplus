@@ -135,6 +135,25 @@ curl -s https://cortexplus.app/sitemap.xml | grep -oE '<loc>[^<]+</loc>' \
 
 ---
 
+## 7. Lansman günü maddeleri (L-8, 11 Aralık 2026)
+
+Mobil lansmanın T-1 kapısı ([../ops/lansman-gunu.md](../ops/lansman-gunu.md)); `acilis-kapisi.mjs` aynı çalıştırmada
+ölçer, karar `acilis-kapisi-kurallari.mjs`te (birim testi `acilis-kapisi-lansman.test.ts`). Hepsi yalnız okur.
+
+| Şart | Nasıl ölçülür |
+|---|---|
+| Son 24 saatte tamamlanmış yedek | Supabase günlük yedeği (`SUPABASE_ACCESS_TOKEN` verilirse, Management API) **ya da** GitHub gece yedeği (`gh` oturumu ya da `GITHUB_TOKEN`; iş başarılı **ve** yedek dosyası yüklenmiş: sırlar yokken iş "başarılı" biter ama dosya bırakmaz). İkisi de okunamazsa madde atlanır (`~`) |
+| Mobil uygulama ayarı tutarlı | `/api/mobile/config` iOS ve Android: sürüm politikası (en düşük ≤ son), bakım kipi kapalı, satın alma açıksa anahtar o platformun (`appl_` / `goog_`); yalnız bir platformda açıksa uyarı |
+| Hukuki metin canlıda depodaki sürümde | Site haritasında `/kvkk` ve `/kullanim-kosullari`'nın son değişiklik günü = `src/lib/legal/versions.ts` |
+| Ses modeli emekli değil | `model-retirement.ts`: canlı ses modeli ve yedeği emekli listesinde değil; en yakın emekli ses modelinin kapanışı yazılır. Vercel ortamındaki ayar betikten okunamaz: `/admin/sistem` → Ses modeli |
+| Kritik sistem satırları | `/api/health`: Supabase projesi doğru ve şema kodla uyumlu |
+
+Sitenin bot denetimi (Vercel saldırı koruması) isteği durdurursa betik ilk istekte bunu söyleyip durur; betik o zaman
+kendi bilgisayarından çalıştırılır. Bulut ortamında Node'un `fetch`'i vekil sunucuyu kendiliğinden kullanmaz
+(`NODE_USE_ENV_PROXY=1`). Her istek 20 sn'de kesilir.
+
+---
+
 ## Kapının dışında kalanlar — bilinçli
 
 | Konu | Neden kapıda değil |

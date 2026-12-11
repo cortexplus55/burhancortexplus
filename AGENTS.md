@@ -4755,3 +4755,18 @@ Mağaza metni ve görselleri ürünün bugün yaptığı işten yazılır. Göç
 
 Bekçi: `magaza-metinleri.test.ts` (uzunluk sınırları, yasak ifadeler, Beta, sayıların koddan, sekiz kare ve ölçüler).
 **Cihazda ve panelde denenmedi:** metinlerin panelin karakter sayacıyla eşleşmesi, görsellerin panelce kabulü.
+
+## Lansman provası (11 Aralık 2026, L-8) — kapalı test, lansman günü, açılış kapısı
+
+Belgeler ve tek betik; uygulama kodu değişmedi, göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Play kapalı testi** Google'ın kendi sayfasından (makale 14151465, 11 Aralık 2026'da okundu): 13 Kasım 2023 sonrası kişisel hesapta en az 12 test kullanıcısı, başvurudan önceki 14 gün aralıksız; çıkıp yeniden kaydolanın süresi baştan. 15–20 kişi çağrılır; 14 günlük görev listesi bugün çalışan özelliklerden; ortak beta kodu web'de kullanılır (uygulamada kod kutusu yok); üretim erişimi başvurusunun taslağında sayılar **test bitince** doldurulur, uydurulmaz | `cortex-plus/docs/delivery/KAPALI-TEST-12-KISI.md` |
+| **Lansman günü** T-14 kapalı test → T-3 Supabase Pro + hesaplama gücü, yük provası 50 sonra 100 öğrenci (geçmezse lansman ertelenir), Resend ücretli plan, model sağlayıcısında otomatik yükleme ve bütçe, sızdırılmış şifre koruması, test hesaplarının temizliği (SQL ürün sahibinde) → T-1 açılış kapısı → satın almayı açma sırası (`MOBILE_STORE_BILLING=on` en son) → izlenen dört ekran → geri dönüş tablosu | `docs/ops/lansman-gunu.md` |
+| **Açılış kapısına lansman maddeleri** (yalnız okur): son 24 saatte yedek (Supabase günlük yedeği `SUPABASE_ACCESS_TOKEN` ile **ya da** GitHub gece yedeği; iş başarılı **ve** yedek dosyası var — sırlar yokken iş "başarılı" biter ama dosya bırakmaz), `/api/mobile/config` iki platformda (sürüm politikası, bakım kipi kapalı, satın alma açıksa anahtar o platformun), hukuki metin canlıda depodaki sürümde (site haritasındaki gün = `versions.ts`), ses modeli emekli değil, `/api/health` şema ↔ kod. Kararlar saf modülde | `scripts/acilis-kapisi.mjs`, `scripts/acilis-kapisi-kurallari.mjs` |
+| Vercel'in bot denetimi isteği durdurursa betik ilk istekte söyleyip durur; her istek 20 sn'de kesilir. Bulut ortamında Node `fetch`'i vekil sunucuyu kendiliğinden kullanmaz (`NODE_USE_ENV_PROXY=1`) | `acilis-kapisi.mjs` |
+| PostHog maddesi "ölçülemedi"ye döndü: 7 Kasım'dan beri analitik yalnız çerez izniyle sonradan yüklenen parçada; ilk paketlerde aramak hep kırmızı veriyordu | `acilis-kapisi.mjs` |
+
+**11 Aralık 2026 canlı ölçüm** (kısaltılmış site haritası taramasıyla): yeni maddelerin hepsi yeşil, **yedek kırmızı**: GitHub
+gece yedeği işi (#747) hiç çalışmamış. Bekçi: `acilis-kapisi-lansman.test.ts`.
