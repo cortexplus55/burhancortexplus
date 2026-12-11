@@ -19,7 +19,37 @@
 		C0E7A1112F0A00000000A011 /* CortexDevicePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E7A1012F0A00000000A001 /* CortexDevicePlugin.swift */; };
 		C0E7A1122F0A00000000A012 /* CortexBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E7A1022F0A00000000A002 /* CortexBridgeViewController.swift */; };
 		C0E7A1132F0A00000000A013 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C0E7A1032F0A00000000A003 /* PrivacyInfo.xcprivacy */; };
+		C0E7B2112F0B00000000B011 /* CortexWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E7B2012F0B00000000B001 /* CortexWidget.swift */; };
+		C0E7B2122F0B00000000B012 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C0E7B2022F0B00000000B002 /* Assets.xcassets */; };
+		C0E7B2132F0B00000000B013 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C0E7B2052F0B00000000B005 /* PrivacyInfo.xcprivacy */; };
+		C0E7B2142F0B00000000B014 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0E7B2072F0B00000000B007 /* WidgetKit.framework */; };
+		C0E7B2152F0B00000000B015 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0E7B2082F0B00000000B008 /* SwiftUI.framework */; };
+		C0E7B2162F0B00000000B016 /* CortexWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C0E7B2062F0B00000000B006 /* CortexWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C0E7B2422F0B00000000B042 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C0E7B2412F0B00000000B041;
+			remoteInfo = CortexWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C0E7B2342F0B00000000B034 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C0E7B2162F0B00000000B016 /* CortexWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -36,6 +66,14 @@
 		C0E7A1012F0A00000000A001 /* CortexDevicePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexDevicePlugin.swift; sourceTree = "<group>"; };
 		C0E7A1022F0A00000000A002 /* CortexBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexBridgeViewController.swift; sourceTree = "<group>"; };
 		C0E7A1032F0A00000000A003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C0E7B2012F0B00000000B001 /* CortexWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexWidget.swift; sourceTree = "<group>"; };
+		C0E7B2022F0B00000000B002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C0E7B2032F0B00000000B003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C0E7B2042F0B00000000B004 /* CortexWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CortexWidget.entitlements; sourceTree = "<group>"; };
+		C0E7B2052F0B00000000B005 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C0E7B2062F0B00000000B006 /* CortexWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CortexWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0E7B2072F0B00000000B007 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		C0E7B2082F0B00000000B008 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -47,6 +85,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0E7B2322F0B00000000B032 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0E7B2152F0B00000000B015 /* SwiftUI.framework in Frameworks */,
+				C0E7B2142F0B00000000B014 /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -55,6 +102,8 @@
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				504EC3061FED79650016851F /* App */,
+				C0E7B2212F0B00000000B021 /* CortexWidget */,
+				C0E7B2222F0B00000000B022 /* Frameworks */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -63,6 +112,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				C0E7B2062F0B00000000B006 /* CortexWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -86,6 +136,27 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		C0E7B2212F0B00000000B021 /* CortexWidget */ = {
+			isa = PBXGroup;
+			children = (
+				C0E7B2012F0B00000000B001 /* CortexWidget.swift */,
+				C0E7B2022F0B00000000B002 /* Assets.xcassets */,
+				C0E7B2032F0B00000000B003 /* Info.plist */,
+				C0E7B2042F0B00000000B004 /* CortexWidget.entitlements */,
+				C0E7B2052F0B00000000B005 /* PrivacyInfo.xcprivacy */,
+			);
+			path = CortexWidget;
+			sourceTree = "<group>";
+		};
+		C0E7B2222F0B00000000B022 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				C0E7B2072F0B00000000B007 /* WidgetKit.framework */,
+				C0E7B2082F0B00000000B008 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -96,10 +167,12 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				C0E7B2342F0B00000000B034 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C0E7B2432F0B00000000B043 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -108,6 +181,23 @@
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C0E7B2412F0B00000000B041 /* CortexWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0E7B2532F0B00000000B053 /* Build configuration list for PBXNativeTarget "CortexWidgetExtension" */;
+			buildPhases = (
+				C0E7B2312F0B00000000B031 /* Sources */,
+				C0E7B2322F0B00000000B032 /* Frameworks */,
+				C0E7B2332F0B00000000B033 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CortexWidgetExtension;
+			productName = CortexWidgetExtension;
+			productReference = C0E7B2062F0B00000000B006 /* CortexWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -121,6 +211,10 @@
 					504EC3031FED79650016851F = {
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1100;
+						ProvisioningStyle = Automatic;
+					};
+					C0E7B2412F0B00000000B041 = {
+						CreatedOnToolsVersion = 16.0;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -142,6 +236,7 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				C0E7B2412F0B00000000B041 /* CortexWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -161,6 +256,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0E7B2332F0B00000000B033 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0E7B2122F0B00000000B012 /* Assets.xcassets in Resources */,
+				C0E7B2132F0B00000000B013 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -175,7 +279,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0E7B2312F0B00000000B031 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0E7B2112F0B00000000B011 /* CortexWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C0E7B2432F0B00000000B043 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C0E7B2412F0B00000000B041 /* CortexWidgetExtension */;
+			targetProxy = C0E7B2422F0B00000000B042 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
@@ -352,6 +472,56 @@
 			};
 			name = Release;
 		};
+		C0E7B2512F0B00000000B051 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CortexWidget/CortexWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CortexWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.cortexplus.mobile.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C0E7B2522F0B00000000B052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CortexWidget/CortexWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CortexWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.cortexplus.mobile.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -369,6 +539,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0E7B2532F0B00000000B053 /* Build configuration list for PBXNativeTarget "CortexWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0E7B2512F0B00000000B051 /* Debug */,
+				C0E7B2522F0B00000000B052 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

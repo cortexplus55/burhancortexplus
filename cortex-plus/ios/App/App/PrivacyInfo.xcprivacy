@@ -5,7 +5,7 @@
   liste: cortex-plus/docs/delivery/MAGAZA-UYUMLULUK-KONTROL.md bölüm 2. Biri değişirse öbürü de değişir
   (bekçi: tests/unit/mobil-adim-1-yerel.test.ts).
   Takip yok, reklam kimliği yok. Gerekçeli API: cihazda küçük ayar saklama (UserDefaults, CA92.1: yalnız uygulamanın
-  kendi verisi). Capacitor çekirdeğinin ve Cordova katmanının kendi bildirim dosyaları paketlerinde.
+  kendi verisi; 1C8F.1: ana ekran widget'ıyla App Group'ta paylaşılan veri, L-6B). Capacitor çekirdeğinin ve Cordova katmanının kendi bildirim dosyaları paketlerinde.
 -->
 <plist version="1.0">
 <dict>
@@ -21,6 +21,7 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+				<string>1C8F.1</string>
 			</array>
 		</dict>
 		<dict>

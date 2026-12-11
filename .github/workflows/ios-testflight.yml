@@ -96,6 +96,15 @@ jobs:
             MARKETING_VERSION="${{ inputs.version }}" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}"
 
+      # Ana ekran widget'ı (L-6B): uzantı uygulamayla aynı otomatik imzayla imzalanır (paket kimliği
+      # app.cortexplus.mobile.widget, App Group group.app.cortexplus.mobile). Arşivde yoksa yükleme yapılmaz.
+      - name: Widget uzantısı arşivde ve imzalı mı?
+        run: |
+          appex="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/PlugIns/CortexWidgetExtension.appex"
+          test -d "$appex"
+          codesign --verify --strict "$appex"
+          codesign -d --entitlements :- "$appex" | grep -q "group.app.cortexplus.mobile"
+
       - name: Dışa aktarma ayarı
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
