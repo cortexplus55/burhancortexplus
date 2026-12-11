@@ -74,7 +74,8 @@ for (const size of [
         // P1 (12 Aralık 2026): ana ekranın üstüne açılmaz; sohbetin başında satır içi hap.
         await expect(page.getByPlaceholder(PH)).toBeVisible({ timeout: 30_000 });
         await expect(page.getByRole("region", { name: "Günlük ruh hali" })).toHaveCount(0);
-        await page.getByRole("button", { name: "Başla" }).first().click();
+        // Sohbetin başı (öğretmenin ilk sözü) açılınca hap görünür.
+        await page.goto("/e2e/ana-ekran?ogretmen=v2&hazirlik=1&ruh=1&durum=karsilama");
         const bubble = page.getByRole("region", { name: "Günlük ruh hali" });
         await expect(bubble).toBeVisible({ timeout: 30_000 });
         expect(await bubble.evaluate((el) => getComputedStyle(el).position)).toBe("static");
@@ -121,7 +122,7 @@ for (const size of [
         await expect(menu).toBeHidden();
 
         // Ertesi açılışta baloncuk yok (bugün cevaplandı).
-        await page.reload();
+        await page.goto("/e2e/ana-ekran?ogretmen=v2&hazirlik=1&ruh=1&durum=karsilama");
         await expect(page.getByPlaceholder(PH)).toBeVisible({ timeout: 30_000 });
         await expect(page.getByRole("region", { name: "Günlük ruh hali" })).toHaveCount(0);
       });
