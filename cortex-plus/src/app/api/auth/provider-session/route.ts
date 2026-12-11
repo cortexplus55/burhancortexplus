@@ -6,6 +6,9 @@ import { appleName, hasAccountName } from "@/lib/auth/apple-name";
 import { captureAppleTokenFromCode } from "@/lib/auth/apple-server";
 import { runAfterResponse } from "@/lib/auth/after-response";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
+import { sessionIdOf } from "@/lib/auth/account-security";
+import { recordLinkedIdentity, retireOldSession } from "@/lib/auth/account-security-server";
+import { linkResultPath } from "@/lib/auth/link-failure";
 import { allowedOrigins } from "@/lib/security/csrf";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 
@@ -21,6 +24,9 @@ export const dynamic = "force-dynamic";
  * - `authorizationCode` (G-3): yanıttan sonra Apple'ın belirteç ucunda yenileme belirtecine çevrilir ve şifreli
  *   saklanır (`apple-server.ts`); hesap silinirken Apple'da iptal edilir. Kod ve belirteç günlüğe yazılmaz; sırlar
  *   yoksa bu adım atlanır, giriş etkilenmez.
+ * - G-4 (11 Aralık 2026): `link: true` Ayarlar'dan bağlamadır; kimlik bu girişte hesaba yeni eklendiyse kayıt hemen,
+ *   e-posta + bildirim yanıttan sonra yazılır, bağlamadan önceki oturum (`previousSession`) kapanır ve cevap Ayarlar'a
+ *   döner (`?baglama=tamam`). Bir oturum yalnız aynı hesabın oturumunu kapatabilir (`retire_auth_session`).
  */
 
 const bodySchema = z.object({
@@ -29,6 +35,8 @@ const bodySchema = z.object({
   authorizationCode: z.string().max(4000).optional(),
   givenName: z.string().max(200).optional(),
   familyName: z.string().max(200).optional(),
+  link: z.boolean().optional(),
+  previousSession: z.string().uuid().optional(),
 });
 
 const PROVIDER_SESSION_LIMIT = 10;
@@ -82,10 +90,25 @@ export async function POST(request: Request) {
     runAfterResponse(() => captureAppleTokenFromCode(service, signedIn, code));
   }
 
+  const service = createServiceClient();
+  const recorded = await recordLinkedIdentity(service, { user: current, provider: body.provider }, runAfterResponse).catch(
+    () => "failed" as const,
+  );
+  if (body.link && recorded !== "not_fresh") {
+    const { data: claimsData } = await supabase.auth.getClaims();
+    const userId = current.id;
+    const previous = body.previousSession?.toLowerCase() ?? null;
+    const now = sessionIdOf(claimsData?.claims ?? null);
+    runAfterResponse(() => retireOldSession(service, userId, previous, now));
+  }
+
   const redirect = await afterProviderSignIn(
     current,
     safeNextPath(body.next),
     providerSignInDeps(supabase, createServiceClient),
   );
+  if (body.link && !redirect.startsWith("/onay")) {
+    return NextResponse.json({ redirect: linkResultPath("tamam", body.provider) });
+  }
   return NextResponse.json({ redirect });
 }

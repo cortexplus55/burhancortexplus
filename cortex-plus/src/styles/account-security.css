@@ -1,0 +1,143 @@
+/*
+  Giriş yöntemlerinin penceresi (11 Aralık 2026, G-4; `components/settings/account-security-dialog.tsx`). Kabuk onay
+  penceresinin sınıflarıyla (`confirm-dialog.css`); burada yalnız form parçaları: şifre / kod alanı, göster-gizle,
+  ikincil bağlantılar, hata satırı ve birincil (marka) düğme. Renkler token'dan; açık ve koyu temada okunur. Dokunma
+  hedefleri 44 px.
+*/
+
+.cx-acsec-form {
+  display: grid;
+  gap: var(--cx-space-8);
+}
+
+.cx-acsec-lead {
+  margin: var(--cx-space-8) 0 0;
+  font: var(--cx-t-body-14);
+  color: var(--cx-text-primary);
+}
+
+.cx-acsec-hint {
+  margin: 0;
+  font: var(--cx-t-body-12);
+  color: var(--cx-text-secondary);
+}
+
+.cx-acsec-label {
+  margin-top: var(--cx-space-8);
+  font: var(--cx-t-label-13);
+  color: var(--cx-text-secondary);
+}
+
+.cx-acsec-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.cx-acsec-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 52px 0 var(--cx-space-16);
+  border: 1px solid var(--cx-border-2);
+  border-radius: var(--cx-radius-m);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-body-16);
+  caret-color: auto;
+}
+
+.cx-acsec-input:focus-visible {
+  outline: 2px solid var(--cx-focus);
+  outline-offset: 2px;
+}
+
+.cx-acsec-input[aria-invalid="true"] {
+  border-color: var(--cx-danger);
+}
+
+.cx-acsec-input--code {
+  padding-right: var(--cx-space-16);
+  letter-spacing: 0.3em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cx-acsec-eye {
+  position: absolute;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--cx-radius-m);
+  background: transparent;
+  color: var(--cx-text-secondary);
+  cursor: pointer;
+}
+
+.cx-acsec-eye svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cx-acsec-error {
+  margin: 0;
+  font: var(--cx-t-body-14);
+  color: var(--cx-danger);
+}
+
+.cx-acsec .cx-confirm-btn[data-tone="brand"] {
+  background: var(--c-action);
+  color: var(--c-on-action);
+}
+
+.cx-acsec .cx-confirm-btn[data-tone="brand"]:hover {
+  background: color-mix(in srgb, var(--c-action) 88%, var(--cx-text-primary));
+}
+
+.cx-acsec-alt {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--cx-space-12);
+}
+
+.cx-acsec-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--cx-space-8);
+  border: 0;
+  background: transparent;
+  color: var(--cx-text-brand);
+  font: var(--cx-t-label-13);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.cx-acsec-link[aria-disabled="true"] {
+  color: var(--cx-text-secondary);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* Kart içindeki sonuç satırı (bağlandı / kaldırıldı / olmadı). */
+.cp-set-methods-notice {
+  margin: 0;
+  padding: var(--cx-space-12) var(--cx-space-16);
+  border-radius: var(--cx-radius-m);
+  font: var(--cx-t-body-14);
+}
+
+.cp-set-methods-notice[data-tone="success"] {
+  background: var(--cx-success-weak);
+  color: var(--cx-text-primary);
+}
+
+.cp-set-methods-notice[data-tone="error"] {
+  background: var(--cx-danger-weak);
+  color: var(--cx-text-primary);
+}

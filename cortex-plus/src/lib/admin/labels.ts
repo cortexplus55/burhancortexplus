@@ -70,6 +70,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "auth.apple_email_disabled": "Öğrenci Apple gizli e-posta yönlendirmesini kapattı",
   "auth.apple_email_enabled": "Öğrenci Apple gizli e-posta yönlendirmesini açtı",
   "auth.identity_unlinked": "Öğrenci bir giriş yöntemini hesabından kaldırdı",
+  "auth.identity_linked": "Öğrenci hesabına yeni bir giriş yöntemi bağladı",
+  "auth.identity_change_reported": "Öğrenci giriş yöntemindeki bir değişikliği tanımadı (bağlantı kaldırıldı, oturumlar kapandı)",
   "ai.reply_reported": "Öğretmen yanıtı bildirildi",
   "support.answered": "Destek talebi cevaplandı olarak işaretlendi",
   "duel.report_hidden": "Düello oyuncusunun adı gizlendi",
@@ -135,6 +137,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   system: "Sistem",
   teacher_application: "Öğretmen başvurusu",
   user: "Hesap",
+  auth_identity: "Giriş yöntemi",
   user_role: "Yetki",
 };
 

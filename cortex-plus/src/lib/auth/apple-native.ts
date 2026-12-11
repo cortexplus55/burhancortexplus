@@ -21,7 +21,8 @@ export const APPLE_NATIVE_METHOD = "signInWithApple";
 export const APPLE_NATIVE_SCOPES = ["email", "fullName"] as const;
 export const PROVIDER_SESSION_ENDPOINT = "/api/auth/provider-session";
 
-export type AppleNativeOutcome = "redirected" | "cancelled" | "failed" | "unavailable";
+/** `taken` (G-4): bu Apple hesabı başka bir Cortex Plus hesabına bağlı (yalnız bağlamada). */
+export type AppleNativeOutcome = "redirected" | "cancelled" | "failed" | "unavailable" | "taken";
 
 /** Bu cihazda yerel Apple girişi kullanılabilir mi. */
 export function appleNativeAvailable(appleNative: boolean | undefined): boolean {
@@ -57,6 +58,12 @@ export async function startNativeApple(next: string, options: { link?: boolean }
   if (!result.identityToken) return "failed";
 
   const supabase = createClient();
+  // G-4: bağlamadan önceki oturum; bağlama yeni oturum açar, eskisi sunucuda kapanır (cihaz sınırında yer tutmasın).
+  let previousSession: string | undefined;
+  if (options.link) {
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    previousSession = sessionIdFromToken(data.session?.access_token) ?? undefined;
+  }
   // G-3: Ayarlar'dan bağlamada aynı belirteç bu hesaba bağlanır (`linkIdentity`, kimlik belirteciyle).
   const credentials = { provider: "apple" as const, token: result.identityToken, nonce: nonce.raw };
   const { error } = options.link
@@ -64,6 +71,7 @@ export async function startNativeApple(next: string, options: { link?: boolean }
     : await supabase.auth.signInWithIdToken(credentials);
   if (error) {
     console.warn("apple_native_sign_in_failed", { code: error.code ?? null, status: error.status ?? null });
+    if (options.link && error.code === "identity_already_exists") return "taken";
     return "failed";
   }
 
@@ -80,6 +88,7 @@ export async function startNativeApple(next: string, options: { link?: boolean }
         authorizationCode: result.authorizationCode,
         givenName: result.givenName,
         familyName: result.familyName,
+        ...(options.link ? { link: true, previousSession } : {}),
       }),
     });
     const body = (await response.json().catch(() => null)) as { redirect?: unknown } | null;
@@ -89,4 +98,17 @@ export async function startNativeApple(next: string, options: { link?: boolean }
   }
   window.location.assign(target);
   return "redirected";
+}
+
+/** Oturum jetonunun oturum kimliği (yalnız okunur; imzayı sunucu denetler). */
+function sessionIdFromToken(token: string | null | undefined): string | null {
+  const part = token?.split(".")[1];
+  if (!part) return null;
+  try {
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const id = (JSON.parse(json) as { session_id?: unknown }).session_id;
+    return typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? id.toLowerCase() : null;
+  } catch {
+    return null;
+  }
 }

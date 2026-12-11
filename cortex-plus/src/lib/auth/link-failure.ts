@@ -75,3 +75,25 @@ export function exchangeFailurePath(
   }
   return "/auth/auth-code-error";
 }
+
+/**
+ * Ayarlar'dan bağlamanın dönüşü (11 Aralık 2026, G-4). Sonuç Ayarlar'da tek satırla söylenir (`?baglama=`); vazgeçmek
+ * hata değildir (sessizce Ayarlar).
+ */
+export function linkResultPath(result: "tamam" | "olmadi" | "baska-hesap" | "kapali" | "sinir", provider: "google" | "apple" | null): string {
+  const params = new URLSearchParams({ baglama: result });
+  if (provider) params.set("saglayici", provider);
+  return `/ayarlar?${params.toString()}#giris-yontemleri`;
+}
+
+export function linkFailurePath(params: URLSearchParams, provider: "google" | "apple" | null): string | null {
+  if (!params.get("error")) return null;
+  if (isProviderCancel(params)) return "/ayarlar#giris-yontemleri";
+  const code = params.get("error_code") ?? "";
+  const description = params.get("error_description") ?? "";
+  if (code === "identity_already_exists" || /already (been )?(linked|exists)|identity.*(exists|another user)/i.test(description)) {
+    return linkResultPath("baska-hesap", provider);
+  }
+  if (code === "manual_linking_disabled" || /manual linking/i.test(description)) return linkResultPath("kapali", provider);
+  return linkResultPath("olmadi", provider);
+}

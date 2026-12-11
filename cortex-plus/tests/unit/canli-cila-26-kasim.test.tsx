@@ -39,7 +39,7 @@ describe("site haritası ve robots", async () => {
     const disallow = ([] as string[]).concat(rule.disallow ?? []);
     // Search Console turunda (26 Kasım 2026) ödeme ve ayarlar, GEO turunda (27 Kasım 2026) öğretmen sohbeti, giriş ve
     // kayıt da kapandı; liste tek kaynakta (`crawl-rules.ts`).
-    expect(disallow).toEqual(["/admin", "/api/", "/auth/", "/pay", "/ayarlar", "/ogretmen", "/giris", "/kayit"]);
+    expect(disallow).toEqual(["/admin", "/api/", "/auth/", "/pay", "/ayarlar", "/ogretmen", "/giris", "/kayit", "/hesap-guvenligi"]);
     expect(rules.sitemap).toBe("https://cortexplus.app/sitemap.xml");
   });
 });

@@ -32,9 +32,10 @@ export function nativeAuthCallbackPath(url: string | null | undefined): string |
 }
 
 /** Girişten sonra gidilecek yol dönüş adresine `next` olarak eklenir; yalnız site içi yol. */
-export function nativeAuthRedirectTo(next: string, provider?: SocialProvider): string {
+export function nativeAuthRedirectTo(next: string, provider?: SocialProvider, options: { link?: boolean } = {}): string {
   const params = new URLSearchParams({ next: safeNextPath(next) });
   if (provider) params.set("p", provider);
+  if (options.link) params.set("l", "1");
   return `${NATIVE_AUTH_CALLBACK}?${params.toString()}`;
 }
 
@@ -70,7 +71,7 @@ export async function startNativeOAuth(
   const credentials = {
     provider,
     options: {
-      redirectTo: nativeAuthRedirectTo(next, provider),
+      redirectTo: nativeAuthRedirectTo(next, provider, { link: options.link }),
       skipBrowserRedirect: true,
       ...(queryParams ? { queryParams } : {}),
     },

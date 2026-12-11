@@ -59,14 +59,12 @@ vi.mock("@/lib/supabase/server", () => {
     createClient: async () => ({
       auth: {
         getUser: async () => ({ data: { user: state.user } }),
-        unlinkIdentity: async (identity: unknown) => (state.unlinked.push(identity), { data: {}, error: null }),
       },
     }),
   };
 });
 
 import { POST as webhook } from "@/app/api/webhooks/apple-signin/route";
-import { POST as unlink } from "@/app/api/auth/identity/unlink/route";
 import { resetAppleKeysForTests } from "@/lib/auth/apple-notifications";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -131,44 +129,4 @@ describe("Apple bildirim ucu", () => {
   });
 });
 
-describe("giriş yöntemi kaldırma ucu", () => {
-  const call = (body: unknown) =>
-    unlink(new Request("http://localhost/api/auth/identity/unlink", { method: "POST", body: JSON.stringify(body) }));
-  const identities = (...providers: string[]) => providers.map((provider) => ({ provider, identity_id: `${provider}-id` }));
-
-  beforeEach(() => {
-    process.env.AUTH_MANUAL_LINKING = "on";
-    state.user = { id: "u-1", identities: identities("email", "apple") };
-  });
-
-  it("oturumsuz 401; bağlama kapalı 409; bozuk gövde 400", async () => {
-    state.user = null;
-    expect((await call({ provider: "apple" })).status).toBe(401);
-    state.user = { id: "u-1", identities: identities("email", "apple") };
-    process.env.AUTH_MANUAL_LINKING = "";
-    expect(await (await call({ provider: "apple" })).json()).toEqual({ error: "linking_off" });
-    process.env.AUTH_MANUAL_LINKING = "on";
-    expect((await call({ provider: "email" })).status).toBe(400);
-  });
-
-  it("son yöntem kaldırılamaz", async () => {
-    state.user = { id: "u-1", identities: identities("apple") };
-    const response = await call({ provider: "apple" });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: "last_method" });
-    expect(state.unlinked).toEqual([]);
-  });
-
-  it("Apple kaldırılınca saklı belirteç iptal edilir; denetim kaydı", async () => {
-    expect((await call({ provider: "apple" })).status).toBe(200);
-    expect(state.unlinked).toEqual([{ provider: "apple", identity_id: "apple-id" }]);
-    expect(state.revoked).toEqual(["u-1"]);
-    expect(state.audit).toEqual([expect.objectContaining({ action: "auth.identity_unlinked", metadata: { provider: "apple" } })]);
-  });
-
-  it("Google kaldırmada Apple iptali yok", async () => {
-    state.user = { id: "u-1", identities: identities("email", "google") };
-    expect((await call({ provider: "google" })).status).toBe(200);
-    expect(state.revoked).toEqual([]);
-  });
-});
+// "Kaldır" ucunun testleri G-4 (11 Aralık 2026) ile güvenlik kontrolleri eklenince guvenli-elle-baglama-uclar.test.ts dosyasına taşındı.

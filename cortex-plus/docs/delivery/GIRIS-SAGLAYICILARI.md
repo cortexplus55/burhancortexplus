@@ -60,7 +60,9 @@ Kimlikler gizli değildir (Team ID evrensel bağlantı dosyasında, Services ID 
 3. **URL Configuration → Redirect URLs**: `https://cortexplus.app/**` ve `app.cortexplus.mobile://auth/callback**`.
 4. **Kimlik bağlama** (Ayarlar → "Giriş yöntemleri"nde "Bağla" ve "Kaldır"): Authentication → Providers sayfasındaki
    yapılandırma seçeneklerinde **manual linking** açık (Supabase belgesi, "Identity Linking"). Açtıktan sonra Vercel'de `AUTH_MANUAL_LINKING=on`. Supabase bu ayarı herkese açık
-   ayar ucunda göstermiyor; anahtar bu yüzden ayrı.
+   ayar ucunda göstermiyor; anahtar bu yüzden ayrı. **Sıra (G-4, 11 Aralık 2026):** önce kod yayına, sonra göç
+   `20261211120000_guvenli_elle_baglama.sql` (bağlama izni olmadan farklı e-postalı kimlik eklenemez), en son bu ayar ve
+   anahtar. Göç uygulanmadan "Bağla" kibarca "şu an yapılamıyor" der (izin yazılamaz); hiçbir şey yarım kalmaz.
 
 ## 3. Google Cloud (console.cloud.google.com → Google Auth Platform)
 

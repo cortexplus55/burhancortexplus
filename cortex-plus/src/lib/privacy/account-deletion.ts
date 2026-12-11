@@ -65,6 +65,10 @@ const USER_CONTENT_TABLES = [
   "tutor_conversation_preps",
   // 26 Kasım 2026 (mobil uygulama): anlık bildirim cihaz anahtarları. Göç canlıda yoksa atlanır.
   "user_push_tokens",
+  // 11 Aralık 2026 (G-4): giriş yöntemi bağlama izni, değişiklik kayıtları ve doğrulama kodu. Göç yoksa atlanır.
+  "identity_link_permits",
+  "account_security_events",
+  "account_reauth_codes",
 ] as const;
 
 const OPTIONAL_PURGE_TABLES = new Set([
@@ -82,6 +86,9 @@ const OPTIONAL_PURGE_TABLES = new Set([
   "tutor_memory_notes",
   "tutor_conversation_preps",
   "user_push_tokens",
+  "identity_link_permits",
+  "account_security_events",
+  "account_reauth_codes",
 ]);
 
 /**

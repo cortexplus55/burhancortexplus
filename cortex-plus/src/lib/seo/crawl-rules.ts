@@ -10,7 +10,7 @@
  *
  * Next.js'in metadata dosyaları (`app/robots.ts`, `app/sitemap.ts`) yalnız varsayılan dışa aktarımı taşır; liste burada.
  */
-export const ROBOTS_DISALLOW = ["/admin", "/api/", "/auth/", "/pay", "/ayarlar", "/ogretmen", "/giris", "/kayit"] as const;
+export const ROBOTS_DISALLOW = ["/admin", "/api/", "/auth/", "/pay", "/ayarlar", "/ogretmen", "/giris", "/kayit", "/hesap-guvenligi"] as const;
 
 /**
  * Arama ve yapay zekâ arama tarayıcıları (27 Kasım 2026, GEO). robots.txt'te adıyla anılan tarayıcı yalnız kendi
