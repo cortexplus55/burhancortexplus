@@ -4704,3 +4704,22 @@ Göç `20261211160000_ders_programi_kredi.sql` yalnız `credit_rules` aynasına 
 (2 Kredi, iade, kayıt yok, PUT), `ders-programi-ekran.test.tsx`, e2e `ders-programi.spec.ts` (360×800 ve 390×844 uygulama
 kimliğiyle, 1280). **Cihazda denenmedi:** yerel bildirimlerin gerçek telefonda gelmesi, izin penceresi, Android/iOS
 haftalık tekrar zamanlaması.
+
+## Ana ekran widget'ı, Android (11 Aralık 2026, L-6A)
+
+Ürün sahibinin iş emri: sınava kalan gün, seri ve sıradaki adımı gösteren iki widget (küçük, orta); widget ağa çıkmaz,
+yeni izin yok. Yerel koddur; gerçek cihazda tam sınanır (PR'daki adım listesiyle kurucu). Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Veri** `GET /api/app/widget` (oturumlu, yalnız okur, her sorgu öğrencinin kendi kimliğiyle): `prepId`, `prepTitle`, `examDate`, `streak`, `lastActiveDay`, `nextStepTitle`, `nextStepMeta` ("{tür} · {süre}"), `weekDots[7]` (pazartesiden; kalkan günü dolmaz) ve noktaların haftası `weekStart` (hafta dönünce widget noktaları boş çizsin diye iş emrine eklendi). Hazırlık: son çalışılan (sınavı geçmediyse), yoksa sınavı en yakın, yoksa en yeni; hedef kaydı ve stüdyo denemesi sayılmaz. Seri `liveStreak` ile okunur: dondurma hakkını harcayan `getUserStreakState` burada çağrılmaz | `src/lib/mobile/widget.ts` (saf), `widget-load.ts`, `api/app/widget/route.ts` |
+| **Eşitleme yalnız uygulamada:** açılışta (zorla), öne gelişte ve arka plana geçerken (dakikada bir), bir etkinlik bitince (`STARS_CHANGED_EVENT`, zorla; eşitleme sürerken gelirse bitince bir kez daha). 401'de ve çıkışta yerel veri silinir. Eklenti yöntemi yoksa (`nativePluginHasMethod("setWidgetData")`) çağrı sessizce atlanır. Hiç atmaz | `native-widget.ts`, `native-bootstrap.tsx`, `native-push-token-field.tsx` |
+| **Widget kendi gününü hesaplar** (telefonun İstanbul günü): kalan gün `examDate`'ten, "bugün çalıştın" `lastActiveDay`'den, seri yalnız bugün ya da dün çalışıldıysa; sınav geçtiyse yalnız seri. Karar tablosu TypeScript'te (`widgetView`) ve Java'da aynı (bekçi kalıpları karşılaştırır). Ağa çıkmaz; yarım saatte bir yalnız yerel veriden yeniden çizilir (`updatePeriodMillis` 1800000; gün dönünce doğru kalsın) | `CortexWidgetData.java` |
+| **Görünüm (onaylı):** nötr siyah zemin, köşe yuvarlak (Android 12+ sistem yarıçapı), sistem yazı tipi. Küçük: mono hazırlık adı, kurdele gradyanlı büyük sayı (bit eşlem; çizilemezse beyaz sayı + 3 dp kurdele çizgi) + "gün", kehribar alev + "{N} günlük seri". Bugün çalışılmadıysa küçük: kurdele logo + "Bugün *başla.*" + "Serin seni bekliyor". Orta: "SINAVA" + sayı + alev ve seri (bugün çalışılmadıysa alev sönük), ince dikey çizgi, "SIRADAKİ" + adım 17/700 + "{tür} · {süre}" + haftanın yedi noktası (çalışılan gün kurdele dolgulu, bugün boş halka). Sınav yoksa sol taraf "SERİ"; veri yoksa logo + "Cortex Plus'ı aç". Metinler `WIDGET_COPY` ile birebir | `CortexWidgetView.java`, `res/layout/cortex_widget_*.xml`, `res/drawable*/cx_widget_*` |
+| **Dokununca** o hazırlık: `https://cortexplus.app/deneme-sinavlari/<id>` açık bileşenle `MainActivity`'ye (`FLAG_IMMUTABLE`); uygulama bağlantıyı `appUrlOpen` olayıyla açar (soğuk açılışta Capacitor olayı dinleyici gelene kadar tutar). Hazırlık yoksa `/ogretmen`, veri yoksa uygulama yalnız açılır | `CortexWidgetView.openIntent` |
+| **İzin listesi aynı:** iki `AppWidgetProvider` alıcısı `exported="false"`, yalnız `APPWIDGET_UPDATE` | `AndroidManifest.xml` |
+
+Yerelde denetim: `android.jar` (platform 36) ile `javac` ve `aapt2 compile/link` temiz; asıl yeşil ölçüt CI'daki Android
+derlemesi. Bekçi: `widget-android.test.ts` (seçim, hafta, karar tablosu, sunucu verisinin süzgeci, uç, Android sözleşmesi),
+`widget-sync.test.ts`. **Cihazda denenmedi:** widget'ın ana ekranda görünümü, gradyan sayının çizimi, dokununca hazırlığın
+açılması, gün dönünce kalan günün güncellenmesi.

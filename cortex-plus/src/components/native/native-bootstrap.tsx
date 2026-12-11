@@ -13,6 +13,8 @@ import { NativeFirstRunGate } from "@/components/native/native-first-run-gate";
 import { initNativePush } from "@/lib/platform/native-push";
 import { initLocalReminderTaps, REMINDERS_CHANGED_EVENT, syncLocalReminders } from "@/lib/platform/native-reminders";
 import { markReviewInstall } from "@/lib/platform/native-review";
+import { syncWidget } from "@/lib/platform/native-widget";
+import { STARS_CHANGED_EVENT } from "@/lib/stars/events";
 import { OfflineBar } from "@/components/native/offline-bar";
 import { NativeLockGate } from "@/components/native/native-lock-gate";
 import { NativeUpdateGate } from "@/components/native/native-update-gate";
@@ -34,6 +36,8 @@ import "@/styles/native-app.css";
  * - Klavye açıkken alt sekme çubuğu gizlenir (`cx-keyboard-open`): yazı alanının üstüne binmez.
  * - Anlık bildirim dinleyicileri; izin daha önce verilmişse cihaz kaydı yenilenir.
  * - Bağlantı kopunca üstte "Bağlantı koptu — tekrar dene" çubuğu.
+ * - Ana ekran widget'ı (L-6, 11 Aralık 2026): verisi açılışta, öne gelişte ve etkinlik bitince tazelenir
+ *   (`native-widget.ts`); widget ağa çıkmaz.
  * - Mobil 1. adım (26 Kasım 2026): yerel çalışma hatırlatması açılışta ve öne gelişte yeniden kurulur, hatırlatmaya
  *   dokununca yolu açılır; uygulama kilidi (`NativeLockGate`), zorunlu güncelleme (`NativeUpdateGate`), mağaza
  *   değerlendirmesi için ilk açılış zamanı.
@@ -88,6 +92,8 @@ export function NativeBootstrap() {
         }
         const resume = await App.addListener("appStateChange", ({ isActive }) => {
           if (isActive) void syncLocalReminders();
+          // Widget (L-6): öne gelişte ve arka plana geçerken tazelenir (dakikada bir; etkinlik sonu ayrıca zorlar).
+          void syncWidget();
         });
         if (active) cleanups.push(() => void back.remove(), () => void open.remove(), () => void resume.remove());
         else {
@@ -114,6 +120,7 @@ export function NativeBootstrap() {
       await initNativePush(navigate);
       await initLocalReminderTaps(navigate);
       await syncLocalReminders(true);
+      await syncWidget({ force: true });
       await markReviewInstall();
     })();
 
@@ -121,6 +128,11 @@ export function NativeBootstrap() {
     const onRemindersChanged = () => void syncLocalReminders(true);
     window.addEventListener(REMINDERS_CHANGED_EVENT, onRemindersChanged);
     cleanups.push(() => window.removeEventListener(REMINDERS_CHANGED_EVENT, onRemindersChanged));
+
+    // Bir etkinlik bitince (yıldız kazanıldı) widget'ın serisi, noktası ve sıradaki adımı hemen tazelenir.
+    const onActivity = () => void syncWidget({ force: true });
+    window.addEventListener(STARS_CHANGED_EVENT, onActivity);
+    cleanups.push(() => window.removeEventListener(STARS_CHANGED_EVENT, onActivity));
 
     return () => {
       active = false;

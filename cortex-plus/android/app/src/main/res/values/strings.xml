@@ -4,4 +4,11 @@
     <string name="title_activity_main">Cortex Plus</string>
     <string name="package_name">app.cortexplus.mobile</string>
     <string name="custom_url_scheme">app.cortexplus.mobile</string>
+    <!-- Ana ekran widget'ı (L-6, 11 Aralık 2026). Metinler src/lib/mobile/widget.ts → WIDGET_COPY ile aynı. -->
+    <string name="cx_widget_small_label">Sınav sayacı</string>
+    <string name="cx_widget_medium_label">Sınav ve sıradaki adım</string>
+    <string name="cx_widget_description">Sınavına kalan gün, serin ve sıradaki adımın</string>
+    <string name="cx_widget_start">Bugün <i>başla.</i></string>
+    <string name="cx_widget_streak_waits">Serin seni bekliyor</string>
+    <string name="cx_widget_open_app">Cortex Plus\'ı aç</string>
 </resources>

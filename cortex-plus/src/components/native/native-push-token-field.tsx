@@ -6,6 +6,7 @@ import { storedPushToken } from "@/lib/platform/native-push";
 import { clearLocalReminders } from "@/lib/platform/native-reminders";
 import { clearCustomReminders } from "@/lib/platform/native-custom-reminders";
 import { logOutStorePurchases } from "@/lib/platform/native-purchases";
+import { clearWidget } from "@/lib/platform/native-widget";
 
 /**
  * Çıkış formunun gizli alanı (26 Kasım 2026): mobil uygulamada bu cihazın bildirim anahtarı, sunucu çıkışta onu siler
@@ -37,6 +38,8 @@ export function NativePushTokenField() {
       void clearLocalReminders();
       // Öğrencinin kendi hatırlatıcıları da (L-5, 62000–62099) ve cihazdaki listesi.
       void clearCustomReminders();
+      // Ana ekran widget'ının verisi de (L-6): çıkıştan sonra widget "Cortex Plus'ı aç" der.
+      void clearWidget();
       void logOutStorePurchases();
     };
     form.addEventListener("submit", clear);

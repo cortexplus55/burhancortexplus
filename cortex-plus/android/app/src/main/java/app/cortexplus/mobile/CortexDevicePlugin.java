@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   karar verir.
  * - Ders sesi: kilit ekranı ve bildirim alanındaki oynatma denetimleri (`CortexMediaService`). Düğmeler sayfaya
  *   `mediaAction` olayı olarak döner; sesi web görünümü çalar.
+ * - Ana ekran widget'ı (L-6): `setWidgetData` / `clearWidgetData` (`CortexWidgetData`, `CortexWidgetView`).
  */
 @CapacitorPlugin(name = "CortexDevice")
 public class CortexDevicePlugin extends Plugin {
@@ -220,6 +221,27 @@ public class CortexDevicePlugin extends Plugin {
             result.put("error", "no_browser");
         }
         call.resolve(result);
+    }
+
+    /**
+     * Ana ekran widget'ının verisi (L-6, 11 Aralık 2026): sayfa `/api/app/widget`'tan okuduğunu yazar, widget'lar hemen
+     * yeniden çizilir. Widget ağa çıkmaz.
+     */
+    @PluginMethod
+    public void setWidgetData(PluginCall call) {
+        boolean saved = CortexWidgetData.save(getContext(), call.getData().toString());
+        CortexWidgetView.updateAll(getContext());
+        JSObject result = new JSObject();
+        result.put("saved", saved);
+        call.resolve(result);
+    }
+
+    /** Çıkışta ve oturum düşünce: widget "Cortex Plus'ı aç" der. */
+    @PluginMethod
+    public void clearWidgetData(PluginCall call) {
+        CortexWidgetData.clear(getContext());
+        CortexWidgetView.updateAll(getContext());
+        call.resolve();
     }
 
     private static long longOf(PluginCall call, String key) {
