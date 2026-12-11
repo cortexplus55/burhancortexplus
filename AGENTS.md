@@ -4785,3 +4785,18 @@ Lansman paketinin son PR'ı; belge, bekçi ve tarama. Uygulama kodu ve göç yok
 
 Bekçi: `cihaz-kontrol-listesi.test.ts` (iş emrinin saydığı her konu listede, her satırda iki telefon sütunu, numaralar
 tekrarsız, son bölümde üç durum).
+
+## Gece veritabanı yedeği sessiz kalmaz (11 Aralık 2026)
+
+Teşhis: `veritabani-yedek.yml` sırlar yokken "başarılı" bitip yedek almadan atlıyordu; ilk zamanlanmış çalışma
+(11 Aralık 14:35 UTC) tam böyle geçti ve hiç dosya bırakmadı. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| Sır eksikse iş **kırmızı** (GitHub e-postası gelir); hiçbir adım sırrın varlığına göre sessizce atlanmaz | `.github/workflows/veritabani-yedek.yml` |
+| Döküm `public`, `auth` ve `supabase_migrations` şemalarını alır (göç kaydı da yedekte) | aynı |
+| İş kendi kendini doğrular: `pg_restore --list`'te `public.profiles`, `public.documents`, `public.credit_wallets`, `auth.users`, `supabase_migrations.schema_migrations` **verisi**; şifreli dosya aynı parolayla açılıp dökümün birebir aynısını vermeli (açma provası). Biri tutmazsa kırmızı | aynı |
+| Döküm kabı koşucunun kullanıcısıyla (`--user`): kök olarak yazılan dosyayı `shred -u` silemezdi (iş hiç çalışmadığı için görülmemişti) | aynı |
+
+Bekçi: `gece-yedegi.test.ts`. Rehber: `docs/ops/veritabani-yedek.md`. Sırları (`SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`)
+ürün sahibi ekler; bu oturumun GitHub erişimi sır listesini okuyamıyor.

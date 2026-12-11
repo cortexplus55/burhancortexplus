@@ -5,12 +5,22 @@
   kayboldu" diyor.
 - Proje uzun süre duraklayıp kurtarılamıyor ya da bölge arızası.
 
-## Bugünkü durum (28 Kasım 2026)
+## Bugünkü durum (11 Aralık 2026)
 - Supabase **Free**: Supabase'in kendi otomatik yedeği **yok**, PITR yok.
 - **Gece yedeği GitHub Actions'ta** (ücretsiz): `.github/workflows/veritabani-yedek.yml`. Her gece 03:00
-  (İstanbul) canlı veritabanının `public` ve `auth` şemalarının dökümünü alır, AES-256 ile şifreler, 14 gün
-  saklanan bir Actions dosyası (artifact) olarak bırakır. Şifresiz döküm hiçbir yere yüklenmez, bağlantı
-  adresi günlüğe yazılmaz. Döküm 100 KB'tan küçükse iş kırmızı düşer (boş yedek "başarılı" görünmesin).
+  (İstanbul) canlı veritabanının `public`, `auth` ve `supabase_migrations` şemalarının dökümünü alır, içeriğini
+  doğrular, AES-256 ile şifreler, şifreyi açma provası yapar ve 14 gün saklanan bir Actions dosyası (artifact)
+  olarak bırakır. Şifresiz döküm hiçbir yere yüklenmez, bağlantı adresi günlüğe yazılmaz.
+- **İş kendi kendini denetler; biri tutmazsa kırmızı düşer** (kırmızı iş GitHub'dan e-posta gönderir):
+  - depo sırlarından biri yoksa (11 Aralık 2026'ya kadar iş bu durumda "başarılı" bitip yedek almadan
+    atlıyordu; ilk zamanlanmış çalışma, 11 Aralık 14:35 UTC, tam böyle geçti ve dosya bırakmadı),
+  - sunucu sürümü okunamazsa (bağlantı adresi ya da şifre yanlış),
+  - döküm 100 KB'tan küçükse,
+  - `pg_restore --list`'te `public.profiles`, `public.documents`, `public.credit_wallets`, `auth.users` ve
+    `supabase_migrations.schema_migrations` tablolarının **verisi** yoksa,
+  - şifreli dosya aynı parolayla açılınca dökümün birebir aynısını vermezse (açma provası).
+- Döküm kabı koşucunun kullanıcısıyla çalışır (kök olarak yazılan dosyayı `shred -u` silemezdi; iş hiç
+  çalışmadığı için bu hata 11 Aralık'a kadar görülmemişti).
 - **Kapsam dışı:** Storage dosyaları (`lesson-audio` ses önbelleği, `video/` sahneleri, öğrencinin yüklediği
   belge asılları). Ses yeniden üretilebilir (ücretli); belge asılları için yedek yok.
 - Bütün göçler eklemeli (`supabase/migrations/`); yıkıcı SQL ürün sahibinde.
@@ -27,7 +37,8 @@ GitHub → `cortexplus55/burhancortexplus` → **Settings → Secrets and variab
 | `SUPABASE_DB_URL` | Supabase → proje `dgjfyewgrukglsehyntc` → üstteki **Connect** → **Session pooler** → URI. `[YOUR-PASSWORD]` yerine veritabanı şifresini yaz (şifreyi bilmiyorsan: Project Settings → Database → **Reset database password**; uygulama bu şifreyi kullanmıyor, Supabase'in HTTPS anahtarlarıyla çalışıyor). |
 | `BACKUP_PASSPHRASE` | Uzun, rastgele bir parola (en az 24 karakter). **Parola yöneticinde sakla**: kaybolursa yedekler açılamaz. Kimseyle paylaşma, dosyaya yazma. |
 
-Sırlardan biri yoksa iş hata vermeden atlanır ("yedek atlandı" yazar).
+Sırlardan biri yoksa iş **kırmızı** düşer ("Depo sırrı eksik" yazar). Sırları ekledikten sonra hemen 2. adım:
+zamanlanmış çalışmayı beklemeyin.
 
 ### 2. İlk yedeği elle çalıştır
 GitHub → **Actions** → solda **Veritabanı yedeği** → **Run workflow** → `main` → **Run workflow**. Birkaç
