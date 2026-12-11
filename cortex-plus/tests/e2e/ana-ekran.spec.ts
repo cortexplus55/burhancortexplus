@@ -188,8 +188,9 @@ for (const size of [{ width: 375, height: 812 }, { width: 768, height: 1024 }, {
       const zone = document.querySelector(".cp-sor-composer-zone")!.getBoundingClientRect();
       return { rowH: Math.round(row.height), readable: Math.round(zone.top - messages.top) };
     });
-    // Tek satır (telefonda en çok iki); okuma alanı telefonda da 300 px'ten fazla.
-    expect(controls.rowH).toBeLessThanOrEqual(84);
+    // Tek satır (telefonda en çok iki); okuma alanı telefonda da 300 px'ten fazla. İki sıra: 2 × 44 px dokunma alanı
+    // (L-9A, 11 Aralık 2026; önce 40 px) + 0,3 rem aralık = 93 px.
+    expect(controls.rowH).toBeLessThanOrEqual(2 * 44 + 6);
     expect(controls.readable).toBeGreaterThan(300);
     await page.locator(".cp-source-pill .cp-ctrl-pill").click();
     await expect(page.getByRole("menuitemradio")).toHaveCount(3);
