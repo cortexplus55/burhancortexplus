@@ -1,0 +1,187 @@
+import fs from "node:fs";
+import path from "node:path";
+import { test, type Page } from "@playwright/test";
+import { HER_TUS_PAGES } from "./her-tus-pages";
+
+/*
+  Mobil ekran görüntüsü seti (12 Aralık 2026, denetim planı P0). Uygulamanın bütün örnek ekranlarını (`HER_TUS_PAGES`:
+  `/e2e/*` fikstürleri ve `/e2e/mobil/*` galerisi) uygulama kimliğiyle telefonda göründüğü gibi çeker:
+  iPhone 390×844 ve 320×568 (`CortexPlusApp/1 (ios)`), Android 360×800 (`CortexPlusApp/1 (android)`). Ana ekran ayrıca
+  dört plan ve boş durumla çekilir.
+
+  Test KIRMAZ: taşma, 11 px altı yazı, 44 px altı dokunma hedefi ve alttaki sabit öğelerde güvenli alan eksikliği
+  ölçülür, `__olcum/*.json` dosyasına yazılır; `scripts/visual-mobile.mjs` hepsini `RAPOR.md`'de toplar. Sert ölçümler
+  `mobil-tema-galeri.spec.ts` ve `her-tus.spec.ts`'te. Yalnız `GALERI_YAKALAMA=1` ile koşar (`npm run visual:mobile`);
+  ana e2e işinde atlanır.
+*/
+
+const ENABLED = process.env.GALERI_YAKALAMA === "1";
+const OUT_DIR = process.env.GALERI_KLASOR?.trim() || path.join(__dirname, "__galeri__");
+const ONLY = process.env.GALERI_EKRAN?.trim() || "";
+
+const UA_IOS =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 CortexPlusApp/1 (ios)";
+const UA_ANDROID =
+  "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)";
+
+type Device = { key: string; ua: string; viewport: { width: number; height: number } };
+const GALLERY_DEVICES: Device[] = [
+  { key: "ios-390", ua: UA_IOS, viewport: { width: 390, height: 844 } },
+  { key: "ios-320", ua: UA_IOS, viewport: { width: 320, height: 568 } },
+  { key: "android-360", ua: UA_ANDROID, viewport: { width: 360, height: 800 } },
+];
+
+/** Ana ekranın plan ve boş durum çeşitleri (uygulama kimliğiyle). */
+const PLAN_PAGES = [
+  "/e2e/ana-ekran?plan=ucretsiz",
+  "/e2e/ana-ekran?plan=plus",
+  "/e2e/ana-ekran?plan=sigma",
+  "/e2e/ana-ekran?plan=plus&hazirlik=1",
+  "/e2e/mobil/ana-ekran?durum=hazirlik",
+  "/e2e/mobil/ana-ekran?durum=iki",
+  "/e2e/mobil/ana-ekran?durum=bos",
+  "/e2e/mobil/sinavlar-liste?durum=bos",
+  "/e2e/mobil/profil-mobil?durum=bos",
+  "/e2e/mobil/uret-podcast?durum=bos",
+];
+
+const GALLERY_CAPTURE_PAGES: string[] = [...new Set([...HER_TUS_PAGES, ...PLAN_PAGES])];
+
+/** Dosya adı: `/e2e/mobil/ana-ekran?durum=bos` → `mobil-ana-ekran--durum-bos`. */
+function shotName(route: string): string {
+  const [pathname, query = ""] = route.replace(/^\/e2e\//, "").split("?");
+  const base = pathname.replace(/\//g, "-");
+  const q = query.replace(/[=&]/g, "-").replace(/[^a-z0-9-]/gi, "");
+  return q ? `${base}--${q}` : base;
+}
+
+async function seedDevice(page: Page) {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("cp.native.onboarding.done", "1");
+      localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
+      localStorage.setItem("cp.native.first-run.v2", "1");
+      localStorage.setItem("CapacitorStorage.cp.native.first-run.v2", "1");
+      localStorage.setItem("cortex-gamification-v1", "1");
+    } catch {
+      // depo kapalı
+    }
+  });
+}
+
+async function mockApi(page: Page) {
+  await page.route(/\/api\//, (route) => {
+    if (route.request().url().includes("/api/e2e/")) return route.fallback();
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "e2e", code: "not_found" }) });
+  });
+}
+
+/** Sayfa içi ölçüm; kırmaz, rapora yazılır. */
+async function measure(page: Page) {
+  return page.evaluate(() => {
+    const visible = (node: Element) => {
+      const el = node as HTMLElement;
+      if (el.closest("[aria-hidden='true'], .sr-only, [hidden]")) return false;
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden" || style.display === "none") return false;
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    const overflow = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+    const small = [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter(visible)
+      .filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent?.trim()))
+      .filter((node) => !node.closest("svg"))
+      .map((node) => ({ text: (node.textContent ?? "").trim().slice(0, 40), size: parseFloat(getComputedStyle(node).fontSize) }))
+      .filter((item) => item.size < 11);
+    const targets = [...document.querySelectorAll<HTMLElement>("button, [role='button'], a[href], [role='tab'], input:not([type='hidden']), select, summary")]
+      .filter(visible)
+      // Cümlenin içindeki bağlantı hariç (WCAG 2.5.8 istisnası).
+      .filter((node) => !(node.tagName === "A" && getComputedStyle(node).display === "inline"))
+      .map((node) => {
+        const box = node.getBoundingClientRect();
+        const label = node.getAttribute("aria-label") || (node.textContent ?? "").trim();
+        return { label: label.slice(0, 40), width: Math.round(box.width), height: Math.round(box.height) };
+      })
+      .filter((item) => item.height < 44 || item.width < 24);
+
+    // Alttaki sabit/yapışkan öğe: kendisi ya da içindeki bir öğe `safe-area-inset-bottom` kuralı almıyorsa eksik.
+    const safeSelectors: string[] = [];
+    const walk = (rules: CSSRuleList) => {
+      for (const rule of [...rules]) {
+        if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) walk((rule as CSSGroupingRule).cssRules);
+        if (rule instanceof CSSStyleRule && rule.cssText.includes("safe-area-inset-bottom")) safeSelectors.push(rule.selectorText);
+      }
+    };
+    for (const sheet of [...document.styleSheets]) {
+      try {
+        walk(sheet.cssRules);
+      } catch {
+        // başka kökenden stil dosyası
+      }
+    }
+    const usesSafe = (el: Element) =>
+      safeSelectors.some((selector) => {
+        try {
+          return el.matches(selector) || !!el.querySelector(selector);
+        } catch {
+          return false;
+        }
+      }) || (el as HTMLElement).getAttribute("style")?.includes("safe-area-inset-bottom");
+    const safeAreaMissing = [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((el) => {
+        const pos = getComputedStyle(el).position;
+        if (pos !== "fixed" && pos !== "sticky") return false;
+        if (!visible(el)) return false;
+        const box = el.getBoundingClientRect();
+        return box.bottom >= window.innerHeight - 2 && box.height < window.innerHeight * 0.9;
+      })
+      // Dıştaki sabit öğe yeterli; içindeki sabit çocukları ayrıca sayma.
+      .filter((el, _i, all) => !all.some((other) => other !== el && other.contains(el)))
+      .filter((el) => !usesSafe(el))
+      .map((el) => ({ tag: el.tagName.toLowerCase(), cls: (el.className?.toString() ?? "").slice(0, 80) }));
+
+    return { overflow, small: small.slice(0, 20), smallCount: small.length, targets: targets.slice(0, 20), targetCount: targets.length, safeAreaMissing };
+  });
+}
+
+test.describe("mobil ekran görüntüsü seti @galeri", () => {
+  test.skip(!ENABLED, "GALERI_YAKALAMA=1 ile koşar (npm run visual:mobile)");
+
+  const pages = ONLY ? GALLERY_CAPTURE_PAGES.filter((route) => route.startsWith(ONLY)) : GALLERY_CAPTURE_PAGES;
+  for (const device of GALLERY_DEVICES) {
+    test.describe(device.key, () => {
+      test.use({ viewport: device.viewport, userAgent: device.ua, hasTouch: true, isMobile: true, colorScheme: "dark" });
+
+      for (const route of pages) {
+        test(`${device.key} ${route}`, async ({ page }) => {
+          test.setTimeout(90_000);
+          await seedDevice(page);
+          await mockApi(page);
+          const errors: string[] = [];
+          page.on("pageerror", (error) => errors.push(error.message.slice(0, 200)));
+          let status = 0;
+          try {
+            const response = await page.goto(route, { waitUntil: "load", timeout: 60_000 });
+            status = response?.status() ?? 0;
+            await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => undefined);
+            await page.waitForTimeout(800);
+          } catch (error) {
+            errors.push(`açılmadı: ${(error as Error).message.slice(0, 160)}`);
+          }
+          const name = shotName(route);
+          const dir = path.join(OUT_DIR, device.key);
+          fs.mkdirSync(dir, { recursive: true });
+          await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: false }).catch(() => undefined);
+          await page.screenshot({ path: path.join(dir, `${name}--tam.png`), fullPage: true }).catch(() => undefined);
+          const metrics = status && status < 400 ? await measure(page).catch(() => null) : null;
+          const native = await page.evaluate(() => document.documentElement.classList.contains("cx-native")).catch(() => false);
+          const report = { device: device.key, route, name, status, native, errors, metrics };
+          const measureDir = path.join(OUT_DIR, "__olcum");
+          fs.mkdirSync(measureDir, { recursive: true });
+          fs.writeFileSync(path.join(measureDir, `${device.key}--${name}.json`), JSON.stringify(report, null, 2));
+        });
+      }
+    });
+  }
+});

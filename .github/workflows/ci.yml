@@ -87,3 +87,29 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --project=chromium --grep @her-tus --workers=3
 
+  # Mobil ekran görüntüsü seti (12 Aralık 2026, denetim planı P0): bütün örnek ekranlar uygulama kimliğiyle iPhone
+  # 390×844 ve 320×568, Android 360×800. Görüntüler ve ölçüm raporu (RAPOR.md) iş çıktısı olarak yüklenir; fark ya da
+  # ölçüm testi kırmaz. Yalnız PR'larda.
+  mobil-galeri:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cortex-plus/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run visual:mobile -- --workers=3
+      - run: cat tests/e2e/__galeri__/RAPOR.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobil-galeri
+          path: cortex-plus/tests/e2e/__galeri__
+          retention-days: 14
+

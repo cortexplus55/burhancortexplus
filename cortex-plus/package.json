@@ -26,6 +26,7 @@
     "design:audit": "node scripts/design-audit.mjs",
     "test:visual": "node scripts/visual-baseline.mjs run",
     "test:visual:update": "node scripts/visual-baseline.mjs update",
+    "visual:mobile": "node scripts/visual-mobile.mjs",
     "perf:measure": "node scripts/perf-measure.mjs",
     "perf:compare": "node scripts/perf-compare.mjs",
     "perf:baseline": "node scripts/perf-baseline.mjs",
