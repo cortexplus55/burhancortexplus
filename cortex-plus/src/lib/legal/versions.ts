@@ -15,7 +15,8 @@
  *                    bildirim anahtarı, Apple/Google, RevenueCat,
  *                    giriş yapmadan silme); 8 Kasım (IP); 7 Kasım (çocuk özeti, tedarikçiler, saklama, başvuru);
  *                    15 Kasım 2026 metin açıklamasıydı, onay sürümü değişmemişti (`KVKK_NON_MATERIAL_REVISIONS`)
- * kullanim_kosullari src/lib/legal/terms-text.ts  — 3 Aralık 2026 (Merkezi Kredi: iki havuz, Ek Kredi, hoş geldin hediyesi,
+ * kullanim_kosullari src/lib/legal/terms-text.ts  — 11 Aralık 2026 (mağazada Plus aylık ücretsiz deneme; canlı sesli
+ *                    öğretmenin ilk dakikaları hediye); 3 Aralık 2026 (Merkezi Kredi: iki havuz, Ek Kredi, hoş geldin hediyesi,
  *                    paket kilidi yok); 26 Kasım (mağaza aboneliği, Bildir, silme yolu); 21 Kasım (ücretsiz hesabın
  *                    kapsamı); 7 Kasım (yaş ve veli izni, yüklenen içerik, sıralama)
  */
@@ -26,7 +27,9 @@ export const LEGAL_VERSIONS = {
   // 3 Aralık 2026 (Merkezi Kredi, Burhan'ın kararı): hizmet krediyle; iki havuz (Paket Kredisi dönemle sıfırlanır, Ek
   // Kredi süresiz), harcama önce Paket Kredisi, doğrulanmış hesaba bir kez hoş geldin hediyesi, açılmış içerik 0 Kredi,
   // düşen üretimde iade, paket bazlı özellik kilidi yok. 26 Kasım: web satışı ile mağaza aboneliği ayrı yazıldı.
-  kullanim_kosullari: "2026-12-03",
+  // 11 Aralık 2026 (L-2): mağaza aboneliğinde ücretsiz deneme (süre, deneme kredisi, 24 saat önce iptal, hesap başına bir
+  // kez) ve canlı sesli öğretmenin ilk dakikalarının bir kez hediye olması (T-3).
+  kullanim_kosullari: "2026-12-11",
 } as const;
 
 export type ConsentType = keyof typeof LEGAL_VERSIONS;
@@ -65,7 +68,7 @@ export const LEGAL_CHANGE_NOTES: Record<ConsentType, string> = {
   kvkk_aydinlatma:
     "Apple ile giriş eklendi: Apple'ın ilettiği ad, e-posta (gizli yönlendirme adresi dahil) ve hesap kimliği; hesabını silince Apple'daki yetkilendirmeyi iptal etmek için şifreli saklanan giriş belirteci ve Apple hesabındaki değişikliklerin bize bildirilmesi.",
   kullanim_kosullari:
-    "Hizmet artık krediyle çalışıyor: paketin Paket Kredisi dönem sonunda sıfırlanır, Ek Kredi süresizdir; harcamada önce Paket Kredisi kullanılır. Onaylı hesaba bir kez hoş geldin hediyesi tanımlanır, açılmış içeriği yeniden açmak kredi düşürmez, yarıda kalan üretimin kredisi iade edilir ve paket bazlı özellik kilidi yoktur.",
+    "Mobil uygulamada Plus aylık abonelik, mağaza sunuyorsa ücretsiz denemeyle başlayabilir: deneme boyunca Paket Kredisi tanımlanır, deneme bitmeden en az 24 saat önce iptal edersen ücret alınmaz. Canlı sesli öğretmenin ilk dakikaları e-postası doğrulanmış hesaba bir kez hediyedir.",
 };
 
 export function consentKey(type: string, version: string): string {

@@ -1,4 +1,5 @@
 import { isNativeApp } from "@/lib/platform/native";
+import { trialDaysFromIntro, trialDaysFromPhase } from "@/lib/billing/store-trial";
 
 /**
  * Mağaza satın alması (4 Aralık 2026, RevenueCat). Yalnız uygulamada ve satın alma açıkken (`storeBillingFor`)
@@ -55,6 +56,30 @@ export async function buyStoreProduct(productId: string, kind: StorePurchaseKind
   }
 }
 
+/**
+ * Mağaza bu hesaba ücretsiz deneme sunuyor mu (L-2, 11 Aralık 2026)? Sunuyorsa denemenin gün sayısı, bilinmiyorsa ya da
+ * sunmuyorsa null: ekran o zaman "ücretsiz" kelimesini yazmaz. Google Play yalnız hesabın uygun olduğu teklifleri döndürür
+ * (varsayılan teklifin ücretsiz evresi); App Store'da tanıtım fiyatı 0 olmalı ve hesap uygun olmalı (bilinmiyorsa uygun
+ * sayılmaz).
+ */
+export async function storeTrialDays(productId: string): Promise<number | null> {
+  if (!configuredFor) return null;
+  try {
+    const { Purchases, PRODUCT_CATEGORY, INTRO_ELIGIBILITY_STATUS } = await plugin();
+    const { products } = await Purchases.getProducts({ productIdentifiers: [productId], type: PRODUCT_CATEGORY.SUBSCRIPTION });
+    const product = products.find((item) => matchesStoreProduct(item.identifier, productId));
+    if (!product) return null;
+    const playDays = trialDaysFromPhase(product.defaultOption?.freePhase?.billingPeriod);
+    if (playDays) return playDays;
+    const introDays = trialDaysFromIntro(product.introPrice);
+    if (!introDays) return null;
+    const eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({ productIdentifiers: [product.identifier] });
+    return eligibility[product.identifier]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE ? introDays : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Mağazadaki satın alımları RevenueCat'e yeniden bildirir; sonucu sunucu okur (`restoreAccountPurchases`). */
 export async function restoreStorePurchases(): Promise<boolean> {
   if (!configuredFor) return false;
@@ -85,6 +110,7 @@ export const STORE_PURCHASE_COPY = {
   subscriptionDone: "Planın açıldı. İyi çalışmalar!",
   creditsDone: "Ek Kredi hesabına eklendi.",
   pending: "Satın alma alındı. Mağaza onayı birkaç dakika sürebilir; planın kendiliğinden açılacak.",
+  trialDone: "Plus denemen açıldı. İyi çalışmalar!",
   cancelled: "Satın alma iptal edildi; ücret alınmadı.",
   unavailable: "Bu ürün şu an mağazada görünmüyor. Biraz sonra yeniden dene.",
   failed:

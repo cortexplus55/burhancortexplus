@@ -50,11 +50,13 @@ describe("metin sürümleri: metin değişince sürüm de değişir", async () =
     // 21 Kasım 2026: ücretsiz hesabın kapsamı merkezi plan metninden (haftalık ders sınırı kalkmıştı). Eski satır kalır.
     // 26 Kasım 2026: web satışı ile mobil uygulamadaki mağaza aboneliği ayrı; Bildir; giriş yapmadan silme.
     // 3 Aralık 2026 (Merkezi Kredi): iki havuz, Ek Kredi, hoş geldin hediyesi, paket kilidi yok.
+    // 11 Aralık 2026 (L-2): mağazada Plus aylık ücretsiz deneme; canlı sesli öğretmenin ilk dakikaları hediye.
     terms: {
       "2026-11-07": "65eb7f7261e5a0c4",
       "2026-11-21": "40830910a1d0b03f",
       "2026-11-26": "e76caa3fd7f2da2c",
       "2026-12-03": "18606e7a6288fd11",
+      "2026-12-11": "d086a4eef624f424",
     } as Record<string, string>,
     cookie: { "2026-11-07": "6942f7aaf4fcbb7f" } as Record<string, string>,
     // 19 Kasım 2026 (Faz 5 §4): "Hizmetin konusu" kota cümlesi merkezi plan metninden.
@@ -134,7 +136,7 @@ describe("okuma kanıtı ve onay durumu (saf kurallar)", async () => {
 
     const done = consentStatusFrom([
       { consent_type: "kvkk_aydinlatma", version: "2026-12-10" },
-      { consent_type: "kullanim_kosullari", version: "2026-12-03" },
+      { consent_type: "kullanim_kosullari", version: "2026-12-11" },
       { consent_type: "yas_beyani", version: "2026-11-07" },
       { consent_type: "satis_sozlesmeleri", version: "2026-11-07" },
     ]);

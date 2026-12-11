@@ -44,6 +44,8 @@ function event(over: Partial<RevenueCatEvent> & { type: string }): RevenueCatEve
     environment: "PRODUCTION",
     store: "APP_STORE",
     cancel_reason: null,
+    period_type: "NORMAL",
+    is_trial_conversion: false,
     ...over,
   };
 }

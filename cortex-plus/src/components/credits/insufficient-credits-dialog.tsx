@@ -24,6 +24,8 @@ import {
   topupPurchaseHref,
 } from "@/lib/credits/wallet-view";
 import { cn } from "@/lib/utils";
+import { openTrialOffer, useTrialOffer } from "@/lib/billing/trial-offer-store";
+import { TRIAL_CTA } from "@/lib/billing/store-trial";
 
 /** Pencerenin cümlesi (guards.ts `errorResponse` ile aynı kalıp). */
 export function insufficientLine(shortfall: CreditShortfall | null): string {
@@ -73,6 +75,8 @@ export function InsufficientCreditsDialog({
   const available = shortfall?.available ?? credits.summary?.totalCredits ?? null;
   const suggested = suggestedTopup(shortfall?.deficit ?? 0);
   const lead = shortfall ? insufficientLine(shortfall) : (gateReason(message) ?? insufficientLine(null));
+  // Mağaza bu hesaba ücretsiz denemeyi sunuyorsa (yalnız uygulamada; `TrialOfferHost` doğruladı) teklif buradan da açılır.
+  const trial = useTrialOffer();
   return (
     <CreditSheet titleId={titleId} title="Yetersiz Kredi" onClose={onClose} testId="insufficient-credits-dialog">
       <p className="cx-credit-lead">{lead}</p>
@@ -95,6 +99,19 @@ export function InsufficientCreditsDialog({
         ) : null}
       </dl>
       <div className="cx-credit-actions">
+        {trial.info ? (
+          <button
+            type="button"
+            className="cx-credit-btn cx-weak"
+            data-testid="credit-trial-offer"
+            onClick={() => {
+              onClose();
+              openTrialOffer("credits");
+            }}
+          >
+            {TRIAL_CTA}
+          </button>
+        ) : null}
         {TOPUP_PACKS.map((pack) => (
           <Link
             key={pack.slug}

@@ -27,6 +27,8 @@ import { sendPlanNoticeMails, type PlanNoticeMail } from "@/lib/email/plan-notic
 import { notifyInAppMany } from "@/lib/notifications/in-app";
 import { runFounderTaxReminders, type TaxRunSummary } from "@/lib/founder-cockpit/tax-run";
 import { runAppleDailyTasks, type AppleDailySummary } from "@/lib/auth/apple-daily";
+import { loadStoreTrialMarks } from "@/lib/billing/store-trial-server";
+import { STORE_TRIAL_RENEWAL_GRACE_MS, storeTrialEndedNotice } from "@/lib/billing/store-trial";
 
 export const dynamic = "force-dynamic";
 // Günlük kalite örneği (üç model çağrısı) özetten sonra çalışır; tur 300 sn'ye sığar.
@@ -88,6 +90,9 @@ export async function GET(request: Request) {
   }
 
   const rows = (data ?? []) as unknown as SubRow[];
+  // Mağaza denemesi (L-2): mağaza deneme bitince ücret alır; "ücretsize dönersin" denmez. Hatırlatmayı yaşam döngüsü işi
+  // verir (`trial_end_24h`); ücretliye geçiş bildirimi dönemi uzatır. Okuma düşerse boş: eski davranış.
+  const storeTrials = await loadStoreTrialMarks(service, rows);
   const notices: { user_id: string; title: string; body: string }[] = [];
   // 8 Kasım 2026: plan bildirimleri e-postayla da gider (otomatik yenileme yok; bitişi kaçırmasın).
   const mails: PlanNoticeMail[] = [];
@@ -105,6 +110,19 @@ export async function GET(request: Request) {
     const period = (sub.billing_period ??
       sub.plans?.billing_period ??
       "monthly") as BillingPeriod;
+
+    const storeTrial = storeTrials.get(sub.id);
+    if (storeTrial) {
+      if (hasExpired(sub, now)) {
+        // İptal edilmemiş deneme: mağaza ücretli döneme geçirebilir (bildirim birkaç dakika gecikebilir); bu sürede erişim
+        // kesilmez ve "ücret alınmadı" denmez.
+        const end = Date.parse(sub.current_period_end ?? "");
+        if (!storeTrial.cancelled && now.getTime() - end < STORE_TRIAL_RENEWAL_GRACE_MS) continue;
+        expired.push(sub.id);
+        if (!sub.expired_notified_at) pushNotice(sub, "expired", storeTrialEndedNotice(storeTrial.cancelled));
+      }
+      continue;
+    }
 
     // Kodla açılan Plus denemesi (kapalı beta): "yenile" değil, "ücretsize dönersin" denir.
     const trial = isTrialPeriod(sub);

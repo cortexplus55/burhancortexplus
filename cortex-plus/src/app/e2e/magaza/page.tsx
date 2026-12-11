@@ -8,7 +8,9 @@ export const dynamic = "force-dynamic";
 /*
   Uçtan uca fikstür (26 Kasım 2026, mağaza uyumluluğu): uygulamanın abonelik ekranı (`?platform=ios|android`) ve
   Ayarlar'daki kalıcı hesap silme bölümü (`?ekran=silme`), giriş ve veritabanı olmadan. Fiyatlar canlı plan
-  satırlarının biçiminde (kuruş).
+  satırlarının biçiminde (kuruş). `?deneme=1` (L-2): satın alma açık ve mağaza 3 günlük deneme sunuyor; `?deneme=0`:
+  satın alma açık, deneme sunulmuyor ("ücretsiz" kelimesi görünmemeli). Satın alma düğmesi tarayıcıda mağazaya
+  ulaşamaz ("ürün görünmüyor" der).
 */
 const PLAN_ROWS = [
   { slug: "plus-haftalik", price_try: 34900, active: true },
@@ -19,7 +21,7 @@ const PLAN_ROWS = [
 export default async function E2eMagazaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ platform?: string; ekran?: string }>;
+  searchParams: Promise<{ platform?: string; ekran?: string; deneme?: string }>;
 }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const params = await searchParams;
@@ -34,7 +36,18 @@ export default async function E2eMagazaPage({
   const platform = params.platform === "android" ? "android" : "ios";
   return (
     <main className="cp-sor-main">
-      <NativeSubscriptionScreen platform={platform} offers={storeOffersFromPlans(PLAN_ROWS)} currentPlan={null} />
+      <NativeSubscriptionScreen
+        platform={platform}
+        offers={storeOffersFromPlans(PLAN_ROWS)}
+        currentPlan={null}
+        {...(params.deneme === "1" || params.deneme === "0"
+          ? {
+              billing: { live: true, apiKey: "e2e-only" },
+              userId: "00000000-0000-4000-8000-000000000001",
+              trialDaysPreview: params.deneme === "1" ? 3 : 0,
+            }
+          : {})}
+      />
     </main>
   );
 }

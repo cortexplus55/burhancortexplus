@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { STORE_CONSUMABLES, STORE_PRODUCTS } from "@/lib/billing/store-products";
+import { STORE_TRIAL_DAYS, STORE_TRIAL_PLAN_SLUG } from "@/lib/credits/config";
 
 /**
  * RevenueCat mağaza bildirimi (4 Aralık 2026, mobil mağaza hazırlığı). Saf: gövdeyi okur, kimliği doğrular ve olayı
@@ -13,6 +14,10 @@ import { STORE_CONSUMABLES, STORE_PRODUCTS } from "@/lib/billing/store-products"
  * Olaylar (https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields):
  * - `INITIAL_PURCHASE`, `RENEWAL`, `NON_RENEWING_PURCHASE` → satın alma (her işlem bir kez; aynı bildirim yeniden
  *   gelirse SQL "zaten işlendi" der).
+ * - Ücretsiz deneme (L-2, 11 Aralık 2026): `period_type = TRIAL` olan `INITIAL_PURCHASE` satın alma DEĞİLDİR; ödeme satırı
+ *   açılmaz, `trial_start` olur (yalnız Plus aylık; başka üründe yok sayılır). `period_type` belgeye göre TRIAL, INTRO,
+ *   NORMAL, PROMOTIONAL ya da PREPAID; deneme döneminin başka bir satın alma türünde gelmesi beklenmez, gelirse yine ödeme
+ *   açılmaz. Denemeden ücretliye geçiş `RENEWAL` (`is_trial_conversion: true`) olarak gelir: bugünkü satın alma yolu.
  * - `CANCELLATION` ve `cancel_reason = CUSTOMER_SUPPORT` (mağazanın iadesi) ya da `REFUND` → iade.
  * - Öbür `CANCELLATION` (öğrenci yenilemeyi kapattı) → dönem sonunda biter işareti; `UNCANCELLATION` geri alır.
  * - `EXPIRATION` → dönem sonu mağazanın bitiş anına çekilir (erken bittiyse).
@@ -33,13 +38,26 @@ export type RevenueCatEvent = {
   environment: string | null;
   store: string | null;
   cancel_reason: string | null;
+  /** TRIAL, INTRO, NORMAL, PROMOTIONAL, PREPAID (büyük harf); yoksa null. */
+  period_type: string | null;
+  /** Yalnız `RENEWAL`: önceki dönem ücretsiz denemeydi. */
+  is_trial_conversion: boolean;
 };
 
 export type StoreProductKind = "subscription" | "consumable";
 
 export type StoreEventPlan =
   | { kind: "ignore"; reason: string }
-  | { kind: "purchase"; userId: string; slug: string; productKind: StoreProductKind; orderId: string }
+  | {
+      kind: "purchase";
+      userId: string;
+      slug: string;
+      productKind: StoreProductKind;
+      orderId: string;
+      /** Ücretsiz denemeden ücretli döneme geçiş (kokpit sayımı için). */
+      trialConversion?: boolean;
+    }
+  | { kind: "trial_start"; userId: string; slug: string; orderId: string; expiresAt: string; days: number }
   | { kind: "refund"; userId: string; orderId: string }
   | { kind: "cancel" | "uncancel"; userId: string; slug: string }
   | { kind: "expire"; userId: string; slug: string; expiresAt: string }
@@ -84,6 +102,8 @@ export function parseRevenueCatBody(body: unknown): RevenueCatEvent | null {
     environment: text(event.environment),
     store: text(event.store),
     cancel_reason: text(event.cancel_reason)?.toUpperCase() ?? null,
+    period_type: text(event.period_type)?.toUpperCase() ?? null,
+    is_trial_conversion: event.is_trial_conversion === true,
   };
 }
 
@@ -128,7 +148,22 @@ export function planRevenueCatEvent(event: RevenueCatEvent, now: number = Date.n
     if (!userId) return { kind: "ignore", reason: "anonymous_user" };
     const orderId = storeOrderId(event.transaction_id ?? event.id);
     if (!orderId) return { kind: "ignore", reason: "missing_transaction" };
-    return { kind: "purchase", userId, slug: product.slug, productKind: product.kind, orderId };
+    if (event.period_type === "TRIAL") {
+      // Ücretsiz deneme hiçbir zaman ödeme satırı açmaz (tam fiyatlı satır + 600 Paket Kredisi yazılıyordu).
+      if (event.type !== "INITIAL_PURCHASE") return { kind: "ignore", reason: "trial_unexpected_type" };
+      if (product.kind !== "subscription" || product.slug !== STORE_TRIAL_PLAN_SLUG) return { kind: "ignore", reason: "trial_unsupported_product" };
+      const fallback = now + STORE_TRIAL_DAYS * 86_400_000;
+      const end = event.expiration_at_ms && event.expiration_at_ms > now ? event.expiration_at_ms : fallback;
+      return { kind: "trial_start", userId, slug: product.slug, orderId, expiresAt: new Date(end).toISOString(), days: STORE_TRIAL_DAYS };
+    }
+    return {
+      kind: "purchase",
+      userId,
+      slug: product.slug,
+      productKind: product.kind,
+      orderId,
+      ...(event.is_trial_conversion ? { trialConversion: true } : {}),
+    };
   }
 
   const refund = event.type === "REFUND" || (event.type === "CANCELLATION" && event.cancel_reason === "CUSTOMER_SUPPORT");

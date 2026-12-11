@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -21,6 +21,7 @@ import {
   restoreMessage,
 } from "@/lib/billing/store-billing";
 import type { StoreBillingConfig } from "@/lib/billing/store-billing-config";
+import { TRIAL_CTA, isStoreTrialPlan, offersStoreTrial, trialPriceLine } from "@/lib/billing/store-trial";
 import { refreshCredits } from "@/lib/credits/wallet-store";
 import { PLAN_CREDIT_GRANTS } from "@/lib/credits/config";
 import { formatNumber } from "@/lib/format";
@@ -29,6 +30,7 @@ import {
   buyStoreProduct,
   ensureStorePurchases,
   restoreStorePurchases,
+  storeTrialDays,
   type StorePurchaseKind,
 } from "@/lib/platform/native-purchases";
 import type { NativePlatform } from "@/lib/platform/native-ua";
@@ -64,6 +66,7 @@ export function NativeSubscriptionScreen({
   consumables = [],
   billing = { live: STORE_BILLING_LIVE, apiKey: null },
   userId = null,
+  trialDaysPreview = null,
 }: {
   platform: NativePlatform;
   offers: StorePlanOffer[];
@@ -76,6 +79,8 @@ export function NativeSubscriptionScreen({
   billing?: StoreBillingConfig;
   /** RevenueCat bu kimlikle kurulur (mağaza bildirimi aynı hesaba yazılsın). */
   userId?: string | null;
+  /** Yalnız örnek ekran: mağazanın sunduğu deneme günü (gerçekte cihaz mağazaya sorar). */
+  trialDaysPreview?: number | null;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState(offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
@@ -84,6 +89,24 @@ export function NativeSubscriptionScreen({
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
   const store = storeName(platform);
   const chosen = offers.find((offer) => offer.slug === selected) ?? null;
+  const trialOffer = offers.find((offer) => isStoreTrialPlan(offer.slug)) ?? null;
+  const [trialDays, setTrialDays] = useState<number | null>(trialDaysPreview);
+  // Ücretsiz deneme (L-2): yalnız satın alma açıkken, planı olmayan hesapta ve mağaza bu hesaba gerçekten sunuyorsa.
+  // Bilinmiyorsa "ücretsiz" kelimesi yazılmaz.
+  const trial = live && !founder && !currentPlan && offersStoreTrial(trialDays) ? trialOffer : null;
+
+  useEffect(() => {
+    if (!live || founder || currentPlan || !trialOffer || !billing.apiKey || !userId || trialDaysPreview !== null) return;
+    let cancelled = false;
+    void (async () => {
+      if (!(await ensureStorePurchases(billing.apiKey!, userId))) return;
+      const days = await storeTrialDays(trialOffer.productId);
+      if (!cancelled) setTrialDays(days);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [live, founder, currentPlan, trialOffer, billing.apiKey, userId, trialDaysPreview]);
 
   async function buy(productId: string, kind: StorePurchaseKind) {
     if (!live || founder || buying || !billing.apiKey || !userId) return;
@@ -115,7 +138,7 @@ export function NativeSubscriptionScreen({
         await wait(ACTIVATION_POLL_MS);
         const status = await restoreAccountPurchases();
         if (status.kind === "active") {
-          toast.success(STORE_PURCHASE_COPY.subscriptionDone);
+          toast.success(trial && trial.productId === productId ? STORE_PURCHASE_COPY.trialDone : STORE_PURCHASE_COPY.subscriptionDone);
           await refreshCredits({ force: true });
           router.refresh();
           return;
@@ -174,6 +197,14 @@ export function NativeSubscriptionScreen({
                     {planCreditsLine(offer.slug)}
                     {offer.periodDays} gün · {storePeriodWord(offer.period)} otomatik yenilenir
                   </span>
+                  {trial && trial.slug === offer.slug ? (
+                    <>
+                      <span className="cx-store-plan-trial" data-testid="store-trial">
+                        {TRIAL_CTA}
+                      </span>
+                      <span className="cx-store-plan-trial-terms">{trialPriceLine(offer.priceKurus)}</span>
+                    </>
+                  ) : null}
                 </span>
                 <span className="cx-store-plan-price">
                   {formatTryWhole(offer.priceKurus)}
@@ -199,7 +230,9 @@ export function NativeSubscriptionScreen({
           {buying && buying === chosen?.productId
             ? "Mağaza açılıyor…"
             : chosen
-              ? `${chosen.label} · ${formatTryWhole(chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
+              ? trial && trial.slug === chosen.slug
+                ? TRIAL_CTA
+                : `${chosen.label} · ${formatTryWhole(chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
               : "Plan seç"}
         </button>
         {live ? null : (

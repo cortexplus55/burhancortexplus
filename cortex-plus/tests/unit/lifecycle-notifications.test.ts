@@ -45,19 +45,28 @@ describe("sessiz saat ve dilimler (Türkiye saati)", () => {
 
   it("dilim planı: 18:30 plan bitişi ve sınav arifesi önce; 19:00 Pazar karnesi; 19:30 1. konu; gece hiçbir şey", () => {
     expect(jobsForSlot(istanbulClock(tr("2026-11-20T18:31:00"))).map((job) => job.kind)).toEqual([
+      "trial_end",
       "expiry",
       "exam_eve",
       "smart_trap",
       "daily_reminders",
     ]);
     expect(jobsForSlot(istanbulClock(tr("2026-11-22T19:02:00")))).toEqual([
+      { kind: "trial_end" },
       { kind: "activation" },
       { kind: "weekly" },
       { kind: "smart_trap", studyHour: 19 },
       { kind: "daily_reminders", studyHour: 19, dailyMails: true },
     ]);
-    expect(jobsForSlot(istanbulClock(tr("2026-11-20T19:30:00")))).toEqual([{ kind: "free_first_unit" }]);
-    expect(jobsForSlot(istanbulClock(tr("2026-11-20T21:00:00"))).map((job) => job.kind)).toEqual(["smart_trap", "daily_reminders"]);
+    expect(jobsForSlot(istanbulClock(tr("2026-11-20T19:30:00")))).toEqual([{ kind: "trial_end" }, { kind: "free_first_unit" }]);
+    expect(jobsForSlot(istanbulClock(tr("2026-11-20T21:00:00"))).map((job) => job.kind)).toEqual([
+      "trial_end",
+      "smart_trap",
+      "daily_reminders",
+    ]);
+    // Mağaza denemesinin bitiş hatırlatması (L-2) her gündüz turunda; gece hiç.
+    expect(jobsForSlot(istanbulClock(tr("2026-11-20T10:30:00")))).toEqual([{ kind: "trial_end" }]);
+    expect(jobsForSlot(istanbulClock(tr("2026-11-21T07:30:00")))).toEqual([]);
     expect(jobsForSlot(istanbulClock(tr("2026-11-20T23:30:00")))).toEqual([]);
     expect(inStudySlot({ hour: 18, minute: 44 }, 18)).toBe(true);
     expect(inStudySlot({ hour: 18, minute: 10 }, 18)).toBe(false);

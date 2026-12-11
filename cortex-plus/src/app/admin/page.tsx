@@ -8,6 +8,7 @@ import { FxRateForm } from "@/components/admin/fx-rate-form";
 import { GrowthFunnelCard } from "@/components/admin/growth-funnel-card";
 import { SpendCapForm } from "@/components/admin/spend-cap-form";
 import { VoiceTutorCard } from "@/components/admin/voice-tutor-card";
+import { StoreTrialCard } from "@/components/admin/store-trial-card";
 import { AdminBadge, AdminCard, AdminEmpty, AdminTableFrame } from "@/components/admin/admin-ui";
 import { requireAdminPage } from "@/lib/auth/admin-guard";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -15,6 +16,7 @@ import { countPendingApplications } from "@/lib/admin/pending";
 import { loadCockpit } from "@/lib/admin/cockpit";
 import { loadGrowthFunnel } from "@/lib/admin/funnel";
 import { loadVoiceCockpit } from "@/lib/admin/voice-cockpit";
+import { loadStoreTrialCockpit } from "@/lib/admin/store-trial-cockpit";
 import { spendKurus, WINDOW_KEYS, WINDOW_LABEL, type WindowCounts } from "@/lib/admin/cockpit-math";
 import { formatDate, formatNumber, formatTry } from "@/lib/format";
 import { reportReasonLabel, type ReportReason } from "@/lib/learning/question-report/copy";
@@ -50,10 +52,11 @@ export default async function AdminPage() {
   const isFounder = role === "founder";
   const service = createServiceClient();
 
-  const [cockpit, funnel, voice, pending, recentPayments, preview] = await Promise.all([
+  const [cockpit, funnel, voice, storeTrial, pending, recentPayments, preview] = await Promise.all([
     loadCockpit(service),
     loadGrowthFunnel(service),
     loadVoiceCockpit(service),
+    loadStoreTrialCockpit(service),
     countPendingApplications(service),
     service
       .from("payments")
@@ -118,6 +121,8 @@ export default async function AdminPage() {
       <GrowthFunnelCard funnel={funnel} />
 
       <VoiceTutorCard voice={voice} isFounder={isFounder} />
+
+      <StoreTrialCard trial={storeTrial} />
 
       <AdminCard
         title="Birim ekonomisi (kâr / zarar)"
