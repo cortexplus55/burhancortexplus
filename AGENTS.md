@@ -4772,3 +4772,16 @@ Belgeler ve tek betik; uygulama kodu değişmedi, göç yok. Yeniden açmayın:
 gece yedeği işi (#747) hiç çalışmamış. Salt okuma sorgusuyla: altı göç canlıda yok (`20261210130000`, `20261210140000`,
 `20261211130000`, `20261211140000`, `20261211150000`, `20261211160000`); kapının `--db` bölümü tablolarını ve kuralı sorar.
 Bekçi: `acilis-kapisi-lansman.test.ts`.
+
+## Cihaz kontrol listesi ve son tur (11 Aralık 2026, L-9B)
+
+Lansman paketinin son PR'ı; belge, bekçi ve tarama. Uygulama kodu ve göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Cihaz kontrol listesi** ekran ekran ve tuş tuş, iPhone ve Android sütunlu, kurucu işaretler: ilk açılış (12 adım; iş emri 18 diyordu, akış 10 Aralık'tan beri 12), kayıt (Apple / Google / e-posta), hediye kredi, ilk kurulum, ilk dersin anında açılması, test, kart, doğru/yanlış, bekleme ekranı, sesli görüşme (izin reddi, araya girme, halkaya dokunma, küçültme, arka plan, hediye 2 dakika), sesli oku ve podcast, bildirim izni ve deneme bildirimi, yerel hatırlatma, uygulama kilidi, Android geri tuşu, iPhone kenardan geri, klavye, widget, paylaşım kartı, satın alma (sandbox), hesap silme, çevrimdışı ekranı, zorunlu güncelleme ve bakım ekranı. Her satırın "beklenen"i kodun bugünkü kuralı | `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md` |
+| **Son durum tablosu** açık işleri üç durumla toplar: otomatik sınandı / cihazda sınanacak / açık (kurucunun ya da bir kararın elinde) | aynı belge, "Son durum" |
+| **Her-tuş taraması yeniden** (lansman paketinin bütün yeni ekranlarıyla): 85 örnek ekran × 4 kip + bağlantı taraması = 341 test, hepsi geçti (yerel üretim derlemesi, 14,1 dk). Yeni örnek ekranların hepsi listede | `tests/e2e/her-tus-pages.ts`, `her-tus-liste.test.ts` |
+
+Bekçi: `cihaz-kontrol-listesi.test.ts` (iş emrinin saydığı her konu listede, her satırda iki telefon sütunu, numaralar
+tekrarsız, son bölümde üç durum).
