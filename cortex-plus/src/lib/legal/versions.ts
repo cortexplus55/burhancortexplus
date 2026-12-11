@@ -10,7 +10,8 @@
  * Sürüm değişince öğrenci bir sonraki girişinde yeni metni görür ve yeniden onaylar (onay kapısı,
  * `consent-gate.tsx`); aynı sürümü onaylamış öğrenciye bir daha sorulmaz.
  *
- * kvkk_aydinlatma    src/lib/legal/kvkk-text.ts   — 10 Aralık 2026 (Apple ile giriş: Apple kimlik sağlayıcı ve alıcı, giriş
+ * kvkk_aydinlatma    src/lib/legal/kvkk-text.ts   — 11 Aralık 2026 (G-4 hesap güvenliği: giriş yöntemi değişikliklerinin
+ *                    kaydı, e-posta doğrulama kodunun özeti, "Bu ben değilim"); 10 Aralık 2026 (Apple ile giriş: Apple kimlik sağlayıcı ve alıcı, giriş
  *                    belirtecinin şifreli saklanıp silmede iptali, Apple hesap bildirimleri); 26 Kasım 2026 (mobil uygulama:
  *                    bildirim anahtarı, Apple/Google, RevenueCat,
  *                    giriş yapmadan silme); 8 Kasım (IP); 7 Kasım (çocuk özeti, tedarikçiler, saklama, başvuru);
@@ -23,7 +24,9 @@
 export const LEGAL_VERSIONS = {
   // 26 Kasım 2026 (mağaza uyumluluğu): yeni alıcılar (Apple, Google bildirim ve mağaza, RevenueCat) ve yeni veri
   // (bildirim cihaz anahtarı): KVKK'ya göre esaslı değişiklik, yeniden onay istenir.
-  kvkk_aydinlatma: "2026-12-10",
+  // 11 Aralık 2026 (G-4, Burhan'ın kararı: "KVKK'ya ekle ve herkes tekrar onaylasın"): yeni veri (giriş yöntemi
+  // değişikliklerinin kaydı, doğrulama kodunun özeti) ve amacı; yeniden onay istenir.
+  kvkk_aydinlatma: "2026-12-11",
   // 3 Aralık 2026 (Merkezi Kredi, Burhan'ın kararı): hizmet krediyle; iki havuz (Paket Kredisi dönemle sıfırlanır, Ek
   // Kredi süresiz), harcama önce Paket Kredisi, doğrulanmış hesaba bir kez hoş geldin hediyesi, açılmış içerik 0 Kredi,
   // düşen üretimde iade, paket bazlı özellik kilidi yok. 26 Kasım: web satışı ile mağaza aboneliği ayrı yazıldı.
@@ -41,7 +44,7 @@ export type ConsentType = keyof typeof LEGAL_VERSIONS;
  * gerekçesiyle durur; bekçi (`uyum-paketi.test.ts`) metnin özetini bu tarihle tutar, gerekçesiz değişiklikte düşer.
  * Onay kaydı öğrencinin onay zamanını da taşır: "o gün ne yazıyordu" sorusu tarihle git geçmişinden cevaplanır.
  */
-export const KVKK_TEXT_DATE: string = "2026-12-10";
+export const KVKK_TEXT_DATE: string = "2026-12-11";
 
 // 26 Kasım 2026: onay sürümü 2026-11-26'ya yükseldi; 15 Kasım'ın gerekçeli açıklaması (kişiye özel anlatım ve eksik
 // analizi, m.5/2-c) artık onaylanan metnin parçası, liste boşaldı (git geçmişinde duruyor).
@@ -66,7 +69,7 @@ export const COOKIE_POLICY_VERSION = "2026-11-07";
 /** Onay kapısında gösterilen "ne değişti" notu. Sürüm değişince bu cümle de değişir. */
 export const LEGAL_CHANGE_NOTES: Record<ConsentType, string> = {
   kvkk_aydinlatma:
-    "Apple ile giriş eklendi: Apple'ın ilettiği ad, e-posta (gizli yönlendirme adresi dahil) ve hesap kimliği; hesabını silince Apple'daki yetkilendirmeyi iptal etmek için şifreli saklanan giriş belirteci ve Apple hesabındaki değişikliklerin bize bildirilmesi.",
+    "Hesap güvenliği eklendi: Google ya da Apple ile girişi bağladığında veya kaldırdığında bunun kaydını tutar, sana e-posta ve bildirimle haber veririz; değişiklikten önce kimliğini doğrulamak için e-postana gönderdiğimiz kodun yalnız geri çevrilemez özetini saklarız.",
   kullanim_kosullari:
     "Mobil uygulamada Plus aylık abonelik, mağaza sunuyorsa ücretsiz denemeyle başlayabilir: deneme boyunca Paket Kredisi tanımlanır, deneme bitmeden en az 24 saat önce iptal edersen ücret alınmaz. Canlı sesli öğretmenin ilk dakikaları e-postası doğrulanmış hesaba bir kez hediyedir.",
 };

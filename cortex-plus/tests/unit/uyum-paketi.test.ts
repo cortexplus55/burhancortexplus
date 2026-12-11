@@ -46,6 +46,8 @@ describe("metin sürümleri: metin değişince sürüm de değişir", async () =
       "2026-11-26": "9a73b190a538f47f",
       // 10 Aralık 2026 (G-3): Apple ile giriş: Apple kimlik sağlayıcı ve alıcı, giriş belirteci, Apple hesap bildirimleri.
       "2026-12-10": "fccaf7bd6531a3d5",
+      // 11 Aralık 2026 (G-4): hesap güvenliği: giriş yöntemi değişikliklerinin kaydı, doğrulama kodunun özeti. Yeni onay sürümü.
+      "2026-12-11": "1b8576af1ef917e3",
     } as Record<string, string>,
     // 21 Kasım 2026: ücretsiz hesabın kapsamı merkezi plan metninden (haftalık ders sınırı kalkmıştı). Eski satır kalır.
     // 26 Kasım 2026: web satışı ile mobil uygulamadaki mağaza aboneliği ayrı; Bildir; giriş yapmadan silme.
@@ -135,7 +137,7 @@ describe("okuma kanıtı ve onay durumu (saf kurallar)", async () => {
     ]);
 
     const done = consentStatusFrom([
-      { consent_type: "kvkk_aydinlatma", version: "2026-12-10" },
+      { consent_type: "kvkk_aydinlatma", version: "2026-12-11" },
       { consent_type: "kullanim_kosullari", version: "2026-12-11" },
       { consent_type: "yas_beyani", version: "2026-11-07" },
       { consent_type: "satis_sozlesmeleri", version: "2026-11-07" },
@@ -150,7 +152,7 @@ describe("onay kaydı: kanıtsız onay bugünkü sürüm adına yazılmaz", asyn
   const { consentItemsFrom, recordConsents, recordSignupConsent } = await import("@/lib/legal/record-consent");
   const now = new Date("2026-11-07T12:00:00Z");
   const evidenceFor = (version: string) => ({ version, openedAt: "2026-11-07T11:58:00Z", confirmedAt: "2026-11-07T11:59:30Z", scrolledToEnd: true });
-  const evidence = evidenceFor("2026-12-10");
+  const evidence = evidenceFor("2026-12-11");
 
   it("yalnız geçerli kanıtı olan metin ve tamamlanmış yaş beyanı satır olur", () => {
     const items = consentItemsFrom(
