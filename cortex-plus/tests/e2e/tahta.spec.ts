@@ -56,13 +56,16 @@ for (const width of WIDTHS) {
         await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "ended");
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         expect(await visibleText(page)).not.toMatch(/[$\\^]|\*\*|==|[A-Za-z]_[A-Za-z0-9]/);
-        // Tahta görünür alana sığar.
-        const fit = await page.evaluate(() => {
-          const view = document.querySelector(".cx-board-viewport")!.getBoundingClientRect();
-          const stage = document.querySelector(".cx-board-stage")!.getBoundingClientRect();
-          return stage.left >= view.left - 1 && stage.right <= view.right + 1 && stage.top >= view.top - 1 && stage.bottom <= view.bottom + 1;
-        });
-        expect(fit).toBe(true);
+        // Tahta görünür alana sığar (alt bölüm büyüyünce tahta yumuşak geçişle küçülür; geçiş bitince ölçülür).
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const view = document.querySelector(".cx-board-viewport")!.getBoundingClientRect();
+              const stage = document.querySelector(".cx-board-stage")!.getBoundingClientRect();
+              return stage.left >= view.left - 1 && stage.right <= view.right + 1 && stage.top >= view.top - 1 && stage.bottom <= view.bottom + 1;
+            }),
+          )
+          .toBe(true);
         expect(calls).toEqual([]);
       });
     }
@@ -135,19 +138,20 @@ test.describe("kontroller ve Sıra sende (390 px)", () => {
 });
 
 test.describe("hareket azaltma", () => {
-  test.use({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  test.use({ viewport: { width: 390, height: 844 }, contextOptions: { reducedMotion: "reduce" } });
 
   test("ilk vuruşun öğeleri anında tam çizili, kalem gizli", async ({ page }) => {
     await open(page, "iklim");
-    await page.waitForTimeout(300);
-    // İlk vuruşun yazıları: üstteki soru ve büyük başlık.
-    const states = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('[data-board-el][data-role="question"], [data-board-el][data-role="title"]')).map((el) =>
-        el.getAttribute("data-done"),
-      ),
-    );
-    expect(states).toHaveLength(2);
-    expect(states.every((value) => value === "1")).toBe(true);
+    // İlk vuruşun yazıları (üstteki soru ve büyük başlık) oynatıcı kurulur kurulmaz tam çizili; kalem saati yok.
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Array.from(document.querySelectorAll('[data-board-el][data-role="question"], [data-board-el][data-role="title"]')).map((el) =>
+            el.getAttribute("data-done"),
+          ),
+        ),
+      )
+      .toEqual(["1", "1"]);
     await expect(page.locator(".cx-board-pen")).toBeHidden();
   });
 });
