@@ -246,7 +246,7 @@ async function giftDb() {
   const alias = readFileSync("supabase/migrations/20261031162000_email_alias_guard.sql", "utf8");
   const normalize = alias.slice(alias.indexOf("CREATE OR REPLACE FUNCTION public.normalize_email"), alias.indexOf("LANGUAGE sql IMMUTABLE;") + "LANGUAGE sql IMMUTABLE;".length);
   await db.exec(normalize);
-  const sql = readFileSync("supabase/migrations/20261211120000_voice_gift.sql", "utf8");
+  const sql = readFileSync("supabase/migrations/20261211130000_voice_gift.sql", "utf8");
   for (const run of [1, 2]) {
     try {
       await db.exec(sql);
@@ -309,7 +309,7 @@ describe("hediye göçü (PGlite)", () => {
   });
 
   it("göç yalnız ekler; hesap silmede satır gider", () => {
-    const sql = readFileSync("supabase/migrations/20261211120000_voice_gift.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/20261211130000_voice_gift.sql", "utf8");
     expect(sql).not.toMatch(/\bDROP\b|ALTER TABLE public\.(?!voice_gift)/);
     expect(readFileSync("src/lib/privacy/account-deletion.ts", "utf8")).toContain('"voice_gift_claims"');
   });

@@ -11,7 +11,7 @@ import {
 
 /*
   Canlı sesli öğretmenin "İlk 2 dakika hediye"si (11 Aralık 2026, T-3). Kural tek yerde, SQL'de
-  (`20261211120000_voice_gift.sql`): doğrulanmış hesap başına bir kez, aynı posta kutusu (`normalize_email`) ikinci kez
+  (`20261211130000_voice_gift.sql`): doğrulanmış hesap başına bir kez, aynı posta kutusu (`normalize_email`) ikinci kez
   alamaz, Türkiye gününde küresel tavan. Bu dosya yalnız çağırır ve kapıları ekler:
 
   - Özellik anahtarı `voice_gift` kapalıysa hediye yok. Tavan anahtarın `metadata.daily_cap`'inden (varsayılan 200;

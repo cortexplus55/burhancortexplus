@@ -4562,7 +4562,7 @@ oturum kapatma, erişim), `guvenli-elle-baglama.test.ts` (saf kurallar, dönüş
 
 ## Tam ekran sesli görüşme ve ilk 2 dakika hediye (11 Aralık 2026, T-3)
 
-Lansman paketinin T-3'ü; onaylı tasarım. Göç `20261211120000_voice_gift.sql` yalnız ekler, **kod yayınından sonra**
+Lansman paketinin T-3'ü; onaylı tasarım. Göç `20261211130000_voice_gift.sql` yalnız ekler, **kod yayınından sonra**
 uygulanır (göç yokken hediye hiç verilmez, kredili görüşme bugünkü gibi). Faturalama değişmedi (dakika 15 Kredi, ilk
 dakika bağlantıda, 5 sn koruması, kurucu sınırsız). Yeniden açmayın:
 
