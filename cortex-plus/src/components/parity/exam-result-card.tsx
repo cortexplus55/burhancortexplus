@@ -21,6 +21,7 @@ import {
 } from "@/lib/learning/exam-result";
 import { cn } from "@/lib/utils";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
+import { ShareCardButton } from "@/components/share/share-card-button";
 import "@/styles/cram-sheet.css";
 import "@/styles/exam-feedback.css";
 
@@ -40,6 +41,8 @@ export type ExamResultCardProps = {
   readinessPct?: number | null;
   /** Aynı puanın sunucuda imzalı anlık görüntüsü; kayıtta tarayıcının yazdığı puan değil bu okunur. */
   readinessToken?: string | null;
+  /** Hazırlığın adı (paylaşım kartının üst satırı, L-3). */
+  prepTitle?: string | null;
 };
 
 /**
@@ -48,7 +51,7 @@ export type ExamResultCardProps = {
  * kutusu (varsayılan işaretsiz). Not 0-100 arası sayıysa başlangıçla karşılaştıran paylaşılabilir kart çıkar
  * (düşüşte nazik, paylaşım önerilmez). Kart × ile bu ziyaret için kapanır; "Notum henüz açıklanmadı" 3 gün erteler.
  */
-export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct = null, readinessToken = null }: ExamResultCardProps) {
+export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct = null, readinessToken = null, prepTitle = null }: ExamResultCardProps) {
   const [result, setResult] = useState(stored);
   const [thanks, setThanks] = useState<string | null>(null);
   const [score, setScore] = useState("");
@@ -125,6 +128,12 @@ export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct =
             <button type="button" className="cp-prep-share-copy" onClick={() => void copy()}>
               Kopyala
             </button>
+            {/* Paylaşım kartı (L-3): yalnız not yükseldiyse (kart modeli de aynı kuralı denetler). */}
+            <ShareCardButton
+              card={{ kind: "exam", prepTitle, baseline: result.baselinePct, score: result.score }}
+              label="Kartı paylaş"
+              className="cp-prep-share-copy"
+            />
           </div>
         ) : null}
       </section>

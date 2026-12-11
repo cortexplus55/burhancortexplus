@@ -1,0 +1,223 @@
+/*
+  Paylaşım kartı önizlemesi (11 Aralık 2026, L-3). Telefonda alttan sayfa, geniş ekranda ortada pencere. Renkler
+  belirteçlerden (iki temada okunur); dokunma alanları en az 44 px, ana düğme 54 px. Önizleme kartın oranında ve
+  ekranın yüksekliğine göre küçülür: 360×800 ve 390×844'te sayfa ekrana sığar, yana taşmaz.
+*/
+
+.cx-share {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: color-mix(in srgb, #000 62%, transparent);
+  overscroll-behavior: contain;
+}
+
+.cx-share-sheet {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  max-width: 440px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  border-radius: 24px 24px 0 0;
+  background: var(--cx-bg-1, #0f0f12);
+  color: var(--cx-text-primary, #ffffff);
+}
+
+.cx-share-sheet > * {
+  flex-shrink: 0;
+}
+
+@media (min-width: 640px) {
+  .cx-share {
+    align-items: center;
+    padding: 24px;
+  }
+  .cx-share-sheet {
+    border-radius: 24px;
+    padding-bottom: 20px;
+  }
+}
+
+.cx-share-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cx-share-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.cx-share-close {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-2, #17171b);
+  color: inherit;
+  cursor: pointer;
+}
+
+.cx-share-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cx-share-preview {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  height: min(48dvh, 440px);
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #050506;
+}
+
+.cx-share-sheet[data-format="post"] .cx-share-preview {
+  height: auto;
+  width: min(100%, calc(min(48dvh, 440px) * 0.8));
+}
+
+.cx-share-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cx-share-wait {
+  padding: 16px;
+  color: #9a9aa4;
+  font-size: 14px;
+  text-align: center;
+}
+
+.cx-share-formats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cx-share-format {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 1px solid var(--cx-border, #2c2c33);
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cx-share-format.is-on {
+  border-color: var(--c-action, #ffffff);
+  background: var(--cx-bg-2, #17171b);
+}
+
+.cx-share-format-size {
+  color: var(--cx-text-secondary, #9a9aa4);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cx-share-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.cx-share-name input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--c-action, #ffffff);
+}
+
+.cx-share-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-action, #ffffff);
+  color: var(--c-on-action, #050506);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cx-share-go svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cx-share-go:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cx-share-note {
+  margin: 0;
+  color: var(--cx-text-secondary, #9a9aa4);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* Giriş düğmesi. Yerleştiği yer kendi sınıfını verirse (ör. "Diğer seçenekler" satırı) görünüm onundur; vermezse
+   sakin ikincil hap (`cx-share-btn--plain`). 44 px tabanı ve simge boyu her yerde. */
+.cx-share-btn {
+  min-height: 44px;
+}
+
+.cx-share-btn--plain {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--cx-border, #2c2c33);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cx-share-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+html:has(.cx-share) body {
+  overflow: hidden;
+}

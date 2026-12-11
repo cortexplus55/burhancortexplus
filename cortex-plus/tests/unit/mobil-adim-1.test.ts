@@ -21,11 +21,15 @@ describe("iOS gizlilik bildirimi ve yerel proje", () => {
   const manifest = read("ios/App/App/PrivacyInfo.xcprivacy");
   const pbx = read("ios/App/App.xcodeproj/project.pbxproj");
 
-  it("takip yok; gerekçeli API yalnız cihazda ayar saklama (CA92.1)", () => {
+  it("takip yok; gerekçeli API: cihazda ayar saklama (CA92.1) ve paylaşım kartının geçici dosyası (C617.1)", () => {
     expect(manifest).toMatch(/<key>NSPrivacyTracking<\/key>\s*<false\/>/);
     expect(manifest).toMatch(/<key>NSPrivacyTrackingDomains<\/key>\s*<array\/>/);
     expect(manifest).toContain("<string>NSPrivacyAccessedAPICategoryUserDefaults</string>");
     expect(manifest).toContain("<string>CA92.1</string>");
+    // L-3 (11 Aralık 2026): @capacitor/filesystem belgesinin istediği tek gerekçe (dosya zaman damgası, C617.1).
+    expect(manifest).toMatch(/NSPrivacyAccessedAPICategoryFileTimestamp<\/string>\s*<key>NSPrivacyAccessedAPITypeReasons<\/key>\s*<array>\s*<string>C617\.1<\/string>/);
+    const apiTypes = [...manifest.matchAll(/<string>(NSPrivacyAccessedAPICategory[A-Za-z]+)<\/string>/g)].map((match) => match[1]);
+    expect(apiTypes.sort()).toEqual(["NSPrivacyAccessedAPICategoryFileTimestamp", "NSPrivacyAccessedAPICategoryUserDefaults"]);
     expect(manifest).not.toMatch(/<key>NSPrivacyCollectedDataTypeTracking<\/key>\s*<true\/>/);
   });
 

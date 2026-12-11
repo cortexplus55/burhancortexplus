@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Target } from "lucide-react";
+import { Share2, Sparkles, Target } from "lucide-react";
 import { feedback } from "@/lib/feedback/feedback";
 import { istanbulDay } from "@/lib/istanbul-day";
 import {
@@ -13,6 +13,8 @@ import {
 } from "@/lib/stars/celebration";
 import { STARS_CHANGED_EVENT, type StarsChangedDetail } from "@/lib/stars/events";
 import { fetchMyStars } from "@/lib/stars/my-stars-client";
+import { shareCardFor } from "@/lib/share/share-card";
+import { useShareCard } from "@/components/share/share-card-button";
 import "@/styles/celebration.css";
 
 /**
@@ -46,11 +48,13 @@ function writeSeen(seen: CelebrationSeen): void {
   }
 }
 
-type Shown = Exclude<Celebration, { kind: "complete" }> & { id: number };
+type Shown = Exclude<Celebration, { kind: "complete" }> & { id: number; stars: number | null };
 
 export function GamificationHost() {
   const [shown, setShown] = useState<Shown | null>(null);
   const counter = useRef(0);
+  // Seviye kartı paylaşımı (L-3): pencere kutlama kartından ayrı durur; kart 2,8 sn'de kalksa da açık kalır.
+  const { openShare, dialog } = useShareCard();
 
   useEffect(() => {
     const onEarn = async (event: Event) => {
@@ -67,7 +71,7 @@ export function GamificationHost() {
       writeSeen(seen);
       feedback(celebration.kind);
       counter.current += 1;
-      setShown({ ...celebration, id: counter.current });
+      setShown({ ...celebration, id: counter.current, stars: typeof me?.all === "number" ? me.all : null });
     };
     window.addEventListener(STARS_CHANGED_EVENT, onEarn);
     return () => window.removeEventListener(STARS_CHANGED_EVENT, onEarn);
@@ -79,9 +83,12 @@ export function GamificationHost() {
     return () => window.clearTimeout(timer);
   }, [shown]);
 
-  if (!shown) return null;
+  if (!shown) return dialog;
   const level = shown.kind === "levelUp";
+  const levelCard = shown.kind === "levelUp" ? shareCardFor({ kind: "level", level: shown.level, stars: shown.stars }) : null;
   return (
+    <>
+    {dialog}
     <div className="cp-celebrate-layer">
       <button
         key={shown.id}
@@ -105,6 +112,21 @@ export function GamificationHost() {
           ) : null}
         </span>
       </button>
+      {levelCard ? (
+        <button
+          type="button"
+          className="cx-share-btn cx-share-btn--plain cp-celebrate-share"
+          data-share-kind="level"
+          onClick={() => {
+            openShare(levelCard, null);
+            setShown(null);
+          }}
+        >
+          <Share2 aria-hidden />
+          Paylaş
+        </button>
+      ) : null}
     </div>
+    </>
   );
 }

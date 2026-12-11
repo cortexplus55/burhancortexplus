@@ -283,3 +283,18 @@
     transition: none;
   }
 }
+
+/* Seviye kartını paylaş (L-3, 11 Aralık 2026): kutlama kartının yanında sakin düğme; dokununca önizleme açılır,
+   kart kalkar (pencere kutlama katmanının dışında durur). */
+.cp-celebrate-layer:has(.cp-celebrate-share) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cp-celebrate-share {
+  pointer-events: auto;
+  align-self: center;
+  flex: none;
+  background: var(--cx-bg-1, var(--c-surface-1));
+  box-shadow: var(--cx-shadow-popover, 0 8px 32px rgba(0, 0, 0, 0.32));
+}

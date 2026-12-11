@@ -13,6 +13,7 @@ import {
 import { BadgeArt } from "@/components/parity/badge-art";
 import { DailyQuestCard } from "@/components/parity/daily-quest-card";
 import { dailyGoalLabel, streakRecordLine } from "@/lib/student/learning-prefs";
+import { ShareCardButton } from "@/components/share/share-card-button";
 import "@/styles/parity-shell.css";
 
 export type JourneyTab = "streak" | "badges";
@@ -178,6 +179,8 @@ function StreakTab({
             ? "Her gün bir adım at, serin büyüsün"
             : "Bugün bir ders, test ya da soru ile serini başlat"}
         </span>
+        {/* Paylaşım kartı (L-3, 11 Aralık 2026): seri iki günden kısaysa düğme çizilmez. */}
+        <ShareCardButton card={{ kind: "streak", days: streak.current }} label="Seriyi paylaş" className="cx-share-btn--plain cp-jr-share" />
       </div>
 
       <div className="cp-jr-stats">

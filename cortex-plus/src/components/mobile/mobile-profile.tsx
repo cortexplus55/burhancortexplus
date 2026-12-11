@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ChevronRight, Flame, ListTodo, Star, Zap } from "lucide-react";
-import { OPEN_STREAK_EVENT, ProfileRing } from "@/components/parity/profile-identity";
+import { OPEN_STREAK_EVENT, ProfileRing, ProfileShareRow } from "@/components/parity/profile-identity";
 import { useCreditWallet } from "@/lib/credits/wallet-store";
 import { meterValue, type WalletSummary } from "@/lib/credits/wallet-view";
 import { levelInfo } from "@/lib/stars/level";
@@ -102,6 +102,8 @@ export function MobileProfile({
             {streak ? `${streak} gün seri` : "Seri"}
           </button>
         </div>
+        {/* Paylaşım kartları (L-3): veri yoksa satır yok. */}
+        <ProfileShareRow streak={streak} stars={stars} className="cxm-profile-row-actions" itemClassName="cxm-profile-chip" />
       </section>
 
       <section className="cxm-profile-card" aria-labelledby="cxm-profile-week">

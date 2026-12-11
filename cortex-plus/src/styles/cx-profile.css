@@ -543,3 +543,10 @@
 .cp-sor-bottomnav-link .cx-pring--s {
   margin-bottom: 1px;
 }
+
+/* Başarını paylaş (L-3, 11 Aralık 2026): seri ve seviye kartı; sakin ikincil düğmeler, sığmazsa alt satıra. */
+.cx-pp-share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
