@@ -333,3 +333,15 @@ iptali yapılamaz (App Store 5.1.1(v)).
 |---|---|---|---|
 | 15 Kasım 2026 10:44:56 | `pg_stat_statements_reset()` | Burhan: "İSTATİSTİĞİ SIFIRLA" | 4.920 kayıt silindi. Önce anlık görüntü: `temp_files` 156.714, `temp_bytes` 465.873.273.828 (sıfırlanmadı) |
 | 15 Kasım 2026 ~10:45 | `alter database postgres set log_temp_files = '10MB'` | Burhan kararı 6 | **Reddedildi:** "permission denied to set parameter log_temp_files". Hiçbir şey değişmedi; geri alınacak bir şey yok |
+
+## 20261211120000 · guvenli_elle_baglama (PR #810)
+
+| | |
+|---|---|
+| Onaylayan | Burhan (sohbette, 11 Aralık 2026: güvenli elle bağlama planına "evet yaz", canlı provaya "İzin veriyorum"; plan: birleşince göç, sonra manual linking ve `AUTH_MANUAL_LINKING`) |
+| Prova | Aynı gün, kod yayınından önce: göç + sahte iki hesapla deneme tek çalıştırmada, sonunda hata atılarak geri alındı. Sonuç: yeni kayıt açılır, aynı e-posta birleşir, izinsiz farklı e-postalı bağlama reddedilir, izinli bağlama açılır, geri alma sağlayıcı listesini düzeltir. Ardından canlıda iz kalmadığı doğrulandı |
+| Uygulama | 11 Aralık 2026, #810 üretim yayını (`43a250a6`) canlıya çıktıktan sonra; Supabase SQL, tek çalıştırma + kayıt satırı |
+| Uygulayan | Claude, Burhan'ın onayıyla |
+| Değişen | Üç yeni tablo (`identity_link_permits`, `account_security_events`, `account_reauth_codes`; satır güvenliği açık, tarayıcıya izin yok), `auth.identities` üzerinde `guard_identity_link_before_insert` tetikleyicisi, dört işlev (yalnız `service_role`). Var olan tablo, sütun ve veri değişmedi |
+| Doğrulama | Tetikleyici 1, işlev 4, `anon` / `authenticated` erişimi yok, kayıt satırı 1 |
+| Ardından | Supabase "Allow manual linking" açıldı; Vercel `AUTH_MANUAL_LINKING=on` (Production), yeniden yayın |

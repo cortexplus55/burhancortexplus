@@ -29,7 +29,7 @@ Kimlikler gizli değildir (Team ID evrensel bağlantı dosyasında, Services ID 
 | `/admin/sistem` "Apple ile giriş" | **Çalışıyor** (11 Aralık 2026): belirteç saklama ve iptal hazır, gizli anahtara 179 gün |
 | Web'de Apple | Supabase isteği Apple'ın giriş sayfasını `app.cortexplus.web` ile açıyor ("Cortex Plus uygulamasına giriş yapmak için…"); uçtan uca giriş cihaz listesinde (§7) |
 | `MOBILE_APPLE_NATIVE` | Kapalı: yeni iOS derlemesi bekliyor |
-| §2.4 manual linking, `AUTH_MANUAL_LINKING` | Kapalı (isteğe bağlı; açmak ürün sahibinin kararı) |
+| §2.4 manual linking, `AUTH_MANUAL_LINKING` | **Açık** (11 Aralık 2026, G-4 güvenlik kontrolleriyle; göç `20261211120000` canlıda) |
 
 ## 1. Apple Developer (developer.apple.com → Certificates, Identifiers & Profiles)
 
