@@ -7,7 +7,8 @@ import { Mic } from "lucide-react";
 import { ASK_BAR_COLLAPSED_LABEL, ASK_BAR_VOICE_LABEL, askBarParts } from "@/lib/mobile/home";
 import { triggerHaptic } from "@/lib/platform/native";
 import { useNativeApp } from "@/lib/platform/use-native-app";
-import { HOME_START_EVENT, HOME_VOICE_EVENT } from "@/lib/ui/home-events";
+import { HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_HREF } from "@/lib/ui/home-events";
+import { primeVoiceEngine } from "@/lib/tutor/realtime/voice-playback";
 import { useScrollCollapse } from "@/lib/ui/use-scroll-collapse";
 import "@/styles/mobile.css";
 
@@ -18,8 +19,9 @@ export const ASK_BAR_STATE_ATTR = "data-askbar-state";
  * Soru çubuğu (T-1; 11 Aralık 2026'dan beri kaydırmaya duyarlı, paylaşılan parça). Açıkken alt çubuğun 12 px üstünde
  * cam tepsi: öğretmen halkası, "{Karakter}'{ek} sor ya da konuş", mikrofon. Aşağı kaydırınca 54 px'lik yuvarlağa iner
  * ve alt çubuğun soluna oturur (içinde yalnız halka); yukarı kaydırma, sayfanın başına dönme ya da yuvarlağa dokunma
- * açar. Çubuğa dokunmak yazılı sohbeti, mikrofon sesli görüşmeyi açar (öğretmen sohbeti bu sayfada dinler; kimse
- * dinlemiyorsa ana ekrana gidilir ve ilk söz orada açılır). Kayan kap pencere değilse `scrollTarget` verilir.
+ * açar. Çubuğa dokunmak yazılı sohbeti, mikrofon her sekmede sesli görüşmeyi açar (öğretmen sohbeti bu sayfada
+ * dinler; kimse dinlemiyorsa ana ekrana gidilir: çubuk `?basla=1` ile ilk sözü, mikrofon `?konus=1` ile sesli görüşmeyi
+ * açar). Kayan kap pencere değilse `scrollTarget` verilir.
  *
  * Çubuk kabuğun köküne (`.cp-sor-root`) taşınır: içerik alanı kendi yığın bağlamında (z 1) ve alt çubuk (z 40) onun
  * üstünde; çubuk içerikte kalsaydı morph sırasında alt çubuk onun üstüne çizilir, yuvarlağa dokunuşu da yutardı.
@@ -70,10 +72,17 @@ export function AskBar({
     }
     ask();
   };
+  // Mikrofon her sekmede sesli görüşmeyi açar. Ses motoru bu dokunuşta uyanır (iOS sesi ancak dokunuşla başlatır).
+  // Sohbet bu sayfadaysa sesli görüşme burada açılır (sesli görüşme yoksa, öğretmen v3 kapalı: yazılı sohbet); sohbet
+  // bu sayfada değilse (Sınavlar, hazırlık, Stüdyo, Kütüphane) öğretmen ekranı sesli görüşmeyle açılır.
   const talk = () => {
-    const event = new Event(HOME_VOICE_EVENT, { cancelable: true });
-    window.dispatchEvent(event);
-    if (!event.defaultPrevented) ask();
+    primeVoiceEngine();
+    const voice = new Event(HOME_VOICE_EVENT, { cancelable: true });
+    window.dispatchEvent(voice);
+    if (voice.defaultPrevented) return;
+    const start = new Event(HOME_START_EVENT, { cancelable: true });
+    window.dispatchEvent(start);
+    if (!start.defaultPrevented) router.push(HOME_VOICE_HREF);
   };
 
   const bar = (

@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { StudentAccountContext } from "@/lib/student/account-context";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
 
@@ -12,11 +12,12 @@ import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
   resmî kurulum, ders / test oturumları ve fiyat ekranı kendi eylem çubuklarını taşır, listede yok.
 */
 
-const route = vi.hoisted(() => ({ path: "/deneme-sinavlari" }));
+const route = vi.hoisted(() => ({ path: "/deneme-sinavlari", push: vi.fn(), prime: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => route.path,
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push: route.push, refresh: vi.fn() }),
 }));
+vi.mock("@/lib/tutor/realtime/voice-playback", () => ({ primeVoiceEngine: route.prime }));
 vi.mock("@/components/parity/gamification", () => ({
   readStreakFromStorage: () => 0,
   GamificationGate: () => null,
@@ -27,6 +28,8 @@ vi.mock("@/components/paywall/promo-banner", () => ({ PromoBanner: () => null })
 vi.mock("@/components/parity/exam-chat-menu", () => ({ ExamChatMenu: () => null }));
 
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_HREF } from "@/lib/ui/home-events";
+import { ASK_BAR_VOICE_LABEL } from "@/lib/mobile/home";
 
 afterEach(() => cleanup());
 
@@ -142,5 +145,86 @@ describe("kabuk çubuğu çizer", () => {
   it("yükleyici öğretmenin adını oturum belirtecindeki seçimden verir (ağ isteği yok)", () => {
     const loader = read("src/lib/student/parity-shell-props.ts");
     expect(loader).toMatch(/teacherCharacterName: teacherCharacter\(teacherCharacterFromMetadata\(sessionData\?\.session\?\.user\?\.user_metadata\)\)\.name/);
+  });
+});
+
+describe("mikrofon her sekmede sesli görüşmeyi açar", () => {
+  function shell(pathname: string, search = "") {
+    route.path = pathname;
+    window.history.replaceState(null, "", `${pathname}${search}`);
+    return render(
+      <ParitySorShell userInitial="Ö" account={account} teacherCharacterName="Duru">
+        <div>sayfa</div>
+      </ParitySorShell>,
+    );
+  }
+
+  it("sekmede (sohbet bu sayfada değil): ses motoru dokunuşta uyanır, öğretmen ekranı sesli görüşmeyle açılır", () => {
+    route.push.mockClear();
+    route.prime.mockClear();
+    shell("/deneme-sinavlari");
+    fireEvent.click(screen.getByRole("button", { name: ASK_BAR_VOICE_LABEL, hidden: true }));
+    expect(route.prime).toHaveBeenCalledTimes(1);
+    expect(route.push).toHaveBeenCalledTimes(1);
+    expect(route.push).toHaveBeenCalledWith(HOME_VOICE_HREF);
+    expect(HOME_VOICE_HREF).toBe("/ogretmen?konus=1");
+    // Yazılı sohbetin adresi değil.
+    expect(route.push).not.toHaveBeenCalledWith("/ogretmen?basla=1");
+  });
+
+  it("sohbet bu sayfada ama sesli görüşme yoksa (öğretmen v3 kapalı) yazılı sohbet burada açılır", () => {
+    route.push.mockClear();
+    const start = vi.fn((event: Event) => event.preventDefault());
+    window.addEventListener(HOME_START_EVENT, start);
+    shell("/deneme-sinavlari");
+    fireEvent.click(screen.getByRole("button", { name: ASK_BAR_VOICE_LABEL, hidden: true }));
+    window.removeEventListener(HOME_START_EVENT, start);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(route.push).not.toHaveBeenCalled();
+  });
+
+  it("sesli görüşme bu sayfada dinleniyorsa sayfa değişmez, yazılı sohbet istenmez", () => {
+    route.push.mockClear();
+    const voice = vi.fn((event: Event) => event.preventDefault());
+    const start = vi.fn();
+    window.addEventListener(HOME_VOICE_EVENT, voice);
+    window.addEventListener(HOME_START_EVENT, start);
+    shell("/araclar");
+    fireEvent.click(screen.getByRole("button", { name: ASK_BAR_VOICE_LABEL, hidden: true }));
+    window.removeEventListener(HOME_VOICE_EVENT, voice);
+    window.removeEventListener(HOME_START_EVENT, start);
+    expect(voice).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+    expect(route.push).not.toHaveBeenCalled();
+  });
+
+  it("öğretmen ekranına `?konus=1` ile varınca sesli görüşme başlar, adres temizlenir", () => {
+    const voice = vi.fn((event: Event) => event.preventDefault());
+    const start = vi.fn();
+    window.addEventListener(HOME_VOICE_EVENT, voice);
+    window.addEventListener(HOME_START_EVENT, start);
+    shell("/ogretmen", "?konus=1&sohbet=abc");
+    window.removeEventListener(HOME_VOICE_EVENT, voice);
+    window.removeEventListener(HOME_START_EVENT, start);
+    expect(voice).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+    expect(window.location.pathname + window.location.search).toBe("/ogretmen?sohbet=abc");
+  });
+
+  it("sesli görüşmeyi dinleyen yoksa yazılı sohbet açılır; başka sayfada ya da parametresiz hiçbir şey olmaz", () => {
+    const start = vi.fn();
+    const voice = vi.fn();
+    window.addEventListener(HOME_START_EVENT, start);
+    window.addEventListener(HOME_VOICE_EVENT, voice);
+    shell("/ogretmen", "?konus=1");
+    expect(voice).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    cleanup();
+    shell("/ogretmen");
+    shell("/deneme-sinavlari", "?konus=1");
+    window.removeEventListener(HOME_START_EVENT, start);
+    window.removeEventListener(HOME_VOICE_EVENT, voice);
+    expect(voice).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 });

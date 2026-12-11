@@ -119,7 +119,7 @@ sandbox hesabıyla. Her satırın "beklenen"i kodun bugünkü kuralıdır (AGENT
 | 8.13 | **Zorunlu güncelleme ekranı** (`MOBILE_MIN_VERSION_*` geçici yükseltilir) | Kapatılamayan ekran, mağaza bağlantısı; sonra eski değere döndürülür | [ ] | [ ] | |
 | 8.14 | Bakım ekranı (`MOBILE_MAINTENANCE_MODE=on` geçici) | "Kısa bir bakım" + "Tekrar dene" | [ ] | [ ] | |
 | 8.15 | Döndürme, büyük yazı boyutu | Dikey kilit; büyük yazıda taşma yok | [ ] | [ ] | |
-| 8.16 | **Sor çubuğu** (ana ekran, Sınavlar, hazırlık, Stüdyo, Kütüphane): aşağı kaydır, yukarı kaydır, yuvarlağa dokun | Aşağıda yuvarlağa iner, alt çubuğun soluna oturur, takılmadan (eski ve ucuz bir Android'de de bak); yukarıda açılır; yuvarlak yazılı sohbeti açar, hafif titreşim; klavye açıkken kıpırdamaz | [ ] | [ ] | |
+| 8.16 | **Sor çubuğu** (ana ekran, Sınavlar, hazırlık, Stüdyo, Kütüphane): aşağı kaydır, yukarı kaydır, yuvarlağa dokun | Aşağıda yuvarlağa iner, alt çubuğun soluna oturur, takılmadan (eski ve ucuz bir Android'de de bak); yukarıda açılır; yuvarlak yazılı sohbeti açar, hafif titreşim; mikrofon her sekmede sesli görüşmeyi açar ve öğretmenin ilk sesi gelir (iPhone'da da); klavye açıkken kıpırdamaz | [ ] | [ ] | |
 
 ## 9. Satın alma (sandbox)
 Satırların tamamı `MOBIL-MAGAZA-TESLIMAT.md`'deki sandbox listesindedir; o liste cihazda yeşil olmadan

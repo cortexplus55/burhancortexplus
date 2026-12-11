@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
-import { HOME_SEND_EVENT, HOME_START_EVENT, isHomeSendKind, type HomeSendKind } from "@/lib/ui/home-events";
+import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_PARAM, isHomeSendKind, type HomeSendKind } from "@/lib/ui/home-events";
 import { PlusSheet } from "@/components/mobile/plus-sheet";
 import { AskBar } from "@/components/mobile/ask-bar";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
@@ -296,6 +296,19 @@ export function ParitySorShell({
     const query = params.toString();
     window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
     window.dispatchEvent(new Event(HOME_START_EVENT));
+  }, [pathname]);
+  // Başka sekmedeki soru çubuğunun mikrofonu ana ekrana `?konus=1` ile gelir: sesli görüşme başlar, adres temizlenir.
+  // Sesli görüşmeyi dinleyen yoksa (öğretmen v3 kapalı) yazılı sohbet açılır.
+  useEffect(() => {
+    if (pathname !== "/ogretmen") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get(HOME_VOICE_PARAM) !== "1") return;
+    params.delete(HOME_VOICE_PARAM);
+    const query = params.toString();
+    window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
+    const voice = new Event(HOME_VOICE_EVENT, { cancelable: true });
+    window.dispatchEvent(voice);
+    if (!voice.defaultPrevented) window.dispatchEvent(new Event(HOME_START_EVENT));
   }, [pathname]);
   // "+" sayfasından başka bir sayfada seçilen "Öğretmenine gönder" satırı ana ekrana `?gonder=` ile gelir: sohbet
   // dosya penceresini açar (dokunuş olmadan seçici açılamaz) ya da yazma alanını açar; adres temizlenir.

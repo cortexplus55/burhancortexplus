@@ -344,6 +344,24 @@ for (const tab of [
   });
 }
 
+test.describe("mikrofon sekmede", () => {
+  test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
+
+  test("Sınavlar sekmesinde mikrofon ana ekrandaki gibi sesli görüşmeyi açar (yazılı sohbeti değil)", async ({ page }) => {
+    await open(page, { url: EXAMS, ready: ".cxm-exams", longContent: false });
+    // Öğretmen ekranı oturum ister (örnek ekranda yok); istemci içi geçişin istediği adres yeter.
+    const voiceRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/ogretmen" && new URL(request.url()).searchParams.get("konus") === "1");
+    const wrote: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/ogretmen" && url.searchParams.get("basla") === "1") wrote.push(url.toString());
+    });
+    await page.getByRole("button", { name: "Sesli konuş" }).tap();
+    await voiceRequest;
+    expect(wrote).toEqual([]);
+  });
+});
+
 test.describe("Sınav Radyosu çubuğu ile", () => {
   test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
 

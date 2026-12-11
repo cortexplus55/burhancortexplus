@@ -23,6 +23,11 @@ vi.mock("@/lib/platform/native", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/platform/native")>()),
   triggerHaptic: vi.fn(async () => undefined),
 }));
+// Mikrofon ses motorunu dokunuşta uyandırır; jsdom ses çalamaz.
+vi.mock("@/lib/tutor/realtime/voice-playback", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tutor/realtime/voice-playback")>()),
+  primeVoiceEngine: vi.fn(),
+}));
 
 afterEach(cleanup);
 
