@@ -17,7 +17,7 @@ vi.mock("@/lib/api/guards", async (importOriginal) => ({
 }));
 
 import { NodeGenerationProgress, NODE_STAGE_POLL_MS } from "@/components/parity/node-generation-progress";
-import { waitHeading, waitKicker, waitRefundLine, waitStages, waitSubline, waitReviewCount, WAIT_REVIEW_KICKER } from "@/lib/learning/node-stage-copy";
+import { waitHeading, waitKicker, waitRefundLine, waitStages, waitSubline, WAIT_REVIEW_KICKER } from "@/lib/learning/node-stage-copy";
 import { readNodeStage, resetNodeStagesForTests, writeNodeStage } from "@/lib/learning/node-stage";
 import { GET } from "@/app/api/learning/exam-prep/wait-stage/route";
 import { CREDIT_COSTS } from "@/lib/credits/config";
@@ -54,8 +54,6 @@ describe("metinler (saf)", () => {
     expect(waitStages("quiz", false)).toEqual(["Notun okunuyor", "Sorular yazılıyor", "Son kontrol yapılıyor"]);
     expect(waitRefundLine("lesson")).toBe("Ders açılmazsa kredin kendiliğinden iade edilir.");
     expect(WAIT_REVIEW_KICKER).toBe("BEKLERKEN · DÜNKÜ TEKRARIN");
-    expect(waitReviewCount(0, 3)).toBe("1 / 3");
-    expect(waitReviewCount(5, 3)).toBe("3 / 3");
   });
 });
 

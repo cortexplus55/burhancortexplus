@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Check, X } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { ReviewGradeButtons } from "@/components/parity/review-grade-buttons";
@@ -62,7 +62,6 @@ export function PrepReviewSession({
   total,
   practice = false,
   embedded = false,
-  onProgress,
 }: {
   prepId: string;
   prepTitle: string;
@@ -75,8 +74,6 @@ export function PrepReviewSession({
    * ve "Yoluna dön" yok (sayfadan ayrılmak içeriğin açılmasıdır); bitince tek satır. Başlıklar kartın h1/h2'sinin altında.
    */
   embedded?: boolean;
-  /** Bekleme kartının sayacı ("1 / 3", T-2): gösterilen sorunun sırası. */
-  onProgress?: (index: number, total: number) => void;
 }) {
   const copy = embedded
     ? { title: WAIT_REVIEW_COPY.title, empty: "", done: WAIT_REVIEW_COPY.done, roundDone: WAIT_REVIEW_COPY.done }
@@ -86,9 +83,6 @@ export function PrepReviewSession({
   const router = useRouter();
   const home = examPrepHomeHref(prepId);
   const [index, setIndex] = useState(0);
-  useEffect(() => {
-    onProgress?.(index, items.length);
-  }, [index, items.length, onProgress]);
   const [picks, setPicks] = useState<string[]>([]);
   const [revealed, setRevealed] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);

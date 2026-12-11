@@ -78,11 +78,8 @@ export function waitRefundLine(kind: string | null | undefined): string {
   return kind === "lesson" ? WAIT_REFUND_LINE : WAIT_REFUND_LINE_GENERIC;
 }
 
-/** Bekleme oyununun başlığı ("BEKLERKEN · DÜNKÜ TEKRARIN") ve sayaç ("1 / 3"). */
+/** Bekleme oyununun başlığı ("BEKLERKEN · DÜNKÜ TEKRARIN"); sayaç ("1 / 3") oyunun kendi üst satırında. */
 export const WAIT_REVIEW_KICKER = "BEKLERKEN · DÜNKÜ TEKRARIN";
-export function waitReviewCount(index: number, total: number): string {
-  return `${Math.min(total, index + 1)} / ${total}`;
-}
 
 /** Kredi tarifesinin dersi (test için). */
 export const LESSON_STEP_COST = CREDIT_COSTS.lesson;

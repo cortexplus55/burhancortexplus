@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { WAIT_REVIEW_KICKER, waitReviewCount } from "@/lib/learning/node-stage-copy";
+import { WAIT_REVIEW_KICKER } from "@/lib/learning/node-stage-copy";
 import { PrepReviewSession } from "@/components/parity/prep-review-session";
 import type { ServedReviewItem } from "@/lib/learning/review-items";
 
@@ -30,7 +30,6 @@ export function WaitReviewGame({
   onShown?: (shown: boolean) => void;
 }) {
   const [items, setItems] = useState<ServedReviewItem[] | null>(null);
-  const [position, setPosition] = useState({ index: 0, total: 0 });
 
   useEffect(() => {
     let live = true;
@@ -64,23 +63,11 @@ export function WaitReviewGame({
   if (!items?.length) return null;
   return (
     <section className="gw-review" aria-label="Beklerken tekrar">
-      {/* T-2 (10 Aralık 2026): kartın başlığı ve sayacı ("BEKLERKEN · DÜNKÜ TEKRARIN" · "1 / 3"). */}
+      {/* T-2 (10 Aralık 2026): kartın başlığı; sayaç ("1 / 3") oyunun kendi üst satırında. */}
       <p className="gw-review-head">
         <span className="gw-review-kicker">{WAIT_REVIEW_KICKER}</span>
-        <span className="gw-review-count" aria-label={`${Math.min(position.total || items.length, position.index + 1)}. soru, toplam ${position.total || items.length}`}>
-          {waitReviewCount(position.index, position.total || items.length)}
-        </span>
       </p>
-      <PrepReviewSession
-        key={items.map((item) => item.id).join(":")}
-        prepId={prepId}
-        prepTitle=""
-        items={items}
-        total={items.length}
-        practice
-        embedded
-        onProgress={(index, total) => setPosition({ index, total })}
-      />
+      <PrepReviewSession key={items.map((item) => item.id).join(":")} prepId={prepId} prepTitle="" items={items} total={items.length} practice embedded />
     </section>
   );
 }

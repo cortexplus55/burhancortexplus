@@ -407,9 +407,6 @@ html.cx-native .gw-node-title em {
 .gw-review-kicker {
   color: #f5b14c;
 }
-.gw-review-count {
-  color: var(--cx-text-secondary, currentColor);
-}
 .gw-node-refund {
   margin: 4px 0 0;
   font-size: 13px;
