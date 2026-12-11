@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Ana ekran widget'ının gizlilik bildirimi (L-6B, 11 Aralık 2026). Takip yok, veri toplanmaz, ağa çıkılmaz. Gerekçeli
+  API: App Group'taki ortak ayar (UserDefaults, 1C8F.1: "yalnız aynı App Group'taki uygulama, uzantı ve App Clip'lerin
+  okuyup yazabildiği bilgi"; Apple'ın NSPrivacyAccessedAPITypeReasons belgesinden 11 Aralık 2026'da doğrulandı).
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>1C8F.1</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+</dict>
+</plist>

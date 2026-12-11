@@ -92,3 +92,5 @@ jobs:
             -derivedDataPath ios/build \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Ana ekran widget'ı uygulamaya gömüldü mü?
+        run: test -d ios/build/Build/Products/Debug-iphonesimulator/App.app/PlugIns/CortexWidgetExtension.appex

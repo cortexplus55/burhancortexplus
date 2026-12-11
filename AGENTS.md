@@ -4723,3 +4723,19 @@ Yerelde denetim: `android.jar` (platform 36) ile `javac` ve `aapt2 compile/link`
 derlemesi. Bekçi: `widget-android.test.ts` (seçim, hafta, karar tablosu, sunucu verisinin süzgeci, uç, Android sözleşmesi),
 `widget-sync.test.ts`. **Cihazda denenmedi:** widget'ın ana ekranda görünümü, gradyan sayının çizimi, dokununca hazırlığın
 açılması, gün dönünce kalan günün güncellenmesi.
+
+## Ana ekran widget'ı, iOS (11 Aralık 2026, L-6B)
+
+L-6A'nın iPhone karşılığı; aynı veri ucu, aynı karar tablosu, aynı metinler. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **WidgetKit uzantısı** `CortexWidgetExtension` (paket kimliği `app.cortexplus.mobile.widget`, iPhone, iOS 15+), uygulamaya gömülü (Embed Foundation Extensions, hedef bağımlılığı). Sürüm uygulamayla aynı derleme ayarlarından. Küçük ve orta widget (`systemSmall`, `systemMedium`), SwiftUI, sistem yazı tipi; iOS 17'de `containerBackground`, öncesinde dolgu + zemin | `ios/App/CortexWidget/*`, `project.pbxproj` |
+| **Veri App Group'ta:** eklenti `setWidgetData` gelen nesneyi JSON olarak `group.app.cortexplus.mobile` ortak ayarına (`cortex_widget_data`) yazar ve `WidgetCenter.shared.reloadAllTimelines()` çağırır; hafta başı olmayan veri yazılmaz. `clearWidgetData` siler. Widget yalnız okur, ağa çıkmaz; zaman çizelgesi şimdi ve İstanbul gece yarısı, sonra yeniden | `CortexDevicePlugin.swift`, `CortexWidget.swift` |
+| **Karar ve metin TypeScript'le aynı** (`widgetView`, `WIDGET_COPY`; bekçi kalıpları karşılaştırır). Kalan gün telefonun İstanbul gününe göre; bugün çalışılmadıysa küçük widget kurdele logo + "Bugün *başla.*"; veri yoksa "Cortex Plus'ı aç". Kurdele gradyanlı sayı `foregroundStyle(LinearGradient)`; alev SF Symbols `flame.fill` (bugün çalışılmadıysa sönük) | `CortexWidget.swift` |
+| **Dokununca** `app.cortexplus.mobile://deneme-sinavlari/<id>` (uygulamanın şeması; `appUrlPath` aynı yolu okur), hazırlık yoksa `…://ogretmen` | `CortexWidgetState.url` |
+| **Gizlilik:** uzantının kendi bildirimi (takip yok, veri toplanmaz) ve uygulamanınkine eklenen gerekçe **1C8F.1** (UserDefaults, "yalnız aynı App Group'taki uygulama, uzantı ve App Clip'lerin okuyup yazabildiği bilgi"; Apple'ın `NSPrivacyAccessedAPITypeReasons` belgesinden 11 Aralık 2026'da doğrulandı). App Privacy beyanı değişmez: widget veri toplamaz | `PrivacyInfo.xcprivacy` (iki dosya) |
+| **İmza:** TestFlight arşivi otomatik imzayla uzantıyı da imzalar; iş akışı arşivde uzantının varlığını, imzasını ve App Group yetkisini denetler, eksikse yüklemez. Mobil derleme (simülatör) `.appex`'in gömüldüğünü denetler | `ios-testflight.yml`, `mobile-build.yml` |
+
+Bekçi: `widget-ios.test.ts`. **Cihazda denenmedi:** widget galerisi, ana ekranda görünüm, gece yarısı güncellemesi, dokununca
+hazırlığın açılması, App Group'un TestFlight imzasında oluşması (oluşmazsa Apple Developer'da grup elle açılır).

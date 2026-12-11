@@ -4,6 +4,7 @@ import Capacitor
 import LocalAuthentication
 import StoreKit
 import UIKit
+import WidgetKit
 
 /// Cortex Plus'ın kendi yerel köprüsü (26 Kasım 2026, mobil 1. adım). Sayfa `registerPlugin("CortexDevice")` ile
 /// çağırır (`src/lib/platform/native-device.ts`); köprü `CortexBridgeViewController` içinde kaydedilir.
@@ -13,6 +14,8 @@ import UIKit
 /// - Mağaza değerlendirmesi: işletim sisteminin kendi penceresi. Gösterilip gösterilmeyeceğine sistem karar verir.
 /// - Ders sesi: iOS'ta kilit ekranı ve Denetim Merkezi bilgisini web görünümü (Media Session) kendisi yayımlar; burada
 ///   yalnız ses oturumunun "çalma" kipinde etkin olduğu güvenceye alınır (arka planda sürmesi için).
+/// - Ana ekran widget'ı (L-6B): `setWidgetData` / `clearWidgetData` App Group'taki ortak ayara yazar, widget'lar
+///   yeniden çizilir (`ios/App/CortexWidget/CortexWidget.swift`). Widget ağa çıkmaz.
 @objc(CortexDevicePlugin)
 public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "CortexDevicePlugin"
@@ -24,8 +27,14 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "mediaUpdate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "mediaStop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startAuthSession", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "signInWithApple", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "signInWithApple", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setWidgetData", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearWidgetData", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Widget'la paylaşılan ayar (App Group). Ad ve anahtar `CortexWidget.swift` → `CortexWidgetShared` ile aynı.
+    static let widgetAppGroup = "group.app.cortexplus.mobile"
+    static let widgetDataKey = "cortex_widget_data"
 
     /// Süren güvenli giriş penceresi (Google ve Apple ile giriş; 4 Aralık 2026). Pencere kapanana kadar tutulur.
     private var authSession: ASWebAuthenticationSession?
@@ -145,6 +154,29 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 extension CortexDevicePlugin {
+    /// Ana ekran widget'ının verisi (L-6B, 11 Aralık 2026): sayfa `/api/app/widget`'tan okuduğunu yazar; widget'lar
+    /// hemen yeniden çizilir. Hafta başı olmayan veri yazılmaz (widget bozuk veriyle çizilmesin).
+    @objc func setWidgetData(_ call: CAPPluginCall) {
+        let options: [AnyHashable: Any] = call.options ?? [:]
+        guard options["weekStart"] is String,
+              JSONSerialization.isValidJSONObject(options),
+              let data = try? JSONSerialization.data(withJSONObject: options),
+              let defaults = UserDefaults(suiteName: CortexDevicePlugin.widgetAppGroup) else {
+            call.resolve(["saved": false])
+            return
+        }
+        defaults.set(data, forKey: CortexDevicePlugin.widgetDataKey)
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve(["saved": true])
+    }
+
+    /// Çıkışta ve oturum düşünce: widget "Cortex Plus'ı aç" der.
+    @objc func clearWidgetData(_ call: CAPPluginCall) {
+        UserDefaults(suiteName: CortexDevicePlugin.widgetAppGroup)?.removeObject(forKey: CortexDevicePlugin.widgetDataKey)
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve()
+    }
+
     /// iPhone'da Apple ile giriş (10 Aralık 2026, G-2): tarayıcı penceresi değil, sistemin kendi Apple sayfası (Face ID
     /// ile tek dokunuş). Sayfa nonce'un SHA-256 özetini verir (Apple'a giden), ham hâlini kendisi Supabase'e verir.
     /// Dönüş: { identityToken, authorizationCode, givenName?, familyName?, email? } ya da { cancelled: true }.
