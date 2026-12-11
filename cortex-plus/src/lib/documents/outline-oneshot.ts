@@ -33,6 +33,7 @@ import {
 } from "@/lib/documents/outline-skeleton";
 import { continuationBase } from "@/lib/documents/topic-title";
 import { LIVE_MODELS } from "@/lib/ai/model-retirement";
+import { reportPrepError } from "@/lib/observability/prep-error";
 
 /**
  * Retired routing threshold (19 Ekim 2026: 30 → 12). 27 Ekim 2026: no longer
@@ -1146,7 +1147,8 @@ async function callOutlineModel(input: OutlinePromptInput & {
       return { draft: generated.data, reservationId: generated.reservationId, model: input.model };
     }
     return { draft: null, error: generated.ok ? "empty" : generated.error, model: input.model };
-  } catch {
+  } catch (error) {
+    reportPrepError(error, { step: "outline", code: "outline_generation_failed", extra: { model: input.model } });
     return { draft: null, error: "generation_failed", model: input.model };
   }
 }

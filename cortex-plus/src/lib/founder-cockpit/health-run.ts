@@ -6,6 +6,8 @@ import { probeOpenAi, probeRedis } from "@/lib/admin/system-probes";
 import { spendBreakerState } from "@/lib/billing/spend-breaker";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { missingRelation } from "@/lib/learning/missing-column";
+import { evaluatePrepHealth } from "@/lib/learning/prep-health";
+import { loadPrepHealthStats } from "@/lib/learning/prep-health-load";
 import {
   alertsFromChecks,
   resolvedKeysFromChecks,
@@ -72,7 +74,7 @@ export async function runFounderHealthCheck(
   const { settings, stored } = await loadCockpitSettings(service);
   const dayStart = istanbulDayStartIso(now);
 
-  const [db, spend, reach, email, payments, redis, sentry, freeCap] =
+  const [db, spend, reach, email, payments, redis, sentry, freeCap, prepStats] =
     await Promise.all([
       probeDatabase(service),
       readAiSpend(service, dayStart).catch(() => null),
@@ -86,6 +88,7 @@ export async function runFounderHealthCheck(
       })),
       probeSentry(),
       spendBreakerState(service, now, { fresh: true }).catch(() => null),
+      loadPrepHealthStats(service, now),
     ]);
 
   const spendUsd = spend ? spend.usd : null;
@@ -131,6 +134,7 @@ export async function runFounderHealthCheck(
     evaluatePayments(payments),
     evaluateRedis(redis),
     evaluateErrors(sentry),
+    evaluatePrepHealth(prepStats),
   ];
   const overall = overallStatus(services);
 

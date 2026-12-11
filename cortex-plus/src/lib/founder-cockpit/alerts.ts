@@ -194,6 +194,18 @@ export function alertsFromChecks(
           "Upstash panelinde veritabanının çalıştığını ve aylık istek sınırının dolmadığını kontrol et.",
       });
     }
+    if (check.id === "prep" && (check.level === "warning" || check.level === "critical")) {
+      out.push({
+        key: "health:prep",
+        kind: "health",
+        severity: check.level,
+        title: "Hazırlık hattında aksama",
+        summary: check.summary,
+        impact: "Bazı öğrencilerin dersi, testi ya da belge okuması yarıda kalmış ya da hata vermiş olabilir.",
+        action:
+          "Sentry'de area:prep etiketli olaylara ve /api/health/prep çıktısına bak; yeni bir yayından sonra başladıysa geri almayı düşün.",
+      });
+    }
     if (check.id === "errors" && check.level === "critical") {
       out.push({
         key: "health:errors",
@@ -239,6 +251,7 @@ export function resolvedKeysFromChecks(
     if (check.id === "payments") keys.push("health:payments");
     if (check.id === "redis") keys.push("health:redis");
     if (check.id === "errors") keys.push("health:errors");
+    if (check.id === "prep") keys.push("health:prep");
   }
   return keys;
 }
