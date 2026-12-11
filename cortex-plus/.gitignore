@@ -64,3 +64,6 @@ tests/unit/_tmp/
 
 # Mağaza görselleri ve önizleme videosunun ham çekimleri (scripts/magaza-gorselleri.mjs): depoya girmez
 /store-assets/
+
+# Mobil ekran görüntüsü seti (npm run visual:mobile)
+/tests/e2e/__galeri__/
