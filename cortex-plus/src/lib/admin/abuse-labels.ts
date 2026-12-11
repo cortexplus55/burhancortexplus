@@ -165,6 +165,9 @@ const ABUSE_SCOPE_PREFIXES: [string, string][] = [
   ["content-pool", "İçerik havuzu yönetimi"],
   ["revenuecat", "Mağaza ödeme bildirimi"],
   ["level-check", "Seviye kontrolü"],
+  // L-6 (11 Aralık 2026): ana ekran widget'ının verisi; öbür mobil uygulama uçları.
+  ["app-widget", "Ana ekran widget'ı"],
+  ["app-", "Mobil uygulama"],
 ];
 
 export const UNKNOWN_SCOPE_LABEL = "Diğer bir uç";

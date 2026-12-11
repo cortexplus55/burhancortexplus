@@ -66,6 +66,30 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Ana ekran widget'ı (L-6, 11 Aralık 2026): veri uygulamanın yazdığı yerel kayıttan; ağa çıkmaz, yeni izin yok. -->
+        <receiver
+            android:name=".CortexWidgetSmall"
+            android:exported="false"
+            android:label="@string/cx_widget_small_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cortex_widget_small_info" />
+        </receiver>
+        <receiver
+            android:name=".CortexWidgetMedium"
+            android:exported="false"
+            android:label="@string/cx_widget_medium_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cortex_widget_medium_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -1,6 +1,7 @@
 "use client";
 
 import { isNativeApp } from "@/lib/platform/native";
+import type { WidgetPayload } from "@/lib/mobile/widget";
 
 /**
  * Uygulamanın kendi yerel eklentisi (26 Kasım 2026, mobil 1. adım): `ios/App/App/CortexDevicePlugin.swift` ve
@@ -70,6 +71,12 @@ export type CortexDevicePlugin = {
    * taşımayan eski sürüm de "yok" sayılır.
    */
   pushAvailable?(): Promise<{ available: boolean }>;
+  /**
+   * Ana ekran widget'ı (L-6, 11 Aralık 2026): verisi yerel tarafa yazılır (Android SharedPreferences, iOS App Group),
+   * widget ağa çıkmaz. Yalnız yeni sürümde var; varlığı `nativePluginHasMethod("setWidgetData")` ile sorulur.
+   */
+  setWidgetData?(data: WidgetPayload): Promise<{ saved: boolean }>;
+  clearWidgetData?(): Promise<void>;
   addListener(event: "mediaAction", handler: (event: NativeMediaEvent) => void): Promise<ListenerHandle>;
 };
 
