@@ -1,4 +1,5 @@
 import { actionCreditCost, CREDIT_COSTS } from "@/lib/credits/config";
+import { BOARD_COPY, boardCredits, boardHref } from "@/lib/board/copy";
 import type { CockpitPrep } from "@/lib/learning/home-cockpit-model";
 import { STUDIOS, type Studio } from "@/lib/parity/studios";
 import { flowHref, flowJobForStudio } from "@/lib/mobile/material-flow";
@@ -79,6 +80,7 @@ export function teacherSendHref(id: TeacherSendId): string {
 
 /** "+" sayfasının tek satırlık açıklamaları (telefonda kesilmesin; stüdyo kartının uzun cümlesinin kısası). */
 export const PLUS_SHORT_BLURBS: Record<string, string> = {
+  tahta: "Öğretmen konuyu çizerek anlatsın",
   flashcard: "Kart üret, aralıklı tekrarla ezberle",
   podcast: "Notunu dinleyerek tekrar et",
   radyo: "Hazır podcast'lerini art arda dinle",
@@ -100,6 +102,20 @@ const SELF_TEST = ["quiz", "dogru-yanlis", "sozlu", "yazili"] as const;
 function launchHref(studio: Studio, lastPrepId: string | null, flow: boolean): string {
   const job = flow ? flowJobForStudio(studio.id) : null;
   return job ? flowHref(job) : studioHref(studio, lastPrepId);
+}
+
+/** "Tahtada anlat" (11 Aralık 2026): öğretmen soruyu tahtada çizerek anlatır; son hazırlıkla açılır. */
+export const BOARD_PLUS_ITEM_ID = "tahta";
+function boardItem(lastPrepId: string | null): PlusItem {
+  return {
+    id: BOARD_PLUS_ITEM_ID,
+    title: BOARD_COPY.title,
+    blurb: PLUS_SHORT_BLURBS[BOARD_PLUS_ITEM_ID]!,
+    href: boardHref({ prepId: lastPrepId }),
+    cost: creditLabel(boardCredits()),
+    icon: null,
+    accent: null,
+  };
 }
 
 function studioItems(ids: readonly string[], lastPrepId: string | null, flow: boolean): PlusItem[] {
@@ -156,7 +172,7 @@ export function plusGroups(lastPrepId: string | null, options: { flow?: boolean 
         },
       ],
     },
-    { id: "ders", title: "Ders ve tekrar", items: studioItems(LESSON_AND_REVIEW, lastPrepId, flow) },
+    { id: "ders", title: "Ders ve tekrar", items: [boardItem(lastPrepId), ...studioItems(LESSON_AND_REVIEW, lastPrepId, flow)] },
     { id: "dene", title: "Kendini dene", items: studioItems(SELF_TEST, lastPrepId, flow) },
   ];
 }

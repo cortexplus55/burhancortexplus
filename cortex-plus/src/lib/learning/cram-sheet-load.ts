@@ -9,6 +9,7 @@ import { withOpenMisconceptions } from "@/lib/learning/misconception-store";
 import { readableGap } from "@/lib/learning/prep-progress-view";
 import { createTopicIndex } from "@/lib/learning/topic-identity";
 import { loadSourceRules } from "@/lib/learning/source-rules";
+import { loadBoardCramNotes, type BoardCramNote } from "@/lib/board/store";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import {
   buildCramSheet,
@@ -123,7 +124,7 @@ export async function loadCramSheet(
   const index = createTopicIndex(topics);
   const labels = topics.map((topic) => topic.label);
 
-  const [lessons, analyses, masteryRows, misconceptions, reviewRows, mistakeRows, teacherRules] = await Promise.all([
+  const [lessons, analyses, masteryRows, misconceptions, reviewRows, mistakeRows, teacherRules, boardNotes] = await Promise.all([
     settle(() => loadLessons(service, input.prepId), []),
     settle(() => loadAnalyses(service, input.prepId, topics), []),
     settle(
@@ -182,6 +183,8 @@ export async function loadCramSheet(
       async () => loadSourceRules(service, await loadPrepDocumentIds(service, input.prepId), CRAM_LIMITS.teacherRules),
       [] as string[],
     ),
+    // "Tahtada anlat" notları (11 Aralık 2026): yalnız öğrencinin "Sınav Sabahı Kağıdı'na ekle" dedikleri; tablo yoksa boş.
+    settle(() => loadBoardCramNotes(service, { userId: input.userId, prepId: input.prepId }), [] as BoardCramNote[]),
   ]);
 
   const examPoints = topics.flatMap((topic) => {
@@ -244,5 +247,6 @@ export async function loadCramSheet(
     weakSpots,
     focusTopics,
     teacherRules,
+    boardNotes,
   });
 }

@@ -97,11 +97,16 @@ describe('"+" eylem sayfasının grupları', () => {
     expect(byId.get("radyo")).toBe("0 Kredi");
     expect(byId.get("anlat")).toBe(`${CREDIT_COSTS.oral_exam} Kredi`);
     for (const row of rows) {
+      // "Tahtada anlat" (11 Aralık 2026) stüdyo değil: kendi eylem kodu.
+      if (row.id === "tahta") {
+        expect(row.cost).toBe(`${actionCreditCost("BOARD_LESSON_GENERATE")} Kredi`);
+        continue;
+      }
       const studio = STUDIOS.find((item) => item.id === row.id)!;
       if (studio.action) expect(row.cost, row.id).toBe(`${actionCreditCost(studio.action)} Kredi`);
       expect(row.cost, row.id).toMatch(/^\d+ Kredi$/);
     }
-    expect(groups[2].items.map((item) => item.id)).toEqual(["flashcard", "podcast", "radyo", "video", "anlat"]);
+    expect(groups[2].items.map((item) => item.id)).toEqual(["tahta", "flashcard", "podcast", "radyo", "video", "anlat"]);
     expect(groups[3].items.map((item) => item.id)).toEqual(["quiz", "dogru-yanlis", "sozlu", "yazili"]);
   });
 

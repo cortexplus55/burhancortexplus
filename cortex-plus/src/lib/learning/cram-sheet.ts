@@ -173,7 +173,12 @@ export type CramSheetInput = {
   focusTopics?: readonly CramFocusTopic[];
   /** Notun kendi kural satırları (`loadSourceRules`). */
   teacherRules?: readonly string[];
+  /** "Tahtada anlat" notları (11 Aralık 2026): öğrencinin kâğıda eklediği tahtaların maddeleri. */
+  boardNotes?: readonly { title: string; lines: readonly string[] }[];
 };
+
+/** Tahta notunun bölüm başlığının öneki. */
+export const CRAM_BOARD_PREFIX = "Tahta notu · ";
 
 /** Öğretmen analizinin "Sınavda sorulur" maddesi kayıtta bu uzunlukta kesilir (`teacher-brain.ts` textList). */
 export const EXAM_POINT_STORED_MAX = 220;
@@ -837,6 +842,22 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
       // Madde kayıtta 220 karakterde kesilmiş olabilir: son tam cümlesine çekilir, yoksa basılmaz.
       const row = item(classifyPoint(point), null, point);
       const fitted = row ? fitItem(row, EXAM_POINT_STORED_MAX) : null;
+      if (fitted && !wrong(fitted.text)) bucket.candidates.push(fitted);
+    }
+  }
+
+  // Tahta notları (11 Aralık 2026): her tahta kendi bölümünde, maddeleri "Akılda tut" satırı; aynı bilgi kâğıtta bir kez.
+  for (const note of input.boardNotes ?? []) {
+    const name = `${CRAM_BOARD_PREFIX}${clean(note.title) || "Tahta"}`;
+    const key = `board:${name.toLocaleLowerCase("tr")}`;
+    let bucket = extra.get(key);
+    if (!bucket) {
+      bucket = { topic: name, key: null, candidates: [] };
+      extra.set(key, bucket);
+    }
+    for (const line of note.lines) {
+      const row = item("remember", null, line);
+      const fitted = row ? fitItem(row) : null;
       if (fitted && !wrong(fitted.text)) bucket.candidates.push(fitted);
     }
   }
