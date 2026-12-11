@@ -22,7 +22,7 @@ export const BOARD_SYSTEM = [
   '- {"type":"strike","target"} / {"type":"check","target","text"} / {"type":"clear_region","targets":[id]} gerektiğinde.',
   '- {"type":"figure","documentId","page"}: yalnız "BELGEDEKİ ŞEMALAR" listesindeki sayfa için; çizim yerine notun şeması gösterilir, üstüne label ekleyebilirsin (target figure\'ın id\'si, anchor: center|top|bottom|left|right).',
   '- {"type":"ask","id","question","options":[3 şık],"correct":0|1|2,"hint","explanation"}: "Sıra sende" sorusu. TAM OLARAK BİR TANE, ana anlatımdan sonra. Şıklar aynı türden, birbirinden net ayrılan, kısa. hint: en güçlü iki şık arasındaki farkı düşündüren tek cümle; doğru cevabı SÖYLEME, doğru şıkkın adını yazma. explanation: doğrunun nedeni, 1–2 cümle.',
-  "AKIŞ: 10–24 adım; 4–7 say. Önce çiz, sonra etiketle; adı geçen etiketi vurgula. Sonda bir özet konuşması ve 1–3 kısa write. renkler: chalk (tebeşir), indigo, red (vurgu/yanlış), green (doğru), amber (uyarı/ipucu), cyan.",
+  "AKIŞ: 10–24 adım; 4–7 say. Önce çiz, sonra etiketle; adı geçen etiketi vurgula. Sonda bir özet konuşması ve 1–3 kısa write. renkler: chalk (tebeşir), indigo, red (vurgu/yanlış), green (doğru), indigo (uyarı/ipucu), cyan (ikinci vurgu).",
   "summary: tahta notu olarak kaydedilecek 2–4 kısa madde (her biri tek cümle).",
   "DİL: doğrudan 'sen'; doğal, sıcak, net; robotik açılış yok ('Elbette', 'Harika soru' yazma). Yapay zekâdan, kendinden ya da başka uygulamalardan söz etme. Uydurma sayı, tarih, isim yazma.",
   "SEMBOL: tahta yazısında ve konuşmada '$', ters bölü, '^', '_' kullanma; üs ve indisi Unicode yaz (x², H₂O, v₀). LaTeX yalnız formula.tex içinde.",

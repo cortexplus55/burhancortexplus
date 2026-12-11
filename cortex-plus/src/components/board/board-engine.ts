@@ -30,10 +30,16 @@ export type BoardRenderer = {
   render(model: BoardModel, state: BoardPlaybackState, extras: readonly BoardElement[]): void;
   /** Öğe listesi değişti (tepki öğeleri eklendi): düğümler yeniden aranır. */
   refresh(): void;
+  /**
+   * Şu an yazılan yer (tahta birimi): kalemin ucu, kalem yoksa (hareket azaltma) en son açılan öğenin alt kenarı.
+   * Tahta görünen alana okunur ölçekte sığmayınca oynatıcı alanı buraya kaydırır.
+   */
+  focus(): { x: number; y: number } | null;
   destroy(): void;
 };
 
-const PEN_TIP = { x: 3, y: 21 };
+/** Kurşun kalemin ucu (28 px simgenin sol alt köşesi): yazının değdiği nokta. */
+const PEN_TIP = { x: 3, y: 26 };
 
 /** Öznitelik seçicisinde kimlik (eski tarayıcıda `CSS.escape` yoksa tırnak ve ters bölü kaçışı). */
 function escapeAttr(value: string): string {
@@ -121,7 +127,7 @@ export function createBoardRenderer(options: {
         path.style.strokeDashoffset = String(1 - local);
       }
       path.style.opacity = local > 0 ? "1" : "0";
-      if (part?.fill) path.style.fillOpacity = local >= 1 ? "1" : "0";
+      if (part?.fill) path.style.fillOpacity = local >= 1 ? String(part.tint ?? 1) : "0";
     });
   }
 
@@ -191,10 +197,13 @@ export function createBoardRenderer(options: {
     pen.classList.add("is-on");
   }
 
+  let focusAt: { x: number; y: number } | null = null;
+
   return {
     render(model, state, extras) {
       const visibility = visibilityMap(model, state);
       let penAt: { x: number; y: number } | null = null;
+      let opened: { x: number; y: number } | null = null;
       const drawing = state.status === "playing" || state.status === "reacting" || state.status === "asking";
       const all: { element: BoardElement; progress: number }[] = [
         ...model.elements.map((element) => ({ element, progress: elementProgress(model, state, element) })),
@@ -214,11 +223,17 @@ export function createBoardRenderer(options: {
           else if (element.kind === "path") applyPath(entry, element, progress);
           else applyHtml(entry, progress);
           entry.root.setAttribute("data-started", progress > 0 ? "1" : "0");
+          if (progress > 0 && progress > entry.last) opened = { x: element.box.x, y: element.box.y + element.box.h };
           entry.last = progress;
         }
         if (drawing && !state.reducedMotion && progress > 0 && progress < 1) penAt = penPoint(entry, element, progress) ?? penAt;
       }
       placePen(state.status === "paused" ? null : penAt);
+      if (penAt) focusAt = penAt;
+      else if (opened && state.status !== "ended") focusAt = opened;
+    },
+    focus() {
+      return focusAt;
     },
     refresh() {
       for (const [id, entry] of cache) if (!entry.root.isConnected) cache.delete(id);

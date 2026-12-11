@@ -42,7 +42,7 @@ export const TURKEY_MAP_ASSET: BoardAsset = {
       // Karadeniz kuşağı: kıyıya paralel dar şerit.
       paths.push(seg(smoothPath([[30.2, 40.7], [33.5, 41.25], [37.5, 40.55], [41.2, 40.75]].map((p) => project(p as [number, number]))), { color: "green", width: 3, dashed: true }));
       // Akdeniz kuşağı: Ege ve Akdeniz kıyısı.
-      paths.push(seg(smoothPath([[27.6, 39.3], [28.7, 38.0], [30.4, 37.45], [33.0, 37.0], [36.3, 37.25]].map((p) => project(p as [number, number]))), { color: "amber", width: 3, dashed: true }));
+      paths.push(seg(smoothPath([[27.6, 39.3], [28.7, 38.0], [30.4, 37.45], [33.0, 37.0], [36.3, 37.25]].map((p) => project(p as [number, number]))), { color: "indigo", width: 3, dashed: true }));
     }
     const at = (lon: number, lat: number, label: string) => ({ ...project([lon, lat]), label });
     const anchors: AssetDrawing["anchors"] = {

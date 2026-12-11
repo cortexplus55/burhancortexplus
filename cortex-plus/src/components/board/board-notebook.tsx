@@ -10,6 +10,7 @@ import { useLiveWriting } from "@/components/parity/live-notebook/use-live-writi
 import { BOARD_COPY } from "@/lib/board/copy";
 import "@/styles/live-notebook.css";
 import "@/styles/board.css";
+import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
  * Tahta çizimi hazırlanamadığında düz anlatım (11 Aralık 2026): aynı anlatım Canlı Defter kalemiyle kelime kelime yazılır
@@ -43,7 +44,7 @@ export function BoardNotebook({
   });
 
   return (
-    <div className="cx-board" data-status="notebook">
+    <div className={`cx-board ${BOARD_FONT_CLASS}`} data-status="notebook">
       <header className="cx-board-top">
         <Link href={closeHref} className="cx-board-icon" aria-label={BOARD_COPY.close}>
           <X aria-hidden />

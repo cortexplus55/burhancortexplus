@@ -19,24 +19,28 @@ export const CELL_ASSET: BoardAsset = {
     const h = 360;
     const paths: AssetPath[] = [];
     if (plant) {
+      paths.push(seg(rectPath(26, 26, 408, 308, 28), { color: "green", width: 2, fill: true, tint: 0.22 }));
       paths.push(seg(rectPath(8, 8, 444, 344, 36), { width: 6 }));
       paths.push(seg(rectPath(26, 26, 408, 308, 28)));
     } else {
+      // Sitoplazma: zarın içi yarı saydam dolar, zar tebeşirle üstten çizilir.
+      paths.push(seg(ellipsePath(230, 180, 212, 162), { color: "red", width: 2, fill: true, tint: 0.3 }));
       paths.push(seg(ellipsePath(230, 180, 212, 162), { width: 5 }));
     }
-    paths.push(seg(circlePath(200, 172, 62), { color: "indigo" }));
+    paths.push(seg(circlePath(200, 172, 62), { color: "indigo", width: 5, fill: true, tint: 0.22 }));
+    paths.push(seg(circlePath(200, 172, 50), { color: "indigo", width: 2, dashed: true }));
     paths.push(seg(circlePath(212, 166, 18), { color: "indigo", fill: true }));
     // Mitokondri: dış kabuk + iç kıvrımlar.
-    paths.push(seg(ellipsePath(338, 108, 48, 22), { color: "amber" }));
-    paths.push(seg(wavyPath({ x: 300, y: 108 }, { x: 376, y: 108 }, 4, 9), { color: "amber", width: 3 }));
+    paths.push(seg(ellipsePath(338, 108, 48, 22), { color: "red", width: 4 }));
+    paths.push(seg(wavyPath({ x: 300, y: 108 }, { x: 376, y: 108 }, 4, 9), { color: "red", width: 3 }));
     // Golgi: üç kavisli kese.
     for (let i = 0; i < 3; i += 1) {
       const y = 232 + i * 16;
-      paths.push(seg(smoothPath([{ x: 296, y }, { x: 336, y: y + 10 }, { x: 376, y }]), { color: "cyan", width: 3.5 }));
+      paths.push(seg(smoothPath([{ x: 296, y }, { x: 336, y: y + 10 }, { x: 376, y }]), { color: "indigo", width: 3.5 }));
     }
     // Endoplazmik retikulum: çekirdeği saran dalgalı çizgiler.
-    paths.push(seg(wavyPath({ x: 104, y: 236 }, { x: 176, y: 268 }, 4, 8), { color: "chalk", width: 3 }));
-    paths.push(seg(wavyPath({ x: 96, y: 258 }, { x: 168, y: 292 }, 4, 8), { color: "chalk", width: 3 }));
+    paths.push(seg(wavyPath({ x: 104, y: 236 }, { x: 176, y: 268 }, 4, 8), { color: "green", width: 3.5 }));
+    paths.push(seg(wavyPath({ x: 96, y: 258 }, { x: 168, y: 292 }, 4, 8), { color: "green", width: 3.5 }));
     // Ribozom noktaları (ER üstünde).
     for (const [x, y] of [
       [112, 226],
@@ -47,7 +51,15 @@ export const CELL_ASSET: BoardAsset = {
     ] as const) {
       paths.push(seg(circlePath(x, y, 4), { fill: true, width: 2 }));
     }
-    paths.push(seg(plant ? ellipsePath(110, 104, 62, 42) : ellipsePath(112, 108, 34, 24), { color: "cyan" }));
+    paths.push(seg(plant ? ellipsePath(110, 104, 62, 42) : ellipsePath(112, 108, 34, 24), { color: "cyan", fill: true, tint: 0.35 }));
+    // Kesecikler: zarın yakınında küçük dolu daireler.
+    for (const [x, y] of [
+      [300, 46],
+      [392, 168],
+      [150, 318],
+    ] as const) {
+      paths.push(seg(circlePath(x, y, 9), { color: "cyan", fill: true, width: 2 }));
+    }
     if (plant) {
       paths.push(seg(ellipsePath(344, 300, 34, 16), { color: "green" }));
       paths.push(seg(ellipsePath(392, 210, 30, 14), { color: "green" }));
@@ -129,19 +141,19 @@ export const LEAF_ASSET: BoardAsset = {
     const w = 460;
     const h = 360;
     const paths: AssetPath[] = [];
-    const amber: BoardColor = "amber";
+    const accent: BoardColor = "cyan";
     if (sun) {
-      paths.push(seg(circlePath(64, 62, 30), { color: amber, width: 5 }));
+      paths.push(seg(circlePath(64, 62, 30), { color: accent, width: 5 }));
       for (let i = 0; i < 8; i += 1) {
         const a = (Math.PI * 2 * i) / 8;
         paths.push(
           seg(linePath({ x: 64 + 40 * Math.cos(a), y: 62 + 40 * Math.sin(a) }, { x: 64 + 54 * Math.cos(a), y: 62 + 54 * Math.sin(a) }), {
-            color: amber,
+            color: accent,
             width: 3,
           }),
         );
       }
-      if (arrows) paths.push(seg(arrowPath({ x: 108, y: 100 }, { x: 186, y: 150 }), { color: amber, width: 3.5 }));
+      if (arrows) paths.push(seg(arrowPath({ x: 108, y: 100 }, { x: 186, y: 150 }), { color: accent, width: 3.5 }));
     }
     // Yaprak: iki kavis + orta damar + yan damarlar.
     paths.push(seg(smoothPath([{ x: 150, y: 250 }, { x: 210, y: 150 }, { x: 330, y: 120 }, { x: 410, y: 128 }]), { color: "green", width: 5 }));

@@ -10,6 +10,7 @@ import { BOARD_COPY, BOARD_SOLUTION_KEY } from "@/lib/board/copy";
 import { exportBoardImage } from "@/lib/board/export";
 import type { BoardModel } from "@/lib/board/model";
 import "@/styles/board.css";
+import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
  * "Tahtada anlat" sayfasının istemcisi (11 Aralık 2026): soru yazılır (ya da adresten gelir), tahta sunucuda yazılır,
@@ -157,7 +158,7 @@ export function BoardLauncher({
   };
 
   return (
-    <div className="cx-board" data-status={view.kind}>
+    <div className={`cx-board ${BOARD_FONT_CLASS}`} data-status={view.kind}>
       <header className="cx-board-top">
         <Link href={closeHref} className="cx-board-icon" aria-label={BOARD_COPY.close}>
           <X aria-hidden />

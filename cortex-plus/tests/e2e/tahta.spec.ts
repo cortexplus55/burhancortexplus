@@ -14,6 +14,8 @@ const WIDTHS = [360, 390, 430] as const;
 async function open(page: Page, konu: string) {
   await page.goto(`/e2e/tahta?konu=${konu}`);
   await expect(page.locator(".cx-board")).toBeVisible({ timeout: 30_000 });
+  // İstemci hazır: tahta ölçeklendi (`data-scroll` yalnız tarayıcıda yazılır). Önce basılan düğme boşa gider.
+  await expect(page.locator(".cx-board-viewport[data-scroll]")).toBeAttached({ timeout: 30_000 });
 }
 
 async function overflow(page: Page) {
@@ -56,13 +58,18 @@ for (const width of WIDTHS) {
         await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "ended");
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         expect(await visibleText(page)).not.toMatch(/[$\\^]|\*\*|==|[A-Za-z]_[A-Za-z0-9]/);
-        // Tahta görünür alana sığar (alt bölüm büyüyünce tahta yumuşak geçişle küçülür; geçiş bitince ölçülür).
+        // Tahta yatayda alana sığar; dikeyde ya sığar ya da (okunur ölçekte sığmıyorsa) tahta alanı kayar. Alt bölüm
+        // büyüyünce tahta yumuşak geçişle yeniden ölçeklenir; geçiş bitince ölçülür.
         await expect
           .poll(() =>
             page.evaluate(() => {
-              const view = document.querySelector(".cx-board-viewport")!.getBoundingClientRect();
+              const viewport = document.querySelector<HTMLElement>(".cx-board-viewport")!;
+              const view = viewport.getBoundingClientRect();
               const stage = document.querySelector(".cx-board-stage")!.getBoundingClientRect();
-              return stage.left >= view.left - 1 && stage.right <= view.right + 1 && stage.top >= view.top - 1 && stage.bottom <= view.bottom + 1;
+              const horizontal = stage.left >= view.left - 1 && stage.right <= view.right + 1;
+              const fits = stage.top >= view.top - 1 && stage.bottom <= view.bottom + 1;
+              const scrolls = viewport.dataset.scroll === "y" && viewport.scrollHeight > viewport.clientHeight;
+              return horizontal && (fits || scrolls);
             }),
           )
           .toBe(true);
@@ -71,6 +78,51 @@ for (const width of WIDTHS) {
     }
   });
 }
+
+/** Ekranda en küçük yazı (px): tahta içindeki yazı tahtanın ölçeğiyle çarpılır. */
+async function smallestText(page: Page) {
+  return page.evaluate(() => {
+    const board = document.querySelector(".cx-board")!;
+    const stage = document.querySelector(".cx-board-stage")!;
+    const scale = stage.getBoundingClientRect().width / 1000;
+    const walker = document.createTreeWalker(board, NodeFilter.SHOW_TEXT);
+    let min = Infinity;
+    let where = "";
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      const el = node.parentElement!;
+      if (el.closest(".katex-mathml, [hidden]")) continue;
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      const px = parseFloat(style.fontSize) * (stage.contains(el) ? scale : 1);
+      if (px < min) {
+        min = px;
+        where = `${el.className.toString()} "${node.textContent.trim().slice(0, 24)}"`;
+      }
+    }
+    return { min, where };
+  });
+}
+
+test.describe("360 × 640: hiçbir yazı 11 px'in altına inmez", () => {
+  test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+
+  for (const konu of SAMPLES) {
+    test(`${konu}`, async ({ page }) => {
+      await open(page, konu);
+      await page.waitForTimeout(1200);
+      const early = await smallestText(page);
+      expect(early.min, early.where).toBeGreaterThanOrEqual(10.95);
+      await page.locator("[data-board-more]").click();
+      await page.getByRole("menuitem", { name: /Hepsini göster/ }).click();
+      await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "ended");
+      await page.waitForTimeout(600);
+      const done = await smallestText(page);
+      expect(done.min, done.where).toBeGreaterThanOrEqual(10.95);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
+});
 
 test.describe("kontroller ve Sıra sende (390 px)", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -95,6 +147,7 @@ test.describe("kontroller ve Sıra sende (390 px)", () => {
     await page.locator("[data-board-more]").click();
     await page.getByRole("menuitem", { name: /Hepsini göster/ }).click();
     await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "ended");
+    await page.locator("[data-board-more]").click();
     await page.locator("[data-board-replay]").click();
     await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "playing");
   });

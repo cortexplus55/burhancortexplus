@@ -5,11 +5,13 @@ import { synthesizeIncluded } from "@/lib/learning/audio-cache";
 import { tutorSpeechStyle } from "@/lib/ai/speech";
 import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { verbalizeAcademicTextForTurkishSpeech } from "@/lib/speech/academic-to-turkish-speech";
-import { verifyBoardLines } from "@/lib/board/token";
+import { rateLimitBy } from "@/lib/rate-limit";
+import { BOARD_TOKEN_TTL_MS, boardAudioBudget, boardTokenLineCount, verifyBoardLines } from "@/lib/board/token";
 
 /**
  * Tahtanın sesi (11 Aralık 2026). Ses tahta dersinin kredisine dahildir: ek kredi yok. Bu yüzden yalnız imzalı
- * belirteçteki satırlar seslendirilir (`verifyBoardLines`: kullanıcı, tahta, metin özeti, 12 saat). Metin önce akademik
+ * belirteçteki satırlar seslendirilir (`verifyBoardLines`: kullanıcı, tahta, metin özeti, 12 saat) ve bir tahta için en
+ * çok `boardAudioBudget` satır (ders başına sınır; aşılırsa 429, tahta altyazıyla sürer). Metin önce akademik
  * seslendirme motorundan geçer (formül, birim, Roma rakamı Türkçe okunur); ses ve ton öğretmen karakterinden.
  * Aynı cümle önbellekten gelir.
  */
@@ -42,6 +44,10 @@ export async function POST(request: Request) {
     .map((item) => ({ id: item.id, text: verbalizeAcademicTextForTurkishSpeech(item.text).trim() }))
     .filter((item) => /[\p{L}\d]/u.test(item.text));
   if (!lines.length) return NextResponse.json({ tracks: [] });
+
+  const budget = boardAudioBudget(boardTokenLineCount(token, { userId, boardId }));
+  const quota = await rateLimitBy(`board-audio:${userId}:${boardId}`, lines.length, budget, Math.ceil(BOARD_TOKEN_TTL_MS / 1000));
+  if (!quota.allowed) return errorResponse(429, "board_audio_limit");
 
   const result = await synthesizeIncluded(
     service,

@@ -11,6 +11,16 @@ import type { BoardSpeech } from "@/lib/board/model";
  */
 
 export const BOARD_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+/** Bir belirteç en çok bu kadar satır taşır (tahta en çok 64 adım + iki sorunun tepkileri). */
+export const BOARD_AUDIO_MAX_LINES = 80;
+
+/**
+ * Ders başına ses sınırı: bir tahta için seslendirilebilecek satır sayısı, belirteçteki satırların iki katı ve
+ * birkaç yeniden deneme payı (Baştan oynat önbellekten gelir; sınırı yalnız kötüye kullanım zorlar).
+ */
+export function boardAudioBudget(lines: number): number {
+  return Math.min(lines, BOARD_AUDIO_MAX_LINES) * 2 + 6;
+}
 
 type Claims = { uid: string; bid: string; exp: number; h: Record<string, string> };
 
@@ -30,17 +40,13 @@ export function createBoardToken(userId: string, boardId: string, speech: readon
   const k = key();
   if (!k) return null;
   const h: Record<string, string> = {};
-  for (const line of speech) h[line.id] = speechHash(line.text);
+  for (const line of speech.slice(0, BOARD_AUDIO_MAX_LINES)) h[line.id] = speechHash(line.text);
   const payload = Buffer.from(JSON.stringify({ uid: userId, bid: boardId, exp: now + BOARD_TOKEN_TTL_MS, h } satisfies Claims)).toString("base64url");
   return `${payload}.${sign(payload, k)}`;
 }
 
-/** Doğrulanmış satırlar: yalnız belirteçteki ve metni özetiyle tutan satırlar. */
-export function verifyBoardLines(
-  token: string,
-  input: { userId: string; boardId: string; items: readonly { id: string; text: string }[] },
-  now = Date.now(),
-): { id: string; text: string }[] | null {
+/** İmzası, sahibi, tahtası ve süresi tutan belirtecin içeriği (tutmazsa null). */
+function readClaims(token: string, input: { userId: string; boardId: string }, now: number): Claims | null {
   const k = key();
   if (!k || !token) return null;
   const [payload, mac] = token.split(".");
@@ -55,5 +61,23 @@ export function verifyBoardLines(
     return null;
   }
   if (claims.uid !== input.userId || claims.bid !== input.boardId || typeof claims.exp !== "number" || claims.exp < now) return null;
-  return input.items.filter((item) => claims.h?.[item.id] && claims.h[item.id] === speechHash(item.text));
+  if (!claims.h || typeof claims.h !== "object" || Object.keys(claims.h).length > BOARD_AUDIO_MAX_LINES) return null;
+  return claims;
+}
+
+/** Doğrulanmış satırlar: yalnız belirteçteki ve metni özetiyle tutan satırlar. */
+export function verifyBoardLines(
+  token: string,
+  input: { userId: string; boardId: string; items: readonly { id: string; text: string }[] },
+  now = Date.now(),
+): { id: string; text: string }[] | null {
+  const claims = readClaims(token, input, now);
+  if (!claims) return null;
+  return input.items.filter((item) => claims.h[item.id] && claims.h[item.id] === speechHash(item.text));
+}
+
+/** Belirteçteki satır sayısı (ders başına ses sınırı için); belirteç geçersizse 0. */
+export function boardTokenLineCount(token: string, input: { userId: string; boardId: string }, now = Date.now()): number {
+  const claims = readClaims(token, input, now);
+  return claims ? Object.keys(claims.h).length : 0;
 }

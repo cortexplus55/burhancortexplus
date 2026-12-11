@@ -2,12 +2,12 @@ import { actionCreditCost, creditLabel } from "@/lib/credits/config";
 
 /**
  * "Tahtada anlat" ekranının metinleri tek yerde (11 Aralık 2026). Yeni öğrenci metninde "yapay zekâ", "AI" ve rakip
- * adı yazılmaz; paket kilidi dili yok (Merkezi Kredi, 3 Aralık 2026): tahta dersi bir ders hakkıdır, kredisi
- * `config.ts`'ten (dersle aynı eylem kodu).
+ * adı yazılmaz; paket kilidi dili yok (Merkezi Kredi, 3 Aralık 2026). Kredisi `config.ts`'ten, kendi eylem koduyla:
+ * "Hangi özellik kaç kredi?" tablosunda ayrı satır ("Tahtada anlat").
  */
 
-/** Tahta dersinin kredi eylem kodu: ders + Canlı Defter ile aynı ("1 ders hakkı"). */
-export const BOARD_ACTION_CODE = "STUDY_PLAN_GENERATE" as const;
+/** Tahta dersinin kendi kredi eylem kodu (`board_lesson`; ayna satırı göç 20261211180000). */
+export const BOARD_ACTION_CODE = "BOARD_LESSON_GENERATE" as const;
 
 export function boardCredits(): number {
   return actionCreditCost(BOARD_ACTION_CODE) ?? 5;
@@ -36,6 +36,11 @@ export const BOARD_COPY = {
   noteFailed: "Tahta notu şu an kaydedilemedi",
   askKicker: "Sıra sende",
   askInput: "Yukarıdan bir cevap seç",
+  talking: "Öğretmen anlatıyor…",
+  transcript: "Anlatımın metni",
+  transcriptShow: "Anlatımın metnini göster",
+  transcriptHide: "Anlatımın metnini gizle",
+  transcriptEmpty: "Öğretmen konuştukça burada yazar.",
   askWrong: "Yanlış",
   endLine: "Şimdi beni kendi ders notlarınla dene",
   followPlaceholder: "Takip sorunu yaz",

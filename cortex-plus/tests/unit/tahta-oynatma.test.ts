@@ -104,7 +104,7 @@ describe("tahta oynatma: Sıra sende", () => {
     expect(askOpenOptions(ask, playback.state.picks[ask.id]!)).toEqual(ask.options.map((_, i) => i !== wrong));
     runUntil(playback, () => playback.state.status === "asking");
     const hint = playback.state.extras.find((el) => el.role === "hint");
-    expect(hint && hint.kind === "text" ? hint.color : null).toBe("amber");
+    expect(hint && hint.kind === "text" ? hint.color : null).toBe("indigo");
     expect(playback.state.extras.some((el) => el.kind === "path" && el.parts.some((p) => p.color === "red"))).toBe(true);
     // Aynı yanlışa ikinci kez basmak bir şey yapmaz.
     expect(playback.answer(ask.id, wrong)).toEqual([]);

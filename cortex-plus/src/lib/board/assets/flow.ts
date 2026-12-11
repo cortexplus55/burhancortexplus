@@ -36,7 +36,7 @@ export const CHAIN_ASSET: BoardAsset = {
       if (index < list.length - 1) {
         const from = { x: 20 + boxW / 2, y: y + boxH + 6 };
         const to = { x: 20 + boxW / 2, y: y + boxH + gap - 8 };
-        paths.push(seg(arrowPath(from, to, 14), { color: "amber", width: 4 }));
+        paths.push(seg(arrowPath(from, to, 14), { color: "cyan", width: 4 }));
         anchors[`arrow${index + 1}`] = { x: 20 + boxW / 2 + 8, y: (from.y + to.y) / 2, label: "Enerji akışı" };
       }
     });

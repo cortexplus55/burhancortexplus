@@ -8,17 +8,27 @@ import { BOARD_SAY_MAX, BOARD_WRITE_MAX } from "@/lib/board/script";
  * `x^2` → `x²`, `v_0` → `v₀`, `\frac{a}{b}` → `a/b`). Ardından ekranda ham işaret kalmasın diye son bir temizlik:
  * `$`, ters bölü, kalan `_` ve `^`, Markdown vurgu işaretleri (`**`, `==`, `__`) düşer. Tahtada formül ayrı adımdır
  * (`formula`, KaTeX ile çizilir); yazı adımına sızan formül okunur hâle gelir.
+ *
+ * Süslü ayraç: yalnız LaTeX GRUP ayracı silinir (bir komutun, `^` ya da `_`'nin hemen ardındaki `{…}`: `\textbf{a}` →
+ * `a`, `x^{2}` → `x2`). Kümenin ayracı yazının kendisidir ve kalır: `A = {1, 2, 3}`, `\{x\}` → `{x}`.
  */
+const OPEN = "\uE000";
+const CLOSE = "\uE001";
+
 export function boardText(raw: string, topicHint = ""): string {
   const plain = academicPlainText(String(raw ?? ""), topicHint);
   return plain
+    .replace(/\\\{/g, OPEN)
+    .replace(/\\\}/g, CLOSE)
     .replace(/\*\*|==|__/g, "")
     .replace(/\$/g, "")
-    .replace(/\\[a-zA-Z]+\s*/g, "")
+    .replace(/\\[a-zA-Z]+\s*((?:\{[^{}]*\}\s*)*)/g, (_match, groups: string) => groups.replace(/[{}]/g, ""))
+    .replace(/([_^])\{([^{}]*)\}/g, "$1$2")
     .replace(/\\/g, "")
     .replace(/(\S)_(\S)/g, "$1 $2")
     .replace(/[_^]/g, "")
-    .replace(/[{}]/g, "")
+    .replace(new RegExp(OPEN, "g"), "{")
+    .replace(new RegExp(CLOSE, "g"), "}")
     .replace(/[ \t]+/g, " ")
     .replace(/\s*\n\s*/g, " ")
     .trim();

@@ -15,10 +15,13 @@ import { BOARD_H, BOARD_W } from "@/lib/board/script";
 const HAND_TIMEOUT_MS = 2_500;
 const PNG_SCALE = 1.5;
 
+/** El yazısı tahtanın kendi değişkeninden (`--board-hand`: Caveat, yedeği Figtree); tahta yoksa Figtree. */
 async function handFamily(): Promise<string> {
-  const fallback = '"Segoe Print", "Comic Sans MS", cursive';
-  if (typeof document === "undefined" || !document.fonts) return fallback;
-  const family = getComputedStyle(document.body ?? document.documentElement).getPropertyValue("--font-fr-hand").trim();
+  if (typeof document === "undefined" || !document.fonts) return "sans-serif";
+  const ui = getComputedStyle(document.body ?? document.documentElement).getPropertyValue("--font-ui").trim();
+  const fallback = ui ? `${ui}, sans-serif` : "Figtree, sans-serif";
+  const board = document.querySelector(".cx-board");
+  const family = board ? getComputedStyle(board).getPropertyValue("--board-hand").trim() : "";
   if (!family) return fallback;
   try {
     await Promise.race([document.fonts.load(`600 44px ${family}`, "Hücre ĞğİıŞş"), new Promise((resolve) => setTimeout(resolve, HAND_TIMEOUT_MS))]);

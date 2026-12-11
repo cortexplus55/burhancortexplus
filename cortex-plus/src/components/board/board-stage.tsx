@@ -6,6 +6,7 @@ import { BoardFigure } from "@/components/board/board-figure";
 import type { BoardElement, BoardTextElement } from "@/lib/board/model";
 import { BOARD_H, BOARD_W } from "@/lib/board/script";
 import { textWidth } from "@/lib/board/layout";
+import { GENERAL_BADGE, formulaFontSize } from "@/lib/board/readability";
 
 /**
  * Tahta sahnesi (11 Aralık 2026): 1000 × 1400 birimlik tek koordinat. SVG katmanı yazı, şema, etiket ve vurguları;
@@ -14,7 +15,7 @@ import { textWidth } from "@/lib/board/layout";
  * yazar (`board-engine.ts`). Başlangıçta her öğe gizli (`data-started="0"`).
  */
 
-export const GENERAL_BADGE = "Genel bilgi";
+export const GENERAL_BADGE_LABEL = GENERAL_BADGE.label;
 
 const COLOR_CLASS = "cx-board-ink";
 
@@ -45,19 +46,19 @@ function TextElement({ element }: { element: BoardTextElement }) {
           </text>
         ))}
       </g>
-      {element.general ? <GeneralBadge x={element.box.x + element.box.w + 12} y={element.box.y} /> : null}
+      {element.general ? <GeneralBadge at={element.badge ?? { x: element.box.x + element.box.w + GENERAL_BADGE.gap, y: element.box.y }} /> : null}
     </g>
   );
 }
 
-function GeneralBadge({ x, y }: { x: number; y: number }) {
-  const width = 150;
-  const left = Math.min(x, BOARD_W - width - 8);
+/** "Genel bilgi" etiketi: yeri yerleşimden (`badge`), yazısı en küçük tahta yazısı kadar (ekranda ≥ 11 px). */
+function GeneralBadge({ at }: { at: { x: number; y: number } }) {
+  const left = Math.min(at.x, BOARD_W - GENERAL_BADGE.w - 8);
   return (
     <g className="cx-board-general" aria-hidden>
-      <rect x={left} y={y} width={width} height={40} rx={20} />
-      <text x={left + width / 2} y={y + 27} textAnchor="middle">
-        {GENERAL_BADGE}
+      <rect x={left} y={at.y} width={GENERAL_BADGE.w} height={GENERAL_BADGE.h} rx={GENERAL_BADGE.h / 2} />
+      <text x={left + GENERAL_BADGE.w / 2} y={at.y + GENERAL_BADGE.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={GENERAL_BADGE.font}>
+        {GENERAL_BADGE.label}
       </text>
     </g>
   );
@@ -82,7 +83,7 @@ function PathElement({ element }: { element: Extract<BoardElement, { kind: "path
           />
         ))}
       </g>
-      {element.general ? <GeneralBadge x={element.box.x + element.box.w - 150} y={Math.max(0, element.box.y - 48)} /> : null}
+      {element.general ? <GeneralBadge at={element.badge ?? { x: element.box.x + element.box.w - GENERAL_BADGE.w, y: Math.max(0, element.box.y - GENERAL_BADGE.h - 8) }} /> : null}
     </g>
   );
 }
@@ -98,11 +99,11 @@ function HtmlElement({ element }: { element: Extract<BoardElement, { kind: "form
   };
   if (element.kind === "formula") {
     return (
-      <div className="cx-board-formula" data-board-el={element.id} data-kind="formula" data-started="0" style={{ ...style, fontSize: element.size * 0.62 }}>
+      <div className="cx-board-formula" data-board-el={element.id} data-kind="formula" data-started="0" style={{ ...style, fontSize: formulaFontSize(element.size) }}>
         <span className="cx-board-formula-body">
           <UnicodeFormulaText text={`$${element.tex}$`} />
         </span>
-        {element.general ? <span className="cx-board-general-chip">{GENERAL_BADGE}</span> : null}
+        {element.general ? <span className="cx-board-general-chip">{GENERAL_BADGE.label}</span> : null}
       </div>
     );
   }

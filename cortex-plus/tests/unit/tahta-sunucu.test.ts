@@ -32,7 +32,15 @@ vi.mock("@/lib/board/store", () => ({
 vi.mock("@/lib/learning/audio-cache", () => ({ synthesizeIncluded: (...args: unknown[]) => synthesizeIncluded(...args) }));
 
 import { AUDIO_BATCH, BoardAudioLoader, boardAudioFetcher, type BoardTrack } from "@/lib/board/audio-loader";
-import { createBoardToken, speechHash, verifyBoardLines, BOARD_TOKEN_TTL_MS } from "@/lib/board/token";
+import {
+  BOARD_AUDIO_MAX_LINES,
+  BOARD_TOKEN_TTL_MS,
+  boardAudioBudget,
+  boardTokenLineCount,
+  createBoardToken,
+  speechHash,
+  verifyBoardLines,
+} from "@/lib/board/token";
 import { authorBoard } from "@/lib/board/generate";
 import { boardSampleScript, boardSampleModel } from "@/lib/board/samples";
 import { boardAudience } from "@/lib/board/audience";
@@ -43,13 +51,35 @@ const USER = "11111111-1111-4111-8111-111111111111";
 const PREP = "22222222-2222-4222-8222-222222222222";
 const DOC = "33333333-3333-4333-8333-333333333333";
 
-function prepService(owned: boolean) {
-  const chain = {
-    select: () => chain,
-    eq: () => chain,
+/** Sahte veritabanı: hazırlık satırı ve öğrencinin kendi belgeleri (`documents`, sahiplik süzgeci). */
+function prepService(owned: boolean, ownDocuments: string[] = [DOC]) {
+  const prepChain = {
+    select: () => prepChain,
+    eq: () => prepChain,
     maybeSingle: async () => ({ data: owned ? { id: PREP, title: "TYT Fizik", exam_type: "TYT" } : null, error: null }),
   };
-  return { from: vi.fn(() => chain) };
+  const filters: { ids: string[]; user: string | null; deleted: boolean } = { ids: [], user: null, deleted: false };
+  const docChain = {
+    select: () => docChain,
+    in: (_column: string, ids: string[]) => {
+      filters.ids = ids;
+      return docChain;
+    },
+    eq: (column: string, value: string) => {
+      if (column === "user_id") filters.user = value;
+      return docChain;
+    },
+    is: (column: string, value: null) => {
+      if (column === "deleted_at" && value === null) filters.deleted = true;
+      return docChain;
+    },
+    then: (resolve: (value: unknown) => void) =>
+      resolve({
+        data: filters.user === USER && filters.deleted ? filters.ids.filter((id) => ownDocuments.includes(id)).map((id) => ({ id })) : [],
+        error: null,
+      }),
+  };
+  return { from: vi.fn((table: string) => (table === "documents" ? docChain : prepChain)), filters };
 }
 
 beforeEach(() => {
@@ -132,6 +162,16 @@ describe("ses belirteci", () => {
     expect(verifyBoardLines(`${token}x`, { userId: USER, boardId: "board-1", items: speech })).toBeNull();
     expect(verifyBoardLines(token, { userId: USER, boardId: "board-1", items: speech }, Date.now() + BOARD_TOKEN_TTL_MS + 1000)).toBeNull();
     expect(speechHash("a")).toHaveLength(16);
+  });
+
+  it("ders başına sayı sınırı: belirteç en çok 80 satır taşır, bütçe satır sayısına bağlı", () => {
+    const many = Array.from({ length: BOARD_AUDIO_MAX_LINES + 20 }, (_, i) => ({ id: `s${i}`, text: `Satır ${i}` }));
+    const token = createBoardToken(USER, "board-1", many)!;
+    expect(boardTokenLineCount(token, { userId: USER, boardId: "board-1" })).toBe(BOARD_AUDIO_MAX_LINES);
+    expect(verifyBoardLines(token, { userId: USER, boardId: "board-1", items: [many[BOARD_AUDIO_MAX_LINES + 1]!] })).toEqual([]);
+    expect(boardTokenLineCount(token, { userId: PREP, boardId: "board-1" })).toBe(0);
+    expect(boardAudioBudget(2)).toBe(10);
+    expect(boardAudioBudget(500)).toBe(BOARD_AUDIO_MAX_LINES * 2 + 6);
   });
 });
 
@@ -226,7 +266,7 @@ describe("uçlar", () => {
     expect(typeof body.token).toBe("string");
     expect(verifyBoardLines(body.token, { userId: USER, boardId: body.boardId, items: model.speech })).toHaveLength(model.speech.length);
     const options = runWithTeacherModel.mock.calls[0]![1] as { actionCode: string; label: string; reasoningEffort: string };
-    expect(options).toMatchObject({ actionCode: "STUDY_PLAN_GENERATE", label: "teacher_board", reasoningEffort: "low" });
+    expect(options).toMatchObject({ actionCode: "BOARD_LESSON_GENERATE", label: "teacher_board", reasoningEffort: "low" });
   });
 
   it("tahta: başkasının hazırlığı 404, kredi ayrılmaz", async () => {
@@ -262,6 +302,38 @@ describe("uçlar", () => {
     expect(String(captured.prompt)).toContain("NOTUN KURALLARI");
     expect(String(captured.prompt)).toContain("g = 10 alınız.");
     expect(String(captured.prompt)).toContain(`documentId ${DOC}, page 3`);
+  });
+
+  it("tahta: şema sayfası yalnız öğrencinin kendi belgesinden; başkasının belgesi yazara gitmez, adımı düşer", async () => {
+    const service = prepService(true, []);
+    withUser.mockResolvedValue(ctx(service));
+    loadPrepChatGrounding.mockResolvedValue({
+      passages: [
+        { documentId: DOC, documentName: "Fizik notu", pageNumber: 3, slide: false, content: "Kuvvet.\nŞekilde işaretli değerler:\nF = 20 N", href: "" },
+      ],
+      excerpts: "",
+      sourceRules: [],
+    });
+    let captured = "";
+    let model: { elements: { kind: string }[] } | null = null;
+    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown> }) => {
+      const fake = vi.fn(async (_system: string, user: string) => {
+        captured = user;
+        const script = boardSampleScript("newton");
+        // Model yine de o belgeyi gösterecek bir şema adımı yazar.
+        return { ...script, steps: [...script.steps, { type: "figure", documentId: DOC, page: 3 }] };
+      });
+      const result = (await options.work(fake)) as { ok: true; result: { model: typeof model } };
+      model = result.result.model;
+      return { ok: true, result: result.result };
+    });
+    saveBoardLesson.mockResolvedValue(true);
+    const { POST } = await import("@/app/api/learning/board/route");
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ question: "F=ma", prepId: PREP }) }));
+    expect(response.status).toBe(200);
+    expect(service.filters).toMatchObject({ ids: [DOC], user: USER, deleted: true });
+    expect(captured).not.toContain(`documentId ${DOC}`);
+    expect(model!.elements.some((element) => element.kind === "figure")).toBe(false);
   });
 
   it("tahta: kredi yetmezse motorun 402'si aynen döner", async () => {
@@ -304,6 +376,29 @@ describe("uçlar", () => {
       }),
     );
     expect(bad.status).toBe(403);
+  });
+
+  it("ses: bir tahtanın satır bütçesi dolunca 429 (tahta altyazıyla sürer)", async () => {
+    withUser.mockResolvedValue(ctx({}));
+    const board = crypto.randomUUID(); // her koşuda yeni sayaç (paylaşımlı sayaç bağlıysa da önceki koşu etkilemez)
+    const speech = [{ id: "s0", text: "Kuvvet kütle çarpı ivmedir." }];
+    const token = createBoardToken(USER, board, speech)!;
+    synthesizeIncluded.mockImplementation(async (_s, _u, lines: unknown[]) => ({ ok: true, tracks: lines.map(() => ({ url: "u", durationMs: 1000 })) }));
+    const { POST } = await import("@/app/api/learning/board/audio/route");
+    const send = () =>
+      POST(
+        new Request("http://localhost/api/learning/board/audio", {
+          method: "POST",
+          body: JSON.stringify({ boardId: board, token, items: Array.from({ length: 4 }, () => speech[0]) }),
+        }),
+      );
+    // Bütçe: 1 satır × 2 + 6 = 8. İki istek (4 + 4) geçer, üçüncüsü sınırda durur.
+    expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(200);
+    const blocked = await send();
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toMatchObject({ code: "board_audio_limit" });
+    expect(synthesizeIncluded).toHaveBeenCalledTimes(2);
   });
 
   it("not: kaydedilir, Sınav Sabahı Kağıdı'na eklenir; tablo yoksa 503", async () => {

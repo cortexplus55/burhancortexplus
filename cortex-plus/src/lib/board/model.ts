@@ -36,9 +36,11 @@ export type BoardTextElement = ElementBase & {
   italic?: boolean;
   /** Notta olmayan bilgi: küçük "Genel bilgi" etiketi. */
   general?: boolean;
+  /** Etiketin sol üst köşesi (yerleşim yer ayırır; ölçü `GENERAL_BADGE`). */
+  badge?: { x: number; y: number };
 };
 
-export type BoardPathPart = { d: string; len: number; color: BoardColor; width: number; fill?: boolean; dashed?: boolean };
+export type BoardPathPart = { d: string; len: number; color: BoardColor; width: number; fill?: boolean; tint?: number; dashed?: boolean };
 
 export type BoardPathElement = ElementBase & {
   kind: "path";
@@ -46,6 +48,7 @@ export type BoardPathElement = ElementBase & {
   /** Şema ölçeği: `translate(x y) scale(s)`; ilkel şekilde yok. */
   transform?: { x: number; y: number; scale: number };
   general?: boolean;
+  badge?: { x: number; y: number };
 };
 
 export type BoardFormulaElement = ElementBase & {

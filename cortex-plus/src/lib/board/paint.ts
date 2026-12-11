@@ -1,5 +1,6 @@
 import type { BoardElement, BoardModel } from "@/lib/board/model";
 import { BOARD_H, BOARD_W, type BoardColor } from "@/lib/board/script";
+import { GENERAL_BADGE, formulaFontSize } from "@/lib/board/readability";
 import { boardText } from "@/lib/board/text";
 import { SHARE_RIBBON } from "@/lib/share/paint-share-card";
 
@@ -15,7 +16,6 @@ export const BOARD_INK: Record<BoardColor, string> = {
   indigo: "#a5b4fc",
   red: "#f87171",
   green: "#34d399",
-  amber: "#fbbf24",
   cyan: "#22d3ee",
 };
 
@@ -88,7 +88,7 @@ export function paintBoard(ctx: Ctx, model: BoardModel, options: { fonts: BoardF
       element.lines.forEach((line, index) => {
         ctx.fillText(line, element.x, element.y + element.size * 0.9 + index * element.size * element.lineHeight);
       });
-      if (element.general) paintGeneral(ctx, element.box.x + element.box.w + 12, element.box.y, options.fonts);
+      if (element.general) paintGeneral(ctx, element.badge ?? { x: element.box.x + element.box.w + GENERAL_BADGE.gap, y: element.box.y }, options.fonts);
     } else if (element.kind === "path") {
       ctx.save();
       if (element.transform) {
@@ -106,7 +106,9 @@ export function paintBoard(ctx: Ctx, model: BoardModel, options: { fonts: BoardF
         ctx.stroke(path);
         if (part.fill) {
           ctx.fillStyle = BOARD_INK[part.color];
+          ctx.globalAlpha = part.tint ?? 1;
           ctx.fill(path);
+          ctx.globalAlpha = 1;
         }
       }
       ctx.setLineDash([]);
@@ -122,7 +124,7 @@ export function paintBoard(ctx: Ctx, model: BoardModel, options: { fonts: BoardF
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = BOARD_INK.chalk;
-      ctx.font = `500 ${Math.round(element.size * 0.62)}px ${options.fonts.sans}`;
+      ctx.font = `500 ${formulaFontSize(element.size)}px ${options.fonts.sans}`;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(text, element.box.x + 18, element.box.y + element.box.h / 2, element.box.w - 36);
@@ -143,19 +145,18 @@ export function paintBoard(ctx: Ctx, model: BoardModel, options: { fonts: BoardF
   }
 }
 
-function paintGeneral(ctx: Ctx, x: number, y: number, fonts: BoardFonts) {
-  const width = 150;
-  const left = Math.min(x, BOARD_W - width - 8);
+function paintGeneral(ctx: Ctx, at: { x: number; y: number }, fonts: BoardFonts) {
+  const left = Math.min(at.x, BOARD_W - GENERAL_BADGE.w - 8);
   ctx.save();
   ctx.fillStyle = "#1e1813";
   ctx.beginPath();
-  ctx.roundRect(left, y, width, 40, 20);
+  ctx.roundRect(left, at.y, GENERAL_BADGE.w, GENERAL_BADGE.h, GENERAL_BADGE.h / 2);
   ctx.fill();
   ctx.fillStyle = BOARD_INK.muted;
-  ctx.font = `500 22px ${fonts.sans}`;
+  ctx.font = `500 ${GENERAL_BADGE.font}px ${fonts.sans}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("Genel bilgi", left + width / 2, y + 21);
+  ctx.fillText(GENERAL_BADGE.label, left + GENERAL_BADGE.w / 2, at.y + GENERAL_BADGE.h / 2);
   ctx.restore();
 }
 

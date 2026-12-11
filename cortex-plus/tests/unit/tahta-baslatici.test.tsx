@@ -14,6 +14,8 @@ import { BOARD_PLUS_ITEM_ID, plusGroups } from "@/lib/mobile/home";
   Sabahı Kağıdı'nın tahta notları ve "+" sayfasının satırı.
 */
 
+// next/font birim testinde çalışmaz; tahtanın yazı tipi sınıfı sahte (ilk açılış testleriyle aynı yol).
+vi.mock("@/components/board/board-fonts", () => ({ BOARD_FONT_CLASS: "board-fonts" }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>

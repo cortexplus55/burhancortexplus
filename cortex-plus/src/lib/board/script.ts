@@ -18,14 +18,15 @@ export const BOARD_MARGIN = 40;
 /** Soru ve başlığın ayrıldığı üst bant; modelin içeriği bunun altına yerleşir. */
 export const BOARD_HEADER_H = 250;
 
-export const BOARD_COLORS = ["chalk", "muted", "indigo", "red", "green", "amber", "cyan"] as const;
+/** Tahta mürekkepleri. Kehribar yok: üründe yalnız seri, Plus ve başarı rengidir (11 Aralık 2026). */
+export const BOARD_COLORS = ["chalk", "muted", "indigo", "red", "green", "cyan"] as const;
 export type BoardColor = (typeof BOARD_COLORS)[number];
 
 export const BOARD_SIZES = ["s", "m", "l", "xl"] as const;
 export type BoardSize = (typeof BOARD_SIZES)[number];
 
-/** El yazısı boyutları (tahta birimi; telefonda ~0,39 ile çarpılır: s ≈ 13 px, m ≈ 17 px). */
-export const BOARD_FONT_SIZE: Record<BoardSize, number> = { s: 34, m: 44, l: 58, xl: 84 };
+/** El yazısı boyutları (tahta birimi; telefonda ~0,39 ile çarpılır: s ≈ 17 px, m ≈ 21 px, xl ≈ 37 px). */
+export const BOARD_FONT_SIZE: Record<BoardSize, number> = { s: 44, m: 54, l: 68, xl: 96 };
 
 export const BOARD_SHAPES = ["circle", "ellipse", "rect", "line", "arrow", "curve", "polyline"] as const;
 export type BoardShape = (typeof BOARD_SHAPES)[number];
@@ -38,7 +39,8 @@ export const BOARD_SAY_MAX = 240;
 export const BOARD_WRITE_MAX = 90;
 
 const num = z.coerce.number().finite();
-const color = z.enum(BOARD_COLORS).catch("chalk");
+/** Model eski "amber"ı (uyarı/ipucu) yazarsa indigo olur; tanınmayan renk tebeşir. */
+const color = z.preprocess((value) => (value === "amber" ? "indigo" : value), z.enum(BOARD_COLORS)).catch("chalk");
 const size = z.enum(BOARD_SIZES).catch("m");
 const id = z.string().trim().min(1).max(40).optional();
 const point = z.object({ x: num, y: num });

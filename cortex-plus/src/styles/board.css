@@ -1,8 +1,9 @@
 /*
   "Tahtada anlat" (11 Aralık 2026). Tam ekran koyu, noktalı ızgaralı tahta; iki temada da tahta koyudur (tebeşir
   tahtası). Renkler tasarım sisteminin sıcak siyah paletinden ve anlam renklerinden: tebeşir beyazı, indigo vurgu,
-  kırmızı vurgu/üstü çizili, yeşil doğru, kehribar ipucu. El yazısı ilk açılışın depodaki Caveat'ı (`--font-fr-hand`,
-  Türkçe kesitleriyle; yalnız tahtada kullanılır, başka ekran indirmez). Dokunma hedefleri 44 px.
+  kırmızı vurgu/üstü çizili, yeşil doğru, indigo ipucu (kehribar yalnız seri, Plus ve başarı). El yazısı Caveat, yalnız
+  tahtada: depodaki dosya, tahtanın kendi yükleyicisiyle (`board-fonts.ts`; kök düzen yüklemez, başka ekran indirmez),
+  yedeği Figtree. Ekranda hiçbir yazı 11 px'in altına inmez (`--board-min-font`). Dokunma hedefleri 44 px.
 */
 
 .cx-board {
@@ -16,12 +17,14 @@
   --board-indigo: #a5b4fc;
   --board-red: #f87171;
   --board-green: #34d399;
-  --board-amber: #fbbf24;
   --board-cyan: #22d3ee;
-  --board-hand: var(--font-fr-hand, "Caveat"), cursive;
+  /* Caveat yalnız tahtada (`board-fonts.ts`, sınıf kök öğede); yedek Figtree. */
+  --board-hand: var(--font-board-hand-l, var(--font-ui, Figtree)), var(--font-board-hand-x, var(--font-ui, Figtree)),
+    var(--font-ui, Figtree), sans-serif;
+  /* Düz anlatımın (Canlı Defter) kalemi; kehribar tahtada yok (yalnız seri, Plus, başarı): uç camgöbeği. */
   --lw-pen-body: #c7d2fe;
   --lw-pen-band: #6366f1;
-  --lw-pen-tip: #fbbf24;
+  --lw-pen-tip: #22d3ee;
   --lw-pen-glow: rgba(99, 102, 241, 0.75);
 
   position: fixed;
@@ -38,27 +41,28 @@
   overflow: hidden;
 }
 
+/* Üst bölüm: başlık solda, kapat sağda; altında sağa yaslı kontrol sırası. */
 .cx-board-top {
-  display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 56px;
-  padding: 6px 12px;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 14px 0 20px;
 }
 
 .cx-board-heading {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
-  text-align: center;
+  text-align: left;
 }
 
 .cx-board-title {
   margin: 0;
-  font: 600 16px/1.25 var(--font-ui, system-ui, sans-serif);
+  font: 600 18px/1.25 var(--font-ui, system-ui, sans-serif);
   letter-spacing: -0.01em;
   color: var(--board-chalk);
 }
@@ -76,7 +80,7 @@
   place-items: center;
   min-width: 44px;
   min-height: 44px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--board-chalk) 16%, transparent);
   border-radius: 999px;
   background: var(--board-surface);
   color: var(--board-chalk);
@@ -139,6 +143,21 @@
   overflow: hidden;
 }
 
+/* Okunur ölçekte sığmayan tahta kayar (yazı 11 px'in altına inmez; `readability.ts`). Sayfa yana taşmaz: kayan yalnız
+   tahta alanı. */
+.cx-board-viewport[data-scroll="y"] {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.cx-board-viewport[data-scroll="xy"] {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 .cx-board-stage {
   position: absolute;
   top: 0;
@@ -175,9 +194,6 @@ text.cx-board-ink[data-color="chalk"] {
 .cx-board-ink[data-color="green"] text {
   fill: var(--board-green);
 }
-.cx-board-ink[data-color="amber"] text {
-  fill: var(--board-amber);
-}
 .cx-board-ink[data-color="cyan"] text {
   fill: var(--board-cyan);
 }
@@ -213,10 +229,6 @@ path.cx-board-ink[data-color="green"] {
   stroke: var(--board-green);
   color: var(--board-green);
 }
-path.cx-board-ink[data-color="amber"] {
-  stroke: var(--board-amber);
-  color: var(--board-amber);
-}
 path.cx-board-ink[data-color="cyan"] {
   stroke: var(--board-cyan);
   color: var(--board-cyan);
@@ -233,10 +245,11 @@ path.cx-board-ink[data-color="cyan"] {
   stroke-width: 2;
 }
 
+/* Tahta biriminde en küçük el yazısı boyu (44): ölçek 11 / 44'ün altına inmediği için ekranda en az 11 px (`readability.ts`). */
 .cx-board-svg .cx-board-general text {
   font-family: var(--font-ui, system-ui, sans-serif);
   font-weight: 500;
-  font-size: 22px;
+  font-size: 44px;
   fill: var(--board-muted);
 }
 
@@ -269,7 +282,7 @@ g[data-started="0"] .cx-board-general {
   padding: 4px 14px;
   border-radius: 999px;
   background: var(--board-surface-2);
-  font: 500 20px/1.3 var(--font-ui, system-ui, sans-serif);
+  font: 500 44px/1.3 var(--font-ui, system-ui, sans-serif);
   color: var(--board-muted);
 }
 
@@ -290,9 +303,10 @@ g[data-started="0"] .cx-board-general {
 
 .cx-board-figure-frame figcaption {
   padding: 14px 22px;
-  font: 500 24px/1.25 var(--font-mono, ui-monospace, monospace);
-  letter-spacing: 0.02em;
+  font: 500 44px/1.25 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0;
   color: var(--board-muted);
+  white-space: normal;
 }
 
 .cx-board-figure-body {
@@ -312,19 +326,28 @@ g[data-started="0"] .cx-board-general {
 .cx-board-figure-text {
   margin: 0;
   padding: 20px;
-  font: 400 26px/1.4 var(--font-ui, system-ui, sans-serif);
+  font: 400 44px/1.4 var(--font-ui, system-ui, sans-serif);
   color: #1b140d;
 }
 
-/* Kalem: Canlı Defter'in kalem ucu + öğretmenin adı (kalemi izler). */
+/* Tahtadaki şema tek sayfadır: PDF görüntüleyicinin gezinmesi tahta ölçeğinde kullanılamaz; bekleme ve hata yazısı tahta
+   birimiyle en az 44. */
+.cx-board-figure .cx-pdf-nav {
+  display: none;
+}
+
+.cx-board-figure :is(.cx-pdf-wait, .cx-pdf-error) {
+  font-size: 44px;
+}
+
+/* Kalem: kurşun kalem yazının ucunda, öğretmenin adı altında mavi etikette (kalemi izler). */
 .cx-board-pen {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 3;
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  width: 28px;
+  height: 28px;
   pointer-events: none;
   opacity: 0;
   transition:
@@ -337,32 +360,75 @@ g[data-started="0"] .cx-board-general {
   opacity: 1;
 }
 
-.cx-board-pen .lw-pen {
-  position: static;
-  opacity: 1;
+.cx-board-pen-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  color: #a5b4fc;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 }
 
-.cx-board-pen.is-on .lw-pen svg {
-  animation: lw-nib 0.62s ease-in-out infinite;
+.cx-board-pen.is-writing.is-on .cx-board-pen-icon {
+  animation: cx-board-nib 0.5s ease-in-out infinite;
+  transform-origin: 3px 26px;
+}
+
+@keyframes cx-board-nib {
+  50% {
+    transform: rotate(-6deg);
+  }
 }
 
 .cx-board-pen-tag {
-  margin-top: 16px;
-  padding: 2px 8px;
+  position: absolute;
+  top: 30px;
+  left: -6px;
+  padding: 5px 12px;
   border-radius: 999px;
   background: #4f46e5;
-  font: 600 11px/1.4 var(--font-ui, system-ui, sans-serif);
+  font: 600 14px/1.25 var(--font-ui, system-ui, sans-serif);
   color: #fff;
   white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
 .cx-board-caption {
   margin: 0;
-  padding: 8px 20px 4px;
+  padding: 10px 24px 8px;
   min-height: 3.2em;
-  font: 600 18px/1.4 var(--font-ui, system-ui, sans-serif);
+  font: 500 19px/1.42 var(--font-ui, system-ui, sans-serif);
   text-align: center;
   text-wrap: balance;
+  color: var(--board-chalk);
+}
+
+/* Anlatımın metni: altyazının üstünde açılır, söylenen satırlar sırayla (en yenisi parlak). */
+.cx-board-transcript {
+  max-height: 38vh;
+  margin: 0 12px;
+  padding: 12px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 20px;
+  background: var(--board-surface);
+}
+
+.cx-board-transcript ol {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+
+.cx-board-transcript :is(li, p) {
+  margin: 0;
+  font: 400 15px/1.45 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-muted);
+}
+
+.cx-board-transcript li:last-child {
   color: var(--board-chalk);
 }
 
@@ -373,9 +439,9 @@ g[data-started="0"] .cx-board-general {
 .cx-board-controls {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 8px 14px 4px;
 }
 
 .cx-board-more {
@@ -385,7 +451,7 @@ g[data-started="0"] .cx-board-general {
 .cx-board-menu {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 8px);
+  top: calc(100% + 8px);
   z-index: 5;
   display: flex;
   min-width: 248px;
@@ -429,11 +495,37 @@ g[data-started="0"] .cx-board-general {
 }
 
 .cx-board-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   padding: 4px 12px 12px;
 }
 
-.cx-board-dock:empty {
-  padding: 0;
+/* Alttaki yazı alanı (her zaman): öğretmen anlatırken kapalı, soruda "Yukarıdan bir cevap seç", bitişte takip sorusu. */
+.cx-board-bar {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--board-chalk) 12%, transparent);
+  border-radius: 999px;
+  background: var(--board-bg);
+}
+
+.cx-board-bar-toggle {
+  border: 0;
+  background: transparent;
+}
+
+.cx-board-bar-toggle svg {
+  transition: transform 0.2s ease;
+}
+
+.cx-board-bar-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 
 .cx-board-ask {
@@ -452,13 +544,17 @@ g[data-started="0"] .cx-board-general {
   font: 500 12px/1.25 var(--font-mono, ui-monospace, monospace);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--board-amber);
+  color: var(--board-indigo);
 }
 
 .cx-board-ask-question {
   margin: 0;
-  font: 600 16px/1.35 var(--font-ui, system-ui, sans-serif);
+  font: 600 17px/1.35 var(--font-ui, system-ui, sans-serif);
   color: var(--board-chalk);
+}
+
+/* Soru açılınca odak programla başlığa taşınır (ekran okuyucu soruyu okur); çerçeve çizilmez, tıklanamaz bir başlık. */
+.cx-board .cx-board-ask-question:is(:focus, :focus-visible) {
   outline: none;
 }
 
@@ -515,12 +611,33 @@ g[data-started="0"] .cx-board-general {
 }
 
 .cx-board-input {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0;
-  padding: 12px 16px;
+  padding: 0 14px 0 18px;
   border-radius: 999px;
-  background: var(--board-bg);
-  font: 400 14px/1.3 var(--font-ui, system-ui, sans-serif);
+  background: var(--board-surface);
+  font: 400 16px/1.3 var(--font-ui, system-ui, sans-serif);
   color: var(--board-muted);
+}
+
+.cx-board-input span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-board-input svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  opacity: 0.5;
 }
 
 .cx-board-end {
@@ -545,8 +662,8 @@ g[data-started="0"] .cx-board-general {
 }
 
 .cx-board-note-chip[data-tone="warn"] {
-  background: color-mix(in srgb, var(--board-amber) 14%, var(--board-surface));
-  color: var(--board-amber);
+  background: color-mix(in srgb, var(--board-indigo) 14%, var(--board-surface));
+  color: var(--board-indigo);
 }
 
 .cx-board-note-chip svg {
@@ -556,9 +673,11 @@ g[data-started="0"] .cx-board-general {
 
 .cx-board-follow {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 8px;
-  padding: 4px 4px 4px 16px;
+  padding: 2px 2px 2px 16px;
   border-radius: 999px;
   background: var(--board-surface);
 }

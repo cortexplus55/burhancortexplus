@@ -21,6 +21,8 @@ export type AssetPath = {
   width?: number;
   /** Kapalı küçük şekil çizgi bitince dolar (elektron, ribozom). */
   fill?: boolean;
+  /** Dolgunun saydamlığı (0–1; varsayılan 1). Büyük gövde yarı saydam dolar (hücre zarının içi). */
+  tint?: number;
   dashed?: boolean;
 };
 

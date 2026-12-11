@@ -68,7 +68,7 @@ export const PLANE_ASSET: BoardAsset = {
         const span = 1.6;
         const from = { x: toX(a - span), y: toY(fa - slope * span) };
         const to = { x: toX(a + span), y: toY(fa + slope * span) };
-        paths.push(seg(linePath(from, to), { color: "amber", width: 4 }));
+        paths.push(seg(linePath(from, to), { color: "cyan", width: 4 }));
         paths.push(seg(circlePath(toX(a), toY(fa), 8), { color: "red", fill: true, width: 3 }));
         anchors.point = { x: toX(a), y: toY(fa), label: "Teğet noktası" };
         anchors.tangent = { x: to.x, y: to.y, label: "Teğet doğrusu" };

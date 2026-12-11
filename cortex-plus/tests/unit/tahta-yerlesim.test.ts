@@ -1,3 +1,4 @@
+import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import { BOARD_ASSETS, buildAsset } from "@/lib/board/assets";
 import { boxesOverlap } from "@/lib/board/geometry";
@@ -12,6 +13,8 @@ import { boardText, hasRawMarkup } from "@/lib/board/text";
   Newton'un 2. yasası, fotosentez, türev, Türkiye iklim tipleri) ağır sorunsuz yerleşir; hiçbir öğe tahtadan taşmaz,
   aynı anda görünen yazılar birbirine binmez, ekranda ham "_", "^", "$", ters bölü kalmaz.
 */
+
+const BOARD_ASSET_FILES = ["flow", "maps", "math", "physics", "science"].map((name) => `src/lib/board/assets/${name}.ts`);
 
 /** Bir anda görünen öğeler: silgi hedefleri, silgiden sonra görünmez. */
 function visibleAtEnd(model: BoardModel): BoardElement[] {
@@ -52,12 +55,30 @@ describe("örnek tahtalar", () => {
     });
   }
 
+  it("silgi sahibinin yan öğelerini de siler (şemanın yazıları, etiketin kılavuz çizgisi)", () => {
+    for (const id of BOARD_SAMPLE_IDS) {
+      const model = boardSampleModel(id);
+      const visible = new Set(visibleAtEnd(model).map((el) => el.id));
+      for (const el of model.elements) {
+        if (!visible.has(el.id)) continue;
+        const asset = /^(.+)-t\d+$/.exec(el.id);
+        if (asset && model.elements.some((owner) => owner.id === asset[1] && owner.kind === "path")) {
+          expect(visible.has(asset[1]!), `${id}: ${el.id} sahibi silindi ama yazısı duruyor`).toBe(true);
+        }
+        const leader = /^(.+)-line$/.exec(el.id);
+        if (leader && leader[1] !== "title" && model.elements.some((owner) => owner.id === leader[1] && owner.kind === "text")) {
+          expect(visible.has(leader[1]!), `${id}: ${el.id} etiketi silindi ama çizgisi duruyor`).toBe(true);
+        }
+      }
+    }
+  });
+
   it("etiketler kılavuz çizgisiyle şemaya bağlanır; etiketli şema ortalanır", () => {
     const model = boardSampleModel("hucre");
     const cell = model.elements.find((el) => el.id === "cell")!;
     expect(cell.kind).toBe("path");
     expect(Math.abs(cell.box.x + cell.box.w / 2 - BOARD_W / 2)).toBeLessThan(2);
-    expect(cell.box.w).toBeLessThanOrEqual(520.5);
+    expect(cell.box.w).toBeLessThanOrEqual(440.5);
     for (const id of ["lbl-nucleus", "lbl-mito", "lbl-golgi"]) {
       expect(model.elements.some((el) => el.id === id && el.kind === "text"), id).toBe(true);
       expect(model.elements.some((el) => el.id === `${id}-line` && el.kind === "path"), `${id}-line`).toBe(true);
@@ -151,6 +172,42 @@ describe("metin süzgeci ve el yazısı ölçüsü", () => {
       expect(hasRawMarkup(text), `${raw} → ${text}`).toBe(false);
       expect(text.length).toBeGreaterThan(0);
     }
+  });
+
+  it("küme ayracı kalır; yalnız LaTeX grup ayracı silinir", () => {
+    expect(boardText("A = {1, 2, 3}")).toBe("A = {1, 2, 3}");
+    expect(boardText("$A = \\{1, 2, 3\\}$")).toBe("A = {1, 2, 3}");
+    expect(boardText("{a, b} kümesi")).toBe("{a, b} kümesi");
+    expect(boardText("$\\text{hız}$ = {x | x > 0}")).toBe("hız = {x | x > 0}");
+    expect(boardText("\\{x\\}")).toBe("{x}");
+    expect(boardText("\\textbf{önemli} kural")).toBe("önemli kural");
+    expect(boardText("\\foo{a}{b} sonra {c}")).toBe("ab sonra {c}");
+    expect(boardText("x^{2} + v_{0}")).not.toMatch(/[{}]/);
+    expect(boardText("$\\frac{a}{b}$")).toBe("a/b");
+  });
+
+  it("kehribar tahtada yok: model \"amber\" yazarsa indigo olur; kod ve stil kehribar tonu taşımaz", () => {
+    const parsed = parseBoardScript(
+      {
+        title: "Deneme",
+        steps: [
+          { type: "write", text: "İpucu satırı", color: "amber" },
+          { type: "write", text: "Bilinmeyen renk", color: "mor" },
+          { type: "say", text: "Bak şimdi." },
+        ],
+      },
+      "Soru?",
+    );
+    const writes = parsed.script!.steps.filter((step) => step.type === "write");
+    expect(writes.map((step) => (step.type === "write" ? step.color : null))).toEqual(["indigo", "chalk"]);
+    const files = [
+      "src/styles/board.css",
+      "src/lib/board/paint.ts",
+      "src/lib/board/ask.ts",
+      "src/lib/board/samples.ts",
+      ...BOARD_ASSET_FILES,
+    ];
+    for (const file of files) expect(readFileSync(file, "utf8"), file).not.toMatch(/amber|#fbbf24|#f59e0b/i);
   });
 
   it("satıra bölme genişliği aşmaz", () => {

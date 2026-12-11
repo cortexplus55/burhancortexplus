@@ -9,7 +9,7 @@ import { ASK_COPY, askSpeech } from "@/lib/board/ask-copy";
  *
  *   - Doğru cevap → seçenek tahtaya yeşil yazılır, yanına ✓; açıklama söylenir; ders sürer.
  *   - İlk yanlış → seçenek yazılır ve kırmızıyla üstü çizilir; altına ipucu (en güçlü iki şıkkın farkı, doğruyu
- *     söylemeden) turuncu yazılır; ikinci hak verilir.
+ *     söylemeden) indigo yazılır (kehribar yalnız seri, Plus ve başarı); ikinci hak verilir.
  *   - İkinci yanlış → o seçenek de çizilir; doğrusu yeşil + ✓ yazılır ve açıklanır; ders sürer.
  *
  * Saf: tepki öğeleri sorunun yerleşimde ayrılan satırlarına (`ask.slots`) kurulur.
@@ -82,7 +82,7 @@ export function askReaction(ask: BoardAsk, picks: readonly number[]): AskOutcome
             x: slot.x + 12,
             y: slot.y,
             size: BOARD_FONT_SIZE.s,
-            color: "amber",
+            color: "indigo",
             anchor: "start",
             maxWidth: ask.slots.width - 24,
             role: "hint",

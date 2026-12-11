@@ -37,6 +37,7 @@ import {
   type BoardSize,
   type BoardStep,
 } from "@/lib/board/script";
+import { BOARD_MIN_TEXT, GENERAL_BADGE, formulaFontSize } from "@/lib/board/readability";
 import { boardCompareKey, boardSayText, boardText, boardWriteText } from "@/lib/board/text";
 import { askSpeech } from "@/lib/board/ask-copy";
 
@@ -56,7 +57,7 @@ const GAP = 26;
 const BOTTOM_LIMIT = BOARD_H - 60;
 const CONTENT_TOP = BOARD_HEADER_H + 10;
 /** Etiketlenecek şemanın en geniş hâli (iki yanda etiket boşluğu kalsın). */
-const LABELED_ASSET_MAX_W = 520;
+const LABELED_ASSET_MAX_W = 440;
 const ASSET_MAX_W = BOARD_W - BOARD_MARGIN * 2;
 const ASSET_DEFAULT_H = 520;
 /** Soru tepkileri için ayrılan alan: dört satır. */
@@ -255,6 +256,14 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
   let says = 0;
   /** Şemanın kendi yazıları (`layoutDraw` biriktirir; döngüden sonra şemanın arkasına dizilir). */
   const pendingTexts: BoardTextElement[] = [];
+  /**
+   * Yerleşimde yer kaplamayan yan öğeler (şemanın kendi yazıları, etiketin kılavuz çizgisi): sahibi silinince onlar da
+   * silinir. Yoksa taşmada tahta temizlenirken şemanın "x", "y" harfleri ve kılavuz çizgileri yerinde kalıyordu.
+   */
+  const satellites = new Map<string, string[]>();
+  const withSatellites = (ids: string[]) => [...new Set(ids.flatMap((id) => [id, ...(satellites.get(id) ?? [])]))];
+  /** Çizimin "Genel bilgi" etiketi: öğe yerleşince kutusu ayrılır (`layoutDraw` biriktirir). */
+  const pendingBadges: { element: BoardPathElement; badge: Pt }[] = [];
   /** Modelin verdiği kimlik → tahtadaki kimlik (temizlenmiş, tekil). */
   const alias = new Map<string, string>();
   const resolve = (target: string) => alias.get(target) ?? target;
@@ -280,8 +289,9 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
   };
   /** Taşma: başlık dışında her şey silinir (silgi öğesi), yazım içerik alanının başından sürer. */
   const clearBoard = (reason: string) => {
-    const targets = placer.contentIds();
-    if (!targets.length) return;
+    const owned = placer.contentIds();
+    if (!owned.length) return;
+    const targets = withSatellites(owned);
     const erase: BoardElement = {
       kind: "erase",
       id: unique("erase"),
@@ -292,7 +302,7 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
       targets,
     };
     elements.push(erase);
-    placer.remove(new Set(targets));
+    placer.remove(new Set(owned));
     repaired.push(reason);
   };
   /** Kutuyu yerleştirir: çakışmazsa olduğu yerde, çakışırsa aşağı; taşarsa tahta silinip baştan. */
@@ -304,25 +314,42 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
     }
     return { ...box, y: Math.min(y, Math.max(CONTENT_TOP, BOTTOM_LIMIT - box.h)) };
   };
+  /** Çizim "Genel bilgi" taşıyorsa etiketin satırı çizimin üstünde ayrılır; çizim o kadar aşağıdan başlar. */
+  const settleWithBadge = (raw: Box, general: boolean): { box: Box; badge: Pt | null } => {
+    if (!general) return { box: settle(raw), badge: null };
+    const pad = GENERAL_BADGE.h + 8;
+    const slot = settle({ ...raw, h: raw.h + pad });
+    const box = { ...raw, x: slot.x, y: slot.y + pad };
+    const x = clamp(box.x + box.w - GENERAL_BADGE.w, BOARD_MARGIN, BOARD_W - BOARD_MARGIN - GENERAL_BADGE.w);
+    return { box, badge: { x, y: slot.y } };
+  };
+  /** Etiketin yeri öğeye yazılır ve kutusu ayrılır (başka yazı üstüne binmesin). */
+  const placeBadge = (element: BoardTextElement | BoardPathElement, badge: Pt) => {
+    element.badge = { x: Math.round(badge.x), y: Math.round(badge.y) };
+    placer.add(`${element.id}-badge`, { x: badge.x, y: badge.y, w: GENERAL_BADGE.w, h: GENERAL_BADGE.h }, false);
+  };
 
   // Başlık bandı: sol üstte küçük italik soru, altında büyük başlık ve altını çizen ince çizgi.
   const questionText = boardWriteText(script.question, 120);
+  let titleY = 40;
   if (questionText) {
     const q = makeTextElement(
-      { id: unique("q"), text: questionText, x: BOARD_MARGIN, y: 44, size: BOARD_FONT_SIZE.s, color: "muted", anchor: "start", maxWidth: BOARD_W - BOARD_MARGIN * 2, italic: true, role: "question" },
+      { id: unique("q"), text: questionText, x: BOARD_MARGIN, y: 36, size: BOARD_FONT_SIZE.s, color: "muted", anchor: "start", maxWidth: BOARD_W - BOARD_MARGIN * 2, italic: true, role: "question" },
       0,
       order++,
     );
     q.lines = q.lines.slice(0, 2);
+    q.box = textBox(q.lines, q);
     push(q, true);
+    titleY = q.box.y + q.box.h + 18;
   }
   const titleText = boardWriteText(script.title, 40) || "Tahta";
   const title = makeTextElement(
-    { id: unique("title"), text: titleText, x: BOARD_MARGIN, y: 112, size: BOARD_FONT_SIZE.xl, color: "chalk", anchor: "start", maxWidth: BOARD_W - BOARD_MARGIN * 2, role: "title" },
+    { id: unique("title"), text: titleText, x: BOARD_MARGIN, y: titleY, size: BOARD_FONT_SIZE.xl, color: "chalk", anchor: "start", maxWidth: BOARD_W - BOARD_MARGIN * 2, role: "title" },
     0,
     order++,
   );
-  title.lines = title.lines.slice(0, 1);
+  title.lines = title.lines.slice(0, 2);
   title.box = textBox(title.lines, title);
   push(title, true);
   const underlineY = title.box.y + title.box.h + 8;
@@ -360,7 +387,9 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
         const anchor = step.align === "center" ? "middle" : "start";
         // Sol hizalı yazı en az 240 birimlik satır bulsun: sağ kenara dayanmış koordinat sola çekilir.
         const x = anchor === "middle" ? BOARD_W / 2 : Math.min(cx(step.x, BOARD_MARGIN), BOARD_W - BOARD_MARGIN - 240);
-        const maxWidth = anchor === "middle" ? BOARD_W - BOARD_MARGIN * 2 : BOARD_W - BOARD_MARGIN - x;
+        // "Genel bilgi" etiketi yazının sağında: satır ona yer bırakır (ortalı yazıda iki yandan).
+        const badgeRoom = step.general ? (GENERAL_BADGE.w + GENERAL_BADGE.gap) * (anchor === "middle" ? 2 : 1) : 0;
+        const maxWidth = (anchor === "middle" ? BOARD_W - BOARD_MARGIN * 2 : BOARD_W - BOARD_MARGIN - x) - badgeRoom;
         const draft = makeTextElement(
           { id, text, x, y: Number.isFinite(step.y) ? (step.y as number) : placer.flowY, size, color: step.color ?? "chalk", anchor, maxWidth: Math.max(240, maxWidth), general: step.general },
           beat,
@@ -373,6 +402,13 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
           order++,
         );
         push(element);
+        if (step.general) {
+          const lineH = element.size * element.lineHeight;
+          placeBadge(element, {
+            x: Math.min(element.box.x + element.box.w + GENERAL_BADGE.gap, BOARD_W - BOARD_MARGIN - GENERAL_BADGE.w),
+            y: element.box.y + Math.max(0, (lineH - GENERAL_BADGE.h) / 2),
+          });
+        }
         break;
       }
       case "formula": {
@@ -382,9 +418,11 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
           break;
         }
         const size = sizeOf(step.size, "l");
+        const font = formulaFontSize(size);
         const plain = boardText(`$${tex}$`);
-        const w = Math.min(BOARD_W - BOARD_MARGIN * 2, Math.max(120, plain.length * size * 0.5 + 40));
-        const h = size * 1.7;
+        const chip = step.general ? GENERAL_BADGE.w + 16 : 0;
+        const w = Math.min(BOARD_W - BOARD_MARGIN * 2, Math.max(120, plain.length * font * 0.72 + 60 + chip));
+        const h = Math.max(size * 1.7, font * 2.1);
         const x = clamp(Number.isFinite(step.x) ? (step.x as number) : BOARD_MARGIN, BOARD_MARGIN, BOARD_W - BOARD_MARGIN - w);
         const box = settle({ x, y: Number.isFinite(step.y) ? (step.y as number) : placer.flowY, w, h });
         push({ kind: "formula", id, beat, order: order++, cost: 18, box, tex, size, ...(step.general ? { general: true } : {}) });
@@ -395,6 +433,7 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
         const element = layoutDraw(step, id);
         if (element) {
           push(element);
+          for (const pending of pendingBadges.splice(0)) if (pending.element === element) placeBadge(element as BoardPathElement, pending.badge);
           drawings += 1;
         }
         break;
@@ -491,8 +530,12 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
           targets = placer.active.filter((item) => !item.header && boxesOverlap(region, item.box)).map((item) => item.id);
         }
         if (!targets.length) break;
+        // Etiketin kutusu yerleşimde ayrı durur; silinen öğeyle birlikte kalkar (yalnız etiket seçildiyse öğesi silinir).
+        targets = [...new Set(targets.map((target) => target.replace(/-badge$/, "")))];
+        const owned = targets;
+        targets = withSatellites(owned);
         elements.push({ kind: "erase", id, beat, order: order++, cost: 5, box: { x: 0, y: CONTENT_TOP, w: BOARD_W, h: BOARD_H - CONTENT_TOP }, targets });
-        placer.remove(new Set(targets));
+        placer.remove(new Set([...owned, ...owned.map((target) => `${target}-badge`)]));
         break;
       }
       case "figure": {
@@ -543,25 +586,28 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
         const w = drawing.w * scale;
         const h = drawing.h * scale;
         const x = isLabeled ? (BOARD_W - w) / 2 : clamp(Number.isFinite(step.x) ? (step.x as number) : (BOARD_W - w) / 2, BOARD_MARGIN, BOARD_W - BOARD_MARGIN - w);
-        const box = settle({ x, y: Number.isFinite(step.y) ? (step.y as number) : placer.flowY, w, h });
+        const { box, badge } = settleWithBadge({ x, y: Number.isFinite(step.y) ? (step.y as number) : placer.flowY, w, h }, Boolean(step.general));
         const parts = drawing.paths.map((p) => ({
           d: p.d,
           len: p.len,
           color: p.color ?? color,
           width: p.width ?? 4,
           ...(p.fill ? { fill: true } : {}),
+          ...(p.fill && p.tint !== undefined ? { tint: p.tint } : {}),
           ...(p.dashed ? { dashed: true } : {}),
         }));
         const element = makePathElement(id, parts, box, beat, order++, {
           transform: { x: box.x, y: box.y, scale },
           ...(step.general ? { general: true } : {}),
         });
+        if (badge) pendingBadges.push({ element, badge });
         const abs: Record<string, Pt> = {};
         for (const [name, anchor] of Object.entries(drawing.anchors)) abs[name] = { x: box.x + anchor.x * scale, y: box.y + anchor.y * scale };
         anchors.set(id, abs);
         // Şemanın kendi yazıları (kutu içi adlar, eksen harfleri) şemadan hemen sonra yazılır.
         for (const [n, text] of (drawing.texts ?? []).entries()) {
-          const size = text.size * scale;
+          // Şemanın kendi yazısı da en küçük tahta yazısının altına inmez (ekranda 11 px kuralı).
+          const size = Math.max(text.size * scale, BOARD_MIN_TEXT);
           const tx = box.x + text.x * scale;
           const ty = box.y + text.y * scale - size * 0.82;
           const t = makeTextElement(
@@ -570,6 +616,7 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
             0,
           );
           pendingTexts.push(t);
+          satellites.set(id, [...(satellites.get(id) ?? []), t.id]);
         }
         return element;
       }
@@ -578,6 +625,7 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
     const pts = (step.points ?? []).map((p) => ({ x: clamp(p.x, 0, BOARD_W), y: clamp(p.y, 0, BOARD_H) }));
     let seg: PathSeg | null = null;
     let box: Box | null = null;
+    let shapeBadge: Pt | null = null;
     if (shape === "circle" || shape === "ellipse" || shape === "rect") {
       const r = clamp(Number.isFinite(step.r) ? (step.r as number) : 80, 8, 420);
       const w = clamp(Number.isFinite(step.w) ? (step.w as number) : r * 2, 16, BOARD_W - BOARD_MARGIN * 2);
@@ -586,7 +634,9 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
       const bw = shape === "circle" ? size : w;
       const bh = shape === "circle" ? size : h;
       const x = clamp(Number.isFinite(step.x) ? (step.x as number) - (shape === "rect" ? 0 : bw / 2) : (BOARD_W - bw) / 2, BOARD_MARGIN, BOARD_W - BOARD_MARGIN - bw);
-      box = settle({ x, y: Number.isFinite(step.y) ? (step.y as number) - (shape === "rect" ? 0 : bh / 2) : placer.flowY, w: bw, h: bh });
+      const slot = settleWithBadge({ x, y: Number.isFinite(step.y) ? (step.y as number) - (shape === "rect" ? 0 : bh / 2) : placer.flowY, w: bw, h: bh }, Boolean(step.general));
+      box = slot.box;
+      shapeBadge = slot.badge;
       seg =
         shape === "rect"
           ? rectPath(box.x, box.y, box.w, box.h, 14)
@@ -599,7 +649,9 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
       const minX = Math.min(...pts.map((p) => p.x));
       const minY = Math.min(...pts.map((p) => p.y));
       const raw = { x: minX, y: minY, w: Math.max(4, Math.max(...pts.map((p) => p.x)) - minX), h: Math.max(4, Math.max(...pts.map((p) => p.y)) - minY) };
-      const placed = settle(raw);
+      const slot = settleWithBadge(raw, Boolean(step.general));
+      const placed = slot.box;
+      shapeBadge = slot.badge;
       const dy = placed.y - raw.y;
       const shifted = pts.map((p) => ({ x: p.x, y: p.y + dy }));
       box = placed;
@@ -613,6 +665,7 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
               : linePath(shifted[0]!, shifted[shifted.length - 1]!);
     }
     const element = makePathElement(id, [part(seg, color, 5)], box, beat, order++, step.general ? { general: true } : {});
+    if (shapeBadge) pendingBadges.push({ element, badge: shapeBadge });
     anchors.set(id, {
       center: { x: box.x + box.w / 2, y: box.y + box.h / 2 },
       left: { x: box.x, y: box.y + box.h / 2 },
@@ -689,9 +742,10 @@ export function layoutBoard(script: BoardScript): BoardLayoutResult {
       order,
     );
     order += 2;
-    // Kılavuz çizgisi yerleşimde yer kaplamaz; yazı kaplar.
+    // Kılavuz çizgisi yerleşimde yer kaplamaz; yazı kaplar (yazı silinince çizgisi de silinir).
     elements.push(line);
     byId.set(line.id, line);
+    satellites.set(element.id, [line.id]);
     push(element);
     return true;
   }

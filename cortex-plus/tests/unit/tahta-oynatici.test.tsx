@@ -11,6 +11,8 @@ import { BOARD_COPY } from "@/lib/board/copy";
   simge olmaması ve hareket azaltma. Kareler elle ilerletilir.
 */
 
+// next/font birim testinde çalışmaz; tahtanın yazı tipi sınıfı sahte (ilk açılış testleriyle aynı yol).
+vi.mock("@/components/board/board-fonts", () => ({ BOARD_FONT_CLASS: "board-fonts" }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
@@ -199,6 +201,8 @@ describe("tahta oynatıcısı", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(BOARD_COPY.showAll) }));
     clock.advance(32);
     expect(document.querySelector(".cx-board")!.getAttribute("data-status")).toBe("ended");
+    // Baştan oynat "…" menüsünde (referans düzeni: üstte beş kontrol).
+    fireEvent.click(more);
     fireEvent.click(document.querySelector<HTMLButtonElement>("[data-board-replay]")!);
     clock.advance(32);
     expect(document.querySelector(".cx-board")!.getAttribute("data-status")).toBe("playing");

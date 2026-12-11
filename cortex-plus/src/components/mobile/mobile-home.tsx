@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Camera, Layers, ListChecks, Mic, Plus, Presentation, SquareCheckBig } from "lucide-react";
+import { ArrowRight, Camera, Layers, ListChecks, Mic, Plus, SquareCheckBig } from "lucide-react";
 import { HomeSelectionContext } from "@/components/parity/home-selection";
 import {
   ASK_BAR_VOICE_LABEL,
@@ -23,8 +23,6 @@ import {
 import { setFocusPrepCookieClient } from "@/lib/learning/focus-prep";
 import { stepCreditCost } from "@/lib/learning/path-step-access";
 import { HOME_START_EVENT, HOME_VOICE_EVENT } from "@/lib/ui/home-events";
-import { BOARD_COPY, boardHref } from "@/lib/board/copy";
-import { primeBoardAudio } from "@/lib/board/audio-loader";
 import "@/styles/mobile.css";
 
 /**
@@ -95,7 +93,7 @@ export function MobileHome({
           (emptyState ?? null)
         )}
       </div>
-      <AskBar characterName={characterName} prepId={prep?.prepId ?? null} />
+      <AskBar characterName={characterName} />
     </>
   );
 }
@@ -212,13 +210,8 @@ function PrepFocus({ prep }: { prep: HomePrep }) {
  * Soru çubuğu (T-1): alt çubuğun 12 px üstünde, cam tepsi. Çubuğa dokunmak yazılı sohbeti, mikrofon sesli görüşmeyi
  * açar (öğretmen sohbeti bu sayfada dinler; kimse dinlemiyorsa ana ekrana gidilir ve ilk söz orada açılır).
  */
-function AskBar({ characterName, prepId = null }: { characterName: string; prepId?: string | null }) {
+function AskBar({ characterName }: { characterName: string }) {
   const router = useRouter();
-  // "Tahtada anlat" (11 Aralık 2026): seçili hazırlıkla tahta sayfası (soru orada yazılır).
-  const board = () => {
-    primeBoardAudio();
-    router.push(boardHref({ prepId }));
-  };
   const parts = askBarParts(characterName);
   const ask = () => {
     const event = new Event(HOME_START_EVENT, { cancelable: true });
@@ -238,9 +231,6 @@ function AskBar({ characterName, prepId = null }: { characterName: string; prepI
           <strong>{parts.name}</strong>
           {parts.rest}
         </span>
-      </button>
-      <button type="button" className="cxm-askbar-board" aria-label={BOARD_COPY.title} title={BOARD_COPY.title} onClick={board} data-ask-board>
-        <Presentation aria-hidden />
       </button>
       <button type="button" className="cxm-askbar-mic" aria-label={ASK_BAR_VOICE_LABEL} onClick={talk}>
         <Mic aria-hidden />

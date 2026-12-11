@@ -16,7 +16,7 @@ import { saveBoardLesson } from "@/lib/board/store";
  * listesi yazar (`script.ts`); yerleşim doğrulayıcısı (`layout.ts`) taşan ve çakışanı düzeltir; bozuk senaryo bir kez
  * yeniden yazılır, yine bozuksa düz anlatıma (Canlı Defter) düşülür (`generate.ts`).
  *
- * Kredi: ders + Canlı Defter ile aynı eylem kodu (`STUDY_PLAN_GENERATE`, 5 Kredi; Merkezi Kredi). Kredi motor kabuğunda
+ * Kredi: kendi eylem kodu (`BOARD_LESSON_GENERATE` → `board_lesson`, 5 Kredi; Merkezi Kredi). Kredi motor kabuğunda
  * bir kez ayrılır; tahta da düz anlatım da çıkmazsa iade edilir. Ses tahtanın kredisine dahildir: imzalı belirteç
  * yalnız BU tahtanın satırlarını seslendirir (`/api/learning/board/audio`).
  *
@@ -89,6 +89,24 @@ async function loadPrepContext(
   };
 }
 
+/**
+ * Şema sayfaları yalnız öğrencinin kendi, silinmemiş belgelerinden (sunucuda, kredi ayrılmadan önce). Hazırlığın
+ * kaynak listesi sahibine göre süzülse de şema adımı yalnız bu denetimden geçen belgeyi gösterir; geçmeyen sayfa
+ * yazara hiç sunulmaz, modelin yazdığı başka belge kimliği de düşer (`allowedFigures`). Okuma düşerse hiçbir şema yok.
+ */
+async function ownedFigures(
+  service: Parameters<typeof loadPrepChatGrounding>[0],
+  userId: string,
+  figures: PrepContext["figures"],
+): Promise<PrepContext["figures"]> {
+  const ids = [...new Set(figures.map((figure) => figure.documentId))];
+  if (!ids.length) return [];
+  const { data, error } = await service.from("documents").select("id").in("id", ids).eq("user_id", userId).is("deleted_at", null);
+  if (error || !Array.isArray(data)) return [];
+  const owned = new Set(data.map((row) => String((row as { id: unknown }).id)));
+  return figures.filter((figure) => owned.has(figure.documentId));
+}
+
 function resultTitle(result: BoardResult): string {
   return result.mode === "board" ? result.model.title : result.title;
 }
@@ -105,6 +123,7 @@ export async function POST(request: Request) {
   // Kredi ayrılmadan önce: hazırlık başkasınınsa ya da yoksa ücret yok.
   const prep = prepId ? await loadPrepContext(service, userId, prepId, question) : null;
   if (prep === "missing") return errorResponse(404, "prep_not_found");
+  if (prep) prep.figures = await ownedFigures(service, userId, prep.figures);
 
   const characterId = teacherCharacterFromMetadata(userMetadata);
   const character = teacherCharacter(characterId);

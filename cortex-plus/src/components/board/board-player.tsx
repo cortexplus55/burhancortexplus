@@ -6,10 +6,12 @@ import {
   Captions,
   CaptionsOff,
   Check,
+  ChevronUp,
   Download,
   FileStack,
   MoreHorizontal,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   Send,
@@ -19,7 +21,6 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { LivePen } from "@/components/parity/live-notebook/live-controls";
 import { BoardStage } from "@/components/board/board-stage";
 import { createBoardRenderer, type BoardRenderer, type StageGeometry } from "@/components/board/board-engine";
 import { BOARD_COPY } from "@/lib/board/copy";
@@ -28,16 +29,20 @@ import { askOpenOptions, findAsk } from "@/lib/board/ask";
 import { BoardAudioLoader, boardAudioElement, boardAudioFetcher, type BoardTrack } from "@/lib/board/audio-loader";
 import type { BoardElement, BoardModel } from "@/lib/board/model";
 import { BOARD_H, BOARD_W } from "@/lib/board/script";
-import "@/styles/live-notebook.css";
+import { boardFitScale } from "@/lib/board/readability";
 import "@/styles/board.css";
+import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
- * Tahta oynatıcısı (11 Aralık 2026): tam ekran koyu, noktalı tahta; üstte başlık ve kapat, ortada ölçekli tahta ve
- * kalem (öğretmenin adıyla), altında altyazı, kontrol satırı (oynat/duraklat, ses, hız, altyazı, "…") ve giriş alanı.
+ * Tahta oynatıcısı (11 Aralık 2026): tam ekran koyu, noktalı tahta; üstte başlık (solda) ve kapat (sağda), altında sağa
+ * yaslı kontrol satırı (oynat/duraklat, ses, hız, altyazı, "…"), ortada ölçekli tahta ve kurşun kalem (öğretmenin adı
+ * altında), altta büyük altyazı ve her zaman bir yazı alanı (anlatırken kapalı; soluna "Anlatımın metni"). Görünüm
+ * ürün sahibinin gösterdiği ekran görüntüsüne göre.
  *
  * Akış: vuruşlar sırayla çizilir ve seslendirilir; "Sıra sende" sorusunda tahta durur ve giriş alanı "Yukarıdan bir
  * cevap seç" olur; yanlışta ipucu ve ikinci hak, ikinci yanlışta doğrusu yeşil. Bitince "Şimdi beni kendi ders
  * notlarınla dene": takip sorusu yazılır. Hazırlıktan açıldıysa tahtanın son hâli "Tahta notu" olarak kaydedilir.
+ * Tahta okunur ölçekte sığmazsa alan kayar ve yazılan yeri izler (ekranda yazı 11 px'in altına inmez).
  *
  * Durum makinesi saf (`playback.ts`); çizim DOM'a doğrudan yazılır (`board-engine.ts`); React yalnız arayüz
  * parçalarını (altyazı, soru kartı, düğmeler) değişince çizer.
@@ -107,6 +112,9 @@ function prefersReduced(): boolean {
 
 const LETTERS = ["A", "B", "C"];
 
+/** Öğrenci tahtayı kendisi kaydırınca kalem izlemesinin bekleme süresi. */
+const USER_SCROLL_HOLD_MS = 4_000;
+
 export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFollowUp, onClose, onExport, demo = false, notice = null }: BoardPlayerProps) {
   const playbackRef = useRef<BoardPlayback | null>(null);
   if (!playbackRef.current) playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
@@ -117,6 +125,8 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
   const [noteState, setNoteState] = useState<"idle" | "saved" | "failed" | "cram">("idle");
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [follow, setFollow] = useState("");
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [spoken, setSpoken] = useState<string[]>([]);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const penRef = useRef<HTMLDivElement | null>(null);
@@ -218,24 +228,64 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
   );
 
   // ── Yerleşim: tahtayı görünür alana sığdır ──────────────────────────────────────────────────────────────
+  // Ölçek yazıyı 11 px'in altına indirmez (`boardFitScale`): tahta okunur ölçekte sığmazsa alan kayar ve yazılan yeri
+  // izler. Öğrenci kendisi kaydırırsa izleme bir süre durur (`USER_SCROLL_HOLD_MS`).
+  const userScrollAtRef = useRef(0);
+  const followRef = useRef<{ top: number; left: number; at: number } | null>(null);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const stage = stageRef.current;
     if (!viewport || !stage) return;
     const fit = () => {
       const rect = viewport.getBoundingClientRect();
-      const scale = Math.max(0.1, Math.min(rect.width / BOARD_W, rect.height / BOARD_H));
-      const x = (rect.width - BOARD_W * scale) / 2;
-      const y = Math.max(0, (rect.height - BOARD_H * scale) / 2);
+      if (rect.width < 1 || rect.height < 1) return;
+      const { scale, scrollX, scrollY } = boardFitScale(rect.width, rect.height);
+      const x = scrollX ? 0 : (rect.width - BOARD_W * scale) / 2;
+      const y = scrollY ? 0 : Math.max(0, (rect.height - BOARD_H * scale) / 2);
       geometryRef.current = { scale, x, y };
+      viewport.dataset.scroll = scrollX ? "xy" : scrollY ? "y" : "none";
       stage.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(4)})`;
     };
     fit();
+    const markUser = () => {
+      userScrollAtRef.current = performance.now();
+    };
+    viewport.addEventListener("wheel", markUser, { passive: true });
+    viewport.addEventListener("touchstart", markUser, { passive: true });
+    viewport.addEventListener("keydown", markUser);
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(fit);
     observer.observe(viewport);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener("wheel", markUser);
+      viewport.removeEventListener("touchstart", markUser);
+      viewport.removeEventListener("keydown", markUser);
+    };
   }, []);
+
+  const followPen = useCallback(() => {
+    const viewport = viewportRef.current;
+    const point = rendererRef.current?.focus();
+    if (!viewport || !point || typeof viewport.scrollTo !== "function") return;
+    if (viewport.dataset.scroll === "none" || !viewport.dataset.scroll) return;
+    const now = performance.now();
+    if (now - userScrollAtRef.current < USER_SCROLL_HOLD_MS) return;
+    const g = geometryRef.current;
+    const py = g.y + point.y * g.scale;
+    const px = g.x + point.x * g.scale;
+    const height = viewport.clientHeight;
+    const width = viewport.clientWidth;
+    let top = viewport.scrollTop;
+    let left = viewport.scrollLeft;
+    if (py > top + height * 0.78 || py < top + height * 0.12) top = Math.max(0, py - height * 0.45);
+    if (viewport.dataset.scroll === "xy" && (px > left + width * 0.85 || px < left + width * 0.1)) left = Math.max(0, px - width * 0.5);
+    if (top === viewport.scrollTop && left === viewport.scrollLeft) return;
+    const last = followRef.current;
+    if (last && Math.abs(last.top - top) < 24 && Math.abs(last.left - left) < 24 && now - last.at < 700) return;
+    followRef.current = { top, left, at: now };
+    viewport.scrollTo({ top, left, behavior: playback.state.reducedMotion ? "auto" : "smooth" });
+  }, [playback]);
 
   // ── Kare döngüsü ─────────────────────────────────────────────────────────────────────────────────────────
   const extrasRef = useRef(extrasForEngine);
@@ -253,6 +303,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
       last = now;
       handleEvents(playback.tick(dt));
       renderer.render(model, playback.state, extrasRef.current);
+      followPen();
       const next = uiFrom(playback.state);
       setUi((prev) => (sameUi(prev, next) ? prev : next));
       frame = window.requestAnimationFrame(step);
@@ -263,7 +314,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
       renderer.destroy();
       rendererRef.current = null;
     };
-  }, [model, playback, handleEvents]);
+  }, [model, playback, handleEvents, followPen]);
 
   useEffect(() => {
     rendererRef.current?.refresh();
@@ -333,6 +384,10 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
 
   const replay = useCallback(() => {
     setMenuOpen(false);
+    setSpoken([]);
+    userScrollAtRef.current = 0;
+    const viewport = viewportRef.current;
+    if (viewport && typeof viewport.scrollTo === "function") viewport.scrollTo({ top: 0, left: 0 });
     handleEvents(playback.replay());
     setUi(uiFrom(playback.state));
   }, [handleEvents, playback]);
@@ -406,6 +461,13 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
     if (ui.askId) askHeadingRef.current?.focus({ preventScroll: true });
   }, [ui.askId]);
 
+  // Söylenen her altyazı dökümde bir kez (aynı satır art arda yazılmaz).
+  useEffect(() => {
+    const line = ui.caption;
+    if (!line) return;
+    setSpoken((prev) => (prev[prev.length - 1] === line ? prev : [...prev, line].slice(-40)));
+  }, [ui.caption]);
+
   const ask = ui.askId ? findAsk(model, ui.askId) : null;
   const picks = ask ? (ui.picks[ask.id] ?? []) : [];
   const open = ask ? askOpenOptions(ask, picks) : [];
@@ -417,8 +479,12 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
   const label = [model.title, ...model.summary].join(". ");
 
   return (
-    <div className="cx-board" data-status={ui.status} data-captions={captions ? "on" : "off"}>
+    <div className={`cx-board ${BOARD_FONT_CLASS}`} data-status={ui.status} data-captions={captions ? "on" : "off"}>
       <header className="cx-board-top">
+        <div className="cx-board-heading">
+          <p className="cx-board-title">{BOARD_COPY.title}</p>
+          {demo ? <span className="cx-board-badge">{BOARD_COPY.demoKicker}</span> : null}
+        </div>
         {onClose ? (
           <button type="button" className="cx-board-icon" aria-label={BOARD_COPY.close} onClick={onClose}>
             <X aria-hidden />
@@ -428,28 +494,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
             <X aria-hidden />
           </Link>
         )}
-        <div className="cx-board-heading">
-          <p className="cx-board-title">{BOARD_COPY.title}</p>
-          {demo ? <span className="cx-board-badge">{BOARD_COPY.demoKicker}</span> : null}
-        </div>
-        <button type="button" className="cx-board-icon" aria-label={BOARD_COPY.replay} title={BOARD_COPY.replay} onClick={replay} data-board-replay>
-          <RotateCcw aria-hidden />
-        </button>
       </header>
-
-      {notice ? <p className="cx-board-notice">{notice}</p> : null}
-
-      <div className="cx-board-viewport" ref={viewportRef}>
-        <BoardStage ref={stageRef} elements={stageElements} label={label} />
-        <div ref={penRef} className={paused ? "cx-board-pen" : "cx-board-pen lw-playing"} aria-hidden>
-          <LivePen />
-          <span className="cx-board-pen-tag">{teacherName}</span>
-        </div>
-      </div>
-
-      <p className="cx-board-caption" aria-live="polite" data-board-caption hidden={!captions || !caption}>
-        {caption}
-      </p>
 
       <div className="cx-board-controls" role="toolbar" aria-label={BOARD_COPY.title}>
         <button type="button" className="cx-board-ctl" aria-label={paused || ended ? BOARD_COPY.play : BOARD_COPY.pause} aria-pressed={!paused && !ended} onClick={togglePlay} data-board-play>
@@ -489,7 +534,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
           </button>
           {menuOpen ? (
             <div ref={menuRef} id={menuId} role="menu" className="cx-board-menu">
-              <button type="button" role="menuitem" onClick={replay}>
+              <button type="button" role="menuitem" onClick={replay} data-board-replay>
                 <RotateCcw aria-hidden /> {BOARD_COPY.replay}
               </button>
               {!ended ? (
@@ -530,6 +575,34 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
           ) : null}
         </div>
       </div>
+      {notice ? <p className="cx-board-notice">{notice}</p> : null}
+
+      <div className="cx-board-viewport" ref={viewportRef}>
+        <BoardStage ref={stageRef} elements={stageElements} label={label} />
+        <div ref={penRef} className={paused ? "cx-board-pen" : "cx-board-pen is-writing"} aria-hidden>
+          <Pencil className="cx-board-pen-icon" strokeWidth={2.2} />
+          <span className="cx-board-pen-tag">{teacherName}</span>
+        </div>
+      </div>
+
+      {transcriptOpen ? (
+        <section className="cx-board-transcript" id={`${menuId}-transcript`} aria-label={BOARD_COPY.transcript}>
+          {spoken.length ? (
+            <ol>
+              {spoken.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ol>
+          ) : (
+            <p>{BOARD_COPY.transcriptEmpty}</p>
+          )}
+        </section>
+      ) : null}
+
+      {/* Soru beklerken soru kartta yazılı: altyazı aynı cümleyi ikinci kez göstermez (tepki cümlesi yine görünür). */}
+      <p className="cx-board-caption" aria-live="polite" data-board-caption hidden={!captions || !caption || ui.status === "asking"}>
+        {caption}
+      </p>
 
       <div className="cx-board-dock">
         {ask ? (
@@ -559,9 +632,6 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
                 );
               })}
             </div>
-            <p className="cx-board-input cx-board-input--ask" aria-hidden>
-              {BOARD_COPY.askInput}
-            </p>
           </section>
         ) : ended ? (
           <div className="cx-board-end">
@@ -574,23 +644,41 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
                 {BOARD_COPY.noteFailed}
               </p>
             ) : null}
-            {onFollowUp ? (
-              <form className="cx-board-follow" onSubmit={submitFollow}>
-                <input
-                  className="cx-board-follow-input"
-                  value={follow}
-                  onChange={(event) => setFollow(event.target.value)}
-                  placeholder={BOARD_COPY.followPlaceholder}
-                  aria-label={BOARD_COPY.endLine}
-                  maxLength={400}
-                />
-                <button type="submit" className="cx-board-follow-send" aria-label={BOARD_COPY.followSend()} disabled={!follow.trim()}>
-                  <Send aria-hidden />
-                </button>
-              </form>
-            ) : null}
           </div>
         ) : null}
+        <div className="cx-board-bar">
+          <button
+            type="button"
+            className="cx-board-icon cx-board-bar-toggle"
+            aria-label={transcriptOpen ? BOARD_COPY.transcriptHide : BOARD_COPY.transcriptShow}
+            aria-expanded={transcriptOpen}
+            aria-controls={transcriptOpen ? `${menuId}-transcript` : undefined}
+            onClick={() => setTranscriptOpen((on) => !on)}
+            data-board-transcript
+          >
+            <ChevronUp aria-hidden />
+          </button>
+          {ended && onFollowUp ? (
+            <form className="cx-board-follow" onSubmit={submitFollow}>
+              <input
+                className="cx-board-follow-input"
+                value={follow}
+                onChange={(event) => setFollow(event.target.value)}
+                placeholder={BOARD_COPY.followPlaceholder}
+                aria-label={BOARD_COPY.endLine}
+                maxLength={400}
+              />
+              <button type="submit" className="cx-board-follow-send" aria-label={BOARD_COPY.followSend()} disabled={!follow.trim()}>
+                <Send aria-hidden />
+              </button>
+            </form>
+          ) : (
+            <p className={ask ? "cx-board-input cx-board-input--ask" : "cx-board-input"} aria-hidden>
+              <span>{ask ? BOARD_COPY.askInput : ended ? BOARD_COPY.endLine : BOARD_COPY.talking}</span>
+              <Send aria-hidden />
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

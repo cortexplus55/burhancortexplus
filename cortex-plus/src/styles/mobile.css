@@ -1738,28 +1738,6 @@ html.cx-native .cx-skel--web {
   font-weight: 600;
   color: var(--cx-text-primary);
 }
-/* "Tahtada anlat" (11 Aralık 2026): mikrofonun solunda, zeminsiz simge; dokunma alanı 44 px. */
-.cxm-askbar-board {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--cx-text-secondary);
-  cursor: pointer;
-}
-.cxm-askbar-board svg {
-  width: 20px;
-  height: 20px;
-}
-.cxm-askbar-board:focus-visible {
-  outline: 2px solid var(--cx-focus, #22d3ee);
-  outline-offset: 2px;
-}
 /* Görünen daire 40 px (tasarım), dokunma alanı 44 px. */
 .cxm-askbar-mic {
   position: relative;

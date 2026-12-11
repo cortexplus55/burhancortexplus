@@ -42,8 +42,8 @@ export const FORCE_ASSET: BoardAsset = {
       anchors.friction = { x: 70, y: 226, label: "Sürtünme" };
     }
     if (forces.has("weight")) {
-      paths.push(seg(arrowPath({ x: 230, y: 190 }, { x: 230, y: 320 }), { color: "amber", width: 5 }));
-      texts.push({ text: "G", x: 252, y: 314, size: 30, color: "amber", anchor: "start" });
+      paths.push(seg(arrowPath({ x: 230, y: 190 }, { x: 230, y: 320 }), { color: "cyan", width: 5 }));
+      texts.push({ text: "G", x: 252, y: 314, size: 30, color: "cyan", anchor: "start" });
       anchors.weight = { x: 230, y: 320, label: "Ağırlık" };
     }
     if (forces.has("normal")) {
@@ -82,8 +82,8 @@ export const CIRCUIT_ASSET: BoardAsset = {
     // Sol kenar: üreteç (uzun + kısa çizgi).
     if (parts.has("battery")) {
       paths.push(seg(linePath({ x: left, y: top }, { x: left, y: 130 }), { width: 4 }));
-      paths.push(seg(linePath({ x: left - 30, y: 130 }, { x: left + 30, y: 130 }), { width: 5, color: "amber" }));
-      paths.push(seg(linePath({ x: left - 16, y: 150 }, { x: left + 16, y: 150 }), { width: 8, color: "amber" }));
+      paths.push(seg(linePath({ x: left - 30, y: 130 }, { x: left + 30, y: 130 }), { width: 5, color: "cyan" }));
+      paths.push(seg(linePath({ x: left - 16, y: 150 }, { x: left + 16, y: 150 }), { width: 8, color: "cyan" }));
       paths.push(seg(linePath({ x: left, y: 150 }, { x: left, y: bottom }), { width: 4 }));
       anchors.battery = { x: left, y: 140, label: "Üreteç" };
     } else {
@@ -104,9 +104,9 @@ export const CIRCUIT_ASSET: BoardAsset = {
     // Sağ kenar: ampul.
     if (parts.has("bulb")) {
       paths.push(seg(linePath({ x: right, y: top }, { x: right, y: 120 }), { width: 4 }));
-      paths.push(seg(circlePath(right, 150, 30), { width: 4, color: "amber" }));
-      paths.push(seg(linePath({ x: right - 20, y: 130 }, { x: right + 20, y: 170 }), { width: 3, color: "amber" }));
-      paths.push(seg(linePath({ x: right + 20, y: 130 }, { x: right - 20, y: 170 }), { width: 3, color: "amber" }));
+      paths.push(seg(circlePath(right, 150, 30), { width: 4, color: "cyan" }));
+      paths.push(seg(linePath({ x: right - 20, y: 130 }, { x: right + 20, y: 170 }), { width: 3, color: "cyan" }));
+      paths.push(seg(linePath({ x: right + 20, y: 130 }, { x: right - 20, y: 170 }), { width: 3, color: "cyan" }));
       paths.push(seg(linePath({ x: right, y: 180 }, { x: right, y: bottom }), { width: 4 }));
       anchors.bulb = { x: right + 30, y: 150, label: "Ampul" };
     } else {
