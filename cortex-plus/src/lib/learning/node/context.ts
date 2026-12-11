@@ -19,7 +19,11 @@ import { bodySchema } from "@/lib/learning/node/schema";
 import { loadLessonReviewCards } from "@/lib/learning/node/misconceptions";
 
 export type NodeCaller = { userId: string; service: SupabaseClient };
-export type NodeRequestOptions = { origin: string };
+/**
+ * `prefetch` (10 Aralık 2026, T-2): imzalı iç istek, ilk dersin önden yazımı. Öğrenci açmıyor: kilitli düğüm açılmaz
+ * (durum değişmez, 403 de yok); yazım yalnız işaretli ilk ders düğümünde (`runFirstLessonPrefetch`).
+ */
+export type NodeRequestOptions = { origin: string; prefetch?: boolean };
 
 /**
  * Açılış dışındaki eylemler (yönlendiricideki `case`ler). Bunlar içerik üretmez, konunun belgesine bakmaz: konu
@@ -73,7 +77,8 @@ export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options
   // eski "kendi düğümünü aç" kaydıyla açılmış adım açılır. İleri atlama yok: sırası gelmemiş kilitli adım 403. Kilitli
   // etkin adım (eski kayıt) açılırken ready olur; bitirme kilitli satırı reddeder. Etkin adım yalnız kilitli satırda
   // sorulur (normal açılışta ek sorgu yok). Atla (`skip`) kararını SQL verir (`skip_exam_prep_node`).
-  if (node.status === "locked" && action !== "skip") {
+  const prefetch = options.prefetch === true;
+  if (node.status === "locked" && action !== "skip" && !prefetch) {
     const activeId = await activePathNodeId(service, prepId);
     if (!mayOpenPathStep({ id: node.id as string, status: node.status as string }, activeId)) {
       return errorResponse(403, "node_locked");
@@ -186,6 +191,7 @@ export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options
     action,
     lessonFormat,
     teachingV2,
+    prefetch,
     prep,
     node,
     sessionMeta,

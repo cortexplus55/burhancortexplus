@@ -85,6 +85,20 @@ export type GenerationWaitCardProps = {
   onClose?: () => void;
   headingLevel?: 1 | 2;
   className?: string;
+  /**
+   * Yol adımının bekleme ekranı (10 Aralık 2026, T-2): mobilde tam ekran, masaüstünde kart; aşamalar GERÇEK aşama
+   * kaydından (`node-stage.ts`), zamanla ilerleyen tahmin yok. Verilmezse bugünkü (Stüdyo) görünümü.
+   */
+  stageView?: WaitStageView | null;
+};
+
+export type WaitStageView = {
+  kicker: string | null;
+  heading: { lead: string; emphasis: string };
+  subline: string | null;
+  labels: [string, string, string];
+  active: 0 | 1 | 2;
+  refundLine: string;
 };
 
 export function GenerationWaitCard({
@@ -108,6 +122,7 @@ export function GenerationWaitCard({
   onClose,
   headingLevel = 2,
   className,
+  stageView = null,
 }: GenerationWaitCardProps) {
   const [reviewShown, setReviewShown] = useState(false);
   const [openedAt] = useState(() => Date.now());
@@ -147,6 +162,82 @@ export function GenerationWaitCard({
             </button>
           ) : null}
         </div>
+      </div>
+    );
+  }
+
+  if (stageView) {
+    return (
+      <div className={cn("gw-card gw-card--node", className)} role="status" aria-live="polite" data-feature={feature ?? undefined} data-node-wait>
+        <div className="gw-node-top">
+          {onClose ? (
+            <button type="button" className="gw-node-close" onClick={onClose} aria-label="Kapat">
+              <X aria-hidden />
+            </button>
+          ) : (
+            <span className="gw-node-close-space" aria-hidden />
+          )}
+          {stageView.kicker ? <p className="gw-node-kicker">{stageView.kicker}</p> : null}
+          <span className="gw-node-close-space" aria-hidden />
+        </div>
+        <Heading className="gw-node-title">
+          {stageView.heading.lead} <em>{stageView.heading.emphasis}</em>
+        </Heading>
+        {stageView.subline ? <p className="gw-node-sub">{stageView.subline}</p> : null}
+        <div className="gw-node-progress">
+          <span className="gw-node-ring" aria-hidden />
+          {stepsSlot ?? (
+            <ol className="gw-node-stages" aria-label="Hazırlık aşamaları">
+              {stageView.labels.map((label, index) => {
+                const state = index < stageView.active ? "done" : index === stageView.active ? "active" : "pending";
+                return (
+                  <li key={label} className={cn("gw-node-stage", `is-${state}`)} data-state={state}>
+                    <span className="gw-node-dot" aria-hidden>
+                      {state === "done" ? <Check /> : null}
+                    </span>
+                    <span className="gw-node-stage-label">{label}</span>
+                    {state === "active" && estimate ? (
+                      <span className="gw-node-eta" data-testid="generation-estimate">
+                        {estimate}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+        {promised && promised > 0 ? (
+          <div
+            className="gw-meter"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={promised}
+            aria-valuenow={Math.min(promised, ready ?? 0)}
+            aria-label="Hazırlanıyor"
+          >
+            <span style={{ width: `${Math.min(100, Math.round(((ready ?? 0) / promised) * 100))}%` }} />
+          </div>
+        ) : null}
+        {note ? <p className="gw-note">{note}</p> : null}
+        {long ? <p className="gw-note">{GENERATION_WAIT_COPY.leaveOk}</p> : null}
+        {showSlow ? (
+          <div className="gw-slow">
+            <p className="gw-slow-title">{GENERATION_WAIT_COPY.slowTitle}</p>
+            <p>{GENERATION_WAIT_COPY.slowBody}</p>
+            {onRetry ? (
+              <button type="button" className="gw-secondary" onClick={onRetry}>
+                <RotateCcw className="h-4 w-4" aria-hidden />
+                {GENERATION_WAIT_COPY.retry}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {reviewPrepId ? <WaitReviewGame prepId={reviewPrepId} onShown={setReviewShown} /> : null}
+        <div className="gw-warmup">
+          <GenerationWarmup topic={topic ?? ""} collapsed={reviewShown} />
+        </div>
+        <p className="gw-node-refund">{stageView.refundLine}</p>
       </div>
     );
   }

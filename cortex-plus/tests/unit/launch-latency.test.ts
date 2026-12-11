@@ -104,7 +104,9 @@ describe("konu testi: öğrenci beklerken yalnız pedagojik sorun için tur aç�
   it("node rotası: her yazım öğrenci isteğidir (önceden yazım yok, 3 Aralık 2026), urgent; deadline istek saatinden", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
     expect(route).toContain("urgent: true,");
-    expect(route).not.toContain("input.charge");
+    // Kredisiz yazımın tek yolu ilk dersin önden yazımı (10 Aralık 2026, T-2): yalnız imzalı istekte.
+    expect(route.match(/input\.charge/g)?.length ?? 0).toBe(1);
+    expect(route).toContain("...(prefetch ? { charge: false } : {})");
     expect(route).toContain("const startedAt = input.requestStartedAt ?? Date.now();");
     expect(route).toContain("requestStartedAt: requestStarted,");
   });

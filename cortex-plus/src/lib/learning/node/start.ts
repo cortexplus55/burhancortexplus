@@ -3,8 +3,9 @@
  * son kontrol, hazır olma, boşluk, tekrar) → konu yönlendirme → tekrarla/incele → hak ve sayaç → kaynak → kayıt ve
  * kredi → üretim (uzun adım istenirse yanıttan sonra, kalıcı iş).
  *
- * 3 Aralık 2026 (Merkezi Kredi): önceden yazım tümüyle kalktı (sıradakinin yazımı, ısınma, hazır/süren içeriğin
- * devralınması, konu testinin derse göre yenilenmesi). İçerik yalnız öğrenci `Aç ({X} Kredi)` deyince üretilir.
+ * 3 Aralık 2026 (Merkezi Kredi): önceden yazım tümüyle kalktı (sıradakinin yazımı, ısınma, konu testinin derse göre
+ * yenilenmesi). İçerik yalnız öğrenci `Aç ({X} Kredi)` deyince üretilir. TEK istisna (10 Aralık 2026, T-2): hesabın ilk
+ * hazırlığının ilk dersi kurulumdan sonra önden yazılır (`first-lesson-prefetch.ts`); açılınca 5 Kredi düşer.
  * Merkezi Kredi (3 Aralık 2026): paket kilidi ve ücretsiz sayaç yok; adımı açan tek koşul kredinin yetmesi (yetmezse
  * 402 `INSUFFICIENT_CREDITS`).
  */
@@ -29,6 +30,9 @@ import { reopensSavedByDefault } from "@/lib/learning/free-restudy";
 import { resolveStartSource } from "@/lib/learning/node/source";
 import { reserveStartAttempt } from "@/lib/learning/node/reserve";
 import { runStartGeneration } from "@/lib/learning/node/generation";
+import { writeNodeStage } from "@/lib/learning/node-stage";
+import { isFirstLessonPrefetchNode } from "@/lib/learning/first-lesson-prefetch";
+import { runFirstLessonPrefetch, serveFirstLessonPrefetch } from "@/lib/learning/node/first-lesson";
 import { env } from "@/lib/env";
 import { openRewriteLeadStream } from "@/lib/learning/node/rewrite-lead-stream";
 import { servePoolOral, servePoolContent } from "@/lib/learning/node/pool-start";
@@ -40,6 +44,10 @@ const TWIN_RESUME_MS = 3 * 60_000;
 export async function startAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, teachingV2, prep, node, kind, oralCount, requestedTopic, oralTopicIds, oralMultiTopic, oralSameTopic, difficulty, voiceMode, mood, lessonReviewCards } = context;
   let { sessionMeta, topic, topicDocumentId, topicNodeId, topicSourceRefs, topicLabel, topicWiden, title } = context;
+  // İlk dersin önden yazımı (10 Aralık 2026, T-2): imzalı iç istek kendi yolundan; öğrencinin açılışı buraya gelmez.
+  if (context.prefetch) return runFirstLessonPrefetch(context);
+  // Bekleme ekranının aşaması sıfırdan (10 Aralık 2026, T-2): önceki açılışın kaydı yeni beklemede görünmesin.
+  void writeNodeStage(userId, nodeId, { stage: 0, pages: null, documentFree: false });
 
 
   // Stage 8: same clientRequestId → reuse attempt (no second charge / content).
@@ -221,6 +229,20 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
   // "Farklı anlat" (3 Kasım 2026): öğrenci yeni anlatım istedi; havuzdaki aynı ders yeniden açılmaz, aşağıdaki ücretli
   // üretim yolu (belgeli dersle aynı kredi kuralı) havuz anlatımını "farklı anlat" girdisi olarak kullanır.
   const rewriteLesson = kind === "lesson" && parsed.data.rewrite === true;
+  // Önden yazılmış ilk ders (10 Aralık 2026, T-2): yalnız işaretli düğümde tabloya bakılır (öbür açılışlarda sorgu yok).
+  // Hazırsa 5 Kredi düşer ve hemen açılır; yazım sürüyorsa devralınır. Yoksa aşağıdaki soğuk yazım.
+  if (
+    kind === "lesson" &&
+    teachingV2 &&
+    !voiceSession &&
+    !rewriteLesson &&
+    parsed.data.replay !== true &&
+    parsed.data.review !== true &&
+    isFirstLessonPrefetchNode(node.session_meta)
+  ) {
+    const prefetched = await serveFirstLessonPrefetch(context, { topic, topicLabel, title, clientRequestId });
+    if (prefetched) return prefetched;
+  }
   if (parsed.data.replay !== true && parsed.data.review !== true && !rewriteLesson) {
     // Paket 3b: tek kazanımlı konuda kazanım dersi (havuzdan 0 kredi ya da stream-first üretip havuza yazar).
     const outcome = await serveOutcomeLesson(context, { topic, topicLabel, title, clientRequestId, voiceSession }).catch(() => null);

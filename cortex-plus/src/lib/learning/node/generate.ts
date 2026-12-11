@@ -72,6 +72,13 @@ export type NodePayloadInput = {
   idempotencyKey?: string;
   /** Parça parça açılış: denetlenen her kavram, ders kaydı biçiminde öğrencinin kaydına yazılır. */
   onLessonPublish?: (payload: Record<string, unknown>) => Promise<void> | void;
+  /** Dersin ilk jetonu (bekleme ekranının gerçek aşaması, T-2). */
+  onFirstToken?: () => void;
+  /**
+   * false: ilk dersin önden yazımı (10 Aralık 2026, T-2). Kredi ayrılmaz, öğrenci açınca düşer; model kullanımı
+   * `LESSON_PREFETCH` koduyla yazılır. Yalnız ders motoru okur.
+   */
+  charge?: boolean;
   learningPreferences?: unknown;
   /**
    * Aynı konunun doğrulanmış dersi — varsa podcast bunun sesli hâli olur.

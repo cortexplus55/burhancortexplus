@@ -1,8 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { GenerationWaitCard } from "@/components/learning/generation-wait-card";
+import { useEffect, useState, type ReactNode } from "react";
+import { GenerationWaitCard, type WaitStageView } from "@/components/learning/generation-wait-card";
 import { stepCreditFeature } from "@/lib/learning/path-step-access";
+import { waitHeading, waitKicker, waitRefundLine, waitStages, waitSubline } from "@/lib/learning/node-stage-copy";
 
 /**
  * Yol adımının "hazırlanıyor" ekranı. 3 Aralık 2026'dan beri (Merkezi Kredi) hiçbir adım önceden üretilmez: öğrenci
@@ -30,8 +31,51 @@ export function preparingTitle(kind: string | null | undefined): string {
   return (kind && PREPARING_TITLE[kind]) || "Hazırlanıyor…";
 }
 
+/** Aşama kaydının yoklama aralığı (T-2): kısa; kayıt yoksa ilk aşamada kalınır. */
+export const NODE_STAGE_POLL_MS = 1_200;
+
+type StageRecord = { stage: 0 | 1 | 2; pages: number | null; documentFree: boolean };
+
+/** Gerçek aşama kaydını yoklar (yalnız `nodeId` verilince ve hata yokken). */
+function useNodeStage(nodeId: string | null, enabled: boolean): StageRecord | null {
+  const [record, setRecord] = useState<StageRecord | null>(null);
+  useEffect(() => {
+    if (!nodeId || !enabled) return;
+    let live = true;
+    const controller = new AbortController();
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/learning/exam-prep/wait-stage?nodeId=${encodeURIComponent(nodeId)}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { stage?: unknown; pages?: unknown; documentFree?: unknown };
+        if (!live || (data.stage !== 0 && data.stage !== 1 && data.stage !== 2)) return;
+        setRecord({
+          stage: data.stage,
+          pages: typeof data.pages === "number" ? data.pages : null,
+          documentFree: data.documentFree === true,
+        });
+      } catch {
+        // Ağ düştü: ekran son bilinen aşamada kalır.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), NODE_STAGE_POLL_MS);
+    return () => {
+      live = false;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [nodeId, enabled]);
+  return record;
+}
+
 export function NodeGenerationProgress({
   onClose,
+  nodeId = null,
+  stepName = null,
   title = "Dersin hazırlanıyor…",
   kind = null,
   note,
@@ -46,6 +90,10 @@ export function NodeGenerationProgress({
   refunded = false,
   onRetry,
 }: {
+  /** Yol adımı: gerçek aşama kaydı yoklanır ve T-2 bekleme ekranı çizilir. */
+  nodeId?: string | null;
+  /** Adımın adı (alt satır: "{adım} · notunun N sayfasından"). */
+  stepName?: string | null;
   /** Çağıran hâlâ geçirebilir; adım metni dosya adını içermez. */
   sourceName?: string | null;
   /** Çağıran hâlâ geçirebilir; çipler kalktı. */
@@ -74,8 +122,22 @@ export function NodeGenerationProgress({
   refunded?: boolean;
   onRetry?: () => void;
 }) {
+  const record = useNodeStage(nodeId, !failed && Boolean(kind));
+  const documentFreeNow = record ? record.documentFree || Boolean(documentFree) : Boolean(documentFree);
+  const stageView: WaitStageView | null =
+    nodeId && kind
+      ? {
+          kicker: waitKicker(kind),
+          heading: waitHeading(kind),
+          subline: waitSubline(stepName, record ? { pages: record.pages, documentFree: documentFreeNow } : null),
+          labels: waitStages(kind, documentFreeNow),
+          active: record?.stage ?? 0,
+          refundLine: waitRefundLine(kind),
+        }
+      : null;
   return (
     <GenerationWaitCard
+      stageView={stageView}
       headingLevel={1}
       title={title}
       feature={kind ? stepCreditFeature(kind) : null}

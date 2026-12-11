@@ -87,11 +87,13 @@ describe("0 içerik ön-üretilir", () => {
     }
   });
 
-  it("ders yolu kurulumu yalnız iskeleti kaydeder: içerik isteği ve yol ucuna iç istek yok", () => {
+  it("ders yolu kurulumu yalnız iskeleti kaydeder: içerik isteği ve yol ucuna iç istek yok (tek istisna: ilk hazırlığın ilk dersi)", () => {
     const create = read("src/app/api/learning/exam-prep/create/route.ts");
-    expect(create).not.toContain("prefetch");
+    // 10 Aralık 2026 (T-2): kurulumun tek önden yazımı `requestFirstLessonPrefetch` (uygunluk ve yazım ayrı modülde).
+    const withoutException = create.replace(/\w*FirstLessonPrefetch\w*|prefetchOrigin|first-lesson-prefetch/g, "");
+    expect(withoutException).not.toMatch(/prefetch/i);
     expect(create).not.toContain("/api/learning/exam-prep/node");
-    expect(create).not.toContain("firstLesson");
+    expect(create).not.toContain("firstLesson:");
     const level = read("src/app/api/learning/exam-prep/level/route.ts");
     expect(level).not.toContain("exam_prep_prefetch");
     expect(level).not.toContain("Prefetch");
@@ -101,7 +103,8 @@ describe("0 içerik ön-üretilir", () => {
     const routeFile = readFileSync(path.join(ROOT, "src/app/api/learning/exam-prep/node/route.ts"), "utf8");
     const exported = [...routeFile.matchAll(/export\s+(?:const|async function|function)\s+(\w+)/g)].map((m) => m[1]);
     expect(exported.sort()).toEqual(["POST", "maxDuration"]);
-    expect(routeFile).not.toMatch(/prefetch/i);
+    // Tek imzalı iç istek: ilk hazırlığın ilk dersi (10 Aralık 2026, T-2). Başka önceden yazım kolu yok.
+    expect(routeFile.replace(/\w*FIRST_LESSON_PREFETCH\w*|\w*FirstLessonPrefetch\w*|first-lesson-prefetch|first_lesson_prefetch_failed|prefetch: true|prefetchHeader/g, "")).not.toMatch(/prefetch/i);
     const { bodySchema } = await import("@/lib/learning/node/schema");
     const ids = { prepId: "00000000-0000-4000-8000-0000000000a1", nodeId: "00000000-0000-4000-8000-0000000000b1" };
     expect(bodySchema.safeParse({ ...ids, action: "warm" }).success).toBe(false);

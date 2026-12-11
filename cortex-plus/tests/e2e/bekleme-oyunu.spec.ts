@@ -12,6 +12,7 @@ const ITEMS = [
 ];
 
 async function stub(page: Page, posts: Record<string, unknown>[]) {
+  await page.route("**/api/learning/exam-prep/wait-stage**", (route) => route.fulfill({ json: { stage: 1, pages: 12, documentFree: false } }));
   await page.route("**/api/learning/exam-prep/review**", async (route) => {
     const request = route.request();
     if (request.method() === "GET") return route.fulfill({ json: { items: ITEMS } });
@@ -28,7 +29,8 @@ for (const size of [{ width: 375, height: 667 }, { width: 1280, height: 800 }]) 
     const posts: Record<string, unknown>[] = [];
     await stub(page, posts);
     await page.goto("/e2e/bekleme");
-    await expect(page.getByRole("heading", { name: "Dersin hazırlanıyor…" })).toBeVisible();
+    // 10 Aralık 2026 (T-2): yol adımının bekleme ekranı "Dersin *hazırlanıyor.*".
+    await expect(page.getByRole("heading", { name: "Dersin hazırlanıyor." })).toBeVisible();
     // İlk 3 sn'de oyun yok.
     await expect(page.locator(".cp-review--embedded")).toHaveCount(0);
     const game = page.locator(".gw-review .cp-review--embedded");
