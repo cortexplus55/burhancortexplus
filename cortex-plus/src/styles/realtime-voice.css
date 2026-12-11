@@ -477,6 +477,9 @@
 .cx-rv-settings {
   position: relative;
   display: inline-flex;
+  /* Şerit dar ekranda ikinci satıra kırılsa da (T-3'te "BETA" eklendi) düğme sağda kalır; sağa hizalı panel
+     ekrandan taşmaz. */
+  margin-left: auto;
 }
 
 /* Dokunma hedefi 44 px (ses çubuğunun bütün düğmeleri gibi); şerit bu yüzden biraz yükselir. */
