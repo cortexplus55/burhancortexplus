@@ -33,7 +33,7 @@ ile kapalı. Uygulama, Aşama 2 bitmeden mağazaya incelemeye gönderilmez.
 | 4.4 | Yapay zekâ şeffaflık notu | DÜZELTİLDİ | Hiç yoktu. Öğretmen sohbetinin başında ve dersin giriş ekranında tek cümle (`ai-notice.ts`): yapay zekâ desteklidir, hata yapabilir, resmî sınav kılavuzunun, tıbbi ya da hukuki tavsiyenin yerine geçmez |
 | 4.5 | Mağaza beyan tabloları ve inceleme notu | DÜZELTİLDİ | Bu belge (bölüm 2, 3, 4) |
 | 5.1 | Otomatik testler | DÜZELTİLDİ | `tests/unit/magaza-uyumluluk.test.ts`, `magaza-uyumluluk-ekran.test.tsx`, e2e `magaza-uyumluluk.spec.ts`; 1. adım `mobil-adim-1.test.ts`, `mobil-adim-1-ekran.test.tsx` |
-| 6.1 | iOS gizlilik bildirimi (PrivacyInfo.xcprivacy, ITMS-91053) | DÜZELTİLDİ (mobil 1. adım) | `ios/App/App/PrivacyInfo.xcprivacy`: takip yok, gerekçeli API yalnız cihazda ayar saklama (UserDefaults, CA92.1); toplanan veri türleri bölüm 2'deki App Privacy tablosuyla aynı (bekçi karşılaştırır). Xcode projesinde kaynak olarak bağlı. Capacitor çekirdeği ve Cordova katmanının kendi bildirim dosyaları paketlerinde |
+| 6.1 | iOS gizlilik bildirimi (PrivacyInfo.xcprivacy, ITMS-91053) | DÜZELTİLDİ (mobil 1. adım) | `ios/App/App/PrivacyInfo.xcprivacy`: takip yok, gerekçeli API cihazda ayar saklama (UserDefaults, CA92.1) ve paylaşım kartının önbellekteki geçici dosyası (FileTimestamp, C617.1; `@capacitor/filesystem` belgesi, L-3); toplanan veri türleri bölüm 2'deki App Privacy tablosuyla aynı (bekçi karşılaştırır). Xcode projesinde kaynak olarak bağlı. Capacitor çekirdeği ve Cordova katmanının kendi bildirim dosyaları paketlerinde |
 | 6.2 | Arka planda ses ve kilit ekranı denetimleri | DÜZELTİLDİ (mobil 1. adım) | iOS: `UIBackgroundModes` → `audio`, ses oturumu açılışta "çalma" kipinde (etkinleştirilmeden: başka uygulamanın sesi ancak öğrenci bizde ses başlatınca durur); kilit ekranı bilgisini web görünümünün Media Session'ı yayımlar. Android: `CortexMediaService` (ön plan, `mediaPlayback`, dışa kapalı) bildirim alanında ve kilit ekranında başlık, oynat/duraklat, 15 sn geri/ileri, önceki/sonraki; duraklatılmış ses 10 dakikada kapanır. Sınav Radyosu ve podcast aynı kancayı kullanır (`native-media.ts`) |
 | 6.3 | Yerel çalışma hatırlatması | DÜZELTİLDİ (mobil 1. adım) | Öğrencinin seçtiği saatte (18:30–21:00) 14 güne kadar telefonun kendi bildirimi; sınava kalan gün sayılır, sınav günü ve sonrası yok, bugün çalıştıysa ilk hatırlatma yarın. İzin istenmez (açılış akışındaki bildirim izni), çıkışta ve oturum yokken silinir. Aynı akşam iki bildirim gelmesin diye son 14 günde uygulamayı açmış cihaza sunucu çalışma hatırlatmasını anlık bildirimle göndermez (`push.ts`) |
 | 6.4 | Zorunlu güncelleme | DÜZELTİLDİ (mobil 1. adım) | `/api/app/version` + `NativeUpdateGate`: en düşük sürümün altı kapatılamayan "Yeni sürüm gerekli", son sürümün altı kapatılabilen şerit. Kural `app-version.ts`, Vercel'de `MOBILE_MIN_VERSION_IOS/ANDROID`, `MOBILE_LATEST_VERSION_IOS/ANDROID`; App Store adresi `APPLE_APP_STORE_ID` tanımlanınca |
@@ -64,6 +64,12 @@ istenmez (ATT gerekmez).
 
 Gizlilik politikası adresi: `https://cortexplus.app/gizlilik`. Destek adresi: `https://cortexplus.app/iletisim`.
 
+Paylaşım kartı (L-3, 11 Aralık 2026): kart cihazda çizilir ve sunucuya gönderilmez; görseli öğrencinin seçtiği
+uygulamaya telefonun paylaşım ekranı gönderir. Bu bizim veri toplamamız değildir; tabloya yeni satır gerekmez. Kart
+için sunucudan yalnız davet bağlantısı ve (18 yaşından büyük beyanında) ilk ad okunur; ikisi de zaten toplanan veri.
+Yeni eklenti `@capacitor/filesystem` yalnız önbellek klasörüne geçici dosya yazar: iOS gizlilik bildirimine
+FileTimestamp (C617.1) eklendi, Android'de izin gerekmez.
+
 ## 3. Google Play Data Safety (Play Console → App content → Data safety)
 
 - Veri aktarımda şifreleniyor: **Evet** (HTTPS).
@@ -86,6 +92,9 @@ Gizlilik politikası adresi: `https://cortexplus.app/gizlilik`. Destek adresi: `
 | Uygulama bilgileri ve performans → Kilitlenme günlükleri, Teşhis | Evet | Hayır | Uygulama işlevi | Kimliğe bağlanmaz |
 | Cihaz veya diğer kimlikler | Evet | Evet | Uygulama işlevi | Bildirim cihaz anahtarı |
 | Konum, kişiler, takvim, sağlık, web geçmişi | Hayır | — | — | |
+
+Paylaşım kartı (L-3): öğrencinin kendi başlattığı paylaşım (telefonun paylaşım ekranından başka bir uygulamaya gönderilen
+görsel) Google'ın tanımında "paylaşma" sayılmaz; kart sunucumuza gitmediği için toplama da değildir. Tablo değişmez.
 
 ## 4. İnceleme ekibi için not ve demo hesap
 

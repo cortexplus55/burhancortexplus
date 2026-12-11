@@ -1,3 +1,4 @@
+import { REFERRAL_SESSION_KEY } from "@/lib/credits/referral-capture";
 import { AVATAR_OPTIONS, SIGNUP_NEXT_KEY, SIGNUP_STORAGE_KEY, type SignupPayload, type TutorStyle } from "@/lib/parity/signup";
 import type { AgeDeclaration } from "@/lib/legal/consent-evidence";
 import { signupAcceptance, signupConsentEvidence, type SignupReadState } from "@/lib/legal/signup-consent";
@@ -60,7 +61,7 @@ export function firstRunEmailSignupBody(payload: SignupPayload, email: string, p
 export function readReferralCode(): string | undefined {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get("ref")?.trim();
-    return fromUrl || window.sessionStorage.getItem("cortex-referral-code") || undefined;
+    return fromUrl || window.sessionStorage.getItem(REFERRAL_SESSION_KEY) || undefined;
   } catch {
     return undefined;
   }

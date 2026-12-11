@@ -9965,6 +9965,12 @@ body:has([aria-modal="true"]) .cx-growth {
   color: var(--cp-muted);
 }
 
+/* Seriyi paylaş (L-3, 11 Aralık 2026): sayacın altında sakin ikincil düğme. */
+.cp-jr-share {
+  position: relative;
+  margin-top: 0.75rem;
+}
+
 .cp-jr-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;

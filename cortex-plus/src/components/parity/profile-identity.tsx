@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { levelInfo } from "@/lib/stars/level";
+import { shareCardFor } from "@/lib/share/share-card";
+import { ShareCardButton } from "@/components/share/share-card-button";
 import { NativePushTokenField } from "@/components/native/native-push-token-field";
 import { DailyMoodPill } from "@/components/companion/daily-mood-pill";
 import { usePathname } from "next/navigation";
@@ -197,6 +199,14 @@ export function ProfileCard({
       </div>
       )}
 
+      {/* Paylaşım kartları (L-3, 11 Aralık 2026): veri yoksa (seri < 2 gün, seviye 1) düğme çizilmez. */}
+      {hideSummary ? null : (
+        <ProfileShareRow
+          streak={streak ?? (dashboard ? dashboard.currentStreak : null)}
+          stars={typeof data?.stars === "number" ? data.stars : null}
+        />
+      )}
+
       {/* Günlük ruh hali (30 Kasım 2026): baloncuk günde bir kez çıkar; gün içinde buradan değişir. */}
       <DailyMoodPill />
 
@@ -365,6 +375,30 @@ export function ProfileSidePanel({
           }
         />
       </aside>
+    </div>
+  );
+}
+
+/** Profilde seri ve seviye kartı (L-3). İkisi de yoksa satır hiç çizilmez. */
+export function ProfileShareRow({
+  streak,
+  stars,
+  className = "cx-pp-share",
+  itemClassName,
+}: {
+  streak: number | null;
+  stars: number | null;
+  className?: string;
+  itemClassName?: string;
+}) {
+  const level = typeof stars === "number" ? levelInfo(stars).level : null;
+  const streakCard = { kind: "streak" as const, days: streak };
+  const levelCard = { kind: "level" as const, level, stars };
+  if (!shareCardFor(streakCard) && !shareCardFor(levelCard)) return null;
+  return (
+    <div className={className} role="group" aria-label="Başarını paylaş">
+      <ShareCardButton card={streakCard} label="Seriyi paylaş" className={itemClassName} />
+      <ShareCardButton card={levelCard} label="Seviyeni paylaş" className={itemClassName} />
     </div>
   );
 }

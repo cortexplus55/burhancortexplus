@@ -1,5 +1,6 @@
 "use client";
 
+import { REFERRAL_SESSION_KEY } from "@/lib/credits/referral-capture";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, useEffect } from "react";
@@ -142,7 +143,7 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
     try {
       referralCode =
         searchParams.get("ref")?.trim() ||
-        sessionStorage.getItem("cortex-referral-code") ||
+        sessionStorage.getItem(REFERRAL_SESSION_KEY) ||
         undefined;
     } catch {
       referralCode = searchParams.get("ref")?.trim() || undefined;
@@ -191,7 +192,7 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
     const ref = searchParams.get("ref")?.trim();
     if (ref) {
       try {
-        sessionStorage.setItem("cortex-referral-code", ref);
+        sessionStorage.setItem(REFERRAL_SESSION_KEY, ref);
       } catch {
         /* ignore */
       }

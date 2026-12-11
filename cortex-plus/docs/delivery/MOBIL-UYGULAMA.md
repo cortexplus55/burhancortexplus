@@ -69,7 +69,7 @@ kabukta biten mağaza işleri:
 
 | Parça | Ne | Nerede |
 |---|---|---|
-| Gizlilik bildirimi | `PrivacyInfo.xcprivacy` (takip yok, UserDefaults CA92.1, App Privacy tablosuyla aynı veri türleri), Xcode projesinde kaynak | `ios/App/App/PrivacyInfo.xcprivacy` |
+| Gizlilik bildirimi | `PrivacyInfo.xcprivacy` (takip yok, UserDefaults CA92.1, FileTimestamp C617.1 (paylaşım kartı, L-3), App Privacy tablosuyla aynı veri türleri), Xcode projesinde kaynak | `ios/App/App/PrivacyInfo.xcprivacy` |
 | Uygulamanın kendi eklentisi | `CortexDevice`: kilit (LocalAuthentication / BiometricPrompt), mağaza değerlendirmesi (SKStoreReviewController / Play In-App Review), ders sesi denetimleri. iOS'ta `CortexBridgeViewController` kaydeder, Android'de `MainActivity` | `ios/App/App/CortexDevicePlugin.swift`, `android/.../CortexDevicePlugin.java`, `src/lib/platform/native-device.ts` |
 | Arka plan sesi | iOS `UIBackgroundModes` audio + çalma kipi; Android `CortexMediaService` (ön plan, mediaPlayback) kilit ekranı ve bildirim alanı denetimleri; radyo ve podcast `useNativeMediaControls` | `AppDelegate.swift`, `CortexMediaService.java`, `src/lib/platform/native-media.ts` |
 | Yerel çalışma hatırlatması | `@capacitor/local-notifications`; plan sunucuda (`/api/app/reminders`, `local-reminders.ts`), telefonda kurulur (`native-reminders.ts`); tam zamanlı alarm yok | `native-bootstrap.tsx` |

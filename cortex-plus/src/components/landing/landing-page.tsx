@@ -3,6 +3,7 @@ import { ArrowRight, BookCheck, Check, Flame, Gift, RefreshCwOff, ShieldCheck, S
 import { CortexLogoReveal } from "@/components/brand/cortex-logo-reveal";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { AudienceHero } from "@/components/landing/audience-hero";
+import { ReferralCapture } from "@/components/landing/referral-capture";
 import { LandingDuel } from "@/components/landing/landing-duel";
 import { CreditCostTable } from "@/components/marketing/credit-cost-table";
 import {
@@ -78,6 +79,8 @@ export function LandingPage({ prices }: { prices: LandingPrices }) {
 
   return (
     <div className="lp hm">
+      {/* Paylaşım kartının QR'ı buraya gelir (`/?ref=<kod>`, L-3): kod kayda taşınsın diye sekme belleğine yazılır. */}
+      <ReferralCapture />
       {/* Kahraman, sekmeler ve kokpit tek durumda: sekme kayıt bağlantısını ve turun bağlamını da değiştirir. */}
       <AudienceHero />
 

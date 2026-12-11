@@ -44,6 +44,7 @@ export const FIXTURE_PAGES = [
   "/e2e/ozel-ders",
   "/e2e/paket-j",
   "/e2e/paketler",
+  "/e2e/paylasim",
   "/e2e/podcast-oynatici",
   "/e2e/profil",
   "/e2e/quiz-kilit",

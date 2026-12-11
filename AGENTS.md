@@ -4640,3 +4640,24 @@ Teslimat belgesine "Sandbox doğrulama listesi" (12 satır; hepsi cihazda yeşil
 Fikstürler `/e2e/deneme-teklifi` (`?bakiye=`), `/e2e/magaza?deneme=1|0`. Bekçi: `magaza-deneme.test.ts` (olay planı, uygulama, göç PGlite'ta,
 "ücretsiz" kuralı, hatırlatma, kokpit, hukuki metin), `magaza-deneme-ekran.test.tsx`, e2e `deneme-teklifi.spec.ts`. **Cihazda denenmedi:**
 mağaza satın alma penceresi, deneme uygunluğu, RevenueCat olayları (Sandbox listesi).
+
+## Paylaşım kartları (11 Aralık 2026, L-3)
+
+Onaylı görünüm; kart cihazda tuvalle çizilir, ağ ve model yok. Yeni paket yalnız onaylı `@capacitor/filesystem` (8.1.6).
+Göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Kart yalnız öğrencinin kendi kaydındaki sayıdan; veri yoksa ya da anlamsızsa kart sunulmaz** (`shareCardFor` null, düğme hiç çizilmez): seri en az 2 gün ("üst üste" anlamı), seviye en az 2 ve yıldız ≥ 1, sınav sonucu yalnız not başlangıçtan yükseldiyse (0–100, tam sayı), etkinlik sonucu ölçülmüş ve en az bir doğru (puansız tür, ör. podcast ve yazılı deneme, kart almaz). Kod sayı uydurmaz, yalnız biçimlendirir | `src/lib/share/share-card.ts` |
+| **İki biçim:** hikâye 1080×1920, gönderi 1080×1350. Görünüm: nötr siyah zemin, ortanın altında kurdele renklerinde yumuşak ışık (radyal lekeler; tuval `filter` iPhone web görünümünde yok), sol üstte `public/logo-mark-trim.png` + "Cortex Plus", ortada içerik (büyük sayı kurdele gradyanıyla, mono satır, italik serif vurgu), altta solda "Sen de başla" ve mono "CORTEXPLUS.APP · {WELCOME_CREDITS} KREDİ HEDİYE", sağda beyaz köşeli kutuda davet QR'ı (`qrMatrix`, modüller doğrudan tuvale) | `paint-share-card.ts` |
+| **Yazı tipleri çizmeden önce yüklenir** (`document.fonts.load`, 2,5 sn): ilk açılışın depodaki aileleri (`--font-fr-sans/mono/serif`); yüklenemeyen ya da `document.fonts.check` geçmeyen aile yerine sistem yazı tipi (bozuk kart üretilmez). Logo yüklenemezse yalnız yazı | `share-card-render.ts` |
+| **QR davet bağlantısı** `/?ref=<kod>` (`shareInviteUrl`; kod `ensureReferralCode`, geçersizse kodsuz ana sayfa). Uygulamada ara katman kodu kayda taşıyordu; **web'de tanıtım sayfası** kodu sekme belleğine yazar (`ReferralCapture`, `REFERRAL_SESSION_KEY`), kayıt sihirbazı ve ilk açılış kaydı aynı anahtarı okur. Çerez yok | `referral-capture.ts`, `landing-page.tsx` |
+| **Ad varsayılan kapalı** ("Adımı göster", önizlemede); yalnız ilk ad ve yalnız 18 yaşından büyük olduğunu beyan eden öğrenciye (`consent_records` `yas_beyani` `evidence.minor === false`; beyan yoksa, 18 altıysa ya da okunamazsa anahtar hiç çizilmez). Okul adı ve e-posta hiçbir zaman | `GET /api/share/profile` (yalnız okur; davet kodu yoksa üretir) |
+| **Paylaşım:** uygulamada PNG önbellek klasörüne yazılır (`Directory.Cache`; Android'de izin istemez, Share önbellekten paylaşır), telefonun paylaşım ekranı açılır; dosya bir sonraki paylaşımda ya da iki dakika sonra silinir (Android'de alıcı uygulama dosyayı seçiciden sonra okuyabilir). Eklentiyi taşımayan eski sürümde (`nativePluginHasMethod`) görsel değil davet bağlantısı. Web'de tarayıcı dosya paylaşabiliyorsa paylaşım, yoksa PNG iner | `share-image.ts` |
+| **Girişler:** Seri penceresi ("Seriyi paylaş"), seviye kutlaması (kartın yanında "Paylaş"; önizleme kutlama katmanının dışında durur, kart 2,8 sn'de kalksa da açık kalır), etkinlik sonucu ("Diğer seçenekler" → "Sonucunu paylaş"), sınav sonrası kartı ("Kartı paylaş", yalnız not yükseldiyse), profil (web'de istatistiklerin altında, uygulamada seviye kartında; ikisi de yoksa satır yok). Önizleme penceresi ilk tıklamada düz `import()` ile yüklenir; Suspense yok | `share-card-button.tsx` (`useShareCard`), `share-card-dialog.tsx` |
+| **Önizleme:** telefonda alttan sayfa, geniş ekranda ortada; biçim seçimi (radyo, 44 px), "Adımı göster", tek ana düğme "Paylaş" (54 px); Esc yalnız bu pencereyi kapatır (yakalama aşamasında; alttaki seri penceresi Esc'i pencerede dinliyor), odak açan düğmeye döner. 360×800 ve 390×844'te ekrana sığar | `share-card.css` |
+| **Yerel:** `@capacitor/filesystem` Android (`capacitor.settings.gradle`, `capacitor.build.gradle`) ve iOS (`CapApp-SPM/Package.swift`) kayıtlarında; eklentinin Android bildiriminde izin yok. iOS gizlilik bildirimine eklentinin belgesinin istediği tek gerekçe: FileTimestamp C617.1. Mağaza veri tabloları değişmedi (kart sunucuya gitmez; öğrencinin başlattığı paylaşım "paylaşma" sayılmaz), not uyumluluk belgesinde. **Yeni yerel derleme ister; cihazda denenmedi** | `PrivacyInfo.xcprivacy`, `MAGAZA-UYUMLULUK-KONTROL.md` |
+
+Fikstür `/e2e/paylasim` (`?veri=yok`, `?ad=yok`; ağ isteği yok). Bekçi: `paylasim-kartlari.test.tsx` (veri yokken kart yok, çizim,
+davet kodu, girişler, eklenti kayıtları), `paylasim-profil-ucu.test.ts` (yaş kuralı), e2e `paylasim.spec.ts` (360×800 ve
+390×844 uygulama kimliğiyle; web'de indirme).

@@ -962,7 +962,7 @@ export function ExamPrepHome({
       {/* Hızlı başlatma (31 Ekim 2026): kurulumdan sonra okunmakta olan belgeler arkada okunup yoluna eklenir. */}
       {/* Her zaman bağlı: ekleme bitince sayfa yenilense de "eklendi" bildirimi görünür kalsın; bekleyen yoksa çizmez. */}
       <PendingMaterialsBanner prepId={prepId} initialPending={pendingMaterials} />
-      {examResult ? <ExamResultCard {...examResult} /> : null}
+      {examResult ? <ExamResultCard {...examResult} prepTitle={title} /> : null}
       {view === "yol" && lastNode ? (
         <section className="cp-prep-last" aria-label="Son etkinlik">
           <div className="cp-prep-badges">

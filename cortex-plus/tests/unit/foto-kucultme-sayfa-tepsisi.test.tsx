@@ -230,11 +230,13 @@ describe("tek küçültücü", () => {
 
   it("kaynakta ikinci bir küçültücü yok: tuvalden JPEG yalnız tek küçültücüde üretilir", () => {
     // Fotoğrafı çözen ya da tuvalden dosya üreten yerler: küçültücü, netlik ölçüsü (yalnız ölçer) ve çizim penceresi
-    // (öğrencinin kendi çizimi, PNG). Yeni bir yer eklenirse önce tek küçültücü kullanılmalı.
+    // (öğrencinin kendi çizimi, PNG) ve paylaşım kartı (L-3: cihazda çizilen kart, PNG; fotoğraf küçültmez). Yeni bir
+    // yer eklenirse önce tek küçültücü kullanılmalı.
     const allowed = new Set([
       "src/lib/upload/compress-image.ts",
       "src/lib/documents/photo-quality.ts",
       "src/components/parity/sketch-dialog.tsx",
+      "src/lib/share/share-card-render.ts",
     ]);
     const offenders: string[] = [];
     const walk = (dir: string) => {

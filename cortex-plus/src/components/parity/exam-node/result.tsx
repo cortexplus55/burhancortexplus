@@ -33,6 +33,8 @@ import { examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
 import Link from "next/link";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 import { EmojiIcon, EmojiLabel } from "@/components/ui/emoji-label";
+import { ShareCardButton } from "@/components/share/share-card-button";
+import { activityShareLabel } from "@/lib/share/share-card";
 
 export function StarsEarned({ life }: { life: NodeLifecycle }) {
   const { stage, starsEarned } = life;
@@ -348,6 +350,20 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                       {podcastLoading ? "Hazırlanıyor…" : "Şimdi dinle (sesli tekrar)"}
                     </button>
                   ) : null}
+                  {/* Paylaşım kartı (L-3, 11 Aralık 2026): ölçülen ve en az bir doğrusu olan sonuçta; puansız etkinlikte yok. */}
+                  {unscored || unmeasuredLine ? null : (
+                    <ShareCardButton
+                      card={{
+                        kind: "activity",
+                        activity: activityShareLabel(kind),
+                        correct: heroScore,
+                        total: heroTotal,
+                        topic: life.topicLabel,
+                      }}
+                      label="Sonucunu paylaş"
+                      className="cp-result-more-item"
+                    />
+                  )}
                   {/* kıyas ürünü her dersin sonunda "arkadaşına meydan oku" diyor (1 Ekim 2026). */}
                   <Link href={`/deneme-sinavlari/${prepId}/duello`} className="cp-result-more-item">
                     <Swords className="h-4 w-4 shrink-0" aria-hidden />
