@@ -144,6 +144,8 @@ const ABUSE_SCOPE_PREFIXES: [string, string][] = [
   // L-4 (11 Aralık 2026): öğrenci yorumu kartı ve "Yorum iznim".
   ["testimonial-consent", "Yorum izni"],
   ["testimonial", "Öğrenci yorumu"],
+  // L-5 (11 Aralık 2026): ders programı (okuma ve kayıt).
+  ["schedule", "Ders programı"],
   // 7 Kasım 2026 (uyum paketi): metin onayı ve çerez tercihi uçları.
   ["consent-", "Metin onayı"],
   ["cookie-consent", "Çerez tercihi"],

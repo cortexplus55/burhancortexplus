@@ -3,6 +3,7 @@
 import { isNativeApp } from "@/lib/platform/native";
 import { pushActionPath } from "@/lib/platform/native-links";
 import { withoutThen } from "@/lib/platform/native-device";
+import { isCustomReminderId } from "@/lib/notifications/custom-reminders";
 import {
   LOCAL_REMINDER_ID_BASE,
   LOCAL_REMINDER_ID_SPAN,
@@ -94,6 +95,8 @@ export function syncLocalReminders(force = false): Promise<void> {
       const response = await fetch("/api/app/reminders", { credentials: "same-origin", cache: "no-store" });
       if (response.status === 401) {
         await clearLocalReminders();
+        // Özel hatırlatıcılar da (L-5): oturum yoksa aynı telefonda başka öğrenci görmesin.
+        await (await import("@/lib/platform/native-custom-reminders")).clearCustomReminders();
         lastSync = Date.now();
         return;
       }
@@ -150,7 +153,8 @@ export async function initLocalReminderTaps(navigate: (path: string) => void): P
   listenerReady = true;
   try {
     await api.addListener("localNotificationActionPerformed", (action) => {
-      if (!isReminderId(action.notification?.id)) return;
+      // Çalışma hatırlatması (61000–61099) ya da öğrencinin kendi hatırlatıcısı (62000–62099, L-5).
+      if (!isReminderId(action.notification?.id) && !isCustomReminderId(action.notification?.id)) return;
       const path = pushActionPath({ url: (action.notification.extra as { path?: unknown } | undefined)?.path });
       if (path) navigate(path);
     });

@@ -3,6 +3,9 @@ import { CalendarView } from "@/components/parity/calendar-view";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { buildCalendarItems } from "@/lib/learning/calendar";
+import { WeeklyScheduleSection } from "@/components/schedule/weekly-schedule-section";
+import { CustomRemindersSection } from "@/components/schedule/custom-reminders-section";
+import { scheduleFromMetadata } from "@/lib/schedule/weekly-schedule";
 
 export const metadata = { title: "Takvimim" };
 
@@ -29,7 +32,16 @@ export default async function TakvimimPage() {
 
   return (
     <ParitySorShell {...shell}>
-      <CalendarView items={items} />
+      <CalendarView
+        items={items}
+        extra={
+          <>
+            {/* L-5 (11 Aralık 2026): program oturum bilgisinden (ek sorgu yok); hatırlatıcılar yalnız uygulamada. */}
+            <WeeklyScheduleSection initialEntries={scheduleFromMetadata(user.user_metadata)} />
+            <CustomRemindersSection />
+          </>
+        }
+      />
     </ParitySorShell>
   );
 }
