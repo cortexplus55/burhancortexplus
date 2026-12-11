@@ -140,12 +140,13 @@ test.describe("hareket azaltma", () => {
   test("ilk vuruşun öğeleri anında tam çizili, kalem gizli", async ({ page }) => {
     await open(page, "iklim");
     await page.waitForTimeout(300);
+    // İlk vuruşun yazıları: üstteki soru ve büyük başlık.
     const states = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('[data-board-el][data-kind="text"]'))
-        .slice(0, 3)
-        .map((el) => el.getAttribute("data-done")),
+      Array.from(document.querySelectorAll('[data-board-el][data-role="question"], [data-board-el][data-role="title"]')).map((el) =>
+        el.getAttribute("data-done"),
+      ),
     );
-    expect(states.length).toBeGreaterThan(0);
+    expect(states).toHaveLength(2);
     expect(states.every((value) => value === "1")).toBe(true);
     await expect(page.locator(".cx-board-pen")).toBeHidden();
   });
