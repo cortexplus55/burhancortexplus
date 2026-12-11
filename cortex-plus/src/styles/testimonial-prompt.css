@@ -1,0 +1,73 @@
+/* "Bir cümleyle anlat" kartı (11 Aralık 2026, L-4). Haftalık anketin yüzeylerini kullanır; burada yalnız ekler. */
+
+.cp-tm-strip-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--c-text-muted);
+}
+
+.cp-tm-go,
+.cp-tm-send,
+.cp-tm-later {
+  min-height: 44px;
+}
+
+.cp-tm-count {
+  align-self: flex-end;
+  font: var(--t-label-11);
+  color: var(--c-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-tm-name > label {
+  margin-bottom: 0;
+  font: var(--t-label-15);
+  color: var(--c-text);
+}
+
+.cp-tm-name input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  font: var(--t-body-14);
+  color: var(--c-text);
+}
+
+.cp-tm-name input:focus {
+  outline: none;
+  border-color: var(--c-action);
+}
+
+.cp-tm-hint {
+  display: block;
+  margin-top: 4px;
+  font: var(--t-label-11);
+  color: var(--c-text-muted);
+}
+
+.cp-tm-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  font: var(--t-body-14);
+  color: var(--c-text);
+  cursor: pointer;
+}
+
+.cp-tm-consent input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  accent-color: var(--c-action);
+}
+
+/* İpucu kutunun altında, kutu sütunuyla hizalı. */
+.cp-tm-consent-hint {
+  margin: 2px 0 0 30px;
+}

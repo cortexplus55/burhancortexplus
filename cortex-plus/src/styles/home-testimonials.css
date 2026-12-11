@@ -1,0 +1,59 @@
+/* "Öğrenciler ne diyor" (11 Aralık 2026, L-4). Pazarlama paleti: sıcak siyah yüzey, kâğıt beyazı yazı, şerit vurgu. */
+
+.hm-tm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-tm-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+  padding: 1.35rem 1.35rem 1.2rem;
+  border: 1px solid var(--hm-line, rgba(247, 241, 232, 0.11));
+  border-radius: 1.1rem;
+  background: var(--hm-ink-2, #15110d);
+  overflow: hidden;
+}
+
+/* Logonun şeridi kartın üst kenarında ince bir çizgi. */
+.hm-tm-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--hm-ribbon, linear-gradient(90deg, #ffb224, #ff4d8d 36%, #8b5cf6 68%, #22d3ee));
+  opacity: 0.85;
+}
+
+.hm-tm-mark {
+  width: 22px;
+  height: 22px;
+  color: var(--hm-amber, #ffb224);
+}
+
+.hm-tm-body {
+  margin: 0;
+}
+
+.hm-tm-body p {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.55;
+  color: var(--hm-text, #f7f1e8);
+  overflow-wrap: anywhere;
+}
+
+.hm-tm-who {
+  margin: auto 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--hm-muted, #b9ada0);
+}

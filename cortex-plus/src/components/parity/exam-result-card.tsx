@@ -22,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { ShareCardButton } from "@/components/share/share-card-button";
+import { TESTIMONIAL_WITHDRAW_HINT } from "@/lib/feedback/testimonials";
 import "@/styles/cram-sheet.css";
 import "@/styles/exam-feedback.css";
 
@@ -230,6 +231,7 @@ export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct =
           />
           <span>{EXAM_FEEDBACK_SHOWCASE_CONSENT}</span>
         </label>
+        {showcase ? <p className="cp-exam-result-note">{TESTIMONIAL_WITHDRAW_HINT}</p> : null}
         <button type="submit" className="cp-exam-feedback-send cx-glass" disabled={busy || !ready}>
           {EXAM_FEEDBACK_SAVE}
         </button>

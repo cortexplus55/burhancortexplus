@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/api/guards";
 import { appOrigin } from "@/lib/app-url";
 import { ensureReferralCode } from "@/lib/credits/invite-code";
-import { AGE_DECLARATION } from "@/lib/legal/versions";
+import { declaredAdult } from "@/lib/legal/age-status";
 import { shareDisplayName, shareInviteUrl } from "@/lib/share/share-card";
 
 export const dynamic = "force-dynamic";
@@ -18,15 +18,9 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const { supabase, service, userId } = guard.ctx;
 
-  const [profile, age] = await Promise.all([
+  const [profile, adult] = await Promise.all([
     supabase.from("profiles").select("full_name, referral_code").eq("id", userId).maybeSingle(),
-    service
-      .from("consent_records")
-      .select("evidence, accepted_at")
-      .eq("user_id", userId)
-      .eq("consent_type", AGE_DECLARATION.type)
-      .order("accepted_at", { ascending: false })
-      .limit(1),
+    declaredAdult(service, userId),
   ]);
 
   const code = await ensureReferralCode(
@@ -34,8 +28,6 @@ export async function GET(request: Request) {
     userId,
     ((profile.data as { referral_code?: string | null } | null)?.referral_code as string | null) ?? null,
   ).catch(() => null);
-  const evidence = (age.data?.[0] as { evidence?: { minor?: unknown } | null } | undefined)?.evidence ?? null;
-  const adult = !age.error && evidence?.minor === false;
   const name = adult ? shareDisplayName((profile.data as { full_name?: string | null } | null)?.full_name) : null;
 
   return NextResponse.json(
