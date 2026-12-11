@@ -61,3 +61,6 @@ next-env.d.ts
 
 # Yerel altın denemeler (.env.local anahtarıyla canlı model çağırır; commit edilmez)
 tests/unit/_tmp/
+
+# Mağaza görselleri ve önizleme videosunun ham çekimleri (scripts/magaza-gorselleri.mjs): depoya girmez
+/store-assets/

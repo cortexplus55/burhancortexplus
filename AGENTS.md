@@ -4739,3 +4739,19 @@ L-6A'nın iPhone karşılığı; aynı veri ucu, aynı karar tablosu, aynı meti
 
 Bekçi: `widget-ios.test.ts`. **Cihazda denenmedi:** widget galerisi, ana ekranda görünüm, gece yarısı güncellemesi, dokununca
 hazırlığın açılması, App Group'un TestFlight imzasında oluşması (oluşmazsa Apple Developer'da grup elle açılır).
+
+## Mağaza sayfası (11 Aralık 2026, L-7) — metinler, sekiz kare, önizleme videosu senaryosu
+
+Mağaza metni ve görselleri ürünün bugün yaptığı işten yazılır. Göç ve yeni uç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Metinlerin tek kaynağı** `docs/delivery/MAGAZA-METINLERI.md`: her alan `<!-- magaza:ANAHTAR -->…<!-- /magaza -->` bloğunda (iOS ad, alt başlık, tanıtım metni, anahtar kelime A/B; Play başlık, kısa açıklama; ortak açıklama, yenilikler, abonelik). Mağaza paneline buradan kopyalanır, panelde metin değiştirilirse önce bu dosya | `MAGAZA-METINLERI.md` |
+| **Söz yalnız çalışan özellikten:** kredi dışında adet yok; yorum, puan, kullanıcı sayısı, sıralama, "%100", "1 numara", rakip adı yok; görünen metinde "yapay zekâ / yapay zeka / AI" yok. Sesli öğretmen her yerde "Beta". Fiyat, Paket Kredisi, deneme günü ve hoş geldin kredisi metinde sayıyla yazılıdır ve bekçi onları `PLAN_CREDIT_GRANTS`, `STORE_TRIAL_DAYS`, `storeTrialCredits()`, `WELCOME_CREDITS` ile karşılaştırır: tarife değişirse metin de değişmeli | `tests/unit/magaza-metinleri.test.ts` |
+| **iOS anahtar kelime alanı iki seçenek:** A "yapay zeka" içermez, B içerir (alan görünmez; arama için). Seçim ürün sahibinde | `ios-anahtar-a`, `ios-anahtar-b` |
+| **Görseller** `scripts/magaza-gorselleri.mjs` ile örnek ekranlardan (`/e2e/*`, `E2E_FIXTURE=1` sunucu): sekiz kare (ana ekran, Canlı Defter, test ve öğretmene sor, sesli görüşme, soru çöz, çalışma yolu, podcast, sınav sabahı), her biri tek cümlelik başlık + uygulama kimliğiyle çekilen ekran; ölçüler iOS 1320×2868 ve 1284×2778, Android 1080×1920, Play öne çıkan görsel 1024×500 (App Store Connect ve Play Console yardım sayfalarından 11 Aralık 2026'da doğrulandı). Çıktı JPEG (alfa yok), depoya girmez (`store-assets/`). Ağ isteği yok: sesli görüşme karesinde mikrofon ve uç örnek veriyle taklit edilir. `--video` her sahnenin ham çekimini verir; kurgu senaryoya göre elle | `scripts/magaza-gorselleri.mjs` |
+| **Vitrin örnek ekranları** (yer tutucu konu adı karede görünmesin): `/e2e/podcast-oynatici?ekran=vitrin` ürünün kendi motoruyla yazılmış misafir turu bölümü (`tour-podcast.json`); `/e2e/sinav-sabahi?ekran=vitrin` turun örnek dersinden (`TOUR_LESSON`) aynı derleyiciyle. Varsayılan fikstürler değişmedi; ikisi de her-tuş listesinde | `src/app/e2e/podcast-oynatici/fixture.tsx`, `src/app/e2e/sinav-sabahi/page.tsx` |
+| **Uyumluluk:** App Privacy ve Data safety yanıtları L-2…L-6'nın yeni yüzeyleriyle (deneme, widget, paylaşım kartı, ilk açılış sayacı, hediye sesli görüşme, ders programı fotoğrafı), yaş 13+ önerisi (5–7. sınıf 13 yaş altında olabilir; karar ürün sahibinde), inceleme notu | `MAGAZA-UYUMLULUK-KONTROL.md` |
+
+Bekçi: `magaza-metinleri.test.ts` (uzunluk sınırları, yasak ifadeler, Beta, sayıların koddan, sekiz kare ve ölçüler).
+**Cihazda ve panelde denenmedi:** metinlerin panelin karakter sayacıyla eşleşmesi, görsellerin panelce kabulü.

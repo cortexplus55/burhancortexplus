@@ -50,6 +50,8 @@ export const FIXTURE_PAGES = [
   "/e2e/yorumlar",
   "/e2e/yorumlar?ekran=ogrenci",
   "/e2e/podcast-oynatici",
+  // Mağaza görseli (L-7): ürünün ürettiği gerçek podcast bölümü.
+  "/e2e/podcast-oynatici?ekran=vitrin",
   "/e2e/profil",
   "/e2e/quiz-kilit",
   "/e2e/resmi-kurulum",
@@ -61,6 +63,7 @@ export const FIXTURE_PAGES = [
   "/e2e/sik-secimi",
   "/e2e/sinav-radyosu",
   "/e2e/sinav-sabahi",
+  "/e2e/sinav-sabahi?ekran=vitrin",
   "/e2e/sinif-paylas",
   "/e2e/sohbet-gecmisi",
   "/e2e/studyo",
