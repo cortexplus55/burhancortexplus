@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarClock, ChevronRight, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
 import { WeeklySurveyCard } from "@/components/feedback/weekly-survey-card";
+import { TestimonialPromptCard } from "@/components/feedback/testimonial-prompt-card";
 import { PageShell } from "@/components/parity/page-shell";
 import { PrepDeleteButton } from "@/components/parity/prep-delete-button";
 import { cn } from "@/lib/utils";
@@ -115,6 +116,8 @@ export function ParityExamPrep({
 
       {/* Haftalık kısa anket (kapalı beta): o hafta çalışana haftada bir kez; kararı sunucu verir. */}
       <WeeklySurveyCard />
+      {/* "Bir cümleyle anlat" (L-4): en az 5 etkinlik ve hesabın 7. gününden sonra bir kez; anketle aynı hafta çıkmaz. */}
+      <TestimonialPromptCard />
 
       {native && cards.length && today ? (
         <MobileExamList cards={cards} today={today} />

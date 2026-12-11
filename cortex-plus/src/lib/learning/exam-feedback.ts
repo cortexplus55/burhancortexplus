@@ -14,6 +14,7 @@ import {
 import { loadExamBaseline } from "@/lib/learning/exam-result-load";
 import { missingRelation } from "@/lib/learning/missing-column";
 import { readReadinessToken } from "@/lib/learning/readiness-snapshot";
+import { syncKarneTestimonial } from "@/lib/feedback/testimonials-server";
 
 /**
  * Sınav sonrası başarı toplayıcı (Faz 7, 20 Kasım 2026). "🎓 Sınavın Nasıl Geçti?" kartının kaydı:
@@ -54,7 +55,7 @@ export async function saveExamFeedback(
 
   const { data: prep, error: prepError } = await service
     .from("exam_preps")
-    .select("id, exam_date, learning_preferences")
+    .select("id, exam_date, learning_preferences, exam_type")
     .eq("id", input.prepId)
     .eq("user_id", input.userId)
     .maybeSingle();
@@ -83,6 +84,27 @@ export async function saveExamFeedback(
     else console.warn(missingRelation(error) ? "exam_feedback_table_missing" : "exam_feedback_save_failed", { code: error.code ?? "unknown" });
   } catch (caught) {
     console.warn("exam_feedback_save_failed", { code: caught instanceof Error ? caught.name : "throw" });
+  }
+  // Öğrenci yorumları (L-4): izin verildiyse yorum onay kuyruğuna girer, kaldırıldıysa kuyruktaki izni kapanır.
+  if (testimonialSaved) {
+    try {
+      const { data: saved } = await service
+        .from(EXAM_FEEDBACK_TABLE)
+        .select("id")
+        .eq("exam_prep_id", prep.id as string)
+        .eq("user_id", input.userId)
+        .maybeSingle();
+      await syncKarneTestimonial(service, {
+        userId: input.userId,
+        examFeedbackId: ((saved as { id?: string } | null)?.id as string | undefined) ?? null,
+        examType: ((prep as { exam_type?: string | null }).exam_type as string | null | undefined) ?? null,
+        body: comment,
+        displayName,
+        consent: input.allowPublicShowcase === true,
+      });
+    } catch {
+      // Yorum kuyruğu karne kaydını asla bozmaz.
+    }
   }
 
   const score = parseExamScore(actualScore);

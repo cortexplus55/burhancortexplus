@@ -4661,3 +4661,24 @@ Göç yok. Yeniden açmayın:
 Fikstür `/e2e/paylasim` (`?veri=yok`, `?ad=yok`; ağ isteği yok). Bekçi: `paylasim-kartlari.test.tsx` (veri yokken kart yok, çizim,
 davet kodu, girişler, eklenti kayıtları), `paylasim-profil-ucu.test.ts` (yaş kuralı), e2e `paylasim.spec.ts` (360×800 ve
 390×844 uygulama kimliğiyle; web'de indirme).
+
+## Öğrenci yorumları (11 Aralık 2026, L-4) — izinli, onaylı, en az üç
+
+Ürün sahibinin iş emri: yorum isteğe bağlı toplanır, yönetim onaylamadan hiçbir yerde görünmez, ana sayfada ancak en az
+üç onaylı ve izni süren yorum varken. Göç `20261211150000_ogrenci_yorumlari.sql` yalnız ekler; kod onsuz çalışır (kart
+açılmaz, kuyruk "tablo yok" der, bölüm çizilmez), kod yayınından önce ya da sonra uygulanabilir. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Toplama iki yerden, asla ders/test sırasında değil:** Başarı Karnesi (Faz 7 kartı; izin verildiyse yorum kuyruğa girer, yeniden gönderim günceller ve yeniden onay bekler, izin kaldırılınca kuyruktaki izni kapanır) ve Sınavlar'daki **"Bir cümleyle anlat"** kartı: en az 5 biten etkinlik (`exam_prep_node_attempts` `completed`), hesap 7 günden eski, öğrenci başına bir kez (tekil dizin), ekip görmez. Önce tek satırlık şerit, "Yaz"a basınca alan. "Şimdi değil" de kartı kalıcı kapatır | `testimonial-prompt-card.tsx`, `testimonials-server.ts` (`testimonialPromptState`, `savePromptAnswer`, `syncKarneTestimonial`), `exam-feedback.ts` |
+| **Haftalık anketle aynı hafta sorulmaz:** kart bu hafta açılıyor ya da bu hafta cevaplandı/kapatıldıysa (`prompt_week`) anket o hafta çıkmaz (`testimonial_week`); anket bu hafta cevaplandıysa kart sonraki haftaya kalır | `weekly-survey-server.ts` |
+| **İzin ayrı ve işaretsiz gelir:** "Yorumum Cortex Plus'ın sitesinde ve mağaza sayfasında gösterilebilir." Metin ve sürüm (`TESTIMONIAL_CONSENT_VERSION`) yorumla saklanır; Başarı Karnesi aynı metni okur. Metin değişirse sürüm de değişir (bekçi parmak izi tutar) | `testimonials.ts` |
+| **Ad yalnız 18 yaşından büyük beyanında sorulur ve saklanır** (`declaredAdult`: son `yas_beyani` kaydında `minor: false`; beyan yoksa küçük sayılır). Küçüğün adı yazımda saklanmaz, veritabanı kısıtı da yazdırmaz (`NOT minor OR display_name IS NULL`), herkese açık işlev de döndürmez. Altta yetişkinde "Ad · Sınav", küçükte yalnız "11. sınıf öğrencisi" | `age-status.ts` (L-3 ile ortak), `testimonialAttribution` |
+| **Onay kuyruğu** `/admin/yorumlar` (yönetici): "Onayla" ya da "Gizle"; **metin düzenlenemez** (sayfada yazı alanı yok, eylem yalnız durumu yazar), satır silinmez, her karar denetim kaydına (`testimonial.approved` / `testimonial.hidden`) ve ana sayfayı tazeler | `testimonial-actions.ts`, `testimonial-decision.tsx`, `nav.ts`, `labels.ts` |
+| **Gösterim:** ana sayfada planlardan sonra "Öğrenciler ne diyor"; veri herkese açık tek SQL işlevinden (`public_testimonials`: yalnız `approved` + izinli + gövdeli, en az 3 yoksa hiçbir satır; tarayıcı rolleri tabloyu okuyamaz). Yıldız puanı, yorum sayısı, yer tutucu yok; yapılandırılmış veride puan/yorum yok (yorumlar JSON-LD'ye verilmez). Mağaza metninde yorum kullanılmaz | `testimonials-section.tsx`, `home-testimonials.css`, `src/app/page.tsx`, göç |
+| **Geri çekme:** Ayarlar → Gizlilik ve yasal → **"Yorum iznim"** (yalnız yorumu olana görünür; sayfa açılışında sorgu yok, kart kendisi sorar). Kapatınca bütün yorumlarında ve Başarı Karnesi'nde izin kapanır, ana sayfa tazelenir: yorum hemen kalkar | `testimonial-consent-card.tsx`, `/api/student/testimonial-consent` |
+| Hesap silinince yorumlar gider | `account-deletion.ts` |
+
+Fikstür `/e2e/yorumlar` (`?sayi=2`, `?ekran=ogrenci`). Bekçi: `ogrenci-yorumlari.test.ts` (kurallar, anket haftası, yazım, göç PGlite'ta:
+küçüğün adı kısıtı, 2 onaylıyla boş / 3 ile dolu, onaysız/izinsiz yok, tarayıcı rolü okuyamaz; JSON-LD'de puan yok), `ogrenci-yorumlari-ekran.test.tsx`,
+e2e `ogrenci-yorumlari.spec.ts` (360×800 ve 390×844 uygulama kimliğiyle, 1280).

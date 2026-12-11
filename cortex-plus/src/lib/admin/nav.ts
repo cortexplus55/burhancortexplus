@@ -6,6 +6,7 @@ import {
   Crown,
   FileText,
   Flag,
+  Quote,
   Gauge,
   GraduationCap,
   History,
@@ -124,6 +125,12 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         label: "Düello Bildirimleri",
         icon: Flag,
         blurb: "Oyuncuların düello sıralamasında bildirdiği adlar ve davranışlar. Adı gizle ya da bildirimi kapat; her karar kayda geçer.",
+      },
+      {
+        href: "/admin/yorumlar",
+        label: "Öğrenci Yorumları",
+        icon: Quote,
+        blurb: "Başarı Karnesi'nden ve \"Bir cümleyle anlat\" kartından gelen yorumlar. Onayla ya da gizle; metin düzenlenmez.",
       },
       {
         href: "/admin/kotuye-kullanim",

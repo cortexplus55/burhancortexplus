@@ -2,6 +2,7 @@ import { ParityMarketingPage } from "@/components/parity/marketing";
 import { LandingPage } from "@/components/landing/landing-page";
 import { loadPublicPlanOffers, plusPricesFromOffers } from "@/lib/billing/public-plan-offers";
 import { createPublicReadClient } from "@/lib/supabase/public-read";
+import { loadPublicTestimonials } from "@/lib/feedback/testimonials-server";
 import { JsonLd } from "@/components/seo/json-ld";
 import { FAQ } from "@/lib/marketing/landing-content";
 import { pageMetadata, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/seo/page-metadata";
@@ -26,7 +27,9 @@ export default async function HomePage() {
   // Çerezsiz anonim istemci (2 Kasım 2026, O12): `cookies()` sayfayı her istekte sunucuda çizdiriyordu; fiyatlar herkese
   // açık olduğundan sayfa 5 dakikalık önbellekten gelir. Planlar tek okumadan (27 Kasım 2026, GEO): Plus kartlarının
   // fiyatı ve yapılandırılmış verideki teklif listesi aynı satırlar.
-  const offers = await loadPublicPlanOffers(createPublicReadClient());
+  // Öğrenci yorumları (L-4) aynı çerezsiz istemciyle, herkese açık SQL işlevinden: yalnız onaylı + izinli, en az üç.
+  const publicClient = createPublicReadClient();
+  const [offers, testimonials] = await Promise.all([loadPublicPlanOffers(publicClient), loadPublicTestimonials(publicClient)]);
   const prices = {
     ...plusPricesFromOffers(offers),
     sigmaMonthly: offers.find((offer) => offer.slug === "sigma-aylik")?.priceKurus ?? null,
@@ -46,7 +49,7 @@ export default async function HomePage() {
           ),
         ]}
       />
-      <LandingPage prices={prices} />
+      <LandingPage prices={prices} testimonials={testimonials} />
     </ParityMarketingPage>
   );
 }
