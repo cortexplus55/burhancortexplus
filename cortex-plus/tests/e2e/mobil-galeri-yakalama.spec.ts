@@ -85,7 +85,11 @@ async function measure(page: Page) {
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") return false;
       const box = el.getBoundingClientRect();
-      return box.width > 0 && box.height > 0;
+      if (box.width <= 0 || box.height <= 0) return false;
+      // Ekran dışına itilmiş öğe (odaklanınca görünen "İçeriğe atla" gibi) görünür sayılmaz.
+      const top = box.top + window.scrollY;
+      const left = box.left + window.scrollX;
+      return top + box.height > 0 && left + box.width > 0 && left < document.documentElement.scrollWidth;
     };
     const overflow = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
     const small = [...document.querySelectorAll<HTMLElement>("body *")]
