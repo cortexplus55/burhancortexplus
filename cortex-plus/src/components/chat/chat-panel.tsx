@@ -104,6 +104,8 @@ import {
 } from "@/lib/tutor/realtime/live-entries";
 import type { RealtimeEndResult } from "@/lib/tutor/realtime/use-realtime-tutor";
 import { primeVoiceEngine } from "@/lib/tutor/realtime/voice-playback";
+import { useVoiceGiftEligible } from "@/lib/tutor/realtime/voice-gift-client";
+import { VOICE_GIFT_BADGE } from "@/lib/tutor/realtime/voice-gift-rules";
 import { playTutorVoice, primeTutorVoice, stopTutorVoice, type TutorVoiceProblem } from "@/lib/teacher/tutor-voice";
 import { splitFinalQuestion } from "@/lib/learning/question-bubble";
 import {
@@ -568,6 +570,8 @@ function ChatPanelSession({
   /** Öğretmen v3 ekranı: bayrak açık, ana sohbet, sınav kabuğu değil. */
   const v3 = v2Main && !examChrome;
   const realtimeParts = useRealtimeParts();
+  // "İlk 2 dakika hediye" rozeti (11 Aralık 2026, T-3): yalnız öğretmen v3'te sorulur; hak yoksa ya da okunamazsa yok.
+  const voiceGiftEligible = useVoiceGiftEligible(v3);
   // "Konuş" yalnız öğretmen v3'te: parçalar sayfa boşa çıkınca arkada istenir, dokunuşta hazır olur.
   useEffect(() => (v3 ? preloadRealtimeParts() : undefined), [v3]);
   /** "Neye baktım" yalnız bayrak açıkken ana sohbette (giriş yapmış öğrenci; misafirde dosya yok). */
@@ -3133,6 +3137,7 @@ function ChatPanelSession({
                 ) : (
                 <realtimeParts.RealtimeVoiceBar
                   infoTarget={liveInfoSlot}
+                  gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
                   prepId={cockpitPrepId ?? fallbackPrep?.id ?? null}
                   onTranscript={(turn) => updateLiveEntries((current) => applyTranscriptUpdate(current, turn))}
@@ -3158,6 +3163,7 @@ function ChatPanelSession({
                 onStop={stopGeneration}
                 mic={{ listening, transcribing, onToggle: startVoiceInput }}
                 onLiveTalk={onLiveTalk ?? startLiveTalk}
+                liveBadge={voiceGiftEligible ? VOICE_GIFT_BADGE : null}
                 plus={v3Plus}
                 preview={preview}
                 above={mathKeyboard}

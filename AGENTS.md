@@ -4559,3 +4559,30 @@ oturumun kapanması Supabase'in bağlamada yeni oturum açtığı varsayımına 
 Bekçi: `guvenli-elle-baglama-sql.test.ts` (göç PGlite'ta: kayıt, aynı e-posta, izinsiz ret, izin tüketimi ve süresi, geri alma, deneme sayacı,
 oturum kapatma, erişim), `guvenli-elle-baglama.test.ts` (saf kurallar, dönüş yolları, metinler, e-postalar), `guvenli-elle-baglama-uclar.test.ts`
 (uçlar ve dönüş), `giris-yontemleri-kart.test.tsx`, e2e `giris-yontemleri.spec.ts` (360, 390, 1280 px).
+
+## Tam ekran sesli görüşme ve ilk 2 dakika hediye (11 Aralık 2026, T-3)
+
+Lansman paketinin T-3'ü; onaylı tasarım. Göç `20261211120000_voice_gift.sql` yalnız ekler, **kod yayınından sonra**
+uygulanır (göç yokken hediye hiç verilmez, kredili görüşme bugünkü gibi). Faturalama değişmedi (dakika 15 Kredi, ilk
+dakika bağlantıda, 5 sn koruması, kurucu sınırsız). Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Tam ekran yalnız uygulamada ve ≤ 768 px web'de** (`CALL_FULLSCREEN_MAX_WIDTH`); masaüstünde bugünkü ince çubuk. Kök `role="dialog"`, odak içeride döner, alt çubuk gizli (`html.cx-call-open`). "Sohbete küçült" (aşağı ok, Esc) ekranı kapatır ama görüşme **sürer**; çubuktaki "Tam ekrana dön" geri getirir. Durum ses çubuğunun kancasında; ekran çizim bileşeni | `realtime-call-screen.tsx`, `realtime-call.css`, `realtime-voice-bar.tsx` |
+| **Üç durum:** dinliyor (208 px kurdele halka, gerçek mikrofon düzeyi, öğrencinin son iki sözü, "ÖĞRETMEN KONUŞURKEN ARAYA GİREBİLİRSİN"), düşünüyor (yavaş nabız; arama sürerken "Araştırıyor"), anlatıyor (halka 380 ms'de 72 px'e küçülüp sol üste geçer; okunan kelimeler beyaz, gelmiş ama okunmamışlar soluk; tahta kartı "TAHTA · ÖZET" en çok 3 madde; çipler "Daha basit anlat" · "Örnek ver" · "Beni yokla"). Alt satır Fotoğraf 56 · Mikrofon 64 beyaz · Yazı 56 · Bitir 56 kırmızı. Üst satır "01:24 · KALAN 3 DK", kurucuda "SINIRSIZ", hediyede "HEDİYE · 1:12" | `call-screen.ts` (`CALL_COPY`, `callClockLine`, `applyCallUpdate`) |
+| **Beta tek sabit** `VOICE_BETA` (ad yanında mono "BETA"; "Konuş" düğmesinde de) | `call-screen.ts` |
+| **Halkaya dokun = sözünü kes, yoklamasız:** yalnız öğretmen konuşurken ya da düşünürken; Space / Enter; titreşim. `interruptNow` eski cevabın isteklerini iptal eder, kuyruğu boşaltır, sözü görünen kelimede dondurur; yoklama turu gitmez (10 Aralık'ın bekletme/yoklama kuralı sesle gelen araya girmede aynen) | `voice-conversation.ts` (`interruptNow`), `use-realtime-tutor.ts` (`interrupt`) |
+| **Çipler ve "Yazı" öğrencinin sözüdür** (`sendText`: süren cevap kesilir, ses yok, yazıya döküm yerine metin) | `voice-conversation.ts` |
+| **Söz bitince ≤ 150 ms'de "düşünüyor" + tek yumuşak ton** (`feedback("thinking")`, ses tercihine bağlı) | `feedback.ts`, `use-realtime-tutor.ts` |
+| **Akışlı ilk cümle:** çalıcı Web Audio akışını destekliyorsa istek `stream=1` taşır; turun YALNIZ ilk cümlesi Realtime'ın 24 kHz PCM parçalarıyla gelir (`audio_chunk`), bitişte `audio` `streamed: true`. Akışta birebir okuma yeniden denemesi yok (parçalar çalmaya başladı). Akış çalıcısı ayrı `AudioContext` (bekletme mikrofonu durdurmasın). Desteklemeyen tarayıcıda bugünkü bütün ses. Ölçüm (11 Aralık 2026, 6 cümle × 2, gerçek model): ilk ses ortanca 1.354 → 797 ms, en kötü 2.187 → 1.878 ms | `realtime-speech.ts` (`onAudioDelta`), `speech.ts` (`onAudioChunk`), `voice-turn.ts`, `voice-playback.ts` (`PcmStream`, `playPcmStream`) |
+| **İlk 2 dakika hediye:** doğrulanmış hesap başına bir kez, aynı posta kutusunun öbür yazımı alamaz (`normalize_email`; silinen hesabın kaydı tutulmaz), İstanbul gününde en çok 200 (kokpitten 1–5000; bayrak `voice_gift`, `metadata.daily_cap`), harcama sigortası ya da koruma modu açıkken yok. Hak **bağlantıda** alınır (`claim_voice_gift`, danışma kilidi + gün sayacı yarışsız); iki hediye dakikası 0 Kredi (`settle: "gift"`, anahtar `live_voice_gift:<oturum>:min:<n>`); bağlantıdan sonraki ilk 5 sn'de teknik kopmada hak geri verilir (`release_voice_gift`). Hediye süresinde kredi düşmez ve üçüncü dakika **onaysız başlamaz**: süre dolunca görüşme temizce biter (sebep `gift`), konuşma kaydedilir, pencere "Devam et · dakikası 15 Kredi" (yeni kredili oturum, aynı sohbet) ya da kredi yoksa "Kredi al". Hediyeyle başlamak istenip hak yoksa 409 `gift_unavailable` (kredili açılmaz). Kurucuda hediye yok | `voice-gift-rules.ts`, `voice-gift.ts`, `session.ts`, göç |
+| "Konuş" altında rozet "İlk 2 dakika hediye" yalnız hak varsa (`GET /api/tutor/voice-gift`, salt okuma) | `voice-gift-client.ts`, `teacher-v3-composer.tsx` |
+| **Kokpit** (canlı sesli öğretmen kartı): bugünkü hediye / tavan, hediyeyi kullanan, hediyeden SONRA kredi harcayan, hediyeden sonra paket alan; tavan formu yalnız kurucu (`voice.gift_cap.saved`) | `voice-cockpit*.ts`, `voice-gift-actions.ts`, `voice-gift-cap-form.tsx` |
+| Hesap silmede `voice_gift_claims` satırı gider. KVKK aydınlatma metnine hediye notu L-2'de (hukuki sürümle birlikte) | `account-deletion.ts` |
+
+Fikstür `/e2e/sesli-gorusme` (`?hediye=1`, `?baslat=0`); `/e2e/sesli-ders` bilerek ince çubukta kaldı. Bekçi: `sesli-gorusme-hediye.test.ts`
+(oturum: bakiyesiz açılış, hak bağlantıda, kredi düşmez, üçüncü dakika 409, bekçi, ilk saniyede geri verme; göç PGlite'ta: bir kez, posta
+kutusu, doğrulanmamış, tavan, geri verme, yetkiler; kokpit; akışlı ses sunucu), `sesli-gorusme-ekran.test.tsx` (halkaya dokunma, Space/Enter,
+pasif halka, Esc, çip, `interruptNow`, `sendText`, akış), e2e `sesli-gorusme.spec.ts` (360×800 ve 390×844 uygulama kimliğiyle: üç durum, halka
+208/72, taşma, dokunma ≥ 44 px, küçült ve geri dön `/end` göndermez, Bitir; hediye bitişi ve "Devam et"; 1280 px'te tam ekran yok).
+**Cihazda denenmedi:** iPhone ve Android'de Web Audio akışı, titreşim, kilit ekranı.

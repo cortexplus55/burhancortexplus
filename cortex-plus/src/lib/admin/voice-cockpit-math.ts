@@ -12,8 +12,9 @@ import { WINDOW_KEYS, type WindowKey, type Windows } from "@/lib/admin/cockpit-m
     (bağlantı kurulamayan denemenin kaydı silinir, sayılmaz).
   - Gerçek maliyet ($): `REALTIME_VOICE` kullanım satırları × fiyat satırı (`ai_model_prices`); fiyat satırı yoksa satırın
     kendi tahmini; ikisi de yoksa "fiyatsız" sayılır ve ekranda söylenir.
-  - Denemeyi kullanan kişi: penceredeki deneme kaydının farklı öğrencileri.
-  - Denemeden sonra Plus'a geçen: denemesinden SONRAKİ ilk başarılı paket ödemesi (Plus, Sınav Haftası, Sigma; ek paket
+  - Hediyeyi kullanan kişi (11 Aralık 2026'dan beri ilk 2 dakika hediye; eski 1 dk deneme aynı kayıtla): penceredeki
+    hediye kaydının farklı öğrencileri. Hediyeden sonra kredi harcayan: hediyesinden SONRAKİ ilk kredi kesintisi pencerede.
+  - Hediyeden sonra paket alan: denemesinden SONRAKİ ilk başarılı paket ödemesi (Plus, Sınav Haftası, Sigma; ek paket
     değil) pencerede olan kişi. Kişi = hakkın sahibi (veli ödemesinde öğrenci).
 */
 
@@ -24,6 +25,8 @@ export type VoiceReservation = { userId: string; key: string; status: string; at
 export type VoiceTrialMark = { userId: string; at: string };
 export type VoiceUsage = { model: string; tokensIn: number; tokensOut: number; estimate: number | null; at: string };
 export type VoicePayment = { userId: string; beneficiaryId: string | null; status: string; at: string; planSlug: string | null };
+/** Kredi harcaması (defterde kesinti): hediyeden sonra kredi harcayanı saymak için (11 Aralık 2026). */
+export type VoiceSpend = { userId: string; at: string };
 
 export type VoiceCockpit = {
   minutes: VoiceCount;
@@ -33,6 +36,8 @@ export type VoiceCockpit = {
   unpriced: VoiceCount;
   trialUsers: VoiceCount;
   convertedAfterTrial: VoiceCount;
+  /** Hediyesinden (ilk 2 dakika) sonra ilk kez kredi harcayan öğrenci; harcama pencerede. */
+  spentAfterTrial: VoiceCount;
 };
 
 const FIRST_MINUTE = /^realtime_voice:[^:]+:m1$/;
@@ -63,6 +68,8 @@ export function voiceCockpit(input: {
   usage: VoiceUsage[] | null;
   prices: ReadonlyMap<string, ModelPrice> | null;
   payments: VoicePayment[] | null;
+  /** Hediyeyi kullananların kredi kesintileri; verilmezse (eski çağıran) sayı okunamadı. */
+  spends?: VoiceSpend[] | null;
 }): VoiceCockpit {
   const { windows } = input;
   const committed = input.reservations?.filter((row) => row.status === "committed") ?? null;
@@ -126,5 +133,19 @@ export function voiceCockpit(input: {
       : null,
   );
 
-  return { minutes, sessions, costUsd, unpriced, trialUsers, convertedAfterTrial };
+  const firstSpendAfterTrial = new Map<string, number>();
+  for (const spend of input.spends ?? []) {
+    const trial = trialAt.get(spend.userId);
+    const at = Date.parse(spend.at);
+    if (trial == null || !Number.isFinite(at) || at <= trial) continue;
+    const known = firstSpendAfterTrial.get(spend.userId);
+    if (known == null || at < known) firstSpendAfterTrial.set(spend.userId, at);
+  }
+  const spentAfterTrial = perWindow(windows, (since) =>
+    input.trials && input.spends
+      ? [...firstSpendAfterTrial.values()].filter((at) => at >= Date.parse(since)).length
+      : null,
+  );
+
+  return { minutes, sessions, costUsd, unpriced, trialUsers, convertedAfterTrial, spentAfterTrial };
 }

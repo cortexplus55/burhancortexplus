@@ -16,7 +16,13 @@ import {
 } from "@/lib/tutor/realtime/config";
 import { SpeechPacer } from "@/lib/tutor/realtime/speech-pacer";
 import type { CapturedSegment } from "@/lib/tutor/realtime/voice-capture";
-import { decodeBase64, SentenceAudioQueue, type PlaybackSink } from "@/lib/tutor/realtime/voice-playback";
+import {
+  decodeBase64,
+  PcmStream,
+  pcm16FromBase64,
+  SentenceAudioQueue,
+  type PlaybackSink,
+} from "@/lib/tutor/realtime/voice-playback";
 import { postVoiceTurn, TurnHttpError } from "@/lib/tutor/realtime/voice-turn-client";
 import { IMAGE_TURN_TEXT, type ConversationStatus, type TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 
@@ -40,6 +46,12 @@ import { IMAGE_TURN_TEXT, type ConversationStatus, type TranscriptUpdate } from 
     - Kelimeler çalan sesle eşzamanlı açılır (`SpeechPacer`, cümlenin gerçek ses süresiyle).
     - Ağ ya da sunucu hatasında söz en çok VOICE_TURN_TRIES kez yeniden gönderilir (ek kredi yok: ücret dakikadır);
       olmazsa temiz bir uyarı ve görüşme sürer. Oturum bittiyse (süre, kredi) kanca görüşmeyi kapatır.
+    - Akışlı ses (11 Aralık 2026, T-3): çalıcı destekliyorsa (`playStream`) ilk cümlenin sesi parça parça gelir ve ilk
+      parça gelince çalar; öbür cümleler bütün gelir.
+    - Halkaya dokunma (11 Aralık 2026, T-3, `interruptNow`): araya girme YOKLAMASIZ kesinleşir (eski cevabın istekleri
+      iptal, kuyruk boş, söz okunan kelimede donar), durum "dinliyor".
+    - Çip cümlesi (`sendText`: "Daha basit anlat", "Örnek ver", "Beni yokla"): öğrencinin sözü olarak gider (ses yok,
+      metin yazıya döküm yerine geçer); süren cevap varsa önce kesilir.
 */
 
 type Turn = { id: string; role: "user" | "assistant"; text: string; final: boolean; image?: boolean };
@@ -50,7 +62,7 @@ type Reply = {
   done: boolean;
   frozen: boolean;
   discarded: boolean;
-  shown: { text: string; final: boolean } | null;
+  shown: { text: string; final: boolean; upcoming?: string } | null;
 };
 
 type Part = { text: string | null; wav: Uint8Array | null };
@@ -66,6 +78,8 @@ type Active = {
   done: boolean;
   speechEndAt: number;
   sentAt: number;
+  /** Akışlı cümle sesleri (yalnız ilk cümle). */
+  streams: Map<number, PcmStream>;
 };
 
 export type ClientTiming = {
@@ -107,6 +121,8 @@ export type VoiceConversationOptions = {
   speed: () => number;
   /** İstemcide ek oynatma hızı (TTS hızı uyguladıysa 1). */
   playbackRate?: () => number;
+  /** İlk cümlenin sesi akışla istensin (çalıcı `playStream` destekliyorsa; 11 Aralık 2026). */
+  streamAudio?: boolean;
   boardCardMax?: number;
   sleep?: (ms: number) => Promise<void>;
   callbacks: VoiceConversationCallbacks;
@@ -354,6 +370,39 @@ export class VoiceConversation {
     return "sent";
   }
 
+  /**
+   * Halkaya dokunma (11 Aralık 2026, T-3): öğretmen konuşuyor, düşünüyor ya da bekletiliyorsa araya girme yoklamasız
+   * kesinleşir. Eski cevabın istekleri iptal, kuyruk boş, söz o an görünen kelimede donar; durum "dinliyor". Öğretmen
+   * cevap vermiyorsa hiçbir şey yapmaz (false).
+   */
+  interruptNow(): boolean {
+    if (this.closed) return false;
+    if (!this.active && !this.probe && !this.held && !this.queue.playing) return false;
+    this.pending = null;
+    this.cut("barge");
+    this.userSpeaking = false;
+    this.setStatus("listening");
+    return true;
+  }
+
+  /**
+   * Çip cümlesi (11 Aralık 2026, T-3): öğrencinin sözü olarak gider (yazıya döküm yerine bu metin). Süren cevap varsa
+   * önce kesilir. Boş metin ya da kapanmış görüşmede false.
+   */
+  sendText(text: string): boolean {
+    const clean = text.trim();
+    if (this.closed || !clean) return false;
+    if (this.active || this.probe || this.held || this.queue.playing) this.cut("barge");
+    this.userSpeaking = false;
+    const id = this.nextId("u");
+    this.turns.push({ id, role: "user", text: clean, final: true });
+    this.options.callbacks.transcript({ id, role: "user", text: clean, final: true });
+    const pending: Pending = { userTurnId: id, parts: [{ text: clean, wav: null }], lastSpeechEnd: this.options.now() };
+    this.pending = pending;
+    void this.runTurn("speech", pending, null);
+    return true;
+  }
+
   /** Görüşme kapanıyor: süren tur kesilir, söz görünen kelimede donar. */
   close(): void {
     if (this.closed) return;
@@ -418,6 +467,7 @@ export class VoiceConversation {
       done: false,
       speechEndAt: pending?.lastSpeechEnd ?? now,
       sentAt: now,
+      streams: new Map(),
     };
     // Öğretmen bekletiliyorsa bu bir yoklamadır: eski cevap yerinde durur, karar yazıya dökümle verilir.
     const held = kind === "speech" ? this.held : null;
@@ -446,6 +496,7 @@ export class VoiceConversation {
       form.set("sessionId", this.options.sessionId);
       form.set("kind", kind);
       form.set("speed", String(this.options.speed()));
+      if (this.options.streamAudio && this.options.sink.playStream) form.set("stream", "1");
       form.set("history", JSON.stringify(history));
       form.set("priorText", JSON.stringify(parts.filter((part) => part.text !== null).map((part) => part.text)));
       parts.forEach((part, index) => {
@@ -599,7 +650,23 @@ export class VoiceConversation {
         this.pacer.text({ id: sentenceId(active.reply.id, event.index), role: "assistant", text: event.text, final: false }, now);
         break;
       }
+      case "audio_chunk": {
+        let stream = active.streams.get(event.index);
+        if (!stream) {
+          stream = new PcmStream();
+          active.streams.set(event.index, stream);
+          this.queue.pushStream(event.index, sentenceId(active.reply.id, event.index), stream);
+        }
+        stream.push(pcm16FromBase64(event.pcm));
+        break;
+      }
       case "audio": {
+        const stream = active.streams.get(event.index);
+        if (stream) {
+          // Akışlı cümle: ses zaten parça parça geldi; bu olay bitişi bildirir.
+          stream.end();
+          break;
+        }
         const id = sentenceId(active.reply.id, event.index);
         this.queue.push(event.index, id, event.failed || !event.audio ? null : { data: decodeBase64(event.audio), mime: event.mime ?? "audio/mpeg" });
         break;
@@ -692,31 +759,42 @@ export class VoiceConversation {
     for (const reply of this.replies.values()) {
       if (reply.discarded || reply.shown?.final) continue;
       const texts: string[] = [];
+      const rest: string[] = [];
       let allFinal = true;
       for (let index = 0; index < reply.sentences.length; index += 1) {
-        if (reply.sentences[index] === undefined) {
+        const full = reply.sentences[index];
+        if (full === undefined) {
           allFinal = false;
           continue;
         }
         const view = this.pacer.visible(sentenceId(reply.id, index), now);
         if (!view) {
           allFinal = false;
+          if (full.trim()) rest.push(full.trim());
           continue;
         }
         if (view.text) texts.push(view.text);
-        if (!view.final) allFinal = false;
+        if (!view.final) {
+          allFinal = false;
+          const shownText = view.text.trim();
+          const remainder = full.trim().startsWith(shownText) ? full.trim().slice(shownText.length).trim() : "";
+          if (remainder) rest.push(remainder);
+        }
       }
       const text = texts.join(" ").trim();
       const final = reply.frozen || (reply.done && allFinal && !this.queue.playing) || (reply.done && !reply.sentences.length);
+      // Okunmamış kısım yalnız söz sürerken (kesilen ya da kesinleşen sözde yok).
+      const upcoming = final ? "" : rest.join(" ").trim();
+      // Ses başlamadan satır açılmaz (okunmamış kısım tek başına güncelleme doğurmaz).
       if (!text && !final && reply.shown === null) continue;
-      if (reply.shown && reply.shown.text === text && reply.shown.final === final) continue;
-      reply.shown = { text, final };
+      if (reply.shown && reply.shown.text === text && reply.shown.final === final && (reply.shown.upcoming ?? "") === upcoming) continue;
+      reply.shown = { text, final, ...(upcoming ? { upcoming } : {}) };
       const turn = this.turns.find((entry) => entry.id === reply.id);
       if (turn) {
         turn.text = text;
         turn.final = final;
       }
-      updates.push({ id: reply.id, role: "assistant", text, final });
+      updates.push({ id: reply.id, role: "assistant", text, final, ...(upcoming ? { upcoming } : {}) });
     }
     return updates;
   }

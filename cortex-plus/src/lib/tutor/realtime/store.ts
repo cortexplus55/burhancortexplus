@@ -52,6 +52,11 @@ export type RealtimeSessionState = {
   seedHistory?: { role: "user" | "assistant"; text: string }[];
   /** Açılış selamı (modelsiz, sabit). */
   greeting?: string;
+  /**
+   * İlk 2 dakika hediye (11 Aralık 2026, T-3): hak bağlantıda alındı mı, ilk saniyelerdeki teknik kopmada geri verildi
+   * mi. Yalnız `access: "gift"` oturumunda.
+   */
+  gift?: { claimed: boolean; released: boolean };
   /** Konuşma metni sohbete yazıldı mı (bir kez). */
   saved: boolean;
   savedConversationId: string | null;

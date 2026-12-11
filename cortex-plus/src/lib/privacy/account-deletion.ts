@@ -69,6 +69,9 @@ const USER_CONTENT_TABLES = [
   "identity_link_permits",
   "account_security_events",
   "account_reauth_codes",
+  // 11 Aralık 2026 (T-3): canlı sesli öğretmenin "ilk 2 dakika hediye" hakkı. auth.users CASCADE var ama yumuşak
+  // silinen hesapta satır burada gider (posta kutusu kuralı yaşayan hesaplar arasında). Göç canlıda yoksa atlanır.
+  "voice_gift_claims",
 ] as const;
 
 const OPTIONAL_PURGE_TABLES = new Set([
@@ -89,6 +92,7 @@ const OPTIONAL_PURGE_TABLES = new Set([
   "identity_link_permits",
   "account_security_events",
   "account_reauth_codes",
+  "voice_gift_claims",
 ]);
 
 /**

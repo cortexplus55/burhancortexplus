@@ -1,0 +1,106 @@
+import type { BoardCard } from "@/lib/tutor/realtime/config";
+import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
+import { formatElapsed } from "@/lib/tutor/realtime/session-info";
+import { voiceGiftClock } from "@/lib/tutor/realtime/voice-gift-rules";
+
+/*
+  Tam ekran sesli görüşmenin saf kuralları ve metinleri (11 Aralık 2026, T-3). Ekran (`realtime-call-screen.tsx`)
+  yalnız çizer; metinler ve kararlar burada, testler buradan okur.
+*/
+
+/**
+ * "Beta" etiketi: görüşme ekranında ve "Konuş" girişlerinde. Tek sabit: false yapılınca bütün etiketler kalkar.
+ */
+export const VOICE_BETA = true;
+export const VOICE_BETA_LABEL = "BETA";
+
+/** Tam ekran: uygulamada ve bu genişlikte ya da altında (masaüstünde bugünkü ince çubuk). */
+export const CALL_FULLSCREEN_MAX_WIDTH = 768;
+
+export const CALL_COPY = {
+  dialog: "Sesli görüşme",
+  minimize: "Sohbete küçült",
+  restore: "Tam ekrana dön",
+  listening: "Dinliyorum",
+  thinking: "Düşünüyorum",
+  researching: "Araştırıyor",
+  speakingKicker: "ANLATIYOR",
+  speakingHint: "Halkaya dokun: sözünü keser",
+  interrupt: "Sözünü kes",
+  listenHint: "ÖĞRETMEN KONUŞURKEN ARAYA GİREBİLİRSİN",
+  connecting: "Bağlanıyor",
+  photo: "Fotoğraf",
+  mic: "Mikrofon",
+  micMute: "Mikrofonu kapat",
+  micUnmute: "Mikrofonu aç",
+  micHold: "Basılı tut",
+  type: "Yazı",
+  typeLabel: "Yazarak sor",
+  end: "Bitir",
+  endLabel: "Görüşmeyi bitir",
+  typePlaceholder: "Öğretmenine yaz…",
+  typeSend: "Gönder",
+} as const;
+
+/** Öğretmen anlatırken dokunulan çipler: öğrencinin sözü olarak gider. */
+export const CALL_CHIPS = ["Daha basit anlat", "Örnek ver", "Beni yokla"] as const;
+
+/** Üst satırın saat çizgisi: "01:24 · KALAN 3 DK", kurucuda "01:24 · SINIRSIZ", hediyede "00:48 · HEDİYE · 1:12". */
+export function callClockLine(input: {
+  elapsed: number;
+  unlimited: boolean;
+  remainingMinutes: number | null;
+  giftSeconds: number | null;
+}): string {
+  const elapsed = formatElapsed(input.elapsed);
+  if (input.giftSeconds !== null && input.giftSeconds > 0) {
+    return `${elapsed} · ${voiceGiftClock(input.giftSeconds - input.elapsed)}`;
+  }
+  if (input.unlimited) return `${elapsed} · SINIRSIZ`;
+  if (input.remainingMinutes === null) return elapsed;
+  return `${elapsed} · KALAN ${Math.max(0, input.remainingMinutes)} DK`;
+}
+
+/** Tahta kartının üst etiketi (kehribar mono): "TAHTA · ÖZET", "TAHTA · FORMÜL", "TAHTA · KAVRAM". */
+export function boardKicker(kind: BoardCard["kind"]): string {
+  return kind === "formula" ? "TAHTA · FORMÜL" : kind === "summary" ? "TAHTA · ÖZET" : "TAHTA · KAVRAM";
+}
+
+/** Özet kartının maddeleri: en çok üç. */
+export function boardItems(card: BoardCard): string[] {
+  return card.body
+    .split("\n")
+    .map((line) => line.replace(/^[-•*]\s*/, "").trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
+
+/** Görüşmenin görünen sözleri: öğrencinin son iki sözü (altyazı) ve öğretmenin son sözü. */
+export type CallLines = {
+  /** Öğrencinin önceki sözü (ikincil renkte) ve son sözü (beyaz). */
+  previousUser: string | null;
+  lastUser: string | null;
+  /** Öğretmenin son sözü: okunan kısım beyaz, gelen ama okunmamış kısım üçüncül. */
+  teacher: { id: string; text: string; upcoming: string; final: boolean } | null;
+};
+
+export const EMPTY_CALL_LINES: CallLines = { previousUser: null, lastUser: null, teacher: null };
+
+/**
+ * Söz güncellemesini görüşmenin satırlarına işler (saf). Boş metinle kesinleşen öğrenci satırı (yankı, gürültü) düşer;
+ * öğretmenin aynı kimlikli sözü büyür.
+ */
+export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, userIds: string[]): { lines: CallLines; userIds: string[] } {
+  if (update.role === "user") {
+    const text = update.text.trim();
+    if (!text) {
+      if (!update.final) return { lines, userIds };
+      return { lines, userIds: userIds.filter((id) => id !== update.id) };
+    }
+    if (userIds[userIds.length - 1] === update.id) return { lines: { ...lines, lastUser: text }, userIds };
+    const nextIds = [...userIds.filter((id) => id !== update.id), update.id].slice(-2);
+    return { lines: { ...lines, previousUser: lines.lastUser, lastUser: text }, userIds: nextIds };
+  }
+  const teacher = { id: update.id, text: update.text.trim(), upcoming: (update.upcoming ?? "").trim(), final: update.final };
+  return { lines: { ...lines, teacher }, userIds };
+}

@@ -3,6 +3,7 @@ import { WINDOW_KEYS, WINDOW_LABEL } from "@/lib/admin/cockpit-math";
 import type { LoadedVoiceCockpit } from "@/lib/admin/voice-cockpit";
 import type { VoiceCount, VoiceMoney } from "@/lib/admin/voice-cockpit-math";
 import { formatNumber } from "@/lib/format";
+import { VoiceGiftCapForm } from "@/components/admin/voice-gift-cap-form";
 
 /*
   Kokpitte "Canlı sesli öğretmen" kartı (21 Kasım 2026). Sunucu bileşeni: sayılar `loadVoiceCockpit`'ten, burada yalnız
@@ -20,11 +21,19 @@ const DEFINITIONS: { term: string; definition: string }[] = [
     term: "Gerçek maliyet",
     definition: "OpenAI'nin ses, metin ve görsel kullanımı; kullanım kayıtları ile model fiyat tablosundan. Öğrenciden düşen kredi değil.",
   },
-  { term: "Denemeyi kullanan", definition: "Pencerede 1 dakikalık ücretsiz denemeyi açan farklı öğrenci." },
   {
-    term: "Denemeden sonra Plus'a geçen",
+    term: "Hediyeyi kullanan",
     definition:
-      "Denemesinden sonraki ilk başarılı paket ödemesi (Plus, Sınav Haftası ya da Sigma; ek paket sayılmaz) pencerede olan öğrenci. Veli ödemesinde sayılan kişi hakkın sahibi öğrencidir. Denemeler 120 gün geriye okunur.",
+      "Pencerede ilk 2 dakika hediyesini alan farklı öğrenci (11 Aralık 2026'dan önce 1 dakikalık eski deneme de sayılır). Bağlantıdan sonraki ilk saniyelerde teknik kopmayla geri verilen hak sayılmaz.",
+  },
+  {
+    term: "Hediyeden sonra kredi harcayan",
+    definition: "Hediyesinden sonraki ilk kredi kesintisi (herhangi bir iş) pencerede olan öğrenci. Hediyeler 120 gün geriye okunur.",
+  },
+  {
+    term: "Hediyeden sonra paket alan",
+    definition:
+      "Hediyesinden sonraki ilk başarılı paket ödemesi (Plus, Sınav Haftası ya da Sigma; ek paket sayılmaz) pencerede olan öğrenci. Veli ödemesinde sayılan kişi hakkın sahibi öğrencidir.",
   },
 ];
 
@@ -65,15 +74,22 @@ function MoneyRow({ label, values, minutes }: { label: string; values: VoiceMone
   );
 }
 
-export function VoiceTutorCard({ voice }: { voice: LoadedVoiceCockpit }) {
+export function VoiceTutorCard({ voice, isFounder = false }: { voice: LoadedVoiceCockpit; isFounder?: boolean }) {
   const unpriced = WINDOW_KEYS.map((key) => voice.unpriced[key] ?? 0).reduce((max, value) => Math.max(max, value), 0);
   return (
     <AdminCard
       id="sesli-ders"
       title="Canlı sesli öğretmen"
-      desc="Öğretmenle sesli konuşma: dakika, oturum, gerçek gider ve ücretsiz denemeden Plus'a geçiş. Türkiye günüyle; yalnız okunur."
+      desc="Öğretmenle sesli konuşma: dakika, oturum, gerçek gider, ilk 2 dakika hediyesi ve ardından kredi harcayan / paket alan. Türkiye günüyle."
       bodyless
+      actions={isFounder && voice.gift ? <VoiceGiftCapForm current={voice.gift.cap} /> : undefined}
     >
+      {voice.gift ? (
+        <div className="px-5 pt-4 text-xs text-[var(--adm-muted)]" data-voice-gift-today="">
+          İlk 2 dakika hediye {voice.gift.enabled ? "açık" : "kapalı"} · bugün{" "}
+          {voice.gift.claimedToday === null ? "okunamadı" : formatNumber(voice.gift.claimedToday)} / {formatNumber(voice.gift.cap)}
+        </div>
+      ) : null}
       {voice.failed.length ? (
         <div className="px-5 pt-4">
           <AdminNote tone="warn">Şu kaynaklar okunamadı, ilgili sayılar boş: {voice.failed.join(", ")}.</AdminNote>
@@ -95,8 +111,9 @@ export function VoiceTutorCard({ voice }: { voice: LoadedVoiceCockpit }) {
         <CountRow label="Sesli dakika" counts={voice.minutes} />
         <CountRow label="Oturum" counts={voice.sessions} />
         <MoneyRow label="Gerçek maliyet (OpenAI)" values={voice.costUsd} minutes={voice.minutes} />
-        <CountRow label="Denemeyi kullanan öğrenci" counts={voice.trialUsers} />
-        <CountRow label="Denemeden sonra Plus'a geçen" counts={voice.convertedAfterTrial} />
+        <CountRow label="Hediyeyi kullanan öğrenci" counts={voice.trialUsers} />
+        <CountRow label="Hediyeden sonra kredi harcayan" counts={voice.spentAfterTrial} />
+        <CountRow label="Hediyeden sonra paket alan" counts={voice.convertedAfterTrial} />
       </AdminTableFrame>
       <details className="border-t border-[var(--adm-line)] px-5 py-3">
         <summary className="cursor-pointer text-xs font-medium">Sayılar nasıl hesaplanıyor?</summary>

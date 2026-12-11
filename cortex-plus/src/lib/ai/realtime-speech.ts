@@ -31,6 +31,11 @@ export type RealtimeSpeechInput = {
   speed?: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  /**
+   * Akışlı seslendirme (11 Aralık 2026, T-3): her ses parçası gelir gelmez (ham PCM, 16 bit, 24 kHz, tek kanal).
+   * Sonuç yine bütün olarak döner.
+   */
+  onAudioDelta?: (pcm: Buffer) => void;
   /** Test ve yerel ölçüm için WebSocket kurucusu (varsayılan: Node 22'nin yerleşik WebSocket'i). */
   socketFactory?: (url: string, init: { headers: Record<string, string> }) => RealtimeSocketLike;
 };
@@ -217,7 +222,15 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
       const type = String(event.type ?? "");
       if (type === "response.output_audio.delta" || type === "response.audio.delta") {
         const delta = typeof event.delta === "string" ? event.delta : "";
-        if (delta) chunks.push(Buffer.from(delta, "base64"));
+        if (delta) {
+          const pcm = Buffer.from(delta, "base64");
+          chunks.push(pcm);
+          try {
+            input.onAudioDelta?.(pcm);
+          } catch {
+            // Dinleyicinin hatası seslendirmeyi düşürmez.
+          }
+        }
         return;
       }
       if (type === "response.output_audio_transcript.delta" || type === "response.audio_transcript.delta") {

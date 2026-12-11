@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode, RefObject } from "react";
+import { VOICE_BETA, VOICE_BETA_LABEL } from "@/lib/tutor/realtime/call-screen";
 import { ArrowUp, Loader2, Square } from "lucide-react";
 import { TeacherV3PlusMenu, type PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
 
@@ -36,6 +37,7 @@ export function TeacherV3Composer({
   onStop,
   mic,
   onLiveTalk,
+  liveBadge = null,
   plus,
   preview,
   above,
@@ -55,6 +57,8 @@ export function TeacherV3Composer({
   mic: { listening: boolean; transcribing: boolean; onToggle: () => void };
   /** Canlı sesli mod. Verilmezse "Konuş" hiç çizilmez; yerinde Gönder durur. */
   onLiveTalk?: () => void;
+  /** "Konuş"un yanındaki küçük rozet ("İlk 2 dakika hediye", 11 Aralık 2026); yalnız yazı boşken. */
+  liveBadge?: string | null;
   plus: PlusMenuActions;
   /** Eklenen dosyanın önizlemesi (ve niyet çipleri). */
   preview?: ReactNode;
@@ -137,6 +141,7 @@ export function TeacherV3Composer({
             <span className="cx-v3-action-talk" aria-hidden>
               <Waves />
               <span>Konuş</span>
+              {VOICE_BETA ? <span className="cx-v3-beta">{VOICE_BETA_LABEL}</span> : null}
             </span>
           ) : (
             <span className="cx-v3-action-icon" aria-hidden>
@@ -151,6 +156,11 @@ export function TeacherV3Composer({
           )}
         </button>
       </div>
+      {mode === "talk" && liveBadge ? (
+        <p className="cx-v3-talk-badge" data-voice-gift="">
+          {liveBadge}
+        </p>
+      ) : null}
       {quota ? <div className="cx-v3-quota">{quota}</div> : null}
     </form>
   );

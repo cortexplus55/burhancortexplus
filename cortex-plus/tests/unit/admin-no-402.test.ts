@@ -114,7 +114,8 @@ describe("sunucudaki her 402 sınıflanmış", () => {
     const realtime = readFileSync(path.join(ROOT, "src/lib/tutor/realtime/access.ts"), "utf8");
     expect(realtime).toContain('return { kind: exempt ? "founder" : "paid" };');
     const session = readFileSync(path.join(ROOT, "src/lib/tutor/realtime/session.ts"), "utf8");
-    expect(session).toMatch(/if \(access !== "founder"\) \{\s*const balance = await deps\.balance\(service, userId\);/);
+    // Bakiye yalnız kredili oturumda sorulur: kurucu muaf, ilk 2 dakika hediyesi (T-3, 11 Aralık 2026) kredisiz.
+    expect(session).toMatch(/if \(access === "paid"\) \{\s*const balance = await deps\.balance\(service, userId\);/);
   });
 });
 

@@ -10,6 +10,58 @@
 
 export type AudioClip = { data: Uint8Array; mime: string };
 
+/** Akışlı sesin örnek hızı (sunucu Realtime'ın ham PCM'ini olduğu gibi gönderir). */
+export const STREAM_PCM_RATE = 24_000;
+
+/**
+ * Akışlı cümle sesi (11 Aralık 2026, T-3): parçalar geldikçe eklenir, sunucunun bitiş işaretiyle kapanır. Çalıcı
+ * parçaları alır (`take`) ve değişikliği dinler (`listen`).
+ */
+export class PcmStream {
+  private parts: Int16Array[] = [];
+  private listener: (() => void) | null = null;
+  ended = false;
+  /** Gelen toplam örnek sayısı (ölçüm ve süre için). */
+  samples = 0;
+
+  push(part: Int16Array): void {
+    if (this.ended || !part.length) return;
+    this.parts.push(part);
+    this.samples += part.length;
+    this.listener?.();
+  }
+
+  end(): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.listener?.();
+  }
+
+  take(): Int16Array[] {
+    const out = this.parts;
+    this.parts = [];
+    return out;
+  }
+
+  listen(listener: (() => void) | null): void {
+    this.listener = listener;
+  }
+}
+
+/** base64 ham PCM (16 bit, küçük uçlu) → örnekler. */
+export function pcm16FromBase64(value: string): Int16Array {
+  const bytes = decodeBase64(value);
+  const count = Math.floor(bytes.length / 2);
+  const out = new Int16Array(count);
+  for (let index = 0; index < count; index += 1) {
+    const low = bytes[index * 2]!;
+    const high = bytes[index * 2 + 1]!;
+    const value16 = (high << 8) | low;
+    out[index] = value16 >= 0x8000 ? value16 - 0x10000 : value16;
+  }
+  return out;
+}
+
 export type PlaybackHandlers = {
   /** Çalmaya başladı; süre biliniyorsa (ms, hız dahil). */
   onStart: (durationMs: number | null) => void;
@@ -19,6 +71,11 @@ export type PlaybackHandlers = {
 
 export type PlaybackSink = {
   play: (clip: AudioClip, rate: number, handlers: PlaybackHandlers) => () => void;
+  /**
+   * Akışlı cümle sesi (11 Aralık 2026): ilk parça gelince çalmaya başlar, akış bitip son parça çalınınca `onEnd`.
+   * Olmayan çalıcıda (testler, Web Audio'suz ortam) akış istenmez.
+   */
+  playStream?: (stream: PcmStream, handlers: PlaybackHandlers) => () => void;
   /** Çalan sesi olduğu yerde bekletir / sürdürür (yoksa kuyruk yalnız yeni cümle başlatmaz). */
   pause?: () => void;
   resume?: () => void;
@@ -33,7 +90,7 @@ export type QueueEvents = {
   onIdle: () => void;
 };
 
-type Entry = { key: string; clip: AudioClip | null };
+type Entry = { key: string; clip: AudioClip | null; stream?: PcmStream };
 
 export const FILLER_KEY = "filler";
 
@@ -76,6 +133,13 @@ export class SentenceAudioQueue {
   push(index: number, key: string, clip: AudioClip | null): void {
     if (index < this.next || this.entries.has(index)) return;
     this.entries.set(index, { key, clip });
+    this.pump();
+  }
+
+  /** Akışlı cümle: ilk parçası geldi; sırası gelince parçalar geldikçe çalar. */
+  pushStream(index: number, key: string, stream: PcmStream): void {
+    if (index < this.next || this.entries.has(index)) return;
+    this.entries.set(index, { key, clip: null, stream });
     this.pump();
   }
 
@@ -129,6 +193,10 @@ export class SentenceAudioQueue {
         this.events.onIdle();
         return;
       }
+      if (entry.stream && this.sink.playStream) {
+        this.start(entry.key, entry.stream, true);
+        return;
+      }
       if (entry.clip) {
         this.start(entry.key, entry.clip, true);
         return;
@@ -139,7 +207,7 @@ export class SentenceAudioQueue {
     }
   }
 
-  private start(key: string, clip: AudioClip, ordered: boolean): void {
+  private start(key: string, clip: AudioClip | PcmStream, ordered: boolean): void {
     const epoch = this.epoch;
     this.current = key;
     let settled = false;
@@ -158,14 +226,16 @@ export class SentenceAudioQueue {
       }
       this.pump();
     };
-    this.stop = this.sink.play(clip, this.rate, {
+    const handlers: PlaybackHandlers = {
       onStart: (durationMs) => {
         if (epoch !== this.epoch || settled) return;
         if (key !== FILLER_KEY) this.events.onStart(key, durationMs);
       },
       onEnd: () => done(false),
       onError: () => done(true),
-    });
+    };
+    this.stop =
+      clip instanceof PcmStream ? this.sink.playStream!(clip, handlers) : this.sink.play(clip, this.rate, handlers);
   }
 }
 
@@ -234,6 +304,11 @@ export function sharedAudioContext(): AudioContext | null {
  */
 export function primeVoiceEngine(): void {
   sharedAudioContext();
+  // Akışlı sesin bağlamı da dokunuşla uyanır (iOS).
+  if (streamPlaybackSupported()) {
+    const stream = streamContext();
+    if (stream?.state === "suspended" && !streamHeld) void stream.resume().catch(() => undefined);
+  }
   const audio = audioElement();
   if (!audio || !audio.paused || heldClip) return;
   try {
@@ -244,7 +319,103 @@ export function primeVoiceEngine(): void {
   }
 }
 
-/** Tarayıcının çalıcısı: paylaşılan tek ses öğesi, her cümle bir nesne adresi. */
+let playbackContext: AudioContext | null = null;
+
+/**
+ * Akışlı sesin çalındığı ayrı AudioContext: mikrofonun bağlamından ayrı, çünkü bekletmede (öğrenci konuşmaya başladı)
+ * çalan ses `suspend` ile durur ve mikrofon işleme sürmeli.
+ */
+function streamContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  if (!playbackContext || playbackContext.state === "closed") {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    try {
+      playbackContext = Ctor ? new Ctor() : null;
+    } catch {
+      playbackContext = null;
+    }
+  }
+  return playbackContext;
+}
+
+/**
+ * Akışlı ses bu tarayıcıda çalınabilir mi: Web Audio (AudioContext, AudioBuffer kaynağı). iOS WKWebView ve Safari
+ * Web Audio'yu destekler; bağlam ilk dokunuşta (`primeVoiceEngine`) uyandırılır. Yoksa bugünkü yol (bütün cümle sesi).
+ */
+export function streamPlaybackSupported(): boolean {
+  if (typeof window === "undefined") return false;
+  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  return typeof Ctor === "function";
+}
+
+/** Akış çalınırken bekletme: bağlam askıya alınır (yalnız bu sesin bağlamı). */
+let streamHeld = false;
+
+function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => void {
+  const context = streamContext();
+  if (!context) {
+    handlers.onError();
+    return () => undefined;
+  }
+  if (context.state === "suspended" && !streamHeld) void context.resume().catch(() => undefined);
+  const sources = new Set<AudioBufferSourceNode>();
+  let next = 0;
+  let started = false;
+  let stopped = false;
+  let finished = false;
+  const finish = () => {
+    if (finished || stopped || !stream.ended || sources.size) return;
+    finished = true;
+    stream.listen(null);
+    handlers.onEnd();
+  };
+  const schedule = () => {
+    if (stopped) return;
+    for (const part of stream.take()) {
+      const buffer = context.createBuffer(1, part.length, STREAM_PCM_RATE);
+      const channel = buffer.getChannelData(0);
+      for (let index = 0; index < part.length; index += 1) channel[index] = part[index]! / 32768;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      // Parça bir öncekinin bittiği anda başlar; ağ gecikmesinde kısa bir payla (boşluk tıklamasın).
+      const at = Math.max(context.currentTime + 0.02, next);
+      source.start(at);
+      next = at + buffer.duration;
+      sources.add(source);
+      source.onended = () => {
+        sources.delete(source);
+        finish();
+      };
+      if (!started) {
+        started = true;
+        handlers.onStart(null);
+      }
+    }
+    finish();
+  };
+  stream.listen(schedule);
+  schedule();
+  return () => {
+    stopped = true;
+    stream.listen(null);
+    for (const source of sources) {
+      try {
+        source.onended = null;
+        source.stop();
+      } catch {
+        // bitmiş
+      }
+    }
+    sources.clear();
+    if (streamHeld) {
+      streamHeld = false;
+      void context.resume().catch(() => undefined);
+    }
+  };
+}
+
+/** Tarayıcının çalıcısı: paylaşılan tek ses öğesi, her cümle bir nesne adresi; akışlı cümle Web Audio ile. */
 export function elementSink(): PlaybackSink {
   return {
     pause: () => {
@@ -254,12 +425,21 @@ export function elementSink(): PlaybackSink {
       } catch {
         // öğe yok ya da çalmıyor
       }
+      if (playbackContext && playbackContext.state === "running") {
+        streamHeld = true;
+        void playbackContext.suspend().catch(() => undefined);
+      }
     },
     resume: () => {
       heldClip = false;
       const audio = audioElement();
       if (audio && audio.paused && audio.src) void audio.play().catch(() => undefined);
+      if (streamHeld && playbackContext) {
+        streamHeld = false;
+        void playbackContext.resume().catch(() => undefined);
+      }
     },
+    ...(streamPlaybackSupported() ? { playStream: playPcmStream } : {}),
     play: (clip, rate, handlers) => {
       const audio = audioElement();
       if (!audio) {

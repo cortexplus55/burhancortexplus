@@ -117,7 +117,7 @@ export default async function AdminPage() {
 
       <GrowthFunnelCard funnel={funnel} />
 
-      <VoiceTutorCard voice={voice} />
+      <VoiceTutorCard voice={voice} isFounder={isFounder} />
 
       <AdminCard
         title="Birim ekonomisi (kâr / zarar)"

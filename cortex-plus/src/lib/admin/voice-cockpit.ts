@@ -1,12 +1,14 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModelPrice } from "@/lib/billing/model-price";
+import { VOICE_GIFT_FLAG, resolveVoiceGiftCap } from "@/lib/tutor/realtime/voice-gift-rules";
 import { cockpitWindows, type Windows } from "@/lib/admin/cockpit-math";
 import {
   voiceCockpit,
   type VoiceCockpit,
   type VoicePayment,
   type VoiceReservation,
+  type VoiceSpend,
   type VoiceTrialMark,
   type VoiceUsage,
 } from "@/lib/admin/voice-cockpit-math";
@@ -17,18 +19,41 @@ import {
 
     credit_reservations   action_code = REALTIME_VOICE_MINUTE, son 30 gün          en çok ROW_LIMIT
     ai_usage_events       action_code = REALTIME_VOICE (gider), son 30 gün        en çok ROW_LIMIT
-    ai_usage_events       action_code = REALTIME_VOICE_TRIAL (deneme), son 120 gün  en çok ROW_LIMIT
+    ai_usage_events       action_code = REALTIME_VOICE_TRIAL (ilk 2 dakika hediye; eski 1 dk deneme), son 120 gün  en çok ROW_LIMIT
+    credit_ledger         hediyeyi kullananların kesintileri (150'lik dilim), son 120 gün             en çok ROW_LIMIT
+    feature_flags + voice_gift_days   hediyenin tavanı ve bugün verilen hak (11 Aralık 2026)
     ai_model_prices       bütün satırlar (birkaç düzine)
     payments + plans      başarılı ödemeler, son 30 gün                           en çok ROW_LIMIT
 
-  Denemeden sonra Plus'a geçiş için deneme kayıtları 120 gün geriye okunur (30 gün önce deneyip bugün ödeyen sayılsın).
+  Hediyeden (ilk 2 dakika; eski 1 dk deneme de aynı kayıtla) sonra kredi harcama ve paket alma için hediye kayıtları 120
+  gün geriye okunur (30 gün önce alıp bugün ödeyen sayılsın).
   Sınıra takılan kaynak `truncated`'a yazılır ve ekranda söylenir.
 */
 
 export const VOICE_ROW_LIMIT = 20_000;
 const TRIAL_LOOKBACK_DAYS = 120;
 
-export type LoadedVoiceCockpit = VoiceCockpit & { windows: Windows; failed: string[]; truncated: string[] };
+export type VoiceGiftToday = { enabled: boolean; cap: number; claimedToday: number | null } | null;
+
+export type LoadedVoiceCockpit = VoiceCockpit & { windows: Windows; failed: string[]; truncated: string[]; gift: VoiceGiftToday };
+
+/** Hediyenin anahtarı, tavanı ve bugün (Türkiye günü) verilen hak sayısı. Göç yoksa null. */
+async function readVoiceGiftToday(service: SupabaseClient, now: Date): Promise<VoiceGiftToday> {
+  try {
+    const { data: flag, error } = await service.from("feature_flags").select("enabled, metadata").eq("key", VOICE_GIFT_FLAG).maybeSingle();
+    if (error || !flag) return null;
+    const row = flag as { enabled?: unknown; metadata?: unknown };
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(now);
+    const { data: today, error: dayError } = await service.from("voice_gift_days").select("claimed").eq("day", day).maybeSingle();
+    return {
+      enabled: row.enabled === true,
+      cap: resolveVoiceGiftCap(row.metadata),
+      claimedToday: dayError ? null : Number((today as { claimed?: unknown } | null)?.claimed ?? 0),
+    };
+  } catch {
+    return null;
+  }
+}
 
 type Row = Record<string, unknown>;
 type QueryResult = { data: unknown; error: { message?: string } | null };
@@ -146,5 +171,34 @@ export async function loadVoiceCockpit(service: SupabaseClient, now: Date = new 
         }))
       : null;
 
-  return { ...voiceCockpit({ windows, reservations, trials, usage, prices, payments }), windows, failed, truncated };
+  // Hediyeyi kullananların kredi kesintileri (defter; 150'lik kimlik dilimleriyle).
+  let spends: VoiceSpend[] | null = trials ? [] : null;
+  const trialIds = [...new Set((trials ?? []).map((row) => row.userId).filter(Boolean))];
+  for (let start = 0; spends && start < trialIds.length; start += 150) {
+    const slice = trialIds.slice(start, start + 150);
+    const rows = await read(
+      "hediyeden sonraki harcamalar",
+      failed,
+      truncated,
+      () =>
+        service
+          .from("credit_ledger")
+          .select("user_id, created_at")
+          .in("user_id", slice)
+          .in("entry_type", ["debit", "commit"])
+          .gte("created_at", trialSince)
+          .limit(VOICE_ROW_LIMIT),
+      VOICE_ROW_LIMIT,
+    );
+    if (!rows) {
+      spends = null;
+      break;
+    }
+    spends.push(...rows.map((row) => ({ userId: text(row.user_id), at: text(row.created_at) })));
+  }
+
+  // Hediyenin günlük tavanı ve bugün verilen (kokpitten ayarlanır; göç yoksa okunamadı).
+  const gift = await readVoiceGiftToday(service, now);
+
+  return { ...voiceCockpit({ windows, reservations, trials, usage, prices, payments, spends }), windows, failed, truncated, gift };
 }

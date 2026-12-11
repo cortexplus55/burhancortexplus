@@ -186,8 +186,13 @@ export type VoiceTurnEvent =
   | { t: "filler"; text: string; audio: string; mime: string }
   /** Cevabın bir cümlesi (ekranda ve geçmişte görünen metin). */
   | { t: "sentence"; index: number; text: string }
-  /** Cümlenin sesi (base64); `failed`: üç denemede üretilemedi, metin sessiz görünür. */
-  | { t: "audio"; index: number; audio?: string; mime?: string; failed?: boolean }
+  /**
+   * Cümlenin sesi (base64); `failed`: üç denemede üretilemedi, metin sessiz görünür. `streamed`: ses parça parça
+   * (`audio_chunk`) gönderildi, bu olay yalnız bitiş işaretidir (veri yok).
+   */
+  | { t: "audio"; index: number; audio?: string; mime?: string; failed?: boolean; streamed?: boolean }
+  /** Akışlı seslendirme (11 Aralık 2026, T-3): ilk cümlenin bir ses parçası (base64 ham PCM, 16 bit, 24 kHz, tek kanal). */
+  | { t: "audio_chunk"; index: number; pcm: string }
   | { t: "card"; card: Omit<BoardCard, "id"> }
   | { t: "timing"; timing: VoiceTurnTiming }
   | { t: "done"; text: string }
@@ -252,8 +257,11 @@ export const TRANSCRIPT_TURN_MAX_CHARS = 4000;
 export const TRANSCRIPT_MAX_TURNS = 240;
 export const TRANSCRIPT_MAX_CHARS = 120_000;
 
-/** "paid": kredisi yeten herkes (paket kilidi yok); "founder": kurucu ve yönetici (SQL'de muaf). */
-export type RealtimeAccess = "paid" | "founder";
+/**
+ * "paid": kredisi yeten herkes (paket kilidi yok); "founder": kurucu ve yönetici (SQL'de muaf); "gift": ilk 2 dakika
+ * hediye (11 Aralık 2026, T-3; hak bağlantıda alınır, hediye süresince dakika kesilmez).
+ */
+export type RealtimeAccess = "paid" | "founder" | "gift";
 
 export type RealtimeEndReason =
   /** Öğrenci ■ Durdur'a bastı ya da sohbetten ayrıldı. */
@@ -270,6 +278,8 @@ export type RealtimeEndReason =
   | "replaced"
   /** Uzun sessizlik (REALTIME_IDLE_END_SECONDS): görüşme temizce kapandı. */
   | "idle"
+  /** İlk 2 dakika hediyenin süresi bitti ya da hak bağlantıda alınamadı: temiz bitiş (hata değil). */
+  | "gift"
   | "error";
 
 export const END_REASONS: readonly RealtimeEndReason[] = [
@@ -280,6 +290,7 @@ export const END_REASONS: readonly RealtimeEndReason[] = [
   "watchdog",
   "replaced",
   "idle",
+  "gift",
   "error",
 ];
 
@@ -291,7 +302,11 @@ export type RealtimeRefusal =
   | "busy"
   | "unavailable"
   | "session_gone"
-  | "failed";
+  | "failed"
+  /** Öğrenci hediyeyle başlamak istedi ama hak yok (kullanılmış, tavan doldu, kapalı): kredili yol açık. */
+  | "gift_unavailable"
+  /** Hediye süresi bitti: kesinti öğrenci onaylamadan başlamaz. */
+  | "gift_over";
 
 export type RealtimeFailureCode = RealtimeRefusal | "max_duration";
 export type RealtimeFailure = {
@@ -313,6 +328,8 @@ export type RealtimeMinuteOk = {
   balance: number | null;
   /** Bir sonraki dakikanın kredisi var mı (kurucuda hep true). */
   nextAffordable: boolean;
+  /** İlk 2 dakika hediye: bu süre boyunca kredi düşmez (saniye); hediye değilse yok. */
+  giftSeconds?: number;
 };
 
 /** POST /api/tutor/realtime-session/connected gövdesi: oturum hazır (ilk dakika şimdi düşer). */
@@ -372,6 +389,8 @@ export const REFUSAL_MESSAGE: Record<RealtimeFailureCode, string> & {
   unavailable: "Canlı sesli öğretmen şu an kullanılamıyor.",
   session_gone: "Bu sesli ders sona erdi.",
   failed: "Eğitmene bağlanılamadı. Yeniden dene.",
+  gift_unavailable: "Hediye görüşme hakkın şu an yok. Kredinle hemen konuşabilirsin.",
+  gift_over: "Hediye süren bitti. Konuştuklarınız sohbete kaydedildi.",
   max_duration: "Bir sesli derste en çok 30 dakika konuşulabiliyor. Yeni bir derse başlayabilirsin.",
 };
 
