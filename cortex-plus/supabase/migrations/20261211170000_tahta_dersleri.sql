@@ -9,8 +9,8 @@
 -- kaydı ve Sınav Sabahı Kağıdı'na ekleme 503 "şu an kaydedilemedi" der. Göç kod yayınından önce ya da sonra uygulanabilir.
 --
 -- Erişim: satır güvenliği açık, politika yok; tarayıcı rolleri tabloyu okuyamaz ve yazamaz. Yazma ve okuma yalnız sunucu
--- anahtarıyla ve her sorgu öğrencinin kendi kimliğiyle süzülür. Kredi bu tabloda değil: tahta dersi dersle aynı eylem
--- koduyla (`STUDY_PLAN_GENERATE`, 5 Kredi) düşer. Hesap silinince satırlar gider (`account-deletion.ts`; CASCADE da var).
+-- anahtarıyla ve her sorgu öğrencinin kendi kimliğiyle süzülür. Kredi bu tabloda değil: tahta dersi kendi eylem
+-- koduyla (`BOARD_LESSON_GENERATE`, 5 Kredi; ayna satırı göç 20261211180000) düşer. Hesap silinince satırlar gider (`account-deletion.ts`; CASCADE da var).
 
 CREATE TABLE IF NOT EXISTS public.board_lessons (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -345,3 +345,16 @@ iptali yapılamaz (App Store 5.1.1(v)).
 | Değişen | Üç yeni tablo (`identity_link_permits`, `account_security_events`, `account_reauth_codes`; satır güvenliği açık, tarayıcıya izin yok), `auth.identities` üzerinde `guard_identity_link_before_insert` tetikleyicisi, dört işlev (yalnız `service_role`). Var olan tablo, sütun ve veri değişmedi |
 | Doğrulama | Tetikleyici 1, işlev 4, `anon` / `authenticated` erişimi yok, kayıt satırı 1 |
 | Ardından | Supabase "Allow manual linking" açıldı; Vercel `AUTH_MANUAL_LINKING=on` (Production), yeniden yayın |
+
+## 20261211170000 · tahta_dersleri ve 20261211180000 · tahta_kredi ("Tahtada anlat")
+
+| | |
+|---|---|
+| Onaylayan | Burhan (sohbette, 11 Aralık 2026: "İki yeni göçü de onaylıyorum: `20261211170000_tahta_dersleri.sql` ve `20261211180000_tahta_kredi.sql` … canlıya uygulama adımına geç") |
+| Uygulama | 11 Aralık 2026, kod yayınından önce (ikisi de yalnız ekler; kod onlarsız da çalışır); Supabase SQL, her göç kendi kayıt satırıyla tek çalıştırmada |
+| Uygulayan | Claude, Burhan'ın onayıyla |
+| Önce (salt okuma) | `board_lessons` yoktu, `BOARD_LESSON_GENERATE` satırı yoktu, iki sürümün kaydı yoktu |
+| Değişen | Yeni tablo `board_lessons` (satır güvenliği açık, politika yok; `anon` / `authenticated` erişemez, yalnız `service_role`) ve iki dizini; `credit_rules`'a tek ayna satırı (`BOARD_LESSON_GENERATE`, 5, `standard`, etkin). Var olan tablo, sütun ve veri değişmedi |
+| Doğrulama | Tablo var, satır güvenliği açık, politika 0; `anon` okuyamıyor, `authenticated` okuyup yazamıyor, `service_role` yazabiliyor; dizinler `board_lessons_pkey`, `board_lessons_user_idx`, `board_lessons_prep_note_idx`; kredi satırı `5 · standard · true`; kayıt satırları `20261211170000 tahta_dersleri`, `20261211180000 tahta_kredi` |
+| Not | Yayındaki eski kod `BOARD_LESSON_GENERATE` kodunu tanımıyor; `/admin/sistem` yalnız koddaki eylem kodlarını denetlediği için fazla satır uyarı üretmez |
+| Geri alma | Gerekmez. Kaldırmak yalnız Burhan'ın kararıyla (`DROP TABLE public.board_lessons`, `DELETE FROM public.credit_rules WHERE action_code = 'BOARD_LESSON_GENERATE'`, iki kayıt satırı) |
