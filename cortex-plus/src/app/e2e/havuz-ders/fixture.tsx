@@ -2,6 +2,7 @@
 
 import { SetupScreens } from "@/components/parity/exam-node/open-screens";
 import type { NodeLifecycle } from "@/components/parity/exam-node/use-node-lifecycle";
+import { fixtureAsyncCallback, fixtureCallback } from "../fixture-callback";
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1). */
 const PREVIEW = {
@@ -29,9 +30,9 @@ export function HavuzDersFixture({ auto }: { auto: boolean }) {
     activityMinutes: 10,
     generationError: null,
     generationFailure: null,
-    router: { push: () => undefined },
-    setStage: () => undefined,
-    start: async () => undefined,
+    router: { push: fixtureCallback("router.push") },
+    setStage: fixtureCallback("setStage"),
+    start: fixtureAsyncCallback("start"),
   } as unknown as NodeLifecycle;
   return (
     <main style={{ maxWidth: "40rem", margin: "0 auto", padding: "1rem" }}>

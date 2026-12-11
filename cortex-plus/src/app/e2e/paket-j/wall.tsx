@@ -15,7 +15,7 @@ export function WallFixture() {
   );
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}>
+      <button type="button" data-her-tus="iskele" onClick={() => setOpen(true)}>
         2. konuyu aç
       </button>
       <UpgradeSheet

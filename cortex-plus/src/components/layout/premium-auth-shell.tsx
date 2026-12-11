@@ -81,12 +81,12 @@ export function PremiumAuthShell({
           </div>
           <p className="mx-auto mt-8 max-w-sm text-center text-xs text-[var(--cpx-muted)]">
             <span data-web-only>
-              <Link href="/" className="underline hover:text-[var(--cpx-text)]">
+              <Link href="/" className="cp-tap-link underline hover:text-[var(--cpx-text)]">
                 Ana sayfaya dön
               </Link>
               {" · "}
             </span>
-            <Link href="/yardim" className="underline hover:text-[var(--cpx-text)]">
+            <Link href="/yardim" className="cp-tap-link underline hover:text-[var(--cpx-text)]">
               Yardım
             </Link>
           </p>

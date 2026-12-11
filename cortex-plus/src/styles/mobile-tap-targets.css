@@ -1,6 +1,6 @@
 /*
-  Telefonda dokunma alanı tabanı: 36 px (6 Kasım 2026 canlı mobil denetimi, 375×812 ve 360×800, gerçek
-  mobil emülasyon). Ölçülen kutu (getBoundingClientRect) şu düğme ve bağlantılarda 20–35 px çıktı;
+  Telefonda dokunma alanı tabanı (6 Kasım 2026 canlı mobil denetimi, 375×812 ve 360×800, gerçek mobil emülasyon;
+  önce 36 px, 11 Aralık 2026'dan beri 44 px: aşağıdaki L-9A bölümü). Ölçülen kutu (getBoundingClientRect) şu düğme ve bağlantılarda 20–35 px çıktı;
   parmakla basılınca komşusuna kayıyordu.
 
   Tek kural, tek dosya: kök düzende yüklenir, bu yüzden her sayfada geçerli. Yalnız 480 px altında;
@@ -23,7 +23,7 @@
   :root .cortex-premium-auth__logo {
     display: inline-flex;
     align-items: center;
-    min-height: 36px;
+    min-height: 44px;
   }
 
   /* Hap ve sekme düğmeleri. */
@@ -41,7 +41,7 @@
   :root .cp-exam-coach-chip,
   :root .cp-back-pill,
   :root .tool-back {
-    min-height: 36px;
+    min-height: 44px;
   }
 
   /* Simgeli düğmeler: kare kalır, en az 36×36. */
@@ -51,14 +51,14 @@
   :root .cp-video-icon,
   :root .cp-cal-month button,
   :root .cp-survey-close {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* "Anlatımın metni" açılır başlığı: liste öğesi kalır (üçgen işareti), yalnız boyu uzar. */
   :root .cp-video-script summary {
     box-sizing: border-box;
-    min-height: 36px;
+    min-height: 44px;
     padding-block: 8px;
   }
 }
@@ -87,5 +87,152 @@
     width: max(100%, 44px);
     height: max(100%, 44px);
     transform: translate(-50%, -50%);
+  }
+}
+
+/*
+  Dokunma alanı 44 px, her yerde (11 Aralık 2026, L-9A "her tuş" taraması). Tarama bütün örnek ekranları ve mobil
+  galeriyi 360 ve 390 px'te gezdi; 36–42 px kalan hap, sekme, çip, satır ve simge düğmeleri burada tek yerde 44 px'e
+  çıkar (`tests/e2e/her-tus.spec.ts`). Görünen tasarım aynı kalsın diye yalnız boy/genişlik tabanı yazılır; renk,
+  yazı ve köşe kendi dosyalarında. Simge düğmeleri kare kalır.
+*/
+@media (max-width: 480px) {
+  /* Hap, sekme, çip ve satır düğmeleri: yükseklik tabanı. */
+  :root .cp-tap,
+  :root .cp-docs-link,
+  :root .lc-skip,
+  :root .ls-pod-lock-link,
+  :root .cp-sor-logo,
+  :root .cortex-premium-auth__logo,
+  :root .ls-back,
+  :root .cp-path-sketch,
+  :root .cp-prep-tabs button,
+  :root .cp-node-sources,
+  :root .cp-pod-chapter,
+  :root .cp-pod-rate,
+  :root .cp-pod-script-btn,
+  :root .cp-video-ratio button,
+  :root .cp-qreport-trigger,
+  :root .cp-sor-subject,
+  :root .als-source-page,
+  :root .cp-exam-coach-chip,
+  :root .cp-back-pill,
+  :root .tool-back,
+  :root .cp-video-script summary,
+  :root .mk-footer-links a,
+  :root .mk-footer-pref,
+  :root .cp-first-step-chip,
+  :root .cp-first-step-main,
+  :root .apw-quick-btn,
+  :root .cp-cram-chip,
+  :root .cp-cram-view,
+  :root .lc-choice,
+  :root .lc-cta,
+  :root .tools-shortcut,
+  :root .mm-go,
+  :root .mm-chip,
+  :root .cx-pp-extra,
+  :root .cx-pp-gold,
+  :root .cp-two-chip,
+  :root .cp-duel-bot-level,
+  :root .cp-ctrl-pill,
+  :root .cp-pod-finish,
+  :root .cp-scratch-toggle,
+  :root .apg-warmup-toggle,
+  :root .apg-warmup-tabs button,
+  :root .cp-verify-bar-action,
+  :root .cp-review-btn,
+  :root .pp-how > summary,
+  :root .cp-prep-title-link {
+    min-height: 44px;
+  }
+  :root .lc-skip {
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  /* Sözleşme onay kutusu (20 px kare): görünen kutu aynı, dokunulan alan ortalanmış 44×44. */
+  :root .cp-legal-row [role="checkbox"] {
+    position: relative;
+  }
+  :root .cp-legal-row [role="checkbox"]::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+
+  /* Cümlenin dışında tek başına duran metin bağlantıları: kutu kazanır. */
+  :root .cp-pay-free-continue,
+  :root .cp-tap-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Kendi dosyasında daha özgül seçiciyle 36–42 px'e sabitlenmiş öğeler: aynı seçici, bir basamak özgül. */
+  :root .apw-when .apw-cal-day {
+    min-height: 44px;
+  }
+  :root .apw .apw-tracks .apw-quick-btn {
+    min-height: 44px;
+  }
+  :root .cx-app-main .cx-page-title .cp-prep-title-link {
+    min-height: 44px;
+  }
+
+  /* Simge düğmeleri: kare, 44×44. */
+  :root .cp-tap,
+  :root .cp-prep-icon,
+  :root .cp-video-speed,
+  :root .cp-video-icon,
+  :root .cp-cal-month button,
+  :root .cp-survey-close,
+  :root .cp-sor-tool,
+  :root .als-icon,
+  :root .cx-slim-icon,
+  :root .cx-slim-teacher,
+  :root .cp-duel-player-more,
+  :root .apg-warmup-nav button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  :root .cp-sor-tool,
+  :root .als-icon,
+  :root .cx-slim-icon,
+  :root .cx-slim-teacher,
+  :root .cp-duel-player-more,
+  :root .apg-warmup-nav button {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Yol düğümü: düğme saydam, görünen nokta (`.cx-node`) kendi ölçüsünde; dokunulan kutu 44 px. */
+  :root .cp-path-list .cp-exam-trail-node {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /*
+    Kurulumun takvimi: 7 sütun 44 px'e ancak kartın iç payına taşarak sığar (360 px'te kartın içi ~300 px). Takvim
+    kutusu telefonda çerçevesiz ve kartın kenarına kadar uzanır; günler 44 px yüksek.
+  */
+  :root .apw-cal {
+    margin-inline: calc(-0.85rem + 2px);
+    padding-inline: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  :root .apw-cal-grid {
+    gap: 2px;
+  }
+  :root .apw-cal-day {
+    aspect-ratio: auto;
+    min-height: 44px;
   }
 }

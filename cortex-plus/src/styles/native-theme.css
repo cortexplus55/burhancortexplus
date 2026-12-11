@@ -79,10 +79,13 @@ html.cx-native.dark :where(body, .cxm-root) {
 
 /*
   Ana eylem zemini beyaz olunca yazısını sabit beyaz yazan eski kurallar (taranarak bulundu) koyu yazıya çevrilir;
-  yoksa beyaz zeminde beyaz yazı kalırdı.
+  yoksa beyaz zeminde beyaz yazı kalırdı. Liste `:where()` içinde (özgüllük 0,2,1): yalnız sınıfın temel kuralını
+  (beyaz yazı, eylem zemini) ezer; aynı sınıfın ikincil hâlini çizen daha özgül kurallar (kapalı düğme, sonuç kartının
+  ikincil düğmesi, "Atla") kendi yazı rengini korur. Önce `:is()` idi ve ikincil düğmeler koyu zeminde koyu yazı
+  kalıyordu (11 Aralık 2026, L-9A "görünmez yazı" taraması).
 */
 html.cx-native.dark
-  :is(
+  :where(
     .apw-cta,
     .apw-cal-day--on,
     .cp-oral-cta,
@@ -100,10 +103,25 @@ html.cx-native.dark
     .cp-twin-check,
     .cp-video-primary,
     .cp-video-finish,
+    .lc-cta,
     .bg-\[var\(--c-action\)\].text-white,
     .bg-\[var\(--cp-action\)\].text-white
   ) {
   color: var(--c-on-action);
+}
+
+/* Kurulumda seçili hızlı sınav düğmesi: zemin eylem rengi (beyaz), kaynak kural sabit beyaz yazar. */
+html.cx-native.dark .apw .apw-tracks :is(.apw-quick-btn--on, .apw-quick-btn--on:hover) {
+  color: var(--c-on-action);
+}
+
+/*
+  Ders düğmesi (`.als-cta`): zemini `--als-action`. Uygulamada beyaz, Kareli Defter görünümünde çivit; yazı rengi zemine
+  göre `--als-on-action`tan (Defter tanımlar), yoksa koyu. `ui.v2.ders` sarmalayıcısındaki kural (0,3,0) bundan
+  özgüldür ve kendi zemin/yazı çiftini (`--cx-gradient-brand` / `--cx-text-on-brand`) kullanır.
+*/
+html.cx-native.dark :where(.als-cta) {
+  color: var(--als-on-action, var(--c-on-action));
 }
 
 /*

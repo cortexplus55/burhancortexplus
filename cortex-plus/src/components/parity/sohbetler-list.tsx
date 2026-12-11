@@ -233,7 +233,7 @@ export function SohbetlerList({
             <button
               type="button"
               disabled={busy || !draft.trim()}
-              className="inline-flex min-h-10 items-center rounded-full px-3 text-xs font-semibold text-[var(--cs-text)] hover:bg-white/5 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-[var(--cs-text)] hover:bg-white/5 disabled:opacity-50"
               onClick={() => void saveRename(conversation.id)}
             >
               {busy ? "Kaydediliyor…" : "Kaydet"}
@@ -241,7 +241,7 @@ export function SohbetlerList({
             <button
               type="button"
               disabled={busy}
-              className="inline-flex min-h-10 items-center rounded-full px-3 text-xs text-[var(--cs-muted)] hover:bg-white/5"
+              className="inline-flex min-h-11 items-center rounded-full px-3 text-xs text-[var(--cs-muted)] hover:bg-white/5"
               onClick={cancelRename}
             >
               Vazgeç
@@ -253,7 +253,7 @@ export function SohbetlerList({
             <button
               type="button"
               disabled={busy}
-              className="inline-flex min-h-10 items-center rounded-full px-3 text-xs font-semibold text-red-300 hover:bg-white/5 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-red-300 hover:bg-white/5 disabled:opacity-50"
               onClick={() => void remove(conversation.id)}
             >
               {busy ? "Siliniyor…" : "Evet"}
@@ -261,7 +261,7 @@ export function SohbetlerList({
             <button
               type="button"
               disabled={busy}
-              className="inline-flex min-h-10 items-center rounded-full px-3 text-xs text-[var(--cs-muted)] hover:bg-white/5"
+              className="inline-flex min-h-11 items-center rounded-full px-3 text-xs text-[var(--cs-muted)] hover:bg-white/5"
               onClick={() => setConfirmingId(null)}
             >
               Vazgeç

@@ -1,0 +1,103 @@
+/*
+  Her tuş kalite kapısı (L-9A, 11 Aralık 2026): taranan sayfaların TEK listesi. Bütün örnek ekranlar (`/e2e/*`) ve mobil
+  galeri (`/e2e/mobil/<ekran>`). Yeni bir fikstür eklenince buraya da eklenir; bekçi (`her-tus-liste.test.ts`)
+  `src/app/e2e` altındaki her sayfanın listede olduğunu tutar.
+*/
+
+/** `src/app/e2e/<ad>/page.tsx` sayfaları (parametresiz). */
+export const FIXTURE_PAGES = [
+  "/e2e/ana-ekran",
+  "/e2e/ana-ekran?hazirlik=1",
+  "/e2e/ayarlar",
+  "/e2e/bekleme",
+  "/e2e/bildirim-cani",
+  "/e2e/canli-defter",
+  "/e2e/deneme",
+  "/e2e/ders-mobil",
+  "/e2e/ders-onsoz",
+  "/e2e/duello",
+  "/e2e/egitmene-sor",
+  "/e2e/giris",
+  "/e2e/gorsel-sahne",
+  "/e2e/hakimiyet",
+  "/e2e/hakimiyet-tyt",
+  "/e2e/havuz-ders",
+  "/e2e/hazirlik-sekmeler",
+  "/e2e/hazirsin",
+  "/e2e/hizli-tarama",
+  "/e2e/ic-ekran",
+  "/e2e/ilerleme",
+  "/e2e/ilk-adim",
+  "/e2e/kamp",
+  "/e2e/kirmizi-kalem",
+  "/e2e/kurucu",
+  "/e2e/kurulum",
+  "/e2e/liste-suzgec",
+  "/e2e/magaza",
+  "/e2e/mufredat",
+  "/e2e/odeme",
+  "/e2e/ogretmen-karakteri",
+  "/e2e/oyunlastirma",
+  "/e2e/ozel-ders",
+  "/e2e/paket-j",
+  "/e2e/paketler",
+  "/e2e/podcast-oynatici",
+  "/e2e/profil",
+  "/e2e/quiz-kilit",
+  "/e2e/resmi-kurulum",
+  "/e2e/rozet",
+  "/e2e/sadelestirme",
+  "/e2e/sesli-ders",
+  "/e2e/sesli-gorusme",
+  "/e2e/sihirbaz",
+  "/e2e/sik-secimi",
+  "/e2e/sinav-radyosu",
+  "/e2e/sinav-sabahi",
+  "/e2e/sinif-paylas",
+  "/e2e/sohbet-gecmisi",
+  "/e2e/studyo",
+  "/e2e/unite-kontrol",
+  "/e2e/uygulama-kur",
+] as const;
+
+/** Parametreli fikstürlerin örnekleri. */
+export const PARAM_PAGES = ["/e2e/gecis/bir", "/e2e/gecis/iki", "/e2e/gecis/uc"] as const;
+
+/** `src/app/e2e/mobil/[ekran]/page.tsx` galerisi (`uret-<iş>`: `FLOW_JOBS`). */
+export const GALLERY_PAGES = [
+  "ana-ekran",
+  "arti",
+  "iskelet",
+  "iskelet-pr5",
+  "ogretmen",
+  "ogretmen-bos",
+  "profil",
+  "profil-mobil",
+  "sinavlar",
+  "sinavlar-liste",
+  "uretim-podcast",
+  "uretim-podcast-konular",
+  "uretim-video",
+  "uret-podcast",
+  "uret-kartlar",
+  "uret-test",
+  "uret-dogru-yanlis",
+  "uret-video",
+  "uret-sozlu",
+  "uret-yazili",
+  "uret-anlat",
+].map((screen) => `/e2e/mobil/${screen}`);
+
+export const HER_TUS_PAGES: readonly string[] = [...FIXTURE_PAGES, ...PARAM_PAGES, ...GALLERY_PAGES];
+
+/**
+ * Tıklanmayan ama varlığı ve etkinliği denetlenen eylemler (ad kalıbı). Kısa ve gerekçeli: yıkıcı ya da kredi harcatan
+ * işler fikstürde de gerçek uçlara benzeyen istek atar ve sayfanın durumunu geri dönülmez değiştirir.
+ */
+export const NO_CLICK_PATTERNS: { pattern: RegExp; reason: string }[] = [
+  { pattern: /(^|\s)(sil|silme|kalıcı olarak sil|hepsini sil|kaldır)(\s|$|\b)/i, reason: "yıkıcı: kayıt siler" },
+  { pattern: /çıkış yap|oturumu kapat/i, reason: "yıkıcı: oturumu kapatır" },
+  { pattern: /satın al|ödemeye geç|öde\b|abone ol|paketi al|kredi al/i, reason: "harcatan: ödeme başlatır" },
+  { pattern: /(^|\s)bitir(\s|$)|görüşmeyi bitir|sınavı bitir/i, reason: "yıkıcı: oturumu kapatır" },
+  { pattern: /\b([1-9]\d*)\s*kredi\b/i, reason: "harcatan: kredi düşen eylem (0 Kredi değil)" },
+];

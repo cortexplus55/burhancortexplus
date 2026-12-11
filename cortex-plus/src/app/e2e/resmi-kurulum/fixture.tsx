@@ -4,6 +4,7 @@ import { useState } from "react";
 import { fakeLevelApi } from "../level-fake";
 import { OfficialSetupFlow, type OfficialSetupBody } from "@/components/parity/official-setup-flow";
 import type { SetupExam, YksAlan } from "@/lib/curriculum/yks-alan";
+import { fixtureCallback } from "../fixture-callback";
 
 /** Resmî kurulum fikstürü: oluşturma isteği sunucuya gitmez, gövde ekranda gösterilir. */
 export function ResmiKurulumFixture({
@@ -26,7 +27,7 @@ export function ResmiKurulumFixture({
           setBody(b);
           return { prepId: "e2e-prep" };
         }}
-        onCreated={() => undefined}
+        onCreated={fixtureCallback("onCreated")}
         levelApi={fakeLevelApi({ guest: false })}
       />
       {body ? (

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { DateStep } from "@/components/parity/exam-create-wizard";
 import { DifficultyPicker, type DifficultyLevel } from "@/components/parity/difficulty-picker";
 import { ExamNodeCoach, type CoachMessage } from "@/components/parity/exam-node-coach";
+import { fixtureCallback } from "../fixture-callback";
 
 /** Ağ isteği yok: eğitmen kutusu hazır mesajlarla çizilir. İçerik yer tutucu, konuya özgü değil. */
 export function KurulumFixture() {
@@ -28,7 +29,7 @@ export function KurulumFixture() {
         <DifficultyPicker value={difficulty} onChange={setDifficulty} />
       </section>
       <section data-testid="fixture-coach">
-        <button type="button" onClick={() => setQuestion((q) => (q ? 0 : 1))}>
+        <button type="button" data-her-tus="iskele" onClick={() => setQuestion((q) => (q ? 0 : 1))}>
           Soruyu değiştir
         </button>
         <ExamNodeCoach
@@ -44,12 +45,12 @@ export function KurulumFixture() {
       <DateStep
         value={date}
         onPick={setDate}
-        onNext={() => undefined}
+        onNext={fixtureCallback("onNext")}
         askLevel={false}
         studyBand={null}
-        onStudyBand={() => undefined}
+        onStudyBand={fixtureCallback("onStudyBand")}
         examOccasion="okul"
-        onExamOccasion={() => undefined}
+        onExamOccasion={fixtureCallback("onExamOccasion")}
         dailyMinutes={minutes}
         onDailyMinutes={setMinutes}
         examTime={time}

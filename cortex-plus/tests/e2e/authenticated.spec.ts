@@ -189,4 +189,48 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
       expect(fit.header, `${path} üst çubuk`).toBeLessThanOrEqual(1);
     }
   });
+  /*
+    Uygulama kimliğiyle ikinci tur (11 Aralık 2026, L-9A): telefon uygulaması canlı siteyi kendi tarayıcı kimliğiyle
+    (`CortexPlusApp`) açar; sunucu ana ekranı, Sınavlar'ı ve profili uygulamaya göre çizer. Aynı oturumla öğrencinin
+    ana sayfaları uygulama kimliğiyle açılır: durum kodu, uygulama kabuğu (`html.cx-native`, alt çubuk), iskeletin
+    kalkması ve yana taşma. Yalnız okur; açılış karşılaması bu cihazda görülmüş sayılır (oturumlu sayfanın kendisi
+    ölçülür).
+  */
+  test("uygulama kimliğiyle oturumlu ekranlar açılır ve yana taşmaz", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      storageState: testInfo.project.use.storageState as string,
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+    });
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem("cp.native.onboarding.done", "1");
+        localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
+        localStorage.setItem("cortex-gamification-v1", "1");
+      } catch {
+        // depo kapalı
+      }
+    });
+    const page = await context.newPage();
+    const screens = [
+      "/ogretmen",
+      "/deneme-sinavlari",
+      "/profil",
+      ...(isLive ? ["/araclar", "/ilerleme", "/ayarlar", "/krediler", "/soru-coz", "/yanlislarim", "/sohbetler"] : []),
+    ];
+    test.setTimeout(30_000 + screens.length * 10_000);
+    for (const path of screens) {
+      const response = await page.goto(path, { waitUntil: "domcontentloaded", timeout: 20_000 });
+      expect(response?.status() ?? 0, `${path} durum kodu (uygulama)`).toBeLessThan(400);
+      await expect(page.locator("html.cx-native"), `${path} uygulama kabuğu yok`).toHaveCount(1, { timeout: 15_000 });
+      await expect(page.locator("nav.cp-sor-bottomnav").first(), `${path} alt çubuk yok`).toBeAttached({ timeout: 15_000 });
+      await expect(page.locator("[data-shell-skeleton]"), `${path} iskelette kaldı (uygulama)`).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.locator('main[aria-busy="true"]'), `${path} içerik gelmedi (uygulama)`).toHaveCount(0, { timeout: 15_000 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${path} sayfa genişliği (uygulama)`).toBeLessThanOrEqual(1);
+    }
+    await context.close();
+  });
 });

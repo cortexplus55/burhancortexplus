@@ -11,6 +11,7 @@ import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import "@/styles/teacher-v3.css";
 import { ChatStudioProductionCard } from "@/components/mobile/chat-studio-production-card";
 import { studioProductionTarget } from "@/lib/mobile/chat-production";
+import { fixtureCallback } from "../../fixture-callback";
 
 /** PR-6 galerisi (10 Aralık 2026): sabit örnek veri; ağ istekleri testte yakalanır. */
 export const GALLERY_PREP_ID = "11111111-1111-4111-8111-111111111111";
@@ -69,7 +70,7 @@ export function GalleryTeacherEmpty() {
   );
   return (
     <div className="cx-v3" style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", padding: 16 }}>
-      <TeacherV3Welcome firstName="Deniz" minimal onPick={() => undefined} onResume={() => undefined} />
+      <TeacherV3Welcome firstName="Deniz" minimal onPick={fixtureCallback("onPick")} onResume={fixtureCallback("onResume")} />
       <div className="cx-v3-dock" style={{ marginTop: "auto" }}>
         <TeacherContextStrip options={options} selectedId={selected} onSelect={setSelected} />
         <p data-selected-context className="sr-only">

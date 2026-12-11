@@ -60,7 +60,8 @@ jobs:
           cache-dependency-path: cortex-plus/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      # Her tuş taraması (L-9A) kendi işinde koşar; ana e2e onu atlar.
+      - run: npm run test:e2e -- --grep-invert @her-tus
       # Düşen bir testin ekran görüntüsü ve izi olmadan sebebini bulmak
       # tahmin işine dönüyor.
       - uses: actions/upload-artifact@v4
@@ -69,3 +70,20 @@ jobs:
           name: playwright-report
           path: cortex-plus/playwright-report
           retention-days: 7
+
+  # Her tuş kalite kapısı (L-9A, 11 Aralık 2026): bütün örnek ekranlar ve mobil galeri, uygulama kimliğiyle ve
+  # kimliksiz, 390×844 ve 360×800; her düğme bir şey yapıyor mu, konsol hatası, taşma, dokunma hedefi, erişilebilir ad,
+  # üstüne binen öğe; kaynaktaki iç adresler 404 vermiyor mu. Ayrı iş: ana e2e'nin süresine eklenmez.
+  her-tus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cortex-plus/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=chromium --grep @her-tus --workers=3
+

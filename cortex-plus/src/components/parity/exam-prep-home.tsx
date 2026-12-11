@@ -775,7 +775,17 @@ export function ExamPrepHome({
     setSkippedPick(null);
     // Etkin adım: tek dokunuşla açılmaz (kredi düşer); kart `Aç` / `Atla` seçimini gösterir.
     if (access === "active" && !openedIds.has(node.id)) {
-      nextCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      // Kart zaten ekrandaysa kaydırma görünmez ve dokunuş "hiçbir şey yapmadı" sanılıyordu (11 Aralık 2026, L-9A her
+      // tuş taraması): odak kartın "Aç" düğmesine geçer, kart kısa bir vurgu alır (hareket azaltmada vurgu yok).
+      const card = nextCardRef.current;
+      card?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      card?.querySelector<HTMLElement>('[data-testid="path-open-step"]')?.focus({ preventScroll: true });
+      if (card) {
+        card.dataset.attention = "1";
+        window.setTimeout(() => {
+          delete card.dataset.attention;
+        }, 1200);
+      }
       return;
     }
     if (!hasTopic) {

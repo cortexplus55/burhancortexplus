@@ -274,6 +274,23 @@
 .cx-home-credits.is-unlimited .cx-home-credits-num {
   font: var(--cx-t-button-s);
 }
+/*
+  Kurucunun "Sınırsız" göstergesi 380 px'ten dar ekranda yalnız simge (11 Aralık 2026, L-9A her tuş taraması): 360 px'te
+  sözcük üst çubuğu 6–11 px taşırıyor, çan ekrandan çıkıyordu. Ad düğmenin erişilebilir adında ("Kredi: sınırsız …").
+*/
+@media (max-width: 379px) {
+  .cx-home-credits.is-unlimited .cx-home-credits-num {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .cx-home-credits.is-unlimited {
+    min-width: 44px;
+    justify-content: center;
+  }
+}
 /* Altın yalnız seri sayacında (Plus hesabında). */
 .cx-home-streak {
   height: var(--cx-control-s);

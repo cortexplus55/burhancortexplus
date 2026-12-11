@@ -6,6 +6,7 @@ import { MobileHome } from "@/components/mobile/mobile-home";
 import { PlusSheet } from "@/components/mobile/plus-sheet";
 import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
 import type { HomePrep } from "@/lib/mobile/home";
+import { fixtureCallback } from "../../fixture-callback";
 
 /**
  * Galeri (PR-4A; T-1 ile son hâli): ana ekranın, alt çubuğun ve "+" sayfasının sabit örnek veriyle çizimi. Üst satır
@@ -45,7 +46,7 @@ export function GalleryHome({
         plusOpen={plusOpen}
         onPlus={() => setPlusOpen((open) => !open)}
         plusRef={plusRef}
-        onLibrary={() => undefined}
+        onLibrary={fixtureCallback("onLibrary")}
       />
       <PlusSheet open={plusOpen} onOpenChange={setPlusOpen} lastPrepId={preps[0]?.prepId ?? null} returnFocusRef={plusRef} />
     </div>
