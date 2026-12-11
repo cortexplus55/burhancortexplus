@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CalendarPlus, ChevronLeft, ChevronRight, Trash2, X } from "lucide-react";
 import { officialExamOn, schoolBreakOn } from "@/lib/curriculum/calendar";
@@ -34,7 +34,14 @@ function examMetaLabel(item: CalendarItem): string {
   return item.time || item.place ? examDayLabel({ date: item.date, time: item.time, place: item.place }) : "Sınav";
 }
 
-export function CalendarView({ items }: { items: CalendarItem[] }) {
+export function CalendarView({
+  items,
+  extra,
+}: {
+  items: CalendarItem[];
+  /** Ayın altında: haftalık ders programı ve hatırlatıcılar (L-5, 11 Aralık 2026). */
+  extra?: ReactNode;
+}) {
   const router = useRouter();
   const today = useMemo(() => new Date(), []);
   const [cursor, setCursor] = useState(() => ({
@@ -208,6 +215,8 @@ export function CalendarView({ items }: { items: CalendarItem[] }) {
           })}
         </div>
       </section>
+
+      {extra}
 
       {holidays.length ? (
         <section>

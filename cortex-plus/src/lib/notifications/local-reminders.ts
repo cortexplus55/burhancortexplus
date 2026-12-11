@@ -1,4 +1,5 @@
 import { STUDY_SLOTS, daysBetween, istanbulClock, type StudyHour } from "@/lib/notifications/schedule";
+import { weekdayOf, type Weekday } from "@/lib/schedule/weekly-schedule";
 
 /*
   Yerel çalışma hatırlatması (26 Kasım 2026, mobil 1. adım). Uygulama, öğrencinin seçtiği çalışma saatinde (18:30 /
@@ -26,12 +27,28 @@ const MIN_LEAD_MS = 5 * 60 * 1000;
 export type LocalReminderItem = { id: number; at: string; title: string; body: string; path: string };
 export type LocalReminderPlan = { enabled: boolean; items: LocalReminderItem[] };
 
+/**
+ * Ders programındaki, bir hazırlıkla eşleşen ders (L-5, 11 Aralık 2026). Ders gününden önceki akşam o akşamın çalışma
+ * hatırlatmasının yerine "Yarın {ders} dersin var" kurulur ve hazırlığın sıradaki adımına gider. Eşleşme yoksa yok.
+ */
+export type ClassEve = {
+  day: Weekday;
+  start: string;
+  subject: string;
+  prepId: string;
+  prepTitle: string | null;
+  examDate: string | null;
+  /** Hazırlığın sıradaki adımı (yoksa hazırlık sayfası). */
+  path: string;
+};
+
 export type LocalReminderInput = {
   now: Date;
   inAppNotifications: boolean;
   studyHour: StudyHour;
   prep: { id: string; title: string | null; examDate: string | null } | null;
   studiedToday: boolean;
+  classEves?: readonly ClassEve[];
 };
 
 const GENERAL_LINES: readonly { title: string; body: (prep: string) => string }[] = [
@@ -89,8 +106,27 @@ export function pickReminderPrep(
   return undated[0] ?? null;
 }
 
+/** Akşamın ders hatırlatması: yarın eşleşen ders varsa (sınavı geçmemiş hazırlıktan), yoksa null. */
+export function classEveMessage(day: string, classEves: readonly ClassEve[]): { title: string; body: string; path: string } | null {
+  const tomorrow = addDays(day, 1);
+  const weekday = weekdayOf(tomorrow);
+  const due = classEves
+    .filter((item) => item.day === weekday && (!item.examDate || tomorrow <= item.examDate))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  if (!due.length) return null;
+  const subjects = [...new Set(due.map((item) => item.subject))];
+  const named = subjects.length > 2 ? `${subjects[0]}, ${subjects[1]} ve ${subjects.length - 2} ders daha` : subjects.join(" ve ");
+  const first = due[0]!;
+  return {
+    title: `Yarın ${named} dersin var`,
+    body: `${prepLabel(first.prepTitle)}: sıradaki adımı bu akşam aç, derse hazır gir.`,
+    path: first.path,
+  };
+}
+
 export function buildLocalReminderPlan(input: LocalReminderInput): LocalReminderPlan {
-  if (!input.inAppNotifications || !input.prep) return { enabled: false, items: [] };
+  const classEves = input.classEves ?? [];
+  if (!input.inAppNotifications || (!input.prep && !classEves.length)) return { enabled: false, items: [] };
   const slot = STUDY_SLOTS.find((item) => item.hour === input.studyHour) ?? STUDY_SLOTS[1];
   const today = istanbulClock(input.now).day;
   const hh = String(slot.hour).padStart(2, "0");
@@ -99,9 +135,18 @@ export function buildLocalReminderPlan(input: LocalReminderInput): LocalReminder
   for (let index = 0; index < LOCAL_REMINDER_DAYS; index += 1) {
     const day = addDays(today, index);
     const at = new Date(`${day}T${hh}:${mm}:00+03:00`);
-    if (index === 0 && (input.studiedToday || at.getTime() - input.now.getTime() < MIN_LEAD_MS)) continue;
+    if (index === 0 && at.getTime() - input.now.getTime() < MIN_LEAD_MS) continue;
+    // Ders akşamı (L-5): bugün çalışmış olsa da kurulur (yarınki ders için); o akşamın çalışma hatırlatmasının yerine.
+    const eve = classEves.length ? classEveMessage(day, classEves) : null;
+    if (eve) {
+      items.push({ id: LOCAL_REMINDER_ID_BASE + index, at: at.toISOString(), title: eve.title, body: eve.body, path: eve.path });
+      continue;
+    }
+    if (!input.prep) continue;
+    if (index === 0 && input.studiedToday) continue;
     const message = localReminderMessage(day, input.prep.examDate, input.prep.title, index);
-    if (!message) break;
+    // Sınav günü ve sonrası çalışma hatırlatması yok (ders akşamları kendi hazırlığının tarihine bakar).
+    if (!message) continue;
     items.push({
       id: LOCAL_REMINDER_ID_BASE + index,
       at: at.toISOString(),

@@ -1,0 +1,362 @@
+/*
+  Takvimim → "Haftalık ders programı" ve "Hatırlatıcılarım" (11 Aralık 2026, L-5). Uygulamanın belirteçleri (`--cx-*`),
+  iki tema; uygulamada ilk açılışın dili `native-theme.css`ten gelir. Dokunma hedefleri en az 44 px.
+*/
+
+.cx-ws {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 24px;
+}
+
+.cx-ws-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cx-ws-head .cp-cal-section-title {
+  margin: 0;
+}
+
+.cx-ws-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cx-ws-lead,
+.cx-ws-empty p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-ws-empty {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--cx-radius-l, 20px);
+  background: var(--cx-bg-1, var(--c-surface-1));
+}
+
+.cx-ws-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cx-ws-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--cx-radius-max, 999px);
+  background: var(--cx-bg-2, var(--c-surface-2));
+  color: var(--cx-text, var(--c-text));
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cx-ws-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.cx-ws-btn--primary {
+  background: var(--c-action);
+  color: var(--c-on-action);
+}
+
+.cx-ws-btn--quiet {
+  padding: 0;
+  background: transparent;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-ws-btn:disabled {
+  opacity: 0.55;
+}
+
+.cx-ws-week {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 10px;
+}
+
+.cx-ws-day {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--cx-radius-l, 20px);
+  background: var(--cx-bg-1, var(--c-surface-1));
+}
+
+.cx-ws-day-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cx-text, var(--c-text));
+}
+
+.cx-ws-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-ws-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.cx-cr-list .cx-ws-item {
+  min-height: 52px;
+  padding: 6px 4px 6px 12px;
+  border-radius: 14px;
+  background: var(--cx-bg-1, var(--c-surface-1));
+}
+
+.cx-ws-time {
+  flex: none;
+  min-width: 6.6em;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-ws-subject {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  color: var(--cx-text, var(--c-text));
+  overflow-wrap: anywhere;
+}
+
+.cx-ws-subject small {
+  font-size: 12px;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-ws-error {
+  margin: 0;
+  font-size: 14px;
+  color: var(--c-danger, #f87171);
+}
+
+.cx-ws-status {
+  margin: 0;
+  font-size: 14px;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+/* Onay ekranı: telefonda alttan sayfa, geniş ekranda ortada. */
+.cx-ws-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--cx-dim, rgba(0, 0, 0, 0.62));
+}
+
+.cx-ws-sheet {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 40rem);
+  max-height: min(92dvh, 100%);
+  overflow-y: auto;
+  padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  background: var(--cx-bg-0, var(--c-bg, #0d0d0d));
+  color: var(--cx-text, var(--c-text));
+}
+
+@media (min-width: 768px) {
+  .cx-ws-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .cx-ws-sheet {
+    border-radius: 24px;
+  }
+}
+
+.cx-ws-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cx-ws-sheet-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.cx-ws-sheet-lead,
+.cx-ws-privacy {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-ws-close,
+.cx-ws-row-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-ws-close svg,
+.cx-ws-row-remove svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cx-ws-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Satır: gün · başlangıç · bitiş · ders · sil. Telefonda iki satıra sarar (ders adı tam genişlik). */
+.cx-ws-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 44px;
+  gap: 6px;
+  align-items: center;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--cx-bg-1, var(--c-surface-1));
+}
+
+.cx-ws-row[data-invalid] {
+  box-shadow: inset 0 0 0 1.5px var(--c-danger, #f87171);
+}
+
+.cx-ws-row select,
+.cx-ws-row input,
+.cx-cr-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--cx-border, var(--c-border));
+  border-radius: 12px;
+  background: var(--cx-bg-2, var(--c-surface-2));
+  color: var(--cx-text, var(--c-text));
+  font-size: 15px;
+}
+
+.cx-ws-row-subject {
+  grid-column: 1 / 4;
+  grid-row: 2;
+}
+
+.cx-ws-row .cx-ws-row-remove {
+  grid-column: 4;
+  grid-row: 1 / 3;
+}
+
+@media (min-width: 640px) {
+  .cx-ws-row {
+    grid-template-columns: 9rem 6.5rem 6.5rem minmax(0, 1fr) 44px;
+  }
+
+  .cx-ws-row-subject {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  .cx-ws-row .cx-ws-row-remove {
+    grid-column: 5;
+    grid-row: 1;
+  }
+}
+
+.cx-ws-add {
+  justify-self: start;
+}
+
+.cx-ws-sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Hatırlatıcılarım */
+.cx-cr-form {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--cx-radius-l, 20px);
+  background: var(--cx-bg-1, var(--c-surface-1));
+}
+
+.cx-cr-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-cr-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cx-cr-days legend {
+  width: 100%;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--cx-text-secondary, var(--cp-muted));
+}
+
+.cx-cr-day {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--cx-border, var(--c-border));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-text, var(--c-text));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cx-cr-day[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--c-action);
+  color: var(--c-on-action);
+}

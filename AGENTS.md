@@ -4661,3 +4661,24 @@ Göç yok. Yeniden açmayın:
 Fikstür `/e2e/paylasim` (`?veri=yok`, `?ad=yok`; ağ isteği yok). Bekçi: `paylasim-kartlari.test.tsx` (veri yokken kart yok, çizim,
 davet kodu, girişler, eklenti kayıtları), `paylasim-profil-ucu.test.ts` (yaş kuralı), e2e `paylasim.spec.ts` (360×800 ve
 390×844 uygulama kimliğiyle; web'de indirme).
+
+## Ders programı ve özel hatırlatıcılar (11 Aralık 2026, L-5)
+
+Ürün sahibinin iş emri: Takvimim'de "Ders programımı ekle" (fotoğraf ya da elle), onaylanan haftalık program, eşleşen
+derste önceki akşam hatırlatma; uygulamada en çok 10 özel hatırlatıcı. Ana ekrana satır eklenmedi. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Saklama göçsüz:** iş emri `learning_preferences.weeklySchedule` dedi; hesap düzeyinde `learning_preferences` sütunu yok (hazırlığınki hazırlığa ait), bu yüzden hesabın oturum bilgisinde `user_metadata.learning_preferences.weeklySchedule` (öğretmen karakteriyle aynı yol). Oturum belirtecine girdiği için **sıkıştırılmış**: ders adları bir kez (`n`), girişler `gün|HHMM|HHMM|adSırası` (`e`); 60 girişte ~1,5 KB. Kullanıcı bilgisi tarayıcıdan da yazılabildiği için her okumada yeniden doğrulanır (`scheduleFromMetadata`). Öteki tercih anahtarları korunur | `src/lib/schedule/weekly-schedule.ts`, `GET/PUT /api/schedule` |
+| **Giriş:** gün (1 Pazartesi … 7 Pazar), 06:00–23:59 içinde başlangıç < bitiş, ders adı en çok 32 harf; en çok 60 giriş, aynı gün-saat-ders tek. **Kişisel ayrıntı saklanmaz:** parantez içi, öğretmen unvanı ("Hoca", "Öğretmen", "Bey", "Hanım", "Hn."; ondan önceki ad da düşer), "Dr./Prof." ve sonrası, şube/sınıf kodu ("9-A", "10/B", "11 C"), derslik/salon/lab numarası atılır. Eşleşme Türkçe küçük harfle ve Unicode sınırlarıyla (`\b` Türkçe harfi sözcük saymaz) | `cleanSubjectName` |
+| **Fotoğraf:** cihazda tek küçültücüden (soru çözücüyle aynı, `solveUploadFile`), gövdede gelir, hiçbir yere yazılmaz; **tek** görsel model çağrısı (düşük düşünme; model yalnız gün, saat aralığı ve ders adı okur, öğretmen/sınıf yazmaz), yeni eylem kodu `SCHEDULE_PHOTO_READ` = **2 Kredi** (`config.ts` `schedule_photo` + göçte ayna satırı), `withCreditCharge`; okunamazsa (`readable:false`, boş okuma) ya da çağrı düşerse kredi iade (422 `schedule_unreadable` / 503, `refunded: true`). Telefondan (QR) belge kimliğiyle gelen fotoğraf kabul edilmez | `schedule-reader.ts`, `POST /api/schedule/read` |
+| **Onaysız kayıt yok:** okunan tablo önce "Programını kontrol et" ekranında; satırlar düzenlenir/silinir/eklenir, hatalı satır kırmızı çerçeve + ileti; kayıt yalnız "Kaydet"le (PUT). "Vazgeç" hiçbir şey kaydetmez. Takvimim'de ayın altında günlere göre haftalık görünüm, "Düzenle", "Programı sil" (onay penceresi) | `weekly-schedule-section.tsx`, `weekly-schedule.css`, `calendar-view.tsx` (`extra`) |
+| **Ders akşamı hatırlatması (uygulamada, yerel):** ders adı bitmemiş yolu olan bir hazırlığın adıyla eşleşirse (4+ harfli sözcüğün ilk beş harfi; deneme ve hedef kaydı sayılmaz; birden çoksa sınavı en yakın) ders gününden önceki akşam, öğrencinin çalışma saatinde, o akşamın çalışma hatırlatmasının YERİNE "Yarın {ders} dersin var" kurulur ve hazırlığın sıradaki adımına gider (yol sırasıyla ilk geçilmemiş adım; okunamazsa hazırlık sayfası). Bugün çalışmış olsa da kurulur. Hazırlığın sınavı geçtiyse yok. **Eşleşme yoksa hatırlatma yok.** Kimlikler çalışma hatırlatmasının aralığında (61000–61099). Web'de yok (yerel bildirim) | `local-reminders.ts` (`ClassEve`, `classEveMessage`), `class-eves.ts`, `/api/app/reminders` |
+| **Özel hatırlatıcılar (yalnız uygulamada):** en çok 10; ad, saat, günler; seçilen her gün haftalık tekrar. Liste yalnız bu cihazda (sunucuya gitmez). Kimlikler **62000–62099** (hatırlatıcı i, gün d → 62000 + 7i + d − 1); 61000–61099'a dokunulmaz (bekçi çakışmayı tutar). `isExactNotification: false`; izin ilk hatırlatıcı kurulurken (öğrencinin dokunuşuyla) istenir, verilmezse kaydedilmez. **Gece 22:00–08:00'e kurulamaz.** Çıkışta ve oturum düşünce (401) liste ve bildirimler silinir; dokununca Takvimim açılır | `custom-reminders.ts`, `native-custom-reminders.ts`, `custom-reminders-section.tsx`, `native-push-token-field.tsx`, `native-reminders.ts` |
+
+Göç `20261211160000_ders_programi_kredi.sql` yalnız `credit_rules` aynasına tek satır ekler; koddan önce ya da sonra
+(kod onsuz çalışır, kesinti tutarı koddan). Fikstür `/e2e/ders-programi` (`?durum=dolu`). Bekçi: `ders-programi.test.ts`
+(temizleme, sıkıştırma, eşleşme, ders akşamı planı, kimlik aralıkları, sessiz saat, okuyucu), `ders-programi-uclar.test.ts`
+(2 Kredi, iade, kayıt yok, PUT), `ders-programi-ekran.test.tsx`, e2e `ders-programi.spec.ts` (360×800 ve 390×844 uygulama
+kimliğiyle, 1280). **Cihazda denenmedi:** yerel bildirimlerin gerçek telefonda gelmesi, izin penceresi, Android/iOS
+haftalık tekrar zamanlaması.

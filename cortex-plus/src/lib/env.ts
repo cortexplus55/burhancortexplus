@@ -253,4 +253,6 @@ export type ActionCode =
   /** Merkezi kredi: kartlarla tekrar (3). */
   | "SPACED_REVIEW_GENERATE"
   /** Merkezi kredi: Soru-Cevap, odaklı pratik, son kontrol, zayıf nokta, tanı testi (4). */
-  | "PRACTICE_SET_GENERATE";
+  | "PRACTICE_SET_GENERATE"
+  /** L-5 (11 Aralık 2026): ders programı fotoğrafını okuma (2; tek çağrı, okunamazsa iade). */
+  | "SCHEDULE_PHOTO_READ";

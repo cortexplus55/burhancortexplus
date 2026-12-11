@@ -141,6 +141,8 @@ const ABUSE_SCOPE_PREFIXES: [string, string][] = [
   ["duel", "Düello"],
   ["profile", "Profil"],
   ["weekly-survey", "Haftalık anket"],
+  // L-5 (11 Aralık 2026): ders programı (okuma ve kayıt).
+  ["schedule", "Ders programı"],
   // 7 Kasım 2026 (uyum paketi): metin onayı ve çerez tercihi uçları.
   ["consent-", "Metin onayı"],
   ["cookie-consent", "Çerez tercihi"],
