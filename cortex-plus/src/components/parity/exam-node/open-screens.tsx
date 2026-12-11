@@ -81,6 +81,8 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
         <NodeGenerationProgress
           title={preparingTitle(kind)}
           kind={kind}
+          nodeId={nodeId}
+          stepName={meta.setupLabel}
           documentFree={!sourceName}
           topic={topicLabel}
           reviewPrepId={backgroundFailed ? null : prepId}
@@ -119,6 +121,8 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
         <NodeGenerationProgress
           title={reviewSaved && !rewriteLesson ? "Kayıtlı içerik açılıyor" : preparingTitle(kind)}
           kind={reviewSaved && !rewriteLesson ? null : kind}
+          nodeId={reviewSaved && !rewriteLesson ? null : nodeId}
+          stepName={meta.setupLabel}
           sourceName={sourceName}
           documentFree={!sourceName}
           topic={topicLabel}

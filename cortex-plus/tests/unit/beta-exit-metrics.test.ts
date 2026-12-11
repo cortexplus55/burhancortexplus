@@ -153,7 +153,9 @@ describe("beta ölçütleri: bekçi", () => {
     const route = read("src/app/api/learning/exam-prep/node/route.ts");
     expect(route).toContain('path: "cold"');
     expect(route).not.toContain('path: "adopted"');
-    expect(route.match(/after\(\(\) => recordOpenTiming\(/g)).toHaveLength(1);
+    // İkinci ölçüm yalnız ilk dersin önden yazımından (10 Aralık 2026, T-2): hazır ya da devralınan açılış.
+    expect(route.match(/after\(\(\) => recordOpenTiming\(/g)).toHaveLength(2);
+    expect(route).toContain('path: adopted ? "adopted" : "ready"');
   });
 
   it("destek: cevap anı bir kez yazılır; menü ve silme listesi", () => {

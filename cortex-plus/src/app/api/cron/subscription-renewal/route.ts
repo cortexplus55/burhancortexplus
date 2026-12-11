@@ -16,6 +16,7 @@ import { finalizeCompletedDeletions, processPendingDeletionRequests } from "@/li
 import { processPendingDocumentDeletions } from "@/lib/privacy/document-deletion";
 import { logOpsEvent } from "@/lib/observability/ops-log";
 import { cleanupExpiredUploads } from "@/lib/documents/upload-cleanup";
+import { cleanupFirstLessonPrefetch } from "@/lib/learning/first-lesson-prefetch";
 import { evictColdEmbeddings, type EvictionReport } from "@/lib/documents/vector-lifecycle";
 import { refundStalePendingReservations, refundAbandonedDocumentReservations } from "@/lib/credits/service";
 import { sendDailyDigest } from "@/lib/admin/daily-digest";
@@ -209,6 +210,9 @@ export async function GET(request: Request) {
     logOpsEvent("document_upload_failed", { stage: "expired_cleanup" });
   }
 
+  // İlk dersin önden yazımı (10 Aralık 2026, T-2): 14 gün açılmayan hazır ders silinir (model maliyeti bizdeydi).
+  const firstLessonPrefetchCleaned = await cleanupFirstLessonPrefetch(service).catch(() => 0);
+
   let staleReservations = 0;
   try {
     // Vercel 300 sn hard-kill sonrası pending kalan tek-istek rezervasyonlar.
@@ -306,6 +310,7 @@ export async function GET(request: Request) {
     planMails,
     deletion,
     expiredUploads,
+    firstLessonPrefetchCleaned,
     staleReservations,
     quality,
     digest,

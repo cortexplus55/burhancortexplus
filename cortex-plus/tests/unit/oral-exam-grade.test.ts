@@ -451,7 +451,9 @@ describe("study path opens in order", () => {
     expect(route).not.toContain('"choose"');
     expect(route).not.toContain("nodeNeedsStudentUnlock");
     expect(route).not.toContain("studentMayStartNode");
-    expect(route).toContain('if (node.status === "locked" && action !== "skip") {');
+    // Tek istisna (10 Aralık 2026, T-2): sunucunun imzalı ilk ders önden yazımı kilidi açmaz, yalnız yazar.
+    expect(route).toContain('if (node.status === "locked" && action !== "skip" && !prefetch) {');
+    expect(route).toContain("const prefetch = options.prefetch === true;");
     expect(route).toContain("const activeId = await activePathNodeId(service, prepId);");
     expect(route).toContain('return errorResponse(403, "node_locked");');
     const page = readSource("src/app/deneme-sinavlari/[prepId]/dugum/[nodeId]/page.tsx");

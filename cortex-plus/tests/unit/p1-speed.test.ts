@@ -278,7 +278,9 @@ describe("kablolama", () => {
     // Bitirme kolu 30 Ekim 2026 bölmesinden beri kendi modülünde.
     const complete = read("src/lib/learning/node/complete.ts");
     expect(complete).not.toContain("requestNextPrefetch(");
-    expect(node).not.toContain("input.charge");
+    // Kredisiz yazımın tek yolu ilk dersin önden yazımı (10 Aralık 2026, T-2): yalnız imzalı istekte.
+    expect(node.match(/input\.charge/g)?.length ?? 0).toBe(1);
+    expect(node).toContain("...(prefetch ? { charge: false } : {})");
     expect(node.match(/urgent: true/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
   });
 

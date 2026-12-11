@@ -1,6 +1,8 @@
 /**
  * Üretim ve kapanış: türün motoru (`generateNodePayload`), parça parça açılış (ders, konu testi), hata yolu (kayıt
- * başarısız, iade), kaydın açılması. Önceden yazım (3 Aralık 2026'ya kadar) kalktı: üretim yalnız öğrencinin açılışında.
+ * başarısız, iade), kaydın açılması. Önceden yazım (3 Aralık 2026'ya kadar) kalktı: üretim öğrencinin açılışında. TEK
+ * istisna (10 Aralık 2026, T-2): hesabın ilk hazırlığının ilk dersi (`context.prefetch`): kredisiz yazılır, kayıt açmaz,
+ * `exam_prep_prefetch`'te bekler; öğrenci yazım sürerken açtıysa yazım onun kaydına düşer ve kredisi burada kesinleşir.
  */
 import "server-only";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
@@ -45,11 +47,20 @@ import {
   onNodeFailure,
   readWalletBalance,
   scheduleAfter,
+  settlePendingStart,
 } from "@/lib/learning/node/shared";
-import { loadTopicLesson, loadTopicSourceCorrection } from "@/lib/learning/node/lesson-store";
+import { loadTopicLesson, loadTopicSourceCorrection, saveTopicLesson } from "@/lib/learning/node/lesson-store";
 import { loadSectionBackbone, loadUpcomingTopicTitles } from "@/lib/learning/node/lesson";
 import { publicPayloadForUser } from "@/lib/learning/node/payload";
 import { generateNodePayload } from "@/lib/learning/node/generate";
+import { writeNodeStage } from "@/lib/learning/node-stage";
+import {
+  adoptedFirstLessonAttempt,
+  dropFirstLessonPrefetch,
+  firstLessonCreditKey,
+  publishFirstLessonPartial,
+  storeFirstLessonReady,
+} from "@/lib/learning/first-lesson-prefetch";
 import { loadNodeRegenerationItems } from "@/lib/learning/regeneration-items";
 import { env } from "@/lib/env";
 import { recordUsage, refundCredits } from "@/lib/credits/service";
@@ -185,13 +196,14 @@ export async function runStartGeneration(
   reserved: StartReserved,
   earlyLead?: RewriteLeadStream | null,
 ) {
-  const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, teachingV2, prep, node, kind, oralCount, oralMultiTopic, difficulty, voiceMode, familiarity, mood, lessonReviewCards } = context;
+  const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, teachingV2, prefetch, prep, node, kind, oralCount, oralMultiTopic, difficulty, voiceMode, familiarity, mood, lessonReviewCards } = context;
   const { sessionMeta, topic, topicLabel, topicWiden, voiceSession, premium, practiceTopics, finalFill, retargetedTopic, quizLesson } = state;
   let { title } = state;
   const { prepSource, prepDocs, teachingPlan, sourceMode, source, sourceTrace, lessonCoreDocumentId, lessonCorePages, lessonTopicOnly, oralAllPlan, podcastSyllabus, alternativeOf, sourceFallback, unitSubtopics, unitSupportRefs } = sourced;
   const { clientRequestId, generationId, creatingAttemptId } = reserved;
   // Kaydı önceden açılmayan yol (v1) da bilinen bir anahtarla ücretlensin: kayıt yazılamazsa iade bu anahtarı bulur.
-  const creditKey = reserved.creditKey ?? `exam_node_v1_${userId}_${nodeId}_${requestStarted}`;
+  // İlk dersin önden yazımı kredisiz (anahtar yok); öğrencinin kredisi açılışta ayrılır.
+  const creditKey = reserved.creditKey ?? (prefetch ? undefined : `exam_node_v1_${userId}_${nodeId}_${requestStarted}`);
   let generationLaunchedMs: number | null = null;
   let firstPublishedMs: number | null = null;
 
@@ -329,6 +341,13 @@ export async function runStartGeneration(
     : [];
   const upcomingTopics = await upcomingTopicsEarly;
   generationLaunchedMs = Date.now() - requestStarted;
+  // Bekleme ekranının gerçek aşaması (10 Aralık 2026, T-2): yazım başladı; kaynak sayfa sayısı ve belgesizlik ekrana.
+  // Önden yazım öğrencinin beklemesi değil: aşama yazmaz (öğrenci soğuk açarsa kendi aşamasını görür).
+  const stageInfo = { pages: lessonCorePages.length || null, documentFree: sourceMode === "topic_only" };
+  if (!prefetch) void writeNodeStage(userId, nodeId, { stage: 1, ...stageInfo });
+  const markFirstScreen = () => {
+    if (!prefetch) void writeNodeStage(userId, nodeId, { stage: 2, ...stageInfo });
+  };
   // Podcast'in dinleme kontrolü yayımdan sonra (30 Ekim 2026): kayıt yazılınca `fillPodcastCheckLater` doldurur.
   let podcastCheckTask: (() => Promise<QuizQuestion[]>) | null = null;
   // Sözlü kalan soruları (t260u): 1. soru yanıtla gider, kalanlar kayıt yazılınca arkada eklenir.
@@ -352,7 +371,14 @@ export async function runStartGeneration(
           userId,
           isPremium: premium,
           requestStartedAt: requestStarted,
-          onLessonPublish: progressive ? publishLesson : undefined,
+          onLessonPublish: progressive
+            ? publishLesson
+            : prefetch
+              ? (partial: Record<string, unknown>) => publishFirstLessonPartial(service, nodeId, partial)
+              : undefined,
+          // İlk dersin önden yazımı kredisiz; model kullanımı `LESSON_PREFETCH` koduyla yazılır.
+          ...(prefetch ? { charge: false } : {}),
+          onFirstToken: markFirstScreen,
           kind,
           prepTitle: prep.title ?? "Hazırlık",
           topicLabel,
@@ -492,6 +518,8 @@ export async function runStartGeneration(
                   .join("\n")
               : "",
         }))();
+  // Akışsız türlerde motor cevabı döndü: son kontrol ve kayıt (ders ilk jetonda işaretler).
+  if (kind !== "lesson") void generation.then(markFirstScreen, () => undefined);
   // Sonuç aşağıda okunur; erken red işlenmemiş sayılmasın.
   generation.catch(() => undefined);
 
@@ -550,6 +578,13 @@ export async function runStartGeneration(
         reason: code,
         reasons: ["yayımlanmış ders olduğu kadarıyla kapandı", ...reasons],
       });
+      return errorResponse(status, code, { refunded: true });
+    }
+    if (prefetch) {
+      // Önden yazım düştü: devralan öğrencinin kaydı olduğu kadarıyla kapanır, kredisi iade; hazır ders satırı silinir.
+      await settleAdoptedFirstLesson(service, { nodeId, payload: null }).catch(onNodeFailure("first_lesson_prefetch_fail_settle", { nodeId }));
+      await dropFirstLessonPrefetch(service, nodeId);
+      console.error("first_lesson_prefetch_failed", { nodeId, code, reasons });
       return errorResponse(status, code, { refunded: true });
     }
     // generateJson deferCommit başarısızlığında rezervasyon iade edilir.
@@ -669,6 +704,21 @@ export async function runStartGeneration(
     if (patch.session_meta || patch.title) {
       await awaitLoggedWrite("node_meta_update_failed", { nodeId }, service.from("exam_prep_nodes").update(patch).eq("id", nodeId));
     }
+  }
+
+  if (prefetch) {
+    // Yazım sürerken devralındıysa ders öğrencinin kaydına düşer ve kredisi kesinleşir; değilse hazır diye bekler.
+    // Öğrenci bu arada soğuk açtıysa (kayıt var, devralınmamış) hazır ders atılır.
+    let adopted = await settleAdoptedFirstLesson(service, { nodeId, payload });
+    if (!adopted && !(await storeFirstLessonReady(service, nodeId, payload))) {
+      adopted = await settleAdoptedFirstLesson(service, { nodeId, payload });
+    }
+    if (adopted) {
+      await dropFirstLessonPrefetch(service, nodeId);
+      if (topic?.id) await saveTopicLesson(service, { prepId, topicId: topic.id, payload });
+    }
+    console.info("first_lesson_prefetch_done", { nodeId, adopted });
+    return NextResponse.json({ ok: true, prefetched: adopted ? "adopted" : true });
   }
 
   if (teachingV2 && creatingAttemptId && generationId && clientRequestId) {
@@ -888,4 +938,36 @@ export async function runStartGeneration(
     }
   }
   return settleOnce();
+}
+
+/**
+ * Devralınmış ilk ders kaydını kapatır (10 Aralık 2026, T-2): ders bittiyse son hâli yazılır ve öğrencinin açılış
+ * kredisi kesinleşir; yazım düştüyse (`payload: null`) ders olduğu kadarıyla kapanır, kredi iade. Devralan yoksa false.
+ */
+async function settleAdoptedFirstLesson(
+  service: SupabaseClient,
+  input: { nodeId: string; payload: Record<string, unknown> | null },
+): Promise<boolean> {
+  const adopted = await adoptedFirstLessonAttempt(service, input.nodeId).catch(() => null);
+  if (!adopted) return false;
+  let next = input.payload;
+  if (!next) {
+    const { data: current } = await service.from("exam_prep_node_attempts").select("payload").eq("id", adopted.id).maybeSingle();
+    next = current?.payload && typeof current.payload === "object" ? truncatedPayload(current.payload as Record<string, unknown>) : null;
+  }
+  if (next) {
+    await service
+      .from("exam_prep_node_attempts")
+      .update({ payload: next, updated_at: new Date().toISOString() })
+      .eq("id", adopted.id)
+      .eq("generation_id", adopted.generationId);
+  }
+  if (adopted.clientRequestId) {
+    await settlePendingStart(service, {
+      userId: adopted.userId,
+      key: firstLessonCreditKey({ userId: adopted.userId, nodeId: input.nodeId, clientRequestId: adopted.clientRequestId }),
+      outcome: input.payload ? "commit" : "refund",
+    });
+  }
+  return true;
 }

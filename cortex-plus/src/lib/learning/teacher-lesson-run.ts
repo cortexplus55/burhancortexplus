@@ -966,9 +966,12 @@ export function createLessonIo(
     onUsage: (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined) => Promise<void> | void;
     /** Yazım süresi ve ilk jetona kadar geçen süre, kayıt için. */
     onTiming?: (event: { role: "write"; ms: number; firstTokenMs?: number }) => void;
+    /** İlk yazım çağrısının ilk jetonu (bir kez). */
+    onFirstToken?: () => void;
   },
 ): LessonIo {
   const tier = options.fast ? ({ service_tier: "fast" } as const) : {};
+  let firstTokenSeen = false;
   return {
     write: async (system, user, onDelta) => {
       options.onCall?.();
@@ -1003,7 +1006,17 @@ export function createLessonIo(
       for await (const chunk of stream) {
         const delta = chunk.choices[0]?.delta?.content ?? "";
         if (delta) {
-          firstTokenMs ??= Date.now() - callStarted;
+          if (firstTokenMs === undefined) {
+            firstTokenMs = Date.now() - callStarted;
+            if (!firstTokenSeen) {
+              firstTokenSeen = true;
+              try {
+                options.onFirstToken?.();
+              } catch {
+                // Yalnız ekran aşaması; yazımı durdurmaz.
+              }
+            }
+          }
           armStall();
           text += delta;
           try {
@@ -1090,6 +1103,8 @@ async function runTeacherLessonInner(
     fast?: boolean;
     /** Denetlenen her kavram yayımlanınca (parça parça açılış). */
     onPublish?: (published: PublishedLesson) => Promise<void> | void;
+    /** Yazarın ilk jetonu (bekleme ekranının gerçek aşaması, 10 Aralık 2026). */
+    onFirstToken?: () => void;
   },
 ): Promise<TeacherLessonOutcome> {
   if (!env.OPENAI_API_KEY) return { ok: false, status: 503, error: "generation_failed", reasons: ["no_api_key"] };
@@ -1146,6 +1161,7 @@ async function runTeacherLessonInner(
       calls += 1;
     },
     onUsage: record,
+    onFirstToken: input.onFirstToken,
     onTiming: (event) => {
       (callMs[event.role] ??= []).push(Math.round(event.ms / 100) / 10);
       if (event.role === "write" && firstTokenMs === undefined) firstTokenMs = event.firstTokenMs;
