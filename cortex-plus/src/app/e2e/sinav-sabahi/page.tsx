@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { CramSheetView } from "@/components/parity/cram-sheet-view";
 import { buildCramSheet } from "@/lib/learning/cram-sheet";
 import { readLessonV3 } from "@/lib/learning/lesson-v3";
+import { TOUR_LESSON, TOUR_PREP } from "@/lib/demo/guest-tour";
 import { qrSvgDataUri } from "@/lib/utils/qr-svg";
 
 export const dynamic = "force-dynamic";
@@ -13,15 +14,20 @@ export const dynamic = "force-dynamic";
  * bölüm (tam genişlik), kapsam satırı ("1 / 6 konudan derlendi …") ve dersin sık yapılan hatası.
  * `?tekrar=1` (29 Kasım 2026): aynı bağıntı birinci konuda tekil, ikinci konuda birleşik kartta; aynı başlıklı formül
  * üçüncü konuda bir daha. Formül özetinde her bağıntı bir kez çıkar.
+ * `?ekran=vitrin` (11 Aralık 2026, L-7 mağaza görselleri): misafir turunun örnek dersinden (`TOUR_LESSON`), aynı
+ * derleyiciyle; yer tutucu konu adları mağaza karesinde görünmesin.
  */
-export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string; tekrar?: string }> }) {
+export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string; tekrar?: string; ekran?: string }> }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const params = await searchParams;
   const lesson = (title: string, blocks: unknown[]) =>
     readLessonV3({ format: 3, title, screens: [{ heading: title, blocks }] })!;
   const single = params.tek === "1";
   const repeated = params.tekrar === "1";
-  const sheet = repeated
+  const showcase = params.ekran === "vitrin";
+  const sheet = showcase
+    ? buildCramSheet({ topics: [{ key: "tur", label: TOUR_PREP.topic }], lessons: [{ topicKey: "tur", lesson: TOUR_LESSON }] })
+    : repeated
     ? buildCramSheet({
         topics: [
           { key: "t1", label: "Birinci konu" },
@@ -96,7 +102,13 @@ export default async function E2eCramSheetPage({ searchParams }: { searchParams:
   const share = { url, whatsappHref: `https://wa.me/?text=${encodeURIComponent(url)}`, qrSrc: qrSvgDataUri(url, { size: 160, margin: 2 }) };
   return (
     <main className="dark" style={{ padding: 0 }}>
-      <CramSheetView sheet={sheet} prepTitle="Örnek hazırlık" examDay="20 Kasım 2026" homeHref="/e2e/sinav-sabahi" share={share} />
+      <CramSheetView
+        sheet={sheet}
+        prepTitle={showcase ? TOUR_PREP.title : "Örnek hazırlık"}
+        examDay={showcase ? null : "20 Kasım 2026"}
+        homeHref="/e2e/sinav-sabahi"
+        share={share}
+      />
     </main>
   );
 }

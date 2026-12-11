@@ -58,7 +58,7 @@ istenmez (ATT gerekmez).
 | Identifiers → User ID | Evet | App Functionality | Evet | Hesap kimliği |
 | Identifiers → Device ID | Evet | App Functionality | Evet | Bildirim cihaz anahtarı (yalnız bildirim izni verilirse) |
 | Diagnostics → Crash Data, Other Diagnostic Data | Evet | App Functionality | Hayır | Sentry'ye kullanıcı kimliği gönderilmez, kişisel veri ayıklanır |
-| Usage Data → Product Interaction | Evet (yalnız izinle) | Analytics | Hayır | PostHog yalnız analitik çerezine izin verilirse, kimlik eşlemesi yok |
+| Usage Data → Product Interaction | Evet | Analytics | Hayır | PostHog yalnız analitik çerezine izin verilirse, kimlik eşlemesi yok. İlk açılış hunisi (L-1): gün, platform ve adım başına sayaç; kimlik, cihaz, IP, çerez ve sürüm saklanmaz. Kişisel veri sayılmasa da ihtiyatla beyan edilir |
 | Financial Info → Payment Info | Hayır | — | — | Kart bilgisi bize gelmez (mağaza ya da PayTR işler) |
 | Location, Health, Contacts, Browsing History, Search History, Sensitive Info | Hayır | — | — | — |
 
@@ -69,6 +69,17 @@ uygulamaya telefonun paylaşım ekranı gönderir. Bu bizim veri toplamamız de�
 için sunucudan yalnız davet bağlantısı ve (18 yaşından büyük beyanında) ilk ad okunur; ikisi de zaten toplanan veri.
 Yeni eklenti `@capacitor/filesystem` yalnız önbellek klasörüne geçici dosya yazar: iOS gizlilik bildirimine
 FileTimestamp (C617.1) eklendi, Android'de izin gerekmez.
+
+Lansman paketi (11 Aralık 2026, L-7) — yeni özelliklerin beyana etkisi:
+
+| Özellik | Beyana etkisi |
+|---|---|
+| Mağaza aboneliğinde 3 günlük deneme (L-2) | Yeni veri yok; deneme mağazanın kendi akışı, kayıt "Purchase History" satırında |
+| Ana ekran widget'ı (L-6) | Yeni veri yok: widget zaten toplanan hesap verisinden (hazırlık adı, sınav tarihi, seri, sıradaki adım) telefonda çizilir, sunucuya bir şey göndermez. iOS'ta App Group ortak ayarı: gizlilik bildirimine 1C8F.1 |
+| Paylaşım kartı (L-3) | Yukarıdaki paragraf; yeni satır yok |
+| İlk açılış sayacı (L-1) | "Product Interaction" satırında (kimliğe bağlı değil) |
+| Sesli görüşmede 2 dakika hediye (T-3) | Yeni veri yok; ses "Audio Data" satırında |
+| Ders programı fotoğrafı (L-5) | Yeni veri yok: fotoğraf okunur ve saklanmaz ("Photos or Videos" satırı); onaylanan program hesap verisinde ("Other User Content") |
 
 ## 3. Google Play Data Safety (Play Console → App content → Data safety)
 
@@ -87,7 +98,7 @@ FileTimestamp (C617.1) eklendi, Android'de izin gerekmez.
 | Fotoğraflar ve videolar → Fotoğraflar | Evet | Evet | Uygulama işlevi | |
 | Ses → Ses kayıtları | Evet | Evet | Uygulama işlevi | "Geçici olarak işleniyor" işaretlenir: kayıt saklanmaz |
 | Dosyalar ve dokümanlar | Evet | Evet | Uygulama işlevi | Ders notları, PDF |
-| Uygulama etkinliği → Uygulama etkileşimleri | Evet | Evet | Analiz | Yalnız analitik izniyle |
+| Uygulama etkinliği → Uygulama etkileşimleri | Evet | Hayır | Analiz | PostHog yalnız analitik izniyle; ilk açılış hunisi kimliksiz gün/adım sayacı (kimlik, cihaz, IP saklanmaz) izinsiz çalışır, bu yüzden "isteğe bağlı değil" |
 | Uygulama etkinliği → Kullanıcı tarafından oluşturulan diğer içerik | Evet | Evet | Uygulama işlevi | Test cevapları, kartlar |
 | Uygulama bilgileri ve performans → Kilitlenme günlükleri, Teşhis | Evet | Hayır | Uygulama işlevi | Kimliğe bağlanmaz |
 | Cihaz veya diğer kimlikler | Evet | Evet | Uygulama işlevi | Bildirim cihaz anahtarı |
@@ -95,6 +106,15 @@ FileTimestamp (C617.1) eklendi, Android'de izin gerekmez.
 
 Paylaşım kartı (L-3): öğrencinin kendi başlattığı paylaşım (telefonun paylaşım ekranından başka bir uygulamaya gönderilen
 görsel) Google'ın tanımında "paylaşma" sayılmaz; kart sunucumuza gitmediği için toplama da değildir. Tablo değişmez.
+
+Deneme (L-2), widget (L-6), hediye görüşme (T-3) ve ders programı fotoğrafı (L-5): bölüm 2'deki tabloyla aynı gerekçe;
+Data Safety tablosunda yeni satır yok (widget telefonda çizilir ve hiçbir veri göndermez; fotoğraf okunur, saklanmaz).
+
+**Yaş derecelendirmesi (L-7):** App Store yaş derecelendirmesi **13+** (anket: kullanıcı üretimli içerik yalnız düelloda
+oyuncu adı, süzgeç + bildir + engelle; sohbet bir öğretmenle, kişiler arası serbest mesajlaşma yok; reklam yok). Google
+Play hedef kitlesi **13 yaş ve üstü**. Dikkat: ortaokulun 5–7. sınıf öğrencileri 13 yaşın altında olabilir; hedef
+kitleye 13 altı seçilmediği sürece mağaza metni ve görselleri bu yaşa yönelmez (metinde LGS, yani 8. sınıf geçiyor).
+13 altı seçilirse Aileler politikası uygulanır ve inceleme uzar. Karar ürün sahibinde.
 
 ## 4. İnceleme ekibi için not ve demo hesap
 
@@ -128,12 +148,17 @@ kurucunun yerel ortamına yazılır, depoya ve belgeye yazılmaz):
 > https://cortexplus.app/hesap-silme. Reporting an answer of the tutor: "Bildir" under every answer. User-generated
 > content is limited to duel player names: names are filtered, every player can be reported and blocked.
 > Digital content is sold in the app only through App Store / Google Play subscriptions; there is no other payment
-> method or link to an outside purchase in the app.
+> method or link to an outside purchase in the app. The monthly Plus subscription has a 3-day free trial for first-time
+> subscribers (App Store introductory offer / Google Play free trial).
+> Other features you may see: a home screen widget (days left to the exam, study streak and next step; it shows data
+> the app already has and makes no network requests), a share card generated on the device, a weekly class schedule
+> (read from a photo or entered by hand) with on-device evening reminders, and the voice tutor, labelled "Beta" in the
+> store listing, whose first 2 minutes are free once per verified account.
 
 Türkçe özet (kurucunun okuması için): demo hesap e-posta ve şifreyle girer; 30 günlük Plus ve hazır bir hazırlık var;
 uygulamaya özgü yetenekler listelenir; 1.0 yalnız iPhone; giriş yöntemleri (e-posta, Google, Apple; Apple ile açılan hesap silinince Apple yetkisi iptal edilir); hesap silme ve "Bildir" yolları; uygulamada yalnız mağaza
-aboneliği satılır. Mağaza denemesi (L-2) yayına çıkınca nota "3 günlük ücretsiz Plus denemesi yalnız aylık Plus'ta"
-cümlesi eklenir.
+aboneliği satılır; aylık Plus'ta ilk kez abone olana 3 gün ücretsiz deneme (L-2, nota eklendi); widget, paylaşım kartı,
+ders programı ve 2 dakika hediyeli sesli öğretmen (Beta) notta anlatılıyor (L-7).
 
 ## 5. Mağaza panelinde yapılacaklar (kurucu aksiyonu)
 
@@ -149,6 +174,8 @@ cümlesi eklenir.
 | Google Play Console | Abonelik ürünleri (aynı kimlikler) ve temel planlar; kişisel geliştirici hesabıysa üretime çıkmadan önce kapalı testte en az 12 test kullanıcısıyla 14 gün |
 | Her iki mağaza | Uygulamayı yalnız Türkiye'de yayınlamak (metinler Türk hukukuna göre; ABD'de COPPA, AB'de GDPR ayrıca değerlendirilir) |
 | Vercel | Aşama 2: `REVENUECAT_WEBHOOK_SECRET`; mağaza ucu canlıda doğrulanınca `STORE_BILLING_LIVE = true` (ayrı PR) |
+| Her iki mağaza | Mağaza sayfası metinleri `docs/delivery/MAGAZA-METINLERI.md`'den (ad, alt başlık, açıklama, yenilikler, abonelik açıklamaları); iOS anahtar kelime alanı için A ya da B seçeneği (karar ürün sahibinde) |
+| Her iki mağaza | Görseller `node scripts/magaza-gorselleri.mjs` ile (App Store 1320×2868 ve 1284×2778, Play 1080×1920 ve öne çıkan görsel 1024×500); önizleme videosu senaryosu aynı belgenin 7. bölümünde |
 
 ## 6. Kurucudan beklenen resmî bilgiler
 
