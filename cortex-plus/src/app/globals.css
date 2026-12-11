@@ -209,3 +209,11 @@ body {
   font-weight: 600;
   background: color-mix(in srgb, currentColor 6%, transparent);
 }
+
+/*
+  Tek ikon dili (10 Aralık 2026, T-1): uygulamada 3B simge ve etiket başındaki emoji çizgi ikona döner
+  (`native-theme.css`). Web'de çizgi ikiz hiç görünmez; başka sınıfların `display` kuralı onu açamasın diye !important.
+*/
+html:not(.cx-native) :is(.cp-icon3d-line, .cx-emoji-icon) {
+  display: none !important;
+}

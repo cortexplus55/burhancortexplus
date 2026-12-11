@@ -83,6 +83,7 @@ import { LiveControls, LivePen } from "@/components/parity/live-notebook/live-co
 import { useStepEnter } from "@/lib/ui/use-step-enter";
 import "@/styles/live-notebook.css";
 import "@/styles/exam-lesson-steps.css";
+import { EmojiIcon, EmojiLabel } from "@/components/ui/emoji-label";
 
 /**
  * Dersi adım adım göster.
@@ -819,7 +820,7 @@ function NoteWarnings({ warnings }: { warnings: readonly FormulaTypo[] }) {
       {warnings.map((warning) => (
         <aside key={`${warning.id}:${warning.found}`} className="als-note als-note--typo" role="note">
           <p className="als-note-body">
-            <strong className="als-note-typo-title">{NOTE_WARNING_TITLE}:</strong>{" "}
+            <strong className="als-note-typo-title"><EmojiLabel text={`${NOTE_WARNING_TITLE}:`} /></strong>{" "}
             <RichBody text={formulaTypoBody(warning)} inline />
           </p>
         </aside>
@@ -1401,7 +1402,7 @@ export function ExamLessonSteps({
     : undefined;
   const targetChip = timed.seconds ? (
     <p className="als-time-chip">
-      <span aria-hidden>⏱</span> Hedef süre: {timed.seconds} sn
+      <EmojiIcon emoji="⏱" /> Hedef süre: {timed.seconds} sn
     </p>
   ) : null;
   const mustAnswer = Boolean(check) && !revealed;
@@ -2338,7 +2339,7 @@ export function ExamLessonSteps({
         </div>
       ) : revealed && check && hasVerdict ? (
         <div className={correct ? "als-feedback is-right" : "als-feedback is-wrong"} role="status">
-          <span>{correct ? "🎉 Harika!" : "🤔 Yanlış"}</span>
+          <span><EmojiLabel text={correct ? "🎉 Harika!" : "🤔 Yanlış"} /></span>
           <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
             {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
           </button>
@@ -2438,7 +2439,7 @@ function StepReexplain({
       ) : null}
       <div className="als-reexplain-row">
         <button type="button" className="als-reexplain-btn" onClick={() => void run()} disabled={busy} aria-busy={busy}>
-          {busy ? "Farklı bir yoldan anlatılıyor…" : latest ? "🔄 Bir kez daha farklı anlat" : "🔄 Farklı anlat"}
+          <EmojiLabel text={busy ? "Farklı bir yoldan anlatılıyor…" : latest ? "🔄 Bir kez daha farklı anlat" : "🔄 Farklı anlat"} />
         </button>
         {badge ? <span className="als-reexplain-trial">{badge}</span> : null}
       </div>

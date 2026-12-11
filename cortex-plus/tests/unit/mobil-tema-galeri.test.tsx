@@ -5,12 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { actionCreditCost, CREDIT_COSTS } from "@/lib/credits/config";
 import {
-  askBarText,
+  askBarParts,
   HOME_CHIPS,
   homeChipHref,
+  MOBILE_HOME_CHIPS,
   plusGroups,
   prepDayBadge,
-  prepTabLabel,
   PLUS_ALL_TOOLS,
   type HomePrep,
 } from "@/lib/mobile/home";
@@ -51,15 +51,10 @@ describe("mobil ana ekran kuralları (saf)", () => {
     expect(prepDayBadge(-1)).toBeNull();
   });
 
-  it("kartın dosya sekmesi yüzde ve ders", () => {
-    expect(prepTabLabel(PREP)).toBe("%34 · Biyoloji");
-    expect(prepTabLabel({ ...PREP, subject: null })).toBe("%34");
-  });
-
-  it("öğretmenine sor çubuğu son konuşmanın konusunu anar, yoksa düz çağrı", () => {
-    expect(askBarText("Hücre bölünmesi")).toBe("«Hücre bölünmesi» konusunda kaldığın yerden sor");
-    expect(askBarText(null)).toBe("Öğretmenine sor");
-    expect(askBarText("   ")).toBe("Öğretmenine sor");
+  it("soru çubuğu öğretmen karakterinin adını yönelme ekiyle anar (T-1)", () => {
+    expect(askBarParts("Bilge")).toEqual({ name: "Bilge", rest: "'ye sor ya da konuş" });
+    expect(askBarParts("Aras")).toEqual({ name: "Aras", rest: "'a sor ya da konuş" });
+    expect(askBarParts("Duru")).toEqual({ name: "Duru", rest: "'ya sor ya da konuş" });
   });
 
   it("hızlı çipler stüdyolara gider; video son çalışılan hazırlığın video sayfasına", () => {
@@ -169,7 +164,8 @@ describe("mobil tema katmanı", () => {
       "src/lib/mobile/home.ts",
       "src/components/mobile/mobile-home.tsx",
       "src/components/mobile/plus-sheet.tsx",
-      "src/components/mobile/mobile-tab-bar.tsx",
+      "src/components/mobile/mobile-first-screen.tsx",
+      "src/lib/mobile/first-screen.ts",
     ]) {
       const source = read(file).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
       expect(source, file).not.toMatch(/yapay zek|\bAI\b|Plus'a özel/i);
@@ -178,19 +174,21 @@ describe("mobil tema katmanı", () => {
 });
 
 describe("mobil bileşenler", () => {
-  it("alt çubuk: dört sekme ve ayrı +; + açılınca etiketi Kapat olur", async () => {
-    const { MobileTabBar } = await import("@/components/mobile/mobile-tab-bar");
+  it("alt çubuk (T-1): yalnız simge, dört sekme ve ayrı +; + açılınca etiketi Kapat olur", async () => {
+    const { StudentBottomNav } = await import("@/components/parity/student-bottom-nav");
     const onPlus = vi.fn();
-    const { rerender } = render(<MobileTabBar active="home" plusOpen={false} onPlus={onPlus} />);
+    const { rerender } = render(<StudentBottomNav pathname="/ogretmen" profileLabel="Profil" plusOpen={false} onPlus={onPlus} />);
     const nav = screen.getByRole("navigation", { name: "Ana gezinme" });
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Ana Sayfa", "Sınavlar", "Profil"]);
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("aria-label"))).toEqual(["Ana Sayfa", "Sınavlar", "Profil"]);
+    expect(links.every((link) => (link.textContent ?? "").trim() === "")).toBe(true);
     expect(within(nav).getByRole("button", { name: "Kütüphane" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Ana Sayfa" }).getAttribute("aria-current")).toBe("page");
     const plus = screen.getByRole("button", { name: "Yeni" });
     expect(plus.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(plus);
     expect(onPlus).toHaveBeenCalledTimes(1);
-    rerender(<MobileTabBar active="plus" plusOpen onPlus={onPlus} />);
+    rerender(<StudentBottomNav pathname="/araclar" profileLabel="Profil" plusOpen onPlus={onPlus} />);
     expect(screen.getByRole("button", { name: "Kapat" }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByRole("link", { current: "page" })).toBeNull();
   });
@@ -210,42 +208,61 @@ describe("mobil bileşenler", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("ana ekran: çipler, tek birincil Devam et, iki hazırlıkta sayfa noktaları", async () => {
+  it("ana ekran (T-1): sınav şeridi, halka, tek Devam et, dört çip, soru çubuğu", async () => {
     const { MobileHome } = await import("@/components/mobile/mobile-home");
-    const second: HomePrep = { ...PREP, prepId: "p2", title: "Matematik · Türev", subject: "Matematik", daysLeft: 0 };
-    render(<MobileHome preps={[PREP, second]} lastPrepId="p1" resumeTopic="Hücre bölünmesi" />);
-    expect(screen.getByRole("navigation", { name: "Hızlı eylemler" }).querySelectorAll("a")).toHaveLength(HOME_CHIPS.length);
+    const second: HomePrep = { ...PREP, prepId: "p2", title: "Matematik · Türev", subject: "Matematik", daysLeft: 3, examDate: "2026-12-13" };
+    render(
+      <MobileHome
+        preps={[{ ...PREP, examDate: "2026-12-22", readinessPct: 47 }, second]}
+        lastPrepId="p1"
+        characterName="Bilge"
+      />,
+    );
+    const strip = screen.getByRole("navigation", { name: "Sınavların" });
+    const boxes = within(strip).getAllByRole("button");
+    expect(boxes.map((box) => box.getAttribute("aria-label"))).toEqual(["13 ARA, 3 gün", "22 ARA, 12 gün"]);
+    expect(boxes[1].getAttribute("aria-pressed")).toBe("true");
+    expect(within(strip).getByRole("link", { name: "Yeni sınav hazırlığı" }).getAttribute("href")).toBe("/deneme-sinavlari/olustur");
+    expect(screen.getByRole("img", { name: "Hazırlık yüzde 47" })).toBeTruthy();
     const continues = screen.getAllByRole("link", { name: /Devam et/ });
-    expect(continues).toHaveLength(2);
-    expect(continues.filter((link) => link.className === "cxm-continue")).toHaveLength(1);
+    expect(continues).toHaveLength(1);
     expect(continues[0].getAttribute("href")).toBe("/deneme-sinavlari/p1/dugum/n1");
-    expect(screen.getAllByRole("tab")).toHaveLength(2);
-    expect(screen.getByText("Bugün")).toBeTruthy();
-    expect(screen.getByText("12 gün kaldı")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Hücre bölünmesi/ })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Hızlı eylemler" }).querySelectorAll("a")).toHaveLength(MOBILE_HOME_CHIPS.length);
+    expect(MOBILE_HOME_CHIPS.map((chip) => chip.title)).toEqual(["Soru çöz", "Konu testi", "Kartlar", "Doğru/Yanlış"]);
+    fireEvent.click(boxes[0]);
+    expect(boxes[0].getAttribute("aria-pressed")).toBe("true");
+    expect(document.cookie).toContain("cp_focus_prep=p2");
+    expect(screen.getByText(/Bilge/).closest("button")?.textContent).toBe("Bilge'ye sor ya da konuş");
   });
 
-  it("Öğretmenine sor: sohbet dinliyorsa ilk sözü orada açar, yoksa ana ekrana gider", async () => {
-    const { HOME_START_EVENT } = await import("@/lib/ui/home-events");
+  it("soru çubuğu: sohbet dinliyorsa ilk sözü orada açar, yoksa ana ekrana gider; mikrofon sesli görüşmeyi ister", async () => {
+    const { HOME_START_EVENT, HOME_VOICE_EVENT } = await import("@/lib/ui/home-events");
     const { MobileHome } = await import("@/components/mobile/mobile-home");
-    render(<MobileHome preps={[PREP]} lastPrepId="p1" resumeTopic={null} />);
+    render(<MobileHome preps={[PREP]} lastPrepId="p1" characterName="Aras" />);
     nav.push.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: /Öğretmenine sor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Aras'a sor ya da konuş/ }));
     expect(nav.push).toHaveBeenCalledWith("/ogretmen?basla=1");
     nav.push.mockClear();
     const listen = (event: Event) => event.preventDefault();
     window.addEventListener(HOME_START_EVENT, listen);
-    fireEvent.click(screen.getByRole("button", { name: /Öğretmenine sor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Aras'a sor ya da konuş/ }));
     window.removeEventListener(HOME_START_EVENT, listen);
+    expect(nav.push).not.toHaveBeenCalled();
+    const voice = vi.fn((event: Event) => event.preventDefault());
+    window.addEventListener(HOME_VOICE_EVENT, voice);
+    fireEvent.click(screen.getByRole("button", { name: "Sesli konuş" }));
+    window.removeEventListener(HOME_VOICE_EVENT, voice);
+    expect(voice).toHaveBeenCalledTimes(1);
     expect(nav.push).not.toHaveBeenCalled();
   });
 
-  it("ana ekran: hazırlık yoksa ilk adım (çağıranın verdiği) çizilir, kart çizilmez", async () => {
+  it("ana ekran: hazırlık yoksa ilk ekran (çağıranın verdiği) çizilir, halka ve Devam et yok", async () => {
     const { MobileHome } = await import("@/components/mobile/mobile-home");
-    render(<MobileHome preps={[]} lastPrepId={null} resumeTopic={null} emptyState={<p>İlk adım</p>} />);
+    render(<MobileHome preps={[]} lastPrepId={null} characterName="Bilge" emptyState={<p>İlk adım</p>} />);
     expect(screen.getByText("İlk adım")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Devam et/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Öğretmenine sor/ })).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /Hazırlık yüzde/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Bilge'ye sor ya da konuş/ })).toBeTruthy();
   });
 });
 

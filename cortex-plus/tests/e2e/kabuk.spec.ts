@@ -99,10 +99,10 @@ for (const width of [375, 768, 1180, 1280]) {
       expect(m.oldBar, `${item.key} eski çubuk öğesi`).toBe(0);
       if (width < 768) {
         expect(m.bottomVisible, `${item.key} alt çubuk`).toBe(true);
-        // 10 Aralık 2026 (PR-4B): hap tepside dört öğe ve ayrı 56 px "+".
+        // 10 Aralık 2026 (T-1): cam tepside dört simge sekme (52 px) ve ayrı 62 px kurdele halkalı "+".
         expect(m.tabs).toHaveLength(4);
-        for (const height of m.tabs) expect(height).toBeGreaterThanOrEqual(56);
-        expect(m.plus).toEqual([56, 56]);
+        for (const height of m.tabs) expect(height).toBeGreaterThanOrEqual(52);
+        expect(m.plus).toEqual([62, 62]);
         expect(m.rects[".cx-home-logo .lg"]?.slice(2)).toEqual([56, 36]);
       } else {
         expect(m.bottomVisible, `${item.key} alt çubuk masaüstünde yok`).toBe(false);

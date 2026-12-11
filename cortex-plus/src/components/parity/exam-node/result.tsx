@@ -32,6 +32,7 @@ import { PREVIOUS_SETS_NOTE, PREVIOUS_SETS_TITLE, previousSetLine, regenerateLab
 import { examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
 import Link from "next/link";
 import type { NodeLifecycle } from "./use-node-lifecycle";
+import { EmojiIcon, EmojiLabel } from "@/components/ui/emoji-label";
 
 export function StarsEarned({ life }: { life: NodeLifecycle }) {
   const { stage, starsEarned } = life;
@@ -112,7 +113,7 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
             <>
               <p className="cp-lesson-kicker">Podcast</p>
               <p className="cp-result-mood">
-                <span aria-hidden>🎧</span> Dinledin, konu kulağında.
+                <EmojiIcon emoji="🎧" /> Dinledin, konu kulağında.
               </p>
             </>
           ) : (
@@ -136,7 +137,7 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                 <span>/{heroTotal}</span>
               </p>
               <p className="cp-result-mood">
-                <span aria-hidden>{resultMood(heroScore, heroTotal, mood).emoji}</span>{" "}
+                <EmojiIcon emoji={resultMood(heroScore, heroTotal, mood).emoji} />{" "}
                 {resultMood(heroScore, heroTotal, mood).text}
               </p>
             </>
@@ -385,7 +386,7 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
           {feedback ? (
             <article className="cp-exam-debrief">
               <p className="cp-lesson-kicker">Eğitmen notu</p>
-              <h2>{feedback.headline}</h2>
+              <h2><EmojiLabel text={feedback.headline} /></h2>
               <p>{feedback.note}</p>
               {feedback.gaps.length ? (
                 <>

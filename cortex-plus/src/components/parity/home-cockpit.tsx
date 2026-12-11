@@ -32,8 +32,20 @@ import "@/styles/home-cockpit.css";
  */
 
 
-export function HomeSelectionProvider({ preps, children }: { preps: CockpitPrep[]; children: React.ReactNode }) {
-  const [prepIndex, setPrepIndex] = useState(() => initialCockpitIndex(preps));
+export function HomeSelectionProvider({
+  preps,
+  initialPrepId = null,
+  children,
+}: {
+  preps: CockpitPrep[];
+  /** Mobil ana ekranın açılış seçimi (T-1: hatırlanan ya da son çalışılan); yoksa en yakın sınav. */
+  initialPrepId?: string | null;
+  children: React.ReactNode;
+}) {
+  const [prepIndex, setPrepIndex] = useState(() => {
+    const index = initialPrepId ? preps.findIndex((prep) => prep.id === initialPrepId) : -1;
+    return index >= 0 ? index : initialCockpitIndex(preps);
+  });
   const [topicByPrep, setTopicByPrep] = useState<Record<string, number>>({});
   const prep = preps[prepIndex];
   const topicIndex = prep ? (topicByPrep[prep.id] ?? prep.currentTopic) : 0;

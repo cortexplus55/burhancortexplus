@@ -35,6 +35,7 @@ import {
 } from "@/lib/learning/examiner-vibe";
 import { ORAL_STUDIO_NAME, ORAL_TURN_SECONDS as TURN_SECONDS } from "@/lib/learning/oral-studio-turn";
 import { OralReadPause, useOralQuestionSession } from "@/components/learning/oral/oral-question-session";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 /** expectedPoints: belgeden beklenen noktalar; puanlama bunlara göre yapılır (19 Ekim 2026). */
 type Question = { prompt: string; hint?: string; expectedPoints?: string[] };
@@ -357,7 +358,7 @@ export function OralStudio({
               <Mic className="h-8 w-8" aria-hidden />
             </button>
             </div>
-            <p className="ls-credit">{listening ? "🎙️ Seni dinliyorum..." : "Mikrofon veya yaz"}</p>
+            <p className="ls-credit"><EmojiLabel text={listening ? "🎙️ Seni dinliyorum..." : "Mikrofon veya yaz"} /></p>
             {listening ? <p className="ls-listen-clock">{TURN_SECONDS - seconds}s</p> : null}
             <label className="sr-only" htmlFor="oral-answer">
               Cevabın

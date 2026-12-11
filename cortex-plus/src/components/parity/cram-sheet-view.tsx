@@ -25,6 +25,7 @@ import {
   type CramSheet,
 } from "@/lib/learning/cram-sheet";
 import "@/styles/cram-sheet.css";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 export type CramFilter = "all" | "formulas" | "traps" | "mistakes";
 type CramView = "dark" | "paper";
@@ -146,7 +147,7 @@ export function CramSheetView({
           {examDay ? ` · Sınav ${examDay}` : ""}
         </p>
         <Title id="cram-title" className="cp-cram-title">
-          {CRAM_SHEET_TITLE}
+          <EmojiLabel text={CRAM_SHEET_TITLE} />
         </Title>
         <p className="cp-cram-lead">
           Derslerinden derlendi: formüller, sınav ipuçları, tuzaklar ve en çok
@@ -272,7 +273,7 @@ export function CramSheetView({
             <div className="cp-cram-body">
               {showSpots ? (
                 <section className="cp-cram-section" aria-label="En çok yanıldığın noktalar">
-                  <h2>{CRAM_WEAK_HEADING}</h2>
+                  <h2><EmojiLabel text={CRAM_WEAK_HEADING} /></h2>
                   <ul className="cp-cram-list">
                     {sheet.weakSpots.map((spot, index) => (
                       <li key={`spot-${index}`} className="cp-cram-item cp-cram-item--trap">

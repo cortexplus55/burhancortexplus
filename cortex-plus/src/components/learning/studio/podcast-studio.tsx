@@ -44,6 +44,7 @@ import {
 } from "@/lib/learning/podcast-formats";
 import { cn } from "@/lib/utils";
 import { validatePodcastAudio } from "@/lib/learning/podcast-audio-contract";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 /**
  * Podcast stüdyosu.
@@ -556,7 +557,7 @@ export function PodcastStudio({
               // 30 Kasım 2026: yanında Sınav Radyosu (hazırlıklarındaki hazır podcast'ler sırayla, 0 kredi).
               <p className="ls-pod-sample-row ls-pod-sample-row--radio">
                 <a href="/ornek" className="ls-pod-lock-link ls-pod-sample">
-                  <span aria-hidden>🎧</span> Örnek bölümü dinle
+                  <EmojiIcon emoji="🎧" /> Örnek bölümü dinle
                 </a>
                 <SinavRadyosuLink />
               </p>

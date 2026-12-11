@@ -30,7 +30,7 @@ import { useRefreshCachedRender } from "@/lib/ui/route-freshness";
 import { navigateWithTransition, tabDirection, usePathCommitted } from "@/lib/ui/view-transition-nav";
 import "@/styles/view-transitions.css";
 import { rememberShell } from "@/lib/ui/shell-snapshot";
-import { OPEN_STREAK_EVENT, AccountCapsule, ProfileRing, ProfileSidePanel } from "@/components/parity/profile-identity";
+import { OPEN_STREAK_EVENT, AccountCapsule, ProfileSidePanel } from "@/components/parity/profile-identity";
 import { planIdentity } from "@/lib/student/plan-identity";
 import { formatDate } from "@/lib/format";
 import { ACCOUNT_REFRESH_EVENT } from "@/lib/credits/spendable";
@@ -549,13 +549,12 @@ export function ParitySorShell({
       {/* cx-app-main: girişli sayfa kuralları (cx-pages.css, 13 Kasım 2026); odak görünümleri (ders, test, fiyat) almaz. */}
       <main id={MAIN_CONTENT_ID} className={cn("cp-sor-main", chrome === "app" && !closeHref && "cx-app-main")}>{children}</main>
 
-      {/* Telefon alt çubuğu (10 Aralık 2026, PR-4B): dört öğeli hap tepsi (Ana Sayfa, Sınavlar, Kütüphane, Profil) ve
-          ayrı 56 px "+". "+" eylem sayfasını açar; Kütüphane paneli açar; Profil sekmesinde planlı 28 px halka. */}
+      {/* Telefon alt çubuğu (10 Aralık 2026, T-1): cam tepside dört sekme, yalnız simge (Ana Sayfa, Sınavlar, Kütüphane,
+          Profil) ve kurdele halkalı "+". "+" eylem sayfasını açar; Kütüphane paneli açar. */}
       {/* Uygulamada sekme geçişinde hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz. */}
       {showTopBar ? (
         <StudentBottomNav
           pathname={pathname ?? ""}
-          profileIcon={<ProfileRing initial={initial} identity={identity} size="s" />}
           profileLabel={identity.aria}
           libraryOpen={menuOpen}
           onLibrary={() => setMenuOpen(true)}

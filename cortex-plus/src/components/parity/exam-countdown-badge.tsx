@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import { examCountdownHeadline } from "@/lib/learning/exam-countdown";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 export function ExamCountdownBadge({
   countdown,
@@ -54,7 +55,9 @@ function HeadlineParts({ headline, arrow = false }: { headline: string; arrow?: 
   const sub = rest.join(" — ");
   return (
     <>
-      <span className="cp-exam-due-main">{main}</span>
+      <span className="cp-exam-due-main">
+        <EmojiLabel text={main} />
+      </span>
       {sub ? (
         <>
           <span className="cp-exam-due-sep"> — </span>

@@ -13,6 +13,7 @@ import { feedback } from "@/lib/feedback/feedback";
 import { wrongPickCoaching } from "@/lib/learning/tutor-rhythm";
 import { useStepEnter } from "@/lib/ui/use-step-enter";
 import "@/styles/question-report.css";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 export function ExamQuizPlay({
   questions,
@@ -478,7 +479,7 @@ export function ExamQuizResults({
       <p className={cn("text-5xl font-bold", tone)}>
         {score}/{total}
       </p>
-      <p className="text-lg">{message}</p>
+      <p className="text-lg"><EmojiLabel text={message} /></p>
       <p className="text-sm text-[var(--cp-muted)]">
         Doğruluk %{pct} · Harcanan zaman {minutes} dk
       </p>
