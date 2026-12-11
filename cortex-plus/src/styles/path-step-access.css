@@ -122,3 +122,21 @@
 .cp-path-next--skipped .cp-path-next-title {
   color: var(--cx-text-secondary);
 }
+
+/* Yoldaki etkin adıma dokununca sıradaki kart kısa bir vurgu alır (11 Aralık 2026, L-9A); odak "Aç"a geçer. */
+.cp-path-next[data-attention="1"] {
+  animation: cp-path-next-attention 1.2s ease-out 1;
+}
+@keyframes cp-path-next-attention {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--cx-text-brand, #4353f3) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-path-next[data-attention="1"] {
+    animation: none;
+  }
+}

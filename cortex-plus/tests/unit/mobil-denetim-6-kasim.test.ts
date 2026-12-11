@@ -55,7 +55,7 @@ const maxFor = (rules: Rule[], selector: string, prop: string) =>
     ...rules.filter((r) => r.selectors.includes(selector)).map((r) => px(r.body, prop) ?? 0),
   );
 
-describe("telefon dokunma alanı tabanı (36 px)", () => {
+describe("telefon dokunma alanı tabanı (44 px; 6 Kasım 2026'da 36, 11 Aralık 2026'dan beri 44)", () => {
   const css = read("src/styles/mobile-tap-targets.css");
   const mobile = rulesOf(mediaBody(css, "(max-width: 480px)"));
 
@@ -98,14 +98,14 @@ describe("telefon dokunma alanı tabanı (36 px)", () => {
     ".cp-survey-close",
   ];
 
-  it.each(TALL)("%s en az 36 px yüksek", (selector) => {
-    expect(maxFor(mobile, `:root ${selector}`, "min-height")).toBeGreaterThanOrEqual(36);
+  it.each(TALL)("%s en az 44 px yüksek", (selector) => {
+    expect(maxFor(mobile, `:root ${selector}`, "min-height")).toBeGreaterThanOrEqual(44);
   });
 
   const SQUARE = [".cp-tap", ".cp-prep-icon", ".cp-video-speed", ".cp-video-icon", ".cp-cal-month button", ".cp-survey-close"];
 
-  it.each(SQUARE)("%s simge düğmesi en az 36 px geniş", (selector) => {
-    expect(maxFor(mobile, `:root ${selector}`, "min-width")).toBeGreaterThanOrEqual(36);
+  it.each(SQUARE)("%s simge düğmesi en az 44 px geniş", (selector) => {
+    expect(maxFor(mobile, `:root ${selector}`, "min-width")).toBeGreaterThanOrEqual(44);
   });
 
   it("satır içi bağlantılar kutu kazanır (min-height satır içi öğede işlemez)", () => {

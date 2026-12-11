@@ -651,7 +651,7 @@ export function ParityExamRunner({
           </button>
           <button
             type="button"
-            className="flex-1 text-center text-sm text-[color:var(--cp-muted)]"
+            className="min-h-11 flex-1 text-center text-sm text-[color:var(--cp-muted)]"
             onClick={() => setShowMap(true)}
           >
             {answeredCount} / {questions.length} yanıtlandı

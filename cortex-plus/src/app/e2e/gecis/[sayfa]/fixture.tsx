@@ -58,7 +58,7 @@ export function GecisFixture({ slug }: { slug: string }) {
           </section>
         ))}
       </main>
-      <nav className="cp-sor-bottomnav" aria-label="Ana gezinme">
+      <nav className="cp-sor-bottomnav" aria-label="Ana gezinme" data-her-tus="iskele">
         {PAGES.map((page, index) => (
           <Link
             key={page.slug}

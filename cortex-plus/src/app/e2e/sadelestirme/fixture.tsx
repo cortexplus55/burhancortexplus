@@ -7,9 +7,11 @@ import type { NodeLifecycle } from "@/components/parity/exam-node/use-node-lifec
 import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import { fixtureAccount } from "../ana-ekran/fixture";
 import "@/styles/session-simplify.css";
+import { fixtureAsyncCallback, fixtureCallback } from "../fixture-callback";
 
-const noop = () => undefined;
-const asyncNoop = async () => undefined;
+// Ders bitiş ekranının kancası: her eylem üst bileşene bildirilir (fikstürde karşılayan yok).
+const noop = fixtureCallback("lifecycle");
+const asyncNoop = fixtureAsyncCallback("lifecycle");
 
 /** Ders bitiş kartının okuduğu oturum alanları (gerçek kanca yerine sabit değerler; ağ isteği yok). */
 const LIFE = {

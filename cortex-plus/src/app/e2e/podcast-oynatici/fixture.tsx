@@ -4,6 +4,7 @@ import { ParitySorShell } from "@/components/parity/sor-shell";
 import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
 import { RadioStations } from "@/components/parity/radio-stations";
 import { fixtureAccount } from "../ana-ekran/fixture";
+import { fixtureCallback } from "../fixture-callback";
 
 /* Yer tutucu içerik (konu-bağımsız): satırlar uzun ki döküm ekrandan taşsın ve alt çubuğun arkasına kaysın. */
 const CHAPTERS = [1, 2, 3].map((chapter) => ({
@@ -47,7 +48,7 @@ export function PodcastOynaticiFixture({ screen }: { screen: string }) {
   }
   return (
     <ParitySorShell userInitial="Ö" streak={2} account={fixtureAccount(false)} chrome="session">
-      <ExamPodcastPlayer title="Örnek podcast" chapters={CHAPTERS} onFinish={() => undefined} onClose={() => undefined} />
+      <ExamPodcastPlayer title="Örnek podcast" chapters={CHAPTERS} onFinish={fixtureCallback("onFinish")} onClose={fixtureCallback("onClose")} />
     </ParitySorShell>
   );
 }

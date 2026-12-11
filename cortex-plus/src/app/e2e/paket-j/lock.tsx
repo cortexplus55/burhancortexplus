@@ -9,7 +9,7 @@ export function LockFixture({ completed }: { completed: boolean }) {
   const label = completed ? "Kilitli adım (1. konu bitti)" : "Kilitli adım (1. konu sürüyor)";
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-label={`${label}, Plus'ta`}>
+      <button type="button" data-her-tus="iskele" onClick={() => setOpen(true)} aria-label={`${label}, Plus'ta`}>
         <span data-testid="path-plan-lock" aria-hidden>
           🔒
         </span>

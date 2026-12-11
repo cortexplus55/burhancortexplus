@@ -25,7 +25,7 @@ export function ParitySiteFooter() {
           <Link
             href="/"
             aria-label="Cortex Plus ana sayfa"
-            className="inline-flex rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mk-primary)]"
+            className="inline-flex min-h-11 items-center rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mk-primary)]"
           >
             <Image
               src="/logo-full.png"

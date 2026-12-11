@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { ExamQuizPlay } from "@/components/parity/exam-quiz-play";
 import { applyAnswerLocks, lockedKeys, ANSWER_LOCK_KEY } from "@/lib/learning/answer-lock";
+import { fixtureCallback } from "../fixture-callback";
 
 const KEY = "e2e:quiz-kilit";
 const QUESTIONS = [
@@ -32,7 +33,7 @@ export function QuizLockFixture() {
         onChange={(value) => save({ ...answers, "0": value })}
         onReveal={() => save({ ...answers, [ANSWER_LOCK_KEY]: [...lockedKeys(answers), "0"] })}
         locked={lockedKeys(answers).includes("0")}
-        onContinue={() => undefined}
+        onContinue={fixtureCallback("onContinue")}
         continueLabel="Sonraki soru"
       />
     </main>

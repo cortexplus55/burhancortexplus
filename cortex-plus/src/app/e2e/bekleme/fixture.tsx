@@ -1,6 +1,7 @@
 "use client";
 
 import { NodeGenerationProgress } from "@/components/parity/node-generation-progress";
+import { fixtureCallback } from "../fixture-callback";
 
 /**
  * Bekleme fikstürü: yol adımının bekleme ekranı (10 Aralık 2026, T-2; mobilde tam ekran, masaüstünde kart) ve bekleme
@@ -17,7 +18,7 @@ export function BeklemeFixture() {
         stepName="Hücre bölünmesi"
         topic="Atmosfer"
         reviewPrepId="22222222-2222-4222-8222-222222222222"
-        onClose={() => undefined}
+        onClose={fixtureCallback("onClose")}
       />
     </main>
   );

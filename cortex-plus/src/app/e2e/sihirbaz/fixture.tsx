@@ -4,6 +4,7 @@ import { ParitySorShell } from "@/components/parity/sor-shell";
 import { ExamCreateWizard } from "@/components/parity/exam-create-wizard";
 import { examWizardDraftKey, setExamWizardDraftOwner, type ExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
 import type { StudentAccountContext } from "@/lib/student/account-context";
+import { fixtureCallback } from "../fixture-callback";
 
 const OWNER = "e2e-sihirbaz";
 const STEPS = ["subject", "date", "target", "material", "language", "modality", "familiarity", "topics", "focus", "plan"];
@@ -107,7 +108,7 @@ export function SihirbazFixture({
   if (typeof window !== "undefined") seed(step, Math.max(1, Math.min(TOPICS.length, topicCount)), withDocs);
   return (
     <ParitySorShell userInitial="Ö" streak={0} account={account()}>
-      <ExamCreateWizard recentSubjects={["Biyoloji", "Kimya"]} onUseChat={() => undefined} gradeLevel="11. sınıf" profileGoal="YKS hazırlık" />
+      <ExamCreateWizard recentSubjects={["Biyoloji", "Kimya"]} onUseChat={fixtureCallback("onUseChat")} gradeLevel="11. sınıf" profileGoal="YKS hazırlık" />
     </ParitySorShell>
   );
 }
