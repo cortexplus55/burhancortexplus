@@ -112,8 +112,8 @@ describe("vercel.json cron kotası (Pro, Kasım 2026)", () => {
   const crons = cfg.crons ?? [];
   // Pro planda proje başına 100 cron, en sık dakikada bir (Vercel belgesi, 20 Kasım 2026). Sayı yine bilinçli tutulur:
   // her yeni cron ürün sahibinin kararıyla ve bu listeye adıyla eklenir.
-  it("en fazla üç cron (Faz 13, 26 Kasım 2026: ürün sahibinin kararıyla kurucu sağlık kontrolü eklendi)", () => {
-    expect(crons.length).toBeLessThanOrEqual(3);
+  it("en fazla dört cron (Faz 13: kurucu sağlık kontrolü; Hazırlık Motoru Aşama 1, 12 Aralık 2026: iş kuyruğu işçisi)", () => {
+    expect(crons.length).toBeLessThanOrEqual(4);
   });
   it("günlük işler günde bir kez; yaşam döngüsü 30, kurucu sağlık kontrolü 15 dakikada bir", () => {
     // Ürün sahibinin kararları: saatli gönderim için tek 30 dakikalık cron (Faz 6, 20 Kasım 2026); kurucu sağlık
@@ -127,6 +127,11 @@ describe("vercel.json cron kotası (Pro, Kasım 2026)", () => {
         expect(c.schedule).toBe("*/15 * * * *");
         continue;
       }
+      // Hazırlık Motoru Aşama 1 (12 Aralık 2026): kalıcı iş kuyruğunun işçisi dakikada bir (planın kararı).
+      if (c.path === "/api/cron/prep-jobs") {
+        expect(c.schedule).toBe("* * * * *");
+        continue;
+      }
       const [minute, hour] = c.schedule.trim().split(/\s+/);
       expect(minute).toMatch(/^\d+$/);
       expect(hour).toMatch(/^\d+$/);
@@ -135,6 +140,7 @@ describe("vercel.json cron kotası (Pro, Kasım 2026)", () => {
     expect(crons.map((c) => c.path).sort()).toEqual([
       "/api/cron/founder-health-check",
       "/api/cron/lifecycle-notifications",
+      "/api/cron/prep-jobs",
       "/api/cron/subscription-renewal",
     ]);
     expect(read("src/app/api/cron/subscription-renewal/route.ts")).toContain("runFounderTaxReminders(service, now)");

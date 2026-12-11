@@ -39,6 +39,7 @@ import { isRunningHeader } from "@/lib/documents/clean-text";
 import { isJunkTopicTitle } from "@/lib/documents/topic-title";
 import { getProgram } from "@/lib/curriculum/registry";
 import { reportPrepError } from "@/lib/observability/prep-error";
+import { queuePrepJob } from "@/lib/learning/prep-jobs";
 import { orderOfficialUnits, type OrderableUnit } from "@/lib/curriculum/official-plan-order";
 import { officialUnitTopic, verifyPlannedUnits } from "@/lib/curriculum/official-setup";
 import { applySetupWrites, runPrepSetupFinish, saveSetupFinish } from "@/lib/learning/prep-setup-finish";
@@ -552,6 +553,9 @@ export async function POST(request: Request) {
   if (v2) {
     const prefetchOrigin = new URL(request.url).origin;
     after(async () => {
+      // Hazırlık Motoru Aşama 1 (12 Aralık 2026): bayrak `prep_engine_jobs` açıksa iş kalıcı kuyruğa yazılır ve dakikalık
+      // işçi aynı adımları koşar (yeniden deneme, kira). Bayrak kapalıysa ya da kuyruğa yazılamazsa aşağıdaki yol aynen.
+      if (await queuePrepJob(service, { kind: "first_lesson", prepId: result.prepId, userId, payload: { origin: prefetchOrigin } })) return;
       const documentIds = await loadPrepDocumentIds(service, result.prepId).catch((error: unknown) => {
         reportPrepError(error, { step: "create", code: "prep_documents_read_failed", prepId: result.prepId });
         return [] as string[];

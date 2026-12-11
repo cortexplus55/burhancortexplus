@@ -54,6 +54,12 @@ const KNOWN = [
       "Açıkken yanlış yapılan sorular ve dersin sınav noktaları 1-3-7-14 gün sonra hazırlık sayfasında yeniden sorulur. Kapatırsan yeni tekrar yazılmaz, kart ve hatırlatma görünmez; kayıtlar silinmez.",
   },
   {
+    key: "prep_engine_jobs",
+    label: "Hazırlık Motoru: kalıcı iş kuyruğu",
+    description:
+      "Açıkken ilk dersin önden yazımı kurulumun arka plan adımı yerine kalıcı kuyruğa yazılır; dakikalık işçi koşar, düşerse 30 sn, 2 dk ve 10 dk sonra yeniden dener, dördüncü denemede durur ve hata kaydına düşer. Kapatırsan bugünkü yol aynen çalışır. Önce kendinde (pilot) açın.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:

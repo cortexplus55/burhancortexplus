@@ -352,6 +352,7 @@ describe("bağlantılar (kaynak denetimi)", () => {
     expect(vercel.crons.map((entry) => entry.path).sort()).toEqual([
       "/api/cron/founder-health-check",
       "/api/cron/lifecycle-notifications",
+      "/api/cron/prep-jobs",
       "/api/cron/subscription-renewal",
     ]);
     for (const entry of vercel.crons) {
@@ -360,7 +361,9 @@ describe("bağlantılar (kaynak denetimi)", () => {
           ? /^\*\/30 \* \* \* \*$/
           : entry.path === "/api/cron/founder-health-check"
             ? /^\*\/15 \* \* \* \*$/
-            : /^\d+ \d+ \* \* \*$/;
+            : entry.path === "/api/cron/prep-jobs"
+              ? /^\* \* \* \* \*$/
+              : /^\d+ \d+ \* \* \*$/;
       expect(entry.schedule).toMatch(expected);
     }
   });
