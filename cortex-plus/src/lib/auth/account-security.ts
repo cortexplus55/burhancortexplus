@@ -34,7 +34,15 @@ const PROOF_METHODS = new Set(["password", "oauth", "otp", "magiclink", "recover
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function jwtPayload(token: string | null | undefined): Record<string, unknown> | null {
+/**
+ * Oturumun iddiaları: sunucuda `supabase.auth.getClaims()` (imzası doğrulanmış) ya da ham jeton (yalnız testler ve
+ * tarayıcı tarafı okumalar).
+ */
+export type SessionClaims = Record<string, unknown> | string | null | undefined;
+
+function jwtPayload(input: SessionClaims): Record<string, unknown> | null {
+  if (input && typeof input === "object") return input;
+  const token = input;
   const part = token?.split(".")[1];
   if (!part) return null;
   try {
@@ -50,7 +58,7 @@ function jwtPayload(token: string | null | undefined): Record<string, unknown> |
  * Oturumun en son gerçek kimlik doğrulaması (Unix saniyesi). İmza burada doğrulanmaz: çağıran aynı jetonu az önce
  * `getUser` ile Supabase'e doğrulatmıştır.
  */
-export function lastAuthenticatedAt(accessToken: string | null | undefined): number | null {
+export function lastAuthenticatedAt(accessToken: SessionClaims): number | null {
   const amr = jwtPayload(accessToken)?.amr;
   if (!Array.isArray(amr)) return null;
   let latest: number | null = null;
@@ -65,7 +73,7 @@ export function lastAuthenticatedAt(accessToken: string | null | undefined): num
   return latest;
 }
 
-export function sessionIsFresh(accessToken: string | null | undefined, nowSeconds: number): boolean {
+export function sessionIsFresh(accessToken: SessionClaims, nowSeconds: number): boolean {
   const at = lastAuthenticatedAt(accessToken);
   if (at === null) return false;
   // Saat farkına 60 sn pay; gelecekteki bir zaman da taze sayılır (sunucu saati geride olabilir).
@@ -73,7 +81,7 @@ export function sessionIsFresh(accessToken: string | null | undefined, nowSecond
 }
 
 /** Jetonun oturum kimliği (cihaz sınırıyla aynı okuma). */
-export function sessionIdOf(accessToken: string | null | undefined): string | null {
+export function sessionIdOf(accessToken: SessionClaims): string | null {
   const id = jwtPayload(accessToken)?.session_id;
   return typeof id === "string" && UUID_RE.test(id) ? id.toLowerCase() : null;
 }

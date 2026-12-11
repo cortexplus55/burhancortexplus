@@ -95,12 +95,10 @@ export async function POST(request: Request) {
     () => "failed" as const,
   );
   if (body.link && recorded !== "not_fresh") {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
+    const { data: claimsData } = await supabase.auth.getClaims();
     const userId = current.id;
     const previous = body.previousSession?.toLowerCase() ?? null;
-    const now = sessionIdOf(session?.access_token);
+    const now = sessionIdOf(claimsData?.claims ?? null);
     runAfterResponse(() => retireOldSession(service, userId, previous, now));
   }
 

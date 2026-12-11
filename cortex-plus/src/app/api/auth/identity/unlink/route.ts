@@ -60,10 +60,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "recent_link_lock", until: lock.until, provider: lock.provider }, { status: 409 });
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!hasFreshAuth({ accessToken: session?.access_token, cookies: await cookies(), userId: user.id, nowMs })) {
+  const { data: claimsData } = await supabase.auth.getClaims();
+  if (!hasFreshAuth({ claims: claimsData?.claims ?? null, cookies: await cookies(), userId: user.id, nowMs })) {
     return NextResponse.json({ error: "reauth_required", methods: reauthMethodsFor(user) }, { status: 403 });
   }
 

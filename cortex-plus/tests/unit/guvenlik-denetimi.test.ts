@@ -217,6 +217,7 @@ describe("Kimlik: her API ucu sunucuda doğrulanmış oturuma, imzaya ya da aç�
     "src/app/api/auth/sifre-sifirla/route.ts": "şifre sıfırlama: hız sınırlı, her zaman aynı cevap",
     "src/app/api/auth/giris-ipucu/route.ts": "giriş ipucu: hız sınırlı",
     "src/app/api/auth/eposta-dogrula/route.ts": "imzalı doğrulama bağlantısı",
+    "src/app/api/auth/hesap-guvenligi/route.ts": "'Bu ben değilim': imzalı 7 günlük bağlantı, hız sınırlı",
     "src/app/api/hesap-silme/talep/route.ts": "giriş yapmadan silme talebi: hız sınırlı",
     "src/app/api/hesap-silme/onay/route.ts": "imzalı silme bağlantısı",
     "src/app/api/email/abonelik/route.ts": "imzalı abonelikten çıkma",

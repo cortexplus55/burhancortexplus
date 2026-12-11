@@ -14,6 +14,7 @@ import {
   reauthCodeMatches,
   reauthProofValue,
   sessionIdOf,
+  type SessionClaims,
 } from "@/lib/auth/account-security";
 import { maskEmail } from "@/lib/auth/apple-relay";
 import type { ReauthMethods } from "@/lib/auth/account-security-copy";
@@ -177,11 +178,11 @@ export async function checkReauthCode(
 /** Başarılı doğrulamanın çerezi: aynı oturuma bağlı, 10 dakika. */
 export function reauthCookie(
   userId: string,
-  accessToken: string | null | undefined,
+  claims: SessionClaims,
   nowMs = Date.now(),
 ): { name: string; value: string; options: Record<string, unknown> } | null {
   const secret = accountSecuritySecret();
-  const sessionId = sessionIdOf(accessToken);
+  const sessionId = sessionIdOf(claims);
   if (!secret || !sessionId) return null;
   const expiresAt = Math.floor(nowMs / 1000) + REAUTH_PROOF_SECONDS;
   return {

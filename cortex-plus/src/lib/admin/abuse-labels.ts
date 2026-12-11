@@ -70,6 +70,11 @@ export function severityLabel(severity: AbuseSeverity | string): string {
  */
 export const ABUSE_SCOPE_LABELS: Record<string, string> = {
   chat: "Sohbet",
+  // G-4 (11 Aralık 2026): giriş yöntemleri.
+  "account-reauth": "Kimlik doğrulama (giriş yöntemi değişikliği)",
+  "identity-link-start": "Giriş yöntemi bağlama",
+  "identity-unlink": "Giriş yöntemi kaldırma",
+  "account-security-undo": "\"Bu ben değilim\" bağlantısı",
   "chat-support": "Sohbet (destek yanıtı verildi)",
   solve: "Fotoğraftan soru çözme",
   // Merkezi Kredi (3 Aralık 2026): çok sorulu sayfada kredisiz sayım, onaylı toplu kesinti ve durdurulan çözümün iadesi.

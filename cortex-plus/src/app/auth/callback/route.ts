@@ -38,8 +38,8 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     let previousSessionId: string | null = null;
     if (linking) {
-      const { data: before } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      previousSessionId = sessionIdOf(before.session?.access_token);
+      const before = await supabase.auth.getClaims().catch(() => null);
+      previousSessionId = sessionIdOf(before?.data?.claims ?? null);
     }
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {

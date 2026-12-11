@@ -47,13 +47,12 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   const methods = reauthMethodsFor(user);
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const accessToken = session?.access_token ?? null;
+  // Oturum kimliği imzası doğrulanmış iddialardan (çerez buna bağlanır).
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const claims = claimsData?.claims ?? null;
 
   const grant = async () => {
-    const cookie = reauthCookie(user.id, accessToken);
+    const cookie = reauthCookie(user.id, claims);
     if (!cookie) return NextResponse.json({ error: "unavailable" }, { status: 503 });
     (await cookies()).set(cookie.name, cookie.value, cookie.options);
     return NextResponse.json({ ok: true });

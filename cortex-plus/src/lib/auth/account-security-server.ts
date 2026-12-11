@@ -11,6 +11,7 @@ import {
   sessionIsFresh,
   undoTokenFor,
   type SecurityEvent,
+  type SessionClaims,
 } from "@/lib/auth/account-security";
 import { SOCIAL_PROVIDER_NAME, type SocialProvider } from "@/lib/auth/sign-in-providers";
 import { renderIdentityChangeMail } from "@/lib/email/templates/account-security";
@@ -43,16 +44,17 @@ type CookieReader = { get(name: string): { value: string } | undefined };
 
 /** Bu oturum son 10 dakikada doğrulandı mı: jetonun `amr`'ı ya da aynı oturuma imzalı yeniden doğrulama çerezi. */
 export function hasFreshAuth(input: {
-  accessToken: string | null | undefined;
+  /** `supabase.auth.getClaims()` iddiaları (imzası doğrulanmış). */
+  claims: SessionClaims;
   cookies: CookieReader;
   userId: string;
   nowMs?: number;
 }): boolean {
   const nowSeconds = Math.floor((input.nowMs ?? Date.now()) / 1000);
-  if (sessionIsFresh(input.accessToken, nowSeconds)) return true;
+  if (sessionIsFresh(input.claims, nowSeconds)) return true;
   return reauthProofValid(
     input.cookies.get(REAUTH_COOKIE)?.value,
-    { userId: input.userId, sessionId: sessionIdOf(input.accessToken), nowSeconds },
+    { userId: input.userId, sessionId: sessionIdOf(input.claims), nowSeconds },
     accountSecuritySecret(),
   );
 }

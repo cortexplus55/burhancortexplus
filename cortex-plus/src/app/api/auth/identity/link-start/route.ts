@@ -48,10 +48,8 @@ export async function POST(request: Request) {
   if (!events) return NextResponse.json({ error: "unavailable" }, { status: 503 });
   if (changeLimitReached(events, Date.now())) return NextResponse.json({ error: "daily_limit" }, { status: 429 });
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!hasFreshAuth({ accessToken: session?.access_token, cookies: await cookies(), userId: user.id })) {
+  const { data: claimsData } = await supabase.auth.getClaims();
+  if (!hasFreshAuth({ claims: claimsData?.claims ?? null, cookies: await cookies(), userId: user.id })) {
     return NextResponse.json({ error: "reauth_required", methods: reauthMethodsFor(user) }, { status: 403 });
   }
 

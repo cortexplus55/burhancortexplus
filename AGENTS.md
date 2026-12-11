@@ -4470,3 +4470,28 @@ Bekçi: `giris-saglayicilari-tamam.test.ts` (şifreleme, istemci sırrı imzası
 başarısız iptalin silmeyi durdurmaması ve günlük tekrar, bildirim imzası, süre hatırlatması, giriş yöntemi kuralı, betik,
 göç PGlite'ta), `giris-saglayicilari-tamam-uclar.test.ts` (bildirim ucu, kaldırma ucu), `giris-yontemleri-kart.test.tsx`.
 Gerçek Apple uçları testte çağrılmaz: belirteç takası, iptal ve bildirim cihazda / canlıda denenmeli.
+
+### Güvenli elle bağlama (11 Aralık 2026, G-4) — kimlik doğrulama, haber, 24 saatlik kilit, günlük sınır
+
+Ürün sahibi: "güvenlik kontrollü bir şekilde; iyi yönlendirmeli; kullanıcılarım hata ile karşılaşmayacak". Ayarlar →
+Giriş yöntemleri'ndeki "Bağla" ve "Kaldır" (G-3) dört korumayla. Göç `20261211120000_guvenli_elle_baglama.sql` yalnız ekler
+(üç tablo, `auth.identities` üzerinde bir tetikleyici, dört işlev); **kod yayınından sonra**, Supabase'de "Allow manual
+linking" ve Vercel'de `AUTH_MANUAL_LINKING=on` göçten SONRA açılır. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Asıl kapı veritabanında:** `guard_identity_link` (BEFORE INSERT, `auth.identities`): var olan hesaba farklı e-postalı (ya da e-postasız) Google / Apple kimliği ancak geçerli bağlama izniyle (`identity_link_permits`, 10 dakika, bağlamada tüketilir) eklenir; yoksa `identity_link_not_permitted`. Etkilenmeyenler: yeni kayıt (hesabın ilk kimliği), aynı e-postanın kendiliğinden birleşmesi, e-posta kimliği. Tetikleyicinin kendi hatası girişi durdurmaz (iç blok "izin ver"e düşer); yalnız bilinçli ret atar. Açık oturumu olan biri Supabase'e doğrudan `linkIdentity` atsa da izinsiz farklı hesap bağlayamaz | göç |
+| **Taze kimlik:** bağlamadan (`/api/auth/identity/link-start` izni yazmadan) ve kaldırmadan önce son 10 dakikada gerçek doğrulama: jetonun `amr` iddiası (jeton yenileme sayılmaz) ya da `/api/auth/reauth` (hesabın şifresi; yoksa e-postaya 6 haneli kod, 10 dk geçerli, kod başına 5 deneme veritabanında karşılaştırmadan ÖNCE sayılır, 30 sn arayla, 15 dk'da en çok 3 kod; kodun kendisi saklanmaz). Başarıda aynı oturuma bağlı, imzalı (`APP_SECRET`), httpOnly, SameSite=Strict `cp_reauth` çerezi, yol `/api/auth`, 10 dakika. Şifre ayrı, oturum yazmayan istemciyle doğrulanır; açılan geçici oturum yalnız kendisi (`scope: "local"`) kapanır | `account-security.ts`, `account-reauth.ts` |
+| **Haber:** her bağlama ve kaldırmada kayıt (`account_security_events`, kimlik başına tek satır: aynı dönüş iki kez haber üretmez), işlem e-postası (gece sessizliği yok) ve hesap bildirimi (`account`, kapatılamaz). İkisinde de imzalı "Bu ben değilim" bağlantısı (7 gün). Gönderen adres ve cihaz bilgisi yazılmaz. Google / Apple ile girişte kimlik **yeni** eklendiyse (son 10 dakika, hesapta başka yöntem var; aynı e-postanın kendiliğinden birleşmesi dahil) de haber verilir | `account-security-server.ts`, `templates/account-security.ts`, `auth/callback`, `provider-session` |
+| **24 saatlik kilit ve günlük sınır:** son 24 saatte bağlanan (geri alınmamış) yöntem varsa başka yöntem kaldırılamaz (409 `recent_link_lock`, bitiş anıyla; yeni yöntemin kendisi kaldırılabilir); son 24 saatte en çok 3 değişiklik (429 `daily_limit`). Okuma düşerse işlem durur (503), güvenlik gevşemez | `recentLinkLock`, `changeLimitReached` |
+| **"Bu ben değilim"** `/hesap-guvenligi?t=` (herkese açık, noindex, robots'ta kapalı, onay kapısı ve kurulum yönlendirmesinden muaf): GET yalnız okur, işlem düğmeyle (`POST /api/auth/hesap-guvenligi`, IP başına 10 dk'da 10). Olay bir kez sahiplenilir; bağlama olayında yeni kimlik silinir (`undo_identity_link`, hesapta başka yöntem kalıyorsa; sağlayıcı listesi kalan kimliklerden), Apple'da saklı belirteç iptal, hesap bütün cihazlardan çıkar (`admin_reset_device_sessions`), destek talebi açılır, denetim kaydı `auth.identity_change_reported`. Silme düşerse olay geri açılır, yarım iş kalmaz | `account-security-undo.ts`, `app/hesap-guvenligi` |
+| **Ekran:** Bağla ve Kaldır tek pencerede adım adım: ne olacağı → (gerekirse) kimlik doğrulama (şifre, göster/gizle; "Şifremi hatırlamıyorum, e-postama kod gönder"; kod alanı tek kullanımlık kod otomatik doldurmayla, yeniden gönderme geri sayımlı) → doğrulanınca işlem kendiliğinden sürer → sağlayıcının sayfası. Kilit bitiş saatiyle (Türkiye saati) anlatılır; yeniden denemenin işe yaramadığı hatalarda yalnız "Tamam". Dönüş Ayarlar'da tek satır (`?baglama=tamam|olmadi|baska-hesap|kapali|sinir`), adres temizlenir. Vazgeçmek sessiz. Pencere dışarı dokunuşla kapanmaz (yazılan kaybolmasın), Escape ve "Vazgeç" kapatır, odak açan düğmeye döner. Bütün cümleler tek dosyada | `sign-in-methods-card.tsx`, `account-security-dialog.tsx`, `account-security-copy.ts` |
+| **Bağlamada eski oturum kapanır:** bağlama yeni oturum açar; bu cihazın önceki oturumu (`retire_auth_session`, yalnız aynı hesabın oturumu) yanıttan sonra kapanır, 2 cihaz sınırında öğrencinin öbür cihazı düşmesin. Eski ve yeni oturum kimliği aynıysa dokunulmaz | `retireOldSession` |
+| Hesap silinince üç tablo da silinir (göç yoksa atlanır) | `account-deletion.ts` |
+
+Bilinen sınırlar: şifre doğrulaması Supabase'in giriş ucunu sunucudan çağırır (Supabase'in IP başına giriş sınırına sayılır; seyrek iş). Eski
+oturumun kapanması Supabase'in bağlamada yeni oturum açtığı varsayımına dayanır; aynı oturumu sürdürürse hiçbir şey kapanmaz.
+
+Bekçi: `guvenli-elle-baglama-sql.test.ts` (göç PGlite'ta: kayıt, aynı e-posta, izinsiz ret, izin tüketimi ve süresi, geri alma, deneme sayacı,
+oturum kapatma, erişim), `guvenli-elle-baglama.test.ts` (saf kurallar, dönüş yolları, metinler, e-postalar), `guvenli-elle-baglama-uclar.test.ts`
+(uçlar ve dönüş), `giris-yontemleri-kart.test.tsx`, e2e `giris-yontemleri.spec.ts` (360, 390, 1280 px).
