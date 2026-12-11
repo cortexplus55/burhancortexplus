@@ -4800,3 +4800,24 @@ Teşhis: `veritabani-yedek.yml` sırlar yokken "başarılı" bitip yedek almadan
 
 Bekçi: `gece-yedegi.test.ts`. Rehber: `docs/ops/veritabani-yedek.md`. Sırları (`SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`)
 ürün sahibi ekler; bu oturumun GitHub erişimi sır listesini okuyamıyor.
+
+## Sor çubuğu kaydırmaya duyarlı (11 Aralık 2026)
+
+Ürün sahibinin istemi: uygulamanın ana ekranındaki soru çubuğu aşağı kaydırınca küçülsün, yukarı kaydırınca açılsın.
+Yalnız görünüm ve etkileşim; metin (yuvarlağın adı "Öğretmenine sor" dışında), veri ve uç değişmedi, göç yok. Yeniden
+açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Karar saf ve tek yerde:** sayfa 80 px'ten az kaydırıldıysa hep açık; açıkken son en yüksek noktadan 12 px aşağı inince küçülür, kapalıyken son en derin noktadan 12 px yukarı çıkınca açılır (titreme yok). Konum 0 ile en büyük kaydırma arasına çekilir: iOS'un lastik bant esnemesi ve momentumun sondaki geri sekmesi ters tetiklemez. 80 px'ten az kayabilen sayfada hiç küçülmez (bugün 390×844'te ana ekran 39 px kayar) | `src/lib/ui/scroll-collapse.ts` |
+| **Tek kanca** `useScrollCollapse({ target?, holdRef?, enabled?, media? })`: kayan kap verilmezse pencere, iç liste ise ref ile o kap; karede bir okur (pasif dinleyici + `requestAnimationFrame`), React'e yalnız durum değişince yazar. Yalnız telefon genişliğinde (<768 px). **Donma** (durum değişmez, çapa taşınır): klavye açık (`html.cx-keyboard-open` ya da yazı alanı odakta) ve odak çubukta ama parmakla gelmemiş (klavye, TalkBack, VoiceOver; parmak dokunuşunun getirdiği odak küçülmeyi engellemez) | `src/lib/ui/use-scroll-collapse.ts` |
+| **Paylaşılan parça** `AskBar` (ana ekran kendi kopyasını taşımaz; soru çubuğu başka bir sekmeye konacaksa aynı parça kullanılır, kayan kap iç listeyse `scrollTarget`). Kapalıyken tek düğme `aria-label` "Öğretmenine sor" (`ASK_BAR_COLLAPSED_LABEL`), mikrofon `inert`. Yuvarlağa dokunmak çubuğu açar ve yazılı sohbeti açar (`HOME_START_EVENT`, yoksa `/ogretmen?basla=1`) ve yalnız bu anda hafif titreşim; küçülürken titreşim yok. Durum kökte `data-askbar-state` (open/collapsed), parça kalkınca silinir | `src/components/mobile/ask-bar.tsx` |
+| **Çubuk kabuğun köküne taşınır** (`.cp-sor-root`, portal): içerik alanı `.cp-sor-main` kendi yığın bağlamında (z 1) ve alt çubuk (z 40) onun üstünde; çubuk içerikte kalınca morph sırasında alt çubuk onun üstüne çiziliyor, saydam kutusu da yuvarlağa dokunuşu yutuyordu (e2e'de bulundu). Sunucu çizimi ve ilk kare yerinde çizer, kök yoksa yerinde kalır | aynı |
+| **Morph:** yuvarlak 54×54, sol 12, alt çubuğun dikey merkezinde (alt 16 + güvenli alan; açık çubuk 86 + güvenli alan, fark 70 px `transform`), içinde yalnız öğretmen halkası tam ortada. Alt çubuk soldan 54 + 10 px dolgu alır (tepsi daralır; 360 px'te sekme 46 px). Genişlik, sağ dolgu ve dikey kayma birlikte 280 ms `--cx-ease-spring`; metin ve mikrofon önce söner (110 ms, daralma 66 ms bekler), açılırken tersi. Yay taşmasını `min-width`/`max-width` keser. Bulanıklık yok. Hareket azaltmada `transition: none` (genel `150ms !important` kuralı süreyi yazar ama geçiş özelliği "none") | `src/styles/mobile.css` "Soru çubuğu" |
+
+Bekçi: `sor-cubugu-kaydirma.test.tsx` (karar, kanca, parça, stil kuralları), e2e `sor-cubugu-kaydirma.spec.ts` (360, 390, 430 px:
+aşağı → yuvarlak ve alt çubuk hizalı, 12 px histerezis, yukarı ve sayfa başı açar; yuvarlağa dokunma sohbeti açar; morph süreli;
+klavye odağında küçülmez; hareket azaltmada ilk karede son hâl; iPhone güvenli alanı `env()` 34 px'e çevrilerek). Ana ekranın
+içeriği kısa olduğu için e2e sonuna stil kuralıyla boş blok ekler. `mobil-ana-ekran.spec.ts` açık düzeni ölçmeden önce çubuğu
+20 px yukarı kaydırarak açar. Bu ortamda yüklemenin hemen ardından alınan ekran görüntüsü ara sıra kara kare yakalıyor (çubuktan
+bağımsız, `ilk-ekran-*` görüntüsünde de); görüntüler kaydırmadan sonra alınır.

@@ -1,16 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useContext, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Camera, Layers, ListChecks, Mic, Plus, SquareCheckBig } from "lucide-react";
+import { ArrowRight, Camera, Layers, ListChecks, Plus, SquareCheckBig } from "lucide-react";
+import { AskBar } from "@/components/mobile/ask-bar";
 import { HomeSelectionContext } from "@/components/parity/home-selection";
 import {
-  ASK_BAR_VOICE_LABEL,
   MOBILE_HOME_CHIPS,
   NEW_PREP_HREF,
   NEW_PREP_LABEL,
-  askBarParts,
   examStripItems,
   homeChipHref,
   homeStepMeta,
@@ -22,15 +20,15 @@ import {
 } from "@/lib/mobile/home";
 import { setFocusPrepCookieClient } from "@/lib/learning/focus-prep";
 import { stepCreditCost } from "@/lib/learning/path-step-access";
-import { HOME_START_EVENT, HOME_VOICE_EVENT } from "@/lib/ui/home-events";
 import "@/styles/mobile.css";
 
 /**
  * Mobil ana ekran (10 Aralık 2026, T-1; onaylı tasarım). Hazırlığı olan öğrencide yukarıdan aşağı: sınav şeridi,
  * ortada Genel Hazırlık halkası, hazırlık etiketi, iki tonlu başlık, sıradaki adımın satırı, tek birincil "Devam et",
  * dört hızlı çip. "Merhaba {Ad}", seri, kredi ve çan kabuğun üst satırında. Altta soru çubuğu (öğretmen halkası,
- * "{Karakter}'{ek} sor ya da konuş", mikrofon). "Bugün" kartı, günlük görev ve haftalık nokta dizisi bu ekranda yok.
- * Seçim ana ekranın hazırlık seçimini değiştirir ve hatırlanır (`cp_focus_prep` çerezi).
+ * "{Karakter}'{ek} sor ya da konuş", mikrofon; aşağı kaydırınca yuvarlağa iner: `ask-bar.tsx`). "Bugün" kartı,
+ * günlük görev ve haftalık nokta dizisi bu ekranda yok. Seçim ana ekranın hazırlık seçimini değiştirir ve
+ * hatırlanır (`cp_focus_prep` çerezi).
  */
 
 const CHIP_ICON: Record<string, typeof Camera> = {
@@ -203,39 +201,6 @@ function PrepFocus({ prep }: { prep: HomePrep }) {
         <ArrowRight aria-hidden />
       </Link>
     </section>
-  );
-}
-
-/**
- * Soru çubuğu (T-1): alt çubuğun 12 px üstünde, cam tepsi. Çubuğa dokunmak yazılı sohbeti, mikrofon sesli görüşmeyi
- * açar (öğretmen sohbeti bu sayfada dinler; kimse dinlemiyorsa ana ekrana gidilir ve ilk söz orada açılır).
- */
-function AskBar({ characterName }: { characterName: string }) {
-  const router = useRouter();
-  const parts = askBarParts(characterName);
-  const ask = () => {
-    const event = new Event(HOME_START_EVENT, { cancelable: true });
-    window.dispatchEvent(event);
-    if (!event.defaultPrevented) router.push("/ogretmen?basla=1");
-  };
-  const talk = () => {
-    const event = new Event(HOME_VOICE_EVENT, { cancelable: true });
-    window.dispatchEvent(event);
-    if (!event.defaultPrevented) ask();
-  };
-  return (
-    <div className="cxm-askbar" data-ask-bar>
-      <button type="button" className="cxm-askbar-main" onClick={ask}>
-        <span className="cxm-askbar-ring" aria-hidden />
-        <span className="cxm-askbar-text">
-          <strong>{parts.name}</strong>
-          {parts.rest}
-        </span>
-      </button>
-      <button type="button" className="cxm-askbar-mic" aria-label={ASK_BAR_VOICE_LABEL} onClick={talk}>
-        <Mic aria-hidden />
-      </button>
-    </div>
   );
 }
 
