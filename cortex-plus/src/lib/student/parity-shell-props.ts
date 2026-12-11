@@ -8,6 +8,7 @@ import { getUserStreakState } from "@/lib/streak/record-activity";
 import { loadPromoCampaign } from "@/lib/student/promo-campaign";
 import { loadRecentConversations } from "@/lib/student/recent-conversations";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
+import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function loadParityShellProps(
@@ -58,5 +59,7 @@ export async function loadParityShellProps(
     emailUnverified,
     promo,
     recentConversations,
+    // Soru çubuğunun öğretmen adı (11 Aralık 2026): oturum belirtecindeki seçim (ağ isteği yok).
+    teacherCharacterName: teacherCharacter(teacherCharacterFromMetadata(sessionData?.session?.user?.user_metadata)).name,
   };
 }

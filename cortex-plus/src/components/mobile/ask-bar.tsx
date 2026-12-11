@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Mic } from "lucide-react";
 import { ASK_BAR_COLLAPSED_LABEL, ASK_BAR_VOICE_LABEL, askBarParts } from "@/lib/mobile/home";
 import { triggerHaptic } from "@/lib/platform/native";
+import { useNativeApp } from "@/lib/platform/use-native-app";
 import { HOME_START_EVENT, HOME_VOICE_EVENT } from "@/lib/ui/home-events";
 import { useScrollCollapse } from "@/lib/ui/use-scroll-collapse";
 import "@/styles/mobile.css";
@@ -23,30 +24,38 @@ export const ASK_BAR_STATE_ATTR = "data-askbar-state";
  * Çubuk kabuğun köküne (`.cp-sor-root`) taşınır: içerik alanı kendi yığın bağlamında (z 1) ve alt çubuk (z 40) onun
  * üstünde; çubuk içerikte kalsaydı morph sırasında alt çubuk onun üstüne çizilir, yuvarlağa dokunuşu da yutardı.
  * Sunucu çizimi ve ilk kare çubuğu yerinde çizer (sabit konum: yer değiştirmesi görünmez); kök yoksa yerinde kalır.
+ *
+ * Yerler: `home` ana ekranın içinden (yukarıdaki taşıma), `shell` kabuğun kendisinden (Sınavlar, hazırlık ekranı,
+ * Stüdyo, Kütüphane; `ask-bar-routes.ts`). Kabuktaki çubuk sunucuda da çizilir ve web'de CSS ile gizlidir
+ * (`html.cx-native` ilk betikte yazılır: uygulamada ilk karede görünür, sonradan belirmez). Kaydırma dinleyicisi ve
+ * kökteki durum yalnız uygulamada.
  */
 export function AskBar({
   characterName,
   scrollTarget,
+  placement = "home",
 }: {
   /** Öğrencinin seçtiği öğretmen karakterinin adı. */
   characterName: string;
   /** Kayan iç kap; verilmezse pencere. */
   scrollTarget?: RefObject<HTMLElement | null>;
+  placement?: "home" | "shell";
 }) {
   const router = useRouter();
   const barRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const [host, setHost] = useState<Element | null>(null);
-  const { collapsed, expand } = useScrollCollapse({ target: scrollTarget, holdRef: barRef });
+  const native = useNativeApp();
+  const { collapsed, expand } = useScrollCollapse({ target: scrollTarget, holdRef: barRef, enabled: native });
   const parts = askBarParts(characterName);
 
   useEffect(() => {
-    document.documentElement.setAttribute(ASK_BAR_STATE_ATTR, collapsed ? "collapsed" : "open");
-  }, [collapsed]);
+    if (native) document.documentElement.setAttribute(ASK_BAR_STATE_ATTR, collapsed ? "collapsed" : "open");
+  }, [native, collapsed]);
   useEffect(() => () => document.documentElement.removeAttribute(ASK_BAR_STATE_ATTR), []);
   useEffect(() => {
-    setHost(anchorRef.current?.closest(".cp-sor-root") ?? null);
-  }, []);
+    if (placement === "home") setHost(anchorRef.current?.closest(".cp-sor-root") ?? null);
+  }, [placement]);
 
   const ask = () => {
     const event = new Event(HOME_START_EVENT, { cancelable: true });
@@ -68,7 +77,7 @@ export function AskBar({
   };
 
   const bar = (
-    <div ref={barRef} className="cxm-askbar" data-ask-bar data-collapsed={collapsed || undefined}>
+    <div ref={barRef} className="cxm-askbar" data-ask-bar data-placement={placement} data-collapsed={collapsed || undefined}>
       <button type="button" className="cxm-askbar-main" aria-label={collapsed ? ASK_BAR_COLLAPSED_LABEL : undefined} onClick={main}>
         <span className="cxm-askbar-ring" aria-hidden />
         <span className="cxm-askbar-text">
@@ -82,6 +91,7 @@ export function AskBar({
     </div>
   );
   if (host) return createPortal(bar, host);
+  if (placement === "shell") return bar;
   return (
     <>
       <span ref={anchorRef} hidden />

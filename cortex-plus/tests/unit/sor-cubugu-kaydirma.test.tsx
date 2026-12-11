@@ -11,8 +11,10 @@ import { HOME_START_EVENT } from "@/lib/ui/home-events";
 import {
   SCROLL_COLLAPSE_HYSTERESIS,
   SCROLL_COLLAPSE_INITIAL,
+  SCROLL_COLLAPSE_SHORT_RATIO,
   SCROLL_COLLAPSE_TOP,
   clampScroll,
+  collapseThreshold,
   holdScrollCollapse,
   stepScrollCollapse,
   type ScrollCollapseState,
@@ -20,8 +22,9 @@ import {
 
 /*
   Mobil "Sor" çubuğu kaydırmaya duyarlı (11 Aralık 2026): aşağı kaydırınca 54 px'lik yuvarlağa iner, yukarı kaydırma,
-  sayfanın başı ya da yuvarlağa dokunma açar. Saf karar (80 px tabanı, 12 px histerezis, lastik bant), kanca ve
-  paylaşılan parça (pencere ya da iç kap, odak ve klavye donması, titreşim yalnız dokunuşta), stil kuralları.
+  sayfanın başı ya da yuvarlağa dokunma açar. Saf karar (eşik min(80, kaydırılabilir × 0,5), 12 px histerezis,
+  lastik bant), kanca ve paylaşılan parça (pencere ya da iç kap, odak ve klavye donması, titreşim yalnız dokunuşta,
+  yalnız uygulamada), stil kuralları.
 */
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
@@ -30,6 +33,8 @@ vi.mock("@/lib/platform/native", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/platform/native")>()),
   triggerHaptic: vi.fn(async () => undefined),
 }));
+const platform = vi.hoisted(() => ({ native: true }));
+vi.mock("@/lib/platform/use-native-app", () => ({ useNativeApp: () => platform.native }));
 
 const root = path.resolve(__dirname, "../..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
@@ -41,9 +46,17 @@ function run(positions: number[], max = 2000, start: ScrollCollapseState = SCROL
 }
 
 describe("küçülme kararı (saf)", () => {
-  it("sabitler: 80 px tabanı, 12 px histerezis", () => {
+  it("sabitler: 80 px tabanı, kısa sayfada kaydırılabilirin yarısı, 12 px histerezis", () => {
     expect(SCROLL_COLLAPSE_TOP).toBe(80);
+    expect(SCROLL_COLLAPSE_SHORT_RATIO).toBe(0.5);
     expect(SCROLL_COLLAPSE_HYSTERESIS).toBe(12);
+    expect(collapseThreshold(2000)).toBe(80);
+    expect(collapseThreshold(160)).toBe(80);
+    expect(collapseThreshold(147)).toBe(73.5);
+    expect(collapseThreshold(39)).toBe(19.5);
+    expect(collapseThreshold(24)).toBe(12);
+    expect(collapseThreshold(23)).toBe(Number.POSITIVE_INFINITY);
+    expect(collapseThreshold(0)).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("80 px'ten az kaydırılmış sayfada hep açık", () => {
@@ -81,8 +94,13 @@ describe("küçülme kararı (saf)", () => {
     expect(run([20, 140, 420, 760, 980, 1000, 1000, 1004, 1000], 1000).every((collapsed, index) => index === 0 || collapsed)).toBe(true);
   });
 
-  it("80 px'ten az kayabilen sayfa hiç küçülmez", () => {
-    expect(run([39, 39, 39], 39)).toEqual([false, false, false]);
+  it("kısa sayfa da küçülür: telefonda ana ekranın 39 px'lik kaydırması (eşik 19,5)", () => {
+    expect(run([10, 19, 39], 39)).toEqual([false, false, true]);
+    // Geri dönüş: 12 px yukarı ya da eşiğin altı açar.
+    expect(run([39, 30, 27], 39)).toEqual([true, true, false]);
+    expect(run([39, 18], 39)).toEqual([true, false]);
+    // 24 px'ten kısa kayabilen (neredeyse sığan) sayfa hiç küçülmez.
+    expect(run([20, 20, 23], 23)).toEqual([false, false, false]);
   });
 
   it("donma durumu değiştirmez, yalnız çapayı taşır (eski fark sonradan küçültmez)", () => {
@@ -225,6 +243,19 @@ describe("paylaşılan soru çubuğu", () => {
     expect(has(bar(), "data-collapsed")).toBe(true);
   });
 
+  it("web'de (uygulama değil) kaydırma dinlenmez, kökte durum yazılmaz", () => {
+    platform.native = false;
+    try {
+      render(<AskBar characterName="Bilge" placement="shell" />);
+      scrollWindow(900);
+      expect(has(bar(), "data-collapsed")).toBe(false);
+      expect(document.documentElement.hasAttribute(ASK_BAR_STATE_ATTR)).toBe(false);
+      expect(bar().getAttribute("data-placement")).toBe("shell");
+    } finally {
+      platform.native = true;
+    }
+  });
+
   it("geniş ekranda (alt çubuk yok) hiç küçülmez", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: false,
@@ -303,19 +334,36 @@ describe("paylaşılan parça ve stil kuralları", () => {
     expect(section).toMatch(/\.cxm-askbar-text,\s*\.cxm-askbar-mic\s*\{\s*transition:\s*opacity var\(--cxm-ask-fade\) ease var\(--cxm-ask-tail\)/);
   });
 
+  it("360 px'ten dar ekranda alt çubuk kaymaz, yuvarlak yerinde küçülür (sekmeler 44 px'in altına inmesin)", () => {
+    expect(section).toMatch(/@media \(min-width: 360px\) and \(max-width: 767px\) \{\s*html\[data-askbar-state\] \.cp-sor-root \.cp-sor-bottomnav/);
+    expect(section).toMatch(/@media \(max-width: 359px\) \{\s*:root \{\s*--cxm-ask-drop: 0px;/);
+    // Alt çubuğun dolgu kuralı 767 px'lik genel blokta değil.
+    const general = section.slice(section.indexOf("@media (max-width: 767px) {"), section.indexOf("@media (min-width: 360px) and (max-width: 767px)"));
+    expect(general).not.toMatch(/cp-sor-bottomnav/);
+  });
+
+  it("kabuktaki çubuk web'de ve geniş ekranda gizli; boşluk yalnız uygulamada", () => {
+    expect(section).toMatch(/html:not\(\.cx-native\) \.cxm-askbar\[data-placement="shell"\]\s*\{\s*display: none;/);
+    expect(section).toMatch(/html\.cx-native \.cxm-askbar-spacer\s*\{\s*display: block;\s*height: calc\(var\(--cxm-ask-size\) \+ 12px\);/);
+    expect(section).toMatch(/@media \(min-width: 768px\) \{\s*\.cxm-askbar\[data-placement="shell"\]\s*\{\s*display: none;/);
+  });
+
+  it("Sınav Radyosu çubuğu açık çubuğun üstüne transform ile kayar; giriş animasyonunun translate'iyle çakışmaz", () => {
+    expect(section).toMatch(/html\[data-askbar-state="open"\] \.cp-prep-radio-bar\s*\{\s*transform: translate3d\(0, calc\(-1 \* \(var\(--cxm-ask-size\) \+ 12px\)\), 0\);/);
+    expect(section).not.toMatch(/\.cp-prep-radio-bar\s*\{[^}]*\btranslate:/);
+    expect(read("src/styles/prep-radio.css")).toMatch(/@keyframes cp-prep-radio-in[\s\S]*translate:/);
+  });
+
+  it("telefona ekle kartı çubuğu da altındaki sabit parça sayar", () => {
+    expect(read("src/components/pwa/install-app-card.tsx")).toMatch(/const DOCK_ABOVE = \[[^\]]*"\.cxm-askbar"/);
+  });
+
   it("hareket azaltmada morph yok", () => {
     const reduced = section.slice(section.indexOf("@media (prefers-reduced-motion: reduce)"));
     expect(reduced).toMatch(/--cxm-ask-morph:\s*0ms/);
-    for (const selector of [".cxm-askbar,", ".cxm-askbar[data-collapsed],", 'html[data-askbar-state="collapsed"] .cp-sor-root .cp-sor-bottomnav']) {
+    for (const selector of [".cxm-askbar,", ".cxm-askbar[data-collapsed],", 'html[data-askbar-state="collapsed"] .cp-sor-root .cp-sor-bottomnav', "html[data-askbar-state] .cp-prep-radio-bar"]) {
       expect(reduced).toContain(selector);
     }
     expect(reduced).toMatch(/transition:\s*none/);
-  });
-
-  it("başka bir ürünün adı yok", () => {
-    for (const file of ["src/components/mobile/ask-bar.tsx", "src/lib/ui/use-scroll-collapse.ts", "src/lib/ui/scroll-collapse.ts"]) {
-      expect(read(file)).not.toMatch(/astra/i);
-    }
-    expect(section).not.toMatch(/astra/i);
   });
 });

@@ -4,7 +4,11 @@
  * ayrı, testte ölçülür. DOM, zamanlayıcı ya da tarayıcı okumaz.
  *
  * Kurallar:
- * - Sayfa `SCROLL_COLLAPSE_TOP` (80 px) kadar kaydırılmadıysa çubuk hep açık.
+ * - Sayfa eşik kadar kaydırılmadıysa çubuk hep açık. Eşik `SCROLL_COLLAPSE_TOP` (80 px), ama kısa sayfada
+ *   kaydırılabilir yüksekliğin yarısı (`min(80, kaydırılabilir × 0,5)`): telefonda ana ekran yalnız 39 px kayıyordu,
+ *   sabit 80 px eşiğiyle çubuk hiç küçülmüyordu.
+ * - Kaydırılabilir yükseklik iki histerezis yolundan (24 px) kısaysa küçülme yok: neredeyse sığan sayfada alt piksel
+ *   oynaması çubuğu kapatmasın.
  * - Yön değişimi için `SCROLL_COLLAPSE_HYSTERESIS` (12 px) yol gerekir: açıkken son en yüksek noktadan 12 px aşağı
  *   inince küçülür; kapalıyken son en derin noktadan 12 px yukarı çıkınca açılır. Parmağın titremesi durumu değiştirmez.
  * - Konum önce 0 ile en büyük kaydırma arasına çekilir: iOS'un lastik bant esnemesi (başta eksi, sonda en büyüğün
@@ -13,6 +17,8 @@
 
 export const SCROLL_COLLAPSE_TOP = 80;
 export const SCROLL_COLLAPSE_HYSTERESIS = 12;
+/** Kısa sayfada eşik kaydırılabilir yüksekliğin bu payı. */
+export const SCROLL_COLLAPSE_SHORT_RATIO = 0.5;
 
 export type ScrollCollapseState = {
   collapsed: boolean;
@@ -34,6 +40,16 @@ export function clampScroll(y: number, max: number): number {
   return Math.min(Math.max(y, 0), top);
 }
 
+/** Bu sayfada çubuğun açık kalacağı üst bölge (px); küçülme hiç olmayacaksa `Infinity`. */
+export function collapseThreshold(
+  max: number,
+  { topOffset = SCROLL_COLLAPSE_TOP, hysteresis = SCROLL_COLLAPSE_HYSTERESIS }: ScrollCollapseLimits = {},
+): number {
+  const range = Number.isFinite(max) ? Math.max(0, max) : 0;
+  if (range < hysteresis * 2) return Number.POSITIVE_INFINITY;
+  return Math.min(topOffset, range * SCROLL_COLLAPSE_SHORT_RATIO);
+}
+
 /** Bir kaydırma okumasından sonraki durum. */
 export function stepScrollCollapse(
   state: ScrollCollapseState,
@@ -42,7 +58,7 @@ export function stepScrollCollapse(
   { topOffset = SCROLL_COLLAPSE_TOP, hysteresis = SCROLL_COLLAPSE_HYSTERESIS }: ScrollCollapseLimits = {},
 ): ScrollCollapseState {
   const y = clampScroll(rawY, max);
-  if (y < topOffset) return { collapsed: false, anchor: y };
+  if (y < collapseThreshold(max, { topOffset, hysteresis })) return { collapsed: false, anchor: y };
   if (!state.collapsed) {
     const anchor = Math.min(state.anchor, y);
     if (y - anchor >= hysteresis) return { collapsed: true, anchor: y };

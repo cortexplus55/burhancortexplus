@@ -37,7 +37,8 @@ import "@/styles/install-app-card.css";
 const noopSubscribe = () => () => undefined;
 
 /** Kartın üstünde durması gereken sabit alt parçalar: alt sekme çubuğu, hazırlık sayfasının "Devam et" kartı. */
-const DOCK_ABOVE = [".cp-sor-bottomnav", ".cp-prep-layout .cp-path-next"].join(", ");
+// Soru çubuğu (11 Aralık 2026) de: kart uygulamada çıkmıyor, çubuk yalnız uygulamada; ikisi bir arada olursa üst üste binmez.
+const DOCK_ABOVE = [".cp-sor-bottomnav", ".cp-prep-layout .cp-path-next", ".cxm-askbar"].join(", ");
 /** Kartla altındaki parça arası (`--cx-space-8`). */
 const DOCK_GAP_PX = 8;
 

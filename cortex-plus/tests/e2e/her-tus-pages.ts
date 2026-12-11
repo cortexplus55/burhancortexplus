@@ -26,6 +26,8 @@ export const FIXTURE_PAGES = [
   "/e2e/hakimiyet-tyt",
   "/e2e/havuz-ders",
   "/e2e/hazirlik-sekmeler",
+  // Soru çubuğuyla (uygulama kimliğinde görünür): yuvarlak, mikrofon ve alt çubuk birlikte taranır.
+  "/e2e/hazirlik-sekmeler?sor=1",
   "/e2e/hazirsin",
   "/e2e/hizli-tarama",
   "/e2e/ic-ekran",
@@ -86,6 +88,7 @@ export const GALLERY_PAGES = [
   "profil-mobil",
   "sinavlar",
   "sinavlar-liste",
+  "sinavlar-liste?sor=1",
   "uretim-podcast",
   "uretim-podcast-konular",
   "uretim-video",

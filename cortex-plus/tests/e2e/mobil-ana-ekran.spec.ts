@@ -16,6 +16,8 @@ const HOME = "/e2e/ana-ekran?mobil=1&hazirlik=1&plan=plus";
 async function prepare(page: Page) {
   await page.addInitScript((key) => {
     window.localStorage.setItem(key, "1");
+    // Senkron yansı: yoksa karar beklenirken açılış örtüsü (#050506) bir an çizilir, görüntü kara çıkar.
+    window.localStorage.setItem("cp.native.onboarding.done", "1");
     window.localStorage.setItem("cortex-gamification-v1", "1");
   }, ONBOARDING_STORAGE);
 }

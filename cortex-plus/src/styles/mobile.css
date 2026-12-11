@@ -1809,7 +1809,8 @@ html.cx-native .cx-skel--web {
 }
 @media (max-width: 767px) {
   /* Yuvarlak: 54 × 54, alt çubuğun solunda (sol 12, alt 16 + güvenli alan); içinde yalnız öğretmen halkası
-     (sol 1 + 4 + 6 = 11 px'ten 32 px: tam ortada). */
+     (sol 1 + 4 + 6 = 11 px'ten 32 px: tam ortada). 360 px'ten dar ekranda inmez (`--cxm-ask-drop: 0`): açık çubuğun
+     yerinde, alt çubuğun üstünde küçülür. */
   .cxm-askbar[data-collapsed] {
     width: var(--cxm-ask-size);
     padding-right: 4px;
@@ -1823,13 +1824,58 @@ html.cx-native .cx-skel--web {
       opacity var(--cxm-ask-fade) ease 0s,
       visibility 0s linear var(--cxm-ask-fade);
   }
-  /* Alt çubuk yuvarlağa yer açar: soldan yuvarlak (54) + aralık (10). Öznitelik yalnız soru çubuğu varken. */
+}
+/* Alt çubuk yuvarlağa yer açar: soldan yuvarlak (54) + aralık (10). Öznitelik yalnız uygulamada, soru çubuğu varken.
+   360 px'ten dar ekranda alt çubuk kaymaz (sekmeler 36 px'e düşerdi): yuvarlak yerinde, alt çubuğun üstünde küçülür.
+   Dolgu geçişi yalnız alt çubuğun kendi kutusunu yeniden dizer (dört sekme + "+"); ölçüm AGENTS.md'de. */
+@media (min-width: 360px) and (max-width: 767px) {
   html[data-askbar-state] .cp-sor-root .cp-sor-bottomnav {
     transition: padding-left var(--cxm-ask-morph) var(--cxm-ask-ease);
   }
   html[data-askbar-state="collapsed"] .cp-sor-root .cp-sor-bottomnav {
     padding-left: calc(var(--cxm-ask-size) + 10px);
     transition-delay: var(--cxm-ask-lead);
+  }
+}
+@media (max-width: 359px) {
+  :root {
+    --cxm-ask-drop: 0px;
+  }
+}
+/* Kabuktaki çubuk (Sınavlar, hazırlık ekranı, Stüdyo, Kütüphane): sunucuda çizilir, yalnız uygulamada ve telefon
+   genişliğinde görünür. Boşluk sayfanın sonunu açık çubuğun üstünde bitirir (54 + 12). */
+.cxm-askbar-spacer {
+  display: none;
+  flex: none;
+}
+html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
+  display: none;
+}
+@media (max-width: 767px) {
+  html.cx-native .cxm-askbar-spacer {
+    display: block;
+    height: calc(var(--cxm-ask-size) + 12px);
+  }
+}
+@media (min-width: 768px) {
+  .cxm-askbar[data-placement="shell"] {
+    display: none;
+  }
+}
+/* Sınav Radyosu çubuğu (hazırlık ekranı, radyo sayfası) da alt çubuğun hemen üstünde sabit: açık soru çubuğunun
+   üstüne kayar, yuvarlakken yerine döner (yuvarlak alt çubuğun satırında). 360 px'ten dar ekranda yuvarlak yerinde
+   kaldığı için hep yukarıda. Giriş animasyonu `translate` kullanır; kayma ayrı özellikte (`transform`). */
+@media (max-width: 767px) {
+  html[data-askbar-state] .cp-prep-radio-bar {
+    transition: transform var(--cxm-ask-morph) var(--cxm-ask-ease);
+  }
+  html[data-askbar-state="open"] .cp-prep-radio-bar {
+    transform: translate3d(0, calc(-1 * (var(--cxm-ask-size) + 12px)), 0);
+  }
+}
+@media (max-width: 359px) {
+  html[data-askbar-state] .cp-prep-radio-bar {
+    transform: translate3d(0, calc(-1 * (var(--cxm-ask-size) + 12px)), 0);
   }
 }
 @media (min-width: 768px) {
@@ -1857,7 +1903,8 @@ html.cx-native .cx-skel--web {
   .cxm-askbar :is(.cxm-askbar-text, .cxm-askbar-mic),
   .cxm-askbar[data-collapsed] :is(.cxm-askbar-text, .cxm-askbar-mic),
   html[data-askbar-state] .cp-sor-root .cp-sor-bottomnav,
-  html[data-askbar-state="collapsed"] .cp-sor-root .cp-sor-bottomnav {
+  html[data-askbar-state="collapsed"] .cp-sor-root .cp-sor-bottomnav,
+  html[data-askbar-state] .cp-prep-radio-bar {
     transition: none;
   }
 }
