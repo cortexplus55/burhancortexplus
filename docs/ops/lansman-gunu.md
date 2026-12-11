@@ -78,7 +78,12 @@ Geçme ölçütü (her iki koşuda; tablo betiğin çıktısından okunur, öner
 - [ ] `node cortex-plus/scripts/acilis-kapisi.mjs --db` yeşil (yedek son 24 saatte, mobil ayar tutarlı, hukuki
       sürümler, ses modeli, sistem satırları).
 - [ ] Bekleyen göç dosyalarının hepsi canlıda ve `schema_migrations` satırlarıyla
-      (`cortex-plus/docs/operasyon/goc-kayitlari.md`).
+      (`cortex-plus/docs/operasyon/goc-kayitlari.md`). **11 Aralık 2026'da canlıda uygulanmamış olanlar** (salt okuma
+      sorgusuyla bakıldı): `20261210130000_guvenlik_search_path`, `20261210140000_first_run_metric`,
+      `20261211130000_voice_gift`, `20261211140000_store_trial`, `20261211150000_ogrenci_yorumlari`,
+      `20261211160000_ders_programi_kredi`. Nesneleri canlıda olup kayıt satırı eksik olanlar:
+      `20261203120000`, `20261203121000`, `20261203130000`, `20261210125000` (kayıt satırı `on conflict do nothing` ile
+      yazılır). Açılış kapısı `--db` dördünün tablosunu ve ders programı kuralını sorar.
 - [ ] Cihaz kontrol listesi iki sütunda işaretli; açık satır yok ya da ertelenmesi yazılı.
 - [ ] Geri alma provası: Vercel'de bir önceki "Ready" sürüm belli (Instant Rollback hedefi).
 

@@ -346,6 +346,29 @@ if (!WITH_DB) {
         detail: `${data?.multiplier ?? "?"} kat`,
       };
     });
+
+    /*
+      Lansman paketinin göçleri (L-8, 11 Aralık 2026). Kod hepsi yokken de çalışır ama özellik kapalı kalır; bu
+      yüzden kapıda. 11 Aralık'ta canlıda altısı uygulanmamıştı. Yalnız okuma: tablonun varlığı ve kural satırı.
+      `20261210130000_guvenlik_search_path` (yalnız işlev ayarı) PostgREST'ten görünmez: /admin/sistem ve SQL ekranı.
+    */
+    const LAUNCH_TABLES = [
+      ["20261210140000 — ilk açılış hunisi tablosu", "first_run_metric_daily"],
+      ["20261211130000 — sesli görüşme hediyesi tablosu", "voice_gift_claims"],
+      ["20261211140000 — mağaza denemesi tablosu", "store_trials"],
+      ["20261211150000 — öğrenci yorumları tablosu", "student_testimonials"],
+    ];
+    for (const [label, table] of LAUNCH_TABLES) {
+      await check(label, () => hasTable(table));
+    }
+    await check("20261211160000 — ders programı fotoğrafı kredi kuralı", async () => {
+      const { data } = await sb
+        .from("credit_rules")
+        .select("credit_cost")
+        .eq("action_code", "SCHEDULE_PHOTO_READ")
+        .maybeSingle();
+      return { ok: Boolean(data), detail: data ? `${data.credit_cost} kredi` : "yok (kesinti tutarı koddan; yalnız yönetim görünümü eksik)" };
+    });
   }
 }
 

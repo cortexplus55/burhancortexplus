@@ -4769,4 +4769,6 @@ Belgeler ve tek betik; uygulama kodu değişmedi, göç yok. Yeniden açmayın:
 | PostHog maddesi "ölçülemedi"ye döndü: 7 Kasım'dan beri analitik yalnız çerez izniyle sonradan yüklenen parçada; ilk paketlerde aramak hep kırmızı veriyordu | `acilis-kapisi.mjs` |
 
 **11 Aralık 2026 canlı ölçüm** (kısaltılmış site haritası taramasıyla): yeni maddelerin hepsi yeşil, **yedek kırmızı**: GitHub
-gece yedeği işi (#747) hiç çalışmamış. Bekçi: `acilis-kapisi-lansman.test.ts`.
+gece yedeği işi (#747) hiç çalışmamış. Salt okuma sorgusuyla: altı göç canlıda yok (`20261210130000`, `20261210140000`,
+`20261211130000`, `20261211140000`, `20261211150000`, `20261211160000`); kapının `--db` bölümü tablolarını ve kuralı sorar.
+Bekçi: `acilis-kapisi-lansman.test.ts`.
