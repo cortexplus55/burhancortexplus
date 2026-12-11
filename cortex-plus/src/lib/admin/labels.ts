@@ -84,6 +84,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ai.reply_reported": "Öğretmen yanıtı bildirildi",
   "support.answered": "Destek talebi cevaplandı olarak işaretlendi",
   "duel.report_hidden": "Düello oyuncusunun adı gizlendi",
+  "testimonial.approved": "Öğrenci yorumu onaylandı",
+  "testimonial.hidden": "Öğrenci yorumu gizlendi",
   "duel.report_dismissed": "Düello bildirimi kapatıldı",
   "support.prep_viewed": "Destek için öğrencinin hazırlığına bakıldı",
   "prompt.saved": "Bir AI talimatının yeni sürümü kaydedildi",
@@ -117,6 +119,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 /** İşlem kaydının "ilgili kayıt" türü (`entity_type`) — ham tablo adı gösterilmez. */
 export const ENTITY_LABELS: Record<string, string> = {
   user_push_tokens: "Telefon bildirim anahtarı",
+  student_testimonial: "Öğrenci yorumu",
   admin_gate: "Yönetim girişi",
   credit_rule: "Kredi kuralı",
   day: "Gün",

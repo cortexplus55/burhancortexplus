@@ -43,6 +43,7 @@ import { TeacherCharacterSetting } from "@/components/settings/teacher-character
 import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { AppLockSetting } from "@/components/native/app-lock-setting";
 import { DuelBlocksCard } from "@/components/settings/duel-blocks-card";
+import { TestimonialConsentCard } from "@/components/settings/testimonial-consent-card";
 import "@/styles/report-card.css";
 
 export const metadata = { title: "Ayarlar" };
@@ -259,6 +260,8 @@ export default async function AyarlarPage() {
           <CookiePreferencesButton className="cp-set-inline-btn" />
           {/* Düelloda engellenen oyuncular (26 Kasım 2026, App Store 1.2): liste açılınca okunur. */}
           <DuelBlocksCard />
+          {/* Öğrenci yorumu gösterim izni (11 Aralık 2026, L-4): yalnız yorumu olana görünür, kart kendisi sorar. */}
+          <TestimonialConsentCard />
         </Group>
 
         {/*

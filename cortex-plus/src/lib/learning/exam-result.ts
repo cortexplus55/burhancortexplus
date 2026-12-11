@@ -1,3 +1,4 @@
+import { TESTIMONIAL_CONSENT_TEXT } from "@/lib/feedback/testimonials";
 import { ADAPT_MIN_ITEMS } from "@/lib/learning/path-change";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { whatsappShareHref } from "@/lib/learning/duel-share";
@@ -173,9 +174,11 @@ export const EXAM_FEEDBACK_COMMENT_LATER = "Notun kaydedildi. Yorumunu bu sefer 
 export const EXAM_FEEDBACK_NEEDS_NUMBER =
   "Yorumunu şu an kaydedemiyoruz. Notunu 0 ile 100 arasında bir sayı olarak yazarsan hemen kaydederiz.";
 /** Açık izin kutusu (varsayılan işaretsiz). Gösterim yüzeyi henüz yok; izin yalnız kayıtta durur. */
-export const EXAM_FEEDBACK_SHOWCASE_CONSENT =
-  "Notum, yorumum ve yazdıysam görünen adım Cortex Plus'ın tanıtım sayfalarında gösterilebilir. Bu izni vermezsem " +
-  "yorumum herkese açık hiçbir yerde gösterilmez; izni geri çekmek için Destek sayfasından yazmam yeterli.";
+/**
+ * İzin kutusu (L-4, 11 Aralık 2026): "Bir cümleyle anlat" kartıyla aynı metin ve sürüm (`testimonials.ts`). Not
+ * gösterilmez; yalnız yorum ve (18 yaşından büyükse) yazdığı ad. İzin Ayarlar → Gizlilik ve yasal'dan geri çekilir.
+ */
+export const EXAM_FEEDBACK_SHOWCASE_CONSENT = TESTIMONIAL_CONSENT_TEXT;
 export const EXAM_FEEDBACK_LIMITS = { score: 40, comment: 1000, name: 60 } as const;
 
 /** Kartın soru cümlesi; hazırlık puanı ölçülmediyse (yok ya da 0) yalnız soru. */

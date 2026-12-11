@@ -1,0 +1,85 @@
+/* Ayarlar → "Yorum iznim" (11 Aralık 2026, L-4). Uygulama kilidi satırıyla aynı ölçüler; web ve uygulamada. */
+
+.cp-set-tm {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: var(--cx-radius-l, 24px);
+  background: var(--cx-bg-2, #172033);
+  color: var(--cx-text, inherit);
+}
+
+.cp-set-tm-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cp-set-tm-text strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cp-set-tm-text span {
+  color: var(--cx-text-secondary, #94a3b8);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.cp-set-tm-switch {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--cx-radius-max, 6000px);
+  background: var(--cx-bg-4, #334155);
+  transition: background 0.16s ease;
+}
+
+/* Dokunma alanı 44 px'in üstünde. */
+.cp-set-tm-switch::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.cp-set-tm-switch > span {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--cx-text-on-brand, #fff);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.16s ease;
+}
+
+.cp-set-tm-switch[aria-checked="true"] {
+  background: var(--cx-brand-strong, #4f46e5);
+}
+
+.cp-set-tm-switch[aria-checked="true"] > span {
+  transform: translateX(20px);
+}
+
+.cp-set-tm-switch:disabled {
+  opacity: 0.6;
+}
+
+.cp-set-tm-switch:focus-visible {
+  outline: 1px solid var(--cx-focus, #22d3ee);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-set-tm-switch,
+  .cp-set-tm-switch > span {
+    transition: none;
+  }
+}

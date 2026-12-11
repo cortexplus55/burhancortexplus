@@ -75,6 +75,9 @@ const USER_CONTENT_TABLES = [
   // 11 Aralık 2026 (L-2): mağaza aboneliğinin ücretsiz deneme kaydı (ödeme değil; ödeme satırı açılmaz). auth.users
   // CASCADE var; yumuşak silinen hesapta satır burada gider. Göç canlıda yoksa atlanır.
   "store_trials",
+  // 11 Aralık 2026 (L-4): öğrenci yorumları (onay kuyruğu, gösterim izni). auth.users CASCADE var; yumuşak silinen
+  // hesapta da yorum burada gider (ana sayfadan da kalkar). Göç canlıda yoksa atlanır.
+  "student_testimonials",
 ] as const;
 
 const OPTIONAL_PURGE_TABLES = new Set([
@@ -97,6 +100,7 @@ const OPTIONAL_PURGE_TABLES = new Set([
   "account_reauth_codes",
   "voice_gift_claims",
   "store_trials",
+  "student_testimonials",
 ]);
 
 /**

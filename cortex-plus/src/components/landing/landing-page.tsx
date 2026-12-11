@@ -5,6 +5,8 @@ import { CtaArrow } from "@/components/ui/cta-arrow";
 import { AudienceHero } from "@/components/landing/audience-hero";
 import { ReferralCapture } from "@/components/landing/referral-capture";
 import { LandingDuel } from "@/components/landing/landing-duel";
+import { TestimonialsSection } from "@/components/landing/testimonials-section";
+import type { PublicTestimonial } from "@/lib/feedback/testimonials";
 import { CreditCostTable } from "@/components/marketing/credit-cost-table";
 import {
   FAQ,
@@ -68,7 +70,14 @@ function grant(slug: string): PlanCreditGrant {
  * `advantage-content.ts`te; ekrandaki her söz bugün üründe çalışır. Fiyatlar veritabanından okunur. Hareket CSS
  * ile ve `prefers-reduced-motion`da durur.
  */
-export function LandingPage({ prices }: { prices: LandingPrices }) {
+export function LandingPage({
+  prices,
+  testimonials = [],
+}: {
+  prices: LandingPrices;
+  /** Onaylı ve izni süren öğrenci yorumları (L-4); üçten azsa bölüm çizilmez. */
+  testimonials?: readonly PublicTestimonial[];
+}) {
   // Merkezi Kredi (3 Aralık 2026): paket metni tek merkezden (`free-tier-copy.ts`, sayılar `config.ts`); adet vaadi yok.
   const copy = HOME_COPY.plans;
   const cards: PlanCard[] = [
@@ -184,6 +193,9 @@ export function LandingPage({ prices }: { prices: LandingPrices }) {
           </p>
         </div>
       </section>
+
+      {/* L-4 (11 Aralık 2026): yalnız onaylı ve izinli en az üç yorum varken; yoksa bölüm hiç yok. */}
+      <TestimonialsSection testimonials={testimonials} />
 
       <section className="lp-section hm-closing" aria-labelledby="lp-faq-title">
         <div className="lp-wrap lp-faq-wrap" data-cinematic-reveal>

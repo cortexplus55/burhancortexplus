@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { planTier } from "@/lib/billing/entitlements";
 import { isTrialPeriod } from "@/lib/payments/subscription";
+import { testimonialPromptState } from "@/lib/feedback/testimonials-server";
 import {
   SURVEY_ACTIVITY_DAYS,
   SURVEY_FLAG,
@@ -46,6 +47,10 @@ export async function surveyEligibility(
       return { show: false, week, reason: "new_account" };
     }
     if (!count) return { show: false, week, reason: "inactive" };
+    // Öğrenci yorumları (L-4): "Bir cümleyle anlat" kartı bu hafta açılıyorsa ya da bu hafta cevaplandıysa anket
+    // sonraki haftaya kalır; iki soru aynı hafta sorulmaz.
+    const testimonial = await testimonialPromptState(service, userId, now);
+    if (testimonial.claimsWeek) return { show: false, week, reason: "testimonial_week" };
     return { show: true, week };
   } catch {
     return { show: false, week, reason: "unavailable" };
