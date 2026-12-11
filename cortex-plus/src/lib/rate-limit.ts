@@ -197,6 +197,51 @@ export async function rateLimit(
 }
 
 /**
+ * `rateLimit` gibi, ama sayaç `amount` kadar artar (bir istekte birden çok birim harcanan işler: tahtanın ses satırları).
+ * Redis yoksa ya da ulaşılamazsa bellek yedeği; kapı kapatılmaz.
+ */
+export async function rateLimitBy(key: string, amount: number, limit: number, windowSeconds: number): Promise<RateLimitResult> {
+  const step = Math.max(1, Math.floor(amount));
+  const redis = activeRedis();
+  const now = Date.now();
+  if (redis) {
+    try {
+      const res = await fetch(`${redis.url}/pipeline`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${redis.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify([
+          ["SET", key, "0", "EX", String(windowSeconds), "NX"],
+          ["INCRBY", key, String(step)],
+          ["TTL", key],
+        ]),
+        cache: "no-store",
+        signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`http_${res.status}`);
+      const data: unknown = await res.json();
+      if (!pipelineRowsOk(data, 3)) throw new Error("invalid_pipeline_result");
+      const count = Number(data[1]?.result);
+      if (!Number.isFinite(count) || count < step) throw new Error("non_numeric_count");
+      const ttlRaw = Number(data[2]?.result);
+      const ttl = Number.isFinite(ttlRaw) ? ttlRaw : windowSeconds;
+      redisSucceeded();
+      return { allowed: count <= limit, remaining: Math.max(0, limit - count), resetAt: now + (ttl > 0 ? ttl : windowSeconds) * 1000 };
+    } catch (err) {
+      redisFailed("call", err);
+    }
+  }
+  sweepMemory(now);
+  const bucket = memoryBuckets.get(key);
+  if (!bucket || bucket.resetAt < now) {
+    const resetAt = now + windowSeconds * 1000;
+    memoryBuckets.set(key, { count: step, resetAt });
+    return { allowed: step <= limit, remaining: Math.max(0, limit - step), resetAt };
+  }
+  bucket.count += step;
+  return { allowed: bucket.count <= limit, remaining: Math.max(0, limit - bucket.count), resetAt: bucket.resetAt };
+}
+
+/**
  * Sayacı artırmadan okur.
  *
  * Gerekiyor çünkü bazı sayaçlar her isteği değil yalnızca başarısız denemeyi

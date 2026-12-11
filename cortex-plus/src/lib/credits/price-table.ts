@@ -47,6 +47,7 @@ const PER: Partial<Record<ActionCode, string>> = {
   SPACED_REVIEW_GENERATE: "kartlarla tekrar",
   PRACTICE_SET_GENERATE: "pratik seti",
   SCHEDULE_PHOTO_READ: "ders programı fotoğrafı",
+  BOARD_LESSON_GENERATE: "tahta dersi",
 };
 
 /** Eylem başına kredi (belge kodlarında en düşük kademe; gerçek tutar `documentUploadCost`'tan). */

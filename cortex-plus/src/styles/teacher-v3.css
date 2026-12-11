@@ -914,6 +914,12 @@ html:has(.cx-v3-thread) body {
 .cx-v3-chip:hover:not(:disabled) {
   background: var(--cx-bg-3);
 }
+/* "Tahtada anlat" çipinin simgesi (11 Aralık 2026). */
+.cx-v3-chip-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+}
 
 /* ---------- Karşılama ---------- */
 .cx-v3-welcome {

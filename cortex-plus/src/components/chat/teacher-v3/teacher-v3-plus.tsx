@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, Atom, Brush, Camera, Check, ChevronRight, Mic, PenLine, Plus, Search, Upload } from "lucide-react";
+import { ArrowLeft, Atom, Brush, Camera, Check, ChevronRight, Mic, PenLine, Plus, Presentation, Search, Upload } from "lucide-react";
 import { MORE_COMMANDS } from "@/lib/teacher/more-commands";
 import { TEACH_MODE_V2_OPTIONS, type TeachModeV2 } from "@/lib/learning/tutor-style";
 
@@ -15,6 +15,8 @@ export type PlusMenuActions = {
   onTable: () => void;
   onMath: () => void;
   onSketch: () => void;
+  /** "Tahtada anlat" (11 Aralık 2026): yazılı soru tahta sayfasına taşınır; verilmezse satır yok. */
+  onBoard?: () => void;
   /** "Öğretmenin bildikleri" (öğretmenin okuduğu kayıtlar); verilmezse satır yok. */
   onDossier?: () => void;
   /** Anlatım tarzı; verilmezse bölüm çizilmez. */
@@ -136,6 +138,7 @@ export function TeacherV3PlusMenu({ disabled, actions }: { disabled?: boolean; a
                 {item("table", <Atom />, "Periyodik tablo", run(actions.onTable))}
                 {item("math", <PenLine />, "Matematik klavyesi", run(actions.onMath))}
                 {item("sketch", <Brush />, "Çizim tahtası", run(actions.onSketch))}
+                {actions.onBoard ? item("board", <Presentation />, "Tahtada anlat", run(actions.onBoard)) : null}
                 {actions.onDossier ? item("dossier", <Search />, "Öğretmenin bildikleri", run(actions.onDossier)) : null}
               </div>
               {actions.style ? (

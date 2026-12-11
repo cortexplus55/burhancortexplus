@@ -50,6 +50,7 @@ import {
   Square,
   Atom,
   Sparkles,
+  Presentation,
   X,
 } from "lucide-react";
 import { PeriyodikTablo } from "@/components/lab/tools/periyodik-tablo";
@@ -83,6 +84,8 @@ import {
 } from "@/components/parity/home-selection";
 import { TeacherContextStrip } from "@/components/mobile/teacher-context-strip";
 import { resolveContextPrepId, teacherContextOptions } from "@/lib/mobile/teacher-context";
+import { BOARD_COPY, boardHref } from "@/lib/board/copy";
+import { primeBoardAudio } from "@/lib/board/audio-loader";
 import { useNativeApp } from "@/lib/platform/use-native-app";
 import { SourceModePill } from "@/components/chat/source-mode-pill";
 import { TutorModeSwitcher } from "@/components/chat/tutor-mode-switcher";
@@ -2824,6 +2827,30 @@ function ChatPanelSession({
     );
   }
 
+  /**
+   * "Tahtada anlat" (11 Aralık 2026): yazı alanında soru varken ve ek yokken kapsülün üstünde tek çip; soru tahtaya
+   * taşınır (tahta sayfası, 5 Kredi düğmede yazılı). Seçili hazırlık varsa tahta öğrencinin notuna dayanır.
+   */
+  function openBoard(question?: string) {
+    const prepId =
+      resolveContextPrepId({
+        general: contextGeneral,
+        cockpit: cockpitPrepId,
+        fallback: v3 ? (fallbackPrep?.id ?? null) : null,
+      }) ?? null;
+    primeBoardAudio();
+    router.push(boardHref({ question: (question ?? input).trim() || null, prepId }));
+  }
+  const boardChip =
+    !pendingFile && !pendingRemote && input.trim().length >= 2 && !loading ? (
+      <div className="cx-v3-photo-intents" role="group" aria-label={BOARD_COPY.title}>
+        <button type="button" className="cx-v3-chip" onClick={() => openBoard()} data-board-chip>
+          <Presentation aria-hidden className="cx-v3-chip-icon" />
+          {BOARD_COPY.chip}
+        </button>
+      </div>
+    ) : null;
+
   /** Öğretmen v3: eklenen dosyanın önizlemesi ve niyet çipleri (ana ekranda ve sohbette aynı). */
   const v3Preview =
     pendingFile || pendingRemote ? (
@@ -2847,7 +2874,9 @@ function ChatPanelSession({
         )}
         {intentChips}
       </div>
-    ) : null;
+    ) : (
+      boardChip
+    );
 
   /** Öğretmen v3 kapsülünün "+" menüsü (30 Kasım 2026, sadeleştirme; ana ekranda ve sohbette aynı). */
   const v3Plus: PlusMenuActions = {
@@ -2863,6 +2892,7 @@ function ChatPanelSession({
       window.setTimeout(() => composerRef.current?.focus(), 0);
     },
     onSketch: () => openComposerDialog("sketch"),
+    onBoard: () => openBoard(),
     ...(dossierPanel ? { onDossier: () => setDossierOpen(true) } : {}),
     style: { value: teachMode, onChange: chooseTeachMode },
     onCommand: (prompt) => void send(prompt, false, undefined, false, { welcomeAnswer: false }),

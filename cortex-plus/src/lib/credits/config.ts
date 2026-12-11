@@ -52,6 +52,8 @@ export const CREDIT_COSTS = {
   practice_set: 4,
   /** Ders + Canlı Defter. */
   lesson: 5,
+  /** Tahtada anlat (11 Aralık 2026): öğretmen canlı tahtada çizerek, sesli anlatır; sesi dahil. */
+  board_lesson: 5,
   sketch_video: 8,
   written_exam: 12,
   /** Podcast (sesi dahil). */
@@ -197,6 +199,7 @@ export const ACTION_FEATURE: Readonly<Record<ActionCode, FeatureKey | "document_
   PRACTICE_SET_GENERATE: "practice_set",
   SCHEDULE_PHOTO_READ: "schedule_photo",
   STUDY_PLAN_GENERATE: "lesson",
+  BOARD_LESSON_GENERATE: "board_lesson",
   DOCUMENT_SUPPLEMENT_GENERATE: "lesson",
   POOL_LESSON_VIEW: "lesson",
   POOL_CARDS: "flashcards",
@@ -241,6 +244,7 @@ export type FeatureEstimate = { pace: GenerationPace; minSeconds: number; maxSec
 /** Gerçekçi ortalama bekleme (canlı ölçümlerden; `Ort. ~10–15 sn` etiketi). */
 export const FEATURE_ESTIMATES: Partial<Record<FeatureKey, FeatureEstimate>> = {
   lesson: { pace: "fast", minSeconds: 10, maxSeconds: 15 },
+  board_lesson: { pace: "fast", minSeconds: 10, maxSeconds: 20 },
   flashcards: { pace: "fast", minSeconds: 10, maxSeconds: 15 },
   true_false: { pace: "fast", minSeconds: 10, maxSeconds: 15 },
   quiz: { pace: "fast", minSeconds: 15, maxSeconds: 20 },
@@ -280,6 +284,7 @@ export const FEATURE_LABELS: Readonly<Record<FeatureKey, string>> = {
   duel: "Düello",
   practice_set: "Soru-Cevap, odaklı pratik, son kontrol",
   lesson: "Ders + Canlı Defter",
+  board_lesson: "Tahtada anlat",
   sketch_video: "1 Dk Çizimli Video",
   written_exam: "Yazılı Deneme",
   podcast: "Podcast",
@@ -306,6 +311,7 @@ export const CREDIT_TABLE_ORDER: readonly FeatureKey[] = [
   "quiz",
   "oral_exam",
   "lesson",
+  "board_lesson",
   "sketch_video",
   "written_exam",
   "podcast",
