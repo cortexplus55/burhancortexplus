@@ -276,6 +276,11 @@ test("telefonda şerit açılışta seçili (en yakın gelecek) sınavdan başla
 });
 
 test("seri kutlama penceresi diyalog ölçüsünde: ortalı, 480 px, yükseklik içeriği kadar, köşe 32", { tag: ["@public"] }, async ({ page }) => {
+  // P1 (12 Aralık 2026): kendiliğinden açılan katman ilk ekranda açılmaz; bu oturumda bir sayfa geçişi olmuş say.
+  await page.addInitScript(() => {
+    sessionStorage.setItem("cp:auto-layer:views", "1");
+    sessionStorage.removeItem("cp:auto-layer:shown");
+  });
   for (const size of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
     await page.setViewportSize(size);
     await page.goto("/e2e/ana-ekran?plan=plus&hazirlik=1");

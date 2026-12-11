@@ -1,6 +1,6 @@
 "use client";
 
-import { claimModalSlot, releaseModalSlot } from "@/lib/ui/modal-slot";
+import { useAutoLayer } from "@/lib/ui/use-auto-layer";
 import { useEffect, useState } from "react";
 import type { BadgeJourney, BadgeState } from "@/lib/gamification/badges";
 import { BadgeArt } from "@/components/parity/badge-art";
@@ -52,6 +52,7 @@ export function BadgeUnlockNotice({
   onJourney?: (journey: BadgeJourney) => void;
 }) {
   const [badge, setBadge] = useState<BadgeState | null>(null);
+  const [unlockedIds, setUnlockedIds] = useState<string[]>([]);
 
   useEffect(() => {
     try {
@@ -67,32 +68,44 @@ export function BadgeUnlockNotice({
       const seen = readSeen();
       const unlocked = journey.badges.filter((b) => b.unlocked).map((b) => b.id);
       const next = newestUnseenBadge(journey, seen);
-      if (next && !claimModalSlot("badge")) {
-        // Başka bir pencere açık: rozet görülmedi sayılır, sonraki sayfada duyurulur.
-        try {
-          sessionStorage.removeItem(CHECKED_KEY);
-        } catch {
-          /* yok say */
-        }
+      // İlk bakış: geçmiş rozetler sessizce görüldü sayılır. Yeni rozet ancak gösterilince görüldü sayılır (P1: sıra
+      // vermezse bir sonraki oturumda yeniden duyurulur).
+      if (!next) {
+        writeSeen([...new Set([...(seen ?? []), ...unlocked])]);
         return;
       }
-      writeSeen([...new Set([...(seen ?? []), ...unlocked])]);
-      if (next) setBadge(next);
+      setUnlockedIds([...new Set([...(seen ?? []), ...unlocked])]);
+      setBadge(next);
     });
     return () => {
       cancelled = true;
     };
   }, [onJourney]);
 
-  useEscapeKey(Boolean(badge), () => {
-    releaseModalSlot("badge");
+  function close() {
     setBadge(null);
-  });
+    layer.release();
+  }
+  // Kendiliğinden açılan katmanların tek sırasından (P1): ilk ekranda açılmaz, oturumda tek katman.
+  const layer = useAutoLayer("badge_unlock", Boolean(badge), () => close());
+  useEffect(() => {
+    if (layer.granted && unlockedIds.length) writeSeen(unlockedIds);
+  }, [layer.granted, unlockedIds]);
 
-  if (!badge) return null;
+  useEscapeKey(Boolean(badge) && layer.granted, close);
+
+  if (!badge || !layer.granted) return null;
 
   return (
-    <div className="cp-jr-unlock-backdrop" role="dialog" aria-modal="true" aria-label="Yeni rozet">
+    <div
+      className="cp-jr-unlock-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Yeni rozet"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+    >
       <div className="cp-jr-unlock">
         <span className="cp-jr-unlock-art">
           <BadgeArt id={badge.id} locked={false} />
@@ -105,17 +118,13 @@ export function BadgeUnlockNotice({
             type="button"
             className="cp-jr-cta"
             onClick={() => {
-              releaseModalSlot("badge");
-              setBadge(null);
+              close();
               onOpenBadges();
             }}
           >
             Rozetlerimi gör
           </button>
-          <button type="button" className="cp-jr-unlock-dismiss" onClick={() => {
-            releaseModalSlot("badge");
-            setBadge(null);
-          }}>
+          <button type="button" className="cp-jr-unlock-dismiss" onClick={close}>
             Devam et
           </button>
         </div>

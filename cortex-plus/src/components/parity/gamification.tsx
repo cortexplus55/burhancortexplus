@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { claimModalSlot, releaseModalSlot } from "@/lib/ui/modal-slot";
+import { useAutoLayer } from "@/lib/ui/use-auto-layer";
 import "@/styles/parity-app.css";
 import { useEscapeKey } from "@/lib/ui/use-escape-key";
 
@@ -23,7 +23,7 @@ const STORAGE_KEY = "cortex-gamification-v1";
   bunu söylüyor.
 */
 export function GamificationGate() {
-  const [step, setStep] = useState<"none" | "streak">("none");
+  const [ready, setReady] = useState(false);
   const [streakDays, setStreakDays] = useState(1);
 
   useEffect(() => {
@@ -45,10 +45,10 @@ export function GamificationGate() {
         } catch {
           /* ignore */
         }
-        if (claimModalSlot("streak")) setStep("streak");
+        setReady(true);
       })
       .catch(() => {
-        if (!cancelled && claimModalSlot("streak")) setStep("streak");
+        if (!cancelled) setReady(true);
       });
 
     return () => {
@@ -56,19 +56,22 @@ export function GamificationGate() {
     };
   }, []);
 
+  // Kendiliğinden açılan katmanların tek sırasından (P1): ilk ekranda açılmaz, oturumda tek katman.
+  const layer = useAutoLayer("streak_welcome", ready, () => dismiss());
+
   function dismiss() {
     try {
       localStorage.setItem(STORAGE_KEY, "1");
     } catch {
       /* ignore */
     }
-    releaseModalSlot("streak");
-    setStep("none");
+    setReady(false);
+    layer.release();
   }
 
-  useEscapeKey(step !== "none", dismiss);
+  useEscapeKey(layer.granted, dismiss);
 
-  if (step === "none") return null;
+  if (!layer.granted) return null;
 
   return (
     <div
@@ -76,6 +79,10 @@ export function GamificationGate() {
       role="dialog"
       aria-modal="true"
       aria-label="Seri"
+      onClick={(event) => {
+        // Arka plana dokunmak kapatır (kartın içi değil).
+        if (event.target === event.currentTarget) dismiss();
+      }}
     >
       {/* Diyalog ölçüsü (13 Kasım 2026): ortalı, 480 px, yükseklik içeriği kadar, köşe 32. Metinler aynı. */}
       <div className="cx-streak-dialog">

@@ -98,12 +98,9 @@ describe("günlük ruh hali baloncuğu", () => {
     render(<DailyMoodBubble askedToday={false} firstName="Elif" onChoose={vi.fn()} />);
     const bubble = screen.getByRole("region", { name: "Günlük ruh hali" });
     expect(within(bubble).getByRole("heading", { name: "Merhaba Elif, bugün nasıl hissediyorsun?" })).toBeTruthy();
-    const labels = within(bubble).getAllByRole("button").map((button) => button.textContent ?? "");
-    expect(labels).toHaveLength(5);
-    ["Stresli / Kafam karışık", "Yorgun / Enerjim düşük", "Normal / Hazırım", "Çok iyi / Motiveyim"].forEach((title, index) =>
-      expect(labels[index]).toContain(title),
-    );
-    expect(labels[4]).toBe("Şimdi değil");
+    // P1 (12 Aralık 2026): satır içi hap; seçenekler simge, adları erişilebilir ad. Katman değil, içeriği örtmez.
+    const labels = within(bubble).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? "");
+    expect(labels).toEqual(["Stresli / Kafam karışık", "Yorgun / Enerjim düşük", "Normal / Hazırım", "Çok iyi / Motiveyim", "Şimdi değil"]);
     expect(document.querySelector("[aria-modal='true']")).toBeNull();
   });
 
@@ -537,7 +534,12 @@ describe("orkestrasyon", () => {
 
   it("günlük ruh hali baloncuğu öğretmen ekranında bugün sorulmadıysa çıkar; seçim sunucuya yazılır", async () => {
     const calls = mockFetch();
-    renderV3({ dailyMoodAskedToday: false, studentFirstName: "Ece" });
+    renderV3({ dailyMoodAskedToday: false, studentFirstName: "Ece", initialMessages: [], initialConversationId: undefined });
+    // P1: ana ekranın üstüne açılmaz; sohbetin başında (öğretmenin ilk sözüyle) satır içi hap.
+    expect(screen.queryByRole("region", { name: "Günlük ruh hali" })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Başla" }));
+    });
     const bubble = await screen.findByRole("region", { name: "Günlük ruh hali" });
     expect(bubble.textContent).toContain("Merhaba Ece");
     await act(async () => {
