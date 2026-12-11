@@ -1,0 +1,239 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { Send, X } from "lucide-react";
+import { BoardPlayer } from "@/components/board/board-player";
+import { BoardNotebook } from "@/components/board/board-notebook";
+import { primeBoardAudio } from "@/lib/board/audio-loader";
+import { BOARD_COPY, BOARD_SOLUTION_KEY } from "@/lib/board/copy";
+import { exportBoardImage } from "@/lib/board/export";
+import type { BoardModel } from "@/lib/board/model";
+import "@/styles/board.css";
+
+/**
+ * "Tahtada anlat" sayfasının istemcisi (11 Aralık 2026): soru yazılır (ya da adresten gelir), tahta sunucuda yazılır,
+ * gelince oynatıcı açılır. Bekleme, hata ve iade dürüstçe söylenir; kredi yetmezse genel "Yetersiz Kredi" penceresi
+ * açılır (istek gözlemcisi) ve "Tahta demosunu izle · 0 Kredi" bağlantısı öne çıkar. Bitişte takip sorusu yeni tahta.
+ */
+
+type BoardResponse =
+  | { boardId: string; mode: "board"; model: BoardModel; token: string | null; teacherName: string; saved: boolean }
+  | { boardId: string; mode: "notebook"; title: string; text: string; teacherName: string; saved: boolean };
+
+type ViewState =
+  | { kind: "compose"; shortfall: boolean }
+  | { kind: "waiting"; question: string }
+  | { kind: "error"; question: string; refunded: boolean }
+  | { kind: "ready"; data: BoardResponse; question: string };
+
+export type BoardLauncherProps = {
+  initialQuestion: string;
+  prepId: string | null;
+  /** Çözüm kartından açıldı: çözücünün çözümü sekme belleğinden okunur. */
+  fromSolution: boolean;
+  teacherName: string;
+  closeHref: string;
+  /** Uç adresi (örnek ekranda sahte uç). */
+  endpoint?: string;
+  demoHref?: string;
+};
+
+function readSolution(): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(BOARD_SOLUTION_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(BOARD_SOLUTION_KEY);
+    return raw.slice(0, 4000);
+  } catch {
+    return null;
+  }
+}
+
+/** Yenilemede ikinci ücret alınmasın: tahta başlayınca soru adresten silinir. */
+function dropQuestionFromUrl(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("soru") && !url.searchParams.has("kaynak")) return;
+    url.searchParams.delete("soru");
+    url.searchParams.delete("kaynak");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+  } catch {
+    // adres değişmezse tahta yine açılır
+  }
+}
+
+export function BoardLauncher({
+  initialQuestion,
+  prepId,
+  fromSolution,
+  teacherName,
+  closeHref,
+  endpoint = "/api/learning/board",
+  demoHref = "/tahta/ornek",
+}: BoardLauncherProps) {
+  const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
+  const [draft, setDraft] = useState(initialQuestion);
+  const startedRef = useRef(false);
+  const solutionRef = useRef<string | null | undefined>(undefined);
+  const busyRef = useRef(false);
+
+  const start = useCallback(
+    async (question: string) => {
+      const text = question.trim();
+      if (text.length < 2 || busyRef.current) return;
+      busyRef.current = true;
+      primeBoardAudio();
+      dropQuestionFromUrl();
+      if (fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
+      setView({ kind: "waiting", question: text });
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: text,
+            ...(prepId ? { prepId } : {}),
+            ...(solutionRef.current ? { solution: solutionRef.current } : {}),
+            requestId: crypto.randomUUID(),
+          }),
+        });
+        if (response.status === 402) {
+          // Genel "Yetersiz Kredi" penceresi istek gözlemcisiyle açılır; burada demo öne çıkar.
+          setDraft(text);
+          setView({ kind: "compose", shortfall: true });
+          return;
+        }
+        if (!response.ok) {
+          setView({ kind: "error", question: text, refunded: response.status >= 500 });
+          return;
+        }
+        const data = (await response.json()) as BoardResponse;
+        setView({ kind: "ready", data, question: text });
+      } catch {
+        setView({ kind: "error", question: text, refunded: true });
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    [endpoint, fromSolution, prepId],
+  );
+
+  useEffect(() => {
+    if (startedRef.current || !initialQuestion.trim()) return;
+    startedRef.current = true;
+    void start(initialQuestion);
+  }, [initialQuestion, start]);
+
+  const followUp = useCallback((question: string) => void start(question), [start]);
+
+  if (view.kind === "ready") {
+    const { data } = view;
+    if (data.mode === "board") {
+      return (
+        <BoardPlayer
+          key={data.boardId}
+          model={data.model}
+          teacherName={data.teacherName || teacherName}
+          audio={data.token ? { boardId: data.boardId, token: data.token } : null}
+          closeHref={closeHref}
+          note={data.saved && prepId ? { boardId: data.boardId, prepId } : null}
+          onFollowUp={followUp}
+          onExport={(kind, board, extras) => void exportBoardImage(kind, board, extras)}
+        />
+      );
+    }
+    return (
+      <BoardNotebook key={data.boardId} title={data.title} text={data.text} teacherName={data.teacherName || teacherName} closeHref={closeHref}>
+        <FollowForm onSubmit={followUp} />
+      </BoardNotebook>
+    );
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void start(draft);
+  };
+
+  return (
+    <div className="cx-board" data-status={view.kind}>
+      <header className="cx-board-top">
+        <Link href={closeHref} className="cx-board-icon" aria-label={BOARD_COPY.close}>
+          <X aria-hidden />
+        </Link>
+        <div className="cx-board-heading">
+          <p className="cx-board-title">{BOARD_COPY.title}</p>
+        </div>
+        <span className="cx-board-spacer" aria-hidden />
+      </header>
+      <div className="cx-board-wait" aria-live="polite">
+        {view.kind === "waiting" ? (
+          <>
+            <p className="cx-board-wait-question">{view.question}</p>
+            <div className="cx-board-wait-ring" role="progressbar" aria-label={BOARD_COPY.preparing} />
+            <p className="cx-board-wait-line">{BOARD_COPY.preparing}</p>
+          </>
+        ) : view.kind === "error" ? (
+          <>
+            <p className="cx-board-wait-question">{BOARD_COPY.failed}</p>
+            {view.refunded ? <p className="cx-board-wait-line">{BOARD_COPY.refunded}</p> : null}
+            <button type="button" className="cx-board-primary" onClick={() => void start(view.question)} data-board-retry>
+              {BOARD_COPY.retry}
+            </button>
+            <Link href={demoHref} className="cx-board-link">
+              {BOARD_COPY.demoLink}
+            </Link>
+          </>
+        ) : (
+          <form className="cx-board-compose" onSubmit={submit}>
+            <label className="cx-board-wait-question" htmlFor="cx-board-question">
+              {BOARD_COPY.composeTitle}
+            </label>
+            <textarea
+              id="cx-board-question"
+              className="cx-board-textarea"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={BOARD_COPY.composerPlaceholder}
+              maxLength={400}
+              rows={3}
+            />
+            <button type="submit" className="cx-board-primary" disabled={draft.trim().length < 2} data-board-start>
+              {BOARD_COPY.start()}
+            </button>
+            {view.shortfall ? <p className="cx-board-wait-line">{BOARD_COPY.shortfall}</p> : null}
+            <Link href={demoHref} className="cx-board-link" data-board-demo>
+              {BOARD_COPY.demoLink}
+            </Link>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FollowForm({ onSubmit }: { onSubmit: (question: string) => void }) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="cx-board-follow"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim()) onSubmit(text.trim());
+      }}
+    >
+      <input
+        className="cx-board-follow-input"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder={BOARD_COPY.followPlaceholder}
+        aria-label={BOARD_COPY.endLine}
+        maxLength={400}
+      />
+      <button type="submit" className="cx-board-follow-send" aria-label={BOARD_COPY.followSend()} disabled={!text.trim()}>
+        <Send aria-hidden />
+      </button>
+    </form>
+  );
+}

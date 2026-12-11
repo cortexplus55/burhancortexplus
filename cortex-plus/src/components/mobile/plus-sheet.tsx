@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, type MouseEvent, type RefObject } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { Camera, ChevronRight, FileText, Images, PencilLine, X } from "lucide-react";
+import { Camera, ChevronRight, FileText, Images, PencilLine, Presentation, X } from "lucide-react";
 import { ICON_3D_LINE } from "@/components/ui/line-icon-map";
-import { PLUS_ALL_TOOLS, PLUS_CLOSE_LABEL, plusGroups, type PlusItem, type TeacherSendId } from "@/lib/mobile/home";
+import { BOARD_PLUS_ITEM_ID, PLUS_ALL_TOOLS, PLUS_CLOSE_LABEL, plusGroups, type PlusItem, type TeacherSendId } from "@/lib/mobile/home";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { triggerHaptic } from "@/lib/platform/native";
 import { useNativeApp } from "@/lib/platform/use-native-app";
@@ -50,7 +50,7 @@ export function PlusSheet({
   const groups = plusGroups(lastPrepId, { flow: native });
   const row = (item: PlusItem, featured: boolean, groupId: string) => {
     const SendIcon = groupId === "gonder" ? SEND_ICON[item.id as keyof typeof SEND_ICON] : null;
-    const StudioIcon = item.icon ? ICON_3D_LINE[item.icon] : null;
+    const StudioIcon = item.icon ? ICON_3D_LINE[item.icon] : item.id === BOARD_PLUS_ITEM_ID ? Presentation : null;
     return (
       <Link
         key={item.id}

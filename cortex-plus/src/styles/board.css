@@ -1,0 +1,778 @@
+/*
+  "Tahtada anlat" (11 Aralık 2026). Tam ekran koyu, noktalı ızgaralı tahta; iki temada da tahta koyudur (tebeşir
+  tahtası). Renkler tasarım sisteminin sıcak siyah paletinden ve anlam renklerinden: tebeşir beyazı, indigo vurgu,
+  kırmızı vurgu/üstü çizili, yeşil doğru, kehribar ipucu. El yazısı ilk açılışın depodaki Caveat'ı (`--font-fr-hand`,
+  Türkçe kesitleriyle; yalnız tahtada kullanılır, başka ekran indirmez). Dokunma hedefleri 44 px.
+*/
+
+.cx-board {
+  --board-bg: #0b0907;
+  --board-surface: #15110d;
+  --board-surface-2: #1e1813;
+  --board-line: #29211a;
+  --board-dot: rgba(247, 241, 232, 0.075);
+  --board-chalk: #f7f1e8;
+  --board-muted: #b9ada0;
+  --board-indigo: #a5b4fc;
+  --board-red: #f87171;
+  --board-green: #34d399;
+  --board-amber: #fbbf24;
+  --board-cyan: #22d3ee;
+  --board-hand: var(--font-fr-hand, "Caveat"), cursive;
+  --lw-pen-body: #c7d2fe;
+  --lw-pen-band: #6366f1;
+  --lw-pen-tip: #fbbf24;
+  --lw-pen-glow: rgba(99, 102, 241, 0.75);
+
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+  background-color: var(--board-bg);
+  background-image: radial-gradient(var(--board-dot) 1.2px, transparent 1.4px);
+  background-size: 22px 22px;
+  color: var(--board-chalk);
+  overflow: hidden;
+}
+
+.cx-board-top {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 12px;
+}
+
+.cx-board-heading {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.cx-board-title {
+  margin: 0;
+  font: 600 16px/1.25 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: -0.01em;
+  color: var(--board-chalk);
+}
+
+.cx-board-badge {
+  font: 500 11px/1.25 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--board-muted);
+}
+
+.cx-board-icon,
+.cx-board-ctl {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--board-surface);
+  color: var(--board-chalk);
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.cx-board-icon svg,
+.cx-board-ctl svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cx-board-icon:hover,
+.cx-board-ctl:hover,
+.cx-board-ctl[aria-expanded="true"] {
+  background: var(--board-surface-2);
+}
+
+.cx-board-ctl[aria-pressed="false"] {
+  color: var(--board-muted);
+}
+
+.cx-board-ctl:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.cx-board-icon:focus-visible,
+.cx-board-ctl:focus-visible,
+.cx-board-option:focus-visible,
+.cx-board-menu button:focus-visible,
+.cx-board-follow-send:focus-visible,
+.cx-board-follow-input:focus-visible {
+  outline: 2px solid var(--cx-focus, #22d3ee);
+  outline-offset: 3px;
+}
+
+.cx-board-speed {
+  min-width: 56px;
+  padding: 0 12px;
+  font: 600 14px/1 var(--font-mono, ui-monospace, monospace);
+}
+
+.cx-board-notice {
+  margin: 0 16px 4px;
+  font: 400 13px/1.4 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-muted);
+  text-align: center;
+}
+
+.cx-board-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cx-board-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  transition: transform 0.3s var(--cx-ease-settle, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.cx-board-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.cx-board-svg text {
+  font-family: var(--board-hand);
+  font-weight: 600;
+  fill: var(--board-chalk);
+}
+
+.cx-board-ink[data-color="chalk"] text,
+text.cx-board-ink[data-color="chalk"] {
+  fill: var(--board-chalk);
+}
+.cx-board-ink[data-color="muted"] text {
+  fill: var(--board-muted);
+}
+.cx-board-ink[data-color="indigo"] text {
+  fill: var(--board-indigo);
+}
+.cx-board-ink[data-color="red"] text {
+  fill: var(--board-red);
+}
+.cx-board-ink[data-color="green"] text {
+  fill: var(--board-green);
+}
+.cx-board-ink[data-color="amber"] text {
+  fill: var(--board-amber);
+}
+.cx-board-ink[data-color="cyan"] text {
+  fill: var(--board-cyan);
+}
+
+path.cx-board-ink {
+  fill: none;
+  stroke: var(--board-chalk);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+path.cx-board-ink[data-fill="1"] {
+  fill: currentColor;
+  fill-opacity: 0;
+  transition: fill-opacity 0.22s ease;
+}
+path.cx-board-ink[data-color="chalk"] {
+  stroke: var(--board-chalk);
+  color: var(--board-chalk);
+}
+path.cx-board-ink[data-color="muted"] {
+  stroke: var(--board-muted);
+  color: var(--board-muted);
+}
+path.cx-board-ink[data-color="indigo"] {
+  stroke: var(--board-indigo);
+  color: var(--board-indigo);
+}
+path.cx-board-ink[data-color="red"] {
+  stroke: var(--board-red);
+  color: var(--board-red);
+}
+path.cx-board-ink[data-color="green"] {
+  stroke: var(--board-green);
+  color: var(--board-green);
+}
+path.cx-board-ink[data-color="amber"] {
+  stroke: var(--board-amber);
+  color: var(--board-amber);
+}
+path.cx-board-ink[data-color="cyan"] {
+  stroke: var(--board-cyan);
+  color: var(--board-cyan);
+}
+
+/* Silinen öğe yumuşakça solar. */
+[data-board-el] {
+  transition: opacity 0.28s ease;
+}
+
+.cx-board-general rect {
+  fill: var(--board-surface-2);
+  stroke: var(--board-line);
+  stroke-width: 2;
+}
+
+.cx-board-svg .cx-board-general text {
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-weight: 500;
+  font-size: 22px;
+  fill: var(--board-muted);
+}
+
+g[data-started="0"] .cx-board-general {
+  opacity: 0;
+}
+
+/* Formül (sesli öğretmenin tahta kartıyla aynı çizici) ve belgedeki şema: tahta birimiyle HTML katmanı. */
+.cx-board-formula {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--board-chalk);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Canlı sesli öğretmenin formül kartıyla (`.cx-rv-card[data-kind="formula"]`) aynı tarif: üstten indigo ışık, indigo
+   çerçeve, formül ortak akademik katmandan (`UnicodeFormulaText`). Tahta birimiyle çizildiği için çerçeve 2 birim. */
+.cx-board-formula-body {
+  display: inline-block;
+  padding: 6px 18px;
+  border-radius: 18px;
+  background: radial-gradient(80% 120% at 50% 0%, color-mix(in srgb, #6366f1 16%, transparent), transparent 70%);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, #6366f1 40%, transparent);
+}
+
+.cx-board-general-chip {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--board-surface-2);
+  font: 500 20px/1.3 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-muted);
+}
+
+.cx-board-figure {
+  position: absolute;
+}
+
+.cx-board-figure-frame {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--board-surface);
+}
+
+.cx-board-figure-frame figcaption {
+  padding: 14px 22px;
+  font: 500 24px/1.25 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.02em;
+  color: var(--board-muted);
+}
+
+.cx-board-figure-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #f7f1e8;
+}
+
+.cx-board-figure-body img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cx-board-figure-text {
+  margin: 0;
+  padding: 20px;
+  font: 400 26px/1.4 var(--font-ui, system-ui, sans-serif);
+  color: #1b140d;
+}
+
+/* Kalem: Canlı Defter'in kalem ucu + öğretmenin adı (kalemi izler). */
+.cx-board-pen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 0.3s ease,
+    transform 0.1s linear;
+  will-change: transform;
+}
+
+.cx-board-pen.is-on {
+  opacity: 1;
+}
+
+.cx-board-pen .lw-pen {
+  position: static;
+  opacity: 1;
+}
+
+.cx-board-pen.is-on .lw-pen svg {
+  animation: lw-nib 0.62s ease-in-out infinite;
+}
+
+.cx-board-pen-tag {
+  margin-top: 16px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #4f46e5;
+  font: 600 11px/1.4 var(--font-ui, system-ui, sans-serif);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.cx-board-caption {
+  margin: 0;
+  padding: 8px 20px 4px;
+  min-height: 3.2em;
+  font: 600 18px/1.4 var(--font-ui, system-ui, sans-serif);
+  text-align: center;
+  text-wrap: balance;
+  color: var(--board-chalk);
+}
+
+.cx-board-caption[hidden] {
+  display: none;
+}
+
+.cx-board-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.cx-board-more {
+  position: relative;
+}
+
+.cx-board-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  display: flex;
+  min-width: 248px;
+  max-width: min(320px, calc(100vw - 24px));
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--board-line);
+  border-radius: 20px;
+  background: var(--board-surface-2);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32);
+}
+
+.cx-board-menu button {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font: 500 15px/1.25 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-chalk);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cx-board-menu button:hover {
+  background: var(--board-surface);
+}
+
+.cx-board-menu button:disabled {
+  color: var(--board-muted);
+  cursor: default;
+}
+
+.cx-board-menu svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.cx-board-dock {
+  padding: 4px 12px 12px;
+}
+
+.cx-board-dock:empty {
+  padding: 0;
+}
+
+.cx-board-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 14px;
+  border-radius: 24px;
+  background: var(--board-surface);
+}
+
+.cx-board-ask-kicker {
+  margin: 0;
+  font: 500 12px/1.25 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--board-amber);
+}
+
+.cx-board-ask-question {
+  margin: 0;
+  font: 600 16px/1.35 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-chalk);
+  outline: none;
+}
+
+.cx-board-ask-options {
+  display: grid;
+  gap: 8px;
+}
+
+.cx-board-option {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 16px 4px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--board-surface-2);
+  font: 500 15px/1.3 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-chalk);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+
+.cx-board-option:hover:not(:disabled) {
+  background: var(--board-line);
+}
+
+.cx-board-option:disabled {
+  cursor: default;
+}
+
+.cx-board-option[data-state="wrong"] {
+  background: color-mix(in srgb, var(--board-red) 14%, var(--board-surface));
+  color: var(--board-muted);
+  text-decoration: line-through;
+}
+
+.cx-board-option-letter {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--board-bg);
+  font: 600 13px/1 var(--font-mono, ui-monospace, monospace);
+  color: var(--board-muted);
+}
+
+.cx-board-option-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cx-board-input {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 999px;
+  background: var(--board-bg);
+  font: 400 14px/1.3 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-muted);
+}
+
+.cx-board-end {
+  display: flex;
+  max-width: 640px;
+  margin: 0 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cx-board-note-chip {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--board-green) 14%, var(--board-surface));
+  font: 500 13px/1.3 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-green);
+}
+
+.cx-board-note-chip[data-tone="warn"] {
+  background: color-mix(in srgb, var(--board-amber) 14%, var(--board-surface));
+  color: var(--board-amber);
+}
+
+.cx-board-note-chip svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cx-board-follow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 999px;
+  background: var(--board-surface);
+}
+
+.cx-board-follow-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font: 400 16px/1.3 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-chalk);
+  outline: none;
+}
+
+.cx-board-follow-input::placeholder {
+  color: var(--board-muted);
+}
+
+.cx-board-follow-send {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: #f7f1e8;
+  color: #0b0907;
+  cursor: pointer;
+}
+
+.cx-board-follow-send:disabled {
+  background: var(--board-surface-2);
+  color: var(--board-muted);
+  cursor: default;
+}
+
+.cx-board-follow-send svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Hazırlanırken ve hata durumunda (tahta sayfası). */
+.cx-board-wait {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+}
+
+.cx-board-wait-question {
+  margin: 0;
+  max-width: 28ch;
+  font: 600 34px/1.2 var(--board-hand);
+  color: var(--board-chalk);
+}
+
+.cx-board-wait-line {
+  margin: 0;
+  font: 400 15px/1.4 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-muted);
+}
+
+.cx-board-wait-ring {
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  border: 3px solid var(--board-surface-2);
+  border-top-color: var(--board-indigo);
+  animation: cx-board-spin 1s linear infinite;
+}
+
+@keyframes cx-board-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cx-board-compose {
+  display: flex;
+  width: min(560px, 100%);
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cx-board-primary {
+  display: inline-flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #f7f1e8;
+  font: 600 16px/1 var(--font-ui, system-ui, sans-serif);
+  color: #0b0907;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.cx-board-primary:disabled {
+  background: var(--board-surface-2);
+  color: var(--board-muted);
+  cursor: default;
+}
+
+.cx-board-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  font: 500 15px/1.3 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-indigo);
+}
+
+.cx-board-textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--board-surface);
+  font: 400 16px/1.4 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-chalk);
+  resize: none;
+}
+
+.cx-board-textarea::placeholder {
+  color: var(--board-muted);
+}
+
+/* Düz anlatım (Canlı Defter) yedeği. */
+.cx-board-notebook {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 20px 24px;
+}
+
+.cx-board-notebook-inner {
+  max-width: 680px;
+  margin: 0 auto;
+  font: 400 17px/1.6 var(--font-ui, system-ui, sans-serif);
+  color: var(--board-chalk);
+}
+
+@media (min-width: 768px) {
+  .cx-board-caption {
+    font-size: 20px;
+  }
+  .cx-board-top {
+    padding: 8px 24px;
+  }
+}
+
+@media (max-height: 700px) {
+  .cx-board-caption {
+    min-height: 2.6em;
+    padding-top: 4px;
+    font-size: 16px;
+  }
+  .cx-board-ask {
+    padding: 10px;
+    gap: 6px;
+  }
+  .cx-board-option {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-board-stage,
+  [data-board-el],
+  .cx-board-pen,
+  path.cx-board-ink[data-fill="1"] {
+    transition: none;
+  }
+  .cx-board-wait-ring {
+    animation: none;
+  }
+  .cx-board-pen {
+    display: none;
+  }
+}
+
+/* Düz anlatım başlığı ve paragrafları. */
+.cx-board-notebook-title {
+  margin: 0 0 14px;
+  font: 600 30px/1.2 var(--board-hand);
+  color: var(--board-chalk);
+}
+
+.cx-board-notebook-p + .cx-board-notebook-p {
+  margin-top: 12px;
+}
+
+.cx-board-notebook-inner {
+  position: relative;
+}
+
+.cx-board-icon--text {
+  width: auto;
+  padding: 0 14px;
+  font: 600 13px/1 var(--font-ui, system-ui, sans-serif);
+}
+
+.cx-board-spacer {
+  display: inline-block;
+  min-width: 44px;
+  min-height: 44px;
+}

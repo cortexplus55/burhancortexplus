@@ -1,0 +1,597 @@
+"use client";
+
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import {
+  Captions,
+  CaptionsOff,
+  Check,
+  Download,
+  FileStack,
+  MoreHorizontal,
+  Pause,
+  Play,
+  RotateCcw,
+  Send,
+  Share2,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { LivePen } from "@/components/parity/live-notebook/live-controls";
+import { BoardStage } from "@/components/board/board-stage";
+import { createBoardRenderer, type BoardRenderer, type StageGeometry } from "@/components/board/board-engine";
+import { BOARD_COPY } from "@/lib/board/copy";
+import { BOARD_SPEEDS, BoardPlayback, type BoardPlaybackState, type BoardSpeed, type PlaybackEvent } from "@/lib/board/playback";
+import { askOpenOptions, findAsk } from "@/lib/board/ask";
+import { BoardAudioLoader, boardAudioElement, boardAudioFetcher, type BoardTrack } from "@/lib/board/audio-loader";
+import type { BoardElement, BoardModel } from "@/lib/board/model";
+import { BOARD_H, BOARD_W } from "@/lib/board/script";
+import "@/styles/live-notebook.css";
+import "@/styles/board.css";
+
+/**
+ * Tahta oynatıcısı (11 Aralık 2026): tam ekran koyu, noktalı tahta; üstte başlık ve kapat, ortada ölçekli tahta ve
+ * kalem (öğretmenin adıyla), altında altyazı, kontrol satırı (oynat/duraklat, ses, hız, altyazı, "…") ve giriş alanı.
+ *
+ * Akış: vuruşlar sırayla çizilir ve seslendirilir; "Sıra sende" sorusunda tahta durur ve giriş alanı "Yukarıdan bir
+ * cevap seç" olur; yanlışta ipucu ve ikinci hak, ikinci yanlışta doğrusu yeşil. Bitince "Şimdi beni kendi ders
+ * notlarınla dene": takip sorusu yazılır. Hazırlıktan açıldıysa tahtanın son hâli "Tahta notu" olarak kaydedilir.
+ *
+ * Durum makinesi saf (`playback.ts`); çizim DOM'a doğrudan yazılır (`board-engine.ts`); React yalnız arayüz
+ * parçalarını (altyazı, soru kartı, düğmeler) değişince çizer.
+ */
+
+export type BoardPlayerProps = {
+  model: BoardModel;
+  /** Kalemin yanındaki ad (seçili öğretmen karakteri). */
+  teacherName: string;
+  /** Ses: tahtanın kimliği ve imzalı belirteç. `null`: ses yok (örnek tahta). */
+  audio: { boardId: string; token: string; endpoint?: string } | null;
+  closeHref: string;
+  /** Hazırlıktan açıldıysa bitince "Tahta notu" kaydı. */
+  note?: { boardId: string; prepId: string | null; endpoint?: string } | null;
+  /** Bitişte takip sorusu (yeni tahta). Verilmezse giriş alanı yok. */
+  onFollowUp?: (question: string) => void;
+  /** Kapat düğmesi (verilmezse `closeHref` bağlantısı). */
+  onClose?: () => void;
+  /** PNG ve hikâye kartı (tarayıcıda tuval). */
+  onExport?: (kind: "png" | "story", model: BoardModel, extras: readonly BoardElement[]) => void;
+  /** Örnek tahta rozeti. */
+  demo?: boolean;
+  /** Düz anlatıma düşüldüyse (Canlı Defter) üstte not. */
+  notice?: string | null;
+};
+
+type UiState = {
+  status: BoardPlaybackState["status"];
+  caption: string | null;
+  askId: string | null;
+  picks: Record<string, number[]>;
+  speed: BoardSpeed;
+  sound: boolean;
+  extras: BoardElement[];
+  reactionIds: string[];
+};
+
+function uiFrom(state: BoardPlaybackState): UiState {
+  return {
+    status: state.status,
+    caption: state.caption,
+    askId: state.askId,
+    picks: state.picks,
+    speed: state.speed,
+    sound: state.sound,
+    extras: state.extras,
+    reactionIds: state.reaction?.outcome.elements.map((el) => el.id) ?? [],
+  };
+}
+
+function sameUi(a: UiState, b: UiState): boolean {
+  return (
+    a.status === b.status &&
+    a.caption === b.caption &&
+    a.askId === b.askId &&
+    a.picks === b.picks &&
+    a.speed === b.speed &&
+    a.sound === b.sound &&
+    a.extras === b.extras &&
+    a.reactionIds.join() === b.reactionIds.join()
+  );
+}
+
+function prefersReduced(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+const LETTERS = ["A", "B", "C"];
+
+export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFollowUp, onClose, onExport, demo = false, notice = null }: BoardPlayerProps) {
+  const playbackRef = useRef<BoardPlayback | null>(null);
+  if (!playbackRef.current) playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
+  const playback = playbackRef.current;
+  const [ui, setUi] = useState<UiState>(() => uiFrom(playback.state));
+  const [captions, setCaptions] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [noteState, setNoteState] = useState<"idle" | "saved" | "failed" | "cram">("idle");
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  const [follow, setFollow] = useState("");
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const penRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<BoardRenderer | null>(null);
+  const geometryRef = useRef<StageGeometry>({ scale: 0.4, x: 0, y: 0 });
+  const loaderRef = useRef<BoardAudioLoader | null>(null);
+  const playingSpeechRef = useRef<string | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const askHeadingRef = useRef<HTMLParagraphElement | null>(null);
+  const noteSentRef = useRef(false);
+  const menuId = useId();
+
+  const reactionElements = useMemo(() => {
+    const r = playback.state.reaction;
+    return r ? r.outcome.elements : [];
+    // `ui.reactionIds` değişince tepki öğeleri sahneye eklenir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ui.reactionIds.join()]);
+  const stageElements = useMemo(
+    () => [...model.elements, ...ui.extras, ...reactionElements.filter((el) => !ui.extras.some((done) => done.id === el.id))],
+    [model.elements, ui.extras, reactionElements],
+  );
+  const extrasForEngine = useMemo(() => stageElements.slice(model.elements.length), [stageElements, model.elements.length]);
+
+  // ── Ses ─────────────────────────────────────────────────────────────────────────────────────────────────
+  const playSpeech = useCallback(
+    (speechId: string | null) => {
+      const element = boardAudioElement();
+      if (!element) return;
+      if (!speechId || !playback.state.sound) {
+        element.pause();
+        playingSpeechRef.current = null;
+        return;
+      }
+      const track = loaderRef.current?.get(speechId);
+      if (!track) {
+        playingSpeechRef.current = null;
+        element.pause();
+        if (track === undefined) loaderRef.current?.prioritize(speechId);
+        return;
+      }
+      playingSpeechRef.current = speechId;
+      element.src = track.url;
+      element.playbackRate = playback.state.speed;
+      element.currentTime = 0;
+      playback.audioStarted(speechId);
+      void element.play().catch((error: unknown) => {
+        if (error && typeof error === "object" && (error as { name?: string }).name === "NotAllowedError") {
+          // Tarayıcı dokunuşsuz sese izin vermedi: tahta altyazıyla sürer; "Sesi aç" dokunuşu sesi başlatır.
+          setSoundBlocked(true);
+          playback.setSound(false);
+        }
+      });
+    },
+    [playback],
+  );
+
+  const currentSpeechId = useCallback((): string | null => {
+    const s = playback.state;
+    if (s.reaction) return s.reaction.outcome.speechId;
+    return model.beats[s.beat]?.speechId ?? null;
+  }, [model.beats, playback]);
+
+  useEffect(() => {
+    if (!audio) return;
+    const loader = new BoardAudioLoader(model.speech, boardAudioFetcher(audio, model.speech));
+    loaderRef.current = loader;
+    const off = loader.onReady((id: string, track: BoardTrack | null) => {
+      playback.setAudio(id, track?.durationMs ?? null);
+      // Ses vuruşun ilk yarısında geldiyse geç de olsa çalar; çizim sese uyarlanır.
+      const s = playback.state;
+      if (track && id === currentSpeechId() && playingSpeechRef.current !== id && s.sound && (s.status === "playing" || s.status === "reacting" || s.status === "asking")) {
+        const elapsed = s.reaction ? s.reaction.elapsed : s.elapsed;
+        const hold = s.reaction ? s.reaction.plan.holdMs : s.plan.holdMs;
+        if (elapsed < hold * 0.5) playSpeech(id);
+      }
+    });
+    loader.start();
+    return () => {
+      off();
+      loader.stop();
+      boardAudioElement()?.pause();
+    };
+  }, [audio, model.speech, playback, playSpeech, currentSpeechId]);
+
+  const handleEvents = useCallback(
+    (events: PlaybackEvent[]) => {
+      for (const event of events) {
+        if (event.type === "beat") playSpeech(event.speechId);
+        else if (event.type === "reaction") playSpeech(event.speechId);
+        else if (event.type === "ended") {
+          boardAudioElement()?.pause();
+          playingSpeechRef.current = null;
+        }
+      }
+    },
+    [playSpeech],
+  );
+
+  // ── Yerleşim: tahtayı görünür alana sığdır ──────────────────────────────────────────────────────────────
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const stage = stageRef.current;
+    if (!viewport || !stage) return;
+    const fit = () => {
+      const rect = viewport.getBoundingClientRect();
+      const scale = Math.max(0.1, Math.min(rect.width / BOARD_W, rect.height / BOARD_H));
+      const x = (rect.width - BOARD_W * scale) / 2;
+      const y = Math.max(0, (rect.height - BOARD_H * scale) / 2);
+      geometryRef.current = { scale, x, y };
+      stage.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(4)})`;
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, []);
+
+  // ── Kare döngüsü ─────────────────────────────────────────────────────────────────────────────────────────
+  const extrasRef = useRef(extrasForEngine);
+  extrasRef.current = extrasForEngine;
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const renderer = createBoardRenderer({ stage, pen: penRef.current, geometry: () => geometryRef.current });
+    rendererRef.current = renderer;
+    handleEvents(playback.start());
+    let frame = 0;
+    let last = 0;
+    const step = (now: number) => {
+      const dt = last ? now - last : 16;
+      last = now;
+      handleEvents(playback.tick(dt));
+      renderer.render(model, playback.state, extrasRef.current);
+      const next = uiFrom(playback.state);
+      setUi((prev) => (sameUi(prev, next) ? prev : next));
+      frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      renderer.destroy();
+      rendererRef.current = null;
+    };
+  }, [model, playback, handleEvents]);
+
+  useEffect(() => {
+    rendererRef.current?.refresh();
+  }, [stageElements]);
+
+  // Hareket azaltma tercihi değişirse.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => playback.setReducedMotion(query.matches);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
+  }, [playback]);
+
+  // ── Bitiş: Tahta notu ────────────────────────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (ui.status !== "ended" || noteSentRef.current || !note?.prepId) return;
+    noteSentRef.current = true;
+    void fetch(note.endpoint ?? "/api/learning/board/note", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ boardId: note.boardId, prepId: note.prepId }),
+    })
+      .then((response) => setNoteState(response.ok ? "saved" : "failed"))
+      .catch(() => setNoteState("failed"));
+  }, [ui.status, note]);
+
+  // ── Eylemler ─────────────────────────────────────────────────────────────────────────────────────────────
+  const togglePlay = useCallback(() => {
+    const element = boardAudioElement();
+    if (playback.state.status === "paused") {
+      playback.resume();
+      if (playingSpeechRef.current && element && playback.state.sound) void element.play().catch(() => undefined);
+    } else if (playback.state.status === "ended") {
+      handleEvents(playback.replay());
+    } else {
+      playback.pause();
+      element?.pause();
+    }
+    setUi(uiFrom(playback.state));
+  }, [handleEvents, playback]);
+
+  const toggleSound = useCallback(() => {
+    if (!audio) return;
+    const next = !playback.state.sound;
+    playback.setSound(next);
+    setSoundBlocked(false);
+    const element = boardAudioElement();
+    if (!next) {
+      element?.pause();
+      playingSpeechRef.current = null;
+    } else if (playback.state.status !== "paused" && playback.state.status !== "ended") {
+      playSpeech(currentSpeechId());
+    }
+    setUi(uiFrom(playback.state));
+  }, [audio, currentSpeechId, playSpeech, playback]);
+
+  const cycleSpeed = useCallback(() => {
+    const index = BOARD_SPEEDS.indexOf(playback.state.speed);
+    const next = BOARD_SPEEDS[(index + 1) % BOARD_SPEEDS.length]!;
+    playback.setSpeed(next);
+    const element = boardAudioElement();
+    if (element) element.playbackRate = next;
+    setUi(uiFrom(playback.state));
+  }, [playback]);
+
+  const replay = useCallback(() => {
+    setMenuOpen(false);
+    handleEvents(playback.replay());
+    setUi(uiFrom(playback.state));
+  }, [handleEvents, playback]);
+
+  const showAll = useCallback(() => {
+    setMenuOpen(false);
+    handleEvents(playback.finishNow());
+    setUi(uiFrom(playback.state));
+  }, [handleEvents, playback]);
+
+  const answer = useCallback(
+    (askId: string, choice: number) => {
+      handleEvents(playback.answer(askId, choice));
+      setUi(uiFrom(playback.state));
+    },
+    [handleEvents, playback],
+  );
+
+  const addToCram = useCallback(() => {
+    setMenuOpen(false);
+    if (!note?.prepId) return;
+    void fetch(note.endpoint ?? "/api/learning/board/note", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ boardId: note.boardId, prepId: note.prepId, cram: true }),
+    })
+      .then((response) => setNoteState(response.ok ? "cram" : "failed"))
+      .catch(() => setNoteState("failed"));
+  }, [note]);
+
+  const submitFollow = (event: FormEvent) => {
+    event.preventDefault();
+    const text = follow.trim();
+    if (!text || !onFollowUp) return;
+    onFollowUp(text);
+  };
+
+  // Klavye: boşluk oynat/duraklat (yazı alanında değilken); Escape menüyü kapatır.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (event.key === "Escape" && menuOpen) {
+        event.preventDefault();
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+        return;
+      }
+      if (event.key === " " && !(target && target.tagName === "BUTTON")) {
+        event.preventDefault();
+        togglePlay();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, togglePlay]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (menuRef.current?.contains(target) || menuButtonRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (ui.askId) askHeadingRef.current?.focus({ preventScroll: true });
+  }, [ui.askId]);
+
+  const ask = ui.askId ? findAsk(model, ui.askId) : null;
+  const picks = ask ? (ui.picks[ask.id] ?? []) : [];
+  const open = ask ? askOpenOptions(ask, picks) : [];
+  const reacting = ui.status === "reacting";
+  const ended = ui.status === "ended";
+  const paused = ui.status === "paused";
+  const soundOn = ui.sound && !soundBlocked;
+  const caption = ended ? BOARD_COPY.endLine : ui.caption;
+  const label = [model.title, ...model.summary].join(". ");
+
+  return (
+    <div className="cx-board" data-status={ui.status} data-captions={captions ? "on" : "off"}>
+      <header className="cx-board-top">
+        {onClose ? (
+          <button type="button" className="cx-board-icon" aria-label={BOARD_COPY.close} onClick={onClose}>
+            <X aria-hidden />
+          </button>
+        ) : (
+          <Link href={closeHref} className="cx-board-icon" aria-label={BOARD_COPY.close}>
+            <X aria-hidden />
+          </Link>
+        )}
+        <div className="cx-board-heading">
+          <p className="cx-board-title">{BOARD_COPY.title}</p>
+          {demo ? <span className="cx-board-badge">{BOARD_COPY.demoKicker}</span> : null}
+        </div>
+        <button type="button" className="cx-board-icon" aria-label={BOARD_COPY.replay} title={BOARD_COPY.replay} onClick={replay} data-board-replay>
+          <RotateCcw aria-hidden />
+        </button>
+      </header>
+
+      {notice ? <p className="cx-board-notice">{notice}</p> : null}
+
+      <div className="cx-board-viewport" ref={viewportRef}>
+        <BoardStage ref={stageRef} elements={stageElements} label={label} />
+        <div ref={penRef} className={paused ? "cx-board-pen" : "cx-board-pen lw-playing"} aria-hidden>
+          <LivePen />
+          <span className="cx-board-pen-tag">{teacherName}</span>
+        </div>
+      </div>
+
+      <p className="cx-board-caption" aria-live="polite" data-board-caption hidden={!captions || !caption}>
+        {caption}
+      </p>
+
+      <div className="cx-board-controls" role="toolbar" aria-label={BOARD_COPY.title}>
+        <button type="button" className="cx-board-ctl" aria-label={paused || ended ? BOARD_COPY.play : BOARD_COPY.pause} aria-pressed={!paused && !ended} onClick={togglePlay} data-board-play>
+          {paused || ended ? <Play aria-hidden /> : <Pause aria-hidden />}
+        </button>
+        <button
+          type="button"
+          className="cx-board-ctl"
+          aria-label={audio ? (soundOn ? BOARD_COPY.soundOff : BOARD_COPY.soundOn) : BOARD_COPY.soundMissing}
+          title={audio ? undefined : BOARD_COPY.soundMissing}
+          aria-pressed={soundOn}
+          disabled={!audio}
+          onClick={toggleSound}
+          data-board-sound
+        >
+          {soundOn ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
+        </button>
+        <button type="button" className="cx-board-ctl cx-board-speed" aria-label={BOARD_COPY.speed(ui.speed)} onClick={cycleSpeed} data-board-speed>
+          {ui.speed.toLocaleString("tr-TR")}×
+        </button>
+        <button type="button" className="cx-board-ctl" aria-label={captions ? BOARD_COPY.captionsOff : BOARD_COPY.captionsOn} aria-pressed={captions} onClick={() => setCaptions((on) => !on)} data-board-cc>
+          {captions ? <Captions aria-hidden /> : <CaptionsOff aria-hidden />}
+        </button>
+        <div className="cx-board-more">
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="cx-board-ctl"
+            aria-label={BOARD_COPY.more}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls={menuOpen ? menuId : undefined}
+            onClick={() => setMenuOpen((on) => !on)}
+            data-board-more
+          >
+            <MoreHorizontal aria-hidden />
+          </button>
+          {menuOpen ? (
+            <div ref={menuRef} id={menuId} role="menu" className="cx-board-menu">
+              <button type="button" role="menuitem" onClick={replay}>
+                <RotateCcw aria-hidden /> {BOARD_COPY.replay}
+              </button>
+              {!ended ? (
+                <button type="button" role="menuitem" onClick={showAll}>
+                  <SkipForward aria-hidden /> {BOARD_COPY.showAll}
+                </button>
+              ) : null}
+              {onExport ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onExport("png", model, ui.extras);
+                    }}
+                  >
+                    <Download aria-hidden /> {BOARD_COPY.png}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onExport("story", model, ui.extras);
+                    }}
+                  >
+                    <Share2 aria-hidden /> {BOARD_COPY.share}
+                  </button>
+                </>
+              ) : null}
+              {note?.prepId ? (
+                <button type="button" role="menuitem" onClick={addToCram} disabled={noteState === "cram"}>
+                  <FileStack aria-hidden /> {noteState === "cram" ? BOARD_COPY.cramAdded : BOARD_COPY.cram}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="cx-board-dock">
+        {ask ? (
+          <section className="cx-board-ask" aria-labelledby={`${menuId}-ask`} data-board-ask>
+            <p className="cx-board-ask-kicker">{BOARD_COPY.askKicker}</p>
+            <p id={`${menuId}-ask`} ref={askHeadingRef} tabIndex={-1} className="cx-board-ask-question">
+              {ask.question}
+            </p>
+            <div className="cx-board-ask-options" role="group" aria-label={ask.question}>
+              {ask.options.map((option, index) => {
+                const wasWrong = picks.includes(index) && index !== ask.correct;
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    className="cx-board-option"
+                    data-state={wasWrong ? "wrong" : undefined}
+                    disabled={!open[index] || reacting}
+                    onClick={() => answer(ask.id, index)}
+                    aria-label={wasWrong ? `${LETTERS[index]}) ${option} · ${BOARD_COPY.askWrong}` : `${LETTERS[index]}) ${option}`}
+                  >
+                    <span className="cx-board-option-letter" aria-hidden>
+                      {LETTERS[index]}
+                    </span>
+                    <span className="cx-board-option-text">{option}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="cx-board-input cx-board-input--ask" aria-hidden>
+              {BOARD_COPY.askInput}
+            </p>
+          </section>
+        ) : ended ? (
+          <div className="cx-board-end">
+            {noteState === "saved" || noteState === "cram" ? (
+              <p className="cx-board-note-chip" role="status">
+                <Check aria-hidden /> {noteState === "cram" ? BOARD_COPY.cramAdded : BOARD_COPY.noteSaved}
+              </p>
+            ) : noteState === "failed" ? (
+              <p className="cx-board-note-chip" role="status" data-tone="warn">
+                {BOARD_COPY.noteFailed}
+              </p>
+            ) : null}
+            {onFollowUp ? (
+              <form className="cx-board-follow" onSubmit={submitFollow}>
+                <input
+                  className="cx-board-follow-input"
+                  value={follow}
+                  onChange={(event) => setFollow(event.target.value)}
+                  placeholder={BOARD_COPY.followPlaceholder}
+                  aria-label={BOARD_COPY.endLine}
+                  maxLength={400}
+                />
+                <button type="submit" className="cx-board-follow-send" aria-label={BOARD_COPY.followSend()} disabled={!follow.trim()}>
+                  <Send aria-hidden />
+                </button>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

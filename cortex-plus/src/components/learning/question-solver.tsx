@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Camera, CheckCircle2, ChevronsRight, ImageUp, ListPlus, RotateCcw, ShieldAlert, TriangleAlert, X } from "lucide-react";
+import { Camera, CheckCircle2, ChevronsRight, ImageUp, ListPlus, Presentation, RotateCcw, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { MathText } from "@/components/learning/math-text";
@@ -53,6 +53,9 @@ import {
   saveActiveSolution,
   solutionThumbnail,
 } from "@/lib/solve/solve-session";
+import { BOARD_COPY, BOARD_SOLUTION_KEY, boardHref } from "@/lib/board/copy";
+import { boardQuestionFromSolution, boardSolutionText } from "@/lib/board/solution";
+import { primeBoardAudio } from "@/lib/board/audio-loader";
 import "@/styles/live-notebook.css";
 import "@/styles/question-solver.css";
 import { EmojiIcon, EmojiLabel } from "@/components/ui/emoji-label";
@@ -855,6 +858,7 @@ function FullSolutionView({
       {embedded ? null : (
         <div className="cp-solver-actions">
           <DiscussAction solution={solution} onDiscuss={onDiscuss} />
+          <BoardAction solution={solution} answerLine={answerLine} />
           {onReset ? (
             <button type="button" className="cp-solver-secondary" onClick={onReset}>
               <EmojiLabel text="📸 Yeni Soru Yükle" />
@@ -885,6 +889,43 @@ function FullSolutionView({
         </div>
       ) : null}
     </Root>
+  );
+}
+
+/**
+ * "Tahtada anlat" (11 Aralık 2026): çözülen soru tahtada çizilerek, sesli anlatılır. Çözüm sekme belleğine yazılır
+ * (tahta yazarı anlatımı bu çözümle tutarlı kurar); soru Çöz sayfası bir hazırlıktan açıldıysa (`?hazirlik=`) tahta da o
+ * hazırlığın notuna dayanır.
+ */
+function BoardAction({ solution, answerLine }: { solution: { question: string; steps: readonly { title?: string; say: string; math?: string }[] }; answerLine: string | null }) {
+  const href = () => {
+    let prepId: string | null = null;
+    try {
+      prepId = new URLSearchParams(window.location.search).get("hazirlik");
+    } catch {
+      prepId = null;
+    }
+    return boardHref({ question: boardQuestionFromSolution(solution.question), prepId, source: "cozum" });
+  };
+  return (
+    <a
+      href="/tahta"
+      className="cp-solver-secondary"
+      data-board-solution
+      onClick={(event) => {
+        event.preventDefault();
+        try {
+          sessionStorage.setItem(BOARD_SOLUTION_KEY, boardSolutionText({ question: solution.question, steps: solution.steps, answerLine }));
+        } catch {
+          /* gizli pencerede depolama kapalı olabilir; tahta çözümsüz de anlatır */
+        }
+        primeBoardAudio();
+        window.location.assign(href());
+      }}
+    >
+      <Presentation className="h-4 w-4" aria-hidden />
+      {BOARD_COPY.title}
+    </a>
   );
 }
 

@@ -1,0 +1,167 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { errorResponse, withUser } from "@/lib/api/guards";
+import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
+import { loadPrepChatGrounding } from "@/lib/learning/prep-chat-grounding";
+import { figureHintLines } from "@/lib/learning/figure-pages";
+import { characterPromptLine, teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { authorBoard, type BoardResult } from "@/lib/board/generate";
+import { boardAudience } from "@/lib/board/audience";
+import { BOARD_ACTION_CODE } from "@/lib/board/copy";
+import { createBoardToken } from "@/lib/board/token";
+import { saveBoardLesson } from "@/lib/board/store";
+
+/**
+ * "Tahtada anlat" (11 Aralık 2026): öğretmen soruyu tahtada çizerek anlatır. Model SVG değil, doğrulanmış bir adım
+ * listesi yazar (`script.ts`); yerleşim doğrulayıcısı (`layout.ts`) taşan ve çakışanı düzeltir; bozuk senaryo bir kez
+ * yeniden yazılır, yine bozuksa düz anlatıma (Canlı Defter) düşülür (`generate.ts`).
+ *
+ * Kredi: ders + Canlı Defter ile aynı eylem kodu (`STUDY_PLAN_GENERATE`, 5 Kredi; Merkezi Kredi). Kredi motor kabuğunda
+ * bir kez ayrılır; tahta da düz anlatım da çıkmazsa iade edilir. Ses tahtanın kredisine dahildir: imzalı belirteç
+ * yalnız BU tahtanın satırlarını seslendirir (`/api/learning/board/audio`).
+ *
+ * Hazırlıktan açıldıysa (`prepId`, yalnız sahibinin) öğrencinin notu, notun kuralları ve belgedeki şema sayfaları
+ * yazara gider; notta olmayan bilgi tahtada "Genel bilgi" etiketiyle ayrılır.
+ */
+
+export const maxDuration = 300;
+
+const bodySchema = z.object({
+  question: z.string().trim().min(2).max(400),
+  prepId: z.string().uuid().optional(),
+  /** Çözüm kartından açıldıysa çözücünün çözümü (düz metin). */
+  solution: z.string().max(4000).optional(),
+  /** Aynı isteğin iki kez gönderilmesinde tek ücret. */
+  requestId: z.string().uuid().optional(),
+});
+
+/** Yazara giden not parçalarının toplam bütçesi (karakter). */
+const NOTES_BUDGET = 6000;
+/** Belgedeki şema sayfalarından en çok bu kadarı yazara sunulur. */
+const FIGURES_MAX = 3;
+
+type PrepContext = {
+  title: string | null;
+  audience: ReturnType<typeof boardAudience>;
+  notes: string | null;
+  rules: string[];
+  figures: { documentId: string; page: number; hint: string }[];
+};
+
+async function loadPrepContext(
+  service: Parameters<typeof loadPrepChatGrounding>[0],
+  userId: string,
+  prepId: string,
+  question: string,
+): Promise<PrepContext | "missing"> {
+  const { data: prep, error } = await service
+    .from("exam_preps")
+    .select("id, title, exam_type")
+    .eq("id", prepId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error || !prep) return "missing";
+  const audience = boardAudience({ examType: prep.exam_type as string | null, title: prep.title as string | null });
+  const grounding = await loadPrepChatGrounding(service, userId, prepId, question).catch(() => null);
+  if (!grounding) return { title: (prep.title as string | null) ?? null, audience, notes: null, rules: [], figures: [] };
+
+  let budget = NOTES_BUDGET;
+  const notes: string[] = [];
+  const figures: PrepContext["figures"] = [];
+  for (const passage of grounding.passages) {
+    const content = passage.content.trim();
+    if (content && budget > 200) {
+      const piece = content.slice(0, Math.min(budget, 2400));
+      notes.push(`[${passage.documentName}${passage.pageNumber ? ` · s.${passage.pageNumber}` : ""}]\n${piece}`);
+      budget -= piece.length;
+    }
+    const hints = passage.pageNumber ? figureHintLines(passage.content) : null;
+    if (hints && figures.length < FIGURES_MAX && !figures.some((f) => f.documentId === passage.documentId && f.page === passage.pageNumber)) {
+      figures.push({ documentId: passage.documentId, page: passage.pageNumber!, hint: hints.slice(0, 3).join("; ").slice(0, 200) });
+    }
+  }
+  return {
+    title: (prep.title as string | null) ?? null,
+    audience,
+    notes: notes.length ? notes.join("\n\n") : grounding.excerpts?.slice(0, NOTES_BUDGET) || null,
+    rules: (grounding.sourceRules ?? []).slice(0, 6),
+    figures,
+  };
+}
+
+function resultTitle(result: BoardResult): string {
+  return result.mode === "board" ? result.model.title : result.title;
+}
+
+export async function POST(request: Request) {
+  const guard = await withUser(request, { scope: "board", limit: 6, dailyLimit: 80 });
+  if (!guard.ok) return guard.response;
+  const { userId, service, userMetadata } = guard.ctx;
+
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return errorResponse(400, "invalid_input");
+  const { question, prepId, solution, requestId } = parsed.data;
+
+  // Kredi ayrılmadan önce: hazırlık başkasınınsa ya da yoksa ücret yok.
+  const prep = prepId ? await loadPrepContext(service, userId, prepId, question) : null;
+  if (prep === "missing") return errorResponse(404, "prep_not_found");
+
+  const characterId = teacherCharacterFromMetadata(userMetadata);
+  const character = teacherCharacter(characterId);
+  const allowedFigures = new Set((prep?.figures ?? []).map((figure) => `${figure.documentId}:${figure.page}`));
+
+  const outcome = await runWithTeacherModel(service, {
+    userId,
+    actionCode: BOARD_ACTION_CODE,
+    idempotencyKey: `board:${userId}:${requestId ?? crypto.randomUUID()}`,
+    label: "teacher_board",
+    topic: question,
+    prepTitle: prep?.title ?? null,
+    reasoningEffort: "low",
+    work: (ask) =>
+      authorBoard(ask, {
+        question,
+        prepTitle: prep?.title ?? null,
+        audience: prep?.audience ?? null,
+        notes: prep?.notes ?? null,
+        rules: prep?.rules ?? [],
+        figures: prep?.figures ?? [],
+        solution: solution?.trim() || null,
+        characterLine: characterPromptLine(characterId) || null,
+        allowedFigures,
+      }),
+  });
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
+
+  const result = outcome.result;
+  const boardId = crypto.randomUUID();
+  const saved = await saveBoardLesson(service, {
+    id: boardId,
+    userId,
+    prepId: prepId ?? null,
+    question,
+    title: resultTitle(result),
+    mode: result.mode,
+    model: result.mode === "board" ? result.model : { title: result.title, text: result.text },
+    teacherCharacter: characterId,
+  });
+
+  if (result.mode === "notebook") {
+    return NextResponse.json({
+      boardId,
+      mode: "notebook",
+      title: result.title,
+      text: result.text,
+      teacherName: character.name,
+      saved,
+    });
+  }
+  return NextResponse.json({
+    boardId,
+    mode: "board",
+    model: result.model,
+    token: createBoardToken(userId, boardId, result.model.speech),
+    teacherName: character.name,
+    saved,
+  });
+}
