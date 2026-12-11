@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { ICON_3D_LINE } from "@/components/ui/line-icon-map";
 import { cn } from "@/lib/utils";
 
 /**
@@ -39,15 +40,23 @@ export const ICON_3D_NAMES = [
 export type Icon3DName = (typeof ICON_3D_NAMES)[number];
 
 export function Icon3D({ name, size = 40, className }: { name: Icon3DName; size?: number; className?: string }) {
+  // Tek ikon dili (10 Aralık 2026, T-1): uygulamada (`html.cx-native`) 3B görsel gizlenir, yerinde aynı anlamın çizgi
+  // ikonu görünür (`native-theme.css`); web'de çizgi ikon gizli. Büyük çizim (≥56 px) yuvarlak zeminde.
+  const Line = ICON_3D_LINE[name];
   return (
-    <Image
-      src={`/illustrations/3d/${name}.webp`}
-      alt=""
-      width={size}
-      height={size}
-      className={cn("cp-icon3d", className)}
-      draggable={false}
-      unoptimized
-    />
+    <>
+      <Image
+        src={`/illustrations/3d/${name}.webp`}
+        alt=""
+        width={size}
+        height={size}
+        className={cn("cp-icon3d", className)}
+        draggable={false}
+        unoptimized
+      />
+      <span className={cn("cp-icon3d-line", className)} data-large={size >= 56 || undefined} aria-hidden>
+        <Line />
+      </span>
+    </>
   );
 }

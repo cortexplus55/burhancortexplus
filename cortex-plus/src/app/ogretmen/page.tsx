@@ -25,7 +25,13 @@ import { loadNearestExamCountdown } from "@/lib/learning/exam-countdown-load";
 import { loadContinueStep, loadLastStudiedPrepId } from "@/lib/learning/prep-cards";
 import { readNativeRequest } from "@/lib/platform/native-request";
 import { MobileHome } from "@/components/mobile/mobile-home";
-import { askTopicFromConversations, homePrepsFromCockpit } from "@/lib/mobile/home-server";
+import { homePrepsFromCockpit } from "@/lib/mobile/home-server";
+import { examStripItems, initialHomePrepId } from "@/lib/mobile/home";
+import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
+import { firstStepPlan } from "@/lib/student/first-step";
+import { teacherCharacter } from "@/lib/teacher/characters";
+import { FOCUS_PREP_COOKIE } from "@/lib/learning/focus-prep";
+import { cookies } from "next/headers";
 import { pathSkipKindsForView } from "@/lib/billing/node-free-meter";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
@@ -236,12 +242,25 @@ export default async function OgretmenPage({
       : undefined;
 
   const mobilePreps = native ? homePrepsFromCockpit(cockpit, lastStudiedId) : [];
+  // T-1 (10 Aralık 2026): sınav şeridinin hatırlanan seçimi (`cp_focus_prep`), soru çubuğunda öğrencinin öğretmeni,
+  // hazırlığı olmayana yeni ilk ekran (eski ilk adım başlatıcısı yalnız web'de).
+  const rememberedPrepId = native ? (await cookies()).get(FOCUS_PREP_COOKIE)?.value ?? null : null;
+  const firstPlan = native && prepCount === 0 ? firstStepPlan({ gradeLevel: profile?.grade_level, goalText }) : null;
   const mobileHome = native ? (
     <MobileHome
       preps={mobilePreps}
       lastPrepId={lastStudiedId ?? mobilePreps[0]?.prepId ?? null}
-      resumeTopic={askTopicFromConversations(conversations)}
-      emptyState={prepCount === 0 ? heroCards : undefined}
+      rememberedPrepId={rememberedPrepId}
+      characterName={teacherCharacter(user.user_metadata?.teacher_character).name}
+      emptyState={
+        firstPlan ? (
+          <MobileFirstScreen
+            levelLabel={firstPlan.targetLabel}
+            curriculumHref={firstPlan.curriculumHref}
+            giftGranted={!emailUnverifiedFromMetadata(user.app_metadata)}
+          />
+        ) : undefined
+      }
     />
   ) : undefined;
 
@@ -281,7 +300,16 @@ export default async function OgretmenPage({
         todayDailyMood={teacherV2 && todayMood ? dailyMoodFromStored(todayMood) : null}
       />
   );
-  const body = cockpit.length ? <HomeSelectionProvider preps={cockpit}>{panel}</HomeSelectionProvider> : panel;
+  const mobileInitialPrepId = native
+    ? initialHomePrepId(examStripItems(mobilePreps), mobilePreps, rememberedPrepId, lastStudiedId)
+    : null;
+  const body = cockpit.length ? (
+    <HomeSelectionProvider preps={cockpit} initialPrepId={mobileInitialPrepId}>
+      {panel}
+    </HomeSelectionProvider>
+  ) : (
+    panel
+  );
 
   return (
     <ParitySorShell

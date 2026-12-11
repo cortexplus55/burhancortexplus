@@ -7,6 +7,7 @@ import { applyDisplayDates, pathOriginDay } from "@/lib/learning/path-dates";
 import { PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { nodeOnTopic } from "@/lib/learning/topic-identity";
 import { istanbulDay } from "@/lib/istanbul-day";
+import { MASTERY_FORMULA_VERSION, parsePersistedTracking } from "@/lib/learning/learning-tracking";
 import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import { orderCockpitPreps, type CockpitPrep, type CockpitStep, type CockpitTopic } from "@/lib/learning/home-cockpit-model";
 
@@ -77,6 +78,17 @@ export function pathIsBehind(
  * Ana ekranın bütün hazırlıkları, şerit sırasıyla. Devam kartıyla aynı süzgeç (hedef kaydı ve stüdyo hazırlığı
  * yok) ve aynı adım kuralı (`nextPrepStep`, ücretsizde Plus adımı atlanır). Üç sorgu: hazırlıklar, adımlar, konular.
  */
+/**
+ * Kayıtlı Genel Hazırlık (`exam_preps.learning_tracking.examReadinessPct`; her etkinlik bitişinde yazılır). Eski formülle
+ * yazılmış kayıt bugünkü ölçüyü temsil etmez (29 Kasım 2026 düzeltmesi): o zaman ve kayıt yokken 0.
+ */
+export function storedReadinessPct(raw: unknown): number {
+  const tracking = parsePersistedTracking(raw);
+  if (!tracking || tracking.formula !== MASTERY_FORMULA_VERSION) return 0;
+  const pct = Number(tracking.examReadinessPct);
+  return Number.isFinite(pct) ? Math.max(0, Math.min(100, Math.round(pct))) : 0;
+}
+
 export async function loadHomeCockpit(
   supabase: SupabaseClient,
   userId: string,
@@ -89,7 +101,7 @@ export async function loadHomeCockpit(
 ): Promise<CockpitPrep[]> {
   const { data: preps } = await supabase
     .from("exam_preps")
-    .select("id, title, exam_type, exam_date, created_at")
+    .select("id, title, exam_type, exam_date, created_at, learning_tracking")
     .eq("user_id", userId)
     .neq("exam_type", "hedef")
     .or(NOT_STUDIO_EXAM_FILTER)
@@ -176,6 +188,8 @@ export async function loadHomeCockpit(
       currentTopic: nextTopic >= 0 ? nextTopic : firstOpen >= 0 ? firstOpen : 0,
       href: `/deneme-sinavlari/${id}`,
       createdAt: (prep.created_at as string | null) ?? null,
+      // Mobil ana ekranın halkası (T-1, 10 Aralık 2026): kayıtlı Genel Hazırlık; formül sürümü tutmazsa ölçüm yok.
+      readinessPct: storedReadinessPct((prep as { learning_tracking?: unknown }).learning_tracking),
     };
   });
   return orderCockpitPreps(built);

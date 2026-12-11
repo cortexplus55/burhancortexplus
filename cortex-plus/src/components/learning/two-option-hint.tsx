@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { TWO_OPTION_CHIP, TWO_OPTION_FALLBACK, TWO_OPTION_PICK, TWO_OPTION_USED, twoOptionEliminatedLine } from "@/lib/learning/twin-question-copy";
 import "@/styles/twin-question.css";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 /**
  * "🤔 İki şık arasında kaldım" (31 Ekim 2026, Paket J3 #12): cevap kilitlenmeden önce. Öğrenci iki şıkka dokunur;
@@ -105,7 +106,7 @@ export function TwoOptionHint({
       {hint ? (
         <div role="status" aria-live="polite" data-used={used ? "true" : undefined}>
           <p className="cp-two-hint">
-            💡 <RichBody text={hint} />
+            <EmojiIcon emoji="💡" /> <RichBody text={hint} />
           </p>
           {eliminated ? (
             <p className="cp-two-eliminated" data-testid="two-option-eliminated">

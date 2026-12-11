@@ -1,7 +1,8 @@
 import { NextResponse, after } from "next/server";
 import { recordPendingMaterials } from "@/lib/learning/pending-materials";
 import { requestPendingAdvance } from "@/lib/learning/pending-windows";
-import { ensureTeacherAnalyses, loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
+import { ensureTeacherAnalyses, loadPrepDocumentIds, TEACHER_ANALYSIS_WAIT_MS } from "@/lib/documents/teacher-analysis-run";
+import { requestFirstLessonPrefetch } from "@/lib/learning/first-lesson-prefetch";
 import { z } from "zod";
 import { PREP_DOCUMENT_REQUEST_MAX } from "@/lib/learning/prep-topic-list";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
@@ -535,13 +536,21 @@ export async function POST(request: Request) {
   }
 
   // Ders yolu yalnız iskelet (3 Aralık 2026, Merkezi Kredi): konular, adımlar ve her adımın kredi/tahmini süre bilgisi.
-  // Hiçbir adım önceden üretilmez (eski "ilk ders hemen yazılmaya başlar", 18 Ekim 2026, kalktı); içerik öğrenci
-  // `Aç ({X} Kredi)` deyince üretilir. Belgenin öğretmen analizi belge işlemenin parçasıdır (adım içeriği değil, öğrenciden
-  // kredi düşmez): belge yüklenince başlamamışsa burada yanıttan sonra başlar; ders açılınca hazır olsun.
+  // İçerik öğrenci `Aç ({X} Kredi)` deyince üretilir. Belgenin öğretmen analizi belge işlemenin parçasıdır (adım içeriği
+  // değil, öğrenciden kredi düşmez): belge yüklenince başlamamışsa burada yanıttan sonra başlar; ders açılınca hazır olsun.
+  // TEK istisna (10 Aralık 2026, T-2): hesabın İLK hazırlığıysa yolun ilk dersi analizden sonra önden yazılır (kredisiz;
+  // açılınca 5 Kredi). Uygunluk (`decideFirstLessonPrefetch`) ve yazım ayrı fonksiyonda; ikinci hazırlıkta hiçbir şey olmaz.
   if (v2) {
+    const prefetchOrigin = new URL(request.url).origin;
     after(async () => {
       const documentIds = await loadPrepDocumentIds(service, result.prepId).catch(() => [] as string[]);
-      if (documentIds.length) await ensureTeacherAnalyses(service, { userId, documentIds }).catch(() => undefined);
+      if (documentIds.length) {
+        await Promise.race([
+          ensureTeacherAnalyses(service, { userId, documentIds }).catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, TEACHER_ANALYSIS_WAIT_MS)),
+        ]);
+      }
+      await requestFirstLessonPrefetch(service, { origin: prefetchOrigin, userId, prepId: result.prepId });
     });
   }
 

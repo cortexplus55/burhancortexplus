@@ -56,6 +56,22 @@ export const STEP = {
 export const LAST_STEP = STEP.ready;
 export const STEP_COUNT = LAST_STEP + 1;
 
+/**
+ * İlk açılış hunisi (10 Aralık 2026, L-1): kimliksiz günlük sayacın kabul ettiği adımlar. On iki adımın adı STEP'ten,
+ * sonda "save" (planı kaydet sayfası açıldı). Sunucu bu listede olmayan adımı reddeder.
+ */
+export type FirstRunMetricStep = keyof typeof STEP | "save";
+export const FIRST_RUN_METRIC_STEPS: readonly FirstRunMetricStep[] = [
+  ...(Object.keys(STEP) as (keyof typeof STEP)[]),
+  "save",
+];
+
+/** Adım numarasının huni adı (STEP'teki sırayla). */
+export function firstRunStepKey(step: number): keyof typeof STEP | null {
+  const entry = (Object.entries(STEP) as [keyof typeof STEP, number][]).find(([, value]) => value === step);
+  return entry ? entry[0] : null;
+}
+
 export type GoalId = "okul" | "yks" | "uni" | "akad";
 export type StyleId = "sokr" | "adim" | "dogr";
 export type SourceId = "foto" | "dosya" | "hazir";
@@ -607,6 +623,17 @@ export function styleOf(answers: FirstRunAnswers) {
 
 export function sourceOf(answers: FirstRunAnswers) {
   return SOURCES.find((source) => source.id === answers.source) ?? null;
+}
+
+/**
+ * Kurulumun ön dolu sınav tarihi (10 Aralık 2026, T-1 D8): ilk açılışta seçilen aralığın gün sayısı ("Bu hafta" 7,
+ * "2–4 hafta" 21, "1–3 ay" 60, "3 aydan sonra" 90). "Henüz belli değil" ya da cevap yoksa null (varsayılan 30 gün).
+ * Öğrenci tarih adımında değiştirir; uydurma tarih değil, kendi seçtiği aralığın gün sayısı.
+ */
+export function firstRunExamLeadDays(answers: Pick<FirstRunAnswers, "examDate"> | null | undefined): number | null {
+  const option = EXAM_DATES.find((item) => item.id === answers?.examDate);
+  const days = option ? Number.parseInt(option.days, 10) : Number.NaN;
+  return Number.isFinite(days) && days > 0 ? days : null;
 }
 
 export function examDateOf(answers: FirstRunAnswers) {

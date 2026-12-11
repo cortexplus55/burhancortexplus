@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils";
 import { coachReaction, streakBadge, type CoachInput } from "@/lib/learning/coach-reactions";
 import "@/styles/coach.css";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 /** Canlı seri rozeti: 2'den başlar; hareket azaltmada sadece görünür, parlamaz. */
 export function StreakBadge({ streak, className }: { streak: number; className?: string }) {
@@ -20,7 +21,7 @@ export function CoachLine({ input, className }: { input: CoachInput; className?:
   const reaction = coachReaction(input);
   return (
     <p className={cn("cp-coach", `cp-coach--${reaction.tone}`, className)} role="status">
-      {reaction.text}
+      <EmojiLabel text={reaction.text} />
     </p>
   );
 }
@@ -34,7 +35,7 @@ export function LessonSpark({ text, token }: { text: string | null; token: numbe
   if (!text) return null;
   return (
     <p key={token} className="cp-spark" role="status">
-      {text}
+      <EmojiLabel text={text} />
     </p>
   );
 }

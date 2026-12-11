@@ -23,3 +23,9 @@ export type HomeSendDetail = { kind: HomeSendKind; arrived?: boolean };
 export function isHomeSendKind(value: unknown): value is HomeSendKind {
   return typeof value === "string" && (HOME_SEND_KINDS as readonly string[]).includes(value);
 }
+
+/**
+ * Mobil ana ekranın soru çubuğundaki mikrofon (10 Aralık 2026, T-1): öğretmen sohbeti dinliyorsa `preventDefault()`
+ * der ve sesli görüşmeyi aynı dokunuşta açar (iOS sesi ancak dokunuşla başlatır); dinleyen yoksa yazılı sohbet açılır.
+ */
+export const HOME_VOICE_EVENT = "cp:home-voice";

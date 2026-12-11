@@ -6,6 +6,7 @@ import { TutorHistoryPanel } from "@/components/parity/tutor-history-panel";
 import { actionMarker } from "@/lib/ai/chat-material-link";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { MobileHome } from "@/components/mobile/mobile-home";
+import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { homePrepsFromCockpit } from "@/lib/mobile/home";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
 import { HomeCockpit, HomeSelectionProvider, HomeToolsTray } from "@/components/parity/home-cockpit";
@@ -209,6 +210,7 @@ export function fixtureCockpit({
       daysLeft: 35,
       behind: true,
       progress: fresh ? { done: 0, total: 48, pct: 0 } : { done: 13, total: 48, pct: 27 },
+      readinessPct: fresh ? 0 : 41,
       next: step("Mitoz ve mayoz arasındaki farklar"),
       upcoming: [
         { kind: "quiz", kindLabel: "Konu testi", heading: "Mitoz ve mayoz arasındaki farklar", minutes: 8, href: "/e2e/ana-ekran?hazirlik=1&tiklandi=1" },
@@ -427,8 +429,8 @@ export function AnaEkranFixture({
       <MobileHome
         preps={homePrepsFromCockpit(cockpit, cockpit.length ? "biyoloji" : null)}
         lastPrepId={cockpit.length ? "biyoloji" : null}
-        resumeTopic={cockpit.length ? "Hücre bölünmesi" : null}
-        emptyState={<FirstStepLauncher firstName="Öğrenci" gradeLevel="12. sınıf" goalText="YKS hazırlık" />}
+        characterName="Bilge"
+        emptyState={<MobileFirstScreen levelLabel="YKS (TYT-AYT)" curriculumHref="/deneme-sinavlari/resmi/kurulum?sinav=yks&alan=tyt" giftGranted />}
       />
     ) : undefined;
   const v3Messages = welcome ? V3_WELCOME : followUps ? V3_FOLLOW_MESSAGES : null;

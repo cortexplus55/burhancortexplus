@@ -3,7 +3,7 @@
  * Supabase'e ait parçalar (auth şeması, roller, JWT rolü) en küçük hâliyle taklit edilir.
  */
 import { PGlite } from "@electric-sql/pglite";
-import { readFileSync } from "fs";
+import { readdirSync, readFileSync } from "fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { normalizeCanonicalEmail } from "@/lib/auth/canonical-email";
 
@@ -334,5 +334,134 @@ describe("madde 7.4: aşamalı hazırlık kurulumu", () => {
       { label: "Konu A", familiarity: "new", measured_level: "unknown", diagnostic_status: "unmeasured", source_refs: [{ documentId: "d", pages: [1] }], contradictions: [] },
       { label: "Konu B", familiarity: "heard", measured_level: null, diagnostic_status: "unmeasured", source_refs: [], contradictions: [{ concept: "k", claims: [] }] },
     ]);
+  });
+});
+
+/**
+ * L-1 güvenlik göçü (10 Aralık 2026): dokuz fonksiyonda sabit search_path, iki tetikleyici fonksiyonda tarayıcı
+ * rollerinin çağrı izni geri alınır. Supabase'in varsayılan izinleri (anon/authenticated'a EXECUTE) taklit edilir;
+ * yazım GERÇEK `authenticated` rolüyle (SET ROLE) yapılır: tetikleyici izinsiz de çalışmalı.
+ */
+describe("L-1: güvenlik göçü (search_path, tetikleyici çağrı izni)", () => {
+  const NINE = [
+    "stars_today",
+    "stars_week_start",
+    "star_display_name",
+    "plus_only_action",
+    "free_meter_limit",
+    "free_period_key",
+    "normalize_email",
+    "unverified_allowance",
+    "welcome_credit_amount",
+  ] as const;
+  const PROBES = [
+    "SELECT public.stars_today()::text AS v",
+    "SELECT public.stars_week_start('2026-12-10'::date)::text AS v",
+    "SELECT public.star_display_name('Ayşe Nur Kaya') AS v",
+    "SELECT public.plus_only_action('PODCAST_GENERATE')::text || public.plus_only_action('LESSON_GENERATE')::text AS v",
+    "SELECT public.free_meter_limit('chat')::text || '/' || public.free_meter_limit('lesson')::text AS v",
+    "SELECT public.free_period_key('photo', '2026-12-10T22:30:00Z'::timestamptz) AS v",
+    "SELECT public.normalize_email('Ogrenci.Bir+not@GoogleMail.com') AS v",
+    "SELECT public.unverified_allowance()::text AS v",
+    "SELECT public.welcome_credit_amount()::text AS v",
+  ];
+  const TRIGGERS = ["consent_records_stamp_profile", "profiles_canonical_email_guard"] as const;
+  const files = readdirSync("supabase/migrations").filter((name) => name.endsWith(".sql")).sort();
+
+  /** Fonksiyonun göçlerdeki SON tanımı (dolar tırnaklı gövdesiyle). */
+  function latestDefinition(name: string): string {
+    let found: { sql: string; start: number } | null = null;
+    for (const file of files) {
+      const sql = read(`supabase/migrations/${file}`);
+      const pattern = new RegExp(`CREATE (?:OR REPLACE )?FUNCTION (?:public\\.)?${name}\\s*\\(`, "g");
+      for (const match of sql.matchAll(pattern)) found = { sql, start: match.index ?? 0 };
+    }
+    if (!found) throw new Error(`${name} göçlerde yok`);
+    const rest = found.sql.slice(found.start);
+    const tag = /AS\s+(\$[A-Za-z_]*\$)/.exec(rest)!;
+    const bodyStart = (tag.index ?? 0) + tag[0].length;
+    const close = rest.indexOf(tag[1]!, bodyStart) + tag[1]!.length;
+    return rest.slice(0, rest.indexOf(";", close) + 1);
+  }
+
+  const before: string[] = [];
+
+  beforeAll(async () => {
+    for (const name of NINE) {
+      if (name === "normalize_email") continue;
+      await db.exec(latestDefinition(name));
+    }
+    await db.exec(`
+      GRANT EXECUTE ON FUNCTION public.consent_records_stamp_profile() TO anon, authenticated;
+      GRANT EXECUTE ON FUNCTION public.profiles_canonical_email_guard() TO anon, authenticated;
+      GRANT SELECT, INSERT ON public.consent_records TO authenticated;
+      GRANT SELECT, UPDATE ON public.profiles TO authenticated;
+    `);
+    for (const probe of PROBES) before.push(String((await db.query<{ v: string }>(probe)).rows[0]!.v));
+    for (const run of [1, 2]) {
+      try {
+        await db.exec(read("supabase/migrations/20261210130000_guvenlik_search_path.sql"));
+      } catch (error) {
+        throw new Error(`güvenlik göçü (çalıştırma ${run}): ${(error as Error).message}`);
+      }
+    }
+  });
+
+  it("dokuz fonksiyonda search_path = public, pg_temp; sonuçlar göçten önceyle aynı", async () => {
+    const rows = await db.query<{ proname: string; proconfig: string[] | null }>(
+      "SELECT p.proname, p.proconfig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = ANY($1)",
+      [NINE as unknown as string[]],
+    );
+    expect(rows.rows.map((row) => row.proname).sort()).toEqual([...NINE].sort());
+    for (const row of rows.rows) expect(row.proconfig, row.proname).toEqual(["search_path=public, pg_temp"]);
+    const after: string[] = [];
+    for (const probe of PROBES) after.push(String((await db.query<{ v: string }>(probe)).rows[0]!.v));
+    expect(after).toEqual(before);
+    expect(after.slice(1)).toEqual([
+      "2026-12-07",
+      "Ayşe K.",
+      "truefalse",
+      "3/0",
+      "2026-12",
+      "ogrencibir@gmail.com",
+      "0",
+      "25",
+    ]);
+  });
+
+  it("iki tetikleyici fonksiyonu tarayıcı rollerince çağrılamaz; sunucu anahtarı ve sahibi etkilenmez", async () => {
+    for (const fn of TRIGGERS) {
+      const res = await db.query<{ anon: boolean; auth: boolean }>(
+        `SELECT has_function_privilege('anon', 'public.${fn}()', 'execute') AS anon,
+                has_function_privilege('authenticated', 'public.${fn}()', 'execute') AS auth`,
+      );
+      expect(res.rows[0], fn).toEqual({ anon: false, auth: false });
+    }
+  });
+
+  it("göçten sonra tetikleyiciler authenticated yazımında çalışmaya devam eder", async () => {
+    const fresh = "55555555-5555-4555-8555-555555555555";
+    await db.exec(`
+      INSERT INTO auth.users (id, email) VALUES ('${fresh}', 'yeni.l1@okul.edu.tr');
+      INSERT INTO public.profiles (id, full_name, onboarding_completed_at) VALUES ('${fresh}', 'Yeni', now());
+    `);
+    // Gerçek rol değişimi: izin denetimi `authenticated` veritabanı rolü adına yapılır. Onay damgası, JWT rolü
+    // "authenticated" iken profil koruyucusunca bilerek geri alınır (onay anı yalnız sunucu yolundan); burada JWT
+    // iddiası boş bırakılarak tetikleyicinin izinsiz de ÇALIŞTIĞI ölçülür. Kanonik adres koruyucusu JWT rolüyle sınanır.
+    await db.exec("SET ROLE authenticated");
+    try {
+      await db.query("INSERT INTO public.consent_records (user_id, consent_type, version) VALUES ($1, 'kullanim_kosullari', 'v3')", [fresh]);
+      await as("authenticated", fresh, "UPDATE public.profiles SET canonical_email = 'baskasi@x.com', full_name = 'Yeni Ad' WHERE id = $1", [fresh]);
+      await expect(db.query("SELECT public.consent_records_stamp_profile()")).rejects.toThrow(/permission denied/);
+    } finally {
+      await db.exec("RESET ROLE");
+    }
+    const row = await db.query<{ t: string | null; c: string | null; n: string }>(
+      "SELECT terms_accepted_at AS t, canonical_email AS c, full_name AS n FROM public.profiles WHERE id = $1",
+      [fresh],
+    );
+    expect(row.rows[0]!.t).not.toBeNull();
+    expect(row.rows[0]!.c).toBe("yeni.l1@okul.edu.tr");
+    expect(row.rows[0]!.n).toBe("Yeni Ad");
   });
 });

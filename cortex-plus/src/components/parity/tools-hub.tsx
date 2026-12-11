@@ -25,6 +25,7 @@ import { TOOLS, type Tool } from "@/lib/parity/tools";
 import { StudioGallery } from "@/components/parity/studio-gallery";
 import { PageShell } from "@/components/parity/page-shell";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 /**
  * Çalışma Stüdyosu sekmesi (eski adı Araçlar; 8 Kasım 2026). Sayfanın ana bölümü sekiz stüdyo (StudioGallery):
@@ -114,7 +115,9 @@ export function ToolsHub({
             <Zap size={24} />
           </span>
           <span className="tools-deck-text">
-            <strong>⚡ Sınav Sabahı Kağıdı</strong>
+            <strong>
+            <EmojiLabel text="⚡ Sınav Sabahı Kağıdı" />
+          </strong>
             {/* 1 Aralık 2026 (canlı test): kâğıdın hangi hazırlığa ait olduğu net değildi. */}
             <span className="tools-cram-prep">
               Hazırlık: <b>{cram.prepTitle}</b> · son çalıştığın

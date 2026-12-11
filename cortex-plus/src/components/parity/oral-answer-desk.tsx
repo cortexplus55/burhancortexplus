@@ -20,6 +20,7 @@ import { oralDeskAnswer } from "@/lib/learning/oral-first-answer";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cleanFeedbackText, feedbackKicker } from "@/lib/learning/feedback-copy";
 import { OralReadPause, useOralQuestionSession } from "@/components/learning/oral/oral-question-session";
+import { EmojiLabel } from "@/components/ui/emoji-label";
 
 /**
  * Sözlü soru ekranı: küre + soru metni + mikrofon + yazılı yedek.
@@ -268,7 +269,7 @@ export function OralAnswerDesk({
         <div className="pm-orb cp-oral-orb" />
       </div>
       <p className="cp-oral-status" aria-live="polite">
-        {statusLabel}
+        <EmojiLabel text={statusLabel} />
       </p>
       {recording ? (
         <p className="cp-oral-listen-clock" aria-live="polite">

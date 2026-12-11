@@ -201,7 +201,9 @@ describe("hız: dinleme kontrolü yayımdan sonra", () => {
   it("rotalar: yol düğümü ve hazırlığın podcast sayfası kontrolü yanıttan sonra (önceden yazım yok, 3 Aralık 2026)", () => {
     const node = read("src/app/api/learning/exam-prep/node/route.ts");
     expect(node).toContain("deferListeningCheck: Boolean(input.onPodcastCheckLater),");
-    expect(node).not.toContain("input.charge");
+    // Kredisiz yazımın tek yolu ilk dersin önden yazımı (10 Aralık 2026, T-2), podcast değil.
+    expect(node.match(/input\.charge/g)?.length ?? 0).toBe(1);
+    expect(node).toContain("...(prefetch ? { charge: false } : {})");
     // Kayıt iki yerde yazılıyor (yazımı süren kaydın güncellenmesi, yeni kayıt): ikisinde de kontrol arkada istenir.
     expect(node.match(/schedulePodcastCheck\(/g)?.length).toBe(2);
     expect(node).toContain("runLater(() => fillPodcastCheckLater(service, { attemptId, prepId, userId, topicLabel, task }))");

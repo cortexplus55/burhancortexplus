@@ -139,12 +139,12 @@ describe("ExamLessonSteps", () => {
     expect(screen.queryByText(/\/ 9/)).toBeNull();
     expect(screen.getByText("İpucu")).toBeTruthy();
     expect(screen.getByText("Dersin sonunda buna geri döneceğiz.")).toBeTruthy();
-    expect(screen.getByText("🤔 Yanlış")).toBeTruthy();
+    expect(screen.getByText(/^\s*Yanlış$/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
 
     expect(screen.getByText("HIZLI SINAV")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Kapalı Sistem/ }));
-    expect(screen.getByText("🎉 Harika!")).toBeTruthy();
+    expect(screen.getByText(/Harika!/)).toBeTruthy();
 
     // Kalan slaytlar: örnek, hata, bilgi kontrolü, özet, tekrar kapısı.
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));

@@ -12,6 +12,7 @@ import {
 } from "@/lib/companion/daily-mood";
 import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
 import "@/styles/daily-mood.css";
+import { EmojiIcon } from "@/components/ui/emoji-label";
 
 /** Onay cümlesinin ekranda kaldığı süre. */
 export const DAILY_MOOD_ACK_MS = 1000;
@@ -79,7 +80,7 @@ export function DailyMoodBubble({
                 data-mood={option.id}
                 onClick={() => choose(option.id)}
               >
-                <span aria-hidden>{option.emoji}</span>
+                <EmojiIcon emoji={option.emoji} />
                 <span>{option.title}</span>
               </button>
             ))}

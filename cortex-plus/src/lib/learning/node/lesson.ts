@@ -233,6 +233,8 @@ export async function teacherLessonPayload(
     // açıyor; canlıda normal işlemdeki yazım yetişmedi, ilk ekran 24,5 sn bekledi. Hızlı işlemi yine
     // `fastAllowedFor` verir (yalnız Plus/Sigma ve kurucu); ücretsizde değişiklik yok.
     fast: true,
+    onFirstToken: input.onFirstToken,
+    ...(input.charge === false ? { charge: false } : {}),
     onPublish: input.onLessonPublish
       ? (published: PublishedLesson) =>
           input.onLessonPublish!({

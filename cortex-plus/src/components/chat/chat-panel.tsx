@@ -71,7 +71,7 @@ import { SubjectModal } from "@/components/parity/subject-modal";
 import { UploadModal } from "@/components/parity/upload-modal";
 import { MathKeyboard } from "@/components/parity/math-keyboard";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
-import { HOME_SEND_EVENT, HOME_START_EVENT, TUTOR_HISTORY_EVENT, type HomeSendDetail, type TutorHistoryDetail } from "@/lib/ui/home-events";
+import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, TUTOR_HISTORY_EVENT, type HomeSendDetail, type TutorHistoryDetail } from "@/lib/ui/home-events";
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
 import { AiNotice } from "@/components/legal/ai-notice";
 import { TutorReplyView } from "@/components/chat/tutor-reply-view";
@@ -2307,6 +2307,20 @@ function ChatPanelSession({
     // openWelcome her çizimde yeniden kuruluyor; tetikleyiciler aşağıdakiler.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examChrome, isParitySor, startGreeting, messages.length, v3]);
+
+  // Mobil ana ekranın soru çubuğundaki mikrofon (T-1): sesli görüşme aynı dokunuşta açılır (iOS sesi ancak dokunuşla
+  // başlatır). Yalnız öğretmen v3'te (sesli görüşme orada); dinlemiyorsak çubuk yazılı sohbeti açar.
+  useEffect(() => {
+    if (!v3) return;
+    const onVoice = (event: Event) => {
+      event.preventDefault();
+      startLiveTalk();
+    };
+    window.addEventListener(HOME_VOICE_EVENT, onVoice);
+    return () => window.removeEventListener(HOME_VOICE_EVENT, onVoice);
+    // startLiveTalk her çizimde yeniden kuruluyor; tetikleyici yalnız v3.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v3]);
 
   // "+" sayfasının "Öğretmenine gönder" satırları (10 Aralık 2026, PR-4B): aynı dokunuşta kamera ya da galeri açılır;
   // başka sayfadan gelindiyse (dokunuş yok) dosya penceresi açılır. "Soru yaz" öğretmenin ilk sözünü açar.

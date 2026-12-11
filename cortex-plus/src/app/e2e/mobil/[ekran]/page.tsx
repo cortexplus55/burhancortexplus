@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
-import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
+import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { MobileHomeSkeleton } from "@/components/mobile/mobile-home";
 import { IcEkranFixture } from "@/app/e2e/ic-ekran/fixture";
 import E2eProfilPage from "@/app/e2e/profil/page";
@@ -74,7 +74,10 @@ export default async function E2eMobileGalleryPage({
   if (ekran === "ana-ekran") {
     const preps = durum === "bos" ? [] : durum === "iki" ? [PREP_A, PREP_B] : [PREP_A];
     return shell(
-      <GalleryHome preps={preps} emptyState={<FirstStepLauncher firstName="Deniz" gradeLevel="12. sınıf" goalText="YKS hazırlık" />} />,
+      <GalleryHome
+        preps={preps}
+        emptyState={<MobileFirstScreen levelLabel="YKS (TYT-AYT)" curriculumHref="/deneme-sinavlari/resmi/kurulum?sinav=yks&alan=tyt" giftGranted />}
+      />,
     );
   }
   if (ekran === "arti") return shell(<GalleryHome preps={[PREP_A]} plusOpen />);

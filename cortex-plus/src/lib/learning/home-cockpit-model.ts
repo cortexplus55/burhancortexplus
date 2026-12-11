@@ -42,6 +42,8 @@ export type CockpitPrep = {
   currentTopic: number;
   href: string;
   createdAt: string | null;
+  /** Kayıtlı Genel Hazırlık (0–100); ölçüm yoksa 0. Mobil ana ekranın halkası (T-1). */
+  readinessPct?: number;
 };
 
 /** Yayları tek tek çizme sınırı: üstünde halka kesintisiz ilerleme, seçim yalnız kaydırıcıyla. */

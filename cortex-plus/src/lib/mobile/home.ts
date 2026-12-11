@@ -25,6 +25,10 @@ export type HomePrep = {
   steps: HomeStep[];
   /** Hedefe göre durum yalnız tahmin kapısı izin veriyorsa; yoksa null ve rozet çizilmez. */
   status: { label: string; tone: "good" | "warn" } | null;
+  /** "YYYY-MM-DD"; tarihsizde null (T-1 sınav şeridi). */
+  examDate?: string | null;
+  /** Kayıtlı Genel Hazırlık (0–100); ölçüm yoksa 0 (T-1 halkası). */
+  readinessPct?: number;
 };
 
 /** Kalan gün rozeti: bugün, yarın, N gün; tarih yoksa rozet yok. */
@@ -33,12 +37,6 @@ export function prepDayBadge(daysLeft: number | null): string | null {
   if (daysLeft === 0) return "Bugün";
   if (daysLeft === 1) return "Yarın";
   return `${daysLeft} gün kaldı`;
-}
-
-/** Kartın dosya sekmesi: "%X · DERS". */
-export function prepTabLabel(prep: HomePrep): string {
-  const subject = (prep.subject ?? "").trim();
-  return subject ? `%${prep.progressPct} · ${subject}` : `%${prep.progressPct}`;
 }
 
 /** Kredi bedeli etiketi. */
@@ -183,12 +181,6 @@ export function homeChipHref(id: string, lastPrepId: string | null, options: { f
   return studio ? launchHref(studio, lastPrepId, options.flow === true) : "/araclar";
 }
 
-/** Ana ekrandaki "Öğretmenine sor" çubuğu: son konuşmanın konusu varsa onu anar. */
-export function askBarText(resumeTopic: string | null): string {
-  const topic = resumeTopic?.trim();
-  return topic ? `«${topic}» konusunda kaldığın yerden sor` : "Öğretmenine sor";
-}
-
 /**
  * Ana ekranın hazırlıkları (`loadHomeCockpit` satırlarından; yeni sorgu yok): son çalışılan önce, sonra
  * sınavı geçmemişler ana ekranın sırasıyla, en sonda sınavı geçmişler. Durum rozeti tahmin kapısı olmadan yazılmaz.
@@ -203,6 +195,8 @@ export function homePrepsFromCockpit(cockpit: readonly CockpitPrep[], lastStudie
     daysLeft: prep.daysLeft,
     steps: (prep.upcoming ?? []).slice(0, 2).map((step) => ({ ...step, minutes: step.minutes ?? null })),
     status: null,
+    examDate: prep.examDate,
+    readinessPct: prep.readinessPct ?? 0,
   }));
   const rank = (prep: HomePrep) => (prep.prepId === lastStudiedId ? 0 : prep.daysLeft !== null && prep.daysLeft < 0 ? 2 : 1);
   return rows
@@ -210,3 +204,151 @@ export function homePrepsFromCockpit(cockpit: readonly CockpitPrep[], lastStudie
     .sort((a, b) => rank(a.prep) - rank(b.prep) || a.index - b.index)
     .map(({ prep }) => prep);
 }
+
+/* ---------------- T-1 (10 Aralık 2026, lansman paketi): mobil ana ekranın son hâli ---------------- */
+
+const BACK_VOWELS = "aıou";
+const FRONT_VOWELS = "eiöü";
+
+/**
+ * Türkçe yönelme eki, ünlü uyumuyla (saf): "Aras" → "Aras'a", "Bilge" → "Bilge'ye", "Duru" → "Duru'ya", "Elif" →
+ * "Elif'e". Son ünlü kalın (a, ı, o, u) ise "a", ince ise "e"; ad ünlüyle bitiyorsa araya "y". Ünlüsü olmayan ad
+ * (kısaltma) "e" alır.
+ */
+export function turkishDative(name: string): string {
+  const clean = name.trim();
+  const lower = clean.toLocaleLowerCase("tr");
+  let suffix = "e";
+  for (let index = lower.length - 1; index >= 0; index -= 1) {
+    const char = lower[index]!;
+    if (BACK_VOWELS.includes(char)) {
+      suffix = "a";
+      break;
+    }
+    if (FRONT_VOWELS.includes(char)) {
+      suffix = "e";
+      break;
+    }
+  }
+  const last = lower[lower.length - 1] ?? "";
+  const buffer = BACK_VOWELS.includes(last) || FRONT_VOWELS.includes(last) ? "y" : "";
+  return `${clean}'${buffer}${suffix}`;
+}
+
+/** Soru çubuğunun metni: ad beyaz, kalanı ikincil ("Bilge'ye sor ya da konuş"). */
+export function askBarParts(characterName: string): { name: string; rest: string } {
+  const dative = turkishDative(characterName);
+  const name = characterName.trim();
+  return { name, rest: `${dative.slice(name.length)} sor ya da konuş` };
+}
+
+export const ASK_BAR_VOICE_LABEL = "Sesli konuş";
+export const NEW_PREP_LABEL = "Yeni sınav hazırlığı";
+export const NEW_PREP_HREF = "/deneme-sinavlari/olustur";
+
+const TR_MONTH_SHORT = ["OCA", "ŞUB", "MAR", "NİS", "MAY", "HAZ", "TEM", "AĞU", "EYL", "EKİ", "KAS", "ARA"] as const;
+
+/** Sınav şeridinin tarih etiketi: "2026-12-22" → "22 ARA". Biçim tutmazsa null. */
+export function stripDateLabel(examDate: string | null | undefined): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(examDate ?? "");
+  if (!match) return null;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return null;
+  return `${day} ${TR_MONTH_SHORT[month - 1]}`;
+}
+
+/**
+ * Tarihsiz hazırlığın şerit kutusundaki kısa ad: dersin adı, en çok 8 harf, kelime ortasında kesilmez. Ders adının
+ * sığan ilk kelimesi; sığmazsa ilk kelimenin üç harflik kısaltması ("Matematik" → "Mat."). Ders adı yoksa başlıktan
+ * aynı kuralla.
+ */
+export function shortPrepLabel(subject: string | null | undefined, title: string | null | undefined, max = 8): string {
+  const wordsOf = (text: string | null | undefined) =>
+    (text ?? "")
+      .split(/[\s·,/()-]+/)
+      .map((word) => word.trim())
+      .filter((word) => word.length >= 2);
+  const subjectWords = wordsOf(subject);
+  const words = subjectWords.length ? subjectWords : wordsOf(title);
+  const fit = words.find((word) => [...word].length <= max);
+  if (fit) return fit;
+  const first = words[0];
+  return first ? `${[...first].slice(0, Math.min(3, max - 1)).join("")}.` : "Hazırlık";
+}
+
+export type StripItem = {
+  prepId: string;
+  /** "22 ARA"; tarihsizde null. */
+  dateLabel: string | null;
+  daysLeft: number | null;
+  /** Tarihsizde kısa ad. */
+  shortLabel: string | null;
+};
+
+type StripSource = {
+  prepId: string;
+  examDate?: string | null;
+  daysLeft: number | null;
+  subject: string | null;
+  title: string;
+  createdAt?: string | null;
+};
+
+/**
+ * Sınav şeridinin kutuları (saf): sınavı geçmiş hazırlık yok; tarihliler en yakın sınav önce, sonra tarihsizler
+ * (gelen sırayla).
+ */
+export function examStripItems(preps: readonly StripSource[]): StripItem[] {
+  const upcoming = preps.filter((prep) => prep.daysLeft === null || prep.daysLeft >= 0);
+  const dated = upcoming
+    .filter((prep) => prep.daysLeft !== null)
+    .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
+  const undated = upcoming.filter((prep) => prep.daysLeft === null);
+  return [...dated, ...undated].map((prep) => ({
+    prepId: prep.prepId,
+    dateLabel: prep.daysLeft === null ? null : stripDateLabel(prep.examDate ?? null),
+    daysLeft: prep.daysLeft,
+    shortLabel: prep.daysLeft === null ? shortPrepLabel(prep.subject, prep.title) : null,
+  }));
+}
+
+/**
+ * Açılışta seçili hazırlık: hatırlanan seçim (çerez) şeritteyse o, yoksa son çalışılan şeritteyse o, yoksa şeridin
+ * ilki; şerit boşsa listenin ilki.
+ */
+export function initialHomePrepId(
+  items: readonly StripItem[],
+  preps: readonly { prepId: string }[],
+  remembered: string | null,
+  lastStudied: string | null,
+): string | null {
+  const inStrip = (id: string | null) => Boolean(id && items.some((item) => item.prepId === id));
+  if (inStrip(remembered)) return remembered;
+  if (inStrip(lastStudied)) return lastStudied;
+  return items[0]?.prepId ?? preps[0]?.prepId ?? null;
+}
+
+/** İki tonlu başlık: ilk kelime soluk, kalanı beyaz; tek kelimede yalnız beyaz. */
+export function twoToneTitle(title: string): { muted: string | null; rest: string } {
+  const clean = title.trim().replace(/\s+/g, " ");
+  const space = clean.indexOf(" ");
+  if (space < 0) return { muted: null, rest: clean };
+  return { muted: clean.slice(0, space), rest: clean.slice(space + 1) };
+}
+
+/** Sıradaki adımın satırı: "{ad}" + " · 12 dk · 5 Kredi"; kayıtlı içerik yeniden açılacaksa "0 Kredi". */
+export function homeStepMeta(minutes: number | null, credits: number): string {
+  const parts = [minutes ? `${minutes} dk` : null, creditLabel(Math.max(0, credits))].filter(Boolean);
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
+}
+
+/** Halkanın yüzdesi: 0–100 tam sayı; ölçüm yoksa 0 (uydurma yok). */
+export function ringPercent(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
+}
+
+/** Ana ekranın dört hızlı çipi (T-1): Soru çöz · Konu testi · Kartlar · Doğru/Yanlış. Hedefler `homeChipHref`. */
+export const MOBILE_HOME_CHIPS = HOME_CHIPS.filter((chip) =>
+  (["soru-coz", "quiz", "flashcard", "dogru-yanlis"] as readonly string[]).includes(chip.id),
+);

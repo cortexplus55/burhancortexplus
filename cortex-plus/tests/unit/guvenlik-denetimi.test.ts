@@ -205,6 +205,7 @@ describe("Kimlik: her API ucu sunucuda doğrulanmış oturuma, imzaya ya da aç�
   */
   const PUBLIC_ROUTES: Record<string, string> = {
     "src/app/api/app/version/route.ts": "uygulama sürüm politikası, herkese açık",
+    "src/app/api/app/first-run-metric/route.ts": "ilk açılış hunisi, kimliksiz toplu sayaç (L-1); yalnız gün, platform, adım",
     "src/app/api/mobile/config/route.ts": "mobil yapılandırma, sır taşımaz",
     "src/app/api/apple-app-site-association/route.ts": "Apple evrensel bağlantı dosyası",
     "src/app/api/assetlinks/route.ts": "Android uygulama bağlantı dosyası",

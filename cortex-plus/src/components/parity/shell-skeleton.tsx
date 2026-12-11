@@ -258,7 +258,6 @@ export function ShellSkeleton() {
 
       <StudentBottomNav
         pathname={pathname}
-        profileIcon={<ProfileRing initial={snapshot?.initial ?? ""} identity={identity} size="s" />}
         profileLabel="Profil"
         skeleton
       />

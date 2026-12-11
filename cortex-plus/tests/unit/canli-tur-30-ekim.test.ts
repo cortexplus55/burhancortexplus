@@ -78,7 +78,8 @@ describe("yeni hazırlığın ilk dersi (3 Aralık 2026, Merkezi Kredi)", () => 
   it("kurulum hiçbir dersi önceden yazdırmaz; ilk ders öğrenci açınca hızlı işlemle yazılır", () => {
     const create = readSource("src/app/api/learning/exam-prep/create/route.ts");
     expect(create).not.toContain("firstLesson");
-    expect(create).not.toContain("Prefetch");
+    // Tek istisna (10 Aralık 2026, T-2): ilk hazırlığın ilk dersi imzalı istekle, kredisiz önden yazılır.
+    expect(create.replace(/\w*FirstLessonPrefetch\w*|prefetchOrigin/g, "")).not.toContain("Prefetch");
     const route = readSource("src/app/api/learning/exam-prep/node/route.ts");
     expect(route).toContain("fast: true,");
     expect(route).not.toContain("firstLesson:");

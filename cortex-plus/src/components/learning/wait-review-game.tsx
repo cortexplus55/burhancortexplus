@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { WAIT_REVIEW_KICKER } from "@/lib/learning/node-stage-copy";
 import { PrepReviewSession } from "@/components/parity/prep-review-session";
 import type { ServedReviewItem } from "@/lib/learning/review-items";
 
@@ -62,6 +63,10 @@ export function WaitReviewGame({
   if (!items?.length) return null;
   return (
     <section className="gw-review" aria-label="Beklerken tekrar">
+      {/* T-2 (10 Aralık 2026): kartın başlığı; sayaç ("1 / 3") oyunun kendi üst satırında. */}
+      <p className="gw-review-head">
+        <span className="gw-review-kicker">{WAIT_REVIEW_KICKER}</span>
+      </p>
       <PrepReviewSession key={items.map((item) => item.id).join(":")} prepId={prepId} prepTitle="" items={items} total={items.length} practice embedded />
     </section>
   );
