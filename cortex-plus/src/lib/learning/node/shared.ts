@@ -3,6 +3,7 @@ import "server-only";
 import { after } from "next/server";
 import { commitCredits, refundCredits } from "@/lib/credits/service";
 import { podcastCheckOf } from "@/lib/learning/podcast-check";
+import { reportPrepError } from "@/lib/observability/prep-error";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 
@@ -104,6 +105,29 @@ export function failureCause(error: unknown): string {
  */
 export function logNodeFailure(code: string, context: Record<string, unknown>, error: unknown) {
   console.error(code, { ...context, cause: failureCause(error) });
+  // Aşama 0 (12 Aralık 2026): aynı olay Sentry'ye de, hazırlık ve adım etiketiyle (yalnız kimlikler, metin yok).
+  reportPrepError(error, {
+    step: nodeStep(code),
+    code,
+    prepId: typeof context.prepId === "string" ? context.prepId : null,
+    extra: shortIds(context),
+  });
+}
+
+/** `node_complete_*` → `node_complete`, `node_lesson_*` → `node_lesson`: Sentry'de adım etiketi. */
+function nodeStep(code: string): string {
+  const parts = code.split("_");
+  return parts.length >= 2 ? parts.slice(0, 2).join("_") : code;
+}
+
+/** Bağlamdan yalnız kısa kimlik, sayı ve evet/hayır alanları (serbest metin gönderilmez). */
+function shortIds(context: Record<string, unknown>): Record<string, string | number | boolean | null> {
+  const out: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(context)) {
+    if (typeof value === "number" || typeof value === "boolean" || value === null) out[key] = value;
+    else if (typeof value === "string" && value.length <= 64 && /^[\w:.-]+$/.test(value)) out[key] = value;
+  }
+  return out;
 }
 
 /**

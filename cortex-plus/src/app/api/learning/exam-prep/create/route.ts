@@ -38,6 +38,7 @@ import { documentRunningHeaders } from "@/lib/documents/clean-pages";
 import { isRunningHeader } from "@/lib/documents/clean-text";
 import { isJunkTopicTitle } from "@/lib/documents/topic-title";
 import { getProgram } from "@/lib/curriculum/registry";
+import { reportPrepError } from "@/lib/observability/prep-error";
 import { orderOfficialUnits, type OrderableUnit } from "@/lib/curriculum/official-plan-order";
 import { officialUnitTopic, verifyPlannedUnits } from "@/lib/curriculum/official-setup";
 import { applySetupWrites, runPrepSetupFinish, saveSetupFinish } from "@/lib/learning/prep-setup-finish";
@@ -185,6 +186,12 @@ const CREATE_FIELD_LABELS: Record<string, string> = {
   familiarity: "aşinalık",
   levelScanTokens: "hızlı tarama",
 };
+
+/**
+ * Konu haritası tek çağrısı 240 sn'ye kadar sürebiliyor (büyük belge, onarım turu); varsayılan işlev süresinde istek
+ * yarıda kesiliyordu (Hazırlık Motoru Aşama 0, 12 Aralık 2026).
+ */
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-create", limit: 12 });
@@ -375,13 +382,15 @@ export async function POST(request: Request) {
   });
 
   if ("error" in result) {
+    reportPrepError(new Error(result.error ?? "exam_prep_failed"), { step: "create", code: "exam_prep_insert_failed" });
     if (roadmapReservation) await refundCredits(service, roadmapReservation).catch(() => undefined);
     return errorResponse(500, result.error ?? "exam_prep_failed", roadmapReservation ? { refunded: true } : {});
   }
   if (roadmapReservation) {
-    await commitCredits(service, roadmapReservation).catch((error: unknown) =>
-      console.error("roadmap_credit_commit_failed", { cause: error instanceof Error ? error.message : "unknown" }),
-    );
+    await commitCredits(service, roadmapReservation).catch((error: unknown) => {
+      console.error("roadmap_credit_commit_failed", { cause: error instanceof Error ? error.message : "unknown" });
+      reportPrepError(error, { step: "create", code: "roadmap_credit_commit_failed", prepId: result.prepId });
+    });
   }
 
   // Belgesiz: takvimin geçici konu kimlikleri (topic:i) kayıtlı konuların kimliğine çevrilir; düğüm
@@ -543,14 +552,21 @@ export async function POST(request: Request) {
   if (v2) {
     const prefetchOrigin = new URL(request.url).origin;
     after(async () => {
-      const documentIds = await loadPrepDocumentIds(service, result.prepId).catch(() => [] as string[]);
+      const documentIds = await loadPrepDocumentIds(service, result.prepId).catch((error: unknown) => {
+        reportPrepError(error, { step: "create", code: "prep_documents_read_failed", prepId: result.prepId });
+        return [] as string[];
+      });
       if (documentIds.length) {
         await Promise.race([
-          ensureTeacherAnalyses(service, { userId, documentIds }).catch(() => undefined),
+          ensureTeacherAnalyses(service, { userId, documentIds }).catch((error: unknown) =>
+            reportPrepError(error, { step: "create", code: "teacher_analysis_failed", prepId: result.prepId }),
+          ),
           new Promise((resolve) => setTimeout(resolve, TEACHER_ANALYSIS_WAIT_MS)),
         ]);
       }
-      await requestFirstLessonPrefetch(service, { origin: prefetchOrigin, userId, prepId: result.prepId });
+      await requestFirstLessonPrefetch(service, { origin: prefetchOrigin, userId, prepId: result.prepId }).catch((error: unknown) =>
+        reportPrepError(error, { step: "create", code: "first_lesson_prefetch_failed", prepId: result.prepId }),
+      );
     });
   }
 

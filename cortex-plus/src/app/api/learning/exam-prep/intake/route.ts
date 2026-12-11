@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { reportPrepError } from "@/lib/observability/prep-error";
 import { z } from "zod";
 import { PREP_DOCUMENT_REQUEST_MAX } from "@/lib/learning/prep-topic-list";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -241,6 +242,12 @@ async function probeDocumentTitle(
   });
 }
 
+/**
+ * Konu haritası tek çağrısı 240 sn'ye kadar sürebiliyor (büyük belge, onarım turu); varsayılan işlev süresinde istek
+ * yarıda kesiliyordu (Hazırlık Motoru Aşama 0, 12 Aralık 2026).
+ */
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-intake", limit: 20 });
   if (!guard.ok) return guard.response;
@@ -301,6 +308,7 @@ export async function POST(request: Request) {
           documentId,
           errorType: error instanceof Error ? (error.constructor?.name ?? error.name) : "unknown",
         });
+        reportPrepError(error, { step: "intake", code: "intake_map_refresh_skipped", extra: { documentId } });
       }
     }
   }
@@ -369,8 +377,9 @@ export async function POST(request: Request) {
         mergedTopics = remapPrerequisites(
           await resolveAmbiguousMerges(service, userId, mergedTopics, firstPass.ambiguous),
         );
-      } catch {
+      } catch (error) {
         // Model yoksa iki başlık ayrı kalır. Konu düşmez.
+        reportPrepError(error, { step: "intake", code: "intake_ambiguous_merge_failed" });
       }
     }
   }

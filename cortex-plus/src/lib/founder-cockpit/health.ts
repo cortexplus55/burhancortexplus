@@ -11,12 +11,14 @@
  * - Redis (Upstash): yapılandırılmamış ya da yanıt yok → uyarı (hız sınırı bellekte çalışır, servis durmaz).
  * - Hata takibi (Sentry): bağlı değilse "bilinmiyor" (genel durumu bozmaz); son 24 saatte 1+ açık hata uyarı, 25+ kritik.
  * - Koruma modu: devredeyse uyarı (ağır AI işleri geçici kapalı).
+ * - Hazırlık hattı (12 Aralık 2026, Aşama 0): son 1 saatte 10+ başarısız iş ya da 3+ takılı iş uyarı, 40+ başarısız
+ *   kritik (`prep-health.ts`; ayrıntı `/api/health/prep`).
  */
 
 export type HealthLevel = "ok" | "warning" | "critical" | "unknown";
 export type OverallStatus = "ok" | "degraded" | "down";
 export type ServiceId =
-  "database" | "openai" | "breaker" | "email" | "payments" | "redis" | "errors";
+  "database" | "openai" | "breaker" | "email" | "payments" | "redis" | "errors" | "prep";
 
 export type ServiceCheck = {
   id: ServiceId;
@@ -34,6 +36,7 @@ export const SERVICE_LABEL: Record<ServiceId, string> = {
   payments: "Ödeme (PayTR)",
   redis: "Hız sınırı (Upstash)",
   errors: "Hata takibi (Sentry)",
+  prep: "Hazırlık hattı",
 };
 
 export const DB_SLOW_MS = 800;

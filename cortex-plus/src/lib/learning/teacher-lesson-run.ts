@@ -55,6 +55,7 @@ import {
 import { classifyAcademicDomain, type DomainClassification } from "@/lib/learning/visual-scenes/archetype";
 import { uncoveredSubtopics } from "@/lib/learning/lesson-subtopics";
 import { lessonRhythm } from "@/lib/learning/tutor-rhythm";
+import { reportPrepError } from "@/lib/observability/prep-error";
 import {
   applyRhythmCompletion,
   RHYTHM_COMPLETION_MS,
@@ -1033,6 +1034,7 @@ export function createLessonIo(
         // Takılan akış: yazılan kısım korunur, yazım "uzunluk sınırı" gibi kesilmiş sayılır.
         if (!stall.signal.aborted || !text) throw error;
         console.error("teacher_lesson_write_stalled", { chars: text.length });
+        reportPrepError(error, { step: "lesson", code: "teacher_lesson_write_stalled", extra: { chars: text.length } });
         finish = "length";
       } finally {
         if (stallTimer) clearTimeout(stallTimer);
@@ -1230,6 +1232,7 @@ async function runTeacherLessonInner(
       calls,
       cause: error instanceof Error ? error.message.slice(0, 200) : "unknown",
     });
+    reportPrepError(error, { step: "lesson", code: "teacher_lesson_failed", extra: { calls } });
     return { ok: false, status: 503, error: "generation_failed", reasons: ["model_error"] };
   }
 }
