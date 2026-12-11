@@ -65,7 +65,7 @@ const NODES: HomeNode[] = [
 }));
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1). */
-export function HazirlikSekmelerFixture({ data, unitCheck }: { data: boolean; unitCheck: boolean }) {
+export function HazirlikSekmelerFixture({ data, unitCheck, askBar = false }: { data: boolean; unitCheck: boolean; askBar?: boolean }) {
   const map = units(data);
   const net = estimateNet(
     map.map((u) => ({ unitId: u.unitId, title: u.title, subjectKey: "kpss-tarih", outcomes: u.outcomes })),
@@ -73,7 +73,7 @@ export function HazirlikSekmelerFixture({ data, unitCheck }: { data: boolean; un
   );
   const api = fakeLevelApi({ guest: false });
   return (
-    <ParitySorShell userInitial="Ö" streak={2} account={fixtureAccount(false)} chrome="focus" minimalTop>
+    <ParitySorShell userInitial="Ö" streak={2} account={fixtureAccount(false)} chrome="focus" minimalTop askBar={askBar}>
       <ExamPrepHome
         prepId="fixture-prep"
         title="KPSS Tarih (Genel Kültür) Hazırlığı"

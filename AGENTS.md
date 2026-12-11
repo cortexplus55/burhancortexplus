@@ -4801,6 +4801,37 @@ Teşhis: `veritabani-yedek.yml` sırlar yokken "başarılı" bitip yedek almadan
 Bekçi: `gece-yedegi.test.ts`. Rehber: `docs/ops/veritabani-yedek.md`. Sırları (`SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`)
 ürün sahibi ekler; bu oturumun GitHub erişimi sır listesini okuyamıyor.
 
+## Sor çubuğu kaydırmaya duyarlı (11 Aralık 2026)
+
+Ürün sahibinin istemi: uygulamanın soru çubuğu aşağı kaydırınca küçülsün, yukarı kaydırınca açılsın; ikinci turda
+"Sor çubuğu tüm sekmelerde olsun". Yalnız görünüm ve etkileşim; metin (yuvarlağın adı "Öğretmenine sor" dışında), veri ve
+uç değişmedi, göç yok. Yeniden açmayın:
+
+| Kural | Nerede |
+|---|---|
+| **Karar saf ve tek yerde:** eşik kaydırılabilir yükseklikle ölçeklenir: min(80, kaydırılabilir × 0,5); eşiğin altında hep açık. Açıkken son en yüksek noktadan 12 px aşağı inince küçülür, kapalıyken son en derin noktadan 12 px yukarı çıkınca açılır (titreme yok). Kaydırılabilir yükseklik 24 px'in altındaysa (iki histerezis) hiç küçülmez. Konum 0 ile en büyük kaydırma arasına çekilir: iOS'un lastik bant esnemesi ve momentumun sondaki geri sekmesi ters tetiklemez. Sabit 80 px'lik ilk eşik kısa ana ekranda (390×844'te 39 px kayar) çubuğu hiç küçültmüyordu | `src/lib/ui/scroll-collapse.ts` (`collapseThreshold`) |
+| **Tek kanca** `useScrollCollapse({ target?, holdRef?, enabled?, media? })`: kayan kap verilmezse pencere, iç liste ise ref ile o kap; karede bir okur (pasif dinleyici + `requestAnimationFrame`), React'e yalnız durum değişince yazar. Yalnız telefon genişliğinde (<768 px) ve uygulamada. **Donma** (durum değişmez, çapa taşınır): klavye açık (`html.cx-keyboard-open` ya da yazı alanı odakta) ve odak çubukta ama parmakla gelmemiş (klavye, TalkBack, VoiceOver; parmak dokunuşunun getirdiği odak küçülmeyi engellemez) | `src/lib/ui/use-scroll-collapse.ts` |
+| **Paylaşılan parça** `AskBar` (`placement`: `home` ana ekran, `shell` kabuk). Kapalıyken tek düğme `aria-label` "Öğretmenine sor" (`ASK_BAR_COLLAPSED_LABEL`), mikrofon `inert`. Yuvarlağa dokunmak çubuğu açar ve yazılı sohbeti açar (`HOME_START_EVENT`, yoksa `/ogretmen?basla=1`) ve yalnız bu anda hafif titreşim; küçülürken titreşim yok. Mikrofon **her sekmede sesli görüşmeyi açar** (ürün sahibinin kararı, 11 Aralık 2026): ses motoru dokunuş anında uyanır (`primeVoiceEngine`, iOS); sohbet bu sayfadaysa `HOME_VOICE_EVENT` (sesli görüşme yoksa, öğretmen v3 kapalı: yazılı sohbet burada), değilse öğretmen ekranı `HOME_VOICE_HREF` (`/ogretmen?konus=1`) ile açılır; kabuk varınca adresi temizler ve sesli görüşmeyi başlatır (dinleyen yoksa yazılı sohbet). İstemci içi geçiş aynı belgede kaldığı için uyanan ses motoru kalır. Durum kökte `data-askbar-state` (open/collapsed), yalnız uygulamada, parça kalkınca silinir | `src/components/mobile/ask-bar.tsx`, `src/lib/ui/home-events.ts`, `sor-shell.tsx` |
+| **Hangi sekmede:** ana ekran (`mobile-home.tsx`) ve kabukta Sınavlar (`/deneme-sinavlari`, `/hazirliklarim`, hazırlık sayfası), Stüdyo (`/araclar`), Kütüphane (`LIBRARY_PATHS`). Kabuk çubuğu yalnız üst çubuklu görünümde (oturum ve `closeHref` yok); karakter adı kabuk yükleyicisinden (`teacherCharacterName`). Profil sekmesi listede yok. Kabuk çubuğu web'de ve ≥768 px'te gizli; uygulamada telefonda içeriğin sonuna 54 + 12 px boşluk (`.cxm-askbar-spacer`): sayfanın sonu açık çubuğun altında kalmaz | `src/lib/mobile/ask-bar-routes.ts`, `sor-shell.tsx` |
+| **Çubuk kabuğun köküne taşınır** (ana ekranda `.cp-sor-root`'a portal; kabukta zaten kökte): içerik alanı `.cp-sor-main` kendi yığın bağlamında (z 1) ve alt çubuk (z 40) onun üstünde; çubuk içerikte kalınca alt çubuk onun üstüne çiziliyor ve yuvarlağa dokunuşu yutuyordu. e2e koordinatla gerçek dokunuş (`touchscreen.tap`) ve dairenin beş noktasında `elementFromPoint` ile tutar (çubuk eski yerine taşınınca dokunuş `cp-sor-bottomnav`'a düşüyor: denetim yakalar) | aynı |
+| **Morph:** yuvarlak 54×54, sol 12, alt çubuğun dikey merkezinde (alt 16 + güvenli alan; açık çubuk 86 + güvenli alan, fark 70 px `transform`), içinde yalnız öğretmen halkası tam ortada. Alt çubuk soldan 54 + 10 px dolgu alır. Genişlik, sağ dolgu ve dikey kayma birlikte 280 ms `--cx-ease-spring`; metin ve mikrofon önce söner (110 ms, daralma 66 ms bekler), açılırken tersi. Bulanıklık yok. Hareket azaltmada `transition: none` (genel `150ms !important` kuralı süreyi yazar ama geçiş özelliği "none") | `src/styles/mobile.css` "Soru çubuğu" |
+| **360 px'ten dar ekran:** alt çubuk kaymaz (dolguyla sekmeler 36 px'e düşerdi); yuvarlak açık çubuğun yerinde, alt çubuğun 12 px üstünde küçülür (`--cxm-ask-drop: 0`); sekmeler ve yuvarlak 44 px'ten büyük | aynı |
+| **Sınav Radyosu çubuğu** (sabit, alt çubuğun üstünde) açık soru çubuğunun üstüne kayar (`transform`), yuvarlakken yerine döner; 360 px altında hep yukarıda. Uygulama kurulum kartı yerleşirken çubuğu da sayar (`DOCK_ABOVE`; kart uygulamada zaten çıkmaz) | `mobile.css`, `install-app-card.tsx` |
+| **Alt çubuğun dolgu geçişi ölçüldü, `transform`'a çevrilmedi:** dolgu her karede yalnız alt çubuğu yeniden dizer. Masaüstü Chromium'da CPU kısıtlamasıyla (ekran kartı kısıtlanmaz; gerçek düşük seviye Android değil), aynı sayfada üç düzen sırayla 12'şer morph: 4 kat 60 kare/sn ve kaçan kare 0; 6 kat 59,5–59,9 kare/sn, morph başına 0,08–0,33 kaçan kare, alt çubuk geçişsiz ve hiç değişmeyen düzenlerde de aynı aralık (kaçan kareler durum değişiminin ilk karesinde). Yeniden dizme morph başına toplam ~7–10 ms (6 kat). Kesin söz için cihaz satırı: `CIHAZ-KONTROL-LISTESI.md` 8.16 | — |
+
+Bekçi: `sor-cubugu-kaydirma.test.tsx` (karar, eşik, kanca, parça, stil kuralları), `sor-cubugu-sekmeler.test.tsx` (yollar,
+kabuk), e2e `sor-cubugu-kaydirma.spec.ts` (360, 390, 430 px: aşağı → yuvarlak ve alt çubuk hizalı, 12 px histerezis, yukarı ve
+sayfa başı açar; açık tema; 390×844'te gerçek kısa ana ekran; 320 px; gerçek dokunuş; Sınavlar ve hazırlık sekmesi, sayfanın
+sonu; Sınavlar sekmesinde mikrofon sesli görüşmenin adresini ister; radyo çubuğu; morph süreli; klavye odağında küçülmez; hareket azaltma; iPhone güvenli alanı `env()` 34 px'e çevrilerek).
+Uzun sayfayı taklit eden testler içeriğin sonuna stil kuralıyla boş blok ekler. "Her tuş" taraması iki örneği de tarar
+(`/e2e/hazirlik-sekmeler?sor=1`, `/e2e/mobil/sinavlar-liste?sor=1`); tarayıcı, kaydırınca gizlenen (görünmez ya da `inert`)
+öğeyi ölçüm anında atlar.
+
+**Kara e2e görüntülerinin sebebi:** uygulama kimliğiyle açılan sayfada açılış kararının senkron yansısı
+(`cp.native.onboarding.done`) yoksa `NativeOnboardingGate` hidrasyondan sonra karar verilene kadar ana ekranın üstüne opak
+örtü (#050506) çizer; testler yalnız `CapacitorStorage.cp.native.onboarding.v1`'i yazıyordu, "örtü yok" denetimi örtü
+gelmeden geçiyor, görüntü kara çıkıyordu. Uygulama kimliğiyle açan e2e'ler iki anahtarı da yazar.
+
 ## Tahtada anlat (11 Aralık 2026) — öğretmen canlı tahtada çizerek, sesli anlatır
 
 Ürün sahibinin iş emri. Öğretmen soruyu tam ekran, koyu, noktalı bir tahtada çizerek anlatır. Kurşun kalem yazının

@@ -5,8 +5,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
-import { HOME_SEND_EVENT, HOME_START_EVENT, isHomeSendKind, type HomeSendKind } from "@/lib/ui/home-events";
+import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_PARAM, isHomeSendKind, type HomeSendKind } from "@/lib/ui/home-events";
 import { PlusSheet } from "@/components/mobile/plus-sheet";
+import { AskBar } from "@/components/mobile/ask-bar";
+import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
+import { teacherCharacter } from "@/lib/teacher/characters";
 import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
 import { cn } from "@/lib/utils";
 import { readStreakFromStorage } from "@/components/parity/gamification";
@@ -108,7 +111,18 @@ export function ParitySorShell({
   closeHref,
   entitlements,
   renderId,
+  teacherCharacterName,
+  askBar,
 }: {
+  /**
+   * Soru çubuğunun öğretmen adı (11 Aralık 2026): yükleyici oturumdaki seçimden verir; yoksa varsayılan karakter.
+   */
+  teacherCharacterName?: string;
+  /**
+   * Soru çubuğu bu sayfada çizilsin mi (11 Aralık 2026, "Sor çubuğu tüm sekmelerde"). Verilmezse adres karar verir
+   * (`askBarOnPath`); örnek ekranlar açıkça ister.
+   */
+  askBar?: boolean;
   /**
    * Uygulamanın mobil ana ekranında (10 Aralık 2026, PR-4B) üst çubukta logonun yerinde selam ("Merhaba Deniz"). Yalnız
    * mobil ana ekran görünürken ve uygulamada çizilir (CSS); web'de logo kalır.
@@ -251,6 +265,7 @@ export function ParitySorShell({
    * gezinme sekmelerden, yıldızlar "Daha fazla"dan.
    */
   const showTopBar = chrome !== "session";
+  const showAskBar = showTopBar && !closeHref && (askBar ?? askBarOnPath(pathname));
   /** Hazırlık sayfasının kendisinde (sade üst) Geri yok; gezinme sekmelerden. */
   const showBack = showTopBar && Boolean(backHref) && !minimalTop;
   // Fiyatın "Kapat"ı geldiği sayfaya döner: uygulama içinde gezinildiyse ya da aynı siteden gelindiyse bir geri,
@@ -281,6 +296,19 @@ export function ParitySorShell({
     const query = params.toString();
     window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
     window.dispatchEvent(new Event(HOME_START_EVENT));
+  }, [pathname]);
+  // Başka sekmedeki soru çubuğunun mikrofonu ana ekrana `?konus=1` ile gelir: sesli görüşme başlar, adres temizlenir.
+  // Sesli görüşmeyi dinleyen yoksa (öğretmen v3 kapalı) yazılı sohbet açılır.
+  useEffect(() => {
+    if (pathname !== "/ogretmen") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get(HOME_VOICE_PARAM) !== "1") return;
+    params.delete(HOME_VOICE_PARAM);
+    const query = params.toString();
+    window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
+    const voice = new Event(HOME_VOICE_EVENT, { cancelable: true });
+    window.dispatchEvent(voice);
+    if (!voice.defaultPrevented) window.dispatchEvent(new Event(HOME_START_EVENT));
   }, [pathname]);
   // "+" sayfasından başka bir sayfada seçilen "Öğretmenine gönder" satırı ana ekrana `?gonder=` ile gelir: sohbet
   // dosya penceresini açar (dokunuş olmadan seçici açılamaz) ya da yazma alanını açar; adres temizlenir.
@@ -549,6 +577,15 @@ export function ParitySorShell({
 
       {/* cx-app-main: girişli sayfa kuralları (cx-pages.css, 13 Kasım 2026); odak görünümleri (ders, test, fiyat) almaz. */}
       <main id={MAIN_CONTENT_ID} className={cn("cp-sor-main", chrome === "app" && !closeHref && "cx-app-main")}>{children}</main>
+
+      {/* Soru çubuğu sekmelerde (11 Aralık 2026): alt çubuğun üstünde; boşluk sayfanın sonunu çubuğun üstünde bitirir.
+          Yalnız uygulamada ve telefon genişliğinde görünür (CSS); ana ekranda ana ekranın kendisi çizer. */}
+      {showAskBar ? (
+        <>
+          <div className="cxm-askbar-spacer" aria-hidden="true" />
+          <AskBar characterName={teacherCharacterName ?? teacherCharacter(undefined).name} placement="shell" />
+        </>
+      ) : null}
 
       {/* Telefon alt çubuğu (10 Aralık 2026, T-1): cam tepside dört sekme, yalnız simge (Ana Sayfa, Sınavlar, Kütüphane,
           Profil) ve kurdele halkalı "+". "+" eylem sayfasını açar; Kütüphane paneli açar. */}

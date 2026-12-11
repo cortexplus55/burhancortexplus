@@ -119,6 +119,7 @@ sandbox hesabıyla. Her satırın "beklenen"i kodun bugünkü kuralıdır (AGENT
 | 8.13 | **Zorunlu güncelleme ekranı** (`MOBILE_MIN_VERSION_*` geçici yükseltilir) | Kapatılamayan ekran, mağaza bağlantısı; sonra eski değere döndürülür | [ ] | [ ] | |
 | 8.14 | Bakım ekranı (`MOBILE_MAINTENANCE_MODE=on` geçici) | "Kısa bir bakım" + "Tekrar dene" | [ ] | [ ] | |
 | 8.15 | Döndürme, büyük yazı boyutu | Dikey kilit; büyük yazıda taşma yok | [ ] | [ ] | |
+| 8.16 | **Sor çubuğu** (ana ekran, Sınavlar, hazırlık, Stüdyo, Kütüphane): aşağı kaydır, yukarı kaydır, yuvarlağa dokun | Aşağıda yuvarlağa iner, alt çubuğun soluna oturur, takılmadan (eski ve ucuz bir Android'de de bak); yukarıda açılır; yuvarlak yazılı sohbeti açar, hafif titreşim; mikrofon her sekmede sesli görüşmeyi açar ve öğretmenin ilk sesi gelir (iPhone'da da); klavye açıkken kıpırdamaz | [ ] | [ ] | |
 
 ## 9. Satın alma (sandbox)
 Satırların tamamı `MOBIL-MAGAZA-TESLIMAT.md`'deki sandbox listesindedir; o liste cihazda yeşil olmadan
@@ -164,6 +165,7 @@ Lansman paketinin (L-0 … L-9B) bıraktığı her açık iş tek tabloda. "Otom
 | İzin pencereleri, kamera, mikrofon, titreşim, kilit ekranı, arka plan sesi | Cihazda sınanacak | Bölüm 1, 3, 5, 6, 8 |
 | Anlık bildirim (APNs, FCM) ve yerel hatırlatmalar | Cihazda sınanacak | Bölüm 7 |
 | Widget (iOS ve Android) | Cihazda sınanacak | Bölüm 8.5–8.8 |
+| Sor çubuğunun küçülme akıcılığı düşük seviye Android'de (masaüstü Chromium'da 6 kat CPU kısıtlamasıyla 59,5–60 kare/sn ölçüldü; ekran kartı kısıtlanmadı) | Cihazda sınanacak | Bölüm 8.16 |
 | Apple ile yerel giriş, Google girişi | Cihazda sınanacak | Bölüm 2 |
 | Mağaza satın alması (sandbox) | Cihazda sınanacak | Bölüm 9 ve `MOBIL-MAGAZA-TESLIMAT.md` |
 | **Gece veritabanı yedeği hiç çalışmadı** | Açık | GitHub sırları `SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`; iş bir kez elle (`docs/ops/veritabani-yedek.md`) |

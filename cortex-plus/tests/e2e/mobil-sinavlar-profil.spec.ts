@@ -29,6 +29,8 @@ async function shot(page: Page, name: string, outputPath: (name: string) => stri
 async function prepare(page: Page) {
   await page.addInitScript((key) => {
     window.localStorage.setItem(key, "1");
+    // Senkron yansı: yoksa karar beklenirken açılış örtüsü (#050506) bir an çizilir, görüntü kara çıkar.
+    window.localStorage.setItem("cp.native.onboarding.done", "1");
     window.localStorage.setItem("cortex-gamification-v1", "1");
     // Açılış düzen kayması: sayfa ömrü boyunca toplanır.
     (window as unknown as { __cls: number }).__cls = 0;

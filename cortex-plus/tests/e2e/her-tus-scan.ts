@@ -294,6 +294,9 @@ export async function touchOk(page: Page, index: number): Promise<[boolean, bool
     const el = document.querySelector<HTMLElement>(`[data-ht="${i}"]`);
     if (!el) return [true, true];
     el.scrollIntoView({ block: "center", inline: "nearest" });
+    // Ölçüm anında görünmeyen ya da dokunulamayan öğe (kaydırınca gizlenen) ölçülmez; görünür hâli başka anda ölçülür.
+    const style = getComputedStyle(el);
+    if (el.closest("[inert],[hidden]") || style.visibility === "hidden" || Number(style.opacity) === 0) return [true, true];
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -317,6 +320,10 @@ export async function coveredBy(page: Page, index: number): Promise<string | nul
     const el = document.querySelector<HTMLElement>(`[data-ht="${i}"]`);
     if (!el) return null;
     el.scrollIntoView({ block: "center", inline: "nearest" });
+    // Kaydırma sayfanın durumunu değiştirebilir (soru çubuğu küçülünce mikrofonu gizlenir, `inert` olur): ölçüm anında
+    // görünmeyen ya da dokunulamayan öğe bir hedef değil, "üstü kapalı" sayılmaz.
+    const style = getComputedStyle(el);
+    if (el.closest("[inert],[hidden]") || style.visibility === "hidden" || Number(style.opacity) === 0) return null;
     const rect = el.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;

@@ -259,6 +259,8 @@ export function askBarParts(characterName: string): { name: string; rest: string
 }
 
 export const ASK_BAR_VOICE_LABEL = "Sesli konuş";
+/** Soru çubuğu yuvarlağa inince (aşağı kaydırma) tek düğmenin adı (11 Aralık 2026). */
+export const ASK_BAR_COLLAPSED_LABEL = "Öğretmenine sor";
 export const NEW_PREP_LABEL = "Yeni sınav hazırlığı";
 export const NEW_PREP_HREF = "/deneme-sinavlari/olustur";
 

@@ -16,6 +16,8 @@ const HOME = "/e2e/ana-ekran?mobil=1&hazirlik=1&plan=plus";
 async function prepare(page: Page) {
   await page.addInitScript((key) => {
     window.localStorage.setItem(key, "1");
+    // Senkron yansı: yoksa karar beklenirken açılış örtüsü (#050506) bir an çizilir, görüntü kara çıkar.
+    window.localStorage.setItem("cp.native.onboarding.done", "1");
     window.localStorage.setItem("cortex-gamification-v1", "1");
   }, ONBOARDING_STORAGE);
 }
@@ -100,6 +102,14 @@ for (const size of [
           window.scrollTo({ top: 1e6 });
         });
         await page.waitForTimeout(300);
+        // Sayfa 80 px'ten fazla kaydıysa soru çubuğu yuvarlağa iner (11 Aralık 2026, `sor-cubugu-kaydirma.spec.ts`).
+        // Açık düzeni ölçmek için 20 px yukarı kaydırılır: 12 px histerezisi aşar, çubuk yeniden açılır.
+        await page.waitForTimeout(400);
+        if (await page.locator(".cxm-askbar[data-collapsed]").count()) {
+          await page.evaluate(() => window.scrollBy({ top: -20, behavior: "instant" }));
+          await expect(page.locator(".cxm-askbar[data-collapsed]")).toHaveCount(0);
+          await page.waitForTimeout(650);
+        }
         const result = await page.evaluate(() => {
           const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
           const ask = box(".cxm-askbar");

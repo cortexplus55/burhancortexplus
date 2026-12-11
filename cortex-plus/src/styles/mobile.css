@@ -1673,19 +1673,37 @@ html.cx-native .cx-skel--web {
   }
 }
 
-/* Soru çubuğu: alt çubuğun 12 px üstünde, 54 px, aynı cam tepsi. */
+/* Soru çubuğu: alt çubuğun 12 px üstünde, 54 px, aynı cam tepsi. 11 Aralık 2026'dan beri kaydırmaya duyarlı
+   (`ask-bar.tsx`, `use-scroll-collapse.ts`): aşağı kaydırınca 54 px'lik yuvarlağa iner ve alt çubuğun soluna, onunla
+   aynı dikey hizaya oturur; alt çubuk yuvarlak + 10 px aralık kadar sağa daralır. Tek morph: genişlik, sağ dolgu ve
+   dikey kayma birlikte, 280 ms yaylı; metin ve mikrofon önce söner, sonra daralır; açılırken tersi. Yalnız çubuğun
+   kendi kutusu değişir (genişlik, dolgu, `transform`, `opacity`); sayfanın düzeni kıpırdamaz. */
+:root {
+  --cxm-ask-size: 54px;
+  --cxm-ask-morph: 280ms;
+  --cxm-ask-fade: 110ms;
+  /* Metin sönerken daralma bekler; açılırken metin daralma bitmeye yakın gelir. */
+  --cxm-ask-lead: 66ms;
+  --cxm-ask-tail: 170ms;
+  --cxm-ask-ease: var(--cx-ease-spring, cubic-bezier(0.3, 1.34, 0.6, 1));
+  /* Açık çubuğun alt boşluğu (alt çubuk 62 + 12 + 12 = 86) ile yuvarlağınki (alt çubuğun ortasına hizalı:
+     12 + (62 − 54) / 2 = 16) arasındaki fark. */
+  --cxm-ask-drop: 70px;
+}
 .cxm-askbar {
   position: fixed;
   left: 12px;
-  right: 12px;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 86px);
   z-index: 55;
   display: flex;
-  height: 54px;
+  width: calc(100% - 24px);
+  min-width: var(--cxm-ask-size);
+  max-width: calc(100% - 24px);
+  height: var(--cxm-ask-size);
   box-sizing: border-box;
   align-items: center;
-  gap: 6px;
-  padding: 0 7px 0 4px;
+  /* Sağda mikrofonun yeri: 44 + 6 aralık + 7. */
+  padding: 0 57px 0 4px;
   border: 1px solid rgb(255 255 255 / 0.1);
   border-radius: 999px;
   background:
@@ -1695,6 +1713,10 @@ html.cx-native .cx-skel--web {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.14),
     0 14px 32px rgb(0 0 0 / 0.45);
+  transition:
+    width var(--cxm-ask-morph) var(--cxm-ask-ease),
+    padding-right var(--cxm-ask-morph) var(--cxm-ask-ease),
+    transform var(--cxm-ask-morph) var(--cxm-ask-ease);
 }
 .cxm-askbar-main {
   display: flex;
@@ -1712,6 +1734,13 @@ html.cx-native .cx-skel--web {
   font-size: 15px;
   text-align: left;
   cursor: pointer;
+}
+/* Dokunma alanı çubuğun tamamı (yuvarlakta bütün daire); mikrofon üstte kendi alanını tutar. */
+.cxm-askbar-main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
 .cxm-askbar-ring {
   position: relative;
@@ -1740,12 +1769,15 @@ html.cx-native .cx-skel--web {
 }
 /* Görünen daire 40 px (tasarım), dokunma alanı 44 px. */
 .cxm-askbar-mic {
-  position: relative;
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  z-index: 1;
   display: grid;
-  flex: none;
   place-items: center;
   width: 44px;
   height: 44px;
+  margin-top: -22px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1765,14 +1797,90 @@ html.cx-native .cx-skel--web {
   width: 20px;
   height: 20px;
 }
+.cxm-askbar-text,
+.cxm-askbar-mic {
+  transition:
+    opacity var(--cxm-ask-fade) ease var(--cxm-ask-tail),
+    visibility 0s linear 0s;
+}
 :is(.cxm-strip-box, .cxm-askbar-main, .cxm-askbar-mic, .cxm-first-pick, .cxm-first-camera, .cxm-first-row):focus-visible {
   outline: 2px solid var(--cx-focus, #22d3ee);
   outline-offset: 2px;
 }
+@media (max-width: 767px) {
+  /* Yuvarlak: 54 × 54, alt çubuğun solunda (sol 12, alt 16 + güvenli alan); içinde yalnız öğretmen halkası
+     (sol 1 + 4 + 6 = 11 px'ten 32 px: tam ortada). 360 px'ten dar ekranda inmez (`--cxm-ask-drop: 0`): açık çubuğun
+     yerinde, alt çubuğun üstünde küçülür. */
+  .cxm-askbar[data-collapsed] {
+    width: var(--cxm-ask-size);
+    padding-right: 4px;
+    transform: translate3d(0, var(--cxm-ask-drop), 0);
+    transition-delay: var(--cxm-ask-lead);
+  }
+  .cxm-askbar[data-collapsed] :is(.cxm-askbar-text, .cxm-askbar-mic) {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--cxm-ask-fade) ease 0s,
+      visibility 0s linear var(--cxm-ask-fade);
+  }
+}
+/* Alt çubuk yuvarlağa yer açar: soldan yuvarlak (54) + aralık (10). Öznitelik yalnız uygulamada, soru çubuğu varken.
+   360 px'ten dar ekranda alt çubuk kaymaz (sekmeler 36 px'e düşerdi): yuvarlak yerinde, alt çubuğun üstünde küçülür.
+   Dolgu geçişi yalnız alt çubuğun kendi kutusunu yeniden dizer (dört sekme + "+"); ölçüm AGENTS.md'de. */
+@media (min-width: 360px) and (max-width: 767px) {
+  html[data-askbar-state] .cp-sor-root .cp-sor-bottomnav {
+    transition: padding-left var(--cxm-ask-morph) var(--cxm-ask-ease);
+  }
+  html[data-askbar-state="collapsed"] .cp-sor-root .cp-sor-bottomnav {
+    padding-left: calc(var(--cxm-ask-size) + 10px);
+    transition-delay: var(--cxm-ask-lead);
+  }
+}
+@media (max-width: 359px) {
+  :root {
+    --cxm-ask-drop: 0px;
+  }
+}
+/* Kabuktaki çubuk (Sınavlar, hazırlık ekranı, Stüdyo, Kütüphane): sunucuda çizilir, yalnız uygulamada ve telefon
+   genişliğinde görünür. Boşluk sayfanın sonunu açık çubuğun üstünde bitirir (54 + 12). */
+.cxm-askbar-spacer {
+  display: none;
+  flex: none;
+}
+html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
+  display: none;
+}
+@media (max-width: 767px) {
+  html.cx-native .cxm-askbar-spacer {
+    display: block;
+    height: calc(var(--cxm-ask-size) + 12px);
+  }
+}
+@media (min-width: 768px) {
+  .cxm-askbar[data-placement="shell"] {
+    display: none;
+  }
+}
+/* Sınav Radyosu çubuğu (hazırlık ekranı, radyo sayfası) da alt çubuğun hemen üstünde sabit: açık soru çubuğunun
+   üstüne kayar, yuvarlakken yerine döner (yuvarlak alt çubuğun satırında). 360 px'ten dar ekranda yuvarlak yerinde
+   kaldığı için hep yukarıda. Giriş animasyonu `translate` kullanır; kayma ayrı özellikte (`transform`). */
+@media (max-width: 767px) {
+  html[data-askbar-state] .cp-prep-radio-bar {
+    transition: transform var(--cxm-ask-morph) var(--cxm-ask-ease);
+  }
+  html[data-askbar-state="open"] .cp-prep-radio-bar {
+    transform: translate3d(0, calc(-1 * (var(--cxm-ask-size) + 12px)), 0);
+  }
+}
+@media (max-width: 359px) {
+  html[data-askbar-state] .cp-prep-radio-bar {
+    transform: translate3d(0, calc(-1 * (var(--cxm-ask-size) + 12px)), 0);
+  }
+}
 @media (min-width: 768px) {
   .cxm-askbar {
     left: 50%;
-    right: auto;
     width: min(536px, calc(100% - 24px));
     transform: translateX(-50%);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
@@ -1781,6 +1889,24 @@ html.cx-native .cx-skel--web {
 :root:not(.dark) .cxm-askbar {
   border-color: var(--cx-border);
   background: var(--cx-bg-1);
+}
+/* Hareket azaltmada morph yok: durum anında değişir. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --cxm-ask-morph: 0ms;
+    --cxm-ask-fade: 0ms;
+    --cxm-ask-lead: 0ms;
+    --cxm-ask-tail: 0ms;
+  }
+  .cxm-askbar,
+  .cxm-askbar[data-collapsed],
+  .cxm-askbar :is(.cxm-askbar-text, .cxm-askbar-mic),
+  .cxm-askbar[data-collapsed] :is(.cxm-askbar-text, .cxm-askbar-mic),
+  html[data-askbar-state] .cp-sor-root .cp-sor-bottomnav,
+  html[data-askbar-state="collapsed"] .cp-sor-root .cp-sor-bottomnav,
+  html[data-askbar-state] .cp-prep-radio-bar {
+    transition: none;
+  }
 }
 
 /* Yeni öğrencinin ilk ekranı. */

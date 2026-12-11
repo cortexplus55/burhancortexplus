@@ -21,8 +21,8 @@ export const dynamic = "force-dynamic";
  * `ana-ekran` (`?durum=hazirlik|bos|iki`), `arti` ("+" sayfası açık), `sinavlar`, `profil`, `ogretmen` (boş durum),
  * `iskelet`. Gerçek sayfalar bu PR'da değişmez.
  *
- * PR-5 (10 Aralık 2026): `sinavlar-liste` (`?durum=bos`), `profil-mobil` (`?durum=bos`), `iskelet-pr5`: uygulamadaki
- * Sınavlar listesi ve profil, gerçek bileşenlerle.
+ * PR-5 (10 Aralık 2026): `sinavlar-liste` (`?durum=bos`; `?sor=1` soru çubuğuyla, 11 Aralık 2026), `profil-mobil`
+ * (`?durum=bos`), `iskelet-pr5`: uygulamadaki Sınavlar listesi ve profil, gerçek bileşenlerle.
  *
  * PR-6 (10 Aralık 2026): `uret-<iş>` ("Ne hakkında olsun?" akışı; `?durum=bos` hazırlıksız), `ogretmen-bos` (sade
  * selam ve bağlam şeridi), `uretim-podcast` / `uretim-video` (sohbetteki üretim kartı; uçlar testte yakalanır), `uretim-podcast-konular` (birden çok konulu podcast kartı).
@@ -61,11 +61,11 @@ export default async function E2eMobileGalleryPage({
   searchParams,
 }: {
   params: Promise<{ ekran: string }>;
-  searchParams: Promise<{ durum?: string }>;
+  searchParams: Promise<{ durum?: string; sor?: string }>;
 }) {
   if (process.env.E2E_FIXTURE !== "1") notFound();
   const { ekran } = await params;
-  const { durum } = await searchParams;
+  const { durum, sor } = await searchParams;
   const shell = (body: React.ReactNode) => (
     <div className={`${FIRST_RUN_FONT_CLASS} cxm-root cxm-gallery`} data-gallery={ekran}>
       {body}
@@ -86,7 +86,7 @@ export default async function E2eMobileGalleryPage({
   if (ekran === "ogretmen")
     return shell(await E2eAnaEkranPage({ searchParams: Promise.resolve({ ogretmen: "v2" }) }));
   if (ekran === "iskelet") return shell(<MobileHomeSkeleton />);
-  if (ekran === "sinavlar-liste") return shell(<GalleryExams empty={durum === "bos"} />);
+  if (ekran === "sinavlar-liste") return shell(<GalleryExams empty={durum === "bos"} askBar={sor === "1"} />);
   if (ekran === "profil-mobil") return shell(<GalleryProfile empty={durum === "bos"} />);
   if (ekran === "iskelet-pr5") return shell(<GallerySkeletons />);
   if (ekran.startsWith("uret-")) {

@@ -25,7 +25,16 @@ export function isHomeSendKind(value: unknown): value is HomeSendKind {
 }
 
 /**
- * Mobil ana ekranın soru çubuğundaki mikrofon (10 Aralık 2026, T-1): öğretmen sohbeti dinliyorsa `preventDefault()`
- * der ve sesli görüşmeyi aynı dokunuşta açar (iOS sesi ancak dokunuşla başlatır); dinleyen yoksa yazılı sohbet açılır.
+ * Soru çubuğundaki mikrofon (10 Aralık 2026, T-1): öğretmen sohbeti dinliyorsa `preventDefault()` der ve sesli
+ * görüşmeyi aynı dokunuşta açar (iOS sesi ancak dokunuşla başlatır). Dinleyen yoksa (Sınavlar, hazırlık, Stüdyo,
+ * Kütüphane; 11 Aralık 2026) öğretmen ekranı `HOME_VOICE_HREF` ile açılır ve varınca sesli görüşme başlar.
  */
 export const HOME_VOICE_EVENT = "cp:home-voice";
+
+/**
+ * Başka sekmedeki mikrofonun adresi: öğretmen ekranına varınca kabuk adresi temizler ve `HOME_VOICE_EVENT` gönderir;
+ * sesli görüşme orada da dinlenmiyorsa yazılı sohbet açılır. Ses motoru dokunuş anında, sayfa değişmeden önce uyandırılır
+ * (`primeVoiceEngine`); istemci içi geçiş aynı belgede kaldığı için uyanık kalır.
+ */
+export const HOME_VOICE_PARAM = "konus";
+export const HOME_VOICE_HREF = `/ogretmen?${HOME_VOICE_PARAM}=1`;
