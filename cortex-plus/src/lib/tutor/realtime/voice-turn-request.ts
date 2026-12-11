@@ -51,6 +51,8 @@ export type VoiceTurnRequest = {
   clientTiming: Record<string, number | string | null> | null;
   teacherRecent: string | null;
   afterHoldMs: number | null;
+  /** İstemci akışlı sesi çalabiliyor ("stream" = "1"). */
+  stream: boolean;
 };
 
 function json(raw: FormDataEntryValue | null): unknown {
@@ -109,6 +111,7 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
       clientTiming: timing.success && timing.data ? timing.data : null,
       teacherRecent,
       afterHoldMs,
+      stream: form.get("stream") === "1",
     },
   };
 }

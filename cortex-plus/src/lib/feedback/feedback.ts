@@ -14,7 +14,7 @@ import { readFeedbackPrefs } from "@/lib/feedback/prefs";
  * ikinci kez çalmaz. Asla atmaz: ses ya da titreşim düşerse akış sürer.
  */
 
-export type FeedbackKind = "correct" | "wrong" | "complete" | "goal" | "levelUp";
+export type FeedbackKind = "correct" | "wrong" | "complete" | "goal" | "levelUp" | "thinking";
 
 type Note = { at: number; freq: number; dur: number; gain?: number; type?: OscillatorType };
 
@@ -25,6 +25,11 @@ export const FEEDBACK_TONES: Record<FeedbackKind, Note[]> = {
     { at: 0.08, freq: 880, dur: 0.16 },
   ],
   wrong: [{ at: 0, freq: 233.08, dur: 0.14, gain: 0.6, type: "triangle" }],
+  /**
+   * Canlı sesli öğretmen (11 Aralık 2026, T-3): öğrencinin sözü bitti, öğretmen düşünüyor. Tek, çok kısa ve yumuşak
+   * nota (söz gibi algılanmasın diye kısık; mikrofon yakalayıcısı bu anda sesi yok sayar).
+   */
+  thinking: [{ at: 0, freq: 587.33, dur: 0.07, gain: 0.35 }],
   complete: [
     { at: 0, freq: 523.25, dur: 0.12 },
     { at: 0.08, freq: 659.25, dur: 0.12 },
@@ -53,6 +58,8 @@ const HAPTIC: Record<FeedbackKind, { native: HapticKind; web: number | number[] 
   complete: { native: "success", web: 14 },
   goal: { native: "success", web: [12, 60, 12] },
   levelUp: { native: "success", web: [12, 60, 12, 60, 18] },
+  // Düşünme anı titreştirmez (yalnız ton); dokunuşla kesmenin titreşimi `triggerHaptic` ile ayrı.
+  thinking: { native: "selection", web: 0 },
 };
 
 /** Ana ses düzeyi: konuşma sesinin altında kalsın. */
@@ -125,7 +132,7 @@ export function feedback(kind: FeedbackKind): void {
     lastAt.set(kind, now);
     const prefs = readFeedbackPrefs();
     if (prefs.sound) playTone(kind);
-    if (prefs.haptics) vibrate(kind);
+    if (prefs.haptics && kind !== "thinking") vibrate(kind);
   } catch {
     // Geri bildirim akışı asla durdurmaz.
   }

@@ -66,6 +66,13 @@ for (const width of [390, 1280]) {
     });
     await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
     await page.getByRole("button", { name: "Konuş" }).click();
+    if (width < 768) {
+      // T-3 (11 Aralık 2026): telefonda görüşme tam ekran açılır; "Sohbete küçült" ekranı kapatır, görüşme sürer.
+      const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+      await expect(call).toBeVisible();
+      await call.getByRole("button", { name: "Sohbete küçült" }).click();
+      await expect(call).toHaveCount(0);
+    }
 
     const bar = page.locator("section.cx-rv");
     await expect(bar).toHaveCount(1);

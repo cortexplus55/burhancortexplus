@@ -56,6 +56,11 @@ export type VoiceTurnInput = {
   teacherRecent?: string | null;
   /** Öğretmen susturulduktan sonra sesin sürdüğü süre (ms). */
   afterHoldMs?: number | null;
+  /**
+   * İstemci akışlı sesi çalabiliyor (11 Aralık 2026, T-3): cevabın ilk cümlesinin sesi parça parça gelir, ilk parça
+   * gelince çalmaya başlar. Öbür cümleler bugünkü gibi bütün gelir (ilk cümle çalarken hazır olurlar).
+   */
+  stream?: boolean;
 };
 
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
@@ -72,7 +77,14 @@ export type VoiceTurnDeps = {
     signal: AbortSignal;
     onEvent: (event: { type: "text"; text: string } | { type: "tool"; id: string; name: string; args: string } | { type: "usage"; model: string; tokensIn: number; tokensOut: number }) => void;
   }) => Promise<void>;
-  tts: (input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal }) => Promise<{
+  tts: (input: {
+    text: string;
+    voice: RealtimeVoiceId;
+    speed: number;
+    signal: AbortSignal;
+    /** Akışlı seslendirme: ses parçaları geldikçe (ham PCM, 16 bit, 24 kHz, tek kanal). */
+    onChunk?: (pcm24k: Buffer) => void;
+  }) => Promise<{
     audio: Buffer;
     chars: number;
     /** Sesin MIME türü (10 Aralık 2026'dan beri "audio/wav"); yoksa VOICE_TTS_FORMAT. */
@@ -151,26 +163,41 @@ export async function runVoiceTurn(
     spoken.push(text);
     if (timing.firstSentenceMs === null) timing.firstSentenceMs = since();
     send({ t: "sentence", index, text });
+    // Akışlı: yalnız ilk cümle (ilk sesin süresi onunla belirlenir); öbürleri o çalarken bütün hâlde hazır olur.
+    const streamed = Boolean(input.stream) && index === 0;
+    let chunksSent = 0;
+    const onChunk = streamed
+      ? (pcm: Buffer) => {
+          if (!live() || !pcm.length) return;
+          if (chunksSent === 0 && timing.firstAudioReadyMs === null) timing.firstAudioReadyMs = since();
+          chunksSent += 1;
+          send({ t: "audio_chunk", index, pcm: pcm.toString("base64") });
+        }
+      : undefined;
     ttsJobs.push(
       runTts(async () => {
         for (let attempt = 1; attempt <= VOICE_TTS_TRIES && live(); attempt += 1) {
           try {
-            const result = await deps.tts({ text, voice: input.voice, speed: input.speed, signal });
+            const result = await deps.tts({ text, voice: input.voice, speed: input.speed, signal, ...(onChunk ? { onChunk } : {}) });
             if (!live()) return;
             if (index === 0 && timing.firstAudioReadyMs === null) timing.firstAudioReadyMs = since();
             for (const row of result.usage ?? [{ model: deps.ttsModel, tokensIn: result.chars, tokensOut: 0 }]) {
               deps.usage({ kind: "tts", model: row.model, tokensIn: row.tokensIn, tokensOut: row.tokensOut });
             }
-            send({ t: "audio", index, audio: result.audio.toString("base64"), mime: result.mime ?? MIME });
+            // Parçalar gittiyse ses istemcide: yalnız bitiş işareti (aynı ses ikinci kez gönderilmez).
+            if (chunksSent > 0) send({ t: "audio", index, streamed: true, mime: result.mime ?? MIME });
+            else send({ t: "audio", index, audio: result.audio.toString("base64"), mime: result.mime ?? MIME });
             return;
           } catch (error) {
             if (!live()) return;
-            deps.log("voice_tts_retry", { index, attempt, cause: error instanceof Error ? error.name : "unknown" });
+            deps.log("voice_tts_retry", { index, attempt, streamed: chunksSent > 0, cause: error instanceof Error ? error.name : "unknown" });
+            // Parçaların bir kısmı çalındı: yeniden okutmak cümleyi iki kez duyururdu; kalan metin sessiz görünür.
+            if (chunksSent > 0) break;
           }
         }
         if (!live()) return;
         ttsFailed += 1;
-        send({ t: "audio", index, failed: true });
+        send({ t: "audio", index, failed: true, ...(chunksSent > 0 ? { streamed: true } : {}) });
       }),
     );
   };

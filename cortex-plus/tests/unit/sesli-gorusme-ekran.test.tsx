@@ -1,0 +1,320 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { VoiceTurnEvent } from "@/lib/tutor/realtime/config";
+import { VoiceConversation } from "@/lib/tutor/realtime/voice-conversation";
+import { PcmStream, pcm16FromBase64, type PlaybackHandlers, type PlaybackSink } from "@/lib/tutor/realtime/voice-playback";
+import type { CapturedSegment } from "@/lib/tutor/realtime/voice-capture";
+import {
+  CALL_CHIPS,
+  CALL_COPY,
+  EMPTY_CALL_LINES,
+  applyCallUpdate,
+  boardItems,
+  boardKicker,
+  callClockLine,
+} from "@/lib/tutor/realtime/call-screen";
+import type { RealtimeTutorController } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { RealtimeCallScreen } from "@/components/chat/realtime/realtime-call-screen";
+
+/*
+  T-3 (11 Aralık 2026), istemci: tam ekran görüşmenin saf yardımcıları, halkaya dokunma (yalnız öğretmen konuşurken ya
+  da düşünürken; Space / Enter), çiplerin öğrencinin sözü olarak gitmesi, araya girmenin yoklamasız kesinleşmesi ve ilk
+  cümle sesinin akışla çalınması.
+*/
+
+afterEach(() => {
+  cleanup();
+  document.documentElement.classList.remove("cx-call-open");
+});
+
+describe("tam ekran yardımcıları", () => {
+  it("üst satır: kalan dakika, kurucuda SINIRSIZ, hediyede geri sayım", () => {
+    expect(callClockLine({ elapsed: 84, unlimited: false, remainingMinutes: 3, giftSeconds: null })).toBe("01:24 · KALAN 3 DK");
+    expect(callClockLine({ elapsed: 84, unlimited: true, remainingMinutes: null, giftSeconds: null })).toBe("01:24 · SINIRSIZ");
+    expect(callClockLine({ elapsed: 48, unlimited: false, remainingMinutes: 0, giftSeconds: 120 })).toBe("00:48 · HEDİYE · 1:12");
+    expect(callClockLine({ elapsed: 5, unlimited: false, remainingMinutes: null, giftSeconds: null })).toBe("00:05");
+  });
+
+  it("tahta: etiket türden, özette en çok üç madde", () => {
+    expect(boardKicker("summary")).toBe("TAHTA · ÖZET");
+    expect(boardKicker("formula")).toBe("TAHTA · FORMÜL");
+    const card = { id: "c1", kind: "summary" as const, title: "Özet", body: "Bir\nİki\n\nÜç\nDört" };
+    expect(boardItems(card)).toEqual(["Bir", "İki", "Üç"]);
+  });
+
+  it("altyazı: öğrencinin son iki sözü sırayla, öğretmenin okunan ve gelecek kısmı ayrı", () => {
+    let state = { lines: EMPTY_CALL_LINES, userIds: [] as string[] };
+    state = applyCallUpdate(state.lines, { id: "u1", role: "user", text: "Birinci", final: true }, state.userIds);
+    state = applyCallUpdate(state.lines, { id: "u2", role: "user", text: "İkinci", final: true }, state.userIds);
+    expect(state.lines).toMatchObject({ previousUser: "Birinci", lastUser: "İkinci" });
+    state = applyCallUpdate(state.lines, { id: "a1", role: "assistant", text: "Okunan", upcoming: "gelecek", final: false }, state.userIds);
+    expect(state.lines.teacher).toMatchObject({ text: "Okunan", upcoming: "gelecek" });
+  });
+});
+
+function fakeTutor(status: RealtimeTutorController["status"], overrides: Partial<RealtimeTutorController> = {}) {
+  return {
+    status,
+    reconnecting: false,
+    researching: false,
+    muted: false,
+    pushToTalk: false,
+    talkHeld: false,
+    imagesLeft: 10,
+    readLevels: () => ({ input: 0, output: 0 }),
+    interrupt: vi.fn(),
+    sendText: vi.fn(),
+    keepAlive: vi.fn(),
+    toggleMute: vi.fn(),
+    holdToTalk: vi.fn(),
+    releaseTalk: vi.fn(),
+    ...overrides,
+  } as unknown as RealtimeTutorController;
+}
+
+function renderCall(tutor: RealtimeTutorController, extra: Partial<Parameters<typeof RealtimeCallScreen>[0]> = {}) {
+  const handlers = { onMinimize: vi.fn(), onType: vi.fn(), onPhoto: vi.fn(), onEnd: vi.fn() };
+  render(
+    <RealtimeCallScreen
+      tutor={tutor}
+      characterName="Bilge"
+      clockLine="01:24 · KALAN 3 DK"
+      notice={null}
+      idleWarning={false}
+      lines={{ previousUser: null, lastUser: "Pisagor nedir?", teacher: { id: "a", text: "Dik üçgende", upcoming: "kareler toplamı", final: false } }}
+      card={null}
+      settings={null}
+      {...handlers}
+      {...extra}
+    />,
+  );
+  return handlers;
+}
+
+describe("tam ekran görüşme ekranı", () => {
+  it("anlatıyor: halkaya dokunmak sözü keser; Space ve Enter da keser; çip öğrencinin sözü olarak gider", () => {
+    const tutor = fakeTutor("speaking");
+    renderCall(tutor);
+    const dialog = screen.getByRole("dialog", { name: CALL_COPY.dialog });
+    expect(dialog.getAttribute("data-state")).toBe("speaking");
+    expect(screen.getByText("BETA")).toBeTruthy();
+    expect(screen.getByText(CALL_COPY.speakingHint)).toBeTruthy();
+    const ring = screen.getByRole("button", { name: CALL_COPY.interrupt });
+    expect(ring.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(ring);
+    fireEvent.keyDown(ring, { key: " " });
+    fireEvent.keyDown(ring, { key: "Enter" });
+    expect(tutor.interrupt).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: CALL_CHIPS[1] }));
+    expect(tutor.sendText).toHaveBeenCalledWith(CALL_CHIPS[1]);
+    expect(document.documentElement.classList.contains("cx-call-open")).toBe(true);
+  });
+
+  it("düşünüyor: halka keser", () => {
+    const thinking = fakeTutor("thinking");
+    renderCall(thinking);
+    expect(screen.getByText(CALL_COPY.thinking)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: CALL_COPY.interrupt }));
+    expect(thinking.interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it("dinliyor: halka aria-disabled, dokunma kesmez; Esc küçültür (görüşme sürer)", () => {
+    const tutor = fakeTutor("listening");
+    const handlers = renderCall(tutor);
+    expect(screen.getByText(CALL_COPY.listening)).toBeTruthy();
+    expect(screen.getByText("Pisagor nedir?")).toBeTruthy();
+    const ring = screen.getByRole("button", { name: CALL_COPY.interrupt });
+    expect(ring.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(ring);
+    fireEvent.keyDown(ring, { key: "Enter" });
+    expect(tutor.interrupt).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(handlers.onMinimize).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: CALL_COPY.endLabel }));
+    expect(handlers.onEnd).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* Konuşma yöneticisi: halkaya dokunma, çip, akışlı ses                                                             */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+type Stream = { send: (event: VoiceTurnEvent) => void; close: () => void; form: FormData; signal: AbortSignal };
+
+function harness(options: { streaming?: boolean } = {}) {
+  let now = 1_000;
+  const streams: Stream[] = [];
+  const encoder = new TextEncoder();
+  const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(value) {
+        controller = value;
+      },
+    });
+    const signal = init.signal as AbortSignal;
+    signal.addEventListener("abort", () => {
+      try {
+        controller.error(new DOMException("aborted", "AbortError"));
+      } catch {
+        // kapanmış
+      }
+    });
+    streams.push({
+      send: (event) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)),
+      close: () => controller.close(),
+      form: init.body as FormData,
+      signal,
+    });
+    return new Response(body, { status: 200 });
+  });
+  const plays: { key: string; handlers: PlaybackHandlers; stopped: boolean }[] = [];
+  const streamed: { stream: PcmStream; handlers: PlaybackHandlers; stopped: boolean }[] = [];
+  const sink: PlaybackSink = {
+    play: (clip, _rate, handlers) => {
+      const entry = { key: new TextDecoder().decode(clip.data), handlers, stopped: false };
+      plays.push(entry);
+      return () => {
+        entry.stopped = true;
+      };
+    },
+    ...(options.streaming
+      ? {
+          playStream: (stream: PcmStream, handlers: PlaybackHandlers) => {
+            const entry = { stream, handlers, stopped: false };
+            streamed.push(entry);
+            return () => {
+              entry.stopped = true;
+            };
+          },
+        }
+      : {}),
+  };
+  const statuses: string[] = [];
+  const users: string[] = [];
+  const conversation = new VoiceConversation({
+    endpoint: "/api/tutor/realtime-session",
+    sessionId: "sess",
+    fetch: fetchMock as unknown as typeof fetch,
+    now: () => now,
+    sink,
+    speed: () => 1,
+    sleep: async () => undefined,
+    streamAudio: true,
+    callbacks: {
+      status: (status) => statuses.push(status),
+      transcript: (update) => {
+        if (update.role === "user" && update.final) users.push(update.text);
+      },
+      card: () => undefined,
+      researching: () => undefined,
+      retrying: () => undefined,
+      notice: () => undefined,
+      fatal: () => undefined,
+      echo: () => undefined,
+      wake: () => undefined,
+    },
+  });
+  const tick = async () => {
+    for (let index = 0; index < 6; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const segment = (endedAt: number): CapturedSegment => ({ wav: new Uint8Array(64), startedAt: endedAt - 500, endedAt, durationMs: 500, source: "vad" });
+  return {
+    conversation,
+    streams,
+    fetchMock,
+    plays,
+    streamed,
+    statuses,
+    users,
+    tick,
+    segment,
+    clock: {
+      get now() {
+        return now;
+      },
+      set now(value: number) {
+        now = value;
+      },
+    },
+  };
+}
+
+const b64 = (text: string) => Buffer.from(text).toString("base64");
+
+describe("halkaya dokunma ve çip (konuşma yöneticisi)", () => {
+  it("öğretmen konuşurken interruptNow: istek iptal, ses durur, yoklama turu GİTMEZ, durum dinliyor", async () => {
+    const h = harness();
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1_000));
+    await h.tick();
+    h.streams[0]!.send({ t: "stt", text: "Soru", uncertain: [], model: "m", fallback: false });
+    h.streams[0]!.send({ t: "sentence", index: 0, text: "Bir iki üç dört beş altı." });
+    h.streams[0]!.send({ t: "audio", index: 0, audio: b64("c0"), mime: "audio/mpeg" });
+    await h.tick();
+    h.clock.now = 2_000;
+    h.plays[0]!.handlers.onStart(2_000);
+    h.clock.now = 2_600;
+    expect(h.conversation.interruptNow()).toBe(true);
+    expect(h.streams[0]!.signal.aborted).toBe(true);
+    expect(h.plays[0]!.stopped).toBe(true);
+    await h.tick();
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.statuses.at(-1)).toBe("listening");
+    // Cevap vermeyen öğretmende hiçbir şey yapmaz.
+    expect(h.conversation.interruptNow()).toBe(false);
+  });
+
+  it("sendText: süren cevap kesilir, metin öğrencinin sözü olarak gider (ses yok)", async () => {
+    const h = harness();
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1_000));
+    await h.tick();
+    h.streams[0]!.send({ t: "stt", text: "İlk soru", uncertain: [], model: "m", fallback: false });
+    h.streams[0]!.send({ t: "sentence", index: 0, text: "Cevap başlıyor." });
+    await h.tick();
+    expect(h.conversation.sendText("Örnek ver")).toBe(true);
+    await h.tick();
+    expect(h.streams[0]!.signal.aborted).toBe(true);
+    const form = h.streams[1]!.form;
+    expect(form.getAll("audio")).toHaveLength(0);
+    expect(JSON.parse(String(form.get("priorText")))).toEqual(["Örnek ver"]);
+    expect(h.users).toEqual(["İlk soru", "Örnek ver"]);
+    expect(h.conversation.sendText("   ")).toBe(false);
+  });
+});
+
+describe("akışlı ilk cümle sesi", () => {
+  it("çalıcı akışı destekliyorsa istek stream=1 taşır; parçalar tek akışa eklenir, bitiş işaretinde kapanır", async () => {
+    const h = harness({ streaming: true });
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1_000));
+    await h.tick();
+    expect(h.streams[0]!.form.get("stream")).toBe("1");
+    const pcm = (values: number[]) => Buffer.from(new Int16Array(values).buffer).toString("base64");
+    h.streams[0]!.send({ t: "stt", text: "Soru", uncertain: [], model: "m", fallback: false });
+    h.streams[0]!.send({ t: "sentence", index: 0, text: "Merhaba." });
+    h.streams[0]!.send({ t: "audio_chunk", index: 0, pcm: pcm([1, 2, 3]) });
+    h.streams[0]!.send({ t: "audio_chunk", index: 0, pcm: pcm([4, -5]) });
+    await h.tick();
+    expect(h.streamed).toHaveLength(1);
+    expect(h.plays).toHaveLength(0);
+    const stream = h.streamed[0]!.stream;
+    expect(stream.samples).toBe(5);
+    expect(stream.ended).toBe(false);
+    h.streams[0]!.send({ t: "audio", index: 0, streamed: true, mime: "audio/wav" });
+    await h.tick();
+    expect(stream.ended).toBe(true);
+    expect(Array.from(stream.take().flatMap((part) => Array.from(part)))).toEqual([1, 2, 3, 4, -5]);
+  });
+
+  it("akış desteklenmiyorsa istek stream taşımaz; base64 PCM çözümü işaretli", async () => {
+    const h = harness();
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1_000));
+    await h.tick();
+    expect(h.streams[0]!.form.get("stream")).toBeNull();
+    expect(Array.from(pcm16FromBase64(Buffer.from([0xff, 0xff, 0x01, 0x00]).toString("base64")))).toEqual([-1, 1]);
+  });
+});

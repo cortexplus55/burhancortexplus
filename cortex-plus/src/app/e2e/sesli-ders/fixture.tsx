@@ -19,11 +19,16 @@ export function SesliDersFixture({
   dock,
   theme,
   autoStart,
+  fullscreen = false,
+  gift = null,
 }: {
   endpoint: string;
   dock: "inline" | "bottom";
   theme: "dark" | "light";
   autoStart: boolean;
+  /** Tam ekran görüşme: "auto" ürünün kuralı (uygulamada ve 768 px'e kadar; `/e2e/sesli-gorusme`); eski fikstür ince çubukta. */
+  fullscreen?: boolean | "auto";
+  gift?: boolean | null;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [ended, setEnded] = useState<RealtimeEndResult | null>(null);
@@ -82,6 +87,8 @@ export function SesliDersFixture({
             endpoint={endpoint}
             dock={dock}
             autoStart={autoStart}
+            fullscreen={fullscreen === "auto" ? undefined : fullscreen}
+            gift={gift}
             onTranscript={onTranscript}
             onBoardCard={(card) => setEntries((current) => [...current, { kind: "card", card }])}
             onEnded={(result) => setEnded(result)}

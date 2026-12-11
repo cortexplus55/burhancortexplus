@@ -160,15 +160,22 @@ export type SpeakInput = {
   speed?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /**
+   * Akışlı seslendirme (11 Aralık 2026, T-3; yalnız Realtime modeli): ses parçaları geldikçe (ham PCM, 16 bit, 24 kHz).
+   * Ses dinleyiciye ulaştığı için birebir okuma kontrolü yeniden okutmaz (yalnız günlüğe yazar). Konuşma ucu modelinde
+   * çağrılmaz (bütün ses sonda döner).
+   */
+  onAudioChunk?: (pcm24k: Buffer) => void;
 };
 
-/** Tek modelle tek deneme; birebir okuma kontrolü dahil (Realtime'da tutmazsa bir kez daha). */
+/** Tek modelle tek deneme; birebir okuma kontrolü dahil (Realtime'da tutmazsa bir kez daha; akışlıda yeniden okutmaz). */
 async function speakOnce(model: string, input: SpeakInput, apiKey: string): Promise<SynthResult> {
   const timeoutMs = input.timeoutMs ?? TTS_LINE_TIMEOUT_MS;
   if (isRealtimeModel(model)) {
     let best: { pcm: Buffer; score: number } | null = null;
     const usage: SpeechUsageRow[] = [];
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    const streaming = typeof input.onAudioChunk === "function";
+    for (let attempt = 0; attempt < (streaming ? 1 : 2); attempt += 1) {
       const result = await speakWithRealtime({
         apiKey,
         model,
@@ -178,12 +185,13 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
         speed: input.speed,
         timeoutMs,
         signal: input.signal,
+        ...(streaming ? { onAudioDelta: input.onAudioChunk } : {}),
       });
       usage.push(...realtimeUsageRows(model, result.usage));
       const score = verbatimScore(input.text, result.transcript);
       if (!best || score > best.score) best = { pcm: result.pcm, score };
       if (score >= VERBATIM_MIN_SCORE) break;
-      console.warn("tts_verbatim_mismatch", { model, attempt, score: Number(score.toFixed(2)), chars: input.text.length });
+      console.warn("tts_verbatim_mismatch", { model, attempt, streaming, score: Number(score.toFixed(2)), chars: input.text.length });
     }
     // 24 kHz → 16 kHz (`STORED_PCM_RATE`): konuşma için yeterli, dosya üçte bir küçük.
     const pcm = resamplePcm16(best!.pcm, REALTIME_PCM_RATE, STORED_PCM_RATE);

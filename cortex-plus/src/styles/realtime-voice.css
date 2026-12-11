@@ -477,6 +477,9 @@
 .cx-rv-settings {
   position: relative;
   display: inline-flex;
+  /* Şerit dar ekranda ikinci satıra kırılsa da (T-3'te "BETA" eklendi) düğme sağda kalır; sağa hizalı panel
+     ekrandan taşmaz. */
+  margin-left: auto;
 }
 
 /* Dokunma hedefi 44 px (ses çubuğunun bütün düğmeleri gibi); şerit bu yüzden biraz yükselir. */
@@ -899,4 +902,32 @@
 .cx-rv-settings-panel[data-placement="up"] {
   top: auto;
   bottom: calc(100% + 8px);
+}
+
+/* Tam ekran görüşmeyle (11 Aralık 2026, T-3): şeritte "Beta", küçültülmüş çubukta yazarak sorma satırı. */
+.cx-rv-info-beta {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--cx-text-secondary, currentColor);
+  border: 1px solid var(--cx-border, currentColor);
+  border-radius: 6px;
+  padding: 0 5px;
+}
+.cx-rv-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.cx-rv-type-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--cx-border, rgba(127, 127, 127, 0.35));
+  background: var(--cx-bg-2, transparent);
+  color: inherit;
+  font-size: 16px;
 }

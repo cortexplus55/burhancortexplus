@@ -3,8 +3,22 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Camera, Mic, MicOff, Plus, RotateCcw, Square, X } from "lucide-react";
+import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+import { RealtimeCallScreen } from "@/components/chat/realtime/realtime-call-screen";
+import { useNativeApp } from "@/lib/platform/use-native-app";
+import {
+  CALL_COPY,
+  CALL_FULLSCREEN_MAX_WIDTH,
+  EMPTY_CALL_LINES,
+  VOICE_BETA,
+  VOICE_BETA_LABEL,
+  applyCallUpdate,
+  callClockLine,
+  type CallLines,
+} from "@/lib/tutor/realtime/call-screen";
+import { VOICE_GIFT_END_COPY, VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
+import { markVoiceGiftUsed } from "@/lib/tutor/realtime/voice-gift-client";
 import { RealtimeVoiceSettings } from "@/components/chat/realtime/realtime-voice-settings";
 import { getCreditState, subscribeCredits } from "@/lib/credits/wallet-store";
 import {
@@ -80,7 +94,34 @@ export type RealtimeVoiceBarProps = {
   className?: string;
   /** Üst bilgi şeridinin çizileceği yuva (sohbet ekranının üstü); verilmezse çubuğun içinde. */
   infoTarget?: HTMLElement | null;
+  /**
+   * İlk 2 dakika hediye (11 Aralık 2026, T-3): true öğrenci hediye rozetini gördü (hak yoksa kredili açılmaz), false
+   * hediye istenmiyor; verilmezse sunucu karar verir.
+   */
+  gift?: boolean | null;
+  /**
+   * Tam ekran görüşme (11 Aralık 2026, T-3). Verilmezse uygulamada ve 768 px'e kadar tam ekran, üstünde bugünkü çubuk.
+   */
+  fullscreen?: boolean;
 };
+
+const NARROW_QUERY = `(max-width: ${CALL_FULLSCREEN_MAX_WIDTH}px)`;
+
+function subscribeNarrow(listener: () => void) {
+  if (typeof window === "undefined" || !window.matchMedia) return () => undefined;
+  const query = window.matchMedia(NARROW_QUERY);
+  query.addEventListener?.("change", listener);
+  return () => query.removeEventListener?.("change", listener);
+}
+
+/** Bu genişlikte tam ekran mı (sunucuda ve hidrasyonda false). */
+function useNarrowScreen(): boolean {
+  return useSyncExternalStore(
+    subscribeNarrow,
+    () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(NARROW_QUERY).matches : false),
+    () => false,
+  );
+}
 
 export const STATUS_TEXT: Record<Exclude<RealtimeTutorStatus, "error">, string> = {
   idle: "Sesli derse hazır",
@@ -124,6 +165,7 @@ function SessionInfo({
         {formatElapsed(elapsed ?? 0)}
       </span>
       {remaining ? <span className="cx-rv-info-left">{remaining}</span> : null}
+      {VOICE_BETA ? <span className="cx-rv-info-beta">{VOICE_BETA_LABEL}</span> : null}
       <span className="cx-rv-info-badge" data-status={status}>
         <span className="cx-rv-info-dot" aria-hidden="true" />
         {muted && status === "listening" ? "Mikrofon kapalı" : SESSION_BADGE[status]}
@@ -168,6 +210,7 @@ function VoiceOrb({ mode, readLevels }: { mode: OrbMode; readLevels: () => { inp
 
 const PROBLEM_ACTION: Record<RealtimeTutorProblem, "credits" | "retry"> = {
   credits: "credits",
+  gift_unavailable: "credits",
   mic_denied: "retry",
   mic_missing: "retry",
   network: "retry",
@@ -206,22 +249,41 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     onEnded(result);
   };
 
+  // Tam ekran görüşmenin satırları (öğrencinin son sözleri, öğretmenin sözü); sohbetin akışına giden güncellemelerin aynısı.
+  const [call, setCall] = useState<{ lines: CallLines; userIds: string[] }>({ lines: EMPTY_CALL_LINES, userIds: [] });
+  // Hediye bittikten sonraki "Devam et" aynı sohbette sürer (kaydedilen konuşmanın kimliği).
+  const [continuedConversation, setContinuedConversation] = useState<string | null>(null);
+
   const tutor = useRealtimeTutor({
-    conversationId: props.conversationId ?? null,
+    conversationId: continuedConversation ?? props.conversationId ?? null,
     prepId: props.prepId ?? null,
     endpoint: props.endpoint,
     deps: props.deps,
-    onTranscript: props.onTranscript,
+    onTranscript: (turn) => {
+      setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
+      props.onTranscript(turn);
+    },
     onBoardCard: props.onBoardCard,
     voice: prefs.voice,
     speed: prefs.speed,
     pushToTalk: prefs.pushToTalk,
+    gift: props.gift ?? null,
     onEnded: (result) => {
       lastResultRef.current = result;
-      // Normal bitiş (öğrenci, yeni oturum, uzun sessizlik): çubuğun işi bitti. Hata ya da davet: öğrenci paneli kapatınca.
+      if (result.reason === "gift") markVoiceGiftUsed();
+      // Normal bitiş (öğrenci, yeni oturum, uzun sessizlik): çubuğun işi bitti. Hata, kredi daveti ve hediye bitişi:
+      // öğrenci pencereyi kapatınca.
       if (result.reason === "user" || result.reason === "replaced" || result.reason === "idle") report(result);
     },
   });
+
+  const nativeApp = useNativeApp();
+  const narrow = useNarrowScreen();
+  const fullscreenCapable = props.fullscreen ?? (nativeApp || narrow);
+  const [expanded, setExpanded] = useState(true);
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState("");
+  const typeRef = useRef<HTMLInputElement>(null);
 
   // Kurulunca bağlanır. Geliştirme modunda React bileşeni kurup söküp yeniden kurar: söküm oturumu kapatır (kancanın
   // temizliği), yeniden kurulum yeniden başlatır; yarıda kalan ilk başlatma kendi sırasını bilip çekilir.
@@ -284,13 +346,35 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     );
   };
 
-  const restart = () => {
+  const restart = (startOptions?: { gift?: boolean | null }) => {
     reportedRef.current = false;
     lastResultRef.current = null;
     setNotice(null);
+    setTyping(false);
+    setExpanded(true);
+    setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
     setSessionVoice(prefs.voice);
-    void tutor.start();
+    void tutor.start(startOptions);
+  };
+
+  /** Hediye bitti: kredili devam (öğrenci onayladı); aynı sohbette sürer. */
+  const continuePaid = () => {
+    const savedId = lastResultRef.current?.conversationId ?? null;
+    if (savedId) setContinuedConversation(savedId);
+    restart({ gift: false });
+  };
+
+  const sendTyped = () => {
+    const text = typed.trim();
+    if (!text) return;
+    if (tutor.sendText(text)) setTyped("");
+  };
+
+  const openTyping = () => {
+    setExpanded(false);
+    setTyping(true);
+    window.setTimeout(() => typeRef.current?.focus(), 0);
   };
 
   const upgrade = () => {
@@ -317,7 +401,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
                 ? MUTED_TEXT
                 : STATUS_TEXT[tutor.status];
 
-  const problem = tutor.status === "error" ? tutor.problem : null;
+  // Hediye hakkı yoksa (gift_unavailable) kendi penceresi çizilir; çubuğun hata satırı ve düğmeleri çizilmez.
+  const problem = tutor.status === "error" && tutor.problem !== "gift_unavailable" ? tutor.problem : null;
   const action = problem ? PROBLEM_ACTION[problem] : null;
 
   // Kalan süre: bağlanmadan cüzdanın toplamı, bağlandıktan sonra sunucunun her dakika bildirdiği bakiye.
@@ -349,6 +434,75 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     />
   ) : null;
 
+  // Hediye bitti ya da hak yok: kredili devam penceresi (kredisi yetiyorsa "Devam et", yetmiyorsa "Kredi al").
+  const giftEnded = tutor.status === "ended" && tutor.endReason === "gift";
+  const giftUnavailable = tutor.status === "error" && tutor.problem === "gift_unavailable";
+  const balanceForNext = tutor.credits ?? wallet?.totalCredits ?? null;
+  const canContinue = unlimited || (balanceForNext !== null && balanceForNext >= REALTIME_MINUTE_CREDITS);
+  const giftPanel =
+    giftEnded || giftUnavailable ? (
+      <div className="cx-call-sheet" role="dialog" aria-modal="true" aria-label={VOICE_GIFT_END_COPY.title} data-gift-end="">
+        <p className="cx-call-sheet-title">{giftEnded ? VOICE_GIFT_END_COPY.title : (tutor.message ?? "")}</p>
+        <p className="cx-call-sheet-body">{giftEnded ? VOICE_GIFT_END_COPY.body : CREDIT_INVITE_BODY}</p>
+        {canContinue ? (
+          <button type="button" className="cx-call-sheet-primary" onClick={continuePaid}>
+            {VOICE_GIFT_END_COPY.continueLabel(REALTIME_MINUTE_CREDITS)}
+          </button>
+        ) : onUpgrade ? (
+          <button type="button" className="cx-call-sheet-primary" onClick={upgrade}>
+            Kredi al
+          </button>
+        ) : (
+          <Link href={PAY_HREF} className="cx-call-sheet-primary" onClick={close}>
+            Kredi al
+          </Link>
+        )}
+        <button type="button" className="cx-call-sheet-secondary" onClick={close}>
+          {VOICE_GIFT_END_COPY.closeLabel}
+        </button>
+      </div>
+    ) : null;
+
+  const callNotice = tutor.reconnecting
+    ? REALTIME_RECONNECTING_TEXT
+    : tutor.idleWarning
+      ? REALTIME_IDLE_WARNING
+      : tutor.giftEnding
+        ? VOICE_GIFT_ENDING_NOTICE
+        : tutor.lowCredit
+          ? LOW_CREDIT_WARNING
+          : (notice ?? tutor.notice);
+  const remainingMinutes = (() => {
+    const value = remainingTalk({
+      unlimited,
+      credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
+      paidMinutes: tutor.paidMinutes,
+      elapsedSeconds: tutor.elapsed,
+      minuteSeconds: tutor.minuteSeconds,
+    });
+    return value.kind === "minutes" ? value.minutes : null;
+  })();
+  const callActive =
+    tutor.status === "connecting" || tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking";
+  const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable);
+  const callScreen = showCall ? (
+    <RealtimeCallScreen
+      tutor={tutor}
+      characterName={teacherCharacterByVoice(sessionVoice).name}
+      clockLine={callClockLine({ elapsed: tutor.elapsed, unlimited, remainingMinutes, giftSeconds: tutor.giftSeconds })}
+      notice={callNotice}
+      idleWarning={live && tutor.idleWarning}
+      lines={call.lines}
+      card={tutor.cards[tutor.cards.length - 1] ?? null}
+      settings={settings}
+      onMinimize={() => setExpanded(false)}
+      onType={openTyping}
+      onPhoto={() => pickImage(fileRef.current)}
+      onEnd={tutor.stop}
+      overlay={giftPanel ? <div className="cx-call-overlay">{giftPanel}</div> : null}
+    />
+  ) : null;
+
   return (
     <section
       className={["cx-rv", props.className].filter(Boolean).join(" ")}
@@ -356,6 +510,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       data-status={tutor.status}
       aria-label="Canlı sesli ders"
     >
+      {callScreen}
       {info && props.infoTarget ? createPortal(info, props.infoTarget) : info}
       {showBoard && tutor.cards.length ? (
         <div className="cx-rv-board" aria-label="Tahta">
@@ -366,7 +521,36 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       ) : null}
 
       <div className="cx-rv-panel">
-        {problem === "credits" ? (
+        {giftPanel && !showCall ? giftPanel : null}
+        {typing && live ? (
+          <form
+            className="cx-rv-type"
+            onSubmit={(event) => {
+              event.preventDefault();
+              sendTyped();
+            }}
+          >
+            <input
+              ref={typeRef}
+              className="cx-rv-type-input"
+              value={typed}
+              placeholder={CALL_COPY.typePlaceholder}
+              aria-label={CALL_COPY.typeLabel}
+              enterKeyHint="send"
+              onChange={(event) => setTyped(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setTyping(false);
+                }
+              }}
+            />
+            <button type="submit" className="cx-rv-icon cx-glass" aria-label={CALL_COPY.typeSend} disabled={!typed.trim()}>
+              <SendHorizontal aria-hidden="true" />
+            </button>
+          </form>
+        ) : null}
+        {giftPanel ? null : problem === "credits" ? (
           <div className="cx-rv-invite" role="status">
             <p className="cx-rv-invite-title">{CREDIT_INVITE_TITLE}</p>
             {tutor.message ? <p className="cx-rv-invite-body">{tutor.message}</p> : null}
@@ -448,7 +632,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
                   </Link>
                 )
               ) : (
-                <button type="button" className="cx-rv-cta cx-glass" onClick={restart}>
+                <button type="button" className="cx-rv-cta cx-glass" onClick={() => restart()}>
                   <RotateCcw aria-hidden="true" />
                   Yeniden dene
                 </button>
@@ -457,9 +641,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
                 <X aria-hidden="true" />
               </button>
             </div>
-          ) : tutor.status === "ended" || tutor.status === "idle" ? (
+          ) : giftPanel ? null : tutor.status === "ended" || tutor.status === "idle" || tutor.status === "error" ? (
             <div className="cx-rv-actions">
-              <button type="button" className="cx-rv-cta cx-glass" onClick={restart}>
+              <button type="button" className="cx-rv-cta cx-glass" onClick={() => restart()}>
                 <Mic aria-hidden="true" />
                 {tutor.status === "idle" ? "Konuşmaya başla" : "Yeniden konuş"}
               </button>
@@ -501,6 +685,19 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
                   </button>
                 )}
               </div>
+              {fullscreenCapable ? (
+                <button
+                  type="button"
+                  className="cx-rv-icon cx-glass"
+                  aria-label={CALL_COPY.restore}
+                  onClick={() => {
+                    setTyping(false);
+                    setExpanded(true);
+                  }}
+                >
+                  <Maximize2 aria-hidden="true" />
+                </button>
+              ) : null}
               <button type="button" className="cx-rv-stop" aria-label="Dersi bitir" onClick={tutor.stop}>
                 <Square aria-hidden="true" />
               </button>

@@ -29,6 +29,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "email.smtp_probe": "Yedek SMTP gönderim testi yapıldı",
   "email.lifecycle_test": "Otomatik e-posta denemesi gönderildi",
   "email.referral_cap.saved": "Davet hediyesi günlük tavanı değiştirildi",
+  "voice.gift_cap.saved": "Sesli öğretmen hediyesinin günlük tavanı değiştirildi",
   "cockpit.fx_rate.saved": "Dolar kuru kaydedildi",
   "cockpit.spend_cap.saved": "Günlük harcama tavanı kaydedildi",
   "founder_cockpit.settings.saved": "Kurucu Kokpiti ayarları kaydedildi",

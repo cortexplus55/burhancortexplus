@@ -1773,3 +1773,27 @@ html:has(.cx-v3-thread) body {
   height: 0;
   z-index: 8;
 }
+
+/* Sesli görüşme girişi (11 Aralık 2026, T-3): "Beta" etiketi ve "İlk 2 dakika hediye" rozeti. */
+.cx-v3-beta {
+  margin-left: 2px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  opacity: 0.85;
+}
+.cx-v3-talk-badge {
+  margin: 6px 4px 0 auto;
+  width: max-content;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f5b14c;
+  background: color-mix(in srgb, #f5b14c 14%, transparent);
+}
+.cx-v3-action[data-mode="talk"]:has(.cx-v3-beta) {
+  width: 8rem;
+}

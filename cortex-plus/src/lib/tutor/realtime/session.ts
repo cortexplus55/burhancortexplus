@@ -5,12 +5,16 @@ import { z } from "zod";
 import { deductCredits, refundCreditsByKey, type DeductResult } from "@/lib/credits/service";
 import { readVoiceBalance, resolveRealtimeAccess } from "@/lib/tutor/realtime/access";
 import {
+  GRACE_MS,
   billedSeconds,
   chargedMinutes,
+  coveredMinutes,
+  giftMinuteKey,
   minuteChargeKey,
   nextMinuteAffordable,
   paidUntilMs,
   refundPlan,
+  technicalEnd,
   tickDecision,
   turnWindowOpen,
   watchdogDueMs,
@@ -42,6 +46,13 @@ import { loadVoiceContext, saveVoiceConversation, type VoiceContext } from "@/li
 import { defaultRealtimeStore, type RealtimeSessionState, type RealtimeStore } from "@/lib/tutor/realtime/store";
 import { composeSavedTurns, type SavedTurn } from "@/lib/tutor/realtime/transcript";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
+import { claimVoiceGift, releaseVoiceGift, voiceGiftStatus } from "@/lib/tutor/realtime/voice-gift";
+import {
+  VOICE_GIFT_CAP_MESSAGE,
+  VOICE_GIFT_MINUTES,
+  VOICE_GIFT_SECONDS,
+  type VoiceGiftStatus,
+} from "@/lib/tutor/realtime/voice-gift-rules";
 
 /*
   Canlı sesli öğretmenin sunucu akışı (21 Kasım 2026; ücret 3 Aralık 2026 Merkezi Kredi; 4 Aralık 2026'dan beri yazı
@@ -63,6 +74,10 @@ import { teacherCharacterByVoice } from "@/lib/teacher/characters";
   - /end: çağrıyı kapatır, ilk 5 sn'de teknik hatayla kopan görüşmenin ilk dakikasını iade eder, konuşmayı sohbete
     yazar, gider satırlarını kaydeder (her biri bir kez).
   - Aynı öğrencinin açık oturumu varsa yenisi açılırken eskisi kapanır (sayfa yenilendi, ikinci sekme).
+  - İlk 2 dakika hediye (11 Aralık 2026, T-3; `voice-gift.ts`): hakkı duran öğrencinin oturumu "gift" açılır (bakiye
+    gerekmez). Hak /connected'da alınır; ilk iki dakika "gift" dakikası olarak yazılır, kredi düşmez. Üçüncü dakika
+    istenince görüşme temizce biter (`gift_over`): kesinti öğrenci yeni bir oturumu onaylamadan başlamaz. Bağlantıdan
+    sonraki ilk 5 sn'de teknik hatayla biten görüşmede hak geri verilir.
 */
 
 export type MinuteChargeInput = { userId: string; sessionId: string; minute: number; key: string };
@@ -84,6 +99,14 @@ export type RealtimeDeps = {
   refund: (service: SupabaseClient, input: { userId: string; key: string; reason: string }) => Promise<{ ok: boolean; refunded: number }>;
   loadContext: typeof loadVoiceContext;
   saveConversation: typeof saveVoiceConversation;
+  /** İlk 2 dakika hediye. Verilmezse hediye yok (testler ve eski çağıranlar bugünkü kredili yolu koşar). */
+  gift?: GiftDeps;
+};
+
+export type GiftDeps = {
+  status: (service: SupabaseClient, userId: string) => Promise<VoiceGiftStatus>;
+  claim: (service: SupabaseClient, input: { userId: string; sessionId: string }) => Promise<VoiceGiftStatus>;
+  release: (service: SupabaseClient, input: { userId: string; sessionId: string }) => Promise<boolean>;
 };
 
 export function defaultRealtimeDeps(overrides: Partial<RealtimeDeps> = {}): RealtimeDeps {
@@ -108,6 +131,7 @@ export function defaultRealtimeDeps(overrides: Partial<RealtimeDeps> = {}): Real
       refundCreditsByKey(service, { userId: input.userId, originalIdempotencyKey: input.key, reason: input.reason }),
     loadContext: loadVoiceContext,
     saveConversation: saveVoiceConversation,
+    gift: { status: voiceGiftStatus, claim: claimVoiceGift, release: releaseVoiceGift },
     ...overrides,
   };
 }
@@ -118,6 +142,18 @@ const refusal = (status: number, code: RealtimeFailureCode): Outcome<RealtimeFai
   status,
   body: { ok: false, code, message: REFUSAL_MESSAGE[code] },
 });
+
+/** Hediye yok (öğrenci hediyeyle başlamak istedi): tavan dolduysa ona özel cümle; kredili yol açık. */
+function giftRefusal(status: VoiceGiftStatus | null): Outcome<RealtimeFailure> {
+  return {
+    status: 409,
+    body: {
+      ok: false,
+      code: "gift_unavailable",
+      message: status === "cap" ? VOICE_GIFT_CAP_MESSAGE : REFUSAL_MESSAGE.gift_unavailable,
+    },
+  };
+}
 
 /** 402 `INSUFFICIENT_CREDITS`: gereken (15), mevcut, eksik. */
 function insufficient(available: number): Outcome<RealtimeFailure> {
@@ -161,14 +197,16 @@ function current(state: RealtimeSessionState): boolean {
 }
 
 function minuteOk(state: RealtimeSessionState, minute: number): Outcome<RealtimeMinuteOk> {
+  const gift = state.access === "gift";
   return {
     status: 200,
     body: {
       ok: true,
       minute,
-      paidSeconds: minute * REALTIME_MINUTE_SECONDS,
+      paidSeconds: gift ? VOICE_GIFT_SECONDS : minute * REALTIME_MINUTE_SECONDS,
       balance: state.exempt ? null : state.balance,
       nextAffordable: nextMinuteAffordable(state.balance, state.exempt),
+      ...(gift ? { giftSeconds: VOICE_GIFT_SECONDS } : {}),
     },
   };
 }
@@ -238,6 +276,18 @@ async function finalize(
       state.connectedAt === null ? input.at : Math.min(input.at, paidUntilMs(state.connectedAt, state.minutes.length));
     const refunds = refundPlan({ connectedAt: state.connectedAt, minutes: state.minutes, endedAt, reason: input.reason });
     await refundMinutes(service, deps, state, refunds, input.reason === "disconnected" || input.reason === "error" ? "grace_disconnect" : "minute_not_started");
+    // Hediye: bağlantıdan sonraki ilk saniyelerde teknik hatayla biten görüşmede hak geri verilir (bir kez).
+    if (
+      state.gift?.claimed &&
+      !state.gift.released &&
+      state.connectedAt !== null &&
+      technicalEnd(input.reason) &&
+      endedAt - state.connectedAt < GRACE_MS
+    ) {
+      const released = deps.gift ? await deps.gift.release(service, { userId: state.userId, sessionId: state.id }).catch(() => false) : false;
+      if (released) state.gift.released = true;
+      else console.warn("voice_gift_release_failed", { sessionId: state.id });
+    }
     state.endedAt = endedAt;
   } else {
     // Eski oturum (yayın anında açıktı): eski ayırmalar takılı ayırma temizliğiyle öğrenci lehine kapanır.
@@ -299,7 +349,7 @@ export async function runRealtimeWatchdog(
       if (moved(latest)) return "extended" as const;
       // Bağlantı hiç bildirilmedi: kredi düşmedi, oturum kapanır. Bağlandıysa süre uzamadı.
       await finalize(service, deps, latest, {
-        reason: latest.connectedAt === null ? "disconnected" : "watchdog",
+        reason: latest.connectedAt === null ? "disconnected" : latest.access === "gift" ? "gift" : "watchdog",
         at: deps.now(),
       });
       await deps.store.put(latest);
@@ -361,6 +411,12 @@ export const voiceCreateBodySchema = z.object({
   voice: z.enum(REALTIME_VOICE_IDS).optional(),
   /** Başlangıç konuşma hızı (her tur kendi hızını gönderir). */
   speed: z.number().min(0.5).max(1.5).optional(),
+  /**
+   * İlk 2 dakika hediye (11 Aralık 2026). true: öğrenci hediyeyle başlıyor (rozet gördü); hak yoksa oturum kredili
+   * açılmaz, 409 `gift_unavailable` döner. false: hediye istenmiyor (hediye bittikten sonraki "Devam et").
+   * Verilmezse (eski sekme) hak duruyorsa hediye, yoksa kredili.
+   */
+  gift: z.boolean().optional(),
 });
 
 export type VoiceCreateResponse =
@@ -368,6 +424,8 @@ export type VoiceCreateResponse =
       ok: true;
       sessionId: string;
       access: RealtimeAccess;
+      /** Hediye oturumunda kredisiz süre (saniye). */
+      giftSeconds?: number;
       minuteSeconds: number;
       minuteCredits: number;
       warnSeconds: number;
@@ -390,8 +448,13 @@ export async function createVoiceSession(
   if (!deps.apiKey) return refusal(503, "unavailable");
   const { userId, body } = input;
   const decision = await deps.access(service, userId);
-  const access: RealtimeAccess = decision.kind;
+  let access: RealtimeAccess = decision.kind;
   if (access !== "founder") {
+    const giftStatus = body.gift !== false && deps.gift ? await deps.gift.status(service, userId).catch(() => "unknown" as const) : null;
+    if (giftStatus === "eligible") access = "gift";
+    else if (body.gift === true) return giftRefusal(giftStatus);
+  }
+  if (access === "paid") {
     const balance = await deps.balance(service, userId);
     if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
   }
@@ -431,6 +494,7 @@ export async function createVoiceSession(
     endReason: null,
     conversationId: context.conversationId,
     prepId: context.prepId,
+    ...(access === "gift" ? { gift: { claimed: false, released: false } } : {}),
     saved: false,
     savedConversationId: null,
     instructions: context.instructions,
@@ -447,10 +511,11 @@ export async function createVoiceSession(
       ok: true,
       sessionId,
       access,
+      ...(access === "gift" ? { giftSeconds: VOICE_GIFT_SECONDS } : {}),
       minuteSeconds: REALTIME_MINUTE_SECONDS,
       minuteCredits: REALTIME_MINUTE_CREDITS,
       warnSeconds: REALTIME_WARN_SECONDS,
-      maxSeconds: REALTIME_MAX_SESSION_SECONDS,
+      maxSeconds: access === "gift" ? VOICE_GIFT_SECONDS : REALTIME_MAX_SESSION_SECONDS,
       tickLeadSeconds: REALTIME_TICK_LEAD_SECONDS,
       boardCardMax: BOARD_CARD_MAX,
     },
@@ -472,10 +537,12 @@ export async function loadVoiceTurnState(
     return { ok: false, outcome: refusal(404, "session_gone") };
   }
   if (state.status === "ended") {
-    return { ok: false, outcome: refusal(409, state.endReason === "quota" ? "quota" : "session_gone") };
+    const code = state.endReason === "quota" ? "quota" : state.endReason === "gift" ? "gift_over" : "session_gone";
+    return { ok: false, outcome: refusal(409, code) };
   }
   if (!turnWindowOpen({ connectedAt: state.connectedAt, minutes: state.minutes.length, now: deps.now() })) {
-    return { ok: false, outcome: refusal(409, state.connectedAt === null ? "session_gone" : "quota") };
+    const code = state.connectedAt === null ? "session_gone" : state.access === "gift" ? "gift_over" : "quota";
+    return { ok: false, outcome: refusal(409, code) };
   }
   return { ok: true, state };
 }
@@ -500,8 +567,9 @@ export async function connectRealtimeSession(
       if (!state || state.userId !== userId || !current(state)) return refusal(404, "session_gone");
       if (state.status === "ended") return refusal(409, state.endReason === "quota" ? "quota" : "session_gone");
       // Aynı bildirim yeniden geldi: ilk dakika bir kez düşer.
-      if (state.connectedAt !== null) return minuteOk(state, Math.max(1, state.minutes.length));
+      if (state.connectedAt !== null) return minuteOk(state, state.access === "gift" ? 1 : Math.max(1, state.minutes.length));
       const now = deps.now();
+      if (state.access === "gift") return connectGift(service, deps, state, now);
       const charged = await chargeMinute(service, deps, state, 1);
       if (charged.kind === "insufficient") {
         await finalize(service, deps, state, { reason: "quota", at: now });
@@ -520,6 +588,37 @@ export async function connectRealtimeSession(
     },
     () => refusal(503, "busy"),
   );
+}
+
+/**
+ * Hediye oturumunun bağlantısı: hak şimdi alınır (kilit altında). Alındıysa ilk iki dakika "gift" dakikası olarak yazılır
+ * (kredi düşmez); alınamadıysa (bu arada tavan doldu, başka hesap aynı kutuyla aldı) oturum 0 Kredi ile kapanır ve
+ * öğrenci kredili yolu seçer: kesinti onaysız başlamaz.
+ */
+async function connectGift(
+  service: SupabaseClient,
+  deps: RealtimeDeps,
+  state: RealtimeSessionState,
+  now: number,
+): Promise<Outcome<RealtimeConnectedResponse>> {
+  const status = deps.gift ? await deps.gift.claim(service, { userId: state.userId, sessionId: state.id }).catch(() => "unknown" as const) : "off";
+  if (status !== "claimed") {
+    await finalize(service, deps, state, { reason: "gift", at: now });
+    await deps.store.put(state);
+    console.info("voice_gift_unavailable", { sessionId: state.id, status });
+    return giftRefusal(status);
+  }
+  state.gift = { claimed: true, released: false };
+  for (let minute = 1; minute <= VOICE_GIFT_MINUTES; minute += 1) {
+    state.minutes.push({ minute, key: giftMinuteKey(state.id, minute), charged: 0, settle: "gift" });
+  }
+  state.connectedAt = now;
+  // Hediyeden sonra "Devam et" sorulabilsin diye bakiye okunur (kesinti yok).
+  state.balance = await deps.balance(service, state.userId).catch(() => null);
+  await deps.store.put(state);
+  scheduleWatchdog(service, deps, state);
+  console.info("realtime_session_connected", { sessionId: state.id, access: state.access });
+  return minuteOk(state, 1);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */
@@ -542,6 +641,13 @@ export async function tickRealtimeSession(
       if (!state || state.userId !== userId || !current(state)) return refusal(404, "session_gone");
       if (state.status === "ended") return refusal(409, state.endReason === "quota" ? "quota" : "session_gone");
       const now = deps.now();
+      if (state.access === "gift" && state.connectedAt !== null) {
+        // Hediyenin iki dakikası bağlantıda yazıldı; üçüncü dakika kesinti demektir ve öğrenci onaylamadı: temiz bitiş.
+        if (body.minute <= state.minutes.length) return minuteOk(state, 1);
+        await finalize(service, deps, state, { reason: "gift", at: now });
+        await deps.store.put(state);
+        return refusal(409, "gift_over");
+      }
       const decision = tickDecision({
         connectedAt: state.connectedAt,
         paidMinutes: state.minutes.length,
@@ -619,6 +725,7 @@ export async function endRealtimeSession(
       }
       await deps.store.put(state);
       const minutes = current(state) ? chargedMinutes(state.minutes) : 0;
+      const covered = current(state) ? coveredMinutes(state.minutes) : 0;
       console.info("realtime_session_ended", {
         sessionId: state.id,
         reason: state.endReason,
@@ -631,7 +738,7 @@ export async function endRealtimeSession(
         body: {
           ok: true,
           conversationId: state.savedConversationId ?? state.conversationId,
-          seconds: current(state) ? billedSeconds(state.connectedAt, minutes, state.endedAt ?? now) : 0,
+          seconds: current(state) ? billedSeconds(state.connectedAt, covered, state.endedAt ?? now) : 0,
           chargedMinutes: minutes,
           saved: state.saved,
         },

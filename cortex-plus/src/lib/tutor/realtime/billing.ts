@@ -29,8 +29,11 @@ export const GRACE_MS = REALTIME_MINUTE_GRACE_SECONDS * 1000;
 export const TICK_EARLY_MS = REALTIME_TICK_EARLY_SECONDS * 1000;
 export const CONNECT_WINDOW_MS = REALTIME_CONNECT_WINDOW_SECONDS * 1000;
 
-/** Düşen dakika: defter anahtarı ve düşen tutar (kurucuda 0). */
-export type MinuteCharge = { minute: number; key: string; charged: number; settle: "charged" | "refunded" };
+/**
+ * Düşen dakika: defter anahtarı ve düşen tutar (kurucuda 0). "gift": ilk 2 dakika hediyenin dakikası (11 Aralık 2026);
+ * kredi düşmedi, iade ve ödenen dakika sayısına girmez, ama ödenen süreyi (tur penceresi, bekçi) uzatır.
+ */
+export type MinuteCharge = { minute: number; key: string; charged: number; settle: "charged" | "refunded" | "gift" };
 
 /** Dakikanın defter anahtarı (`deduct_user_credits` / `refund_user_credits`). */
 export function minuteChargeKey(sessionId: string, minute: number): string {
@@ -129,7 +132,17 @@ export function refundPlan(input: {
   );
 }
 
-/** Ödenen dakika sayısı (iade edilenler hariç). */
+/** Ödenen dakika sayısı (iade edilenler ve hediye dakikaları hariç). */
 export function chargedMinutes(minutes: readonly MinuteCharge[]): number {
   return minutes.filter((entry) => entry.settle === "charged").length;
+}
+
+/** Konuşulabilen dakika sayısı: ödenen + hediye (iade edilenler hariç). Görüşmenin süresi bunun üstünden hesaplanır. */
+export function coveredMinutes(minutes: readonly MinuteCharge[]): number {
+  return minutes.filter((entry) => entry.settle !== "refunded").length;
+}
+
+/** Hediye dakikasının defter dışı anahtarı (kredi düşmez; yalnız durumda iz). */
+export function giftMinuteKey(sessionId: string, minute: number): string {
+  return `live_voice_gift:${sessionId}:min:${minute}`;
 }

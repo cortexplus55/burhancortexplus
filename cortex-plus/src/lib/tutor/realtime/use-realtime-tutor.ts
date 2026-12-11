@@ -25,6 +25,10 @@ import {
 import { createBrowserCapture, type CaptureCallbacks, type VoiceCapture } from "@/lib/tutor/realtime/voice-capture";
 import { VoiceConversation, type ClientTiming } from "@/lib/tutor/realtime/voice-conversation";
 import { elementSink, primeVoiceEngine, sharedAudioContext, type PlaybackSink } from "@/lib/tutor/realtime/voice-playback";
+import { feedback } from "@/lib/feedback/feedback";
+import { readFeedbackPrefs } from "@/lib/feedback/prefs";
+import { isNativeApp, triggerHaptic } from "@/lib/platform/native";
+import { VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import type { VoiceCreateResponse } from "@/lib/tutor/realtime/session";
 import { setCreditTotal } from "@/lib/credits/wallet-store";
@@ -62,6 +66,8 @@ export type RealtimeTutorProblem =
   | "network"
   /** Oturum tavanı (30 dk). */
   | "max_duration"
+  /** Hediye görüşme hakkı yok (kullanılmış, tavan dolu, kapalı): kredili yol açık (11 Aralık 2026). */
+  | "gift_unavailable"
   | "failed";
 
 export type RealtimeEndResult = { conversationId: string | null; seconds: number; reason: string };
@@ -108,6 +114,11 @@ export type UseRealtimeTutorOptions = {
   speed?: number;
   /** Bas-konuş açık başlasın. */
   pushToTalk?: boolean;
+  /**
+   * İlk 2 dakika hediye (11 Aralık 2026, T-3). true: öğrenci hediyeyle başlıyor (hak yoksa kredili açılmaz); false:
+   * hediye istenmiyor (hediye bittikten sonraki "Devam et"). Verilmezse sunucu karar verir.
+   */
+  gift?: boolean | null;
 };
 
 /** Görselin gönderim sonucu: gönderildi, görüşmenin fotoğraf sınırı doldu ya da gönderilemedi. */
@@ -147,7 +158,13 @@ export type RealtimeTutorController = {
   talkHeld: boolean;
   /** Bu görüşmede kalan fotoğraf hakkı. */
   imagesLeft: number;
-  start: () => Promise<void>;
+  /** Hediye görüşmede kredisiz süre (sn); hediye değilse null. */
+  giftSeconds: number | null;
+  /** Hediyenin son 15 saniyesi: tek satır uyarı. */
+  giftEnding: boolean;
+  /** Görüşme nasıl bitti (son bitiş). Hediye süresi bitince "gift". */
+  endReason: RealtimeEndReason | null;
+  start: (options?: { gift?: boolean | null }) => Promise<void>;
   stop: () => void;
   toggleMute: () => void;
   sendImage: (file: File) => Promise<RealtimeImageResult>;
@@ -160,6 +177,13 @@ export type RealtimeTutorController = {
   releaseTalk: () => void;
   /** Anlık ses düzeyleri (0-1): mikrofon ve öğretmen. Küre her karede okur. */
   readLevels: () => { input: number; output: number };
+  /**
+   * Halkaya dokunma (11 Aralık 2026): öğretmen konuşuyor ya da düşünüyorsa araya girme yoklamasız kesinleşir, hafif
+   * titreşim. Öğretmen cevap vermiyorsa false.
+   */
+  interrupt: () => boolean;
+  /** Çip cümlesi öğrencinin sözü olarak gider ("Daha basit anlat", "Örnek ver", "Beni yokla"). */
+  sendText: (text: string) => boolean;
 };
 
 export const DEFAULT_REALTIME_ENDPOINT = "/api/tutor/realtime-session";
@@ -214,7 +238,22 @@ function creditCode(code: string | undefined): boolean {
 function problemFor(code: RealtimeFailureCode | string | undefined): RealtimeTutorProblem {
   if (creditCode(code)) return "credits";
   if (code === "max_duration") return "max_duration";
+  if (code === "gift_unavailable") return "gift_unavailable";
   return "failed";
+}
+
+/** Halkaya dokununca hafif titreşim (tercih kapalıysa yok; asla atmaz). */
+function tapHaptic(): void {
+  try {
+    if (!readFeedbackPrefs().haptics) return;
+    if (isNativeApp()) {
+      void triggerHaptic("light");
+      return;
+    }
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(10);
+  } catch {
+    // titreşim bir süs
+  }
 }
 
 /** Oturumun bitiş sebebi → ekrandaki hâl. */
@@ -283,6 +322,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [pushToTalk, setPushToTalkState] = useState(Boolean(options.pushToTalk));
   const [talkHeld, setTalkHeld] = useState(false);
   const [imagesLeft, setImagesLeft] = useState(REALTIME_IMAGE_MAX);
+  const [giftSeconds, setGiftSeconds] = useState<number | null>(null);
+  const [giftEnding, setGiftEnding] = useState(false);
+  const [endReason, setEndReason] = useState<RealtimeEndReason | null>(null);
   const speedRef = useRef(normalizeSpeed(options.speed));
   const pttRef = useRef(Boolean(options.pushToTalk));
   const pttHoldRef = useRef(false);
@@ -314,6 +356,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     paidMinutes: number;
     /** Bakiye bir sonraki dakikaya yetiyor mu (sunucunun son cevabı). */
     nextAffordable: boolean;
+    /** Hediye görüşmede kredisiz süre (sn); hediyede /tick istenmez, süre dolunca görüşme temizce biter. */
+    giftSeconds: number | null;
   } | null>(null);
   /** Bağlantı (ilk dakika) sunucuya bildirildi. */
   const connectedRef = useRef(false);
@@ -387,6 +431,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const scheduleTick = useCallback(() => {
     const session = sessionRef.current;
     if (!session || session.connectedAt === null) return;
+    // Hediye: dakika istenmez (kesinti öğrenci onaylamadan başlamaz); bitişi saat yönetir.
+    if (session.giftSeconds !== null) return;
     const minute = session.paidMinutes + 1;
     const dueAt = session.connectedAt + ((minute - 1) * session.minuteSeconds - session.tickLead) * 1000;
     const now = deps().now();
@@ -448,7 +494,14 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       const now = deps().now();
       const seconds = Math.floor((now - live.connectedAt) / 1000);
       setElapsed((current) => (current === seconds ? current : seconds));
-      if (seconds >= live.maxSeconds) {
+      if (live.giftSeconds !== null) {
+        if (seconds >= live.giftSeconds) {
+          void finishRef.current("gift");
+          return;
+        }
+        const ending = seconds >= live.giftSeconds - live.warnSeconds;
+        setGiftEnding((current) => (current === ending ? current : ending));
+      } else if (seconds >= live.maxSeconds) {
         void finishRef.current("max_duration");
         return;
       }
@@ -486,6 +539,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           session.connectedAt = deps().now();
           session.paidMinutes = Math.max(1, data.minute);
           session.nextAffordable = data.nextAffordable !== false;
+          if (typeof data.giftSeconds === "number" && data.giftSeconds > 0) {
+            session.giftSeconds = data.giftSeconds;
+            setGiftSeconds(data.giftSeconds);
+          }
           setPaidMinutes(session.paidMinutes);
           noteBalance(data.balance);
           setElapsed(0);
@@ -503,6 +560,11 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         }
         if (code === "session_gone") {
           await finishRef.current("watchdog", { code });
+          return;
+        }
+        if (code === "gift_unavailable") {
+          // Hak bu arada gitti (tavan doldu): oturum 0 Kredi ile kapandı; öğrenci kredili yolu seçer.
+          await finishRef.current("gift", { code });
           return;
         }
       } catch {
@@ -535,9 +597,21 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setIdleWarning(false);
     setTalkHeld(false);
     setLowCredit(false);
+    setGiftEnding(false);
     setNotice(null);
+    setEndReason(reason);
     if (reason === "user" || reason === "replaced") {
       setLiveStatus("ended");
+    } else if (reason === "gift") {
+      // Hediye süresi bitti (ya da hak bu arada gitti): temiz bitiş, konuşma kaydedilir; ekran "Devam et"i sorar.
+      if (opts.code === "gift_unavailable") {
+        setProblem("gift_unavailable");
+        setMessage(REFUSAL_MESSAGE.gift_unavailable);
+        setLiveStatus("error");
+      } else {
+        setMessage(REFUSAL_MESSAGE.gift_over);
+        setLiveStatus("ended");
+      }
     } else if (reason === "idle") {
       // Uzun sessizlik: temiz bitiş (kredi durdu, konuşma kaydedilir); hata değil.
       setMessage(REALTIME_IDLE_ENDED);
@@ -590,9 +664,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setLiveStatus("error");
   };
 
-  const start = async () => {
+  const start = async (startOptions: { gift?: boolean | null } = {}) => {
     if (activeRef.current) return;
     const d = deps();
+    const gift = startOptions.gift !== undefined ? startOptions.gift : (optionsRef.current.gift ?? null);
     // Dokunuşla başladıysa ses öğesi ve bağlam şimdi açılır (iOS ilk sesi ancak dokunuşla çalar).
     d.prime();
     activeRef.current = true;
@@ -620,6 +695,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setIdleWarning(false);
     setTalkHeld(false);
     setImagesLeft(REALTIME_IMAGE_MAX);
+    setGiftSeconds(null);
+    setGiftEnding(false);
+    setEndReason(null);
     setLiveStatus("connecting");
 
     let mic: MediaStream;
@@ -653,6 +731,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         if (!ready()) return;
         touchActivity();
         conversationRef.current?.segment(segment);
+        thinkingCue();
       },
       onDiscard: () => {
         if (ready()) conversationRef.current?.discardSpeech();
@@ -683,6 +762,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           prepId: optionsRef.current.prepId ?? null,
           ...(optionsRef.current.voice ? { voice: optionsRef.current.voice } : {}),
           speed: speedRef.current,
+          ...(gift === true || gift === false ? { gift } : {}),
         }),
       });
       const data = (await response.json().catch(() => null)) as VoiceCreateResponse | null;
@@ -722,6 +802,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       warnSeconds: answer.warnSeconds ?? REALTIME_WARN_SECONDS,
       paidMinutes: 0,
       nextAffordable: true,
+      giftSeconds: null,
     };
     setMinuteSeconds(answer.minuteSeconds);
     setAccess(answer.access);
@@ -731,6 +812,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       fetch: (...args) => d.fetch(...args),
       now: d.now,
       sink: d.createSink(),
+      streamAudio: true,
       speed: () => speedRef.current,
       boardCardMax: answer.boardCardMax,
       sleep: d.sleep,
@@ -866,6 +948,46 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     return "failed";
   };
 
+  /**
+   * Öğrencinin sözü bitti: halka "düşünüyor"a geçer (durum hemen), çok kısa yumuşak bir ton çalar (ses tercihi kapalıysa
+   * yok). Ton mikrofona söz olarak dönmesin diye yakalayıcının yankı eşiği kısa bir süre yüksek tutulur.
+   */
+  const thinkingCue = () => {
+    const capture = captureRef.current;
+    capture?.core.setEcho(true);
+    feedback("thinking");
+    setTimeout(() => {
+      // Öğretmen bu arada konuşmaya başladıysa eşik zaten yüksek kalmalı.
+      if (captureRef.current === capture && statusRef.current !== "speaking") capture?.core.setEcho(false);
+    }, 280);
+  };
+
+  const interrupt = (): boolean => {
+    const conversation = conversationRef.current;
+    if (!conversation || finishingRef.current || !connectedRef.current) return false;
+    const cut = conversation.interruptNow();
+    if (!cut) return false;
+    tapHaptic();
+    touchActivity();
+    setResearching(false);
+    setLiveStatus("listening");
+    pump();
+    return true;
+  };
+
+  const sendText = (text: string): boolean => {
+    const conversation = conversationRef.current;
+    if (!conversation || finishingRef.current || !connectedRef.current) return false;
+    deps().prime();
+    const sent = conversation.sendText(text);
+    if (sent) {
+      touchActivity();
+      thinkingCue();
+      pump();
+    }
+    return sent;
+  };
+
   const readLevels = () => ({
     input: muted ? 0 : (captureRef.current?.core.inputLevel ?? 0),
     output: statusRef.current === "speaking" ? speakingPulse(deps().now()) : 0,
@@ -912,6 +1034,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     pushToTalk,
     talkHeld,
     imagesLeft,
+    giftSeconds,
+    giftEnding,
+    endReason,
     start,
     stop,
     toggleMute,
@@ -922,5 +1047,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     holdToTalk,
     releaseTalk,
     readLevels,
+    interrupt,
+    sendText,
   };
 }
+
+/** Hediyenin son saniyeleri uyarısı (görüşmenin üst satırının altında tek satır). */
+export const GIFT_ENDING_NOTICE = VOICE_GIFT_ENDING_NOTICE;

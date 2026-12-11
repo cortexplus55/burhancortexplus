@@ -148,6 +148,8 @@ const ABUSE_SCOPE_PREFIXES: [string, string][] = [
   ["notification", "Bildirimler"],
   // Öğretmen v3 (21 Kasım 2026): canlı sesli öğretmen ve öğretmen sohbetinin uçları (notlar, geçmiş, karşılama).
   ["tutor-realtime", "Canlı sesli öğretmen"],
+  // T-3 (11 Aralık 2026): ilk 2 dakika hediyesinin durum ucu.
+  ["tutor-voice", "Canlı sesli öğretmen"],
   ["solve-", "Soru çözme"],
   ["tutor-tts", "Öğretmenin sesi"],
   ["teacher-", "Öğretmen sohbeti"],

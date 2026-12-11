@@ -135,7 +135,7 @@ describe("okuma ve kart", () => {
     expect(html).toContain("Canlı sesli öğretmen");
     expect(html).toContain("okunamadı");
     expect(html).toContain("sesli ders gider satırları");
-    for (const label of ["Bugün", "Son 7 gün", "Son 30 gün", "Sesli dakika", "Oturum", "Gerçek maliyet", "Denemeyi kullanan öğrenci", "Denemeden sonra Plus'a geçen"]) {
+    for (const label of ["Bugün", "Son 7 gün", "Son 30 gün", "Sesli dakika", "Oturum", "Gerçek maliyet", "Hediyeyi kullanan öğrenci", "Hediyeden sonra kredi harcayan", "Hediyeden sonra paket alan"]) {
       expect(html).toContain(label.replace("'", "&#x27;"));
     }
     // Ham kod yok.
@@ -145,7 +145,7 @@ describe("okuma ve kart", () => {
   it("kokpit sayfasında, yalnız okur", () => {
     const page = readFileSync("src/app/admin/page.tsx", "utf8");
     expect(page).toContain("loadVoiceCockpit(service)");
-    expect(page).toContain("<VoiceTutorCard voice={voice} />");
+    expect(page).toContain("<VoiceTutorCard voice={voice} isFounder={isFounder} />");
     const loader = readFileSync("src/lib/admin/voice-cockpit.ts", "utf8");
     expect(loader).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
   });
