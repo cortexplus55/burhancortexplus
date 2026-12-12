@@ -7,7 +7,7 @@
 export const PREP_ENGINE_JOBS_FLAG = "prep_engine_jobs";
 
 /** Kuyruktaki iş türleri. Aşama 1'de tek iş: hesabın ilk hazırlığının ilk dersinin önden yazımı. */
-export const PREP_JOB_KINDS = ["first_lesson"] as const;
+export const PREP_JOB_KINDS = ["first_lesson", "spine_build"] as const;
 export type PrepJobKind = (typeof PREP_JOB_KINDS)[number];
 
 /** 4. başarısızlıkta iş "dead" olur ve Sentry'ye düşer. */

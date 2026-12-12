@@ -189,6 +189,7 @@ export const ACTION_LABELS: Record<string, string> = {
   TOPIC_MAP_GROUP: "Konuları gruplama",
   TOPIC_UNITS: "Kavram birimleri çıkarma",
   PREP_TITLE: "Hazırlık adı yazma",
+  PREP_SPINE: "Ders omurgası yazma",
   PREP_INTAKE: "Kurulum sohbeti",
   CHAT_TITLE: "Sohbet başlığı yazma",
   SOLVE_DETECT: "Fotoğraftaki soruları sayma",

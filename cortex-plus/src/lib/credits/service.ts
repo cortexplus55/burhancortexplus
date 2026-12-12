@@ -571,6 +571,8 @@ export type UsageCode =
   | "TOPIC_UNITS"
   /** Hazırlığın içerikten adı (0 kredi, kurulum başına bir kez). */
   | "PREP_TITLE"
+  /** Hazırlık Motoru Aşama 3: Ders Omurgası (0 kredi, hazırlık başına bir kez; gölge mod). */
+  | "PREP_SPINE"
   /** Sıradaki dersin önceden yazımı (kredi öğrenci dersi açınca ayrıca düşer). */
   | "LESSON_PREFETCH"
   /** Sıradaki test, kart, podcast, sözlü… önceden yazımı (18 Ekim 2026; kredi açılınca düşer). */

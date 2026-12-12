@@ -320,17 +320,22 @@ describe("kurulum ucu: bayrak kapalıyken after() yolu birebir aynı", () => {
       );
     });`;
 
-  it("kuyruk dalı tek satır; dal false dönünce (bayrak kapalı) gövdenin kalanı değişmedi", () => {
+  it("kuyruk dalları yalnız kuyruğa yazar; dal false dönünce (bayrak kapalı) gövdenin kalanı değişmedi", () => {
     const route = read("src/app/api/learning/exam-prep/create/route.ts");
     const start = route.indexOf("    after(async () => {");
     const end = route.indexOf("\n    });", start) + "\n    });".length;
-    const block = route.slice(start, end);
-    const lines = block.split("\n");
-    const queueLine = lines.findIndex((line) => line.includes("if (await queuePrepJob("));
-    expect(queueLine).toBe(3);
-    expect(lines[queueLine]).toContain('kind: "first_lesson"');
-    expect(lines[queueLine].trim().endsWith(") return;")).toBe(true);
-    const withoutQueue = [...lines.slice(0, 1), ...lines.slice(queueLine + 1)].join("\n");
+    const lines = route.slice(start, end).split("\n");
+    // Kuyruk satırları: Aşama 1 ilk ders (bayrak açıkken döner), Aşama 3 omurga (yalnız yazar). Açıklama satırları da.
+    const queueLines = lines.filter((line) => line.includes("queuePrepJob("));
+    expect(queueLines).toHaveLength(2);
+    expect(queueLines[0]).toContain('kind: "spine_build"');
+    expect(queueLines[0]).toContain("requireFlag: PREP_SPINE_SHADOW_FLAG");
+    expect(queueLines[1]).toContain('kind: "first_lesson"');
+    expect(queueLines[1].trim().endsWith(") return;")).toBe(true);
+    const firstQueue = lines.findIndex((line) => line.includes("queuePrepJob("));
+    const lastQueue = lines.findLastIndex((line) => line.includes("queuePrepJob("));
+    expect(lines.slice(1, firstQueue).every((line) => line.trim().startsWith("//"))).toBe(true);
+    const withoutQueue = [lines[0], ...lines.slice(lastQueue + 1)].join("\n");
     expect(withoutQueue).toBe(BEFORE);
     expect(route.match(/after\(async/g)).toHaveLength(1);
   });

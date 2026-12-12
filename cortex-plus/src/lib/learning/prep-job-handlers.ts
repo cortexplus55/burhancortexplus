@@ -5,6 +5,7 @@ import { requestFirstLessonPrefetch } from "@/lib/learning/first-lesson-prefetch
 import { reportPrepError } from "@/lib/observability/prep-error";
 import { FIRST_LESSON_RETRY_REASONS, jobOrigin, PREP_ENGINE_JOBS_FLAG, type PrepJobKind } from "@/lib/learning/prep-jobs-core";
 import type { PrepJobHandler, PrepJobRow } from "@/lib/learning/prep-jobs";
+import { runSpineBuildJob } from "@/lib/learning/spine/spine-run";
 
 /**
  * Kuyruk işleri (Hazırlık Motoru Aşama 1). `first_lesson`: kurulumun `after()` içinde yaptığı işin aynısı (belgenin
@@ -32,4 +33,5 @@ export async function runFirstLessonJob(service: SupabaseClient, job: PrepJobRow
 
 export const PREP_JOB_HANDLERS: Record<PrepJobKind, PrepJobHandler> = {
   first_lesson: runFirstLessonJob,
+  spine_build: runSpineBuildJob,
 };
