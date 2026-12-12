@@ -152,6 +152,11 @@ const KNOWN = [
     description: "Açıkken bu ekran yeni tasarımla görünür; kapatınca anında eski görünüme döner (geri alma). Davranış ve veriler iki durumda da aynı. Günde en çok bir öneri; kapatılınca 30 gün çıkmaz.",
   },
   {
+    key: "ui.v2.mobilWeb",
+    label: "Yeni görünüm · Telefon tarayıcısında mobil ana ekran",
+    description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
+  },
+  {
     key: "duel.v2",
     label: "Düello · yeni kurma kuralları (9B)",
     description:

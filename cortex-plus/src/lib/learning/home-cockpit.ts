@@ -101,7 +101,7 @@ export async function loadHomeCockpit(
 ): Promise<CockpitPrep[]> {
   const { data: preps } = await supabase
     .from("exam_preps")
-    .select("id, title, exam_type, exam_date, created_at, learning_tracking")
+    .select("id, title, exam_type, exam_date, created_at, learning_tracking, target_score")
     .eq("user_id", userId)
     .neq("exam_type", "hedef")
     .or(NOT_STUDIO_EXAM_FILTER)
@@ -190,7 +190,15 @@ export async function loadHomeCockpit(
       createdAt: (prep.created_at as string | null) ?? null,
       // Mobil ana ekranın halkası (T-1, 10 Aralık 2026): kayıtlı Genel Hazırlık; formül sürümü tutmazsa ölçüm yok.
       readinessPct: storedReadinessPct((prep as { learning_tracking?: unknown }).learning_tracking),
+      // Mobil ana ekranın sabit satırları (P4, 12 Aralık 2026): hedef puan ve biten ders sayısı, aynı satırlardan.
+      targetScore: targetScoreOf((prep as { target_score?: unknown }).target_score),
+      lessonsDone: steps.filter((row) => row.kind === "lesson" && row.status === "completed").length,
     };
   });
   return orderCockpitPreps(built);
+}
+
+/** Hedef puan 1–100 tam sayıysa o, değilse null (ekranda yazılmaz). */
+function targetScoreOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 100 ? Math.round(value) : null;
 }

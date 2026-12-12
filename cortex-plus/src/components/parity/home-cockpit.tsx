@@ -345,6 +345,9 @@ function TopicRing() {
   const arcs = sliced ? ringArcs(topics.length) : [];
   const doneIds = useMemo(() => topics.filter((topic) => topic.done).map((topic) => topic.id), [topics]);
   const play = useRingMoment(prep.id, prep.progress.pct, doneIds);
+  // P4 (12 Aralık 2026): "Devam et" sıradaki adıma gider; hazırlık sayfası "Ayrıntılar"ın işi (ikisi aynı yere gidiyordu).
+  const nextStep = topics[topicIndex]?.next ?? prep.next;
+  const continueHref = nextStep && !nextStep.locked ? nextStep.href : prep.href;
   const pct = play ? Math.round(play.from + (prep.progress.pct - play.from) * play.t) : prep.progress.pct;
   const shownArc = play ? play.from + (prep.progress.pct - play.from) * play.t : prep.progress.pct;
   // 12'den fazla konuda seçili konunun halkadaki payı (en az 4°, görünür kalsın).
@@ -421,7 +424,7 @@ function TopicRing() {
           %{pct}
         </span>
         <span className="cx-t-meta-s cx-ring-label">Tamamlandı</span>
-        <Link href={prep.href} className="cx-ring-go cx-brand" aria-label="Devam et">
+        <Link href={continueHref} className="cx-ring-go cx-brand" aria-label="Devam et">
           <Play aria-hidden />
         </Link>
       </div>
