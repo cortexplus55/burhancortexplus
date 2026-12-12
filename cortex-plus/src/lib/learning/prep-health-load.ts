@@ -15,7 +15,7 @@ export async function loadPrepHealthStats(service: SupabaseClient, now = new Dat
   const staleBefore = new Date(now.getTime() - PREP_STALE_LEASE_MS).toISOString();
   const windowStart = new Date(now.getTime() - PREP_STALE_WINDOW_MS).toISOString();
   try {
-    const [failures, failedAttempts, staleAttempts, stuckDocs, pending] = await Promise.all([
+    const [failures, failedAttempts, staleAttempts, stuckDocs, pending, deadJobs, expiredJobs] = await Promise.all([
       service.from("lesson_generation_failures").select("id", { count: "exact", head: true }).gte("created_at", hourAgo),
       service
         .from("exam_prep_node_attempts")
@@ -35,12 +35,15 @@ export async function loadPrepHealthStats(service: SupabaseClient, now = new Dat
         .lt("updated_at", staleBefore)
         .gte("updated_at", windowStart),
       service.from("exam_prep_pending_materials").select("created_at").order("created_at", { ascending: true }).limit(1),
+      // Hazırlık Motoru Aşama 1: kalıcı kuyruk. Tablo yoksa (göç uygulanmadı) sayılmaz; öbür ölçüyü bozmaz.
+      service.from("prep_jobs").select("id", { count: "exact", head: true }).eq("status", "dead").gte("updated_at", hourAgo),
+      service.from("prep_jobs").select("id", { count: "exact", head: true }).eq("status", "running").lt("lease_until", now.toISOString()),
     ]);
     if (failures.error || failedAttempts.error || staleAttempts.error || stuckDocs.error || pending.error) return null;
     const oldest = (pending.data?.[0] as { created_at?: string } | undefined)?.created_at;
     return {
-      failedLastHour: (failures.count ?? 0) + (failedAttempts.count ?? 0),
-      staleLeases: staleAttempts.count ?? 0,
+      failedLastHour: (failures.count ?? 0) + (failedAttempts.count ?? 0) + (deadJobs.error ? 0 : (deadJobs.count ?? 0)),
+      staleLeases: (staleAttempts.count ?? 0) + (expiredJobs.error ? 0 : (expiredJobs.count ?? 0)),
       stuckDocuments: stuckDocs.count ?? 0,
       oldestPendingMinutes: oldest ? Math.max(0, (now.getTime() - Date.parse(oldest)) / 60_000) : null,
     };

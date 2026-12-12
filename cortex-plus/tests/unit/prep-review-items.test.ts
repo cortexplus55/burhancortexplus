@@ -528,6 +528,7 @@ describe("bekçi: kaynak", () => {
     expect(vercel.crons.map((entry) => entry.path).sort()).toEqual([
       "/api/cron/founder-health-check",
       "/api/cron/lifecycle-notifications",
+      "/api/cron/prep-jobs",
       "/api/cron/subscription-renewal",
     ]);
   });

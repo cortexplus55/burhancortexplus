@@ -81,6 +81,9 @@ const USER_CONTENT_TABLES = [
   // 11 Aralık 2026: "Tahtada anlat" dersleri ve tahta notları. auth.users CASCADE var; yumuşak silinen hesapta da
   // burada gider. Göç canlıda yoksa atlanır.
   "board_lessons",
+  // 12 Aralık 2026 (Hazırlık Motoru Aşama 1): kalıcı iş kuyruğu. auth.users CASCADE var; yumuşak silinen hesapta da
+  // burada gider. Göç canlıda yoksa atlanır.
+  "prep_jobs",
 ] as const;
 
 const OPTIONAL_PURGE_TABLES = new Set([
@@ -105,6 +108,7 @@ const OPTIONAL_PURGE_TABLES = new Set([
   "store_trials",
   "student_testimonials",
   "board_lessons",
+  "prep_jobs",
 ]);
 
 /**
