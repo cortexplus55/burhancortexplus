@@ -60,6 +60,12 @@ const KNOWN = [
       "Açıkken ilk dersin önden yazımı kurulumun arka plan adımı yerine kalıcı kuyruğa yazılır; dakikalık işçi koşar, düşerse 30 sn, 2 dk ve 10 dk sonra yeniden dener, dördüncü denemede durur ve hata kaydına düşer. Kapatırsan bugünkü yol aynen çalışır. Önce kendinde (pilot) açın.",
   },
   {
+    key: "prep_engine_step_keys",
+    label: "Hazırlık Motoru: kalıcı adım anahtarı",
+    description:
+      "Açıkken yeniden planlama (kaçırılan gün, deneme sonrası, ayar değişikliği) bekleyen adımları silip yeniden yazmak yerine aynı işi taşıyan adımı yerinde günceller; adım kimliği ve ona bağlı kayıtlar korunur, plandan düşen bitmemiş adım arşive kopyalanır. Kapatırsan bugünkü yol aynen çalışır. Önce kendinde (pilot) açın.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:
