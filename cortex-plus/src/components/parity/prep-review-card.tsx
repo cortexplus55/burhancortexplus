@@ -17,7 +17,7 @@ export function PrepDueReviewCard({ prepId, count }: { prepId: string; count: nu
       </div>
       <h2 className="cp-prep-due-title">Bugün {count} tekrar</h2>
       <p className="cp-prep-due-note">Önceki günlerde zorlandığın sorular ve dersin sınav noktaları. Yolunu kilitlemez.</p>
-      <Link href={examPrepDueReviewHref(prepId)} className="cp-prep-due-go">
+      <Link href={examPrepDueReviewHref(prepId)} className="cp-prep-due-go cp-prep-due-go--weak">
         Tekrara başla
       </Link>
     </section>

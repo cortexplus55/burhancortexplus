@@ -77,8 +77,7 @@ import {
   openStepLabel,
   pathStepAccess,
   stepCreditChip,
-  stepCreditCost,
-  stepEstimateLabel,
+  stepChargeNow,
 } from "@/lib/learning/path-step-access";
 import { creditLabel } from "@/lib/credits/config";
 import { pathStepLabels } from "@/lib/learning/path-step-labels";
@@ -1044,6 +1043,7 @@ export function ExamPrepHome({
             topics={topicOptions}
             stepLabels={stepLabels}
             skipKinds={skipKindSet}
+            openedIds={openedIds}
           />
           <section className="cp-prep-goal" aria-label="Hazırlık düzeyi">
             <h2>Gerçek sınavda nasıl yapacağını merak ediyor musun?</h2>
@@ -1148,13 +1148,7 @@ export function ExamPrepHome({
             <p className="cp-path-next-meta">
               <span>~{nextMinutes} dk</span>
               <span aria-hidden>·</span>
-              <span>+{nextStars} ⭐</span>
-              {stepAction && stepEstimateLabel(nextNode.kind) ? (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{stepEstimateLabel(nextNode.kind)}</span>
-                </>
-              ) : null}
+              <StarsBadge stars={nextStars} />
             </p>
           ) : null}
           <NextCardActions
@@ -1163,7 +1157,7 @@ export function ExamPrepHome({
                 // "Aç" ve "Atla"da uygulamada hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz.
                 <span className="cp-step-actions" data-testid="path-step-actions" onClickCapture={() => void triggerHaptic("light")}>
                   <Link href={openStepHref(nextNode)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-step">
-                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(0)})` : openStepLabel(nextNode.kind)}
+                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(stepChargeNow(nextNode.kind, true))})` : openStepLabel(nextNode.kind)}
                   </Link>
                   {openedIds.has(nextNode.id) ? null : (
                     <button
@@ -1527,6 +1521,15 @@ function PathNodeDot({ node, current }: { node: HomeNode; current: boolean }) {
  * ikincil eylemler altında. Telefonda (<768 px) kart küçülür: ikincil eylemler aynı düğmelerle (etiketler aynı)
  * "⋯" ile açılan menüde; marka düğmesi kalan genişliği doldurur. Düğmeler çoğaltılmaz, yalnız yerleşim değişir.
  */
+/** Yıldız kazancı mono rozet: "+10 YILDIZ" (P2, 12 Aralık 2026; emoji yok). */
+function StarsBadge({ stars }: { stars: number }) {
+  return (
+    <span className="cp-stars-badge" aria-label={`+${stars} yıldız`}>
+      +{stars} YILDIZ
+    </span>
+  );
+}
+
 function NextCardActions({
   primary,
   children,
@@ -1648,6 +1651,7 @@ function PathSections({
   prepId,
   topics = [],
   stepLabels,
+  openedIds,
   skipKinds,
 }: {
   nodes: HomeNode[];
@@ -1668,6 +1672,8 @@ function PathSections({
   prepId: string;
   topics?: SectionMediaTopic[];
   /** Ayırt edici adım adları (`pathStepLabels`), kimlikle. */
+  /** Açılmış adımlar: "Sıradaki" satırı şimdi harcanacak krediyi yazar (`stepChargeNow`). */
+  openedIds?: ReadonlySet<string>;
   stepLabels?: ReadonlyMap<string, string>;
   /** Ücretsiz hesapta açılamayan Plus türleri: bölümün "N adım" sayısı üst sayaçla aynı işlevden. */
   skipKinds?: ReadonlySet<string>;
@@ -1797,11 +1803,12 @@ function PathSections({
                 weekday={shortPlan}
                 moment={moment}
                 stepLabels={stepLabels}
+                openedIds={openedIds}
               />
             ) : null}
             {sketchHref ? (
               <Link href={sketchHref} className="cp-path-sketch" data-testid="path-sketch">
-                🎬 1 Dk Çizimli Video Özeti
+                <Clapperboard size={16} aria-hidden /> 1 Dk Çizimli Video Özeti
               </Link>
             ) : null}
           </section>
@@ -1829,7 +1836,7 @@ function PathSections({
       ) : null}
       {examDayLine ? (
         <p className="cp-path-exam-day" aria-label={`Sınav günü: ${examDayLine}`}>
-          🎯 {examDayLine}
+          <Target size={16} aria-hidden /> {examDayLine}
         </p>
       ) : null}
     </div>
@@ -1852,9 +1859,11 @@ function StudyPath({
   weekday = false,
   moment = null,
   stepLabels,
+  openedIds,
 }: {
   nodes: HomeNode[];
   /** Ayırt edici adım adları (`pathStepLabels`): aynı konudaki ikinci test "Pekiştirme testi". */
+  openedIds?: ReadonlySet<string>;
   stepLabels?: ReadonlyMap<string, string>;
   /** Bölüm başlığı: düğüm etiketi aynı konu adını tekrar etmesin (UX tur 2, bulgu 9). */
   sectionTitle?: string | null;
@@ -2031,7 +2040,7 @@ function StudyPath({
                     ) : null}
                     {dayLabel ? `${dayLabel} · ` : null}~
                     {activityDurationMinutes(node.kind, { known: node.sessionMeta?.activityMinutes })} dk · +
-                    {prepStars(node.kind, null, null)} ⭐ · {creditLabel(stepCreditCost(node.kind))}
+                    {prepStars(node.kind, null, null)} YILDIZ · {creditLabel(stepChargeNow(node.kind, openedIds?.has(node.id) ?? false))}
                   </span>
                 </span>
               ) : null}

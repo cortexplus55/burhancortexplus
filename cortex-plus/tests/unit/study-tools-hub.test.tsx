@@ -97,7 +97,7 @@ describe("study tools hub regression", () => {
       { id: "b", name: "not-2.pdf" },
     ]);
     // Sıralı yol: ilerideki adım yolda da menüde de kilitli; önceki adım Aç ya da Atla ile geçilince açılır.
-    const oralOnPath = screen.getAllByRole("button", { name: /AI ile Sözlü Deneme, kilitli/ });
+    const oralOnPath = screen.getAllByRole("button", { name: /Sözlü Deneme, kilitli/ });
     expect(oralOnPath.length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
