@@ -12,9 +12,11 @@ import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
 import { OTHER_DEVICE_NOTE, OTHER_DEVICE_PARAM } from "@/lib/auth/device-limit";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { guestHandoffTarget, readGuestMarker } from "@/lib/documents/guest-handoff";
-import { toast } from "sonner";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FieldError } from "@/components/auth/field-error";
+import { useKeyboardVisible } from "@/lib/ui/use-keyboard-visible";
+import "@/styles/auth-fields.css";
 
 export default function GirisPage({ social }: { social: SocialSignInConfig }) {
   const router = useRouter();
@@ -55,14 +57,19 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
   // (uygulama, Instagram / Facebook / TikTok tarayıcısı) seçilir; Google'ın reddettiği tarayıcıda not gösterilir.
   const { platform, providers, blockedApp } = useSocialProviders(social);
   const afterSignIn = guestHandoffTarget(next, { explicitNext: Boolean(params.get("next")) });
+  // P3 (12 Aralık 2026): hata bildirim balonunda değil, şifre alanının altında; klavye açılınca etkin alan görünür.
+  const [formError, setFormError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useKeyboardVisible(formRef);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     // "Giriş başarısız" her hatada aynıydı; e-postasını doğrulamamış öğrenci şifresini yanlış sanıyordu. Yanlış
     // şifrenin tek sebebi şifrenin hiç olmaması olabilir (Google ile açılmış hesap): ipucu `googleHint`te.
+    setFormError(null);
     const result = await submit();
     if (!result.ok) {
-      toast.error(result.message);
+      setFormError(result.message);
       return;
     }
     // Faz 5 §1.3: ana sayfada dosya bırakan misafir girişten sonra kurulum sihirbazına gider (dosya orada eklenir).
@@ -138,7 +145,7 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
           </>
         ) : null}
 
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form ref={formRef} onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="email" className="text-sm font-medium text-[var(--cpx-muted)]">
               E-posta
@@ -148,6 +155,9 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
               type="email"
               inputMode="email"
               autoComplete="email"
+              enterKeyHint="next"
+              autoCapitalize="none"
+              spellCheck={false}
               required
               className="cortex-premium-input"
               value={email}
@@ -163,13 +173,17 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
                 id="password"
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
+                enterKeyHint="go"
                 required
+                aria-invalid={formError ? true : undefined}
+                aria-describedby={formError ? "login-error" : undefined}
                 className="cortex-premium-input"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
               <PasswordToggle shown={showPassword} onToggle={toggleShowPassword} controls="password" />
             </div>
+            <FieldError id="login-error" message={formError} />
           </div>
           <button type="submit" disabled={loading} aria-busy={loading} className="cortex-premium-btn-primary w-full">
             Giriş yap

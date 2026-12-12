@@ -4,6 +4,9 @@ import { REFERRAL_SESSION_KEY } from "@/lib/credits/referral-capture";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, useEffect } from "react";
+import { FieldError } from "@/components/auth/field-error";
+import { useKeyboardVisible } from "@/lib/ui/use-keyboard-visible";
+import "@/styles/auth-fields.css";
 import { toast } from "sonner";
 import { ArrowLeft, Check } from "lucide-react";
 import { CtaArrow } from "@/components/ui/cta-arrow";
@@ -82,6 +85,10 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
   // Duyuru ve kampanya e-postası izni: isteğe bağlı, işaretli gelmez, hizmet buna bağlı değil (7 Kasım 2026).
   const [marketing, setMarketing] = useState(false);
   const [loading, setLoading] = useState(false);
+  // P3 (12 Aralık 2026): hatalar bildirim balonunda değil, ilgili alanın altında.
+  const [errors, setErrors] = useState<Partial<Record<"consent" | "name" | "email" | "password" | "password2" | "form", string>>>({});
+  const accountFormRef = useRef<HTMLFormElement>(null);
+  useKeyboardVisible(accountFormRef);
   // Ana sayfanın kokpitinde kendi dosyasını bırakan misafir (`?kaynak=belge`, 11 Kasım 2026): dosya tarayıcıda
   // bekliyor; kayıt bitince kurulumda sunulur. Burada yalnız adı hatırlatılır, hiçbir şey yüklenmez.
   const [guestDocument, setGuestDocument] = useState<string | null>(null);
@@ -231,32 +238,33 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
 
   async function submitAccount(event: React.FormEvent) {
     event.preventDefault();
+    setErrors({});
     if (configIssue) {
-      toast.error(configIssue);
+      setErrors({ form: configIssue });
       return;
     }
     const issues = passwordIssues(password);
     if (fullName.trim().length < 2) {
-      toast.error("Ad soyad gerekli.");
-      return;
-    }
-    if (issues.length) {
-      toast.error(issues[0]);
-      return;
-    }
-    if (password !== password2) {
-      toast.error("Şifreler eşleşmiyor.");
-      return;
-    }
-    const issue = consentIssue();
-    if (issue) {
-      toast.error(issue);
+      setErrors({ name: "Ad soyad gerekli." });
       return;
     }
     // Kuralı burada söylüyoruz ki kullanıcı kayıt olduktan sonra hakkının
     // neden kısıtlı olduğunu aramasın. Asıl kontrol veritabanında.
     if (isDisposableEmail(email)) {
-      toast.error(DISPOSABLE_EMAIL_MESSAGE);
+      setErrors({ email: DISPOSABLE_EMAIL_MESSAGE });
+      return;
+    }
+    if (issues.length) {
+      setErrors({ password: issues[0] });
+      return;
+    }
+    if (password !== password2) {
+      setErrors({ password2: "Şifreler eşleşmiyor." });
+      return;
+    }
+    const issue = consentIssue();
+    if (issue) {
+      setErrors({ consent: issue });
       return;
     }
 
@@ -303,18 +311,19 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
     }
     setLoading(false);
     if (result.kind === "created") {
+      // Sayfa değişiyor: tek satırlık bildirim burada kalır (alanın altındaki satır görünmeden kaybolurdu).
       toast.error("Hesabın açıldı ama giriş yapılamadı. Giriş sayfasından e-posta ve şifrenle devam et.");
       router.push("/giris");
       return;
     }
-    toast.error(result.message);
+    setErrors({ form: result.message });
   }
 
   /** Google ve (uygulamada) Apple ile kayıt: onay kutuları ve kayıt bilgisi dönüşten önce hazırlanır. */
   function prepareOAuthSignup(): boolean {
     const issue = consentIssue();
+    setErrors(issue ? { consent: issue } : {});
     if (issue) {
-      toast.error(issue);
       return false;
     }
     stashPayload({ ...buildPayload(), consentAcceptedAt: new Date().toISOString() });
@@ -486,6 +495,7 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
                   <span className="cp-legal-hint">{MARKETING_CONSENT_HINT}</span>
                 </span>
               </label>
+              <FieldError id="signup-consent-error" message={errors.consent} />
               {/* Google ve Apple ile kayıt: tek bileşen; onaylar ve yük başlamadan hazırlanır (10 Aralık 2026). */}
               <SocialSignInButtons
                 providers={providers}
@@ -502,20 +512,25 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
                 <p className="signup-or text-center text-xs text-[var(--mk-muted)]">ya da e-postanla</p>
               ) : null}
             </div>
-            <form onSubmit={submitAccount} className="signup-account-panel space-y-4">
+            <form ref={accountFormRef} onSubmit={submitAccount} className="signup-account-panel space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Ad soyad</Label>
                 <Input
                   id="name"
                   type="text"
                   autoComplete="name"
+                  autoCapitalize="words"
+                  enterKeyHint="next"
                   placeholder="Adın ve soyadın"
                   required
                   minLength={2}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="border-[var(--mk-border)] bg-[#0c0c0c]"
+                  aria-invalid={errors.name ? true : undefined}
+                  aria-describedby={errors.name ? "signup-name-error" : undefined}
+                  className="cx-auth-field border-[var(--mk-border)] bg-[#0c0c0c]"
                 />
+                <FieldError id="signup-name-error" message={errors.name} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="email">E-posta</Label>
@@ -524,11 +539,17 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
                   type="email"
                   inputMode="email"
                   autoComplete="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="border-[var(--mk-border)] bg-[#0c0c0c]"
+                  aria-invalid={errors.email ? true : undefined}
+                  aria-describedby={errors.email ? "signup-email-error" : undefined}
+                  className="cx-auth-field border-[var(--mk-border)] bg-[#0c0c0c]"
                 />
+                <FieldError id="signup-email-error" message={errors.email} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Şifre</Label>
@@ -537,13 +558,17 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
                     id="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="new-password"
+                    enterKeyHint="next"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="border-[var(--mk-border)] bg-[#0c0c0c]"
+                    aria-invalid={errors.password ? true : undefined}
+                    aria-describedby={errors.password ? "signup-password-error" : undefined}
+                    className="cx-auth-field border-[var(--mk-border)] bg-[#0c0c0c]"
                   />
                   <PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} controls="password" />
                 </div>
+                <FieldError id="signup-password-error" message={errors.password} />
                 <p className="text-xs text-[var(--mk-muted)]">
                   En az 8 karakter, bir büyük harf, bir küçük harf ve bir rakam.
                 </p>
@@ -555,13 +580,17 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
                     id="password2"
                     type={showPassword2 ? "text" : "password"}
                     autoComplete="new-password"
+                    enterKeyHint="go"
                     required
                     value={password2}
                     onChange={(e) => setPassword2(e.target.value)}
-                    className="border-[var(--mk-border)] bg-[#0c0c0c]"
+                    aria-invalid={errors.password2 ? true : undefined}
+                    aria-describedby={errors.password2 ? "signup-password2-error" : undefined}
+                    className="cx-auth-field border-[var(--mk-border)] bg-[#0c0c0c]"
                   />
                   <PasswordToggle shown={showPassword2} onToggle={() => setShowPassword2((v) => !v)} controls="password2" />
                 </div>
+                <FieldError id="signup-password2-error" message={errors.password2} />
               </div>
 
               <button
@@ -572,6 +601,7 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
               >
                 {loading ? "Oluşturuluyor…" : "E-postayla hesabı oluştur"}
               </button>
+              <FieldError id="signup-form-error" message={errors.form} />
             </form>
             <PreviewLessonLink />
           </StepShell>
