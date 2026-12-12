@@ -22,6 +22,45 @@ import {
   type PlanNodeKind,
 } from "@/lib/learning/exam-prep-plan";
 import { isBonusStep } from "@/lib/learning/topic-step-coverage";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { reportPrepError } from "@/lib/observability/prep-error";
+
+/**
+ * Hazırlık Motoru Aşama 2 (12 Aralık 2026): kalıcı adım anahtarı. Açıkken yeniden planlama bekleyen adımı silip
+ * yeniden yazmak yerine aynı iş anahtarlı (`nodeWorkKey`, tarihten bağımsız) düğümü yerinde günceller; adımın kimliği
+ * ve ona bağlı kayıtlar korunur. Plandan düşen bitmemiş adım silinmeden önce arşive kopyalanır. Varsayılan kapalı.
+ */
+export const PREP_ENGINE_STEP_KEYS_FLAG = "prep_engine_step_keys";
+
+type RpcNode = { kind: string; title: string; day_index: number; sort_order: number; session_meta: unknown };
+export type StepKeyedRpcNode = RpcNode & { step_key: string | null; reuse_id?: string };
+
+/**
+ * Yazılacak düğümleri bekleyen (korunmayan) düğümlerle iş anahtarıyla eşler. Her bekleyen düğüm en çok bir kez
+ * kullanılır; anahtarı olmayan (şablon dolgusu, eski kayıt) taslak yeni düğüm olur. Saf.
+ */
+export function stepKeyedNodes(drafts: readonly RpcNode[], pending: readonly PrepNodeForReschedule[]): StepKeyedRpcNode[] {
+  const pool = new Map<string, string[]>();
+  for (const node of [...pending].sort((a, b) => a.sort_order - b.sort_order)) {
+    const key = nodeWorkKey(node.kind, node.session_meta);
+    if (!key) continue;
+    const list = pool.get(key) ?? [];
+    list.push(node.id);
+    pool.set(key, list);
+  }
+  return drafts.map((draft) => {
+    const key = nodeWorkKey(draft.kind, draft.session_meta);
+    const reuse = key ? pool.get(key)?.shift() : undefined;
+    return { ...draft, step_key: key, ...(reuse ? { reuse_id: reuse } : {}) };
+  });
+}
+
+function rpcMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = String((error as { code?: unknown }).code ?? "");
+  const message = String((error as { message?: unknown }).message ?? "");
+  return code === "PGRST202" || code === "42883" || /could not find the function|does not exist/i.test(message);
+}
 
 export type PrepNodeForReschedule = {
   id: string;
@@ -252,7 +291,7 @@ export async function rebuildPrepSchedule(
   const preservedIds = replacement.drafts.length
     ? [...protectedNodes.map((n) => n.id), ...plan.keep.map((n) => n.id)]
     : input.nodes.map((n) => n.id);
-  const { data, error } = await service.rpc("replace_exam_prep_schedule", {
+  const rpcArgs = {
     p_user_id: input.userId, p_prep_id: input.prepId,
     p_expected_schedule: input.previous,
     // Anlık görüntü id, sıra, durum ve session_meta tutar. `kind` yalnızca
@@ -266,8 +305,20 @@ export async function rebuildPrepSchedule(
     p_settings: { exam_date: input.examDate, daily_minutes: input.dailyMinutes,
       study_days: input.studyDays, ...(input.settings ?? {}) },
     p_nodes: replacement.drafts.map((d) => ({ kind: d.kind, title: d.title,
-      day_index: d.dayIndex, sort_order: d.sortOrder, session_meta: d.meta })),
-  });
+      day_index: d.dayIndex, sort_order: d.sortOrder, session_meta: d.meta })) as RpcNode[],
+  };
+  // Bayrak kapalıyken bugünkü yol aynen (aynı işlev, aynı gövde).
+  if (await isFeatureEnabled(service, PREP_ENGINE_STEP_KEYS_FLAG, input.userId)) {
+    const preserved = new Set(preservedIds);
+    const pending = input.nodes.filter((node) => !preserved.has(node.id));
+    const keyed = await service.rpc("upsert_exam_prep_schedule", { ...rpcArgs, p_nodes: stepKeyedNodes(rpcArgs.p_nodes, pending) });
+    if (!keyed.error && keyed.data) return { ok: true, summary: rebuilt.summary };
+    if (!rpcMissing(keyed.error)) {
+      reportPrepError(keyed.error ?? new Error("upsert_returned_false"), { step: "reschedule", code: "step_keys_upsert_failed", prepId: input.prepId }, PREP_ENGINE_STEP_KEYS_FLAG);
+      return { ok: false, error: "schedule_update_failed" };
+    }
+  }
+  const { data, error } = await service.rpc("replace_exam_prep_schedule", rpcArgs);
   if (error || !data) return { ok: false, error: "schedule_update_failed" };
   return { ok: true, summary: rebuilt.summary };
 }

@@ -317,6 +317,50 @@ describe("5 konulu hazırlık · yazılı deneme 92/100 sonrası yüzde korumas�
   });
 });
 
+describe("Hazırlık Motoru Aşama 2: kalıcı adım anahtarı (bayrak prep_engine_step_keys)", () => {
+  beforeEach(() => mocks.flag.mockReset());
+
+  it("bayrak kapalıyken bugünkü işlev çağrılır; yeni işlev hiç çağrılmaz", async () => {
+    mocks.flag.mockResolvedValue(false);
+    const { plan, nodes } = fiveTopicPathAtMock({ pendingTopic: "t5" });
+    const fake = rebuildService(nodes);
+    await rebuildPrepSchedule(fake.service as never, rebuildInput(plan, nodes));
+    expect(fake.rpcCalls.map((call) => call.name)).toEqual(["replace_exam_prep_schedule"]);
+  });
+
+  it("bayrak açıkken bekleyen adımlar iş anahtarıyla yerinde yeniden kullanılır; aynı gövde + anahtar ve reuse_id", async () => {
+    mocks.flag.mockImplementation(async (_service: unknown, key: string) => key === "prep_engine_step_keys");
+    const { plan, nodes } = fiveTopicPathAtMock({ pendingTopic: "t5" });
+    const fake = rebuildService(nodes);
+    fake.setRpcResult({ data: true, error: null });
+    const result = await rebuildPrepSchedule(fake.service as never, rebuildInput(plan, nodes));
+    expect(result.ok).toBe(true);
+    expect(fake.rpcCalls.map((call) => call.name)).toEqual(["upsert_exam_prep_schedule"]);
+    const args = fake.rpcCalls[0]!.args as { p_nodes: { kind: string; session_meta: unknown; step_key: string | null; reuse_id?: string }[]; p_preserved_ids: string[] };
+    const pendingByKey = new Map(
+      nodes
+        .filter((node) => node.status !== "done" && !args.p_preserved_ids.includes(node.id))
+        .map((node) => [nodeWorkKey(node.kind, node.session_meta), node.id]),
+    );
+    const reused = args.p_nodes.filter((node) => node.reuse_id);
+    expect(reused.length).toBeGreaterThan(0);
+    for (const node of reused) {
+      expect(node.step_key).toBe(nodeWorkKey(node.kind, node.session_meta));
+      expect(pendingByKey.get(node.step_key)).toBe(node.reuse_id);
+    }
+    expect(new Set(reused.map((node) => node.reuse_id)).size).toBe(reused.length);
+  });
+
+  it("göç canlıda yoksa (işlev bulunamadı) bugünkü işleve düşer", async () => {
+    mocks.flag.mockResolvedValue(true);
+    const { plan, nodes } = fiveTopicPathAtMock({ pendingTopic: "t5" });
+    const fake = rebuildService(nodes);
+    fake.setRpcResult({ data: null, error: { code: "PGRST202", message: "Could not find the function" } });
+    await rebuildPrepSchedule(fake.service as never, rebuildInput(plan, nodes));
+    expect(fake.rpcCalls.map((call) => call.name)).toEqual(["upsert_exam_prep_schedule", "replace_exam_prep_schedule"]);
+  });
+});
+
 describe("denemeden sonraki hedefli telafi", () => {
   const { nodes } = fiveTopicPathAtMock();
 
