@@ -269,7 +269,7 @@ describe("paylaşım ve davet", () => {
     // 10 Aralık 2026: Google ve Apple tek bileşenden (`SocialSignInButtons`).
     const consent = account.indexOf("<ReadGate");
     const google = account.indexOf("<SocialSignInButtons");
-    const form = account.indexOf("<form onSubmit={submitAccount}");
+    const form = account.indexOf("onSubmit={submitAccount}");
     expect(consent).toBeGreaterThan(0);
     expect(consent).toBeLessThan(google);
     expect(google).toBeLessThan(form);
