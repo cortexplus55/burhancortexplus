@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ExamPrepHome, type HomeNode } from "@/components/parity/exam-prep-home";
 import { creditLabel } from "@/lib/credits/config";
-import { PATH_STEP_COPY, openStepLabel, stepCreditChip } from "@/lib/learning/path-step-access";
+import { PATH_STEP_COPY, openStepLabel, stepChargeNow, stepCreditChip, stepCreditCost } from "@/lib/learning/path-step-access";
+import { PrepDueReviewCard } from "@/components/parity/prep-review-card";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -120,6 +121,36 @@ describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => 
     const next = screen.getByRole("link", { name: `Devam et (${creditLabel(0)})` });
     expect(next.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/pod-1");
     expect(screen.queryByRole("button", { name: PATH_STEP_COPY.skip })).toBeNull();
+  });
+
+  // P2 (12 Aralık 2026): aynı ekranda "Devam et (0 Kredi)" ve yolda "4 Kredi" yazıyordu. Tek kaynak `stepChargeNow`.
+  it("düğme ve yoldaki Sıradaki satırı aynı krediyi yazar (açılmış adım 0, açılmamış tarife)", () => {
+    expect(stepChargeNow("podcast", true)).toBe(0);
+    expect(stepChargeNow("podcast", false)).toBe(stepCreditCost("podcast"));
+    expect(openStepLabel("podcast", true)).toBe(`Aç (${creditLabel(0)})`);
+
+    const opened = renderHome({ nodes: [{ ...lesson, status: "done" }, { ...podcast, status: "ready" }], openedNodeIds: ["pod-1"] });
+    const meta = opened.container.querySelector(".cp-path-current-meta")?.textContent ?? "";
+    expect(meta).toContain(creditLabel(0));
+    expect(meta).not.toContain(creditLabel(stepCreditCost("podcast")));
+    cleanup();
+
+    const fresh = renderHome({ nodes: [{ ...lesson, status: "done" }, { ...podcast, status: "ready" }] });
+    expect(screen.getByRole("link", { name: openStepLabel("podcast") })).toBeTruthy();
+    expect(fresh.container.querySelector(".cp-path-current-meta")?.textContent ?? "").toContain(creditLabel(stepCreditCost("podcast")));
+  });
+
+  it("yıldız mono rozet; emoji ve 'Ort. ~' satırı yok; Tekrara başla zayıf hap", () => {
+    const { container } = renderHome();
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/\+\d+ YILDIZ/);
+    expect(text).not.toContain("⭐");
+    expect(text).not.toContain("🎬");
+    expect(text).not.toContain("🎯");
+    expect(text).not.toMatch(/Ort\. ~/);
+    cleanup();
+    render(<PrepDueReviewCard prepId="prep-1" count={3} />);
+    expect(screen.getByRole("link", { name: "Tekrara başla" }).className).toContain("cp-prep-due-go--weak");
   });
 
   // 18 Ekim 2026 canlı deneme: etiket "Soru-Cevap · Büyüme" derken Devam et Beslenme'nin

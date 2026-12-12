@@ -1062,3 +1062,25 @@
 .cp-oral-modal-back:has(.cp-prep-sheet) {
   z-index: 90;
 }
+
+/* P2 (12 Aralık 2026): yıldız kazancı mono rozet; "Sıradaki" kartı ve yol satırı. */
+.cp-stars-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--r-pill, 999px);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-meta-s);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.cp-path-sketch,
+.cp-path-exam-day {
+  gap: 0.4rem;
+}
+.cp-path-sketch svg,
+.cp-path-exam-day svg {
+  flex: none;
+  vertical-align: -0.2em;
+}

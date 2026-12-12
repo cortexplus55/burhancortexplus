@@ -509,3 +509,12 @@
   font: var(--t-body-14, 400 0.875rem / 1.4 var(--font-ui));
   text-align: center;
 }
+
+/* P2 (12 Aralık 2026): hazırlık sayfasında tek marka düğmesi "Sıradaki" kartında; "Tekrara başla" zayıf hap. */
+.cp-prep-due-go--weak {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+.cp-prep-due-go--weak:hover {
+  background: var(--cx-bg-3);
+}

@@ -111,9 +111,18 @@ export const PATH_STEP_COPY = {
   skipDone: "Adım atlandı · 0 Kredi. Sıradaki adım açıldı.",
 } as const;
 
+/**
+ * Öğrencinin şimdi basınca harcayacağı kredi (P2, 12 Aralık 2026; tek kaynak). Açılmış adımın kaydı 0 Kredi ile açılır;
+ * hazırlık sayfasındaki düğme ve yoldaki "Sıradaki" satırı aynı sayıyı buradan yazar ("Devam et (0 Kredi)" yanında
+ * "4 Kredi" yazıyordu).
+ */
+export function stepChargeNow(kind: string, opened = false): number {
+  return opened ? 0 : stepCreditCost(kind);
+}
+
 /** `Aç (5 Kredi)`; açılmış adım ya da kredisiz adım `Aç (0 Kredi)`. */
 export function openStepLabel(kind: string, opened = false): string {
-  return `Aç (${creditLabel(opened ? 0 : stepCreditCost(kind))})`;
+  return `Aç (${creditLabel(stepChargeNow(kind, opened))})`;
 }
 
 /** Kilitli adımın şeffaf etiketi: "Konu Testi · 4 Kredi". */

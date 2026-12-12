@@ -68,6 +68,8 @@ export type PlanNodeDraft = {
 /** Kayıtlı adımlarda kalmış eski tür adları; ekranda bugünkü adla okunur (`nodeHeading`). */
 export const LEGACY_NODE_TITLES: Partial<Record<PlanNodeKind, readonly string[]>> = {
   qa: ["AI öğretmenle Soru-Cevap"],
+  // P2 (12 Aralık 2026): adım adı "Sözlü Deneme"; eski kayıtların adı ekranda yeni adla okunur.
+  oral: ["AI ile Sözlü Deneme"],
 };
 
 export const PLAN_NODE_META: Record<
@@ -108,7 +110,7 @@ export const PLAN_NODE_META: Record<
     voice: false,
   },
   oral: {
-    title: "AI ile Sözlü Deneme",
+    title: "Sözlü Deneme",
     blurb: "Açık uçlu sözlü sorular.",
     setupLabel: "Sözlü",
     voice: true,
