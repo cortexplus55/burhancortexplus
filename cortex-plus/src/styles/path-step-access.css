@@ -143,7 +143,7 @@
 
 /* P2 (12 Aralık 2026): 320 px'te "Diğer · Aç · Atla" tek satıra sığmıyor, ana düğme eziliyordu. Dar ekranda
  * "Aç / Atla" kendi tam satırında, "Diğer" altında. */
-@media (max-width: 379px) {
+@media (max-width: 359px) {
   .cp-prep-layout .cp-path-next .cp-path-next-actions:not(.cp-path-next-actions--stack) {
     flex-wrap: wrap;
   }
