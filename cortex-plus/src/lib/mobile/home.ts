@@ -30,6 +30,10 @@ export type HomePrep = {
   examDate?: string | null;
   /** Kayıtlı Genel Hazırlık (0–100); ölçüm yoksa 0 (T-1 halkası). */
   readinessPct?: number;
+  /** Hedef puan (1–100); yoksa null ve satır "Yok" der (P4). */
+  targetScore?: number | null;
+  /** Biten ders sayısı (P4). */
+  lessonsDone?: number;
 };
 
 /** Kalan gün rozeti: bugün, yarın, N gün; tarih yoksa rozet yok. */
@@ -213,6 +217,8 @@ export function homePrepsFromCockpit(cockpit: readonly CockpitPrep[], lastStudie
     status: null,
     examDate: prep.examDate,
     readinessPct: prep.readinessPct ?? 0,
+    targetScore: prep.targetScore ?? null,
+    lessonsDone: prep.lessonsDone ?? 0,
   }));
   const rank = (prep: HomePrep) => (prep.prepId === lastStudiedId ? 0 : prep.daysLeft !== null && prep.daysLeft < 0 ? 2 : 1);
   return rows
@@ -370,3 +376,30 @@ export function ringPercent(value: number | null | undefined): number {
 export const MOBILE_HOME_CHIPS = HOME_CHIPS.filter((chip) =>
   (["soru-coz", "quiz", "flashcard", "dogru-yanlis"] as readonly string[]).includes(chip.id),
 );
+
+/* ---------------- P4 (12 Aralık 2026): ana ekranın sabit satırları ---------------- */
+
+const MONTHS_TR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+
+export type HomeFact = { id: "exam" | "target" | "lessons"; label: string; value: string };
+
+/**
+ * Halkanın altındaki üç sabit satır (saf): sınav tarihi, hedef puan, tamamlanan ders. Veri yoksa dürüst yazılır
+ * ("Yok"), sayı uydurulmaz.
+ */
+export function homeFacts(prep: Pick<HomePrep, "examDate" | "daysLeft" | "targetScore" | "lessonsDone">): HomeFact[] {
+  let exam = "Yok";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(prep.examDate ?? "");
+  if (match) {
+    // Kalan gün sınav şeridinde yazılı; satır yalnız tarihi taşır (320 px'te ikisi sığmıyordu). Sınav bugünse "Bugün".
+    exam = prep.daysLeft === 0 ? "Bugün" : `${Number(match[3])} ${MONTHS_TR[Number(match[2]) - 1] ?? ""}`.trim();
+  }
+  return [
+    { id: "exam", label: "Sınav", value: exam },
+    { id: "target", label: "Hedef", value: prep.targetScore ? `%${prep.targetScore}` : "Yok" },
+    { id: "lessons", label: "Biten ders", value: String(prep.lessonsDone ?? 0) },
+  ];
+}
+
+/** Halka boşken (hiç ölçüm yok) altında tek cümle (P4). */
+export const EMPTY_RING_LINE = "İlk konunla başlayalım";
