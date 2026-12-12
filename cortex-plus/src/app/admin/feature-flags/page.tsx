@@ -66,6 +66,12 @@ const KNOWN = [
       "Açıkken yeniden planlama (kaçırılan gün, deneme sonrası, ayar değişikliği) bekleyen adımları silip yeniden yazmak yerine aynı işi taşıyan adımı yerinde günceller; adım kimliği ve ona bağlı kayıtlar korunur, plandan düşen bitmemiş adım arşive kopyalanır. Kapatırsan bugünkü yol aynen çalışır. Önce kendinde (pilot) açın.",
   },
   {
+    key: "prep_spine_shadow",
+    label: "Hazırlık Motoru: ders omurgası (gölge)",
+    description:
+      "Açıkken (iş kuyruğu da açık olmalı) yeni hazırlığın ders omurgası kurulur ve her adım bitince öğretim hafızası yazılır; bu aşamada hiçbir ders ya da test bunu okumaz, öğrenci fark görmez. Kurucu omurgayı hazırlığın yönetim ucundan okur. Kapatırsan yeni kayıt yazılmaz.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:

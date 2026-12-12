@@ -37,10 +37,19 @@ export type PrepJobHandler = (service: SupabaseClient, job: PrepJobRow) => Promi
  */
 export async function queuePrepJob(
   service: SupabaseClient,
-  input: { kind: PrepJobKind; prepId: string; userId: string; step?: string | null; payload?: Record<string, unknown> },
+  input: {
+    kind: PrepJobKind;
+    prepId: string;
+    userId: string;
+    step?: string | null;
+    payload?: Record<string, unknown>;
+    /** İşin kendi bayrağı (ör. `prep_spine_shadow`): kuyruk bayrağıyla birlikte açık olmalı. */
+    requireFlag?: string;
+  },
 ): Promise<boolean> {
   try {
     if (!(await isFeatureEnabled(service, PREP_ENGINE_JOBS_FLAG, input.userId))) return false;
+    if (input.requireFlag && !(await isFeatureEnabled(service, input.requireFlag, input.userId))) return false;
     const { error } = await service.from("prep_jobs").upsert(
       {
         prep_id: input.prepId,

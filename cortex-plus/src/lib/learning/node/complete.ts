@@ -6,6 +6,9 @@ import { applyAnswerLocks } from "@/lib/learning/answer-lock";
 import "server-only";
 import { NextResponse } from "next/server";
 import { awardStars } from "@/lib/stars/award";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
+import { recordStationMemory, STATION_KINDS } from "@/lib/learning/spine/teaching-memory";
 import { prepStarRef, prepStars } from "@/lib/stars/rules";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { errorResponse } from "@/lib/api/guards";
@@ -548,6 +551,14 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     // Öğrenme hafızası (5 Kasım 2026): yanlış türleri, zayıf kazanımlar ve açık yanılgılar kayıtlardan modelsiz
     // özetlenir; öğretmen sohbeti ve ders yazımı okur. Yanıttan sonra koşar, öğrenciyi bekletmez; düşerse uyarı.
     deferTask(() => refreshStudentMemory(service, userId), background);
+
+    // Öğretim Hafızası (Hazırlık Motoru Aşama 3, gölge mod): bayrak `prep_spine_shadow` açıkken istasyonun ünitesine
+    // sahip olduğu terimler, çapa örnek ve son cümle yazılır. Hiçbir üretici bu aşamada okumaz. Bayrak kapalıyken iş
+    // planlanmaz (yanıt ve sonrası bugünkü gibi).
+    const memoryUnit = spansTopics ? null : ((tested?.id as string | undefined) ?? null);
+    if (!restudy && memoryUnit && STATION_KINDS.has(kind) && (await isFeatureEnabled(service, PREP_SPINE_SHADOW_FLAG, userId))) {
+      deferTask(() => recordStationMemory(service, { prepId, userId, unitKey: memoryUnit, kind, payload: shownPayload }), background);
+    }
 
     // Sınıfla paylaşım ödülü (Faz 7, 20 Kasım 2026): klonlanan hazırlığın 1. konusunun konu testi bitince paylaşana
     // +50 kredi. Kurallar SQL'de (`claim_clone_referral_reward`); yanıttan sonra koşar, asla atmaz, tamamlamayı
