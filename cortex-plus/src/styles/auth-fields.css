@@ -1,0 +1,62 @@
+/*
+ * Giriş ve kayıt alanları (P3, 12 Aralık 2026): uygulamanın ilk ekranları. Alanlar 48 px, hata alanın altında kırmızı ve
+ * ikonlu; sayfanın üstünde ve altında güvenli alan boşluğu (çentik, ana ekran çizgisi).
+ */
+.cortex-premium-auth .cortex-premium-input,
+.cortex-premium-auth input.cx-auth-field {
+  min-height: 48px;
+  height: 48px;
+  font-size: 16px; /* iPhone 16 px altı alanda yakınlaştırır */
+}
+
+.cx-field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--cx-danger);
+  font: var(--cx-t-label-13, 500 13px / 1.35 var(--font-ui));
+}
+.cx-field-error svg {
+  flex: none;
+  margin-top: 1px;
+}
+.dark .cx-field-error,
+.cortex-premium-auth .cx-field-error {
+  color: #f87171;
+}
+
+.cortex-premium-auth input[aria-invalid="true"] {
+  border-color: #f87171;
+}
+
+.cortex-premium-auth {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* /kayit/tamamla bekleme halkası (durum ekranında). Hareket azaltmada döner değil, sabit. */
+.cx-status-wait {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+}
+.cx-status-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 3px solid var(--cx-bg-2, rgba(255, 255, 255, 0.12));
+  border-top-color: var(--cx-text-brand, #818cf8);
+  animation: cx-status-spin 0.9s linear infinite;
+}
+@keyframes cx-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-status-spinner {
+    animation: none;
+  }
+}

@@ -8,13 +8,13 @@ import { SIGNUP_NEXT_KEY, SIGNUP_STORAGE_KEY, type SignupPayload } from "@/lib/p
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
 import { completeSignupWithRetry, SIGNUP_SESSION_MISSING } from "@/lib/auth/finish-signup";
-import "@/styles/parity-marketing.css";
-import "@/styles/cinematic-home.css";
+import { StatusScreen } from "@/components/brand/status-screen";
+import "@/styles/auth-fields.css";
 
 export function SignupFinalizer() {
   const router = useRouter();
   const started = useRef(false);
-  const [message, setMessage] = useState("Hesabın hazırlanıyor…");
+  const [message, setMessage] = useState("Birkaç saniye sürer; hazır olunca kendiliğinden açılır.");
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -64,7 +64,6 @@ export function SignupFinalizer() {
       if (result.error !== SIGNUP_SESSION_MISSING) {
         setFailed(true);
         setMessage(result.error);
-        toast.error(result.error);
         return;
       }
 
@@ -73,30 +72,30 @@ export function SignupFinalizer() {
     })();
   }, [router]);
 
+  // P3 (12 Aralık 2026): sitenin ortak durum ekranı (gerçek logo, tek marka düğmesi); emoji ve ayrı düğme stili yok.
   return (
-    <div className="cs-marketing cinematic-marketing cinematic-auth flex min-h-dvh items-center justify-center px-4">
-      <div className="mk-card w-full max-w-sm p-8 text-center">
-        <p className="text-3xl" aria-hidden>
-          {failed ? "⚠️" : "✨"}
-        </p>
-        <p className="mt-4 text-sm text-[var(--mk-muted)]">{message}</p>
-        {failed ? (
-          <div className="mt-6 flex flex-col gap-2">
-            <Link
-              href="/giris"
-              className="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
-            >
-              Giriş yap
-            </Link>
-            <Link
-              href="/kayit"
-              className="inline-flex h-10 w-full items-center justify-center rounded-md border border-input bg-background px-4 text-sm font-medium"
-            >
-              Kayıt sayfasına dön
-            </Link>
-          </div>
-        ) : null}
-      </div>
-    </div>
+    <StatusScreen
+      title={failed ? "Hesabın hazırlanamadı" : "Hesabın hazırlanıyor"}
+      text={message}
+      primary={
+        failed ? (
+          <Link href="/giris" className="cx-status-brand">
+            Giriş yap
+          </Link>
+        ) : (
+          <span className="cx-status-wait" role="status" aria-live="polite">
+            <span className="cx-status-spinner" aria-hidden />
+            <span className="sr-only">{message}</span>
+          </span>
+        )
+      }
+      secondary={
+        failed ? (
+          <Link href="/kayit" className="cx-status-weak">
+            Kayıt sayfasına dön
+          </Link>
+        ) : undefined
+      }
+    />
   );
 }

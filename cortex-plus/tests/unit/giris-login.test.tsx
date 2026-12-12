@@ -56,7 +56,10 @@ describe("giriş sayfası", () => {
     signInWithPassword.mockResolvedValue({ error: { message: "Email not confirmed" } });
     render(<GirisPage social={SOCIAL} />);
     submit();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/doğrulaman gerekiyor/)));
+    // P3 (12 Aralık 2026): hata bildirim balonunda değil, şifre alanının altında (ikonlu, ekran okuyucuya okunur).
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/doğrulaman gerekiyor/));
+    expect(document.getElementById("password")?.getAttribute("aria-describedby")).toBe("login-error");
+    expect(toastError).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: "yenisini gönder" }).getAttribute("href")).toBe("/email-dogrula");
   });
 
