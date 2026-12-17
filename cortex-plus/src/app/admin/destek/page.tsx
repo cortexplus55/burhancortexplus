@@ -2,6 +2,8 @@ import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
 import { SupportAnsweredButton } from "@/components/admin/support-answered-button";
+import { HideShareButton } from "@/components/admin/hide-share-button";
+import { COPYRIGHT_SUBJECT_PREFIX, shareCodeFromUrl } from "@/lib/legal/copyright-report";
 import { requireAdminPage } from "@/lib/auth/admin-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 import { countPendingApplications } from "@/lib/admin/pending";
@@ -84,7 +86,12 @@ export default async function AdminDestekPage() {
                       <AdminBadge tone={late ? "bad" : "gold"}>Açık · {hoursBetween(row.created_at, now)} sa</AdminBadge>
                     )}
                   </td>
-                  <td>{row.answered_at ? null : <SupportAnsweredButton requestId={row.id} />}</td>
+                  <td>
+                    {row.answered_at ? null : <SupportAnsweredButton requestId={row.id} />}
+                    {row.subject.startsWith(COPYRIGHT_SUBJECT_PREFIX) && shareCodeFromUrl(row.message) ? (
+                      <HideShareButton requestId={row.id} />
+                    ) : null}
+                  </td>
                 </tr>
               );
             })}

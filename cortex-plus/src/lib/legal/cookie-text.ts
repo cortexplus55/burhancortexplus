@@ -40,6 +40,14 @@ export const COOKIE_ROWS: CookieRow[] = [
     kind: "Çerez",
   },
   {
+    name: "cp_did",
+    category: "zorunlu",
+    purpose: "Hoş geldin hediyesi, günlük kredi ve davet ödülü gibi hediyelerin aynı cihazda birden çok hesapla tekrar tekrar alınmasını önler (güvenlik). Rastgele bir tanımlayıcıdır; sunucuda yalnız geri çevrilemez özeti tutulur.",
+    duration: "400 gün",
+    party: "Birinci taraf",
+    kind: "Çerez (yalnız sunucu okur)",
+  },
+  {
     name: "cp_focus_prep",
     category: "zorunlu",
     purpose: "En son çalıştığın sınav hazırlığını hatırlar.",

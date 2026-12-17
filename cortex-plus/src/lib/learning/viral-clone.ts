@@ -6,6 +6,10 @@ import { ensurePathSkeletonNodes, ensurePrepNodes } from "@/lib/learning/exam-pr
 import { readLessonV3 } from "@/lib/learning/lesson-v3";
 import { copyInvitedPrep, findJoinedCopy } from "@/lib/learning/prep-invite-store";
 import { loadSharedPrep, type SharedPrep } from "@/lib/learning/prep-share-code";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
+
+import { PRIVACY_V2_FLAG } from "@/lib/legal/privacy-flag";
 
 /**
  * Paylaşılan çalışma yolunu öğrencinin hesabına klonlar (Faz 7, 20 Kasım 2026, ürün sahibinin kararı).
@@ -84,6 +88,12 @@ async function createClone(
     return { ok: false, reason: "save_failed" };
   }
 
+  // G7: belgeden üretilen ders başkasına kopyalanmaz (Kullanım Koşulları: yüklediğin içerik paylaşılmaz). Yalnız konu
+  // başlıkları gider; hazır müfredattan (belgesiz) kurulan hazırlığın dersi eskisi gibi kopyalanır.
+  if (!(await lessonShareAllowed(service, source.id, source.userId))) {
+    console.info("viral_clone_lesson_skipped", { reason: "document_source" });
+    return { ok: true, id: copy.id, status: "created", lessonCopied: false };
+  }
   const lessonCopied = await copyFirstLesson(service, {
     sourcePrepId: source.id,
     copyPrepId: copy.id,
@@ -95,6 +105,19 @@ async function createClone(
     return false;
   });
   return { ok: true, id: copy.id, status: "created", lessonCopied };
+}
+
+/**
+ * Paylaşanın dersi kopyalanabilir mi (G7)? Bayrak kapalıyken bugünkü gibi evet. Açıkken yalnız hazırlıkta yüklenmiş belge
+ * yoksa; belge listesi okunamazsa hayır (şüphede kopyalanmaz).
+ */
+export async function lessonShareAllowed(service: SupabaseClient, prepId: string, ownerId: string): Promise<boolean> {
+  if (!(await isFeatureEnabled(service, PRIVACY_V2_FLAG, ownerId))) return true;
+  try {
+    return (await loadPrepDocumentIds(service, prepId)).length === 0;
+  } catch {
+    return false;
+  }
 }
 
 /**

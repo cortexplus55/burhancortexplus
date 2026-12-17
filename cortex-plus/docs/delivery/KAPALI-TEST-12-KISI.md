@@ -21,7 +21,7 @@ Bu yüzden **15–20 kişi** çağırıyoruz: birkaç kişi ayrılsa da 12'nin a
 
 1. Play Console'da uygulama kurulumu tamam: mağaza girişi (`MAGAZA-METINLERI.md`), görseller
    (`scripts/magaza-gorselleri.mjs`), Data safety ve içerik derecelendirmesi (`MAGAZA-UYUMLULUK-KONTROL.md`),
-   hedef kitle 13+.
+   hedef kitle ve yaş derecesi `MAGAZA-UYUMLULUK-KONTROL.md` #yas-derecesi.
 2. İmzalı `.aab` sürümü (Mobil derleme iş akışı ya da yerel imza) **Kapalı test** kanalına yüklenir. İsteğe bağlı:
    önce birkaç kişilik **Dahili test** (şartı yok, derleme saniyeler içinde gelir).
 3. Test kullanıcıları listesi: e-posta listesi ya da bir Google Grubu. Ülke: Türkiye.

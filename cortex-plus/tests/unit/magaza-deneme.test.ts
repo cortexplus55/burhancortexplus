@@ -361,14 +361,15 @@ describe("hatırlatma, bitiş ve kokpit", () => {
 });
 
 describe("hukuki metin: tek yeni sürüm", () => {
-  it("Kullanım Koşulları denemeyi ve hediye görüşmeyi anlatır; sürüm 2026-12-11 ve değişiklik notu", () => {
+  it("Kullanım Koşulları denemeyi ve hediye görüşmeyi anlatır; sürüm 2026-12-11 ya da sonrası ve değişiklik notu", () => {
     const store = TERMS_SECTIONS.find((section) => section.heading === "Mobil uygulamada mağaza aboneliği");
     const text = (store?.body ?? []).join(" ");
     expect(text).toContain(`${STORE_TRIAL_DAYS} gün ücretsiz denemeyle`);
     expect(text).toContain(`${storeTrialCredits()} Paket Kredisi`);
     expect(text).toContain("en az 24 saat önce");
     expect(text).toMatch(/ilk 2 dakikası, e-postası doğrulanmış hesaba bir kez hediyedir/);
-    expect(LEGAL_VERSIONS.kullanim_kosullari).toBe("2026-12-11");
+    // G7 (17 Aralık 2026) metni yeniden güncelledi; deneme ve hediye cümleleri yerinde.
+    expect(LEGAL_VERSIONS.kullanim_kosullari >= "2026-12-11").toBe(true);
     expect(LEGAL_CHANGE_NOTES.kullanim_kosullari).toMatch(/ücretsiz deneme/);
     // Web satışı için "otomatik olarak yenilenmez" aynen.
     expect(JSON.stringify(TERMS_SECTIONS)).toContain("Web sitesinden alınan abonelikler otomatik olarak yenilenmez");

@@ -57,6 +57,8 @@ export type SocialSignInConfig = {
   nativeOAuth: boolean;
   /** iPhone'da yerel Apple girişi (`MOBILE_APPLE_NATIVE`, 10 Aralık 2026, G-2); kapalıyken güvenli pencere. */
   appleNative?: boolean;
+  /** G7: kayıtta "13 yaşından küçüğüm" seçeneği (`AGE_UNDER13_GATE=on`). */
+  under13Gate?: boolean;
 };
 
 /** Dönüş adresindeki sağlayıcı işareti (`?p=`); başka her değer yok sayılır. */

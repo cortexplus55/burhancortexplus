@@ -111,7 +111,7 @@ Apple / Google kayıt yükünü bırakır ve `/kayit/tamamla` dönüşüyle aç�
 4. **Dahili test** kanalı → AAB yükle → test kullanıcıları (cortexplus@cortexplus.app) → yayınla.
 5. **Uygulama içeriği:** Gizlilik politikası `https://cortexplus.app/gizlilik`; hesap silme
    `https://cortexplus.app/hesap-silme`; Veri güvenliği formu `docs/delivery/MAGAZA-UYUMLULUK-KONTROL.md` §3; reklam
-   yok; hedef kitle 13+ (çocuklara yönelik değil); içerik derecelendirme anketi.
+   yok; hedef kitle ve içerik derecelendirmesi `MAGAZA-UYUMLULUK-KONTROL.md` #yas-derecesi (tek kaynak).
 6. **İnceleme girişi:** test hesabı (e-posta + şifre) "Uygulama erişimi" bölümüne; mağaza ürünleri lisans test
    hesabıyla sandbox'ta denenir.
 7. Parmak izlerini `ANDROID_CERT_FINGERPRINTS`'e yaz → `adb shell pm verify-app-links --re-verify app.cortexplus.mobile`
