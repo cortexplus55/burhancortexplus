@@ -131,6 +131,7 @@ export const KVKK_SECTIONS: LegalSection[] = [
       "Hangi metni ne zaman onayladığının kaydı, olası bir uyuşmazlıkta kanıt olarak hesabınla (ödeme kaydı varsa onunla) birlikte saklanır.",
       "Apple giriş belirteci Apple ile girdiğin sürece saklanır; hesabını silince Apple'da iptal edilip silinir, iptal o an olmazsa ertesi gün bir kez daha denenir ve yine silinir. Apple bağlantısını Ayarlar'dan kaldırırsan da iptal edilir.",
       "Giriş yöntemi değişikliklerinin kaydı hesabın açık kaldıkça saklanır ve hesabını silince silinir. E-postana gönderilen doğrulama kodu 10 dakika geçerlidir; özeti kod kullanılınca silinir, kullanılmazsa bir sonraki kodla değişir ve hesabını silince silinir.",
+      "Kötüye kullanım ve güvenlik olayı kayıtları ile içerik üretim hatası kayıtları 180 gün sonra silinir.",
       "Hız sınırı ve kilit kayıtları dakikalar ya da günler içinde kendiliğinden silinir; hata kayıtları hata izleme hizmetinde en çok 90 gün tutulur. Çerezlerin süreleri Çerez Politikası'nda yazar.",
     ],
   },
@@ -138,6 +139,7 @@ export const KVKK_SECTIONS: LegalSection[] = [
     heading: "18 yaşından küçük kullanıcılar",
     body: [
       "Cortex Plus'ı ortaokul ve lise öğrencileri de kullanır. 18 yaşından küçüksen hesabını velinin (anne, baba ya da vasi gibi yasal temsilcinin) bilgisi ve izniyle açmalısın; kayıtta bunu beyan edersin.",
+      "13 yaşından küçüksen hesabı kendin açamazsın; velin kendi bilgileriyle açar.",
       "Çocuklardan yalnız hizmet için gereken verileri isteriz; okul adı gibi alanlar zorunlu değildir. Adın sıralamada kapalı başlar ve analitik çerezler izin verilmeden çalışmaz.",
       "Velin, senin adına haklarını kullanmak ya da hesabının kapatılmasını istemek için bize yazabilir; velilik ilişkisini doğrulamak için bilgi isteyebiliriz.",
     ],
@@ -162,6 +164,7 @@ export const KVKK_SECTIONS: LegalSection[] = [
       `Hesabındayken Destek sayfasında "Kişisel veri başvurusu" konusunu seçerek, kayıtlı e-posta adresinden ${sellerField("email")} adresine yazarak ya da yukarıdaki adrese yazılı olarak başvurabilirsin. Başvuruda adını soyadını ve talebini açıkça yaz.`,
       "Başvurunu en geç 30 gün içinde ve kural olarak ücretsiz sonuçlandırırız; işlem ayrıca bir maliyet gerektirirse Kurul'un belirlediği tarife uygulanabilir.",
       "Başvurun reddedilirse, cevabı yetersiz bulursan ya da süresinde cevap alamazsan Kişisel Verileri Koruma Kurulu'na şikâyette bulunabilirsin.",
+      "Hesabındaki kişisel verilerin bir kopyasını Ayarlar → Gizlilik ve yasal → «Verilerimi indir» ile istediğin an tek dosya olarak alabilirsin.",
       "Hesabını ve verilerini Ayarlar'dan kendin de silebilirsin; giriş yapamıyorsan cortexplus.app/hesap-silme sayfasından e-postanla silme talebi oluşturursun. Analitik çerez iznini sayfanın altındaki \"Çerez tercihleri\"nden geri alabilirsin.",
     ],
   },

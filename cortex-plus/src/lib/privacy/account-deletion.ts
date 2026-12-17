@@ -244,6 +244,12 @@ export async function purgeUserData(service: SupabaseClient, userId: string): Pr
       if (deleteError) return { ok: false, error: step };
     }
 
+    // G7 (17 Aralık 2026): öğrencinin video dersleri (`lesson-audio` kovasında `video/<kullanıcı>/<video>/`). Ders ve
+    // podcast sesleri içerik özetiyle saklanır ve kimseye bağlı değildir (aynı cümle herkese aynı dosya); onlar kalır.
+    // Paylaşımlı hazır ünite videoları `video/shared/` altında, kullanıcı klasörüne yazılmaz.
+    step = "video_storage";
+    if (!(await removeUserVideoFiles(service, userId))) return { ok: false, error: step };
+
     step = "profile_anonymize";
     const { error: profileError } = await service.from("profiles").update({
       full_name: "Silinmiş hesap", avatar_url: null, focus_subject: null,
@@ -281,4 +287,33 @@ export async function processPendingDeletionRequests(service: SupabaseClient, li
     processed += 1;
   }
   return processed;
+}
+
+/**
+ * Kullanıcının video klasörünü boşaltır (G7). Klasör iki düzey: `video/<kullanıcı>/<video>/<dosya>`. Kova ya da klasör
+ * yoksa başarı; silme düşerse false (adım yeniden denenir).
+ */
+export async function removeUserVideoFiles(service: SupabaseClient, userId: string): Promise<boolean> {
+  const bucket = service.storage.from("lesson-audio");
+  if (typeof bucket?.list !== "function") return true;
+  const root = `video/${userId}`;
+  for (let round = 0; round < 20; round += 1) {
+    const { data: folders, error } = await bucket.list(root, { limit: 100 });
+    if (error) return /not.?found/i.test(error.message ?? "");
+    if (!folders?.length) return true;
+    const paths: string[] = [];
+    for (const folder of folders) {
+      if (folder.id) {
+        paths.push(`${root}/${folder.name}`);
+        continue;
+      }
+      const { data: files, error: listError } = await bucket.list(`${root}/${folder.name}`, { limit: 1000 });
+      if (listError) return false;
+      for (const file of files ?? []) paths.push(`${root}/${folder.name}/${file.name}`);
+    }
+    if (!paths.length) return true;
+    const { error: removeError } = await bucket.remove(paths);
+    if (removeError) return false;
+  }
+  return false;
 }

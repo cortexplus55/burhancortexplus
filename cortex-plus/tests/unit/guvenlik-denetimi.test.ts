@@ -221,6 +221,7 @@ describe("Kimlik: her API ucu sunucuda doğrulanmış oturuma, imzaya ya da aç�
     "src/app/api/auth/eposta-dogrula/route.ts": "imzalı doğrulama bağlantısı",
     "src/app/api/auth/hesap-guvenligi/route.ts": "'Bu ben değilim': imzalı 7 günlük bağlantı, hız sınırlı",
     "src/app/api/hesap-silme/talep/route.ts": "giriş yapmadan silme talebi: hız sınırlı",
+    "src/app/api/telif-bildirimi/route.ts": "telif bildirimi hak sahibinden (öğrenci değil): hız sınırlı, bayrak kapalıyken 404",
     "src/app/api/hesap-silme/onay/route.ts": "imzalı silme bağlantısı",
     "src/app/api/email/abonelik/route.ts": "imzalı abonelikten çıkma",
     "src/app/api/bildirim-tercihleri/route.ts": "belirteçli tercih sayfası",

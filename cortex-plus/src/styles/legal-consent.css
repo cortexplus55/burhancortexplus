@@ -327,6 +327,17 @@
   margin-top: 0.75rem;
 }
 
+/* G7: 13 yaş altı notu (hesap açılmaz; velin açar) */
+.cp-age-under13 {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--cx-r-md, 12px);
+  background: color-mix(in srgb, var(--c-warning, #f59e0b) 12%, transparent);
+  color: var(--c-text, inherit);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 /* Onay kapısı (girişten sonra, metin sürümü değişince) */
 .cp-consent-gate-intro {
   margin: 0 0 1rem;

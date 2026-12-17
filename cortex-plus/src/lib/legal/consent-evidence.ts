@@ -26,6 +26,8 @@ export type ReadEvidence = z.infer<typeof readEvidenceSchema>;
 export const ageDeclarationSchema = z.object({
   minor: z.boolean(),
   guardianAck: z.boolean(),
+  /** G7: 13 yaş altı beyanı; varsa `ageProblem` reddeder (şema düşürmesin diye açık alan). */
+  under13: z.boolean().optional(),
 });
 export type AgeDeclaration = z.infer<typeof ageDeclarationSchema>;
 

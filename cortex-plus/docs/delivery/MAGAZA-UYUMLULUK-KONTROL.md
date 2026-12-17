@@ -110,10 +110,13 @@ görsel) Google'ın tanımında "paylaşma" sayılmaz; kart sunucumuza gitmediğ
 Deneme (L-2), widget (L-6), hediye görüşme (T-3) ve ders programı fotoğrafı (L-5): bölüm 2'deki tabloyla aynı gerekçe;
 Data Safety tablosunda yeni satır yok (widget telefonda çizilir ve hiçbir veri göndermez; fotoğraf okunur, saklanmaz).
 
-**Yaş derecelendirmesi (L-7):** App Store yaş derecelendirmesi **13+** (anket: kullanıcı üretimli içerik yalnız düelloda
+<a id="yas-derecesi"></a>
+**Yaş derecelendirmesi (L-7; TEK KAYNAK, öbür belgeler buraya bakar):** App Store yaş derecelendirmesi **13+** (anket: kullanıcı üretimli içerik yalnız düelloda
 oyuncu adı, süzgeç + bildir + engelle; sohbet bir öğretmenle, kişiler arası serbest mesajlaşma yok; reklam yok). Google
 Play hedef kitlesi **13 yaş ve üstü**. Dikkat: ortaokulun 5–7. sınıf öğrencileri 13 yaşın altında olabilir; hedef
 kitleye 13 altı seçilmediği sürece mağaza metni ve görselleri bu yaşa yönelmez (metinde LGS, yani 8. sınıf geçiyor).
+G7 (17 Aralık 2026): uygulamada kayıt `AGE_UNDER13_GATE=on` iken "13 yaşından küçüğüm" seçeneği sunar ve 13 yaş altında
+hesap açılmaz (velin açar); yaş derecesi ve hedef kitle bu kuralla tutarlı. Değişirse yalnız bu paragraf değişir.
 13 altı seçilirse Aileler politikası uygulanır ve inceleme uzar. Karar ürün sahibinde.
 
 ## 4. İnceleme ekibi için not ve demo hesap

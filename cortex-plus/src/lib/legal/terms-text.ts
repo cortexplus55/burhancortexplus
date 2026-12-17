@@ -48,6 +48,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     heading: "18 yaşından küçük kullanıcılar",
     body: [
       "18 yaşından küçüksen hesabını velinin (anne, baba ya da yasal temsilcinin) bilgisi ve izniyle açarsın; kayıtta bunu beyan edersin.",
+      "13 yaşından küçüksen hesabı kendin açamazsın; velin kendi bilgileriyle açar ve çalışma yolunu senin için kurar.",
       "Ücretli bir plan satın almak için velinin onayı gerekir. Web sitesinde velin ödemeyi \"Velime ödeme linki\" ile kendisi de yapabilir.",
       "Velin istediği zaman hesabının kapatılmasını isteyebilir.",
     ],
@@ -88,6 +89,8 @@ export const TERMS_SECTIONS: LegalSection[] = [
       "Yalnız kullanma hakkın olan içerikleri yükle: kendi notların, öğretmeninin verdiği materyal ya da kişisel çalışman için kullandığın ders kitabı sayfaları gibi.",
       "Başkalarının kişisel verilerini (ör. arkadaşlarının adları, telefon numaraları, sağlık bilgileri) gereksiz yere yükleme.",
       "Yüklediğin içerik yalnız senin hesabında işlenir ve başka kullanıcılarla paylaşılmaz. İçeriğin üzerindeki haklar sende kalır; hizmeti sunmamız için gereken kadarıyla işlememize izin verirsin.",
+      "Bir hazırlığı «Sınıfla Paylaş» ile paylaştığında arkadaşın yalnız konu başlıklarını alır; yüklediğin belgeler ve onlardan üretilen dersler kopyalanmaz. Hazır müfredattan (belge yüklemeden) kurulan hazırlıkta 1. konunun hazır dersi de kopyalanır.",
+      "Paylaşılan bir içeriğin kendi eserini izinsiz kullandığını düşünen hak sahibi cortexplus.app/telif-bildirimi sayfasından bildirebilir; incelemede haklı bulunan paylaşım kapatılır.",
     ],
   },
   {

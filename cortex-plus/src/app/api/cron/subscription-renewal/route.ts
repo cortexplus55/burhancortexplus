@@ -27,6 +27,7 @@ import { sendPlanNoticeMails, type PlanNoticeMail } from "@/lib/email/plan-notic
 import { notifyInAppMany } from "@/lib/notifications/in-app";
 import { runFounderTaxReminders, type TaxRunSummary } from "@/lib/founder-cockpit/tax-run";
 import { runAppleDailyTasks, type AppleDailySummary } from "@/lib/auth/apple-daily";
+import { runRetentionSweep, type RetentionSummary } from "@/lib/privacy/retention";
 import { loadStoreTrialMarks } from "@/lib/billing/store-trial-server";
 import { STORE_TRIAL_RENEWAL_GRACE_MS, storeTrialEndedNotice } from "@/lib/billing/store-trial";
 
@@ -320,6 +321,14 @@ export async function GET(request: Request) {
     logOpsEvent("subscription_sync_failed", { stage: "apple_daily" });
   }
 
+  // G7 (17 Aralık 2026): saklama süresi dolan kayıtlar (bayrak `privacy_v2` açıkken).
+  let retention: RetentionSummary | null = null;
+  try {
+    retention = await runRetentionSweep(service, now);
+  } catch {
+    logOpsEvent("subscription_sync_failed", { stage: "retention" });
+  }
+
   return NextResponse.json({
     scanned: rows.length,
     reminded: reminded.length,
@@ -328,6 +337,7 @@ export async function GET(request: Request) {
     planMails,
     deletion,
     expiredUploads,
+    retention,
     firstLessonPrefetchCleaned,
     staleReservations,
     quality,

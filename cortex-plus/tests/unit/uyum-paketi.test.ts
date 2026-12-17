@@ -48,6 +48,8 @@ describe("metin sürümleri: metin değişince sürüm de değişir", async () =
       "2026-12-10": "fccaf7bd6531a3d5",
       // 11 Aralık 2026 (G-4): hesap güvenliği: giriş yöntemi değişikliklerinin kaydı, doğrulama kodunun özeti. Yeni onay sürümü.
       "2026-12-11": "1b8576af1ef917e3",
+      // 17 Aralık 2026 (G7): saklama süreleri, Verilerimi indir, 13 yaş altı; onay sürümü aynı (gerekçe KVKK_NON_MATERIAL_REVISIONS).
+      "2026-12-17": "1c4dd436617541eb",
     } as Record<string, string>,
     // 21 Kasım 2026: ücretsiz hesabın kapsamı merkezi plan metninden (haftalık ders sınırı kalkmıştı). Eski satır kalır.
     // 26 Kasım 2026: web satışı ile mobil uygulamadaki mağaza aboneliği ayrı; Bildir; giriş yapmadan silme.
@@ -59,6 +61,8 @@ describe("metin sürümleri: metin değişince sürüm de değişir", async () =
       "2026-11-26": "e76caa3fd7f2da2c",
       "2026-12-03": "18606e7a6288fd11",
       "2026-12-11": "d086a4eef624f424",
+      // 17 Aralık 2026 (G7): Sınıfla Paylaş yalnız konu başlıkları, telif bildirimi, 13 yaş altı. Yeni onay sürümü.
+      "2026-12-17": "68b21857ec28f916",
     } as Record<string, string>,
     cookie: { "2026-11-07": "6942f7aaf4fcbb7f" } as Record<string, string>,
     // 19 Kasım 2026 (Faz 5 §4): "Hizmetin konusu" kota cümlesi merkezi plan metninden.
@@ -138,7 +142,7 @@ describe("okuma kanıtı ve onay durumu (saf kurallar)", async () => {
 
     const done = consentStatusFrom([
       { consent_type: "kvkk_aydinlatma", version: "2026-12-11" },
-      { consent_type: "kullanim_kosullari", version: "2026-12-11" },
+      { consent_type: "kullanim_kosullari", version: "2026-12-17" },
       { consent_type: "yas_beyani", version: "2026-11-07" },
       { consent_type: "satis_sozlesmeleri", version: "2026-11-07" },
     ]);

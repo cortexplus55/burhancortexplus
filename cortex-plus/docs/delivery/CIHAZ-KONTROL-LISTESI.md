@@ -173,7 +173,7 @@ Lansman paketinin (L-0 … L-9B) bıraktığı her açık iş tek tabloda. "Otom
 | Supabase Pro + hesaplama gücü, yük provası 50 ve 100 öğrenci | Açık | `docs/ops/lansman-gunu.md` T-3 |
 | Resend ücretli plan, model sağlayıcısında otomatik yükleme ve bütçe, sızdırılmış şifre koruması | Açık | `docs/ops/lansman-gunu.md` T-3 |
 | Play kapalı testi (12 kişi, 14 gün) ve üretim erişimi başvurusu | Açık | `KAPALI-TEST-12-KISI.md` |
-| App Store Connect / Play Console: metinler, görseller, App Privacy, Data safety, yaş derecelendirmesi (13+ önerisi), iOS anahtar kelime seçimi (A/B) | Açık (karar ürün sahibinde) | `MAGAZA-METINLERI.md`, `MAGAZA-UYUMLULUK-KONTROL.md` |
+| App Store Connect / Play Console: metinler, görseller, App Privacy, Data safety, yaş derecelendirmesi (tek kaynak: `MAGAZA-UYUMLULUK-KONTROL.md` #yas-derecesi), iOS anahtar kelime seçimi (A/B) | Açık (karar ürün sahibinde) | `MAGAZA-METINLERI.md`, `MAGAZA-UYUMLULUK-KONTROL.md` |
 | RevenueCat, mağaza ürünleri, `MOBILE_STORE_BILLING=on` | Açık | `docs/ops/lansman-gunu.md` "Satın almayı açma sırası" |
 | Apple Developer: App Group `group.app.cortexplus.mobile` (TestFlight imzası oluşturmazsa elle), Sign in with Apple | Açık | `MOBIL-MAGAZA-TESLIMAT.md`, `GIRIS-SAGLAYICILARI.md` |
 | Test hesaplarının temizliği | Açık (SQL ürün sahibinde) | `docs/ops/lansman-gunu.md` T-3 |

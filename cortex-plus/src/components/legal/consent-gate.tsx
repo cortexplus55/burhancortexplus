@@ -56,6 +56,8 @@ const EXEMPT_PREFIXES = [
   "/hesap-silme",
   // G-4 (11 Aralık 2026): hesabını korumak isteyen kişi onay penceresine takılmaz.
   "/hesap-guvenligi",
+  // G7 (17 Aralık 2026): telif bildirimi hak sahibinin formudur, öğrenci onayı beklemez.
+  "/telif-bildirimi",
   "/onboarding",
   // Faz 2: Google ile ilk girişin onay ekranı kapının kendisini sayfa olarak gösterir.
   "/onay",

@@ -72,6 +72,12 @@ const KNOWN = [
       "Açıkken (iş kuyruğu da açık olmalı) yeni hazırlığın ders omurgası kurulur ve her adım bitince öğretim hafızası yazılır; bu aşamada hiçbir ders ya da test bunu okumaz, öğrenci fark görmez. Kurucu omurgayı hazırlığın yönetim ucundan okur. Kapatırsan yeni kayıt yazılmaz.",
   },
   {
+    key: "privacy_v2",
+    label: "Telif ve KVKK paketi (G7)",
+    description:
+      "Açıkken: Sınıfla Paylaş belge yüklenmiş hazırlıkta yalnız konu başlıklarını kopyalar (belgeden üretilen ders gitmez); /telif-bildirimi sayfası ve formu açılır; Ayarlar'da Verilerimi indir görünür; günlük bakım kötüye kullanım ve üretim hatası kayıtlarını 180 gün sonra siler. Hukuki metinlerin 17 Aralık sürümü yayındayken açılmalı. 13 yaş altı seçeneği ayrı bir Vercel ortam değişkeniyle açılır (DEVIR.md).",
+  },
+  {
     key: "payment_guard_v2",
     label: "Ödeme güvenliği (G2)",
     description:

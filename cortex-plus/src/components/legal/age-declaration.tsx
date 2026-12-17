@@ -3,15 +3,17 @@
 import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { AgeDeclaration } from "@/lib/legal/consent-evidence";
+import { UNDER13_MESSAGE } from "@/lib/legal/consent-age";
 import "@/styles/legal-consent.css";
 
-export type AgeValue = { minor: boolean | null; guardianAck: boolean };
+export type AgeValue = { minor: boolean | null; guardianAck: boolean; under13?: boolean };
 
-export const EMPTY_AGE: AgeValue = { minor: null, guardianAck: false };
+export const EMPTY_AGE: AgeValue = { minor: null, guardianAck: false, under13: false };
 
 /** Tamamlanmış beyan ya da `null` (yaş seçilmedi). Velinin izni kutusunu `ageProblem` ayrıca denetler. */
 export function ageDeclarationOf(value: AgeValue): AgeDeclaration | null {
   if (value.minor === null) return null;
+  if (value.under13) return { minor: true, guardianAck: false, under13: true };
   return { minor: value.minor, guardianAck: value.minor ? value.guardianAck : false };
 }
 
@@ -24,41 +26,60 @@ export function ageDeclarationOf(value: AgeValue): AgeDeclaration | null {
 export function AgeDeclarationField({
   value,
   onChange,
+  under13Gate = false,
 }: {
   value: AgeValue;
   onChange: (next: AgeValue) => void;
+  /** G7 (17 Aralık 2026): `AGE_UNDER13_GATE=on` iken üç seçenek; 13 yaş altında hesap açılmaz. */
+  under13Gate?: boolean;
 }) {
   const name = useId();
+  const under13 = under13Gate && value.under13 === true;
   return (
     <fieldset className="cp-age">
       <legend className="cp-age-legend">Yaşın</legend>
       <div className="cp-age-choices">
+        {under13Gate ? (
+          <label className="cp-age-choice">
+            <input
+              type="radio"
+              name={name}
+              checked={under13}
+              onChange={() => onChange({ minor: true, guardianAck: false, under13: true })}
+            />
+            <span>13 yaşından küçüğüm</span>
+          </label>
+        ) : null}
         <label className="cp-age-choice">
           <input
             type="radio"
             name={name}
-            checked={value.minor === true}
-            onChange={() => onChange({ minor: true, guardianAck: value.guardianAck })}
+            checked={value.minor === true && !under13}
+            onChange={() => onChange({ minor: true, guardianAck: under13 ? false : value.guardianAck, under13: false })}
           />
-          <span>18 yaşından küçüğüm</span>
+          <span>{under13Gate ? "13–17 yaşındayım" : "18 yaşından küçüğüm"}</span>
         </label>
         <label className="cp-age-choice">
           <input
             type="radio"
             name={name}
             checked={value.minor === false}
-            onChange={() => onChange({ minor: false, guardianAck: false })}
+            onChange={() => onChange({ minor: false, guardianAck: false, under13: false })}
           />
           <span>18 yaşında ya da büyüğüm</span>
         </label>
       </div>
-      {value.minor ? (
+      {under13 ? (
+        <p className="cp-age-under13" role="note" data-age-under13>
+          {UNDER13_MESSAGE}
+        </p>
+      ) : value.minor ? (
         <label className="cp-legal-row cp-age-guardian">
           <Checkbox
             aria-label="Velim bu metinleri okudu ve hesap açmama izin verdi"
             className="mt-0.5 size-5 border-[var(--c-text-subtle)]"
             checked={value.guardianAck}
-            onCheckedChange={(checked) => onChange({ minor: true, guardianAck: checked === true })}
+            onCheckedChange={(checked) => onChange({ minor: true, guardianAck: checked === true, under13: false })}
           />
           <span className="cp-legal-row-text">
             Velim (annem, babam ya da yasal temsilcim) bu metinleri okudu ve hesap açmama izin verdi.
