@@ -2,6 +2,7 @@ import {
   DOCUMENT_UPLOAD_TIERS,
   LIVE_VOICE_BILLING,
   PLAN_CREDIT_GRANTS,
+  REFERRAL_V2,
   REWARD_CREDITS,
   SAVED_DOCUMENT_REUSE_CREDITS,
   TOPUP_PACKS,
@@ -68,6 +69,9 @@ export const REFERRAL_GIFT = `${creditLabel(REWARD_CREDITS.referral)} Hediye`;
  * Ana ekran davet şeridi (3 Aralık 2026): "Arkadaşını getir · İkinize de 25 Kredi hediye". Eski bant (davet hediyesini ders sayısıyla anlatan)
  * Merkezi Kredi'den önceki ödülü anlatıyordu; sayı aynı tek kaynaktan (`REWARD_CREDITS.referral`).
  */
+/** K3 (bayrak referral_v2): yeni davet ödülünün tek cümlesi; rakamlar config'ten. */
+export const REFERRAL_V2_PITCH = `Arkadaşın ilk dersini bitirince ikinize ${creditLabel(REFERRAL_V2.lessonEach)}; ilk kez paket alınca sana ${creditLabel(REFERRAL_V2.firstPayment)}.`;
+
 export const INVITE_STRIP_TEXT = `Arkadaşını getir · İkinize de ${creditLabel(REWARD_CREDITS.referral)} hediye`;
 
 /** Canlı Sesli Öğretmen: paket kilidi yok, dakika başına kredi (`LIVE_VOICE_BILLING`). */

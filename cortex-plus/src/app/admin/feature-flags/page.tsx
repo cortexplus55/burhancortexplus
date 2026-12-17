@@ -78,6 +78,12 @@ const KNOWN = [
       "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
   },
   {
+    key: "referral_v2",
+    label: "Yeni davet ödülü (K3)",
+    description:
+      "Açıkken (davetlinin hesabında): arkadaş ilk dersini bitirince iki tarafa 15 kredi; ilk kez paket alınca davet edene 300 kredi (ayda en çok 10, iade edilirse geri alınır). Aynı cihaz, aynı posta kutusu, davet edenin ödediği paket ve test ödemeleri ödül vermez. Önce 20261217140000_referral_v2 göçü canlıda olmalı.",
+  },
+  {
     key: "free_daily_credits",
     label: "Yeni ücretsiz plan (K4)",
     description:

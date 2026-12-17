@@ -208,6 +208,12 @@ export const REWARD_CREDITS = {
   questionReport: 2,
 } as const;
 
+/**
+ * K3 (17 Aralık 2026, bayrak `referral_v2`): davetli ilk dersini bitirince iki tarafa 15; davetli ilk kez paket alınca
+ * davet edene 300 (ayda en çok 10 ödemeli davet; iade edilirse geri alınır). SQL göçü 20261217140000.
+ */
+export const REFERRAL_V2 = { lessonEach: 15, firstPayment: 300, monthlyPaidCap: 10 } as const;
+
 /** Canlı Sesli Öğretmen faturalaması. */
 export const LIVE_VOICE_BILLING = {
   minuteCredits: CREDIT_COSTS.live_voice_minute,

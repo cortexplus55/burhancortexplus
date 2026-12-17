@@ -11,7 +11,8 @@ import { auditLog } from "@/lib/audit";
 import { awardInviteSubscribed } from "@/lib/stars/invite";
 import { confirmParentLinkPayment } from "@/lib/payments/parent-link-confirm";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
-import { PAYMENT_GUARD_FLAG, paytrHoldReason } from "@/lib/payments/payment-guard";
+import { PAYMENT_GUARD_FLAG, isProductionRuntime, paytrHoldReason } from "@/lib/payments/payment-guard";
+import { awardReferralPayment } from "@/lib/credits/referral-v2";
 
 const OK = () => new Response("OK", { status: 200 });
 const RETRY = () => new Response("RETRY", { status: 500 });
@@ -119,6 +120,20 @@ export async function POST(request: Request) {
       await awardInviteSubscribed(service, result.beneficiary_id ?? result.payer_id);
     } catch (err) {
       console.error("paytr_callback_stars_failed", { merchantOid, message: errorMessage(err) });
+    }
+    try {
+      // K3 (bayrak referral_v2): davetli ilk kez paket aldı → davet edene ödül. Canlıda test ödemesi ödül vermez.
+      const beneficiary = result.beneficiary_id ?? result.payer_id;
+      if (beneficiary) {
+        await awardReferralPayment(service, {
+          inviteeId: beneficiary,
+          orderId: merchantOid,
+          payerId: result.payer_id ?? null,
+          testPayment: isProductionRuntime(process.env.VERCEL_ENV) && String(form.get("test_mode") ?? "") === "1",
+        });
+      }
+    } catch (err) {
+      console.error("paytr_callback_referral_failed", { merchantOid, message: errorMessage(err) });
     }
     // Sözleşme örneği e-postayla (7 Kasım 2026, uyum paketi). "OK"u bekletmez; `completed` yalnız bir kez döner.
     // `after` yalnız istek içinde kurulur; rotayı doğrudan çağıran birim testinde iş atlanır.
