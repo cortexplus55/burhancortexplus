@@ -392,7 +392,9 @@ describe("arayüz cilası", () => {
   it("davet bandı: 'Arkadaşını getir · İkinize de 25 Kredi hediye'; ödül SQL'de 25 Ek Kredi, tekil anahtarla", () => {
     expect(INVITE_STRIP_TEXT).toBe("Arkadaşını getir · İkinize de 25 Kredi hediye");
     expect(REWARD_CREDITS.referral).toBe(25);
-    expect(read("src/components/growth/invite-strip.tsx")).toContain("{INVITE_STRIP_TEXT}");
+    // 17 Aralık 2026 ("Yeni davete geç"): eski hediye verilmediği için şerit bu cümleyi artık göstermez; yeni davet açıksa
+    // yeni cümle, kapalıysa ödülsüz cümle (buyume.test.tsx).
+    expect(read("src/components/growth/invite-strip.tsx")).toContain("{v2 ? INVITE_STRIP_TEXT_V2 : INVITE_STRIP_TEXT_NEUTRAL}");
     const sql = read("supabase/migrations/20261203120000_merkezi_kredi_sistemi.sql");
     const gift = sql.slice(sql.indexOf("FUNCTION public.grant_referral_gift"));
     expect(gift).toContain("v_gift integer := 25;");

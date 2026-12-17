@@ -248,7 +248,7 @@ describe("paylaşım ve davet", () => {
     // Canlıda bulundu: adres tarayıcıda hesaplanınca hidrasyon sunucunun göreli adresini bırakıyordu ("/duello/kod").
     expect(read("src/app/duello/[code]/page.tsx")).toContain("shareUrl={`${appOrigin()}/duello/${code}`}");
     expect(play).not.toContain("window.location.origin}/duello");
-    expect(read("src/components/parity/referral-reward-card.tsx")).toContain("whatsappShareHref(referralShareText(), inviteUrl)");
+    expect(read("src/components/parity/referral-reward-card.tsx")).toContain("whatsappShareHref(v2Pitch ? REFERRAL_V2_SHARE_TEXT : referralShareText(), inviteUrl)");
   });
 
   it("davet kodu hesaba da yazılır; doğrulama başka tarayıcıda açılınca kurulum bağlar", () => {
