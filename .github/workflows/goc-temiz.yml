@@ -83,6 +83,12 @@ jobs:
           sed "s/^major_version = .*/major_version = ${PG_MAJOR}/" supabase/config.toml > /tmp/prova/supabase/config.toml
           supabase db start --workdir /tmp/prova
           PROVA_DUMP="$RUNNER_TEMP/yedek/kaynak.dump" bash scripts/prova-sentetik.sh
+          # Ürün sahibinin canlıda çalıştıracağı salt okunur sayım raporu burada kaynak veritabanında koşar; çıktısı
+          # provanın "beklenen" girdisi olur (rapor bozulursa ya da sayılar tutmazsa iş düşer).
+          beklenen="$(psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -X -At -F= -f scripts/kayit-sayilari.sql \
+            | grep -E '^(auth\.users|profiles|documents|document_embeddings|exam_preps|credit_ledger)=' | paste -sd, -)"
+          [ -n "$beklenen" ] || { echo "::error::Sayım raporu boş döndü."; exit 1; }
+          echo "PROVA_BEKLENEN=$beklenen" >> "$GITHUB_ENV"
           # Gece yedeği ve asıl provayla aynı şifreleme ve çözme komutları (parola bu iş için rastgele).
           parola="$(openssl rand -hex 24)"
           printf '%s' "$parola" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \

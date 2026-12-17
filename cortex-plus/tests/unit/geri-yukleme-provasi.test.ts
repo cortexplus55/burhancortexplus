@@ -110,6 +110,9 @@ describe("sentetik prova (CI)", () => {
     expect(job).toContain("bash scripts/prova-sentetik.sh");
     expect(job).toContain("bash scripts/geri-yukleme-provasi.sh");
     expect(job).toContain('PROVA_GERI_AL: "1"');
+    // Sayım raporu sentetik kaynakta koşar ve provanın beklenen girdisi olur.
+    expect(job).toContain("-f scripts/kayit-sayilari.sql");
+    expect(job).toContain('echo "PROVA_BEKLENEN=$beklenen" >> "$GITHUB_ENV"');
     for (const use of job.matchAll(/uses: ([^\s]+)/g)) expect(use[1], use[1]).toMatch(/@[0-9a-f]{40}$/);
   });
 

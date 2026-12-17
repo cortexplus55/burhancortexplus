@@ -82,7 +82,8 @@ dosyası `gh run download` ile iner, parola yalnız o makinede girilir. İş ak�
 
 ## Nasıl çalıştırılır (onaydan sonra)
 
-1. Supabase SQL ekranında `scripts/kayit-sayilari.sql` çalıştırılır (salt okunur; yalnız sayılar).
+1. Supabase SQL ekranında `scripts/kayit-sayilari.sql` çalıştırılır (salt okunur; yalnız sayılar). Aynı rapor her PR'da
+   sentetik veritabanında koşar ve provaya "beklenen" olarak verilir; bozulursa CI düşer.
 2. Actions → "Geri yükleme provası" → Run workflow: `onay = PROVA`, `son_goc` = rapordaki `son_goc`, `beklenen` =
    `profiles=…,documents=…,document_embeddings=…,exam_preps=…,credit_ledger=…`.
 3. Yeşilse: yedek geri yüklenebiliyor ve 11 göç gerçek veride sorunsuz. Kırmızıysa günlüğün son adımı nedeni söyler;
