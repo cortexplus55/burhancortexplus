@@ -26,6 +26,11 @@ import { countOpenMisconceptions } from "@/lib/learning/misconception-store";
 import { getUserStreak } from "@/lib/streak/record-activity";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { createServiceClient } from "@/lib/supabase/server";
+import { NodeResultV2 } from "@/components/parity/node-result-v2";
+import { resultHeadline, resultMonoLine, weakAreaDeck, type WeakAreaRow } from "@/lib/learning/result-deck";
+import { prepStars } from "@/lib/stars/rules";
+import { readTopicGain } from "@/lib/learning/result-stages";
+import { uiV2 } from "@/lib/ui-v2/flags";
 import "@/styles/node-result.css";
 
 export const metadata = { title: "Sonuç" };
@@ -41,7 +46,11 @@ export const dynamic = "force-dynamic";
 export default async function NodeResultPage({ params }: { params: Promise<{ prepId: string; nodeId: string }> }) {
   const { prepId, nodeId } = await params;
   const { supabase, user } = await requireStudentArea();
-  const shell = await loadParityShellProps(supabase, user.id, user.email);
+  const [shell, resultV2] = await Promise.all([
+    loadParityShellProps(supabase, user.id, user.email),
+    // P7 (17 Aralık 2026): yön veren sonuç ekranı; bayrak kapalıyken bugünkü dört aşamalı kart.
+    uiV2("sonuc", user.id),
+  ]);
 
   const [{ data: prep }, { data: node }, { data: attempt }] = await Promise.all([
     supabase.from("exam_preps").select("id, target_score").eq("id", prepId).eq("user_id", user.id).maybeSingle(),
@@ -115,6 +124,60 @@ export default async function NodeResultPage({ params }: { params: Promise<{ pre
         (snapshot) => topicMasteryView(snapshot, target).badge,
       )
     : null;
+  if (resultV2) {
+    const headline = resultHeadline({ score: measured?.score ?? null, total: measured?.total ?? null });
+    // Zayıf alanlar bu denemenin yanılgı kayıtlarından (sunucu anahtarı, sahiplik süzgeci). Okunamazsa deste yok,
+    // ekran tek düğmeyle açılır.
+    const weakRows: WeakAreaRow[] =
+      headline.tone === "gaps"
+        ? await createServiceClient()
+            .from("exam_prep_misconceptions")
+            .select("id, claim, corrected, question_preview, created_at")
+            .eq("user_id", user.id)
+            .eq("attempt_id", attempt.id as string)
+            .order("created_at", { ascending: true })
+            .limit(20)
+            .then(
+              ({ data }) =>
+                ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+                  id: String(row.id ?? ""),
+                  claim: String(row.claim ?? ""),
+                  corrected: (row.corrected as string | null) ?? null,
+                  questionPreview: (row.question_preview as string | null) ?? null,
+                })),
+              () => [],
+            )
+        : [];
+    const gain = readTopicGain((attempt.payload as { topicGain?: unknown } | null)?.topicGain);
+    const mono = resultMonoLine({
+      score: measured?.score ?? null,
+      total: measured?.total ?? null,
+      pct: view.pct,
+      minutes: view.minutes,
+      stars: prepStars(node.kind as string, measured?.score ?? null, measured?.total ?? null),
+      gain: gain ? Math.max(1, Math.round(gain.after - gain.before)) : null,
+      scoreLabel: view.scoreLabel,
+    });
+    return (
+      <ParitySorShell {...shell} chrome="session">
+        <NodeResultV2
+          headline={headline}
+          kicker={topic ? `${kind} · ${topic}` : kind}
+          mono={mono}
+          cards={weakAreaDeck(weakRows)}
+          prepId={prepId}
+          backHref={back}
+          replayHref={replayHref}
+          replayText={replayLabel(node.kind)}
+          rewriteHref={node.kind === "lesson" ? examPrepLessonRewriteHref(prepId, nodeId) : null}
+          attemptId={attempt.id as string}
+          nodeKind={node.kind as string}
+          levelHint={levelHint}
+        />
+      </ParitySorShell>
+    );
+  }
+
   const stages = resultStages({
     kind: node.kind as string,
     score: measured?.score ?? null,
