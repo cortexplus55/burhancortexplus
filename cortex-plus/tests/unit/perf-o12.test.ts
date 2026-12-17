@@ -5,7 +5,7 @@ describe("O12 cheap perf wins", () => {
   it("landing page does not read cookies (stays ISR-cached)", () => {
     const src = readFileSync("src/app/page.tsx", "utf8");
     expect(src).not.toContain("@/lib/supabase/server");
-    expect(src).toContain("export const revalidate = 300");
+    expect(src).toContain("export const revalidate = 3600");
   });
   it("ayarlar reads run in parallel", () => {
     const src = readFileSync("src/app/ayarlar/page.tsx", "utf8");

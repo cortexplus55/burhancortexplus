@@ -7,7 +7,8 @@ import { createPublicReadClient } from "@/lib/supabase/public-read";
  * ve müfredat programları tek düz metinde. İçerik `buildLlmsFullTxt`'te; fiyatlar `/llms.txt` ile aynı okumadan ve aynı
  * tazelik süresiyle (5 dakika). Okuma düşerse fiyat yazılmaz.
  */
-export const revalidate = 300;
+// V1 (17 Aralık 2026): kullanıcıya göre değişmez; saatte bir tazelenir (yorum ve izin değişikliği revalidatePath ile anında).
+export const revalidate = 3600;
 
 export async function GET() {
   const offers = await loadPublicPlanOffers(createPublicReadClient());

@@ -1,0 +1,115 @@
+# Canlı yayın: derleme GitHub Actions'ta, Vercel'e yalnız hazır çıktı gider (V1, 17 Aralık 2026).
+#
+# Neden: Vercel faturasının büyük kısmı derleme CPU'suydu (derleme başına ~47 CPU dakikası; 15 Aralık'ta $20 sınırı
+# aşılıp site durdu). Repo herkese açık, Actions dakikaları ücretsiz. Vercel'in kendi git derlemesi vercel.json'da
+# kapalı (`git.deploymentEnabled: false`); önizleme (preview) derlemesi de yok.
+#
+# Ne zaman: main'de CI yeşil bitince ya da elle (yalnız main). Pull request tetiklerinde ASLA çalışmaz.
+# Sırlar GitHub'da "Production" ortamında (ortam yalnız main dalına açık): VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID.
+# Derleme gizli değer istemez (CI derlemesi yalnız iki genel değişkenle geçiyor); gizli değişkenler (APP_SECRET,
+# CRON_SECRET, SUPABASE_SECRET_KEY, OPENAI_API_KEY) Vercel'de "sensitive" ve yalnız çalışma anında fonksiyonlara verilir.
+# Hiçbir sır günlüğe yazılmaz.
+
+name: Canlı yayın (Vercel)
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: Production
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Sır var mı
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$VERCEL_TOKEN" ] || missing="$missing VERCEL_TOKEN"
+          [ -n "$VERCEL_ORG_ID" ] || missing="$missing VERCEL_ORG_ID"
+          [ -n "$VERCEL_PROJECT_ID" ] || missing="$missing VERCEL_PROJECT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Production ortamında sır eksik:$missing. Yayın YAPILMADI."
+            exit 1
+          fi
+
+      # workflow_run'da CI'ın denediği commit'i al (sonradan main'e gelen başka bir commit değil).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cortex-plus/package-lock.json
+
+      - name: Vercel CLI
+        run: npm install --global vercel@69.4.0
+
+      # Proje ayarında kök dizin `cortex-plus`; CLI depo kökünden çalışır.
+      - name: Ortam ayarlarını çek
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Derle
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Hazır çıktıyı yayınla
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url="$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Yayın: $url"
+
+      # Yayın sonrası: canlı adres yeni sürümü veriyor ve cron'lar yerinde mi.
+      - name: Canlı denetim
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          code="$(curl -sS -o /dev/null -w '%{http_code}' https://cortexplus.app/)"
+          [ "$code" = "200" ] || { echo "::error::cortexplus.app $code döndü."; exit 1; }
+          crons="$(curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v9/projects/${VERCEL_PROJECT_ID}?teamId=${VERCEL_ORG_ID}" | jq -r '[.crons.definitions[]?.path] | sort | join(",")')"
+          echo "Cron'lar: ${crons:-okunamadı}"
+          for path in /api/cron/subscription-renewal /api/cron/lifecycle-notifications /api/cron/founder-health-check /api/cron/prep-jobs; do
+            case ",$crons," in *",$path,"*) ;; *) echo "::warning::Cron listede görünmüyor: $path" ;; esac
+          done
+
+  # CLI ile yapılan yayın GitHub'ın deployment_status olayını üretmeyebilir; duman testi yayının son adımı olarak çağrılır.
+  smoke:
+    needs: deploy
+    uses: ./.github/workflows/canli-duman.yml
+    secrets: inherit

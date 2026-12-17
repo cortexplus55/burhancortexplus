@@ -11,7 +11,8 @@ export const metadata = pageMetadata({
   path: landing.path,
 });
 
-export const revalidate = 300;
+// V1 (17 Aralık 2026): kullanıcıya göre değişmez; saatte bir tazelenir (yorum ve izin değişikliği revalidatePath ile anında).
+export const revalidate = 3600;
 
 export default function Page() {
   return <ExamLandingPage id="yks" />;
