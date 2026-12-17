@@ -45,6 +45,7 @@ import { AppLockSetting } from "@/components/native/app-lock-setting";
 import { DuelBlocksCard } from "@/components/settings/duel-blocks-card";
 import { TestimonialConsentCard } from "@/components/settings/testimonial-consent-card";
 import { DataExportCard } from "@/components/settings/data-export-card";
+import { SafetyConsentCard } from "@/components/settings/safety-consent-card";
 import "@/styles/report-card.css";
 
 export const metadata = { title: "Ayarlar" };
@@ -263,6 +264,7 @@ export default async function AyarlarPage() {
           <DuelBlocksCard />
           {/* Öğrenci yorumu gösterim izni (11 Aralık 2026, L-4): yalnız yorumu olana görünür, kart kendisi sorar. */}
           <TestimonialConsentCard />
+          <SafetyConsentCard />
           {/* G7 (17 Aralık 2026): Verilerimi indir; bayrak `privacy_v2` kapalıyken kart kendisi gizlenir. */}
           <DataExportCard />
         </Group>

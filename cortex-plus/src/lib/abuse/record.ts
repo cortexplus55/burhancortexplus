@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac } from "crypto";
 import { createServiceClient } from "@/lib/supabase/server";
+import { isSafetySignal, loadSafetyConsent } from "@/lib/legal/safety-consent";
 import { env } from "@/lib/env";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -64,6 +65,11 @@ type RecordParams = {
  */
 export async function recordAbuse(params: RecordParams): Promise<void> {
   try {
+    // Kendine zarar verme işareti (17 Aralık 2026): sağlık verisi sayılabilir; yalnız ayrı açık rızayla yazılır.
+    if (isSafetySignal({ signal: params.signal, scope: params.scope, metadata: params.metadata })) {
+      if (!params.userId) return;
+      if ((await loadSafetyConsent(createServiceClient(), params.userId)) !== "granted") return;
+    }
     const ip = params.ip ?? (params.request ? requestIp(params.request) : null);
     const ipHash = hashIp(ip);
     const identity = params.userId ?? ipHash ?? "anon";

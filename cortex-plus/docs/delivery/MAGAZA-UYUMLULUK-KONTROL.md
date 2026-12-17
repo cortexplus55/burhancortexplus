@@ -56,7 +56,7 @@ istenmez (ATT gerekmez).
 | User Content → Customer Support | Evet | App Functionality | Evet | Destek talepleri ve yanıt bildirimleri |
 | Purchases → Purchase History | Evet | App Functionality | Evet | Plan, tarih, durum |
 | Identifiers → User ID | Evet | App Functionality | Evet | Hesap kimliği |
-| Identifiers → Device ID | Evet | App Functionality | Evet | Bildirim cihaz anahtarı (yalnız bildirim izni verilirse) |
+| Identifiers → Device ID | Evet | App Functionality, Fraud Prevention | Evet | Bildirim cihaz anahtarı (yalnız bildirim izni verilirse); 17 Aralık 2026'dan beri ayrıca hediyelerin cihaz başına bir kez verilmesi için ANDROID_ID / identifierForVendor'ın yalnız SHA-256 özeti (takip yok, reklam kimliği yok). Google Play Data safety'de de "Device or other IDs" → Fraud prevention, security. |
 | Diagnostics → Crash Data, Other Diagnostic Data | Evet | App Functionality | Hayır | Sentry'ye kullanıcı kimliği gönderilmez, kişisel veri ayıklanır |
 | Usage Data → Product Interaction | Evet | Analytics | Hayır | PostHog yalnız analitik çerezine izin verilirse, kimlik eşlemesi yok. İlk açılış hunisi (L-1): gün, platform ve adım başına sayaç; kimlik, cihaz, IP, çerez ve sürüm saklanmaz. Kişisel veri sayılmasa da ihtiyatla beyan edilir |
 | Financial Info → Payment Info | Hayır | — | — | Kart bilgisi bize gelmez (mağaza ya da PayTR işler) |

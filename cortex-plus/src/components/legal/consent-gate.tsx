@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
 import { NativePushTokenField } from "@/components/native/native-push-token-field";
 import { ReadGate, type ReadGateChange } from "@/components/legal/read-gate";
+import { SAFETY_CONSENT_COPY } from "@/lib/legal/safety-consent-copy";
 import {
   AgeDeclarationField,
   EMPTY_AGE,
@@ -89,7 +90,7 @@ function rememberOk(fingerprint: string) {
   }
 }
 
-type GateState = { missing: MissingConsent[]; ageNeeded: boolean };
+type GateState = { missing: MissingConsent[]; ageNeeded: boolean; safetyAsk?: boolean };
 
 export function ConsentGate() {
   const pathname = usePathname();
@@ -102,16 +103,17 @@ export function ConsentGate() {
     let cancelled = false;
     fetch("/api/consent/status", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: ({ ok?: boolean } & Partial<ConsentStatus>) | null) => {
+      .then((body: ({ ok?: boolean; safetyAsk?: boolean } & Partial<ConsentStatus>) | null) => {
         if (cancelled || !body?.ok) return;
         const missing = body.missing ?? [];
         const ageNeeded = Boolean(body.ageNeeded);
-        if (!missing.length && !ageNeeded) {
+        const safetyAsk = Boolean(body.safetyAsk);
+        if (!missing.length && !ageNeeded && !safetyAsk) {
           rememberOk(fingerprint);
           setState(null);
           return;
         }
-        setState({ missing, ageNeeded });
+        setState({ missing, ageNeeded, safetyAsk });
       })
       .catch(() => {
         /* ağ yoksa kapı açılmaz; bir sonraki sayfada yeniden sorulur */
@@ -158,6 +160,7 @@ export function ConsentGateDialog({
 }) {
   const [reads, setReads] = useState<Partial<Record<ConsentType, ReadGateChange>>>({});
   const [age, setAge] = useState<AgeValue>(EMPTY_AGE);
+  const [safety, setSafety] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // İlk odak metnin gövdesinde (7 Kasım 2026, canlıda görüldü): Base UI ilk seçeneğe odaklanıyordu, "18 yaşından
@@ -186,6 +189,7 @@ export function ConsentGateDialog({
         body: JSON.stringify({
           documents,
           ...(state.ageNeeded ? { age: ageDeclarationOf(age) } : {}),
+          ...(state.safetyAsk ? { safety } : {}),
         }),
       });
       const body = (await response.json().catch(() => ({}))) as { error?: string; missing?: unknown[]; ageNeeded?: boolean };
@@ -218,10 +222,14 @@ export function ConsentGateDialog({
           </div>
           <div className="cp-legal-dialog-body" ref={bodyRef} tabIndex={-1} data-initial-focus>
             {lead}
-            <p className="cp-consent-gate-intro">
-              Cortex Plus&apos;ı kullanmaya devam etmek için aşağıdaki metinleri açıp sonuna kadar okuman ve onaylaman
-              gerekiyor.
-            </p>
+            {state.missing.length || state.ageNeeded ? (
+              <p className="cp-consent-gate-intro">
+                Cortex Plus&apos;ı kullanmaya devam etmek için aşağıdaki metinleri açıp sonuna kadar okuman ve onaylaman
+                gerekiyor.
+              </p>
+            ) : (
+              <p className="cp-consent-gate-intro">Bir konuda kararını soruyoruz. Seçim isteğe bağlıdır.</p>
+            )}
             {changes.length ? (
               <ul className="cp-consent-gate-changes">
                 {changes.map((line) => (
@@ -242,6 +250,16 @@ export function ConsentGateDialog({
                   onChange={(change) => setReads((previous) => ({ ...previous, [item.type]: change }))}
                 />
               ))}
+              {state.safetyAsk ? (
+                <label className="cp-consent-safety" data-safety-consent>
+                  <input type="checkbox" checked={safety} onChange={(event) => setSafety(event.target.checked)} />
+                  <span>
+                    <strong>{SAFETY_CONSENT_COPY.title}</strong>
+                    <span>{SAFETY_CONSENT_COPY.text}</span>
+                    <span className="cp-consent-safety-note">{SAFETY_CONSENT_COPY.note}</span>
+                  </span>
+                </label>
+              ) : null}
             </div>
           </div>
           <div className="cp-legal-dialog-foot">
@@ -258,7 +276,7 @@ export function ConsentGateDialog({
                 disabled={!ready || busy}
                 onClick={() => void submit()}
               >
-                {busy ? "Kaydediliyor…" : "Onayla ve devam et"}
+                {busy ? "Kaydediliyor…" : state.missing.length || state.ageNeeded ? "Onayla ve devam et" : "Kaydet ve devam et"}
               </button>
             </div>
             <form action="/api/auth/signout" method="post" className="flex justify-center">

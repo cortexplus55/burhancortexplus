@@ -28,6 +28,7 @@ import { notifyInAppMany } from "@/lib/notifications/in-app";
 import { runFounderTaxReminders, type TaxRunSummary } from "@/lib/founder-cockpit/tax-run";
 import { runAppleDailyTasks, type AppleDailySummary } from "@/lib/auth/apple-daily";
 import { runRetentionSweep, type RetentionSummary } from "@/lib/privacy/retention";
+import { sweepSensitiveRecords } from "@/lib/legal/safety-consent";
 import { loadStoreTrialMarks } from "@/lib/billing/store-trial-server";
 import { reportTopicStateShadow } from "@/lib/learning/topic-state-store";
 import { reportDecisionShadow } from "@/lib/learning/decide-next-store";
@@ -323,6 +324,8 @@ export async function GET(request: Request) {
     logOpsEvent("subscription_sync_failed", { stage: "apple_daily" });
   }
 
+  // 17 Aralık 2026: güvenlik işareti kayıtları 24 saat, hesapla bağı kalmamış cihaz özetleri 2 yıl (bayraktan bağımsız).
+  const sensitive = await sweepSensitiveRecords(service, now).catch(() => null);
   // G7 (17 Aralık 2026): saklama süresi dolan kayıtlar (bayrak `privacy_v2` açıkken).
   let retention: RetentionSummary | null = null;
   try {
@@ -345,6 +348,7 @@ export async function GET(request: Request) {
     deletion,
     expiredUploads,
     retention,
+    sensitive,
     firstLessonPrefetchCleaned,
     staleReservations,
     quality,

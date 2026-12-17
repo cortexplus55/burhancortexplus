@@ -744,3 +744,31 @@ html:not(.cx-native) body:has([data-cookie-banner]) .cinematic-marketing {
   opacity: 0.6;
   cursor: default;
 }
+
+/* Güvenlik kaydı için açık rıza (17 Aralık 2026): isteğe bağlı, işaretsiz gelir; dokunma alanı 44 px. */
+.cp-consent-safety {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding: 0.75rem;
+  border-radius: 0.875rem;
+  background: var(--cx-bg-2, rgba(127, 127, 127, 0.08));
+  min-height: 44px;
+  cursor: pointer;
+}
+.cp-consent-safety input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 0.125rem;
+}
+.cp-consent-safety > span {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.cp-consent-safety-note {
+  color: var(--cx-text-muted, inherit);
+  font-size: 0.8125rem;
+}
