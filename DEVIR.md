@@ -1,6 +1,6 @@
 # Cortex Plus: proje devir belgesi
 
-**Son güncelleme:** 17 Aralık 2026 gece · **main:** `e5c8c956`
+**Son güncelleme:** 17 Aralık 2026 gece (birleştirmelerden sonra) · **main:** `6698a05d`
 
 Bu belge işi devralan kişinin (ya da oturumun) ilk okuyacağı yerdir: proje ne durumda, ne bekliyor, neye onay gerekiyor.
 Kuralların ve geçmiş kararların tamamı `AGENTS.md`'dedir; bu belge onun yerine geçmez, bugünkü durumu özetler.
@@ -30,20 +30,14 @@ uygulanır (`supabase db push` kullanılmaz).
 
 ## 2. Açık PR'lar
 
-| PR | Ne | CI | Bekleyen |
-|---|---|---|---|
-| #874 | Göç denetimi: 7. göçte ziyaretçinin fiyat okumasını bozan hata düzeltildi; geri yükleme provası; geri alma dosyaları | yeşil (8/8) | İnceleme. Gerçek yedekle prova yapılmadı. **#837 ile uyum açık:** #837 yedeği age ile şifreliyor, prova parola (gpg) bekliyor |
-| #876 | Prova yalnız yerelde: GitHub iş akışı kalkar, yerel betik gpg ve age yedeğini açar | yeşil (8/8) | **Taban #874**; ondan sonra birleşir |
-| #877 | Göç sonrası doğrulama dosyası, yüklenen dosyaların yerel yedeği, gölge mod ölçüm planı | çalışıyor | **Taban #876**; sıra #874, #876, #877 |
-| #873 | Soru çubuğu küçülürken dokunuş almaz (taramanın ara sıra düşmesinin kök nedeni) | yeşil | İnceleme, cihazda bakış |
-| #872 | Davet: eski "ikinize 25 Kredi" sözü kalkar | yeşil | İnceleme. **Öncelikli:** bugün ekranda verilen söz hiçbir kod yolunda yerine gelmiyor |
-| #870 | U1: kısa ilk deneyim, web hunisi (bayrak kapalı) | yeşil | İnceleme; 12. göç bu PR'da |
-| #837 | G1: gece yedeğini açık depodan çıkar (age, özel kova) | yeşil | İki adım ürün sahibinde: gizli anahtarı parola yöneticisine taşımak, `SUPABASE_BACKUP_KEY` sırrını eklemek. Sır eklenmeden birleşirse gece yedeği kırmızı olur |
-| #854–#861 | Bağımlılık güncellemeleri (otomatik) | karışık | Tek tek değerlendirilecek; büyük sürüm atlamaları (TypeScript 7, ESLint 16) ayrı iş |
-| (bu PR) | Devir belgesi, hukuki metin uyum raporu, bütünleşik akış denetimi | yeşil (6/6) | İnceleme |
+| PR | Ne | Durum |
+|---|---|---|
+| #837 | Gece yedeğinin güvenliği (açık anahtarla şifreleme, özel kova) | **Birleşmez**: yedekleme mimarisi kararını bekliyor (Supabase Pro + Supabase ve GitHub dışında bağımsız depo önerildi). Şifreleme kısmı kalır, hedef değişir |
+| #854–#861 | Bağımlılık güncellemeleri (otomatik) | Tek tek değerlendirilecek; büyük sürüm atlamaları ayrı iş |
 
-Hiçbiri onaysız birleştirilmez. Yedi dal birlikte deneme olarak yerelde birleştirildi: çakışma yok, tip denetimi ve ilgili
-testler geçiyor. Önerilen sıra: #872, #873, #874, #876, #870, #875; #837 sırları eklenince.
+**17 Aralık akşamı birleşenler** (ürün sahibinin "listeyi bitir ve canlıya al" kararıyla): canlı duman testi düzeltmesi
+(#878), davet sözü (#872), soru çubuğu (#873), göç denetimi + yerel prova + göç sonrası doğrulama + dosya yedeği
+(#874, #876, #877 tek birleştirme), kısa ilk deneyim (#870, bayrak kapalı), bu belge (#875).
 
 ## 3. 17 Aralık'ta birleşenler (hepsi kapalı bayrakla ya da belge)
 
@@ -119,21 +113,23 @@ Daha önceki liste: `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md`.
 
 ## 9. Sıradaki işler
 
-**17 Aralık gece bulguları (kontrollü birleştirme hazırlığı):** gece yedeği main'de yeşil ama GitHub zamanlamayı 5 ile 19
-saat arası geciktiriyor: göçten hemen önce yedek elle tetiklenir. #837 yedeği korunan projenin kendi deposuna koyuyor
-(proje giderse yedek de gider) ve ücretsiz planın 50 MB dosya tavanına takılacak (yedek bugün 17 MB): birleşmeden önce
-proje dışı ikinci kopya kararı gerekir. Öğrencinin yüklediği belge asılları (73 dosya, 42 MB) hiçbir yedekte yok; yerel
-yedek betiği #877'de, gerçek dosyalarla henüz çalıştırılmadı.
+**Yetki (17 Aralık 19:46, ürün sahibi):** 17 Aralık listesinin tamamı sırayla bitirilip canlıya alınır; tek tek sorulmaz.
+Emniyet sırası değişmez:
 
-**Süren iş (17 Aralık gece, ürün sahibinin yeni emri):** (a) #837 ile #874 yedek uyumu: prova **yalnız ürün sahibinin
-bilgisayarında** çalışacak, gerçek veri GitHub koşucusuna gitmeyecek; düzeltme ayrı PR. (b) Beş PR'ın son kontrolü ve
-bağımlılıkları. (c) Hukuki eksiklerin önceliklendirilmesi (uygulama yok). (d) Öğrenme motoru eksiklerinin ayrı iş
-paketlerine bölünmesi (yeni motor yazılmaz). Yasaklar aynı: birleştirme, canlıya yazma, göç, bayrak, yayın yok.
+1. **Gerçek yedekle yerel prova.** Parola yalnız ürün sahibinde; `cortex-plus/scripts/prova-yerel.sh` onun
+   bilgisayarında çalışır. "PROVA GEÇTİ" görülmeden göç başlamaz.
+2. **12 göç tek tek**, `docs/ops/goc-envanteri-17-aralik.md` sırasıyla; her birinden sonra
+   `cortex-plus/scripts/goc-sonrasi-dogrulama.sql` satırları `tamam`. Tutmazsa durulur, o göç geri alınır.
+3. **Bayraklar sırayla**, her birinden sonra canlı kontrol. Kapalı kalanlar: 13 yaş kapısı; ödeme koruması (PayTR test
+   modu kapalı olduğu doğrulanana kadar); karar bayrağı `prep_engine_decide` (puan bayrağından en az üç gün sonra).
+   Cihaz testi gerekenler "ürün sahibinin cihaz testini bekliyor" diye işaretlenir.
+4. **Yol haritasının kalanı:** M1, A8 + U4, P9–P14, K5; kapsam dışı: G8, U2, U3, M2, M3.
+5. Yedekleme ve felaket kurtarma mimarisi (rapor verildi, karar bekliyor); bütünleşik akış denetiminin üç iş paketi.
 
-1. Açık PR'ların incelenip birleştirilmesi.
-2. Gerçek yedekle prova, sonra göçler (belgedeki sırayla), sonra bayraklar.
-3. Bütünleşik akış denetiminin P0 ve P1 maddeleri: `cortex-plus/docs/delivery/BUTUNLESIK-AKIS-DENETIMI.md`.
-4. Yol haritasının kalanı (M1, A8 + U4, P9–P14, K5); kapsam dışı: G8, U2, U3, M2, M3.
+**Bilinenler:** gece yedeği yeşil ama GitHub zamanlamayı 5 ile 19 saat geciktiriyor (göçten hemen önce yedek elle
+tetiklenir). Öğrencinin yüklediği belge asılları hiçbir yedekte yok; yerel yedek betiği
+`cortex-plus/scripts/dosya-yedegi.mjs`, gerçek dosyalarla henüz çalıştırılmadı. Canlı duman testi 17 Aralık 13:29–19:55
+arasında kırmızıydı (onay kapısının yeni sorusu test hesabını örtüyordu; yayın sağlamdı), #878 ile düzeldi.
 
 ## 10. Bu belge nasıl güncel kalır
 
