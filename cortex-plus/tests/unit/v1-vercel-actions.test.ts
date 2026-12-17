@@ -48,6 +48,15 @@ describe("V1 yayın iş akışı", () => {
     expect(DEPLOY).not.toContain("vercel env pull");
   });
 
+  // 17 Aralık 2026 ilk yayın: vercel pull duyarlı değişkenleri yer tutucuyla yazar; GitHub'daki anahtar varsa yerine geçer.
+  it("derleme anahtarı isteğe bağlı; değer günlüğe yazılmaz; yoksa derleme sürer", () => {
+    expect(DEPLOY).toContain("SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}");
+    expect(DEPLOY).not.toMatch(/echo[^\n]*\$SUPABASE_SECRET_KEY/);
+    expect(DEPLOY.indexOf("name: Derleme anahtarı")).toBeGreaterThan(DEPLOY.indexOf("vercel pull"));
+    expect(DEPLOY.indexOf("name: Derleme anahtarı")).toBeLessThan(DEPLOY.indexOf("vercel build --prod"));
+    expect(DEPLOY).toMatch(/SUPABASE_SECRET_KEY GitHub'da yok[^\n]*\n\s*exit 0/);
+  });
+
   it("aynı anda tek yayın; duman testi yayının son adımı", () => {
     expect(DEPLOY).toMatch(/concurrency:\s*\n\s*group: vercel-deploy-production\s*\n\s*cancel-in-progress: false/);
     expect(DEPLOY).toMatch(/smoke:\s*\n\s*needs: deploy\s*\n\s*uses: \.\/\.github\/workflows\/canli-duman\.yml/);
