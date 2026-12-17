@@ -199,6 +199,11 @@ const KNOWN = [
     description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
   },
   {
+    key: "ui.v2.sinavlar",
+    label: "Yeni görünüm · Sınavlar listesi (P6)",
+    description: "Açıkken Sınavlar listesi satır kartlarıyla görünür: tek yüzey, büyük yüzde, ince hedef çubuğu; silme \"…\" menüsünde ve telefonda sola kaydırınca (onaylı); üstteki üç karo ikonlu bölümlü seçici olur, tepedeki gün bandı kalkar. Kapatınca anında bugünkü görünüme döner.",
+  },
+  {
     key: "duel.v2",
     label: "Düello · yeni kurma kuralları (9B)",
     description:
