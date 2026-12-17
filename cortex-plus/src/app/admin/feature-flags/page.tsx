@@ -72,6 +72,12 @@ const KNOWN = [
       "Açıkken (iş kuyruğu da açık olmalı) yeni hazırlığın ders omurgası kurulur ve her adım bitince öğretim hafızası yazılır; bu aşamada hiçbir ders ya da test bunu okumaz, öğrenci fark görmez. Kurucu omurgayı hazırlığın yönetim ucundan okur. Kapatırsan yeni kayıt yazılmaz.",
   },
   {
+    key: "payment_guard_v2",
+    label: "Ödeme güvenliği (G2)",
+    description:
+      "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:

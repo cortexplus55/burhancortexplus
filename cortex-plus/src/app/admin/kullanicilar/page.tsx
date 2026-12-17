@@ -10,6 +10,7 @@ import { countPendingApplications } from "@/lib/admin/pending";
 import { formatDate, formatNumber } from "@/lib/format";
 import { hasExpired } from "@/lib/payments/subscription";
 import { latestTime } from "@/lib/admin/user-manage-copy";
+import { listAllAuthUsers } from "@/lib/admin/auth-users";
 import {
   ADMIN_USER_PAGE_SIZE,
   adminUsersHref,
@@ -50,8 +51,8 @@ export default async function AdminKullanicilarPage({
   */
   const emails = new Map<string, string>();
   const lastSignIn = new Map<string, string>();
-  const { data: authUsers } = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  for (const authUser of authUsers?.users ?? []) {
+  // G2 (17 Aralık 2026): kimlik listesi sayfalanır; 1000'i geçen hesap da aranabilir.
+  for (const authUser of await listAllAuthUsers(service)) {
     if (authUser.email) emails.set(authUser.id, authUser.email);
     if (authUser.last_sign_in_at) lastSignIn.set(authUser.id, authUser.last_sign_in_at);
   }

@@ -5,6 +5,9 @@ import { validReadEvidence, type ReadEvidence } from "@/lib/legal/consent-eviden
 import { PERFORMANCE_CONSENT_TEXT } from "@/lib/legal/texts";
 import { PARENT_PERFORMANCE_CONSENT_TEXT } from "@/lib/payments/parent-pay-copy";
 import { SALES_DOCS } from "@/lib/legal/versions";
+import * as Sentry from "@sentry/nextjs";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { liveTestModeBlocked, PAYMENT_GUARD_FLAG, resolvePaytrTestMode } from "@/lib/payments/payment-guard";
 
 /**
  * PayTR iFrame oturumu (29 Ekim 2026'da `create-token` rotasından çıkarıldı). İki çağıran:
@@ -41,6 +44,18 @@ export type CheckoutResult =
   | { ok: false; status: 500 | 502; error: string };
 
 export async function createPaytrCheckout(service: SupabaseClient, input: CheckoutInput): Promise<CheckoutResult> {
+  // G2 (17 Aralık 2026, bayrak `payment_guard_v2`): varsayılan test modu "0"; canlıda test modu açıksa ödeme başlamaz.
+  const guard = await isFeatureEnabled(service, PAYMENT_GUARD_FLAG, input.actorId).catch(() => false);
+  const testMode = resolvePaytrTestMode(process.env.PAYTR_TEST_MODE, guard);
+  if (liveTestModeBlocked({ guard, vercelEnv: process.env.VERCEL_ENV, testMode })) {
+    try {
+      Sentry.captureMessage("paytr_test_mode_in_production", { level: "error", tags: { area: "payment", flag: PAYMENT_GUARD_FLAG } });
+    } catch {
+      /* görünürlük akışı bozmaz */
+    }
+    console.error("paytr_test_mode_in_production");
+    return { ok: false, status: 500, error: "Ödeme şu an başlatılamıyor. Biraz sonra yeniden dene." };
+  }
   const merchantOid = generateMerchantOid();
   const { error: insertError } = await service.from("payments").insert({
     user_id: input.userId,
@@ -61,6 +76,7 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
     productName: input.productName,
     okUrl: input.okUrl,
     failUrl: input.failUrl,
+    ...(guard ? { testMode } : {}),
   });
 
   const markFailed = () => service.from("payments").update({ status: "failed" }).eq("merchant_oid", merchantOid);

@@ -13,6 +13,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { countPendingApplications } from "@/lib/admin/pending";
 import { formatDate, formatNumber } from "@/lib/format";
 import { isTrialPeriod } from "@/lib/payments/subscription";
+import { usageActionLabel } from "@/lib/admin/labels";
 import {
   failureReasonLabel,
   nodeKindLabel,
@@ -123,6 +124,14 @@ export default async function AdminKullaniciPage({ params }: { params: Promise<{
       .is("revoked_at", null)
       .then(({ count, error }) => (error ? null : (count ?? 0))),
   ]);
+
+  // G2 (17 Aralık 2026): kredi hareketleri yönetimde görünür (son 20 defter satırı).
+  const { data: ledger } = await service
+    .from("credit_ledger")
+    .select("id, delta, entry_type, action_code, metadata, created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(20);
 
   const prepIds = (preps ?? []).map((prep) => prep.id as string);
   const [{ data: nodeRows }, { data: topicRows }] = prepIds.length
@@ -335,6 +344,28 @@ export default async function AdminKullaniciPage({ params }: { params: Promise<{
           </AdminTableFrame>
         ) : (
           <AdminEmpty title="Ödeme yok">Bu hesaptan ödeme gelmedi.</AdminEmpty>
+        )}
+      </AdminCard>
+
+      <AdminCard title="Kredi hareketleri" desc="Son 20 defter satırı (yönetim düzeltmelerinin notuyla)." bodyless>
+        {ledger?.length ? (
+          <AdminTableFrame columns={["Zaman", "Değişim", "Tür", "Not"]}>
+            {ledger.map((row) => {
+              const meta = (row.metadata ?? {}) as { reason?: unknown; source?: unknown };
+              const note = typeof meta.reason === "string" ? meta.reason : typeof meta.source === "string" ? meta.source : "";
+              const delta = Number(row.delta ?? 0);
+              return (
+                <tr key={row.id as string}>
+                  <td className="adm-num text-xs">{formatDate(row.created_at as string)}</td>
+                  <td className="adm-num">{delta > 0 ? `+${delta}` : delta}</td>
+                  <td>{usageActionLabel((row.action_code as string | null) ?? null)}</td>
+                  <td className="text-xs">{note.slice(0, 120)}</td>
+                </tr>
+              );
+            })}
+          </AdminTableFrame>
+        ) : (
+          <AdminEmpty title="Hareket yok">Bu hesabın kredi defterinde satır yok.</AdminEmpty>
         )}
       </AdminCard>
 

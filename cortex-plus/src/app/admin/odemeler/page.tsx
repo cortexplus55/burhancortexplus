@@ -6,6 +6,8 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { PAYMENT_STATUS, webhookStatusLabel } from "@/lib/admin/labels";
 import { formatDate, formatTry } from "@/lib/format";
 import { parseRefundReason } from "@/lib/payments/refund";
+import { HeldPaymentActions } from "@/components/admin/held-payment-actions";
+import { HOLD_REASON_LABEL, type PaytrHoldReason } from "@/lib/payments/payment-guard";
 
 export const metadata = { title: "Yönetim · Ödemeler" };
 
@@ -16,7 +18,7 @@ export default async function AdminOdemelerPage({
 }: {
   searchParams?: SearchParams;
 }) {
-  await requireAdminPage();
+  const admin = await requireAdminPage();
   const service = createServiceClient();
   const params = searchParams ? await searchParams : {};
   const onlyRefunds = params.filtre === "iadeler";
@@ -97,8 +99,51 @@ export default async function AdminOdemelerPage({
     { paid: 0, refunded: 0 },
   );
 
+  // G2 (17 Aralık 2026): incelemedeki ödemeler (`payment_guard_v2` açıkken kredi verilmeden bekleyenler).
+  const { data: heldRows } = await service
+    .from("audit_logs")
+    .select("entity_id, metadata, created_at")
+    .eq("action", "payment.held_for_review")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  const heldOids = [...new Set((heldRows ?? []).map((row) => row.entity_id as string).filter(Boolean))];
+  const { data: heldPayments } = heldOids.length
+    ? await service.from("payments").select("merchant_oid, status").in("merchant_oid", heldOids)
+    : { data: [] as { merchant_oid: string; status: string }[] };
+  const stillPending = new Set((heldPayments ?? []).filter((row) => row.status === "pending").map((row) => row.merchant_oid as string));
+  const seen = new Set<string>();
+  const held = (heldRows ?? []).filter((row) => {
+    const oid = row.entity_id as string;
+    if (!stillPending.has(oid) || seen.has(oid)) return false;
+    seen.add(oid);
+    return true;
+  });
+
   return (
     <AdminShell href="/admin/odemeler">
+      {held.length ? (
+        <AdminCard title="İncelemedeki ödemeler" desc="Kredi verilmeden bekliyor. Önce PayTR'de sorgula, sonra onayla ya da iade et." bodyless>
+          <AdminTableFrame columns={["Zaman", "Sipariş", "Neden", "Tutar", ""]}>
+            {held.map((row) => {
+              const meta = (row.metadata ?? {}) as { reason?: PaytrHoldReason; expected_kurus?: number | null; paid_kurus?: number | null };
+              return (
+                <tr key={row.entity_id as string}>
+                  <td className="adm-num text-xs">{formatDate(row.created_at as string)}</td>
+                  <td className="adm-num text-xs">{row.entity_id as string}</td>
+                  <td>{meta.reason ? HOLD_REASON_LABEL[meta.reason] ?? "İnceleme" : "İnceleme"}</td>
+                  <td className="adm-num">
+                    {typeof meta.paid_kurus === "number" ? formatTry(meta.paid_kurus) : "—"}
+                    {typeof meta.expected_kurus === "number" ? ` / ${formatTry(meta.expected_kurus)}` : ""}
+                  </td>
+                  <td>
+                    <HeldPaymentActions merchantOid={row.entity_id as string} canApprove={admin.role === "founder"} />
+                  </td>
+                </tr>
+              );
+            })}
+          </AdminTableFrame>
+        </AdminCard>
+      ) : null}
       <AdminNote tone="warn">
         <strong>İade hem PayTR&apos;ye para gönderir hem hesabı düzeltir.</strong>{" "}
         Kredi paketinde kalan kredi bakiyeden düşülür; harcanmış kısım
