@@ -4,6 +4,7 @@ import type { createServiceClient } from "@/lib/supabase/server";
 import { audioHash, legacyAudioHash, synthesizeLine, type SpeechStyle } from "@/lib/ai/speech";
 import { PODCAST_TTS_CONCURRENCY, mapWithConcurrency } from "@/lib/learning/podcast-formats";
 import type { SpeakerId } from "@/lib/learning/podcast-script";
+import { tutorSpeechCreditsV2 } from "@/lib/credits/config";
 import {
   commitCredits,
   recordUsage,
@@ -378,8 +379,10 @@ export async function synthesizeCharged(
   options?: AudioProgress,
 ): Promise<ChargedAudio> {
   let units: number;
+  let newChars = 0;
   try {
-    units = audioCreditUnits(await countNewAudioChars(service, lines));
+    newChars = await countNewAudioChars(service, lines);
+    units = audioCreditUnits(newChars);
   } catch {
     return { ok: false, reason: "audio_unavailable" };
   }
@@ -393,6 +396,8 @@ export async function synthesizeCharged(
       "AUDIO_SYNTHESIZE",
       audioIdempotencyKey(userId, lines),
       units,
+      // K1: yeni tarifede her başlayan 150 karakter 1 kredi.
+      { amountV2: tutorSpeechCreditsV2(newChars) },
     );
     // `invalid_action` ve `error` da buraya düşüyor. İkisi de bizim
     // tarafımızın arızası; öğrenciye ücretsiz ses vermektense isteği

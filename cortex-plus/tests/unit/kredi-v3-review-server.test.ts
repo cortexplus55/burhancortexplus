@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeFakeDb } from "./helpers/fake-supabase";
 
 vi.mock("server-only", () => ({}));
+// K1 (17 Aralık 2026): tarife bayrağı burada kapalı (bugünkü tarife); bayrak okuması sahte servise gitmesin.
+vi.mock("@/lib/admin/feature-flags", () => ({ isFeatureEnabled: async () => false }));
 
 const { reserveCredits } = await import("@/lib/credits/service");
 const { errorResponse } = await import("@/lib/api/guards");

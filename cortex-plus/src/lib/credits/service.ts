@@ -9,6 +9,7 @@ import { actionCreditCost, featureForAction } from "@/lib/credits/config";
 import { parseDocumentReservationKey } from "@/lib/documents/document-reservation-key";
 import { SPEND_CAP_CODE, spendBreakerBlocks } from "@/lib/billing/spend-breaker";
 import { failClosedBlocks } from "@/lib/abuse/fail-closed";
+import { HOURLY_LIMIT_CODE, creditTariff, hourlyCreditLimitHit } from "@/lib/credits/tariff";
 import { PHOTO_ABUSE_CODE, photoAbuseBlocked } from "@/lib/billing/photo-abuse-guard";
 
 /**
@@ -25,7 +26,9 @@ export type FreeRefusal =
   | { kind: "free_limit"; meter: FreeMeter }
   | { kind: "plus_required" }
   | { kind: "spend_cap" }
-  | { kind: "photo_abuse" };
+  | { kind: "photo_abuse" }
+  /** K1: saatte 300 krediden fazlası. */
+  | { kind: "rate" };
 
 /** Yetersiz kredinin ayrıntısı (402 gövdesi ve "Yetersiz Kredi" penceresi). */
 export type CreditShortfall = { required: number; available: number; deficit: number };
@@ -57,6 +60,7 @@ export const INSUFFICIENT_CREDITS_CODE = "INSUFFICIENT_CREDITS";
 export function refusalCode(result: { reason: string; refusal?: FreeRefusal }): string {
   if (result.refusal?.kind === "spend_cap") return SPEND_CAP_CODE;
   if (result.refusal?.kind === "photo_abuse") return PHOTO_ABUSE_CODE;
+  if (result.refusal?.kind === "rate") return HOURLY_LIMIT_CODE;
   if (result.reason === "insufficient_credits") return INSUFFICIENT_CREDITS_CODE;
   return result.reason;
 }
@@ -106,11 +110,21 @@ export async function reserveCredits(
     freeMeter?: FreeMeter | null;
     /** Tutarı çağıran hesapladıysa (ör. belge kademesi). Verilmezse `actionCreditCost`. */
     amount?: number;
+    /** K1: `credit_tariff_v2` açıkken çağıranın hesapladığı tutar (ör. 150 karakterlik ses birimi, taranmış belge). */
+    amountV2?: number;
     metadata?: Record<string, unknown>;
   } = {},
 ): Promise<ReservationResult> {
-  const amount = options.amount ?? actionCreditCost(actionCode, quantity);
+  // K1: tarife bayrakla seçilir; bayrak kapalıyken tutar bugünküyle aynı.
+  const tariff = await creditTariff(service, userId);
+  const amount =
+    tariff === "v2"
+      ? (options.amountV2 ?? options.amount ?? actionCreditCost(actionCode, quantity, "v2"))
+      : (options.amount ?? actionCreditCost(actionCode, quantity));
   if (amount === null) return { ok: false, reason: "document_too_large" };
+  if (tariff === "v2" && (await hourlyCreditLimitHit(userId, amount))) {
+    return { ok: false, reason: "insufficient_credits", refusal: { kind: "rate" } };
+  }
 
   // Maliyet sigortaları (paket kilidi değil): günlük harcama sigortası ve okunamayan fotoğraf döngüsü.
   if (amount > 0 && (await spendBreakerBlocks(service, userId, { meter: null }))) {

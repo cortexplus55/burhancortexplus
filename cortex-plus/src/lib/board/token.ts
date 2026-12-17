@@ -36,11 +36,18 @@ export function speechHash(text: string): string {
   return createHash("sha256").update(text.normalize("NFC")).digest("hex").slice(0, 16);
 }
 
-export function createBoardToken(userId: string, boardId: string, speech: readonly BoardSpeech[], now = Date.now()): string | null {
+export function createBoardToken(
+  userId: string,
+  boardId: string,
+  speech: readonly BoardSpeech[],
+  now = Date.now(),
+  /** K1: yeni tarifede (credit_tariff_v2) 40 satır. */
+  maxLines: number = BOARD_AUDIO_MAX_LINES,
+): string | null {
   const k = key();
   if (!k) return null;
   const h: Record<string, string> = {};
-  for (const line of speech.slice(0, BOARD_AUDIO_MAX_LINES)) h[line.id] = speechHash(line.text);
+  for (const line of speech.slice(0, Math.min(maxLines, BOARD_AUDIO_MAX_LINES))) h[line.id] = speechHash(line.text);
   const payload = Buffer.from(JSON.stringify({ uid: userId, bid: boardId, exp: now + BOARD_TOKEN_TTL_MS, h } satisfies Claims)).toString("base64url");
   return `${payload}.${sign(payload, k)}`;
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { commitCredits, refundCredits, reserveCredits, type ReservationResult } from "@/lib/credits/service";
-import { documentUploadCost } from "@/lib/credits/config";
+import { documentUploadCost, scannedDocumentCreditsV2 } from "@/lib/credits/config";
 import {
   DOCUMENT_RESERVATION_PREFIX,
   LEGACY_DOCUMENT_RESERVATION_PREFIX,
@@ -58,7 +58,7 @@ export type DocumentCharge =
  */
 export async function chargeDocumentUpload(
   service: SupabaseClient,
-  input: { userId: string; documentId: string; pages: number },
+  input: { userId: string; documentId: string; pages: number; /** K1: taranmış ya da fotoğraf belge (yeni tarifede 3 sayfa 1 kredi). */ scanned?: boolean },
 ): Promise<DocumentCharge> {
   const cost = documentUploadCost(input.pages);
   if (!cost.ok) {
@@ -101,6 +101,7 @@ export async function chargeDocumentUpload(
 
   const reservation = await reserveCredits(service, input.userId, "DOCUMENT_UPLOAD", key, input.pages, {
     amount: cost.credits,
+    amountV2: input.scanned ? (scannedDocumentCreditsV2(input.pages) as { credits: number }).credits : cost.credits,
     metadata: { document_id: input.documentId, pages: input.pages },
   });
   if (reservation.ok) return { ok: true, reservationId: reservation.reservationId, credits: reservation.cost, alreadyCharged: false };
