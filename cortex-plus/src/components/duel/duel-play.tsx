@@ -351,8 +351,10 @@ export function DuelPlay({
               className="cp-duel-option"
               disabled={stage === "sending"}
               onClick={() => choose(optionIndex)}
+              // P10 (ui.v2.sik): ortak şık kancası (düelloda cevap anında sonraki soruya geçer).
+              data-cx-option="idle"
             >
-              <b>{LETTERS[optionIndex]}</b>
+              <b data-cx-letter="">{LETTERS[optionIndex]}</b>
               <RichBody text={option} inline />
             </button>
           ))}

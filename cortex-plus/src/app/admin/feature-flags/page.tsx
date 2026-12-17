@@ -239,6 +239,12 @@ const KNOWN = [
     description: "Açıkken Kredi ve Kullanım sayfası tek doluluk çubuğu ve dönemde neye kaç kredi gittiğini gösterir; pahalı düğmelerde kredi etiketi çıkar; ücretsiz planın kilitli işleri (podcast, video, sözlü, yazılı ve ikiz deneme, sınav sabahı kağıdı) kartlarda baştan kilit rozetiyle görünür ve dokununca Go ile Pro seçen sade pencere açılır; kredi yetmezse pencere işin bedelini, bakiyeni ve varsa daha ucuz yolu yazar; veli ödeme bağlantısı pencerelerde de çıkar. Kilit rozeti yalnız yeni ücretsiz plan (free_daily_credits) bu hesapta açıksa görünür. Fiyat, kredi ve ödeme akışı değişmez.",
   },
   {
+    key: "ui.v2.sik",
+    label: "Yeni görünüm · Cevap şıkları tek bileşen (P10)",
+    description:
+      "Açıkken konu testi, ders içi test, deneme, düello, günü gelen tekrar, stüdyo testi ve ikiz soru aynı şıkkı çizer: hap, en az 56 px, solda 40 px harf rozeti; doğru yeşil, yanlış kırmızı, kaçırılan doğru kehribar değil yeşil işaretli; cevaptan sonra ekran okuyucuya \"Doğru / Yanlış / Kaçırıldı\". Şık sayısı ve notlama değişmez. Önce iPhone ve Android'de bir konu testi çöz: dokunma alanı ve doğru/yanlış renkleri.",
+  },
+  {
     key: "ui.v2.plan",
     label: "Yeni görünüm · Paket adları ve plan kimliği (P8)",
     description: "Açıkken paketler her yerde yeni adlarıyla görünür (Go, Pro, Elite; Ücretsiz aynı): profil kapsülü ve kartı, kilit etiketi. Ücretsizde üst çubukta kredi göstergesinin yanında zayıf \"Pro'ya geç\" (telefonda gizli); Pro sayfalarındaki altın-mor parıltı kalkar; Abonelik sayfasında Elite simgesi kırmızı. Fiyat, kredi ve ürün kimlikleri değişmez. Kapatınca anında bugünkü görünüme döner.",

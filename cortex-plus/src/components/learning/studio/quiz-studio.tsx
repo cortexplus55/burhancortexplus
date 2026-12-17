@@ -35,6 +35,9 @@ import {
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
 import { cn } from "@/lib/utils";
+import { answerOptionState } from "@/lib/learning/answer-option";
+import { AnswerOptionStatus } from "@/components/learning/answer-option-status";
+import { useUiScopeOnPage } from "@/lib/ui-v2/use-in-scope";
 
 type Question = {
   id: string;
@@ -102,6 +105,8 @@ export function QuizStudio({
   /** `?baslat=1`: sohbet kaynağıyla açılınca üretim kendiliğinden bir kez başlar. */
   autoStart?: boolean;
 }) {
+  // P10 (ui.v2.sik): ekran okuyucu durumu yalnız bayrak açıkken (kapalıyken DOM aynı).
+  const sik = useUiScopeOnPage("sik");
   const [phase, setPhase] = useState<
     "entry" | "loading" | "play" | "reveal" | "results"
   >("entry");
@@ -391,8 +396,13 @@ export function QuizStudio({
                       phase === "reveal" && selected && !correct && "is-wrong",
                     )}
                     onClick={() => choose(option)}
+                    // P10 (ui.v2.sik): ortak şık kancası.
+                    data-cx-option={answerOptionState({ revealed: phase === "reveal", selected, correct })}
                   >
-                    <span className="ls-letter">{LETTERS[i] ?? i + 1}</span>
+                    <span className="ls-letter" data-cx-letter="">
+                      {LETTERS[i] ?? i + 1}
+                    </span>
+                    <AnswerOptionStatus state={answerOptionState({ revealed: phase === "reveal", selected, correct })} on={sik} />
                     <span>
                       <RichBody text={option} inline />
                     </span>

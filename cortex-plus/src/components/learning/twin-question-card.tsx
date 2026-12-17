@@ -7,6 +7,9 @@ import { TWIN_BUTTON, TWIN_UNAVAILABLE, TWIN_WRONG } from "@/lib/learning/twin-q
 import { sameOptionSet } from "@/lib/learning/exam-quiz";
 import "@/styles/twin-question.css";
 import { EmojiLabel } from "@/components/ui/emoji-label";
+import { answerOptionState } from "@/lib/learning/answer-option";
+import { AnswerOptionStatus } from "@/components/learning/answer-option-status";
+import { useUiScopeOnPage } from "@/lib/ui-v2/use-in-scope";
 
 type TwinQuestion = { text: string; options: string[]; multi: boolean };
 type TwinResult = { correct: boolean; correctOptions: string[]; explanation: string | null; message: string };
@@ -22,6 +25,8 @@ type TwinResult = { correct: boolean; correctOptions: string[]; explanation: str
 export type TwinDemoQuestion = { text: string; options: string[]; correct: string[]; explanation: string };
 
 export function TwinQuestionCard({ attemptId, index, demo }: { attemptId: string; index: number; demo?: TwinDemoQuestion }) {
+  // P10 (ui.v2.sik): ekran okuyucu durumu yalnız bayrak açıkken (kapalıyken DOM aynı).
+  const sik = useUiScopeOnPage("sik");
   const [state, setState] = useState<"idle" | "loading" | "play" | "checking" | "done">("idle");
   const [question, setQuestion] = useState<TwinQuestion | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -125,13 +130,21 @@ export function TwinQuestionCard({ attemptId, index, demo }: { attemptId: string
               aria-checked={on}
               disabled={state !== "play"}
               className={`cp-twin-option ${on ? "is-on" : ""} ${right ? "is-right" : ""} ${wrongPick ? "is-wrong" : ""}`}
+              // P10 (ui.v2.sik): ortak şık kancası.
+              data-cx-option={answerOptionState({ revealed: Boolean(done), selected: on, correct: Boolean(right), multi: question.multi })}
               onClick={() =>
                 setPicked((current) =>
                   question.multi ? (current.includes(option) ? current.filter((item) => item !== option) : [...current, option]) : [option],
                 )
               }
             >
-              <span className="cp-twin-letter">{String.fromCharCode(65 + optionIndex)}</span>
+              <span className="cp-twin-letter" data-cx-letter="">
+                {String.fromCharCode(65 + optionIndex)}
+              </span>
+              <AnswerOptionStatus
+                state={answerOptionState({ revealed: Boolean(done), selected: on, correct: Boolean(right), multi: question.multi })}
+                on={sik}
+              />
               <span className="min-w-0 flex-1">
                 <RichBody text={option} />
               </span>

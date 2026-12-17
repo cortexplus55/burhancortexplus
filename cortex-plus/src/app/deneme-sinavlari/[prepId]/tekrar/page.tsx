@@ -5,6 +5,9 @@ import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
 import { createServiceClient } from "@/lib/supabase/server";
+import { uiV2 } from "@/lib/ui-v2/flags";
+import { UiScope } from "@/lib/ui-v2/scope";
+import "@/styles/ui-v2-sik.css";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 import { loadDueReviewItems, loadTargetedReviewItems } from "@/lib/learning/review-items-store";
 import { MistakeNotebookView } from "@/components/parity/mistake-notebook-view";
@@ -30,7 +33,12 @@ export default async function PrepDueReviewPage({
   const { prepId } = await params;
   const { hedef } = await searchParams;
   const { supabase, user } = await requireStudentArea();
-  const shell = await loadParityShellProps(supabase, user.id, user.email);
+  const [shell, sik] = await Promise.all([
+    loadParityShellProps(supabase, user.id, user.email),
+    // P10 (ui.v2.sik): şıklar tek bileşen görünümü.
+    uiV2("sik", user.id),
+  ]);
+  const sikKeys = sik ? ["sik"] : [];
   const service = createServiceClient();
 
   const { data: prep } = await supabase
@@ -64,6 +72,7 @@ export default async function PrepDueReviewPage({
     const mistakes = mistakeGroups.filter((group) => wanted.has(group.label.toLocaleLowerCase("tr-TR")));
     return (
       <ParitySorShell {...shell} chrome="session">
+        <UiScope keys={sikKeys}>
         <PrepReviewSession
           key={`hedef:${targeted.items.map((item) => item.id).join(":")}`}
           prepId={prepId}
@@ -72,6 +81,7 @@ export default async function PrepDueReviewPage({
           total={targeted.total}
           practice
         />
+        </UiScope>
         {mistakes.length ? (
           <MistakeNotebookView groups={toClientGroups(mistakes)} masteredCount={0} />
         ) : null}
@@ -87,13 +97,15 @@ export default async function PrepDueReviewPage({
 
   return (
     <ParitySorShell {...shell} chrome="session">
-      <PrepReviewSession
-        key={items.map((item) => item.id).join(":")}
-        prepId={prepId}
-        prepTitle={(prep.title as string | null) ?? (prep.exam_type as string | null) ?? "Sınav hazırlığı"}
-        items={items}
-        total={total}
-      />
+      <UiScope keys={sikKeys}>
+        <PrepReviewSession
+          key={items.map((item) => item.id).join(":")}
+          prepId={prepId}
+          prepTitle={(prep.title as string | null) ?? (prep.exam_type as string | null) ?? "Sınav hazırlığı"}
+          items={items}
+          total={total}
+        />
+      </UiScope>
     </ParitySorShell>
   );
 }
