@@ -239,6 +239,12 @@ const KNOWN = [
     description: "Açıkken Kredi ve Kullanım sayfası tek doluluk çubuğu ve dönemde neye kaç kredi gittiğini gösterir; pahalı düğmelerde kredi etiketi çıkar; ücretsiz planın kilitli işleri (podcast, video, sözlü, yazılı ve ikiz deneme, sınav sabahı kağıdı) kartlarda baştan kilit rozetiyle görünür ve dokununca Go ile Pro seçen sade pencere açılır; kredi yetmezse pencere işin bedelini, bakiyeni ve varsa daha ucuz yolu yazar; veli ödeme bağlantısı pencerelerde de çıkar. Kilit rozeti yalnız yeni ücretsiz plan (free_daily_credits) bu hesapta açıksa görünür. Fiyat, kredi ve ödeme akışı değişmez.",
   },
   {
+    key: "ui.v2.sakin",
+    label: "Yeni görünüm · Sakin hareket, düşük güçlü telefon (P12)",
+    description:
+      "Açıkken üye ekranlarında logo durağan (ilk açılışta parıltı bir kez, 600 ms), süs döngüleri durur (nabız atan küreler, yanıp sönen sayaçlar, ses dalgaları, kalem titremesi); yalnız yükleme göstergeleri döner. Bulanıklık (backdrop-filter) yok. Hareket azaltma açıksa ölçek ve kayma geçişleri yok. Önce eski ya da ucuz bir Android'de ana ekran ve sohbette kaydırmanın akıcılığına, iPhone'da logoya bak.",
+  },
+  {
     key: "ui.v2.plan",
     label: "Yeni görünüm · Paket adları ve plan kimliği (P8)",
     description: "Açıkken paketler her yerde yeni adlarıyla görünür (Go, Pro, Elite; Ücretsiz aynı): profil kapsülü ve kartı, kilit etiketi. Ücretsizde üst çubukta kredi göstergesinin yanında zayıf \"Pro'ya geç\" (telefonda gizli); Pro sayfalarındaki altın-mor parıltı kalkar; Abonelik sayfasında Elite simgesi kırmızı. Fiyat, kredi ve ürün kimlikleri değişmez. Kapatınca anında bugünkü görünüme döner.",

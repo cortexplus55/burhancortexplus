@@ -38,8 +38,7 @@ html.cx-native.dark {
   --c-action-soft: #1f1f24;
   --c-on-action: #050506;
   --glow-action: none;
-  /* İlerleme, rozet ve kutlama anı: kurdele. */
-  --cx-ribbon: linear-gradient(100deg, #ffa45c, #f0508a 38%, #8b5cf6 66%, #3b82f6 84%, #22d3ee);
+  /* İlerleme, rozet ve kutlama anı: kurdele (--cx-ribbon tokens.css'te, P12). */
   --cx-gradient-signature: var(--cx-ribbon);
   --cx-gradient-brand-text: var(--cx-ribbon);
 

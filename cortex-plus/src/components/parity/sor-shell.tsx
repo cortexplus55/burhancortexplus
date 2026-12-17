@@ -52,6 +52,7 @@ import { RunningJobsIndicator } from "@/components/learning/running-jobs-indicat
 import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import type { RecentConversation } from "@/lib/student/conversation-time";
 import "@/styles/parity-shell.css";
+import "@/styles/ui-v2-sakin.css";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
 import { triggerHaptic } from "@/lib/platform/native";
 import "@/styles/cx-shell.css";
@@ -115,7 +116,10 @@ export function ParitySorShell({
   askBar,
   planV2 = false,
   usage = null,
+  calm = false,
 }: {
+  /** P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): sonsuz süs animasyonu ve bulanıklık yok; logo bir kez akar. */
+  calm?: boolean;
   /** K2 (17 Aralık 2026, bayrak `ui.v2.kullanim`): tarife ve kilit bilgisi; yoksa bugünkü davranış. */
   usage?: UsageUi | null;
   /**
@@ -204,6 +208,13 @@ export function ParitySorShell({
   useEffect(() => {
     syncLearningPrefsOnce();
   }, []);
+  // P12 (ui.v2.sakin): kabuğun dışına çizilen katmanlar (tam ekran görüşme, pencereler) da sakin olsun.
+  useEffect(() => {
+    if (!calm) return;
+    const root = document.documentElement;
+    root.setAttribute("data-calm", "");
+    return () => root.removeAttribute("data-calm");
+  }, [calm]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   // "+" eylem sayfası (10 Aralık 2026, PR-4B): telefonda "+", masaüstünde "Başla" açar; odak açan düğmeye döner.
@@ -433,7 +444,7 @@ export function ParitySorShell({
   return (
     <StudentShellProvider account={account}>
       <EntitlementUiProvider firstLesson={entitlements?.firstLesson ?? null} examDaysLeft={entitlements?.examDaysLeft ?? null} usage={usage}>
-      <div data-plan-v2={planV2 || undefined} className={cn("cp-sor-root", home && chrome === "app" && "cp-sor-root--home", isPremium && "cp-sor-root--plus", isStudio && "cp-sor-root--studio", chrome === "exam" && "cp-sor-root--exam", chrome === "focus" && "cp-sor-root--focus", chrome === "session" && "cp-sor-root--session", minimalTop && "cp-sor-root--minimal-top")}>
+      <div data-plan-v2={planV2 || undefined} data-calm={calm || undefined} className={cn("cp-sor-root", home && chrome === "app" && "cp-sor-root--home", isPremium && "cp-sor-root--plus", isStudio && "cp-sor-root--studio", chrome === "exam" && "cp-sor-root--exam", chrome === "focus" && "cp-sor-root--focus", chrome === "session" && "cp-sor-root--session", minimalTop && "cp-sor-root--minimal-top")}>
       {account?.freePreview && chrome !== "session" ? (
         <div className="cp-free-preview-bar" role="status">
           <span>Ücretsiz önizleme açık: ücretsiz bir öğrencinin gördüğünü görüyorsun.</span>
