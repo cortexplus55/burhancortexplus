@@ -6,14 +6,14 @@
     npx tsx scripts/ogretmen-ses-ornekleri.mjs
 
   Ne yapar:
-  1. Her karakter için 1-3 aday ses dener (seslendirme modeli bugünkü model: OPENAI_TTS_MODEL, yoksa gpt-4o-mini-tts;
+  1. Her karakter için 1-3 aday ses dener (seslendirme modeli OPENAI_TTS_MODEL, yoksa gpt-realtime-2.1-mini, Realtime ile;
      ses adları OpenAI belgesinden: alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse, marin,
      cedar). Bilge varsayılan karakterdir ve bugünkü sesi (`marin`) değişmez; yalnız onun örneği üretilir.
-  2. Her adayı Türkçe yazıya döktürür (gpt-4o-transcribe) ve örnek metinle kelime kelime karşılaştırır: tanıma hatası
+  2. Her adayı Türkçe yazıya döktürür (gpt-transcribe) ve örnek metinle kelime kelime karşılaştırır: tanıma hatası
      ne kadar azsa telaffuz o kadar anlaşılır sayılır (kulakla dinlemenin yerine geçmez; son söz Burhan'da).
   3. En az hatalı adayı seçer (eşitlikte listedeki sıra: OpenAI'nin kalite önerisi önce). Süre en çok 8 sn, boyut en
      çok 150 KB olmalı; aşan aday seçilmez.
-  4. Seçilenleri public/ornek/ogretmen-<id>.mp3'e, ölçüleri public/ornek/ogretmen-ornekleri.json'a, bütün adayları ve
+  4. Seçilenleri public/ornek/ogretmen-<id>.wav'a, ölçüleri public/ornek/ogretmen-ornekleri.json'a, bütün adayları ve
      ölçümü docs/delivery/ses-adaylari/ klasörüne yazar.
 
   Anahtar .env.local'dan okunur; hiçbir yere yazılmaz.
@@ -21,12 +21,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { TEACHER_CHARACTERS } from "../src/lib/teacher/characters.ts";
-import { mp3DurationMs } from "../src/lib/audio/mp3-duration.ts";
+import { REALTIME_SPEECH_MODEL, speakRealtime } from "./lib/realtime-tts.mjs";
 
 const ROOT = process.cwd();
 const CANDIDATES = { aras: ["cedar", "ash", "echo"], bilge: ["marin"], duru: ["coral", "shimmer", "sage"] };
 const MAX_MS = 8000;
-const MAX_BYTES = 150 * 1024;
+/** G6: çıktı WAV (24 kHz, saniyede 48 KB); 8 sn ~384 KB. */
+const MAX_BYTES = 400 * 1024;
 /** Yaklaşık fiyatlar (OpenAI fiyat sayfası; yalnız harcama tahmini için): seslendirme dakika ~0,015 $, yazıya döküm 0,006 $. */
 const TTS_USD_PER_MIN = 0.015;
 const STT_USD_PER_MIN = 0.006;
@@ -48,7 +49,12 @@ if (!KEY) {
   console.error("OPENAI_API_KEY yok (.env.local).");
   process.exit(1);
 }
-const TTS_MODEL = env("OPENAI_TTS_MODEL") || "gpt-4o-mini-tts";
+const TTS_MODEL = env("OPENAI_TTS_MODEL") || REALTIME_SPEECH_MODEL;
+const STT_MODEL = "gpt-transcribe";
+if (/^(gpt-4o|tts-1)/i.test(TTS_MODEL)) {
+  console.error(`OPENAI_TTS_MODEL=${TTS_MODEL} emekli; model-retirement.ts'deki karşılığını yazın.`);
+  process.exit(1);
+}
 
 const words = (text) =>
   text
@@ -74,20 +80,10 @@ function wordErrorRate(expected, heard) {
   return a.length ? row[b.length] / a.length : 0;
 }
 
-async function speak(voice, text, instructions) {
-  const response = await fetch("https://api.openai.com/v1/audio/speech", {
-    method: "POST",
-    headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: TTS_MODEL, voice, input: text, instructions, response_format: "mp3" }),
-  });
-  if (!response.ok) throw new Error(`seslendirme ${voice}: ${response.status} ${await response.text()}`);
-  return Buffer.from(await response.arrayBuffer());
-}
-
 async function transcribe(audio) {
   const form = new FormData();
-  form.append("file", new Blob([audio], { type: "audio/mpeg" }), "ornek.mp3");
-  form.append("model", "gpt-4o-transcribe");
+  form.append("file", new Blob([audio], { type: "audio/wav" }), "ornek.wav");
+  form.append("model", STT_MODEL);
   form.append("language", "tr");
   const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",
@@ -108,12 +104,13 @@ const chosen = [];
 for (const character of TEACHER_CHARACTERS) {
   const rows = [];
   for (const voice of CANDIDATES[character.id]) {
-    const audio = await speak(voice, character.sample, character.speechInstructions);
-    const durationMs = mp3DurationMs(audio);
+    const spoken = await speakRealtime({ apiKey: KEY, model: TTS_MODEL, voice, text: character.sample, style: character.speechInstructions });
+    const audio = spoken.wav;
+    const durationMs = spoken.durationMs;
     seconds += durationMs / 1000;
     const heard = await transcribe(audio);
     const wer = wordErrorRate(character.sample, heard);
-    const file = `ogretmen-${character.id}-${voice}.mp3`;
+    const file = `ogretmen-${character.id}-${voice}.wav`;
     writeFileSync(path.join(outDir, file), audio);
     const row = { character: character.id, voice, file, durationMs, bytes: audio.length, heard, wer: Number(wer.toFixed(3)) };
     rows.push(row);
@@ -127,7 +124,10 @@ for (const character of TEACHER_CHARACTERS) {
     process.exit(1);
   }
   const audio = readFileSync(path.join(outDir, best.file));
-  writeFileSync(path.join(ROOT, `public${character.sampleAudio}`), audio);
+  // G6: yeni çıktı WAV; characters.ts'deki sampleAudio .wav'a çevrilmeden ekrandaki örnek değişmez.
+  const target = character.sampleAudio.replace(/\.mp3$/, ".wav");
+  writeFileSync(path.join(ROOT, `public${target}`), audio);
+  if (target !== character.sampleAudio) console.log(`  ${character.id}: public${target} yazıldı; characters.ts sampleAudio'yu bu dosyaya çevirin.`);
   chosen.push({ id: character.id, voice: best.voice, text: character.sample, durationMs: best.durationMs, bytes: best.bytes });
 }
 
@@ -135,7 +135,7 @@ writeFileSync(path.join(ROOT, "public/ornek/ogretmen-ornekleri.json"), `${JSON.s
 const usd = (seconds / 60) * (TTS_USD_PER_MIN + STT_USD_PER_MIN);
 writeFileSync(
   path.join(outDir, "olcum.json"),
-  `${JSON.stringify({ model: TTS_MODEL, transcribeModel: "gpt-4o-transcribe", estimatedUsd: Number(usd.toFixed(4)), measurements, chosen }, null, 2)}\n`,
+  `${JSON.stringify({ model: TTS_MODEL, transcribeModel: STT_MODEL, estimatedUsd: Number(usd.toFixed(4)), measurements, chosen }, null, 2)}\n`,
 );
 console.log("\nSeçilen:", chosen.map((row) => `${row.id}=${row.voice}`).join(", "));
 console.log(`Toplam ses ${seconds.toFixed(1)} sn, tahmini harcama ~${usd.toFixed(3)} $`);

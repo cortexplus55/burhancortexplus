@@ -140,7 +140,7 @@ export function normalizeDecisionPayload(
   const confidence =
     confidences.reduce((a, b) => a + b, 0) / confidences.length;
 
-  const modelRecommendation: TutorModel = needsGpt4o ? "gpt-4o" : "gpt-4o-mini";
+  const modelRecommendation: TutorModel = needsGpt4o ? "advanced" : "standard";
   const reasonCodes = asReasonCodes(
     read("reasonCodes") ?? read("reason_codes"),
   );
@@ -325,7 +325,7 @@ export function normalizeJevAnswers(
     }
   }
 
-  const modelRecommendation: TutorModel = gpt4o.flag ? "gpt-4o" : "gpt-4o-mini";
+  const modelRecommendation: TutorModel = gpt4o.flag ? "advanced" : "standard";
 
   return {
     ok: true,
@@ -378,7 +378,7 @@ export function deterministicFallback(
     needsGpt4o: false,
     needsDailyReplan: false,
     misconceptionSeverity: 0,
-    modelRecommendation: "gpt-4o-mini",
+    modelRecommendation: "standard",
     confidence: 0.5,
     probabilities: {},
     latencyMs,

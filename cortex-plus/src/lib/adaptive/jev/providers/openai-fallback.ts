@@ -23,7 +23,7 @@ import { TEACHING_MODES, DIFFICULTY_LEVELS } from "@/lib/adaptive/types";
 import type { UsageCode } from "@/lib/credits/service";
 import { env } from "@/lib/env";
 import { parseModelOutput } from "@/lib/ai/json-repair";
-import { LIVE_MODELS } from "@/lib/ai/model-retirement";
+import { LIVE_MODELS, isStrongModel } from "@/lib/ai/model-retirement";
 
 const DecisionSchema = z
   .object({
@@ -78,8 +78,7 @@ function compactPromptState(state: CompactDecisionState) {
 }
 
 function usageCodeFor(role: "primary" | "fallback", model: string): UsageCode {
-  const advanced =
-    model.toLowerCase().includes("gpt-4o") && !model.toLowerCase().includes("mini");
+  const advanced = isStrongModel(model, env.OPENAI_ADVANCED_MODEL);
   if (advanced) return "ADAPTIVE_DECISION_ESCALATION";
   if (role === "fallback") return "ADAPTIVE_DECISION_FALLBACK";
   return "ADAPTIVE_DECISION";
@@ -189,8 +188,7 @@ export class OpenAIDecisionProvider implements DecisionProvider {
       }
     }
 
-    const advanced =
-      model.toLowerCase().includes("gpt-4o") && !model.toLowerCase().includes("mini");
+    const advanced = isStrongModel(model, env.OPENAI_ADVANCED_MODEL);
     const result = normalizeDecisionPayload(normalized, {
       allowedActions: allowed,
       provider,

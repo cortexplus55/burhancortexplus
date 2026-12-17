@@ -3,6 +3,8 @@
  * Server path also appends structured counters to logs for pilot KPIs.
  */
 
+import { isStrongModel, retiredModel } from "@/lib/ai/model-retirement";
+
 export type AdaptiveAnalyticsEvent =
   | "exam_created"
   | "source_uploaded"
@@ -135,15 +137,16 @@ export function estimateTokenCostUsd(
   if (m.startsWith("jev") || m.includes("typesafe")) {
     return tokensIn * (0.042 / 1e6);
   }
-  const is4o = m.includes("gpt-4o") && !m.includes("mini");
-  const inRate = is4o ? 2.5 / 1e6 : 0.15 / 1e6;
-  const outRate = is4o ? 10 / 1e6 : 0.6 / 1e6;
+  // G6: kayıttaki model emekli bir adsa (eski satırlar) o günün fiyatı; değilse bugünkü luna / terra fiyatı.
+  const strong = isStrongModel(m);
+  const legacy = retiredModel(m) !== null;
+  const inRate = legacy ? (strong ? 2.5 : 0.15) / 1e6 : (strong ? 1 : 0.1) / 1e6;
+  const outRate = legacy ? (strong ? 10 : 0.6) / 1e6 : (strong ? 5 : 0.5) / 1e6;
   return tokensIn * inRate + tokensOut * outRate;
 }
 
 export function isAdvancedDecisionModel(model: string): boolean {
-  const m = model.toLowerCase();
-  return m.includes("gpt-4o") && !m.includes("mini");
+  return isStrongModel(model);
 }
 
 const DECISION_USAGE_CODES = new Set([
