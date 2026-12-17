@@ -441,7 +441,12 @@ describe("bekçi: tek istisna", () => {
     expect(generation).toContain("firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id })");
     expect(generation.match(/charge: false/g)).toHaveLength(2);
     const runner = read("src/lib/learning/node/first-lesson.ts");
-    expect(runner).toContain('if (kind !== "lesson" || !teachingV2 || !isFirstLessonPrefetchNode(node.session_meta)) return skipped("not_first_lesson")');
+    // Aşama 5 (17 Aralık 2026, bayrak prep_engine_prefetch): önden yazılan düğüm tek kapıdan; ders yine yeni motoru ister,
+    // öbür türler yalnız bir sonraki adım işaretiyle (ilk dersin önden yazımı yine yalnız ders).
+    expect(runner).toContain('if (!prefetchableNode(kind, node.session_meta, teachingV2)) return skipped("not_first_lesson")');
+    expect(runner).toContain('if (kind === "lesson" && !teachingV2) return false;');
+    expect(runner).toContain('if (kind === "lesson" && isFirstLessonPrefetchNode(sessionMeta)) return true;');
+    expect(runner).toContain("return NEXT_STEP_KINDS.has(kind) && isNextStepPrefetchNode(sessionMeta);");
   });
 
   it("günlük bakım 14 gün açılmayan kaydı siler", () => {

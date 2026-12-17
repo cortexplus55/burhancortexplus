@@ -104,6 +104,8 @@ export async function teacherQuizPayload(
     ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     ...(coverage ? { coverage } : {}),
     userId: input.userId,
+    // Önden yazım (Aşama 5) ve kredisiz ilk konu: motor kredi ayırmaz; kullanım önden yazım koduyla yazılır.
+    ...(input.charge === false ? { charge: false } : {}),
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `quiz:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     topicLabel: input.topicLabel,

@@ -7,6 +7,8 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { awardStars } from "@/lib/stars/award";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { NEXT_STEP_PREFETCH_FLAG } from "@/lib/learning/next-step-prefetch-core";
+import { queueNextStepPrefetch } from "@/lib/learning/next-step-prefetch";
 import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
 import { recordStationMemory, STATION_KINDS } from "@/lib/learning/spine/teaching-memory";
 import { prepStarRef, prepStars } from "@/lib/stars/rules";
@@ -560,8 +562,26 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     // sahip olduğu terimler, çapa örnek ve son cümle yazılır. Hiçbir üretici bu aşamada okumaz. Bayrak kapalıyken iş
     // planlanmaz (yanıt ve sonrası bugünkü gibi).
     const memoryUnit = spansTopics ? null : ((tested?.id as string | undefined) ?? null);
-    if (!restudy && memoryUnit && STATION_KINDS.has(kind) && (await isFeatureEnabled(service, PREP_SPINE_SHADOW_FLAG, userId))) {
-      deferTask(() => recordStationMemory(service, { prepId, userId, unitKey: memoryUnit, kind, payload: shownPayload }), background);
+    const memoryTask =
+      !restudy && memoryUnit && STATION_KINDS.has(kind) && (await isFeatureEnabled(service, PREP_SPINE_SHADOW_FLAG, userId))
+        ? () => recordStationMemory(service, { prepId, userId, unitKey: memoryUnit, kind, payload: shownPayload })
+        : null;
+    // Hazırlık Motoru Aşama 5 (bayrak prep_engine_prefetch): istasyon bitince, öğretim hafızası yazıldıktan SONRA, yolun
+    // bir sonraki adımı (ders, konu testi, doğru/yanlış, kartlar) kuyruğa yazılır; iş güncel bağlam paketiyle kredisiz
+    // yazar, kredi öğrenci açınca düşer. Bayrak kapalıyken iş planlanmaz (bugünkü gibi).
+    const nextStepTask =
+      !restudy && (await isFeatureEnabled(service, NEXT_STEP_PREFETCH_FLAG, userId))
+        ? () => queueNextStepPrefetch(service, { origin: context.options.origin, userId, prepId, completedNodeId: nodeId })
+        : null;
+    if (memoryTask && nextStepTask) {
+      deferTask(async () => {
+        await memoryTask().catch((error: unknown) => logNodeFailure("node_deferred_task_failed", {}, error));
+        await nextStepTask();
+      }, background);
+    } else if (memoryTask) {
+      deferTask(memoryTask, background);
+    } else if (nextStepTask) {
+      deferTask(nextStepTask, background);
     }
 
     // Sınıfla paylaşım ödülü (Faz 7, 20 Kasım 2026): klonlanan hazırlığın 1. konusunun konu testi bitince paylaşana
