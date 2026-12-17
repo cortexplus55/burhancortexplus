@@ -169,10 +169,11 @@ async function studioCardBlob(input: StudioCardInput): Promise<Blob | null> {
   canvas.height = 1350;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const { loadShareLogo } = await import("@/lib/share/share-card-render");
+  // Görsel paylaşım kartının ortak yardımcıları (logo ve PNG; tuvalden dosya üreten yer tek: share-card-render).
+  const { canvasToPng, loadShareLogo } = await import("@/lib/share/share-card-render");
   const logo = await loadShareLogo().catch(() => null);
   paintStudioCardV2(ctx, input, logo);
-  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+  return canvasToPng(canvas);
 }
 
 /** Yeni kartı indirir (bayrak açıkken "Kartı indir"). */
