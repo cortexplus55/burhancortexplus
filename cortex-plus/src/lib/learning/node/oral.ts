@@ -18,6 +18,7 @@ import { prepTopicLabels } from "@/lib/documents/generation-context";
 import { narrowPagesToTopic, oralTopicScopeLine } from "@/lib/learning/topic-section";
 import { NodeGenerationError, actionForKind } from "./shared";
 import type { NodePayloadInput } from "./generate";
+import { withStationContext } from "@/lib/learning/station-context";
 
 /**
  * Sözlü notu, hazırlığın korpusuna da bakar. Okuma düşerse düğümün
@@ -101,7 +102,8 @@ export async function teacherOralPayload(
     sourceBlock: block || undefined,
     mode: (block ? "document" : "topic") as "document" | "topic",
     brief: [scopeLine, input.syllabusLine?.trim() ?? ""].filter(Boolean).join("\n") || undefined,
-    learnerLine: sessionSignalsPrompt(input.familiarity, input.mood),
+    learnerLine: withStationContext(sessionSignalsPrompt(input.familiarity, input.mood), input.stationContext),
+    ...(input.stationContext ? { delimitSource: true } : {}),
     examPoints: input.examPoints,
     examPointsUse: "oral" as const,
     count,

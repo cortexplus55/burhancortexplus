@@ -9,6 +9,7 @@ import { avoidListBlock, dropNearDuplicatesKeepingCount } from "@/lib/learning/i
 import { ANTI_CLONE_ISSUE, dropTemplateClones, previousQuestionsBlock } from "@/lib/learning/anti-clone";
 import { contentTokens, rootCoverage } from "@/lib/learning/lexical-overlap";
 import { optionKey } from "@/lib/learning/question-integrity";
+import { delimitDocument } from "@/lib/learning/station-context";
 
 /**
  * Destede tekrar yok (30 Ekim 2026, canlı tur). Yoldaki 8 kartın 1, 2 ve 6'sı aynı bilgiydi ("X nedir?"
@@ -66,6 +67,8 @@ export const CARD_STANDALONE_RULE =
 export type TeacherCard = { front: string; back: string; difficulty?: "easy" | "medium" | "hard" };
 
 export type TeacherCardsInput = {
+  /** A4 eki (bayrak `prep_station_context`): kaynak metin `<belge>…</belge>` sınırlayıcısıyla girer. Kapalıyken aynen. */
+  delimitSource?: boolean;
   topicLabel: string;
   prepTitle: string;
   pages: { page: number; text: string }[];
@@ -150,7 +153,7 @@ export function cardsUserPrompt(input: TeacherCardsInput, ask = input.count): st
     input.runningHeaders?.length
       ? `Şu satırlar sayfa kenarında tekrar eden başlıklardır, konu değildir: ${input.runningHeaders.join(" | ")}`
       : "",
-    input.mode === "topic" ? "KAYNAK: (yok — belgesiz; konunun yerleşik bilgisiyle yaz)" : `KAYNAK:\n${sourceText(input.pages)}`,
+    input.mode === "topic" ? "KAYNAK: (yok — belgesiz; konunun yerleşik bilgisiyle yaz)" : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -182,7 +185,7 @@ export function cardsVerifyUserPrompt(cards: TeacherCard[], input: TeacherCardsI
   const head =
     input.mode === "topic"
       ? `SINAV: ${input.prepTitle}\nKONU: ${input.topicLabel}\n(Belgesiz kartlar.)`
-      : `KAYNAK:\n${sourceText(input.pages)}`;
+      : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`;
   // Kaynak düzeltmesi (Faz 1-A §2.1): doğrusunu yazan arka yüz kaynakla çelişki sayılmaz.
   const correction = input.mode === "topic" ? "" : sourceCorrectionPromptBlock(input.sourceCorrection);
   // "Yeni Kartlarla Üret" (kural D): denetçi yazarın okuduğu önceki desteleri ve kuralı aynen okur.

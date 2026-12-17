@@ -19,6 +19,7 @@ import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { narrowPagesToTopic } from "@/lib/learning/topic-section";
 import { topicCorePages, withSupport, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
+import { withStationContext } from "@/lib/learning/station-context";
 
 /**
  * Öğretmen test motoru (2 Ekim 2026): temiz çekirdek sayfalar → tek öğretmen
@@ -110,7 +111,8 @@ export async function teacherQuizPayload(
     pages: scoped.pages,
     ...(scopeLine ? { brief: scopeLine } : {}),
     count,
-    learnerLine: sessionSignalsPrompt(input.familiarity, input.mood),
+    learnerLine: withStationContext(sessionSignalsPrompt(input.familiarity, input.mood), input.stationContext),
+    ...(input.stationContext ? { delimitSource: true } : {}),
     examPoints: input.examPoints,
     runningHeaders: edges,
     officialOutcome: await loadOfficialOutcome(input.service, input.prepId, input.topicLabel),
