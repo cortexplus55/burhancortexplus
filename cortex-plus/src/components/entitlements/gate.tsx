@@ -9,6 +9,7 @@ import { track } from "@/lib/entitlements/track";
 import { openInsufficientCredits } from "@/lib/credits/wallet-store";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import type { Action, Gate as GateValue, GateContext } from "@/lib/entitlements/types";
+import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import "@/styles/entitlements.css";
 
 /*
@@ -27,7 +28,11 @@ export function gateCounter(gate: GateValue): { text: string; low: boolean } | n
 /** Kilit rozetinin yazısı: Plus gerekiyorsa PLUS; Sigma'ya yönlendiren kilitte yazısız kilit. */
 export function lockLabel(gate: GateValue): string | null {
   if (gate.state !== "locked") return null;
-  return gate.requiredPlan === "plus" || gate.requiredPlan === "week" ? "PLUS" : null;
+  // P8 (17 Aralık 2026): her paketin kilidi kendi görünen adıyla (Elite kilidi de etiketli). Marka adı: Türkçe
+  // büyük harf kuralı uygulanmaz ("ELITE", "ELİTE" değil).
+  if (gate.requiredPlan === "sigma") return PLAN_DISPLAY_NAMES.sigma.toUpperCase();
+  if (gate.requiredPlan === "week") return PLAN_DISPLAY_NAMES.week.toUpperCase();
+  return gate.requiredPlan === "plus" ? PLAN_DISPLAY_NAMES.plus.toUpperCase() : null;
 }
 
 /** Kredi yetmeyen iş (Merkezi Kredi): basınca sayfa açılmaz, "Yetersiz Kredi" penceresi açılır. */

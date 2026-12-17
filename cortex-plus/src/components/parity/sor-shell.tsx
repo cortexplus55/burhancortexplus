@@ -34,7 +34,7 @@ import { navigateWithTransition, tabDirection, usePathCommitted } from "@/lib/ui
 import "@/styles/view-transitions.css";
 import { rememberShell } from "@/lib/ui/shell-snapshot";
 import { OPEN_STREAK_EVENT, AccountCapsule, ProfileSidePanel } from "@/components/parity/profile-identity";
-import { planIdentity } from "@/lib/student/plan-identity";
+import { PLAN_UPGRADE_LABEL, planIdentity } from "@/lib/student/plan-identity";
 import { formatDate } from "@/lib/format";
 import { ACCOUNT_REFRESH_EVENT } from "@/lib/credits/spendable";
 import { FreePreviewToggle } from "@/components/admin/free-preview-toggle";
@@ -113,11 +113,14 @@ export function ParitySorShell({
   renderId,
   teacherCharacterName,
   askBar,
+  planV2 = false,
 }: {
   /**
    * Soru çubuğunun öğretmen adı (11 Aralık 2026): yükleyici oturumdaki seçimden verir; yoksa varsayılan karakter.
    */
   teacherCharacterName?: string;
+  /** P8 (17 Aralık 2026, bayrak `ui.v2.plan`): paket adları Go, Pro, Elite; ücretsizde zayıf "Pro'ya geç"; Pro parıltısı yok. */
+  planV2?: boolean;
   /**
    * Soru çubuğu bu sayfada çizilsin mi (11 Aralık 2026, "Sor çubuğu tüm sekmelerde"). Verilmezse adres karar verir
    * (`askBarOnPath`); örnek ekranlar açıkça ister.
@@ -243,7 +246,7 @@ export function ParitySorShell({
    */
   const planView = account && !isAdmin ? profilePlanView(account) : null;
   /** Profil kimliği (13 Kasım 2026, Faz 2): halka, köşe işareti ve plan etiketi; kapsül, panel ve alt çubuk aynı. */
-  const identity = planIdentity(account);
+  const identity = planIdentity(account, undefined, { v2: planV2 });
   const initial = (userInitial?.slice(0, 1) || "?").toLocaleUpperCase("tr-TR");
   const displayName = userName?.trim() || "Öğrenci";
   // Anında iskelet bir sonraki geçişte çubuğu aynı bilgiyle çizsin (`shell-snapshot.ts`).
@@ -427,7 +430,7 @@ export function ParitySorShell({
   return (
     <StudentShellProvider account={account}>
       <EntitlementUiProvider firstLesson={entitlements?.firstLesson ?? null} examDaysLeft={entitlements?.examDaysLeft ?? null}>
-      <div className={cn("cp-sor-root", home && chrome === "app" && "cp-sor-root--home", isPremium && "cp-sor-root--plus", isStudio && "cp-sor-root--studio", chrome === "exam" && "cp-sor-root--exam", chrome === "focus" && "cp-sor-root--focus", chrome === "session" && "cp-sor-root--session", minimalTop && "cp-sor-root--minimal-top")}>
+      <div data-plan-v2={planV2 || undefined} className={cn("cp-sor-root", home && chrome === "app" && "cp-sor-root--home", isPremium && "cp-sor-root--plus", isStudio && "cp-sor-root--studio", chrome === "exam" && "cp-sor-root--exam", chrome === "focus" && "cp-sor-root--focus", chrome === "session" && "cp-sor-root--session", minimalTop && "cp-sor-root--minimal-top")}>
       {account?.freePreview && chrome !== "session" ? (
         <div className="cp-free-preview-bar" role="status">
           <span>Ücretsiz önizleme açık: ücretsiz bir öğrencinin gördüğünü görüyorsun.</span>
@@ -527,6 +530,13 @@ export function ParitySorShell({
             {/* Kredi göstergesi (3 Aralık 2026, Merkezi Kredi): giriş yapmış her kullanıcıda, eski "Plus'a geç" hapının
                 yerinde. Satın alma ("Ek Kredi Al", "Paketleri İncele") açtığı "Kredi & Kullanım" penceresinde. */}
             <CreditMeter initial={account?.credits ?? null} />
+            {/* P8 (bayrak ui.v2.plan): ücretsizde göstergenin yanında zayıf "Pro'ya geç" hapı (satış göstergenin
+                penceresinde de duruyor). Kurucu ve ücretli paket görmez. */}
+            {planV2 && !isAdmin && !isPremium ? (
+              <Link href="/pay" className="cx-plan-upgrade">
+                {PLAN_UPGRADE_LABEL}
+              </Link>
+            ) : null}
             {/* Ücretsiz katmanın Plus hapı kalktı (paket kilidi yok); satış göstergenin penceresinden. showBuy yalnız
                 kampanya bandını açar. */}
             {/* Bildirim çanı (Faz 6, 20 Kasım 2026): kapsülün solunda; telefonda kapsül yokken de görünür. */}

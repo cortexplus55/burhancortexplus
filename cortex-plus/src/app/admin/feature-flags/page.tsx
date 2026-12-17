@@ -211,6 +211,11 @@ const KNOWN = [
     description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
   },
   {
+    key: "ui.v2.plan",
+    label: "Yeni görünüm · Paket adları ve plan kimliği (P8)",
+    description: "Açıkken paketler her yerde yeni adlarıyla görünür (Go, Pro, Elite; Ücretsiz aynı): profil kapsülü ve kartı, kilit etiketi. Ücretsizde üst çubukta kredi göstergesinin yanında zayıf \"Pro'ya geç\" (telefonda gizli); Pro sayfalarındaki altın-mor parıltı kalkar; Abonelik sayfasında Elite simgesi kırmızı. Fiyat, kredi ve ürün kimlikleri değişmez. Kapatınca anında bugünkü görünüme döner.",
+  },
+  {
     key: "ui.v2.sinavlar",
     label: "Yeni görünüm · Sınavlar listesi (P6)",
     description: "Açıkken Sınavlar listesi satır kartlarıyla görünür: tek yüzey, büyük yüzde, ince hedef çubuğu; silme \"…\" menüsünde ve telefonda sola kaydırınca (onaylı); üstteki üç karo ikonlu bölümlü seçici olur, tepedeki gün bandı kalkar. Kapatınca anında bugünkü görünüme döner.",

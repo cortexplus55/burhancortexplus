@@ -9,6 +9,7 @@ import { loadPromoCampaign } from "@/lib/student/promo-campaign";
 import { loadRecentConversations } from "@/lib/student/recent-conversations";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { uiV2 } from "@/lib/ui-v2/flags";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function loadParityShellProps(
@@ -19,13 +20,15 @@ export async function loadParityShellProps(
   // Faz 2 (madde 2): profil, plan ve kredi özeti oturum bağlamından (istek içinde tek okuma, 45 sn önbellek); seri,
   // kampanya ve son sohbetler aynı turda. Eskiden profil ve sohbet listesi ayrı, sohbet listesi de en sonda sıralı
   // okunuyordu.
-  const [context, streakState, promo, recentConversations, { data: sessionData }] = await Promise.all([
+  const [context, streakState, promo, recentConversations, { data: sessionData }, planV2] = await Promise.all([
     getSessionUserContext(userId, { client: supabase }),
     getUserStreakState(supabase, userId),
     loadPromoCampaign(supabase),
     loadRecentConversations(supabase, userId),
     // Oturum belirteci çerezden okunur (ağ isteği yok).
     supabase.auth.getSession().catch(() => ({ data: { session: null } })),
+    // P8 (17 Aralık 2026): plan kimliği yeni adlarla (Go, Pro, Elite) ve üst çubuk; bayrak kapalıyken bugünkü gibi.
+    uiV2("plan", userId),
   ]);
   const profile = context.profile;
   const account = context.account;
@@ -61,5 +64,6 @@ export async function loadParityShellProps(
     recentConversations,
     // Soru çubuğunun öğretmen adı (11 Aralık 2026): oturum belirtecindeki seçim (ağ isteği yok).
     teacherCharacterName: teacherCharacter(teacherCharacterFromMetadata(sessionData?.session?.user?.user_metadata)).name,
+    planV2,
   };
 }
