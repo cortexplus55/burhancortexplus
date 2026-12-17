@@ -77,6 +77,8 @@ export type CortexDevicePlugin = {
    */
   setWidgetData?(data: WidgetPayload): Promise<{ saved: boolean }>;
   clearWidgetData?(): Promise<void>;
+  /** K0 (17 Aralık 2026): cihaz kuralı için kimlik (Android ANDROID_ID, iOS identifierForVendor). Yeni sürümde var. */
+  getDeviceId?(): Promise<{ id: string }>;
   addListener(event: "mediaAction", handler: (event: NativeMediaEvent) => void): Promise<ListenerHandle>;
 };
 

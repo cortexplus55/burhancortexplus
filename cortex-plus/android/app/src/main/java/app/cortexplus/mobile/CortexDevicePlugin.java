@@ -3,6 +3,7 @@ package app.cortexplus.mobile;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
@@ -140,6 +141,18 @@ public class CortexDevicePlugin extends Plugin {
      * Uzaktan bildirim kaydı yapılabilir mi (5 Aralık 2026): google-services eklentisi `google_app_id` kaynağını yazar ve
      * Firebase bununla kendiliğinden başlar. Kaynak yoksa Capacitor'un kaydı uygulamayı çökertir; sayfa kaydı denemez.
      */
+    /**
+     * K0 (17 Aralık 2026): cihaz kuralı için uygulamaya ve imzalama anahtarına özgü kimlik (ANDROID_ID). Sunucuya
+     * yalnız özeti gider; reklam kimliği değildir, izin istemez.
+     */
+    @PluginMethod
+    public void getDeviceId(PluginCall call) {
+        String id = Settings.Secure.getString(getContext().getContentResolver(), Settings.Secure.ANDROID_ID);
+        JSObject result = new JSObject();
+        result.put("id", id == null ? "" : id);
+        call.resolve(result);
+    }
+
     @PluginMethod
     public void pushAvailable(PluginCall call) {
         int id = getContext().getResources().getIdentifier("google_app_id", "string", getContext().getPackageName());

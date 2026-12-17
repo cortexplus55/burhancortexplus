@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { WELCOME_CREDITS } from "@/lib/credits/config";
 import { grantWelcomeCredits } from "@/lib/credits/service";
 import { notifyInApp } from "@/lib/notifications/in-app";
+import { requestDeviceHash } from "@/lib/abuse/device-id";
+import { rewardDecision, rewardGatesActive } from "@/lib/abuse/reward-gate";
 
 /**
  * Hoş geldin hediyesi tetikleri (3 Aralık 2026, Merkezi Kredi): e-posta doğrulama ucu, Google girişi, kayıt tamamlama,
@@ -19,6 +21,12 @@ export async function grantWelcomeWithNotice(
   userId: string | null | undefined,
 ): Promise<{ granted: number; verified: boolean }> {
   if (!userId) return { granted: 0, verified: false };
+  // K0 (17 Aralık 2026): free_daily_credits bu kullanıcıda açıkken hoş geldin kredisi cihaz başına bir kez ve kayıt
+  // elemesine takılmamış hesaba. Bayrak kapalıyken bugünkü davranış.
+  if (await rewardGatesActive(service, userId, "welcome")) {
+    const gate = await welcomeGate(service, userId);
+    if (gate) return gate;
+  }
   const result = await grantWelcomeCredits(service, userId);
   if (result.granted > 0) {
     try {
@@ -35,6 +43,23 @@ export async function grantWelcomeWithNotice(
     }
   }
   return result;
+}
+
+/** Kapı geçilmezse sonucu döner; geçilirse `null`. Doğrulanmamış hesap cihazı bağlamaz (doğrulayan hesap alır). */
+async function welcomeGate(service: SupabaseClient, userId: string): Promise<{ granted: number; verified: boolean } | null> {
+  const { data: verified } = await service.rpc("account_verified", { p_user_id: userId });
+  if (verified !== true) return { granted: 0, verified: false };
+  const { data: auth } = await service.auth.admin.getUserById(userId);
+  const deviceHash = await requestDeviceHash({ issue: true });
+  const decision = await rewardDecision(service, {
+    userId,
+    kind: "welcome",
+    deviceHash,
+    appMetadata: (auth?.user?.app_metadata ?? null) as Record<string, unknown> | null,
+  });
+  if (decision.allowed) return null;
+  console.info("welcome_credit_withheld", { reason: decision.reason });
+  return { granted: 0, verified: true };
 }
 
 /**
