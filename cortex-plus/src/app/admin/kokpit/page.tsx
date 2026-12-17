@@ -364,6 +364,7 @@ export default async function FounderCockpitPage({
                 </span>
                 <span className="adm-tool-hint" style={{ gridColumn: "1 / -1" }}>
                   iOS {formatNumber(row.ios)} · Android {formatNumber(row.android)}
+                  {row.web ? ` · Web ${formatNumber(row.web)}` : null}
                 </span>
               </li>
             ))}
