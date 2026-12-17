@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { WELCOME_CREDITS } from "@/lib/credits/config";
 import { grantWelcomeCredits } from "@/lib/credits/service";
 import { notifyInApp } from "@/lib/notifications/in-app";
-import { readDeviceHash } from "@/lib/abuse/device-id";
+import { requestDeviceHash } from "@/lib/abuse/device-id";
 import { rewardDecision, rewardGatesActive } from "@/lib/abuse/reward-gate";
 
 /**
@@ -50,13 +50,7 @@ async function welcomeGate(service: SupabaseClient, userId: string): Promise<{ g
   const { data: verified } = await service.rpc("account_verified", { p_user_id: userId });
   if (verified !== true) return { granted: 0, verified: false };
   const { data: auth } = await service.auth.admin.getUserById(userId);
-  let deviceHash: string | null = null;
-  try {
-    const { cookies } = await import("next/headers");
-    deviceHash = readDeviceHash(await cookies(), { issue: true });
-  } catch {
-    deviceHash = null;
-  }
+  const deviceHash = await requestDeviceHash({ issue: true });
   const decision = await rewardDecision(service, {
     userId,
     kind: "welcome",

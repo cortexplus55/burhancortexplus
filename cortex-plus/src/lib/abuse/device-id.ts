@@ -67,3 +67,16 @@ export function readDeviceHash(jar: CookieJar | null | undefined, options: { iss
     return null;
   }
 }
+
+/**
+ * Rota işleyicisi ve sunucu eylemi için: istek çerezlerinden cihaz özeti, yoksa yeni web kimliği yazar. İstek
+ * bağlamı dışında (test, arka plan işi) `null`. Asla atmaz.
+ */
+export async function requestDeviceHash(options: { issue?: boolean } = {}): Promise<string | null> {
+  try {
+    const { cookies } = await import("next/headers");
+    return readDeviceHash(await cookies(), options);
+  } catch {
+    return null;
+  }
+}

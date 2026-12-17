@@ -21,8 +21,7 @@ import { UNVERIFIED_FLAG, sendVerification } from "@/lib/auth/email-verification
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { ageDeclarationSchema, ageProblem, consentEvidenceSchema } from "@/lib/legal/consent-evidence";
 import { consentMoment, recordSignupConsent, stampSignupAcceptance } from "@/lib/legal/record-consent";
-import { cookies } from "next/headers";
-import { readDeviceHash } from "@/lib/abuse/device-id";
+import { requestDeviceHash } from "@/lib/abuse/device-id";
 import { recordSignupMarketingConsent } from "@/lib/email/preferences";
 
 export const dynamic = "force-dynamic";
@@ -151,7 +150,7 @@ export async function POST(request: Request) {
 
   const user = data.user;
   // K0: cihaz çerezi kayıtla birlikte verilir (cihaz başına bir kez kuralı; bayraklar kapalıyken hiçbir şeyi değiştirmez).
-  readDeviceHash(await cookies(), { issue: true });
+  await requestDeviceHash({ issue: true });
   // Saatlik IP sayacı yalnız açılan hesapla artar (kampüs dostu).
   await rateLimit(hourKey, FREE_SIGNUP_PER_IP_HOUR, FREE_SIGNUP_WINDOW_SECONDS).catch(() => undefined);
   // Onay kaydı hesapla aynı anda (profil satırını auth tetikleyicisi açar): tamamla sayfasına ulaşılamasa da
