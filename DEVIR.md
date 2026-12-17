@@ -33,7 +33,8 @@ uygulanır (`supabase db push` kullanılmaz).
 | PR | Ne | CI | Bekleyen |
 |---|---|---|---|
 | #874 | Göç denetimi: 7. göçte ziyaretçinin fiyat okumasını bozan hata düzeltildi; geri yükleme provası; geri alma dosyaları | yeşil (8/8) | İnceleme. Gerçek yedekle prova yapılmadı. **#837 ile uyum açık:** #837 yedeği age ile şifreliyor, prova parola (gpg) bekliyor |
-| #876 | Prova yalnız yerelde: GitHub iş akışı kalkar, yerel betik gpg ve age yedeğini açar | çalışıyor | **Taban #874**; ondan sonra birleşir |
+| #876 | Prova yalnız yerelde: GitHub iş akışı kalkar, yerel betik gpg ve age yedeğini açar | yeşil (8/8) | **Taban #874**; ondan sonra birleşir |
+| #877 | Göç sonrası doğrulama dosyası, yüklenen dosyaların yerel yedeği, gölge mod ölçüm planı | çalışıyor | **Taban #876**; sıra #874, #876, #877 |
 | #873 | Soru çubuğu küçülürken dokunuş almaz (taramanın ara sıra düşmesinin kök nedeni) | yeşil | İnceleme, cihazda bakış |
 | #872 | Davet: eski "ikinize 25 Kredi" sözü kalkar | yeşil | İnceleme. **Öncelikli:** bugün ekranda verilen söz hiçbir kod yolunda yerine gelmiyor |
 | #870 | U1: kısa ilk deneyim, web hunisi (bayrak kapalı) | yeşil | İnceleme; 12. göç bu PR'da |
@@ -117,6 +118,12 @@ Daha önceki liste: `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md`.
 | Paket kartlarının yeni tasarımı (9A-2+) | Tasarım belgesi birleşti, kod yazılmadı |
 
 ## 9. Sıradaki işler
+
+**17 Aralık gece bulguları (kontrollü birleştirme hazırlığı):** gece yedeği main'de yeşil ama GitHub zamanlamayı 5 ile 19
+saat arası geciktiriyor: göçten hemen önce yedek elle tetiklenir. #837 yedeği korunan projenin kendi deposuna koyuyor
+(proje giderse yedek de gider) ve ücretsiz planın 50 MB dosya tavanına takılacak (yedek bugün 17 MB): birleşmeden önce
+proje dışı ikinci kopya kararı gerekir. Öğrencinin yüklediği belge asılları (73 dosya, 42 MB) hiçbir yedekte yok; yerel
+yedek betiği #877'de, gerçek dosyalarla henüz çalıştırılmadı.
 
 **Süren iş (17 Aralık gece, ürün sahibinin yeni emri):** (a) #837 ile #874 yedek uyumu: prova **yalnız ürün sahibinin
 bilgisayarında** çalışacak, gerçek veri GitHub koşucusuna gitmeyecek; düzeltme ayrı PR. (b) Beş PR'ın son kontrolü ve
