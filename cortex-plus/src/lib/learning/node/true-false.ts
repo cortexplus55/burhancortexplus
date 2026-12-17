@@ -35,6 +35,8 @@ export async function teacherTrueFalsePayload(
       : [];
   const outcome = await runWithTeacherModel(input.service, {
     userId: input.userId,
+    // Önden yazım (T-2 ve Aşama 5): motor kredi ayırmaz; kredi öğrenci açınca düşer, kullanım önden yazım koduyla yazılır.
+    ...(input.prefetched === true ? { charge: false } : {}),
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `tf:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     startedAt,

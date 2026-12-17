@@ -4,9 +4,10 @@
  * seslendirmenin sesi ile tonu (`voice`, `speechInstructions`). Doğruluğu, kaynağa sadakati, pedagojiyi ve anlatım
  * yöntemini (Adım Adım Öğret / Hızlı Özet) **değiştirmez**; o eksen ayrıdır.
  *
- * Varsayılan `bilge` bugünkü davranışın aynısıdır: üslup satırı boş, ses `marin`, ton `TUTOR_SPEECH_STYLE`. Seçim
- * yapmamış öğrencinin istemleri ve ses önbelleği anahtarı bayt bayt aynı kalır (bekçi). Aras ve Duru üstüne satır
- * ekler. Karakter ders, test, kart, podcast, video ve deneme motorlarına girmez (ortak, denetimli içerik).
+ * Varsayılan `bilge` bugünkü davranışın aynısıdır: ses `marin`, ton `TUTOR_SPEECH_STYLE`. Bilge'nin üslup satırı
+ * (P5, 17 Aralık 2026) yalnız `teacher_face` bayrağı açıkken yazılı öğretmenin istemine girer
+ * (`characterPromptLine(id, { withDefault: true })`); bayrak kapalıyken seçim yapmamış öğrencinin istemleri ve ses
+ * önbelleği anahtarı bayt bayt aynı kalır (bekçi). Aras ve Duru üstüne satır ekler. Karakter ders, test, kart, podcast, video ve deneme motorlarına girmez (ortak, denetimli içerik).
  *
  * Saf dosya: tarayıcıda ve sunucuda çalışır.
  */
@@ -20,7 +21,7 @@ export type TeacherCharacter = {
   tag: string;
   /** Öğrenciye tarif. */
   blurb: string;
-  /** Yazılı öğretmenin üslup yönergesi (en çok 400 karakter); varsayılanda boş. */
+  /** Yazılı öğretmenin üslup yönergesi (en çok 400 karakter). Varsayılan karakterinki yalnız bayrakla okunur. */
   promptLine: string;
   /** Kısa hâli: test içi "Eğitmene Sor" ve adımı "Farklı anlat" (en çok 160 karakter); varsayılanda boş. */
   shortLine: string;
@@ -84,7 +85,10 @@ export const TEACHER_CHARACTERS: readonly TeacherCharacter[] = [
     name: "Bilge",
     tag: "Sakin ve sabırlı",
     blurb: "Acele etmez. Takıldığın adımı başka bir yoldan bir daha anlatır.",
-    promptLine: "",
+    promptLine:
+      "ÜSLUP (Bilge, sakin ve sabırlı): Acele etme; sakin ve sıcak bir tonla, kısa paragraflarla ilerle. Takıldığı " +
+      "yerde aynı cümleyi tekrarlama, aynı fikri başka bir yoldan ya da daha küçük bir adımla anlat. Takdirin yumuşak " +
+      "ve içten olsun (\"Güzel, yavaş yavaş oturuyor.\"). Öğrenci acele ederse bir adım geri çekilip toparla.",
     shortLine: "",
     voice: "marin",
     speechInstructions: TUTOR_SPEECH_STYLE,
@@ -149,9 +153,14 @@ export function teacherCharacterFromMetadata(metadata: unknown): TeacherCharacte
   return isTeacherCharacterId(value) ? value : DEFAULT_TEACHER_CHARACTER;
 }
 
-/** Sohbet isteminin üslup bloğuna eklenen satır (varsayılanda boş: istem değişmez). */
-export function characterPromptLine(id: unknown): string {
-  return teacherCharacter(id).promptLine;
+/**
+ * Sohbet isteminin üslup bloğuna eklenen satır. Varsayılan karakterde (Bilge) yalnız `withDefault` ile (P5 bayrağı
+ * `teacher_face`); yoksa boş: istem bugünkü gibi.
+ */
+export function characterPromptLine(id: unknown, options: { withDefault?: boolean } = {}): string {
+  const character = teacherCharacter(id);
+  if (character.id === DEFAULT_TEACHER_CHARACTER && !options.withDefault) return "";
+  return character.promptLine;
 }
 
 /** Kısa hâli (Eğitmene Sor, adımı Farklı anlat). */

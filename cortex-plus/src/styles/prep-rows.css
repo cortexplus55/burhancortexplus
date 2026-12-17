@@ -1,0 +1,287 @@
+/* ---------------------------------------------------------------------------------------------------------------
+   Sınavlar listesi, satır kartı (P6, 17 Aralık 2026; bayrak ui.v2.sinavlar). Tek yüzey (iç yüzey ve alt bant yok),
+   renkler belirteçten, iki temada. Silme "…" menüsünde ve telefonda sola kaydırınca.
+   --------------------------------------------------------------------------------------------------------------- */
+.cx-catalog-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 20px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--cx-bg-1);
+}
+
+.cx-catalog-seg-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--cx-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.cx-catalog-seg-item:hover,
+.cx-catalog-seg-item:focus-visible {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+
+.cx-catalog-seg-item svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.cx-catalog-seg-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-prep-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.cx-prep-row {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--cx-bg-1);
+}
+
+.cx-prep-row-track {
+  touch-action: pan-y;
+  transition: transform 180ms ease;
+}
+
+.cx-prep-row[data-swiped] .cx-prep-row-track {
+  transform: translateX(-96px);
+}
+
+.cx-prep-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  padding: 16px 56px 16px 18px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.cx-prep-row-main:focus-visible {
+  outline: 2px solid var(--cx-text-brand, var(--c-action));
+  outline-offset: -2px;
+  border-radius: 20px;
+}
+
+.cx-prep-row-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cx-prep-row-subject {
+  overflow: hidden;
+  color: var(--cx-text-tertiary, var(--cx-text-secondary));
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cx-prep-row-title {
+  overflow: hidden;
+  color: var(--cx-text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-prep-row-meta,
+.cx-prep-row-next {
+  overflow: hidden;
+  color: var(--cx-text-secondary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-prep-row-score {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  gap: 2px;
+}
+
+.cx-prep-row-score strong {
+  color: var(--cx-text-primary);
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.cx-prep-row-score small {
+  color: var(--cx-text-secondary);
+  font-size: 12px;
+}
+
+.cx-prep-row-bar {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--cx-bg-3, var(--cx-bg-2));
+}
+
+.cx-prep-row-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--cx-success);
+}
+
+.cx-prep-row-bar b {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--cx-text-primary);
+  transform: translateX(-1px);
+}
+
+.cx-prep-row-more {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-text-secondary);
+  cursor: pointer;
+}
+
+.cx-prep-row-more:hover,
+.cx-prep-row-more:focus-visible,
+.cx-prep-row[data-menu] .cx-prep-row-more {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+
+.cx-prep-row-more svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cx-prep-row-menu {
+  position: absolute;
+  top: 54px;
+  right: 8px;
+  z-index: 5;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--cx-bg-2);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.28);
+}
+
+.cx-prep-row-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--cx-text-primary);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cx-prep-row-menu-item[data-danger] {
+  color: var(--cx-danger);
+}
+
+.cx-prep-row-menu-item:hover,
+.cx-prep-row-menu-item:focus-visible {
+  background: var(--cx-bg-3, var(--cx-bg-1));
+}
+
+.cx-prep-row-menu-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cx-prep-row-swipe-delete {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 96px;
+  border: 0;
+  background: var(--cx-danger);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cx-prep-row-swipe-delete svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-prep-row-track,
+  .cx-catalog-seg-item {
+    transition: none;
+  }
+}
+
+.cx-prep-row[data-swiped] .cx-prep-row-more,
+.cx-prep-row[data-swiped] .cx-prep-row-menu {
+  display: none;
+}
+
+/* Telefonda seçicinin yazısı kesilmesin: simge yazının üstünde. */
+@media (max-width: 480px) {
+  .cx-catalog-seg {
+    border-radius: 24px;
+  }
+
+  .cx-catalog-seg-item {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 56px;
+    padding: 6px 4px;
+    border-radius: 20px;
+    font-size: 12px;
+  }
+}

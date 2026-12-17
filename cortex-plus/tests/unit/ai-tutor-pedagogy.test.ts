@@ -120,7 +120,7 @@ describe("iki mod ve eşleme (ürün sahibinin kararı)", () => {
     expect(DEFAULT_TEACH_MODE_V2).toBe(TEACH_MODE_TUTOR);
     expect(profileStyleForTeachMode(TEACH_MODE_TUTOR)).toBe("step_by_step");
     expect(profileStyleForTeachMode(TEACH_MODE_SUMMARY)).toBe("direct_solve");
-    expect(TEACH_MODE_V2_OPTIONS.map((option) => option.label)).toEqual(["Adım Adım Öğret", "Hızlı Özet"]);
+    expect(TEACH_MODE_V2_OPTIONS.map((option) => option.label)).toEqual(["Adım Adım", "Doğrudan Çöz"]);
     expect(isTeachModeV2("guided")).toBe(false);
   });
 

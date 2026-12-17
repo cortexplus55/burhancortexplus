@@ -36,7 +36,7 @@ const done: SolveDone = {
 describe("fotoğraftan çözüm Sokratik kalkan", () => {
   it("hints_first ile ipucu açık, cevap ve adımlar kapalı başlar", () => {
     render(<SolutionView phase={done} initialTutorStyle="hints_first" />);
-    expect(screen.getByRole("tab", { name: /Kendim Deneyeyim/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Sokratik/ })).toBeTruthy();
     // Canlı Defter (30 Kasım 2026): ipucu satırı kelime kelime yazıldığı için metin satırın bütününden okunur.
     expect(document.querySelector(".cp-solver-hintline")?.textContent).toContain("Denklemi sadeleştir");
     expect(screen.getByRole("button", { name: "Çözüm Adımlarını Göster" })).toBeTruthy();

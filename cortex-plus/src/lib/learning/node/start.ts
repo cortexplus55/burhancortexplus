@@ -31,8 +31,9 @@ import { resolveStartSource } from "@/lib/learning/node/source";
 import { reserveStartAttempt } from "@/lib/learning/node/reserve";
 import { runStartGeneration } from "@/lib/learning/node/generation";
 import { writeNodeStage } from "@/lib/learning/node-stage";
-import { isFirstLessonPrefetchNode } from "@/lib/learning/first-lesson-prefetch";
-import { runFirstLessonPrefetch, serveFirstLessonPrefetch } from "@/lib/learning/node/first-lesson";
+import { prefetchableNode, runFirstLessonPrefetch, serveFirstLessonPrefetch } from "@/lib/learning/node/first-lesson";
+import { isNextStepQueuedNode } from "@/lib/learning/next-step-prefetch-core";
+import { cancelQueuedNextStep } from "@/lib/learning/next-step-prefetch";
 import { env } from "@/lib/env";
 import { openRewriteLeadStream } from "@/lib/learning/node/rewrite-lead-stream";
 import { servePoolOral, servePoolContent } from "@/lib/learning/node/pool-start";
@@ -229,17 +230,13 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
   // "Farklı anlat" (3 Kasım 2026): öğrenci yeni anlatım istedi; havuzdaki aynı ders yeniden açılmaz, aşağıdaki ücretli
   // üretim yolu (belgeli dersle aynı kredi kuralı) havuz anlatımını "farklı anlat" girdisi olarak kullanır.
   const rewriteLesson = kind === "lesson" && parsed.data.rewrite === true;
-  // Önden yazılmış ilk ders (10 Aralık 2026, T-2): yalnız işaretli düğümde tabloya bakılır (öbür açılışlarda sorgu yok).
-  // Hazırsa 5 Kredi düşer ve hemen açılır; yazım sürüyorsa devralınır. Yoksa aşağıdaki soğuk yazım.
-  if (
-    kind === "lesson" &&
-    teachingV2 &&
-    !voiceSession &&
-    !rewriteLesson &&
-    parsed.data.replay !== true &&
-    parsed.data.review !== true &&
-    isFirstLessonPrefetchNode(node.session_meta)
-  ) {
+  // Önden yazılmış ilk ders (10 Aralık 2026, T-2) ve Aşama 5'in bir sonraki adımı (bayrak prep_engine_prefetch): yalnız
+  // işaretli düğümde tabloya bakılır (öbür açılışlarda sorgu yok). Hazırsa türün kredisi düşer ve hemen açılır; ders
+  // yazılıyorsa devralınır. Yoksa aşağıdaki soğuk yazım.
+  const freshOpen = !voiceSession && !rewriteLesson && parsed.data.replay !== true && parsed.data.review !== true;
+  // Aşama 5: iş henüz koşmadıysa kuyruktan çıkar (canlı üretim başlıyor; aynı adım iki kez yazılmaz).
+  if (freshOpen && isNextStepQueuedNode(node.session_meta)) scheduleAfter(() => cancelQueuedNextStep(service, { prepId, nodeId }));
+  if (freshOpen && prefetchableNode(kind, node.session_meta, teachingV2)) {
     const prefetched = await serveFirstLessonPrefetch(context, { topic, topicLabel, title, clientRequestId });
     if (prefetched) return prefetched;
   }

@@ -1803,3 +1803,106 @@ html:has(.cx-v3-thread) body {
 .cx-v3-action[data-mode="talk"]:has(.cx-v3-beta) {
   width: 8rem;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   P5 (17 Aralık 2026, bayrak teacher_face): öğretmenin yüzü ve tek kartlı cevap. Yüz harfli yuvarlak yer tutucu
+   (karakterin kurdele tonu, koyu harf); karakter görseli gelince yalnız teacher-face.tsx değişir.
+   --------------------------------------------------------------------------------------------------------------- */
+.cx-tface {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--cx-radius-max);
+  background: linear-gradient(135deg, var(--tface-from), var(--tface-to));
+  color: #050506;
+  font-family: var(--cx-font-sans);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cx-tface[data-size="sm"] {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+
+.cx-tface[data-size="lg"] {
+  width: 48px;
+  height: 48px;
+  font-size: 20px;
+}
+
+.cx-v3-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 20px;
+}
+
+.cx-v3-identity-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cx-v3-identity-name {
+  margin: 0;
+  color: var(--cx-text-primary);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.cx-v3-identity-tag {
+  margin: 0;
+  color: var(--cx-text-secondary);
+  font-size: 13px;
+}
+
+.cx-v3-turn--teacher[data-face="true"] > .cx-tface {
+  margin-bottom: 8px;
+}
+
+.cx-v3-greeting {
+  margin: 0 0 12px;
+  color: var(--cx-text-reading, var(--cx-text-primary));
+  font-size: 16px;
+  line-height: 1.68;
+}
+
+.cx-v3-cards-more {
+  margin-top: 12px;
+}
+
+.cx-v3-cards-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+  transition: color var(--cx-dur-color, 150ms) var(--cx-ease-out, ease);
+}
+
+.cx-v3-cards-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cx-v3-cards-more > summary:hover {
+  color: var(--cx-text-primary);
+}
+
+.cx-v3-cards-more[open] .cx-v3-cards-closed,
+.cx-v3-cards-more:not([open]) .cx-v3-cards-open {
+  display: none;
+}
+
+.cx-v3-cards-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
