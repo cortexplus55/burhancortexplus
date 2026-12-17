@@ -284,6 +284,15 @@ echo "Ziyaretçinin gördüğü etkin plan (göçten sonra): $ziyaretci_sonra"
 say "SELECT 'politika: ' || (SELECT deger FROM prova.sabit WHERE ad = 'politika') || ' → ' || (SELECT count(*) FROM pg_policies WHERE schemaname = 'public')"
 say "SELECT 'sarılmamış auth çağrısı kalan politika: ' || count(*) FROM pg_policies WHERE schemaname = 'public' AND (coalesce(qual,'') || ' ' || coalesce(with_check,'')) ~ '(?<!SELECT )auth\.(uid|jwt|role)\(\)'"
 
+# Canlıda her göçten sonra çalıştırılacak doğrulama dosyası burada da koşar: bütün satırlar "tamam" olmalı
+# (12. göç yalnız PROVA_U1=1 iken beklenir).
+dogrulama="scripts/goc-sonrasi-dogrulama.sql"
+[ -f "$dogrulama" ] || { echo "::error::$dogrulama bulunamadı."; exit 1; }
+eksik="$(psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -At -F ' · ' -f "$dogrulama" | grep ' · EKSIK' || true)"
+[ "${PROVA_U1:-0}" = "1" ] || eksik="$(printf '%s\n' "$eksik" | grep -v '^12 ' || true)"
+if [ -n "$eksik" ]; then echo "::error::Göç sonrası doğrulama tutmadı:"; echo "$eksik"; exit 1; fi
+echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
+
 if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
   adim "Geri alma provası (bekleyen göçler sondan başa)"
   birlesik="supabase/rollback/20261217_bekleyen_gocler_geri_al.sql"

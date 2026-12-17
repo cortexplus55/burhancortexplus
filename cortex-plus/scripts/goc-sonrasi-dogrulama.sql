@@ -1,0 +1,85 @@
+-- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
+-- Bekleyen 12 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
+-- Aynı dosya her PR'da sentetik provada koşar: 11 göçten sonra bütün satırlar `tamam` değilse CI düşer.
+-- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
+BEGIN TRANSACTION READ ONLY;
+WITH
+tablo(ad) AS (
+  SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
+),
+islev(ad, govde, ayar) AS (
+  SELECT p.proname, p.prosrc, coalesce(array_to_string(p.proconfig, ','), '')
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
+),
+kural AS (
+  SELECT tablename, policyname, roles, cmd, coalesce(qual, '') || ' ' || coalesce(with_check, '') AS metin
+    FROM pg_policies WHERE schemaname = 'public'
+),
+eklenti(ad, sema) AS (
+  SELECT e.extname, n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+   WHERE e.extname IN ('vector', 'pg_trgm', 'pg_net')
+),
+satir(sira, goc, kontrol, tamam, deger) AS (
+  VALUES
+  (0, '00 kayıt', 'bekleyen göçlerden kayıtlı olan',
+     true, (SELECT count(*)::text FROM supabase_migrations.schema_migrations WHERE version > '20261211180000')),
+  (1, '01 prep_jobs', 'tablo var, satır güvenliği açık',
+     EXISTS (SELECT 1 FROM tablo WHERE ad = 'prep_jobs'), NULL),
+  (2, '01 prep_jobs', 'dört işlev var',
+     (SELECT count(DISTINCT ad) FROM islev WHERE ad IN ('claim_prep_jobs', 'finish_prep_job', 'prep_job_backoff', 'release_expired_prep_jobs')) = 4, NULL),
+  (3, '02 step_keys', 'exam_prep_nodes.step_key sütunu var',
+     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'exam_prep_nodes' AND column_name = 'step_key'), NULL),
+  (4, '02 step_keys', 'arşiv tablosu ve takvim işlevi var',
+     EXISTS (SELECT 1 FROM tablo WHERE ad = 'exam_prep_nodes_archive') AND EXISTS (SELECT 1 FROM islev WHERE ad = 'upsert_exam_prep_schedule'), NULL),
+  (5, '03 prep_spine', 'iki tablo var, satır güvenliği açık',
+     (SELECT count(*) FROM tablo WHERE ad IN ('prep_lesson_spine', 'prep_teaching_memory')) = 2, NULL),
+  (6, '04 device_rewards', 'tablo ve işlev var',
+     EXISTS (SELECT 1 FROM tablo WHERE ad = 'device_rewards') AND EXISTS (SELECT 1 FROM islev WHERE ad = 'claim_device_reward'), NULL),
+  (7, '05 free_daily_credits', 'işlev var',
+     EXISTS (SELECT 1 FROM islev WHERE ad = 'grant_free_daily_credits'), NULL),
+  (8, '06 referral_v2', 'tablo ve dört işlev var',
+     EXISTS (SELECT 1 FROM tablo WHERE ad = 'referral_rewards_v2')
+     AND (SELECT count(DISTINCT ad) FROM islev WHERE ad IN ('grant_referral_v2_lesson', 'grant_referral_v2_payment', 'referral_v2_inviter', 'revert_referral_v2_payment')) = 4, NULL),
+  (9, '07 v2_rls', 'eski kuralların yedek tablosu var',
+     to_regclass('public.rls_policy_backup_v2') IS NOT NULL, NULL),
+  (10, '07 v2_rls', 'ziyaretçinin fiyat kuralı ayrı (plans_public_anon)',
+     EXISTS (SELECT 1 FROM kural WHERE tablename = 'plans' AND policyname = 'plans_public_anon' AND roles = '{anon}'), NULL),
+  (11, '07 v2_rls', 'ziyaretçiye uygulanan hiçbir fiyat kuralı abonelik ya da ödeme tablosuna bakmıyor',
+     NOT EXISTS (SELECT 1 FROM kural WHERE tablename = 'plans' AND cmd IN ('SELECT', 'ALL')
+                  AND (roles @> '{anon}' OR roles @> '{public}') AND metin ~ '(subscriptions|payments)'), NULL),
+  (12, '07 v2_rls', 'sarılmamış auth çağrısı kalan kural yok',
+     (SELECT count(*) FROM kural WHERE metin ~ '(?<!SELECT )auth\.(uid|jwt|role)\(\)') = 0,
+     (SELECT count(*)::text FROM kural WHERE metin ~ '(?<!SELECT )auth\.(uid|jwt|role)\(\)')),
+  (13, '07 v2_rls', 'kural sayısı (bilgi)', true, (SELECT count(*)::text FROM kural)),
+  (14, '08 solve_question_starts', 'tablo var, satır güvenliği açık',
+     EXISTS (SELECT 1 FROM tablo WHERE ad = 'solve_question_starts'), NULL),
+  (15, '09 extensions_schema', 'vector ve pg_trgm extensions şemasında; public şemasında eklenti kalmadı',
+     (SELECT count(*) FROM eklenti WHERE ad IN ('vector', 'pg_trgm') AND sema = 'extensions') = 2
+     AND NOT EXISTS (SELECT 1 FROM eklenti WHERE sema = 'public'),
+     (SELECT string_agg(ad || '=' || sema, ', ' ORDER BY ad) FROM eklenti)),
+  (16, '09 extensions_schema', 'belge arama işlevinin arama yolunda extensions var',
+     EXISTS (SELECT 1 FROM islev WHERE ad = 'match_document_chunks' AND ayar LIKE '%extensions%'), NULL),
+  (17, '09 extensions_schema', 'vektör sayısı (göçten önceki sayıyla aynı olmalı)',
+     true, (SELECT count(*)::text FROM public.document_embeddings)),
+  (18, '10 prep_topic_state', 'tablo var, satır güvenliği açık, sahip kuralı sarılı',
+     EXISTS (SELECT 1 FROM tablo WHERE ad = 'prep_topic_state')
+     AND EXISTS (SELECT 1 FROM kural WHERE tablename = 'prep_topic_state' AND metin ~* 'select auth\.uid\(\)'), NULL),
+  (19, '11 prep_decisions', 'tablo var, satır güvenliği açık',
+     EXISTS (SELECT 1 FROM tablo WHERE ad = 'prep_decisions'), NULL),
+  (20, '11 prep_decisions', 'yol ekleme işlevi hazırlığı kilitliyor (yeni gövde)',
+     EXISTS (SELECT 1 FROM islev WHERE ad = 'exam_path_insert_after' AND govde ~* 'for update'), NULL),
+  (21, '11 prep_decisions', 'iki Yanlışlar Defteri işlevi var',
+     (SELECT count(DISTINCT ad) FROM islev WHERE ad IN ('bump_mistake_wrong_count', 'record_mistake_review')) = 2, NULL),
+  (22, '12 first_run_metric_web', 'platform kısıtında web var',
+     EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'first_run_metric_daily_platform_check' AND pg_get_constraintdef(oid) LIKE '%web%'), NULL)
+)
+SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
+  FROM satir ORDER BY sira;
+ROLLBACK;
+
+-- 7. göçten sonra AYRICA (ayrı çalıştırılır; ziyaretçinin gerçekten okuyabildiğini gösterir, etkin plan sayısı dönmeli):
+--   BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.plans WHERE active = true; ROLLBACK;
+-- ve oturumsuz bir tarayıcıda fiyat sayfası açılır.
+-- 9. göçten sonra AYRICA: uygulamada bir belgeyle sohbet edilir (belge araması); ilk denemede hata görülürse bir kez daha.

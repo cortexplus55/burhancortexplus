@@ -48,6 +48,31 @@ uygulanmaz ve ötekilerden bağımsızdır.
 risksiz); sonra 11; sonra 9 ve hemen ardından bir belge araması; en son 7 ve hemen ardından oturumsuz tarayıcıda
 `/fiyatlandirma`. Her göçle birlikte kayıt satırı. Bayraklar göçlerden ayrı, tek tek ve ayrı onayla açılır.
 
+## Göç sonrası doğrulama
+
+Tek dosya: `cortex-plus/scripts/goc-sonrasi-dogrulama.sql`. Salt okunur; yalnız katalog ve sayım okur. Supabase SQL
+ekranında **her göçten hemen sonra** bütünüyle çalıştırılır. Sonuç satırları `goc | kontrol | durum | deger`; o göçün
+satırları `tamam` olmalı, henüz uygulanmamış göçünkiler `EKSIK` görünür.
+
+| Göç | Dosyanın baktığı | Ayrıca elle |
+|---|---|---|
+| 1 | `prep_jobs` tablosu, satır güvenliği, dört işlev | |
+| 2 | `step_key` sütunu, arşiv tablosu, takvim işlevi | |
+| 3 | İki tablo, satır güvenliği | |
+| 4 | Tablo ve `claim_device_reward` | |
+| 5 | `grant_free_daily_credits` | |
+| 6 | Tablo ve dört işlev | |
+| **7** | Yedek tablosu; `plans_public_anon` yalnız ziyaretçiye; ziyaretçiye uygulanan hiçbir fiyat kuralı abonelik ya da ödeme tablosuna bakmıyor; sarılmamış `auth` çağrısı kalan kural sayısı 0 | Dosyanın sonundaki üç satırlık ziyaretçi okuması (etkin plan sayısı dönmeli) ve oturumsuz tarayıcıda fiyat sayfası |
+| 8 | Tablo, satır güvenliği | |
+| **9** | `vector` ve `pg_trgm` `extensions` şemasında, `public`'te eklenti yok; arama işlevinin arama yolu; vektör sayısı (öncekiyle aynı olmalı) | Uygulamada bir belgeyle sohbet |
+| 10 | Tablo, satır güvenliği, sahip kuralı sarılı | |
+| **11** | Tablo; yol ekleme işlevinin yeni gövdesi (hazırlığı kilitliyor); iki Yanlışlar Defteri işlevi | Bir testte %50 altı sonuçtan sonra yolun sırasına bakmak |
+| 12 | Kısıtta `web` | |
+
+Kanıt (sentetik veri, Postgres 17): göçlerden önce bütün göç satırları `EKSIK`, 11 göçten sonra hepsi `tamam`. Dosya
+provanın bir adımıdır: bir satır `tamam` değilse prova ve CI düşer. 7. göçün main'deki (düzeltilmemiş) hâli uygulanırsa
+"ziyaretçiye uygulanan fiyat kuralı" satırı `EKSIK` kalır.
+
 ## Özel inceleme
 
 ### 7 · `v2_rls_hizlandirma`

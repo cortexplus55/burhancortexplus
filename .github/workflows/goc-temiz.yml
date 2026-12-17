@@ -9,6 +9,7 @@ on:
       - "cortex-plus/supabase/migrations/**"
       - "cortex-plus/supabase/rollback/**"
       - "cortex-plus/scripts/geri-yukleme-provasi.sh"
+      - "cortex-plus/scripts/goc-sonrasi-dogrulama.sql"
       - "cortex-plus/scripts/prova-sentetik*"
       - ".github/workflows/goc-temiz.yml"
   workflow_dispatch:

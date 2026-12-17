@@ -90,8 +90,9 @@ docker exec "$KONTEYNER" mkdir -p /w/supabase /w/scripts
 docker cp supabase/migrations "$KONTEYNER:/w/supabase/" > /dev/null
 docker cp supabase/rollback "$KONTEYNER:/w/supabase/" > /dev/null
 docker cp scripts/geri-yukleme-provasi.sh "$KONTEYNER:/w/scripts/" > /dev/null
+docker cp scripts/goc-sonrasi-dogrulama.sql "$KONTEYNER:/w/scripts/" > /dev/null
 docker cp "$(win "$DOKUM")" "$KONTEYNER:/tmp/cortex.dump" > /dev/null
-docker exec "$KONTEYNER" bash -c 'sed -i "s/\r$//" /w/scripts/*.sh /w/supabase/migrations/*.sql /w/supabase/rollback/*.sql'
+docker exec "$KONTEYNER" bash -c 'sed -i "s/\r$//" /w/scripts/*.sh /w/scripts/*.sql /w/supabase/migrations/*.sql /w/supabase/rollback/*.sql'
 
 echo "== Prova"
 docker exec -e PROVA_DB_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres -e PROVA_DUMP=/tmp/cortex.dump \

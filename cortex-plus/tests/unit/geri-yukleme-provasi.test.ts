@@ -129,3 +129,32 @@ describe("sentetik prova (CI)", () => {
     expect(read("supabase/rollback/20261217_bekleyen_gocler_geri_al.sql")).toMatch(/^-- >>> 7\) 20261217150000_v2_rls_hizlandirma/m);
   });
 });
+
+describe("göç sonrası doğrulama dosyası", () => {
+  const sql = read("scripts/goc-sonrasi-dogrulama.sql");
+  const statements = sql.replace(/--[^\n]*/g, "");
+
+  it("salt okunur: tek işlem, yalnız SELECT", () => {
+    expect(statements).toMatch(/BEGIN TRANSACTION READ ONLY;/);
+    expect(statements.trim().endsWith("ROLLBACK;")).toBe(true);
+    // Metin sabitleri (aranan kalıplar) komut değildir; onlar çıkarılıp bakılır.
+    expect(statements.replace(/'[^']*'/g, "''")).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|GRANT|REVOKE|TRUNCATE|COMMIT)\b/i);
+  });
+
+  it("bekleyen 12 göçün her birinin en az bir satırı var; satır içeriği okumaz", () => {
+    const pending = readdirSync("supabase/migrations").filter((name) => name.slice(0, 14) > "20261211180000");
+    expect(pending.length).toBeGreaterThanOrEqual(11);
+    for (let i = 1; i <= 12; i += 1) expect(sql, `göç ${i}`).toContain(`'${String(i).padStart(2, "0")} `);
+    for (const name of pending) expect(sql, name).toContain(name.slice(15, -4).replace(/_hizlandirma$/, ""));
+    // Uygulama tablolarından yalnız sayım: tek doğrudan okuma vektör sayısı.
+    expect(statements.match(/FROM public\.[a-z_]+/g)).toEqual(["FROM public.document_embeddings"]);
+  });
+
+  it("provanın bir adımı: bir satır tamam değilse prova düşer", () => {
+    const script = read("scripts/geri-yukleme-provasi.sh");
+    expect(script).toContain('dogrulama="scripts/goc-sonrasi-dogrulama.sql"');
+    expect(script).toContain("Göç sonrası doğrulama tutmadı");
+    expect(read("scripts/prova-yerel.sh")).toContain("scripts/goc-sonrasi-dogrulama.sql");
+    expect(read("../.github/workflows/goc-temiz.yml")).toContain("cortex-plus/scripts/goc-sonrasi-dogrulama.sql");
+  });
+});
