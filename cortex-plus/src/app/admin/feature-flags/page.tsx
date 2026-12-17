@@ -84,6 +84,12 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında): ders, kartlar, doğru/yanlış, konu testi, podcast ve sözlü bir önceki istasyonu bilerek yazılır (24 saat kuralı, önceki konudan köprü, anlatılmış ve henüz anlatılmamış terimler, tek zayıf nokta). Belge metni istemlere sınırlayıcıyla girer, içindeki talimatlara uyulmaz; sesli öğretmenin web aramasına yalnız konu gider. Omurga (prep_spine_shadow) yoksa paket yalnız 24 saat kuralını ve zayıf noktayı taşır. Model çağrısı eklemez.",
   },
   {
+    key: "prep_engine_state",
+    label: "Hazırlık Motoru: tek hazırlık puanı (gölge, A6)",
+    description:
+      "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca hazırlığın her ünitesi için 0-100 puan, durum (Başlanmadı, Çalışılıyor, Hazır; hazır eşiği 75) ve açık zayıf noktalar hesaplanıp kaydedilir. Ekranlar bugünkü ölçüyü göstermeye devam eder; günlük bakım turu eski ve yeni ölçünün farkını günlüğe yazar. Model çağrısı ve kredi yok.",
+  },
+  {
     key: "payment_guard_v2",
     label: "Ödeme güvenliği (G2)",
     description:

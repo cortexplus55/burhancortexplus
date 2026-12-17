@@ -8,6 +8,8 @@ import { NextResponse } from "next/server";
 import { awardStars } from "@/lib/stars/award";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
+import { PREP_ENGINE_STATE_FLAG } from "@/lib/learning/topic-state";
+import { recomputePrepTopicStates } from "@/lib/learning/topic-state-store";
 import { recordStationMemory, STATION_KINDS } from "@/lib/learning/spine/teaching-memory";
 import { prepStarRef, prepStars } from "@/lib/stars/rules";
 import { istanbulDay } from "@/lib/istanbul-day";
@@ -562,6 +564,13 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     const memoryUnit = spansTopics ? null : ((tested?.id as string | undefined) ?? null);
     if (!restudy && memoryUnit && STATION_KINDS.has(kind) && (await isFeatureEnabled(service, PREP_SPINE_SHADOW_FLAG, userId))) {
       deferTask(() => recordStationMemory(service, { prepId, userId, unitKey: memoryUnit, kind, payload: shownPayload }), background);
+    }
+
+    // Tek hazırlık puanı (Hazırlık Motoru Aşama 6, gölge mod): bayrak `prep_engine_state` açıkken bitişten sonra
+    // hazırlığın ünite puanları yeniden hesaplanır (yanılgı kapanışı da bu bitiş yolunda, kanıt yazımıyla birlikte).
+    // Ekranlar eski ölçüyü gösterir; hiçbir şey okumaz. Bayrak kapalıyken iş planlanmaz.
+    if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {
+      deferTask(() => recomputePrepTopicStates(service, { userId, prepId }), background);
     }
 
     // Sınıfla paylaşım ödülü (Faz 7, 20 Kasım 2026): klonlanan hazırlığın 1. konusunun konu testi bitince paylaşana
