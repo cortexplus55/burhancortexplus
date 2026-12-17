@@ -48,16 +48,24 @@ const LEDGER: LedgerRow[] = [
   { id: "l3", created_at: "2026-12-15T09:00:00.000Z", entry_type: "welcome_grant", delta: 25 },
 ];
 
-/** Yükseltme penceresi açık gelsin (kilitli podcast kartına dokunulmuş gibi). */
-function OpenPlanSheet() {
+/**
+ * Yükseltme penceresi (kilitli podcast kartına dokunulmuş gibi). `auto` ise açık gelir (görüntü); değilse örnek ekranın
+ * iskele düğmesi açar (her-tuş taraması pencerenin arkasındaki öğeleri ölçmesin).
+ */
+function OpenPlanSheet({ auto }: { auto: boolean }) {
   const ui = useEntitlementUi();
   const done = useRef(false);
+  const open = () => ui?.openSheet({ state: "locked", reason: "feature_requires_plus", requiredPlan: "plus" }, "podcast.create");
   useEffect(() => {
-    if (done.current || !ui) return;
+    if (!auto || done.current || !ui) return;
     done.current = true;
-    ui.openSheet({ state: "locked", reason: "feature_requires_plus", requiredPlan: "plus" }, "podcast.create");
-  }, [ui]);
-  return null;
+    open();
+  });
+  return auto ? null : (
+    <button type="button" data-her-tus="iskele" onClick={open}>
+      Yükseltme penceresini aç
+    </button>
+  );
 }
 
 /** "Kredi yetmedi" penceresi açık gelsin (tahta isteği 402 dönmüş gibi). */
@@ -71,7 +79,7 @@ function OpenShortfall() {
   return null;
 }
 
-export function KullanimFixture({ plan, screen, off }: { plan: FixturePlan; screen: KullanimScreen; off: boolean }) {
+export function KullanimFixture({ plan, screen, off, autoOpen = false }: { plan: FixturePlan; screen: KullanimScreen; off: boolean; autoOpen?: boolean }) {
   const account = fixtureAccount(plan);
   const usage: UsageUi | null = off ? null : { tariff: "v2", planLocks: plan === "free" };
   const summary = summaryFor(plan);
@@ -92,7 +100,7 @@ export function KullanimFixture({ plan, screen, off }: { plan: FixturePlan; scre
     <ParitySorShell userInitial="Ö" userName="Öğrenci" streak={2} account={{ ...account, credits: summary }} usage={usage} planV2={!off}>
       <EntitlementUiProvider prices={PRICES} usage={usage}>
         {body}
-        {screen === "pencere" ? <OpenPlanSheet /> : null}
+        {screen === "pencere" ? <OpenPlanSheet auto={autoOpen} /> : null}
         {screen === "yetmedi" ? <OpenShortfall /> : null}
       </EntitlementUiProvider>
     </ParitySorShell>

@@ -14,11 +14,11 @@ export const dynamic = "force-dynamic";
 export default async function KullanimFixturePage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string; ekran?: string; kapali?: string }>;
+  searchParams: Promise<{ plan?: string; ekran?: string; kapali?: string; acik?: string }>;
 }) {
   if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const screen: KullanimScreen =
     params.ekran === "studyo" || params.ekran === "pencere" || params.ekran === "yetmedi" ? params.ekran : "kullanim";
-  return <KullanimFixture plan={fixturePlan(params.plan)} screen={screen} off={params.kapali === "1"} />;
+  return <KullanimFixture plan={fixturePlan(params.plan)} screen={screen} off={params.kapali === "1"} autoOpen={params.acik === "1"} />;
 }
