@@ -275,7 +275,7 @@ describe("başlık, açıklama, kanonik adres ve paylaşım görseli", () => {
       expect(metadata.openGraph.title).toBe(`${landing.metaTitle} | Cortex Plus`);
       expect(metadata.openGraph.images[0]).toEqual(OG_IMAGE);
       expect(metadata.twitter.card).toBe("summary_large_image");
-      expect(page.revalidate).toBe(300);
+      expect(page.revalidate).toBe(3600);
     });
   }
 

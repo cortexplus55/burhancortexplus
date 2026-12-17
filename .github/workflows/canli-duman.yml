@@ -7,6 +7,8 @@ name: Canlı duman testi
 
 on:
   deployment_status:
+  # V1 (17 Aralık 2026): Actions'taki canlı yayın işi bu testi son adım olarak çağırır.
+  workflow_call:
   workflow_dispatch:
     inputs:
       base_url:
@@ -25,6 +27,7 @@ jobs:
   smoke:
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_run' ||
       (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
     runs-on: ubuntu-latest
     timeout-minutes: 15

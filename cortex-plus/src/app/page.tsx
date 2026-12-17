@@ -21,7 +21,8 @@ export const metadata = pageMetadata({ title: SITE_TITLE, description: SITE_DESC
  * Ana sayfa (19 Ekim 2026). Fiyatlar veritabanından okunur: `/fiyatlandirma` ve ödeme ekranıyla
  * aynı kaynak, sayfada eski fiyat kalmasın. Okuma düşerse fiyat yerine "—" görünür, sayfa düşmez.
  */
-export const revalidate = 300;
+// V1 (17 Aralık 2026): kullanıcıya göre değişmez; saatte bir tazelenir (yorum ve izin değişikliği revalidatePath ile anında).
+export const revalidate = 3600;
 
 export default async function HomePage() {
   // Çerezsiz anonim istemci (2 Kasım 2026, O12): `cookies()` sayfayı her istekte sunucuda çizdiriyordu; fiyatlar herkese

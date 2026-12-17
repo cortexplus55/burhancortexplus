@@ -175,6 +175,34 @@ async function signOutWithin(supabase: { auth: { signOut: (options: { scope: "lo
   return done === true;
 }
 
+/** Oturum sorgusu gerekmeyen herkese açık tanıtım sayfaları (yalnız okur; giriş, kayıt, yardım ve hesap silme değil). */
+const MARKETING_EXACT = new Set([
+  "/ozellikler",
+  "/fiyatlandirma",
+  "/ornek",
+  "/sinav-hazirligi",
+  "/resmi",
+  "/hakkimizda",
+  "/iletisim",
+  "/gizlilik",
+  "/kvkk",
+  "/kullanim-kosullari",
+  "/cerez-politikasi",
+  "/yks-hazirlik",
+  "/lgs-hazirlik",
+  "/kpss-hazirlik",
+  "/tus-hazirlik",
+  "/llms.txt",
+  "/llms-full.txt",
+]);
+const MARKETING_PREFIXES = ["/mufredat", "/rehber", "/ders"];
+
+export function isMarketingPath(path: string): boolean {
+  const bare = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  if (MARKETING_EXACT.has(bare)) return true;
+  return MARKETING_PREFIXES.some((prefix) => bare === prefix || bare.startsWith(`${prefix}/`));
+}
+
 export async function updateSession(request: NextRequest) {
   // CSRF ikinci katı (güvenlik denetimi, 4 Aralık 2026): başka siteden gelen yazma isteği çerezlere ve Supabase'e
   // hiç dokunmadan reddedilir. Muaf yollar ve kural: `lib/security/csrf.ts`.
@@ -268,6 +296,11 @@ export async function updateSession(request: NextRequest) {
   // katman API'de yalnız oturum yeniliyordu ve hiçbir API isteğini engellemiyordu: her API isteği doğrulama sunucusuna
   // iki kez gidiyordu. Yük testinde (4 Aralık 2026) bu çift sorgu da bağlantı havuzunda sıra bekledi.
   if (isApiPath(path)) return supabaseResponse;
+
+  // Tanıtım sayfaları (V1, 17 Aralık 2026): kullanıcıya göre değişmez ve ISR ile önbellekten gelir; oturum sorgusu
+  // yapılmaz. Uygulama kimliği yönlendirmesi ve CSRF yukarıda çalıştı. "/" burada değil: oturumu açık olanı ana ekrana
+  // götürür.
+  if (isMarketingPath(path)) return supabaseResponse;
 
   // Zaman bütçesi (4 Aralık 2026): oturum ve hesap sorguları en çok 3,5 sn (oturum yenilenirken 8 sn) beklenir; süre
   // dolarsa istek geçirilir, sayfa oturumu kendisi denetler. Ayrıntı: `middleware-budget.ts`.
