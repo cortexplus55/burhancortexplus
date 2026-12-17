@@ -1,0 +1,72 @@
+/*
+  P13 (17 Aralık 2026, bayrak `ui.v2.odeme`): /pay yalnız görünüş. Fiyat, kredi, paket kimliği ve ödeme akışı
+  değişmez. Bayrak kapalıyken sarmalayıcı yok, kuralların hiçbiri eşleşmez.
+*/
+
+/* Kartlar alt alta; başlık ve bant aynı sütunda hizalı. */
+[data-ui~="odeme"] .cs-pay-header,
+[data-ui~="odeme"] .cs-pay-restudy-band,
+[data-ui~="odeme"] #paketler {
+  max-width: 28rem;
+  margin-inline: auto;
+}
+[data-ui~="odeme"] .cs-pay-header {
+  text-align: left;
+}
+[data-ui~="odeme"] #paketler {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Açık yeşil bilgi bandı yerine nötr satır. */
+[data-ui~="odeme"] .cs-pay-restudy-band {
+  border: 0;
+  border-radius: 16px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font-weight: 500;
+}
+
+/* Kartlar kenarlıksız; seçili kartın çerçevesi imza gradyanı. */
+[data-ui~="odeme"] .cs-pay-card {
+  border: 0;
+  border-radius: 24px;
+  background: var(--cx-bg-1);
+  box-shadow: none;
+}
+[data-ui~="odeme"] .cs-pay-card[data-cx-picked],
+[data-ui~="odeme"] #paketler:not(:has([data-cx-picked])) .cs-pay-card--recommended {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--cx-bg-1), var(--cx-bg-1)) padding-box,
+    var(--cx-gradient-signature) border-box;
+}
+
+/* Tek marka düğmesi: seçili paketin (seçim yoksa önerilenin); öbürleri zayıf dolgu. */
+[data-ui~="odeme"] #paketler [data-cx-main],
+[data-ui~="odeme"] #paketler .cortex-premium-btn-primary {
+  min-height: 52px;
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #paketler .cs-pay-card[data-cx-picked] [data-cx-main],
+[data-ui~="odeme"] #paketler:not(:has([data-cx-picked])) .cs-pay-card--recommended [data-cx-main] {
+  background: var(--c-action);
+  color: var(--c-on-action);
+}
+
+/* Plan işaretleri: Plus altın, Sigma kırmızı (P8 token'ları). */
+[data-ui~="odeme"] .cs-pay-pkg-icon[data-pkg="plus"] {
+  background: var(--cx-plan-plus-line);
+  color: var(--cx-plan-plus-mark);
+}
+[data-ui~="odeme"] .cs-pay-pkg-icon[data-pkg="sigma"] {
+  background: var(--cx-plan-sigma-line);
+  color: var(--cx-danger);
+}
+[data-ui~="odeme"] .cs-pay-pkg-icon[data-pkg="week"] {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}

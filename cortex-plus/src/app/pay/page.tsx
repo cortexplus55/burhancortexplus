@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
+import "@/styles/ui-v2-odeme.css";
 import "@/styles/ui-v2-pay.css";
 import { SubscriptionCards } from "@/components/parity/subscription-cards";
 import { PromoRedeem } from "@/components/billing/promo-redeem";
@@ -57,7 +58,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const kodParam = (await searchParams).kod;
   const initialCode = (Array.isArray(kodParam) ? kodParam[0] : kodParam)?.slice(0, 40) ?? "";
 
-  const [extendedPlans, currentBadge, entitlements, account, payV2] = await Promise.all([
+  const [extendedPlans, currentBadge, entitlements, account, payV2, odemeV2] = await Promise.all([
     supabase
       .from("plans")
       .select(
@@ -69,6 +70,8 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     getUserEntitlements(supabase, user.id),
     getStudentAccountContext(supabase, user.id).catch(() => null),
     uiV2("pay", user.id),
+    // P13 (17 Aralık 2026): ödeme ekranı sade görünüm (yalnız görünüş).
+    uiV2("odeme", user.id),
   ]);
   // Kurucu hesabı (8 Kasım 2026): bütün özellikler açık; "Plus'a yükselt" satışı yerine hesabın durumu.
   const founder = account?.isAdmin === true;
@@ -91,7 +94,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
 
   return (
     <AppShell focus>
-      <UiScope keys={payV2 ? ["pay"] : []}>
+      <UiScope keys={[...(payV2 ? ["pay"] : []), ...(odemeV2 ? ["odeme"] : [])]}>
       {founder ? (
         <section className="cp-pay-founder" aria-label="Hesabının durumu">
           <FounderBadge />

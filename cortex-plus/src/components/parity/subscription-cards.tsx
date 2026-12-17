@@ -360,7 +360,7 @@ export function SubscriptionCards({
       ) : null}
 
       <div className={cn("mx-auto max-w-md space-y-6 lg:max-w-4xl", embedded ? "" : "pt-8")}>
-        <header className="mx-auto max-w-md space-y-2" data-testid="pay-header">
+        <header className="cs-pay-header mx-auto max-w-md space-y-2" data-testid="pay-header">
           <Heading className="cortex-premium-section-title">
             {currentBadge ? `${currentBadge} paketin aktif` : "Paketler ve Ek Kredi"}
           </Heading>
