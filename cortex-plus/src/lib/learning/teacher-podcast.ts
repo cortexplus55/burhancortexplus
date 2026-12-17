@@ -29,6 +29,7 @@ import { auditQuantitative } from "@/lib/learning/tutor-quant";
 import { parseIssues, sourceText, type TeacherIssue, type TeacherLessonMode } from "@/lib/learning/teacher-lesson";
 import { examPointsBlock } from "@/lib/learning/exam-points";
 import { podcastScriptSystem, scriptToDraft, usesScriptWriter } from "@/lib/learning/podcast-script-writer";
+import { delimitDocument } from "@/lib/learning/station-context";
 
 /**
  * Öğretmen podcast motoru (2 Ekim 2026, ürün sahibinin kararı: tüm içerik
@@ -43,6 +44,8 @@ import { podcastScriptSystem, scriptToDraft, usesScriptWriter } from "@/lib/lear
  */
 
 export type TeacherPodcastInput = {
+  /** A4 eki (bayrak `prep_station_context`): kaynak metin `<belge>…</belge>` sınırlayıcısıyla girer. Kapalıyken aynen. */
+  delimitSource?: boolean;
   topicLabel: string;
   prepTitle: string;
   pages: { page: number; text: string }[];
@@ -247,7 +250,7 @@ export function podcastUserPrompt(input: TeacherPodcastInput): string {
       ? `Şu satırlar sayfa kenarında tekrar eden başlıklardır, konu değildir: ${input.runningHeaders.join(" | ")}`
       : "",
     input.lessonText ? `DERS (öğrencinin aynı konuda okuduğu, belgeden hazırlanmış ders):\n${input.lessonText}` : "",
-    input.mode === "topic" ? "KAYNAK: (yok — belgesiz; konunun yerleşik bilgisiyle anlat)" : `KAYNAK:\n${sourceText(input.pages)}`,
+    input.mode === "topic" ? "KAYNAK: (yok — belgesiz; konunun yerleşik bilgisiyle anlat)" : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -370,7 +373,7 @@ export function podcastVerifyUserPrompt(episode: PodcastEpisode, input: TeacherP
   if (input.mode === "topic") {
     return `SINAV: ${input.prepTitle}\nKONU: ${input.topicLabel}\n(Belgesiz podcast.)\n\nPODCAST (JSON):\n${JSON.stringify(publicShape(episode))}${note}`;
   }
-  const source = [input.lessonText ? `DERS:\n${input.lessonText}` : "", `KAYNAK:\n${sourceText(input.pages)}`]
+  const source = [input.lessonText ? `DERS:\n${input.lessonText}` : "", `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`]
     .filter(Boolean)
     .join("\n\n");
   // Termodinamik denemesi: "300 K, m = 1 kg, R = 0,287 → 59,7 kJ" örneği

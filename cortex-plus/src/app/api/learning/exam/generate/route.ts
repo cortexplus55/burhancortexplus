@@ -27,7 +27,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const guard = await withUser(request, { scope: "exam-generate", limit: 6, trackSharing: true });
+  const guard = await withUser(request, { scope: "exam-generate", limit: 6, trackSharing: true, expensive: true });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 

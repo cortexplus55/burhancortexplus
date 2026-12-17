@@ -7,7 +7,13 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { awardStars } from "@/lib/stars/award";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { NEXT_STEP_PREFETCH_FLAG } from "@/lib/learning/next-step-prefetch-core";
+import { queueNextStepPrefetch } from "@/lib/learning/next-step-prefetch";
 import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
+import { PREP_ENGINE_STATE_FLAG } from "@/lib/learning/topic-state";
+import { recomputePrepTopicStates } from "@/lib/learning/topic-state-store";
+import { PREP_ENGINE_DECIDE_FLAG } from "@/lib/learning/decide-next";
+import { DECISION_TEST_KINDS, recordNextDecision } from "@/lib/learning/decide-next-store";
 import { recordStationMemory, STATION_KINDS } from "@/lib/learning/spine/teaching-memory";
 import { prepStarRef, prepStars } from "@/lib/stars/rules";
 import { istanbulDay } from "@/lib/istanbul-day";
@@ -50,6 +56,10 @@ import { rewardCloneReferral } from "@/lib/learning/viral-clone-reward";
 import { notifyBlindSpots, notifyTopicLearned } from "@/lib/notifications/events";
 import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import type { NodeContext } from "./context";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
+import { awardReferralLesson } from "@/lib/credits/referral-v2";
+import { rewardGatesActive } from "@/lib/abuse/reward-gate";
+import { requestDeviceHash } from "@/lib/abuse/device-id";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
@@ -556,8 +566,41 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     // sahip olduğu terimler, çapa örnek ve son cümle yazılır. Hiçbir üretici bu aşamada okumaz. Bayrak kapalıyken iş
     // planlanmaz (yanıt ve sonrası bugünkü gibi).
     const memoryUnit = spansTopics ? null : ((tested?.id as string | undefined) ?? null);
-    if (!restudy && memoryUnit && STATION_KINDS.has(kind) && (await isFeatureEnabled(service, PREP_SPINE_SHADOW_FLAG, userId))) {
-      deferTask(() => recordStationMemory(service, { prepId, userId, unitKey: memoryUnit, kind, payload: shownPayload }), background);
+    const memoryTask =
+      !restudy && memoryUnit && STATION_KINDS.has(kind) && (await isFeatureEnabled(service, PREP_SPINE_SHADOW_FLAG, userId))
+        ? () => recordStationMemory(service, { prepId, userId, unitKey: memoryUnit, kind, payload: shownPayload })
+        : null;
+    // Hazırlık Motoru Aşama 5 (bayrak prep_engine_prefetch): istasyon bitince, öğretim hafızası yazıldıktan SONRA, yolun
+    // bir sonraki adımı (ders, konu testi, doğru/yanlış, kartlar) kuyruğa yazılır; iş güncel bağlam paketiyle kredisiz
+    // yazar, kredi öğrenci açınca düşer. Bayrak kapalıyken iş planlanmaz (bugünkü gibi).
+    const nextStepTask =
+      !restudy && (await isFeatureEnabled(service, NEXT_STEP_PREFETCH_FLAG, userId))
+        ? () => queueNextStepPrefetch(service, { origin: context.options.origin, userId, prepId, completedNodeId: nodeId })
+        : null;
+    if (memoryTask && nextStepTask) {
+      deferTask(async () => {
+        await memoryTask().catch((error: unknown) => logNodeFailure("node_deferred_task_failed", {}, error));
+        await nextStepTask();
+      }, background);
+    } else if (memoryTask) {
+      deferTask(memoryTask, background);
+    } else if (nextStepTask) {
+      deferTask(nextStepTask, background);
+    }
+
+    // Tek hazırlık puanı (Hazırlık Motoru Aşama 6, gölge mod): bayrak `prep_engine_state` açıkken bitişten sonra
+    // hazırlığın ünite puanları yeniden hesaplanır (yanılgı kapanışı da bu bitiş yolunda, kanıt yazımıyla birlikte).
+    // Ekranlar eski ölçüyü gösterir; hiçbir şey okumaz. Bayrak kapalıyken iş planlanmaz.
+    // Sıradaki adım kararı (Aşama 7, gölge mod): bayrak `prep_engine_decide` açıkken puanlardan sonra karar hesaplanıp
+    // `prep_decisions`a yazılır; ekran bugünkü sırayı gösterir. İki bayrak ayrı; ikisi de kapalıyken iş planlanmaz.
+    const stateOn = await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId);
+    const decideOn = await isFeatureEnabled(service, PREP_ENGINE_DECIDE_FLAG, userId);
+    if (stateOn || decideOn) {
+      const lastTestUnitId = DECISION_TEST_KINDS.has(kind) && !spansTopics ? ((tested?.id as string | undefined) ?? null) : null;
+      deferTask(async () => {
+        if (stateOn) await recomputePrepTopicStates(service, { userId, prepId });
+        if (decideOn) await recordNextDecision(service, { userId, prepId, lastTestUnitId, trigger: "complete" });
+      }, background);
     }
 
     // Sınıfla paylaşım ödülü (Faz 7, 20 Kasım 2026): klonlanan hazırlığın 1. konusunun konu testi bitince paylaşana
@@ -566,6 +609,12 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     if (kind === "quiz" && attempt.status !== "completed") {
       const rewardTopicId = spansTopics ? null : (tested?.id ?? (topic?.id as string | undefined) ?? null);
       deferTask(() => rewardCloneReferral(service, { userId, prepId, kind, topicId: rewardTopicId }), background);
+    }
+
+    // K3 (bayrak referral_v2): davetli ilk dersini bitirince iki tarafa ödül. Bayrak kapalıyken iş planlanmaz.
+    if (kind === "lesson" && attempt.status !== "completed" && (await rewardGatesActive(service, userId, "referral"))) {
+      const referralDevice = await requestDeviceHash();
+      deferTask(() => awardReferralLesson(service, { inviteeId: userId, deviceHash: referralDevice }), background);
     }
 
     const body: Record<string, unknown> = {
@@ -588,6 +637,17 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     };
     return { ok: true, body };
   };
+
+  // G3 (bayrak moderation_v2): hazırlık yolundaki sözlünün cevapları hakem notlamadan önce denetlenir. Kriz ya da
+  // zararlı istekte notlanmaz (kayıt açık kalır), güvenli cevap döner; adımın kredisi açılışta alınmıştı, ek kesinti yok.
+  if (kind === "oral" && attempt.status !== "completed") {
+    const oralText = Object.values(answersForClaim ?? {})
+      .filter((value): value is string => typeof value === "string")
+      .join("\n\n")
+      .slice(0, 8000);
+    const screen = oralText ? await screenStudentInput(service, { userId, text: oralText, scope: "oral" }) : { blocked: false as const };
+    if (screen.blocked) return blockedInputResponse(screen);
+  }
 
   // Çift notlandırma yok: tamamlama, kaydı `complete_request_id` ile sahiplenir. Sahiplenilmiş açık
   // kayıt "notlanıyor" demektir; ikinci istek yeniden notlamaz, yalnız "bekle" der.

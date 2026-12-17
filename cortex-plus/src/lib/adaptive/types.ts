@@ -1,3 +1,5 @@
+import { isStrongModel } from "@/lib/ai/model-retirement";
+
 /**
  * Adaptive Learning Engine — domain types (policy adaptive-v1).
  * Magic strings live here; UI and APIs import from this module.
@@ -101,7 +103,19 @@ export type ReadinessForecast =
   | "behind"
   | "critical";
 
-export type TutorModel = "gpt-4o-mini" | "gpt-4o";
+/**
+ * Öğretmen modelinin katmanı (G6, 17 Aralık 2026): model adı değil. Gerçek model ortamdan gelir
+ * (`OPENAI_STANDARD_MODEL` / `OPENAI_ADVANCED_MODEL`). Eskiden emekli mini ve güçlü model adları yazılıyordu; kayıtlı eski
+ * oturumlar `tutorModelFrom` ile okunur.
+ */
+export type TutorModel = "standard" | "advanced";
+
+/** Kayıtlı ya da istemciden gelen etiketi katmana çevirir; eski güçlü model adı "advanced" sayılır. */
+export function tutorModelFrom(value: unknown): TutorModel {
+  if (typeof value !== "string") return "standard";
+  const m = value.trim().toLowerCase();
+  return isStrongModel(m) ? "advanced" : "standard";
+}
 
 export type DecisionProviderName =
   | "jev"

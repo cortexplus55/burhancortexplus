@@ -550,3 +550,43 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   P8 (17 Aralık 2026; bayrak ui.v2.plan, kabuk kökünde data-plan-v2): plan kimliği yalnız üst çubukta, rengi ve kilit
+   etiketinde. Ücretsizde kredi göstergesinin yanında zayıf "Pro'ya geç"; Pro sayfalarındaki altın-mor parıltı yok;
+   /pay'de Elite simgesi kırmızı (--cx-sigma). Kehribar yalnız seri, Pro ve başarıda.
+   --------------------------------------------------------------------------------------------------------------- */
+.cx-plan-upgrade {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--cx-plan-plus-line);
+  color: var(--cx-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.cx-plan-upgrade:hover,
+.cx-plan-upgrade:focus-visible {
+  background: var(--cx-plan-plus-tint), var(--cx-bg-1);
+}
+
+/* Telefonda üst çubuk dar: yükseltme kredi penceresinde ve profilde. */
+@media (max-width: 599px) {
+  .cx-plan-upgrade {
+    display: none;
+  }
+}
+
+.cp-sor-root--plus[data-plan-v2]::before {
+  content: none;
+}
+
+[data-plan-v2] .cs-pay-pkg-icon[data-pkg="sigma"] {
+  background: color-mix(in srgb, var(--cx-sigma) 18%, transparent);
+  color: var(--cx-sigma);
+}

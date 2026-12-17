@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { PodcastOynaticiFixture } from "./fixture";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
  * Veritabanısız; ses uçları testte `page.route` ile karşılanır.
  */
 export default async function E2ePodcastOynaticiPage({ searchParams }: { searchParams: Promise<{ ekran?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return <PodcastOynaticiFixture screen={params.ekran ?? "oynatici"} />;
 }

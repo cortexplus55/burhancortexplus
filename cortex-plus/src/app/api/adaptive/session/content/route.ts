@@ -14,7 +14,7 @@ import {
   storeActionContent,
 } from "@/lib/adaptive/action-content/store";
 import { loadExamGraph } from "@/lib/adaptive/exam-graph";
-import type { GovernorAction, LearningAction, DifficultyLevel, TeachingMode, TutorModel, ReasonCode } from "@/lib/adaptive/types";
+import { tutorModelFrom, type GovernorAction, type LearningAction, type DifficultyLevel, type TeachingMode, type ReasonCode } from "@/lib/adaptive/types";
 
 const actionSchema = z.object({
   action: z.string(),
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     topicKey: a.topicKey,
     teachingMode: a.teachingMode as TeachingMode,
     difficulty: a.difficulty as DifficultyLevel,
-    model: (a.model === "gpt-4o" ? "gpt-4o" : "gpt-4o-mini") as TutorModel,
+    model: tutorModelFrom(a.model),
     durationTarget: a.durationTarget,
     sourceRefs: [],
     reasonCode: a.reasonCode as ReasonCode,

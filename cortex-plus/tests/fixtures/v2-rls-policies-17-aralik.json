@@ -1,0 +1,1300 @@
+[
+ {
+  "t": "abuse_events",
+  "p": "abuse_events_admin_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "is_admin(auth.uid())",
+  "c": null
+ },
+ {
+  "t": "adaptive_daily_plan_items",
+  "p": "adaptive_daily_plan_items_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "adaptive_daily_plans",
+  "p": "adaptive_daily_plans_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "adaptive_jev_decisions",
+  "p": "adaptive_jev_decisions_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "adaptive_learning_events",
+  "p": "adaptive_learning_events_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "adaptive_learning_sessions",
+  "p": "adaptive_learning_sessions_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "adaptive_master_plans",
+  "p": "adaptive_master_plans_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "adaptive_scheduled_reviews",
+  "p": "adaptive_scheduled_reviews_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "admin_free_preview",
+  "p": "admin_free_preview_self_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "ai_usage_events",
+  "p": "usage_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "assignment_submissions",
+  "p": "submissions_scope",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((student_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM (assignments a\n     JOIN classrooms c ON ((c.id = a.classroom_id)))\n  WHERE ((a.id = assignment_submissions.assignment_id) AND (c.teacher_id = auth.uid())))))",
+  "c": null
+ },
+ {
+  "t": "assignments",
+  "p": "assignments_scope",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((EXISTS ( SELECT 1\n   FROM classrooms c\n  WHERE ((c.id = assignments.classroom_id) AND (c.teacher_id = auth.uid())))) OR (EXISTS ( SELECT 1\n   FROM classroom_members m\n  WHERE ((m.classroom_id = assignments.classroom_id) AND (m.student_id = auth.uid())))))",
+  "c": null
+ },
+ {
+  "t": "audit_logs",
+  "p": "audit_admin_only",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "is_admin(auth.uid())",
+  "c": null
+ },
+ {
+  "t": "calendar_events",
+  "p": "calendar_events_owner",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "classroom_members",
+  "p": "classroom_members_scope",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((student_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM classrooms c\n  WHERE ((c.id = classroom_members.classroom_id) AND (c.teacher_id = auth.uid())))) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "classroom_posts",
+  "p": "classroom_posts_members",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((EXISTS ( SELECT 1\n   FROM classroom_members m\n  WHERE ((m.classroom_id = classroom_posts.classroom_id) AND (m.student_id = auth.uid())))) OR (EXISTS ( SELECT 1\n   FROM classrooms c\n  WHERE ((c.id = classroom_posts.classroom_id) AND (c.teacher_id = auth.uid())))) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "classrooms",
+  "p": "active_account_required",
+  "cmd": "ALL",
+  "perm": "RESTRICTIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "( SELECT current_account_active() AS current_account_active)",
+  "c": "( SELECT current_account_active() AS current_account_active)"
+ },
+ {
+  "t": "classrooms",
+  "p": "class_member_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((teacher_id = auth.uid()) OR is_admin(auth.uid()) OR (EXISTS ( SELECT 1\n   FROM classroom_members m\n  WHERE ((m.classroom_id = classrooms.id) AND (m.student_id = auth.uid())))))",
+  "c": null
+ },
+ {
+  "t": "classrooms",
+  "p": "class_teacher",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((teacher_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "consent_records",
+  "p": "consent_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "conversations",
+  "p": "conv_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "credit_ledger",
+  "p": "ledger_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "credit_reservations",
+  "p": "reservations_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "credit_wallets",
+  "p": "wallets_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "daily_drills",
+  "p": "daily_drills_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "data_deletion_requests",
+  "p": "deletion_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "document_chunks",
+  "p": "doc_chunks_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_chunks.document_id) AND (d.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "document_coverage_reports",
+  "p": "document_coverage_reports_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_coverage_reports.document_id) AND (d.user_id = auth.uid()) AND (d.deleted_at IS NULL))))",
+  "c": null
+ },
+ {
+  "t": "document_embeddings",
+  "p": "doc_embeddings_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM (document_chunks dc\n     JOIN documents d ON ((d.id = dc.document_id)))\n  WHERE ((dc.id = document_embeddings.chunk_id) AND (d.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "document_ingestion_state",
+  "p": "document_ingestion_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_ingestion_state.document_id) AND (d.user_id = ( SELECT auth.uid() AS uid)) AND (d.deleted_at IS NULL))))",
+  "c": null
+ },
+ {
+  "t": "document_pages",
+  "p": "doc_pages_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_pages.document_id) AND (d.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "document_teacher_analyses",
+  "p": "document_teacher_analyses_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_teacher_analyses.document_id) AND (d.user_id = auth.uid()) AND (d.deleted_at IS NULL))))",
+  "c": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_teacher_analyses.document_id) AND (d.user_id = auth.uid()) AND (d.deleted_at IS NULL))))"
+ },
+ {
+  "t": "document_topic_nodes",
+  "p": "document_topic_nodes_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_topic_nodes.document_id) AND (d.user_id = auth.uid()) AND (d.deleted_at IS NULL))))",
+  "c": null
+ },
+ {
+  "t": "document_topic_page_links",
+  "p": "document_topic_page_links_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = document_topic_page_links.document_id) AND (d.user_id = auth.uid()) AND (d.deleted_at IS NULL))))",
+  "c": null
+ },
+ {
+  "t": "documents",
+  "p": "docs_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "exam_answer_evidence",
+  "p": "exam_answer_evidence_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "exam_prep_answer_evidence",
+  "p": "exam_prep_answer_evidence_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "exam_prep_diagnostic_summaries",
+  "p": "exam_prep_diagnostic_summaries_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "exam_prep_generation_jobs",
+  "p": "exam_prep_generation_jobs_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "exam_prep_intro_attempts",
+  "p": "exam_prep_intro_attempts_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "exam_prep_lessons",
+  "p": "exam_prep_lessons_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM exam_preps p\n  WHERE ((p.id = exam_prep_lessons.exam_prep_id) AND (p.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "exam_prep_misconceptions",
+  "p": "exam_prep_misconceptions_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "exam_prep_node_attempts",
+  "p": "exam_prep_node_attempts_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "exam_prep_nodes",
+  "p": "exam_prep_nodes_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM exam_preps p\n  WHERE ((p.id = exam_prep_nodes.exam_prep_id) AND (p.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "exam_prep_podcasts",
+  "p": "exam_prep_podcasts_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "exam_prep_sessions",
+  "p": "exam_prep_sessions_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "exam_prep_step_reexplains",
+  "p": "step_reexplains_own_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "exam_prep_topic_mastery",
+  "p": "exam_prep_topic_mastery_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(auth.uid() = user_id)",
+  "c": null
+ },
+ {
+  "t": "exam_prep_topics",
+  "p": "exam_prep_topics_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM exam_preps p\n  WHERE ((p.id = exam_prep_topics.exam_prep_id) AND (p.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "exam_preps",
+  "p": "exam_preps_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "exam_wizard_drafts",
+  "p": "exam_wizard_drafts_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "flashcard_reviews",
+  "p": "flashcard_reviews_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "flashcard_sets",
+  "p": "fc_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "flashcards",
+  "p": "flashcards_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM flashcard_sets s\n  WHERE ((s.id = flashcards.set_id) AND (s.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "free_usage",
+  "p": "free_usage_self_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "item_responses",
+  "p": "item_responses_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "lab_app_plays",
+  "p": "lab_app_plays_insert_own",
+  "cmd": "INSERT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": null,
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "lab_app_plays",
+  "p": "lab_app_plays_read_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "lab_app_ratings",
+  "p": "lab_app_ratings_owner",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "lab_puzzle_runs",
+  "p": "lab_puzzle_runs_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "learning_goals",
+  "p": "goals_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "learning_time",
+  "p": "learning_time_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "lesson_generation_failures",
+  "p": "lesson_generation_failures_admin_select",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "is_admin(auth.uid())",
+  "c": null
+ },
+ {
+  "t": "mastery_scores",
+  "p": "mastery_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "message_attachments",
+  "p": "attachments_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM (messages m\n     JOIN conversations c ON ((c.id = m.conversation_id)))\n  WHERE ((m.id = message_attachments.message_id) AND (c.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "messages",
+  "p": "msg_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM conversations c\n  WHERE ((c.id = messages.conversation_id) AND (c.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "mistake_entries",
+  "p": "mistake_entries_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "notifications",
+  "p": "notif_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "outcome_mastery",
+  "p": "outcome_mastery_select_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "parent_payment_requests",
+  "p": "ppr_parent_update",
+  "cmd": "UPDATE",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((parent_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM parent_student_links l\n  WHERE ((l.status = 'active'::text) AND (l.student_id = parent_payment_requests.student_id) AND (l.parent_id = auth.uid())))))",
+  "c": null
+ },
+ {
+  "t": "parent_payment_requests",
+  "p": "ppr_student_insert",
+  "cmd": "INSERT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": null,
+  "c": "(student_id = auth.uid())"
+ },
+ {
+  "t": "parent_payment_requests",
+  "p": "ppr_student_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((student_id = auth.uid()) OR (parent_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM parent_student_links l\n  WHERE ((l.status = 'active'::text) AND (l.student_id = parent_payment_requests.student_id) AND (l.parent_id = auth.uid())))))",
+  "c": null
+ },
+ {
+  "t": "parent_student_links",
+  "p": "active_account_required",
+  "cmd": "ALL",
+  "perm": "RESTRICTIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "( SELECT current_account_active() AS current_account_active)",
+  "c": "( SELECT current_account_active() AS current_account_active)"
+ },
+ {
+  "t": "parent_student_links",
+  "p": "psl_parent_manage",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((parent_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "parent_student_links",
+  "p": "psl_student_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(student_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "parent_student_links",
+  "p": "psl_student_respond",
+  "cmd": "UPDATE",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(student_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "payments",
+  "p": "pay_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "phone_upload_sessions",
+  "p": "phone_upload_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "plans",
+  "p": "active_account_required",
+  "cmd": "ALL",
+  "perm": "RESTRICTIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "( SELECT current_account_active() AS current_account_active)",
+  "c": "( SELECT current_account_active() AS current_account_active)"
+ },
+ {
+  "t": "plans",
+  "p": "plans_held_by_user",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "((EXISTS ( SELECT 1\n   FROM subscriptions s\n  WHERE ((s.plan_id = plans.id) AND (s.user_id = auth.uid())))) OR (EXISTS ( SELECT 1\n   FROM payments p\n  WHERE ((p.plan_id = plans.id) AND ((p.user_id = auth.uid()) OR (p.beneficiary_user_id = auth.uid()))))))",
+  "c": null
+ },
+ {
+  "t": "plans",
+  "p": "plans_public",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(active = true)",
+  "c": null
+ },
+ {
+  "t": "podcast_generation_status",
+  "p": "podcast_generation_status_own_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "podcasts",
+  "p": "podcasts_own_delete",
+  "cmd": "DELETE",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "podcasts",
+  "p": "podcasts_own_select",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "practice_exam_attempts",
+  "p": "exam_attempts_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "practice_exam_item_reviews",
+  "p": "exam_item_reviews_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((EXISTS ( SELECT 1\n   FROM practice_exam_attempts a\n  WHERE ((a.id = practice_exam_item_reviews.attempt_id) AND (a.user_id = auth.uid())))) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "practice_exam_questions",
+  "p": "exam_questions_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM practice_exams e\n  WHERE ((e.id = practice_exam_questions.exam_id) AND (e.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "practice_exams",
+  "p": "exam_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "prep_duel_runs",
+  "p": "prep_duel_runs_own_select",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((auth.uid() = player_id) OR (EXISTS ( SELECT 1\n   FROM prep_duels d\n  WHERE ((d.id = prep_duel_runs.duel_id) AND (d.creator_id = auth.uid())))))",
+  "c": null
+ },
+ {
+  "t": "prep_duels",
+  "p": "prep_duels_own_select",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(auth.uid() = creator_id)",
+  "c": null
+ },
+ {
+  "t": "prep_videos",
+  "p": "prep_videos_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "processing_jobs",
+  "p": "jobs_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.id = processing_jobs.document_id) AND (d.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "profiles",
+  "p": "profiles_insert_own",
+  "cmd": "INSERT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": null,
+  "c": "(id = auth.uid())"
+ },
+ {
+  "t": "profiles",
+  "p": "profiles_select",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((id = auth.uid()) OR is_admin(auth.uid()) OR profile_link_exists(auth.uid(), id))",
+  "c": null
+ },
+ {
+  "t": "profiles",
+  "p": "profiles_update",
+  "cmd": "UPDATE",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "promo_redemptions",
+  "p": "promo_redemptions_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "quiz_answers",
+  "p": "quiz_answers_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM quiz_attempts a\n  WHERE ((a.id = quiz_answers.attempt_id) AND (a.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "quiz_attempts",
+  "p": "quiz_attempts_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "quiz_questions",
+  "p": "quiz_questions_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM quizzes q\n  WHERE ((q.id = quiz_questions.quiz_id) AND (q.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "quizzes",
+  "p": "quiz_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "star_events",
+  "p": "star_events_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "study_plan_tasks",
+  "p": "plan_tasks_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(EXISTS ( SELECT 1\n   FROM study_plans p\n  WHERE ((p.id = study_plan_tasks.plan_id) AND (p.user_id = auth.uid()))))",
+  "c": null
+ },
+ {
+  "t": "study_plans",
+  "p": "plan_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "study_session_moods",
+  "p": "study_session_moods_owner",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "subscriptions",
+  "p": "subs_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "support_requests",
+  "p": "support_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "teacher_applications",
+  "p": "ta_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "teacher_usage",
+  "p": "teacher_usage_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": "((user_id = auth.uid()) OR is_admin(auth.uid()))"
+ },
+ {
+  "t": "teacher_verifications",
+  "p": "verifications_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "user_activity_days",
+  "p": "user_activity_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "user_apps",
+  "p": "active_account_required",
+  "cmd": "ALL",
+  "perm": "RESTRICTIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "( SELECT current_account_active() AS current_account_active)",
+  "c": "( SELECT current_account_active() AS current_account_active)"
+ },
+ {
+  "t": "user_apps",
+  "p": "user_apps_owner",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": "(user_id = auth.uid())"
+ },
+ {
+  "t": "user_apps",
+  "p": "user_apps_school_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((visibility = 'school'::text) AND (EXISTS ( SELECT 1\n   FROM (profiles me\n     JOIN profiles owner ON ((owner.id = user_apps.user_id)))\n  WHERE ((me.id = auth.uid()) AND (me.school_id IS NOT NULL) AND (me.school_id = owner.school_id)))))",
+  "c": null
+ },
+ {
+  "t": "user_progress",
+  "p": "progress_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "user_roles",
+  "p": "roles_read_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "((user_id = auth.uid()) OR is_admin(auth.uid()))",
+  "c": null
+ },
+ {
+  "t": "user_streaks",
+  "p": "user_streaks_own",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "user_unit_supplements",
+  "p": "user_unit_supplements_owner_read",
+  "cmd": "SELECT",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "authenticated"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ },
+ {
+  "t": "weak_topics",
+  "p": "weak_own",
+  "cmd": "ALL",
+  "perm": "PERMISSIVE",
+  "roles": [
+   "public"
+  ],
+  "q": "(user_id = auth.uid())",
+  "c": null
+ }
+]

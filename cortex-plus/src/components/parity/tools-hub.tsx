@@ -25,6 +25,22 @@ import { TOOLS, type Tool } from "@/lib/parity/tools";
 import { StudioGallery } from "@/components/parity/studio-gallery";
 import { PageShell } from "@/components/parity/page-shell";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { Gate } from "@/components/entitlements/gate";
+import { useEntitlementUi } from "@/components/entitlements/entitlement-ui";
+import type { Action } from "@/lib/entitlements/types";
+import type { ReactElement } from "react";
+
+/** K2: kapı yalnız `ui.v2.kullanim` açıkken; kapalıyken çocuğu olduğu gibi döner (DOM aynı). */
+function UsageGate({ action, children }: { action: Action; children: ReactElement }) {
+  const on = Boolean(useEntitlementUi()?.usage);
+  return on ? (
+    <Gate action={action} asChild>
+      {children}
+    </Gate>
+  ) : (
+    children
+  );
+}
 import { EmojiLabel } from "@/components/ui/emoji-label";
 
 /**
@@ -106,6 +122,8 @@ export function ToolsHub({
 
       {cram ? (
         // Sınav sabahı kâğıdı (15 Kasım 2026, ürün sahibi): yalnız öğretmen sohbetinin menüsündeydi.
+        // K2: kapılıyken (bayrak) ücretsiz planın kilidi kartta baştan görünür.
+        <UsageGate action="cram.export">
         <Link
           href={cram.href}
           className="tools-deck tools-cram"
@@ -126,6 +144,7 @@ export function ToolsHub({
           </span>
           <span className="tools-deck-go">Aç</span>
         </Link>
+        </UsageGate>
       ) : null}
 
       <StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />

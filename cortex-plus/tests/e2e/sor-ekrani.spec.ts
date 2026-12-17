@@ -146,7 +146,7 @@ for (const mode of ["dark", "light"] as const) {
       await expect(page.locator(".cp-solver-hero")).toBeVisible({ timeout: 30_000 });
       const form = page.getByRole("radiogroup", { name: "Çözüm nasıl gelsin?" });
       await expect(form).toBeVisible();
-      await form.getByRole("radio", { name: /Adım Adım Çözüm/ }).click();
+      await form.getByRole("radio", { name: /Adım Adım/ }).click();
       const go = page.locator(".cp-solver-go");
       await expect(go).toBeDisabled();
       await page.screenshot({ path: `test-results/sor-coz-bos-${tag}.png`, fullPage: true });
@@ -165,7 +165,7 @@ for (const mode of ["dark", "light"] as const) {
       await expect(page.locator(".cp-solver-hero")).toBeHidden();
       await page.getByRole("button", { name: /Yeni Soru Yükle/ }).click();
       await expect(page.locator(".cp-solver-input")).toBeVisible();
-      await expect(page.getByRole("radio", { name: /Adım Adım Çözüm/ })).toHaveAttribute("aria-checked", "true");
+      await expect(page.getByRole("radio", { name: /Adım Adım/ })).toHaveAttribute("aria-checked", "true");
       expect(await page.evaluate(() => sessionStorage.getItem("cp:soru-coz:cozum"))).toBeNull();
     });
   }

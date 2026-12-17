@@ -29,7 +29,8 @@ import { homePrepsFromCockpit } from "@/lib/mobile/home-server";
 import { examStripItems, initialHomePrepId } from "@/lib/mobile/home";
 import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { firstStepPlan } from "@/lib/student/first-step";
-import { teacherCharacter } from "@/lib/teacher/characters";
+import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 import { FOCUS_PREP_COOKIE } from "@/lib/learning/focus-prep";
 import { cookies } from "next/headers";
 import { pathSkipKindsForView } from "@/lib/billing/node-free-meter";
@@ -76,6 +77,7 @@ export default async function OgretmenPage({
     activityRead,
     uiOgretmen,
     teacherV2,
+    teacherFace,
   ] = await Promise.all([
     supabase
       .from("documents")
@@ -119,6 +121,8 @@ export default async function OgretmenPage({
     uiV2("ogretmen", user.id),
     // Faz 13A (15 Kasım 2026): öğretmen hissi, kişi bazlı bayrak; okuma düşerse kapalı.
     isFeatureEnabled(createServiceClient(), TEACHER_V2_FLAG, user.id).catch(() => false),
+    // P5 (17 Aralık 2026): öğretmenin yüzü ve tek kartlı cevap; kişi bazlı, okuma düşerse kapalı.
+    isFeatureEnabled(createServiceClient(), TEACHER_FACE_FLAG, user.id).catch(() => false),
   ]);
   const profile = context.profile;
   const account = context.account;
@@ -294,6 +298,8 @@ export default async function OgretmenPage({
         initialTutorStyle={style}
         followUser={uiOgretmen}
         teacherV2={teacherV2}
+        teacherFace={teacherFace}
+        teacherCharacterId={teacherCharacterFromMetadata(user.user_metadata)}
         // Öğretmen v3 karşılaması: ad ve (ana ekranda seçili hazırlık yoksa) en son çalışılan hazırlık; ikisi de bu
         // sayfanın zaten okuduğu değerlerden (yeni sorgu yok).
         studentFirstName={teacherV2 ? companionSignals.firstName : undefined}

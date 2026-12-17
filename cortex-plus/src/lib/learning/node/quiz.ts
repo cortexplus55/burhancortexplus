@@ -19,6 +19,7 @@ import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { narrowPagesToTopic } from "@/lib/learning/topic-section";
 import { topicCorePages, withSupport, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
+import { withStationContext } from "@/lib/learning/station-context";
 
 /**
  * Öğretmen test motoru (2 Ekim 2026): temiz çekirdek sayfalar → tek öğretmen
@@ -103,6 +104,8 @@ export async function teacherQuizPayload(
     ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     ...(coverage ? { coverage } : {}),
     userId: input.userId,
+    // Önden yazım (T-2 ve Aşama 5): motor kredi ayırmaz; kredi öğrenci açınca düşer, kullanım önden yazım koduyla yazılır.
+    ...(input.prefetched === true ? { charge: false } : {}),
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `quiz:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     topicLabel: input.topicLabel,
@@ -110,7 +113,8 @@ export async function teacherQuizPayload(
     pages: scoped.pages,
     ...(scopeLine ? { brief: scopeLine } : {}),
     count,
-    learnerLine: sessionSignalsPrompt(input.familiarity, input.mood),
+    learnerLine: withStationContext(sessionSignalsPrompt(input.familiarity, input.mood), input.stationContext),
+    ...(input.stationContext ? { delimitSource: true } : {}),
     examPoints: input.examPoints,
     runningHeaders: edges,
     officialOutcome: await loadOfficialOutcome(input.service, input.prepId, input.topicLabel),

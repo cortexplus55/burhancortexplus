@@ -10,6 +10,7 @@ import { teachingActivityForKind } from "@/lib/learning/teaching-standards";
 import { NodeGenerationError, actionForKind } from "./shared";
 import { siblingBoundaryLine, teacherPages, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
+import { withStationContext } from "@/lib/learning/station-context";
 
 /** Öğretmen doğru/yanlış motoru (2 Ekim 2026): her önerme belgeyle eşlenir. */
 export async function teacherTrueFalsePayload(
@@ -34,6 +35,8 @@ export async function teacherTrueFalsePayload(
       : [];
   const outcome = await runWithTeacherModel(input.service, {
     userId: input.userId,
+    // Önden yazım (T-2 ve Aşama 5): motor kredi ayırmaz; kredi öğrenci açınca düşer, kullanım önden yazım koduyla yazılır.
+    ...(input.prefetched === true ? { charge: false } : {}),
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `tf:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     startedAt,
@@ -47,7 +50,8 @@ export async function teacherTrueFalsePayload(
         prepTitle: input.prepTitle,
         pages: source.pages,
         mode: core ? ("document" as const) : ("topic" as const),
-        learnerLine: sessionSignalsPrompt(input.familiarity, input.mood),
+        learnerLine: withStationContext(sessionSignalsPrompt(input.familiarity, input.mood), input.stationContext),
+        ...(input.stationContext ? { delimitSource: true } : {}),
         examPoints: input.examPoints,
         examPointsUse: "true_false" as const,
         // Kardeş ünite sınırı (Faz 1-A §1).

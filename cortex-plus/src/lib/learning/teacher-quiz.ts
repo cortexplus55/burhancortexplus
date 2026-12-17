@@ -52,6 +52,7 @@ import {
   wordKeys,
   type LessonQuizContext,
 } from "@/lib/learning/lesson-quiz-context";
+import { delimitDocument } from "@/lib/learning/station-context";
 
 /**
  * Öğretmen test motoru (2 Ekim 2026, ürün sahibinin kararı: tüm içerik yeni
@@ -66,6 +67,8 @@ import {
  */
 
 export type TeacherQuizInput = {
+  /** A4 eki (bayrak `prep_station_context`): kaynak metin `<belge>…</belge>` sınırlayıcısıyla girer. Kapalıyken aynen. */
+  delimitSource?: boolean;
   topicLabel: string;
   prepTitle: string;
   /** Temiz kaynak sayfaları; belgesiz hazırlıkta boş. */
@@ -467,7 +470,7 @@ function avoidBlock(input: TeacherQuizInput): string {
 
 function quizSource(input: TeacherQuizInput): string {
   if (input.mode === "topic") return "KAYNAK: (yok — belgesiz; konunun yerleşik bilgisiyle yaz)";
-  return `KAYNAK:\n${input.sourceBlock?.trim() || sourceText(input.pages)}`;
+  return `KAYNAK:\n${delimitDocument(input.sourceBlock?.trim() || sourceText(input.pages), input.delimitSource)}`;
 }
 
 export function quizUserPrompt(input: TeacherQuizInput, ask = input.count): string {

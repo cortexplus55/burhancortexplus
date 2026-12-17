@@ -1,0 +1,170 @@
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/* K3 (17 Aralık 2026): davet ödülü v2, bayrak referral_v2. */
+
+const state = vi.hoisted(() => ({
+  flag: false,
+  rpc: vi.fn(async (_name: string, _args?: Record<string, unknown>) => ({ data: null as unknown, error: null as unknown })),
+  inviter: "inv" as string | null,
+  inviterDevice: false,
+}));
+
+vi.mock("@/lib/admin/feature-flags", () => ({ isFeatureEnabled: async () => state.flag }));
+
+const { awardReferralLesson, awardReferralPayment, revertReferralPayment } = await import("@/lib/credits/referral-v2");
+const { REFERRAL_V2_PITCH } = await import("@/lib/billing/free-tier-copy");
+
+function service() {
+  const chain = (result: unknown) => {
+    const proxy: unknown = new Proxy({}, {
+      get: (_t, key) => {
+        if (key === "maybeSingle") return async () => result;
+        if (key === "limit") return async () => result;
+        return () => proxy;
+      },
+    });
+    return proxy;
+  };
+  return {
+    rpc: state.rpc,
+    auth: { admin: { getUserById: async () => ({ data: { user: { app_metadata: {} } } }) } },
+    from: (table: string) => {
+      if (table === "profiles") return chain({ data: { referred_by: state.inviter } });
+      if (table === "device_rewards") return chain({ data: state.inviterDevice ? [{ user_id: "inv" }] : [] });
+      return chain({ data: null });
+    },
+  } as never;
+}
+
+beforeEach(() => {
+  state.flag = false;
+  state.inviter = "inv";
+  state.inviterDevice = false;
+  state.rpc.mockReset();
+  state.rpc.mockImplementation(async (name: string) => {
+    if (name === "claim_device_reward") return { data: true, error: null };
+    return { data: { status: "granted" }, error: null };
+  });
+});
+
+describe("tetikler ve kapılar", () => {
+  it("bayrak kapalıyken hiçbir şey yazılmaz (bugünkü davranış)", async () => {
+    expect(await awardReferralLesson(service(), { inviteeId: "u1", deviceHash: "a".repeat(64) })).toEqual({ status: "flag_off" });
+    expect(await awardReferralPayment(service(), { inviteeId: "u1", orderId: "CP1", payerId: "u1", testPayment: false })).toEqual({ status: "flag_off" });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("ilk ders: iki tarafa 15 (SQL'e tutar config'ten)", async () => {
+    state.flag = true;
+    expect(await awardReferralLesson(service(), { inviteeId: "u1", deviceHash: "a".repeat(64) })).toEqual({ status: "granted" });
+    expect(state.rpc).toHaveBeenCalledWith("grant_referral_v2_lesson", { p_invitee: "u1", p_amount: 15 });
+  });
+
+  it("aynı cihaz (davet edenin cihazı) ve cihazsız istek ödül almaz", async () => {
+    state.flag = true;
+    state.inviterDevice = true;
+    expect(await awardReferralLesson(service(), { inviteeId: "u1", deviceHash: "a".repeat(64) })).toEqual({ status: "same_device" });
+    expect(await awardReferralLesson(service(), { inviteeId: "u1", deviceHash: null })).toEqual({ status: "no_device" });
+    expect(state.rpc).not.toHaveBeenCalledWith("grant_referral_v2_lesson", expect.anything());
+  });
+
+  it("ilk ödeme: 300 ve ayda 10; test ödemesi (PayTR test_mode=1, SANDBOX) ve davet edenin ödediği paket ödül vermez", async () => {
+    state.flag = true;
+    expect(await awardReferralPayment(service(), { inviteeId: "u1", orderId: "CP1", payerId: "u1", testPayment: true })).toEqual({ status: "test_payment" });
+    expect(await awardReferralPayment(service(), { inviteeId: "u1", orderId: "CP1", payerId: "inv", testPayment: false })).toEqual({ status: "inviter_paid" });
+    expect(await awardReferralPayment(service(), { inviteeId: "u1", orderId: "CP1", payerId: "veli", testPayment: false })).toEqual({ status: "granted" });
+    expect(state.rpc).toHaveBeenCalledWith("grant_referral_v2_payment", { p_invitee: "u1", p_order: "CP1", p_amount: 300, p_monthly_cap: 10 });
+  });
+
+  it("iade: sipariş üzerinden geri alma çağrılır", async () => {
+    state.rpc.mockResolvedValueOnce({ data: { status: "reverted" }, error: null });
+    expect(await revertReferralPayment(service(), "CP1")).toEqual({ status: "reverted" });
+    expect(state.rpc).toHaveBeenCalledWith("revert_referral_v2_payment", { p_order: "CP1" });
+  });
+
+  it("metin rakamları config'ten", () => {
+    expect(REFERRAL_V2_PITCH).toContain("15 Kredi");
+    expect(REFERRAL_V2_PITCH).toContain("300 Kredi");
+  });
+});
+
+describe("bağlantılar", () => {
+  it("PayTR onayı, mağaza satın alması, iade ve ders bitişi tetikler; G2'nin incelemeye aldığı ödeme buraya gelmez", () => {
+    const callback = readFileSync("src/app/api/payments/paytr/callback/route.ts", "utf8");
+    expect(callback.indexOf("holdForReview(")).toBeLessThan(callback.indexOf("awardReferralPayment("));
+    expect(callback).toContain('String(form.get("test_mode") ?? "") === "1"');
+    const store = readFileSync("src/lib/billing/revenuecat-apply.ts", "utf8");
+    expect(store).toContain('toUpperCase() === "SANDBOX"');
+    expect(store).toContain("revertReferralPayment(service, plan.orderId)");
+    expect(readFileSync("src/lib/payments/refund.ts", "utf8")).toContain("revertReferralPayment(service, input.context.merchantOid)");
+    expect(readFileSync("src/lib/learning/node/complete.ts", "utf8")).toContain('rewardGatesActive(service, userId, "referral")');
+  });
+});
+
+describe("davet göçü (gerçek Postgres)", () => {
+  let pg: PGlite;
+  const INV = "11111111-1111-4111-8111-111111111111";
+  const A = "22222222-2222-4222-8222-222222222222";
+  const B = "33333333-3333-4333-8333-333333333333";
+
+  beforeAll(async () => {
+    pg = new PGlite();
+    await pg.exec(`
+      CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+      CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);
+      CREATE TABLE public.profiles (id uuid PRIMARY KEY, referred_by uuid);
+      CREATE TABLE public.credit_wallets (user_id uuid PRIMARY KEY, period_credits int NOT NULL DEFAULT 0,
+        bonus_topup_credits int NOT NULL DEFAULT 0, updated_at timestamptz);
+      CREATE TABLE public.credit_ledger (id serial, user_id uuid, delta int, balance_before int, balance_after int,
+        entry_type text, idempotency_key text, amount int, metadata jsonb, created_at timestamptz DEFAULT now());
+      CREATE FUNCTION public.account_verified(p uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+      CREATE FUNCTION public.normalize_email(e text) RETURNS text LANGUAGE sql AS $$ SELECT lower(e) $$;
+      CREATE FUNCTION public.credit_gift(p_user uuid, p_amount int, p_key text, p_meta jsonb) RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO public.credit_wallets (user_id) VALUES (p_user) ON CONFLICT DO NOTHING;
+        UPDATE public.credit_wallets SET bonus_topup_credits = bonus_topup_credits + p_amount WHERE user_id = p_user;
+        INSERT INTO public.credit_ledger (user_id, delta, entry_type, idempotency_key, amount) VALUES (p_user, p_amount, 'topup_grant', p_key, p_amount);
+      END $$;
+    `);
+    await pg.query("INSERT INTO auth.users VALUES ($1, 'davet@x.com'), ($2, 'a@x.com'), ($3, 'b@x.com')", [INV, A, B]);
+    await pg.query("INSERT INTO public.profiles VALUES ($1, null), ($2, $1), ($3, $1)", [INV, A, B]);
+    await pg.query("INSERT INTO public.credit_wallets (user_id) VALUES ($1), ($2), ($3)", [INV, A, B]);
+    await pg.exec(readFileSync("supabase/migrations/20261217140000_referral_v2.sql", "utf8"));
+  });
+  afterAll(async () => {
+    await pg.close();
+  });
+
+  const call = async (sql: string, params: unknown[]) => (await pg.query<{ r: { status: string } }>(sql, params)).rows[0]!.r;
+  const bonus = async (id: string) => (await pg.query<{ b: number }>("SELECT bonus_topup_credits b FROM public.credit_wallets WHERE user_id = $1", [id])).rows[0]!.b;
+
+  it("ilk ders iki tarafa 15, bir kez", async () => {
+    expect((await call("SELECT public.grant_referral_v2_lesson($1, 15) r", [A])).status).toBe("granted");
+    expect((await call("SELECT public.grant_referral_v2_lesson($1, 15) r", [A])).status).toBe("already");
+    expect(await bonus(A)).toBe(15);
+    expect(await bonus(INV)).toBe(15);
+  });
+
+  it("ilk ödeme 300; aylık tavan; iade harcanmışsa kalanını geri alır", async () => {
+    expect((await call("SELECT public.grant_referral_v2_payment($1, 'CP1', 300, 1) r", [A])).status).toBe("granted");
+    expect((await call("SELECT public.grant_referral_v2_payment($1, 'CP2', 300, 1) r", [B])).status).toBe("monthly_cap");
+    expect(await bonus(INV)).toBe(315);
+    await pg.query("UPDATE public.credit_wallets SET bonus_topup_credits = 100 WHERE user_id = $1", [INV]);
+    const reverted = await call("SELECT public.revert_referral_v2_payment('CP1') r", []);
+    expect(reverted).toMatchObject({ status: "reverted", taken: 100, unrecovered: 200 });
+    expect(await bonus(INV)).toBe(0);
+    expect((await call("SELECT public.revert_referral_v2_payment('CP1') r", [])).status).toBe("none");
+  });
+
+  it("kendini davet ve aynı posta kutusu ödül almaz; tarayıcı rolleri çağıramaz", async () => {
+    await pg.query("UPDATE auth.users SET email = 'DAVET@x.com' WHERE id = $1", [B]);
+    expect((await call("SELECT public.grant_referral_v2_lesson($1, 15) r", [B])).status).toBe("not_eligible");
+    expect((await call("SELECT public.grant_referral_v2_lesson($1, 15) r", [INV])).status).toBe("not_eligible");
+    const roles = await pg.query<{ ok: boolean }>(
+      "SELECT has_function_privilege('authenticated', 'public.grant_referral_v2_payment(uuid, text, integer, integer)', 'EXECUTE') AS ok",
+    );
+    expect(roles.rows[0]!.ok).toBe(false);
+  });
+});

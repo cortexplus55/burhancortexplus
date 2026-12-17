@@ -37,6 +37,7 @@ import {
 } from "@/lib/learning/mock-exam/allocate";
 import { TWIN_EXAM_LABEL, TWIN_EXAM_QUESTION_COUNT, TWIN_EXAM_SHORT_LABEL } from "@/lib/learning/mock-exam/past-questions";
 import Link from "next/link";
+import { CreditTag } from "@/components/credits/credit-tag";
 import { MOCK_CUSTOM_MAX, MOCK_CUSTOM_MIN } from "@/lib/learning/mock-exam/types";
 
 /** Uzunluk seçeneğinin önerdiği süre; öğrenci değiştirebilir. */
@@ -764,6 +765,8 @@ export function MockExamSetup({
         onClick={() => void start()}
       >
         Sınavı başlat
+        {/* K2 (bayrak ui.v2.kullanim): pahalı işte küçük kredi etiketi. */}
+        <CreditTag feature="written_exam" />
       </button>
       <p className="mt-3 text-center text-[13px] text-[color:var(--cp-muted)]">{creditNote}</p>
       <CreditGate

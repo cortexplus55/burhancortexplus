@@ -1,0 +1,49 @@
+name: Göçler temiz veritabanında
+
+# G9 (17 Aralık 2026): bütün göçler boş bir Supabase veritabanına sırayla uygulanır. Canlıya hiçbir şey yazmaz.
+# Bir göç eksik bağımlılık, yanlış sıra ya da yalnız canlıda elle yapılmış bir şeye dayanıyorsa burada düşer.
+
+on:
+  pull_request:
+    paths:
+      - "cortex-plus/supabase/migrations/**"
+      - ".github/workflows/goc-temiz.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: cortex-plus
+
+jobs:
+  temiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+      - name: Boş veritabanını başlat (göçsüz)
+        # Göçler CLI'nin kayıt tablosuyla değil dosya dosya uygulanır: 3 Kasım 2026'daki bilinen çift sürüm
+        # (20261103180000, goc-surum-tekil.test.ts) kayıt tablosuna iki kez yazılamıyor; dosyalar yeniden adlandırılmaz.
+        run: |
+          mkdir -p /tmp/bos/supabase
+          cp supabase/config.toml /tmp/bos/supabase/
+          supabase db start --workdir /tmp/bos
+      - name: Göçleri sırayla uygula
+        env:
+          DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          adet=0
+          for f in $(ls supabase/migrations/*.sql | sort); do
+            if ! psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$f" > /tmp/goc.log 2>&1; then
+              echo "::error::Göç düştü: $f"
+              cat /tmp/goc.log
+              exit 1
+            fi
+            adet=$((adet + 1))
+          done
+          echo "Uygulanan göç: $adet"

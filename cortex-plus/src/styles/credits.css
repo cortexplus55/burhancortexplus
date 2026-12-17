@@ -340,3 +340,99 @@
   flex-direction: column;
   gap: 24px;
 }
+
+/* K2 (bayrak ui.v2.kullanim): pahalı düğmedeki küçük kredi etiketi. Düğmenin rengini devralır, yarı saydam zeminle ayrılır. */
+.cx-credit-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--cx-radius-max);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* K2 (bayrak ui.v2.kullanim): Kredi ve Kullanım sayfasının üstü. Tek sayı, tek çubuk; ayrıntı altında. */
+.cx-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cx-usage-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+}
+.cx-usage-headline {
+  font: var(--cx-t-num-m);
+  font-variant-numeric: tabular-nums;
+}
+.cx-usage-track {
+  position: relative;
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-3);
+}
+.cx-usage-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--cx-gradient-signature);
+}
+.cx-usage-detail {
+  color: var(--cx-text-secondary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.cx-usage-empty {
+  margin: 0;
+  color: var(--cx-text-secondary);
+  font-size: 14px;
+}
+.cx-usage-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-usage-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--cx-radius-m);
+  background: var(--cx-bg-1);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.cx-usage-count {
+  color: var(--cx-text-secondary);
+}
+.cx-usage-credits {
+  font-weight: 600;
+}
+.cx-usage-row--earned {
+  grid-template-columns: 1fr;
+}
+.cx-usage-more > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font: var(--cx-t-title-s);
+}
+.cx-usage-more[open] > summary {
+  margin-bottom: 12px;
+}

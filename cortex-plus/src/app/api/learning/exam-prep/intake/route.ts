@@ -43,6 +43,7 @@ import { supportFilesForTopics } from "@/lib/learning/topic-support-load";
 import { namePrepFromTopics } from "@/lib/learning/prep-title-run";
 import { prepTitleFromModel } from "@/lib/learning/prep-title";
 import { examTypeForGrade } from "@/lib/learning/grade-exam-type";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 
 const bodySchema = z.object({
   messages: z
@@ -255,6 +256,13 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(await request.json());
   if (!parsed.success) return errorResponse(400, "invalid_input");
+
+  // G3 (bayrak moderation_v2): öğrencinin son mesajı denetlenir; kriz ya da zararlı istekte kurulum yazılmaz.
+  const intakeLast = [...(parsed.data.messages ?? [])].reverse().find((m) => m.role === "user")?.content ?? "";
+  if (intakeLast && !parsed.data.probeOnly) {
+    const screen = await screenStudentInput(service, { userId, text: intakeLast, scope: "intake", request });
+    if (screen.blocked) return blockedInputResponse(screen);
+  }
 
   const v2 = await isFeatureEnabled(service, PDF_LEARNING_V2_FLAG);
   const documentIds = orderedSourceDocumentIds({

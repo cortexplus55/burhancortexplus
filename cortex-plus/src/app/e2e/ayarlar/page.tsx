@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { EmailChangeCard } from "@/components/profile/email-change-card";
 import { SignInMethodsCard } from "@/components/settings/sign-in-methods-card";
 import { SectionCard } from "@/components/ui-kit/empty-state";
@@ -19,7 +20,7 @@ const STATES = {
 } as const;
 
 export default async function E2eAyarlarPage({ searchParams }: { searchParams: Promise<{ durum?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const { durum } = await searchParams;
   const state = STATES[(durum ?? "iki") as keyof typeof STATES] ?? STATES.iki;
   const rows = signInMethodRows({

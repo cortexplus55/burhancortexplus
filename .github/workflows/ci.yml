@@ -10,11 +10,41 @@ on:
     paths:
       - "cortex-plus/**"
 
+# G9 (17 Aralık 2026): GITHUB_TOKEN yalnız okur; hiçbir iş depoya yazmıyor.
+permissions:
+  contents: read
+
 defaults:
   run:
     working-directory: cortex-plus
 
 jobs:
+  guvenlik:
+    # G9: üretim bağımlılıklarında yüksek/kritik açık (gerekçeli istisnalar `scripts/audit-allowlist.json`) ve sızan sır.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cortex-plus/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: npm audit (yüksek ve kritik)
+        run: node scripts/audit-gate.mjs
+      - name: gitleaks (bu değişikliğin commit'leri)
+        working-directory: .
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            RANGE="origin/${{ github.base_ref }}..HEAD"
+            git fetch --no-tags origin "${{ github.base_ref }}"
+          else
+            RANGE="${{ github.event.before }}..${{ github.sha }}"
+            if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then RANGE="${{ github.sha }}~1..${{ github.sha }}"; fi
+          fi
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.24.2 git --redact --no-banner --log-opts="$RANGE" .
   build:
     runs-on: ubuntu-latest
     steps:

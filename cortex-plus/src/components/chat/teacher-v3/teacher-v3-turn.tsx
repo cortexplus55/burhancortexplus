@@ -24,7 +24,13 @@ export function TeacherV3Turn({
   onFollowUp,
   actions,
   pendingCardLabel,
+  face = null,
+  oneCard = false,
 }: {
+  /** P5 (bayrak teacher_face): yanıtın başındaki küçük öğretmen yüzü. */
+  face?: ReactNode;
+  /** P5 (bayrak teacher_face): bir yanıtta en çok bir zengin kart. */
+  oneCard?: boolean;
   /** Sunucunun bu turun sonuna soru kartı ekleyeceği bekleniyor (yanlışlar defteri): kart gelene kadar durum satırı. */
   pendingCardLabel?: string | null;
   content: string;
@@ -54,7 +60,8 @@ export function TeacherV3Turn({
   const showStatus = animate && (streaming || !revealed);
   if (!streaming && !content.trim()) return null;
   return (
-    <article className="cx-v3-turn cx-v3-turn--teacher">
+    <article className="cx-v3-turn cx-v3-turn--teacher" data-face={face ? "true" : undefined}>
+      {face}
       {showStatus ? <TeacherV3Status startedAt={waitStartedAt} writing={!waiting} finishedMs={null} /> : null}
       {content.trim() ? (
         <TeacherV3Reply
@@ -67,6 +74,7 @@ export function TeacherV3Turn({
           onCheckAnswer={onCheckAnswer}
           onRevealed={() => setRevealed(true)}
           pendingCardLabel={pendingCardLabel}
+          oneCard={oneCard}
         />
       ) : null}
       {settled ? actions : null}

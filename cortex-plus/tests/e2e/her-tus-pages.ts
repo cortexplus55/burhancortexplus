@@ -64,6 +64,16 @@ export const FIXTURE_PAGES = [
   "/e2e/sihirbaz",
   "/e2e/sik-secimi",
   "/e2e/sinav-radyosu",
+  // P7 (17 Aralık 2026): yön veren adım sonucu; eksik, tamam ve ölçümsüz.
+  "/e2e/sonuc",
+  "/e2e/sonuc?durum=tamam",
+  "/e2e/sonuc?durum=olcumsuz",
+  // K2 (17 Aralık 2026): kullanım sayfası, kilit rozetli kartlar, sade yükseltme penceresi, kredi yetmedi.
+  "/e2e/kullanim",
+  "/e2e/kullanim?plan=plus",
+  "/e2e/kullanim?ekran=studyo",
+  "/e2e/kullanim?ekran=pencere",
+  "/e2e/kullanim?ekran=yetmedi",
   "/e2e/sinav-sabahi",
   "/e2e/sinav-sabahi?ekran=vitrin",
   "/e2e/sinif-paylas",

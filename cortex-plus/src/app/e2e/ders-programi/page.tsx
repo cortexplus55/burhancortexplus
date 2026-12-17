@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { CalendarView } from "@/components/parity/calendar-view";
 import { CustomRemindersSection } from "@/components/schedule/custom-reminders-section";
 import { WeeklyScheduleSection } from "@/components/schedule/weekly-schedule-section";
@@ -24,7 +25,7 @@ const SAMPLE: ScheduleEntry[] = [
 ];
 
 export default async function E2eSchedulePage({ searchParams }: { searchParams: Promise<{ durum?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <main className="cp-sor-main cx-app-main">

@@ -95,7 +95,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const timer = createTimer();
-  const guard = await withUser(request, { scope: "exam-mock", limit: 8, trackSharing: true });
+  const guard = await withUser(request, { scope: "exam-mock", limit: 8, trackSharing: true, expensive: true });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 

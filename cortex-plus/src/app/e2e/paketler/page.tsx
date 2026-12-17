@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { PaketlerFixture } from "./fixture";
 import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-pay.css";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
  * gibi sarmalar.
  */
 export default async function E2ePaketlerPage({ searchParams }: { searchParams: Promise<{ ui?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <main className="cs-app mx-auto max-w-5xl px-4 py-8">

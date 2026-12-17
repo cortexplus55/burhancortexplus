@@ -13,6 +13,8 @@ import {
 } from "@/lib/tutor/realtime/voice-speech";
 import { transcribeVoice } from "@/lib/tutor/realtime/voice-stt";
 import type { UsageRow, VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
+import { topicOnlyQuery } from "@/lib/tutor/realtime/voice-grounding";
+import { screenStudentInput } from "@/lib/ai/student-input-guard";
 
 /*
   Tur ucunun üretim bağımlılıkları (4 Aralık 2026): OpenAI (yazıya döküm, metin modeli, seslendirme, web araması),
@@ -28,6 +30,10 @@ export function voiceTurnDeps(
     /** Yerel deneme fikstürü: öğrenci belgesi yok, gider satırı veritabanına değil fikstür kaydına. */
     documents?: boolean;
     record?: (row: UsageRow) => Promise<void>;
+    /** A4 eki (bayrak `prep_station_context`): web aramasına yalnız konu gider, belge metni gitmez. */
+    topicOnlySearch?: boolean;
+    /** G3: öğrencinin sözünü denetle (bayrak `moderation_v2` öğrencide açıksa; kapalıyken denetim çağrılmaz). */
+    screen?: boolean;
   } = {},
 ): { deps: VoiceTurnDeps; flushUsage: () => Promise<void> } {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -39,11 +45,19 @@ export function voiceTurnDeps(
     stt: (file, signal) => transcribeVoice(client, file, { signal, log }),
     llm: (input) => streamVoiceAnswer(client, { ...input, messages: input.messages as never }),
     tts: (input) => synthesizeVoiceSentence(client, input),
+    ...(options.screen === false
+      ? {}
+      : {
+          screen: async (text: string) => {
+            const result = await screenStudentInput(service, { userId, text, scope: "voice" });
+            return result.blocked ? result.spoken : null;
+          },
+        }),
     filler: (input) => fillerAudio(client, input),
     searchDocuments: (query) => (options.documents === false ? Promise.resolve([]) : searchVoiceDocuments(service, userId, query)),
     searchWeb: (query, signal) =>
       searchVoiceWeb(client, {
-        query,
+        query: options.topicOnlySearch ? topicOnlyQuery(query) : query,
         signal,
         onUsage: (usage) => rows.push({ kind: "search", ...usage }),
       }),

@@ -112,6 +112,7 @@ import {
 import { labelUnsupportedNumberParagraphs } from "@/lib/ai/document-number-label";
 import { CHAT_AUDIT_FLAG, claimChatAuditSlot, shouldSampleChatAudit } from "@/lib/ai/chat-audit-sample";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 import { ONE_MOVE_MARKUP, TEACHER_V2_FLAG, oneMoveMetrics, settleOneMove } from "@/lib/ai/teacher-v2";
 import {
   GUIDED_STYLE,
@@ -152,7 +153,8 @@ import { pickStudyTopics } from "@/lib/learning/diagnostic";
 import { recordLessonTiming } from "@/lib/admin/beta-metrics";
 import { chatRequestHash, chatResultResponse, prepareChatOperation, streamedChatResultResponse, type SavedChatResult } from "@/lib/ai/chat-operation";
 import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
-import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { OFF_TOPIC_BRIEF_RULE, TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { MODERATION_V2_FLAG } from "@/lib/ai/student-input-guard";
 import { characterPromptLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 
@@ -204,8 +206,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
   // Öğretmen karakteri (10 Aralık 2026): yalnız üslup. Doğruluk ve kaynak kurallarından SONRA, üslup bloğunda durur;
-  // varsayılanda (Bilge) boş, istem bayt bayt aynı.
-  const characterLine = characterPromptLine(teacherCharacterFromMetadata(guard.ctx.userMetadata));
+  // varsayılanda (Bilge) yalnız P5 bayrağı `teacher_face` açıkken; kapalıyken istem bayt bayt aynı.
+  const characterId = teacherCharacterFromMetadata(guard.ctx.userMetadata);
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { message, useDocuments, documentsOnly, operationId: providedId, ...rest } = parsed.data;
@@ -225,6 +227,10 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   const entitlementsEarly = quiet(getUserEntitlements(service, userId));
   // Faz 13A (15 Kasım 2026): öğretmen hissi `teacher.v2` arkasında; kişi bazlı açılır, 30 sn önbellek. Okuma düşerse kapalı.
   const teacherV2Early = isFeatureEnabled(service, TEACHER_V2_FLAG, userId).catch(() => false);
+  // P5 (bayrak teacher_face): Bilge'nin üslup satırı da isteme girer. Kapalıyken satır bugünkü gibi.
+  const teacherFaceEarly = isFeatureEnabled(service, TEACHER_FACE_FLAG, userId).catch(() => false);
+  // G3 (bayrak moderation_v2): ders dışı istekte kısa cevap ve derse dönüş. Kapalıyken kural eskisi.
+  const moderationV2Early = isFeatureEnabled(service, MODERATION_V2_FLAG, userId).catch(() => false);
   const priorTurnsEarly = quiet(
     rest.conversationId
       ? Promise.resolve(service.from("messages").select("id", { count: "exact", head: true })
@@ -727,10 +733,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const pendingMap = v2Session && dossierEarly ? ((await dossierEarly)?.pendingMapDocumentId ?? null) : null;
       if (pendingMap) after(() => ensureDocumentMap(service, userId, pendingMap).then(() => undefined));
 
+      const characterLine = characterPromptLine(characterId, { withDefault: await teacherFaceEarly });
       const calibrationLine = await calibrationEarly.then((block) => (block ? PARAGRAPH + block : ""));
       const requestMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         // Konu kilidi yok (4 Aralık 2026, Burhan): ana sohbette seçili hazırlık yalnız arka plan; kural istemin en başında.
-        { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL}\n\nDİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}\n\n${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${characterLine ? ` ${characterLine}` : ""}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
+        { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL}${!rest.prepId && (await moderationV2Early) ? `\n\n${OFF_TOPIC_BRIEF_RULE}` : ""}\n\nDİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}\n\n${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${characterLine ? ` ${characterLine}` : ""}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
         ...history,
         { role: "user", content: imageUrl ? [{ type: "text", text: message }, { type: "image_url", image_url: visionImage(imageUrl) }] : message },
       ];

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { getGate, resolvePlan, snapshotFromAccount } from "@/lib/entitlements/gate";
@@ -10,6 +10,15 @@ import type { Action, EntitlementSnapshot, Gate, GateContext } from "@/lib/entit
 import { UpgradeSheet } from "@/components/entitlements/upgrade-sheet";
 import { isInsufficientCreditsBody, shortfallFromBody } from "@/lib/credits/credit-events";
 import { openInsufficientCredits } from "@/lib/credits/wallet-store";
+import { PLAN_REQUIRED_EVENT, isPlanRequiredBody, planActionForPath, type PlanRequiredDetail } from "@/lib/credits/plan-required";
+import type { CreditTariff } from "@/lib/credits/config";
+import { useNativeApp } from "@/lib/platform/use-native-app";
+
+/** K2 (bayrak `ui.v2.kullanim`): kabuğun verdiği kullanım bilgisi. Yoksa bugünkü davranış. */
+export type UsageUi = { tariff: CreditTariff; planLocks: boolean };
+
+/** Paket kilidinin kapısı (K2): sunucunun `plus_required` reddiyle aynı. */
+const PLAN_LOCK_GATE: Gate = { state: "locked", reason: "feature_requires_plus", requiredPlan: "plus" };
 
 /*
   Hak sisteminin istemci katmanı (Faz 3B). Plan YALNIZ burada çözülür (`resolvePlan`); bileşenler planı okumaz,
@@ -53,6 +62,8 @@ type EntitlementUi = {
   openSheet: (gate: Gate, action: Action, trigger?: HTMLElement | null) => boolean;
   /** Fiyatları önceden oku (kilitli kapı görününce). */
   prefetchPrices: () => void;
+  /** K2: bayrak açıkken tarife ve kilit bilgisi; kapalıyken null. */
+  usage: UsageUi | null;
 };
 
 const NO_PRICES: PlanPrices = { plusMonthly: null, plusWeekly: null, sigmaMonthly: null };
@@ -62,8 +73,11 @@ export function EntitlementUiProvider({
   prices: givenPrices,
   examDaysLeft = null,
   firstLesson = null,
+  usage = null,
   children,
 }: {
+  /** K2 (bayrak `ui.v2.kullanim`): verilirse kilit rozetleri, sade yükseltme penceresi ve kredi etiketleri. */
+  usage?: UsageUi | null;
   /** Verilirse tarayıcı okumaz (fikstür ve testler). */
   prices?: PlanPrices;
   examDaysLeft?: number | null;
@@ -72,7 +86,12 @@ export function EntitlementUiProvider({
   children: ReactNode;
 }) {
   const account = useStudentShellAccount();
-  const snapshot = useMemo(() => (account ? snapshotFromAccount(account, { firstLesson }) : null), [account, firstLesson]);
+  const planLocks = usage?.planLocks === true;
+  const snapshot = useMemo(
+    () => (account ? snapshotFromAccount(account, planLocks ? { firstLesson, planLocks } : { firstLesson }) : null),
+    [account, firstLesson, planLocks],
+  );
+  const native = useNativeApp();
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const plan = account ? resolvePlan(account).plan : null;
   const planRef = useRef(plan);
@@ -99,11 +118,32 @@ export function EntitlementUiProvider({
     return true;
   }, [prefetchPrices]);
 
+  // K2: sunucu bir işi `plus_required` ile reddedince (istek gözlemcisi) sade yükseltme penceresi açılır.
+  const usageOn = usage !== null;
+  useEffect(() => {
+    if (!usageOn) return;
+    const onRequired = (event: Event) => {
+      const detail = (event as CustomEvent<PlanRequiredDetail>).detail;
+      openSheet(PLAN_LOCK_GATE, planActionForPath(detail?.path));
+    };
+    window.addEventListener(PLAN_REQUIRED_EVENT, onRequired);
+    return () => window.removeEventListener(PLAN_REQUIRED_EVENT, onRequired);
+  }, [usageOn, openSheet]);
+
   const value = useMemo<EntitlementUi>(
-    () => ({ snapshot, prices, examDaysLeft, openSheet, prefetchPrices }),
-    [snapshot, prices, examDaysLeft, openSheet, prefetchPrices],
+    () => ({ snapshot, prices, examDaysLeft, openSheet, prefetchPrices, usage }),
+    [snapshot, prices, examDaysLeft, openSheet, prefetchPrices, usage],
   );
-  const content = sheet ? sheetContent({ reason: sheet.gate.reason, action: sheet.action, gate: sheet.gate, prices, examDaysLeft }) : null;
+  const content = sheet
+    ? sheetContent({
+        reason: sheet.gate.reason,
+        action: sheet.action,
+        gate: sheet.gate,
+        prices,
+        examDaysLeft,
+        ...(usageOn ? { usageV2: true, native } : {}),
+      })
+    : null;
 
   return (
     <Ctx.Provider value={value}>
@@ -186,6 +226,8 @@ export function useOpenFromRefusal(): (body: unknown, action: Action, trigger?: 
         openInsufficientCredits(shortfallFromBody(body) ?? {});
         return true;
       }
+      // K2: paket kilidi (sunucu `plus_required`) yalnız bayrak açıkken pencere açar.
+      if (ui?.usage && isPlanRequiredBody(body)) return ui.openSheet(PLAN_LOCK_GATE, action, trigger);
       const gate = (body as { gate?: Gate } | null)?.gate;
       if (!ui || !gate || typeof gate.reason !== "string") return false;
       return ui.openSheet(gate, action, trigger);

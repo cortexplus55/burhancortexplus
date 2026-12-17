@@ -31,6 +31,10 @@ concurrency:
   group: mobile-build-${{ github.ref }}
   cancel-in-progress: true
 
+# G9 (17 Aralık 2026): GITHUB_TOKEN yalnız okur; hiçbir iş depoya yazmıyor.
+permissions:
+  contents: read
+
 defaults:
   run:
     working-directory: cortex-plus

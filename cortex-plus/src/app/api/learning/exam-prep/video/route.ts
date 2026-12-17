@@ -36,7 +36,7 @@ const bodySchema = z.object({
  * oynatıcı açılır. Merkezi Kredi (3 Aralık 2026): resimli video 20, 1 Dk Çizimli Video 8 Kredi; paket kilidi yok.
  */
 export async function POST(request: Request) {
-  const guard = await withUser(request, { scope: "exam-prep-video", limit: 4, dailyLimit: 12 });
+  const guard = await withUser(request, { scope: "exam-prep-video", limit: 4, dailyLimit: 12, expensive: true });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 

@@ -94,7 +94,6 @@ import { TeacherV3Bar } from "@/components/chat/teacher-v3/teacher-v3-bar";
 import { TeacherV3Composer } from "@/components/chat/teacher-v3/teacher-v3-composer";
 import { TeacherV3Recap } from "@/components/chat/teacher-v3/teacher-v3-recap";
 import { TeacherV3Status } from "@/components/chat/teacher-v3/teacher-v3-thinking";
-import { TeacherV3Turn } from "@/components/chat/teacher-v3/teacher-v3-turn";
 import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcome";
 // Sesli öğretmenin çubuğu ve tahta kartı tembel (4 Aralık 2026, ilk açılış ağırlığı): sayfa açıldıktan sonra boşta.
 import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
@@ -120,7 +119,6 @@ import {
   type TeachModeV2,
   type TutorStyle,
 } from "@/lib/learning/tutor-style";
-import { quickCheckAnswerPrompt } from "@/lib/teacher/quick-check";
 import { v3PlainText } from "@/lib/teacher/v3-reply";
 import { lessonRecapItems } from "@/lib/teacher/lesson-recap";
 import { AUTO_SPEAK_GATE_NAME, readAutoSpeak, writeAutoSpeak } from "@/lib/teacher/auto-speak";
@@ -154,15 +152,16 @@ import "@/styles/parity-sor.css";
 import "@/styles/parity-shell.css";
 import "@/styles/teacher-v2-sohbet.css";
 import "@/styles/teacher-v3.css";
-import type { ChatAction } from "@/lib/ai/chat-material-link";
 import { DailyMoodBubble } from "@/components/companion/daily-mood-bubble";
 import { DAILY_MOOD_EVENT, parseDailyMood, storedFromDailyMood, type DailyMood } from "@/lib/companion/daily-mood";
 import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
-import { V3PathCard, V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
+import { V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
+import { TeacherV3Messages, type V3LocalCard } from "@/components/chat/teacher-v3/teacher-v3-messages";
+import { TeacherFace, TeacherIdentity } from "@/components/chat/teacher-v3/teacher-face";
+import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3-composer";
 import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
 import { lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
-import { MISTAKE_PENDING_LABEL, mistakeRunRequested } from "@/lib/teacher/mistake-run";
 import {
   looksLikeQuestionSet,
   namedQuestionNumber,
@@ -212,19 +211,7 @@ type Message = {
 /** Soru çözücüye giden kaynak: bilgisayardan seçilen dosya ya da telefondan gelen belge. */
 type SolveSource = File | { documentId: string; fileName: string };
 
-type LocalCard =
-  | { kind: "path"; text: string; action: ChatAction }
-  | {
-      kind: "sequence";
-      key: string;
-      line: string;
-      /** Kalan soruların numaraları (kredi düşmeden önce gösterilir; Merkezi Kredi, 3 Aralık 2026). */
-      numbers: string[];
-      textMode: boolean;
-      done: boolean;
-      /** "Sohbette sor" seçilirse sohbete düz mesaj olarak giden metin (yalnız yazılı sorular). */
-      originalText?: string;
-    };
+type LocalCard = V3LocalCard;
 
 /** Çok sorulu sayfanın sırası (istemcide, ekran kapanınca biter). */
 type SequenceState = {
@@ -430,6 +417,8 @@ function ChatPanelSession({
   initialTutorStyle,
   followUser = false,
   teacherV2 = false,
+  teacherFace = false,
+  teacherCharacterId = null,
   quotaHint,
   starterPrompts,
   feedbackEnabled = false,
@@ -518,6 +507,13 @@ function ChatPanelSession({
    * hızlı eylemleri) varsa genel devam önerileri gösterilmez. Kapalıyken bugünkü davranış aynen.
    */
   teacherV2?: boolean;
+  /**
+   * P5 (17 Aralık 2026, bayrak `teacher_face`): öğretmenin yüzü ve adı, yanıt başına tek zengin kart; teacher.v2 de
+   * açıksa v3 görünümü hazırlık sohbetinde de. Kapalıyken bugünkü gibi.
+   */
+  teacherFace?: boolean;
+  /** Hesapta seçili öğretmen karakteri (yoksa varsayılan). Yalnız P5 bayrağıyla çizilir. */
+  teacherCharacterId?: TeacherCharacterId | null;
   quotaHint?: string | null;
   starterPrompts?: { label: string; prompt: string }[];
   /**
@@ -570,8 +566,13 @@ function ChatPanelSession({
    * yok, profil ne olursa olsun); bayrak kapalıyken ya da hazırlık sohbetinde bugünkü `tutorStyle`.
    */
   const v2Main = teacherV2 && !prepId;
-  /** Öğretmen v3 ekranı: bayrak açık, ana sohbet, sınav kabuğu değil. */
-  const v3 = v2Main && !examChrome;
+  /**
+   * Öğretmen v3 ekranı: bayrak açık, ana sohbet, sınav kabuğu değil. P5 bayrağı da açıksa hazırlık sohbetinde de
+   * (yalnız görünüm: istek ve anlatım tarzı hazırlık sohbetinin bugünkü kuralıyla, `v2Main` değişmez).
+   */
+  const prepV3 = teacherV2 && teacherFace && Boolean(prepId);
+  const v3 = (v2Main || prepV3) && !examChrome;
+  const teacherCharacterInfo = teacherCharacter(teacherCharacterId);
   const realtimeParts = useRealtimeParts();
   // "İlk 2 dakika hediye" rozeti (11 Aralık 2026, T-3): yalnız öğretmen v3'te sorulur; hak yoksa ya da okunamazsa yok.
   const voiceGiftEligible = useVoiceGiftEligible(v3);
@@ -903,7 +904,8 @@ function ChatPanelSession({
    * tuvali ve yazma kapsülü; uygulamanın üst ve alt çubukları gizli (teacher-v3.css). Ana ekranın kendisi bugünkü gibi.
    */
   // Ana ekrandaki kapsülden "Konuş" (30 Kasım 2026): sesli ders sohbet çerçevesinde açılır.
-  const v3Thread = v3 && isParitySor && (messages.length > 0 || loading || liveOn);
+  // P5: hazırlık sohbetinde v3 akışı boşken de açık (karşılama cümlesi ve hazır sorular akışın başında).
+  const v3Thread = v3 && isParitySor && (messages.length > 0 || loading || liveOn || prepV3);
   // Aktif sohbet süresi Aktivitelerim'e yazılır; ders seçici yoksa ders adı boş.
   useLearningTimer("chat", showSubjectPicker ? subject : null, messages.length > 0);
 
@@ -2894,7 +2896,8 @@ function ChatPanelSession({
     onSketch: () => openComposerDialog("sketch"),
     onBoard: () => openBoard(),
     ...(dossierPanel ? { onDossier: () => setDossierOpen(true) } : {}),
-    style: { value: teachMode, onChange: chooseTeachMode },
+    // Anlatım tarzı yalnız ana sohbette isteğe gider; hazırlık sohbetinde (P5) seçici gösterilmez.
+    ...(v2Main ? { style: { value: teachMode, onChange: chooseTeachMode } } : {}),
     onCommand: (prompt) => void send(prompt, false, undefined, false, { welcomeAnswer: false }),
   };
   const mathKeyboard = mathOpen ? (
@@ -2984,6 +2987,27 @@ function ChatPanelSession({
             <div className="cx-v3-col">
               {/* Yapay zekâ şeffaflık notu (26 Kasım 2026, mağaza uyumluluğu): konuşmanın başında, sade tek satır. */}
               <AiNotice kind="teacher" className="cx-v3-ai-notice" />
+              {/* P5 (bayrak teacher_face): sohbetin başında seçili öğretmenin yüzü ve adı. */}
+              {teacherFace ? <TeacherIdentity character={teacherCharacterInfo} /> : null}
+              {prepV3 && !welcomeOpen && messages.length === 0 && !loading ? (
+                // Hazırlık sohbetinin boş başlangıcı v3'te: karşılama cümlesi ve hazır sorular (eski görünümdekilerle aynı).
+                <article className="cx-v3-turn cx-v3-turn--teacher" data-face="true">
+                  <TeacherFace character={teacherCharacterInfo} />
+                  {greetingLine ? <p className="cx-v3-greeting">{greetingLine}</p> : null}
+                  {starterPrompts?.length ? (
+                    <div className="cx-v3-haps" role="group" aria-label="Hazır sorular">
+                      {starterPrompts.slice(0, 3).map((item) => (
+                        <button key={item.prompt} type="button" className="cx-v3-hap" disabled={loading} onClick={() => void send(item.prompt)}>
+                          <span className="cx-v3-hap-arrow" aria-hidden>
+                            ↳
+                          </span>
+                          <span>{item.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              ) : null}
               {/* Günlük ruh hali (P1, 12 Aralık 2026): sohbetin başında satır içi hap; ana ekranın üstüne açılmaz. */}
               {welcomeOpen ? moodBubble : null}
               {welcomeOpen ? (
@@ -2996,95 +3020,22 @@ function ChatPanelSession({
                   onResume={resumeFrom}
                 />
               ) : (
-                messages.map((message, index) => {
-                  if (message.local) return null;
-                  if (message.card?.kind === "path") {
-                    return <V3PathCard key={index} text={message.card.text} action={message.card.action} />;
-                  }
-                  if (message.card?.kind === "sequence") {
-                    const card = message.card;
-                    return (
-                      <V3SequenceOffer
-                        key={index}
-                        line={card.line}
-                        numbers={card.numbers}
-                        busy={loading}
-                        done={card.done}
-                        textMode={card.textMode}
-                        onAll={() => void runSequence(card.key, "all")}
-                        onPick={(n) => void runSequence(card.key, { n })}
-                        onChat={card.originalText ? () => sequenceToChat(card.key, card.originalText!) : undefined}
-                      />
-                    );
-                  }
-                  if (message.role === "user") {
-                    return (
-                      <div key={index} className="cx-v3-turn cx-v3-turn--student">
-                        <p className="cx-v3-bubble">{displayUserText(message.content)}</p>
-                      </div>
-                    );
-                  }
-                  if (message.isError) {
-                    return (
-                      <article key={index} className="cx-v3-turn cx-v3-turn--teacher">
-                        <div className="cx-v3-error" role="alert">
-                          <p>{message.content}</p>
-                          {index === lastIndex && !loading ? (
-                            <button type="button" className="cx-v3-chip" onClick={regenerateLast}>
-                              Tekrar dene
-                            </button>
-                          ) : null}
-                        </div>
-                      </article>
-                    );
-                  }
-                  const actions = (
-                    <MessageActions
-                      layout="v3"
-                      content={v3PlainText(message.content)}
-                      messageId={feedbackEnabled ? message.id : undefined}
-                      rating={message.rating ?? null}
-                      onRated={(next) => setRating(index, next)}
-                      speech={{ speaking: speakingIndex === index, onToggle: () => toggleSpeakReply(index, message.content) }}
-                    />
-                  );
-                  if (message.solve) {
-                    return (
-                      <article key={index} className="cx-v3-turn cx-v3-turn--teacher cx-v3-turn--solve">
-                        {message.solveLabel ? <span className="cx-v3-solve-label">{message.solveLabel}</span> : null}
-                        <SolutionView
-                          phase={message.solve}
-                          initialTutorStyle={replyStyle}
-                          onDiscuss={(prompt) => void send(prompt)}
-                          imageSrc={message.solveImage ?? null}
-                          sequenced={Boolean(message.solveLabel)}
-                        />
-                        {actions}
-                      </article>
-                    );
-                  }
-                  const next = messages[index + 1];
-                  const prev = messages[index - 1];
-                  return (
-                    <TeacherV3Turn
-                      key={index}
-                      pendingCardLabel={
-                        message.streamed && prev?.role === "user" && mistakeRunRequested(prev.content) ? MISTAKE_PENDING_LABEL : null
-                      }
-                      content={message.content}
-                      streaming={loading && index === lastIndex}
-                      animate={Boolean(message.streamed)}
-                      waitStartedAt={waitStartedAt}
-                      thoughtMs={message.thoughtMs}
-                      isLast={index === lastIndex}
-                      disabled={loading}
-                      answeredWith={next?.role === "user" ? next.content : null}
-                      onCheckAnswer={(option) => void send(quickCheckAnswerPrompt(option))}
-                      onFollowUp={(question) => void send(question)}
-                      actions={actions}
-                    />
-                  );
-                })
+                <TeacherV3Messages
+                  messages={messages}
+                  loading={loading}
+                  waitStartedAt={waitStartedAt}
+                  replyStyle={replyStyle}
+                  feedbackEnabled={feedbackEnabled}
+                  speakingIndex={speakingIndex}
+                  onSend={(text) => void send(text)}
+                  onRunSequence={(key, choice) => void runSequence(key, choice)}
+                  onSequenceToChat={sequenceToChat}
+                  onRegenerate={regenerateLast}
+                  onRate={setRating}
+                  onToggleSpeak={toggleSpeakReply}
+                  face={teacherFace ? <TeacherFace character={teacherCharacterInfo} /> : null}
+                  oneCard={teacherFace}
+                />
               )}
               {pendingRow ? (
                 <article className="cx-v3-turn cx-v3-turn--teacher">

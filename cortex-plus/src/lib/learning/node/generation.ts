@@ -72,6 +72,9 @@ import type { NodeContext } from "./context";
 import type { StartLocals } from "./start-types";
 import type { StartSource } from "./source";
 import type { StartReserved } from "./reserve";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { PREP_STATION_CONTEXT_FLAG, STATION_CONTEXT_KINDS, loadStationContext, type StationKind } from "@/lib/learning/station-context";
+import { firstTopicFree } from "@/lib/credits/free-plan";
 
 /**
  * Kaydedilemeyen içerik ücretlendirilmez (6 Kasım 2026, güvenlik paketi 1). Motor krediyi `key` ile ayırıp çoğu
@@ -363,6 +366,15 @@ export async function runStartGeneration(
     const oralTask = oralRestTask;
     if (oralTask) runLater(() => fillOralRestLater(service, { attemptId, task: oralTask }));
   };
+  // A4 (bayrak prep_station_context): istasyon bağlam paketi (model yok). Bayrak kapalıyken kurulmaz; istemler aynen.
+  const stationUnitKey = (topic as { id?: string } | null)?.id ?? null;
+  const stationContext =
+    !voiceSession && stationUnitKey && topicLabel !== ALL_TOPICS_LABEL && STATION_CONTEXT_KINDS.has(kind) &&
+    (await isFeatureEnabled(service, PREP_STATION_CONTEXT_FLAG, userId).catch(() => false))
+      ? await loadStationContext(service, { prepId, userId, unitKey: stationUnitKey, unitLabel: topicLabel, stepKind: kind as StationKind })
+      : null;
+  // K4: ücretsiz planda ilk hazırlığın ilk konusu kredisiz (bayrak free_daily_credits; kapalıyken her zaman false).
+  const freeFirstTopic = !prefetch && !voiceSession && (await firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id }));
   const generation: Promise<Record<string, unknown>> = (async () =>
     voiceSession
       ? { type: "voice" }
@@ -378,7 +390,11 @@ export async function runStartGeneration(
               : undefined,
           // İlk dersin önden yazımı kredisiz; model kullanımı `LESSON_PREFETCH` koduyla yazılır.
           ...(prefetch ? { charge: false } : {}),
+          ...(freeFirstTopic ? { charge: false } : {}),
+          // Aşama 5: önden yazımda test, kart ve doğru/yanlış da kredisiz (yalnız imzalı iç istek).
+          ...(prefetch ? { prefetched: true } : {}),
           onFirstToken: markFirstScreen,
+          ...(stationContext ? { stationContext } : {}),
           kind,
           prepTitle: prep.title ?? "Hazırlık",
           topicLabel,

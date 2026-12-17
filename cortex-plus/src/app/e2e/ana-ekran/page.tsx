@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { AnaEkranFixture } from "./fixture";
 import "@/styles/ui-v2-buyume.css";
 import { fixturePlan } from "./plan";
@@ -16,9 +17,9 @@ export const dynamic = "force-dynamic";
 export default async function E2eAnaEkranPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ogretmen?: string; durum?: string; plan?: string; hazirlik?: string; konu?: string; hak?: string; kota?: string; buyume?: string; konus?: string; ruh?: string; mobil?: string }>;
+  searchParams: Promise<{ ogretmen?: string; durum?: string; plan?: string; hazirlik?: string; konu?: string; hak?: string; kota?: string; buyume?: string; konus?: string; ruh?: string; mobil?: string; yuz?: string; ad?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <AnaEkranFixture
@@ -28,6 +29,10 @@ export default async function E2eAnaEkranPage({
       conversation={params.durum === "sohbet" || params.durum === "cevapsiz" || params.durum === "ogretim" || params.durum === "ozet" || params.durum === "yoklama"}
       teaching={params.durum === "ogretim"}
       teacherV2={params.ogretmen === "v2"}
+      // P5 (`&yuz=1`, ya da `&yuz=aras|duru`): öğretmenin yüzü ve tek kartlı cevap (bayrak teacher_face).
+      teacherFace={Boolean(params.yuz)}
+      cards={params.ogretmen === "v2" && params.durum === "kartlar"}
+      teacherCharacterId={params.yuz === "aras" || params.yuz === "duru" ? params.yuz : null}
       quickCheck={params.ogretmen === "v2" && params.durum === "yoklama"}
       summary={params.durum === "ozet"}
       unanswered={params.durum === "cevapsiz"}
@@ -41,6 +46,7 @@ export default async function E2eAnaEkranPage({
       growth={params.buyume === "1"}
       moodBubble={params.ruh === "1"}
       mobile={params.mobil === "1"}
+      planV2={params.ad === "v2"}
     />
   );
 }

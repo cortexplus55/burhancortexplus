@@ -367,7 +367,7 @@ function fastPathDecision(
     needsGpt4o: false,
     needsDailyReplan: false,
     misconceptionSeverity: 0,
-    modelRecommendation: "gpt-4o-mini",
+    modelRecommendation: "standard",
     confidence: 0.95,
     probabilities: { next_action: 0.95 },
     latencyMs: 0,

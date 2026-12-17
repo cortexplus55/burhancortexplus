@@ -149,10 +149,10 @@ export async function generateAdaptiveJson<T>(input: {
       };
     }
 
-    // Pass 3: escalate to gpt-4o
-    if (input.routerEnabled && model !== "gpt-4o") {
+    // Pass 3: güçlü katmana çık
+    if (input.routerEnabled && model !== "advanced") {
       reasons.push("REPEATED_MINI_FAILURE");
-      model = "gpt-4o";
+      model = "advanced";
       modelId = (env.OPENAI_ADVANCED_MODEL || LIVE_MODELS.strong) as string;
       const third = await chatJson(client, modelId, input.system, repairUser);
       void recordUsage(input.service, {

@@ -21,6 +21,8 @@ export type InsufficientCreditsDetail = Partial<CreditShortfall> & {
   message?: string | null;
   /** Ödemeden sonra dönülecek sayfa (verilmezse pencerenin açıldığı sayfa). */
   returnPath?: string | null;
+  /** K2: 402'yi döndüren adres (istek gözlemcisi yazar; daha ucuz yol önerisi için). */
+  sourcePath?: string | null;
 };
 
 /**

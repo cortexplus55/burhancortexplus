@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { KurucuFixture } from "./fixture";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
  * sayfasının kurucu kartı). Rozet her yerde Sigma görünümünde olmalı.
  */
 export default async function E2eKurucuPage({ searchParams }: { searchParams: Promise<{ ekran?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const { ekran } = await searchParams;
   return <KurucuFixture screen={ekran === "ayarlar" || ekran === "pay" ? ekran : "krediler"} />;
 }

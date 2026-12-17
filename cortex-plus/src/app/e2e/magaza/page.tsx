@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
 import { AccountDeletionPanel } from "@/components/profile/account-deletion-panel";
 import { storeOffersFromPlans } from "@/lib/billing/store-products";
@@ -23,7 +24,7 @@ export default async function E2eMagazaPage({
 }: {
   searchParams: Promise<{ platform?: string; ekran?: string; deneme?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   if (params.ekran === "silme") {
     return (

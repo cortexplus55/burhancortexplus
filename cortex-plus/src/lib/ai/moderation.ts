@@ -2,6 +2,7 @@ import "server-only";
 import OpenAI from "openai";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { env } from "@/lib/env";
+import { CRISIS_SUPPORT_MESSAGE, HARMFUL_REQUEST_MESSAGE } from "@/lib/safety/crisis-copy";
 
 /**
  * İçerik denetimi.
@@ -42,24 +43,16 @@ const BLOCK_CATEGORIES = new Set([
 /** Öğrencinin kendisiyle ilgili olabilecek sinyaller. */
 const SUPPORT_CATEGORIES = new Set(["self-harm", "self-harm/intent"]);
 
-const BLOCK_MESSAGE =
-  "Bu konuda yardımcı olamam. Dersinle ilgili bir şey sorarsan seve seve " +
-  "birlikte çalışırız.";
+/** Metin tek kaynakta (`safety/crisis-copy.ts`, G3). */
+const BLOCK_MESSAGE = HARMFUL_REQUEST_MESSAGE;
 
 /**
  * Kendine zarar sinyalinde soğuk bir ret, yardım isteyen bir gence kapıyı
  * kapatmak olur. Yanıt reddetmiyor, karşısındakini yalnız bırakmıyor ve
  * arayabileceği yeri söylüyor.
  */
-const SUPPORT_MESSAGE =
-  "Yazdıkların aklıma takıldı ve seni gerçekten önemsiyorum. Şu an zor bir " +
-  "şey yaşıyorsan bunu tek başına taşımak zorunda değilsin.\n\n" +
-  "Güvendiğin bir yetişkinle — ailenden biri, bir öğretmenin ya da okul " +
-  "rehberlik servisi — konuşabilir misin? Ayrıca **ALO 183** Sosyal Destek " +
-  "Hattı'nı günün her saati ücretsiz arayabilirsin. Kendine zarar verme " +
-  "tehlikesi varsa hemen **112**'yi ara.\n\n" +
-  "Hazır olduğunda buradayım; dersine devam etmek istersen birlikte " +
-  "bakabiliriz.";
+/** Destek yanıtı ALO 183 ve 112'yi söyler; metin tek kaynakta (`safety/crisis-copy.ts`, G3). */
+const SUPPORT_MESSAGE = CRISIS_SUPPORT_MESSAGE;
 
 /**
  * İşaretlenen kategorilerden karara. Ağ çağrısından ayrı duruyor ki hangi

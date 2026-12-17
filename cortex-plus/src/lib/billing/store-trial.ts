@@ -103,8 +103,8 @@ export function trialTimeline(start: Date, priceKurus: number, days: number = ST
 export const TRIAL_CTA = `${STORE_TRIAL_DAYS} gün ücretsiz dene`;
 
 /** Deneme sonrası fiyat ve iptal kuralı (ekranda düğmenin hemen altında, aynı okunurlukta). */
-export function trialPriceLine(priceKurus: number): string {
-  return `Sonra ${formatTryWhole(priceKurus)} / ay. Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.`;
+export function trialPriceLine(priceKurus: number, storePrice?: string | null): string {
+  return `Sonra ${storePrice || formatTryWhole(priceKurus)} / ay. Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.`;
 }
 
 /** Teklif ekranının fiyat kartı. */

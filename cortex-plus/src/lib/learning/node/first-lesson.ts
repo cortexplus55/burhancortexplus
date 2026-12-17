@@ -30,6 +30,19 @@ import { resolveStartSource } from "@/lib/learning/node/source";
 import { runStartGeneration } from "@/lib/learning/node/generation";
 import type { NodeContext } from "./context";
 import type { StartLocals } from "./start-types";
+import { firstTopicFree } from "@/lib/credits/free-plan";
+import { difficultyFromFamiliarity } from "@/lib/learning/lesson-open";
+import { NEXT_STEP_KINDS, NEXT_STEP_READY_WAIT_MS, isNextStepPrefetchNode } from "@/lib/learning/next-step-prefetch-core";
+
+/**
+ * Önden yazılan düğüm mü: ilk dersin önden yazımı (T-2) ya da Aşama 5'in bir sonraki adımı (bayrak prep_engine_prefetch;
+ * ders, konu testi, doğru/yanlış, kartlar). Ders her iki yolda da yeni ders motoru (`teachingV2`) ister.
+ */
+export function prefetchableNode(kind: string, sessionMeta: unknown, teachingV2: boolean): boolean {
+  if (kind === "lesson" && !teachingV2) return false;
+  if (kind === "lesson" && isFirstLessonPrefetchNode(sessionMeta)) return true;
+  return NEXT_STEP_KINDS.has(kind) && isNextStepPrefetchNode(sessionMeta);
+}
 
 const ATTEMPT_COLUMNS =
   "id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at";
@@ -42,7 +55,7 @@ function skipped(reason: string): NextResponse {
 /** İç istek: işaretli ilk dersi kredisiz yazar. Öğrenci düğümü açtıysa ya da yazım sürüyorsa hiçbir şey yapmaz. */
 export async function runFirstLessonPrefetch(context: NodeContext): Promise<NextResponse> {
   const { userId, service, prepId, nodeId, node, kind, teachingV2, familiarity, sessionMeta, topic, topicDocumentId, topicNodeId, topicSourceRefs, topicLabel, topicWiden, title } = context;
-  if (kind !== "lesson" || !teachingV2 || !isFirstLessonPrefetchNode(node.session_meta)) return skipped("not_first_lesson");
+  if (!prefetchableNode(kind, node.session_meta, teachingV2)) return skipped("not_first_lesson");
   const { data: attempts } = await service.from("exam_prep_node_attempts").select("id").eq("node_id", nodeId).limit(1);
   if (attempts?.length) return skipped("lesson_opened");
   const sourced = await resolveStartSource(context, {
@@ -84,30 +97,39 @@ type ServeState = Pick<StartLocals, "topic" | "topicLabel" | "title" | "clientRe
 
 /** Öğrencinin açılışı: önden yazılmış ders varsa onu verir (hazır ya da devralınan); yoksa null (soğuk yazım). */
 export async function serveFirstLessonPrefetch(context: NodeContext, state: ServeState): Promise<NextResponse | null> {
-  const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, prep, node, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
+  const { userId, service, requestStarted, parsed, prepId, nodeId, lessonFormat, prep, node, kind, difficulty, familiarity, mood, lessonReviewCards, teachingV2 } = context;
   const { topic, topicLabel, title } = state;
-  if (kind !== "lesson" || !isFirstLessonPrefetchNode(node.session_meta)) return null;
+  if (!prefetchableNode(kind, node.session_meta, teachingV2)) return null;
+  // Test, kart, doğru/yanlış: önden yazım düğümün varsayılan zorluğuyla yazıldı; öğrenci başka zorluk seçtiyse soğuk yazım.
+  if (kind !== "lesson" && difficulty !== difficultyFromFamiliarity(familiarity)) return null;
   const row = await peekFirstLessonPrefetch(service, {
     userId,
     nodeId,
     familiarity,
-    // Yazım yeni başladıysa ilk ekranı beklenir (yenisini başlatmak her zaman daha uzun sürer).
-    waitMs: parsed.data.lessonStream === true ? FIRST_LESSON_ADOPT_WAIT_MS : 0,
+    // Ders: yazım yeni başladıysa ilk ekranı beklenir. Öbür türler parça parça açılmaz: hazır olması beklenir (aynı
+    // adım iki kez yazılmasın, Aşama 5).
+    waitMs: kind !== "lesson" ? NEXT_STEP_READY_WAIT_MS : parsed.data.lessonStream === true ? FIRST_LESSON_ADOPT_WAIT_MS : 0,
   }).catch(() => null);
   if (!row) return null;
-  // Devralma yalnız parça parça açılan istemcide (ekran `progress` ile yoklar).
-  if (row.status === "building" && (parsed.data.lessonStream !== true || !row.payload)) return null;
+  // Devralma yalnız derste ve parça parça açılan istemcide (ekran `progress` ile yoklar).
+  if (row.status === "building" && (kind !== "lesson" || parsed.data.lessonStream !== true || !row.payload)) return null;
 
   const requestId = state.clientRequestId ?? crypto.randomUUID();
-  const reservation = await reserveCredits(service, userId, actionForKind(kind), firstLessonCreditKey({ userId, nodeId, clientRequestId: requestId }));
-  if (!reservation.ok) {
+  // K4: ücretsiz planda ilk konu kredisiz (bayrak free_daily_credits; kapalıyken bugünkü 5 kredi).
+  const free = await firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id });
+  const reservation = free
+    ? null
+    : await reserveCredits(service, userId, actionForKind(kind), firstLessonCreditKey({ userId, nodeId, clientRequestId: requestId }));
+  if (reservation && !reservation.ok) {
     // Kredi yetmiyor: hazır ders yerinde kalır, öğrenci kredi alınca açar.
     return reservation.reason === "insufficient_credits" ? creditRefusalResponse(reservation) : errorResponse(409, "generation_in_progress");
   }
-  const settle = (saved: boolean, site: string) =>
-    (saved ? commitCredits : refundCredits)(service, reservation.reservationId).catch(
+  const settle = async (saved: boolean, site: string) => {
+    if (!reservation) return;
+    await (saved ? commitCredits : refundCredits)(service, reservation.reservationId).catch(
       onNodeFailure("node_credit_settle_failed", { reservationId: reservation.reservationId, outcome: saved ? "commit" : "refund", site }),
     );
+  };
 
   const taken = row.status === "ready" ? await takeFirstLessonReady(service, { userId, nodeId }) : null;
   if (row.status === "ready" && !taken) {
@@ -157,7 +179,7 @@ export async function serveFirstLessonPrefetch(context: NodeContext, state: Serv
   if (finished) {
     await settle(true, taken ? "first_lesson_ready" : "first_lesson_adopt_finished");
     const topicId = topic?.id ?? finished.topicId;
-    if (topicId) await saveTopicLesson(service, { prepId, topicId, payload: finished.payload });
+    if (kind === "lesson" && topicId) await saveTopicLesson(service, { prepId, topicId, payload: finished.payload });
   }
   await upsertGenerationJob(service, {
     userId,
@@ -173,7 +195,7 @@ export async function serveFirstLessonPrefetch(context: NodeContext, state: Serv
   if (node.status !== "done" && node.status !== "skipped") await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId);
   const ms = Date.now() - requestStarted;
   const adopted = !finished;
-  console.info("first_lesson_prefetch_served", { nodeId, adopted, ms });
+  console.info("first_lesson_prefetch_served", { nodeId, kind, adopted, ms });
   after(() => recordOpenTiming(service, { userId, kind, path: adopted ? "adopted" : "ready", ms }));
   after(() => recordLessonTiming(service, { userId, kind, path: adopted ? "prefetch_adopted" : "prefetch_ready", openMs: ms }));
   return NextResponse.json({

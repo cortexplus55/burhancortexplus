@@ -29,6 +29,8 @@ import { runFounderTaxReminders, type TaxRunSummary } from "@/lib/founder-cockpi
 import { runAppleDailyTasks, type AppleDailySummary } from "@/lib/auth/apple-daily";
 import { runRetentionSweep, type RetentionSummary } from "@/lib/privacy/retention";
 import { loadStoreTrialMarks } from "@/lib/billing/store-trial-server";
+import { reportTopicStateShadow } from "@/lib/learning/topic-state-store";
+import { reportDecisionShadow } from "@/lib/learning/decide-next-store";
 import { STORE_TRIAL_RENEWAL_GRACE_MS, storeTrialEndedNotice } from "@/lib/billing/store-trial";
 
 export const dynamic = "force-dynamic";
@@ -328,6 +330,11 @@ export async function GET(request: Request) {
   } catch {
     logOpsEvent("subscription_sync_failed", { stage: "retention" });
   }
+  // Tek hazırlık puanı (Hazırlık Motoru Aşama 6, gölge mod): son 24 saatte yazılan ünite puanlarının ekrandaki eski
+  // ölçüyle farkı günlüğe (`prep_topic_state_shadow_report`). Yalnız okur; tablo yoksa susar.
+  const topicStateShadow = await reportTopicStateShadow(service, now).catch(() => null);
+  // Sıradaki adım kararı (Aşama 7, gölge mod): kural dağılımı ve bugünkü yolla uyuşma (`prep_decisions_shadow_report`).
+  const decisionShadow = await reportDecisionShadow(service, now).catch(() => null);
 
   return NextResponse.json({
     scanned: rows.length,
@@ -347,5 +354,7 @@ export async function GET(request: Request) {
     vectorLifecycle,
     founderTax,
     apple,
+    topicStateShadow,
+    decisionShadow,
   });
 }

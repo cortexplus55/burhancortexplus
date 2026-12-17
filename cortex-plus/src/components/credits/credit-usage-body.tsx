@@ -38,7 +38,7 @@ export function CreditPools({ summary }: { summary: WalletSummary | null }) {
   return (
     <div className="cx-credit-pools" data-testid="credit-pools" aria-busy={summary ? undefined : true}>
       <div className="cx-credit-pool">
-        <span className="cx-credit-pool-label">Paket Kredisi</span>
+        <span className="cx-credit-pool-label">{summary?.freeDaily ? "Bugünkü kredi" : "Paket Kredisi"}</span>
         <strong className="cx-credit-pool-value">{period?.value ?? "–"}</strong>
         <span className="cx-credit-pool-note">{period?.note ?? "Okunuyor…"}</span>
       </div>

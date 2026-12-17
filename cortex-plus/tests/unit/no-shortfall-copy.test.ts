@@ -59,7 +59,7 @@ describe("no shortfall copy", () => {
 
   it("the deneme fixture page is closed unless the e2e flag is set", () => {
     const page = readFileSync("src/app/e2e/deneme/page.tsx", "utf8");
-    expect(page).toContain('E2E_FIXTURE !== "1"');
+    expect(page).toContain("if (!e2eFixturesEnabled()) notFound();");
     expect(page).toContain("notFound");
     expect(page).toContain("ParityExamRunner");
   });

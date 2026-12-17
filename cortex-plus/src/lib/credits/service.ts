@@ -9,6 +9,7 @@ import { actionCreditCost, featureForAction } from "@/lib/credits/config";
 import { parseDocumentReservationKey } from "@/lib/documents/document-reservation-key";
 import { SPEND_CAP_CODE, spendBreakerBlocks } from "@/lib/billing/spend-breaker";
 import { failClosedBlocks } from "@/lib/abuse/fail-closed";
+import { freePlanLocks } from "@/lib/credits/free-plan";
 import { HOURLY_LIMIT_CODE, creditTariff, hourlyCreditLimitHit } from "@/lib/credits/tariff";
 import { PHOTO_ABUSE_CODE, photoAbuseBlocked } from "@/lib/billing/photo-abuse-guard";
 
@@ -61,6 +62,7 @@ export function refusalCode(result: { reason: string; refusal?: FreeRefusal }): 
   if (result.refusal?.kind === "spend_cap") return SPEND_CAP_CODE;
   if (result.refusal?.kind === "photo_abuse") return PHOTO_ABUSE_CODE;
   if (result.refusal?.kind === "rate") return HOURLY_LIMIT_CODE;
+  if (result.refusal?.kind === "plus_required") return "plus_required";
   if (result.reason === "insufficient_credits") return INSUFFICIENT_CREDITS_CODE;
   return result.reason;
 }
@@ -122,6 +124,10 @@ export async function reserveCredits(
       ? (options.amountV2 ?? options.amount ?? actionCreditCost(actionCode, quantity, "v2"))
       : (options.amount ?? actionCreditCost(actionCode, quantity));
   if (amount === null) return { ok: false, reason: "document_too_large" };
+  // K4: ücretsiz planda (bayrak free_daily_credits) Pro'ya özel işler kredisi olsa bile kapalı.
+  if (amount > 0 && (await freePlanLocks(service, userId, actionCode))) {
+    return { ok: false, reason: "insufficient_credits", refusal: { kind: "plus_required" } };
+  }
   if (tariff === "v2" && (await hourlyCreditLimitHit(userId, amount))) {
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "rate" } };
   }

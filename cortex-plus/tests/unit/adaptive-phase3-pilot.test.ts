@@ -340,14 +340,14 @@ describe("Phase3 pilot — GPT-4o-mini default routing", () => {
       routerEnabled: true,
       jevNeedsGpt4o: false,
     });
-    expect(base.model).toBe("gpt-4o-mini");
+    expect(base.model).toBe("standard");
 
     const escalated = routeTutorModel({
       routerEnabled: true,
       jevNeedsGpt4o: true,
       repeatedConfusion: true,
     });
-    expect(escalated.model).toBe("gpt-4o");
+    expect(escalated.model).toBe("advanced");
     expect(escalated.reasons.length).toBeGreaterThan(0);
   });
 });

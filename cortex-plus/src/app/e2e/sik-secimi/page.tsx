@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { publicNodePayload } from "@/lib/learning/node/payload";
 import { stripAnswerKeyForActiveExam } from "@/lib/learning/active-exam-seal";
 import { studentSafePayload } from "@/lib/learning/student-safe-text";
@@ -74,7 +75,7 @@ function storedPayload(sira: string, options: { long?: boolean; multiFlag?: bool
 }
 
 export default async function SikSecimiPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const sira = params.sira === "karisik" ? "karisik" : "duz";
   const stored = storedPayload(sira, { long: params.uzun === "1", multiFlag: params.coklu === "1" });

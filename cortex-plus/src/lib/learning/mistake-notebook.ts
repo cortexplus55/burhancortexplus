@@ -299,10 +299,15 @@ export async function recordMistakes(
   });
 
   const bump = async (hit: { id: string; wrongCount: number }) => {
-    const { error } = await service
-      .from("mistake_entries")
-      .update({ wrong_count: hit.wrongCount + 1, correct_streak: 0, mastered_at: null })
-      .eq("id", hit.id);
+    // Hazırlık Motoru Aşama 7 (19 Kasım denetimi): sayaç tek SQL ifadesiyle artar; aynı anda iki yanlışta artış
+    // kaybolmaz. İşlev yoksa (göç uygulanmadıysa) bugünkü güncelleme.
+    const atomic = await service.rpc("bump_mistake_wrong_count", { p_entry_id: hit.id, p_user_id: userId });
+    const { error } = missingFunction(atomic.error)
+      ? await service
+          .from("mistake_entries")
+          .update({ wrong_count: hit.wrongCount + 1, correct_streak: 0, mastered_at: null })
+          .eq("id", hit.id)
+      : atomic;
     if (error) {
       logWriteFailure("update", error, {});
       firstError ??= error.message ?? "update_failed";
@@ -421,6 +426,12 @@ export type ReviewState = {
   masteredAt: string | null;
 };
 
+/** Göç uygulanmadıysa (işlev yok) bugünkü yola düşülür. */
+function missingFunction(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === "PGRST202" || error.code === "42883" || /could not find the function|does not exist/i.test(error.message ?? "");
+}
+
 /**
  * Bir yanıtın defterdeki durumu nasıl değiştirdiği.
  *
@@ -485,7 +496,7 @@ export async function reviewMistake(
     : (data.correct_answer as string | null)?.trim() === answer.trim();
   const now = new Date().toISOString();
 
-  const next = nextReviewState(
+  let next = nextReviewState(
     {
       correctStreak: (data.correct_streak as number) ?? 0,
       reviewCount: (data.review_count as number) ?? 0,
@@ -495,17 +506,36 @@ export async function reviewMistake(
     now,
   );
 
-  await supabase
-    .from("mistake_entries")
-    .update({
-      correct_streak: next.correctStreak,
-      review_count: next.reviewCount,
-      wrong_count: next.wrongCount,
-      mastered_at: next.masteredAt,
-      last_reviewed_at: now,
-    })
-    .eq("id", entryId)
-    .eq("user_id", userId);
+  // Hazırlık Motoru Aşama 7 (19 Kasım denetimi): sayaçlar tek SQL ifadesiyle (aynı anda iki cevapta artış kaybolmaz).
+  // İşlev yoksa bugünkü oku-değiştir-yaz.
+  const atomic = await supabase.rpc("record_mistake_review", {
+    p_entry_id: entryId,
+    p_user_id: userId,
+    p_correct: correct,
+    p_mastery_streak: MASTERY_STREAK,
+    p_now: now,
+  });
+  const stored = Array.isArray(atomic.data) ? (atomic.data[0] as Record<string, unknown> | undefined) : undefined;
+  if (!atomic.error && stored) {
+    next = {
+      correctStreak: Number(stored.correct_streak ?? next.correctStreak),
+      reviewCount: Number(stored.review_count ?? next.reviewCount),
+      wrongCount: Number(stored.wrong_count ?? next.wrongCount),
+      masteredAt: (stored.mastered_at as string | null) ?? null,
+    };
+  } else if (missingFunction(atomic.error)) {
+    await supabase
+      .from("mistake_entries")
+      .update({
+        correct_streak: next.correctStreak,
+        review_count: next.reviewCount,
+        wrong_count: next.wrongCount,
+        mastered_at: next.masteredAt,
+        last_reviewed_at: now,
+      })
+      .eq("id", entryId)
+      .eq("user_id", userId);
+  }
 
   return {
     correct,

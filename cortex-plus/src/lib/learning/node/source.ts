@@ -1,4 +1,4 @@
-import { parseTutorStyle, tutorStyleLabel } from "@/lib/learning/tutor-style";
+import { parseTutorStyle, tutorStylePromptLabel } from "@/lib/learning/tutor-style";
 /**
  * Açılışın kaynağı: hazırlığın belgeleri, öğretmen analizi, konunun kendi sayfaları (öğretmen motorları), sözlü
  * "Tüm sınav" dengeli kaynağı, podcast korpusu. Belgeli hazırlıkta boş kaynak üretime gitmez.
@@ -498,7 +498,7 @@ export async function rewriteBasisText(service: Parameters<typeof poolSourceText
     poolSourceText(service, { prefs, topicLabels: [topicLabel], maxChars: REWRITE_SUMMARY_CHARS }).catch(() => ""),
     userId
       ? Promise.resolve(service.from("profiles").select("tutor_style").eq("id", userId).maybeSingle())
-          .then(({ data }) => tutorStyleLabel(parseTutorStyle((data as { tutor_style?: unknown } | null)?.tutor_style)))
+          .then(({ data }) => tutorStylePromptLabel(parseTutorStyle((data as { tutor_style?: unknown } | null)?.tutor_style)))
           .catch(() => "")
       : Promise.resolve(""),
   ]);

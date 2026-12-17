@@ -1,26 +1,42 @@
 export type TutorStyle = "step_by_step" | "hints_first" | "direct_solve";
 
+/**
+ * Stil adları (P5, 17 Aralık 2026, denetim planı): ekranda her yerde aynı üç ad, tek sabitten. Seçiciler, açıklama
+ * satırları, kayıt ve profil ekranları ve soru çözücünün görünümleri buradan okur. İstem metinleri bu adları kullanmaz
+ * (`promptTitle`): model ne aldıysa onu almaya devam eder.
+ */
+export const TUTOR_STYLE_NAMES: Record<TutorStyle, string> = {
+  hints_first: "Sokratik",
+  step_by_step: "Adım Adım",
+  direct_solve: "Doğrudan Çöz",
+};
+
 export const TUTOR_STYLE_OPTIONS: {
   id: TutorStyle;
   title: string;
+  /** İstemdeki "Anlatım tercihi" satırının bugünkü ifadesi (değişmez; ekranda gösterilmez). */
+  promptTitle: string;
   body: string;
   emoji: string;
 }[] = [
   {
     id: "step_by_step",
-    title: "Adım adım anlat",
+    title: TUTOR_STYLE_NAMES.step_by_step,
+    promptTitle: "Adım adım anlat",
     body: "Her adımı gerekçesiyle birlikte, sırayla ilerleriz.",
     emoji: "🪜",
   },
   {
     id: "hints_first",
-    title: "Önce ipucu ver",
+    title: TUTOR_STYLE_NAMES.hints_first,
+    promptTitle: "Önce ipucu ver",
     body: "Cevabı hemen vermeden düşünmen için ipuçlarıyla yönlendiririm.",
     emoji: "💡",
   },
   {
     id: "direct_solve",
-    title: "Doğrudan çöz",
+    title: TUTOR_STYLE_NAMES.direct_solve,
+    promptTitle: "Doğrudan çöz",
     body: "Net sorularda hızlıca tam çözüme gideriz.",
     emoji: "⚡",
   },
@@ -42,21 +58,22 @@ export const LIVE_TUTOR_STYLE_OPTIONS: {
 }[] = [
   {
     id: "hints_first",
-    label: "Sokratik (Önce İpucu)",
-    short: "Sokratik",
+    label: TUTOR_STYLE_NAMES.hints_first,
+    short: TUTOR_STYLE_NAMES.hints_first,
     emoji: "💡",
     description: "Cevabı hemen vermez; ipucu ve yönlendirici sorularla çözümü senin bulmanı sağlar.",
   },
   {
     id: "step_by_step",
-    label: "Adım Adım",
-    short: "Adım Adım",
+    label: TUTOR_STYLE_NAMES.step_by_step,
+    short: TUTOR_STYLE_NAMES.step_by_step,
     emoji: "🪜",
     description: "Çözümü tek seferde dökmez; 1. adımdan başlar ve sen 'Devam et' dedikçe sıradaki adıma geçer.",
   },
   {
     id: "direct_solve",
-    label: "Doğrudan Çöz",
+    label: TUTOR_STYLE_NAMES.direct_solve,
+    // Yalnız telefonda hapın görünen kısaltması (375 px'te satır iki sırada kalsın); ad ve ekran okuyucu tam adı okur.
     short: "Çöz",
     emoji: "⚡",
     description: "Tüm işlem adımlarını ve nihai sonucu tek mesajda eksiksiz gösterir.",
@@ -167,8 +184,13 @@ export function tutorStylePrompt(style: TutorStyle): string {
 
 export function tutorStyleLabel(style: TutorStyle): string {
   return (
-    TUTOR_STYLE_OPTIONS.find((o) => o.id === style)?.title ?? "Adım adım anlat"
+    TUTOR_STYLE_OPTIONS.find((o) => o.id === style)?.title ?? TUTOR_STYLE_NAMES.step_by_step
   );
+}
+
+/** İstemdeki "Anlatım tercihi" ifadesi (P5'ten önceki adlar, bayt bayt aynı). */
+export function tutorStylePromptLabel(style: TutorStyle): string {
+  return TUTOR_STYLE_OPTIONS.find((o) => o.id === style)?.promptTitle ?? "Adım adım anlat";
 }
 
 /*
@@ -221,15 +243,15 @@ export const DEFAULT_TEACH_MODE_V2: TeachModeV2 = TEACH_MODE_TUTOR;
 export const TEACH_MODE_V2_OPTIONS: { id: TeachModeV2; label: string; short: string; emoji: string; description: string }[] = [
   {
     id: TEACH_MODE_TUTOR,
-    label: "Adım Adım Öğret",
-    short: "Adım Adım",
+    label: TUTOR_STYLE_NAMES.step_by_step,
+    short: TUTOR_STYLE_NAMES.step_by_step,
     emoji: "🪜",
     description: "Özel ders gibi: kısa anlatır, tek soruyla seni bir sonraki adıma götürür. Takılırsan ipucu verir, istersen cevabı gösterir.",
   },
   {
     id: TEACH_MODE_SUMMARY,
-    label: "Hızlı Özet",
-    short: "Hızlı Özet",
+    label: TUTOR_STYLE_NAMES.direct_solve,
+    short: TUTOR_STYLE_NAMES.direct_solve,
     emoji: "⚡",
     description: "Doğrudan, kısa ve eksiksiz: çözümün ya da konunun özünü tek mesajda verir.",
   },

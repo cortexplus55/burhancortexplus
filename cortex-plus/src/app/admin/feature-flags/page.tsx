@@ -54,6 +54,12 @@ const KNOWN = [
       "Açıkken yanlış yapılan sorular ve dersin sınav noktaları 1-3-7-14 gün sonra hazırlık sayfasında yeniden sorulur. Kapatırsan yeni tekrar yazılmaz, kart ve hatırlatma görünmez; kayıtlar silinmez.",
   },
   {
+    key: "prep_engine_prefetch",
+    label: "Hazırlık Motoru: bir sonraki adımı önden üret (A5)",
+    description:
+      "Açıkken (öğrencinin hesabında, kalıcı iş kuyruğu bayrağıyla birlikte): öğrenci bir adımı bitirince yolun bir sonraki adımı (ders, konu testi, doğru/yanlış, kartlar) arka planda kredisiz yazılır; kredi öğrenci açınca düşer. Podcast ve video önden yazılmaz. Öğrenci başına günde en çok 6; aylık maliyet tavanına uyar. Öğrenci iş koşmadan açarsa iş iptal edilir. Kapatırsan bugünkü davranış.",
+  },
+  {
     key: "prep_engine_jobs",
     label: "Hazırlık Motoru: kalıcı iş kuyruğu",
     description:
@@ -78,10 +84,58 @@ const KNOWN = [
       "Açıkken: Sınıfla Paylaş belge yüklenmiş hazırlıkta yalnız konu başlıklarını kopyalar (belgeden üretilen ders gitmez); /telif-bildirimi sayfası ve formu açılır; Ayarlar'da Verilerimi indir görünür; günlük bakım kötüye kullanım ve üretim hatası kayıtlarını 180 gün sonra siler. Hukuki metinlerin 17 Aralık sürümü yayındayken açılmalı. 13 yaş altı seçeneği ayrı bir Vercel ortam değişkeniyle açılır (DEVIR.md).",
   },
   {
+    key: "teacher_face",
+    label: "Öğretmenin yüzü ve tek kartlı cevap (P5)",
+    description:
+      "Açıkken (öğrencinin hesabında): öğretmen sohbetinin başında seçili öğretmenin yüzü ve adı, yanıtlarda küçük yüz; bir yanıtta en çok bir zengin kart, gerisi Daha fazla göster arkasında; Bilge'nin üslup satırı da isteme girer; öğretmen hissi bayrağı da açıksa yeni sohbet görünümü hazırlık sohbetinde de. Kapatırsan bugünkü davranış.",
+  },
+  {
+    key: "rate_limit_strict",
+    label: "Ortak sayaç yokken pahalı işleri durdur (G9)",
+    description:
+      "Açıkken (öğrencinin hesabında): canlıda ortak hız sayacı (Upstash) yokken ya da kesikken tahta, video, podcast ve deneme üretimi \"Sistem şu an yoğun\" ile durur, kredi düşmez; ucuz işler sürer. Kurucu muaf. Durdurulan her uç Sentry'ye uyarı düşer. Kapatırsan bugünkü davranış.",
+  },
+  {
+    key: "prep_station_context",
+    label: "İstasyon bağlam paketi (Hazırlık Motoru A4)",
+    description:
+      "Açıkken (öğrencinin hesabında): ders, kartlar, doğru/yanlış, konu testi, podcast ve sözlü bir önceki istasyonu bilerek yazılır (24 saat kuralı, önceki konudan köprü, anlatılmış ve henüz anlatılmamış terimler, tek zayıf nokta). Belge metni istemlere sınırlayıcıyla girer, içindeki talimatlara uyulmaz; sesli öğretmenin web aramasına yalnız konu gider. Omurga (prep_spine_shadow) yoksa paket yalnız 24 saat kuralını ve zayıf noktayı taşır. Model çağrısı eklemez.",
+  },
+  {
+    key: "prep_engine_decide",
+    label: "Hazırlık Motoru: sıradaki adım kararı (gölge, A7)",
+    description:
+      "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca sıradaki adım kuralla seçilir (sınav çok yakınsa en zayıf ünite ya da yazılı deneme; önkoşul ünitedeki açık zayıflık; tekrarı gelmiş kartlar; son testi eşiğin altında kalan ünite; yoksa planın sıradaki adımı) ve tek cümlelik gerekçesiyle kaydedilir. Ekran bugünkü sırayı gösterir; günlük bakım turu kural dağılımını ve bugünkü yolla uyuşmayı günlüğe yazar. Tek hazırlık puanı (prep_engine_state) de açık olmalı. Model çağrısı ve kredi yok.",
+  },
+  {
+    key: "prep_engine_state",
+    label: "Hazırlık Motoru: tek hazırlık puanı (gölge, A6)",
+    description:
+      "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca hazırlığın her ünitesi için 0-100 puan, durum (Başlanmadı, Çalışılıyor, Hazır; hazır eşiği 75) ve açık zayıf noktalar hesaplanıp kaydedilir. Ekranlar bugünkü ölçüyü göstermeye devam eder; günlük bakım turu eski ve yeni ölçünün farkını günlüğe yazar. Model çağrısı ve kredi yok.",
+  },
+  {
     key: "payment_guard_v2",
     label: "Ödeme güvenliği (G2)",
     description:
       "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
+  },
+  {
+    key: "moderation_v2",
+    label: "Denetim her yolda (G3)",
+    description:
+      "Açıkken: tahta, Anlatarak Öğren, Eğitmene Sor, sohbetle kurulum, sözlü sınav ve sesli öğretmende öğrencinin yazdığı denetlenir; kendine zarar sinyalinde içerik üretilmez, kredi düşmez, ALO 183 ve 112 söylenir. Sesli öğretmenin yönergesine 183 eklenir; ders dışı isteğe kısa cevap verilip çalışmaya dönülür. Göç gerekmez.",
+  },
+  {
+    key: "referral_v2",
+    label: "Yeni davet ödülü (K3)",
+    description:
+      "Açıkken (davetlinin hesabında): arkadaş ilk dersini bitirince iki tarafa 15 kredi; ilk kez paket alınca davet edene 300 kredi (ayda en çok 10, iade edilirse geri alınır). Aynı cihaz, aynı posta kutusu, davet edenin ödediği paket ve test ödemeleri ödül vermez. Önce 20261217140000_referral_v2 göçü canlıda olmalı.",
+  },
+  {
+    key: "free_daily_credits",
+    label: "Yeni ücretsiz plan (K4)",
+    description:
+      "Açıkken (paketi olmayan hesapta): her gün 5 kredi, gece yarısı yenilenir, birikmez; hoş geldin kredisi cihaz başına bir kez; ilk hazırlığın ilk konusu (ders, kartlar, doğru/yanlış, konu testi) kredisiz; podcast, video, sözlü, yazılı/ikiz deneme ve sınav sabahı kâğıdı kapalı. Önce iki göç canlıda olmalı (20261217120000_device_rewards, 20261217130000_free_daily_credits). Önce yalnız kendi hesabında aç.",
   },
   {
     key: "credit_tariff_v2",
@@ -173,6 +227,26 @@ const KNOWN = [
     key: "ui.v2.mobilWeb",
     label: "Yeni görünüm · Telefon tarayıcısında mobil ana ekran",
     description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
+  },
+  {
+    key: "ui.v2.kullanim",
+    label: "Yeni görünüm · Kredi ve kullanım, kilitler (K2)",
+    description: "Açıkken Kredi ve Kullanım sayfası tek doluluk çubuğu ve dönemde neye kaç kredi gittiğini gösterir; pahalı düğmelerde kredi etiketi çıkar; ücretsiz planın kilitli işleri (podcast, video, sözlü, yazılı ve ikiz deneme, sınav sabahı kağıdı) kartlarda baştan kilit rozetiyle görünür ve dokununca Go ile Pro seçen sade pencere açılır; kredi yetmezse pencere işin bedelini, bakiyeni ve varsa daha ucuz yolu yazar; veli ödeme bağlantısı pencerelerde de çıkar. Kilit rozeti yalnız yeni ücretsiz plan (free_daily_credits) bu hesapta açıksa görünür. Fiyat, kredi ve ödeme akışı değişmez.",
+  },
+  {
+    key: "ui.v2.plan",
+    label: "Yeni görünüm · Paket adları ve plan kimliği (P8)",
+    description: "Açıkken paketler her yerde yeni adlarıyla görünür (Go, Pro, Elite; Ücretsiz aynı): profil kapsülü ve kartı, kilit etiketi. Ücretsizde üst çubukta kredi göstergesinin yanında zayıf \"Pro'ya geç\" (telefonda gizli); Pro sayfalarındaki altın-mor parıltı kalkar; Abonelik sayfasında Elite simgesi kırmızı. Fiyat, kredi ve ürün kimlikleri değişmez. Kapatınca anında bugünkü görünüme döner.",
+  },
+  {
+    key: "ui.v2.sonuc",
+    label: "Yeni görünüm · Adım sonucu (P7)",
+    description: "Açıkken bir adım bitince sonuç ekranı yön verir: önce eksik sayısı (\"3 eksik bulundu\" ya da \"Konu tamam\"), altında kaydırılan zayıf alan kartları ve tek cümle teşhis, tek ana düğme \"Bunu çalış\" (öğretmen sohbetini o noktayla açar) ve \"Yola dön\"; puan, doğruluk ve süre küçük satırda. Puanlama değişmez. Kapatınca anında bugünkü görünüme döner.",
+  },
+  {
+    key: "ui.v2.sinavlar",
+    label: "Yeni görünüm · Sınavlar listesi (P6)",
+    description: "Açıkken Sınavlar listesi satır kartlarıyla görünür: tek yüzey, büyük yüzde, ince hedef çubuğu; silme \"…\" menüsünde ve telefonda sola kaydırınca (onaylı); üstteki üç karo ikonlu bölümlü seçici olur, tepedeki gün bandı kalkar. Kapatınca anında bugünkü görünüme döner.",
   },
   {
     key: "duel.v2",

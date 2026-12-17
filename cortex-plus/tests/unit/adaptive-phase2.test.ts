@@ -180,7 +180,7 @@ describe("Mastery boundary gates", () => {
       needsGpt4o: false,
       needsDailyReplan: false,
       misconceptionSeverity: 0,
-      modelRecommendation: "gpt-4o-mini",
+      modelRecommendation: "standard",
       confidence: 0.9,
       probabilities: {},
       latencyMs: 10,

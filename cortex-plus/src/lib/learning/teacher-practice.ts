@@ -16,6 +16,7 @@ import {
 } from "@/lib/learning/true-false-quality";
 import { avoidListBlock } from "@/lib/learning/item-dedup";
 import { ANTI_CLONE_ISSUE, dropTemplateClones, previousQuestionsBlock } from "@/lib/learning/anti-clone";
+import { delimitDocument } from "@/lib/learning/station-context";
 
 /**
  * Öğretmen motoru: doğru/yanlış önermeleri ve sözlü deneme soruları
@@ -26,6 +27,8 @@ import { ANTI_CLONE_ISSUE, dropTemplateClones, previousQuestionsBlock } from "@/
  */
 
 export type PracticeSource = {
+  /** A4 eki (bayrak `prep_station_context`): kaynak metin `<belge>…</belge>` sınırlayıcısıyla girer. Kapalıyken aynen. */
+  delimitSource?: boolean;
   topicLabel: string;
   prepTitle: string;
   mode?: TeacherLessonMode;
@@ -77,7 +80,7 @@ function rule(mode: TeacherLessonMode): string {
 
 function sourceLines(input: PracticeSource): string {
   if (input.mode === "topic") return "KAYNAK: (yok — belgesiz; konunun yerleşik bilgisiyle yaz)";
-  return `KAYNAK:\n${input.sourceBlock?.trim() || sourceText(input.pages)}`;
+  return `KAYNAK:\n${delimitDocument(input.sourceBlock?.trim() || sourceText(input.pages), input.delimitSource)}`;
 }
 
 function userPrompt(input: PracticeSource, label: string, ask: number): string {

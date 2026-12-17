@@ -450,6 +450,8 @@
   --cx-plan-sigma-chip-bg: #ffe4e6;
   --cx-plan-sigma-chip-text: #9f1239;
   --cx-plan-sigma-glow: radial-gradient(90% 38% at 20% 0%, #f43f5e26, transparent 72%);
+  /* P8 (17 Aralık 2026): Elite (eski Sigma) düz kırmızısı; simge ve kapsül vurgusu. Hata kırmızısından (--cx-danger) ayrı. */
+  --cx-sigma: #e11d48;
   /* Heyecan kiti şeritleri (Faz 4A, 14 Kasım 2026, ANA-PROMPT 4A): sen, bot, arkadaş. Açık temada okunur koyu tonlar. */
   --cx-lane-you: #0e7490;
   --cx-lane-bot: #a21caf;
@@ -559,6 +561,7 @@
   --cx-plan-sigma-text: linear-gradient(90deg, #fda4af, #f87171);
   --cx-plan-sigma-chip-bg: #3a1519;
   --cx-plan-sigma-chip-text: #fda4af;
+  --cx-sigma: #fb7185;
 }
 
 /*

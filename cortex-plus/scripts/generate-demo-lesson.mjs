@@ -15,6 +15,7 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
+import { REALTIME_SPEECH_MODEL, speakRealtime } from "./lib/realtime-tts.mjs";
 
 const env = {};
 for (const l of fs.readFileSync(".env.local", "utf8").split(/\r?\n/)) {
@@ -22,8 +23,13 @@ for (const l of fs.readFileSync(".env.local", "utf8").split(/\r?\n/)) {
 }
 const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY });
 const sb = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
-const STANDARD = env.OPENAI_STANDARD_MODEL || "gpt-4o-mini";
-const TTS = env.OPENAI_TTS_MODEL || "gpt-4o-mini-tts";
+// G6 (17 Aralık 2026): emekli adlar yerine geçenlerle (`src/lib/ai/model-retirement.ts`); ortamdaki eski ad da çevrilmez,
+// betik eski adı görürse durur.
+const STANDARD = env.OPENAI_STANDARD_MODEL || "gpt-6-luna";
+const TTS = env.OPENAI_TTS_MODEL || REALTIME_SPEECH_MODEL;
+for (const [key, value] of [["OPENAI_STANDARD_MODEL", STANDARD], ["OPENAI_TTS_MODEL", TTS]]) {
+  if (/^(gpt-4o|gpt-4\.1|tts-1|whisper-1)/i.test(value)) throw new Error(`${key}=${value} emekli; model-retirement.ts'deki karşılığını yazın.`);
+}
 
 const SYSTEM =
   "Sen Cortex Plus eğitim asistanısın. Türkçe yanıt ver. Yalnızca eğitim amaçlı içerik üret. " +
@@ -146,14 +152,11 @@ const oral = await json(
 
 // --- Seslendirme: bir kez üret, önbelleğe yaz ------------------------------
 console.log("Seslendirme...");
-const VOICE = { ada: "nova", kerem: "onyx" };
+const VOICE = { ada: "shimmer", kerem: "ash" }; // speech.ts ile aynı (Realtime ses listesinde nova ve onyx yok)
 const STYLE = {
   ada: "Sıcak, meraklı ve anlaşılır bir öğretmen tonu. Doğal hızda konuş.",
   kerem: "Sakin, açıklayıcı ve arkadaşça bir ton. Doğal hızda konuş.",
 };
-const B_V1=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0], B_V2=[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160,0];
-const RATES={3:[44100,48000,32000],2:[22050,24000,16000],0:[11025,12000,8000]};
-function dur(buf){let o=0;if(buf.length>=10&&buf[0]===0x49&&buf[1]===0x44&&buf[2]===0x33){o=10+((buf[6]&0x7f)*0x200000+(buf[7]&0x7f)*0x4000+(buf[8]&0x7f)*0x80+(buf[9]&0x7f));}let s=0,r=0;while(o+4<=buf.length){if(buf[o]!==0xff||(buf[o+1]&0xe0)!==0xe0){o++;continue;}const v=(buf[o+1]>>3)&3,l=(buf[o+1]>>1)&3;if(v===1||l!==1){o++;continue;}const bi=(buf[o+2]>>4)&15,ri=(buf[o+2]>>2)&3;if(bi===0||bi===15||ri===3){o++;continue;}const br=(v===3?B_V1:B_V2)[bi]*1000,sr=RATES[v]?.[ri]??0;if(!br||!sr){o++;continue;}const pd=(buf[o+2]>>1)&1,pf=v===3?1152:576,fl=Math.floor((pf/8)*(br/sr))+pd;if(fl<=0){o++;continue;}s+=pf;r=sr;o+=fl;}return(!s||!r)?0:Math.round((s/r)*1000);}
 
 const audio = [];
 let ttsChars = 0;
@@ -163,19 +166,16 @@ for (const ch of podcast.chapters) {
     const hash = createHash("sha256").update(`${TTS}|${VOICE[l.speaker]}|${text}`).digest("hex");
     const { data: hit } = await sb.from("lesson_audio").select("storage_path, duration_ms").eq("hash", hash).maybeSingle();
     if (hit) { audio.push({ hash, durationMs: hit.duration_ms }); continue; }
-    const res = await openai.audio.speech.create({
-      model: TTS, voice: VOICE[l.speaker], input: text.slice(0, 1200),
-      instructions: STYLE[l.speaker], response_format: "mp3",
-    });
-    const buf = Buffer.from(await res.arrayBuffer());
-    const ms = dur(buf);
+    const spoken = await speakRealtime({ apiKey: env.OPENAI_API_KEY, model: TTS, voice: VOICE[l.speaker], text: text.slice(0, 1200), style: STYLE[l.speaker] });
+    const buf = spoken.wav;
+    const ms = spoken.durationMs;
     ttsChars += text.length;
-    const path = `${hash.slice(0, 2)}/${hash}.mp3`;
+    const path = `${hash.slice(0, 2)}/${hash}.wav`;
     // Yükleme ara sıra zaman aşımına uğruyor; sessizce atlamak diziyi
     // satırlarla hizasız bırakır ve oynatıcı yanlış cümleyi vurgular.
     let uploaded = false;
     for (let attempt = 0; attempt < 3 && !uploaded; attempt += 1) {
-      const up = await sb.storage.from("lesson-audio").upload(path, buf, { contentType: "audio/mpeg", upsert: true });
+      const up = await sb.storage.from("lesson-audio").upload(path, buf, { contentType: "audio/wav", upsert: true });
       if (!up.error) { uploaded = true; break; }
       console.log(`  yukleme hatasi (deneme ${attempt + 1}):`, up.error.message);
     }
