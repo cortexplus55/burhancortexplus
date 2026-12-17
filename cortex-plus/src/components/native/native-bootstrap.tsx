@@ -19,6 +19,7 @@ import { OfflineBar } from "@/components/native/offline-bar";
 import { NativeLockGate } from "@/components/native/native-lock-gate";
 import { NativeUpdateGate } from "@/components/native/native-update-gate";
 import { afterPaint, splashBootReady } from "@/lib/platform/native-splash";
+import { syncNativeDeviceId } from "@/lib/platform/native-device-id";
 import "@/styles/native-app.css";
 
 /**
@@ -52,6 +53,8 @@ export function NativeBootstrap() {
     const navigate = (path: string) => router.push(path);
 
     afterPaint(splashBootReady);
+    // K0: cihaz kuralı için kimlik (bir kez, arkada).
+    void syncNativeDeviceId();
 
     void (async () => {
       try {

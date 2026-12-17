@@ -11,6 +11,7 @@ import { recordLinkedIdentity, retireOldSession } from "@/lib/auth/account-secur
 import { linkResultPath } from "@/lib/auth/link-failure";
 import { allowedOrigins } from "@/lib/security/csrf";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { clientKey } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
   const redirect = await afterProviderSignIn(
     current,
     safeNextPath(body.next),
-    providerSignInDeps(supabase, createServiceClient),
+    providerSignInDeps(supabase, createServiceClient, { ipKey: clientKey(request, "signup-free-hour") }),
   );
   if (body.link && !redirect.startsWith("/onay")) {
     return NextResponse.json({ redirect: linkResultPath("tamam", body.provider) });

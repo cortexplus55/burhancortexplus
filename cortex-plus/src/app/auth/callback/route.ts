@@ -8,6 +8,7 @@ import { captureAppleProviderToken } from "@/lib/auth/apple-server";
 import { runAfterResponse } from "@/lib/auth/after-response";
 import { sessionIdOf } from "@/lib/auth/account-security";
 import { recordLinkedIdentity, retireOldSession } from "@/lib/auth/account-security-server";
+import { clientKey } from "@/lib/rate-limit";
 
 /**
  * Google ve Apple ile girişin dönüşü (web, Android tarayıcısı ve iPhone'un güvenli penceresi aynı uç).
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
       const target = await afterProviderSignIn(
         data?.user ?? null,
         next,
-        providerSignInDeps(supabase, createServiceClient),
+        providerSignInDeps(supabase, createServiceClient, { ipKey: clientKey(request, "signup-free-hour") }),
       );
       if (linking && !target.startsWith("/onay")) {
         return NextResponse.redirect(`${origin}${linkResultPath("tamam", provider)}`);
