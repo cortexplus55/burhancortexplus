@@ -68,15 +68,20 @@ function OpenPlanSheet({ auto }: { auto: boolean }) {
   );
 }
 
-/** "Kredi yetmedi" penceresi açık gelsin (tahta isteği 402 dönmüş gibi). */
-function OpenShortfall() {
+/** "Kredi yetmedi" penceresi (tahta isteği 402 dönmüş gibi): `auto` ise açık gelir, değilse iskele düğmesi açar. */
+function OpenShortfall({ auto }: { auto: boolean }) {
   const done = useRef(false);
+  const open = () => openInsufficientCredits({ required: 25, available: 12, deficit: 13, sourcePath: "/api/learning/board" });
   useEffect(() => {
-    if (done.current) return;
+    if (!auto || done.current) return;
     done.current = true;
-    openInsufficientCredits({ required: 25, available: 12, deficit: 13, sourcePath: "/api/learning/board" });
-  }, []);
-  return null;
+    open();
+  });
+  return auto ? null : (
+    <button type="button" data-her-tus="iskele" onClick={open}>
+      Kredi yetmedi penceresini aç
+    </button>
+  );
 }
 
 export function KullanimFixture({ plan, screen, off, autoOpen = false }: { plan: FixturePlan; screen: KullanimScreen; off: boolean; autoOpen?: boolean }) {
@@ -101,7 +106,7 @@ export function KullanimFixture({ plan, screen, off, autoOpen = false }: { plan:
       <EntitlementUiProvider prices={PRICES} usage={usage}>
         {body}
         {screen === "pencere" ? <OpenPlanSheet auto={autoOpen} /> : null}
-        {screen === "yetmedi" ? <OpenShortfall /> : null}
+        {screen === "yetmedi" ? <OpenShortfall auto={autoOpen} /> : null}
       </EntitlementUiProvider>
     </ParitySorShell>
   );
