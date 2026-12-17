@@ -56,7 +56,7 @@ import { retiredEnvSettings } from "@/lib/ai/model-retirement";
 import { speechFallbackModel, speechModel } from "@/lib/ai/speech";
 import { readSpeechHealth } from "@/lib/ai/speech-health";
 import { loadPushOverview } from "@/lib/notifications/push-diagnostics";
-import { FUNNEL_DAYS, loadFirstRunFunnel } from "@/lib/founder-cockpit/first-run-funnel-load";
+import { FUNNEL_DAYS, loadFirstLessonOpened, loadFirstRunFunnel } from "@/lib/founder-cockpit/first-run-funnel-load";
 
 export const metadata = { title: "Yönetim · Kurucu Kokpiti" };
 export const dynamic = "force-dynamic";
@@ -180,7 +180,12 @@ export default async function FounderCockpitPage({
   const bundle = bundles.get(month)!;
   const { finance } = bundle;
 
-  const [speechHealth, push, funnel] = await Promise.all([speechHealthPromise, pushPromise, funnelPromise]);
+  const [speechHealth, push, funnel, firstLessons] = await Promise.all([
+    speechHealthPromise,
+    pushPromise,
+    funnelPromise,
+    loadFirstLessonOpened(service),
+  ]);
   const funnelStart = funnel?.[0]?.total ?? 0;
   const speech = speechModelStatus({
     model: speechModel(),
@@ -364,9 +369,15 @@ export default async function FounderCockpitPage({
                 </span>
                 <span className="adm-tool-hint" style={{ gridColumn: "1 / -1" }}>
                   iOS {formatNumber(row.ios)} · Android {formatNumber(row.android)}
+                  {row.web ? ` · Web ${formatNumber(row.web)}` : null}
                 </span>
               </li>
             ))}
+            {/* U1: hunin ucu veritabanından (cihazda sayaç yok). */}
+            <li className="adm-kokpit-funnel-row">
+              <span className="min-w-0">İlk ders açıldı (son 30 günde açılan hesaplar)</span>
+              <span className="adm-num text-right">{firstLessons === null ? "okunamadı" : formatNumber(firstLessons)}</span>
+            </li>
           </ol>
         )}
       </AdminCard>

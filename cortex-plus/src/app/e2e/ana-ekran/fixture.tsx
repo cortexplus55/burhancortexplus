@@ -409,10 +409,13 @@ export function AnaEkranFixture({
   quickCheck = false,
   moodBubble = false,
   mobile = false,
+  firstExtras = false,
   planV2 = false,
 }: {
   /** `?mobil=1`: uygulamadaki mobil ana ekran (10 Aralık 2026, PR-4B; sayfa bunu yalnız uygulamada çizer). */
   mobile?: boolean;
+  /** U1 (`&ilk=v2`): ilk ekranın ekleri (bayrak ui.v2.ilkdeneyim). */
+  firstExtras?: boolean;
   /** P8 (`&ad=v2`): paket adları Go, Pro, Elite ve üst çubuk (bayrak ui.v2.plan). */
   planV2?: boolean;
   /** `?ruh=1`: günlük ruh hali baloncuğu (bugün sorulmadı; 30 Kasım 2026). */
@@ -464,7 +467,7 @@ export function AnaEkranFixture({
         preps={homePrepsFromCockpit(cockpit, cockpit.length ? "biyoloji" : null)}
         lastPrepId={cockpit.length ? "biyoloji" : null}
         characterName="Bilge"
-        emptyState={<MobileFirstScreen levelLabel="YKS (TYT-AYT)" curriculumHref="/deneme-sinavlari/resmi/kurulum?sinav=yks&alan=tyt" giftGranted />}
+        emptyState={<MobileFirstScreen levelLabel="YKS (TYT-AYT)" curriculumHref="/deneme-sinavlari/resmi/kurulum?sinav=yks&alan=tyt" giftGranted extras={firstExtras} />}
       />
     ) : undefined;
   const v3Messages = welcome ? V3_WELCOME : followUps ? V3_FOLLOW_MESSAGES : cards ? V3_CARDS_MESSAGES : null;

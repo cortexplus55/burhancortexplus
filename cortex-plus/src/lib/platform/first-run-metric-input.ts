@@ -5,7 +5,8 @@ import { FIRST_RUN_METRIC_STEPS, type FirstRunMetricStep } from "@/lib/platform/
  * biçim olarak denetlenir ama saklanmaz.
  */
 
-export type FirstRunMetricInput = { step: FirstRunMetricStep; platform: "ios" | "android" };
+/** U1 (17 Aralık 2026): "web" de kabul edilir (web kayıt sihirbazı); yazımı rota bayrakla sınırlar. */
+export type FirstRunMetricInput = { step: FirstRunMetricStep; platform: "ios" | "android" | "web" };
 
 const VERSION = /^\d{1,4}(\.\d{1,4}){0,3}$/;
 
@@ -16,7 +17,7 @@ export function parseFirstRunMetric(body: unknown): FirstRunMetricInput | null {
   const platform = row.platform;
   const version = row.appVersion;
   if (typeof step !== "string" || !(FIRST_RUN_METRIC_STEPS as readonly string[]).includes(step)) return null;
-  if (platform !== "ios" && platform !== "android") return null;
+  if (platform !== "ios" && platform !== "android" && platform !== "web") return null;
   if (version != null && (typeof version !== "string" || !VERSION.test(version))) return null;
   return { step: step as FirstRunMetricStep, platform };
 }

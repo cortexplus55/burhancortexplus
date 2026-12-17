@@ -7,6 +7,10 @@ on:
   pull_request:
     paths:
       - "cortex-plus/supabase/migrations/**"
+      - "cortex-plus/supabase/rollback/**"
+      - "cortex-plus/scripts/geri-yukleme-provasi.sh"
+      - "cortex-plus/scripts/goc-sonrasi-dogrulama.sql"
+      - "cortex-plus/scripts/prova-sentetik*"
       - ".github/workflows/goc-temiz.yml"
   workflow_dispatch:
 
@@ -47,3 +51,56 @@ jobs:
             adet=$((adet + 1))
           done
           echo "Uygulanan göç: $adet"
+
+  # Geri yükleme provasının SENTETİK sınaması (17 Aralık 2026): gerçek veri ve sır kullanmaz. Boş veritabanı canlının
+  # bugünkü hâline getirilir (canlıdaki son göçe kadar göçler + sentetik satırlar), gece yedeğiyle aynı bayraklarla
+  # dökülür, şifrelenip çözülür, yeni bir veritabanına provanın kendi betiğiyle yüklenir; bekleyen göçler uygulanır,
+  # davranış doğrulanır ve geri alma dosyaları denenir. Asıl prova yalnız ürün sahibinin bilgisayarında (scripts/prova-yerel.sh).
+  prova-sentetik:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PROVA_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      PROVA_SON_GOC: "20261211180000"
+      PG_MAJOR: "17"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+        with:
+          version: 3.6.0
+      - name: Postgres istemcisi (canlıyla aynı ana sürüm)
+        run: |
+          sudo apt-get install -y -qq postgresql-common > /dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}" > /dev/null
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+      - name: Kaynak veritabanı (canlının bugünkü hâli, sentetik veri) ve döküm
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/prova/supabase "$RUNNER_TEMP/yedek"
+          sed "s/^major_version = .*/major_version = ${PG_MAJOR}/" supabase/config.toml > /tmp/prova/supabase/config.toml
+          supabase db start --workdir /tmp/prova
+          PROVA_DUMP="$RUNNER_TEMP/yedek/kaynak.dump" bash scripts/prova-sentetik.sh
+          # Ürün sahibinin canlıda çalıştıracağı salt okunur sayım raporu burada kaynak veritabanında koşar; çıktısı
+          # provanın "beklenen" girdisi olur (rapor bozulursa ya da sayılar tutmazsa iş düşer).
+          beklenen="$(psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -X -At -F= -f scripts/kayit-sayilari.sql \
+            | grep -E '^(auth\.users|profiles|documents|document_embeddings|exam_preps|credit_ledger)=' | paste -sd, -)"
+          [ -n "$beklenen" ] || { echo "::error::Sayım raporu boş döndü."; exit 1; }
+          echo "PROVA_BEKLENEN=$beklenen" >> "$GITHUB_ENV"
+          # Gece yedeğinin (16 Aralık 2026 öncesi biçim) şifreleme ve çözme komutları (parola bu iş için rastgele).
+          parola="$(openssl rand -hex 24)"
+          printf '%s' "$parola" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "$RUNNER_TEMP/yedek/kaynak.dump.gpg" "$RUNNER_TEMP/yedek/kaynak.dump"
+          printf '%s' "$parola" | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 \
+            --decrypt --output "$RUNNER_TEMP/yedek/cortex.dump" "$RUNNER_TEMP/yedek/kaynak.dump.gpg"
+          cmp "$RUNNER_TEMP/yedek/kaynak.dump" "$RUNNER_TEMP/yedek/cortex.dump"
+      - name: Veritabanını sıfırla
+        run: |
+          supabase stop --workdir /tmp/prova --no-backup
+          supabase db start --workdir /tmp/prova
+      - name: Prova (yükle, ölç, göçleri uygula, doğrula, geri al)
+        env:
+          PROVA_GERI_AL: "1"
+        run: PROVA_DUMP="$RUNNER_TEMP/yedek/cortex.dump" bash scripts/geri-yukleme-provasi.sh

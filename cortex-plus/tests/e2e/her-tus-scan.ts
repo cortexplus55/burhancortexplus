@@ -296,7 +296,9 @@ export async function touchOk(page: Page, index: number): Promise<[boolean, bool
     el.scrollIntoView({ block: "center", inline: "nearest" });
     // Ölçüm anında görünmeyen ya da dokunulamayan öğe (kaydırınca gizlenen) ölçülmez; görünür hâli başka anda ölçülür.
     const style = getComputedStyle(el);
-    if (el.closest("[inert],[hidden]") || style.visibility === "hidden" || Number(style.opacity) === 0) return [true, true];
+    // `pointer-events: none` da o an dokunulamayan öğedir (soru çubuğu küçülme hareketi boyunca dokunuş almaz, 17 Aralık
+    // 2026). Kalıcı olarak dokunulamayan düğme tıklama turunda "tıklanamadı" diye yine raporlanır.
+    if (el.closest("[inert],[hidden]") || style.visibility === "hidden" || Number(style.opacity) === 0 || style.pointerEvents === "none") return [true, true];
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -323,7 +325,7 @@ export async function coveredBy(page: Page, index: number): Promise<string | nul
     // Kaydırma sayfanın durumunu değiştirebilir (soru çubuğu küçülünce mikrofonu gizlenir, `inert` olur): ölçüm anında
     // görünmeyen ya da dokunulamayan öğe bir hedef değil, "üstü kapalı" sayılmaz.
     const style = getComputedStyle(el);
-    if (el.closest("[inert],[hidden]") || style.visibility === "hidden" || Number(style.opacity) === 0) return null;
+    if (el.closest("[inert],[hidden]") || style.visibility === "hidden" || Number(style.opacity) === 0 || style.pointerEvents === "none") return null;
     const rect = el.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;

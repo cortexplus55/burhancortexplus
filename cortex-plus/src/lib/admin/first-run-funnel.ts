@@ -25,32 +25,36 @@ export type FunnelStep = {
   label: string;
   ios: number;
   android: number;
+  /** U1: web kayıt sihirbazı (yalnız "welcome" ve "save"). */
+  web: number;
   total: number;
   /** Karşılamaya göre pay (0–100, tam sayı); karşılama 0 ise null. */
   share: number | null;
 };
 
 export function buildFunnel(rows: readonly FunnelRow[]): FunnelStep[] {
-  const sums = new Map<string, { ios: number; android: number }>();
+  const sums = new Map<string, { ios: number; android: number; web: number }>();
   for (const row of rows) {
     const count = Number.isFinite(row.count) && row.count > 0 ? Math.floor(row.count) : 0;
-    const entry = sums.get(row.step) ?? { ios: 0, android: 0 };
+    const entry = sums.get(row.step) ?? { ios: 0, android: 0, web: 0 };
     if (row.platform === "ios") entry.ios += count;
     else if (row.platform === "android") entry.android += count;
+    else if (row.platform === "web") entry.web += count;
     sums.set(row.step, entry);
   }
   const first = (() => {
     const entry = sums.get(FIRST_RUN_METRIC_STEPS[0]!);
-    return entry ? entry.ios + entry.android : 0;
+    return entry ? entry.ios + entry.android + entry.web : 0;
   })();
   return FIRST_RUN_METRIC_STEPS.map((step) => {
-    const entry = sums.get(step) ?? { ios: 0, android: 0 };
-    const total = entry.ios + entry.android;
+    const entry = sums.get(step) ?? { ios: 0, android: 0, web: 0 };
+    const total = entry.ios + entry.android + entry.web;
     return {
       step,
       label: FUNNEL_STEP_LABEL[step],
       ios: entry.ios,
       android: entry.android,
+      web: entry.web,
       total,
       share: first > 0 ? Math.min(100, Math.round((total / first) * 100)) : null,
     };

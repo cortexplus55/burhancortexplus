@@ -52,3 +52,7 @@ BEGIN
   END LOOP;
 END
 $$;
+
+-- API katmanı işlev imzalarını (vector tipi artık extensions şemasında) yeniden okusun. Supabase DDL'de kendiliğinden
+-- tazeler; bu satır bekleme olmasın diye (17 Aralık 2026 denetimi). Dinleyen yoksa etkisizdir.
+NOTIFY pgrst, 'reload schema';

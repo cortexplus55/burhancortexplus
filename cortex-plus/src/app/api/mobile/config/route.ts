@@ -2,6 +2,20 @@ import { NextResponse } from "next/server";
 import { isVersion } from "@/lib/platform/app-version";
 import { buildMobileConfig } from "@/lib/platform/mobile-config";
 import { loadAuthProviders } from "@/lib/auth/provider-settings";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { createServiceClient } from "@/lib/supabase/server";
+
+/** U1 (17 Aralık 2026): kısa ilk açılışın genel bayrağı. */
+const FIRST_RUN_SHORT_FLAG = "ui.v2.ilkdeneyim";
+
+/** Bayrak okunamazsa (anahtar yok, veritabanı düştü) bugünkü 12 adım; uç asla düşmez. */
+async function firstRunShortOn(): Promise<boolean> {
+  try {
+    return await isFeatureEnabled(createServiceClient(), FIRST_RUN_SHORT_FLAG, null);
+  } catch {
+    return false;
+  }
+}
 import { nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
 
 export const dynamic = "force-dynamic";
@@ -20,8 +34,12 @@ export async function GET(request: Request) {
   const versionParam = url.searchParams.get("version");
   const version = isVersion(versionParam) ? versionParam.trim() : null;
   // Giriş sağlayıcıları Supabase'in ayar ucundan (5 dk önbellek; okunamazsa son bilinen, hiç bilinmiyorsa null).
-  const providers = await loadAuthProviders();
-  return NextResponse.json(buildMobileConfig(platform, version, process.env, providers), {
+  // U1: kısa ilk açılış (genel bayrak; misafirin oturumu yok). Okunamazsa bugünkü 12 adım.
+  const [providers, firstRunShort] = await Promise.all([
+    loadAuthProviders(),
+    firstRunShortOn(),
+  ]);
+  return NextResponse.json(buildMobileConfig(platform, version, process.env, providers, { firstRunShort }), {
     headers: { "Cache-Control": "no-store" },
   });
 }
