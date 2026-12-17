@@ -1,4 +1,5 @@
 import { addDays, isoWeekday } from "@/lib/istanbul-day";
+import { trPercent } from "@/lib/format/percent";
 
 /**
  * Uygulamadaki Sınavlar listesi (10 Aralık 2026, mobil kalite paketi PR-5): solda tarih sütunu, sağda kart; yaklaşan
@@ -109,9 +110,9 @@ export function examTabLabel(tab: ExamListTab, count: number): string {
 
 /** Kartın altındaki tamamlama ve hedef satırı. Hedef 1–100 değilse yazılmaz. */
 export function examCardProgressLine(progressPct: number, targetScore: number | null): string {
-  const pct = Math.max(0, Math.min(100, Math.round(progressPct)));
+  const pct = trPercent(progressPct);
   const target = targetScore != null && targetScore > 0 && targetScore <= 100 ? ` · Hedef %${Math.round(targetScore)}` : "";
-  return `%${pct} tamamlandı${target}`;
+  return `${pct} tamamlandı${target}`;
 }
 
 /** Listenin altındaki "Yeni hazırlık başlat" seçenekleri (bugünkü yollar). */

@@ -31,7 +31,7 @@ import {
   SOLVE_DISCUSS_STORAGE_KEY,
   solveDiscussPrompt,
 } from "@/lib/solve/socratic-solve";
-import { parseTutorStyle, type TutorStyle } from "@/lib/learning/tutor-style";
+import { TUTOR_STYLE_NAMES, parseTutorStyle, type TutorStyle } from "@/lib/learning/tutor-style";
 import { studentCheckDiscussPrompt, type StudentCheck } from "@/lib/solve/student-work";
 import { StudentWorkCheckCard } from "@/components/learning/student-work-check";
 import { PhotoCropper } from "@/components/learning/photo-cropper";
@@ -340,7 +340,7 @@ export function QuestionSolver({
               className={view === "full" ? "is-on" : undefined}
               onClick={() => setView("full")}
             >
-              <EmojiLabel text="⚡ Adım Adım Çözüm" />
+              <EmojiLabel text={`🪜 ${TUTOR_STYLE_NAMES.step_by_step}`} />
             </button>
             <button
               type="button"
@@ -349,7 +349,7 @@ export function QuestionSolver({
               className={view === "socratic" ? "is-on" : undefined}
               onClick={() => setView("socratic")}
             >
-              <EmojiLabel text="💡 Kendim Deneyeyim (İpucu Modu)" />
+              <EmojiLabel text={`💡 ${TUTOR_STYLE_NAMES.hints_first}`} />
             </button>
           </div>
           <div className="cp-solver-pickers">
@@ -756,7 +756,7 @@ function FullSolutionView({
             className={view === "full" ? "is-on" : undefined}
             onClick={openFull}
           >
-            <EmojiLabel text="⚡ Adım Adım Çözüm" />
+            <EmojiLabel text={`🪜 ${TUTOR_STYLE_NAMES.step_by_step}`} />
           </button>
           <button
             type="button"
@@ -765,7 +765,7 @@ function FullSolutionView({
             className={view === "socratic" ? "is-on" : undefined}
             onClick={openSocratic}
           >
-            <EmojiLabel text="💡 Kendim Deneyeyim (İpucu Modu)" />
+            <EmojiLabel text={`💡 ${TUTOR_STYLE_NAMES.hints_first}`} />
           </button>
         </div>
         {live && writing.phase === "playing" ? (

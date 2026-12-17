@@ -391,6 +391,8 @@ export async function runStartGeneration(
           // İlk dersin önden yazımı kredisiz; model kullanımı `LESSON_PREFETCH` koduyla yazılır.
           ...(prefetch ? { charge: false } : {}),
           ...(freeFirstTopic ? { charge: false } : {}),
+          // Aşama 5: önden yazımda test, kart ve doğru/yanlış da kredisiz (yalnız imzalı iç istek).
+          ...(prefetch ? { prefetched: true } : {}),
           onFirstToken: markFirstScreen,
           ...(stationContext ? { stationContext } : {}),
           kind,

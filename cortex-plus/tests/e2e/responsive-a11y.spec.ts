@@ -78,7 +78,7 @@ test.describe("accessibility basics", { tag: ["@public"] }, () => {
     await page.getByRole("button", { name: "9. sınıf" }).click();
     await page.getByRole("button", { name: "YKS hazırlık" }).click();
     await page.getByRole("button", { name: "Devam" }).click();
-    await page.getByRole("button", { name: "Adım adım anlat" }).click();
+    await page.getByRole("button", { name: /Adım Adım/ }).click();
     await page.getByRole("button", { name: "Devam" }).click();
     await expect(page.getByLabel("Ad soyad")).toBeVisible();
     await expect(page.getByLabel("E-posta", { exact: true })).toBeVisible();

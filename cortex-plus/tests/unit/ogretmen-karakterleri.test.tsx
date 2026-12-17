@@ -53,7 +53,11 @@ describe("tek kaynak (characters.ts)", async () => {
 
   it("Bilge bugünkü davranışın aynısı: satır yok, ses marin, ton bugünkü metin (bayt bayt)", () => {
     const bilge = ch.teacherCharacter("bilge");
-    expect(bilge.promptLine).toBe("");
+    // P5 (17 Aralık 2026): Bilge'nin üslup satırı var ama yalnız `teacher_face` bayrağıyla isteme girer.
+    expect(ch.characterPromptLine("bilge")).toBe("");
+    expect(ch.characterPromptLine(undefined)).toBe("");
+    expect(ch.characterPromptLine("bilge", { withDefault: true })).toContain("Bilge, sakin ve sabırlı");
+    expect(ch.characterPromptLine("aras", { withDefault: true })).toBe(ch.characterPromptLine("aras"));
     expect(bilge.shortLine).toBe("");
     expect(bilge.voice).toBe("marin");
     expect(ch.TUTOR_SPEECH_STYLE).toBe(

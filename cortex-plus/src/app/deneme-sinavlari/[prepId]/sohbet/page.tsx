@@ -14,6 +14,10 @@ import { examChatGreeting, loadExamChatContext } from "@/lib/learning/exam-chat-
 import { EXAM_CHAT_STARTERS } from "@/lib/learning/exam-chat-chrome";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { createServiceClient } from "@/lib/supabase/server";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
+import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 
 /**
  * Sınavın içinden açılan sohbet.
@@ -43,8 +47,18 @@ export default async function ExamPrepChatPage({
   const context = await loadExamChatContext(createServiceClient(), user.id, prepId);
   if (!context) notFound();
 
-  const [{ data: profile }, isPremium, chatCost, feedbackOn, account, streak, { data: conversations }, prepDocumentIds] =
-    await Promise.all([
+  const [
+    { data: profile },
+    isPremium,
+    chatCost,
+    feedbackOn,
+    account,
+    streak,
+    { data: conversations },
+    prepDocumentIds,
+    teacherFace,
+    teacherV2On,
+  ] = await Promise.all([
       supabase
         .from("profiles")
         .select("full_name, avatar_url, tutor_style")
@@ -64,6 +78,9 @@ export default async function ExamPrepChatPage({
         .limit(40),
       // Kaynak modu ("Yalnızca belgem") yalnız hazırlığın belgesi varken (UX tur 2): belgesiz hazırlıkta seçenek yok.
       loadPrepDocumentIds(supabase, prepId).catch(() => [] as string[]),
+      // P5 (17 Aralık 2026): öğretmenin yüzü; teacher.v2 de açıksa v3 görünümü hazırlık sohbetinde. Okuma düşerse kapalı.
+      isFeatureEnabled(createServiceClient(), TEACHER_FACE_FLAG, user.id).catch(() => false),
+      isFeatureEnabled(createServiceClient(), TEACHER_V2_FLAG, user.id).catch(() => false),
     ]);
 
   const style = parseTutorStyle(profile?.tutor_style);
@@ -135,6 +152,10 @@ export default async function ExamPrepChatPage({
         composerMode="parity"
         examChrome
         prepId={prepId}
+        // Bayrak kapalıyken teacher.v2 bu sayfaya hiç verilmez (bugünkü gibi); P5 açıkken v3 görünümü için.
+        teacherV2={teacherFace && teacherV2On}
+        teacherFace={teacherFace}
+        teacherCharacterId={teacherCharacterFromMetadata(user.user_metadata)}
         feedbackEnabled={feedbackOn}
         greetingLine={examChatGreeting(context.prepTitle, context.daysLeft)}
         showEmptyStarter={false}

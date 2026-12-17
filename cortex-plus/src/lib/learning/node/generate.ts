@@ -82,6 +82,11 @@ export type NodePayloadInput = {
    * `LESSON_PREFETCH` koduyla yazılır. Yalnız ders motoru okur.
    */
   charge?: boolean;
+  /**
+   * Önden yazım (T-2 ve Aşama 5): test, kart ve doğru/yanlış motoru da kredi ayırmaz. Yalnız imzalı iç istekte; K4'ün
+   * kredisiz ilk konusu bu türlerde bugünkü gibi (`charge` yalnız ders motoruna gider).
+   */
+  prefetched?: boolean;
   learningPreferences?: unknown;
   /**
    * Aynı konunun doğrulanmış dersi — varsa podcast bunun sesli hâli olur.

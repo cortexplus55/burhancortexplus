@@ -281,6 +281,29 @@ const V2_MESSAGES = [
  * Faz 11 (`?ogretmen=v2&durum=yoklama`): öğretmen yanıtı formül kartı, geniş tablo, kod bloğu ve "Sık hata" kutusuyla
  * biter, en sonda mini yoklama (canlı kara tahta). Dar ekranda her biri kendi kutusunda kaymalı.
  */
+/**
+ * P5 (`?ogretmen=v2&durum=kartlar`): üç öğretim kutulu yanıt. `&yuz=1` ile ilki yerinde, ikisi "Daha fazla göster"
+ * arkasında; bayraksız üçü de yerinde.
+ */
+const V3_CARDS_MESSAGES = [
+  { role: "user" as const, id: "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c21", content: "Mitoz ile mayoz farkı ne?" },
+  {
+    role: "assistant" as const,
+    id: "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c22",
+    content: [
+      "Mitozda bir hücre kendisinin aynısı iki hücreye bölünür; kromozom sayısı değişmez.",
+      "",
+      "> 💡 Benzetme: Mitoz bir fotokopi makinesi gibi çalışır: aynısından iki kopya.",
+      "",
+      "Mayozda ise kromozom sayısı yarıya iner ve dört farklı hücre oluşur.",
+      "",
+      "> ⚠️ Sık hata: Mayozdaki iki bölünmeyi iki ayrı mitoz sanmak.",
+      "",
+      "> 🧠 Ezber kodu: MİTO iki aynı, MAYO dört farklı.",
+    ].join("\n"),
+  },
+];
+
 const V2_CHECK_MESSAGES = [
   { role: "user" as const, id: "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c03", content: "Dik üçgende hipotenüsü nasıl bulurum?" },
   {
@@ -366,6 +389,9 @@ function FixtureLiveTalk({ onClose }: { onClose: () => void }) {
 export function AnaEkranFixture({
   conversation,
   teacherV2 = false,
+  teacherFace = false,
+  cards = false,
+  teacherCharacterId = null,
   welcome = false,
   followUps = false,
   liveTalk = false,
@@ -390,6 +416,11 @@ export function AnaEkranFixture({
   moodBubble?: boolean;
   /** `?ogretmen=v2`: öğretmen hissi bayrağı açık (öğretmen v3 ekranı). */
   teacherV2?: boolean;
+  /** P5 (`&yuz=1`): öğretmenin yüzü ve tek kartlı cevap. */
+  teacherFace?: boolean;
+  /** P5 (`&durum=kartlar`): üç öğretim kutulu yanıt. */
+  cards?: boolean;
+  teacherCharacterId?: "aras" | "duru" | null;
   /** Öğretmen v3 karşılaması açık başlar (`&durum=karsilama`). */
   welcome?: boolean;
   /** Öğretmen v3: damgalı yanıt ve takip soruları (`&durum=takip`). */
@@ -433,7 +464,7 @@ export function AnaEkranFixture({
         emptyState={<MobileFirstScreen levelLabel="YKS (TYT-AYT)" curriculumHref="/deneme-sinavlari/resmi/kurulum?sinav=yks&alan=tyt" giftGranted />}
       />
     ) : undefined;
-  const v3Messages = welcome ? V3_WELCOME : followUps ? V3_FOLLOW_MESSAGES : null;
+  const v3Messages = welcome ? V3_WELCOME : followUps ? V3_FOLLOW_MESSAGES : cards ? V3_CARDS_MESSAGES : null;
   const panel = (
       <ChatPanel
         mobileHome={mobileHome}
@@ -471,6 +502,8 @@ export function AnaEkranFixture({
         tutorStyleLabel="Adım adım"
         initialTutorStyle="step_by_step"
         teacherV2={teacherV2}
+        teacherFace={teacherFace}
+        teacherCharacterId={teacherCharacterId}
         studentFirstName={teacherV2 ? "Öğrenci" : undefined}
         dailyMoodAskedToday={teacherV2 && moodBubble ? false : undefined}
         feedbackEnabled={teacherV2}

@@ -104,7 +104,7 @@ describe("5a: stil açıklamaları tek kaynakta", () => {
     for (const option of LIVE_TUTOR_STYLE_OPTIONS) {
       expect(screen.getByRole("radio", { name: option.label }).getAttribute("title")).toContain(option.description);
     }
-    const selected = screen.getByRole("radio", { name: "Sokratik (Önce İpucu)" });
+    const selected = screen.getByRole("radio", { name: "Sokratik" });
     fireEvent.click(selected);
     expect(selected.getAttribute("aria-describedby")).toBe(screen.getByRole("status").id);
   });

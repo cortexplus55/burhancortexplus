@@ -54,6 +54,12 @@ const KNOWN = [
       "Açıkken yanlış yapılan sorular ve dersin sınav noktaları 1-3-7-14 gün sonra hazırlık sayfasında yeniden sorulur. Kapatırsan yeni tekrar yazılmaz, kart ve hatırlatma görünmez; kayıtlar silinmez.",
   },
   {
+    key: "prep_engine_prefetch",
+    label: "Hazırlık Motoru: bir sonraki adımı önden üret (A5)",
+    description:
+      "Açıkken (öğrencinin hesabında, kalıcı iş kuyruğu bayrağıyla birlikte): öğrenci bir adımı bitirince yolun bir sonraki adımı (ders, konu testi, doğru/yanlış, kartlar) arka planda kredisiz yazılır; kredi öğrenci açınca düşer. Podcast ve video önden yazılmaz. Öğrenci başına günde en çok 6; aylık maliyet tavanına uyar. Öğrenci iş koşmadan açarsa iş iptal edilir. Kapatırsan bugünkü davranış.",
+  },
+  {
     key: "prep_engine_jobs",
     label: "Hazırlık Motoru: kalıcı iş kuyruğu",
     description:
@@ -70,6 +76,12 @@ const KNOWN = [
     label: "Hazırlık Motoru: ders omurgası (gölge)",
     description:
       "Açıkken (iş kuyruğu da açık olmalı) yeni hazırlığın ders omurgası kurulur ve her adım bitince öğretim hafızası yazılır; bu aşamada hiçbir ders ya da test bunu okumaz, öğrenci fark görmez. Kurucu omurgayı hazırlığın yönetim ucundan okur. Kapatırsan yeni kayıt yazılmaz.",
+  },
+  {
+    key: "teacher_face",
+    label: "Öğretmenin yüzü ve tek kartlı cevap (P5)",
+    description:
+      "Açıkken (öğrencinin hesabında): öğretmen sohbetinin başında seçili öğretmenin yüzü ve adı, yanıtlarda küçük yüz; bir yanıtta en çok bir zengin kart, gerisi Daha fazla göster arkasında; Bilge'nin üslup satırı da isteme girer; öğretmen hissi bayrağı da açıksa yeni sohbet görünümü hazırlık sohbetinde de. Kapatırsan bugünkü davranış.",
   },
   {
     key: "rate_limit_strict",
@@ -203,6 +215,11 @@ const KNOWN = [
     key: "ui.v2.mobilWeb",
     label: "Yeni görünüm · Telefon tarayıcısında mobil ana ekran",
     description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
+  },
+  {
+    key: "ui.v2.sinavlar",
+    label: "Yeni görünüm · Sınavlar listesi (P6)",
+    description: "Açıkken Sınavlar listesi satır kartlarıyla görünür: tek yüzey, büyük yüzde, ince hedef çubuğu; silme \"…\" menüsünde ve telefonda sola kaydırınca (onaylı); üstteki üç karo ikonlu bölümlü seçici olur, tepedeki gün bandı kalkar. Kapatınca anında bugünkü görünüme döner.",
   },
   {
     key: "duel.v2",
