@@ -45,6 +45,9 @@ describe("yedek: son 24 saat", () => {
     expect(backupVerdict({ github: { runs: [{ conclusion: "success", created_at: hoursAgo(2), artifacts: 0 }] } }, NOW).ok).toBe(false);
     expect(backupVerdict({ github: { runs: [{ conclusion: "success", created_at: hoursAgo(2), artifacts: 1 }] } }, NOW).ok).toBe(true);
     expect(backupVerdict({ github: { runs: [{ conclusion: "failure", created_at: hoursAgo(2), artifacts: 1 }] } }, NOW).ok).toBe(false);
+    // G1: yedek özel kovada; doğrulanmış yüklemeyle biten iş artifact'sız da yedek sayılır.
+    expect(backupVerdict({ github: { runs: [{ conclusion: "success", created_at: hoursAgo(2), artifacts: 0, stored: true }] } }, NOW).ok).toBe(true);
+    expect(backupVerdict({ github: { runs: [{ conclusion: "failure", created_at: hoursAgo(2), artifacts: 0, stored: true }] } }, NOW).ok).toBe(false);
   });
 
   it("iki kaynaktan biri yeter; en yenisi yazılır", () => {
