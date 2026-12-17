@@ -380,7 +380,8 @@ export async function runStartGeneration(
               ? (partial: Record<string, unknown>) => publishFirstLessonPartial(service, nodeId, partial)
               : undefined,
           // İlk dersin önden yazımı kredisiz; model kullanımı `LESSON_PREFETCH` koduyla yazılır.
-          ...(prefetch || freeFirstTopic ? { charge: false } : {}),
+          ...(prefetch ? { charge: false } : {}),
+          ...(freeFirstTopic ? { charge: false } : {}),
           onFirstToken: markFirstScreen,
           kind,
           prepTitle: prep.title ?? "Hazırlık",

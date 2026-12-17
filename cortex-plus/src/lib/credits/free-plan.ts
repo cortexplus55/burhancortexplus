@@ -15,7 +15,7 @@ import { istanbulDay } from "@/lib/istanbul-day";
     Cihaz başına bir hesap ve IP başına günde 20 hesap (K0).
   - İlk hazırlığın ilk konusu (konu anlatımı, kartlar, doğru/yanlış, konu testi) kredisiz ve süresiz.
   - Podcast, çizimli ve resimli video, sözlü sınav, yazılı/ikiz deneme ve sınav sabahı kâğıdı ücretsizde kredisi olsa
-    bile kapalı (402 `plus_required`).
+    bile kapalı (ret kodu `plus_required`).
 */
 
 export const FREE_DAILY_CREDITS = 5;
