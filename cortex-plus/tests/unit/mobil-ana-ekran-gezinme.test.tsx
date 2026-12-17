@@ -110,7 +110,9 @@ describe("ana ekran sayfası", () => {
   const page = read("src/app/ogretmen/page.tsx");
 
   it("mobil ana ekran yalnız uygulamada (tarayıcı kimliği) ve sohbet açık değilken; yeni sorgu yalnız son çalışılan", () => {
-    expect(page).toContain("const native = !hasConversation && (await readNativeRequest());");
+    expect(page).toContain("const nativeApp = !hasConversation && (await readNativeRequest());");
+    // P4 (12 Aralık 2026): telefon tarayıcısı yalnız `ui.v2.mobilWeb` açıkken.
+    expect(page).toContain("(await readPhoneWebRequest()) && (await uiV2(\"mobilWeb\", user.id))");
     // 10 Aralık 2026 (PR-5): tanıma ortak yardımcıda (Sınavlar ve profil de kullanır).
     expect(read("src/lib/platform/native-request.ts")).toContain("isNativeUserAgent((await headers()).get(\"user-agent\"))");
     expect(page).toContain("native && withPreps ? loadLastStudiedPrepId(supabase, user.id) : Promise.resolve(null)");

@@ -23,7 +23,7 @@ import { getUserStreak } from "@/lib/streak/record-activity";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
 import { loadNearestExamCountdown } from "@/lib/learning/exam-countdown-load";
 import { loadContinueStep, loadLastStudiedPrepId } from "@/lib/learning/prep-cards";
-import { readNativeRequest } from "@/lib/platform/native-request";
+import { readNativeRequest, readPhoneWebRequest } from "@/lib/platform/native-request";
 import { MobileHome } from "@/components/mobile/mobile-home";
 import { homePrepsFromCockpit } from "@/lib/mobile/home-server";
 import { examStripItems, initialHomePrepId } from "@/lib/mobile/home";
@@ -207,7 +207,10 @@ export default async function OgretmenPage({
   const style = parseTutorStyle(profile?.tutor_style);
   // Mobil ana ekran (10 Aralık 2026, PR-4B): yalnız uygulamada (tarayıcı kimliği), sohbet açık değilken. Kartlar ana
   // ekranın gösterge verisinden; sıra için son çalışılan hazırlık aynı turda okunur (okuma düşerse ana ekranın sırası).
-  const native = !hasConversation && (await readNativeRequest());
+  const nativeApp = !hasConversation && (await readNativeRequest());
+  // P4 (12 Aralık 2026): telefon tarayıcısında da aynı ana ekran, `ui.v2.mobilWeb` arkasında (varsayılan kapalı).
+  const native =
+    nativeApp || (!hasConversation && (await readPhoneWebRequest()) && (await uiV2("mobilWeb", user.id)));
   const [cockpit, lastStudiedId] = await Promise.all([
     withPreps ? loadHomeCockpit(supabase, user.id, skipKinds).catch(() => []) : Promise.resolve([]),
     native && withPreps ? loadLastStudiedPrepId(supabase, user.id) : Promise.resolve(null),
@@ -314,7 +317,7 @@ export default async function OgretmenPage({
   return (
     <ParitySorShell
       home
-      homeGreeting={native ? (companionSignals.firstName ? `Merhaba ${companionSignals.firstName}` : "Merhaba") : undefined}
+      homeGreeting={nativeApp ? (companionSignals.firstName ? `Merhaba ${companionSignals.firstName}` : "Merhaba") : undefined}
       renderId={randomUUID()}
       userInitial={parityUserInitial(profile?.full_name, user.email)}
       userName={parityShellName(profile?.full_name, user.email)}

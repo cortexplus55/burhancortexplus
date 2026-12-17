@@ -218,7 +218,7 @@ describe("mobil bileşenler", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("ana ekran (T-1): sınav şeridi, halka, tek Devam et, dört çip, soru çubuğu", async () => {
+  it("ana ekran (T-1, P4): sınav şeridi, halka, sabit satırlar, tek Devam et, çip yok, soru çubuğu", async () => {
     const { MobileHome } = await import("@/components/mobile/mobile-home");
     const second: HomePrep = { ...PREP, prepId: "p2", title: "Matematik · Türev", subject: "Matematik", daysLeft: 3, examDate: "2026-12-13" };
     render(
@@ -237,8 +237,10 @@ describe("mobil bileşenler", () => {
     const continues = screen.getAllByRole("link", { name: /Devam et/ });
     expect(continues).toHaveLength(1);
     expect(continues[0].getAttribute("href")).toBe("/deneme-sinavlari/p1/dugum/n1");
-    expect(screen.getByRole("navigation", { name: "Hızlı eylemler" }).querySelectorAll("a")).toHaveLength(MOBILE_HOME_CHIPS.length);
+    // P4 (12 Aralık 2026): çipler ana ekrandan kalktı (aynı seçenekler "+" sayfasında); halkanın altında üç sabit satır.
+    expect(screen.queryByRole("navigation", { name: "Hızlı eylemler" })).toBeNull();
     expect(MOBILE_HOME_CHIPS.map((chip) => chip.title)).toEqual(["Soru çöz", "Konu testi", "Kartlar", "Doğru/Yanlış"]);
+    expect(Array.from(document.querySelectorAll(".cxm-fact dt")).map((node) => node.textContent)).toEqual(["Sınav", "Hedef", "Biten ders"]);
     fireEvent.click(boxes[0]);
     expect(boxes[0].getAttribute("aria-pressed")).toBe("true");
     expect(document.cookie).toContain("cp_focus_prep=p2");

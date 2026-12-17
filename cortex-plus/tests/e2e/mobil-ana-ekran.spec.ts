@@ -64,7 +64,7 @@ async function loadedMobileFonts(page: Page) {
   );
 }
 
-const RING_SIZE: Record<string, number> = { "360x800": 184, "375x667": 156, "390x844": 212 };
+const RING_SIZE: Record<string, number> = { "360x800": 184, "375x667": 132, "390x844": 212 };
 
 for (const size of [
   { width: 360, height: 800 },
@@ -75,7 +75,7 @@ for (const size of [
     test.describe(`uygulamada ana ekran ${size.width}×${size.height} ${scheme}`, () => {
       test.use({ userAgent: APP_ANDROID, viewport: size, hasTouch: true, isMobile: true, colorScheme: scheme });
 
-      test("şerit, halka, iki tonlu başlık, tek Devam et, çipler, soru çubuğu; taşma ve binme yok", async ({ page }, testInfo) => {
+      test("şerit, halka, iki tonlu başlık, sabit satırlar, tek Devam et, soru çubuğu; taşma ve binme yok", async ({ page }, testInfo) => {
         await prepare(page);
         await page.goto(HOME);
         await ready(page);
@@ -89,7 +89,9 @@ for (const size of [
         await expect(strip.getByRole("link", { name: "Yeni sınav hazırlığı" })).toBeVisible();
         await expect(page.getByRole("img", { name: "Hazırlık yüzde 41" })).toBeVisible();
         await expect(page.locator(".cxm-focus-muted")).toHaveText("Hücre");
-        await expect(page.getByRole("navigation", { name: "Hızlı eylemler" }).getByRole("link")).toHaveCount(4);
+        // P4 (12 Aralık 2026): çipler kalktı; halkanın altında üç sabit satır.
+        await expect(page.getByRole("navigation", { name: "Hızlı eylemler" })).toHaveCount(0);
+        await expect(page.locator(".cxm-fact")).toHaveCount(3);
         await expect(page.locator(".cxm-continue")).toHaveCount(1);
         await expect(page.locator(".cp-sor-composer-zone")).toBeHidden();
         const nav = page.locator(".cp-sor-bottomnav");
@@ -115,9 +117,9 @@ for (const size of [
           const ask = box(".cxm-askbar");
           const tray = box(".cp-sor-bottomnav-tray");
           const plus = box(".cp-sor-bottomnav-plus");
-          const order = [".cxm-strip", ".cxm-ring", ".cxm-focus-label", ".cxm-focus-title", ".cxm-focus-step", ".cxm-continue", ".cxm-chips"].map(box);
+          const order = [".cxm-strip", ".cxm-ring", ".cxm-focus-label", ".cxm-focus-title", ".cxm-facts", ".cxm-focus-step", ".cxm-continue"].map(box);
           const stacked = order.every((rect, index) => index === 0 || rect.top >= order[index - 1].bottom - 0.5);
-          const small = [...document.querySelectorAll<HTMLElement>(".cxm-chip, .cxm-continue, .cxm-strip-box, .cxm-askbar-main, .cxm-askbar-mic, .cp-sor-bottomnav-link, .cp-sor-bottomnav-plus")]
+          const small = [...document.querySelectorAll<HTMLElement>(".cxm-continue, .cxm-strip-box, .cxm-askbar-main, .cxm-askbar-mic, .cp-sor-bottomnav-link, .cp-sor-bottomnav-plus")]
             .map((node) => node.getBoundingClientRect())
             .filter((rect) => rect.height < 44 || rect.width < 44);
           return {

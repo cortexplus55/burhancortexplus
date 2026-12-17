@@ -44,6 +44,10 @@ export type CockpitPrep = {
   createdAt: string | null;
   /** Kayıtlı Genel Hazırlık (0–100); ölçüm yoksa 0. Mobil ana ekranın halkası (T-1). */
   readinessPct?: number;
+  /** Hedef puan (1–100); yoksa null. Mobil ana ekranın sabit satırı (P4). */
+  targetScore?: number | null;
+  /** Biten ders adımı sayısı. Mobil ana ekranın sabit satırı (P4). */
+  lessonsDone?: number;
 };
 
 /** Yayları tek tek çizme sınırı: üstünde halka kesintisiz ilerleme, seçim yalnız kaydırıcıyla. */

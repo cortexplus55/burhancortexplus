@@ -1654,7 +1654,47 @@ html.cx-native .cx-skel--web {
   height: 18px;
   flex: none;
 }
-/* Küçük ekran: 360×800'de halka 184 px; 375×667'de 156 px ve içerik kayar. */
+/* P4 (12 Aralık 2026): halka boşken tek cümle; halkanın altında üç sabit satır (sınav tarihi, hedef, biten ders). */
+.cxm-focus-hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--cx-text-secondary);
+}
+.cxm-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin: 2px 0 0;
+}
+.cxm-fact {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 6px;
+  border-radius: 14px;
+  background: var(--cx-bg-1);
+}
+.cxm-fact dt {
+  overflow: hidden;
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cx-text-secondary);
+}
+.cxm-fact dd {
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cx-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+/* Küçük ekran: 360×800'de halka 184 px; 375×667'de 132 px; 320×568'de 104 px. İkisinde de içerik kaydırmadan sığar. */
 @media (max-width: 370px) {
   .cxm-home {
     --cxm-ring: 184px;
@@ -1662,14 +1702,60 @@ html.cx-native .cx-skel--web {
 }
 @media (max-height: 700px) {
   .cxm-home {
-    --cxm-ring: 156px;
-    gap: 14px;
+    --cxm-ring: 132px;
+    gap: 10px;
+  }
+  .cxm-focus {
+    gap: 6px;
+  }
+  .cxm-ring {
+    margin: 0;
   }
   .cxm-ring-pct {
-    font-size: 36px;
+    font-size: 32px;
   }
   .cxm-focus-title {
-    font-size: 23px;
+    font-size: 21px;
+    -webkit-line-clamp: 1;
+  }
+  .cxm-focus-label {
+    margin: 0;
+  }
+}
+@media (max-height: 600px) {
+  .cxm-home {
+    --cxm-ring: 92px;
+    gap: 6px;
+  }
+  .cxm-focus {
+    gap: 4px;
+  }
+  .cxm-focus-title {
+    font-size: 19px;
+  }
+  .cxm-focus .cxm-continue {
+    min-height: 48px;
+    margin-top: 2px;
+  }
+  .cxm-strip-box {
+    height: 60px;
+  }
+  .cxm-ring::before {
+    filter: blur(28px);
+  }
+  .cxm-ring-pct {
+    font-size: 26px;
+  }
+  .cxm-ring-label,
+  .cxm-focus-label {
+    display: none;
+  }
+  .cxm-fact {
+    padding: 5px 4px;
+  }
+  .cxm-focus-hint {
+    font-size: 13px;
+    line-height: 1.2;
   }
 }
 

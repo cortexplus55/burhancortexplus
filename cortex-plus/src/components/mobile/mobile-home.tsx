@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { useContext, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Camera, Layers, ListChecks, Plus, SquareCheckBig } from "lucide-react";
+import { ArrowRight, Plus } from "lucide-react";
 import { AskBar } from "@/components/mobile/ask-bar";
 import { HomeSelectionContext } from "@/components/parity/home-selection";
 import {
-  MOBILE_HOME_CHIPS,
+  EMPTY_RING_LINE,
   NEW_PREP_HREF,
   NEW_PREP_LABEL,
   examStripItems,
-  homeChipHref,
+  homeFacts,
   homeStepMeta,
   initialHomePrepId,
   ringPercent,
@@ -24,19 +24,13 @@ import "@/styles/mobile.css";
 
 /**
  * Mobil ana ekran (10 Aralık 2026, T-1; onaylı tasarım). Hazırlığı olan öğrencide yukarıdan aşağı: sınav şeridi,
- * ortada Genel Hazırlık halkası, hazırlık etiketi, iki tonlu başlık, sıradaki adımın satırı, tek birincil "Devam et",
- * dört hızlı çip. "Merhaba {Ad}", seri, kredi ve çan kabuğun üst satırında. Altta soru çubuğu (öğretmen halkası,
+ * ortada Genel Hazırlık halkası, hazırlık etiketi, iki tonlu başlık, üç sabit satır (sınav tarihi, hedef puan,
+ * tamamlanan ders), sıradaki adımın satırı, tek birincil "Devam et". Hızlı çipler 12 Aralık 2026'da (P4) kalktı:
+ * aynı seçenekler "+" sayfasında. "Merhaba {Ad}", seri, kredi ve çan kabuğun üst satırında. Altta soru çubuğu (öğretmen halkası,
  * "{Karakter}'{ek} sor ya da konuş", mikrofon; aşağı kaydırınca yuvarlağa iner: `ask-bar.tsx`). "Bugün" kartı,
  * günlük görev ve haftalık nokta dizisi bu ekranda yok. Seçim ana ekranın hazırlık seçimini değiştirir ve
  * hatırlanır (`cp_focus_prep` çerezi).
  */
-
-const CHIP_ICON: Record<string, typeof Camera> = {
-  "soru-coz": Camera,
-  quiz: ListChecks,
-  flashcard: Layers,
-  "dogru-yanlis": SquareCheckBig,
-};
 
 export function MobileHome({
   preps,
@@ -75,17 +69,6 @@ export function MobileHome({
           <>
             <ExamStrip items={items} selectedId={prep.prepId} onSelect={select} />
             <PrepFocus prep={prep} />
-            <nav className="cxm-chips" aria-label="Hızlı eylemler">
-              {MOBILE_HOME_CHIPS.map((chip) => {
-                const Icon = CHIP_ICON[chip.id] ?? ListChecks;
-                return (
-                  <Link key={chip.id} href={homeChipHref(chip.id, lastPrepId, { flow: true })} className="cxm-chip" data-chip={chip.id}>
-                    <Icon aria-hidden />
-                    {chip.title}
-                  </Link>
-                );
-              })}
-            </nav>
           </>
         ) : (
           (emptyState ?? null)
@@ -182,17 +165,30 @@ function PrepFocus({ prep }: { prep: HomePrep }) {
   const title = twoToneTitle(prep.title);
   const [first] = prep.steps;
   const target = first?.href ?? prep.href ?? `/deneme-sinavlari/${prep.prepId}`;
+  const percent = ringPercent(prep.readinessPct);
   return (
     <section className="cxm-focus" aria-label={prep.title}>
-      <ReadinessRing percent={ringPercent(prep.readinessPct)} />
-      {prep.subject ? <p className="cxm-focus-label">{prep.subject}</p> : null}
+      <ReadinessRing percent={percent} />
+      {percent === 0 ? (
+        <p className="cxm-focus-hint">{EMPTY_RING_LINE}</p>
+      ) : prep.subject ? (
+        <p className="cxm-focus-label">{prep.subject}</p>
+      ) : null}
       <h2 className="cxm-focus-title">
         {title.muted ? <span className="cxm-focus-muted">{title.muted} </span> : null}
         {title.rest}
       </h2>
+      <dl className="cxm-facts">
+        {homeFacts(prep).map((fact) => (
+          <div key={fact.id} className="cxm-fact" data-fact={fact.id}>
+            <dt>{fact.label}</dt>
+            <dd>{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
       {first ? (
         <p className="cxm-focus-step">
-          <strong>{first.heading}</strong>
+          {first.heading.trim() !== prep.title.trim() ? <strong>{first.heading}</strong> : null}
           <span>{homeStepMeta(first.minutes, first.kind ? stepCreditCost(first.kind) : 0)}</span>
         </p>
       ) : null}
@@ -205,7 +201,7 @@ function PrepFocus({ prep }: { prep: HomePrep }) {
 }
 
 /**
- * Ana ekranın iskeleti (T-1): gerçek içerikle aynı bloklar (şerit, halka, başlık, düğme, çipler); içerik gelince
+ * Ana ekranın iskeleti (T-1): gerçek içerikle aynı bloklar (şerit, halka, başlık, sabit satırlar, düğme); içerik gelince
  * düzen kaymaz. Veri ve oturum okumaz.
  */
 export function MobileHomeSkeleton({ className }: { className?: string } = {}) {
@@ -220,13 +216,9 @@ export function MobileHomeSkeleton({ className }: { className?: string } = {}) {
         <span className="cxm-skel-line cxm-ring" style={{ borderRadius: "50%" }} />
         <span className="cxm-skel-line" style={{ width: 96, height: 14 }} />
         <span className="cxm-skel-line" style={{ width: "72%", height: 30 }} />
+        <span className="cxm-skel-line" style={{ width: "100%", height: 66 }} />
         <span className="cxm-skel-line" style={{ width: "60%", height: 16 }} />
         <span className="cxm-skel-line" style={{ width: "100%", height: 54, borderRadius: 999 }} />
-      </div>
-      <div className="cxm-chips" aria-hidden>
-        {[96, 110, 84, 118].map((width) => (
-          <span key={width} className="cxm-skel-line" style={{ width, height: 44, borderRadius: 999, flex: "none" }} />
-        ))}
       </div>
     </div>
   );
