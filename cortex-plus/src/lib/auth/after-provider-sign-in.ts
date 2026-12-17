@@ -5,6 +5,7 @@ import { UNVERIFIED_FLAG, isEmailUnverified } from "@/lib/auth/email-verificatio
 import { consentStatusFrom } from "@/lib/legal/consent-evidence";
 import { loadConsentRows } from "@/lib/legal/record-consent";
 import { grantWelcomeWithNotice } from "@/lib/credits/welcome";
+import { REWARD_HOLD_KEY, rewardGatesActive, screenProviderSignup } from "@/lib/abuse/reward-gate";
 
 /**
  * Google ya da Apple ile oturum açıldıktan sonraki tek yol (10 Aralık 2026). Web ve uygulamanın tarayıcı akışı
@@ -26,6 +27,7 @@ type IdentityLike = { provider?: string; identity_data?: Record<string, unknown>
 export type ProviderUser = {
   id: string;
   email?: string | null;
+  created_at?: string | null;
   app_metadata?: Record<string, unknown>;
   identities?: IdentityLike[] | null;
 };
@@ -64,6 +66,8 @@ export type ProviderSignInDeps = {
   /** Bu oturum dışındaki oturumları kapatır. */
   revokeOthers: () => Promise<{ error?: unknown } | void>;
   grantWelcome: (userId: string) => Promise<void>;
+  /** K0: ilk kayıtta IP ve geçici e-posta elemesi; takılan hesap açılır ama ödül almaz. Verilmezse atlanır. */
+  screenSignup?: (user: ProviderUser) => Promise<void>;
   /** Onayı eksik mi; okunamazsa `null` (öğrenci kilitlenmez). */
   consentMissing: (userId: string) => Promise<boolean | null>;
 };
@@ -79,6 +83,13 @@ export async function afterProviderSignIn(user: ProviderUser | null, next: strin
       }
     } catch (error) {
       console.error("unverified_claim_failed", { userId: user.id, message: messageOf(error) });
+    }
+  }
+  if (deps.screenSignup) {
+    try {
+      await deps.screenSignup(user);
+    } catch (error) {
+      console.error("provider_signup_screen_failed", { userId: user.id, message: messageOf(error) });
     }
   }
   try {
@@ -98,8 +109,31 @@ function messageOf(error: unknown): string {
 }
 
 /** Gerçek bağımlılıklar: oturum istemcisi (öbür oturumları kapatmak için) ve sunucu anahtarlı istemci. */
-export function providerSignInDeps(session: SupabaseClient, service: () => SupabaseClient): ProviderSignInDeps {
+export function providerSignInDeps(
+  session: SupabaseClient,
+  service: () => SupabaseClient,
+  options: { ipKey?: string | null } = {},
+): ProviderSignInDeps {
   return {
+    async screenSignup(user) {
+      // K0: yalnız ödül bayrakları (free_daily_credits ya da referral_v2) bu hesapta açıkken.
+      const client = service();
+      const active =
+        (await rewardGatesActive(client, user.id, "welcome")) || (await rewardGatesActive(client, user.id, "referral"));
+      if (!active) return;
+      const reason = await screenProviderSignup(client, {
+        email: user.email,
+        createdAt: user.created_at,
+        ipKey: options.ipKey ?? null,
+      });
+      if (!reason) return;
+      const { error } = await client.auth.admin.updateUserById(user.id, {
+        app_metadata: { ...(user.app_metadata ?? {}), [REWARD_HOLD_KEY]: reason },
+      });
+      if (error) throw error;
+      user.app_metadata = { ...(user.app_metadata ?? {}), [REWARD_HOLD_KEY]: reason };
+      console.info("provider_signup_reward_hold", { reason });
+    },
     async claim(user) {
       const { error } = await service().auth.admin.updateUserById(user.id, {
         password: randomBytes(24).toString("base64url"),

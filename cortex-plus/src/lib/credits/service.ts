@@ -8,6 +8,7 @@ import type { FreeMeter } from "@/lib/billing/free-meters";
 import { actionCreditCost, featureForAction } from "@/lib/credits/config";
 import { parseDocumentReservationKey } from "@/lib/documents/document-reservation-key";
 import { SPEND_CAP_CODE, spendBreakerBlocks } from "@/lib/billing/spend-breaker";
+import { failClosedBlocks } from "@/lib/abuse/fail-closed";
 import { PHOTO_ABUSE_CODE, photoAbuseBlocked } from "@/lib/billing/photo-abuse-guard";
 
 /**
@@ -113,6 +114,10 @@ export async function reserveCredits(
 
   // Maliyet sigortaları (paket kilidi değil): günlük harcama sigortası ve okunamayan fotoğraf döngüsü.
   if (amount > 0 && (await spendBreakerBlocks(service, userId, { meter: null }))) {
+    return { ok: false, reason: "insufficient_credits", refusal: { kind: "spend_cap" } };
+  }
+  // K0: paylaşımlı sayaç (Redis) yokken ücretsiz kullanıcının pahalı işi durur (yalnız credit_tariff_v2 açıkken).
+  if (await failClosedBlocks(service, userId, amount)) {
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "spend_cap" } };
   }
   if (actionCode === "IMAGE_SOLUTION" && (await photoAbuseBlocked(service, userId))) {

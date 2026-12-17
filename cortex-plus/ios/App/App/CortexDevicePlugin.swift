@@ -29,7 +29,8 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startAuthSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "signInWithApple", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setWidgetData", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearWidgetData", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearWidgetData", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getDeviceId", returnType: CAPPluginReturnPromise)
     ]
 
     /// Widget'la paylaşılan ayar (App Group). Ad ve anahtar `CortexWidget.swift` → `CortexWidgetShared` ile aynı.
@@ -171,6 +172,14 @@ extension CortexDevicePlugin {
     }
 
     /// Çıkışta ve oturum düşünce: widget "Cortex Plus'ı aç" der.
+    /// K0 (17 Aralık 2026): cihaz kuralı için satıcıya özgü kimlik (identifierForVendor). Sunucuya yalnız özeti gider;
+    /// reklam kimliği değildir, izin ve takip gerektirmez.
+    @objc func getDeviceId(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(["id": UIDevice.current.identifierForVendor?.uuidString ?? ""])
+        }
+    }
+
     @objc func clearWidgetData(_ call: CAPPluginCall) {
         UserDefaults(suiteName: CortexDevicePlugin.widgetAppGroup)?.removeObject(forKey: CortexDevicePlugin.widgetDataKey)
         WidgetCenter.shared.reloadAllTimelines()
