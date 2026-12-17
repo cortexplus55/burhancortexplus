@@ -7,6 +7,15 @@ import { createServiceClient } from "@/lib/supabase/server";
 
 /** U1 (17 Aralık 2026): kısa ilk açılışın genel bayrağı. */
 const FIRST_RUN_SHORT_FLAG = "ui.v2.ilkdeneyim";
+
+/** Bayrak okunamazsa (anahtar yok, veritabanı düştü) bugünkü 12 adım; uç asla düşmez. */
+async function firstRunShortOn(): Promise<boolean> {
+  try {
+    return await isFeatureEnabled(createServiceClient(), FIRST_RUN_SHORT_FLAG, null);
+  } catch {
+    return false;
+  }
+}
 import { nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +37,7 @@ export async function GET(request: Request) {
   // U1: kısa ilk açılış (genel bayrak; misafirin oturumu yok). Okunamazsa bugünkü 12 adım.
   const [providers, firstRunShort] = await Promise.all([
     loadAuthProviders(),
-    isFeatureEnabled(createServiceClient(), FIRST_RUN_SHORT_FLAG, null).catch(() => false),
+    firstRunShortOn(),
   ]);
   return NextResponse.json(buildMobileConfig(platform, version, process.env, providers, { firstRunShort }), {
     headers: { "Cache-Control": "no-store" },

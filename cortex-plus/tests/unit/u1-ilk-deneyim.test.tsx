@@ -44,7 +44,7 @@ describe("kısa ilk açılış", () => {
     expect(buildMobileConfig("ios", "1.0", {}, null, { firstRunShort: true }).firstRunShort).toBe(true);
     const route = read("src/app/api/mobile/config/route.ts");
     expect(route).toContain('const FIRST_RUN_SHORT_FLAG = "ui.v2.ilkdeneyim";');
-    expect(route).toContain("isFeatureEnabled(createServiceClient(), FIRST_RUN_SHORT_FLAG, null)");
+    expect(route).toContain("return await isFeatureEnabled(createServiceClient(), FIRST_RUN_SHORT_FLAG, null);");
     const flow = read("src/components/native/first-run/native-first-run.tsx");
     expect(flow).toContain("setShortFlow(Boolean(config?.firstRunShort));");
     expect(flow).toContain("const following = shortNextStep(step);");
@@ -98,7 +98,9 @@ describe("web hunisi", () => {
     expect(parseFirstRunMetric({ step: "welcome", platform: "web" })).toEqual({ step: "welcome", platform: "web" });
     expect(parseFirstRunMetric({ step: "welcome", platform: "desktop" })).toBeNull();
     expect(read("supabase/migrations/20261217190000_first_run_metric_web.sql")).toContain("CHECK (platform IN ('ios', 'android', 'web'))");
-    expect(read("src/app/api/app/first-run-metric/route.ts")).toContain('input.platform === "web" && !(await isFeatureEnabled(createServiceClient(), "ui.v2.ilkdeneyim", null)');
+    const metric = read("src/app/api/app/first-run-metric/route.ts");
+    expect(metric).toContain('if (input.platform === "web" && !(await webCountingOn())) {');
+    expect(metric).toContain('return await isFeatureEnabled(createServiceClient(), "ui.v2.ilkdeneyim", null);');
     expect(read("src/app/kayit/signup-wizard.tsx")).toContain('reportWebSignupStep(step === "account" ? "save" : "welcome");');
   });
 
