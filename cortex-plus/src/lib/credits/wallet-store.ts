@@ -11,6 +11,7 @@ import {
   type InsufficientCreditsDetail,
 } from "@/lib/credits/credit-events";
 import { ACCOUNT_REFRESH_EVENT } from "@/lib/credits/spendable";
+import { isPlanRequiredBody, notifyPlanRequired } from "@/lib/credits/plan-required";
 import type { LedgerEntryView, WalletSummary } from "@/lib/credits/wallet-view";
 
 /**
@@ -132,6 +133,8 @@ export type InsufficientState = {
   message: string | null;
   /** Ödeme dönüşü (verilmezse pencerenin açıldığı sayfa). */
   returnPath?: string | null;
+  /** K2: 402'yi döndüren adres (daha ucuz yol önerisi için). */
+  sourcePath?: string | null;
 };
 
 const CLOSED_INSUFFICIENT: InsufficientState = { open: false, shortfall: null, message: null, returnPath: null };
@@ -182,6 +185,7 @@ export function openInsufficientCredits(detail: InsufficientCreditsDetail = {}):
     shortfall,
     message: detail.message ?? (insufficient.open ? insufficient.message : null),
     returnPath: detail.returnPath ?? (insufficient.open ? (insufficient.returnPath ?? null) : null),
+    sourcePath: detail.sourcePath ?? (insufficient.open ? (insufficient.sourcePath ?? null) : null),
   });
   if (shortfall) setCreditTotal(shortfall.available);
   void refreshCredits({ force: true });
@@ -222,8 +226,13 @@ export function observeCreditResponse(path: string, method: string, response: Re
       .clone()
       .json()
       .then((body: unknown) => {
+        // K2: paket kilidi (sunucu `plus_required`) ayrı olay; yalnız `ui.v2.kullanim` açıkken dinlenir.
+        if (isPlanRequiredBody(body)) {
+          notifyPlanRequired(path);
+          return;
+        }
         if (!isInsufficientCreditsBody(body)) return;
-        notifyInsufficientCredits(shortfallFromBody(body) ?? {});
+        notifyInsufficientCredits({ ...(shortfallFromBody(body) ?? {}), sourcePath: path });
       })
       .catch(() => undefined);
     return;

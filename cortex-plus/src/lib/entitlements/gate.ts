@@ -2,6 +2,7 @@ import { planIdentity } from "@/lib/student/plan-identity";
 import type { StudentAccountContext } from "@/lib/student/account-context";
 import { PAID_PLANS, PLUS_QUOTA_WARN_PERCENT, actionCost } from "@/lib/entitlements/config";
 import type { Action, EntitlementSnapshot, Gate, GateContext, ResolvedPlan } from "@/lib/entitlements/types";
+import { freePlanLockedAction } from "@/lib/entitlements/plan-locks";
 
 /*
   Kapı kararı (Faz 3A). Sunucu gerçektir: arayüz bu kararı yalnız GÖSTERİR; işi açıp kapatan sunucudur, reddederse ret
@@ -20,7 +21,7 @@ export function resolvePlan(account: StudentAccountContext | undefined, now: Dat
 /** Kabuk hesabından kapı girdisi. Sunucuya özel bilgiler (`spendCap`, `photoAbuse`, `firstLesson`) dışarıdan gelir. */
 export function snapshotFromAccount(
   account: StudentAccountContext,
-  extra: Pick<EntitlementSnapshot, "firstLesson" | "spendCap" | "photoAbuse" | "prices"> = {},
+  extra: Pick<EntitlementSnapshot, "firstLesson" | "spendCap" | "photoAbuse" | "prices" | "planLocks"> = {},
   now: Date = new Date(),
 ): EntitlementSnapshot {
   const { plan, weekDaysLeft } = resolvePlan(account, now);
@@ -99,6 +100,10 @@ function creditGate(snapshot: EntitlementSnapshot, action: Action): Gate {
 /** Bu hesap bu eylemi şu an yapabilir mi; yapamıyorsa neden. Saf fonksiyon (istemci ve sunucu). */
 export function getGate(snapshot: EntitlementSnapshot, action: Action, _context: GateContext = {}, _now: Date = new Date()): Gate {
   if (snapshot.plan === "founder") return OPEN;
+  // K2: ücretsiz planın kilidi (K4) baştan görünür; sunucu da aynı işi `plus_required` ile reddeder.
+  if (snapshot.planLocks && snapshot.plan === "free" && freePlanLockedAction(action)) {
+    return { state: "locked", reason: "feature_requires_plus", requiredPlan: "plus" };
+  }
   return creditGate(snapshot, action);
 }
 

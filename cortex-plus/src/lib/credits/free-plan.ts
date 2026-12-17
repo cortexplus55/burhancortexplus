@@ -6,6 +6,7 @@ import { FREE_DAILY_FLAG, freeDailyIpAllowed, rewardDecision } from "@/lib/abuse
 import { isPremiumUser } from "@/lib/billing/entitlements";
 import { billingExempt } from "@/lib/billing/free-preview";
 import { istanbulDay } from "@/lib/istanbul-day";
+import { FREE_PLAN_LOCKED_ACTIONS } from "@/lib/entitlements/plan-locks";
 
 /*
   K4 (17 Aralık 2026): yeni ücretsiz plan, bayrak `free_daily_credits` (kullanıcı bazında açılabilir). Kapalıyken
@@ -19,14 +20,8 @@ import { istanbulDay } from "@/lib/istanbul-day";
 */
 
 export const FREE_DAILY_CREDITS = 5;
-export const FREE_PLAN_LOCKED_ACTIONS: readonly ActionCode[] = [
-  "PODCAST_GENERATE",
-  "SKETCH_VIDEO_GENERATE",
-  "VIDEO_GENERATE",
-  "ORAL_EXAM_GENERATE",
-  "PRACTICE_EXAM_GENERATE",
-  "CRAM_SHEET_GENERATE",
-];
+// Liste tek yerde (K2): arayüz kapısı da aynı işleri okur.
+export { FREE_PLAN_LOCKED_ACTIONS } from "@/lib/entitlements/plan-locks";
 export const FIRST_TOPIC_FREE_KINDS = ["lesson", "flashcards", "true_false", "quiz"] as const;
 
 /** Abone ya da muaf değil (paketi olmayan hesap). */

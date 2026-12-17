@@ -20,6 +20,11 @@ import { cn } from "@/lib/utils";
 import { onGenerationSucceeded } from "@/lib/credits/spendable";
 import { postJsonWithRetry } from "@/lib/learning/generation-retry";
 import { PREVIOUS_SETS_NOTE, PREVIOUS_SETS_TITLE, REOPENED_BADGE, reopenLabel } from "@/lib/learning/regenerate-copy";
+import { CreditTag } from "@/components/credits/credit-tag";
+import type { FeatureKey } from "@/lib/credits/config";
+
+/** K2: stüdyonun işinin kredi kalemi (etiket yalnız 8 Krediden pahalı işte çıkar). */
+const STUDIO_TAG_FEATURE: Partial<Record<StudioToolId, FeatureKey>> = { podcast: "podcast", yazili: "written_exam" };
 import "@/styles/learning-studio.css";
 
 export type { StudioToolId };
@@ -190,6 +195,8 @@ export function StudioEntry({
           disabled={draft.trim().length < 3}
         >
           {submitLabel}
+          {/* K2 (bayrak ui.v2.kullanim): pahalı işte küçük kredi etiketi. */}
+          <CreditTag feature={STUDIO_TAG_FEATURE[tool]} />
         </button>
       </form>
 

@@ -36,6 +36,7 @@ import {
 import "@/styles/video-lesson.css";
 import { ReelSceneRenderer } from "@/components/learning/visual-scenes";
 import type { AcademicDomain } from "@/lib/learning/visual-scenes/archetype";
+import { CreditTag } from "@/components/credits/credit-tag";
 import type { ReelBeat, ReelVisual } from "@/lib/learning/visual-scenes/schema";
 
 type Topic = { id: string; label: string };
@@ -301,6 +302,8 @@ export function VideoLessonSetup({
           }}
         >
           {presetTopic ? "Videoyu oluştur" : "Konu seç"}
+          {/* K2 (bayrak ui.v2.kullanim): resimli video dersin kredi etiketi. */}
+          {presetTopic ? <CreditTag feature="video_lesson" /> : null}
         </button>
         {presetTopic ? <p className="cp-video-note">Konu: {presetTopic.label}</p> : null}
       </section>
