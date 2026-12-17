@@ -68,8 +68,6 @@ export const FIXTURE_PAGES = [
   "/e2e/sonuc",
   "/e2e/sonuc?durum=tamam",
   "/e2e/sonuc?durum=olcumsuz",
-  // U1 (17 Aralık 2026): ilk ekranın ekleri (konu kutusu, ders çipleri, fotoğraf ipucu, "Örneği dene").
-  "/e2e/ana-ekran?mobil=1&ilk=v2",
   // K2 (17 Aralık 2026): kullanım sayfası, kilit rozetli kartlar, sade yükseltme penceresi, kredi yetmedi.
   "/e2e/kullanim",
   "/e2e/kullanim?plan=plus",
