@@ -1,5 +1,7 @@
 import { NO_FEATURE_LOCK_SENTENCE } from "@/lib/billing/free-tier-copy";
-import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
+import { CREDIT_COSTS, PLAN_CREDIT_GRANTS, creditLabel } from "@/lib/credits/config";
+import { KEEP_WORK_LINE, PARENT_LINK_HREF, PARENT_LINK_LABEL, proFeatureTitle } from "@/lib/credits/usage-view";
+import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import { formatTryWhole } from "@/lib/format";
 import { EXAM_WEEK_OFFER_THRESHOLD_DAYS, FREE_DAILY_LIMITS, PAID_PLANS } from "@/lib/entitlements/config";
 import type { Action, Gate, GateReason } from "@/lib/entitlements/types";
@@ -95,7 +97,16 @@ export function resetLeft(iso: string, now: Date): string | null {
 const thousands = (value: number) => new Intl.NumberFormat("tr-TR").format(value);
 const price = (kurus: number | null) => (kurus == null ? null : formatTryWhole(kurus));
 
-export type SheetOption = { plan: "plus" | "week" | "sigma"; title: string; note: string | null; price: string | null; recommended?: boolean };
+export type SheetOption = {
+  plan: "plus" | "week" | "sigma";
+  title: string;
+  note: string | null;
+  price: string | null;
+  recommended?: boolean;
+  /** K2 (`choose`): seçilince ana düğmenin adresi ve adı. */
+  href?: string;
+  cta?: string;
+};
 
 export type SheetContent = {
   reason: SheetReason;
@@ -113,6 +124,14 @@ export type SheetContent = {
   primary: { label: string; href: string; plan: "plus" | "week" | "sigma" };
   /** `weak` ikinci düğme: kapatır (beklerim) ya da ikinci seçeneğin ödeme sayfası. */
   secondary?: { label: string; href?: string; plan?: "plus" | "week" | "sigma" };
+  /** K2: seçenekler seçilebilir; ana düğme seçilenin `cta`/`href`'ini alır (varsayılan önerilen). */
+  choose?: boolean;
+  /** K2: ana düğme Pro altını. */
+  primaryTone?: "gold";
+  /** K2: ana düğmenin altında ikincil bağlantı (uygulamada yok). */
+  parentLink?: { label: string; href: string };
+  /** K2 eki: en altta küçük not. */
+  keepNote?: string;
 };
 
 export type SheetInput = {
@@ -123,7 +142,48 @@ export type SheetInput = {
   /** Hazırlığın sınavına kalan gün (Sınav Haftası ikinci seçeneği için). */
   examDaysLeft?: number | null;
   now?: Date;
+  /** K2 (bayrak `ui.v2.kullanim`): paket kilidinin sade penceresi (Go, Pro adlarıyla). */
+  usageV2?: boolean;
+  /** Mobil uygulama: web fiyatı ve dış ödeme bağlantısı yok (`native-payment-policy.ts`). */
+  native?: boolean;
 };
+
+/**
+ * K2 yükseltme penceresi (17 Aralık 2026): başlık özelliğin adıyla ("Podcast Pro'da"), üç kısa kazanım satırı, Go ve
+ * Pro seçimi (fiyatlar veritabanından), altın "Pro'yu aç", altında "Velime ödeme linki gönder" ve "Çalışmaların yerinde
+ * kalır". Uygulamada fiyat ve veli bağlantısı yazılmaz; düğme `/pay`'e (mağaza ekranı) gider.
+ */
+function planLockSheet(input: SheetInput): SheetContent {
+  const feature = FEATURE_COPY[input.action];
+  const go = PLAN_DISPLAY_NAMES.week;
+  const pro = PLAN_DISPLAY_NAMES.plus;
+  const grant = (slug: string) => PLAN_CREDIT_GRANTS.find((plan) => plan.slug === slug);
+  const proGrant = grant("plus-aylik");
+  const goGrant = grant("plus-haftalik");
+  const native = input.native === true;
+  const plusPrice = native ? null : price(input.prices.plusMonthly);
+  const weekPrice = native ? null : price(input.prices.plusWeekly);
+  const proCta = `${pro}'yu aç`;
+  return {
+    reason: "feature_requires_plus",
+    title: proFeatureTitle(feature?.name ?? "Bu özellik"),
+    body: [
+      feature?.sentence ?? "Bu iş ücretsiz planda kapalı; kredin düşmedi.",
+      `${pro}: her ay ${thousands(proGrant?.credits ?? 0)} Paket Kredisi; podcast, video, sözlü ve deneme açık.`,
+      `${go}: ${goGrant?.days ?? 7} gün aynı özellikler, ${thousands(goGrant?.credits ?? 0)} Paket Kredisi; tek seferlik, kendiliğinden yenilenmez.`,
+    ],
+    ...(feature?.mini ? { mini: feature.mini } : {}),
+    options: [
+      { plan: "week", title: go, note: `${goGrant?.days ?? 7} gün · tek seferlik`, price: weekPrice ? `${weekPrice} / ${goGrant?.days ?? 7} gün` : null, href: payHref("week", input.action), cta: `${go}'yu aç` },
+      { plan: "plus", title: pro, note: "Aylık", price: plusPrice ? `${plusPrice} / ay` : null, recommended: true, href: payHref("plus", input.action), cta: proCta },
+    ],
+    choose: true,
+    primary: { label: proCta, href: payHref("plus", input.action), plan: "plus" },
+    primaryTone: "gold",
+    ...(native ? {} : { parentLink: { label: PARENT_LINK_LABEL, href: PARENT_LINK_HREF } }),
+    keepNote: KEEP_WORK_LINE,
+  };
+}
 
 export function sheetContent(input: SheetInput): SheetContent | null {
   const reason = sheetReasonFor(input.reason);
@@ -153,6 +213,7 @@ export function sheetContent(input: SheetInput): SheetContent | null {
   }
 
   if (reason === "feature_requires_plus") {
+    if (input.usageV2) return planLockSheet(input);
     const feature = FEATURE_COPY[input.action];
     return {
       reason,

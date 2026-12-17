@@ -91,6 +91,11 @@ export type EntitlementSnapshot = {
   photoAbuse?: boolean;
   /** Eylem bedeli (kredi) için veritabanı değeri; yoksa fiyat tablosu. */
   prices?: Partial<Record<Action, number>>;
+  /**
+   * K2 (17 Aralık 2026, bayrak `ui.v2.kullanim`): bu hesapta ücretsiz planın kilitleri geçerli (K4 bayrağı açık, paket
+   * yok). Kilitli işler (`plan-locks.ts`) kartlarda baştan kilit rozetiyle görünür. Yoksa bugünkü kapı.
+   */
+  planLocks?: boolean;
 };
 
 /**

@@ -26,6 +26,9 @@ import {
 import { cn } from "@/lib/utils";
 import { openTrialOffer, useTrialOffer } from "@/lib/billing/trial-offer-store";
 import { TRIAL_CTA } from "@/lib/billing/store-trial";
+import { useEntitlementUi } from "@/components/entitlements/entitlement-ui";
+import { useNativeApp } from "@/lib/platform/use-native-app";
+import { PARENT_LINK_HREF, PARENT_LINK_LABEL, cheaperPath, outOfCreditsLine, shortfallLine } from "@/lib/credits/usage-view";
 
 /** Pencerenin cümlesi (guards.ts `errorResponse` ile aynı kalıp). */
 export function insufficientLine(shortfall: CreditShortfall | null): string {
@@ -57,8 +60,11 @@ export function InsufficientCreditsDialog({
   shortfall,
   message = null,
   returnPath = null,
+  sourcePath = null,
   onClose,
 }: {
+  /** K2: 402'yi döndüren adres (daha ucuz yol önerisi; yalnız `ui.v2.kullanim` açıkken). */
+  sourcePath?: string | null;
   shortfall: CreditShortfall | null;
   /**
    * Sayı bilinmiyorsa pencerenin cümlesi (ör. günlük güvenlik sınırı); eski paket dili (`gateReason`) süzülmüş olarak
@@ -74,12 +80,25 @@ export function InsufficientCreditsDialog({
   const credits = useCreditWallet();
   const available = shortfall?.available ?? credits.summary?.totalCredits ?? null;
   const suggested = suggestedTopup(shortfall?.deficit ?? 0);
-  const lead = shortfall ? insufficientLine(shortfall) : (gateReason(message) ?? insufficientLine(null));
+  // K2 (bayrak `ui.v2.kullanim`): "Bu iş 25 Kredi, sende 12 var", varsa daha ucuz yol ve veli bağlantısı.
+  const usage = useEntitlementUi()?.usage ?? null;
+  const native = useNativeApp();
+  const lead = shortfall
+    ? usage
+      ? shortfallLine(shortfall.required, shortfall.available)
+      : insufficientLine(shortfall)
+    : (gateReason(message) ?? insufficientLine(null));
+  const emptyLine = usage ? outOfCreditsLine(credits.summary) : null;
+  const cheaper =
+    usage && shortfall
+      ? cheaperPath({ path: sourcePath, required: shortfall.required, available: shortfall.available, tariff: usage.tariff })
+      : null;
   // Mağaza bu hesaba ücretsiz denemeyi sunuyorsa (yalnız uygulamada; `TrialOfferHost` doğruladı) teklif buradan da açılır.
   const trial = useTrialOffer();
   return (
     <CreditSheet titleId={titleId} title="Yetersiz Kredi" onClose={onClose} testId="insufficient-credits-dialog">
       <p className="cx-credit-lead">{lead}</p>
+      {emptyLine ? <p className="cx-credit-note" data-testid="credit-empty-line">{emptyLine}</p> : null}
       <dl className="cx-credit-shortfall" data-testid="credit-shortfall">
         <div>
           <dt>Bakiyen</dt>
@@ -99,6 +118,11 @@ export function InsufficientCreditsDialog({
         ) : null}
       </dl>
       <div className="cx-credit-actions">
+        {cheaper ? (
+          <Link href={cheaper.href} className="cx-credit-btn cx-glass" data-testid="credit-cheaper" onClick={onClose}>
+            {cheaper.label} · {creditLabel(cheaper.credits)}
+          </Link>
+        ) : null}
         {trial.info ? (
           <button
             type="button"
@@ -126,6 +150,11 @@ export function InsufficientCreditsDialog({
         <Link href={packagesHref(returnTo)} className="cx-credit-btn cx-glass" onClick={onClose}>
           Paketleri İncele
         </Link>
+        {usage && !native ? (
+          <Link href={PARENT_LINK_HREF} className="cx-credit-btn cx-weak" data-web-only data-testid="credit-parent-link" onClick={onClose}>
+            {PARENT_LINK_LABEL}
+          </Link>
+        ) : null}
         <button type="button" className="cx-credit-btn cx-credit-btn--quiet" onClick={onClose}>
           Vazgeç
         </button>
@@ -139,7 +168,7 @@ export function InsufficientCreditsDialog({
   );
 }
 
-const CLOSED: InsufficientState = { open: false, shortfall: null, message: null, returnPath: null };
+const CLOSED: InsufficientState = { open: false, shortfall: null, message: null, returnPath: null, sourcePath: null };
 
 /** Kabuktaki tek pencere: olay ve istek gözlemcisi açar. */
 export function InsufficientCreditsHost() {
@@ -154,6 +183,7 @@ export function InsufficientCreditsHost() {
       shortfall={current.shortfall}
       message={current.message}
       returnPath={current.returnPath ?? null}
+      sourcePath={current.sourcePath ?? null}
       onClose={closeInsufficientCredits}
     />
   );

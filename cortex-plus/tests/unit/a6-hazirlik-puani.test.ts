@@ -202,8 +202,8 @@ describe("recomputePrepTopicStates", () => {
 describe("bağlantılar (bayrak arkasında)", () => {
   it("bitişte ve deneme notlanınca bayrak açıksa yeniden hesaplanır; günlük tur raporu çağırır; hesap silmede tablo", () => {
     const complete = read("src/lib/learning/node/complete.ts");
-    expect(complete).toContain("if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {");
-    expect(complete).toContain("deferTask(() => recomputePrepTopicStates(service, { userId, prepId }), background);");
+    expect(complete).toContain("const stateOn = await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId);");
+    expect(complete).toContain("if (stateOn) await recomputePrepTopicStates(service, { userId, prepId });");
     const grade = read("src/lib/learning/mock-exam/grade-exam.ts");
     expect(grade).toContain("if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {");
     expect(read("src/app/api/cron/subscription-renewal/route.ts")).toContain("reportTopicStateShadow(service, now)");

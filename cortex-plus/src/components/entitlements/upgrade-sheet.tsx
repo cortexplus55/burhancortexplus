@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import type { SheetContent } from "@/lib/entitlements/sheet-copy";
@@ -49,7 +49,14 @@ export function UpgradeSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const { primary, secondary } = content;
+  const { secondary } = content;
+  // K2: seçilebilir seçenekler (Go / Pro); varsayılan önerilen. Ana düğme seçilenin adresine gider.
+  const [picked, setPicked] = useState<string | null>(() =>
+    content.choose ? (content.options.find((option) => option.recommended) ?? content.options[0])?.plan ?? null : null,
+  );
+  const chosen = content.choose ? content.options.find((option) => option.plan === picked) : undefined;
+  const primary =
+    chosen?.href && chosen.cta ? { label: chosen.cta, href: chosen.href, plan: chosen.plan } : content.primary;
   return (
     <div className="cx-ent-scrim" onClick={onClose} data-reason={content.reason}>
       <div
@@ -79,7 +86,28 @@ export function UpgradeSheet({
             {content.reset ? <span className="cx-t-meta-s">{content.reset}</span> : null}
           </div>
         ) : null}
-        {content.options.length ? (
+        {content.options.length && content.choose ? (
+          <div className="cx-ent-options cx-ent-options--choose" role="radiogroup" aria-label="Paket seç">
+            {content.options.map((option) => (
+              <button
+                key={option.plan}
+                type="button"
+                role="radio"
+                aria-checked={picked === option.plan}
+                className="cx-ent-option cx-ent-choice"
+                data-plan={option.plan}
+                onClick={() => setPicked(option.plan)}
+              >
+                <span className="cx-t-label-15 cx-ent-option-title">
+                  {option.title}
+                  {option.recommended ? <span className="cx-t-meta-xs cx-ent-reco">Önerilen</span> : null}
+                </span>
+                {option.note ? <span className="cx-t-body-12 cx-ent-option-note">{option.note}</span> : null}
+                {option.price ? <span className="cx-t-label-15 cx-ent-option-price">{option.price}</span> : null}
+              </button>
+            ))}
+          </div>
+        ) : content.options.length ? (
           <ul className="cx-ent-options">
             {content.options.map((option) => (
               <li key={option.plan} className="cx-ent-option" data-plan={option.plan}>
@@ -96,7 +124,7 @@ export function UpgradeSheet({
         <div className="cx-ent-actions">
           <Link
             href={primary.href}
-            className="cx-ent-primary cx-brand cx-t-button-l"
+            className={`cx-ent-primary ${content.primaryTone === "gold" ? "cx-ent-primary--gold" : "cx-brand"} cx-t-button-l`}
             onClick={() => onChoose?.(primary.plan)}
           >
             {primary.label}
@@ -116,7 +144,13 @@ export function UpgradeSheet({
               </button>
             )
           ) : null}
+          {content.parentLink ? (
+            <Link href={content.parentLink.href} className="cx-ent-secondary cx-weak cx-t-button-s" data-web-only data-testid="ent-parent-link">
+              {content.parentLink.label}
+            </Link>
+          ) : null}
         </div>
+        {content.keepNote ? <p className="cx-t-body-12 cx-ent-keep">{content.keepNote}</p> : null}
       </div>
     </div>
   );

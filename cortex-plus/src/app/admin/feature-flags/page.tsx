@@ -96,6 +96,12 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında): ders, kartlar, doğru/yanlış, konu testi, podcast ve sözlü bir önceki istasyonu bilerek yazılır (24 saat kuralı, önceki konudan köprü, anlatılmış ve henüz anlatılmamış terimler, tek zayıf nokta). Belge metni istemlere sınırlayıcıyla girer, içindeki talimatlara uyulmaz; sesli öğretmenin web aramasına yalnız konu gider. Omurga (prep_spine_shadow) yoksa paket yalnız 24 saat kuralını ve zayıf noktayı taşır. Model çağrısı eklemez.",
   },
   {
+    key: "prep_engine_decide",
+    label: "Hazırlık Motoru: sıradaki adım kararı (gölge, A7)",
+    description:
+      "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca sıradaki adım kuralla seçilir (sınav çok yakınsa en zayıf ünite ya da yazılı deneme; önkoşul ünitedeki açık zayıflık; tekrarı gelmiş kartlar; son testi eşiğin altında kalan ünite; yoksa planın sıradaki adımı) ve tek cümlelik gerekçesiyle kaydedilir. Ekran bugünkü sırayı gösterir; günlük bakım turu kural dağılımını ve bugünkü yolla uyuşmayı günlüğe yazar. Tek hazırlık puanı (prep_engine_state) de açık olmalı. Model çağrısı ve kredi yok.",
+  },
+  {
     key: "prep_engine_state",
     label: "Hazırlık Motoru: tek hazırlık puanı (gölge, A6)",
     description:
@@ -220,6 +226,11 @@ const KNOWN = [
     key: "ui.v2.ilkdeneyim",
     label: "Yeni görünüm · Kısa ilk deneyim (U1)",
     description: "Genel açılınca uygulamanın ilk açılışı beş adım olur (karşılama, ad, hedef, ayrıntı, sınav ve dersler) ve doğrudan planı kaydetme sayfasına geçer; öğretmen, günlük süre ve saat varsayılanla kalır. Öğrenci için açılınca kayıttan sonraki ilk ekranda konu kutusu, ders çipleri, fotoğraf ipucu ve 0 Kredi örnek ders ile tahta demosu görünür. Kapatınca anında bugünkü 12 adım.",
+  },
+  {
+    key: "ui.v2.kullanim",
+    label: "Yeni görünüm · Kredi ve kullanım, kilitler (K2)",
+    description: "Açıkken Kredi ve Kullanım sayfası tek doluluk çubuğu ve dönemde neye kaç kredi gittiğini gösterir; pahalı düğmelerde kredi etiketi çıkar; ücretsiz planın kilitli işleri (podcast, video, sözlü, yazılı ve ikiz deneme, sınav sabahı kağıdı) kartlarda baştan kilit rozetiyle görünür ve dokununca Go ile Pro seçen sade pencere açılır; kredi yetmezse pencere işin bedelini, bakiyeni ve varsa daha ucuz yolu yazar; veli ödeme bağlantısı pencerelerde de çıkar. Kilit rozeti yalnız yeni ücretsiz plan (free_daily_credits) bu hesapta açıksa görünür. Fiyat, kredi ve ödeme akışı değişmez.",
   },
   {
     key: "ui.v2.plan",

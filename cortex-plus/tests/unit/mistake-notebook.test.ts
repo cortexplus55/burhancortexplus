@@ -115,7 +115,9 @@ describe("yanlış defteri — yazım kimliği (Faz 2 madde 3, 22P02)", () => {
   type Call = { op: string; table: string; payload?: unknown; filters: [string, string, unknown][] };
 
   /** Sahte Supabase: yazılanları tutar; UUID sütununa UUID olmayan değer gelirse Postgres gibi 22P02 döner. */
-  function fakeService(options: { existing?: Record<string, unknown>[]; failInsert?: { code: string; message: string } } = {}) {
+  function fakeService(
+    options: { existing?: Record<string, unknown>[]; failInsert?: { code: string; message: string }; rpcMissing?: boolean } = {},
+  ) {
     const calls: Call[] = [];
     const rows: Record<string, unknown>[] = [...(options.existing ?? [])];
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -171,7 +173,15 @@ describe("yanlış defteri — yazım kimliği (Faz 2 madde 3, 22P02)", () => {
       };
       return chain;
     };
-    return { service: { from: (table: string) => builder(table) } as never, calls, rows };
+    // Aşama 7: yanlış sayacı tek SQL ifadesi (`bump_mistake_wrong_count`); göç yoksa PGRST202 → eski güncelleme.
+    const rpc = async (fn: string, args: Record<string, unknown>) => {
+      calls.push({ op: "rpc", table: fn, filters: [], payload: args });
+      if (options.rpcMissing) return { data: null, error: { code: "PGRST202", message: "Could not find the function" } };
+      const row = rows.find((item) => item.id === args.p_entry_id && item.user_id === args.p_user_id);
+      if (row) row.wrong_count = Number(row.wrong_count ?? 0) + 1;
+      return { data: row?.wrong_count ?? null, error: null };
+    };
+    return { service: { from: (table: string) => builder(table), rpc } as never, calls, rows };
   }
 
   const USER = "00000000-0000-4000-8000-000000000001";
@@ -215,8 +225,27 @@ describe("yanlış defteri — yazım kimliği (Faz 2 madde 3, 22P02)", () => {
     const result = await recordMistakes(fake.service, USER, [draft("deneme", denemeQuestionId), draft("quiz", `${attemptId}:q:0`)]);
     expect(result).toEqual({ ok: true, savedCount: 2, error: null });
     expect(fake.calls.filter((call) => call.op === "insert")).toHaveLength(0);
-    const updates = fake.calls.filter((call) => call.op === "update");
-    expect(updates.map((call) => call.payload)).toEqual([
+    // Sayaç tek SQL ifadesiyle artar (Aşama 7, 19 Kasım denetimi): oku-değiştir-yaz yok.
+    expect(fake.calls.filter((call) => call.op === "update")).toHaveLength(0);
+    expect(fake.calls.filter((call) => call.op === "rpc").map((call) => [call.table, call.payload])).toEqual([
+      ["bump_mistake_wrong_count", { p_entry_id: "e-deneme", p_user_id: USER }],
+      ["bump_mistake_wrong_count", { p_entry_id: "e-quiz", p_user_id: USER }],
+    ]);
+    expect(fake.rows.map((row) => row.wrong_count)).toEqual([2, 3]);
+  });
+
+  it("sayaç işlevi yoksa (göç uygulanmadı) bugünkü güncelleme", async () => {
+    const { recordMistakes } = await import("@/lib/learning/mistake-notebook");
+    const fake = fakeService({
+      rpcMissing: true,
+      existing: [
+        { id: "e-deneme", user_id: USER, source: "deneme", source_question_id: denemeQuestionId, source_ref: null, wrong_count: 1 },
+        { id: "e-quiz", user_id: USER, source: "quiz", source_question_id: null, source_ref: `${attemptId}:q:0`, wrong_count: 2 },
+      ],
+    });
+    const result = await recordMistakes(fake.service, USER, [draft("deneme", denemeQuestionId), draft("quiz", `${attemptId}:q:0`)]);
+    expect(result).toEqual({ ok: true, savedCount: 2, error: null });
+    expect(fake.calls.filter((call) => call.op === "update").map((call) => call.payload)).toEqual([
       { wrong_count: 2, correct_streak: 0, mastered_at: null },
       { wrong_count: 3, correct_streak: 0, mastered_at: null },
     ]);

@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "@/lib/email/mailer";
+import { uiV2 } from "@/lib/ui-v2/flags";
+import { KEEP_WORK_LINE } from "@/lib/credits/usage-view";
 import { absoluteHref, renderPlanNoticeMail } from "@/lib/email/templates";
 
 export type PlanNoticeMail = {
@@ -40,9 +42,11 @@ export async function sendPlanNoticeMails(
       }
       const notice = queue.shift()!;
       try {
-        const [{ data: authUser }, { data: profile }] = await Promise.all([
+        const [{ data: authUser }, { data: profile }, keepLine] = await Promise.all([
           service.auth.admin.getUserById(notice.userId),
           service.from("profiles").select("full_name").eq("id", notice.userId).maybeSingle(),
+          // K2 eki (bayrak ui.v2.kullanim): süre bitimi e-postasında "çalışmaların yerinde kalır".
+          notice.kind === "expired" ? uiV2("kullanim", notice.userId).catch(() => false) : Promise.resolve(false),
         ]);
         const to = authUser?.user?.email;
         if (!to) {
@@ -52,7 +56,7 @@ export async function sendPlanNoticeMails(
         const mail = renderPlanNoticeMail({
           firstName: (profile?.full_name as string | null) ?? null,
           title: notice.title,
-          body: notice.body,
+          body: keepLine ? `${notice.body}\n\n${KEEP_WORK_LINE}` : notice.body,
           ctaLabel: notice.kind === "expired" ? "Plus'a geri dön" : "Plus'ı yenile",
           ctaUrl,
         });
