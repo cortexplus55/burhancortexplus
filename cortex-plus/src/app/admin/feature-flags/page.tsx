@@ -78,10 +78,28 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında): canlıda ortak hız sayacı (Upstash) yokken ya da kesikken tahta, video, podcast ve deneme üretimi \"Sistem şu an yoğun\" ile durur, kredi düşmez; ucuz işler sürer. Kurucu muaf. Durdurulan her uç Sentry'ye uyarı düşer. Kapatırsan bugünkü davranış.",
   },
   {
+    key: "prep_station_context",
+    label: "İstasyon bağlam paketi (Hazırlık Motoru A4)",
+    description:
+      "Açıkken (öğrencinin hesabında): ders, kartlar, doğru/yanlış, konu testi, podcast ve sözlü bir önceki istasyonu bilerek yazılır (24 saat kuralı, önceki konudan köprü, anlatılmış ve henüz anlatılmamış terimler, tek zayıf nokta). Belge metni istemlere sınırlayıcıyla girer, içindeki talimatlara uyulmaz; sesli öğretmenin web aramasına yalnız konu gider. Omurga (prep_spine_shadow) yoksa paket yalnız 24 saat kuralını ve zayıf noktayı taşır. Model çağrısı eklemez.",
+  },
+  {
     key: "payment_guard_v2",
     label: "Ödeme güvenliği (G2)",
     description:
       "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
+  },
+  {
+    key: "moderation_v2",
+    label: "Denetim her yolda (G3)",
+    description:
+      "Açıkken: tahta, Anlatarak Öğren, Eğitmene Sor, sohbetle kurulum, sözlü sınav ve sesli öğretmende öğrencinin yazdığı denetlenir; kendine zarar sinyalinde içerik üretilmez, kredi düşmez, ALO 183 ve 112 söylenir. Sesli öğretmenin yönergesine 183 eklenir; ders dışı isteğe kısa cevap verilip çalışmaya dönülür. Göç gerekmez.",
+  },
+  {
+    key: "referral_v2",
+    label: "Yeni davet ödülü (K3)",
+    description:
+      "Açıkken (davetlinin hesabında): arkadaş ilk dersini bitirince iki tarafa 15 kredi; ilk kez paket alınca davet edene 300 kredi (ayda en çok 10, iade edilirse geri alınır). Aynı cihaz, aynı posta kutusu, davet edenin ödediği paket ve test ödemeleri ödül vermez. Önce 20261217140000_referral_v2 göçü canlıda olmalı.",
   },
   {
     key: "free_daily_credits",

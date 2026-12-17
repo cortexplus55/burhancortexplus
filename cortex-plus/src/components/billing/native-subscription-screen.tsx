@@ -30,6 +30,7 @@ import {
   buyStoreProduct,
   ensureStorePurchases,
   restoreStorePurchases,
+  storePriceStrings,
   storeTrialDays,
   type StorePurchaseKind,
 } from "@/lib/platform/native-purchases";
@@ -91,6 +92,10 @@ export function NativeSubscriptionScreen({
   const chosen = offers.find((offer) => offer.slug === selected) ?? null;
   const trialOffer = offers.find((offer) => isStoreTrialPlan(offer.slug)) ?? null;
   const [trialDays, setTrialDays] = useState<number | null>(trialDaysPreview);
+  // G4 (App Store 3.1.2): satın alma açıkken fiyat mağazanın kendi metninden; gelmezse veritabanındaki fiyat.
+  const [storePrices, setStorePrices] = useState<Record<string, string>>({});
+  const priceOf = (productId: string, priceKurus: number) => storePrices[productId] ?? formatTryWhole(priceKurus);
+  const productKey = [...offers.map((offer) => offer.productId), ...consumables.map((item) => item.productId)].join(",");
   // Ücretsiz deneme (L-2): yalnız satın alma açıkken, planı olmayan hesapta ve mağaza bu hesaba gerçekten sunuyorsa.
   // Bilinmiyorsa "ücretsiz" kelimesi yazılmaz.
   const trial = live && !founder && !currentPlan && offersStoreTrial(trialDays) ? trialOffer : null;
@@ -107,6 +112,23 @@ export function NativeSubscriptionScreen({
       cancelled = true;
     };
   }, [live, founder, currentPlan, trialOffer, billing.apiKey, userId, trialDaysPreview]);
+
+  useEffect(() => {
+    if (!live || !billing.apiKey || !userId) return;
+    let cancelled = false;
+    void (async () => {
+      if (!(await ensureStorePurchases(billing.apiKey!, userId))) return;
+      const prices = await storePriceStrings([
+        ...offers.map((offer) => ({ productId: offer.productId, kind: "subscription" as const })),
+        ...consumables.map((item) => ({ productId: item.productId, kind: "consumable" as const })),
+      ]);
+      if (!cancelled) setStorePrices(prices);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ürün listesi anahtarla izlenir (her çizimde yeni dizi gelse de bir kez)
+  }, [live, billing.apiKey, userId, productKey]);
 
   async function buy(productId: string, kind: StorePurchaseKind) {
     if (!live || founder || buying || !billing.apiKey || !userId) return;
@@ -202,12 +224,12 @@ export function NativeSubscriptionScreen({
                       <span className="cx-store-plan-trial" data-testid="store-trial">
                         {TRIAL_CTA}
                       </span>
-                      <span className="cx-store-plan-trial-terms">{trialPriceLine(offer.priceKurus)}</span>
+                      <span className="cx-store-plan-trial-terms">{trialPriceLine(offer.priceKurus, storePrices[offer.productId])}</span>
                     </>
                   ) : null}
                 </span>
                 <span className="cx-store-plan-price">
-                  {formatTryWhole(offer.priceKurus)}
+                  {priceOf(offer.productId, offer.priceKurus)}
                   <span className="cx-store-plan-unit"> / {storePeriodUnit(offer.period)}</span>
                 </span>
               </button>
@@ -232,7 +254,7 @@ export function NativeSubscriptionScreen({
             : chosen
               ? trial && trial.slug === chosen.slug
                 ? TRIAL_CTA
-                : `${chosen.label} · ${formatTryWhole(chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
+                : `${chosen.label} · ${priceOf(chosen.productId, chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
               : "Plan seç"}
         </button>
         {live ? null : (
@@ -260,7 +282,7 @@ export function NativeSubscriptionScreen({
                   data-product={item.productId}
                   onClick={() => void buy(item.productId, "consumable")}
                 >
-                  {item.label} · {formatTryWhole(item.priceKurus)} (tek seferlik)
+                  {item.label} · {priceOf(item.productId, item.priceKurus)} (tek seferlik)
                 </button>
               </li>
             ))}

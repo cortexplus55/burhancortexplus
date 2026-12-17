@@ -117,7 +117,7 @@ function teachAction(topicKey: string, decisionTraceId: string): TeachAction {
     topicKey,
     teachingMode: "explanation",
     difficulty: "medium",
-    model: "gpt-4o-mini",
+    model: "standard",
     durationTarget: 20,
     sourceRefs: [],
     reasonCode: "PLAN_OBJECTIVE",

@@ -8,6 +8,7 @@ import { teachingActivityForKind } from "@/lib/learning/teaching-standards";
 import { NodeGenerationError, actionForKind } from "./shared";
 import { siblingBoundaryLine, teacherPages, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
+import { withStationContext } from "@/lib/learning/station-context";
 
 /**
  * Öğretmen kart motoru (2 Ekim 2026): hatırlatan ön yüz, kısa kesin arka yüz;
@@ -44,7 +45,8 @@ export async function teacherCardsPayload(
     mode: core ? ("document" as const) : ("topic" as const),
     count: 8,
     focus: input.kind === "spaced" ? ("spaced" as const) : ("cards" as const),
-    learnerLine: sessionSignalsPrompt(input.familiarity, input.mood),
+    learnerLine: withStationContext(sessionSignalsPrompt(input.familiarity, input.mood), input.stationContext),
+    ...(input.stationContext ? { delimitSource: true } : {}),
     examPoints: input.examPoints,
     runningHeaders: source.edges,
     // Kardeş ünite sınırı (Faz 1-A §1).

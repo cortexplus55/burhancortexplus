@@ -7,6 +7,10 @@ import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { loadInviteLink } from "@/lib/credits/invite-code";
 import { loadReferralSummary } from "@/lib/credits/referral";
 import { qrDataUri } from "@/lib/qr";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { REFERRAL_V2_FLAG } from "@/lib/abuse/reward-gate";
+import { REFERRAL_V2_PITCH } from "@/lib/billing/free-tier-copy";
+import { createServiceClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Davet et" };
 
@@ -21,6 +25,8 @@ export default async function DavetPage() {
 
   // QR sunucuda uretilir; davet kodu dis servise gitmez.
   const inviteQr = await qrDataUri(inviteUrl, 200);
+  // K3: yeni davet ödülü bu kullanıcıda açık mı (bayrak referral_v2).
+  const referralV2 = await isFeatureEnabled(createServiceClient(), REFERRAL_V2_FLAG, user.id).catch(() => false);
 
   return (
     <ParitySorShell {...shell}>
@@ -34,7 +40,7 @@ export default async function DavetPage() {
           </>
         }
       >
-        <ReferralRewardCard summary={referral} inviteUrl={inviteUrl} />
+        <ReferralRewardCard summary={referral} inviteUrl={inviteUrl} v2Pitch={referralV2 ? REFERRAL_V2_PITCH : null} />
 
         <InviteShare url={inviteUrl} code={code ?? "—"} qr={inviteQr} />
       </PageShell>

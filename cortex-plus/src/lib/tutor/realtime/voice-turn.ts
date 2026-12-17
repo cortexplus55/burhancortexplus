@@ -101,6 +101,11 @@ export type VoiceTurnDeps = {
   log: (event: string, data: Record<string, unknown>) => void;
   /** Testte araştırma süresi kısaltılabilir. */
   groundingTimeoutMs?: number;
+  /**
+   * G3 (bayrak `moderation_v2`): öğrencinin sözünü denetler. Kriz ya da zararlı istekte seslendirilecek güvenli
+   * cevabı döner (model çağrılmaz, araştırma yapılmaz); yoksa null. Verilmezse denetim yok (bugünkü davranış).
+   */
+  screen?: (text: string) => Promise<string | null>;
 };
 
 export const RESEARCH_TOOL = "arastir";
@@ -288,6 +293,17 @@ export async function runVoiceTurn(
     }
   } else if (!userText) {
     userText = "(Öğrenci bir fotoğraf paylaştı; ne gördüğünü kısaca söyle ve neyi sormak istediğini anlamaya çalış.)";
+  }
+
+  /* --- 1b. Kriz denetimi (G3): güvenli cevap seslendirilir; model ve araştırma çağrılmaz -------------------------- */
+  const studentText = input.audioParts.length || input.priorText.length ? userText : "";
+  const safeReply = deps.screen && studentText ? await deps.screen(studentText).catch(() => null) : null;
+  if (safeReply) {
+    if (!live()) return;
+    deps.log("voice_turn_screened", { kind: input.kind });
+    for (const sentence of safeReply.split(/(?<=[.!?])\s+/).filter(Boolean)) speak(sentence);
+    await finish(safeReply);
+    return;
   }
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */

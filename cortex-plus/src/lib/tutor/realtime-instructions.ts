@@ -1,5 +1,6 @@
 import { BOARD_CARD_MAX } from "@/lib/tutor/realtime/config";
-import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
+import { TOPIC_FREEDOM_RULE, topicFreedomRule } from "@/lib/teacher/topic-freedom";
+import { CRISIS_VOICE_LINE } from "@/lib/safety/crisis-copy";
 import { characterPromptLine, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 import { dailyMoodPromptLine, type DailyMood } from "@/lib/companion/daily-mood";
@@ -60,6 +61,11 @@ export const VOICE_MAIN_INSTRUCTION_LINES: readonly string[] = [
   "Öğrenci kendine zarar ya da acil bir tehlike anlatırsa sakin ve şefkatli ol, yalnız olmadığını söyle ve hemen 112'yi aramasını iste.",
 ];
 
+/** G3: kriz satırı tek kaynaktan (`safety/crisis-copy.ts`, 183 ve 112); öbür satırlar aynı. */
+export function voiceInstructionLinesV2(): readonly string[] {
+  return VOICE_MAIN_INSTRUCTION_LINES.map((line) => (line.startsWith("Öğrenci kendine zarar") ? CRISIS_VOICE_LINE : line));
+}
+
 /** Cevabın çıktı biçimi (yazı tabanlı motorun sözleşmesi): düz konuşma metni ve isteğe bağlı tek tahta kartı. */
 export const VOICE_OUTPUT_FORMAT_RULES =
   "ÇIKTI BİÇİMİ (kesin):\n" +
@@ -85,14 +91,16 @@ export type VoiceInstructionsInput = {
   mood?: DailyMood | null;
   /** Öğretmen karakteri (10 Aralık 2026): yalnız üslup; doğruluk kurallarından sonra. Varsayılanda satır yok. */
   character?: TeacherCharacterId | null;
+  /** G3 (bayrak `moderation_v2`): ders dışı istekte kısa cevap ve kriz satırında 183. Kapalıyken yönerge eskisi. */
+  moderationV2?: boolean;
 };
 
 /** Yazı tabanlı ses motorunun sistem yönergesi (saf). Sıra dosya başındaki açıklamada. */
 export function buildVoiceInstructions(input: VoiceInstructionsInput): string {
   const parts: string[] = [
-    TOPIC_FREEDOM_RULE,
+    input.moderationV2 ? topicFreedomRule(true) : TOPIC_FREEDOM_RULE,
     `DİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}`,
-    VOICE_MAIN_INSTRUCTION_LINES.join("\n"),
+    (input.moderationV2 ? voiceInstructionLinesV2() : VOICE_MAIN_INSTRUCTION_LINES).join("\n"),
     VOICE_HEARING_RULE,
     VOICE_OUTPUT_FORMAT_RULES,
   ];

@@ -28,9 +28,12 @@ import { SINGLE_CHOICE_PROMPT_LINE } from "@/lib/learning/single-choice-guard";
 import type { SourceCorrectionWarning } from "@/lib/learning/source-correction";
 import type { SourceFallbackKind } from "@/lib/learning/source-fallback";
 import type { UnitSubtopics } from "@/lib/learning/lesson-subtopics";
+import type { StationContext } from "@/lib/learning/station-context";
 
 /** Türe göre üretimin girdisi; rota hazırlar, tür modülleri okur. */
 export type NodePayloadInput = {
+  /** A4 (bayrak `prep_station_context`): istasyon bağlam paketi; yoksa istemler bugünkü gibi. */
+  stationContext?: StationContext | null;
   service: Parameters<typeof generateJson>[0]["service"];
   userId: string;
   isPremium: boolean;

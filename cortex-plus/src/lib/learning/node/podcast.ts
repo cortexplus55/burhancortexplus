@@ -13,6 +13,7 @@ import { ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { NodeGenerationError, actionForKind } from "./shared";
 import { siblingBoundaryLine, topicCorePages, withSupport, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
+import { withStationContext } from "@/lib/learning/station-context";
 
 /**
  * Öğretmen podcast motoru (2 Ekim 2026): aynı konunun denetlenmiş dersi +
@@ -62,7 +63,8 @@ export async function teacherPodcastEpisode(
       ]
         .filter(Boolean)
         .join("\n") || undefined,
-    learnerLine: sessionSignalsPrompt(input.familiarity, input.mood),
+    learnerLine: withStationContext(sessionSignalsPrompt(input.familiarity, input.mood), input.stationContext),
+    ...(input.stationContext ? { delimitSource: true } : {}),
     examPoints: input.examPoints,
     runningHeaders: edges,
     startedAt,

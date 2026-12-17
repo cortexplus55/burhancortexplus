@@ -160,7 +160,7 @@ export async function sketchScriptLoop(
 
 /**
  * Resim modeli merdiveni (24 Ekim 2026 lansman testi): canlıda video ders tümüyle düşüyordu —
- * "400 The model 'gpt-image-1' does not exist." Canlı anahtarın projesi bu modeli görmüyor (yerel anahtar görüyor).
+ * 400 The model gpt-image-1 does not exist. Canlı anahtarın projesi bu modeli görmüyor (yerel anahtar görüyor).
  * Model yok derse sıradaki denenir; çalışan model süreç boyunca hatırlanır, sonraki sahneler ondan başlar.
  */
 /*

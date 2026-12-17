@@ -11,7 +11,27 @@ import { LIVE_MODELS, liveModel, retiredModel } from "@/lib/ai/model-retirement"
  * Uyarı modülü yalnız o anda yüklenir (sunucuya özel bağımlılıkları sıradan çağrıya girmesin).
  */
 export function openaiClient(options: ClientOptions = {}): OpenAI {
+  alertRetiredEnvSettingsOnce();
   return new OpenAI({ ...options, fetch: guardedFetch(options.fetch) });
+}
+
+/*
+  G6 (17 Aralık 2026): emekli model eşlemesi devreye girince Sentry uyarısı. Ortamdaki emekli ayarlar ilk istemci açılışında
+  bir kez taranır; koda gömülü eski ad ilk yeniden yazımda bildirilir. Uyarı modülü yalnız o anda yüklenir.
+*/
+let envAlertQueued = false;
+function alertRetiredEnvSettingsOnce(): void {
+  if (envAlertQueued) return;
+  envAlertQueued = true;
+  void import("@/lib/ai/retired-model-alert")
+    .then((module) => module.reportRetiredEnvSettings())
+    .catch(() => undefined);
+}
+
+function alertRetiredCodeModel(model: string): void {
+  void import("@/lib/ai/retired-model-alert")
+    .then((module) => module.reportRetiredModelMapping(model, "code"))
+    .catch(() => undefined);
 }
 
 /** Sağlayıcının "kredin bitti" cevabı: hız sınırı (geçici 429) değil. */
@@ -251,7 +271,7 @@ export function withoutUnsupportedReasoning(
 
 /*
   Emekli model yakalayıcısı (10 Aralık 2026, L-0). Ortamdaki model adları `env.ts`'te zaten yerine geçen modele çevriliyor;
-  bu kapı koda gömülü kalmış adlar için (uyarlamalı motorun "gpt-4o-mini" etiketleri, eski betikler): JSON gövdeli
+  bu kapı koda gömülü kalmış adlar için (eski etiketler, eski betikler; G6, 17 Aralık 2026 itibarıyla kodda yok): JSON gövdeli
   isteklerde (metin üretimi, görsel, gömme) `model` emekliyse yerine geçen yazılır. Eski model akıl yürütmeyen bir
   modelse ve yenisi akıl yürütüyorsa parametreler uyarlanır (`samplingParams` ile aynı kural): `max_tokens` →
   `max_completion_tokens` (8 katı, en az 2.000), `temperature` / `top_p` / ceza alanları çıkar, düşünme düzeyi eskisinin
@@ -290,6 +310,7 @@ export function withLiveModel(
     if (!rewrittenModelsLogged.has(model)) {
       rewrittenModelsLogged.add(model);
       console.warn("openai_retired_model_rewritten", { from: model, to: retired.replacement, shutdown: retired.shutdown });
+      alertRetiredCodeModel(model);
     }
     const isText = FAILOVER_PATH.test(path);
     if (isText && !isReasoningModel(model) && isReasoningModel(retired.replacement)) {

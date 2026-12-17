@@ -158,6 +158,19 @@ işlem geçmişinde `subscription.store_*` / `payment.store_*`), RevenueCat pane
 | 11 | İade (Sandbox iade / Play test iadesi) | `apply_payment_refund`: ödemenin yazdığı kredi kendi havuzundan geri alınır, `payment.store_refunded` |
 | 12 | Uygulamada deneme sunulmayan hesap (deneme almış Apple ID) | Plus kartında ve teklif ekranında "ücretsiz" kelimesi yok, düğme fiyatla |
 
+## 7b. Mağaza paketi ayarları (G4, 17 Aralık 2026)
+
+**Kodda yapıldı:** Android release derlemesi küçültülür (`minifyEnabled`, `shrinkResources`; korunacaklar `android/app/proguard-rules.pro`: Capacitor köprüsü ve eklentileri, uygulamanın kendi kodu, RevenueCat, Firebase Messaging, Play değerlendirme ve faturalama). Sentry yalnız web görünümünde (JavaScript) çalışıyor; yerel Sentry SDK'sı yok, kural gerekmedi. Uygulama verisi yedeğe ve cihaz aktarımına girmez (`allowBackup=false`, `data_extraction_rules.xml`, `backup_rules.xml`). iOS Release derlemesi `App.Release.entitlements` ile (`aps-environment = production`; Debug `development` kalır). Mağaza abonelik ekranı, satın alma açıkken fiyatı mağazanın kendi metninden gösterir (RevenueCat `priceString`, App Store 3.1.2); mağazaya ulaşılamazsa veritabanındaki fiyat.
+
+**Burhan'ın cihaz testini bekliyor:** küçültülmüş release derlemesinde (Play'in iç test kanalı ya da imzalı AAB) giriş, ders, tahta, sesli öğretmen, bildirim ve ödeme ekranları açılıyor mu. Küçültme bir sınıfı silerse belirti: bir eklenti çağrısı "not implemented" ya da uygulama açılışta kapanır; o zaman ilgili paket `proguard-rules.pro`'ya `-keep` ile eklenir.
+
+**Firebase anahtar kısıtlaması (konsolda Burhan):** `android/app/google-services.json` içindeki API anahtarı (proje `cortex-plus-64830`) uygulama paketine gömülüdür, gizli değildir; kötüye kullanımı kısıtlamayla önlenir.
+
+1. Google Cloud Console → proje `cortex-plus-64830` → APIs & Services → Credentials → anahtarın adı `Android key (auto created by Firebase)`.
+2. Application restrictions: **Android apps** → paket adı `app.cortexplus.mobile` + SHA-1 parmak izleri: Play Console → Setup → App integrity → "App signing key certificate" ve "Upload key certificate" (ikisi de).
+3. API restrictions: **Restrict key** → yalnız Firebase Installations API, FCM Registration API, Firebase Cloud Messaging API.
+4. Kaydet; birkaç dakika sonra uygulamada bildirim izni ve kayıt çalışıyor mu bak (`/admin/kokpit` → deneme bildirimi).
+
 ## 8. Açılış sırası (önerilen)
 
 1. Play dahili test: satın alma kapalı (`MOBILE_STORE_BILLING` yok) — uygulama ve bağlantılar denenir.

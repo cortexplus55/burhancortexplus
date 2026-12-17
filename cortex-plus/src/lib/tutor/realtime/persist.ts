@@ -9,6 +9,7 @@ import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 import { buildVoiceInstructions, voiceGreeting, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import { conversationTitleFrom, type SavedTurn } from "@/lib/tutor/realtime/transcript";
 import type { TeacherCharacterId } from "@/lib/teacher/characters";
+import { moderationV2Enabled } from "@/lib/ai/student-input-guard";
 
 /*
   Sesli dersin veritabanı işleri (4 Aralık 2026'dan beri yazı tabanlı ses motoru): yönergenin okumaları ve konuşmanın
@@ -61,7 +62,7 @@ export async function loadVoiceContext(
   input: { conversationId: string | null; prepId: string | null; now?: Date; character?: TeacherCharacterId | null },
 ): Promise<VoiceContext> {
   const now = input.now ?? new Date();
-  const [profile, conversation, prep, todayMood] = await Promise.all([
+  const [profile, conversation, prep, todayMood, moderationV2] = await Promise.all([
     settle(
       Promise.resolve(service.from("profiles").select("full_name").eq("id", userId).maybeSingle()).then(({ data }) => data as Row | null),
       null,
@@ -93,6 +94,8 @@ export async function loadVoiceContext(
       : Promise.resolve(null),
     // Günün ruh hali (30 Kasım 2026): sesli öğretmen de tonunu ve temposunu ona göre ayarlar.
     settle(loadTodayMood(service, userId), null, "mood"),
+    // G3 (bayrak moderation_v2): kriz satırında 183, ders dışı istekte kısa cevap. Okunamazsa kapalı.
+    settle(moderationV2Enabled(service, userId), false, "moderation"),
   ]);
   const conversationId = typeof conversation?.id === "string" ? conversation.id : null;
   const prepId = typeof prep?.id === "string" ? prep.id : null;
@@ -124,6 +127,7 @@ export async function loadVoiceContext(
       prep: prepMeta,
       mood: todayMood ? dailyMoodFromStored(todayMood) : null,
       character: input.character ?? null,
+      ...(moderationV2 ? { moderationV2: true } : {}),
     }),
     conversationId,
     prepId,

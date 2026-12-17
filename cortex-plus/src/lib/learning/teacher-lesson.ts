@@ -100,6 +100,8 @@ import { previousQuestionsBlock } from "@/lib/learning/anti-clone";
  */
 
 export type TeacherLessonInput = {
+  /** A4 eki (bayrak `prep_station_context`): kaynak metin `<belge>…</belge>` sınırlayıcısıyla girer. Kapalıyken aynen. */
+  delimitSource?: boolean;
   topicLabel: string;
   prepTitle: string;
   /**
@@ -702,7 +704,7 @@ export function teacherUserPrompt(input: TeacherLessonInput): string {
     input.mode === "topic" ? "" : sourceEquationsBlock(lessonFacts(input.pages, input.noteWarnings, lessonCorrectionNow(input))),
     input.mode === "topic"
       ? approvedFactsBlock(input.approvedFacts) || "KAYNAK: (yok — belgesiz ders; konunun yerleşik bilgisiyle yaz)"
-      : `KAYNAK:\n${sourceText(input.pages)}`,
+      : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -880,12 +882,12 @@ export function verifySystem(mode: TeacherLessonMode = "document"): string {
 
 export function verifyUserPrompt(
   lesson: LessonV3,
-  input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle">,
+  input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle" | "delimitSource">,
 ): string {
   const head =
     input.mode === "topic"
       ? `SINAV: ${input.prepTitle}\nKONU: ${input.topicLabel}\n(Belgesiz ders.)`
-      : `KAYNAK:\n${sourceText(input.pages)}`;
+      : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`;
   return `${head}\n\nDERS (JSON):\n${JSON.stringify(lesson)}`;
 }
 
@@ -2532,6 +2534,7 @@ export function coverageCompletionScreens(gaps: LessonCoverageGaps, screenCount:
  */
 export { TOPIC_MIN_SCREENS } from "@/lib/learning/lesson-screen-floor";
 import { TOPIC_MIN_SCREENS } from "@/lib/learning/lesson-screen-floor";
+import { delimitDocument } from "@/lib/learning/station-context";
 
 /** `floor`: ünite dersinde alt konu derinliğinin alt ucu (20 Kasım 2026); yoksa belgesiz dersin 6 ekranı. */
 export function topicDepthGap(screenCount: number, floor: number = TOPIC_MIN_SCREENS): string | null {
@@ -2640,7 +2643,7 @@ function screenPlainText(screen: LessonScreen): string {
     .trim();
 }
 
-export function diagramCompletionUserPrompt(lesson: LessonV3, input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel">): string {
+export function diagramCompletionUserPrompt(lesson: LessonV3, input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "delimitSource">): string {
   const groups = conceptGroups(lesson.screens);
   const concepts = groups.map((group, index) => `- ${group.concept}${index === 0 ? " (ilk kavram — kart buraya konmaz)" : ""}`);
   const screens = lesson.screens.map(
@@ -2649,7 +2652,7 @@ export function diagramCompletionUserPrompt(lesson: LessonV3, input: Pick<Teache
   const source =
     input.mode === "topic" || !input.pages.length
       ? "KAYNAK: (yok — belgesiz ders; yalnız derste geçen etiket ve sayılar)"
-      : `KAYNAK (ilk ${DIAGRAM_SOURCE_CHARS} karakter):\n${sourceText(input.pages).slice(0, DIAGRAM_SOURCE_CHARS)}`;
+      : `KAYNAK (ilk ${DIAGRAM_SOURCE_CHARS} karakter):\n${delimitDocument(sourceText(input.pages).slice(0, DIAGRAM_SOURCE_CHARS), input.delimitSource)}`;
   return [
     `DERS: ${lesson.title}`,
     `KONU: ${input.topicLabel}`,
@@ -2762,7 +2765,7 @@ export const VISUAL_SCENE_CONFIDENT = 0.25;
 
 export function visualSceneUserPrompt(
   lesson: LessonV3,
-  input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle"> & CorrectionCarrier,
+  input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle" | "delimitSource"> & CorrectionCarrier,
   classification: DomainClassification,
 ): string {
   const groups = conceptGroups(lesson.screens);
@@ -2773,7 +2776,7 @@ export function visualSceneUserPrompt(
   const source =
     input.mode === "topic" || !input.pages.length
       ? "KAYNAK: (yok — belgesiz ders; yalnız derste geçen etiket ve sayılar)"
-      : `KAYNAK (ilk ${DIAGRAM_SOURCE_CHARS} karakter):\n${sourceText(input.pages).slice(0, DIAGRAM_SOURCE_CHARS)}`;
+      : `KAYNAK (ilk ${DIAGRAM_SOURCE_CHARS} karakter):\n${delimitDocument(sourceText(input.pages).slice(0, DIAGRAM_SOURCE_CHARS), input.delimitSource)}`;
   const table = classification.sourceTable
     ? `KAYNAKTAKİ TABLO (belge şekli sahnesi seçilirse hücreler AYNEN bunlar):\n${[classification.sourceTable.columns.join(" | "), ...classification.sourceTable.rows.map((row) => row.join(" | "))].join("\n")}`
     : "";

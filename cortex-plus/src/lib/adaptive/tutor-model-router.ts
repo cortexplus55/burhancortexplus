@@ -46,7 +46,7 @@ export function routeTutorModel(input: TutorRouteInput): TutorRoute {
 
   if (!input.routerEnabled) {
     return {
-      model: "gpt-4o-mini",
+      model: "standard",
       modelId: standard,
       escalated: false,
       reasons: ["ROUTER_DISABLED"],
@@ -74,7 +74,7 @@ export function routeTutorModel(input: TutorRouteInput): TutorRoute {
   if (hardHit || jevAssist) {
     if (input.jevNeedsGpt4o) reasons.push("JEV_NEEDS_GPT4O");
     return {
-      model: "gpt-4o",
+      model: "advanced",
       modelId: advanced,
       escalated: true,
       reasons,
@@ -82,7 +82,7 @@ export function routeTutorModel(input: TutorRouteInput): TutorRoute {
   }
 
   return {
-    model: "gpt-4o-mini",
+    model: "standard",
     modelId: standard,
     escalated: false,
     reasons: input.jevNeedsGpt4o

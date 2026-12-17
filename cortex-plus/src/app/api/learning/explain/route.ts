@@ -12,6 +12,7 @@ import {
 import { saveExplainAttempt } from "@/lib/learning/explain-history-store";
 import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
 import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 
 /**
  * Öğrencinin anlatımını değerlendirir.
@@ -54,6 +55,10 @@ export async function POST(request: Request) {
   if (!isLongEnough(explanation)) {
     return errorResponse(400, "too_short");
   }
+
+  // G3 (bayrak moderation_v2): kriz ya da zararlı istekte değerlendirme yapılmaz, kredi düşmez.
+  const screen = await screenStudentInput(service, { userId, text: explanation, scope: "explain", request });
+  if (screen.blocked) return blockedInputResponse(screen);
 
   // Hak ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
   const source = documentId
