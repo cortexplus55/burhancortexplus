@@ -88,11 +88,22 @@ setup("authenticate", async ({ page }) => {
   const evidence = (version: string) => ({ version, openedAt: opened, confirmedAt: now.toISOString(), scrolledToEnd: true });
   const status = await page.request.get("/api/consent/status");
   if (status.ok()) {
-    const body = (await status.json()) as { ok?: boolean; missing?: { type: string; version: string }[]; ageNeeded?: boolean };
-    if (body.ok && (body.missing?.length || body.ageNeeded)) {
+    const body = (await status.json()) as {
+      ok?: boolean;
+      missing?: { type: string; version: string }[];
+      ageNeeded?: boolean;
+      safetyAsk?: boolean;
+    };
+    // 17 Aralık 2026: kapı güvenlik kaydı için açık rızayı da soruyor (isteğe bağlı). Cevaplanmadıkça kapı her sayfayı
+    // örter ve canlı duman testi tıklayamaz; test hesabı adına "hayır" cevabı verilir (rıza verilmez).
+    if (body.ok && (body.missing?.length || body.ageNeeded || body.safetyAsk)) {
       const documents = Object.fromEntries((body.missing ?? []).map((item) => [item.type, evidence(item.version)]));
       const accepted = await page.request.post("/api/consent/accept", {
-        data: { documents, ...(body.ageNeeded ? { age: { minor: false, guardianAck: false } } : {}) },
+        data: {
+          documents,
+          ...(body.ageNeeded ? { age: { minor: false, guardianAck: false } } : {}),
+          ...(body.safetyAsk ? { safety: false } : {}),
+        },
       });
       expect(accepted.ok()).toBe(true);
     }
