@@ -256,6 +256,8 @@ export default async function OgretmenPage({
   // hazırlığı olmayana yeni ilk ekran (eski ilk adım başlatıcısı yalnız web'de).
   const rememberedPrepId = native ? (await cookies()).get(FOCUS_PREP_COOKIE)?.value ?? null : null;
   const firstPlan = native && prepCount === 0 ? firstStepPlan({ gradeLevel: profile?.grade_level, goalText }) : null;
+  // U1 (bayrak ui.v2.ilkdeneyim): ilk ekranın ekleri; yalnız ilk ekran çizilecekse okunur.
+  const firstExtras = firstPlan ? await uiV2("ilkdeneyim", user.id) : false;
   const mobileHome = native ? (
     <MobileHome
       preps={mobilePreps}
@@ -268,6 +270,7 @@ export default async function OgretmenPage({
             levelLabel={firstPlan.targetLabel}
             curriculumHref={firstPlan.curriculumHref}
             giftGranted={!emailUnverifiedFromMetadata(user.app_metadata)}
+            extras={firstExtras}
           />
         ) : undefined
       }

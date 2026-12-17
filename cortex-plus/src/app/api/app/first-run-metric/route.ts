@@ -3,6 +3,7 @@ import { guestLimit } from "@/lib/api/guards";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { missingRelation } from "@/lib/learning/missing-column";
 import { parseFirstRunMetric } from "@/lib/platform/first-run-metric-input";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -14,6 +15,15 @@ export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
+/** U1: web sayımı genel bayrakla; okunamazsa yazılmaz. */
+async function webCountingOn(): Promise<boolean> {
+  try {
+    return await isFeatureEnabled(createServiceClient(), "ui.v2.ilkdeneyim", null);
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(request: Request) {
   const limited = await guestLimit(request, { scope: "first-run-metric", limit: 120, windowSeconds: 60 });
   if (limited) return limited;
@@ -21,6 +31,10 @@ export async function POST(request: Request) {
   const input = parseFirstRunMetric(body);
   if (!input) return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: NO_STORE });
   if (process.env.FIRST_RUN_METRIC === "off") return new NextResponse(null, { status: 204, headers: NO_STORE });
+  // U1: web sayımı yalnız genel `ui.v2.ilkdeneyim` bayrağı açıkken (tablonun "web" kabulü göç `20261217190000` ile).
+  if (input.platform === "web" && !(await webCountingOn())) {
+    return new NextResponse(null, { status: 204, headers: NO_STORE });
+  }
 
   try {
     const service = createServiceClient();

@@ -35,6 +35,8 @@ export type MobileConfig = {
   /** G7 (17 Aralık 2026): kayıtta "13 yaşından küçüğüm" seçeneği (`AGE_UNDER13_GATE=on`). */
   ageUnder13Gate: boolean;
   providers: AuthProviders | null;
+  /** U1 (bayrak `ui.v2.ilkdeneyim`, genel): ilk açılış beş adım. */
+  firstRunShort: boolean;
 };
 
 export const MAINTENANCE_DEFAULT_MESSAGE =
@@ -49,6 +51,7 @@ export function buildMobileConfig(
   version: string | null,
   env: Env = process.env,
   providers: AuthProviders | null = null,
+  options: { firstRunShort?: boolean } = {},
 ): MobileConfig {
   const policy = versionPolicy(platform, env);
   const billing = storeBillingFor(platform, env);
@@ -67,5 +70,6 @@ export function buildMobileConfig(
     appleNative: on(env.MOBILE_APPLE_NATIVE),
     ageUnder13Gate: on(env.AGE_UNDER13_GATE),
     providers,
+    firstRunShort: options.firstRunShort === true,
   };
 }
