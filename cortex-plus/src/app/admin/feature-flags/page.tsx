@@ -211,6 +211,11 @@ const KNOWN = [
     description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
   },
   {
+    key: "ui.v2.sonuc",
+    label: "Yeni görünüm · Adım sonucu (P7)",
+    description: "Açıkken bir adım bitince sonuç ekranı yön verir: önce eksik sayısı (\"3 eksik bulundu\" ya da \"Konu tamam\"), altında kaydırılan zayıf alan kartları ve tek cümle teşhis, tek ana düğme \"Bunu çalış\" (öğretmen sohbetini o noktayla açar) ve \"Yola dön\"; puan, doğruluk ve süre küçük satırda. Puanlama değişmez. Kapatınca anında bugünkü görünüme döner.",
+  },
+  {
     key: "ui.v2.sinavlar",
     label: "Yeni görünüm · Sınavlar listesi (P6)",
     description: "Açıkken Sınavlar listesi satır kartlarıyla görünür: tek yüzey, büyük yüzde, ince hedef çubuğu; silme \"…\" menüsünde ve telefonda sola kaydırınca (onaylı); üstteki üç karo ikonlu bölümlü seçici olur, tepedeki gün bandı kalkar. Kapatınca anında bugünkü görünüme döner.",
