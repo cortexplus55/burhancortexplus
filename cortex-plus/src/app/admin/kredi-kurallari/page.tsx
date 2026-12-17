@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { countPendingApplications } from "@/lib/admin/pending";
 import { actionLabel } from "@/lib/admin/labels";
 import { ACTION_CODES } from "@/lib/credits/price-table";
-import { REWARD_CREDITS, WELCOME_CREDITS, ZERO_CREDIT_NOTE, actionCreditCost, creditCostTable, creditLabel, featureForAction } from "@/lib/credits/config";
+import { REWARD_CREDITS, WELCOME_CREDITS, ZERO_CREDIT_NOTE, actionCreditCost, creditCostTable, creditCostV2Label, creditLabel, featureForAction } from "@/lib/credits/config";
 
 export const metadata = { title: "Yönetim · Kredi Kuralları" };
 
@@ -35,11 +35,12 @@ export default async function AdminKrediBedelleriPage() {
       </AdminNote>
 
       <AdminCard title="Kredi tarifesi" desc={`Öğrencinin gördüğü tablo. ${ZERO_CREDIT_NOTE}.`} bodyless>
-        <AdminTableFrame columns={["İş", "Bedel"]}>
+        <AdminTableFrame columns={["İş", "Bedel", "Yeni tarife (K1)"]}>
           {tariff.map((row) => (
             <tr key={row.key}>
               <td className="font-medium">{row.label}</td>
               <td className="adm-num">{row.credits}</td>
+              <td className="adm-num">{creditCostV2Label(row.key)}</td>
             </tr>
           ))}
         </AdminTableFrame>

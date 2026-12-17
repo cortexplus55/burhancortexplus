@@ -15,7 +15,7 @@ import { refundCredits, recordUsage } from "@/lib/credits/service";
 import { chunkText, embedTexts, type EmbeddingUsage } from "@/lib/rag/pipeline";
 import { logOpsEvent } from "@/lib/observability/ops-log";
 import { isRetryableIngestionCode } from "@/lib/documents/ingestion-errors";
-import { photoSetRenderedPages } from "@/lib/documents/photo-set-read";
+import { isPhotoSetPdf, photoSetRenderedPages } from "@/lib/documents/photo-set-read";
 import { chargeDocumentUpload } from "@/lib/documents/document-credits";
 import { isOwnedDocumentStoragePath } from "@/lib/documents/storage-path";
 import { cloneDocumentContent, ensureDocumentEmbeddings, findDuplicateSource, sha256Hex, stampDocumentSha } from "@/lib/documents/document-dedup";
@@ -159,10 +159,10 @@ async function assertLease(service: SupabaseClient, documentId: string, token: s
  * kalıcı olarak düşerse iade edilsin.
  */
 async function chargeDocumentOnce(
-  service: SupabaseClient, userId: string, documentId: string, lease: Lease, pages: number,
+  service: SupabaseClient, userId: string, documentId: string, lease: Lease, pages: number, scanned = false,
 ): Promise<string | null> {
   if (lease.reservationId) return lease.reservationId;
-  const charge = await chargeDocumentUpload(service, { userId, documentId, pages });
+  const charge = await chargeDocumentUpload(service, { userId, documentId, pages, scanned });
   if (!charge.ok) {
     if (charge.reason !== "refused") throw new Error(charge.reason === "document_too_large" ? "document_too_large" : "empty_content");
     throw new Error(charge.refusal.reason === "insufficient_credits" ? "insufficient_credits" : "credit_unavailable");
@@ -811,8 +811,11 @@ export async function processPdfDocumentStep(
     const firstPage = lease.initialized ? (lease.nextPage ?? 1) : Math.max(lease.nextPage ?? 1, range.start);
     const maxOcrPages = options?.maxOcrPages ?? null;
     if (!reservationId && !doc.part_of) {
-      const fileTotal = (await extractText(buffer, "application/pdf", 1, 0)).total || 1;
-      reservationId = await chargeDocumentOnce(service, userId, documentId, lease, Math.max(1, pagesInRange(fileTotal, range)));
+      const head = await extractText(buffer, "application/pdf", 1, 3);
+      const fileTotal = head.total || 1;
+      // K1: fotoğraf seti ya da ilk sayfaları metin katmanı taşımayan PDF "taranmış" sayılır (yeni tarifede 3 sayfa 1 kredi).
+      const scanned = isPhotoSetPdf(buffer) || (head.pages.length > 0 && head.pages.every((text) => textLayerNeedsOcr(text)));
+      reservationId = await chargeDocumentOnce(service, userId, documentId, lease, Math.max(1, pagesInRange(fileTotal, range)), scanned);
     }
     // Seçilen son sayfa okumanın tavanıdır.
     const pageCap = range.end ?? null;

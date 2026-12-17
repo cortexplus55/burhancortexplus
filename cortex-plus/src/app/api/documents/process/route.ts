@@ -584,7 +584,12 @@ export async function POST(request: Request) {
   const result = await processDocument(service, doc.id, {
     deferTopicMap: learningV2,
     chargePages: async (pages) => {
-      const charge = await chargeDocumentUpload(service, { userId, documentId: doc.id, pages });
+      const charge = await chargeDocumentUpload(service, {
+        userId,
+        documentId: doc.id,
+        pages,
+        scanned: typeof doc.mime_type === "string" && doc.mime_type.startsWith("image/"),
+      });
       if (charge.ok) {
         charged = charge.credits;
         return { ok: true };

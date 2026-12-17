@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/api/guards";
+import { chargeHintIfNeeded } from "@/lib/credits/hint-quota";
 import { env } from "@/lib/env";
 import { createHash } from "node:crypto";
 import { redisPipeline } from "@/lib/rate-limit";
@@ -45,6 +46,14 @@ export async function POST(request: Request) {
     const { attemptId, index } = parsed.data;
     const original = await loadAttemptQuizQuestion(service, { userId, attemptId, index });
     if (!original) return NextResponse.json({ error: "Bu soru bulunamadı." }, { status: 404 });
+    // K1: yeni tarifede günlük ücretsiz haktan sonra 1 kredi (bayrak kapalıyken ücretsiz).
+    const hintCharge = await chargeHintIfNeeded(service, userId, "twin_question", `${attemptId}:${index}`);
+    if (!hintCharge.ok) {
+      return NextResponse.json(
+        { error: "Bu iş 1 kredi; kredin yetmiyor.", code: "INSUFFICIENT_CREDITS", required: hintCharge.required, available: hintCharge.available, deficit: hintCharge.deficit },
+        { status: 402 },
+      );
+    }
     const twin = await writeTwinQuestion(service, userId, original);
     if (!twin) return NextResponse.json({ error: TWIN_UNAVAILABLE }, { status: 503 });
     console.info("twin_question", JSON.stringify({ stage: "create", multi: twin.multi }));

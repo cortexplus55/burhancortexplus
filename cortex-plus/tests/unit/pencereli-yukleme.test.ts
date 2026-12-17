@@ -98,7 +98,7 @@ describe("sayfa ve boyut tavanları", () => {
   it("belge tek seferde en çok 150 sayfa (Merkezi Kredi); ücret seçilen aralığın sayfasından", () => {
     const ingestion = read("src/lib/documents/pdf-ingestion.ts");
     expect(ingestion).not.toMatch(/: 1000, 1000\)/);
-    expect(ingestion).toContain("chargeDocumentOnce(service, userId, documentId, lease, Math.max(1, pagesInRange(fileTotal, range)))");
+    expect(ingestion).toContain("chargeDocumentOnce(service, userId, documentId, lease, Math.max(1, pagesInRange(fileTotal, range)), scanned)");
   });
 
   it("Word ve sunu 50 MB'a kadar (depolamanın tavanı); fotoğraf ve metin 15 MB", () => {

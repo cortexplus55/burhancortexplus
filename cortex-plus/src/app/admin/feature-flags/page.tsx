@@ -84,6 +84,12 @@ const KNOWN = [
       "Açıkken: tahta, Anlatarak Öğren, Eğitmene Sor, sohbetle kurulum, sözlü sınav ve sesli öğretmende öğrencinin yazdığı denetlenir; kendine zarar sinyalinde içerik üretilmez, kredi düşmez, ALO 183 ve 112 söylenir. Sesli öğretmenin yönergesine 183 eklenir; ders dışı isteğe kısa cevap verilip çalışmaya dönülür. Göç gerekmez.",
   },
   {
+    key: "credit_tariff_v2",
+    label: "Yeni kredi tarifesi (K1)",
+    description:
+      "Açıkken: ders 6, tahta 25 (sesli satır 40), podcast 30, resimli video 40 kredi; sesli okuma 150 karakterde 1; taranmış/fotoğraf belge 3 sayfada 1 (en az 2); iki şık ipucu ve ikiz soru günlük ücretsiz haktan sonra 1. Saatte 300 krediden fazlasına kısa bekleme; aylık maliyet tavanı dolunca önden hazırlama durur; Redis yokken ücretsizde pahalı işler durur. Önce yalnız kendi hesabında aç (pilot). Paket kredileri ve fiyatlar değişmez.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:
