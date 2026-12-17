@@ -174,7 +174,9 @@ describe("ilk açılış hunisi (kimliksiz)", () => {
     expect(parseFirstRunMetric({ step: "save", platform: "android" })).toEqual({ step: "save", platform: "android" });
     expect(parseFirstRunMetric({ step: "welcome", platform: "android", appVersion: null })).toEqual({ step: "welcome", platform: "android" });
     expect(parseFirstRunMetric({ step: "hack", platform: "ios" })).toBeNull();
-    expect(parseFirstRunMetric({ step: "welcome", platform: "web" })).toBeNull();
+    // U1 (17 Aralık 2026): web kayıt sihirbazı da sayılır (rota bayrakla yazar); başka platform yok.
+    expect(parseFirstRunMetric({ step: "welcome", platform: "web" })).toEqual({ step: "welcome", platform: "web" });
+    expect(parseFirstRunMetric({ step: "welcome", platform: "desktop" })).toBeNull();
     expect(parseFirstRunMetric({ step: "welcome", platform: "ios", appVersion: "1.0'; drop" })).toBeNull();
     expect(parseFirstRunMetric({ step: "welcome", platform: "ios", appVersion: 3 })).toBeNull();
     expect(parseFirstRunMetric(null)).toBeNull();
