@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { kokpitCall } from "@/components/admin/kokpit/kokpit-controls";
@@ -8,6 +8,7 @@ import type {
   CockpitSettings,
   CompanyType,
 } from "@/lib/founder-cockpit/settings";
+import { usdTryDeviation } from "@/lib/founder-cockpit/fx-deviation";
 
 /*
   Kurucu Kokpiti ayarları (Faz 13). Şirket türü tek dokunuşla değişir ve hemen kaydedilir; öbür alanlar "Ayarları kaydet"
@@ -29,6 +30,8 @@ export function KokpitSettingsForm({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  // M1: kayıtlı kurdan %5'ten fazla sapan değer bir kez uyarılır; aynı değer ikinci kez gönderilince kaydedilir.
+  const fxConfirmed = useRef<number | null>(null);
   const [companyType, setCompanyType] = useState<CompanyType>(
     settings.companyType,
   );
@@ -90,6 +93,13 @@ export function KokpitSettingsForm({
       toast.error("Sayı alanlarından biri boş ya da geçersiz.");
       return;
     }
+    const deviation = usdTryDeviation(settings.usdTryRate, usdTryRate);
+    if (deviation && fxConfirmed.current !== usdTryRate) {
+      fxConfirmed.current = usdTryRate;
+      toast.warning(deviation.message);
+      return;
+    }
+    fxConfirmed.current = null;
     save(
       {
         ...rates,

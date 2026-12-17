@@ -45,9 +45,10 @@ describe("prova yalnız yerelde (ürün sahibinin kararı, 17 Aralık 2026)", ()
 describe("prova betiği", () => {
   const script = read("scripts/geri-yukleme-provasi.sh");
 
-  it("yalnız yerel veritabanına bağlanır; U1 göçü ayrı onayla", () => {
+  it("yalnız yerel veritabanına bağlanır; bekleyen bütün göçler uygulanır (U1 17 Aralık'ta birleşti)", () => {
     expect(script).toContain("*127.0.0.1*|*localhost*) ;;");
-    expect(script).toContain('[ "$surum" = "20261217190000" ] && [ "${PROVA_U1:-0}" != "1" ]');
+    expect(script).not.toContain('[ "$surum" = "20261217190000" ]');
+    expect(script).toContain('[ "$uygulanan" -ge 13 ]');
   });
 
   it("sayı eşitliğiyle yetinmez: tutarlılık, erişim önce/sonra, vektör, arama, yol ekleme, sayaç, ziyaretçi fiyatı", () => {
@@ -141,10 +142,10 @@ describe("göç sonrası doğrulama dosyası", () => {
     expect(statements.replace(/'[^']*'/g, "''")).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|GRANT|REVOKE|TRUNCATE|COMMIT)\b/i);
   });
 
-  it("bekleyen 12 göçün her birinin en az bir satırı var; satır içeriği okumaz", () => {
+  it("bekleyen 13 göçün her birinin en az bir satırı var; satır içeriği okumaz", () => {
     const pending = readdirSync("supabase/migrations").filter((name) => name.slice(0, 14) > "20261211180000");
     expect(pending.length).toBeGreaterThanOrEqual(11);
-    for (let i = 1; i <= 12; i += 1) expect(sql, `göç ${i}`).toContain(`'${String(i).padStart(2, "0")} `);
+    for (let i = 1; i <= 13; i += 1) expect(sql, `göç ${i}`).toContain(`'${String(i).padStart(2, "0")} `);
     for (const name of pending) expect(sql, name).toContain(name.slice(15, -4).replace(/_hizlandirma$/, ""));
     // Uygulama tablolarından yalnız sayım: tek doğrudan okuma vektör sayısı.
     expect(statements.match(/FROM public\.[a-z_]+/g)).toEqual(["FROM public.document_embeddings"]);
