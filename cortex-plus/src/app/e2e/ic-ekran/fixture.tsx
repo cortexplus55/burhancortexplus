@@ -191,8 +191,9 @@ export function IcEkranFixture({ screen }: { screen: string }) {
             <QuestionSolver tutorStyle="direct_solve" />
           </div>
         </div>
-      ) : screen === "sinavlar" ? (
-        <ParityExamPrep cards={PREP_CARDS} userId={null} />
+      ) : screen === "sinavlar" || screen === "sinavlar-v2" ? (
+        // P6 (`?ekran=sinavlar-v2`): satır kartları ve ikonlu bölümlü seçici (bayrak ui.v2.sinavlar).
+        <ParityExamPrep cards={PREP_CARDS} userId={null} rowCards={screen === "sinavlar-v2"} />
       ) : screen === "podcast" || screen === "alt-podcast" ? (
         <PodcastStudio creditCost={12} />
       ) : screen === "test" ? (

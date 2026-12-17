@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
@@ -40,7 +40,18 @@ export function PrepDeleteButton({
   variant,
   redirectTo,
   className,
+  open,
+  onOpenChange,
+  returnFocusRef,
 }: {
+  /**
+   * Denetimli kip (P6, 17 Aralık 2026): tetik başka yerde ("…" menüsü, sola kaydırma); bu bileşen yalnız onay
+   * penceresini çizer. Verilmezse bugünkü gibi kendi düğmesiyle.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Denetimli kipte pencere kapanınca odağın döneceği öğe. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
   prepId: string;
   title: string;
   /** "icon": kartın köşesinde simge düğme; "row": liste satırı (Seçenekler); "text": Ayarlar'daki yazılı düğme. */
@@ -51,7 +62,10 @@ export function PrepDeleteButton({
 }) {
   const router = useRouter();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [ownConfirming, setOwnConfirming] = useState(false);
+  const controlled = open !== undefined;
+  const confirming = controlled ? open : ownConfirming;
+  const setConfirming = (next: boolean) => (controlled ? onOpenChange?.(next) : setOwnConfirming(next));
   const [pending, startTransition] = useTransition();
   /** null: henüz sorulmadı; pencere ilk açılışta bir kez sorar. */
   const [freeLessonUsed, setFreeLessonUsed] = useState<boolean | null>(null);
@@ -93,6 +107,7 @@ export function PrepDeleteButton({
 
   return (
     <>
+      {controlled ? null : (
       <button
         ref={triggerRef}
         type="button"
@@ -109,6 +124,7 @@ export function PrepDeleteButton({
         <Trash2 className="h-4 w-4" aria-hidden />
         {variant === "icon" ? null : PREP_DELETE_COPY.trigger}
       </button>
+      )}
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
@@ -125,7 +141,7 @@ export function PrepDeleteButton({
         pendingLabel={PREP_DELETE_COPY.pending}
         pending={pending}
         onConfirm={remove}
-        returnFocusRef={triggerRef}
+        returnFocusRef={controlled && returnFocusRef ? returnFocusRef : triggerRef}
       />
     </>
   );
