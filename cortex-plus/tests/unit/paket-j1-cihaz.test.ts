@@ -1,3 +1,4 @@
+import { authStorageKey } from "@/lib/supabase/middleware-budget";
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -451,7 +452,9 @@ describe("cihaz sınırı · ara katman", () => {
     for (const path of ["/api/learning/exam-prep/node", "/api/cron/subscription-renewal", "/auth/callback", "/fiyatlandirma", "/kvkk"]) {
       await updateSession(request(path));
     }
-    const home = await updateSession(request("/"));
+    // Girişli öğrencinin tarayıcısında oturum çerezi vardır (V1, 17 Aralık 2026: çerezsiz "/" misafir sayılır, sorulmaz).
+    const authCookie = `${authStorageKey(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://placeholder.supabase.co")}=x`;
+    const home = await updateSession(request("/", { headers: { cookie: authCookie } }));
     expect(home.status).toBe(307);
     await updateSession(request("/ogretmen", { headers: { "next-router-prefetch": "1" } }));
     await updateSession(request("/ogretmen", { headers: { purpose: "prefetch" } }));

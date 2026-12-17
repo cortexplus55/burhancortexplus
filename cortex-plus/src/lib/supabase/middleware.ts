@@ -18,6 +18,7 @@ import {
   checkSignedInDevice,
   checkSignedOutDevice,
   otherDeviceRedirect,
+  DEVICE_COOKIE,
   type DeviceCookieUpdate,
 } from "@/lib/auth/device-sessions";
 import {
@@ -141,6 +142,54 @@ function matches(path: string, prefixes: string[]) {
  */
 export function publicUnderProtected(path: string): boolean {
   return /^\/davet\/[^/]+\/?$/.test(path);
+}
+
+/**
+ * Herkese açık tanıtım ve hukuki sayfalar (V1, 17 Aralık 2026): kullanıcıya göre değişmezler, ara katman burada oturum
+ * sormaz (`getUser` her ziyaretçide doğrulama sunucusuna gidiyordu). Korumalı hiçbir sayfa bu listede değil; `/`
+ * ayrıca ele alınır (girişli öğrenci ana ekrana yönlenir). Mobil uygulamanın ödeme yönlendirmesi ve eski adresler bu
+ * kontrolden ÖNCE çalışır.
+ */
+export const MARKETING_PREFIXES = [
+  "/fiyatlandirma",
+  "/ozellikler",
+  "/ornek",
+  "/blog",
+  "/sinav-hazirligi",
+  "/yks-hazirlik",
+  "/lgs-hazirlik",
+  "/kpss-hazirlik",
+  "/tus-hazirlik",
+  "/ders",
+  "/rehber",
+  "/mufredat",
+  "/gizlilik",
+  "/kvkk",
+  "/kullanim-kosullari",
+  "/cerez-politikasi",
+  "/hakkimizda",
+  "/iletisim",
+  "/kunye",
+  "/mesafeli-satis",
+  "/on-bilgilendirme",
+  "/iptal-iade",
+  "/teslimat",
+  "/llms.txt",
+  "/llms-full.txt",
+  "/sitemap.xml",
+  "/robots.txt",
+];
+
+export function isMarketingPath(path: string): boolean {
+  return matches(path, MARKETING_PREFIXES);
+}
+
+/**
+ * Ana sayfada oturum sorusu gereksiz mi: oturum çerezi ve cihaz notu çerezi yoksa ziyaretçi kesin misafirdir (girişli
+ * yönlendirme ve "başka cihazda açıldı" notu yalnız bu çerezlerle mümkün).
+ */
+export function guestHomeWithoutSession(cookieState: "none" | "valid" | "refresh", hasDeviceCookie: boolean): boolean {
+  return cookieState === "none" && !hasDeviceCookie;
 }
 
 /** API uçları: ara katman oturum sormaz (bkz. `updateSession`). */
@@ -269,9 +318,24 @@ export async function updateSession(request: NextRequest) {
   // iki kez gidiyordu. Yük testinde (4 Aralık 2026) bu çift sorgu da bağlantı havuzunda sıra bekledi.
   if (isApiPath(path)) return supabaseResponse;
 
+  // Tanıtım sayfaları oturum sormaz (V1). Oturum yenilemesi bir sonraki uygulama sayfasında yapılır.
+  if (isMarketingPath(path)) return supabaseResponse;
+
   // Zaman bütçesi (4 Aralık 2026): oturum ve hesap sorguları en çok 3,5 sn (oturum yenilenirken 8 sn) beklenir; süre
   // dolarsa istek geçirilir, sayfa oturumu kendisi denetler. Ayrıntı: `middleware-budget.ts`.
   const cookieState = sessionCookieState(request.cookies.getAll(), Date.now(), authStorageKey(supabaseUrl));
+
+  // Ana sayfaya gelen misafir (oturum ve cihaz çerezi yok): `getUser` sorulmaz. Uygulamadaki misafir yine kayda gider.
+  if (path === "/" && guestHomeWithoutSession(cookieState, Boolean(request.cookies.get(DEVICE_COOKIE)?.value))) {
+    const nativeGuest = nativeGuestHomeRedirect(path, request.headers.get("user-agent"), false);
+    if (nativeGuest) {
+      const url = request.nextUrl.clone();
+      url.pathname = nativeGuest;
+      url.search = nativeGuestHomeSearch(request.nextUrl.searchParams);
+      return redirectCarryingCookies(url, supabaseResponse);
+    }
+    return supabaseResponse;
+  }
   const budget = startBudget(cookieState === "refresh" ? MIDDLEWARE_REFRESH_BUDGET_MS : MIDDLEWARE_BUDGET_MS);
   const userRead = await withinBudget(
     () => supabase.auth.getUser().then((result) => result, () => null),

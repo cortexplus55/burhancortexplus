@@ -83,7 +83,7 @@ describe("sayfalar bayrağı okur, kapalıyken sarmalayıcı yok", () => {
       const layout = read(`src/app/${route}/layout.tsx`);
       // Faz 12B: durağan sayfa, bayrak çerezsiz okunur (dinamik çizim engelleme süresini artırıyordu).
       expect(layout).toContain('(await uiV2Static("giris")) ? ["giris"] : []');
-      expect(layout).toContain("export const revalidate = 60;");
+      expect(layout).toContain("export const revalidate = 3600;");
       expect(layout).not.toContain("force-dynamic");
     }
     expect(read("src/app/sifremi-unuttum/layout.tsx")).toContain('title: "Şifremi unuttum"');

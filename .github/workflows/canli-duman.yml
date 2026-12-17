@@ -7,6 +7,14 @@ name: Canlı duman testi
 
 on:
   deployment_status:
+  # V1 (17 Aralık 2026): yayın GitHub Actions'ta (`vercel-deploy.yml`); CLI yayını deployment_status olayı üretmeyebilir,
+  # o iş bu dosyayı son adımı olarak çağırır.
+  workflow_call:
+    inputs:
+      base_url:
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
     inputs:
       base_url:
@@ -24,7 +32,7 @@ concurrency:
 jobs:
   smoke:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'deployment_status' ||
       (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -3,6 +3,7 @@
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { notifyInApp } from "@/lib/notifications/in-app";
 import { revalidatePath } from "next/cache";
+import { revalidateAuthStaticPages, revalidatePriceStaticPages } from "@/lib/seo/static-revalidate";
 import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/server";
 import { checkFounderActor, currentAdminActor, requireAdminActor } from "@/lib/auth/admin-actor";
@@ -134,6 +135,8 @@ export async function toggleFeatureFlag(key: string, enabled: boolean) {
   });
 
   revalidatePath("/admin/feature-flags");
+  // Giriş/kayıt düzenleri `ui.v2.giris`i derlemede okur ve 3600 sn önbellekte durur (V1): değişiklik beklemesin.
+  if (key.startsWith("ui.v2.")) revalidateAuthStaticPages();
   return { ok: !error };
 }
 
@@ -778,6 +781,7 @@ export async function updatePlan(input: {
 
   revalidatePath("/admin/paketler");
   revalidatePath("/fiyatlandirma");
+  revalidatePriceStaticPages();
   return { ok: true, message: "Paket güncellendi." };
 }
 

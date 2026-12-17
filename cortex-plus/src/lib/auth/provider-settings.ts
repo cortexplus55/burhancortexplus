@@ -11,6 +11,12 @@ import type { AuthProviders } from "@/lib/auth/sign-in-providers";
  */
 
 export const PROVIDER_SETTINGS_TTL_MS = 5 * 60_000;
+/**
+ * Next veri önbelleği (V1, 17 Aralık 2026): 300 → 3600 sn. Daha kısa süre durağan giriş sayfasının yeniden çizim
+ * süresini de kısaltıyordu (sayfa en kısa veri süresini alır). Supabase'de sağlayıcı açılınca düğme en geç bir saatte
+ * görünür.
+ */
+export const PROVIDER_SETTINGS_FETCH_REVALIDATE_S = 3600;
 const FETCH_TIMEOUT_MS = 2_500;
 
 type Env = Record<string, string | undefined>;
@@ -37,10 +43,10 @@ async function fetchProviders(env: Env, fetcher: typeof fetch): Promise<AuthProv
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    // Next'in veri önbelleği 5 dk (durağan giriş sayfası `no-store` yüzünden dinamiğe dönmesin).
+    // Next'in veri önbelleği 1 saat (durağan giriş sayfası `no-store` yüzünden dinamiğe dönmesin).
     const response = await fetcher(`${url.replace(/\/$/, "")}/auth/v1/settings`, {
       headers: { apikey: key },
-      next: { revalidate: PROVIDER_SETTINGS_TTL_MS / 1000 },
+      next: { revalidate: PROVIDER_SETTINGS_FETCH_REVALIDATE_S },
       signal: controller.signal,
     } as RequestInit);
     if (!response.ok) return null;

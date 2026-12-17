@@ -11,7 +11,8 @@ export const metadata = pageMetadata({
   path: landing.path,
 });
 
-export const revalidate = 300;
+// V1 (17 Aralık 2026): 300 → 3600 sn; fiyat değişince `revalidatePriceStaticPages` hemen tazeler.
+export const revalidate = 3600;
 
 export default function Page() {
   return <ExamLandingPage id="kpss" />;

@@ -131,7 +131,7 @@ describe("Supabase'de açık sağlayıcılar (ayar ucu)", () => {
       expect(page).not.toContain("force-dynamic");
     }
     // Veri önbelleği (no-store sayfayı dinamiğe çevirirdi).
-    expect(read("src/lib/auth/provider-settings.ts")).toContain("next: { revalidate: PROVIDER_SETTINGS_TTL_MS / 1000 }");
+    expect(read("src/lib/auth/provider-settings.ts")).toContain("next: { revalidate: PROVIDER_SETTINGS_FETCH_REVALIDATE_S }");
   });
 });
 

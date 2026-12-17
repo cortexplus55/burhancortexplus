@@ -1,0 +1,146 @@
+name: Vercel yayını
+
+# V1 (17 Aralık 2026): üretim derlemesi Vercel'in makinesinde değil burada yapılır, Vercel'e yalnız hazır çıktı
+# yüklenir (`vercel deploy --prebuilt`). 2–12 Aralık faturasında Vercel maliyetinin ~%67'si derleme CPU'suydu; depo
+# herkese açık olduğu için GitHub Actions dakikaları ücretsiz. Vercel'in kendi git derlemesi `cortex-plus/vercel.json`
+# içindeki `git.deploymentEnabled: false` ile kapalı.
+#
+# Ne zaman çalışır: main'e gelen değişiklikte CI yeşil bittikten sonra (`workflow_run`) ve elle. Pull request'te
+# ASLA çalışmaz (sırlar yalnız `production` ortamında). `workflow_run` her zaman main'deki bu dosyayla çalışır; yine de
+# yalnız bu depodaki main'e yapılan push'un CI'ı kabul edilir.
+#
+# Gerekli sırlar (`production` ortamı): VERCEL_TOKEN (zorunlu). İsteğe bağlı: VERCEL_ORG_ID, VERCEL_PROJECT_ID (gizli
+# değil; verilmezse aşağıdaki kimlikler), SUPABASE_SECRET_KEY (derlemede önceden çizilen giriş/kayıt sayfaları özellik
+# bayrağını okur), SENTRY_AUTH_TOKEN (kaynak haritası yüklemesi). Ayrıntı: DEVIR.md.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Aynı anda tek yayın. Bekleyen yayın iptal edilmez (yarım yüklenen dağıtım kalmasın); yeni gelen sıradakinin yerini alır.
+concurrency:
+  group: vercel-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID || 'team_7fZJmWjbQtKXSDwCZCA4s7Ym' }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID || 'prj_fBxyWhMERs4pZUq9sJMaVa9Gt29A' }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_TELEMETRY_DISABLED: "1"
+      # Vercel CLI sürümü sabit; yükseltmek bilinçli bir değişiklik olsun.
+      VERCEL_CLI: vercel@69.4.0
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Token var mı
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::VERCEL_TOKEN sırrı yok (production ortamı). Burhan: Vercel > Account Settings > Tokens'ta token oluştur, GitHub'da production ortamına VERCEL_TOKEN olarak ekle."
+            exit 1
+          fi
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+
+      # CI geç biten eski bir commit'i yeni commit'in üstüne yayımlamasın: yalnız main'in ucu yayımlanır.
+      - name: Main'in ucu mu
+        id: tip
+        if: github.event_name == 'workflow_run'
+        run: |
+          tip="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
+          if [ "$tip" != "$TARGET_SHA" ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "Main ilerlemiş ($tip); $TARGET_SHA yayımlanmıyor, yeni commit'in CI'ı yayımlayacak."
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.tip.outputs.skip != '1'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cortex-plus/package-lock.json
+
+      - name: npm ci
+        if: steps.tip.outputs.skip != '1'
+        working-directory: cortex-plus
+        run: npm ci --no-audit --no-fund
+
+      # Vercel projesinin Root Directory ayarı `cortex-plus`; CLI bu yüzden depo kökünden çalıştırılır.
+      - name: Ortamı çek
+        if: steps.tip.outputs.skip != '1'
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      # "Sensitive" işaretli değişkenler `vercel pull` ile gelmez. Derleme anında gereken ikisi GitHub sırrından
+      # eklenir; değer günlüğe yazılmaz (GitHub sırları maskeler, burada da yazdırılmaz).
+      - name: Derleme sırlarını ekle
+        if: steps.tip.outputs.skip != '1'
+        env:
+          BUILD_SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BUILD_SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          for file in .vercel/.env.production.local cortex-plus/.vercel/.env.production.local; do
+            [ -f "$file" ] || continue
+            for name in SUPABASE_SECRET_KEY SENTRY_AUTH_TOKEN; do
+              value_var="BUILD_${name}"
+              value="${!value_var:-}"
+              [ -n "$value" ] || continue
+              grep -v "^${name}=" "$file" > "$file.tmp" || true
+              mv "$file.tmp" "$file"
+              printf '%s="%s"\n' "$name" "$value" >> "$file"
+            done
+          done
+          if [ -z "${BUILD_SUPABASE_SECRET_KEY:-}" ]; then
+            echo "::warning::SUPABASE_SECRET_KEY sırrı yok: giriş/kayıt sayfalarının önceden çizimi özellik bayrağını okuyamaz, derleme durur (DEVIR.md)."
+          fi
+
+      - name: Derle
+        if: steps.tip.outputs.skip != '1'
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npx --yes "$VERCEL_CLI" build --prod --token="$VERCEL_TOKEN"
+
+      - name: Yayımla
+        id: deploy
+        if: steps.tip.outputs.skip != '1'
+        run: |
+          set -euo pipefail
+          url="$(npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "deployed=1" >> "$GITHUB_OUTPUT"
+          echo "Yayın: $url ($TARGET_SHA)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Runner'da kalan ortam dosyaları (çekilen değişkenler, eklenen sırlar) silinir.
+      - name: Temizle
+        if: always()
+        run: rm -rf .vercel cortex-plus/.vercel
+
+  # `vercel deploy --prebuilt` GitHub'a deployment_status olayı üretmeyebilir; duman testi yayının son adımı.
+  smoke:
+    needs: deploy
+    if: needs.deploy.outputs.deployed == '1'
+    uses: ./.github/workflows/canli-duman.yml
+    with:
+      base_url: https://cortexplus.app
+    secrets: inherit
