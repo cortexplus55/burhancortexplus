@@ -2197,13 +2197,6 @@ html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
     border: 0;
     background: var(--cx-bg-1);
     box-shadow: none;
-    position: relative;
-  }
-  /* Görünüş 40 px kalır, dokunma alanı 44 px (her-tuş taraması, 17 Aralık 2026): görünmez genişletme. */
-  html.cx-native .cp-sor-root:has(.cxm-home-stage) .cx-home-actions :is(.cx-home-streak, .cx-home-credits, .cx-bell-btn)::after {
-    content: "";
-    position: absolute;
-    inset: -2px 0;
   }
 }
 .cxm-hometop {
