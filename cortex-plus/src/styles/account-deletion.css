@@ -87,6 +87,28 @@
   max-width: 28rem;
 }
 
+.cx-del-check {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  min-height: 44px;
+  font: var(--cx-t-body-14, inherit);
+  color: var(--cx-text-secondary);
+}
+
+.cx-del-check input {
+  margin-top: 0.2rem;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.cx-del-hint {
+  margin: 0;
+  font: var(--cx-t-body-14, inherit);
+  color: var(--cx-text-tertiary, var(--cx-text-secondary));
+}
+
 .cx-del-label {
   font: var(--cx-t-label-15);
   font-weight: 600;

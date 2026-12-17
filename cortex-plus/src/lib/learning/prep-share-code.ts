@@ -28,6 +28,8 @@ export async function ensurePrepShareCode(
     .maybeSingle();
   if (error) return { ok: false, reason: missingSchema(error) ? "unavailable" : "save_failed" };
   if (!prep) return { ok: false, reason: "not_found" };
+  // G7 (17 Aralık 2026): telif bildirimi üzerine yönetimin kapattığı paylaşım yeniden açılmaz.
+  if (await shareHiddenByAdmin(service, input.prepId)) return { ok: false, reason: "not_found" };
 
   const existing = normalizeShareCode(prep.share_code as string | null);
   if (existing) {
@@ -65,6 +67,18 @@ export async function ensurePrepShareCode(
     if (raced) return { ok: true, code: raced };
   }
   return { ok: false, reason: "save_failed" };
+}
+
+/** Yönetim paylaşımı kapattı mı (denetim kaydı `prep.share_hidden`)? Okunamazsa hayır. */
+export async function shareHiddenByAdmin(service: SupabaseClient, prepId: string): Promise<boolean> {
+  const { data, error } = await service
+    .from("audit_logs")
+    .select("id")
+    .eq("action", "prep.share_hidden")
+    .eq("entity_id", prepId)
+    .limit(1)
+    .maybeSingle();
+  return !error && Boolean(data);
 }
 
 export type SharedPrep = {

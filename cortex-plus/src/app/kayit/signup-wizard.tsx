@@ -471,7 +471,7 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
                 Uyum paketi (7 Kasım 2026): aydınlatma bir onay değil bilgilendirmedir ("okudum ve anladım"),
                 koşullar kabul edilir; iki kutu ayrı. İkisi de metni açıp sonuna kadar okumadan işaretlenmez.
               */}
-              <AgeDeclarationField value={age} onChange={setAge} />
+              <AgeDeclarationField value={age} onChange={setAge} under13Gate={social.under13Gate === true} />
               <ReadGate
                 docId="kvkk_aydinlatma"
                 linkText="KVKK Aydınlatma Metni"

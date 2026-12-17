@@ -32,6 +32,8 @@ export type MobileConfig = {
   maintenanceMode: { active: boolean; message: string | null };
   nativeOAuth: boolean;
   appleNative: boolean;
+  /** G7 (17 Aralık 2026): kayıtta "13 yaşından küçüğüm" seçeneği (`AGE_UNDER13_GATE=on`). */
+  ageUnder13Gate: boolean;
   providers: AuthProviders | null;
   /** U1 (bayrak `ui.v2.ilkdeneyim`, genel): ilk açılış beş adım. */
   firstRunShort: boolean;
@@ -66,6 +68,7 @@ export function buildMobileConfig(
     maintenanceMode: { active: maintenance, message: maintenance ? (message || MAINTENANCE_DEFAULT_MESSAGE) : null },
     nativeOAuth: on(env.MOBILE_NATIVE_OAUTH),
     appleNative: on(env.MOBILE_APPLE_NATIVE),
+    ageUnder13Gate: on(env.AGE_UNDER13_GATE),
     providers,
     firstRunShort: options.firstRunShort === true,
   };

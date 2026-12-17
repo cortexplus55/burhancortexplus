@@ -10,12 +10,15 @@ import {
 } from "@/lib/legal/consent-evidence";
 import { loadConsentRows, recordSignupConsent } from "@/lib/legal/record-consent";
 import { LEGAL_VERSIONS, REQUIRED_CONSENT_KEY, type ConsentType } from "@/lib/legal/versions";
+import { loadSafetyConsent, recordSafetyConsent } from "@/lib/legal/safety-consent";
 
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   documents: consentEvidenceSchema.default({}),
   age: ageDeclarationSchema.optional(),
+  /** Güvenlik kaydı için açık rıza (isteğe bağlı; yalnız kapı sorduysa gelir). */
+  safety: z.boolean().optional(),
 });
 
 /**
@@ -30,7 +33,7 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
-  const { documents, age } = parsed.data;
+  const { documents, age, safety } = parsed.data;
 
   if (age) {
     const issue = ageProblem(age);
@@ -54,11 +57,16 @@ export async function POST(request: Request) {
     age: age ?? null,
   });
   if (!result.ok) return errorResponse(500, "save_failed");
+  if (typeof safety === "boolean") {
+    const ip = request.headers.get("x-forwarded-for") ?? request.headers.get("x-real-ip");
+    if (!(await recordSafetyConsent(service, { userId, granted: safety, ip }))) return errorResponse(500, "save_failed");
+  }
 
-  const rows = await loadConsentRows(service, userId);
+  const [rows, safetyState] = await Promise.all([loadConsentRows(service, userId), loadSafetyConsent(service, userId)]);
   return NextResponse.json({
     ok: true,
     key: REQUIRED_CONSENT_KEY,
     ...(rows ? consentStatusFrom(rows) : { missing: [], ageNeeded: false, read: [] }),
+    safetyAsk: safetyState === "unknown",
   });
 }

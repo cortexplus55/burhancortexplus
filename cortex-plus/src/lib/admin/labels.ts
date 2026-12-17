@@ -87,6 +87,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "auth.identity_change_reported": "Öğrenci giriş yöntemindeki bir değişikliği tanımadı (bağlantı kaldırıldı, oturumlar kapandı)",
   "ai.reply_reported": "Öğretmen yanıtı bildirildi",
   "support.answered": "Destek talebi cevaplandı olarak işaretlendi",
+  "prep.share_hidden": "Telif bildirimi üzerine paylaşım kapatıldı",
   "duel.report_hidden": "Düello oyuncusunun adı gizlendi",
   "testimonial.approved": "Öğrenci yorumu onaylandı",
   "testimonial.hidden": "Öğrenci yorumu gizlendi",

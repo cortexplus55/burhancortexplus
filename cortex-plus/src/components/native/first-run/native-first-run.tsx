@@ -237,6 +237,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const carouselProgrammatic = useRef(0);
   // Kayıt sayfası (10 Aralık 2026, PR-2): onaylar ve e-postayla hesap açma sayfanın içinde.
   const [age, setAge] = useState<AgeValue>(EMPTY_AGE);
+  const [under13Gate, setUnder13Gate] = useState(false);
   const [kvkk, setKvkk] = useState<ReadGateChange>(UNREAD);
   const [terms, setTerms] = useState<ReadGateChange>(UNREAD);
   const [gap, setGap] = useState<{ key: SignupGap; message: string } | null>(null);
@@ -283,6 +284,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       if (!active) return;
       setAppleNative(Boolean(config?.appleNative));
       setShortFlow(Boolean(config?.firstRunShort));
+      setUnder13Gate(Boolean(config?.ageUnder13Gate));
       setOauthProviders(
         signInProviders({
           platform: getNativePlatform() === "android" ? "android" : "ios",
@@ -1892,7 +1894,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 {ui.sheet === "save" ? (
                   <div className="cs" data-consent>
                     <div className="cr" data-row="age" data-missing={liveGap?.key === "age" || undefined}>
-                      <AgeDeclarationField value={age} onChange={setAge} />
+                      <AgeDeclarationField value={age} onChange={setAge} under13Gate={under13Gate} />
                     </div>
                     <div className="cr" data-row="kvkk" data-missing={liveGap?.key === "kvkk" || undefined}>
                       <ReadGate
