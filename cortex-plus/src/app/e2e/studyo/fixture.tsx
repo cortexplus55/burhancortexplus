@@ -10,7 +10,18 @@ import { fixtureAccount } from "../ana-ekran/fixture";
  * hiç kalmamış ücretsiz hesap (Merkezi Kredi, 4 Aralık 2026): kredi isteyen stüdyo kartı kilitli, basınca "Yetersiz
  * Kredi" penceresi.
  */
-export function StudyoFixture({ plus, v2 = false, broke = false }: { plus: boolean; v2?: boolean; broke?: boolean }) {
+export function StudyoFixture({
+  plus,
+  v2 = false,
+  broke = false,
+  tek = false,
+}: {
+  plus: boolean;
+  v2?: boolean;
+  broke?: boolean;
+  /** P9 (`?ui=tek`): ui.v2.studyoTek açıkken (iki sekme, tek dil). */
+  tek?: boolean;
+}) {
   const base = fixtureAccount(plus);
   const account =
     broke && base.credits
@@ -18,8 +29,8 @@ export function StudyoFixture({ plus, v2 = false, broke = false }: { plus: boole
       : base;
   return (
     <ParitySorShell userInitial="Ö" streak={2} account={account}>
-      <UiScope keys={v2 ? ["studyo"] : []}>
-        <ToolsHub gated={v2} />
+      <UiScope keys={[...(v2 || tek ? ["studyo"] : []), ...(tek ? ["studyoTek"] : [])]}>
+        <ToolsHub gated={v2 || tek} tabs={tek} />
       </UiScope>
     </ParitySorShell>
   );

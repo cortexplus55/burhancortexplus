@@ -91,3 +91,110 @@ function wrapText(
   }
   if (line) ctx.fillText(line, x, cursor);
 }
+
+/*
+  P9 (17 Aralık 2026, bayrak `ui.v2.studyoTek`): kart nötr siyah zeminde, sol üstte şerit logo (sitenin kendi
+  `logo-mark-trim.png`'si), puan kurdele gradyanıyla. Uygulamada indirmenin yanında "Paylaş": telefonun paylaşım
+  sayfası (Capacitor Share), web'de tarayıcının paylaşımı, ikisi de yoksa iner. Bayrak kapalıyken yukarıdaki
+  `downloadStudioCard` aynen.
+*/
+const STUDIO_RIBBON = ["#FFA45C", "#F0508A", "#8B5CF6", "#3B82F6", "#22D3EE"] as const;
+
+export type StudioCardInput = { tool: string; topic: string; title: string; scoreLabel?: string };
+
+type Ctx2D = Pick<
+  CanvasRenderingContext2D,
+  | "fillStyle"
+  | "font"
+  | "fillRect"
+  | "fillText"
+  | "measureText"
+  | "createLinearGradient"
+  | "drawImage"
+>;
+
+/** Kartı çizer (saf çizim; test sahte bağlamla çağırır). */
+export function paintStudioCardV2(
+  ctx: Ctx2D,
+  input: StudioCardInput,
+  logo: (CanvasImageSource & { width: number; height: number }) | null,
+  size = { width: 1080, height: 1350 },
+): void {
+  ctx.fillStyle = "#050506";
+  ctx.fillRect(0, 0, size.width, size.height);
+
+  let brandX = 88;
+  if (logo && logo.width > 0 && logo.height > 0) {
+    const h = 64;
+    const w = (logo.width / logo.height) * h;
+    ctx.drawImage(logo, 88, 108, w, h);
+    brandX = 88 + w + 20;
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 34px Figtree, system-ui, sans-serif";
+  ctx.fillText("Cortex Plus", brandX, 152);
+
+  const ribbon = ctx.createLinearGradient(88, 0, size.width - 88, 0);
+  STUDIO_RIBBON.forEach((color, index) => ribbon.addColorStop(index / (STUDIO_RIBBON.length - 1), color));
+  ctx.fillStyle = ribbon;
+  ctx.fillRect(88, 212, size.width - 176, 6);
+
+  ctx.fillStyle = "#9a9aa4";
+  ctx.font = "500 26px Figtree, system-ui, sans-serif";
+  ctx.fillText((TOOL_LABEL[input.tool] ?? input.tool).toLocaleUpperCase("tr"), 88, 286);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 72px Figtree, system-ui, sans-serif";
+  wrapText(ctx as CanvasRenderingContext2D, input.title, 88, 420, 900, 82);
+
+  if (input.scoreLabel) {
+    ctx.fillStyle = ribbon;
+    ctx.font = "800 120px Figtree, system-ui, sans-serif";
+    ctx.fillText(input.scoreLabel, 88, 800);
+  }
+
+  ctx.fillStyle = "#d4d4d8";
+  ctx.font = "400 32px Figtree, system-ui, sans-serif";
+  wrapText(ctx as CanvasRenderingContext2D, input.topic || "Çalışma Stüdyosu", 88, 920, 900, 42);
+
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  ctx.font = "500 24px Figtree, system-ui, sans-serif";
+  ctx.fillText("cortexplus.app", 88, 1240);
+}
+
+async function studioCardBlob(input: StudioCardInput): Promise<Blob | null> {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1080;
+  canvas.height = 1350;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const { loadShareLogo } = await import("@/lib/share/share-card-render");
+  const logo = await loadShareLogo().catch(() => null);
+  paintStudioCardV2(ctx, input, logo);
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+}
+
+/** Yeni kartı indirir (bayrak açıkken "Kartı indir"). */
+export async function downloadStudioCardV2(input: StudioCardInput): Promise<void> {
+  const blob = await studioCardBlob(input);
+  if (!blob) return;
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.download = `cortex-${input.tool}-kart.png`;
+  link.href = href;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
+/** "Paylaş": uygulamada telefonun paylaşım sayfası, web'de tarayıcının paylaşımı; olmazsa iner. */
+export async function shareStudioCard(input: StudioCardInput): Promise<string> {
+  const blob = await studioCardBlob(input);
+  if (!blob) return "unavailable";
+  const { shareCardImage } = await import("@/lib/share/share-image");
+  return shareCardImage(blob, {
+    fileName: `cortex-${input.tool}-kart.png`,
+    caption: "Cortex Plus Çalışma Stüdyosu",
+    inviteUrl: typeof window !== "undefined" ? `${window.location.origin}/` : "https://cortexplus.app/",
+  });
+}

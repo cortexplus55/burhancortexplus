@@ -14,7 +14,8 @@ import { STUDIO_INTRO } from "@/lib/learning/studio-intro";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { STUDIO_NEXT, studioHref, type StudioToolId } from "@/lib/learning/studio-next";
 import { feedback } from "@/lib/feedback/feedback";
-import { downloadStudioCard } from "@/lib/learning/studio-share-card";
+import { downloadStudioCard, downloadStudioCardV2, shareStudioCard } from "@/lib/learning/studio-share-card";
+import { useInUiScope } from "@/lib/ui-v2/use-in-scope";
 import { studentOutputPayload } from "@/lib/learning/student-output-firewall";
 import { cn } from "@/lib/utils";
 import { onGenerationSucceeded } from "@/lib/credits/spendable";
@@ -268,13 +269,16 @@ export function StudioResults({
   previousSets?: { id: string; label: string; onOpen: () => void }[];
 }) {
   const next = STUDIO_NEXT[tool];
+  // P9 (ui.v2.studyoTek): şerit logolu kart ve "Paylaş". Kapalıyken ilk çizim ve DOM bugünkü gibi.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const tek = useInUiScope(resultsRef, "studyoTek");
   // Sonuç ekranı açılınca bir kez (5 Aralık 2026: ses herkese, Ayarlar'dan kapatılır; önce yalnız Plus'taydı).
   useEffect(() => {
     feedback("complete");
   }, []);
 
   return (
-    <div className="ls-results">
+    <div className="ls-results" ref={resultsRef}>
       {scoreLabel ? <div className="ls-score">{scoreLabel}</div> : null}
       <h2>{title}</h2>
       <p>{lead}</p>
@@ -300,11 +304,23 @@ export function StudioResults({
           type="button"
           className="ls-ghost"
           onClick={() =>
-            downloadStudioCard({ tool, topic, title, scoreLabel })
+            tek
+              ? void downloadStudioCardV2({ tool, topic, title, scoreLabel })
+              : downloadStudioCard({ tool, topic, title, scoreLabel })
           }
         >
           Kartı indir
         </button>
+        {tek ? (
+          <button
+            type="button"
+            className="ls-ghost"
+            data-studio-share
+            onClick={() => void shareStudioCard({ tool, topic, title, scoreLabel })}
+          >
+            Paylaş
+          </button>
+        ) : null}
       </div>
       {previousSets.length ? <StudioPreviousSets sets={previousSets} /> : null}
       {topic.trim().length >= 3 ? (

@@ -1,0 +1,62 @@
+/*
+  P9 (17 Aralık 2026, bayrak `ui.v2.studyoTek`): Çalışma Stüdyosu ve /studio/* tek tasarım dili. Bayrak kapalıyken bu
+  kuralların hiçbiri eşleşmez (sarmalayıcı yok). Plus ve ücretsiz stüdyo aynı görünür; yedi vurgu rengi yerine eylem
+  token'ı; Anlatarak Öğren'in büyük parıltısı ve başlığı tekrar eden sağ üst etiketi yok; ikincil düğmeler hap.
+*/
+
+/* Plus'a özel görünüm yok: nefes alan zemin, parlayan puan, doğru şık parlaması ve altın gölge kalkar. */
+[data-ui~="studyoTek"] .ls-studio--plus .ls-studio-ambient,
+[data-ui~="studyoTek"] .ls-studio--plus .ls-score,
+[data-ui~="studyoTek"] .ls-studio--plus .ls-option.is-correct,
+[data-ui~="studyoTek"] .ls-studio--plus .ls-tf-card.is-correct {
+  animation: none;
+}
+[data-ui~="studyoTek"] .ls-studio--plus .ls-cta {
+  box-shadow: var(--glow-action);
+}
+
+/* Yedi vurgu rengi yerine tek token. */
+[data-ui~="studyoTek"] .ls-studio[class*="ls-studio--"] {
+  --ls-accent: var(--c-action, #5b6cff);
+}
+
+/* Anlatarak Öğren: büyük parıltı ve başlığı tekrar eden etiket yok. */
+[data-ui~="studyoTek"] .ls-studio--anlat .ls-studio-ambient,
+[data-ui~="studyoTek"] .ls-studio--anlat .ls-studio-kicker {
+  display: none;
+}
+
+/* İkincil düğmeler tam yuvarlak hap (button-variants secondary/outline/ghost bu değişkeni okur). */
+[data-ui~="studyoTek"] {
+  --btn-soft-r: 9999px;
+}
+
+/* /araclar: iki sekme. */
+.tools-tabs {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0 0 1rem;
+  padding: 4px;
+  border-radius: 9999px;
+  background: var(--cx-bg-2, rgba(255, 255, 255, 0.06));
+}
+.tools-tab {
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--cx-text-2, #a3a3a3);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tools-tab[aria-selected="true"] {
+  background: var(--cx-bg-3, rgba(255, 255, 255, 0.12));
+  color: var(--cx-text-1, #fafafa);
+}
+.tools-tab:focus-visible {
+  outline: 2px solid var(--c-action, #5b6cff);
+  outline-offset: 2px;
+}
