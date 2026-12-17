@@ -39,6 +39,6 @@ GRANT ALL ON public.prep_topic_state TO service_role;
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'prep_topic_state' AND policyname = 'prep_topic_state_owner_read') THEN
-    CREATE POLICY prep_topic_state_owner_read ON public.prep_topic_state FOR SELECT TO authenticated USING (user_id = auth.uid());
+    CREATE POLICY prep_topic_state_owner_read ON public.prep_topic_state FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
   END IF;
 END $$;

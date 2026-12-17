@@ -10,6 +10,7 @@ DROP POLICY IF EXISTS psl_update ON public.parent_student_links;
 DROP POLICY IF EXISTS psl_parent_insert ON public.parent_student_links;
 DROP POLICY IF EXISTS psl_parent_delete ON public.parent_student_links;
 DROP POLICY IF EXISTS plans_select ON public.plans;
+DROP POLICY IF EXISTS plans_public_anon ON public.plans;
 DROP POLICY IF EXISTS user_apps_select ON public.user_apps;
 DROP POLICY IF EXISTS user_apps_owner_insert ON public.user_apps;
 DROP POLICY IF EXISTS user_apps_owner_update ON public.user_apps;
