@@ -409,9 +409,12 @@ export function AnaEkranFixture({
   quickCheck = false,
   moodBubble = false,
   mobile = false,
+  planV2 = false,
 }: {
   /** `?mobil=1`: uygulamadaki mobil ana ekran (10 Aralık 2026, PR-4B; sayfa bunu yalnız uygulamada çizer). */
   mobile?: boolean;
+  /** P8 (`&ad=v2`): paket adları Go, Pro, Elite ve üst çubuk (bayrak ui.v2.plan). */
+  planV2?: boolean;
   /** `?ruh=1`: günlük ruh hali baloncuğu (bugün sorulmadı; 30 Kasım 2026). */
   moodBubble?: boolean;
   /** `?ogretmen=v2`: öğretmen hissi bayrağı açık (öğretmen v3 ekranı). */
@@ -519,6 +522,7 @@ export function AnaEkranFixture({
       userName="Öğrenci"
       streak={2}
       account={account(planKind ?? plus, rights, quota)}
+      planV2={planV2}
       entitlements={rights ? { firstLesson: rights === "taze" ? "open" : "done", examDaysLeft: 5 } : undefined}
     >
       {/* Öğretmen v3: sayfadaki gibi geçmiş paneli (veriyi kendisi ister; e2e isteği karşılar). */}

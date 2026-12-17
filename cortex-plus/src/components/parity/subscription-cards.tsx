@@ -421,7 +421,10 @@ export function SubscriptionCards({
                 data-testid={`plan-${key}`}
               >
                 <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400">
+                  <span
+                    className="cs-pay-pkg-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400"
+                    data-pkg={key}
+                  >
                     <Icon className="h-6 w-6" aria-hidden />
                   </span>
                   <div className="flex-1">
