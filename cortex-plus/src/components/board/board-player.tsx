@@ -497,6 +497,15 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
       </header>
 
       <div className="cx-board-controls" role="toolbar" aria-label={BOARD_COPY.title}>
+        {/* U4: "Hepsini göster" menüden çıktı, her zaman görünür (yazım sürerken). Dar ekranda yalnız simge. */}
+        {!ended ? (
+          <button type="button" className="cx-board-ctl cx-board-showall" aria-label={BOARD_COPY.showAll} title={BOARD_COPY.showAll} onClick={showAll} data-board-show-all>
+            <SkipForward aria-hidden />
+            <span className="cx-board-ctl-text" aria-hidden>
+              {BOARD_COPY.showAll}
+            </span>
+          </button>
+        ) : null}
         <button type="button" className="cx-board-ctl" aria-label={paused || ended ? BOARD_COPY.play : BOARD_COPY.pause} aria-pressed={!paused && !ended} onClick={togglePlay} data-board-play>
           {paused || ended ? <Play aria-hidden /> : <Pause aria-hidden />}
         </button>
@@ -537,11 +546,6 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
               <button type="button" role="menuitem" onClick={replay} data-board-replay>
                 <RotateCcw aria-hidden /> {BOARD_COPY.replay}
               </button>
-              {!ended ? (
-                <button type="button" role="menuitem" onClick={showAll}>
-                  <SkipForward aria-hidden /> {BOARD_COPY.showAll}
-                </button>
-              ) : null}
               {onExport ? (
                 <>
                   <button

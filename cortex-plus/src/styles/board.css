@@ -448,6 +448,26 @@ g[data-started="0"] .cx-board-general {
   position: relative;
 }
 
+/* U4: "Hepsini göster" görünür; satırın solunda. 420 px altında yalnız simge (adı ekran okuyucuda). */
+.cx-board-showall {
+  margin-inline-end: auto;
+  display: inline-flex;
+  gap: 6px;
+  padding: 0 14px;
+}
+.cx-board-ctl-text {
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (max-width: 419px) {
+  .cx-board-showall {
+    padding: 0;
+  }
+  .cx-board-ctl-text {
+    display: none;
+  }
+}
+
 .cx-board-menu {
   position: absolute;
   right: 0;
