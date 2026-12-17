@@ -10,6 +10,8 @@ import { verifyPaytrCallbackHash } from "@/lib/payments/paytr";
 import { auditLog } from "@/lib/audit";
 import { awardInviteSubscribed } from "@/lib/stars/invite";
 import { confirmParentLinkPayment } from "@/lib/payments/parent-link-confirm";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { PAYMENT_GUARD_FLAG, paytrHoldReason } from "@/lib/payments/payment-guard";
 
 const OK = () => new Response("OK", { status: 200 });
 const RETRY = () => new Response("RETRY", { status: 500 });
@@ -54,6 +56,15 @@ export async function POST(request: Request) {
   );
 
   const service = createServiceClient();
+
+  // G2 (17 Aralık 2026, bayrak `payment_guard_v2`): canlıda test ödemesi ya da fiyattan az ödenen tutar kredi ve davet
+  // ödülü vermez; ödeme beklemede kalır, yönetim panelinde (Ödemeler → İnceleme) onaylanır. PayTR'ye OK döner (yeniden
+  // göndermesin). Bayrak kapalıyken bugünkü yol.
+  if (status === "success") {
+    const held = await holdForReview(service, { merchantOid, totalAmount, testModeField: String(form.get("test_mode") ?? ""), payloadHash, rawPayload });
+    if (held) return OK();
+  }
+
   const { data, error } = await service.rpc("finalize_paytr_payment", {
     p_merchant_oid: merchantOid,
     p_payload_hash: payloadHash,
@@ -126,6 +137,53 @@ export async function POST(request: Request) {
   }
 
   return OK();
+}
+
+/** İncelemeye alındıysa true. Okuma düşerse false (bugünkü yol). Ödeme zaten kesinleştiyse dokunmaz. */
+async function holdForReview(
+  service: ReturnType<typeof createServiceClient>,
+  input: { merchantOid: string; totalAmount: string; testModeField: string; payloadHash: string; rawPayload: Record<string, string> },
+): Promise<boolean> {
+  try {
+    const { data: row } = await service
+      .from("payments")
+      .select("user_id, status, amount_try")
+      .eq("merchant_oid", input.merchantOid)
+      .maybeSingle();
+    const payment = row as { user_id?: string | null; status?: string | null; amount_try?: unknown } | null;
+    if (!payment || payment.status === "paid" || payment.status === "refunded") return false;
+    const guard = await isFeatureEnabled(service, PAYMENT_GUARD_FLAG, payment.user_id ?? null).catch(() => false);
+    if (!guard) return false;
+    const paid = Number(input.totalAmount);
+    const expected = Number(payment.amount_try);
+    const reason = paytrHoldReason({
+      guard,
+      vercelEnv: process.env.VERCEL_ENV,
+      status: "success",
+      testModeField: input.testModeField,
+      paidKurus: input.totalAmount && Number.isFinite(paid) ? paid : null,
+      expectedKurus: Number.isFinite(expected) ? expected : null,
+    });
+    if (!reason) return false;
+    console.error("paytr_payment_held", { merchantOid: input.merchantOid, reason });
+    await auditLog(service, {
+      actorId: payment.user_id ?? null,
+      action: "payment.held_for_review",
+      entityType: "payment",
+      entityId: input.merchantOid,
+      metadata: {
+        reason,
+        expected_kurus: Number.isFinite(expected) ? expected : null,
+        paid_kurus: Number.isFinite(paid) ? paid : null,
+        payload_hash: input.payloadHash,
+        raw_payload: input.rawPayload,
+      },
+    });
+    return true;
+  } catch (err) {
+    console.error("paytr_hold_check_failed", { merchantOid: input.merchantOid, message: errorMessage(err) });
+    return false;
+  }
 }
 
 function errorMessage(err: unknown): string {

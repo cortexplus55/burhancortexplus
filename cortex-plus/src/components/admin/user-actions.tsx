@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { adjustCredits, setUserRole, setUserSuspended } from "@/app/admin/actions";
 
@@ -31,6 +31,9 @@ export function UserActions({
   canManageAdmins?: boolean;
 }) {
   const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  // G2: istek kimliği bir kez üretilir; çift tıklama aynı krediyi iki kez yazmaz. Başarıdan sonra yenilenir.
+  const requestId = useRef<string>(crypto.randomUUID());
   const [pending, startTransition] = useTransition();
 
   function run(fn: () => Promise<{ ok: boolean; error?: string; message?: string }>) {
@@ -42,7 +45,7 @@ export function UserActions({
   }
 
   const delta = Number(amount);
-  const creditReady = Number.isInteger(delta) && delta !== 0;
+  const creditReady = Number.isInteger(delta) && delta !== 0 && note.trim().length >= 3;
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
@@ -55,14 +58,27 @@ export function UserActions({
         aria-label="Eklenecek kredi (düşmek için başına eksi koy)"
         className="adm-input w-24"
       />
+      <input
+        type="text"
+        maxLength={200}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        placeholder="Not (zorunlu)"
+        aria-label="Kredi düzeltmesinin notu (zorunlu)"
+        className="adm-input w-40"
+      />
       <button
         type="button"
         className="adm-btn"
         disabled={pending || !creditReady}
         onClick={() =>
           run(async () => {
-            const result = await adjustCredits({ userId, delta });
-            if (result.ok) setAmount("");
+            const result = await adjustCredits({ userId, delta, reason: note.trim(), requestId: requestId.current });
+            if (result.ok) {
+              setAmount("");
+              setNote("");
+              requestId.current = crypto.randomUUID();
+            }
             return result;
           })
         }

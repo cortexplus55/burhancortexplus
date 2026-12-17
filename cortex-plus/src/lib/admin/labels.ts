@@ -57,6 +57,10 @@ export const AUDIT_LABELS: Record<string, string> = {
   "payment.token.created": "Ödeme sayfası açıldı (sözleşme onayıyla)",
   "payment.completed": "Ödeme tamamlandı",
   "payment.amount_mismatch": "Ödeme tutarı beklenenle uyuşmadı",
+  "payment.held_for_review": "Ödeme incelemeye alındı (kredi verilmedi)",
+  "payment.review_approved": "İncelemedeki ödeme onaylandı",
+  "payment.paytr_status_checked": "PayTR ödeme durumu yeniden sorgulandı",
+  "payment.store_sandbox_ignored": "Mağaza test (SANDBOX) olayı canlıda uygulanmadı",
   "payment.refund.partial": "Ödemenin bir kısmı iade edildi",
   "subscription.extended": "Abonelik süresi elle uzatıldı",
   "subscription.cancelled": "Öğrenci aboneliğini yenilemeyeceğini bildirdi",
@@ -118,6 +122,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 /** İşlem kaydının "ilgili kayıt" türü (`entity_type`) — ham tablo adı gösterilmez. */
 export const ENTITY_LABELS: Record<string, string> = {
+  store_event: "Mağaza olayı",
   user_push_tokens: "Telefon bildirim anahtarı",
   student_testimonial: "Öğrenci yorumu",
   admin_gate: "Yönetim girişi",

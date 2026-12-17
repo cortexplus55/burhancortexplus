@@ -11,6 +11,8 @@ export type PaytrTokenInput = {
   productName: string;
   okUrl: string;
   failUrl: string;
+  /** G2: bayrak açıkken çağıran hesaplar (`resolvePaytrTestMode`); verilmezse ortam ayarı (bugünkü kural). */
+  testMode?: "0" | "1";
 };
 
 export function buildBasket(productName: string, amountKurus: number) {
@@ -84,6 +86,7 @@ export function paytrMode(): PaytrMode {
  */
 export function buildPaytrToken(input: PaytrTokenInput) {
   const config = paytrConfig();
+  const testMode = input.testMode ?? config.testMode;
   const basket = buildBasket(input.productName, input.amountKurus);
   const currency = "TL";
 
@@ -97,7 +100,7 @@ export function buildPaytrToken(input: PaytrTokenInput) {
     config.noInstallment,
     config.maxInstallment,
     currency,
-    config.testMode,
+    testMode,
   ].join("");
 
   const token = crypto
@@ -123,7 +126,7 @@ export function buildPaytrToken(input: PaytrTokenInput) {
     merchant_fail_url: input.failUrl,
     timeout_limit: "30",
     currency,
-    test_mode: config.testMode,
+    test_mode: testMode,
   });
 
   return { token, basket, params };
@@ -449,3 +452,4 @@ export async function queryPaytrStatus(
     raw,
   };
 }
+

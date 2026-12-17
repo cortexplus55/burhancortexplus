@@ -362,7 +362,10 @@ export async function setUserRole(input: {
 export async function adjustCredits(input: {
   userId: string;
   delta: number;
-  reason?: string;
+  /** G2 (17 Aralık 2026): zorunlu not (en az 3 karakter); denetim kaydına ve deftere yazılır. */
+  reason: string;
+  /** G2: istemcinin ürettiği UUID; aynı istek iki kez basılsa da kredi bir kez yazılır. */
+  requestId: string;
 }) {
   const actorId = await requireAdminActor();
   if (!actorId) return { ok: false, status: 403, error: "Yetkisiz işlem." };
@@ -376,18 +379,19 @@ export async function adjustCredits(input: {
         .min(-10000)
         .max(10000)
         .refine((v) => v !== 0, { message: "sıfır olamaz" }),
-      reason: z.string().max(200).optional(),
+      reason: z.string().trim().min(3).max(200),
+      requestId: z.string().uuid(),
     })
     .safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Geçersiz değer." };
+  if (!parsed.success) return { ok: false, error: "Miktar ve en az 3 karakterlik not gerekli." };
 
   const service = createServiceClient();
   // Merkezi Kredi (3 Aralık 2026): eklenen Ek Kredi'ye; düşülen önce Paket Kredisi'nden, sonra Ek Kredi'den.
   const moved = await adminCreditMove(service, {
     userId: parsed.data.userId,
     delta: parsed.data.delta,
-    key: `adm_${actorId}_${parsed.data.userId}_${parsed.data.delta}_${Date.now()}`,
-    reason: parsed.data.reason ?? `admin:${actorId}`,
+    key: `adm_${parsed.data.requestId}`,
+    reason: `${parsed.data.reason} (admin:${actorId})`,
   });
   if (!moved.ok) {
     return { ok: false, error: moved.error === "insufficient" ? "Bakiye sıfırın altına inemez." : "Kredi güncellenemedi." };
@@ -401,7 +405,7 @@ export async function adjustCredits(input: {
     action: "credits.adjusted",
     entityType: "profile",
     entityId: parsed.data.userId,
-    metadata: { delta: parsed.data.delta, reason: parsed.data.reason ?? null },
+    metadata: { delta: parsed.data.delta, reason: parsed.data.reason, request_id: parsed.data.requestId },
   });
 
   revalidatePath("/admin/kullanicilar");

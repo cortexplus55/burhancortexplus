@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { adjustCredits } from "@/app/admin/actions";
 import {
@@ -124,11 +124,14 @@ export function UserPlanTools({
 export function UserRewardTools({ userId, balance, stars }: { userId: string; balance: number; stars: number | null }) {
   const [credit, setCredit] = useState("");
   const [creditReason, setCreditReason] = useState("");
+  // G2: istek kimliği bir kez üretilir; çift tıklama aynı krediyi iki kez yazmaz.
+  const creditRequest = useRef<string>(crypto.randomUUID());
   const [star, setStar] = useState("");
   const [pending, run] = useRunner();
   const creditValue = Number(credit);
   const starValue = Number(star);
-  const creditReady = Number.isInteger(creditValue) && creditValue !== 0 && Math.abs(creditValue) <= 10000;
+  const creditReady =
+    Number.isInteger(creditValue) && creditValue !== 0 && Math.abs(creditValue) <= 10000 && creditReason.trim().length >= 3;
   const starReady = Number.isInteger(starValue) && starValue !== 0 && Math.abs(starValue) <= STAR_ADJUST_MAX;
 
   return (
@@ -147,7 +150,7 @@ export function UserRewardTools({ userId, balance, stars }: { userId: string; ba
           />
         </label>
         <label className="adm-tool-field">
-          <span>Not (isteğe bağlı)</span>
+          <span>Not (zorunlu)</span>
           <input
             type="text"
             maxLength={200}
@@ -163,10 +166,11 @@ export function UserRewardTools({ userId, balance, stars }: { userId: string; ba
           disabled={pending || !creditReady}
           onClick={() =>
             run(
-              () => adjustCredits({ userId, delta: creditValue, reason: creditReason.trim() || undefined }),
+              () => adjustCredits({ userId, delta: creditValue, reason: creditReason.trim(), requestId: creditRequest.current }),
               () => {
                 setCredit("");
                 setCreditReason("");
+                creditRequest.current = crypto.randomUUID();
               },
             )
           }
