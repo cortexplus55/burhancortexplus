@@ -64,6 +64,8 @@ NOTIFY pgrst, 'reload schema';
 -- Veri kaybı: "çözümü başladı" işaretleri (kısa ömürlü). Tablo yokken kod eski yoldan çalışır.
 DROP TABLE IF EXISTS public.solve_question_starts;
 
+-- >>> 7) 20261217150000_v2_rls_hizlandirma: ayrı dosya 20261217_v2_rls_geri_al.sql; 6–1'den ÖNCE çalıştırılır <<<
+
 -- ── 6) 20261217140000_referral_v2 ───────────────────────────────────────────────────────────────────────────
 -- Bayrak: referral_v2 kapalı. Verilmiş ödül kredileri cüzdanda KALIR; yalnız ödül kaydı silinir (aynı çifte yeniden
 -- ödül verilebilir hale gelir: bayrak yeniden açılmadan önce düşünülmeli).

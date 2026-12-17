@@ -9,6 +9,9 @@
 #   PROVA_SON_GOC  canlıda uygulanmış son göç sürümü (örn. 20261211180000); bundan sonrakiler uygulanır
 #   PROVA_BEKLENEN isteğe bağlı: "tablo=sayı,tablo=sayı" (scripts/kayit-sayilari.sql çıktısından)
 #   PROVA_PAY      isteğe bağlı: beklenen sayıya göre izin verilen eksik yüzdesi (varsayılan 10)
+#   PROVA_SUPER_URL    isteğe bağlı: yerel süper kullanıcı adresi (varsayılan: aynı adres, supabase_admin rolü)
+#   PROVA_IZINLI_HATA  isteğe bağlı: hoş görülen yükleme hatası sayısı (varsayılan 0)
+#   PROVA_GERI_AL  "1" ise göçlerden sonra geri alma dosyaları da sondan başa çalıştırılır ve eski duruma dönüş ölçülür
 #   PROVA_U1       "1" ise 20261217190000_first_run_metric_web de uygulanır (yalnız #870 birleşip CI yeşil olduktan sonra)
 #
 # Bilinen sınır: gece yedeği --no-owner --no-privileges ile alınıyor ve eklentileri içermiyor. Bu yüzden prova,
@@ -47,15 +50,43 @@ END $$;
 SQL
 
 adim "2/7 Yedeği yükle"
-hata_dosyasi="$(mktemp)"
+# Yedek --no-owner ile alındı; auth şeması yerel veritabanında başka bir rolün malı. Bu yüzden üç geçiş:
+#  (a) auth ve göç kaydı, yalnız yerel konteynerde bulunan süper kullanıcıyla;
+#  (b) public şeması canlıdaki gibi postgres rolüyle (nesnelerin sahibi postgres olur, göçler onunla çalışır);
+#  (c) auth tablolarındaki, public işlevlerine bağlı tetikleyiciler.
+SUPER_URL="${PROVA_SUPER_URL:-${PROVA_DB_URL/\/\/postgres:/\/\/supabase_admin:}}"
+IZINLI_HATA="${PROVA_IZINLI_HATA:-0}"
+[ "$(say "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" = "0" ] || {
+  echo "::error::Hedef veritabanının public şeması boş değil; prova yalnız yeni açılmış veritabanına yükler."; exit 1; }
+liste="$(mktemp)"; hata_dosyasi="$(mktemp)"
+pg_restore --list "$PROVA_DUMP" | grep -E '^[0-9]+; ' > "$liste"
+on='^[0-9]+; [0-9]+ [0-9]+ '
+grep -E "${on}([A-Z ]+ (auth|supabase_migrations) |SCHEMA - supabase_migrations )" "$liste" | grep -v -E "${on}TRIGGER auth " > "$liste.auth" || true
+grep -E "${on}TRIGGER auth " "$liste" > "$liste.tetik" || true
+grep -E "${on}[A-Z ]+ public " "$liste" > "$liste.public" || true
+toplam="$(wc -l < "$liste")"
+disarida=$(( toplam - $(wc -l < "$liste.auth") - $(wc -l < "$liste.tetik") - $(wc -l < "$liste.public") ))
+echo "Dökümdeki nesne: $toplam (auth ve göç kaydı $(wc -l < "$liste.auth"), public $(wc -l < "$liste.public"), tetikleyici $(wc -l < "$liste.tetik"), yüklenmeyen $disarida)"
+# Yüklenmeyenler yalnız şema girdileri ve şema açıklamaları olmalı; adları gösterilir (satır verisi değildir).
+grep -v -E "${on}([A-Z ]+ (auth|supabase_migrations|public) |SCHEMA - supabase_migrations )" "$liste" | cut -d' ' -f4- | cut -c1-120 | head -10 || true
 set +e
-pg_restore --dbname "$PROVA_DB_URL" --clean --if-exists --no-owner --no-privileges "$PROVA_DUMP" 2> "$hata_dosyasi"
+pg_restore --dbname "$SUPER_URL" --clean --if-exists --no-owner --no-privileges -L "$liste.auth" "$PROVA_DUMP" 2>> "$hata_dosyasi"
+psql "$SUPER_URL" -v ON_ERROR_STOP=1 -q -X 2>> "$hata_dosyasi" <<'SQL'
+GRANT USAGE ON SCHEMA auth TO postgres, anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA auth TO postgres;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO postgres, anon, authenticated, service_role;
+SQL
+pg_restore --dbname "$PROVA_DB_URL" --no-owner --no-privileges -L "$liste.public" "$PROVA_DUMP" 2>> "$hata_dosyasi"
+if [ -s "$liste.tetik" ]; then
+  pg_restore --dbname "$SUPER_URL" --no-owner --no-privileges -L "$liste.tetik" "$PROVA_DUMP" 2>> "$hata_dosyasi"
+fi
 set -e
-hata_sayisi="$(grep -c '^pg_restore: error' "$hata_dosyasi" || true)"
-echo "pg_restore hata satırı: $hata_sayisi"
-# Hata satırları nesne adı taşır, satır verisi taşımaz; ilk 20'si gösterilir.
-grep '^pg_restore: error' "$hata_dosyasi" | cut -c1-220 | head -20 || true
-rm -f "$hata_dosyasi"
+hata_sayisi="$(grep -c -E '^(pg_restore: error|ERROR)' "$hata_dosyasi" || true)"
+echo "Yükleme hatası: $hata_sayisi (izin verilen: $IZINLI_HATA)"
+# Hata satırları nesne adı ve SQL komutu taşır, satır verisi taşımaz; ilk 20'si gösterilir.
+grep -E '^(pg_restore: error|ERROR)' "$hata_dosyasi" | cut -c1-240 | head -20 || true
+rm -f "$liste" "$liste.auth" "$liste.tetik" "$liste.public" "$hata_dosyasi"
+[ "$hata_sayisi" -le "$IZINLI_HATA" ] || { echo "::error::Yedek hatasız yüklenemedi ($hata_sayisi hata)."; exit 1; }
 
 adim "3/7 Sayımlar ve tutarlılık"
 son_goc="$(say "SELECT max(version) FROM supabase_migrations.schema_migrations")"
@@ -90,8 +121,10 @@ BEGIN
   IF n > 0 THEN RAISE EXCEPTION 'hesabı olmayan % profil', n; END IF;
   SELECT count(*) INTO n FROM public.documents d WHERE NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = d.user_id);
   IF n > 0 THEN RAISE EXCEPTION 'sahibi olmayan % belge', n; END IF;
-  SELECT count(*) INTO n FROM public.document_embeddings e WHERE NOT EXISTS (SELECT 1 FROM public.documents d WHERE d.id = e.document_id);
-  IF n > 0 THEN RAISE EXCEPTION 'belgesi olmayan % vektör', n; END IF;
+  SELECT count(*) INTO n FROM public.document_embeddings e WHERE NOT EXISTS (SELECT 1 FROM public.document_chunks c WHERE c.id = e.chunk_id);
+  IF n > 0 THEN RAISE EXCEPTION 'parçası olmayan % vektör', n; END IF;
+  SELECT count(*) INTO n FROM public.document_chunks c WHERE NOT EXISTS (SELECT 1 FROM public.documents d WHERE d.id = c.document_id);
+  IF n > 0 THEN RAISE EXCEPTION 'belgesi olmayan % parça', n; END IF;
   SELECT count(*) INTO n FROM public.exam_prep_nodes x WHERE NOT EXISTS (SELECT 1 FROM public.exam_preps p WHERE p.id = x.exam_prep_id);
   IF n > 0 THEN RAISE EXCEPTION 'hazırlığı olmayan % adım', n; END IF;
   SELECT count(*) INTO n FROM pg_constraint c WHERE c.contype = 'f' AND NOT c.convalidated AND c.connamespace = 'public'::regnamespace;
@@ -104,11 +137,14 @@ SQL
 adim "4/7 İzinler (yaklaşık) ve göç öncesi ölçüm"
 sql <<'SQL'
 -- Yedekte GRANT/REVOKE yok. Canlıdaki duruma yaklaşık: API rolleri okur; ziyaretçi is_admin'i çağıramaz.
+-- (Eklenti işlevlerinin sahibi başka rol; onlar için çıkan "izin verilmedi" uyarıları gizlenir.)
+SET client_min_messages = error;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, anon;
+RESET client_min_messages;
 
 CREATE SCHEMA IF NOT EXISTS prova;
 CREATE TABLE IF NOT EXISTS prova.olcum (asama text, kim text, tablo text, sonuc text);
@@ -120,8 +156,13 @@ BEGIN
   FOR u IN
     SELECT 'ziyaretci' AS kim, NULL::uuid AS id, 'anon' AS rol
     UNION ALL
-    SELECT 'ogrenci-' || row_number() OVER (ORDER BY x.created_at), x.id, 'authenticated'
-      FROM (SELECT id, created_at FROM auth.users ORDER BY created_at LIMIT 6) x
+    SELECT 'ogrenci-' || row_number() OVER (ORDER BY x.created_at, x.id), x.id, 'authenticated'
+      FROM ((SELECT id, created_at FROM auth.users ORDER BY created_at, id LIMIT 3)
+            UNION
+            (SELECT id, created_at FROM auth.users ORDER BY created_at DESC, id DESC LIMIT 3)
+            UNION
+            (SELECT au.id, au.created_at FROM auth.users au JOIN public.user_roles ur ON ur.user_id = au.id
+              WHERE ur.role IN ('admin', 'founder') AND ur.revoked_at IS NULL ORDER BY au.created_at LIMIT 1)) x
   LOOP
     FOR t IN
       SELECT c.relname FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
@@ -141,7 +182,7 @@ BEGIN
     END LOOP;
   END LOOP;
 END $fn$;
-SELECT prova.cek('once');
+DO $$ BEGIN PERFORM prova.cek('once'); END $$;
 INSERT INTO prova.sabit VALUES
   ('vektor', (SELECT count(*)::text FROM public.document_embeddings)),
   ('vektor_ozet', (SELECT md5(string_agg(id::text, ',' ORDER BY id)) FROM public.document_embeddings)),
@@ -171,7 +212,7 @@ echo "Uygulanan göç: $uygulanan"
 
 adim "6/7 Göç sonrası doğrulama"
 sql <<'SQL'
-SELECT prova.cek('sonra');
+DO $$ BEGIN PERFORM prova.cek('sonra'); END $$;
 DO $$
 DECLARE n bigint; v text; r record; pid uuid; sonra_sira integer; yeni uuid; m record; onceki integer;
 BEGIN
@@ -193,9 +234,16 @@ BEGIN
   SELECT count(*) INTO n FROM pg_extension e JOIN pg_namespace ns ON ns.oid = e.extnamespace
    WHERE e.extname IN ('vector', 'pg_trgm') AND ns.nspname <> 'extensions';
   IF n > 0 THEN RAISE EXCEPTION 'vector ya da pg_trgm extensions şemasında değil'; END IF;
-  SELECT d.user_id, e.document_id INTO r FROM public.document_embeddings e JOIN public.documents d ON d.id = e.document_id LIMIT 1;
-  SELECT count(*) INTO n FROM public.match_document_chunks(
-    r.user_id, (SELECT embedding FROM public.document_embeddings WHERE document_id = r.document_id LIMIT 1), 5, 0::double precision, r.document_id);
+  SELECT d.user_id, d.id AS document_id, e.embedding INTO r
+    FROM public.document_embeddings e
+    JOIN public.document_chunks c ON c.id = e.chunk_id
+    JOIN public.documents d ON d.id = c.document_id
+   WHERE d.deleted_at IS NULL AND d.part_of IS NULL
+   ORDER BY e.id LIMIT 1;
+  IF r.document_id IS NULL THEN
+    RAISE EXCEPTION 'belge araması sınanamadı: vektörü olan belge yok';
+  END IF;
+  SELECT count(*) INTO n FROM public.match_document_chunks(r.user_id, r.embedding, 5, 0::double precision, r.document_id);
   IF n < 1 THEN RAISE EXCEPTION 'belge araması sonuç döndürmedi'; END IF;
   RAISE NOTICE 'belge araması: % sonuç', n;
   SELECT count(*) INTO n FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname IN ('document_embeddings_embedding_idx', 'schools_name_trgm') AND i.indisvalid;
@@ -233,8 +281,66 @@ SQL
 ziyaretci_sonra="$(say "BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.plans WHERE active = true; ROLLBACK;" | head -1)"
 echo "Ziyaretçinin gördüğü etkin plan (göçten sonra): $ziyaretci_sonra"
 [ "$ziyaretci_once" = "$ziyaretci_sonra" ] && [ "$ziyaretci_sonra" -gt 0 ] || { echo "::error::Ziyaretçinin plan okuması göçten sonra değişti."; exit 1; }
-
-adim "7/7 Özet"
 say "SELECT 'politika: ' || (SELECT deger FROM prova.sabit WHERE ad = 'politika') || ' → ' || (SELECT count(*) FROM pg_policies WHERE schemaname = 'public')"
 say "SELECT 'sarılmamış auth çağrısı kalan politika: ' || count(*) FROM pg_policies WHERE schemaname = 'public' AND (coalesce(qual,'') || ' ' || coalesce(with_check,'')) ~ '(?<!SELECT )auth\.(uid|jwt|role)\(\)'"
+
+if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
+  adim "Geri alma provası (bekleyen göçler sondan başa)"
+  birlesik="supabase/rollback/20261217_bekleyen_gocler_geri_al.sql"
+  grep -q '^-- >>> 7) ' "$birlesik" || { echo "::error::Geri alma dosyasında 7. göçün işareti yok."; exit 1; }
+  # Dosyanın "bütün olarak çalıştırma" kilidi yalnız bu geçici kopyada kaldırılır.
+  grep -v 'Bu dosya bütün olarak çalıştırılmaz' "$birlesik" > /tmp/prova-geri.sql
+  sed -n '1,/^-- >>> 7) /p' /tmp/prova-geri.sql > /tmp/prova-geri-a.sql
+  sed -n '/^-- >>> 7) /,$p' /tmp/prova-geri.sql > /tmp/prova-geri-b.sql
+  for parca in /tmp/prova-geri-a.sql supabase/rollback/20261217_v2_rls_geri_al.sql /tmp/prova-geri-b.sql; do
+    if ! psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -f "$parca" > /tmp/prova-goc.log 2>&1; then
+      echo "::error::Geri alma düştü: $(basename "$parca")"; tail -15 /tmp/prova-goc.log; exit 1
+    fi
+  done
+  rm -f /tmp/prova-geri.sql /tmp/prova-geri-a.sql /tmp/prova-geri-b.sql
+  sql <<'SQL'
+DO $$ BEGIN PERFORM prova.cek('geri'); END $$;
+DO $$
+DECLARE n bigint; r record;
+BEGIN
+  SELECT count(*) INTO n FROM prova.olcum a JOIN prova.olcum b ON b.kim = a.kim AND b.tablo = a.tablo
+   WHERE a.asama = 'once' AND b.asama = 'geri' AND a.sonuc IS DISTINCT FROM b.sonuc;
+  IF n > 0 THEN
+    FOR r IN SELECT a.kim, a.tablo, a.sonuc AS once, b.sonuc AS geri FROM prova.olcum a JOIN prova.olcum b ON b.kim = a.kim AND b.tablo = a.tablo
+              WHERE a.asama = 'once' AND b.asama = 'geri' AND a.sonuc IS DISTINCT FROM b.sonuc LIMIT 30 LOOP
+      RAISE NOTICE 'geri almadan sonra erişim farkı: % · % · önce % · sonra %', r.kim, r.tablo, r.once, r.geri;
+    END LOOP;
+    RAISE EXCEPTION 'geri almadan sonra % tablo × kimlik için görünen satır sayısı baştakinden farklı', n;
+  END IF;
+  SELECT count(*) INTO n FROM pg_policies WHERE schemaname = 'public';
+  IF n::text IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'politika') THEN
+    RAISE EXCEPTION 'geri almadan sonra politika sayısı % (baştaki %)', n, (SELECT deger FROM prova.sabit WHERE ad = 'politika');
+  END IF;
+  SELECT count(*) INTO n FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
+   WHERE ns.nspname = 'public' AND c.relkind = 'r'
+     AND c.relname IN ('prep_jobs','exam_prep_nodes_archive','prep_lesson_spine','prep_teaching_memory','device_rewards','referral_rewards_v2','solve_question_starts','prep_topic_state','prep_decisions');
+  IF n > 0 THEN RAISE EXCEPTION 'geri almadan sonra % yeni tablo duruyor', n; END IF;
+  SELECT count(*) INTO n FROM pg_extension e JOIN pg_namespace ns ON ns.oid = e.extnamespace
+   WHERE e.extname IN ('vector', 'pg_trgm') AND ns.nspname <> 'public';
+  IF n > 0 THEN RAISE EXCEPTION 'geri almadan sonra vector ya da pg_trgm public şemasında değil'; END IF;
+  IF pg_get_functiondef('public.exam_path_insert_after(uuid,integer,text,text,integer,jsonb)'::regprocedure) LIKE '%FOR UPDATE%' THEN
+    RAISE EXCEPTION 'yol ekleme işlevi eski gövdesine dönmedi';
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'exam_prep_nodes' AND column_name = 'step_key') THEN
+    RAISE EXCEPTION 'step_key sütunu duruyor';
+  END IF;
+  IF (SELECT count(*)::text FROM public.document_embeddings) IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'vektor') THEN
+    RAISE EXCEPTION 'geri almadan sonra vektör sayısı değişti';
+  END IF;
+  SELECT d.user_id, d.id AS document_id, e.embedding INTO r
+    FROM public.document_embeddings e JOIN public.document_chunks c ON c.id = e.chunk_id JOIN public.documents d ON d.id = c.document_id
+   WHERE d.deleted_at IS NULL AND d.part_of IS NULL ORDER BY e.id LIMIT 1;
+  SELECT count(*) INTO n FROM public.match_document_chunks(r.user_id, r.embedding, 5, 0::double precision, r.document_id);
+  IF n < 1 THEN RAISE EXCEPTION 'geri almadan sonra belge araması sonuç döndürmedi'; END IF;
+END $$;
+SQL
+  echo "Geri alma geçti: erişim, politika sayısı, eklentiler, yol ekleme işlevi ve belge araması baştaki durumda."
+fi
+
+adim "7/7 Özet"
 echo "PROVA GEÇTİ: yedek yüklendi, tutarlı; göçler uygulandı; erişim, vektörler, yol ekleme ve sayaçlar doğrulandı."

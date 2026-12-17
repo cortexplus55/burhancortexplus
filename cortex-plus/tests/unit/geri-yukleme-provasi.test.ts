@@ -51,9 +51,10 @@ describe("prova betiği", () => {
   it("sayı eşitliğiyle yetinmez: tutarlılık, erişim önce/sonra, vektör, arama, yol ekleme, sayaç, ziyaretçi fiyatı", () => {
     for (const probe of [
       "hesabı olmayan % profil",
-      "belgesi olmayan % vektör",
-      "SELECT prova.cek('once');",
-      "SELECT prova.cek('sonra');",
+      "parçası olmayan % vektör",
+      "PERFORM prova.cek('once');",
+      "PERFORM prova.cek('sonra');",
+      "PERFORM prova.cek('geri');",
       "vektör kimlikleri değişti",
       "public.match_document_chunks(",
       "public.exam_path_insert_after(",
@@ -96,5 +97,30 @@ describe("bekleyen göçlerin geri alma dosyası", () => {
     const fn = rollback.slice(rollback.indexOf("CREATE OR REPLACE FUNCTION public.exam_path_insert_after"));
     expect(fn.slice(0, fn.indexOf("$function$;"))).not.toContain("FOR UPDATE");
     expect(fn).toContain("SET search_path TO 'public'");
+  });
+});
+
+describe("sentetik prova (CI)", () => {
+  const ci = read("../.github/workflows/goc-temiz.yml");
+  const job = ci.slice(ci.indexOf("\n  prova-sentetik:"));
+
+  it("sır ve gerçek veri kullanmaz; asıl provanın betiğini geri almayla birlikte koşar", () => {
+    expect(job.length).toBeGreaterThan(200);
+    expect(ci).not.toContain("secrets.");
+    expect(job).toContain("bash scripts/prova-sentetik.sh");
+    expect(job).toContain("bash scripts/geri-yukleme-provasi.sh");
+    expect(job).toContain('PROVA_GERI_AL: "1"');
+    for (const use of job.matchAll(/uses: ([^\s]+)/g)) expect(use[1], use[1]).toMatch(/@[0-9a-f]{40}$/);
+  });
+
+  it("sentetik veri gerçek kişi taşımaz ve yalnız yerel veritabanına yazılır", () => {
+    const seed = read("scripts/prova-sentetik-veri.sql");
+    expect(seed).toContain("@ornek.invalid");
+    expect(seed).not.toMatch(/@(gmail|hotmail|outlook|cortexplus)\./);
+    expect(read("scripts/prova-sentetik.sh")).toContain("*127.0.0.1*|*localhost*) ;;");
+  });
+
+  it("geri alma dosyasında 7. göçün yeri işaretli (prova dosyayı oradan ikiye böler)", () => {
+    expect(read("supabase/rollback/20261217_bekleyen_gocler_geri_al.sql")).toMatch(/^-- >>> 7\) 20261217150000_v2_rls_hizlandirma/m);
   });
 });

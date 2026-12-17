@@ -1,6 +1,6 @@
 -- Canlı kayıt sayıları raporu (17 Aralık 2026). SALT OKUNUR: yalnız sayım döndürür; satır içeriği, e-posta, ad ya da
 -- kimlik döndürmez; hiçbir şeyi değiştirmez. Supabase SQL ekranında Burhan çalıştırır, çıktıyı geri yükleme provasının
--- "beklenen" girdisine yapıştırır (docs/ops/geri-yukleme-provasi.md).
+-- "beklenen" girdisine yapıştırır (depo kökü: docs/ops/geri-yukleme-provasi.md).
 --
 -- Sayı eşitliği tek başına veri bütünlüğü kanıtı DEĞİLDİR; prova ayrıca yabancı anahtar tutarlılığına, göç kaydına,
 -- eklenti ve politika sayısına ve örnek sorguların çalışmasına bakar. Yedek geceden kaldığı için sayılar birkaç satır
