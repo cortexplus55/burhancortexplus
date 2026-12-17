@@ -58,8 +58,8 @@ export async function teacherCardsPayload(
   };
   const outcome = await runWithTeacherModel(input.service, {
     userId: input.userId,
-    // Önden yazım (Aşama 5) ve kredisiz ilk konu: motor kredi ayırmaz; kullanım önden yazım koduyla yazılır.
-    ...(input.charge === false ? { charge: false } : {}),
+    // Önden yazım (T-2 ve Aşama 5): motor kredi ayırmaz; kredi öğrenci açınca düşer, kullanım önden yazım koduyla yazılır.
+    ...(input.prefetched === true ? { charge: false } : {}),
     actionCode: actionForKind(input.kind),
     idempotencyKey: input.idempotencyKey ?? `cards:${input.prepId ?? "x"}:${input.topicLabel}:${Date.now()}`,
     startedAt,

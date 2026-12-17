@@ -13,7 +13,7 @@ import { describeValue, makeRecordingDb } from "./helpers/recording-db";
 */
 
 const h = vi.hoisted(() => {
-  process.env.APP_SECRET = "a5-onden-uretim-test-sirri";
+  process.env.APP_SECRET = "a5-onden-uretim-test-sirri"; // gitleaks:allow (test anahtarı, sır değil)
   return {
     timeline: [] as string[],
     afterTasks: [] as (() => unknown)[],
@@ -428,10 +428,13 @@ describe("bekçiler", () => {
     expect(next).toBeGreaterThan(memory);
   });
 
-  it("test, kart ve doğru/yanlış üreticileri kredisiz yazımı motora geçirir", () => {
+  it("test, kart ve doğru/yanlış üreticileri yalnız önden yazımda kredisiz yazar (K4'ün kredisiz ilk konusu bu türlerde aynen)", () => {
     for (const file of ["quiz", "cards", "true-false"]) {
-      expect(read(`src/lib/learning/node/${file}.ts`), file).toContain("...(input.charge === false ? { charge: false } : {})");
+      const source = read(`src/lib/learning/node/${file}.ts`);
+      expect(source, file).toContain("...(input.prefetched === true ? { charge: false } : {})");
+      expect(source, file).not.toContain("input.charge");
     }
+    expect(read("src/lib/learning/node/generation.ts")).toContain("...(prefetch ? { prefetched: true } : {})");
   });
 
   it("K1'in maliyet tavanına uyar; yönetim panelinde bayrak tanımlı", () => {
