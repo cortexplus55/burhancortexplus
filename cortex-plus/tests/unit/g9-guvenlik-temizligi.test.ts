@@ -81,7 +81,8 @@ describe("3. CI", () => {
     expect(ci).toContain("zricethezav/gitleaks:");
     expect(existsSync(path.join(root, ".github/dependabot.yml"))).toBe(true);
     const clean = read(path.join(root, ".github/workflows/goc-temiz.yml"));
-    expect(clean).toContain("supabase db start");
+    expect(clean).toContain("supabase db start --workdir");
+    expect(clean).toContain("-v ON_ERROR_STOP=1");
     const allow = JSON.parse(read("scripts/audit-allowlist.json")) as { package: string; reason: string; until: string }[];
     for (const entry of allow) {
       expect(entry.reason.length).toBeGreaterThan(20);

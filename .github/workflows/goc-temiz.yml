@@ -26,12 +26,24 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: latest
-      - name: Boş veritabanını başlat ve göçleri uygula
-        run: supabase db start
-      - name: Uygulanan göçler
+      - name: Boş veritabanını başlat (göçsüz)
+        # Göçler CLI'nin kayıt tablosuyla değil dosya dosya uygulanır: 3 Kasım 2026'daki bilinen çift sürüm
+        # (20261103180000, goc-surum-tekil.test.ts) kayıt tablosuna iki kez yazılamıyor; dosyalar yeniden adlandırılmaz.
         run: |
-          supabase migration list --local | tee /tmp/goc-listesi.txt
-          beklenen=$(ls supabase/migrations/*.sql | wc -l)
-          uygulanan=$(grep -cE '^\s*[0-9]{14}\s*\|\s*[0-9]{14}' /tmp/goc-listesi.txt || true)
-          echo "dosya: $beklenen, uygulanan: $uygulanan"
-          test "$beklenen" -eq "$uygulanan"
+          mkdir -p /tmp/bos/supabase
+          cp supabase/config.toml /tmp/bos/supabase/
+          supabase db start --workdir /tmp/bos
+      - name: Göçleri sırayla uygula
+        env:
+          DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          adet=0
+          for f in $(ls supabase/migrations/*.sql | sort); do
+            if ! psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$f" > /tmp/goc.log 2>&1; then
+              echo "::error::Göç düştü: $f"
+              cat /tmp/goc.log
+              exit 1
+            fi
+            adet=$((adet + 1))
+          done
+          echo "Uygulanan göç: $adet"
