@@ -43,6 +43,8 @@ import { refreshStudentMemory } from "@/lib/learning/student-memory";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { PREP_ENGINE_STATE_FLAG } from "@/lib/learning/topic-state";
 import { recomputePrepTopicStates } from "@/lib/learning/topic-state-store";
+import { PREP_ENGINE_DECIDE_FLAG } from "@/lib/learning/decide-next";
+import { recordNextDecision } from "@/lib/learning/decide-next-store";
 import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 
 export type GradeMockExamInput = {
@@ -460,6 +462,10 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     afterResponse(async () => {
       if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {
         await recomputePrepTopicStates(service, { userId, prepId: gradedPrepId });
+      }
+      // Sıradaki adım kararı (Aşama 7, gölge mod).
+      if (await isFeatureEnabled(service, PREP_ENGINE_DECIDE_FLAG, userId)) {
+        await recordNextDecision(service, { userId, prepId: gradedPrepId, lastTestUnitId: null, trigger: "mock" });
       }
     });
   }

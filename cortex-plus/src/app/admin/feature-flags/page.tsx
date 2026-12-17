@@ -84,6 +84,12 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında): ders, kartlar, doğru/yanlış, konu testi, podcast ve sözlü bir önceki istasyonu bilerek yazılır (24 saat kuralı, önceki konudan köprü, anlatılmış ve henüz anlatılmamış terimler, tek zayıf nokta). Belge metni istemlere sınırlayıcıyla girer, içindeki talimatlara uyulmaz; sesli öğretmenin web aramasına yalnız konu gider. Omurga (prep_spine_shadow) yoksa paket yalnız 24 saat kuralını ve zayıf noktayı taşır. Model çağrısı eklemez.",
   },
   {
+    key: "prep_engine_decide",
+    label: "Hazırlık Motoru: sıradaki adım kararı (gölge, A7)",
+    description:
+      "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca sıradaki adım kuralla seçilir (sınav çok yakınsa en zayıf ünite ya da yazılı deneme; önkoşul ünitedeki açık zayıflık; tekrarı gelmiş kartlar; son testi eşiğin altında kalan ünite; yoksa planın sıradaki adımı) ve tek cümlelik gerekçesiyle kaydedilir. Ekran bugünkü sırayı gösterir; günlük bakım turu kural dağılımını ve bugünkü yolla uyuşmayı günlüğe yazar. Tek hazırlık puanı (prep_engine_state) de açık olmalı. Model çağrısı ve kredi yok.",
+  },
+  {
     key: "prep_engine_state",
     label: "Hazırlık Motoru: tek hazırlık puanı (gölge, A6)",
     description:

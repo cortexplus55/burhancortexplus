@@ -56,7 +56,7 @@ vi.mock("@/lib/supabase/server", () => ({
 // Merkezi Kredi (3 Aralık 2026): ücretsiz konu kilidi, ilk ders döngüsü ve ücretsiz ders kapısı kalktı; sözleşme rotanın
 // mekaniğini sınar, ücret yalnız kredi ayırmasıyla.
 // Sözleşme bugünkü (bayraksız) yolu sabitler: istasyon bağlam paketi (A4) ve K0–K4 kendi testlerinde.
-const K_FLAGS = new Set(["free_daily_credits", "referral_v2", "credit_tariff_v2", "prep_station_context", "prep_engine_state"]);
+const K_FLAGS = new Set(["free_daily_credits", "referral_v2", "credit_tariff_v2", "prep_station_context", "prep_engine_state", "prep_engine_decide"]);
 vi.mock("@/lib/admin/feature-flags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/feature-flags")>()),
   // K0–K4 (17 Aralık 2026) bayrakları bu sözleşmede kapalı: kapalıyken rota bugünkü gibi.

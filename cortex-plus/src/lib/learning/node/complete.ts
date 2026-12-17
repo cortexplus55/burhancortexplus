@@ -10,6 +10,8 @@ import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
 import { PREP_ENGINE_STATE_FLAG } from "@/lib/learning/topic-state";
 import { recomputePrepTopicStates } from "@/lib/learning/topic-state-store";
+import { PREP_ENGINE_DECIDE_FLAG } from "@/lib/learning/decide-next";
+import { DECISION_TEST_KINDS, recordNextDecision } from "@/lib/learning/decide-next-store";
 import { recordStationMemory, STATION_KINDS } from "@/lib/learning/spine/teaching-memory";
 import { prepStarRef, prepStars } from "@/lib/stars/rules";
 import { istanbulDay } from "@/lib/istanbul-day";
@@ -569,8 +571,16 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     // Tek hazırlık puanı (Hazırlık Motoru Aşama 6, gölge mod): bayrak `prep_engine_state` açıkken bitişten sonra
     // hazırlığın ünite puanları yeniden hesaplanır (yanılgı kapanışı da bu bitiş yolunda, kanıt yazımıyla birlikte).
     // Ekranlar eski ölçüyü gösterir; hiçbir şey okumaz. Bayrak kapalıyken iş planlanmaz.
-    if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {
-      deferTask(() => recomputePrepTopicStates(service, { userId, prepId }), background);
+    // Sıradaki adım kararı (Aşama 7, gölge mod): bayrak `prep_engine_decide` açıkken puanlardan sonra karar hesaplanıp
+    // `prep_decisions`a yazılır; ekran bugünkü sırayı gösterir. İki bayrak ayrı; ikisi de kapalıyken iş planlanmaz.
+    const stateOn = await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId);
+    const decideOn = await isFeatureEnabled(service, PREP_ENGINE_DECIDE_FLAG, userId);
+    if (stateOn || decideOn) {
+      const lastTestUnitId = DECISION_TEST_KINDS.has(kind) && !spansTopics ? ((tested?.id as string | undefined) ?? null) : null;
+      deferTask(async () => {
+        if (stateOn) await recomputePrepTopicStates(service, { userId, prepId });
+        if (decideOn) await recordNextDecision(service, { userId, prepId, lastTestUnitId, trigger: "complete" });
+      }, background);
     }
 
     // Sınıfla paylaşım ödülü (Faz 7, 20 Kasım 2026): klonlanan hazırlığın 1. konusunun konu testi bitince paylaşana

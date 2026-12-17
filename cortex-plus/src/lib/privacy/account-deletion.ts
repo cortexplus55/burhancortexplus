@@ -94,6 +94,8 @@ const USER_CONTENT_TABLES = [
   // 17 Aralık 2026 (Hazırlık Motoru Aşama 6): tek hazırlık puanı (gölge mod). Hazırlık ve auth.users CASCADE var;
   // yumuşak silinen hesapta burada gider. Göç canlıda yoksa atlanır.
   "prep_topic_state",
+  // 17 Aralık 2026 (Aşama 7): sıradaki adım kararları (gölge mod). Göç canlıda yoksa atlanır.
+  "prep_decisions",
 ] as const;
 
 const OPTIONAL_PURGE_TABLES = new Set([
@@ -123,6 +125,7 @@ const OPTIONAL_PURGE_TABLES = new Set([
   "prep_teaching_memory",
   "solve_question_starts",
   "prep_topic_state",
+  "prep_decisions",
 ]);
 
 /**
