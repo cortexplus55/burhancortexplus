@@ -160,8 +160,10 @@ describe("konu halkası", () => {
     // Kaydırıcı halkanın içinde değil, grubun en sağ ucunda (halka ve metinden sonra).
     const body = container.querySelector(".cx-cockpit-body")!;
     expect([...body.children].map((child) => child.className)).toEqual(["cx-ring", "cx-cockpit-text", "cx-slider"]);
-    // Devam et hazırlık sayfasını açar (çalışma yolu sayfası ayrı commit'te).
-    expect(screen.getByRole("link", { name: "Devam et" })!.getAttribute("href")).toBe("/deneme-sinavlari/A");
+    // P4 (12 Aralık 2026): Devam et sıradaki adımı açar (seçili konunun adımı yoksa hazırlığın sıradaki adımı);
+    // hazırlık sayfası "Ayrıntılar"ın işi.
+    expect(screen.getByRole("link", { name: "Devam et" })!.getAttribute("href")).toBe("/x");
+    expect(screen.getByRole("link", { name: "Ayrıntılar" })!.getAttribute("href")).toBe("/deneme-sinavlari/A");
   });
 
   it(`${RING_ARC_LIMIT}'den fazla konuda yaylar tek tek çizilmez; seçili konunun yeri işaretlenir`, () => {
