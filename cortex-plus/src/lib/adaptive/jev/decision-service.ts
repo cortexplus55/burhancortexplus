@@ -490,7 +490,7 @@ function resultFromAudit(row: AuditRow): JevDecisionResult | null {
     needsGpt4o: Boolean(normalized.needsGpt4o),
     needsDailyReplan: Boolean(normalized.needsDailyReplan),
     misconceptionSeverity: Number(normalized.misconceptionSeverity ?? 0),
-    modelRecommendation: normalized.needsGpt4o ? "gpt-4o" : "gpt-4o-mini",
+    modelRecommendation: normalized.needsGpt4o ? "advanced" : "standard",
     confidence: Number(row.confidence ?? 0.7),
     probabilities: {},
     latencyMs: Number(row.latency_ms ?? 0),

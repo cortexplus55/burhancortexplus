@@ -81,6 +81,21 @@ export function liveModel(model: string | null | undefined): string | null | und
   return retiredModel(model)?.replacement ?? model.trim();
 }
 
+/**
+ * Güçlü (ileri) katmanın modeli mi (G6, 17 Aralık 2026)? Uyarlamalı motorun katman etiketi ("advanced"), ortamdaki güçlü
+ * model, kodun güçlü varsayılanı ve emekli güçlü adlar (gpt-4o, gpt-4.1, tarihli anlık görüntüleri) evet; mini adlar
+ * hayır. Eski kod `includes("gpt-4o")` ile bakıyordu: gerçek model ortamdan terra geldiği için güçlü çağrılar hiç
+ * sayılmıyordu.
+ */
+export function isStrongModel(model: string | null | undefined, advanced?: string | null): boolean {
+  if (!model) return false;
+  const m = model.trim().toLowerCase();
+  if (!m) return false;
+  if (m === "advanced") return true;
+  if (advanced && m === advanced.trim().toLowerCase()) return true;
+  return liveModel(m).toLowerCase() === LIVE_MODELS.strong;
+}
+
 /** Bugünden kapanışa kalan tam gün (geçmişse negatif). */
 export function daysUntilShutdown(shutdown: string, now: Date = new Date()): number {
   const end = Date.UTC(Number(shutdown.slice(0, 4)), Number(shutdown.slice(5, 7)) - 1, Number(shutdown.slice(8, 10)));

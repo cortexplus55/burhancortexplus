@@ -22,6 +22,7 @@ import { decisionEngineStatus } from "@/lib/adaptive/jev/provider-mode";
 import { getJevCircuitSnapshot } from "@/lib/adaptive/jev/circuit-breaker";
 import { resolveJevAccessSync, resolveJevModelName } from "@/lib/adaptive/jev/access";
 import { env } from "@/lib/env";
+import { isStrongModel } from "@/lib/ai/model-retirement";
 import {
   JevProbeButtons,
   PilotManageForm,
@@ -436,7 +437,7 @@ export default async function AdminAdaptivePage({
     const code = String(row.action_code ?? "");
     if (code === "ADAPTIVE_JEV" || m.startsWith("jev") || m.includes("typesafe")) {
       /* already counted */
-    } else if (m.includes("gpt-4o") && !m.includes("mini")) fourOCalls += 1;
+    } else if (isStrongModel(m)) fourOCalls += 1;
     else miniCalls += 1;
   }
 

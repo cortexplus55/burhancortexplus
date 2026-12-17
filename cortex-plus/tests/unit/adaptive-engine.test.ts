@@ -204,7 +204,7 @@ describe("TutorModelRouter", () => {
       routerEnabled: true,
       jevNeedsGpt4o: false,
     });
-    expect(r.model).toBe("gpt-4o-mini");
+    expect(r.model).toBe("standard");
     expect(r.escalated).toBe(false);
   });
 
@@ -213,7 +213,7 @@ describe("TutorModelRouter", () => {
       routerEnabled: true,
       jevNeedsGpt4o: true,
     });
-    expect(r.model).toBe("gpt-4o-mini");
+    expect(r.model).toBe("standard");
     expect(r.reasons).toContain("JEV_SIGNAL_IGNORED");
   });
 
@@ -223,7 +223,7 @@ describe("TutorModelRouter", () => {
       jevNeedsGpt4o: false,
       hasComplexVisual: true,
     });
-    expect(r.model).toBe("gpt-4o");
+    expect(r.model).toBe("advanced");
     expect(r.escalated).toBe(true);
     expect(r.reasons).toContain("COMPLEX_VISUAL");
   });
@@ -234,7 +234,7 @@ describe("TutorModelRouter", () => {
       jevNeedsGpt4o: false,
       advancedReasoning: true,
     });
-    expect(r.model).toBe("gpt-4o");
+    expect(r.model).toBe("advanced");
     expect(r.reasons).toContain("COMPLEX_REASONING");
   });
 });
