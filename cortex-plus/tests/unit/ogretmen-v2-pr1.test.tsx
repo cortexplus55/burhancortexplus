@@ -51,7 +51,7 @@ describe("stil: Rehberli yalnız bayrak açıkken", () => {
   });
 
   it("menü dört seçenek, ilki Rehberli; çipler ipucu ve cevabı göster", () => {
-    expect(TEACH_STYLE_OPTIONS.map((option) => option.label)).toEqual(["Rehberli", "Sokratik (Önce İpucu)", "Adım Adım", "Doğrudan Çöz"]);
+    expect(TEACH_STYLE_OPTIONS.map((option) => option.label)).toEqual(["Rehberli", "Sokratik", "Adım Adım", "Doğrudan Çöz"]);
     expect(LADDER_CHIPS.map((chip) => chip.label)).toEqual(["💡 İpucu ver", "⚡ Cevabı göster"]);
   });
 });

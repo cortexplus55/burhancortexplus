@@ -300,12 +300,12 @@ describe("Soru Çöz", () => {
     fetchLog();
     const first = render(<QuestionSolver tutorStyle="direct_solve" />);
     const group = screen.getByRole("radiogroup", { name: "Çözüm nasıl gelsin?" });
-    expect(within(group).getByRole("radio", { name: /Adım Adım Çözüm/ }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(within(group).getByRole("radio", { name: /Kendim Deneyeyim/ }));
+    expect(within(group).getByRole("radio", { name: /Adım Adım/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(group).getByRole("radio", { name: /Sokratik/ }));
     expect(window.localStorage.getItem(SOLVE_MODE_KEY)).toBe("socratic");
     first.unmount();
     render(<QuestionSolver tutorStyle="direct_solve" />);
-    expect(screen.getByRole("radio", { name: /Kendim Deneyeyim/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: /Sokratik/ }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("F5: çözüm geri gelir, kalemle yeniden yazılmaz; 'Yeni Soru Yükle' siler", () => {
