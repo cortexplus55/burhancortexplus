@@ -84,6 +84,30 @@ const KNOWN = [
       "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
   },
   {
+    key: "moderation_v2",
+    label: "Denetim her yolda (G3)",
+    description:
+      "Açıkken: tahta, Anlatarak Öğren, Eğitmene Sor, sohbetle kurulum, sözlü sınav ve sesli öğretmende öğrencinin yazdığı denetlenir; kendine zarar sinyalinde içerik üretilmez, kredi düşmez, ALO 183 ve 112 söylenir. Sesli öğretmenin yönergesine 183 eklenir; ders dışı isteğe kısa cevap verilip çalışmaya dönülür. Göç gerekmez.",
+  },
+  {
+    key: "referral_v2",
+    label: "Yeni davet ödülü (K3)",
+    description:
+      "Açıkken (davetlinin hesabında): arkadaş ilk dersini bitirince iki tarafa 15 kredi; ilk kez paket alınca davet edene 300 kredi (ayda en çok 10, iade edilirse geri alınır). Aynı cihaz, aynı posta kutusu, davet edenin ödediği paket ve test ödemeleri ödül vermez. Önce 20261217140000_referral_v2 göçü canlıda olmalı.",
+  },
+  {
+    key: "free_daily_credits",
+    label: "Yeni ücretsiz plan (K4)",
+    description:
+      "Açıkken (paketi olmayan hesapta): her gün 5 kredi, gece yarısı yenilenir, birikmez; hoş geldin kredisi cihaz başına bir kez; ilk hazırlığın ilk konusu (ders, kartlar, doğru/yanlış, konu testi) kredisiz; podcast, video, sözlü, yazılı/ikiz deneme ve sınav sabahı kâğıdı kapalı. Önce iki göç canlıda olmalı (20261217120000_device_rewards, 20261217130000_free_daily_credits). Önce yalnız kendi hesabında aç.",
+  },
+  {
+    key: "credit_tariff_v2",
+    label: "Yeni kredi tarifesi (K1)",
+    description:
+      "Açıkken: ders 6, tahta 25 (sesli satır 40), podcast 30, resimli video 40 kredi; sesli okuma 150 karakterde 1; taranmış/fotoğraf belge 3 sayfada 1 (en az 2); iki şık ipucu ve ikiz soru günlük ücretsiz haktan sonra 1. Saatte 300 krediden fazlasına kısa bekleme; aylık maliyet tavanı dolunca önden hazırlama durur; Redis yokken ücretsizde pahalı işler durur. Önce yalnız kendi hesabında aç (pilot). Paket kredileri ve fiyatlar değişmez.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:

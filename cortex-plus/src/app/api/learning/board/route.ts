@@ -9,7 +9,10 @@ import { authorBoard, type BoardResult } from "@/lib/board/generate";
 import { boardAudience } from "@/lib/board/audience";
 import { BOARD_ACTION_CODE } from "@/lib/board/copy";
 import { createBoardToken } from "@/lib/board/token";
+import { creditTariff } from "@/lib/credits/tariff";
+import { BOARD_AUDIO_MAX_LINES_V2 } from "@/lib/credits/config";
 import { saveBoardLesson } from "@/lib/board/store";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 
 /**
  * "Tahtada anlat" (11 Aralık 2026): öğretmen soruyu tahtada çizerek anlatır. Model SVG değil, doğrulanmış bir adım
@@ -120,6 +123,10 @@ export async function POST(request: Request) {
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { question, prepId, solution, requestId } = parsed.data;
 
+  // G3 (bayrak moderation_v2): kriz ya da zararlı istekte tahta yazılmaz, kredi düşmez.
+  const screen = await screenStudentInput(service, { userId, text: question, scope: "board", request });
+  if (screen.blocked) return blockedInputResponse(screen);
+
   // Kredi ayrılmadan önce: hazırlık başkasınınsa ya da yoksa ücret yok.
   const prep = prepId ? await loadPrepContext(service, userId, prepId, question) : null;
   if (prep === "missing") return errorResponse(404, "prep_not_found");
@@ -179,7 +186,13 @@ export async function POST(request: Request) {
     boardId,
     mode: "board",
     model: result.model,
-    token: createBoardToken(userId, boardId, result.model.speech),
+    token: createBoardToken(
+      userId,
+      boardId,
+      result.model.speech,
+      Date.now(),
+      (await creditTariff(service, userId)) === "v2" ? BOARD_AUDIO_MAX_LINES_V2 : undefined,
+    ),
     teacherName: character.name,
     saved,
   });

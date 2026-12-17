@@ -11,6 +11,7 @@ import { SOURCE_NUMBER_PRIORITY } from "@/lib/learning/teaching-rubric";
 import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored, dailyMoodPromptLine } from "@/lib/companion/daily-mood";
 import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { screenStudentInput } from "@/lib/ai/student-input-guard";
 
 const bodySchema = z.object({
   prepId: z.string().uuid(),
@@ -39,6 +40,11 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(await request.json());
   if (!parsed.success) return errorResponse(400, "invalid_input");
+
+  // G3 (bayrak moderation_v2): kriz ya da zararlı istekte model çağrılmaz, kredi düşmez; güvenli cevap konuşmaya düşer.
+  const studentLast = [...parsed.data.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  const screen = await screenStudentInput(service, { userId, text: studentLast, scope: "coach", request });
+  if (screen.blocked) return NextResponse.json({ ok: true, reply: screen.markdown, safety: screen.action, creditsUsed: 0 });
 
   const { data: prep } = await service
     .from("exam_preps")

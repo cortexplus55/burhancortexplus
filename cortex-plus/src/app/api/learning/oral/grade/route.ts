@@ -13,6 +13,7 @@ import { examinerVibeGradeLine, parseExaminerVibe } from "@/lib/learning/examine
 import { ORAL_JUDGE_RULES } from "@/lib/learning/oral-exam";
 import { oralFirstAnswerKey } from "@/lib/learning/oral-first-answer";
 import type { OralGradeItem } from "@/lib/learning/oral-review";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 
 /**
  * Araçlar sözlü stüdyosunun notu. 29 Ekim 2026: tek hakem; soru başına kapalı blok, kural metni yol
@@ -75,6 +76,11 @@ export async function POST(request: Request) {
 
   const parsedBody = bodySchema.safeParse(await request.json());
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
+
+  // G3 (bayrak moderation_v2): cevaplar notlanmadan önce denetlenir; kriz ya da zararlı istekte not ve kredi yok.
+  const answerText = parsedBody.data.items.map((item) => [item.firstAnswer ?? "", item.answer].join("\n")).join("\n\n");
+  const screen = await screenStudentInput(service, { userId, text: answerText.slice(0, 8000), scope: "oral", request });
+  if (screen.blocked) return blockedInputResponse(screen);
 
   // Beklenen noktalar (belgeden) varsa değerlendirme onlara göre yapılır (19 Ekim 2026; önce yalnız
   // soru ve cevap gidiyordu, belgeli sözlü de modelin genel bilgisiyle notlanıyordu).

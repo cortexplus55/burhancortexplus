@@ -376,6 +376,14 @@ export function creditRefusalResponse(
   },
   extras: Record<string, unknown> = {},
 ) {
+  // K1: saatlik 300 kredi sınırı (yalnız credit_tariff_v2 açıkken); kısa bekleme, kredi düşmedi.
+  // K4: ücretsiz planda Pro'ya özel iş (kredi düşmedi).
+  if (result.reason === "insufficient_credits" && result.refusal?.kind === "plus_required") {
+    return errorResponse(402, "plus_required", extras);
+  }
+  if (result.reason === "insufficient_credits" && result.refusal?.kind === "rate") {
+    return errorResponse(429, "credit_rate_limit", { retryAfterSeconds: 600, ...extras });
+  }
   if (result.reason === "insufficient_credits") {
     const code =
       result.refusal?.kind === "spend_cap"
@@ -467,6 +475,8 @@ export function errorResponse(
       "Bu özellik şu an geçici olarak kapalı. Ders, test ve sohbet çalışıyor; biraz sonra yeniden dene. Hakkından düşülmedi.",
     spend_cap_free:
       "⚡ Yoğun sınav trafiği nedeniyle şu an yalnız Hazır Müfredat Havuzu ve Plus üyelerimiz için anlık AI üretimi aktiftir. Hazır müfredattan çalışmaya devam edebilir ya da Plus'a geçebilirsin.",
+    plus_required: "Bu özellik Go, Pro ve Elite paketlerinde açık. Ücretsiz planda ders, kartlar, doğru/yanlış ve konu testi çalışır; kredin düşmedi.",
+    credit_rate_limit: "Biraz hızlı gidiyorsun, 10 dakika sonra devam edebilirsin. Kredin düşmedi.",
     free_photo_abuse_limit:
       "Bugün 3 fotoğraf okunamadı; fotoğraf denemesi yarın yenilenir. Net ve iyi aydınlatılmış bir fotoğrafla yeniden dene; okunamayan fotoğraf krediden düşmez.",
   };

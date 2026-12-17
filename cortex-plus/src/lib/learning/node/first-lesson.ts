@@ -30,6 +30,7 @@ import { resolveStartSource } from "@/lib/learning/node/source";
 import { runStartGeneration } from "@/lib/learning/node/generation";
 import type { NodeContext } from "./context";
 import type { StartLocals } from "./start-types";
+import { firstTopicFree } from "@/lib/credits/free-plan";
 
 const ATTEMPT_COLUMNS =
   "id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at";
@@ -99,15 +100,21 @@ export async function serveFirstLessonPrefetch(context: NodeContext, state: Serv
   if (row.status === "building" && (parsed.data.lessonStream !== true || !row.payload)) return null;
 
   const requestId = state.clientRequestId ?? crypto.randomUUID();
-  const reservation = await reserveCredits(service, userId, actionForKind(kind), firstLessonCreditKey({ userId, nodeId, clientRequestId: requestId }));
-  if (!reservation.ok) {
+  // K4: ücretsiz planda ilk konu kredisiz (bayrak free_daily_credits; kapalıyken bugünkü 5 kredi).
+  const free = await firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id });
+  const reservation = free
+    ? null
+    : await reserveCredits(service, userId, actionForKind(kind), firstLessonCreditKey({ userId, nodeId, clientRequestId: requestId }));
+  if (reservation && !reservation.ok) {
     // Kredi yetmiyor: hazır ders yerinde kalır, öğrenci kredi alınca açar.
     return reservation.reason === "insufficient_credits" ? creditRefusalResponse(reservation) : errorResponse(409, "generation_in_progress");
   }
-  const settle = (saved: boolean, site: string) =>
-    (saved ? commitCredits : refundCredits)(service, reservation.reservationId).catch(
+  const settle = async (saved: boolean, site: string) => {
+    if (!reservation) return;
+    await (saved ? commitCredits : refundCredits)(service, reservation.reservationId).catch(
       onNodeFailure("node_credit_settle_failed", { reservationId: reservation.reservationId, outcome: saved ? "commit" : "refund", site }),
     );
+  };
 
   const taken = row.status === "ready" ? await takeFirstLessonReady(service, { userId, nodeId }) : null;
   if (row.status === "ready" && !taken) {

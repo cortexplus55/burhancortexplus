@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { auditLog } from "@/lib/audit";
 import { formatTry } from "@/lib/format";
 import { notifyInApp } from "@/lib/notifications/in-app";
+import { revertReferralPayment } from "@/lib/credits/referral-v2";
 
 /** refunds.reason JSON — makine-okunur durum + defter özeti. */
 export type RefundReasonState = "pending" | "applying" | "applied" | "failed";
@@ -619,6 +620,8 @@ async function tryApplyPaymentRefundRpc(
   }
   // Faz 2: iade bakiyeyi ve aboneliği değiştirir; gösterim önbelleği anında düşer.
   await invalidateSessionUserContext(input.context.beneficiaryId);
+  // K3: bu siparişten verilmiş davet ödülü geri alınır (ödül yoksa hiçbir şey olmaz; asla atmaz).
+  await revertReferralPayment(service, input.context.merchantOid);
 
   const payload =
     data && typeof data === "object" ? (data as Record<string, unknown>) : {};

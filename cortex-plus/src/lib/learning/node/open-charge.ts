@@ -20,8 +20,17 @@ export type OpenCharge =
 
 export async function chargeNodeOpen(
   service: SupabaseClient,
-  input: { userId: string; nodeId: string; requestId: string; actionCode: ActionCode; site: "pool" | "outcome" | "local" },
+  input: {
+    userId: string;
+    nodeId: string;
+    requestId: string;
+    actionCode: ActionCode;
+    site: "pool" | "outcome" | "local";
+    /** K4: ücretsiz planda ilk konunun adımı kredisiz. */
+    free?: boolean;
+  },
 ): Promise<OpenCharge> {
+  if (input.free) return { ok: true, settle: async () => undefined };
   const reservation = await reserveCredits(
     service,
     input.userId,
