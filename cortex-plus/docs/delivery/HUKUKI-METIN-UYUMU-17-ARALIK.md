@@ -89,3 +89,48 @@ okunur sorgularla (yalnız sayım ve bayrak adı; satır içeriği okunmadı) ve
 - [x] Metin, rıza kaydı ve canlı davranış değiştirilmedi.
 - [ ] Hukuki değerlendirme isteyen dört konu (çerez sınıfı, küçüğün açık rızası, GitHub'daki yedek, koşucuda açılan
       veri) bir hukukçuya soruldu.
+
+## Öncelik sırası (beş konu; hiçbiri uygulanmadı, her biri ürün sahibinin onayını bekler)
+
+### 1. Telif bildirimi (öncelik 1: bugün kırık bağlantı)
+- **Mevcut davranış:** `cortexplus.app/telif-bildirimi` 404; sayfa ve uç `privacy_v2` kapalıyken yok.
+- **Hukuki metindeki ifade:** Kullanım Koşulları: hak sahibi bu adresten bildirebilir; haklı bulunan paylaşım kapatılır.
+- **Teknik eksiklik:** kod yayında, bayrak kapalı. Göç gerekmez.
+- **Önerilen çözüm:** `privacy_v2`'yi açmak (üçü birden gelir) ya da yalnız bu sayfayı bayraktan ayırmak (küçük PR).
+- **Gerekli hukukçu kararı:** bildirimin içeriği ve cevap süresi 5651 sayılı Kanun'daki uyar-kaldır usulüne yeterli mi.
+
+### 2. Veri indirme (öncelik 2: metin olmayan bir ekranı tarif ediyor)
+- **Mevcut davranış:** Ayarlar'da "Verilerimi indir" kartı görünmüyor, uç 404. Talep Destek üzerinden elle karşılanabiliyor.
+- **Hukuki metindeki ifade:** KVKK metni: Ayarlar → Gizlilik ve yasal → «Verilerimi indir» ile tek dosya.
+- **Teknik eksiklik:** kod yayında, `privacy_v2` kapalı.
+- **Önerilen çözüm:** bayrağı açmadan önce gerçek bir hesapla dosyanın içeriğini gözle doğrulamak; sonra açmak.
+- **Gerekli hukukçu kararı:** dosyanın kapsamı KVKK m.11 erişim hakkı için yeterli mi (hangi kayıtlar dışarıda).
+
+### 3. 13 yaş kontrolü (öncelik 3: çocuk verisi)
+- **Mevcut davranış:** kayıtta yaş beyanı iki seçenekli (18 üstü / 18 altı + veli izni kutusu). 13 altı seçeneği
+  sorulmuyor; sunucu 13 altı beyanını reddediyor ama arayüz bu beyanı hiç göndermiyor.
+- **Hukuki metindeki ifade:** "13 yaşından küçüksen hesabı kendin açamazsın; velin kendi bilgileriyle açar."
+- **Teknik eksiklik:** `AGE_UNDER13_GATE` ortam anahtarı kapalı. Açılınca üçüncü seçenek görünür. Mevcut hesaplara
+  dokunmaz.
+- **Önerilen çözüm:** anahtarı açmak (Vercel ortam değişkeni; yayın gerektirir). 5–7. sınıf öğrencileri etkilenir:
+  mağaza yaş derecelendirmesiyle (13+) birlikte karar verilmeli.
+- **Gerekli hukukçu kararı:** beyana dayalı yaş kontrolü yeterli mi; veli izninin kutuyla alınması geçerli mi; 13 yaş
+  eşiğinin dayanağı.
+
+### 4. Denetim kapsamı (öncelik 4: metin fazlasını söylüyor, güvenlik etkisi var)
+- **Mevcut davranış:** ana öğretmen sohbeti ve yüklenen görseller denetleniyor. Tahta, Eğitmene Sor, Anlatarak Öğren,
+  sözlü, kurulum sohbeti denetlenmiyor; sesli öğretmende eski kriz satırı var.
+- **Hukuki metindeki ifade:** "Mesajların ve yüklediğin görseller otomatik içerik denetiminden geçer."
+- **Teknik eksiklik:** `moderation_v2` kapalı. Göç gerekmez. Açılınca her yüzeyde ek bir denetim çağrısı (gecikme ve
+  küçük maliyet).
+- **Önerilen çözüm:** önce yalnız kurucu hesabında pilot (bayrağın kişi listesi), yanlış alarm oranına bakmak, sonra açmak.
+- **Gerekli hukukçu kararı:** kriz işaretinde yalnız yardım hattı göstermek yeterli mi; 18 altı öğrencide veliye bildirim
+  yükümlülüğü var mı.
+
+### 5. 180 günlük silme (öncelik 5: bugün ihlal yok, takvimli)
+- **Mevcut davranış:** silme turu çalışmıyor. En eski kayıt 88 günlük; ilk kayıt 19 Mart 2027 civarında 180 günü doldurur.
+- **Hukuki metindeki ifade:** kötüye kullanım, güvenlik ve üretim hatası kayıtları 180 gün sonra silinir.
+- **Teknik eksiklik:** `runRetentionSweep` `privacy_v2` kapalıyken hiçbir şey yapmadan dönüyor.
+- **Önerilen çözüm:** silme turunu bayraktan ayırmak (metnin sözü bayrağa bağlı olmamalı; küçük PR) ya da `privacy_v2`'yi
+  Mart 2027'den önce açmak. Silme geri alınamaz: ilk çalıştırmadan önce kaç satır gideceği sayılmalı.
+- **Gerekli hukukçu kararı:** 180 gün uygun mu (kötüye kullanım kanıtı için daha uzun saklama gerekçesi var mı).

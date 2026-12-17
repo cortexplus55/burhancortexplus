@@ -33,14 +33,16 @@ uygulanır (`supabase db push` kullanılmaz).
 | PR | Ne | CI | Bekleyen |
 |---|---|---|---|
 | #874 | Göç denetimi: 7. göçte ziyaretçinin fiyat okumasını bozan hata düzeltildi; geri yükleme provası; geri alma dosyaları | yeşil (8/8) | İnceleme. Gerçek yedekle prova yapılmadı. **#837 ile uyum açık:** #837 yedeği age ile şifreliyor, prova parola (gpg) bekliyor |
+| #876 | Prova yalnız yerelde: GitHub iş akışı kalkar, yerel betik gpg ve age yedeğini açar | çalışıyor | **Taban #874**; ondan sonra birleşir |
 | #873 | Soru çubuğu küçülürken dokunuş almaz (taramanın ara sıra düşmesinin kök nedeni) | yeşil | İnceleme, cihazda bakış |
 | #872 | Davet: eski "ikinize 25 Kredi" sözü kalkar | yeşil | İnceleme. **Öncelikli:** bugün ekranda verilen söz hiçbir kod yolunda yerine gelmiyor |
 | #870 | U1: kısa ilk deneyim, web hunisi (bayrak kapalı) | yeşil | İnceleme; 12. göç bu PR'da |
-| #837 | G1: gece yedeğini açık depodan çıkar | yeşil | Karar: yedek sırrı ve özel kova |
+| #837 | G1: gece yedeğini açık depodan çıkar (age, özel kova) | yeşil | İki adım ürün sahibinde: gizli anahtarı parola yöneticisine taşımak, `SUPABASE_BACKUP_KEY` sırrını eklemek. Sır eklenmeden birleşirse gece yedeği kırmızı olur |
 | #854–#861 | Bağımlılık güncellemeleri (otomatik) | karışık | Tek tek değerlendirilecek; büyük sürüm atlamaları (TypeScript 7, ESLint 16) ayrı iş |
 | (bu PR) | Devir belgesi, hukuki metin uyum raporu, bütünleşik akış denetimi | yeşil (6/6) | İnceleme |
 
-Hiçbiri onaysız birleştirilmez.
+Hiçbiri onaysız birleştirilmez. Yedi dal birlikte deneme olarak yerelde birleştirildi: çakışma yok, tip denetimi ve ilgili
+testler geçiyor. Önerilen sıra: #872, #873, #874, #876, #870, #875; #837 sırları eklenince.
 
 ## 3. 17 Aralık'ta birleşenler (hepsi kapalı bayrakla ya da belge)
 
@@ -106,7 +108,7 @@ Daha önceki liste: `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md`.
 | İş | Not |
 |---|---|
 | Açık PR'ların birleştirilmesi | Sıra önerisi: #872, #873, #874, #870 |
-| Geri yükleme provasını gerçek yedekle çalıştırmak | Gerçek veri koşucuda kısa süre şifresiz durur; yerelde çalıştırma seçeneği var |
+| Geri yükleme provasını gerçek yedekle çalıştırmak | Yalnız ürün sahibinin bilgisayarında (`cortex-plus/scripts/prova-yerel.sh`, #876); gerçek veri GitHub'a gitmez |
 | 12 göçün canlıya uygulanması | Yalnız "uygula" denince; önce prova |
 | Her bayrağın açılması | Tek tek; göçü uygulanmış olmalı |
 | Gece yedeğinin erişim izinleriyle alınması | Bugün izinler yedekte yok |

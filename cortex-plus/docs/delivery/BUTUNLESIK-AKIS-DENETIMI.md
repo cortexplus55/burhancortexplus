@@ -127,3 +127,38 @@ yüzden böyle.
 - [x] Uçtan uca senaryo ve onu ölçen salt okunur betik yazıldı; betik sentetik ve canlı veritabanında çalıştırıldı.
 - [x] Canlıdaki gerçek bir hazırlıkta bütün aşamalarda bağsız kayıt 0.
 - [ ] Senaryonun baştan sona elle yürütülmesi (model çağrısı ve cihaz gerektirir; ürün sahibinde).
+
+## 7. Üç iş paketi (ayrı PR'lar; yeni motor yazılmaz, hiçbiri başlamadı)
+
+### Paket 1: Sesli öğretmen öğrenciyi tanısın
+- **Sorun:** sesli öğretmen yalnız hazırlığın adını ve kalan günü biliyor; yazılı öğretmenin gördüğü açık yanlışları,
+  zayıf konuyu ve öğretmen notlarını görmüyor.
+- **Kapsam:** `buildTutorStudentContext`'in çıktısından en çok üç satır (en zayıf konu, en son açık yanlış, bir öğretmen
+  notu) sesli yönergenin sonuna. Yeni tablo, yeni sorgu türü ve göç yok. Konu serbestliği kuralı (`TOPIC_FREEDOM_RULE`)
+  aynen: satırlar arka plan bilgisidir, öğrenci sormadıkça konu açılmaz.
+- **Bayrak:** `voice_student_context`, kapalı.
+- **Risk:** yönerge uzarsa ilk ses gecikir; ölçülerek açılır.
+- **Kabul:** bayrak kapalıyken yönerge bayt bayt aynı; açıkken üç satır var; ilk ses ortancası en çok 150 ms artar.
+- **Bağımlılık:** yok.
+
+### Paket 2: Çalışma Stüdyosu ölçümü hazırlığa yazılsın
+- **Sorun:** Stüdyo'da çözülen test, doğru/yanlış ve kart, hazırlığın konusundan açılmış olsa da konu hâkimiyetine yazılmıyor.
+- **Kapsam:** yalnız hazırlık ve konu kimliğiyle açılan Stüdyo oturumu ("Ne hakkında olsun?" akışı ve sohbetteki üretim
+  kartı kimliği zaten taşıyor). Sonuç `exam_prep_answer_evidence`'a kaynak türü `studio` ile yazılır; hâkimiyet aynı
+  işlevden hesaplanır. Yol adımı tamamlanmaz, yol uyarlanmaz, yıldız kuralı değişmez. Serbest konuyla açılan Stüdyo
+  oturumu bugünkü gibi kalır.
+- **Bayrak:** `studio_prep_evidence`, kapalı.
+- **Risk:** aynı sorunun iki kez sayılması; tekillik anahtarı deneme kimliği olmalı. Kaynak türü kısıtı varsa yalnız
+  ekleyen göç gerekir.
+- **Kabul:** `akis-baglanti-denetimi.sql`'de Stüdyo testinden sonra kanıt artar, bağsız 0; serbest Stüdyo oturumu hiçbir
+  hazırlığa yazmaz.
+- **Bağımlılık:** yok (göç gerekirse onay).
+
+### Paket 3: Karar motorunu gölgede çalıştır
+- **Sorun:** tek hazırlık puanı (A6) ve sıradaki adım kararı (A7) yazıldı ama göçleri uygulanmadı, bayrakları kapalı.
+- **Kapsam:** yeni kod yok. Göç 10 ve 11 uygulanır; `prep_engine_state`, bir hafta sonra `prep_engine_decide` açılır.
+  İkisi de gölge moddadır: kayıt tutar, ekranı ve yolu değiştirmez. Günlük turdaki iki gölge raporu izlenir.
+- **Risk:** göç 11 yol ekleme işlevini bayraksız değiştirir (provada sınandı, geri alma hazır).
+- **Kabul:** bir hafta boyunca yeni puan ile ekrandaki yüzde arasındaki fark ve kararın bugünkü yolla uyuşma oranı
+  raporlanır; ekranda hiçbir değişiklik yok. Kararın ekranı yönetmesi ayrı PR ve ayrı onay.
+- **Bağımlılık:** geri yükleme provası, "uygula" onayı, iki bayrak onayı.
