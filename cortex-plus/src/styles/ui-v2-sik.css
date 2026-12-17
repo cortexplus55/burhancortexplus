@@ -1,0 +1,86 @@
+/*
+  P10 (17 Aralık 2026, bayrak `ui.v2.sik`): cevap şıkkı tek bileşen görünümü (tasarım sistemi "Şık"). Konu testi,
+  ders içi test, deneme, düello, günü gelen tekrar, stüdyo testi ve ikiz soru aynı kancayı yazar. Bayrak kapalıyken
+  sarmalayıcı yok, hiçbir kural eşleşmez. Kaçırılan doğru kehribar değil: zemin bg-0, harf rozetinde success işaret.
+*/
+[data-ui~="sik"] [data-cx-option] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  padding: 8px 20px 8px 8px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-15, inherit);
+  text-align: left;
+  transition: background-color var(--cx-dur-color, 120ms) ease, color var(--cx-dur-color, 120ms) ease;
+}
+[data-ui~="sik"] [data-cx-option="idle"]:hover:not(:disabled),
+[data-ui~="sik"] [data-cx-option="selected"] {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+[data-ui~="sik"] [data-cx-option="right"] {
+  background: var(--cx-success-weak);
+  color: var(--cx-text-primary);
+  font-weight: 600;
+}
+[data-ui~="sik"] [data-cx-option="wrong"] {
+  background: var(--cx-danger-weak);
+  color: var(--cx-text-primary);
+  font-weight: 600;
+}
+[data-ui~="sik"] [data-cx-option="missed"] {
+  background: var(--cx-bg-0);
+  color: var(--cx-text-secondary);
+}
+[data-ui~="sik"] [data-cx-option] [data-cx-letter] {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-disabled);
+  font: var(--cx-t-meta-s, 600 12px/1 var(--font-mono));
+}
+[data-ui~="sik"] [data-cx-option="selected"] [data-cx-letter] {
+  background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
+}
+[data-ui~="sik"] [data-cx-option="right"] [data-cx-letter] {
+  background: var(--cx-success);
+  color: var(--cx-text-inverted);
+}
+[data-ui~="sik"] [data-cx-option="wrong"] [data-cx-letter] {
+  background: var(--cx-danger);
+  color: var(--cx-text-inverted);
+}
+[data-ui~="sik"] [data-cx-option="missed"] [data-cx-letter] {
+  background: var(--cx-bg-2);
+  color: var(--cx-success);
+}
+[data-ui~="sik"] [data-cx-option]:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-action));
+  outline-offset: 2px;
+}
+[data-ui~="sik"] [data-cx-option]:disabled {
+  cursor: default;
+}
+
+.cx-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

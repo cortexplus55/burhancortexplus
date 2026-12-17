@@ -63,6 +63,7 @@ export const FIXTURE_PAGES = [
   "/e2e/sesli-gorusme",
   "/e2e/sihirbaz",
   "/e2e/sik-secimi",
+  "/e2e/sik-secimi?ui=sik",
   "/e2e/sinav-radyosu",
   // P7 (17 Aralık 2026): yön veren adım sonucu; eksik, tamam ve ölçümsüz.
   "/e2e/sonuc",

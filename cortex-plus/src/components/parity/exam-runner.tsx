@@ -550,6 +550,8 @@ export function ParityExamRunner({
                   key={opt}
                   type="button"
                   aria-pressed={on}
+                  // P10 (ui.v2.sik): ortak şık kancası (deneme sürerken yalnız seçili/boşta).
+                  data-cx-option={on ? "selected" : "idle"}
                   className={cn(
                     "flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left text-[15px] transition-colors duration-150",
                     on
@@ -568,6 +570,7 @@ export function ParityExamRunner({
                   }}
                 >
                   <span
+                    data-cx-letter=""
                     className={cn(
                       "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-xs font-semibold",
                       isMulti ? "rounded-md" : "rounded-full",
