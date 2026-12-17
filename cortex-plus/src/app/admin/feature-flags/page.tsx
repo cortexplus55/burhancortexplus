@@ -78,6 +78,12 @@ const KNOWN = [
       "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
   },
   {
+    key: "moderation_v2",
+    label: "Denetim her yolda (G3)",
+    description:
+      "Açıkken: tahta, Anlatarak Öğren, Eğitmene Sor, sohbetle kurulum, sözlü sınav ve sesli öğretmende öğrencinin yazdığı denetlenir; kendine zarar sinyalinde içerik üretilmez, kredi düşmez, ALO 183 ve 112 söylenir. Sesli öğretmenin yönergesine 183 eklenir; ders dışı isteğe kısa cevap verilip çalışmaya dönülür. Göç gerekmez.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:
