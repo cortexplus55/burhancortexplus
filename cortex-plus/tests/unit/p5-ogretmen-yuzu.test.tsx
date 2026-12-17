@@ -237,7 +237,8 @@ describe("stil adı tek sabitten; istem metni değişmez", () => {
     expect(LIVE_TUTOR_STYLE_OPTIONS.map((option) => [option.label, option.short])).toEqual([
       ["Sokratik", "Sokratik"],
       ["Adım Adım", "Adım Adım"],
-      ["Doğrudan Çöz", "Doğrudan Çöz"],
+      // Telefonda hapın görünen kısaltması (375 px'te iki sıra; e2e ana-ekran kurucu turu).
+      ["Doğrudan Çöz", "Çöz"],
     ]);
     expect(TEACH_MODE_V2_OPTIONS.map((option) => option.label)).toEqual(["Adım Adım", "Doğrudan Çöz"]);
     expect(TUTOR_STYLE_OPTIONS.map((option) => option.title)).toEqual(["Adım Adım", "Sokratik", "Doğrudan Çöz"]);

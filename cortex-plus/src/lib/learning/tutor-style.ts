@@ -73,7 +73,8 @@ export const LIVE_TUTOR_STYLE_OPTIONS: {
   {
     id: "direct_solve",
     label: TUTOR_STYLE_NAMES.direct_solve,
-    short: TUTOR_STYLE_NAMES.direct_solve,
+    // Yalnız telefonda hapın görünen kısaltması (375 px'te satır iki sırada kalsın); ad ve ekran okuyucu tam adı okur.
+    short: "Çöz",
     emoji: "⚡",
     description: "Tüm işlem adımlarını ve nihai sonucu tek mesajda eksiksiz gösterir.",
   },
