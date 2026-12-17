@@ -68,6 +68,8 @@ export const FIXTURE_PAGES = [
   "/e2e/sonuc",
   "/e2e/sonuc?durum=tamam",
   "/e2e/sonuc?durum=olcumsuz",
+  // U1 (17 Aralık 2026): ilk ekranın ekleri (konu kutusu, ders çipleri, fotoğraf ipucu, "Örneği dene").
+  "/e2e/ana-ekran?mobil=1&ilk=v2",
   "/e2e/sinav-sabahi",
   "/e2e/sinav-sabahi?ekran=vitrin",
   "/e2e/sinif-paylas",
