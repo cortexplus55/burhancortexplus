@@ -80,6 +80,35 @@ export async function storeTrialDays(productId: string): Promise<number | null> 
   }
 }
 
+/**
+ * G4 (17 Aralık 2026, App Store 3.1.2): ürünlerin fiyatı mağazanın kendi metniyle (RevenueCat `priceString`, öğrencinin
+ * mağaza ülkesi ve para birimiyle). Mağazaya ulaşılamazsa boş: ekran veritabanındaki fiyatı gösterir.
+ */
+export async function storePriceStrings(
+  items: ReadonlyArray<{ productId: string; kind: StorePurchaseKind }>,
+): Promise<Record<string, string>> {
+  if (!configuredFor || !items.length) return {};
+  try {
+    const { Purchases, PRODUCT_CATEGORY } = await plugin();
+    const out: Record<string, string> = {};
+    for (const kind of ["subscription", "consumable"] as const) {
+      const wanted = items.filter((item) => item.kind === kind).map((item) => item.productId);
+      if (!wanted.length) continue;
+      const { products } = await Purchases.getProducts({
+        productIdentifiers: wanted,
+        type: kind === "subscription" ? PRODUCT_CATEGORY.SUBSCRIPTION : PRODUCT_CATEGORY.NON_SUBSCRIPTION,
+      });
+      for (const productId of wanted) {
+        const product = products.find((item) => matchesStoreProduct(item.identifier, productId));
+        if (product?.priceString) out[productId] = product.priceString;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 /** Mağazadaki satın alımları RevenueCat'e yeniden bildirir; sonucu sunucu okur (`restoreAccountPurchases`). */
 export async function restoreStorePurchases(): Promise<boolean> {
   if (!configuredFor) return false;
