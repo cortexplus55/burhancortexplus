@@ -1,0 +1,107 @@
+-- Bekleyen göçlerin geri alma bölümleri (17 Aralık 2026). GÖÇ DEĞİL. Yalnız gerekirse, SQL ekranında, yalnız ilgili
+-- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
+-- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
+-- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
+-- Sıra: son uygulanandan ilke doğru (12 → 1). Bölümler birbirinden bağımsızdır; tek bağımlılık notlarda yazılı.
+DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 12) 20261217190000_first_run_metric_web ─────────────────────────────────────────────────────────────────
+-- Veri kaybı: web sayım satırları silinir (kimliksiz günlük sayaç). Önce: SELECT count(*) FROM public.first_run_metric_daily WHERE platform = 'web';
+DELETE FROM public.first_run_metric_daily WHERE platform = 'web';
+ALTER TABLE public.first_run_metric_daily DROP CONSTRAINT IF EXISTS first_run_metric_daily_platform_check;
+ALTER TABLE public.first_run_metric_daily ADD CONSTRAINT first_run_metric_daily_platform_check CHECK (platform IN ('ios', 'android'));
+
+-- ── 11) 20261217180000_prep_decisions ───────────────────────────────────────────────────────────────────────
+-- Bayrak: prep_engine_decide kapalı. Veri kaybı: karar kayıtları (gölge mod; hiçbir ekran okumaz).
+-- Yanlışlar Defteri işlevleri silinince kod eski güncellemeye düşer (yeni göçten önceki davranış).
+DROP FUNCTION IF EXISTS public.record_mistake_review(uuid, uuid, boolean, integer, timestamptz);
+DROP FUNCTION IF EXISTS public.bump_mistake_wrong_count(uuid, uuid);
+DROP TABLE IF EXISTS public.prep_decisions;
+-- Yol ekleme işlevinin göçten ÖNCEKİ gövdesi (17 Aralık 2026'da canlıdan salt okunarak alındı; hazırlık kilidi yok).
+CREATE OR REPLACE FUNCTION public.exam_path_insert_after(
+  p_prep_id uuid, p_after_sort integer, p_kind text, p_title text, p_day_index integer, p_session_meta jsonb
+) RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_id uuid;
+BEGIN
+  UPDATE public.exam_prep_nodes
+     SET sort_order = sort_order + 1
+   WHERE exam_prep_id = p_prep_id
+     AND sort_order > p_after_sort;
+
+  INSERT INTO public.exam_prep_nodes (exam_prep_id, kind, title, day_index, sort_order, status, session_meta)
+  VALUES (p_prep_id, p_kind, p_title, GREATEST(1, p_day_index), p_after_sort + 1, 'locked', COALESCE(p_session_meta, '{}'::jsonb))
+  RETURNING id INTO v_id;
+
+  RETURN v_id;
+END;
+$function$;
+
+-- ── 10) 20261217170000_prep_topic_state ─────────────────────────────────────────────────────────────────────
+-- Bayrak: prep_engine_state (ve ona bağlı prep_engine_decide) kapalı. Veri kaybı: ünite puanları (gölge mod).
+DROP TABLE IF EXISTS public.prep_topic_state;
+
+-- ── 9) 20261217161000_extensions_schema ─────────────────────────────────────────────────────────────────────
+-- Veri kaybı yok. Belge araması düşerse önce bu bölüm, sonra uygulamada bir belge araması denenir.
+ALTER EXTENSION vector SET SCHEMA public;
+ALTER EXTENSION pg_trgm SET SCHEMA public;
+DO $$
+DECLARE fn regprocedure;
+BEGIN
+  FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = 'public' AND p.proname = 'match_document_chunks' LOOP
+    EXECUTE format('ALTER FUNCTION %s SET search_path = public, pg_temp', fn);
+  END LOOP;
+END $$;
+NOTIFY pgrst, 'reload schema';
+-- pg_net (isteğe bağlı; kullanan yok): DROP EXTENSION pg_net; CREATE EXTENSION pg_net WITH SCHEMA public;
+
+-- ── 8) 20261217160000_solve_question_starts ─────────────────────────────────────────────────────────────────
+-- Veri kaybı: "çözümü başladı" işaretleri (kısa ömürlü). Tablo yokken kod eski yoldan çalışır.
+DROP TABLE IF EXISTS public.solve_question_starts;
+
+-- ── 6) 20261217140000_referral_v2 ───────────────────────────────────────────────────────────────────────────
+-- Bayrak: referral_v2 kapalı. Verilmiş ödül kredileri cüzdanda KALIR; yalnız ödül kaydı silinir (aynı çifte yeniden
+-- ödül verilebilir hale gelir: bayrak yeniden açılmadan önce düşünülmeli).
+DROP FUNCTION IF EXISTS public.revert_referral_v2_payment(text);
+DROP FUNCTION IF EXISTS public.grant_referral_v2_payment(uuid, text, integer, integer);
+DROP FUNCTION IF EXISTS public.grant_referral_v2_lesson(uuid, integer);
+DROP FUNCTION IF EXISTS public.referral_v2_inviter(uuid);
+DROP TABLE IF EXISTS public.referral_rewards_v2;
+
+-- ── 5) 20261217130000_free_daily_credits ────────────────────────────────────────────────────────────────────
+-- Bayrak: free_daily_credits kapalı. Verilmiş günlük krediler gece yarısı kendiliğinden biter; cüzdana dokunulmaz.
+DROP FUNCTION IF EXISTS public.grant_free_daily_credits(uuid, text, integer, timestamptz);
+
+-- ── 4) 20261217120000_device_rewards ────────────────────────────────────────────────────────────────────────
+-- Önce 5 ve 6'nın bayrakları kapalı olmalı. Veri kaybı: cihaz özetleri (aynı cihaz yeniden hediye alabilir).
+DROP FUNCTION IF EXISTS public.claim_device_reward(text, text, uuid);
+DROP TABLE IF EXISTS public.device_rewards;
+
+-- ── 3) 20261212140000_prep_spine ────────────────────────────────────────────────────────────────────────────
+-- Bayrak: prep_spine_shadow ve prep_station_context kapalı. Veri kaybı: ders omurgası ve öğretim hafızası (gölge).
+DROP TABLE IF EXISTS public.prep_teaching_memory;
+DROP TABLE IF EXISTS public.prep_lesson_spine;
+
+-- ── 2) 20261212130000_step_keys ─────────────────────────────────────────────────────────────────────────────
+-- Bayrak: prep_engine_step_keys kapalı. Veri kaybı: arşivlenen adımlar ve adım anahtarları. Sütun silinirken tablo
+-- kısa süre kilitlenir; az trafikli saatte.
+DROP FUNCTION IF EXISTS public.upsert_exam_prep_schedule(uuid, uuid, jsonb, jsonb, uuid[], jsonb, jsonb, jsonb);
+DROP TABLE IF EXISTS public.exam_prep_nodes_archive;
+DROP INDEX IF EXISTS public.exam_prep_nodes_step_key_idx;
+ALTER TABLE public.exam_prep_nodes DROP COLUMN IF EXISTS step_key;
+
+-- ── 1) 20261212120000_prep_jobs ─────────────────────────────────────────────────────────────────────────────
+-- Bayrak: prep_engine_jobs kapalı. Veri kaybı: kuyruktaki işler (kurulum bugünkü yola döner).
+DROP FUNCTION IF EXISTS public.release_expired_prep_jobs();
+DROP FUNCTION IF EXISTS public.finish_prep_job(uuid, boolean, text);
+DROP FUNCTION IF EXISTS public.claim_prep_jobs(integer);
+DROP FUNCTION IF EXISTS public.prep_job_backoff(integer);
+DROP TABLE IF EXISTS public.prep_jobs;
+
+-- Geri alınan her göç için kayıt satırı da silinir (yalnız o sürüm):
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '<sürüm>';
