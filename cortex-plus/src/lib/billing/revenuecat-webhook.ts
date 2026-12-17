@@ -42,6 +42,12 @@ export type RevenueCatEvent = {
   period_type: string | null;
   /** Yalnız `RENEWAL`: önceki dönem ücretsiz denemeydi. */
   is_trial_conversion: boolean;
+  /** Ödenen tutar, satın alınan para biriminde (M1: komisyon sonrası net tutar bundan hesaplanır). */
+  price_in_purchased_currency?: number | null;
+  currency?: string | null;
+  /** Mağaza komisyonu ve vergi payı, 0 ile 1 arası oran. */
+  commission_percentage?: number | null;
+  tax_percentage?: number | null;
 };
 
 export type StoreProductKind = "subscription" | "consumable";
@@ -80,6 +86,22 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function finite(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Komisyon ve vergi sonrası elimize geçen tutar, kuruş (M1, 17 Aralık 2026). Yalnız bildirim TL tutarını ve iki oranı
+ * birlikte taşıyorsa hesaplanır; biri eksikse ya da para birimi TL değilse null (tahmin yazılmaz; liste fiyatı
+ * `amount_try` sütununda durur).
+ */
+export function storeNetKurus(event: Pick<RevenueCatEvent, "price_in_purchased_currency" | "currency" | "commission_percentage" | "tax_percentage">): number | null {
+  const { price_in_purchased_currency: price, commission_percentage: commission, tax_percentage: tax } = event;
+  if (event.currency?.toUpperCase() !== "TRY" || price == null || commission == null || tax == null) return null;
+  if (price < 0 || commission < 0 || tax < 0 || commission + tax >= 1) return null;
+  return Math.round(price * (1 - commission - tax) * 100);
+}
+
 export function parseRevenueCatBody(body: unknown): RevenueCatEvent | null {
   if (!body || typeof body !== "object") return null;
   const raw = (body as { event?: unknown }).event;
@@ -104,6 +126,10 @@ export function parseRevenueCatBody(body: unknown): RevenueCatEvent | null {
     cancel_reason: text(event.cancel_reason)?.toUpperCase() ?? null,
     period_type: text(event.period_type)?.toUpperCase() ?? null,
     is_trial_conversion: event.is_trial_conversion === true,
+    price_in_purchased_currency: finite(event.price_in_purchased_currency),
+    currency: text(event.currency),
+    commission_percentage: finite(event.commission_percentage),
+    tax_percentage: finite(event.tax_percentage),
   };
 }
 

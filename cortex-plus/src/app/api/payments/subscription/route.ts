@@ -8,6 +8,7 @@ import {
   hasExpired,
   isSubscriptionPlan,
 } from "@/lib/payments/subscription";
+import { loadStoreSubscriptionFor } from "@/lib/billing/store-subscription";
 
 const PLAN_FIELDS =
   "id, slug, name, price_try, billing_period, period_days, tier, is_premium, monthly_allowance";
@@ -47,6 +48,8 @@ export async function GET(request: Request) {
   }
 
   const plan = (sub.plans as unknown as PlanRow | null) ?? null;
+  // M1: mağazadan alınmış abonelik mağazada yönetilir (Ayarlar bağlantıyı gösterir). Okuma düşerse null.
+  const store = await loadStoreSubscriptionFor(service, userId).catch(() => null);
 
   return NextResponse.json({
     subscription: {
@@ -58,6 +61,7 @@ export async function GET(request: Request) {
       daysLeft: daysUntil(sub.current_period_end),
       cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
       autoRenew: Boolean(sub.auto_renew),
+      store: store?.store ?? null,
       plan: plan
         ? {
             id: plan.id,
@@ -104,6 +108,14 @@ export async function POST(request: Request) {
     billing_period?: string | null;
   } | null;
   if (!isSubscriptionPlan(plan)) return errorResponse(400, "invalid_input");
+
+  // M1: mağaza aboneliği web'den iptal edilmez; mağaza yenilemeye devam ederdi ve öğrenci "iptal ettim" sanırdı.
+  if (await loadStoreSubscriptionFor(service, userId).catch(() => null)) {
+    return NextResponse.json(
+      { error: "Bu abonelik uygulama mağazasından alındı. İptal ve yenileme mağazada yapılır.", code: "store_managed" },
+      { status: 409 },
+    );
+  }
 
   const cancel = parsed.data.action === "cancel";
   if (Boolean(sub.cancel_at_period_end) === cancel) {

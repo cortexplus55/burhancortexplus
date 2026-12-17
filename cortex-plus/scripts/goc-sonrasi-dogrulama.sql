@@ -73,7 +73,9 @@ satir(sira, goc, kontrol, tamam, deger) AS (
   (21, '11 prep_decisions', 'iki Yanlışlar Defteri işlevi var',
      (SELECT count(DISTINCT ad) FROM islev WHERE ad IN ('bump_mistake_wrong_count', 'record_mistake_review')) = 2, NULL),
   (22, '12 first_run_metric_web', 'platform kısıtında web var',
-     EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'first_run_metric_daily_platform_check' AND pg_get_constraintdef(oid) LIKE '%web%'), NULL)
+     EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'first_run_metric_daily_platform_check' AND pg_get_constraintdef(oid) LIKE '%web%'), NULL),
+  (23, '13 payments_net_amount', 'payments.net_amount_try sütunu var',
+     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'net_amount_try'), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;
