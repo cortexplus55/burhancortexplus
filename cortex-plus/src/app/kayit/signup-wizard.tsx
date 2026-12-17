@@ -59,6 +59,7 @@ import { readFirstRunSignupPreset } from "@/lib/platform/first-run-storage";
 import { SignupPremiumShell } from "@/components/layout/signup-premium-shell";
 import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import "@/styles/cortex-premium.css";
+import { reportWebSignupStep } from "@/lib/platform/first-run-metric";
 import "@/styles/signup-wizard.css";
 
 export function SignupWizard({ social }: { social: SocialSignInConfig }) {
@@ -97,6 +98,10 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
 
   const steps = useMemo(() => stepIdsForRole("student"), []);
   const step = steps[stepIndex] ?? "role";
+  // U1: web hunisi (kimliksiz; sunucu bayrakla yazar).
+  useEffect(() => {
+    reportWebSignupStep(step === "account" ? "save" : "welcome");
+  }, [step]);
   const progress = Math.round(((stepIndex + 1) / steps.length) * 100);
 
   function next() {

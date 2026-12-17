@@ -34,7 +34,28 @@ export function reportFirstRunStep(step: FirstRunMetricStep): void {
   })();
 }
 
+const webSent = new Set<"welcome" | "save">();
+
+/**
+ * U1 (17 Aralık 2026): web kayıt sihirbazının huni adımı (açıldı = "welcome", hesap adımı = "save"). Yalnız tarayıcıda
+ * (uygulamada ilk açılış akışı sayar); L-1 kuralı aynen: çerez ve cihaz deposu yok, tekrar yalnız bellekteki kümeyle
+ * önlenir. Sunucu web sayımını genel `ui.v2.ilkdeneyim` bayrağı açıkken yazar.
+ */
+export function reportWebSignupStep(step: "welcome" | "save"): void {
+  if (typeof window === "undefined" || isNativeApp() || webSent.has(step)) return;
+  webSent.add(step);
+  void fetch(FIRST_RUN_METRIC_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ step, platform: "web" }),
+    credentials: "omit",
+    keepalive: true,
+    cache: "no-store",
+  }).catch(() => undefined);
+}
+
 /** Yalnız testler: bellekteki kümeyi boşaltır. */
 export function resetFirstRunMetricForTests(): void {
   sent.clear();
+  webSent.clear();
 }
