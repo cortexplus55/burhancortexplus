@@ -72,6 +72,12 @@ const KNOWN = [
       "Açıkken (iş kuyruğu da açık olmalı) yeni hazırlığın ders omurgası kurulur ve her adım bitince öğretim hafızası yazılır; bu aşamada hiçbir ders ya da test bunu okumaz, öğrenci fark görmez. Kurucu omurgayı hazırlığın yönetim ucundan okur. Kapatırsan yeni kayıt yazılmaz.",
   },
   {
+    key: "prep_station_context",
+    label: "İstasyon bağlam paketi (Hazırlık Motoru A4)",
+    description:
+      "Açıkken (öğrencinin hesabında): ders, kartlar, doğru/yanlış, konu testi, podcast ve sözlü bir önceki istasyonu bilerek yazılır (24 saat kuralı, önceki konudan köprü, anlatılmış ve henüz anlatılmamış terimler, tek zayıf nokta). Belge metni istemlere sınırlayıcıyla girer, içindeki talimatlara uyulmaz; sesli öğretmenin web aramasına yalnız konu gider. Omurga (prep_spine_shadow) yoksa paket yalnız 24 saat kuralını ve zayıf noktayı taşır. Model çağrısı eklemez.",
+  },
+  {
     key: "payment_guard_v2",
     label: "Ödeme güvenliği (G2)",
     description:

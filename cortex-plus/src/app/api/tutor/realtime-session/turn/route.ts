@@ -4,6 +4,8 @@ import { loadVoiceTurnState } from "@/lib/tutor/realtime/session";
 import { voiceTurnDeps } from "@/lib/tutor/realtime/voice-turn-deps";
 import { parseVoiceTurnForm } from "@/lib/tutor/realtime/voice-turn-request";
 import { voiceTurnStream } from "@/lib/tutor/realtime/voice-turn-response";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { PREP_STATION_CONTEXT_FLAG } from "@/lib/learning/station-context";
 
 /** Bir söz: yazıya döküm + (gerekirse) araştırma + akışlı cevap + cümle cümle ses. */
 export const maxDuration = 60;
@@ -24,6 +26,8 @@ export async function POST(request: Request) {
   const { userId, service } = guard.ctx;
   const session = await loadVoiceTurnState(routeDeps(), { userId, sessionId: parsed.value.sessionId });
   if (!session.ok) return outcomeResponse(session.outcome);
-  const { deps, flushUsage } = voiceTurnDeps(service, userId);
+  // A4 eki (bayrak prep_station_context): web aramasına yalnız konu gider.
+  const topicOnlySearch = await isFeatureEnabled(service, PREP_STATION_CONTEXT_FLAG, userId).catch(() => false);
+  const { deps, flushUsage } = voiceTurnDeps(service, userId, topicOnlySearch ? { topicOnlySearch } : {});
   return voiceTurnStream({ body: parsed.value, state: session.state, deps, flushUsage, requestSignal: request.signal });
 }

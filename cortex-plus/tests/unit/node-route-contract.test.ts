@@ -55,9 +55,11 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 // Merkezi Kredi (3 Aralık 2026): ücretsiz konu kilidi, ilk ders döngüsü ve ücretsiz ders kapısı kalktı; sözleşme rotanın
 // mekaniğini sınar, ücret yalnız kredi ayırmasıyla.
+// Sözleşme bugünkü (bayraksız) yolu sabitler: istasyon bağlam paketi (A4) kendi testinde.
+const K_FLAGS = new Set(["prep_station_context"]);
 vi.mock("@/lib/admin/feature-flags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/feature-flags")>()),
-  isFeatureEnabled: async () => h.flag,
+  isFeatureEnabled: async (_service: unknown, key: string) => (K_FLAGS.has(key) ? false : h.flag),
 }));
 vi.mock("@/lib/ai/generate", () => ({
   generateJson: async (input: Record<string, unknown>) => {

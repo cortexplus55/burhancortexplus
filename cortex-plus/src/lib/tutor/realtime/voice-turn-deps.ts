@@ -13,6 +13,7 @@ import {
 } from "@/lib/tutor/realtime/voice-speech";
 import { transcribeVoice } from "@/lib/tutor/realtime/voice-stt";
 import type { UsageRow, VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
+import { topicOnlyQuery } from "@/lib/tutor/realtime/voice-grounding";
 
 /*
   Tur ucunun üretim bağımlılıkları (4 Aralık 2026): OpenAI (yazıya döküm, metin modeli, seslendirme, web araması),
@@ -28,6 +29,8 @@ export function voiceTurnDeps(
     /** Yerel deneme fikstürü: öğrenci belgesi yok, gider satırı veritabanına değil fikstür kaydına. */
     documents?: boolean;
     record?: (row: UsageRow) => Promise<void>;
+    /** A4 eki (bayrak `prep_station_context`): web aramasına yalnız konu gider, belge metni gitmez. */
+    topicOnlySearch?: boolean;
   } = {},
 ): { deps: VoiceTurnDeps; flushUsage: () => Promise<void> } {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -43,7 +46,7 @@ export function voiceTurnDeps(
     searchDocuments: (query) => (options.documents === false ? Promise.resolve([]) : searchVoiceDocuments(service, userId, query)),
     searchWeb: (query, signal) =>
       searchVoiceWeb(client, {
-        query,
+        query: options.topicOnlySearch ? topicOnlyQuery(query) : query,
         signal,
         onUsage: (usage) => rows.push({ kind: "search", ...usage }),
       }),

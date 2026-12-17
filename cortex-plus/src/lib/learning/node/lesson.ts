@@ -34,6 +34,8 @@ import { guardLessonForCorrection } from "@/lib/learning/lesson-correction-guard
 import { saveTopicLesson } from "./lesson-store";
 import { topicCorePages, withSupport, type LessonCore } from "./teacher-pages";
 import type { NodePayloadInput } from "./generate";
+import { stationContextViolations, withStationContext } from "@/lib/learning/station-context";
+import { stationText } from "@/lib/learning/spine/teaching-memory";
 
 /**
  * Dersin bölüm omurgası: kaynağın o sayfalardaki kendi alt başlıkları.
@@ -201,9 +203,16 @@ export async function teacherLessonPayload(
     // Ders içi sorunun şık sayısı testle aynı kuraldan (29 Ekim 2026): ortaokul/LGS 4, lise ve üstü 5.
     optionCount: await studentOptionCount(input.service, input.userId, input.prepTitle),
     upcomingTopics: Array.isArray(input.upcomingTopics) ? input.upcomingTopics : [],
-    learnerLine: [sessionSignalsPrompt(input.familiarity, input.mood), studentMemoryBlock(await memoryEarly, { topicLabel: input.topicLabel })]
-      .filter(Boolean)
-      .join("\n"),
+    // A4 (bayrak prep_station_context): bağlam paketi öğrenci satırının sonuna; köprü cümlesi önceki konu alanına.
+    learnerLine: withStationContext(
+      [sessionSignalsPrompt(input.familiarity, input.mood), studentMemoryBlock(await memoryEarly, { topicLabel: input.topicLabel })]
+        .filter(Boolean)
+        .join("\n"),
+      input.stationContext,
+    ),
+    ...(input.stationContext?.bridgeIn ? { previousTopic: input.stationContext.bridgeIn } : {}),
+    ...(input.stationContext ? { delimitSource: true } : {}),
+
     ...(input.alternativeOf ? { alternativeOf: input.alternativeOf } : {}),
     // "Farklı Anlat" (kural D): önceki derslerin soruları ve kavramları; ders içi sorular kalıbı tekrar etmez.
     ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
@@ -275,6 +284,19 @@ export async function teacherLessonPayload(
     });
   }
   if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, outcome.reasons, outcome.credit ?? {});
+  // A4 yumuşak denetimi: bağlam paketine aykırılık yalnız sayılır, ders durmaz (bayrak kapalıyken paket yok, satır yazılmaz).
+  if (input.stationContext) {
+    const violations = stationContextViolations(stationText(outcome.lesson), input.stationContext);
+    if (violations.earlyTerms.length || violations.redefined.length) {
+      console.info("teacher_lesson_context_flags", {
+        prepId: input.prepId ?? null,
+        unitKey: input.stationContext.unitKey,
+        opening: input.stationContext.opening,
+        earlyTerms: violations.earlyTerms.slice(0, 10),
+        redefined: violations.redefined.slice(0, 10),
+      });
+    }
+  }
   if (outcome.dropped.length) {
     await recordLessonGenerationFailure(input.service, {
       userId: input.userId,

@@ -156,3 +156,19 @@ export function groundingBlock(result: GroundingResult | null): string | null {
   }
   return lines.length ? lines.join("\n") : null;
 }
+
+/** Yalnız konu sorgusunda en çok bu kadar kelime ve karakter (A4 eki). */
+export const TOPIC_QUERY_MAX_WORDS = 12;
+export const TOPIC_QUERY_MAX_CHARS = 120;
+
+/**
+ * A4 eki (17 Aralık 2026, bayrak `prep_station_context`): web aramasına belge metni gitmez, yalnız konu gider. Planın
+ * kendi sorgusu (`webQueryFor`: belirsiz kelime + öğrencinin sözü) aynen kalır; modelin araç çağrısında yazdığı serbest
+ * sorgu ise kısa bir konu ifadesine indirilir (belgeden alıntı uzun olur; konu birkaç kelimedir). Saf.
+ */
+export function topicOnlyQuery(query: string): string {
+  const text = query.replace(/\s+/g, " ").trim();
+  if (text.startsWith("Ders ya da sınav konusu olarak ")) return text;
+  const words = text.split(" ").slice(0, TOPIC_QUERY_MAX_WORDS).join(" ");
+  return words.length > TOPIC_QUERY_MAX_CHARS ? words.slice(0, TOPIC_QUERY_MAX_CHARS).trimEnd() : words;
+}
