@@ -1,6 +1,6 @@
 # Cortex Plus: proje devir belgesi
 
-**Son güncelleme:** 17 Aralık 2026 akşamı · **main:** `e5c8c956`
+**Son güncelleme:** 17 Aralık 2026 gece · **main:** `e5c8c956`
 
 Bu belge işi devralan kişinin (ya da oturumun) ilk okuyacağı yerdir: proje ne durumda, ne bekliyor, neye onay gerekiyor.
 Kuralların ve geçmiş kararların tamamı `AGENTS.md`'dedir; bu belge onun yerine geçmez, bugünkü durumu özetler.
@@ -32,13 +32,13 @@ uygulanır (`supabase db push` kullanılmaz).
 
 | PR | Ne | CI | Bekleyen |
 |---|---|---|---|
-| #874 | Göç denetimi: 7. göçte ziyaretçinin fiyat okumasını bozan hata düzeltildi; geri yükleme provası; geri alma dosyaları | çalışıyor | İnceleme. İş akışı çalıştırılmadı |
+| #874 | Göç denetimi: 7. göçte ziyaretçinin fiyat okumasını bozan hata düzeltildi; geri yükleme provası; geri alma dosyaları | yeşil (8/8) | İnceleme. Gerçek yedekle prova yapılmadı. **#837 ile uyum açık:** #837 yedeği age ile şifreliyor, prova parola (gpg) bekliyor |
 | #873 | Soru çubuğu küçülürken dokunuş almaz (taramanın ara sıra düşmesinin kök nedeni) | yeşil | İnceleme, cihazda bakış |
 | #872 | Davet: eski "ikinize 25 Kredi" sözü kalkar | yeşil | İnceleme. **Öncelikli:** bugün ekranda verilen söz hiçbir kod yolunda yerine gelmiyor |
 | #870 | U1: kısa ilk deneyim, web hunisi (bayrak kapalı) | yeşil | İnceleme; 12. göç bu PR'da |
 | #837 | G1: gece yedeğini açık depodan çıkar | yeşil | Karar: yedek sırrı ve özel kova |
 | #854–#861 | Bağımlılık güncellemeleri (otomatik) | karışık | Tek tek değerlendirilecek; büyük sürüm atlamaları (TypeScript 7, ESLint 16) ayrı iş |
-| (bu PR) | Devir belgesi, hukuki metin uyum raporu, bütünleşik akış denetimi | çalışıyor | İnceleme |
+| (bu PR) | Devir belgesi, hukuki metin uyum raporu, bütünleşik akış denetimi | yeşil (6/6) | İnceleme |
 
 Hiçbiri onaysız birleştirilmez.
 
@@ -115,6 +115,11 @@ Daha önceki liste: `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md`.
 | Paket kartlarının yeni tasarımı (9A-2+) | Tasarım belgesi birleşti, kod yazılmadı |
 
 ## 9. Sıradaki işler
+
+**Süren iş (17 Aralık gece, ürün sahibinin yeni emri):** (a) #837 ile #874 yedek uyumu: prova **yalnız ürün sahibinin
+bilgisayarında** çalışacak, gerçek veri GitHub koşucusuna gitmeyecek; düzeltme ayrı PR. (b) Beş PR'ın son kontrolü ve
+bağımlılıkları. (c) Hukuki eksiklerin önceliklendirilmesi (uygulama yok). (d) Öğrenme motoru eksiklerinin ayrı iş
+paketlerine bölünmesi (yeni motor yazılmaz). Yasaklar aynı: birleştirme, canlıya yazma, göç, bayrak, yayın yok.
 
 1. Açık PR'ların incelenip birleştirilmesi.
 2. Gerçek yedekle prova, sonra göçler (belgedeki sırayla), sonra bayraklar.
