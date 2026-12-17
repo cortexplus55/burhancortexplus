@@ -459,7 +459,7 @@ g[data-started="0"] .cx-board-general {
   font-size: 14px;
   font-weight: 600;
 }
-@media (max-width: 419px) {
+@media (max-width: 479px) {
   .cx-board-showall {
     padding: 0;
   }
