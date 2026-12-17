@@ -469,6 +469,30 @@ export function previousStep(step: number): number | null {
   return step - 1;
 }
 
+/**
+ * U1 (17 Aralık 2026, bayrak `ui.v2.ilkdeneyim`): beş adım (karşılama, ad, hedef, ayrıntı, sınav ve dersler); sonra
+ * doğrudan "Planını kaydet". Çıkanların yerini kayıttan sonraki ilk ekran tutar ("Notunu yükle", "Örneği dene", konu
+ * kutusu); öğretmen, günlük süre ve saat varsayılanla kalır, sonradan değişir.
+ */
+export const FIRST_RUN_SHORT_STEPS: readonly number[] = [STEP.welcome, STEP.name, STEP.goal, STEP.detail, STEP.focus];
+
+/** Kısa akışta sonraki adım; null = kayıt sayfası açılır. */
+export function shortNextStep(step: number): number | null {
+  const index = FIRST_RUN_SHORT_STEPS.indexOf(step);
+  if (index < 0 || index >= FIRST_RUN_SHORT_STEPS.length - 1) return null;
+  return FIRST_RUN_SHORT_STEPS[index + 1]!;
+}
+
+/** Kısa akışın ilerleme çubuğu: adım başına bir parça. */
+export function shortSegmentFill(step: number): { fills: number[]; name: string; index: number } {
+  const index = Math.max(0, FIRST_RUN_SHORT_STEPS.indexOf(step));
+  return {
+    fills: FIRST_RUN_SHORT_STEPS.map((_, i) => (i < index ? 100 : i === index ? 60 : 0)),
+    name: segmentFill(step).name,
+    index,
+  };
+}
+
 export function segmentFill(step: number): { fills: number[]; name: string } {
   let name = "Plan";
   const fills = SEGMENTS.map((segment) => {

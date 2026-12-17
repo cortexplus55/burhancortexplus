@@ -33,6 +33,8 @@ export type MobileConfig = {
   nativeOAuth: boolean;
   appleNative: boolean;
   providers: AuthProviders | null;
+  /** U1 (bayrak `ui.v2.ilkdeneyim`, genel): ilk açılış beş adım. */
+  firstRunShort: boolean;
 };
 
 export const MAINTENANCE_DEFAULT_MESSAGE =
@@ -47,6 +49,7 @@ export function buildMobileConfig(
   version: string | null,
   env: Env = process.env,
   providers: AuthProviders | null = null,
+  options: { firstRunShort?: boolean } = {},
 ): MobileConfig {
   const policy = versionPolicy(platform, env);
   const billing = storeBillingFor(platform, env);
@@ -64,5 +67,6 @@ export function buildMobileConfig(
     nativeOAuth: on(env.MOBILE_NATIVE_OAUTH),
     appleNative: on(env.MOBILE_APPLE_NATIVE),
     providers,
+    firstRunShort: options.firstRunShort === true,
   };
 }

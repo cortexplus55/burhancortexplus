@@ -217,6 +217,11 @@ const KNOWN = [
     description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
   },
   {
+    key: "ui.v2.ilkdeneyim",
+    label: "Yeni görünüm · Kısa ilk deneyim (U1)",
+    description: "Genel açılınca uygulamanın ilk açılışı beş adım olur (karşılama, ad, hedef, ayrıntı, sınav ve dersler) ve doğrudan planı kaydetme sayfasına geçer; öğretmen, günlük süre ve saat varsayılanla kalır. Öğrenci için açılınca kayıttan sonraki ilk ekranda konu kutusu, ders çipleri, fotoğraf ipucu ve 0 Kredi örnek ders ile tahta demosu görünür. Kapatınca anında bugünkü 12 adım.",
+  },
+  {
     key: "ui.v2.plan",
     label: "Yeni görünüm · Paket adları ve plan kimliği (P8)",
     description: "Açıkken paketler her yerde yeni adlarıyla görünür (Go, Pro, Elite; Ücretsiz aynı): profil kapsülü ve kartı, kilit etiketi. Ücretsizde üst çubukta kredi göstergesinin yanında zayıf \"Pro'ya geç\" (telefonda gizli); Pro sayfalarındaki altın-mor parıltı kalkar; Abonelik sayfasında Elite simgesi kırmızı. Fiyat, kredi ve ürün kimlikleri değişmez. Kapatınca anında bugünkü görünüme döner.",

@@ -40,6 +40,9 @@ import {
   MINUTES_MIN,
   MINUTES_STEP,
   SKIPPABLE,
+  FIRST_RUN_SHORT_STEPS,
+  shortNextStep,
+  shortSegmentFill,
   SOURCES,
   STEP,
   STEP_COUNT,
@@ -220,6 +223,10 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [scale, setScale] = useState(1);
   const [oauthProviders, setOauthProviders] = useState<SocialProvider[]>([]);
   const [appleNative, setAppleNative] = useState(false);
+  // U1 (bayrak ui.v2.ilkdeneyim, genel): beş adım; sonra doğrudan "Planını kaydet". Yapılandırma gelmeden 12 adım.
+  const [shortFlow, setShortFlow] = useState(false);
+  const shortFlowRef = useRef(false);
+  shortFlowRef.current = shortFlow;
   const oauth = oauthProviders.length > 0;
   const [authBusy, setAuthBusy] = useState(false);
   const login = usePasswordSignIn();
@@ -275,6 +282,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     void loadMobileConfig().then((config) => {
       if (!active) return;
       setAppleNative(Boolean(config?.appleNative));
+      setShortFlow(Boolean(config?.firstRunShort));
       setOauthProviders(
         signInProviders({
           platform: getNativePlatform() === "android" ? "android" : "ios",
@@ -424,6 +432,15 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     const { step } = latest.current.ui;
     if (step === STEP.ready) {
       openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
+      return;
+    }
+    if (shortFlowRef.current) {
+      const following = shortNextStep(step);
+      if (following === null) {
+        openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
+        return;
+      }
+      go(following, "f", WIPE_INTO.includes(following));
       return;
     }
     const next = step + 1;
@@ -777,7 +794,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const name = firstName(answers.name);
   const building = step === STEP.ready && ui.phase === "build";
   const scene = step === STEP.welcome ? "a-hero" : building ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
-  const segments = segmentFill(step);
+  const segments = shortFlow ? shortSegmentFill(step) : segmentFill(step);
+  const progressLabel = shortFlow ? `adım ${shortSegmentFill(step).index + 1} / ${FIRST_RUN_SHORT_STEPS.length}` : `adım ${step + 1} / ${STEP_COUNT}`;
   const showTop = step >= STEP.name && !building;
   const showBottom = step !== STEP.commit && !building;
   const blocked = nextBlocked(step, answers);
@@ -1537,7 +1555,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           <button type="button" className="ib" aria-label={COPY.back} onClick={() => void back()}>
             <Icon name={platform === "android" ? "backAndroid" : "backIos"} size={20} width={2.2} />
           </button>
-          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}, adım ${step + 1} / ${STEP_COUNT}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
+          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}, ${progressLabel}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
             {segments.fills.map((fill, index) => (
               <div key={index} className="sg">
                 <i style={{ width: `${fill}%` }} />

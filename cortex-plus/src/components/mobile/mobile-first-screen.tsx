@@ -8,7 +8,7 @@ import { FIRST_RUN_ANSWERS_KEY, parseAnswers } from "@/lib/platform/first-run";
 import { GUEST_DOCUMENT_NEXT, holdGuestDocuments } from "@/lib/documents/guest-handoff";
 import { DOCUMENT_UPLOAD_ACCEPT } from "@/lib/documents/upload-accept";
 import { FIRST_STEP_SOLVE_HREF } from "@/lib/student/first-step";
-import { FIRST_SCREEN_COPY, curriculumBody, firstScreenCreditLine, firstScreenSubline } from "@/lib/mobile/first-screen";
+import { FIRST_SCREEN_COPY, curriculumBody, firstScreenCreditLine, firstScreenSubline, FIRST_SCREEN_EXTRAS, SAMPLE_BOARD_HREF, SAMPLE_LESSON_HREF, topicChips, topicSetupHref } from "@/lib/mobile/first-screen";
 
 /**
  * Yeni öğrencinin ilk ekranı (10 Aralık 2026, T-1; mobil ana ekran, hiç hazırlığı yok). H1 "İlk dersini *birlikte*
@@ -31,10 +31,13 @@ export function MobileFirstScreen({
   levelLabel,
   curriculumHref,
   giftGranted,
+  extras = false,
 }: {
   levelLabel: string;
   curriculumHref: string;
   giftGranted: boolean;
+  /** U1 (bayrak ui.v2.ilkdeneyim): konu kutusu, ders çipleri, fotoğraf ipucu ve "Örneği dene". */
+  extras?: boolean;
 }) {
   const router = useRouter();
   const raw = useSyncExternalStore(noSubscribe, readAnswersRaw, () => null);
@@ -42,6 +45,13 @@ export function MobileFirstScreen({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [topic, setTopic] = useState("");
+  const topicRef = useRef<HTMLInputElement | null>(null);
+  const chips = extras ? topicChips(raw ? parseAnswers(raw) : null) : [];
+  const startTopic = () => {
+    const href = topicSetupHref(topic);
+    if (href) router.push(href);
+  };
 
   const take = async (list: FileList | null) => {
     const files = list ? [...list] : [];
@@ -99,7 +109,55 @@ export function MobileFirstScreen({
           aria-hidden
           onChange={(event) => void take(event.currentTarget.files)}
         />
+        {extras ? <span className="cxm-first-tip">{FIRST_SCREEN_EXTRAS.photoTip}</span> : null}
       </div>
+
+      {extras ? (
+        <form
+          className="cxm-first-topic"
+          onSubmit={(event) => {
+            event.preventDefault();
+            startTopic();
+          }}
+        >
+          <label htmlFor="cxm-first-topic-input" className="cxm-first-topic-label">
+            {FIRST_SCREEN_EXTRAS.topicLabel}
+          </label>
+          <div className="cxm-first-topic-row">
+            <input
+              ref={topicRef}
+              id="cxm-first-topic-input"
+              type="text"
+              value={topic}
+              maxLength={120}
+              autoComplete="off"
+              placeholder={FIRST_SCREEN_EXTRAS.topicPlaceholder}
+              onChange={(event) => setTopic(event.target.value)}
+            />
+            <button type="submit" disabled={topicSetupHref(topic) === null}>
+              {FIRST_SCREEN_EXTRAS.topicStart}
+            </button>
+          </div>
+          {chips.length ? (
+            <div className="cxm-first-chips">
+              {chips.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  className="cxm-first-chip"
+                  aria-pressed={topic.startsWith(`${chip}: `)}
+                  onClick={() => {
+                    setTopic(`${chip}: `);
+                    topicRef.current?.focus();
+                  }}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </form>
+      ) : null}
 
       <div className="cxm-first-rows">
         <Link href={curriculumHref} className="cxm-first-row">
@@ -123,6 +181,20 @@ export function MobileFirstScreen({
           <ChevronRight className="cxm-first-row-go" aria-hidden />
         </Link>
       </div>
+
+      {extras ? (
+        <div className="cxm-first-sample" role="group" aria-label={FIRST_SCREEN_EXTRAS.sampleTitle}>
+          <strong className="cxm-first-sample-title">{FIRST_SCREEN_EXTRAS.sampleTitle}</strong>
+          <Link href={SAMPLE_LESSON_HREF} className="cxm-first-sample-link">
+            {FIRST_SCREEN_EXTRAS.sampleLesson}
+            <span>{FIRST_SCREEN_EXTRAS.sampleCost}</span>
+          </Link>
+          <Link href={SAMPLE_BOARD_HREF} className="cxm-first-sample-link">
+            {FIRST_SCREEN_EXTRAS.sampleBoard}
+            <span>{FIRST_SCREEN_EXTRAS.sampleCost}</span>
+          </Link>
+        </div>
+      ) : null}
 
       <p className="cxm-first-credit">
         <Zap aria-hidden />

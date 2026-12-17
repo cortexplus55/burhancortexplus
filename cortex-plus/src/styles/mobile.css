@@ -2218,3 +2218,102 @@ html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   U1 (17 Aralık 2026, bayrak ui.v2.ilkdeneyim): ilk ekranın ekleri. Fotoğraf ipucu, konu kutusu ve ders çipleri,
+   "Örneği dene" (0 Kredi). Renkler var olan belirteçlerden; dokunma ≥ 44 px.
+   --------------------------------------------------------------------------------------------------------------- */
+.cxm-first-tip {
+  display: block;
+  margin-top: 10px;
+  color: var(--cx-text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.cxm-first-topic {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cxm-first-topic-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cx-text-secondary);
+}
+.cxm-first-topic-row {
+  display: flex;
+  gap: 8px;
+}
+.cxm-first-topic-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+  font: inherit;
+  font-size: 16px;
+}
+.cxm-first-topic-row button {
+  flex: none;
+  min-width: 72px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-action);
+  color: var(--c-on-action);
+  font-weight: 600;
+}
+.cxm-first-topic-row button:disabled {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-tertiary, var(--cx-text-secondary));
+}
+.cxm-first-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cxm-first-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+  font-size: 14px;
+}
+.cxm-first-chip[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--cx-text-secondary);
+}
+.cxm-first-sample {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cxm-first-sample-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cx-text-secondary);
+}
+.cxm-first-sample-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.cxm-first-sample-link span {
+  color: var(--cx-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
