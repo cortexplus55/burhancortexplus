@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Geri yükleme provası (17 Aralık 2026). Şifresi açılmış gece yedeğini YEREL bir Supabase veritabanına yükler, temel
+# sayımları ve tutarlılığı ölçer, bekleyen göçleri sırayla uygular ve davranışı doğrular. Canlıya bağlanmaz, canlı
+# parola ya da servis anahtarı almaz. Satır içeriği, e-posta ve kimlik günlüğe yazılmaz; yalnız sayılar ve nesne adları.
+#
+# Girdi (ortam):
+#   PROVA_DB_URL   yerel veritabanı (örn. postgresql://postgres:postgres@127.0.0.1:54322/postgres)
+#   PROVA_DUMP     şifresi açılmış pg_dump (custom biçim) dosyası
+#   PROVA_SON_GOC  canlıda uygulanmış son göç sürümü (örn. 20261211180000); bundan sonrakiler uygulanır
+#   PROVA_BEKLENEN isteğe bağlı: "tablo=sayı,tablo=sayı" (scripts/kayit-sayilari.sql çıktısından)
+#   PROVA_PAY      isteğe bağlı: beklenen sayıya göre izin verilen eksik yüzdesi (varsayılan 10)
+#   PROVA_U1       "1" ise 20261217190000_first_run_metric_web de uygulanır (yalnız #870 birleşip CI yeşil olduktan sonra)
+#
+# Bilinen sınır: gece yedeği --no-owner --no-privileges ile alınıyor ve eklentileri içermiyor. Bu yüzden prova,
+# eklentileri canlıdaki gibi public şemasına kurar ve erişim izinlerini YAKLAŞIK kurar (aşağıda "izinler"). Erişim
+# karşılaştırması bu yaklaşık izinlerle yapılır; gerçek geri yüklemede izinlerin ayrıca kurulması gerekir.
+set -euo pipefail
+
+: "${PROVA_DB_URL:?PROVA_DB_URL gerekli}"
+: "${PROVA_DUMP:?PROVA_DUMP gerekli}"
+: "${PROVA_SON_GOC:?PROVA_SON_GOC gerekli}"
+PAY="${PROVA_PAY:-10}"
+case "$PROVA_DB_URL" in
+  *127.0.0.1*|*localhost*) ;;
+  *) echo "::error::Prova yalnız yerel veritabanına bağlanır; verilen adres yerel değil."; exit 1 ;;
+esac
+
+sql() { psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X "$@"; }
+say() { psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -At -c "$1"; }
+adim() { echo; echo "== $1"; }
+
+adim "1/7 Eklentiler canlıdaki gibi public şemasında"
+sql <<'SQL'
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_net' AND n.nspname <> 'public') THEN
+    DROP EXTENSION pg_net;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_net') THEN
+    CREATE EXTENSION pg_net WITH SCHEMA public;
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  RAISE NOTICE 'pg_net public şemasına kurulamadı (%); göç 9''un pg_net adımı bu provada sınanamaz', SQLERRM;
+END $$;
+SQL
+
+adim "2/7 Yedeği yükle"
+hata_dosyasi="$(mktemp)"
+set +e
+pg_restore --dbname "$PROVA_DB_URL" --clean --if-exists --no-owner --no-privileges "$PROVA_DUMP" 2> "$hata_dosyasi"
+set -e
+hata_sayisi="$(grep -c '^pg_restore: error' "$hata_dosyasi" || true)"
+echo "pg_restore hata satırı: $hata_sayisi"
+# Hata satırları nesne adı taşır, satır verisi taşımaz; ilk 20'si gösterilir.
+grep '^pg_restore: error' "$hata_dosyasi" | cut -c1-220 | head -20 || true
+rm -f "$hata_dosyasi"
+
+adim "3/7 Sayımlar ve tutarlılık"
+son_goc="$(say "SELECT max(version) FROM supabase_migrations.schema_migrations")"
+echo "Yedekteki son göç: $son_goc (beklenen: $PROVA_SON_GOC)"
+[ "$son_goc" = "$PROVA_SON_GOC" ] || { echo "::error::Yedekteki son göç beklenenle aynı değil; prova durdu."; exit 1; }
+for tablo in auth.users public.profiles public.documents public.document_pages public.document_embeddings \
+  public.exam_preps public.exam_prep_nodes public.credit_wallets public.credit_ledger public.plans public.consent_records; do
+  n="$(say "SELECT count(*) FROM $tablo")"
+  echo "$tablo = $n"
+  [ "$n" -gt 0 ] || { echo "::error::$tablo boş; yedek eksik sayıldı."; exit 1; }
+done
+if [ -n "${PROVA_BEKLENEN:-}" ]; then
+  IFS=',' read -ra ciftler <<< "$PROVA_BEKLENEN"
+  for cift in "${ciftler[@]}"; do
+    ad="$(echo "${cift%%=*}" | tr -d ' ')"; beklenen="$(echo "${cift##*=}" | tr -d ' ')"
+    [[ "$ad" =~ ^[a-z_.]+$ && "$beklenen" =~ ^[0-9]+$ ]] || { echo "::error::Beklenen girdisi okunamadı: $cift"; exit 1; }
+    case "$ad" in *.*) hedef="$ad" ;; *) hedef="public.$ad" ;; esac
+    var="$(say "SELECT count(*) FROM $hedef")"
+    alt=$(( beklenen * (100 - PAY) / 100 ))
+    echo "$hedef: yedek $var, canlı $beklenen"
+    if [ "$var" -gt "$beklenen" ] || [ "$var" -lt "$alt" ]; then
+      echo "::error::$hedef sayısı beklenen aralıkta değil (yedek $var, canlı $beklenen, pay %$PAY)."; exit 1
+    fi
+  done
+fi
+# Sayı eşitliği bütünlük kanıtı değildir: yabancı anahtar ve sahiplik tutarlılığı ayrıca ölçülür.
+sql <<'SQL'
+DO $$
+DECLARE n bigint;
+BEGIN
+  SELECT count(*) INTO n FROM public.profiles p WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p.id);
+  IF n > 0 THEN RAISE EXCEPTION 'hesabı olmayan % profil', n; END IF;
+  SELECT count(*) INTO n FROM public.documents d WHERE NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = d.user_id);
+  IF n > 0 THEN RAISE EXCEPTION 'sahibi olmayan % belge', n; END IF;
+  SELECT count(*) INTO n FROM public.document_embeddings e WHERE NOT EXISTS (SELECT 1 FROM public.documents d WHERE d.id = e.document_id);
+  IF n > 0 THEN RAISE EXCEPTION 'belgesi olmayan % vektör', n; END IF;
+  SELECT count(*) INTO n FROM public.exam_prep_nodes x WHERE NOT EXISTS (SELECT 1 FROM public.exam_preps p WHERE p.id = x.exam_prep_id);
+  IF n > 0 THEN RAISE EXCEPTION 'hazırlığı olmayan % adım', n; END IF;
+  SELECT count(*) INTO n FROM pg_constraint c WHERE c.contype = 'f' AND NOT c.convalidated AND c.connamespace = 'public'::regnamespace;
+  IF n > 0 THEN RAISE EXCEPTION 'doğrulanmamış % yabancı anahtar', n; END IF;
+  SELECT count(*) INTO n FROM public.document_embeddings WHERE embedding IS NULL;
+  RAISE NOTICE 'boş vektör: %', n;
+END $$;
+SQL
+
+adim "4/7 İzinler (yaklaşık) ve göç öncesi ölçüm"
+sql <<'SQL'
+-- Yedekte GRANT/REVOKE yok. Canlıdaki duruma yaklaşık: API rolleri okur; ziyaretçi is_admin'i çağıramaz.
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, anon;
+
+CREATE SCHEMA IF NOT EXISTS prova;
+CREATE TABLE IF NOT EXISTS prova.olcum (asama text, kim text, tablo text, sonuc text);
+CREATE TABLE IF NOT EXISTS prova.sabit (ad text PRIMARY KEY, deger text);
+-- Her kimlik × satır güvenliği açık her tablo: görünen satır sayısı ya da hata kodu. Kimlik etiketi kişisel veri taşımaz.
+CREATE OR REPLACE FUNCTION prova.cek(p_asama text) RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE u record; t record; n text;
+BEGIN
+  FOR u IN
+    SELECT 'ziyaretci' AS kim, NULL::uuid AS id, 'anon' AS rol
+    UNION ALL
+    SELECT 'ogrenci-' || row_number() OVER (ORDER BY x.created_at), x.id, 'authenticated'
+      FROM (SELECT id, created_at FROM auth.users ORDER BY created_at LIMIT 6) x
+  LOOP
+    FOR t IN
+      SELECT c.relname FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
+       WHERE ns.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1
+    LOOP
+      BEGIN
+        PERFORM set_config('request.jwt.claims', json_build_object('sub', u.id, 'role', u.rol)::text, true);
+        PERFORM set_config('request.jwt.claim.sub', coalesce(u.id::text, ''), true);
+        EXECUTE format('SET LOCAL ROLE %I', u.rol);
+        EXECUTE format('SELECT count(*)::text FROM public.%I', t.relname) INTO n;
+        RESET ROLE;
+      EXCEPTION WHEN OTHERS THEN
+        RESET ROLE;
+        n := 'HATA:' || SQLSTATE;
+      END;
+      INSERT INTO prova.olcum VALUES (p_asama, u.kim, t.relname, n);
+    END LOOP;
+  END LOOP;
+END $fn$;
+SELECT prova.cek('once');
+INSERT INTO prova.sabit VALUES
+  ('vektor', (SELECT count(*)::text FROM public.document_embeddings)),
+  ('vektor_ozet', (SELECT md5(string_agg(id::text, ',' ORDER BY id)) FROM public.document_embeddings)),
+  ('politika', (SELECT count(*)::text FROM pg_policies WHERE schemaname = 'public'))
+ON CONFLICT (ad) DO UPDATE SET deger = EXCLUDED.deger;
+SQL
+ziyaretci_once="$(say "BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.plans WHERE active = true; ROLLBACK;" | head -1)"
+echo "Ziyaretçinin gördüğü etkin plan (göçten önce): $ziyaretci_once"
+
+adim "5/7 Bekleyen göçleri sırayla uygula"
+uygulanan=0
+for dosya in $(ls supabase/migrations/*.sql | sort); do
+  surum="$(basename "$dosya" | cut -d_ -f1)"
+  [ "$surum" \> "$PROVA_SON_GOC" ] || continue
+  if [ "$surum" = "20261217190000" ] && [ "${PROVA_U1:-0}" != "1" ]; then
+    echo "atlandı (U1 birleşmeden uygulanmaz): $(basename "$dosya")"; continue
+  fi
+  baslangic=$(date +%s)
+  if ! psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -f "$dosya" > /tmp/prova-goc.log 2>&1; then
+    echo "::error::Göç düştü: $(basename "$dosya")"; tail -15 /tmp/prova-goc.log; exit 1
+  fi
+  echo "uygulandı ($(( $(date +%s) - baslangic )) sn): $(basename "$dosya")"
+  uygulanan=$((uygulanan + 1))
+done
+echo "Uygulanan göç: $uygulanan"
+[ "$uygulanan" -ge 11 ] || { echo "::error::Beklenen en az 11 göç uygulanmadı."; exit 1; }
+
+adim "6/7 Göç sonrası doğrulama"
+sql <<'SQL'
+SELECT prova.cek('sonra');
+DO $$
+DECLARE n bigint; v text; r record; pid uuid; sonra_sira integer; yeni uuid; m record; onceki integer;
+BEGIN
+  -- a) Erişim: göçten önce var olan her tablo × kimlik için görünen satır sayısı aynı.
+  SELECT count(*) INTO n FROM prova.olcum a JOIN prova.olcum b ON b.kim = a.kim AND b.tablo = a.tablo
+   WHERE a.asama = 'once' AND b.asama = 'sonra' AND a.sonuc IS DISTINCT FROM b.sonuc;
+  IF n > 0 THEN
+    FOR r IN SELECT a.kim, a.tablo, a.sonuc AS once, b.sonuc AS sonra FROM prova.olcum a JOIN prova.olcum b ON b.kim = a.kim AND b.tablo = a.tablo
+              WHERE a.asama = 'once' AND b.asama = 'sonra' AND a.sonuc IS DISTINCT FROM b.sonuc LIMIT 30 LOOP
+      RAISE NOTICE 'erişim farkı: % · % · önce % · sonra %', r.kim, r.tablo, r.once, r.sonra;
+    END LOOP;
+    RAISE EXCEPTION 'göçten sonra % tablo × kimlik için görünen satır sayısı değişti', n;
+  END IF;
+  -- b) Vektörler: sayı ve kimlik özeti aynı; eklentiler extensions şemasında; arama işlevi çalışıyor.
+  SELECT count(*)::text INTO v FROM public.document_embeddings;
+  IF v IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'vektor') THEN RAISE EXCEPTION 'vektör sayısı değişti'; END IF;
+  SELECT md5(string_agg(id::text, ',' ORDER BY id)) INTO v FROM public.document_embeddings;
+  IF v IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'vektor_ozet') THEN RAISE EXCEPTION 'vektör kimlikleri değişti'; END IF;
+  SELECT count(*) INTO n FROM pg_extension e JOIN pg_namespace ns ON ns.oid = e.extnamespace
+   WHERE e.extname IN ('vector', 'pg_trgm') AND ns.nspname <> 'extensions';
+  IF n > 0 THEN RAISE EXCEPTION 'vector ya da pg_trgm extensions şemasında değil'; END IF;
+  SELECT d.user_id, e.document_id INTO r FROM public.document_embeddings e JOIN public.documents d ON d.id = e.document_id LIMIT 1;
+  SELECT count(*) INTO n FROM public.match_document_chunks(
+    r.user_id, (SELECT embedding FROM public.document_embeddings WHERE document_id = r.document_id LIMIT 1), 5, 0::double precision, r.document_id);
+  IF n < 1 THEN RAISE EXCEPTION 'belge araması sonuç döndürmedi'; END IF;
+  RAISE NOTICE 'belge araması: % sonuç', n;
+  SELECT count(*) INTO n FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname IN ('document_embeddings_embedding_idx', 'schools_name_trgm') AND i.indisvalid;
+  RAISE NOTICE 'geçerli eklenti dizini: %', n;
+  -- c) Yol ekleme: araya giren adım sırayı bir kaydırır (geri alınır).
+  SELECT exam_prep_id INTO pid FROM public.exam_prep_nodes GROUP BY 1 HAVING count(*) > 3 LIMIT 1;
+  IF pid IS NOT NULL THEN
+    SELECT min(sort_order) INTO sonra_sira FROM public.exam_prep_nodes WHERE exam_prep_id = pid;
+    SELECT count(*) INTO n FROM public.exam_prep_nodes WHERE exam_prep_id = pid;
+    yeni := public.exam_path_insert_after(pid, sonra_sira, 'focused_practice', 'Prova adımı', 1, '{}'::jsonb);
+    IF (SELECT count(*) FROM public.exam_prep_nodes WHERE exam_prep_id = pid) <> n + 1 THEN RAISE EXCEPTION 'yol ekleme adım eklemedi'; END IF;
+    IF (SELECT sort_order FROM public.exam_prep_nodes WHERE id = yeni) <> sonra_sira + 1 THEN RAISE EXCEPTION 'yol ekleme sırası yanlış'; END IF;
+    DELETE FROM public.exam_prep_nodes WHERE id = yeni;
+    UPDATE public.exam_prep_nodes SET sort_order = sort_order - 1 WHERE exam_prep_id = pid AND sort_order > sonra_sira + 1;
+  ELSE
+    RAISE NOTICE 'yol ekleme sınanamadı: dört adımdan uzun hazırlık yok';
+  END IF;
+  -- d) Yanlışlar Defteri sayaçları (değer eski hâline döndürülür).
+  SELECT id, user_id, wrong_count, correct_streak, mastered_at INTO m FROM public.mistake_entries LIMIT 1;
+  IF m.id IS NOT NULL THEN
+    onceki := m.wrong_count;
+    PERFORM public.bump_mistake_wrong_count(m.id, m.user_id);
+    IF (SELECT wrong_count FROM public.mistake_entries WHERE id = m.id) <> onceki + 1 THEN RAISE EXCEPTION 'yanlış sayacı artmadı'; END IF;
+    UPDATE public.mistake_entries SET wrong_count = m.wrong_count, correct_streak = m.correct_streak, mastered_at = m.mastered_at WHERE id = m.id;
+  ELSE
+    RAISE NOTICE 'yanlış sayacı sınanamadı: defterde kayıt yok';
+  END IF;
+  -- e) Yeni tablolar tarayıcıya kapalı ya da yalnız sahibine açık.
+  SELECT count(*) INTO n FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
+   WHERE ns.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+     AND c.relname IN ('prep_jobs','exam_prep_nodes_archive','prep_lesson_spine','prep_teaching_memory','device_rewards','referral_rewards_v2','solve_question_starts','prep_topic_state','prep_decisions','rls_policy_backup_v2');
+  IF n > 0 THEN RAISE EXCEPTION 'satır güvenliği kapalı % yeni tablo', n; END IF;
+END $$;
+SQL
+ziyaretci_sonra="$(say "BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.plans WHERE active = true; ROLLBACK;" | head -1)"
+echo "Ziyaretçinin gördüğü etkin plan (göçten sonra): $ziyaretci_sonra"
+[ "$ziyaretci_once" = "$ziyaretci_sonra" ] && [ "$ziyaretci_sonra" -gt 0 ] || { echo "::error::Ziyaretçinin plan okuması göçten sonra değişti."; exit 1; }
+
+adim "7/7 Özet"
+say "SELECT 'politika: ' || (SELECT deger FROM prova.sabit WHERE ad = 'politika') || ' → ' || (SELECT count(*) FROM pg_policies WHERE schemaname = 'public')"
+say "SELECT 'sarılmamış auth çağrısı kalan politika: ' || count(*) FROM pg_policies WHERE schemaname = 'public' AND (coalesce(qual,'') || ' ' || coalesce(with_check,'')) ~ '(?<!SELECT )auth\.(uid|jwt|role)\(\)'"
+echo "PROVA GEÇTİ: yedek yüklendi, tutarlı; göçler uygulandı; erişim, vektörler, yol ekleme ve sayaçlar doğrulandı."
