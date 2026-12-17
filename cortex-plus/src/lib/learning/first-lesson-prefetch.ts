@@ -12,6 +12,7 @@ import { difficultyFromFamiliarity } from "@/lib/learning/lesson-open";
 import { buildingPayload } from "@/lib/learning/lesson-build";
 import { creditIdempotencyKeyForStart } from "@/lib/learning/attempt-lifecycle";
 import { DEFAULT_FAMILIARITY, DEFAULT_MOOD, parseFamiliarity, type Familiarity } from "@/lib/learning/session-signals";
+import { canIssuePrefetch } from "@/lib/credits/cost-cap";
 
 /**
  * İlk dersin önden yazımı (10 Aralık 2026, T-2; ürün sahibinin kararı). "Önceden üretim yok" kuralının (3 Aralık 2026)
@@ -110,6 +111,8 @@ export type FirstLessonFacts = {
   spendable: number;
   breakerTripped: boolean;
   protectionActive: boolean;
+  /** K1: aylık maliyet tavanı doldu (yalnız credit_tariff_v2 açıkken). */
+  costCapReached?: boolean;
   /** İç isteği imzalayacak sır var mı. */
   canSign: boolean;
 };
@@ -130,6 +133,7 @@ export function decideFirstLessonPrefetch(facts: FirstLessonFacts): FirstLessonD
   if (!(facts.spendable >= CREDIT_COSTS.lesson)) return { ok: false, reason: "insufficient_credits" };
   if (facts.breakerTripped) return { ok: false, reason: "spend_cap" };
   if (facts.protectionActive) return { ok: false, reason: "protection_mode" };
+  if (facts.costCapReached) return { ok: false, reason: "cost_cap" };
   return { ok: true, nodeId: facts.lessonNode.id };
 }
 
@@ -192,11 +196,12 @@ export async function loadFirstLessonFacts(
       node?.session_meta && typeof node.session_meta === "object"
         ? String((node.session_meta as { topicTitle?: unknown }).topicTitle ?? "")
         : "";
-    const [opened, spendable, breaker, protection] = await Promise.all([
+    const [opened, spendable, breaker, protection, prefetchAllowed] = await Promise.all([
       node ? countRows(service.from("exam_prep_node_attempts").select("id").eq("node_id", node.id).limit(1)) : Promise.resolve(0),
       spendableCredits(service, input.userId),
       spendBreakerState(service).then((state) => state.tripped),
       heavyAiProtectionActive(service),
+      canIssuePrefetch(service, input.userId).catch(() => true),
     ]);
     return {
       facts: {
@@ -208,6 +213,7 @@ export async function loadFirstLessonFacts(
         spendable,
         breakerTripped: breaker,
         protectionActive: protection,
+        costCapReached: !prefetchAllowed,
         canSign: Boolean(secret()),
       },
       lessonMeta: node?.session_meta ?? null,

@@ -27,7 +27,7 @@ export const WELCOME_CREDITS = 25;
  * Adımı farklı anlat 1, İki şık ipucu ve ikiz soru 0, düello / Soru-Cevap / odaklı pratik / son kontrol / zayıf nokta /
  * tanı testi 4, kartlarla tekrar 3, resimli Video ders 20. Öğretmenin yanıtını sesli okuma sohbet gibi 1.
  */
-export const CREDIT_COSTS = {
+export const CREDIT_COSTS_V1 = {
   /** Sohbet / Eğitmene Sor (mesaj başı; /ogretmen ve ders içi). */
   chat_message: 1,
   /** Ders adımını farklı anlat (sohbet gibi). */
@@ -71,7 +71,51 @@ export const CREDIT_COSTS = {
   skip_step: 0,
 } as const;
 
-export type FeatureKey = keyof typeof CREDIT_COSTS;
+/** Bugünkü tarife (bayrak `credit_tariff_v2` kapalıyken). Ekranlar ve tablolar bunu okur. */
+export const CREDIT_COSTS = CREDIT_COSTS_V1;
+
+/**
+ * K1 (17 Aralık 2026): yeni tarife, yalnız `credit_tariff_v2` bu kullanıcıda açıkken. Paket kredileri ve fiyatlar aynı;
+ * değişen kalemler: ders 5 → 6, tahta 5 → 25, podcast 15 → 30, resimli video 20 → 40. Sesli okuma her başlayan
+ * 150 karakter için 1 (`tutorSpeechCreditsV2`), taranmış/fotoğraf belge her başlayan 3 sayfa için 1, en az 2
+ * (`scannedDocumentCreditsV2`), iki şık ipucu ve ikiz soru günlük ücretsiz haktan sonra 1 (`HINT_DAILY_FREE_V2`).
+ */
+export const CREDIT_COSTS_V2 = {
+  ...CREDIT_COSTS_V1,
+  lesson: 6,
+  board_lesson: 25,
+  podcast: 30,
+  video_lesson: 40,
+} as const;
+
+export type CreditTariff = "v1" | "v2";
+
+export function creditCostsFor(tariff: CreditTariff): Readonly<Record<FeatureKey, number>> {
+  return tariff === "v2" ? CREDIT_COSTS_V2 : CREDIT_COSTS_V1;
+}
+
+/** K1: sesli okumada her başlayan 150 karakter 1 kredi. */
+export const TUTOR_SPEECH_CHARS_PER_CREDIT_V2 = 150;
+export function tutorSpeechCreditsV2(chars: number): number {
+  const count = Math.max(0, Math.floor(chars));
+  return count === 0 ? 0 : Math.ceil(count / TUTOR_SPEECH_CHARS_PER_CREDIT_V2);
+}
+
+/** K1: taranmış ya da fotoğraf belge her başlayan 3 sayfa 1 kredi, en az 2; 150 sayfa sınırı aynı. */
+export function scannedDocumentCreditsV2(pages: number): DocumentUploadCost {
+  const base = documentUploadCost(pages);
+  if (!base.ok) return base;
+  return { ...base, credits: Math.max(2, Math.ceil(base.pages / 3)) };
+}
+
+/** K1: iki şık ipucu ve ikiz soru günlük ücretsiz hak (ücretli 10, ücretsiz 3); sonrası 1 kredi. */
+export const HINT_DAILY_FREE_V2 = { paid: 10, free: 3 } as const;
+export const HINT_OVERAGE_CREDITS_V2 = 1;
+
+/** K1: tahta dersinde seslendirilen satır sınırı (bayrak açıkken 80 → 40). */
+export const BOARD_AUDIO_MAX_LINES_V2 = 40;
+
+export type FeatureKey = keyof typeof CREDIT_COSTS_V1;
 
 /** Belge yükleme (ders yolu iskeleti dahil): toplam sayfa / fotoğraf sayfası eşdeğerine göre kademeli. */
 export const DOCUMENT_UPLOAD_TIERS = [
@@ -224,14 +268,14 @@ export function featureForAction(code: ActionCode): FeatureKey | "document_uploa
  * (kademe; 150'yi aşan belge için `null` — çağıran kredi düşmeden reddeder). Öteki işlerde `quantity` yok sayılır:
  * tarife iş başınadır.
  */
-export function actionCreditCost(code: ActionCode, quantity = 1): number | null {
+export function actionCreditCost(code: ActionCode, quantity = 1, tariff: CreditTariff = "v1"): number | null {
   const feature = featureForAction(code);
   if (feature === null) return 0;
   if (feature === "document_upload") {
     const cost = documentUploadCost(quantity);
     return cost.ok ? cost.credits : null;
   }
-  const unit = CREDIT_COSTS[feature];
+  const unit = creditCostsFor(tariff)[feature];
   if (feature === "question_solve") return unit * Math.min(Math.max(Math.trunc(quantity) || 1, 1), 20);
   return unit;
 }
@@ -320,6 +364,19 @@ export const CREDIT_TABLE_ORDER: readonly FeatureKey[] = [
 ];
 
 export type CreditTableRow = { key: FeatureKey | "document_upload"; label: string; credits: string };
+
+/**
+ * K1: yönetimdeki tarife tablosunun yeni tarife sütunu (bayrak `credit_tariff_v2`). Değişmeyen kalemde aynı yazı.
+ */
+export function creditCostV2Label(key: FeatureKey | "document_upload"): string {
+  if (key === "document_upload") return "Metin katmanlı aynı · taranmış/fotoğraf her başlayan 3 sayfa 1, en az 2";
+  if (key === "tutor_speech") return `Her başlayan ${TUTOR_SPEECH_CHARS_PER_CREDIT_V2} karakter 1 Kredi`;
+  if (key === "two_option_hint" || key === "twin_question") {
+    return `Günde ${HINT_DAILY_FREE_V2.paid} (ücretli) / ${HINT_DAILY_FREE_V2.free} (ücretsiz) ücretsiz, sonra ${HINT_OVERAGE_CREDITS_V2} Kredi`;
+  }
+  if (key === "live_voice_minute") return `${CREDIT_COSTS_V2[key]} Kredi / dk`;
+  return creditLabel(CREDIT_COSTS_V2[key]);
+}
 
 /** Arayüz ve pazarlama tablosu: tek kaynaktan, belge kademeleri dahil. */
 export function creditCostTable(): CreditTableRow[] {

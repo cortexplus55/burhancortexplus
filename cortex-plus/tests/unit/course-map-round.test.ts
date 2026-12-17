@@ -23,7 +23,7 @@ vi.mock("@/lib/api/guards", async (importOriginal) => {
 });
 vi.mock("@/lib/admin/feature-flags", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/admin/feature-flags")>();
-  return { ...actual, isFeatureEnabled: async () => true };
+  return { ...actual, isFeatureEnabled: async (_service: unknown, key: string) => key !== "credit_tariff_v2" };
 });
 
 import { MAX_OUTLINE_CALLS, runCourseMapRound } from "@/lib/documents/pdf-learning-v2";

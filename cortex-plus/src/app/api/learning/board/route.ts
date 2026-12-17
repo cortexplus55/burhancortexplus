@@ -9,6 +9,8 @@ import { authorBoard, type BoardResult } from "@/lib/board/generate";
 import { boardAudience } from "@/lib/board/audience";
 import { BOARD_ACTION_CODE } from "@/lib/board/copy";
 import { createBoardToken } from "@/lib/board/token";
+import { creditTariff } from "@/lib/credits/tariff";
+import { BOARD_AUDIO_MAX_LINES_V2 } from "@/lib/credits/config";
 import { saveBoardLesson } from "@/lib/board/store";
 
 /**
@@ -179,7 +181,13 @@ export async function POST(request: Request) {
     boardId,
     mode: "board",
     model: result.model,
-    token: createBoardToken(userId, boardId, result.model.speech),
+    token: createBoardToken(
+      userId,
+      boardId,
+      result.model.speech,
+      Date.now(),
+      (await creditTariff(service, userId)) === "v2" ? BOARD_AUDIO_MAX_LINES_V2 : undefined,
+    ),
     teacherName: character.name,
     saved,
   });

@@ -78,6 +78,12 @@ const KNOWN = [
       "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
   },
   {
+    key: "credit_tariff_v2",
+    label: "Yeni kredi tarifesi (K1)",
+    description:
+      "Açıkken: ders 6, tahta 25 (sesli satır 40), podcast 30, resimli video 40 kredi; sesli okuma 150 karakterde 1; taranmış/fotoğraf belge 3 sayfada 1 (en az 2); iki şık ipucu ve ikiz soru günlük ücretsiz haktan sonra 1. Saatte 300 krediden fazlasına kısa bekleme; aylık maliyet tavanı dolunca önden hazırlama durur; Redis yokken ücretsizde pahalı işler durur. Önce yalnız kendi hesabında aç (pilot). Paket kredileri ve fiyatlar değişmez.",
+  },
+  {
     key: "weekly_survey",
     label: "Haftalık kısa anket",
     description:
