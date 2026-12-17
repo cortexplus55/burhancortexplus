@@ -436,9 +436,10 @@ describe("bekçi: tek istisna", () => {
   it("kredisiz yazım (`charge: false`) yalnız önden yazım kolunda ve K4 ilk konu istisnasında", () => {
     const generation = read("src/lib/learning/node/generation.ts");
     // K4 (17 Aralık 2026): ücretsiz planda ilk hazırlığın ilk konusu da kredisiz (bayrak free_daily_credits).
-    expect(generation).toContain("...(prefetch || freeFirstTopic ? { charge: false } : {})");
+    expect(generation).toContain("...(prefetch ? { charge: false } : {})");
+    expect(generation).toContain("...(freeFirstTopic ? { charge: false } : {})");
     expect(generation).toContain("firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id })");
-    expect(generation.match(/charge: false/g)).toHaveLength(1);
+    expect(generation.match(/charge: false/g)).toHaveLength(2);
     const runner = read("src/lib/learning/node/first-lesson.ts");
     expect(runner).toContain('if (kind !== "lesson" || !teachingV2 || !isFirstLessonPrefetchNode(node.session_meta)) return skipped("not_first_lesson")');
   });
