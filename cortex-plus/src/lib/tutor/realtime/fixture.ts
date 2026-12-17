@@ -89,6 +89,7 @@ export function fixtureTurnDeps() {
   const state = shared();
   return voiceTurnDeps(FIXTURE_SERVICE, FIXTURE_USER_ID, {
     documents: false,
+    screen: false,
     record: async (row) => {
       state.log.push({ at: new Date().toISOString(), sessionId: null, usage: row, messages: 0 });
       console.info("voice_fixture_usage", row);

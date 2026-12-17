@@ -50,6 +50,7 @@ import { rewardCloneReferral } from "@/lib/learning/viral-clone-reward";
 import { notifyBlindSpots, notifyTopicLearned } from "@/lib/notifications/events";
 import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import type { NodeContext } from "./context";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
@@ -588,6 +589,17 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     };
     return { ok: true, body };
   };
+
+  // G3 (bayrak moderation_v2): hazırlık yolundaki sözlünün cevapları hakem notlamadan önce denetlenir. Kriz ya da
+  // zararlı istekte notlanmaz (kayıt açık kalır), güvenli cevap döner; adımın kredisi açılışta alınmıştı, ek kesinti yok.
+  if (kind === "oral" && attempt.status !== "completed") {
+    const oralText = Object.values(answersForClaim ?? {})
+      .filter((value): value is string => typeof value === "string")
+      .join("\n\n")
+      .slice(0, 8000);
+    const screen = oralText ? await screenStudentInput(service, { userId, text: oralText, scope: "oral" }) : { blocked: false as const };
+    if (screen.blocked) return blockedInputResponse(screen);
+  }
 
   // Çift notlandırma yok: tamamlama, kaydı `complete_request_id` ile sahiplenir. Sahiplenilmiş açık
   // kayıt "notlanıyor" demektir; ikinci istek yeniden notlamaz, yalnız "bekle" der.

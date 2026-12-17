@@ -10,6 +10,7 @@ import { boardAudience } from "@/lib/board/audience";
 import { BOARD_ACTION_CODE } from "@/lib/board/copy";
 import { createBoardToken } from "@/lib/board/token";
 import { saveBoardLesson } from "@/lib/board/store";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 
 /**
  * "Tahtada anlat" (11 Aralık 2026): öğretmen soruyu tahtada çizerek anlatır. Model SVG değil, doğrulanmış bir adım
@@ -119,6 +120,10 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { question, prepId, solution, requestId } = parsed.data;
+
+  // G3 (bayrak moderation_v2): kriz ya da zararlı istekte tahta yazılmaz, kredi düşmez.
+  const screen = await screenStudentInput(service, { userId, text: question, scope: "board", request });
+  if (screen.blocked) return blockedInputResponse(screen);
 
   // Kredi ayrılmadan önce: hazırlık başkasınınsa ya da yoksa ücret yok.
   const prep = prepId ? await loadPrepContext(service, userId, prepId, question) : null;
