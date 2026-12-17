@@ -7,7 +7,10 @@ import { CtaArrow } from "@/components/ui/cta-arrow";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { cn } from "@/lib/utils";
-import { rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
+import { rowVerdict, rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
+import { uiV2 } from "@/lib/ui-v2/flags";
+import { examResultBar, EXAM_RESULT_COPY } from "@/lib/learning/mock-exam/result-view";
+import "@/styles/ui-v2-deneme.css";
 import {
   buildNextSteps,
   multiMcqScoringNote,
@@ -27,7 +30,11 @@ export default async function ExamPrepSonucPage({
   const { prepId } = await params;
   const query = await searchParams;
   const { supabase, user } = await requireStudentArea();
-  const shell = await loadParityShellProps(supabase, user.id, user.email);
+  const [shell, deneme] = await Promise.all([
+    loadParityShellProps(supabase, user.id, user.email),
+    // P11 (ui.v2.deneme): büyük puan, soru başına çubuk, tek "Yanlışlarımı çalış".
+    uiV2("deneme", user.id),
+  ]);
 
   const { data: prep } = await supabase
     .from("exam_preps")
@@ -119,9 +126,14 @@ export default async function ExamPrepSonucPage({
   const { data: reviews } = attempt
     ? await supabase
         .from("practice_exam_item_reviews")
-        .select("is_correct, verdict")
+        .select("question_id, is_correct, verdict")
         .eq("attempt_id", attempt.id)
     : { data: [] };
+  // Soru sırası yalnız yeni görünümde (soru başına çubuk); bayrak kapalıyken sorgu yok.
+  const { data: questionOrder } =
+    deneme && attempt?.exam_id
+      ? await supabase.from("practice_exam_questions").select("id").eq("exam_id", attempt.exam_id).order("sort_order")
+      : { data: null };
 
   // Açık uçlu cevap kısmi puan alabilir (17 Ekim 2026); yanlış sayılmaz, ayrı gösterilir. Sayım notlandırma ve
   // inceleme ekranıyla aynı işlevden (30 Ekim 2026, Paket I #7).
@@ -168,6 +180,23 @@ export default async function ExamPrepSonucPage({
           Çalışma yoluna dön
         </Link>
 
+        {deneme ? (
+          <ExamResultV2
+            prepId={prepId}
+            examId={attempt.exam_id as string}
+            title={`${prep.title} · yazılı deneme`}
+            score={scoreNum}
+            bar={examResultBar(
+              ((questionOrder ?? []) as Array<{ id: string }>).map((q) => q.id),
+              ((reviews ?? []) as Array<{ question_id: string; is_correct: boolean; verdict?: string | null }>).map((r) => ({
+                questionId: r.question_id,
+                verdict: rowVerdict(r),
+              })),
+            )}
+            needsWork={wrong + blank + partial}
+            target={target == null ? null : band.text}
+          />
+        ) : (
         <section className="pm-card mt-6 rounded-3xl p-8 text-center">
           <p className="text-xs font-semibold tracking-widest text-[color:var(--cp-gold,#f4ae0b)]">
             DENEME SONUCU
@@ -208,6 +237,7 @@ export default async function ExamPrepSonucPage({
             )}
           </p>
         </section>
+        )}
 
         <div className={cn("mt-4 grid grid-cols-2 gap-3", partial ? "sm:grid-cols-5" : "sm:grid-cols-4")}>
           {[
@@ -293,6 +323,7 @@ export default async function ExamPrepSonucPage({
           </section>
         ) : null}
 
+        {deneme ? null : (
         <div className="mt-6 flex flex-col gap-2">
           <Link
             href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele`}
@@ -316,6 +347,7 @@ export default async function ExamPrepSonucPage({
             Hazırlık durumunu gör
           </Link>
         </div>
+        )}
 
         {hasMulti ? (
           <p className="mt-4 text-center text-xs text-[color:var(--cp-muted)]">
@@ -330,5 +362,57 @@ export default async function ExamPrepSonucPage({
         ) : null}
       </div>
     </ParitySorShell>
+  );
+}
+
+/** P11 (ui.v2.deneme): büyük puan, soru başına çubuk, tek ana düğme; öbür yollar sade bağlantı. */
+function ExamResultV2({
+  prepId,
+  examId,
+  title,
+  score,
+  bar,
+  needsWork,
+  target,
+}: {
+  prepId: string;
+  examId: string;
+  title: string;
+  score: number | null;
+  bar: ReturnType<typeof examResultBar>;
+  needsWork: number;
+  target: string | null;
+}) {
+  const review = `/deneme-sinavlari/${prepId}/deneme/${examId}/incele`;
+  return (
+    <section className="cx-exam-result mt-6" data-exam-result-v2="">
+      <div>
+        <p className="cx-exam-result-of">{title}</p>
+        <p className="cx-exam-result-score">{score ?? "—"}</p>
+        <p className="cx-exam-result-of">{EXAM_RESULT_COPY.outOf}</p>
+      </div>
+      {bar.cells.length ? (
+        <div>
+          <div className="cx-exam-result-bar" role="img" aria-label={bar.label}>
+            {bar.cells.map((cell, i) => (
+              <span key={i} data-verdict={cell} />
+            ))}
+          </div>
+          <p className="cx-exam-result-legend" aria-hidden>
+            {bar.legend.map((item) => (
+              <span key={item}>{item}</span>
+            ))}
+          </p>
+        </div>
+      ) : null}
+      {target ? <p className="cx-exam-result-of">{target}</p> : null}
+      <Link className="cx-exam-result-cta" href={needsWork > 0 ? `${review}?filtre=yanlis` : review} data-exam-result-cta="">
+        {needsWork > 0 ? EXAM_RESULT_COPY.study : EXAM_RESULT_COPY.review}
+      </Link>
+      <div className="cx-exam-result-links">
+        <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`}>{EXAM_RESULT_COPY.again}</Link>
+        <Link href={`/deneme-sinavlari/${prepId}/degerlendirme`}>{EXAM_RESULT_COPY.readiness}</Link>
+      </div>
+    </section>
   );
 }

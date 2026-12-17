@@ -154,6 +154,7 @@ export function ExamQuestionReviewClient({
   score: initialScore,
   questions: initialQuestions,
   reviews: initialReviews,
+  initialFilter = "all",
 }: {
   prepId: string;
   examId: string;
@@ -161,12 +162,14 @@ export function ExamQuestionReviewClient({
   score: number | null;
   questions: QuestionItem[];
   reviews: ReviewItem[];
+  /** P11: sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar (`?filtre=yanlis`). */
+  initialFilter?: "all" | "correct" | "wrong";
 }) {
   // Bildirilip düzeltilen soru (Paket J2 #10) sayfa yenilenmeden yerinde güncellenir.
   const [score, setScore] = useState(initialScore);
   const [questions, setQuestions] = useState(initialQuestions);
   const [reviews, setReviews] = useState(initialReviews);
-  const [filter, setFilter] = useState<"all" | "correct" | "wrong">("all");
+  const [filter, setFilter] = useState<"all" | "correct" | "wrong">(initialFilter);
 
   const reviewMap = useMemo(() => {
     return new Map(reviews.map((r) => [r.question_id, r]));
@@ -187,7 +190,7 @@ export function ExamQuestionReviewClient({
   }, [filter, questions, reviewMap]);
 
   return (
-    <div className="cp-exam-suite-container max-w-4xl mx-auto px-4 py-6 space-y-6">
+    <div className="cp-exam-suite-container exam-review-root max-w-4xl mx-auto px-4 py-6 space-y-6">
       {/* Top Navigation Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-[var(--cp-border)]">
         <Link
@@ -212,8 +215,8 @@ export function ExamQuestionReviewClient({
       </div>
 
       {/* Header Summary Hero */}
-      <div className="rounded-3xl border border-[var(--cp-border)] bg-[var(--cp-surface)] backdrop-blur-xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 bg-action-soft rounded-full blur-3xl pointer-events-none" />
+      <div className="exam-review-hero rounded-3xl border border-[var(--cp-border)] bg-[var(--cp-surface)] backdrop-blur-xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+        <div className="exam-review-glow absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 bg-action-soft rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div>
@@ -335,7 +338,7 @@ export function ExamQuestionReviewClient({
           return (
             <div
               key={question.id}
-              className="rounded-3xl border border-[var(--cp-border)] bg-surface-1 backdrop-blur-xl p-6 sm:p-7 shadow-xl space-y-5 relative overflow-hidden"
+              className="exam-review-item rounded-3xl border border-[var(--cp-border)] bg-surface-1 backdrop-blur-xl p-6 sm:p-7 shadow-xl space-y-5 relative overflow-hidden"
             >
               {/* Card Header: Question Number & Result Verdict */}
               <div className="flex items-center justify-between gap-3">

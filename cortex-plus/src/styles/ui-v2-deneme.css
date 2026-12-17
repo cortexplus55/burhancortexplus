@@ -1,0 +1,189 @@
+/*
+  P11 (17 Aralık 2026, bayrak `ui.v2.deneme`): deneme koşucusu, soru soru inceleme ve sonuç. Bayrak kapalıyken
+  sarmalayıcı yok, kuralların hiçbiri eşleşmez. Bulanıklık ve sabit renk yerine --cx-* token'ları; sonsuz yanıp sönme
+  yok. Şıklar P10 (ui.v2.sik).
+*/
+
+/* Koşucu: üst çubuk opak, bulanıklık yok. */
+[data-ui~="deneme"] .mock-exam-topbar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--cx-bg-0);
+  border-bottom-color: var(--cx-bg-2);
+}
+[data-ui~="deneme"] .mock-exam-root [class*="hover:bg-white/5"]:hover {
+  background: var(--cx-bg-2);
+}
+[data-ui~="deneme"] .mock-exam-timer[data-timer="warn"] {
+  color: var(--cx-warning);
+}
+[data-ui~="deneme"] .mock-exam-timer[data-timer="urgent"] {
+  color: var(--cx-danger);
+  animation: none;
+}
+[data-ui~="deneme"] .mock-exam-root [aria-label="Sınavdan çık"] {
+  color: var(--cx-danger);
+}
+
+/* LessonV3 gibi ilerleme çizgisi: 6 px hap, iz bg-1, dolgu imza gradyanı. */
+[data-ui~="deneme"] .mock-exam-progress {
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-1);
+}
+[data-ui~="deneme"] .mock-exam-progress > div {
+  border-radius: inherit;
+  background: var(--cx-gradient-signature);
+}
+
+/* Soru kartı: kenarlıksız, basamak rengiyle. */
+[data-ui~="deneme"] .mock-exam-card {
+  border: 0;
+  border-radius: 24px;
+  background: var(--cx-bg-1);
+}
+[data-ui~="deneme"] .mock-exam-chip {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+}
+
+/* Açık uçlu cevap: yazarken alt çubuk akışa iner (klavye metin kutusunu ve gönder düğmesini örtmez). */
+[data-ui~="deneme"] .mock-exam-answer {
+  scroll-margin-bottom: 9rem;
+  border-color: var(--cx-bg-3);
+  background: var(--cx-bg-0);
+}
+[data-ui~="deneme"] .mock-exam-root:has(.mock-exam-answer:focus) .mock-exam-footer {
+  position: static;
+  margin-top: 16px;
+}
+[data-ui~="deneme"] .mock-exam-root:has(.mock-exam-answer:focus) {
+  padding-bottom: 16px;
+}
+[data-ui~="deneme"] .mock-exam-footer {
+  border-top-color: var(--cx-bg-2);
+  background: var(--cx-bg-0);
+}
+
+/* Soru soru inceleme: bulanıklık, süs parıltısı ve gölge yok; sabit renkler token'a. */
+[data-ui~="deneme"] .exam-review-hero,
+[data-ui~="deneme"] .exam-review-item {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  border: 0;
+  background: var(--cx-bg-1);
+}
+[data-ui~="deneme"] .exam-review-glow {
+  display: none;
+}
+[data-ui~="deneme"] .exam-review-root [class*="shadow-"] {
+  box-shadow: none;
+}
+[data-ui~="deneme"] .exam-review-root [class*="text-emerald-"],
+[data-ui~="deneme"] .exam-review-root [class*="hover:text-emerald-"]:hover {
+  color: var(--cx-success);
+}
+[data-ui~="deneme"] .exam-review-root [class*="text-rose-"],
+[data-ui~="deneme"] .exam-review-root [class*="hover:text-rose-"]:hover {
+  color: var(--cx-danger);
+}
+[data-ui~="deneme"] .exam-review-root [class*="text-amber-"],
+[data-ui~="deneme"] .exam-review-root [class*="text-violet-"] {
+  color: var(--cx-text-primary);
+}
+[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-950"],
+[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-500/"] {
+  background: var(--cx-success-weak);
+  border-color: transparent;
+}
+[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-400"],
+[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-500 "],
+[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-600"] {
+  background: var(--cx-success);
+  color: var(--cx-text-inverted);
+}
+[data-ui~="deneme"] .exam-review-root [class*="bg-rose-400"],
+[data-ui~="deneme"] .exam-review-root [class*="bg-rose-500"],
+[data-ui~="deneme"] .exam-review-root [class*="bg-rose-600"] {
+  background: var(--cx-danger);
+  color: var(--cx-text-inverted);
+}
+[data-ui~="deneme"] .exam-review-root [class*="bg-amber-400"] {
+  background: var(--cx-warning);
+}
+[data-ui~="deneme"] .exam-review-root [class*="bg-amber-500/"] {
+  background: var(--cx-warning-weak, var(--cx-bg-2));
+  border-color: transparent;
+}
+
+/* Sonuç: büyük puan, soru başına çubuk, tek düğme. */
+.cx-exam-result {
+  display: grid;
+  gap: 20px;
+  padding: 28px 20px;
+  border-radius: 24px;
+  background: var(--cx-bg-1);
+  text-align: center;
+}
+.cx-exam-result-score {
+  font: var(--cx-t-num-l, 700 3.5rem / 1 var(--cx-font-sans));
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-text-primary);
+}
+.cx-exam-result-of {
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-15, inherit);
+}
+.cx-exam-result-bar {
+  display: flex;
+  gap: 4px;
+  height: 10px;
+}
+.cx-exam-result-bar > span {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-3);
+}
+.cx-exam-result-bar > span[data-verdict="dogru"] {
+  background: var(--cx-success);
+}
+.cx-exam-result-bar > span[data-verdict="kismen"] {
+  background: var(--cx-warning);
+}
+.cx-exam-result-bar > span[data-verdict="yanlis"] {
+  background: var(--cx-danger);
+}
+.cx-exam-result-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 16px;
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-13, inherit);
+}
+.cx-exam-result-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  border-radius: var(--cx-radius-max);
+  background: var(--c-action);
+  color: var(--c-on-action);
+  font-weight: 700;
+}
+.cx-exam-result-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+}
+.cx-exam-result-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--cx-text-secondary);
+}

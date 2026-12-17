@@ -450,8 +450,10 @@ export function ParityExamRunner({
         </button>
 
         <div
+          // P11 (ui.v2.deneme): görünüm kancası; renkler bayrak açıkken token'dan.
+          data-timer={timerUrgent ? "urgent" : timerWarn ? "warn" : "ok"}
           className={cn(
-            "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-base font-bold tabular-nums",
+            "mock-exam-timer inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-base font-bold tabular-nums",
             timerUrgent && "text-[color:var(--pm-danger,#ef4444)] animate-pulse",
             timerWarn && "text-[color:#f59e0b]",
             !timerWarn && !timerUrgent && "text-[color:var(--cp-text)]",
@@ -476,7 +478,7 @@ export function ParityExamRunner({
       </header>
 
       <div
-        className="mt-0 h-[3px] bg-[color:color-mix(in_srgb,var(--c-action)_20%,transparent)]"
+        className="mock-exam-progress mt-0 h-[3px] bg-[color:color-mix(in_srgb,var(--c-action)_20%,transparent)]"
         aria-hidden
       >
         <div
@@ -498,9 +500,9 @@ export function ParityExamRunner({
       </p>
 
       {/* Soru kartı */}
-      <article className="mt-4 rounded-[20px] border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-4 sm:p-6">
+      <article className="mock-exam-card mt-4 rounded-[20px] border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-4 sm:p-6">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-[color:var(--cp-muted)]">
+          <span className="mock-exam-chip rounded-full bg-white/5 px-2.5 py-1 text-xs text-[color:var(--cp-muted)]">
             Soru {index + 1}
           </span>
           <span className="rounded-full bg-[color:color-mix(in_srgb,var(--c-action)_20%,transparent)] px-2.5 py-1 text-xs text-[color:var(--cp-text)]">
@@ -622,7 +624,7 @@ export function ParityExamRunner({
           {(type === "short_answer" || type === "open") && (
             <div>
               <textarea
-                className="w-full resize-y rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 py-3 text-[15px] leading-relaxed"
+                className="mock-exam-answer w-full resize-y rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 py-3 text-[15px] leading-relaxed"
                 rows={type === "open" ? 8 : 3}
                 value={typeof selected === "string" ? selected : ""}
                 onChange={(e) => setAnswer(e.target.value)}
@@ -641,7 +643,7 @@ export function ParityExamRunner({
       </article>
 
       {/* Alt çubuk */}
-      <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-[color:var(--cp-border)] bg-[color:var(--cp-bg)] pb-[env(safe-area-inset-bottom)]">
+      <footer className="mock-exam-footer fixed inset-x-0 bottom-0 z-20 border-t border-[color:var(--cp-border)] bg-[color:var(--cp-bg)] pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
           <button
             type="button"

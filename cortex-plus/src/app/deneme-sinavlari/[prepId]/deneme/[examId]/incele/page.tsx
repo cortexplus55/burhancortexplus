@@ -10,6 +10,9 @@ import { scoringKeyTerms } from "@/lib/learning/mock-exam/key-terms";
 import { rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
 import { parseStoredFirstError, parseStoredSteps, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
 import { parseRedPen, type RedPen } from "@/lib/learning/mock-exam/red-pen";
+import { uiV2 } from "@/lib/ui-v2/flags";
+import { UiScope } from "@/lib/ui-v2/scope";
+import "@/styles/ui-v2-deneme.css";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Soru inceleme" };
@@ -50,12 +53,19 @@ function reviewFeedback(raw: unknown): ReviewFeedback | null {
 
 export default async function ExamQuestionReviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ prepId: string; examId: string }>;
+  searchParams: Promise<{ filtre?: string }>;
 }) {
   const { prepId, examId } = await params;
+  // P11: sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar.
+  const { filtre } = await searchParams;
   const { supabase, user } = await requireStudentArea();
-  const shell = await loadParityShellProps(supabase, user.id, user.email);
+  const [shell, deneme] = await Promise.all([
+    loadParityShellProps(supabase, user.id, user.email),
+    uiV2("deneme", user.id),
+  ]);
 
   const { data: exam } = await supabase
     .from("practice_exams")
@@ -214,14 +224,17 @@ export default async function ExamQuestionReviewPage({
         </p>
       ) : null}
 
-      <ExamQuestionReviewClient
-        prepId={prepId}
-        examId={examId}
-        examTitle={exam.title ?? "Deneme Sınavı"}
-        score={attempt?.score != null ? Number(attempt.score) : null}
-        questions={mappedQuestions}
-        reviews={mappedReviews}
-      />
+      <UiScope keys={deneme ? ["deneme"] : []}>
+        <ExamQuestionReviewClient
+          prepId={prepId}
+          examId={examId}
+          examTitle={exam.title ?? "Deneme Sınavı"}
+          score={attempt?.score != null ? Number(attempt.score) : null}
+          questions={mappedQuestions}
+          reviews={mappedReviews}
+          initialFilter={filtre === "yanlis" ? "wrong" : "all"}
+        />
+      </UiScope>
     </ParitySorShell>
   );
 }
