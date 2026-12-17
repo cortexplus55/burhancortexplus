@@ -1776,6 +1776,12 @@ html.cx-native .cx-skel--web {
      12 + (62 − 54) / 2 = 16) arasındaki fark. */
   --cxm-ask-drop: 70px;
 }
+/* Hareket sürerken (küçülme / açılma, ~280 ms) çubuk dokunma hedefi değildir: yolu üstünde kalan alt sekmeye
+   dokunuş sekmeye gider (17 Aralık 2026). Görünüm değişmez. */
+.cxm-askbar[data-moving],
+.cxm-askbar[data-moving] * {
+  pointer-events: none;
+}
 .cxm-askbar {
   position: fixed;
   left: 12px;

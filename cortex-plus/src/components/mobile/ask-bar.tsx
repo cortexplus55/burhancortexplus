@@ -14,6 +14,14 @@ import "@/styles/mobile.css";
 
 /** Kökte (`<html>`) yazılan durum: alt çubuk yuvarlağa yer açar (`mobile.css`). Bileşen yokken öznitelik yok. */
 export const ASK_BAR_STATE_ATTR = "data-askbar-state";
+/**
+ * Küçülme / açılma hareketinin süresi (CSS `--cxm-ask-morph` ile aynı) ve hareket boyunca çubuğa konan işaret.
+ * 17 Aralık 2026 (ölçüldü, 360 ve 430 px): hareketin ortasında ~35-50 ms boyunca çubuk alt sekmelerin ("Ana Sayfa",
+ * "Sınavlar") üstünden geçiyor; o anda sekmeye dokunan öğrenci sohbeti açıyordu, her-tuş taraması da o kareyi
+ * yakalayınca düşüyordu. Hareket sürerken çubuk dokunma hedefi değildir (`pointer-events: none`); görünüm aynı.
+ */
+export const ASK_BAR_MORPH_MS = 280;
+export const ASK_BAR_MOVING_ATTR = "data-moving";
 
 /**
  * Soru çubuğu (T-1; 11 Aralık 2026'dan beri kaydırmaya duyarlı, paylaşılan parça). Açıkken alt çubuğun 12 px üstünde
@@ -55,6 +63,22 @@ export function AskBar({
     if (native) document.documentElement.setAttribute(ASK_BAR_STATE_ATTR, collapsed ? "collapsed" : "open");
   }, [native, collapsed]);
   useEffect(() => () => document.documentElement.removeAttribute(ASK_BAR_STATE_ATTR), []);
+  // Hareket sürerken çubuk dokunuş almaz (ilk çizimde hareket yok: işaret konmaz). React durumu değil, DOM işareti.
+  const settledRef = useRef(false);
+  useEffect(() => {
+    if (!settledRef.current) {
+      settledRef.current = true;
+      return;
+    }
+    const bar = barRef.current;
+    if (!bar) return;
+    bar.setAttribute(ASK_BAR_MOVING_ATTR, "");
+    const timer = window.setTimeout(() => bar.removeAttribute(ASK_BAR_MOVING_ATTR), ASK_BAR_MORPH_MS + 40);
+    return () => {
+      window.clearTimeout(timer);
+      bar.removeAttribute(ASK_BAR_MOVING_ATTR);
+    };
+  }, [collapsed]);
   useEffect(() => {
     if (placement === "home") setHost(anchorRef.current?.closest(".cp-sor-root") ?? null);
   }, [placement]);

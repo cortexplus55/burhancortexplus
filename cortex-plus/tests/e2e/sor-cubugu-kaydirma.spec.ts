@@ -480,3 +480,46 @@ test.describe("iPhone güvenli alanı", () => {
     await shot(page, "sor-cubugu-kapali-iphone-guvenli-alan", (name) => testInfo.outputPath(name));
   });
 });
+
+for (const size of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { width: 430, height: 932 }]) {
+  test.describe(`hareket sırasında alt sekmeler ${size.width} px`, () => {
+    test.use({ userAgent: APP_ANDROID, viewport: size, hasTouch: true, isMobile: true, colorScheme: "dark" });
+    test("küçülürken ve açılırken hiçbir karede alt sekmenin ortası çubuğun altında kalmaz; sabit hâllerde de", async ({ page }) => {
+      // 17 Aralık 2026: hareketin ortasında çubuk "Ana Sayfa" ve "Sınavlar"ın üstünden geçiyordu (~35-50 ms). Her kare
+      // örneklenir: sekmenin ortasına düşen öğe sekmenin kendisi olmalı.
+      await open(page, { url: EXAMS, ready: ".cp-sor-bottomnav" });
+      const frames = await page.evaluate(async () => {
+        const covered = () => {
+          const out: string[] = [];
+          for (const el of document.querySelectorAll<HTMLElement>("nav.cp-sor-bottomnav a, nav.cp-sor-bottomnav button")) {
+            const rect = el.getBoundingClientRect();
+            if (!rect.width) continue;
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            if (hit && !(el === hit || el.contains(hit) || hit.contains(el))) out.push(`${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim()} < ${hit.className}`);
+          }
+          return out;
+        };
+        const sample = async (top: number) => {
+          const seen: string[] = [...covered()];
+          const states = new Set<string>();
+          window.scrollTo({ top, behavior: "instant" });
+          const start = performance.now();
+          while (performance.now() - start < 700) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            states.add(document.documentElement.getAttribute("data-askbar-state") ?? "");
+            seen.push(...covered());
+          }
+          return { seen, states: [...states] };
+        };
+        const down = await sample(420);
+        const up = await sample(0);
+        return { down, up };
+      });
+      // Hareket gerçekten yaşandı (küçüldü ve yeniden açıldı), ama hiçbir karede sekme kapanmadı.
+      expect(frames.down.states).toContain("collapsed");
+      expect(frames.up.states).toContain("open");
+      expect(frames.down.seen).toEqual([]);
+      expect(frames.up.seen).toEqual([]);
+    });
+  });
+}
