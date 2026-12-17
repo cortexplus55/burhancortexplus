@@ -12091,6 +12091,40 @@ body:has([aria-modal="true"]) .cx-growth {
   text-underline-offset: 3px;
 }
 
+/* M1: mağaza aboneliği (Ayarlar → Plan ve kullanım). */
+.cp-settings-store {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--cx-r-md, 12px);
+  background: var(--cx-bg-2, rgba(255, 255, 255, 0.04));
+}
+.cp-settings-store-note {
+  margin: 0;
+  color: var(--cx-text-2, #a1a1aa);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.cp-settings-store-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.cp-settings-store-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 999px;
+  background: var(--cx-bg-3, rgba(255, 255, 255, 0.08));
+  color: var(--cx-text-1, #fafafa);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
 .cp-settings-chips {
   display: flex;
   flex-wrap: wrap;

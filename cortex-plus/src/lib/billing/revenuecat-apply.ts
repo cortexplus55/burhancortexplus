@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { auditLog } from "@/lib/audit";
-import { storePayloadHash, type RevenueCatEvent, type StoreEventPlan } from "@/lib/billing/revenuecat-webhook";
+import { storePayloadHash, type RevenueCatEvent, type StoreEventPlan, storeNetKurus } from "@/lib/billing/revenuecat-webhook";
 import { storeTrialCredits } from "@/lib/credits/config";
 import { awardReferralPayment, revertReferralPayment } from "@/lib/credits/referral-v2";
 
@@ -138,6 +138,13 @@ export async function applyRevenueCatEvent(
       // Kullanıcı yok (silinmiş hesap ya da başka ortamın kimliği): yeniden denemek bir şey değiştirmez.
       if (insertError.code === "23503") return { status: "ignored", detail: "unknown_user" };
       return { status: "retry", detail: "payment_insert_failed" };
+    }
+    // M1: komisyon ve vergi sonrası net tutar (bildirim taşıyorsa). Sütun yoksa (göç uygulanmadı) ya da yazım düşerse
+    // satın alma durmaz; yalnız gelir raporu liste fiyatıyla kalır.
+    const net = storeNetKurus(event);
+    if (net !== null) {
+      const { error: netError } = await service.from("payments").update({ net_amount_try: net }).eq("merchant_oid", plan.orderId);
+      if (netError && !missingObject(netError)) console.error("revenuecat_net_amount_failed", { code: netError.code });
     }
 
     const { data, error } = await service.rpc("finalize_paytr_payment", {

@@ -30,6 +30,7 @@ import { runAppleDailyTasks, type AppleDailySummary } from "@/lib/auth/apple-dai
 import { runRetentionSweep, type RetentionSummary } from "@/lib/privacy/retention";
 import { sweepSensitiveRecords } from "@/lib/legal/safety-consent";
 import { loadStoreTrialMarks } from "@/lib/billing/store-trial-server";
+import { loadStoreManagedUsers, STORE_RENEWAL_GRACE_MS } from "@/lib/billing/store-subscription";
 import { reportTopicStateShadow } from "@/lib/learning/topic-state-store";
 import { reportDecisionShadow } from "@/lib/learning/decide-next-store";
 import { STORE_TRIAL_RENEWAL_GRACE_MS, storeTrialEndedNotice } from "@/lib/billing/store-trial";
@@ -97,6 +98,10 @@ export async function GET(request: Request) {
   // Mağaza denemesi (L-2): mağaza deneme bitince ücret alır; "ücretsize dönersin" denmez. Hatırlatmayı yaşam döngüsü işi
   // verir (`trial_end_24h`); ücretliye geçiş bildirimi dönemi uzatır. Okuma düşerse boş: eski davranış.
   const storeTrials = await loadStoreTrialMarks(service, rows);
+  // M1 (17 Aralık 2026): mağazadan alınmış abonelik web'den yenilenmez. Ona "yenile" hatırlatması ve /pay e-postası
+  // gitmez; dönemi mağaza olayları uzatır ya da kapatır. Bildirim gecikirse diye dönem sonundan sonra bir gün kapatılmaz.
+  const storeManaged = await loadStoreManagedUsers(service, rows.map((row) => row.user_id));
+  let storeSkipped = 0;
   const notices: { user_id: string; title: string; body: string }[] = [];
   // 8 Kasım 2026: plan bildirimleri e-postayla da gider (otomatik yenileme yok; bitişi kaçırmasın).
   const mails: PlanNoticeMail[] = [];
@@ -114,6 +119,15 @@ export async function GET(request: Request) {
     const period = (sub.billing_period ??
       sub.plans?.billing_period ??
       "monthly") as BillingPeriod;
+
+    if (storeManaged.has(sub.user_id) && !storeTrials.has(sub.id)) {
+      storeSkipped += 1;
+      if (hasExpired(sub, now)) {
+        const end = Date.parse(sub.current_period_end ?? "");
+        if (now.getTime() - end >= STORE_RENEWAL_GRACE_MS) expired.push(sub.id);
+      }
+      continue;
+    }
 
     const storeTrial = storeTrials.get(sub.id);
     if (storeTrial) {
@@ -343,6 +357,7 @@ export async function GET(request: Request) {
     scanned: rows.length,
     reminded: reminded.length,
     expired: expired.length,
+    storeSkipped,
     notified: notices.length,
     planMails,
     deletion,

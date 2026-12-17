@@ -12,7 +12,7 @@
 #   PROVA_SUPER_URL    isteğe bağlı: yerel süper kullanıcı adresi (varsayılan: aynı adres, supabase_admin rolü)
 #   PROVA_IZINLI_HATA  isteğe bağlı: hoş görülen yükleme hatası sayısı (varsayılan 0)
 #   PROVA_GERI_AL  "1" ise göçlerden sonra geri alma dosyaları da sondan başa çalıştırılır ve eski duruma dönüş ölçülür
-#   PROVA_U1       "1" ise 20261217190000_first_run_metric_web de uygulanır (yalnız #870 birleşip CI yeşil olduktan sonra)
+#   PROVA_U1       eski seçenek; 17 Aralık 2026'da U1 birleşti, 12. göç artık her zaman uygulanır (değer yok sayılır)
 #
 # Bilinen sınır: gece yedeği --no-owner --no-privileges ile alınıyor ve eklentileri içermiyor. Bu yüzden prova,
 # eklentileri canlıdaki gibi public şemasına kurar ve erişim izinlerini YAKLAŞIK kurar (aşağıda "izinler"). Erişim
@@ -197,9 +197,6 @@ uygulanan=0
 for dosya in $(ls supabase/migrations/*.sql | sort); do
   surum="$(basename "$dosya" | cut -d_ -f1)"
   [ "$surum" \> "$PROVA_SON_GOC" ] || continue
-  if [ "$surum" = "20261217190000" ] && [ "${PROVA_U1:-0}" != "1" ]; then
-    echo "atlandı (U1 birleşmeden uygulanmaz): $(basename "$dosya")"; continue
-  fi
   baslangic=$(date +%s)
   if ! psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -f "$dosya" > /tmp/prova-goc.log 2>&1; then
     echo "::error::Göç düştü: $(basename "$dosya")"; tail -15 /tmp/prova-goc.log; exit 1
@@ -208,7 +205,7 @@ for dosya in $(ls supabase/migrations/*.sql | sort); do
   uygulanan=$((uygulanan + 1))
 done
 echo "Uygulanan göç: $uygulanan"
-[ "$uygulanan" -ge 11 ] || { echo "::error::Beklenen en az 11 göç uygulanmadı."; exit 1; }
+[ "$uygulanan" -ge 13 ] || { echo "::error::Beklenen en az 13 göç uygulanmadı."; exit 1; }
 
 adim "6/7 Göç sonrası doğrulama"
 sql <<'SQL'
@@ -284,12 +281,10 @@ echo "Ziyaretçinin gördüğü etkin plan (göçten sonra): $ziyaretci_sonra"
 say "SELECT 'politika: ' || (SELECT deger FROM prova.sabit WHERE ad = 'politika') || ' → ' || (SELECT count(*) FROM pg_policies WHERE schemaname = 'public')"
 say "SELECT 'sarılmamış auth çağrısı kalan politika: ' || count(*) FROM pg_policies WHERE schemaname = 'public' AND (coalesce(qual,'') || ' ' || coalesce(with_check,'')) ~ '(?<!SELECT )auth\.(uid|jwt|role)\(\)'"
 
-# Canlıda her göçten sonra çalıştırılacak doğrulama dosyası burada da koşar: bütün satırlar "tamam" olmalı
-# (12. göç yalnız PROVA_U1=1 iken beklenir).
+# Canlıda her göçten sonra çalıştırılacak doğrulama dosyası burada da koşar: bütün satırlar "tamam" olmalı.
 dogrulama="scripts/goc-sonrasi-dogrulama.sql"
 [ -f "$dogrulama" ] || { echo "::error::$dogrulama bulunamadı."; exit 1; }
 eksik="$(psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -At -F ' · ' -f "$dogrulama" | grep ' · EKSIK' || true)"
-[ "${PROVA_U1:-0}" = "1" ] || eksik="$(printf '%s\n' "$eksik" | grep -v '^12 ' || true)"
 if [ -n "$eksik" ]; then echo "::error::Göç sonrası doğrulama tutmadı:"; echo "$eksik"; exit 1; fi
 echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
 

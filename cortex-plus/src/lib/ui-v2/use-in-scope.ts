@@ -15,3 +15,15 @@ export function useInUiScope(ref: RefObject<HTMLElement | null>, key: string): b
   }, [ref, key]);
   return inside;
 }
+
+/**
+ * P10: sayfada `data-ui~="<anahtar>"` sarmalayıcısı var mı (sarmalayıcı sayfa düzeyinde; bileşenin ref'i gerekmez).
+ * Sunucuda ve ilk çizimde false; açıldıktan sonra okunur.
+ */
+export function useUiScopeOnPage(key: string): boolean {
+  const [inside, setInside] = useState(false);
+  useEffect(() => {
+    setInside(Boolean(document.querySelector(`[data-ui~="${key}"]`)));
+  }, [key]);
+  return inside;
+}

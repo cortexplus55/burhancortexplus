@@ -2,8 +2,12 @@
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
--- Sıra: son uygulanandan ilke doğru (12 → 1). Bölümler birbirinden bağımsızdır; tek bağımlılık notlarda yazılı.
+-- Sıra: son uygulanandan ilke doğru (13 → 1). Bölümler birbirinden bağımsızdır; tek bağımlılık notlarda yazılı.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 13) 20261217200000_payments_net_amount ──────────────────────────────
+-- Veri kaybı: mağaza satın almalarının net tutarı (liste fiyatı amount_try'da kalır). Kod sütunsuz çalışır.
+ALTER TABLE public.payments DROP COLUMN IF EXISTS net_amount_try;
 
 -- ── 12) 20261217190000_first_run_metric_web ─────────────────────────────────────────────────────────────────
 -- Veri kaybı: web sayım satırları silinir (kimliksiz günlük sayaç). Önce: SELECT count(*) FROM public.first_run_metric_daily WHERE platform = 'web';

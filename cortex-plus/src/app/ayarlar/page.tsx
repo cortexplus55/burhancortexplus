@@ -46,6 +46,7 @@ import { DuelBlocksCard } from "@/components/settings/duel-blocks-card";
 import { TestimonialConsentCard } from "@/components/settings/testimonial-consent-card";
 import { DataExportCard } from "@/components/settings/data-export-card";
 import { SafetyConsentCard } from "@/components/settings/safety-consent-card";
+import { StoreManageRow } from "@/components/settings/store-manage-row";
 import "@/styles/report-card.css";
 
 export const metadata = { title: "Ayarlar" };
@@ -200,6 +201,7 @@ export default async function AyarlarPage() {
               { href: "/odemeler", icon: Receipt, title: "Ödemeler", hint: "Makbuzlar ve sözleşme örnekleri" },
             ]}
           />
+          {account.isPremium && !account.isAdmin ? <StoreManageRow /> : null}
         </Group>
 
         <Group title="Görünüm" description="Uygulamanın teması. Sistem, cihazının ayarını izler.">
