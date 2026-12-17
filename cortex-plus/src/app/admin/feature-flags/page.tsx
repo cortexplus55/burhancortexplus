@@ -84,6 +84,18 @@ const KNOWN = [
       "Açıkken: tahta, Anlatarak Öğren, Eğitmene Sor, sohbetle kurulum, sözlü sınav ve sesli öğretmende öğrencinin yazdığı denetlenir; kendine zarar sinyalinde içerik üretilmez, kredi düşmez, ALO 183 ve 112 söylenir. Sesli öğretmenin yönergesine 183 eklenir; ders dışı isteğe kısa cevap verilip çalışmaya dönülür. Göç gerekmez.",
   },
   {
+    key: "referral_v2",
+    label: "Yeni davet ödülü (K3)",
+    description:
+      "Açıkken (davetlinin hesabında): arkadaş ilk dersini bitirince iki tarafa 15 kredi; ilk kez paket alınca davet edene 300 kredi (ayda en çok 10, iade edilirse geri alınır). Aynı cihaz, aynı posta kutusu, davet edenin ödediği paket ve test ödemeleri ödül vermez. Önce 20261217140000_referral_v2 göçü canlıda olmalı.",
+  },
+  {
+    key: "free_daily_credits",
+    label: "Yeni ücretsiz plan (K4)",
+    description:
+      "Açıkken (paketi olmayan hesapta): her gün 5 kredi, gece yarısı yenilenir, birikmez; hoş geldin kredisi cihaz başına bir kez; ilk hazırlığın ilk konusu (ders, kartlar, doğru/yanlış, konu testi) kredisiz; podcast, video, sözlü, yazılı/ikiz deneme ve sınav sabahı kâğıdı kapalı. Önce iki göç canlıda olmalı (20261217120000_device_rewards, 20261217130000_free_daily_credits). Önce yalnız kendi hesabında aç.",
+  },
+  {
     key: "credit_tariff_v2",
     label: "Yeni kredi tarifesi (K1)",
     description:

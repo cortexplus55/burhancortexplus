@@ -18,6 +18,7 @@ import type { NodeContext } from "./context";
 import { stampOralQuestions, type OralQuestionDraft } from "@/lib/learning/oral-exam";
 import { teachingActivityForKind } from "@/lib/learning/teaching-standards";
 import type { StartLocals } from "./start-types";
+import { firstTopicFree } from "@/lib/credits/free-plan";
 
 export async function servePoolContent(
   context: NodeContext,
@@ -57,7 +58,8 @@ async function insertPoolAttempt(
   const { userId, service, requestStarted, prepId, nodeId, lessonFormat, prep, node, kind, difficulty, familiarity, mood, lessonReviewCards } = context;
   const { topic, topicLabel, title, clientRequestId } = state;
   const requestId = clientRequestId ?? crypto.randomUUID();
-  const charge = await chargeNodeOpen(service, { userId, nodeId, requestId, actionCode: poolActionForKind(kind), site: "pool" });
+  const free = await firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id });
+  const charge = await chargeNodeOpen(service, { userId, nodeId, requestId, actionCode: poolActionForKind(kind), site: "pool", free });
   if (!charge.ok) return charge.response;
   const { data: row, error } = await service
     .from("exam_prep_node_attempts")

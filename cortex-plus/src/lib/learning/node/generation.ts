@@ -72,6 +72,7 @@ import type { NodeContext } from "./context";
 import type { StartLocals } from "./start-types";
 import type { StartSource } from "./source";
 import type { StartReserved } from "./reserve";
+import { firstTopicFree } from "@/lib/credits/free-plan";
 
 /**
  * Kaydedilemeyen içerik ücretlendirilmez (6 Kasım 2026, güvenlik paketi 1). Motor krediyi `key` ile ayırıp çoğu
@@ -363,6 +364,8 @@ export async function runStartGeneration(
     const oralTask = oralRestTask;
     if (oralTask) runLater(() => fillOralRestLater(service, { attemptId, task: oralTask }));
   };
+  // K4: ücretsiz planda ilk hazırlığın ilk konusu kredisiz (bayrak free_daily_credits; kapalıyken her zaman false).
+  const freeFirstTopic = !prefetch && !voiceSession && (await firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id }));
   const generation: Promise<Record<string, unknown>> = (async () =>
     voiceSession
       ? { type: "voice" }
@@ -378,6 +381,7 @@ export async function runStartGeneration(
               : undefined,
           // İlk dersin önden yazımı kredisiz; model kullanımı `LESSON_PREFETCH` koduyla yazılır.
           ...(prefetch ? { charge: false } : {}),
+          ...(freeFirstTopic ? { charge: false } : {}),
           onFirstToken: markFirstScreen,
           kind,
           prepTitle: prep.title ?? "Hazırlık",

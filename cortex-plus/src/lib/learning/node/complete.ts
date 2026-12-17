@@ -51,6 +51,9 @@ import { notifyBlindSpots, notifyTopicLearned } from "@/lib/notifications/events
 import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 import type { NodeContext } from "./context";
 import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
+import { awardReferralLesson } from "@/lib/credits/referral-v2";
+import { rewardGatesActive } from "@/lib/abuse/reward-gate";
+import { requestDeviceHash } from "@/lib/abuse/device-id";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
@@ -567,6 +570,12 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     if (kind === "quiz" && attempt.status !== "completed") {
       const rewardTopicId = spansTopics ? null : (tested?.id ?? (topic?.id as string | undefined) ?? null);
       deferTask(() => rewardCloneReferral(service, { userId, prepId, kind, topicId: rewardTopicId }), background);
+    }
+
+    // K3 (bayrak referral_v2): davetli ilk dersini bitirince iki tarafa ödül. Bayrak kapalıyken iş planlanmaz.
+    if (kind === "lesson" && attempt.status !== "completed" && (await rewardGatesActive(service, userId, "referral"))) {
+      const referralDevice = await requestDeviceHash();
+      deferTask(() => awardReferralLesson(service, { inviteeId: userId, deviceHash: referralDevice }), background);
     }
 
     const body: Record<string, unknown> = {

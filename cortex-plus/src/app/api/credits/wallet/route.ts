@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/api/guards";
 import { readCreditWallet } from "@/lib/credits/service";
 import { freePreview } from "@/lib/billing/free-preview";
+import { ensureFreeDailyCredits, freeDailySummaryFlag } from "@/lib/credits/free-plan";
+import { requestDeviceHash } from "@/lib/abuse/device-id";
+import { hashIp, requestIp } from "@/lib/abuse/record";
 import { grantWelcomeWithNotice, shouldTryLazyWelcome } from "@/lib/credits/welcome";
 import { LEDGER_ENTRY_TYPES, ledgerEntriesFromRows, type LedgerRow, type WalletSummary } from "@/lib/credits/wallet-view";
 
@@ -22,6 +25,12 @@ export async function GET(request: Request) {
   const summaryOnly = new URL(request.url).searchParams.get("ozet") === "1";
 
   try {
+    // K4: ücretsiz planın günlük kredisi (bayrak free_daily_credits; kapalıyken hiçbir şey yazmaz).
+    const daily = await ensureFreeDailyCredits(service, {
+      userId,
+      deviceHash: await requestDeviceHash({ issue: true }),
+      ipHash: hashIp(requestIp(request)),
+    });
     let wallet = await readCreditWallet(service, userId);
     if (!wallet) {
       return NextResponse.json({ error: "Kredi bilgisi şu an okunamadı." }, { status: 503, headers: NO_STORE });
@@ -45,6 +54,7 @@ export async function GET(request: Request) {
       bonusTopupCredits: wallet.bonusTopupCredits,
       totalCredits: wallet.totalCredits,
       unlimited,
+      ...(daily.reason === "flag_off" || daily.reason === "paid" ? {} : await freeDailySummaryFlag(service, userId)),
     };
 
     if (summaryOnly) {

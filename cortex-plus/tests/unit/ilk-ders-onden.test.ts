@@ -41,7 +41,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/admin/feature-flags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/feature-flags")>()),
-  isFeatureEnabled: async () => true,
+  isFeatureEnabled: async (_service: unknown, key: string) => !["free_daily_credits", "referral_v2", "credit_tariff_v2"].includes(key),
 }));
 vi.mock("@/lib/billing/spend-breaker", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/billing/spend-breaker")>()),
@@ -433,10 +433,13 @@ describe("bekçi: tek istisna", () => {
     }
   });
 
-  it("kredisiz yazım (`charge: false`) yalnız önden yazım kolunda", () => {
+  it("kredisiz yazım (`charge: false`) yalnız önden yazım kolunda ve K4 ilk konu istisnasında", () => {
     const generation = read("src/lib/learning/node/generation.ts");
+    // K4 (17 Aralık 2026): ücretsiz planda ilk hazırlığın ilk konusu da kredisiz (bayrak free_daily_credits).
     expect(generation).toContain("...(prefetch ? { charge: false } : {})");
-    expect(generation.match(/charge: false/g)).toHaveLength(1);
+    expect(generation).toContain("...(freeFirstTopic ? { charge: false } : {})");
+    expect(generation).toContain("firstTopicFree(service, { userId, prepId, kind, topicId: topic?.id })");
+    expect(generation.match(/charge: false/g)).toHaveLength(2);
     const runner = read("src/lib/learning/node/first-lesson.ts");
     expect(runner).toContain('if (kind !== "lesson" || !teachingV2 || !isFirstLessonPrefetchNode(node.session_meta)) return skipped("not_first_lesson")');
   });
