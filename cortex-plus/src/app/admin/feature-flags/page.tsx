@@ -78,6 +78,12 @@ const KNOWN = [
       "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
   },
   {
+    key: "free_daily_credits",
+    label: "Yeni ücretsiz plan (K4)",
+    description:
+      "Açıkken (paketi olmayan hesapta): her gün 5 kredi, gece yarısı yenilenir, birikmez; hoş geldin kredisi cihaz başına bir kez; ilk hazırlığın ilk konusu (ders, kartlar, doğru/yanlış, konu testi) kredisiz; podcast, video, sözlü, yazılı/ikiz deneme ve sınav sabahı kâğıdı kapalı. Önce iki göç canlıda olmalı (20261217120000_device_rewards, 20261217130000_free_daily_credits). Önce yalnız kendi hesabında aç.",
+  },
+  {
     key: "credit_tariff_v2",
     label: "Yeni kredi tarifesi (K1)",
     description:
