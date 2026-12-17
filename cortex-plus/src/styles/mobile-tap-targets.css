@@ -37,6 +37,8 @@
   :root .cp-video-ratio button,
   :root .cp-qreport-trigger,
   :root .cp-sor-subject,
+  /* P7 (17 Aralık 2026): sonuç ekranındaki "ders nasıldı" çipleri. */
+  :root .cp-rating-option,
   :root .als-source-page,
   :root .cp-exam-coach-chip,
   :root .cp-back-pill,

@@ -199,6 +199,11 @@ const KNOWN = [
     description: "Açıkken telefon tarayıcısında ana ekran uygulamadaki gibi açılır (sınav şeridi, hazırlık halkası, tek Devam et). Kapatınca anında bugünkü görünüme döner. Önce kendinde (pilot) açın.",
   },
   {
+    key: "ui.v2.sonuc",
+    label: "Yeni görünüm · Adım sonucu (P7)",
+    description: "Açıkken bir adım bitince sonuç ekranı yön verir: önce eksik sayısı (\"3 eksik bulundu\" ya da \"Konu tamam\"), altında kaydırılan zayıf alan kartları ve tek cümle teşhis, tek ana düğme \"Bunu çalış\" (öğretmen sohbetini o noktayla açar) ve \"Yola dön\"; puan, doğruluk ve süre küçük satırda. Puanlama değişmez. Kapatınca anında bugünkü görünüme döner.",
+  },
+  {
     key: "duel.v2",
     label: "Düello · yeni kurma kuralları (9B)",
     description:
