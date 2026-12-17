@@ -26,6 +26,8 @@ export type WalletSummary = {
   totalCredits: number;
   /** Kurucu ve yönetici: kredi düşmez ("Ücretsiz gibi gör" açıkken değil). */
   unlimited: boolean;
+  /** K4: Paket Kredisi havuzundaki kredi ücretsiz planın günlük kredisi (gece yarısı yenilenir). */
+  freeDaily?: boolean;
 };
 
 /** Ham cüzdan satırı (`credit_wallets`); yeni sütunlar yoksa `null` döner. */
@@ -92,11 +94,20 @@ export const SPENDING_ORDER_NOTE = "Harcama önce Paket Kredisi'nden, yetmezse E
 
 /** "Paket Kredisi (420 / 600 · Bitiş: 5 Ocak 2027)" satırının parçaları. */
 export function periodPoolLine(summary: WalletSummary): { value: string; note: string } {
+  if (summary.freeDaily) return freeDailyLine(summary);
   const date = creditDateLabel(summary.periodExpiresAt);
   if (!date) return { value: summary.periodCredits.toLocaleString("tr-TR"), note: "Etkin paket yok" };
   return {
     value: `${summary.periodCredits.toLocaleString("tr-TR")} / ${summary.periodCreditsTotal.toLocaleString("tr-TR")}`,
     note: `Bitiş: ${date}`,
+  };
+}
+
+/** K4: "Bugün 3 / 5 kredi kaldı · yarın yenilenir" (günlük ücretsiz kredi; birikmez). */
+export function freeDailyLine(summary: Pick<WalletSummary, "periodCredits" | "periodCreditsTotal">): { value: string; note: string } {
+  return {
+    value: `${summary.periodCredits} / ${summary.periodCreditsTotal}`,
+    note: `Bugün ${summary.periodCredits} / ${summary.periodCreditsTotal} kredi kaldı · yarın yenilenir`,
   };
 }
 
