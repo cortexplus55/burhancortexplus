@@ -242,6 +242,6 @@ describe("fikstür ucu üretimde kapalı", () => {
   });
 
   it("fikstür sayfası da E2E_FIXTURE ister", () => {
-    expect(read("src/app/e2e/sesli-ders/page.tsx")).toContain('process.env.E2E_FIXTURE !== "1"');
+    expect(read("src/app/e2e/sesli-ders/page.tsx")).toContain("if (!e2eFixturesEnabled()) notFound();");
   });
 });

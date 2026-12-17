@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { MobileHomeSkeleton } from "@/components/mobile/mobile-home";
@@ -63,7 +64,7 @@ export default async function E2eMobileGalleryPage({
   params: Promise<{ ekran: string }>;
   searchParams: Promise<{ durum?: string; sor?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const { ekran } = await params;
   const { durum, sor } = await searchParams;
   const shell = (body: React.ReactNode) => (

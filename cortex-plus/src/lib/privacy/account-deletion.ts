@@ -88,6 +88,9 @@ const USER_CONTENT_TABLES = [
   // hesapta burada gider. Göç canlıda yoksa atlanır.
   "prep_lesson_spine",
   "prep_teaching_memory",
+  // G9 (17 Aralık 2026): toplu çözümde "başladı" işareti. auth.users CASCADE var; yumuşak silinen hesapta burada gider.
+  // Göç canlıda yoksa atlanır.
+  "solve_question_starts",
 ] as const;
 
 const OPTIONAL_PURGE_TABLES = new Set([
@@ -115,6 +118,7 @@ const OPTIONAL_PURGE_TABLES = new Set([
   "prep_jobs",
   "prep_lesson_spine",
   "prep_teaching_memory",
+  "solve_question_starts",
 ]);
 
 /**

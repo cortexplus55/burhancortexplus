@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { RedPenSheet } from "@/components/parity/red-pen-sheet";
 import { deriveRedPen } from "@/lib/learning/mock-exam/red-pen";
 import { BARE_RESULT_NOTE } from "@/lib/learning/mock-exam/score-notes";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
  * Üç hâl: satır satır kısmi puan, notlandırmanın sınırı, tam puan. İçerik yer tutucu; tema `localStorage.theme`.
  */
 export default function E2eKirmiziKalemPage() {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const criteria = [
     { criterion: "Bağıntıyı doğru kurar", points: 4, met: true },
     { criterion: "Ara işlemi adım adım gösterir ve her adımda birimi korur", points: 3, met: false },

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { StudyoFixture } from "./fixture";
 import "@/styles/ui-v2-studyo.css";
 
@@ -13,7 +14,7 @@ export default async function E2eStudyoPage({
 }: {
   searchParams: Promise<{ plan?: string; ui?: string; kredi?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return <StudyoFixture plus={params.plan === "plus"} v2={params.ui === "v2"} broke={params.kredi === "yok"} />;
 }

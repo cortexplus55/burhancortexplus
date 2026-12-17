@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import GirisPage from "@/app/giris/giris-inner";
 import { SignupWizard } from "@/app/kayit/signup-wizard";
 import { UiScope } from "@/lib/ui-v2/scope";
@@ -18,7 +19,7 @@ export default async function E2eGirisPage({
 }: {
   searchParams: Promise<{ ui?: string; sayfa?: string; saglayici?: string; uygulama?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const list = params.saglayici?.split(",").map((part) => part.trim());
   const social: SocialSignInConfig = {

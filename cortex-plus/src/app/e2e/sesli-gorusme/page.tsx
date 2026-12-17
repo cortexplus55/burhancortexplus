@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { SesliDersFixture } from "../sesli-ders/fixture";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export default async function E2eSesliGorusmePage({
 }: {
   searchParams: Promise<{ tema?: string; baslat?: string; hediye?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <SesliDersFixture

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { EgitmeneSorFixture } from "./fixture";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
  * `?tur=dy`: doğru/yanlış; varsayılan konu testi (2 soru).
  */
 export default async function E2eEgitmeneSorPage({ searchParams }: { searchParams: Promise<{ tur?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return <EgitmeneSorFixture kind={params.tur === "dy" ? "true_false" : "quiz"} />;
 }

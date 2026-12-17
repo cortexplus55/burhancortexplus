@@ -12,6 +12,9 @@ import {
   type RateLimitResult,
 } from "@/lib/rate-limit";
 import { hashIp, recordAbuse, requestIp } from "@/lib/abuse/record";
+import { sharedCounterAvailable } from "@/lib/abuse/fail-closed";
+import { reportRateLimitDegraded } from "@/lib/abuse/rate-limit-alert";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { isAdminUser, primeNotAdmin } from "@/lib/auth/roles";
 import { sharedCacheGetMany, sharedCacheSet } from "@/lib/cache/shared-ttl-cache";
 import {
@@ -67,7 +70,17 @@ export type GuardOptions = {
    * mal olurdu.
    */
   trackSharing?: boolean;
+  /**
+   * Pahalı üretim ucu (G9, 17 Aralık 2026; 5 Kredi ve üstü işler: tahta, video, podcast, deneme). Paylaşımlı sayaç
+   * (Redis) yokken ve bayrak `rate_limit_strict` bu kullanıcıda açıkken istek 503 ile reddedilir (bellek yedeği her
+   * sunucu örneğinde ayrı sayar, sınır gevşer); ucuz uçlar bellek yedeğiyle sürer. Ders adımları yol ucundan geçtiği
+   * ve ilerleme yoklaması aynı uca gittiği için burada değil, kredi ayırmasında durur (K0, `failClosedBlocks`).
+   */
+  expensive?: boolean;
 };
+
+/** G9: pahalı uçları Redis yokken reddetme bayrağı. */
+export const RATE_LIMIT_STRICT_FLAG = "rate_limit_strict";
 
 /**
  * Kaç farklı yerden sonra "paylaşılıyor olabilir" denecek.
@@ -196,6 +209,20 @@ export async function withUser(
   if (!account || account.deleted_at) return { ok: false, response: unauthorizedResponse() };
   // Olumsuz cevap tutulur (RPC iki kez düştüyse de: "kimse yanlışlıkla sınırsız olmaz" yönü). Olumlu cevap tutulmaz.
   if (!isAdmin && !notAdminKnown) void sharedCacheSet(sessionNotAdminKey(user.id), true, SESSION_CONTEXT_TTL_SECONDS).catch(() => undefined);
+
+  // G9: paylaşımlı sayaç yokken pahalı uç (K0'ın yardımcısı `sharedCounterAvailable`). Kurucu muaf.
+  if (options.expensive && !isAdmin && !sharedCounterAvailable()) {
+    if (await isFeatureEnabled(service, RATE_LIMIT_STRICT_FLAG, user.id).catch(() => false)) {
+      reportRateLimitDegraded("expensive_rejected", scope);
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: "Sistem şu an yoğun. Birkaç dakika sonra yeniden dene; kredin düşmedi.", code: "rate_limit_unavailable" },
+          { status: 503, headers: { "Retry-After": "60" } },
+        ),
+      };
+    }
+  }
 
   const multiplier = isAdmin ? ADMIN_RATE_MULTIPLIER : 1;
   const limit = baseLimit * multiplier;

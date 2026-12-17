@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { SohbetGecmisiFixture } from "./fixture";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
  * boş ana ekran.
  */
 export default async function E2eSohbetGecmisiPage({ searchParams }: { searchParams: Promise<{ durum?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const { durum } = await searchParams;
   const state = durum === "sohbet" || durum === "hazirlik" || durum === "liste" ? durum : "bos";
   return <SohbetGecmisiFixture state={state} />;

@@ -79,7 +79,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const guard = await withUser(request, { scope: "exam-prep-podcast", limit: 8 });
+  const guard = await withUser(request, { scope: "exam-prep-podcast", limit: 8, expensive: true });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { SesliDersFixture } from "./fixture";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export default async function E2eSesliDersPage({
 }: {
   searchParams: Promise<{ kredi?: string; yer?: string; tema?: string; baslat?: string; ses?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const access = params.kredi === "yok" ? "broke" : "paid";
   // Ses karşılaştırması (yalnız yerel canlı deneme): ?ses=cedar

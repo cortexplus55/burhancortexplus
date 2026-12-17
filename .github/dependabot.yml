@@ -1,0 +1,20 @@
+# G9 (17 Aralık 2026): bağımlılık güncellemeleri. Küçük ve yama sürümleri tek PR'da toplanır; büyük sürümler ayrı.
+# Dependabot PR'ları da CI'dan geçmeden birleşmez (depo kuralı).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /cortex-plus
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Istanbul
+    open-pull-requests-limit: 5
+    groups:
+      kucuk-surumler:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3

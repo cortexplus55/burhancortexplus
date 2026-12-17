@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { SihirbazFixture } from "./fixture";
 import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-kurulum.css";
@@ -16,7 +17,7 @@ export default async function E2eSihirbazPage({
 }: {
   searchParams: Promise<{ adim?: string; ui?: string; konu?: string; belge?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <UiScope keys={params.ui === "v2" ? ["kurulum"] : []}>

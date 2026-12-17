@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { poolLessonV3 } from "@/lib/content-pool/serve";
 import { sealLessonV3ForPlay } from "@/lib/learning/lesson-play-v3";
 import type { LessonV3 } from "@/lib/learning/lesson-v3";
@@ -106,7 +107,7 @@ const POOL_BODY = {
 };
 
 export default async function DersOnsozPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const full = params.kaynak === "havuz" ? (poolLessonV3(POOL_BODY as never, "Basit Makineler") as unknown as LessonV3) : (NOTE as LessonV3);
   const preview = params.durum === "onyayin";

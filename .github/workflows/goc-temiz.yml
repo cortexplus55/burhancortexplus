@@ -1,0 +1,37 @@
+name: Göçler temiz veritabanında
+
+# G9 (17 Aralık 2026): bütün göçler boş bir Supabase veritabanına sırayla uygulanır. Canlıya hiçbir şey yazmaz.
+# Bir göç eksik bağımlılık, yanlış sıra ya da yalnız canlıda elle yapılmış bir şeye dayanıyorsa burada düşer.
+
+on:
+  pull_request:
+    paths:
+      - "cortex-plus/supabase/migrations/**"
+      - ".github/workflows/goc-temiz.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: cortex-plus
+
+jobs:
+  temiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Boş veritabanını başlat ve göçleri uygula
+        run: supabase db start
+      - name: Uygulanan göçler
+        run: |
+          supabase migration list --local | tee /tmp/goc-listesi.txt
+          beklenen=$(ls supabase/migrations/*.sql | wc -l)
+          uygulanan=$(grep -cE '^\s*[0-9]{14}\s*\|\s*[0-9]{14}' /tmp/goc-listesi.txt || true)
+          echo "dosya: $beklenen, uygulanan: $uygulanan"
+          test "$beklenen" -eq "$uygulanan"

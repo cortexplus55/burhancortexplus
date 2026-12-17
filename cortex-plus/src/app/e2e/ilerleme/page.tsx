@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { ActivityHistory } from "@/components/student/activity-history";
 import { LearningTimeCard } from "@/components/student/learning-time-card";
 import { SectionCard } from "@/components/ui-kit/empty-state";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 // /ilerleme kartları (giriş gerektirmeden): 320 px taşma ve tasarruf satırı kontrolü.
 export default function E2eIlerlemePage() {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const today = "2026-11-02";
   const rows = Array.from({ length: 7 }, (_, i) => ({
     activity_date: `2026-10-${String(27 + i > 31 ? 0 : 27 + i).padStart(2, "0")}`,

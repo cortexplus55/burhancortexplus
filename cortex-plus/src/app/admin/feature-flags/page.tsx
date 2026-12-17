@@ -72,6 +72,12 @@ const KNOWN = [
       "Açıkken (iş kuyruğu da açık olmalı) yeni hazırlığın ders omurgası kurulur ve her adım bitince öğretim hafızası yazılır; bu aşamada hiçbir ders ya da test bunu okumaz, öğrenci fark görmez. Kurucu omurgayı hazırlığın yönetim ucundan okur. Kapatırsan yeni kayıt yazılmaz.",
   },
   {
+    key: "rate_limit_strict",
+    label: "Ortak sayaç yokken pahalı işleri durdur (G9)",
+    description:
+      "Açıkken (öğrencinin hesabında): canlıda ortak hız sayacı (Upstash) yokken ya da kesikken tahta, video, podcast ve deneme üretimi \"Sistem şu an yoğun\" ile durur, kredi düşmez; ucuz işler sürer. Kurucu muaf. Durdurulan her uç Sentry'ye uyarı düşer. Kapatırsan bugünkü davranış.",
+  },
+  {
     key: "payment_guard_v2",
     label: "Ödeme güvenliği (G2)",
     description:

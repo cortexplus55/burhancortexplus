@@ -26,7 +26,7 @@ const bodySchema = z.object({
   modelin düzeltmesi. Eski tek-anlatıcı şablonu ve kalıp denetimi kalktı.
 */
 export async function POST(request: Request) {
-  const guard = await withUser(request, { scope: "podcast", limit: 6, trackSharing: true });
+  const guard = await withUser(request, { scope: "podcast", limit: 6, trackSharing: true, expensive: true });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 

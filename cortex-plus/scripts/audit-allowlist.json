@@ -1,0 +1,7 @@
+[
+  {
+    "package": "postcss",
+    "reason": "Next 16'nın kendi bağımlılığı; düzeltme Next'in major sürümünü istiyor (4 Aralık 2026 güvenlik denetimi). Next güncellemesiyle kalkar.",
+    "until": "2027-03-31"
+  }
+]
