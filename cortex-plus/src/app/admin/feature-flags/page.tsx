@@ -243,6 +243,8 @@ const KNOWN = [
     label: "Yeni görünüm · Çalışma Stüdyosu tek dil (P9)",
     description:
       "Açıkken Plus ve ücretsiz stüdyo aynı görünür (Plus'a özel parıltı ve altın gölge yok), yedi vurgu rengi yerine tek eylem rengi, Anlatarak Öğren'in büyük parıltısı ve başlığı tekrar eden etiketi yok, ikincil düğmeler hap; /araclar'da iki sekme (Stüdyolar · Laboratuvar ve hesap), Kısayollar bloğu yok; sonuç kartı şerit logolu ve yanında Paylaş. Önce iPhone ve Android'de bir stüdyoda Paylaş'ın sistem paylaşım sayfasını açtığını kontrol et.",
+  },
+  {
     key: "ui.v2.sik",
     label: "Yeni görünüm · Cevap şıkları tek bileşen (P10)",
     description:
