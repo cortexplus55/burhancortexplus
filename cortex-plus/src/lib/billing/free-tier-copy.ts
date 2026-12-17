@@ -70,6 +70,21 @@ export const REFERRAL_GIFT = `${creditLabel(REWARD_CREDITS.referral)} Hediye`;
  * Merkezi Kredi'den önceki ödülü anlatıyordu; sayı aynı tek kaynaktan (`REWARD_CREDITS.referral`).
  */
 /** K3 (bayrak referral_v2): yeni davet ödülünün tek cümlesi; rakamlar config'ten. */
+/**
+ * 17 Aralık 2026 (Burhan: "Yeni davete geç"): eski "ikinize 25 Kredi" hediyesi 3 Aralık'tan beri verilmiyor (yalnız eski
+ * `credit_reserve_metered` çağırıyordu). Ödül cümlesi yalnız `referral_v2` açıkken yazılır; kapalıyken davet yüzeyleri
+ * ödül vaat etmez.
+ */
+export const INVITE_STRIP_TEXT_V2 = `Arkadaşını getir · İlk dersini bitirince ikinize ${creditLabel(REFERRAL_V2.lessonEach)}`;
+export const INVITE_STRIP_TEXT_NEUTRAL = "Arkadaşını getir · Birlikte çalışın";
+export const REFERRAL_V2_STEPS = [
+  "Davet bağlantını ya da QR'ını paylaş.",
+  "Arkadaşın bu bağlantıyla kayıt olup e-postasını doğrulasın.",
+  `İlk dersini bitirince ikinize de ${creditLabel(REFERRAL_V2.lessonEach)} Ek Kredi eklenir (her arkadaş için bir kez).`,
+  `Arkadaşın ilk kez ücretli paket alınca sana ${creditLabel(REFERRAL_V2.firstPayment)} Ek Kredi eklenir (ayda en çok ${REFERRAL_V2.monthlyPaidCap} arkadaş).`,
+  "Aynı kişinin ikinci hesabına, aynı cihaza ve iade edilen ödemelere ödül verilmez.",
+] as const;
+export const REFERRAL_V2_SHARE_TEXT = `Notlarımdan kendi dersimi çıkarıp çalışıyorum. Bu bağlantıyla katılıp ilk dersini bitirirsen ikimize de ${creditLabel(REFERRAL_V2.lessonEach)}:`;
 export const REFERRAL_V2_PITCH = `Arkadaşın ilk dersini bitirince ikinize ${creditLabel(REFERRAL_V2.lessonEach)}; ilk kez paket alınca sana ${creditLabel(REFERRAL_V2.firstPayment)}.`;
 
 export const INVITE_STRIP_TEXT = `Arkadaşını getir · İkinize de ${creditLabel(REWARD_CREDITS.referral)} hediye`;

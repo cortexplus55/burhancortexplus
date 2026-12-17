@@ -40,7 +40,8 @@ export default async function DavetPage() {
           </>
         }
       >
-        <ReferralRewardCard summary={referral} inviteUrl={inviteUrl} v2Pitch={referralV2 ? REFERRAL_V2_PITCH : null} />
+        {/* Eski hediye 3 Aralık'tan beri verilmiyor: kart yalnız yeni davet ödülü (referral_v2) açıkken (17 Aralık 2026). */}
+        {referralV2 ? <ReferralRewardCard summary={referral} inviteUrl={inviteUrl} v2Pitch={REFERRAL_V2_PITCH} /> : null}
 
         <InviteShare url={inviteUrl} code={code ?? "—"} qr={inviteQr} />
       </PageShell>
