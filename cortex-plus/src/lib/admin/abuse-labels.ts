@@ -143,6 +143,8 @@ const ABUSE_SCOPE_PREFIXES: [string, string][] = [
   ["weekly-survey", "Haftalık anket"],
   // L-4 (11 Aralık 2026): öğrenci yorumu kartı ve "Yorum iznim".
   ["testimonial-consent", "Yorum izni"],
+  ["copyright-report", "Telif bildirimi"],
+  ["data-export", "Verilerimi indir"],
   ["testimonial", "Öğrenci yorumu"],
   // L-5 (11 Aralık 2026): ders programı (okuma ve kayıt).
   ["schedule", "Ders programı"],
