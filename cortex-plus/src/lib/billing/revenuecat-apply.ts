@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { auditLog } from "@/lib/audit";
 import { storePayloadHash, type RevenueCatEvent, type StoreEventPlan } from "@/lib/billing/revenuecat-webhook";
 import { storeTrialCredits } from "@/lib/credits/config";
+import { awardReferralPayment, revertReferralPayment } from "@/lib/credits/referral-v2";
 
 /**
  * RevenueCat olayını veritabanına yazar (4 Aralık 2026). Kural ve gerekçe: `revenuecat-webhook.ts`.
@@ -149,6 +150,13 @@ export async function applyRevenueCatEvent(
     const result = (data ?? {}) as FinalizeResult;
     if (result.result === "completed") {
       await note(service, "payment.store_completed", plan.userId, event, { slug: plan.slug, order: plan.orderId });
+      // K3 (bayrak referral_v2): mağaza test (SANDBOX) satın alması davet ödülü vermez.
+      await awardReferralPayment(service, {
+        inviteeId: plan.userId,
+        orderId: plan.orderId,
+        payerId: plan.userId,
+        testPayment: String(event.environment ?? "").toUpperCase() === "SANDBOX",
+      });
     }
     if (plan.trialConversion) await markTrial(service, event.original_transaction_id, { converted_at: new Date().toISOString() });
     return { status: "processed", detail: result.result ?? "unknown", userId: plan.userId };
@@ -177,6 +185,8 @@ export async function applyRevenueCatEvent(
     const refund = (refundData ?? {}) as RefundResult;
     if (refund.ok === false && refund.error !== "nothing_to_refund") return { status: "ignored", detail: refund.error ?? "refund_rejected" };
     await note(service, "payment.store_refunded", plan.userId, event, { order: plan.orderId });
+    // K3: bu siparişten verilmiş davet ödülü geri alınır.
+    await revertReferralPayment(service, plan.orderId);
     return { status: "processed", detail: refund.noop ? "already_applied" : "refunded", userId: plan.userId };
   }
 

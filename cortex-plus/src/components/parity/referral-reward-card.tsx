@@ -33,9 +33,12 @@ export function referralShareText(): string {
 export function ReferralRewardCard({
   summary,
   inviteUrl,
+  v2Pitch,
 }: {
   summary: ReferralSummary;
   inviteUrl: string;
+  /** K3: bayrak referral_v2 açıkken yeni ödül cümlesi. */
+  v2Pitch?: string | null;
 }) {
   const [explaining, setExplaining] = useState(false);
   const status = referralStatus(summary);
@@ -55,7 +58,7 @@ export function ReferralRewardCard({
       <Icon3D name="davet" size={64} className="cp-ref-art" />
 
       <h2 className="cp-ref-title">Arkadaşını davet et, ikinize de {REFERRAL_GIFT}</h2>
-      <p className="cp-ref-body">{referralPitch(summary)}</p>
+      <p className="cp-ref-body">{v2Pitch ?? referralPitch(summary)}</p>
 
       {status ? <p className="cp-ref-status">{status}</p> : null}
 
