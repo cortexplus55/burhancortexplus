@@ -40,6 +40,9 @@ import { recordAnswerEvidence } from "@/lib/mastery-map/exam-evidence";
 import { rememberMisconceptions } from "@/lib/learning/node/misconceptions";
 import { afterResponse, logNodeFailure, onNodeFailure } from "@/lib/learning/node/shared";
 import { refreshStudentMemory } from "@/lib/learning/student-memory";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { PREP_ENGINE_STATE_FLAG } from "@/lib/learning/topic-state";
+import { recomputePrepTopicStates } from "@/lib/learning/topic-state-store";
 import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
 
 export type GradeMockExamInput = {
@@ -451,6 +454,15 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
 
   // Öğrenme hafızası (5 Kasım 2026): deneme de defter ve yanılgı kaydı üretir; özet yanıttan sonra yenilenir.
   afterResponse(() => refreshStudentMemory(service, userId));
+  // Tek hazırlık puanı (Aşama 6, gölge mod): deneme konu kanıtı ve yanılgı yazar; bayrak açıkken puanlar yenilenir.
+  if (typeof exam.exam_prep_id === "string") {
+    const gradedPrepId = exam.exam_prep_id;
+    afterResponse(async () => {
+      if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {
+        await recomputePrepTopicStates(service, { userId, prepId: gradedPrepId });
+      }
+    });
+  }
   // İlerleme önbelleği (1 Aralık 2026): denemenin hazırlığı, liste ve /ilerleme yeniden doğrulanır; asla atmaz.
   revalidatePrepProgress(typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null);
 

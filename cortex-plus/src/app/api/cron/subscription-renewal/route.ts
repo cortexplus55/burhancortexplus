@@ -28,6 +28,7 @@ import { notifyInAppMany } from "@/lib/notifications/in-app";
 import { runFounderTaxReminders, type TaxRunSummary } from "@/lib/founder-cockpit/tax-run";
 import { runAppleDailyTasks, type AppleDailySummary } from "@/lib/auth/apple-daily";
 import { loadStoreTrialMarks } from "@/lib/billing/store-trial-server";
+import { reportTopicStateShadow } from "@/lib/learning/topic-state-store";
 import { STORE_TRIAL_RENEWAL_GRACE_MS, storeTrialEndedNotice } from "@/lib/billing/store-trial";
 
 export const dynamic = "force-dynamic";
@@ -320,6 +321,10 @@ export async function GET(request: Request) {
     logOpsEvent("subscription_sync_failed", { stage: "apple_daily" });
   }
 
+  // Tek hazırlık puanı (Hazırlık Motoru Aşama 6, gölge mod): son 24 saatte yazılan ünite puanlarının ekrandaki eski
+  // ölçüyle farkı günlüğe (`prep_topic_state_shadow_report`). Yalnız okur; tablo yoksa susar.
+  const topicStateShadow = await reportTopicStateShadow(service, now).catch(() => null);
+
   return NextResponse.json({
     scanned: rows.length,
     reminded: reminded.length,
@@ -337,5 +342,6 @@ export async function GET(request: Request) {
     vectorLifecycle,
     founderTax,
     apple,
+    topicStateShadow,
   });
 }

@@ -10,7 +10,7 @@ import { UI_V2_KEYS } from "@/lib/ui-v2/flags";
   Pro (eski Plus), Elite (eski Sigma); plan kimlikleri, fiyat ve kredi değişmez. Fark yalnız üst çubukta, renkte ve
   kilit etiketinde.
 */
-const read = (path: string) => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const NOW = new Date("2026-12-17T10:00:00Z");
 
 describe("plan kimliği yeni adlarla", () => {

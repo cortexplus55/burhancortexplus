@@ -46,7 +46,7 @@ vi.mock("next/navigation", () => ({
 
 afterEach(() => cleanup());
 
-const read = (path: string) => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const PRICES = { plusMonthly: 59_900, plusWeekly: 34_900, sigmaMonthly: 199_900 };
 
 const PAID: WalletSummary = {
