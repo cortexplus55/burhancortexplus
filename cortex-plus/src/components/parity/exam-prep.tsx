@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, ChevronRight, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { BookOpen, CalendarClock, ChevronRight, Landmark, Pencil, Plus, School, Search, Trash2, X } from "lucide-react";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
 import { WeeklySurveyCard } from "@/components/feedback/weekly-survey-card";
 import { TestimonialPromptCard } from "@/components/feedback/testimonial-prompt-card";
@@ -14,6 +14,7 @@ import { WRITTEN_EXAM_AVAILABILITY } from "@/lib/marketing/plan-copy";
 import { setExamWizardDraftOwner } from "@/lib/learning/exam-wizard-draft";
 import { useWizardDraft } from "@/components/parity/use-wizard-draft";
 import { MobileExamList, NewPrepOptions } from "@/components/mobile/mobile-exam-list";
+import { PrepRowCard } from "@/components/parity/prep-row-card";
 
 export type ExamPrepCard = {
   id: string;
@@ -47,6 +48,13 @@ export type ExamPrepCard = {
  * kıyas ürününün sınav listesindeki üç kutu (17 Ekim 2026, yan yana bakıldı): her biri ayrı
  * sayfa açar. Önceden listenin altında aynı sayfada sekmeydiler.
  */
+/** P6 (bayrak `ui.v2.sinavlar`): aynı üç sayfa, ikonlu bölümlü seçici (3B karolar yerine). */
+const CATALOG_SEGMENTS = [
+  { href: "/deneme-sinavlari/okulum", label: "Okulum", Icon: School },
+  { href: "/deneme-sinavlari/mufredat", label: "Müfredat", Icon: BookOpen },
+  { href: "/deneme-sinavlari/resmi", label: "Resmî sınavlar", Icon: Landmark },
+] as const;
+
 const CATALOG_TILES: { href: string; label: string; icon: Icon3DName }[] = [
   { href: "/deneme-sinavlari/okulum", label: "Okulum", icon: "okulum" },
   { href: "/deneme-sinavlari/mufredat", label: "Müfredat", icon: "mufredat" },
@@ -58,7 +66,10 @@ export function ParityExamPrep({
   userId = null,
   native = false,
   today = null,
+  rowCards = false,
 }: {
+  /** P6 (17 Aralık 2026, bayrak `ui.v2.sinavlar`): satır kartları ve ikonlu bölümlü seçici. Kapalıyken bugünkü görünüm. */
+  rowCards?: boolean;
   cards: ExamPrepCard[];
   userId?: string | null;
   /** Uygulama (10 Aralık 2026, PR-5): tarih sütunlu, haftalık gruplu liste ve "Yeni hazırlık başlat". Web değişmez. */
@@ -103,6 +114,16 @@ export function ParityExamPrep({
       }
     >
 
+      {rowCards ? (
+        <nav className="cx-catalog-seg" aria-label="Hazır hazırlıklar">
+          {CATALOG_SEGMENTS.map(({ href, label, Icon }) => (
+            <Link key={href} href={href} className="cx-catalog-seg-item">
+              <Icon aria-hidden />
+              <span>{label}</span>
+            </Link>
+          ))}
+        </nav>
+      ) : (
       <nav className="cp-catalog-tiles" aria-label="Hazır hazırlıklar">
         {CATALOG_TILES.map(({ href, label, icon }) => (
           <Link key={href} href={href} className="cp-catalog-tile">
@@ -113,6 +134,7 @@ export function ParityExamPrep({
           </Link>
         ))}
       </nav>
+      )}
 
       {/* Haftalık kısa anket (kapalı beta): o hafta çalışana haftada bir kez; kararı sunucu verir. */}
       <WeeklySurveyCard />
@@ -145,7 +167,13 @@ export function ParityExamPrep({
               </button>
             </div>
           </div>
-          {shown.length ? (
+          {shown.length && rowCards ? (
+            <div className="cx-prep-rows">
+              {shown.map((card) => (
+                <PrepRowCard key={card.id} card={card} />
+              ))}
+            </div>
+          ) : shown.length ? (
             <div className="cp-prep-grid">
               {shown.map((card, index) => (
                 <PrepCard key={card.id} card={card} showTargetLabel={index === 0} />
