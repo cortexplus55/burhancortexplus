@@ -75,7 +75,7 @@ const KNOWN = [
     key: "teacher_face",
     label: "Öğretmenin yüzü ve tek kartlı cevap (P5)",
     description:
-      "Açıkken (öğrencinin hesabında): öğretmen sohbetinin başında seçili öğretmenin yüzü ve adı, yanıtlarda küçük yüz; bir yanıtta en çok bir zengin kart, gerisi Daha fazla göster arkasında; Bilge'nin üslup satırı da isteme girer; teacher.v2 açıksa yeni sohbet görünümü hazırlık sohbetinde de. Kapatırsan bugünkü davranış.",
+      "Açıkken (öğrencinin hesabında): öğretmen sohbetinin başında seçili öğretmenin yüzü ve adı, yanıtlarda küçük yüz; bir yanıtta en çok bir zengin kart, gerisi Daha fazla göster arkasında; Bilge'nin üslup satırı da isteme girer; öğretmen hissi bayrağı da açıksa yeni sohbet görünümü hazırlık sohbetinde de. Kapatırsan bugünkü davranış.",
   },
   {
     key: "rate_limit_strict",
