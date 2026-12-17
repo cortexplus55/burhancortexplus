@@ -244,7 +244,10 @@ export default async function OgretmenPage({
   const inviteStrip =
     cockpit.length && cockpit.some((prep) => prep.progress.done > 0) && (await uiV2("buyume", user.id))
       ? await loadInviteLink(supabase, user.id)
-          .then(({ url }) => <InviteStrip url={url} plan={account?.audience ?? "free"} />)
+          .then(async ({ url }) => {
+            const v2 = await isFeatureEnabled(createServiceClient(), "referral_v2", user.id).catch(() => false);
+            return <InviteStrip url={url} plan={account?.audience ?? "free"} v2={v2} />;
+          })
           .catch(() => undefined)
       : undefined;
 

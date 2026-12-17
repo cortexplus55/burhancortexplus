@@ -11,6 +11,7 @@ import {
 } from "@/lib/credits/referral";
 import { REFERRAL_GIFT } from "@/lib/billing/free-tier-copy";
 import { whatsappShareHref } from "@/lib/learning/duel-share";
+import { REFERRAL_V2_SHARE_TEXT, REFERRAL_V2_STEPS } from "@/lib/billing/free-tier-copy";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 
 /** WhatsApp metni (31 Ekim 2026): davetler çoğunlukla sınıfın grubundan gelir; tek yol "kopyala"ydı. */
@@ -41,7 +42,7 @@ export function ReferralRewardCard({
   v2Pitch?: string | null;
 }) {
   const [explaining, setExplaining] = useState(false);
-  const status = referralStatus(summary);
+  const status = v2Pitch ? null : referralStatus(summary);
 
   // Ödül altyapısı henüz yoksa kart çizilmez — olmayan bir şey vaat etmektense
   // hiç görünmemesi doğru.
@@ -49,15 +50,15 @@ export function ReferralRewardCard({
 
   return (
     <div className="cp-ref-card">
-      <span className="cp-ref-badge">
+      {v2Pitch ? null : <span className="cp-ref-badge">
         {summary.giftsKnown
           ? `${summary.giftsGranted}/${summary.maxCount} davet hediyesi`
           : `${summary.usedCount}/${summary.maxCount} davet sayıldı`}
-      </span>
+      </span>}
 
       <Icon3D name="davet" size={64} className="cp-ref-art" />
 
-      <h2 className="cp-ref-title">Arkadaşını davet et, ikinize de {REFERRAL_GIFT}</h2>
+      <h2 className="cp-ref-title">{v2Pitch ? "Arkadaşını davet et, ödülü birlikte kazanın" : `Arkadaşını davet et, ikinize de ${REFERRAL_GIFT}`}</h2>
       <p className="cp-ref-body">{v2Pitch ?? referralPitch(summary)}</p>
 
       {status ? <p className="cp-ref-status">{status}</p> : null}
@@ -80,7 +81,7 @@ export function ReferralRewardCard({
         </button>
         <ExternalAnchor
           className="cp-ref-ghost"
-          href={whatsappShareHref(referralShareText(), inviteUrl)}
+          href={whatsappShareHref(v2Pitch ? REFERRAL_V2_SHARE_TEXT : referralShareText(), inviteUrl)}
         >
           WhatsApp&apos;ta gönder
         </ExternalAnchor>
@@ -96,7 +97,7 @@ export function ReferralRewardCard({
 
       {explaining ? (
         <ul className="cp-ref-steps">
-          {referralSteps(summary).map((step) => (
+          {(v2Pitch ? [...REFERRAL_V2_STEPS] : referralSteps(summary)).map((step) => (
             <li key={step}>{step}</li>
           ))}
         </ul>
