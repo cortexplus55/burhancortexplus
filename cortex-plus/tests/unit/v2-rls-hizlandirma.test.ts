@@ -143,6 +143,11 @@ beforeAll(async () => {
     CREATE FUNCTION public.is_admin(u uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT u = '${ADMIN}'::uuid $$;
     CREATE FUNCTION public.profile_link_exists(a uuid, b uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
     CREATE FUNCTION public.current_account_active() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+    -- Canlıdaki gibi (20250825120300, 20260925180000, 20261106150000): ziyaretçi is_admin'i çağıramaz. 17 Aralık 2026
+    -- denetimi: bu satır yokken test, plans politikalarının TO public birleşmesinin ziyaretçinin fiyat okumasını
+    -- düşürdüğünü göremiyordu (Postgres işlev iznini yürütme başlarken denetler; satır olmasa da düşer).
+    REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, anon;
+    GRANT EXECUTE ON FUNCTION public.is_admin(uuid) TO authenticated, service_role;
   `);
   for (const [table, columns] of Object.entries(TABLES)) {
     await pg.exec(`CREATE TABLE public.${table} (${columns}); ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;
@@ -176,7 +181,14 @@ describe("V2 göçü: erişim birebir aynı", () => {
     // Canlıdaki politikalarda ÖNCEDEN var olan özyineleme: classrooms ↔ classroom_members birbirini çağırıyor; öğrenci
     // oturumuyla sınıf tablosu bugün de okunamıyor. Göç bunu değiştirmez (aşağıda ayrı kurulumda birleştirme sınanır).
     const errors = Object.entries(before).filter(([, value]) => /HATA|hata:/.test(JSON.stringify(value)));
+    // Ziyaretçi (oturumsuz) is_admin'i çağıramaz: politikası is_admin çağıran tabloları bugün de okuyamaz (canlıda salt
+    // okuma denemesiyle doğrulandı, 17 Aralık 2026). Bu da göçle DEĞİŞMEMELİ; plans ise ziyaretçiye hep açık olmalı.
     for (const [key, value] of errors) {
+      if (key.includes(":oturumsuz:") && !/^classroom(s|_members):/.test(key)) {
+        expect(JSON.stringify(value), key).toContain("permission denied for function is_admin");
+        expect(key, key).not.toMatch(/^plans:/);
+        continue;
+      }
       expect(key, key).toMatch(/^classroom(s|_members):/);
       expect(JSON.stringify(value), key).toContain("infinite recursion detected in policy for relation");
     }
@@ -220,6 +232,9 @@ describe("V2 göçü: erişim birebir aynı", () => {
     expect(await snapshot(pg)).toEqual(before);
     const names = await pg.query<{ policyname: string }>("SELECT policyname FROM pg_policies WHERE tablename = 'plans' ORDER BY 1");
     expect(names.rows.map((row) => row.policyname)).toEqual(["active_account_required", "plans_held_by_user", "plans_public"]);
+    // Geri almadan sonra göçün açtığı politikalardan iz kalmaz.
+    const leftovers = await pg.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_policies WHERE policyname IN ('plans_select', 'plans_public_anon')");
+    expect(leftovers.rows[0]!.n).toBe(0);
     const restored = await pg.query<{ qual: string }>("SELECT qual FROM pg_policies WHERE tablename = 'documents' AND policyname = 'docs_own'");
     expect(restored.rows[0]!.qual).toBe("(user_id = auth.uid())");
     const indexes = await pg.query<{ indexname: string }>("SELECT indexname FROM pg_indexes WHERE tablename = 'credit_ledger'");

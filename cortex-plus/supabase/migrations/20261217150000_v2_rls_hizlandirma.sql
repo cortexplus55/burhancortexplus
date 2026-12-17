@@ -108,12 +108,19 @@ BEGIN
   END IF;
 END $$;
 
--- plans: herkese açık etkin planlar + öğrencinin elinde tuttuğu planlar tek politikada. Oturumsuz istekte auth.uid()
--- boş olduğundan ikinci koşul hiçbir satır eklemez (önceki politika yalnız authenticated rolündeydi).
+-- plans: rol başına TEK politika. Oturumlu öğrenci etkin planları ve elinde tuttuğu planları, ziyaretçi (anon) yalnız
+-- etkin planları görür; kapsam öncekiyle birebir aynı.
+-- 17 Aralık 2026 denetimi (canlıda salt okuma denemesiyle doğrulandı): ilk sürüm iki politikayı TO public tek politikada
+-- birleştiriyordu. O zaman ziyaretçinin sorgu planına subscriptions ve payments girer; onların politikaları (subs_own,
+-- pay_own) is_admin() çağırır ve anon'un bu işlevde EXECUTE izni yoktur. Postgres işlev iznini yürütme başlarken
+-- denetlediği için ziyaretçinin HER plans okuması "permission denied for function is_admin" ile düşerdi: ana sayfa,
+-- fiyat sayfası, sınav açılış sayfaları ve /llms.txt fiyatsız kalırdı. Temiz veritabanı ve eski test bunu görmüyordu.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'plans' AND policyname = 'plans_held_by_user') THEN
-    CREATE POLICY plans_select ON public.plans AS PERMISSIVE FOR SELECT TO public
+    CREATE POLICY plans_public_anon ON public.plans AS PERMISSIVE FOR SELECT TO anon
+      USING (active = true);
+    CREATE POLICY plans_select ON public.plans AS PERMISSIVE FOR SELECT TO authenticated
       USING (
         (active = true)
         OR (EXISTS (SELECT 1 FROM subscriptions s WHERE s.plan_id = plans.id AND s.user_id = (select auth.uid())))
