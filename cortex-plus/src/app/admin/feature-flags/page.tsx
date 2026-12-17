@@ -54,6 +54,12 @@ const KNOWN = [
       "Açıkken yanlış yapılan sorular ve dersin sınav noktaları 1-3-7-14 gün sonra hazırlık sayfasında yeniden sorulur. Kapatırsan yeni tekrar yazılmaz, kart ve hatırlatma görünmez; kayıtlar silinmez.",
   },
   {
+    key: "prep_engine_prefetch",
+    label: "Hazırlık Motoru: bir sonraki adımı önden üret (A5)",
+    description:
+      "Açıkken (öğrencinin hesabında, kalıcı iş kuyruğu bayrağıyla birlikte): öğrenci bir adımı bitirince yolun bir sonraki adımı (ders, konu testi, doğru/yanlış, kartlar) arka planda kredisiz yazılır; kredi öğrenci açınca düşer. Podcast ve video önden yazılmaz. Öğrenci başına günde en çok 6; aylık maliyet tavanına uyar. Öğrenci iş koşmadan açarsa iş iptal edilir. Kapatırsan bugünkü davranış.",
+  },
+  {
     key: "prep_engine_jobs",
     label: "Hazırlık Motoru: kalıcı iş kuyruğu",
     description:
