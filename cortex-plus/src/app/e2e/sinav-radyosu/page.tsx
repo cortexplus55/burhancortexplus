@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { PrepRadio } from "@/components/parity/prep-radio";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
  * (`/api/learning/exam-prep/radio`) testte `page.route` ile karşılanır. İçerik yer tutucu; tema `localStorage.theme`.
  */
 export default function E2eSinavRadyosuPage() {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const items = [
     { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", title: "Birinci konu · Diyalog bölümü uzun bir başlıkla", topicLabel: "Birinci konu" },
     { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", title: "İkinci konu · Özet", topicLabel: "İkinci konu" },

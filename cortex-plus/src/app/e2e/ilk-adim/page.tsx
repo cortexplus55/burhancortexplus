@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
 import { CoachLine, StreakBadge } from "@/components/learning/coach-chrome";
 
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
  * taşma ve dokunma alanı ölçümü için; `?hedef=` ile düzey değiştirilebilir.
  */
 export default async function E2eIlkAdimPage({ searchParams }: { searchParams: Promise<{ hedef?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const profile =
     params.hedef === "yks"

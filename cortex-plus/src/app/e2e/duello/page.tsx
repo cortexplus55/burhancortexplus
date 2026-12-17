@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { DuelPlay } from "@/components/duel/duel-play";
 import "@/styles/duel.css";
 
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
  * ve engel uçları testte `page.route` ile karşılanır. `?oturum=1` oturumlu öğrenciyi taklit eder.
  */
 export default async function E2eDuelloPage({ searchParams }: { searchParams: Promise<{ oturum?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const signedIn = (await searchParams).oturum === "1";
   return (
     <main className="cp-duel-page">

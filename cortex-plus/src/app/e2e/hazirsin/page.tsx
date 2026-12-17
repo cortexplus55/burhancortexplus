@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { buildReadinessScreen } from "@/lib/learning/readiness-screen";
 import { computeTopicPolicy, type PolicyEvidence } from "@/lib/learning/mastery-policy";
 import type { TopicMasterySnapshot } from "@/lib/learning/learning-tracking";
@@ -42,7 +43,7 @@ function learned(key: string, now: Date): TopicMasterySnapshot {
 }
 
 export default async function E2eHazirsinPage() {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const now = new Date();
   const screen = buildReadinessScreen({
     plannedTopics: TOPICS,

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { FileText } from "lucide-react";
 import { PageShell } from "@/components/parity/page-shell";
 import { DocumentsBrowser } from "@/components/documents/documents-browser";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
  * hazırlıklarım'ın araması. Gerçek bileşenler, veritabanısız; adlar yer tutucu biçiminde.
  */
 export default async function E2eListFilterPage({ searchParams }: { searchParams: Promise<{ ekran?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const { ekran } = await searchParams;
 
   if (ekran === "hazirliklar") {

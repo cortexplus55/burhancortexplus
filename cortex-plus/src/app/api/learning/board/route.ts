@@ -115,7 +115,7 @@ function resultTitle(result: BoardResult): string {
 }
 
 export async function POST(request: Request) {
-  const guard = await withUser(request, { scope: "board", limit: 6, dailyLimit: 80 });
+  const guard = await withUser(request, { scope: "board", limit: 6, dailyLimit: 80, expensive: true });
   if (!guard.ok) return guard.response;
   const { userId, service, userMetadata } = guard.ctx;
 

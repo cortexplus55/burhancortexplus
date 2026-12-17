@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { EmailVerifyBanner } from "@/components/auth/email-verify-banner";
 import { QuestionReportButton } from "@/components/learning/question-report-button";
 import { TwinQuestionCard } from "@/components/learning/twin-question-card";
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
  * testte `page.route` ile taklit edilir. Konuya özgü terim yok: içerik yer tutucu.
  */
 export default function E2ePaketJPage() {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const sheet = buildCramSheet({
     topics: [
       { key: "t1", label: "Birinci konu" },

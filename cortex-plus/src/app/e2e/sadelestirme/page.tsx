@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import type { LessonV3 } from "@/lib/learning/lesson-v3";
 import { SadelestirmeFixture } from "./fixture";
@@ -36,7 +37,7 @@ const LESSON = {
 } as unknown as LessonV3;
 
 export default async function E2eSadelestirmePage({ searchParams }: { searchParams: Promise<{ ekran?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const screen = params.ekran === "ders" ? "ders" : "bitis";
   // Mühürsüz paket: cevabı istemci notlar (sunucu yok).

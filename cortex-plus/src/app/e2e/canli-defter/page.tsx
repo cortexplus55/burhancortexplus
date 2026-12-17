@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { sealLessonV3ForPlay } from "@/lib/learning/lesson-play-v3";
 import type { LessonV3 } from "@/lib/learning/lesson-v3";
 import { CanliDefterFixture } from "./fixture";
@@ -90,7 +91,7 @@ const LESSON = {
 } as unknown as LessonV3;
 
 export default async function CanliDefterPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <CanliDefterFixture lesson={sealLessonV3ForPlay(LESSON)} autoplay={params.durum !== "baslanmis"} stepMotion={params.gecis === "1"} />

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { TestimonialPromptCard } from "@/components/feedback/testimonial-prompt-card";
 import { TestimonialsSection } from "@/components/landing/testimonials-section";
 import { TestimonialConsentCard } from "@/components/settings/testimonial-consent-card";
@@ -21,7 +22,7 @@ const ROWS: PublicTestimonialRow[] = [
 ];
 
 export default async function E2eTestimonialsPage({ searchParams }: { searchParams: Promise<{ sayi?: string; ekran?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   if (params.ekran === "ogrenci") {
     return (

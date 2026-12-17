@@ -37,6 +37,12 @@ function redisFailed(op: string, err: unknown) {
     breaker.openUntil = Date.now() + REDIS_BREAKER_COOLDOWN_MS;
     breaker.failures = 0;
     console.warn(`[rate-limit] Redis devre kesici açık: ${REDIS_BREAKER_COOLDOWN_MS / 1000} sn bellek yedeği`);
+    // G9 (17 Aralık 2026): canlıda kesici açılınca Sentry uyarısı (modül yalnız o anda yüklenir).
+    if (process.env.VERCEL_ENV === "production") {
+      void import("@/lib/abuse/rate-limit-alert")
+        .then((module) => module.reportRateLimitDegraded("memory_fallback", null))
+        .catch(() => undefined);
+    }
   }
 }
 

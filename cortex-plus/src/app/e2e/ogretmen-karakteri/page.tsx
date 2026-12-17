@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { TeacherCharacterSetting } from "@/components/settings/teacher-character-setting";
 import { teacherCharacter } from "@/lib/teacher/characters";
 import "@/styles/ui-v2-ayarlar.css";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
  * Satır ve pencere gerçek bileşen; kayıt ucu (`/api/teacher/character`) testte taklit edilir. `?karakter=` başlangıç.
  */
 export default async function E2eTeacherCharacterPage({ searchParams }: { searchParams: Promise<{ karakter?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <div className="cs-app cp-sor-root">

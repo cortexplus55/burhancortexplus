@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { AnaEkranFixture } from "./fixture";
 import "@/styles/ui-v2-buyume.css";
 import { fixturePlan } from "./plan";
@@ -18,7 +19,7 @@ export default async function E2eAnaEkranPage({
 }: {
   searchParams: Promise<{ ogretmen?: string; durum?: string; plan?: string; hazirlik?: string; konu?: string; hak?: string; kota?: string; buyume?: string; konus?: string; ruh?: string; mobil?: string }>;
 }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   return (
     <AnaEkranFixture

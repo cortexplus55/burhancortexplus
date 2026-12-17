@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { ParityMarketingPage } from "@/components/parity/marketing";
 import { ClassShareButton } from "@/components/parity/class-share-button";
 import { SharedPrepCard } from "@/components/parity/shared-prep-card";
@@ -16,7 +17,7 @@ const CODE = "abcdefghjk";
  * gerçek bileşenlerle çizer. Veritabanısız; içerik yer tutucu (üretim koduna konu terimi girmez).
  */
 export default async function E2eClassSharePage({ searchParams }: { searchParams: Promise<{ ekran?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const { ekran } = await searchParams;
   if (ekran === "paylas") {
     return (

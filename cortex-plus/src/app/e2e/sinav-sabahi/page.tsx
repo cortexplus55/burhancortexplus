@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { e2eFixturesEnabled } from "@/lib/e2e-fixture";
 import { CramSheetView } from "@/components/parity/cram-sheet-view";
 import { buildCramSheet } from "@/lib/learning/cram-sheet";
 import { readLessonV3 } from "@/lib/learning/lesson-v3";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
  * derleyiciyle; yer tutucu konu adları mağaza karesinde görünmesin.
  */
 export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string; tekrar?: string; ekran?: string }> }) {
-  if (process.env.E2E_FIXTURE !== "1") notFound();
+  if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const lesson = (title: string, blocks: unknown[]) =>
     readLessonV3({ format: 3, title, screens: [{ heading: title, blocks }] })!;
