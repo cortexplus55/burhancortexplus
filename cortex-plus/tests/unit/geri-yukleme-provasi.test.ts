@@ -1,42 +1,44 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /*
-  Geri yükleme provası ve bekleyen göçlerin geri alma dosyası (17 Aralık 2026). İş akışı yalnız elle çalışır, canlıya
-  bağlanmaz, veri saklamaz; betik yalnız yerel veritabanına yazar. Burada sözleşme sınanır; iş akışı gerçek yedekle
-  yalnız Burhan'ın onayıyla çalıştırılır.
+  Geri yükleme provası ve bekleyen göçlerin geri alma dosyası (17 Aralık 2026). Prova yalnız ürün sahibinin
+  bilgisayarında çalışır (gerçek veri GitHub koşucusuna gitmez); betik yalnız yerel veritabanına yazar. Burada sözleşme
+  sınanır; aynı betik CI'da sentetik veriyle koşar.
 */
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const LIVE_LAST = "20261211180000";
 
-describe("geri yükleme provası iş akışı", () => {
-  const flow = read("../.github/workflows/geri-yukleme-provasi.yml");
-
-  it("yalnız elle çalışır ve onay sözcüğü ister", () => {
-    const on = flow.slice(flow.indexOf("\non:"), flow.indexOf("\npermissions:"));
-    expect(on).toContain("workflow_dispatch:");
-    expect(on).not.toMatch(/\n  (push|pull_request|schedule|workflow_run|deployment_status):/);
-    expect(flow).toContain('[ "$ONAY" = "PROVA" ]');
+describe("prova yalnız yerelde (ürün sahibinin kararı, 17 Aralık 2026)", () => {
+  it("gerçek yedeği GitHub'da açan iş akışı yok", () => {
+    expect(existsSync("../.github/workflows/geri-yukleme-provasi.yml")).toBe(false);
+    for (const name of readdirSync("../.github/workflows")) {
+      const flow = read(`../.github/workflows/${name}`);
+      // Hiçbir iş akışı yedeği açmaz: parola ile çözme ya da gizli anahtarla açma komutu yok.
+      expect(flow, name).not.toMatch(/gpg[^\n]*--decrypt[^\n]*\$\{?YEDEK|secrets\.BACKUP_AGE_(IDENTITY|KEY)/);
+      expect(flow, name).not.toMatch(/gh run download[^\n]*veritabani-yedek/);
+    }
   });
 
-  it("canlı veritabanı sırrı kullanmaz; tek sır yedek parolasıdır ve yalnız ortam değişkeniyle geçer", () => {
-    const secrets = [...flow.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]);
-    expect([...new Set(secrets)]).toEqual(["BACKUP_PASSPHRASE"]);
-    expect(flow).not.toMatch(/SUPABASE_DB_URL|SERVICE_ROLE|SUPABASE_SECRET_KEY|supabase\.co/);
-    expect(flow).toContain("--passphrase-fd 0");
-    // Sırrın DEĞERİ hiçbir satırda yazdırılmaz (adı hata iletisinde geçebilir).
-    expect(flow).not.toMatch(/echo[^\n]*\$\{?PASSPHRASE/);
+  const local = read("scripts/prova-yerel.sh");
+
+  it("yerel betik üç yedek biçimini açar, parolayı ekrana yazmaz, gizli anahtarı dışarı göndermez", () => {
+    for (const ext of ["*.dump.age)", "*.dump.gpg)", "*.dump)"]) expect(local, ext).toContain(ext);
+    expect(local).toContain('age -d -i "$ANAHTAR"');
+    expect(local).toContain("read -r -s -p");
+    expect(local).toContain("--passphrase-fd 0");
+    expect(local).not.toMatch(/\b(curl|wget|gh |scp|rsync)\b/);
+    expect(local).not.toMatch(/supabase\.co|SUPABASE_DB_URL|SERVICE_ROLE/);
   });
 
-  it("izinler en az; action sürümleri özetle sabit; artifact saklanmaz; geçici veriler her durumda silinir", () => {
-    expect(flow).toContain("permissions:\n  contents: read\n  actions: read\n");
-    for (const use of flow.matchAll(/uses: ([^\s]+)/g)) expect(use[1], use[1]).toMatch(/@[0-9a-f]{40}$/);
-    expect(flow).not.toContain("upload-artifact");
-    expect(flow).toContain("persist-credentials: false");
-    const cleanup = flow.slice(flow.indexOf("- name: Geçici verileri sil"));
-    expect(cleanup).toContain("if: always()");
-    expect(cleanup).toContain("--no-backup");
-    expect(cleanup).toContain("shred -u");
+  it("geçici veritabanı ayrı ad ve portta; çıkışta her şey silinir; geri alma da denenir", () => {
+    expect(local).toContain('PROJE="cortex-prova"');
+    expect(local).toContain("port = 54399");
+    expect(local).toContain("trap temizle EXIT");
+    expect(local).toContain("stop --no-backup");
+    expect(local).toContain('shred -u "$DOKUM"');
+    expect(local).toContain("PROVA_GERI_AL=1");
+    expect(local).toContain("bash scripts/geri-yukleme-provasi.sh");
   });
 });
 

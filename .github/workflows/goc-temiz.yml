@@ -11,7 +11,6 @@ on:
       - "cortex-plus/scripts/geri-yukleme-provasi.sh"
       - "cortex-plus/scripts/prova-sentetik*"
       - ".github/workflows/goc-temiz.yml"
-      - ".github/workflows/geri-yukleme-provasi.yml"
   workflow_dispatch:
 
 permissions:
@@ -55,7 +54,7 @@ jobs:
   # Geri yükleme provasının SENTETİK sınaması (17 Aralık 2026): gerçek veri ve sır kullanmaz. Boş veritabanı canlının
   # bugünkü hâline getirilir (canlıdaki son göçe kadar göçler + sentetik satırlar), gece yedeğiyle aynı bayraklarla
   # dökülür, şifrelenip çözülür, yeni bir veritabanına provanın kendi betiğiyle yüklenir; bekleyen göçler uygulanır,
-  # davranış doğrulanır ve geri alma dosyaları denenir. Asıl prova (geri-yukleme-provasi.yml) yalnız elle çalışır.
+  # davranış doğrulanır ve geri alma dosyaları denenir. Asıl prova yalnız ürün sahibinin bilgisayarında (scripts/prova-yerel.sh).
   prova-sentetik:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -89,7 +88,7 @@ jobs:
             | grep -E '^(auth\.users|profiles|documents|document_embeddings|exam_preps|credit_ledger)=' | paste -sd, -)"
           [ -n "$beklenen" ] || { echo "::error::Sayım raporu boş döndü."; exit 1; }
           echo "PROVA_BEKLENEN=$beklenen" >> "$GITHUB_ENV"
-          # Gece yedeği ve asıl provayla aynı şifreleme ve çözme komutları (parola bu iş için rastgele).
+          # Gece yedeğinin (16 Aralık 2026 öncesi biçim) şifreleme ve çözme komutları (parola bu iş için rastgele).
           parola="$(openssl rand -hex 24)"
           printf '%s' "$parola" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
             --symmetric --cipher-algo AES256 --output "$RUNNER_TEMP/yedek/kaynak.dump.gpg" "$RUNNER_TEMP/yedek/kaynak.dump"
