@@ -26,7 +26,7 @@ import { PlusLimitBanner } from "@/components/paywall/plus-limit-banner";
 import { PromoBanner, type PromoCampaign } from "@/components/paywall/promo-banner";
 import type { StudentAccountContext } from "@/lib/student/account-context";
 import { StudentShellProvider } from "@/lib/student/student-shell-context";
-import { EntitlementUiProvider } from "@/components/entitlements/entitlement-ui";
+import { EntitlementUiProvider, type UsageUi } from "@/components/entitlements/entitlement-ui";
 import type { EntitlementSnapshot } from "@/lib/entitlements/types";
 import { isLibraryPath, isPlusPath, studentTopTabs } from "@/components/parity/student-shell-nav";
 import { useRefreshCachedRender } from "@/lib/ui/route-freshness";
@@ -114,7 +114,10 @@ export function ParitySorShell({
   teacherCharacterName,
   askBar,
   planV2 = false,
+  usage = null,
 }: {
+  /** K2 (17 Aralık 2026, bayrak `ui.v2.kullanim`): tarife ve kilit bilgisi; yoksa bugünkü davranış. */
+  usage?: UsageUi | null;
   /**
    * Soru çubuğunun öğretmen adı (11 Aralık 2026): yükleyici oturumdaki seçimden verir; yoksa varsayılan karakter.
    */
@@ -429,7 +432,7 @@ export function ParitySorShell({
 
   return (
     <StudentShellProvider account={account}>
-      <EntitlementUiProvider firstLesson={entitlements?.firstLesson ?? null} examDaysLeft={entitlements?.examDaysLeft ?? null}>
+      <EntitlementUiProvider firstLesson={entitlements?.firstLesson ?? null} examDaysLeft={entitlements?.examDaysLeft ?? null} usage={usage}>
       <div data-plan-v2={planV2 || undefined} className={cn("cp-sor-root", home && chrome === "app" && "cp-sor-root--home", isPremium && "cp-sor-root--plus", isStudio && "cp-sor-root--studio", chrome === "exam" && "cp-sor-root--exam", chrome === "focus" && "cp-sor-root--focus", chrome === "session" && "cp-sor-root--session", minimalTop && "cp-sor-root--minimal-top")}>
       {account?.freePreview && chrome !== "session" ? (
         <div className="cp-free-preview-bar" role="status">

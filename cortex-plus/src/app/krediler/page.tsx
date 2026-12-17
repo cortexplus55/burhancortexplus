@@ -1,6 +1,9 @@
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { CreditUsageBody } from "@/components/credits/credit-usage-body";
+import { UsagePageBody } from "@/components/credits/usage-overview";
+import { earnedRows, usageBreakdown, usagePeriodStart, type UsageRow } from "@/lib/credits/usage-view";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireStudentArea } from "@/lib/auth/session";
 import Link from "next/link";
 import { Gift } from "lucide-react";
@@ -28,6 +31,53 @@ export const metadata = { title: "Kredi & Kullanım" };
  *
  * Cüzdan okunamazsa sayfa düşmez: havuzlar "–" ve son işlemler "okunamadı" der.
  */
+/**
+ * K2: dönemin dökümü. Son Paket Kredisi yüklemesi dönemin başıdır (günlük ücretsiz kredide bugünün başı); defterde
+ * `user_id, created_at` dizini var (`credit_ledger_user_created_idx`), yeni dizin gerekmez. Okuma düşerse döküm
+ * "okunamadı" der, sayfa düşmez.
+ */
+async function loadUsageView(
+  service: SupabaseClient,
+  userId: string,
+  summary: WalletSummary | null,
+): Promise<{ summary: WalletSummary | null; rows: UsageRow[]; earned: UsageRow[]; status: "ready" | "error" }> {
+  const [lastGrant, earnedRead] = await Promise.all([
+    service
+      .from("credit_ledger")
+      .select("created_at, metadata")
+      .eq("user_id", userId)
+      .eq("entry_type", "period_grant")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    service
+      .from("credit_ledger")
+      .select("id, created_at, entry_type, delta, idempotency_key")
+      .eq("user_id", userId)
+      .in("entry_type", ["welcome_grant", "topup_grant"])
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ]);
+  const grant = (lastGrant.data ?? null) as { created_at?: string; metadata?: { source?: unknown } | null } | null;
+  const freeDaily = grant?.metadata?.source === "free_daily";
+  const withDaily = summary && freeDaily ? { ...summary, freeDaily: true } : summary;
+  const start = usagePeriodStart(withDaily, grant?.created_at ?? null);
+  const spent = await service
+    .from("credit_ledger")
+    .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, metadata")
+    .eq("user_id", userId)
+    .in("entry_type", ["debit", "refund"])
+    .gte("created_at", start)
+    .order("created_at", { ascending: false })
+    .limit(2000);
+  return {
+    summary: withDaily,
+    rows: spent.error ? [] : usageBreakdown((spent.data ?? []) as LedgerRow[]),
+    earned: earnedRead.error ? [] : earnedRows((earnedRead.data ?? []) as LedgerRow[]),
+    status: spent.error ? "error" : "ready",
+  };
+}
+
 export default async function KredilerPage() {
   const { supabase, user } = await requireStudentArea();
   const shell = await loadParityShellProps(supabase, user.id, user.email);
@@ -62,6 +112,25 @@ export default async function KredilerPage() {
       ? { periodCredits: 0, periodCreditsTotal: 0, periodExpiresAt: null, bonusTopupCredits: 0, totalCredits: 0, unlimited }
       : null;
   const ledger = ledgerRead.error ? null : ledgerEntriesFromRows((ledgerRead.data ?? []) as LedgerRow[]);
+
+  // K2 (bayrak ui.v2.kullanim; kabuk okudu): tek çubuk, dönemin dökümü, kazanılan krediler; paketler en altta.
+  if (shell.usage) {
+    const usage = await loadUsageView(service, user.id, summary);
+    return (
+      <ParitySorShell {...shell} account={shell.account ? { ...shell.account, credits: usage.summary ?? shell.account.credits } : shell.account}>
+        <PageShell width="read" title="Kredi & Kullanım" lead="Kredini nereye harcadığını ve ne kadar kaldığını burada görürsün.">
+          <UsagePageBody
+            summary={usage.summary}
+            unlimited={unlimited}
+            rows={usage.rows}
+            earned={usage.earned}
+            status={usage.status}
+            ledger={ledger}
+          />
+        </PageShell>
+      </ParitySorShell>
+    );
+  }
 
   return (
     <ParitySorShell {...shell} account={shell.account ? { ...shell.account, credits: summary ?? shell.account.credits } : shell.account}>

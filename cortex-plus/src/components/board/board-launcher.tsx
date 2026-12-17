@@ -10,6 +10,8 @@ import { BOARD_COPY, BOARD_SOLUTION_KEY } from "@/lib/board/copy";
 import { exportBoardImage } from "@/lib/board/export";
 import type { BoardModel } from "@/lib/board/model";
 import "@/styles/board.css";
+import { useEntitlementUi } from "@/components/entitlements/entitlement-ui";
+import { creditCostsFor, creditLabel } from "@/lib/credits/config";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
@@ -74,6 +76,7 @@ export function BoardLauncher({
   demoHref = "/tahta/ornek",
 }: BoardLauncherProps) {
   const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
+  const usage = useEntitlementUi()?.usage ?? null;
   const [draft, setDraft] = useState(initialQuestion);
   const startedRef = useRef(false);
   const solutionRef = useRef<string | null | undefined>(undefined);
@@ -201,7 +204,8 @@ export function BoardLauncher({
               rows={3}
             />
             <button type="submit" className="cx-board-primary" disabled={draft.trim().length < 2} data-board-start>
-              {BOARD_COPY.start()}
+              {/* K2 (bayrak ui.v2.kullanim): bedel öğrencinin tarifesinden (K1'de tahta 25). */}
+              {usage ? `${BOARD_COPY.title} · ${creditLabel(creditCostsFor(usage.tariff).board_lesson)}` : BOARD_COPY.start()}
             </button>
             {view.shortfall ? <p className="cx-board-wait-line">{BOARD_COPY.shortfall}</p> : null}
             <Link href={demoHref} className="cx-board-link" data-board-demo>
