@@ -28,7 +28,9 @@ export const UI_V2_KEYS = [
   "araclar2",
   "buyume",
   "mobilWeb",
+  "sonuc",
   "sinavlar",
+  "plan",
 ] as const;
 export type UiV2Key = (typeof UI_V2_KEYS)[number];
 

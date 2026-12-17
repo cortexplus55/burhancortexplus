@@ -38,7 +38,8 @@ export default async function ProfilPage() {
   const account = shell.account;
   const name = parityFullName(dashboard.fullName, user.email);
   const initial = name.slice(0, 1).toLocaleUpperCase("tr-TR");
-  const identity = planIdentity(account);
+  // P8 (bayrak ui.v2.plan): kartın plan adı kabukla aynı (Go, Pro, Elite).
+  const identity = planIdentity(account, undefined, { v2: shell.planV2 });
 
   return (
     <ParitySorShell {...shell}>

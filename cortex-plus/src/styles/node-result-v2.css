@@ -1,0 +1,235 @@
+/* ---------------------------------------------------------------------------------------------------------------
+   Düğüm sonucu, yön veren ekran (P7, 17 Aralık 2026; bayrak ui.v2.sonuc). Tek yüzey, renkler belirteçten, iki temada.
+   İlk görünen şey eksik sayısı; tek marka düğmesi; düğmeler ev çizgisinin üstünde.
+   --------------------------------------------------------------------------------------------------------------- */
+.cx-result {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 34rem;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 72px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  color: var(--cx-text-primary);
+}
+
+.cx-result-close {
+  position: absolute;
+  top: 16px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+}
+
+.cx-result-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cx-result-kicker {
+  margin: 0;
+  overflow: hidden;
+  color: var(--cx-text-secondary);
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cx-result-title {
+  margin: 8px 0 0;
+  font: var(--cx-t-heading-l, 600 2.25rem / 1.15 var(--font-ui));
+  letter-spacing: -0.02em;
+}
+
+.cx-result[data-tone="done"] .cx-result-title {
+  color: var(--cx-success);
+}
+
+.cx-result-mono {
+  margin: 8px 0 0;
+  color: var(--cx-text-secondary);
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cx-result-mono-part {
+  white-space: nowrap;
+}
+
+.cx-result-deck-wrap {
+  margin-top: 24px;
+}
+
+.cx-result-deck {
+  display: grid;
+  grid-auto-columns: 100%;
+  grid-auto-flow: column;
+  gap: 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: 24px;
+}
+
+.cx-result-deck::-webkit-scrollbar {
+  display: none;
+}
+
+.cx-result-deck:focus-visible {
+  outline: 2px solid var(--cx-text-brand);
+  outline-offset: 2px;
+}
+
+.cx-result-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 168px;
+  padding: 20px;
+  border-radius: 24px;
+  background: var(--cx-bg-1);
+  scroll-snap-align: start;
+}
+
+.cx-result-card-label {
+  margin: 0;
+  color: var(--cx-danger);
+  font-family: var(--cx-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+.cx-result-card-area {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.cx-result-card-diagnosis {
+  margin: 0;
+  color: var(--cx-text-secondary);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.cx-result-deck-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.cx-result-deck-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--cx-bg-3, var(--cx-bg-2));
+  transition: width 180ms ease, background-color 180ms ease;
+}
+
+.cx-result-deck-dots span[data-on] {
+  width: 18px;
+  background: var(--cx-text-primary);
+}
+
+.cx-result-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.cx-result-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cx-result-btn.is-brand {
+  background: var(--c-action);
+  color: var(--c-on-action);
+}
+
+.cx-result-btn.is-weak {
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+}
+
+.cx-result-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+  margin-top: 16px;
+}
+
+.cx-result-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--cx-text-secondary);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.cx-result-link:hover,
+.cx-result-link:focus-visible {
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+}
+
+.cx-result-link svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cx-result-rating {
+  margin-top: 16px;
+}
+
+/* Sonuç sayfası yüklenirken (dugum/[nodeId]/loading.tsx): durağan, sonuç biçimli yer tutucu; yanıp sönmez. */
+.cx-result-skel {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 72px 16px 24px;
+}
+
+.cx-result-skel span {
+  display: block;
+  border-radius: 12px;
+  background: var(--cx-bg-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-result-deck-dots span {
+    transition: none;
+  }
+}
