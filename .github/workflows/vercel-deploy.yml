@@ -6,8 +6,11 @@
 #
 # Ne zaman: main'de CI yeşil bitince ya da elle (yalnız main). Pull request tetiklerinde ASLA çalışmaz.
 # Sırlar GitHub'da "Production" ortamında (ortam yalnız main dalına açık): VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID.
-# Derleme gizli değer istemez (CI derlemesi yalnız iki genel değişkenle geçiyor); gizli değişkenler (APP_SECRET,
-# CRON_SECRET, SUPABASE_SECRET_KEY, OPENAI_API_KEY) Vercel'de "sensitive" ve yalnız çalışma anında fonksiyonlara verilir.
+# Derleme gizli değer olmadan da geçer; gizli değişkenler (APP_SECRET, CRON_SECRET, SUPABASE_SECRET_KEY, OPENAI_API_KEY)
+# Vercel'de "sensitive" ve `vercel pull` onları "[SENSITIVE]" yer tutucusuyla yazar (17 Aralık 2026 ilk yayında görüldü).
+# Derlemede sunucu anahtarıyla bayrak okuyan üç sayfa (giriş, kayıt, şifremi unuttum) o an eski görünümle çizilir, ISR
+# 60 sn içinde gerçek anahtarla düzeltir. GitHub Production ortamına SUPABASE_SECRET_KEY eklenirse derleme onu kullanır
+# (yer tutucunun yerine yazılır); eklenmezse bugünkü gibi.
 # Hiçbir sır günlüğe yazılmaz.
 
 name: Canlı yayın (Vercel)
@@ -77,6 +80,25 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      # İsteğe bağlı: derlemede gerçek sunucu anahtarı (yer tutucunun yerine). Değer günlüğe yazılmaz.
+      - name: Derleme anahtarı
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          if [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "SUPABASE_SECRET_KEY GitHub'da yok: derleme yer tutucuyla (ISR 60 sn'de düzeltir)."
+            exit 0
+          fi
+          written=0
+          for file in .vercel/.env.production.local cortex-plus/.vercel/.env.production.local; do
+            [ -f "$file" ] || continue
+            grep -v '^SUPABASE_SECRET_KEY=' "$file" > "$file.tmp" || true
+            printf 'SUPABASE_SECRET_KEY="%s"\n' "$SUPABASE_SECRET_KEY" >> "$file.tmp"
+            mv "$file.tmp" "$file"
+            written=1
+          done
+          if [ "$written" = 1 ]; then echo "Derleme sunucu anahtarıyla yapılacak."; else echo "::warning::Ortam dosyası bulunamadı; derleme yer tutucuyla."; fi
 
       - name: Derle
         env:
