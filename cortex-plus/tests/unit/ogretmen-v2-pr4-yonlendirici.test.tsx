@@ -148,7 +148,9 @@ describe("modelsiz ve kotasız; bayrak kapısı; kişisel veri adreste yok", () 
     const panel = read("src/components/chat/chat-panel.tsx");
     // Öğretmen v3 (21 Kasım 2026): eski açılış akışının yerine karşılama ekranı (selam ve haplar); bayrak kapalıyken yok.
     expect(panel).not.toContain("TeacherOpening");
-    expect(panel).toContain("const v3 = v2Main && !examChrome;");
+    // P5 (17 Aralık 2026): hazırlık sohbetinde de yalnız teacher_face bayrağıyla (prepV3); ana sohbet kuralı aynı.
+    expect(panel).toContain("const prepV3 = teacherV2 && teacherFace && Boolean(prepId);");
+    expect(panel).toContain("const v3 = (v2Main || prepV3) && !examChrome;");
     expect(panel).toContain("<TeacherV3Welcome");
     const chat = read("src/app/api/ai/chat/route.ts");
     const director = chat.indexOf("directorTurnLine(classifyIntent(");

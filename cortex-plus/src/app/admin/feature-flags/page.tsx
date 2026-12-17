@@ -72,6 +72,12 @@ const KNOWN = [
       "Açıkken (iş kuyruğu da açık olmalı) yeni hazırlığın ders omurgası kurulur ve her adım bitince öğretim hafızası yazılır; bu aşamada hiçbir ders ya da test bunu okumaz, öğrenci fark görmez. Kurucu omurgayı hazırlığın yönetim ucundan okur. Kapatırsan yeni kayıt yazılmaz.",
   },
   {
+    key: "teacher_face",
+    label: "Öğretmenin yüzü ve tek kartlı cevap (P5)",
+    description:
+      "Açıkken (öğrencinin hesabında): öğretmen sohbetinin başında seçili öğretmenin yüzü ve adı, yanıtlarda küçük yüz; bir yanıtta en çok bir zengin kart, gerisi Daha fazla göster arkasında; Bilge'nin üslup satırı da isteme girer; öğretmen hissi bayrağı da açıksa yeni sohbet görünümü hazırlık sohbetinde de. Kapatırsan bugünkü davranış.",
+  },
+  {
     key: "rate_limit_strict",
     label: "Ortak sayaç yokken pahalı işleri durdur (G9)",
     description:

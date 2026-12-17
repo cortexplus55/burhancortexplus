@@ -73,8 +73,8 @@ for (const width of [390, 1280] as const) {
     await expect(page.locator(".cp-solver-flow.lw-playing")).toBeAttached({ timeout: 20_000 });
     await expect(page.locator(".cp-solver-hintline .lw").first()).toBeAttached();
 
-    // "Adım Adım Çözüm": dört adım sırayla yazılır, cevap kartı adımlardan sonra (anında açılmaz).
-    await page.getByRole("tab", { name: /Adım Adım Çözüm/ }).click();
+    // "Adım Adım": dört adım sırayla yazılır, cevap kartı adımlardan sonra (anında açılmaz).
+    await page.getByRole("tab", { name: /Adım Adım/ }).click();
     const skip = page.getByRole("button", { name: "Hepsini göster" });
     await expect(skip).toBeVisible();
     expect((await skip.boundingBox())!.height).toBeGreaterThanOrEqual(width <= 640 ? 44 : 40);

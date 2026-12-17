@@ -178,12 +178,12 @@ describe("yazma kapsülü: tek '+' menüsü, yazı, tek eylem", () => {
       "Periyodik tablo",
       "Matematik klavyesi",
       "Çizim tahtası",
-      "🪜Adım Adım Öğret",
-      "⚡Hızlı Özet",
+      "🪜Adım Adım",
+      "⚡Doğrudan Çöz",
       "Hızlı komutlar",
     ]);
-    expect(within(menu).getByRole("menuitemradio", { name: /Adım Adım Öğret/ }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /Hızlı Özet/ }));
+    expect(within(menu).getByRole("menuitemradio", { name: /Adım Adım/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /Doğrudan Çöz/ }));
     expect(plus.style.onChange).toHaveBeenCalledWith("quick_summary");
 
     fireEvent.click(screen.getByRole("button", { name: "Ekle ve araçlar" }));

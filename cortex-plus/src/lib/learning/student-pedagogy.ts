@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DEFAULT_TUTOR_STYLE, parseTutorStyle, tutorStyleLabel, type TutorStyle } from "@/lib/learning/tutor-style";
+import { DEFAULT_TUTOR_STYLE, parseTutorStyle, tutorStylePromptLabel, type TutorStyle } from "@/lib/learning/tutor-style";
 import {
   levelFromExam,
   pedagogicalCalibrationBlock,
@@ -312,7 +312,7 @@ export function pedagogyPromptBlock(context: StudentPedagogicalContext | null, s
     context.gradeLevel ? `Sınıf: ${context.gradeLevel}` : null,
     context.targetExam ? `Hedef sınav: ${context.targetExam}` : null,
     context.focusSubject ? `Odak ders: ${context.focusSubject}` : null,
-    `Anlatım tercihi: ${tutorStyleLabel(context.tutorStyle)}`,
+    `Anlatım tercihi: ${tutorStylePromptLabel(context.tutorStyle)}`,
   ].filter(Boolean);
   const styleKey = surface === "solve" ? "solve" : surface === "quiz" || surface === "true_false" || surface === "oral" ? "ask" : "teach";
   const lines = [

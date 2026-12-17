@@ -22,6 +22,7 @@ import {
   type QuickCheckOption,
 } from "@/lib/teacher/quick-check";
 import { chosenQuickCheckLetter } from "@/lib/teacher/reply-actions";
+import { FEWER_CARDS_LABEL, MORE_CARDS_LABEL, RICH_CARD_LIMIT, cardSlots, limitRichCards } from "@/lib/teacher/teacher-face";
 import { GENERAL_NOTE_TEXT, cleanV3Reply, hidePartialMarkers, v3Segments } from "@/lib/teacher/v3-reply";
 import { useFreshFade, useSmoothReveal } from "@/components/chat/teacher-v3/use-smooth-reveal";
 import { texifyUnicodeMath } from "@/lib/text/unicode-math-to-tex";
@@ -108,7 +109,10 @@ export function TeacherV3Reply({
   onCheckAnswer,
   onRevealed,
   pendingCardLabel,
+  oneCard = false,
 }: {
+  /** P5 (bayrak teacher_face): bir yanıtta en çok bir zengin kart. */
+  oneCard?: boolean;
   /**
    * Bu turun sonunda sunucunun ekleyeceği soru kartı bekleniyor (yanlışlar defteri). Kart gelene kadar yanıtın altında
    * bu durum satırı durur; kart taslağı ham metin olarak hiç yazılmaz.
@@ -155,7 +159,18 @@ export function TeacherV3Reply({
     if (revealed) onRevealedRef.current?.();
   }, [revealed]);
 
-  const body = quickCheck ? quickCheck.before : remember.body;
+  // Bayrak kapalıyken (`oneCard` yok) sınır sonsuz: bütün kartlar bugünkü gibi yerinde.
+  const slots = cardSlots(oneCard ? RICH_CARD_LIMIT : Number.POSITIVE_INFINITY);
+  const analogyAt = slots.take(Boolean(view.analogy));
+  const ruleAt = slots.take(Boolean(view.rule));
+  const exampleAt = slots.take(Boolean(view.example));
+  const fullBody = quickCheck ? quickCheck.before : remember.body;
+  const limited = oneCard ? limitRichCards(fullBody, slots.remaining()) : { body: fullBody, more: [] as string[], cards: 0 };
+  slots.consume(limited.cards - limited.more.length);
+  const rememberAt = slots.take(remember.items.length > 0 && reveal.done);
+  const body = limited.body;
+  const hasMore =
+    analogyAt === "more" || ruleAt === "more" || exampleAt === "more" || rememberAt === "more" || limited.more.length > 0;
   return (
     <div ref={rootRef} className="cx-v3-reply" data-streaming={!reveal.done || undefined}>
       {view.verdict ? (
@@ -168,29 +183,9 @@ export function TeacherV3Reply({
           Hesaplar doğrulanıyor…
         </p>
       ) : null}
-      {view.analogy ? (
-        <aside className="cx-v3-tone" data-tone="analogy">
-          <p className="cx-v3-tone-kicker" data-v3-static>
-            Benzetme
-          </p>
-          <p>{view.analogy}</p>
-        </aside>
-      ) : null}
-      {view.rule ? (
-        <div className="cx-v3-tone" data-tone="rule">
-          <MathText text={view.rule} />
-        </div>
-      ) : null}
-      {view.example ? (
-        <section className="cx-v3-tone" data-tone="example">
-          <p className="cx-v3-tone-kicker" data-v3-static>
-            Notlarından bir örnek
-          </p>
-          <div className="cx-v3-md">
-            <Markdown content={texifyUnicodeMath(view.example)} variant="parity" />
-          </div>
-        </section>
-      ) : null}
+      {analogyAt === "main" ? <AnalogyCard text={view.analogy!} /> : null}
+      {ruleAt === "main" ? <RuleCard text={view.rule!} /> : null}
+      {exampleAt === "main" ? <ExampleCard text={view.example!} /> : null}
       {body.includes("[[QUOTE]]") && view.quote ? (
         <>
           <SegmentedBody body={body.split("[[QUOTE]]")[0] ?? ""} />
@@ -203,7 +198,23 @@ export function TeacherV3Reply({
       ) : body ? (
         <SegmentedBody body={body} />
       ) : null}
-      {remember.items.length && reveal.done ? <RememberCard items={remember.items} /> : null}
+      {rememberAt === "main" ? <RememberCard items={remember.items} /> : null}
+      {hasMore && reveal.done ? (
+        // P5 (bayrak teacher_face): bir yanıtta en çok bir zengin kart; gerisi zayıf hapın arkasında.
+        <details className="cx-v3-cards-more">
+          <summary className="cx-v3-cards-pill">
+            <span className="cx-v3-cards-closed">{MORE_CARDS_LABEL}</span>
+            <span className="cx-v3-cards-open">{FEWER_CARDS_LABEL}</span>
+          </summary>
+          <div className="cx-v3-cards-body">
+            {analogyAt === "more" ? <AnalogyCard text={view.analogy!} /> : null}
+            {ruleAt === "more" ? <RuleCard text={view.rule!} /> : null}
+            {exampleAt === "more" ? <ExampleCard text={view.example!} /> : null}
+            {limited.more.length ? <SegmentedBody body={limited.more.join("\n\n")} /> : null}
+            {rememberAt === "more" ? <RememberCard items={remember.items} /> : null}
+          </div>
+        </details>
+      ) : null}
       {pendingCard ? (
         <p className="cx-v3-card-pending" role="status" data-v3-static>
           {pendingCard}
@@ -242,6 +253,38 @@ export function TeacherV3Reply({
 }
 
 /** Son yanıtın altındaki takip soruları: sağa yaslı "↳" haplar; dokunulan soru öğrencinin mesajı olur. */
+function AnalogyCard({ text }: { text: string }) {
+  return (
+    <aside className="cx-v3-tone" data-tone="analogy">
+      <p className="cx-v3-tone-kicker" data-v3-static>
+        Benzetme
+      </p>
+      <p>{text}</p>
+    </aside>
+  );
+}
+
+function RuleCard({ text }: { text: string }) {
+  return (
+    <div className="cx-v3-tone" data-tone="rule">
+      <MathText text={text} />
+    </div>
+  );
+}
+
+function ExampleCard({ text }: { text: string }) {
+  return (
+    <section className="cx-v3-tone" data-tone="example">
+      <p className="cx-v3-tone-kicker" data-v3-static>
+        Notlarından bir örnek
+      </p>
+      <div className="cx-v3-md">
+        <Markdown content={texifyUnicodeMath(text)} variant="parity" />
+      </div>
+    </section>
+  );
+}
+
 export function TeacherV3FollowUps({ questions, onPick, disabled }: { questions: string[]; onPick: (question: string) => void; disabled?: boolean }) {
   if (!questions.length) return null;
   return (

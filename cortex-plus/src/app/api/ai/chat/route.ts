@@ -112,6 +112,7 @@ import {
 import { labelUnsupportedNumberParagraphs } from "@/lib/ai/document-number-label";
 import { CHAT_AUDIT_FLAG, claimChatAuditSlot, shouldSampleChatAudit } from "@/lib/ai/chat-audit-sample";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 import { ONE_MOVE_MARKUP, TEACHER_V2_FLAG, oneMoveMetrics, settleOneMove } from "@/lib/ai/teacher-v2";
 import {
   GUIDED_STYLE,
@@ -205,8 +206,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
   // Öğretmen karakteri (10 Aralık 2026): yalnız üslup. Doğruluk ve kaynak kurallarından SONRA, üslup bloğunda durur;
-  // varsayılanda (Bilge) boş, istem bayt bayt aynı.
-  const characterLine = characterPromptLine(teacherCharacterFromMetadata(guard.ctx.userMetadata));
+  // varsayılanda (Bilge) yalnız P5 bayrağı `teacher_face` açıkken; kapalıyken istem bayt bayt aynı.
+  const characterId = teacherCharacterFromMetadata(guard.ctx.userMetadata);
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { message, useDocuments, documentsOnly, operationId: providedId, ...rest } = parsed.data;
@@ -226,6 +227,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   const entitlementsEarly = quiet(getUserEntitlements(service, userId));
   // Faz 13A (15 Kasım 2026): öğretmen hissi `teacher.v2` arkasında; kişi bazlı açılır, 30 sn önbellek. Okuma düşerse kapalı.
   const teacherV2Early = isFeatureEnabled(service, TEACHER_V2_FLAG, userId).catch(() => false);
+  // P5 (bayrak teacher_face): Bilge'nin üslup satırı da isteme girer. Kapalıyken satır bugünkü gibi.
+  const teacherFaceEarly = isFeatureEnabled(service, TEACHER_FACE_FLAG, userId).catch(() => false);
   // G3 (bayrak moderation_v2): ders dışı istekte kısa cevap ve derse dönüş. Kapalıyken kural eskisi.
   const moderationV2Early = isFeatureEnabled(service, MODERATION_V2_FLAG, userId).catch(() => false);
   const priorTurnsEarly = quiet(
@@ -730,6 +733,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const pendingMap = v2Session && dossierEarly ? ((await dossierEarly)?.pendingMapDocumentId ?? null) : null;
       if (pendingMap) after(() => ensureDocumentMap(service, userId, pendingMap).then(() => undefined));
 
+      const characterLine = characterPromptLine(characterId, { withDefault: await teacherFaceEarly });
       const calibrationLine = await calibrationEarly.then((block) => (block ? PARAGRAPH + block : ""));
       const requestMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         // Konu kilidi yok (4 Aralık 2026, Burhan): ana sohbette seçili hazırlık yalnız arka plan; kural istemin en başında.

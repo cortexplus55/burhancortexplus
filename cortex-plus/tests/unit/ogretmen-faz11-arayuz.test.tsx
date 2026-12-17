@@ -132,7 +132,7 @@ describe("bayrak kapalıyken bugünkü çizim", () => {
     const { container } = renderPanel({ initialConversationId: CONV, initialMessages: QUESTION_THREAD });
     const group = screen.getByRole("radiogroup", { name: "Anlatım modu" });
     expect(within(group).getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual([
-      "Sokratik (Önce İpucu)",
+      "Sokratik",
       "Adım Adım",
       "Doğrudan Çöz",
     ]);
