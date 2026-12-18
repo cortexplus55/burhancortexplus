@@ -33,6 +33,7 @@ export const UI_V2_KEYS = [
   "plan",
   "ilkdeneyim",
   "kullanim",
+  "studyoTek",
   "sik",
   "tanitim",
 ] as const;
