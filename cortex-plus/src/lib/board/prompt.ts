@@ -49,6 +49,8 @@ export type BoardPromptInput = {
   solution?: string | null;
   /** Öğretmen karakterinin üslup satırı (varsayılanda boş). */
   characterLine?: string | null;
+  /** A8 (bayrak prep_board_anchors): aynı hazırlığın sürekliliği. Kapalıyken verilmez; istem bayt bayt aynı. */
+  continuity?: string | null;
 };
 
 export function boardSystemPrompt(input: Pick<BoardPromptInput, "notes" | "characterLine" | "audience">): string {
@@ -69,6 +71,7 @@ export function boardUserPrompt(input: BoardPromptInput): string {
   if (input.solution) parts.push(`ÇÖZÜM (öğrenci bu soruyu çözücüde çözdü; anlatımı bu çözümle tutarlı kur):\n${input.solution}`);
   if (input.rules?.length) parts.push(`NOTUN KURALLARI:\n${input.rules.map((rule) => `- ${rule}`).join("\n")}`);
   if (input.notes) parts.push(`NOTLAR:\n${input.notes}`);
+  if (input.continuity) parts.push(input.continuity);
   if (input.figures?.length) {
     parts.push(
       `BELGEDEKİ ŞEMALAR:\n${input.figures.map((figure) => `- documentId ${figure.documentId}, page ${figure.page}: ${figure.hint}`).join("\n")}`,

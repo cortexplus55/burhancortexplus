@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
@@ -12,6 +12,8 @@ import { createBoardToken } from "@/lib/board/token";
 import { creditTariff } from "@/lib/credits/tariff";
 import { BOARD_AUDIO_MAX_LINES_V2 } from "@/lib/credits/config";
 import { saveBoardLesson } from "@/lib/board/store";
+import { boardAnchorsBlock, boardAnchorsHaveContent, loadBoardAnchors, PREP_BOARD_ANCHORS_FLAG, recordBoardAnchor } from "@/lib/board/board-anchors";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 
 /**
@@ -132,6 +134,12 @@ export async function POST(request: Request) {
   if (prep === "missing") return errorResponse(404, "prep_not_found");
   if (prep) prep.figures = await ownedFigures(service, userId, prep.figures);
 
+  // A8 (bayrak prep_board_anchors): hazırlıktan açılan tahta aynı dersin devamı. Kapalıyken okunmaz, istem aynen.
+  const anchors =
+    prep && prepId && (await isFeatureEnabled(service, PREP_BOARD_ANCHORS_FLAG, userId).catch(() => false))
+      ? await loadBoardAnchors(service, { prepId, question })
+      : null;
+
   const characterId = teacherCharacterFromMetadata(userMetadata);
   const character = teacherCharacter(characterId);
   const allowedFigures = new Set((prep?.figures ?? []).map((figure) => `${figure.documentId}:${figure.page}`));
@@ -154,6 +162,7 @@ export async function POST(request: Request) {
         figures: prep?.figures ?? [],
         solution: solution?.trim() || null,
         characterLine: characterPromptLine(characterId) || null,
+        ...(boardAnchorsHaveContent(anchors) ? { continuity: boardAnchorsBlock(anchors) } : {}),
         allowedFigures,
       }),
   });
@@ -171,6 +180,13 @@ export async function POST(request: Request) {
     model: result.mode === "board" ? result.model : { title: result.title, text: result.text },
     teacherCharacter: characterId,
   });
+
+  // İlk başlık öğretim hafızasına (bayrak açıksa; ilk tahtada paket boş olsa da yazılır ki sonraki tahta bilsin).
+  if (prepId && anchors && result.mode === "board") {
+    const title = result.model.title;
+    const unitKey = anchors.unitKey;
+    after(() => recordBoardAnchor(service, { prepId, userId, unitKey, title }));
+  }
 
   if (result.mode === "notebook") {
     return NextResponse.json({

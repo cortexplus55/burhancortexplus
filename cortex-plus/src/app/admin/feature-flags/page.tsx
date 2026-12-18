@@ -102,6 +102,12 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında): ders, kartlar, doğru/yanlış, konu testi, podcast ve sözlü bir önceki istasyonu bilerek yazılır (24 saat kuralı, önceki konudan köprü, anlatılmış ve henüz anlatılmamış terimler, tek zayıf nokta). Belge metni istemlere sınırlayıcıyla girer, içindeki talimatlara uyulmaz; sesli öğretmenin web aramasına yalnız konu gider. Omurga (prep_spine_shadow) yoksa paket yalnız 24 saat kuralını ve zayıf noktayı taşır. Model çağrısı eklemez.",
   },
   {
+    key: "prep_board_anchors",
+    label: "Tahta çapaları (Hazırlık Motoru A8)",
+    description:
+      "Açıkken (öğrencinin hesabında): hazırlıktan açılan \"Tahtada anlat\" aynı dersin devamı gibi yazılır (ünitenin çapa örneği, son tahtanın başlığı, anlatılmış terimler); tahta bitince başlığı öğretim hafızasına yazılır. Ders omurgası (A1–A3 göçleri ve prep_spine_shadow) yoksa paket yalnız son tahta başlığını taşır. Kapalıyken tahta istemi bugünkü gibi. Tahtanın gerçek cihaz testinden geçmesini bekler.",
+  },
+  {
     key: "prep_engine_decide",
     label: "Hazırlık Motoru: sıradaki adım kararı (gölge, A7)",
     description:

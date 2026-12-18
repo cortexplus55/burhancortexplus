@@ -132,6 +132,8 @@ describe("tahta oynatıcısı", () => {
     fireEvent.click(speed);
     expect(speed.textContent).toBe("1,5×");
     fireEvent.click(speed);
+    expect(speed.textContent).toBe("0,75×");
+    fireEvent.click(speed);
     expect(speed.textContent).toBe("1×");
 
     const cc = document.querySelector<HTMLButtonElement>("[data-board-cc]")!;
@@ -197,9 +199,11 @@ describe("tahta oynatıcısı", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(BOARD_COPY.showAll) }));
+    // U4: "Hepsini göster" menüde değil, kontrol satırında görünür.
+    expect(screen.queryByRole("menuitem", { name: new RegExp(BOARD_COPY.showAll) })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: BOARD_COPY.showAll }));
     clock.advance(32);
+    expect(document.querySelector("[data-board-show-all]")).toBeNull();
     expect(document.querySelector(".cx-board")!.getAttribute("data-status")).toBe("ended");
     // Baştan oynat "…" menüsünde (referans düzeni: üstte beş kontrol).
     fireEvent.click(more);

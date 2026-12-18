@@ -12,7 +12,8 @@ import type { BoardElement, BoardModel } from "@/lib/board/model";
  * anlıktır; vuruş yine ses/altyazı süresince bekler.
  */
 
-export const BOARD_SPEEDS = [1, 1.25, 1.5] as const;
+/** U4 (17 Aralık 2026): yavaş anlatım için 0,75×. Varsayılan 1×; düğme 1 → 1,25 → 1,5 → 0,75 → 1 döner. */
+export const BOARD_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 export type BoardSpeed = (typeof BOARD_SPEEDS)[number];
 
 export type BoardStatus = "playing" | "paused" | "asking" | "reacting" | "ended";
