@@ -245,6 +245,24 @@ const KNOWN = [
     description: "Açıkken Kredi ve Kullanım sayfası tek doluluk çubuğu ve dönemde neye kaç kredi gittiğini gösterir; pahalı düğmelerde kredi etiketi çıkar; ücretsiz planın kilitli işleri (podcast, video, sözlü, yazılı ve ikiz deneme, sınav sabahı kağıdı) kartlarda baştan kilit rozetiyle görünür ve dokununca Go ile Pro seçen sade pencere açılır; kredi yetmezse pencere işin bedelini, bakiyeni ve varsa daha ucuz yolu yazar; veli ödeme bağlantısı pencerelerde de çıkar. Kilit rozeti yalnız yeni ücretsiz plan (free_daily_credits) bu hesapta açıksa görünür. Fiyat, kredi ve ödeme akışı değişmez.",
   },
   {
+    key: "ui.v2.sakin",
+    label: "Yeni görünüm · Sakin hareket, düşük güçlü telefon (P12)",
+    description:
+      "Açıkken üye ekranlarında süs döngüleri durur (logo aynı kalır; nabız atan küreler, yanıp sönen sayaçlar, ses dalgaları, kalem titremesi); yalnız yükleme göstergeleri döner. Bulanıklık (backdrop-filter) yok. Hareket azaltma açıksa ölçek ve kayma geçişleri yok. Önce eski ya da ucuz bir Android'de ana ekran ve sohbette kaydırmanın akıcılığına, iPhone'da logoya bak.",
+  },
+  {
+    key: "ui.v2.deneme",
+    label: "Yeni görünüm · Deneme sınavı ekranları (P11)",
+    description:
+      "Açıkken deneme koşucusu ve soru soru inceleme bulanıklıksız ve token renkli; üstte 6 px ilerleme çizgisi ve kalan süre (sonsuz yanıp sönme yok); açık uçlu cevap yazılırken alt çubuk akışa iner, klavye metin kutusunu örtmez. Sonuç sayfasında büyük puan, altında soru başına çubuk ve tek \"Yanlışlarımı çalış\" düğmesi. Şıklar ui.v2.sik ile. Önce iPhone ve Android'de kısa bir deneme bitir; açık uçlu soruda klavye ve gönder düğmesine bak.",
+  },
+  {
+    key: "ui.v2.studyoTek",
+    label: "Yeni görünüm · Çalışma Stüdyosu tek dil (P9)",
+    description:
+      "Açıkken Plus ve ücretsiz stüdyo aynı görünür (Plus'a özel parıltı ve altın gölge yok), yedi vurgu rengi yerine tek eylem rengi, Anlatarak Öğren'in büyük parıltısı ve başlığı tekrar eden etiketi yok, ikincil düğmeler hap; /araclar'da iki sekme (Stüdyolar · Laboratuvar ve hesap), Kısayollar bloğu yok; sonuç kartı şerit logolu ve yanında Paylaş. Önce iPhone ve Android'de bir stüdyoda Paylaş'ın sistem paylaşım sayfasını açtığını kontrol et.",
+  },
+  {
     key: "ui.v2.sik",
     label: "Yeni görünüm · Cevap şıkları tek bileşen (P10)",
     description:

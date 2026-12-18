@@ -2261,6 +2261,7 @@ export function ExamLessonSteps({
                   : isPicked
                     ? "is-wrong"
                     : undefined;
+              const optionState = answerOptionState({ revealed, selected: isPicked, correct: isAnswer });
               return (
                 <button
                   key={`${option}-${optionIndex}`}
@@ -2273,12 +2274,20 @@ export function ExamLessonSteps({
                   data-cx-option={answerOptionState({ revealed, selected: isPicked, correct: isAnswer })}
                 >
                   <span className="als-option-num" aria-hidden data-cx-letter="">
-                    {OPTION_LETTERS[optionIndex] ?? optionIndex + 1}
+                    {/* P10 (ui.v2.sik): bayrak açıkken durum rozette (✓ ✕); kapalıyken harf, işaret satır sonunda. */}
+                    {sik && optionState === "right" ? (
+                      <Check className="h-4 w-4" aria-hidden />
+                    ) : sik && optionState === "wrong" ? (
+                      <X className="h-4 w-4" aria-hidden />
+                    ) : (
+                      (OPTION_LETTERS[optionIndex] ?? optionIndex + 1)
+                    )}
                   </span>
-                  <AnswerOptionStatus state={answerOptionState({ revealed, selected: isPicked, correct: isAnswer })} on={sik} />
                   <span>
                     <RichBody text={option}  topicHint={mathTopicHint} />
                   </span>
+                  {/* Metinden sonra: `.als-option > span:nth-child(2)` esnek metin kalsın. */}
+                  <AnswerOptionStatus state={optionState} on={sik} />
                   {revealed && isAnswer ? (
                     <Check className="h-4 w-4 shrink-0" aria-hidden />
                   ) : revealed && isPicked && !isAnswer ? (
