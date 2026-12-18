@@ -99,6 +99,13 @@ describe("bayrak", () => {
     }
   });
 
+  it("tanıtım sayfaları (ana sayfa dahil) durağan bayrakla köke ekler", () => {
+    const wrapper = read("src/components/parity/marketing.tsx");
+    expect(wrapper).toContain('uiV2Static("titanyum")');
+    expect(wrapper).not.toContain("cookies(");
+    expect(read("src/components/parity/marketing-shell.tsx")).toContain('[tanitim && "tanitim", titanyum && "titanyum"]');
+  });
+
   it("stil dosyası kök düzende yüklenir (pencereler ve bütün sayfalar için; kurallar bayraksız etkisiz)", () => {
     expect(read("src/app/layout.tsx")).toContain('import "@/styles/ui-v2-titanyum.css";');
   });
@@ -138,8 +145,8 @@ describe("kurallar", () => {
     expect(decl(closed!, "animation")).toBe("none");
   });
 
-  it("hareket azaltma ve sakin kipte ışık durur; sakin kuralı üzerine gelme kuralından sonra", () => {
-    const calmIndex = scopedRules.findIndex((r) => norm(r.selector).endsWith(":is([data-calm] *, [data-calm])"));
+  it("hareket azaltma, sakin kip ve tanıtım üst çubuğunda ışık durur; bu kural üzerine gelme kuralından sonra", () => {
+    const calmIndex = scopedRules.findIndex((r) => norm(r.selector).endsWith(":is([data-calm] *, [data-calm], .mkh-cta)"));
     const hoverIndex = scopedRules.findIndex((r) => norm(r.selector).endsWith(":is(:hover, :focus-visible)"));
     expect(calmIndex).toBeGreaterThan(hoverIndex);
     expect(hoverIndex).toBeGreaterThan(-1);

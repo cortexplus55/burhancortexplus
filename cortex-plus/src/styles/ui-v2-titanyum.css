@@ -154,7 +154,10 @@
     cx-ti-sheen-once 1.1s cubic-bezier(0.4, 0, 0.2, 1) 1;
 }
 
-/* Hareketi azalt ve sakin kip: ışık ve parıltı durur (bu kural en sonda kalmalı: üzerine gelme kuralını da ezer). */
+/*
+  Sakin kip ışık ve parıltıyı durdurur; tanıtım üst çubuğunun kayıt düğmesi (`.mkh-cta`) de titanyum ama ışıksız: ekranda
+  tek ışık sayfanın ana düğmesinde kalsın. Bu kural en sonda kalmalı: üzerine gelme kuralını da ezer.
+*/
 :is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
   :is(
     .cx-brand,
@@ -181,7 +184,7 @@
     [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
     [data-ui~="tekrar"] .tf-focus-next
-  ):not(:disabled, [aria-disabled="true"]):is([data-calm] *, [data-calm]) {
+  ):not(:disabled, [aria-disabled="true"]):is([data-calm] *, [data-calm], .mkh-cta) {
   animation: none;
 }
 

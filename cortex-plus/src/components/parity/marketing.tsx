@@ -9,7 +9,10 @@ export { ParitySiteFooter, ParityMarketingShell } from "@/components/parity/mark
  * çerez okumaz, sayfa ISR kalır). Bayrak kapalıyken çıktı `ParityMarketingShell` ile aynıdır. İstemci bileşeni
  * (kurulum sayfası) bu dosyayı değil `marketing-shell` dosyasını içe aktarır: bayrak okuyucusu sunucuya özeldir.
  */
-export async function ParityMarketingPage(props: Omit<React.ComponentProps<typeof ParityMarketingShell>, "tanitim">) {
-  const tanitim = await uiV2Static("tanitim");
-  return <ParityMarketingShell {...props} tanitim={tanitim} />;
+export async function ParityMarketingPage(
+  props: Omit<React.ComponentProps<typeof ParityMarketingShell>, "tanitim" | "titanyum">,
+) {
+  // Titanyum ana düğme (18 Aralık 2026, ui.v2.titanyum): tanıtım sayfalarının birincil düğmesi de titanyum.
+  const [tanitim, titanyum] = await Promise.all([uiV2Static("tanitim"), uiV2Static("titanyum")]);
+  return <ParityMarketingShell {...props} tanitim={tanitim} titanyum={titanyum} />;
 }

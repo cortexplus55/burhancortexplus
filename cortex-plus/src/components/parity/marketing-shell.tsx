@@ -89,6 +89,7 @@ export function ParityMarketingShell({
   className,
   variant = "marketing",
   tanitim = false,
+  titanyum = false,
 }: {
   children?: React.ReactNode;
   title?: string;
@@ -97,6 +98,8 @@ export function ParityMarketingShell({
   variant?: "marketing" | "auth" | "legal" | "home";
   /** P14 (`ui.v2.tanitim`): açıkken kabuk `data-ui="tanitim"` alır, üst çubuğun kayıt düğmesi ortak etiketle ikincil hap olur. */
   tanitim?: boolean;
+  /** Titanyum ana düğme (`ui.v2.titanyum`): açıkken kök `data-ui` listesine "titanyum" eklenir. */
+  titanyum?: boolean;
 }) {
   const shellClass = cn(
     "cs-marketing cinematic-marketing flex min-h-screen flex-col",
@@ -105,8 +108,11 @@ export function ParityMarketingShell({
     className,
   );
 
+  // Bayraklar kapalıyken kökte `data-ui` yok (DOM eskisiyle aynı); yalnız P14 açıkken "tanitim".
+  const uiKeys = [tanitim && "tanitim", titanyum && "titanyum"].filter(Boolean).join(" ");
+
   return (
-    <div className={shellClass} {...(tanitim ? { "data-ui": "tanitim" } : {})}>
+    <div className={shellClass} {...(uiKeys ? { "data-ui": uiKeys } : {})}>
       <ParitySiteHeader tanitim={tanitim} />
       <CinematicScrollReveal>
         <main id={MAIN_CONTENT_ID} className="min-w-0 flex-1">
