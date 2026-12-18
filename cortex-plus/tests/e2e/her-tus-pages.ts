@@ -81,6 +81,7 @@ export const FIXTURE_PAGES = [
   "/e2e/sinif-paylas",
   "/e2e/sohbet-gecmisi",
   "/e2e/studyo",
+  "/e2e/studyo?ui=tek",
   "/e2e/tahta",
   "/e2e/tahta?konu=newton",
   "/e2e/tahta?konu=fotosentez",

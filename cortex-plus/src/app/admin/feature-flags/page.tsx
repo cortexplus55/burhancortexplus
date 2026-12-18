@@ -245,6 +245,12 @@ const KNOWN = [
       "Açıkken deneme koşucusu ve soru soru inceleme bulanıklıksız ve token renkli; üstte 6 px ilerleme çizgisi ve kalan süre (sonsuz yanıp sönme yok); açık uçlu cevap yazılırken alt çubuk akışa iner, klavye metin kutusunu örtmez. Sonuç sayfasında büyük puan, altında soru başına çubuk ve tek \"Yanlışlarımı çalış\" düğmesi. Şıklar ui.v2.sik ile. Önce iPhone ve Android'de kısa bir deneme bitir; açık uçlu soruda klavye ve gönder düğmesine bak.",
   },
   {
+    key: "ui.v2.studyoTek",
+    label: "Yeni görünüm · Çalışma Stüdyosu tek dil (P9)",
+    description:
+      "Açıkken Plus ve ücretsiz stüdyo aynı görünür (Plus'a özel parıltı ve altın gölge yok), yedi vurgu rengi yerine tek eylem rengi, Anlatarak Öğren'in büyük parıltısı ve başlığı tekrar eden etiketi yok, ikincil düğmeler hap; /araclar'da iki sekme (Stüdyolar · Laboratuvar ve hesap), Kısayollar bloğu yok; sonuç kartı şerit logolu ve yanında Paylaş. Önce iPhone ve Android'de bir stüdyoda Paylaş'ın sistem paylaşım sayfasını açtığını kontrol et.",
+  },
+  {
     key: "ui.v2.sik",
     label: "Yeni görünüm · Cevap şıkları tek bileşen (P10)",
     description:
