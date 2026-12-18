@@ -13,6 +13,9 @@ import type { ReviewAnswerOutcome, ServedReviewItem } from "@/lib/learning/revie
 import { feedback as playFeedback } from "@/lib/feedback/feedback";
 import { announceStarsEarned } from "@/lib/stars/events";
 import "@/styles/prep-review.css";
+import { answerOptionState } from "@/lib/learning/answer-option";
+import { AnswerOptionStatus } from "@/components/learning/answer-option-status";
+import { useUiScopeOnPage } from "@/lib/ui-v2/use-in-scope";
 
 /** Ekran metinleri tek yerde; bekçi test bunları okur. */
 export const PREP_REVIEW_COPY = {
@@ -75,6 +78,8 @@ export function PrepReviewSession({
    */
   embedded?: boolean;
 }) {
+  // P10 (ui.v2.sik): ekran okuyucu durumu yalnız bayrak açıkken (kapalıyken DOM aynı).
+  const sik = useUiScopeOnPage("sik");
   const copy = embedded
     ? { title: WAIT_REVIEW_COPY.title, empty: "", done: WAIT_REVIEW_COPY.done, roundDone: WAIT_REVIEW_COPY.done }
     : practice
@@ -256,8 +261,14 @@ export function PrepReviewSession({
                     className={`cp-review-option${tone}`}
                     disabled={settled || sending}
                     onClick={() => toggle(option)}
+                    // P10 (ui.v2.sik): ortak şık kancası.
+                    data-cx-option={answerOptionState({ revealed: Boolean(feedback), selected: picked, correct: isAnswer, multi: item.multi })}
                   >
-                    <span className="cp-review-option-mark" aria-hidden>
+                    <AnswerOptionStatus
+                      state={answerOptionState({ revealed: Boolean(feedback), selected: picked, correct: isAnswer, multi: item.multi })}
+                      on={sik}
+                    />
+                    <span className="cp-review-option-mark" aria-hidden data-cx-letter="">
                       {feedback && isAnswer ? (
                         <Check className="h-4 w-4" />
                       ) : feedback && picked ? (

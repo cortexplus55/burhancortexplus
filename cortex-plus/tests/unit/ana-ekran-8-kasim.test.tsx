@@ -93,7 +93,9 @@ describe("Çalışma Stüdyosu sayfası", () => {
     const hub = read("src/components/parity/tools-hub.tsx");
     expect(hub).toContain("<StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />");
     expect(hub.indexOf("<StudioGallery")).toBeLessThan(hub.indexOf("İnteraktif laboratuvarlar"));
-    expect(hub).not.toContain("tools-tabs");
+    // P9 (17 Aralık 2026): iki sekme yalnız ui.v2.studyoTek açıkken (tabs); kapalıyken sayfa sekmesiz.
+    expect(hub.indexOf("tools-tabs")).toBeGreaterThan(hub.indexOf("function ToolsTabs"));
+    expect(hub).toContain("{tabs ? (");
     expect(hub).not.toContain("tools-search");
   });
 

@@ -11,6 +11,7 @@ import { appOrigin } from "@/lib/app-url";
 import { loadDuelBoard } from "@/lib/learning/duel-board";
 import "@/styles/duel.css";
 import "@/styles/ui-v2-duello.css";
+import "@/styles/ui-v2-sik.css";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
@@ -64,7 +65,7 @@ export default async function DuelPage({
     service.from("profiles").select("full_name, referral_code").eq("id", duel.creator_id).maybeSingle(),
     loadDuelBoard(service, { id: duel.id as string, creator_id: duel.creator_id as string }, userId),
   ]);
-  const duelloV2 = await uiV2("duello", userId);
+  const [duelloV2, sik] = await Promise.all([uiV2("duello", userId), uiV2("sik", userId)]);
   // Paylaşım uyarısı (15 Kasım 2026, düello 9B, `duel.v2` arkasında): yalnız kurucuya ve düello kendi notundan yazıldıysa.
   let shareWarning: string | null = null;
   if (userId && userId === duel.creator_id && duel.exam_prep_id && (await isFeatureEnabled(service, DUEL_V2_FLAG, userId))) {
@@ -80,7 +81,7 @@ export default async function DuelPage({
   const questions = (Array.isArray(duel.questions) ? duel.questions : []) as DuelQuestion[];
 
   return (
-    <UiScope keys={duelloV2 ? ["duello"] : []}>
+    <UiScope keys={[...(duelloV2 ? ["duello"] : []), ...(sik ? ["sik"] : [])]}>
     <main id={MAIN_CONTENT_ID} className="cp-duel-page">
       <header className="cp-duel-top">
         <Link href="/" className="cp-duel-logo">

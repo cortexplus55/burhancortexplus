@@ -84,6 +84,9 @@ import { useStepEnter } from "@/lib/ui/use-step-enter";
 import "@/styles/live-notebook.css";
 import "@/styles/exam-lesson-steps.css";
 import { EmojiIcon, EmojiLabel } from "@/components/ui/emoji-label";
+import { answerOptionState } from "@/lib/learning/answer-option";
+import { AnswerOptionStatus } from "@/components/learning/answer-option-status";
+import { useUiScopeOnPage } from "@/lib/ui-v2/use-in-scope";
 
 /**
  * Dersi adım adım göster.
@@ -1153,6 +1156,8 @@ export function ExamLessonSteps({
   /** Faz 4: ücretsiz hesapta "Ücretsiz deneme: X/10" rozeti (abonede null). */
   reexplainBadge?: string | null;
 }) {
+  // P10 (ui.v2.sik): ekran okuyucu durumu yalnız bayrak açıkken (kapalıyken DOM aynı).
+  const sik = useUiScopeOnPage("sik");
   // Kaynak düzeltme kartı formül kutusundaki aynı satırı ikinci kez göstermesin.
   const shownNoteWarnings = sourceCorrection
     ? noteWarnings.filter((warning) => !allCorrections(sourceCorrection).some((item) => correctionKey(warning.found) === correctionKey(item.documentClaim)))
@@ -2256,6 +2261,7 @@ export function ExamLessonSteps({
                   : isPicked
                     ? "is-wrong"
                     : undefined;
+              const optionState = answerOptionState({ revealed, selected: isPicked, correct: isAnswer });
               return (
                 <button
                   key={`${option}-${optionIndex}`}
@@ -2264,13 +2270,24 @@ export function ExamLessonSteps({
                   disabled={revealed || grading}
                   aria-pressed={isPicked}
                   onClick={() => pick(optionIndex)}
+                  // P10 (ui.v2.sik): ortak şık kancası; görünümü yalnız bayrak açıkken değişir.
+                  data-cx-option={answerOptionState({ revealed, selected: isPicked, correct: isAnswer })}
                 >
-                  <span className="als-option-num" aria-hidden>
-                    {OPTION_LETTERS[optionIndex] ?? optionIndex + 1}
+                  <span className="als-option-num" aria-hidden data-cx-letter="">
+                    {/* P10 (ui.v2.sik): bayrak açıkken durum rozette (✓ ✕); kapalıyken harf, işaret satır sonunda. */}
+                    {sik && optionState === "right" ? (
+                      <Check className="h-4 w-4" aria-hidden />
+                    ) : sik && optionState === "wrong" ? (
+                      <X className="h-4 w-4" aria-hidden />
+                    ) : (
+                      (OPTION_LETTERS[optionIndex] ?? optionIndex + 1)
+                    )}
                   </span>
                   <span>
                     <RichBody text={option}  topicHint={mathTopicHint} />
                   </span>
+                  {/* Metinden sonra: `.als-option > span:nth-child(2)` esnek metin kalsın. */}
+                  <AnswerOptionStatus state={optionState} on={sik} />
                   {revealed && isAnswer ? (
                     <Check className="h-4 w-4 shrink-0" aria-hidden />
                   ) : revealed && isPicked && !isAnswer ? (

@@ -242,7 +242,19 @@ const KNOWN = [
     key: "ui.v2.sakin",
     label: "Yeni görünüm · Sakin hareket, düşük güçlü telefon (P12)",
     description:
-      "Açıkken üye ekranlarında logo durağan (ilk açılışta parıltı bir kez, 600 ms), süs döngüleri durur (nabız atan küreler, yanıp sönen sayaçlar, ses dalgaları, kalem titremesi); yalnız yükleme göstergeleri döner. Bulanıklık (backdrop-filter) yok. Hareket azaltma açıksa ölçek ve kayma geçişleri yok. Önce eski ya da ucuz bir Android'de ana ekran ve sohbette kaydırmanın akıcılığına, iPhone'da logoya bak.",
+      "Açıkken üye ekranlarında süs döngüleri durur (logo aynı kalır; nabız atan küreler, yanıp sönen sayaçlar, ses dalgaları, kalem titremesi); yalnız yükleme göstergeleri döner. Bulanıklık (backdrop-filter) yok. Hareket azaltma açıksa ölçek ve kayma geçişleri yok. Önce eski ya da ucuz bir Android'de ana ekran ve sohbette kaydırmanın akıcılığına, iPhone'da logoya bak.",
+  },
+  {
+    key: "ui.v2.studyoTek",
+    label: "Yeni görünüm · Çalışma Stüdyosu tek dil (P9)",
+    description:
+      "Açıkken Plus ve ücretsiz stüdyo aynı görünür (Plus'a özel parıltı ve altın gölge yok), yedi vurgu rengi yerine tek eylem rengi, Anlatarak Öğren'in büyük parıltısı ve başlığı tekrar eden etiketi yok, ikincil düğmeler hap; /araclar'da iki sekme (Stüdyolar · Laboratuvar ve hesap), Kısayollar bloğu yok; sonuç kartı şerit logolu ve yanında Paylaş. Önce iPhone ve Android'de bir stüdyoda Paylaş'ın sistem paylaşım sayfasını açtığını kontrol et.",
+  },
+  {
+    key: "ui.v2.sik",
+    label: "Yeni görünüm · Cevap şıkları tek bileşen (P10)",
+    description:
+      "Açıkken konu testi, ders içi test, deneme, düello, günü gelen tekrar, stüdyo testi ve ikiz soru aynı şıkkı çizer: hap, en az 56 px, solda 40 px harf rozeti; doğru yeşil, yanlış kırmızı, kaçırılan doğru kehribar değil yeşil işaretli; cevaptan sonra ekran okuyucuya \"Doğru / Yanlış / Kaçırıldı\". Şık sayısı ve notlama değişmez. Önce iPhone ve Android'de bir konu testi çöz: dokunma alanı ve doğru/yanlış renkleri.",
   },
   {
     key: "ui.v2.plan",

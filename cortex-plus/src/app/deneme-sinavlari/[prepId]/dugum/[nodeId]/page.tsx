@@ -5,6 +5,7 @@ import { uiV2 } from "@/lib/ui-v2/flags";
 import "@/styles/ui-v2-ders.css";
 import "@/styles/ui-v2-tekrar.css";
 import "@/styles/ui-v2-studyo.css";
+import "@/styles/ui-v2-sik.css";
 import { ExamNodeSession } from "@/components/parity/exam-node-session";
 import { poolSliceForTopic } from "@/lib/content-pool/serve";
 import { poolLessonPreview, savedLessonPreview } from "@/lib/content-pool/lesson-preview";
@@ -450,6 +451,8 @@ export default async function ExamNodePage({
     ...(node.kind === "lesson" && (await uiV2("ders", user.id)) ? ["ders"] : []),
     ...(TEKRAR_KINDS.has(String(node.kind)) && (await uiV2("tekrar", user.id)) ? ["tekrar"] : []),
     ...(STUDYO_KINDS.has(String(node.kind)) && (await uiV2("studyo", user.id)) ? ["studyo"] : []),
+    // P10: cevap şıkları tek bileşen (ders içi test, konu testi, ikiz soru).
+    ...((await uiV2("sik", user.id)) ? ["sik"] : []),
   ];
 
   const session = (
