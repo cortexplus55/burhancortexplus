@@ -86,7 +86,7 @@ export default async function HakkimizdaPage() {
         </p>
       </div>
 
-      <MarketingCta />
+      <MarketingCta tanitim={v2} />
     </MarketingPage>
   );
 }

@@ -42,7 +42,7 @@ describe("zorunlu hukuki sayfalar", () => {
   }
 
   it("dördü de footer'dan erişilebiliyor", () => {
-    const footer = readFileSync("src/components/parity/marketing.tsx", "utf8");
+    const footer = readFileSync("src/components/parity/marketing-shell.tsx", "utf8");
     for (const slug of ["mesafeli-satis", "on-bilgilendirme", "iptal-iade", "teslimat"]) {
       expect(footer).toContain(`href="/${slug}"`);
     }

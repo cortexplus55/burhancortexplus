@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { MarketingPage } from "@/components/layout/marketing-page";
+import { MarketingPageShell as MarketingPage } from "@/components/layout/marketing-page-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 

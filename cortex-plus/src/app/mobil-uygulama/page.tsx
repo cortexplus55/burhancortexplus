@@ -74,7 +74,7 @@ export default async function MobilUygulamaPage() {
   return (
     <MarketingPage title={TITLE} description={description}>
       <MobilContent v2={v2} />
-      <MarketingCta />
+      <MarketingCta tanitim={v2} />
     </MarketingPage>
   );
 }
