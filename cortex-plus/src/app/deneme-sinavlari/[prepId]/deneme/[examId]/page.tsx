@@ -10,6 +10,7 @@ import { stripAnswerKeyForActiveExam } from "@/lib/security/answer-key-columns";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-sik.css";
+import "@/styles/ui-v2-deneme.css";
 
 export const metadata = { title: "Deneme" };
 
@@ -25,7 +26,7 @@ export default async function ExamPrepDenemePage({
   const { kagit, yukle } = await searchParams;
   const { supabase, user } = await requireStudentArea();
   // Kabuk, kâğıt ve sorular tek round-trip'te (3 Kasım 2026: havuz denemesi açılışı < 3 sn hedefi).
-  const [shell, { data: exam }, { data: rows }, sik] = await Promise.all([
+  const [shell, { data: exam }, { data: rows }, sik, deneme] = await Promise.all([
     loadParityShellProps(supabase, user.id, user.email),
     supabase.from("practice_exams").select("id, title, exam_prep_id").eq("id", examId).eq("user_id", user.id).maybeSingle(),
     supabase
@@ -35,6 +36,8 @@ export default async function ExamPrepDenemePage({
       .order("sort_order"),
     // P10 (ui.v2.sik): şıklar tek bileşen görünümü.
     uiV2("sik", user.id),
+    // P11 (ui.v2.deneme): deneme ekranları yeni görünüm.
+    uiV2("deneme", user.id),
   ]);
 
   if (!exam || exam.exam_prep_id !== prepId) notFound();
@@ -53,7 +56,9 @@ export default async function ExamPrepDenemePage({
           startAtUpload={yukle === "1"}
         />
       ) : questions.length ? (
-        <UiScope keys={sik ? ["sik"] : []}>
+        // P11: deneme açıkken şıklar da yeni görünümde ("Şıklar ui.v2.sik ile"); yalnız deneme açıkken eski Tailwind
+        // şıkkı (dolu eylem renkli harf, kenarlık) alt çubuktaki marka düğmesinin yanında ikinci dolgu oluyordu.
+        <UiScope keys={[...(sik || deneme ? ["sik"] : []), ...(deneme ? ["deneme"] : [])]}>
           <ParityExamRunner
             examId={examId}
             prepId={prepId}

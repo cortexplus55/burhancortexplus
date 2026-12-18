@@ -239,6 +239,12 @@ const KNOWN = [
     description: "Açıkken Kredi ve Kullanım sayfası tek doluluk çubuğu ve dönemde neye kaç kredi gittiğini gösterir; pahalı düğmelerde kredi etiketi çıkar; ücretsiz planın kilitli işleri (podcast, video, sözlü, yazılı ve ikiz deneme, sınav sabahı kağıdı) kartlarda baştan kilit rozetiyle görünür ve dokununca Go ile Pro seçen sade pencere açılır; kredi yetmezse pencere işin bedelini, bakiyeni ve varsa daha ucuz yolu yazar; veli ödeme bağlantısı pencerelerde de çıkar. Kilit rozeti yalnız yeni ücretsiz plan (free_daily_credits) bu hesapta açıksa görünür. Fiyat, kredi ve ödeme akışı değişmez.",
   },
   {
+    key: "ui.v2.deneme",
+    label: "Yeni görünüm · Deneme sınavı ekranları (P11)",
+    description:
+      "Açıkken deneme koşucusu ve soru soru inceleme bulanıklıksız ve token renkli; üstte 6 px ilerleme çizgisi ve kalan süre (sonsuz yanıp sönme yok); açık uçlu cevap yazılırken alt çubuk akışa iner, klavye metin kutusunu örtmez. Sonuç sayfasında büyük puan, altında soru başına çubuk ve tek \"Yanlışlarımı çalış\" düğmesi. Şıklar ui.v2.sik ile. Önce iPhone ve Android'de kısa bir deneme bitir; açık uçlu soruda klavye ve gönder düğmesine bak.",
+  },
+  {
     key: "ui.v2.studyoTek",
     label: "Yeni görünüm · Çalışma Stüdyosu tek dil (P9)",
     description:
