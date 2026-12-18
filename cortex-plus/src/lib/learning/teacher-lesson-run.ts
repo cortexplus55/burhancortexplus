@@ -847,7 +847,8 @@ export async function teacherLessonPipeline(
     const gapsLeft = lessonCoverageGaps(delivered, input);
     let subtopicVerdict: CoverageCompletion["verdict"] | null = null;
     const subtopicStarted = Date.now();
-    if (coverageGapCount(gapsLeft) > 0) {
+    // K5 Ekspres mod: kısa ders bilerek kısa; kapsam tamamlaması ekran eklemez (yazar ve hafif doğrulayıcı aynen çalışır).
+    if (!input.express && coverageGapCount(gapsLeft) > 0) {
       const coverageStarted = Date.now();
       const coverage = await completeLessonCoverage(
         io,
@@ -935,7 +936,8 @@ export async function teacherLessonPipeline(
         delivered = closing.lesson;
       }
     }
-    const done = !lessonLevelStructureIssues(delivered, input).some(isCoverageIssue);
+    // Ekspres kısa derste kapsam bilerek dar: kapsam açığı "bekliyor" sayılmaz (yalnız günlükteki coveragePending).
+    const done = Boolean(input.express) || !lessonLevelStructureIssues(delivered, input).some(isCoverageIssue);
     // Özel ders ritmi (29 Kasım 2026): dört vuruş ve soğuk kalıp sayısı yalnız günlüğe; metne dokunulmaz.
     console.info("teacher_lesson_rhythm", lessonRhythm(delivered));
     return {

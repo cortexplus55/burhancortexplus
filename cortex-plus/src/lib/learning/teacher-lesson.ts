@@ -85,6 +85,7 @@ import { excludedSiblingBoundaryBlock, siblingsOutsideBoundary } from "@/lib/lea
 import { allCorrections, combineCorrections, presentsTruthAsMistake, repeatsSourceError, sourceCorrectionPromptBlock, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
 import { checkSceneRelations } from "@/lib/learning/visual-scenes/relation-check";
 import { previousQuestionsBlock } from "@/lib/learning/anti-clone";
+import { EXPRESS_CONCEPT_CAP, EXPRESS_SCREEN_CAP, expressLessonLine, expressVerifyLine } from "@/lib/learning/express-mode";
 
 /**
  * Öğretmen ders motoru (2 Ekim 2026, ürün sahibinin kararı).
@@ -191,6 +192,12 @@ export type TeacherLessonInput = {
   subtopics?: string[];
   /** Ünitenin bu derse düşmeyen alt konuları (bölünmüş ünitenin öbür dersleri): bu derste bölüm olmaz. */
   excludedSubtopics?: string[];
+  /**
+   * K5 Ekspres mod (18 Aralık 2026, bayrak `express_mode`): sınava 2 gün ya da daha az kala yaklaşık 5 dakikalık kısa
+   * ders. Yazar ve denetçi kendi ekspres satırını okur (`expressLessonLine`, `expressVerifyLine`); sistem istemleri,
+   * kaynak kuralı ve sayı önceliği aynen. Yoksa ya da false ise hiçbir istem değişmez.
+   */
+  express?: boolean;
 };
 
 /** Notun yazım hatası olan formülü kilit bilgi değildir: yazar ve kapsam ölçüsü onu "işlenmedi" saymasın. */
@@ -702,6 +709,8 @@ export function teacherUserPrompt(input: TeacherLessonInput): string {
     input.mode === "topic" ? "" : backboneBlock(inputBackbone(input)),
     input.mode === "topic" ? "" : keyFactsBlock(lessonFacts(input.pages, input.noteWarnings, lessonCorrectionNow(input))),
     input.mode === "topic" ? "" : sourceEquationsBlock(lessonFacts(input.pages, input.noteWarnings, lessonCorrectionNow(input))),
+    // K5 Ekspres mod (bayrak express_mode): kısa ders satırı; kapalıyken "" (süzülür, istem baytı baytına aynı).
+    expressLessonLine(input.express),
     input.mode === "topic"
       ? approvedFactsBlock(input.approvedFacts) || "KAYNAK: (yok — belgesiz ders; konunun yerleşik bilgisiyle yaz)"
       : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`,
@@ -882,13 +891,15 @@ export function verifySystem(mode: TeacherLessonMode = "document"): string {
 
 export function verifyUserPrompt(
   lesson: LessonV3,
-  input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle" | "delimitSource">,
+  input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle" | "delimitSource" | "express">,
 ): string {
   const head =
     input.mode === "topic"
       ? `SINAV: ${input.prepTitle}\nKONU: ${input.topicLabel}\n(Belgesiz ders.)`
       : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`;
-  return `${head}\n\nDERS (JSON):\n${JSON.stringify(lesson)}`;
+  // K5 Ekspres mod: kısalık eksik sayılmaz, doğruluk kuralları aynen; kapalıyken satır yok (bayt aynı).
+  const express = expressVerifyLine(input.express);
+  return `${head}\n\nDERS (JSON):\n${JSON.stringify(lesson)}${express ? `\n\n${express}` : ""}`;
 }
 
 /**
@@ -924,7 +935,7 @@ export function verifyPartUserPrompt(
   lesson: LessonV3,
   part: LessonPart,
   input: Pick<TeacherLessonInput, "pages" | "mode" | "topicLabel" | "prepTitle" | "examPoints"> &
-    Partial<Pick<TeacherLessonInput, "sourceCorrection" | "lateNoteWarnings" | "subtopics" | "excludedSubtopics" | "previousQuestions">>,
+    Partial<Pick<TeacherLessonInput, "sourceCorrection" | "lateNoteWarnings" | "subtopics" | "excludedSubtopics" | "previousQuestions" | "express">>,
   disputes: TeacherDispute[] = [],
 ): string {
   return [
@@ -1373,6 +1384,7 @@ type StructureInput = Pick<TeacherLessonInput, "runningHeaders"> &
       | "lateNoteWarnings"
       | "subtopics"
       | "excludedSubtopics"
+      | "express"
     >
   >;
 
@@ -2395,11 +2407,12 @@ export function lessonLevelStructureIssues(lesson: LessonV3, input: StructureInp
   }
   // Ünite dersinde (20 Kasım 2026) ekran ve kavram sınırı alt konu sayısının derinliğinden: yazarın istemi aynı sayıyı okur.
   const subtopics = input.subtopics ?? [];
-  const cap = lessonScreenCap(facts.length, subtopics.length);
+  // K5 Ekspres mod: kısa dersin tavanı (en çok 4 ekran, 2 kavram); kapalıyken bugünkü tavan.
+  const cap = input.express ? EXPRESS_SCREEN_CAP : lessonScreenCap(facts.length, subtopics.length);
   if (screens.length > cap) {
     low("screens", cap === 12 ? "En fazla on iki ekran; kavramı daha az ekrana sığdır." : `En fazla ${cap} ekran; kavramı daha az ekrana sığdır.`);
   }
-  const conceptCap = lessonDepthForSubtopics(subtopics.length)?.maxConcepts ?? 6;
+  const conceptCap = input.express ? EXPRESS_CONCEPT_CAP : (lessonDepthForSubtopics(subtopics.length)?.maxConcepts ?? 6);
   if (groups.length > conceptCap) {
     low(
       "screens",

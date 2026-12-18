@@ -68,6 +68,7 @@ import { dueReviewCountForPrep } from "@/lib/learning/review-items-store";
 import { countPendingMaterials } from "@/lib/learning/pending-materials";
 import { coverageBadgeText, processedCoverage } from "@/lib/documents/page-coverage";
 import { examDatePassed, examResultDue } from "@/lib/learning/exam-result";
+import { EXPRESS_MODE_FLAG, expressWindow } from "@/lib/learning/express-mode";
 import { loadExamBaseline } from "@/lib/learning/exam-result-load";
 import { createReadinessToken } from "@/lib/learning/readiness-snapshot";
 import { loadPrepRadio } from "@/lib/learning/prep-radio-server";
@@ -689,6 +690,8 @@ export default async function ExamPrepDetailPage({
   const examPassed = examDatePassed(prep.exam_date as string | null, resultToday);
   // Kaydedilmiş notun başlangıcı boşsa (eski kural ya da sonradan gelen kayıt) okurken yeniden hesaplanır (Paket J takip #2).
   const storedResult = resultPrefs.examResult;
+  // K5 Ekspres mod: pencere (tarih var, geçmemiş, en çok 2 gün) saf hesap; bayrak yalnız pencerede okunur (dalga 4).
+  const expressWin = expressWindow(prep.exam_date as string | null, resultToday);
 
   // Sınav Radyosu (Faz 7, 20 Kasım 2026): sesi tamamen önbellekte olan kayıtlı podcast'ler, konu ve yol sırasıyla.
   // Dalga 4 ile aynı anda okunur; düşerse boş liste (düğme yok). Hiçbir şey üretilmez, kredi düşmez.
@@ -704,7 +707,7 @@ export default async function ExamPrepDetailPage({
   // Dalga 4: kilit + havuz önizlemesi, sınav sonrası başlangıç, ünite kontrolü, hakimiyet haritası ve kamp kartı
   // birbirini beklemez (kilit, dalga 3'teki yol açma yazımından sonra okunur).
   // Faz 2: bekleyen materyal ve tekrar sayıları da bu turda (eskiden sayfanın sonunda iki ayrı sıralı turdu).
-  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews] =
+  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews, expressOn] =
     await Promise.all([
       (async () => {
         // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın konu kilidi kalktı; yolda kilitli (🔒) adım yok.
@@ -761,6 +764,9 @@ export default async function ExamPrepDetailPage({
         prepId,
         examDate: (prep.exam_date as string | null) ?? null,
       }),
+      // K5 Ekspres mod (bayrak express_mode, öğrencinin hesabında): yalnız pencerede okunur; pencere dışında sorgu yok
+      // (sayfanın sorgu bütçesi değişmez).
+      expressWin ? isFeatureEnabled(service, EXPRESS_MODE_FLAG, user.id).catch(() => false) : Promise.resolve(false),
     ]);
   const radioItems = await radioRead;
   const pathNodes = homeNodes;
@@ -879,6 +885,11 @@ export default async function ExamPrepDetailPage({
         pendingMaterials={pendingMaterials}
         dueReviews={dueReviews}
         radioItems={radioItems}
+        express={
+          expressWin && expressOn
+            ? { days: expressWin.days, examDay: expressWin.examDay, active: Boolean(resultPrefs.expressMode) }
+            : null
+        }
       />
       {/* "Telefonuna Uygulama Gibi Ekle" (20 Kasım 2026, Faz 8): sahibinin hazırlık sayfası = ilk hazırlık kurulmuş.
           Telefon, kurulu değil, 30 günde bir: kararı kart verir; alt çubuğun ve "Devam et" kartının üstünde. */}

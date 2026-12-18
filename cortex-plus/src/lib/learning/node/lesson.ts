@@ -212,6 +212,8 @@ export async function teacherLessonPayload(
     ),
     ...(input.stationContext?.bridgeIn ? { previousTopic: input.stationContext.bridgeIn } : {}),
     ...(input.stationContext ? { delimitSource: true } : {}),
+    // K5 Ekspres mod (bayrak express_mode): yaklaşık 5 dakikalık kısa ders; yalnız true iken alan yazılır.
+    ...(input.express ? { express: true } : {}),
 
     ...(input.alternativeOf ? { alternativeOf: input.alternativeOf } : {}),
     // "Farklı Anlat" (kural D): önceki derslerin soruları ve kavramları; ders içi sorular kalıbı tekrar etmez.
@@ -221,7 +223,8 @@ export async function teacherLessonPayload(
     runningHeaders: edges,
     ...(siblings.length ? { siblingTopics: siblings } : {}),
     // Ünitenin zorunlu planı ve bu dersin dışında kalan alt konuları; yalnız ünite dersinde (yoksa alan yok).
-    ...(unitLesson ? { subtopics: unitScope.subtopics } : {}),
+    // K5 Ekspres kısa derste zorunlu alt konu planı yok (her alt konuya ekran istemez); kapalıyken bugünkü gibi.
+    ...(unitLesson && !input.express ? { subtopics: unitScope.subtopics } : {}),
     ...(unitScope.excluded.length ? { excludedSubtopics: unitScope.excluded } : {}),
     // Kardeş ünite sınırı (Faz 1-A §1): aynı kaynak sayfalarını paylaşan üniteler; yalnız belgeli derste.
     ...(core && input.excludedSiblingTopics?.length ? { excludedSiblingTopics: input.excludedSiblingTopics } : {}),

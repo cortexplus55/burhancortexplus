@@ -101,6 +101,7 @@ import { isLevelNode, LEVEL_NODE_ID, levelNodeAria } from "@/lib/learning/path-l
 import { StudyToolsHub } from "@/components/parity/study-tools-hub";
 import { ExamPrepProgress } from "@/components/parity/exam-prep-progress";
 import { PrepDueReviewCard } from "@/components/parity/prep-review-card";
+import { PrepExpressCard, type PrepExpressCardProps } from "@/components/parity/prep-express-card";
 import { isRestudyTourNode } from "@/lib/learning/free-restudy";
 import {
   buildPrepProgressView,
@@ -354,8 +355,14 @@ export function ExamPrepHome({
   analysis = null,
   program = null,
   pathFooter = null,
+  express = null,
 }: {
   prepId: string;
+  /**
+   * K5 Ekspres mod (bayrak `express_mode`): sınava 2 gün ya da daha az kalınca Çalışma Yolu'nun başında kart. Sayfa yalnız
+   * pencerede ve bayrak öğrencinin hesabında açıkken verir; yoksa null (kart yok, görünüm bugünkü gibi).
+   */
+  express?: PrepExpressCardProps | null;
   /**
    * Resmî müfredat hazırlığında "Analiz & Pekiştirme" ve "Kişisel Program" sekmeleri (29 Kasım 2026). Verilmezse
    * sekme de yok (belgeli hazırlık). Önce bu bloklar yolun üstünde birkaç ekran yer kaplıyordu.
@@ -975,6 +982,7 @@ export function ExamPrepHome({
         </section>
       ) : null}
 
+      {view === "yol" && express ? <PrepExpressCard prepId={prepId} {...express} /> : null}
       {view === "yol" ? <PrepDueReviewCard prepId={prepId} count={dueReviews} /> : null}
 
 

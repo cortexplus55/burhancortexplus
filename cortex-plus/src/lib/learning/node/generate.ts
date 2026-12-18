@@ -34,6 +34,11 @@ import type { StationContext } from "@/lib/learning/station-context";
 export type NodePayloadInput = {
   /** A4 (bayrak `prep_station_context`): istasyon bağlam paketi; yoksa istemler bugünkü gibi. */
   stationContext?: StationContext | null;
+  /**
+   * K5 Ekspres mod (bayrak `express_mode`): yalnız `session_meta.express` taşıyan ders düğümünde ve bayrak öğrencinin
+   * hesabında açıkken true; ders yaklaşık 5 dakikalık kısa tekrar olarak yazılır. Yoksa istemler bugünkü gibi.
+   */
+  express?: boolean;
   service: Parameters<typeof generateJson>[0]["service"];
   userId: string;
   isPremium: boolean;

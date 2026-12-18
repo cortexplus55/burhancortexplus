@@ -108,6 +108,12 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca sıradaki adım kuralla seçilir (sınav çok yakınsa en zayıf ünite ya da yazılı deneme; önkoşul ünitedeki açık zayıflık; tekrarı gelmiş kartlar; son testi eşiğin altında kalan ünite; yoksa planın sıradaki adımı) ve tek cümlelik gerekçesiyle kaydedilir. Ekran bugünkü sırayı gösterir; günlük bakım turu kural dağılımını ve bugünkü yolla uyuşmayı günlüğe yazar. Tek hazırlık puanı (prep_engine_state) de açık olmalı. Model çağrısı ve kredi yok.",
   },
   {
+    key: "express_mode",
+    label: "Ekspres mod (K5)",
+    description:
+      "Açıkken (öğrencinin hesabında) sınava 2 gün ya da daha az kalınca hazırlık sayfasında \"Ekspres modu aç\" kartı çıkar: her konu için yaklaşık 5 dakikalık kısa ders, en zayıf konulardan soru seti, en sonda Sınav Sabahı Kağıdı. Sırayı sıradaki adım kuralı seçer (sınav yakın: hazır olmayan en düşük puanlı ünite); gerçek ünite puanı için prep_engine_state de açık olmalı, kapalıysa üniteler sırayla gelir. Kısa ders aynı öğretmen ve denetim hattından geçer; hocanın sayı kuralı aynen. Kredi her adımda normal tarifeyle düşer. Göç yok. Kapatırsan kart kalkar, eklenmiş adımlar yolda kalır.",
+  },
+  {
     key: "prep_engine_state",
     label: "Hazırlık Motoru: tek hazırlık puanı (gölge, A6)",
     description:
