@@ -12,6 +12,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+// Kabuğun kaydırma görünümü gsap'ı test bittikten sonra yükleyebiliyor (CI'da teardown hatası); burada etkisiz.
+vi.mock("@/components/marketing/cinematic-scroll-reveal", () => ({
+  CinematicScrollReveal: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
 import { ParitySiteHeader } from "@/components/marketing/parity-site-header";
 import { ParityMarketingShell } from "@/components/parity/marketing-shell";
 import { CREDIT_TABLE_HREF, CREDIT_TABLE_TITLE, CreditTableLink } from "@/components/marketing/credit-cost-table";
