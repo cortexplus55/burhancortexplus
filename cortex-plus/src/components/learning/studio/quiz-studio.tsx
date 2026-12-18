@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { useEffect, useRef, useState } from "react";
+import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   postStudio,
@@ -384,6 +385,7 @@ export function QuizStudio({
               {question.options.map((option, i) => {
                 const selected = picked === option;
                 const correct = option === question.correct;
+                const optionState = answerOptionState({ revealed: phase === "reveal", selected, correct });
                 return (
                   <button
                     key={option}
@@ -400,9 +402,16 @@ export function QuizStudio({
                     data-cx-option={answerOptionState({ revealed: phase === "reveal", selected, correct })}
                   >
                     <span className="ls-letter" data-cx-letter="">
-                      {LETTERS[i] ?? i + 1}
+                      {/* P10 (ui.v2.sik): bayrak açıkken durum rozette (✓ ✕); kapalıyken harf. */}
+                      {sik && optionState === "right" ? (
+                        <Check className="h-4 w-4" aria-hidden />
+                      ) : sik && optionState === "wrong" ? (
+                        <X className="h-4 w-4" aria-hidden />
+                      ) : (
+                        (LETTERS[i] ?? i + 1)
+                      )}
                     </span>
-                    <AnswerOptionStatus state={answerOptionState({ revealed: phase === "reveal", selected, correct })} on={sik} />
+                    <AnswerOptionStatus state={optionState} on={sik} />
                     <span>
                       <RichBody text={option} inline />
                     </span>

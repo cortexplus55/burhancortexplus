@@ -1,76 +1,210 @@
 /*
-  P10 (17 Aralık 2026, bayrak `ui.v2.sik`): cevap şıkkı tek bileşen görünümü (tasarım sistemi "Şık"). Konu testi,
+  P10 (17 Aralık 2026, bayrak `ui.v2.sik`): cevap şıkkı tek bileşen görünümü (tasarım sistemi §6 "Şık"). Konu testi,
   ders içi test, deneme, düello, günü gelen tekrar, stüdyo testi ve ikiz soru aynı kancayı yazar. Bayrak kapalıyken
-  sarmalayıcı yok, hiçbir kural eşleşmez. Kaçırılan doğru kehribar değil: zemin bg-0, harf rozetinde success işaret.
+  sarmalayıcı yok, hiçbir kural eşleşmez. Kanca öznitelikleri (data-cx-option, data-cx-letter) bayrak kapalıyken de
+  DOM'da durur: görünümü değiştirmeyen kanca (Faz 5A konu testi deseni). Kaçırılan doğru kehribar değil: zemin bg-0,
+  harf rozetinde success işaret.
+
+  Özgüllük (18 Aralık 2026): bileşenlerin durum sınıfları (.als-option.is-right …, 0,2,0) bu dosyadan sonra
+  yüklenebiliyor. Şık seçicisi öznitelik tekrarıyla (`[data-cx-option][data-cx-option…]`) bir basamak yükseltilir;
+  kendi açık tema / Kareli Defter kuralı olan yerler (stüdyo, ders) aşağıda kendi kap sınıflarıyla geçilir.
+
+  Basamak (§1 ilke 1, §4 "bir üst basamak"): §6 tablosu bg-0 kap içindir. Kabı bg-1 olan yerlerde (deneme kartı,
+  düello kartı, ders bayrağı kapalıyken hızlı sınav) şık bir, kabı bg-2 olan ikiz soruda iki basamak yukarı kayar.
 */
-[data-ui~="sik"] [data-cx-option] {
+
+/* Liste: şıklar arası 10. Tailwind space-y kapları (deneme, konu testi) kardeş boşluğuyla. */
+[data-ui~="sik"] .als-options,
+[data-ui~="sik"] .cp-duel-options,
+[data-ui~="sik"] .cp-twin-options,
+[data-ui~="sik"] .ls-options,
+[data-ui~="sik"] .cp-review-options {
+  gap: var(--cx-space-10);
+}
+[data-ui~="sik"] .space-y-2 > [data-cx-option]:not([hidden]) ~ [data-cx-option]:not([hidden]),
+[data-ui~="sik"] .space-y-3 > [data-cx-option]:not([hidden]) ~ [data-cx-option]:not([hidden]) {
+  margin-top: var(--cx-space-10);
+}
+
+/* Şık: hap, en az 56 (token yok), dolgu 8 20 8 8, aralık 12. Gölge, parlama, sarsıntı, kayma yok (§1 ilke 7, §10). */
+[data-ui~="sik"] [data-cx-option][data-cx-option] {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--cx-space-12);
   min-height: 56px;
   border: 0;
   border-radius: var(--cx-radius-max);
-  padding: 8px 20px 8px 8px;
+  padding: var(--cx-space-8) var(--cx-space-20) var(--cx-space-8) var(--cx-space-8);
   background: var(--cx-bg-1);
   color: var(--cx-text-secondary);
-  font: var(--cx-t-label-15, inherit);
+  font: var(--cx-t-label-15);
+  letter-spacing: var(--cx-ls-label);
   text-align: left;
-  transition: background-color var(--cx-dur-color, 120ms) ease, color var(--cx-dur-color, 120ms) ease;
+  box-shadow: none;
+  animation: none;
+  transform: none;
+  transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
 }
-[data-ui~="sik"] [data-cx-option="idle"]:hover:not(:disabled),
-[data-ui~="sik"] [data-cx-option="selected"] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
+[data-ui~="sik"] [data-cx-option][data-cx-option="selected"] {
   background: var(--cx-bg-2);
   color: var(--cx-text-primary);
 }
-[data-ui~="sik"] [data-cx-option="right"] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="right"] {
   background: var(--cx-success-weak);
   color: var(--cx-text-primary);
   font-weight: 600;
 }
-[data-ui~="sik"] [data-cx-option="wrong"] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="wrong"] {
   background: var(--cx-danger-weak);
   color: var(--cx-text-primary);
   font-weight: 600;
 }
-[data-ui~="sik"] [data-cx-option="missed"] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="missed"] {
   background: var(--cx-bg-0);
   color: var(--cx-text-secondary);
 }
-[data-ui~="sik"] [data-cx-option] [data-cx-letter] {
+[data-ui~="sik"] [data-cx-option]:disabled {
+  cursor: default;
+}
+/* Pasif (§5): elenen çeldirici. Üstü çizili ve imleci kalır (durum renk dışında da okunur). */
+[data-ui~="sik"] [data-cx-option][data-eliminated="true"] {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-disabled);
+  opacity: 1;
+  cursor: not-allowed;
+}
+[data-ui~="sik"] [data-cx-option]:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+/* Metin label-15 (konu testinde metnin kendi yazı sınıfı var) ve doğru/yanlışta 600: düğmeden kalıtılır. */
+[data-ui~="sik"] [data-cx-option] > span.flex-1 {
+  font: inherit;
+}
+/* Durum rozette (✓ ✕); satır sonundaki işaret ve boş seçim halkası yok. */
+[data-ui~="sik"] [data-cx-option] > .als-radio,
+[data-ui~="sik"] [data-cx-option] > svg {
+  display: none;
+}
+/* Çok cevaplıda "Doğru yanıt" rozeti (§6 Rozet, başarı tonu, küçük). */
+[data-ui~="sik"] [data-cx-option] .cp-quiz-correct-badge {
+  padding: 0 var(--cx-space-8);
+  background: var(--cx-success-weak);
+  color: var(--cx-success);
+  font: var(--cx-t-meta-xs);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
+}
+
+/* Harf rozeti: 40 yuvarlak, mono (meta-s; 12 için token yok). */
+[data-ui~="sik"] [data-cx-option][data-cx-option] [data-cx-letter] {
   display: inline-grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--cx-control-s);
+  height: var(--cx-control-s);
   margin: 0;
   border: 0;
   border-radius: var(--cx-radius-max);
   background: var(--cx-bg-2);
   color: var(--cx-text-disabled);
-  font: var(--cx-t-meta-s, 600 12px/1 var(--font-mono));
+  font: var(--cx-t-meta-s);
+  letter-spacing: var(--cx-ls-meta);
 }
-[data-ui~="sik"] [data-cx-option="selected"] [data-cx-letter] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
+[data-ui~="sik"] [data-cx-option][data-cx-option="selected"] [data-cx-letter] {
   background: var(--cx-bg-3);
   color: var(--cx-text-primary);
 }
-[data-ui~="sik"] [data-cx-option="right"] [data-cx-letter] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="right"] [data-cx-letter] {
   background: var(--cx-success);
   color: var(--cx-text-inverted);
 }
-[data-ui~="sik"] [data-cx-option="wrong"] [data-cx-letter] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="wrong"] [data-cx-letter] {
   background: var(--cx-danger);
   color: var(--cx-text-inverted);
 }
-[data-ui~="sik"] [data-cx-option="missed"] [data-cx-letter] {
+[data-ui~="sik"] [data-cx-option][data-cx-option="missed"] [data-cx-letter] {
   background: var(--cx-bg-2);
   color: var(--cx-success);
 }
-[data-ui~="sik"] [data-cx-option]:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-action));
-  outline-offset: 2px;
+
+/* Kap bg-1: deneme kartı (article), düello kartı, ders bayrağı kapalıyken hızlı sınav (bayrak açıkken kap bg-0). */
+[data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"],
+[data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"],
+[data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"] {
+  background: var(--cx-bg-2);
 }
-[data-ui~="sik"] [data-cx-option]:disabled {
-  cursor: default;
+[data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
+[data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
+[data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
+[data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="selected"],
+[data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="selected"],
+[data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="selected"] {
+  background: var(--cx-bg-3);
+}
+[data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"] [data-cx-letter],
+[data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"] [data-cx-letter],
+[data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"] [data-cx-letter] {
+  background: var(--cx-bg-3);
+}
+[data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
+[data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
+[data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
+[data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="selected"] [data-cx-letter],
+[data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="selected"] [data-cx-letter],
+[data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="selected"] [data-cx-letter] {
+  background: var(--cx-bg-4);
+}
+
+/* Kap bg-2: ikiz soru. En üst basamakta seçili şıkkın rozeti bir basamak aşağıda (bg-5 yok). */
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="idle"] {
+  background: var(--cx-bg-3);
+}
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="selected"] {
+  background: var(--cx-bg-4);
+}
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="missed"] {
+  background: var(--cx-bg-2);
+}
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="idle"] [data-cx-letter],
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="missed"] [data-cx-letter] {
+  background: var(--cx-bg-4);
+}
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="selected"] [data-cx-letter] {
+  background: var(--cx-bg-3);
+}
+
+/* Ders: açık temanın ve Kareli Defter'in doğru şık yazı rengi (0,4,0) yerine text-primary. */
+[data-ui~="sik"] .als-check .als-options [data-cx-option][data-cx-option="right"] {
+  color: var(--cx-text-primary);
+}
+
+/* Stüdyo: açık tema kuralları (0,4,0), hover kayması ve Plus parlaması (0,3,0) şıkkı ezmesin. */
+[data-ui~="sik"] .ls-studio .ls-options [data-cx-option][data-cx-option] {
+  box-shadow: none;
+  animation: none;
+  transform: none;
+}
+[data-ui~="sik"] .ls-studio .ls-options [data-cx-option][data-cx-option="idle"] {
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+}
+[data-ui~="sik"] .ls-studio .ls-options [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+[data-ui~="sik"] .ls-studio .ls-options [data-cx-option][data-cx-option="right"] {
+  background: var(--cx-success-weak);
+  color: var(--cx-text-primary);
+}
+[data-ui~="sik"] .ls-studio .ls-options [data-cx-option][data-cx-option="wrong"] {
+  background: var(--cx-danger-weak);
+  color: var(--cx-text-primary);
 }
 
 .cx-sr-only {
