@@ -1,36 +1,35 @@
 /*
-  P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): düşük güçlü Android için. Kabuğun kökü (`.cp-sor-root[data-calm]`) ve
-  kabuğun dışına çizilen katmanlar için `html[data-calm]`. Bayrak kapalıyken hiçbir kural eşleşmez.
-  - Logo durağan; ilk açılışta parıltı bir kez, 600 ms.
-  - Sonsuz süs animasyonları durur; yalnız yükleme göstergeleri (dönen halka, yazıyor noktaları, iskelet) kalır.
-  - Üye ekranlarında bulanıklık (backdrop-filter) yok; cam yüzey tasarım sistemindeki gibi opak taban + iç kenar.
+  P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): düşük güçlü Android için. Kabuğun kökü (`.cp-sor-root[data-calm]`; anında
+  iskelet de son görünen kabuktan alır) ve kabuğun dışına çizilen katmanlar için `html[data-calm]`. Bayrak kapalıyken
+  hiçbir kural eşleşmez.
+  - Logo öne çıkık kalır: logo dosyası, yumuşak ışık (.gl) ve renk katmanı (.fl) yerinde; yalnız sonsuz döngüler durur.
+    Parıltı (.sh) oturumda bir kez, --cx-dur-settle; ilk oynayıştan sonra html'e data-calm-logo yazılır.
+  - Sonsuz süs animasyonları durur; yükleme göstergeleri ve canlı durum göstergeleri (mikrofon açık, kayıt sürüyor,
+    rakip şu an bu soruda) döner.
+  - Üye ekranlarında bulanıklık (backdrop-filter) yok; bulanıklığa yaslanan yarı saydam zeminler opak tabana iner.
 */
 
-/* Logo: sonsuz parıltı ve renk akışı yerine bir kez 600 ms. */
-:is(.cp-sor-root[data-calm], html[data-calm]) .cx-home-logo .lg .sh {
-  animation: lgsweep 600ms cubic-bezier(0.4, 0, 0.2, 1) 1 both;
-}
+/* Logo: renk akışı durur, renk katmanı görünür kalır. Parıltı yalnız oturumun ilk açılışında bir kez. */
+:is(.cp-sor-root[data-calm], html[data-calm]) .cx-home-logo .lg .sh,
 :is(.cp-sor-root[data-calm], html[data-calm]) .cx-home-logo .lg .fl {
   animation: none;
 }
+html:not([data-calm-logo]) .cp-sor-root[data-calm] .cx-home-logo .lg .sh {
+  animation: lgsweep var(--cx-dur-settle) var(--cx-ease-settle) 1 both;
+}
 
-/* Süs döngüleri (yükleme göstergesi değil): durum rengi kalır, nabız durur. */
+/* Süs döngüleri (yükleme ya da canlı durum göstergesi değil): durum rengi kalır, nabız durur. */
 :is(.cp-sor-root[data-calm], html[data-calm])
   :is(
     .cx-timer[data-warn],
     .cx-board-pen.is-writing.is-on .cx-board-pen-icon,
     .lw-playing .lw-pen.is-on svg,
-    .cp-duel-bot-track li.is-live,
     .ls-wave.is-on span,
-    .ls-mic-orb.is-live,
-    .ls-timer-ring.is-listening,
     .ls-duo-orb.is-on,
     .ls-studio--plus .ls-studio-ambient,
     .ls-studio--plus .ls-score,
     .apg-sphere,
     .apg-sphere span,
-    .cp-oral-orb-wrap.is-listening .cp-oral-orb,
-    .cp-oral-orb-wrap.is-recording .cp-oral-orb,
     .cp-oral-orb-wrap.is-speaking .cp-oral-orb,
     .cp-tutor-orb.is-talk,
     .cp-exam-pod-orb.is-on,
@@ -38,8 +37,6 @@
     .cp-pod-orb.is-on,
     .cp-pod-orb.is-on .cp-pod-orb-ring,
     .cp-path-next--focus,
-    .cp-exam-talk.is-live::before,
-    .cp-sor-voice-chip.is-live::before,
     .cp-payact__glow,
     .cp-payact__plus,
     .cp-payact__step.is-current .cp-payact__dot,
@@ -51,15 +48,44 @@
   animation: none;
 }
 
-/* Bulanıklık yok. */
-:is(.cp-sor-root[data-calm], html[data-calm]) :is(*, *::before, *::after) {
+/* Bulanıklık yok (sözde öğeler :is() içinde geçersiz; ayrı seçici). */
+:is(.cp-sor-root[data-calm], html[data-calm]) *,
+:is(.cp-sor-root[data-calm], html[data-calm]) *::before,
+:is(.cp-sor-root[data-calm], html[data-calm]) *::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
+/*
+  Bulanıklık kalkınca arkası net görünen yarı saydam zeminler opak tabana iner (§4 cam tarifi opak tabanlı).
+  Video şeridi ve alt yazı oynatıcının kendi koyu yedeğini kullanır (video teması açık/koyu tercihten bağımsız).
+  [varsayım] Beyaz resim üstünde en kötü durum: #fff yazı, rgba(9,13,22,.92) zemin ≈ 16:1.
+*/
+:is(.cp-sor-root[data-calm], html[data-calm]) .cp-video-frame :is(.cp-video-heading, .cp-video-caption) {
+  background: var(--cp-video-scrim-solid);
+}
+/* Pencere perdeleri §6'daki gibi --cx-dim (açık temada %40, madde 3). */
+:is(.cp-sor-root[data-calm], html[data-calm])
+  :is(
+    .cp-profile-backdrop,
+    .cp-jr-info-backdrop,
+    .cp-jr-unlock-backdrop,
+    .cp-qreport-backdrop,
+    .cp-oral-modal-back,
+    .ug-backdrop
+  ) {
+  background: var(--cx-dim);
+}
+/* Altında içerik kayan yapışkan şerit: sayfa zemini. */
+:is(.cp-sor-root[data-calm], html[data-calm]) .osf-bar {
+  background: var(--c-bg);
+}
+
 /* Hareket azaltmada ölçek ve kayma geçişleri yok (renk ve saydamlık kalır). */
 @media (prefers-reduced-motion: reduce) {
-  :is(.cp-sor-root[data-calm], html[data-calm]) :is(*, *::before, *::after) {
+  :is(.cp-sor-root[data-calm], html[data-calm]) *,
+  :is(.cp-sor-root[data-calm], html[data-calm]) *::before,
+  :is(.cp-sor-root[data-calm], html[data-calm]) *::after {
     transition-property: opacity, color, background-color, border-color, fill, stroke !important;
   }
 }

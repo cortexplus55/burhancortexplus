@@ -53,8 +53,6 @@
 
   --cx-gradient-brand: radial-gradient(55% 90% at 100% 50%, #ffffff1f, #fff0 70%), linear-gradient(90deg, #4f46e5, #6366f1);
   --cx-gradient-signature: linear-gradient(120deg, #6366f1 0%, #8b5cf6 50%, #06b6d4 100%);
-  /* Logonun kurdelesi (P12, 17 Aralık 2026: native-theme.css'ten genel token dosyasına taşındı). */
-  --cx-ribbon: linear-gradient(100deg, #ffa45c, #f0508a 38%, #8b5cf6 66%, #3b82f6 84%, #22d3ee);
   /* Logo yazısının "Plus"u (üst çubuk ve giriş/kayıt; 13 Kasım 2026 tasarım tahtası). */
   --cx-gradient-wordmark: linear-gradient(90deg, #e879f9, #fb923c);
   --cx-gradient-brand-text: linear-gradient(90deg, #4338ca, #4f46e5 40%, #6366f1 70%, #312e81);
