@@ -34,7 +34,8 @@ export default async function AraclarPage() {
 
   return (
     <ParitySorShell {...shell}>
-      <UiScope keys={[...(studyo ? ["studyo"] : []), ...(tek ? ["studyoTek"] : [])]}>
+      {/* P9: tek dil Faz 8 görünümünün üstüne kurulu; açıkken Faz 8 kuralları da gelir (fikstürle aynı birleşim). */}
+      <UiScope keys={[...(studyo || tek ? ["studyo"] : []), ...(tek ? ["studyoTek"] : [])]}>
         <ToolsHub deck={{ dueCount: deck.dueCount, total: deck.total }} gated={gated} cram={cram} studioHrefs={studioHrefs} tabs={tek} />
       </UiScope>
     </ParitySorShell>

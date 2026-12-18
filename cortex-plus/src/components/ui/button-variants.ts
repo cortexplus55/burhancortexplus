@@ -24,17 +24,15 @@ export const buttonVariants = cva(
           "rounded-pill bg-action text-action-foreground shadow-glow-action hover:bg-action-hover active:bg-action-pressed",
         default:
           "rounded-pill bg-action text-action-foreground shadow-glow-action hover:bg-action-hover active:bg-action-pressed",
-        // P9 (ui.v2.studyoTek): sarmalayıcı --btn-soft-r verince hap; yoksa bugünkü köşe.
         secondary:
-          "rounded-[var(--btn-soft-r,var(--r-md))] border-[var(--c-border-strong)] bg-surface-2 text-[var(--c-text)] hover:bg-surface-3",
-        ghost:
-          "rounded-[var(--btn-soft-r,var(--r-md))] bg-transparent text-[var(--c-text-muted)] hover:bg-surface-2 hover:text-[var(--c-text)]",
+          "rounded-[var(--r-md)] border-[var(--c-border-strong)] bg-surface-2 text-[var(--c-text)] hover:bg-surface-3",
+        ghost: "rounded-[var(--r-md)] bg-transparent text-[var(--c-text-muted)] hover:bg-surface-2 hover:text-[var(--c-text)]",
         danger: "rounded-pill bg-danger text-white hover:brightness-110",
         "danger-ghost":
           "rounded-[var(--r-md)] border border-danger/40 bg-transparent text-danger hover:bg-danger-soft",
         brand: "rounded-pill bg-brand text-brand-foreground hover:bg-brand-hover",
         outline:
-          "rounded-[var(--btn-soft-r,var(--r-md))] border border-[var(--c-border-strong)] bg-transparent text-[var(--c-text)] hover:bg-surface-2",
+          "rounded-[var(--r-md)] border border-[var(--c-border-strong)] bg-transparent text-[var(--c-text)] hover:bg-surface-2",
         destructive:
           "rounded-pill bg-danger text-white hover:brightness-110",
         link: "rounded-none bg-transparent text-action underline-offset-4 hover:underline",

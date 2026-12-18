@@ -113,11 +113,15 @@ type Ctx2D = Pick<
   | "drawImage"
 >;
 
-/** Kartı çizer (saf çizim; test sahte bağlamla çağırır). */
+/**
+ * Kartı çizer (saf çizim; test sahte bağlamla çağırır). Üst veri etiketi mono 500 (paylaşım kartının mono ailesi,
+ * `loadShareFonts`), puan 700 (tasarım sisteminde 800 ağırlık yok).
+ */
 export function paintStudioCardV2(
   ctx: Ctx2D,
   input: StudioCardInput,
   logo: (CanvasImageSource & { width: number; height: number }) | null,
+  monoFamily = "ui-monospace, monospace",
   size = { width: 1080, height: 1350 },
 ): void {
   ctx.fillStyle = "#050506";
@@ -140,7 +144,7 @@ export function paintStudioCardV2(
   ctx.fillRect(88, 212, size.width - 176, 6);
 
   ctx.fillStyle = "#9a9aa4";
-  ctx.font = "500 26px Figtree, system-ui, sans-serif";
+  ctx.font = `500 26px ${monoFamily}`;
   ctx.fillText((TOOL_LABEL[input.tool] ?? input.tool).toLocaleUpperCase("tr"), 88, 286);
 
   ctx.fillStyle = "#ffffff";
@@ -149,7 +153,7 @@ export function paintStudioCardV2(
 
   if (input.scoreLabel) {
     ctx.fillStyle = ribbon;
-    ctx.font = "800 120px Figtree, system-ui, sans-serif";
+    ctx.font = "700 120px Figtree, system-ui, sans-serif";
     ctx.fillText(input.scoreLabel, 88, 800);
   }
 
@@ -170,9 +174,9 @@ async function studioCardBlob(input: StudioCardInput): Promise<Blob | null> {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   // Görsel paylaşım kartının ortak yardımcıları (logo ve PNG; tuvalden dosya üreten yer tek: share-card-render).
-  const { canvasToPng, loadShareLogo } = await import("@/lib/share/share-card-render");
-  const logo = await loadShareLogo().catch(() => null);
-  paintStudioCardV2(ctx, input, logo);
+  const { canvasToPng, loadShareFonts, loadShareLogo } = await import("@/lib/share/share-card-render");
+  const [logo, fonts] = await Promise.all([loadShareLogo().catch(() => null), loadShareFonts().catch(() => null)]);
+  paintStudioCardV2(ctx, input, logo, fonts?.mono);
   return canvasToPng(canvas);
 }
 

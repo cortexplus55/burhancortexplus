@@ -36,13 +36,52 @@ describe("bayrak ve tasarım kuralları", () => {
     }
   });
 
-  it("ikincil düğmeler sarmalayıcı değişkeniyle hap, yoksa bugünkü köşe", () => {
+  // Denetim P9-studyo-17 (18 Aralık 2026): button-variants sınıf dizesi bayraktan bağımsız değişiyordu (bayrak
+  // sızıntısı). Bileşen bugünkü sınıfında kalır; hap köşesi yalnız sarmalayıcının altında CSS ile verilir.
+  it("ikincil düğmeler yalnız sarmalayıcının altında hap; Button sınıfı bayraktan bağımsız değişmez", () => {
     const variants = read("src/components/ui/button-variants.ts");
+    expect(variants).not.toContain("btn-soft-r");
     for (const name of ["secondary", "ghost", "outline"]) {
-      const line = variants.slice(variants.indexOf(`${name}:`), variants.indexOf("\n", variants.indexOf(`${name}:`) + name.length + 4) + 200);
-      expect(line, name).toContain("rounded-[var(--btn-soft-r,var(--r-md))]");
+      const start = variants.indexOf(`${name}:`);
+      expect(variants.slice(start, start + 200), name).toContain("rounded-[var(--r-md)]");
     }
-    expect(read("src/styles/ui-v2-studyo-tek.css")).toMatch(/\[data-ui~="studyoTek"\] \{\s*--btn-soft-r: 9999px;/);
+    const css = read("src/styles/ui-v2-studyo-tek.css");
+    expect(css).toMatch(/\[data-ui~="studyoTek"\] :is\(a, button\)\[class\*="rounded-\[var\(--r-md\)\]"\] \{\s*border-radius: var\(--cx-radius-max\);/);
+    expect(css).toMatch(/\[data-ui~="studyoTek"\] \.ls-studio :is\(a, button\)\.rounded-xl \{[^}]*border-radius: var\(--cx-radius-max\);/);
+  });
+});
+
+describe("tasarım sistemine uyum (denetim P9-studyo, 18 Aralık 2026)", () => {
+  const css = () => read("src/styles/ui-v2-studyo-tek.css");
+
+  it("yalnız tanımlı token: ham renk, yedek değer ve tanımsız --cx-text-1/2 yok", () => {
+    const body = css().replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(body).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(body).not.toMatch(/rgba?\(/);
+    expect(body).not.toMatch(/var\(--[\w-]+,/);
+    const tokens = read("src/styles/tokens.css");
+    for (const name of new Set(body.match(/--cx-[\w-]+/g) ?? [])) {
+      expect(tokens, name).toContain(`${name}:`);
+    }
+  });
+
+  it("vurgu marka metni; vurgu dolgulu düğmeler sabit beyaz yazı yerine marka çifti (uygulamada beyaz + koyu)", () => {
+    const body = css();
+    expect(body).toMatch(/\.ls-studio\[class\*="ls-studio--"\] \{\s*--ls-accent: var\(--cx-text-brand\);/);
+    expect(body).toMatch(
+      /\.ls-studio :is\(a, button\)\[class\*="bg-\[var\(--ls-accent"\] \{\s*background: var\(--cx-gradient-brand\);\s*color: var\(--cx-text-on-brand\);/,
+    );
+    expect(body).toMatch(/\.ls-cta \{[^}]*background: var\(--cx-gradient-brand\);[^}]*color: var\(--cx-text-on-brand\);[^}]*box-shadow: none;/);
+    expect(body).not.toContain("--glow-action");
+  });
+
+  it("odak tek halka; sekmeler kapsam altında", () => {
+    const body = css();
+    expect(body).toMatch(/\.tools-tab:focus-visible \{\s*outline: 1px solid var\(--cx-focus\);\s*outline-offset: 3px;/);
+    for (const rule of body.split("}").filter((r) => r.includes("{"))) {
+      const selector = rule.slice(0, rule.indexOf("{"));
+      if (/\.tools-tab|\.tools-deck|\.sg-cell/.test(selector)) expect(selector).toContain('[data-ui~="studyoTek"]');
+    }
   });
 });
 

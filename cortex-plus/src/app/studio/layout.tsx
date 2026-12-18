@@ -12,9 +12,10 @@ export default async function StudioLayout({
 }) {
   const { user } = await requireStudentArea();
   // Faz 8: `ui.v2.studyo` açıkken yeni görünümün sarmalayıcısı (kapalıyken DOM aynı).
-  // P9: `ui.v2.studyoTek` açıkken tek tasarım dili (kapalıyken DOM aynı).
+  // P9: `ui.v2.studyoTek` açıkken tek tasarım dili (kapalıyken DOM aynı). Tek dil Faz 8'in üstüne kurulu: açıkken
+  // Faz 8 kuralları da gelir (fikstürle aynı birleşim).
   const [studyo, tek] = await Promise.all([uiV2("studyo", user.id), uiV2("studyoTek", user.id)]);
-  const keys = [...(studyo ? ["studyo"] : []), ...(tek ? ["studyoTek"] : [])];
+  const keys = [...(studyo || tek ? ["studyo"] : []), ...(tek ? ["studyoTek"] : [])];
   return (
     <AppShell>
       <UiScope keys={keys}>{children}</UiScope>
