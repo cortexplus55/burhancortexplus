@@ -9,7 +9,7 @@ import {
   OnboardingContinue,
   OnboardingShell,
 } from "@/components/layout/onboarding-shell";
-import { ParityMarketingPage } from "@/components/parity/marketing";
+import { ParityMarketingShell as ParityMarketingPage } from "@/components/parity/marketing-shell";
 import { createClient } from "@/lib/supabase/client";
 import { applySignupReferral, recordConsentFromAccount, triggerWelcomeEmail } from "@/app/kayit/actions";
 import { safeNextPath } from "@/lib/auth/safe-next-path";

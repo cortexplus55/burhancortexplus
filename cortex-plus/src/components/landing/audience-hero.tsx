@@ -7,7 +7,7 @@ import { AudiencePicker } from "@/components/landing/audience-picker";
 import { FuturisticGuidedJourney } from "@/components/landing/futuristic-guided-journey";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { segmentForTrack, trackForSegment, type GuestTrackId } from "@/lib/marketing/guest-demo-tracks";
-import { HERO, HERO_FOOT } from "@/lib/marketing/landing-content";
+import { HERO, HERO_FOOT, HERO_SOLVE_LINE } from "@/lib/marketing/landing-content";
 import { PRODUCT_SUMMARY } from "@/lib/marketing/product-definition";
 import {
   audienceSegment,
@@ -39,7 +39,7 @@ function writeSegmentToUrl(id: AudienceSegmentId) {
  * bağlantılar çalışır: `?hedef=yks-lgs` "Lise & YKS" seçeneğini açar ve kayıt bağlantısında `yks-lgs` kalır. Kahramanın
  * altı tek satır (`HERO_FOOT`). Söz ortada: başlık, cümle, seçici ve kayıt düğmesi; hemen altında turun birinci adımı.
  */
-export function AudienceHero() {
+export function AudienceHero({ tanitim = false }: { tanitim?: boolean } = {}) {
   const [segmentId, setSegmentId] = useState<AudienceSegmentId>(DEFAULT_SEGMENT);
   const trackId = trackForSegment(segmentId);
 
@@ -83,6 +83,7 @@ export function AudienceHero() {
           {/* Seçim değişince cümle yeniden belirir (anahtar animasyonu baştan başlatır). */}
           <p key={segment.id} className="hm-lead" aria-live="polite">
             {segment.lead}
+            {tanitim ? <span className="hm-lead-solve"> {HERO_SOLVE_LINE}</span> : null}
           </p>
         </div>
 

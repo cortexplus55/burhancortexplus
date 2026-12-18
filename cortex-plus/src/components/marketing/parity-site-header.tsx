@@ -6,6 +6,8 @@ import Link from "next/link";
 import { Menu, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MARKETING_AUTH, MARKETING_NAV } from "@/lib/parity/marketing-nav";
+import { WELCOME_CTA } from "@/lib/credits/config";
+import { WELCOME_GIFT } from "@/lib/billing/free-tier-copy";
 
 const navFocus =
   "rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mk-primary)]";
@@ -22,7 +24,22 @@ const navFocus =
  * Menü her kaydırmada sabit kalır (`sticky`, cam zemin) ve "Ücretsiz dene" telefonda da görünür: ziyaretçi sayfanın
  * neresinde olursa olsun tek dokunuşla kayda gider. Hareket yalnız CSS'te; `prefers-reduced-motion`da durur.
  */
-export function ParitySiteHeader() {
+/**
+ * P14 (`ui.v2.tanitim`): kayıt düğmesi sayfadaki öbür kayıt düğmeleriyle aynı etiketi taşır (`WELCOME_CTA`). Dar ekranda
+ * hediye kısmı yalnız görsel olarak gizlenir (`.mkh-cta-gift`); ekran okuyucu etiketin tamamını okur.
+ */
+function SignupLabel() {
+  const lead = `${WELCOME_GIFT} · `;
+  if (!WELCOME_CTA.startsWith(lead)) return <>{WELCOME_CTA}</>;
+  return (
+    <>
+      <span className="mkh-cta-gift">{lead.trimEnd()}</span>{" "}
+      {WELCOME_CTA.slice(lead.length)}
+    </>
+  );
+}
+
+export function ParitySiteHeader({ tanitim = false }: { tanitim?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -89,9 +106,13 @@ export function ParitySiteHeader() {
           {/* Telefonda da görünür (11 Kasım 2026): kayıt her adımda tek dokunuş uzakta. */}
           <Link
             href={MARKETING_AUTH.signupHref}
-            className={cn("mk-btn-primary mkh-cta inline-flex min-h-[44px] items-center whitespace-nowrap px-3.5 text-sm sm:px-4", navFocus)}
+            className={cn(
+              tanitim ? "mk-btn-outline mkh-cta" : "mk-btn-primary mkh-cta",
+              "inline-flex min-h-[44px] items-center whitespace-nowrap px-3.5 text-sm sm:px-4",
+              navFocus,
+            )}
           >
-            {MARKETING_AUTH.signupLabel}
+            {tanitim ? <SignupLabel /> : MARKETING_AUTH.signupLabel}
           </Link>
           <button
             type="button"
@@ -167,7 +188,7 @@ export function ParitySiteHeader() {
                 )}
                 onClick={() => setOpen(false)}
               >
-                {MARKETING_AUTH.signupLabel}
+                {tanitim ? <SignupLabel /> : MARKETING_AUTH.signupLabel}
               </Link>
             </li>
           </ul>
