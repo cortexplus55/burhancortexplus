@@ -37,6 +37,7 @@ export const UI_V2_KEYS = [
   "sik",
   "deneme",
   "sakin",
+  "odeme",
 ] as const;
 export type UiV2Key = (typeof UI_V2_KEYS)[number];
 
