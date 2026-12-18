@@ -10,6 +10,9 @@ import { scoringKeyTerms } from "@/lib/learning/mock-exam/key-terms";
 import { rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
 import { parseStoredFirstError, parseStoredSteps, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
 import { parseRedPen, type RedPen } from "@/lib/learning/mock-exam/red-pen";
+import { uiV2 } from "@/lib/ui-v2/flags";
+import { UiScope } from "@/lib/ui-v2/scope";
+import "@/styles/ui-v2-deneme.css";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Soru inceleme" };
@@ -50,12 +53,19 @@ function reviewFeedback(raw: unknown): ReviewFeedback | null {
 
 export default async function ExamQuestionReviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ prepId: string; examId: string }>;
+  searchParams: Promise<{ filtre?: string }>;
 }) {
   const { prepId, examId } = await params;
+  // P11: sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar.
+  const { filtre } = await searchParams;
   const { supabase, user } = await requireStudentArea();
-  const shell = await loadParityShellProps(supabase, user.id, user.email);
+  const [shell, deneme] = await Promise.all([
+    loadParityShellProps(supabase, user.id, user.email),
+    uiV2("deneme", user.id),
+  ]);
 
   const { data: exam } = await supabase
     .from("practice_exams")
@@ -157,71 +167,75 @@ export default async function ExamQuestionReviewPage({
 
   return (
     <ParitySorShell {...shell}>
-      {analysis.summary ? (
-        <section className="mb-6 rounded-2xl border border-white/10 p-5">
-          <h2 className="text-base font-semibold text-[var(--cs-text)]">
-            Bu sınav sana ne söylüyor
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-[var(--cs-muted)]">
-            {analysis.summary}
+      {/* P11: yeni görünüm analiz kartını ve süre satırını da kapsar (bayrak kapalıyken sarmalayıcı yok). */}
+      <UiScope keys={deneme ? ["deneme"] : []}>
+        {analysis.summary ? (
+          <section className="exam-review-analysis mb-6 rounded-2xl border border-white/10 p-5">
+            <h2 className="text-base font-semibold text-[var(--cs-text)]">
+              Bu sınav sana ne söylüyor
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--cs-muted)]">
+              {analysis.summary}
+            </p>
+
+            {analysis.weakTopics.length ? (
+              <div className="mt-4">
+                <p className="exam-review-meta text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
+                  Puanı burada kaybettin
+                </p>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {analysis.weakTopics.map((topic) => (
+                    <li
+                      key={topic}
+                      className="exam-review-weak rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300"
+                    >
+                      {topic}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {analysis.nextSteps.length ? (
+              <div className="mt-4">
+                <p className="exam-review-meta text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
+                  Sırada ne yapmalısın
+                </p>
+                <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5 text-sm text-[var(--cs-muted)]">
+                  {analysis.nextSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+
+            {wrongCount > 0 ? (
+              <Link
+                href="/yanlislarim"
+                className="exam-review-notebook mt-5 inline-flex items-center gap-2 rounded-xl bg-action px-5 py-2.5 text-sm font-bold text-action-foreground transition-colors hover:bg-action-hover"
+              >
+                {wrongCount} soru tekrar defterine düştü ({notebookParts.join(", ")}) — tekrar et
+              </Link>
+            ) : null}
+          </section>
+        ) : null}
+
+        {elapsed !== "—" ? (
+          <p className="mb-4 text-sm text-[var(--cs-muted)]">
+            Çözüm süresi: <span className="font-semibold tabular-nums text-[var(--cs-text)]">{elapsed}</span>
           </p>
+        ) : null}
 
-          {analysis.weakTopics.length ? (
-            <div className="mt-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
-                Puanı burada kaybettin
-              </p>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {analysis.weakTopics.map((topic) => (
-                  <li
-                    key={topic}
-                    className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300"
-                  >
-                    {topic}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {analysis.nextSteps.length ? (
-            <div className="mt-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
-                Sırada ne yapmalısın
-              </p>
-              <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5 text-sm text-[var(--cs-muted)]">
-                {analysis.nextSteps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-            </div>
-          ) : null}
-
-          {wrongCount > 0 ? (
-            <Link
-              href="/yanlislarim"
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-action px-5 py-2.5 text-sm font-bold text-action-foreground transition-colors hover:bg-action-hover"
-            >
-              {wrongCount} soru tekrar defterine düştü ({notebookParts.join(", ")}) — tekrar et
-            </Link>
-          ) : null}
-        </section>
-      ) : null}
-
-      {elapsed !== "—" ? (
-        <p className="mb-4 text-sm text-[var(--cs-muted)]">
-          Çözüm süresi: <span className="font-semibold tabular-nums text-[var(--cs-text)]">{elapsed}</span>
-        </p>
-      ) : null}
-
-      <ExamQuestionReviewClient
-        prepId={prepId}
-        examId={examId}
-        examTitle={exam.title ?? "Deneme Sınavı"}
-        score={attempt?.score != null ? Number(attempt.score) : null}
-        questions={mappedQuestions}
-        reviews={mappedReviews}
-      />
+        <ExamQuestionReviewClient
+          prepId={prepId}
+          examId={examId}
+          examTitle={exam.title ?? "Deneme Sınavı"}
+          score={attempt?.score != null ? Number(attempt.score) : null}
+          questions={mappedQuestions}
+          reviews={mappedReviews}
+          initialFilter={filtre === "yanlis" ? "wrong" : "all"}
+        />
+      </UiScope>
     </ParitySorShell>
   );
 }

@@ -11,6 +11,8 @@ export type ShellSnapshot = {
   initial: string;
   identity: PlanIdentity;
   streak: number;
+  /** P12 (ui.v2.sakin): iskelet de sakin çizilsin (sonsuz süs ve bulanıklık yok). */
+  calm?: boolean;
 };
 
 let snapshot: ShellSnapshot | null = null;

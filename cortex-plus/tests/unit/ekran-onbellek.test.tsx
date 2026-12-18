@@ -128,7 +128,8 @@ describe("anında iskelet", () => {
       expect(existsSync(file)).toBe(true);
       expect(read(file)).toContain("return <ShellSkeleton />;");
     }
-    expect(read("src/components/parity/sor-shell.tsx")).toContain("rememberShell({ name: displayName, initial, identity, streak: streakCount });");
+    // P12 (ui.v2.sakin): kopya sakin bilgisini de taşır; iskelet sakin çizilir.
+    expect(read("src/components/parity/sor-shell.tsx")).toContain("rememberShell({ name: displayName, initial, identity, streak: streakCount, calm });");
   });
 
   it("act uyarısı olmadan yeniden çizilir (veri ve oturum okumaz)", () => {

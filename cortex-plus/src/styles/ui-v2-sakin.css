@@ -1,0 +1,105 @@
+/*
+  P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): düşük güçlü Android için. Kabuğun kökü (`.cp-sor-root[data-calm]`; anında
+  iskelet de son görünen kabuktan alır) ve kabuğun dışına çizilen katmanlar için `html[data-calm]`. Bayrak kapalıyken
+  hiçbir kural eşleşmez.
+  - Logo bu kipte de aynı kalır (ürün sahibinin kararı, 18 Aralık 2026): parıltı ve renk akışı tasarım sistemindeki gibi
+    döner, yalnız "hareketi azalt" ayarında durur (depo kararı 13). Bu dosya logoya hiç dokunmaz.
+  - Sonsuz süs animasyonları ve canlı durum nabızları durur; yalnız yükleme göstergeleri döner. Canlı durum (mikrofon
+    açık, kayıt sürüyor, rakip şu an bu soruda) durağan renk ve halkayla görünür kalır; metni de ekranda.
+  - Üye ekranlarında bulanıklık (backdrop-filter) yok; bulanıklığa yaslanan yarı saydam zeminler opak tabana iner.
+*/
+
+/*
+  Süs döngüleri ve canlı durum nabızları (yükleme göstergesi değil): nabız durur, durum rengi ve halkası durağan kalır.
+  Canlı durumların dinlenme hâli zaten görünür: mikrofon küresi kendi halkası ve ışığıyla, kayıt küresi halkası ve ses
+  düzeyi ölçeğiyle (--cp-oral-level), rakibin noktası eylem renginde. Dinleyen sözlü küre aşağıda durağan halka alır.
+*/
+:is(.cp-sor-root[data-calm], html[data-calm])
+  :is(
+    .cx-timer[data-warn],
+    .cx-board-pen.is-writing.is-on .cx-board-pen-icon,
+    .lw-playing .lw-pen.is-on svg,
+    .cp-duel-bot-track li.is-live,
+    .ls-wave.is-on span,
+    .ls-mic-orb.is-live,
+    .ls-timer-ring.is-listening,
+    .ls-duo-orb.is-on,
+    .ls-studio--plus .ls-studio-ambient,
+    .ls-studio--plus .ls-score,
+    .apg-sphere,
+    .apg-sphere span,
+    .cp-oral-orb-wrap.is-listening .cp-oral-orb,
+    .cp-oral-orb-wrap.is-recording .cp-oral-orb,
+    .cp-oral-orb-wrap.is-speaking .cp-oral-orb,
+    .cp-tutor-orb.is-talk,
+    .cp-exam-pod-orb.is-on,
+    .cp-exam-timer--urgent,
+    .cp-pod-orb.is-on,
+    .cp-pod-orb.is-on .cp-pod-orb-ring,
+    .cp-path-next--focus,
+    .cp-payact__glow,
+    .cp-payact__plus,
+    .cp-payact__step.is-current .cp-payact__dot,
+    .pm-orb.is-breathing,
+    .pm-orb.is-active,
+    .cx-rv-orb[data-mode="speaking"] .cx-rv-orb-core,
+    .cx-v3-waves i
+  ) {
+  animation: none;
+}
+
+/* Ses çipinin kayıt noktası (sözde öğe :is() içinde geçersiz; ayrı seçici): nokta kırmızı ve tam görünür kalır. */
+:is(.cp-sor-root[data-calm], html[data-calm]) .cp-exam-talk.is-live::before,
+:is(.cp-sor-root[data-calm], html[data-calm]) .cp-sor-voice-chip.is-live::before {
+  animation: none;
+}
+
+/*
+  Dinleyen sözlü küre: dinlenme hâlinde halkasız (halka yalnız nabızda çizilir). Nabız yerine durağan halka; renk nabzın
+  kendi rengi (eylem rengi %35), kalınlık §10'daki "sıradaki" halkası gibi 4 px. Kayıtta kendi halkası kalır.
+*/
+:is(.cp-sor-root[data-calm], html[data-calm]) .cp-oral-orb-wrap.is-listening:not(.is-recording) .cp-oral-orb {
+  box-shadow: 0 0 0 var(--cx-space-4) color-mix(in srgb, var(--c-action) 35%, transparent);
+}
+
+/* Bulanıklık yok (sözde öğeler :is() içinde geçersiz; ayrı seçici). */
+:is(.cp-sor-root[data-calm], html[data-calm]) *,
+:is(.cp-sor-root[data-calm], html[data-calm]) *::before,
+:is(.cp-sor-root[data-calm], html[data-calm]) *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/*
+  Bulanıklık kalkınca arkası net görünen yarı saydam zeminler opak tabana iner (§4 cam tarifi opak tabanlı).
+  Video şeridi ve alt yazı oynatıcının kendi koyu yedeğini kullanır (video teması açık/koyu tercihten bağımsız).
+  [varsayım] Beyaz resim üstünde en kötü durum: #fff yazı, rgba(9,13,22,.92) zemin ≈ 16:1.
+*/
+:is(.cp-sor-root[data-calm], html[data-calm]) .cp-video-frame :is(.cp-video-heading, .cp-video-caption) {
+  background: var(--cp-video-scrim-solid);
+}
+/* Pencere perdeleri §6'daki gibi --cx-dim (açık temada %40, madde 3). */
+:is(.cp-sor-root[data-calm], html[data-calm])
+  :is(
+    .cp-profile-backdrop,
+    .cp-jr-info-backdrop,
+    .cp-jr-unlock-backdrop,
+    .cp-qreport-backdrop,
+    .cp-oral-modal-back,
+    .ug-backdrop
+  ) {
+  background: var(--cx-dim);
+}
+/* Altında içerik kayan yapışkan şerit: sayfa zemini. */
+:is(.cp-sor-root[data-calm], html[data-calm]) .osf-bar {
+  background: var(--c-bg);
+}
+
+/* Hareket azaltmada ölçek ve kayma geçişleri yok (renk ve saydamlık kalır). */
+@media (prefers-reduced-motion: reduce) {
+  :is(.cp-sor-root[data-calm], html[data-calm]) *,
+  :is(.cp-sor-root[data-calm], html[data-calm]) *::before,
+  :is(.cp-sor-root[data-calm], html[data-calm]) *::after {
+    transition-property: opacity, color, background-color, border-color, fill, stroke !important;
+  }
+}

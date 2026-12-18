@@ -13,6 +13,7 @@ import { ReviewTools } from "@/components/parity/review-tools";
 import { QuestionReportButton } from "@/components/learning/question-report-button";
 import { cn } from "@/lib/utils";
 import { rowVerdict, verdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
+import { answerOptionState } from "@/lib/learning/answer-option";
 import { KEY_TERMS_TITLE } from "@/lib/learning/mock-exam/key-terms";
 import { firstErrorSentence, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
 import type { RedPen } from "@/lib/learning/mock-exam/red-pen";
@@ -154,6 +155,7 @@ export function ExamQuestionReviewClient({
   score: initialScore,
   questions: initialQuestions,
   reviews: initialReviews,
+  initialFilter = "all",
 }: {
   prepId: string;
   examId: string;
@@ -161,12 +163,14 @@ export function ExamQuestionReviewClient({
   score: number | null;
   questions: QuestionItem[];
   reviews: ReviewItem[];
+  /** P11: sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar (`?filtre=yanlis`). */
+  initialFilter?: "all" | "correct" | "wrong";
 }) {
   // Bildirilip düzeltilen soru (Paket J2 #10) sayfa yenilenmeden yerinde güncellenir.
   const [score, setScore] = useState(initialScore);
   const [questions, setQuestions] = useState(initialQuestions);
   const [reviews, setReviews] = useState(initialReviews);
-  const [filter, setFilter] = useState<"all" | "correct" | "wrong">("all");
+  const [filter, setFilter] = useState<"all" | "correct" | "wrong">(initialFilter);
 
   const reviewMap = useMemo(() => {
     return new Map(reviews.map((r) => [r.question_id, r]));
@@ -187,14 +191,14 @@ export function ExamQuestionReviewClient({
   }, [filter, questions, reviewMap]);
 
   return (
-    <div className="cp-exam-suite-container max-w-4xl mx-auto px-4 py-6 space-y-6">
+    <div className="cp-exam-suite-container exam-review-root max-w-4xl mx-auto px-4 py-6 space-y-6">
       {/* Top Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-[var(--cp-border)]">
+      <div className="exam-review-nav flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-[var(--cp-border)]">
         <Link
           href={`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}${
             score != null ? `&score=${score}` : ""
           }`}
-          className="cp-tap inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-[var(--cp-border)] text-xs font-medium text-[var(--c-text-muted)] hover:text-[var(--cp-text)] transition-all shadow-sm"
+          className="cp-tap inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-[var(--cp-border)] text-xs font-medium text-[var(--c-text-muted)] hover:text-[var(--cp-text)] transition-all shadow-sm exam-review-back"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Sonuca dön</span>
@@ -203,7 +207,7 @@ export function ExamQuestionReviewClient({
         <div className="flex items-center gap-2">
           <Link
             href={`/deneme-sinavlari/${prepId}/deneme/${examId}`}
-            className="cp-tap inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-action-soft hover:bg-action-soft border border-action/30 text-xs font-semibold text-action transition-all"
+            className="cp-tap inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-action-soft hover:bg-action-soft border border-action/30 text-xs font-semibold text-action transition-all exam-review-retry"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Tekrar Çöz</span>
@@ -212,16 +216,16 @@ export function ExamQuestionReviewClient({
       </div>
 
       {/* Header Summary Hero */}
-      <div className="rounded-3xl border border-[var(--cp-border)] bg-[var(--cp-surface)] backdrop-blur-xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 bg-action-soft rounded-full blur-3xl pointer-events-none" />
+      <div className="exam-review-hero rounded-3xl border border-[var(--cp-border)] bg-[var(--cp-surface)] backdrop-blur-xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+        <div className="exam-review-glow absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 bg-action-soft rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-action-soft border border-action/20 text-xs font-semibold text-action mb-3">
+            <div className="exam-review-kicker inline-flex items-center gap-2 px-3 py-1 rounded-full bg-action-soft border border-action/20 text-xs font-semibold text-action mb-3">
               <Sparkles className="w-3.5 h-3.5" />
               <span>Soru Soru Çözüm Analizi</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-[var(--cp-text)] tracking-tight">
+            <h1 className="exam-review-title text-2xl sm:text-3xl font-bold text-[var(--cp-text)] tracking-tight">
               {examTitle}
             </h1>
             <p className="text-sm text-[var(--cp-muted)] mt-1">
@@ -231,11 +235,11 @@ export function ExamQuestionReviewClient({
 
           {/* Score Badge */}
           {score != null ? (
-            <div className="flex-shrink-0 flex sm:flex-col items-center justify-center px-6 py-4 rounded-2xl bg-surface-2 border border-[var(--cp-border)] text-center gap-2 sm:gap-0">
-              <span className="text-xs uppercase tracking-wider text-[var(--cp-muted)] font-semibold">
+            <div className="exam-review-scorebox flex-shrink-0 flex sm:flex-col items-center justify-center px-6 py-4 rounded-2xl bg-surface-2 border border-[var(--cp-border)] text-center gap-2 sm:gap-0">
+              <span className="exam-review-meta text-xs uppercase tracking-wider text-[var(--cp-muted)] font-semibold">
                 Sınav Puanı
               </span>
-              <span className="text-3xl sm:text-4xl font-bold text-violet-400">
+              <span className="exam-review-score text-3xl sm:text-4xl font-bold text-violet-400">
                 {score}
               </span>
             </div>
@@ -243,13 +247,14 @@ export function ExamQuestionReviewClient({
         </div>
 
         {/* Filter Tabs & Quick Stats */}
-        <div className="mt-8 pt-6 border-t border-[var(--cp-border)] flex flex-wrap items-center justify-between gap-4">
-          <div className="inline-flex p-1 rounded-xl bg-surface-2 border border-[var(--cp-border)]">
+        <div className="exam-review-filters mt-8 pt-6 border-t border-[var(--cp-border)] flex flex-wrap items-center justify-between gap-4">
+          <div className="exam-review-tabs inline-flex p-1 rounded-xl bg-surface-2 border border-[var(--cp-border)]">
             <button
               type="button"
               onClick={() => setFilter("all")}
+              data-active={filter === "all" ? "" : undefined}
               className={cn(
-                "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
+                "exam-review-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
                 filter === "all"
                   ? "bg-action text-white shadow-md shadow-glow-action"
                   : "text-[var(--cp-muted)] hover:text-[var(--cp-text)]",
@@ -260,8 +265,9 @@ export function ExamQuestionReviewClient({
             <button
               type="button"
               onClick={() => setFilter("correct")}
+              data-active={filter === "correct" ? "" : undefined}
               className={cn(
-                "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
+                "exam-review-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
                 filter === "correct"
                   ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/30"
                   : "text-[var(--cp-muted)] hover:text-emerald-400",
@@ -272,8 +278,9 @@ export function ExamQuestionReviewClient({
             <button
               type="button"
               onClick={() => setFilter("wrong")}
+              data-active={filter === "wrong" ? "" : undefined}
               className={cn(
-                "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
+                "exam-review-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
                 filter === "wrong"
                   ? "bg-rose-600 text-white shadow-md shadow-rose-600/30"
                   : "text-[var(--cp-muted)] hover:text-rose-400",
@@ -335,17 +342,17 @@ export function ExamQuestionReviewClient({
           return (
             <div
               key={question.id}
-              className="rounded-3xl border border-[var(--cp-border)] bg-surface-1 backdrop-blur-xl p-6 sm:p-7 shadow-xl space-y-5 relative overflow-hidden"
+              className="exam-review-item rounded-3xl border border-[var(--cp-border)] bg-surface-1 backdrop-blur-xl p-6 sm:p-7 shadow-xl space-y-5 relative overflow-hidden"
             >
               {/* Card Header: Question Number & Result Verdict */}
               <div className="flex items-center justify-between gap-3">
-                <span className="px-3 py-1 rounded-lg bg-[var(--cp-surface-2)] text-xs font-bold text-[var(--c-text-muted)]">
+                <span className="exam-review-qno px-3 py-1 rounded-lg bg-[var(--cp-surface-2)] text-xs font-bold text-[var(--c-text-muted)]">
                   Soru {displayNum}
                 </span>
 
                 <div
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide",
+                    "exam-review-verdict inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide",
                     verdict === "dogru"
                       ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-400"
                       : verdict === "kismen"
@@ -371,13 +378,13 @@ export function ExamQuestionReviewClient({
               </h3>
 
               {open && question.key_terms?.length ? (
-                <div className="rounded-2xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4 space-y-2">
+                <div className="exam-review-box rounded-2xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4 space-y-2">
                   <p className="text-xs font-semibold text-[var(--cp-text)]">{KEY_TERMS_TITLE}</p>
                   <ul className="flex flex-wrap gap-2" aria-label={KEY_TERMS_TITLE}>
                     {question.key_terms.map((term) => (
                       <li
                         key={term}
-                        className="rounded-full border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-3 py-1 text-xs font-semibold text-[var(--cp-text)]"
+                        className="exam-review-term rounded-full border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-3 py-1 text-xs font-semibold text-[var(--cp-text)]"
                       >
                         <RichBody text={term} inline />
                       </li>
@@ -397,6 +404,13 @@ export function ExamQuestionReviewClient({
                   return (
                     <div
                       key={option}
+                      // P10/P11: ortak şık kancası (inceleme: cevap açık); görünüm bayrak açıkken.
+                      data-cx-option={answerOptionState({
+                        revealed: true,
+                        selected: isOptionUserAnswer,
+                        correct: isOptionCorrect,
+                        multi,
+                      })}
                       className={cn(
                         "w-full flex flex-wrap items-center gap-2 sm:gap-3.5 p-3.5 sm:p-4 rounded-2xl text-left text-sm transition-all border min-w-0",
                         isOptionCorrect
@@ -408,6 +422,7 @@ export function ExamQuestionReviewClient({
                     >
                       {/* Letter badge */}
                       <div
+                        data-cx-letter=""
                         className={cn(
                           "flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs",
                           isOptionCorrect
@@ -426,19 +441,19 @@ export function ExamQuestionReviewClient({
 
                       {/* Status Badges */}
                       {isOptionCorrect ? (
-                        <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">
+                        <span className="exam-review-badge shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">
                           Doğru Yanıt
                         </span>
                       ) : null}
 
                       {isOptionCorrect && isOptionUserAnswer && multi ? (
-                        <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 text-xs font-bold">
+                        <span className="exam-review-badge shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 text-xs font-bold">
                           İşaretledin
                         </span>
                       ) : null}
 
                       {isOptionUserAnswer && !isOptionCorrect ? (
-                        <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold">
+                        <span className="exam-review-badge shrink-0 px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold">
                           Senin Yanıtın
                         </span>
                       ) : null}
@@ -450,15 +465,15 @@ export function ExamQuestionReviewClient({
               {/* Açık uçlu: öğrencinin cevabı ve ölçüt ölçüt not */}
               {open ? (
                 <div className="cp-review-open space-y-3">
-                  <div className="p-4 rounded-2xl bg-[var(--cp-surface-2)] border border-[var(--cp-border)]">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--cp-muted)]">Senin cevabın</p>
+                  <div className="exam-review-box p-4 rounded-2xl bg-[var(--cp-surface-2)] border border-[var(--cp-border)]">
+                    <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-[var(--cp-muted)]">Senin cevabın</p>
                     <p className="mt-1.5 text-sm leading-relaxed text-[var(--cp-text)] whitespace-pre-line">
                       {review?.user_answer?.trim() || "Boş bıraktın."}
                     </p>
                   </div>
                   {review?.feedback?.steps?.length ? (
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-[var(--cp-muted)]">Satır satır</p>
+                      <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-[var(--cp-muted)]">Satır satır</p>
                       <div className="mt-1.5">
                         <WorkStepList steps={review.feedback.steps} firstError={review.feedback.firstError} note={review.feedback.note} />
                       </div>
@@ -471,7 +486,7 @@ export function ExamQuestionReviewClient({
                   ) : null}
                   {!liveRedPen(review) && review?.feedback?.met.length ? (
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">Karşıladığın noktalar</p>
+                      <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-emerald-400">Karşıladığın noktalar</p>
                       <ul className="mt-1.5 space-y-1 text-sm text-[var(--c-text-muted)]">
                         {review.feedback.met.map((point) => (
                           <li key={point} className="flex gap-2">
@@ -486,7 +501,7 @@ export function ExamQuestionReviewClient({
                   ) : null}
                   {!liveRedPen(review) && review?.feedback?.missed.length ? (
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-rose-400">Eksik kalanlar</p>
+                      <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-rose-400">Eksik kalanlar</p>
                       <ul className="mt-1.5 space-y-1 text-sm text-[var(--c-text-muted)]">
                         {review.feedback.missed.map((point) => (
                           <li key={point} className="flex gap-2">
@@ -509,13 +524,13 @@ export function ExamQuestionReviewClient({
               ) : null}
 
               {/* AI Explanation & Tutor Insight Card */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-[var(--cp-surface)] border border-[var(--cp-border)] space-y-3">
+              <div className="exam-review-box p-4 sm:p-5 rounded-2xl bg-[var(--cp-surface)] border border-[var(--cp-border)] space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-action-soft border border-action/30 flex items-center justify-center text-action">
+                    <div className="exam-review-explain-icon w-6 h-6 rounded-full bg-action-soft border border-action/30 flex items-center justify-center text-action">
                       <Sparkles className="w-3.5 h-3.5" />
                     </div>
-                    <span className="text-xs font-bold text-action uppercase tracking-wider">
+                    <span className="exam-review-meta text-xs font-bold text-action uppercase tracking-wider">
                       Cortex Plus Çözüm Açıklaması
                     </span>
                   </div>
