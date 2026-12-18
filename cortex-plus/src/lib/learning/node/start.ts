@@ -38,6 +38,8 @@ import { env } from "@/lib/env";
 import { openRewriteLeadStream } from "@/lib/learning/node/rewrite-lead-stream";
 import { servePoolOral, servePoolContent } from "@/lib/learning/node/pool-start";
 import { serveOutcomeLesson } from "@/lib/learning/node/outcome-start";
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { EXPRESS_MODE_FLAG, isExpressNodeMeta } from "@/lib/learning/express-mode";
 
 /** Öbür sekmenin açtığı kayıt bu kadar yeniyse bu sekme de onu açar (Paket J2 #9). */
 const TWIN_RESUME_MS = 3 * 60_000;
@@ -234,13 +236,22 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
   // işaretli düğümde tabloya bakılır (öbür açılışlarda sorgu yok). Hazırsa türün kredisi düşer ve hemen açılır; ders
   // yazılıyorsa devralınır. Yoksa aşağıdaki soğuk yazım.
   const freshOpen = !voiceSession && !rewriteLesson && parsed.data.replay !== true && parsed.data.review !== true;
+  // K5 Ekspres mod (bayrak express_mode): bayrak yalnız işaretli ders düğümünde okunur (öbür açılışlarda sorgu yok).
+  // Açıksa kısa ders öğretmen motorundan yazılır; havuzun ve kazanımın hazır (uzun) dersi atlanır. Kredi aynı tarife.
+  const expressLesson =
+    kind === "lesson" &&
+    !voiceSession &&
+    isExpressNodeMeta(node.session_meta) &&
+    (await isFeatureEnabled(service, EXPRESS_MODE_FLAG, userId).catch(() => false));
   // Aşama 5: iş henüz koşmadıysa kuyruktan çıkar (canlı üretim başlıyor; aynı adım iki kez yazılmaz).
   if (freshOpen && isNextStepQueuedNode(node.session_meta)) scheduleAfter(() => cancelQueuedNextStep(service, { prepId, nodeId }));
-  if (freshOpen && prefetchableNode(kind, node.session_meta, teachingV2)) {
+  // Ekspres kısa ders önden yazılmaz (Aşama 5 kuyruğu atlar); yine de bir önden yazım kaydı varsa tam uzunluktadır,
+  // kısa dersin yerine verilmez.
+  if (freshOpen && !expressLesson && prefetchableNode(kind, node.session_meta, teachingV2)) {
     const prefetched = await serveFirstLessonPrefetch(context, { topic, topicLabel, title, clientRequestId });
     if (prefetched) return prefetched;
   }
-  if (parsed.data.replay !== true && parsed.data.review !== true && !rewriteLesson) {
+  if (parsed.data.replay !== true && parsed.data.review !== true && !rewriteLesson && !expressLesson) {
     // Paket 3b: tek kazanımlı konuda kazanım dersi (havuzdan 0 kredi ya da stream-first üretip havuza yazar).
     const outcome = await serveOutcomeLesson(context, { topic, topicLabel, title, clientRequestId, voiceSession }).catch(() => null);
     if (outcome) return outcome;
@@ -296,6 +307,7 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
         finalFill,
         retargetedTopic,
         quizLesson,
+        ...(expressLesson ? { expressLesson } : {}),
       },
       sourced,
       reserved,
