@@ -4,6 +4,7 @@ import "@/styles/parity-shell.css";
 import "@/styles/cx-shell.css";
 import "@/styles/cx-pages.css";
 import "@/styles/shell-skeleton.css";
+import "@/styles/ui-v2-sakin.css";
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -167,7 +168,7 @@ export function ShellSkeleton() {
 
   if (kind === "session") {
     return (
-      <div className="cp-sor-root cp-sor-root--session" data-shell-skeleton="">
+      <div className="cp-sor-root cp-sor-root--session" data-shell-skeleton="" data-calm={snapshot?.calm || undefined}>
         <main id={MAIN_CONTENT_ID} className="cp-sor-main" aria-busy="true" aria-label={loadingLabel}>
           <div className="cx-skel cx-skel--session">
             <Block className="cx-skel-bar" />
@@ -184,7 +185,7 @@ export function ShellSkeleton() {
   const libraryActive = isLibraryPath(pathname);
 
   return (
-    <div className={cn("cp-sor-root", kind === "home" && "cp-sor-root--home")} data-shell-skeleton="">
+    <div className={cn("cp-sor-root", kind === "home" && "cp-sor-root--home")} data-shell-skeleton="" data-calm={snapshot?.calm || undefined}>
       <header className="cx-home-top">
         <Link href="/ogretmen" className="cx-home-logo" aria-label="Cortex Plus Ana Sayfa">
           <span className="lg" aria-hidden="true">

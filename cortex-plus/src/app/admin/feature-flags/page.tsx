@@ -245,6 +245,18 @@ const KNOWN = [
       "Açıkken /pay'de koyu temadaki açık yeşil bilgi bandı nötr satıra döner, başlık kartlarla hizalanır, paket kartları alt alta, seçili kartın çerçevesi imza gradyanı, ekranda tek marka düğmesi (seçili ya da önerilen paket); Plus altın, Sigma kırmızı işaret. Fiyat, kredi, paket ve ödeme akışı değişmez; uygulamada yine yalnız mağaza aboneliği. Önce iPhone ve Android'de /pay'i aç (satın almayı tamamlama), alt düğme ev çizgisinin üstünde mi bak.",
   },
   {
+    key: "ui.v2.sakin",
+    label: "Yeni görünüm · Sakin hareket, düşük güçlü telefon (P12)",
+    description:
+      "Açıkken üye ekranlarında süs döngüleri durur (logo aynı kalır; nabız atan küreler, yanıp sönen sayaçlar, ses dalgaları, kalem titremesi); yalnız yükleme göstergeleri döner. Bulanıklık (backdrop-filter) yok. Hareket azaltma açıksa ölçek ve kayma geçişleri yok. Önce eski ya da ucuz bir Android'de ana ekran ve sohbette kaydırmanın akıcılığına, iPhone'da logoya bak.",
+  },
+  {
+    key: "ui.v2.deneme",
+    label: "Yeni görünüm · Deneme sınavı ekranları (P11)",
+    description:
+      "Açıkken deneme koşucusu ve soru soru inceleme bulanıklıksız ve token renkli; üstte 6 px ilerleme çizgisi ve kalan süre (sonsuz yanıp sönme yok); açık uçlu cevap yazılırken alt çubuk akışa iner, klavye metin kutusunu örtmez. Sonuç sayfasında büyük puan, altında soru başına çubuk ve tek \"Yanlışlarımı çalış\" düğmesi. Şıklar ui.v2.sik ile. Önce iPhone ve Android'de kısa bir deneme bitir; açık uçlu soruda klavye ve gönder düğmesine bak.",
+  },
+  {
     key: "ui.v2.studyoTek",
     label: "Yeni görünüm · Çalışma Stüdyosu tek dil (P9)",
     description:
