@@ -177,7 +177,7 @@ export default async function ExamPrepSonucPage({
         <div className="mx-auto max-w-[640px] px-4 py-8">
           <Link
             href={`/deneme-sinavlari/${prepId}`}
-            className="inline-flex items-center gap-1 text-sm text-[color:var(--cp-muted)] hover:text-[color:var(--cp-text)]"
+            className="exam-result-back inline-flex items-center gap-1 text-sm text-[color:var(--cp-muted)] hover:text-[color:var(--cp-text)]"
           >
             <CtaArrow direction="back" />
             Çalışma yoluna dön
@@ -294,7 +294,7 @@ export default async function ExamPrepSonucPage({
                         </span>
                         <Link
                           href={`/deneme-sinavlari/${prepId}/deneme/${attempt!.exam_id}/incele?topic=${encodeURIComponent(row.topicLabel)}`}
-                          className="text-[color:var(--cp-muted)]"
+                          className="exam-result-topic-link text-[color:var(--cp-muted)]"
                           aria-label={`${row.topicLabel} incele`}
                         >
                           <ArrowRight className="h-4 w-4" />

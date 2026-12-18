@@ -595,8 +595,9 @@ export function ParityExamRunner({
                 <button
                   key={opt}
                   type="button"
-                  // P10/P11: ortak şık kancası; bayrak açıkken dolu eylem rengi yerine basamak rengi.
-                  data-cx-option={on ? "selected" : "idle"}
+                  // P11 (ui.v2.deneme): yalnız bu ekranın kancası. P10'un ortak şık kancası (`data-cx-option`) burada
+                  // yazılmaz: ui.v2.sik açık, ui.v2.deneme kapalıyken D/Y düğmesini harf rozetli şık gibi boyuyordu.
+                  data-tf={on ? "on" : "off"}
                   className={cn(
                     "mock-exam-tf w-full rounded-full px-5 py-3 text-[15px] font-semibold transition-colors",
                     on

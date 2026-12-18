@@ -71,11 +71,17 @@ describe("sayfalar", () => {
 describe("görünüm", () => {
   const css = read("src/styles/ui-v2-deneme.css").replace(/\/\*[\s\S]*?\*\//g, "");
   it("koşucu ve inceleme kuralları yalnız sarmalayıcı altında; bulanıklık ve sonsuz yanıp sönme kalkar", () => {
-    for (const rule of css.split("}").map((r) => r.trim()).filter((r) => r.includes("{"))) {
-      // @media bloğunun içindeki kural da kapsam altında olmalı (18 Aralık 2026: dokunmatik ve telefon kuralları).
+    // Kare çerçeve blokları seçici değildir (18 Aralık 2026, üst çubuğun kaydırmaya bağlı geçişi): adları bu dosyaya
+    // özgü (`cx-deneme-`), yalnız bu dosyanın kurallarından çağrılır.
+    const keyframes = css.match(/@keyframes\s+[\w-]+/g) ?? [];
+    for (const name of keyframes) expect(name).toMatch(/^@keyframes cx-deneme-/);
+    const rules = css.replace(/@keyframes\s+[\w-]+\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+    for (const rule of rules.split("}").map((r) => r.trim()).filter((r) => r.includes("{"))) {
+      // @media ve @supports bloğunun içindeki kural da kapsam altında olmalı (18 Aralık 2026: dokunmatik, telefon ve
+      // kaydırmaya bağlı geçiş kuralları).
       const selector = rule
         .slice(0, rule.lastIndexOf("{"))
-        .replace(/^@media[^{]*\{/, "")
+        .replace(/^@(media|supports)[^{]*\{/, "")
         .trim();
       // Sonuç kuralları da sarmalayıcı altında (18 Aralık 2026: sonuç sayfası UiScope ile sarıldı). Seçici listesi
       // yalnız en dış virgüllerden bölünür (`:is(a, b)` içindeki virgül ayrı seçici değil).
@@ -100,6 +106,41 @@ describe("görünüm", () => {
     const page = read("src/app/deneme-sinavlari/[prepId]/sonuc/page.tsx");
     expect(page).toContain('className="cx-exam-result-score cx-t-num-l"');
     expect(read("src/components/parity/exam-question-review-client.tsx")).toContain("data-cx-option={answerOptionState({");
+  });
+  it("son tur (18 Aralık 2026): D/Y kendi kancası, şıklar, harita, düğme boyları, dokunma alanı, üst geçiş", () => {
+    const runner = read("src/components/parity/exam-runner.tsx");
+    // D/Y P10'un ortak kancasını taşımaz: ui.v2.sik açık, ui.v2.deneme kapalıyken şık gibi boyanıyordu.
+    const tf = runner.slice(runner.indexOf('type === "true_false"'), runner.indexOf('type === "numeric"'));
+    expect(tf).not.toMatch(/data-cx-option=/);
+    expect(tf).toContain('data-tf={on ? "on" : "off"}');
+    expect(css).not.toMatch(/\.mock-exam-tf\[data-cx-option/);
+    // Seçili hover'dan ayrı: iki basamak açık, 600, süs ✓ (ekran okuyucuya okunmaz).
+    expect(css).toMatch(/\.mock-exam-tf\[data-tf="off"\]:hover \{\s*background: var\(--cx-bg-3\)/);
+    expect(css).toMatch(/\.mock-exam-tf\[data-tf="on"\] \{\s*background: var\(--cx-bg-4\);[\s\S]*?font-weight: 600/);
+    expect(css).toMatch(/\.mock-exam-tf\[data-tf="on"\]::before \{[\s\S]*?content: "✓" \/ "";/);
+    // Deneme açıkken koşucu şıkları da yeni görünümde; kart bg-1 olduğu için boşta bg-2.
+    expect(read("src/app/deneme-sinavlari/[prepId]/deneme/[examId]/page.tsx")).toContain('...(sik || deneme ? ["sik"] : [])');
+    expect(css).toMatch(/\.mock-exam-card \[data-cx-option\] \{\s*background: var\(--cx-bg-2\);/);
+    expect(css).toMatch(/\.mock-exam-card \[data-cx-option\]:focus-visible \{\s*outline: 1px solid var\(--cx-focus\);/);
+    // Harita: yanıtlı hücre bg-2'den ayrı, geçerli soru zemin değiştirmez, token renkli iç halka.
+    expect(css).toMatch(/\.mock-exam-cell\[data-answered\] \{\s*background: var\(--cx-brand-weak-plus\);/);
+    expect(css).toMatch(/\.mock-exam-cell\[data-current\] \{\s*box-shadow: inset 0 0 0 var\(--cx-space-2\) var\(--cx-text-primary\);\s*\}/);
+    // Düğme boyları tablodan: alt çubuk ve harita L, "Önceki" ve onay penceresi M.
+    expect(css).toMatch(/:is\(\.mock-exam-footer, \.mock-exam-map\) \.cp-exam-continue--primary \{\s*height: var\(--cx-control-l\);/);
+    expect(css).toMatch(/\.mock-exam-prev \{\s*gap: var\(--cx-space-6\);\s*height: var\(--cx-control-m\);\s*font: var\(--cx-t-button-s\);/);
+    expect(css).toMatch(/\.mock-exam-modal :is\([^)]*\) \{[\s\S]*?padding-inline: var\(--cx-space-18\);\s*font: var\(--cx-t-button-s\);/);
+    // Soru türü rozeti "Soru N" ile aynı üst veri yazısı; cevap alanının payı token'dan.
+    expect(css).toMatch(/\.mock-exam-chip,\s*\[data-ui~="deneme"\] \.mock-exam-type \{\s*font: var\(--cx-t-meta-s\);/);
+    expect(css).toMatch(/scroll-margin-bottom: calc\(var\(--cx-fade-edge\) \+ var\(--cx-control-l\) \+ var\(--cx-space-24\)\)/);
+    // Telefonda 44 px dokunma alanı: sonuç sayfasının bağlantıları ve kayıt hatası düğmesi.
+    const result = read("src/app/deneme-sinavlari/[prepId]/sonuc/page.tsx");
+    expect(result).toContain('className="exam-result-back ');
+    expect(result).toContain('className="exam-result-topic-link ');
+    expect(css).toMatch(/\.exam-result-topic-link::after \{[\s\S]*?width: var\(--cx-tap-min\);\s*height: var\(--cx-tap-min\);/);
+    expect(css).toMatch(/\.exam-result-step-link \{\s*display: inline-flex;\s*align-items: center;\s*min-height: var\(--cx-tap-min\);/);
+    expect(css).toMatch(/\.mock-exam-save-error::after \{[\s\S]*?height: var\(--cx-tap-min\);/);
+    // Üst çubuğun altında 64 px geçiş, yalnız kaydırınca (dururken ilerleme çizgisini örtmez).
+    expect(css).toMatch(/@supports \(animation-timeline: scroll\(\)\) \{\s*\[data-ui~="deneme"\] \.mock-exam-topbar::after \{[\s\S]*?height: var\(--cx-fade-edge\);[\s\S]*?animation-timeline: scroll\(\);/);
   });
   it("açık uçlu cevap yazılırken alt çubuk akışa iner", () => {
     expect(css).toMatch(/\.mock-exam-root:has\(\.mock-exam-answer:focus\) \.mock-exam-footer \{\s*position: static/);

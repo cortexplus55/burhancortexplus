@@ -56,7 +56,9 @@ export default async function ExamPrepDenemePage({
           startAtUpload={yukle === "1"}
         />
       ) : questions.length ? (
-        <UiScope keys={[...(sik ? ["sik"] : []), ...(deneme ? ["deneme"] : [])]}>
+        // P11: deneme açıkken şıklar da yeni görünümde ("Şıklar ui.v2.sik ile"); yalnız deneme açıkken eski Tailwind
+        // şıkkı (dolu eylem renkli harf, kenarlık) alt çubuktaki marka düğmesinin yanında ikinci dolgu oluyordu.
+        <UiScope keys={[...(sik || deneme ? ["sik"] : []), ...(deneme ? ["deneme"] : [])]}>
           <ParityExamRunner
             examId={examId}
             prepId={prepId}
