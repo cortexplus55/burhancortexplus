@@ -18,7 +18,7 @@ export default async function E2ePaketlerPage({ searchParams }: { searchParams: 
   return (
     <main className="cs-app mx-auto max-w-5xl px-4 py-8">
       <UiScope keys={params.ui === "odeme" ? ["pay", "odeme"] : params.ui === "v2" ? ["pay"] : []}>
-        <PaketlerFixture />
+        <PaketlerFixture twoToneHeading={params.ui === "odeme"} />
       </UiScope>
     </main>
   );

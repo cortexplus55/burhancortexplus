@@ -11,10 +11,10 @@ const PLANS = [
   { id: "ek-kredi-600", slug: "ek-kredi-600", name: "600 Ek Kredi", description: null, price_try: 59900, credit_amount: 600, is_premium: false, billing_period: "one_time", tier: null, period_days: null },
 ];
 
-export function PaketlerFixture() {
+export function PaketlerFixture({ twoToneHeading = false }: { twoToneHeading?: boolean }) {
   return (
     <div id="planlar">
-      <SubscriptionCards plans={PLANS} embedded headingLevel="h1" currentBadge={null} currentAllowance={0} checkoutEnabled />
+      <SubscriptionCards plans={PLANS} embedded headingLevel="h1" currentBadge={null} currentAllowance={0} checkoutEnabled twoToneHeading={twoToneHeading} />
     </div>
   );
 }

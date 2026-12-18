@@ -1,8 +1,9 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
-import "@/styles/ui-v2-odeme.css";
 import "@/styles/ui-v2-pay.css";
+// P13: odeme pay'den sonra (fikstürle aynı sıra); kurallar zaten sıradan bağımsız yazıldı.
+import "@/styles/ui-v2-odeme.css";
 import { SubscriptionCards } from "@/components/parity/subscription-cards";
 import { PromoRedeem } from "@/components/billing/promo-redeem";
 import { requireUser } from "@/lib/auth/session";
@@ -113,6 +114,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           currentBadge={currentBadge}
           currentPlanSlug={entitlements.planSlug}
           checkoutEnabled={isPaytrConfigured()}
+          twoToneHeading={odemeV2}
         />
       </div>
       {/* Merkezi Kredi (3 Aralık 2026): "Plus'ın bir ayı" adet tablosu kalktı; kartlar kredi ve süreyi söyler. */}

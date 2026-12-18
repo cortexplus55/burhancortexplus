@@ -139,6 +139,7 @@ export function SubscriptionCards({
   currentBadge = null,
   currentPlanSlug = null,
   checkoutEnabled = true,
+  twoToneHeading = false,
 }: {
   plans: Plan[];
   guestMode?: boolean;
@@ -158,6 +159,11 @@ export function SubscriptionCards({
   /** Eski özellik (dönem hakkına oran); artık kullanılmıyor. */
   currentAllowance?: number | null;
   checkoutEnabled?: boolean;
+  /**
+   * P13 (`ui.v2.odeme`): başlık iki tonlu çizilir (ilk sözcük vurgulu, kalanı ikincil). Metin aynı; yalnız bayrak
+   * açıkken verilir, kapalıyken DOM değişmez.
+   */
+  twoToneHeading?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -323,6 +329,7 @@ export function SubscriptionCards({
 
   const Heading = headingLevel;
   const SubHeading = headingLevel === "h1" ? "h2" : "h3";
+  const title = currentBadge ? `${currentBadge} paketin aktif` : "Paketler ve Ek Kredi";
 
   function packageButtonLabel(key: PackageKey, plan: Plan | undefined): string {
     const grant = grantOf(key);
@@ -360,9 +367,9 @@ export function SubscriptionCards({
       ) : null}
 
       <div className={cn("mx-auto max-w-md space-y-6 lg:max-w-4xl", embedded ? "" : "pt-8")}>
-        <header className="cs-pay-header mx-auto max-w-md space-y-2" data-testid="pay-header">
+        <header className="mx-auto max-w-md space-y-2" data-testid="pay-header">
           <Heading className="cortex-premium-section-title">
-            {currentBadge ? `${currentBadge} paketin aktif` : "Paketler ve Ek Kredi"}
+            {twoToneHeading ? <TwoToneTitle text={title} /> : title}
           </Heading>
           <p className="text-sm text-[var(--cs-muted)]">
             Her özellik krediyle açılır; paket bazlı kilit yok. Harcama önce Paket Kredisi&apos;nden, yetmezse süresiz Ek
@@ -567,6 +574,18 @@ export function SubscriptionCards({
         </div>
       </div>
     </div>
+  );
+}
+
+/** İki tonlu başlık: ilk sözcük `accent`, kalanı `lead`; metin ve boşluklar aynen. */
+function TwoToneTitle({ text }: { text: string }) {
+  const cut = text.indexOf(" ");
+  if (cut < 0) return <span data-tone="accent">{text}</span>;
+  return (
+    <>
+      <span data-tone="accent">{text.slice(0, cut)}</span>{" "}
+      <span data-tone="lead">{text.slice(cut + 1)}</span>
+    </>
   );
 }
 
