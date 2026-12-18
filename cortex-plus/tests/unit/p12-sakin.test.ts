@@ -75,25 +75,49 @@ describe("kurallar", () => {
     expect(css).not.toMatch(/\.lg (img|\.gl)/);
   });
 
-  it("süs döngüleri durur; yükleme ve canlı durum göstergeleri listede yok", () => {
+  it("süs döngüleri ve canlı durum nabızları durur; yalnız yükleme göstergeleri listede yok", () => {
+    const list = css.slice(css.indexOf(":is(\n"), css.indexOf("animation: none;", css.indexOf(":is(\n")));
     for (const decor of [".cp-path-next--focus", ".pm-orb.is-breathing", ".cp-payact__glow", ".cx-v3-waves i", ".ls-studio--plus .ls-studio-ambient"]) {
-      expect(css).toContain(decor);
+      expect(list).toContain(decor);
     }
     for (const loader of ["animate-spin", ".cx-skeleton", ".ls-loading-ring", ".cs-sor-typing", ".gw-node-ring", ".cxl-ring", ".cx-v3-spin"]) {
       expect(css).not.toContain(loader);
     }
-    // Mikrofon açık, kayıt sürüyor, rakip şu an bu soruda: nabız bilgi taşır, durmaz.
+    // Mikrofon açık, kayıt sürüyor, rakip şu an bu soruda: nabız durur (panel metni "yalnız yükleme göstergeleri döner").
     for (const live of [
-      ".cp-exam-talk.is-live",
-      ".cp-sor-voice-chip.is-live",
       ".ls-mic-orb.is-live",
       ".ls-timer-ring.is-listening",
-      ".cp-oral-orb-wrap.is-listening",
-      ".cp-oral-orb-wrap.is-recording",
+      ".cp-oral-orb-wrap.is-listening .cp-oral-orb",
+      ".cp-oral-orb-wrap.is-recording .cp-oral-orb",
       ".cp-duel-bot-track li.is-live",
     ]) {
-      expect(css).not.toContain(live);
+      expect(list, live).toContain(live);
     }
+    // Sözde öğeler :is() içinde geçersiz: ses çipinin noktası ayrı tam seçiciyle durur.
+    expect(css).toMatch(
+      /:is\(\.cp-sor-root\[data-calm\], html\[data-calm\]\) \.cp-exam-talk\.is-live::before,\n:is\(\.cp-sor-root\[data-calm\], html\[data-calm\]\) \.cp-sor-voice-chip\.is-live::before \{\s*animation: none;\s*\}/,
+    );
+    expect(read("src/app/admin/feature-flags/page.tsx")).toContain("yalnız yükleme göstergeleri döner");
+  });
+
+  it("canlı durum nabızsız da görünür kalır: dinlenme hâlinde durağan renk ya da halka", () => {
+    const source = (file: string) => read(`src/styles/${file}`).replace(/\/\*[\s\S]*?\*\//g, "");
+    const restRule = (file: string, selector: string) => {
+      const text = source(file);
+      const at = text.indexOf(`${selector} {`);
+      expect(at, selector).toBeGreaterThanOrEqual(0);
+      return text.slice(at, text.indexOf("}", at));
+    };
+    // Kendi stil dosyasında nabızdan bağımsız, durağan görünür bir özellik taşıyanlar.
+    expect(restRule("learning-studio.css", ".ls-mic-orb.is-live")).toMatch(/box-shadow: 0 0 0 10px/);
+    expect(restRule("oral-exam-chrome.css", ".cp-oral-orb-wrap.is-recording .cp-oral-orb")).toMatch(/box-shadow:\s*0 0 0 8px/);
+    expect(restRule("duel.css", ".cp-duel-bot-track li.is-live")).toMatch(/background: var\(--c-action/);
+    expect(restRule("parity-shell.css", ".cp-sor-voice-chip.is-live::before")).toMatch(/background: #ef4444;/);
+    // Dinleyen sözlü küre dinlenmede halkasız (0 0 0 0): sakin kipte durağan halka alır, yalnız token, kayıtta değil.
+    expect(restRule("oral-exam-chrome.css", ".cp-oral-orb-wrap.is-listening .cp-oral-orb")).toMatch(/box-shadow: 0 0 0 0 /);
+    expect(css).toMatch(
+      /\.cp-oral-orb-wrap\.is-listening:not\(\.is-recording\) \.cp-oral-orb \{\s*box-shadow: 0 0 0 var\(--cx-space-4\) color-mix\(in srgb, var\(--c-action\) 35%, transparent\);/,
+    );
   });
 
   it("listedeki her süs seçicisi gerçekten bir stil dosyasında sonsuz animasyon taşıyor", () => {
