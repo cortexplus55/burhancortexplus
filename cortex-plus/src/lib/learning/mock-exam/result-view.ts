@@ -3,6 +3,8 @@ import type { ExamVerdict } from "@/lib/learning/mock-exam/verdict-counts";
 /* P11 (17 Aralık 2026, bayrak ui.v2.deneme): deneme sonucunun sade görünümü. Sayım notlandırmayla aynı işlevden. */
 
 export const EXAM_RESULT_COPY = {
+  /** Eski görünümün üst etiketi ("DENEME SONUCU"); büyük harf CSS ile. */
+  kicker: "Deneme sonucu",
   outOf: "/ 100 puan",
   study: "Yanlışlarımı çalış",
   review: "Cevaplarını incele",

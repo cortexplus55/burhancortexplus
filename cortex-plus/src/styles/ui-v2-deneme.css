@@ -1,18 +1,53 @@
 /*
   P11 (17 Aralık 2026, bayrak `ui.v2.deneme`): deneme koşucusu, soru soru inceleme ve sonuç. Bayrak kapalıyken
   sarmalayıcı yok, kuralların hiçbiri eşleşmez. Bulanıklık ve sabit renk yerine --cx-* token'ları; sonsuz yanıp sönme
-  yok. Şıklar P10 (ui.v2.sik).
+  yok. Koşucunun çoktan seçmeli şıkları P10 (ui.v2.sik).
+
+  18 Aralık 2026 (tasarım sistemi uyumu): ekranda tek ana eylem (--cx-gradient-brand); öbür düğmeler cam ya da zayıf;
+  kartlar kenarlıksız, basamak rengiyle; odak 1 px --cx-focus / 3 px; büyük puan num-l gradyan rakam; rozetler zayıf
+  zemin + anlam rengi; ham px yerine token. Tailwind sabit renkleri yalnız tam sınıf sözcüğüyle (`~=`) eşlenir: `*=`
+  `hover:` önekli ve saydam varyantları da yakalıyordu.
 */
 
-/* Koşucu: üst çubuk opak, bulanıklık yok. */
+/* Odak: bütün eylemlerde aynı halka (genel `:root :focus-visible` 2 px / 2 px'in yerine). */
+[data-ui~="deneme"] :is(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+/* ---------- Koşucu ---------- */
+
+/* Üst çubuk opak, bulanıklık ve keskin alt çizgi yok. */
 [data-ui~="deneme"] .mock-exam-topbar {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background: var(--cx-bg-0);
-  border-bottom-color: var(--cx-bg-2);
+  border-bottom-width: 0;
 }
 [data-ui~="deneme"] .mock-exam-root [class*="hover:bg-white/5"]:hover {
   background: var(--cx-bg-2);
+}
+[data-ui~="deneme"] .mock-exam-tool {
+  border-radius: var(--cx-radius-max);
+  transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
+}
+/* Çıkış: cam hap (kırmızı değil). */
+[data-ui~="deneme"] .mock-exam-root .mock-exam-exit,
+[data-ui~="deneme"] .mock-exam-root .mock-exam-exit:is(:hover, :focus-visible) {
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+}
+[data-ui~="deneme"] .mock-exam-root .mock-exam-flag[aria-pressed="true"] {
+  color: var(--cx-warning);
+}
+[data-ui~="deneme"] .mock-exam-count {
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-13);
+  font-variant-numeric: tabular-nums;
+}
+[data-ui~="deneme"] .mock-exam-timer {
+  font-weight: 600;
 }
 [data-ui~="deneme"] .mock-exam-timer[data-timer="warn"] {
   color: var(--cx-warning);
@@ -21,14 +56,14 @@
   color: var(--cx-danger);
   animation: none;
 }
-[data-ui~="deneme"] .mock-exam-root [aria-label="Sınavdan çık"] {
+[data-ui~="deneme"] .mock-exam-save-error {
   color: var(--cx-danger);
 }
 
-/* LessonV3 gibi ilerleme çizgisi: 6 px hap, iz bg-1, dolgu imza gradyanı. */
+/* LessonV3 gibi ilerleme çizgisi: hap, iz bg-1, dolgu imza gradyanı. */
 [data-ui~="deneme"] .mock-exam-progress {
-  height: 6px;
-  margin-top: 8px;
+  height: var(--cx-progress-h);
+  margin-top: var(--cx-space-8);
   overflow: hidden;
   border-radius: var(--cx-radius-max);
   background: var(--cx-bg-1);
@@ -38,42 +73,190 @@
   background: var(--cx-gradient-signature);
 }
 
-/* Soru kartı: kenarlıksız, basamak rengiyle. */
+/* Soru kartı: kenarlıksız, basamak rengiyle. Rozetler: nötr (Soru N) ve marka (soru türü). */
 [data-ui~="deneme"] .mock-exam-card {
   border: 0;
-  border-radius: 24px;
+  border-radius: var(--cx-radius-l);
   background: var(--cx-bg-1);
 }
 [data-ui~="deneme"] .mock-exam-chip {
   background: var(--cx-bg-2);
   color: var(--cx-text-secondary);
+  font: var(--cx-t-meta-s);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
+}
+[data-ui~="deneme"] .mock-exam-type {
+  background: var(--cx-brand-weak);
+  color: var(--cx-text-brand);
 }
 
-/* Açık uçlu cevap: yazarken alt çubuk akışa iner (klavye metin kutusunu ve gönder düğmesini örtmez). */
+/* Doğru / Yanlış seçenekleri: dolu eylem rengi yok (ekranda tek ana eylem alt çubukta); seçili bir basamak açık. */
+[data-ui~="deneme"] .mock-exam-tf {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--cx-control-l);
+  padding-inline: var(--cx-space-20);
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
+}
+[data-ui~="deneme"] .mock-exam-tf:hover,
+[data-ui~="deneme"] .mock-exam-tf[data-cx-option="selected"] {
+  background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
+}
+
+/* Cevap alanları: kart içi giriş (bg-2), kenarlıksız. */
+[data-ui~="deneme"] .mock-exam-answer,
+[data-ui~="deneme"] .mock-exam-numeric {
+  border-color: transparent;
+  border-radius: var(--cx-radius-m);
+  background: var(--cx-bg-2);
+}
 [data-ui~="deneme"] .mock-exam-answer {
   scroll-margin-bottom: 9rem;
-  border-color: var(--cx-bg-3);
-  background: var(--cx-bg-0);
-}
-[data-ui~="deneme"] .mock-exam-root:has(.mock-exam-answer:focus) .mock-exam-footer {
-  position: static;
-  margin-top: 16px;
-}
-[data-ui~="deneme"] .mock-exam-root:has(.mock-exam-answer:focus) {
-  padding-bottom: 16px;
-}
-[data-ui~="deneme"] .mock-exam-footer {
-  border-top-color: var(--cx-bg-2);
-  background: var(--cx-bg-0);
 }
 
-/* Soru soru inceleme: bulanıklık, süs parıltısı ve gölge yok; sabit renkler token'a. */
+/* Alt çubuk: keskin üst çizgi yerine bg-0 → şeffaf geçiş. */
+[data-ui~="deneme"] .mock-exam-footer {
+  border-top-width: 0;
+  background: var(--cx-bg-0);
+}
+[data-ui~="deneme"] .mock-exam-footer::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: var(--cx-fade-edge);
+  background: linear-gradient(to top, var(--cx-bg-0), transparent);
+  pointer-events: none;
+}
+
+/* Açık uçlu cevap (dokunmatik): yazarken alt çubuk akışa iner (ekran klavyesi metin kutusunu ve gönder düğmesini
+   örtmez). Fare ve klavyeyle çalışırken çubuk yerinde kalır. */
+@media (hover: none) and (pointer: coarse) {
+  [data-ui~="deneme"] .mock-exam-root:has(.mock-exam-answer:focus) .mock-exam-footer {
+    position: static;
+    margin-top: var(--cx-space-16);
+  }
+  [data-ui~="deneme"] .mock-exam-root:has(.mock-exam-answer:focus) .mock-exam-footer::before {
+    display: none;
+  }
+  [data-ui~="deneme"] .mock-exam-root:has(.mock-exam-answer:focus) {
+    padding-bottom: var(--cx-space-16);
+  }
+}
+
+/* Ekranın tek ana eylemi: alt çubukta "Sonraki / Sınavı bitir"; harita panelinde ve onay penceresinde de aynı tarif. */
+[data-ui~="deneme"] :is(.mock-exam-footer, .mock-exam-map, .mock-exam-modal) .cp-exam-continue--primary {
+  padding-inline: var(--cx-space-24);
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-gradient-brand);
+  box-shadow: none;
+  color: var(--cx-text-on-brand);
+  font: var(--cx-t-button-l);
+  transition: scale var(--cx-dur-scale) var(--cx-ease-out);
+}
+[data-ui~="deneme"] :is(.mock-exam-footer, .mock-exam-map, .mock-exam-modal) .cp-exam-continue--primary:is(:hover, :active, :focus-visible) {
+  background: var(--cx-gradient-brand);
+  filter: none;
+  scale: var(--cx-scale-hover);
+}
+[data-ui~="deneme"] :is(.mock-exam-footer, .mock-exam-map, .mock-exam-modal) .cp-exam-continue--primary:disabled {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-disabled);
+  opacity: 1;
+  scale: 1;
+}
+/* "Önceki" ve onay penceresinin ikinci düğmesi: cam hap. */
+[data-ui~="deneme"] .mock-exam-prev,
+[data-ui~="deneme"] .mock-exam-modal-secondary {
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+  transition: scale var(--cx-dur-scale) var(--cx-ease-out);
+}
+[data-ui~="deneme"] .mock-exam-prev:not(:disabled):is(:hover, :focus-visible),
+[data-ui~="deneme"] .mock-exam-modal-secondary:is(:hover, :focus-visible) {
+  scale: var(--cx-scale-hover);
+}
+[data-ui~="deneme"] .mock-exam-prev:disabled {
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-disabled);
+  opacity: 1;
+}
+[data-ui~="deneme"] .mock-exam-modal-secondary[data-danger] {
+  color: var(--cx-danger);
+}
+
+/* Soru haritası (yan panel) ve onay pencereleri. */
+[data-ui~="deneme"] :is(.mock-exam-map-scrim, .mock-exam-modal-scrim) {
+  background: var(--cx-dim);
+}
+[data-ui~="deneme"] .mock-exam-map {
+  background: var(--cx-bg-1);
+  box-shadow: var(--cx-shadow-sheet);
+}
+[data-ui~="deneme"] .mock-exam-map-close {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--cx-tap-min);
+  padding-inline: var(--cx-space-14);
+  border-radius: var(--cx-radius-max);
+  color: var(--cx-text-secondary);
+  transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
+}
+[data-ui~="deneme"] .mock-exam-map-close:hover {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+[data-ui~="deneme"] .mock-exam-cell {
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
+}
+[data-ui~="deneme"] .mock-exam-cell[data-answered] {
+  background: var(--cx-brand-weak);
+  color: var(--cx-text-brand);
+}
+[data-ui~="deneme"] .mock-exam-cell[data-current] {
+  background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
+}
+[data-ui~="deneme"] .mock-exam-flagdot {
+  background: var(--cx-warning);
+}
+[data-ui~="deneme"] .mock-exam-modal {
+  max-width: var(--cx-w-dialog);
+  border: 0;
+  border-radius: var(--cx-radius-xl);
+  background: var(--cx-bg-1);
+}
+/* Telefonda düğmeler alt alta: `flex-1` sütunda yüksekliği sıfırdan başlatıyordu (yazı kadar kalıyordu); M boy. */
+[data-ui~="deneme"] .mock-exam-modal :is(.cp-exam-continue--primary, .mock-exam-modal-secondary) {
+  min-height: var(--cx-control-m);
+}
+
+/* ---------- Soru soru inceleme ---------- */
+
+/* Bulanıklık, süs parıltısı ve gölge yok; kartlar ve iç kutular kenarlıksız, basamak rengiyle. */
 [data-ui~="deneme"] .exam-review-hero,
-[data-ui~="deneme"] .exam-review-item {
+[data-ui~="deneme"] .exam-review-item,
+[data-ui~="deneme"] .exam-review-analysis {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
   border: 0;
+  border-radius: var(--cx-radius-l);
   background: var(--cx-bg-1);
 }
 [data-ui~="deneme"] .exam-review-glow {
@@ -82,108 +265,405 @@
 [data-ui~="deneme"] .exam-review-root [class*="shadow-"] {
   box-shadow: none;
 }
-[data-ui~="deneme"] .exam-review-root [class*="text-emerald-"],
-[data-ui~="deneme"] .exam-review-root [class*="hover:text-emerald-"]:hover {
+[data-ui~="deneme"] .exam-review-nav {
+  border-bottom-width: 0;
+}
+[data-ui~="deneme"] .exam-review-filters {
+  border-top-width: 0;
+}
+[data-ui~="deneme"] .exam-review-box,
+[data-ui~="deneme"] .exam-review-scorebox {
+  border: 0;
+  background: var(--cx-bg-2);
+}
+[data-ui~="deneme"] .exam-review-box {
+  border-radius: var(--cx-radius-m);
+}
+[data-ui~="deneme"] .exam-review-scorebox {
+  border-radius: var(--cx-radius-l);
+}
+[data-ui~="deneme"] .exam-review-term {
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-3);
+}
+
+/* Anlam renkleri: yalnız tam sınıf sözcüğü (`hover:` önekli ve saydam varyantlar ayrı). */
+[data-ui~="deneme"] .exam-review-root :is([class~="text-emerald-400"], [class~="text-emerald-300"]) {
   color: var(--cx-success);
 }
-[data-ui~="deneme"] .exam-review-root [class*="text-rose-"],
-[data-ui~="deneme"] .exam-review-root [class*="hover:text-rose-"]:hover {
+[data-ui~="deneme"] .exam-review-root :is([class~="text-rose-400"], [class~="text-rose-300"]) {
   color: var(--cx-danger);
 }
-[data-ui~="deneme"] .exam-review-root [class*="text-amber-"],
-[data-ui~="deneme"] .exam-review-root [class*="text-violet-"] {
-  color: var(--cx-text-primary);
+[data-ui~="deneme"] .exam-review-root [class~="text-amber-300"] {
+  color: var(--cx-warning);
 }
-[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-950"],
+[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-950/"],
 [data-ui~="deneme"] .exam-review-root [class*="bg-emerald-500/"] {
   background: var(--cx-success-weak);
   border-color: transparent;
 }
-[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-400"],
-[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-500 "],
-[data-ui~="deneme"] .exam-review-root [class*="bg-emerald-600"] {
+[data-ui~="deneme"] .exam-review-root [class*="bg-rose-500/"] {
+  background: var(--cx-danger-weak);
+  border-color: transparent;
+}
+[data-ui~="deneme"] .exam-review-root [class*="bg-amber-500/"] {
+  background: var(--cx-warning-weak);
+  border-color: transparent;
+}
+[data-ui~="deneme"] .exam-review-root :is([class~="bg-emerald-400"], [class~="bg-emerald-500"], [class~="bg-emerald-600"]) {
   background: var(--cx-success);
   color: var(--cx-text-inverted);
 }
-[data-ui~="deneme"] .exam-review-root [class*="bg-rose-400"],
-[data-ui~="deneme"] .exam-review-root [class*="bg-rose-500"],
-[data-ui~="deneme"] .exam-review-root [class*="bg-rose-600"] {
+[data-ui~="deneme"] .exam-review-root :is([class~="bg-rose-400"], [class~="bg-rose-500"], [class~="bg-rose-600"]) {
   background: var(--cx-danger);
   color: var(--cx-text-inverted);
 }
-[data-ui~="deneme"] .exam-review-root [class*="bg-amber-400"] {
+[data-ui~="deneme"] .exam-review-root [class~="bg-amber-400"] {
   background: var(--cx-warning);
 }
-[data-ui~="deneme"] .exam-review-root [class*="bg-amber-500/"] {
-  background: var(--cx-warning-weak, var(--cx-bg-2));
+/* Eylem rengi metin olarak okunmuyordu (koyu temada brand-weak üstünde ≈2,5:1): marka metni. */
+[data-ui~="deneme"] .exam-review-root .text-action {
+  color: var(--cx-text-brand);
+}
+[data-ui~="deneme"] .exam-review-root [class*="border-action/"] {
   border-color: transparent;
 }
 
-/* Sonuç: büyük puan, soru başına çubuk, tek düğme. */
-.cx-exam-result {
+/* Yazı rolleri: başlık heading-s, büyük harfli üst veri mono, puan num-l gradyan rakam. */
+[data-ui~="deneme"] .exam-review-title {
+  font: var(--cx-t-heading-s);
+  letter-spacing: var(--cx-ls-heading);
+  text-wrap: balance;
+}
+[data-ui~="deneme"] .exam-review-meta,
+[data-ui~="deneme"] .exam-review-root .exam-review-kicker,
+[data-ui~="deneme"] .exam-review-verdict,
+[data-ui~="deneme"] .exam-review-badge {
+  font: var(--cx-t-meta-s);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
+}
+[data-ui~="deneme"] .exam-review-score {
+  font: var(--cx-t-num-l);
+  letter-spacing: var(--cx-ls-heading);
+  font-variant-numeric: tabular-nums;
+  background: var(--cx-gradient-signature);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Rozetler: hap; "Soru N" nötr, sonuç ve şık rozetleri zayıf zemin + anlam rengi (yukarıdaki eşlemeler). */
+[data-ui~="deneme"] .exam-review-qno,
+[data-ui~="deneme"] .exam-review-verdict,
+[data-ui~="deneme"] .exam-review-badge {
+  border-color: transparent;
+  border-radius: var(--cx-radius-max);
+  padding: var(--cx-space-4) var(--cx-space-10);
+}
+[data-ui~="deneme"] .exam-review-qno {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-meta-s);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
+}
+[data-ui~="deneme"] .exam-review-root .exam-review-kicker,
+[data-ui~="deneme"] .exam-review-root .exam-review-explain-icon {
+  border-color: transparent;
+  background: var(--cx-brand-weak);
+  color: var(--cx-text-brand);
+}
+
+/* Gezinme: "Sonuca dön" zayıf hap (sayfa zemininde bir üst basamak), "Tekrar Çöz" cam hap. */
+[data-ui~="deneme"] .exam-review-root .exam-review-back,
+[data-ui~="deneme"] .exam-review-root .exam-review-retry {
+  border-color: transparent;
+  border-radius: var(--cx-radius-max);
+  transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
+}
+[data-ui~="deneme"] .exam-review-root .exam-review-back {
+  background: var(--cx-bg-1);
+  box-shadow: none;
+  color: var(--cx-text-secondary);
+}
+[data-ui~="deneme"] .exam-review-root .exam-review-back:hover {
+  color: var(--cx-text-primary);
+}
+[data-ui~="deneme"] .exam-review-root .exam-review-retry {
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+}
+
+/* Süzgeç (metinli bölümlü seçici): tepsi kartın bir basamak altı, etkin öğe bg-3; dolu renk yok. */
+[data-ui~="deneme"] .exam-review-tabs {
+  align-items: center;
+  min-height: var(--cx-control-s);
+  padding: var(--cx-space-4);
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-0);
+}
+[data-ui~="deneme"] .exam-review-root .exam-review-tab {
+  min-height: var(--cx-control-mini);
+  padding-block: 0;
+  padding-inline: var(--cx-space-14);
+  border-radius: var(--cx-radius-max);
+  background: transparent;
+  box-shadow: none;
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
+  transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
+}
+[data-ui~="deneme"] .exam-review-root .exam-review-tab:hover {
+  color: var(--cx-text-primary);
+}
+[data-ui~="deneme"] .exam-review-root .exam-review-tab[data-active] {
+  background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
+}
+@media (max-width: 767px) {
+  [data-ui~="deneme"] .exam-review-root .exam-review-tab {
+    min-height: var(--cx-tap-min);
+  }
+}
+
+/* Şıklar (P10 "Şık" tablosu; kart bg-1 olduğu için boşta bir basamak açık): doğru, yanlış, kaçırılan. */
+[data-ui~="deneme"] .exam-review-root [data-cx-option] {
+  gap: var(--cx-space-12);
+  padding: var(--cx-space-8) var(--cx-space-20) var(--cx-space-8) var(--cx-space-8);
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-secondary);
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option="right"] {
+  background: var(--cx-success-weak);
+  color: var(--cx-text-primary);
+  font-weight: 600;
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option="wrong"] {
+  background: var(--cx-danger-weak);
+  color: var(--cx-text-primary);
+  font-weight: 600;
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option="missed"] {
+  background: var(--cx-bg-0);
+  color: var(--cx-text-secondary);
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option] > .font-normal {
+  font-weight: inherit;
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option] [data-cx-letter] {
+  width: var(--cx-icon-btn-l);
+  height: var(--cx-icon-btn-l);
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-3);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-meta-s);
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option="right"] [data-cx-letter] {
+  background: var(--cx-success);
+  color: var(--cx-text-inverted);
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option="wrong"] [data-cx-letter] {
+  background: var(--cx-danger);
+  color: var(--cx-text-inverted);
+}
+[data-ui~="deneme"] .exam-review-root [data-cx-option="missed"] [data-cx-letter] {
+  background: var(--cx-bg-2);
+  color: var(--cx-success);
+}
+
+/* Çözümün satırları: kenarlıksız; ilk hatalı satır zayıf tehlike zemini, metin birincil (işaret ve cümle kırmızı). */
+[data-ui~="deneme"] .cp-review-steps > li {
+  border-color: transparent;
+  border-radius: var(--cx-radius-m);
+}
+[data-ui~="deneme"] .cp-review-steps > li[aria-current="true"] {
+  background: var(--cx-danger-weak);
+  color: var(--cx-text-primary);
+}
+
+/* Analiz kartı (incele sayfası): zayıf konu çipleri uyarı tonu, tek ana eylem defter düğmesi. */
+[data-ui~="deneme"] .exam-review-weak {
+  border-color: transparent;
+  background: var(--cx-warning-weak);
+  color: var(--cx-warning);
+}
+[data-ui~="deneme"] .exam-review-notebook {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--cx-control-l);
+  padding-block: var(--cx-space-8);
+  padding-inline: var(--cx-space-24);
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-gradient-brand);
+  color: var(--cx-text-on-brand);
+  font: var(--cx-t-button-l);
+  text-align: center;
+  transition: scale var(--cx-dur-scale) var(--cx-ease-out);
+}
+[data-ui~="deneme"] .exam-review-notebook:is(:hover, :active, :focus-visible) {
+  background: var(--cx-gradient-brand);
+  scale: var(--cx-scale-hover);
+}
+
+/* ---------- Sonuç ---------- */
+
+/* Büyük puan (num-l gradyan rakam, `cx-t-num-l`), soru başına çubuk, tek ana düğme. */
+[data-ui~="deneme"] .cx-exam-result {
   display: grid;
-  gap: 20px;
-  padding: 28px 20px;
-  border-radius: 24px;
+  gap: var(--cx-space-20);
+  padding: var(--cx-space-24) var(--cx-space-20);
+  border-radius: var(--cx-radius-l);
   background: var(--cx-bg-1);
   text-align: center;
 }
-.cx-exam-result-score {
-  font: var(--cx-t-num-l, 700 3.5rem / 1 var(--cx-font-sans));
-  font-variant-numeric: tabular-nums;
-  color: var(--cx-text-primary);
-}
-.cx-exam-result-of {
+[data-ui~="deneme"] .cx-exam-result-kicker {
   color: var(--cx-text-secondary);
-  font: var(--cx-t-label-15, inherit);
+  font: var(--cx-t-meta-s);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
 }
-.cx-exam-result-bar {
+[data-ui~="deneme"] .cx-exam-result-title {
+  margin-top: var(--cx-space-8);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-heading-s);
+  letter-spacing: var(--cx-ls-heading);
+  text-wrap: balance;
+}
+[data-ui~="deneme"] .cx-exam-result-score {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+[data-ui~="deneme"] .cx-exam-result-of {
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-label-15);
+}
+[data-ui~="deneme"] .cx-exam-result-bar {
   display: flex;
-  gap: 4px;
-  height: 10px;
+  gap: var(--cx-space-4);
+  height: var(--cx-progress-h);
 }
-.cx-exam-result-bar > span {
+[data-ui~="deneme"] .cx-exam-result-bar > span {
   flex: 1 1 0;
   min-width: 0;
   border-radius: var(--cx-radius-max);
   background: var(--cx-bg-3);
 }
-.cx-exam-result-bar > span[data-verdict="dogru"] {
+[data-ui~="deneme"] .cx-exam-result-bar > span[data-verdict="dogru"] {
   background: var(--cx-success);
 }
-.cx-exam-result-bar > span[data-verdict="kismen"] {
+[data-ui~="deneme"] .cx-exam-result-bar > span[data-verdict="kismen"] {
   background: var(--cx-warning);
 }
-.cx-exam-result-bar > span[data-verdict="yanlis"] {
+[data-ui~="deneme"] .cx-exam-result-bar > span[data-verdict="yanlis"] {
   background: var(--cx-danger);
 }
-.cx-exam-result-legend {
+[data-ui~="deneme"] .cx-exam-result-legend {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px 16px;
+  gap: var(--cx-space-8) var(--cx-space-16);
+  margin-top: var(--cx-space-8);
   color: var(--cx-text-secondary);
-  font: var(--cx-t-label-13, inherit);
+  font: var(--cx-t-label-13);
 }
-.cx-exam-result-cta {
+[data-ui~="deneme"] .cx-exam-result-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 52px;
+  min-height: var(--cx-control-l);
+  padding-inline: var(--cx-space-24);
   border-radius: var(--cx-radius-max);
-  background: var(--c-action);
-  color: var(--c-on-action);
-  font-weight: 700;
+  background: var(--cx-gradient-brand);
+  color: var(--cx-text-on-brand);
+  font: var(--cx-t-button-l);
+  text-decoration: none;
+  transition: scale var(--cx-dur-scale) var(--cx-ease-out);
 }
-.cx-exam-result-links {
+[data-ui~="deneme"] .cx-exam-result-cta:is(:hover, :active, :focus-visible) {
+  scale: var(--cx-scale-hover);
+}
+/* Öbür yollar zayıf hap (kart bg-1, dolgu bir üst basamak). */
+[data-ui~="deneme"] .cx-exam-result-links {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 16px;
+  gap: var(--cx-space-8);
 }
-.cx-exam-result-links a {
+[data-ui~="deneme"] .cx-exam-result-links a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: var(--cx-tap-min);
+  padding-inline: var(--cx-space-18);
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
   color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
+  text-decoration: none;
+  transition: color var(--cx-dur-color) ease, background-color var(--cx-dur-color) ease;
+}
+[data-ui~="deneme"] .cx-exam-result-links a:is(:hover, :active, :focus-visible) {
+  color: var(--cx-text-primary);
+}
+/* Hedef puan yoksa eski görünümdeki bağlantı (aynı metin). */
+[data-ui~="deneme"] .cx-exam-result-goal {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--cx-tap-min);
+  color: var(--cx-text-brand);
+  font: var(--cx-t-label-15);
+}
+
+/* Durum kartları, konu karnesi, sonraki adımlar: kenarlıksız kartlar; çubuk token'dan; rozet uyarı tonu. */
+[data-ui~="deneme"] .exam-result-stat,
+[data-ui~="deneme"] .exam-result-panel {
+  border: 0;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+}
+[data-ui~="deneme"] .exam-result-stat {
+  padding: var(--cx-space-18) var(--cx-space-20);
+}
+[data-ui~="deneme"] .exam-result-stat-label {
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-meta-xs);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
+}
+[data-ui~="deneme"] .exam-result-stat-value {
+  color: var(--cx-text-primary);
+  font: var(--cx-t-title-m);
+  letter-spacing: var(--cx-ls-heading);
+  font-variant-numeric: tabular-nums;
+}
+[data-ui~="deneme"] .exam-result-track {
+  height: var(--cx-progress-h);
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+}
+[data-ui~="deneme"] .exam-result-fill[data-tone="success"] {
+  background: var(--cx-success);
+}
+[data-ui~="deneme"] .exam-result-fill[data-tone="warning"] {
+  background: var(--cx-warning);
+}
+[data-ui~="deneme"] .exam-result-fill[data-tone="danger"] {
+  background: var(--cx-danger);
+}
+[data-ui~="deneme"] .exam-result-heavy {
+  background: var(--cx-warning-weak);
+  color: var(--cx-warning);
+  font: var(--cx-t-meta-s);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
+}
+[data-ui~="deneme"] .exam-result-step-link {
+  color: var(--cx-text-brand);
 }

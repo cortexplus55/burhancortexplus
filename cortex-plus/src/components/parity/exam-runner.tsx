@@ -441,7 +441,7 @@ export function ParityExamRunner({
       <header className="mock-exam-topbar sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-[color:var(--cp-border)] bg-[color:color-mix(in_srgb,var(--cp-bg)_92%,transparent)] backdrop-blur">
         <button
           type="button"
-          className="inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-2 text-[color:var(--pm-danger,#ef4444)] hover:bg-white/5"
+          className="mock-exam-tool mock-exam-exit inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-2 text-[color:var(--pm-danger,#ef4444)] hover:bg-white/5"
           aria-label="Sınavdan çık"
           onClick={() => setShowExit(true)}
         >
@@ -466,12 +466,12 @@ export function ParityExamRunner({
 
         <button
           type="button"
-          className="inline-flex h-11 items-center gap-2 rounded-xl px-2 text-sm text-[color:var(--cp-text)] hover:bg-white/5"
+          className="mock-exam-tool inline-flex h-11 items-center gap-2 rounded-xl px-2 text-sm text-[color:var(--cp-text)] hover:bg-white/5"
           aria-label="Soru haritasını aç"
           onClick={() => setShowMap(true)}
         >
           <LayoutGrid className="h-4 w-4" />
-          <span className="font-semibold tabular-nums">
+          <span className="mock-exam-count font-semibold tabular-nums">
             {index + 1} / {questions.length}
           </span>
         </button>
@@ -491,7 +491,7 @@ export function ParityExamRunner({
         {saving ? "Kaydediliyor…" : saveError ? (
           <button
             type="button"
-            className="text-[color:var(--pm-danger,#ef4444)]"
+            className="mock-exam-save-error text-[color:var(--pm-danger,#ef4444)]"
             onClick={() => persist(0)}
           >
             Cevap kaydedilemedi · Yeniden dene
@@ -505,7 +505,7 @@ export function ParityExamRunner({
           <span className="mock-exam-chip rounded-full bg-white/5 px-2.5 py-1 text-xs text-[color:var(--cp-muted)]">
             Soru {index + 1}
           </span>
-          <span className="rounded-full bg-[color:color-mix(in_srgb,var(--c-action)_20%,transparent)] px-2.5 py-1 text-xs text-[color:var(--cp-text)]">
+          <span className="mock-exam-type rounded-full bg-[color:color-mix(in_srgb,var(--c-action)_20%,transparent)] px-2.5 py-1 text-xs text-[color:var(--cp-text)]">
             {/* Puan sağda bir kez yazar; çipte tekrar edilmez ("Klasik · 10 puan … 10 puan"). */}
             {questionTypeChip(type)}
           </span>
@@ -515,7 +515,7 @@ export function ParityExamRunner({
           <button
             type="button"
             className={cn(
-              "inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm",
+              "mock-exam-tool mock-exam-flag inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm",
               flagged.has(current.id)
                 ? "text-[color:#f59e0b]"
                 : "text-[color:var(--cp-muted)] hover:bg-white/5",
@@ -528,7 +528,7 @@ export function ParityExamRunner({
           </button>
           <button
             type="button"
-            className="inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm text-[color:var(--cp-muted)] hover:bg-white/5"
+            className="mock-exam-tool inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm text-[color:var(--cp-muted)] hover:bg-white/5"
             aria-label={speaking ? "Dinlemeyi durdur" : "Soruyu dinle"}
             onClick={speak}
           >
@@ -595,8 +595,10 @@ export function ParityExamRunner({
                 <button
                   key={opt}
                   type="button"
+                  // P10/P11: ortak şık kancası; bayrak açıkken dolu eylem rengi yerine basamak rengi.
+                  data-cx-option={on ? "selected" : "idle"}
                   className={cn(
-                    "w-full rounded-full px-5 py-3 text-[15px] font-semibold transition-colors",
+                    "mock-exam-tf w-full rounded-full px-5 py-3 text-[15px] font-semibold transition-colors",
                     on
                       ? "bg-action text-white"
                       : "border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)]",
@@ -612,7 +614,7 @@ export function ParityExamRunner({
             <input
               type="text"
               inputMode="decimal"
-              className="h-12 w-full rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 text-[15px]"
+              className="mock-exam-numeric h-12 w-full rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 text-[15px]"
               placeholder="Sayısal cevap"
               // Faz 3 (20 Kasım 2026): yer tutucu ad değildir; alanın adı hangi sorunun cevabı olduğunu söyler.
               aria-label={`Soru ${index + 1} için sayısal cevabın`}
@@ -647,7 +649,7 @@ export function ParityExamRunner({
         <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
           <button
             type="button"
-            className="inline-flex h-12 items-center gap-1 rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 text-sm font-semibold disabled:opacity-45"
+            className="mock-exam-prev inline-flex h-12 items-center gap-1 rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 text-sm font-semibold disabled:opacity-45"
             disabled={index === 0}
             onClick={() => goTo(index - 1)}
           >
@@ -684,11 +686,11 @@ export function ParityExamRunner({
 
       {/* Harita */}
       {showMap ? (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/50" role="dialog" aria-modal>
-          <div className="flex h-full w-full max-w-[360px] flex-col bg-[color:var(--cp-bg)] p-4 shadow-xl">
+        <div className="mock-exam-map-scrim fixed inset-0 z-40 flex justify-end bg-black/50" role="dialog" aria-modal>
+          <div className="mock-exam-map flex h-full w-full max-w-[360px] flex-col bg-[color:var(--cp-bg)] p-4 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-semibold">Soru haritası</h2>
-              <button type="button" className="text-sm text-[color:var(--cp-muted)]" onClick={() => setShowMap(false)}>
+              <button type="button" className="mock-exam-map-close text-sm text-[color:var(--cp-muted)]" onClick={() => setShowMap(false)}>
                 Kapat
               </button>
             </div>
@@ -706,8 +708,11 @@ export function ParityExamRunner({
                   <button
                     key={q.id}
                     type="button"
+                    // P11: görünüm kancaları (geçerli ve yanıtlı soru); renkler bayrak açıkken token'dan.
+                    data-current={i === index ? "" : undefined}
+                    data-answered={has ? "" : undefined}
                     className={cn(
-                      "relative flex h-11 w-11 items-center justify-center rounded-xl text-sm font-semibold",
+                      "mock-exam-cell relative flex h-11 w-11 items-center justify-center rounded-xl text-sm font-semibold",
                       i === index && "ring-2 ring-white",
                       has
                         ? "bg-[color:color-mix(in_srgb,var(--c-action)_20%,transparent)]"
@@ -720,7 +725,7 @@ export function ParityExamRunner({
                   >
                     {i + 1}
                     {flagged.has(q.id) ? (
-                      <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[color:#f59e0b]" />
+                      <span className="mock-exam-flagdot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[color:#f59e0b]" />
                     ) : null}
                   </button>
                 );
@@ -767,8 +772,8 @@ export function ParityExamRunner({
       ) : null}
 
       {timeUp ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" role="alertdialog">
-          <div className="rounded-2xl bg-[color:var(--cp-surface)] p-8 text-center">
+        <div className="mock-exam-modal-scrim fixed inset-0 z-50 flex items-center justify-center bg-black/70" role="alertdialog">
+          <div className="mock-exam-modal rounded-2xl bg-[color:var(--cp-surface)] p-8 text-center">
             <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-action" />
             <h2 className="text-xl font-semibold">Süre doldu</h2>
             <p className="mt-2 text-sm text-[color:var(--cp-muted)]">Cevapların gönderiliyor…</p>
@@ -812,8 +817,8 @@ function Modal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal>
-      <div className="w-full max-w-md rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-6">
+    <div className="mock-exam-modal-scrim fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal>
+      <div className="mock-exam-modal w-full max-w-md rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-6">
         <h2 className="text-lg font-semibold">{title}</h2>
         <p className="mt-2 text-sm leading-relaxed text-[color:var(--cp-muted)]">{body}</p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
@@ -829,8 +834,9 @@ function Modal({
           </button>
           <button
             type="button"
+            data-danger={dangerSecondary ? "" : undefined}
             className={cn(
-              "h-11 flex-1 rounded-xl border px-5 text-sm font-semibold",
+              "mock-exam-modal-secondary h-11 flex-1 rounded-xl border px-5 text-sm font-semibold",
               dangerSecondary
                 ? "border-[color:var(--pm-danger,#ef4444)] text-[color:var(--pm-danger,#ef4444)]"
                 : "border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)]",

@@ -6,6 +6,23 @@ import { examResultBar, EXAM_RESULT_COPY } from "@/lib/learning/mock-exam/result
 
 const read = (path: string) => readFileSync(path, "utf8");
 
+/** Seçici listesini yalnız parantez dışındaki virgüllerden böler. */
+function topLevelSelectors(selector: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of selector) {
+    if (ch === "(") depth += 1;
+    if (ch === ")") depth -= 1;
+    if (ch === "," && depth === 0) {
+      parts.push(current);
+      current = "";
+    } else current += ch;
+  }
+  parts.push(current);
+  return parts;
+}
+
 describe("soru başına çubuk", () => {
   it("soru sırasıyla; değerlendirmesi olmayan soru boş; etiket sayıları söyler", () => {
     const bar = examResultBar(["q1", "q2", "q3", "q4"], [
@@ -32,7 +49,9 @@ describe("sayfalar", () => {
     const page = read("src/app/deneme-sinavlari/[prepId]/sonuc/page.tsx");
     expect(page).toContain('uiV2("deneme", user.id)');
     expect(page).toMatch(/deneme && attempt\?\.exam_id\s*\?\s*await supabase\.from\("practice_exam_questions"\)/);
-    expect(page).toContain("{deneme ? (\n          <ExamResultV2");
+    // Girinti ve satır sonundan bağımsız (18 Aralık 2026: gövde UiScope ile sarıldı, girinti iki boşluk arttı).
+    expect(page).toMatch(/\{deneme \? \(\s*<ExamResultV2/);
+    expect(page).toContain('<UiScope keys={deneme ? ["deneme"] : []}>');
     expect(page).toContain("?filtre=yanlis");
     expect(EXAM_RESULT_COPY.study).toBe("Yanlışlarımı çalış");
     // Ana düğme tek: öbür yollar sade bağlantı.
@@ -53,14 +72,34 @@ describe("görünüm", () => {
   const css = read("src/styles/ui-v2-deneme.css").replace(/\/\*[\s\S]*?\*\//g, "");
   it("koşucu ve inceleme kuralları yalnız sarmalayıcı altında; bulanıklık ve sonsuz yanıp sönme kalkar", () => {
     for (const rule of css.split("}").map((r) => r.trim()).filter((r) => r.includes("{"))) {
-      const selector = rule.slice(0, rule.indexOf("{")).trim();
-      if (selector.startsWith(".cx-exam-result")) continue;
-      for (const part of selector.split(",")) expect(part.trim()).toMatch(/^\[data-ui~="deneme"\] /);
+      // @media bloğunun içindeki kural da kapsam altında olmalı (18 Aralık 2026: dokunmatik ve telefon kuralları).
+      const selector = rule
+        .slice(0, rule.lastIndexOf("{"))
+        .replace(/^@media[^{]*\{/, "")
+        .trim();
+      // Sonuç kuralları da sarmalayıcı altında (18 Aralık 2026: sonuç sayfası UiScope ile sarıldı). Seçici listesi
+      // yalnız en dış virgüllerden bölünür (`:is(a, b)` içindeki virgül ayrı seçici değil).
+      for (const part of topLevelSelectors(selector)) expect(part.trim()).toMatch(/^\[data-ui~="deneme"\] /);
     }
     expect(css).toMatch(/\.mock-exam-topbar \{[\s\S]*?backdrop-filter: none/);
     expect(css).toMatch(/\.exam-review-hero,[\s\S]*?backdrop-filter: none/);
     expect(css).toMatch(/\[data-timer="urgent"\] \{[\s\S]*?animation: none/);
-    expect(css).toMatch(/\.mock-exam-progress \{[\s\S]*?height: 6px/);
+    // 6 px token'dan (--cx-progress-h, 18 Aralık 2026: ham px yerine token).
+    expect(css).toMatch(/\.mock-exam-progress \{[\s\S]*?height: var\(--cx-progress-h\)/);
+  });
+  it("tasarım sistemi: token, tek ana eylem, odak, num-l gradyan rakam (18 Aralık 2026)", () => {
+    // Ham renk ve token yedeği yok; ham px yalnız odak halkası (1 px / 3 px) ve kırılma noktası.
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(css).not.toMatch(/var\(--[a-z0-9-]+,/);
+    const px = css.replace(/outline: 1px|outline-offset: 3px|@media \(max-width: \d+px\)/g, "").match(/\d+px/g);
+    expect(px).toBeNull();
+    expect(css).toMatch(/:focus-visible \{\s*outline: 1px solid var\(--cx-focus\);\s*outline-offset: 3px;/);
+    expect(css).toMatch(/\.cx-exam-result-cta \{[\s\S]*?background: var\(--cx-gradient-brand\);[\s\S]*?color: var\(--cx-text-on-brand\);/);
+    // Anlam rengi eşlemeleri tam sınıf sözcüğüyle: `hover:` önekli ve saydam varyantlar yakalanmaz.
+    expect(css).not.toMatch(/\[class\*="(text|bg)-(emerald|rose|amber|violet)-(\d+)?"\]/);
+    const page = read("src/app/deneme-sinavlari/[prepId]/sonuc/page.tsx");
+    expect(page).toContain('className="cx-exam-result-score cx-t-num-l"');
+    expect(read("src/components/parity/exam-question-review-client.tsx")).toContain("data-cx-option={answerOptionState({");
   });
   it("açık uçlu cevap yazılırken alt çubuk akışa iner", () => {
     expect(css).toMatch(/\.mock-exam-root:has\(\.mock-exam-answer:focus\) \.mock-exam-footer \{\s*position: static/);
