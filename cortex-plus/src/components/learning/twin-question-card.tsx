@@ -122,6 +122,7 @@ export function TwinQuestionCard({ attemptId, index, demo }: { attemptId: string
           const on = picked.includes(option);
           const right = done && result.correctOptions.includes(option);
           const wrongPick = done && on && !right;
+          const optionState = answerOptionState({ revealed: Boolean(done), selected: on, correct: Boolean(right), multi: question.multi });
           return (
             <button
               key={option}
@@ -139,12 +140,16 @@ export function TwinQuestionCard({ attemptId, index, demo }: { attemptId: string
               }
             >
               <span className="cp-twin-letter" data-cx-letter="">
-                {String.fromCharCode(65 + optionIndex)}
+                {/* P10 (ui.v2.sik): bayrak açıkken durum rozette (✓ ✕, kaçırılanda yeşil ✓); kapalıyken harf. */}
+                {sik && (optionState === "right" || optionState === "missed") ? (
+                  <Check className="h-4 w-4" aria-hidden />
+                ) : sik && optionState === "wrong" ? (
+                  <X className="h-4 w-4" aria-hidden />
+                ) : (
+                  String.fromCharCode(65 + optionIndex)
+                )}
               </span>
-              <AnswerOptionStatus
-                state={answerOptionState({ revealed: Boolean(done), selected: on, correct: Boolean(right), multi: question.multi })}
-                on={sik}
-              />
+              <AnswerOptionStatus state={optionState} on={sik} />
               <span className="min-w-0 flex-1">
                 <RichBody text={option} />
               </span>
