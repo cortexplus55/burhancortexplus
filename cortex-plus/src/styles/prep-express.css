@@ -1,0 +1,69 @@
+/* K5 Ekspres mod kartı (18 Aralık 2026, bayrak express_mode). Tasarım sistemi: yalnız token (boşluk --cx-space-*,
+   yazı --cx-t-*, dokunma --cx-tap-min); kart kenarlıksız bg-1, köşe 24; düğme cam (ekranın tek marka düğmesi hazırlık
+   sayfasının "Devam et" kartında); odak 1 px cx-focus, 3 px aralık (depo kuralı, token yok); telefonda dokunma ≥ 44 px,
+   en küçük yazı 11 px. */
+
+.cp-prep-express {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--cx-space-12);
+  box-sizing: border-box;
+  width: min(100%, 36rem);
+  margin: 0 auto var(--cx-space-16);
+  padding: var(--cx-space-20);
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-primary);
+}
+
+.cp-prep-express-title {
+  display: flex;
+  align-items: center;
+  gap: var(--cx-space-8);
+  margin: 0;
+  font: var(--cx-t-title-m);
+  letter-spacing: var(--cx-ls-heading);
+  text-wrap: balance;
+}
+
+.cp-prep-express-icon {
+  /* Simge 20 px (boşluk ölçeğindeki 20 px basamağı). */
+  width: var(--cx-space-20);
+  height: var(--cx-space-20);
+  flex: none;
+}
+
+.cp-prep-express-note {
+  margin: 0;
+  font: var(--cx-t-body-14);
+  color: var(--cx-text-secondary);
+}
+
+.cp-prep-express-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--cx-tap-min);
+  padding: var(--cx-space-10) var(--cx-space-20);
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  font: var(--cx-t-button-l);
+  cursor: pointer;
+}
+
+.cp-prep-express-go:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+.cp-prep-express-go:disabled {
+  cursor: progress;
+  opacity: 0.72;
+}
+
+.cp-prep-express-error {
+  margin: 0;
+  font: var(--cx-t-body-14);
+  color: var(--cx-danger);
+}

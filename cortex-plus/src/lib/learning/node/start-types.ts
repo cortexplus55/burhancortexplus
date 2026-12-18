@@ -28,4 +28,9 @@ export type StartLocals = {
   finalFill: FinalFill | null;
   retargetedTopic: string | null;
   quizLesson: LessonQuizContext | null;
+  /**
+   * K5 Ekspres mod (bayrak `express_mode`): işaretli ders düğümü (`session_meta.express`) ve bayrak öğrencinin hesabında
+   * açık. Kısa ders öğretmen motorundan yazılır (havuz dersi uzun; atlanır). Yoksa açılış bugünkü gibi.
+   */
+  expressLesson?: boolean;
 };

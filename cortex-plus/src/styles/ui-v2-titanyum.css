@@ -60,6 +60,8 @@
     [data-ui~="kurulum"] .apw .apw-cta,
     [data-ui~="ogretmen"] .cp-send,
     [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
     [data-ui~="tekrar"] .tf-focus-next
   ):not(:disabled, [aria-disabled="true"]) {
@@ -106,6 +108,8 @@
     [data-ui~="kurulum"] .apw .apw-cta,
     [data-ui~="ogretmen"] .cp-send,
     [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
     [data-ui~="tekrar"] .tf-focus-next
   ):is(:disabled, [aria-disabled="true"]) {
@@ -140,6 +144,8 @@
     [data-ui~="kurulum"] .apw .apw-cta,
     [data-ui~="ogretmen"] .cp-send,
     [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
     [data-ui~="tekrar"] .tf-focus-next
   ):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
@@ -171,6 +177,8 @@
     [data-ui~="kurulum"] .apw .apw-cta,
     [data-ui~="ogretmen"] .cp-send,
     [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
     [data-ui~="tekrar"] .tf-focus-next
   ):not(:disabled, [aria-disabled="true"]):is([data-calm] *, [data-calm]) {
@@ -200,6 +208,8 @@
       [data-ui~="kurulum"] .apw .apw-cta,
       [data-ui~="ogretmen"] .cp-send,
       [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+      [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+      [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
       [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
       [data-ui~="tekrar"] .tf-focus-next
     ):not(:disabled, [aria-disabled="true"]) {

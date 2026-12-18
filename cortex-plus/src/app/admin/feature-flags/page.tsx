@@ -108,6 +108,12 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca sıradaki adım kuralla seçilir (sınav çok yakınsa en zayıf ünite ya da yazılı deneme; önkoşul ünitedeki açık zayıflık; tekrarı gelmiş kartlar; son testi eşiğin altında kalan ünite; yoksa planın sıradaki adımı) ve tek cümlelik gerekçesiyle kaydedilir. Ekran bugünkü sırayı gösterir; günlük bakım turu kural dağılımını ve bugünkü yolla uyuşmayı günlüğe yazar. Tek hazırlık puanı (prep_engine_state) de açık olmalı. Model çağrısı ve kredi yok.",
   },
   {
+    key: "express_mode",
+    label: "Ekspres mod (K5)",
+    description:
+      "Açıkken (öğrencinin hesabında) sınava 2 gün ya da daha az kalınca hazırlık sayfasında \"Ekspres modu aç\" kartı çıkar: henüz hazır olmayan konular için yaklaşık 5 dakikalık kısa ders ve soru seti, en sonda Sınav Sabahı Kağıdı. Sırayı sıradaki adım kuralı seçer (sınav yakın: hazır olmayan en düşük puanlı ünite); ünite puanı için prep_engine_state de açık olmalı, puan yoksa üniteler yol sırasıyla gelir. Ekspres adımlar yolda kendi bölümünde (\"⚡ Ekspres mod\") durur. Kısa ders aynı öğretmen hattından ve hafif doğrulayıcıdan geçer; hocanın sayı kuralı aynen. Kredi her adımda normal tarifeyle düşer. Göç yok. Kapatırsan kart kalkar ve yeni ekspres adım eklenmez; yolda kalan ekspres dersler açılınca normal uzunlukta ders olarak yazılır (adları ve yoldaki \"~5 dk\" yazısı kalır).",
+  },
+  {
     key: "prep_engine_state",
     label: "Hazırlık Motoru: tek hazırlık puanı (gölge, A6)",
     description:
@@ -237,6 +243,12 @@ const KNOWN = [
     key: "ui.v2.kullanim",
     label: "Yeni görünüm · Kredi ve kullanım, kilitler (K2)",
     description: "Açıkken Kredi ve Kullanım sayfası tek doluluk çubuğu ve dönemde neye kaç kredi gittiğini gösterir; pahalı düğmelerde kredi etiketi çıkar; ücretsiz planın kilitli işleri (podcast, video, sözlü, yazılı ve ikiz deneme, sınav sabahı kağıdı) kartlarda baştan kilit rozetiyle görünür ve dokununca Go ile Pro seçen sade pencere açılır; kredi yetmezse pencere işin bedelini, bakiyeni ve varsa daha ucuz yolu yazar; veli ödeme bağlantısı pencerelerde de çıkar. Kilit rozeti yalnız yeni ücretsiz plan (free_daily_credits) bu hesapta açıksa görünür. Fiyat, kredi ve ödeme akışı değişmez.",
+  },
+  {
+    key: "ui.v2.odeme",
+    label: "Yeni görünüm · Ödeme ekranı sade (P13)",
+    description:
+      "Açıkken /pay'de koyu temadaki açık yeşil bilgi bandı nötr satıra döner, başlık kartlarla hizalanır, paket kartları alt alta, seçili kartın çerçevesi imza gradyanı, ekranda tek marka düğmesi (seçili ya da önerilen paket); Plus altın, Sigma kırmızı işaret. Fiyat, kredi, paket ve ödeme akışı değişmez; uygulamada yine yalnız mağaza aboneliği. Önce iPhone ve Android'de /pay'i aç (satın almayı tamamlama), alt düğme ev çizgisinin üstünde mi bak.",
   },
   {
     key: "ui.v2.sakin",

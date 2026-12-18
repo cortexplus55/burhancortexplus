@@ -187,6 +187,8 @@ describe("ana düğme listesi", () => {
     "[data-ui~=\"kurulum\"] .apw .apw-cta",
     "[data-ui~=\"ogretmen\"] .cp-send",
     "[data-ui~=\"pay\"] #planlar .cs-pay-card--recommended [data-cx-main=\"plus\"], [data-ui~=\"pay\"] #planlar [data-cx-picked=\"week\"] [data-cx-main=\"week\"], [data-ui~=\"pay\"] #planlar [data-cx-picked=\"sigma\"] [data-cx-main=\"sigma\"]",
+    "[data-ui~=\"odeme\"] #planlar #paketler .cs-pay-card[data-cx-picked] [data-cx-main]:not(:disabled), [data-ui~=\"odeme\"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main]:not(:disabled)",
+    "[data-ui~=\"odeme\"] #planlar #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]:not(:disabled)",
     "[data-ui~=\"studyoTek\"] .ls-cta",
     "[data-ui~=\"studyoTek\"] .ls-studio :is(a, button)[class*=\"bg-[var(--ls-accent\"]",
     "[data-ui~=\"studyoTek\"] .ls-studio .gw-primary",
