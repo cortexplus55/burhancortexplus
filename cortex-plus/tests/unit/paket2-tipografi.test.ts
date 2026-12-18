@@ -160,8 +160,7 @@ describe("etiket, rozet ve üst yazı ≥ 12 px", () => {
   const LABELS: Array<[string, string]> = [
     ["parity-shell.css", ".cp-sor-bottomnav-link"],
     ["landing.css", ".lp-eyebrow"],
-    ["landing.css", ".lp-note-pdf"],
-    ["landing.css", ".lp-note-tip span"],
+    // P14 (18 Aralık 2026): eski ana sayfa sahnesinin .lp-note-pdf ve .lp-note-tip kuralları kullanılmadığı için silindi.
     ["cinematic-home.css", ":is(.cinematic-home, .cinematic-marketing) .mk-phone-sub"],
     ["cinematic-home.css", ":is(.cinematic-home, .cinematic-marketing) .mk-eyebrow"],
   ];

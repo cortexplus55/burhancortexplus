@@ -78,7 +78,7 @@ describe("İçeriğe atla", () => {
 describe("tek <main>", () => {
   it("öğrenci ve pazarlama kabuğunun <main>'i ana içerik kimliğini taşır", () => {
     expect(read("src/components/parity/sor-shell.tsx")).toContain('<main id={MAIN_CONTENT_ID} className={cn("cp-sor-main"');
-    expect(read("src/components/parity/marketing.tsx")).toContain('<main id={MAIN_CONTENT_ID} className="min-w-0 flex-1">');
+    expect(read("src/components/parity/marketing-shell.tsx")).toContain('<main id={MAIN_CONTENT_ID} className="min-w-0 flex-1">');
   });
 
   it("<main> yalnız kabuklarda ve kabuksuz tek sayfalarda; kabuğun içindeki bileşen <main> yazmaz", () => {
@@ -87,7 +87,7 @@ describe("tek <main>", () => {
       "src/components/parity/sor-shell.tsx",
       // Anında iskelet (4 Aralık 2026): sayfa gelene kadar kabuğun yerini tutar, kabukla aynı <main>.
       "src/components/parity/shell-skeleton.tsx",
-      "src/components/parity/marketing.tsx",
+      "src/components/parity/marketing-shell.tsx",
       "src/components/layout/signup-premium-shell.tsx",
       "src/components/billing/veli/parent-pay-shell.tsx",
       "src/components/level-check/guest-quick-scan.tsx",

@@ -275,6 +275,12 @@ const KNOWN = [
       "Açıkken konu testi, ders içi test, deneme, düello, günü gelen tekrar, stüdyo testi ve ikiz soru aynı şıkkı çizer: hap, en az 56 px, solda 40 px harf rozeti; doğru yeşil, yanlış kırmızı, kaçırılan doğru kehribar değil yeşil işaretli; cevaptan sonra ekran okuyucuya \"Doğru / Yanlış / Kaçırıldı\". Şık sayısı ve notlama değişmez. Önce iPhone ve Android'de bir konu testi çöz: dokunma alanı ve doğru/yanlış renkleri.",
   },
   {
+    key: "ui.v2.tanitim",
+    label: "Yeni görünüm · Tanıtım sayfaları (P14)",
+    description:
+      "Açıkken tanıtım sayfalarında üst çubuğun kayıt düğmesi öbür kayıt düğmeleriyle aynı etiketi taşır ve ikincil hap olur (ekranda tek ana düğme sayfanınki); ana sayfa ve Özellikler kredi tablosunu tekrar etmez, Fiyatlandırma'daki tabloya bağlanır; ana sayfanın ilk ekranında fotoğraftan çözüm ve tahtada anlatım tek cümleyle yazar; Telefondan kullanım ve Hakkımızda metinleri bugünkü kredi düzenini anlatır. Fiyat, kredi ve hukuki metin değişmez. Önce telefonda (320 ve 390 px) ana sayfayı aç: üst çubuk taşmıyor mu bak.",
+  },
+  {
     key: "ui.v2.plan",
     label: "Yeni görünüm · Paket adları ve plan kimliği (P8)",
     description: "Açıkken paketler her yerde yeni adlarıyla görünür (Go, Pro, Elite; Ücretsiz aynı): profil kapsülü ve kartı, kilit etiketi. Ücretsizde üst çubukta kredi göstergesinin yanında zayıf \"Pro'ya geç\" (telefonda gizli); Pro sayfalarındaki altın-mor parıltı kalkar; Abonelik sayfasında Elite simgesi kırmızı. Fiyat, kredi ve ürün kimlikleri değişmez. Kapatınca anında bugünkü görünüme döner.",

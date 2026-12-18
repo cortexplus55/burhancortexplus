@@ -57,6 +57,12 @@ export const HOME_COPY = {
  * Hediye, paket bazlı özellik kilidi yok. Notu olmayan öğrencinin yolu (hazır müfredat) ve örnek ders aynı satırda
  * bağlantı. Kabul edilen türler birinci adımın bırakma alanında yazılı (`JOURNEY_FILE.dropLine`).
  */
+/**
+ * P14 eki (`ui.v2.tanitim`, 18 Aralık 2026): ilk ekranda fotoğraftan soru çözümü ve "Tahtada anlat" tek cümleyle. İkisi de
+ * bugün çalışıyor (Soru Çöz ve öğretmenin tahtası); bedelleri kredi tablosunda.
+ */
+export const HERO_SOLVE_LINE = "Sorunun fotoğrafını çek, adım adım çözülsün; istersen öğretmenin tahtada çizerek anlatsın.";
+
 export const HERO_FOOT = {
   // Tek satır (4 Aralık 2026): "Onaylı hesaba …" 820 px'te satırı ikiye kırıyordu; koşul plan kartında ve SSS'de yazılı.
   facts: [WELCOME_GIFT, "Her özellik kredinle açık"],

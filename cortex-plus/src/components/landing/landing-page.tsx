@@ -7,7 +7,7 @@ import { ReferralCapture } from "@/components/landing/referral-capture";
 import { LandingDuel } from "@/components/landing/landing-duel";
 import { TestimonialsSection } from "@/components/landing/testimonials-section";
 import type { PublicTestimonial } from "@/lib/feedback/testimonials";
-import { CreditCostTable } from "@/components/marketing/credit-cost-table";
+import { CreditCostTable, CreditTableLink } from "@/components/marketing/credit-cost-table";
 import {
   FAQ,
   FAQ_MORE,
@@ -73,10 +73,13 @@ function grant(slug: string): PlanCreditGrant {
 export function LandingPage({
   prices,
   testimonials = [],
+  tanitim = false,
 }: {
   prices: LandingPrices;
   /** Onaylı ve izni süren öğrenci yorumları (L-4); üçten azsa bölüm çizilmez. */
   testimonials?: readonly PublicTestimonial[];
+  /** P14 (`ui.v2.tanitim`): ilk ekranda çözüm cümlesi; kredi tablosu yerine Fiyatlandırma'ya bağlantı. */
+  tanitim?: boolean;
 }) {
   // Merkezi Kredi (3 Aralık 2026): paket metni tek merkezden (`free-tier-copy.ts`, sayılar `config.ts`); adet vaadi yok.
   const copy = HOME_COPY.plans;
@@ -91,7 +94,7 @@ export function LandingPage({
       {/* Paylaşım kartının QR'ı buraya gelir (`/?ref=<kod>`, L-3): kod kayda taşınsın diye sekme belleğine yazılır. */}
       <ReferralCapture />
       {/* Kahraman, sekmeler ve kokpit tek durumda: sekme kayıt bağlantısını ve turun bağlamını da değiştirir. */}
-      <AudienceHero />
+      <AudienceHero tanitim={tanitim} />
 
       <LandingDuel />
 
@@ -170,7 +173,7 @@ export function LandingPage({
             {copy.pools} {copy.noLock}
           </p>
 
-          <CreditCostTable id="lp-credit-table" />
+          {tanitim ? <CreditTableLink /> : <CreditCostTable id="lp-credit-table" />}
 
           {/* Faz 9 (20 Kasım 2026): üç paragraflık güvence listesi yerine tek satır, üç simgeli öğe. */}
           <ul className="lp-trustline" aria-label="Güvenceler" data-testid="trust-line">
