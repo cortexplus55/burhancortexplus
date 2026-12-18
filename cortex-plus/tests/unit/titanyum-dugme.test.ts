@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 /*
   Titanyum ana düğme (18 Aralık 2026, ürün sahibinin seçimi "Fırçalanmış titanyum"; bayrak ui.v2.titanyum, kapalı).
   Bekçiler: kurallar yalnız bayrak kökünün altında ve mobil uygulamada etkisiz; yeni bir `--cx-gradient-brand` ana
-  düğmesi eklenirse listeye alınmadan geçemez; hareket azaltma ve sakin kipte ışık durur; yazı okunur.
+  düğmesi eklenirse listeye alınmadan geçemez; hareket azaltmada ışık durur, sakin kipte sürer; yazı okunur.
+  İkinci kat (18 Aralık 2026, "Bütün butonlar titanyum olsun"): öbür dolgulu eylem düğmeleri titanyum ama ışıksız.
 */
 
 const read = (file: string) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
@@ -75,6 +76,16 @@ root.walkRules((rule) => {
   if (rule.selector === ":root") return;
   scopedRules.push(rule);
 });
+/** Ana düğme katı (ışıklı) ve ikinci kat (ışıksız) kuralları. */
+const mainRules = scopedRules.filter((r) => buttonList(r.selector).includes(".cx-brand"));
+const secondRules = scopedRules.filter((r) => buttonList(r.selector).includes("a.cortex-premium-btn-primary"));
+const declOf = (rule: postcss.Rule, prop: string) => {
+  let value = "";
+  rule.walkDecls(prop, (d) => {
+    value = d.value;
+  });
+  return value.replace(/\s+/g, " ").trim();
+};
 
 describe("bayrak", () => {
   it("anahtar tanımlı, panelde Türkçe satırı var", () => {
@@ -121,9 +132,52 @@ describe("kurallar", () => {
     }
   });
 
-  it("dört kuralın ana düğme listesi aynı", () => {
-    const lists = scopedRules.map((rule) => buttonList(rule.selector).join(" | "));
-    expect(new Set(lists).size).toBe(1);
+  it("her kural ya ana düğme katında ya ikinci katta; her katın listesi kendi içinde aynı", () => {
+    expect(mainRules.length).toBeGreaterThanOrEqual(5);
+    expect(secondRules.length).toBe(2);
+    expect(mainRules.length + secondRules.length).toBe(scopedRules.length);
+    expect(new Set(mainRules.map((r) => buttonList(r.selector).join(" | "))).size).toBe(1);
+    expect(new Set(secondRules.map((r) => buttonList(r.selector).join(" | "))).size).toBe(1);
+  });
+
+  it("ikinci kat ışıksız: dönen kenar ve parıltı yok, kenar sabit gümüş; ana düğme kurallarından önce", () => {
+    const [open, closed] = secondRules;
+    expect(norm(open.selector)).toMatch(/:not\(:disabled, \[aria-disabled="true"\], \.cx-glass, \.is-glass\)$/);
+    expect(declOf(open, "animation")).toBe("none");
+    expect(declOf(open, "background")).not.toContain("conic-gradient");
+    expect(declOf(open, "background")).not.toContain("--cx-ti-s");
+    expect(declOf(open, "background")).toContain("var(--cx-ti-chrome) padding-box");
+    expect(declOf(open, "color")).toBe("#ffffff");
+    expect(declOf(closed, "animation")).toBe("none");
+    expect(scopedRules.indexOf(closed)).toBeLessThan(scopedRules.indexOf(mainRules[0]));
+  });
+
+  it("ikinci kat ana düğme listesiyle çakışmaz; ana düğme seçicisi daha özgül (aynı öğede onun kuralı kazanır)", () => {
+    const main = buttonList(mainRules[0].selector);
+    const second = buttonList(secondRules[0].selector);
+    for (const item of second) expect(main, item).not.toContain(item);
+    // Ana katın listesinde kimlik seçicisi var: :is() en özgül argümanın özgüllüğünü aldığı için ana kural kazanır.
+    expect(main.join(" ")).toContain("#planlar");
+    expect(second.join(" ")).not.toContain("#");
+  });
+
+  it("ikinci kat bütün dolgulu eylem düğmelerini kapsar; giriş sağlayıcıları ve gezinme dışarıda", () => {
+    const second = buttonList(secondRules[0].selector).join(" ");
+    for (const must of [
+      "a.cortex-premium-btn-primary",
+      ".cs-btn-primary",
+      ".cp-duel-primary",
+      '[data-slot="button"][data-variant="brand"]',
+      ".cx-pp-gold",
+      ".lp-btn--plus",
+      ".cp-path-jump",
+      ".cp-prep-card-go",
+    ]) {
+      expect(second, must).toContain(must);
+    }
+    for (const banned of [".cp-sor-bottomnav", ".cx-store-buy", ".cx-lock-action", "bg-white", ".apw-quick-btn", ".cp-chip"]) {
+      expect(second).not.toContain(banned);
+    }
   });
 
   it("açık düğmede kenar ışığı ve parıltı; kapalı düğmede yok", () => {
@@ -145,8 +199,10 @@ describe("kurallar", () => {
     expect(decl(closed!, "animation")).toBe("none");
   });
 
-  it("hareket azaltma, sakin kip ve tanıtım üst çubuğunda ışık durur; bu kural üzerine gelme kuralından sonra", () => {
-    const calmIndex = scopedRules.findIndex((r) => norm(r.selector).endsWith(":is([data-calm] *, [data-calm], .mkh-cta)"));
+  it("hareket azaltmada ve tanıtım üst çubuğunda ışık durur, sakin kipte sürer; bu kural üzerine gelme kuralından sonra", () => {
+    // Ürün sahibinin seçimi (18 Aralık 2026): sakin kip (ui.v2.sakin) ana düğmenin ışığını durdurmaz.
+    expect(css).not.toMatch(/\[data-calm\]/);
+    const calmIndex = scopedRules.findIndex((r) => norm(r.selector).endsWith(":not(:disabled, [aria-disabled=\"true\"]).mkh-cta"));
     const hoverIndex = scopedRules.findIndex((r) => norm(r.selector).endsWith(":is(:hover, :focus-visible)"));
     expect(calmIndex).toBeGreaterThan(hoverIndex);
     expect(hoverIndex).toBeGreaterThan(-1);
@@ -228,12 +284,15 @@ describe("ana düğme listesi", () => {
   });
 
   it("listede mobil uygulamaya özgü ya da ana eylem olmayan düğme yok", () => {
-    const list = buttonList(scopedRules[0].selector).join(" ");
+    const list = buttonList(mainRules[0].selector).join(" ");
     for (const banned of [".cx-store-buy", ".cx-lock-action", ".cx-update-action", ".cx-rv-ptt", ".ls-play-orb"]) {
       expect(list).not.toContain(banned);
     }
     // Öğretmen ekranının tek eylem düğmesi yalnız "Gönder" kipinde marka düğmesidir ("Konuş" beyaz, "Durdur" gri).
     expect(list).toContain('.cx-v3-action[data-mode="send"]');
+    // Sonuç ekranının ve "Hazırsın" ekranının tek ana eylemi de ışıklı.
+    expect(list).toContain(".cx-result-btn.is-brand");
+    expect(list).toContain(".cp-report-btn--primary");
   });
 });
 
