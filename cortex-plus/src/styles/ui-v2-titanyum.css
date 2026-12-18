@@ -6,7 +6,8 @@
   yüzeyden geçen yumuşak parıltı (açılışta, 8 sn'de bir, üzerine gelince ya da klavyeyle odaklanınca bir tur).
 
   - Mobil uygulama (`html.cx-native`) beyaz hap kalır; bu dosya orada hiçbir şey yapmaz.
-  - "Hareketi azalt" ve sakin kip (`data-calm`, ui.v2.sakin) açıkken ışık ve parıltı durur; düğme metal kalır.
+  - "Hareketi azalt" açıkken ışık ve parıltı durur; düğme metal kalır. Sakin kip (`data-calm`, ui.v2.sakin) ana düğmenin
+    ışığını durdurmaz (ürün sahibinin seçimi, 18 Aralık 2026).
   - Kapalı düğme (`:disabled`, `aria-disabled`) metal ama sönük; ışık ve parıltı yok.
   - Yazı alanında beyaz yazı en az 6,4:1; parıltının tepesinde 4,8:1.
   - Kenar ışığı düğmenin kendi 1,5 px'lik saydam kenarındaki katmanda (border-box): sözde öğe kullanılmaz, çünkü bazı
@@ -38,6 +39,157 @@
   --cx-ti-sheen: rgb(255 255 255 / 0.12);
 }
 
+
+/*
+  İkinci kat (ürün sahibinin isteği, 18 Aralık 2026: "Bütün butonlar titanyum olsun"): ekrandaki öbür bütün dolgulu eylem
+  düğmeleri (mavi, mor, altın, beyaz) aynı titanyum yüzeyi alır ama ışıksızdır: kenar sabit gümüş, dönen ışık ve parıltı
+  yalnız ana düğmede (yukarıdaki liste; ana düğme bu listedeki bir sınıfı da taşıyorsa onun kuralı kazanır, seçicisi daha
+  özgül). Cam ve zayıf düğmeler, seçili çipler, sekmeler, alt çubuk, Google ve Apple düğmeleri bilerek dışarıda.
+*/
+:is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
+  :is(
+    a.cortex-premium-btn-primary,
+    .cortex-premium-buy,
+    .cs-btn-primary,
+    .cp-duel-primary,
+    .als-cta:not(.als-cta--inline),
+    [data-slot="button"][data-variant="brand"],
+    .cp-cram-print,
+    .cp-cram-go,
+    .cp-prep-share-go,
+    .cp-exam-result-save,
+    .cp-quest-claim,
+    .dm-btn--primary,
+    .cp-legal-btn[data-primary="true"],
+    .lc-cta,
+    .cxm-flow-primary,
+    .cp-exam-coach-form button,
+    .cp-node-result-go,
+    .cp-node-result-actions a.is-primary,
+    .osf-cta,
+    .cp-oral-cta,
+    .cp-oral-mic-btn:not(.is-recording),
+    .cp-paper-primary,
+    .cp-sor-buy,
+    .cp-exam-discover-cta,
+    .cp-subject-add,
+    .cp-subject-add-form button,
+    .cp-wizard-submit,
+    .cp-profile-plan-cta,
+    .cp-prep-card-go,
+    .cp-prep-draft-resume,
+    .cp-prep-basics button:not(.cp-prep-basics-link, .cp-prep-basics-delete),
+    .cp-path-jump,
+    .cp-sor-unanswered button,
+    .tools-deck-go,
+    .cp-empty-action,
+    .cp-docs-primary,
+    .cp-set-hero-edit,
+    .cp-pay-founder-link,
+    .cp-resume-go,
+    .cx-ptray-upload,
+    .cp-prep-due-go,
+    .cp-review-btn--primary,
+    .cp-solver-go,
+    .cp-solver-discuss,
+    .rd-primary,
+    .cx-share-go,
+    .cx-trial-start,
+    .ug-cta,
+    .cp-video-primary,
+    .cp-video-finish,
+    .cp-pod-play,
+    .cx-pp-gold,
+    .lp-btn--plus,
+    .cp-payact__btn--primary,
+    .cx-ws-btn--primary,
+    .cx-v3-action[data-mode="talk"]
+  ):not(:disabled, [aria-disabled="true"], .cx-glass, .is-glass) {
+  border: 1.5px solid transparent;
+  background:
+    var(--cx-ti-brush) 0 0 / 600px 60px padding-box,
+    var(--cx-ti-chrome) padding-box,
+    linear-gradient(180deg, var(--cx-ti-light), var(--cx-ti-rim) 45%, #3a404b 100%) border-box;
+  color: #ffffff;
+  text-shadow:
+    0 -1px 0 rgb(0 0 0 / 0.35),
+    0 1px 0 rgb(255 255 255 / 0.1);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(0 0 0 / 0.3),
+    0 1px 2px rgb(0 0 0 / 0.25),
+    0 10px 24px -12px rgb(0 0 0 / 0.7);
+  animation: none;
+}
+
+/* İkinci katın kapalı düğmesi: ana düğmeyle aynı sönük metal. */
+:is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
+  :is(
+    a.cortex-premium-btn-primary,
+    .cortex-premium-buy,
+    .cs-btn-primary,
+    .cp-duel-primary,
+    .als-cta:not(.als-cta--inline),
+    [data-slot="button"][data-variant="brand"],
+    .cp-cram-print,
+    .cp-cram-go,
+    .cp-prep-share-go,
+    .cp-exam-result-save,
+    .cp-quest-claim,
+    .dm-btn--primary,
+    .cp-legal-btn[data-primary="true"],
+    .lc-cta,
+    .cxm-flow-primary,
+    .cp-exam-coach-form button,
+    .cp-node-result-go,
+    .cp-node-result-actions a.is-primary,
+    .osf-cta,
+    .cp-oral-cta,
+    .cp-oral-mic-btn:not(.is-recording),
+    .cp-paper-primary,
+    .cp-sor-buy,
+    .cp-exam-discover-cta,
+    .cp-subject-add,
+    .cp-subject-add-form button,
+    .cp-wizard-submit,
+    .cp-profile-plan-cta,
+    .cp-prep-card-go,
+    .cp-prep-draft-resume,
+    .cp-prep-basics button:not(.cp-prep-basics-link, .cp-prep-basics-delete),
+    .cp-path-jump,
+    .cp-sor-unanswered button,
+    .tools-deck-go,
+    .cp-empty-action,
+    .cp-docs-primary,
+    .cp-set-hero-edit,
+    .cp-pay-founder-link,
+    .cp-resume-go,
+    .cx-ptray-upload,
+    .cp-prep-due-go,
+    .cp-review-btn--primary,
+    .cp-solver-go,
+    .cp-solver-discuss,
+    .rd-primary,
+    .cx-share-go,
+    .cx-trial-start,
+    .ug-cta,
+    .cp-video-primary,
+    .cp-video-finish,
+    .cp-pod-play,
+    .cx-pp-gold,
+    .lp-btn--plus,
+    .cp-payact__btn--primary,
+    .cx-ws-btn--primary,
+    .cx-v3-action[data-mode="talk"]
+  ):is(:disabled, [aria-disabled="true"]):not(.cx-glass, .is-glass) {
+  background: var(--cx-ti-chrome);
+  color: rgb(255 255 255 / 0.78);
+  text-shadow: none;
+  box-shadow: none;
+  filter: grayscale(1) contrast(0.7) brightness(1.18);
+  animation: none;
+}
+
 :is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
   :is(
     .cx-brand,
@@ -63,7 +215,9 @@
     [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
     [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
-    [data-ui~="tekrar"] .tf-focus-next
+    [data-ui~="tekrar"] .tf-focus-next,
+    .cx-result-btn.is-brand,
+    .cp-report-btn--primary
   ):not(:disabled, [aria-disabled="true"]) {
   border: 1.5px solid transparent;
   background:
@@ -111,7 +265,9 @@
     [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
     [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
-    [data-ui~="tekrar"] .tf-focus-next
+    [data-ui~="tekrar"] .tf-focus-next,
+    .cx-result-btn.is-brand,
+    .cp-report-btn--primary
   ):is(:disabled, [aria-disabled="true"]) {
   background: var(--cx-ti-chrome);
   color: rgb(255 255 255 / 0.78);
@@ -147,7 +303,9 @@
     [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
     [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
-    [data-ui~="tekrar"] .tf-focus-next
+    [data-ui~="tekrar"] .tf-focus-next,
+    .cx-result-btn.is-brand,
+    .cp-report-btn--primary
   ):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
   animation:
     cx-ti-spin 4.2s linear infinite,
@@ -155,8 +313,9 @@
 }
 
 /*
-  Sakin kip ışık ve parıltıyı durdurur; tanıtım üst çubuğunun kayıt düğmesi (`.mkh-cta`) de titanyum ama ışıksız: ekranda
-  tek ışık sayfanın ana düğmesinde kalsın. Bu kural en sonda kalmalı: üzerine gelme kuralını da ezer.
+  Tanıtım üst çubuğunun kayıt düğmesi (`.mkh-cta`) titanyum ama ışıksız: ekranda tek ışık sayfanın ana düğmesinde kalsın.
+  Sakin kip (ui.v2.sakin) ana düğmenin ışığını durdurmaz (ürün sahibinin seçimi, 18 Aralık 2026); "hareketi azalt"
+  durdurur. Bu kural en sonda kalmalı: üzerine gelme kuralını da ezer.
 */
 :is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
   :is(
@@ -183,8 +342,10 @@
     [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
     [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
     [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
-    [data-ui~="tekrar"] .tf-focus-next
-  ):not(:disabled, [aria-disabled="true"]):is([data-calm] *, [data-calm], .mkh-cta) {
+    [data-ui~="tekrar"] .tf-focus-next,
+    .cx-result-btn.is-brand,
+    .cp-report-btn--primary
+  ):not(:disabled, [aria-disabled="true"]).mkh-cta {
   animation: none;
 }
 
@@ -214,7 +375,9 @@
       [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
       [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
       [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
-      [data-ui~="tekrar"] .tf-focus-next
+      [data-ui~="tekrar"] .tf-focus-next,
+      .cx-result-btn.is-brand,
+      .cp-report-btn--primary
     ):not(:disabled, [aria-disabled="true"]) {
     animation: none !important;
   }
