@@ -37,7 +37,7 @@ export async function loadParityShellProps(
   // Faz 2 (madde 2): profil, plan ve kredi özeti oturum bağlamından (istek içinde tek okuma, 45 sn önbellek); seri,
   // kampanya ve son sohbetler aynı turda. Eskiden profil ve sohbet listesi ayrı, sohbet listesi de en sonda sıralı
   // okunuyordu.
-  const [context, streakState, promo, recentConversations, { data: sessionData }, planV2, usageV2] = await Promise.all([
+  const [context, streakState, promo, recentConversations, { data: sessionData }, planV2, usageV2, calm] = await Promise.all([
     getSessionUserContext(userId, { client: supabase }),
     getUserStreakState(supabase, userId),
     loadPromoCampaign(supabase),
@@ -48,6 +48,8 @@ export async function loadParityShellProps(
     uiV2("plan", userId),
     // K2 (17 Aralık 2026): kullanım ekranı, kilit rozetleri, sade yükseltme penceresi, kredi etiketleri.
     uiV2("kullanim", userId),
+    // P12 (17 Aralık 2026): düşük güçlü telefon için sonsuz süs animasyonu ve bulanıklık yok.
+    uiV2("sakin", userId),
   ]);
   const profile = context.profile;
   const account = context.account;
@@ -85,5 +87,6 @@ export async function loadParityShellProps(
     teacherCharacterName: teacherCharacter(teacherCharacterFromMetadata(sessionData?.session?.user?.user_metadata)).name,
     planV2,
     usage: usageV2 ? await loadUsageUi(userId, account) : null,
+    calm,
   };
 }
