@@ -63,6 +63,14 @@
 [data-ui~="studyoTek"] .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"] {
   background: var(--cx-gradient-brand);
   color: var(--cx-text-on-brand);
+  /* Tailwind'in hover:brightness-110 parlaması yerine §5 büyümesi (hareket azaltmada token 1). */
+  filter: none;
+  transition: scale var(--cx-dur-scale) var(--cx-ease-out);
+}
+[data-ui~="studyoTek"] .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]:hover:not(:disabled),
+[data-ui~="studyoTek"] .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]:focus-visible {
+  filter: none;
+  scale: var(--cx-scale-hover);
 }
 [data-ui~="studyoTek"] .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]:disabled {
   opacity: 1;
@@ -108,18 +116,54 @@
   padding-inline: var(--cx-space-18);
   font: var(--cx-t-button-s);
 }
+/* Pasif (ör. Yazılı Deneme'de ilk soruda "Önceki"): bg-2, text-disabled, gölge ve cam yok. */
+[data-ui~="studyoTek"] .ls-ghost:disabled,
+[data-ui~="studyoTek"] .ls-ghost:disabled:hover {
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-disabled);
+  cursor: not-allowed;
+}
+
+/* Sonuç ekranının "Sıradaki sahne" bağlantıları: cam hap, boy M. */
+[data-ui~="studyoTek"] .ls-studio .ls-next-card,
+:root:not(.dark) [data-ui~="studyoTek"] .ls-studio .ls-next-card {
+  min-height: var(--cx-control-m);
+  padding-inline: var(--cx-space-18);
+  border-color: transparent;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+}
 
 /* Bekleme kartının yeniden dene düğmesi de marka çifti (vurgu artık yazı rengi). */
 [data-ui~="studyoTek"] .ls-studio .gw-primary {
   background: var(--cx-gradient-brand);
   color: var(--cx-text-on-brand);
 }
+/* Aynı kartın ikincilleri ("Başa dön", "Tekrar dene"): kenarlıksız cam. */
+[data-ui~="studyoTek"] .ls-studio .gw-secondary {
+  border-color: transparent;
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+}
 
-/* Kurulumdaki seçim grubu: kenarlıksız, seçili öğe bg-3; dokunma 40, telefonda 44. */
+/* Kurulum kartı ve içindeki seçim grubu: kart bg-1, düğme bir üst basamak (bg-2), seçili öğe bg-3; dokunma 40,
+   telefonda 44. Açıklama kutuları (podcast metni, D/Y açıklaması) da kenarlıksız bg-1 kap. Açık temada
+   learning-studio.css'in 0,4,0 kuralını geçmek için ikinci seçici. */
+[data-ui~="studyoTek"] .ls-studio :is(.ls-setup, .ls-explain),
+:root:not(.dark) [data-ui~="studyoTek"] .ls-studio :is(.ls-setup, .ls-explain) {
+  border-color: transparent;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+}
 [data-ui~="studyoTek"] .ls-seg button {
   min-height: var(--cx-control-s);
   border-color: transparent;
-  background: var(--cx-bg-1);
+  background: var(--cx-bg-2);
   color: var(--cx-text-secondary);
   transition: background-color var(--cx-dur-color) ease, color var(--cx-dur-color) ease;
 }
@@ -157,8 +201,36 @@
   font: var(--cx-t-meta-s);
   color: var(--cx-text-disabled);
 }
-[data-ui~="studyoTek"] .ls-studio .ls-tf-card {
+/* Podcast ilerleme çubuğu: iz bg-1, dolgu gradient-signature (altın yok). */
+[data-ui~="studyoTek"] .ls-studio .ls-pod-progress {
+  background: var(--cx-bg-1);
+}
+[data-ui~="studyoTek"] .ls-studio .ls-pod-progress span {
+  background: var(--cx-gradient-signature);
+}
+/* Doğru/Yanlış kartları şık tablosundan: boşta bg-1, seçili bg-2, doğru success-weak, yanlış danger-weak; kenarlık
+   ve parlama yok. Açık temada learning-studio.css'in 0,4,0 kuralını geçmek için ikinci seçici. */
+[data-ui~="studyoTek"] .ls-studio .ls-tf-card,
+:root:not(.dark) [data-ui~="studyoTek"] .ls-studio .ls-tf-card {
+  border-color: transparent;
+  background: var(--cx-bg-1);
   box-shadow: none;
+  transition: background-color var(--cx-dur-color) ease;
+}
+[data-ui~="studyoTek"] .ls-studio .ls-tf-card.is-selected,
+:root:not(.dark) [data-ui~="studyoTek"] .ls-studio .ls-tf-card.is-selected {
+  border-color: transparent;
+  background: var(--cx-bg-2);
+}
+[data-ui~="studyoTek"] .ls-studio .ls-tf-card.is-correct,
+:root:not(.dark) [data-ui~="studyoTek"] .ls-studio .ls-tf-card.is-correct {
+  border-color: transparent;
+  background: var(--cx-success-weak);
+}
+[data-ui~="studyoTek"] .ls-studio .ls-tf-card.is-wrong,
+:root:not(.dark) [data-ui~="studyoTek"] .ls-studio .ls-tf-card.is-wrong {
+  border-color: transparent;
+  background: var(--cx-danger-weak);
 }
 [data-ui~="studyoTek"] .ls-studio .ls-flash-face {
   border-color: transparent;
@@ -209,6 +281,23 @@
 [data-ui~="studyoTek"] .ls-studio--anlat textarea {
   border-color: transparent;
   background: var(--cx-bg-2);
+}
+
+/* Konu Testi: "Neden?" kutusu kenarlıksız bg-1 kap; durum satırları anlam token'larından (açık temada beyaz zeminde
+   danger 6,47, success 5,48, warning 5,67; koyuda 7,19 / 10,34 / 8,78; uygulamada 7,37 / 10,60 / 9,00). */
+[data-ui~="studyoTek"] .ls-studio--quiz div[class*="border-white"] {
+  border-color: transparent;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+}
+[data-ui~="studyoTek"] .ls-studio--quiz .text-red-300 {
+  color: var(--cx-danger);
+}
+[data-ui~="studyoTek"] .ls-studio--quiz .text-emerald-300 {
+  color: var(--cx-success);
+}
+[data-ui~="studyoTek"] .ls-studio--quiz [class*="text-amber-200"] {
+  color: var(--cx-warning);
 }
 
 /* Odak: tek halka. */
@@ -265,6 +354,10 @@
   outline: 1px solid var(--cx-focus);
   outline-offset: 3px;
 }
+[data-ui~="studyoTek"] :is(.tools-deck, .tool-card):focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
 
 /* Sekmeye dönünce kartların giriş hareketi yeniden oynamasın. */
 [data-ui~="studyoTek"] [role="tabpanel"] .sg-cell {
@@ -284,4 +377,23 @@
   background:
     linear-gradient(90deg, color-mix(in srgb, var(--cx-success) 14%, transparent), transparent 70%),
     var(--cx-bg-1);
+}
+
+/* Kartların düğmesi boy S (40, yatay 18, button-s): deste marka çifti (sayfanın tek dolgulu eylemi), Sınav Sabahı
+   Kağıdı zayıf (kartın bir üst basamağı bg-2). */
+[data-ui~="studyoTek"] .tools-deck .tools-deck-go {
+  min-height: var(--cx-control-s);
+  padding: 0 var(--cx-space-18);
+  font: var(--cx-t-button-s);
+}
+[data-ui~="studyoTek"] .tools-deck:not(.tools-cram) .tools-deck-go {
+  background: var(--cx-gradient-brand);
+  color: var(--cx-text-on-brand);
+}
+[data-ui~="studyoTek"] .tools-cram .tools-deck-go {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+}
+[data-ui~="studyoTek"] .tools-cram:is(:hover, :focus-visible) .tools-deck-go {
+  color: var(--cx-text-primary);
 }

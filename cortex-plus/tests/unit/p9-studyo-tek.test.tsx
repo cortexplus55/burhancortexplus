@@ -75,6 +75,21 @@ describe("tasarım sistemine uyum (denetim P9-studyo, 18 Aralık 2026)", () => {
     expect(body).not.toContain("--glow-action");
   });
 
+  // İkinci tur (18 Aralık 2026): denetimin kalan sapmaları; değerler yalnız token'dan.
+  it("pasif cam, D/Y şık tablosu, podcast çubuğu, deste düğmesi ve kenarlıksız kaplar", () => {
+    const body = css();
+    expect(body).toMatch(/\.ls-ghost:disabled,[^{]*\{\s*background: var\(--cx-bg-2\);\s*box-shadow: none;\s*color: var\(--cx-text-disabled\);/);
+    expect(body).toMatch(/\.ls-tf-card\.is-correct \{\s*border-color: transparent;\s*background: var\(--cx-success-weak\);/);
+    expect(body).toMatch(/\.ls-tf-card\.is-wrong \{\s*border-color: transparent;\s*background: var\(--cx-danger-weak\);/);
+    expect(body).toMatch(/\.ls-pod-progress span \{\s*background: var\(--cx-gradient-signature\);/);
+    expect(body).toMatch(/\.tools-deck:not\(\.tools-cram\) \.tools-deck-go \{\s*background: var\(--cx-gradient-brand\);\s*color: var\(--cx-text-on-brand\);/);
+    expect(body).toMatch(/\.ls-seg button \{[^}]*background: var\(--cx-bg-2\);/);
+    expect(body).toMatch(/:is\(\.ls-setup, \.ls-explain\) \{\s*border-color: transparent;/);
+    expect(body).toMatch(/:is\(\.tools-deck, \.tool-card\):focus-visible \{\s*outline: 1px solid var\(--cx-focus\);\s*outline-offset: 3px;/);
+    // Marka düğmelerinde Tailwind parlaması yok; büyüme var.
+    expect(body).toMatch(/\[class\*="bg-\[var\(--ls-accent"\]:focus-visible \{\s*filter: none;\s*scale: var\(--cx-scale-hover\);/);
+  });
+
   it("odak tek halka; sekmeler kapsam altında", () => {
     const body = css();
     expect(body).toMatch(/\.tools-tab:focus-visible \{\s*outline: 1px solid var\(--cx-focus\);\s*outline-offset: 3px;/);
