@@ -117,9 +117,12 @@ export function ParitySorShell({
   planV2 = false,
   usage = null,
   calm = false,
+  titanyum = false,
 }: {
   /** P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): sonsuz süs animasyonu ve bulanıklık yok; logo bir kez akar. */
   calm?: boolean;
+  /** Titanyum ana düğme (18 Aralık 2026, bayrak `ui.v2.titanyum`): web'de ana düğme fırçalanmış titanyum. */
+  titanyum?: boolean;
   /** K2 (17 Aralık 2026, bayrak `ui.v2.kullanim`): tarife ve kilit bilgisi; yoksa bugünkü davranış. */
   usage?: UsageUi | null;
   /**
@@ -215,6 +218,13 @@ export function ParitySorShell({
     root.setAttribute("data-calm", "");
     return () => root.removeAttribute("data-calm");
   }, [calm]);
+  // Titanyum ana düğme (ui.v2.titanyum): kabuğun dışına çizilen pencerelerin ana düğmesi de titanyum olsun.
+  useEffect(() => {
+    if (!titanyum) return;
+    const root = document.documentElement;
+    root.setAttribute("data-titanyum", "");
+    return () => root.removeAttribute("data-titanyum");
+  }, [titanyum]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   // "+" eylem sayfası (10 Aralık 2026, PR-4B): telefonda "+", masaüstünde "Başla" açar; odak açan düğmeye döner.
@@ -265,8 +275,8 @@ export function ParitySorShell({
   const displayName = userName?.trim() || "Öğrenci";
   // Anında iskelet bir sonraki geçişte çubuğu aynı bilgiyle çizsin (`shell-snapshot.ts`).
   useEffect(() => {
-    rememberShell({ name: displayName, initial, identity, streak: streakCount, calm });
-  }, [displayName, initial, identity, streakCount, calm]);
+    rememberShell({ name: displayName, initial, identity, streak: streakCount, calm, titanyum });
+  }, [displayName, initial, identity, streakCount, calm, titanyum]);
   const periodEndLabel = account?.subscriptionPeriodEnd ? formatDate(account.subscriptionPeriodEnd) : null;
   const isStudio = pathname.startsWith("/studio");
   // "focus": sınav kabuğunun başlığı (Geri, seri, menü, avatar) ama temaya
@@ -444,7 +454,7 @@ export function ParitySorShell({
   return (
     <StudentShellProvider account={account}>
       <EntitlementUiProvider firstLesson={entitlements?.firstLesson ?? null} examDaysLeft={entitlements?.examDaysLeft ?? null} usage={usage}>
-      <div data-plan-v2={planV2 || undefined} data-calm={calm || undefined} className={cn("cp-sor-root", home && chrome === "app" && "cp-sor-root--home", isPremium && "cp-sor-root--plus", isStudio && "cp-sor-root--studio", chrome === "exam" && "cp-sor-root--exam", chrome === "focus" && "cp-sor-root--focus", chrome === "session" && "cp-sor-root--session", minimalTop && "cp-sor-root--minimal-top")}>
+      <div data-plan-v2={planV2 || undefined} data-calm={calm || undefined} data-ui={titanyum ? "titanyum" : undefined} className={cn("cp-sor-root", home && chrome === "app" && "cp-sor-root--home", isPremium && "cp-sor-root--plus", isStudio && "cp-sor-root--studio", chrome === "exam" && "cp-sor-root--exam", chrome === "focus" && "cp-sor-root--focus", chrome === "session" && "cp-sor-root--session", minimalTop && "cp-sor-root--minimal-top")}>
       {account?.freePreview && chrome !== "session" ? (
         <div className="cp-free-preview-bar" role="status">
           <span>Ücretsiz önizleme açık: ücretsiz bir öğrencinin gördüğünü görüyorsun.</span>

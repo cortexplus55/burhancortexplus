@@ -38,7 +38,7 @@ describe("bayrak", () => {
 
   it("anında iskelet sakin bilgisini son görünen kabuktan alır (geçişte sakin görünüm kesilmez)", () => {
     expect(read("src/lib/ui/shell-snapshot.ts")).toMatch(/calm\?: boolean;/);
-    expect(read("src/components/parity/sor-shell.tsx")).toContain("streak: streakCount, calm });");
+    expect(read("src/components/parity/sor-shell.tsx")).toContain("streak: streakCount, calm, titanyum });");
     const skeleton = read("src/components/parity/shell-skeleton.tsx");
     expect(skeleton.match(/data-calm=\{snapshot\?\.calm \|\| undefined\}/g)).toHaveLength(2);
     expect(skeleton).toContain('import "@/styles/ui-v2-sakin.css"');

@@ -82,7 +82,9 @@ describe("sayfalar bayrağı okur, kapalıyken sarmalayıcı yok", () => {
     for (const route of ["giris", "kayit", "sifremi-unuttum"]) {
       const layout = read(`src/app/${route}/layout.tsx`);
       // Faz 12B: durağan sayfa, bayrak çerezsiz okunur (dinamik çizim engelleme süresini artırıyordu).
-      expect(layout).toContain('(await uiV2Static("giris")) ? ["giris"] : []');
+      // Titanyum ana düğme (18 Aralık 2026): aynı sarmalayıcı ui.v2.titanyum anahtarını da ekler; ikisi kapalıyken anahtar yok.
+      expect(layout).toContain('uiV2Static("giris")');
+      expect(layout).toContain('...(giris ? ["giris"] : [])');
       expect(layout).toContain("export const revalidate = 60;");
       expect(layout).not.toContain("force-dynamic");
     }
