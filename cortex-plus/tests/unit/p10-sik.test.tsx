@@ -106,6 +106,17 @@ describe("görünüm", () => {
     expect(css).toMatch(/\.cp-duel-card \[data-cx-option\]\[data-cx-option="idle"\],[\s\S]*?background: var\(--cx-bg-2\)/);
     expect(css).toMatch(/\.als-check:not\(\[data-ui~="ders"\] \.als-check\) \[data-cx-option\]\[data-cx-option="idle"\] \{[\s\S]*?background: var\(--cx-bg-2\)/);
     expect(css).toMatch(/\.cp-twin \[data-cx-option\]\[data-cx-option="idle"\] \{\s*background: var\(--cx-bg-3\)/);
+    // Bekleme kartındaki kısa tekrar da bg-1 kap (prep-review.css .cp-review--embedded).
+    expect(css).toMatch(/\.cp-review--embedded \[data-cx-option\]\[data-cx-option="idle"\],[\s\S]*?background: var\(--cx-bg-2\)/);
+  });
+  it("kayan rozette boştaki harf okunur (text-disabled değil), üzerine gelince text-primary", () => {
+    expect(css).toMatch(/\.cp-review--embedded \[data-cx-option\]\[data-cx-option="idle"\] \[data-cx-letter\],[\s\S]*?\{\s*background: var\(--cx-bg-3\);\s*color: var\(--cx-text-secondary\);/);
+    expect(css).toMatch(/\.cp-twin \[data-cx-option\]\[data-cx-option="idle"\] \[data-cx-letter\] \{\s*color: var\(--cx-text-secondary\);/);
+    expect(css).toMatch(/\.cp-twin \[data-cx-option\]\[data-cx-option="selected"\] \[data-cx-letter\] \{\s*background: var\(--cx-bg-3\);\s*color: var\(--cx-text-primary\);/);
+  });
+  it("'Doğru yanıt' rozeti küçük rozet (20) ve doğru şıkta harf rozetinin çifti", () => {
+    expect(css).toMatch(/\.cp-quiz-correct-badge \{[\s\S]*?min-height: var\(--cx-space-20\)/);
+    expect(css).toMatch(/\[data-cx-option="right"\] \.cp-quiz-correct-badge \{\s*background: var\(--cx-success\);\s*color: var\(--cx-text-inverted\);/);
   });
   it("ders içi testte durum metni harf ile metinden sonra (esnek metin kalsın)", () => {
     const source = read("src/components/parity/exam-lesson-steps.tsx");

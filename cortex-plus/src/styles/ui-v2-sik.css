@@ -10,7 +10,9 @@
   kendi açık tema / Kareli Defter kuralı olan yerler (stüdyo, ders) aşağıda kendi kap sınıflarıyla geçilir.
 
   Basamak (§1 ilke 1, §4 "bir üst basamak"): §6 tablosu bg-0 kap içindir. Kabı bg-1 olan yerlerde (deneme kartı,
-  düello kartı, ders bayrağı kapalıyken hızlı sınav) şık bir, kabı bg-2 olan ikiz soruda iki basamak yukarı kayar.
+  düello kartı, bekleme kartındaki kısa tekrar, ders bayrağı kapalıyken hızlı sınav) şık bir, kabı bg-2 olan ikiz
+  soruda iki basamak yukarı kayar. Kayan rozette boştaki harf text-disabled değil text-secondary: text-disabled bg-3 ve
+  bg-4 üstünde 3:1'in altına iniyordu (uygulama temasında 2,23 / 1,88).
 */
 
 /* Liste: şıklar arası 10. Tailwind space-y kapları (deneme, konu testi) kardeş boşluğuyla. */
@@ -90,12 +92,20 @@
 }
 /* Çok cevaplıda "Doğru yanıt" rozeti (§6 Rozet, başarı tonu, küçük). */
 [data-ui~="sik"] [data-cx-option] .cp-quiz-correct-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--cx-space-20);
   padding: 0 var(--cx-space-8);
   background: var(--cx-success-weak);
   color: var(--cx-success);
   font: var(--cx-t-meta-xs);
   letter-spacing: var(--cx-ls-meta);
   text-transform: uppercase;
+}
+/* Doğru şıkta zemin zaten success-weak: rozet harf rozetinin çiftiyle ayrışır. */
+[data-ui~="sik"] [data-cx-option][data-cx-option="right"] .cp-quiz-correct-badge {
+  background: var(--cx-success);
+  color: var(--cx-text-inverted);
 }
 
 /* Harf rozeti: 40 yuvarlak, mono (meta-s; 12 için token yok). */
@@ -131,32 +141,41 @@
   color: var(--cx-success);
 }
 
-/* Kap bg-1: deneme kartı (article), düello kartı, ders bayrağı kapalıyken hızlı sınav (bayrak açıkken kap bg-0). */
+/* Kap bg-1: deneme kartı (article), düello kartı, bekleme kartındaki kısa tekrar (.cp-review--embedded), ders bayrağı
+   kapalıyken hızlı sınav (bayrak açıkken kap bg-0). */
 [data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"],
 [data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"],
+[data-ui~="sik"] .cp-review--embedded [data-cx-option][data-cx-option="idle"],
 [data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"] {
   background: var(--cx-bg-2);
 }
 [data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
 [data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
+[data-ui~="sik"] .cp-review--embedded [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
 [data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled),
 [data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="selected"],
 [data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="selected"],
+[data-ui~="sik"] .cp-review--embedded [data-cx-option][data-cx-option="selected"],
 [data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="selected"] {
   background: var(--cx-bg-3);
 }
 [data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"] [data-cx-letter],
 [data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"] [data-cx-letter],
+[data-ui~="sik"] .cp-review--embedded [data-cx-option][data-cx-option="idle"] [data-cx-letter],
 [data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"] [data-cx-letter] {
   background: var(--cx-bg-3);
+  color: var(--cx-text-secondary);
 }
 [data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
 [data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
+[data-ui~="sik"] .cp-review--embedded [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
 [data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
 [data-ui~="sik"] .cp-duel-card [data-cx-option][data-cx-option="selected"] [data-cx-letter],
 [data-ui~="sik"] article:not(.als) [data-cx-option][data-cx-option="selected"] [data-cx-letter],
+[data-ui~="sik"] .cp-review--embedded [data-cx-option][data-cx-option="selected"] [data-cx-letter],
 [data-ui~="sik"] .als-check:not([data-ui~="ders"] .als-check) [data-cx-option][data-cx-option="selected"] [data-cx-letter] {
   background: var(--cx-bg-4);
+  color: var(--cx-text-primary);
 }
 
 /* Kap bg-2: ikiz soru. En üst basamakta seçili şıkkın rozeti bir basamak aşağıda (bg-5 yok). */
@@ -174,9 +193,13 @@
 [data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="missed"] [data-cx-letter] {
   background: var(--cx-bg-4);
 }
+[data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="idle"] [data-cx-letter] {
+  color: var(--cx-text-secondary);
+}
 [data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="idle"]:hover:not(:disabled) [data-cx-letter],
 [data-ui~="sik"] .cp-twin [data-cx-option][data-cx-option="selected"] [data-cx-letter] {
   background: var(--cx-bg-3);
+  color: var(--cx-text-primary);
 }
 
 /* Ders: açık temanın ve Kareli Defter'in doğru şık yazı rengi (0,4,0) yerine text-primary. */
