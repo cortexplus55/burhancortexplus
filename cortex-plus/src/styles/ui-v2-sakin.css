@@ -2,21 +2,12 @@
   P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): düşük güçlü Android için. Kabuğun kökü (`.cp-sor-root[data-calm]`; anında
   iskelet de son görünen kabuktan alır) ve kabuğun dışına çizilen katmanlar için `html[data-calm]`. Bayrak kapalıyken
   hiçbir kural eşleşmez.
-  - Logo öne çıkık kalır: logo dosyası, yumuşak ışık (.gl) ve renk katmanı (.fl) yerinde; yalnız sonsuz döngüler durur.
-    Parıltı (.sh) oturumda bir kez, --cx-dur-settle; ilk oynayıştan sonra html'e data-calm-logo yazılır.
+  - Logo bu kipte de aynı kalır (ürün sahibinin kararı, 18 Aralık 2026): parıltı ve renk akışı tasarım sistemindeki gibi
+    döner, yalnız "hareketi azalt" ayarında durur (depo kararı 13). Bu dosya logoya hiç dokunmaz.
   - Sonsuz süs animasyonları ve canlı durum nabızları durur; yalnız yükleme göstergeleri döner. Canlı durum (mikrofon
     açık, kayıt sürüyor, rakip şu an bu soruda) durağan renk ve halkayla görünür kalır; metni de ekranda.
   - Üye ekranlarında bulanıklık (backdrop-filter) yok; bulanıklığa yaslanan yarı saydam zeminler opak tabana iner.
 */
-
-/* Logo: renk akışı durur, renk katmanı görünür kalır. Parıltı yalnız oturumun ilk açılışında bir kez. */
-:is(.cp-sor-root[data-calm], html[data-calm]) .cx-home-logo .lg .sh,
-:is(.cp-sor-root[data-calm], html[data-calm]) .cx-home-logo .lg .fl {
-  animation: none;
-}
-html:not([data-calm-logo]) .cp-sor-root[data-calm] .cx-home-logo .lg .sh {
-  animation: lgsweep var(--cx-dur-settle) var(--cx-ease-settle) 1 both;
-}
 
 /*
   Süs döngüleri ve canlı durum nabızları (yükleme göstergesi değil): nabız durur, durum rengi ve halkası durağan kalır.

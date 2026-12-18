@@ -92,9 +92,6 @@ const LIBRARY_LINKS = [
 /** Yalnız yönetici ve kurucuya (karar sunucuda: account.adminPanel); öğrenci asla görmez. 6 Kasım 2026. Simge satırda (13 Kasım 2026). */
 export const ADMIN_PANEL_LINK = { href: "/admin", label: "Yönetim Paneli" } as const;
 
-/** P12 (ui.v2.sakin): logonun tek parıltısı bu oturumda oynadı (`ui-v2-sakin.css`). */
-const CALM_LOGO_ATTR = "data-calm-logo";
-
 export function ParitySorShell({
   children,
   userInitial,
@@ -217,27 +214,6 @@ export function ParitySorShell({
     const root = document.documentElement;
     root.setAttribute("data-calm", "");
     return () => root.removeAttribute("data-calm");
-  }, [calm]);
-  // P12: logonun parıltısı oturumda bir kez. İlk oynayış bitince html'e işaret; sayfa geçişinde yeniden takılan kabuk
-  // ve anında iskelet bir daha parlamaz (html yeniden takılmaz). Hareket azaltmada animasyon anında biter.
-  useEffect(() => {
-    if (!calm) return;
-    const html = document.documentElement;
-    if (html.hasAttribute(CALM_LOGO_ATTR)) return;
-    const mark = () => html.setAttribute(CALM_LOGO_ATTR, "");
-    const sweep = document
-      .querySelector(".cp-sor-root[data-calm] .cx-home-logo .lg .sh")
-      ?.getAnimations?.()
-      .find((animation) => (animation as CSSAnimation).animationName === "lgsweep");
-    if (sweep?.playState === "finished") {
-      mark();
-      return;
-    }
-    const onEnd = (event: AnimationEvent) => {
-      if (event.animationName === "lgsweep") mark();
-    };
-    document.addEventListener("animationend", onEnd);
-    return () => document.removeEventListener("animationend", onEnd);
   }, [calm]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);

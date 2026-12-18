@@ -44,11 +44,10 @@ describe("bayrak", () => {
     expect(skeleton).toContain('import "@/styles/ui-v2-sakin.css"');
   });
 
-  it("logonun parıltısı oturumda bir kez: ilk oynayış bitince html'e işaret", () => {
+  it("logo sakin kipte de aynı (ürün sahibinin kararı, 18 Aralık 2026): kabuk logo için işaret yazmaz", () => {
     const shell = read("src/components/parity/sor-shell.tsx");
-    expect(shell).toContain('const CALM_LOGO_ATTR = "data-calm-logo";');
-    expect(shell).toMatch(/event\.animationName === "lgsweep"\) mark\(\)/);
-    expect(shell).toContain('document.addEventListener("animationend", onEnd)');
+    expect(shell).not.toContain("data-calm-logo");
+    expect(shell).not.toContain("lgsweep");
   });
 });
 
@@ -56,23 +55,15 @@ describe("kurallar", () => {
   it("hepsi yalnız sakin kökün altında", () => {
     const body = css.replace(/@media[^{]+\{([\s\S]*)\}\s*$/m, "$1");
     const root = /^:is\(\.cp-sor-root\[data-calm\], html\[data-calm\]\)/;
-    const logoOnce = /^html:not\(\[data-calm-logo\]\) \.cp-sor-root\[data-calm\] /;
     for (const rule of body.split("}").map((r) => r.trim()).filter((r) => r.includes("{"))) {
       for (const part of topLevelParts(rule.slice(0, rule.indexOf("{")))) {
-        expect(root.test(part) || logoOnce.test(part), part).toBe(true);
+        expect(root.test(part), part).toBe(true);
       }
     }
   });
 
-  it("logo öne çıkık: renk katmanı ve ışık yerinde, akış durur; parıltı bir kez, en çok 600 ms (token)", () => {
-    expect(css).toMatch(/\.lg \.sh,\n:is\([^)]*\) \.cx-home-logo \.lg \.fl \{\s*animation: none;/);
-    expect(css).toMatch(
-      /html:not\(\[data-calm-logo\]\) \.cp-sor-root\[data-calm\] \.cx-home-logo \.lg \.sh \{\s*animation: lgsweep var\(--cx-dur-settle\) var\(--cx-ease-settle\) 1 both;/,
-    );
-    expect(read("src/styles/tokens.css")).toMatch(/--cx-dur-settle: 600ms;/);
-    // Renk katmanı gizlenmez, ışık (.gl) ve logo dosyasına dokunulmaz.
-    expect(css).not.toMatch(/\.lg \.(fl|gl)[^{]*\{[^}]*(opacity|display|visibility)/);
-    expect(css).not.toMatch(/\.lg (img|\.gl)/);
+  it("logoya hiç dokunmaz: parıltı ve renk akışı tasarım sistemindeki gibi (depo kararı 13)", () => {
+    expect(css).not.toMatch(/cx-home-logo|\.lg\b|lgsweep|lgflow/);
   });
 
   it("süs döngüleri ve canlı durum nabızları durur; yalnız yükleme göstergeleri listede yok", () => {
