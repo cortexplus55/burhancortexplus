@@ -426,7 +426,9 @@ async function readGithubBackups() {
     const runs = [];
     for (const run of list.workflow_runs ?? []) {
       const artifacts = run.conclusion === "success" ? (await api(`repos/${repo}/actions/runs/${run.id}/artifacts`)).total_count ?? 0 : 0;
-      runs.push({ conclusion: run.conclusion, created_at: run.created_at, artifacts });
+      // G1 (17 Aralık 2026): yedek özel kovada; iş yüklemeyi doğrulamadan yeşil bitemez.
+      const stored = run.conclusion === "success" && Date.parse(run.created_at) >= Date.parse("2026-12-17T00:00:00Z");
+      runs.push({ conclusion: run.conclusion, created_at: run.created_at, artifacts, stored });
     }
     return { runs };
   } catch {
