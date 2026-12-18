@@ -245,6 +245,18 @@ const KNOWN = [
       "Açıkken /pay'de koyu temadaki açık yeşil bilgi bandı nötr satıra döner, başlık kartlarla hizalanır, paket kartları alt alta, seçili kartın çerçevesi imza gradyanı, ekranda tek marka düğmesi (seçili ya da önerilen paket); Plus altın, Sigma kırmızı işaret. Fiyat, kredi, paket ve ödeme akışı değişmez; uygulamada yine yalnız mağaza aboneliği. Önce iPhone ve Android'de /pay'i aç (satın almayı tamamlama), alt düğme ev çizgisinin üstünde mi bak.",
   },
   {
+    key: "ui.v2.studyoTek",
+    label: "Yeni görünüm · Çalışma Stüdyosu tek dil (P9)",
+    description:
+      "Açıkken Plus ve ücretsiz stüdyo aynı görünür (Plus'a özel parıltı ve altın gölge yok), yedi vurgu rengi yerine tek eylem rengi, Anlatarak Öğren'in büyük parıltısı ve başlığı tekrar eden etiketi yok, ikincil düğmeler hap; /araclar'da iki sekme (Stüdyolar · Laboratuvar ve hesap), Kısayollar bloğu yok; sonuç kartı şerit logolu ve yanında Paylaş. Önce iPhone ve Android'de bir stüdyoda Paylaş'ın sistem paylaşım sayfasını açtığını kontrol et.",
+  },
+  {
+    key: "ui.v2.sik",
+    label: "Yeni görünüm · Cevap şıkları tek bileşen (P10)",
+    description:
+      "Açıkken konu testi, ders içi test, deneme, düello, günü gelen tekrar, stüdyo testi ve ikiz soru aynı şıkkı çizer: hap, en az 56 px, solda 40 px harf rozeti; doğru yeşil, yanlış kırmızı, kaçırılan doğru kehribar değil yeşil işaretli; cevaptan sonra ekran okuyucuya \"Doğru / Yanlış / Kaçırıldı\". Şık sayısı ve notlama değişmez. Önce iPhone ve Android'de bir konu testi çöz: dokunma alanı ve doğru/yanlış renkleri.",
+  },
+  {
     key: "ui.v2.plan",
     label: "Yeni görünüm · Paket adları ve plan kimliği (P8)",
     description: "Açıkken paketler her yerde yeni adlarıyla görünür (Go, Pro, Elite; Ücretsiz aynı): profil kapsülü ve kartı, kilit etiketi. Ücretsizde üst çubukta kredi göstergesinin yanında zayıf \"Pro'ya geç\" (telefonda gizli); Pro sayfalarındaki altın-mor parıltı kalkar; Abonelik sayfasında Elite simgesi kırmızı. Fiyat, kredi ve ürün kimlikleri değişmez. Kapatınca anında bugünkü görünüme döner.",

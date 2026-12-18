@@ -9,17 +9,19 @@ import { loadLatestPrep } from "@/lib/learning/prep-cards";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-studyo.css";
+import "@/styles/ui-v2-studyo-tek.css";
 
 export const metadata = { title: "Çalışma Stüdyosu" };
 
 export default async function AraclarPage() {
   const { supabase, user } = await requireStudentArea();
   const service = createServiceClient();
-  const [shell, deck, studyo, latestPrep] = await Promise.all([
+  const [shell, deck, studyo, latestPrep, tek] = await Promise.all([
     loadParityShellProps(supabase, user.id, user.email),
     loadGeneralReviewDue(service, user.id),
     uiV2("studyo", user.id),
     loadLatestPrep(supabase, user.id),
+    uiV2("studyoTek", user.id),
   ]);
   // Sınav sabahı kâğıdı (15 Kasım 2026): son hazırlığın kâğıdına kısa yol. Merkezi Kredi (3 Aralık 2026): Plus kilidi
   // yok; kâğıdın sayfası hazırlık başına ilk açılışta 3 Kredi ister, sonra 0.
@@ -32,8 +34,9 @@ export default async function AraclarPage() {
 
   return (
     <ParitySorShell {...shell}>
-      <UiScope keys={studyo ? ["studyo"] : []}>
-        <ToolsHub deck={{ dueCount: deck.dueCount, total: deck.total }} gated={gated} cram={cram} studioHrefs={studioHrefs} />
+      {/* P9: tek dil Faz 8 görünümünün üstüne kurulu; açıkken Faz 8 kuralları da gelir (fikstürle aynı birleşim). */}
+      <UiScope keys={[...(studyo || tek ? ["studyo"] : []), ...(tek ? ["studyoTek"] : [])]}>
+        <ToolsHub deck={{ dueCount: deck.dueCount, total: deck.total }} gated={gated} cram={cram} studioHrefs={studioHrefs} tabs={tek} />
       </UiScope>
     </ParitySorShell>
   );

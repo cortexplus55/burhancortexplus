@@ -18,6 +18,7 @@ import { ScratchPad } from "@/components/parity/scratch-pad";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cn } from "@/lib/utils";
+import { useUiScopeOnPage } from "@/lib/ui-v2/use-in-scope";
 import { possessiveAccusativeSuffix } from "@/lib/text/number-suffix";
 import {
   ANSWER_SAVE_DEBOUNCE_MS,
@@ -75,6 +76,8 @@ export function ParityExamRunner({
   questions: RunnerQuestion[];
 }) {
   const router = useRouter();
+  // P10 (ui.v2.sik): bayrak açıkken çok cevaplıda da harf rozeti (kapalıyken DOM aynı).
+  const sik = useUiScopeOnPage("sik");
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<ExamAnswers>({});
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
@@ -550,6 +553,8 @@ export function ParityExamRunner({
                   key={opt}
                   type="button"
                   aria-pressed={on}
+                  // P10 (ui.v2.sik): ortak şık kancası (deneme sürerken yalnız seçili/boşta).
+                  data-cx-option={on ? "selected" : "idle"}
                   className={cn(
                     "flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left text-[15px] transition-colors duration-150",
                     on
@@ -568,13 +573,14 @@ export function ParityExamRunner({
                   }}
                 >
                   <span
+                    data-cx-letter=""
                     className={cn(
                       "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-xs font-semibold",
                       isMulti ? "rounded-md" : "rounded-full",
                       on ? "bg-action text-white" : "bg-white/10 text-[color:var(--cp-muted)]",
                     )}
                   >
-                    {isMulti ? (on ? "✓" : "") : letter}
+                    {isMulti && !sik ? (on ? "✓" : "") : letter}
                   </span>
                   <span>
                     <RichBody text={opt} inline />

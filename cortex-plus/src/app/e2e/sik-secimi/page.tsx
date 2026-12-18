@@ -7,6 +7,8 @@ import { canonicalQuizAnswer, quizCheckFeedback, storedQuizQuestion } from "@/li
 import { optionMatchKey, stemMatchKey } from "@/lib/learning/option-match";
 import { applyOrder, poolChoiceOrders } from "@/lib/learning/option-balance";
 import { SikSecimiFixture, type CheckTable } from "./fixture";
+import { UiScope } from "@/lib/ui-v2/scope";
+import "@/styles/ui-v2-sik.css";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +23,7 @@ export const dynamic = "force-dynamic";
  * `?coklu=1`: ilk soru kayıtta çok cevaplı işaretli ama tek anahtarlı: ekranda tek seçimli kalmalı.
  * `?onceki=1`: deneme kaldığı yerden açılır; 1. soru önceki bir çalışmada yanlış şıkla (B) kilitlenmiş (canlıdaki olay).
  * `?onceki=2`: canlıdaki yenileme: 1. soru doğru (A), 2. soru yanlış şıkla (A) kilitli, kaldığı yer 2. soru.
+ * `?ui=sik`: P10 şık görünümü (bayrak ui.v2.sik açıkken olduğu gibi).
  * `?gec=1`: kilitli soruların anahtarı açılıştan 600 ms sonra gelir (canlıdaki ağ sırası; kök neden bu sırada görünür).
  */
 const STEMS = [
@@ -98,13 +101,15 @@ export default async function SikSecimiPage({ searchParams }: { searchParams: Pr
         ? { "0": CORRECT[0]!, "1": stored.questions[1]!.options[0]!, __locked: ["0", "1"] }
         : undefined;
   return (
-    <SikSecimiFixture
-      payload={sealed}
-      table={table}
-      keys={keys}
-      answers={answers}
-      cursorIndex={params.onceki === "2" ? 1 : 0}
-      revealDelayMs={params.gec === "1" ? 600 : 0}
-    />
+    <UiScope keys={params.ui === "sik" ? ["sik"] : []}>
+      <SikSecimiFixture
+        payload={sealed}
+        table={table}
+        keys={keys}
+        answers={answers}
+        cursorIndex={params.onceki === "2" ? 1 : 0}
+        revealDelayMs={params.gec === "1" ? 600 : 0}
+      />
+    </UiScope>
   );
 }

@@ -4,6 +4,9 @@ import { getCreditCost } from "@/lib/credits/rules";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadCompletedDocumentOptions } from "@/lib/documents/document-options";
 import { studioConversationOption } from "@/lib/learning/studio-conversation";
+import { uiV2 } from "@/lib/ui-v2/flags";
+import { UiScope } from "@/lib/ui-v2/scope";
+import "@/styles/ui-v2-sik.css";
 
 export const metadata = { title: "Konu testi" };
 export const dynamic = "force-dynamic";
@@ -15,11 +18,13 @@ export default async function QuizStudioPage({
 }) {
   const { supabase, user } = await requireStudentArea();
   const params = await searchParams;
-  const [creditCost, documents, conversation] = await Promise.all([
+  const [creditCost, documents, conversation, sik] = await Promise.all([
     getCreditCost("QUIZ_GENERATE"),
     loadCompletedDocumentOptions(supabase, user.id),
     // Sesli görüşme sonu kısayolu (4 Aralık 2026): sorular bu sohbetin metninden.
     studioConversationOption(supabase, user.id, params.sohbet),
+    // P10 (ui.v2.sik): şıklar tek bileşen görünümü.
+    uiV2("sik", user.id),
   ]);
   const initialDocumentId =
     params.documentId && documents.some((d) => d.id === params.documentId)
@@ -27,6 +32,7 @@ export default async function QuizStudioPage({
       : null;
   const initialTopics = readStudioTopics(params.topics);
   return (
+    <UiScope keys={sik ? ["sik"] : []}>
     <QuizStudio
       creditCost={creditCost}
       // Birden çok konu (10 Aralık 2026, "Ne hakkında olsun?"): `?topics=A&topics=B`; kutuda listenin adı görünür.
@@ -37,5 +43,6 @@ export default async function QuizStudioPage({
       conversation={conversation}
       autoStart={params.baslat === "1"}
     />
+    </UiScope>
   );
 }
