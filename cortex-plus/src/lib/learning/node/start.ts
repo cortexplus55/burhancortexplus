@@ -245,7 +245,9 @@ export async function startAction(context: NodeContext): Promise<NextResponse> {
     (await isFeatureEnabled(service, EXPRESS_MODE_FLAG, userId).catch(() => false));
   // Aşama 5: iş henüz koşmadıysa kuyruktan çıkar (canlı üretim başlıyor; aynı adım iki kez yazılmaz).
   if (freshOpen && isNextStepQueuedNode(node.session_meta)) scheduleAfter(() => cancelQueuedNextStep(service, { prepId, nodeId }));
-  if (freshOpen && prefetchableNode(kind, node.session_meta, teachingV2)) {
+  // Ekspres kısa ders önden yazılmaz (Aşama 5 kuyruğu atlar); yine de bir önden yazım kaydı varsa tam uzunluktadır,
+  // kısa dersin yerine verilmez.
+  if (freshOpen && !expressLesson && prefetchableNode(kind, node.session_meta, teachingV2)) {
     const prefetched = await serveFirstLessonPrefetch(context, { topic, topicLabel, title, clientRequestId });
     if (prefetched) return prefetched;
   }

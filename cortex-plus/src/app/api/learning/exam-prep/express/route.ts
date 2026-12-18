@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { istanbulDay } from "@/lib/istanbul-day";
@@ -9,12 +10,13 @@ import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import { planActivityInsert } from "@/lib/learning/study-tools";
 import { revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
+import { isPassedStatus } from "@/lib/learning/path-step-access";
+import { expressInsertPlace } from "@/lib/learning/express-path";
 import {
   EXPRESS_COPY,
   EXPRESS_LESSON_MINUTES,
   EXPRESS_MODE_FLAG,
   expressCoveredUnits,
-  expressInsertPlace,
   expressNextStep,
   expressNodeTitle,
   expressWindow,
@@ -25,13 +27,59 @@ import {
 
 /**
  * K5 Ekspres mod (18 Aralık 2026, bayrak `express_mode`): "Ekspres modu aç" ve "Sıradaki adıma geç". Oturum, sahiplik,
- * bayrak (öğrencinin hesabında) ve pencere (sınava en çok 2 gün) denetlenir; tercih göçsüz yazılır
- * (`learning_preferences.expressMode`). Sıradaki ünite A7 `decideNext`'ten (yalnız çağrılır; karar kaydedilmez):
- * ünitenin ekspres dersi geçilmediyse yaklaşık 5 dakikalık kısa ders, geçildiyse soru seti (konu testi); hazır olmayan
- * ünite kalmadıysa Sınav Sabahı Kağıdı. Yeni düğüm yolun etkin adımının önüne eklenir (sıralı yolda açık). Uç kredi
- * kesmez: kredi düğüm açılınca normal tarifeyle düşer (ders, test, kâğıdın ilk açılışı).
+ * bayrak (öğrencinin hesabında) ve pencere (sınava en çok 2 gün) denetlenir. Sıradaki ünite A7 `decideNext`'ten (yalnız
+ * çağrılır; karar kaydedilmez): ünitenin ekspres dersi geçilmediyse yaklaşık 5 dakikalık kısa ders, geçildiyse soru seti
+ * (konu testi; planın kendi testi etkin adımsa o kullanılır); hazır olmayan ünite kalmadıysa Sınav Sabahı Kağıdı. Yeni
+ * düğüm etkin adımın bölümünün başına eklenir (sıralı yolda etkin adım, açık; konu bölümü bölünmez). Tercih göçsüz
+ * (`learning_preferences.expressMode`) ve yalnız adım hazır olunca yazılır. Uç kredi kesmez: kredi düğüm açılınca normal
+ * tarifeyle düşer (ders, test, kâğıdın ilk açılışı).
  */
 const bodySchema = z.object({ prepId: z.string().uuid() });
+
+type Meta = Record<string, unknown>;
+
+function metaOf(raw: unknown): Meta | null {
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Meta) : null;
+}
+
+/**
+ * Aynı anda gelen iki istek (iki sekme, yavaş ağda yeniden basma) aynı ünite ve tür için iki düğüm ekleyebilir: ekleme
+ * kararı ekleme öncesi okunan yoldan veriliyor. Eklemeden sonra açık ikizler yeniden okunur; en önce yazılan kalır
+ * (`created_at`, eşitse kimlik), bu isteğin eklediği düğüm kazanan değilse silinir ve kazanan döner. İki istek de aynı
+ * kazananı seçer. (Yolda gizli düğüm durumu yok: kısıt yalnız locked/ready/done/skipped; kaybeden silinir.)
+ */
+async function settleTwin(
+  service: SupabaseClient,
+  input: { prepId: string; nodeId: string; kind: string; unitId: string },
+): Promise<string> {
+  const { data, error } = await service
+    .from("exam_prep_nodes")
+    .select("id, status, created_at, session_meta")
+    .eq("exam_prep_id", input.prepId)
+    .eq("kind", input.kind);
+  if (error || !data) return input.nodeId;
+  const twins = (data as Record<string, unknown>[])
+    .map((row) => ({
+      id: String(row.id ?? ""),
+      status: String(row.status ?? ""),
+      createdAt: typeof row.created_at === "string" ? row.created_at : "",
+      ...readExpressMeta(row.session_meta),
+    }))
+    .filter((row) => row.express && row.unitId === input.unitId && !isPassedStatus(row.status));
+  if (twins.length < 2) return input.nodeId;
+  const winner = [...twins].sort((a, b) =>
+    a.createdAt !== b.createdAt ? (a.createdAt < b.createdAt ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  )[0]!;
+  if (winner.id === input.nodeId) return input.nodeId;
+  await service
+    .from("exam_prep_nodes")
+    .delete()
+    .eq("id", input.nodeId)
+    .eq("exam_prep_id", input.prepId)
+    .neq("status", "done");
+  console.info("express_twin_removed", { kind: input.kind });
+  return winner.id;
+}
 
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-express", limit: 20 });
@@ -56,19 +104,18 @@ export async function POST(request: Request) {
   const window = expressWindow((prep.exam_date as string | null) ?? null, istanbulDay(now));
   if (!window) return NextResponse.json({ error: EXPRESS_COPY.closed, code: "express_window_closed" }, { status: 409 });
 
-  // Tercih (göçsüz): bir kez yazılır; tercihlerin geri kalanı olduğu gibi kalır.
-  const raw =
-    prep.learning_preferences && typeof prep.learning_preferences === "object" && !Array.isArray(prep.learning_preferences)
-      ? (prep.learning_preferences as Record<string, unknown>)
-      : {};
-  if (!parseExpressPreference(raw.expressMode)) {
+  // Tercih (göçsüz): yalnız adım hazır olunca, bir kez yazılır; tercihlerin geri kalanı olduğu gibi kalır. Yazılamazsa
+  // adım yine döner (kart bir sonraki açılışta "Ekspres modu aç" der; basınca aynı açık adım yeniden kullanılır).
+  const raw = metaOf(prep.learning_preferences) ?? {};
+  const remember = async () => {
+    if (parseExpressPreference(raw.expressMode)) return;
     const { error } = await service
       .from("exam_preps")
       .update({ learning_preferences: { ...raw, expressMode: { on: true, at: now.toISOString() } } })
       .eq("id", prepId)
       .eq("user_id", userId);
-    if (error) return errorResponse(500, "save_failed");
-  }
+    if (error) console.warn("express_preference_save_failed", { code: error.code ?? null });
+  };
 
   const [facts, nodesRead, topicsRead] = await Promise.all([
     loadDecisionFacts(service, { userId, prepId, now }),
@@ -81,20 +128,14 @@ export async function POST(request: Request) {
   ]);
   if (!facts || nodesRead.error || topicsRead.error) return errorResponse(503, "express_unavailable");
 
-  const nodes = ((nodesRead.data ?? []) as Record<string, unknown>[]).map((row) => {
-    const meta =
-      row.session_meta && typeof row.session_meta === "object" && !Array.isArray(row.session_meta)
-        ? (row.session_meta as Record<string, unknown>)
-        : null;
-    return {
-      id: String(row.id ?? ""),
-      kind: String(row.kind ?? ""),
-      status: String(row.status ?? ""),
-      sortOrder: Number(row.sort_order ?? 0),
-      dayIndex: Number(row.day_index ?? 1),
-      sessionMeta: meta,
-    };
-  });
+  const nodes = ((nodesRead.data ?? []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id ?? ""),
+    kind: String(row.kind ?? ""),
+    status: String(row.status ?? ""),
+    sortOrder: Number(row.sort_order ?? 0),
+    dayIndex: Number(row.day_index ?? 1),
+    sessionMeta: metaOf(row.session_meta),
+  }));
   const refs: ExpressNodeRef[] = nodes.map((node) => ({ ...node, ...readExpressMeta(node.sessionMeta) }));
 
   // Ekspres turu biten üniteler karara verilmez; kural (a) kalan hazır olmayan en düşük puanlı üniteyi seçer.
@@ -108,17 +149,31 @@ export async function POST(request: Request) {
   const step = expressNextStep({ decision, nodes: refs });
 
   if (step.kind === "cram") {
+    await remember();
     return NextResponse.json({ ok: true, step: "cram", href: examPrepCramSheetHref(prepId), created: false });
   }
 
   if (step.reuseNodeId) {
-    // Ünitenin açık ekspres düğümü: yenisi eklenmez. Kilitli kaldıysa (eski kayıt) açılır; yalnız kendi ekspres düğümü.
+    const reused = nodes.find((node) => node.id === step.reuseNodeId);
+    if (step.adopt) {
+      // Planın kendi konu testi etkin adım: yeni test eklenmez. Ekspres tura alınır (`expressUnitId`); adı, yeri ve
+      // konusu değişmez (yolda "Konu testi" olarak kalır).
+      const { error } = await service
+        .from("exam_prep_nodes")
+        .update({ session_meta: { ...(reused?.sessionMeta ?? {}), expressUnitId: step.unitId } })
+        .eq("id", step.reuseNodeId)
+        .eq("exam_prep_id", prepId);
+      if (error) return errorResponse(503, "express_unavailable");
+    }
+    // Açık düğüm: yenisi eklenmez. Kilitli kaldıysa (eski kayıt) açılır.
     await service
       .from("exam_prep_nodes")
       .update({ status: "ready" })
       .eq("id", step.reuseNodeId)
       .eq("exam_prep_id", prepId)
       .eq("status", "locked");
+    await remember();
+    if (step.adopt) revalidatePrepProgress(prepId);
     return NextResponse.json({
       ok: true,
       step: step.kind,
@@ -146,7 +201,7 @@ export async function POST(request: Request) {
     expressUnitId: step.unitId,
     ...(step.kind === "lesson" ? { activityMinutes: EXPRESS_LESSON_MINUTES } : {}),
   };
-  const { data: nodeId, error: insertError } = await service.rpc("exam_path_insert_after", {
+  const { data: insertedId, error: insertError } = await service.rpc("exam_path_insert_after", {
     p_prep_id: prepId,
     p_after_sort: place.afterSort,
     p_kind: step.kind,
@@ -154,9 +209,17 @@ export async function POST(request: Request) {
     p_day_index: place.dayIndex ?? plan.dayIndex,
     p_session_meta: sessionMeta,
   });
-  if (insertError || typeof nodeId !== "string") return errorResponse(503, "node_create_failed");
-  // Etkin adımın önüne eklendi: sıralı yolun etkin adımı, açık (activity ucuyla aynı kural).
+  if (insertError || typeof insertedId !== "string") return errorResponse(503, "node_create_failed");
+  const nodeId = await settleTwin(service, { prepId, nodeId: insertedId, kind: step.kind, unitId: step.unitId });
+  // Etkin adımın bölümünün başına eklendi: sıralı yolun etkin adımı, açık (activity ucuyla aynı kural).
   await service.from("exam_prep_nodes").update({ status: "ready" }).eq("id", nodeId).eq("status", "locked");
+  await remember();
   revalidatePrepProgress(prepId);
-  return NextResponse.json({ ok: true, step: step.kind, nodeId, href: examPrepNodeHref(prepId, nodeId), created: true });
+  return NextResponse.json({
+    ok: true,
+    step: step.kind,
+    nodeId,
+    href: examPrepNodeHref(prepId, nodeId),
+    created: nodeId === insertedId,
+  });
 }

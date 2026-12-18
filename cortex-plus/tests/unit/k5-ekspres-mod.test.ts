@@ -26,7 +26,6 @@ import {
   EXPRESS_MODE_FLAG,
   expressBadge,
   expressCoveredUnits,
-  expressInsertPlace,
   expressLessonLine,
   expressNextStep,
   expressNodeTitle,
@@ -37,6 +36,7 @@ import {
   readExpressMeta,
   type ExpressNodeRef,
 } from "@/lib/learning/express-mode";
+import { expressInsertPlace } from "@/lib/learning/express-path";
 import type { LessonV3 } from "@/lib/learning/lesson-v3";
 import { DOCUMENT_INPUT, LEARNING_PREFERENCES, LESSON, PARTS, TOPIC_INPUT, UNIT_INPUT } from "./helpers/express-prompt-fixtures";
 
@@ -168,7 +168,10 @@ describe("bayrak açıkken kısa ders istemi", () => {
     expect(after.indexOf(expressLessonLine(true))).toBeGreaterThan(after.indexOf("SIRADAKİ KONULAR"));
   });
 
-  it.each(INPUTS)("%s: denetçi istemi = önceki istem + ekspres denetim satırı; parça denetimi de okur", (_name, input) => {
+  // Canlı ders hattında bu istem çağrılmıyor (26 Ekim "tek geçiş"; ikinci aşama lesson-sanity, aşağıdaki "ders hattı"
+  // testi asıl kanıt). Bu test yalnız istem yeniden devreye girerse satırın orada olduğunu ve kapalıyken iz bırakmadığını
+  // tutar.
+  it.each(INPUTS)("%s: (çağrılmayan) denetçi istemi = önceki istem + ekspres denetim satırı; kapalıyken aynı", (_name, input) => {
     const before = verifyUserPrompt(LESSON, input);
     const after = verifyUserPrompt(LESSON, { ...input, express: true });
     expect(after).toBe(`${before}\n\n${expressVerifyLine(true)}`);
@@ -177,12 +180,22 @@ describe("bayrak açıkken kısa ders istemi", () => {
     expect(part.replace(`\n\n${expressVerifyLine(true)}`, "")).toBe(verifyPartUserPrompt(LESSON, PARTS[1]!, input));
   });
 
-  it("kısa ders satırı: en çok 2 kavram, 3-4 ekran; hocanın kuralı aynen; denetim zayıflamaz", () => {
+  it("denetçi istemi canlı ders hattında çağrılmıyor (yorum ve iddia buna göre)", () => {
+    const run = readFileSync("src/lib/learning/teacher-lesson-run.ts", "utf8");
+    expect(run).not.toMatch(/verifyUserPrompt|verifyPartUserPrompt/);
+    const mode = readFileSync("src/lib/learning/express-mode.ts", "utf8");
+    expect(mode).toContain("yalnız denetçi istemi yeniden devreye girerse okunur");
+  });
+
+  it("kısa ders satırı: en çok 2 kavram, 3-4 ekran; dört parça zorunlu; hocanın kuralı aynen; denetim zayıflamaz", () => {
     const line = expressLessonLine(true);
     expect(line).toContain("en çok 2 kavram");
     expect(line).toContain("3-4");
     expect(line).toContain("kaynak kuralı ve sayı önceliği aynen geçerli");
     expect(line).toContain("her ekran bir soruyla biter");
+    // fourPartGaps'in aradığı dört parça satırda da var (onarım turu kısa dersi uzatmasın diye).
+    for (const part of ["(text)", "(formula", "(example)", "(check)"]) expect(line).toContain(part);
+    expect(line).not.toContain("bir çözümlü örneği seç");
     const verify = expressVerifyLine(true);
     expect(verify).toContain("kaynak kuralı, sayı önceliği, cevap anahtarı");
     // Doğruluk maddeleri gevşetilmez: satır yalnız kapsam eksikliğini serbest bırakır.
@@ -244,6 +257,12 @@ describe("pencere, tercih ve metin", () => {
     }
     expect(EXPRESS_COPY.note).toContain("Sınav Sabahı Kağıdı");
     expect(EXPRESS_COPY.note).toContain("normal kredisiyle");
+    // A6 puanı olsa da olmasa da doğru kalan söz: hazır olan konu tura girmez; "en zayıf" ve "son durum" puan yokken
+    // tutulamazdı (puan yoksa sırayı plan belirler).
+    for (const text of [EXPRESS_COPY.note, EXPRESS_COPY.activeNote]) {
+      expect(text).toContain("hazır olmadığın konular");
+      expect(text).not.toMatch(/en zayıf|son durum|her konu için/i);
+    }
     expect(expressBadge({ days: 2, examDay: false })).toBe("Sınava 2 gün");
     expect(expressBadge({ days: 0, examDay: true })).toBe("Sınav bugün");
     expect(expressNodeTitle("lesson", " Hücre Zarı ")).toBe("Ekspres ders · Hücre Zarı");
@@ -337,25 +356,119 @@ describe("ekspres sıra (decideNext belirler)", () => {
     expect(expressNextStep({ decision: { rule: "exam_close", topicId: null }, nodes: [] })).toEqual({ kind: "cram" });
   });
 
-  it("işaretsiz yol düğümleri ve gizli düğüm ekspres sayılmaz", () => {
+  it("işaretsiz yol düğümleri (expressUnitId yok) ve gizli düğüm ekspres sayılmaz", () => {
+    // Uçta `unitId` yalnız `session_meta.expressUnitId`'den okunur; planın düğümlerinde yoktur.
     const refs: ExpressNodeRef[] = [
-      { id: "p1", kind: "lesson", status: "done", sortOrder: 1, express: false, unitId: "u2" },
-      { id: "p2", kind: "quiz", status: "done", sortOrder: 2, express: false, unitId: "u2" },
+      { id: "p1", kind: "lesson", status: "done", sortOrder: 1, express: false, unitId: null },
+      { id: "p2", kind: "quiz", status: "done", sortOrder: 2, express: false, unitId: null },
       { ...exp("h", "lesson", "u2", "hidden") },
     ];
     expect(expressCoveredUnits(refs).size).toBe(0);
     expect(nextStep(facts(), refs)).toEqual({ kind: "lesson", unitId: "u2", reuseNodeId: null });
   });
 
-  it("yeni düğüm etkin adımın önüne: etkin adım olur; yol bittiyse sona", () => {
+  it("tura alınan plan testi (express yok, expressUnitId var) geçilince ünite biter; açıkken yeniden kullanılır", () => {
+    const lessonDone = exp("e1", "lesson", "u2", "done");
+    const adoptedOpen: ExpressNodeRef = { id: "n2", kind: "quiz", status: "ready", sortOrder: 2, express: false, unitId: "u2" };
+    expect(nextStep(facts(), [lessonDone, adoptedOpen])).toEqual({ kind: "quiz", unitId: "u2", reuseNodeId: "n2" });
+    const adoptedDone = { ...adoptedOpen, status: "done" };
+    expect([...expressCoveredUnits([lessonDone, adoptedDone])]).toEqual(["u2"]);
+    // Plan testinin tura alınması ders sayılmaz: ünitenin ekspres dersi yine istenir.
+    expect(nextStep(facts(), [adoptedDone].map((n) => ({ ...n, status: "ready" })))).toMatchObject({ kind: "lesson", unitId: "u2" });
+  });
+});
+
+/* ───────────── Planın kendi testi etkin adımsa yenisi eklenmez (bulgu 2) ───────────── */
+
+describe("soru setinde planın konu testi kullanılır", () => {
+  const quizNode = (id: string, status: string, sortOrder: number, express = false, unitId: string | null = null): ExpressNodeRef => ({
+    id,
+    kind: "quiz",
+    status,
+    sortOrder,
+    express,
+    unitId,
+  });
+  const decision = (nodeId: string | null) => ({ rule: "exam_close" as const, topicId: "u2", nodeId });
+
+  it("decideNext'in önerdiği ünite testi etkin adımsa: yeni düğüm yok, o tura alınır (adopt)", () => {
+    const nodes = [exp("e1", "lesson", "u2", "done", 1), quizNode("n2", "ready", 2), quizNode("n3", "locked", 3)];
+    expect(expressNextStep({ decision: decision("n2"), nodes })).toEqual({ kind: "quiz", unitId: "u2", reuseNodeId: "n2", adopt: true });
+  });
+
+  it("önerilen test etkin adım değilse, geçilmişse ya da test değilse yeni ekspres test eklenir", () => {
+    const blocked = [exp("e1", "lesson", "u2", "done", 1), quizNode("n1", "ready", 2), quizNode("n2", "locked", 3)];
+    expect(expressNextStep({ decision: decision("n2"), nodes: blocked })).toEqual({ kind: "quiz", unitId: "u2", reuseNodeId: null });
+    const passed = [exp("e1", "lesson", "u2", "done", 1), quizNode("n2", "done", 2)];
+    expect(expressNextStep({ decision: decision("n2"), nodes: passed })).toEqual({ kind: "quiz", unitId: "u2", reuseNodeId: null });
+    const focused: ExpressNodeRef[] = [exp("e1", "lesson", "u2", "done", 1), { ...quizNode("f2", "ready", 2), kind: "focused" }];
+    expect(expressNextStep({ decision: decision("f2"), nodes: focused })).toEqual({ kind: "quiz", unitId: "u2", reuseNodeId: null });
+    expect(expressNextStep({ decision: decision(null), nodes: [exp("e1", "lesson", "u2", "done", 1)] })).toEqual({
+      kind: "quiz",
+      unitId: "u2",
+      reuseNodeId: null,
+    });
+  });
+
+  it("ünitenin açık ekspres testi önce gelir (adopt yok)", () => {
+    const nodes = [exp("e1", "lesson", "u2", "done", 1), exp("e2", "quiz", "u2", "ready", 2), quizNode("n2", "locked", 3)];
+    expect(expressNextStep({ decision: decision("n2"), nodes })).toEqual({ kind: "quiz", unitId: "u2", reuseNodeId: "e2" });
+  });
+});
+
+/* ───────────── Ekleme yeri: bölüm bölünmez (bulgu 1) ───────────── */
+
+describe("ekleme yeri etkin adımın bölümünün başı", () => {
+  type PathNode = { id: string; kind: string; status: string; sortOrder: number; dayIndex: number; sessionMeta?: Record<string, unknown> | null };
+  const pn = (id: string, kind: string, sortOrder: number, status: string, topic: string | null, dayIndex = 1): PathNode => ({
+    id,
+    kind,
+    status,
+    sortOrder,
+    dayIndex,
+    sessionMeta: topic ? { topicTitle: topic } : {},
+  });
+
+  it("konu bloğunun ortasında etkin adım: bloğun başına (önceki adımdan sonra); yeni düğüm yine ilk geçilmemiş adım", () => {
     const path = [
-      { id: "a", status: "done", sortOrder: 1, dayIndex: 1 },
-      { id: "b", status: "skipped", sortOrder: 2, dayIndex: 1 },
-      { id: "c", status: "ready", sortOrder: 5, dayIndex: 3 },
-      { id: "d", status: "locked", sortOrder: 6, dayIndex: 4 },
+      pn("a", "lesson", 1, "done", "Hücre"),
+      pn("w1", "lesson", 2, "done", "Bölünme", 2),
+      pn("w2", "quiz", 3, "ready", "Bölünme", 2),
+      pn("w3", "true_false", 4, "locked", "Bölünme", 3),
+      pn("u1", "lesson", 5, "locked", "Kalıtım", 4),
     ];
-    expect(expressInsertPlace(path)).toEqual({ afterSort: 4, dayIndex: 3 });
-    expect(expressInsertPlace(path.map((n) => ({ ...n, status: "done" })))).toEqual({ afterSort: 6, dayIndex: 4 });
+    // Bölünme bloğu w1'de başlar: önceki düğüm a (sıra 1) → yeni düğüm 2'ye girer, w1 ve sonrası kayar.
+    expect(expressInsertPlace(path)).toEqual({ afterSort: 1, dayIndex: 2 });
+  });
+
+  it("yol baştan etkin bloksa: ilk düğümün önüne (sıra 0 da korunur)", () => {
+    const path = [pn("w1", "lesson", 0, "done", "Bölünme"), pn("w2", "quiz", 1, "ready", "Bölünme", 2)];
+    expect(expressInsertPlace(path)).toEqual({ afterSort: -1, dayIndex: 2 });
+  });
+
+  it("etkin adım sınav finalindeyse: finalin başına (bitmiş final adımları son bölümde kalır)", () => {
+    const path = [
+      pn("a", "lesson", 1, "done", "Hücre"),
+      pn("b", "quiz", 2, "done", "Hücre"),
+      pn("f1", "flashcards", 3, "done", null, 5),
+      pn("f2", "final_check", 4, "ready", null, 6),
+      pn("f3", "readiness", 5, "locked", null, 6),
+    ];
+    expect(expressInsertPlace(path)).toEqual({ afterSort: 2, dayIndex: 6 });
+  });
+
+  it("art arda ekspres düğümler birleşir: yeni düğüm önceki ekspres düğümün hemen arkasına", () => {
+    const path = [
+      { ...pn("e1", "lesson", 1, "done", "Hücre"), sessionMeta: { topicTitle: "Hücre", express: true, expressUnitId: "t1" } },
+      pn("w1", "lesson", 2, "done", "Bölünme"),
+      pn("w2", "quiz", 3, "ready", "Bölünme", 2),
+    ];
+    expect(expressInsertPlace(path)).toEqual({ afterSort: 1, dayIndex: 2 });
+  });
+
+  it("yol bittiyse sona; boş yolda 0", () => {
+    const path = [pn("a", "lesson", 1, "done", "Hücre"), pn("b", "quiz", 6, "skipped", "Hücre", 4)];
+    expect(expressInsertPlace(path)).toEqual({ afterSort: 6, dayIndex: 4 });
     expect(expressInsertPlace([])).toEqual({ afterSort: 0, dayIndex: null });
   });
 });
@@ -373,8 +486,18 @@ describe("ders hattı (yazar + hafif doğrulayıcı aynen)", () => {
       {
         heading: "Hücre zarı",
         concept: "Hücre zarı",
+        // Dört parça tam (tanım, kural, çözümlü örnek, soru): ikinci çağrı "EKSİK PARÇALAR" olamaz, kapalıyken
+        // kapsam tamamlamasının çağrıldığı görülür (ikinci çağrı gizlenmesin).
         blocks: [
           { type: "text", text: "**Hücre zarı** seçici geçirgendir." },
+          { type: "formula", formula: { title: "Aktif taşıma", expression: "Aktif taşıma = ATP harcanır" } },
+          {
+            type: "example",
+            example: {
+              prompt: "Bir hücre maddeyi az yoğun ortamdan çok yoğun ortama taşıyor. Enerji harcanır mı?",
+              solution: "Yoğunluğa karşı taşıma aktif taşımadır; ATP harcanır.",
+            },
+          },
           {
             type: "check",
             check: {
@@ -443,8 +566,140 @@ describe("ders hattı (yazar + hafif doğrulayıcı aynen)", () => {
     const { writes } = await run(base);
     expect(writes[0]!.user).not.toContain("EKSPRES DERS");
     expect(writes[0]!.user).toBe(teacherUserPrompt(base));
+    // Ders dört parçası tam: ikinci çağrı dört parça onarımı değil.
+    expect(writes.some((write) => write.user.includes("EKSİK PARÇALAR"))).toBe(false);
     // Aynı derste kapsam açığı var: kapalıyken tamamlama çağrısı bugünkü gibi yapılır (ekspreste yapılmaması anlamlı).
     expect(writes.some((write) => write.user.includes("KAPSAM TAMAMLAMASI"))).toBe(true);
+    info.mockRestore();
+  });
+});
+
+/* ───────────── Dört parça onarımı kısa dersi uzatmaz (bulgu 7) ───────────── */
+
+describe("dört parça onarımı ekspres ekran tavanında", () => {
+  const source =
+    "Hücre zarı seçici geçirgendir. Aktif taşımada ATP harcanır. Pasif taşımada enerji harcanmaz; difüzyon pasiftir.";
+  const check = (prompt: string, answer: string, wrong: string[]) => ({
+    type: "check",
+    check: { type: "mcq", prompt, options: [answer, ...wrong], answerIndex: 0, explanation: `${answer} doğrudur.` },
+  });
+  const wrongs = ["Su", "Oksijen", "Glikoz", "Tuz"];
+  const screenA1 = {
+    heading: "Aktif taşıma",
+    concept: "Aktif taşıma",
+    blocks: [
+      { type: "text", text: "**Aktif taşıma** enerji ister." },
+      { type: "formula", formula: { title: "Aktif taşıma", expression: "Aktif taşıma = ATP harcanır" } },
+      check("Aktif taşımada ne harcanır?", "ATP", wrongs),
+    ],
+  };
+  const screenA2 = {
+    heading: "Aktif taşıma örneği",
+    concept: "Aktif taşıma",
+    blocks: [
+      {
+        type: "example",
+        example: {
+          prompt: "Bir hücre maddeyi az yoğun ortamdan çok yoğun ortama taşıyor. Enerji harcanır mı?",
+          solution: "Yoğunluğa karşı taşıma aktif taşımadır; ATP harcanır.",
+        },
+      },
+      check("Yoğunluğa karşı taşımada ne gerekir?", "Enerji", ["Işık", "Isı", "Ses", "Basınç"]),
+    ],
+  };
+  const screenB = (n: number) => ({
+    heading: `Pasif taşıma ${n}`,
+    concept: "Pasif taşıma",
+    blocks: [
+      { type: "text", text: `**Pasif taşıma** ${n}. ekranda: enerji harcanmaz.` },
+      check(`Pasif taşımanın ${n}. örneği hangisidir?`, n % 2 ? "Difüzyon" : "Osmoz", ["Pompa", "Endositoz", "Ekzositoz", "Fagositoz"]),
+    ],
+  });
+  const pasifRule = {
+    heading: "Pasif taşıma kuralı",
+    concept: "Pasif taşıma",
+    blocks: [
+      { type: "formula", formula: { title: "Pasif taşıma", expression: "Pasif taşıma = enerji harcanmaz" } },
+      check("Pasif taşımada enerji harcanır mı?", "Hayır", ["Evet", "Bazen", "Yalnız ışıkta", "Yalnız ısıda"]),
+    ],
+  };
+  const pasifExample = {
+    heading: "Pasif taşıma örneği",
+    concept: "Pasif taşıma",
+    blocks: [
+      {
+        type: "example",
+        example: {
+          prompt: "Oksijen akciğerde kana çok yoğundan az yoğuna geçiyor. Enerji harcanır mı?",
+          solution: "Yoğunluk farkıyla geçiş difüzyondur, pasif taşımadır; enerji harcanmaz.",
+        },
+      },
+      check("Oksijenin kana geçişi hangi taşımadır?", "Difüzyon", ["Pompa", "Endositoz", "Ekzositoz", "Fagositoz"]),
+    ],
+  };
+  const extraScreen = (n: number) => ({
+    heading: `Ek ekran ${n}`,
+    concept: "Pasif taşıma",
+    blocks: [
+      { type: "text", text: `Ek anlatım ${n}: zar geçirgenliği ${n}. durum.` },
+      check(`Ek soru ${n}: zar neyi seçer?`, `Madde ${n}`, ["Işık", "Isı", "Ses", "Basınç"]),
+    ],
+  });
+  const summary = ["Aktif taşımada ATP harcanır.", "Pasif taşımada enerji harcanmaz.", "Difüzyon pasiftir."];
+  const base = {
+    topicLabel: "Hücre zarı",
+    prepTitle: "YKS Biyoloji",
+    pages: [{ page: 1, text: source }],
+    upcomingTopics: [],
+    sanity: false,
+    visualScene: false,
+    rhythm: false,
+  };
+
+  async function run(input: TeacherLessonInput, first: unknown, repair: unknown) {
+    const { teacherLessonPipeline } = await import("@/lib/learning/teacher-lesson-run");
+    const writes: string[] = [];
+    const result = await teacherLessonPipeline(
+      {
+        write: async (_system, user, onDelta) => {
+          writes.push(user);
+          const body = writes.length === 1 ? JSON.stringify(first) : user.includes("EKSİK PARÇALAR") ? JSON.stringify(repair) : "{}";
+          onDelta(body);
+          return { text: body, finish: "stop" };
+        },
+      },
+      input,
+    );
+    return { result, writes };
+  }
+
+  it("ekspres, 2 kavram, tek örnek, 4 ekran: tavan dolu, onarım çağrısı yok, ders 4 ekranda kalır", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const first = { title: "Hücre zarı", screens: [screenA1, screenA2, screenB(1), screenB(2)], summary };
+    const { result, writes } = await run({ ...base, express: true }, first, first);
+    expect(writes.some((user) => user.includes("EKSİK PARÇALAR"))).toBe(false);
+    expect(result.lesson?.screens.length).toBeLessThanOrEqual(4);
+    info.mockRestore();
+  });
+
+  it("ekspres, 2 ekran: onarım yalnız sığan kadar ekran ekler (toplam ≤ 4)", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const first = { title: "Hücre zarı", screens: [screenA1, screenB(1)], summary };
+    const repair = { ...first, screens: [screenA1, screenB(1), pasifRule, pasifExample, extraScreen(1), extraScreen(2)] };
+    const { result, writes } = await run({ ...base, express: true }, first, repair);
+    expect(writes.some((user) => user.includes("EKSİK PARÇALAR"))).toBe(true);
+    expect(result.lesson?.screens.length).toBeLessThanOrEqual(4);
+    expect(result.lesson?.screens.map((screen) => screen.heading)).toContain("Pasif taşıma kuralı");
+    info.mockRestore();
+  });
+
+  it("kapalı: onarımın eklediği ekranlar sınırlanmaz (bugünkü gibi)", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const first = { title: "Hücre zarı", screens: [screenA1, screenB(1)], summary };
+    const repair = { ...first, screens: [screenA1, screenB(1), pasifRule, pasifExample, extraScreen(1), extraScreen(2)] };
+    const { result, writes } = await run(base, first, repair);
+    expect(writes.some((user) => user.includes("EKSİK PARÇALAR"))).toBe(true);
+    expect(result.lesson?.screens.length).toBeGreaterThan(4);
     info.mockRestore();
   });
 });

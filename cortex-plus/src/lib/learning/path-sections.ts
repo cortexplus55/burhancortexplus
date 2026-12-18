@@ -2,6 +2,7 @@ import { PLAN_PHASES, phaseForKind } from "@/lib/learning/exam-plan-phases";
 import { isCheckpointMeta, isInterludeMeta, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { FINAL_SECTION_TITLE, inFinalSection } from "@/lib/learning/final-block";
 import { countPathSteps } from "@/lib/learning/prep-metrics";
+import { isExpressNodeMeta } from "@/lib/learning/express-mode";
 
 /**
  * Konu bloğunun dışında tarihiyle duran adımların bölümü (30 Ekim 2026, Paket I): uzun planın 21-45-90
@@ -10,6 +11,12 @@ import { countPathSteps } from "@/lib/learning/prep-metrics";
  */
 export const REVIEW_SECTION_TITLE = "🔁 Aralıklı Tekrar ve Kontrol";
 export const CHECKPOINT_SECTION_TITLE = "📝 Ara Deneme / Kontrol";
+/**
+ * K5 Ekspres mod (18 Aralık 2026, bayrak `express_mode`): ekspres düğümler (`session_meta.express`) konu bloğuna girmez,
+ * kendi bölümünde durur. Yoksa başka ünitenin konusunu taşıyan ekspres ders etkin konunun bölümünü ikiye bölüyor, aynı
+ * konu yolda iki kart oluyordu. İşaretsiz yolda bölümler bugünkü gibi.
+ */
+export const EXPRESS_SECTION_TITLE = "⚡ Ekspres mod";
 
 /**
  * Çalışma yolunu konu (yoksa aşama) kartlarına böler (25 Ekim 2026).
@@ -27,6 +34,7 @@ export type PathSectionNode = {
     adaptive?: unknown;
     longReview?: unknown;
     checkpoint?: unknown;
+    express?: unknown;
   } | null;
 };
 
@@ -47,6 +55,44 @@ function topicKey(title: string): string {
   return title.trim().toLocaleLowerCase("tr-TR");
 }
 
+/** Düğümün bölüm anahtarı: ardışık aynı anahtar tek bölümdür; `final` sondaki tek bölümde toplanır. */
+export type PathSectionKey = { key: string; title: string };
+
+type SectionKeyNode = Pick<PathSectionNode, "sessionMeta"> & { kind: string };
+
+/**
+ * Sıralı düğümlerin bölüm anahtarları. `buildPathSections` ve ekspres düğümün ekleme yeri (`express-path.ts`) aynı
+ * kuralı okur. `ordered` sıra numarasına göre dizili olmalı.
+ */
+export function pathSectionKeys(ordered: readonly SectionKeyNode[]): PathSectionKey[] {
+  let introPlaced = false;
+  // Son konu bloğundan sonraki hazırlık geneli adımlar tek son bölümde; devraldıkları 1. konunun adını taşımaz.
+  // Yolun ortasındaki hazırlık geneli adım sırasını korur ve aşama adıyla görünür.
+  let lastTopicIndex = -1;
+  ordered.forEach((node, index) => {
+    if (!inFinalSection(node.kind as PlanNodeKind, node.sessionMeta)) lastTopicIndex = index;
+  });
+  return ordered.map((node, index) => {
+    const kind = node.kind as PlanNodeKind;
+    const prepWide = inFinalSection(kind, node.sessionMeta);
+    if (prepWide && index > lastTopicIndex) return { key: "final", title: FINAL_SECTION_TITLE };
+    // K5: ekspres düğüm konu bloğuna girmez (yalnız işaretli düğümde; işaretsiz yolda anahtarlar bugünkü gibi).
+    if (isExpressNodeMeta(node.sessionMeta)) return { key: "express", title: EXPRESS_SECTION_TITLE };
+    if (isInterludeMeta(node.sessionMeta)) return { key: "interlude", title: REVIEW_SECTION_TITLE };
+    const topic = prepWide ? undefined : node.sessionMeta?.topicTitle?.trim();
+    if (topic) return { key: `topic:${topicKey(topic)}`, title: topic };
+    let phaseId = phaseForKind(kind);
+    if (kind === "lesson" && !introPlaced) {
+      phaseId = "start";
+      introPlaced = true;
+    } else if (kind === "lesson") {
+      introPlaced = true;
+    }
+    const phase = PLAN_PHASES.find((item) => item.id === phaseId);
+    return { key: `phase:${phaseId}`, title: phase?.title ?? "Çalışma" };
+  });
+}
+
 /**
  * `skipKinds`: ücretsiz hesapta açılamayan Plus türleri (`pathSkipKinds`). Bölümün "N adım" sayısı üst sayaçla aynı
  * işlevden (`countPathSteps`, 1 Aralık 2026): aksiyonsuz kilometre taşı ("Hazırsın") ve açılamayan Plus adımı
@@ -58,40 +104,14 @@ export function buildPathSections<T extends PathSectionNode>(
   options: { skipKinds?: ReadonlySet<string> } = {},
 ): PathSection<T>[] {
   const ordered = [...nodes].sort((a, b) => a.sortOrder - b.sortOrder);
-  let introPlaced = false;
+  const keys = pathSectionKeys(ordered);
   const groups: { key: string; id: string; title: string; nodes: T[]; review?: boolean }[] = [];
-  // Son konu bloğundan sonraki hazırlık geneli adımlar tek son bölümde; devraldıkları 1. konunun adını taşımaz.
-  // Yolun ortasındaki hazırlık geneli adım sırasını korur ve aşama adıyla görünür.
-  let lastTopicIndex = -1;
-  ordered.forEach((node, index) => {
-    if (!inFinalSection(node.kind, node.sessionMeta)) lastTopicIndex = index;
-  });
   const finalNodes: T[] = [];
   for (const [index, node] of ordered.entries()) {
-    const prepWide = inFinalSection(node.kind, node.sessionMeta);
-    const topic = prepWide ? undefined : node.sessionMeta?.topicTitle?.trim();
-    let key: string;
-    let title: string;
-    if (prepWide && index > lastTopicIndex) {
+    const { key, title } = keys[index]!;
+    if (key === "final") {
       finalNodes.push(node);
       continue;
-    } else if (isInterludeMeta(node.sessionMeta)) {
-      key = "interlude";
-      title = REVIEW_SECTION_TITLE;
-    } else if (topic) {
-      key = `topic:${topicKey(topic)}`;
-      title = topic;
-    } else {
-      let phaseId = phaseForKind(node.kind);
-      if (node.kind === "lesson" && !introPlaced) {
-        phaseId = "start";
-        introPlaced = true;
-      } else if (node.kind === "lesson") {
-        introPlaced = true;
-      }
-      const phase = PLAN_PHASES.find((item) => item.id === phaseId);
-      key = `phase:${phaseId}`;
-      title = phase?.title ?? "Çalışma";
     }
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.nodes.push(node);

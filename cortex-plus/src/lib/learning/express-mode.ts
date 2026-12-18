@@ -1,10 +1,12 @@
 /**
  * K5 Ekspres mod (18 Aralık 2026). Sınava 2 gün ya da daha az kaldığında hazırlık sayfasında "Ekspres modu aç" kartı:
- * her konu için yaklaşık 5 dakikalık kısa ders, A6 konu durumuna göre en zayıf konulardan soru seti, en sonda Sınav
- * Sabahı Kağıdı. Sırayı A7 `decideNext` belirler (bu modül yalnız sonucunu okur). Kredi normal tarifeyle, adım açılınca.
+ * henüz hazır olmadığın her konu için yaklaşık 5 dakikalık kısa ders ve soru seti (A6 puanı varsa en zayıftan), en sonda
+ * Sınav Sabahı Kağıdı. Sırayı A7 `decideNext` belirler (bu modül yalnız sonucunu okur). Kredi normal tarifeyle, adım
+ * açılınca.
  *
  * Saf ve belirlenimci: sorgu yok, saat dışarıdan. Bayrak `express_mode` (varsayılan kapalı); bayrak kapalıyken hiçbir
  * istem ve davranış değişmez (`expressLessonLine(undefined) === ""`). Tercih göçsüz: `learning_preferences.expressMode`.
+ * Ekleme yeri (yolun bölümlerine bağlı) ayrı modülde: `express-path.ts`.
  */
 import { activePathNode, isPassedStatus } from "@/lib/learning/path-step-access";
 import type { Decision } from "@/lib/learning/decide-next";
@@ -58,15 +60,22 @@ export function expressLessonLine(on?: boolean): string {
   if (!on) return "";
   return (
     `EKSPRES DERS (sınava çok az kaldı): Bu, konunun yaklaşık ${EXPRESS_LESSON_MINUTES} dakikalık kısa tekrar dersidir. ` +
-    `Ekran ve kavram sayısında bu istemdeki ve sistemdeki aralıklar yerine şu geçerli: en çok ${EXPRESS_CONCEPT_CAP} kavram, toplam 3-${EXPRESS_SCREEN_CAP} ` +
-    "ekran; ilk ekran yine kısa anlatım ve sonunda tek soru, her ekran bir soruyla biter. OMURGA, KİLİT BİLGİLER ve " +
-    "SINAVDA SORULUR listelerinin hepsini işlemek zorunlu değil: sınavda en sık sorulan tanımı ve kuralı ya da formülü, en " +
-    "olası sınav tuzağını ve bir çözümlü örneği seç. Kısalık doğruluktan taviz değildir: kaynak kuralı ve sayı önceliği " +
-    "aynen geçerli; sayı, eşik, birim ve formül kaynaktaki yazımıyla."
+    `Ekran ve kavram sayısında bu istemdeki ve sistemdeki aralıklar yerine şu geçerli: en çok ${EXPRESS_CONCEPT_CAP} kavram ` +
+    `(tercihen 1), toplam 3-${EXPRESS_SCREEN_CAP} ekran; ilk ekran yine kısa anlatım ve sonunda tek soru, her ekran bir ` +
+    "soruyla biter. Her kavramın dört parçası kısa derste de eksiksiz: kısa tanım (text), kural ya da formül (formula, " +
+    "procedure ya da table), bir çözümlü örnek (example) ve soru (check). OMURGA, KİLİT BİLGİLER ve SINAVDA SORULUR " +
+    "listelerinin hepsini işlemek zorunlu değil: sınavda en sık sorulan tanımı ve kuralı ya da formülü ve en olası sınav " +
+    "tuzağını seç. Kısalık doğruluktan taviz değildir: kaynak kuralı ve sayı önceliği aynen geçerli; sayı, eşik, birim ve " +
+    "formül kaynaktaki yazımıyla."
   );
 }
 
-/** Denetçinin ekspres satırı: kısalık eksik sayılmaz, doğruluk kuralları aynen. Kapalıyken boş. */
+/**
+ * Denetçinin ekspres satırı: kısalık eksik sayılmaz, doğruluk kuralları aynen. Kapalıyken boş.
+ * Not: canlı ders hattı 26 Ekim'deki "tek geçiş"ten beri denetçi istemini (`verifyUserPrompt`, `verifyPartUserPrompt`)
+ * çağırmıyor; ikinci aşama hafif doğrulayıcıdır (`lesson-sanity`, kapsamı yargılamaz, ekspresten etkilenmez). Bu satır
+ * yalnız denetçi istemi yeniden devreye girerse okunur.
+ */
 export function expressVerifyLine(on?: boolean): string {
   if (!on) return "";
   return (
@@ -76,7 +85,11 @@ export function expressVerifyLine(on?: boolean): string {
   );
 }
 
-/** Ekspres düğümün işareti (`session_meta.express`, `expressUnitId`); işaretsiz düğümde `express: false`. */
+/**
+ * Ekspres düğümün işareti (`session_meta.express`, `expressUnitId`); işaretsiz düğümde `express: false`.
+ * `expressUnitId` yalnız ekspres uç yazar: ekspres düğümde ve ekspres tura alınan plan testinde (orada `express` yok,
+ * plan testi yolda kendi adıyla ve kendi konusunda kalır).
+ */
 export function readExpressMeta(raw: unknown): { express: boolean; unitId: string | null } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { express: false, unitId: null };
   const meta = raw as { express?: unknown; expressUnitId?: unknown };
@@ -90,6 +103,14 @@ export function isExpressNodeMeta(raw: unknown): boolean {
   return readExpressMeta(raw).express;
 }
 
+/** Ekspres düğümün yoldaki tür adı ("Ekspres ders", "Ekspres test"); ekspres değilse null. */
+export function expressStepLabel(kind: string, meta: unknown): string | null {
+  if (!isExpressNodeMeta(meta)) return null;
+  if (kind === "lesson") return EXPRESS_COPY.lessonTitle;
+  if (kind === EXPRESS_TEST_KIND) return EXPRESS_COPY.quizTitle;
+  return null;
+}
+
 export type ExpressNodeRef = {
   id: string;
   kind: string;
@@ -101,63 +122,76 @@ export type ExpressNodeRef = {
 
 const hidden = (node: ExpressNodeRef) => node.status === "hidden";
 
-/** Ekspres turunu bitmiş üniteler: ekspres soru seti geçilmiş (bitti ya da atlandı). `decideNext`'e verilmez. */
+/**
+ * Ekspres turunu bitmiş üniteler: ünitenin ekspres turdaki soru seti geçilmiş (bitti ya da atlandı). Soru seti eklenen
+ * ekspres test ya da tura alınan plan testi olabilir (ikisini de yalnız ekspres uç `expressUnitId` ile işaretler).
+ * `decideNext`'e verilmez.
+ */
 export function expressCoveredUnits(nodes: readonly ExpressNodeRef[]): Set<string> {
   const covered = new Set<string>();
   for (const node of nodes) {
-    if (node.express && node.unitId && node.kind === EXPRESS_TEST_KIND && isPassedStatus(node.status)) covered.add(node.unitId);
+    if (node.unitId && node.kind === EXPRESS_TEST_KIND && isPassedStatus(node.status)) covered.add(node.unitId);
   }
   return covered;
 }
 
 export type ExpressStep =
-  | { kind: "lesson" | "quiz"; unitId: string; reuseNodeId: string | null }
+  /**
+   * `reuseNodeId`: yeni düğüm eklenmez, bu düğüm açılır. `adopt`: düğüm planın kendi konu testi; ekspres tura alınır
+   * (`expressUnitId` yazılır), adı ve yeri değişmez.
+   */
+  | { kind: "lesson" | "quiz"; unitId: string; reuseNodeId: string | null; adopt?: true }
   | { kind: "cram" };
 
 /**
  * Sıradaki ekspres adım. Ünite `decideNext`'ten gelir (kural (a): sınav yakın, hazır olmayan en düşük puanlı ünite);
  * kural başka bir şey dediyse ya da ünite yoksa ekspres tur bitti: Sınav Sabahı Kağıdı. Ünitenin ekspres dersi
  * geçilmediyse kısa ders, geçildiyse soru seti; ünitenin açık ekspres düğümü varsa yenisi eklenmez (`reuseNodeId`).
+ * Soru setinde: `decideNext`'in önerdiği ünite testi (`decision.nodeId`) yolun etkin adımıysa yenisi eklenmez, o
+ * kullanılır (aynı ünitenin iki konu testi art arda gelmesin, iki kez kredi ödenmesin).
  */
 export function expressNextStep(input: {
-  decision: Pick<Decision, "rule" | "topicId">;
+  decision: Pick<Decision, "rule" | "topicId"> & { nodeId?: string | null };
   nodes: readonly ExpressNodeRef[];
 }): ExpressStep {
   const { decision } = input;
   if (decision.rule !== "exam_close" || !decision.topicId) return { kind: "cram" };
   const unitId = decision.topicId;
   const mine = [...input.nodes]
-    .filter((node) => node.express && node.unitId === unitId && !hidden(node))
+    .filter((node) => node.unitId === unitId && !hidden(node))
     .sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const openOf = (kind: string) => mine.find((node) => node.kind === kind && !isPassedStatus(node.status))?.id ?? null;
-  const lessonPassed = mine.some((node) => node.kind === "lesson" && isPassedStatus(node.status));
+  const lessonPassed = mine.some((node) => node.express && node.kind === "lesson" && isPassedStatus(node.status));
   if (!lessonPassed) return { kind: "lesson", unitId, reuseNodeId: openOf("lesson") };
-  return { kind: "quiz", unitId, reuseNodeId: openOf(EXPRESS_TEST_KIND) };
+  const open = openOf(EXPRESS_TEST_KIND);
+  if (open) return { kind: "quiz", unitId, reuseNodeId: open };
+  const planned = decision.nodeId ? input.nodes.find((node) => node.id === decision.nodeId) : undefined;
+  if (
+    planned &&
+    planned.kind === EXPRESS_TEST_KIND &&
+    !hidden(planned) &&
+    !isPassedStatus(planned.status) &&
+    activePathNode(input.nodes)?.id === planned.id
+  ) {
+    return { kind: "quiz", unitId, reuseNodeId: planned.id, adopt: true };
+  }
+  return { kind: "quiz", unitId, reuseNodeId: null };
 }
 
 /**
- * Eklenecek ekspres düğümün yeri: yolun etkin adımının hemen önü (`exam_path_insert_after` p_after_sort + 1'e koyar),
- * böylece yeni düğüm sıralı yolda etkin adım olur ve kilitsiz açılır. Etkin adım yoksa (yol bitti) yolun sonu.
+ * Kart ve uç metinleri tek yerde. Kısa, sade; tutulamayan söz yok. Not, A6 puanı olsa da olmasa da doğru kalır: hazır
+ * olan ünite (A6 "ready") tura girmez; puan yoksa her ünite henüz hazır sayılmaz ve yol sırasıyla gelir. "En zayıf" ve
+ * "son durum" bu yüzden yazılmaz (puan yoksa sırayı plan belirler).
  */
-export function expressInsertPlace<T extends { id: string; status: string; sortOrder: number; dayIndex: number }>(
-  nodes: readonly T[],
-): { afterSort: number; dayIndex: number | null } {
-  const active = activePathNode(nodes);
-  if (active) return { afterSort: active.sortOrder - 1, dayIndex: active.dayIndex };
-  const last = [...nodes].sort((a, b) => b.sortOrder - a.sortOrder)[0] ?? null;
-  return { afterSort: last?.sortOrder ?? 0, dayIndex: last?.dayIndex ?? null };
-}
-
-/** Kart ve uç metinleri tek yerde. Kısa, sade; tutulamayan söz yok. */
 export const EXPRESS_COPY = {
   label: "Ekspres mod",
   open: "Ekspres modu aç",
   next: "Sıradaki adıma geç",
   busy: "Hazırlanıyor…",
   note:
-    `Her konu için yaklaşık ${EXPRESS_LESSON_MINUTES} dakikalık kısa ders, en zayıf konularından soru seti, en sonda ` +
-    "Sınav Sabahı Kağıdı. Sırayı konularındaki son durum belirler; her adım normal kredisiyle açılır.",
-  activeNote: "Ekspres mod açık. Sıradaki adım konularındaki son duruma göre seçilir.",
+    `Henüz hazır olmadığın konular için yaklaşık ${EXPRESS_LESSON_MINUTES} dakikalık kısa ders ve soru seti, en sonda ` +
+    "Sınav Sabahı Kağıdı. Her adım normal kredisiyle açılır.",
+  activeNote: "Ekspres mod açık. Sıradaki adım, henüz hazır olmadığın konulardan seçilir.",
   failed: "Ekspres adım şu an hazırlanamadı. Biraz sonra yeniden dene.",
   closed: `Ekspres mod yalnız sınava ${EXPRESS_DAYS} gün ya da daha az kalınca açılır.`,
   lessonTitle: "Ekspres ders",

@@ -11,6 +11,7 @@ import { poolSliceForTopic } from "@/lib/content-pool/serve";
 import { difficultyFromFamiliarity } from "@/lib/learning/lesson-open";
 import { DEFAULT_FAMILIARITY, DEFAULT_MOOD } from "@/lib/learning/session-signals";
 import { stepCreditCost } from "@/lib/learning/path-step-access";
+import { isExpressNodeMeta } from "@/lib/learning/express-mode";
 import { FIRST_LESSON_PREFETCH_HEADER, firstLessonPrefetchToken, nodeFamiliarity } from "@/lib/learning/first-lesson-prefetch";
 import { prepJobKey } from "@/lib/learning/prep-jobs-core";
 import { queuePrepJob } from "@/lib/learning/prep-jobs";
@@ -53,6 +54,11 @@ export type NextStepFacts = {
   protectionActive: boolean;
   /** K1: aylık maliyet tavanı doldu (yalnız credit_tariff_v2 açıkken). */
   costCapReached: boolean;
+  /**
+   * K5 Ekspres mod: sıradaki adım ekspres ders (`session_meta.express`). Önden yazılmaz: önden yazım ekspres olmadan
+   * (tam uzunlukta) yazardı ve öğrenci açınca kısa ders hiç yazılmazdı. Verilmezse false (işaretsiz yolda karar aynı).
+   */
+  expressLesson?: boolean;
 };
 
 export type NextStepDecision = { ok: true; nodeId: string; kind: string } | { ok: false; reason: string };
@@ -62,6 +68,7 @@ export function decideNextStepPrefetch(facts: NextStepFacts): NextStepDecision {
   if (!facts.canSign) return { ok: false, reason: "no_secret" };
   if (!facts.next) return { ok: false, reason: "no_next_step" };
   if (!NEXT_STEP_KINDS.has(facts.next.kind)) return { ok: false, reason: "kind_not_prefetched" };
+  if (facts.expressLesson && facts.next.kind === "lesson") return { ok: false, reason: "express_lesson" };
   if (facts.next.status === "done" || facts.next.status === "hidden" || facts.next.status === "skipped") {
     return { ok: false, reason: "step_closed" };
   }
@@ -160,6 +167,7 @@ export async function loadNextStepFacts(
         breakerTripped: breaker,
         protectionActive: protection,
         costCapReached: !prefetchAllowed,
+        ...(isExpressNodeMeta(meta) ? { expressLesson: true } : {}),
       },
       meta,
     };
@@ -184,6 +192,8 @@ export async function queueNextStepPrefetch(
     const next = pickNextStep(path, input.completedNodeId);
     if (!next) return { queued: false, reason: "no_next_step" };
     if (!NEXT_STEP_KINDS.has(next.kind)) return { queued: false, reason: "kind_not_prefetched" };
+    // K5 Ekspres mod: ekspres ders önden yazılmaz (kısa ders yalnız öğrenci açınca, bayrak açıkken yazılır).
+    if (next.kind === "lesson" && isExpressNodeMeta(next.session_meta)) return { queued: false, reason: "express_lesson" };
     if ((await todayPrefetchCount(service, input.userId)) >= NEXT_STEP_DAILY_LIMIT) return { queued: false, reason: "daily_limit" };
     const queued = await queuePrepJob(service, {
       kind: "next_step",

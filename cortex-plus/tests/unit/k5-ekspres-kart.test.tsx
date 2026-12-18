@@ -81,7 +81,17 @@ describe("ekspres kartı", () => {
     expect(css).toContain("background: var(--cx-bg-1)");
     expect(css).toContain("outline: 1px solid var(--cx-focus)");
     expect(css).toContain("outline-offset: 3px");
-    expect(css).toContain("min-height: 44px");
+    expect(css).toContain("min-height: var(--cx-tap-min)");
+    // Ham px yok: boşluk, dokunma, yazı ve simge token'dan. Tek istisna depo kuralının odak çizgisi (token yok).
+    const declarations = css
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split(/[;{}]/)
+      .map((line) => line.trim())
+      .filter((line) => line.includes(":") && !/^outline(-offset)?\s*:/.test(line));
+    expect(declarations.filter((line) => /\b\d+(\.\d+)?px\b/.test(line))).toEqual([]);
+    // Yazı ölçeği v1 sistemden (--cx-t-*, --cx-ls-*), eski takımdan değil.
+    expect(css).not.toMatch(/var\(--t-|var\(--ls-/);
+    expect(css).toContain("font: var(--cx-t-title-m)");
   });
 
   it("hazırlık sayfası: kart yalnız Çalışma Yolu sekmesinde ve verildiğinde", () => {

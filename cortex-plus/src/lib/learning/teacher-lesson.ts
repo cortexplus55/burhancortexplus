@@ -194,8 +194,10 @@ export type TeacherLessonInput = {
   excludedSubtopics?: string[];
   /**
    * K5 Ekspres mod (18 Aralık 2026, bayrak `express_mode`): sınava 2 gün ya da daha az kala yaklaşık 5 dakikalık kısa
-   * ders. Yazar ve denetçi kendi ekspres satırını okur (`expressLessonLine`, `expressVerifyLine`); sistem istemleri,
-   * kaynak kuralı ve sayı önceliği aynen. Yoksa ya da false ise hiçbir istem değişmez.
+   * ders. Yazar kendi ekspres satırını okur (`expressLessonLine`); sistem istemleri, kaynak kuralı ve sayı önceliği
+   * aynen. Canlı hatta ikinci aşama hafif doğrulayıcıdır (`lesson-sanity`; kapsamı yargılamaz, aynen çalışır). Denetçi
+   * istemine eklenen `expressVerifyLine` yalnız o istem yeniden devreye girerse okunur (26 Ekim "tek geçiş"ten beri
+   * çağrılmıyor). Yoksa ya da false ise hiçbir istem değişmez.
    */
   express?: boolean;
 };
@@ -897,7 +899,8 @@ export function verifyUserPrompt(
     input.mode === "topic"
       ? `SINAV: ${input.prepTitle}\nKONU: ${input.topicLabel}\n(Belgesiz ders.)`
       : `KAYNAK:\n${delimitDocument(sourceText(input.pages), input.delimitSource)}`;
-  // K5 Ekspres mod: kısalık eksik sayılmaz, doğruluk kuralları aynen; kapalıyken satır yok (bayt aynı).
+  // K5 Ekspres mod: kısalık eksik sayılmaz, doğruluk kuralları aynen; kapalıyken satır yok (bayt aynı). Canlı ders hattı
+  // bu istemi bugün çağırmıyor (ikinci aşama lesson-sanity); satır istem yeniden devreye girerse okunur.
   const express = expressVerifyLine(input.express);
   return `${head}\n\nDERS (JSON):\n${JSON.stringify(lesson)}${express ? `\n\n${express}` : ""}`;
 }

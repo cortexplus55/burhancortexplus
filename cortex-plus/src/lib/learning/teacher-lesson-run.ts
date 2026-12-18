@@ -16,6 +16,7 @@ import { LessonStreamReader } from "@/lib/learning/lesson-stream";
 import { runLessonSanity } from "@/lib/learning/lesson-sanity";
 import { guardLessonForCorrection, guardScreensForCorrection } from "@/lib/learning/lesson-correction-guard";
 import { restoreSourceExpressionsDeep } from "@/lib/learning/source-expression-guard";
+import { EXPRESS_SCREEN_CAP } from "@/lib/learning/express-mode";
 import { levelFromCalibrationBlock, type PedagogicalLevel } from "@/lib/learning/pedagogical-profile";
 import {
   DIAGRAM_COMPLETION_SYSTEM,
@@ -813,7 +814,10 @@ export async function teacherLessonPipeline(
     // (1) Dört parça eksikse mevcut yeniden yazım (kapsam dışı; dokunulmadı).
     const gaps = fourPartGaps(finished);
     let delivered = finished;
-    if (gaps.length) {
+    // K5 Ekspres mod: kısa ders ekran tavanını (EXPRESS_SCREEN_CAP) onarımla aşmaz; yer yoksa çağrı yapılmaz, varsa yalnız
+    // sığan kadar ekran eklenir. Kapalıyken sınır yok (bugünkü gibi).
+    const repairRoom = input.express ? Math.max(0, EXPRESS_SCREEN_CAP - finished.screens.length) : Number.POSITIVE_INFINITY;
+    if (gaps.length && repairRoom > 0) {
       const again = await io.write(
         teacherSystem(mode),
         `${teacherUserPrompt(input)}\n\nEKSİK PARÇALAR: aynı dersi JSON olarak döndür. Mevcut ekranları silme. Yalnız şunları ekle:\n${gaps.join("\n")}`,
@@ -823,11 +827,12 @@ export async function teacherLessonPipeline(
       if (repaired) {
         // Öğrenci yayımlanan ekranları karışık şık sırasıyla görüp cevapladı; onarım yalnız sona ekler.
         // Dersi onarımla değiştirmek şık sırasını sıfırlıyor, doğru cevap yanlış sayılıyordu (V6).
-        const extra = dedupScreens(
+        const deduped = dedupScreens(
           settleCheckKeys(
             dropRepeatedScreens(published, dropRepeatedChecks(published, repaired.screens.slice(finished.screens.length))),
           ),
         ).screens;
+        const extra = input.express ? deduped.slice(0, repairRoom) : deduped;
         const merged: LessonV3 = {
           ...finished,
           screens: [
