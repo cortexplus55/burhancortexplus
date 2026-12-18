@@ -17,6 +17,26 @@
 [data-ui~="odeme"] #planlar [data-testid="pay-header"] {
   text-align: center;
 }
+/*
+  Başlığın yazı rolü (`.cortex-premium-section-title` /pay'de uygulanmıyor): sayfa başlığı heading-xl, telefonda
+  32 px (PageShell'in `.cx-page-title` kuralıyla aynı değer). Kurucu hesabında başlık h2'dir ve üstünde kurucu
+  bölümünün h1'i durur; başlık sırası bozulmasın diye h2 title-l.
+*/
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] h1 {
+  font: var(--cx-t-heading-xl);
+  letter-spacing: var(--cx-ls-heading);
+  text-wrap: balance;
+}
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] h2 {
+  font: var(--cx-t-title-l);
+  letter-spacing: var(--cx-ls-heading);
+  text-wrap: balance;
+}
+@media (max-width: 767px) {
+  [data-ui~="odeme"] #planlar [data-testid="pay-header"] h1 {
+    font-size: 2rem;
+  }
+}
 /* İki tonlu başlık (yalnız bayrak açıkken `twoToneHeading`): ilk sözcük gradyan, kalanı ikincil. */
 [data-ui~="odeme"] #planlar [data-testid="pay-header"] [data-tone="accent"] {
   background: var(--cx-gradient-brand-text);
@@ -87,7 +107,7 @@
 [data-ui~="odeme"] #planlar #paketler .cs-pay-recommended-badge {
   display: inline-flex;
   align-items: center;
-  min-height: 20px;
+  min-height: var(--cx-space-20);
   border-radius: var(--cx-radius-max);
   padding-block: 0;
   padding-inline: var(--cx-space-8);
@@ -142,13 +162,18 @@
   opacity: 1;
 }
 
-/* Ek Kredi "Satın al": zayıf; `?kredi=` ile seçili paketinki marka (boy pay'deki gibi kalır). */
+/*
+  Ek Kredi "Satın al": zayıf M (button-s, yatay 18); `?kredi=` ile seçili paketinki marka. Yükseklik yazılmaz: yalnız
+  odeme açıkken düğmenin kendi 44'ü (control-m), pay de açıkken pay'in 46'lık dokunma payı kalır.
+*/
 [data-ui~="odeme"] #planlar #ek-kredi [data-topup] {
+  padding-inline: var(--cx-space-18);
   border: 0;
   border-radius: var(--cx-radius-max);
   background: var(--cx-bg-2);
   box-shadow: none;
   color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
   filter: none;
   transform: none;
   transition:
@@ -182,7 +207,8 @@
 
 /* Odak: 1 px cx-focus, 3 px boşluk (eski altın odak gölgesinin ve `outline: none`'ın yerine). */
 [data-ui~="odeme"] #planlar :focus-visible,
-[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] :focus-visible {
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] :focus-visible,
+[data-ui~="odeme"] .cp-pay-founder-link:focus-visible {
   outline: 1px solid var(--cx-focus);
   outline-offset: 3px;
 }
@@ -212,6 +238,58 @@
   background: var(--cx-bg-1);
 }
 [data-ui~="odeme"] #planlar .cp-veli-wa-btn {
+  min-height: var(--cx-control-m);
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+}
+/*
+  Kartın içi aynı dilde: paket çipleri kenarlıksız bg-2, seçili çip bg-3 (bölümlü seçici; seçim yeşil değil);
+  "Paylaş" / "Kopyala" zayıf; ödendi durumunda dönüş bağlantısı cam (ikinci dolu eylem değil); ileti balonu bg-2;
+  başlık title-s (700 değil); ödendi simgesi anlam rengi.
+*/
+[data-ui~="odeme"] #planlar .cp-veli-wa-choice {
+  border-color: transparent;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-choice[data-active="true"] {
+  background: var(--cx-bg-3);
+  box-shadow: none;
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-ghost {
+  border-color: transparent;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
+  transition: color var(--cx-dur-color) ease;
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-ghost:hover,
+[data-ui~="odeme"] #planlar .cp-veli-wa-ghost:focus-visible {
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-back {
+  min-height: var(--cx-control-m);
+  padding-inline: var(--cx-space-18);
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-message {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-title {
+  font: var(--cx-t-title-s);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-paid-icon {
+  color: var(--cx-success);
+}
+
+/* Kurucu bölümündeki "Kredi & Kullanım": cam (ekranda tek marka, paket düğmesi kalsın). */
+[data-ui~="odeme"] .cp-pay-founder-link {
   background: var(--cx-glass-background);
   box-shadow: var(--cx-glass-bevel);
   color: var(--cx-text-primary);

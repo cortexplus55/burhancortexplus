@@ -85,8 +85,11 @@ describe("bayrak kapalıyken DOM aynı", () => {
 });
 
 describe("görünüm", () => {
-  it("kurallar yalnız sarmalayıcı altında; ham renk, @media, outline: none yok", () => {
-    for (const rule of css.split("}").map((r) => r.trim()).filter((r) => r.includes("{"))) {
+  it("kurallar yalnız sarmalayıcı altında (@media içindekiler de); ham renk, outline: none yok", () => {
+    // Tek @media telefon başlığı içindir (PageShell'in `.cx-page-title` kuralıyla aynı kırılım ve değer); başka at-kuralı yok.
+    expect(css.match(/@[a-z-]+[^{]*/g)?.map((at) => at.trim())).toEqual(["@media (max-width: 767px)"]);
+    const flat = css.replace(/@media[^{]*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g, "$1");
+    for (const rule of flat.split("}").map((r) => r.trim()).filter((r) => r.includes("{"))) {
       const selector = rule.slice(0, rule.indexOf("{")).trim();
       for (const part of selector.split(",")) expect(part.trim()).toMatch(/^\[data-ui~="odeme"\] /);
     }
@@ -129,6 +132,35 @@ describe("görünüm", () => {
     expect(css).toMatch(/#ek-kredi \.cs-pay-card\[data-cx-picked\] \[data-topup\]:not\(:disabled\) \{[^}]*var\(--cx-gradient-brand\)/);
     expect(body("[data-cx-main]:disabled")).toMatch(/background: var\(--cx-bg-2\)[\s\S]*color: var\(--cx-text-disabled\)/);
     expect(css).toMatch(/:focus-visible[^{]*\{\s*outline: 1px solid var\(--cx-focus\);\s*outline-offset: 3px/);
+  });
+
+  it("başlık heading-xl (telefonda 32, kurucuda h2 title-l); rozet ve düğme yazıları token; 700 yok", () => {
+    const h1 = css.match(/\[data-testid="pay-header"\] h1 \{([^}]*)\}/)?.[1] ?? "";
+    expect(h1).toContain("font: var(--cx-t-heading-xl)");
+    expect(h1).toContain("letter-spacing: var(--cx-ls-heading)");
+    expect(h1).toContain("text-wrap: balance");
+    expect(css).toMatch(/@media \(max-width: 767px\) \{\s*\[data-ui~="odeme"\] #planlar \[data-testid="pay-header"\] h1 \{\s*font-size: 2rem;/);
+    expect(css.match(/\[data-testid="pay-header"\] h2 \{([^}]*)\}/)?.[1]).toContain("font: var(--cx-t-title-l)");
+    expect(body(".cs-pay-recommended-badge")).toContain("min-height: var(--cx-space-20)");
+    expect(css).not.toMatch(/min-height:\s*\d+px/);
+    expect(css).not.toMatch(/font-weight:\s*700/);
+    const topup = css.match(/#ek-kredi \[data-topup\] \{([^}]*)\}/)?.[1] ?? "";
+    expect(topup).toContain("font: var(--cx-t-button-s)");
+    expect(topup).toContain("padding-inline: var(--cx-space-18)");
+    for (const selector of [".cp-veli-wa-btn {", ".cp-veli-wa-ghost {", ".cp-veli-wa-back {"]) {
+      expect(css.slice(css.indexOf(selector)).split("}")[0], selector).toContain("font: var(--cx-t-button-s)");
+    }
+  });
+
+  it("veli kartı ve kurucu bağlantısı: ikinci dolu eylem yok, seçim yeşil değil", () => {
+    expect(body(".cp-veli-wa-choice[data-active")).toMatch(/background: var\(--cx-bg-3\)[\s\S]*box-shadow: none/);
+    expect(body(".cp-veli-wa-choice")).toContain("border-color: transparent");
+    expect(body(".cp-veli-wa-ghost")).toMatch(/background: var\(--cx-bg-2\)[\s\S]*color: var\(--cx-text-secondary\)/);
+    for (const selector of [".cp-veli-wa-back", ".cp-pay-founder-link"]) {
+      expect(body(selector), selector).toMatch(/background: var\(--cx-glass-background\)[\s\S]*box-shadow: var\(--cx-glass-bevel\)/);
+    }
+    expect(body(".cp-veli-wa-message")).toContain("background: var(--cx-bg-2)");
+    expect(css).toMatch(/\.cp-pay-founder-link:focus-visible \{\s*outline: 1px solid var\(--cx-focus\)/);
   });
 
   it("Plus ve Sınav Haftası altın; Sigma plan kimliğinin tonu (hata kırmızısı değil)", () => {
