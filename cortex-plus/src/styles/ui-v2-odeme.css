@@ -1,0 +1,330 @@
+/*
+  P13 (17 Aralık 2026, bayrak `ui.v2.odeme`): /pay yalnız görünüş. Fiyat, kredi, paket kimliği ve ödeme akışı
+  değişmez. Bayrak kapalıyken sarmalayıcı yok, kuralların hiçbiri eşleşmez.
+
+  `ui.v2.pay` ile birlikte açılabilir (iki dosya sayfada ve fikstürde aynı sırayla: önce pay, sonra odeme). Sonuç sıraya
+  bağlı olmasın diye kart ve düğme kuralları `#planlar #paketler` / `#planlar #ek-kredi` ile pay'in `#planlar`
+  kurallarından özgül; ikisinin eşit özgüllükte yazdığı kurallarda değerler aynı.
+*/
+
+/* Başlık, bant ve paketler tek sütunda (skill §7: sütun 442 = (904 − 20) / 2); başlık ortada. */
+[data-ui~="odeme"] #planlar [data-testid="pay-header"],
+[data-ui~="odeme"] #planlar .cs-pay-restudy-band,
+[data-ui~="odeme"] #planlar #paketler {
+  max-width: calc((var(--cx-w-pricing) - var(--cx-space-20)) / 2);
+  margin-inline: auto;
+}
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] {
+  text-align: center;
+}
+/*
+  Başlığın yazı rolü (`.cortex-premium-section-title` /pay'de uygulanmıyor): sayfa başlığı heading-xl, telefonda
+  32 px (PageShell'in `.cx-page-title` kuralıyla aynı değer). Kurucu hesabında başlık h2'dir ve üstünde kurucu
+  bölümünün h1'i durur; başlık sırası bozulmasın diye h2 title-l.
+*/
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] h1 {
+  font: var(--cx-t-heading-xl);
+  letter-spacing: var(--cx-ls-heading);
+  text-wrap: balance;
+}
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] h2 {
+  font: var(--cx-t-title-l);
+  letter-spacing: var(--cx-ls-heading);
+  text-wrap: balance;
+}
+@media (max-width: 767px) {
+  [data-ui~="odeme"] #planlar [data-testid="pay-header"] h1 {
+    font-size: 2rem;
+  }
+}
+/* İki tonlu başlık (yalnız bayrak açıkken `twoToneHeading`): ilk sözcük gradyan, kalanı ikincil. */
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] [data-tone="accent"] {
+  background: var(--cx-gradient-brand-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] [data-tone="lead"] {
+  color: var(--cx-text-secondary);
+}
+
+/* Açık yeşil bilgi bandı yerine nötr satır (bilgi kutusu köşe 16). */
+[data-ui~="odeme"] #planlar .cs-pay-restudy-band {
+  border: 0;
+  border-radius: var(--cx-radius-m);
+  background: var(--cx-bg-1);
+  color: var(--cx-text-secondary);
+  font-weight: 500;
+}
+
+/* Paketler alt alta, aralık 8. */
+[data-ui~="odeme"] #planlar #paketler {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cx-space-8);
+}
+
+/* Bütün kartlar: kenarlıksız, bg-1, köşe 24; üzerine gelince gölge ya da kenar rengi yok (pay ile aynı değerler). */
+[data-ui~="odeme"] #planlar .cs-pay-card {
+  border-color: transparent;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+  box-shadow: none;
+  transition:
+    background-color var(--cx-dur-color) ease,
+    border-color var(--cx-dur-color) ease;
+}
+
+/*
+  Plan kartı (skill §7): 1 px çerçeve, dış köşe 17 = iç 16 + 1, iç dolgu 14 / 16, bg-1; seçili kartın çerçevesi imza
+  gradyanı, öbürlerinin bg-3. Seçili: `?plan=` / `?kredi=` ile işaretlenen kart; sayfada işaret yoksa önerilen Plus.
+*/
+[data-ui~="odeme"] #planlar #paketler .cs-pay-card {
+  border: 1px solid var(--cx-bg-3);
+  border-radius: calc(var(--cx-radius-m) + 1px);
+  padding: var(--cx-space-14) var(--cx-space-16);
+  background: var(--cx-bg-1);
+  box-shadow: none;
+}
+[data-ui~="odeme"] #planlar #paketler .cs-pay-card[data-cx-picked],
+[data-ui~="odeme"] #planlar #ek-kredi .cs-pay-card[data-cx-picked],
+[data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--cx-bg-1), var(--cx-bg-1)) padding-box,
+    var(--cx-gradient-signature) border-box;
+  box-shadow: none;
+}
+
+/* Plan kartı yazıları: ad title-s, fiyat satırı label-15; "Önerilen" küçük altın rozet (20 yüksek, yatay 8, meta-xs). */
+[data-ui~="odeme"] #planlar #paketler .cs-pay-card h2,
+[data-ui~="odeme"] #planlar #paketler .cs-pay-card h3 {
+  font: var(--cx-t-title-s);
+  letter-spacing: var(--cx-ls-heading);
+}
+[data-ui~="odeme"] #planlar #paketler .cs-pay-work {
+  font: var(--cx-t-label-15);
+}
+[data-ui~="odeme"] #planlar #paketler .cs-pay-recommended-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--cx-space-20);
+  border-radius: var(--cx-radius-max);
+  padding-block: 0;
+  padding-inline: var(--cx-space-8);
+  border: 0;
+  background: var(--cx-highlight-weak);
+  color: var(--cx-text-highlight);
+  font: var(--cx-t-meta-xs);
+  letter-spacing: var(--cx-ls-meta);
+  text-transform: uppercase;
+}
+
+/*
+  Paket düğmeleri: zayıf (M 44, button-s), seçili paketinki (sayfada seçim yoksa önerilenin) tek marka (L 52,
+  button-l). Kayma ve parıltı yok; yalnız ana eylem hafifçe büyür (token hareket azaltmada 1).
+*/
+[data-ui~="odeme"] #planlar #paketler [data-cx-main],
+[data-ui~="odeme"] #planlar #paketler .cortex-premium-btn-primary {
+  min-height: var(--cx-control-m);
+  padding-inline: var(--cx-space-18);
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
+  filter: none;
+  transform: none;
+  transition:
+    scale var(--cx-dur-scale) var(--cx-ease-out),
+    background-color var(--cx-dur-color) ease,
+    color var(--cx-dur-color) ease;
+}
+[data-ui~="odeme"] #planlar #paketler [data-cx-main]:not(:disabled):hover,
+[data-ui~="odeme"] #planlar #paketler [data-cx-main]:focus-visible,
+[data-ui~="odeme"] #planlar #paketler .cortex-premium-btn-primary:not(:disabled):hover,
+[data-ui~="odeme"] #planlar #paketler .cortex-premium-btn-primary:focus-visible {
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar #paketler .cs-pay-card[data-cx-picked] [data-cx-main]:not(:disabled),
+[data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main]:not(:disabled) {
+  min-height: var(--cx-control-l);
+  padding-inline: var(--cx-space-24);
+  background: var(--cx-gradient-brand);
+  color: var(--cx-text-on-brand);
+  font: var(--cx-t-button-l);
+}
+/* Pasif (paket açık, ödeme kapalı, hazırlanıyor): bg-2, text-disabled; marka ve opaklık yok. */
+[data-ui~="odeme"] #planlar #paketler [data-cx-main]:disabled {
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-disabled);
+  opacity: 1;
+}
+
+/*
+  Ek Kredi "Satın al": zayıf M (button-s, yatay 18); `?kredi=` ile seçili paketinki marka. Yükseklik yazılmaz: yalnız
+  odeme açıkken düğmenin kendi 44'ü (control-m), pay de açıkken pay'in 46'lık dokunma payı kalır.
+*/
+[data-ui~="odeme"] #planlar #ek-kredi [data-topup] {
+  padding-inline: var(--cx-space-18);
+  border: 0;
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
+  filter: none;
+  transform: none;
+  transition:
+    scale var(--cx-dur-scale) var(--cx-ease-out),
+    background-color var(--cx-dur-color) ease,
+    color var(--cx-dur-color) ease;
+}
+[data-ui~="odeme"] #planlar #ek-kredi [data-topup]:not(:disabled):hover,
+[data-ui~="odeme"] #planlar #ek-kredi [data-topup]:focus-visible {
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]:not(:disabled) {
+  background: var(--cx-gradient-brand);
+  color: var(--cx-text-on-brand);
+}
+[data-ui~="odeme"] #planlar #ek-kredi [data-topup]:disabled {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-disabled);
+  opacity: 1;
+}
+
+/* Yalnız ana eylem büyür. */
+[data-ui~="odeme"] #planlar #paketler .cs-pay-card[data-cx-picked] [data-cx-main]:not(:disabled):hover,
+[data-ui~="odeme"] #planlar #paketler .cs-pay-card[data-cx-picked] [data-cx-main]:not(:disabled):focus-visible,
+[data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main]:not(:disabled):hover,
+[data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main]:not(:disabled):focus-visible,
+[data-ui~="odeme"] #planlar #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]:not(:disabled):hover,
+[data-ui~="odeme"] #planlar #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]:not(:disabled):focus-visible {
+  scale: var(--cx-scale-hover);
+}
+
+/* Odak: 1 px cx-focus, 3 px boşluk (eski altın odak gölgesinin ve `outline: none`'ın yerine). */
+[data-ui~="odeme"] #planlar :focus-visible,
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] :focus-visible,
+[data-ui~="odeme"] .cp-pay-founder-link:focus-visible {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}
+
+/* Plan işaretleri: Plus ve Sınav Haftası altın (highlight-weak + text-highlight), Sigma plan kimliğinin tonu (P8 ile aynı değer). */
+[data-ui~="odeme"] .cs-pay-pkg-icon[data-pkg="plus"],
+[data-ui~="odeme"] .cs-pay-pkg-icon[data-pkg="week"] {
+  background: var(--cx-highlight-weak);
+  color: var(--cx-text-highlight);
+}
+[data-ui~="odeme"] .cs-pay-pkg-icon[data-pkg="sigma"] {
+  background: color-mix(in srgb, var(--cx-sigma) 18%, transparent);
+  color: var(--cx-sigma);
+}
+
+/* "Ödeme sonrası kaldığın yere döneceksin" notu (başlıktan hemen sonra; bant değil): kenarlıksız bg-1. */
+[data-ui~="odeme"] #planlar [data-testid="pay-header"] + p:not(.cs-pay-restudy-band) {
+  border-color: transparent;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+}
+
+/* Veli ödeme bağlantısı: kenarlıksız bg-1 kart, düğme cam (ikinci dolu eylem değil). */
+[data-ui~="odeme"] #planlar .cp-veli-wa {
+  border-color: transparent;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-btn {
+  min-height: var(--cx-control-m);
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+}
+/*
+  Kartın içi aynı dilde: paket çipleri kenarlıksız bg-2, seçili çip bg-3 (bölümlü seçici; seçim yeşil değil);
+  "Paylaş" / "Kopyala" zayıf; ödendi durumunda dönüş bağlantısı cam (ikinci dolu eylem değil); ileti balonu bg-2;
+  başlık title-s (700 değil); ödendi simgesi anlam rengi.
+*/
+[data-ui~="odeme"] #planlar .cp-veli-wa-choice {
+  border-color: transparent;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-choice[data-active="true"] {
+  background: var(--cx-bg-3);
+  box-shadow: none;
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-ghost {
+  border-color: transparent;
+  background: var(--cx-bg-2);
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
+  transition: color var(--cx-dur-color) ease;
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-ghost:hover,
+[data-ui~="odeme"] #planlar .cp-veli-wa-ghost:focus-visible {
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-back {
+  min-height: var(--cx-control-m);
+  padding-inline: var(--cx-space-18);
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+  font: var(--cx-t-button-s);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-message {
+  background: var(--cx-bg-2);
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-title {
+  font: var(--cx-t-title-s);
+}
+[data-ui~="odeme"] #planlar .cp-veli-wa-paid-icon {
+  color: var(--cx-success);
+}
+
+/* Kurucu bölümündeki "Kredi & Kullanım": cam (ekranda tek marka, paket düğmesi kalsın). */
+[data-ui~="odeme"] .cp-pay-founder-link {
+  background: var(--cx-glass-background);
+  box-shadow: var(--cx-glass-bevel);
+  color: var(--cx-text-primary);
+}
+
+/* Kod kutusu: kenarlıksız bg-1 kart; "Kodu kullan" zayıf, 44 px; sonuç iletisi anlam renkleriyle. */
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] {
+  border-color: transparent;
+  border-radius: var(--cx-radius-l);
+  background: var(--cx-bg-1);
+}
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] [data-slot="button"] {
+  height: var(--cx-control-m);
+  min-height: var(--cx-control-m);
+  padding-inline: var(--cx-space-18);
+  border-radius: var(--cx-radius-max);
+  background: var(--cx-bg-2);
+  box-shadow: none;
+  color: var(--cx-text-secondary);
+  font: var(--cx-t-button-s);
+  transition: color var(--cx-dur-color) ease;
+}
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] [data-slot="button"]:not(:disabled):hover,
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] [data-slot="button"]:focus-visible {
+  color: var(--cx-text-primary);
+}
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] [data-slot="button"]:disabled {
+  color: var(--cx-text-disabled);
+  opacity: 1;
+}
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] [role="alert"] {
+  color: var(--cx-danger);
+}
+[data-ui~="odeme"] section[aria-labelledby="promo-redeem-title"] [role="status"] {
+  border-color: transparent;
+  background: var(--cx-success-weak);
+  color: var(--cx-success);
+}

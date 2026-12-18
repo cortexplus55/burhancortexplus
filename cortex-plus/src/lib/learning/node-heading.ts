@@ -10,8 +10,13 @@ import { tidyTitleSpacing } from "@/lib/text/title-spacing";
 export function nodeHeading(node: {
   kind: PlanNodeKind;
   title?: string | null;
-  sessionMeta?: { topicTitle?: string | null } | null;
+  sessionMeta?: { topicTitle?: string | null; express?: unknown } | null;
 }): string {
+  // K5 Ekspres mod: ekspres düğümün başlığı konusudur ("Hücre Zarı"); türü ("Ekspres ders") yolun etiketinde
+  // (`pathStepLabel`). Kayıttaki ad "Ekspres ders · Hücre Zarı" ilk parçadan okununca konu düşüyordu. Yalnız işaretli
+  // düğümde; işaretsiz yolda başlık bugünkü gibi.
+  const expressTopic = node.sessionMeta?.express === true ? node.sessionMeta.topicTitle?.trim() : "";
+  if (expressTopic) return topicOnlyLabel(expressTopic);
   // Eski kayıtlardaki tür adı (10 Kasım 2026 öncesi "AI öğretmenle Soru-Cevap") bugünkü adla okunur.
   const stored = node.title && LEGACY_NODE_TITLES[node.kind]?.includes(node.title.trim()) ? null : node.title;
   const raw = stored || PLAN_NODE_META[node.kind].title;

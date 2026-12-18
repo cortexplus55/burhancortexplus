@@ -194,7 +194,7 @@ export async function refundUnsavedGeneration(
 
 export async function runStartGeneration(
   context: NodeContext,
-  state: Pick<StartLocals, "sessionMeta" | "topic" | "topicLabel" | "topicWiden" | "title" | "voiceSession" | "premium" | "practiceTopics" | "finalFill" | "retargetedTopic" | "quizLesson">,
+  state: Pick<StartLocals, "sessionMeta" | "topic" | "topicLabel" | "topicWiden" | "title" | "voiceSession" | "premium" | "practiceTopics" | "finalFill" | "retargetedTopic" | "quizLesson" | "expressLesson">,
   sourced: StartSource,
   reserved: StartReserved,
   earlyLead?: RewriteLeadStream | null,
@@ -395,6 +395,8 @@ export async function runStartGeneration(
           ...(prefetch ? { prefetched: true } : {}),
           onFirstToken: markFirstScreen,
           ...(stationContext ? { stationContext } : {}),
+          // K5 Ekspres mod (bayrak express_mode, açılışta okundu): yalnız işaretli ders düğümünde; yoksa alan yok.
+          ...(kind === "lesson" && state.expressLesson ? { express: true } : {}),
           kind,
           prepTitle: prep.title ?? "Hazırlık",
           topicLabel,

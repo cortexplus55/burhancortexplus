@@ -49,6 +49,7 @@ export const FIXTURE_PAGES = [
   "/e2e/ozel-ders",
   "/e2e/paket-j",
   "/e2e/paketler",
+  "/e2e/paketler?ui=odeme",
   "/e2e/paylasim",
   "/e2e/yorumlar",
   "/e2e/yorumlar?ekran=ogrenci",

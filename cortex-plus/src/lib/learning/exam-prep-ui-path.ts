@@ -4,6 +4,7 @@
 
 import { parseExamPlace, parseExamTime } from "@/lib/learning/exam-time";
 import { parseFeedbackAt, parseSnoozedUntil, parseStoredExamResult, type StoredExamResult } from "@/lib/learning/exam-result";
+import { parseExpressPreference, type ExpressPreference } from "@/lib/learning/express-mode";
 
 export type PathNodeLike = {
   id: string;
@@ -95,6 +96,11 @@ export type LearningPreferencesView = {
   examResultSnoozedUntil?: string;
   /** Sınav sonrası yorumunun verildiği an (Faz 7, 20 Kasım 2026); yorum tablosu ayrı, soru buna bakarak kapanır. */
   examFeedbackAt?: string;
+  /**
+   * K5 Ekspres mod (18 Aralık 2026, göçsüz): öğrenci "Ekspres modu aç" dedi. Ayarlar kaydı tercihleri bu ayrıştırıcıdan
+   * geçirip geri yazıyor: burada okunmazsa ilk ayar kaydında silinirdi. Alan yoksa çıktı bugünkü nesneyle aynı.
+   */
+  expressMode?: ExpressPreference;
 };
 
 const CHOSEN_MODALITIES = ["reading", "listening", "watching", "practice"] as const;
@@ -149,6 +155,7 @@ export function parseLearningPreferences(raw: unknown): LearningPreferencesView 
   const examResult = parseStoredExamResult(o.examResult);
   const examResultSnoozedUntil = parseSnoozedUntil(o.examResultSnoozedUntil);
   const examFeedbackAt = parseFeedbackAt(o.examFeedbackAt);
+  const expressMode = parseExpressPreference(o.expressMode);
   return {
     style,
     pace,
@@ -162,6 +169,7 @@ export function parseLearningPreferences(raw: unknown): LearningPreferencesView 
     ...(examResult ? { examResult } : {}),
     ...(examResultSnoozedUntil ? { examResultSnoozedUntil } : {}),
     ...(examFeedbackAt ? { examFeedbackAt } : {}),
+    ...(expressMode ? { expressMode } : {}),
   };
 }
 

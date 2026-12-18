@@ -1,5 +1,6 @@
 import { isInterludeMeta, PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import { inFinalSection } from "@/lib/learning/final-block";
+import { expressStepLabel } from "@/lib/learning/express-mode";
 
 /**
  * Yol adımının tür etiketi TEK yerden (1 Aralık 2026, çalışma yolu tutarlılığı). Canlıda dört konulu hazırlığın
@@ -30,6 +31,7 @@ export type StepLabelNode = {
     adaptive?: unknown;
     longReview?: unknown;
     checkpoint?: unknown;
+    express?: unknown;
   } | null;
 };
 
@@ -87,12 +89,16 @@ function sameStep(a: StepLabelNode, b: StepLabelNode): boolean {
  * kendi kaydı okunur (test varyantı, ders parçası).
  */
 export function pathStepLabel(node: StepLabelNode, siblings: readonly StepLabelNode[] = []): string {
+  // K5 Ekspres mod: ekspres düğüm kendi adını taşır ve konunun ders/test sırasına girmez (konunun asıl dersi yine "Giriş
+  // Dersi", asıl testi yine "Konu testi"). Yalnız işaretli düğümde; işaretsiz yolda etiketler bugünkü gibi.
+  const express = expressStepLabel(node.kind, node.sessionMeta);
+  if (express) return express;
   const part = node.kind === "lesson" ? lessonPart(node) : null;
   if (part) return `Ders ${part.part}/${part.parts}`;
   const key = topicGroupKey(node);
   const same = key && siblings.length
     ? siblings
-        .filter((item) => item.kind === node.kind && topicGroupKey(item) === key)
+        .filter((item) => item.kind === node.kind && !expressStepLabel(item.kind, item.sessionMeta) && topicGroupKey(item) === key)
         .map((item, index) => ({ item, index }))
         .sort((a, b) => (a.item.sortOrder ?? 0) - (b.item.sortOrder ?? 0) || a.index - b.index)
     : [];
