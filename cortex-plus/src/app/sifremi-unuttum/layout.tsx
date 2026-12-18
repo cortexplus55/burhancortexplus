@@ -15,7 +15,9 @@ export const revalidate = 60;
 export const metadata = { title: "Şifremi unuttum" };
 
 export default async function Layout({ children }: { children: ReactNode }) {
+  // Titanyum ana düğme (18 Aralık 2026, ui.v2.titanyum): giriş ve kayıt düğmesi de titanyum; kapalıyken DOM aynı.
+  const [giris, titanyum] = await Promise.all([uiV2Static("giris"), uiV2Static("titanyum")]);
   return (
-    <UiScope keys={(await uiV2Static("giris")) ? ["giris"] : []}>{children}</UiScope>
+    <UiScope keys={[...(giris ? ["giris"] : []), ...(titanyum ? ["titanyum"] : [])]}>{children}</UiScope>
   );
 }

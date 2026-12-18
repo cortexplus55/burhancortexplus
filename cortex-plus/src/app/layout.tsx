@@ -9,6 +9,8 @@ import "@/styles/premium-design-system.css";
 import "@/styles/mobile-tap-targets.css";
 // Mobil tema katmanı (10 Aralık 2026, PR-4B): bütün kuralları `html.cx-native` altında; web'de hiçbir şey değişmez.
 import "@/styles/native-theme.css";
+// Titanyum ana düğme (18 Aralık 2026, bayrak ui.v2.titanyum): kurallar yalnız bayrak kökünün altında (web); kapalıyken etkisiz.
+import "@/styles/ui-v2-titanyum.css";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { Providers } from "@/components/providers";
 import { InAppBrowserBanner } from "@/components/layout/in-app-browser-banner";

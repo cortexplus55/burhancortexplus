@@ -257,6 +257,12 @@ const KNOWN = [
       "Açıkken üye ekranlarında süs döngüleri durur (logo aynı kalır; nabız atan küreler, yanıp sönen sayaçlar, ses dalgaları, kalem titremesi); yalnız yükleme göstergeleri döner. Bulanıklık (backdrop-filter) yok. Hareket azaltma açıksa ölçek ve kayma geçişleri yok. Önce eski ya da ucuz bir Android'de ana ekran ve sohbette kaydırmanın akıcılığına, iPhone'da logoya bak.",
   },
   {
+    key: "ui.v2.titanyum",
+    label: "Yeni görünüm · Titanyum ana düğme",
+    description:
+      "Açıkken web'de ekranın ana düğmesi fırçalanmış titanyum: krom yüzey, ince fırça izi, kabartma kenar, kazınmış beyaz yazı; kenarda yavaş dönen gümüş ışık ve yüzeyden 8 saniyede bir geçen parıltı. Giriş, kayıt ve tanıtım sayfaları dahil (durağan sayfalar bayrağı en geç 60 sn'de görür). \"Hareketi azalt\" ve sakin kipte ışık durur. Mobil uygulamadaki beyaz düğme değişmez. Önce telefonda ve bilgisayarda bir ders ile ödeme ekranına bak.",
+  },
+  {
     key: "ui.v2.deneme",
     label: "Yeni görünüm · Deneme sınavı ekranları (P11)",
     description:

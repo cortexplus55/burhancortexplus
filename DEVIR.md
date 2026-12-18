@@ -1,6 +1,6 @@
 # Cortex Plus: proje devir belgesi
 
-**Son güncelleme:** 17 Aralık 2026 gece (birleştirmelerden sonra) · **main:** `6698a05d`
+**Son güncelleme:** 18 Aralık 2026 (P9–P14, K5 ve M1 birleştikten sonra) · **main:** `e13dc357`
 
 Bu belge işi devralan kişinin (ya da oturumun) ilk okuyacağı yerdir: proje ne durumda, ne bekliyor, neye onay gerekiyor.
 Kuralların ve geçmiş kararların tamamı `AGENTS.md`'dedir; bu belge onun yerine geçmez, bugünkü durumu özetler.
@@ -33,13 +33,23 @@ uygulanır (`supabase db push` kullanılmaz).
 | PR | Ne | Durum |
 |---|---|---|
 | #837 | Gece yedeğinin güvenliği (açık anahtarla şifreleme, özel kova) | **Birleşmez**: yedekleme mimarisi kararını bekliyor (Supabase Pro + Supabase ve GitHub dışında bağımsız depo önerildi). Şifreleme kısmı kalır, hedef değişir |
+| #880 | A8 + U4: tahta çapaları (bayrak kapalı), 0,75 hız, şema yedeği | CI yeşil; **en son birleşir**: gerçek telefonda tahta testi bekliyor |
+| Bu PR | Titanyum ana düğme (bayrak `ui.v2.titanyum`, kapalı) | Ürün sahibinin seçimi "Fırçalanmış titanyum" |
 | #854–#861 | Bağımlılık güncellemeleri (otomatik) | Tek tek değerlendirilecek; büyük sürüm atlamaları ayrı iş |
 
 **17 Aralık akşamı birleşenler** (ürün sahibinin "listeyi bitir ve canlıya al" kararıyla): canlı duman testi düzeltmesi
 (#878), davet sözü (#872), soru çubuğu (#873), göç denetimi + yerel prova + göç sonrası doğrulama + dosya yedeği
 (#874, #876, #877 tek birleştirme), kısa ilk deneyim (#870, bayrak kapalı), bu belge (#875).
 
-## 3. 17 Aralık'ta birleşenler (hepsi kapalı bayrakla ya da belge)
+## 3. Birleşenler (hepsi kapalı bayrakla ya da belge)
+
+**18 Aralık:** #879 M1 mağaza ödemesinden önce · #881 P9 Çalışma Stüdyosu (`ui.v2.studyoTek`) · #882 + #887 P10 cevap
+şıkları (`ui.v2.sik`) · #883 P11 deneme sınavı ekranları (`ui.v2.deneme`) · #884 P12 sakin hareket (`ui.v2.sakin`) ·
+#885 P13 ödeme ekranı (`ui.v2.odeme`) · #886 P14 tanıtım sayfaları (`ui.v2.tanitim`) · #888 K5 Ekspres mod
+(`express_mode`). Tasarım işleri ürün sahibinin 18 Aralık uyarısından sonra tasarım sistemine göre yeniden geçildi
+(yalnız token, ekranda tek marka düğmesi); sakin kipte logo değişmez (ürün sahibinin kararı).
+
+**17 Aralık:**
 
 #849 G4 mağaza paketi · #850 G6 model adları · #851 G7 + hukuki metinler (2026-12-17 sürümü, canlıda) · #852 K3 davet v2 ·
 #853 G9 güvenlik temizliği · #862 P5 öğretmenin yüzü · #863 A5 önden üretim · #864 P6 Sınavlar listesi · #865 A6 tek
@@ -86,7 +96,8 @@ ayar taşıyanlar `admin_ai_daily_cap`, `admin_usd_try`.
 **Kapalı (kodu yayında, açılması ayrı onay):** `privacy_v2`, `moderation_v2`, `free_daily_credits`, `referral_v2`,
 `prep_engine_jobs`, `prep_engine_step_keys`, `prep_spine_shadow`, `prep_station_context`, `prep_engine_prefetch`,
 `prep_engine_state`, `prep_engine_decide`, `teacher_face`, `ui.v2.sinavlar`, `ui.v2.sonuc`, `ui.v2.plan`,
-`ui.v2.kullanim`, `ui.v2.ilkdeneyim`, `web_first_run_counting`, `duel.v2`, `marketing_email`, `content_pool_fill`,
+`ui.v2.kullanim`, `ui.v2.ilkdeneyim`, `ui.v2.studyoTek`, `ui.v2.sik`, `ui.v2.deneme`, `ui.v2.sakin`, `ui.v2.odeme`,
+`ui.v2.tanitim`, `ui.v2.titanyum`, `express_mode`, `web_first_run_counting`, `duel.v2`, `marketing_email`, `content_pool_fill`,
 `content_pool_refresh`, uyarlamalı öğrenme bayrakları.
 
 Çoğu kapalı bayrak bir göçe bağlı: göç uygulanmadan bayrak açılmaz. `privacy_v2` kapalıyken hukuki metnin andığı üç şey
@@ -95,7 +106,9 @@ ayar taşıyanlar `admin_ai_daily_cap`, `admin_usd_try`.
 ## 7. Bekleyen cihaz testleri
 
 Gerçek telefonda denenmedi (kod ve otomatik testler tamam): öğretmenin yüzü (P5), Sınavlar satır kartları (P6), sonuç
-ekranı (P7), paket adları (P8), kredi ve kullanım ekranı (K2), kısa ilk deneyim (U1), soru çubuğu hareketi (#873).
+ekranı (P7), paket adları (P8), kredi ve kullanım ekranı (K2), kısa ilk deneyim (U1), soru çubuğu hareketi (#873),
+Çalışma Stüdyosu (P9), cevap şıkları (P10), deneme sınavı ekranları (P11), sakin hareket (P12), ödeme ekranı (P13),
+tanıtım sayfaları (P14), Ekspres mod (K5), titanyum ana düğme, tahta (A8 + U4, #880).
 Daha önceki liste: `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md`.
 
 ## 8. Ürün sahibinin açık onayını bekleyenler
@@ -123,7 +136,8 @@ Emniyet sırası değişmez:
 3. **Bayraklar sırayla**, her birinden sonra canlı kontrol. Kapalı kalanlar: 13 yaş kapısı; ödeme koruması (PayTR test
    modu kapalı olduğu doğrulanana kadar); karar bayrağı `prep_engine_decide` (puan bayrağından en az üç gün sonra).
    Cihaz testi gerekenler "ürün sahibinin cihaz testini bekliyor" diye işaretlenir.
-4. **Yol haritasının kalanı:** M1, A8 + U4, P9–P14, K5; kapsam dışı: G8, U2, U3, M2, M3.
+4. **Yol haritasının kalanı:** M1, P9–P14 ve K5 birleşti (18 Aralık). Kalan A8 + U4 (#880): gerçek telefonda tahta
+   testinden sonra, en son. Kapsam dışı: G8, U2, U3, M2, M3.
 5. Yedekleme ve felaket kurtarma mimarisi (rapor verildi, karar bekliyor); bütünleşik akış denetiminin üç iş paketi.
 
 **Bilinenler:** gece yedeği yeşil ama GitHub zamanlamayı 5 ile 19 saat geciktiriyor (göçten hemen önce yedek elle

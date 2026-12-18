@@ -1,0 +1,246 @@
+/*
+  Titanyum ana düğme (18 Aralık 2026, bayrak ui.v2.titanyum, kapalı).
+
+  Ürün sahibinin seçimi ("Fırçalanmış titanyum"): web'de ekranın ana düğmesi fırçalanmış titanyum. Krom yüzey (üstte
+  ışık bandı, altta yansıma), ince yatay fırça izi, kabartma kenar, kazınmış yazı; kenarda yavaş dönen gümüş ışık ve
+  yüzeyden geçen yumuşak parıltı (açılışta, 8 sn'de bir, üzerine gelince ya da klavyeyle odaklanınca bir tur).
+
+  - Mobil uygulama (`html.cx-native`) beyaz hap kalır; bu dosya orada hiçbir şey yapmaz.
+  - "Hareketi azalt" ve sakin kip (`data-calm`, ui.v2.sakin) açıkken ışık ve parıltı durur; düğme metal kalır.
+  - Kapalı düğme (`:disabled`, `aria-disabled`) metal ama sönük; ışık ve parıltı yok.
+  - Yazı alanında beyaz yazı en az 6,4:1; parıltının tepesinde 4,8:1.
+  - Kenar ışığı düğmenin kendi 1,5 px'lik saydam kenarındaki katmanda (border-box): sözde öğe kullanılmaz, çünkü bazı
+    ana düğmeler ::before/::after'ı zaten kullanıyor.
+  - Bayrak açıkken kökte (kabuk, pazarlama ve giriş sarmalayıcıları) `data-ui~="titanyum"`, kabuğun dışına çizilen
+    pencereler için `html[data-titanyum]` bulunur.
+
+  Ana düğme listesi tek yerde: aşağıdaki üç kuralın seçici listesi aynıdır. `--cx-gradient-brand` kullanan yeni bir
+  ana düğme eklenirse listeye de eklenir (bekçi: tests/unit/titanyum-dugme.test.ts).
+*/
+
+@property --cx-ti-a {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --cx-ti-s {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: -60%;
+}
+
+:root {
+  --cx-ti-chrome: linear-gradient(180deg, #b4bac3 0%, #79808c 14%, #5a616d 30%, #4a515d 50%, #3a404b 72%, #5f6672 100%);
+  --cx-ti-brush: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='60'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='0.006 0.9' numOctaves='2' seed='7'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23f)' opacity='.10'/></svg>");
+  --cx-ti-rim: #59606c;
+  --cx-ti-light: #cbd5e1;
+  --cx-ti-sheen: rgb(255 255 255 / 0.12);
+}
+
+:is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
+  :is(
+    .cx-brand,
+    .cx-confirm-btn[data-tone="brand"],
+    .mk-btn-primary,
+    .lp-btn--primary,
+    .cp-ref-primary,
+    .cp-exam-continue--primary,
+    .cxm-continue,
+    .cxm-exam-go.is-primary,
+    .cx-crop-primary,
+    .cx-status-brand,
+    .cx-v3-action[data-mode="send"],
+    [data-ui~="deneme"] :is(.exam-review-notebook, .cx-exam-result-cta),
+    [data-ui~="ders"] .als-cta:not(.als-cta--inline),
+    [data-ui~="duello"] .cp-duel-primary,
+    button.cortex-premium-btn-primary,
+    .signup-continue,
+    [data-ui~="giris"] button[type="submit"].mk-btn-outline,
+    [data-ui~="kurulum"] .apw .apw-cta,
+    [data-ui~="ogretmen"] .cp-send,
+    [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
+    [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
+    [data-ui~="tekrar"] .tf-focus-next
+  ):not(:disabled, [aria-disabled="true"]) {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(105deg, transparent calc(var(--cx-ti-s) - 12%), var(--cx-ti-sheen) var(--cx-ti-s), transparent calc(var(--cx-ti-s) + 12%)) padding-box,
+    var(--cx-ti-brush) 0 0 / 600px 60px padding-box,
+    var(--cx-ti-chrome) padding-box,
+    conic-gradient(from var(--cx-ti-a), var(--cx-ti-rim) 0 60%, var(--cx-ti-light) 80%, #ffffff 90%, var(--cx-ti-rim) 96%) border-box;
+  color: #ffffff;
+  text-shadow:
+    0 -1px 0 rgb(0 0 0 / 0.35),
+    0 1px 0 rgb(255 255 255 / 0.1);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(0 0 0 / 0.3),
+    0 1px 2px rgb(0 0 0 / 0.25),
+    0 10px 24px -12px rgb(0 0 0 / 0.7);
+  animation:
+    cx-ti-spin 4.2s linear infinite,
+    cx-ti-sheen 8s cubic-bezier(0.4, 0, 0.2, 1) 0.6s infinite;
+}
+
+/* Kapalı ana düğme: metal ama sönük; ışık ve parıltı yok. */
+:is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
+  :is(
+    .cx-brand,
+    .cx-confirm-btn[data-tone="brand"],
+    .mk-btn-primary,
+    .lp-btn--primary,
+    .cp-ref-primary,
+    .cp-exam-continue--primary,
+    .cxm-continue,
+    .cxm-exam-go.is-primary,
+    .cx-crop-primary,
+    .cx-status-brand,
+    .cx-v3-action[data-mode="send"],
+    [data-ui~="deneme"] :is(.exam-review-notebook, .cx-exam-result-cta),
+    [data-ui~="ders"] .als-cta:not(.als-cta--inline),
+    [data-ui~="duello"] .cp-duel-primary,
+    button.cortex-premium-btn-primary,
+    .signup-continue,
+    [data-ui~="giris"] button[type="submit"].mk-btn-outline,
+    [data-ui~="kurulum"] .apw .apw-cta,
+    [data-ui~="ogretmen"] .cp-send,
+    [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
+    [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
+    [data-ui~="tekrar"] .tf-focus-next
+  ):is(:disabled, [aria-disabled="true"]) {
+  background: var(--cx-ti-chrome);
+  color: rgb(255 255 255 / 0.78);
+  text-shadow: none;
+  box-shadow: none;
+  filter: grayscale(1) contrast(0.7) brightness(1.18);
+  animation: none;
+}
+
+/* Üzerine gelince ya da klavyeyle odaklanınca parıltı bir kez geçer; kenar ışığı dönmeyi sürdürür. */
+:is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
+  :is(
+    .cx-brand,
+    .cx-confirm-btn[data-tone="brand"],
+    .mk-btn-primary,
+    .lp-btn--primary,
+    .cp-ref-primary,
+    .cp-exam-continue--primary,
+    .cxm-continue,
+    .cxm-exam-go.is-primary,
+    .cx-crop-primary,
+    .cx-status-brand,
+    .cx-v3-action[data-mode="send"],
+    [data-ui~="deneme"] :is(.exam-review-notebook, .cx-exam-result-cta),
+    [data-ui~="ders"] .als-cta:not(.als-cta--inline),
+    [data-ui~="duello"] .cp-duel-primary,
+    button.cortex-premium-btn-primary,
+    .signup-continue,
+    [data-ui~="giris"] button[type="submit"].mk-btn-outline,
+    [data-ui~="kurulum"] .apw .apw-cta,
+    [data-ui~="ogretmen"] .cp-send,
+    [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
+    [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
+    [data-ui~="tekrar"] .tf-focus-next
+  ):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
+  animation:
+    cx-ti-spin 4.2s linear infinite,
+    cx-ti-sheen-once 1.1s cubic-bezier(0.4, 0, 0.2, 1) 1;
+}
+
+/*
+  Sakin kip ışık ve parıltıyı durdurur; tanıtım üst çubuğunun kayıt düğmesi (`.mkh-cta`) de titanyum ama ışıksız: ekranda
+  tek ışık sayfanın ana düğmesinde kalsın. Bu kural en sonda kalmalı: üzerine gelme kuralını da ezer.
+*/
+:is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
+  :is(
+    .cx-brand,
+    .cx-confirm-btn[data-tone="brand"],
+    .mk-btn-primary,
+    .lp-btn--primary,
+    .cp-ref-primary,
+    .cp-exam-continue--primary,
+    .cxm-continue,
+    .cxm-exam-go.is-primary,
+    .cx-crop-primary,
+    .cx-status-brand,
+    .cx-v3-action[data-mode="send"],
+    [data-ui~="deneme"] :is(.exam-review-notebook, .cx-exam-result-cta),
+    [data-ui~="ders"] .als-cta:not(.als-cta--inline),
+    [data-ui~="duello"] .cp-duel-primary,
+    button.cortex-premium-btn-primary,
+    .signup-continue,
+    [data-ui~="giris"] button[type="submit"].mk-btn-outline,
+    [data-ui~="kurulum"] .apw .apw-cta,
+    [data-ui~="ogretmen"] .cp-send,
+    [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+    [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+    [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
+    [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
+    [data-ui~="tekrar"] .tf-focus-next
+  ):not(:disabled, [aria-disabled="true"]):is([data-calm] *, [data-calm], .mkh-cta) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(html:not(.cx-native)[data-titanyum], html:not(.cx-native) [data-ui~="titanyum"])
+    :is(
+      .cx-brand,
+      .cx-confirm-btn[data-tone="brand"],
+      .mk-btn-primary,
+      .lp-btn--primary,
+      .cp-ref-primary,
+      .cp-exam-continue--primary,
+      .cxm-continue,
+      .cxm-exam-go.is-primary,
+      .cx-crop-primary,
+      .cx-status-brand,
+      .cx-v3-action[data-mode="send"],
+      [data-ui~="deneme"] :is(.exam-review-notebook, .cx-exam-result-cta),
+      [data-ui~="ders"] .als-cta:not(.als-cta--inline),
+      [data-ui~="duello"] .cp-duel-primary,
+      button.cortex-premium-btn-primary,
+    .signup-continue,
+    [data-ui~="giris"] button[type="submit"].mk-btn-outline,
+      [data-ui~="kurulum"] .apw .apw-cta,
+      [data-ui~="ogretmen"] .cp-send,
+      [data-ui~="pay"] #planlar :is(.cs-pay-card--recommended [data-cx-main="plus"], [data-cx-picked="week"] [data-cx-main="week"], [data-cx-picked="sigma"] [data-cx-main="sigma"]),
+      [data-ui~="odeme"] #planlar :is(#paketler .cs-pay-card[data-cx-picked] [data-cx-main], #ek-kredi .cs-pay-card[data-cx-picked] [data-topup]),
+      [data-ui~="odeme"] #planlar:not(:has([data-cx-picked])) #paketler .cs-pay-card--recommended [data-cx-main],
+      [data-ui~="studyoTek"] :is(.ls-cta, .ls-studio .gw-primary, .tools-deck:not(.tools-cram) .tools-deck-go, .ls-studio :is(a, button)[class*="bg-[var(--ls-accent"]),
+      [data-ui~="tekrar"] .tf-focus-next
+    ):not(:disabled, [aria-disabled="true"]) {
+    animation: none !important;
+  }
+}
+
+@keyframes cx-ti-spin {
+  to {
+    --cx-ti-a: 360deg;
+  }
+}
+
+@keyframes cx-ti-sheen {
+  0% {
+    --cx-ti-s: -60%;
+  }
+  14%,
+  100% {
+    --cx-ti-s: 160%;
+  }
+}
+
+@keyframes cx-ti-sheen-once {
+  from {
+    --cx-ti-s: -60%;
+  }
+  to {
+    --cx-ti-s: 160%;
+  }
+}

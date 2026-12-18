@@ -13,6 +13,8 @@ export type ShellSnapshot = {
   streak: number;
   /** P12 (ui.v2.sakin): iskelet de sakin çizilsin (sonsuz süs ve bulanıklık yok). */
   calm?: boolean;
+  /** Titanyum ana düğme (ui.v2.titanyum): iskelet de aynı kökle çizilsin. */
+  titanyum?: boolean;
 };
 
 let snapshot: ShellSnapshot | null = null;

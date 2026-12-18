@@ -44,10 +44,10 @@ if (!("IntersectionObserver" in window)) {
 */
 describe("P14 bayrağı", () => {
   it("anahtar listede ve yönetim panelinde satırı var; okuma durağan (çerezsiz)", () => {
-    expect(read("src/lib/ui-v2/flags.ts")).toMatch(/"tanitim",\n\] as const;/);
+    expect(read("src/lib/ui-v2/flags.ts")).toMatch(/\r?\n  "tanitim",\r?\n/);
     expect(read("src/app/admin/feature-flags/page.tsx")).toContain('key: "ui.v2.tanitim"');
     const wrapper = read("src/components/parity/marketing.tsx");
-    expect(wrapper).toContain('await uiV2Static("tanitim")');
+    expect(wrapper).toContain('uiV2Static("tanitim")');
     expect(wrapper).not.toContain("cookies(");
   });
 
@@ -88,6 +88,21 @@ describe("kabuk", () => {
       </ParityMarketingShell>,
     );
     expect(on.container.firstElementChild?.getAttribute("data-ui")).toBe("tanitim");
+    cleanup();
+    // Titanyum ana düğme (18 Aralık 2026, ui.v2.titanyum): aynı köke eklenir; ikisi açıkken ikisi de listede.
+    const ti = render(
+      <ParityMarketingShell variant="marketing" titanyum>
+        x
+      </ParityMarketingShell>,
+    );
+    expect(ti.container.firstElementChild?.getAttribute("data-ui")).toBe("titanyum");
+    cleanup();
+    const both = render(
+      <ParityMarketingShell variant="marketing" tanitim titanyum>
+        x
+      </ParityMarketingShell>,
+    );
+    expect(both.container.firstElementChild?.getAttribute("data-ui")).toBe("tanitim titanyum");
   });
 });
 
