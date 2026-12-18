@@ -1,0 +1,59 @@
+/*
+  P14 — tanıtım sayfaları (bayrak `ui.v2.tanitim`, varsayılan kapalı). Kurallar yalnız kabuk `data-ui="tanitim"`
+  taşırken çalışır; bayrak kapalıyken hiçbir seçici eşleşmez. Pazarlama paleti (tasarım sistemi depo kararı 1) aynen
+  kalır: renkler `--mk-*`, boşluklar `--cx-space-*`. Yeni renk, gölge, bulanıklık yok.
+*/
+
+/* Üst çubuğun kayıt düğmesi ikincil hap: ekranın tek ana düğmesi sayfanınki. */
+[data-ui~="tanitim"] header.mkh .mkh-cta.mk-btn-outline {
+  color: var(--mk-text);
+}
+
+/* Dar ekranda kayıt etiketinin hediye kısmı yalnız görsel olarak gizlenir; ekran okuyucu tamamını okur. */
+@media (max-width: 479px) {
+  [data-ui~="tanitim"] .mkh-cta-gift {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+/* Kredi tablosu tek yerde (Fiyatlandırma); öbür sayfalarda yalnız bağlantı. */
+[data-ui~="tanitim"] .lp-credit-link {
+  display: flex;
+  justify-content: center;
+  margin: var(--cx-space-24) 0 0;
+}
+
+/*
+  320 px'te üst çubuk taşmasın (P14 madde 5). Logo, şerit ve dokunma alanları (44 px) aynı kalır; yalnız boşluklar ve
+  kelime işaretinin yazı boyu tasarım sisteminin basamaklarına iner (boşluk 4/8/12, yazı title-s 16 px).
+*/
+@media (max-width: 359px) {
+  [data-ui~="tanitim"] header.mkh .mkh-bar {
+    gap: var(--cx-space-4);
+    padding-inline: var(--cx-space-8);
+  }
+
+  [data-ui~="tanitim"] header.mkh .mkh-brand {
+    gap: var(--cx-space-8);
+  }
+
+  [data-ui~="tanitim"] header.mkh .mkh-word {
+    font-size: 1rem;
+  }
+
+  [data-ui~="tanitim"] header.mkh .mkh-bar > div:last-child {
+    gap: var(--cx-space-4);
+  }
+
+  [data-ui~="tanitim"] header.mkh .mkh-cta {
+    padding-inline: var(--cx-space-12);
+  }
+}

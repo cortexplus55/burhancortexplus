@@ -273,7 +273,7 @@ describe("çerez tercihi", async () => {
     const providers = read("src/components/providers.tsx");
     expect(providers).toContain("<CookieBanner />");
     expect(providers).toContain("<ConsentGate />");
-    const footer = read("src/components/parity/marketing.tsx");
+    const footer = read("src/components/parity/marketing-shell.tsx");
     expect(footer).toContain('href="/cerez-politikasi"');
     expect(footer).toContain("<CookiePreferencesButton");
     expect(read("src/app/ayarlar/page.tsx")).toContain("<CookiePreferencesButton");

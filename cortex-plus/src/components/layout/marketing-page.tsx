@@ -1,49 +1,18 @@
-import Link from "next/link";
-import { cn } from "@/lib/utils";
 import { ParityMarketingPage } from "@/components/parity/marketing";
-import { CinematicPrimaryCta } from "@/components/marketing/cinematic-cta";
+import { MarketingPageBody, type MarketingPageProps } from "@/components/layout/marketing-page-shell";
 
-export function MarketingPage({
-  title,
-  description,
-  children,
-  variant = "marketing",
-  contentClassName,
-}: {
-  title: string;
-  description?: string;
-  children?: React.ReactNode;
-  variant?: "marketing" | "auth" | "legal";
-  /** İçerik kabının ek sınıfları (ör. uzun liste sayfasında daha geniş alt boşluk). */
-  contentClassName?: string;
-}) {
+export { MarketingCta, MarketingPageShell } from "@/components/layout/marketing-page-shell";
+
+/**
+ * Tanıtım sayfası kabuğu (sunucu). Bayrak `ui.v2.tanitim` `ParityMarketingPage` içinde okunur. İstemci sayfaları
+ * `MarketingPageShell` kullanır (`marketing-page-shell.tsx`).
+ */
+export function MarketingPage({ title, description, children, variant = "marketing", contentClassName }: MarketingPageProps) {
   return (
-    <ParityMarketingPage
-      title={title}
-      description={description}
-      variant={variant}
-    >
-      {variant === "marketing" ? (
-        <div className={cn("mx-auto max-w-6xl px-4 pb-16", contentClassName)} data-cinematic-reveal>
-          {children}
-        </div>
-      ) : (
-        children
-      )}
+    <ParityMarketingPage title={title} description={description} variant={variant}>
+      <MarketingPageBody variant={variant} contentClassName={contentClassName}>
+        {children}
+      </MarketingPageBody>
     </ParityMarketingPage>
-  );
-}
-
-export function MarketingCta() {
-  return (
-    <div className="mt-10 flex flex-wrap gap-3">
-      <CinematicPrimaryCta label="Başla" />
-      <Link
-        href="/fiyatlandirma"
-        className={cn("mk-btn-outline inline-flex px-8 py-3 text-sm font-medium")}
-      >
-        CORTEX PLUS SATIN AL
-      </Link>
-    </div>
   );
 }

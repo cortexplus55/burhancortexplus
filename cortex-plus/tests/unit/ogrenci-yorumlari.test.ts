@@ -359,7 +359,7 @@ describe("sunucu çıktıları ve kaynak", () => {
     ]);
     expect(graph).not.toMatch(/aggregateRating|"Review"|reviewRating|ratingValue|reviewCount/i);
     // Yorumlar yalnız bölüme gider, JSON-LD'ye verilmez.
-    expect(page).toMatch(/<LandingPage prices=\{prices\} testimonials=\{testimonials\} \/>/);
+    expect(page).toMatch(/<LandingPage prices=\{prices\} testimonials=\{testimonials\}[^>]*\/>/);
     const jsonLdBlock = page.slice(page.indexOf("<JsonLd"), page.indexOf("/>", page.indexOf("<JsonLd")));
     expect(jsonLdBlock).not.toContain("testimonial");
   });

@@ -1,5 +1,6 @@
 import { ParityMarketingPage } from "@/components/parity/marketing";
 import { LandingPage } from "@/components/landing/landing-page";
+import { uiV2Static } from "@/lib/ui-v2/flags";
 import { loadPublicPlanOffers, plusPricesFromOffers } from "@/lib/billing/public-plan-offers";
 import { createPublicReadClient } from "@/lib/supabase/public-read";
 import { loadPublicTestimonials } from "@/lib/feedback/testimonials-server";
@@ -30,7 +31,11 @@ export default async function HomePage() {
   // fiyatı ve yapılandırılmış verideki teklif listesi aynı satırlar.
   // Öğrenci yorumları (L-4) aynı çerezsiz istemciyle, herkese açık SQL işlevinden: yalnız onaylı + izinli, en az üç.
   const publicClient = createPublicReadClient();
-  const [offers, testimonials] = await Promise.all([loadPublicPlanOffers(publicClient), loadPublicTestimonials(publicClient)]);
+  const [offers, testimonials, tanitim] = await Promise.all([
+    loadPublicPlanOffers(publicClient),
+    loadPublicTestimonials(publicClient),
+    uiV2Static("tanitim"),
+  ]);
   const prices = {
     ...plusPricesFromOffers(offers),
     sigmaMonthly: offers.find((offer) => offer.slug === "sigma-aylik")?.priceKurus ?? null,
@@ -50,7 +55,7 @@ export default async function HomePage() {
           ),
         ]}
       />
-      <LandingPage prices={prices} testimonials={testimonials} />
+      <LandingPage prices={prices} testimonials={testimonials} tanitim={tanitim} />
     </ParityMarketingPage>
   );
 }

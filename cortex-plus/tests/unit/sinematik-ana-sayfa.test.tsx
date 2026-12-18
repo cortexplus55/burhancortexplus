@@ -270,7 +270,7 @@ describe("planlar ve güvenceler", () => {
 describe("sayfa", () => {
   it("dört bölüm sırayla: kahraman ve kokpit, aynı not, planlar, sık sorulanlar ve son çağrı", () => {
     const page = withoutComments(read("src/components/landing/landing-page.tsx")).replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-    const order = ["<AudienceHero />", "<LandingDuel />", 'id="planlar"', "lp-faq", "lp-final"];
+    const order = ["<AudienceHero", "<LandingDuel />", 'id="planlar"', "lp-faq", "lp-final"];
     const at = order.map((mark) => page.indexOf(mark));
     for (const index of at) expect(index).toBeGreaterThan(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

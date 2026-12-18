@@ -791,7 +791,7 @@ describe("görünüm kuralları", () => {
 
   it("ana sayfa: kahraman ve kokpit tek ekranda; planlar ve SSS sonda; eski ara bölümler geri gelmedi", () => {
     const page = withoutComments(read("src/components/landing/landing-page.tsx"));
-    expect(page).toContain("<AudienceHero />");
+    expect(page).toMatch(/<AudienceHero[ />]/);
     for (const removed of ["<PlusMonth", "<AdvantageShowcase", "<AdvantageComparison", "<FeatureReel", "<HeroScene", "lp-proof", "lp-flow", "lp-bento"]) {
       expect(page, removed).not.toContain(removed);
     }
@@ -826,7 +826,9 @@ describe("görünüm kuralları", () => {
     const header = read("src/components/marketing/parity-site-header.tsx");
     expect(header).toContain('<CortexMark size={40} priority className="mkh-mark" />');
     expect(header).toContain('className="mkh-rail"');
-    expect(header).toContain("mk-btn-primary mkh-cta inline-flex min-h-[44px]");
+    // P14 (ui.v2.tanitim): sınıf bayrağa göre seçilir; bayrak kapalıyken ana düğme, telefonda da görünür.
+    expect(header).toContain('"mk-btn-primary mkh-cta"');
+    expect(header).toContain('"inline-flex min-h-[44px] items-center whitespace-nowrap px-3.5 text-sm sm:px-4"');
     expect(header).not.toMatch(/mk-btn-primary hidden/);
     const shell = read("src/styles/parity-marketing.css");
     expect(shell).toMatch(/:is\(\.cinematic-home, \.cinematic-marketing\) > header\.mkh \{\s*position: sticky;\s*top: 0;/);

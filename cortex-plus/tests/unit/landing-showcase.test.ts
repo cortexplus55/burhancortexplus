@@ -138,7 +138,7 @@ describe("kahraman, seçici ve tur aynı durumu paylaşır", () => {
     expect(hero).not.toContain("AudienceTabs");
     expect(read("src/components/landing/futuristic-guided-journey.tsx")).not.toMatch(/lj-tracks|onTrackChange|JOURNEY_TRACKS_COPY/);
     const page = read("src/components/landing/landing-page.tsx");
-    expect(page).toContain("<AudienceHero />");
+    expect(page).toMatch(/<AudienceHero[ />]/);
     // Sayfa önbellekten gelmeye devam eder (O12): sunucu searchParams okumaz.
     expect(read("src/app/page.tsx")).not.toContain("searchParams");
   });

@@ -3,7 +3,8 @@ import { ArrowRight, Check } from "lucide-react";
 import { AdvantageComparison, AdvantageShowcase } from "@/components/marketing/advantage-sections";
 import { ParityMarketingPage } from "@/components/parity/marketing";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
-import { CreditCostTable } from "@/components/marketing/credit-cost-table";
+import { CreditCostTable, CreditTableLink } from "@/components/marketing/credit-cost-table";
+import { uiV2Static } from "@/lib/ui-v2/flags";
 import {
   CREDIT_POOLS_SENTENCE,
   NO_FEATURE_LOCK_SENTENCE,
@@ -97,7 +98,8 @@ const GROUPS: { title: string; lead: string; items: Feature[] }[] = [
   },
 ];
 
-export default function OzelliklerPage() {
+export default async function OzelliklerPage() {
+  const tanitim = await uiV2Static("tanitim");
   return (
     <ParityMarketingPage variant="marketing">
       {/* Kurum, site, sayfa, gezinme yolu ve sık sorulanlar tek @graph içinde (27 Kasım 2026, GEO). */}
@@ -202,7 +204,7 @@ export default function OzelliklerPage() {
             <p className="lp-muted">
               {TOPUP_OFFER_LINE}. {CREDIT_POOLS_SENTENCE} {FREE_RESTUDY_BAND}.
             </p>
-            <CreditCostTable id="oz-credit-table" />
+            {tanitim ? <CreditTableLink /> : <CreditCostTable id="oz-credit-table" />}
           </div>
         </section>
 
