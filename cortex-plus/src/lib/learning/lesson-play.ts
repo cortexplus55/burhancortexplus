@@ -388,6 +388,11 @@ function stemTokens(text: string): string[] {
     .filter((token) => token.length >= 3);
 }
 
+function explanationSummary(count: number, total: number): string {
+  if (count !== total || !total) return `Açıkladığın noktalar (${count}/${total}).`;
+  return total === 1 ? "Ana fikri doğru açıkladın." : `Tüm noktaları açıkladın (${count}/${total}).`;
+}
+
 /** Explain: beklenen noktaların kaçının karşılandığı. */
 export function gradeExplainAnswer(
   given: string,
@@ -399,7 +404,7 @@ export function gradeExplainAnswer(
     matched,
     score,
     total: points.length,
-    summary: `${points.length} noktadan ${score}'sini karşıladın.`,
+    summary: explanationSummary(score, points.length),
   };
 }
 
@@ -482,7 +487,7 @@ export function gradeSectionCheck(
     const correct = evidence.kind === "correct";
     return {
       ...base, correct, expectedPoints: points, pointMatches: evidence.matched,
-      message: correct ? `${points.length} noktadan ${count}'sini karşıladın.` : "Bu bağlantıyı yeniden inceleyelim.",
+      message: correct ? explanationSummary(count, points.length) : "Bu bağlantıyı yeniden inceleyelim.",
       ...(evidence.kind === "incorrect" ? { repairPoint: evidence.point } : {}),
     };
   }

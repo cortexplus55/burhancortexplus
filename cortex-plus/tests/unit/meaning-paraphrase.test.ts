@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { gradeSectionCheck } from "@/lib/learning/lesson-play";
 import { provesDerivation } from "@/lib/learning/meaning-guard";
 import { parseMeaning, type MeaningInput } from "@/lib/learning/answer-meaning";
 
@@ -99,12 +100,25 @@ describe("Independent local arithmetic before the model", () => {
     const text = "Mesela 10 çift ama 4'e bölünce kalan var. Demek ki çiftlik tek başına yetmiyor, yine de 4'ün katları arasında tek sayı bulamazsın.";
     const verify = (value: string) => provesDerivation(value, points, prompt);
     expect(verify(text)).toBe(true);
+    expect(gradeSectionCheck({
+      type: "explain", prompt, expectedPoints: points, explanation: "Tek bir karşı örnek yeter.",
+    }, { text }).message).toBe("Tüm noktaları açıkladın (2/2).");
     expect(verify("Örneğin 26 çift fakat 4'e tam bölünmez. 4'ün katları arasında tek sayı yoktur.")).toBe(true);
     for (let n = 1; n <= 100; n++) expect(verify(text.replace("10", String(n)))).toBe(n % 2 === 0 && n % 4 !== 0);
     for (const altered of [text.replace("yetmiyor", "yetiyor"), text.replace("bulamazsın", "bulabilirsin"),
       text.replace("4'e", "6'ya"), text.replace("çift", "tek"), text + " Aslında her sayı dörde bölünür."]) {
       expect(verify(altered)).toBe(false);
     }
+  });
+
+  it("gives natural feedback for a single criterion", () => {
+    const result = gradeSectionCheck({
+      type: "explain", prompt: "Bir defter 20 liradan 25 liraya çıkıyor. 100 lira ile önce ve sonra kaç defter alırsın?",
+      expectedPoints: ["100 liranın önce 5, sonra 4 defter aldığını belirterek satın alma gücünün azaldığını gösterir."],
+      explanation: "Aynı parayla daha az defter alınır.",
+    }, { text: statement });
+    expect(result.correct).toBe(true);
+    expect(result.message).toBe("Ana fikri doğru açıkladın.");
   });
 
   it("checks the unchanged budget, both prices, counts, object and difference", () => {
