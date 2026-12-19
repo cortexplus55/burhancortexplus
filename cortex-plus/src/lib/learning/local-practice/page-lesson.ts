@@ -31,10 +31,38 @@ function ratios(text: string) {
   };
 }
 
+// A worked example can also be derived from an explicit definition and
+// balanced equation on the same page. Use only the verified sentence as
+// source copy. Neither a chapter heading nor the formula alone is enough.
+function energyFromEquation(text: string) {
+  const definitions = [...text.matchAll(/(?:^| )(Fotosentez,? (?:klorofil taşıyan canlıların|bitkilerin) (?:ışık|güneş) enerjisini kullanarak (?:inorganik maddelerden|su ve karbondioksitten) (?:organik besin|glikoz) (?:ürettiği|oluşturduğu) (?:olaydır|süreçtir)\.)/gu)];
+  if (definitions.length !== 1) return;
+  const claim = definitions[0][1];
+  // Accept equivalent typography, but never infer missing terms, products
+  // or the direction of a reaction from a table, graph or nearby page.
+  const formula = /(?:^|\s)6\s*CO2\s*\+\s*6\s*H2O\s*(?:→|->)\s*\(ışık(?:, klorofil)?\)\s*(?:→|->)\s*C6H12O6\s*\+\s*6\s*O2(?=\s|[.]|$)/u;
+  const normalized = text.normalize("NFKC");
+  const equation = formula.exec(normalized);
+  if (!equation || /(?:→|->)/u.test(normalized.replace(equation[0], ""))) return;
+  const gap = equation.index - (normalized.indexOf(claim) + claim.length);
+  if (gap < 0 || gap > 300) return;
+  const conflicting = /yanlış|hatalı|çeldirici|kullanmaz|kullanılma[zy]|sağlamaz|enerji vermez|enerji kaynağı değildir|şekere dönüşür/u;
+  if (conflicting.test(text.toLocaleLowerCase("tr"))) return;
+  return {
+    intro: claim,
+    problem: "Denklemde karbondioksit ve su solda, ışık ise okların arasında. Işığı neden malzemelerin yanına yazmıyoruz?",
+    solution: "Önce okun solundaki maddeleri ayır. Su ve karbondioksit glikoz yapımında kullanılır. Işık bu dönüşüm için enerji sağlar.",
+  };
+}
+
 function energy(text: string) {
-  const intro = text.match(/Bitki, ışığın taşıdığı enerjiyi fotosentezde kullanır\. Işık, şekerin yapıldığı maddelerden biri değildir\. Bitki suyu ve karbondioksiti kullanarak şeker üretir\./u)?.[0];
+  const note = text.match(/Bitki, ışığın taşıdığı enerjiyi fotosentezde kullanır\. Işık, şekerin yapıldığı maddelerden biri değildir\. Bitki suyu ve karbondioksiti kullanarak şeker üretir\./u)?.[0];
   const example = text.match(/Çözümlü örnek (Bir bitkiye su vermek tek başına yeterli değildir\.) (Bitki uzun süre karanlıkta kalırsa [^.]{20,125}\. Su malzemedir; ışık enerji sağlar\.)/u);
-  if (!intro || !example) return;
+  const evidence = note && example
+    ? { intro: note, problem: example[1] + " Neden?", solution: example[2] }
+    : energyFromEquation(text);
+  if (!evidence) return;
+  const { intro, problem, solution } = evidence;
   const task = (prompt: string) => ({
     check: { type: "explain", prompt, expectedPoints: ["enerji sağlar"], explanation: intro },
     alternatives: [["enerji verir", "enerji veriyor", "enerji sağlıyor", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar"]],
@@ -43,7 +71,7 @@ function energy(text: string) {
   const repair = "Bir fırında un malzemedir. Fırını çalıştıran elektrik ise enerji verir. Bitkide su ve karbondioksit malzeme, ışık enerji kaynağıdır.";
   return {
     method: "contrast" as const, conceptId: "light-as-energy", concept: "Işık ve fotosentez", teacherBoard: false,
-    intro, problem: example[1] + " Neden?", solution: example[2],
+    intro, problem, solution,
     board: { title: "Işık ne sağlar?", steps: [
       { type: "say", text: "Şekerin yapımında su ve karbondioksit kullanılır." },
       { type: "write", text: "Malzeme • Su ve karbondioksit" },
