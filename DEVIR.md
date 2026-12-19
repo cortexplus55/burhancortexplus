@@ -1,6 +1,8 @@
 # Cortex Plus: proje devir belgesi
 
-**Son güncelleme:** 18 Aralık 2026 (bekleyen göçlerin hepsi canlıda; bayrak kararları) · **main:** `d6e0d1a6`
+**Son güncelleme:** 19 Aralık 2026 (yalıtılmış ders ve yayın denetimi) · **main:** `1b700419`
+
+**19 Aralık kapsamı** yalnız geliştirme, test ve inceleme. Birleştirme, canlı yayın, göç, gerçek veri, satın alma ve bayrak değişiklikleri için ayrı onay gerekir. Eski yayın kararları bu çalışmayı kapsamaz.
 
 Bu belge işi devralan kişinin (ya da oturumun) ilk okuyacağı yerdir: proje ne durumda, ne bekliyor, neye onay gerekiyor.
 Kuralların ve geçmiş kararların tamamı `AGENTS.md`'dedir; bu belge onun yerine geçmez, bugünkü durumu özetler.
@@ -17,7 +19,7 @@ Yanlışlar Defteri, tekrar.
 | Katman | Ne |
 |---|---|
 | Uygulama | Next.js (App Router), kök dizin `cortex-plus/` |
-| Veritabanı ve kimlik | Supabase (Postgres 17, satır güvenliği, Auth, Storage); ücretsiz plan |
+| Veritabanı ve kimlik | Supabase (Postgres 17, satır güvenliği, Auth, Storage). Son kayıt ücretsiz, güncel plan teyit bekliyor |
 | Yayın | `main`'e push → GitHub Actions "Canlı yayın (Vercel)" → hazır derleme Vercel'e. CI kırmızıysa yayın çıkmaz |
 | Model | OpenAI (metin, görsel, ses); model adları tek yerde: `src/lib/ai/model-retirement.ts` |
 | Ödeme | Web: PayTR iFrame (otomatik yenileme yok). Mobil: mağaza + RevenueCat (satış anahtarı kapalı) |
@@ -32,6 +34,10 @@ uygulanır (`supabase db push` kullanılmaz).
 
 | PR | Ne | Durum |
 |---|---|---|
+| #892 | Tarihsiz PDF girişi ve ilk pilot | `3c311cd` CI 50472289792 yeşil |
+| #893 | Tarihli derste örnek, dinleme ve erken Enter | #892 üzerinde `56345de` CI 50477030690 yeşil |
+| #894 | Tek ders, kaynak, tercih, tahta ve günlük uygulama | #893 üzerinde `340cd67` CI 50480888666 yeşil |
+| #894 sonrası | Biyoloji sayfası, yardım sinyali, Stüdyo ve yayın denetimi | Ayrı inceleme. Pilot varsayılan olarak kapalı |
 | #837 | Gece yedeğinin güvenliği (açık anahtarla şifreleme, özel kova) | **Birleşmez**: yedekleme mimarisi kararını bekliyor (Supabase Pro + Supabase ve GitHub dışında bağımsız depo önerildi). Şifreleme kısmı kalır, hedef değişir |
 | #880 | A8 + U4: tahta çapaları (bayrak kapalı), 0,75 hız, şema yedeği | CI yeşil; **en son birleşir**: gerçek telefonda tahta testi bekliyor |
 | #854–#861 | Bağımlılık güncellemeleri (otomatik) | Tek tek değerlendirilecek; büyük sürüm atlamaları ayrı iş |
@@ -56,6 +62,8 @@ hazırlık puanı · #866 P7 sonuç ekranı · #867 P8 paket adları · #868 A7 
 ekranı · #871 paket kartı tasarım belgesi.
 
 ## 4. CI ve test durumu
+
+- #894 için altı iş geçti. 11.489 birim testi geçti, 6 atlandı. Tarayıcıda 925 geçti, 351 atlandı. Her tuş taramasında 421 geçti. Fiziksel cihaz, mağaza veya sağlayıcı kabulü açık.
 
 - Her PR'da: tip denetimi, lint, birim testleri (vitest), uçtan uca (Playwright), "her tuş" taraması, mobil derleme.
 - Göç dosyası değişince: bütün göçler boş veritabanına uygulanır (`goc-temiz.yml`); #874 ile birlikte geri yükleme
@@ -126,6 +134,8 @@ ayar taşıyanlar `admin_ai_daily_cap`, `admin_usd_try`.
 
 ## 7. Bekleyen cihaz testleri
 
+Önce ayrı uygulama kimliği ve üretime bağlanmayan hedef gerekiyor. Mevcut Capacitor hedefini test paketi diye paylaşmayın. Beş dakikalık kontrol aşağıdaki 19 Aralık belgesinde.
+
 Gerçek telefonda denenmedi (kod ve otomatik testler tamam): öğretmenin yüzü (P5), Sınavlar satır kartları (P6), sonuç
 ekranı (P7), paket adları (P8), kredi ve kullanım ekranı (K2), kısa ilk deneyim (U1), soru çubuğu hareketi (#873),
 Çalışma Stüdyosu (P9), cevap şıkları (P10), deneme sınavı ekranları (P11), sakin hareket (P12), ödeme ekranı (P13),
@@ -147,6 +157,10 @@ Daha önceki liste: `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md`.
 | Paket kartlarının yeni tasarımı (9A-2+) | Tasarım belgesi birleşti, kod yazılmadı |
 
 ## 9. Sıradaki işler
+
+19 Aralık için [sıralı kabul listesi](cortex-plus/docs/delivery/19-ARALIK-YAYIN-DENETIMI.md) geçerli. Haftalık mağaza teklifinde otomatik yenileme yazısı ile tek seferlik Go koşulu çelişiyor. Ürün türü, gerçek maliyet, cihaz kabulü ve yedek kurtarma teyit edilmeden yayın kararı verilmedi.
+
+### 17 ve 18 Aralık geçmişi
 
 **Yetki (17 Aralık 19:46, ürün sahibi):** 17 Aralık listesinin tamamı sırayla bitirilip canlıya alınır; tek tek sorulmaz.
 Emniyet sırası değişmez:
