@@ -105,6 +105,12 @@ describe("decideNext", () => {
     expect(decideNext(input({ lastTestUnitId: "u1", states: new Map([["u1", state(75)]]) })).rule).toBe("plan");
   });
 
+  it("74, 75 ve üç günlük sınır genel ders eklenirken değişmez", () => {
+    const last = (n:number) => decideNext(input({lastTestUnitId:"u1",states:new Map([["u1",state(n)]])})).rule;
+    expect([last(74), last(75)]).toEqual(["low_unit","plan"]);
+    expect(decideNext(input({examDate:"2026-12-20",paidPlan:true}))).toMatchObject({rule:"exam_close",kind:"written_exam"});
+  });
+
   it("belirlenimci: aynı girdi aynı karar; bozuk girdide plan", () => {
     const a = decideNext(input({ examDate: "2026-12-19" }));
     const b = decideNext(input({ examDate: "2026-12-19" }));

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { TEACHER_CHARACTER_IDS, TEACHER_CHARACTER_METADATA_KEY } from "@/lib/teacher/characters";
 import { lessonV3Schema } from "@/lib/learning/lesson-v3";
@@ -42,6 +43,18 @@ export async function uploadsFor(userId: string) {
   return lessons.filter(p => p.userId === userId);
 }
 
+// The same concept and page can have more than one generated explanation.
+// Only trust the LessonV3 that was published atomically with this practice.
+export async function matchesUpload(p: Practice, lesson: unknown) {
+  const root = uploadRoot();
+  if (!root || !p.upload) return false;
+  const path = join(directory(root, p.userId), p.upload.requestId, "lesson.json");
+  const original = JSON.parse(await readFile(path, "utf8"));
+  const saved = lessonV3Schema.safeParse(original.lesson);
+  return saved.success && isDeepStrictEqual(saved.data, lesson) &&
+    isDeepStrictEqual(practiceSchema.parse(original.definition), p);
+}
+
 export async function uploadedPdf(p: Practice) {
   const root = uploadRoot();
   if (!root || !p.upload) return null;
@@ -63,16 +76,17 @@ export const selectionSchema = z.object({
   page: z.number().int().min(1).max(100),
   level: z.enum(["unsure", "new", "familiar"]),
   skipCheck: z.boolean().optional(),
+  listen: z.boolean().optional(),
+  goal: z.enum(["understand", "use", "compare"]).optional(),
 });
 type Selection = z.infer<typeof selectionSchema>;
 
-function guide(concept: unknown, level: Selection["level"], metadata: Record<string, unknown>) {
+function guide(method: NonNullable<Practice["general"]>["method"], metadata: Record<string, unknown>) {
   const preferred = z.enum(TEACHER_CHARACTER_IDS).safeParse(metadata[TEACHER_CHARACTER_METADATA_KEY]);
   if (preferred.success) return { teacher: preferred.data, reason: "Ayarlarındaki öğretmen tercihini kullanıyoruz." };
-  if (level === "new") return { teacher: "bilge", reason: "Yeni başladığın için sakin ve adım adım ilerleyelim." };
-  if (concept === "direct-proportion") return { teacher: "aras", reason: "Oran işlemlerini kısa, net adımlarla izleyelim." };
-  if (level === "familiar") return { teacher: "duru", reason: "Konuyu tanıdığın için günlük bir örnekle canlandıralım." };
-  return { teacher: "bilge", reason: "Önce temel fikri sakin bir anlatımla ele alalım." };
+  if (method === "scale") return { teacher: "aras", reason: "Aras iki miktarın nasıl birlikte değiştiğini adım adım gösterecek." };
+  if (method === "narrative") return { teacher: "duru", reason: "Duru aynı olayı farklı anlatımlardan karşılaştıracak." };
+  return { teacher: "bilge", reason: method === "contrast" ? "Bilge birbirine karışan iki görevi ayıracak." : "Bilge temel fikri açıklayacak." };
 }
 
 // Share an in-flight request within this process. The atomic rename below also
@@ -86,9 +100,9 @@ export async function saveUpload(userId: string, requestId: string, file: string
   if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-")) || bytes.length > 512 * 1024) return "unsupported";
   const dir = directory(root, userId);
   const dest = join(dir, id.parse(requestId));
-  const { page, level, skipCheck = false } = selectionSchema.parse(input);
+  const { page, level, skipCheck = false, listen = false, goal } = selectionSchema.parse(input);
   const sha256 = digest(bytes);
-  const key = JSON.stringify([dest, file, sha256, page, level, skipCheck, attached]);
+  const key = JSON.stringify([dest, file, sha256, page, level, skipCheck, listen, goal, attached]);
   const pending = running.get(key);
   if (pending) return pending;
   const job = publish().finally(() => running.delete(key));
@@ -99,7 +113,7 @@ export async function saveUpload(userId: string, requestId: string, file: string
     const prior = await published(dir, requestId);
     return prior.userId === userId && prior.file === file && prior.upload?.sha256 === sha256 &&
       prior.upload.attachment === attached?.fingerprint && (!attached || attached.documentId === prior.documentId) &&
-      !!prior.general?.skipCheck === skipCheck && prior.page === page && (prior.general?.level ?? "unsure") === level && await uploadedPdf(prior)
+      !!prior.general?.listen === listen && prior.general?.goal === goal && !!prior.general?.skipCheck === skipCheck && prior.page === page && (prior.general?.level ?? "unsure") === level && await uploadedPdf(prior)
       ? prior.prepId : "conflict";
   }
 
@@ -112,11 +126,11 @@ export async function saveUpload(userId: string, requestId: string, file: string
       : await (await import("./page-lesson")).pageLesson(bytes, file, page);
     if (typeof data === "string") return data;
     const { lesson } = data;
-    const general = z.object({ teacherBoard: z.boolean() }).parse(data.definition.general);
+    const general = z.object({ teacherBoard: z.boolean(), method: z.enum(["scale", "contrast", "narrative"]).optional() }).parse(data.definition.general);
     const definition = practiceSchema.parse({
       ...data.definition, userId, documentId: attached?.documentId ?? randomUUID(), prepId: randomUUID(), topicId: randomUUID(),
       nodeId: randomUUID(), generationId: randomUUID(), attemptId: randomUUID(),
-      general: { ...general, ...guide(data.definition.conceptId, level, metadata), level, ...(skipCheck ? { skipCheck } : {}) },
+      general: { ...general, ...guide(general.method, metadata), level, goal, listen, ...(skipCheck ? { skipCheck } : {}) },
       file, sourceHref: undefined, upload: { requestId, sha256, attachment: attached?.fingerprint },
     });
     const prep = { id: definition.prepId, user_id: userId, exam_type: "local_general",

@@ -14,6 +14,8 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
   // The draft never leaves chat. A reversible checkbox makes this suggestion explicit.
   const [skip, setSkip] = useState(() =>
     /testsiz|test\s*(?:yok|istemiyorum|olmasın|sorma)|soru\s*(?:istemi|sorma)|no\s+(?:test|quiz)/iu.test(request.toLocaleLowerCase("tr")));
+  const [goal, setGoal] = useState("");
+  const [listen, setListen] = useState(() => /dinle|sesli anlat/iu.test(request.toLocaleLowerCase("tr")));
   const [page, setPage] = useState("1");
   const [level, setLevel] = useState("unsure");
   function revise() {
@@ -62,7 +64,8 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
       const held = attached ? null : readGuestMarker();
       const response = await fetch("/api/learning/general-lesson", {
         method: "POST", body: file, redirect: "error",
-        headers: { "x-upload-id": id, "x-skip-check": skip ? "1" : "0", "x-pdf-page": page, "x-lesson-level": level,
+        headers: { "x-lesson-listen": listen ? "1" : "0", ...(goal ? { "x-lesson-goal": goal } : {}),
+          "x-upload-id": id, "x-skip-check": skip ? "1" : "0", "x-pdf-page": page, "x-lesson-level": level,
            ...(file ? { "Content-Type": "application/pdf", "x-pdf-name": encodeURIComponent(file.name) } :
              { "x-source-document": attached!.documentId! }) },
       });
@@ -97,7 +100,7 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
   return (
     <section className="apw-step">
       <h1>Sınavsız öğren</h1>
-      <p className="apw-lead">Yerel pilotta ışık ve fotosentez ya da sabit oran notundan tek sayfa çalış. En çok 512 KB.  <a className="underline" href="/ornek/fotosentez-ders-notu.pdf" download>
+      <p className="apw-lead">Yerel pilotta ışık ve fotosentez, sabit oran veya tarihî kaynaklar için desteklenen nottan bir sayfa seç. En çok 512 KB. <a className="underline" href="/ornek/fotosentez-ders-notu.pdf" download>
         Örnek PDF’yi indir</a>.</p>
       {/* The shared file-input rule sets width:100% even for a visually hidden picker. */}
       {!attached && <><input id="lesson-pdf" className="peer sr-only" style={{ width: 1, padding: 0, border: 0 }}
@@ -116,6 +119,12 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
         <input type="number" min={1} max={100} inputMode="numeric" className="apw-tile min-h-11 w-full" value={page}
           disabled={busy} onChange={e => { revise(); setPage(e.target.value); }} />
       </label>
+      <fieldset disabled={busy} className="mt-3">
+        <legend>Amacın ne? (isteğe bağlı)</legend>
+        {Object.entries({understand: "Anlamak", use: "Uygulamak", compare: "Karşılaştırmak"}).map(([id, name]) =>
+          <button type="button" className="apw-tile min-h-11 px-2" key={id} aria-pressed={goal === id}
+            onClick={() => { revise(); setGoal(goal === id ? "" : id); }}>{goal === id && "✓ "}{name}</button>)}
+      </fieldset>
       <label className="mt-3 block">Konuyu ne kadar tanıyorsun?
         <select value={level} disabled={busy} className="apw-tile min-h-11 w-full"
           onChange={e => { revise(); setLevel(e.target.value); }}>
@@ -125,6 +134,10 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
         </select>
       </label>
       <label className="mt-3 flex min-h-11 items-center gap-2">
+        <input type="checkbox" role="switch" checked={listen} disabled={busy} onChange={e => { revise(); setListen(e.target.checked); }} />
+        Dinleyerek öğrenmek istiyorum
+      </label>
+      <label className="flex min-h-11 items-center gap-2">
         <input type="checkbox" checked={skip} disabled={busy} onChange={e => { revise(); setSkip(e.target.checked); }} />
         Örnekten sonra soru sorma
       </label>

@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fakeSupabase } from "./helpers/query-recorder";
 import { lessonCharacter, studioLesson, tutorCheckpoint } from "@/lib/learning/local-practice/server";
 import sample from "../fixtures/general-lesson.json";
+import { loadVoiceContext } from "@/lib/tutor/realtime/persist";
 import { initialCheckpoint, practiceSchema, view } from "@/lib/learning/local-practice/contract";
 import { current, localScope, persist, practiceRoot } from "@/lib/learning/local-practice/store";
 import { saveUpload, uploadedPdf, uploadRoot, uploadsFor } from "@/lib/learning/local-practice/uploads";
@@ -92,7 +93,7 @@ it("eşzamanlı tekrar ve ayrı öğrenci aynı kayıt veya kanıtı paylaşmaz"
 it("yardım, atlama ve süreli geri dönüş aynı denemeyi korur", async () => {
   await saveUpload(user, id, filename, pdf, { level: "familiar", page: 1 });
   const [p] = await uploadsFor(user);
-  expect(p.general?.teacher).toBe("duru");
+  expect(p.general?.teacher).toBe("bilge");
   const at = 1800000000000;
   const send = (revision: number, action: "next" | "help" | "defer" | "submit", text?: string) =>
     persist(root,p,{action, revision, requestId: randomUUID(), text},at);
@@ -113,16 +114,18 @@ it("yardım, atlama ve süreli geri dönüş aynı denemeyi korur", async () => 
 it("kaynak ve konu değişirse Stüdyo, yazılı ve sesli öğretmen eski ilerlemeyi alamaz", async () => {
   await saveUpload(user,id,filename,pdf,{ page:1,level:"new" }, {teacher_character:"aras"});
   const [p] = await uploadsFor(user);
-  const {lesson} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
+  const {lesson, prep} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
   let correct = true;
   const fake = fakeSupabase(call => {
+    if (call.table === "exam_preps") return {data:prep};
     if (call.table === "exam_prep_topics") return {data:{source_refs:[{documentId: correct ? p.documentId : randomUUID(), pages:[1]}]}};
     if (call.table === "exam_prep_node_attempts") return {data:{payload:{type:"lesson", lesson}}};
     return {data:{id:p.prepId}};
   });
   const service = fake.service as unknown as SupabaseClient;
   expect(await lessonCharacter(service,user,p.prepId,{})).toBe("aras");
-  expect(await lessonCharacter(service,user,p.prepId,{teacher_character:"duru"})).toBe("duru");
+  // A lesson keeps the preference captured at upload. Global changes apply to a new lesson.
+  expect(await lessonCharacter(service,user,p.prepId,{teacher_character:"duru"})).toBe("aras");
   expect(await lessonCharacter(service,other,p.prepId,{})).toBeNull();
   expect(await studioLesson(service,other,p.prepId)).toBeNull();
   for (const revision of [0,1]) await persist(root,p,{requestId:randomUUID(),action:"next",revision},1);
@@ -135,8 +138,48 @@ it("kaynak ve konu değişirse Stüdyo, yazılı ve sesli öğretmen eski ilerle
     expect(summary).not.toContain(privateText);
   }
   expect(await studioLesson(service,user,p.prepId)).toMatchObject({href:"/deneme-sinavlari/"+p.prepId+"/dugum/"+p.nodeId});
+  const selected = await persist(root,p,{requestId:randomUUID(),action:"teacher",revision:3,teacher:"duru"},3);
+  expect(selected).toMatchObject({phase:"repair",teacherId:"duru"});
+  expect(await lessonCharacter(service,user,p.prepId,{teacher_character:"aras"})).toBe("duru");
+  const checkpoint = await tutorCheckpoint(service,user,p.prepId);
+  expect(checkpoint).toContain("kısa tekrar");
+  const voice = await loadVoiceContext(service,user,{
+    prepId:p.prepId,conversationId:null,character:await lessonCharacter(service,user,p.prepId,{teacher_character:"aras"}),
+  });
+  expect(voice.prepId).toBe(p.prepId);
+  expect(voice.instructions).toContain("Öğretmen adın Duru.");
+  expect(voice.instructions).toContain(checkpoint);
+  expect(voice.seedHistory).toEqual([]);
+  for (const secret of [p.file,p.transfer.check.prompt,p.retry.check.prompt,p.documentId,"seçili sınav hazırlığı"]) {
+    expect(voice.instructions).not.toContain(secret);
+  }
   correct = false;
   expect(await studioLesson(service,user,p.prepId)).toBeNull();
+  expect(await tutorCheckpoint(service,user,p.prepId)).toBe("");
+  expect(await lessonCharacter(service,user,p.prepId,{})).toBeNull();
+});
+
+it("eşleşen kimlik ve sayfa, değiştirilmiş ders veya sınava çevrilmiş kayıt için yeterli değildir", async () => {
+  await saveUpload(user,id,filename,pdf);
+  const [p] = await uploadsFor(user);
+  const {lesson, prep} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
+  const fake = fakeSupabase(call => {
+    if (call.table === "exam_preps") return {data:prep};
+    if (call.table === "exam_prep_topics") return {data:{source_refs:[{documentId:p.documentId,pages:[p.page]}]}};
+    if (call.table === "exam_prep_node_attempts") return {data:{payload:{type:"lesson",lesson}}};
+    return {data:{id:p.prepId}};
+  });
+  const service = fake.service as unknown as SupabaseClient;
+  const read = () => studioLesson(service,user,p.prepId);
+  expect(await read()).not.toBeNull();
+  for (const [field,value] of Object.entries({exam_type:"AYT",document_id:randomUUID(),target_score:75,exam_date:"2030-01-01"})) {
+    const original = prep[field];
+    prep[field] = value;
+    expect(await read()).toBeNull();
+    prep[field] = original;
+  }
+  lesson.screens[1].blocks[0].example.solution = "Aynı sayfada başka bir soruya ait çözüm.";
+  expect(await read()).toBeNull();
   expect(await tutorCheckpoint(service,user,p.prepId)).toBe("");
   expect(await lessonCharacter(service,user,p.prepId,{})).toBeNull();
 });
@@ -185,8 +228,9 @@ it.runIf(process.env.CP_PDF_CORPUS)("denetim belgesindeki yanlış, aynı sayfad
   const bytes = await readFile(join(process.env.CP_PDF_CORPUS!, "01-isik-ve-fotosentez.pdf"));
   await saveUpload(user, id, filename, bytes, { page: 1, level: "new" });
   const [p] = await uploadsFor(user);
-  const {lesson} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
+  const {lesson, prep} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
   const fake = fakeSupabase(call => {
+    if (call.table === "exam_preps") return {data:prep};
     if (call.table === "exam_prep_topics") return {data:{source_refs:[{documentId:p.documentId,pages:[1]}]}};
     if (call.table === "exam_prep_node_attempts") return {data:{payload:{type:"lesson",lesson}}};
     return {data:{id:p.prepId}};
@@ -214,3 +258,58 @@ it.runIf(process.env.CP_PDF_CORPUS)("denetim belgesindeki yanlış, aynı sayfad
   expect(view(p,done,at + 86399999).prompt).toBeUndefined();
   expect(view(p,done,at + 86400000).prompt).toContain("örtülü");
 });
+
+it.runIf(process.env.CP_FLOW_PDFS)("aynı yeni düzeyinde doğrulanmış işleme Aras, karşılaştırmaya Duru", async () => {
+  for (const [file, teacher] of [["06-oran.pdf", "aras"], ["05-kaynaklar.pdf", "duru"]]) {
+    const data = await readFile(join(process.env.CP_FLOW_PDFS!, file));
+    const prep = await saveUpload(user,randomUUID(),"ders.pdf",data,{level:"new",page:1});
+    const p = (await uploadsFor(user)).find(x => x.prepId === prep);
+    expect(p?.general?.teacher).toBe(teacher);
+    if (teacher === "aras") {
+      const custom = await saveUpload(user,randomUUID(),"ders.pdf",data,{level:"new",page:1},{teacher_character:"bilge"});
+      expect((await uploadsFor(user)).find(x=>x.prepId===custom)?.general?.teacher).toBe("bilge");
+      expect(p?.transfer.check.prompt).toContain("yazıcı");
+      expect(p?.retry.check.prompt).not.toContain("yazıcı");
+    }
+  }
+}, 20000);
+
+it.runIf(process.env.CP_FLOW_PDFS)("öğretmen, yardım, yanlış, gecikmeli deneme ve sürüm yalnız aynı kaynakta kalır", async () => {
+  const source = await readFile(join(process.env.CP_FLOW_PDFS!, "01-isik-ve-fotosentez.pdf"));
+  const selected = { level: "new", page: 1, goal: "use", listen: true } as const;
+  const prep = await saveUpload(user,id,filename,source,selected);
+  const [p] = await uploadsFor(user);
+  expect(p.prepId).toBe(prep);
+  expect(await saveUpload(user,id,filename,source,{...selected,listen:false})).toBe("conflict");
+  const at = 1800000000000;
+  const cmd = (revision: number, action: "teacher" | "next" | "submit", text?: string, teacher?: "aras" | "auto") =>
+    ({ requestId:randomUUID(),action,revision,text,teacher });
+  const send = (command: ReturnType<typeof cmd>, now = at) => persist(root,p,command,now);
+  expect(view(p,initialCheckpoint,at)).toMatchObject({teacherName:"Bilge",listen:true});
+  await send(cmd(0,"next"));
+  const choose = cmd(1,"teacher",undefined,"aras");
+  for(const result of await Promise.all([send(choose),send(choose)])) {
+    expect(result).toMatchObject({teacherName:"Aras",phase:"example",revision:2});
+  }
+  expect(await send({...choose,teacher:"auto"})).toBe("conflict");
+  expect(await send(cmd(1,"next"))).toBe("conflict");
+  expect(await send(cmd(2,"teacher",undefined,"auto"))).toMatchObject({teacherName:"Bilge",phase:"example"});
+  await send(cmd(3,"next"));
+  for (const noise of ["Enerji sağlar mı?", "belki", "Işık şekere dönüşüyor ama enerji verir", "lahmacun"]) {
+    expect(await send(cmd(4,"submit",noise))).toBe("unclear");
+  }
+  expect(await send(cmd(4,"submit","Işık şekere dönüşüyor"))).toMatchObject({phase:"repair",feedback:expect.stringContaining("fırında")});
+  await send(cmd(5,"next"));
+  const retry = cmd(6,"submit","Şeker üretmek için enerji veriyor");
+  for(const result of [await send(retry),await send(retry,at+10)]) {
+    expect(result).toMatchObject({outcomes:{apply:false,retry:true},dueAt:at+86400000, evidence:"after_repair"});
+    expect(JSON.stringify(result)).not.toContain("su bitkisinden");
+  }
+  const state = (await current(root,p)).state;
+  expect(view(p,state,at+86399999).phase).toBe("result");
+  expect(view(p,state,at+86400000).prompt).toContain("su bitkisinden");
+  const later = cmd(7,"submit","Enerji sağlar");
+  expect(await send(later,at+86399999)).toBe("conflict");
+  expect(await send(later,at+86400000)).toMatchObject({outcomes:{apply:false,retry:true,transfer:true},evidence:"delayed"});
+  expect((await current(root,p)).entries).toHaveLength(8);
+},20000);

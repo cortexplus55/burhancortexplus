@@ -40,9 +40,8 @@ async function readEntry(root: string, p: Practice, revision: number): Promise<E
 }
 
 export async function current(root: string, p: Practice) {
-  // At most six immutable turns per slice, including the independent retry and delayed question.
   const entries: Entry[] = [];
-  for (let revision = 1; revision <= 6; revision++) {
+  for (let revision = 1; revision <= (p.upload ? 32 : 6); revision++) {
     const entry = await readEntry(root, p, revision);
     if (!entry) break;
     entries.push(entry);
@@ -52,7 +51,7 @@ export async function current(root: string, p: Practice) {
 
 export async function persist(root: string, p: Practice, cmd: Command, now: number) {
   const { state, entries } = await current(root, p);
-  const fingerprint = digest([cmd.action, cmd.revision, cmd.text ?? ""]);
+  const fingerprint = digest([cmd.action, cmd.revision, cmd.text ?? "", ...(cmd.teacher ? [cmd.teacher] : [])]);
   const prior = entries.find((row) => row.requestId === cmd.requestId);
   if (prior) return prior.fingerprint === fingerprint ? view(p, state, now) : "conflict";
   const next = advance(p, state, cmd, now);

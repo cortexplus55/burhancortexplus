@@ -93,7 +93,7 @@ async function mobile(args, width) {
       await toUpload.tap();
     } else {
       // Exercise the real MobileFirstScreen file handoff (UA simulation, not a native bridge).
-      await page.waitForLoadState("networkidle");
+      // Wait for the actionable onboarding control. Background requests may never go idle.
       const skip = button("Sınav seçmeden devam et");
       await skip.waitFor();
       await fit("acilis", skip);
@@ -169,7 +169,7 @@ async function mobile(args, width) {
     await button("Tahtada anlat").tap();
     await board.waitFor();
     await page.keyboard.press("Escape");
-    await button("Devam et").tap();
+    await button("Örneği gör").tap();
     await see("Çözümlü örnek");
     for (let i = 0; i < 2; i++) {
       await page.reload();
@@ -280,7 +280,6 @@ async function corpusMobile(args, width) {
   };
   try {
     await page.goto(base + "/ogretmen");
-    await page.waitForLoadState("networkidle");
     await tap("Reddet");
     await shot("basla");
     // On small screens the central Başla is a chat greeting. The bottom + opens the plan.
@@ -323,7 +322,7 @@ async function corpusMobile(args, width) {
     await page.getByRole("link", { name: "Derse başla", exact: true }).tap();
     await see("Kısa anlatım");
     const [p] = row.uploads.values();
-    assert.equal(p.general.teacher, math ? "aras" : "duru");
+    assert.equal(p.general.teacher, math ? "aras" : "bilge");
     assert.equal(p.page, math ? 24 : 1);
     assert.equal(row.prep.exam_date,null);
     assert.equal(row.prep.target_score,null);
@@ -340,13 +339,13 @@ async function corpusMobile(args, width) {
       await page.keyboard.press("Escape");
     }
     await board.waitFor({state:"hidden"});
-    await see(math ? "Aras · Sabit oran" : "Duru · Işık ve fotosentez");
+    await see(math ? "Aras · Sabit oran" : "Bilge · Işık ve fotosentez");
     assert.equal(await page.locator('.lp-step a[target="_blank"]').getAttribute("href"),source(p)+"#page="+p.page);
     assert.match(await page.locator(".lp-step").innerText(),math ? /Oran, iki çokluğun/ : /ışığın taşıdığı enerjiyi/);
     assert.deepEqual(await page.locator(".lp-step :is(a, button):visible").evaluateAll(controls =>
       controls.filter(el => el.getBoundingClientRect().height < 44).map(el => el.textContent)), []);
     await shot("konu");
-    await tap("Devam et");
+    await tap("Örneği gör");
     await see("Çözümlü örnek");
     assert.match(await page.locator(".lp-step").innerText(),math ? /53 \+ 53 = 106/ : /Su malzemedir/);
     await shot("ornek");
@@ -402,9 +401,13 @@ async function corpusMobile(args, width) {
     await see("Ders tamamlandı");
     await shot("sonuc");
     await page.locator('.lp-step a[href^="/araclar?ders="]').tap();
-    const studio = page.locator("[data-study-lesson]");
+    // A navigated Next layout can keep a hidden copy while the new one mounts.
+    // Assert a single actionable card and its exact destination, never pick the first copy.
+    const studio = page.locator("[data-study-lesson]:visible");
     await studio.waitFor();
-    assert.match(await studio.innerText(),math ? /Tekrardan sonra doğru/ : /Henüz doğrulanmış yanıt yok/);
+    assert.equal(await studio.count(), 1);
+    assert.equal(await studio.getAttribute("href"), "/deneme-sinavlari/" + p.prepId + "/dugum/" + p.nodeId);
+    assert.match(await studio.innerText(),math ? /Tekrardan sonra doğru/ : /Ölçülmedi/);
     await shot("studyo");
     await studio.tap();
     await see("Ders tamamlandı");
@@ -431,6 +434,8 @@ async function chatMobile(args, width) {
   const row = fresh(args, width + 620);
   row.chat = true;
   let stalled = false, injected = false, release;
+  let progress = 0, since = 0;
+  const longWait = process.env.CP_STALL === "1";
   const gate = new Promise(resolve => { release = resolve; });
   const phone = width === 390;
   const fileName = "01-isik-ve-fotosentez.pdf";
@@ -475,9 +480,11 @@ async function chatMobile(args, width) {
           return route.fulfill({ response, json: data });
         }
         if (action === "progress") {
+          if (++progress === 1 && longWait) return route.fulfill({ status:503, json:{ok:false} });
           stalled = true;
+          since ||= Date.now();
           await gate;
-          return route.abort();
+          return route.abort().catch(() => {});
         }
       }
       if (/^\/api\/(ai|documents|tutor|uploads|learning)\//.test(url.pathname) &&
@@ -506,7 +513,6 @@ async function chatMobile(args, width) {
   };
   try {
     await page.goto(base + "/ogretmen");
-    await page.waitForLoadState("networkidle");
     await tap("Reddet");
     await tap("Yeni");
     await page.locator('[data-plus-item="dosya"]').tap();
@@ -577,8 +583,16 @@ async function chatMobile(args, width) {
       assert.equal(stalled,true);
     }
     await shot("sohbet-anlatim");
-    await tap("Devam et");
+    await tap("Örneği gör");
     await see("Çözümlü örnek");
+    if (!phone && longWait) {
+      assert.ok(progress >= 2);
+      console.log("Example visible during simulated progress outage at", Date.now() - since, "ms");
+      await page.waitForTimeout(Math.max(0, 60000 - (Date.now() - since)));
+      await see("Çözümlü örnek");
+      assert.equal(await page.locator(".lp-step textarea").count(),0);
+      console.log("PASS 503 then", Date.now() - since, "ms progress outage",progress,"requests, zero required answers");
+    }
     release();
     if (!phone) console.log("PASS real node response with injected previewPending, progress stalled through example");
     await page.reload();
@@ -607,15 +621,15 @@ async function chatMobile(args, width) {
       assert.equal(mixed.status(),400);
       const get = () => context.request.get(base + source(p) + "&prepId=" + p.prepId);
       assert.deepEqual(await (await get()).body(), buffer);
-      const use = id => context.request.post(base + apiPath, { headers: { Origin: base,
+      const retryAttachment = id => context.request.post(base + apiPath, { headers: { Origin: base,
         "x-upload-id": id, "x-source-document": documentId, "x-lesson-level": "new", "x-skip-check":"1" } });
-      assert.equal((await (await use(p.upload.requestId)).json()).prepId, p.prepId);
+      assert.equal((await (await retryAttachment(p.upload.requestId)).json()).prepId, p.prepId);
       for (const patch of [{ user_id: randomUUID() }, { deleted_at: new Date().toISOString() },
         { storage_path: row.user.id + "/other/object.pdf" }, { part_of: randomUUID() },
         { page_range_end: 2 }, { status: "processing" }]) {
         const before = { ...doc };
         Object.assign(doc, patch);
-        assert.equal((await use(randomUUID())).status(),404);
+        assert.equal((await retryAttachment(randomUUID())).status(),404);
         assert.equal((await get()).status(),404);
         for (const key of Object.keys(patch)) delete doc[key];
         Object.assign(doc, before);
@@ -635,6 +649,7 @@ async function chatMobile(args, width) {
 
 // Same authenticated upload route, from empty tables, for concurrent retry, ownership and recovery.
 export async function runUploads(args) {
+  if (process.argv.includes("--flow")) return (await import("./lesson-flow.mjs")).lessonFlow(args, fresh);
   const { base, dir, nodeApi, fixture } = args;
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await chatMobile(args,width);
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await corpusMobile(args,width);
