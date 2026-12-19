@@ -506,6 +506,28 @@ describe("yazma kapsülü", () => {
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 describe("düşünme satırı (N sn düşündü etiketi 30 Kasım 2026'da kalktı)", () => {
+  it("yazma tamamlanmadan, Shift veya tuş tekrarında göndermez ve çift Enter tek istektir", async () => {
+    let callsToChat = 0;
+    mockFetch({ "/api/ai/chat": () => {
+      callsToChat++;
+      return new Promise<Response>(() => {});
+    } });
+    renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD });
+    const box = screen.getByPlaceholderText(V3_PH) as HTMLTextAreaElement;
+    const value = "Türev nedir?";
+    fireEvent.change(box, { target: { value } });
+    for (const event of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      fireEvent.keyDown(box, { key: "Enter", ...event });
+    }
+    expect(callsToChat).toBe(0);
+    expect(box.value).toBe(value);
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+    expect(callsToChat).toBe(1);
+  });
+
   it("bekleme: önce 'Bilgileri birleştiriyor', süre geçince 'Verileri analiz ediyor', ilk parçada 'Yanıtı yazıyor'", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     let pushChunk!: (text: string) => void;

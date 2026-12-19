@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
+import { Listen } from "./lesson-listen";
 import { BoardPlayer } from "@/components/board/board-player";
 import { primeBoardAudio, type BoardTrack } from "@/lib/board/audio-loader";
 import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
@@ -12,38 +12,6 @@ import "./practice-steps.css";
 
 type Props = { prepId: string; nodeId: string; attemptId: string; generationId: string;
   initial: PracticeView; lesson: PublicLessonV3 };
-
-function Listen({ text }: { text: string }) {
-  const active = useRef<symbol | null>(null);
-  const [status, setStatus] = useState<"idle" | "playing" | "silent">("idle");
-  function stop() {
-    if (!active.current) return;
-    active.current = null;
-    stopSpeech();
-    setStatus("idle");
-  }
-  useEffect(() => {
-    function background() { if (document.hidden) stop(); }
-    document.addEventListener("visibilitychange", background);
-    return () => {
-      document.removeEventListener("visibilitychange", background);
-      if (active.current) { active.current = null; stopSpeech(); }
-    };
-  }, []);
-  return <>
-    <button className="lp-open" type="button" onClick={() => {
-      if (active.current) return stop();
-      const turn = active.current = Symbol();
-      setStatus("playing");
-      speakTurkish(text, {
-        localOnly: true, cancelled: () => active.current !== turn,
-        onEnd: () => { active.current = null; setStatus("idle"); },
-        onError: () => { active.current = null; setStatus("silent"); },
-      });
-    }}>{status === "playing" ? "Dinlemeyi durdur" : "Dinle · cihaz sesi"}</button>
-    {status === "silent" && <p role="status">Yerel Türkçe ses kullanılamıyor. Metinden devam edebilirsin.</p>}
-  </>;
-}
 
 function Board({ data, close, href, teacher }: { teacher: string; data: InlineBoard; close: () => void; href: string }) {
   const ref = useRef<HTMLDialogElement>(null);

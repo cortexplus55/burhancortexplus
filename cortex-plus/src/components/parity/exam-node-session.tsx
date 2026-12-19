@@ -36,7 +36,7 @@ function NodeSession(props: ExamNodeSessionProps) {
       <OralSetup life={life} />
       <SetupScreens life={life} />
       <VoicePlay life={life} />
-      <LessonPlay life={life} />
+      <LessonPlay life={life} listenFirst={props.listenFirst} />
       <PodcastPlay life={life} />
       <QuizPlay life={life} />
       <LocalSessionPlay life={life} />

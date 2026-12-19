@@ -180,6 +180,18 @@ describe("yayın sırası", () => {
     expect(result.timing.previewMs!).toBeLessThanOrEqual(result.timing.firstScreenMs!);
   });
 
+  it("soru tamamlanmadan çözümlü örnek de yayına girer", async () => {
+    const lesson = lessonOf(false);
+    lesson.screens[0]!.blocks.splice(1, 0, { type: "example", example: {
+      prompt: "Bir molekül zardan nasıl geçer?", solution: "Uygun bir kanal kullanır.",
+    } } as LessonScreen["blocks"][number]);
+    const { events, text } = await runPipeline(lesson);
+    const example = events.find(e => e.blocks.includes("example"));
+    expect(example?.previewPending).toBe(true);
+    expect(example?.fed).toBeLessThan(text.indexOf('{"type":"check"'));
+    expect(example?.blocks).toEqual(["text", "example"]);
+  });
+
   it("yazar soruyu başa yazsa da ilk ekran anlatımla açılır ve soru sona alınır", async () => {
     const { events, result } = await runPipeline(lessonOf(true));
     expect(events.every((event, index) => index > 0 || !event.blocks.includes("check"))).toBe(true);
@@ -196,7 +208,7 @@ describe("ders ekranı: ilk ekranın sorusu hazırlanırken", () => {
       summary: undefined,
     }) as LessonV3;
 
-  it("'Devam et' yerine bekleme satırı; soru gelince satır kalkar", () => {
+  it("anlatımdan örneğe geçer, geciken asıl soruyu atlamaz", () => {
     const { rerender } = render(
       <ExamLessonSteps lesson={sealLessonV3ForPlay(previewLesson())} building previewPending upcoming={["Difüzyon"]} closeHref="/deneme-sinavlari/p" />,
     );
@@ -205,7 +217,15 @@ describe("ders ekranı: ilk ekranın sorusu hazırlanırken", () => {
     expect(start).toBeTruthy();
     fireEvent.click(start!);
     expect(screen.getByText(QUESTION_PENDING_LINE)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Devam et/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+    expect(screen.queryByRole("button", { name: /Dersi bitir/ })).toBeNull();
+    const extended = previewLesson();
+    extended.screens[0]!.blocks.push({ type: "example", example: {
+      prompt: "Bir molekül zardan nasıl geçer?", solution: "Uygun bir kanal kullanır.",
+    } } as LessonScreen["blocks"][number]);
+    rerender(<ExamLessonSteps lesson={sealLessonV3ForPlay(extended)} building previewPending closeHref="/" />);
+    expect(screen.getByText(/Uygun bir kanal kullanır/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Dersi bitir/ })).toBeNull();
     rerender(
       <ExamLessonSteps
         lesson={sealLessonV3ForPlay({ ...lessonOf(false), screens: [opener(false)], summary: undefined } as LessonV3)}
@@ -215,5 +235,27 @@ describe("ders ekranı: ilk ekranın sorusu hazırlanırken", () => {
       />,
     );
     expect(screen.queryByText(QUESTION_PENDING_LINE)).toBeNull();
+    expect(screen.getByText(/Hücre zarı her maddeyi/)).toBeTruthy();
+    expect(screen.queryByText(/Uygun bir kanal kullanır/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Devam et/ })).toBeNull();
+  });
+
+  it("başka kavramı ya da kontrol sonrasındaki gizli çözümü öne taşımaz", () => {
+    const data = previewLesson();
+    const example = { type: "example", example: { prompt: "Gizli soru", solution: "Gizli işlem" } } as LessonScreen["blocks"][number];
+    data.screens.push({ ...opener(true), blocks:[trueFalse("Önce dene"), example] });
+    const { rerender } = render(<ExamLessonSteps lesson={sealLessonV3ForPlay(data)} building previewPending closeHref="/" />);
+    fireEvent.click(screen.getByRole("button", { name: /Devam et|Derse başla/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+    expect(screen.queryByText(/Gizli/)).toBeNull();
+    data.screens[1] = { ...second, blocks: [example] };
+    rerender(<ExamLessonSteps lesson={sealLessonV3ForPlay(data)} building previewPending closeHref="/" />);
+    expect(screen.queryByText(/Gizli/)).toBeNull();
+    data.screens[1] = { ...opener(false), source: { file: "başka.pdf", page: 3 }, blocks: [example] };
+    rerender(<ExamLessonSteps lesson={sealLessonV3ForPlay(data)} building previewPending closeHref="/" />);
+    expect(screen.queryByText(/Gizli/)).toBeNull();
+    data.screens[1] = { ...opener(false), blocks: [example] };
+    rerender(<ExamLessonSteps lesson={sealLessonV3ForPlay(data)} building previewPending closeHref="/" />);
+    expect(screen.getByText(/Gizli işlem/)).toBeTruthy();
   });
 });

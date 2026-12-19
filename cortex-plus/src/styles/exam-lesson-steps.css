@@ -1753,7 +1753,14 @@
   font-size: 0.8rem;
   opacity: 0.85;
 }
-/* İlk ekranın sorusu yazılırken (5 Aralık 2026): "Devam et"in yerinde sakin satır; soru gelince ekranın sonunda açılır. */
+.als-secondary.als-listen {
+  min-height: 44px;
+  margin: 0 0 0.8rem;
+}
+.als-question-pending + .als-secondary {
+  min-height: 44px;
+  margin-top: 0.5rem;
+}
 .als-question-pending {
   display: flex;
   align-items: center;

@@ -18,7 +18,7 @@ const PracticeSteps = dynamic(() => import("../practice-steps"), {
   loading: () => <p role="status">Ders açılıyor…</p>,
 });
 
-export function LessonPlay({ life }: { life: NodeLifecycle }) {
+export function LessonPlay({ life, listenFirst }: { life: NodeLifecycle; listenFirst?: boolean }) {
   const { prepId, language, sources, activityMinutes, router, stage, loading, payload, attemptId, finish, structuredLesson, lessonBuilding, gradeLessonCheck, reexplainBadge, familiarity, startedBefore } = life;
   const reexplainStep = life.preview ? undefined : life.reexplainStep;
   if (stage === "play" && payload.type === "lesson" && !life.preview && life.practice &&
@@ -45,7 +45,7 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
             upcoming={lessonBuilding ? (payload.upcoming ?? []) : []}
             plannedScreens={lessonBuilding ? (payload.plannedScreens ?? null) : null}
             writingDone={lessonBuilding && payload.writingDone === true}
-            // İlk ekranın sorusu hazırlanıyor (5 Aralık 2026): o ekranda "Devam et" bekler.
+            listenFirst={listenFirst && !life.preview && language === "tr"}
             previewPending={lessonBuilding && (payload as { previewPending?: boolean }).previewPending === true}
             noteWarnings={readNoteWarnings(payload.noteWarnings)}
             sourceCorrection={readSourceCorrectionWarning(

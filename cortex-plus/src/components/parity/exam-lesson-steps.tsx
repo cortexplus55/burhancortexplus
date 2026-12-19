@@ -3,6 +3,7 @@
 import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text";
 import { feedback } from "@/lib/feedback/feedback";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
+import { Listen } from "./lesson-listen";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
@@ -273,7 +274,9 @@ function ReferenceTable({ table }: { table: NonNullable<LessonV2["sections"][num
 function ExampleBlock({
   example,
   topicHint,
+  expand,
 }: {
+  expand?: boolean;
   example: Extract<LessonBlock, { type: "example" }>["example"];
   topicHint: string;
 }) {
@@ -309,7 +312,7 @@ function ExampleBlock({
           </p>
         </>
       ) : null}
-      {shown ? (
+      {shown || expand ? (
         <div className="als-solution">
           <span className="als-tag">Çözüm</span>
           {stepTexts.length ? (
@@ -360,12 +363,14 @@ function LessonBlocks({
   source,
   topicHint,
   idBase,
+  expandExample,
   live = false,
 }: {
   blocks: PlayBlock[];
   source?: { file: string; page?: number };
   topicHint: string;
   idBase: string;
+  expandExample?: boolean;
   /** Canlı Defter: anlatım metni kelime kelime yazılır (kutular tek parça açılır). */
   live?: boolean;
 }) {
@@ -447,7 +452,7 @@ function LessonBlocks({
               </aside>
             );
           case "example":
-            return <ExampleBlock key={key} example={block.example} topicHint={topicHint} />;
+            return <ExampleBlock key={key} example={block.example} topicHint={topicHint} expand={expandExample} />;
           case "exam_trap_card":
             return <ExamTrapCard key={key} trap={block.trap} topicHint={topicHint} />;
           case "memory_hook_card":
@@ -547,7 +552,7 @@ const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 export const ADVANCE_UNLOCK_MS = 3000;
 
 /** İlk ekranın sorusu yazılırken (5 Aralık 2026): öğrenci anlatımı okur, soru ekranın sonunda açılır. */
-export const QUESTION_PENDING_LINE = "Bu ekranın sorusu hazırlanıyor; sen anlatımı oku.";
+export const QUESTION_PENDING_LINE = "Kontrol sorusu hazırlanıyor.";
 
 function checkKicker(type: string | undefined): string {
   if (type === "trueFalse") return "DOĞRU MU YANLIŞ MI?";
@@ -1064,6 +1069,7 @@ const CRAM_SHEET_NAME_TITLE = "Sınav Sabahı Kağıdı";
 
 // Yalnız bu sekmede, etkin denemenin aynı üretimine dönülür. Sunucu bitişte yeniden notlar.
 type LessonPosition = {
+  readingOpener?: boolean;
   index: number;
   preface: boolean;
   missed: number[];
@@ -1103,6 +1109,7 @@ export function ExamLessonSteps({
   plannedMinutes = null,
   writingDone = false,
   previewPending = false,
+  listenFirst = false,
   sourceDocs = [],
   noteWarnings = [],
   sourceCorrection = null,
@@ -1167,9 +1174,10 @@ export function ExamLessonSteps({
   writingDone?: boolean;
   /**
    * İlk ekranın anlatımı gösteriliyor, sorusu yazılıyor ya da denetleniyor (5 Aralık 2026, "önce dene" kalktı):
-   * o ekranda "Devam et" yerine bekleme satırı; soru gelince ekranın sonunda açılır.
+   * beklerken çözüm incelenebilir. Notlandırma özgün ekran kimliğinde kalır.
    */
   previewPending?: boolean;
+  listenFirst?: boolean;
   /** Sunucu notlandırması. Yoksa (eski paket) istemci notlar. */
   gradeCheck?: (
     sectionIndex: number,
@@ -1234,7 +1242,11 @@ export function ExamLessonSteps({
   // "Kaynak notu gör" (29 Kasım 2026): konunun kaynak sayfaları; belgesiz ve hazır müfredat dersinde boş, düğme yok.
   const noteTargets = useMemo(() => sourceNoteTargets(sourceDocs), [sourceDocs]
   );
-  const [index, setIndex] = useState(position?.index ?? 0);
+  // Ön yayımın giriş kartı son pakette kalkabilir. Öğrencinin okuma
+  // tercihini ekrana bağla, soru konumunu ya da yanıt dizisini değiştirme.
+  const [readingOpener, setReadingOpener] = useState(position?.readingOpener === true);
+  const [cursor, setIndex] = useState(position?.index ?? 0);
+  const index = readingOpener ? Math.max(0, base.findIndex(s => s.kind === "section" && s.sectionIndex === 0)) : cursor;
   // Sabit üst çubuk içeriği örtmesin: yüksekliği (mobilde iki satır) --als-top-h olarak yayınlanır,
   // adım değişince ders, yeni adımın başı çubuğun hemen altında olacak şekilde yukarı kaydırılır.
   const rootRef = useRef<HTMLElement>(null);
@@ -1404,11 +1416,11 @@ export function ExamLessonSteps({
       return;
     }
     const snapshot: LessonPosition = {
-      index, preface: briefAuto, missed, lessonAnswers, retryAnswers, serverRetries,
+      index, readingOpener, preface: briefAuto, missed, lessonAnswers, retryAnswers, serverRetries,
       picked, written, gradeResult: revealed && !ungradable ? gradeResult : null,
     };
     try { sessionStorage.setItem(positionKey, JSON.stringify(snapshot)); } catch { /* Bu sekmede kayıt kullanılamıyor. */ }
-  }, [positionKey, grading, steps.length, building, index, briefAuto, missed, lessonAnswers, retryAnswers,
+  }, [positionKey, grading, steps.length, building, index, readingOpener, briefAuto, missed, lessonAnswers, retryAnswers,
       serverRetries, picked, written, revealed, ungradable, gradeResult]);
 
   const counter = lessonStepCounter({ index, writtenSteps: base.length, building, lockedTotal: lockedTotalRef.current });
@@ -1454,8 +1466,23 @@ export function ExamLessonSteps({
     </p>
   ) : null;
   const mustAnswer = Boolean(check) && !revealed;
-  // İlk ekranın sorusu hazırlanıyor (5 Aralık 2026): anlatım okunur, soru gelince ekranın sonunda açılır; ilerlenmez.
   const questionPending = building && previewPending && step.kind === "section" && step.sectionIndex === 0 && !check;
+  const beforeCheck = step.kind === "section" ? splitAtCheck(step.blocks).before : [];
+  const inlineExample = beforeCheck.find(b => b.type === "example");
+  // Yalnız yayımlanmış öğretim. "Önce dene" sorusunun arkasını,
+  // bir sonraki kavramı veya bir kontrolün yanıtını öne çekme.
+  const [first, adjacent] = play.screens;
+  const upcomingExample = readingOpener && !inlineExample && !check && adjacent &&
+    adjacent.concept && adjacent.concept === first?.concept &&
+    adjacent.source?.file === first.source?.file && adjacent.source?.page === first.source?.page
+    ? splitAtCheck(adjacent.blocks).before.find(b => b.type === "example") : undefined;
+  const spoken = listenFirst && step.kind === "section" && !step.checkFirst
+    ? (upcomingExample ? [...beforeCheck, upcomingExample] : beforeCheck).flatMap(b => {
+        if (b.type === "text") return [b.text];
+        if (b.type !== "example") return [];
+        return readingOpener ? [b.example.prompt, b.example.solution] : [b.example.prompt];
+      }).join(" ").trim()
+    : "";
   const presentation = check ? checkPresentation(check) : null;
   const tf = check && presentation === "trueFalse" ? trueFalseIndexes(check.options ?? []) : null;
   const answerIndex =
@@ -1483,6 +1510,7 @@ export function ExamLessonSteps({
   }
 
   function go(nextIndex: number) {
+    setReadingOpener(false);
     setIndex(nextIndex);
     resetAnswer();
   }
@@ -1500,7 +1528,13 @@ export function ExamLessonSteps({
 
   async function next() {
     // Bekleme kartında ilerlenmez: sıradaki kavram gelince kart onun yerini alır.
-    if (step.kind === "building" || advancing || questionPending) return;
+    if (step.kind === "building" || advancing) return;
+    if (questionPending) {
+      // Bu bir okuma isteği. Bekleyen soru ne cevaplanmış ne de
+      // atlanmış sayılır. Yeni blok gelince çözüm burada açılır.
+      setReadingOpener(true);
+      return;
+    }
     if (last) {
       setAdvancing(true);
       // Kayıt düşerse ya da asılı kalırsa düğme kilitli kalmasın; çift kaydı `finish` kendisi engeller.
@@ -1955,10 +1989,12 @@ export function ExamLessonSteps({
             </>
           ) : null}
 
+          {spoken && <Listen key={index} text={spoken} className="als-secondary als-listen" />}
           {/* LessonV3: bloklar dizideki sırayla. "Önce dene"de sorudan sonrakiler, değilse sorudan öncekiler. */}
           {step.kind === "section" ? (
             <LessonBlocks
-              blocks={step.checkFirst ? splitAtCheck(step.blocks).after : splitAtCheck(step.blocks).before}
+              blocks={step.checkFirst ? splitAtCheck(step.blocks).after : beforeCheck}
+              expandExample={readingOpener && !step.checkFirst}
               source={step.source}
               topicHint={mathTopicHint}
               idBase={`als-d-${index}`}
@@ -1966,6 +2002,7 @@ export function ExamLessonSteps({
             />
           ) : null}
 
+          {upcomingExample?.type === "example" && <ExampleBlock example={upcomingExample.example} topicHint={mathTopicHint} expand />}
           {step.kind === "example" ? (
             <>
               {step.givens?.length ? (
@@ -2405,10 +2442,19 @@ export function ExamLessonSteps({
           </button>
         </div>
       ) : questionPending ? (
-        <p className="als-question-pending" role="status">
-          <span className="als-question-pending-dots" aria-hidden />
-          {QUESTION_PENDING_LINE}
-        </p>
+        <>
+          <p className="als-question-pending" role="status">
+            <span className="als-question-pending-dots" aria-hidden />
+            {readingOpener && !inlineExample && !upcomingExample
+              ? "Yeni anlatım geldiğinde burada açılacak. Soruyu henüz yanıtlamadın."
+              : QUESTION_PENDING_LINE}
+          </p>
+          {readingOpener ? (
+            <button type="button" className="als-secondary" onClick={() => go(index)}>Anlatıma dön</button>
+          ) : (
+            <button type="button" className="als-cta" onClick={next}>Devam et <CtaArrow direction="enter" /></button>
+          )}
+        </>
       ) : mustAnswer || step.kind === "building" ? null : (
         <button type="button" className="als-cta" onClick={next} disabled={advancing} aria-busy={advancing}>
           {advancing

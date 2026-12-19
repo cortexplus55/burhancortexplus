@@ -508,7 +508,20 @@ try {
     if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
     else await runGeneral({ ...runner, record: (await preparePractice())[0] });
   } else browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  if (voice) {
+  if (process.argv.includes("--dated-stream")) {
+    assert.ok(!integrated && !voice && !closed);
+    const { datedStream } = await import("./dated-stream.mjs");
+    for (const width of [360, 390]) {
+      state = fixture(subjects[2], width);
+      await datedStream({ browser, state, base, api, nodeApi, width, restart: async () => {
+        const stopped = once(next, "exit");
+        next.kill();
+        await stopped;
+        next = startNext(false);
+        await ready();
+      } });
+    }
+  } else if (voice) {
     await exercise(browser, subjects[0], 0);
     await exercise(browser, subjects[1], 1);
     await exercise(browser, subjects[0], 3);

@@ -531,7 +531,9 @@ export const TEACHER_SYSTEM =
   // 5 Aralık 2026 (ürün sahibinin kararı): "önce dene" kalktı. Ders kısa anlatımla açılır; ilk ekranın anlatımı
   // soru yazılırken öğrenciye gösterilir (soru başta olunca yazar onu bitirmeden anlatıma geçmiyor, ilk ekran 12-29 sn).
   "3) İlk ekranın İLK bloğu bir 'text' bloğudur. İlk ekran doğrudan kısa bir anlatımla açılır; soru başta DEĞİL ve " +
-  "ilk ekran yalnız sorudan oluşmaz. İlk ekranın sorusu yaygın yanılgıyı ölçer ve " +
+  "ilk ekran yalnız sorudan oluşmaz. Kaynak ilk kavram için kısa bir çözümlü örnek içeriyorsa aynı kelime sınırında " +
+  "metinden sonra ve sorudan önce bir 'example' bloğunda göster. Kontrolde farklı bir durum kullan. " +
+  "İlk ekranın sorusu yaygın yanılgıyı ölçer ve " +
   "tercihen doğru/yanlıştır (trueFalse, options ['Doğru','Yanlış']): yanılgıyı bir ifade olarak yaz; yalnız kavram bir " +
   "hesap gerektiriyorsa çoktan seçmeli olabilir. Soru anlatımdaki cümleyi ya da kuralı aynen geri sormaz (cevabı hemen " +
   "üstte yazılı soru öğretmez): kuralı anlatımda geçmeyen yeni bir sayıya, duruma ya da vakaya uygulatır. Metin soruyu " +

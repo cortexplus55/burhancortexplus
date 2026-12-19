@@ -171,19 +171,31 @@ for (const mode of ["dark", "light"] as const) {
   }
 }
 
-test("Öğretmen v3: yanıt üretilirken yalnız ■ (Konuş yazısı yok)", { tag: ["@public"] }, async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/teacher/conversations", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify({ groups: [] }) }),
-  );
-  await page.route("**/api/ai/chat", () => new Promise(() => {}));
-  await page.goto("/e2e/ana-ekran?durum=sohbet&ogretmen=v2");
-  await expect(page.locator(".cx-v3-thread")).toBeVisible({ timeout: 30_000 });
-  const action = page.locator(".cx-v3-action");
-  await page.locator(".cx-v3-input").fill("Türev nedir?");
-  await page.locator(".cx-v3-input").press("Enter");
-  await expect(action).toHaveAttribute("data-mode", "stop");
-  await expect(action).not.toContainText("Konuş");
-  expect(await action.locator(":scope > span").count()).toBe(1);
-  await page.screenshot({ path: "test-results/sor-v3-durdur-390.png" });
-});
+for (const entry of ["yapıştır", "hızlı yaz"]) {
+  test(`Öğretmen v3: yanıt üretilirken yalnız ■ (Konuş yazısı yok) · ${entry}`, { tag: ["@public"] }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/api/teacher/conversations", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify({ groups: [] }) }),
+    );
+    const submitted: string[] = [];
+    await page.route("**/api/ai/chat", route => {
+      submitted.push(route.request().postDataJSON().message);
+      return new Promise<void>(() => {});
+    });
+    await page.goto("/e2e/ana-ekran?durum=sohbet&ogretmen=v2");
+    await expect(page.locator(".cx-v3-thread")).toBeVisible({ timeout: 30_000 });
+    const action = page.locator(".cx-v3-action");
+    const box = page.locator(".cx-v3-input");
+    if (entry === "yapıştır") await box.fill("Türev nedir?");
+    else await box.pressSequentially("Türev nedir?");
+    await box.press("Enter");
+    // Önceki durumun değişmesini beklemeden, ekrandaki ilk düzenlenebilir anda Enter.
+    await expect(action).toHaveAttribute("data-mode", "stop");
+    await box.press("Enter");
+    await expect(box).toHaveValue("");
+    await expect.poll(() => submitted).toEqual(["Türev nedir?"]);
+    await expect(action).not.toContainText("Konuş");
+    expect(await action.locator(":scope > span").count()).toBe(1);
+    await page.screenshot({ path: `test-results/sor-v3-durdur-390-${entry}.png` });
+  });
+}
