@@ -26,6 +26,17 @@ describe("Öğrencinin açıklamasına geri bildirim", () => {
     expect(ANSWER_FEEDBACK_RULE).not.toMatch(/\n|\[\[|\]\]/);
   });
 
+  it("yazılı ve sesli anlatımda miktarı nedenden ayırır, tek parçanın ölçüsünü belirtir", () => {
+    const voice = buildVoiceInstructions({ prep: null, moderationV2: true });
+    for (const prompt of [CHAT_NATURAL_VOICE, voice]) {
+      expect(prompt).toContain("Fark değişimin miktarını verir, tek başına nedeni açıklamaz");
+      expect(prompt).toContain("her parçanın ölçüsünü birimiyle ver");
+      expect(prompt).toContain("tek parçanın alanını veya hacmini hesapla");
+      expect(prompt).toContain("Yalnız karşılaştırma varsa");
+      expect(prompt).toContain("İşlem ve birimleri kontrol et");
+    }
+  });
+
   it("ana sohbette ve hazırlığın tüm kaynak kiplerinde aynı kuralı bir kez kullanır", () => {
     expect(CHAT_NATURAL_VOICE.split(ANSWER_FEEDBACK_RULE)).toHaveLength(2);
     for (const mode of ["document", "mixed", "curriculum", "general"] as const) {

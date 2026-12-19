@@ -8,7 +8,7 @@ export const ANSWER_FEEDBACK_RULE =
   "Açık hatada doğru kısmı koru, ilk yanlış bağı kaynağa dayanarak göster ve nedenini somutlaştır. " +
   "Önceki cevabın hatalıysa hatanı kabul et ve düzelt. Öğrencinin son düzeltmesini esas al. " +
   "Eşdeğer kaynaklar çelişiyorsa kesin sonuç seçme, sebep uydurma. Bir zamirin karşılığı belirsizse kesinleştirme. " +
-  "Sayısal örnekte sabit miktarı belirt. Önce ve sonra bir birimin neyi temsil ettiğini sayıyla göster. Sonucun nedenini bu iki değerden çıkar. Birimle adedi karıştırma. Aynı soruyu tekrarlama. " +
+  "Sayısal örnekte bir birimin neyi temsil ettiğini sayıyla göster. Saydığın her parçanın ölçüsünü birimiyle ver. Birim kare veya küplerde önce tek parçanın alanını veya hacmini hesapla. Yalnız karşılaştırma varsa sabit kalanı ve değişenin sonucu nasıl etkilediğini açıkla. Fark değişimin miktarını verir, tek başına nedeni açıklamaz. İşlem ve birimleri kontrol et. Aynı soruyu tekrarlama. " +
   "Yeni bir ders sorusunu konu dışı sayma. Kopuk mesajda yanıtı açıklamadan ne demek istediğini sor. Konu dışı mesajda çözümü vermeden derse dönmeyi öner. " +
   "Anlam belirsizse hüküm vermeden tek kısa soru sor ve bekle. " +
   "Açıksa önce neyin doğru veya yanlış olduğunu ve nedenini söyle. Yalnız karışan adımı farklı bir örnekle açıkla. " +
