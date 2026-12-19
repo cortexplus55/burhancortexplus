@@ -56,28 +56,10 @@ export type Checkpoint = {
 export const initialCheckpoint: Checkpoint = { phase: "intro", revision: 0, answers: {} };
 export const DAY = 24 * 60 * 60 * 1000;
 
-function normalized(text: string) {
-  return " " + text.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
-}
-
-// The existing server grader scores the check. Its permissive stem matcher alone
-// cannot establish transfer (e.g. a negated answer). Abstain on ambiguity.
 function grade(item: Practice["apply"], text: string) {
-  const { check, alternatives, misconceptions } = item;
-  if (check.type === "numerical") {
-    if (!/^[+-]?\d+(?:[.,]\d+)?$/u.test(text)) return null;
-    return { correct: gradeSectionCheck(check, { text }).correct, point: 0 };
-  }
-  const input = normalized(text);
-  const has = (phrase: string) => input.includes(normalized(phrase));
-  const wrong = misconceptions.find((m) => has(m.phrase));
-  const expected = check.expectedPoints!.map((point, i) => [point, ...(alternatives?.[i] ?? [])].find(has));
-  if (/ (?:değil\p{L}*|bilmiyorum|belki|ama|fakat|olabilir|sanırım|yok|\p{L}+(?:maz|mez|mıyor|miyor|muyor|müyor)) /u.test(input)) return null;
-  if (wrong && expected[wrong.point]) return null;
-  if (wrong) return { correct: false, point: wrong.point };
-  if (expected.some((p) => !p)) return null;
-  const verdict = gradeSectionCheck({ ...check, expectedPoints: expected as string[] }, { text });
-  return verdict.correct && verdict.pointMatches?.every(Boolean) ? { correct: true, point: 0 } : null;
+  const verdict = gradeSectionCheck(item.check, { text }, item);
+  if (verdict.unmeasured || verdict.half) return null;
+  return { correct: verdict.correct, point: verdict.repairPoint ?? 0 };
 }
 
 // The dated engine retains its own priorities. A single undated lesson has no
