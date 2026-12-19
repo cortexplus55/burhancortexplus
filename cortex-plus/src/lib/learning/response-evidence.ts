@@ -1,3 +1,4 @@
+import { requestsSkip } from "./turn-intent";
 import { localEquivalent } from "./meaning-local";
 import { safeApproval, provesDerivation } from "./meaning-guard";
 
@@ -10,7 +11,19 @@ export type AnswerRubric = {
 const normalize = (s: string) => s.normalize("NFC").toLocaleLowerCase("tr")
   .replace(/−/gu, "-").replace(/[’‘]/gu, "'").replace(/\s+/gu, " ").trim();
 
+/** Sadece teyit edilen bir kısmi yanıt için. Öğrenciye yalnız soru kökündeki sözcükleri göster. */
+export function partialFollowUp(prompt: string, student: string, criteriaCount: number): string {
+  const pair = criteriaCount === 2 && /^(\p{L}+) ve (\p{L}+) (?:nasıl|hangi yönde) değişir\??$/u.exec(normalize(prompt));
+  if (pair) {
+    const tokens: string[] = normalize(student).match(/\p{L}+/gu) ?? [];
+    const missing = pair.slice(1).filter(subject => !tokens.includes(subject));
+    if (missing.length === 1) return "Yazdığın kısım doğru. Peki " + missing[0] + " nasıl değişir?";
+  }
+  return "Yazdığın kısım doğru. Yalnız eksik kalan noktayı yanıtına ekler misin?";
+}
+
 export function asksForSupport(text: string): boolean {
+  if (requestsSkip(text)) return true;
   const s = normalize(text);
   return /[?？]/u.test(s) ||
     /(?:^|\s)(?:bilmiyorum|anlamadım|anlamıyorum|anlayamadım|tekrar açıkla|bana anlat|açıklar mısın|tekrar anlat|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|[iı] don't (?:know|understand)|[iı] do not (?:know|understand)|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);

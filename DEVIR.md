@@ -10,7 +10,7 @@ adımı “en yakın ekran” olarak işaretleyin. Görsel farkları ve yeni ref
 için Burhan’ın açık onayı gerekir. İşlev testi, görsel onay ve fiziksel cihaz kabulü ayrı değerlendirilir.
 
 
-**Son güncelleme:** 19 Aralık 2026 (yalıtılmış ders ve yayın denetimi) · **main:** `1b700419`
+**Son güncelleme:** 19 Aralık 2026 (sınavsız PDF öğretmen denemesi) · **main:** `9d05e679`
 
 **19 Aralık kapsamı** yalnız geliştirme, test ve inceleme. Birleştirme, canlı yayın, göç, gerçek veri, satın alma ve bayrak değişiklikleri için ayrı onay gerekir. Eski yayın kararları bu çalışmayı kapsamaz.
 
@@ -44,6 +44,7 @@ uygulanır (`supabase db push` kullanılmaz).
 
 | PR | Ne | Durum |
 |---|---|---|
+| #901 | Sınavsız PDF dersinde puansız geri bildirim ve bağımsız tekrar | #896 üzerinde taslak. Yerel deneme komutu `node --conditions=react-server tests/local/student-route.mjs --upload --study-sheet`. Gerçek hizmet ve telefon kabulü bekliyor |
 | #892 | Tarihsiz PDF girişi ve ilk pilot | `3c311cd` CI 50472289792 yeşil |
 | #893 | Tarihli derste örnek, dinleme ve erken Enter | #892 üzerinde `56345de` CI 50477030690 yeşil |
 | #894 | Tek ders, kaynak, tercih, tahta ve günlük uygulama | #893 üzerinde `340cd67` CI 50480888666 yeşil |

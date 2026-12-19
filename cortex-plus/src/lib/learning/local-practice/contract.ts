@@ -59,9 +59,13 @@ export type Checkpoint = {
 export const initialCheckpoint: Checkpoint = { phase: "intro", revision: 0, answers: {} };
 export const DAY = 24 * 60 * 60 * 1000;
 
-function grade(item: Practice["apply"], text: string) {
+export function assessPracticeResponse(item: Practice["apply"], text: string) {
   const rubric = item.alternatives?.length || item.misconceptions?.length ? item : undefined;
-  const verdict = gradeSectionCheck(item.check, { text }, rubric);
+  return gradeSectionCheck(item.check, { text }, rubric);
+}
+
+function grade(item: Practice["apply"], text: string) {
+  const verdict = assessPracticeResponse(item, text);
   if (verdict.unmeasured || verdict.half) return null;
   return { correct: verdict.correct, point: verdict.repairPoint ?? 0 };
 }
