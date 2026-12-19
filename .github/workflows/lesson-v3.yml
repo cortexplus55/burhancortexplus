@@ -40,6 +40,7 @@ jobs:
           npx playwright install --with-deps chromium
           echo "ed6b8c2b4c85f9cfe6b62bf4938dfa8c13ba239c7ca51cf1434c0370b9ae3466  tests/fixtures/feature-audit/Biyoloji-Fotosentez-ve-Solunum.pdf" | sha256sum -c -
       - name: Sabit referans ve adayın aynı tarihli dersini aç
+        id: render
         run: |
           set -eu
           runner="$PWD/candidate/cortex-plus/tests/local/student-route.mjs"
@@ -60,12 +61,18 @@ jobs:
             )
           done
       - name: PDF ile sınavsız ders ve geri dönüş (kendi referansı yok)
+        id: pdf
         working-directory: candidate/cortex-plus
         run: CP_CAPTURE="$RUNNER_TEMP/student" node --conditions=react-server tests/local/student-route.mjs --upload --release-check --notebook-source
+      # Each gate depends on its own inputs. A failed gate must still fail the job.
       - name: Tarihli dersin aynı adımlarında birebir piksel eşleşmesi
+        id: pixels
+        if: ${{ !cancelled() && steps.render.outcome == 'success' }}
         working-directory: candidate/cortex-plus
         run: node tests/local/lesson-pixels.mjs "$RUNNER_TEMP/reference" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/diff"
       - name: Canlı Defter • yüklenen PDF, geri bildirim ve uzun zaman çizelgesi
+        id: notebook
+        if: ${{ !cancelled() && steps.pdf.outcome == 'success' }}
         working-directory: candidate/cortex-plus
         run: |
           set -eu

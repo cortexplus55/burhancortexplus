@@ -185,23 +185,64 @@ export async function notebook({ browser, state, base, api, nodeApi, width, larg
     await page.locator(".als-diagram-card").first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(350);
     await capture("dates");
-    const r=await page.evaluate(()=>{
-      const card=document.querySelector(".als-diagram-card");
-      const position=getComputedStyle(card.querySelector(".als-diagram-labels")).display;
-      const els=[...card.querySelectorAll(".als-diagram-label")].filter(e=>e.offsetWidth);
-      const boxes=els.map(e=>e.getBoundingClientRect());
-      const overlaps=boxes.flatMap((a,i)=>boxes.slice(i+1).filter(b=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1));
-      return {mode:position==="grid"?"list":"axis",overlaps:overlaps.length,labels:els.map(e=>e.innerText),
-        overflow:els.filter(e=>e.scrollWidth>e.clientWidth+1).length,page:document.documentElement.scrollWidth-innerWidth,
-        outside:boxes.filter(b=>b.left<card.getBoundingClientRect().left-1 || b.right>card.getBoundingClientRect().right+1).length};
-    });
-    report.timeline=r;
-    console.log("DATES",tag,JSON.stringify(r));
-    if(!observe) {
-      assert.equal(r.labels.length,6);
-      assert.equal(r.mode,width<=430 ? "list" : "axis");
+    // Only the natural layout is captured. Probe the *same* rendered card at
+    // the container boundary too: the lesson itself is capped at 42rem.
+    const measure = (delta = null) => page.evaluate(delta => {
+      const card = document.querySelector(".als-diagram-card");
+      const threshold = 40 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const original = card.getAttribute("style");
+      try {
+        if (delta !== null) {
+          card.style.boxSizing = "content-box";
+          card.style.maxWidth = "none";
+          card.style.width = (threshold + delta) + "px";
+        }
+        const frame = card.querySelector(".als-diagram-stage").getBoundingClientRect();
+        const els = [...card.querySelectorAll(".als-diagram-label")].filter(e => e.offsetWidth);
+        const boxes = els.map(e => e.getBoundingClientRect());
+        const overlaps = boxes.flatMap((a,i) => boxes.slice(i+1).filter(b =>
+          a.left < b.right-1 && a.right > b.left+1 && a.top < b.bottom-1 && a.bottom > b.top+1));
+        const axis = card.querySelector("svg").getBoundingClientRect().height > 0;
+        // Verify actual pairs, not just the CSS display property.
+        const aligned = boxes.every((b,i) => {
+          if (!i) return true;
+          if (!axis) return b.top >= boxes[i-1].bottom-1;
+          if (i%2) return b.top >= boxes[i-1].bottom && Math.abs(b.left-boxes[i-1].left)<1;
+          return b.left >= boxes[i-2].right-1 && Math.abs(b.bottom-boxes[0].bottom)<1;
+        });
+        return {mode:axis ? "axis" : "list",contentWidth:frame.width,threshold,aligned,
+          overlaps:overlaps.length,labels:els.map(e=>e.innerText),
+          overflow:els.filter(e=>e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1).length,
+          page:document.documentElement.scrollWidth-innerWidth,
+          outside:boxes.filter(b=>b.left<frame.left-1 || b.right>frame.right+1 || b.top<frame.top-1 || b.bottom>frame.bottom+1).length};
+      } finally {
+        if (delta !== null) {
+          if (original === null) card.removeAttribute("style");
+          else card.setAttribute("style",original);
+        }
+      }
+    },delta);
+    const verify = r => {
+      assert.deepEqual(r.labels,dates.flat());
+      assert.equal(r.mode,r.contentWidth < r.threshold ? "list" : "axis");
+      assert.ok(r.aligned);
       assert.equal(r.overlaps+r.outside+r.overflow+r.page,0);
-      for (const label of dates.flat()) assert.ok(r.labels.includes(label));
+    };
+    report.timeline = await measure();
+    console.log("DATES",tag,JSON.stringify(report.timeline));
+    if (!observe) {
+      verify(report.timeline);
+      if (width === 900 && !large) {
+        report.boundaries = [];
+        for (const delta of [-1, 0, 1]) {
+          const r = await measure(delta);
+          report.boundaries.push(r);
+          console.log("BOUNDARY",tag,r.contentWidth,r.threshold,r.mode,r.aligned);
+          assert.equal(r.contentWidth,r.threshold+delta);
+          verify(r);
+        }
+        assert.deepEqual(await measure(), report.timeline);
+      }
     }
   }
   const report={tag, sha:history ? null : sha, events, errors};
@@ -225,7 +266,16 @@ export async function notebook({ browser, state, base, api, nodeApi, width, larg
       pen:!!document.querySelector(".lw-pen.is-on"),tools:[...document.querySelectorAll(".als-toolbar button,.lw-controls button")].map(x=>[x.innerText,x.offsetWidth,x.offsetHeight])}));
     console.log(tag, "OPEN",starts,report.open);
     report.fonts=await inspectFonts();
-    report.geometry=await page.evaluate(()=>{
+    // Keep the unassisted opening above. Compare tool geometry at scroll 0
+    // on both builds, independent of the pen speed and the CDP font probe.
+    if (!history) {
+      await page.mouse.move(120, 260);
+      await page.mouse.wheel(0, -2000);
+      await page.waitForTimeout(120);
+    }
+    report.geometry=await page.evaluate(resetTop=>{
+      // Cancel any pending smooth scroll at the same instant as the measurement.
+      if (resetTop) window.scrollTo({ top: 0, behavior: "instant" });
       const rect=el=>{
         const {left:x,top:y,width:w,height:h}=el.getBoundingClientRect();
         return {x,y,w,h};
@@ -239,16 +289,20 @@ export async function notebook({ browser, state, base, api, nodeApi, width, larg
       const tools=[...document.querySelectorAll(".als-toolbar > button,.lw-controls button,.als-top button")];
       const boxes=tools.map(rect);
       const intersects=boxes.flatMap((a,i)=>boxes.slice(i+1).filter(b=>a.x<b.x+b.w-1&&a.x+a.w>b.x+1&&a.y<b.y+b.h-1&&a.y+a.h>b.y+1));
-      return {buttons,rows,heading,controls,bar,area,overlaps:intersects.length,overflow:document.documentElement.scrollWidth-innerWidth,
+      return {scroll:scrollY,buttons,rows,heading,controls,bar,area,overlaps:intersects.length,overflow:document.documentElement.scrollWidth-innerWidth,
         fits:buttons.reduce((sum,b)=>sum+b.w,0)+2*parseFloat(getComputedStyle(document.querySelector(".als-toolbar")).columnGap)<=area.w+1,
         clipped:tools.filter(b=>b.scrollWidth>b.clientWidth+1).length, min:Math.min(...boxes.map(b=>Math.min(b.w,b.h)))};
-    });
+    },!history);
     console.log("RECT",tag,JSON.stringify(report.geometry));
     if(!observe && !history && width<=430) {
       const g=report.geometry;
+      assert.equal(g.scroll,0);
+      assert.ok(g.buttons.every(b=>b.y>=g.bar.y+g.bar.h-1 && b.y+b.h<=g.controls.y+1), "toolbar occluded");
       assert.ok(g.min>=44 && g.overlaps===0 && g.overflow<=1 && g.clipped===0, "tool hit area");
       assert.ok(g.heading.y>=g.controls.y+g.controls.h-1,"tools cover the heading");
       if(g.fits) assert.equal(g.rows,1);
+      else assert.ok(g.rows>1, "must wrap instead of clipping");
+      if(!large) assert.equal(g.rows,1);
     }
     await capture("open");
     if(!history) {
