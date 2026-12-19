@@ -4,6 +4,7 @@ import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards
 import { synthesizeCharged } from "@/lib/learning/audio-cache";
 import { tutorSpeechLines, TUTOR_TTS_MAX_INPUT } from "@/lib/speech/tutor-speech-lines";
 import { tutorSpeechStyle } from "@/lib/ai/speech";
+import { safeTutorText } from "@/lib/teacher/tutor-behavior";
 import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 
 /**
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
 
-  const lines = tutorSpeechLines(parsed.data.text);
+  const lines = tutorSpeechLines(safeTutorText(parsed.data.text, teacherCharacterFromMetadata(guard.ctx.userMetadata)));
   if (!lines.length) return errorResponse(400, "invalid_input");
 
   // Öğretmen karakteri (10 Aralık 2026): ses ve ton hesaptaki seçimden; varsayılanda (Bilge) eskisiyle aynı.

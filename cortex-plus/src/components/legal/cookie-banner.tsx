@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
@@ -32,6 +32,8 @@ import "@/styles/legal-consent.css";
 
 /** Bandın görünmediği yollar: test fikstürleri (e2e tercih çerezini kendisi koyar). */
 function bannerHidden(pathname: string | null): boolean {
+  // Yerel geri dönüş testi gerçek politika bağlantısı üzerinden gider.
+  if (process.env.NODE_ENV === "development" && pathname === "/e2e/fotosentez/dugum/test") return false;
   return Boolean(pathname?.startsWith("/e2e"));
 }
 
@@ -39,6 +41,17 @@ export function CookieBanner() {
   const pathname = usePathname();
   const [visible, setVisible] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const element = bar.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty("--cookie-bar-height", Math.ceil(element.getBoundingClientRect().height) + "px");
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => { observer?.disconnect(); root.style.removeProperty("--cookie-bar-height"); };
+  }, [visible, prefsOpen, pathname]);
   const [analytics, setAnalytics] = useState(false);
 
   useEffect(() => {
@@ -94,7 +107,7 @@ export function CookieBanner() {
   return (
     <>
       {visible && !prefsOpen && !bannerHidden(pathname) ? (
-        <section className="cp-cookie-bar" role="region" aria-label="Çerez tercihi" data-cookie-banner>
+        <section ref={bar} className="cp-cookie-bar" role="region" aria-label="Çerez tercihi" data-cookie-banner>
           <p className="cp-cookie-text">
             Zorunlu çerezler siteyi çalıştırır; izin verirsen hangi sayfaların açıldığını ölçen analitik çerezler de
             çalışır. <Link href="/cerez-politikasi">Çerez Politikası</Link>

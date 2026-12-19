@@ -1,3 +1,4 @@
+import { inQuestionScope } from "@/lib/learning/question-scope";
 /** Sözlü deneme: öğretmen motoruyla yazım, "Tüm sınav" kaynağı, hakem notlandırması ve kayıtlı rapor. */
 import "server-only";
 import { loadPreviousItems } from "@/lib/learning/previous-items";
@@ -277,11 +278,11 @@ export function oralJudgeBlock(question: OralQuestionDraft, answers: Record<stri
   const first = oralFirstAnswer(answers, index);
   const followQuestion = oralFollowQuestion(answers, index);
   const followAnswer = oralFollowAnswer(answers, index);
-  const rubric = (question.rubricCriteria ?? []).map((item) => item.trim()).filter(Boolean);
+  const rubric = (question.rubricCriteria ?? []).filter((item) => inQuestionScope(question.prompt ?? "", item)).map((item) => item.trim()).filter(Boolean);
   return [
     `--- Soru ${index} (index=${index}) başı ---`,
     `Soru: ${question.prompt ?? ""}`,
-    `Beklenen noktalar: ${(question.expectedPoints ?? []).join(" | ")}`,
+    `Beklenen noktalar: ${(question.expectedPoints ?? []).filter((point) => inQuestionScope(question.prompt ?? "", point)).join(" | ")}`,
     rubric.length ? `Rubrik: ${rubric.join(" | ")}` : "",
     question.modelAnswer?.trim() ? `Örnek çözüm: ${question.modelAnswer.trim()}` : "",
     `İlk cevap: ${first || "(boş)"}`,

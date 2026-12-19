@@ -53,8 +53,9 @@ export type BoardPlayerProps = {
   /** Kalemin yanındaki ad (seçili öğretmen karakteri). */
   teacherName: string;
   /** Ses: tahtanın kimliği ve imzalı belirteç. `null`: ses yok (örnek tahta). */
-  audio: { boardId: string; token: string; endpoint?: string } | null;
+  audio: { boardId: string; token: string; endpoint?: string } | { tracks: Record<string, BoardTrack> } | null;
   closeHref: string;
+  returnLabel?: string;
   /** Hazırlıktan açıldıysa bitince "Tahta notu" kaydı. */
   note?: { boardId: string; prepId: string | null; endpoint?: string } | null;
   /** Bitişte takip sorusu (yeni tahta). Verilmezse giriş alanı yok. */
@@ -115,7 +116,7 @@ const LETTERS = ["A", "B", "C"];
 /** Öğrenci tahtayı kendisi kaydırınca kalem izlemesinin bekleme süresi. */
 const USER_SCROLL_HOLD_MS = 4_000;
 
-export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFollowUp, onClose, onExport, demo = false, notice = null }: BoardPlayerProps) {
+export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onExport, demo = false, notice = null }: BoardPlayerProps) {
   const playbackRef = useRef<BoardPlayback | null>(null);
   if (!playbackRef.current) playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
   const playback = playbackRef.current;
@@ -193,7 +194,9 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
 
   useEffect(() => {
     if (!audio) return;
-    const loader = new BoardAudioLoader(model.speech, boardAudioFetcher(audio, model.speech));
+    const loader = new BoardAudioLoader(model.speech, "tracks" in audio
+      ? async (ids) => Object.fromEntries(ids.map((id) => [id, audio.tracks[id] ?? null]))
+      : boardAudioFetcher(audio, model.speech));
     loaderRef.current = loader;
     const off = loader.onReady((id: string, track: BoardTrack | null) => {
       playback.setAudio(id, track?.durationMs ?? null);
@@ -475,7 +478,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
   const ended = ui.status === "ended";
   const paused = ui.status === "paused";
   const soundOn = ui.sound && !soundBlocked;
-  const caption = ended ? BOARD_COPY.endLine : ui.caption;
+  const caption = ended ? (returnLabel ? model.summary.at(-1) : BOARD_COPY.endLine) : ui.caption;
   const label = [model.title, ...model.summary].join(". ");
 
   return (
@@ -635,6 +638,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
           </section>
         ) : ended ? (
           <div className="cx-board-end">
+            {returnLabel && onClose ? <button className="cx-board-ctl" type="button" onClick={onClose}>{returnLabel}</button> : null}
             {noteState === "saved" || noteState === "cram" ? (
               <p className="cx-board-note-chip" role="status">
                 <Check aria-hidden /> {noteState === "cram" ? BOARD_COPY.cramAdded : BOARD_COPY.noteSaved}

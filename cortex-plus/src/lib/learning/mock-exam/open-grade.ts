@@ -67,6 +67,7 @@ export function openGradeUserPrompt(items: OpenGradeItem[]): string {
     .map((item, index) =>
       [
         `SORU ${index} (index=${index}): ${item.question}`,
+        "Sadece sorunun istediğini değerlendir. Örnek yanıttaki ek ayrıntının yokluğu eksik değildir.",
         `ÖLÇÜTLER:\n${item.criteria.map((criterion, j) => `${j}. ${criterion}`).join("\n")}`,
         item.modelAnswer ? `ÖRNEK CEVAP: ${item.modelAnswer}` : "",
         `ÖĞRENCİNİN CEVABI (numaralı satırlar):\n${numberedAnswerLines(item.answer) || item.answer}`,

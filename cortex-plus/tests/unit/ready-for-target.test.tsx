@@ -3,7 +3,7 @@
  * görüyordu, sağlam konular "Çalışılacak"taydı ve Hazırsın düğümü hiç tamamlanmıyordu.
  * Kural ders-bağımsız: yalnız sayılar (deneme, genel skor, hedef, konu doğruluğu).
  */
-import { readFileSync } from "node:fs";
+import { computeTopicPolicy } from "@/lib/learning/mastery-policy";
 import { readSource } from "./helpers/node-sources";
 import path from "node:path";
 import { createElement } from "react";
@@ -80,7 +80,7 @@ describe("her ders aynı kurala bağlı", () => {
   ] as const;
 
   for (const [subject, [strong, weak]] of subjects) {
-    it(`${subject}: %89 deneme / %80 hedef → Hazırsın; zayıf konu yalnız Çalışılacak`, () => {
+    it(`${subject}: %89 deneme / %80 hedef, konu barajı sınava hazır oluşu kanıtlamaz`, () => {
       const screen = buildReadinessScreen({
         plannedTopics: [strong, weak],
         mastery: [topic(strong, 9), topic(weak, 6)],
@@ -129,8 +129,13 @@ describe("ekran ve düğüm", () => {
   it("Hazırsın ekranı Öğrendin / Gelişiyor gruplarını ayrı başlıkla gösterir", () => {
     const screen = buildReadinessScreen({
       plannedTopics: ["Türev", "İntegral"],
-      mastery: [topic("Türev", 9), topic("İntegral", 6)],
+      mastery: [{
+        ...topic("Türev", 9),
+        policy: { ...computeTopicPolicy([], new Date("2026-10-20")), measured: true, pct: 90, rawPct: 90,
+          evidenceCount: 10, objectiveCount: 10, independentCorrect: 9, distinctAttempts: 2, delayedTransfer: true },
+      }, topic("İntegral", 6)],
       openMissesByTopic: [],
+      openMisconceptionsTotal: 0,
       mockScorePct: 89,
       targetScore: 80,
       nodes: allDone,

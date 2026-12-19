@@ -1,3 +1,6 @@
+import { lessonCharacter } from "@/lib/learning/local-practice/server";
+import { teacherCharacter } from "@/lib/teacher/characters";
+import { realtimeVoice } from "@/lib/tutor/realtime/config";
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
 import { HEAVY_AI_BLOCK_CODE, HEAVY_AI_BLOCK_MESSAGE, heavyAiProtectionActive } from "@/lib/founder-cockpit/breaker";
@@ -26,5 +29,9 @@ export async function POST(request: Request) {
       { status: 503, headers: NO_STORE },
     );
   }
-  return outcomeResponse(await createVoiceSession(service, routeDeps(), { userId, body: parsed.data }));
+  // A stale device mirror cannot override the authenticated account. Preserve
+  // legacy voice-only preferences until the student saves a character.
+  const selected = await lessonCharacter(service, userId, parsed.data.prepId, guard.ctx.userMetadata);
+  const voice = selected ? teacherCharacter(selected).voice : realtimeVoice(parsed.data.voice);
+  return outcomeResponse(await createVoiceSession(service, routeDeps(), { userId, body: { ...parsed.data, voice } }));
 }

@@ -1431,6 +1431,12 @@ html:has(.cx-v3-thread) body {
   background: transparent;
   color: var(--cx-text-secondary);
 }
+.cx-v3-preview[data-lesson-pdf] {
+  max-height: min(32dvh, 15rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cx-v3-preview[data-lesson-pdf] .cx-v3-file button { min-width: 44px; min-height: 44px; }
 .cx-v3-photo-intents {
   display: flex;
   flex-wrap: wrap;

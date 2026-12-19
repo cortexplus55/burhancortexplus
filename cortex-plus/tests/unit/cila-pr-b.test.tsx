@@ -33,7 +33,8 @@ function evidence(sourceKind: string, correct: boolean, attemptId: string): Poli
     hintAssisted: false,
     isFirstAttempt: true,
     attemptId,
-    createdAt: new Date(NOW.getTime() - 10 * 60_000).toISOString(),
+    questionPreview: sourceKind === "lesson_check" ? "İlk örnek" : "Farklı bir uygulama",
+    createdAt: new Date((sourceKind === "lesson_check" ? -86_400_000 : 0) + NOW.getTime() - 10 * 60_000).toISOString(),
   };
 }
 
@@ -78,6 +79,8 @@ const links = {
 function readyScreen() {
   return buildReadinessScreen({
     plannedTopics: ["Hücre zarı", "Mitoz bölünme"],
+    verifiedExamTopics: ["Hücre zarı", "Mitoz bölünme"],
+    openMisconceptionsTotal: 0,
     mastery: [learned("Hücre zarı"), learned("Mitoz bölünme")],
     openMissesByTopic: [],
     mockScorePct: 92,

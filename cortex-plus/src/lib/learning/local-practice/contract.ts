@@ -1,0 +1,163 @@
+import "server-only";
+import { z } from "zod";
+import { gradeSectionCheck } from "@/lib/learning/lesson-play";
+import { sectionCheckSchema } from "@/lib/learning/teaching-standards";
+import { decideNext } from "@/lib/learning/decide-next";
+import { teacherCharacter } from "@/lib/teacher/characters";
+import { nearDuplicate } from "@/lib/learning/item-dedup";
+import type { PracticeView } from "./types";
+
+const id = z.string().uuid();
+const label = z.string().trim().min(2).max(160);
+const task = z.object({
+  check: sectionCheckSchema,
+  // Authored alternatives are complete phrases, never regular expressions or executable code.
+  alternatives: z.array(z.array(label).max(12)).max(4).optional(),
+  misconceptions: z.array(z.object({ phrase: label, point: z.number().int().min(0).max(3) })).max(16).default([]),
+}).refine(({ check }) => check.type === "explain" ? !!check.expectedPoints?.length :
+  check.type === "numerical" && !!check.answer, "Açık soru anahtarı eksik");
+export const practiceSchema = z.object({
+  userId: id, prepId: id, nodeId: id, attemptId: id, generationId: id, topicId: id,
+  documentId: id, conceptId: label, concept: label, version: z.number().int().positive(),
+  page: z.number().int().positive(), file: label,
+  sourceHref: z.string().regex(/^\/ornek\/[a-zA-Z0-9_-]+\.pdf$/).optional(),
+  upload: z.object({ requestId: id, attachment: z.string().regex(/^[a-f0-9]{64}$/).optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
+  // Present only in a local, explicitly authored general-learning manifest.
+  general: z.object({ teacherBoard: z.boolean(), skipCheck: z.boolean().optional(), level: z.enum(["unsure", "new", "familiar"]).optional(),
+    teacher: z.enum(["aras", "bilge", "duru"]).optional(), reason: label.optional() }).optional(),
+  board: z.unknown().optional(),
+  repairs: z.array(z.object({ text: z.string().trim().min(8).max(600), board: z.unknown().optional() })).min(1).max(4),
+  apply: task, retry: task, transfer: task,
+}).refine((p) => {
+  if (p.upload && (!p.general || p.sourceHref)) return false;
+  const tasks = [p.apply, p.retry, p.transfer];
+  return tasks.every(({ check, misconceptions }, i) =>
+    !tasks.slice(0, i).some((prev) => nearDuplicate(check.prompt, prev.check.prompt)) &&
+    (check.expectedPoints?.length ?? 1) <= p.repairs.length &&
+    misconceptions.every((m) => m.point < p.repairs.length));
+}, "Bağımsız sorular ve her ölçüt için onarım gerekli");
+
+export type Practice = z.infer<typeof practiceSchema>;
+export type Command = { action: "next" | "submit" | "help" | "defer"; requestId: string; revision: number; text?: string };
+export type Checkpoint = {
+  revision: number;
+  phase: "intro" | "example" | "apply" | "repair" | "retry" | "result" | "report";
+  answers: Partial<Record<"apply" | "retry" | "transfer", { correct: boolean; at: number; point?: number }>>;
+  supportRequested?: boolean;
+  deferred?: boolean;
+  completedAt?: number;
+  dueAt?: number;
+  /** PostgreSQL compares the exact instant before timestamps are rounded for display. */
+  available?: boolean;
+};
+export const initialCheckpoint: Checkpoint = { phase: "intro", revision: 0, answers: {} };
+export const DAY = 24 * 60 * 60 * 1000;
+
+function normalized(text: string) {
+  return " " + text.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+}
+
+// The existing server grader scores the check. Its permissive stem matcher alone
+// cannot establish transfer (e.g. a negated answer). Abstain on ambiguity.
+function grade(item: Practice["apply"], text: string) {
+  const { check, alternatives, misconceptions } = item;
+  if (check.type === "numerical") {
+    if (!/^[+-]?\d+(?:[.,]\d+)?$/u.test(text)) return null;
+    return { correct: gradeSectionCheck(check, { text }).correct, point: 0 };
+  }
+  const input = normalized(text);
+  const has = (phrase: string) => input.includes(normalized(phrase));
+  const wrong = misconceptions.find((m) => has(m.phrase));
+  const expected = check.expectedPoints!.map((point, i) => [point, ...(alternatives?.[i] ?? [])].find(has));
+  if (/ (?:değil\p{L}*|bilmiyorum|belki|ama|fakat|olabilir|sanırım|yok|\p{L}+(?:maz|mez|mıyor|miyor|muyor|müyor)) /u.test(input)) return null;
+  if (wrong && expected[wrong.point]) return null;
+  if (wrong) return { correct: false, point: wrong.point };
+  if (expected.some((p) => !p)) return null;
+  const verdict = gradeSectionCheck({ ...check, expectedPoints: expected as string[] }, { text });
+  return verdict.correct && verdict.pointMatches?.every(Boolean) ? { correct: true, point: 0 } : null;
+}
+
+// The dated engine retains its own priorities. A single undated lesson has no
+// exam, test score or plan entitlement. Supply only the real node and review.
+function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, now: number) {
+  if (!p.upload || !p.general) return {};
+  const { teacher, reason } = p.general;
+  const decision = decideNext({
+    today: new Date(now).toISOString().slice(0, 10), examDate: null, paidPlan: false,
+    nodes: [{ id: p.nodeId, kind: "lesson", title: p.concept, topicId: p.topicId, sortOrder: 0,
+      status: state.completedAt == null ? "ready" : "done" }],
+    units: [{ id: p.topicId, label: p.concept, sortOrder: 0, prerequisiteIds: [] }],
+    states: new Map(), lastTestUnitId: null, reviewsDue: phase === "transfer" ? 1 : 0,
+  });
+  const reasonText = decision.rule === "reviews_due" ? "En az bir gün geçti. Yeni bir durumda yardımsız dene." : {
+    intro: "Önce sayfadaki ana fikri birlikte anlayalım.",
+    example: "Şimdi fikrin nasıl kullanıldığını görelim.",
+    apply: "İstersen kendi başına dene. Geçersen yanıt kaydetmeyiz.",
+    repair: state.supportRequested ? "Yardım istedin. Farklı bir yoldan bakalım." : "Karışan noktayı farklı bir yoldan inceleyelim.",
+    retry: "Yeni bir örnekle neyin netleştiğini görebilirsin.",
+    result: state.deferred ? "Uygulamayı erteledin. Bu adım ölçülmedi." :
+      (state.answers.retry ?? state.answers.apply)?.correct ? "Bu örneği çözdün. Şimdi başka bir konu seçebilirsin." :
+        "Bu nokta hâlâ karışıyor. İstersen örneği tekrar incele.",
+    transfer: "Yardımsız yeni bir örnek deneyebilirsin.",
+    report: state.answers.transfer?.correct ? "Bu konu için yeni bir kanıtın var." : "Tekrar için çözümlü örneğe dönebilirsin.",
+  }[phase];
+  return { uploaded: true, teacherName: teacherCharacter(teacher).name, reasonText,
+    ...(phase === "example" && p.general.skipCheck ? { skipCheck: true } : {}),
+    ...(phase === "intro" && reason ? { teacherReason: reason } : {}),
+    ...(phase === "result" && state.deferred ? { deferred: true } : {}) };
+}
+
+export function view(p: Practice, state: Checkpoint, now: number): PracticeView {
+  const { revision, answers, dueAt } = state;
+  const phase = state.phase === "result" && dueAt != null && (state.available ?? now >= dueAt) ? "transfer" : state.phase;
+  const question = phase === "apply" || phase === "retry" || phase === "transfer" ? p[phase].check : null;
+  const href = p.upload ? "/api/learning/general-lesson?documentId=" + p.documentId +
+    (p.upload.attachment ? "&prepId=" + p.prepId : "") : p.sourceHref;
+  const last = answers.transfer ?? answers.retry ?? answers.apply;
+  const repair = phase === "repair" && state.supportRequested ? p.repairs[0] :
+    last?.point == null ? null : p.repairs[last.point];
+  const evidence = answers.transfer?.correct ? "delayed" : answers.transfer ? "review" :
+    answers.retry?.correct ? "after_repair" : answers.apply?.correct ? "initial" : "none";
+  return {
+    ...guidance(p, phase, state, now),
+    phase, revision, evidence, concept: p.concept, file: p.file, page: p.page,
+    ...(href ? { sourceHref: href + "#page=" + p.page } : {}),
+    board: phase === "repair" ? !!repair?.board : !!p.board && (phase === "intro" || !!p.general),
+    ...(p.general ? { general: true, openBoard: phase === "intro" && !!p.board && p.general.teacherBoard } : {}),
+    ...(question ? { prompt: question.prompt } : {}),
+    ...(repair && !question ? { feedback: repair.text } : {}),
+    ...(phase === "result" ? { dueAt } : {}),
+  };
+}
+
+export function advance(p: Practice, state: Checkpoint, cmd: Command, now: number): Checkpoint | "unclear" | "conflict" {
+  if (cmd.revision !== state.revision) return "conflict";
+  const { phase } = view(p, state, now);
+  const next = { ...state, revision: state.revision + 1 };
+  if (cmd.action === "help" || cmd.action === "defer") {
+    if (!p.upload || !p.general || cmd.text !== undefined) return "conflict";
+    if (cmd.action === "help") return phase === "apply"
+      ? { ...next, phase: "repair", supportRequested: true } : "conflict";
+    if (!["example", "apply", "repair", "retry"].includes(phase)) return "conflict";
+    return { ...next, phase: "result", deferred: true, completedAt: now, dueAt: now + DAY };
+  }
+  if (cmd.action === "next") {
+    if (phase === "intro") return { ...next, phase: "example" };
+    if (phase === "example") return p.upload && p.general?.skipCheck
+      ? { ...next, phase: "result", deferred: true, completedAt: now, dueAt: now + DAY }
+      : { ...next, phase: "apply" };
+    if (phase === "repair") return { ...next, phase: "retry" };
+    return "conflict";
+  }
+  if (phase !== "apply" && phase !== "retry" && phase !== "transfer") return "conflict";
+  const text = cmd.text?.trim();
+  if (!text || text.length > 600) return "unclear";
+  const outcome = grade(p[phase], text);
+  if (!outcome) return "unclear";
+  next.answers = { ...state.answers, [phase]: {
+    at: now, correct: outcome.correct, ...(!outcome.correct ? { point: outcome.point } : {}),
+  } };
+  if (phase === "transfer") return { ...next, phase: "report" };
+  if (phase === "apply" && !outcome.correct) return { ...next, phase: "repair" };
+  return { ...next, phase: "result", completedAt: now, dueAt: now + DAY };
+}

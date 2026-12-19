@@ -1,5 +1,6 @@
 /** `action: "grade-check"`: ders içi tek sorunun sunucuda notlanması ve tekrar varyantı. */
 import "server-only";
+import { localPracticeAction } from "@/lib/learning/local-practice/server";
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
 import { gradeLessonSectionCheck, type CheckGradeVariant, type LessonCheckAnswer } from "@/lib/learning/lesson-play";
@@ -12,6 +13,7 @@ import type { NodeContext } from "@/lib/learning/node/context";
 export async function gradeCheckAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, prep, kind } = context;
   if (kind !== "lesson") return errorResponse(400, "invalid_input");
+  if (parsed.data.lessonTurn) return localPracticeAction(context);
   const attemptId = parsed.data.attemptId;
   const sectionIndex = parsed.data.sectionIndex;
   const checkAnswer = parsed.data.checkAnswer as LessonCheckAnswer | undefined;

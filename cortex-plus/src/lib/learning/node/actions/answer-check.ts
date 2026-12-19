@@ -65,7 +65,7 @@ export async function answerCheckAction(context: NodeContext): Promise<NextRespo
 
   const { data: attempt, error } = await service
     .from("exam_prep_node_attempts")
-    .select("id, status, payload, answers")
+    .select("id, status, payload, answers, content_version")
     .eq("id", attemptId)
     .eq("user_id", userId)
     .eq("exam_prep_id", prepId)
@@ -105,6 +105,7 @@ export async function answerCheckAction(context: NodeContext): Promise<NextRespo
   if (attempt.status !== "active" && !completed) return errorResponse(409, "attempt_not_active");
 
   let answer: unknown = saved[key];
+  let version = attempt.content_version ?? 1;
   if (!completed && !answerLocked(payload.type, saved, key)) {
     const submitted = parsed.data.answer;
     let locked: unknown = submitted;
@@ -125,22 +126,29 @@ export async function answerCheckAction(context: NodeContext): Promise<NextRespo
       ...(payload.type === "quiz" ? { [ANSWER_LOCK_KEY]: [...new Set([...lockedKeys(saved), key])] } : {}),
     });
     // Cevap ve kilit kayda yazılır (sürüm denetimli ara kayıt kilidi korur: `save` sunucudaki kilitleri uygular).
-    const { error: writeError } = await service
+    // Normal kaydın araya girdiği durumda eski cevap kümesini geri yazma.
+    const { data: changed, error: writeError } = await service
       .from("exam_prep_node_attempts")
-      .update({ answers: next })
+      .update({ answers: next, content_version: version + 1, updated_at: new Date().toISOString() })
       .eq("id", attempt.id)
       .eq("user_id", userId)
-      .eq("status", "active");
+      .eq("status", "active")
+      .eq("content_version", version)
+      .select("id")
+      .maybeSingle();
     if (writeError) {
       console.warn("answer_check_lock_failed", { attemptId: attempt.id, code: writeError.code ?? null });
       return errorResponse(503, "save_failed");
     }
+    if (!changed) return errorResponse(409, "stale_version");
+    version += 1;
     answer = next[key];
   }
 
   return NextResponse.json({
     ok: true,
     index,
+    ...(!completed && !answerLocked(payload.type, saved, key) ? { contentVersion: version } : {}),
     answer,
     ...(feedback.kind === "quiz" ? { question: feedback.question } : { item: feedback.item }),
   });

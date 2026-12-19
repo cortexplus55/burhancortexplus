@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { readSource } from "./helpers/node-sources";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase, type FakeCall, type FakeResult } from "./helpers/query-recorder";
@@ -125,7 +124,7 @@ describe("yerel oturum: etiket, sorular ve kanıt aynı konu", () => {
       if (call.table === "exam_prep_misconceptions") return { data: [] };
       if (call.table === "exam_prep_nodes") return { data: [{ id: "n1", kind: "gaps", status: "ready", session_meta: { topicTitle: "Diziler" } }] };
       if (call.table === "exam_prep_lessons") return { data: lessons };
-      if (call.table === "exam_prep_node_attempts") return { data: [] };
+      if (call.table === "exam_prep_node_attempts") return { data: [], count: 0 };
       if (call.table === "exam_prep_prefetch") return { data: [] };
       return undefined;
     };

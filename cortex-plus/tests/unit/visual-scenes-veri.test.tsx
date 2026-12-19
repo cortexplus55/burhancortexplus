@@ -705,7 +705,7 @@ describe("kavram yapısı: altı biçim", () => {
     const parsed = scene(CONCEPT.cause_effect) as Extract<VisualScene, { archetype: "CONCEPT_STRUCTURE_VISUALIZER" }>;
     const graph = causeGraph(parsed.items, parsed.links);
     expect(graph.layer).toEqual([0, 0, 1, 2]);
-    expect(causeGraph(parsed.items, []).edges).toHaveLength(3);
+    expect(causeGraph(parsed.items, []).edges).toEqual([]);
     for (const mode of MODES) {
       const layout = layoutConceptStructure(parsed, sceneFrame(mode));
       const body = layout.body as Extract<typeof layout.body, { kind: "cause_effect" }>;

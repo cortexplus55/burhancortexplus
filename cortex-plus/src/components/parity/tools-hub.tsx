@@ -128,12 +128,14 @@ function ToolsTabs({ studios, tools }: { studios: ReactNode; tools: ReactNode })
 }
 
 export function ToolsHub({
+  lesson,
   deck,
   gated = false,
   cram = null,
   studioHrefs = {},
   tabs = false,
 }: {
+  lesson?: { title: string; page: number; evidence: string; reason?: string; href: string } | null;
   deck?: { dueCount: number; total: number };
   gated?: boolean;
   /** Son hazırlığın sınav sabahı kâğıdı (15 Kasım 2026); hazırlık yoksa kart yok. */
@@ -162,6 +164,14 @@ export function ToolsHub({
       title="Bugün nasıl çalışmak istersin?"
       lead="Bir stüdyo seç; konunu yaz ya da belgeni seç, saniyeler içinde hazır."
     >
+      {lesson && <a href={lesson.href} className="tools-deck" data-study-lesson>
+        <span className="tools-deck-text">
+          <strong>{lesson.title} · s. {lesson.page}</strong>
+          <span>{lesson.evidence}</span>
+          <span>{lesson.reason}</span>
+        </span>
+        <span className="tools-deck-go">Derse dön</span>
+      </a>}
 
       {tabs ? (
         <ToolsTabs

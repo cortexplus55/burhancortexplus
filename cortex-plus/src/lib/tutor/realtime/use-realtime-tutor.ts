@@ -110,6 +110,7 @@ export type UseRealtimeTutorOptions = {
   deps?: Partial<RealtimeClientDeps>;
   /** Öğretmenin sesi (yeni görüşmede; görüşme sürerken değişmez). */
   voice?: RealtimeVoiceId;
+  onSessionVoice?: (voice: RealtimeVoiceId) => void;
   /** Başlangıç konuşma hızı (0.9 / 1 / 1.15). */
   speed?: number;
   /** Bas-konuş açık başlasın. */
@@ -280,7 +281,7 @@ function mediaProblem(error: unknown): RealtimeTutorProblem {
 export const MIC_DENIED_MESSAGE =
   "Mikrofon izni verilmedi. Adres çubuğundaki kilit simgesinden mikrofona izin ver, sonra yeniden dene.";
 export const MIC_MISSING_MESSAGE = "Mikrofon bulunamadı ya da başka bir uygulama kullanıyor. Kontrol edip yeniden dene.";
-export const NETWORK_MESSAGE = "Bağlantı koptu. Konuşulanlar sohbete kaydedildi; yeniden başlayabilirsin.";
+export const NETWORK_MESSAGE = "Bağlantı koptu. Son sözler kaydedilmemiş olabilir. Sohbeti kontrol edip yeniden başlayabilirsin.";
 
 /** Konuşma hızı yalnız seçeneklerden biri (0.9 / 1 / 1.15); değilse normal. */
 export function normalizeSpeed(value: unknown): number {
@@ -547,7 +548,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           noteBalance(data.balance);
           setElapsed(0);
           touchActivity();
-          setLiveStatus("listening");
+          // The greeting drives thinking → speaking → listening. Never
+          // present listening before the first response starts.
           startClock();
           scheduleTick();
           conversationRef.current?.greet();
@@ -579,6 +581,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const finish = async (reason: RealtimeEndReason, opts: { code?: string } = {}) => {
     if (finishingRef.current || !activeRef.current) return;
     finishingRef.current = true;
+    const closingRun = runRef.current;
     clearTimers();
     // Ses durdu: söz o an görünen kelimede donar (okunmamış kalan metin ekrana basılmaz, sohbete de yazılmaz).
     const conversation = conversationRef.current;
@@ -651,7 +654,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         }
       }
     }
-    optionsRef.current.onEnded?.({ conversationId, seconds, reason });
+    // A delayed /end from the old session must not close its replacement.
+    if (runRef.current === closingRun) optionsRef.current.onEnded?.({ conversationId, seconds, reason });
   };
   finishRef.current = finish;
 
@@ -793,6 +797,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     }
     if (!alive()) return;
 
+    if (answer.voice) optionsRef.current.onSessionVoice?.(answer.voice);
     sessionRef.current = {
       id: answer.sessionId,
       connectedAt: null,
@@ -996,7 +1001,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   // Sayfa kapanırken ya da bileşen kalkarken oturum kapanır (sunucu ayrıca bekçiyle kapatır).
   useEffect(() => {
     const onHide = () => {
-      if (activeRef.current && sessionRef.current) void finishRef.current("user");
+      // Also cancel in-flight microphone permission and /create on bfcache entry.
+      if (activeRef.current) void finishRef.current("user");
     };
     window.addEventListener("pagehide", onHide);
     return () => {

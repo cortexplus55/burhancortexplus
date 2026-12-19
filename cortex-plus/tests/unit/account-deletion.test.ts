@@ -54,6 +54,20 @@ describe("durable account deletion", () => {
     expect(calls.some((c) => ["payments", "credit_ledger", "credit_wallets"].includes(c.table) && c.operation !== "select")).toBe(false);
     expect(calls.find((c) => c.table === "documents" && c.operation === "select")?.filters).not.toContainEqual(["deleted_at", null]);
   });
+  it("purges only this owner's lesson turns even when the auth record survives", async () => {
+    try {
+      for (const key of ["VERCEL", "VERCEL_ENV", "E2E_FIXTURE"]) vi.stubEnv(key, "");
+      vi.stubEnv("CORTEX_LOCAL_PRACTICE_DB", "postgres");
+      vi.stubEnv("CORTEX_LOCAL_PRACTICE", "00000000-0000-4000-8000-000000000001");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:3177");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "local-test-only");
+      vi.stubEnv("SUPABASE_SECRET_KEY", "local-test-only");
+      const { service, calls, deleteUser } = setup(undefined, true);
+      expect(await purgeUserData(service, "user")).toEqual({ ok: true });
+      expect(calls.find((c) => c.table === "lesson_practice_turns")).toMatchObject({ operation: "delete", filters: [["user_id", "user"]] });
+      expect(deleteUser).toHaveBeenCalledWith("user", true);
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("keeps a soft-deleted auth record only when the account has payment records", async () => {
     const { service, deleteUser } = setup(undefined, true);
     expect(await purgeUserData(service, "user")).toEqual({ ok: true });

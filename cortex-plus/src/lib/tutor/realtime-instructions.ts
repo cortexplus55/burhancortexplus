@@ -1,4 +1,5 @@
 import { BOARD_CARD_MAX } from "@/lib/tutor/realtime/config";
+import { TUTOR_CONDUCT, safeTutorText } from "@/lib/teacher/tutor-behavior";
 import { TOPIC_FREEDOM_RULE, topicFreedomRule } from "@/lib/teacher/topic-freedom";
 import { CRISIS_VOICE_LINE } from "@/lib/safety/crisis-copy";
 import { characterPromptLine, type TeacherCharacterId } from "@/lib/teacher/characters";
@@ -91,6 +92,7 @@ export type VoiceInstructionsInput = {
   mood?: DailyMood | null;
   /** Öğretmen karakteri (10 Aralık 2026): yalnız üslup; doğruluk kurallarından sonra. Varsayılanda satır yok. */
   character?: TeacherCharacterId | null;
+  authorizedContext?: string;
   /** G3 (bayrak `moderation_v2`): ders dışı istekte kısa cevap ve kriz satırında 183. Kapalıyken yönerge eskisi. */
   moderationV2?: boolean;
 };
@@ -103,11 +105,13 @@ export function buildVoiceInstructions(input: VoiceInstructionsInput): string {
     (input.moderationV2 ? voiceInstructionLinesV2() : VOICE_MAIN_INSTRUCTION_LINES).join("\n"),
     VOICE_HEARING_RULE,
     VOICE_OUTPUT_FORMAT_RULES,
+    TUTOR_CONDUCT,
   ];
   const characterLine = characterPromptLine(input.character);
   if (characterLine) parts.push(characterLine);
   const moodLine = dailyMoodPromptLine(input.mood);
   if (moodLine) parts.push(moodLine);
+  if (input.authorizedContext) parts.push(input.authorizedContext);
   const meta = voicePrepMetaLine(input.prep);
   if (meta) parts.push(meta);
   return parts.join("\n\n");
@@ -149,7 +153,7 @@ export function buildVoiceMessages(input: {
 }): VoiceChatMessage[] {
   const turns = (list: readonly VoiceHistoryTurn[]) =>
     list
-      .map((turn) => ({ role: turn.role, content: clip(plainHistoryText(turn.text), VOICE_HISTORY_CHARS) }))
+      .map((turn) => ({ role: turn.role, content: clip(plainHistoryText(turn.role === "assistant" ? safeTutorText(turn.text) : turn.text), VOICE_HISTORY_CHARS) }))
       .filter((turn) => turn.content);
   const messages: VoiceChatMessage[] = [{ role: "system", content: input.instructions }];
   for (const turn of [...turns(input.seedHistory), ...turns(input.history)]) messages.push(turn);

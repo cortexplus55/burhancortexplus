@@ -1,5 +1,6 @@
 /** `action: "resume"`: açık kaydı sürdürme ve bitirme yoklaması (salt okuma). */
 import "server-only";
+import { practiceForResume } from "@/lib/learning/local-practice/server";
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
@@ -18,7 +19,7 @@ export async function resumeAction(context: NodeContext): Promise<NextResponse> 
   if (parsed.data.attemptId) {
     const { data: polled, error: pollError } = await service
       .from("exam_prep_node_attempts")
-      .select("id, status, payload, answers, score, total, generation_id, complete_request_id, content_version, updated_at")
+      .select("id, status, payload, answers, answer_meta, score, total, generation_id, complete_request_id, content_version, updated_at")
       .eq("id", parsed.data.attemptId)
       .eq("node_id", nodeId)
       .eq("user_id", userId)
@@ -51,6 +52,10 @@ export async function resumeAction(context: NodeContext): Promise<NextResponse> 
       grading: completionClaimFresh(polled),
       // Açık kayıt: bitirme sunucuya ulaşmadı (ya da düştü). İstemci kaydı bu sürümle sürdürür.
       active: polled.status === "active",
+      ...(polled.status === "active" ? {
+        answers: polled.answers ?? {},
+        cursorIndex: (polled.answer_meta as { cursorIndex?: number } | null)?.cursorIndex ?? 0,
+      } : {}),
       // Uzun adımın kalıcı işi (3 Aralık 2026): "hazırlanıyor" sürüyor ya da düştü (kredi motor tarafından iade edildi).
       ...(polled.status === "creating" || polled.status === "failed" ? { generation: polled.status } : {}),
       attemptId: polled.id,
@@ -72,6 +77,7 @@ export async function resumeAction(context: NodeContext): Promise<NextResponse> 
     return NextResponse.json({ ok: true, resumed: false, grading: true, state: "grading", attemptId: attempt.id });
   }
   return NextResponse.json({
+    ...await practiceForResume(context, attempt.id, attempt.generation_id),
     ...attemptStartResponse(attempt, {
       kind,
       title,

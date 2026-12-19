@@ -1,0 +1,29 @@
+import type { BoardModel } from "@/lib/board/model";
+
+// No prompts or answer keys for future steps cross this boundary.
+export type PracticePhase = "intro" | "example" | "apply" | "repair" | "retry" | "result" | "transfer" | "report";
+export type PracticeView = {
+  revision: number;
+  phase: PracticePhase;
+  concept: string;
+  page: number;
+  file: string;
+  sourceHref?: string;
+  board: boolean;
+  general?: boolean;
+  uploaded?: boolean;
+  deferred?: boolean;
+  skipCheck?: boolean;
+  teacherName?: string;
+  teacherReason?: string;
+  reasonText?: string;
+  openBoard?: boolean;
+  prompt?: string;
+  feedback?: string;
+  dueAt?: number;
+  evidence: "none" | "initial" | "after_repair" | "delayed" | "review";
+};
+export type InlineBoard = {
+  model: BoardModel;
+  clips: Record<string, { mp3: string; durationMs: number }>;
+};

@@ -318,6 +318,7 @@ export function ExamQuizPlay({
       {awaitingKey ? (
         <p className="mt-3 text-sm text-[var(--cp-muted)]" role="status" aria-live="polite">
           {checkError ?? "Kontrol ediliyor…"}
+          {checkError && onReveal ? <button type="button" className="underline" onClick={onReveal}>Kontrolü yeniden dene</button> : null}
         </p>
       ) : null}
       {showFeedback ? (

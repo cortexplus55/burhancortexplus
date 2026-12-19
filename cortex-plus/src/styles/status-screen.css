@@ -11,6 +11,7 @@
   text-align: center;
 }
 .cx-status-logo {
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 10px;

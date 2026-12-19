@@ -144,7 +144,7 @@ function studioItems(ids: readonly string[], lastPrepId: string | null, flow: bo
  * "+" eylem sayfasının grupları (sırayla): Öğretmenine gönder · Çalışma planı (tek öne çıkan satır) · Ders ve tekrar ·
  * Kendini dene. Sonda "Tüm araçlar" (`/araclar`). Oyun, simülasyon ve "öğrenme uygulamaları" grubu yok.
  */
-export function plusGroups(lastPrepId: string | null, options: { flow?: boolean } = {}): PlusGroup[] {
+export function plusGroups(lastPrepId: string | null, options: { flow?: boolean; general?: boolean } = {}): PlusGroup[] {
   const flow = options.flow === true;
   return [
     {
@@ -169,11 +169,15 @@ export function plusGroups(lastPrepId: string | null, options: { flow?: boolean 
           id: "hazirlik",
           title: "Sınav hazırlığı kur",
           blurb: "Notundan ya da hazır müfredattan yol",
-          href: "/deneme-sinavlari/olustur",
+          href: options.general ? "/deneme-sinavlari/olustur?mod=sinav" : "/deneme-sinavlari/olustur",
           cost: "",
           icon: "mufredat",
           accent: null,
         },
+        ...(options.general ? [{
+          id: "sinavsiz", title: "Sınavsız öğren", blurb: "PDF’den bir konu çalış",
+          href: "/deneme-sinavlari/olustur?mod=sinavsiz", cost: "", icon: "mufredat" as const, accent: null,
+        }] : []),
       ],
     },
     { id: "ders", title: "Ders ve tekrar", items: [boardItem(lastPrepId), ...studioItems(LESSON_AND_REVIEW, lastPrepId, flow)] },

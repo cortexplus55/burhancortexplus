@@ -2861,7 +2861,13 @@ export function parseVisualSceneCompletion(
   const scene = parseVisualScene(candidate.scene ?? candidate, archetypeHint);
   if (!scene) return { verdict: "unparsed", lesson: null, archetype: archetypeHint };
   const domainRaw = readAcademicDomain(candidate.academicDomain);
-  // Model arketipi değiştirdiyse disiplin de onunkiyle tutarlı olmalı; değilse kodun disiplini.
+  // A model's mutually consistent label and shape cannot override the identified
+  // discipline. Keep the teaching text when the suggested diagram is incompatible.
+  if (classification.academicDomain !== "general" &&
+    (scene.archetype !== classification.visualArchetype ||
+      (domainRaw && domainRaw !== classification.academicDomain))) {
+    return { verdict: "contradicts", lesson: null, archetype: scene.archetype, domain: classification.academicDomain };
+  }
   const domain =
     domainRaw && DOMAIN_ARCHETYPE[domainRaw] === scene.archetype
       ? domainRaw
@@ -2878,6 +2884,7 @@ export function parseVisualSceneCompletion(
   // Kaynağın hatasını ya da uydurulmuş bir ilişkiyi öğretmesin: dersin doğrulanmış içeriği (kaynak değil) ve kaynak
   // düzeltmesiyle çapraz denetim; çelişkide sahne yayımlanmaz (`relation-check.ts`).
   const relation = checkSceneRelations(scene, {
+    domain, subject: lesson.title,
     lessonText: lessonFactText(lesson),
     sourceCorrection: lessonCorrectionNow(input) ?? lesson.sourceCorrectionWarning ?? null,
   });

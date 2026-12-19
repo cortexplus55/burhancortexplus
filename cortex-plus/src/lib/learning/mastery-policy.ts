@@ -76,6 +76,7 @@ export function policySource(sourceKind: string | null | undefined): PolicySourc
 }
 
 export type PolicyEvidence = {
+  questionPreview?: string | null;
   sourceKind: string;
   correct: boolean;
   hintAssisted: boolean;
@@ -99,6 +100,8 @@ export type TopicPolicy = {
   objectiveCount: number;
   independentCorrect: number;
   distinctAttempts: number;
+  /** En az bir gün sonra daha önce görülmemiş soruda bağımsız başarı. */
+  delayedTransfer?: boolean;
   recentMisses: number;
   hintAssisted: number;
   cards: { knew: number; hard: number; miss: number };
@@ -200,6 +203,21 @@ export function computeTopicPolicy(evidence: readonly PolicyEvidence[], now: Dat
     .sort((a, b) => a.at - b.at || a.order - b.order)
     .map((item) => item.row);
 
+  // Tekrar ve noktalama farkı yeni soru sayılmaz. Eski, köksüz satırlar kanıt üretmez.
+  const seen = new Set<string>();
+  let firstExposure: number | undefined;
+  let delayedTransfer = false;
+  for (const row of rows) {
+    const at = Date.parse(row.createdAt);
+    const stem = row.questionPreview?.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, "");
+    if (!stem || !Number.isFinite(at) || at > now.getTime() || !OBJECTIVE_SOURCES.has(policySource(row.sourceKind))) continue;
+    firstExposure ??= at;
+    if (!seen.has(stem) && row.correct && row.isFirstAttempt && !row.hintAssisted && at - firstExposure >= DAY_MS) {
+      delayedTransfer = true;
+    }
+    seen.add(stem);
+  }
+
   let correctWeight = 0;
   let totalWeight = 0;
   let objectiveCount = 0;
@@ -259,6 +277,7 @@ export function computeTopicPolicy(evidence: readonly PolicyEvidence[], now: Dat
     objectiveCount,
     independentCorrect,
     distinctAttempts: attempts.size,
+    delayedTransfer,
     recentMisses,
     hintAssisted,
     cards,
@@ -339,6 +358,7 @@ export function readTopicPolicy(value: unknown): TopicPolicy | null {
     objectiveCount: num("objectiveCount"),
     independentCorrect: num("independentCorrect"),
     distinctAttempts: num("distinctAttempts"),
+    delayedTransfer: row.delayedTransfer === true,
     recentMisses: num("recentMisses"),
     hintAssisted: num("hintAssisted"),
     cards: { knew: Number(cards.knew) || 0, hard: Number(cards.hard) || 0, miss: Number(cards.miss) || 0 },

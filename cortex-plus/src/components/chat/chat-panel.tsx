@@ -105,7 +105,6 @@ import {
   type LiveEntry,
 } from "@/lib/tutor/realtime/live-entries";
 import type { RealtimeEndResult } from "@/lib/tutor/realtime/use-realtime-tutor";
-import { primeVoiceEngine } from "@/lib/tutor/realtime/voice-playback";
 import { useVoiceGiftEligible } from "@/lib/tutor/realtime/voice-gift-client";
 import { VOICE_GIFT_BADGE } from "@/lib/tutor/realtime/voice-gift-rules";
 import { playTutorVoice, primeTutorVoice, stopTutorVoice, type TutorVoiceProblem } from "@/lib/teacher/tutor-voice";
@@ -161,6 +160,8 @@ import { TeacherFace, TeacherIdentity } from "@/components/chat/teacher-v3/teach
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3-composer";
 import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
+import { AttachmentLessonDialog } from "./attachment-lesson-dialog";
+import type { PdfAttachment } from "@/components/parity/general-pdf-upload";
 import { lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
 import {
   looksLikeQuestionSet,
@@ -404,6 +405,7 @@ function ChatPanelSession({
   startPrompt,
   startGreeting,
   startLabel = "Başla",
+  generalUpload = false,
   heroFooter,
   heroLead,
   showEmptyStarter = true,
@@ -478,6 +480,7 @@ function ChatPanelSession({
   /** Verilirse "Başla" öğrenci adına mesaj göndermez; öğretmen bu cümleyle ilk sözü söyler (model çağrısı yok). */
   startGreeting?: string;
   startLabel?: string;
+  generalUpload?: boolean;
   /** Selam ve Başla düğmesinin altında (ana sayfada ilk hazırlık kartı). */
   heroFooter?: React.ReactNode;
   /**
@@ -703,6 +706,7 @@ function ChatPanelSession({
   const recognizerRef = useRef<ReturnType<typeof createRecognizer>>(null);
   const [startHubOpen, setStartHubOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [lessonAttachment, setLessonAttachment] = useState<PdfAttachment | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
   const [pendingRemote, setPendingRemote] = useState<{
@@ -1362,7 +1366,8 @@ function ChatPanelSession({
     // Sor ekranı orkestrasyonu (30 Kasım 2026, yalnız öğretmen v3): yazılan istek eklenen dosyayla ne yapılacağını
     // söylüyorsa ilgili yola gider; ek yoksa iki ya da daha çok numaralı soru teklif kartını açar.
     if (v3 && (file || remote) && text) {
-      if (lessonPathRequested(text)) {
+      if (lessonPathRequested(text) || (generalUpload && /\.pdf$/i.test(file?.name ?? remote?.fileName ?? "") &&
+        /s[ıi]navs[ıi]z|testsiz|test istemiyorum|no (?:test|quiz)/u.test(text.toLocaleLowerCase("tr")))) {
         await attachToPath();
         return;
       }
@@ -1827,6 +1832,14 @@ function ChatPanelSession({
 
   /** "Ders yoluna dönüştür": dosya bir kez yüklenir, kurulum dosya ekli açılır (model çağrısı yok). */
   async function attachToPath() {
+    if (generalUpload && v3 && /\.pdf$/i.test(pendingFile?.name ?? pendingRemote?.fileName ?? "")) {
+      setLessonAttachment(pendingFile ? { file: pendingFile, fileName: pendingFile.name } : pendingRemote);
+      return;
+    }
+    await attachToExam();
+  }
+
+  async function attachToExam() {
     const file = pendingFile;
     const remote = pendingRemote;
     if (!file && !remote) return;
@@ -2495,8 +2508,7 @@ function ChatPanelSession({
   function startLiveTalk() {
     if (loading) return;
     stopSpeaking();
-    // Dokunuş anında ses öğesi ve ses bağlamı açılır (iOS öğretmenin ilk sesini ancak dokunuşla çalar).
-    primeVoiceEngine();
+    // İlk ses hazırlığı açık onay dokunuşunda, useRealtimeTutor.start içinde yapılır.
     void loadRealtimeParts().catch(() => undefined);
     liveEntriesRef.current = [];
     setLiveEntries([]);
@@ -2841,7 +2853,7 @@ function ChatPanelSession({
         fallback: v3 ? (fallbackPrep?.id ?? null) : null,
       }) ?? null;
     primeBoardAudio();
-    router.push(boardHref({ question: (question ?? input).trim() || null, prepId }));
+    router.push(boardHref({ question: (question ?? input).trim() || null, prepId, fromPath: pathname }));
   }
   const boardChip =
     !pendingFile && !pendingRemote && input.trim().length >= 2 && !loading ? (
@@ -2854,9 +2866,14 @@ function ChatPanelSession({
     ) : null;
 
   /** Öğretmen v3: eklenen dosyanın önizlemesi ve niyet çipleri (ana ekranda ve sohbette aynı). */
+  const attachmentChoice = lessonAttachment && <AttachmentLessonDialog attached={lessonAttachment} request={input.trim()}
+    onClose={() => setLessonAttachment(null)} onExam={() => {
+      setLessonAttachment(null);
+      void runIntent(attachToExam);
+    }} />;
   const v3Preview =
     pendingFile || pendingRemote ? (
-      <div className="cx-v3-preview">
+      <div className="cx-v3-preview" data-lesson-pdf={generalUpload && !pendingIsImage || undefined}>
         {pendingPreview ? (
           <span className="cx-v3-thumb">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3119,6 +3136,7 @@ function ChatPanelSession({
                   </div>
                 ) : (
                 <realtimeParts.RealtimeVoiceBar
+                  confirmStart
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
@@ -3156,6 +3174,7 @@ function ChatPanelSession({
           </div>
         </div>
         {periodicTableModal}
+        {attachmentChoice}
         <UploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} onPick={attachPending} onRemote={attachRemote} />
 
         <input
@@ -4100,6 +4119,7 @@ function ChatPanelSession({
 
         {/* Öğretmen v3 ana ekranında eski araç satırı yok: periyodik tablo "+" menüsünden, burada açılır. */}
         {v3 ? periodicTableModal : null}
+        {attachmentChoice}
         <StartHub
           open={startHubOpen}
           onClose={() => setStartHubOpen(false)}

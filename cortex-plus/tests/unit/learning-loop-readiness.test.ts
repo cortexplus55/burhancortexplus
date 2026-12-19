@@ -36,8 +36,8 @@ function topic(partial: Partial<TopicMasterySnapshot> & { topicKey: string }): T
 const done = (kinds: PlanNodeKind[]) => kinds.map((kind) => ({ kind, status: "done" as const }));
 const allDone = done(["lesson", "quiz", "written_exam", "flashcards", "final_check"]);
 
-describe("Hazırsın: deneme ya da genel skor hedefi geçtiyse", () => {
-  it("10 cevaptan 9'u doğru, açık yanılgı yok, deneme hedefte → Hazırsın, yüzde %90'ı geçmez", () => {
+describe("Hedef skoru ve hazırlık kanıtı", () => {
+  it("10 cevaptan 9'u doğru, açık yanılgı yok, deneme hedefte → tek konu yetmez, yüzde %90'ı geçmez", () => {
     const indicators = buildLearningIndicators({
       nodes: allDone,
       topics: [topic({ topicKey: "akım" })],
@@ -46,12 +46,12 @@ describe("Hazırsın: deneme ya da genel skor hedefi geçtiyse", () => {
       mockScorePct: 80,
       targetScore: 70,
     });
-    expect(indicators.examReadiness.claimFullyReady).toBe(true);
+    expect(indicators.examReadiness.claimFullyReady).toBe(false);
     expect(indicators.examReadiness.pct).toBeLessThanOrEqual(90);
     expect(indicators.examReadiness.pct).toBeGreaterThan(80);
   });
 
-  it("açık yanılgı varken deneme hedefi geçtiyse yine Hazırsın; yüzde tavanı yerinde", () => {
+  it("açık yanılgı varken deneme hedefi geçtiyse kesin karar yok; yüzde tavanı yerinde", () => {
     const indicators = buildLearningIndicators({
       nodes: allDone,
       topics: [topic({ topicKey: "akım" })],
@@ -60,11 +60,11 @@ describe("Hazırsın: deneme ya da genel skor hedefi geçtiyse", () => {
       mockScorePct: 80,
       targetScore: 70,
     });
-    expect(indicators.examReadiness.claimFullyReady).toBe(true);
+    expect(indicators.examReadiness.claimFullyReady).toBe(false);
     expect(indicators.examReadiness.pct).toBeLessThanOrEqual(85);
   });
 
-  it("deneme hedefin altında ya da çözülmemişse genel skor karar verir", () => {
+  it("tek konunun genel skoru sınav kararına yetmez", () => {
     for (const mockScorePct of [60, null]) {
       const strong = buildLearningIndicators({
         nodes: allDone,
@@ -74,7 +74,7 @@ describe("Hazırsın: deneme ya da genel skor hedefi geçtiyse", () => {
         mockScorePct,
         targetScore: 70,
       });
-      expect(strong.examReadiness.claimFullyReady).toBe(true);
+      expect(strong.examReadiness.claimFullyReady).toBe(false);
       expect(strong.examReadiness.pct).toBeGreaterThanOrEqual(70);
       const weak = buildLearningIndicators({
         nodes: allDone,
@@ -294,7 +294,7 @@ describe("Hazırsın ekranı: deneme puanı 40'lık pencereden değil, düğüm�
   });
 
   // 22 Ekim 2026 inceleme.
-  it("açık yanılgı sayısı okunamadıysa yüzde 85'i geçmez; deneme hedefi geçtiyse karar Hazırsın", () => {
+  it("açık yanılgı sayısı okunamadıysa yüzde 85'i geçmez; deneme hedefi geçtiyse kesin karar yok", () => {
     const indicators = buildLearningIndicators({
       nodes: allDone,
       topics: [topic({ topicKey: "akım" })],
@@ -304,7 +304,7 @@ describe("Hazırsın ekranı: deneme puanı 40'lık pencereden değil, düğüm�
       mockScorePct: 80,
       targetScore: 70,
     });
-    expect(indicators.examReadiness.claimFullyReady).toBe(true);
+    expect(indicators.examReadiness.claimFullyReady).toBe(false);
     expect(indicators.examReadiness.pct).toBeLessThanOrEqual(85);
   });
 
@@ -334,8 +334,8 @@ describe("Hazırsın ekranı: deneme puanı 40'lık pencereden değil, düğüm�
     const counted = fakeSupabase((call) => (isCount(call) ? { count: 3 } : handler(true)(call)));
     const plan = await buildLocalSessionPayload(counted.service as never, { ...prep, kind: "readiness" });
     expect(screenOf(plan).actions.map((action) => action.label)).not.toContain("Yazılı denemeyi çöz");
-    // Deneme %80, hedef %70: 3 açık yanılgı kararı değiştirmez.
-    expect(screenOf(plan).ready).toBe(true);
+    // Deneme %80, hedef %70: 3 açık yanılgı kesin kararı engeller.
+    expect(screenOf(plan).ready).toBe(false);
     const failing = fakeSupabase((call) => (isCount(call) ? { error: { code: "57014", message: "timeout" } } : handler(true)(call)));
     await expect(buildLocalSessionPayload(failing.service as never, { ...prep, kind: "readiness" })).rejects.toThrow("tracking_read_failed");
   });

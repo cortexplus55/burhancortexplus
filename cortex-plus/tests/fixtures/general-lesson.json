@@ -1,0 +1,187 @@
+{
+  "sha256": "7c31bf5c20a681d05e322b4da8a0f0fe31f540135d1a884b872707e9f4efef1f",
+  "label": "Fotosentez",
+  "intro": "Bitki, ışığın sağladığı enerjiyle su ve karbondioksitten besin üretir. Işık bu süreçte enerji kaynağıdır.",
+  "problem": "Bir serada günler kısalınca üretici lambaları neden açar?",
+  "solution": "Lamba, bitkinin fotosentez için kullanabileceği ışık enerjisini sağlar. Su ve karbondioksit, üretilen besinin ham maddeleridir.",
+  "definition": {
+    "general": {
+      "teacherBoard": true
+    },
+    "conceptId": "photosynthesis-light-energy",
+    "concept": "Fotosentezde ışığın görevi",
+    "version": 1,
+    "page": 1,
+    "file": "fotosentez-ders-notu.pdf",
+    "sourceHref": "/ornek/fotosentez-ders-notu.pdf",
+    "board": {
+      "title": "Işık ne sağlar?",
+      "steps": [
+        {
+          "type": "say",
+          "text": "Güneşten gelen ışık, bitkinin besin üretmek için kullandığı enerjiyi sağlar."
+        },
+        {
+          "type": "draw",
+          "id": "leaf",
+          "asset": "leaf",
+          "params": {
+            "sun": true,
+            "arrows": false
+          }
+        },
+        {
+          "type": "write",
+          "text": "Işık → enerji",
+          "color": "cyan"
+        },
+        {
+          "type": "say",
+          "text": "Bitki, bu enerjiyi kullanarak su ve karbondioksitten glikoz üretir."
+        },
+        {
+          "type": "write",
+          "text": "Su + karbondioksit → glikoz + oksijen",
+          "color": "cyan"
+        }
+      ]
+    },
+    "repairs": [
+      {
+        "text": "Su ve karbondioksit ham maddedir. Işık ise bu maddelerden besin üretmek için gereken enerjiyi sağlar.",
+        "board": {
+          "title": "Enerji ve ham madde",
+          "steps": [
+            {
+              "type": "say",
+              "text": "Su ve karbondioksit ham maddedir. Işık ise bu maddelerden besin üretmek için gereken enerjiyi sağlar."
+            },
+            {
+              "type": "write",
+              "text": "Işık → enerji",
+              "color": "cyan"
+            }
+          ]
+        }
+      },
+      {
+        "text": "Su ve karbondioksit ham maddedir. Işık ise bu maddelerden besin üretmek için gereken enerjiyi sağlar."
+      }
+    ],
+    "apply": {
+      "check": {
+        "type": "explain",
+        "prompt": "Bir öğrenci, bitkiye sadece su ve karbondioksit vermenin yeterli olduğunu düşünüyor. Fotosentezde ışığın görevi nedir?",
+        "expectedPoints": [
+          "enerji sağlar"
+        ],
+        "explanation": "Işık, fotosentez için enerji sağlar."
+      },
+      "alternatives": [
+        [
+          "enerji verir",
+          "enerji kaynağıdır",
+          "gerekli enerjiyi sağlar",
+          "gereken enerjiyi sağlar",
+          "ışık enerjisi sağlar",
+          "enerji sağlamak",
+          "enerjisini sağlar"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "ışık besindir",
+          "point": 0
+        },
+        {
+          "phrase": "sadece ısıtır",
+          "point": 0
+        },
+        {
+          "phrase": "su sağlar",
+          "point": 0
+        }
+      ]
+    },
+    "retry": {
+      "check": {
+        "type": "explain",
+        "prompt": "Bir uydu laboratuvarında fasulye yetiştiriliyor. Lambanın fotosentezdeki rolünü tek cümleyle açıkla.",
+        "expectedPoints": [
+          "enerji sağlar"
+        ],
+        "explanation": "Lambanın ışığı fotosentez için gereken enerjiyi verir."
+      },
+      "alternatives": [
+        [
+          "enerji verir",
+          "enerji kaynağıdır",
+          "gerekli enerjiyi sağlar",
+          "gereken enerjiyi sağlar",
+          "ışık enerjisi sağlar",
+          "enerjisini sağlar"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "sadece ısıtır",
+          "point": 0
+        },
+        {
+          "phrase": "su sağlar",
+          "point": 0
+        }
+      ]
+    },
+    "transfer": {
+      "check": {
+        "type": "explain",
+        "prompt": "İki özdeş su bitkisinden A aydınlatılıyor, B ışık geçirmeyen bir örtüyle kapatılıyor. Diğer koşullar aynı ve elverişli. Hangisinde fotosentezle daha çok oksijen üretilir? Neden?",
+        "expectedPoints": [
+          "A bitkisinde",
+          "enerji sağlar"
+        ],
+        "explanation": "A bitkisinde daha çok oksijen üretilir. Işık fotosentez için enerji sağlar."
+      },
+      "alternatives": [
+        [
+          "A'da",
+          "A’da",
+          "aydınlatılan bitkide",
+          "ışık alan bitkide",
+          "A bitkisi"
+        ],
+        [
+          "enerji verir",
+          "enerji kaynağıdır",
+          "gereken enerjiyi sağlar",
+          "gerekli enerjiyi sağlar",
+          "ışık enerjisi sağlar",
+          "enerjisini sağlar"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "B bitkisinde",
+          "point": 0
+        },
+        {
+          "phrase": "B'de",
+          "point": 0
+        },
+        {
+          "phrase": "B’de",
+          "point": 0
+        },
+        {
+          "phrase": "sadece ısıtır",
+          "point": 1
+        },
+        {
+          "phrase": "B bitkisi",
+          "point": 0
+        }
+      ]
+    }
+  }
+}

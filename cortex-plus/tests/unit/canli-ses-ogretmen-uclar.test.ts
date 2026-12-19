@@ -4,13 +4,13 @@ import { NextResponse } from "next/server";
 
 vi.mock("server-only", () => ({}));
 
-const state = vi.hoisted(() => ({ signedIn: true, flag: true, created: 0, turnLoads: 0 }));
+const state = vi.hoisted(() => ({ signedIn: true, flag: true, created: 0, turnLoads: 0, character: "", voice: "" }));
 
 vi.mock("@/lib/api/guards", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/guards")>()),
   withUser: vi.fn(async () =>
     state.signedIn
-      ? { ok: true, ctx: { userId: "u-1", service: {}, email: null, isAdmin: false, supabase: {} } }
+      ? { ok: true, ctx: { userId: "u-1", userMetadata: { teacher_character: state.character }, service: {}, email: null, isAdmin: false, supabase: {} } }
       : { ok: false, response: NextResponse.json({ error: "Giriş yapmalısın." }, { status: 401 }) },
   ),
 }));
@@ -19,7 +19,8 @@ vi.mock("@/lib/tutor/realtime/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tutor/realtime/session")>();
   return {
     ...actual,
-    createVoiceSession: vi.fn(async () => {
+    createVoiceSession: vi.fn(async (_service, _deps, input) => {
+      state.voice = input.body.voice;
       state.created += 1;
       return { status: 200, body: { ok: true, sessionId: "s" } };
     }),
@@ -55,10 +56,19 @@ describe("canlı ses uçlarının kapısı", () => {
   beforeEach(() => {
     state.signedIn = true;
     state.flag = true;
+    state.character = "";
     state.created = 0;
     state.turnLoads = 0;
   });
 
+  it.each([["aras", "cedar"], ["bilge", "marin"], ["duru", "coral"]])(
+    "hesap ayarı eski cihaz seçiminin önünde • %s", async (character, expected) => {
+      state.character = character;
+      for (const body of [{}, { voice: "cedar" }, { voice: "coral" }]) {
+        expect((await createPOST(request(body))).status).toBe(200);
+        expect(state.voice).toBe(expected);
+      }
+    });
   it("oturum yoksa 401", async () => {
     state.signedIn = false;
     expect((await createPOST(request({}))).status).toBe(401);
