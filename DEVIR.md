@@ -44,7 +44,7 @@ uygulanır (`supabase db push` kullanılmaz).
 
 | PR | Ne | Durum |
 |---|---|---|
-| Öğretmen ve sesli ders | #901 üstünde #900 öğretmeni ve #899 Canlı Defter ile ortak deneme | Taslaklar korunur. Gerçek cihaz, ses, görsel kabul ve yayın bekliyor |
+| #902 | #901 üstünde #900 öğretmeni ve #899 Canlı Defter ile ortak deneme | Taslaklar korunur. Gerçek cihaz, ses, görsel kabul ve yayın bekliyor |
 | #900 | Ders ve sohbetlerde atlama, yardım ve kısmi yanıt | Taslak. Anlamsal değerlendirme varsayılan olarak kapalı |
 | #901 | Sınavsız PDF dersinde puansız geri bildirim ve bağımsız tekrar | #896 üzerinde taslak. Yerel deneme komutu `node --conditions=react-server tests/local/student-route.mjs --upload --study-sheet`. Gerçek hizmet ve telefon kabulü bekliyor |
 | #892 | Tarihsiz PDF girişi ve ilk pilot | `3c311cd` CI 50472289792 yeşil |
@@ -76,7 +76,7 @@ ekranı · #871 paket kartı tasarım belgesi.
 
 ## 4. CI ve test durumu
 
-- 20 Aralık denemesi #901 `5ec1e0c2` ile #900 `30db5647` kaynaklarını aynı sürümde sınar. Tarihli derste geciken notun başka adıma geçmemesi, ağ hatasında taslağın korunması, ekran kilidinden sonra sesin öğrenci isteğiyle sürmesi ve PDF dersinde cihaz sesinin sabit kalması kontrol edilir. Metin, ses ve tahta kesintileri için sentetik testler eklendi. Ses düzeyi, öğretmen kimliği, hoparlör ve Bluetooth için iki fiziksel cihazda kabul hâlâ açık. Referanslar ve eşikler değiştirilmez.
+- 20 Aralık denemesi #902, #901 `5ec1e0c2` ile #900 `30db5647` kaynaklarını aynı sürümde sınar. Tarihli derste geciken notun başka adıma geçmemesi, ağ hatasında taslağın korunması, ekran kilidinden sonra sesin öğrenci isteğiyle sürmesi ve PDF dersinde cihaz sesinin sabit kalması kontrol edilir. Metin, ses ve tahta kesintileri için sentetik testler eklendi. Birkaç niceliğin nasıl değiştiğini soran alıştırmalarda her özne ayrı doğrulanır. PDF alıştırmasında eksik birim ilk denemede puansız sorulur. Ertesi gün ipucu verilmez. Ses düzeyi, öğretmen kimliği, hoparlör ve Bluetooth için iki fiziksel cihazda kabul hâlâ açık. Referanslar ve eşikler değiştirilmez.
 
 - #894 için altı iş geçti. 11.489 birim testi geçti, 6 atlandı. Tarayıcıda 925 geçti, 351 atlandı. Her tuş taramasında 421 geçti. Fiziksel cihaz, mağaza veya sağlayıcı kabulü açık.
 

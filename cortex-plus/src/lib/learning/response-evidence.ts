@@ -1,5 +1,5 @@
 import { requestsSkip } from "./turn-intent";
-import { localEquivalent } from "./meaning-local";
+import { localEquivalent, trendMatches } from "./meaning-local";
 import { safeApproval, provesDerivation } from "./meaning-guard";
 
 /** Kayıtlı sorudaki ölçütler güvenilir girdidir. Öğrencinin metni ölçüt ekleyemez. */
@@ -291,8 +291,11 @@ export function explainEvidence(
   const empty = points.map(() => false);
   const unclear = { kind: "clarify" as const, matched: empty };
   if (!input.length || !points.length || points.length > 4 || needsClarification(text)) return unclear;
+  const independent = points.length > 1 && input.length <= 48 &&
+    !input.some(t => connectors.has(t) && t !== "ve" && t !== "and") ? points.map(words) : null;
   const candidates = points.map((p, i) => {
     const base = variants(p, explanation, prompt);
+    if (independent) base.push(...trendMatches(input, independent[i], independent.filter((_, j) => j !== i)));
     const alternatives = (rubric?.alternatives?.[i] ?? []).filter(key =>
       !needsClarification(key) && !contradicts(words(key), words(p)) &&
       (rubric?.misconceptions || safeApproval(key, p)));

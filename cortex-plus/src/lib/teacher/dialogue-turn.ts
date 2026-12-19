@@ -25,7 +25,9 @@ const correction = /\b(?:kendimi duzeltiyorum|cevabimi (?:duzeltiyorum|degistiri
 const misunderstanding = /\b(?:yanlis anladin|beni anlamadin|bundan bahsetmiyorum|onu sormadim|onu kastetmedim|bunu kastetmedim|demek istemedim|ben (?:sunu|bunu) (?:soruyorum|sordum)|you misunderstood|thats not what i meant)\b/u;
 const hint = /\b(?:ipucu|cevabi (?:verme|soyleme|gosterme)|sonucu (?:verme|soyleme)|hint|dont tell me the answer)\b/u;
 const board = /\b(?:(?:tahtada|tahtaya)(?: \w+){0,3} (?:goster|ciz|anlat|yaz|ornekle|acikla)\w*|tahtayi kullan\w*|cizerek anlat\w*|on the board)\b/u;
-const excludeBoard = /\b(?:tahta(?:yi|da|ya)?(?: \w+){0,2} (?:istemiyorum|kullanma|acma|gosterme|yazma|cizme|anlatma)|tahtasiz)\b/u;
+// "Tahtada göster, soru istemiyorum" iki ayrı tercih. Olumlu fiilin
+// ötesindeki reddi tahtaya bağlama, "göstermeni istemiyorum" ise tek istek.
+const excludeBoard = /\b(?:tahta(?:yi|da|ya)?(?: (?!(?:goster|ciz|anlat|yaz|ornekle|acikla|kullan)(?:ir|er|ar|r)?\b)\w+){0,2} (?:istemiyorum|kullanma|acma|gosterme|yazma|cizme|anlatma|aciklama)|tahtasiz)\b/u;
 const detail = /\b(?:nereden geldi|nereden cikti|neden oyle|niye oyle|neden burada|neden orada|neden (?:o|bu|onu|bunu)\b|nasil buldun|nasil gectin|neden oyle yaptin|neden yaptin|nasil yani)\b/u;
 const reveal = /\b(?:(?:cevabi|cozumu|sonucu) (?:goster|soyle|ver)|tam cozumu|show the answer)\b/u;
 

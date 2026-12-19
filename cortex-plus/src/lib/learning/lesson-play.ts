@@ -470,7 +470,7 @@ export function gradeSectionCheck(
     const parsed = parseNumberResponse(text, expected, check.prompt);
     if (parsed.kind === "clarify") return clarify("Sonucu tek bir değerle, varsa birimiyle yazar mısın?");
     const graded = gradeNumericalAnswer(parsed.value, expected);
-    if (graded.half) return clarify("Sayı doğru. Sonuca birimini de ekler misin?");
+    if (graded.half) return { ...clarify("Sayı doğru. Sonuca birimini de ekler misin?"), clarification: "partial" };
     if (graded.correct && parsed.reasoning &&
         !supportedReason(parsed.reasoning, check.prompt, expected, check.explanation)) {
       return clarify("Sonucu buldun. Yöntemi henüz doğrulayamadım. Hangi işlemi yaptığını gösterebilir misin?");

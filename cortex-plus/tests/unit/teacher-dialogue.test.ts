@@ -141,6 +141,19 @@ describe("Sesli derste konuşma ve tahta", () => {
     expect(silent[0]?.content).toContain("Tahta kartı ekleme");
   });
 
+  it("tahta ile soru tercihini iki sırada da ayırır", () => {
+    for (const text of ["Tahtada göster, soru istemiyorum.", "Tahtada anlat test istemiyorum",
+      "Soru istemiyorum, tahtada göster.", "Tahtayı kullan, alıştırma istemiyorum."]) {
+      const move = readTeacherDialogue(text, explanation, "voice");
+      expect(move?.instruction).toContain("kart hakkın varsa");
+      expect(move?.instruction).toContain("takip sorusu ekleme");
+      expect(move?.instruction).not.toContain("Tahta kartı ekleme");
+    }
+    for (const text of ["Tahtada göstermeni istemiyorum.", "Tahtayı kullanma.", "Tahtada anlatma."]) {
+      expect(readTeacherDialogue(text, explanation, "voice")?.instruction).toContain("Tahta kartı ekleme");
+    }
+  });
+
   it("öğrenci istemediği sürece yeniden anlatımda tahtayı açmaz", () => {
     const recent = [...explanation, learner("Anlamadım. Tahta kullanma."), teacher("Bir örnek verelim.")];
     const again = readTeacherDialogue("Hâlâ anlamadım.", recent, "voice");
