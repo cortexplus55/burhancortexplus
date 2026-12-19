@@ -18,6 +18,9 @@ describe("Öğrencinin açıklamasına geri bildirim", () => {
     expect(ANSWER_FEEDBACK_RULE).toContain("sonucu ve gerekçeyi ayrı");
     expect(ANSWER_FEEDBACK_RULE).toContain("puan verme");
     expect(ANSWER_FEEDBACK_RULE).toContain("tek kısa soru");
+    expect(ANSWER_FEEDBACK_RULE).toContain("yanlış gerekçeyi açıkça düzelt");
+    expect(ANSWER_FEEDBACK_RULE).toContain("yanıtı açıklamadan");
+    expect(ANSWER_FEEDBACK_RULE).toContain("çözümü vermeden derse dönmeyi öner");
     expect(ANSWER_FEEDBACK_RULE).toContain("farklı bir örnekle");
     expect(ANSWER_FEEDBACK_RULE).not.toMatch(/\n|\[\[|\]\]/);
   });

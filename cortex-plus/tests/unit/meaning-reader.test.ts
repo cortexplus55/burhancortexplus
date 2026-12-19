@@ -97,7 +97,7 @@ describe("Anlam denetiminde model sınırı", () => {
     expect(mock.client).toHaveBeenCalledWith(expect.objectContaining({ timeout: 5000, maxRetries: 0 }));
     expect(mock.create).toHaveBeenCalledOnce();
     expect(mock.create.mock.calls[0][0]).toMatchObject({
-      model: mock.env.OPENAI_STANDARD_MODEL, store: false, max_completion_tokens: 768,
+      model: mock.env.OPENAI_STANDARD_MODEL, store: false, max_completion_tokens: 1536,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: MEANING_SYSTEM }, { role: "user", content: user }],
     });

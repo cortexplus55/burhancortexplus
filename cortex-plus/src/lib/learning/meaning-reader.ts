@@ -59,7 +59,7 @@ export const readMeaning: MeaningReader = async (system, user) => {
       },
     });
     const response = await client.chat.completions.create({
-      model, store: false, max_completion_tokens: 768,
+      model, store: false, max_completion_tokens: 1536,
       ...reasoningEffortFor(model, "low"),
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
