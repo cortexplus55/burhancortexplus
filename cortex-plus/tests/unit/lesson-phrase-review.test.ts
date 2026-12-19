@@ -35,7 +35,7 @@ describe("Ders yazılırken alternatif ifade denetimi", () => {
       ] });
     }, input, JSON.parse);
     expect(count).toBe(1);
-    for (const item of [first, second, opposite, "approvedPhrases", ...expectedPoints]) expect(seen).toContain(item);
+    for (const item of [first, second, opposite, "approvedPhrases", "gerekçesi ayrı iddia sayılmaz", "Gerekçe hatalıysa", ...expectedPoints]) expect(seen).toContain(item);
     const block = result.screens[0].blocks[1];
     if (block.type !== "check") throw Error("Soru korunmadı");
     const alternatives = block.check.acceptedPhrasings;
