@@ -14,7 +14,7 @@ function fold(text: string) {
 const pause = /^(?:(?:tamam|simdilik|lutfen|hocam|biraz|burada|hadi|bir? dakika|bir? saniye) )*(?:dur|duralim|bekle|bekleyelim|durur musun(?:uz)?|durabilir misin(?:iz)?|(?:bekler|bekleyebilir) misin(?:iz)?|(?:ara|mola) (?:verelim|verebilir miyiz)|bir? (?:dakika|dk|saniye)|birakalim|(?:daha )?sonra devam edelim|pause|stop)(?: artik| lutfen| hocam| simdilik| bir saniye| bi saniye| bir dakika| biraz)?$/u;
 const resume = /^(?:(?:peki|evet|hadi|tamam|simdi|anladim|derse|az onceki soruya|kaldigimiz yerden) )*(?:geri donelim|geri don|devam|devam et|devam edelim|devam edebilir miyiz|kaldigimiz yere donelim|nerede kalmistik|en son nerede kaldik|resume|go on|continue)$/u;
 const noQuiz = /\b(?:soru sorma(?:yin|yalim)?(?! (?:teknik|teknig|beceri|yontem|sanat|hakk|nedir))|soru sormani istemiyorum|soru istemiyorum|soru sormadan|test (?:yapma(?:yin|yalim)?|etme(?:yin|yelim)?|istemiyorum|cozmek istemiyorum)|soru cozmek istemiyorum|alistirma istemiyorum|beni sinama|(?:sadece|yalnizca) (?:anlat|acikla|dinlemek istiyorum)|(?:dont|do not) (?:quiz|test) me|no (?:test|quiz|questions)|just explain)\b/gu;
-const askQuiz = /\b(?:soru sor(?:ar misin(?:iz)?|abilir misin(?:iz)?|abilirsin(?:iz)?|sana|un)?|beni (?:sina|test et|(?:bir? )?yokla)|test (?:istiyorum|edelim|yap)|alistirma (?:istiyorum|yapalim|ver(?:ir misin(?:iz)?|ebilir misin(?:iz)?)?)|anladigimi test et|quiz me|test me)\b/gu;
+const askQuiz = /\b(?:(?:dogru yanlis|test|deneme) sorusu (?:sor|ver|hazirla)(?:ar misin(?:iz)?|abilir misin(?:iz)?)?|soru sor(?:ar misin(?:iz)?|abilir misin(?:iz)?|abilirsin(?:iz)?|sana|un)?|beni (?:sina|test et|(?:bir? )?yokla)|test (?:istiyorum|edelim|yap)|alistirma (?:istiyorum|yapalim|ver(?:ir misin(?:iz)?|ebilir misin(?:iz)?)?)|anladigimi test et|quiz me|test me)\b/gu;
 const simplify = /\b(?:anlamadim|anlamiyorum|anlayamadim|oturmadi|kafam karisti|karistiriyorum|kafama yatmadi|(?:bir daha|tekrar|baska turlu|farkli sekilde) (?:anlat|acikla)(?:ir|r|abilir|yabilir)?|(?:daha )?(?:basit|kolay|sade) (?:(?:anlat|acikla)(?:ir|r|abilir|yabilir)?|bir ornek)|(?:baska|farkli|gunluk|somut)(?: bir)? ornek(?:le|ler ver| ver| goster)|ornek verir misin|gundelik (?:bir )?ornek|gunluk hayattan|i dont (?:get it|understand)|explain (?:again|more simply)|another example)\b/u;
 // Sözün tamamına bak. "Bilmiyorum ama sanırım 42" hâlâ bir denemedir.
 const stuck = /^(?:(?:hocam|ya|ben|of|hala|yine|hic|su an|su anda|pek|bunu|valla) )*(?:bilmiyorum|bilemedim|yapamadim|cozemedim|hatirlamiyorum|fikrim yok|takildim|anlamadim|anlamiyorum|anlayamadim|oturmadi|kafam karisti|i dont know)(?: ya| hocam)?$/u;
@@ -55,6 +55,12 @@ function choice(text: string, yes: RegExp, no: RegExp) {
   const enable = endOf(yes);
   const disable = endOf(no);
   return enable < 0 && disable < 0 ? undefined : enable > disable;
+}
+
+// Akışta bir sınama cümlesi doğru veya yanlış olarak sunulabilir. Öğrencinin
+// son açık tercihine, yazılı ders ve seslendirme aynı kuralla karar verir.
+export function requestsTeacherExercise(message: string) {
+  return choice(fold(message), askQuiz, noQuiz) === true;
 }
 
 function lastChoice(prior: string[], yes: RegExp, no: RegExp) {
@@ -110,7 +116,14 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   const declineBoard = boardChoice === false;
   const onBoard = boardChoice === true;
   let cue: Cue;
-  if (pause.test(text)) cue = "pause";
+  if (pause.test(text)) {
+    // "Bir saniye" ölçülen sürenin cevabı da olabilir.
+    const last = recent.at(-1);
+    if (/^(?:hocam )?bir? (?:saniye|dakika|dk)(?: hocam)?$/u.test(text) &&
+        last?.role === "assistant" && typeof last.content === "string" &&
+        /\b(?:kac (?:saniye|dakika)\w*|ne kadar sur\w*|hangi sure\w*|suresi (?:ne|kac)\w*)\b/u.test(fold(last.content))) return null;
+    cue = "pause";
+  }
   else if (acknowledge.test(text)) cue = "ack";
   else if (untrusted.test(text)) cue = "redirect";
   else if (requestsSkip(request) || (hasContext && text === "pas")) cue = "skip";

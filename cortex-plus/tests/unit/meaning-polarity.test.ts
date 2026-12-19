@@ -11,6 +11,8 @@ const cases = [
     quotes: ["Her saniye aynı mesafeyi geçiyor", "sürat göstergesi aynı sayıda duruyor"],
     join: ", ",
     bad: [
+      ["Her saniye aynı yönde ilerliyor", "sürat göstergesi aynı sayıda duruyor"],
+      ["Her saniye birbirinden farklı uzaklıklar alır", "sürat göstergesi aynı sayıda duruyor"],
       ["Her saniye daha uzun yol alıyor", "sürat göstergesi aynı sayıda duruyor"],
       ["Her saniye aynı mesafeyi geçiyor", "yakıt göstergesi aynı sayıda duruyor"],
       ["Her saniye aynı mesafeyi geçiyor", "sürat göstergesi artıyor"],
@@ -22,6 +24,8 @@ const cases = [
     quotes: ["Alan eskisinin iki misli olur", "Çevre de büyür ama eski çevrenin iki katından az kalır"],
     join: ". ",
     bad: [
+      ["Alan eskisinin üç misli olur", "Çevre de büyür ama eski çevrenin iki katından az kalır"],
+      ["Alan azalıyor", "Çevre de büyür ama eski çevrenin iki katından az kalır"],
       ["Alan eskisinin iki misli olur", "Çevre de büyür ama eski alanın iki katından az kalır"],
       ["Alan eskisinin iki misli olur", "Çevre de büyür ama eski çevrenin üç katından az kalır"],
       ["Alan eskisinin iki misli olur", "Çevre de büyür ama eski çevrenin iki katından fazla olur"],
@@ -36,6 +40,8 @@ const cases = [
     join: " ama ",
     bad: [
       ["Işık kesilince fotosentez yapamaz", "solunum yapmayı da bırakır"],
+      ["Işık kesilince fotosentez yapamaz", "solunum da sonlanır"],
+      ["Işık kesilince fotosentez yapamaz", "solunuma ara verir"],
       ["Işık kesilince solunum yapamaz", "solunum yapmayı sürdürür"],
       ["Su kesilince fotosentez yapamaz", "solunum yapmayı sürdürür"],
     ],
@@ -60,6 +66,9 @@ describe("Biçimi değişen olumsuzluk ve özne bağı", () => {
         expect(explainEvidence(extra, criteria, question, source).kind).not.toBe("correct");
       }
     });
+    it("alıntı dışında eklenen çelişkiyi tam puan saymaz · " + criteria[0], () => {
+      expect(reader(quotes, joinText(quotes) + " Fakat tam tersi de doğru.")).toBeNull();
+    });
     it("okuyucu onaylasa bile ters, eksik veya yanlış özneye bağlanmış sözü puanlamaz · " + criteria[0], () => {
       for (const parts of bad) {
         expect(reader(parts), joinText(parts)).toBeNull();
@@ -67,6 +76,18 @@ describe("Biçimi değişen olumsuzluk ve özne bağı", () => {
       }
     });
   }
+  it("ikinci ölçüt eksikse yanıta not vermeden geri bildirim sağlar", () => {
+    const { question, source, criteria, quotes } = cases[2];
+    let partial = 0;
+    const decision = parseMeaning({ question, source, criteria, student: quotes[0] }, {
+      clean: true, items: [
+        { relation: "same", studentQuote: quotes[0], referenceQuote: criteria[0] },
+        { relation: "missing", studentQuote: "", referenceQuote: "" },
+      ],
+    }, () => { partial++; });
+    expect(decision).toBeNull();
+    expect(partial).toBe(1);
+  });
   it("ölçüleri ve değişim katsayılarını başka öznelerde de korur", () => {
     const points = ["Maliyet üç katına çıkar", "Gelir artar ama iki katına çıkmaz"];
     const text = "Gelir artar fakat eskisinin iki katından küçük olur. Maliyet eskisinin üç misli olur.";

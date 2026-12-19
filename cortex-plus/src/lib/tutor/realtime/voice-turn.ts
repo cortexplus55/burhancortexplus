@@ -1,5 +1,5 @@
-import { checkSpokenClaim } from "@/lib/tutor/realtime/spoken-precision";
-import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
+import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
+import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 import { identityRisk, impersonates, safeTutorText, TUTOR_IDENTITY, tutorReply } from "@/lib/teacher/tutor-behavior";
 import { explicitCrisisSignal } from "@/lib/learning/message-feelings";
@@ -396,9 +396,33 @@ export async function runVoiceTurn(
   // Bir ipucunu çözüme, bir testi açıklamaya çevirmemek için düzeltmeyi
   // yalnız açıklayıcı yanıtta uygula. Talep edilen alıntı ve çeviriyi koru.
   const hintRequested = readTeacherDialogue(userText, [], "voice")?.cue === "hint";
-  const applyDefinitions = !uncertain.length && !input.imageDataUrl &&
-    !/(?:çevir|alıntı|aynen|tekrarla|test et|soru sor(?:ar|abilir|un|\\b)|oku\b|yanlış örnek|hata bul)/iu.test(userText);
+  const applyDefinitions = !uncertain.length && !input.imageDataUrl && !requestsTeacherExercise(userText) &&
+    !/(?:çevir|alıntı|aynen|olduğu gibi|tekrarla|\boku(?:r|yabilir|yun|sana)?\b|yanlış örnek|hata(?:yı)? bul|yanlışı bul|doğru[\s/-]+yanlış|test et)/iu.test(userText);
   let correctedDefinition = false;
+  // "Evet. [hatalı tanım]" akışta ayrı parçalarda gelebilir. Yalnız tek
+  // başına kalan onayı beklet, normal cümlenin sesini hemen başlat.
+  const approvals: string[] = [];
+  const releaseApprovals = () => {
+    for (const yes of approvals) speak(yes);
+    approvals.length = 0;
+  };
+  const sayClaim = (sentence: string) => {
+    if (correctedDefinition) return;
+    if (applyDefinitions && isSpokenApproval(sentence)) {
+      approvals.push(sentence);
+      return;
+    }
+    const checked: ReturnType<typeof checkSpokenClaim> = applyDefinitions ? checkSpokenClaim(sentence) : { text: sentence };
+    if (checked.stop) {
+      approvals.length = 0;
+      correctedDefinition = true;
+      const replacement = hintRequested ? checked.hint ?? "Önce verilen büyüklüklerin birimlerini karşılaştır." : checked.text;
+      for (const part of replacement.split(/(?<=[.!?])\s+/u)) speak(part);
+      return;
+    }
+    releaseApprovals();
+    speak(checked.text);
+  };
   const publish = (chunk: ReturnType<SpokenTextStream["push"]>) => {
     if (correctedDefinition) return;
     for (const sentence of chunk.sentences) {
@@ -406,18 +430,16 @@ export async function runVoiceTurn(
         held.push(sentence);
         continue;
       }
-      const checked = applyDefinitions ? checkSpokenClaim(sentence) : { text: sentence, stop: false };
-      if (checked.stop) {
-        correctedDefinition = true;
-        const replacement = hintRequested ? "Önce verilen büyüklüklerin birimlerini karşılaştır." : checked.text;
-        for (const part of replacement.split(/(?<=[.!?])\s+/u)) speak(part);
-        return;
-      }
-      speak(checked.text);
+      sayClaim(sentence);
+      if (correctedDefinition) return;
     }
     for (const raw of chunk.cards) {
       const card = sanitizeBoardCard(raw);
       if (!card || impersonates(card.title + " " + card.body, character)) continue;
+      // Kart bazen açıklamadan önce gelir. Hatalı başlık veya tek bir
+      // hatalı özet maddesi de olsa düzeltilecek tanımı ekrana taşıma.
+      if (applyDefinitions && [card.title, card.body].some(field =>
+        field.replace(/^\$|\$$/gu, "").split(/\n|(?<=[.!?;])\s+/u).some(part => checkSpokenClaim(part).text !== part))) continue;
       // A match is not proof that every statement in the answer is supported.
       // No model-supplied filenames or page guesses. Never expose snippets or links.
       const doc = grounding?.documents[0];
@@ -501,13 +523,15 @@ export async function runVoiceTurn(
   if (held.length) {
     const joined = held.join(" ");
     if (impersonates(joined, character)) {
+      approvals.length = 0;
       for (const sentence of safeTutorText(joined, character).split(/(?<=[.!?])\s+/)) {
         if (!direct || sentence !== TUTOR_IDENTITY) speak(sentence);
       }
     } else {
-      for (const sentence of held) speak(sentence);
+      for (const sentence of held) sayClaim(sentence);
     }
   }
+  releaseApprovals();
   if (!gotText || !spoken.length) {
     await Promise.all(ttsJobs);
     send({ t: "error", code: "llm_failed", message: VOICE_TURN_ERROR_MESSAGE.llm_failed, stage: "llm" });

@@ -26,7 +26,7 @@ function groupValue(claim: string, role: string, question: string) {
 const mm = new Map([["mm", 1], ["cm", 10], ["m", 1000], ["km", 1000000]]);
 const lengths = new Map([["milimetre", "mm"], ["santimetre", "cm"], ["santim", "cm"], ["metre", "m"], ["kilometre", "km"]]);
 // Do not case-fold a different SI symbol (e.g. Mm) into a length unit here.
-const lowerUnit = (s: string) => !/(?:^|[\s\d])(?:[KCM]m|[kKcCmM]?M)(?=$|\s|[.,!?;])/u.test(s);
+const lowerUnit = (s: string) => !/(?:^|[\s\d])(?:[KCM]m|[kKcCmM]?M)(?=(?:[dD][iİ][rR]|[yY]?[eE])?(?:$|\s|[.,!?;]))/u.test(s);
 
 function mapClaim(claim: string, key: RegExpMatchArray, question: string) {
   const [, given, from, place, expected, to] = key;

@@ -1,3 +1,4 @@
+import { provesPolarityPair, sameTurkishPolarity } from "./meaning-polarity";
 import { containsEvidence, safeApproval } from "./meaning-guard";
 import type { SectionCheck } from "./teaching-standards";
 import { needsClarification } from "./response-evidence";
@@ -73,6 +74,7 @@ export function parseMeaning(input: MeaningInput, raw: unknown, onPartial?: () =
   const evidence = new Set<string>();
   const normalizeQuote = (s: string) => s.normalize("NFC").trim().replace(/[.,!?:;…]+$/u, "").replace(/\s+/gu, " ");
   let missing = false;
+  let requiresPair = false;
   for (const [i, row] of raw.items.entries()) {
     if (!meaningObject(row) || Object.keys(row).length !== 3) return null;
     if (row.relation === "missing" && row.studentQuote === "" && row.referenceQuote === "") {
@@ -94,9 +96,11 @@ export function parseMeaning(input: MeaningInput, raw: unknown, onPartial?: () =
     }
     if (row.relation === "same") {
       const answer = input.criteria.length === 1 ? input.student : row.studentQuote;
-      if (!safeApproval(answer, input.criteria[i], input.question, {
+      const context = {
         point: input.criteria[i], quote: row.studentQuote, criterion: row.referenceQuote, source: input.source, student: input.student,
-      })) return null;
+      };
+      if (!safeApproval(answer, input.criteria[i], input.question, context)) return null;
+      if (input.criteria.length === 2 && sameTurkishPolarity(answer, input.criteria[i], input.question, context)) requiresPair = true;
     }
     matched.push(row.relation === "same");
   }
@@ -124,7 +128,12 @@ export function parseMeaning(input: MeaningInput, raw: unknown, onPartial?: () =
     if (matched.length && matched.every(Boolean)) onPartial?.();
     return null;
   }
-  if (matched.every(Boolean)) return { correct: true, matched };
+  if (matched.every(Boolean)) {
+    // Olumsuzluk eki farklıysa diğer yargıyı da bağla. Örneğin çevrenin
+    // sınırı doğruyken alanın yanlış çarpanına tam puan verilmemeli.
+    if (requiresPair && !provesPolarityPair(input.student, input.criteria, input.question, input.source)) return null;
+    return { correct: true, matched };
+  }
   if (matched.some(Boolean)) return null;
   return { correct: false, matched, repairPoint: 0 };
 }

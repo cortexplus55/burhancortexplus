@@ -77,3 +77,12 @@ describe("Öğrencinin güncel tercihi", () => {
     }
   });
 });
+
+it("süre sorusuna kısa yanıtı durma komutu saymaz", () => {
+  for (const mode of modes) {
+    for (const prompt of ["Sarkaç hangi sürede döner?", "Bu kaç saniye sürer?", "Ne kadar sürer?"]) {
+      expect(readTeacherDialogue("Bir saniye.", [teacher(prompt)], mode)).toBeNull();
+      expect(readTeacherDialogue("Bir saniye bekler misin?", [teacher(prompt)], mode)?.cue).toBe("pause");
+    }
+  }
+});

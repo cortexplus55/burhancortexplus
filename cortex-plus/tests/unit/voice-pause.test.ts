@@ -22,7 +22,7 @@ async function turn(text: string, options: {
     llm: async input => {
       calls.push("llm");
       messages.push(...input.messages);
-      for (const text of (options.reply ?? "Derse dönelim.").match(/.{1,7}/gs) ?? []) input.onEvent({ type: "text", text });
+      for (const text of (options.reply ?? "Derse dönelim.").match(/[\s\S]{1,7}/g) ?? []) input.onEvent({ type: "text", text });
     },
     searchWeb: async () => { calls.push("web"); return null; },
     searchDocuments: async () => { calls.push("docs"); return []; },
@@ -103,4 +103,54 @@ it("belirsizlik, alıntı ve ipucunda yeni bir çözüm dayatmaz", async () => {
     "‘Hız ve sürat aynı şeydir.’ iddiası yanlış.", "Yoğunluk, birim hacimdeki kütledir.", "Fotozentez nasıl yazılır?"]) {
     expect(checkSpokenClaim(phrase).text).toBe(phrase);
   }
+});
+
+it.each(["Şimdi bana bir soru sor.", "Beni bir yokla.", "Bana bir doğru yanlış sorusu sor.",
+  "Yanlışı bulmam için cümle ver.", "Metni olduğu gibi okur musun?", "Bunu aynen tekrarla."])(
+  "sınama veya alıntıdaki iddiayı öğrencinin yerine çözmez · %s", async text => {
+    const reply = "Hız ve sürat aynı şeydir. Doğru mu yanlış mı?";
+    const { calls, events } = await turn(text, { reply });
+    expect(events.at(-1)).toEqual({ t: "done", text: reply });
+    expect(calls.filter(c => c.startsWith("tts "))).toEqual(["tts Hız ve sürat aynı şeydir.", "tts Doğru mu yanlış mı?"]);
+  },
+);
+
+it.each(["Evet, hız ve sürat aynı şeydir.", "Evet. Hız ve sürat aynı şeydir.",
+  "Doğru! Hız ve sürat aynı şeydir.", "Evet. Doğru. Hız ve sürat aynı şeydir."])(
+  "hatalı tanımdan önce yanlış onayı parçalı akıştan da çıkarır · %s", async reply => {
+    const { calls, events } = await turn("Hız ve sürat aynı mıdır?", { reply });
+    const corrected = checkSpokenClaim("Hız ve sürat aynı şeydir.").text;
+    expect(calls.filter(c => c.startsWith("tts "))).toEqual(corrected.split(". ").map((s, i) => "tts " + s + (i ? "" : ".")));
+    expect(events.at(-1)).toEqual({ t: "done", text: corrected });
+    expect(events.filter(e => e.t === "audio_chunk")).toHaveLength(1);
+  },
+);
+
+it("tek kalan ya da doğru anlatımı başlatan onayı tam bir kez okur", async () => {
+  for (const reply of ["Evet.", "Doğru. Sürat yön içermez.", "Evet, sürat yön içermez."]) {
+    const { calls, events } = await turn("Sürat yönsüz müdür?", { reply });
+    expect(calls.filter(c => c.startsWith("tts ")).map(c => c.slice(4)).join(" ")).toBe(reply);
+    expect(events.at(-1)).toEqual({ t: "done", text: reply });
+  }
+});
+
+it("tahta önce gelse bile hatalı açıklamayı başlık, özet, kavram veya formüle taşımaz", async () => {
+  for (const card of ["concept|Örnek|Hız ve sürat aynı şeydir.", "concept|Hız ve sürat aynı şeydir|Hareket",
+    "summary|Özet|İlk satır;Yoğunluk birim hacimdeki ağırlıktır.",
+    "formula|Hesap|Ortalama sürat (hız) = toplam yol ÷ süre"]) {
+    const reply = "[[tahta|" + card + "]]\nSürat yön içermez.";
+    const { events } = await turn("Tahtada anlat.", { reply });
+    expect(events.filter(e => e.t === "card"), card).toHaveLength(0);
+    expect(events.at(-1)).toEqual({ t: "done", text: "Sürat yön içermez." });
+  }
+  const valid = await turn("Tahtada anlat.", { reply: "[[tahta|concept|Konu|Sürat yön içermez.]]\nHareketi inceleyelim." });
+  expect(valid.events.filter(e => e.t === "card")).toHaveLength(1);
+});
+
+it("aynı birimdeki büyüklükler için ipucunda yol ve yer değiştirmeyi karşılaştırır", async () => {
+  const { calls } = await turn("Çözümü verme, sadece ipucu.", { reply: "Evet. Hız ve sürat aynı şeydir." });
+  const tts = calls.filter(c => c.startsWith("tts "));
+  expect(tts).toHaveLength(1);
+  expect(tts[0]).toContain("yer değiştirmeyi");
+  expect(tts[0]).not.toContain("birim");
 });

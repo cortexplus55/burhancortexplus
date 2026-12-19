@@ -92,3 +92,18 @@ it("iki farklı ölçek veya yinelenen hedefte ikinci bir sonuç varsayılmaz", 
   expect(provesNumericPair(count + " ve toplam kırk kişi", repeated.criteria, group.question)).toBe(false);
   expect(provesNumericPair("Genel ortalama altmış ve ortalama 60 puan.", ["Genel ortalama 60 puan", "Yeni ortalama 60 puan"], group.question)).toBe(false);
 });
+
+it("birime ek gelince megametreyi milimetre olarak kabul etmez", () => {
+  const item = {
+    question: "1:2 ölçekte 1 mm gerçekte kaç milimetredir ve 8 mm planda kaç milimetredir?",
+    criteria: ["1 mm gerçekte 2 mm", "8 mm planda 4 mm"],
+    source: "Plandaki bir milimetre gerçekte iki milimetredir.",
+  };
+  const end = "ikinci uzaklığı dört milimetre çizerim.";
+  const correct = "İlki iki mmye karşılık gelir";
+  expect(provesNumericPair(correct + ", " + end, item.criteria, item.question)).toBe(true);
+  for (const claim of ["İlki iki Mmye karşılık gelir", "İlki 2 Mmdir", "İlki 2 MMdir"]) {
+    expect(provesNumericPair(claim + ", " + end, item.criteria, item.question)).toBe(false);
+    expect(evaluate(item, [claim, end])?.correct).not.toBe(true);
+  }
+});
