@@ -14,6 +14,8 @@ const resume = /^(?:(?:peki|evet|hadi|tamam|simdi|anladim|derse|az onceki soruya
 const noQuiz = /\b(?:soru sorma|soru sormani istemiyorum|soru istemiyorum|soru sormadan|test (?:yapma|etme|istemiyorum)|alistirma istemiyorum|sadece (?:anlat|acikla|dinlemek istiyorum)|dont quiz me|no (?:test|quiz|questions)|just explain)\b/u;
 const askQuiz = /\b(?:soru sor|beni (?:sina|test et)|test (?:istiyorum|edelim|yap)|alistirma (?:istiyorum|yapalim|ver)|anladigimi test et|quiz me|test me)\b/u;
 const simplify = /\b(?:anlamadim|anlamiyorum|anlayamadim|oturmadi|kafam karisti|karistiriyorum|kafama yatmadi|tekrar (?:anlat|acikla)|(?:daha )?(?:basit|kolay|sade) (?:anlat\w*|acikla\w*|bir ornek)|(?:baska|farkli|gunluk|somut)(?: bir)? ornekle\w*|ornek verir misin|gundelik (?:bir )?ornek|gunluk hayattan|i dont (?:get it|understand)|explain (?:again|more simply)|another example)\b/u;
+// A request for a shorter demonstration is not another answer to the last exercise.
+const singleStep = /\b(?:(?:tek(?: bir)?|sadece bir|yalnizca bir) (?:hesapla|hesap ile|islemle|islemde|islem ile|esitlikle|formulle) (?:acikla|goster|anlat|ozetle|coz)(?:r|ir|er|ur|y?[ae]bilir|s[ae]n[ae])?|(?:show|explain|solve)(?: it| this)? (?:in|with) (?:one|a single) (?:calculation|equation|operation))\b/u;
 const newTopic = /\b(?:baska (?:bir )?(?:derse|konuya) gec(?:elim|iyorum|ebiliriz|er misin)?|konuyu degistir(?:elim|iyorum|ebiliriz|ir misin)?|yeni konu|change (?:the )?subject|switch topics)\b/u;
 const clarify = /^(?:(?:peki|ama|yani|tamam|o zaman|iyi de|orasi|orada|burasini|burayi|orayi|ikincisini|ikinciyi|onu|bunu|su kismi|bu kismi|son adimi|ikinci adimi) )*(?:neden|niye|nasil|neden oyle|nasil yani|neden boyle|nereden geldi|nereden cikti|ne demek|bir daha|acar misin|aciklar misin|anlatir misin|why|how so|what do you mean)$/u;
 const referent = /\b(?:(?:o|bu|su) (?:adim\w*|kisim\w*|ornek\w*|islem\w*)|orayi|burayi|burasini|orasini|ikincisini|ikinciyi|son dedigini|son adim\w*|that part|the second step)\b/u;
@@ -60,6 +62,7 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   const hasContext = recent.some(t => t.role === "assistant" && typeof t.content === "string" && t.content.trim() &&
     !/^merhaba(?: \w+)? seni dinliyorum ne sormak istersin$/u.test(fold(t.content)));
   const noQuestions = noQuiz.test(text);
+  const oneStep = singleStep.test(text);
   const onBoard = board.test(text) && !/\b(?:gosterme|kullanma|anlatma|yazma|cizme|istemiyorum)\b/u.test(text);
   const noBoard = /\b(?:tahta\w* (?:istemiyorum|kullanma|acma|gosterme|yazma|cizme)|tahtasiz)\b/u.test(text);
   const previousPreference = prior.find(t => noQuiz.test(t) || askQuiz.test(t) || newTopic.test(t));
@@ -83,7 +86,7 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   } else if (clarify.test(text) || (hasContext && detail.test(text)) || (referent.test(text) && /\b(?:nasil|neden|acar misin|acikla\w*|anlat\w*|anlam\w*)\b/u.test(text))) {
     cue = hasContext ? "clarify" : "missing";
   } else if (onBoard) cue = "board";
-  else if (noQuestions || noBoard) cue = "explain";
+  else if (noQuestions || noBoard || oneStep) cue = "explain";
   else return null;
 
   const avoidQuiz = noQuestions || Boolean(previousPreference && noQuiz.test(previousPreference));
@@ -91,12 +94,14 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   const instruction = [
     "Bu turda puan verme. Güvenlik ve kaynak kurallarını koru.",
     guidance[cue],
+    oneStep && ["explain", "simpler", "retry", "board", "recheck", "clarify"].includes(cue)
+      ? "Yalnız tek bir hesap göster. Sonucu açıklayan ilişkiyi tek eşitlikte kur, nedenini bir cümleyle belirt. İkinci işlem, örnek veya alıştırma ekleme." : "",
     canShow ? "Öğrencinin dışladığı örnek türünü kullanma. Benzetmede birimleri, oranları ve neyin sabit kaldığını denetle." : "",
     avoidQuiz && !["missing", "pause"].includes(cue) ? "Öğrenci soru istemedi. Alıştırma ya da takip sorusu ekleme." : "",
     noBoard ? "Tahta kartı ekleme." : "",
     canShow && medium === "voice" && !noBoard && (onBoard || cue === "retry")
       ? "Soru sormuyorsan ve kart hakkın varsa örnekteki tek ilişkiyi bir tahta kartıyla göster." : "",
-    canShow && medium === "text" && !noBoard && (onBoard || cue === "retry")
+    canShow && !oneStep && medium === "text" && !noBoard && (onBoard || cue === "retry")
       ? "İki kısa satırla veya küçük bir tabloyla somutlaştır. Araç açtığını iddia etme." : "",
   ].filter(Boolean).join(" ");
   return { cue, instruction };

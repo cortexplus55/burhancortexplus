@@ -28,6 +28,23 @@ describe("Araya giren öğrencinin son niyeti", () => {
     expect(result?.instruction).toContain("puan verme");
   });
 
+  it("tek işlem talebini eski sorunun cevabı saymaz, ipucu sınırını ve açık çözüm tercihini korur", () => {
+    for (const text of ["Yanlış mı, tek bir hesapla açıklar mısın?", "Tek işlemle göster.", "Explain it in one equation."]) {
+      for (const mode of ["text", "voice"] as const) {
+        const turn = readTeacherDialogue(text, explanation, mode);
+        expect(turn?.cue).toBe("explain");
+        expect(turn?.instruction).toContain("tek eşitlikte");
+        expect(turn?.instruction).toContain("puan verme");
+      }
+    }
+    const short = readTeacherDialogue("Hâlâ anlamadım. Tek hesapla göster.", [learner("Anlamadım."), teacher("İki alan düşün.")]);
+    expect(short?.instruction).toContain("tek eşitlikte");
+    expect(short?.instruction).not.toContain("İki kısa satırla");
+    expect(readTeacherDialogue("Cevabı söyleme, tek hesapla göster.", explanation)?.cue).toBe("hint");
+    expect(readTeacherDialogue("Tek işlemle çözümü göster.", explanation)).toBeNull();
+    expect(readTeacherDialogue("Ben tek işlemle çözdüm.", explanation)).toBeNull();
+  });
+
   it("bir ara sorudan sonra öğrencinin belirttiği aşamaya geri döner", () => {
     const history = [...explanation, learner("Kısaca birim ne demek?"), teacher("Ölçüyü ifade ettiğin büyüklük.")];
     const move = readTeacherDialogue("Önceki örneğe dönelim, bunu orada göster.", history);
