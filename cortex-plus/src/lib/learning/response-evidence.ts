@@ -13,7 +13,7 @@ const normalize = (s: string) => s.normalize("NFC").toLocaleLowerCase("tr")
 export function asksForSupport(text: string): boolean {
   const s = normalize(text);
   return /[?？]/u.test(s) ||
-    /(?:^|\s)(?:bilmiyorum|anlamadım|anlayamadım|açıklar mısın|tekrar anlat|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|i don't know|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
+    /(?:^|\s)(?:bilmiyorum|anlamadım|anlamıyorum|anlayamadım|tekrar açıkla|bana anlat|açıklar mısın|tekrar anlat|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|[iı] don't (?:know|understand)|[iı] do not (?:know|understand)|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
 }
 
 export function needsClarification(text: string): boolean {
