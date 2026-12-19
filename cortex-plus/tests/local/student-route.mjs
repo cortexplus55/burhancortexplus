@@ -557,7 +557,15 @@ try {
     if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
     else await runGeneral({ ...runner, record: (await preparePractice())[0] });
   } else browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  if (visual) {
+  if (process.argv.includes("--notebook")) {
+    assert.ok(!integrated && !voice && !closed && !visual);
+    const { notebook } = await import("./notebook.mjs");
+    for (const spec of (process.env.CP_NOTEBOOK_SIZES || "360,390,430,360+,390+,430+,900").split(",")) {
+      const width = parseInt(spec, 10);
+      state = fixture({ ...subjects[2], width }, width);
+      await notebook({ browser, state, base, api, nodeApi, width, large: spec.endsWith("+") });
+    }
+  } else if (visual) {
     assert.ok(!integrated && !voice && !closed && process.env.CP_CAPTURE);
     for (const width of [360, 390]) await exercise(browser, { ...subjects[2], width }, width);
   } else if (process.argv.includes("--dated-stream")) {

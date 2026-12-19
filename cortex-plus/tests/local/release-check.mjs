@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 // Isolated Next and real local source bytes. Never submit registration,
@@ -180,7 +180,12 @@ export async function releaseCheck(args, fresh) {
       assert.equal(source.hash,"#page=1");
       const original = await ctx.request.get(source.href,{maxRedirects:0});
       assert.equal(original.status(),200);
-      assert.deepEqual(await original.body(),pdf);
+      const uploaded = await original.body();
+      assert.deepEqual(uploaded,pdf);
+      // Opt-in handoff of this known fixture only. Never retain arbitrary source material.
+      if (width===360 && process.argv.includes("--notebook-source") && process.env.CP_CAPTURE) {
+        await writeFile(join(process.env.CP_CAPTURE,"biology.pdf"),uploaded,{flag:"wx"});
+      }
       await capture(page,"anlatim-"+width);
       const player = page.locator(".cp-exam-node article.als");
       assert.equal(await player.count(),1);

@@ -61,10 +61,22 @@ jobs:
           done
       - name: PDF ile sınavsız ders ve geri dönüş (kendi referansı yok)
         working-directory: candidate/cortex-plus
-        run: CP_CAPTURE="$RUNNER_TEMP/student" node --conditions=react-server tests/local/student-route.mjs --upload --release-check
+        run: CP_CAPTURE="$RUNNER_TEMP/student" node --conditions=react-server tests/local/student-route.mjs --upload --release-check --notebook-source
       - name: Tarihli dersin aynı adımlarında birebir piksel eşleşmesi
         working-directory: candidate/cortex-plus
         run: node tests/local/lesson-pixels.mjs "$RUNNER_TEMP/reference" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/diff"
+      - name: Canlı Defter • yüklenen PDF, geri bildirim ve uzun zaman çizelgesi
+        working-directory: candidate/cortex-plus
+        run: |
+          set -eu
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+          export CP_NOTEBOOK_PDF="$RUNNER_TEMP/student/biology.pdf"
+          export CP_NOTEBOOK_SIZES="360,390,430,360+,390+,430+"
+          node --conditions=react-server tests/local/student-route.mjs --notebook
+          CP_NOTEBOOK_SIZES="$CP_NOTEBOOK_SIZES,900" node --conditions=react-server tests/local/student-route.mjs --notebook --history
       - name: Yalnız başarısız denetimin sentetik farkı
         if: failure()
         uses: actions/upload-artifact@v4
