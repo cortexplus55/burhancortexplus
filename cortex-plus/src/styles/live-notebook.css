@@ -604,6 +604,10 @@
 }
 /* Sabit uç sözcüğün altında kalır. Bir sonraki sözcüğü kapatmaz. */
 .als-live .lw-narrating .lw-pen svg {
-  transform: rotate(83deg) scale(0.58);
+  transform: rotate(47deg) scale(0.65);
   filter: none;
+}
+
+.als-live .lw-narrating .lw-pen.lw-pen-beside svg {
+  transform: scale(0.9);
 }

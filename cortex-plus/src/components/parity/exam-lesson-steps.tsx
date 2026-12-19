@@ -365,6 +365,7 @@ function LessonBlocks({
   topicHint,
   idBase,
   expandExample,
+  narrating = false,
   live = false,
 }: {
   blocks: PlayBlock[];
@@ -372,6 +373,8 @@ function LessonBlocks({
   topicHint: string;
   idBase: string;
   expandExample?: boolean;
+  /** Örneği yalnız ses açıkken sözcüklere böl. Sessiz yazımda kart tek parça kalır. */
+  narrating?: boolean;
   /** Canlı Defter: anlatım metni kelime kelime yazılır (kutular tek parça açılır). */
   live?: boolean;
 }) {
@@ -453,7 +456,7 @@ function LessonBlocks({
               </aside>
             );
           case "example":
-            return <LiveWords key={key} on={live}><ExampleBlock example={block.example} topicHint={topicHint} expand={expandExample} /></LiveWords>;
+            return <LiveWords key={key} on={narrating}><ExampleBlock example={block.example} topicHint={topicHint} expand={expandExample} /></LiveWords>;
           case "exam_trap_card":
             return <ExamTrapCard key={key} trap={block.trap} topicHint={topicHint} />;
           case "memory_hook_card":
@@ -2041,11 +2044,12 @@ export function ExamLessonSteps({
               source={step.source}
               topicHint={mathTopicHint}
               idBase={`als-d-${index}`}
+              narrating={voice.active}
               live={liveOn}
             />
           ) : null}
 
-          {upcomingExample?.type === "example" && <LiveWords on={liveOn}><ExampleBlock example={upcomingExample.example} topicHint={mathTopicHint} expand /></LiveWords>}
+          {upcomingExample?.type === "example" && <LiveWords on={voice.active}><ExampleBlock example={upcomingExample.example} topicHint={mathTopicHint} expand /></LiveWords>}
           {step.kind === "example" ? (
             <>
               {step.givens?.length ? (
@@ -2448,6 +2452,7 @@ export function ExamLessonSteps({
                   blocks={splitAtCheck(step.blocks).after}
                   topicHint={mathTopicHint}
                   idBase={`als-d-${index}-after`}
+                  narrating={voice.active}
                   live={liveOn}
                 />
               </div>

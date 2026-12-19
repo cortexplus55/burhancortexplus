@@ -172,8 +172,22 @@ export function createLiveEngine(
     const block = el.classList.contains("lw-block");
     // Cümlenin devamı zaten görünür. Kalemi satır arasına, etkin sözcüğün altına koy.
     const rawX = (reading ? rect.left + rect.width / 2 : block ? rect.left + Math.min(rect.width, 24) : rect.right + 1) - box.left;
-    const x = Math.max(0, Math.min(rawX, box.width - 18));
-    const y = rect.bottom - box.top + (reading ? 2 : 0);
+    let x = Math.max(0, Math.min(rawX, box.width - 18));
+    let y = rect.bottom - box.top + (reading ? 1 : 0);
+    // Etiket kutusu satırın tamamına yayılır. Mürekkep ucunu açıklamanın
+    // üstüne indirmek yerine son satırın gerçek metin bitişine yerleştir.
+    let beside = false;
+    if (reading && el.matches(".als-diagram-label, .als-flow-title, .als-flow-detail")) {
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(el);
+      const end = Array.from(range.getClientRects()).at(-1);
+      if (end && end.right + 20 <= Math.min(box.right, rect.right + 6)) {
+        x = end.right - box.left + 3;
+        y = end.bottom - box.top;
+        beside = true;
+      }
+    }
+    if (reading) pen.classList.toggle("lw-pen-beside", beside);
     pen.style.transform = `translate3d(${(x - PEN_TIP.x).toFixed(1)}px, ${(y - PEN_TIP.y).toFixed(1)}px, 0)`;
     pen.classList.add("is-on");
   }
@@ -368,6 +382,7 @@ export function createLiveEngine(
         if (narration !== track) return;
         narration = null;
         resize?.disconnect();
+        pen?.classList.remove("lw-pen-beside");
         resetMarks();
         scope.classList.remove("lw-narrating");
         listen(false);

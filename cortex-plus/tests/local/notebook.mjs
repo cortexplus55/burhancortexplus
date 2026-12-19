@@ -387,6 +387,18 @@ export async function notebook({ browser, state, base, api, nodeApi, width, larg
       }, history);
       assert.ok(anchor.expected && anchor.marked?.includes(anchor.expected), JSON.stringify(anchor));
       await page.locator(".lw-pen.is-on").waitFor();
+      if (history) {
+        // Tarihin kalem ucu alttaki açıklamaya değmemeli.
+        const aligned = await page.evaluate(() => {
+          const mark = document.querySelector(".als-timeline .lw-spoken");
+          const nib = document.querySelector(".lw-pen.is-on .lw-pen-body").getBoundingClientRect();
+          const next = mark.nextElementSibling.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(mark);
+          return nib.left >= range.getBoundingClientRect().right && nib.bottom <= next.top + 1;
+        });
+        assert.ok(aligned, "timeline nib must be beside the date, clear of the description");
+      }
       await page.waitForTimeout(450);
       const visual = await page.evaluate(() => {
         const marker = document.querySelector(".lw-spoken").getBoundingClientRect();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { LoaderCircle, Pause, Play, Square, Volume2 } from "lucide-react";
 import type { NarrationTrack } from "./live-engine";
 import { planNotebookVoice } from "./voice-plan";
@@ -57,11 +58,15 @@ export function useNotebookVoice(
 
   function play() {
     if (session.current || !enabled) return;
+    // Okuma sırasında örneğin metni de işaretlenebilir olmalı. İlk isteği
+    // dokunuşun içinde tut, kalemi yerleştirmeden önce sözcükleri çiz.
+    flushSync(() => setStatus("loading"));
     const track = begin();
-    if (!track) return;
+    if (!track) return setStatus("idle");
     const plan = planNotebookVoice(track.elements);
     if (!plan.length) {
       track.release();
+      setStatus("idle");
       setMessage("Bu adımda okunacak anlatım yok.");
       return;
     }
@@ -115,7 +120,6 @@ export function useNotebookVoice(
     });
     session.current = { player, track };
     setMessage("");
-    setStatus("loading");
     player.setRate(rate);
     player.start();
   }
