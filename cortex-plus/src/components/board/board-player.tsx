@@ -493,7 +493,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
           <p className="cx-board-title">{BOARD_COPY.title}</p>
           {demo ? <span className="cx-board-badge">{BOARD_COPY.demoKicker}</span> : null}
         </div>
-        {onInterrupt && <button type="button" className="lp-interrupt" onClick={() => {
+        {onInterrupt && <button type="button" className="cx-board-ctl cx-board-speed" onClick={() => {
           if (!paused && !ended) togglePlay();
           onInterrupt();
         }}>Araya gir</button>}

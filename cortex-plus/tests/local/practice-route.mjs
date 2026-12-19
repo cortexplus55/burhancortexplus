@@ -155,7 +155,7 @@ export async function runPractice({ browser, base, api, nodeApi, state, subject,
     await click("Devam et");
     await see(definition.apply.check.prompt);
     assert.equal(await page.getByRole("button", { name: "Tahtada anlat" }).count(), 0);
-    assert.equal(await page.locator(".lp-step article a").count(), 0);
+    assert.equal(await page.locator(".lp-step article a:not(.als-icon)").count(), 0);
     const first = ["Kırmızı ışık yansır.", "5", "Olay sırasında yazılmıştır."][index];
     await input.fill(first);
     await page.reload();
@@ -241,8 +241,8 @@ export async function runPractice({ browser, base, api, nodeApi, state, subject,
     await daily.click();
     await see(definition.transfer.check.prompt);
     assert.equal(await input.inputValue(), "");
-    assert.equal(await page.locator(".lp-step article a").count(), 0);
-    assert.equal(await page.locator(".lp-open").count(), 0);
+    assert.equal(await page.locator(".lp-step article a:not(.als-icon)").count(), 0);
+    assert.equal(await page.getByRole("button", { name: /tahta|öğretmenle konuş|dinle/i }).count(), 0);
     await answer(["Yeşil filtre, çünkü yeşil daha çok yansır.", "24", "O dönemde tutulmuştur."][index]);
     await see("Konu özeti");
     await see("En az 24 saat sonra");

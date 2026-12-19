@@ -202,11 +202,15 @@ export default async function ExamPrepDetailPage({
     const lesson = await generalLessonEntry(service, user.id, prepId, prep.document_id).catch(() => null);
     return (
       <ParitySorShell {...shell} chrome="focus" backHref="/ogretmen">
-        <section className="mx-auto w-full max-w-xl p-6">
-          <h1 className="mb-4 text-2xl font-bold">{lesson?.title ?? "Ders yolu şu an açılamıyor"}</h1>
-          {lesson ? <a className="cp-exam-continue cp-exam-continue--primary min-h-11" href={lesson.href}>Derse başla</a> :
-            <a className="cp-exam-continue min-h-11" href={"/deneme-sinavlari/" + prepId}>Yeniden dene</a>}
-        </section>
+        <div className="cp-exam-page cp-exam-node">
+          <article className="cp-exam-setup-card">
+            <p className="cp-lesson-kicker">Sınavsız öğren</p>
+            <h1>{lesson?.title ?? "Ders yolu şu an açılamıyor"}</h1>
+            {lesson && <p className="text-sm text-[var(--cp-muted)]">{lesson.file} · s. {lesson.page}</p>}
+            {lesson ? <a className="cp-exam-continue cp-exam-continue--primary min-h-11" href={lesson.href}>Derse başla</a> :
+              <a className="cp-exam-continue min-h-11" href={"/deneme-sinavlari/" + prepId}>Yeniden dene</a>}
+          </article>
+        </div>
       </ParitySorShell>
     );
   }

@@ -119,10 +119,10 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
         <input type="number" min={1} max={100} inputMode="numeric" className="apw-tile min-h-11 w-full" value={page}
           disabled={busy} onChange={e => { revise(); setPage(e.target.value); }} />
       </label>
-      <fieldset disabled={busy} className="mt-3">
+      <fieldset disabled={busy} className="mt-3 flex flex-wrap gap-2">
         <legend>Amacın ne? (isteğe bağlı)</legend>
         {Object.entries({understand: "Anlamak", use: "Uygulamak", compare: "Karşılaştırmak"}).map(([id, name]) =>
-          <button type="button" className="apw-tile min-h-11 px-2" key={id} aria-pressed={goal === id}
+          <button type="button" className={goal === id ? "apw-tile apw-tile--on min-h-11" : "apw-tile min-h-11"} key={id} aria-pressed={goal === id}
             onClick={() => { revise(); setGoal(goal === id ? "" : id); }}>{goal === id && "✓ "}{name}</button>)}
       </fieldset>
       <label className="mt-3 block">Konuyu ne kadar tanıyorsun?
@@ -142,9 +142,11 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
         Örnekten sonra soru sorma
       </label>
       {error && <p role="alert" className="mt-3">{error}</p>}
-      <button type="button" className={attached ? "mt-3 min-h-12 w-full rounded-full bg-white font-bold text-[#181835]" : "apw-cta"} disabled={!selection || busy || !Number.isInteger(+page) || +page < 1 || +page > 100} onClick={start}>
-        {busy ? "Dosya doğrulanıyor…" : "PDF ile öğren"}
-      </button>
+      <div>
+        <button type="button" className="apw-cta" disabled={!selection || busy || !Number.isInteger(+page) || +page < 1 || +page > 100} onClick={start}>
+          {busy ? "Dosya doğrulanıyor…" : "PDF ile öğren"}
+        </button>
+      </div>
       {!busy && (close ? <button type="button" className="min-h-11 w-full" onClick={close}>Sohbete dön</button> : <Link className="apw-back min-h-11" href="/deneme-sinavlari/olustur"><CtaArrow direction="back" />Geri dön</Link>)}
     </section>
   );

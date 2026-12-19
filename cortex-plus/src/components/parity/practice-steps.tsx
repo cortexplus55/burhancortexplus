@@ -12,7 +12,10 @@ import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import type { InlineBoard, PracticeView } from "@/lib/learning/local-practice/types";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { NODE_URL } from "./exam-node/use-node-lifecycle";
-import "./practice-steps.css";
+import { ExamLessonSteps } from "./exam-lesson-steps";
+import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
+import { CtaArrow } from "@/components/ui/cta-arrow";
+import "@/styles/teacher-v3.css";
 
 type Props = { prepId: string; nodeId: string; attemptId: string; generationId: string;
   initial: PracticeView; lesson: PublicLessonV3 };
@@ -38,7 +41,7 @@ function Board({ data, close, href, teacher, interrupt, suspended }: {
     };
   }, [data]);
   return (
-    <dialog ref={ref} className="lp-board" aria-label={teacher + " ile tahtada anlatım"}
+    <dialog ref={ref} className="lp-board m-0 h-dvh max-h-dvh w-screen max-w-full border-0 bg-transparent p-0" aria-label={teacher + " ile tahtada anlatım"}
       onCancel={(event) => { event.preventDefault(); close(); }}>
       {audio !== undefined && <BoardPlayer suspended={suspended} onInterrupt={interrupt} teacherName={teacher} model={data.model} audio={audio}
         closeHref={href} onClose={close} returnLabel="Derse dön" notice={audio ? "Örnek ses" : "Sessiz anlatım"} />}
@@ -69,42 +72,32 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const [warning, setWarning] = useState("");
   const [conflict, setConflict] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const pending = useRef<{ body: string; id: string } | null>(null);
   const showing = useRef<AbortController | null>(null);
-  const panel = useRef<HTMLElement>(null);
-  const article = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const viewport = window.visualViewport;
-    const scroller = article.current;
-    // Keyboard changes can arrive after focus. Keep the actual input inside
-    // the scrollable area between the header and the fixed action, without
-    // scrolling the underlying page or trapping manual scrolling.
-    function revealAnswer() {
-      const input = scroller?.querySelector("textarea:focus");
-      if (!scroller || !input) return;
-      const field = input.getBoundingClientRect();
-      const bounds = scroller.getBoundingClientRect();
-      if (field.bottom > bounds.bottom - 12) scroller.scrollTop += field.bottom - bounds.bottom + 12;
-      else if (field.top < bounds.top + 12) scroller.scrollTop += field.top - bounds.top - 12;
+    const root = panel.current;
+    function reveal() {
+      const input = root?.querySelector("textarea:focus");
+      if (!root || !input) return;
+      const bounds = input.getBoundingClientRect();
+      const top = root.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      const action = root.querySelector("footer");
+      const bottom = action?.getBoundingClientRect().bottom ?? bounds.bottom;
+      const visible = (viewport?.height ?? window.innerHeight) + (viewport?.offsetTop ?? 0);
+      if (bounds.top < top || bottom > visible) {
+        const fits = bottom - bounds.top <= visible - top;
+        const delta = fits && bounds.top >= top ? Math.min(bottom - visible + 12, bounds.top - top - 8) : bounds.top - top - 8;
+        window.scrollBy({ top: delta, behavior: "instant" });
+      }
     }
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(revealAnswer);
-    if (scroller) observer?.observe(scroller);
-    scroller?.addEventListener("focusin", revealAnswer);
-    function resize() {
-      if (!viewport || !panel.current || viewport.scale !== 1) return;
-      panel.current.style.height = viewport.height + "px";
-      panel.current.style.top = viewport.offsetTop + "px";
-    }
-    resize();
-    viewport?.addEventListener("resize", resize);
-    viewport?.addEventListener("scroll", resize);
+    root?.addEventListener("focusin", reveal);
+    viewport?.addEventListener("resize", reveal);
     return () => {
       showing.current?.abort();
-      observer?.disconnect();
-      scroller?.removeEventListener("focusin", revealAnswer);
-      viewport?.removeEventListener("resize", resize);
-      viewport?.removeEventListener("scroll", resize);
+      root?.removeEventListener("focusin", reveal);
+      viewport?.removeEventListener("resize", reveal);
     };
   }, []);
   const phase = step.phase;
@@ -129,7 +122,8 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const example = lesson.screens[1]?.blocks[0];
   const result = phase === "result" || phase === "report";
   useEffect(() => {
-    heading.current?.focus();
+    const root = panel.current;
+    if (root && root.getBoundingClientRect().top < 0) root.scrollIntoView?.({ block: "start", behavior: "instant" });
     try {
       // Older builds used the revision. A teacher change bumps it without changing the prompt.
       const saved = sessionStorage.getItem(key);
@@ -214,99 +208,122 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const file = step.file + " · s. " + step.page;
   const canAsk = step.uploaded && step.teacherId && !step.prompt && !result;
   const ask = canAsk && !busy && !conflict && !talk ? interrupt : undefined;
+  // Only the current, already authorized blocks go to LessonV3. In particular,
+  // never include a worked solution, notes or a future prompt during transfer.
+  const block = phase === "intro" && intro?.type === "text" ? intro :
+    phase === "example" && example?.type === "example" ? example : null;
+  const screen: PublicLessonV3 = { format: 3, title: lesson.title, screens: [{
+    heading: titles[phase], concept: step.concept, blocks: block ? [block] : [],
+  }] };
+  const delayed = phase === "transfer" || phase === "report";
+  const total = delayed ? 2 : 4;
+  const current = result ? total : phase === "intro" || delayed ? 1 : phase === "example" ? 2 : 3;
+  const listen = spoken && !board && !talk && <Listen key={key} text={spoken} position={key + ":sentence"} />;
+  const toolbar = <>
+    {step.teacherId && <TeacherFace character={teacherCharacter(step.teacherId)} />}
+    <span className="als-count">{step.teacherName ?? "Bilge"} · {step.concept}</span>
+    {step.uploaded && step.teacherId && <button className="als-brief-reopen min-h-11!" type="button" aria-expanded={choosing}
+      disabled={busy || conflict || talk} onClick={() => setChoosing(!choosing)}>Değiştir</button>}
+    {choosing && <fieldset className="als-toolbar" disabled={busy || conflict || talk}>
+      <legend>Yalnız bu dersin öğretmeni</legend>
+      {step.teacherReason && <p className="als-hint">{step.teacherReason}</p>}
+      <button type="button" className="als-brief-reopen min-h-11!" aria-pressed={!step.override}
+        onClick={() => void send("teacher", false, "auto")}>Ders tercihine dön · otomatik</button>
+      {TEACHER_CHARACTERS.map(person =>
+        <button className="als-brief-reopen min-h-11!" type="button" key={person.id} aria-pressed={step.override === person.id}
+          onClick={() => void send("teacher", false, person.id)}><TeacherFace character={person} />{person.name}</button>)}
+    </fieldset>}
+    {!step.prompt && (step.sourceHref
+      ? <ExternalAnchor className="als-brief-reopen min-h-11! break-all" href={step.sourceHref} icon>{file}</ExternalAnchor>
+      : <small>{file}</small>)}
+  </>;
+  const lead = <>
+    {step.reasonText && <p className="als-hint">{step.reasonText}</p>}
+    {step.opening && <p className="als-body">{step.opening}</p>}
+    {step.listen && listen}
+    {phase === "repair" && !step.uploaded && <p className="als-body">Yanıtında şu nokta karıştı.</p>}
+    {step.feedback && <p className="als-body">{step.feedback}</p>}
+  </>;
+  const tools = <>
+    {step.prompt && <section className="als-check">
+      <label className="als-check-prompt">{step.prompt}
+        <textarea className="als-write" rows={3} maxLength={600} value={draft} disabled={busy || conflict}
+          onChange={(event) => edit(event.target.value)} />
+      </label>
+    </section>}
+    {result && <>
+      <h2 className="als-subhead">{step.concept}</h2>
+      {!step.deferred && <p className="als-body">{evidenceText[step.evidence]}</p>}
+      {step.outcomes && <ul className="als-list" aria-label="Yanıtların">
+        {(["apply", "retry", "transfer"] as const).map(name =>
+          <li key={name}>{{apply: "İlk bağımsız yanıt", retry: "Destek sonrası", transfer: "24 saat sonra"}[name]}
+            {" · "}{step.outcomes?.[name] === undefined ? "Ölçülmedi" : step.outcomes[name] ? "Doğru" : "Yanlış"}</li>)}
+        {step.assisted && <li>Yardım istedin. Bu bir yanlış sayılmadı.</li>}
+      </ul>}
+      {step.uploaded && <Link prefetch={false} className="als-brief-reopen min-h-11!" href="/deneme-sinavlari/olustur?mod=sinavsiz">Yeni konu veya sayfa seç</Link>}
+      {step.uploaded && <a className="als-brief-reopen min-h-11!" href={"/araclar?ders=" + prepId}>Çalışma Stüdyosu</a>}
+      {step.dueAt && <p className="als-body">Kalıcılığı görmek için <time dateTime={new Date(step.dueAt).toISOString()}>
+        {new Date(step.dueAt).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</time> sonrasında
+        ana sayfada farklı bir soru açılacak.</p>}
+      <small>Bu sonuç yalnız bu kavramı kapsar.</small>
+    </>}
+    {warning && <p role="alert" className="als-hint">{warning}</p>}
+  </>;
+  const actions = <footer className="mt-auto">
+    {conflict ? <a className="als-cta" href={path}>Güncel adıma dön</a> : result ? <a className="als-cta" href="/ogretmen">Ana sayfaya dön</a> :
+      <button className="als-cta" type="button" disabled={busy || talk || (!!step.prompt && !draft.trim())} aria-busy={busy}
+        onClick={() => void send(step.prompt ? "submit" : "next")}>
+        {busy ? "Bekle…" : step.prompt ? "Yanıtı kontrol et" : step.skipCheck ? "Ölçmeden bitir" : phase === "repair" ? "Yeni örneği dene" :
+          step.uploaded && phase === "intro" ? "Örneği gör" : "Devam et"}
+        {!busy && <CtaArrow direction="enter" />}
+      </button>}
+  </footer>;
+  const options = <>
+    {step.uploaded && !step.listen && listen}
+    {ask && <button type="button" className="als-brief-reopen min-h-11!" onClick={ask}>Öğretmenle konuş</button>}
+    {step.board && <button type="button" className="als-brief-reopen min-h-11!" disabled={busy || conflict || talk} ref={opener}
+      onClick={(event) => void send("board", !event.isTrusted)}>{step.prompt ? "Soruyu tahtada gör" :
+        phase === "repair" ? "Bu kısmı tahtada gör" : "Tahtada anlat"}</button>}
+    {step.uploaded && step.prompt && !busy && !board && !conflict &&
+      <LessonDictation key={key} draft={draft} edit={edit} />}
+    {step.uploaded && phase === "apply" && (
+      <button type="button" className="als-brief-reopen min-h-11!" disabled={busy || conflict} onClick={() => void send("help")}>
+        Anlamadım, farklı anlat
+      </button>
+    )}
+    {step.uploaded && !step.skipCheck && ["apply", "repair", "retry"].includes(phase) && (
+      <button type="button" className="als-brief-reopen min-h-11!" disabled={busy || conflict} onClick={() => void send("defer")}>
+        Uygulamayı geç
+      </button>
+    )}
+  </>;
   return (
-    <section ref={panel} className="lp-step" aria-labelledby="lp-title">
-      <header>
-        <span>{step.teacherName ?? "Bilge"} · {step.concept}</span>
-        {step.uploaded && step.teacherId && <button className="lp-change" type="button" aria-expanded={choosing}
-          disabled={busy || conflict || talk} onClick={() => setChoosing(!choosing)}>Değiştir</button>}
-        <a href={"/deneme-sinavlari/" + prepId} aria-label="Dersi kapat">Kapat</a>
-      </header>
-      <article ref={article}>
-        {choosing && <fieldset disabled={busy || conflict || talk}>
-          <legend>Yalnız bu dersin öğretmeni</legend>
-          <button type="button" className="lp-open" aria-pressed={!step.override}
-            onClick={() => void send("teacher", false, "auto")}>Ders tercihine dön · otomatik</button>
-          {TEACHER_CHARACTERS.map(({id, name}) =>
-            <button className="lp-open" type="button" key={id} aria-pressed={step.override === id}
-              onClick={() => void send("teacher", false, id)}>{name}</button>)}
-        </fieldset>}
-        {!step.prompt && (step.sourceHref
-          ? <ExternalAnchor href={step.sourceHref} icon>{file}</ExternalAnchor>
-          : <small>{file}</small>)}
-        <h1 id="lp-title" ref={heading} tabIndex={-1}>{titles[phase]}</h1>
-        {step.teacherReason && <small>{step.teacherReason}</small>}
-        {step.reasonText && <p>{step.reasonText}</p>}
-        {step.opening && <p>{step.opening}</p>}
-        {step.listen && spoken && !board && !talk && <Listen key={key} text={spoken} position={key + ":sentence"} />}
-        {phase === "intro" && intro?.type === "text" && <p>{intro.text}</p>}
-        {phase === "example" && example?.type === "example" && <>
-          <p><strong>{example.example.prompt}</strong></p><p>{example.example.solution}</p>
-        </>}
-        {phase === "repair" && !step.uploaded && <p>Yanıtında şu nokta karıştı.</p>}
-        {step.feedback && <p>{step.feedback}</p>}
-        {step.uploaded && !step.listen && spoken && !board && !talk &&
-          <Listen key={key} text={spoken} position={key + ":sentence"} />}
-        {ask && <button type="button" className="lp-open" onClick={ask}>Öğretmenle konuş</button>}
-        {talk && !parts && <p role="status">Görüşme hazırlanıyor…</p>}
-        {talk && parts && step.teacherId && <parts.RealtimeVoiceBar prepId={prepId} confirmStart fullscreen
-          lessonVoice={teacherCharacter(step.teacherId).voice} onEnded={() => setTalk(false)}
-          onTranscript={() => { /* Ara soru değerlendirmeye girmez. */ }} onUpgrade={() => setTalk(false)} />}
-        {step.board && <button type="button" className="lp-open" disabled={busy || conflict || talk} ref={opener}
-          onClick={(event) => void send("board", !event.isTrusted)}>{step.prompt ? "Soruyu tahtada gör" :
-            phase === "repair" ? "Bu kısmı tahtada gör" : "Tahtada anlat"}</button>}
-        {step.general && result && intro?.type === "text" && example?.type === "example" && (
-          <details>
-            <summary>Dersi yeniden oku</summary>
-            <p>{intro.text}</p><p>{example.example.prompt}</p><p>{example.example.solution}</p>
-          </details>
-        )}
-        {step.general && phase === "transfer" && (
-          <a href="/ogretmen">Şimdilik geç · Yanıt vermeden ölçüm yapılmaz</a>
-        )}
-        {step.prompt && <label>{step.prompt}
-          <textarea rows={4} maxLength={600} value={draft} disabled={busy || conflict}
-            onChange={(event) => edit(event.target.value)} />
-        </label>}
-        {step.uploaded && step.prompt && !busy && !board && !conflict &&
-          <LessonDictation key={key} draft={draft} edit={edit} />}
-        {step.uploaded && phase === "apply" && (
-          <button type="button" className="lp-open" disabled={busy || conflict} onClick={() => void send("help")}>
-            Anlamadım, farklı anlat
-          </button>
-        )}
-        {step.uploaded && !step.skipCheck && ["example", "apply", "repair", "retry"].includes(phase) && (
-          <button type="button" className="lp-open" disabled={busy || conflict} onClick={() => void send("defer")}>
-            Uygulamayı geç
-          </button>
-        )}
-        {result && <>
-          <h2>{step.concept}</h2>
-          {!step.deferred && <p>{evidenceText[step.evidence]}</p>}
-          {step.outcomes && <ul aria-label="Yanıtların">
-            {(["apply", "retry", "transfer"] as const).map(name =>
-              <li key={name}>{{apply: "İlk bağımsız yanıt", retry: "Destek sonrası", transfer: "24 saat sonra"}[name]}
-                {" · "}{step.outcomes?.[name] === undefined ? "Ölçülmedi" : step.outcomes[name] ? "Doğru" : "Yanlış"}</li>)}
-            {step.assisted && <li>Yardım istedin. Bu bir yanlış sayılmadı.</li>}
-          </ul>}
-          {step.uploaded && <Link prefetch={false} className="lp-open" href="/deneme-sinavlari/olustur?mod=sinavsiz">Yeni konu veya sayfa seç</Link>}
-          {step.uploaded && <a className="lp-open" href={"/araclar?ders=" + prepId}>Çalışma Stüdyosu</a>}
-          {step.dueAt && <p>Kalıcılığı görmek için <time dateTime={new Date(step.dueAt).toISOString()}>
-            {new Date(step.dueAt).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</time> sonrasında
-            ana sayfada farklı bir soru açılacak.</p>}
-          <small>Bu sonuç yalnız bu kavramı kapsar.</small>
-        </>}
-        {warning && <p role="alert">{warning}</p>}
-      </article>
-      <footer>
-        {conflict ? <a href={path}>Güncel adıma dön</a> : result ? <a href="/ogretmen">Ana sayfaya dön</a> :
-          <button type="button" disabled={busy || talk || (!!step.prompt && !draft.trim())} aria-busy={busy}
-            onClick={() => void send(step.prompt ? "submit" : "next")}>
-            {busy ? "Bekle…" : step.prompt ? "Yanıtı kontrol et" : step.skipCheck ? "Ölçmeden bitir" : phase === "repair" ? "Yeni örneği dene" :
-              step.uploaded && phase === "intro" ? "Örneği gör" : "Devam et"}
-          </button>}
-      </footer>
+    <div ref={panel} className="lp-step">
+      <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? { autoplay: false } : null}
+        closeHref={"/deneme-sinavlari/" + prepId}
+        toolbar={<>{toolbar}{!step.prompt && !result && !choosing && options}</>}
+        guided={{current, total, lead, tools, action: <>
+          {actions}
+          {step.uploaded && !step.skipCheck && phase === "example" &&
+            <button type="button" className="als-secondary min-h-11!" disabled={busy || conflict} onClick={() => void send("defer")}>
+              Uygulamayı geç
+            </button>}
+          {(step.prompt || result) && <div className="als-toolbar mt-3">{options}</div>}
+          {step.general && result && intro?.type === "text" && example?.type === "example" && (
+            <details>
+              <summary className="als-secondary min-h-11!">Dersi yeniden oku</summary>
+              <p>{intro.text}</p><p>{example.example.prompt}</p><p>{example.example.solution}</p>
+            </details>
+          )}
+          {step.general && phase === "transfer" && (
+            <a href="/ogretmen">Şimdilik geç · Yanıt vermeden ölçüm yapılmaz</a>
+          )}
+        </>}} />
+      {talk && !parts && <p role="status">Görüşme hazırlanıyor…</p>}
+      {talk && parts && step.teacherId && <parts.RealtimeVoiceBar prepId={prepId} confirmStart fullscreen
+        lessonVoice={teacherCharacter(step.teacherId).voice} onEnded={() => setTalk(false)}
+        onTranscript={() => { /* Ara soru değerlendirmeye girmez. */ }} onUpgrade={() => setTalk(false)} />}
       {board && <Board interrupt={ask} suspended={talk} teacher={step.teacherName ?? "Bilge"} data={board} href={path} close={close} />}
-    </section>
+    </div>
   );
 }

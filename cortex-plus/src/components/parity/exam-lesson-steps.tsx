@@ -1095,6 +1095,7 @@ function readPosition(key?: string): LessonPosition | null {
 export function ExamLessonSteps({
   positionKey,
   finishLabel,
+  guided,
   lesson,
   building = false,
   upcoming = [],
@@ -1119,6 +1120,11 @@ export function ExamLessonSteps({
 }: {
   positionKey?: string;
   finishLabel?: string;
+  /** One authorized screen at a time. The existing practice checkpoint owns the
+   * answer, progression and return address. It has no exam reward or estimate. */
+  guided?: {
+    current: number; total: number; lead: ReactNode; tools: ReactNode; action: ReactNode;
+  };
   lesson: PlayLesson;
   /**
    * Sinematik adım geçişi (5 Aralık 2026): yeni adım ilerleme yönünden kayarak gelir (`useStepEnter`). Yalnız yol
@@ -1424,8 +1430,8 @@ export function ExamLessonSteps({
       serverRetries, picked, written, revealed, ungradable, gradeResult]);
 
   const counter = lessonStepCounter({ index, writtenSteps: base.length, building, lockedTotal: lockedTotalRef.current });
-  const progressMax = counter.max;
-  const progressNow = counter.now;
+  const progressMax = guided?.total ?? counter.max;
+  const progressNow = guided?.current ?? counter.now;
   const progressRatio = progressNow / progressMax;
 
   const step = steps[Math.min(index, steps.length - 1)];
@@ -1724,7 +1730,9 @@ export function ExamLessonSteps({
     void submitCheck({ pick: optionIndex });
   }
 
-  const closeControl =
+  const closeControl = guided && closeHref ? (
+    <a className="als-icon" href={closeHref} aria-label="Dersi kapat"><X className="h-4 w-4" aria-hidden /></a>
+  ) :
     onClose || closeHref ? (
       <button type="button" className="als-icon" onClick={requestClose} aria-label="Dersi kapat">
         <X className="h-4 w-4" aria-hidden />
@@ -1734,7 +1742,7 @@ export function ExamLessonSteps({
   const sourcePreview = matchLessonSource(step.kind === "section" ? step.source : undefined, sourceDocs);
   const figureSource = step.kind === "section" ? (figurePlan.get(step.sectionIndex) ?? null) : null;
 
-  const countLabel = progressLabel(
+  const countLabel = guided ? progressNow + " / " + progressMax : progressLabel(
     counter,
     step,
     index - base.length,
@@ -1785,16 +1793,16 @@ export function ExamLessonSteps({
           <p className="als-count" aria-live="polite">
             {/^\d+( \/ \d+)?$/.test(countLabel) ? <span className="als-count-label">Adım </span> : null}
             <span>{countLabel}</span>
-            {readingMinutes != null ? <span className="als-minutes">~{readingMinutes} dk</span> : null}
+            {!guided && readingMinutes != null ? <span className="als-minutes">~{readingMinutes} dk</span> : null}
           </p>
-          <p
+          {!guided && <p
             className="als-stars"
             title={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
             aria-label={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
           >
             <Star className="h-3.5 w-3.5" aria-hidden />
             <span aria-hidden>{lessonStars}</span>
-          </p>
+          </p>}
         </div>
         {closeControl ?? <span className="als-icon als-icon--ghost" aria-hidden />}
       </header>
@@ -1972,7 +1980,7 @@ export function ExamLessonSteps({
               live={liveOn}
             />
           ) : (
-            <h1 className="als-heading">
+            <h1 className="als-heading" aria-live={guided ? "polite" : undefined}>
               <RichBody text={step.heading} topicHint={mathTopicHint} inline />
             </h1>
           )}
@@ -1989,12 +1997,13 @@ export function ExamLessonSteps({
             </>
           ) : null}
 
+          {guided?.lead}
           {spoken && <Listen key={index} text={spoken} className="als-secondary als-listen" />}
           {/* LessonV3: bloklar dizideki sırayla. "Önce dene"de sorudan sonrakiler, değilse sorudan öncekiler. */}
           {step.kind === "section" ? (
             <LessonBlocks
               blocks={step.checkFirst ? splitAtCheck(step.blocks).after : beforeCheck}
-              expandExample={readingOpener && !step.checkFirst}
+              expandExample={!!guided || (readingOpener && !step.checkFirst)}
               source={step.source}
               topicHint={mathTopicHint}
               idBase={`als-d-${index}`}
@@ -2427,7 +2436,8 @@ export function ExamLessonSteps({
         />
       ) : null}
 
-      {revealed && check && ungradable ? (
+      {guided?.tools}
+      {guided ? guided.action : revealed && check && ungradable ? (
         <div className="als-feedback" role="status">
           <span>{gradeResult?.message ?? "Notlandırılamadı. Yeniden dene."}</span>
           <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
