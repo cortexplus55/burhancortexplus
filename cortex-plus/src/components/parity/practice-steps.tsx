@@ -222,19 +222,19 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const toolbar = <>
     {step.teacherId && <TeacherFace character={teacherCharacter(step.teacherId)} />}
     <span className="als-count">{step.teacherName ?? "Bilge"} · {step.concept}</span>
-    {step.uploaded && step.teacherId && <button className="als-brief-reopen min-h-11!" type="button" aria-expanded={choosing}
+    {step.uploaded && step.teacherId && <button className="als-brief-reopen !min-h-11" type="button" aria-expanded={choosing}
       disabled={busy || conflict || talk} onClick={() => setChoosing(!choosing)}>Değiştir</button>}
     {choosing && <fieldset className="als-toolbar" disabled={busy || conflict || talk}>
       <legend>Yalnız bu dersin öğretmeni</legend>
       {step.teacherReason && <p className="als-hint">{step.teacherReason}</p>}
-      <button type="button" className="als-brief-reopen min-h-11!" aria-pressed={!step.override}
+      <button type="button" className="als-brief-reopen !min-h-11" aria-pressed={!step.override}
         onClick={() => void send("teacher", false, "auto")}>Ders tercihine dön · otomatik</button>
       {TEACHER_CHARACTERS.map(person =>
-        <button className="als-brief-reopen min-h-11!" type="button" key={person.id} aria-pressed={step.override === person.id}
+        <button className="als-brief-reopen !min-h-11" type="button" key={person.id} aria-pressed={step.override === person.id}
           onClick={() => void send("teacher", false, person.id)}><TeacherFace character={person} />{person.name}</button>)}
     </fieldset>}
     {!step.prompt && (step.sourceHref
-      ? <ExternalAnchor className="als-brief-reopen min-h-11! break-all" href={step.sourceHref} icon>{file}</ExternalAnchor>
+      ? <ExternalAnchor className="als-brief-reopen !min-h-11 break-all" href={step.sourceHref} icon>{file}</ExternalAnchor>
       : <small>{file}</small>)}
   </>;
   const lead = <>
@@ -260,8 +260,8 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
             {" · "}{step.outcomes?.[name] === undefined ? "Ölçülmedi" : step.outcomes[name] ? "Doğru" : "Yanlış"}</li>)}
         {step.assisted && <li>Yardım istedin. Bu bir yanlış sayılmadı.</li>}
       </ul>}
-      {step.uploaded && <Link prefetch={false} className="als-brief-reopen min-h-11!" href="/deneme-sinavlari/olustur?mod=sinavsiz">Yeni konu veya sayfa seç</Link>}
-      {step.uploaded && <a className="als-brief-reopen min-h-11!" href={"/araclar?ders=" + prepId}>Çalışma Stüdyosu</a>}
+      {step.uploaded && <Link prefetch={false} className="als-brief-reopen !min-h-11" href="/deneme-sinavlari/olustur?mod=sinavsiz">Yeni konu veya sayfa seç</Link>}
+      {step.uploaded && <a className="als-brief-reopen !min-h-11" href={"/araclar?ders=" + prepId}>Çalışma Stüdyosu</a>}
       {step.dueAt && <p className="als-body">Kalıcılığı görmek için <time dateTime={new Date(step.dueAt).toISOString()}>
         {new Date(step.dueAt).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</time> sonrasında
         ana sayfada farklı bir soru açılacak.</p>}
@@ -280,19 +280,19 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   </footer>;
   const options = <>
     {step.uploaded && !step.listen && listen}
-    {ask && <button type="button" className="als-brief-reopen min-h-11!" onClick={ask}>Öğretmenle konuş</button>}
-    {step.board && <button type="button" className="als-brief-reopen min-h-11!" disabled={busy || conflict || talk} ref={opener}
+    {ask && <button type="button" className="als-brief-reopen !min-h-11" onClick={ask}>Öğretmenle konuş</button>}
+    {step.board && <button type="button" className="als-brief-reopen !min-h-11" disabled={busy || conflict || talk} ref={opener}
       onClick={(event) => void send("board", !event.isTrusted)}>{step.prompt ? "Soruyu tahtada gör" :
         phase === "repair" ? "Bu kısmı tahtada gör" : "Tahtada anlat"}</button>}
     {step.uploaded && step.prompt && !busy && !board && !conflict &&
       <LessonDictation key={key} draft={draft} edit={edit} />}
     {step.uploaded && phase === "apply" && (
-      <button type="button" className="als-brief-reopen min-h-11!" disabled={busy || conflict} onClick={() => void send("help")}>
+      <button type="button" className="als-brief-reopen !min-h-11" disabled={busy || conflict} onClick={() => void send("help")}>
         Anlamadım, farklı anlat
       </button>
     )}
     {step.uploaded && !step.skipCheck && ["apply", "repair", "retry"].includes(phase) && (
-      <button type="button" className="als-brief-reopen min-h-11!" disabled={busy || conflict} onClick={() => void send("defer")}>
+      <button type="button" className="als-brief-reopen !min-h-11" disabled={busy || conflict} onClick={() => void send("defer")}>
         Uygulamayı geç
       </button>
     )}
@@ -305,13 +305,13 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
         guided={{current, total, lead, tools, action: <>
           {actions}
           {step.uploaded && !step.skipCheck && phase === "example" &&
-            <button type="button" className="als-secondary min-h-11!" disabled={busy || conflict} onClick={() => void send("defer")}>
+            <button type="button" className="als-secondary !min-h-11" disabled={busy || conflict} onClick={() => void send("defer")}>
               Uygulamayı geç
             </button>}
-          {(step.prompt || result) && <div className="als-toolbar mt-3!">{options}</div>}
+          {(step.prompt || result) && <div className="als-toolbar !mt-3">{options}</div>}
           {step.general && result && intro?.type === "text" && example?.type === "example" && (
             <details>
-              <summary className="als-secondary min-h-11!">Dersi yeniden oku</summary>
+              <summary className="als-secondary !min-h-11">Dersi yeniden oku</summary>
               <p>{intro.text}</p><p>{example.example.prompt}</p><p>{example.example.solution}</p>
             </details>
           )}
