@@ -1440,12 +1440,15 @@ export function ExamLessonSteps({
     shownStep.current = stepKey;
     const root = rootRef.current;
     if (!root) return;
-    if (liveOn) {
-      root.scrollIntoView?.({ block: "start", inline: "nearest", behavior: "instant" });
+    if (liveOn && livePrefs.look === "defter" && liveScopeRef.current && index > 1) {
+      // Önsözden sonraki ilk sayfada araçları koru. Sonraki sayfayı sabit çubuğun altından başlat.
+      const height = Math.ceil(topRef.current?.getBoundingClientRect().height ?? 0);
+      root.style.setProperty("--als-top-h", height + "px");
+      liveScopeRef.current.scrollIntoView?.({ block: "start", inline: "nearest", behavior: "instant" });
     } else if (root.getBoundingClientRect().top < 0) {
-      root.scrollIntoView?.({ block: "start" });
+      root.scrollIntoView?.({ block: "start", behavior: liveOn ? "instant" : "auto" });
     }
-  }, [stepKey, liveOn]);
+  }, [stepKey, liveOn, livePrefs.look, index]);
   const liveWriting = useLiveWriting(liveScopeRef, livePenRef, {
     enabled: liveOn,
     stepKey,

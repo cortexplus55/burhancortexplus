@@ -191,7 +191,8 @@ export function createLiveEngine(
     const end = tall ? start + PEN_TIP.y : rect.bottom;
     if (start >= top && end <= top + height * FOLLOW_LIMIT) return;
     const delta = tall ? start - top : Math.min(start - top, end - top - height * FOLLOW_TARGET);
-    const behavior = first ? "instant" : "smooth";
+    // Üstte kalmış satıra ve kadrajdan çıkmış sözcüğe gecikmeden yetiş.
+    const behavior = first || start < top || end > bottom ? "instant" : "smooth";
     if (container) container.scrollTo({ top: Math.max(0, container.scrollTop + delta), behavior });
     else window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior });
   }
@@ -272,12 +273,12 @@ export function createLiveEngine(
       return;
     }
     if (observer || typeof MutationObserver === "undefined") return;
-    observer = new MutationObserver(() => {
+    const owner = new MutationObserver(() => {
       if (reindexQueued) return;
       reindexQueued = true;
       queueMicrotask(() => {
         reindexQueued = false;
-        if (!scope.classList.contains("lw-playing")) return;
+        if (observer !== owner || !scope.classList.contains("lw-playing")) return;
         index();
         // Yeni içerik zaten açılmış bir parçanın ÖNÜNE gelebilir (çözüm kartında ipucu modunda açılan adım, yazılmış
         // cevap kartının üstüne girer): yazım ilk açılmamış parçadan sürer; açılmış olanlar açık kalır.
@@ -297,6 +298,7 @@ export function createLiveEngine(
         }
       });
     });
+    observer = owner;
     observer.observe(scope, { childList: true, subtree: true });
   }
 
@@ -319,6 +321,7 @@ export function createLiveEngine(
       observe(true);
       options.onPhase("playing");
       reveal();
+      if (lesson) followPen(performance.now());
       run();
     },
     showAll() {

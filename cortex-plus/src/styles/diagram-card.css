@@ -94,7 +94,7 @@
 /* Sadece zaman çizelgesi. Etiketler çizimin mutlak koordinatları yerine metin
    akışına uyar; tarih ve açıklama uzadıkça kartın yüksekliği kendiliğinden artar. */
 .als-timeline {
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 
 .als-timeline .als-diagram-stage {
@@ -110,7 +110,7 @@
   display: grid;
   margin-inline-start: 0.35rem;
   padding-inline-start: 0.9rem;
-  border-inline-start: 2px solid var(--cp-action, #4353ff);
+  border-inline-start: 2px solid var(--cp-accent, #4353ff);
 }
 
 .als-timeline .als-diagram-label {
@@ -122,6 +122,8 @@
   text-align: start;
   text-wrap: wrap;
   word-break: normal;
+  overflow-wrap: normal;
+  hyphens: none;
   font-size: 0.9375rem;
   line-height: 1.5;
 }
@@ -138,7 +140,7 @@
   margin-block-start: 0.4rem;
   margin-inline-start: calc(-1.2125rem - 1px);
   border-radius: 50%;
-  background: var(--cp-action, #4353ff);
+  background: var(--cp-accent, #4353ff);
 }
 
 .als-timeline .als-diagram-label.is-accent::before {
