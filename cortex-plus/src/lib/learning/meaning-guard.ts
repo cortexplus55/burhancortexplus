@@ -58,7 +58,11 @@ function phraseAt(text: string, fragment: string): string {
   const at = text.indexOf(fragment);
   if (at < 0) return "";
   const prior = text.slice(0, at).split(/[.!?;]\s+/u).at(-1) ?? "";
-  const next = text.slice(at + fragment.length).split(/[.!?;](?:\s|$)/u)[0];
+  // A quote can include the sentence terminator. Do not append the next
+  // sentence and accidentally bind its negation or actor to this one.
+  const tail = text.slice(at + fragment.length);
+  const endsHere = /[.!?;]$/u.test(fragment) && /^(?:\s|$)/u.test(tail);
+  const next = endsHere ? "" : tail.split(/[.!?;](?:\s|$)/u)[0];
   return prior + fragment + next;
 }
 

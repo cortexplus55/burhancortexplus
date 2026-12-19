@@ -47,8 +47,70 @@ const connectors = new Set(["ve", "çünkü", "dolayısıyla", "yani", "and", "b
 const hasDenial = (tokens: string[]) => tokens.some(w =>
   /^(?:değil\p{L}*|yok|yanlış|hayır|asla|not|never|no|but|ama|fakat|ancak|\p{L}+(?:maz|mez|mıyor|miyor|muyor|müyor))$/u.test(w));
 
+// Hints use only the question already on screen. A partially correct reply,
+// a failed model call or a request for help must never unlock the stored key.
+export function methodHint(prompt: string, type: "explain" | "numerical" = "explain"): string | undefined {
+  const q = prompt.slice(0, 600).normalize("NFC").toLowerCase().replace(/i\u0307/gu, "i")
+    .replace(/[’‘]/gu, "'").replace(/\s+/gu, " ");
+  if (/(?:gerekli|zorunlu|necessary)/u.test(q) && /(?:yeterli|yeter mi|sufficient)/u.test(q)) {
+    return "Her kare dikdörtgendir. Peki her dikdörtgen kare mi? Sen de koşulun iki yönünü ayrı dene.";
+  }
+  if (/(?:fiyat|birim ücret|birim maliyet|unit price)/u.test(q) &&
+      /(?:satın al|alım gücü|kaç (?:adet|tane)|how many|purchase)/u.test(q)) {
+    return "Bütçeyi sabit tut. Önce eski birim fiyata, sonra yenisine böl. Aldığın miktarları aynı sırayla karşılaştır.";
+  }
+  if (/\b(?:print|display|output|console|stdout)\b/u.test(q) && /\b(?:return|returns|returned)\b/u.test(q)) {
+    return "Her çağrı için iki kutu düşün. Birine ekranda gördüğünü, diğerine değişkene atanan değeri yaz. Bunlar farklı olabilir.";
+  }
+  if (/(?:güneş|yerel saat|yerel öğle|local noon|solar noon)/u.test(q) &&
+      /(?:önce|sonra|erken|geç mi|earlier|later|first)/u.test(q)) {
+    return "Bir yerde öğle çoktan geçtiyse orada daha erken yaşanmıştır. İki yeri doğudan batıya dizip bu sırayla karşılaştır.";
+  }
+  if (/(?:anlatıcı|konuşmacı|narrator|speaker)/u.test(q)) {
+    return "Eylemi kimin yaptığını bul. “Gördüm” ile “gördü” sözlerindeki kişi ekleri sana nasıl bir ipucu veriyor?";
+  }
+  if (/(?:basınç|pressure)/u.test(q) && /(?:kuvvet|force)/u.test(q) && /(?:alan|yüzey|area|surface)/u.test(q)) {
+    return "Aynı yükü önce geniş, sonra dar bir tabana paylaştır. Bir birimlik alana düşen payı karşılaştır.";
+  }
+  if (/\b(?:must|have to|has to|had to|need to|required|compulsory|obligatory|optional|permitted)\b/u.test(q)) {
+    return "Mecburiyet ile yasak farklıdır. Olumsuzluk eyleme mi, onu yapmak zorunda olmaya mı ait?";
+  }
+  if (/(?:emin mi|kesinlik|olasılık|ihtimal|certain|uncertain)/u.test(q)) {
+    return "Olayın olup olmayacağıyla konuşanın ne kadar emin olduğunu ayır. Sözü hangi kelime yumuşatıyor ya da güçlendiriyor?";
+  }
+  if (/(?:önce|sonra|earlier|later|first|before|after)/u.test(q) && /(?:yıl|tarih|zaman|ilan|kaldırıl|dönem|olay|year|date|event)/u.test(q)) {
+    return "Olayları ayrı kartlara yaz. Tarihlerini karşılaştırıp soldan sağa diz. İkinci olay olduğunda ilki gerçekleşmiş miydi?";
+  }
+  if (/(?:notada|ses şiddeti|sesin şiddeti|çalmalı|söylemeli|loudness|musical)/u.test(q)) {
+    return "Hız ile sesin gücünü ayır. Aynı tempoda çalarken ilk sesle son ses arasında neyin değiştiğini düşün.";
+  }
+  if (/(?:ölçek|payda|birim başına|per unit)/u.test(q)) {
+    return "Bir birimin neyi temsil ettiğini belirle. Aynı bütünü daha küçük birimlerle ölçtüğünde kaç birim gerekiyor?";
+  }
+  if (/(?:hangi yön|hareket|konum|yönler|which direction)/u.test(q)) {
+    return "Bir başlangıç noktası işaretle. Hareketleri ayrı ayrı çizip yönlerini karşılaştır.";
+  }
+  if (/(?:hangisi|her iki|hangisinde|hangisinin|which one|which of)/u.test(q)) {
+    return "Her seçeneği kendi özelliğiyle eşleştir. Sonra iki özelliğin yerini değiştirince anlamın nasıl değiştiğine bak.";
+  }
+  if (type === "numerical" && /(?:oran|aynı oranda|katına|aynı (?:tat|kıvam)|doğru orantı)/u.test(q)) {
+    return "Önce bir birime düşen miktarı bul. Sonra yeni miktarda o birimden kaç tane olduğunu kullan.";
+  }
+  return undefined;
+}
+
+// Called only when this very question has closed with a verified miss.
+// The model, an ungraded answer and subsequent exercises never supply the text.
+export function correctionMessage(explanation: string, whyWrong?: string): string {
+  const line = [whyWrong, explanation].find(s => s && s.trim().length >= 8 && s.length <= 210 &&
+    !/(?:https?:|<[^>]+>|\$|\\[a-z]+|\[[^\]]*\]\(|\p{Cc})/iu.test(s));
+  return line?.trim() || "Aşağıdaki açıklamayla yanıtını karşılaştır. İlk ayrıldıkları adımı bulalım.";
+}
+
 // A hint can depend on the learner-visible question, never on the hidden key.
 export function followUp(prompt: string, type: "explain" | "numerical"): string {
+  const hint = methodHint(prompt, type);
+  if (hint) return hint;
   const q = normalize(prompt);
   if (type === "numerical") return "Verilenleri sırala. Hangi işlemi yaparak istenen değeri bulabilirsin?";
   if (/(?:neden|niçin|sebebi|hangi nedenle|why\b)/u.test(q)) return "Önce sonucu düşün. Hangi olay bu sonuca yol açtı?";
