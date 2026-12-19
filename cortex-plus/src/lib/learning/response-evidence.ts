@@ -1,3 +1,6 @@
+import { localEquivalent } from "./meaning-local";
+import { safeApproval } from "./meaning-guard";
+
 /** Kayıtlı sorudaki ölçütler güvenilir girdidir. Öğrencinin metni ölçüt ekleyemez. */
 export type AnswerRubric = {
   alternatives?: string[][];
@@ -170,7 +173,7 @@ function receivedFrom(input: string[], forms: string[][], context: string): bool
   const prefix = input.slice(0,-3);
   // Allow one recipient, with an optional modifier. No unverified clauses.
   const rest = prefix.join(" ").replace(/(?:^| )(?:ihtiyacı olan|gereken|gerekli)$/u, "");
-  if ((rest && !words(context).includes(rest)) || hasDenial(prefix)) return false;
+  if ((rest && !context.split(/[.!?;]/u).some(sentence => words(sentence)[0] === rest)) || hasDenial(prefix)) return false;
   return forms.some(f => f.length === 3 && f[0] === source && f[1] === object && /^(?:verir|sağlar)$/u.test(f[2]));
 }
 
@@ -216,7 +219,8 @@ export function explainEvidence(
   const candidates = points.map((p, i) => {
     const base = variants(p, explanation, prompt);
     const alternatives = (rubric?.alternatives?.[i] ?? []).filter(key =>
-      !needsClarification(key) && !contradicts(words(key), words(p)));
+      !needsClarification(key) && !contradicts(words(key), words(p)) &&
+      (rubric?.misconceptions || safeApproval(key, p)));
     // Model-written alternatives authorize only a complete expression. The local pilot uses reviewed templates.
     return [...base, ...alternatives.flatMap(key => rubric?.misconceptions ? variants(key, explanation, prompt) : [words(key)])];
   });
@@ -227,7 +231,10 @@ export function explainEvidence(
     if (conflict) return unclear;
     return { kind: "incorrect" as const, point: wrong.point, matched: empty };
   }
-  if (points.length === 1 && receivedFrom(input, candidates[0], prompt + " " + explanation)) return { kind: "correct" as const, matched: [true] };
+  if (points.length === 1 && localEquivalent(input, words(points[0]), words(prompt))) {
+    return { kind: "correct" as const, matched: [true] };
+  }
+  if (points.length === 1 && receivedFrom(input, candidates[0], prompt + ". " + explanation)) return { kind: "correct" as const, matched: [true] };
   // Bit i says that criterion i has been demonstrated. A repeated phrase
   // cannot earn two distinct points or cover an unsupported second claim.
   const states = new Map<number, Set<number>>([[0, new Set([0])]]);

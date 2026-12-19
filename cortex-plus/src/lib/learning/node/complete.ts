@@ -4,6 +4,8 @@
  */
 import { applyAnswerLocks } from "@/lib/learning/answer-lock";
 import "server-only";
+import { meaningEnabled, withVerifiedMeanings } from "./meaning";
+import { readLessonV2 } from "@/lib/learning/lesson-v3";
 import { NextResponse } from "next/server";
 import { awardStars } from "@/lib/stars/award";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
@@ -66,7 +68,9 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
   let attemptQuery = service
     .from("exam_prep_node_attempts")
     .select(
-      "id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at",
+      kind === "lesson" && meaningEnabled(userId)
+        ? "id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at, answer_meta"
+        : "id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at",
     )
     .eq("node_id", nodeId)
     .eq("user_id", userId)
@@ -110,13 +114,20 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     );
   }
 
-  const mergedAnswers = teachingV2
+  const submittedAnswers = teachingV2
     ? mergeAnswersForScoring(
         (attempt.answers as Record<string, unknown> | null) ?? {},
         applyAnswerLocks((attempt.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}),
       )
     : (parsed.data.answers ?? {});
 
+  const meta = (attempt as { answer_meta?: unknown }).answer_meta;
+  const mergedAnswers = kind === "lesson"
+    ? withVerifiedMeanings(
+        submittedAnswers, meta ? readLessonV2((attempt.payload as { lesson?: unknown } | null)?.lesson) : null,
+        { userId, attemptId: attempt.id, generationId: attempt.generation_id ?? null }, meta,
+      )
+    : submittedAnswers;
   const answersForClaim = teachingV2 ? stripAnswerMeta(mergedAnswers) : mergedAnswers;
 
   /**

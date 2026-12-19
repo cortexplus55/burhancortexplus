@@ -6,7 +6,7 @@ const tens = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş",
 const scalar = /^([+-]?\d+(?:[.,]\d+)?)(.*)$/u;
 
 /** Yalnız baştaki tek sayı öbeğini tüket. Kalan sözler birim denetiminden geçer. */
-function spokenNumber(input: string): string {
+export function spokenNumber(input: string): string {
   const parts = input.split(" ");
   const words = parts.map((word) => word.toLocaleLowerCase("tr"));
   const negative = words[0] === "eksi";
