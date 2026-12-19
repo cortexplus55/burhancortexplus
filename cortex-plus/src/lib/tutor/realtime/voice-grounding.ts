@@ -41,7 +41,12 @@ export function planGrounding(input: { text: string; uncertain: readonly string[
   if (documents) reasons.push("material");
   const uncertain = input.uncertain.filter((word) => word.trim());
   if (uncertain.length) reasons.push("uncertain");
-  const verify = VERIFY_CUE.test(text);
+  // A request to repeat the last explanation is not a request for the latest news.
+  // Keep the rest of the question, which may still require independent verification.
+  const reference = text.toLocaleLowerCase("tr")
+    .replace(/(?<!\p{L})en son\s+(?:dediğin|söylediğin|anlattığın|gösterdiğin|nerede kaldık)\p{L}*/gu, "")
+    .replace(/(?<!\p{L})şu an(?:da)?\s+(?:hiç\s+)?(?:anlamadım|anlayamadım|anlamıyorum|kafam karıştı|ara verelim)(?!\p{L})/gu, "");
+  const verify = VERIFY_CUE.test(reference);
   if (verify) reasons.push("verify");
   const web = uncertain.length > 0 || verify;
   const webQuery = web ? webQueryFor(text, uncertain) : null;
@@ -90,33 +95,39 @@ export async function runGrounding(
   const started = deps.now();
   const timeoutMs = input.timeoutMs ?? VOICE_GROUNDING_TIMEOUT_MS;
   const controller = new AbortController();
-  const stop = () => controller.abort();
-  input.signal.addEventListener("abort", stop, { once: true });
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let expire!: () => void;
   const deadline = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+    expire = () => resolve("timeout");
   });
-  const settle = async <T>(work: Promise<T>): Promise<T | "timeout" | "failed"> => {
+  const stop = () => {
+    controller.abort();
+    expire();
+  };
+  if (input.signal.aborted) stop();
+  else input.signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, timeoutMs);
+  const settle = async <T>(work: () => Promise<T>): Promise<T | "timeout" | "failed"> => {
+    if (controller.signal.aborted) return "timeout";
     try {
-      return await Promise.race([work, deadline]);
+      return await Promise.race([work(), deadline]);
     } catch {
       return "failed";
     }
   };
   const [documents, web] = await Promise.all([
-    plan.documents ? settle(deps.searchDocuments(input.query, controller.signal)) : Promise.resolve(null),
-    plan.web ? settle(deps.searchWeb(plan.webQuery ?? input.query, controller.signal)) : Promise.resolve(null),
+    plan.documents ? settle(() => deps.searchDocuments(input.query, controller.signal)) : Promise.resolve(null),
+    plan.web ? settle(() => deps.searchWeb(plan.webQuery ?? input.query, controller.signal)) : Promise.resolve(null),
   ]);
-  if (timer) clearTimeout(timer);
+  clearTimeout(timer);
   // Süresi dolan arama durdurulur (gider ve bağlantı boşa sürmesin).
   controller.abort();
   input.signal.removeEventListener("abort", stop);
   const missing: ("documents" | "web")[] = [];
   const docs =
     Array.isArray(documents)
-      ? documents.slice(0, SNIPPET_MAX).map((item) => ({ ...item, content: clip(item.content, SNIPPET_CHARS) }))
+      ? documents.filter((item) => item?.content?.trim()).slice(0, SNIPPET_MAX).map((item) => ({ ...item, content: clip(item.content, SNIPPET_CHARS) }))
       : [];
-  if (plan.documents && !Array.isArray(documents)) missing.push("documents");
+  if (plan.documents && !docs.length) missing.push("documents");
   const found = web && typeof web === "object" && "text" in web && web.text.trim() ? { text: clip(web.text, 1400) } : null;
   if (plan.web && !found) missing.push("web");
   return { documents: docs, web: found, missing, ms: deps.now() - started };
@@ -153,6 +164,9 @@ export function groundingBlock(result: GroundingResult | null): string | null {
     lines.push(
       `ARAŞTIRMA EKSİK: ${what} süre içinde doğrulanamadı. Emin olmadığın kısmı uydurma; doğrulayamadığını tek cümleyle açıkça söyle.`,
     );
+    if (result.missing.includes("documents")) {
+      lines.push("Belgeyi okumuş gibi konuşma. Belgedeki bilgi gerekiyorsa ilgili satırı veya sayfayı iste. Web bulgusunu belgeye atfetme.");
+    }
   }
   return lines.length ? lines.join("\n") : null;
 }

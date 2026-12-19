@@ -4,6 +4,8 @@ import { TOPIC_FREEDOM_RULE, topicFreedomRule } from "@/lib/teacher/topic-freedo
 import { CRISIS_VOICE_LINE } from "@/lib/safety/crisis-copy";
 import { characterPromptLine, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
+import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
+import { ANSWER_FEEDBACK_RULE } from "@/lib/teacher/answer-feedback";
 import { dailyMoodPromptLine, type DailyMood } from "@/lib/companion/daily-mood";
 
 /*
@@ -59,6 +61,7 @@ export const VOICE_MAIN_INSTRUCTION_LINES: readonly string[] = [
   "Öğrencinin sözünde [belirsiz: kelime] notu varsa konuşma tanıma o kelimeden emin değildir: o kelimeyi doğrulamadan cevaplama; araştır ya da öğrenciye sor.",
   "Öğrencinin art arda söylediği cümleler tek mesajda gelir; hepsini birlikte oku ve tek, bütün bir cevap ver.",
   "Sözün kesildiyse yarıda kalan cevabı baştan tekrar etme; öğrencinin yeni sözüne göre devam et.",
+  ANSWER_FEEDBACK_RULE,
   "Öğrenci kendine zarar ya da acil bir tehlike anlatırsa sakin ve şefkatli ol, yalnız olmadığını söyle ve hemen 112'yi aramasını iste.",
 ];
 
@@ -155,8 +158,13 @@ export function buildVoiceMessages(input: {
     list
       .map((turn) => ({ role: turn.role, content: clip(plainHistoryText(turn.role === "assistant" ? safeTutorText(turn.text) : turn.text), VOICE_HISTORY_CHARS) }))
       .filter((turn) => turn.content);
-  const messages: VoiceChatMessage[] = [{ role: "system", content: input.instructions }];
-  for (const turn of [...turns(input.seedHistory), ...turns(input.history)]) messages.push(turn);
+  const previous = [...turns(input.seedHistory), ...turns(input.history)];
+  // Low-confidence recognition must be settled before interpreting a correction.
+  const dialogue = input.uncertain?.length || input.imageDataUrl
+    ? null
+    : readTeacherDialogue(input.userText, previous, "voice");
+  const instructions = dialogue ? `${input.instructions}\n\n${dialogue.instruction}` : input.instructions;
+  const messages: VoiceChatMessage[] = [{ role: "system", content: instructions }, ...previous];
   if (input.grounding) messages.push({ role: "system", content: input.grounding });
   const text = voiceUserText(input.userText, input.uncertain ?? []);
   messages.push(

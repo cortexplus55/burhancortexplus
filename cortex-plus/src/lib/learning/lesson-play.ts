@@ -510,6 +510,14 @@ export function gradeSectionCheck(
  * değildir (`measured-score.ts`). Önceden bu durumda `1/1` (eski istemci yolunda bütün sorular doğru: `N/N`)
  * yazılıyordu: zaman aşımına düşüp "Okuduklarımla bitir" diyen öğrenci sonuçta "%100" görüyordu.
  */
+// Only a server-rebuilt map may accompany completed answers. A retry never changes first-pass evidence.
+function recordedGrade(check: SectionCheck, entry: LessonCheckAnswer, answers: Record<string, unknown>, index: number): GradeCheckResult {
+  const grade = gradeSectionCheck(check, entry);
+  if (!grade.unmeasured || check.type !== "explain" || typeof entry.text !== "string" || !entry.text.trim()) return grade;
+  const verified = (answers.__lessonMeaningV1 as Record<string, unknown> | undefined)?.[index];
+  return typeof verified === "boolean" ? { correct: verified } : grade;
+}
+
 const UNMEASURED_LESSON = { score: 0, total: 0, retried: 0 } as const;
 
 /**
@@ -540,7 +548,7 @@ export function scoreLessonFromAnswers(
       const entry = (rawAnswers as Record<string, LessonCheckAnswer>)[String(index)] ??
         (rawAnswers as Record<string, LessonCheckAnswer>)[index as unknown as string];
       if (!entry) continue;
-      const graded = gradeSectionCheck(check, entry);
+      const graded = recordedGrade(check, entry, answers, index);
       if (graded.unmeasured) continue;
       answered += 1;
       if (graded.correct || graded.half) score += graded.half ? 0.5 : 1;
@@ -589,7 +597,7 @@ export function lessonCheckResults(
     if (!check) return;
     const entry = (rawAnswers as Record<string, LessonCheckAnswer>)[String(index)];
     if (!entry) return;
-    const graded = gradeSectionCheck(check, entry);
+    const graded = recordedGrade(check, entry, answers, index);
     if (graded.unmeasured) return;
     out.push({ index, correct: graded.correct === true && !graded.half, prompt: check.prompt });
   });

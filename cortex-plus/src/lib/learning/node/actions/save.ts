@@ -26,12 +26,14 @@ export async function saveAction(context: NodeContext): Promise<NextResponse> {
     .eq("exam_prep_id", context.prepId)
     .maybeSingle();
   if (lookupError || !current) return errorResponse(503, "attempt_lookup_failed");
+  const answers = { ...applyAnswerLocks((current?.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}) };
+  delete answers.__lessonMeaningV1;
   const saved = await saveAnswersRpc(service, {
     userId,
     attemptId,
     generationId,
     expectedVersion: contentVersion,
-    answers: applyAnswerLocks((current?.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}),
+    answers,
     cursorIndex: parsed.data.cursorIndex,
   });
   if (!saved.ok) {

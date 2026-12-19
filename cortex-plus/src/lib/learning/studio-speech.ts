@@ -74,6 +74,9 @@ export function speakTurkish(
   text: string,
   handlers?: {
     localOnly?: boolean;
+    /** Aynı okumanın cümlelerinde yalnız ilk seçilen cihaz sesini kullan. */
+    localVoice?: { current: SpeechSynthesisVoice | null };
+    onInterrupted?: () => void;
     onEnd?: () => void;
     onError?: (reason: string) => void;
     /** Ses listesi gecikirse bitmiş sınav yeniden konuşmasın. */
@@ -93,8 +96,12 @@ export function speakTurkish(
 
   void voicesReady().then(() => {
     if (handlers?.cancelled?.()) return;
+    // Android ses listesini cümleler arasında yeniden sıralayabilir ve
+    // aynı ses için yeni bir nesne döndürebilir. Kaybolan sesin yerine başka birini seçme.
+    const pinned = handlers?.localVoice?.current;
     const voice = handlers?.localOnly
-      ? window.speechSynthesis.getVoices().find(v => v.localService && /^tr(?:-|$)/i.test(v.lang))
+      ? window.speechSynthesis.getVoices().find(v => v.localService && /^tr(?:[-_]|$)/i.test(v.lang) &&
+        (!pinned || (v.voiceURI === pinned.voiceURI && v.name === pinned.name && v.lang === pinned.lang)))
       : pickTurkishVoice();
     if (handlers?.localOnly && !voice) {
       handlers.onError?.("no-local-turkish");
@@ -102,19 +109,24 @@ export function speakTurkish(
     }
     window.speechSynthesis.cancel();
     if (handlers?.cancelled?.()) return;
+    if (handlers?.localOnly && handlers.localVoice && voice) handlers.localVoice.current = voice;
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = "tr-TR";
     if (voice) utterance.voice = voice;
     utterance.rate = 1;
+    let settled = false;
     utterance.onend = () => {
-      if (handlers?.cancelled?.()) return;
+      if (settled || handlers?.cancelled?.()) return;
+      settled = true;
       handlers?.onEnd?.();
     };
     utterance.onerror = (event) => {
-      // Kullanıcı durdurduğunda ya da araya yeni bir metin girdiğinde de bu
-      // olay geliyor; bu bir arıza değil, kimseye bildirmiyoruz.
-      if (event.error === "interrupted" || event.error === "canceled") return;
-      if (handlers?.cancelled?.()) return;
+      if (settled || handlers?.cancelled?.()) return;
+      settled = true;
+      if (event.error === "interrupted" || event.error === "canceled") {
+        handlers?.onInterrupted?.();
+        return;
+      }
       handlers?.onError?.(event.error || "failed");
     };
     window.speechSynthesis.speak(utterance);

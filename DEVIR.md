@@ -10,7 +10,7 @@ adımı “en yakın ekran” olarak işaretleyin. Görsel farkları ve yeni ref
 için Burhan’ın açık onayı gerekir. İşlev testi, görsel onay ve fiziksel cihaz kabulü ayrı değerlendirilir.
 
 
-**Son güncelleme:** 19 Aralık 2026 (sınavsız PDF öğretmen denemesi) · **main:** `9d05e679`
+**Son güncelleme:** 20 Aralık 2026 (öğretmen ve sesli ders denemesi) · **main:** `9d05e679`
 
 **19 Aralık kapsamı** yalnız geliştirme, test ve inceleme. Birleştirme, canlı yayın, göç, gerçek veri, satın alma ve bayrak değişiklikleri için ayrı onay gerekir. Eski yayın kararları bu çalışmayı kapsamaz.
 
@@ -44,6 +44,8 @@ uygulanır (`supabase db push` kullanılmaz).
 
 | PR | Ne | Durum |
 |---|---|---|
+| Öğretmen ve sesli ders | #901 üstünde #900 öğretmeni ve #899 Canlı Defter ile ortak deneme | Taslaklar korunur. Gerçek cihaz, ses, görsel kabul ve yayın bekliyor |
+| #900 | Ders ve sohbetlerde atlama, yardım ve kısmi yanıt | Taslak. Anlamsal değerlendirme varsayılan olarak kapalı |
 | #901 | Sınavsız PDF dersinde puansız geri bildirim ve bağımsız tekrar | #896 üzerinde taslak. Yerel deneme komutu `node --conditions=react-server tests/local/student-route.mjs --upload --study-sheet`. Gerçek hizmet ve telefon kabulü bekliyor |
 | #892 | Tarihsiz PDF girişi ve ilk pilot | `3c311cd` CI 50472289792 yeşil |
 | #893 | Tarihli derste örnek, dinleme ve erken Enter | #892 üzerinde `56345de` CI 50477030690 yeşil |
@@ -73,6 +75,8 @@ hazırlık puanı · #866 P7 sonuç ekranı · #867 P8 paket adları · #868 A7 
 ekranı · #871 paket kartı tasarım belgesi.
 
 ## 4. CI ve test durumu
+
+- 20 Aralık denemesi #901 `5ec1e0c2` ile #900 `30db5647` kaynaklarını aynı sürümde sınar. Tarihli derste geciken notun başka adıma geçmemesi, ağ hatasında taslağın korunması, ekran kilidinden sonra sesin öğrenci isteğiyle sürmesi ve PDF dersinde cihaz sesinin sabit kalması kontrol edilir. Metin, ses ve tahta kesintileri için sentetik testler eklendi. Ses düzeyi, öğretmen kimliği, hoparlör ve Bluetooth için iki fiziksel cihazda kabul hâlâ açık. Referanslar ve eşikler değiştirilmez.
 
 - #894 için altı iş geçti. 11.489 birim testi geçti, 6 atlandı. Tarayıcıda 925 geçti, 351 atlandı. Her tuş taramasında 421 geçti. Fiziksel cihaz, mağaza veya sağlayıcı kabulü açık.
 

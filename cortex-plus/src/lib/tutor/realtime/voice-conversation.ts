@@ -165,6 +165,7 @@ export class VoiceConversation {
       },
       onSkip: (key) => {
         const now = this.options.now();
+        this.pacer.audioStopped(now);
         this.settleSentence(key, now);
         this.pacer.reveal(key, now);
         if (!this.ttsNoticeShown) {
@@ -559,7 +560,7 @@ export class VoiceConversation {
     // close pending items. Never replay already delivered audio.
     if (!active.done) {
       this.options.callbacks.researching(false);
-      for (const stream of active.streams.values()) stream.end();
+      for (const stream of active.streams.values()) stream.end(true);
       active.reply.sentences.forEach((_, index) =>
         this.queue.push(index, sentenceId(active.reply.id, index), null));
       this.options.callbacks.notice(VOICE_TURN_ERROR_MESSAGE.busy);
@@ -677,8 +678,7 @@ export class VoiceConversation {
         const stream = active.streams.get(event.index);
         if (stream) {
           // Akışlı cümle: ses zaten parça parça geldi; bu olay bitişi bildirir.
-          stream.end();
-          if (event.failed) this.options.callbacks.notice(VOICE_TTS_FAILED_NOTICE);
+          stream.end(event.failed === true);
           break;
         }
         const id = sentenceId(active.reply.id, event.index);
@@ -701,10 +701,7 @@ export class VoiceConversation {
         break;
       case "done":
         for (const stream of active.streams.values()) {
-          if (!stream.ended) {
-            stream.end();
-            this.options.callbacks.notice(VOICE_TTS_FAILED_NOTICE);
-          }
+          if (!stream.ended) stream.end(true);
         }
         active.done = true;
         active.reply.done = true;
