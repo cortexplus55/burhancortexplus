@@ -9,12 +9,12 @@ import { existsSync, readdirSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { startPracticeDb } from "./practice-postgres.mjs";
 import { runUploads, attachUploads } from "./upload-route.mjs";
 import { runGeneral } from "./general-route.mjs";
 import { runPractice } from "./practice-route.mjs";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
@@ -90,6 +90,7 @@ function fixture(s, index, undated = false, published) {
   return { user, profile, wallet, token, cookie, tables, prep, node, path, lessonPath: path + "/dugum/" + node.id, attempt, auth: 0, reads: 0 };
 }
 
+const visual = process.argv.includes("--lesson-control");
 const voice = process.argv.includes("--voice");
 const postgres = process.argv.includes("--practice-db");
 const upload = process.argv.includes("--upload");
@@ -357,7 +358,10 @@ async function exercise(browser, subject, index, quiz = false) {
     state.attempt.payload = { type: "quiz", questions: quizQuestions };
     state.attempt.total = quizQuestions.length;
   }
-  const context = await browser.newContext({ viewport: { width: subject.width, height: 800 }, serviceWorkers: "block" });
+  const context = await browser.newContext({ viewport: { width: subject.width, height: 800 }, serviceWorkers: "block",
+    ...(visual ? { isMobile: true, hasTouch: true, reducedMotion: "reduce", deviceScaleFactor: 1,
+      userAgent: subject.width === 360 ? "Mozilla/5.0 (Linux; Android 14) Chrome/129.0.0.0 Mobile CortexPlusApp/1 (android)" :
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 CortexPlusApp/1 (ios)" } : {}) });
   let boardDown = 0;
   const errors = [];
   await context.route("**/*", (route) => {
@@ -385,6 +389,14 @@ async function exercise(browser, subject, index, quiz = false) {
   const see = (text) => page.getByText(text, { exact: false }).first().waitFor();
   const log = async () => console.log(page.url(), (await page.locator("body").innerText()).slice(0, 600),
     await page.locator("a").evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href")).filter((href) => href?.includes("deneme"))));
+  const capture = async (name) => {
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(500);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: resolve(process.env.CP_CAPTURE, name + "-" + subject.width + ".png"),
+      animations: "disabled", caret: "hide" });
+    console.log("CAP", subject.width, name, new URL(page.url()).pathname);
+  };
   try {
     const guest = await context.request.get(base + path, { maxRedirects: 0 });
     assert.equal(guest.status(), 307);
@@ -398,9 +410,26 @@ async function exercise(browser, subject, index, quiz = false) {
       assert.deepEqual(errors, []);
       return;
     }
-    await page.locator('a[href="' + path + '"]:visible').first().click();
-    await page.waitForURL(base + path);
-    await page.locator('a[href="' + lessonPath + '"]:visible').first().click();
+    if (visual) {
+      const start = page.locator('a[href="' + lessonPath + '"]:visible').first();
+      await start.waitFor();
+      const skip = page.getByRole("button", { name: "Sınav seçmeden devam et", exact: true });
+      if (await skip.isVisible()) await skip.tap();
+      await page.getByRole("button", { name: "Yeni", exact: true }).first().tap();
+      await page.getByText("Sınav hazırlığı kur", { exact: true }).first().waitFor();
+      await capture("choice");
+      await page.getByText("Sınav hazırlığı kur", { exact: true }).first().tap();
+      await page.locator(".apw-step").first().waitFor();
+      await capture("upload");
+      await page.goto(base + "/ogretmen");
+      await start.waitFor();
+      await capture("start");
+      await start.tap();
+    } else {
+      await page.locator('a[href="' + path + '"]:visible').first().click();
+      await page.waitForURL(base + path);
+      await page.locator('a[href="' + lessonPath + '"]:visible').first().click();
+    }
     await page.waitForURL(base + lessonPath);
     if (quiz) {
       await quizRecovery(page);
@@ -408,24 +437,30 @@ async function exercise(browser, subject, index, quiz = false) {
       return;
     }
     await see(subject.intro);
+    if (visual) await capture("intro");
     assert.ok(state.auth && state.reads);
     const next = page.getByRole("button", { name: /Devam et/ });
     await next.click();
     await see(subject.problem);
+    if (visual) await capture("example");
     await next.click();
     await see(subject.prompt);
     assert.equal(await next.count(), 0);
-    const board = new URL("/tahta", base);
-    board.search = new URLSearchParams({ hazirlik: prep.id, dugum: node.id, soru: subject.prompt });
-    await page.goto(board.href);
-    await see("Tahta bu sefer hazırlanamadı.");
-    assert.equal(boardDown, 1);
-    const close = page.getByRole("link", { name: "Kapat" });
-    assert.equal(await close.getAttribute("href"), lessonPath);
-    await close.focus();
-    await page.keyboard.press("Enter");
-    await page.waitForURL(base + lessonPath);
-    await see(subject.prompt);
+    if (visual) {
+      await capture("apply");
+    } else {
+      const board = new URL("/tahta", base);
+      board.search = new URLSearchParams({ hazirlik: prep.id, dugum: node.id, soru: subject.prompt });
+      await page.goto(board.href);
+      await see("Tahta bu sefer hazırlanamadı.");
+      assert.equal(boardDown, 1);
+      const close = page.getByRole("link", { name: "Kapat" });
+      assert.equal(await close.getAttribute("href"), lessonPath);
+      await close.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL(base + lessonPath);
+      await see(subject.prompt);
+    }
     const graded = page.waitForResponse((res) => res.url() === base + nodeApi && res.request().postDataJSON()?.action === "grade-check");
     await page.getByText(subject.options[subject.choice], { exact: true }).first().click();
     const result = await graded;
@@ -433,6 +468,20 @@ async function exercise(browser, subject, index, quiz = false) {
     assert.equal(result.request().postDataJSON().attemptId, state.attempt.id);
     const verdict = subject.choice ? "Yanlış" : "Harika!";
     await see(verdict);
+    if (visual) {
+      await capture("result");
+      await page.goBack();
+      await page.waitForURL(base + "/ogretmen");
+      await capture("back");
+      await page.goto(base + "/tahta?" + new URLSearchParams({ hazirlik: prep.id, soru: subject.prompt }));
+      await see("Tahta bu sefer hazırlanamadı.");
+      await capture("board");
+      await page.goto(base + "/araclar");
+      await see("Bugün nasıl çalışmak istersin?");
+      await capture("card");
+      assert.deepEqual(errors, []);
+      return;
+    }
     await page.reload();
     await see(subject.prompt);
     await see(verdict);
@@ -454,14 +503,14 @@ for (const file of [".env", ".env.local", ".env.production", ".env.production.lo
 }
 if (postgres) {
   assert.ok(!closed);
-  db = startPracticeDb();
+  db = (await import("./practice-postgres.mjs")).startPracticeDb();
 }
 mock.listen(3177, host);
 await once(mock, "listening");
 // Chromium fetches AudioWorklet modules outside Playwright's page routing.
 const probe = ".next/static/chunks/local-output-meter.js";
 if (voice) await writeFile(probe, (await import("./voice-levels.mjs")).meterModule, { flag: "wx" });
-const startNext = (enabled = integrated) => spawn(process.execPath, ["--import", resolve("tests/local/loopback-only.mjs"),
+const startNext = (enabled = integrated) => spawn(process.execPath, ["--import", fileURLToPath(new URL("./loopback-only.mjs", import.meta.url)),
   "node_modules/next/dist/bin/next", "start", "-H", host, "-p", "3178"], {
   stdio: "inherit",
   env: { PATH: process.env.PATH, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1",
@@ -508,7 +557,10 @@ try {
     if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
     else await runGeneral({ ...runner, record: (await preparePractice())[0] });
   } else browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  if (process.argv.includes("--dated-stream")) {
+  if (visual) {
+    assert.ok(!integrated && !voice && !closed && process.env.CP_CAPTURE);
+    for (const width of [360, 390]) await exercise(browser, { ...subjects[2], width }, width);
+  } else if (process.argv.includes("--dated-stream")) {
     assert.ok(!integrated && !voice && !closed);
     const { datedStream } = await import("./dated-stream.mjs");
     for (const width of [360, 390]) {
