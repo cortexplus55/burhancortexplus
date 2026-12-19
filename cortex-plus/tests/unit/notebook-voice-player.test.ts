@@ -28,7 +28,7 @@ function setup(voices = [local]) {
     speak: (item: Utterance) => queue.push(item), cancel: vi.fn(),
   });
   vi.stubGlobal("speechSynthesis", synth);
-  const events = { onPhrase: vi.fn(), onWord: vi.fn(), onEnd: vi.fn(), onError: vi.fn() };
+  const events = { onPhrase: vi.fn(), onPhraseEnd: vi.fn(), onWord: vi.fn(), onEnd: vi.fn(), onError: vi.fn() };
   const player = createVoicePlayer(chunks, events);
   return { ...events, queue, synth, player };
 }
@@ -46,6 +46,9 @@ afterEach(() => {
 
 it("tercih edilen yerel sesi sabitler ve yalnız gerçek, artan kelime olaylarını işler", () => {
   localStorage.setItem("cortex-learning-prefs", JSON.stringify({ voice: "male" }));
+  // jsdom setItem sonrasında storage olayını sıfır gecikmeyle zamanlar.
+  vi.advanceTimersByTime(0);
+  expect(vi.getTimerCount()).toBe(0);
   const voices = [other, remote, { ...local, name: "Filiz" }, local];
   const { player, queue, onPhrase, onWord, onEnd } = setup(voices);
   player.start();
@@ -174,5 +177,31 @@ it("başlamayan, takılan ya da hata veren konuşmada dersi ilerletmez", () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onEnd).not.toHaveBeenCalled();
     expect(queue).toHaveLength(1);
+  }
+});
+
+it("iki bölüm arasındaki sessizlikte eski kalemi kaldırır, geciken konuşma durumunu bir kez bekler", () => {
+  for (const stop of [true, false]) {
+    const { player, queue, synth, onPhraseEnd, onPhrase, onError } = setup();
+    player.start();
+    queue[0].onstart!();
+    queue[0].mark(0);
+    synth.speaking = true;
+    queue[0].onend!();
+    expect(onPhraseEnd).toHaveBeenCalledTimes(1);
+    expect(queue).toHaveLength(1);
+    if (stop) player.stop();
+    synth.speaking = false;
+    vi.advanceTimersByTime(1);
+    expect(queue).toHaveLength(stop ? 1 : 2);
+    expect(onPhrase).toHaveBeenCalledTimes(1);
+    if (!stop) {
+      queue[1].onstart!();
+      expect(onPhrase.mock.calls).toEqual([[0], [1]]);
+      player.pause();
+      expect(onPhraseEnd).toHaveBeenCalledTimes(1);
+    }
+    expect(onError).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   }
 });

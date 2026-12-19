@@ -7,6 +7,7 @@ export type VoiceRate = 1 | 1.25 | 1.5 | 0.75;
 type VoiceEvents = {
   onPhrase: (index: number) => void;
   onWord: (unit: number) => void;
+  onPhraseEnd: () => void;
   onEnd: () => void;
   onError: (reason: string) => void;
 };
@@ -51,12 +52,18 @@ export function createVoicePlayer(chunks: VoiceChunk[], events: VoiceEvents) {
     events.onError(reason);
   }
 
-  function speak() {
+  function speak(afterOwnSpeech = false) {
     if (state !== "running" || !voice) return;
     const chunk = chunks[index];
     const base = offset;
     if (!chunk?.text.slice(base).trim()) return fail("empty");
     try {
+      // Bazı motorlarda bitiş olayı sırasında speaking henüz sıfırlanmamıştır.
+      // Yalnız kendi bitişimizden sonra bir görev bekle. Başka sesi iptal etme.
+      if (afterOwnSpeech && synth.speaking && !synth.pending && !synth.paused) {
+        timer = setTimeout(() => speak(), 0);
+        return;
+      }
       if (synth.speaking || synth.pending || synth.paused) return fail("busy");
       const utterance = new SpeechSynthesisUtterance(chunk.text.slice(base));
       utterance.voice = voice;
@@ -102,7 +109,10 @@ export function createVoicePlayer(chunks: VoiceChunk[], events: VoiceEvents) {
         release(false);
         offset = 0;
         index++;
-        if (index < chunks.length) return speak();
+        if (index < chunks.length) {
+          events.onPhraseEnd();
+          return speak(true);
+        }
         state = "done";
         events.onEnd();
       };

@@ -88,6 +88,12 @@ export function useNotebookVoice(
         startedPhrase = index;
         setStatus("playing");
       },
+      onPhraseEnd() {
+        if (session.current?.track !== track) return;
+        // Sonraki parçanın başlaması gecikebilir. Eski kalem ekranda kalmasın.
+        track.phrase([]);
+        setStatus("loading");
+      },
       onWord(unit) {
         if (session.current?.track !== track) return;
         if (!track.elements[unit]?.isConnected) return stop();
