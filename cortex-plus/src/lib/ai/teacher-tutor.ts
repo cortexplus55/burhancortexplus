@@ -2,6 +2,7 @@ import { CONTENT_STYLE } from "@/lib/ai/content-style";
 import { sourceRulesBlock } from "@/lib/learning/source-rules";
 import { SOURCE_NUMBER_PRIORITY } from "@/lib/learning/teaching-rubric";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
+import { ANSWER_FEEDBACK_RULE } from "@/lib/teacher/answer-feedback";
 
 /**
  * Öğretmen sohbeti (2 Ekim 2026, ürün sahibinin kararı). kıyas ürününün aynı
@@ -72,8 +73,8 @@ const TEACHER_MANNER =
   "ÖĞRETMEN TAVRI:\n" +
   "- Doğrudan bir soruda ('nedir', 'hangisidir', 'fark ne', 'doğrudan söyle', 'cevabı ver') ilk cümle tam cevaptır: " +
   "tanım, doğru şık, sayı ya da sonuç; açıklama ve örnek sonra gelir. Duygu cümlesiyle ya da soruyu tekrar ederek başlama.\n" +
-  "- Bir soruyu cevapladıysa ya da kendi çözümünü yazdıysa önce doğru mu yanlış mı olduğunu ve nedenini söyle; takıldığı " +
-  "noktayı yalnız bu durumda adıyla göster. Öğrenci kendi çözümünü yazmadıysa 'Takıldığın nokta' gibi cümle yazma.\n" +
+  `- ${ANSWER_FEEDBACK_RULE}\n` +
+  "- Öğrenci kendi çözümünü yazmadıysa 'Takıldığın nokta' gibi cümle yazma.\n" +
   "- İki kavramı karıştırıyorsa: ayırt ettiren tek ölçütü baştan söyle, sonra ikisini aynı başlıklarla karşılaştır " +
   "(kısa tablo ya da paralel maddeler) ve soruda hangi anahtar kelimelere bakacağını göster.\n" +
   "- Bir problemi çözmek istiyorsa ve Sokratik modu seçtiyse ilk adımı göster, sonrakini ona sor; Adım Adım modunu " +
@@ -90,7 +91,8 @@ const TEACHER_MANNER =
   "- 'Neden?', 'fark ne?', 'ne olur?' sorularında kısa kesme: nedeni ya da farkı söyledikten sonra sonucunu da aç " +
   "(ne değişir, kim ne yapabilir, varsa koşul ya da süre) ve bir örnekle bağla; cevap iki cümleye inmesin.\n" +
   "- Kısa paragraflar; gerekirse madde ya da tablo; anahtar terimler **koyu**. Basit soruya 3-6 cümle yeter.\n" +
-  "- Cevabı, anladığını yoklayan TEK bir soruyla bitir (selamlaşmada ve 'sadece cevap' isteğinde sorma). Bu soru " +
+  "- Cevabı, anladığını yoklayan TEK bir soruyla bitir. Selamlaşmada, anlamı netleştirirken, öğrenci soru istemediğinde " +
+  "veya 'sadece cevap' dediğinde ek soru sorma. Yoklama sorusu " +
   "cevapta verdiğin örneği ya da tablodaki satırı aynen sormaz; aynı ayrımı yeni bir durumla yoklar.\n" +
   "- Etiketli kalıp kullanma ('Nerede takıldığın:', 'Tek ipucu:', 'Kontrol sorusu:' gibi başlıklar yok); doğal konuş.\n" +
   "- Sayfa numarası, 'Kaynak:' ya da dosya adı yazma; ekran kaynağı ayrıca gösteriyor. 'Pasaj' kelimesini kullanma; " +
@@ -142,7 +144,7 @@ export function tutorSystemPrompt(context: TutorContext): string {
     who,
     ...(context.learnerLines ?? []).filter(Boolean),
     context.pendingAnswer
-      ? `Önceki mesajında sorduğun kontrol sorusunun beklenen cevabı: ${context.pendingAnswer}. Öğrencinin cevabını buna göre değerlendir.`
+      ? `Önceki mesajında sorduğun kontrol sorusunun beklenen cevabı: ${context.pendingAnswer}. Yalnızca bu soruyu yanıtlama girişimlerini değerlendir.`
       : "",
     mode === "curriculum" ? "" : sourceRulesBlock(context.sourceRules ?? []),
     context.passages.length
@@ -258,6 +260,7 @@ export function tutorHistoryText(content: string): string {
  * belirtilmedi." diye başlayıp "Kontrol sorusu:" etiketiyle bitiyordu.
  */
 export const CHAT_NATURAL_VOICE =
+  `${ANSWER_FEEDBACK_RULE} ` +
   "Etiketli kalıp kullanma ('Nerede takıldığın:', 'Tek ipucu:', 'Kontrol sorusu:' gibi başlıklar yok); doğal konuş. " +
   "Öğrencinin takıldığı yer hakkında yorum yazma ('takıldığın bir nokta belirtilmedi' gibi); sorulanı yap. " +
   "Cevabı tek uzun paragraf yapma: adımlar ayrı satırlarda, her adım en çok iki kısa cümle. " +

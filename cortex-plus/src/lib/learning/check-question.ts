@@ -6,6 +6,8 @@
  * listesine gömülü yama yok.
  */
 
+import { needsClarification } from "./response-evidence";
+import { parseNumberResponse } from "./number-response";
 import { foldTr } from "@/lib/documents/page-analysis";
 import {
   evaluateArithmetic,
@@ -281,25 +283,31 @@ export function checkExpectedMarker(expected: CheckExpected | null): string {
 export function gradeAgainstExpected(
   student: string,
   expected: CheckExpected,
-): "dogru" | "kismen" | "yanlis" {
+): "dogru" | "kismen" | "yanlis" | "belirsiz" {
+  if (needsClarification(student)) return "belirsiz";
+  if (expected.kind === "arithmetic") {
+    const answer = parseNumberResponse(student, expected.answer, "");
+    if (answer.kind === "clarify" || answer.reasoning) return "belirsiz";
+    const number = (value: string) => Number(value.replace(",", "."));
+    if (!Number.isFinite(number(expected.answer))) return "belirsiz";
+    return number(answer.value) === number(expected.answer) ? "dogru" : "yanlis";
+  }
   const foldStudent = foldTr(student);
   const foldAnswer = foldTr(expected.answer);
-  if (!foldAnswer) return "yanlis";
+  if (!foldAnswer || !foldStudent) return "belirsiz";
+  if (foldStudent === foldAnswer) return "dogru";
+  if (/(?:^| )(?:degil[a-z]*|yanlis|hayir|not|ama|fakat|aksine|[a-z]+m[ae]z)(?: |$)/.test(foldStudent)) return "belirsiz";
   if (foldAnswer.length <= 2) {
     // Tek harf/kısa sembol: kelime sınırı şart (a ∈ sınırlayıcı olmasın).
     const bounded = new RegExp(`(?:^|[^a-z0-9])${escapeReg(foldAnswer)}(?:[^a-z0-9]|$)`);
     if (bounded.test(foldStudent)) return "dogru";
     return "yanlis";
   }
-  if (foldStudent.includes(foldAnswer) || foldAnswer.includes(foldStudent.slice(0, 40))) {
+  if ((" " + foldStudent + " ").includes(" " + foldAnswer + " ")) {
     return "dogru";
   }
   if (expected.kind === "limiting" && /hicbiri|neither|eşit oran|tam denk/.test(foldStudent)) {
     return foldAnswer.includes("hicbiri") ? "dogru" : "yanlis";
-  }
-  if (expected.kind === "arithmetic") {
-    const num = student.match(/(\d+(?:[.,]\d+)?)/);
-    if (num && foldTr(num[1].replace(".", ",")) === foldAnswer) return "dogru";
   }
   const parts = foldAnswer.split(/[,\s]+/).filter((part) => part.length > 2);
   if (parts.some((part) => foldStudent.includes(part)) && parts.length > 1) {

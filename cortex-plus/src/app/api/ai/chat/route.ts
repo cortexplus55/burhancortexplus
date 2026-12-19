@@ -95,6 +95,7 @@ import { chatTurnBlock, chatTurnLines, readChatTurn } from "@/lib/ai/chat-turn-l
 import { recentSupportVerdict, SUPPORT_NOTE_DEDUPE_SECONDS, SUPPORT_SCOPE } from "@/lib/ai/chat-safety-context";
 import { verifyAndFixTurkishMathExpressions } from "@/lib/learning/turkish-math-fix";
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
+import { needsClarification } from "@/lib/learning/response-evidence";
 import { parseCheckExpected, gradeAgainstExpected } from "@/lib/learning/check-question";
 import { citationHref, type ChatCitation, type ChatEvidence } from "@/lib/ai/chat-citations";
 import {
@@ -566,12 +567,16 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const pendingExpected = typeof lastAssistant?.content === "string"
         ? parseCheckExpected(lastAssistant.content)
         : null;
-      let studentGrade = prepGrounding
+      // Öğrenci yardım istediğinde bekleyen anahtar modelin hükmüne veya yanlışlar defterine gitmez.
+      const supportTurn = needsClarification(message);
+      let studentGrade = supportTurn ? null : prepGrounding
         ? gradeStudentClaim({ student: message, context: `${historyText}\n${prepGrounding.corpus}` })
         : gradeStudentClaim({ student: message, context: historyText });
-      if (pendingExpected && pendingExpected.kind !== "open") {
+      if (!supportTurn && pendingExpected && pendingExpected.kind !== "open") {
         const against = gradeAgainstExpected(message, pendingExpected);
-        if (!studentGrade || studentGrade.verdict !== against) {
+        if (against === "belirsiz") {
+          studentGrade = null;
+        } else if (!studentGrade || studentGrade.verdict !== against) {
           studentGrade = {
             verdict: against,
             verdictLine: against === "dogru"
@@ -810,11 +815,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           draft: next,
           decision: grounding.decision,
           scope: grounding.scope,
-          grade: settledGrade,
+          grade: supportTurn ? null : settledGrade,
           language: examContext?.language,
           context: `${historyText}\n${grounding.corpus}`,
         });
-        gradedForStore = finalized.misconception;
+        gradedForStore = supportTurn ? null : finalized.misconception;
         return finalized.content;
       }
       let accepted = false;
@@ -904,7 +909,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               })),
               ...(lastLesson ? [{ label: `Öğrencinin belgesinden hazırlanan ders: ${lastLesson.title}`, text: lastLesson.text }] : []),
             ],
-            pendingAnswer: pendingExpected?.answer ?? null,
+            pendingAnswer: supportTurn ? null : pendingExpected?.answer ?? null,
             sourceRules: grounding.sourceRules ?? [],
             mode: tutorMode,
           },

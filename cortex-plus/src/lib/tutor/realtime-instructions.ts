@@ -3,6 +3,7 @@ import { TOPIC_FREEDOM_RULE, topicFreedomRule } from "@/lib/teacher/topic-freedo
 import { CRISIS_VOICE_LINE } from "@/lib/safety/crisis-copy";
 import { characterPromptLine, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
+import { ANSWER_FEEDBACK_RULE } from "@/lib/teacher/answer-feedback";
 import { dailyMoodPromptLine, type DailyMood } from "@/lib/companion/daily-mood";
 
 /*
@@ -58,6 +59,7 @@ export const VOICE_MAIN_INSTRUCTION_LINES: readonly string[] = [
   "Öğrencinin sözünde [belirsiz: kelime] notu varsa konuşma tanıma o kelimeden emin değildir: o kelimeyi doğrulamadan cevaplama; araştır ya da öğrenciye sor.",
   "Öğrencinin art arda söylediği cümleler tek mesajda gelir; hepsini birlikte oku ve tek, bütün bir cevap ver.",
   "Sözün kesildiyse yarıda kalan cevabı baştan tekrar etme; öğrencinin yeni sözüne göre devam et.",
+  ANSWER_FEEDBACK_RULE,
   "Öğrenci kendine zarar ya da acil bir tehlike anlatırsa sakin ve şefkatli ol, yalnız olmadığını söyle ve hemen 112'yi aramasını iste.",
 ];
 

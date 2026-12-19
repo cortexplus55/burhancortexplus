@@ -1,0 +1,182 @@
+/** Kayıtlı sorudaki ölçütler güvenilir girdidir. Öğrencinin metni ölçüt ekleyemez. */
+export type AnswerRubric = {
+  alternatives?: string[][];
+  misconceptions?: { phrase: string; point: number }[];
+};
+
+const normalize = (s: string) => s.normalize("NFC").toLocaleLowerCase("tr")
+  .replace(/−/gu, "-").replace(/[’‘]/gu, "'").replace(/\s+/gu, " ").trim();
+
+export function asksForSupport(text: string): boolean {
+  const s = normalize(text);
+  return /[?？]/u.test(s) ||
+    /(?:^|\s)(?:bilmiyorum|anlamadım|anlayamadım|açıklar mısın|tekrar anlat|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|i don't know|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
+}
+
+export function needsClarification(text: string): boolean {
+  return !text.trim() || text.length > 2000 || asksForSupport(text) ||
+    /(?:^|\s)(?:belki|bence olabilir|sanırım|galiba|olabilir|ya da|veya|yoksa|maybe|perhaps|not sure)(?=$|[\s.!,:])/u.test(normalize(text));
+}
+
+// Keep short symbols, operands, signs, units and word order. No prefix/substring scoring.
+function words(s: string): string[] {
+  return normalize(s).match(/[\p{L}\p{M}\p{N}]+(?:[.,]\d+)?|[^\s,;:.!?]/gu) ?? [];
+}
+
+function isPhrase(sentence: string[], at: number, phrase: string[]): boolean {
+  return phrase.length > 0 && phrase.every((w, i) => w === sentence[at + i]);
+}
+
+function includesPhrase(sentence: string[], phrase: string[]): boolean {
+  return sentence.some((_, i) => isPhrase(sentence, i, phrase));
+}
+
+const connectors = new Set(["ve", "çünkü", "dolayısıyla", "yani", "and", "because", "therefore"]);
+const hasDenial = (tokens: string[]) => tokens.some(w =>
+  /^(?:değil\p{L}*|yok|yanlış|hayır|asla|not|never|no|but|ama|fakat|ancak|\p{L}+(?:maz|mez|mıyor|miyor|muyor|müyor))$/u.test(w));
+
+/** Soru bir yüklemi veriyorsa cevaptaki kısa özneyi de bağla. Niteleyicileri serbestçe atma. */
+function variants(point: string, explanation: string, prompt: string): string[][] {
+  const p = words(point);
+  if (!p.length) return [];
+  const options = [p];
+  const last = p[p.length - 1];
+  const short = last.replace(/(?:dır|dir|dur|dür|tır|tir|tur|tür)$/u, "");
+  if (short.length >= 3 && short !== last && !/^(?:artır|azalt|değiş|geliş|çalış)$/u.test(short)) options.push([...p.slice(0,-1), short]);
+  // Kısa yanıtı, aynı yüklemle biten kaydedilmiş tam cümleyle genişlet.
+  for (const line of explanation.split(/[.!?;](?:\s|$)/u)) {
+    const statement = words(line);
+    if (statement.length >= 3 && p.length >= 2 && last === statement.at(-1) && !hasDenial(statement) &&
+        statement[1] === "bu" && !p.includes(statement[0])) {
+      options.push([statement[0], ...p]);
+    }
+    if (statement.length > p.length && !hasDenial(statement) &&
+        isPhrase(statement, statement.length - p.length, p)) options.push(statement);
+  }
+  const question = words(prompt.split(/[.?！!]/u).filter(s => s.trim()).at(-1) ?? "");
+  const owner = question[0]?.match(/^[\p{L}]+[ıiuü]n$/u)?.[0];
+  if (p.length >= 2 && owner && question.some(w => /^(?:rolünü|görevi|görevini)$/u.test(w))) {
+    const noun = owner.replace(/n?[ıiuü]n$/u, "").replace(/ğ$/u, "k");
+    if (noun.length >= 2) options.push([noun, ...p]);
+  }
+  const missing = question.indexOf("ne");
+  if (missing > 0 && p.length >= 2 && last === question.at(-1) && question.length === missing + 2) {
+    const subject = question.slice(0, missing);
+    if (subject.length && !hasDenial(subject)) {
+      options.push([...subject, ...p]);
+      if (subject.at(-1) === "için" && subject.length > 2) options.push([...subject.slice(0,-2), ...p]);
+    }
+  }
+  // A short subject + predicate can have a purpose between them in the source.
+  for (const line of explanation.split(/[.!?;](?:\s|$)/u)) {
+    const clause = words(line);
+    if (clause[2] === "için" && clause.at(-1) === last && !hasDenial(clause)) options.push([clause[1], "için", ...p]);
+    if (clause.length > p.length && !hasDenial(clause) && clause.includes("için") &&
+        isPhrase(clause, clause.length - p.length, p) && clause.indexOf("için") === 2) {
+      options.push([clause[0], ...p]);
+    }
+  }
+  // "X, Y sağlar" ve "Y'yi X'ten alır" aynı yönlü ilişkiyi anlatır.
+  // Kaynakta özne yoksa öğrencinin yazdığı ilk ismi özne sayma.
+  for (const form of [...options]) {
+    if (form.length !== 3 || !/^(?:sağlar|verir|sağlıyor|veriyor)$/u.test(form[2])) continue;
+    const [subject, object] = form;
+    for (const verb of ["sağlar", "verir", "sağlıyor", "veriyor"]) options.push([subject, object, verb]);
+    options.push([subject, object, "kaynağıdır"]);
+  }
+  return options;
+}
+
+function receivedFrom(input: string[], forms: string[][], context: string): boolean {
+  if (input.length < 3 || !/^(?:alır|alıyor|alırız|alıyoruz)$/u.test(input.at(-1)!)) return false;
+  const source = input.at(-2)!.replace(/(?:dan|den|tan|ten)$/u, "");
+  const object = input.at(-3)!.replace(/(?:y?[ıiuü])$/u, "");
+  if (source === input.at(-2) || object === input.at(-3)) return false;
+  const prefix = input.slice(0,-3);
+  // Allow one recipient, with an optional modifier. No unverified clauses.
+  const rest = prefix.join(" ").replace(/(?:^| )(?:ihtiyacı olan|gereken|gerekli)$/u, "");
+  if ((rest && !words(context).includes(rest)) || hasDenial(prefix)) return false;
+  return forms.some(f => f.length === 3 && f[0] === source && f[1] === object && /^(?:verir|sağlar)$/u.test(f[2]));
+}
+
+// Açık karşıtlıkları anahtardaki *aynı* özne ve koşul altında karşılaştır.
+const opposites = [
+  ["artar", "azalır"], ["artırır", "azaltır"], ["alır", "verir"], ["önce", "sonra"],
+  ["doğru", "yanlış"], ["ilk", "son"], ["yüksek", "düşük"], ["büyük", "küçük"],
+  ["vardır", "yoktur"], ["var", "yok"], ["evet", "hayır"],
+  ["increases", "decreases"], ["true", "false"], ["<", ">"], ["→", "←"],
+];
+function contradicts(answer: string[], key: string[]): boolean {
+  if (!key.length) return false;
+  if (answer.length === key.length + 1 && isPhrase(answer, 0, key) &&
+      /^(?:değil|değildir)$/u.test(answer.at(-1)!)) return true;
+  if (answer.length !== key.length) return false;
+  const changed = key.flatMap((word, i) => word === answer[i] ? [] : [i]);
+  if (changed.length === 1) {
+    const i = changed[0];
+    const a = answer[i], b = key[i];
+    if (opposites.some(pair => pair.includes(a) && pair.includes(b))) return true;
+    if (/^\d+$/u.test(a) && /^\d+$/u.test(b)) return Number(a) !== Number(b);
+  }
+  if (changed.length === 2 && key.length === 3 && key[1] === "→") {
+    return answer[0] === key[2] && answer[2] === key[0];
+  }
+  return false;
+}
+
+/**
+ * A phrase consumes the whole claim, not a bag of key words. Up to four independently
+ * authored criteria may occur in either order. Every extra assertion must also be
+ * supported. Ambiguous and unrecognized answers stay out of the learning record.
+ */
+export function explainEvidence(
+  text: string, points: string[], prompt = "", explanation = "", rubric?: AnswerRubric,
+) {
+  const input = words(text);
+  if (/^(?:seçerim|seçiyorum|seçtim|derim)$/u.test(input.at(-1) ?? "")) input.pop();
+  const empty = points.map(() => false);
+  const unclear = { kind: "clarify" as const, matched: empty };
+  if (!input.length || !points.length || points.length > 4 || needsClarification(text)) return unclear;
+  const candidates = points.map((p, i) => [p, ...(rubric?.alternatives?.[i] ?? [])]
+    .flatMap(key => variants(key, explanation, prompt)));
+  const wrong = rubric?.misconceptions?.find(m => includesPhrase(input, words(m.phrase)));
+  if (wrong) {
+    if (hasDenial(input)) return unclear;
+    const conflict = candidates[wrong.point]?.some(c => includesPhrase(input, c) && !includesPhrase(words(wrong.phrase), c));
+    if (conflict) return unclear;
+    return { kind: "incorrect" as const, point: wrong.point, matched: empty };
+  }
+  if (points.length === 1 && receivedFrom(input, candidates[0], prompt + " " + explanation)) return { kind: "correct" as const, matched: [true] };
+  // Bit i says that criterion i has been demonstrated. A repeated phrase
+  // cannot earn two distinct points or cover an unsupported second claim.
+  const states = new Map<number, Set<number>>([[0, new Set([0])]]);
+  for (let i = 0; i < input.length; i++) {
+    const masks = states.get(i);
+    if (!masks) continue;
+    const start = i > 0 && connectors.has(input[i]) ? i + 1 : i;
+    for (const [index, forms] of candidates.entries()) {
+      const bit = 1 << index;
+      for (const form of forms) {
+        if (!isPhrase(input, start, form)) continue;
+        const end = start + form.length;
+        const reached = states.get(end) ?? new Set<number>();
+        for (const mask of masks) if (!(mask & bit)) reached.add(mask | bit);
+        if (reached.size) states.set(end, reached);
+      }
+    }
+  }
+  const final = states.get(input.length);
+  if (!final?.size) {
+    // Yalnız tek ve açıkça ters bir iddiada yanlış kararı ver.
+    // Soru kökünden türetilen biçimler ve birden çok yargı bu kararı veremez.
+    if (!rubric && points.length === 1 && contradicts(input, words(points[0]))) {
+      return { kind: "incorrect" as const, point: 0, matched: empty };
+    }
+    return unclear;
+  }
+  const all = (1 << points.length) - 1;
+  if (final.has(all)) return { kind: "correct" as const, matched: points.map(() => true) };
+  // Show which part was understood without recording a miss for an incomplete answer.
+  const shared = Array.from(final).reduce((mask, x) => mask & x, all);
+  return { kind: "clarify" as const, matched: points.map((_, i) => Boolean(shared & (1 << i))) };
+}
