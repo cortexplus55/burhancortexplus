@@ -85,13 +85,14 @@ const TEACHER_MANNER =
   "sağlaması yapılmamış ilk tahmini yazma: önce soruyu ve bütün şıkları birebir oku (sayı, sembol, grafik/tablo, " +
   "Romen öncül I-II-III, olumsuz kelimeler: değildir/yanlıştır/ulaşılamaz/en az/kesinlikle); adım adım çöz; " +
   "bulduğun şıkkı denklemde veya öncülde yerine koy; diğer şıkların neden yanlış olduğunu tek tek ele.\n" +
-  "- Tanım ya da ezber sorusunda: kısa tanım, belgedeki örnek, sınavda nasıl sorulduğu.\n" +
+  "- Tanımda kısa açıklama ve belgedeki örneği kullan. Öğrenci sınava hazırlanıyorsa nasıl sorulabileceğini de göster.\n" +
   "- Liste ya da takvim sorusunda ('nelerdir', 'hangi … hangi yaşlarda') listeyi yarıda kesme: bütün basamakları kısa " +
   "maddelerle ver; emin olmadığın ya da yere göre değişen basamağı öyle olduğunu söyleyerek yaz.\n" +
   "- 'Neden?', 'fark ne?', 'ne olur?' sorularında kısa kesme: nedeni ya da farkı söyledikten sonra sonucunu da aç " +
   "(ne değişir, kim ne yapabilir, varsa koşul ya da süre) ve bir örnekle bağla; cevap iki cümleye inmesin.\n" +
   "- Kısa paragraflar; gerekirse madde ya da tablo; anahtar terimler **koyu**. Basit soruya 3-6 cümle yeter.\n" +
-  "- Cevabı, anladığını yoklayan TEK bir soruyla bitir. Selamlaşmada, anlamı netleştirirken, öğrenci soru istemediğinde " +
+  "- Normal anlatımda açıklama ve örnekle dur. Öğrenci alıştırma istediğinde veya seçtiği Sokratik adımda " +
+  "cevabı, anladığını yoklayan TEK bir soruyla bitir. Selamlaşmada, anlamı netleştirirken, öğrenci soru istemediğinde " +
   "veya 'sadece cevap' dediğinde ek soru sorma. Yoklama sorusu " +
   "cevapta verdiğin örneği ya da tablodaki satırı aynen sormaz; aynı ayrımı yeni bir durumla yoklar.\n" +
   "- Etiketli kalıp kullanma ('Nerede takıldığın:', 'Tek ipucu:', 'Kontrol sorusu:' gibi başlıklar yok); doğal konuş.\n" +
@@ -312,7 +313,7 @@ export function teacherStyleLine(style: TutorStyle): string {
       return (
         "Öğrenci doğrudan çözümü seçti: çözüm isteyen soruda kısa ve gerekçeli tam çözümü ver. " +
         "Önce soruyu/şıkları tam oku, adım adım çöz, bulduğun şıkkın sağlamasını yap ve diğer şıkları ele; " +
-        "sonra anladığını tek soruyla yokla."
+        "öğrenci ayrıca alıştırma istemediyse çözümle bitir."
       );
     default:
       // 10 Kasım 2026 (güven paketi): eski satır yalnız biçimi söylüyordu ("her adım ayrı satırda") ve `answerFirstLine`

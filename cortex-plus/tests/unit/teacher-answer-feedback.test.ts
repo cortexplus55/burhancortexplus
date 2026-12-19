@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_NATURAL_VOICE, tutorSystemPrompt } from "@/lib/ai/teacher-tutor";
+import { PRIVATE_TUTOR_PACING } from "@/lib/teacher/tutor-pacing";
 import { ANSWER_FEEDBACK_RULE } from "@/lib/teacher/answer-feedback";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 import {
@@ -35,6 +36,18 @@ describe("Öğrencinin açıklamasına geri bildirim", () => {
       expect(prompt).toContain("öğrenci soru istemediğinde");
       expect(prompt).toContain("Kaynağın açıklaması");
     }
+  });
+
+  it("açıklamayı otomatik sınava çevirmez ve alıştırma seçimini korur", () => {
+    for (const mode of ["document", "mixed", "curriculum", "general"] as const) {
+      const prompt = tutorSystemPrompt({ mode, pendingAnswer: "Daha önce sorulan kavram", passages: [] });
+      expect(prompt).toContain("Normal anlatımda açıklama ve örnekle dur.");
+      expect(prompt).toContain("Öğrenci alıştırma istediğinde");
+      expect(prompt).not.toContain("- Cevabı, anladığını yoklayan TEK bir soruyla bitir.");
+    }
+    expect(PRIVATE_TUTOR_PACING).toContain("İşlem devam ediyorsa");
+    expect(PRIVATE_TUTOR_PACING).not.toContain("Her açıklamayı");
+    expect(ANSWER_FEEDBACK_RULE).toContain("neden doğru olduğunu kısaca pekiştir ve dur");
   });
 
   it("sesli görüşmede onarım kuralını, kısa yönergeyi ve belirsiz sözü korur", () => {
