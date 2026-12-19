@@ -1,5 +1,5 @@
 import { localEquivalent } from "./meaning-local";
-import { safeApproval } from "./meaning-guard";
+import { safeApproval, provesDerivation } from "./meaning-guard";
 
 /** Kayıtlı sorudaki ölçütler güvenilir girdidir. Öğrencinin metni ölçüt ekleyemez. */
 export type AnswerRubric = {
@@ -231,6 +231,7 @@ export function explainEvidence(
     if (conflict) return unclear;
     return { kind: "incorrect" as const, point: wrong.point, matched: empty };
   }
+  if (provesDerivation(text, points, prompt)) return { kind: "correct" as const, matched: points.map(() => true) };
   if (points.length === 1 && localEquivalent(input, words(points[0]), words(prompt))) {
     return { kind: "correct" as const, matched: [true] };
   }
