@@ -1,54 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-type Utterance = {
-  text: string;
-  rate: number;
-  voice: SpeechSynthesisVoice;
-  onstart(): void;
-  onboundary(event: { name: string; charIndex: number }): void;
-  onend(): void;
-};
-
-declare global {
-  interface Window {
-    notebookSpeech: { text: string; rate: number; word: (index: number) => void; end: () => void }[];
-  }
-}
-
-// Gerçek cihaz sesi gerekmez. İptal edilen isteğin olaylarını da sonradan gönderebiliriz.
-function installSpeech() {
-  localStorage.setItem("cp:ders:gorunum", "defter");
-  window.notebookSpeech = [];
-  const voice = { name: "Tolga", lang: "tr-TR", localService: true, default: true, voiceURI: "tr-test" };
-  let active: Utterance | null = null;
-  const synth = Object.assign(new EventTarget(), {
-    pending: false, paused: false,
-    getVoices: () => [voice],
-    cancel() { active = null; },
-    speak(item: Utterance) {
-      if (item.voice !== voice || active) throw new Error("Ses seçimi veya sıra hatalı");
-      active = item;
-      const { text, rate, onboundary, onend } = item;
-      window.notebookSpeech.push({
-        text, rate,
-        word: (index) => onboundary({ name: "word", charIndex: index }),
-        end: () => {
-          if (active === item) active = null;
-          onend();
-        },
-      });
-      item.onstart();
-    },
-  });
-  Object.defineProperty(synth, "speaking", { get: () => active !== null });
-  Object.defineProperties(window, {
-    speechSynthesis: { configurable: true, value: synth },
-    SpeechSynthesisUtterance: { configurable: true, value: class {
-      text: string;
-      constructor(text: string) { this.text = text; }
-    } },
-  });
-}
+import { installSpeech } from "../fixtures/notebook-speech";
 
 async function openLesson(page: Page) {
   await page.clock.install();

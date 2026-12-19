@@ -74,6 +74,7 @@ export function useNotebookVoice(
       } catch { /* Kayıt olmadan da dinlenebilir. */ }
     }
     const chunks = plan.slice(start);
+    let startedPhrase = -1;
     const player = createVoicePlayer(chunks, {
       onPhrase(index) {
         if (session.current?.track !== track) return;
@@ -82,7 +83,9 @@ export function useNotebookVoice(
         if (position) {
           try { sessionStorage.setItem(position, String(start + index)); } catch { /* isteğe bağlı */ }
         }
-        track.phrase(indices);
+        // Duraklatmadan dönüşte aynı satırın başına kayma.
+        if (startedPhrase !== index) track.phrase(indices);
+        startedPhrase = index;
         setStatus("playing");
       },
       onWord(unit) {

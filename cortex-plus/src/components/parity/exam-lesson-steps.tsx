@@ -333,7 +333,7 @@ function ExampleBlock({
             <BoardBody text={solution} className="als-solution-body" topicHint={topicHint} />
           ) : null}
           {example.result ? (
-            <p>
+            <p data-lw-narrate>
               <strong>Sonuç: </strong>
               <RichBody text={example.result} topicHint={topicHint} />
             </p>
@@ -1499,14 +1499,14 @@ export function ExamLessonSteps({
     ? splitAtCheck(adjacent.blocks).before.find(b => b.type === "example") : undefined;
   // Yalnız açılmış öğretim. Önce dene sorusunu ve yanıtını asla plana sokma.
   const hasVoiceText = step.kind === "summary" ? !!step.points.length :
-    step.kind === "section" && step.blocks.some(block =>
+    step.kind === "section" && (revealed ? step.blocks : beforeCheck).some(block =>
       block.type === "text" || block.type === "example" ||
       (block.type === "diagram_card" && (block.diagramKind === "timeline" || block.diagramKind === "process_network")));
   const localVoice = useLocalNotebookVoice(liveTypeable && language === "tr" && hasVoiceText);
   const voice = useNotebookVoice(
     localVoice && !live?.voiceBlocked && !briefOpen && !closeConfirmOpen && !grading &&
       !(step.kind === "section" && step.checkFirst && !revealed),
-    [stepKey, live?.autoplay, revealed, step.heading].join(":"),
+    [stepKey, live?.autoplay, revealed, "heading" in step ? step.heading : "", step.kind === "section" ? step.body : ""].join(":"),
     liveWriting.beginNarration, live?.voicePosition,
   );
   const spoken = !localVoice && listenFirst && step.kind === "section" && !step.checkFirst
