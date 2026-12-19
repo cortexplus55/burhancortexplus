@@ -20,7 +20,16 @@ export function needsClarification(text: string): boolean {
 
 // Keep short symbols, operands, signs, units and word order. No prefix/substring scoring.
 function words(s: string): string[] {
-  return normalize(s).match(/[\p{L}\p{M}\p{N}]+(?:[.,]\d+)?|[^\s,;:.!?]/gu) ?? [];
+  const clean = s.normalize("NFC").replace(/[₀-₉]/gu, d => String("₀₁₂₃₄₅₆₇₈₉".indexOf(d)))
+    .replace(/−/gu, "-").replace(/[’‘]/gu, "'").replace(/(\d),(?=\d)/gu, "$1.");
+  const tokens = clean.match(/[\p{L}\p{M}\p{N}]+(?:[.,]\d+)?|[^\s,;:.!?]/gu) ?? [];
+  return tokens.map((w, i) => {
+    // SI prefixes and chemical symbols are case sensitive. Preserve isolated
+    // variables too, except Turkish conjunctions and sentence-initial articles.
+    const symbol = /^(?:[A-Za-z]\d*|[A-Z]{2,}\d*|[a-z]+[A-Z][a-zA-Z]*|[A-Z].*\d.*)$/u.test(w);
+    const unit = i > 0 && /\d/u.test(tokens[i-1]) && /^[A-Za-zµμΩ]{1,4}$/u.test(w);
+    return symbol || unit ? w : w.toLocaleLowerCase("tr");
+  });
 }
 
 function isPhrase(sentence: string[], at: number, phrase: string[]): boolean {
@@ -41,13 +50,22 @@ function variants(point: string, explanation: string, prompt: string): string[][
   if (!p.length) return [];
   const options = [p];
   const last = p[p.length - 1];
+  if (p.length === 3) {
+    const reverse: Record<string, string> = { "<": ">", ">": "<", "≤": "≥", "≥": "≤", "→": "←", "←": "→", "=": "=" };
+    if (reverse[p[1]]) options.push([p[2], reverse[p[1]], p[0]]);
+  }
+  if (p.length === 1 && /^[\p{L}]{3,}$/u.test(last)) {
+    for (const ending of ["dır","dir","dur","dür","tır","tir","tur","tür"]) {
+      options.push([last + ending], [last, "'", ending]);
+    }
+  }
   const short = last.replace(/(?:dır|dir|dur|dür|tır|tir|tur|tür)$/u, "");
   if (short.length >= 3 && short !== last && !/^(?:artır|azalt|değiş|geliş|çalış)$/u.test(short)) options.push([...p.slice(0,-1), short]);
   // Kısa yanıtı, aynı yüklemle biten kaydedilmiş tam cümleyle genişlet.
   for (const line of explanation.split(/[.!?;](?:\s|$)/u)) {
     const statement = words(line);
     if (statement.length >= 3 && p.length >= 2 && last === statement.at(-1) && !hasDenial(statement) &&
-        statement[1] === "bu" && !p.includes(statement[0])) {
+        statement[1] === "bu" && statement.length === 4 && p.length >= 3 && !p.includes(statement[0])) {
       options.push([statement[0], ...p]);
     }
     if (statement.length > p.length && !hasDenial(statement) &&
@@ -153,7 +171,10 @@ export function explainEvidence(
   for (let i = 0; i < input.length; i++) {
     const masks = states.get(i);
     if (!masks) continue;
+    const cause = /^(?:çünkü|dolayısıyla|because|therefore)$/.test(input[i]);
     const start = i > 0 && connectors.has(input[i]) ? i + 1 : i;
+    // A causal link changes meaning. Independent facts do not establish it.
+    if (i > 0 && cause && !includesPhrase(words(explanation), input) && !rubric) continue;
     for (const [index, forms] of candidates.entries()) {
       const bit = 1 << index;
       for (const form of forms) {

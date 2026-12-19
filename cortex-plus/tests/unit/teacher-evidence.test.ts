@@ -73,3 +73,32 @@ describe("Derslerde ilk yanıt ve öğrenme kanıtı", () => {
     expect(gradeAgainstExpected("ipucu", { kind: "limiting", answer: "A" })).toBe("belirsiz");
   });
 });
+
+describe("Yön, sayısal kesinlik ve simge", () => {
+  it.each([["1923","1915"], ["250","251"], ["1000 TL","1005 TL"], ["0.001 mol","0 mol"], ["0.002 A","−0.002 A"]])(
+    "tam sonuç %s iken %s doğru kabul edilmez", (answer, text) => {
+      expect(gradeSectionCheck({ type: "numerical", prompt: "Sonuç kaçtır?", answer, explanation: "Sayı ve birim" }, { text }).correct).toBe(false);
+    });
+  it.each([["%25", "Yüzde yirmi beş"], ["5 m","beş metre"], ["0,25", "sıfır virgül yirmi beş"], ["2⁻²","0,25"]])(
+    "%s farklı biçimde ifade edilebilir", (answer, text) => {
+      expect(gradeSectionCheck({ type: "numerical", prompt: "Sonuç kaçtır?", answer, explanation: "Sayı ve birim" }, { text }).correct).toBe(true);
+    });
+  it.each([["10 MW","10 mW"], ["1 M","1 m"], ["CO","Co"], ["X → Y","Y → X"]])("simgede %s ile %s ayrıdır", (key, text) => {
+    expect(gradeSectionCheck(question(key), { text }).correct).toBe(false);
+  });
+  it.each([["H₂O","H2O"], ["A → B","B ← A"], ["x < y","y > x"], ["Ankara","Ankara’dır."]])(
+    "eşdeğer ifade %s ile %s", (key, text) => {
+      expect(gradeSectionCheck(question(key), { text }).correct).toBe(true);
+    });
+  it("iki bağımsız gözlem nedensellik kanıtlamaz", () => {
+    const check = { ...question("Gözlemler"), expectedPoints: ["Güneş doğar", "Hava aydınlanır"] };
+    expect(gradeSectionCheck(check, { text: "Güneş doğar çünkü hava aydınlanır." }).unmeasured).toBe(true);
+  });
+  it("sohbetin anahtarını başka bir yargıda geçirmek başarı sayılmaz", () => {
+    const key = { kind: "limiting" as const, answer: "H2" };
+    expect(gradeAgainstExpected("H₂.", key)).toBe("dogru");
+    expect(gradeAgainstExpected("H2 değil.", key)).toBe("belirsiz");
+    expect(gradeAgainstExpected("O2 sınırlayıcıdır, H2 artandır.", key)).toBe("belirsiz");
+    expect(gradeAgainstExpected("Co", { ...key, answer: "CO" })).not.toBe("dogru");
+  });
+});

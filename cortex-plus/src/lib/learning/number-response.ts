@@ -35,7 +35,8 @@ function spokenNumber(input: string): string {
   let fraction = "";
   if (words[i] === "virgül") {
     i += 1;
-    while (ones.includes(words[i])) { fraction += ones.indexOf(words[i]); i += 1; }
+    if (tens.indexOf(words[i]) > 0) fraction = String(group());
+    else while (ones.includes(words[i])) { fraction += ones.indexOf(words[i]); i += 1; }
     if (!fraction) return input;
   }
   return [`${negative ? "-" : ""}${number}${fraction ? "." + fraction : ""}`, ...parts.slice(i)].join(" ");
@@ -63,10 +64,19 @@ export function parseNumberResponse(text: string, expected: string, prompt: stri
   if (!raw) return unclear;
   if (raw === key) return result(raw);
 
-  const parsed = scalar.test(raw) ? raw : spokenNumber(raw);
+  const percent = /^yüzde /iu.test(raw) || raw.startsWith("%");
+  const valueText = raw.replace(/^(?:yüzde |%\s*)/iu, "");
+  const parsed = scalar.test(valueText) ? valueText : spokenNumber(valueText);
+  if (key.startsWith("%") || percent) {
+    if (!percent || !key.startsWith("%") || !/^[+-]?\d+(?:[.,]\d+)?$/u.test(parsed)) return unclear;
+    return result("%" + parsed);
+  }
   const input = key.startsWith("+") ? parsed : parsed.replace(/^\+/, "");
   // Üslü ifadeyi sayı ve birim diye parçalama. Sayısal değerini mevcut puanlayıcı karşılaştırır.
-  if (/[⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(input + key) && powerValue(input) != null && powerValue(key) != null) return result(input);
+  if (/[⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(input + key)) {
+    const scalarOrPower = (s: string) => powerValue(s) != null || /^[+-]?\d+[.,]\d+$/u.test(s);
+    if (scalarOrPower(input) && scalarOrPower(key)) return result(input);
+  }
   const given = input.match(scalar);
   const wanted = key.match(scalar);
   if (!given || !wanted || !Number.isFinite(Number(given[1].replace(",", ".")))) return unclear;
@@ -75,6 +85,11 @@ export function parseNumberResponse(text: string, expected: string, prompt: stri
   // Bir kesrin payını veya üslü ifadenin tabanını birimsiz kısmi yanıt sanma.
   if (unit && !/^[\p{L}°%₺$€μ]/u.test(unit)) return unclear;
   if (!tail || (!unit && askedQuantity(prompt, tail))) return result(given[1]);
+  const unitNames: Record<string, string> = {
+    metre: "m", kilometre: "km", santimetre: "cm", milimetre: "mm", kilogram: "kg", gram: "g",
+    saniye: "s", milisaniye: "ms", litre: "L", mililitre: "mL", volt: "V", watt: "W", amper: "A",
+  };
+  if (unit && unitNames[tail.toLocaleLowerCase("tr")] === unit) return result(given[1] + " " + unit);
   if (unit && tail.replace(/ /g, "") === unit.replace(/ /g, "")) return result(input);
   return unclear;
 }

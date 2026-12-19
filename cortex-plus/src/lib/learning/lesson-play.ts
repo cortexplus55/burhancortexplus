@@ -345,7 +345,7 @@ export function gradeNumericalAnswer(
         /[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(expected) && Number.isInteger(wantValue) && Math.abs(wantValue) < 1e12
           ? `${expected} = ${wantValue}`
           : expected;
-      const ok = Math.abs(wantValue - gotValue) <= 1e-9 * Math.max(1, Math.abs(wantValue));
+      const ok = Number.isFinite(wantValue) && wantValue === gotValue;
       return { correct: ok, message: ok ? `Doğru — ${shown}` : `Doğrusu ${shown}` };
     }
   }
@@ -357,8 +357,14 @@ export function gradeNumericalAnswer(
   }
   const a = Number(wantNum[0].replace(",", "."));
   const b = Number(gotNum[0].replace(",", "."));
-  const scale = Math.max(Math.abs(a), 1);
-  const close = Math.abs(a - b) <= Math.max(1e-9, 0.005 * scale);
+  // A tolerance proportional to the key silently accepted different years, counts
+  // and even zero in place of small quantities. Compare decimal representations.
+  const decimal = (raw: string) => {
+    const [whole, fraction = ""] = raw.replace(",", ".").split(".");
+    const value = whole.replace(/^(-?)0+(?=\d)/, "$1") + "." + fraction.replace(/0+$/, "");
+    return value === "-0." ? "0." : value;
+  };
+  const close = Number.isFinite(a) && Number.isFinite(b) && decimal(wantNum[0]) === decimal(gotNum[0]);
   if (!close) return { correct: false, message: `Doğrusu ${expected}` };
 
   const wantUnit = want.replace(wantNum[0], "").replace(/\s+/g, "");

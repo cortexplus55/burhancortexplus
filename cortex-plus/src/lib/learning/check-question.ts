@@ -292,28 +292,24 @@ export function gradeAgainstExpected(
     if (!Number.isFinite(number(expected.answer))) return "belirsiz";
     return number(answer.value) === number(expected.answer) ? "dogru" : "yanlis";
   }
-  const foldStudent = foldTr(student);
-  const foldAnswer = foldTr(expected.answer);
-  if (!foldAnswer || !foldStudent) return "belirsiz";
-  if (foldStudent === foldAnswer) return "dogru";
-  if (/(?:^| )(?:degil[a-z]*|yanlis|hayir|not|ama|fakat|aksine|[a-z]+m[ae]z)(?: |$)/.test(foldStudent)) return "belirsiz";
-  if (foldAnswer.length <= 2) {
-    // Tek harf/kısa sembol: kelime sınırı şart (a ∈ sınırlayıcı olmasın).
-    const bounded = new RegExp(`(?:^|[^a-z0-9])${escapeReg(foldAnswer)}(?:[^a-z0-9]|$)`);
-    if (bounded.test(foldStudent)) return "dogru";
-    return "yanlis";
+  // A marker is a narrowly scoped short answer, not permission to grade a whole conversation.
+  // Preserve case in technical symbols. If more than one claim is made, ask the tutor to interpret it.
+  const clean = (s: string) => s.normalize("NFC").replace(/[₀-₉]/gu, d => String("₀₁₂₃₄₅₆₇₈₉".indexOf(d)))
+    .replace(/\s+/gu, " ").trim().replace(/[.!]+$/u, "").trim();
+  const key = clean(expected.answer);
+  const reply = clean(student);
+  if (!key || !reply || expected.kind === "open") return "belirsiz";
+  if (key === reply) return "dogru";
+  if (expected.kind === "limiting") {
+    if (/^(?:hiçbiri|neither|eşit oran|tam denk)$/iu.test(reply)) {
+      return foldTr(key).includes("hicbiri") ? "dogru" : "yanlis";
+    }
+    const claim = reply.replace(/^sınırlayıcı(?: (?:bileşen|madde|reaktif))? +/iu, "")
+      .replace(/ +sınırlayıcı(?:dır)?$/iu, "").replace(/['’](?:dır|dir|dur|dür|tır|tir|tur|tür)$/iu, "");
+    if (claim === key) return "dogru";
+    if (/^(?:[A-Z][a-z]?\d*)+$/u.test(claim)) return "yanlis";
   }
-  if ((" " + foldStudent + " ").includes(" " + foldAnswer + " ")) {
-    return "dogru";
-  }
-  if (expected.kind === "limiting" && /hicbiri|neither|eşit oran|tam denk/.test(foldStudent)) {
-    return foldAnswer.includes("hicbiri") ? "dogru" : "yanlis";
-  }
-  const parts = foldAnswer.split(/[,\s]+/).filter((part) => part.length > 2);
-  if (parts.some((part) => foldStudent.includes(part)) && parts.length > 1) {
-    return "kismen";
-  }
-  return "yanlis";
+  return "belirsiz";
 }
 
 export function stripCheckMarker(content: string): string {

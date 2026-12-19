@@ -30,7 +30,7 @@ describe("Ders içi sayısal yanıt", () => {
 
   it("kesrin payı veya üslü ifadenin tabanı birimsiz kısmi yanıt değildir", () => {
     expect(parseNumberResponse("3", "3/5", "Oran nedir?")).toEqual({ kind: "clarify" });
-    expect(parseNumberResponse("2,0", "2³", "Sonuç nedir?")).toEqual({ kind: "clarify" });
+    expect(parseNumberResponse("2,0", "2³", "Sonuç nedir?")).toEqual({ kind: "value", value: "2,0" });
   });
 
   it("doğru veya yanlış gerekçeyi ayrıca değerlendirilmek üzere saklar", () => {

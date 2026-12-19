@@ -568,15 +568,14 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         ? parseCheckExpected(lastAssistant.content)
         : null;
       // Öğrenci yardım istediğinde bekleyen anahtar modelin hükmüne veya yanlışlar defterine gitmez.
-      const supportTurn = needsClarification(message);
+      const against = pendingExpected && pendingExpected.kind !== "open"
+        ? gradeAgainstExpected(message, pendingExpected) : null;
+      const supportTurn = needsClarification(message) || against === "belirsiz";
       let studentGrade = supportTurn ? null : prepGrounding
         ? gradeStudentClaim({ student: message, context: `${historyText}\n${prepGrounding.corpus}` })
         : gradeStudentClaim({ student: message, context: historyText });
-      if (!supportTurn && pendingExpected && pendingExpected.kind !== "open") {
-        const against = gradeAgainstExpected(message, pendingExpected);
-        if (against === "belirsiz") {
-          studentGrade = null;
-        } else if (!studentGrade || studentGrade.verdict !== against) {
+      if (pendingExpected && against && against !== "belirsiz") {
+        if (!studentGrade || studentGrade.verdict !== against) {
           studentGrade = {
             verdict: against,
             verdictLine: against === "dogru"
