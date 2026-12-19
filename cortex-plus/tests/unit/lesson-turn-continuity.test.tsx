@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ExamLessonSteps } from "@/components/parity/exam-lesson-steps";
+import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
 import { Listen } from "@/components/parity/lesson-listen";
 import PracticeSteps from "@/components/parity/practice-steps";
 import { sealLessonForPlay } from "@/lib/learning/lesson-play";
@@ -153,4 +154,48 @@ it("ses listesi beklenirken çıkmak başka bir seslendirmeyi iptal etmez", asyn
   await act(async () => { synth.dispatchEvent(new Event("voiceschanged")); });
   expect(synth.speak).not.toHaveBeenCalled();
   expect(synth.cancel).not.toHaveBeenCalled();
+});
+
+it.each(["cleanup", "late-end"])("sessiz iptalden sonra eski dinleme yeni konuşmayı kesemez · %s", async order => {
+  const { synth, local, list } = voices();
+  list.push(local);
+  const view = render(<Listen text="Bir. İki." position="iki-oynatici" />);
+  fireEvent.click(screen.getByRole("button"));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(1));
+  const old = synth.speak.mock.calls[0][0];
+  const finished = vi.fn();
+  await act(async () => { speakTurkish("Öğretmenin yanıtı.", { localOnly: true, onEnd: finished }); });
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(2));
+  expect(screen.getByText(/Dinlemeye devam et/)).toBeTruthy();
+  if (order === "cleanup") view.unmount();
+  await act(async () => { old.onend(); old.onerror({ error: "interrupted" }); });
+  if (order === "late-end") view.unmount();
+  expect(synth.cancel).toHaveBeenCalledTimes(1);
+  expect(synth.speak).toHaveBeenCalledTimes(2);
+  expect(finished).not.toHaveBeenCalled();
+  act(() => synth.speak.mock.calls[1][0].onend());
+  expect(finished).toHaveBeenCalledTimes(1);
+});
+
+it("cihaz konuşmayı başlatamazsa bir sonraki denemede ses yolu serbest kalır", async () => {
+  const { synth, local, list } = voices();
+  list.push(local);
+  synth.speak.mockImplementationOnce(() => { throw Error("hoparlör meşgul"); });
+  render(<Listen text="Tekrar dene." />);
+  fireEvent.click(screen.getByRole("button"));
+  await screen.findByText(/Yerel Türkçe ses kullanılamıyor/);
+  fireEvent.click(screen.getByRole("button"));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Dinlemeyi durdur")).toBeTruthy();
+});
+
+it("cihaz sesi henüz seçilemeden durdurulan bir yanıt daha sonra kendi başına başlamaz", async () => {
+  const { synth, local, list } = voices();
+  const interrupted = vi.fn();
+  speakTurkish("Eski konuşma.", { localOnly: true, onInterrupted: interrupted });
+  stopSpeech();
+  list.push(local);
+  synth.dispatchEvent(new Event("voiceschanged"));
+  await waitFor(() => expect(interrupted).toHaveBeenCalledTimes(1));
+  expect(synth.speak).not.toHaveBeenCalled();
 });

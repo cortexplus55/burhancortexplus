@@ -69,6 +69,12 @@ async function voicesReady(waitForLocal: boolean): Promise<void> {
   });
 }
 
+// Bazı WebView'ler cancel() çağrısında hiçbir olay göndermiyor, bazısı geç
+// bir onend gönderiyor. O anki cümleyi önce geçersiz kıl. Eski olaylar yeni
+// oynatıcıyı kapatamaz veya sonraki cümleyi başlatamaz.
+const currentSpeech = new WeakMap<SpeechSynthesis, () => void>();
+const waitingSpeech = new WeakMap<SpeechSynthesis, symbol>();
+
 /**
  * Metni Türkçe seslendirir.
  *
@@ -104,7 +110,15 @@ export function speakTurkish(
     return;
   }
 
+  const synth = window.speechSynthesis;
+  const request = Symbol();
+  waitingSpeech.set(synth, request);
   void voicesReady(!!handlers?.localOnly && !handlers.localVoice?.current).then(() => {
+    if (waitingSpeech.get(synth) !== request || window.speechSynthesis !== synth) {
+      if (!handlers?.cancelled?.()) handlers?.onInterrupted?.();
+      return;
+    }
+    waitingSpeech.delete(synth);
     if (handlers?.cancelled?.()) return;
     // Android ses listesini cümleler arasında yeniden sıralayabilir ve
     // aynı ses için yeni bir nesne döndürebilir. Kaybolan sesin yerine başka birini seçme.
@@ -118,37 +132,41 @@ export function speakTurkish(
       return;
     }
     if (handlers?.localOnly && handlers.localVoice) {
-      const synth = window.speechSynthesis;
       // Dinle, geç gelen ses listesinden sonra başka bir oynatıcıyı kesmesin.
       // Cümle sonunda WebView "speaking" değerini bir süre daha tutabilir.
-      if (synth.paused || synth.pending || (!pinned && synth.speaking)) {
+      if (currentSpeech.has(synth) || synth.paused || synth.pending || (!pinned && synth.speaking)) {
         handlers.onInterrupted?.();
         return;
       }
-    } else window.speechSynthesis.cancel();
+    } else stopSpeech();
     if (handlers?.cancelled?.()) return;
     if (handlers?.localOnly && handlers.localVoice && voice) handlers.localVoice.current = voice;
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = "tr-TR";
     if (voice) utterance.voice = voice;
     utterance.rate = 1;
-    let settled = false;
+    function settle() {
+      if (currentSpeech.get(synth) !== interrupt) return false;
+      currentSpeech.delete(synth);
+      return !handlers?.cancelled?.();
+    }
+    function interrupt() {
+      if (settle()) handlers?.onInterrupted?.();
+    }
     utterance.onend = () => {
-      if (settled || handlers?.cancelled?.()) return;
-      settled = true;
-      handlers?.onEnd?.();
+      if (settle()) handlers?.onEnd?.();
     };
     utterance.onerror = (event) => {
-      if (settled || handlers?.cancelled?.()) return;
-      settled = true;
-      if (event.error === "interrupted" || event.error === "canceled") {
-        handlers?.onInterrupted?.();
-        return;
-      }
-      handlers?.onError?.(event.error || "failed");
+      if (event.error === "interrupted" || event.error === "canceled") return interrupt();
+      if (settle()) handlers?.onError?.(event.error || "failed");
     };
-    handlers?.onQueued?.();
-    window.speechSynthesis.speak(utterance);
+    currentSpeech.set(synth, interrupt);
+    try {
+      handlers?.onQueued?.();
+      if (currentSpeech.get(synth) === interrupt) synth.speak(utterance);
+    } catch {
+      if (settle()) handlers?.onError?.("failed");
+    }
   }).catch(() => {
     if (!handlers?.cancelled?.()) handlers?.onError?.("failed");
   });
@@ -156,7 +174,9 @@ export function speakTurkish(
 
 export function stopSpeech() {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
+  const synth = window.speechSynthesis;
+  waitingSpeech.delete(synth);
+  try { currentSpeech.get(synth)?.(); } finally { synth.cancel(); }
 }
 
 export function createRecognizer(): StudioSpeechRec | null {

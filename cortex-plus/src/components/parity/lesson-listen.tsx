@@ -11,17 +11,13 @@ export function Listen({ text, className = "als-secondary als-listen min-h-11", 
   // Yalnız bellekte tut. Duraklatıp döndüğünde yarım kalan cümlenin sesi değişmesin.
   const localVoice = useRef<SpeechSynthesisVoice | null>(null);
   const [status, setStatus] = useState<"idle" | "playing" | "silent">("idle");
-  function cancelReading() {
+  function cancelReading(resetStatus = false) {
     if (!active.current) return;
     active.current = null;
     // Cihaz seslerini beklerken henüz sahip olduğumuz bir ses yok.
     if (queued.current) stopSpeech();
     queued.current = false;
-  }
-  function stop() {
-    if (!active.current) return;
-    cancelReading();
-    setStatus("idle");
+    if (resetStatus) setStatus("idle");
   }
   useEffect(() => {
     // Önizleme aynı ekranda düzelebilir. Eski okuma ve bekleyen ses
@@ -29,7 +25,7 @@ export function Listen({ text, className = "als-secondary als-listen min-h-11", 
     setStatus("idle");
     localVoice.current = null;
     try { setResume(!!position && !!sessionStorage.getItem(position)); } catch { setResume(false); }
-    function background() { if (document.hidden) stop(); }
+    function background() { if (document.hidden) cancelReading(true); }
     document.addEventListener("visibilitychange", background);
     return () => {
       document.removeEventListener("visibilitychange", background);
@@ -38,7 +34,7 @@ export function Listen({ text, className = "als-secondary als-listen min-h-11", 
   }, [text, position]);
   return <>
     <button className={className} type="button" onClick={() => {
-      if (active.current) return stop();
+      if (active.current) return cancelReading(true);
       const turn = active.current = Symbol();
       setStatus("playing");
       const parts = position ? text.split(/(?<=[.!?])\s+/u).filter(Boolean) : [text];
