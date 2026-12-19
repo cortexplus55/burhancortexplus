@@ -17,7 +17,8 @@ import {
  * - Kapsama yeni içerik gelirse (önce dene sorusu cevaplanınca açılan anlatım) yazım kaldığı yerden sürer.
  * - `follow: "nearest"` (30 Kasım 2026, soru çözüm kartı): kalem, kapsamı içeren en yakın kayan kutuda izlenir
  *   (öğretmen sohbetinin mesaj kutusu; yoksa pencere) ve görünür alanın üstünde kalırsa yukarı da kaydırılır. Sohbet
- *   yeni mesajda kutuyu sona indirdiği için ilk izleme biraz geç başlar. Ders bugünkü gibi yalnız pencereyi aşağı kaydırır.
+ *   yeni mesajda kutuyu sona indirdiği için ilk izleme biraz geç başlar.
+ * - Derste geçiş yapan kalemin eski konumu yerine yazılan satır izlenir. İlk satır beklemeden görünür olmalı.
  */
 
 export type LivePhaseChange = "playing" | "done";
@@ -80,6 +81,11 @@ export function nearestScroller(start: Element): HTMLElement | null {
   return null;
 }
 
+function lastLine(el: Element): DOMRect {
+  const rects = el.getClientRects();
+  return rects.length ? rects[rects.length - 1]! : el.getBoundingClientRect();
+}
+
 /** Görünür alan: kutunun alt kaydırma payı (sohbette yazma alanının yüksekliği) görünür sayılmaz. */
 function visibleBand(scroller: HTMLElement | null): { top: number; height: number } {
   if (!scroller) return { top: 0, height: window.innerHeight };
@@ -107,6 +113,7 @@ export function createLiveEngine(
   options: { speed: LiveSpeed; onPhase: (phase: LivePhaseChange) => void; follow?: LiveFollow },
 ): LiveEngine {
   const nearest = options.follow === "nearest";
+  const lesson = !nearest && scope.classList.contains("als-step-content");
   let scroller: HTMLElement | null = null;
   let speed = options.speed;
   let units: Unit[] = [];
@@ -151,8 +158,7 @@ export function createLiveEngine(
   function placePen(el: Element) {
     if (!pen) return;
     const box = scope.getBoundingClientRect();
-    const rects = el.getClientRects();
-    const rect = rects.length ? rects[rects.length - 1]! : el.getBoundingClientRect();
+    const rect = lastLine(el);
     const block = el.classList.contains("lw-block");
     const rawX = (block ? rect.left + Math.min(rect.width, 24) : rect.right + 1) - box.left;
     const x = Math.max(0, Math.min(rawX, box.width - 18));
@@ -161,9 +167,44 @@ export function createLiveEngine(
     pen.classList.add("is-on");
   }
 
+  function followLessonLine(el: Element, first: boolean) {
+    // Akış sırasında yeni içerik eklenirse kapsayıcı sonradan da kayabilir.
+    const container = nearestScroller(scope);
+    const band = visibleBand(container);
+    const root = scope.parentElement?.closest(".als");
+    const header = root?.querySelector(":scope > .als-top")?.getBoundingClientRect();
+    const feedback = root?.querySelector(":scope > .als-feedback")?.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = Math.max(band.top, header?.bottom ?? 0, viewport?.offsetTop ?? 0) + 12;
+    const bottom = Math.min(
+      band.top + band.height,
+      feedback?.top ?? Infinity,
+      viewport ? viewport.offsetTop + viewport.height : window.innerHeight,
+    ) - 8;
+    const height = bottom - top;
+    if (height <= 0) return;
+    const rect = lastLine(el);
+    if (rect.width === 0 && rect.height === 0) return;
+    const start = rect.bottom - Math.max(rect.height || 0, PEN_TIP.y);
+    // Tek parçada açılan uzun tablo veya şemada ilk okunacak satırı ekranda tut.
+    const tall = rect.height > height * FOLLOW_LIMIT;
+    const end = tall ? start + PEN_TIP.y : rect.bottom;
+    if (start >= top && end <= top + height * FOLLOW_LIMIT) return;
+    const delta = tall ? start - top : Math.min(start - top, end - top - height * FOLLOW_TARGET);
+    const behavior = first ? "instant" : "smooth";
+    if (container) container.scrollTo({ top: Math.max(0, container.scrollTop + delta), behavior });
+    else window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior });
+  }
+
   function followPen(now: number) {
     if (!follow || !pen || now - lastFollow < FOLLOW_EVERY_MS) return;
+    const first = lastFollow === -Infinity;
     lastFollow = now;
+    if (lesson) {
+      const active = units[shown - 1];
+      if (active) followLessonLine(active.el, first);
+      return;
+    }
     if (!nearest) {
       const bottom = pen.getBoundingClientRect().bottom;
       const limit = window.innerHeight * FOLLOW_LIMIT;
@@ -247,7 +288,7 @@ export function createLiveEngine(
         }
         // Yeni içerik (önce dene sorusu cevaplanınca açılan anlatım): yazım kaldığı yerden sürer.
         if (progress < total && !frame) {
-          follow = true;
+          if (!lesson) follow = true;
           listen(true);
           options.onPhase("playing");
           run();
@@ -267,7 +308,7 @@ export function createLiveEngine(
       progress = 0;
       shown = 0;
       follow = true;
-      lastFollow = 0;
+      lastFollow = lesson ? -Infinity : 0;
       if (nearest) {
         scroller = nearestScroller(scope);
         // İlk izleme ~1 sn sonra: rAF zaman damgası `performance.now()` ile aynı saatte.

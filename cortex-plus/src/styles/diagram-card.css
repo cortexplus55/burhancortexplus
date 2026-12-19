@@ -91,6 +91,102 @@
   font-weight: 600;
 }
 
+/* Sadece zaman çizelgesi. Etiketler çizimin mutlak koordinatları yerine metin
+   akışına uyar; tarih ve açıklama uzadıkça kartın yüksekliği kendiliğinden artar. */
+.als-timeline {
+  overflow-wrap: anywhere;
+}
+
+.als-timeline .als-diagram-stage {
+  aspect-ratio: auto;
+}
+
+.als-timeline svg {
+  display: none;
+}
+
+.als-timeline .als-diagram-labels {
+  position: static;
+  display: grid;
+  margin-inline-start: 0.35rem;
+  padding-inline-start: 0.9rem;
+  border-inline-start: 2px solid var(--cp-action, #4353ff);
+}
+
+.als-timeline .als-diagram-label {
+  position: static;
+  transform: none;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  text-align: start;
+  text-wrap: wrap;
+  word-break: normal;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.als-timeline .als-diagram-label:nth-child(odd) {
+  font-weight: 600;
+}
+
+.als-timeline .als-diagram-label:nth-child(odd)::before {
+  content: "";
+  float: inline-start;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-block-start: 0.4rem;
+  margin-inline-start: calc(-1.2125rem - 1px);
+  border-radius: 50%;
+  background: var(--cp-action, #4353ff);
+}
+
+.als-timeline .als-diagram-label.is-accent::before {
+  background: currentColor;
+}
+
+.als-timeline .als-diagram-label:nth-child(even):not(:last-child) {
+  margin-bottom: 0.75rem;
+}
+
+/* Yatay eksen kendi satırında kalır. Çok sayıda olay dar sütunlara sıkışmaz. */
+.als-timeline:not(:has(.als-diagram-label:nth-child(9))) {
+  container: timeline / inline-size;
+}
+
+@container timeline (min-width: 40rem) {
+  .als-timeline .als-diagram-stage {
+    display: grid;
+    grid-template-rows: auto 2rem auto;
+    grid-auto-flow: column;
+  }
+
+  .als-timeline .als-diagram-stage svg {
+    display: block;
+    position: static;
+    grid-area: 2 / 1 / 3 / -1;
+  }
+
+  .als-timeline .als-diagram-stage .als-diagram-labels {
+    display: contents;
+  }
+
+  .als-timeline .als-diagram-stage .als-diagram-label {
+    text-align: center;
+    padding-inline: 0.4rem;
+    align-self: end;
+    margin-bottom: 0;
+  }
+
+  .als-timeline .als-diagram-stage .als-diagram-label::before {
+    content: none;
+  }
+
+  .als-timeline .als-diagram-stage .als-diagram-label:nth-child(even) {
+    align-self: start;
+  }
+}
+
 /*
   Süreç akışı (1 Kasım 2026, mobil tur): numaralı adım listesi. Dar kapsayıcıda alt alta; kapsayıcı
   ≥ 640 px ise eşit sütunlar yan yana (her sütun en az 8 rem, sığmazsa alt satıra sarılır).

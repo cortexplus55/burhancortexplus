@@ -5,7 +5,7 @@ import { feedback } from "@/lib/feedback/feedback";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
 import { Listen } from "./lesson-listen";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { nearDuplicateSentence, sentenceCoveredBy } from "@/lib/text/turkish";
 import { Check, ChevronLeft, CircleCheck, Clock, FileText, Gauge, Info, KeyRound, ListChecks, Star, Target, TriangleAlert, X } from "lucide-react";
@@ -1257,7 +1257,6 @@ export function ExamLessonSteps({
   // adım değişince ders, yeni adımın başı çubuğun hemen altında olacak şekilde yukarı kaydırılır.
   const rootRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLElement>(null);
-  const shownIndex = useRef(index);
   useEffect(() => {
     const root = rootRef.current;
     const top = topRef.current;
@@ -1274,12 +1273,6 @@ export function ExamLessonSteps({
   useEffect(() => {
     warmMathFonts();
   }, []);
-  useEffect(() => {
-    if (shownIndex.current === index) return;
-    shownIndex.current = index;
-    const root = rootRef.current;
-    if (root && root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: "start" });
-  }, [index]);
   const [picked, setPicked] = useState<number | null>(position?.picked ?? null);
   const [revealed, setRevealed] = useState(Boolean(position?.gradeResult));
   // Alt geri bildirim paneli ("Harika! / Devam et") açıklamanın altını örtmesin: yüksekliği --als-fb-h olarak yayınlanır
@@ -1438,9 +1431,24 @@ export function ExamLessonSteps({
   const last = index >= steps.length - 1;
   // Canlı Defter: anlatım ve kapanış adımları yazılır; önsöz, tekrar kapısı ve bekleme kartı yazılmaz.
   const liveTypeable = liveOn && (step.kind === "section" || step.kind === "summary");
+  // Yeni sayfayı yazım kancasından önce hizala. Bekleme kartı aynı sıra numarasında
+  // anlatıma dönüşebilir. Öğrencinin aynı sayfadaki kaydırmasına dokunma.
+  const stepKey = `${index}:${step.kind}`;
+  const shownStep = useRef(stepKey);
+  useLayoutEffect(() => {
+    if (shownStep.current === stepKey) return;
+    shownStep.current = stepKey;
+    const root = rootRef.current;
+    if (!root) return;
+    if (liveOn) {
+      root.scrollIntoView?.({ block: "start", inline: "nearest", behavior: "instant" });
+    } else if (root.getBoundingClientRect().top < 0) {
+      root.scrollIntoView?.({ block: "start" });
+    }
+  }, [stepKey, liveOn]);
   const liveWriting = useLiveWriting(liveScopeRef, livePenRef, {
     enabled: liveOn,
-    stepKey: `${index}:${step.kind}`,
+    stepKey,
     typeable: liveTypeable,
     autoplay: live?.autoplay ?? false,
     speed: livePrefs.speed,
@@ -2419,7 +2427,7 @@ export function ExamLessonSteps({
               </div>
             ) : null}
             {/* Kalem ucu: kapsamın son çocuğu (adımın ilk-çocuk kuralları bozulmasın); süs, birim sayılmaz. */}
-            {liveOn ? <LivePen ref={livePenRef} /> : null}
+            {liveOn ? <LivePen key={stepKey} ref={livePenRef} /> : null}
           </div>
         );
       })()}

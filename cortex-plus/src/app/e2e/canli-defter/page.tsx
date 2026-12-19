@@ -93,7 +93,21 @@ const LESSON = {
 export default async function CanliDefterPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
+  const mobileCase = params.mobil === "1";
+  const lesson = mobileCase ? structuredClone(LESSON) : LESSON;
+  if (mobileCase) {
+    lesson.screens[0]!.blocks.push({
+      type: "diagram_card",
+      diagramKind: "timeline",
+      title: "Değişikliklerin zaman sırası",
+      items: [
+        { label: "16 Nisan 2017", detail: "6771 Sayılı Anayasa Değişikliği Kanunu halkoylamasıyla kabul edildi." },
+        { label: "24 Haziran 2018", detail: "İlk TBMM ve Cumhurbaşkanlığı seçimleri birlikte yapıldı." },
+        { label: "9 Temmuz 2018", detail: "Anayasa değişiklikleri yürürlüğe girdi." },
+      ],
+    });
+  }
   return (
-    <CanliDefterFixture lesson={sealLessonV3ForPlay(LESSON)} autoplay={params.durum !== "baslanmis"} stepMotion={params.gecis === "1"} />
+    <CanliDefterFixture lesson={sealLessonV3ForPlay(lesson)} mobileCase={mobileCase} autoplay={params.durum !== "baslanmis"} stepMotion={params.gecis === "1"} />
   );
 }

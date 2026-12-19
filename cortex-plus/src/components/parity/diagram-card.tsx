@@ -211,21 +211,24 @@ function functionCurve(card: DiagramCardBlock): Painted {
 }
 
 function timeline(card: DiagramCardBlock, id: string): Painted {
-  const xs = spread(card.items.length, 70, 530);
-  const tops = card.items.map((item) => (item.value != null ? String(item.value) : item.label));
-  const bottoms = card.items.map((item) => item.detail ?? item.label);
+  // Eşit genişlikli sütunların merkezleri. Aynı sıra dar ekranda yukarıdan aşağıya okunur.
+  const xs = card.items.map((_, index) => ((index + 0.5) * STAGE_W) / card.items.length);
+  const tops = card.items.map((item) => String(item.value ?? "").trim() || item.label.trim());
+  const bottoms = card.items.map((item, index) =>
+    [...new Set([item.label.trim(), item.detail?.trim()])].filter((text) => text && text !== tops[index]).join(" — "),
+  );
   const topTiers = labelTiers(xs, tops.map(estimateLabelWidth));
   const bottomTiers = labelTiers(xs, bottoms.map(estimateLabelWidth));
   const labels: Label[] = [];
   card.items.forEach((item, index) => {
     const x = xs[index] ?? 300;
-    labels.push({ key: `t-${index}`, x, y: 76 - topTiers[index]! * 20, text: tops[index]!, tone: item.highlight ? "accent" : "ink" });
-    labels.push({ key: `b-${index}`, x, y: 144 + bottomTiers[index]! * 20, text: bottoms[index]!, tone: "muted", size: "s" });
+    labels.push({ key: `t-${index}`, x, y: 76 - topTiers[index]! * 20, text: tops[index]!, tone: item.highlight ? "accent" : "ink", maxW: STAGE_W });
+    labels.push({ key: `b-${index}`, x, y: 144 + bottomTiers[index]! * 20, text: bottoms[index]!, tone: "muted", size: "s", maxW: STAGE_W });
   });
   return {
     labels,
     svg: (
-      <svg viewBox={VB} role="img" aria-label={card.title} data-diagram="timeline">
+      <svg viewBox={VB} preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-diagram="timeline">
         <ArrowDefs id={id} />
         <line x1="40" y1="108" x2="570" y2="108" stroke={INK} strokeWidth="2" markerEnd={`url(#${id}-arrow)`} />
         {card.items.map((item, index) => {
@@ -359,13 +362,18 @@ export function DiagramCard({ card, id = "diagram" }: { card: DiagramCardBlock; 
     );
   }
   const painted = PAINT[card.diagramKind](card, id);
+  const isTimeline = card.diagramKind === "timeline";
   return (
-    <figure className="als-diagram-card">
+    <figure className={isTimeline ? "als-diagram-card als-timeline" : "als-diagram-card"}>
       <figcaption>
         <strong>{card.title}</strong>
         {card.caption && card.diagramKind !== "balance_scale" ? <span>{card.caption}</span> : null}
       </figcaption>
-      <div className="als-diagram-stage" data-diagram-stage={card.diagramKind}>
+      <div
+        className="als-diagram-stage"
+        data-diagram-stage={card.diagramKind}
+        style={isTimeline ? { gridTemplateColumns: `repeat(${card.items.length}, minmax(0, 1fr))` } : undefined}
+      >
         {painted.svg}
         <div className="als-diagram-labels" aria-hidden>
           {painted.labels.map((label) => (
