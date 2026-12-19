@@ -44,7 +44,8 @@ export function fromStudySheet(source: string) {
     method: undefined, conceptId, concept, teacherBoard: false, intro, problem, solution,
     board: { title: concept, steps: [{ type: "say", text: intro }, { type: "write", text: concept }] },
     // Help revisits the solved example. Each attempted question has its own feedback.
-    repairs: [solution, apply.check.explanation, retry.check.explanation, transfer.check.explanation].map(text => ({ text })),
-    apply: { ...apply, repairIndex: 1 }, retry: { ...retry, repairIndex: 2 }, transfer: { ...transfer, repairIndex: 3 },
+    repairs: [{ text: solution }],
+    apply: { ...apply, feedbackFromSource: true }, retry: { ...retry, feedbackFromSource: true },
+    transfer: { ...transfer, feedbackFromSource: true },
   };
 }

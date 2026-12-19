@@ -27,7 +27,7 @@ describe("Tek sayfalık çalışma notu", () => {
     expect(lesson.retry.check).toMatchObject({ expectedPoints: ["Ünlem"] });
     expect(lesson.transfer.check).toMatchObject({ expectedPoints: ["Virgül"] });
     expect(lesson.repairs[0].text).toBe(lesson.solution);
-    expect(lesson.repairs[1].text).toBe(lesson.apply.check.explanation);
+    expect(lesson.repairs).toHaveLength(1);
     expect(lesson.method).toBeUndefined();
     expect(JSON.stringify([lesson.intro, lesson.solution, lesson.board, lesson.repairs])).not.toMatch(/Ünlem|Virgül/iu);
     expect(fromStudySheet(sheet.replace("Bugün", "Yarın"))?.conceptId).not.toBe(lesson.conceptId);
@@ -81,11 +81,23 @@ it("Türkçe PDF’den ders, ilk cevap, yardım ve bir gün sonra farklı soru",
   if (typeof help === "string") throw Error(help);
   expect(help.answers).toEqual({});
   expect(view(p, help, 1).feedback).toContain("nokta gelir");
+  expect(JSON.stringify(view(p, help, 1))).not.toMatch(/soru işareti|ünlem|virgül/iu);
+  for (const [phase, answerKey] of [["apply", "Soru işareti"], ["retry", "Ünlem"]] as const) {
+    const missed = advance(p, { ...start, phase }, answer(answerKey + " değil."), 1);
+    if (typeof missed === "string") throw Error(missed);
+    const shown = view(p, missed, 1);
+    expect(shown.feedback).toBe(p[phase].check.explanation);
+    expect(JSON.stringify(shown)).not.toMatch(/virgül/iu);
+  }
   expect(advance(p, start, answer("Bilmiyorum"), 1)).toBe("unclear");
   const good = advance(p, start, answer("Soru işareti."), 1);
   if (typeof good === "string") throw Error(good);
   expect(view(p, good, DAY)).toMatchObject({ phase: "result", evidence: "initial" });
   expect(view(p, good, DAY + 1).prompt).toContain("Market");
+  expect(JSON.stringify(view(p, good, DAY + 1))).not.toMatch(/virgül/iu);
+  const miss = advance(p, good, answer("Virgül değil.", good.revision), DAY + 1);
+  if (typeof miss === "string") throw Error(miss);
+  expect(view(p, miss, DAY + 1).feedback).toBe(p.transfer.check.explanation);
   const later = advance(p, good, answer("Virgül", good.revision), DAY + 1);
   if (typeof later === "string") throw Error(later);
   expect(view(p, later, DAY + 1).evidence).toBe("delayed");

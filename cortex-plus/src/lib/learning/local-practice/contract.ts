@@ -11,7 +11,7 @@ const id = z.string().uuid();
 const label = z.string().trim().min(2).max(160);
 const task = z.object({
   check: sectionCheckSchema,
-  repairIndex: z.number().int().min(0).max(3).optional(),
+  feedbackFromSource: z.boolean().optional(),
   // Authored alternatives are complete phrases, never regular expressions or executable code.
   alternatives: z.array(z.array(label).max(12)).max(4).optional(),
   misconceptions: z.array(z.object({ phrase: label, point: z.number().int().min(0).max(3) })).max(16).default([]),
@@ -34,8 +34,7 @@ export const practiceSchema = z.object({
 }).refine((p) => {
   if (p.upload && (!p.general || p.sourceHref)) return false;
   const tasks = [p.apply, p.retry, p.transfer];
-  return tasks.every(({ check, misconceptions, repairIndex }, i) =>
-    (repairIndex == null || repairIndex < p.repairs.length) &&
+  return tasks.every(({ check, misconceptions }, i) =>
     !tasks.slice(0, i).some((prev) => nearDuplicate(check.prompt, prev.check.prompt)) &&
     (check.expectedPoints?.length ?? 1) <= p.repairs.length &&
     misconceptions.every((m) => m.point < p.repairs.length));
@@ -59,9 +58,10 @@ export const initialCheckpoint: Checkpoint = { phase: "intro", revision: 0, answ
 export const DAY = 24 * 60 * 60 * 1000;
 
 function grade(item: Practice["apply"], text: string) {
-  const verdict = gradeSectionCheck(item.check, { text }, item);
+  const rubric = item.alternatives?.length || item.misconceptions?.length ? item : undefined;
+  const verdict = gradeSectionCheck(item.check, { text }, rubric);
   if (verdict.unmeasured || verdict.half) return null;
-  return { correct: verdict.correct, point: item.repairIndex ?? verdict.repairPoint ?? 0 };
+  return { correct: verdict.correct, point: verdict.repairPoint ?? 0 };
 }
 
 // The dated engine retains its own priorities. A single undated lesson has no
@@ -113,7 +113,12 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
   const question = phase === "apply" || phase === "retry" || phase === "transfer" ? p[phase].check : null;
   const href = p.upload ? "/api/learning/general-lesson?documentId=" + p.documentId +
     (p.upload.attachment ? "&prepId=" + p.prepId : "") : p.sourceHref;
-  const last = answers.transfer ?? answers.retry ?? answers.apply;
+  const step = answers.transfer ? "transfer" : answers.retry ? "retry" : "apply";
+  const last = answers[step];
+  // Keep the later keys out of the shared help material. Reveal only the explanation
+  // belonging to a measured miss, after that specific question has closed.
+  const feedback = !question && last?.correct === false && p[step].feedbackFromSource
+    ? p[step].check.explanation : undefined;
   const repair = phase === "repair" && state.supportRequested ? p.repairs[0] :
     last?.point == null ? null : p.repairs[last.point];
   const evidence = answers.transfer?.correct ? "delayed" : answers.transfer ? "review" :
@@ -125,7 +130,7 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
     board: phase === "repair" ? !!repair?.board : !!p.board && (phase === "intro" || !!p.general),
     ...(p.general ? { general: true, openBoard: phase === "intro" && !!p.board && p.general.teacherBoard } : {}),
     ...(question ? { prompt: question.prompt } : {}),
-    ...(repair && !question ? { feedback: repair.text } : {}),
+    ...(feedback ? { feedback } : repair && !question ? { feedback: repair.text } : {}),
     ...(phase === "result" ? { dueAt } : {}),
   };
 }
