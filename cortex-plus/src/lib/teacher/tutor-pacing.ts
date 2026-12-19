@@ -112,8 +112,8 @@ export function tutorLadderLine(attempt: number, question: string | null): strin
       `${LADDER_HEAD}${target} (1. deneme). Doğruysa: zorluğa orantılı, içten ve çeşitli bir takdirle ` +
       "onayla (zor bir adımsa gerçekten sevin; tek başına kuru 'Doğru.' yok), nedenini en çok bir " +
       "cümleyle söyle. İşlem devam ediyorsa sıradaki küçük adımı TEK sıcak soruyla aç. Konu bittiyse \"> ✅ Akılda kalsın:\" kutusuyla kapat. " +
-      "Yanlışsa: yargılamadan karşıla; doğru cevabı ya da doğru şıkkı SÖYLEME ve düzeltmeyi yapma. Olası hatayı adıyla anan " +
-      "küçük bir ipucu ver ve yeniden denemesini isteyen tek soruyla bitir. Mesaj aslında bir cevap değilse bu satırı yok say."
+      "Yanlışsa yargılamadan ilk karışan bağı ve nedenini göster. Hesabın sonucunu ya da doğru şıkkı SÖYLEME. " +
+      "Farklı bir örnekle o adımı öğret. Yalnız işlem sürüyorsa tek ipucu ver. Mesaj aslında bir cevap değilse bu satırı yok say."
     );
   }
   return (

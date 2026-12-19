@@ -15,6 +15,7 @@ describe("Öğrencinin açıklamasına geri bildirim", () => {
     expect(ANSWER_FEEDBACK_RULE).toContain("ilişkinin yönünü");
     expect(ANSWER_FEEDBACK_RULE).toContain("olumsuzluğu");
     expect(ANSWER_FEEDBACK_RULE).toContain("birimi");
+    expect(ANSWER_FEEDBACK_RULE).toContain("bir birimin neyi temsil ettiğini");
     expect(ANSWER_FEEDBACK_RULE).toContain("sonucu ve gerekçeyi ayrı");
     expect(ANSWER_FEEDBACK_RULE).toContain("puan verme");
     expect(ANSWER_FEEDBACK_RULE).toContain("tek kısa soru");

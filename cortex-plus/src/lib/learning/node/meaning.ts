@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SectionCheck } from "../teaching-standards";
 import type { CheckGradeVariant, GradeCheckResult } from "../lesson-play";
+import { correctionMessage, followUp } from "../response-evidence";
 import { assessMeaning, meaningInput, type MeaningInput } from "../answer-meaning";
 
 type Scope = { userId: string; attemptId: string; generationId: string | null };
@@ -76,7 +77,7 @@ export async function tryMeaning(req: Request): Promise<GradeCheckResult | null>
       const verdict = await assessMeaning(input, readMeaning, () => { partial = true; });
       if (partial) return {
         correct: false, unmeasured: true,
-        message: "Bir kısmını doğru açıkladın. Diğer kısmı da kendi sözlerinle ekler misin?",
+        message: "Bir kısmını doğru açıkladın. " + followUp(check.prompt, "explain"),
       };
       if (!verdict) return null;
       correct = verdict.correct;
@@ -98,7 +99,7 @@ export async function tryMeaning(req: Request): Promise<GradeCheckResult | null>
   return {
     correct, explanation: check.explanation, expectedPoints: input.criteria,
     pointMatches: input.criteria.map(() => correct), hint: check.hint,
-    message: correct ? "Ana fikri kendi sözlerinle doğru anlattın." : "Bu bağlantıyı yeniden inceleyelim.",
+    message: correct ? "Ana fikri kendi sözlerinle doğru anlattın." : correctionMessage(check.explanation, check.whyWrong),
     ...(correct ? {} : { repairPoint: 0 }),
   };
 }

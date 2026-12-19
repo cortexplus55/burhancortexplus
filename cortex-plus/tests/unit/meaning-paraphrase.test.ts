@@ -61,6 +61,8 @@ describe("Paraphrases, deductions and counterexamples", () => {
   });
   it("binds actions to the source roles, including an implicit absence", () => {
     expect(exercise(visible, silent)?.correct).toBe(true);
+    expect(exercise(visible, silent, silent + ".")?.correct).toBe(true);
+    expect(exercise(visible, silent + " and displays 7", silent + " and displays 7.")).toBeNull();
     expect(exercise(visible, silent.replace("quietly", "silently"))?.correct).toBe(true);
     expect(exercise(visible, silent.replace("quietly", "quietly displays 7 and"))).toBeNull();
     expect(exercise(visible.replace("first", "second"), silent.replace("second", "first"))).toBeNull();

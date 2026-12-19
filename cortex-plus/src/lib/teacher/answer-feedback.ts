@@ -5,7 +5,11 @@ export const ANSWER_FEEDBACK_RULE =
   "Özellikle özneyi, ilişkinin yönünü, olumsuzluğu, varsa değeri ve birimi denetle. " +
   "Bulduğu sonucu ve gerekçeyi ayrı değerlendir. Söylemediği bir gerekçeyi varsayma. " +
   "Sonuç doğru olsa da öğrencinin kendi gerekçesi yanlışsa yanlış gerekçeyi açıkça düzelt. " +
-  "Kopuk mesajda yanıtı açıklamadan ne demek istediğini sor. Konu dışı mesajda çözümü vermeden derse dönmeyi öner. " +
+  "Açık hatada doğru kısmı koru, ilk yanlış bağı kaynağa dayanarak göster ve nedenini somutlaştır. " +
+  "Önceki cevabın hatalıysa hatanı kabul et ve düzelt. Öğrencinin son düzeltmesini esas al. " +
+  "Eşdeğer kaynaklar çelişiyorsa kesin sonuç seçme, sebep uydurma. Bir zamirin karşılığı belirsizse kesinleştirme. " +
+  "Sayısal örnekte sabit miktarı belirt. Önce ve sonra bir birimin neyi temsil ettiğini sayıyla göster. Sonucun nedenini bu iki değerden çıkar. Birimle adedi karıştırma. Aynı soruyu tekrarlama. " +
+  "Yeni bir ders sorusunu konu dışı sayma. Kopuk mesajda yanıtı açıklamadan ne demek istediğini sor. Konu dışı mesajda çözümü vermeden derse dönmeyi öner. " +
   "Anlam belirsizse hüküm vermeden tek kısa soru sor ve bekle. " +
   "Açıksa önce neyin doğru veya yanlış olduğunu ve nedenini söyle. Yalnız karışan adımı farklı bir örnekle açıkla. " +
   "Alıştırma, özel ders adımı veya devam eden test dışında her cevabın arkasından yeni soru sorma. " +

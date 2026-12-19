@@ -3,7 +3,7 @@ import { assessMeaning, MEANING_SYSTEM } from "@/lib/learning/answer-meaning";
 import { readMeaning, reserveMeaning } from "@/lib/learning/meaning-reader";
 
 const mock = vi.hoisted(() => ({
-  env: { OPENAI_API_KEY: "", OPENAI_STANDARD_MODEL: "" },
+  env: { OPENAI_API_KEY: "", OPENAI_STANDARD_MODEL: "", AI_GATEWAY_API_KEY: "" },
   redis: vi.fn(), moderate: vi.fn(), client: vi.fn(), create: vi.fn(), fetch: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -25,13 +25,15 @@ const response = (content: string, finish = "stop", refusal: string | null = nul
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("fetch", mock.fetch);
+  vi.stubEnv("CP_SEMANTIC_GATEWAY_MODEL", undefined);
   mock.env.OPENAI_API_KEY = "test-only";
   mock.env.OPENAI_STANDARD_MODEL = "test-standard";
+  mock.env.AI_GATEWAY_API_KEY = "gateway-test";
   mock.moderate.mockResolvedValue({ flagged: [] });
   mock.client.mockReturnValue({ chat: { completions: { create: mock.create } } });
   mock.create.mockResolvedValue(response(JSON.stringify(evidence)));
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("Anlam denetimi için paylaşımlı sınır", () => {
   it("tek atomik çağrı kullanır, kişileri ayırır ve aynı cevabın kilidini korur", async () => {
@@ -123,5 +125,92 @@ describe("Anlam denetiminde model sınırı", () => {
     await expect(transport("https://test.invalid")).rejects.toThrow("offline");
     await expect(transport("https://test.invalid")).rejects.toThrow("meaning_single_request");
     expect(mock.fetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Yalnızca anlamsal değerlendirmeye özel model", () => {
+  const key = "CP_SEMANTIC_GATEWAY_MODEL";
+  const first = "openai/gpt-oss-120b";
+  const second = "alibaba/qwen4-35b-a3b";
+  const completion = response(JSON.stringify(evidence));
+
+  it("anahtar olsa bile model seçilmeden farklı adrese veri göndermez", async () => {
+    expect(await assessMeaning(input, readMeaning)).toEqual({ correct: true, matched: [true] });
+    expect(mock.client).toHaveBeenCalledOnce();
+    expect(mock.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([first, second])("yalnızca dört ders alanını tek istekle iletir (%s)", async (model) => {
+    vi.stubEnv(key, model);
+    mock.redis.mockResolvedValueOnce([1]);
+    expect(await reserveMeaning("student-alpha", "answer-digest")).toBe(true);
+    mock.fetch.mockResolvedValueOnce(Response.json({ model, ...completion }));
+    const extended = JSON.stringify({ ...input, userId: "student-alpha", attemptId: "attempt-id", model: "other" });
+    expect(await readMeaning(MEANING_SYSTEM, extended)).toEqual(evidence);
+    expect(mock.moderate).toHaveBeenCalledWith(input.student, undefined, { budgetMs: 1500 });
+    expect(mock.fetch).toHaveBeenCalledOnce();
+    const [url, init] = mock.fetch.mock.calls[0];
+    expect(url).toBe("https://ai-gateway.vercel.sh/v1/chat/completions");
+    expect(init).toMatchObject({
+      method: "POST", redirect: "error", cache: "no-store", credentials: "omit",
+      headers: { Authorization: "Bearer gateway-test", "Content-Type": "application/json" },
+    });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(JSON.parse(init.body)).toEqual({
+      model, stream: false, store: false, max_completion_tokens: 1536,
+      response_format: { type: "json_object" },
+      messages: [{ role: "system", content: MEANING_SYSTEM }, { role: "user", content: user }],
+    });
+    expect(JSON.stringify(init)).not.toMatch(/test-only|student-alpha|attempt-id|answer-digest/);
+    expect(mock.client).not.toHaveBeenCalled();
+  });
+
+  it("tanımsız seçimde veya eksik anahtarda kota ayırmaz ve standart modele geçmez", async () => {
+    for (const [model, gateway, moderation] of [
+      ["other", "gateway-test", "test-only"], [first, " ", "test-only"], [second, "gateway-test", ""],
+    ]) {
+      vi.stubEnv(key, model);
+      mock.env.AI_GATEWAY_API_KEY = gateway;
+      mock.env.OPENAI_API_KEY = moderation;
+      expect(await reserveMeaning("a", "b")).toBe(false);
+      expect(await readMeaning(MEANING_SYSTEM, user)).toBeNull();
+    }
+    expect(mock.redis).not.toHaveBeenCalled();
+    expect(mock.client).not.toHaveBeenCalled();
+    expect(mock.fetch).not.toHaveBeenCalled();
+    expect(mock.moderate).not.toHaveBeenCalled();
+  });
+
+  it("talimat, kişisel veri veya denetim sorunu varsa ağ geçidine ulaşmaz", async () => {
+    vi.stubEnv(key, first);
+    expect(await readMeaning("other", user)).toBeNull();
+    expect(await readMeaning(MEANING_SYSTEM, JSON.stringify({ ...input, source: "a@example.test" }))).toBeNull();
+    mock.moderate.mockResolvedValueOnce({ flagged: ["flag"] });
+    expect(await readMeaning(MEANING_SYSTEM, user)).toBeNull();
+    mock.moderate.mockResolvedValueOnce({ error: "timeout" });
+    expect(await readMeaning(MEANING_SYSTEM, user)).toBeNull();
+    expect(mock.fetch).not.toHaveBeenCalled();
+    expect(mock.client).not.toHaveBeenCalled();
+  });
+
+  it("yanıt kullanılamazsa yeniden denemez, model değişirse veya kanıt yoksa puan üretmez", async () => {
+    vi.stubEnv(key, first);
+    const replies = [
+      new Response(null, { status: 429 }),
+      new Response(null, { status: 503 }),
+      new Response("incomplete"),
+      Response.json({ model: second, ...completion }),
+      Response.json({ model: first, ...response(JSON.stringify(evidence), "length") }),
+      Response.json({ model: first, ...response(JSON.stringify(evidence), "stop", "refused") }),
+      Response.json({ model: first, ...response('{"correct":true}') }),
+    ];
+    for (const reply of replies) {
+      mock.fetch.mockResolvedValueOnce(reply);
+      expect(await assessMeaning(input, readMeaning)).toBeNull();
+    }
+    mock.fetch.mockRejectedValueOnce(new Error("timeout"));
+    expect(await assessMeaning(input, readMeaning)).toBeNull();
+    expect(mock.fetch).toHaveBeenCalledTimes(replies.length + 1);
+    expect(mock.client).not.toHaveBeenCalled();
   });
 });

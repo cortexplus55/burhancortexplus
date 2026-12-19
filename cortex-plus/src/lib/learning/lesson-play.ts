@@ -4,7 +4,7 @@
  * Notlandırma sunucuda yapılır.
  */
 
-import { explainEvidence, needsClarification, followUp, type AnswerRubric } from "./response-evidence";
+import { explainEvidence, needsClarification, followUp, correctionMessage, type AnswerRubric } from "./response-evidence";
 import { parseNumberResponse, supportedReason } from "./number-response";
 import { z } from "zod";
 import type { LessonV2, SectionCheck } from "@/lib/learning/teaching-standards";
@@ -481,13 +481,12 @@ export function gradeSectionCheck(
     const evidence = explainEvidence(text, points, check.prompt, check.explanation, rubric ?? (alternatives ? { alternatives } : undefined));
     const count = evidence.matched.filter(Boolean).length;
     if (evidence.kind === "clarify") {
-      return clarify(count ? "Bir kısmı net. Eksik bağlantıyı da kendi sözlerinle ekler misin?"
-        : "Henüz puanlamadım. " + followUp(check.prompt, "explain"));
+      return clarify((count ? "Bir kısmı net. " : "Henüz puanlamadım. ") + followUp(check.prompt, "explain"));
     }
     const correct = evidence.kind === "correct";
     return {
       ...base, correct, expectedPoints: points, pointMatches: evidence.matched,
-      message: correct ? explanationSummary(count, points.length) : "Bu bağlantıyı yeniden inceleyelim.",
+      message: correct ? explanationSummary(count, points.length) : correctionMessage(check.explanation, check.whyWrong),
       ...(evidence.kind === "incorrect" ? { repairPoint: evidence.point } : {}),
     };
   }
