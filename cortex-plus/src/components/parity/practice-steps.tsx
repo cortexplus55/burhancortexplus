@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { loadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { teacherCharacter, TEACHER_CHARACTERS, type TeacherCharacterId } from "@/lib/teacher/characters";
+import { methodHint } from "@/lib/learning/response-evidence";
 import { LessonDictation } from "./lesson-dictation";
 import { Listen } from "./lesson-listen";
 import { BoardPlayer } from "@/components/board/board-player";
@@ -180,7 +181,17 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
         return;
       }
       if (res.status === 422) {
-        setWarning("Yanıtını güvenle değerlendiremedim. Başka bir ifadeyle tekrar dene.");
+        // The delayed transfer must stay unaided, including on a retryable 422.
+        if (action === "submit" && phase === "apply") {
+          const reply = await res.json().catch(() => null);
+          if (reply?.error === "unclear" && typeof reply.feedback === "string" && reply.feedback) {
+            setWarning(reply.feedback);
+            return;
+          }
+        }
+        const hint = action === "submit" && (phase === "apply" || phase === "retry") && step.prompt
+          ? methodHint(step.prompt) : undefined;
+        setWarning(hint ? "Henüz puanlamadım. " + hint : "Yanıtını güvenle değerlendiremedim. Başka bir ifadeyle tekrar dene.");
         return;
       }
       if (!res.ok) throw new Error("practice_unavailable");

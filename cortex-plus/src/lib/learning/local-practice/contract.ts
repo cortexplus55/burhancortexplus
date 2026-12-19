@@ -6,11 +6,14 @@ import { decideNext } from "@/lib/learning/decide-next";
 import { teacherCharacter, TEACHER_CHARACTER_IDS, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { nearDuplicate } from "@/lib/learning/item-dedup";
 import type { PracticeView } from "./types";
+import type { MeaningReader } from "../answer-meaning";
+import { resolveLocalMeaning } from "./local-meaning";
 
 const id = z.string().uuid();
 const label = z.string().trim().min(2).max(160);
 const task = z.object({
   check: sectionCheckSchema,
+  feedbackFromSource: z.boolean().optional(),
   // Authored alternatives are complete phrases, never regular expressions or executable code.
   alternatives: z.array(z.array(label).max(12)).max(4).optional(),
   misconceptions: z.array(z.object({ phrase: label, point: z.number().int().min(0).max(3) })).max(16).default([]),
@@ -56,28 +59,15 @@ export type Checkpoint = {
 export const initialCheckpoint: Checkpoint = { phase: "intro", revision: 0, answers: {} };
 export const DAY = 24 * 60 * 60 * 1000;
 
-function normalized(text: string) {
-  return " " + text.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+export function assessPracticeResponse(item: Practice["apply"], text: string) {
+  const rubric = item.alternatives?.length || item.misconceptions?.length ? item : undefined;
+  return gradeSectionCheck(item.check, { text }, rubric);
 }
 
-// The existing server grader scores the check. Its permissive stem matcher alone
-// cannot establish transfer (e.g. a negated answer). Abstain on ambiguity.
 function grade(item: Practice["apply"], text: string) {
-  const { check, alternatives, misconceptions } = item;
-  if (check.type === "numerical") {
-    if (!/^[+-]?\d+(?:[.,]\d+)?$/u.test(text)) return null;
-    return { correct: gradeSectionCheck(check, { text }).correct, point: 0 };
-  }
-  const input = normalized(text);
-  const has = (phrase: string) => input.includes(normalized(phrase));
-  const wrong = misconceptions.find((m) => has(m.phrase));
-  const expected = check.expectedPoints!.map((point, i) => [point, ...(alternatives?.[i] ?? [])].find(has));
-  if (/ (?:değil\p{L}*|bilmiyorum|belki|ama|fakat|olabilir|sanırım|yok|\p{L}+(?:maz|mez|mıyor|miyor|muyor|müyor)) /u.test(input)) return null;
-  if (wrong && expected[wrong.point]) return null;
-  if (wrong) return { correct: false, point: wrong.point };
-  if (expected.some((p) => !p)) return null;
-  const verdict = gradeSectionCheck({ ...check, expectedPoints: expected as string[] }, { text });
-  return verdict.correct && verdict.pointMatches?.every(Boolean) ? { correct: true, point: 0 } : null;
+  const verdict = assessPracticeResponse(item, text);
+  if (verdict.unmeasured || verdict.half) return null;
+  return { correct: verdict.correct, point: verdict.repairPoint ?? 0 };
 }
 
 // The dated engine retains its own priorities. A single undated lesson has no
@@ -129,7 +119,12 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
   const question = phase === "apply" || phase === "retry" || phase === "transfer" ? p[phase].check : null;
   const href = p.upload ? "/api/learning/general-lesson?documentId=" + p.documentId +
     (p.upload.attachment ? "&prepId=" + p.prepId : "") : p.sourceHref;
-  const last = answers.transfer ?? answers.retry ?? answers.apply;
+  const step = answers.transfer ? "transfer" : answers.retry ? "retry" : "apply";
+  const last = answers[step];
+  // Keep the later keys out of the shared help material. Reveal only the explanation
+  // belonging to a measured miss, after that specific question has closed.
+  const feedback = !question && last?.correct === false && p[step].feedbackFromSource
+    ? p[step].check.explanation : undefined;
   const repair = phase === "repair" && state.supportRequested ? p.repairs[0] :
     last?.point == null ? null : p.repairs[last.point];
   const evidence = answers.transfer?.correct ? "delayed" : answers.transfer ? "review" :
@@ -141,12 +136,29 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
     board: phase === "repair" ? !!repair?.board : !!p.board && (phase === "intro" || !!p.general),
     ...(p.general ? { general: true, openBoard: phase === "intro" && !!p.board && p.general.teacherBoard } : {}),
     ...(question ? { prompt: question.prompt } : {}),
-    ...(repair && !question ? { feedback: repair.text } : {}),
+    ...(feedback ? { feedback } : repair && !question ? { feedback: repair.text } : {}),
     ...(phase === "result" ? { dueAt } : {}),
   };
 }
 
 export function advance(p: Practice, state: Checkpoint, cmd: Command, now: number): Checkpoint | "unclear" | "conflict" {
+  return advanceChecked(p, state, cmd, now);
+}
+
+export async function advanceWithMeaning(p: Practice, state: Checkpoint, command: Command, now: number, reader?: MeaningReader) {
+  const cmd = { ...command };
+  const initial = advance(p, state, cmd, now);
+  if (initial !== "unclear" || cmd.action !== "submit" || !cmd.text || cmd.text.trim().length > 600) return initial;
+  const { phase } = view(p, state, now);
+  if (phase !== "apply" && phase !== "retry" && phase !== "transfer") return initial;
+  const decision = await resolveLocalMeaning(p, phase, cmd, reader);
+  if (!decision) return initial;
+  return advanceChecked(p, state, cmd, now, { correct: decision.correct, point: decision.repairPoint ?? 0 });
+}
+
+// Only this module can supply a verified result. A command never carries a grade.
+function advanceChecked(p: Practice, state: Checkpoint, cmd: Command, now: number,
+  verified?: { correct: boolean; point: number }): Checkpoint | "unclear" | "conflict" {
   if (cmd.revision !== state.revision) return "conflict";
   const { phase } = view(p, state, now);
   const next = { ...state, revision: state.revision + 1 };
@@ -170,10 +182,10 @@ export function advance(p: Practice, state: Checkpoint, cmd: Command, now: numbe
     if (phase === "repair") return { ...next, phase: "retry" };
     return "conflict";
   }
-  if (phase !== "apply" && phase !== "retry" && phase !== "transfer") return "conflict";
+  if (cmd.action !== "submit" || (phase !== "apply" && phase !== "retry" && phase !== "transfer")) return "conflict";
   const text = cmd.text?.trim();
   if (!text || text.length > 600 || (p.upload && /[?？]/u.test(text))) return "unclear";
-  const outcome = grade(p[phase], text);
+  const outcome = grade(p[phase], text) ?? verified;
   if (!outcome) return "unclear";
   next.answers = { ...state.answers, [phase]: {
     at: now, correct: outcome.correct, ...(!outcome.correct ? { point: outcome.point } : {}),

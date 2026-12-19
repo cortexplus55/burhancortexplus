@@ -162,3 +162,18 @@ it("sınavsız akış aynı LessonV3 oynatıcısında kaynak ve öğretmeni taş
   expect(container.textContent).not.toContain(solution);
   expect(fake).not.toHaveBeenCalled();
 });
+
+it("kısmi cevabın taslağını korur ve ertesi gün yardım taşımaz", async () => {
+  const feedback = "Yazdığın kısım doğru. Eksik kısmı ekler misin?";
+  for (const phase of ["apply", "transfer"] as const) {
+    fake.mockResolvedValueOnce(Response.json({ error: "unclear", feedback }, { status: 422 }));
+    const page = mount({ phase, revision: 2, openBoard: false, prompt: "İki gerekçeyi açıkla." });
+    const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(input, {target: {value: "İlk gerekçe"}});
+    fireEvent.click(screen.getByText("Yanıtı kontrol et"));
+    await screen.findByText(phase === "apply" ? feedback : /güvenle değerlendiremedim/);
+    expect(input.value).toBe("İlk gerekçe");
+    if (phase === "transfer") expect(screen.queryByText(feedback)).toBeNull();
+    page.unmount();
+  }
+});

@@ -9,7 +9,7 @@ import { layoutBoard } from "@/lib/board/layout";
 import { parseBoardScript } from "@/lib/board/script";
 import { lessonV3Schema } from "@/lib/learning/lesson-v3";
 import type { NodeContext } from "@/lib/learning/node/context";
-import { view, type Practice } from "./contract";
+import { assessPracticeResponse, view, type Practice } from "./contract";
 import { readDatabase, writeDatabase } from "./postgres";
 import { teacherCharacterFromMetadata, isTeacherCharacterId, TEACHER_CHARACTER_METADATA_KEY } from "@/lib/teacher/characters";
 import { ownedAttachment } from "./attachment";
@@ -116,7 +116,16 @@ export async function localPracticeAction(context: NodeContext) {
     const outcome = loaded.database ? await writeDatabase(context.service, p, state, command)
       : await persist(root, p, command, now);
     if (outcome === "conflict") return fail(409, outcome);
-    if (outcome === "unclear") return fail(422, outcome);
+    if (outcome === "unclear") {
+      // Reuse only the local, non-scoring feedback. No second reader call or transfer hint.
+      if (practice.phase === "apply" && command.action === "submit" && command.text && command.text.length <= 600) {
+        const verdict = assessPracticeResponse(p.apply, command.text);
+        if (verdict.unmeasured && verdict.clarification && verdict.message) {
+          return NextResponse.json({ ok: false, error: outcome, feedback: verdict.message }, { status: 422 });
+        }
+      }
+      return fail(422, outcome);
+    }
     return NextResponse.json({ ok: true, practice: outcome });
   } catch {
     return fail(503, "practice_unavailable");

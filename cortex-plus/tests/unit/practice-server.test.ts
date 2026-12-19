@@ -137,3 +137,26 @@ it("yazılı ve sesli koç aynı yetkili kaydı okur, yeni uygulamaya ipucu taş
   expect(await read()).toMatchObject({ revision: 4, phase: "retry", unaided: true, signals: { openMistakes: [] } });
   expect(await tutorPracticeContext(context({ userId: randomUUID() }), p.attemptId, p.generationId)).toBeNull();
 });
+
+it("kısmi cevabı geri bildirir, anahtarı vermez ve aynı denemeyi tamamlatır", async () => {
+  for (const revision of [0, 1]) {
+    expect((await gradeCheckAction(context({}, { lessonTurn: { action: "next", revision } }))).status).toBe(200);
+  }
+  const submit = (text: string) => gradeCheckAction(context({}, {
+    lessonTurn: { action: "submit", revision: 2 }, checkAnswer: { text },
+  }));
+  const irrelevant = await submit("alakasız");
+  expect(irrelevant.status).toBe(422);
+  expect(await irrelevant.json()).toEqual({ ok: false, error: "unclear" });
+  const skip = await submit("Uygulamayı geç");
+  expect(skip.status).toBe(422);
+  expect((await skip.json()).feedback).toContain("puanlamadım");
+  const result = await submit("Kırmızı ışık soğurulur");
+  expect(result.status).toBe(422);
+  const body = await result.json();
+  expect(body.feedback).toContain("kısım doğru");
+  expect(JSON.stringify(body)).not.toMatch(/yansır|pointMatches|expectedPoints|correct/);
+  expect(await tutorPracticeContext(context(), p.attemptId, p.generationId))
+    .toMatchObject({ phase: "apply", revision: 2 });
+  expect((await submit("Kırmızı ışık soğurulur ve az ışık yansır")).status).toBe(200);
+});

@@ -19,7 +19,7 @@ import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line"
 import { lessonSpark } from "@/lib/learning/coach-reactions";
 import { prepStars } from "@/lib/stars/rules";
 import { ComparisonCarousel, ExamTrapCard, FormulaCard, MemoryHookCard } from "@/components/parity/lesson-visual-cards";
-import type { LessonV2 } from "@/lib/learning/teaching-standards";
+import type { LessonV2, SectionCheck } from "@/lib/learning/teaching-standards";
 import { displaySolution, isPromptEcho } from "@/lib/learning/oral-review";
 import { exampleStepRows } from "@/lib/learning/tutor-rhythm";
 import { cleanFeedbackText, feedbackKicker } from "@/lib/learning/feedback-copy";
@@ -63,7 +63,7 @@ import type {
   LessonCheckAnswer,
   PublicSectionCheck,
 } from "@/lib/learning/lesson-play";
-import { planLine, publicLessonV2Schema } from "@/lib/learning/lesson-play";
+import { gradeSectionCheck, planLine, publicLessonV2Schema } from "@/lib/learning/lesson-play";
 import type { PublicLessonBlock, PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import {
   conceptGroups,
@@ -1635,12 +1635,11 @@ export function ExamLessonSteps({
           : -1;
     const variant: CheckGradeVariant =
       step.kind === "retry" ? step.variant : "primary";
-    if (step.kind === "section" && sectionIndex >= 0) {
-      setLessonAnswers((prev) => ({ ...prev, [String(sectionIndex)]: answer }));
-    }
-    if (step.kind === "retry" && sectionIndex >= 0) {
-      setRetryAnswers((prev) => ({ ...prev, [String(sectionIndex)]: answer }));
-    }
+    const recordAnswer = () => {
+      if (sectionIndex < 0) return;
+      const save = step.kind === "retry" ? setRetryAnswers : setLessonAnswers;
+      save(prev => ({ ...prev, [String(sectionIndex)]: answer }));
+    };
 
     const hasClientAnswer =
       typeof (check as { answerIndex?: number }).answerIndex === "number" ||
@@ -1653,6 +1652,8 @@ export function ExamLessonSteps({
       try {
         const result = await gradeCheck(sectionIndex, answer, variant);
         setGradeResult(result);
+        if (result.unmeasured) return;
+        recordAnswer();
         // Oyunlaştırma (5 Aralık 2026): doğruda kısa ton, yanlışta tek alçak nota; kısmen doğruda ses yok.
         if (result.correct) feedback("correct");
         else if (!result.half) feedback("wrong");
@@ -1687,6 +1688,7 @@ export function ExamLessonSteps({
 
     // Eski paket: cevap istemcide.
     if (typeof answer.pick === "number") {
+      recordAnswer();
       setPicked(answer.pick);
       setRevealed(true);
       feedback(answer.pick === (check as { answerIndex?: number }).answerIndex ? "correct" : "wrong");
@@ -1699,31 +1701,12 @@ export function ExamLessonSteps({
       return;
     }
 
-    if (check.type === "numerical") {
-      const expected = (check as { answer?: string }).answer ?? "";
-      const got = (answer.text ?? "").replace(/\s+/g, "").replace(",", ".").toLocaleLowerCase("tr-TR");
-      const want = expected.replace(/\s+/g, "").replace(",", ".").toLocaleLowerCase("tr-TR");
-      setRevealed(true);
-      const ok = Boolean(got === want || (got && want.startsWith(got)));
-      setGradeResult({
-        correct: ok,
-        answer: expected,
-        explanation: check.explanation,
-        message: ok ? `Doğru — ${expected}` : `Doğrusu ${expected}`,
-      });
-      if (!ok && step.kind === "section") markMissed(step.sectionIndex);
-      return;
-    }
-
+    const local = gradeSectionCheck({ ...check, explanation: check.explanation ?? "" } as SectionCheck, answer);
+    setGradeResult(local);
+    if (local.unmeasured) return;
+    recordAnswer();
     setRevealed(true);
-    setGradeResult({
-      correct: (answer.text ?? "").trim().length >= 10,
-      expectedPoints: (check as { expectedPoints?: string[] }).expectedPoints,
-      explanation: check.explanation,
-    });
-    if ((answer.text ?? "").trim().length < 10 && step.kind === "section") {
-      markMissed(step.sectionIndex);
-    }
+    if (!local.correct && !local.half && step.kind === "section") markMissed(step.sectionIndex);
   }
 
   function pick(optionIndex: number) {
@@ -2225,7 +2208,7 @@ export function ExamLessonSteps({
               <button
                 type="submit"
                 className="als-cta als-cta--inline"
-                disabled={written.trim().length < (check.type === "explain" ? 10 : 1) || grading}
+                disabled={!written.trim() || grading}
                 aria-busy={grading}
               >
                 {grading ? "Kontrol ediliyor…" : "Yanıtı kontrol et"}
@@ -2437,10 +2420,10 @@ export function ExamLessonSteps({
       ) : null}
 
       {guided?.tools}
-      {guided ? guided.action : revealed && check && ungradable ? (
+      {guided ? guided.action : check && (gradeResult?.unmeasured || (revealed && ungradable)) ? (
         <div className="als-feedback" role="status">
           <span>{gradeResult?.message ?? "Notlandırılamadı. Yeniden dene."}</span>
-          <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
+          <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing || grading} aria-busy={advancing}>
             {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
           </button>
         </div>

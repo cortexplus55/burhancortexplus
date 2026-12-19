@@ -100,7 +100,7 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
   return (
     <section className="apw-step">
       <h1>Sınavsız öğren</h1>
-      <p className="apw-lead">Yerel pilotta ışık ve fotosentez, sabit oran veya tarihî kaynaklar için desteklenen nottan bir sayfa seç. En çok 512 KB. <a className="underline" href="/ornek/fotosentez-ders-notu.pdf" download>
+      <p className="apw-lead">Örnek PDF’yi veya anlatım, çözümlü örnek ve üç gerekçeli soru içeren şablonlu bir sayfayı seç. En çok 512 KB. <a className="underline" href="/ornek/fotosentez-ders-notu.pdf" download>
         Örnek PDF’yi indir</a>.</p>
       {/* The shared file-input rule sets width:100% even for a visually hidden picker. */}
       {!attached && <><input id="lesson-pdf" className="peer sr-only" style={{ width: 1, padding: 0, border: 0 }}

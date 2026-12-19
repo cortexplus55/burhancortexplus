@@ -1,4 +1,5 @@
 import "server-only";
+import { fromStudySheet } from "./generic-page";
 import { extractText } from "@/lib/documents/extract-text";
 import { lessonV3Schema } from "@/lib/learning/lesson-v3";
 import { teacherLessonPipeline } from "@/lib/learning/teacher-lesson-run";
@@ -65,8 +66,12 @@ function energy(text: string) {
   const { intro, problem, solution } = evidence;
   const task = (prompt: string) => ({
     check: { type: "explain", prompt, expectedPoints: ["enerji sağlar"], explanation: intro },
-    alternatives: [["enerji verir", "enerji veriyor", "enerji sağlıyor", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar"]],
-    misconceptions: [{ phrase: "su sağlar", point: 0 }, { phrase: "şekere dönüşür", point: 0 }, { phrase: "şekere dönüşüyor", point: 0 }],
+    alternatives: [["enerji verir", "enerji veriyor", "enerji sağlıyor", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar",
+      "ışık enerji sağlar", "güneş ışığı enerji sağlar", "şeker üretmek için enerji veriyor", "fotosentez için enerji sağlar"]],
+    misconceptions: [
+      ...["su", "karbondioksit"].flatMap(material => ["enerji sağlar", "enerji verir", "enerji kaynağıdır"]
+        .map(role => ({ phrase: material + " " + role, point: 0 }))),
+      { phrase: "su sağlar", point: 0 }, { phrase: "şekere dönüşür", point: 0 }, { phrase: "şekere dönüşüyor", point: 0 }],
   });
   const repair = "Bir fırında un malzemedir. Fırını çalıştıran elektrik ise enerji verir. Bitkide su ve karbondioksit malzeme, ışık enerji kaynağıdır.";
   return {
@@ -89,9 +94,10 @@ function testimony(text: string) {
   const intro = text.match(/Olayı yaşayan kişinin o gün tuttuğu kayıt birinci el kaynaktır\. Daha sonra bu kaydı inceleyen bir yazı yorum içerir\./u)?.[0];
   const example = text.match(/Çözümlü örnek (Okul şenliğinde yaşananları öğrenmek için günlüğe mi, yıllar sonra yazılan incelemeye mi bakarız\?) (Şenliğe katılan öğrencinin o gün tuttuğu günlük doğrudan tanıklık sunar\. Sonraki yazı bu tanıklığı yorumlar\.)/u);
   if (!intro || !example) return;
-  const task = (prompt: string, answer: string, wrong: string) => ({
+  const task = (prompt: string, answer: string, wrong: string, equivalents: string[]) => ({
+    alternatives: [equivalents],
     check: { type: "explain", prompt, expectedPoints: [answer], explanation: intro },
-    misconceptions: [{ phrase: wrong, point: 0 }],
+    misconceptions: [{ phrase: wrong, point: 0 }, { phrase: answer + " ikinci eldir", point: 0 }],
   });
   const repair = "Bir zaman çizgisi düşün. Önce olay ve tanığın kaydı, yıllar sonra o kaydı okuyan kişinin yorumu var. İlk kaydı kimin yaptığına bak.";
   return {
@@ -99,15 +105,20 @@ function testimony(text: string) {
     intro, problem: example[1], solution: example[2],
     board: board("Tanık ve yorum", intro, "Olayı yaşayan • Sonradan inceleyen"),
     repairs: [{ text: repair, board: board("Zaman çizgisi", repair, "Olay günü • Sonraki inceleme") }],
-    apply: task("Bir geziye katılan kişinin mektubu ile yıllar sonraki inceleme arasında hangisi doğrudan tanıklıktır?", "mektup", "inceleme"),
-    retry: task("Maçta çekilen fotoğraf ve daha sonra yazılan kitap arasından o günün doğrudan kaydını seç.", "fotoğraf", "kitap"),
-    transfer: task("Bir fabrikanın açılışındaki konuşma kaydı ve onu inceleyen makaleden hangisi orada söylenenleri doğrudan gösterir?", "konuşma kaydı", "makale"),
+    apply: task("Bir geziye katılan kişinin mektubu ile yıllar sonraki inceleme arasında hangisi doğrudan tanıklıktır?", "mektup", "inceleme", [
+      "geziye katılan kişinin mektubu", "geziye katılan kişinin yazdığı mektup", "geziye katılan kişinin yazdığı mektubu",
+      "mektup çünkü geziye katılan kişi yazmış", "olayı yaşayan kişinin yazdığı belge",
+    ]),
+    retry: task("Maçta çekilen fotoğraf ve daha sonra yazılan kitap arasından o günün doğrudan kaydını seç.", "fotoğraf", "kitap", ["maçta çekilen fotoğraf", "o gün çekilen fotoğraf"]),
+    transfer: task("Bir fabrikanın açılışındaki konuşma kaydı ve onu inceleyen makaleden hangisi orada söylenenleri doğrudan gösterir?", "konuşma kaydı", "makale", ["açılıştaki konuşma kaydı", "konuşmanın kaydı"]),
   };
 }
 
 export function pageFacts(source: string) {
   const text = source.normalize("NFC").replace(/\s+/gu, " ").trim();
   const matches = [ratios(text), energy(text), testimony(text)].filter(Boolean);
+  // A structured sheet must stand alone. Never fall through to a familiar example in a broken sheet.
+  if (/^Konu *:|(?:^| )Soru 1 *:/u.test(text)) return matches.length ? undefined : fromStudySheet(text);
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -123,10 +134,12 @@ export async function pageLesson(bytes: Buffer, file: string, page: number) {
   if (!facts) return "insufficient";
   const { intro, problem, solution, teacherBoard, method, ...definition } = facts;
   const common = { concept: facts.concept, source: { file, page } };
-  const draft = lessonV3Schema.parse({ format: 3, title: facts.concept, screens: [
+  const candidate = lessonV3Schema.safeParse({ format: 3, title: facts.concept, screens: [
     { ...common, heading: "Kısa anlatım", blocks: [{ type: "text", text: intro }] },
     { ...common, heading: "Çözümlü örnek", blocks: [{ type: "example", example: { prompt: problem, solution } }] },
   ] });
+  if (!candidate.success) return "insufficient";
+  const draft = candidate.data;
   // Use the ordinary stream/parser/correction guards. One synthetic draft only. Decline
   // optional diagram and embedded-test completions. The protected turn owns the open check.
   let written = false;
