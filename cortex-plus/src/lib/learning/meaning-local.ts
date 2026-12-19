@@ -127,7 +127,13 @@ export function trendMatches(input: Tokens, key: Tokens, others: Tokens[]): stri
       if (i + length > input.length) continue;
       const part = input.slice(i, i + length);
       if (same(key, part) || forms.some(f => same(f, part))) continue;
-      const reply = quantityChange(join ? [...input.slice(i, end), ...input.slice(end + 1, i + length)] : part);
+      const clause = join ? [...input.slice(i, end), ...input.slice(end + 1, i + length)] : part;
+      // "X yükselirken Y azalır" requires a second complete, independently
+      // verified clause. A dangling -ken is never an answer on its own.
+      const verb = clause.at(-1) ?? "";
+      const pair = i === 0 && length < input.length && others.length === 1 &&
+        /^(?:artar|artıyor|yükselir|yükseliyor|düşer|düşüyor|azalır|azalıyor|kalır|kalıyor)ken$/u.test(verb);
+      const reply = quantityChange(pair ? [...clause.slice(0, -1), verb.slice(0, -3)] : clause);
       if (reply && sameChange(claim, reply)) forms.push(part);
     }
   }

@@ -85,7 +85,8 @@ export function parseMeaning(input: MeaningInput, raw: unknown, onPartial?: () =
     // Model iki ölçüt için aynı cevabı kopyalamışsa tek kanıtla iki not çıkarma.
     // Sondaki nokta veya yinelenmiş boşluk ikinci bir iddia değildir.
     const quote = normalizeQuote(row.studentQuote);
-    if (evidence.has(quote)) return null;
+    if (evidence.has(quote) || [...evidence].some(previous =>
+      containsEvidence(quote, previous) || containsEvidence(previous, quote))) return null;
     evidence.add(quote);
     if (row.relation === "opposite" && quote === normalizeQuote(input.criteria[i])) return null;
     if (linked && input.criteria[i].match(alternativesLink) && row.studentQuote.match(alternativesLink)) {

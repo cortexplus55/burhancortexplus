@@ -294,15 +294,31 @@ export function explainEvidence(
   if (!input.length || !points.length || points.length > 4 || needsClarification(text)) return unclear;
   const independent = points.length > 1 && input.length <= 48 &&
     !input.some(t => connectors.has(t) && t !== "ve" && t !== "and") ? points.map(words) : null;
-  const candidates = points.map((p, i) => {
+  const canonical = points.map((p, i) => {
     const base = variants(p, explanation, prompt);
     if (points.length === 1 || independent) base.push(...statementForms(words(p), points.length > 1));
     if (independent) base.push(...trendMatches(input, independent[i], independent.filter((_, j) => j !== i)));
-    const alternatives = (rubric?.alternatives?.[i] ?? []).filter(key =>
-      !needsClarification(key) && !contradicts(words(key), words(p)) &&
-      (rubric?.misconceptions || safeApproval(key, p)));
-    // Model-written alternatives authorize only a complete expression. The local pilot uses reviewed templates.
-    return [...base, ...alternatives.flatMap(key => rubric?.misconceptions ? variants(key, explanation, prompt) : [words(key)])];
+    return base;
+  });
+  const candidates = canonical.map((base, i) => {
+    const keys = rubric?.alternatives?.[i];
+    if (!keys?.length) return base;
+    const point = words(points[i]);
+    const alternatives = keys.flatMap(key => {
+      const tokens = words(key);
+      if (!tokens.length || needsClarification(key) || contradicts(tokens, point)) return [];
+      // The local pilot uses reviewed templates. A generated phrase cannot
+      // supply a second criterion just by repeating someone else's evidence.
+      if (rubric?.misconceptions) return variants(key, explanation, prompt);
+      const matches = (other: string[]) => tokens.length === other.length && isPhrase(tokens, 0, other);
+      if (base.some(matches) || !safeApproval(key, points[i], prompt)) return [];
+      if (points.length > 1) {
+        if (canonical.some((forms, j) => i !== j && forms.some(matches)) ||
+            rubric?.alternatives?.some((entries, j) => i !== j && entries.some(entry => matches(words(entry))))) return [];
+      }
+      return [tokens];
+    });
+    return [...base, ...alternatives];
   });
   const wrong = rubric?.misconceptions?.find(m => includesPhrase(input, words(m.phrase)));
   if (wrong) {

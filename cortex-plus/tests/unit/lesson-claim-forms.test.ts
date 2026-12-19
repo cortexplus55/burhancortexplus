@@ -31,3 +31,21 @@ describe("Açık anlatımda özne, birim ve yön", () => {
     }
   });
 });
+
+it("eş zamanlı iki değişimde özneler ayrı ayrı doğrulanır", () => {
+  const points = ["Hız artar", "Süre azalır"];
+  expect(explainEvidence("Süre düşerken hız yükselir", points).kind).toBe("correct");
+  for (const text of ["Süre düşerken", "Hız düşerken süre yükselir", "Süre düşerken hız yükselmez", "Süre düşerken zaman artar"]) {
+    expect(explainEvidence(text, points).kind).not.toBe("correct");
+  }
+});
+
+it("kayıtlı yanıt iki ölçüte kopyalandığında aynı açıklamayla tam puan alınamaz", () => {
+  const points = ["Cam ışığı geçirir", "Bakır elektrik iletir"];
+  const first = "Işık camdan geçer";
+  for (const text of [first, ...points]) {
+    const alternatives = [[text], [text + "."]];
+    expect(explainEvidence(text + ". " + text, points, "", "", { alternatives }).kind).not.toBe("correct");
+    expect(explainEvidence(points.join(". "), points, "", "", { alternatives }).kind).toBe("correct");
+  }
+});

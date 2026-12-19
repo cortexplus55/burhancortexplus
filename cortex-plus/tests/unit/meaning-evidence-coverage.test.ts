@@ -38,3 +38,8 @@ it.each([
   expect(decide(yes)?.correct).toBe(true);
   expect(decide(no)).toBeNull();
 });
+
+it("tek kanıtın bir alt bölümünü de bağımsız iddia saymaz", () => {
+  const answer = "Temiz bir cam ışığı geçirir.";
+  expect(evaluate(answer, [answer, "cam ışığı geçirir"])).toBeNull();
+});
