@@ -105,7 +105,6 @@ import {
   type LiveEntry,
 } from "@/lib/tutor/realtime/live-entries";
 import type { RealtimeEndResult } from "@/lib/tutor/realtime/use-realtime-tutor";
-import { primeVoiceEngine } from "@/lib/tutor/realtime/voice-playback";
 import { useVoiceGiftEligible } from "@/lib/tutor/realtime/voice-gift-client";
 import { VOICE_GIFT_BADGE } from "@/lib/tutor/realtime/voice-gift-rules";
 import { playTutorVoice, primeTutorVoice, stopTutorVoice, type TutorVoiceProblem } from "@/lib/teacher/tutor-voice";
@@ -2495,8 +2494,7 @@ function ChatPanelSession({
   function startLiveTalk() {
     if (loading) return;
     stopSpeaking();
-    // Dokunuş anında ses öğesi ve ses bağlamı açılır (iOS öğretmenin ilk sesini ancak dokunuşla çalar).
-    primeVoiceEngine();
+    // İlk ses hazırlığı açık onay dokunuşunda, useRealtimeTutor.start içinde yapılır.
     void loadRealtimeParts().catch(() => undefined);
     liveEntriesRef.current = [];
     setLiveEntries([]);
@@ -2841,7 +2839,7 @@ function ChatPanelSession({
         fallback: v3 ? (fallbackPrep?.id ?? null) : null,
       }) ?? null;
     primeBoardAudio();
-    router.push(boardHref({ question: (question ?? input).trim() || null, prepId }));
+    router.push(boardHref({ question: (question ?? input).trim() || null, prepId, fromPath: pathname }));
   }
   const boardChip =
     !pendingFile && !pendingRemote && input.trim().length >= 2 && !loading ? (
@@ -3119,6 +3117,7 @@ function ChatPanelSession({
                   </div>
                 ) : (
                 <realtimeParts.RealtimeVoiceBar
+                  confirmStart
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}

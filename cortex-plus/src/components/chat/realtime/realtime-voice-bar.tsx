@@ -17,7 +17,7 @@ import {
   callClockLine,
   type CallLines,
 } from "@/lib/tutor/realtime/call-screen";
-import { VOICE_GIFT_END_COPY, VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
+import { VOICE_GIFT_BADGE, VOICE_GIFT_END_COPY, VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
 import { markVoiceGiftUsed } from "@/lib/tutor/realtime/voice-gift-client";
 import { RealtimeVoiceSettings } from "@/components/chat/realtime/realtime-voice-settings";
 import { getCreditState, subscribeCredits } from "@/lib/credits/wallet-store";
@@ -87,6 +87,8 @@ export type RealtimeVoiceBarProps = {
   showBoard?: boolean;
   /** Takılınca hemen bağlanır (varsayılan). */
   autoStart?: boolean;
+  /** Öğrenci girişinde mikrofon ve ücretli oturum için ayrı bir onay gerekir. */
+  confirmStart?: boolean;
   /** "bottom": ekranın altına yapışık (telefonda yazma alanının yerinde); varsayılan akışın içinde. */
   dock?: "inline" | "bottom";
   endpoint?: string;
@@ -226,6 +228,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [notice, setNotice] = useState<string | null>(null);
   // Ses ayarları bu tarayıcıda (4 Aralık 2026); ses bir sonraki görüşmede, hız ve bas-konuş hemen geçerli.
   const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
+  const choiceRequest = useRef(0);
+  const [selection, setSelection] = useState<"pending" | "ready" | "failed">("pending");
   const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => prefs.voice);
   const savePrefs = (next: VoicePrefs) => {
     setPrefs(next);
@@ -239,8 +243,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       setPrefs((current) => (current.voice === voice ? current : { ...current, voice }));
     };
     window.addEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
-    void loadTeacherCharacter();
-    return () => window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
+    let active = true;
+    const request = ++choiceRequest.current;
+    void loadTeacherCharacter().then((id) => {
+      if (active && request === choiceRequest.current) setSelection(id ? "ready" : "failed");
+    });
+    return () => {
+      active = false;
+      window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
+    };
   }, []);
 
   const report = (result: RealtimeEndResult) => {
@@ -265,6 +276,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     },
     onBoardCard: props.onBoardCard,
     voice: prefs.voice,
+    onSessionVoice: setSessionVoice,
     speed: prefs.speed,
     pushToTalk: prefs.pushToTalk,
     gift: props.gift ?? null,
@@ -288,10 +300,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   // Kurulunca bağlanır. Geliştirme modunda React bileşeni kurup söküp yeniden kurar: söküm oturumu kapatır (kancanın
   // temizliği), yeniden kurulum yeniden başlatır; yarıda kalan ilk başlatma kendi sırasını bilip çekilir.
   useEffect(() => {
-    if (!autoStart) return;
+    if (!autoStart || props.confirmStart) return;
     void tutor.start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStart]);
+  }, [autoStart, props.confirmStart]);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -318,12 +330,16 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const settings = (
     <RealtimeVoiceSettings
       voice={prefs.voice}
-      sessionVoice={sessionVoice}
+      sessionVoice={tutor.status === "idle" ? prefs.voice : sessionVoice}
       speed={tutor.speed}
       pushToTalk={tutor.pushToTalk}
       onVoice={(voice) => {
         savePrefs({ ...prefs, voice });
-        void saveTeacherCharacter(teacherCharacterByVoice(voice).id);
+        setSelection("pending");
+        const request = ++choiceRequest.current;
+        void saveTeacherCharacter(teacherCharacterByVoice(voice).id).then((ok) => {
+          if (request === choiceRequest.current) setSelection(ok ? "ready" : "failed");
+        });
       }}
       onSpeed={(speed) => {
         tutor.setSpeed(speed);
@@ -484,6 +500,31 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   })();
   const callActive =
     tutor.status === "connecting" || tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking";
+  // Preflight is independent of viewport. Resizing may never start playback or recording.
+  if (props.confirmStart && tutor.status === "idle") {
+    return (
+      <RealtimeCallScreen
+        tutor={tutor}
+        characterName={teacherCharacterByVoice(prefs.voice).name}
+        clockLine=""
+        notice={null}
+        idleWarning={false}
+        lines={EMPTY_CALL_LINES}
+        card={null}
+        settings={settings}
+        onMinimize={close}
+        onEnd={close}
+        onType={close}
+        onPhoto={() => pickImage(fileRef.current)}
+        preview={{
+          cost: props.gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
+          detail: props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.",
+          selection,
+          onStart: () => restart({ gift: props.gift ?? null }),
+        }}
+      />
+    );
+  }
   const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable);
   const callScreen = showCall ? (
     <RealtimeCallScreen

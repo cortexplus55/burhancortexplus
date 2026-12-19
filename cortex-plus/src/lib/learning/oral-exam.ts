@@ -1,3 +1,4 @@
+import { inQuestionScope } from "@/lib/learning/question-scope";
 import { z } from "zod";
 import { hasFalseArithmetic } from "@/lib/learning/answer-key-consistency";
 import {
@@ -529,9 +530,11 @@ export function gradeOralAnswer(
 ): OralItemGrade {
   const answer = answerRaw.trim();
   const prompt = polishLearnerText(question.prompt?.trim() || `Soru ${index + 1}`);
-  const points = (question.expectedPoints ?? [])
+  const original = (question.expectedPoints ?? [])
     .map((point) => point.trim())
     .filter((point) => point.length >= 2 && !isScoreLabel(point));
+  const scoped = original.filter((point) => inQuestionScope(prompt, point));
+  const points = scoped.length ? scoped : original;
   const ground = [source, prompt, ...points].filter(Boolean).join("\n");
   const dontKnow = isDontKnow(answer);
   const studentAudit = !dontKnow && answer ? auditQuantitative(answer, source) : null;
@@ -555,7 +558,7 @@ export function gradeOralAnswer(
   if (dontKnow || !answer) {
     ratio = 0;
   } else if (semantic && semantic.length) {
-    const valid = validSemanticPoints(answer, semantic);
+    const valid = validSemanticPoints(answer, semantic.filter((row) => inQuestionScope(prompt, row.point)));
     ratio = ratioFromSemantic(valid);
     covered = valid.filter((row) => row.status === "covered" || row.status === "partial").map((row) => row.point);
     missed = valid.filter((row) => row.status === "missing").map((row) => row.point);

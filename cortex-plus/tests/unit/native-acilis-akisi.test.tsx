@@ -43,7 +43,7 @@ vi.mock("@/lib/platform/native-push", () => ({
   requestPushPermission: () => requestPushPermission(),
 }));
 
-const holdGuestDocuments = vi.fn(async (_files: File[]) => ({}));
+const holdGuestDocuments = vi.fn<(files: File[]) => Promise<object>>().mockResolvedValue({});
 vi.mock("@/lib/documents/guest-handoff", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/documents/guest-handoff")>();
   return { ...original, holdGuestDocuments: (files: File[]) => holdGuestDocuments(files) };
@@ -80,6 +80,15 @@ afterEach(() => {
 });
 
 describe("ilk açılış", () => {
+  it("yerel pilotta sınav seçmeden çıkış profili değiştirmez ve bildirim izni istemez", async () => {
+    render(<NativeOnboardingGate offerGeneralStudy />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sınav seçmeden devam et" }));
+    await waitFor(() => expect(stored.get(NATIVE_ONBOARDING_KEY)).toBe("1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    expect(requestPushPermission).not.toHaveBeenCalled();
+  });
+
   it("web'de hiçbir şey çizilmez", async () => {
     native.on = false;
     const { container } = render(<NativeOnboardingGate />);
@@ -103,6 +112,7 @@ describe("ilk açılış", () => {
     render(<NativeOnboardingGate />);
     expect(await screen.findByText("Hangi sınava hazırlanıyorsun?")).toBeTruthy();
     expect(await screen.findByText("Hoş geldin Elif!")).toBeTruthy();
+    expect(screen.queryByText("Sınav seçmeden devam et")).toBeNull();
 
     // Kayıttaki sınıf ön seçili: Lise / YKS ve 12. sınıf.
     await waitFor(() => expect(screen.getByRole("radio", { name: /Lise \/ YKS/ }).getAttribute("aria-checked")).toBe("true"));

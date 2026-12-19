@@ -1,4 +1,5 @@
 import "server-only";
+import { scopedRubric } from "@/lib/learning/question-scope";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { contentModel } from "@/lib/ai/model-router";
@@ -147,7 +148,8 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       explanation: (row.explanation as string) ?? null,
       topicId: (row.topic_id as string) ?? null,
       topicLabel: (row.topic_label as string) ?? null,
-      rubric,
+      rubric: type === "short_answer" || type === "open"
+        ? scopedRubric(String(row.question_text ?? ""), rubric) : rubric,
       modelAnswer: (row.model_answer as string) ?? null,
       numericExpected: extractNum(row.model_answer ?? row.correct_answer),
       numericUnit: extractUnit(String(row.model_answer ?? row.correct_answer ?? "")),

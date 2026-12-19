@@ -243,8 +243,14 @@ export async function speakText(input: SpeakInput): Promise<SynthResult> {
   const apiKey = env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("tts_no_key");
   const primary = speechModel();
+  let delivered = false;
+  const notify = input.onAudioChunk;
+  const request = notify ? { ...input, onAudioChunk: (pcm: Buffer) => {
+    if (pcm.length) delivered = true;
+    notify(pcm);
+  } } : input;
   try {
-    const result = await speakOnce(primary, input, apiKey);
+    const result = await speakOnce(primary, request, apiKey);
     if (result.durationMs > 0) noteSpeechSuccess(primary);
     return result;
   } catch (error) {
@@ -255,7 +261,9 @@ export async function speakText(input: SpeakInput): Promise<SynthResult> {
       fallback,
       message: error instanceof Error ? error.message : String(error),
     }).catch(() => undefined);
-    if (!fallback) throw error;
+    // No second rendering after any audible bytes. The caller can finish the
+    // already delivered stream and leave the rest visible as text.
+    if (!fallback || delivered || input.signal?.aborted) throw error;
     const result = await speakOnce(fallback, input, apiKey);
     if (result.durationMs > 0) noteSpeechSuccess(fallback);
     return result;

@@ -1,3 +1,7 @@
+import { teacherCharacterByVoice } from "@/lib/teacher/characters";
+import { identityRisk, impersonates, safeTutorText, TUTOR_IDENTITY, tutorReply } from "@/lib/teacher/tutor-behavior";
+import { explicitCrisisSignal } from "@/lib/learning/message-feelings";
+import { CRISIS_SPOKEN_MESSAGE } from "@/lib/safety/crisis-copy";
 import { sanitizeBoardCard } from "@/lib/tutor/realtime/board-cards";
 import {
   VOICE_FILLER_TEXT,
@@ -66,6 +70,7 @@ export type VoiceTurnInput = {
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
 
 export type VoiceTurnDeps = {
+  verifiedOpenAI?: boolean;
   now: () => number;
   stt: (
     file: File,
@@ -139,6 +144,7 @@ export async function runVoiceTurn(
   emit: (event: VoiceTurnEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
+  const character = teacherCharacterByVoice(input.voice).id;
   const started = deps.now();
   const since = () => deps.now() - started;
   const timing: VoiceTurnTiming = {
@@ -217,8 +223,9 @@ export async function runVoiceTurn(
 
   /* --- Açılış selamı: model yok, yalnız seslendirme ------------------------------------------------------------ */
   if (input.kind === "greeting") {
-    speak(input.greeting);
-    await finish(input.greeting);
+    const greeting = safeTutorText(input.greeting, character);
+    speak(greeting);
+    await finish(greeting);
     return;
   }
 
@@ -297,7 +304,8 @@ export async function runVoiceTurn(
 
   /* --- 1b. Kriz denetimi (G3): güvenli cevap seslendirilir; model ve araştırma çağrılmaz -------------------------- */
   const studentText = input.audioParts.length || input.priorText.length ? userText : "";
-  const safeReply = deps.screen && studentText ? await deps.screen(studentText).catch(() => null) : null;
+  const screened = deps.screen && studentText ? await deps.screen(studentText).catch(() => null) : null;
+  const safeReply = screened ?? (explicitCrisisSignal(studentText) ? CRISIS_SPOKEN_MESSAGE : null);
   if (safeReply) {
     if (!live()) return;
     deps.log("voice_turn_screened", { kind: input.kind });
@@ -307,6 +315,22 @@ export async function runVoiceTurn(
   }
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
+  if (!live()) return;
+  const previous = [...input.seedHistory, ...input.history].reverse().find((item) => item.role === "user");
+  const direct = !input.imageDataUrl && tutorReply({
+    text: userText, character,
+    previous: previous?.text, verifiedOpenAI: deps.verifiedOpenAI,
+  });
+  if (direct) {
+    speak(direct.reply);
+    if (!direct.remaining) {
+      await finish(direct.reply);
+      return;
+    }
+    userText = direct.remaining;
+    uncertain = uncertain.filter((word) => userText.includes(word));
+  }
+
   let researching = false;
   const startResearch = () => {
     if (researching) return;
@@ -344,18 +368,33 @@ export async function runVoiceTurn(
     grounding: groundingBlock(grounding),
   });
   const stream = new SpokenTextStream();
+  const held: string[] = [];
+  const publish = (chunk: ReturnType<SpokenTextStream["push"]>) => {
+    for (const sentence of chunk.sentences) {
+      if (held.length || identityRisk(sentence)) held.push(sentence);
+      else speak(sentence);
+    }
+    for (const raw of chunk.cards) {
+      const card = sanitizeBoardCard(raw);
+      if (!card || impersonates(card.title + " " + card.body, character)) continue;
+      // A match is not proof that every statement in the answer is supported.
+      // No model-supplied filenames or page guesses. Never expose snippets or links.
+      const doc = grounding?.documents[0];
+      const name = doc?.documentName.split(/[\\/]/).pop()?.replace(/[\p{C}]/gu, "").trim().slice(0, 80);
+      const page = doc?.pageNumber;
+      if (name && !impersonates(name, character)) {
+        card.match = { name, page: page && Number.isSafeInteger(page) && page > 0 ? page : null };
+      }
+      send({ t: "card", card });
+    }
+  };
   let gotText = false;
   const takeText = (text: string) => {
     if (!gotText) {
       gotText = true;
       if (timing.llmFirstTokenMs === null) timing.llmFirstTokenMs = since();
     }
-    const chunk = stream.push(text);
-    for (const sentence of chunk.sentences) speak(sentence);
-    for (const raw of chunk.cards) {
-      const card = sanitizeBoardCard(raw);
-      if (card) send({ t: "card", card });
-    }
+    publish(stream.push(text));
   };
 
   const ask = async (list: VoiceChatMessage[], tools: boolean) => {
@@ -417,11 +456,16 @@ export async function runVoiceTurn(
     }
   }
   if (!live()) return;
-  const tail = stream.flush();
-  for (const sentence of tail.sentences) speak(sentence);
-  for (const raw of tail.cards) {
-    const card = sanitizeBoardCard(raw);
-    if (card) send({ t: "card", card });
+  publish(stream.flush());
+  if (held.length) {
+    const joined = held.join(" ");
+    if (impersonates(joined, character)) {
+      for (const sentence of safeTutorText(joined, character).split(/(?<=[.!?])\s+/)) {
+        if (!direct || sentence !== TUTOR_IDENTITY) speak(sentence);
+      }
+    } else {
+      for (const sentence of held) speak(sentence);
+    }
   }
   if (!gotText || !spoken.length) {
     await Promise.all(ttsJobs);

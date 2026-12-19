@@ -55,7 +55,8 @@ export async function voiceTurnStream(input: {
           imageDataUrl: image,
           history: body.history,
           speed: normalizeTurnSpeed(body.speed),
-          voice: state.voice ?? "marin",
+          // A damaged session can still show text. Never pick a different speaker.
+          voice: state.voice ?? "",
           instructions: state.instructions ?? "",
           seedHistory: state.seedHistory ?? [],
           greeting: state.greeting ?? DEFAULT_VOICE_GREETING,

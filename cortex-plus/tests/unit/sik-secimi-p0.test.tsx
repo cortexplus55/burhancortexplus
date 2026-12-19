@@ -237,7 +237,7 @@ describe("sunucu: answer-check hangi soruyu ve hangi şıkkı kilitler", () => {
     expect(feedback?.kind === "quiz" ? feedback.question.options : null).toEqual(sealed.questions[0]!.options);
   });
 
-  function fakeContext(answers: Record<string, unknown>, data: Record<string, unknown>) {
+  function fakeContext(answers: Record<string, unknown>, data: Record<string, unknown>, conflict = false) {
     const writes: Record<string, unknown>[] = [];
     const chain = (result: unknown) => {
       const node: Record<string, unknown> = {};
@@ -250,10 +250,7 @@ describe("sunucu: answer-check hangi soruyu ve hangi şıkkı kilitler", () => {
         select: () => chain({ data: { id: "att", status: "active", payload: stored, answers }, error: null }),
         update: (patch: Record<string, unknown>) => {
           writes.push(patch);
-          const node: Record<string, unknown> = {};
-          node.eq = () => node;
-          (node as { then: unknown }).then = (resolve: (value: unknown) => void) => resolve({ error: null });
-          return node;
+          return chain({ data: conflict ? null : { id: "att" }, error: null });
         },
       }),
     };
@@ -274,8 +271,14 @@ describe("sunucu: answer-check hangi soruyu ve hangi şıkkı kilitler", () => {
     const body = (await res.json()) as { ok: boolean; index: number; answer: unknown };
     expect(res.status).toBe(200);
     expect(body.index).toBe(0);
+    expect(writes[0]?.content_version).toBe(2);
     expect(body.answer).toBe(RIGHT);
     expect((writes[0]!.answers as Record<string, unknown>)["0"]).toBe(RIGHT);
+  });
+
+  it("eski kilit yeni kaydın üzerine yazılamazsa başarı dönmez", async () => {
+    const { context } = fakeContext({}, { questionIndex: 0, questionText: "Birinci soru?", answer: RIGHT }, true);
+    expect((await answerCheckAction(context)).status).toBe(409);
   });
 
   it("uç: şıklarda olmayan cevap ve bilinmeyen kök reddedilir, hiçbir şey yazılmaz", async () => {

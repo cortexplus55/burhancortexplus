@@ -25,7 +25,8 @@ function evidence(sourceKind: string, correct: boolean, attemptId: string, minut
     hintAssisted: false,
     isFirstAttempt: true,
     attemptId,
-    createdAt: new Date(NOW.getTime() - minutesAgo * 60_000).toISOString(),
+    questionPreview: sourceKind === "lesson_check" ? "İlk örnek" : "Farklı bir uygulama",
+    createdAt: new Date((sourceKind === "lesson_check" ? -86_400_000 : 0) + NOW.getTime() - minutesAgo * 60_000).toISOString(),
   };
 }
 
@@ -164,6 +165,8 @@ describe("Faz 4 — yol sonu Akıllı Kavrama Karnesi", () => {
   it("bütün planlı konular Öğrendin iken kutlama açılır", () => {
     const screen = buildReadinessScreen({
       plannedTopics: ["Türev", "İntegral"],
+      verifiedExamTopics: ["Türev", "İntegral"],
+      openMisconceptionsTotal: 0,
       mastery: [learned("Türev"), learned("İntegral")],
       openMissesByTopic: [],
       mockScorePct: 92,

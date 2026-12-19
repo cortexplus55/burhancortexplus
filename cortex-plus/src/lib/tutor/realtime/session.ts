@@ -422,6 +422,7 @@ export const voiceCreateBodySchema = z.object({
 export type VoiceCreateResponse =
   | {
       ok: true;
+      voice: string;
       sessionId: string;
       access: RealtimeAccess;
       /** Hediye oturumunda kredisiz süre (saniye). */
@@ -510,6 +511,7 @@ export async function createVoiceSession(
     body: {
       ok: true,
       sessionId,
+      voice,
       access,
       ...(access === "gift" ? { giftSeconds: VOICE_GIFT_SECONDS } : {}),
       minuteSeconds: REALTIME_MINUTE_SECONDS,
@@ -708,7 +710,7 @@ export async function endRealtimeSession(
 
       let messages: SavedTurn[] = [];
       if (!state.saved) {
-        messages = composeSavedTurns(body.turns, body.cards);
+        messages = composeSavedTurns(body.turns, body.cards, teacherCharacterByVoice(state.voice).id);
         if (messages.length) {
           const saved = await deps.saveConversation(service, {
             userId,

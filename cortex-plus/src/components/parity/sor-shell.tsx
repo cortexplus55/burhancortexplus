@@ -108,6 +108,8 @@ export function ParitySorShell({
   backHref,
   countdown = null,
   home = false,
+  offerGeneralStudy = false,
+  generalUpload = false,
   homeGreeting,
   closeHref,
   entitlements,
@@ -158,6 +160,8 @@ export function ParitySorShell({
    * bütün öğrenci sayfalarında aynı (kabuk fazı, 13 Kasım 2026, ürün sahibinin kararı).
    */
   home?: boolean;
+  offerGeneralStudy?: boolean;
+  generalUpload?: boolean;
   children: React.ReactNode;
   userInitial?: string;
   /** Profil kapsülündeki ad (13 Kasım 2026, Faz 2). */
@@ -464,7 +468,7 @@ export function ParitySorShell({
       {/* Tek şerit, her öğrenci kabuğunda (Paket J takip #3): oturum ekranları dahil; kurucuda hiç. */}
       {account?.isAdmin ? null : <EmailVerifyBanner initialUnverified={emailUnverified} />}
       {/* Mobil uygulamanın ilk açılışı (26 Kasım 2026): yalnız uygulamada, cihaz başına bir kez; ders ve test ekranında açılmaz. */}
-      <NativeOnboardingGate suppressed={chrome === "session"} />
+      <NativeOnboardingGate suppressed={chrome === "session"} offerGeneralStudy={offerGeneralStudy} />
       {/* Telefona kurulum olayı (20 Kasım 2026, Faz 8): sayfa geçişlerinde de saklanır; "Ana Ekrana Ekle" kartı okur. */}
       <InstallPromptCapture />
       {/* Devam eden uzun işler (3 Aralık 2026): podcast, video, yazılı deneme sunucuda sürerken köşede küçük gösterge. */}
@@ -639,6 +643,7 @@ export function ParitySorShell({
       ) : null}
 
       <PlusSheet
+        general={generalUpload}
         open={plusOpen}
         onOpenChange={setPlusOpen}
         lastPrepId={null}

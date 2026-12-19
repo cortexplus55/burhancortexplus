@@ -326,3 +326,25 @@ describe("ekranlar", async () => {
     expect(page).toContain("<TeacherCharacterSetting initial={teacherCharacterFromMetadata(user.user_metadata)} />");
   });
 });
+
+it("geç dönen hesap okuması ve art arda iki kayıt son seçimi ezmez", async () => {
+  const prefs = await import("@/lib/teacher/character-client");
+  let release!: (r: Response) => void;
+  const pending = new Promise<Response>((resolve) => { release = resolve; });
+  const saved: string[] = [];
+  vi.stubGlobal("fetch", vi.fn((_url, init) => {
+    if (!init?.method) return pending;
+    saved.push(JSON.parse(init.body).character);
+    return Promise.resolve(Response.json({ ok: true }));
+  }));
+  try {
+    const early = prefs.loadTeacherCharacter();
+    await Promise.all([prefs.saveTeacherCharacter("aras"), prefs.saveTeacherCharacter("duru")]);
+    release(Response.json({ character: "bilge" }));
+    expect(await early).toBeNull();
+    expect(saved).toEqual(["aras", "duru"]);
+    expect(prefs.readTeacherCharacterMirror()).toBe("duru");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

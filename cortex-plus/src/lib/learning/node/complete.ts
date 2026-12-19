@@ -423,6 +423,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
           answers: mergedAnswers,
           topicLabel: doneTopicLabel ?? topicLabel,
           sessionObjective: sessionMeta?.objective ?? null,
+          ...(prep.learning_preferences?.curriculum ? { learningPreferences: prep.learning_preferences } : {}),
           targetScore:
             typeof prep.target_score === "number" ? prep.target_score : null,
           restudy,
@@ -468,7 +469,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     }
 
     // Havuz konu testi (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na (item_responses + outcome_mastery).
-    if (attempt.status !== "completed") {
+    if (attempt.status !== "completed" && (kind !== "final_check" || (measured && !restudy))) {
       const poolAnswers = poolQuizAnswers(shownPayload, mergedAnswers).filter((answer) => !restudy || answer.correct);
       if (poolAnswers.length) {
         await recordPoolAnswers(service, {

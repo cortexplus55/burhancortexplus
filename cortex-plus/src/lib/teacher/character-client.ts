@@ -38,9 +38,22 @@ export function writeTeacherCharacterMirror(id: TeacherCharacterId): void {
   }
 }
 
+// Serialize quick changes and ignore stale GET responses from before a selection.
+let revision = 0;
+let saving: Promise<boolean> | null = null;
+
 /** Hesaba yazar ve yansıyı günceller. Hesap yazımı düşerse false (yansı yine yazılır). */
 export async function saveTeacherCharacter(id: TeacherCharacterId): Promise<boolean> {
+  revision++;
   writeTeacherCharacterMirror(id);
+  const next = (saving ?? Promise.resolve()).then(() => persistCharacter(id));
+  saving = next;
+  const ok = await next;
+  if (saving === next) saving = null;
+  return ok;
+}
+
+async function persistCharacter(id: TeacherCharacterId) {
   try {
     const response = await fetch("/api/teacher/character", {
       method: "PATCH",
@@ -56,10 +69,14 @@ export async function saveTeacherCharacter(id: TeacherCharacterId): Promise<bool
 
 /** Hesaptaki seçimi okur ve yansıya yazar (giriş sonrası, ses ayarları açılırken). Okunamazsa null. */
 export async function loadTeacherCharacter(): Promise<TeacherCharacterId | null> {
+  const current = revision;
+  if (saving) await saving;
+  if (current !== revision) return null;
   try {
     const response = await fetch("/api/teacher/character", { credentials: "same-origin", cache: "no-store" });
     if (!response.ok) return null;
     const body = (await response.json()) as { character?: unknown };
+    if (current !== revision) return null;
     const id = teacherCharacter(body.character).id;
     writeTeacherCharacterMirror(id);
     return id;

@@ -1,3 +1,4 @@
+import { inQuestionScope } from "@/lib/learning/question-scope";
 import { CONTENT_STYLE } from "@/lib/ai/content-style";
 import { KEY_CONSISTENCY_PREFIX, hasFalseArithmetic, trueFalseKeyInconsistent } from "@/lib/learning/answer-key-consistency";
 import { SOURCE_CORRECTION_ISSUE, sourceCorrectionPromptBlock, trueFalseKeyRepeatsSourceError, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
@@ -307,6 +308,7 @@ function oralSystem(mode: TeacherLessonMode): string {
     "SORU TASARIMI:\n" +
     "- Her soru tek, açık, kendi cümleleriyle cevaplanacak bir soru: açıkla, karşılaştır, bir durumu değerlendir, " +
     "kaynakta hesap varsa çöz. Tek kelimelik ezber sorusu ve sayma sorusu yok.\n" +
+    "- Yalnız sorunun açıkça istediği ölçütlere puan ver. Örnek cevaptaki ek bilgileri ölçüt yapma.\n" +
     "- expectedPoints: iyi bir cevabın içermesi gereken 2-5 kesin nokta (olgu ya da işlem sonucu); soruyu tekrar etmez; " +
     "puan etiketi ('2 puan', 'Tam') yazma.\n" +
     "- rubricCriteria: 2-4 ölçüt (ör. 'kavramı doğru tanımlar', 'iki kavramı ayıran ölçütü söyler').\n" +
@@ -333,7 +335,7 @@ export function oralVerifySystem(mode: TeacherLessonMode = "document"): string {
       : `A) expectedPoints ya da modelAnswer'da kaynakta dayanağı olmayan ya da kaynakla çelişen bilgi.${VERIFY_NUMBER_PRIORITY}\n`) +
     "B) Soru belirsiz ya da tek bir iyi cevabı yok; soru kaynakta kurulmamış bir ilişkiyi varsayıyor.\n" +
     "C) modelAnswer soruyu cevaplamıyor, expectedPoints'i içermiyor ya da hesabı yanlış.\n" +
-    "D) expectedPoints soruyu tekrar ediyor ya da puan etiketi.\n" +
+    "D) expectedPoints soruyu tekrar ediyor, sorunun istemediği ek ayrıntıyı zorunlu sayıyor ya da puan etiketi.\n" +
     "E) Bozuk, anlamsız ya da yarım Türkçe cümle.\n" +
     "A-E 'high'. 'low': kolay soru.\n" +
     VERIFY_JSON
@@ -349,7 +351,7 @@ export function parseOral(raw: unknown): OralItem[] | null {
     const row = (entry ?? {}) as Record<string, unknown>;
     const prompt = typeof row.prompt === "string" ? row.prompt.trim() : "";
     const modelAnswer = typeof row.modelAnswer === "string" ? row.modelAnswer.trim() : "";
-    const expectedPoints = strings(row.expectedPoints).slice(0, 6);
+    const expectedPoints = strings(row.expectedPoints).filter((point) => inQuestionScope(prompt, point)).slice(0, 6);
     if (prompt.length < 8 || !modelAnswer || !expectedPoints.length) return [];
     const hint = typeof row.hint === "string" ? row.hint.trim() : "";
     const objective = typeof row.learningObjective === "string" ? row.learningObjective.trim().slice(0, 200) : "";

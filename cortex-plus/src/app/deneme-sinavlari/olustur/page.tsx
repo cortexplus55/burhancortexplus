@@ -1,20 +1,32 @@
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { GeneralPdfUpload } from "@/components/parity/general-pdf-upload";
+import { uploadRoot } from "@/lib/learning/local-practice/uploads";
 import { ExamCreateEntry } from "@/components/parity/exam-create-entry";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
-import { createServiceClient } from "@/lib/supabase/server";
 import { NOT_STUDIO_EXAM_FILTER } from "@/lib/learning/studio-exam";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-kurulum.css";
 
-export const metadata = { title: "Sınav oluştur" };
+type SetupParams = { documentId?: string; ders?: string; istem?: string; mod?: string };
+
+function offerGeneral(params: SetupParams) {
+  return !!uploadRoot() && !params.documentId && !params.ders && !params.istem &&
+    (!params.mod || params.mod === "sinavsiz");
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<SetupParams> }) {
+  const params = await searchParams;
+  if (!offerGeneral(params)) return { title: "Sınav oluştur" };
+  return { title: params.mod === "sinavsiz" ? "Sınavsız öğren" : "Çalışma biçimini seç" };
+}
 export const dynamic = "force-dynamic";
 
 export default async function ExamCreatePage({
   searchParams,
 }: {
-  searchParams: Promise<{ documentId?: string; ders?: string; istem?: string }>;
+  searchParams: Promise<SetupParams>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const shell = await loadParityShellProps(supabase, user.id, user.email);
@@ -30,6 +42,25 @@ export default async function ExamCreatePage({
     typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
   const initialSubject = clip(params.ders, 60);
   const initialPrompt = clip(params.istem, 300);
+
+  // Mounting the dated wizard writes its defaults to a draft, even on an untouched first screen.
+  // Keep existing document, catalog and chat handoffs on their original route.
+  if (offerGeneral(params)) {
+    return (
+      <ParitySorShell {...shell}>
+        <div className="apw">
+          {params.mod === "sinavsiz" ? <GeneralPdfUpload /> : (
+            <section className="apw-step">
+              <h1>Nasıl çalışmak istersin?</h1>
+              <a className="apw-cta text-center" href="?mod=sinav">Sınava hazırlan</a>
+              <a className="apw-tile mt-4 flex min-h-11 items-center justify-center" href="?mod=sinavsiz">Sınavsız öğren</a>
+              <p className="apw-lead">PDF’den tek sayfa seç. Sınavsız çalışırken tarih veya puan gerekmez.</p>
+            </section>
+          )}
+        </div>
+      </ParitySorShell>
+    );
+  }
 
   // Ders seçiminde en üste öğrencinin hâlihazırda çalıştığı dersler gelsin.
   const { data: profile } = await supabase.from("profiles").select("grade_level").eq("id", user.id).maybeSingle();
@@ -54,7 +85,7 @@ export default async function ExamCreatePage({
   const seenSubjects = new Map<string, string>();
   for (const row of recentRows ?? []) {
     const label = (row.exam_type as string | null)?.trim();
-    if (!label || label.length < 2) continue;
+    if (!label || label.length < 2 || (label === "local_general" && uploadRoot())) continue;
     const key = label.toLocaleLowerCase("tr");
     if (!seenSubjects.has(key)) seenSubjects.set(key, label);
   }

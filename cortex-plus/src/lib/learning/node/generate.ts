@@ -14,6 +14,8 @@ import { teachingActivityForKind, teachingSessionContext, teachingStandardConstr
 import { lessonPodcastBrief } from "@/lib/learning/podcast-from-lesson";
 import { DEFAULT_PODCAST_LENGTH, readPodcastCache, writePodcastCache, type PodcastLength } from "@/lib/learning/podcast-episode";
 import { SOURCE_PAGE_FORMULA_RULE, lessonDepth, prepLanguage, studentLanguageLine, teacherNoteGroundedInSource, type TeachingPriority } from "@/lib/learning/teacher-brain";
+import { completeFinalQuestions, insufficientFinal } from "@/lib/learning/final-block";
+import { PREVIOUS_ITEMS_LIMIT } from "@/lib/learning/previous-items";
 import { fillTopicQuestions } from "@/lib/learning/prep-topic-fill";
 import { NodeGenerationError, TEACHER_CARD_KINDS, TEACHER_QUIZ_KINDS, actionForKind } from "./shared";
 import { teacherOralPayload } from "./oral";
@@ -319,6 +321,10 @@ export async function generateNodePayload(input: NodePayloadInput) {
 
   if (input.kind === "final_check" && input.finalFill && input.prepId) {
     const fill = input.finalFill;
+    const history = fill.previousStems;
+    if (!history) return insufficientFinal(true);
+    const topics = [...fill.topics, ...fill.seed.map((question) => question.topic ?? "")];
+    const select = (produced: QuizQuestion[]) => completeFinalQuestions(topics, [...fill.seed, ...produced], history);
     const filled = await fillTopicQuestions(input.service, {
       userId: input.userId,
       prepId: input.prepId,
@@ -328,28 +334,18 @@ export async function generateNodePayload(input: NodePayloadInput) {
       idempotencyKey: input.idempotencyKey ?? `final:${input.prepId}:${Date.now()}`,
       actionCode: actionForKind(input.kind),
       documentBacked: !input.lessonTopicOnly,
-      previousStems: [...(fill.previousStems ?? []), ...fill.seed.map((question) => question.text)].filter(Boolean),
+      previousStems: [...history.slice(0, PREVIOUS_ITEMS_LIMIT), ...fill.seed.map((question) => question.text)].filter(Boolean),
+      acceptSet: (produced) => select(produced) !== null,
     });
     // Yetersiz kredi (merkezi kredi): set kurulmaz, öğrenci 402 ile "Yetersiz Kredi" penceresini görür.
     if (!filled.ok && filled.status === 402) throw new NodeGenerationError(402, filled.error, [], filled.credit ?? {});
-    const produced = filled.ok ? filled.questions : [];
-    const questions = [...fill.seed, ...produced];
-    if (questions.length) {
-      return {
-        type: "quiz",
-        questions,
-        teachingStandard: activity,
-        uncoveredTopics: [],
-      };
-    }
-    if (input.prepId && input.userId) {
-      const stored = await loadStoredQuiz(input.service, { userId: input.userId, prepId: input.prepId });
-      if (stored.length) {
-        return { type: "quiz", questions: stored, teachingStandard: activity, uncoveredTopics: [] };
-      }
-    }
-    throw new NodeGenerationError(503, "generation_failed");
+    const questions = filled.ok ? select(filled.questions) : null;
+    return questions
+      ? { type: "quiz", practice: "final_check", freshFinal: true, questions, teachingStandard: activity, uncoveredTopics: [] }
+      : insufficientFinal();
   }
+  // Geçmişi doğrulanmamış çağrı genel test yedeğine düşmez.
+  if (input.kind === "final_check") return insufficientFinal(true);
 
   const outcome = await generateExamQuiz({
     service: input.service,
@@ -361,14 +357,14 @@ export async function generateNodePayload(input: NodePayloadInput) {
     requireSourceSupport: input.requireSourceSupport,
     sourcePages: input.sessionMeta?.sourcePages,
     idempotencyKey: input.idempotencyKey,
-    count: input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount),
+    count: input.kind === "focused" ? 5 : Math.max(5, quizCount),
     topicLabel: input.topicLabel,
     prepTitle: input.prepTitle,
     schemaHintExtra:
       input.kind === "written_exam"
         ? 'İsteğe bağlı "topic" yalnızca hazırlığın konu adıdır. explanation zorunlu. İpucu yazma.'
         : undefined,
-    userPrompt: `${ctx} ${input.kind === "final_check" ? Math.min(4, quizCount) : input.kind === "focused" ? Math.min(5, quizCount) : quizCount} çoktan seçmeli soru. ${
+    userPrompt: `${ctx} ${input.kind === "focused" ? Math.min(5, quizCount) : quizCount} çoktan seçmeli soru. ${
       input.teachingV2
         ? `${SINGLE_CHOICE_PROMPT_LINE} Her soruda learningObjective ve explanation yaz.`
         : SINGLE_CHOICE_PROMPT_LINE
@@ -381,7 +377,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
     ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
   });
   if (!outcome.ok) throw new NodeGenerationError(outcome.status, outcome.error, [], outcome.credit ?? {});
-  const promised = input.kind === "final_check" ? 4 : input.kind === "focused" ? 5 : Math.max(5, quizCount);
+  const promised = input.kind === "focused" ? 5 : Math.max(5, quizCount);
   let questions = outcome.questions;
   if ((input.kind === "gaps" || input.kind === "focused") && input.practiceTopics?.length) {
     const allowed = input.practiceTopics;
@@ -406,7 +402,7 @@ export async function generateNodePayload(input: NodePayloadInput) {
       : null;
   if (asked) questions = questions.filter((question) => focusedQuestionAllowed(question, asked));
   if (questions.length < promised) {
-    if ((input.kind === "final_check" || input.kind === "focused" || input.kind === "gaps") && input.prepId && input.userId) {
+    if ((input.kind === "focused" || input.kind === "gaps") && input.prepId && input.userId) {
       const storedRaw = await loadStoredQuiz(input.service, { userId: input.userId, prepId: input.prepId });
       const stored = asked
         ? storedRaw

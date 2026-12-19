@@ -491,11 +491,12 @@ export class VoiceConversation {
     const parts = pending?.parts ?? [];
     const clientTiming = this.lastTiming;
     this.lastTiming = null;
+    const speed = this.options.speed();
     for (let attempt = 1; attempt <= VOICE_TURN_TRIES; attempt += 1) {
       const form = new FormData();
       form.set("sessionId", this.options.sessionId);
       form.set("kind", kind);
-      form.set("speed", String(this.options.speed()));
+      form.set("speed", String(speed));
       if (this.options.streamAudio && this.options.sink.playStream) form.set("stream", "1");
       form.set("history", JSON.stringify(history));
       form.set("priorText", JSON.stringify(parts.filter((part) => part.text !== null).map((part) => part.text)));
@@ -536,7 +537,10 @@ export class VoiceConversation {
           return;
         }
         // Akış yarıda koptu: gelen kısım kalır (söylenen tekrar edilmesin).
-        if (received > 0) break;
+        if (received > 0) {
+          this.options.callbacks.retrying(false);
+          break;
+        }
         if (attempt < VOICE_TURN_TRIES) {
           this.options.callbacks.retrying(true);
           await (this.options.sleep ?? defaultSleep)(600 * attempt);
@@ -551,6 +555,15 @@ export class VoiceConversation {
       }
     }
     if (this.active !== active) return;
+    // The response can end mid-sentence, even with a clean HTTP EOF. Only
+    // close pending items. Never replay already delivered audio.
+    if (!active.done) {
+      this.options.callbacks.researching(false);
+      for (const stream of active.streams.values()) stream.end();
+      active.reply.sentences.forEach((_, index) =>
+        this.queue.push(index, sentenceId(active.reply.id, index), null));
+      this.options.callbacks.notice(VOICE_TURN_ERROR_MESSAGE.busy);
+    }
     active.done = true;
     active.reply.done = true;
     this.queueIdle();
@@ -665,6 +678,7 @@ export class VoiceConversation {
         if (stream) {
           // Akışlı cümle: ses zaten parça parça geldi; bu olay bitişi bildirir.
           stream.end();
+          if (event.failed) this.options.callbacks.notice(VOICE_TTS_FAILED_NOTICE);
           break;
         }
         const id = sentenceId(active.reply.id, event.index);
@@ -686,6 +700,12 @@ export class VoiceConversation {
         this.options.callbacks.timing?.(this.lastTiming);
         break;
       case "done":
+        for (const stream of active.streams.values()) {
+          if (!stream.ended) {
+            stream.end();
+            this.options.callbacks.notice(VOICE_TTS_FAILED_NOTICE);
+          }
+        }
         active.done = true;
         active.reply.done = true;
         this.options.callbacks.researching(false);

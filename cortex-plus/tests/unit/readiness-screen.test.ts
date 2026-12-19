@@ -26,7 +26,7 @@ const done = ["lesson", "quiz", "written_exam", "focused", "final_check"].map((k
 }));
 
 describe("readiness screen", () => {
-  it("says Hazırsın only when measured data supports it", () => {
+  it("tek konuda tam puanı sınava hazırlık saymaz", () => {
     const screen = buildReadinessScreen({
       plannedTopics: ["Akım"],
       mastery: [topic({ topicKey: "Akım" })],
@@ -36,8 +36,8 @@ describe("readiness screen", () => {
       nodes: done,
       links,
     });
-    expect(screen.headline).toBe("🎉 Sınava Hazırsın! Hedefini Başarıyla Geçtin");
-    expect(screen.ready).toBe(true);
+    expect(screen.headline).toContain("Akım konusunda hedefi geçtin");
+    expect(screen.ready).toBe(false);
     expect(screen.topics[0].state).toBe("ready");
   });
 

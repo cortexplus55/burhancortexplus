@@ -1,6 +1,7 @@
 "use client";
 
 /** Ders: adım adım ders (LessonV3) ya da eski düz metin. */
+import dynamic from "next/dynamic";
 import { ExamLessonBodyLazy } from "@/components/parity/exam-lesson-body-lazy";
 import { ExamLessonSteps } from "@/components/parity/exam-lesson-steps";
 import type { LessonCheckAnswer } from "@/lib/learning/lesson-play";
@@ -13,8 +14,17 @@ import { CREDIT_COSTS } from "@/lib/credits/config";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 import { SessionTools } from "./chrome";
 
+const PracticeSteps = dynamic(() => import("./practice-steps"), {
+  loading: () => <p role="status">Ders açılıyor…</p>,
+});
+
 export function LessonPlay({ life }: { life: NodeLifecycle }) {
   const { prepId, language, sources, activityMinutes, router, stage, loading, payload, attemptId, finish, structuredLesson, lessonBuilding, gradeLessonCheck, reexplainStep, reexplainBadge, familiarity, startedBefore } = life;
+  if (stage === "play" && payload.type === "lesson" && !life.preview && life.practice &&
+      structuredLesson && attemptId && life.generationId) {
+    return <PracticeSteps key={attemptId + ":" + life.generationId} lesson={structuredLesson} initial={life.practice}
+      prepId={prepId} nodeId={life.nodeId} attemptId={attemptId} generationId={life.generationId} />;
+  }
   return (
     <>
       {stage === "play" && payload.type === "lesson" ? (
@@ -26,6 +36,9 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
           ) : null}
           {/* Yapısal ders adım adım gelir: her bölüm kendi kontrolüyle biter ve öğrenci cevaplamadan ilerleyemez. */}
           <ExamLessonSteps
+            key={attemptId + ":" + life.generationId}
+            positionKey={life.resumeEnabled && attemptId && life.generationId
+              ? "cp:lesson:" + attemptId + ":" + life.generationId : undefined}
             lesson={structuredLesson}
             building={lessonBuilding}
             upcoming={lessonBuilding ? (payload.upcoming ?? []) : []}
@@ -42,7 +55,7 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
             plannedMinutes={activityMinutes}
             language={language}
             gradeCheck={attemptId ? gradeLessonCheck : undefined}
-            onReexplain={reexplainStep}
+            onReexplain={life.preview ? undefined : reexplainStep}
             reexplainBadge={reexplainBadge}
             onFinish={(missed, lessonAnswers, retryAnswers) => {
               const indexes = (missed ?? []).filter((index) => Number.isInteger(index));
@@ -58,11 +71,11 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
               }
               return finish(payloadAnswers);
             }}
-            onClose={() => router.push(`/deneme-sinavlari/${prepId}`)}
-            toolbar={sources.length ? <NodeSources sources={sources} /> : null}
+            onClose={life.preview?.close ?? (() => router.push(`/deneme-sinavlari/${prepId}`))}
+            toolbar={life.preview?.toolbar ?? (sources.length ? <NodeSources sources={sources} /> : null)}
             sourceDocs={sources}
             // Konu başı ve sonu (28 Kasım 2026): önsöz yalnız ilk açılışta kendiliğinden; başlanmış derste "Ders özeti".
-            brief={{
+            brief={life.preview ? undefined : {
               autoOpen: !startedBefore,
               levelLabel: lessonLevelLabel(familiarity),
               cramHref: examPrepCramSheetHref(prepId),
@@ -72,6 +85,7 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
             // Canlı Defter (28 Kasım 2026): adım ilk girişte kelime kelime yazılır; başlanmış derste metin tam açık.
             live={{ autoplay: !startedBefore }}
             // Sinematik adım geçişi (5 Aralık 2026): yeni adım ilerleme yönünden kayarak gelir.
+            finishLabel={life.preview ? "Şimdi sen açıkla" : undefined}
             stepMotion
           />
           </>

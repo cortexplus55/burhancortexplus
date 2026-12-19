@@ -155,7 +155,10 @@ import { chatRequestHash, chatResultResponse, prepareChatOperation, streamedChat
 import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
 import { OFF_TOPIC_BRIEF_RULE, TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
 import { MODERATION_V2_FLAG } from "@/lib/ai/student-input-guard";
-import { characterPromptLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { identityRisk, safeTutorText, TUTOR_CONDUCT, tutorReply } from "@/lib/teacher/tutor-behavior";
+import { explicitCrisisSignal } from "@/lib/learning/message-feelings";
+import { lessonCharacter, tutorCheckpoint } from "@/lib/learning/local-practice/server";
+import { characterPromptLine, teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 
 export const maxDuration = 300;
@@ -207,10 +210,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   const { userId, service } = guard.ctx;
   // Öğretmen karakteri (10 Aralık 2026): yalnız üslup. Doğruluk ve kaynak kurallarından SONRA, üslup bloğunda durur;
   // varsayılanda (Bilge) yalnız P5 bayrağı `teacher_face` açıkken; kapalıyken istem bayt bayt aynı.
-  const characterId = teacherCharacterFromMetadata(guard.ctx.userMetadata);
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { message, useDocuments, documentsOnly, operationId: providedId, ...rest } = parsed.data;
+  const characterId = await lessonCharacter(service, userId, rest.prepId, guard.ctx.userMetadata).catch(() => null)
+    ?? teacherCharacterFromMetadata(guard.ctx.userMetadata);
   const operationId = providedId ?? crypto.randomUUID();
   // Denetim en erken anda başlar (3 Kasım 2026): yalnız metinli mesajda kimlik ve işlem kaydı beklenmez.
   // Görselli mesajın denetimi görsel adresiyle aşağıda ayrıca yapılır. Karar ve kapı değişmez.
@@ -504,9 +508,26 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         if (row.role !== "assistant" && row.role !== "user") continue;
         if (chars + row.content.length > 24000) break;
         chars += row.content.length;
-        history.unshift({ role: row.role, content: row.content });
+        history.unshift({ role: row.role, content: row.role === "assistant" ? safeTutorText(row.content) : row.content });
       }
     }
+    const previous = [...history].reverse().find((item) => item.role === "user");
+    const client = openaiClient({ apiKey: env.OPENAI_API_KEY });
+    const direct = imageUrl || explicitCrisisSignal(message) ? null : tutorReply({
+      text: message, character: characterId,
+      previous: typeof previous?.content === "string" ? previous.content : undefined,
+      verifiedOpenAI: /^https:\/\/api\.openai\.com\/v1\/?$/.test(client.baseURL),
+    });
+    const question = direct?.remaining || message;
+    // Stop a suspect draft. The existing trailer replaces it with the checked text.
+    let draftTail = "";
+    let holdDraft = !!direct;
+    const writeDraft = (text: string) => {
+      if (holdDraft) return;
+      draftTail = draftTail.slice(-128) + text;
+      if (identityRisk(draftTail)) holdDraft = true;
+      else live.write(text);
+    };
     let content = "";
     let charge = true;
     let citations: ChatCitation[] = [];
@@ -533,7 +554,9 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
      */
     let auditCandidate: { answer: string; localCitations: number } | null = null;
     let prepGrounding: Awaited<ReturnType<typeof loadPrepChatGrounding>> | null = null;
-    if (strict && !evidence.length && !imageUrl && !teacherPrepChat) {
+    if (direct && !direct.remaining) {
+      content = direct.reply;
+    } else if (strict && !evidence.length && !imageUrl && !teacherPrepChat) {
       content = NO_SOURCE_MESSAGE + NO_SOURCE_CREDIT_NOTE;
       charge = false;
     } else {
@@ -600,7 +623,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         hasSource: grounded || Boolean(attachedBrief) || Boolean(examContext?.hasSource),
         allowOutsideMaterial: !strict,
       });
-      const client = openaiClient({ apiKey: env.OPENAI_API_KEY });
       const tutorAddendum = prepGrounding
         ? examTutorAddendum({
             message,
@@ -734,12 +756,14 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       if (pendingMap) after(() => ensureDocumentMap(service, userId, pendingMap).then(() => undefined));
 
       const characterLine = characterPromptLine(characterId, { withDefault: await teacherFaceEarly });
+      const checkpoint = rest.prepId ? await tutorCheckpoint(service, userId, rest.prepId).catch(() => "") : "";
+      const conduct = [TUTOR_CONDUCT, "Öğretmen adın " + teacherCharacter(characterId).name + ".", checkpoint].filter(Boolean).join("\n");
       const calibrationLine = await calibrationEarly.then((block) => (block ? PARAGRAPH + block : ""));
       const requestMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         // Konu kilidi yok (4 Aralık 2026, Burhan): ana sohbette seçili hazırlık yalnız arka plan; kural istemin en başında.
-        { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL}${!rest.prepId && (await moderationV2Early) ? `\n\n${OFF_TOPIC_BRIEF_RULE}` : ""}\n\nDİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}\n\n${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${characterLine ? ` ${characterLine}` : ""}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
+        { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL} ${conduct}${!rest.prepId && (await moderationV2Early) ? `\n\n${OFF_TOPIC_BRIEF_RULE}` : ""}\n\nDİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}\n\n${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${characterLine ? ` ${characterLine}` : ""}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
         ...history,
-        { role: "user", content: imageUrl ? [{ type: "text", text: message }, { type: "image_url", image_url: visionImage(imageUrl) }] : message },
+        { role: "user", content: imageUrl ? [{ type: "text", text: message }, { type: "image_url", image_url: visionImage(imageUrl) }] : question },
       ];
       const sourceText = [contextBlock, examContext?.block ?? "", attachedBrief, prepGrounding?.corpus ?? ""].join("\n");
       const offDocument = prepGrounding
@@ -890,6 +914,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             daysLeft: examContext?.daysLeft ?? null,
             topic: lastLesson?.title ?? null,
             learnerLines: [
+              conduct,
               teacherStyleLine(tutorStyle),
               ...(characterLine ? [characterLine] : []),
               moodLine.trim(),
@@ -913,7 +938,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               ? { ...item, content: tutorHistoryText(item.content) }
               : item,
           ),
-          message,
+          message: question,
           style: tutorStyle,
           turnLines,
           verify: tutorMode !== "general" && grounding.decision === "in",
@@ -923,7 +948,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               live.enable(strict);
               stage("first_text");
             }
-            live.write(text);
+            writeDraft(text);
           } : undefined,
           onUsage: async (usedIn, usedOut) => {
             tokensIn += usedIn;
@@ -990,7 +1015,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
                   live.enable(strict);
                   stage("first_text");
                 }
-                live.write(text);
+                writeDraft(text);
               }
             : undefined,
         });
@@ -1225,6 +1250,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     if (followUpTail) content += `\n\n${followUpTail}`;
     const refused = await settleModeration();
     if (refused) return refused;
+    content = safeTutorText(content, characterId);
+    if (direct?.remaining) content = direct.reply + "\n\n" + content;
     if (request.signal.aborted) throw new Error("request_cancelled");
     const { data: saved, error: saveError } = await service.rpc("complete_chat_operation", {
       p_user_id: userId, p_operation_id: operationId, p_reservation_id: reservationId,

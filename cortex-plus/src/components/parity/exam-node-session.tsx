@@ -19,7 +19,12 @@ import { ResultScreen, StarsEarned, WrittenExamResult } from "@/components/parit
  * (`./exam-node/`). Bileşenler eski tek dosyadaki sırayla ve yerlerinde çizilir (kardeş sırası değişmez).
  */
 export function ExamNodeSession(props: ExamNodeSessionProps) {
+  return <NodeSession key={props.prepId + ":" + props.nodeId} {...props} />;
+}
+
+function NodeSession(props: ExamNodeSessionProps) {
   const life = useNodeLifecycle(props);
+  if (life.resumeFailed) return <SaveStatus life={life} />;
   return (
     <div className="cp-exam-page cp-exam-node">
       <SaveStatus life={life} />

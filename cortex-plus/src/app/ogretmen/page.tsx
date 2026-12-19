@@ -9,6 +9,9 @@ import {
   parityShellName,
   parityUserInitial,
 } from "@/components/parity/app-utils";
+import { uploadRoot } from "@/lib/learning/local-practice/uploads";
+import { duePractice } from "@/lib/learning/local-practice/server";
+import { practiceRoot } from "@/lib/learning/local-practice/store";
 import { requireStudentArea } from "@/lib/auth/session";
 import { getCreditCost } from "@/lib/credits/rules";
 import { parseTutorStyle, tutorStyleLabel } from "@/lib/learning/tutor-style";
@@ -315,6 +318,8 @@ export default async function OgretmenPage({
         todayDailyMood={teacherV2 && todayMood ? dailyMoodFromStored(todayMood) : null}
       />
   );
+  const due = !hasConversation && practiceRoot()
+    ? await duePractice(createServiceClient(), user.id).catch(() => null) : null;
   const mobileInitialPrepId = native
     ? initialHomePrepId(examStripItems(mobilePreps), mobilePreps, rememberedPrepId, lastStudiedId)
     : null;
@@ -329,6 +334,8 @@ export default async function OgretmenPage({
   return (
     <ParitySorShell
       home
+      generalUpload={!!uploadRoot()}
+      offerGeneralStudy={nativeApp && prepCount === 0 && !!uploadRoot()}
       homeGreeting={nativeApp ? (companionSignals.firstName ? `Merhaba ${companionSignals.firstName}` : "Merhaba") : undefined}
       renderId={randomUUID()}
       userInitial={parityUserInitial(profile?.full_name, user.email)}
@@ -341,6 +348,11 @@ export default async function OgretmenPage({
       recentConversations={conversations}
     >
       {/* Faz 11 (teacher.v2): geçmiş paneli, konuşmalar hazırlığa göre. Veriyi kendisi ister (sunucu bütçesine girmez). */}
+      {due ? (
+        <a className="cp-exam-continue cp-exam-continue--primary" href={due.href}>
+          Bugünün uygulaması · {due.concept}
+        </a>
+      ) : null}
       {teacherV2 ? <TutorHistoryPanel activeConversationId={conversationId ?? null} /> : null}
       {uiOgretmen ? (
         <div className="cx-ui-scope" data-ui="ogretmen">

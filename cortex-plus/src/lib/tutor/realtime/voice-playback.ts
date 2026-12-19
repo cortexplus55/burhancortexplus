@@ -18,6 +18,7 @@ export const STREAM_PCM_RATE = 24_000;
  * parçaları alır (`take`) ve değişikliği dinler (`listen`).
  */
 export class PcmStream {
+  constructor(readonly sampleRate: number = STREAM_PCM_RATE) {}
   private parts: Int16Array[] = [];
   private listener: (() => void) | null = null;
   ended = false;
@@ -372,7 +373,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => voi
   const schedule = () => {
     if (stopped) return;
     for (const part of stream.take()) {
-      const buffer = context.createBuffer(1, part.length, STREAM_PCM_RATE);
+      const buffer = context.createBuffer(1, part.length, stream.sampleRate);
       const channel = buffer.getChannelData(0);
       for (let index = 0; index < part.length; index += 1) channel[index] = part[index]! / 32768;
       const source = context.createBufferSource();
@@ -389,7 +390,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => voi
       };
       if (!started) {
         started = true;
-        handlers.onStart(null);
+        handlers.onStart(stream.ended ? 1000 * stream.samples / stream.sampleRate : null);
       }
     }
     finish();
@@ -408,6 +409,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => voi
       }
     }
     sources.clear();
+    heldClip = false;
     if (streamHeld) {
       streamHeld = false;
       void context.resume().catch(() => undefined);
@@ -415,8 +417,30 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => voi
   };
 }
 
-/** Tarayıcının çalıcısı: paylaşılan tek ses öğesi, her cümle bir nesne adresi; akışlı cümle Web Audio ile. */
+/** Only the exact mono PCM16 envelope emitted by wavFromPcm16.
+ * Keep these sentences on the same output as the streaming first sentence,
+ * at the original sample rate and unity gain. Other files use the media element.
+ */
+export function storedWavStream({ data, mime }: AudioClip) {
+  if (mime !== "audio/wav" || data.byteLength <= 44 || data.byteLength % 2) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const word = (offset: number) => view.getUint32(offset, true);
+  const rate = word(24);
+  if (view.getUint32(0) !== 0x52494646 || word(4) !== data.byteLength - 8 ||
+      view.getUint32(8) !== 0x57415645 || view.getUint32(12) !== 0x666d7420 || word(16) !== 16 ||
+      view.getUint16(20, true) !== 1 || view.getUint16(22, true) !== 1 || rate !== 16_000 ||
+      word(28) !== rate * 2 || view.getUint16(32, true) !== 2 || view.getUint16(34, true) !== 16 ||
+      view.getUint32(36) !== 0x64617461 || word(40) !== data.byteLength - 44) return null;
+  const samples = new Int16Array((data.byteLength - 44) / 2);
+  for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(44 + 2 * i, true);
+  const stream = new PcmStream(rate);
+  stream.push(samples);
+  stream.end();
+  return stream;
+}
+
 export function elementSink(): PlaybackSink {
+  let playingElement = false;
   return {
     pause: () => {
       heldClip = true;
@@ -433,7 +457,7 @@ export function elementSink(): PlaybackSink {
     resume: () => {
       heldClip = false;
       const audio = audioElement();
-      if (audio && audio.paused && audio.src) void audio.play().catch(() => undefined);
+      if (playingElement && audio && audio.paused && audio.src) void audio.play().catch(() => undefined);
       if (streamHeld && playbackContext) {
         streamHeld = false;
         void playbackContext.resume().catch(() => undefined);
@@ -441,6 +465,10 @@ export function elementSink(): PlaybackSink {
     },
     ...(streamPlaybackSupported() ? { playStream: playPcmStream } : {}),
     play: (clip, rate, handlers) => {
+      if (rate === 1 && playbackContext?.state === "running") {
+        const stream = storedWavStream(clip);
+        if (stream) return playPcmStream(stream, handlers);
+      }
       const audio = audioElement();
       if (!audio) {
         handlers.onError();
@@ -449,7 +477,9 @@ export function elementSink(): PlaybackSink {
       const url = URL.createObjectURL(new Blob([clip.data as BlobPart], { type: clip.mime }));
       let stopped = false;
       let started = false;
+      playingElement = true;
       const cleanup = () => {
+        playingElement = false;
         audio.onplaying = null;
         audio.onended = null;
         audio.onerror = null;

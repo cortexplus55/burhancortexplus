@@ -1,3 +1,6 @@
+import { practiceRoot } from "@/lib/learning/local-practice/gate";
+import { generalLessonEntry } from "@/lib/learning/local-practice/server";
+import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
 import { randomUUID } from "node:crypto";
 import type { MasteryBadge } from "@/lib/learning/mastery-policy";
 import { officialPlanNote, officialSourceNote, readCurriculumRef } from "@/lib/curriculum/registry";
@@ -192,6 +195,21 @@ export default async function ExamPrepDetailPage({
 
   const prep = prepRead;
   if (!prep) notFound();
+
+  // Synthetic local mode only. Stop before background setup, scheduling and both legacy backfills.
+  if (prep.exam_type === "local_general" && prep.exam_date === null && prep.target_score === null) {
+    if (!practiceRoot()) notFound();
+    const lesson = await generalLessonEntry(service, user.id, prepId, prep.document_id).catch(() => null);
+    return (
+      <ParitySorShell {...shell} chrome="focus" backHref="/ogretmen">
+        <section className="mx-auto w-full max-w-xl p-6">
+          <h1 className="mb-4 text-2xl font-bold">{lesson?.title ?? "Ders yolu şu an açılamıyor"}</h1>
+          {lesson ? <a className="cp-exam-continue cp-exam-continue--primary min-h-11" href={lesson.href}>Derse başla</a> :
+            <a className="cp-exam-continue min-h-11" href={"/deneme-sinavlari/" + prepId}>Yeniden dene</a>}
+        </section>
+      </ParitySorShell>
+    );
+  }
 
   // Hiçbir adım önceden yazılmaz (3 Aralık 2026, Merkezi Kredi): eski "Sıradaki hazır değilse arka planda yazılır"
   // (18 Ekim 2026) kalktı; içerik öğrenci `Aç ({X} Kredi)` deyince üretilir.
@@ -488,6 +506,7 @@ export default async function ExamPrepDetailPage({
       nodes,
       topics,
       plannedTopicKeys,
+      verifiedExamTopics: verifiedExamTopics(prep.learning_preferences),
       // Genel Hazırlık = konu hâkimiyetlerinin ortalaması (29 Kasım 2026, P0): tek adım %99'a sıçratmaz.
       topicStepCoverage: stepShares,
       skipKinds,

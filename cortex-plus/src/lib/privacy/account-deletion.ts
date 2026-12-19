@@ -1,4 +1,5 @@
 import "server-only";
+import { localDatabase } from "@/lib/learning/local-practice/gate";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { revokeStoredAppleToken } from "@/lib/auth/apple-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -96,6 +97,7 @@ const USER_CONTENT_TABLES = [
   "prep_topic_state",
   // 17 Aralık 2026 (Aşama 7): sıradaki adım kararları (gölge mod). Göç canlıda yoksa atlanır.
   "prep_decisions",
+  "lesson_practice_turns",
 ] as const;
 
 const OPTIONAL_PURGE_TABLES = new Set([
@@ -126,6 +128,7 @@ const OPTIONAL_PURGE_TABLES = new Set([
   "solve_question_starts",
   "prep_topic_state",
   "prep_decisions",
+  "lesson_practice_turns",
 ]);
 
 /**
@@ -197,6 +200,7 @@ export async function purgeUserData(service: SupabaseClient, userId: string): Pr
     if (subscriptionError) return { ok: false, error: step };
 
     for (const table of USER_CONTENT_TABLES) {
+      if (table === "lesson_practice_turns" && !localDatabase()) continue;
       step = `purge_${table}`;
       const { error } = await service.from(table).delete().eq("user_id", userId);
       if (error && OPTIONAL_PURGE_TABLES.has(table) && missingRelation(error)) continue;

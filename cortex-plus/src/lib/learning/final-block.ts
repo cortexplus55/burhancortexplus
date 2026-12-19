@@ -1,5 +1,5 @@
 import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
-import type { QuizQuestion } from "@/lib/learning/exam-quiz";
+import { normalizeQuizQuestion, type QuizQuestion } from "@/lib/learning/exam-quiz";
 import { nearDuplicate } from "@/lib/learning/item-dedup";
 import { normalizeTopicKey } from "@/lib/learning/learning-tracking";
 
@@ -97,6 +97,38 @@ export function finalCheckSelection(
     if (!added) break;
   }
   return { questions, missingTopics, shortBy: Math.max(0, floor - questions.length), topics: wanted };
+}
+
+/** Soru bulunamadığında alıştırma bile puan üretmemeli. */
+export function insufficientFinal(historyUnavailable = false) {
+  return {
+    type: "practice_empty",
+    practice: "final_check",
+    reason: historyUnavailable ? "history_unavailable" : "insufficient_coverage",
+    scoreMeasured: false,
+    locked: historyUnavailable,
+    message: historyUnavailable
+      ? "Önceki sorular doğrulanamadı. Son kontrol puanlanmadı. Daha sonra yeniden dene."
+      : "Konuları kapsayan yeterli sayıda yeni soru yok. Bu adımı tamamlayabilirsin. Öğrenme puanı verilmez.",
+    topics: [],
+  };
+}
+
+/** Kayıtlı ve üretilen maddeler aynı kapıdan geçer. Cevapsız veya iptal edilmiş soru sayılmaz. */
+export function validFinalQuestions(pool: readonly QuizQuestion[]): QuizQuestion[] {
+  return pool.flatMap((question) => {
+    if (question.voided || !question.topic?.trim() || !question.text.trim() ||
+      !question.correct.length || question.correct.some((answer) => !question.options.includes(answer))) return [];
+    const checked = normalizeQuizQuestion(question);
+    return checked && !checked.voided ? [checked] : [];
+  });
+}
+
+export function completeFinalQuestions(
+  topics: readonly string[], pool: readonly QuizQuestion[], history: readonly string[],
+): QuizQuestion[] | null {
+  const result = finalCheckSelection(topics, validFinalQuestions(pool), FINAL_CHECK_LIMIT, history);
+  return result.missingTopics.length || result.shortBy ? null : result.questions;
 }
 
 export type TopicStrength = { label: string; confidence: number | null };
