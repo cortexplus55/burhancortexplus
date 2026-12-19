@@ -120,7 +120,7 @@ export async function localPracticeAction(context: NodeContext) {
       // Reuse only the local, non-scoring feedback. No second reader call or transfer hint.
       if (practice.phase === "apply" && command.action === "submit" && command.text && command.text.length <= 600) {
         const verdict = assessPracticeResponse(p.apply, command.text);
-        if (verdict.unmeasured && verdict.message) {
+        if (verdict.unmeasured && verdict.clarification && verdict.message) {
           return NextResponse.json({ ok: false, error: outcome, feedback: verdict.message }, { status: 422 });
         }
       }

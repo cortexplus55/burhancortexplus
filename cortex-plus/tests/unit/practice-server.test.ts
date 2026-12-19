@@ -145,6 +145,12 @@ it("kısmi cevabı geri bildirir, anahtarı vermez ve aynı denemeyi tamamlatır
   const submit = (text: string) => gradeCheckAction(context({}, {
     lessonTurn: { action: "submit", revision: 2 }, checkAnswer: { text },
   }));
+  const irrelevant = await submit("alakasız");
+  expect(irrelevant.status).toBe(422);
+  expect(await irrelevant.json()).toEqual({ ok: false, error: "unclear" });
+  const skip = await submit("Uygulamayı geç");
+  expect(skip.status).toBe(422);
+  expect((await skip.json()).feedback).toContain("puanlamadım");
   const result = await submit("Kırmızı ışık soğurulur");
   expect(result.status).toBe(422);
   const body = await result.json();

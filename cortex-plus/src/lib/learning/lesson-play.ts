@@ -412,6 +412,7 @@ export function gradeExplainAnswer(
 export type GradeCheckResult = {
   /** Ne yanlış ne başarı. Cevabı açıklama, tekrara alma, ilerlemeye yazma. */
   unmeasured?: true;
+  clarification?: "partial" | "skip";
   repairPoint?: number;
   correct: boolean;
   half?: boolean;
@@ -459,7 +460,7 @@ export function gradeSectionCheck(
   const clarify = (message: string): GradeCheckResult => ({ correct: false, unmeasured: true, message });
   const text = typeof answer.text === "string" ? answer.text.trim() : "";
   if ((check.type === "numerical" || check.type === "explain") && requestsSkip(text)) {
-    return clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin.");
+    return { ...clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin."), clarification: "skip" };
   }
   if ((check.type === "numerical" || check.type === "explain") && needsClarification(text)) {
     return clarify("Bunu puanlamadım. " + followUp(check.prompt, check.type));
@@ -485,8 +486,8 @@ export function gradeSectionCheck(
     const evidence = explainEvidence(text, points, check.prompt, check.explanation, rubric ?? (alternatives ? { alternatives } : undefined));
     const count = evidence.matched.filter(Boolean).length;
     if (evidence.kind === "clarify") {
-      return clarify(count ? partialFollowUp(check.prompt, text, points.length)
-        : "Henüz puanlamadım. " + followUp(check.prompt, "explain"));
+      if (count) return { ...clarify(partialFollowUp(check.prompt, text, points.length)), clarification: "partial" };
+      return clarify("Henüz puanlamadım. " + followUp(check.prompt, "explain"));
     }
     const correct = evidence.kind === "correct";
     return {
