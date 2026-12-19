@@ -70,7 +70,6 @@ export const ORAL_JUDGE_RULES =
   "TAM CEVAP TAM PUAN: İlk cevap sorunun istediği temel kavramı, doğru karşılaştırma ya da sıralamayı veya bağıntıyı " +
   "içeriyorsa beklenen noktaların hepsi covered'dır. Aynı bilginin başka sözcüklerle, kısaltmayla, simgeyle ya da " +
   "kısa yazılması eksik değildir; gerekçe ya da ayrıntı eksikliği yalnız soru açıkça onu istiyorsa missing sayılır. " +
-  "Özne, etki yönü, olumsuzluk, sayı ve birim çelişkilerini özellikle denetle. Yalnızca aynı sözcüklerin geçmesi kanıt sayılmaz. " +
   "quote alanına cevaptaki ifadeyi öğrencinin yazdığı gibi, harfi harfine kopyala.";
 
 export const ORAL_LENGTH_OPTIONS = [

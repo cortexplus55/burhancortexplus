@@ -44,11 +44,68 @@ const connectors = new Set(["ve", "çünkü", "dolayısıyla", "yani", "and", "b
 const hasDenial = (tokens: string[]) => tokens.some(w =>
   /^(?:değil\p{L}*|yok|yanlış|hayır|asla|not|never|no|but|ama|fakat|ancak|\p{L}+(?:maz|mez|mıyor|miyor|muyor|müyor))$/u.test(w));
 
+// A hint can depend on the learner-visible question, never on the hidden key.
+export function followUp(prompt: string, type: "explain" | "numerical"): string {
+  const q = normalize(prompt);
+  if (type === "numerical") return "Verilenleri sırala. Hangi işlemi yaparak istenen değeri bulabilirsin?";
+  if (/(?:neden|niçin|sebebi|hangi nedenle|why\b)/u.test(q)) return "Önce sonucu düşün. Hangi olay bu sonuca yol açtı?";
+  if (/(?:oranı|kaç kat|yarısı)/u.test(q)) return "Bir miktarı bir birim kabul et. Diğeri kaç birim olur?";
+  if (/ilişki/u.test(q)) return "Önce iki kavramı belirle. Birini kullanarak diğerini nasıl tarif edersin?";
+  if (/(?:nasıl değiş|arttıkça|azaldıkça|yükseldikçe|gidildikçe)/u.test(q)) return "Başlangıç ve son durumu karşılaştır. Hangi özellik, hangi yönde değişti?";
+  if (/(?:hangisi|hangisini|farkı|ayırt|karşılaştır)/u.test(q)) return "İki seçeneği ayıran özelliği bul. Hangisi bu özelliğe uyuyor?";
+  if (/(?:görev|işlev|ne sağlar|ne işe)/u.test(q)) return "O parça olmasaydı ne eksik kalırdı? Görevini tek cümleyle anlatabilirsin.";
+  if (/(?:hangi |kaynağı|adı nedir|nasıl söyleriz)/u.test(q)) return "Aradığımız kavramı düşün. Adını ve soruyla bağlantısını kısaca yazabilir misin?";
+  return "Örnekteki ana fikri düşün. Hangi kavramın ne yaptığını bir cümleyle anlatabilir misin?";
+}
+
+// Closed patterns preserve every argument. Only a symmetric operation may swap its inputs.
+function equivalentRelations(p: string[], prompt: string): string[][] {
+  const forms: string[][] = [];
+  if (hasDenial(p)) return forms;
+  const tense: Record<string, string> = {
+    artar: "artıyor", azalır: "azalıyor", yükselir: "yükseliyor", düşer: "düşüyor",
+    verir: "veriyor", alır: "alıyor", iter: "itiyor", çeker: "çekiyor", döner: "dönüyor",
+    değişir: "değişiyor", değiştirir: "değiştiriyor", sağlar: "sağlıyor", oluşur: "oluşuyor",
+    yansıtır: "yansıtıyor", belirler: "belirliyor", gösterir: "gösteriyor", başlar: "başlıyor",
+  };
+  const verb = p.at(-1);
+  if (verb) {
+    for (const [simple, present] of Object.entries(tense)) {
+      if (verb === simple || verb === present) forms.push([...p.slice(0,-1), verb === simple ? present : simple]);
+    }
+  }
+  const statement = p.join(" ");
+  // Multiplication reverses to division, never to the same factor.
+  const ratio = statement.match(/^([\p{L}]+) ([\p{L}]+?)n?[ıiuü]n (iki|2|üç|3|dört|4) katı(?:dır)?$/u);
+  if (ratio) {
+    const [, left, right, factor] = ratio;
+    const fraction = ["iki","2"].includes(factor) ? "yarısı" : ["üç","3"].includes(factor) ? "üçte biri" : "dörtte biri";
+    for (const ending of /[aeıioöuü]$/u.test(left) ? ["nın","nin","nun","nün"] : ["ın","in","un","ün"]) {
+      const inverse = right + " " + left + ending + " " + fraction;
+      for (const suffix of ["", " kadar", "dır", "dir"]) forms.push(words(inverse + suffix));
+    }
+  }
+  const mixture = statement.match(/^([\p{L}]+) (?:ve|ile) ([\p{L}]+) karışınca ([\p{L}]+) oluşur$/u);
+  if (mixture) {
+    const [, a, b, output] = mixture;
+    for (const [one, other] of [[a,b], [b,a]]) {
+      forms.push([one, "ve", other, "karışınca", output, "oluşur"]);
+      // Optional material term must be present in the question itself.
+      for (const token of words(prompt).filter((_, i, all) => /^karışım/u.test(all[i+1] ?? ""))) {
+        const noun = token.match(/^([\p{L}]{3,}[aeıioöuü])$/u)?.[1];
+        if (!noun || noun === a || noun === b) continue;
+        for (const suffix of ["ya","ye"]) forms.push([one, noun + suffix, other, "katarsam", output, "elde", "ederim"]);
+      }
+    }
+  }
+  return forms;
+}
+
 /** Soru bir yüklemi veriyorsa cevaptaki kısa özneyi de bağla. Niteleyicileri serbestçe atma. */
 function variants(point: string, explanation: string, prompt: string): string[][] {
   const p = words(point);
   if (!p.length) return [];
-  const options = [p];
+  const options = [p, ...equivalentRelations(p, prompt)];
   const last = p[p.length - 1];
   if (p.length === 3) {
     const reverse: Record<string, string> = { "<": ">", ">": "<", "≤": "≥", "≥": "≤", "→": "←", "←": "→", "=": "=" };
@@ -121,6 +178,7 @@ function receivedFrom(input: string[], forms: string[][], context: string): bool
 const opposites = [
   ["artar", "azalır"], ["artırır", "azaltır"], ["alır", "verir"], ["önce", "sonra"],
   ["doğru", "yanlış"], ["ilk", "son"], ["yüksek", "düşük"], ["büyük", "küçük"],
+  ["iter", "çeker"], ["sağlar", "engeller"], ["çifttir", "tektir"],
   ["vardır", "yoktur"], ["var", "yok"], ["evet", "hayır"],
   ["increases", "decreases"], ["true", "false"], ["<", ">"], ["→", "←"],
 ];
@@ -155,8 +213,13 @@ export function explainEvidence(
   const empty = points.map(() => false);
   const unclear = { kind: "clarify" as const, matched: empty };
   if (!input.length || !points.length || points.length > 4 || needsClarification(text)) return unclear;
-  const candidates = points.map((p, i) => [p, ...(rubric?.alternatives?.[i] ?? [])]
-    .flatMap(key => variants(key, explanation, prompt)));
+  const candidates = points.map((p, i) => {
+    const base = variants(p, explanation, prompt);
+    const alternatives = (rubric?.alternatives?.[i] ?? []).filter(key =>
+      !needsClarification(key) && !contradicts(words(key), words(p)));
+    // Model-written alternatives authorize only a complete expression. The local pilot uses reviewed templates.
+    return [...base, ...alternatives.flatMap(key => rubric?.misconceptions ? variants(key, explanation, prompt) : [words(key)])];
+  });
   const wrong = rubric?.misconceptions?.find(m => includesPhrase(input, words(m.phrase)));
   if (wrong) {
     if (hasDenial(input)) return unclear;
@@ -174,7 +237,7 @@ export function explainEvidence(
     const cause = /^(?:çünkü|dolayısıyla|because|therefore)$/.test(input[i]);
     const start = i > 0 && connectors.has(input[i]) ? i + 1 : i;
     // A causal link changes meaning. Independent facts do not establish it.
-    if (i > 0 && cause && !includesPhrase(words(explanation), input) && !rubric) continue;
+    if (i > 0 && cause && !includesPhrase(words(explanation), input) && !rubric?.misconceptions) continue;
     for (const [index, forms] of candidates.entries()) {
       const bit = 1 << index;
       for (const form of forms) {
@@ -190,7 +253,7 @@ export function explainEvidence(
   if (!final?.size) {
     // Yalnız tek ve açıkça ters bir iddiada yanlış kararı ver.
     // Soru kökünden türetilen biçimler ve birden çok yargı bu kararı veremez.
-    if (!rubric && points.length === 1 && contradicts(input, words(points[0]))) {
+    if (!rubric?.misconceptions && points.length === 1 && contradicts(input, words(points[0]))) {
       return { kind: "incorrect" as const, point: 0, matched: empty };
     }
     return unclear;
