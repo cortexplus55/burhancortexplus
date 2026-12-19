@@ -1,3 +1,4 @@
+import { statementForms } from "./statement-forms";
 import { requestsSkip } from "./turn-intent";
 import { localEquivalent, trendMatches } from "./meaning-local";
 import { safeApproval, provesDerivation } from "./meaning-guard";
@@ -17,16 +18,16 @@ export function partialFollowUp(prompt: string, student: string, criteriaCount: 
   if (pair) {
     const tokens: string[] = normalize(student).match(/\p{L}+/gu) ?? [];
     const missing = pair.slice(1).filter(subject => !tokens.includes(subject));
-    if (missing.length === 1) return "Yazdığın kısım doğru. Peki " + missing[0] + " nasıl değişir?";
+    if (missing.length === 1) return "Yazdığın kısım doğru. Peki " + missing[0] + " nasıl değişir? Bunu da yanıtının sonuna ekle.";
   }
-  return "Yazdığın kısım doğru. Yalnız eksik kalan noktayı yanıtına ekler misin?";
+  return "Yazdığın kısım doğru. Sadece eksik kalan noktayı yazdığın yanıtın sonuna ekler misin?";
 }
 
 export function asksForSupport(text: string): boolean {
   if (requestsSkip(text)) return true;
   const s = normalize(text);
   return /[?？]/u.test(s) ||
-    /(?:^|\s)(?:bilmiyorum|anlamadım|anlamıyorum|anlayamadım|tekrar açıkla|bana anlat|açıklar mısın|tekrar anlat|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|[iı] don't (?:know|understand)|[iı] do not (?:know|understand)|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
+    /(?:^|\s)(?:bilmiyorum|anlamadım|anlamıyorum|anlayamadım|anlayamıyorum|tekrar açıkla|bana anlat|açıklar mısın|tekrar anlat|nasıl başlarım|nereden başlayayım|çözemedim|yapamadım|yardımcı olur musun|çözümü söyleme|cevabı verme|cevabı söyleme|anlatır mısın|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|[iı] don't (?:know|understand)|[iı] do not (?:know|understand)|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
 }
 
 export function needsClarification(text: string): boolean {
@@ -295,6 +296,7 @@ export function explainEvidence(
     !input.some(t => connectors.has(t) && t !== "ve" && t !== "and") ? points.map(words) : null;
   const candidates = points.map((p, i) => {
     const base = variants(p, explanation, prompt);
+    if (points.length === 1 || independent) base.push(...statementForms(words(p), points.length > 1));
     if (independent) base.push(...trendMatches(input, independent[i], independent.filter((_, j) => j !== i)));
     const alternatives = (rubric?.alternatives?.[i] ?? []).filter(key =>
       !needsClarification(key) && !contradicts(words(key), words(p)) &&

@@ -45,18 +45,27 @@ export function pickTurkishVoice(): SpeechSynthesisVoice | null {
  * Beklemezsek Türkçe ses bulunamıyor ve konuşma "dil yok" diye düşüyor.
  * Bazı tarayıcılarda o olay hiç gelmediği için bir üst sınır koyuyoruz.
  */
-async function voicesReady(): Promise<void> {
-  if (window.speechSynthesis.getVoices().length > 0) return;
+const localTurkish = (v: SpeechSynthesisVoice) => v.localService && /^tr(?:[-_]|$)/i.test(v.lang);
+
+async function voicesReady(waitForLocal: boolean): Promise<void> {
+  const synth = window.speechSynthesis;
+  function ready() {
+    const voices = synth.getVoices();
+    return waitForLocal ? voices.some(localTurkish) : voices.length > 0;
+  }
+  if (ready() || !synth.addEventListener) return;
   await new Promise<void>((resolve) => {
-    let done = false;
     const finish = () => {
-      if (done) return;
-      done = true;
-      window.speechSynthesis.removeEventListener("voiceschanged", finish);
+      window.clearTimeout(timer);
+      synth.removeEventListener("voiceschanged", changed);
       resolve();
     };
-    window.speechSynthesis.addEventListener("voiceschanged", finish);
-    window.setTimeout(finish, 1200);
+    function changed() {
+      try { if (ready()) finish(); } catch { finish(); }
+    }
+    // Bazı WebView'lar önce uzak sesleri, sonra yerel sesleri bildirir.
+    const timer = window.setTimeout(finish, 1200);
+    synth.addEventListener("voiceschanged", changed);
   });
 }
 
@@ -76,6 +85,7 @@ export function speakTurkish(
     localOnly?: boolean;
     /** Aynı okumanın cümlelerinde yalnız ilk seçilen cihaz sesini kullan. */
     localVoice?: { current: SpeechSynthesisVoice | null };
+    onQueued?: () => void;
     onInterrupted?: () => void;
     onEnd?: () => void;
     onError?: (reason: string) => void;
@@ -94,20 +104,28 @@ export function speakTurkish(
     return;
   }
 
-  void voicesReady().then(() => {
+  void voicesReady(!!handlers?.localOnly && !handlers.localVoice?.current).then(() => {
     if (handlers?.cancelled?.()) return;
     // Android ses listesini cümleler arasında yeniden sıralayabilir ve
     // aynı ses için yeni bir nesne döndürebilir. Kaybolan sesin yerine başka birini seçme.
     const pinned = handlers?.localVoice?.current;
     const voice = handlers?.localOnly
-      ? window.speechSynthesis.getVoices().find(v => v.localService && /^tr(?:[-_]|$)/i.test(v.lang) &&
+      ? window.speechSynthesis.getVoices().find(v => localTurkish(v) &&
         (!pinned || (v.voiceURI === pinned.voiceURI && v.name === pinned.name && v.lang === pinned.lang)))
       : pickTurkishVoice();
     if (handlers?.localOnly && !voice) {
       handlers.onError?.("no-local-turkish");
       return;
     }
-    window.speechSynthesis.cancel();
+    if (handlers?.localOnly && handlers.localVoice) {
+      const synth = window.speechSynthesis;
+      // Dinle, geç gelen ses listesinden sonra başka bir oynatıcıyı kesmesin.
+      // Cümle sonunda WebView "speaking" değerini bir süre daha tutabilir.
+      if (synth.paused || synth.pending || (!pinned && synth.speaking)) {
+        handlers.onInterrupted?.();
+        return;
+      }
+    } else window.speechSynthesis.cancel();
     if (handlers?.cancelled?.()) return;
     if (handlers?.localOnly && handlers.localVoice && voice) handlers.localVoice.current = voice;
     const utterance = new SpeechSynthesisUtterance(clean);
@@ -129,6 +147,7 @@ export function speakTurkish(
       }
       handlers?.onError?.(event.error || "failed");
     };
+    handlers?.onQueued?.();
     window.speechSynthesis.speak(utterance);
   }).catch(() => {
     if (!handlers?.cancelled?.()) handlers?.onError?.("failed");

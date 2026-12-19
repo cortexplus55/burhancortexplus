@@ -6,28 +6,36 @@ import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
 export function Listen({ text, className = "als-secondary als-listen min-h-11", position }: { text: string; className?: string; position?: string }) {
   // Keep only a sentence index. Interrupted speech resumes at the unfinished sentence.
   const [resume, setResume] = useState(false);
-  useEffect(() => {
-    if (!position) return;
-    try { setResume(!!sessionStorage.getItem(position)); } catch { /* optional */ }
-  }, [position]);
   const active = useRef<symbol | null>(null);
+  const queued = useRef(false);
   // Yalnız bellekte tut. Duraklatıp döndüğünde yarım kalan cümlenin sesi değişmesin.
   const localVoice = useRef<SpeechSynthesisVoice | null>(null);
   const [status, setStatus] = useState<"idle" | "playing" | "silent">("idle");
-  function stop() {
+  function cancelReading() {
     if (!active.current) return;
     active.current = null;
-    stopSpeech();
+    // Cihaz seslerini beklerken henüz sahip olduğumuz bir ses yok.
+    if (queued.current) stopSpeech();
+    queued.current = false;
+  }
+  function stop() {
+    if (!active.current) return;
+    cancelReading();
     setStatus("idle");
   }
   useEffect(() => {
+    // Önizleme aynı ekranda düzelebilir. Eski okuma ve bekleyen ses
+    // seçimi düzeltilmiş metne taşınmasın.
+    setStatus("idle");
+    localVoice.current = null;
+    try { setResume(!!position && !!sessionStorage.getItem(position)); } catch { setResume(false); }
     function background() { if (document.hidden) stop(); }
     document.addEventListener("visibilitychange", background);
     return () => {
       document.removeEventListener("visibilitychange", background);
-      if (active.current) { active.current = null; stopSpeech(); }
+      cancelReading();
     };
-  }, []);
+  }, [text, position]);
   return <>
     <button className={className} type="button" onClick={() => {
       if (active.current) return stop();
@@ -47,8 +55,10 @@ export function Listen({ text, className = "als-secondary als-listen min-h-11", 
         }
         speakTurkish(parts[index], {
           localOnly: true, localVoice, cancelled: () => active.current !== turn,
+          onQueued: () => { queued.current = true; },
           onEnd: () => {
             if (active.current !== turn) return;
+            queued.current = false;
             if (++index < parts.length) return play();
             if (position) {
               try { sessionStorage.removeItem(position); } catch { /* optional */ }
@@ -60,11 +70,13 @@ export function Listen({ text, className = "als-secondary als-listen min-h-11", 
           },
           onInterrupted: () => {
             if (active.current !== turn) return;
+            queued.current = false;
             active.current = null;
             setStatus("idle");
           },
           onError: () => {
             if (active.current !== turn) return;
+            queued.current = false;
             active.current = null;
             localVoice.current = null;
             setStatus("silent");

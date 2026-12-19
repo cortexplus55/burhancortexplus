@@ -160,9 +160,9 @@ export function buildVoiceMessages(input: {
       .filter((turn) => turn.content);
   const previous = [...turns(input.seedHistory), ...turns(input.history)];
   // Low-confidence recognition must be settled before interpreting a correction.
-  const dialogue = input.uncertain?.length || input.imageDataUrl
+  const dialogue = input.uncertain?.length
     ? null
-    : readTeacherDialogue(input.userText, previous, "voice");
+    : readTeacherDialogue(input.userText, previous, "voice", Boolean(input.imageDataUrl));
   const instructions = dialogue ? `${input.instructions}\n\n${dialogue.instruction}` : input.instructions;
   const messages: VoiceChatMessage[] = [{ role: "system", content: instructions }, ...previous];
   if (input.grounding) messages.push({ role: "system", content: input.grounding });

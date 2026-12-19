@@ -589,14 +589,16 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const lastAssistant = [...history].reverse().find((item) => item.role === "assistant");
       const historyText = history.map((item) => (typeof item.content === "string" ? item.content : "")).join("\n");
       // An interruption or a correction must not count as a new attempt on a previous check.
-      const dialogue = welcomeTurn || imageUrl ? null : readTeacherDialogue(message, history);
-      const pendingExpected = !dialogue && typeof lastAssistant?.content === "string"
+      // Respect a caption asking for a hint even when the question is a photo.
+      // A new photo is not a text answer to a previous check.
+      const dialogue = welcomeTurn ? null : readTeacherDialogue(question, history, "text", Boolean(imageUrl));
+      const pendingExpected = !dialogue && !imageUrl && typeof lastAssistant?.content === "string"
         ? parseCheckExpected(lastAssistant.content)
         : null;
       // Öğrenci yardım istediğinde bekleyen anahtar modelin hükmüne veya yanlışlar defterine gitmez.
       const against = pendingExpected && pendingExpected.kind !== "open"
         ? gradeAgainstExpected(message, pendingExpected) : null;
-      const supportTurn = needsClarification(message) || against === "belirsiz" || dialogue !== null;
+      const supportTurn = Boolean(imageUrl) || needsClarification(question) || against === "belirsiz" || dialogue !== null;
       let studentGrade = supportTurn ? null : prepGrounding
         ? gradeStudentClaim({ student: message, context: `${historyText}\n${prepGrounding.corpus}` })
         : gradeStudentClaim({ student: message, context: historyText });
@@ -880,7 +882,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const pacedTurn = tutorStyle === "step_by_step" && turn.plan.pacedStep != null;
       const solveGuard = !turn.crisis && chatSolveNeedsGuard({ tutorStyle, hasImage: Boolean(imageUrl), message: solveMessage });
       // An independently solved answer must never replace a hint or decide a source conflict.
-      const allowSolution = !dialogue || !["hint", "pause", "skip", "verify", "reference", "missing", "redirect"].includes(dialogue.cue);
+      const allowSolution = !dialogue || !["hint", "pause", "skip", "verify", "reference", "missing", "redirect", "ack"].includes(dialogue.cue);
       const independentEarly = solveGuard && !pacedTurn && allowSolution
         ? (async () => {
             try {

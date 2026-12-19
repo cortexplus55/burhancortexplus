@@ -6,7 +6,7 @@
 
 import { requestsSkip } from "./turn-intent";
 import { explainEvidence, needsClarification, followUp, partialFollowUp, correctionMessage, type AnswerRubric } from "./response-evidence";
-import { parseNumberResponse, supportedReason } from "./number-response";
+import { decimalKey, parseNumberResponse, supportedReason, unitKey } from "./number-response";
 import { z } from "zod";
 import type { LessonV2, SectionCheck } from "@/lib/learning/teaching-standards";
 import { reviewGateQuestion } from "@/lib/learning/lesson-chrome";
@@ -325,13 +325,13 @@ function fold(text: string): string {
   return text.toLocaleLowerCase("tr-TR").replace(/\s+/g, " ").trim();
 }
 
-/** Sayısal yanıt: "0,5 mol" ≈ "0.5 mol"; birim yoksa yarım puan. */
+/** Eksik birim işaretini gradeSectionCheck puansız bir tamamlama isteğine çevirir. */
 export function gradeNumericalAnswer(
   given: string,
   expected: string,
 ): { correct: boolean; half?: boolean; message: string } {
-  const want = fold(expected.replace(/−/gu, "-"));
-  const got = fold(given.replace(/−/gu, "-"));
+  const want = expected.replace(/−/gu, "-").trim();
+  const got = given.replace(/−/gu, "-").trim();
   if (!got) return { correct: false, message: `Doğrusu ${expected}` };
 
   // Üslü cevap: beklenen "8³" iken değeri hesaplayıp "512" yazan öğrenci
@@ -351,25 +351,17 @@ export function gradeNumericalAnswer(
     }
   }
 
-  const wantNum = want.match(/-?\d+(?:[.,]\d+)?/);
-  const gotNum = got.match(/-?\d+(?:[.,]\d+)?/);
+  const wantNum = want.match(/[+-]?\d+(?:[.,]\d+)?/);
+  const gotNum = got.match(/[+-]?\d+(?:[.,]\d+)?/);
   if (!wantNum || !gotNum) {
     return { correct: got === want, message: got === want ? `Doğru — ${expected}` : `Doğrusu ${expected}` };
   }
-  const a = Number(wantNum[0].replace(",", "."));
-  const b = Number(gotNum[0].replace(",", "."));
-  // A tolerance proportional to the key silently accepted different years, counts
-  // and even zero in place of small quantities. Compare decimal representations.
-  const decimal = (raw: string) => {
-    const [whole, fraction = ""] = raw.replace(",", ".").split(".");
-    const value = whole.replace(/^(-?)0+(?=\d)/, "$1") + "." + fraction.replace(/0+$/, "");
-    return value === "-0." ? "0." : value;
-  };
-  const close = Number.isFinite(a) && Number.isFinite(b) && decimal(wantNum[0]) === decimal(gotNum[0]);
+  const key = decimalKey(wantNum[0]);
+  const close = key !== null && key === decimalKey(gotNum[0]);
   if (!close) return { correct: false, message: `Doğrusu ${expected}` };
 
-  const wantUnit = want.replace(wantNum[0], "").replace(/\s+/g, "");
-  const gotUnit = got.replace(gotNum[0], "").replace(/\s+/g, "");
+  const wantUnit = unitKey(want.replace(wantNum[0], ""));
+  const gotUnit = unitKey(got.replace(gotNum[0], ""));
   if (wantUnit && !gotUnit) {
     return {
       correct: false,
@@ -377,7 +369,7 @@ export function gradeNumericalAnswer(
       message: "Sayı doğru, birimi yazmayı unutma.",
     };
   }
-  if (wantUnit && gotUnit && wantUnit !== gotUnit) {
+  if (wantUnit !== gotUnit) {
     return { correct: false, message: `Doğrusu ${expected}` };
   }
   return { correct: true, message: `Doğru — ${expected}` };
@@ -497,12 +489,16 @@ export function gradeSectionCheck(
     };
   }
 
-  if (typeof answer.pick === "number" && typeof check.answerIndex === "number") {
+  // Geçersiz veya boş seçimle açıklama ve tekrar sorusu açılmaz.
+  const optionCount = check.options?.length ?? (check.type === "trueFalse" ? 2 : 0);
+  if (typeof answer.pick === "number" && Number.isInteger(answer.pick) && answer.pick >= 0 && answer.pick < optionCount &&
+      typeof check.answerIndex === "number" && Number.isInteger(check.answerIndex) &&
+      check.answerIndex >= 0 && check.answerIndex < optionCount) {
     const correct = answer.pick === check.answerIndex;
     return { ...base, correct };
   }
 
-  return { ...base, correct: false };
+  return clarify("Bir seçeneğe dokunup yeniden dener misin?");
 }
 
 /**
@@ -513,7 +509,7 @@ export function gradeSectionCheck(
 // Only a server-rebuilt map may accompany completed answers. A retry never changes first-pass evidence.
 function recordedGrade(check: SectionCheck, entry: LessonCheckAnswer, answers: Record<string, unknown>, index: number): GradeCheckResult {
   const grade = gradeSectionCheck(check, entry);
-  if (!grade.unmeasured || check.type !== "explain" || typeof entry.text !== "string" || !entry.text.trim()) return grade;
+  if (!grade.unmeasured || grade.clarification || check.type !== "explain" || typeof entry.text !== "string" || !entry.text.trim()) return grade;
   const verified = (answers.__lessonMeaningV1 as Record<string, unknown> | undefined)?.[index];
   return typeof verified === "boolean" ? { correct: verified } : grade;
 }

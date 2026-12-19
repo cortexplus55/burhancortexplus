@@ -10,7 +10,7 @@ adımı “en yakın ekran” olarak işaretleyin. Görsel farkları ve yeni ref
 için Burhan’ın açık onayı gerekir. İşlev testi, görsel onay ve fiziksel cihaz kabulü ayrı değerlendirilir.
 
 
-**Son güncelleme:** 20 Aralık 2026 (öğretmen ve sesli ders denemesi) · **main:** `9d05e679`
+**Son güncelleme:** 20 Aralık 2026 (öğretmen, yazılı sohbet ve sesli ders denemesi) · **main:** `9d05e679`
 
 **19 Aralık kapsamı** yalnız geliştirme, test ve inceleme. Birleştirme, canlı yayın, göç, gerçek veri, satın alma ve bayrak değişiklikleri için ayrı onay gerekir. Eski yayın kararları bu çalışmayı kapsamaz.
 
@@ -76,6 +76,7 @@ ekranı · #871 paket kartı tasarım belgesi.
 
 ## 4. CI ve test durumu
 
+- #902 devamı. Öğretmen sohbeti ve ders içindeki metin, ses, tahta, ipucu ve geri dönüş yolları birlikte deneniyor. Öğrencinin kendi cümleleriyle verdiği yanıtlar için ölçüt, sayı, birim, yön ve özne korunur. Sesli sınav ile konu anlatımı ayrılır. Kesilen akışlar ve geç gelen yanıtlar için benzetim testleri eklendi. Anlam okuyucusu ve denetim ayarları değişmedi. Gerçek model kalitesi, maliyet, cihaz ve kullanıcı kabulü ayrıca gerekir.
 - 20 Aralık denemesi #902, #901 `5ec1e0c2` ile #900 `30db5647` kaynaklarını aynı sürümde sınar. Tarihli derste geciken notun başka adıma geçmemesi, ağ hatasında taslağın korunması, ekran kilidinden sonra sesin öğrenci isteğiyle sürmesi ve PDF dersinde cihaz sesinin sabit kalması kontrol edilir. Metin, ses ve tahta kesintileri için sentetik testler eklendi. Birkaç niceliğin nasıl değiştiğini soran alıştırmalarda her özne ayrı doğrulanır. PDF alıştırmasında eksik birim ilk denemede puansız sorulur. Ertesi gün ipucu verilmez. Ses düzeyi, öğretmen kimliği, hoparlör ve Bluetooth için iki fiziksel cihazda kabul hâlâ açık. Referanslar ve eşikler değiştirilmez.
 
 - #894 için altı iş geçti. 11.489 birim testi geçti, 6 atlandı. Tarayıcıda 925 geçti, 351 atlandı. Her tuş taramasında 421 geçti. Fiziksel cihaz, mağaza veya sağlayıcı kabulü açık.

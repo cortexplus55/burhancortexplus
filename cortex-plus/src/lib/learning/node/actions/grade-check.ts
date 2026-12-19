@@ -44,7 +44,8 @@ export async function gradeCheckAction(context: NodeContext): Promise<NextRespon
   const result = gradeLessonSectionCheck(lesson, sectionIndex, checkAnswer, variant, prepLanguage(prep.learning_preferences));
   if (!result) return errorResponse(400, "invalid_input");
   const section = lesson?.sections?.[sectionIndex];
-  if (result.unmeasured && section?.check && meaningEnabled(userId)) {
+  // Doğrulanmış bir parçayı veya geçiş isteğini model tam bir yanıta çeviremez.
+  if (result.unmeasured && !result.clarification && section?.check?.type === "explain" && meaningEnabled(userId)) {
     const language = prepLanguage(prep.learning_preferences);
     const body = section.body ?? "";
     const check = resolveCheckForGrade(section.check, variant, language, body);

@@ -1,6 +1,6 @@
 "use client";
 
-import { LIVE_HEADER, splitLiveBody } from "@/lib/ai/chat-live";
+import { duringChat, INCOMPLETE_REPLY, readChatReply } from "@/lib/chat/read-chat-reply";
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
 import { ONE_MOVE_MAX_CHIPS } from "@/lib/ai/teacher-v2";
 import { useCallback, useContext, useRef, useState, useEffect, type ComponentProps } from "react";
@@ -272,6 +272,21 @@ function assistantErrorContent(error: unknown) {
     !/[ .]/.test(text) ||
     text.length > 160;
   return technical ? FRIENDLY_ERROR : text;
+}
+
+async function refreshChatStreak() {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch("/api/streak", { signal: controller.signal });
+    if (!response.ok) return;
+    const payload = await response.json();
+    if (typeof payload.streak === "number") localStorage.setItem("cortex-streak-days", String(payload.streak));
+  } catch {
+    // Bağlantı veya depolama sorunu varsa daha önce kaydedilen değer korunur.
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 function plainForSpeech(content: string) {
@@ -687,8 +702,12 @@ function ChatPanelSession({
   const [solveStage, setSolveStage] = useState<"solving" | "checking" | "counting" | null>(null);
   /** Son çözüm öğrenci durdurduğu için mi bitti (toplu çözümde kalan soruların kredisi iade edilir). */
   const solveAbortedRef = useRef(false);
-  /** Aynı kullanıcı mesajı yeniden denendiğinde (regenerate) çift ücret olmasın. */
-  const chatOperationIds = useRef<Map<string, string>>(new Map());
+  // Yalnız aynı sohbetin henüz tamamlanmamış aynı isteği yeniden denenebilir.
+  const chatOperationIds = useRef<{
+    key: string; id: string; message: string; welcomeAnswer: boolean; advanced: boolean;
+    contextPrepId?: string; singleImageId?: string;
+  } | null>(null);
+  const chatGeneration = useRef(0);
   const [keyboardInset, setKeyboardInset] = useState(0);
   const messagesScrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -1062,7 +1081,10 @@ function ChatPanelSession({
   // Öğretmen v3'te de (akış parça parça duyurulmaz).
   useEffect(() => {
     if (!followUser && !v3) return;
-    if (wasLoadingRef.current && !loading && messages[messages.length - 1]?.role === "assistant") setDoneNote("Öğretmen yanıtladı");
+    const last = messages[messages.length - 1];
+    if (wasLoadingRef.current && !loading && last?.role === "assistant" && !last.local) {
+      setDoneNote(last.isError ? "Yanıt tamamlanamadı" : "Öğretmen yanıtladı");
+    }
     if (loading) setDoneNote("");
     wasLoadingRef.current = loading;
   }, [followUser, v3, loading, messages]);
@@ -1081,6 +1103,7 @@ function ChatPanelSession({
   // bileşeni baştan kurunca sürmekte olan yanıt da yeni konuşmaya yazılmasın.
   useEffect(() => {
     return () => {
+      chatGeneration.current += 1;
       abortRef.current?.abort();
       abortRef.current = null;
       recorderRef.current?.cancel();
@@ -1116,6 +1139,7 @@ function ChatPanelSession({
   }
 
   async function handleAttachmentFile(file: File) {
+    const generation = chatGeneration.current;
     setAttachMenuOpen(false);
     if (file.type.startsWith("image/")) {
       await solvePhoto(file, "");
@@ -1124,11 +1148,13 @@ function ChatPanelSession({
     setLoading(true);
     try {
       const docId = await uploadAttachment(file);
+      if (generation !== chatGeneration.current) return;
       const prompt = file.type.startsWith("image/")
         ? "Fotoğraftaki soruyu adım adım çöz."
         : "Yüklediğim dosyayı özetle ve sorularımı yanıtlamaya hazır ol.";
-      await send(prompt, false, docId ?? undefined, true);
+      await send(prompt, false, docId ?? undefined, true, { uploadedDocument: true });
     } catch (error) {
+      if (generation !== chatGeneration.current) return;
       toast.error(
         error instanceof Error ? error.message : "Dosya gönderilemedi.",
       );
@@ -1331,6 +1357,17 @@ function ChatPanelSession({
   }
 
   function resetParityThread() {
+    chatGeneration.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    chatOperationIds.current = null;
+    sequencesRef.current.clear();
+    sequenceBusyRef.current = false;
+    typedRef.current = null;
+    setVoiceRecap(null);
+    setLoading(false);
+    setSolveStage(null);
+    spokenIndexRef.current = -1;
     activeDocumentId.current = undefined;
     setMessages([]);
     conversationId.current = undefined;
@@ -1353,6 +1390,7 @@ function ChatPanelSession({
   }
 
   async function sendComposerNow() {
+    const generation = chatGeneration.current;
     const file = pendingFile;
     const remote = pendingRemote;
     const text = input.trim();
@@ -1410,7 +1448,7 @@ function ChatPanelSession({
         await send(prompt, false, docId, true);
         // Görsel yalnız eklendiği mesajla gider (23 Ekim 2026): önceden sonraki her mesaj aynı görseli yeniden
         // gönderiyor, fotoğraf çözümü fiyatından ücretleniyor ve ücretsiz fotoğraf hakkından düşüyordu.
-        if (isImageName(remote.fileName)) activeDocumentId.current = undefined;
+        if (generation === chatGeneration.current && isImageName(remote.fileName)) activeDocumentId.current = undefined;
       } catch (error) {
         toast.error(
           error instanceof Error ? error.message : "Dosya gönderilemedi.",
@@ -1436,8 +1474,12 @@ function ChatPanelSession({
       setLoading(true);
       try {
         const docId = await uploadAttachment(file);
-        await send(prompt, false, docId ?? undefined, true);
+        if (generation !== chatGeneration.current) return;
+        await send(prompt, false, docId ?? undefined, true, { uploadedDocument: true });
       } catch (error) {
+        if (generation !== chatGeneration.current) return;
+        setInput((draft) => draft || text);
+        attachPending(file);
         toast.error(
           error instanceof Error ? error.message : "Dosya gönderilemedi.",
         );
@@ -1473,6 +1515,7 @@ function ChatPanelSession({
     /** Balon önceden eklendi (sayımdan önce) ama çözüm kartı fotoğrafı yine göstersin. */
     showImage?: boolean;
   }): Promise<{ done: SolveDone; key: string } | null> {
+    const generation = chatGeneration.current;
     const { source, note, intent, bubble, label, batch, showImage } = input;
     const file = source instanceof File ? source : null;
     const remoteDoc = source && !(source instanceof File) ? source : null;
@@ -1527,6 +1570,7 @@ function ChatPanelSession({
             ...(batch ? { batchId: batch.batchId, question: batch.question } : {}),
           },
           (event) => {
+            if (chatGeneration.current !== generation || controller.signal.aborted) return;
             if (event.type === "saved") {
               conversationId.current = event.conversationId;
               setMessages((prev) => prev.map((m) => (m.solveKey === key ? { ...m, id: event.messageId } : m)));
@@ -1556,6 +1600,7 @@ function ChatPanelSession({
           },
         );
       } catch (error) {
+        if (chatGeneration.current !== generation || placed) return;
         if (!(error instanceof DOMException && error.name === "AbortError")) pushAssistantError(error);
         else if (!placed) {
           solveAbortedRef.current = true;
@@ -1563,7 +1608,7 @@ function ChatPanelSession({
         }
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
-        if (!placed) {
+        if (!placed && chatGeneration.current === generation) {
           setLoading(false);
           setSolveStage(null);
         }
@@ -1586,6 +1631,7 @@ function ChatPanelSession({
     kredisiyle teklif edilir.
   */
   async function solvePhoto(source: SolveSource, note: string, intent?: "solve" | "check") {
+    const generation = chatGeneration.current;
     const bubble = note ? `📷 ${note}` : intent === "check" ? "📷 Çözümümü kontrol et" : "📷 Fotoğraftaki soru";
     let result: Awaited<ReturnType<typeof solveOne>>;
     if (intent === "check" || namedQuestionNumber(note)) {
@@ -1593,6 +1639,7 @@ function ChatPanelSession({
     } else {
       setMessages((prev) => [...prev, { role: "user", content: bubble }]);
       const counted = await countPhotoQuestions(source, note);
+      if (generation !== chatGeneration.current) return;
       if (counted === "stopped") {
         setMessages((prev) => [...prev, { role: "assistant", content: "Çözüm durduruldu.", isError: true }]);
         return;
@@ -1617,7 +1664,7 @@ function ChatPanelSession({
       }
       result = await solveOne({ source, note, intent, bubble: null, showImage: true });
     }
-    if (!result || intent === "check") return;
+    if (generation !== chatGeneration.current || !result || intent === "check") return;
     const solved = result.done.solution.questionNumber?.match(/\d{1,2}/)?.[0];
     const rest = remainingQuestionNumbers(result.done.solution.otherQuestions, solved);
     if (!rest.length) return;
@@ -1649,9 +1696,11 @@ function ChatPanelSession({
     } catch {
       return "stopped";
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setLoading(false);
-      setSolveStage(null);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+        setSolveStage(null);
+      }
     }
   }
 
@@ -1699,6 +1748,7 @@ function ChatPanelSession({
    * kendi 2 Kredisiyle çözer. Öğrenci durdurursa çözümü başlamamış soruların kredisi iade edilir.
    */
   async function runSequence(key: string, choice: "all" | { n: string }) {
+    const generation = chatGeneration.current;
     const state = sequencesRef.current.get(key);
     if (!state || sequenceBusyRef.current || loading) return;
     sequenceBusyRef.current = true;
@@ -1716,7 +1766,11 @@ function ChatPanelSession({
         try {
           charge = await confirmSolveBatch({ batchId, questions: picked.map((item) => item.n), photo: !state.textMode });
         } finally {
-          setLoading(false);
+          if (generation === chatGeneration.current) setLoading(false);
+        }
+        if (generation !== chatGeneration.current) {
+          if (charge.kind !== "refused") releaseSolveBatch({ batchId, questions: picked.map((item) => item.n) });
+          return;
         }
         if (charge.kind === "refused") {
           state.queue.unshift(...picked);
@@ -1736,6 +1790,11 @@ function ChatPanelSession({
           label: sequenceLabel(position, state.total, item.n),
           ...(batchId ? { batch: { batchId, question: item.n } } : {}),
         });
+        if (generation !== chatGeneration.current) {
+          const pending = picked.slice(result ? index + 1 : index);
+          if (batchId && pending.length) releaseSolveBatch({ batchId, questions: pending.map((entry) => entry.n) });
+          return;
+        }
         if (result) {
           state.solved = position;
           continue;
@@ -1752,7 +1811,7 @@ function ChatPanelSession({
         if (!batchId) break;
       }
     } finally {
-      sequenceBusyRef.current = false;
+      if (generation === chatGeneration.current) sequenceBusyRef.current = false;
       sequencesRef.current.delete(key);
     }
     if (state.queue.length) {
@@ -1779,6 +1838,7 @@ function ChatPanelSession({
    * soru bulunursa teklif kartı, bulunamazsa belge sohbete "soruları sırayla çöz" isteğiyle gider.
    */
   async function solveDocumentQuestions(source: SolveSource, fileName: string) {
+    const generation = chatGeneration.current;
     setMessages((prev) => [...prev, { role: "user", content: `📄 ${fileName} · Soruları sırayla çöz` }]);
     setLoading(true);
     setStatus("Dosyadaki sorular okunuyor…");
@@ -1798,6 +1858,7 @@ function ChatPanelSession({
       if (!documentId) throw new Error("Dosya yüklenemedi.");
       const deadline = Date.now() + DOCUMENT_QUESTIONS_WAIT_MS;
       while (Date.now() < deadline) {
+        if (generation !== chatGeneration.current) return;
         const response = await fetch("/api/ai/solve/questions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1812,11 +1873,13 @@ function ChatPanelSession({
         await new Promise((resolve) => window.setTimeout(resolve, 2000));
       }
     } catch (error) {
+      if (generation !== chatGeneration.current) return;
       setLoading(false);
       setStatus(null);
       pushAssistantError(error);
       return;
     }
+    if (generation !== chatGeneration.current) return;
     setLoading(false);
     setStatus(null);
     if (questions.length >= 2) {
@@ -1827,7 +1890,9 @@ function ChatPanelSession({
       return;
     }
     // Numaralı soru ayrılamadı: belge sohbete gider, öğretmen dosyadan çözer.
-    await send("Bu dosyadaki soruları sırayla çöz.", false, documentId ?? undefined, true, { welcomeAnswer: false });
+    await send("Bu dosyadaki soruları sırayla çöz.", false, documentId ?? undefined, true, {
+      welcomeAnswer: false, uploadedDocument: source instanceof File,
+    });
   }
 
   /** "Ders yoluna dönüştür": dosya bir kez yüklenir, kurulum dosya ekli açılır (model çağrısı yok). */
@@ -1840,6 +1905,7 @@ function ChatPanelSession({
   }
 
   async function attachToExam() {
+    const generation = chatGeneration.current;
     const file = pendingFile;
     const remote = pendingRemote;
     if (!file && !remote) return;
@@ -1853,13 +1919,13 @@ function ChatPanelSession({
       try {
         documentId = await uploadAttachment(file, { process: true });
       } catch (error) {
-        pushAssistantError(error);
+        if (generation === chatGeneration.current) pushAssistantError(error);
         return;
       } finally {
-        setLoading(false);
+        if (generation === chatGeneration.current) setLoading(false);
       }
     }
-    if (!documentId) return;
+    if (generation !== chatGeneration.current || !documentId) return;
     setMessages((prev) => [
       ...prev,
       {
@@ -1876,6 +1942,7 @@ function ChatPanelSession({
 
   /** "Özetle ve test et": dosya sohbete özet + mini test isteğiyle gider. */
   async function summarizeAndQuiz() {
+    const generation = chatGeneration.current;
     const file = pendingFile;
     const remote = pendingRemote;
     if (!file && !remote) return;
@@ -1887,10 +1954,14 @@ function ChatPanelSession({
     setLoading(true);
     try {
       const documentId = remote?.documentId ?? (file ? await uploadAttachment(file) : null);
-      await send(prompt, false, documentId ?? undefined, true, { welcomeAnswer: false });
+      if (generation !== chatGeneration.current) return;
+      await send(prompt, false, documentId ?? undefined, true, {
+        welcomeAnswer: false, uploadedDocument: Boolean(file && !image), singleImage: image,
+      });
       // Görsel yalnız eklendiği mesajla gider (23 Ekim 2026).
-      if (image) activeDocumentId.current = undefined;
+      if (generation === chatGeneration.current && image) activeDocumentId.current = undefined;
     } catch (error) {
+      if (generation !== chatGeneration.current) return;
       toast.error(error instanceof Error ? error.message : "Dosya gönderilemedi.");
       setLoading(false);
     }
@@ -1920,6 +1991,7 @@ function ChatPanelSession({
    */
   async function uploadAttachment(file: File, options: { process?: boolean } = {}): Promise<string | null> {
     // Ortak yükleme motoru (31 Ekim 2026): ağ dalgalanmasında aynı dosya 3 kez denenir; yükleme sürerken ekran uyanık.
+    const generation = chatGeneration.current;
     const { uploadWithRetry } = await import("@/lib/documents/upload-engine");
     setAttaching((count) => count + 1);
     let uploaded: { documentId: string };
@@ -1945,8 +2017,10 @@ function ChatPanelSession({
           requestDocumentProcessing({ documentId: uploaded.documentId, post: postDocumentProcess }),
         )
         .catch(() => {});
-      setUseDocuments(true);
-      setDocumentsOnly(false);
+      if (generation === chatGeneration.current) {
+        setUseDocuments(true);
+        setDocumentsOnly(false);
+      }
     }
     return uploaded.documentId;
   }
@@ -1960,7 +2034,7 @@ function ChatPanelSession({
      * `contextPrepId`: ilk mesaj bir hazırlığın bağlamında gider (seçim sonraki çizimde gelir). `welcomeAnswer`
      * (öğretmen v3): karşılamadan sonraki ilk mesaj; verilmezse karşılama ekrandayken kendiliğinden true.
      */
-    options?: { contextPrepId?: string; welcomeAnswer?: boolean },
+    options?: { contextPrepId?: string; welcomeAnswer?: boolean; uploadedDocument?: boolean; singleImage?: boolean },
   ) {
     if (!text.trim() || (loading && !allowWhileLoading)) return;
     // Aynı anda ikinci istek yok (öneri çipine çift tık, art arda Enter): kilit istek bitince ya da hata olunca açılır.
@@ -1987,12 +2061,14 @@ function ChatPanelSession({
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const opKey = prefixed.trim();
-    let operationId = chatOperationIds.current.get(opKey);
-    if (!operationId) {
-      operationId = crypto.randomUUID();
-      chatOperationIds.current.set(opKey, operationId);
-    }
+    const isCurrent = () => controller === abortRef.current;
+    let completed = false;
+    let timedOut = false;
+    // Sunucunun azami 300 saniyesinden sonra takılan bağlantıda gönderme kilidini bırak.
+    const deadline = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 315_000);
 
     const startedAt = Date.now();
     if (v3) setWaitStartedAt(startedAt);
@@ -2004,32 +2080,50 @@ function ChatPanelSession({
       cockpit: cockpitPrepId,
       fallback: v3 ? (fallbackPrep?.id ?? null) : null,
     });
+    // Yüklemeden hemen sonra React henüz çizmemiş olabilir. İlk istek de yeniden deneme
+    // gibi yükleme sırasında seçilen belge kipini taşımalı.
+    const documentMode = options?.uploadedDocument && imageDocumentId
+      ? { useDocuments: true, documentsOnly: false }
+      : { useDocuments, documentsOnly };
     try {
-      const res = await fetch("/api/ai/chat", {
+      const { useDocuments, documentsOnly } = documentMode;
+      const request = {
+        message: prefixed,
+        actionCode: advanced && allowAdvanced ? "AI_CHAT_ADVANCED" : "AI_CHAT_STANDARD",
+        conversationId: conversationId.current,
+        useDocuments,
+        documentsOnly: useDocuments ? documentsOnly : false,
+        audience,
+        imageDocumentId: activeDocumentId.current,
+        prepId,
+        contextPrepId: prepId ? undefined : (contextPrepId ?? undefined),
+        mood: chatMood === DEFAULT_MOOD ? undefined : chatMood,
+        tutorStyle: activeStyle,
+        ...(welcomeAnswer ? { welcomeAnswer: true } : {}),
+      };
+      // Sunucu iletiyle birlikte belge, hazırlık, konuşma ve kipin tümünü karşılaştırır.
+      const key = JSON.stringify(request);
+      const pending = chatOperationIds.current;
+      const operationId = pending && pending.key === key ? pending.id : crypto.randomUUID();
+      chatOperationIds.current = {
+        key, id: operationId, message: prefixed, welcomeAnswer, contextPrepId: request.contextPrepId,
+        advanced: request.actionCode === "AI_CHAT_ADVANCED",
+        singleImageId: options?.singleImage ? imageDocumentId : undefined,
+      };
+      const res = await duringChat(controller.signal, fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({
-          message: prefixed,
-          operationId,
-          actionCode: advanced && allowAdvanced ? "AI_CHAT_ADVANCED" : "AI_CHAT_STANDARD",
-          conversationId: conversationId.current,
-          useDocuments,
-          documentsOnly: useDocuments ? documentsOnly : false,
-          audience,
-          imageDocumentId: activeDocumentId.current,
-          prepId,
-          contextPrepId: prepId ? undefined : (contextPrepId ?? undefined),
-          mood: chatMood === DEFAULT_MOOD ? undefined : chatMood,
-          tutorStyle: activeStyle,
-          ...(welcomeAnswer ? { welcomeAnswer: true } : {}),
-        }),
-      });
+        body: JSON.stringify({ operationId, ...request }),
+      }));
+      if (!isCurrent()) return;
+      if (controller.signal.aborted) throw new Error(INCOMPLETE_REPLY);
 
       if (res.status === 402) {
+        const payload = await duringChat(controller.signal, res.json().catch(() => ({})));
+        if (!isCurrent()) return;
         setMessages((prev) => prev.slice(0, -1));
-        if (typed) setInput(typed);
-        const payload = await res.json().catch(() => ({}));
+        if (typed) setInput((draft) => draft || typed);
         if (audience === "parent") {
           toast.error(
             payload.error ??
@@ -2045,12 +2139,11 @@ function ChatPanelSession({
       }
 
       if (!res.ok || !res.body) {
-        const payload = await res.json().catch(() => ({}));
+        const payload = await duringChat(controller.signal, res.json().catch(() => ({})));
         throw new Error(payload.error ?? "Yanıt alınamadı.");
       }
 
       const newConversation = res.headers.get("X-Conversation-Id");
-      if (newConversation) conversationId.current = newConversation;
       // Sohbet kaydedilmemişse başlık boş geliyor; o durumda oy düğmesi de
       // çıkmıyor.
       const messageId = res.headers.get("X-Message-Id") || undefined;
@@ -2079,72 +2172,38 @@ function ChatPanelSession({
           : "";
       setStatus(sourceLabel);
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let assistant = "";
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: "", id: messageId },
-      ]);
-
-      // Canlı akış (3 Kasım 2026): taslak token token gelir, sonda kuyruk kesin metni,
-      // mesaj kimliğini ve kaynağı getirir (denetim düzelttiyse taslak değişir).
-      const liveStream = res.headers.get(LIVE_HEADER) === "1";
-      // "Genel" modda ve belge bağlanmamış sohbette "Materyal dışı · kaynakta yok" akış sırasında da görünmez (15 Kasım
-      // 2026, Burhan); kesin metin sunucuda zaten süzülmüş gelir.
+      setMessages((prev) => [...prev, { role: "assistant", content: "" }]);
       const maskSourceLabels = !useDocuments && !activeDocumentId.current;
-      let raw = "";
-      let finalId = messageId;
-      // Öğretmen v3: bu oturumda akan yanıt kelime kelime açılır; ilk parçaya kadar geçen gerçek süre "N sn düşündü".
+      const display = (text: string) => {
+        let assistant = text;
+        if (maskSourceLabels) assistant = dropSourceLabels(assistant);
+        return assistant;
+      };
       let thoughtMs: number | undefined;
-      const v3Fields = () => (v3 ? { streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {});
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        raw += decoder.decode(value, { stream: true });
-        assistant = liveStream ? splitLiveBody(raw).draft : raw;
-        if (maskSourceLabels) assistant = dropSourceLabels(assistant);
-        if (thoughtMs == null && assistant.trim()) thoughtMs = Date.now() - startedAt;
-        setMessages((prev) => {
-          const copy = [...prev];
-          copy[copy.length - 1] = {
-            role: "assistant",
-            content: assistant,
-            id: finalId,
-            ...v3Fields(),
-          };
-          return copy;
-        });
+      const renderReply = (content: string, id?: string) => {
+        if (thoughtMs == null && content.trim()) thoughtMs = Date.now() - startedAt;
+        const fields = v3 ? { streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
+        setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content, id, ...fields }]);
+      };
+      const result = await readChatReply(res, controller.signal, (draft) => {
+        if (isCurrent()) renderReply(display(draft));
+      });
+      if (!isCurrent()) return;
+      const assistant = display(result.content);
+      if (controller.signal.aborted || !assistant.trim()) throw new Error(INCOMPLETE_REPLY);
+      const { trailer } = result;
+      if (trailer) {
+        const liveCitation = trailer.sourceDoc && trailer.sourcePage
+          ? `${trailer.sourceDoc} · s.${trailer.sourcePage}`
+          : trailer.sourceDoc || (trailer.sources ? `${trailer.sources} kaynak` : "");
+        setStatus(trailer.sources ? `Kaynak: ${liveCitation}` : useDocuments ? (documentsOnly ? "belgede yok" : "genel bilgi") : "");
       }
-      if (liveStream) {
-        const { draft, trailer } = splitLiveBody(raw);
-        assistant = trailer?.content ?? draft;
-        if (maskSourceLabels) assistant = dropSourceLabels(assistant);
-        if (trailer?.conversationId) conversationId.current = trailer.conversationId;
-        finalId = trailer?.messageId || undefined;
-        if (trailer && !trailer.error) {
-          const liveCitation = trailer.sourceDoc && trailer.sourcePage
-            ? `${trailer.sourceDoc} · s.${trailer.sourcePage}`
-            : trailer.sourceDoc || (trailer.sources ? `${trailer.sources} kaynak` : "");
-          setStatus(trailer.sources ? `Kaynak: ${liveCitation}` : useDocuments ? (documentsOnly ? "belgede yok" : "genel bilgi") : "");
-        }
-        const isError = Boolean(trailer?.error || !trailer);
-        if (thoughtMs == null && assistant.trim()) thoughtMs = Date.now() - startedAt;
-        setMessages((prev) => {
-          const copy = [...prev];
-          copy[copy.length - 1] = {
-            role: "assistant",
-            content: trailer ? assistant : "Yanıt bu sefer tamamlanamadı. Aynı soruyu yeniden deneyebilirsin.",
-            id: finalId,
-            ...(isError ? { isError: true } : v3Fields()),
-          };
-          return copy;
-        });
-      }
-      // İşlem kimliği yalnız yarıda kalan isteğin yeniden denenmesi içindir. Cevap tamamlanınca
-      // silinir: aynı cümle ikinci kez (örneğin mod değiştirdikten sonra) sorulduğunda sunucu
-      // "bu işlem kimliği başka bir soru için kullanılmış" diye reddediyordu (19 Ekim 2026).
-      chatOperationIds.current.delete(opKey);
+      // İlk iletinin kimliğini de kesin yanıttan önce değiştirme. Yarım kalan ilk tur aynı istekle yinelenir.
+      const savedConversation = trailer?.conversationId || newConversation;
+      if (savedConversation) conversationId.current = savedConversation;
+      renderReply(assistant, trailer?.messageId || messageId);
+      chatOperationIds.current = null;
+      completed = true;
       // kıyas ürünü gibi: hesap sorusunda cevabın üstünde çözüm süresi.
       if (assistant.trim() && isProblemQuestion(text)) {
         const solvedMs = Date.now() - startedAt;
@@ -2155,40 +2214,24 @@ function ChatPanelSession({
           return copy;
         });
       }
-      try {
-        const streakRes = await fetch("/api/streak");
-        const streakPayload = await streakRes.json().catch(() => ({}));
-        if (typeof streakPayload.streak === "number") {
-          localStorage.setItem(
-            "cortex-streak-days",
-            String(streakPayload.streak),
-          );
-        }
-      } catch {
-        localStorage.setItem("cortex-streak-days", "1");
-      }
-      // Kota tüketen iş başarıyla bitti: Plus %90 eşiğindeyse günde bir kez kapatılabilir pencere (Faz 3B).
+      // Yardımcı sayaç ve depolama hataları tamamlanmış cevabı silmemeli.
+      void refreshChatStreak();
       quotaNotice(imageDocumentId ? "photo.solve" : "teacher.message");
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        // Durdurulan yanıt boş kalmasın: yarım metin varsa duruyor, hiç
-        // gelmediyse (istek daha cevaplanmamışken durduruldu) tek satır ve
-        // "Tekrar dene" — öğrenci soruyu yeniden yazmak zorunda kalmıyor.
-        setMessages((prev) => {
-          const last = prev[prev.length - 1];
-          const stopped = { role: "assistant" as const, content: "Yanıt durduruldu.", isError: true };
-          if (last?.role === "assistant" && !last.content) {
-            return [...prev.slice(0, -1), stopped];
-          }
-          if (last?.role === "user") return [...prev, stopped];
-          return prev;
-        });
+      if (!isCurrent() || completed) return;
+      setStatus(null);
+      if (controller.signal.aborted && !timedOut) {
+        // Kesilmiş taslak doğrulanmış bir cevap değildir. Okuma ve ders özeti onu kullanmamalı.
+        pushAssistantError(new Error("Yanıt durduruldu."));
         return;
       }
-      pushAssistantError(error);
+      pushAssistantError(timedOut ? new Error(INCOMPLETE_REPLY) : error);
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setLoading(false);
+      window.clearTimeout(deadline);
+      const current = isCurrent();
+      if (current && options?.singleImage && activeDocumentId.current === imageDocumentId) activeDocumentId.current = undefined;
+      if (current) abortRef.current = null;
+      if (current) setLoading(false);
       sendLock.release();
     }
   }
@@ -2198,7 +2241,7 @@ function ChatPanelSession({
   }
 
   function regenerateLast() {
-    if (loading) return;
+    if (loading || sendLock.held) return;
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (!lastUser?.content) return;
     setMessages((prev) => {
@@ -2214,7 +2257,13 @@ function ChatPanelSession({
     // Faz 11 (21 Kasım 2026, bütün kiplerde): kayıtlı mesaj ders etiketini ("[Ders] …") zaten taşıyor; `send` yeniden
     // eklerse soru iki etiketle gidiyordu. Etiket yalnız `send` yeniden ekleyecekse atılır.
     const relabels = variant === "parity" && showSubjectPicker && Boolean(subject) && !activeDocumentId.current;
-    void send(relabels ? displayUserText(lastUser.content) : lastUser.content);
+    const pending = chatOperationIds.current;
+    const retry = pending?.message === lastUser.content ? pending : null;
+    const image = activeDocumentId.current ? undefined : retry?.singleImageId;
+    void send(relabels && !image ? displayUserText(lastUser.content) : lastUser.content,
+      retry?.advanced ?? false, image, false, retry ? {
+        welcomeAnswer: retry.welcomeAnswer, contextPrepId: retry.contextPrepId, singleImage: Boolean(image),
+      } : undefined);
   }
 
   // Sesli sohbette yeni cevap bitince sesli okunur, sonra yeniden dinlenir.
@@ -2340,9 +2389,9 @@ function ChatPanelSession({
     };
     window.addEventListener(HOME_VOICE_EVENT, onVoice);
     return () => window.removeEventListener(HOME_VOICE_EVENT, onVoice);
-    // startLiveTalk her çizimde yeniden kuruluyor; tetikleyici yalnız v3.
+    // Dış ses düğmesi de güncel yazma ve görüşme durumunu görmeli.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [v3]);
+  }, [v3, loading, liveOn]);
 
   // "+" sayfasının "Öğretmenine gönder" satırları (10 Aralık 2026, PR-4B): aynı dokunuşta kamera ya da galeri açılır;
   // başka sayfadan gelindiyse (dokunuş yok) dosya penceresi açılır. "Soru yaz" öğretmenin ilk sözünü açar.
@@ -2506,7 +2555,7 @@ function ChatPanelSession({
    * açılışta 402 `INSUFFICIENT_CREDITS` verir (kredi düşmez), çubuk "Kredi al" der; o düğme yetersiz kredi penceresini açar.
    */
   function startLiveTalk() {
-    if (loading) return;
+    if (loading || liveOn || sendLock.held) return;
     stopSpeaking();
     // İlk ses hazırlığı açık onay dokunuşunda, useRealtimeTutor.start içinde yapılır.
     void loadRealtimeParts().catch(() => undefined);
@@ -2544,7 +2593,8 @@ function ChatPanelSession({
       setLiveEntries([]);
       setLiveOn(false);
     }
-    const replies = [...messages, ...live]
+    const complete = loading && sendLock.held && messages.at(-1)?.role === "assistant" ? messages.slice(0, -1) : messages;
+    const replies = [...complete, ...live]
       .filter((item) => item.role === "assistant" && !item.local && !item.isError && item.content.trim())
       .map((item) => item.content);
     const items = replies.length ? lessonRecapItems(replies) : [];
@@ -4584,14 +4634,17 @@ function ChatPanelSession({
                   return;
                 }
                 setLoading(true);
+                const generation = chatGeneration.current;
                 try {
                   const docId = await uploadAttachment(file);
+                  if (generation !== chatGeneration.current) return;
                   const prompt =
                     file.type.startsWith("image/")
                       ? "Bu görseldeki soruyu veya konuyu adım adım çöz ve açıkla."
                       : "Yüklediğim dosyayı özetle ve sorularımı yanıtlamaya hazır ol.";
-                  await send(prompt, false, docId ?? undefined);
+                  await send(prompt, false, docId ?? undefined, true, { uploadedDocument: true });
                 } catch (error) {
+                  if (generation !== chatGeneration.current) return;
                   toast.error(
                     error instanceof Error
                       ? error.message

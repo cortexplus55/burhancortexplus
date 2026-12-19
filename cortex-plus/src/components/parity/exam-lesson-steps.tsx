@@ -1288,11 +1288,12 @@ export function ExamLessonSteps({
   }, []);
   const [picked, setPicked] = useState<number | null>(position?.picked ?? null);
   const [revealed, setRevealed] = useState(Boolean(position?.gradeResult));
+  const [gradeResult, setGradeResult] = useState<GradeCheckResult | null>(position?.gradeResult ?? null);
   // Alt geri bildirim paneli ("Harika! / Devam et") açıklamanın altını örtmesin: yüksekliği --als-fb-h olarak yayınlanır
   // (CSS bu kadar alt boşluk ve kaydırma payı bırakır); cevap açılınca açıklama panelin üstünde kalacak kadar kaydırılır.
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || !revealed) return;
+    if (!root || (!revealed && !gradeResult?.unmeasured)) return;
     const bar = root.querySelector<HTMLElement>(".als-feedback");
     if (!bar) return;
     const publish = () => root.style.setProperty("--als-fb-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
@@ -1305,14 +1306,13 @@ export function ExamLessonSteps({
       const r = target.getBoundingClientRect();
       if (r.bottom > window.innerHeight - bar.getBoundingClientRect().height) target.scrollIntoView({ block: "nearest" });
     }
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(publish);
-    observer.observe(bar);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+    observer?.observe(bar);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       root.style.removeProperty("--als-fb-h");
     };
-  }, [revealed, index]);
+  }, [revealed, gradeResult, index]);
   const [solutionShown, setSolutionShown] = useState(position?.solutionShown ?? false);
   const [written, setWritten] = useState(position?.written ?? "");
   const [recallDraft, setRecallDraft] = useState("");
@@ -1323,7 +1323,6 @@ export function ExamLessonSteps({
   const [advancing, setAdvancing] = useState(false);
   // Kıvılcım girilen adıma bağlı: o adımın başında durur, geri dönülünce görünmez.
   const [spark, setSpark] = useState<{ text: string | null; token: number; forIndex: number }>({ text: null, token: 0, forIndex: -1 });
-  const [gradeResult, setGradeResult] = useState<GradeCheckResult | null>(position?.gradeResult ?? null);
   /** Yanlış cevaplanan bölümlerin sırası — tekrar kuyruğunu bunlar doğurur. */
   const [missed, setMissed] = useState<number[]>(position?.missed ?? []);
   const [lessonAnswers, setLessonAnswers] = useState<Record<string, LessonCheckAnswer>>(position?.lessonAnswers ?? {});
@@ -1677,6 +1676,16 @@ export function ExamLessonSteps({
   function markMissed(sectionIndex: number) {
     if (sectionIndex < 0 || missed.includes(sectionIndex)) return;
     setMissed((prev) => [...prev, sectionIndex]);
+  }
+
+  function editAnswer(value: string) {
+    // Öğrenci metni kendi düzenler. Önceki değerlendirmenin ipucu ve ileri
+    // düğmesi, değişen yanıt henüz gönderilmeden onun sonucu gibi görünmesin.
+    setWritten(value);
+    if (gradeResult?.unmeasured) {
+      setGradeResult(null);
+      setUngradable(false);
+    }
   }
 
   async function submitCheck(answer: LessonCheckAnswer) {
@@ -2255,9 +2264,11 @@ export function ExamLessonSteps({
                 <input
                   className="als-write"
                   value={written}
-                  onChange={(event) => setWritten(event.target.value)}
+                  onChange={(event) => editAnswer(event.target.value)}
                   disabled={revealed || grading}
-                  inputMode="decimal"
+                  inputMode="text"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   aria-label="Sayısal yanıt"
                   // "ör. 13,6 g" matematik sorusunda birim istiyormuş gibi okunuyordu.
                   placeholder="Sonucu yaz (birimi varsa ekle)"
@@ -2268,7 +2279,7 @@ export function ExamLessonSteps({
               <textarea
                 className="als-write"
                 value={written}
-                onChange={(event) => setWritten(event.target.value)}
+                onChange={(event) => editAnswer(event.target.value)}
                 disabled={revealed || grading}
                 rows={3}
                 aria-label="Kendi cümlen"

@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
+import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
+import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
+import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { contentModel } from "@/lib/ai/model-router";
 import { runTeacherTutor } from "@/lib/ai/teacher-tutor-run";
 import { commitCredits, recordUsage, refundCredits, reserveCredits } from "@/lib/credits/service";
@@ -22,7 +25,7 @@ const bodySchema = z.object({
   prepId: z.string().uuid(),
   nodeId: z.string().uuid(),
   kind: z.enum(["qa", "oral"]),
-  topicLabel: z.string().min(1).max(120),
+  topicLabel: z.string().trim().min(1).max(120),
   difficulty: z.enum(["kolay", "orta", "ileri"]).default("orta"),
   /** Sözlü kabuktaki öğretmen havası. Yoksa eski sohbet davranışı durur. */
   teacherStyle: z.enum(["strict", "helpful", "harsh", "supportive", "strict_jury", "challenger"]).optional(),
@@ -31,7 +34,7 @@ const bodySchema = z.object({
     .array(
       z.object({
         role: z.enum(["user", "assistant"]),
-        content: z.string().min(1).max(2000),
+        content: z.string().trim().min(1).max(2000),
       }),
     )
     .max(20),
@@ -52,9 +55,11 @@ export async function POST(request: Request) {
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 
-  const parsed = bodySchema.safeParse(await request.json());
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
-  if (!env.OPENAI_API_KEY) return errorResponse(503, "generation_failed");
+  const last = parsed.data.messages.at(-1);
+  // Yalnız boş geçmiş bir açılıştır. Eksik son turu yeniden açılış gibi ücretlendirme.
+  if (last && last.role !== "user") return errorResponse(400, "invalid_input");
 
   const { data: prep } = await service
     .from("exam_preps")
@@ -63,8 +68,6 @@ export async function POST(request: Request) {
     .eq("user_id", userId)
     .maybeSingle();
   if (!prep) return errorResponse(404, "not_found");
-  // Öğrenme hafızası (5 Kasım 2026): sayfa okumalarına paralel başlar, istemden önce beklenir; yoksa null.
-  const memoryEarly = loadStudentMemory(service, userId);
 
   const { data: node } = await service
     .from("exam_prep_nodes")
@@ -72,6 +75,14 @@ export async function POST(request: Request) {
     .eq("id", parsed.data.nodeId)
     .eq("exam_prep_id", prep.id)
     .maybeSingle();
+
+  if (!node) return errorResponse(404, "not_found");
+  if (last) {
+    const screen = await screenStudentInput(service, { userId, text: last.content, scope: "exam-prep-voice", request });
+    if (screen.blocked) return blockedInputResponse(screen);
+  }
+  if (!env.OPENAI_API_KEY) return errorResponse(503, "generation_failed");
+  const memoryEarly = loadStudentMemory(service, userId).catch(() => null);
 
   // Kaynak: düğümün kendi sayfaları; yoksa konunun belgedeki sayfaları; belge
   // yoksa genel öğretmen (belgesiz hazırlık).
@@ -95,17 +106,17 @@ export async function POST(request: Request) {
     language === "en"
       ? oral
         ? "VOICE ORAL EXAM: ask one short question, listen, give a hint if needed, then move on. Spoken English, 2-4 sentences, no markdown, no lists."
-        : "VOICE LESSON: explain one step, ask a question and wait. Spoken English, 2-4 sentences, no markdown, no lists."
+        : "VOICE LESSON: teach one step with a concrete example. Only check understanding when useful and welcome. Do not end every turn with a question. Spoken English, 2-4 sentences, no markdown, no lists."
       : oral
         ? "SESLİ SÖZLÜ SINAV: kısa bir soru sor, cevabı dinle, gerekirse ipucu ver, sonra sonraki soruya geç. Konuşma dili, 2-4 cümle; başlık, madde, tablo, emoji yok."
-        : "SESLİ DERS: bir adımı anlat, bir soru sor ve cevabı bekle. Konuşma dili, 2-4 cümle; başlık, madde, tablo, emoji yok.";
+        : "SESLİ DERS: tek adımı nedenini gösteren somut bir örnekle anlat. Kavramayı yalnız gerektiğinde ve öğrenci isterse kontrol et. Her turu soruyla bitirme. Konuşma dili, 2-4 cümle; başlık, madde, tablo, emoji yok.";
   const style =
     parsed.data.examinerVibe || parsed.data.teacherStyle
       ? oralTeacherStyleLine((parsed.data.examinerVibe ?? parsed.data.teacherStyle) as "helpful")
       : "";
 
   const history = parsed.data.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
-  const last = parsed.data.messages[parsed.data.messages.length - 1];
+  const dialogue = last ? readTeacherDialogue(last.content, history, "voice") : null;
   const message =
     last?.role === "user"
       ? last.content
@@ -113,6 +124,16 @@ export async function POST(request: Request) {
         ? "The student has not spoken yet. Say hello and begin."
         : "Öğrenci henüz konuşmadı; merhaba de ve başla.";
 
+  const turnLines = [
+    dialogue?.instruction,
+    language === "en"
+      ? "Reply only in spoken English. There is no visual board in this mode. Describe the relation aloud, without markup."
+      : "Yalnız konuşma diliyle Türkçe yanıt ver. Bu modda görsel tahta yok. İlişkiyi sesle tarif et, kart veya işaretleme ekleme.",
+  ].filter((line): line is string => Boolean(line));
+  const character = characterShortLine(teacherCharacterFromMetadata(guard.ctx.userMetadata));
+  const model = contentModel();
+  const memoryLines = studentMemoryLines(await memoryEarly, { topicLabel: parsed.data.topicLabel });
+  if (request.signal.aborted) return errorResponse(400, "invalid_input");
   const reservation = await reserveCredits(
     service,
     userId,
@@ -125,16 +146,16 @@ export async function POST(request: Request) {
     return creditRefusalResponse(reservation);
   }
 
-  const model = contentModel();
-  const memoryLines = studentMemoryLines(await memoryEarly, { topicLabel: parsed.data.topicLabel });
   try {
     const outcome = await runTeacherTutor({
       client: openaiClient({ apiKey: env.OPENAI_API_KEY }),
       model,
+      signal: request.signal,
+      turnLines,
       context: {
         examTitle: (prep.title as string | null) ?? (prep.exam_type as string | null),
         topic: parsed.data.topicLabel,
-        learnerLines: [voiceLine, style, `Zorluk: ${parsed.data.difficulty}.`, ...memoryLines].filter(Boolean),
+        learnerLines: [voiceLine, style, character, `Zorluk: ${parsed.data.difficulty}.`, ...memoryLines].filter(Boolean),
         passages: pages.map((item) => ({ label: `s.${item.page}`, text: item.text })),
         mode: pages.length ? "document" : "general",
       },
@@ -155,7 +176,6 @@ export async function POST(request: Request) {
       console.error("voice_tutor_rejected", { reasons: outcome.reasons.slice(0, 4) });
       return errorResponse(503, "generation_failed", { refunded: true });
     }
-    await commitCredits(service, reservation.reservationId);
     const teacherTurns = parsed.data.messages.filter((m) => m.role === "assistant").length + 1;
     const reply = outcome.content.replace(/\s+/g, " ").trim().slice(0, VOICE_REPLY_MAX);
     // Belgeden gelen yanıtın kaynağı sunucuda basılır; seslendirilmez, transkriptte görünür.
@@ -171,8 +191,11 @@ export async function POST(request: Request) {
         href: citationHref({ reference: 1, documentId, documentName, pageNumber: sourcePage.page, chunkId: null }),
       });
     }
+    if (!reply || request.signal.aborted) throw new Error("voice_turn_interrupted");
+    await commitCredits(service, reservation.reservationId);
     return NextResponse.json({
       ok: true,
+      ...(dialogue?.cue === "pause" ? { pause: true } : {}),
       reply,
       ...(source ? { source } : {}),
       done: oral && teacherTurns >= ORAL_TURNS,

@@ -255,6 +255,8 @@ export function teachingStandardConstraints(activity: TeachingActivity): string 
         "sayısal konuda bir de hesap. Doğru/yanlış sorusu ders cümlesinin aynısı olmasın. " +
         "explain türünde her expectedPoints maddesi için aynı sırada acceptedPhrasings içine en çok iki kısa " +
         "eşdeğer öğrenci ifadesinden oluşan bir liste yaz. Özneyi, koşulu, yönü, sayıyı ve birimi koru. Emin değilsen o listeyi boş bırak. " +
+        "Her ölçüt tek başına doğrulanabilir bir yargı olsun. Bir ifadeyi günlük dille, diğerini farklı söz dizimiyle kur. " +
+        "Yalnızca noktalama veya çekim eki değişen kopya yazma. Ölçütleri birbirine karıştırma. " +
         "Kaynak kaç kavram veriyorsa o kadar bölüm; en az bir kavram bölümü. " +
         "Sırf sayıyı doldurmak için yeni bölüm uydurma. " +
         "Kaynak en az üç kavram veriyorsa 3 ile 5 yanıtlı check yaz: her kavram bölümüne bir tane, beşi geçme. " +

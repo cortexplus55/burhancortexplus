@@ -144,6 +144,7 @@ export async function runVoiceTurn(
   emit: (event: VoiceTurnEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
+  if (signal.aborted) return;
   const character = teacherCharacterByVoice(input.voice).id;
   const started = deps.now();
   const since = () => deps.now() - started;
@@ -304,6 +305,7 @@ export async function runVoiceTurn(
 
   /* --- 1b. Kriz denetimi (G3): güvenli cevap seslendirilir; model ve araştırma çağrılmaz -------------------------- */
   const studentText = input.audioParts.length || input.priorText.length ? userText : "";
+  if (!live()) return;
   const screened = deps.screen && studentText ? await deps.screen(studentText).catch(() => null) : null;
   const safeReply = screened ?? (explicitCrisisSignal(studentText) ? CRISIS_SPOKEN_MESSAGE : null);
   if (safeReply) {
@@ -321,6 +323,14 @@ export async function runVoiceTurn(
     text: userText, character,
     previous: previous?.text, verifiedOpenAI: deps.verifiedOpenAI,
   });
+  // Ses tanıma emin değilse yanlış duyulmuş bir sözü hakaret ya da kimlik sorusu sayma.
+  // Kriz denetimi yukarıda, olağan ders terimlerinin doğrulaması aşağıda kalır.
+  if (direct && uncertain.some(word => word.trim())) {
+    const clarify = "Seni tam duyamadım. Son söylediğini tekrar eder misin?";
+    speak(clarify);
+    await finish(clarify);
+    return;
+  }
   if (direct) {
     speak(direct.reply);
     if (!direct.remaining) {
@@ -339,7 +349,7 @@ export async function runVoiceTurn(
     void deps
       .filler({ text: VOICE_FILLER_TEXT, voice: input.voice, speed: input.speed })
       .then((audio) => {
-        if (audio) send({ t: "filler", text: VOICE_FILLER_TEXT, audio, mime: MIME });
+        if (audio && sentenceCount === 0 && timing.totalMs === null) send({ t: "filler", text: VOICE_FILLER_TEXT, audio, mime: MIME });
       })
       .catch(() => undefined);
   };

@@ -7,7 +7,7 @@
  */
 
 import { needsClarification } from "./response-evidence";
-import { parseNumberResponse } from "./number-response";
+import { decimalKey, parseNumberResponse } from "./number-response";
 import { foldTr } from "@/lib/documents/page-analysis";
 import {
   evaluateArithmetic,
@@ -288,9 +288,10 @@ export function gradeAgainstExpected(
   if (expected.kind === "arithmetic") {
     const answer = parseNumberResponse(student, expected.answer, "");
     if (answer.kind === "clarify" || answer.reasoning) return "belirsiz";
-    const number = (value: string) => Number(value.replace(",", "."));
-    if (!Number.isFinite(number(expected.answer))) return "belirsiz";
-    return number(answer.value) === number(expected.answer) ? "dogru" : "yanlis";
+    const key = decimalKey(expected.answer);
+    const given = decimalKey(answer.value);
+    if (key === null || given === null) return "belirsiz";
+    return given === key ? "dogru" : "yanlis";
   }
   // A marker is a narrowly scoped short answer, not permission to grade a whole conversation.
   // Preserve case in technical symbols. If more than one claim is made, ask the tutor to interpret it.

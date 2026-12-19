@@ -69,15 +69,24 @@ export function ExamNodeCoach({
   questionIndex: number;
 }) {
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  // Keep late replies, the typing indicator and failures tied to their own question.
+  const scope = JSON.stringify([prepId, nodeId, questionIndex]);
+  const active = useRef(scope);
+  const sending = useRef(new Set<string>());
+  const retries = useRef(new Map<string, { body: string; id: string }>());
+  const [pending, setPending] = useState<string[]>([]);
+  const loading = pending.includes(scope);
   const [paywall, setPaywall] = useState(false);
   const logRef = useRef<HTMLOListElement | null>(null);
   const thread = messages.filter((message) => message.role !== "marker" && questionOf(message) === questionIndex);
 
   // Soru değişince yarım yazılmış mesaj da gider.
   useEffect(() => {
+    active.current = scope;
     setInput("");
-  }, [questionIndex]);
+    setPaywall(false);
+    return () => { active.current = ""; };
+  }, [scope]);
 
   useEffect(() => {
     const log = logRef.current;
@@ -86,32 +95,58 @@ export function ExamNodeCoach({
 
   async function send(text: string) {
     const clean = text.trim();
-    if (!clean || loading) return;
-    const next: CoachMessage[] = [...messages, { role: "user", content: clean, q: questionIndex }];
-    onMessagesChange(next);
+    if (!clean || loading || sending.current.has(scope)) return;
+    sending.current.add(scope);
+    const user: CoachMessage = { role: "user", content: clean, q: questionIndex };
+    const next = [...messages, user];
+    onMessagesChange((current) => [...current, user]);
     setInput("");
-    setLoading(true);
+    setPending((current) => [...current, scope]);
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 120_000);
+    let delivered = false;
     try {
+      const payload = { prepId, nodeId, itemText, messages: threadFor(next, questionIndex) };
+      const body = JSON.stringify(payload);
+      const prior = retries.current.get(scope);
+      const requestId = prior?.body === body ? prior.id : globalThis.crypto?.randomUUID?.();
+      if (requestId) retries.current.set(scope, { body, id: requestId });
       const res = await fetch("/api/learning/exam-prep/coach", {
         method: "POST",
+        signal: abort.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prepId, nodeId, itemText, messages: threadFor(next, questionIndex) }),
+        body: JSON.stringify({ ...payload, requestId }),
       });
       if (res.status === 402) {
-        setPaywall(true);
+        retries.current.delete(scope);
+        if (active.current === scope) setPaywall(true);
         return;
       }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(data.error ?? "Eğitmen yanıtlayamadı.");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false || typeof data?.reply !== "string" ||
+          !data.reply.trim() || data.reply.length > 2200) {
+        if (active.current === scope) toast.error("Eğitmen yanıtlayamadı. Mesajını tekrar gönderebilirsin.");
         return;
       }
-      onMessagesChange((current) => [...current, { role: "assistant", content: data.reply ?? "", q: questionIndex }]);
-      onUsed?.();
+      retries.current.delete(scope);
+      delivered = true;
+      onMessagesChange((current) => {
+        const index = current.indexOf(user);
+        if (index === -1) return current;
+        const reply: CoachMessage = { role: "assistant", content: data.reply.trim(), q: questionIndex };
+        return [...current.slice(0, index + 1), reply, ...current.slice(index + 1)];
+      });
+      if (!data.safety && data.creditsUsed !== 0) onUsed?.();
     } catch {
-      toast.error("Bağlantı hatası.");
+      if (active.current === scope) toast.error("Bağlantı kesildi. Mesajını tekrar gönderebilirsin.");
     } finally {
-      setLoading(false);
+      clearTimeout(timer);
+      sending.current.delete(scope);
+      setPending((current) => current.filter((key) => key !== scope));
+      if (!delivered) {
+        onMessagesChange((current) => current.filter((message) => message !== user));
+        if (active.current === scope) setInput((current) => current || clean);
+      }
     }
   }
 
@@ -179,7 +214,7 @@ export function ExamNodeCoach({
           maxLength={2000}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void send(input);
             }

@@ -23,6 +23,7 @@ export async function postVoiceTurn(input: {
   signal: AbortSignal;
   onEvent: (event: VoiceTurnEvent) => void;
 }): Promise<{ events: number }> {
+  if (input.signal.aborted) return { events: 0 };
   const response = await input.fetch(input.url, { method: "POST", body: input.body, signal: input.signal });
   if (!response.ok) {
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
@@ -30,7 +31,9 @@ export async function postVoiceTurn(input: {
     throw new TurnHttpError(response.status, code, data);
   }
   let events = 0;
+  let terminal = false;
   const handle = (line: string) => {
+    if (input.signal.aborted || terminal) return;
     const text = line.trim();
     if (!text) return;
     let parsed: unknown;
@@ -41,7 +44,9 @@ export async function postVoiceTurn(input: {
     }
     if (parsed && typeof parsed === "object" && typeof (parsed as { t?: unknown }).t === "string") {
       events += 1;
-      input.onEvent(parsed as VoiceTurnEvent);
+      const event = parsed as VoiceTurnEvent;
+      terminal = event.t === "done" || event.t === "error";
+      input.onEvent(event);
     }
   };
   const body = response.body;
@@ -52,18 +57,27 @@ export async function postVoiceTurn(input: {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let newline = buffer.indexOf("\n");
-    while (newline !== -1) {
-      handle(buffer.slice(0, newline));
-      buffer = buffer.slice(newline + 1);
-      newline = buffer.indexOf("\n");
+  // Bazı WebView sürümleri fetch iptalinde açık okuma isteğini bekletiyor.
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  input.signal.addEventListener("abort", cancel, { once: true });
+  try {
+    while (!terminal && !input.signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1 && !terminal && !input.signal.aborted) {
+        handle(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
     }
+    buffer += decoder.decode();
+    if (buffer.trim()) handle(buffer);
+    return { events };
+  } finally {
+    input.signal.removeEventListener("abort", cancel);
+    if (terminal || input.signal.aborted) cancel();
+    reader.releaseLock();
   }
-  buffer += decoder.decode();
-  if (buffer.trim()) handle(buffer);
-  return { events };
 }
