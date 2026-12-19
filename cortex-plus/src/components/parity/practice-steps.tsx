@@ -6,6 +6,7 @@ import { loadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/
 import { teacherCharacter, TEACHER_CHARACTERS, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { methodHint } from "@/lib/learning/response-evidence";
 import { LessonDictation } from "./lesson-dictation";
+import { practiceAudio } from "./practice-audio";
 import { Listen } from "./lesson-listen";
 import { BoardPlayer } from "@/components/board/board-player";
 import { primeBoardAudio, type BoardTrack } from "@/lib/board/audio-loader";
@@ -31,14 +32,10 @@ function Board({ data, close, href, teacher, interrupt, suspended }: {
     return () => dialog.close();
   }, [suspended]);
   useEffect(() => {
-    const tracks: Record<string, BoardTrack> = {};
-    for (const [id, clip] of Object.entries(data.clips)) {
-      const bytes = Uint8Array.from(atob(clip.mp3), (c) => c.charCodeAt(0));
-      tracks[id] = { durationMs: clip.durationMs, url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })) };
-    }
-    setAudio(Object.keys(tracks).length ? { tracks } : null);
+    const source = practiceAudio(data.clips);
+    setAudio(source);
     return () => {
-      Object.values(tracks).forEach((track) => URL.revokeObjectURL(track.url));
+      if (source) Object.values(source.tracks).forEach((track) => URL.revokeObjectURL(track.url));
     };
   }, [data]);
   return (
@@ -123,12 +120,30 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   }
   function interrupt() {
     dismissPendingBoard();
+    setWarning("");
     setTalk(true);
-    void loadRealtimeParts().catch(() => {
+  }
+  useEffect(() => {
+    if (!talk || parts) return;
+    // A stalled import must not lock the lesson. Once the confirmation UI is
+    // mounted it owns its own lifecycle, including microphone permissions.
+    let waiting = true;
+    function fail() {
+      if (!waiting) return;
+      waiting = false;
       setTalk(false);
       setWarning("Sesli görüşme açılamadı. Aynı adımdan devam edebilirsin.");
-    });
-  }
+    }
+    const hide = () => { if (document.hidden) fail(); };
+    const timeout = window.setTimeout(fail, 10_000);
+    document.addEventListener("visibilitychange", hide);
+    void loadRealtimeParts().catch(fail);
+    return () => {
+      waiting = false;
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [talk, parts]);
   const intro = lesson.screens[0]?.blocks[0];
   const example = lesson.screens[1]?.blocks[0];
   const result = phase === "result" || phase === "report";

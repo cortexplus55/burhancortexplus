@@ -1,3 +1,4 @@
+import { provesPolarityPair } from "./meaning-polarity";
 import { statementForms } from "./statement-forms";
 import { requestsSkip } from "./turn-intent";
 import { localEquivalent, trendMatches } from "./meaning-local";
@@ -327,7 +328,7 @@ export function explainEvidence(
     if (conflict) return unclear;
     return { kind: "incorrect" as const, point: wrong.point, matched: empty };
   }
-  if (provesDerivation(text, points, prompt)) return { kind: "correct" as const, matched: points.map(() => true) };
+  if (provesDerivation(text, points, prompt) || provesPolarityPair(text, points, prompt, explanation)) return { kind: "correct" as const, matched: points.map(() => true) };
   if (points.length === 1 && localEquivalent(input, words(points[0]), words(prompt))) {
     return { kind: "correct" as const, matched: [true] };
   }

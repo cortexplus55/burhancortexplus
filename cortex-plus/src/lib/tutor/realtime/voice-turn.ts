@@ -1,3 +1,5 @@
+import { checkSpokenClaim } from "@/lib/tutor/realtime/spoken-precision";
+import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 import { identityRisk, impersonates, safeTutorText, TUTOR_IDENTITY, tutorReply } from "@/lib/teacher/tutor-behavior";
 import { explicitCrisisSignal } from "@/lib/learning/message-feelings";
@@ -318,6 +320,18 @@ export async function runVoiceTurn(
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
   if (!live()) return;
+  // Kısa ve açık bir duraklama isteği, güvenlik denetiminden sonra yalnızca
+  // onaylanır. “Bir saniye” tek başına süre sorusunun cevabı da olabilir.
+  // Parçaları birleştirilmiş sözün tamamı komut olmalı, bir öneki değil.
+  if (input.kind === "speech" && !input.imageDataUrl && !uncertain.length && userText.length <= 160 &&
+      /(?:^|\s)(?:dur|bekle|ara\s+ver|mola\s+ver|bırak|birak|sonra\s+devam|pause|stop)/iu.test(userText) &&
+      readTeacherDialogue(userText, [], "voice")?.cue === "pause") {
+    const reply = "Tamam, bekliyorum.";
+    speak(reply);
+    await finish(reply);
+    return;
+  }
+
   const previous = [...input.seedHistory, ...input.history].reverse().find((item) => item.role === "user");
   const direct = !input.imageDataUrl && tutorReply({
     text: userText, character,
@@ -379,10 +393,27 @@ export async function runVoiceTurn(
   });
   const stream = new SpokenTextStream();
   const held: string[] = [];
+  // Bir ipucunu çözüme, bir testi açıklamaya çevirmemek için düzeltmeyi
+  // yalnız açıklayıcı yanıtta uygula. Talep edilen alıntı ve çeviriyi koru.
+  const hintRequested = readTeacherDialogue(userText, [], "voice")?.cue === "hint";
+  const applyDefinitions = !uncertain.length && !input.imageDataUrl &&
+    !/(?:çevir|alıntı|aynen|tekrarla|test et|soru sor(?:ar|abilir|un|\\b)|oku\b|yanlış örnek|hata bul)/iu.test(userText);
+  let correctedDefinition = false;
   const publish = (chunk: ReturnType<SpokenTextStream["push"]>) => {
+    if (correctedDefinition) return;
     for (const sentence of chunk.sentences) {
-      if (held.length || identityRisk(sentence)) held.push(sentence);
-      else speak(sentence);
+      if (held.length || identityRisk(sentence)) {
+        held.push(sentence);
+        continue;
+      }
+      const checked = applyDefinitions ? checkSpokenClaim(sentence) : { text: sentence, stop: false };
+      if (checked.stop) {
+        correctedDefinition = true;
+        const replacement = hintRequested ? "Önce verilen büyüklüklerin birimlerini karşılaştır." : checked.text;
+        for (const part of replacement.split(/(?<=[.!?])\s+/u)) speak(part);
+        return;
+      }
+      speak(checked.text);
     }
     for (const raw of chunk.cards) {
       const card = sanitizeBoardCard(raw);

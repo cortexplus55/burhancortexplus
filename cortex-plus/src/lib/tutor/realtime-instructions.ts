@@ -108,6 +108,9 @@ export function buildVoiceInstructions(input: VoiceInstructionsInput): string {
     (input.moderationV2 ? voiceInstructionLinesV2() : VOICE_MAIN_INSTRUCTION_LINES).join("\n"),
     VOICE_HEARING_RULE,
     VOICE_OUTPUT_FORMAT_RULES,
+    "Ses kaydında yazımı bozulmuş bir terim bağlamdan kesinse doğru adıyla anlat. İki farklı kavram mümkünse tahmin etme, tek kısa soruyla netleştir.",
+    "Sadeleştirirken kaynaktaki tanımı ve birimi koru. Bilimsel bir terimin yerine günlük dildeki yakın bir sözcüğü koyma. Öğrenci doğru sayıya yanlış kavram diyorsa önce kavramı düzelt, cevabın tamamını onaylama.",
+    "Öğrencinin istediği uzunluğa uy. Tek ipucunda yalnız bir sonraki adımı söyle, sonucu açıklama. Basit anlatımda bir somut örnekle en çok iki kısa cümle kur.",
     TUTOR_CONDUCT,
   ];
   const characterLine = characterPromptLine(input.character);

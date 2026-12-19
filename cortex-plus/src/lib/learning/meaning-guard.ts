@@ -1,3 +1,5 @@
+import { numericContextApproval, provesNumericPair } from "./meaning-numeric-context";
+import { sameTurkishPolarity, contradictsTurkishPolarity } from "./meaning-polarity";
 import { spokenNumber } from "./number-response";
 
 const english = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
@@ -223,6 +225,7 @@ function provesImplication(answer: string, points: string[], question: string) {
 }
 
 export function provesDerivation(text: string, points: string[], prompt: string) {
+  if (provesNumericPair(text, points, prompt)) return true;
   if (points.some(p => /[.!?;]\s+\S/u.test(p))) return false;
   if (!/\d/u.test(prompt) || !points.every(p => /\d/u.test(p)) || text.length > 480) return false;
   const normalize = (s: string) => s.normalize("NFC").toLocaleLowerCase("tr")
@@ -243,13 +246,18 @@ export function safeApproval(answer: string, point: string, question = "", conte
   if ((key.some(w => /[0-9]/u.test(w))) && /(?:^|\s)(?:eksi|minus)\s+\d/iu.test(answer) && !/(?:eksi|minus)/iu.test(point)) return false;
   const denial = (a: string[]) => a.some(s => /^(?:değil\p{L}*|yok|asla|not|never|no|without|\p{L}+(?:m[ae]z(?:s[ıiuü]n)?|m[ıiuü]yor|ma(?:dığı\p{L}*|yız)|me(?:diği\p{L}*|yiz)))$/u.test(s));
   if (conflictsWithOrder(point, context?.student ?? answer) || (context && !consistentRoles(context))) return false;
+  if (context) {
+    const decision = numericContextApproval(answer, point, question, context.student);
+    if (decision !== undefined) return decision;
+  }
   if (context && /tam bölünmeyen (?:çift|tek) (?:bir )?(?:tam )?sayı/u.test(point)) {
     return validCounterexample(answer, point, question);
   }
   if (context && /tam bölün/u.test(point) && k.includes("çift") && g.includes("tek") && g.includes("katları")) {
     return equivalentPolarity(answer, point, context);
   }
-  if (denial(g) !== denial(k) && !(context && equivalentPolarity(answer, point, context))) return false;
+  if (contradictsTurkishPolarity(answer, point)) return false;
+  if (denial(g) !== denial(k) && !(context && (equivalentPolarity(answer, point, context) || sameTurkishPolarity(answer, point, question, context)))) return false;
   if (k.length === g.length && k.length >= 2) {
     const changed = k.filter((s, i) => g[i] !== s);
     if (!changed.length && key.some((s, i) => s !== got[i] && (/^[A-Za-z]$|[A-Z].*[A-Z]|[a-z][A-Z]/u.test(s) || /\d/u.test(key[i-1] ?? "")))) return false;
