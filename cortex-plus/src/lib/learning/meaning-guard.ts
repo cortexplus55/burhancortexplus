@@ -19,7 +19,8 @@ function measurement(t: string[], question: string) {
   }
   const symbol = word.replace(/(?:kare|küp|s)$/u, "");
   if (Object.hasOwn(units, symbol)) return units[symbol] + (word.endsWith("kare") ? "²" : word.endsWith("küp") ? "³" : "");
-  if (!/^(?:[a-zA-ZµμΩ]{1,4}|[%₺$€])$/u.test(first) || /^(?:ve|ile|the|and|are|is|left|each|of|in|or|was|has|for)$/u.test(word)) return "";
+  // Do not treat every following word as a unit. Prefixes are case-sensitive.
+  if (!/^(?:[qrzyafpnµμmcdhkMGTPEZYRQ]?(?:m|s|g|A|K|mol|cd|Hz|N|Pa|J|W|C|V|F|Ω|S|Wb|T|H|Bq|Gy|Sv|kat|L|l|B|bit)|min|h|rad|sr|kWh|TL|USD|EUR|TRY|[%₺$€])$/u.test(first)) return "";
   return first + (/^[²³]$/u.test(t[1] ?? "") ? t[1] : t[1] === "/" ? "/" + (t[2] ?? "") : "");
 }
 
@@ -52,7 +53,7 @@ export function safeApproval(answer: string, point: string, question = ""): bool
   const got = tokenize(answer);
   const fold = (a: string[]) => a.map(s => s.toLocaleLowerCase("tr"));
   const k = fold(key), g = fold(got);
-  const denial = (a: string[]) => a.some(s => /^(?:değil\p{L}*|yok|asla|not|never|no|without|\p{L}+(?:maz|mez|mıyor|miyor|muyor|müyor))$/u.test(s));
+  const denial = (a: string[]) => a.some(s => /^(?:değil\p{L}*|yok|asla|not|never|no|without|\p{L}+(?:m[ae]z(?:s[ıiuü]n)?|m[ıiuü]yor|ma(?:dığı\p{L}*|yız)|me(?:diği\p{L}*|yiz)))$/u.test(s));
   if (denial(g) !== denial(k)) return false;
   if (k.length === g.length && k.length >= 2) {
     const changed = k.filter((s, i) => g[i] !== s);
