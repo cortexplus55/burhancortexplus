@@ -221,6 +221,7 @@ const CUES: Cue[] = [
   },
   {
     domain: "biology",
+    exam: /(^|[^a-z])(?:ayt|tyt)\s+[-·:/ ]*biyoloji([^a-z]|$)/,
     words: cueWords(
       "hucre", "mitoz", "mayoz", whole("dna"), whole("rna"), "protein sentez", "fotosentez", "solunum", "ekosistem", "kalitim",
       whole("gen"), "genetik", "organel", whole("zar"), "doku(?!z|nm|nur|nul|nab|nd)", "organ(?!iz|ik)", "sindirim", "dolasim",

@@ -73,6 +73,7 @@ async function voicesReady(): Promise<void> {
 export function speakTurkish(
   text: string,
   handlers?: {
+    localOnly?: boolean;
     onEnd?: () => void;
     onError?: (reason: string) => void;
     /** Ses listesi gecikirse bitmiş sınav yeniden konuşmasın. */
@@ -92,11 +93,17 @@ export function speakTurkish(
 
   void voicesReady().then(() => {
     if (handlers?.cancelled?.()) return;
+    const voice = handlers?.localOnly
+      ? window.speechSynthesis.getVoices().find(v => v.localService && /^tr(?:-|$)/i.test(v.lang))
+      : pickTurkishVoice();
+    if (handlers?.localOnly && !voice) {
+      handlers.onError?.("no-local-turkish");
+      return;
+    }
     window.speechSynthesis.cancel();
     if (handlers?.cancelled?.()) return;
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = "tr-TR";
-    const voice = pickTurkishVoice();
     if (voice) utterance.voice = voice;
     utterance.rate = 1;
     utterance.onend = () => {
@@ -111,6 +118,8 @@ export function speakTurkish(
       handlers?.onError?.(event.error || "failed");
     };
     window.speechSynthesis.speak(utterance);
+  }).catch(() => {
+    if (!handlers?.cancelled?.()) handlers?.onError?.("failed");
   });
 }
 

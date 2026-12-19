@@ -14,12 +14,13 @@ import { CREDIT_COSTS } from "@/lib/credits/config";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 import { SessionTools } from "./chrome";
 
-const PracticeSteps = dynamic(() => import("./practice-steps"), {
+const PracticeSteps = dynamic(() => import("../practice-steps"), {
   loading: () => <p role="status">Ders açılıyor…</p>,
 });
 
 export function LessonPlay({ life }: { life: NodeLifecycle }) {
-  const { prepId, language, sources, activityMinutes, router, stage, loading, payload, attemptId, finish, structuredLesson, lessonBuilding, gradeLessonCheck, reexplainStep, reexplainBadge, familiarity, startedBefore } = life;
+  const { prepId, language, sources, activityMinutes, router, stage, loading, payload, attemptId, finish, structuredLesson, lessonBuilding, gradeLessonCheck, reexplainBadge, familiarity, startedBefore } = life;
+  const reexplainStep = life.preview ? undefined : life.reexplainStep;
   if (stage === "play" && payload.type === "lesson" && !life.preview && life.practice &&
       structuredLesson && attemptId && life.generationId) {
     return <PracticeSteps key={attemptId + ":" + life.generationId} lesson={structuredLesson} initial={life.practice}
@@ -55,7 +56,7 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
             plannedMinutes={activityMinutes}
             language={language}
             gradeCheck={attemptId ? gradeLessonCheck : undefined}
-            onReexplain={life.preview ? undefined : reexplainStep}
+            onReexplain={reexplainStep}
             reexplainBadge={reexplainBadge}
             onFinish={(missed, lessonAnswers, retryAnswers) => {
               const indexes = (missed ?? []).filter((index) => Number.isInteger(index));

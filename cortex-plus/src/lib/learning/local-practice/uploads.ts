@@ -62,6 +62,7 @@ function sampleLesson(content: z.infer<typeof catalog>, file: string) {
 export const selectionSchema = z.object({
   page: z.number().int().min(1).max(100),
   level: z.enum(["unsure", "new", "familiar"]),
+  skipCheck: z.boolean().optional(),
 });
 type Selection = z.infer<typeof selectionSchema>;
 
@@ -78,15 +79,16 @@ function guide(concept: unknown, level: Selection["level"], metadata: Record<str
 // protects against a second worker. No branch of this adapter can debit credit.
 const running = new Map<string, Promise<string>>();
 export async function saveUpload(userId: string, requestId: string, file: string, bytes: Buffer,
-  input: Selection = { page: 1, level: "unsure" }, metadata: Record<string, unknown> = {}) {
+  input: Selection = { page: 1, level: "unsure" }, metadata: Record<string, unknown> = {},
+  attached?: { documentId: string; fingerprint: string }) {
   const root = uploadRoot();
   if (!root) throw new Error("upload_closed");
   if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-")) || bytes.length > 512 * 1024) return "unsupported";
   const dir = directory(root, userId);
   const dest = join(dir, id.parse(requestId));
-  const { page, level } = selectionSchema.parse(input);
+  const { page, level, skipCheck = false } = selectionSchema.parse(input);
   const sha256 = digest(bytes);
-  const key = JSON.stringify([dest, file, sha256, page, level]);
+  const key = JSON.stringify([dest, file, sha256, page, level, skipCheck, attached]);
   const pending = running.get(key);
   if (pending) return pending;
   const job = publish().finally(() => running.delete(key));
@@ -96,7 +98,8 @@ export async function saveUpload(userId: string, requestId: string, file: string
   async function replay() {
     const prior = await published(dir, requestId);
     return prior.userId === userId && prior.file === file && prior.upload?.sha256 === sha256 &&
-      prior.page === page && (prior.general?.level ?? "unsure") === level && await uploadedPdf(prior)
+      prior.upload.attachment === attached?.fingerprint && (!attached || attached.documentId === prior.documentId) &&
+      !!prior.general?.skipCheck === skipCheck && prior.page === page && (prior.general?.level ?? "unsure") === level && await uploadedPdf(prior)
       ? prior.prepId : "conflict";
   }
 
@@ -111,10 +114,10 @@ export async function saveUpload(userId: string, requestId: string, file: string
     const { lesson } = data;
     const general = z.object({ teacherBoard: z.boolean() }).parse(data.definition.general);
     const definition = practiceSchema.parse({
-      ...data.definition, userId, documentId: randomUUID(), prepId: randomUUID(), topicId: randomUUID(),
+      ...data.definition, userId, documentId: attached?.documentId ?? randomUUID(), prepId: randomUUID(), topicId: randomUUID(),
       nodeId: randomUUID(), generationId: randomUUID(), attemptId: randomUUID(),
-      general: { ...general, ...guide(data.definition.conceptId, level, metadata), level },
-      file, sourceHref: undefined, upload: { requestId, sha256 },
+      general: { ...general, ...guide(data.definition.conceptId, level, metadata), level, ...(skipCheck ? { skipCheck } : {}) },
+      file, sourceHref: undefined, upload: { requestId, sha256, attachment: attached?.fingerprint },
     });
     const prep = { id: definition.prepId, user_id: userId, exam_type: "local_general",
       exam_date: null, target_score: null, document_id: definition.documentId };

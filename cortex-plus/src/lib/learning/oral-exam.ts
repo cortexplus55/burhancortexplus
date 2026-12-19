@@ -525,7 +525,7 @@ export function gradeOralAnswer(
   source: string,
   index: number,
   passages: OralGroundingPassage[] = [],
-  semantic?: OralPointCoverage[] | null,
+  semanticRows?: OralPointCoverage[] | null,
   judgeNote?: OralAnswerError | null,
 ): OralItemGrade {
   const answer = answerRaw.trim();
@@ -533,6 +533,7 @@ export function gradeOralAnswer(
   const original = (question.expectedPoints ?? [])
     .map((point) => point.trim())
     .filter((point) => point.length >= 2 && !isScoreLabel(point));
+  const semantic = semanticRows?.filter((row) => inQuestionScope(prompt, row.point));
   const scoped = original.filter((point) => inQuestionScope(prompt, point));
   const points = scoped.length ? scoped : original;
   const ground = [source, prompt, ...points].filter(Boolean).join("\n");
@@ -558,7 +559,7 @@ export function gradeOralAnswer(
   if (dontKnow || !answer) {
     ratio = 0;
   } else if (semantic && semantic.length) {
-    const valid = validSemanticPoints(answer, semantic.filter((row) => inQuestionScope(prompt, row.point)));
+    const valid = validSemanticPoints(answer, semantic);
     ratio = ratioFromSemantic(valid);
     covered = valid.filter((row) => row.status === "covered" || row.status === "partial").map((row) => row.point);
     missed = valid.filter((row) => row.status === "missing").map((row) => row.point);

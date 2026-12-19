@@ -236,6 +236,7 @@ describe("Kimlik: her API ucu sunucuda doğrulanmış oturuma, imzaya ya da aç�
     "src/app/api/uploads/phone/[token]/prepare/route.ts": "telefon yükleme kodu",
     "src/app/api/uploads/phone/[token]/complete/route.ts": "telefon yükleme kodu",
     "src/app/api/learning/exam-prep/lesson-podcast/route.ts": "kimlik denetimli podcast ucuna iletir",
+    "src/app/api/e2e/fotosentez/route.ts": "yalnız geliştirmede ve E2E fikstüründe sabit örnek ses, üretimde 404",
     "src/app/api/e2e/realtime-session/[access]/route.ts": "yalnız E2E fikstüründe, üretimde 404",
     "src/app/api/e2e/realtime-session/[access]/connected/route.ts": "yalnız E2E fikstüründe, üretimde 404",
     "src/app/api/e2e/realtime-session/[access]/tick/route.ts": "yalnız E2E fikstüründe, üretimde 404",

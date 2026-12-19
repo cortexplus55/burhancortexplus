@@ -166,3 +166,51 @@ it.runIf(process.env.CP_PDF_CORPUS)("aynı oran kitabında sayfa ve öğrenci s�
   expect(own.attemptId).not.toBe(first.attemptId);
   expect((await current(root,own)).state.answers).toEqual({});
 });
+
+it("testsiz seçim geri açılır, ölçüm eklemez, aynı yükleme kimliğiyle değiştirilemez", async () => {
+  const input = { page: 1, level: "new" as const, skipCheck: true };
+  const created = await saveUpload(user, id, filename, pdf, input);
+  const [p] = await uploadsFor(user);
+  const at = 1800000000000;
+  for (const revision of [0, 1]) await persist(root, p, { action: "next", requestId: randomUUID(), revision }, at);
+  expect(await saveUpload(user, id, filename, pdf, input)).toBe(created);
+  expect(await saveUpload(user, id, filename, pdf, { ...input, skipCheck: false })).toBe("conflict");
+  const reopened = await current(root, (await uploadsFor(user))[0]);
+  expect(reopened.state.answers).toEqual({});
+  expect(view(p, reopened.state, at + 86399999)).toMatchObject({ phase: "result", deferred: true, evidence: "none" });
+  expect(view(p, reopened.state, at + 86400000)).toMatchObject({ phase: "transfer", evidence: "none" });
+});
+
+it.runIf(process.env.CP_PDF_CORPUS)("denetim belgesindeki yanlış, aynı sayfada farklı bir öğreti ve yeni soru getirir", async () => {
+  const bytes = await readFile(join(process.env.CP_PDF_CORPUS!, "01-isik-ve-fotosentez.pdf"));
+  await saveUpload(user, id, filename, bytes, { page: 1, level: "new" });
+  const [p] = await uploadsFor(user);
+  const {lesson} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
+  const fake = fakeSupabase(call => {
+    if (call.table === "exam_prep_topics") return {data:{source_refs:[{documentId:p.documentId,pages:[1]}]}};
+    if (call.table === "exam_prep_node_attempts") return {data:{payload:{type:"lesson",lesson}}};
+    return {data:{id:p.prepId}};
+  });
+  const service = fake.service as unknown as SupabaseClient;
+  const at = 1800000000000;
+  const send = async (revision: number, text?: string) => {
+    await persist(root,p,{action:text ? "submit" : "next",revision,requestId:randomUUID(),text},at);
+    return view(p,(await current(root,p)).state,at);
+  };
+  expect(JSON.stringify(lesson)).not.toMatch(/fırın|su bitkisinden/i);
+  expect((await send(0)).phase).toBe("example");
+  const original = await send(1);
+  expect(original.prompt).toContain("sera");
+  expect((await send(2, "su sağlar")).feedback).toContain("Fırını");
+  const context = await tutorCheckpoint(service,user,p.prepId);
+  for (const term of ["Işık ve fotosentez", "sayfa 1", "yeni başlıyor", "Fırın örneği", "yanlış sayısı 1"]) {
+    expect(context).toContain(term);
+  }
+  expect((await send(3)).prompt).toContain("dolap");
+  const retry = await tutorCheckpoint(service,user,p.prepId);
+  expect(retry).not.toMatch(/Fırın|enerji|su sağlar|örtülü/);
+  expect((await send(4, "enerji sağlar")).evidence).toBe("after_repair");
+  const done = (await current(root,p)).state;
+  expect(view(p,done,at + 86399999).prompt).toBeUndefined();
+  expect(view(p,done,at + 86400000).prompt).toContain("örtülü");
+});

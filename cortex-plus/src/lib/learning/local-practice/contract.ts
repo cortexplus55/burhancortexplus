@@ -21,9 +21,9 @@ export const practiceSchema = z.object({
   documentId: id, conceptId: label, concept: label, version: z.number().int().positive(),
   page: z.number().int().positive(), file: label,
   sourceHref: z.string().regex(/^\/ornek\/[a-zA-Z0-9_-]+\.pdf$/).optional(),
-  upload: z.object({ requestId: id, sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
+  upload: z.object({ requestId: id, attachment: z.string().regex(/^[a-f0-9]{64}$/).optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
   // Present only in a local, explicitly authored general-learning manifest.
-  general: z.object({ teacherBoard: z.boolean(), level: z.enum(["unsure", "new", "familiar"]).optional(),
+  general: z.object({ teacherBoard: z.boolean(), skipCheck: z.boolean().optional(), level: z.enum(["unsure", "new", "familiar"]).optional(),
     teacher: z.enum(["aras", "bilge", "duru"]).optional(), reason: label.optional() }).optional(),
   board: z.unknown().optional(),
   repairs: z.array(z.object({ text: z.string().trim().min(8).max(600), board: z.unknown().optional() })).min(1).max(4),
@@ -102,6 +102,7 @@ function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, 
     report: state.answers.transfer?.correct ? "Bu konu için yeni bir kanıtın var." : "Tekrar için çözümlü örneğe dönebilirsin.",
   }[phase];
   return { uploaded: true, teacherName: teacherCharacter(teacher).name, reasonText,
+    ...(phase === "example" && p.general.skipCheck ? { skipCheck: true } : {}),
     ...(phase === "intro" && reason ? { teacherReason: reason } : {}),
     ...(phase === "result" && state.deferred ? { deferred: true } : {}) };
 }
@@ -110,7 +111,8 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
   const { revision, answers, dueAt } = state;
   const phase = state.phase === "result" && dueAt != null && (state.available ?? now >= dueAt) ? "transfer" : state.phase;
   const question = phase === "apply" || phase === "retry" || phase === "transfer" ? p[phase].check : null;
-  const href = p.upload ? "/api/learning/general-lesson?documentId=" + p.documentId : p.sourceHref;
+  const href = p.upload ? "/api/learning/general-lesson?documentId=" + p.documentId +
+    (p.upload.attachment ? "&prepId=" + p.prepId : "") : p.sourceHref;
   const last = answers.transfer ?? answers.retry ?? answers.apply;
   const repair = phase === "repair" && state.supportRequested ? p.repairs[0] :
     last?.point == null ? null : p.repairs[last.point];
@@ -141,7 +143,9 @@ export function advance(p: Practice, state: Checkpoint, cmd: Command, now: numbe
   }
   if (cmd.action === "next") {
     if (phase === "intro") return { ...next, phase: "example" };
-    if (phase === "example") return { ...next, phase: "apply" };
+    if (phase === "example") return p.upload && p.general?.skipCheck
+      ? { ...next, phase: "result", deferred: true, completedAt: now, dueAt: now + DAY }
+      : { ...next, phase: "apply" };
     if (phase === "repair") return { ...next, phase: "retry" };
     return "conflict";
   }

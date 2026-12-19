@@ -12,18 +12,20 @@ import type { NodeContext } from "@/lib/learning/node/context";
 import { view, type Practice } from "./contract";
 import { readDatabase, writeDatabase } from "./postgres";
 import { teacherCharacterFromMetadata, isTeacherCharacterId, TEACHER_CHARACTER_METADATA_KEY } from "@/lib/teacher/characters";
+import { ownedAttachment } from "./attachment";
 import { uploadRoot, uploadedPdf } from "./uploads";
 import { current, localScope, persist } from "./store";
 import type { InlineBoard } from "./types";
 
 async function activeLesson(service: SupabaseClient, p: Practice) {
   if (p.upload && !await uploadedPdf(p)) return false;
+  if (p.upload?.attachment && (await ownedAttachment(service, p.userId, p.documentId))?.fingerprint !== p.upload.attachment) return false;
   const [{ data: attempt }, { data: document }] = await Promise.all([
     service.from("exam_prep_node_attempts").select("payload")
       .eq("user_id", p.userId).eq("exam_prep_id", p.prepId).eq("node_id", p.nodeId)
       .eq("topic_id", p.topicId).eq("id", p.attemptId).eq("generation_id", p.generationId)
       .eq("status", "active").maybeSingle(),
-    service.from("documents").select("id").eq("id", p.documentId).eq("user_id", p.userId).maybeSingle(),
+    service.from("documents").select("id").eq("id", p.documentId).eq("user_id", p.userId).is("deleted_at", null).maybeSingle(),
   ]);
   if (!document || attempt?.payload?.type !== "lesson" || attempt.payload.building) return false;
   // Do not silently replace any check or ignore additional screens in an ordinary lesson.
@@ -194,9 +196,13 @@ export async function tutorCheckpoint(service: SupabaseClient, userId: string, p
   }[point.phase];
   const level = { unsure: "belirtilmedi", new: "yeni başlıyor", familiar: "biraz biliyor" }[p.general?.level ?? "unsure"];
   const outcomes = [state.answers.apply, state.answers.retry, state.answers.transfer];
+  const gap = outcomes.findLast(a => a?.point != null)?.point;
+  const priorGap = gap == null ? undefined : p.repairs[gap]?.board;
+  const focus = z.object({ title: z.string().min(2).max(64) }).safeParse(priorGap);
   const history = p.upload ? " Sınavsız öğrenme. Öğrencinin beyan ettiği düzey " + level +
     ". Bu derste yanlış sayısı " + outcomes.filter(a => a?.correct === false).length +
     ", doğru sayısı " + outcomes.filter(a => a?.correct).length + "." +
+    (focus.success && !point.prompt ? " Önceki destek konusu " + JSON.stringify(focus.data.title) + "." : "") +
     (state.supportRequested ? " Farklı anlatım istedi." : "") + (state.deferred ? " Bir uygulamayı geçti." : "") : "";
   return "Yalnız öğrenci bu derse dönerse kaldığı adım " + phase + ". Konu " +
     JSON.stringify(point.concept) + ", sayfa " + point.page + "." + history +

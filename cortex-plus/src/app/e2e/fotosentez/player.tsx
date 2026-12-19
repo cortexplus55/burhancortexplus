@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ExternalAnchor } from "@/components/ui/external-anchor";
 import Link from "next/link";
 import { primeBoardAudio } from "@/lib/board/audio-loader";
 import { BoardPlayer } from "@/components/board/board-player";
@@ -10,9 +11,9 @@ import { assess, board, currentPhase, delay, home, identity, initial, key, lesso
 import "./style.css";
 
 const audio = { boardId: identity.prepId, token: "local", endpoint: "/api/e2e/fotosentez" };
-const source = <a className="photo-source" href={identity.document} target="_blank" rel="noopener noreferrer">
-  Fotosentez · PDF s. 1 · §3 ↗
-</a>;
+const source = <ExternalAnchor className="photo-source" href={identity.document} icon>
+  Fotosentez · PDF s. 1 · §3
+</ExternalAnchor>;
 
 function Whiteboard({ focus, close }: { focus?: Focus; close: () => void }) {
   const model = useMemo(() => board(focus), [focus]);

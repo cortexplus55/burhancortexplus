@@ -6,6 +6,7 @@
 
 /** `src/app/e2e/<ad>/page.tsx` sayfaları (parametresiz). */
 export const FIXTURE_PAGES = [
+  "/e2e/fotosentez",
   "/e2e/ana-ekran",
   "/e2e/ana-ekran?hazirlik=1",
   "/e2e/ayarlar",

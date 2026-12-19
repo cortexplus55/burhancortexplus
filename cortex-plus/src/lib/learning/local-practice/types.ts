@@ -13,6 +13,7 @@ export type PracticeView = {
   general?: boolean;
   uploaded?: boolean;
   deferred?: boolean;
+  skipCheck?: boolean;
   teacherName?: string;
   teacherReason?: string;
   reasonText?: string;

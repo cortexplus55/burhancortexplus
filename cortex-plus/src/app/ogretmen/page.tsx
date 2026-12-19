@@ -283,6 +283,7 @@ export default async function OgretmenPage({
   const panel = (
       <ChatPanel
         mobileHome={mobileHome}
+        generalUpload={!!uploadRoot()}
         homeCockpit={cockpit.length ? <HomeCockpit aside={inviteStrip} /> : undefined}
         homeTools={cockpit.length ? <HomeToolsTray /> : undefined}
         variant="parity"

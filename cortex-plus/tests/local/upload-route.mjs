@@ -26,7 +26,10 @@ export function attachUploads(dir, state, fixture) {
     Object.assign(row.prep, prep);
     row.attempt.payload.lesson = lesson;
     row.tables.documents[0].title = p.file;
-    for (const table of tables) state.tables[table].push(...row.tables[table]);
+    for (const table of tables) {
+      if (p.upload.attachment && table === "documents") continue;
+      state.tables[table].push(...row.tables[table]);
+    }
     Object.assign(state, { prep: row.prep, node: row.node, attempt: row.attempt, path: row.path, lessonPath: row.lessonPath });
     state.uploads.set(name, p);
   }
@@ -351,6 +354,22 @@ async function corpusMobile(args, width) {
       await tap("Devam et");
       await see("Şimdi sen açıkla");
       const answer = page.locator(".lp-step textarea");
+      await answer.focus();
+      // Reduced visual area is a keyboard proxy, not native IME evidence.
+      for (const w of [360,390]) {
+        await page.setViewportSize({ width: w, height: 440 });
+        // No scroll helper here. Keeping the focused input visible is the player’s job.
+        await page.waitForFunction(() => {
+          const box = document.querySelector(".lp-step textarea").getBoundingClientRect();
+          const footer = document.querySelector(".lp-step footer").getBoundingClientRect();
+          const top = document.querySelector(".lp-step header").getBoundingClientRect().bottom;
+          return innerHeight === 440 && document.activeElement === document.querySelector(".lp-step textarea") &&
+            box.top >= top - 1 && box.bottom <= footer.top + 1 && footer.bottom <= innerHeight + 1;
+        });
+        if (process.env.CP_CAPTURE) await page.screenshot({ path: join(process.env.CP_CAPTURE, "dar-klavye-" + w + ".png") });
+      }
+      await page.setViewportSize({width,height:800});
+      console.log("PASS focused answer clear of anchored actions at 360/390 × 440 CSS px");
       await answer.fill("alakasız");
       for (let i=0;i<2;i++) {
         await tap("Yanıtı kontrol et");
@@ -405,9 +424,219 @@ async function corpusMobile(args, width) {
   } finally { await context.close(); }
 }
 
+// Real chat UI and normal lesson endpoints. Synthetic QR status, owned Storage
+// object, identity, clock and device voice only. No credentials or paid services.
+async function chatMobile(args, width) {
+  const { browser, base, api, nodeApi } = args;
+  const row = fresh(args, width + 620);
+  row.chat = true;
+  let stalled = false, injected = false, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const phone = width === 390;
+  const fileName = "01-isik-ve-fotosentez.pdf";
+  const buffer = await readFile(join(process.env.CP_PDF_CORPUS, fileName));
+  const manifest = JSON.parse(await readFile(join(process.env.CP_PDF_CORPUS, "manifest.json"), "utf8"));
+  assert.equal(createHash("sha256").update(buffer).digest("hex"), manifest[fileName].sha256);
+  const documentId = randomUUID();
+  const storage_path = row.user.id + "/" + documentId + "/lesson.pdf";
+  const doc = { id: documentId, user_id: row.user.id, file_name: fileName, storage_path,
+    status: "completed", mime_type: "application/pdf", size_bytes: buffer.length, deleted_at: null };
+  if (phone) {
+    row.tables.documents.push(doc);
+    row.storage = { storage_path, buffer, downloads: 0 };
+  }
+  const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true,
+    serviceWorkers: "block", reducedMotion: "reduce" });
+  await context.addCookies([row.cookie]);
+  const requests = [], errors = [];
+  await context.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (![base, api].includes(url.origin)) return route.abort();
+    if (url.pathname === "/api/consent/status")
+      return route.fulfill({ json: { ok: true, missing: [], ageNeeded: false, safetyAsk: false } });
+    if (url.pathname === "/api/uploads/phone-session")
+      return route.fulfill({ json: { token: "fake" } });
+    if (url.pathname === "/api/uploads/phone-session/fake")
+      return route.fulfill({ json: { ready: phone, documentId, fileName } });
+    if (request.method() === "POST") {
+      if (url.pathname === apiPath) requests.push(request);
+      // Deliberately stall the first-question progress response. Only the
+      // transport flags are injected. The actual lesson and checkpoint stay intact.
+      if (!phone && url.pathname === nodeApi) {
+        const { action } = request.postDataJSON();
+        if (!injected && ["start","resume"].includes(action)) {
+          const response = await route.fetch();
+          const data = await response.json();
+          if (data.practice && data.payload?.type === "lesson") {
+            injected = true;
+            data.payload.building = true;
+            data.payload.previewPending = true;
+          }
+          return route.fulfill({ response, json: data });
+        }
+        if (action === "progress") {
+          stalled = true;
+          await gate;
+          return route.abort();
+        }
+      }
+      if (/^\/api\/(ai|documents|tutor|uploads|learning)\//.test(url.pathname) &&
+          ![nodeApi, apiPath, "/api/learning/lesson-timing"].includes(url.pathname)) {
+        errors.push(url.pathname);
+        return route.abort();
+      }
+    }
+    return route.continue();
+  });
+  await context.addInitScript(local => {
+    const voice = { lang: "tr-TR", name: "test", localService: local };
+    window.readAloud = [];
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: class { constructor(text) { this.text = text; } } });
+    Object.defineProperty(window, "speechSynthesis", { value: { cancel() {}, getVoices: () => [voice],
+      speak: u => window.readAloud.push([u.text, u.voice.localService]) } });
+  }, !phone);
+  const page = await context.newPage();
+  page.setDefaultTimeout(9000);
+  page.on("pageerror", e => errors.push(e.message));
+  const tap = name => page.getByRole("button", { name, exact: true }).first().tap();
+  const see = value => page.getByText(value, { exact: true }).first().waitFor();
+  const shot = async name => {
+    assert.deepEqual(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]), [width, width]);
+    if (process.env.CP_CAPTURE) await page.screenshot({path: join(process.env.CP_CAPTURE, name + "-" + width + ".png")});
+  };
+  try {
+    await page.goto(base + "/ogretmen");
+    await page.waitForLoadState("networkidle");
+    await tap("Reddet");
+    await tap("Yeni");
+    await page.locator('[data-plus-item="dosya"]').tap();
+    if (!phone) {
+      const [picker] = await Promise.all([page.waitForEvent("filechooser"), tap("Dosya seç")]);
+      await picker.setFiles({ name: fileName, mimeType: "application/pdf", buffer });
+    }
+    await see("Ders yoluna dönüştür");
+    const composer = page.locator("textarea:visible").first();
+    const intent = "Sınavsız öğrenmek istiyorum, test istemiyorum.";
+    await composer.fill(intent);
+    await page.waitForFunction(() => document.querySelector("textarea:focus")?.value.includes("istemiyorum"));
+    await page.setViewportSize({width,height:480});
+    await page.waitForFunction(() => {
+      const box = document.querySelector("textarea:focus")?.getBoundingClientRect();
+      return box && box.top >= 0 && box.bottom <= innerHeight;
+    });
+    await shot("yazi-alani");
+    await tap("Ders yoluna dönüştür");
+    await see("Ders yolunu seç");
+    await page.setViewportSize({width,height:800});
+    await shot("sohbet-yol");
+    await tap("Sohbete dön");
+    assert.equal(await composer.inputValue(), intent);
+    assert.equal(requests.length, 0);
+    await tap("Ders yoluna dönüştür");
+    await tap("Sınavsız öğren");
+    const chooser = page.getByRole("dialog", { name: "Ders yolunu seç" });
+    assert.ok(await chooser.getByRole("checkbox").isChecked());
+    await chooser.locator("select").selectOption("new");
+    assert.equal(await chooser.locator('input[type=date],input[type=range]').count(), 0);
+    await shot("sohbet-dosya");
+    const [res] = await Promise.all([page.waitForResponse(r => r.url() === base + apiPath), tap("PDF ile öğren")]);
+    assert.equal(res.status(), 200);
+    assert.equal(requests.length, 1);
+    assert.ok(!JSON.stringify(requests[0].headers()).includes(intent));
+    if (phone) {
+      assert.equal(requests[0].headers()["x-source-document"], documentId);
+      assert.equal(requests[0].postDataBuffer(), null);
+    } else assert.deepEqual(requests[0].postDataBuffer(), buffer);
+    await page.getByRole("link", { name: "Derse başla", exact: true }).tap();
+    await see("Kısa anlatım");
+    const [p] = row.uploads.values();
+    assert.equal(p.file, fileName);
+    assert.equal(p.general.level, "new");
+    assert.equal(p.general.teacher, "bilge");
+    assert.equal(p.general.skipCheck, true);
+    // The first render carries an SSR resume, so a genuine revisit is required
+    // to exercise the client's resume transport with pending check flags.
+    if (!phone && !injected) {
+      await page.reload();
+      await see("Kısa anlatım");
+    }
+    assert.equal(row.prep.exam_date, null);
+    assert.equal(row.prep.target_score, null);
+    assert.equal(await page.locator(".lp-step textarea").count(),0);
+    await tap("Dinle · cihaz sesi");
+    if (phone) await see("Yerel Türkçe ses kullanılamıyor. Metinden devam edebilirsin.");
+    else {
+      await see("Dinlemeyi durdur");
+      await page.waitForFunction(() => window.readAloud.length === 1);
+      assert.match(await page.evaluate(() => window.readAloud[0][0]), /ışığın taşıdığı enerji/);
+      await tap("Dinlemeyi durdur");
+    }
+    if (!phone) {
+      assert.equal(injected, true);
+      for (let i = 0; !stalled && i < 50; i++) await new Promise(r => setTimeout(r,100));
+      assert.equal(stalled,true);
+    }
+    await shot("sohbet-anlatim");
+    await tap("Devam et");
+    await see("Çözümlü örnek");
+    release();
+    if (!phone) console.log("PASS real node response with injected previewPending, progress stalled through example");
+    await page.reload();
+    await see("Çözümlü örnek");
+    await tap("Dinle · cihaz sesi");
+    if (!phone) await see("Dinlemeyi durdur");
+    const heard = await page.evaluate(() => window.readAloud);
+    if (!phone) {
+      assert.equal(heard.length, 1);
+      assert.match(heard[0][0], /su vermek tek başına/);
+      assert.ok(heard.every(([, local]) => local));
+    } else assert.deepEqual(heard, []);
+    assert.doesNotMatch(await page.locator(".lp-step").innerText(),/sorusu hazırlanıyor|sınav tarihi/i);
+    await tap("Ölçmeden bitir");
+    await see("Ders tamamlandı");
+    await see("Uygulamayı erteledin. Bu adım ölçülmedi.");
+    await page.reload();
+    await see("Uygulamayı erteledin. Bu adım ölçülmedi.");
+    assert.equal(row.uploads.size,1);
+    if (phone) {
+      assert.equal(p.documentId, documentId);
+      assert.equal(row.storage.downloads,1);
+      const mixed = await context.request.post(base + apiPath, {
+        headers: { Origin: base, "x-source-document": documentId, "x-upload-id": randomUUID() }, data: buffer,
+      });
+      assert.equal(mixed.status(),400);
+      const get = () => context.request.get(base + source(p) + "&prepId=" + p.prepId);
+      assert.deepEqual(await (await get()).body(), buffer);
+      const use = id => context.request.post(base + apiPath, { headers: { Origin: base,
+        "x-upload-id": id, "x-source-document": documentId, "x-lesson-level": "new", "x-skip-check":"1" } });
+      assert.equal((await (await use(p.upload.requestId)).json()).prepId, p.prepId);
+      for (const patch of [{ user_id: randomUUID() }, { deleted_at: new Date().toISOString() },
+        { storage_path: row.user.id + "/other/object.pdf" }, { part_of: randomUUID() },
+        { page_range_end: 2 }, { status: "processing" }]) {
+        const before = { ...doc };
+        Object.assign(doc, patch);
+        assert.equal((await use(randomUUID())).status(),404);
+        assert.equal((await get()).status(),404);
+        for (const key of Object.keys(patch)) delete doc[key];
+        Object.assign(doc, before);
+      }
+      assert.equal(row.storage.downloads,2);
+    }
+    assert.deepEqual(row.billingWrites, []);
+    assert.deepEqual(errors, []);
+    console.log("PASS", width, "Dosyalar → attachment → choice, draft preserved → no test, intro/listen → example, measured=false, 2 reloads",
+      phone ? "mock phone, no local voice, owner/deleted/path/range/retry" : "file chooser, stub local voice");
+  } catch(e) {
+    console.log("STOP chat",width,page.url(),errors,(await page.locator("body").innerText()).slice(-680));
+    if (process.env.CP_CAPTURE) await page.screenshot({path: join(process.env.CP_CAPTURE, "chat-stop-" + width + ".png")});
+    throw e;
+  } finally { release(); await context.close(); }
+}
+
 // Same authenticated upload route, from empty tables, for concurrent retry, ownership and recovery.
 export async function runUploads(args) {
   const { base, dir, nodeApi, fixture } = args;
+  if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await chatMobile(args,width);
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await corpusMobile(args,width);
   const pdf = await readFile("public/ornek/fotosentez-ders-notu.pdf");
   const other = await readFile("tests/fixtures/ccitt-scan-3page.pdf");

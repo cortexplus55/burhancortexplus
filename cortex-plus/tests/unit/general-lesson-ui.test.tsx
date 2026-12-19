@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import content from "../fixtures/general-lesson.json";
-import PracticeSteps from "@/components/parity/exam-node/practice-steps";
+import PracticeSteps from "@/components/parity/practice-steps";
 import { lessonV3Schema } from "@/lib/learning/lesson-v3";
 import { sealLessonV3ForPlay } from "@/lib/learning/lesson-play-v3";
 import type { PracticeView } from "@/lib/learning/local-practice/types";
@@ -78,5 +78,29 @@ it("erken okuma yeni yanıt yazmaz, gecikmeli soru atlandığında puan veya ipu
   expect(skip.getAttribute("href")).toBe("/ogretmen");
   skip.addEventListener("click", (event) => event.preventDefault());
   fireEvent.click(skip);
+  expect(fake).not.toHaveBeenCalled();
+});
+
+it("ilk tahta gecikirse anlatım ve örnek hemen kullanılabilir, geç gelen yanıt adımı değiştirmez", async () => {
+  let reply!: (r: Response) => void;
+  fake.mockReturnValueOnce(new Promise<Response>(resolve => { reply = resolve; }))
+    .mockResolvedValueOnce(Response.json({ practice: { ...initial, uploaded: true, phase: "example", revision: 1, openBoard: false } }));
+  mount({ uploaded: true });
+  expect(screen.queryByText(/sorusu hazırlanıyor/)).toBeNull();
+  expect(screen.getByText(intro)).toBeTruthy();
+  fireEvent.click(screen.getByText("Devam et"));
+  await screen.findByText(solution);
+  reply(Response.json({ board: { model: {}, clips: {} } }));
+  await waitFor(() => expect(fake.mock.calls[0][1].signal.aborted).toBe(true));
+  expect(screen.queryByText("Derse dön")).toBeNull();
+  expect(screen.getByText(solution)).toBeTruthy();
+});
+
+it("ses yoksa açık metin yedeği ve ileri düğmesi kalır", async () => {
+  mount({ openBoard: false, uploaded: true });
+  fireEvent.click(screen.getByText("Dinle · cihaz sesi"));
+  await screen.findByText(/Yerel Türkçe ses kullanılamıyor/);
+  expect(screen.getByText(intro)).toBeTruthy();
+  expect(screen.getByText("Devam et").hasAttribute("disabled")).toBe(false);
   expect(fake).not.toHaveBeenCalled();
 });

@@ -146,6 +146,12 @@ const mock = createServer(async (req, res) => {
     state.auth++;
     return send(user);
   }
+  if (upload && state.storage && url.pathname === "/storage/v1/object/documents/" + state.storage.storage_path &&
+      req.headers.apikey === key && req.method === "GET") {
+    state.storage.downloads++;
+    res.writeHead(200, { "content-type": "application/pdf" });
+    return res.end(state.storage.buffer);
+  }
   if (!url.pathname.startsWith("/rest/v1/") || req.headers.apikey !== key) return send(null, 403);
   if (general && !["HEAD", "GET"].includes(req.method) &&
       /^(exam_prep|create_exam|notification|send_|schedule_|mock_exam|learning_goal)/.test(table)) {
@@ -223,10 +229,11 @@ const mock = createServer(async (req, res) => {
   }
   if (!["HEAD", "GET"].includes(req.method)) return send([]);
   if (table === "feature_flags") return send([{ enabled: url.searchParams.get("key") === "eq.pdf_learning_v2" ||
-    (voice && url.searchParams.get("key") === "eq.teacher.v2"), metadata: {} }]);
+    ((voice || state.chat) && url.searchParams.get("key") === "eq.teacher.v2"), metadata: {} }]);
   if (upload && state.uploads) attachUploads(dir, state, fixture);
   let rows = state.tables[table] ?? [];
   for (const [field, expr] of url.searchParams) {
+    if (expr === "is.null") rows = rows.filter(row => row[field] == null);
     if (expr.startsWith("eq.")) rows = rows.filter((row) => String(row[field]) === expr.slice(3));
     if (expr.startsWith("neq.")) rows = rows.filter((row) => String(row[field]) !== expr.slice(4));
   }

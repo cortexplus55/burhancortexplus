@@ -8,6 +8,14 @@ Yerel çalıştırıcıda telefondaki **+** (erişilebilir adı **Yeni**) veya m
 
 **Sınava hazırlan** mevcut sihirbazı açar. Sihirbaz ilk ekranda tarih ve puan içeren bir taslak yazabildiği için seçim ondan önce yapılır. Mevcut belge kimliği, ders veya sohbet istemi taşıyan bağlantılar kendi akışlarına gider. Yerel katalog olmadan seçim gösterilmez. Sınav oluşturma API’si, sihirbazın tarih ve hedef varsayılanları, eski tarih kurtarma kodu ve ücretlendirme aynı kalır.
 
+### Sohbet eki ve dinleme
+
+Yalnızca yalıtılmış koşuda, öğretmen sohbetinin **Dosyalar** seçeneğine eklenen PDF için **Ders yoluna dönüştür** iki seçenek sunar. Aynı seçim hem ilk ekranda hem devam eden sohbette açılır. İptal edilince metin ve ek korunur. Açık bir “test istemiyorum” isteği **Örnekten sonra soru sorma** seçeneğini işaretler. Öğrenci bunu değiştirebilir. Yükleme isteğine metin eklenmez. Seçim etkinse ilk örneğin ardından **Ölçmeden bitir** sunulur. Ertesi günün isteğe bağlı uygulaması ayrı kalır.
+
+Cihazdan seçilen dosya doğrudan yalıtılmış alıcıya gider. Önden yüklenmiş telefon eki için sunucu yalnız oturum sahibine ait tamamlanmış, silinmemiş, tek parça ve kapsamı daraltılmamış PDF’yi sahiplik denetiminden sonra yerel Storage taklidinden indirir. Bu denemede kaynak kimliği korunur. Ders yeniden açıldığında belge kaydı, sahip, yol, dosya adı, boyutu, konu ve saklanan PDF’nin özeti denetlenir. Aynı yolda aynı boyutla uzaktaki nesne değiştirildiyse bunu ayrıca keşfetmez. Gerçek Storage için değişmez nesne sürümü ve silme politikası ayrıca gerekir. Dosya URL’sinden veya istemcinin bildirdiği bir öğrenci kimliğinden veri alınmaz.
+
+**Dinle · cihaz sesi** ilk anlatımda, örnekte ve onarımda görülebilir. Yalnız yerel Türkçe ses seçilebilir. Ses bulunmazsa metin ve devam düğmesi kalır. Bu seçenek canlı öğretmen görüşmesi açmaz. Öğretmen oturumuna aktarılan bağlamın testi ayrı sunucu kontratını kapsar. Açık ölçüm sırasında ipucu ve yanıt aktarılmaz. Tarihli öğretim sırası ve ücretli araçlar değişmez.
+
 ### İlk kurulum
 
 Uygulama tarayıcı kimliğiyle açılan, dersi olmayan yeni öğrencide “Hangi sınava hazırlanıyorsun?” katmanı dosya seçicinin önüne geliyordu. Bu geçiş yalnız sunucudaki yalıtılmış yükleme kapısı açıkken ve öğrenci henüz hazırlık oluşturmamışsa sunulur. **Sınav seçmeden devam et** mevcut geri dönme davranışını kullanır. Cihazdaki açılış işareti kaydedilir. Profil, öğrenme hedefi ve bildirim izni değiştirilmez. Ardından normal **Not seç** düğmesi kullanılır. Testte açılış işareti önceden yazılmaz. Kapalı durumda önceki sınav sorusu ve tarihli yol korunur.
@@ -16,7 +24,7 @@ Uygulama tarayıcı kimliğiyle açılan, dersi olmayan yeni öğrencide “Hang
 
 - Eski örnek yolu `public/ornek/fotosentez-ders-notu.pdf`. Boyutu 214184 bayt. SHA-256 özeti `7c31bf5c20a681d05e322b4da8a0f0fe31f540135d1a884b872707e9f4efef1f`. Sayfa 1 ve ışığın enerji sağladığı bağıntı Poppler ile kontrol edilir. Yalnızca bu özet için elle hazırlanmış `tests/fixtures/general-lesson.json` kullanılır. Dosyanın adını değiştirmek serbesttir. Diğer dosyalar bu dersi devralamaz. Yükleme üst sınırı 512 KiB.
 - Gerçek Next POST işlemi, oturumdan gelen kullanıcıyı ve isteğe ait UUID’yi kullanır. Başka kullanıcı, tarih, puan, kaynak veya cevap anahtarı gövdeye konmaz. Gövde ham PDF’dir. Dosya adı yalnızca görüntüleme içindir. PDF ve ders kaydı özel bir geçici dizinde birlikte hazırlanıp tek adımda görünür hâle getirilir. Aynı kullanıcı ve istek kimliği aynı kayda döner. Yeni seçim ayrı ders, konu, kaynak, düğüm, oluşturma ve deneme kimlikleri alır.
-- Kaynak bağlantısı, seçilen dosyayı oturum ve ders sahipliği kontrolünden sonra özel, önbelleksiz bir yanıtta açar. Dosya özeti tutmazsa örnek PDF’ye dönülmez. `tests/local/upload-route.mjs` sadece sunucunun yazdığı kayıtları sentetik PostgREST satırlarına çevirir. Başlangıçta dersler ve belge tablosu boştur. Gerçek veritabanına satır yazılmaz.
+- Kaynak bağlantısı, seçilen dosyayı oturum ve ders sahipliği kontrolünden sonra özel, önbelleksiz bir yanıtta açar. Dosya özeti tutmazsa örnek PDF’ye dönülmez. `tests/local/upload-route.mjs` sadece sunucunun yazdığı kayıtları sentetik PostgREST satırlarına çevirir. Başlangıçta ders yoktur. Telefon eki testinde yalnızca asıl PDF’nin sentetik belge kaydı önceden vardır. Gerçek veritabanına satır yazılmaz.
 - Çalıştırıcı mevcut yerel sunucu koşullarına ek olarak geçici dizinde `upload.json` hazırlar. PostgreSQL modu, Vercel, gerçek anahtarlar ve haricî servis adresleriyle bu yol kapalı kalır. Sorgu parametresi yetki vermez. Dosya yolu yalnız sınama içindir. Çalıştırıcı kapanınca test kayıtları silinir. Canlı saklama ya da silme güvencesi yoktur.
 - Tahta kararı, elle açıp kapatma, erken tekrar, ipucusuz yeni sorunun en az 24 saat sonra açılması ve yanıt vermeden geçmenin ölçülmemesi önceki sözleşmeyi kullanır. Tarih, hedef puanı veya sınav geri sayımı kaydedilmez. Ertesi gün kartının yerleşimi hakkında ürün kararı alınmadı.
 
@@ -58,6 +66,8 @@ node tests/local/student-route.mjs --general
 node tests/local/student-route.mjs --closed
 node tests/local/student-route.mjs --practice
 ```
+
+Ek denetimi için `CP_PDF_CORPUS` değerini özel teslimdeki dört PDF ve manifestin bulunduğu `pdf-denetim` dizinine ayarla. Aksi durumda test yalnız yerleşik örnekler üzerinden gider. `CP_PDF_CORPUS=/tam/yol/pdf-denetim node --conditions=react-server tests/local/student-route.mjs --upload` ile çalıştır. Sahte telefon dosya durumu ve yerel ses arayüzü girişleri ile kontrollü bekleyen soru yanıtı kullanılır. 440 CSS piksellik kullanılabilir yükseklik gerçek telefon klavyesini temsil eden bir boyut testidir.
 
 `--upload` hem Playwright hem gerçek HTTP kontrollerini çalıştırır. İsteğe bağlı `CP_CAPTURE` yalnız yerel ekran görüntüleri için bir dizindir. Telefon görünümü 360 ve 390 CSS pikselde Chromium ile taklit edilir. 390 genişliğinde mobil ilk ekranı seçmek için tarayıcı kimliğine uygulama işareti eklenir. Fiziksel cihaz, yerel uygulama köprüsü, iOS WebKit, sistem dosya seçicisi, gerçek Supabase, OCR, serbest PDF’den otomatik ders üretimi, ücretli ses ve bildirim gönderimi kapsam dışındadır.
 

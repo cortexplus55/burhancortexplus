@@ -390,7 +390,34 @@ describe("yazma kapsülü", () => {
     expect(screen.queryByRole("button", { name: "Konuş" })).toBeNull();
   });
 
-  it("sesli mod dışarıdan verilmezse Konuş sohbetin kendi sesli dersini açar: çubuk kapsülün yerine oturur", async () => {
+  it.each([false, true])("PDF için açık seçim, taslak ve sessiz iptal, önceki ileti var %s", async (thread) => {
+    const calls = mockFetch();
+    HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+    const { container } = renderPanel({ teacherV2: true, generalUpload: true,
+      ...(thread ? { initialConversationId: CONV, initialMessages: THREAD } : {}) });
+    const file = new File(["%PDF-synthetic"], "denetim.pdf", { type: "application/pdf" });
+    const picker = container.querySelector('input[type=file][accept*="pdf"]')!;
+    fireEvent.change(picker, { target: { files: [file] } });
+    const box = container.querySelector("textarea.cx-v3-input") as HTMLTextAreaElement;
+    const request = "Sınavsız öğrenmek istiyorum, test istemiyorum.";
+    fireEvent.change(box, { target: { value: request } });
+    await act(async () => {
+      if (thread) fireEvent.keyDown(box, { key: "Enter" });
+      else fireEvent.click(screen.getByRole("button", { name: "Ders yoluna dönüştür" }));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Ders yolunu seç" });
+    expect(within(dialog).getByText(request)).toBeTruthy();
+    expect(within(dialog).getByText("Sınav hazırlığı kur")).toBeTruthy();
+    fireEvent.click(within(dialog).getByText("Sınavsız öğren"));
+    expect((within(dialog).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(dialog).getByText("Sohbete dön"));
+    expect(box.value).toBe(request);
+    expect(screen.getByText("denetim.pdf")).toBeTruthy();
+    expect(calls.filter(c => /\/api\/(?:ai|learning|documents|tutor)\//.test(c.url))).toEqual([]);
+  });
+
+  it("sesli mod dışarıdan verilmezse Konuş sohbetin kendi sesli dersini açar: önce ücret görünür ve mikrofon kapalı kalır", async () => {
     mockFetch();
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD });
     const action = screen.getByRole("button", { name: "Konuş" });
@@ -398,8 +425,11 @@ describe("yazma kapsülü", () => {
     await act(async () => {
       fireEvent.click(action);
     });
-    // Sesli öğretmen parçaları tembel (4 Aralık 2026): çubuk yüklenince kapsülün yerine oturur.
-    await waitFor(() => expect(container.querySelector("section.cx-rv")).not.toBeNull());
+    const preview = await screen.findByRole("dialog", { name: "Sesli öğretmen" });
+    expect(within(preview).getByText("Mikrofon kapalı")).toBeTruthy();
+    expect(within(preview).getByText("Görüşme ücreti")).toBeTruthy();
+    expect(within(preview).getByRole("button", { name: "Konuşmaya başla" })).toBeTruthy();
+    expect(container.querySelector("section.cx-rv")).toBeNull();
     expect(screen.queryByPlaceholderText(V3_PH)).toBeNull();
   });
 
@@ -409,8 +439,11 @@ describe("yazma kapsülü", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Konuş" }));
     });
-    // Sesli öğretmen parçaları tembel (4 Aralık 2026): çubuk yüklenince kapsülün yerine oturur.
-    await waitFor(() => expect(container.querySelector("section.cx-rv")).not.toBeNull());
+    const preview = await screen.findByRole("dialog", { name: "Sesli öğretmen" });
+    expect(within(preview).getByText("Mikrofon kapalı")).toBeTruthy();
+    expect(within(preview).getByText("Görüşme ücreti")).toBeTruthy();
+    expect(within(preview).getByRole("button", { name: "Konuşmaya başla" })).toBeTruthy();
+    expect(container.querySelector("section.cx-rv")).toBeNull();
     expect(screen.queryByText(/Canlı sesli öğretmen Plus'ta\./)).toBeNull();
   });
 
@@ -420,8 +453,11 @@ describe("yazma kapsülü", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Konuş" }));
     });
-    // Sesli öğretmen parçaları tembel (4 Aralık 2026): çubuk yüklenince kapsülün yerine oturur.
-    await waitFor(() => expect(container.querySelector("section.cx-rv")).not.toBeNull());
+    const preview = await screen.findByRole("dialog", { name: "Sesli öğretmen" });
+    expect(within(preview).getByText("Mikrofon kapalı")).toBeTruthy();
+    expect(within(preview).getByText("Görüşme ücreti")).toBeTruthy();
+    expect(within(preview).getByRole("button", { name: "Konuşmaya başla" })).toBeTruthy();
+    expect(container.querySelector("section.cx-rv")).toBeNull();
     expect(screen.queryByText(/Canlı sesli öğretmen için kredin yetmiyor\./)).toBeNull();
   });
 
@@ -685,7 +721,8 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     await waitFor(() => expect(calls.filter((call) => call.url.includes("/api/tutor/tts"))).toHaveLength(1));
     expect(calls.find((call) => call.url.includes("/api/tutor/tts"))!.body?.text).toBe("Işık enerjisi kimyasal enerjiye dönüşür.");
     await waitFor(() => expect(play).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Okumayı durdur" })).toHaveLength(1));
+    // TTS ve metnin ekranda kademeli açılması farklı görevlerde tamamlanır.
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Okumayı durdur" })).toHaveLength(1), { timeout: 3000 });
     // Robot ses yok.
     expect(speak).not.toHaveBeenCalled();
     pause.mockClear();
