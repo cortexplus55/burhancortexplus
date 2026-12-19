@@ -6,6 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fakeSupabase } from "./helpers/query-recorder";
 import { lessonCharacter, studioLesson, tutorCheckpoint } from "@/lib/learning/local-practice/server";
 import sample from "../fixtures/general-lesson.json";
+import type { NodeContext } from "@/lib/learning/node/context";
+import { tutorPracticeContext } from "@/lib/learning/local-practice/tutor";
 import { loadVoiceContext } from "@/lib/tutor/realtime/persist";
 import { initialCheckpoint, practiceSchema, view } from "@/lib/learning/local-practice/contract";
 import { current, localScope, persist, practiceRoot } from "@/lib/learning/local-practice/store";
@@ -102,6 +104,21 @@ it("yardım, atlama ve süreli geri dönüş aynı denemeyi korur", async () => 
   await send(1,"next");
   for (const text of ["bilmiyorum", "uzay", "uzay"]) expect(await send(2,"submit",text)).toBe("unclear");
   expect(await send(2,"help")).toMatchObject({ phase:"repair", evidence:"none", feedback:p.repairs[0].text });
+  const {lesson, prep} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
+  const fake = fakeSupabase(call => {
+    if (call.table === "exam_preps") return {data:prep};
+    if (call.table === "exam_prep_node_attempts") return {data:{payload:{type:"lesson",lesson}}};
+    if (call.table === "exam_prep_topics") return {data:{source_refs:[{documentId:p.documentId,pages:[p.page]}]}};
+    return {data:{id:p.prepId}};
+  });
+  const context = {
+    service: fake.service, kind: "lesson", lessonFormat: 3, teachingV2: true, node: {status:"ready"},
+    userId:user, prepId:p.prepId, nodeId:p.nodeId, topic:{id:p.topicId},
+    topicSourceRefs:[{documentId:p.documentId,pages:[p.page]}],
+  } as unknown as NodeContext;
+  expect(await tutorCheckpoint(context.service,user,p.prepId)).toContain("yanlış sayısı 0");
+  expect(await tutorPracticeContext(context,p.attemptId,p.generationId))
+    .toMatchObject({phase:"repair",signals:{openMistakes:[]}});
   expect(await send(3,"next")).toMatchObject({phase:"retry",prompt:p.retry.check.prompt});
   expect(await send(4,"defer")).toMatchObject({phase:"result", evidence:"none", deferred:true});
   const {state} = await current(root,p);
@@ -172,6 +189,21 @@ it("eşleşen kimlik ve sayfa, değiştirilmiş ders veya sınava çevrilmiş ka
   const service = fake.service as unknown as SupabaseClient;
   const read = () => studioLesson(service,user,p.prepId);
   expect(await read()).not.toBeNull();
+  expect(await read()).not.toHaveProperty("card");
+  const time = 1800000000000;
+  await persist(root, p, {action:"next", revision:0, requestId:randomUUID()}, time);
+  await persist(root, p, {action:"next", revision:1, requestId:randomUUID()}, time);
+  expect(await read()).not.toHaveProperty("card");
+  await persist(root, p, {action:"defer", revision:2, requestId:randomUUID()}, time);
+  const saved = (await current(root,p)).state;
+  const result = await read();
+  expect(result?.card).toEqual({ prompt: sample.problem, solution: sample.solution });
+  expect(result?.evidence).toBe("Ölçülmedi");
+  expect(JSON.stringify(result)).not.toContain(p.transfer.check.prompt);
+  expect((await current(root,p)).state).toEqual(saved);
+  expect(await studioLesson(service,other,p.prepId)).toBeNull();
+  await writeFile(join(root,"clock.json"), String(time + 86400000));
+  expect(await read()).not.toHaveProperty("card");
   for (const [field,value] of Object.entries({exam_type:"AYT",document_id:randomUUID(),target_score:75,exam_date:"2030-01-01"})) {
     const original = prep[field];
     prep[field] = value;
@@ -258,6 +290,27 @@ it.runIf(process.env.CP_PDF_CORPUS)("denetim belgesindeki yanlış, aynı sayfad
   expect(view(p,done,at + 86399999).prompt).toBeUndefined();
   expect(view(p,done,at + 86400000).prompt).toContain("örtülü");
 });
+
+it("aynı biyoloji sayfasında hedef ve düzey birlikte etkili, açık öğretmen tercihi öncelikli", async () => {
+  const bytes = await readFile("tests/fixtures/feature-audit/Biyoloji-Fotosentez-ve-Solunum.pdf");
+  for (const [level, goal, explicit, teacher] of [
+    ["new", "use", undefined, "bilge"],
+    ["familiar", "understand", undefined, "bilge"],
+    ["familiar", "use", undefined, "aras"],
+    ["familiar", "use", "duru", "duru"],
+  ] as const) {
+    const input = { page: 1, level, goal };
+    const key = randomUUID();
+    const prepId = await saveUpload(user, key, filename, bytes, input, {teacher_character: explicit});
+    const saved = (await uploadsFor(user)).find(p => p.prepId === prepId);
+    expect(saved?.general).toMatchObject({ teacher, level, goal });
+    // Retrying one upload must not replace an existing recommendation or preference.
+    expect(await saveUpload(user, key, filename, bytes, input, {teacher_character: "aras"})).toBe(prepId);
+    const replay = (await uploadsFor(user)).find(p => p.prepId === prepId);
+    expect(replay?.general).toEqual(saved?.general);
+    expect(replay?.attemptId).toBe(saved?.attemptId);
+  }
+}, 20_000);
 
 it.runIf(process.env.CP_FLOW_PDFS)("aynı yeni düzeyinde doğrulanmış işleme Aras, karşılaştırmaya Duru", async () => {
   for (const [file, teacher] of [["06-oran.pdf", "aras"], ["05-kaynaklar.pdf", "duru"]]) {

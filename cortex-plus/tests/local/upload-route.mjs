@@ -649,6 +649,7 @@ async function chatMobile(args, width) {
 
 // Same authenticated upload route, from empty tables, for concurrent retry, ownership and recovery.
 export async function runUploads(args) {
+  if (process.argv.includes("--release-check")) return (await import("./release-check.mjs")).releaseCheck(args, fresh);
   if (process.argv.includes("--flow")) return (await import("./lesson-flow.mjs")).lessonFlow(args, fresh);
   const { base, dir, nodeApi, fixture } = args;
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await chatMobile(args,width);
