@@ -67,6 +67,12 @@ export async function notebook({ browser, state, base, api, nodeApi, width, larg
     userAgent:"Mozilla/5.0 (Linux; Android 14) Chrome/129.0.0.0 Mobile CortexPlusApp/1 (android)"});
   await ctx.addCookies([state.cookie]);
   await ctx.addInitScript(() => localStorage.setItem("cp:ders:gorunum","defter"));
+  // Aygıt sesi ilk ölçümlere karışmaz. Listeyi en son, gerçek sayfa açıkken getir.
+  const proof = process.env.CP_NOTEBOOK_VOICE_PROOF;
+  if (proof) {
+    const { installSpeech } = await import("../fixtures/notebook-speech.ts");
+    await ctx.addInitScript(installSpeech, true);
+  }
   const page=await ctx.newPage();
   const cdp=await ctx.newCDPSession(page);
   const errors=[];
@@ -361,6 +367,53 @@ export async function notebook({ browser, state, base, api, nodeApi, width, larg
       assert.equal(await page.locator(".lw-pen.is-on").count(),0);
       assert.equal(events.filter(x=>x==="grade-check").length,2);
       console.log("PASS",tag,"source dialog, back/forward, 2 grades, content gap",report.gap);
+    }
+    if (proof && width <= 430) {
+      await page.evaluate(() => window.enableNotebookVoice());
+      await page.locator(".lw-voice-start").click();
+      await page.locator(".lw-phrase").first().waitFor();
+      assert.equal(await page.locator(".lw-pen.is-on").count(), 0);
+      const anchor = await page.evaluate(isTimeline => {
+        if (isTimeline) {
+          // 16 Nisan, açıklama, 24 Haziran. Tek bir zamanlayıcıyla ilerletme.
+          window.notebookSpeech.at(-1).end();
+          window.notebookSpeech.at(-1).end();
+        }
+        const part = window.notebookSpeech.at(-1);
+        const at = isTimeline ? 0 : (part.text.match(/^\S+\s+/u)?.[0].length ?? 0);
+        part.word(at);
+        return { expected: isTimeline ? "24 Haziran 2018" : part.text.slice(at).split(/\s/u)[0],
+          marked: document.querySelector(".lw-spoken")?.textContent.trim() };
+      }, history);
+      assert.ok(anchor.expected && anchor.marked?.includes(anchor.expected), JSON.stringify(anchor));
+      await page.locator(".lw-pen.is-on").waitFor();
+      if (history) {
+        // Tarihin kalem ucu alttaki açıklamaya değmemeli.
+        const aligned = await page.evaluate(() => {
+          const mark = document.querySelector(".als-timeline .lw-spoken");
+          const nib = document.querySelector(".lw-pen.is-on .lw-pen-body").getBoundingClientRect();
+          const next = mark.nextElementSibling.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(mark);
+          return nib.left >= range.getBoundingClientRect().right && nib.bottom <= next.top + 1;
+        });
+        assert.ok(aligned, "timeline nib must be beside the date, clear of the description");
+      }
+      await page.waitForTimeout(450);
+      const visual = await page.evaluate(() => {
+        const marker = document.querySelector(".lw-spoken").getBoundingClientRect();
+        const bar = document.querySelector(".als-top").getBoundingClientRect();
+        return { visible: marker.top >= bar.bottom && marker.bottom <= innerHeight,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          controls: [...document.querySelectorAll(".lw-voice button")].map(el=>[el.offsetWidth, el.offsetHeight]) };
+      });
+      assert.ok(visual.visible && visual.overflow <= 1 && visual.controls.length === 3 &&
+        visual.controls.every(([w,h])=>w>=44 && h>=44),JSON.stringify(visual));
+      await mkdir(proof,{recursive:true});
+      await page.screenshot({path:join(proof,tag+"-voice.png")});
+      await page.locator(".lw-voice-stop").click();
+      assert.equal(await page.locator(".lw-spoken, .lw-phrase, .lw-pen.is-on").count(),0);
+      console.log("VOICE", tag, JSON.stringify(visual));
     }
     assert.deepEqual(errors,[]);
     assert.deepEqual(state.billingWrites,[]);

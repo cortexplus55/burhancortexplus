@@ -3,6 +3,7 @@
 import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text";
 import { feedback } from "@/lib/feedback/feedback";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
+import { useLocalNotebookVoice, useNotebookVoice } from "./live-notebook/notebook-voice";
 import { Listen } from "./lesson-listen";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -332,7 +333,7 @@ function ExampleBlock({
             <BoardBody text={solution} className="als-solution-body" topicHint={topicHint} />
           ) : null}
           {example.result ? (
-            <p>
+            <p data-lw-narrate>
               <strong>Sonuç: </strong>
               <RichBody text={example.result} topicHint={topicHint} />
             </p>
@@ -364,6 +365,7 @@ function LessonBlocks({
   topicHint,
   idBase,
   expandExample,
+  narrating = false,
   live = false,
 }: {
   blocks: PlayBlock[];
@@ -371,6 +373,8 @@ function LessonBlocks({
   topicHint: string;
   idBase: string;
   expandExample?: boolean;
+  /** Örneği yalnız ses açıkken sözcüklere böl. Sessiz yazımda kart tek parça kalır. */
+  narrating?: boolean;
   /** Canlı Defter: anlatım metni kelime kelime yazılır (kutular tek parça açılır). */
   live?: boolean;
 }) {
@@ -452,7 +456,7 @@ function LessonBlocks({
               </aside>
             );
           case "example":
-            return <ExampleBlock key={key} example={block.example} topicHint={topicHint} expand={expandExample} />;
+            return <LiveWords key={key} on={narrating}><ExampleBlock example={block.example} topicHint={topicHint} expand={expandExample} /></LiveWords>;
           case "exam_trap_card":
             return <ExamTrapCard key={key} trap={block.trap} topicHint={topicHint} />;
           case "memory_hook_card":
@@ -906,6 +910,8 @@ export type LessonBriefOptions = {
 export type LiveNotebookOptions = {
   /** true: adım bu oturumda ilk girişte kendiliğinden yazılır. false: ders başlanmış; metin tam açık gelir. */
   autoplay: boolean;
+  voiceBlocked?: boolean;
+  voicePosition?: string;
 };
 
 /**
@@ -1494,7 +1500,19 @@ export function ExamLessonSteps({
     adjacent.concept && adjacent.concept === first?.concept &&
     adjacent.source?.file === first.source?.file && adjacent.source?.page === first.source?.page
     ? splitAtCheck(adjacent.blocks).before.find(b => b.type === "example") : undefined;
-  const spoken = listenFirst && step.kind === "section" && !step.checkFirst
+  // Yalnız açılmış öğretim. Önce dene sorusunu ve yanıtını asla plana sokma.
+  const hasVoiceText = step.kind === "summary" ? !!step.points.length :
+    step.kind === "section" && (revealed ? step.blocks : beforeCheck).some(block =>
+      block.type === "text" || block.type === "example" ||
+      (block.type === "diagram_card" && (block.diagramKind === "timeline" || block.diagramKind === "process_network")));
+  const localVoice = useLocalNotebookVoice(liveTypeable && language === "tr" && hasVoiceText);
+  const voice = useNotebookVoice(
+    localVoice && !live?.voiceBlocked && !briefOpen && !closeConfirmOpen && !grading &&
+      !(step.kind === "section" && step.checkFirst && !revealed),
+    [stepKey, live?.autoplay, revealed, "heading" in step ? step.heading : "", step.kind === "section" ? step.body : ""].join(":"),
+    liveWriting.beginNarration, live?.voicePosition,
+  );
+  const spoken = !localVoice && listenFirst && step.kind === "section" && !step.checkFirst
     ? (upcomingExample ? [...beforeCheck, upcomingExample] : beforeCheck).flatMap(b => {
         if (b.type === "text") return [b.text];
         if (b.type !== "example") return [];
@@ -1768,6 +1786,11 @@ export function ExamLessonSteps({
     <article
       className={liveOn ? "als als-live" : "als"}
       ref={rootRef}
+      onClickCapture={voice.active ? event => {
+        const el = event.target;
+        if (el instanceof Element && el.closest("button, a, input, textarea, summary") &&
+          !el.closest(".lw-voice, .lw-look")) voice.stop();
+      } : undefined}
       data-gorunum={liveOn ? livePrefs.look : undefined}
     >
       <header className="als-top" ref={topRef}>
@@ -1807,6 +1830,7 @@ export function ExamLessonSteps({
             <span>{countLabel}</span>
             {!guided && readingMinutes != null ? <span className="als-minutes">~{readingMinutes} dk</span> : null}
           </p>
+          {voice.controls}
           {!guided && <p
             className="als-stars"
             title={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
@@ -1818,6 +1842,7 @@ export function ExamLessonSteps({
         </div>
         {closeControl ?? <span className="als-icon als-icon--ghost" aria-hidden />}
       </header>
+      {voice.message && <p className="als-hint" role="status">{voice.message}</p>}
       {toolbarShown ? (
         <div className="als-toolbar">
           {prefaceOn && step.kind !== "overview" ? (
@@ -1835,7 +1860,7 @@ export function ExamLessonSteps({
       {/* Canlı Defter şeridi akışın içinde: düğme satırının altında, kıvılcımın üstünde; hiçbir şeyin üstüne binmez. */}
       {liveOn ? (
         <LiveControls
-          phase={liveWriting.phase}
+          phase={voice.active ? "static" : liveWriting.phase}
           speed={livePrefs.speed}
           look={livePrefs.look}
           onSpeed={livePrefs.setSpeed}
@@ -2019,11 +2044,12 @@ export function ExamLessonSteps({
               source={step.source}
               topicHint={mathTopicHint}
               idBase={`als-d-${index}`}
+              narrating={voice.active}
               live={liveOn}
             />
           ) : null}
 
-          {upcomingExample?.type === "example" && <ExampleBlock example={upcomingExample.example} topicHint={mathTopicHint} expand />}
+          {upcomingExample?.type === "example" && <LiveWords on={voice.active}><ExampleBlock example={upcomingExample.example} topicHint={mathTopicHint} expand /></LiveWords>}
           {step.kind === "example" ? (
             <>
               {step.givens?.length ? (
@@ -2426,6 +2452,7 @@ export function ExamLessonSteps({
                   blocks={splitAtCheck(step.blocks).after}
                   topicHint={mathTopicHint}
                   idBase={`als-d-${index}-after`}
+                  narrating={voice.active}
                   live={liveOn}
                 />
               </div>

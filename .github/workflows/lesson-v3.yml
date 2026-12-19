@@ -81,9 +81,18 @@ jobs:
             sudo apt-get install -y poppler-utils
           fi
           export CP_NOTEBOOK_PDF="$RUNNER_TEMP/student/biology.pdf"
+          export CP_NOTEBOOK_VOICE_PROOF="$RUNNER_TEMP/notebook-voice"
           export CP_NOTEBOOK_SIZES="360,390,430,360+,390+,430+"
           node --conditions=react-server tests/local/student-route.mjs --notebook
           CP_NOTEBOOK_SIZES="$CP_NOTEBOOK_SIZES,900" node --conditions=react-server tests/local/student-route.mjs --notebook --history
+      - name: Ses takibinin kişisel verisiz örnekleri (referans değildir)
+        if: ${{ !cancelled() && steps.notebook.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: notebook-voice
+          path: ${{ runner.temp }}/notebook-voice/*-voice.png
+          if-no-files-found: error
+          retention-days: 3
       - name: Yalnız başarısız denetimin sentetik farkı
         if: failure()
         uses: actions/upload-artifact@v4

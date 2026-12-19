@@ -39,6 +39,7 @@ export function RichBody({ text, topicHint = "", inline = false }: { text: strin
           return (
             <Tag
               key={`m-${segIndex}`}
+              data-lw-math={live ? segment.value : undefined}
               className={
                 live
                   ? segment.display

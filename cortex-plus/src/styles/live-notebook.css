@@ -564,3 +564,50 @@
     transition: none;
   }
 }
+
+/* Ses, yazımdan bağımsız ikinci bir saat başlatmaz. Sabit sayaç satırı
+   duraklatmayı elle kaydırdıktan sonra da ulaşılabilir tutar. */
+.als-live .lw-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex: none;
+  background: var(--cx-bg-2);
+  border-radius: 999px;
+}
+.als-live .lw-voice .lw-btn {
+  padding-inline: 0.375rem;
+  color: var(--cx-text-primary);
+}
+.als-live .lw-voice .lw-voice-start {
+  padding-inline: 0.75rem;
+}
+.als-live .als-top-meta:has(.lw-voice) {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+.als-live .lw-narrating .lw-phrase {
+  background-color: color-mix(in srgb, var(--lw-hl-term) 52%, transparent);
+  border-radius: 0.2em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.als-live .lw-narrating .lw-spoken {
+  text-decoration: underline solid var(--lw-pen-body) 0.12em;
+  text-underline-offset: 0.2em;
+}
+.als-live .lw-narrating .lw-pen {
+  transition: none;
+}
+.als-live .lw-narrating .lw-pen.is-on {
+  opacity: 1;
+}
+/* Sabit uç sözcüğün altında kalır. Bir sonraki sözcüğü kapatmaz. */
+.als-live .lw-narrating .lw-pen svg {
+  transform: rotate(47deg) scale(0.65);
+  filter: none;
+}
+
+.als-live .lw-narrating .lw-pen.lw-pen-beside svg {
+  transform: scale(0.9);
+}
