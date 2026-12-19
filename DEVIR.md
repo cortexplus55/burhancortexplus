@@ -1,6 +1,6 @@
 # Cortex Plus: proje devir belgesi
 
-**Son güncelleme:** 18 Aralık 2026 (bekleyen göçlerin hepsi canlıda; bayrak kararları) · **main:** `d6e0d1a6`
+**Son güncelleme:** 19 Aralık 2026 (öğretmen geri bildirimi) · **main:** `9d05e679`
 
 Bu belge işi devralan kişinin (ya da oturumun) ilk okuyacağı yerdir: proje ne durumda, ne bekliyor, neye onay gerekiyor.
 Kuralların ve geçmiş kararların tamamı `AGENTS.md`'dedir; bu belge onun yerine geçmez, bugünkü durumu özetler.
@@ -32,6 +32,7 @@ uygulanır (`supabase db push` kullanılmaz).
 
 | PR | Ne | Durum |
 |---|---|---|
+| #900 | Ders ve sohbetlerde atlama, yardım ve kısmi yanıt | Taslak. Sesli ve yazılı yönergeler ortak. Fiziksel telefon ve canlı sağlayıcı kabulü bekliyor |
 | #837 | Gece yedeğinin güvenliği (açık anahtarla şifreleme, özel kova) | **Birleşmez**: yedekleme mimarisi kararını bekliyor (Supabase Pro + Supabase ve GitHub dışında bağımsız depo önerildi). Şifreleme kısmı kalır, hedef değişir |
 | #880 | A8 + U4: tahta çapaları (bayrak kapalı), 0,75 hız, şema yedeği | CI yeşil; **en son birleşir**: gerçek telefonda tahta testi bekliyor |
 | #854–#861 | Bağımlılık güncellemeleri (otomatik) | Tek tek değerlendirilecek; büyük sürüm atlamaları ayrı iş |

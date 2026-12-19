@@ -23,12 +23,14 @@ export async function saveAction(context: NodeContext): Promise<NextResponse> {
     .eq("id", attemptId)
     .eq("user_id", userId)
     .maybeSingle();
+  const answers = { ...applyAnswerLocks((current?.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}) };
+  delete answers.__lessonMeaningV1;
   const saved = await saveAnswersRpc(service, {
     userId,
     attemptId,
     generationId,
     expectedVersion: contentVersion,
-    answers: applyAnswerLocks((current?.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}),
+    answers,
     cursorIndex: parsed.data.cursorIndex,
   });
   if (!saved.ok) {

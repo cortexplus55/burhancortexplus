@@ -2439,6 +2439,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     payload,
     setPayload,
     attemptId,
+    generationId,
     index,
     setIndex,
     tutorMessages,

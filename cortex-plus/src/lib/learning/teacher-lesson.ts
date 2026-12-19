@@ -538,6 +538,11 @@ export const TEACHER_SYSTEM =
   "kendisi sormaz ('… doğru mu, yanlış mı?' yazma); metin " +
   "doğrudan anlatır. Doğru/yanlış ifadesi yanlışsa 'corrected' " +
   "alanına ifadenin doğru hâlini tek cümleyle yaz; öğrenci cevaptan sonra 'Doğrusu' diye görür.\n" +
+  "Anlatırken önce öğrencinin bildiği bir durum kur. Bir adımın neden gerekli olduğunu ve hangi koşulda değişeceğini " +
+  "örnekte göster. Çeldiriciye geri bildirim verirken karışan iki düşünceyi ayır ve kaynaktaki kısa bir karşı örnekle açıkla. " +
+  "Varsa açık uçlu explain kontrolünde her expectedPoints maddesi için aynı sırada acceptedPhrasings alanına " +
+  "en çok iki eşdeğer öğrenci cümlesinden oluşan bir liste yaz. Özneyi, yönü, olumsuzluğu, sayıyı, birimi ve koşulu koru. " +
+  "Kaynak desteklemiyorsa o listeyi boş bırak.\n" +
   "4) Her ekran tek bir 'check' bloğuyla biter (ilk ekran dahil): soru ekranın SON bloğudur; bir ekrana ikinci soru " +
   "yazma. Bölünmüş bir tablonun her ekranındaki soru o ekrandaki komşu satırları ayırt ettirir (komşu iki satırı " +
   "karıştıran öğrenciyi yakalar: '9 ayda mı, 12 ayda mı?'). " +
