@@ -6,6 +6,8 @@ import { decideNext } from "@/lib/learning/decide-next";
 import { teacherCharacter, TEACHER_CHARACTER_IDS, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { nearDuplicate } from "@/lib/learning/item-dedup";
 import type { PracticeView } from "./types";
+import type { MeaningReader } from "../answer-meaning";
+import { resolveLocalMeaning } from "./local-meaning";
 
 const id = z.string().uuid();
 const label = z.string().trim().min(2).max(160);
@@ -136,6 +138,23 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
 }
 
 export function advance(p: Practice, state: Checkpoint, cmd: Command, now: number): Checkpoint | "unclear" | "conflict" {
+  return advanceChecked(p, state, cmd, now);
+}
+
+export async function advanceWithMeaning(p: Practice, state: Checkpoint, command: Command, now: number, reader?: MeaningReader) {
+  const cmd = { ...command };
+  const initial = advance(p, state, cmd, now);
+  if (initial !== "unclear" || cmd.action !== "submit" || !cmd.text || cmd.text.trim().length > 600) return initial;
+  const { phase } = view(p, state, now);
+  if (phase !== "apply" && phase !== "retry" && phase !== "transfer") return initial;
+  const decision = await resolveLocalMeaning(p, phase, cmd, reader);
+  if (!decision) return initial;
+  return advanceChecked(p, state, cmd, now, { correct: decision.correct, point: decision.repairPoint ?? 0 });
+}
+
+// Only this module can supply a verified result. A command never carries a grade.
+function advanceChecked(p: Practice, state: Checkpoint, cmd: Command, now: number,
+  verified?: { correct: boolean; point: number }): Checkpoint | "unclear" | "conflict" {
   if (cmd.revision !== state.revision) return "conflict";
   const { phase } = view(p, state, now);
   const next = { ...state, revision: state.revision + 1 };
@@ -159,10 +178,10 @@ export function advance(p: Practice, state: Checkpoint, cmd: Command, now: numbe
     if (phase === "repair") return { ...next, phase: "retry" };
     return "conflict";
   }
-  if (phase !== "apply" && phase !== "retry" && phase !== "transfer") return "conflict";
+  if (cmd.action !== "submit" || (phase !== "apply" && phase !== "retry" && phase !== "transfer")) return "conflict";
   const text = cmd.text?.trim();
   if (!text || text.length > 600 || (p.upload && /[?？]/u.test(text))) return "unclear";
-  const outcome = grade(p[phase], text);
+  const outcome = grade(p[phase], text) ?? verified;
   if (!outcome) return "unclear";
   next.answers = { ...state.answers, [phase]: {
     at: now, correct: outcome.correct, ...(!outcome.correct ? { point: outcome.point } : {}),

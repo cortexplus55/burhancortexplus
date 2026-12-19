@@ -2,7 +2,8 @@ import "server-only";
 import { createHash, createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { advance, view, type Checkpoint, type Command, type Practice } from "./contract";
+import { advanceWithMeaning, view, type Checkpoint, type Command, type Practice } from "./contract";
+import type { MeaningReader } from "../answer-meaning";
 import { localDatabase } from "./gate";
 
 const timestamp = z.number().int().positive().safe();
@@ -53,7 +54,7 @@ export async function readDatabase(service: SupabaseClient, p: Practice) {
   return state === "conflict" ? null : state;
 }
 
-export async function writeDatabase(service: SupabaseClient, p: Practice, state: Checkpoint, cmd: Command) {
+export async function writeDatabase(service: SupabaseClient, p: Practice, state: Checkpoint, cmd: Command, reader?: MeaningReader) {
   const key = localDatabase();
   if (!key || cmd.revision > state.revision) return "conflict";
   // A per-run server key prevents offline guessing of short answers from a stored digest.
@@ -63,7 +64,7 @@ export async function writeDatabase(service: SupabaseClient, p: Practice, state:
   const command: Record<string, unknown> = { action, requestId, revision, hash };
   if (cmd.revision === state.revision) {
     // Reuse the protected grader. Only the database assigns timestamps and adjudicates races.
-    const proposed = advance(p, state, cmd, 0);
+    const proposed = await advanceWithMeaning(p, state, cmd, 0, reader);
     if (typeof proposed === "string") return proposed;
     if (action === "submit") {
       const phase = view(p, state, 0).phase;

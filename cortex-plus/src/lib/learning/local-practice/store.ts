@@ -3,7 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { advance, initialCheckpoint, practiceSchema, view, type Checkpoint, type Command, type Practice } from "./contract";
+import { advanceWithMeaning, initialCheckpoint, practiceSchema, view, type Checkpoint, type Command, type Practice } from "./contract";
+import type { MeaningReader } from "../answer-meaning";
 import { localDatabase, practiceRoot } from "./gate";
 import { uploadsFor } from "./uploads";
 
@@ -49,12 +50,12 @@ export async function current(root: string, p: Practice) {
   return { state: entries.at(-1)?.state ?? initialCheckpoint, entries };
 }
 
-export async function persist(root: string, p: Practice, cmd: Command, now: number) {
+export async function persist(root: string, p: Practice, cmd: Command, now: number, reader?: MeaningReader) {
   const { state, entries } = await current(root, p);
   const fingerprint = digest([cmd.action, cmd.revision, cmd.text ?? "", ...(cmd.teacher ? [cmd.teacher] : [])]);
   const prior = entries.find((row) => row.requestId === cmd.requestId);
   if (prior) return prior.fingerprint === fingerprint ? view(p, state, now) : "conflict";
-  const next = advance(p, state, cmd, now);
+  const next = await advanceWithMeaning(p, state, cmd, now, reader);
   if (typeof next === "string") return next;
   const entry: Entry = { state: next, requestId: cmd.requestId, fingerprint };
   const temp = join(root, randomUUID() + ".tmp");
