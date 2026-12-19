@@ -81,9 +81,13 @@ export const selectionSchema = z.object({
 });
 type Selection = z.infer<typeof selectionSchema>;
 
-function guide(method: NonNullable<Practice["general"]>["method"], metadata: Record<string, unknown>) {
+function guide(method: NonNullable<Practice["general"]>["method"], metadata: Record<string, unknown>,
+  level: Selection["level"], goal: Selection["goal"]) {
   const preferred = z.enum(TEACHER_CHARACTER_IDS).safeParse(metadata[TEACHER_CHARACTER_METADATA_KEY]);
   if (preferred.success) return { teacher: preferred.data, reason: "Ayarlarındaki öğretmen tercihini kullanıyoruz." };
+  if (method === "contrast" && level === "familiar" && goal === "use") {
+    return { teacher: "aras", reason: "Konuyu biraz biliyor ve uygulamak istiyorsun. Aras iki görevi kısa bir örnekle ayıracak." };
+  }
   if (method === "scale") return { teacher: "aras", reason: "Aras iki miktarın nasıl birlikte değiştiğini adım adım gösterecek." };
   if (method === "narrative") return { teacher: "duru", reason: "Duru aynı olayı farklı anlatımlardan karşılaştıracak." };
   return { teacher: "bilge", reason: method === "contrast" ? "Bilge birbirine karışan iki görevi ayıracak." : "Bilge temel fikri açıklayacak." };
@@ -130,7 +134,7 @@ export async function saveUpload(userId: string, requestId: string, file: string
     const definition = practiceSchema.parse({
       ...data.definition, userId, documentId: attached?.documentId ?? randomUUID(), prepId: randomUUID(), topicId: randomUUID(),
       nodeId: randomUUID(), generationId: randomUUID(), attemptId: randomUUID(),
-      general: { ...general, ...guide(general.method, metadata), level, goal, listen, ...(skipCheck ? { skipCheck } : {}) },
+      general: { ...general, ...guide(general.method, metadata, level, goal), level, goal, listen, ...(skipCheck ? { skipCheck } : {}) },
       file, sourceHref: undefined, upload: { requestId, sha256, attachment: attached?.fingerprint },
     });
     const prep = { id: definition.prepId, user_id: userId, exam_type: "local_general",

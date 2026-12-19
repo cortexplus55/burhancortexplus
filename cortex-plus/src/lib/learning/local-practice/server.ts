@@ -37,9 +37,12 @@ async function activeLesson(service: SupabaseClient, p: Practice) {
   const parsed = lessonV3Schema.safeParse(attempt.payload.lesson);
   if (!parsed.success || (p.upload && !await matchesUpload(p, parsed.data))) return false;
   const screens = parsed.data.screens;
-  return screens.length === 2 && screens.every((s) =>
+  if (screens.length !== 2 || !screens.every((s) =>
     s.concept === p.concept && s.source?.file === p.file && s.source?.page === p.page &&
-    s.blocks.length === 1) && screens[0].blocks[0].type === "text" && screens[1].blocks[0].type === "example";
+    s.blocks.length === 1) || screens[0].blocks[0].type !== "text") return false;
+  const block = screens[1].blocks[0];
+  if (block.type !== "example") return false;
+  return { prompt: block.example.prompt, solution: block.example.solution };
 }
 
 function matchesSource(p: Practice, refs: unknown) {
@@ -166,9 +169,10 @@ async function uploadedContext(service: SupabaseClient, userId: string, prepId: 
   const matches = scope?.lessons.filter(p => p.upload && p.prepId === prepId);
   if (!scope || !matches || matches.length !== 1) return null;
   const p = matches[0];
-  if (!await authorizedLesson(service, userId, p)) return null;
+  const example = await authorizedLesson(service, userId, p);
+  if (!example) return null;
   const { state } = await current(scope.root, p);
-  return { p, point: view(p, state, scope.now) };
+  return { p, example, point: view(p, state, scope.now) };
 }
 
 export async function lessonCharacter(service: SupabaseClient, userId: string, prepId: string | null | undefined,
@@ -189,7 +193,10 @@ export async function studioLesson(service: SupabaseClient, userId: string, prep
     none: "Henüz doğrulanmış yanıt yok", initial: "İlk uygulama doğru",
     after_repair: "Tekrardan sonra doğru", delayed: "Gecikmeli uygulama doğru", review: "Tekrar öneriliyor",
   }[point.evidence];
-  return { title: p.concept, page: p.page, evidence: point.deferred && !Object.keys(point.outcomes ?? {}).length
+  // Reuse only the worked example. Never expose a check or its rubric,
+  // or offer a reminder while an independent answer is due.
+  const review = point.phase === "result" || point.phase === "report";
+  return { title: p.concept, page: p.page, ...(review ? { card: ctx.example } : {}), evidence: point.deferred && !Object.keys(point.outcomes ?? {}).length
     ? "Ölçülmedi" : evidence, reason: point.reasonText,
     href: "/deneme-sinavlari/" + p.prepId + "/dugum/" + p.nodeId };
 }

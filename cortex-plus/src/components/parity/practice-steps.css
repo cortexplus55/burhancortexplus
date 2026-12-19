@@ -6,6 +6,7 @@
 }
 .lp-step > *:not(dialog) { width: min(100%, 44rem); margin-inline: auto; padding: 1rem 1.2rem; }
 .lp-step > header { display: flex; align-items: center; justify-content: space-between; gap: .8rem; font-size: .95rem; }
+.lp-step > header a { min-width: 44px; flex-shrink: 0; white-space: nowrap; }
 .lp-step > article { overflow: auto; }
 .lp-step h1 { margin: 1.2rem 0; font-size: clamp(1.5rem, 6vw, 2rem); line-height: 1.22; font-weight: 750; }
 .lp-step h2 { font-weight: 700; }

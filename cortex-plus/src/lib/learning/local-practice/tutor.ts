@@ -17,7 +17,8 @@ export async function tutorPracticeContext(context: NodeContext, attemptId: stri
     p.topicId === context.topic?.id && p.attemptId === attemptId && p.generationId === generationId);
   if (!lesson) return null;
   const signals: Pick<TutorContextSignals, "openMistakes"> = {
-    openMistakes: practice.phase === "repair" ? [{
+    // A request for another explanation also enters repair without an answer.
+    openMistakes: practice.phase === "repair" && !practice.assisted ? [{
       topicLabel: lesson.concept, question: lesson.apply.check.prompt, wrongCount: 1,
     }] : [],
   };
