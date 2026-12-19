@@ -86,7 +86,8 @@ export function parseNumberResponse(text: string, expected: string, prompt: stri
   if (unit && !/^[\p{L}°%₺$€μ]/u.test(unit)) return unclear;
   if (!tail || (!unit && askedQuantity(prompt, tail))) return result(given[1]);
   const unitNames: Record<string, string> = {
-    metre: "m", kilometre: "km", santimetre: "cm", milimetre: "mm", kilogram: "kg", gram: "g",
+    metre: "m", kilometre: "km", santimetre: "cm", santim: "cm", milimetre: "mm", kilogram: "kg", gram: "g",
+    metrekare: "m²", santimetrekare: "cm²", metreküp: "m³", santimetreküp: "cm³",
     saniye: "s", milisaniye: "ms", litre: "L", mililitre: "mL", volt: "V", watt: "W", amper: "A",
   };
   if (unit && unitNames[tail.toLocaleLowerCase("tr")] === unit) return result(given[1] + " " + unit);

@@ -66,4 +66,16 @@ describe("Öğretim ve not ayrı kalır", () => {
     input.student = q.join(" ");
     expect(verify("opposite")).toBeNull();
   });
+  it("uzunluğu birim kare ve küp sayısıyla karıştırmaz", () => {
+    const verify = (point: string, student: string) => parseMeaning({
+      question: "Şeklin ölçüsü nedir?", criteria: [point], source: point, student,
+    }, { clean: true, items: [{ relation: "same", studentQuote: student, referenceQuote: point }] });
+    expect(verify("Çevre 24 cm", "Çevre toplam 24 santim.")?.correct).toBe(true);
+    expect(verify("Alan 32 cm²", "İçine 32 tane bir santimetrekarelik kare sığar.")?.correct).toBe(true);
+    expect(verify("Hacim 7 m³", "7 adet bir metreküplük küp var.")?.correct).toBe(true);
+    for (const change of ["bir metrekarelik kare", "iki santimetrekarelik kare", "bir santimetreküplük küp",
+      "bir santimetrelik kare", "bir santimetrekarelik küp"]) {
+      expect(verify("Alan 32 cm²", "İçine 32 tane " + change + " sığar.")).toBeNull();
+    }
+  });
 });

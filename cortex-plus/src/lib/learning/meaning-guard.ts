@@ -2,7 +2,7 @@ import { spokenNumber } from "./number-response";
 
 const english = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
 const units: Record<string, string> = {
-  metre: "m", kilometre: "km", santimetre: "cm", milimetre: "mm", kilogram: "kg", gram: "g",
+  metre: "m", kilometre: "km", santimetre: "cm", santim: "cm", milimetre: "mm", kilogram: "kg", gram: "g",
   saniye: "s", litre: "L", mililitre: "mL", volt: "V", watt: "W", amper: "A",
   meter: "m", centimeter: "cm", millimeter: "mm", kilometer: "km", second: "s", liter: "L",
 };
@@ -45,7 +45,14 @@ function quantities(tokens: string[], question: string, allowWords = false) {
         i += phrase.length - parsed.length;
       }
     }
-    values.push((tokens[i-1] === "%" ? "%" : "") + value + "/" + measurement(tokens.slice(i+1, i+4), question));
+    // N one-unit tiles represent N square units. Bind size, dimension and
+    // shape together. Never treat a length or multi-unit tile as a unit area.
+    const pieces = tokens.slice(i + 1, i + 5).join(" ").toLocaleLowerCase("tr")
+      .match(/^(?:tane|adet) bir ((?:mili|santi|kilo)?metre)(karelik kare|küplük küp)$/u);
+    const unit = pieces ? units[pieces[1]] + (pieces[2] === "karelik kare" ? "²" : "³")
+      : measurement(tokens.slice(i + 1, i + 4), question);
+    values.push((tokens[i-1] === "%" ? "%" : "") + value + "/" + unit);
+    if (pieces) i += 4;
   }
   return values;
 }
