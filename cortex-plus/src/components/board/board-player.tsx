@@ -62,6 +62,8 @@ export type BoardPlayerProps = {
   onFollowUp?: (question: string) => void;
   /** Kapat düğmesi (verilmezse `closeHref` bağlantısı). */
   onClose?: () => void;
+  onInterrupt?: () => void;
+  suspended?: boolean;
   /** PNG ve hikâye kartı (tarayıcıda tuval). */
   onExport?: (kind: "png" | "story", model: BoardModel, extras: readonly BoardElement[]) => void;
   /** Örnek tahta rozeti. */
@@ -116,7 +118,7 @@ const LETTERS = ["A", "B", "C"];
 /** Öğrenci tahtayı kendisi kaydırınca kalem izlemesinin bekleme süresi. */
 const USER_SCROLL_HOLD_MS = 4_000;
 
-export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onExport, demo = false, notice = null }: BoardPlayerProps) {
+export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, suspended = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
   const playbackRef = useRef<BoardPlayback | null>(null);
   if (!playbackRef.current) playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
   const playback = playbackRef.current;
@@ -431,6 +433,9 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
 
   // Klavye: boşluk oynat/duraklat (yazı alanında değilken); Escape menüyü kapatır.
   useEffect(() => {
+    // An interrupted board remains mounted so the drawing can resume. It must
+    // not consume tutor keystrokes or restart hidden audio behind the call.
+    if (suspended) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -447,7 +452,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen, togglePlay]);
+  }, [menuOpen, togglePlay, suspended]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -488,6 +493,10 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
           <p className="cx-board-title">{BOARD_COPY.title}</p>
           {demo ? <span className="cx-board-badge">{BOARD_COPY.demoKicker}</span> : null}
         </div>
+        {onInterrupt && <button type="button" className="lp-interrupt" onClick={() => {
+          if (!paused && !ended) togglePlay();
+          onInterrupt();
+        }}>Araya gir</button>}
         {onClose ? (
           <button type="button" className="cx-board-icon" aria-label={BOARD_COPY.close} onClick={onClose}>
             <X aria-hidden />

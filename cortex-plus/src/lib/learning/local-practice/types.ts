@@ -1,3 +1,4 @@
+import type { TeacherCharacterId } from "@/lib/teacher/characters";
 import type { BoardModel } from "@/lib/board/model";
 
 // No prompts or answer keys for future steps cross this boundary.
@@ -15,6 +16,12 @@ export type PracticeView = {
   deferred?: boolean;
   skipCheck?: boolean;
   teacherName?: string;
+  teacherId?: TeacherCharacterId;
+  override?: TeacherCharacterId;
+  listen?: boolean;
+  opening?: string;
+  outcomes?: Partial<Record<"apply" | "retry" | "transfer", boolean>>;
+  assisted?: boolean;
   teacherReason?: string;
   reasonText?: string;
   openBoard?: boolean;

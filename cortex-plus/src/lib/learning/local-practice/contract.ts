@@ -3,7 +3,7 @@ import { z } from "zod";
 import { gradeSectionCheck } from "@/lib/learning/lesson-play";
 import { sectionCheckSchema } from "@/lib/learning/teaching-standards";
 import { decideNext } from "@/lib/learning/decide-next";
-import { teacherCharacter } from "@/lib/teacher/characters";
+import { teacherCharacter, TEACHER_CHARACTER_IDS, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { nearDuplicate } from "@/lib/learning/item-dedup";
 import type { PracticeView } from "./types";
 
@@ -24,7 +24,9 @@ export const practiceSchema = z.object({
   upload: z.object({ requestId: id, attachment: z.string().regex(/^[a-f0-9]{64}$/).optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
   // Present only in a local, explicitly authored general-learning manifest.
   general: z.object({ teacherBoard: z.boolean(), skipCheck: z.boolean().optional(), level: z.enum(["unsure", "new", "familiar"]).optional(),
-    teacher: z.enum(["aras", "bilge", "duru"]).optional(), reason: label.optional() }).optional(),
+    teacher: z.enum(TEACHER_CHARACTER_IDS).optional(), reason: label.optional(),
+    method: z.enum(["scale", "contrast", "narrative"]).optional(),
+    goal: z.enum(["understand", "use", "compare"]).optional(), listen: z.boolean().optional() }).optional(),
   board: z.unknown().optional(),
   repairs: z.array(z.object({ text: z.string().trim().min(8).max(600), board: z.unknown().optional() })).min(1).max(4),
   apply: task, retry: task, transfer: task,
@@ -38,11 +40,12 @@ export const practiceSchema = z.object({
 }, "Bağımsız sorular ve her ölçüt için onarım gerekli");
 
 export type Practice = z.infer<typeof practiceSchema>;
-export type Command = { action: "next" | "submit" | "help" | "defer"; requestId: string; revision: number; text?: string };
+export type Command = { teacher?: TeacherCharacterId | "auto"; action: "teacher" | "next" | "submit" | "help" | "defer"; requestId: string; revision: number; text?: string };
 export type Checkpoint = {
   revision: number;
   phase: "intro" | "example" | "apply" | "repair" | "retry" | "result" | "report";
   answers: Partial<Record<"apply" | "retry" | "transfer", { correct: boolean; at: number; point?: number }>>;
+  teacher?: TeacherCharacterId;
   supportRequested?: boolean;
   deferred?: boolean;
   completedAt?: number;
@@ -81,7 +84,14 @@ function grade(item: Practice["apply"], text: string) {
 // exam, test score or plan entitlement. Supply only the real node and review.
 function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, now: number) {
   if (!p.upload || !p.general) return {};
-  const { teacher, reason } = p.general;
+  const { level, goal, listen, method } = p.general;
+  const teacher = state.teacher ?? p.general.teacher;
+  const reason = state.teacher ? "Bu ders için seçtiğin öğretmenle ilerliyoruz." : p.general.reason;
+  const opening = method === "contrast" ? "Işığın görevini ve şekerin hangi maddelerden yapıldığını ayıralım." :
+    method === "scale" ? "İki miktarın nasıl birlikte değiştiğini izleyelim." :
+    method === "narrative" ? "Olayı yaşayanla sonradan yorumlayanı ayıralım." : "";
+  const detail = level === "new" ? " Her adımı tek tek ele alalım." :
+    level === "familiar" ? " Bildiğin noktaları kısa tutalım." : "";
   const decision = decideNext({
     today: new Date(now).toISOString().slice(0, 10), examDate: null, paidPlan: false,
     nodes: [{ id: p.nodeId, kind: "lesson", title: p.concept, topicId: p.topicId, sortOrder: 0,
@@ -90,7 +100,8 @@ function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, 
     states: new Map(), lastTestUnitId: null, reviewsDue: phase === "transfer" ? 1 : 0,
   });
   const reasonText = decision.rule === "reviews_due" ? "En az bir gün geçti. Yeni bir durumda yardımsız dene." : {
-    intro: "Önce sayfadaki ana fikri birlikte anlayalım.",
+    intro: goal === "use" ? "Günlük hayatta kullanmak için önce kuralı görelim." :
+      goal === "compare" ? "Karşılaştırma için önce temel ayrımı tanıyalım." : "Önce sayfadaki ana fikri birlikte anlayalım.",
     example: "Şimdi fikrin nasıl kullanıldığını görelim.",
     apply: "İstersen kendi başına dene. Geçersen yanıt kaydetmeyiz.",
     repair: state.supportRequested ? "Yardım istedin. Farklı bir yoldan bakalım." : "Karışan noktayı farklı bir yoldan inceleyelim.",
@@ -101,9 +112,13 @@ function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, 
     transfer: "Yardımsız yeni bir örnek deneyebilirsin.",
     report: state.answers.transfer?.correct ? "Bu konu için yeni bir kanıtın var." : "Tekrar için çözümlü örneğe dönebilirsin.",
   }[phase];
-  return { uploaded: true, teacherName: teacherCharacter(teacher).name, reasonText,
+  const outcomes = Object.fromEntries(Object.entries(state.answers).map(([key, a]) => [key, a.correct]));
+  return { uploaded: true, teacherName: teacherCharacter(teacher).name, teacherId: teacherCharacter(teacher).id,
+    override: state.teacher, listen, reasonText,
+    ...(phase === "intro" && opening ? { opening: opening + detail } : {}),
+    ...(phase === "result" || phase === "report" ? { outcomes, assisted: state.supportRequested } : {}),
     ...(phase === "example" && p.general.skipCheck ? { skipCheck: true } : {}),
-    ...(phase === "intro" && reason ? { teacherReason: reason } : {}),
+    ...(reason ? { teacherReason: reason } : {}),
     ...(phase === "result" && state.deferred ? { deferred: true } : {}) };
 }
 
@@ -134,6 +149,11 @@ export function advance(p: Practice, state: Checkpoint, cmd: Command, now: numbe
   if (cmd.revision !== state.revision) return "conflict";
   const { phase } = view(p, state, now);
   const next = { ...state, revision: state.revision + 1 };
+  if (cmd.action === "teacher") {
+    if (!p.upload || !p.general || !cmd.teacher || cmd.text !== undefined || state.revision >= 26) return "conflict";
+    return { ...next, teacher: cmd.teacher === "auto" ? undefined : cmd.teacher };
+  }
+  if (cmd.teacher !== undefined) return "conflict";
   if (cmd.action === "help" || cmd.action === "defer") {
     if (!p.upload || !p.general || cmd.text !== undefined) return "conflict";
     if (cmd.action === "help") return phase === "apply"
@@ -151,7 +171,7 @@ export function advance(p: Practice, state: Checkpoint, cmd: Command, now: numbe
   }
   if (phase !== "apply" && phase !== "retry" && phase !== "transfer") return "conflict";
   const text = cmd.text?.trim();
-  if (!text || text.length > 600) return "unclear";
+  if (!text || text.length > 600 || (p.upload && /[?？]/u.test(text))) return "unclear";
   const outcome = grade(p[phase], text);
   if (!outcome) return "unclear";
   next.answers = { ...state.answers, [phase]: {

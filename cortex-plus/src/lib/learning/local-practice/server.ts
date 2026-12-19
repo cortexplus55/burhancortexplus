@@ -13,12 +13,17 @@ import { view, type Practice } from "./contract";
 import { readDatabase, writeDatabase } from "./postgres";
 import { teacherCharacterFromMetadata, isTeacherCharacterId, TEACHER_CHARACTER_METADATA_KEY } from "@/lib/teacher/characters";
 import { ownedAttachment } from "./attachment";
-import { uploadRoot, uploadedPdf } from "./uploads";
+import { matchesUpload, uploadRoot, uploadedPdf } from "./uploads";
 import { current, localScope, persist } from "./store";
 import type { InlineBoard } from "./types";
 
 async function activeLesson(service: SupabaseClient, p: Practice) {
-  if (p.upload && !await uploadedPdf(p)) return false;
+  if (p.upload) {
+    const { data: prep } = await service.from("exam_preps").select("exam_type, document_id, exam_date, target_score")
+      .eq("user_id", p.userId).eq("id", p.prepId).maybeSingle();
+    if (prep?.exam_type !== "local_general" || prep.document_id !== p.documentId ||
+        prep.exam_date !== null || prep.target_score !== null || !await uploadedPdf(p)) return false;
+  }
   if (p.upload?.attachment && (await ownedAttachment(service, p.userId, p.documentId))?.fingerprint !== p.upload.attachment) return false;
   const [{ data: attempt }, { data: document }] = await Promise.all([
     service.from("exam_prep_node_attempts").select("payload")
@@ -30,7 +35,7 @@ async function activeLesson(service: SupabaseClient, p: Practice) {
   if (!document || attempt?.payload?.type !== "lesson" || attempt.payload.building) return false;
   // Do not silently replace any check or ignore additional screens in an ordinary lesson.
   const parsed = lessonV3Schema.safeParse(attempt.payload.lesson);
-  if (!parsed.success) return false;
+  if (!parsed.success || (p.upload && !await matchesUpload(p, parsed.data))) return false;
   const screens = parsed.data.screens;
   return screens.length === 2 && screens.every((s) =>
     s.concept === p.concept && s.source?.file === p.file && s.source?.page === p.page &&
@@ -97,12 +102,14 @@ export async function localPracticeAction(context: NodeContext) {
       const board = await inlineBoard(root, raw, p.concept);
       return board ? NextResponse.json({ ok: true, board }) : fail(503, "no_board");
     }
-    if (!clientRequestId) return fail(400, "invalid_input");
+    if (!clientRequestId || (lessonTurn.action === "teacher" &&
+      (!p.upload || loaded.database || checkAnswer || !lessonTurn.teacher)) ||
+      (lessonTurn.action !== "teacher" && lessonTurn.teacher)) return fail(400, "invalid_input");
     if ((lessonTurn.action === "help" || lessonTurn.action === "defer") && (!p.upload || loaded.database || checkAnswer)) {
       return fail(400, "invalid_input");
     }
     const command = { action: lessonTurn.action, revision: lessonTurn.revision,
-      requestId: clientRequestId, text: checkAnswer?.text };
+      requestId: clientRequestId, text: checkAnswer?.text, teacher: lessonTurn.teacher };
     const outcome = loaded.database ? await writeDatabase(context.service, p, state, command)
       : await persist(root, p, command, now);
     if (outcome === "conflict") return fail(409, outcome);
@@ -137,10 +144,15 @@ export async function duePractice(service: SupabaseClient, userId: string) {
 }
 
 async function authorizedLesson(service: SupabaseClient, userId: string, p: Practice) {
-  const { data: prep } = await service.from("exam_preps").select("id").eq("user_id", userId).eq("id", p.prepId).maybeSingle();
+  if (p.userId !== userId) return false;
+  // Uploads recheck the complete undated preparation in activeLesson, also on direct node requests.
+  if (!p.upload) {
+    const { data: prep } = await service.from("exam_preps").select("id").eq("user_id", userId).eq("id", p.prepId).maybeSingle();
+    if (!prep) return false;
+  }
   const { data: node } = await service.from("exam_prep_nodes").select("id")
     .eq("exam_prep_id", p.prepId).eq("id", p.nodeId).eq("status", "ready").eq("kind", "lesson").maybeSingle();
-  if (!prep || !node) return false;
+  if (!node) return false;
   const { data: topic } = await service.from("exam_prep_topics").select("source_refs")
     .eq("exam_prep_id", p.prepId).eq("id", p.topicId).maybeSingle();
   return matchesSource(p, topic?.source_refs) && await activeLesson(service, p);
@@ -162,9 +174,11 @@ async function uploadedContext(service: SupabaseClient, userId: string, prepId: 
 export async function lessonCharacter(service: SupabaseClient, userId: string, prepId: string | null | undefined,
   metadata: Record<string, unknown> | undefined) {
   const chosen = metadata?.[TEACHER_CHARACTER_METADATA_KEY];
-  if (isTeacherCharacterId(chosen)) return teacherCharacterFromMetadata(metadata);
-  if (!prepId || !uploadRoot()) return null;
-  return (await uploadedContext(service, userId, prepId))?.p.general?.teacher ?? null;
+  if (prepId && uploadRoot()) {
+    const lesson = await uploadedContext(service, userId, prepId);
+    if (lesson?.point.teacherId) return lesson.point.teacherId;
+  }
+  return isTeacherCharacterId(chosen) ? teacherCharacterFromMetadata(metadata) : null;
 }
 
 export async function studioLesson(service: SupabaseClient, userId: string, prepId: string) {
@@ -175,7 +189,8 @@ export async function studioLesson(service: SupabaseClient, userId: string, prep
     none: "Henüz doğrulanmış yanıt yok", initial: "İlk uygulama doğru",
     after_repair: "Tekrardan sonra doğru", delayed: "Gecikmeli uygulama doğru", review: "Tekrar öneriliyor",
   }[point.evidence];
-  return { title: p.concept, page: p.page, evidence, reason: point.reasonText,
+  return { title: p.concept, page: p.page, evidence: point.deferred && !Object.keys(point.outcomes ?? {}).length
+    ? "Ölçülmedi" : evidence, reason: point.reasonText,
     href: "/deneme-sinavlari/" + p.prepId + "/dugum/" + p.nodeId };
 }
 

@@ -3,7 +3,7 @@ import { extractText } from "@/lib/documents/extract-text";
 import { lessonV3Schema } from "@/lib/learning/lesson-v3";
 import { teacherLessonPipeline } from "@/lib/learning/teacher-lesson-run";
 
-// Local, conservative writer for two kinds of notes. It has no client, key, billing or OCR.
+// Local, conservative writer for narrowly verified notes. It has no client, key, billing or OCR.
 // The facts must occur together on the selected page. Never look up a lesson by filename.
 function numberTask(prompt: string, answer: number, explanation: string) {
   return { check: { type: "numerical", prompt, answer: String(answer), explanation } };
@@ -21,13 +21,13 @@ function ratios(text: string) {
   const solution = "İki eş grup düşün. Her grupta " + y + " sonuç varsa " + (2*x) + " girişte toplam " + y + " + " + y + " = " + (2*y) + " sonuç olur.";
   const repair = "Bu kez katsayıyı bulalım. Yeni girişi ilk girişe böl. Örnekte " + (2*x) + " ÷ " + x + " = 2. Sonucu da aynı sayıyla çarp. " + y + " × 2 = " + (2*y) + ".";
   return {
-    conceptId: "direct-proportion", concept: "Sabit oran", teacherBoard: true,
+    method: "scale" as const, conceptId: "direct-proportion", concept: "Sabit oran", teacherBoard: true,
     intro, problem: fact[0], solution,
     board: board("İki eş grup", solution, x + " → " + y + "   |   " + (2*x) + " → " + (2*y)),
     repairs: [{ text: repair, board: board("Katsayı", repair, "Yeni giriş ÷ eski giriş → katsayı") }],
     apply: numberTask(x + " ölçü meyveye " + y + " ölçü su katılıyor. Aynı tat için " + (3*x) + " ölçü meyveye kaç ölçü su gerekir?", 3*y, "Tarifte her iki miktar da üç katına çıkar."),
-    retry: numberTask("Bir yazıcı aynı hızla " + x + " dakikada " + y + " sayfa basıyor. " + (4*x) + " dakikada kaç sayfa basar?", 4*y, "Süre dört katına çıktığı için sayfa sayısı da dört katına çıkar."),
-    transfer: numberTask("Eşit fiyatlı " + (5*x) + " kaleme " + (5*y) + " TL ödendi. " + (7*y) + " TL ile kaç kalem alınır?", 7*x, "Toplam tutarı kalem sayısına böl. Bütçeyi bulduğun birim fiyata böl."),
+    retry: numberTask("Aynı fiyatla " + x + " kaleme " + y + " TL ödendi. " + (4*x) + " kalem kaç TL tutar?", 4*y, "Kalem sayısı dört katına çıktığı için tutar da dört katına çıkar."),
+    transfer: numberTask("Sabit hızla çalışan bir yazıcı " + (5*x) + " dakikada " + (5*y) + " sayfa basıyor. " + (7*y) + " sayfayı kaç dakikada basar?", 7*x, "Bir sayfanın süresini bul. Bu süreyi istenen sayfa sayısıyla çarp."),
   };
 }
 
@@ -37,14 +37,19 @@ function energy(text: string) {
   if (!intro || !example) return;
   const task = (prompt: string) => ({
     check: { type: "explain", prompt, expectedPoints: ["enerji sağlar"], explanation: intro },
-    alternatives: [["enerji verir", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar"]],
-    misconceptions: [{ phrase: "su sağlar", point: 0 }, { phrase: "şekere dönüşür", point: 0 }],
+    alternatives: [["enerji verir", "enerji veriyor", "enerji sağlıyor", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar"]],
+    misconceptions: [{ phrase: "su sağlar", point: 0 }, { phrase: "şekere dönüşür", point: 0 }, { phrase: "şekere dönüşüyor", point: 0 }],
   });
   const repair = "Bir fırında un malzemedir. Fırını çalıştıran elektrik ise enerji verir. Bitkide su ve karbondioksit malzeme, ışık enerji kaynağıdır.";
   return {
-    conceptId: "light-as-energy", concept: "Işık ve fotosentez", teacherBoard: false,
+    method: "contrast" as const, conceptId: "light-as-energy", concept: "Işık ve fotosentez", teacherBoard: false,
     intro, problem: example[1] + " Neden?", solution: example[2],
-    board: board("Işık ne sağlar?", intro, "Işık → enerji"),
+    board: { title: "Işık ne sağlar?", steps: [
+      { type: "say", text: "Şekerin yapımında su ve karbondioksit kullanılır." },
+      { type: "write", text: "Malzeme • Su ve karbondioksit" },
+      { type: "say", text: "Işık ise fotosentez için enerji verir." },
+      { type: "write", text: "Enerji • Işık" },
+    ] },
     repairs: [{ text: repair, board: board("Fırın örneği", repair, "Un → malzeme    Elektrik → enerji") }],
     apply: task("Bir okul serasında bitkilere lamba tutuluyor. Işık fotosentez için ne sağlar?"),
     retry: task("Bir fideyi karanlık dolaptan pencereye aldın. Güneş ışığının besin üretimindeki görevi ne?"),
@@ -52,10 +57,30 @@ function energy(text: string) {
   };
 }
 
+function testimony(text: string) {
+  const intro = text.match(/Olayı yaşayan kişinin o gün tuttuğu kayıt birinci el kaynaktır\. Daha sonra bu kaydı inceleyen bir yazı yorum içerir\./u)?.[0];
+  const example = text.match(/Çözümlü örnek (Okul şenliğinde yaşananları öğrenmek için günlüğe mi, yıllar sonra yazılan incelemeye mi bakarız\?) (Şenliğe katılan öğrencinin o gün tuttuğu günlük doğrudan tanıklık sunar\. Sonraki yazı bu tanıklığı yorumlar\.)/u);
+  if (!intro || !example) return;
+  const task = (prompt: string, answer: string, wrong: string) => ({
+    check: { type: "explain", prompt, expectedPoints: [answer], explanation: intro },
+    misconceptions: [{ phrase: wrong, point: 0 }],
+  });
+  const repair = "Bir zaman çizgisi düşün. Önce olay ve tanığın kaydı, yıllar sonra o kaydı okuyan kişinin yorumu var. İlk kaydı kimin yaptığına bak.";
+  return {
+    method: "narrative" as const, conceptId: "direct-testimony", concept: "Tarihî kaynaklar", teacherBoard: false,
+    intro, problem: example[1], solution: example[2],
+    board: board("Tanık ve yorum", intro, "Olayı yaşayan • Sonradan inceleyen"),
+    repairs: [{ text: repair, board: board("Zaman çizgisi", repair, "Olay günü • Sonraki inceleme") }],
+    apply: task("Bir geziye katılan kişinin mektubu ile yıllar sonraki inceleme arasında hangisi doğrudan tanıklıktır?", "mektup", "inceleme"),
+    retry: task("Maçta çekilen fotoğraf ve daha sonra yazılan kitap arasından o günün doğrudan kaydını seç.", "fotoğraf", "kitap"),
+    transfer: task("Bir fabrikanın açılışındaki konuşma kaydı ve onu inceleyen makaleden hangisi orada söylenenleri doğrudan gösterir?", "konuşma kaydı", "makale"),
+  };
+}
+
 export function pageFacts(source: string) {
   const text = source.normalize("NFC").replace(/\s+/gu, " ").trim();
-  const math = ratios(text), science = energy(text);
-  return math && science ? undefined : math ?? science;
+  const matches = [ratios(text), energy(text), testimony(text)].filter(Boolean);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export async function pageLesson(bytes: Buffer, file: string, page: number) {
@@ -68,7 +93,7 @@ export async function pageLesson(bytes: Buffer, file: string, page: number) {
   if (text.length > 6000) return "too_dense";
   const facts = pageFacts(text);
   if (!facts) return "insufficient";
-  const { intro, problem, solution, teacherBoard, ...definition } = facts;
+  const { intro, problem, solution, teacherBoard, method, ...definition } = facts;
   const common = { concept: facts.concept, source: { file, page } };
   const draft = lessonV3Schema.parse({ format: 3, title: facts.concept, screens: [
     { ...common, heading: "Kısa anlatım", blocks: [{ type: "text", text: intro }] },
@@ -91,5 +116,5 @@ export async function pageLesson(bytes: Buffer, file: string, page: number) {
   if (!lesson || !run.done || run.failure.length || run.dropped.length || lesson.screens.length !== 2 ||
     lesson.screens.some(s => s.concept !== facts.concept || s.source?.page !== page || s.source.file !== file || s.blocks.length !== 1) ||
     lesson.screens[0].blocks[0].type !== "text" || lesson.screens[1].blocks[0].type !== "example") return "insufficient";
-  return { definition: { ...definition, version: 1, page, general: { teacherBoard } }, lesson };
+  return { definition: { ...definition, version: 1, page, general: { teacherBoard, method } }, lesson };
 }

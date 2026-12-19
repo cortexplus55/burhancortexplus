@@ -88,7 +88,7 @@ it("ilk tahta gecikirse anlatım ve örnek hemen kullanılabilir, geç gelen yan
   mount({ uploaded: true });
   expect(screen.queryByText(/sorusu hazırlanıyor/)).toBeNull();
   expect(screen.getByText(intro)).toBeTruthy();
-  fireEvent.click(screen.getByText("Devam et"));
+  fireEvent.click(screen.getByText("Örneği gör"));
   await screen.findByText(solution);
   reply(Response.json({ board: { model: {}, clips: {} } }));
   await waitFor(() => expect(fake.mock.calls[0][1].signal.aborted).toBe(true));
@@ -101,6 +101,49 @@ it("ses yoksa açık metin yedeği ve ileri düğmesi kalır", async () => {
   fireEvent.click(screen.getByText("Dinle · cihaz sesi"));
   await screen.findByText(/Yerel Türkçe ses kullanılamıyor/);
   expect(screen.getByText(intro)).toBeTruthy();
-  expect(screen.getByText("Devam et").hasAttribute("disabled")).toBe(false);
+  expect(screen.getByText("Örneği gör").hasAttribute("disabled")).toBe(false);
   expect(fake).not.toHaveBeenCalled();
+});
+
+it("önceki sürümde kaydedilmiş yanıt, yüklenen dersin aynı aşamasında ve yeni öğretmenle kalır", () => {
+  sessionStorage.setItem("cp-practice:a:g:2", "Bekleyen yanıt");
+  const step = { uploaded:true, openBoard:false, phase:"apply", revision:2, prompt:"Ne sağlar?" } as const;
+  const first = mount(step);
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Bekleyen yanıt");
+  first.unmount();
+  const next = mount({ ...step, revision:3, teacherId:"duru" });
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Bekleyen yanıt");
+  next.unmount();
+  mount({ ...step, revision:4, phase:"retry" });
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+});
+
+it("dikte beklerken yazı kaybolmaz, sekme gizlenince geç gelen ses gönderilmez", async () => {
+  let finish!: () => void;
+  const abort = vi.fn();
+  class Local {
+    static available = vi.fn(async () => "available");
+    local = false;
+    set processLocally(value: boolean) { this.local = value; }
+    get processLocally() { return this.local; }
+    onresult?: (data: unknown) => void;
+    abort = abort;
+    start() {
+      expect(this.local).toBe(true);
+      finish = () => this.onresult?.({ results: [[{ transcript: "geç döküm" }]] });
+    }
+  }
+  vi.stubGlobal("SpeechRecognition", Local);
+  mount({ uploaded:true, openBoard:false, phase:"apply", prompt:"Ne sağlar?" });
+  const draft = screen.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.click(screen.getByText("Sesle yaz · cihazda"));
+  await waitFor(() => expect(finish).toBeTypeOf("function"));
+  fireEvent.change(draft, { target:{ value:"Kendi yanıtım" } });
+  vi.spyOn(document,"hidden","get").mockReturnValue(true);
+  fireEvent(document,new Event("visibilitychange"));
+  finish();
+  expect(abort).toHaveBeenCalledTimes(1);
+  expect(draft.value).toBe("Kendi yanıtım");
+  expect(fake).not.toHaveBeenCalled();
+  expect(Local.available).toHaveBeenCalledWith({langs:["tr-TR"],processLocally:true});
 });

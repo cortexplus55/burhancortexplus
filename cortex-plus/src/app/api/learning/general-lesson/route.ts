@@ -14,6 +14,8 @@ export async function POST(request: Request) {
   if (!guard.ok) return guard.response;
   const requestId = z.string().uuid().safeParse(request.headers.get("x-upload-id"));
   const selected = selectionSchema.safeParse({
+    goal: request.headers.get("x-lesson-goal") || undefined,
+    listen: request.headers.get("x-lesson-listen") === "1",
     skipCheck: request.headers.get("x-skip-check") === "1",
     page: Number(request.headers.get("x-pdf-page") ?? 1),
     level: request.headers.get("x-lesson-level") ?? "unsure",

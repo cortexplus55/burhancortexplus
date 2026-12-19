@@ -25,3 +25,10 @@
 .lp-step :focus-visible { outline: 3px solid #c6b7ff; outline-offset: 3px; }
 .lp-step button:disabled { opacity: .55; }
 .lp-board[open] { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; padding: 0; background: #101127; }
+
+.lp-step .lp-change, .lp-board .lp-interrupt {
+  flex-shrink: 0; min-height: 44px; padding: .25rem .6rem; background: #343063;
+  border-radius: 1rem; color: white; border: 1px solid #bdb4ff;
+}
+.lp-step fieldset .lp-open[aria-pressed=true] { border-color: #6ee7cb; color: #6ee7cb; }
+.lp-step > article > ul { padding-block: .8rem; }

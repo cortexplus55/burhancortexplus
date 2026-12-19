@@ -78,6 +78,8 @@ import "@/styles/realtime-voice.css";
 */
 
 export type RealtimeVoiceBarProps = {
+  /** Display the server-selected voice for an isolated lesson. Never write an account preference. */
+  lessonVoice?: RealtimeVoiceId;
   conversationId?: string | null;
   prepId?: string | null;
   onTranscript: (turn: TranscriptUpdate) => void;
@@ -230,7 +232,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
   const choiceRequest = useRef(0);
   const [selection, setSelection] = useState<"pending" | "ready" | "failed">("pending");
-  const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => prefs.voice);
+  const chosenVoice = props.lessonVoice ?? prefs.voice;
+  const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => chosenVoice);
   const savePrefs = (next: VoicePrefs) => {
     setPrefs(next);
     writeVoicePrefs(next);
@@ -238,6 +241,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   // Öğretmen karakteri (10 Aralık 2026): hesaptaki seçim tek kaynak; bu cihazdaki ses ayarı onun yansısı. Açılışta
   // hesaptan tazelenir; Ayarlar'dan ya da başka bir yerden değişince olayla gelir.
   useEffect(() => {
+    if (props.lessonVoice) {
+      setSelection("ready");
+      return;
+    }
     const onCharacter = (event: Event) => {
       const voice = teacherCharacter((event as CustomEvent<unknown>).detail).voice;
       setPrefs((current) => (current.voice === voice ? current : { ...current, voice }));
@@ -252,7 +259,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       active = false;
       window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
     };
-  }, []);
+  }, [props.lessonVoice]);
 
   const report = (result: RealtimeEndResult) => {
     if (reportedRef.current) return;
@@ -275,7 +282,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       props.onTranscript(turn);
     },
     onBoardCard: props.onBoardCard,
-    voice: prefs.voice,
+    voice: chosenVoice,
     onSessionVoice: setSessionVoice,
     speed: prefs.speed,
     pushToTalk: prefs.pushToTalk,
@@ -327,7 +334,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     input?.click();
   };
 
-  const settings = (
+  const settings = props.lessonVoice ? null : (
     <RealtimeVoiceSettings
       voice={prefs.voice}
       sessionVoice={tutor.status === "idle" ? prefs.voice : sessionVoice}
@@ -370,7 +377,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setExpanded(true);
     setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
-    setSessionVoice(prefs.voice);
+    setSessionVoice(chosenVoice);
     void tutor.start(startOptions);
   };
 
@@ -505,7 +512,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     return (
       <RealtimeCallScreen
         tutor={tutor}
-        characterName={teacherCharacterByVoice(prefs.voice).name}
+        characterName={teacherCharacterByVoice(chosenVoice).name}
         clockLine=""
         notice={null}
         idleWarning={false}
@@ -518,7 +525,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         onPhoto={() => pickImage(fileRef.current)}
         preview={{
           cost: props.gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
-          detail: props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.",
+          detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." : props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.",
           selection,
           onStart: () => restart({ gift: props.gift ?? null }),
         }}

@@ -1,6 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { loadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
+import { teacherCharacter, TEACHER_CHARACTERS, type TeacherCharacterId } from "@/lib/teacher/characters";
+import { LessonDictation } from "./lesson-dictation";
 import { Listen } from "./lesson-listen";
 import { BoardPlayer } from "@/components/board/board-player";
 import { primeBoardAudio, type BoardTrack } from "@/lib/board/audio-loader";
@@ -13,12 +17,16 @@ import "./practice-steps.css";
 type Props = { prepId: string; nodeId: string; attemptId: string; generationId: string;
   initial: PracticeView; lesson: PublicLessonV3 };
 
-function Board({ data, close, href, teacher }: { teacher: string; data: InlineBoard; close: () => void; href: string }) {
+function Board({ data, close, href, teacher, interrupt, suspended }: {
+  interrupt?: () => void; suspended: boolean; teacher: string; data: InlineBoard; close: () => void; href: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [audio, setAudio] = useState<{ tracks: Record<string, BoardTrack> } | null>();
   useEffect(() => {
     const dialog = ref.current!;
-    dialog.showModal();
+    if (!suspended) dialog.showModal();
+    return () => dialog.close();
+  }, [suspended]);
+  useEffect(() => {
     const tracks: Record<string, BoardTrack> = {};
     for (const [id, clip] of Object.entries(data.clips)) {
       const bytes = Uint8Array.from(atob(clip.mp3), (c) => c.charCodeAt(0));
@@ -26,14 +34,13 @@ function Board({ data, close, href, teacher }: { teacher: string; data: InlineBo
     }
     setAudio(Object.keys(tracks).length ? { tracks } : null);
     return () => {
-      dialog.close();
       Object.values(tracks).forEach((track) => URL.revokeObjectURL(track.url));
     };
   }, [data]);
   return (
     <dialog ref={ref} className="lp-board" aria-label={teacher + " ile tahtada anlatım"}
       onCancel={(event) => { event.preventDefault(); close(); }}>
-      {audio !== undefined && <BoardPlayer teacherName={teacher} model={data.model} audio={audio}
+      {audio !== undefined && <BoardPlayer suspended={suspended} onInterrupt={interrupt} teacherName={teacher} model={data.model} audio={audio}
         closeHref={href} onClose={close} returnLabel="Derse dön" notice={audio ? "Örnek ses" : "Sessiz anlatım"} />}
     </dialog>
   );
@@ -53,6 +60,9 @@ const evidenceText = {
 
 export default function PracticeSteps({ prepId, nodeId, attemptId, generationId, initial, lesson }: Props) {
   const [step, setStep] = useState(initial);
+  const parts = useRealtimeParts();
+  const [talk, setTalk] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [draft, setDraft] = useState("");
   const [board, setBoard] = useState<InlineBoard | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,14 +109,38 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   }, []);
   const phase = step.phase;
   const path = "/deneme-sinavlari/" + prepId + "/dugum/" + nodeId;
-  const key = ["cp-practice", attemptId, generationId, step.revision].join(":");
+  const key = ["cp-practice", attemptId, generationId, step.uploaded ? phase : step.revision].join(":");
+  const oldKey = step.uploaded && initial.phase === phase && initial.prompt
+    ? ["cp-practice", attemptId, generationId, initial.revision].join(":") : null;
+  function edit(text: string) {
+    setDraft(text);
+    setWarning("");
+    try { sessionStorage.setItem(key, text); } catch { setWarning("Taslak bu sekmede saklanamıyor."); }
+  }
+  function interrupt() {
+    showing.current?.abort();
+    setTalk(true);
+    void loadRealtimeParts().catch(() => {
+      setTalk(false);
+      setWarning("Sesli görüşme açılamadı. Aynı adımdan devam edebilirsin.");
+    });
+  }
   const intro = lesson.screens[0]?.blocks[0];
   const example = lesson.screens[1]?.blocks[0];
   const result = phase === "result" || phase === "report";
   useEffect(() => {
     heading.current?.focus();
-    try { setDraft(sessionStorage.getItem(key) ?? ""); } catch { setDraft(""); }
-  }, [key]);
+    try {
+      // Older builds used the revision. A teacher change bumps it without changing the prompt.
+      const saved = sessionStorage.getItem(key);
+      const prior = saved === null && oldKey ? sessionStorage.getItem(oldKey) : null;
+      setDraft(saved ?? prior ?? "");
+      if (prior !== null && oldKey) {
+        sessionStorage.setItem(key, prior);
+        sessionStorage.removeItem(oldKey);
+      }
+    } catch { setWarning("Taslak bu sekmede saklanamıyor."); }
+  }, [key, oldKey]);
 
   // The topic may recommend a quiet board once. Explicit close survives a reload.
   const suggested = useRef(false);
@@ -125,8 +159,9 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     requestAnimationFrame(() => opener.current?.focus());
   }
 
-  async function send(action: "next" | "board" | "submit" | "help" | "defer", quiet = false) {
-    if (busy || conflict) return;
+  async function send(action: "next" | "board" | "submit" | "help" | "defer" | "teacher",
+    quiet = false, teacher?: TeacherCharacterId | "auto") {
+    if (busy || conflict || talk) return;
     // A slow suggested drawing must never lock teaching or reopen over the next step.
     showing.current?.abort();
     const drawing = action === "board" ? new AbortController() : null;
@@ -135,7 +170,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     setWarning("");
     if (action === "board" && !quiet) primeBoardAudio();
     const input = { prepId, nodeId, attemptId, generationId, action: "grade-check", lessonFormat: 3,
-      lessonTurn: { revision: step.revision, action },
+      lessonTurn: { revision: step.revision, action, teacher },
       ...(action === "submit" ? { checkAnswer: { text: draft.trim() } } : {}) };
     const body = JSON.stringify(input);
     if (!drawing && pending.current?.body !== body) pending.current = { body, id: crypto.randomUUID() };
@@ -159,8 +194,11 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
       if (drawing?.signal.aborted) return;
       if (action === "board" && data.board) return setBoard(quiet ? { ...data.board, clips: {} } : data.board);
       if (!data.practice) throw new Error("missing_turn");
-      try { sessionStorage.removeItem(key); } catch { /* Only an optional unsent draft. */ }
-      setDraft("");
+      if (data.practice.phase !== phase) {
+        try { sessionStorage.removeItem(key); } catch { /* Only an optional unsent draft. */ }
+        setDraft("");
+      }
+      setChoosing(false);
       setStep(data.practice);
       pending.current = null;
     } catch {
@@ -174,27 +212,47 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     phase === "example" && example?.type === "example" ? example.example.prompt + " " + example.example.solution :
     phase === "repair" ? step.feedback : null;
   const file = step.file + " · s. " + step.page;
+  const canAsk = step.uploaded && step.teacherId && !step.prompt && !result;
+  const ask = canAsk && !busy && !conflict && !talk ? interrupt : undefined;
   return (
     <section ref={panel} className="lp-step" aria-labelledby="lp-title">
       <header>
         <span>{step.teacherName ?? "Bilge"} · {step.concept}</span>
+        {step.uploaded && step.teacherId && <button className="lp-change" type="button" aria-expanded={choosing}
+          disabled={busy || conflict || talk} onClick={() => setChoosing(!choosing)}>Değiştir</button>}
         <a href={"/deneme-sinavlari/" + prepId} aria-label="Dersi kapat">Kapat</a>
       </header>
       <article ref={article}>
+        {choosing && <fieldset disabled={busy || conflict || talk}>
+          <legend>Yalnız bu dersin öğretmeni</legend>
+          <button type="button" className="lp-open" aria-pressed={!step.override}
+            onClick={() => void send("teacher", false, "auto")}>Ders tercihine dön · otomatik</button>
+          {TEACHER_CHARACTERS.map(({id, name}) =>
+            <button className="lp-open" type="button" key={id} aria-pressed={step.override === id}
+              onClick={() => void send("teacher", false, id)}>{name}</button>)}
+        </fieldset>}
         {!step.prompt && (step.sourceHref
           ? <ExternalAnchor href={step.sourceHref} icon>{file}</ExternalAnchor>
           : <small>{file}</small>)}
         <h1 id="lp-title" ref={heading} tabIndex={-1}>{titles[phase]}</h1>
         {step.teacherReason && <small>{step.teacherReason}</small>}
         {step.reasonText && <p>{step.reasonText}</p>}
+        {step.opening && <p>{step.opening}</p>}
+        {step.listen && spoken && !board && !talk && <Listen key={key} text={spoken} position={key + ":sentence"} />}
         {phase === "intro" && intro?.type === "text" && <p>{intro.text}</p>}
         {phase === "example" && example?.type === "example" && <>
           <p><strong>{example.example.prompt}</strong></p><p>{example.example.solution}</p>
         </>}
         {phase === "repair" && !step.uploaded && <p>Yanıtında şu nokta karıştı.</p>}
         {step.feedback && <p>{step.feedback}</p>}
-        {step.uploaded && spoken && !board && <Listen key={key} text={spoken} />}
-        {step.board && <button type="button" className="lp-open" disabled={busy || conflict} ref={opener}
+        {step.uploaded && !step.listen && spoken && !board && !talk &&
+          <Listen key={key} text={spoken} position={key + ":sentence"} />}
+        {ask && <button type="button" className="lp-open" onClick={ask}>Öğretmenle konuş</button>}
+        {talk && !parts && <p role="status">Görüşme hazırlanıyor…</p>}
+        {talk && parts && step.teacherId && <parts.RealtimeVoiceBar prepId={prepId} confirmStart fullscreen
+          lessonVoice={teacherCharacter(step.teacherId).voice} onEnded={() => setTalk(false)}
+          onTranscript={() => { /* Ara soru değerlendirmeye girmez. */ }} onUpgrade={() => setTalk(false)} />}
+        {step.board && <button type="button" className="lp-open" disabled={busy || conflict || talk} ref={opener}
           onClick={(event) => void send("board", !event.isTrusted)}>{step.prompt ? "Soruyu tahtada gör" :
             phase === "repair" ? "Bu kısmı tahtada gör" : "Tahtada anlat"}</button>}
         {step.general && result && intro?.type === "text" && example?.type === "example" && (
@@ -208,12 +266,10 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
         )}
         {step.prompt && <label>{step.prompt}
           <textarea rows={4} maxLength={600} value={draft} disabled={busy || conflict}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setWarning("");
-              try { sessionStorage.setItem(key, event.target.value); } catch { setWarning("Taslak bu sekmede saklanamıyor."); }
-            }} />
+            onChange={(event) => edit(event.target.value)} />
         </label>}
+        {step.uploaded && step.prompt && !busy && !board && !conflict &&
+          <LessonDictation key={key} draft={draft} edit={edit} />}
         {step.uploaded && phase === "apply" && (
           <button type="button" className="lp-open" disabled={busy || conflict} onClick={() => void send("help")}>
             Anlamadım, farklı anlat
@@ -227,6 +283,13 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
         {result && <>
           <h2>{step.concept}</h2>
           {!step.deferred && <p>{evidenceText[step.evidence]}</p>}
+          {step.outcomes && <ul aria-label="Yanıtların">
+            {(["apply", "retry", "transfer"] as const).map(name =>
+              <li key={name}>{{apply: "İlk bağımsız yanıt", retry: "Destek sonrası", transfer: "24 saat sonra"}[name]}
+                {" · "}{step.outcomes?.[name] === undefined ? "Ölçülmedi" : step.outcomes[name] ? "Doğru" : "Yanlış"}</li>)}
+            {step.assisted && <li>Yardım istedin. Bu bir yanlış sayılmadı.</li>}
+          </ul>}
+          {step.uploaded && <Link prefetch={false} className="lp-open" href="/deneme-sinavlari/olustur?mod=sinavsiz">Yeni konu veya sayfa seç</Link>}
           {step.uploaded && <a className="lp-open" href={"/araclar?ders=" + prepId}>Çalışma Stüdyosu</a>}
           {step.dueAt && <p>Kalıcılığı görmek için <time dateTime={new Date(step.dueAt).toISOString()}>
             {new Date(step.dueAt).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</time> sonrasında
@@ -237,12 +300,13 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
       </article>
       <footer>
         {conflict ? <a href={path}>Güncel adıma dön</a> : result ? <a href="/ogretmen">Ana sayfaya dön</a> :
-          <button type="button" disabled={busy || (!!step.prompt && !draft.trim())} aria-busy={busy}
+          <button type="button" disabled={busy || talk || (!!step.prompt && !draft.trim())} aria-busy={busy}
             onClick={() => void send(step.prompt ? "submit" : "next")}>
-            {busy ? "Bekle…" : step.prompt ? "Yanıtı kontrol et" : step.skipCheck ? "Ölçmeden bitir" : phase === "repair" ? "Yeni örneği dene" : "Devam et"}
+            {busy ? "Bekle…" : step.prompt ? "Yanıtı kontrol et" : step.skipCheck ? "Ölçmeden bitir" : phase === "repair" ? "Yeni örneği dene" :
+              step.uploaded && phase === "intro" ? "Örneği gör" : "Devam et"}
           </button>}
       </footer>
-      {board && <Board teacher={step.teacherName ?? "Bilge"} data={board} href={path} close={close} />}
+      {board && <Board interrupt={ask} suspended={talk} teacher={step.teacherName ?? "Bilge"} data={board} href={path} close={close} />}
     </section>
   );
 }

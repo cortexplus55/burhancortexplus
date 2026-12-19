@@ -29,8 +29,9 @@ export const bodySchema = z.object({
   revealIndexes: z.array(z.number().int().min(0).max(199)).max(60).optional(),
   /** Tek kontrol notlandırma: bölüm indeksi + yanıt. */
   lessonTurn: z.object({
-    action: z.enum(["next", "submit", "board", "help", "defer"]),
-    revision: z.number().int().min(0).max(6),
+    action: z.enum(["next", "submit", "board", "help", "defer", "teacher"]),
+    teacher: z.enum(["auto", "aras", "bilge", "duru"]).optional(),
+    revision: z.number().int().min(0).max(32),
   }).strict().optional(),
   sectionIndex: z.number().int().min(0).optional(),
   /** primary = bölüm sorusu; retry = sunucunun kurduğu tekrar varyantı. */
