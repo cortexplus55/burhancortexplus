@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_NATURAL_VOICE, tutorSystemPrompt } from "@/lib/ai/teacher-tutor";
-import { PRIVATE_TUTOR_PACING } from "@/lib/teacher/tutor-pacing";
+import { PRIVATE_TUTOR_PACING, tutorLadderLine } from "@/lib/teacher/tutor-pacing";
 import { ANSWER_FEEDBACK_RULE } from "@/lib/teacher/answer-feedback";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
 import {
@@ -45,7 +45,8 @@ describe("Öğrencinin açıklamasına geri bildirim", () => {
       expect(prompt).toContain("Öğrenci alıştırma istediğinde");
       expect(prompt).not.toContain("- Cevabı, anladığını yoklayan TEK bir soruyla bitir.");
     }
-    expect(PRIVATE_TUTOR_PACING).toContain("İşlem devam ediyorsa");
+    expect(tutorLadderLine(1, null)).toContain("İşlem devam ediyorsa");
+    expect(PRIVATE_TUTOR_PACING).toContain("Açıklama yeterliyse örnekle dur.");
     expect(PRIVATE_TUTOR_PACING).not.toContain("Her açıklamayı");
     expect(ANSWER_FEEDBACK_RULE).toContain("neden doğru olduğunu kısaca pekiştir ve dur");
   });
