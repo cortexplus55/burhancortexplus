@@ -1446,7 +1446,8 @@ export function ExamLessonSteps({
       root.style.setProperty("--als-top-h", height + "px");
       liveScopeRef.current.scrollIntoView?.({ block: "start", inline: "nearest", behavior: "instant" });
     } else if (root.getBoundingClientRect().top < 0) {
-      root.scrollIntoView?.({ block: "start", behavior: liveOn ? "instant" : "auto" });
+      if (liveOn) root.scrollIntoView?.({ block: "start", behavior: "instant" });
+      else root.scrollIntoView?.({ block: "start" });
     }
   }, [stepKey, liveOn, livePrefs.look, index]);
   const liveWriting = useLiveWriting(liveScopeRef, livePenRef, {
