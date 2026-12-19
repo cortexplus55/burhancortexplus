@@ -224,6 +224,33 @@ describe("Öğretmen v3 eylem düğmesi", () => {
     },
   };
 
+  it("geç çizimde tam taslakla bir kez gönderir, sonraki değişiklik bekleyen Enter’ı iptal eder", () => {
+    const onSubmit = vi.fn();
+    const box = (value: string) => (
+      <TeacherV3Composer {...base} loading={false} value={value} hasPayload={Boolean(value)} onSubmit={onSubmit} />
+    );
+    const { rerender } = render(box(""));
+    const field = screen.getByPlaceholderText("Sor") as HTMLTextAreaElement;
+    const change = (value: string) => fireEvent.change(field, { target: { value } });
+    const enter = () => fireEvent.keyDown(field, { key: "Enter" });
+    change("Türev nedir?");
+    enter();
+    enter();
+    rerender(box(""));
+    expect(field.value).toBe("Türev nedir?");
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(box("Türev nedir?"));
+    rerender(box(""));
+    expect(field.value).toBe("");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    change("İkinci");
+    enter();
+    change("İkinci soru");
+    rerender(box("İkinci soru"));
+    expect(field.value).toBe("İkinci soru");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it("yanıt üretilirken yalnız ■ çizilir; 'Konuş' yazısı DOM'da yok", () => {
     const { rerender } = render(<TeacherV3Composer {...base} loading={false} />);
     const action = document.querySelector(".cx-v3-action")!;
