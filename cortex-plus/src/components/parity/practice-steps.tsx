@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { teacherCharacter, TEACHER_CHARACTERS, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { LessonDictation } from "./lesson-dictation";
+import { useLocalNotebookVoice } from "./live-notebook/notebook-voice";
 import { Listen } from "./lesson-listen";
 import { BoardPlayer } from "@/components/board/board-player";
 import { primeBoardAudio, type BoardTrack } from "@/lib/board/audio-loader";
@@ -218,7 +219,8 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const delayed = phase === "transfer" || phase === "report";
   const total = delayed ? 2 : 4;
   const current = result ? total : phase === "intro" || delayed ? 1 : phase === "example" ? 2 : 3;
-  const listen = spoken && !board && !talk && <Listen key={key} text={spoken} position={key + ":sentence"} />;
+  const notebookVoice = useLocalNotebookVoice(!!block);
+  const listen = !notebookVoice && spoken && !board && !talk && <Listen key={key} text={spoken} position={key + ":sentence"} />;
   const toolbar = <>
     {step.teacherId && <TeacherFace character={teacherCharacter(step.teacherId)} />}
     <span className="als-count">{step.teacherName ?? "Bilge"} · {step.concept}</span>
@@ -299,7 +301,10 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   </>;
   return (
     <div ref={panel} className="lp-step">
-      <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? { autoplay: false } : null}
+      <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? {
+        autoplay: false, voiceBlocked: !!board || talk || busy || conflict || choosing,
+        voicePosition: key + ":narration",
+      } : null}
         closeHref={"/deneme-sinavlari/" + prepId}
         toolbar={<>{toolbar}{!step.prompt && !result && !choosing && options}</>}
         guided={{current, total, lead, tools, action: <>

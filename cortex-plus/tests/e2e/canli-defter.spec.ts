@@ -221,3 +221,67 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+for (const width of [360, 390, 430]) {
+  test(`Defter ${width} px · kaynaklar, uzun tarihler ve sonraki sayfada ilk satır @public`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.addInitScript(() => localStorage.setItem("cp:ders:gorunum", "defter"));
+    await start(page, "?mobil=1&gecis=1");
+    const group = page.locator(".als-toolbar").first();
+    await expect(group.locator("button")).toHaveCount(3);
+    const tools = await group.locator("button").evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().height),
+    );
+    for (const h of tools) expect(h).toBeGreaterThanOrEqual(44);
+    const title = page.getByRole("heading", { name: "Kök dışına çıkarma", level: 1 });
+    expect((await title.boundingBox())!.y).toBeLessThan(320);
+    await expect(page.getByRole("button", { name: "Tekrar oynat" })).toBeVisible({ timeout: 15_000 });
+    const diagram = page.locator('.als-diagram-stage[data-diagram-stage="timeline"]');
+    const labels = diagram.locator(".als-diagram-label");
+    await expect(labels).toHaveCount(6);
+    await expect(labels.last()).toHaveText("Anayasa değişiklikleri yürürlüğe girdi.");
+    for (const zoom of ["100%", "150%"]) {
+      await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, zoom);
+      const positions = await diagram.evaluate((node) => {
+        const frame = node.getBoundingClientRect();
+        return [...node.querySelectorAll(".als-diagram-label")].map((label) => {
+          const r = label.getBoundingClientRect();
+          return { y: r.top - frame.top, end: r.bottom - frame.top,
+            fits: r.width > 0 && r.height > 0 && r.left >= frame.left - 1 &&
+              r.right <= frame.right + 1 && r.bottom <= frame.bottom + 1 };
+        });
+      });
+      for (const [i, row] of positions.entries()) {
+        expect(row.fits).toBe(true);
+        expect(row.y).toBeGreaterThanOrEqual(i ? positions[i - 1]!.end - 1 : -1);
+      }
+      expect(await overflow(page)).toBeLessThanOrEqual(1);
+    }
+    await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+    const next = page.getByRole("button", { name: /Devam et/ }).first();
+    await next.scrollIntoViewIfNeeded();
+    await next.click();
+    const second = page.getByRole("heading", { level: 1, name: "Toplam köke dağılmaz" });
+    await expect(second).toBeInViewport();
+    const hidden = await page.evaluate(async () => {
+      const start = performance.now();
+      let samples = 0;
+      let misses = 0;
+      do {
+        const lines = document.querySelectorAll(".als-step-content.lw-playing .lw.is-in:not(.lw-block)");
+        const unit = lines.item(lines.length - 1);
+        if (unit) {
+          const boxes = unit.getClientRects();
+          const r = boxes[boxes.length - 1];
+          const header = document.querySelector(".als-top")!.getBoundingClientRect();
+          if (!r || r.bottom <= header.bottom || r.top >= innerHeight) misses++;
+          samples++;
+        }
+        await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      } while (performance.now() - start < 1000);
+      return { samples, misses };
+    });
+    expect(hidden.samples).toBeGreaterThan(0);
+    expect(hidden.misses).toBe(0);
+  });
+}
