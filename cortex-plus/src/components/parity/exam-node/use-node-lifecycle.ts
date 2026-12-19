@@ -286,6 +286,7 @@ export type ExamNodeSessionProps = {
   oralTopics?: OralTopicRow[];
   /** Hazırlık dili — ders sonu tekrarı bu dilde kurulur. */
   language?: "tr" | "en";
+  listenFirst?: boolean;
   /** Hazırlığın dersi ("Matematik"); Aktivitelerim'deki en sevilen dersler. */
   subject?: string | null;
   /** Hazırlığın materyalleri — çalışma ekranında "N kaynak". */
@@ -2094,13 +2095,19 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     if (!lessonBuilding || !attemptId) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // Tek bir yanıtsız okuma sonraki kavramları süresiz engellemesin.
+    let reading: AbortController | undefined;
     // Değişmeyen cevapla ekran yeniden çizilmesin.
     let last = "";
     let polls = 0;
     const poll = async () => {
       polls += 1;
+      const controller = new AbortController();
+      reading = controller;
+      const timeout = setTimeout(() => controller.abort(), 8_000);
       try {
         const res = await fetch(endpoint, {
+          signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prepId, nodeId, attemptId, action: "progress", lessonFormat: 3 }),
@@ -2115,13 +2122,16 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
           if (data.payload.building !== true) return;
         }
       } catch {
-        // Bağlantı anlık koptu: bir sonraki turda yeniden sorulur.
+        // Yalnız ilerleme okuması yinelenir. Başlatma ve puanlama burada çalışmaz.
+      } finally {
+        clearTimeout(timeout);
       }
       if (!stopped) timer = setTimeout(poll, lessonProgressDelay(polls));
     };
     timer = setTimeout(poll, lessonProgressDelay(0));
     return () => {
       stopped = true;
+      reading?.abort();
       if (timer) clearTimeout(timer);
     };
   }, [lessonBuilding, attemptId, prepId, nodeId, endpoint]);
