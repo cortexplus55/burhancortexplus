@@ -23,6 +23,8 @@ const initial: PracticeView = { revision: 0, phase: "intro", board: true, openBo
   ...source, concept: definition.concept, evidence: "none", sourceHref: definition.sourceHref + "#page=1" };
 const mount = (data: Partial<PracticeView> = {}) => render(<PracticeSteps prepId="p" nodeId="n" attemptId="a"
   generationId="g" lesson={lesson} initial={{ ...initial, ...data }} />);
+// BoardBody splits prose into lines. Compare every line in display order.
+const body = (selector: string) => Array.from(document.querySelectorAll(selector + " p"), p => p.textContent).join(" ");
 const fake = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("fetch", fake);
@@ -40,7 +42,7 @@ it("açılış önerisi bir kez gelir, öğrenci kapatır ve aynı konuyu yenide
   fake.mockImplementation(async () => Response.json({ board: { model: {}, clips: {} } }));
   const first = mount();
   fireEvent.click(await screen.findByText("Derse dön"));
-  expect(screen.getByText(intro)).toBeTruthy();
+  expect(body(".als-slide .als-body")).toContain(intro);
   first.unmount();
   mount();
   expect(fake).toHaveBeenCalledTimes(1);
@@ -59,7 +61,7 @@ it("tahta yokken iki anlatım ekranını soru kapısı olmadan geçer", async ()
   await screen.findByRole("alert");
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByText("Devam et"));
-  await screen.findByText(solution);
+  await waitFor(() => expect(body(".als-solution-body")).toContain(solution));
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByText("Devam et"));
   await screen.findByRole("textbox");
@@ -73,7 +75,8 @@ it("erken okuma yeni yanıt yazmaz, gecikmeli soru atlandığında puan veya ipu
   expect(screen.queryByText(definition.transfer.check.prompt)).toBeNull();
   first.unmount();
   mount({ phase: "transfer", revision: 3, board: true, openBoard: false, prompt: definition.transfer.check.prompt });
-  expect(screen.queryByText(solution)).toBeNull();
+  expect(document.querySelector(".als-solution")).toBeNull();
+  expect(document.body.textContent).not.toContain(solution.split(". ")[0]);
   const skip = screen.getByText(/Şimdilik geç/);
   expect(skip.getAttribute("href")).toBe("/ogretmen");
   skip.addEventListener("click", (event) => event.preventDefault());
@@ -87,20 +90,20 @@ it("ilk tahta gecikirse anlatım ve örnek hemen kullanılabilir, geç gelen yan
     .mockResolvedValueOnce(Response.json({ practice: { ...initial, uploaded: true, phase: "example", revision: 1, openBoard: false } }));
   mount({ uploaded: true });
   expect(screen.queryByText(/sorusu hazırlanıyor/)).toBeNull();
-  expect(screen.getByText(intro)).toBeTruthy();
+  expect(body(".als-slide .als-body")).toContain(intro);
   fireEvent.click(screen.getByText("Örneği gör"));
-  await screen.findByText(solution);
+  await waitFor(() => expect(body(".als-solution-body")).toContain(solution));
   reply(Response.json({ board: { model: {}, clips: {} } }));
   await waitFor(() => expect(fake.mock.calls[0][1].signal.aborted).toBe(true));
   expect(screen.queryByText("Derse dön")).toBeNull();
-  expect(screen.getByText(solution)).toBeTruthy();
+  expect(body(".als-solution-body")).toContain(solution);
 });
 
 it("ses yoksa açık metin yedeği ve ileri düğmesi kalır", async () => {
   mount({ openBoard: false, uploaded: true });
   fireEvent.click(screen.getByText("Dinle · cihaz sesi"));
   await screen.findByText(/Yerel Türkçe ses kullanılamıyor/);
-  expect(screen.getByText(intro)).toBeTruthy();
+  expect(body(".als-slide .als-body")).toContain(intro);
   expect(screen.getByText("Örneği gör").hasAttribute("disabled")).toBe(false);
   expect(fake).not.toHaveBeenCalled();
 });
@@ -146,4 +149,16 @@ it("dikte beklerken yazı kaybolmaz, sekme gizlenince geç gelen ses gönderilme
   expect(draft.value).toBe("Kendi yanıtım");
   expect(fake).not.toHaveBeenCalled();
   expect(Local.available).toHaveBeenCalledWith({langs:["tr-TR"],processLocally:true});
+});
+
+it("sınavsız akış aynı LessonV3 oynatıcısında kaynak ve öğretmeni taşır, yıldız vadetmez", () => {
+  const { container } = mount({ uploaded: true, openBoard: false, teacherId: "duru", teacherName: "Duru" });
+  expect(container.querySelector("article.als .als-top .als-progress")).toBeTruthy();
+  expect(container.querySelector(".als-toolbar [data-teacher=duru]")).toBeTruthy();
+  expect(container.querySelector(".als-toolbar a")?.getAttribute("href")).toBe(initial.sourceHref);
+  expect(container.querySelector(".als .als-cta")?.textContent).toContain("Örneği gör");
+  expect(container.querySelector(".als-stars")).toBeNull();
+  expect(body(".als-slide .als-body")).toContain(intro);
+  expect(container.textContent).not.toContain(solution);
+  expect(fake).not.toHaveBeenCalled();
 });

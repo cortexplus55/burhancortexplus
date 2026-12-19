@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
 
-export function Listen({ text, className = "lp-open", position }: { text: string; className?: string; position?: string }) {
+export function Listen({ text, className = "als-secondary als-listen min-h-11", position }: { text: string; className?: string; position?: string }) {
   // Keep only a sentence index. Interrupted speech resumes at the unfinished sentence.
   const [resume, setResume] = useState(false);
   useEffect(() => {

@@ -130,7 +130,7 @@ export async function generalLessonEntry(service: SupabaseClient, userId: string
   const rows = scope?.lessons.filter(p => p.general && p.prepId === prepId && p.documentId === documentId);
   if (!rows || rows.length !== 1 || !await authorizedLesson(service, userId, rows[0])) return null;
   const lesson = rows[0];
-  return { title: lesson.concept, href: "/deneme-sinavlari/" + prepId + "/dugum/" + lesson.nodeId };
+  return { title: lesson.concept, file: lesson.file, page: lesson.page, href: "/deneme-sinavlari/" + prepId + "/dugum/" + lesson.nodeId };
 }
 
 export async function duePractice(service: SupabaseClient, userId: string) {

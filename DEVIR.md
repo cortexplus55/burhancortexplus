@@ -1,5 +1,15 @@
 # Cortex Plus: proje devir belgesi
 
+## Görsel kabul kuralı · 19 Aralık 2026
+
+Burhan önceden açıkça onaylamadan yeni ekran dili, ayrı ders arayüzü veya alternatif tema eklenmez. Yeni öğrenme
+davranışı mevcut rotalara ve onaylı bileşenlere bağlanır. Öğretmen yüzü, tahta, kartlar, gezinme, düğmeler,
+tipografi, renkler ve yerleşim korunur. Referans, değişiklikler öncesindeki ana dal `1b7004196ab387bb660fe005e0de5dfbc12f40b4`
+(#891, uygulama 0.1.0). Aynı koşullarda 360 ve 390 CSS pikselde gerçek öğrenci yolunu karşılaştırın. Eşi olmayan
+adımı “en yakın ekran” olarak işaretleyin. Görsel farkları ve yeni referansları otomatik onaylamayın. Yeni referans
+için Burhan’ın açık onayı gerekir. İşlev testi, görsel onay ve fiziksel cihaz kabulü ayrı değerlendirilir.
+
+
 **Son güncelleme:** 19 Aralık 2026 (yalıtılmış ders ve yayın denetimi) · **main:** `1b700419`
 
 **19 Aralık kapsamı** yalnız geliştirme, test ve inceleme. Birleştirme, canlı yayın, göç, gerçek veri, satın alma ve bayrak değişiklikleri için ayrı onay gerekir. Eski yayın kararları bu çalışmayı kapsamaz.

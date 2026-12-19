@@ -81,7 +81,7 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
     } catch { finish(unavailable); }
   }
   return <>
-    <button className="lp-open" type="button" onClick={dictate}>{active ? "Dikteyi iptal et" : "Sesle yaz · cihazda"}</button>
+    <button className="als-secondary min-h-11" type="button" onClick={dictate}>{active ? "Dikteyi iptal et" : "Sesle yaz · cihazda"}</button>
     {hint && <small role="status">{hint}</small>}
   </>;
 }

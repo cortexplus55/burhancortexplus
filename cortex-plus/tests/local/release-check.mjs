@@ -8,6 +8,17 @@ export async function releaseCheck(args, fresh) {
   const {browser, base, api, time, setTime}=args;
   const biology = "feature-audit/Biyoloji-Fotosentez-ve-Solunum.pdf";
   const pdf = await readFile(join("tests/fixtures",biology));
+  const visibleTarget = async (locator, label) => {
+    const box = await locator.evaluate(el => {
+      const b = el.getBoundingClientRect();
+      const blocked = [b.top+2, b.bottom-2].flatMap(y => {
+        const hit = document.elementFromPoint(b.left+b.width/2, y);
+        return el.contains(hit) ? [] : [{y, tag:hit?.tagName, classes:hit?.className?.toString()}];
+      });
+      return { width:b.width, height:b.height, viewport:innerHeight, blocked };
+    });
+    assert.ok(box.width>=44 && box.height>=44 && box.blocked.length===0, label+" "+JSON.stringify(box));
+  };
   const capture = async(page, tag)=>{
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
     console.log("OBS",tag,new URL(page.url()).pathname,"overflow",overflow);
@@ -101,6 +112,7 @@ export async function releaseCheck(args, fresh) {
       await tap("Sınav seçmeden devam et");
       await page.locator("[data-native-onboarding]").waitFor({state:"hidden"});
       await tap("Yeni");
+      await capture(page,"choice-"+width);
       await page.locator('[data-plus-item="sinavsiz"]').tap();
       await page.locator("#lesson-pdf:enabled").waitFor({state:"attached"});
       const count=row.uploads.size;
@@ -132,12 +144,20 @@ export async function releaseCheck(args, fresh) {
       const familiar = width === 390;
       await page.locator(".apw-step select").selectOption(familiar ? "familiar" : "new");
       await tap("Uygulamak");
+      await capture(page,"upload-"+width);
+      await page.locator('.apw-step [type=checkbox]').last().evaluate(e=>e.scrollIntoView({block:"center"}));
+      const submit = page.getByRole("button",{name:"PDF ile öğren",exact:true});
+      await visibleTarget(submit, "PDF");
+      await capture(page,"upload-options-"+width);
       const pending = page.waitForResponse(r=>new URL(r.url()).pathname==="/api/learning/general-lesson"&&r.request().method()==="POST");
       const start = Date.now();
       await tap("PDF ile öğren");
       const enter = page.getByRole("link",{name:"Derse başla",exact:true});
       await enter.waitFor();
       const ready = Date.now();
+      await visibleTarget(enter, "Derse başla");
+      assert.match(await page.locator(".cp-exam-setup-card").innerText(),/not\.pdf · s\. 1/);
+      await capture(page,"start-"+width);
       const response = await pending;
       assert.equal(response.status(),200);
       assert.deepEqual(response.request().postDataBuffer(),pdf);
@@ -162,8 +182,18 @@ export async function releaseCheck(args, fresh) {
       assert.equal(original.status(),200);
       assert.deepEqual(await original.body(),pdf);
       await capture(page,"anlatim-"+width);
+      const player = page.locator(".cp-exam-node article.als");
+      assert.equal(await player.count(),1);
+      assert.equal(await player.locator(".als-toolbar .cx-tface").getAttribute("data-teacher"),definition.general.teacher);
+      assert.equal(await player.locator(".als-stars").count(),0);
+      await tap("Değiştir");
+      await page.getByRole("group",{name:"Yalnız bu dersin öğretmeni"}).waitFor();
+      await capture(page,"teacher-"+width);
+      await tap("Değiştir");
       await tap("Tahtada anlat");
       await board.waitFor();
+      await board.getByText("Şekerin yapımında su ve karbondioksit kullanılır.").first().waitFor();
+      await page.waitForTimeout(850);
       await capture(page,"tahta-"+width);
       await page.keyboard.press("Escape");
       await board.waitFor({state:"hidden"});
@@ -189,8 +219,29 @@ export async function releaseCheck(args, fresh) {
       await tap("Devam et");
       const field = page.locator(".lp-step textarea");
       await field.fill("Işık şekere dönüşür.");
+      await page.locator(".lp-step footer button:enabled").waitFor();
+      await capture(page,"apply-"+width);
+      await page.setViewportSize({width,height:440});
+      await page.waitForFunction(() => {
+        const player = document.querySelector(".lp-step");
+        const top = player.querySelector("header").getBoundingClientRect().bottom;
+        const input = player.querySelector("textarea");
+        return document.activeElement === input && input.getBoundingClientRect().top >= top &&
+          player.querySelector("footer").getBoundingClientRect().bottom <= innerHeight;
+      });
+      await visibleTarget(field, "keyboard input");
+      const submitAnswer = player.locator("footer .als-cta");
+      await visibleTarget(submitAnswer, "keyboard submit");
+      const action = await submitAnswer.boundingBox();
+      const tools = await player.locator("footer + .als-toolbar").boundingBox();
+      assert.ok(tools.y >= action.y + action.height, "lesson tools overlap the answer button");
+      console.log("PASS", platform, "keyboard input and submit", width, "x 440, toolbar gap", (tools.y - action.y - action.height).toFixed(1), "px");
+      assert.equal(await field.inputValue(),"Işık şekere dönüşür.");
+      await capture(page,"keyboard-"+width);
+      await page.setViewportSize({width,height:800});
       await tap("Yanıtı kontrol et");
       await see("Bir fırında");
+      await capture(page,"repair-"+width);
       await tap("Yeni örneği dene");
       await see("Bir fideyi");
       await field.fill("Işık enerji sağlar.");
@@ -199,6 +250,7 @@ export async function releaseCheck(args, fresh) {
       const evidence = page.locator('[aria-label="Yanıtların"]');
       assert.match(await evidence.innerText(),/İlk bağımsız yanıt · Yanlış[\s\S]*Destek sonrası · Doğru/);
       const prior = await evidence.innerText();
+      await capture(page,"result-"+width);
       await page.locator('.lp-step a[href^="/araclar?ders="]').tap();
       const card = page.locator("[data-study-card]:visible");
       await card.waitFor();
@@ -222,6 +274,7 @@ export async function releaseCheck(args, fresh) {
       await back.tap();
       await see("Ders tamamlandı");
       assert.equal(await evidence.innerText(),prior);
+      await capture(page,"back-"+width);
       console.log("PASS",platform,definition.general.teacher,"Studio worked example, keyboard and unchanged result");
       await setTime(time+86400000-1);
       await page.reload();
