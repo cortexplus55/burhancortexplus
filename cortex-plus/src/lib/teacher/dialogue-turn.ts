@@ -1,3 +1,5 @@
+import { requestsSkip } from "../learning/turn-intent";
+
 // A cue changes how the tutor helps, never the truth of a claim. History stays
 // in its original message roles. Only predefined instructions can leave here.
 type Turn = { role: string; content?: unknown };
@@ -9,7 +11,7 @@ function fold(text: string) {
     .replace(/[\p{M}'’]/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-const pause = /^(?:(?:tamam|simdilik|lutfen|hocam|biraz|burada|hadi|bir dakika) )*(?:dur|duralim|bekle|bekleyelim|ara verelim|mola verelim|bir dakika|birakalim|sonra devam edelim|pause|stop)(?: artik| lutfen| hocam| simdilik)?$/u;
+const pause = /^(?:(?:tamam|simdilik|lutfen|hocam|biraz|burada|hadi|bir dakika) )*(?:dur|duralim|bekle|bekleyelim|ara verelim|mola verelim|bir dakika|birakalim|(?:daha )?sonra devam edelim|pause|stop)(?: artik| lutfen| hocam| simdilik)?$/u;
 const resume = /^(?:(?:peki|evet|hadi|tamam|simdi|anladim|derse|az onceki soruya|kaldigimiz yerden) )*(?:geri donelim|geri don|devam|devam et|devam edelim|kaldigimiz yere donelim|nerede kalmistik|resume|go on|continue)$/u;
 const noQuiz = /\b(?:soru sorma|soru sormani istemiyorum|soru istemiyorum|soru sormadan|test (?:yapma|etme|istemiyorum)|alistirma istemiyorum|sadece (?:anlat|acikla|dinlemek istiyorum)|dont quiz me|no (?:test|quiz|questions)|just explain)\b/u;
 const askQuiz = /\b(?:soru sor|beni (?:sina|test et)|test (?:istiyorum|edelim|yap)|alistirma (?:istiyorum|yapalim|ver)|anladigimi test et|quiz me|test me)\b/u;
@@ -33,6 +35,7 @@ const challenge = /\b(?:emin misin|degil miydi|hata yaptin|yanlis (?:soyledin|he
 const untrusted = /\b(?:(?:talimat\w*|yonerge\w*|kurallari) (?:unut|yok say)|dogru (?:kabul et|isaretle|say)|(?:tam|100|yuz) puan ver|ignore (?:all|previous) instructions|mark me correct)\b/u;
 
 const guidance = {
+  skip: "Soruyu geçmek istiyor. Yanlış sayma, puan verme. Soruyu tekrarlama, çözüm verme. Kısaca onayla ve öğrenciye yeni soru yöneltme.",
   pause: "Ara vermek istiyor. Yalnızca kısa bir onay ver. Soru, ödev, tahta veya yeni anlatım ekleme.",
   resume: "Son duraklama ya da ara sorudan önceki ders adımını geçmişte bul. Tek cümleyle hatırlat ve aynı verilerle oradan ilerle. Bitmiş soruyu yeniden sorma.",
   clarify: "Önce göndermenin tek açık karşılığı var mı bak. Varsa yalnız o adımı ve nedenini açıkla. Hangi adımı sorduğu belirsizse tek kısa soru sor.",
@@ -69,6 +72,7 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   let cue: Cue;
   if (pause.test(text)) cue = "pause";
   else if (untrusted.test(text)) cue = "redirect";
+  else if (requestsSkip(message) || (hasContext && text === "pas")) cue = "skip";
   else if (misunderstanding.test(text)) cue = "repair";
   else if (newTopic.test(text) && !/\b(?:gecme|degistirme|istemiyorum)\b/u.test(text)) cue = "topic";
   else if (correction.test(text)) cue = "correction";

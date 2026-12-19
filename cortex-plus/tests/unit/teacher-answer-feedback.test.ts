@@ -29,6 +29,8 @@ describe("Öğrencinin açıklamasına geri bildirim", () => {
   it("yazılı ve sesli anlatımda miktarı nedenden ayırır, tek parçanın ölçüsünü belirtir", () => {
     const voice = buildVoiceInstructions({ prep: null, moderationV2: true });
     for (const prompt of [CHAT_NATURAL_VOICE, voice]) {
+      expect(prompt).toContain("yalnız eksik noktayı sor");
+      expect(prompt).toContain("farklı bir örnekle açıkla");
       expect(prompt).toContain("Fark değişimin miktarını verir, tek başına nedeni açıklamaz");
       expect(prompt).toContain("her parçanın ölçüsünü birimiyle ver");
       expect(prompt).toContain("tek parçanın alanını veya hacmini hesapla");

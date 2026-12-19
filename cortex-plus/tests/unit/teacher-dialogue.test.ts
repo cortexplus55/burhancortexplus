@@ -141,9 +141,38 @@ describe("Sesli derste konuşma ve tahta", () => {
     expect(silent[0]?.content).toContain("Tahta kartı ekleme");
   });
 
+  it("belirsiz işitilen atlama isteği konuşmanın yönünü değiştirmez", () => {
+    const userText = "Bu soruyu geç.";
+    const clear = buildVoiceMessages({ ...context, userText });
+    expect(clear[0]?.content).toContain("puan verme");
+    expect(clear[0]?.content).toContain("çözüm verme");
+    expect(clear.at(-1)).toEqual({ role: "user", content: userText });
+    const uncertain = buildVoiceMessages({ ...context, userText, uncertain: ["geç"] });
+    expect(uncertain[0]?.content).toBe(context.instructions);
+    expect(uncertain.at(-1)?.content).toContain("[belirsiz: geç]");
+  });
+
   it("belirsiz kelime varken aceleyle yön değiştirmez", () => {
     const messages = buildVoiceMessages({ ...context, userText: "Dur.", uncertain: ["Dur"] });
     expect(messages[0]?.content).toBe(context.instructions);
     expect(messages.at(-1)?.content).toContain("[belirsiz: Dur]");
+  });
+});
+
+describe("Aynı öğrenci niyeti yazı ve seste", () => {
+  it.each(["Bu soruyu atlayalım", "Pas", "Bunu boş bırak", "Sonraki soruya geç", "Skip this question"])(
+    "bekleyen sorunun çözümünü vermeden geçer • %s", text => {
+      for (const mode of ["text", "voice"] as const) {
+        const move = readTeacherDialogue(text, explanation, mode);
+        expect(move?.cue).toBe("skip");
+        expect(move?.instruction).toContain("puan verme");
+        expect(move?.instruction).toContain("çözüm");
+        expect(move?.instruction).not.toContain("tahta kartıyla");
+      }
+    });
+  it("ara verme ve bir işlemi atlama talebini soruyu atlamakla karıştırmaz", () => {
+    expect(readTeacherDialogue("Daha sonra devam edelim", explanation)?.cue).toBe("pause");
+    expect(readTeacherDialogue("İlk işlemi atla ve 30’u 6’ya böl.", explanation)?.cue).not.toBe("skip");
+    expect(readTeacherDialogue("Pas vermek neden önemli?", explanation)?.cue).not.toBe("skip");
   });
 });

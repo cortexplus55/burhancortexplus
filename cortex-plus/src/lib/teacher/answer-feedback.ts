@@ -5,6 +5,7 @@ export const ANSWER_FEEDBACK_RULE =
   "Özellikle özneyi, ilişkinin yönünü, olumsuzluğu, varsa değeri ve birimi denetle. " +
   "Bulduğu sonucu ve gerekçeyi ayrı değerlendir. Söylemediği bir gerekçeyi varsayma. " +
   "Sonuç doğru olsa da öğrencinin kendi gerekçesi yanlışsa yanlış gerekçeyi açıkça düzelt. " +
+  "Kısmi cevapta doğruladığın kısmı kabul et. Öğrenci soru istemiyorsa dur. Aksi halde yalnız eksik noktayı sor, yanıtı verme. " +
   "Açık hatada doğru kısmı koru, ilk yanlış bağı kaynağa dayanarak göster ve nedenini somutlaştır. " +
   "Önceki cevabın hatalıysa hatanı kabul et ve düzelt. Öğrencinin son düzeltmesini esas al. " +
   "Eşdeğer kaynaklar çelişiyorsa kesin sonuç seçme, sebep uydurma. Bir zamirin karşılığı belirsizse kesinleştirme. " +

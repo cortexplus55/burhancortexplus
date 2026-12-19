@@ -4,7 +4,8 @@
  * Notlandırma sunucuda yapılır.
  */
 
-import { explainEvidence, needsClarification, followUp, correctionMessage, type AnswerRubric } from "./response-evidence";
+import { requestsSkip } from "./turn-intent";
+import { explainEvidence, needsClarification, followUp, partialFollowUp, correctionMessage, type AnswerRubric } from "./response-evidence";
 import { parseNumberResponse, supportedReason } from "./number-response";
 import { z } from "zod";
 import type { LessonV2, SectionCheck } from "@/lib/learning/teaching-standards";
@@ -457,6 +458,9 @@ export function gradeSectionCheck(
 
   const clarify = (message: string): GradeCheckResult => ({ correct: false, unmeasured: true, message });
   const text = typeof answer.text === "string" ? answer.text.trim() : "";
+  if ((check.type === "numerical" || check.type === "explain") && requestsSkip(text)) {
+    return clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin.");
+  }
   if ((check.type === "numerical" || check.type === "explain") && needsClarification(text)) {
     return clarify("Bunu puanlamadım. " + followUp(check.prompt, check.type));
   }
@@ -481,7 +485,8 @@ export function gradeSectionCheck(
     const evidence = explainEvidence(text, points, check.prompt, check.explanation, rubric ?? (alternatives ? { alternatives } : undefined));
     const count = evidence.matched.filter(Boolean).length;
     if (evidence.kind === "clarify") {
-      return clarify((count ? "Bir kısmı net. " : "Henüz puanlamadım. ") + followUp(check.prompt, "explain"));
+      return clarify(count ? partialFollowUp(check.prompt, text, points.length)
+        : "Henüz puanlamadım. " + followUp(check.prompt, "explain"));
     }
     const correct = evidence.kind === "correct";
     return {

@@ -26,6 +26,9 @@ export function LessonPlay({ life }: { life: NodeLifecycle }) {
           ) : null}
           {/* Yapısal ders adım adım gelir: her bölüm kendi kontrolüyle biter ve öğrenci cevaplamadan ilerleyemez. */}
           <ExamLessonSteps
+            key={attemptId + ":" + life.generationId}
+            positionKey={life.resumeEnabled && !life.reviewSaved && attemptId && life.generationId
+              ? "cp:lesson:v1:" + attemptId + ":" + life.generationId : undefined}
             lesson={structuredLesson}
             building={lessonBuilding}
             upcoming={lessonBuilding ? (payload.upcoming ?? []) : []}

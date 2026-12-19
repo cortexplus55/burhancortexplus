@@ -856,7 +856,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const pacedTurn = tutorStyle === "step_by_step" && turn.plan.pacedStep != null;
       const solveGuard = !turn.crisis && chatSolveNeedsGuard({ tutorStyle, hasImage: Boolean(imageUrl), message: solveMessage });
       // An independently solved answer must never replace a hint or decide a source conflict.
-      const allowSolution = !dialogue || !["hint", "pause", "verify", "reference", "missing", "redirect"].includes(dialogue.cue);
+      const allowSolution = !dialogue || !["hint", "pause", "skip", "verify", "reference", "missing", "redirect"].includes(dialogue.cue);
       const independentEarly = solveGuard && !pacedTurn && allowSolution
         ? (async () => {
             try {
