@@ -11,10 +11,13 @@ export async function releaseCheck(args, fresh) {
   const visibleTarget = async (locator, label) => {
     const box = await locator.evaluate(el => {
       const b = el.getBoundingClientRect();
-      return { width:b.width, height:b.height, clear:[b.top+2,b.bottom-2].every(y =>
-        el.contains(document.elementFromPoint(b.left+b.width/2,y))) };
+      const blocked = [b.top+2, b.bottom-2].flatMap(y => {
+        const hit = document.elementFromPoint(b.left+b.width/2, y);
+        return el.contains(hit) ? [] : [{y, tag:hit?.tagName, classes:hit?.className?.toString()}];
+      });
+      return { width:b.width, height:b.height, viewport:innerHeight, blocked };
     });
-    assert.ok(box.width>=44 && box.height>=44 && box.clear, label+" "+JSON.stringify(box));
+    assert.ok(box.width>=44 && box.height>=44 && box.blocked.length===0, label+" "+JSON.stringify(box));
   };
   const capture = async(page, tag)=>{
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
@@ -227,7 +230,12 @@ export async function releaseCheck(args, fresh) {
           player.querySelector("footer").getBoundingClientRect().bottom <= innerHeight;
       });
       await visibleTarget(field, "keyboard input");
-      await visibleTarget(player.locator("footer .als-cta"), "keyboard submit");
+      const submitAnswer = player.locator("footer .als-cta");
+      await visibleTarget(submitAnswer, "keyboard submit");
+      const action = await submitAnswer.boundingBox();
+      const tools = await player.locator("footer + .als-toolbar").boundingBox();
+      assert.ok(tools.y >= action.y + action.height, "lesson tools overlap the answer button");
+      console.log("PASS", platform, "keyboard input and submit", width, "x 440, toolbar gap", (tools.y - action.y - action.height).toFixed(1), "px");
       assert.equal(await field.inputValue(),"Işık şekere dönüşür.");
       await capture(page,"keyboard-"+width);
       await page.setViewportSize({width,height:800});

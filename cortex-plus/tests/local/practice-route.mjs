@@ -71,6 +71,12 @@ export async function runPractice({ browser, base, api, nodeApi, state, subject,
   });
   const click = (name) => page.getByRole("button", { name, exact: true }).click();
   const see = (text) => page.getByText(text, { exact: false }).first().waitFor();
+  // BoardBody may split a math solution into separate paragraphs.
+  const seeSolution = async () => {
+    const solution = page.locator(".lp-step .als-example .als-solution");
+    await solution.waitFor();
+    assert.equal((await solution.innerText()).replace(/\s+/g, " ").trim(), "Çözüm " + subject.solution);
+  };
   const input = page.locator(".lp-step textarea");
   const answer = async (text) => {
     await input.fill(text);
@@ -141,17 +147,17 @@ export async function runPractice({ browser, base, api, nodeApi, state, subject,
       state.tables.exam_prep_topics[0].source_refs = refs;
     }
     await click("Devam et");
-    await see(subject.solution);
+    await seeSolution();
     assert.equal(await input.count(), 0);
     if (index === 1) {
       await page.goBack();
       await page.waitForURL(base + path);
       await page.locator('a[href="' + lessonPath + '"]:visible').first().waitFor();
       await page.goForward();
-      await see(subject.solution);
+      await seeSolution();
     }
     await page.reload();
-    await see(subject.solution);
+    await seeSolution();
     await click("Devam et");
     await see(definition.apply.check.prompt);
     assert.equal(await page.getByRole("button", { name: "Tahtada anlat" }).count(), 0);

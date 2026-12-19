@@ -308,7 +308,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
             <button type="button" className="als-secondary min-h-11!" disabled={busy || conflict} onClick={() => void send("defer")}>
               Uygulamayı geç
             </button>}
-          {(step.prompt || result) && <div className="als-toolbar mt-3">{options}</div>}
+          {(step.prompt || result) && <div className="als-toolbar mt-3!">{options}</div>}
           {step.general && result && intro?.type === "text" && example?.type === "example" && (
             <details>
               <summary className="als-secondary min-h-11!">Dersi yeniden oku</summary>
