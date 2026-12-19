@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { liveAutoplay, type LiveSpeed } from "@/lib/learning/live-writing";
-import { canAnimateLive, createLiveEngine, type LiveEngine, type LiveFollow } from "./live-engine";
+import { canAnimateLive, createLiveEngine, type LiveEngine, type LiveFollow, type NarrationTrack } from "./live-engine";
 
 /**
  * Canlı Defter yazımının yaşam döngüsü (28 Kasım 2026).
@@ -29,7 +29,7 @@ export function useLiveWriting(
     /** Kalemin izlendiği kaydırma: ders penceresi (varsayılan) ya da en yakın kayan kutu (soru çözüm kartı). */
     follow?: LiveFollow;
   },
-): { phase: LivePhase; showAll: () => void; replay: () => void } {
+): { phase: LivePhase; showAll: () => void; replay: () => void; beginNarration: () => NarrationTrack | null } {
   const { enabled, stepKey, typeable, autoplay, speed, reducedMotion, follow = "window" } = options;
   const [phase, setPhase] = useState<LivePhase>("off");
   const engineRef = useRef<LiveEngine | null>(null);
@@ -70,5 +70,9 @@ export function useLiveWriting(
 
   const showAll = useCallback(() => engineRef.current?.showAll(), []);
   const replay = useCallback(() => engineRef.current?.play(), []);
-  return { phase, showAll, replay };
+  const beginNarration = useCallback(
+    () => engineRef.current?.beginNarration(reducedMotion || !canAnimateLive()) ?? null,
+    [reducedMotion],
+  );
+  return { phase, showAll, replay, beginNarration };
 }
