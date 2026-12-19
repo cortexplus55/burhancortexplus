@@ -65,13 +65,11 @@ import { requestDeviceHash } from "@/lib/abuse/device-id";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
-  let attemptQuery = service
-    .from("exam_prep_node_attempts")
-    .select(
-      kind === "lesson" && meaningEnabled(userId)
-        ? "id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at, answer_meta"
-        : "id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at",
-    )
+  const attempts = service.from("exam_prep_node_attempts");
+  const columns = kind === "lesson" && meaningEnabled(userId)
+    ? attempts.select("id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at, answer_meta")
+    : attempts.select("id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at");
+  let attemptQuery = columns
     .eq("node_id", nodeId)
     .eq("user_id", userId)
     .eq("exam_prep_id", prepId);

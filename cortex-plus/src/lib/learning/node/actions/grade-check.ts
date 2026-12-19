@@ -20,11 +20,11 @@ export async function gradeCheckAction(context: NodeContext): Promise<NextRespon
   if (!attemptId || sectionIndex == null || !checkAnswer) {
     return errorResponse(400, "invalid_input");
   }
-  const { data: attempt } = await service
-    .from("exam_prep_node_attempts")
-    .select(meaningEnabled(userId)
-      ? "id, payload, status, generation_id, answer_meta, updated_at, complete_request_id"
-      : "id, payload, status")
+  const attempts = service.from("exam_prep_node_attempts");
+  const query = meaningEnabled(userId)
+    ? attempts.select("id, payload, status, generation_id, answer_meta, updated_at, complete_request_id")
+    : attempts.select("id, payload, status");
+  const { data: attempt } = await query
     .eq("id", attemptId)
     .eq("user_id", userId)
     .eq("exam_prep_id", prepId)
