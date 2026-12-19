@@ -85,6 +85,8 @@ function guide(method: NonNullable<Practice["general"]>["method"], metadata: Rec
   level: Selection["level"], goal: Selection["goal"]) {
   const preferred = z.enum(TEACHER_CHARACTER_IDS).safeParse(metadata[TEACHER_CHARACTER_METADATA_KEY]);
   if (preferred.success) return { teacher: preferred.data, reason: "Ayarlarındaki öğretmen tercihini kullanıyoruz." };
+  if (!method && goal === "use") return { teacher: "aras", reason: "Aras çözümlü örneği adım adım uygulamana yardım edecek." };
+  if (!method && goal === "compare") return { teacher: "duru", reason: "Duru örnekteki ayrımları görmene yardım edecek." };
   if (method === "contrast" && level === "familiar" && goal === "use") {
     return { teacher: "aras", reason: "Konuyu biraz biliyor ve uygulamak istiyorsun. Aras iki görevi kısa bir örnekle ayıracak." };
   }
@@ -131,12 +133,14 @@ export async function saveUpload(userId: string, requestId: string, file: string
     if (typeof data === "string") return data;
     const { lesson } = data;
     const general = z.object({ teacherBoard: z.boolean(), method: z.enum(["scale", "contrast", "narrative"]).optional() }).parse(data.definition.general);
-    const definition = practiceSchema.parse({
+    const validated = practiceSchema.safeParse({
       ...data.definition, userId, documentId: attached?.documentId ?? randomUUID(), prepId: randomUUID(), topicId: randomUUID(),
       nodeId: randomUUID(), generationId: randomUUID(), attemptId: randomUUID(),
       general: { ...general, ...guide(general.method, metadata, level, goal), level, goal, listen, ...(skipCheck ? { skipCheck } : {}) },
       file, sourceHref: undefined, upload: { requestId, sha256, attachment: attached?.fingerprint },
     });
+    if (!validated.success) return "insufficient";
+    const definition = validated.data;
     const prep = { id: definition.prepId, user_id: userId, exam_type: "local_general",
       exam_date: null, target_score: null, document_id: definition.documentId };
     // Publish the exact PDF, source, attempt and dated-flow discriminator together. Retries never reset progress.

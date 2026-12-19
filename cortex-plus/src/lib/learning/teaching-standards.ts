@@ -253,6 +253,8 @@ export function teachingStandardConstraints(activity: TeachingActivity): string 
         "ana kural ve en sık hata mutlaka bulunsun. " +
         "KONTROLLER: çoktan seçmeli, doğru/yanlış, kendi cümlelerinle açıkla, hatayı bul; " +
         "sayısal konuda bir de hesap. Doğru/yanlış sorusu ders cümlesinin aynısı olmasın. " +
+        "explain türünde her expectedPoints maddesi için aynı sırada acceptedPhrasings içine en çok iki kısa " +
+        "eşdeğer öğrenci ifadesinden oluşan bir liste yaz. Özneyi, koşulu, yönü, sayıyı ve birimi koru. Emin değilsen o listeyi boş bırak. " +
         "Kaynak kaç kavram veriyorsa o kadar bölüm; en az bir kavram bölümü. " +
         "Sırf sayıyı doldurmak için yeni bölüm uydurma. " +
         "Kaynak en az üç kavram veriyorsa 3 ile 5 yanıtlı check yaz: her kavram bölümüne bir tane, beşi geçme. " +
@@ -366,6 +368,9 @@ const reviewVariantSchema = z.object({
   corrected: z.string().max(300).optional().catch(undefined),
 });
 
+// Parallel to expectedPoints. Invalid optional variants must never invalidate a good question.
+const phrasingSchema = z.array(z.array(z.string().trim().min(2).max(200)).max(2)).min(1).max(4);
+
 export const sectionCheckSchema = z.object({
   type: z.enum(["mcq", "trueFalse", "numerical", "explain", "findError"]),
   prompt: z.string().min(8).max(400),
@@ -382,6 +387,7 @@ export const sectionCheckSchema = z.object({
   answer: z.string().min(1).max(80).optional(),
   /** "Kendi cümlelerinle" kontrolünde gösterilen beklenen noktalar. */
   expectedPoints: z.array(z.string().min(2).max(200)).min(1).max(4).optional(),
+  acceptedPhrasings: phrasingSchema.optional().catch(undefined),
   /** Hatayı bul: bozuk ifade. */
   faultyText: z.string().min(8).max(400).optional(),
   /** Doğru cevapta kısa gerekçe. Yoksa explanation gösterilir. */
@@ -1336,7 +1342,11 @@ function normalizeOpenCheck(
           .slice(0, 4)
       : [];
     if (!points.length) return undefined;
+    const phrases = phrasingSchema.safeParse(named.acceptedPhrasings);
+    const aligned = phrases.success && phrases.data.length === points.length &&
+      Array.isArray(named.expectedPoints) && named.expectedPoints.length === points.length ? phrases.data : undefined;
     return {
+      ...(aligned ? { acceptedPhrasings: aligned } : {}),
       type: "explain",
       prompt,
       expectedPoints: points,

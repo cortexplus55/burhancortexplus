@@ -11,6 +11,7 @@ const id = z.string().uuid();
 const label = z.string().trim().min(2).max(160);
 const task = z.object({
   check: sectionCheckSchema,
+  repairIndex: z.number().int().min(0).max(3).optional(),
   // Authored alternatives are complete phrases, never regular expressions or executable code.
   alternatives: z.array(z.array(label).max(12)).max(4).optional(),
   misconceptions: z.array(z.object({ phrase: label, point: z.number().int().min(0).max(3) })).max(16).default([]),
@@ -33,7 +34,8 @@ export const practiceSchema = z.object({
 }).refine((p) => {
   if (p.upload && (!p.general || p.sourceHref)) return false;
   const tasks = [p.apply, p.retry, p.transfer];
-  return tasks.every(({ check, misconceptions }, i) =>
+  return tasks.every(({ check, misconceptions, repairIndex }, i) =>
+    (repairIndex == null || repairIndex < p.repairs.length) &&
     !tasks.slice(0, i).some((prev) => nearDuplicate(check.prompt, prev.check.prompt)) &&
     (check.expectedPoints?.length ?? 1) <= p.repairs.length &&
     misconceptions.every((m) => m.point < p.repairs.length));
@@ -59,7 +61,7 @@ export const DAY = 24 * 60 * 60 * 1000;
 function grade(item: Practice["apply"], text: string) {
   const verdict = gradeSectionCheck(item.check, { text }, item);
   if (verdict.unmeasured || verdict.half) return null;
-  return { correct: verdict.correct, point: verdict.repairPoint ?? 0 };
+  return { correct: verdict.correct, point: item.repairIndex ?? verdict.repairPoint ?? 0 };
 }
 
 // The dated engine retains its own priorities. A single undated lesson has no

@@ -1,4 +1,5 @@
 import "server-only";
+import { fromStudySheet } from "./generic-page";
 import { extractText } from "@/lib/documents/extract-text";
 import { lessonV3Schema } from "@/lib/learning/lesson-v3";
 import { teacherLessonPipeline } from "@/lib/learning/teacher-lesson-run";
@@ -116,6 +117,8 @@ function testimony(text: string) {
 export function pageFacts(source: string) {
   const text = source.normalize("NFC").replace(/\s+/gu, " ").trim();
   const matches = [ratios(text), energy(text), testimony(text)].filter(Boolean);
+  // A structured sheet must stand alone. Never fall through to a familiar example in a broken sheet.
+  if (/^Konu *:|(?:^| )Soru 1 *:/u.test(text)) return matches.length ? undefined : fromStudySheet(text);
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -131,10 +134,12 @@ export async function pageLesson(bytes: Buffer, file: string, page: number) {
   if (!facts) return "insufficient";
   const { intro, problem, solution, teacherBoard, method, ...definition } = facts;
   const common = { concept: facts.concept, source: { file, page } };
-  const draft = lessonV3Schema.parse({ format: 3, title: facts.concept, screens: [
+  const candidate = lessonV3Schema.safeParse({ format: 3, title: facts.concept, screens: [
     { ...common, heading: "Kısa anlatım", blocks: [{ type: "text", text: intro }] },
     { ...common, heading: "Çözümlü örnek", blocks: [{ type: "example", example: { prompt: problem, solution } }] },
   ] });
+  if (!candidate.success) return "insufficient";
+  const draft = candidate.data;
   // Use the ordinary stream/parser/correction guards. One synthetic draft only. Decline
   // optional diagram and embedded-test completions. The protected turn owns the open check.
   let written = false;

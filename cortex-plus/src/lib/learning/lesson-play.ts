@@ -4,7 +4,7 @@
  * Notlandırma sunucuda yapılır.
  */
 
-import { explainEvidence, needsClarification, type AnswerRubric } from "./response-evidence";
+import { explainEvidence, needsClarification, followUp, type AnswerRubric } from "./response-evidence";
 import { parseNumberResponse, supportedReason } from "./number-response";
 import { z } from "zod";
 import type { LessonV2, SectionCheck } from "@/lib/learning/teaching-standards";
@@ -25,7 +25,7 @@ export type CheckGradeVariant = "primary" | "retry";
 
 export type PublicSectionCheck = Omit<
   SectionCheck,
-  "answerIndex" | "answer" | "expectedPoints" | "optionWhy" | "whyRight" | "whyWrong" | "explanation"
+  "answerIndex" | "answer" | "expectedPoints" | "acceptedPhrasings" | "optionWhy" | "whyRight" | "whyWrong" | "explanation"
 > & {
   /** Açıklama cevaptan sonra sunucudan gelir; oynatmada yok. */
   explanation?: string;
@@ -453,7 +453,7 @@ export function gradeSectionCheck(
   const clarify = (message: string): GradeCheckResult => ({ correct: false, unmeasured: true, message });
   const text = typeof answer.text === "string" ? answer.text.trim() : "";
   if ((check.type === "numerical" || check.type === "explain") && needsClarification(text)) {
-    return clarify("Bunu puanlamadım. Yanıtını yeniden yazabilir veya bu adımı geçebilirsin.");
+    return clarify("Bunu puanlamadım. " + followUp(check.prompt, check.type));
   }
   if (check.type === "numerical") {
     const expected = check.answer ?? "";
@@ -470,11 +470,14 @@ export function gradeSectionCheck(
 
   if (check.type === "explain") {
     const points = check.expectedPoints?.length ? check.expectedPoints : [check.explanation];
-    const evidence = explainEvidence(text, points, check.prompt, check.explanation, rubric);
+    // Only use alternatives from the stored question. Never trust a copy sent in the answer.
+    const alternatives = check.expectedPoints && check.acceptedPhrasings?.length === points.length
+      ? check.acceptedPhrasings : undefined;
+    const evidence = explainEvidence(text, points, check.prompt, check.explanation, rubric ?? (alternatives ? { alternatives } : undefined));
     const count = evidence.matched.filter(Boolean).length;
     if (evidence.kind === "clarify") {
       return clarify(count ? "Bir kısmı net. Eksik bağlantıyı da kendi sözlerinle ekler misin?"
-        : "Henüz puanlamadım. Hangi kavramın ne yaptığını bir cümleyle açıklar mısın?");
+        : "Henüz puanlamadım. " + followUp(check.prompt, "explain"));
     }
     const correct = evidence.kind === "correct";
     return {
