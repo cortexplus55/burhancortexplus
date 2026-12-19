@@ -96,7 +96,16 @@ function visibleBand(scroller: HTMLElement | null): { top: number; height: numbe
   return { top, height: Math.max(120, bottom - top) };
 }
 
+/** Sadece ses motorunun gerçek başlangıç ve sözcük olaylarıyla sürülür. */
+export type NarrationTrack = {
+  elements: Element[];
+  phrase(indices: number[]): void;
+  word(index: number): void;
+  release(): void;
+};
+
 export type LiveEngine = {
+  beginNarration(reducedMotion: boolean): NarrationTrack;
   /** Baştan yaz (ilk giriş ya da "Tekrar oynat"). */
   play(): void;
   /** Hepsini anında göster ("Hepsini göster"). */
@@ -128,6 +137,7 @@ export function createLiveEngine(
   let observer: MutationObserver | null = null;
   let listening = false;
   let reindexQueued = false;
+  let narration: NarrationTrack | null = null;
 
   const stopFollowing = () => {
     follow = false;
@@ -155,14 +165,15 @@ export function createLiveEngine(
     pen?.classList.remove("is-on");
   }
 
-  function placePen(el: Element) {
+  function placePen(el: Element, reading = false) {
     if (!pen) return;
     const box = scope.getBoundingClientRect();
     const rect = lastLine(el);
     const block = el.classList.contains("lw-block");
-    const rawX = (block ? rect.left + Math.min(rect.width, 24) : rect.right + 1) - box.left;
+    // Cümlenin devamı zaten görünür. Kalemi satır arasına, etkin sözcüğün altına koy.
+    const rawX = (reading ? rect.left + rect.width / 2 : block ? rect.left + Math.min(rect.width, 24) : rect.right + 1) - box.left;
     const x = Math.max(0, Math.min(rawX, box.width - 18));
-    const y = rect.bottom - box.top;
+    const y = rect.bottom - box.top + (reading ? 2 : 0);
     pen.style.transform = `translate3d(${(x - PEN_TIP.x).toFixed(1)}px, ${(y - PEN_TIP.y).toFixed(1)}px, 0)`;
     pen.classList.add("is-on");
   }
@@ -302,8 +313,74 @@ export function createLiveEngine(
     observer.observe(scope, { childList: true, subtree: true });
   }
 
+  function beginNarration(reducedMotion: boolean): NarrationTrack {
+    narration?.release();
+    halt();
+    observe(false);
+    penOff();
+    // Tamamı tek parça yazılan zaman çizelgesi ve süreç kartlarında bile
+    // ilgili etiketi bul. Erişilebilirlik için tekrarlanan metni dahil etme.
+    const elements = Array.from(scope.querySelectorAll(
+      ".lw:not(.lw-block), .als-timeline .als-diagram-label, .als-flow-title, .als-flow-detail",
+    ));
+    let previous: Element | undefined;
+    let phrase: Element[] = [];
+    let first = true;
+    follow = !reducedMotion;
+    listen(follow);
+    scope.classList.remove("lw-playing");
+    scope.classList.add("lw-narrating");
+    if (!reducedMotion) options.onPhase("done");
+
+    function resetMarks() {
+      penOff();
+      previous?.classList.remove("lw-spoken");
+      previous = undefined;
+      for (const el of phrase) el.classList.remove("lw-phrase");
+      phrase = [];
+    }
+    function position() {
+      if (previous && !reducedMotion) placePen(previous, true);
+    }
+    const resize = !reducedMotion && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(position) : null;
+    resize?.observe(scope);
+    const track: NarrationTrack = {
+      elements,
+      phrase(indices) {
+        if (narration !== track) return;
+        resetMarks();
+        phrase = indices.map(i => elements[i]).filter(Boolean);
+        for (const el of phrase) el.classList.add("lw-phrase");
+        if (follow && phrase.length) followLessonLine(phrase[0], first);
+        first = false;
+      },
+      word(i) {
+        const el = elements[i];
+        if (narration !== track || !el || !phrase.includes(el) || previous === el) return;
+        previous?.classList.remove("lw-spoken");
+        previous = el;
+        el.classList.add("lw-spoken");
+        position();
+        if (follow) followLessonLine(el, false);
+      },
+      release() {
+        if (narration !== track) return;
+        narration = null;
+        resize?.disconnect();
+        resetMarks();
+        scope.classList.remove("lw-narrating");
+        listen(false);
+      },
+    };
+    narration = track;
+    return track;
+  }
+
   return {
+    beginNarration,
     play() {
+      narration?.release();
       halt();
       index();
       for (const unit of units) unit.el.classList.remove("is-in");
@@ -325,6 +402,7 @@ export function createLiveEngine(
       run();
     },
     showAll() {
+      narration?.release();
       halt();
       observe(false);
       listen(false);
@@ -334,6 +412,7 @@ export function createLiveEngine(
       options.onPhase("done");
     },
     settle() {
+      narration?.release();
       halt();
       observe(false);
       listen(false);
@@ -344,6 +423,7 @@ export function createLiveEngine(
       speed = next;
     },
     destroy() {
+      narration?.release();
       halt();
       observe(false);
       listen(false);
