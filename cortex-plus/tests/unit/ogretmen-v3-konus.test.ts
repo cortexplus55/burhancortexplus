@@ -68,6 +68,9 @@ describe("sohbet ekranı bağlantısı", () => {
     expect(end).toMatch(/conversationId\.current = result\.conversationId/);
     expect(end).toMatch(/liveEntriesToMessages\(liveEntriesRef\.current\)/);
     const leave = panel.slice(panel.indexOf("function leaveThread"), panel.indexOf("function finishLeave"));
-    expect(leave).toMatch(/\[\.\.\.messages, \.\.\.live\]/);
+    expect(leave).toContain('loading && sendLock.held && messages.at(-1)?.role === "assistant" ? messages.slice(0, -1) : messages');
+    expect(leave).toContain("const replies = [...complete, ...live]");
+    expect(leave).toContain('item.role === "assistant" && !item.local && !item.isError && item.content.trim()');
+    expect(leave).toContain("lessonRecapItems(replies)");
   });
 });

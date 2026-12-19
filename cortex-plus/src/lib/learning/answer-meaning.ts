@@ -22,7 +22,8 @@ export const MEANING_SYSTEM = [
   "Check examples and computed changes.",
   "Use \"same\" if entailed, \"opposite\" if the student actually asserts an incompatible claim, \"missing\" for absent information and \"uncertain\" when ambiguous.",
   "For same or opposite quote a complete exact excerpt of the claim in studentQuote, and an exact excerpt of the matching criterion or source in referenceQuote.",
-  "Otherwise both quotes are empty strings.",
+  "For missing or uncertain both quotes are empty strings.",
+  "Quote a distinct, minimal complete clause per item. Preserve subject, direction, qualifiers, quantities and units. Do not reuse a sentence for two items. If separate evidence is missing use missing or uncertain.",
   "Never use word overlap as evidence.",
   "Return JSON only, with exactly this structure: {\"clean\":true,\"items\":[{\"relation\":\"same\",\"studentQuote\":\"...\",\"referenceQuote\":\"...\"}]}.",
   "The clean flag means the student's statements fit together, even when they are wrong.",
@@ -69,6 +70,8 @@ export function parseMeaning(input: MeaningInput, raw: unknown, onPartial?: () =
   const linked = input.student.match(alternativesLink);
   let linkedEvidence = !linked;
   const matched: boolean[] = [];
+  const evidence = new Set<string>();
+  const normalizeQuote = (s: string) => s.normalize("NFC").trim().replace(/[.,!?:;…]+$/u, "").replace(/\s+/gu, " ");
   let missing = false;
   for (const [i, row] of raw.items.entries()) {
     if (!meaningObject(row) || Object.keys(row).length !== 3) return null;
@@ -79,6 +82,12 @@ export function parseMeaning(input: MeaningInput, raw: unknown, onPartial?: () =
     if ((row.relation !== "same" && row.relation !== "opposite") ||
         !quoted(row.studentQuote, [input.student]) ||
         !quoted(row.referenceQuote, [input.criteria[i], input.source])) return null;
+    // Model iki ölçüt için aynı cevabı kopyalamışsa tek kanıtla iki not çıkarma.
+    // Sondaki nokta veya yinelenmiş boşluk ikinci bir iddia değildir.
+    const quote = normalizeQuote(row.studentQuote);
+    if (evidence.has(quote)) return null;
+    evidence.add(quote);
+    if (row.relation === "opposite" && quote === normalizeQuote(input.criteria[i])) return null;
     if (linked && input.criteria[i].match(alternativesLink) && row.studentQuote.match(alternativesLink)) {
       linkedEvidence = true;
     }

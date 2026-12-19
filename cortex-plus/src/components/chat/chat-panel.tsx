@@ -1446,10 +1446,10 @@ function ChatPanelSession({
       setLoading(true);
       try {
         await send(prompt, false, docId, true);
-        // Görsel yalnız eklendiği mesajla gider (23 Ekim 2026): önceden sonraki her mesaj aynı görseli yeniden
-        // gönderiyor, fotoğraf çözümü fiyatından ücretleniyor ve ücretsiz fotoğraf hakkından düşüyordu.
-        if (generation === chatGeneration.current && isImageName(remote.fileName)) activeDocumentId.current = undefined;
       } catch (error) {
+        if (generation !== chatGeneration.current) return;
+        setInput((draft) => draft || text);
+        attachRemote(remote);
         toast.error(
           error instanceof Error ? error.message : "Dosya gönderilemedi.",
         );
@@ -1958,10 +1958,11 @@ function ChatPanelSession({
       await send(prompt, false, documentId ?? undefined, true, {
         welcomeAnswer: false, uploadedDocument: Boolean(file && !image), singleImage: image,
       });
-      // Görsel yalnız eklendiği mesajla gider (23 Ekim 2026).
-      if (generation === chatGeneration.current && image) activeDocumentId.current = undefined;
     } catch (error) {
       if (generation !== chatGeneration.current) return;
+      setInput((draft) => draft || typed);
+      if (file) attachPending(file);
+      else if (remote) attachRemote(remote);
       toast.error(error instanceof Error ? error.message : "Dosya gönderilemedi.");
       setLoading(false);
     }

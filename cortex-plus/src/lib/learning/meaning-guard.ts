@@ -4,6 +4,8 @@ const english = "zero one two three four five six seven eight nine ten eleven tw
 const units: Record<string, string> = {
   metre: "m", kilometre: "km", santimetre: "cm", santim: "cm", milimetre: "mm", kilogram: "kg", gram: "g",
   saniye: "s", litre: "L", mililitre: "mL", volt: "V", watt: "W", amper: "A",
+  miligram: "mg", ohm: "Ω", pascal: "Pa", joule: "J", newton: "N", kelvin: "K",
+  lira: "TL", liraya: "TL",
   meter: "m", centimeter: "cm", millimeter: "mm", kilometer: "km", second: "s", liter: "L",
 };
 
@@ -17,9 +19,10 @@ function measurement(t: string[], question: string) {
     if (/^fahrenheit$/iu.test(t[1] ?? "")) return "°F";
     return /(?:santigrat|celsius|°C)/iu.test(question) && !/(?:fahrenheit|°F)/iu.test(question) ? "°C" : "°";
   }
-  const symbol = word.replace(/(?:kare|küp|s)$/u, "");
+  const named = word.replace(/(?:dır|dir|dur|dür|tır|tir|tur|tür)$/u, "");
+  const symbol = named.replace(/(?:kare|küp|s)$/u, "");
   if (Object.hasOwn(units, symbol)) {
-    const suffix = word.endsWith("kare") ? "²" : word.endsWith("küp") ? "³" : "";
+    const suffix = named.endsWith("kare") ? "²" : named.endsWith("küp") ? "³" : "";
     const denominator = (t[2] ?? "").toLocaleLowerCase("tr");
     const rate = t[1] === "/" ? "/" + (Object.hasOwn(units, denominator) ? units[denominator] : t[2] ?? "") : "";
     return units[symbol] + suffix + rate;
@@ -258,7 +261,11 @@ export function safeApproval(answer: string, point: string, question = "", conte
     /^(?:azalır|azalıyor|düşer|düşüyor|azalma|düşüş|decreases?|decreasing|falls?|falling|lower)$/u.test(term) ? [-1] : []);
   const left = direction(k), right = direction(g);
   if (left.length === 1 && right.length === 1 && left[0] !== right[0]) return false;
-  const required = quantities(key, question);
+  // A written measure is also binding. Plain noun phrases such as "bir örnek"
+  // cannot introduce an extra required number.
+  const digits = quantities(key, question);
+  const written = digits.length ? [] : quantities(key, question, true);
+  const required = written.some(v => !v.endsWith("/")) ? written : digits;
   if (required.length && required.join("|") !== quantities(got, question, !/\d/u.test(answer)).join("|")) {
     return !!context && provesDerivation(context.student, [point], question);
   }
