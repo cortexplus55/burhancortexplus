@@ -1,3 +1,5 @@
+import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
+import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 import { identityRisk, impersonates, safeTutorText, TUTOR_IDENTITY, tutorReply } from "@/lib/teacher/tutor-behavior";
 import { explicitCrisisSignal } from "@/lib/learning/message-feelings";
@@ -144,6 +146,7 @@ export async function runVoiceTurn(
   emit: (event: VoiceTurnEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
+  if (signal.aborted) return;
   const character = teacherCharacterByVoice(input.voice).id;
   const started = deps.now();
   const since = () => deps.now() - started;
@@ -304,6 +307,7 @@ export async function runVoiceTurn(
 
   /* --- 1b. Kriz denetimi (G3): güvenli cevap seslendirilir; model ve araştırma çağrılmaz -------------------------- */
   const studentText = input.audioParts.length || input.priorText.length ? userText : "";
+  if (!live()) return;
   const screened = deps.screen && studentText ? await deps.screen(studentText).catch(() => null) : null;
   const safeReply = screened ?? (explicitCrisisSignal(studentText) ? CRISIS_SPOKEN_MESSAGE : null);
   if (safeReply) {
@@ -316,11 +320,42 @@ export async function runVoiceTurn(
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
   if (!live()) return;
+  // Yalnız bu turdaki gerçek ses dökümünü doğrula. Donanım, izin veya
+  // hoparlör hakkında çıkarım yapma. Ek soru varsa sözün tamamı işlensin.
+  if (input.kind === "speech" && input.audioParts.length && !input.priorText.length &&
+      !input.imageDataUrl && !uncertain.length &&
+      /^(?:hocam[ ,]+)?(?:sesim geliyor mu|beni duyuyor musun(?:uz)?|mikrofonum çalışıyor mu)[?.! ]*$/u.test(userText.trim().toLocaleLowerCase("tr"))) {
+    const reply = "Bu mesajın yazıya döküldü. Doğru duyduğumu ekrandaki yazıdan kontrol edebilirsin.";
+    for (const part of reply.split(/(?<=\.)\s+/u)) speak(part);
+    await finish(reply);
+    return;
+  }
+
+  // Kısa ve açık bir duraklama isteği, güvenlik denetiminden sonra yalnızca
+  // onaylanır. “Bir saniye” tek başına süre sorusunun cevabı da olabilir.
+  // Parçaları birleştirilmiş sözün tamamı komut olmalı, bir öneki değil.
+  if (input.kind === "speech" && !input.imageDataUrl && !uncertain.length && userText.length <= 160 &&
+      /(?:^|\s)(?:dur|bekle|ara\s+ver|mola\s+ver|bırak|birak|sonra\s+devam|pause|stop)/iu.test(userText) &&
+      readTeacherDialogue(userText, [], "voice")?.cue === "pause") {
+    const reply = "Tamam, bekliyorum.";
+    speak(reply);
+    await finish(reply);
+    return;
+  }
+
   const previous = [...input.seedHistory, ...input.history].reverse().find((item) => item.role === "user");
   const direct = !input.imageDataUrl && tutorReply({
     text: userText, character,
     previous: previous?.text, verifiedOpenAI: deps.verifiedOpenAI,
   });
+  // Ses tanıma emin değilse yanlış duyulmuş bir sözü hakaret ya da kimlik sorusu sayma.
+  // Kriz denetimi yukarıda, olağan ders terimlerinin doğrulaması aşağıda kalır.
+  if (direct && uncertain.some(word => word.trim())) {
+    const clarify = "Seni tam duyamadım. Son söylediğini tekrar eder misin?";
+    speak(clarify);
+    await finish(clarify);
+    return;
+  }
   if (direct) {
     speak(direct.reply);
     if (!direct.remaining) {
@@ -339,7 +374,7 @@ export async function runVoiceTurn(
     void deps
       .filler({ text: VOICE_FILLER_TEXT, voice: input.voice, speed: input.speed })
       .then((audio) => {
-        if (audio) send({ t: "filler", text: VOICE_FILLER_TEXT, audio, mime: MIME });
+        if (audio && sentenceCount === 0 && timing.totalMs === null) send({ t: "filler", text: VOICE_FILLER_TEXT, audio, mime: MIME });
       })
       .catch(() => undefined);
   };
@@ -369,14 +404,53 @@ export async function runVoiceTurn(
   });
   const stream = new SpokenTextStream();
   const held: string[] = [];
+  // Bir ipucunu çözüme, bir testi açıklamaya çevirmemek için düzeltmeyi
+  // yalnız açıklayıcı yanıtta uygula. Talep edilen alıntı ve çeviriyi koru.
+  const hintRequested = readTeacherDialogue(userText, [], "voice")?.cue === "hint";
+  const applyDefinitions = !uncertain.length && !input.imageDataUrl && !requestsTeacherExercise(userText) &&
+    !/(?:çevir|alıntı|aynen|olduğu gibi|tekrarla|\boku(?:r|yabilir|yun|sana)?\b|yanlış örnek|hata(?:yı)? bul|yanlışı bul|doğru[\s/-]+yanlış|test et)/iu.test(userText);
+  let correctedDefinition = false;
+  // "Evet. [hatalı tanım]" akışta ayrı parçalarda gelebilir. Yalnız tek
+  // başına kalan onayı beklet, normal cümlenin sesini hemen başlat.
+  const approvals: string[] = [];
+  const releaseApprovals = () => {
+    for (const yes of approvals) speak(yes);
+    approvals.length = 0;
+  };
+  const sayClaim = (sentence: string) => {
+    if (correctedDefinition) return;
+    if (applyDefinitions && isSpokenApproval(sentence)) {
+      approvals.push(sentence);
+      return;
+    }
+    const checked: ReturnType<typeof checkSpokenClaim> = applyDefinitions ? checkSpokenClaim(sentence) : { text: sentence };
+    if (checked.stop) {
+      approvals.length = 0;
+      correctedDefinition = true;
+      const replacement = hintRequested ? checked.hint ?? "Önce verilen büyüklüklerin birimlerini karşılaştır." : checked.text;
+      for (const part of replacement.split(/(?<=[.!?])\s+/u)) speak(part);
+      return;
+    }
+    releaseApprovals();
+    speak(checked.text);
+  };
   const publish = (chunk: ReturnType<SpokenTextStream["push"]>) => {
+    if (correctedDefinition) return;
     for (const sentence of chunk.sentences) {
-      if (held.length || identityRisk(sentence)) held.push(sentence);
-      else speak(sentence);
+      if (held.length || identityRisk(sentence)) {
+        held.push(sentence);
+        continue;
+      }
+      sayClaim(sentence);
+      if (correctedDefinition) return;
     }
     for (const raw of chunk.cards) {
       const card = sanitizeBoardCard(raw);
       if (!card || impersonates(card.title + " " + card.body, character)) continue;
+      // Kart bazen açıklamadan önce gelir. Hatalı başlık veya tek bir
+      // hatalı özet maddesi de olsa düzeltilecek tanımı ekrana taşıma.
+      if (applyDefinitions && [card.title, card.body].some(field =>
+        field.replace(/^\$|\$$/gu, "").split(/\n|(?<=[.!?;])\s+/u).some(part => checkSpokenClaim(part).text !== part))) continue;
       // A match is not proof that every statement in the answer is supported.
       // No model-supplied filenames or page guesses. Never expose snippets or links.
       const doc = grounding?.documents[0];
@@ -460,13 +534,15 @@ export async function runVoiceTurn(
   if (held.length) {
     const joined = held.join(" ");
     if (impersonates(joined, character)) {
+      approvals.length = 0;
       for (const sentence of safeTutorText(joined, character).split(/(?<=[.!?])\s+/)) {
         if (!direct || sentence !== TUTOR_IDENTITY) speak(sentence);
       }
     } else {
-      for (const sentence of held) speak(sentence);
+      for (const sentence of held) sayClaim(sentence);
     }
   }
+  releaseApprovals();
   if (!gotText || !spoken.length) {
     await Promise.all(ttsJobs);
     send({ t: "error", code: "llm_failed", message: VOICE_TURN_ERROR_MESSAGE.llm_failed, stage: "llm" });

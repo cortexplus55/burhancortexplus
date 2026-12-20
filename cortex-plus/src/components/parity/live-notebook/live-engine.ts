@@ -17,7 +17,8 @@ import {
  * - Kapsama yeni içerik gelirse (önce dene sorusu cevaplanınca açılan anlatım) yazım kaldığı yerden sürer.
  * - `follow: "nearest"` (30 Kasım 2026, soru çözüm kartı): kalem, kapsamı içeren en yakın kayan kutuda izlenir
  *   (öğretmen sohbetinin mesaj kutusu; yoksa pencere) ve görünür alanın üstünde kalırsa yukarı da kaydırılır. Sohbet
- *   yeni mesajda kutuyu sona indirdiği için ilk izleme biraz geç başlar. Ders bugünkü gibi yalnız pencereyi aşağı kaydırır.
+ *   yeni mesajda kutuyu sona indirdiği için ilk izleme biraz geç başlar.
+ * - Derste geçiş yapan kalemin eski konumu yerine yazılan satır izlenir. İlk satır beklemeden görünür olmalı.
  */
 
 export type LivePhaseChange = "playing" | "done";
@@ -80,6 +81,11 @@ export function nearestScroller(start: Element): HTMLElement | null {
   return null;
 }
 
+function lastLine(el: Element): DOMRect {
+  const rects = el.getClientRects();
+  return rects.length ? rects[rects.length - 1]! : el.getBoundingClientRect();
+}
+
 /** Görünür alan: kutunun alt kaydırma payı (sohbette yazma alanının yüksekliği) görünür sayılmaz. */
 function visibleBand(scroller: HTMLElement | null): { top: number; height: number } {
   if (!scroller) return { top: 0, height: window.innerHeight };
@@ -90,7 +96,16 @@ function visibleBand(scroller: HTMLElement | null): { top: number; height: numbe
   return { top, height: Math.max(120, bottom - top) };
 }
 
+/** Sadece ses motorunun gerçek başlangıç ve sözcük olaylarıyla sürülür. */
+export type NarrationTrack = {
+  elements: Element[];
+  phrase(indices: number[]): void;
+  word(index: number): void;
+  release(): void;
+};
+
 export type LiveEngine = {
+  beginNarration(reducedMotion: boolean): NarrationTrack;
   /** Baştan yaz (ilk giriş ya da "Tekrar oynat"). */
   play(): void;
   /** Hepsini anında göster ("Hepsini göster"). */
@@ -107,6 +122,7 @@ export function createLiveEngine(
   options: { speed: LiveSpeed; onPhase: (phase: LivePhaseChange) => void; follow?: LiveFollow },
 ): LiveEngine {
   const nearest = options.follow === "nearest";
+  const lesson = !nearest && scope.classList.contains("als-step-content");
   let scroller: HTMLElement | null = null;
   let speed = options.speed;
   let units: Unit[] = [];
@@ -121,6 +137,7 @@ export function createLiveEngine(
   let observer: MutationObserver | null = null;
   let listening = false;
   let reindexQueued = false;
+  let narration: NarrationTrack | null = null;
 
   const stopFollowing = () => {
     follow = false;
@@ -148,22 +165,72 @@ export function createLiveEngine(
     pen?.classList.remove("is-on");
   }
 
-  function placePen(el: Element) {
+  function placePen(el: Element, reading = false) {
     if (!pen) return;
     const box = scope.getBoundingClientRect();
-    const rects = el.getClientRects();
-    const rect = rects.length ? rects[rects.length - 1]! : el.getBoundingClientRect();
+    const rect = lastLine(el);
     const block = el.classList.contains("lw-block");
-    const rawX = (block ? rect.left + Math.min(rect.width, 24) : rect.right + 1) - box.left;
-    const x = Math.max(0, Math.min(rawX, box.width - 18));
-    const y = rect.bottom - box.top;
+    // Cümlenin devamı zaten görünür. Kalemi satır arasına, etkin sözcüğün altına koy.
+    const rawX = (reading ? rect.left + rect.width / 2 : block ? rect.left + Math.min(rect.width, 24) : rect.right + 1) - box.left;
+    let x = Math.max(0, Math.min(rawX, box.width - 18));
+    let y = rect.bottom - box.top + (reading ? 1 : 0);
+    // Etiket kutusu satırın tamamına yayılır. Mürekkep ucunu açıklamanın
+    // üstüne indirmek yerine son satırın gerçek metin bitişine yerleştir.
+    let beside = false;
+    if (reading && el.matches(".als-diagram-label, .als-flow-title, .als-flow-detail")) {
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(el);
+      const end = Array.from(range.getClientRects()).at(-1);
+      if (end && end.right + 20 <= Math.min(box.right, rect.right + 6)) {
+        x = end.right - box.left + 3;
+        y = end.bottom - box.top;
+        beside = true;
+      }
+    }
+    if (reading) pen.classList.toggle("lw-pen-beside", beside);
     pen.style.transform = `translate3d(${(x - PEN_TIP.x).toFixed(1)}px, ${(y - PEN_TIP.y).toFixed(1)}px, 0)`;
     pen.classList.add("is-on");
   }
 
+  function followLessonLine(el: Element, first: boolean) {
+    // Akış sırasında yeni içerik eklenirse kapsayıcı sonradan da kayabilir.
+    const container = nearestScroller(scope);
+    const band = visibleBand(container);
+    const root = scope.parentElement?.closest(".als");
+    const header = root?.querySelector(":scope > .als-top")?.getBoundingClientRect();
+    const feedback = root?.querySelector(":scope > .als-feedback")?.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = Math.max(band.top, header?.bottom ?? 0, viewport?.offsetTop ?? 0) + 12;
+    const bottom = Math.min(
+      band.top + band.height,
+      feedback?.top ?? Infinity,
+      viewport ? viewport.offsetTop + viewport.height : window.innerHeight,
+    ) - 8;
+    const height = bottom - top;
+    if (height <= 0) return;
+    const rect = lastLine(el);
+    if (rect.width === 0 && rect.height === 0) return;
+    const start = rect.bottom - Math.max(rect.height || 0, PEN_TIP.y);
+    // Tek parçada açılan uzun tablo veya şemada ilk okunacak satırı ekranda tut.
+    const tall = rect.height > height * FOLLOW_LIMIT;
+    const end = tall ? start + PEN_TIP.y : rect.bottom;
+    if (start >= top && end <= top + height * FOLLOW_LIMIT) return;
+    const delta = tall ? start - top : Math.min(start - top, end - top - height * FOLLOW_TARGET);
+    // Üstte kalmış satıra ve kadrajdan çıkmış sözcüğe gecikmeden yetiş.
+    const behavior = first || start < top || end > bottom ? "instant" : "smooth";
+    if (container) container.scrollTo({ top: Math.max(0, container.scrollTop + delta), behavior });
+    else window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior });
+  }
+
   function followPen(now: number) {
     if (!follow || !pen || now - lastFollow < FOLLOW_EVERY_MS) return;
+    const first = lastFollow === -Infinity;
     lastFollow = now;
+    if (lesson) {
+      const active = units[shown - 1];
+      if (active) followLessonLine(active.el, first);
+      return;
+    }
     if (!nearest) {
       const bottom = pen.getBoundingClientRect().bottom;
       const limit = window.innerHeight * FOLLOW_LIMIT;
@@ -231,12 +298,12 @@ export function createLiveEngine(
       return;
     }
     if (observer || typeof MutationObserver === "undefined") return;
-    observer = new MutationObserver(() => {
+    const owner = new MutationObserver(() => {
       if (reindexQueued) return;
       reindexQueued = true;
       queueMicrotask(() => {
         reindexQueued = false;
-        if (!scope.classList.contains("lw-playing")) return;
+        if (observer !== owner || !scope.classList.contains("lw-playing")) return;
         index();
         // Yeni içerik zaten açılmış bir parçanın ÖNÜNE gelebilir (çözüm kartında ipucu modunda açılan adım, yazılmış
         // cevap kartının üstüne girer): yazım ilk açılmamış parçadan sürer; açılmış olanlar açık kalır.
@@ -247,7 +314,7 @@ export function createLiveEngine(
         }
         // Yeni içerik (önce dene sorusu cevaplanınca açılan anlatım): yazım kaldığı yerden sürer.
         if (progress < total && !frame) {
-          follow = true;
+          if (!lesson) follow = true;
           listen(true);
           options.onPhase("playing");
           run();
@@ -256,18 +323,86 @@ export function createLiveEngine(
         }
       });
     });
+    observer = owner;
     observer.observe(scope, { childList: true, subtree: true });
   }
 
+  function beginNarration(reducedMotion: boolean): NarrationTrack {
+    narration?.release();
+    halt();
+    observe(false);
+    penOff();
+    // Tamamı tek parça yazılan zaman çizelgesi ve süreç kartlarında bile
+    // ilgili etiketi bul. Erişilebilirlik için tekrarlanan metni dahil etme.
+    const elements = Array.from(scope.querySelectorAll(
+      ".lw:not(.lw-block), .als-timeline .als-diagram-label, .als-flow-title, .als-flow-detail",
+    ));
+    let previous: Element | undefined;
+    let phrase: Element[] = [];
+    let first = true;
+    follow = !reducedMotion;
+    listen(follow);
+    scope.classList.remove("lw-playing");
+    scope.classList.add("lw-narrating");
+    if (!reducedMotion) options.onPhase("done");
+
+    function resetMarks() {
+      penOff();
+      previous?.classList.remove("lw-spoken");
+      previous = undefined;
+      for (const el of phrase) el.classList.remove("lw-phrase");
+      phrase = [];
+    }
+    function position() {
+      if (previous && !reducedMotion) placePen(previous, true);
+    }
+    const resize = !reducedMotion && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(position) : null;
+    resize?.observe(scope);
+    const track: NarrationTrack = {
+      elements,
+      phrase(indices) {
+        if (narration !== track) return;
+        resetMarks();
+        phrase = indices.map(i => elements[i]).filter(Boolean);
+        for (const el of phrase) el.classList.add("lw-phrase");
+        if (follow && phrase.length) followLessonLine(phrase[0], first);
+        first = false;
+      },
+      word(i) {
+        const el = elements[i];
+        if (narration !== track || !el || !phrase.includes(el) || previous === el) return;
+        previous?.classList.remove("lw-spoken");
+        previous = el;
+        el.classList.add("lw-spoken");
+        position();
+        if (follow) followLessonLine(el, false);
+      },
+      release() {
+        if (narration !== track) return;
+        narration = null;
+        resize?.disconnect();
+        pen?.classList.remove("lw-pen-beside");
+        resetMarks();
+        scope.classList.remove("lw-narrating");
+        listen(false);
+      },
+    };
+    narration = track;
+    return track;
+  }
+
   return {
+    beginNarration,
     play() {
+      narration?.release();
       halt();
       index();
       for (const unit of units) unit.el.classList.remove("is-in");
       progress = 0;
       shown = 0;
       follow = true;
-      lastFollow = 0;
+      lastFollow = lesson ? -Infinity : 0;
       if (nearest) {
         scroller = nearestScroller(scope);
         // İlk izleme ~1 sn sonra: rAF zaman damgası `performance.now()` ile aynı saatte.
@@ -278,9 +413,11 @@ export function createLiveEngine(
       observe(true);
       options.onPhase("playing");
       reveal();
+      if (lesson) followPen(performance.now());
       run();
     },
     showAll() {
+      narration?.release();
       halt();
       observe(false);
       listen(false);
@@ -290,6 +427,7 @@ export function createLiveEngine(
       options.onPhase("done");
     },
     settle() {
+      narration?.release();
       halt();
       observe(false);
       listen(false);
@@ -300,6 +438,7 @@ export function createLiveEngine(
       speed = next;
     },
     destroy() {
+      narration?.release();
       halt();
       observe(false);
       listen(false);

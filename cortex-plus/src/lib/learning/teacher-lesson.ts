@@ -544,6 +544,8 @@ export const TEACHER_SYSTEM =
   "örnekte göster. Çeldiriciye geri bildirim verirken karışan iki düşünceyi ayır ve kaynaktaki kısa bir karşı örnekle açıkla. " +
   "Varsa açık uçlu explain kontrolünde her expectedPoints maddesi için aynı sırada acceptedPhrasings alanına " +
   "en çok iki eşdeğer öğrenci cümlesinden oluşan bir liste yaz. Özneyi, yönü, olumsuzluğu, sayıyı, birimi ve koşulu koru. " +
+  "Her ölçüt tek başına doğrulanabilir bir yargı olsun. Bir ifadeyi günlük dille, diğerini farklı söz dizimiyle kur. " +
+  "Yalnızca noktalama veya çekim eki değişen kopya yazma. Ölçütleri birbirine karıştırma. " +
   "Kaynak desteklemiyorsa o listeyi boş bırak.\n" +
   "4) Her ekran tek bir 'check' bloğuyla biter (ilk ekran dahil): soru ekranın SON bloğudur; bir ekrana ikinci soru " +
   "yazma. Bölünmüş bir tablonun her ekranındaki soru o ekrandaki komşu satırları ayırt ettirir (komşu iki satırı " +

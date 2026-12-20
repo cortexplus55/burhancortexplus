@@ -3,7 +3,7 @@
   Mobil ekran görüntüsü seti (12 Aralık 2026, denetim planı P0): `npm run visual:mobile`.
   `tests/e2e/mobil-galeri-yakalama.spec.ts`'i `E2E_FIXTURE=1` ve `GALERI_YAKALAMA=1` ile çalıştırır; görüntüleri
   `tests/e2e/__galeri__/<cihaz>/` altına (gitignore), ölçümleri `__olcum/` altına yazar ve `RAPOR.md` özetini çıkarır.
-  Fark testi kırmaz: çıkış kodu yalnız Playwright'ın kendisi düşerse (sunucu kalkmadı vb.) sıfırdan farklıdır.
+  Görsel farklar bilgi amaçlıdır. Açılmayan ekran veya yarım ölçüm işi başarısız kılar.
 
   Seçenekler: `--ekran=/e2e/mobil` (yalnız bu önekle başlayan adresler), `--klasor=<yol>`, `--rapor-yalniz` (çalıştırmadan
   var olan ölçümlerden rapor).
@@ -25,16 +25,25 @@ const outDir = path.resolve(root, args.klasor || path.join("tests", "e2e", "__ga
 let playwrightStatus = 0;
 if (!args["rapor-yalniz"]) {
   fs.rmSync(outDir, { recursive: true, force: true });
-  const result = spawnSync(
-    process.execPath,
-    [path.join(root, "node_modules", "@playwright", "test", "cli.js"), "test", "mobil-galeri-yakalama", "--project=chromium", "--reporter=dot", ...(args.workers ? [`--workers=${args.workers}`] : [])],
-    {
-      cwd: root,
-      stdio: "inherit",
-      env: { ...process.env, E2E_FIXTURE: "1", GALERI_YAKALAMA: "1", GALERI_KLASOR: outDir, ...(args.ekran ? { GALERI_EKRAN: args.ekran } : {}) },
-    },
-  );
-  playwrightStatus = result.status ?? 1;
+  // Fotosentez yalnız next dev ile sunuluyor. Canlı sayfa ve ses kapılarına dokunmadan
+  // onu ayrı bir yerel süreçte ölç. Dosyaları iki koşu arasında temizleme.
+  const devPage = "/e2e/fotosentez";
+  const prefix = args.ekran || process.env.GALERI_EKRAN?.trim() || "";
+  const split = process.env.CI && !process.env.E2E_BASE_URL?.trim() && devPage.startsWith(prefix);
+  const runs = split ? (prefix === devPage ? ["dev"] : ["build", "dev"]) : ["default"];
+  for (const run of runs) {
+    const filter = run === "build" ? ["--grep-invert", "/e2e/fotosentez$"] : [];
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, "node_modules", "@playwright", "test", "cli.js"), "test", "mobil-galeri-yakalama", "--project=chromium", "--reporter=dot", ...filter, ...(args.workers ? [`--workers=${args.workers}`] : [])],
+      {
+        cwd: root,
+        stdio: "inherit",
+        env: { ...process.env, E2E_FIXTURE: "1", GALERI_YAKALAMA: "1", GALERI_KLASOR: outDir, GALERI_EKRAN: run === "dev" ? devPage : prefix },
+      },
+    );
+    if (result.status !== 0) playwrightStatus = result.status ?? 1;
+  }
 }
 
 const measureDir = path.join(outDir, "__olcum");
@@ -92,4 +101,4 @@ if (safe.size) {
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, "RAPOR.md"), lines.join("\n"));
 console.log(`\nRapor: ${path.join(outDir, "RAPOR.md")} (${rows.length} ölçüm, ${failed.length} hatalı)`);
-process.exit(rows.length ? 0 : playwrightStatus || 1);
+process.exit(playwrightStatus || (!rows.length || failed.length ? 1 : 0));

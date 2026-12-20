@@ -6,6 +6,7 @@ import { loadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/
 import { teacherCharacter, TEACHER_CHARACTERS, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { methodHint } from "@/lib/learning/response-evidence";
 import { LessonDictation } from "./lesson-dictation";
+import { practiceAudio } from "./practice-audio";
 import { Listen } from "./lesson-listen";
 import { BoardPlayer } from "@/components/board/board-player";
 import { primeBoardAudio, type BoardTrack } from "@/lib/board/audio-loader";
@@ -31,14 +32,10 @@ function Board({ data, close, href, teacher, interrupt, suspended }: {
     return () => dialog.close();
   }, [suspended]);
   useEffect(() => {
-    const tracks: Record<string, BoardTrack> = {};
-    for (const [id, clip] of Object.entries(data.clips)) {
-      const bytes = Uint8Array.from(atob(clip.mp3), (c) => c.charCodeAt(0));
-      tracks[id] = { durationMs: clip.durationMs, url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })) };
-    }
-    setAudio(Object.keys(tracks).length ? { tracks } : null);
+    const source = practiceAudio(data.clips);
+    setAudio(source);
     return () => {
-      Object.values(tracks).forEach((track) => URL.revokeObjectURL(track.url));
+      if (source) Object.values(source.tracks).forEach((track) => URL.revokeObjectURL(track.url));
     };
   }, [data]);
   return (
@@ -75,7 +72,12 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const opener = useRef<HTMLButtonElement>(null);
   const pending = useRef<{ body: string; id: string } | null>(null);
   const showing = useRef<AbortController | null>(null);
+  const saving = useRef<symbol | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  function dismissPendingBoard() {
+    showing.current?.abort();
+    showing.current = null;
+  }
   useEffect(() => {
     const viewport = window.visualViewport;
     const root = panel.current;
@@ -93,10 +95,14 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
         window.scrollBy({ top: delta, behavior: "instant" });
       }
     }
+    const hide = () => { if (document.hidden) dismissPendingBoard(); };
+    document.addEventListener("visibilitychange", hide);
     root?.addEventListener("focusin", reveal);
     viewport?.addEventListener("resize", reveal);
     return () => {
-      showing.current?.abort();
+      dismissPendingBoard();
+      saving.current = null;
+      document.removeEventListener("visibilitychange", hide);
       root?.removeEventListener("focusin", reveal);
       viewport?.removeEventListener("resize", reveal);
     };
@@ -107,18 +113,37 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const oldKey = step.uploaded && initial.phase === phase && initial.prompt
     ? ["cp-practice", attemptId, generationId, initial.revision].join(":") : null;
   function edit(text: string) {
+    dismissPendingBoard();
     setDraft(text);
     setWarning("");
     try { sessionStorage.setItem(key, text); } catch { setWarning("Taslak bu sekmede saklanamıyor."); }
   }
   function interrupt() {
-    showing.current?.abort();
+    dismissPendingBoard();
+    setWarning("");
     setTalk(true);
-    void loadRealtimeParts().catch(() => {
+  }
+  useEffect(() => {
+    if (!talk || parts) return;
+    // A stalled import must not lock the lesson. Once the confirmation UI is
+    // mounted it owns its own lifecycle, including microphone permissions.
+    let waiting = true;
+    function fail() {
+      if (!waiting) return;
+      waiting = false;
       setTalk(false);
       setWarning("Sesli görüşme açılamadı. Aynı adımdan devam edebilirsin.");
-    });
-  }
+    }
+    const hide = () => { if (document.hidden) fail(); };
+    const timeout = window.setTimeout(fail, 10_000);
+    document.addEventListener("visibilitychange", hide);
+    void loadRealtimeParts().catch(fail);
+    return () => {
+      waiting = false;
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [talk, parts]);
   const intro = lesson.screens[0]?.blocks[0];
   const example = lesson.screens[1]?.blocks[0];
   const result = phase === "result" || phase === "report";
@@ -156,9 +181,9 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
 
   async function send(action: "next" | "board" | "submit" | "help" | "defer" | "teacher",
     quiet = false, teacher?: TeacherCharacterId | "auto") {
-    if (busy || conflict || talk) return;
+    if (busy || saving.current || conflict || talk) return;
     // A slow suggested drawing must never lock teaching or reopen over the next step.
-    showing.current?.abort();
+    dismissPendingBoard();
     const drawing = action === "board" ? new AbortController() : null;
     showing.current = drawing;
     if (!drawing) setBusy(true);
@@ -170,11 +195,16 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     const body = JSON.stringify(input);
     if (!drawing && pending.current?.body !== body) pending.current = { body, id: crypto.randomUUID() };
     const requestId = drawing ? crypto.randomUUID() : pending.current!.id;
+    // Leaving the lesson need not cancel a write on the server. A late reply must
+    // not clear a new draft entered after the same lesson has been opened again.
+    const save = drawing ? null : Symbol();
+    if (save) saving.current = save;
+    const stale = () => drawing ? drawing.signal.aborted : saving.current !== save;
     try {
       const res = await fetch(NODE_URL, { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...input, clientRequestId: requestId }),
         signal: drawing ? AbortSignal.any([drawing.signal, AbortSignal.timeout(6500)]) : AbortSignal.timeout(12000) });
-      if (drawing?.signal.aborted) return;
+      if (stale()) return;
       if (res.status === 409) {
         setConflict(true);
         setWarning("Başka bir kayıt daha önce ulaştı. Yanıtın onun üzerine yazılmadı.");
@@ -184,6 +214,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
         // The delayed transfer must stay unaided, including on a retryable 422.
         if (action === "submit" && phase === "apply") {
           const reply = await res.json().catch(() => null);
+          if (stale()) return;
           if (reply?.error === "unclear" && typeof reply.feedback === "string" && reply.feedback) {
             setWarning(reply.feedback);
             return;
@@ -196,7 +227,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
       }
       if (!res.ok) throw new Error("practice_unavailable");
       const data = await res.json();
-      if (drawing?.signal.aborted) return;
+      if (stale()) return;
       if (action === "board" && data.board) return setBoard(quiet ? { ...data.board, clips: {} } : data.board);
       if (!data.practice) throw new Error("missing_turn");
       if (data.practice.phase !== phase) {
@@ -207,10 +238,16 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
       setStep(data.practice);
       pending.current = null;
     } catch {
-      if (drawing?.signal.aborted) return;
+      if (stale()) return;
       setWarning(action === "board" ? "Tahta açılamadı. Aynı anlatımı buradan okuyabilirsin." :
         "Kayıt doğrulanamadı. Bu adımı yeniden dene.");
-    } finally { if (!drawing) setBusy(false); }
+    } finally {
+      if (drawing && showing.current === drawing) showing.current = null;
+      if (save && saving.current === save) {
+        saving.current = null;
+        setBusy(false);
+      }
+    }
   }
 
   const spoken = phase === "intro" && intro?.type === "text" ? intro.text :
@@ -309,7 +346,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     )}
   </>;
   return (
-    <div ref={panel} className="lp-step">
+    <div ref={panel} className="lp-step" onClickCapture={dismissPendingBoard} onKeyDownCapture={dismissPendingBoard}>
       <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? { autoplay: false } : null}
         closeHref={"/deneme-sinavlari/" + prepId}
         toolbar={<>{toolbar}{!step.prompt && !result && !choosing && options}</>}

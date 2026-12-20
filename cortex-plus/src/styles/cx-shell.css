@@ -419,6 +419,39 @@
   }
 }
 
+/* Büyük sayaçlarda önce marka iki satıra ayrılabilir. Daha büyük yazıda düğmeler de
+   alt satıra geçebilir; kabuğun taşma maskesi çanı kesmemeli. */
+@media (max-width: 479px) {
+  .cx-home-top {
+    column-gap: var(--cx-space-4);
+  }
+  .cx-home-logo-word {
+    white-space: normal;
+  }
+  .cx-home-actions {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+@media (max-width: 379px) {
+  .cx-home-logo {
+    gap: var(--cx-space-4);
+  }
+  .cx-home-streak,
+  .cx-home-credits {
+    min-width: var(--cx-tap-min);
+    justify-content: center;
+    gap: var(--cx-space-4);
+    padding-inline: var(--cx-space-6);
+  }
+}
+@media (max-width: 339px) {
+  .cx-home-top {
+    padding-inline: var(--cx-space-8);
+  }
+}
+
 /* ---------- Yaklaşan sınav şeridi (yalnız sınav listesi): üst çubuğun altında, çubuğun parçası değil ---------- */
 .cx-shell-countdown {
   padding-inline: var(--cx-gutter);

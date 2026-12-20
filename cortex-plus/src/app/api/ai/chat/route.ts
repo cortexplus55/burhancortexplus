@@ -45,6 +45,7 @@ import {
   type ChatAction,
   type ChatMaterialIndex,
 } from "@/lib/ai/chat-material-link";
+import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { extractFollowUps, followUpMarker } from "@/lib/teacher/follow-ups";
 import { LIVE_TUTOR_MARKUP, liveTutorTurn, settleFollowUps, tutorFirstName, type TutorGaps } from "@/lib/teacher/live-tutor";
 import { activePrepFromIndex } from "@/lib/teacher/active-prep";
@@ -95,6 +96,7 @@ import { chatTurnBlock, chatTurnLines, readChatTurn } from "@/lib/ai/chat-turn-l
 import { recentSupportVerdict, SUPPORT_NOTE_DEDUPE_SECONDS, SUPPORT_SCOPE } from "@/lib/ai/chat-safety-context";
 import { verifyAndFixTurkishMathExpressions } from "@/lib/learning/turkish-math-fix";
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
+import { needsClarification } from "@/lib/learning/response-evidence";
 import { parseCheckExpected, gradeAgainstExpected } from "@/lib/learning/check-question";
 import { citationHref, type ChatCitation, type ChatEvidence } from "@/lib/ai/chat-citations";
 import {
@@ -586,14 +588,21 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       }
       const lastAssistant = [...history].reverse().find((item) => item.role === "assistant");
       const historyText = history.map((item) => (typeof item.content === "string" ? item.content : "")).join("\n");
-      const pendingExpected = typeof lastAssistant?.content === "string"
+      // An interruption or a correction must not count as a new attempt on a previous check.
+      // Respect a caption asking for a hint even when the question is a photo.
+      // A new photo is not a text answer to a previous check.
+      const dialogue = welcomeTurn ? null : readTeacherDialogue(question, history, "text", Boolean(imageUrl));
+      const pendingExpected = !dialogue && !imageUrl && typeof lastAssistant?.content === "string"
         ? parseCheckExpected(lastAssistant.content)
         : null;
-      let studentGrade = prepGrounding
+      // Öğrenci yardım istediğinde bekleyen anahtar modelin hükmüne veya yanlışlar defterine gitmez.
+      const against = pendingExpected && pendingExpected.kind !== "open"
+        ? gradeAgainstExpected(message, pendingExpected) : null;
+      const supportTurn = Boolean(imageUrl) || needsClarification(question) || against === "belirsiz" || dialogue !== null;
+      let studentGrade = supportTurn ? null : prepGrounding
         ? gradeStudentClaim({ student: message, context: `${historyText}\n${prepGrounding.corpus}` })
         : gradeStudentClaim({ student: message, context: historyText });
-      if (pendingExpected && pendingExpected.kind !== "open") {
-        const against = gradeAgainstExpected(message, pendingExpected);
+      if (pendingExpected && against && against !== "belirsiz" && !supportTurn) {
         if (!studentGrade || studentGrade.verdict !== against) {
           studentGrade = {
             verdict: against,
@@ -641,8 +650,13 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const turn = readChatTurn({ message, style: tutorStyle, history, baseMood: chatMood });
       // Seans durumu (B): öğretmenin bu konuşmada sorduğu sorular, öğrencinin cevap denemesi ve deneme sırası.
       const v2Session: TutorSession | null = v2Chat ? readTutorSession(history, message) : null;
-      if (v2Session?.answering) turn.plan = answerTurnPlan(turn.plan);
+      if (v2Session?.answering && !dialogue) turn.plan = answerTurnPlan(turn.plan);
       const priorSupport = turn.feelingOnly && !turn.crisis ? await recentSupportVerdict(service, userId) : false;
+      // A follow-up can use the original student message in its user role, without
+      // embedding that message in the higher-priority instruction for the turn.
+      if (dialogue && turn.plan.active?.source === "student") {
+        turn.plan = { ...turn.plan, active: { source: "conversation" } };
+      }
       const turnLines = chatTurnLines(turn, tutorStyle, { priorSupport });
       // Ana sohbetin materyal, özet, araç, usta hoca ve şık satırları (15 Kasım 2026). Kriz ve yalnız duygu turunda yok.
       if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly) {
@@ -705,7 +719,9 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         });
         followUpsAllowed = !liveTurn.noFollowUps;
         // Karşılama cevabında cevap merdiveni ve süreklilik satırı yok (öğrenci soruya cevap vermedi, kendini anlattı).
-        if (!welcomeTurn) {
+        if (dialogue) {
+          followUpsAllowed = false;
+        } else if (!welcomeTurn) {
           turnLines.push(...teacherV2SessionLines({ session: v2Session, style: teachStyle, plan: turn.plan, message, testRun: liveTurn.testRun }));
         }
         turnLines.push(...liveTurn.lines);
@@ -716,7 +732,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       if (v2Session && !rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly) {
         const answerText = quickCheckAnswerText(message);
         const runTurn = mistakeRunRequested(message);
-        if (runTurn || answerText) {
+        if (!dialogue && (runTurn || answerText)) {
           const notebook = await loadNotebookForTutor(service, userId).catch(() => null);
           if (notebook && runTurn) {
             const first = notebook.rows.find(askableMistake) ?? null;
@@ -744,6 +760,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           }
         }
       }
+      if (dialogue && !turn.crisis && !turn.feelingOnly) turnLines.push(dialogue.instruction);
       const moodLine = turn.mood === "neutral" ? "" : ` ${moodPrompt(turn.mood)}`;
       // Dosya bloğu tur satırlarından önce (son söz turun kuralı); kriz ve yalnız duygu turunda yok. Faz 11: öğrenci
       // bağlamı dosya bloğunun YERİNE geçer (dosyanın satırlarını içerir; çift blok yok); kurulamazsa dosya bloğu.
@@ -762,7 +779,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const requestMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         // Konu kilidi yok (4 Aralık 2026, Burhan): ana sohbette seçili hazırlık yalnız arka plan; kural istemin en başında.
         { role: "system", content: `${rest.prepId ? "" : `${TOPIC_FREEDOM_RULE}\n\n`}${SYSTEM_GUARDRAIL} ${conduct}${!rest.prepId && (await moderationV2Early) ? `\n\n${OFF_TOPIC_BRIEF_RULE}` : ""}\n\nDİNLEME VE ONARIM (kesin): ${LISTENING_REPAIR_RULE}\n\n${studentInstruction} ${teacherTurn} ${(v2Session && v2StyleLine(teachStyle)) || teacherStyleLine(tutorStyle)} ${CHAT_NATURAL_VOICE}${characterLine ? ` ${characterLine}` : ""}${rest.prepId && prepGrounding ? "" : `\n\n${teacherV2 ? (v2Chat ? LIVE_TUTOR_MARKUP : ONE_MOVE_MARKUP) : CHAT_TEACHING_MARKUP}\n\n`} ${v2Session ? v2AnswerFirstLine({ message, style: teachStyle, base: tutorStyle, session: v2Session, plan: turn.plan }) : answerFirstLine(message, tutorStyle)} ${misconceptionFirstLine(message)}${moodLine}${examContext?.block ?? ""}${attachedBrief ? `\n${SOURCE_PAGE_FORMULA_RULE}\n${attachedBrief}` : ""}${contextBlock}${tutorAddendum ? `\n\n${tutorAddendum}` : ""}${calibrationLine}${simplifyLine(message) ? `\n\n${simplifyLine(message)}` : ""}${dossierBlock ? `\n\n${dossierBlock}` : ""}${chatTurnBlock(turnLines)}` },
-        ...history,
+        ...(supportTurn ? history.map(item =>
+          item.role === "assistant" && typeof item.content === "string"
+            ? { ...item, content: tutorHistoryText(item.content) }
+            : item,
+        ) : history),
         { role: "user", content: imageUrl ? [{ type: "text", text: message }, { type: "image_url", image_url: visionImage(imageUrl) }] : question },
       ];
       const sourceText = [contextBlock, examContext?.block ?? "", attachedBrief, prepGrounding?.corpus ?? ""].join("\n");
@@ -834,11 +855,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           draft: next,
           decision: grounding.decision,
           scope: grounding.scope,
-          grade: settledGrade,
+          grade: supportTurn ? null : settledGrade,
           language: examContext?.language,
           context: `${historyText}\n${grounding.corpus}`,
         });
-        gradedForStore = finalized.misconception;
+        gradedForStore = supportTurn ? null : finalized.misconception;
         return finalized.content;
       }
       let accepted = false;
@@ -860,7 +881,9 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       // (karşılaştırma, adımın yerine tam çözümü koyabiliyordu). Aritmetik kural yine çalışır.
       const pacedTurn = tutorStyle === "step_by_step" && turn.plan.pacedStep != null;
       const solveGuard = !turn.crisis && chatSolveNeedsGuard({ tutorStyle, hasImage: Boolean(imageUrl), message: solveMessage });
-      const independentEarly = solveGuard && !pacedTurn
+      // An independently solved answer must never replace a hint or decide a source conflict.
+      const allowSolution = !dialogue || !["hint", "pause", "skip", "verify", "reference", "missing", "redirect", "ack"].includes(dialogue.cue);
+      const independentEarly = solveGuard && !pacedTurn && allowSolution
         ? (async () => {
             try {
               const checkModel = imageUrl ? env.OPENAI_ADVANCED_MODEL : contentModel();
@@ -929,7 +952,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               })),
               ...(lastLesson ? [{ label: `Öğrencinin belgesinden hazırlanan ders: ${lastLesson.title}`, text: lastLesson.text }] : []),
             ],
-            pendingAnswer: pendingExpected?.answer ?? null,
+            pendingAnswer: supportTurn ? null : pendingExpected?.answer ?? null,
             sourceRules: grounding.sourceRules ?? [],
             mode: tutorMode,
           },
@@ -957,7 +980,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           },
         });
         if (outcome.ok) {
-          const chips = followUpChips({
+          const chips = dialogue ? [] : followUpChips({
             answerOnly: requestsAnswerOnly(message),
             graded: Boolean(studentGrade),
             scopeTopic: null,

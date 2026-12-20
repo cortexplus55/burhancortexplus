@@ -29,7 +29,7 @@ export function KurulumFixture() {
         <DifficultyPicker value={difficulty} onChange={setDifficulty} />
       </section>
       <section data-testid="fixture-coach">
-        <button type="button" data-her-tus="iskele" onClick={() => setQuestion((q) => (q ? 0 : 1))}>
+        <button type="button" className="cp-tap" data-her-tus="iskele" onClick={() => setQuestion((q) => (q ? 0 : 1))}>
           Soruyu değiştir
         </button>
         <ExamNodeCoach

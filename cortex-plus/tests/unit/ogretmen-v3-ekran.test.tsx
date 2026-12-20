@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel, chatGateProps } from "@/components/chat/chat-panel";
 import { loadRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
+import { HOME_VOICE_EVENT } from "@/lib/ui/home-events";
 import { TutorHistoryPanel } from "@/components/parity/tutor-history-panel";
 import { HomeSelectionContext, type HomeSelection } from "@/components/parity/home-selection";
 import type { CockpitPrep } from "@/lib/learning/home-cockpit-model";
@@ -433,6 +434,43 @@ describe("yazma kapsülü", () => {
     expect(screen.queryByPlaceholderText(V3_PH)).toBeNull();
   });
 
+  it.each([
+    { thread: false, start: false },
+    { thread: false, start: true },
+    { thread: true, start: true },
+  ])("yazıyla devam et taslağı aynı sohbette açar · geçmiş $thread · mikrofon denemesi $start", async ({ thread, start }) => {
+    const calls = mockFetch();
+    const previous = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    const getUserMedia = vi.fn().mockRejectedValue(new DOMException("Yok", "NotFoundError"));
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    try {
+      renderPanel({ teacherV2: true, ...(thread ? { initialConversationId: CONV, initialMessages: THREAD } : {}) });
+      const draft = "Bir örnek daha açıklayabilir misin?";
+      fireEvent.change(screen.getByPlaceholderText(V3_PH), { target: { value: draft } });
+      fireEvent(window, new Event(HOME_VOICE_EVENT, { cancelable: true }));
+      const preview = await screen.findByRole("dialog", { name: "Sesli öğretmen" });
+      if (start) {
+        const button = within(preview).getByRole("button", { name: "Konuşmaya başla" });
+        await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+        fireEvent.click(button);
+        await screen.findByRole("button", { name: "Yeniden dene" });
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Yazıyla devam et" }));
+      const box = screen.getByPlaceholderText(V3_PH) as HTMLTextAreaElement;
+      expect(document.activeElement).toBe(box);
+      expect(box.value).toBe(draft);
+      const log = screen.getByRole("log", { name: "Sohbet" });
+      if (thread) expect(log.textContent).toContain(THREAD[0].content);
+      else expect(within(log).getByRole("region", { name: "Karşılama" })).toBeTruthy();
+      expect(getUserMedia).toHaveBeenCalledTimes(start ? 1 : 0);
+      expect(calls.filter(c => /\/api\/(?:ai\/chat|tutor\/realtime-session)/.test(c.url))).toEqual([]);
+    } finally {
+      if (previous) Object.defineProperty(navigator, "mediaDevices", previous);
+      else Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
   it("ücretsiz hesapta da Konuş sesli dersi açar (Merkezi Kredi, 3 Aralık 2026: paket kilidi yok, kredisi yeten herkes)", async () => {
     mockFetch();
     const { container } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: false });
@@ -784,9 +822,64 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
     expect(free.some((call) => call.url.includes("/api/tutor/tts"))).toBe(true);
   });
 
+  it("sohbet kaldırıldığında bu ekranda başlayan okuma susar", async () => {
+    const { pause } = mockAudio();
+    mockFetch({ "/api/tutor/tts": ttsReply });
+    const { unmount } = renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sesli oku" })); });
+    expect(screen.getByRole("button", { name: "Okumayı durdur" })).toBeTruthy();
+    pause.mockClear();
+    unmount();
+    expect(pause).toHaveBeenCalled();
+  });
+
+  it("sesle yaz komutu mikrofonu açmadan önce okunan yanıtı susturur", async () => {
+    const { pause } = mockAudio();
+    const start = vi.fn();
+    vi.stubGlobal("SpeechRecognition", class { start = start; stop = vi.fn(); });
+    mockFetch({ "/api/tutor/tts": ttsReply });
+    renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sesli oku" })); });
+    pause.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Ekle ve araçlar" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Sesle yaz/ }));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(pause).toHaveBeenCalled();
+    expect(pause.mock.invocationCallOrder[0]!).toBeLessThan(start.mock.invocationCallOrder[0]!);
+    expect(screen.queryByRole("button", { name: "Okumayı durdur" })).toBeNull();
+  });
+
+  it("yükleme başarısız olunca daha önce durdurulan yanıtı bellekten de olsa tekrar okumaz", async () => {
+    const { play } = mockAudio();
+    const calls = mockFetch({ "/api/tutor/tts": ttsReply });
+    window.localStorage.setItem(AUTO_SPEAK_KEY, "1");
+    const engine = await import("@/lib/documents/upload-engine");
+    let fail!: (reason: Error) => void;
+    const upload = vi.spyOn(engine, "uploadWithRetry").mockImplementationOnce(
+      () => new Promise<never>((_, reject) => { fail = reject; }),
+    );
+    const { container } = renderPanel({
+      teacherV2: true, initialConversationId: CONV,
+      initialMessages: [THREAD[0]!, { role: "assistant", content: "Bir önceki yanıt.", id: mid(2), streamed: true }],
+    });
+    expect(screen.getByRole("button", { name: "Yanıtları sesli oku" }).getAttribute("aria-pressed")).toBe("true");
+    const listen = await screen.findByRole("button", { name: "Sesli oku" }, { timeout: 3000 });
+    await act(async () => { fireEvent.click(listen); });
+    fireEvent.click(screen.getByRole("button", { name: "Okumayı durdur" }));
+    play.mockClear();
+    const file = new File(["%PDF-synthetic"], "denetim.pdf", { type: "application/pdf" });
+    fireEvent.change(container.querySelector('input[type=file][accept*="pdf"]')!, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Özetle ve test et" }));
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    await act(async () => { fail(new Error("Yükleme kesildi")); });
+    expect(screen.getByRole("button", { name: "Özetle ve test et" })).toBeTruthy();
+    expect(calls.filter((call) => call.url.includes("/api/tutor/tts"))).toHaveLength(1);
+    expect(play).not.toHaveBeenCalled();
+  });
+
   it("varsayılan kapalı: yanıt kendiliğinden okunmaz", async () => {
     const { speak } = mockSpeech();
-    mockFetch({ "/api/ai/chat": () => chatReply("Kısa bir yanıt.") });
+    const calls = mockFetch({ "/api/ai/chat": () => chatReply("Kısa bir yanıt.") });
     renderPanel({ teacherV2: true, initialConversationId: CONV, initialMessages: THREAD, isPremium: true });
     const box = screen.getByPlaceholderText(V3_PH);
     fireEvent.change(box, { target: { value: "Neden?" } });
@@ -794,6 +887,7 @@ describe("yanıtları sesli oku (öğretmenin doğal sesi)", () => {
       fireEvent.keyDown(box, { key: "Enter" });
     });
     await waitFor(() => expect(screen.getByText("Kısa bir yanıt.")).toBeTruthy());
+    expect(calls.some((call) => call.url.includes("/api/tutor/tts"))).toBe(false);
     expect(speak).not.toHaveBeenCalled();
   });
 });

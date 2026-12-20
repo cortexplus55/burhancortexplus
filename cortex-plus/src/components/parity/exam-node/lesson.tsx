@@ -38,8 +38,8 @@ export function LessonPlay({ life, listenFirst }: { life: NodeLifecycle; listenF
           {/* Yapısal ders adım adım gelir: her bölüm kendi kontrolüyle biter ve öğrenci cevaplamadan ilerleyemez. */}
           <ExamLessonSteps
             key={attemptId + ":" + life.generationId}
-            positionKey={life.resumeEnabled && attemptId && life.generationId
-              ? "cp:lesson:" + attemptId + ":" + life.generationId : undefined}
+            positionKey={life.resumeEnabled && !life.reviewSaved && attemptId && life.generationId
+              ? "cp:lesson:v1:" + attemptId + ":" + life.generationId : undefined}
             lesson={structuredLesson}
             building={lessonBuilding}
             upcoming={lessonBuilding ? (payload.upcoming ?? []) : []}

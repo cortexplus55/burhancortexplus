@@ -151,6 +151,8 @@ export async function advanceWithMeaning(p: Practice, state: Checkpoint, command
   if (initial !== "unclear" || cmd.action !== "submit" || !cmd.text || cmd.text.trim().length > 600) return initial;
   const { phase } = view(p, state, now);
   if (phase !== "apply" && phase !== "retry" && phase !== "transfer") return initial;
+  // Kısmi yanıtı öğretmene tamamlattırma. Düzeltilmiş metin aynı adımda yeniden değerlendirilir.
+  if (p[phase].check.type !== "explain" || assessPracticeResponse(p[phase], cmd.text).clarification) return initial;
   const decision = await resolveLocalMeaning(p, phase, cmd, reader);
   if (!decision) return initial;
   return advanceChecked(p, state, cmd, now, { correct: decision.correct, point: decision.repairPoint ?? 0 });

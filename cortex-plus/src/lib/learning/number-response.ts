@@ -5,6 +5,20 @@ const ones = ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi",
 const tens = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"];
 const scalar = /^([+-]?\d+(?:[.,]\d+)?)(.*)$/u;
 
+/** Sohbette ve derste aynı ondalık değeri ara. Number'a dönüştürmek son basamakları yuvarlayabilir. */
+export function decimalKey(raw: string): string | null {
+  const value = raw.trim().replace(/−/gu, "-").replace(",", ".");
+  if (!/^[+-]?\d+(?:\.\d+)?$/u.test(value) || !Number.isFinite(Number(value))) return null;
+  const [whole, fraction = ""] = value.replace(/^\+/, "").split(".");
+  const key = whole.replace(/^(-?)0+(?=\d)/, "$1") + "." + fraction.replace(/0+$/, "");
+  return key === "-0." ? "0." : key;
+}
+
+/** m/s ile m / s aynıdır. m s ile ms ve mW ile MW farklı birimlerdir. */
+export function unitKey(raw: string) {
+  return raw.normalize("NFC").trim().replace(/\s+/gu, " ").replace(/ *\/ */gu, "/");
+}
+
 /** Yalnız baştaki tek sayı öbeğini tüket. Kalan sözler birim denetiminden geçer. */
 export function spokenNumber(input: string): string {
   const parts = input.split(" ");
@@ -45,8 +59,16 @@ export function spokenNumber(input: string): string {
 /** Birimsiz anahtarda yalnız sorunun istediği nesne doğrudan eklenebilir. */
 function askedQuantity(prompt: string, tail: string): boolean {
   if (!/^\p{L}+(?: \p{L}+){0,3}$/u.test(tail)) return false;
-  const question = " " + prompt.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
-  return ["kaç", "how many", "how much"].some((word) => question.includes(` ${word} ${tail.toLocaleLowerCase("tr")} `));
+  const question = " " + unitKey(prompt).replace(/[^\p{L}\p{N}/·]+/gu, " ") + " ";
+  return question.split(/ (?:kaç|how many|how much) /iu).slice(1)
+    .some(part => {
+      const target = part.slice(0, tail.length);
+      if (part[tail.length] !== " ") return false;
+      if (target === tail) return true;
+      // "Kitap" ve "kitap" eşdeğerdir. Kısa simgeler söz konusuysa büyük/küçük harfi koru.
+      return tail.split(" ").every(word => word.length > 3) &&
+        target.toLocaleLowerCase("tr") === tail.toLocaleLowerCase("tr");
+    });
 }
 
 /** Gerekçe ayrı denetlenir. Bir cümlede geçen ilk rakam tek başına yanıt sayılmaz. */
@@ -91,7 +113,7 @@ export function parseNumberResponse(text: string, expected: string, prompt: stri
     saniye: "s", milisaniye: "ms", litre: "L", mililitre: "mL", volt: "V", watt: "W", amper: "A",
   };
   if (unit && unitNames[tail.toLocaleLowerCase("tr")] === unit) return result(given[1] + " " + unit);
-  if (unit && tail.replace(/ /g, "") === unit.replace(/ /g, "")) return result(input);
+  if (unit && unitKey(tail) === unitKey(unit)) return result(input);
   return unclear;
 }
 

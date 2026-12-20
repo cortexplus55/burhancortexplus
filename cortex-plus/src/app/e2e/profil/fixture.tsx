@@ -9,8 +9,8 @@ import { fixtureAccount } from "../ana-ekran/fixture";
 import type { FixturePlan } from "../ana-ekran/plan";
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1). */
-export function ProfilFixture({ plan }: { plan: FixturePlan }) {
-  const account = fixtureAccount(plan);
+export function ProfilFixture({ plan, quota }: { plan: FixturePlan; quota?: 90 }) {
+  const account = fixtureAccount(plan, undefined, quota);
   return (
     <ParitySorShell userInitial="Ö" userName="Öğrenci" streak={4} account={account}>
       <PageShell width="read">

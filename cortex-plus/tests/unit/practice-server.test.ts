@@ -160,3 +160,29 @@ it("kısmi cevabı geri bildirir, anahtarı vermez ve aynı denemeyi tamamlatır
     .toMatchObject({ phase: "apply", revision: 2 });
   expect((await submit("Kırmızı ışık soğurulur ve az ışık yansır")).status).toBe(200);
 });
+
+it("eksik birimi ilk denemede sorar, ertesi gün sayıyı doğrulamaz", async () => {
+  const numerical = { ...p,
+    apply: { check: { type: "numerical", prompt: "30 metreyi 5 saniyede geçen bisikletlinin sürati nedir?",
+      answer: "6 m/s", explanation: "Otuz metreyi beş saniyeye böleriz." } },
+    transfer: { check: { type: "numerical", prompt: "Saniyede 5 metre ilerleyen araç 40 metreyi ne kadar sürede tamamlar?",
+      answer: "8 s", explanation: "Kırk metreyi sürate böleriz." } },
+  };
+  await writeFile(join(root, "lessons.json"), JSON.stringify([numerical]));
+  for (const revision of [0, 1]) {
+    expect((await gradeCheckAction(context({}, { lessonTurn: { action: "next", revision } }))).status).toBe(200);
+  }
+  const submit = (revision: number, text: string) => gradeCheckAction(context({}, {
+    lessonTurn: { action: "submit", revision }, checkAnswer: { text },
+  }));
+  const incomplete = await submit(2, "6");
+  expect(incomplete.status).toBe(422);
+  expect(await incomplete.json()).toEqual({ ok: false, error: "unclear", feedback: "Sayı doğru. Sonuca birimini de ekler misin?" });
+  expect(await tutorPracticeContext(context(), p.attemptId, p.generationId)).toMatchObject({ phase: "apply", revision: 2 });
+  expect((await submit(2, "6 m/s")).status).toBe(200);
+  await writeFile(join(root, "clock.json"), String(1800000000000 + 86_400_000));
+  const delayed = await submit(3, "8");
+  expect(delayed.status).toBe(422);
+  expect(await delayed.json()).toEqual({ ok: false, error: "unclear" });
+  expect((await submit(3, "8 s")).status).toBe(200);
+});

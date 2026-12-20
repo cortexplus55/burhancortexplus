@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lessonPdf, pdfMode } from "./helpers/lesson-pdfs";
 import { randomUUID } from "node:crypto";
 import { pageFacts, pageLesson } from "@/lib/learning/local-practice/page-lesson";
 import { advance, initialCheckpoint, practiceSchema } from "@/lib/learning/local-practice/contract";
@@ -21,9 +20,8 @@ it("Başla menüsü sunucu izni olmadan eski sınav bağlantısını korur", () 
   expect(group(true).map(i => i.href)).toEqual(["/deneme-sinavlari/olustur?mod=sinav","/deneme-sinavlari/olustur?mod=sinavsiz"]);
 });
 
-const dir = process.env.CP_PDF_CORPUS;
-const pdf = (name: string) => readFile(join(dir!, name + ".pdf"));
-it.runIf(dir)("gerçek PDF baytları, tek sayfalı V3 ve değişken oranlar", async () => {
+const pdf = (name: string) => lessonPdf("CP_PDF_CORPUS", name + ".pdf");
+it(`[${pdfMode("CP_PDF_CORPUS")}] gerçek PDF baytları, tek sayfalı V3 ve değişken oranlar`, async () => {
   const ratios = await pdf("02-oran-ve-gundelik-kararlar");
   for (const [bytes, page, answer] of [
     [await pdf("01-isik-ve-fotosentez"), 1, "enerji sağlar"],

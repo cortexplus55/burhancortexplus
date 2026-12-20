@@ -1,9 +1,13 @@
+import { numericContextApproval, provesNumericPair } from "./meaning-numeric-context";
+import { sameTurkishPolarity, contradictsTurkishPolarity } from "./meaning-polarity";
 import { spokenNumber } from "./number-response";
 
 const english = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
 const units: Record<string, string> = {
   metre: "m", kilometre: "km", santimetre: "cm", santim: "cm", milimetre: "mm", kilogram: "kg", gram: "g",
   saniye: "s", litre: "L", mililitre: "mL", volt: "V", watt: "W", amper: "A",
+  miligram: "mg", ohm: "Ω", pascal: "Pa", joule: "J", newton: "N", kelvin: "K",
+  lira: "TL", liraya: "TL",
   meter: "m", centimeter: "cm", millimeter: "mm", kilometer: "km", second: "s", liter: "L",
 };
 
@@ -17,9 +21,10 @@ function measurement(t: string[], question: string) {
     if (/^fahrenheit$/iu.test(t[1] ?? "")) return "°F";
     return /(?:santigrat|celsius|°C)/iu.test(question) && !/(?:fahrenheit|°F)/iu.test(question) ? "°C" : "°";
   }
-  const symbol = word.replace(/(?:kare|küp|s)$/u, "");
+  const named = word.replace(/(?:dır|dir|dur|dür|tır|tir|tur|tür)$/u, "");
+  const symbol = named.replace(/(?:kare|küp|s)$/u, "");
   if (Object.hasOwn(units, symbol)) {
-    const suffix = word.endsWith("kare") ? "²" : word.endsWith("küp") ? "³" : "";
+    const suffix = named.endsWith("kare") ? "²" : named.endsWith("küp") ? "³" : "";
     const denominator = (t[2] ?? "").toLocaleLowerCase("tr");
     const rate = t[1] === "/" ? "/" + (Object.hasOwn(units, denominator) ? units[denominator] : t[2] ?? "") : "";
     return units[symbol] + suffix + rate;
@@ -220,6 +225,7 @@ function provesImplication(answer: string, points: string[], question: string) {
 }
 
 export function provesDerivation(text: string, points: string[], prompt: string) {
+  if (provesNumericPair(text, points, prompt)) return true;
   if (points.some(p => /[.!?;]\s+\S/u.test(p))) return false;
   if (!/\d/u.test(prompt) || !points.every(p => /\d/u.test(p)) || text.length > 480) return false;
   const normalize = (s: string) => s.normalize("NFC").toLocaleLowerCase("tr")
@@ -240,13 +246,18 @@ export function safeApproval(answer: string, point: string, question = "", conte
   if ((key.some(w => /[0-9]/u.test(w))) && /(?:^|\s)(?:eksi|minus)\s+\d/iu.test(answer) && !/(?:eksi|minus)/iu.test(point)) return false;
   const denial = (a: string[]) => a.some(s => /^(?:değil\p{L}*|yok|asla|not|never|no|without|\p{L}+(?:m[ae]z(?:s[ıiuü]n)?|m[ıiuü]yor|ma(?:dığı\p{L}*|yız)|me(?:diği\p{L}*|yiz)))$/u.test(s));
   if (conflictsWithOrder(point, context?.student ?? answer) || (context && !consistentRoles(context))) return false;
+  if (context) {
+    const decision = numericContextApproval(answer, point, question, context.student);
+    if (decision !== undefined) return decision;
+  }
   if (context && /tam bölünmeyen (?:çift|tek) (?:bir )?(?:tam )?sayı/u.test(point)) {
     return validCounterexample(answer, point, question);
   }
   if (context && /tam bölün/u.test(point) && k.includes("çift") && g.includes("tek") && g.includes("katları")) {
     return equivalentPolarity(answer, point, context);
   }
-  if (denial(g) !== denial(k) && !(context && equivalentPolarity(answer, point, context))) return false;
+  if (contradictsTurkishPolarity(answer, point)) return false;
+  if (denial(g) !== denial(k) && !(context && (equivalentPolarity(answer, point, context) || sameTurkishPolarity(answer, point, question, context)))) return false;
   if (k.length === g.length && k.length >= 2) {
     const changed = k.filter((s, i) => g[i] !== s);
     if (!changed.length && key.some((s, i) => s !== got[i] && (/^[A-Za-z]$|[A-Z].*[A-Z]|[a-z][A-Z]/u.test(s) || /\d/u.test(key[i-1] ?? "")))) return false;
@@ -256,9 +267,22 @@ export function safeApproval(answer: string, point: string, question = "", conte
   const direction = (terms: string[]) => terms.flatMap(term =>
     /^(?:artar|artıyor|yükselir|yükseliyor|artış|increases?|increasing|rises?|rising|higher)$/u.test(term) ? [1] :
     /^(?:azalır|azalıyor|düşer|düşüyor|azalma|düşüş|decreases?|decreasing|falls?|falling|lower)$/u.test(term) ? [-1] : []);
-  const left = direction(k), right = direction(g);
+  // "Birim başına daha çok nesne düşer" bir paylaştırma ifadesidir.
+  // Artış/azalışı "düşer" değil, aynı birime bağlanan karşılaştırma belirler.
+  const share = /^(?:her (\p{L}{2,}?)y?[ae]|(?:her )?(\p{L}+) başına) daha (çok|fazla|az) (\p{L}+) düşer$/u.exec(g.join(" "));
+  const left = direction(k);
+  let right = direction(g);
+  if (share && left.length === 1) {
+    const per = (share[1] || share[2]) + " başına " + share[4];
+    if (!context || !containsEvidence(question.toLocaleLowerCase("tr"), per)) return false;
+    right = [share[3] === "az" ? -1 : 1];
+  }
   if (left.length === 1 && right.length === 1 && left[0] !== right[0]) return false;
-  const required = quantities(key, question);
+  // A written measure is also binding. Plain noun phrases such as "bir örnek"
+  // cannot introduce an extra required number.
+  const digits = quantities(key, question);
+  const written = digits.length ? [] : quantities(key, question, true);
+  const required = written.some(v => !v.endsWith("/")) ? written : digits;
   if (required.length && required.join("|") !== quantities(got, question, !/\d/u.test(answer)).join("|")) {
     return !!context && provesDerivation(context.student, [point], question);
   }

@@ -1610,7 +1610,17 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     // sayfası ve /ilerleme açılırken bayat çizimi sunucudan yeniler. Ardındaki `router.refresh()` önbelleği boşaltır.
     try {
       if (sessionStorage.getItem(visitKey) === attemptIdRef.current) sessionStorage.removeItem(visitKey);
-      if (attemptIdRef.current) sessionStorage.removeItem("cp:lesson:" + attemptIdRef.current + ":" + generationIdRef.current);
+      if (attemptIdRef.current && generationIdRef.current) {
+        const id = attemptIdRef.current + ":" + generationIdRef.current;
+        sessionStorage.removeItem("cp:lesson:" + id);
+        const key = "cp:lesson:v1:" + id;
+        sessionStorage.removeItem(key);
+        sessionStorage.removeItem(key + ":opener");
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const item = sessionStorage.key(i);
+          if (item?.startsWith(key + ":voice:")) sessionStorage.removeItem(item);
+        }
+      }
     } catch { /* Depolama kapalı. */ }
     markProgressStale(prepId);
     clearClientRequestId();
@@ -2331,6 +2341,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         nodeId,
         attemptId,
         action: "grade-check",
+        generationId: generationId ?? undefined,
         sectionIndex,
         variant,
         checkAnswer: answer,
@@ -2340,8 +2351,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       ok?: boolean;
       error?: string;
     };
-    if (!res.ok) {
-      throw new Error(data.error ?? "grade_failed");
+    if (!res.ok || data?.ok !== true || typeof data.correct !== "boolean") {
+      throw new Error(data?.error ?? "grade_failed");
     }
     return data;
   }
@@ -2524,6 +2535,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     payload,
     setPayload,
     attemptId,
+    generationId,
     index,
     setIndex,
     tutorMessages,
@@ -2573,7 +2585,6 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     restoredLocksRef,
     lockAnswer,
     saveCursorRef,
-    generationId,
     resumeFailed,
     retryResume: () => {
       openedForRef.current = null;

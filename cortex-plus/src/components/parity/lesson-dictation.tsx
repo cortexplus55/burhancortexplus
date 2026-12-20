@@ -16,16 +16,19 @@ type LocalSpeech = {
 
 export function LessonDictation({ draft, edit }: { draft: string; edit: (text: string) => void }) {
   const turn = useRef<Recognition | null>(null);
+  const deadline = useRef<number | undefined>(undefined);
   const [hint, setHint] = useState("");
   const [active, setActive] = useState(false);
   const changed = useRef(draft);
   useEffect(() => { changed.current = draft; }, [draft]);
+  function stop() {
+    const previous = turn.current;
+    turn.current = null;
+    window.clearTimeout(deadline.current);
+    // Some engines throw if abort is called before pack detection completes.
+    try { previous?.abort(); } catch { /* Late callbacks no longer own the draft. */ }
+  }
   useEffect(() => {
-    const stop = () => {
-      const previous = turn.current;
-      turn.current = null;
-      previous?.abort();
-    };
     const background = () => {
       if (!document.hidden || !turn.current) return;
       stop();
@@ -40,16 +43,14 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
   }, []);
   async function dictate() {
     if (turn.current) {
-      const previous = turn.current;
-      turn.current = null;
-      previous.abort();
+      stop();
       setActive(false);
       setHint("");
       return;
     }
     const unavailable = "Cihazda Türkçe dikte açılamadı. Yanıtını yazabilirsin.";
     const Speech = (window as Window & { SpeechRecognition?: LocalSpeech }).SpeechRecognition;
-    if (!Speech?.available || !("processLocally" in Speech.prototype)) return setHint(unavailable);
+    if (!Speech?.available || !Speech.prototype || !("processLocally" in Speech.prototype)) return setHint(unavailable);
     let rec: Recognition;
     try { rec = new Speech(); } catch { return setHint(unavailable); }
     turn.current = rec;
@@ -57,19 +58,34 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
     setHint("Dinliyorum. Dökümü kontrol etmeden göndermeyeceğim.");
     function finish(message: string) {
       if (turn.current !== rec) return;
+      window.clearTimeout(deadline.current);
       turn.current = null;
       setActive(false);
       setHint(message);
     }
+    function expire() {
+      if (turn.current !== rec) return;
+      stop();
+      setActive(false);
+      setHint("Dikte durdu. Yazın korundu.");
+    }
+    deadline.current = window.setTimeout(expire, 10_000);
     try {
       if (await Speech.available({ langs: ["tr-TR"], processLocally: true }) !== "available") return finish(unavailable);
       if (turn.current !== rec) return;
+      // An availability promise can settle before visibilitychange is dispatched.
+      // Do not start recording after the student left or switched to typing.
+      if (document.hidden || changed.current !== draft) return expire();
+      window.clearTimeout(deadline.current);
+      deadline.current = window.setTimeout(expire, 90_000);
       rec.lang = "tr-TR";
       rec.processLocally = true;
       if (!rec.processLocally) return finish(unavailable);
       rec.onresult = e => {
         if (turn.current !== rec) return;
-        const words = e.results[0]?.[0]?.transcript.trim();
+        if (document.hidden) return expire();
+        const transcript = e.results?.[0]?.[0]?.transcript;
+        const words = typeof transcript === "string" ? transcript.trim() : "";
         const merged = [draft, words].filter(Boolean).join(" ");
         if (!words || changed.current !== draft || merged.length > 600) return finish("Yazını korudum. Duyamadığım kısmı yazar mısın?");
         edit(merged);
