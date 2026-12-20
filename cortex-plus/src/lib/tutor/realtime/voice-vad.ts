@@ -20,6 +20,7 @@ const ECHO_FLOOR = 0.006;
 const MAX_GAP_MS = 65;
 const STEADY_MS = 180;
 const CLEAR_END_MS = 880;
+const STRONG_END_MS = 600;
 /** Söz sürerken eşik bu orana iner (histerezis). */
 export const VAD_HOLD_RATIO = 0.7;
 /**
@@ -43,6 +44,8 @@ export class EnergyVad {
   private voicedMs = 0;
   private silenceMs = 0;
   private lastVoiceAt = 0;
+  private strongMs = 0;
+  private quietMs = 0;
   private echoGuard = 1;
 
   constructor(private readonly config: { silenceMs?: number; minSpeechMs?: number } = {}) {}
@@ -103,6 +106,8 @@ export class EnergyVad {
         const needed = echo ? ECHO_MIN_SPEECH_MS : (this.config.minSpeechMs ?? VAD_MIN_SPEECH_MS);
         if (this.voicedMs >= needed && (this.varied || rms >= 0.075)) {
           this.speaking = true;
+          this.strongMs = 0;
+          this.quietMs = 0;
           this.silenceMs = 0;
           this.lastVoiceAt = now;
           this.clearCandidate();
@@ -120,6 +125,8 @@ export class EnergyVad {
       return null;
     }
     if (!steady && rms >= threshold * VAD_HOLD_RATIO) {
+      if (rms >= Math.max(0.012, threshold * 2)) this.strongMs += durationMs;
+      this.quietMs = 0;
       this.silenceMs = 0;
       this.lastVoiceAt = now;
       return null;
@@ -127,7 +134,12 @@ export class EnergyVad {
     this.silenceMs += durationMs;
     // Uzun cümle açıkça sessizlikle bittiyse daha erken teslim et. Kısa yanıtta ve gürültüde düşünme payını koru.
     const clearEnd = this.lastVoiceAt - this.onset > 1500 && this.level < VAD_MIN_RMS && this.steadyMs >= STEADY_MS;
-    if (this.silenceMs >= (this.config.silenceMs ?? (clearEnd ? CLEAR_END_MS : VAD_SILENCE_MS))) {
+    // Net bir sözün ardından düşük oda sesi dalgalansa da bekleme. Kısık
+    // heceler ve kısa yanıtlar için eski düşünme payı, yankıda eski eşik kalır.
+    this.quietMs = rms < VAD_MIN_RMS ? this.quietMs + durationMs : 0;
+    const strongEnd = !echo && this.strongMs >= 400 && this.quietMs >= STEADY_MS;
+    const endMs = strongEnd ? STRONG_END_MS : clearEnd ? CLEAR_END_MS : VAD_SILENCE_MS;
+    if (this.silenceMs >= (this.config.silenceMs ?? endMs)) {
       this.speaking = false;
       this.silenceMs = 0;
       return { type: "end", at: now, lastVoiceAt: this.lastVoiceAt };

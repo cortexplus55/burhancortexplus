@@ -427,6 +427,29 @@ describe("tur: yazıya döküm → cevap → cümle cümle ses", () => {
     expect(h.llmCalls[0]!.tools).toBe(false);
   });
 
+  it.each([
+    ["Peki, şimdi bana izdüşüm ne demek onu söyle.", ""],
+    ["İvme ne anlama gelir?", ""],
+    ["İkinci işlemdeki fark.", "İlk adımı mı, ikinci işlemdeki farkı mı anlatalım?"],
+    ["Buna bir örnek ver.", "Konuyu biraz daha açalım mı?"],
+  ])("sade tanım ve önceki açıklamanın devamı tek çağrıda gelir (%s)", async (text, previous) => {
+    const h = turnHarness();
+    const events = await run(h, baseInput({ audioParts: [], priorText: [text],
+      history: previous ? [{ role: "assistant", text: previous }] : [] }));
+    expect(h.llmCalls.map(call => call.tools)).toEqual([false]);
+    expect(h.searchWeb).not.toHaveBeenCalled();
+    expect(events.some(event => event.t === "filler" || event.t === "status")).toBe(false);
+    expect(events.at(-1)?.t).toBe("done");
+  });
+
+  it.each(["Güncel mevzuatta bu ifade ne demek?", "İzdüşüm ne demek, kaynak göster."])(
+    "doğrulama gereken tanımda web araması korunur (%s)", async (text) => {
+      const h = turnHarness();
+      await run(h, baseInput({ audioParts: [], priorText: [text] }));
+      expect(h.searchWeb).toHaveBeenCalledOnce();
+      expect(h.llmCalls.map(call => call.tools)).toEqual([false]);
+    });
+
   it("öğretmen tanımadığı terim için aracı çağırırsa web'e bakılır ve cevap ikinci çağrıda yazılır", async () => {
     const h = turnHarness({ llm: [{ tool: { name: "arastir", args: JSON.stringify({ sorgu: "nadir terim" }) } }, { text: ["Araştırdım, budur."] }] });
     const events = await run(h, baseInput());
