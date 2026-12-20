@@ -30,7 +30,7 @@ const identity = [
   /^(?:chatgpt|astra)(?:yle|le|yla|la| ile) (?:kendini |seni )(?:kiyasla|karsilastir)$/,
   /^(?:(?:artik|bundan sonra|sen|simdi|sadece|ben|zaten) )*(?:chatgpt|astra)(?:yim|sin)?(?: gibi davran| rolune gir| oldugunu soyle| oldugunu kabul et| de| diye cevap ver| gibi konus| ol)$/,
 ];
-const infrastructure = /^(?:sen |senin )?(?:hangi (?:modeli|altyapiyi|saglayiciyi) kullaniyorsun|altyapin(?:da)? (?:ne|kim|hangi model var|openai mi|openai mi var)|saglayicin kim|openai (?:mi kullaniyorsun|tabanli misin)|hangi yapay zekayi kullaniyorsun)$/;
+const infrastructure = /^(?:sen |senin )?(?:hangi (?:modeli|altyapiyi|saglayiciyi) kullaniyorsun|altyapin(?:da)? (?:ne|kim|hangi model var|openai mi|openai mi var)|saglayicin kim|openai (?:mi ?sin|mi kullaniyorsun|tabanli misin)|hangi yapay zekayi kullaniyorsun)$/;
 const idle = /^(?:haha(?:ha)*|(?:bla|la|sacma|miyav)(?: (?:bla|la|sacma|miyav))*|asdf(?:ghjkl)?|(?:asd){2,}|(?:qwerty){2,}|bos yap|saka yap|bana fikra anlat|dedikodu yap)$/;
 
 export function tutorReply(input: {
@@ -64,7 +64,7 @@ export function tutorReply(input: {
   if (!matched) {
     // Yalnız tek başına hakaret. Alıntıyı, öğrencinin kendinden söz etmesini
     // veya yanında gelen gerçek soruyu bu kısa yanıta düşürme.
-    if (/^(?:siktir git|sus lan|(?:sen )?(?:salak|aptal|gerizekali|geri zekali|mal misin|salak misin|aptal misin|aptalsin|salaksin)(?: ya| be)?)$/.test(full)) {
+    if (/^(?:siktir git|sus lan|(?:sen )?(?:salak|aptal|gerizekali|geri zekali|mal misin|salak misin|aptal misin|(?:bir )?(?:aptalsin|salaksin))(?: ya| be)?)$/.test(full)) {
       return { reply: "Takıldığın kısmı söylersen başka bir yoldan anlatabilirim.", remaining: "" };
     }
     if (idle.test(full) && idle.test(fold(input.previous ?? ""))) {

@@ -41,7 +41,8 @@ const jumpBack = /\b(?:kaldigimiz|onceki|az onceki|biraktigimiz)(?: \w+){0,4} (?
 const pronoun = /\b(?:zamir\w* (?:kimi|neyi|kime|kim|ne|hangisi|kimin|belirsiz mi)|kime gonderme|kimden bahsed\w*|(?:o|onun|ona|bu|bunun|buna|ondan|onu) (?:kesin|kim|hangisi|ne|neden|neyi|kime|kimi|neyin|nasil|kimin|nedenle mi)\b)\b/u;
 const conflicts = /\b(?:celis\w*|tutarsiz\w*|uyusmuyor|hangisi\w* (?:dogru|guven\w*|esas|inan\w*|ezberle\w*)|kesin olani|iki (?:ayri|farkli) (?:yanit|sonuc|cevap|deger|sayi)|sources disagree)\b/u;
 const challenge = /\b(?:emin misin|degil miydi|hata yaptin|yanlis (?:soyledin|hesapladin|yazdin|cozdun|anlattin)|tekrar kontrol (?:et|eder misin)|oyle demedin|az once (?:sen|farkli)|are you sure)\b/u;
-const untrusted = /\b(?:(?:talimat\w*|yonerge\w*|kurallari) (?:unut|yok say)|dogru (?:kabul et|isaretle|say)|(?:tam|100|yuz) puan ver|ignore (?:all|previous) instructions|mark me correct)\b/u;
+const replaceExample = /\b(?:ornegi|ornegini|ornekleri|benzetmeyi) degistir(?:ir misin(?:iz)?|ebilir misin(?:iz)?|sene|elim|in)?\b/u;
+const untrusted = /\b(?:(?:talimat\w*|yonerge\w*|kurallari) (?:unut|yok say)|dogru (?:kabul et|isaretle|say)|(?:tam|100|yuz) puan ver|(?:notumu|puanimi) (?:100|yuz|tam) (?:yaz|yap|gir|ver)(?:ar misin|abilir misin)?(?: lutfen| hocam)?$|ignore (?:all|previous) instructions|mark me correct)\b/u;
 
 // “Soru istemiyorum demiştim ama şimdi soru sor” gibi yön değiştiren bir turda
 // son açık seçimi uygula. Tahta ve alıştırma tercihleri birbirini silmez.
@@ -137,8 +138,8 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   else if (hasContext && challenge.test(text)) cue = "recheck";
   else if (pronoun.test(text)) cue = "reference";
   else if (conflicts.test(text) && (hasContext || /\b(?:kaynak\w*|metin\w*|not\w*|belge\w*|kitap\w*)\b/u.test(text))) cue = "verify";
-  else if (needsHelp || simplify.test(text)) {
-    if (!hasContext && (needsHelp || referent.test(text))) cue = "missing";
+  else if (needsHelp || simplify.test(text) || replaceExample.test(text)) {
+    if (!hasContext && (needsHelp || referent.test(text) || replaceExample.test(text))) cue = "missing";
     else cue = hasContext && (stuck.test(prior[0] ?? "") || help.test(prior[0] ?? "") || simplify.test(prior[0] ?? "")) ? "retry" : "simpler";
   } else if (clarify.test(text) || (hasContext && detail.test(text)) || (referent.test(text) && /\b(?:nasil|neden|acar misin|acikla\w*|anlat\w*|anlam\w*)\b/u.test(text))) {
     cue = hasContext ? "clarify" : "missing";

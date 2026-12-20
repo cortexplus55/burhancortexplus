@@ -320,6 +320,17 @@ export async function runVoiceTurn(
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
   if (!live()) return;
+  // Yalnız bu turdaki gerçek ses dökümünü doğrula. Donanım, izin veya
+  // hoparlör hakkında çıkarım yapma. Ek soru varsa sözün tamamı işlensin.
+  if (input.kind === "speech" && input.audioParts.length && !input.priorText.length &&
+      !input.imageDataUrl && !uncertain.length &&
+      /^(?:hocam[ ,]+)?(?:sesim geliyor mu|beni duyuyor musun(?:uz)?|mikrofonum çalışıyor mu)[?.! ]*$/u.test(userText.trim().toLocaleLowerCase("tr"))) {
+    const reply = "Bu mesajın yazıya döküldü. Doğru duyduğumu ekrandaki yazıdan kontrol edebilirsin.";
+    for (const part of reply.split(/(?<=\.)\s+/u)) speak(part);
+    await finish(reply);
+    return;
+  }
+
   // Kısa ve açık bir duraklama isteği, güvenlik denetiminden sonra yalnızca
   // onaylanır. “Bir saniye” tek başına süre sorusunun cevabı da olabilir.
   // Parçaları birleştirilmiş sözün tamamı komut olmalı, bir öneki değil.

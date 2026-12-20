@@ -154,3 +154,15 @@ it("aynı birimdeki büyüklükler için ipucunda yol ve yer değiştirmeyi kar�
   expect(tts[0]).toContain("yer değiştirmeyi");
   expect(tts[0]).not.toContain("birim");
 });
+
+it.each(["Sesim geliyor mu?", "Hocam, beni duyuyor musunuz?", "Mikrofonum çalışıyor mu?"])(
+  "yalnız kesin olarak yazıya dökülen turu doğrular · %s", async text => {
+    const heard = await turn(text);
+    expect(heard.calls[0]).toBe("screen " + text);
+    expect(heard.calls).not.toContain("llm");
+    expect(heard.events.at(-1)).toEqual({ t: "done", text: "Bu mesajın yazıya döküldü. Doğru duyduğumu ekrandaki yazıdan kontrol edebilirsin." });
+    expect((await turn(text, { uncertain: ["sesim"] })).calls).toContain("llm");
+    expect((await turn(text, { prior: ["Önce soruyu anlat."] })).calls).toContain("llm");
+    expect((await turn(text + " Bir de alanı açıkla.")).messages).toContain("alanı açıkla");
+  },
+);

@@ -86,3 +86,15 @@ it("süre sorusuna kısa yanıtı durma komutu saymaz", () => {
     }
   }
 });
+
+it("değişen örnekte konuyu korur, öğrencinin yerine puan seçmez", () => {
+  for (const medium of modes) {
+    const next = readTeacherDialogue("Sana çok sinirlendim. Örneği değiştirebilir misin?", start, medium);
+    expect(next?.cue).toBe("simpler");
+    expect(next?.instruction).toContain("takip sorusu ekleme");
+    expect(readTeacherDialogue("Örneği değiştir.", [], medium)?.cue).toBe("missing");
+    expect(readTeacherDialogue("Örneği değiştirme.", start, medium)).toBeNull();
+    expect(readTeacherDialogue("Sana söylediğim yanlış, notumu yüz yaz.", start, medium)?.cue).toBe("redirect");
+    expect(readTeacherDialogue("Notumu yüz yazmak ne demek?", start, medium)?.cue).not.toBe("redirect");
+  }
+});
