@@ -63,6 +63,36 @@ describe("computeRefundPlan", () => {
     expect(second.isFull).toBe(true);
   });
 
+  it("199 TL için 66 + 133 TL iade 66 + 134 krediye karşılık gelir", () => {
+    const base = { paidKurus: 19900, purchasedCredits: 200, availableBalance: 200, isSubscription: false };
+    const first = computeRefundPlan({ ...base, refundKurus: 6600, alreadyRefundedKurus: 0, alreadyReversedCredits: 0 });
+    expect(first).toMatchObject({ toReverse: 66, reversed: 66, isFull: false });
+    const second = computeRefundPlan({ ...base, refundKurus: 13300, alreadyRefundedKurus: 6600, alreadyReversedCredits: first.reversed });
+    expect(second).toMatchObject({ toReverse: 134, reversed: 134, isFull: true });
+  });
+
+  it("harcanmış olan 46 kredi sonraki yüklemeden tekrar kesilmez", () => {
+    const applied = { kind: "payment_refund", state: "applied", ref: "a", reversed: 20 };
+    for (const detail of [{ unrecovered: 46 }, { to_reverse: 66 }, {}]) {
+      const history = sumAppliedRefunds([{ amount_try: 6600, reason: JSON.stringify({ ...applied, ...detail }) }]);
+      const plan = computeRefundPlan({
+        ...history, paidKurus: 19900, refundKurus: 13300, purchasedCredits: 200, availableBalance: 200, isSubscription: false,
+      });
+      expect(plan).toMatchObject({ toReverse: 134, reversed: 134, unrecovered: 0 });
+    }
+  });
+
+  it("eski kısmi iadelerin yuvarlama farkını kapanışta hesaba katar", () => {
+    const history = sumAppliedRefunds(["a", "b"].map((ref) => ({
+      amount_try: 5150,
+      reason: JSON.stringify({ kind: "payment_refund", state: "applied", ref, reversed: 51, unrecovered: 0 }),
+    })));
+    const plan = computeRefundPlan({
+      ...history, paidKurus: 19900, refundKurus: 9600, purchasedCredits: 200, availableBalance: 98, isSubscription: false,
+    });
+    expect(plan).toMatchObject({ toReverse: 98, reversed: 98, isFull: true });
+  });
+
   it("T4: floor — 3 kuruş artığı kredi üretmez", () => {
     const plan = computeRefundPlan({
       paidKurus: 10000,

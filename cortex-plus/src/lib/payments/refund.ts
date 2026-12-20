@@ -38,6 +38,8 @@ export type ComputeRefundPlanInput = {
   alreadyRefundedKurus: number;
   purchasedCredits: number;
   alreadyReversedCredits: number;
+  /** Eski kayıtlarda ayrıntı yoksa önceki iadenin kredi payı tutardan hesaplanır. */
+  alreadyUnrecoveredCredits?: number;
   /** credit_adjust_balance'ın düşebildiği miktar = wallet.balance (reserved zaten düşülmüş). */
   availableBalance: number;
   isSubscription: boolean;
@@ -117,11 +119,14 @@ export function computeRefundPlan(
   const alreadyReversed = Math.max(0, Math.floor(input.alreadyReversedCredits));
   const available = Math.max(0, Math.floor(input.availableBalance));
 
-  let toReverse =
-    paid > 0 && refundKurus > 0
-      ? Math.floor((purchased * refundKurus) / paid)
-      : 0;
-  toReverse = Math.min(toReverse, Math.max(0, purchased - alreadyReversed));
+  // Kısmi iadelerde yalnız toplamı aşağı yuvarla. Önceki işlemde harcanmış olan
+  // kredi sonradan yüklenen bakiyeden ikinci kez istenmez.
+  const creditShare = (kurus: number) =>
+    paid > 0 ? Number((BigInt(purchased) * BigInt(kurus)) / BigInt(paid)) : 0;
+  const accounted = input.alreadyUnrecoveredCredits == null
+    ? Math.max(alreadyReversed, creditShare(already))
+    : alreadyReversed + Math.max(0, Math.floor(input.alreadyUnrecoveredCredits));
+  const toReverse = refundKurus > 0 ? Math.max(0, creditShare(already + refundKurus) - accounted) : 0;
 
   const reversed = Math.min(toReverse, available);
   const unrecovered = toReverse - reversed;
@@ -194,6 +199,7 @@ export type RefundContext = {
   purchasedCredits: number;
   alreadyRefundedKurus: number;
   alreadyReversedCredits: number;
+  alreadyUnrecoveredCredits?: number;
   availableBalance: number;
   /**
    * Merkezi Kredi (3 Aralık 2026): ödemenin yazdığı kredinin havuzu. Geri alma yalnız bu havuzdan (SQL
@@ -239,6 +245,7 @@ export function sumAppliedRefunds(
 ): {
   alreadyRefundedKurus: number;
   alreadyReversedCredits: number;
+  alreadyUnrecoveredCredits?: number;
   appliedRefs: Set<string>;
   pending: InProgressRefund | null;
   inProgressByRef: Map<string, InProgressRefund>;
@@ -246,6 +253,7 @@ export function sumAppliedRefunds(
 } {
   let alreadyRefundedKurus = 0;
   let alreadyReversedCredits = 0;
+  let alreadyUnrecoveredCredits: number | undefined = 0;
   const appliedRefs = new Set<string>();
   const inProgressByRef = new Map<string, InProgressRefund>();
   let pending: InProgressRefund | null = null;
@@ -255,6 +263,7 @@ export function sumAppliedRefunds(
     const reason = parseRefundReason(row.reason);
     if (!reason) {
       alreadyRefundedKurus += Math.max(0, row.amount_try ?? 0);
+      alreadyUnrecoveredCredits = undefined;
       continue;
     }
     if (reason.state === "failed") continue;
@@ -282,7 +291,13 @@ export function sumAppliedRefunds(
 
     if (reason.state === "applied") {
       alreadyRefundedKurus += Math.max(0, row.amount_try ?? 0);
-      alreadyReversedCredits += Math.max(0, reason.reversed ?? 0);
+      const reversed = Math.max(0, reason.reversed ?? 0);
+      alreadyReversedCredits += reversed;
+      if (reason.unrecovered == null && reason.to_reverse == null) {
+        alreadyUnrecoveredCredits = undefined;
+      } else if (alreadyUnrecoveredCredits != null) {
+        alreadyUnrecoveredCredits += Math.max(0, reason.unrecovered ?? 0, (reason.to_reverse ?? 0) - reversed);
+      }
       if (reason.ref) appliedRefs.add(reason.ref);
     }
   }
@@ -290,6 +305,7 @@ export function sumAppliedRefunds(
   return {
     alreadyRefundedKurus,
     alreadyReversedCredits,
+    alreadyUnrecoveredCredits,
     appliedRefs,
     pending,
     inProgressByRef,
@@ -458,6 +474,7 @@ export async function loadRefundContext(
       purchasedCredits,
       alreadyRefundedKurus: summed.alreadyRefundedKurus,
       alreadyReversedCredits: summed.alreadyReversedCredits,
+      alreadyUnrecoveredCredits: summed.alreadyUnrecoveredCredits,
       availableBalance,
       creditPool,
       isSubscription,
@@ -518,6 +535,7 @@ export async function previewPaymentRefund(
     alreadyRefundedKurus: ctx.alreadyRefundedKurus,
     purchasedCredits: ctx.purchasedCredits,
     alreadyReversedCredits: ctx.alreadyReversedCredits,
+    alreadyUnrecoveredCredits: ctx.alreadyUnrecoveredCredits,
     availableBalance: ctx.availableBalance,
     isSubscription: ctx.isSubscription,
     touchSubscription: ctx.touchSubscription,
@@ -1210,6 +1228,7 @@ export async function applyPaymentRefund(
     alreadyRefundedKurus: ctx.alreadyRefundedKurus,
     purchasedCredits: ctx.purchasedCredits,
     alreadyReversedCredits: ctx.alreadyReversedCredits,
+    alreadyUnrecoveredCredits: ctx.alreadyUnrecoveredCredits,
     availableBalance: ctx.availableBalance,
     isSubscription: ctx.isSubscription,
     touchSubscription: ctx.touchSubscription,
