@@ -97,6 +97,11 @@ import { TeacherV3Status } from "@/components/chat/teacher-v3/teacher-v3-thinkin
 import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcome";
 // Sesli öğretmenin çubuğu ve tahta kartı tembel (4 Aralık 2026, ilk açılış ağırlığı): sayfa açıldıktan sonra boşta.
 import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
+import { TeacherDeck } from "@/components/chat/realtime/teacher-deck";
+import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
+import { unclearDeckRequest, deckIssue, readDeckCommand } from "@/lib/tutor/deck-intent";
+import type { DeckRequest } from "@/lib/tutor/deck-types";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
 import {
   appendBoardCard,
@@ -184,6 +189,8 @@ type Message = {
   role: "user" | "assistant";
   content: string;
   isError?: boolean;
+  // Yeniden denemede içerik, kapsam ve işlem kimliği aynı kalmalı.
+  deckRequest?: DeckRequest;
   /** Kaydedilmiş yanıtın satır kimliği; oylama bunsuz yapılamıyor. */
   id?: string;
   rating?: Rating;
@@ -644,6 +651,9 @@ function ChatPanelSession({
    * mesaja dönüşür (sayfa yenilenmez).
    */
   const [liveOn, setLiveOn] = useState(false);
+  const decks = useTeacherDeck();
+  const [voiceDeck, setVoiceDeck] = useState(false);
+  const allowDecks = v3 && audience === "student" && !liveTalkSlot;
   /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
   const [liveInfoSlot, setLiveInfoSlot] = useState<HTMLDivElement | null>(null);
   const [liveEntries, setLiveEntries] = useState<LiveEntry[]>([]);
@@ -1367,6 +1377,8 @@ function ChatPanelSession({
     sequenceBusyRef.current = false;
     typedRef.current = null;
     setVoiceRecap(null);
+    decks.reset();
+    setVoiceDeck(false);
     setLoading(false);
     setSolveStage(null);
     spokenIndexRef.current = -1;
@@ -2058,6 +2070,8 @@ function ChatPanelSession({
     setLoading(true);
     setStatus(null);
     setInput("");
+    const deckCommand = allowDecks ? readDeckCommand(text) : null;
+    if (!deckCommand && decks.state?.status !== "loading") decks.dismiss?.();
     setMessages((prev) => [...prev, { role: "user", content: prefixed }]);
 
     abortRef.current?.abort();
@@ -2113,6 +2127,44 @@ function ChatPanelSession({
         advanced: request.actionCode === "AI_CHAT_ADVANCED",
         singleImageId: options?.singleImage ? imageDocumentId : undefined,
       };
+      if (allowDecks && !deckCommand && unclearDeckRequest(text)) {
+        setMessages((prev) => [...prev, { role: "assistant",
+          content: "Konuyu, kart türünü ve tek bir sayı yazar mısın? Örneğin “Fotosentezden 5 doğru yanlış kartı oluştur”." }]);
+        chatOperationIds.current = null;
+        completed = true;
+        return;
+      }
+      if (deckCommand) {
+        // Öğrencinin tek isteği yalnızca deste tarifesine girer. Metin modeline
+        // ikinci bir ücretli istek gitmez. Görseli veya belgeyi okumuş gibi davranma.
+        const history = deckCommand.topic ? [] : messages
+          .filter((row) => !row.local && !row.isError && !row.deckRequest && row.content.trim())
+          .slice(-8).map((row) => ({ role: row.role, text: row.content.trim().slice(0, 1000) }));
+        if (!deckCommand.topic && !history.length && !contextGeneral && cockpitPrepId && cockpitPrepTitle) {
+          history.push({ role: "user", text: cockpitPrepTitle.slice(0, 300) });
+        }
+        const original = messages.at(-1)?.deckRequest;
+        const deckRequest: DeckRequest = original?.operationId === operationId
+          ? original : { operationId, message: text.trim(), history };
+        setVoiceDeck(false);
+        if (imageDocumentId || (useDocuments && documentsOnly)) {
+          decks.dismiss?.();
+          setMessages((prev) => [...prev, { role: "assistant", isError: true,
+            content: "Dosyaya özel kartlar için belgenin Kartlar aracını aç. Bu istekten kredi düşmedi." }]);
+          chatOperationIds.current = null;
+          completed = true;
+          return;
+        }
+        const result = await decks.start(deckRequest, controller.signal);
+        if (!isCurrent()) return;
+        const content = result.status === "ready"
+          ? result.deck.cards.length + (result.deck.kind === "true_false" ? " doğru-yanlış kartın hazır." : " bilgi kartın hazır.")
+          : result.message;
+        setMessages((prev) => [...prev, { role: "assistant", content, deckRequest, isError: result.status === "error" }]);
+        if (result.status === "ready") chatOperationIds.current = null;
+        completed = true;
+        return;
+      }
       const res = await duringChat(controller.signal, fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2249,6 +2301,13 @@ function ChatPanelSession({
     if (loading || sendLock.held) return;
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (!lastUser?.content) return;
+    if (readDeckCommand(displayUserText(lastUser.content)) && !messages.at(-1)?.deckRequest) return;
+    const last = messages.at(-1);
+    if (last?.deckRequest && !last.isError) {
+      // Hazır seti yeniden açmak ücretli bir "yeni set" komutu sayılmaz.
+      void decks.start(last.deckRequest);
+      return;
+    }
     setMessages((prev) => {
       const next = [...prev];
       while (next.length && next[next.length - 1]?.role === "assistant") {
@@ -2577,6 +2636,7 @@ function ChatPanelSession({
     void loadRealtimeParts().catch(() => undefined);
     liveEntriesRef.current = [];
     setLiveEntries([]);
+    setVoiceDeck(false);
     setLiveOn(true);
   }
 
@@ -3061,8 +3121,17 @@ function ChatPanelSession({
     const contextOptions = nativeApp ? teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null) : [];
     const lastIndex = messages.length - 1;
     // Çok sorulu sayfada sıradaki soru öğrenci balonu olmadan istenir: çözüm beklenirken de bekleme satırı görünür.
-    const pendingRow = loading && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
+    const pendingRow = loading && decks.state?.status !== "loading" && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
     const preview = v3Preview;
+    const draftDeck = allowDecks && !founder && !liveOn && !loading ? readDeckCommand(input) : null;
+    const deckPanel = decks.state && (decks.state.status !== "error" || voiceDeck) ? (
+      <>
+        <TeacherDeck state={decks.state} onDismiss={decks.dismiss} />
+        {decks.retry ? (
+          <button type="button" className="cx-v3-chip cx-deck-retry" onClick={decks.retry}>Aynı isteği yeniden dene</button>
+        ) : null}
+      </>
+    ) : null;
 
     return (
       <>
@@ -3150,6 +3219,7 @@ function ChatPanelSession({
                   </article>
                 ),
               )}
+              {!liveOn ? deckPanel : null}
               {/* Sesli görüşme bitti (4 Aralık 2026): konuşmadan Kartlar ve Konu Testi; yeni mesaja kadar görünür. */}
               {voiceRecap && !loading && !liveOn && messages[lastIndex]?.content === voiceRecap.lastContent ? (
                 <div className="cx-v3-recap" data-voice-recap="">
@@ -3203,6 +3273,11 @@ function ChatPanelSession({
               />
             ) : null}
             {liveTalkSlot || liveOn ? null : dossierAnchor}
+            {draftDeck ? (
+              <div className="cx-deck-price" role="status">
+                {deckIssue(draftDeck) ?? `${draftDeck.count} kartlık set · ${CREDIT_COSTS[draftDeck.kind]} Kredi`}
+              </div>
+            ) : null}
             {liveTalkSlot ??
               (liveOn ? (
                 !realtimeParts ? (
@@ -3213,12 +3288,22 @@ function ChatPanelSession({
                 ) : (
                 <realtimeParts.RealtimeVoiceBar
                   confirmStart
+                  onDeckRequest={allowDecks ? (request) => {
+                    setVoiceDeck(true);
+                    void decks.start(request);
+                  } : undefined}
+                  deckPanel={voiceDeck ? deckPanel : null}
                   previousMessages={messages.filter((message) => !message.local && !message.isError && message.content.trim()).slice(-6)}
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
                   prepId={cockpitPrepId ?? fallbackPrep?.id ?? null}
-                  onTranscript={(turn) => updateLiveEntries((current) => applyTranscriptUpdate(current, turn))}
+                  onTranscript={(turn) => {
+                    if (turn.role === "user" && turn.final && turn.text.trim() && !readDeckCommand(turn.text)) {
+                      setVoiceDeck(false);
+                    }
+                    updateLiveEntries((current) => applyTranscriptUpdate(current, turn));
+                  }}
                   onBoardCard={(card) => updateLiveEntries((current) => appendBoardCard(current, card))}
                   onEnded={endLiveTalk}
                   onContinueWriting={continueWriting}

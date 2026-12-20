@@ -286,6 +286,69 @@ async function run(h: ReturnType<typeof turnHarness>, input: VoiceTurnInput, sig
   return h.events;
 }
 
+describe("sesli kart isteği", () => {
+  const deckOperationId = "00000000-0000-4000-8000-000000000003";
+  const message = "Fotosentez için 5 kart hazırla.";
+  const audio = (text: string) => [new File([text], "komut.wav", { type: "audio/wav" })];
+
+  it.each([message, "Fotosentez için 6 doğru yanlış sorusu hazırla", "5 kart oluştur"])(
+    "öğrencinin açık isteği bir kez ekrana aktarılır, öğretmen yalnız onay verir: %s", async (text) => {
+      const h = turnHarness();
+      h.deps.screen = vi.fn(async () => null);
+      const seedHistory = Array.from({ length: 9 }, (_, i) => ({ role: "assistant" as const, text: String(i).repeat(1200) }));
+      const history = [{ role: "user" as const, text: "Fotosentez nedir?" }];
+      const events = await run(h, baseInput({ deckOperationId, audioParts: audio(text), seedHistory, history }));
+      expect(h.deps.screen).toHaveBeenCalledWith(text);
+      expect(events.map((e) => e.t)).toEqual(["stt", "deck_request", "sentence", "audio", "timing", "done"]);
+      expect(events[1]).toEqual({ t: "deck_request", request: { operationId: deckOperationId, message: text,
+        history: [...seedHistory.slice(-7).map((item) => ({ ...item, text: item.text.slice(0, 1000) })), ...history] } });
+      expect(h.llmCalls).toHaveLength(0);
+      expect(h.usage.map((item) => item.kind)).toEqual(["stt", "tts"]);
+      expect(h.ttsCalls).toHaveLength(1);
+      expect(h.ttsCalls[0]).toContain("istediğini anladım");
+    },
+  );
+
+  it.each([
+    { text: "5 kart oluştur", uncertain: [], confidence: 1, priorDeckUncertain: false },
+    { text: "Fotosentez için 3 kart hazırla", uncertain: [], confidence: 1, priorDeckUncertain: false },
+    { text: message, uncertain: ["Fotosentez"], confidence: 1, priorDeckUncertain: false },
+    { text: message, uncertain: [], confidence: 0.25, priorDeckUncertain: false },
+    { text: message, uncertain: [], confidence: 1, priorDeckUncertain: true },
+  ])("belirsiz veya geçersiz istek için açıklama ister: %o", async ({ text, uncertain, confidence, priorDeckUncertain }) => {
+    const h = turnHarness({ stt: async () => ({ text, uncertain, confidence, model: VOICE_STT_MODEL, fallback: false, seconds: 2 }) });
+    const events = await run(h, baseInput({ deckOperationId, priorDeckUncertain }));
+    expect(events.some((e) => e.t === "deck_request")).toBe(false);
+    expect(h.llmCalls).toHaveLength(0);
+    expect(h.ttsCalls[0]).toMatch(/\?$/u);
+  });
+
+  it("güvenlik denetimi engellerse veya kesilirse işlem başlatmaz", async () => {
+    for (const screen of [async () => "Güvenli yanıt.", async () => { throw new Error("screen"); }]) {
+      const h = turnHarness();
+      h.deps.screen = screen;
+      const events = await run(h, baseInput({ deckOperationId, audioParts: audio(message) }));
+      expect(events.some((e) => e.t === "deck_request")).toBe(false);
+      expect(h.llmCalls).toHaveLength(0);
+      expect(h.ttsCalls).toHaveLength(1);
+    }
+  });
+
+  it("eski istemci, görsel, karma söz ve model metni tek başına işlem başlatmaz", async () => {
+    for (const input of [
+      baseInput({ audioParts: audio(message) }),
+      baseInput({ deckOperationId, audioParts: audio(message), imageDataUrl: "data:image/jpeg;base64,AA==" }),
+      baseInput({ deckOperationId, audioParts: audio("Fotosentez için 5 kart hazırla ve beni test et") }),
+      baseInput({ deckOperationId, audioParts: audio("Fotosentez nedir?") }),
+    ]) {
+      const h = turnHarness({ llm: [{ text: [message] }] });
+      const events = await run(h, input);
+      expect(events.some((e) => e.t === "deck_request")).toBe(false);
+      expect(h.llmCalls.length).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("tur: yazıya döküm → cevap → cümle cümle ses", () => {
   it("olay sırası; cümlelerin sesi ayrı; gider satırları ve gecikme ölçüm noktaları kaydedilir", async () => {
     const h = turnHarness();
@@ -433,6 +496,18 @@ describe("tur ucunun gövdesi", () => {
     return data;
   };
   const id = "00000000-0000-4000-8000-000000000001";
+
+  it("deste kimliği yalnız görselsiz sözde, geçerli UUID ile alınır", () => {
+    const data = form([["sessionId", id], ["kind", "speech"], ["priorText", '["5 kart hazırla"]']]);
+    data.set("deckOperationId", "geçersiz");
+    expect(parseVoiceTurnForm(data).ok).toBe(false);
+    data.set("deckOperationId", id);
+    data.set("priorDeckUncertain", "1");
+    expect(parseVoiceTurnForm(data)).toMatchObject({ ok: true, value: { deckOperationId: id, priorDeckUncertain: true } });
+    data.set("image", new Blob(["x"], { type: "image/jpeg" }), "x.jpg");
+    const result = parseVoiceTurnForm(data);
+    expect(result.ok && result.value.deckOperationId).toBeUndefined();
+  });
 
   it("ses yalnız ses türünde; sesi olmayan söz ve görseli olmayan fotoğraf turu reddedilir", () => {
     const ok = parseVoiceTurnForm(form([["sessionId", id], ["kind", "speech"], ["audio", new Blob([new Uint8Array(100)], { type: "audio/wav" }), "a.wav"]]));

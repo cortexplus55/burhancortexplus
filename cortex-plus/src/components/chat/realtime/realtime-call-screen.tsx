@@ -29,6 +29,7 @@ import "@/styles/realtime-call.css";
 */
 
 export type CallScreenProps = {
+  deckPanel?: ReactNode;
   preview?: {
     cost: string;
     detail: string;
@@ -353,7 +354,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
       </div>
 
       <div className="cx-call-stage">
-        {board ? (
+        {props.deckPanel}
+        {board && !props.deckPanel ? (
           <div className="cx-call-topic" data-open={open}>
             <button type="button" ref={toggleRef} className="cx-call-toggle"
               aria-expanded={open} onClick={toggleBoard}>

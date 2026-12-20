@@ -72,7 +72,7 @@ export function classify(flagged: string[]): ModerationDecision {
 
 type ModerationInput =
   | string
-  | { text: string; imageUrls?: string[] };
+  | { text: string; imageUrls?: string[]; requireScreening?: boolean };
 
 /**
  * Gecikme politikası (3 Kasım 2026, canlı ölçüm: sohbette denetim ttft'yi 2,08 sn'ye çekiyordu).
@@ -152,6 +152,8 @@ export async function hedgedModeration(
 export async function moderate(
   input: ModerationInput,
 ): Promise<ModerationDecision> {
+  const required = typeof input !== "string" && input.requireScreening;
+  if (!env.OPENAI_API_KEY && required) throw new Error("screening_unavailable");
   if (!env.OPENAI_API_KEY) return { action: "allow", categories: [] };
 
   const text = typeof input === "string" ? input : input.text;
@@ -165,6 +167,7 @@ export async function moderate(
       : text;
   const outcome = await hedgedModeration(content);
   if ("error" in outcome) {
+    if (required) throw new Error("screening_unavailable");
     console.warn("moderation_unavailable", { outcome: outcome.error, policy: "allow" });
     return { action: "allow", categories: [] };
   }

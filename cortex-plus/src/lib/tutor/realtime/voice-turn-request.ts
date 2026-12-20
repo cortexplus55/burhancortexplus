@@ -29,6 +29,7 @@ const IMAGE_TYPES = /^image\/(jpeg|png|webp)$/i;
 
 const fieldsSchema = z.object({
   sessionId: z.string().uuid(),
+  deckOperationId: z.string().uuid().optional(),
   kind: z.enum(["speech", "greeting", "image"]),
   speed: z.coerce.number().min(0.5).max(1.5).default(1),
 });
@@ -42,6 +43,8 @@ const timingSchema = z.record(z.string(), z.union([z.number(), z.string(), z.nul
 
 export type VoiceTurnRequest = {
   sessionId: string;
+  deckOperationId?: string;
+  priorDeckUncertain?: boolean;
   kind: VoiceTurnKind;
   speed: number;
   audioParts: File[];
@@ -67,6 +70,7 @@ function json(raw: FormDataEntryValue | null): unknown {
 export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurnRequest } | { ok: false; error: string } {
   const fields = fieldsSchema.safeParse({
     sessionId: form.get("sessionId"),
+    deckOperationId: form.get("deckOperationId") ?? undefined,
     kind: form.get("kind"),
     speed: form.get("speed") ?? undefined,
   });
@@ -103,6 +107,9 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
     value: {
       sessionId: fields.data.sessionId,
       kind,
+      ...(kind === "speech" && !image && fields.data.deckOperationId
+        ? { deckOperationId: fields.data.deckOperationId, priorDeckUncertain: form.get("priorDeckUncertain") === "1" }
+        : {}),
       speed: fields.data.speed,
       audioParts,
       priorText: prior.data,

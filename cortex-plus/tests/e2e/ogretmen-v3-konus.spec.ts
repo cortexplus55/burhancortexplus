@@ -189,3 +189,52 @@ for (const width of [390, 1280]) {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanır @public", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
+  const message = "Fotosentez konusunda 5 tane doğru yanlış kartı oluştur";
+  const requests: unknown[] = [];
+  let chatCalls = 0;
+  await page.route("**/api/ai/chat**", (route) => {
+    chatCalls++;
+    return route.fulfill({ status: 409, json: { code: "unexpected_chat" } });
+  });
+  await page.route("**/api/tutor/study-deck", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: {
+      kind: "true_false",
+      topic: "Fotosentez",
+      credits: 3,
+      setId: "00000000-0000-4000-8000-0000000000de",
+      cards: [
+        { front: "Klorofil ışığı soğurur.", correct: true, back: "Işık enerjisi klorofil tarafından yakalanır." },
+        { front: "Kökler ışık üretir.", correct: false, back: "Kökler topraktan su alır." },
+        { front: "Su fotosentezde kullanılır.", correct: true, back: "Su elektron kaynağıdır." },
+        { front: "Bitkiler solunum yapmaz.", correct: false, back: "Bitkiler de solunum yapar." },
+        { front: "Karbondioksit karbon kaynağıdır.", correct: true, back: "Karbon, organik moleküllere katılır." },
+      ],
+    } });
+  });
+
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  await page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...").fill(message);
+  await page.getByRole("button", { name: "Gönder", exact: true }).click();
+  const deck = page.getByRole("region", { name: "Doğru / Yanlış" });
+  await expect(deck).toContainText("Klorofil ışığı soğurur.");
+  await expect(deck).toContainText("3 Kredi");
+  await expect(deck).not.toContainText("Işık enerjisi klorofil");
+  await expect(deck).not.toContainText("Kökler ışık üretir.");
+  await deck.getByRole("button", { name: "Doğru", exact: true }).click();
+  await expect(deck).toContainText("Işık enerjisi klorofil");
+  await deck.getByRole("button", { name: "Sonraki kart" }).click();
+  await expect(deck).toContainText("Kart 2 / 5");
+  await deck.getByRole("button", { name: "Yanlış", exact: true }).click();
+  await expect(deck).toContainText("Doğru bildin");
+  expect(await deck.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await deck.getByRole("button", { name: "Kartları kapat" }).click();
+  await expect(deck).toHaveCount(0);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ operationId: expect.any(String), message, history: expect.any(Array) });
+  expect(chatCalls).toBe(0);
+});

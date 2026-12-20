@@ -7,7 +7,7 @@ import {
   type VoiceTurnEvent,
 } from "@/lib/tutor/realtime/config";
 import { CaptureCore, type CapturedSegment } from "@/lib/tutor/realtime/voice-capture";
-import { VoiceConversation, type ClientTiming } from "@/lib/tutor/realtime/voice-conversation";
+import { VoiceConversation, type ClientTiming, type VoiceConversationCallbacks } from "@/lib/tutor/realtime/voice-conversation";
 import { SentenceAudioQueue, type PlaybackHandlers, type PlaybackSink } from "@/lib/tutor/realtime/voice-playback";
 import { ECHO_MIN_SPEECH_MS, EnergyVad, encodeWav, VAD_MIN_SPEECH_MS, VAD_PREFIX_MS, VAD_SILENCE_MS } from "@/lib/tutor/realtime/voice-vad";
 import { IMAGE_TURN_TEXT, type TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
@@ -206,7 +206,10 @@ describe("cümle ses kuyruğu", () => {
 
 type Stream = { send: (event: VoiceTurnEvent) => void; close: () => void; form: FormData; signal: AbortSignal };
 
-function harness(options: { fail?: (attempt: number) => Response | Error | null } = {}) {
+function harness(options: {
+  fail?: (attempt: number) => Response | Error | null;
+  deckRequest?: VoiceConversationCallbacks["deckRequest"];
+} = {}) {
   let now = 1_000;
   const streams: Stream[] = [];
   let attempts = 0;
@@ -258,6 +261,7 @@ function harness(options: { fail?: (attempt: number) => Response | Error | null 
       status: (status) => statuses.push(status),
       transcript: (update) => user.push(update),
       card: (card) => cards.push(card),
+      deckRequest: options.deckRequest,
       researching: () => undefined,
       retrying: (on) => retrying.push(on),
       notice: (text) => notices.push(text),
@@ -301,6 +305,7 @@ describe("konuşma yöneticisi", () => {
     expect(h.fetchMock).toHaveBeenCalledTimes(1);
     const form = h.streams[0]!.form;
     expect(form.get("kind")).toBe("speech");
+    expect(form.has("deckOperationId")).toBe(false);
     expect(form.get("speed")).toBe("1.15");
     expect(form.getAll("audio")).toHaveLength(1);
     h.streams[0]!.send({ t: "stt", text: "Sorum şu", uncertain: [], model: "m", fallback: false });
@@ -408,6 +413,60 @@ describe("konuşma yöneticisi", () => {
       { role: "assistant", text: frozen.text },
       { role: "user", text: "Dur" },
     ]);
+  });
+
+  it("deste kimliği ağ denemesinde korunur, yalnız eşleşen döküm için tek işlem başlatılır", async () => {
+    const deckRequest = vi.fn();
+    const h = harness({ deckRequest, fail: (n) => n === 1 ? new TypeError("network") : null });
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1_000));
+    await h.tick();
+    const stream = h.streams[0]!;
+    const operationId = String(stream.form.get("deckOperationId"));
+    expect(operationId).toMatch(/^[\da-f-]{36}$/u);
+    expect((h.fetchMock.mock.calls[0]![1].body as FormData).get("deckOperationId")).toBe(operationId);
+    const message = "Fotosentez için 5 kart hazırla.";
+    const request = { operationId, message, history: [] };
+    stream.send({ t: "deck_request", request });
+    stream.send({ t: "stt", text: message, uncertain: [], model: "m", fallback: false });
+    stream.send({ t: "deck_request", request: { ...request, operationId: "başka" } });
+    stream.send({ t: "deck_request", request: { ...request, message: "7 kart hazırla." } });
+    await h.tick();
+    expect(deckRequest).not.toHaveBeenCalled();
+    stream.send({ t: "deck_request", request });
+    stream.send({ t: "deck_request", request });
+    await h.tick();
+    expect(deckRequest).toHaveBeenCalledExactlyOnceWith(request);
+    h.conversation.speechStart(1_200);
+    h.conversation.segment(h.segment(1_800));
+    await h.tick();
+    expect(h.streams[1]!.form.get("deckOperationId")).not.toBe(operationId);
+    expect(h.streams[1]!.form.get("priorText")).toBe("[]");
+    h.streams[1]!.send({ t: "done", text: "" });
+    await h.tick();
+  });
+
+  it("parçalı komut birleşirken düşük güven kaybolmaz", async () => {
+    const deckRequest = vi.fn();
+    const h = harness({ deckRequest });
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1_000));
+    await h.tick();
+    const first = h.streams[0]!;
+    first.send({ t: "stt", text: "Fotosentez için", uncertain: [], deckUncertain: true, model: "m", fallback: false });
+    await h.tick();
+    h.conversation.speechStart(1_200);
+    h.conversation.segment(h.segment(1_800));
+    await h.tick();
+    const second = h.streams[1]!;
+    expect(second.form.get("priorDeckUncertain")).toBe("1");
+    expect(second.form.get("deckOperationId")).toBe(first.form.get("deckOperationId"));
+    const message = "Fotosentez için 5 kart hazırla.";
+    second.send({ t: "stt", text: message, uncertain: [], model: "m", fallback: false });
+    second.send({ t: "deck_request", request: { operationId: String(second.form.get("deckOperationId")), message, history: [] } });
+    second.send({ t: "done", text: "" });
+    await h.tick();
+    expect(deckRequest).not.toHaveBeenCalled();
   });
 
   it("ağ hatasında söz en çok 3 kez gönderilir (ek kredi yok); hep düşerse temiz uyarı, görüşme sürer", async () => {

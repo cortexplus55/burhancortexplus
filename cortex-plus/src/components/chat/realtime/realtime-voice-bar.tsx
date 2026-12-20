@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, ty
 import { createPortal } from "react-dom";
 import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+import type { DeckRequest } from "@/lib/tutor/deck-types";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 import { RealtimeCallScreen } from "@/components/chat/realtime/realtime-call-screen";
 import { useNativeApp } from "@/lib/platform/use-native-app";
 import {
@@ -78,6 +80,8 @@ import "@/styles/realtime-voice.css";
 */
 
 export type RealtimeVoiceBarProps = {
+  onDeckRequest?: (request: DeckRequest) => void;
+  deckPanel?: ReactNode;
   /** Display the server-selected voice for an isolated lesson. Never write an account preference. */
   lessonVoice?: RealtimeVoiceId;
   /** Ekrandaki yazılı konuşma, yeniden modele yollanmaz. */
@@ -277,6 +281,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [continuedConversation, setContinuedConversation] = useState<string | null>(null);
 
   const tutor = useRealtimeTutor({
+    onDeckRequest: props.onDeckRequest,
     conversationId: continuedConversation ?? props.conversationId ?? null,
     prepId: props.prepId ?? null,
     endpoint: props.endpoint,
@@ -545,7 +550,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         onPhoto={() => pickImage(fileRef.current)}
         preview={{
           cost: props.gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
-          detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." : props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.",
+          detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." :
+            (props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.") +
+            (props.onDeckRequest && !unlimited ? ` İstediğin her kart seti ayrıca ${CREDIT_COSTS.flashcards} Kredi.` : ""),
           selection,
           onStart: () => restart({ gift: props.gift ?? null }),
         }}
@@ -564,6 +571,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       card={call.lines.currentCard ?? null}
       previousMessages={props.previousMessages}
       boardPreference={{ closed: closedBoard, setClosed: setClosedBoard }}
+      deckPanel={props.deckPanel}
       settings={settings}
       onMinimize={() => setExpanded(false)}
       onType={openTyping}
@@ -581,6 +589,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       aria-label="Canlı sesli ders"
     >
       {callScreen}
+      {!showCall ? props.deckPanel : null}
       {info && props.infoTarget ? createPortal(info, props.infoTarget) : info}
       {showBoard && tutor.cards.length ? (
         <div className="cx-rv-board" aria-label="Tahta">

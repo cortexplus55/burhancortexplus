@@ -56,6 +56,7 @@ describe("refundStalePendingReservations — allowlist", () => {
     expect(STALE_REFUND_ACTION_CODES).not.toContain("DOCUMENT_PAGE_PROCESS");
     expect(STALE_REFUND_ACTION_CODES).toContain("STUDY_PLAN_GENERATE");
     expect(STALE_REFUND_ACTION_CODES).toContain("QUIZ_GENERATE");
+    expect(STALE_REFUND_ACTION_CODES).toContain("TRUE_FALSE_GENERATE");
     expect(STALE_REFUND_ACTION_CODES).toContain("AUDIO_SYNTHESIZE");
   });
 

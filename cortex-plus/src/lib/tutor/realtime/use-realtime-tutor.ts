@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { encodeImage } from "@/lib/upload/compress-image";
 import {
   REALTIME_DEFAULT_SPEED,
@@ -104,6 +105,7 @@ export type UseRealtimeTutorOptions = {
   endpoint?: string;
   onTranscript?: (turn: TranscriptUpdate) => void;
   onBoardCard?: (card: BoardCard) => void;
+  onDeckRequest?: (request: DeckRequest) => void;
   onEnded?: (result: RealtimeEndResult) => void;
   /** Tur ölçümleri (söz bitişi → ilk ses; sunucu aşamaları). */
   onTiming?: (timing: ClientTiming) => void;
@@ -957,6 +959,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           setCards((current) => [...current, card]);
           optionsRef.current.onBoardCard?.(card);
         },
+        deckRequest: optionsRef.current.onDeckRequest
+          ? (request) => optionsRef.current.onDeckRequest?.(request)
+          : undefined,
         researching: (on) => setResearching(on),
         retrying: (on) => {
           reconnectingRef.current = on;

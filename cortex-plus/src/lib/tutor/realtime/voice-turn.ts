@@ -1,3 +1,4 @@
+import { unclearDeckRequest, deckIssue, readDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
 import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
 import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
@@ -49,6 +50,8 @@ import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from
 
 export type VoiceTurnInput = {
   kind: VoiceTurnKind;
+  deckOperationId?: string;
+  priorDeckUncertain?: boolean;
   audioParts: File[];
   priorText: string[];
   imageDataUrl: string | null;
@@ -235,6 +238,7 @@ export async function runVoiceTurn(
   /* --- 1. Yazıya döküm --------------------------------------------------------------------------------------- */
   let userText = mergeUserText(input.priorText);
   let uncertain: string[] = [];
+  let deckUncertain = Boolean(input.priorDeckUncertain);
   if (input.kind === "speech") {
     let results: Awaited<ReturnType<VoiceTurnDeps["stt"]>>[];
     try {
@@ -279,6 +283,11 @@ export async function runVoiceTurn(
     });
     userText = mergeUserText([...input.priorText, ...kept.map((result) => result.text)]);
     uncertain = [...new Set(kept.flatMap((result) => result.uncertain))].slice(0, 3);
+    // Komutla başlayan işlem için bir sayı ya da olumsuzluk kaçırmış olma riskini de denetle.
+    if (input.deckOperationId) {
+      deckUncertain ||= dropped.length > 0 || uncertain.length > 0 ||
+        kept.some(({ confidence }) => confidence != null && (!Number.isFinite(confidence) || confidence < 0.6));
+    }
     const anyHeard = results.some((result) => result.text.trim());
     if (!kept.length && dropped.length && anyHeard && !userText) {
       // Söz yok: cevap verilmez. (Birleşen önceki sözün metni varsa tur o metinle sürer; gerçek söz cevapsız kalmaz.)
@@ -294,6 +303,7 @@ export async function runVoiceTurn(
       t: "stt",
       text: userText,
       uncertain,
+      ...(deckUncertain ? { deckUncertain: true as const } : {}),
       model: timing.sttModel ?? "",
       fallback: results.some((result) => result.fallback),
     });
@@ -308,7 +318,11 @@ export async function runVoiceTurn(
   /* --- 1b. Kriz denetimi (G3): güvenli cevap seslendirilir; model ve araştırma çağrılmaz -------------------------- */
   const studentText = input.audioParts.length || input.priorText.length ? userText : "";
   if (!live()) return;
-  const screened = deps.screen && studentText ? await deps.screen(studentText).catch(() => null) : null;
+  let screenFailed = false;
+  const screened = deps.screen && studentText ? await deps.screen(studentText).catch(() => {
+    screenFailed = true;
+    return null;
+  }) : null;
   const safeReply = screened ?? (explicitCrisisSignal(studentText) ? CRISIS_SPOKEN_MESSAGE : null);
   if (safeReply) {
     if (!live()) return;
@@ -320,6 +334,36 @@ export async function runVoiceTurn(
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
   if (!live()) return;
+  // İstemci desteği açıkça bildirir. Modelin cevabı ve geçmiş tek başına işlem başlatamaz.
+  if (input.kind === "speech" && input.deckOperationId && !input.imageDataUrl) {
+    const command = readDeckCommand(userText);
+    if (!command && unclearDeckRequest(userText)) {
+      const question = "Kartları hangi konuda ve kaç tane hazırlayayım? İstersen doğru yanlış olarak da isteyebilirsin.";
+      speak(question);
+      await finish(question);
+      return;
+    }
+    if (command) {
+      const history = [...input.seedHistory, ...input.history].slice(-8)
+        .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
+      const clarification = screenFailed
+        ? "İsteğini şu an kontrol edemedim. Biraz sonra tekrar dener misin?"
+        : deckUncertain
+          ? "Tam duyamadım. Konuyu, kart türünü ve sayısını tekrar söyler misin?"
+          : deckIssue(command) ?? (resolveDeckTopic(command, history) ? null
+            : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?");
+      if (!clarification) {
+        send({ t: "deck_request", request: { operationId: input.deckOperationId, message: userText, history } });
+      }
+      const reply = clarification ?? (command.kind === "true_false"
+        ? `${command.count} doğru yanlış sorusu istediğini anladım.`
+        : `${command.count} çalışma kartı istediğini anladım.`);
+      speak(reply);
+      await finish(reply);
+      return;
+    }
+  }
+
   // Yalnız bu turdaki gerçek ses dökümünü doğrula. Donanım, izin veya
   // hoparlör hakkında çıkarım yapma. Ek soru varsa sözün tamamı işlensin.
   if (input.kind === "speech" && input.audioParts.length && !input.priorText.length &&
