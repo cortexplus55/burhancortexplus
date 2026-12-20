@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { AudioLines, BookOpen, Camera, ChevronDown, ChevronRight, Keyboard, Mic, MicOff, Pause, PhoneOff, X } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
+import { lessonBoard, type LessonBoard } from "@/lib/tutor/realtime/live-board";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
 import {
   CALL_CHIPS,
@@ -42,6 +43,8 @@ export type CallScreenProps = {
   /** Sessizlik uyarısında "Devam et". */
   idleWarning: boolean;
   lines: CallLines;
+  previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
+  boardPreference?: { closed: string | null; setClosed: (value: string | null) => void };
   card: BoardCard | null;
   settings: ReactNode;
   onMinimize: () => void;
@@ -99,6 +102,23 @@ function MicBars({ readLevels, active }: { readLevels: () => { input: number; ou
   );
 }
 
+// Tahta yanıt metninden önce, söz kabul edildiğinde açılır. Model kart üretmezse
+// öğretmenin gerçekten seslendirdiği adımlar tahtada kalır.
+function SpokenBoard({ board, waiting }: { board: LessonBoard; waiting: boolean }) {
+  const pieces = board.spoken.split(/(?<=[.!?])\s+/u).filter(Boolean);
+  return (
+    <aside className="cx-call-board" aria-label="Ders tahtası" tabIndex={0}>
+      <p className="cx-call-board-kicker">TAHTA · SORU</p>
+      <p className="cx-call-board-title">{board.question}</p>
+      {pieces.length ? (
+        <ol className="cx-call-board-list">
+          {pieces.map((step, index) => <li key={index}>{step}</li>)}
+        </ol>
+      ) : waiting ? <p className="cx-call-board-body" role="status">Açıklama hazırlanıyor…</p> : null}
+    </aside>
+  );
+}
+
 function BoardPanel({ card }: { card: BoardCard }) {
   const items = card.kind === "summary" ? boardItems(card) : [];
   return (
@@ -150,16 +170,31 @@ function trapFocus(event: KeyboardEvent<HTMLDivElement>) {
 
 export function RealtimeCallScreen(props: CallScreenProps) {
   const { tutor, lines, preview, card } = props;
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = !!card && card.id === openId;
+  const board = lessonBoard(lines, card);
+  const [opened, setOpened] = useState<string | null>(null);
+  const [closed, setClosed] = useState<string | null>(null);
+  const dismissed = props.boardPreference ? props.boardPreference.closed : closed;
+  const open = !!board && dismissed !== board.key && (board.automatic || opened === board.key);
+  const [away, setAway] = useState(false);
+  const [sound, setSound] = useState<"quiet" | "speech" | "unavailable">("quiet");
+  const micState = useRef(tutor.getListeningState);
+  micState.current = tutor.getListeningState;
+  useEffect(() => {
+    if (tutor.status !== "listening" || tutor.muted || tutor.reconnecting) return;
+    const poll = () => setSound(micState.current?.() ?? "quiet");
+    poll();
+    const id = window.setInterval(poll, 100);
+    return () => window.clearInterval(id);
+  }, [tutor.status, tutor.muted, tutor.reconnecting]);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const savedScroll = useRef<number | null>(null);
   const toggleBoard = () => {
-    if (!card) return;
+    if (!board) return;
     if (!open && !following.current) savedScroll.current = transcript.current?.scrollTop ?? null;
-    setOpenId(open ? null : card.id);
+    setOpened(open ? null : board.key);
+    (props.boardPreference?.setClosed ?? setClosed)(open ? board.key : null);
     toggleRef.current?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
@@ -169,7 +204,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
       node.scrollTop = savedScroll.current;
       savedScroll.current = null;
     } else if (following.current) node.scrollTop = node.scrollHeight;
-  }, [lines, open, card]);
+  }, [lines, open, card, sound]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -211,6 +246,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
     }
   };
 
+  const previous = props.previousMessages ?? [];
+  const latest = previous.at(-1);
   if (preview) {
     return typeof document === "undefined" ? null : createPortal(
       <div className="cx-call" data-state="preview" role="dialog" aria-modal="true" aria-label="Sesli öğretmen" onKeyDown={onKeyDown}>
@@ -222,13 +259,17 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <div className="cx-call-settings">{props.settings}</div>
         </header>
         <div className="cx-call-preview">
-          <div className="cx-call-ring" aria-hidden="true">
-            <span className="cx-call-ring-glow" /><span className="cx-call-ring-band" /><AudioLines />
-          </div>
+          <AudioLines size={28} aria-hidden="true" />
           <p className="cx-call-tag">Mikrofon kapalı</p>
           <h2>{preview.selection === "pending" ? "Öğretmen seçimi yükleniyor" : props.characterName + " ile konuş"}</h2>
           <p>{preview.selection === "failed" ? "Hesap seçimi doğrulanamadı. Bağlandığında öğretmen değişebilir." :
             "İstediğin konuyu sorabilir veya kaldığın dersten devam edebilirsin."}</p>
+          {latest && (
+            <div className="cx-call-context">
+              <span className="cx-call-tag">Kaldığın yer</span>
+              <p>{latest.content}</p>
+            </div>
+          )}
           <div className="cx-call-cost">
             <div><strong>Görüşme ücreti</strong><small>{preview.detail}</small></div>
             <span>{preview.cost}</span>
@@ -248,6 +289,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
     ...(lines.lastUser ? [{ id: "user", role: "user", text: lines.lastUser, final: true, upcoming: "" }] : []),
     ...(lines.teacher ? [{ ...lines.teacher, role: "assistant" }] : []),
   ];
+  const unavailable = mode === "listening" && !tutor.muted && sound === "unavailable";
+  const heard = mode === "listening" && !tutor.muted && sound === "speech";
   const headline =
     mode === "thinking"
       ? tutor.researching
@@ -255,7 +298,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         : CALL_COPY.thinking
       : mode === "connecting"
         ? CALL_COPY.connecting
-        : CALL_COPY.listening;
+        : unavailable ? "Ses alınamıyor" : heard ? "Seni duyuyorum" : CALL_COPY.listening;
 
   const screen = (
     <div className="cx-call" role="dialog" aria-modal="true" aria-label={CALL_COPY.dialog} data-state={mode} onKeyDown={onKeyDown}>
@@ -286,7 +329,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         </div>
       ) : null}
 
-      <div className="cx-call-status">
+      <div className="cx-call-status" data-heard={heard}>
         <div className="cx-call-ring" data-mode={mode} aria-hidden="true">
           <span className="cx-call-ring-glow" /><span className="cx-call-ring-band" />
         </div>
@@ -295,7 +338,9 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             mode === "listening" && tutor.muted ? "Mikrofon kapalı" :
               mode === "listening" && tutor.pushToTalk && !tutor.talkHeld ? CALL_COPY.micHold : headline}
         </span>
-        {mode === "listening" ? <MicBars readLevels={tutor.readLevels} active={!tutor.muted} /> : null}
+        {unavailable && tutor.retryMicrophone ? (
+          <button type="button" className="cx-call-notice-action" onClick={tutor.retryMicrophone}>Yeniden bağla</button>
+        ) : mode === "listening" ? <MicBars readLevels={tutor.readLevels} active={!tutor.muted} /> : null}
         <button
           type="button" className="cx-call-interrupt"
           aria-label={CALL_COPY.interrupt}
@@ -308,25 +353,38 @@ export function RealtimeCallScreen(props: CallScreenProps) {
       </div>
 
       <div className="cx-call-stage">
-        {card ? (
+        {board ? (
           <div className="cx-call-topic" data-open={open}>
             <button type="button" ref={toggleRef} className="cx-call-toggle"
               aria-expanded={open} onClick={toggleBoard}>
               <BookOpen size={18} aria-hidden="true" />
               <span>
-                <strong>{open ? "Tahtayı kapat" : card.match ? "Kaynağı ve tahtayı gör" : "Tahtayı aç"}</strong>
-                {!open ? <small>{card.match ? card.match.name + (card.match.page ? " · s. " + card.match.page : "") : card.title}</small> : null}
+                <strong>{open ? "Tahtayı kapat" : card?.match ? "Kaynağı ve tahtayı gör" : "Tahtayı aç"}</strong>
+                {!open ? <small>{card?.match ? card.match.name + (card.match.page ? " · s. " + card.match.page : "") : card?.title ?? board.question}</small> : null}
               </span>
               {open ? <X size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
             </button>
-            {open ? <BoardPanel card={card} /> : null}
+            {open && (card ? <BoardPanel key={card.id} card={card} /> :
+              <SpokenBoard key={board.key} board={board} waiting={mode === "thinking" || mode === "speaking"} />)}
           </div>
         ) : null}
         <div className="cx-call-transcript" ref={transcript} tabIndex={0} role="region" aria-label="Konuşma dökümü"
           onScroll={(event) => {
             const node = event.currentTarget;
             following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 12;
+            setAway(!following.current);
           }}>
+          {previous.length > 0 && (
+            <>
+              {previous.map((line, index) => (
+                <div key={index} className="cx-call-line" data-speaker={line.role}>
+                  <span className="cx-call-tag">{line.role === "user" ? "Sen" : "Öğretmen"}</span>
+                  <p>{line.content}</p>
+                </div>
+              ))}
+              <p className="cx-call-divider">Sesli görüşme</p>
+            </>
+          )}
           {rows.map((line) => {
             const user = line.role === "user";
             const last = !user && line.id === lines.teacher?.id;
@@ -340,9 +398,24 @@ export function RealtimeCallScreen(props: CallScreenProps) {
               </div>
             );
           })}
-          {!rows.length ? <p className="cx-call-tag">{CALL_COPY.listenHint}</p> : null}
+          {heard && (
+            <div className="cx-call-line cx-call-capturing" data-speaker="user">
+              <span className="cx-call-tag">Sen</span>
+              <p>{tutor.pushToTalk ? "Bitirince bırak" : "Konuşuyorsun…"}</p>
+            </div>
+          )}
+          {!rows.length && !heard && mode === "listening" && !tutor.muted && !unavailable && (
+            <p className="cx-call-guide">Konunu sor. Konuşma burada, açıklama tahtada görünecek.</p>
+          )}
         </div>
-        {live && mode !== "thinking" && lines.teacher?.text ? (
+        {away ? (
+          <button type="button" className="cx-call-chip cx-call-jump" onClick={() => {
+            savedScroll.current = null;
+            following.current = true;
+            setAway(false);
+            if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+          }}>Son mesaja dön</button>
+        ) : live && mode !== "thinking" && lines.teacher?.text ? (
           <div className="cx-call-chips" role="group" aria-label="Hızlı istekler">
             {CALL_CHIPS.map((chip) => (
               <button key={chip} type="button" className="cx-call-chip" onClick={() => tutor.sendText(chip)}>

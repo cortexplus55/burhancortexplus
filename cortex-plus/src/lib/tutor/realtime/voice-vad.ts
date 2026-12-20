@@ -1,27 +1,25 @@
 import { REALTIME_VAD_PREFIX_MS, REALTIME_VAD_SILENCE_MS } from "@/lib/tutor/realtime/config";
 
 /*
-  İstemcinin ses etkinliği algılayıcısı (4 Aralık 2026, yazı tabanlı ses motoru). Sunucu VAD'ı yok: OpenAI'nin
-  `prefix_padding_ms` (450) ve `silence_duration_ms` (1100) ayarları burada uygulanır. Depoda VAD bağımlılığı olmadığı
-  için ağır bir paket eklenmedi: kare başına enerji (RMS), uyarlanan gürültü tabanı ve gecikme payı.
-
-    - Eşik = max(en düşük eşik, gürültü tabanı × çarpan). Öğretmen konuşurken (hoparlör sesi mikrofona sızabilir) eşik
-      ECHO_FACTOR kat yükselir ve söz ECHO_MIN_SPEECH_MS sürmeden başlamış sayılmaz: öğretmenin kendi sesi "öğrenci
-      konuştu" sanılmaz, gerçek söz yine yakalanır (yankı giderme açık mikrofonla birlikte).
-    - Söz başlayınca öncesindeki 450 ms de kayda girer (ilk hece yutulmaz; `voice-capture.ts`).
-    - Eşiğin altında 1100 ms kalınca söz biter; arada eşik %70'e iner (kelime aralarında söz kesilmesin).
-  Saf: kare ve saat dışarıdan gelir.
+  Kareler arası değişimle desteklenen enerji algılayıcısı. Kısık bir hecenin kısa düşüşleri başlangıç
+  sayacını sıfırlamaz. Aynı düzeyde kalan fan uğultusu ise konuşmanın başlamasına veya açık kalmasına
+  yol açmamalı. Öğretmen konuşurken daha uzun ve güçlü bir sinyal gerekir. Ses örneği saklanmaz.
 */
 
 export const VAD_PREFIX_MS = REALTIME_VAD_PREFIX_MS;
 export const VAD_SILENCE_MS = REALTIME_VAD_SILENCE_MS;
 /** Söz başlamış sayılması için en kısa süre (tık ve kısa gürültü sayılmaz). */
-export const VAD_MIN_SPEECH_MS = 120;
+export const VAD_MIN_SPEECH_MS = 100;
 /** Öğretmen konuşurken söz ancak bu kadar sürerse başlar. */
-export const ECHO_MIN_SPEECH_MS = 300;
+export const ECHO_MIN_SPEECH_MS = 220;
 export const ECHO_FACTOR = 2.5;
-export const VAD_MIN_RMS = 0.015;
-export const VAD_NOISE_FACTOR = 2.5;
+export const VAD_MIN_RMS = 0.0032;
+export const VAD_NOISE_FACTOR = 2.1;
+/** Öğretmenin sesinin sızdığı hoparlörlerde sessiz oda eşiğine kadar inmeyiz. */
+const ECHO_FLOOR = 0.006;
+const MAX_GAP_MS = 65;
+const STEADY_MS = 180;
+const CLEAR_END_MS = 880;
 /** Söz sürerken eşik bu orana iner (histerezis). */
 export const VAD_HOLD_RATIO = 0.7;
 /**
@@ -35,7 +33,12 @@ export const ECHO_GUARD_MAX = 2.25;
 export type VadEvent = { type: "start"; at: number } | { type: "end"; at: number; lastVoiceAt: number };
 
 export class EnergyVad {
-  private noise = VAD_MIN_RMS / VAD_NOISE_FACTOR;
+  private noise = ECHO_FLOOR / VAD_NOISE_FACTOR;
+  private level = 0;
+  private steadyMs = 0;
+  private gapMs = 0;
+  private onset = 0;
+  private varied = false;
   private speaking = false;
   private voicedMs = 0;
   private silenceMs = 0;
@@ -50,7 +53,7 @@ export class EnergyVad {
 
   /** Eşik (öğretmen konuşurken yükselir). */
   threshold(echo: boolean): number {
-    return Math.max(VAD_MIN_RMS, this.noise * VAD_NOISE_FACTOR) * (echo ? ECHO_FACTOR * this.echoGuard : 1);
+    return Math.max(echo ? ECHO_FLOOR : VAD_MIN_RMS, this.noise * VAD_NOISE_FACTOR) * (echo ? ECHO_FACTOR * this.echoGuard : 1);
   }
 
   /** Öğretmen boşuna bekletildi: yankı eşiği bir basamak yükselir. */
@@ -59,42 +62,72 @@ export class EnergyVad {
     return this.echoGuard;
   }
 
+  private clearCandidate(): void {
+    this.voicedMs = 0;
+    this.gapMs = 0;
+    this.varied = false;
+  }
+
   reset(): void {
     this.speaking = false;
-    this.voicedMs = 0;
+    this.clearCandidate();
     this.silenceMs = 0;
+    this.steadyMs = 0;
+    this.level = 0;
+    this.noise = ECHO_FLOOR / VAD_NOISE_FACTOR;
+  }
+
+  /** Kesintisiz, sabit düzeyli sinyali ortam gürültüsü say. İlk hece için kalibrasyon bekleme. */
+  private measure(rms: number, durationMs: number): boolean {
+    if (!this.steadyMs || Math.abs(rms - this.level) > this.level * 0.12) {
+      this.level = rms;
+      this.steadyMs = durationMs;
+    } else {
+      this.level = this.level * 0.8 + rms * 0.2;
+      this.steadyMs += durationMs;
+    }
+    return this.steadyMs >= STEADY_MS && this.level < 0.075;
   }
 
   /** Bir ses karesi: `rms` 0-1, `durationMs` karenin süresi, `now` karenin bittiği an. */
   frame(rms: number, durationMs: number, now: number, options: { echo?: boolean } = {}): VadEvent | null {
     const echo = Boolean(options.echo);
+    const steady = this.measure(rms, durationMs);
     const threshold = this.threshold(echo);
     if (!this.speaking) {
-      if (rms >= threshold) {
+      if (!steady && rms >= threshold) {
+        if (!this.voicedMs) this.onset = now - durationMs;
+        else if (this.steadyMs <= durationMs) this.varied = true;
         this.voicedMs += durationMs;
+        this.gapMs = 0;
         const needed = echo ? ECHO_MIN_SPEECH_MS : (this.config.minSpeechMs ?? VAD_MIN_SPEECH_MS);
-        if (this.voicedMs >= needed) {
+        if (this.voicedMs >= needed && (this.varied || rms >= 0.075)) {
           this.speaking = true;
           this.silenceMs = 0;
           this.lastVoiceAt = now;
-          const at = now - this.voicedMs;
-          this.voicedMs = 0;
-          return { type: "start", at };
+          this.clearCandidate();
+          return { type: "start", at: this.onset };
         }
         return null;
       }
-      this.voicedMs = 0;
-      // Gürültü tabanı yalnız sessizken ve yavaşça uyarlanır (konuşma tabanı yükseltmesin).
-      if (!echo) this.noise = this.noise * 0.95 + Math.min(rms, VAD_MIN_RMS * 2) * 0.05;
+      this.gapMs += durationMs;
+      if (steady || this.gapMs > MAX_GAP_MS) this.clearCandidate();
+      // Ani yükseliş yerine sessiz aralıklardan öğren. Gürültü azaldığında hızlıca yeniden duyarlı ol.
+      if (!echo && !this.voicedMs) {
+        const weight = rms < this.noise ? 0.3 : steady ? 0.2 : 0.035;
+        this.noise += (Math.min(rms, 0.03) - this.noise) * weight;
+      }
       return null;
     }
-    if (rms >= threshold * VAD_HOLD_RATIO) {
+    if (!steady && rms >= threshold * VAD_HOLD_RATIO) {
       this.silenceMs = 0;
       this.lastVoiceAt = now;
       return null;
     }
     this.silenceMs += durationMs;
-    if (this.silenceMs >= (this.config.silenceMs ?? VAD_SILENCE_MS)) {
+    // Uzun cümle açıkça sessizlikle bittiyse daha erken teslim et. Kısa yanıtta ve gürültüde düşünme payını koru.
+    const clearEnd = this.lastVoiceAt - this.onset > 1500 && this.level < VAD_MIN_RMS && this.steadyMs >= STEADY_MS;
+    if (this.silenceMs >= (this.config.silenceMs ?? (clearEnd ? CLEAR_END_MS : VAD_SILENCE_MS))) {
       this.speaking = false;
       this.silenceMs = 0;
       return { type: "end", at: now, lastVoiceAt: this.lastVoiceAt };

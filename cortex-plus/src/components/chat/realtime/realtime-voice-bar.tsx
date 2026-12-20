@@ -80,6 +80,8 @@ import "@/styles/realtime-voice.css";
 export type RealtimeVoiceBarProps = {
   /** Display the server-selected voice for an isolated lesson. Never write an account preference. */
   lessonVoice?: RealtimeVoiceId;
+  /** Ekrandaki yazılı konuşma, yeniden modele yollanmaz. */
+  previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
   conversationId?: string | null;
   prepId?: string | null;
   onTranscript: (turn: TranscriptUpdate) => void;
@@ -283,7 +285,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
       props.onTranscript(turn);
     },
-    onBoardCard: props.onBoardCard,
+    onBoardCard: (card) => {
+      setCall((current) => ({ ...current, lines: { ...current.lines, currentCard: card } }));
+      props.onBoardCard?.(card);
+    },
     voice: chosenVoice,
     onSessionVoice: setSessionVoice,
     speed: prefs.speed,
@@ -302,6 +307,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const narrow = useNarrowScreen();
   const fullscreenCapable = props.fullscreen ?? (nativeApp || narrow);
   const [expanded, setExpanded] = useState(true);
+  const [closedBoard, setClosedBoard] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const typeRef = useRef<HTMLInputElement>(null);
@@ -371,7 +377,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     );
   };
 
-  const write = props.onContinueWriting ? () => report({
+  const write = props.onContinueWriting ? () => report(lastResultRef.current ?? {
     conversationId: continuedConversation ?? props.conversationId ?? null,
     seconds: 0,
     reason: tutor.problem ?? "closed",
@@ -383,6 +389,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setNotice(null);
     setTyping(false);
     setExpanded(true);
+    setClosedBoard(null);
     setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
     setSessionVoice(chosenVoice);
@@ -399,7 +406,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const sendTyped = () => {
     const text = typed.trim();
     if (!text) return;
-    if (tutor.sendText(text)) setTyped("");
+    if (tutor.sendText(text)) {
+      setTyped("");
+      setTyping(false);
+      if (fullscreenCapable) setExpanded(true);
+    }
   };
 
   const openTyping = () => {
@@ -524,6 +535,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         clockLine=""
         notice={null}
         idleWarning={false}
+        previousMessages={props.previousMessages}
         lines={EMPTY_CALL_LINES}
         card={null}
         settings={settings}
@@ -549,7 +561,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       notice={callNotice}
       idleWarning={live && tutor.idleWarning}
       lines={call.lines}
-      card={tutor.cards[tutor.cards.length - 1] ?? null}
+      card={call.lines.currentCard ?? null}
+      previousMessages={props.previousMessages}
+      boardPreference={{ closed: closedBoard, setClosed: setClosedBoard }}
       settings={settings}
       onMinimize={() => setExpanded(false)}
       onType={openTyping}

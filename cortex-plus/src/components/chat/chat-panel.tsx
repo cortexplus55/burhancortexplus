@@ -3213,6 +3213,7 @@ function ChatPanelSession({
                 ) : (
                 <realtimeParts.RealtimeVoiceBar
                   confirmStart
+                  previousMessages={messages.filter((message) => !message.local && !message.isError && message.content.trim()).slice(-6)}
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}

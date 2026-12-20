@@ -75,7 +75,9 @@ export const VOICE_OUTPUT_FORMAT_RULES =
   "ÇIKTI BİÇİMİ (kesin):\n" +
   "- Yalnız Türkçe, düz konuşma metni yaz: Markdown, madde işareti, başlık, emoji ve tablo yok. Formülü ve simgeyi " +
   "konuşur gibi kelimeyle yaz (sesli okunacak); simge ve TeX yalnız tahta kartında.\n" +
-  "- Ekranda görünmesi gerçekten faydalı bir formül, tanım ya da kısa özet varsa cevabın EN SONUNA ayrı bir satırda tek " +
+  "- Öğrenci bir konuyu sorduğunda doğrudan kısa açıklamayla başla. Gerektiğinde tek bir örnekle ilerle. " +
+  "Bir kavramı açıklarken ya da işlem çözerken, sesli anlattığın önemli ilişkiyi veya çözüm adımlarını " +
+  "tahtaya da yaz. Konuşmanla aynı sayıları, birimleri ve sonucu kullan. Cevabın EN SONUNA ayrı bir satırda tek " +
   "kart yaz: [[tahta|formula|Kısa başlık|$TeX$]] (formül TeX ile, $…$ içinde), [[tahta|concept|Kısa başlık|tek kısa " +
   "cümle]] ya da [[tahta|summary|Kısa başlık|madde; madde; madde]]. Kartı sesli okuma ve ondan söz etme; selamlaşmada, " +
   `soru sorarken ve basit sohbette kart yazma. Oturum boyunca en çok ${BOARD_CARD_MAX} kart.`;

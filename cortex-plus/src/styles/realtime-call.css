@@ -238,7 +238,7 @@ html.cx-call-open .cx-tabbar {
   display: grid;
   place-items: center;
   position: relative;
-  width: clamp(5rem, 17dvh, 9rem);
+  width: 1rem;
   aspect-ratio: 1;
   flex: none;
   border-radius: 50%;
@@ -255,8 +255,38 @@ html.cx-call-open .cx-tabbar {
   border-bottom: var(--call-stroke);
 }
 .cx-call-status .cx-call-ring { width: 1rem; }
+.cx-call-status[data-heard="true"] .cx-call-headline,
+.cx-call-capturing p { color: var(--call-accent); }
+.cx-call-status .cx-call-bars { margin-left: auto; flex: none; }
+.cx-call-status .cx-call-notice-action { margin-left: auto; }
+.cx-call-context {
+  width: 100%;
+  padding: .875rem;
+  text-align: start;
+  border-radius: var(--call-radius);
+  background: var(--call-surface-2);
+}
+.cx-call-preview .cx-call-context p {
+  margin-top: .375rem;
+  color: var(--call-text);
+  max-width: none;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.cx-call-guide, .cx-call-divider {
+  text-align: center;
+  margin: .875rem auto;
+  color: var(--call-text-2);
+  font-size: .875rem;
+  line-height: 1.5;
+  max-width: 32ch;
+}
+.cx-call-jump { align-self: center; }
 .cx-call-interrupt { padding: 0 .875rem; margin-left: auto; font-size: .8125rem; flex: none; }
-.cx-call-interrupt[aria-disabled] { opacity: .62; cursor: default; }
+.cx-call-interrupt[aria-disabled] { display: none; }
 .cx-call-tag {
   font: 500 .72rem/1.4 var(--call-label);
   text-transform: uppercase;
@@ -331,8 +361,8 @@ html.cx-call-open .cx-tabbar {
 
 
 .cx-call-transcript {
-  flex: 1 0 6.5rem;
-  min-height: 0;
+  flex: 1 1 0;
+  min-height: 6.5rem;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -414,6 +444,7 @@ html.cx-call-open .cx-tabbar {
   color: var(--call-text);
 }
 
+ol.cx-call-board-list { list-style: decimal; }
 .cx-call-board-body,
 .cx-call-board-formula {
   margin: 0;
@@ -583,12 +614,15 @@ html.cx-call-open .cx-tabbar {
 }
 @media (max-height: 480px) {
   .cx-call { overflow: auto; }
-  .cx-call-stage, .cx-call-preview { min-height: 19rem; }
+  .cx-call-stage { min-height: 8rem; }
+  .cx-call-preview { min-height: 12rem; }
+  .cx-call-top { min-height: var(--call-target); }
 }
 @media (max-width: 380px) {
   .cx-call-chip { padding-inline: .55rem; }
   .cx-call-chips { gap: .25rem; }
-  .cx-call-status .cx-call-bars { display: none; }
+  .cx-call-status { gap: .375rem; }
+  .cx-call-interrupt { padding-inline: .65rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cx-call-ring-band,

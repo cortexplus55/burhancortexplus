@@ -140,7 +140,22 @@ describe("tam ekran görüşme ekranı", () => {
     state = applyCallUpdate(state.lines, { ...original, role: "user", id: "echo", text: "", final: true }, state.userIds);
     expect(state.lines.recent?.map((turn) => turn.text)).toEqual(["Mitoz iki hücre verir."]);
     for (let i = 0; i < 32; i++) state = applyCallUpdate(state.lines, { ...original, id: String(i) }, []);
-    expect(state.lines.recent).toHaveLength(24);
+    expect(state.lines.recent).toHaveLength(33);
+    expect(state.lines.recent?.[0]?.text).toBe("Mitoz iki hücre verir.");
+  });
+
+  it("soru geldiğinde tahtayı hemen açar, henüz duyulmayan metni tahtaya yazmaz", () => {
+    const lines = applyCallUpdate(EMPTY_CALL_LINES, { role: "user", id: "u1", text: "Yağmur nasıl oluşur?", final: true }, []).lines;
+    const h = renderCall(fakeTutor("thinking"), { lines, previousMessages: [{ role: "user", content: "Mevsimler" }] });
+    const log = screen.getByRole("region", { name: "Konuşma dökümü" });
+    expect(log.textContent).toContain("Mevsimler");
+    expect(log.textContent).toContain("Yağmur nasıl oluşur?");
+    expect(screen.getByRole("complementary").textContent).toContain("Yağmur nasıl oluşur?");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(h.onMinimize).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Tahtayı aç/ }));
+    expect(screen.getByRole("complementary")).toBeTruthy();
   });
 
   it("anlatıyor: halkaya dokunmak sözü keser; Space ve Enter da keser; çip öğrencinin sözü olarak gider", () => {

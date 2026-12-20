@@ -107,3 +107,33 @@ describe("Hazırlıkta sözlü ders sınırları", () => {
     expect(h.recognizer).not.toHaveBeenCalled();
   });
 });
+
+it("sözlü ekranda bekleyen cevabı ve iki tarafın konuşma geçmişini tek kez gösterir", async () => {
+  render(<ExamVoiceTutor {...props} kind="oral" />);
+  await screen.findByText("Soru 1");
+  const log = screen.getByRole("log", { name: "Konuşma geçmişi" });
+  expect(log.contains(screen.getByText("Soru 1"))).toBe(true);
+  let resolve!: (response: Response) => void;
+  h.fetch.mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
+  send("İki çeyrek bir yarım eder.");
+  expect(log.contains(screen.getByText("İki çeyrek bir yarım eder."))).toBe(true);
+  await act(async () => resolve(Response.json({ reply: "Doğru. Bir örnek verir misin?" })));
+  await screen.findByText("Doğru. Bir örnek verir misin?");
+  expect(log.querySelectorAll("p")).toHaveLength(3);
+  expect(screen.getAllByText("İki çeyrek bir yarım eder.")).toHaveLength(1);
+  expect(screen.getByText("Soru 1")).toBeTruthy();
+});
+
+it("ses tanıma yarım kaldığında sözü taslağa taşır, otomatik göndermez", async () => {
+  const rec = { start: vi.fn(), stop: vi.fn(), onresult: vi.fn(), onend: vi.fn() };
+  h.recognizer.mockReturnValue(rec);
+  render(<ExamVoiceTutor {...props} kind="oral" />);
+  await waitFor(() => expect(rec.start).toHaveBeenCalledTimes(1));
+  const pending = Object.assign([{ transcript: "Birim kesir" }], { isFinal: false });
+  act(() => { rec.onresult({ results: [pending] }); });
+  expect(screen.getByText("Birim kesir")).toBeTruthy();
+  act(() => { rec.onend(); });
+  expect(screen.getByDisplayValue("Birim kesir")).toBeTruthy();
+  expect(screen.queryByText("Birim kesir")).toBeNull();
+  expect(h.fetch).toHaveBeenCalledTimes(1);
+});

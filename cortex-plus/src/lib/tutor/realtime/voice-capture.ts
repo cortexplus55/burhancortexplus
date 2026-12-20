@@ -6,7 +6,7 @@ import { ECHO_MIN_SPEECH_MS, EnergyVad, encodeWav, rmsOf, VAD_PREFIX_MS } from "
   bastırma ve otomatik kazançla açılır (`MIC_CONSTRAINTS`).
 
   Serbest konuşma ("vad"): istemcinin VAD'ı sözü bulur; söz başlayınca öncesindeki 450 ms (baş payı) da kayda girer,
-  1100 ms sessizlikte söz biter (sondaki sessizlik kırpılır) ve 16 kHz WAV olarak çağırana verilir. Öğretmen konuşurken
+  en çok 1100 ms sessizlikte söz biter (sondaki sessizlik kırpılır) ve 16 kHz WAV olarak çağırana verilir. Öğretmen konuşurken
   (`setEcho(true)`) eşik yükselir: hoparlör sesi sözü tetiklemez; gerçek söz tetikler ve öğretmen susturulur.
 
   Bas-Konuş ("ptt"): tuşa basılı değilken HİÇBİR kare saklanmaz (halka arabelleği de yok; çağıran mikrofon izini de
@@ -53,6 +53,12 @@ export class CaptureCore {
   private pttAudible = false;
   private readonly vad = new EnergyVad();
   private level = 0;
+  private frameTime: number | null = null;
+
+  /** Askıda kalan ses kaynağını belirlemek için. Kapalı mikrofonda ses örneği saklanmaz. */
+  get lastFrameAt(): number | null {
+    return this.frameTime;
+  }
 
   constructor(
     private readonly sampleRate: number,
@@ -122,19 +128,34 @@ export class CaptureCore {
   }
 
   process(samples: Float32Array, now: number): void {
+    this.frameTime = now;
+    if (this.muted || !samples.length) return;
+    // 16 kHz bir aygıtta 2048 örnek 128 ms tutar. Tek tık tüm bir hece sayılmasın.
+    // Alt kareleri eşit bölerek sonda çok kısa ve gürültülü bir örnek bırakma.
+    const parts = this.mode === "vad" ? Math.ceil(samples.length / (this.sampleRate * 0.048)) : 1;
+    if (parts <= 1) return this.processFrame(samples, now);
+    let start = 0;
+    for (let i = 1; i <= parts; i += 1) {
+      const end = Math.round((samples.length * i) / parts);
+      this.processFrame(samples.subarray(start, end), now - ((samples.length - end) * 1000) / this.sampleRate);
+      start = end;
+    }
+  }
+
+  private processFrame(samples: Float32Array, now: number): void {
+    if (this.muted) return;
     const durationMs = (samples.length / this.sampleRate) * 1000;
     const frame: Frame = { samples, start: now - durationMs, end: now };
-    const rms = this.muted ? 0 : rmsOf(samples);
-    this.level = Math.min(1, rms * 3.2);
+    const rms = rmsOf(samples);
+    this.level = Math.min(1, Math.sqrt(rms * 4));
     if (this.mode === "ptt") {
-      if (this.muted || (!this.held && this.tailUntil === null)) return;
+      if (!this.held && this.tailUntil === null) return;
       // Tam sessizlikte ses tanımaya sahte bir söz göndermeyelim.
       if (rms > 0.0001) this.pttAudible = true;
       this.segment?.push(frame);
       if (this.tailUntil !== null && now >= this.tailUntil) this.finishPress(now);
       return;
     }
-    if (this.muted) return;
     this.ring.push(frame);
     while (this.ring.length && this.ring[0]!.end < now - RING_MS) this.ring.shift();
     const event = this.vad.frame(rms, durationMs, now, { echo: this.echo });
@@ -180,7 +201,23 @@ export class CaptureCore {
   private emit(frames: Frame[], startedAt: number, endedAt: number, source: "vad" | "ptt"): void {
     if (!frames.length) return;
     const wav = encodeWav(frames.map((entry) => entry.samples), this.sampleRate);
+    liftQuietWav(wav);
     this.callbacks.onSegment({ wav, startedAt, endedAt, durationMs: Math.max(0, endedAt - startedAt), source });
+  }
+}
+
+/** Yalnız gönderilecek PCM verisini yükselt. Tek kazanç tüm söze uygulanır, tepe değeri aşılmaz. */
+function liftQuietWav(wav: Uint8Array): void {
+  const pcm = new DataView(wav.buffer, wav.byteOffset + 44, wav.byteLength - 44);
+  let peak = 0;
+  for (let i = 0; i < pcm.byteLength; i += 2) {
+    peak = Math.max(peak, Math.abs(pcm.getInt16(i, true)));
+    if (peak >= 14_000) return;
+  }
+  if (!peak) return;
+  const gain = Math.min(8, 14_000 / peak);
+  for (let i = 0; i < pcm.byteLength; i += 2) {
+    pcm.setInt16(i, Math.round(pcm.getInt16(i, true) * gain), true);
   }
 }
 
