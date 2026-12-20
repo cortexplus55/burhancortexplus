@@ -79,6 +79,7 @@ export type VoiceTurnInput = {
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
 
 export type VoiceTurnDeps = {
+  prepareVoice?: (signal: AbortSignal) => void;
   verifiedOpenAI?: boolean;
   now: () => number;
   stt: (

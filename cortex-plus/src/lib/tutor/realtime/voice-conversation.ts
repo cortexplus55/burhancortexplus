@@ -85,6 +85,7 @@ type Active = {
   userTurnId: string | null;
   deckMessage?: string;
   audioStarted: boolean;
+  lastStartedKey?: string;
   done: boolean;
   speechEndAt: number;
   sentAt: number;
@@ -237,8 +238,14 @@ export class VoiceConversation {
     if (this.status === next) return;
     this.status = next;
     this.options.callbacks.status(next);
-    if (next === "listening" && this.options.liveInput && !this.userSpeaking && !this.closed) {
-      if (!this.listener || this.listener.readyState > 1) this.listener = openListener(this.options.endpoint, this.options.sessionId);
+    if (next === "listening") this.warmListener();
+  }
+
+  private warmListener(): void {
+    if (!this.options.liveInput || this.userSpeaking || this.held || this.closed || this.hearing ||
+        (this.lastImage && this.imageTurnsLeft > 0)) return;
+    if (!this.listener || this.listener.readyState > 1) {
+      this.listener = openListener(this.options.endpoint, this.options.sessionId);
     }
   }
 
@@ -826,6 +833,7 @@ export class VoiceConversation {
         this.finishAudio(active);
         active.done = true;
         active.reply.done = true;
+        if (active.lastStartedKey === sentenceId(active.reply.id, active.reply.sentences.length - 1)) this.warmListener();
         this.options.callbacks.researching(false);
         this.queueIdle();
         break;
@@ -863,6 +871,13 @@ export class VoiceConversation {
     }
     this.pacer.audioStarted(now, durationMs);
     this.options.callbacks.echo(true);
+    // Pay the handshake during the greeting or closing sentence, even for
+    // a one-word follow-up. Only speechAudio can start sending mic samples.
+    if (active && replyOf(key) === active.reply.id) {
+      active.lastStartedKey = key;
+      if (active.kind === "greeting" ||
+          (active.done && key === sentenceId(active.reply.id, active.reply.sentences.length - 1))) this.warmListener();
+    }
     if (!this.userSpeaking) this.setStatus("speaking");
     this.options.callbacks.wake();
   }
