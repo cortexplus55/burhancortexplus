@@ -13,7 +13,7 @@ import type { CockpitSettings } from "@/lib/founder-cockpit/settings";
  *   (gerçek tarife dilimlidir, bu tek oran tahmindir), genç girişimci istisnası açıksa 0 (yıllık istisna sınırı mali
  *   müşavirle doğrulanır). Zarar ayında vergi 0.
  * - "Vergi Kasasına Ayır" = 1 No.lu KDV + 2 No.lu KDV + tahmini gelir/kurumlar vergisi.
- * - "Gerçek Harcanabilir Net Kâr" = net tahsilat − komisyon (KDV dahil) − yurt dışı giderler − vergi kasası
+ * - "Tahmini harcanabilir tutar" = net tahsilat − komisyon (KDV dahil) − yurt dışı giderler − vergi kasası
  *   (cebirsel olarak: KDV hariç satış − komisyon − yurt dışı gider − tahmini vergi).
  */
 
@@ -74,7 +74,7 @@ export type MonthFinance = {
   incomeTaxLabel: string;
   /** Vergi kasasına ayrılacak toplam. */
   taxVaultKurus: number;
-  /** Gerçek harcanabilir net kâr. */
+  /** Tahmini harcanabilir tutar. */
   spendableNetKurus: number;
 };
 

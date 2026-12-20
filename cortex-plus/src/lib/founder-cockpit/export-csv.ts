@@ -104,7 +104,7 @@ export function buildAccountantCsv(input: {
     tl(finance.incomeTaxKurus),
   );
   row("Vergi kasasına ayrılacak", tl(finance.taxVaultKurus));
-  row("Gerçek harcanabilir net kâr", tl(finance.spendableNetKurus));
+  row("Tahmini harcanabilir tutar", tl(finance.spendableNetKurus));
   row();
   row("SATIŞLAR (PayTR)");
   row(

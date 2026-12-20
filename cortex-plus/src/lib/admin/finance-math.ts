@@ -1,10 +1,4 @@
-/*
-  Tahsilat ve maliyet hesapları: PayTR tahsilatı, iade, OpenAI gideri ve bu gider sonrası kalan tutar.
-  Pencereler (Bugün / Son 7 gün / Son 30 gün, Türkiye günü), kur ve marj formülü kokpitle aynı kaynaktan
-  (`cockpit-math.ts`); burada yalnız kokpitte olmayan kısım var: iadenin ayrı sayılması, net kâr ve model dökümü.
-  Veritabanı yok; `finance.ts` yükler.
-*/
-
+/** Tahsilat ve iadeler, Türkiye gününe göre üç dönem. Maliyet hesabı yalnız fiyatı bilinen OpenAI kullanımını kapsar. */
 import type { AiSpend } from "@/lib/admin/ops-gauges";
 import {
   emptyCounts,

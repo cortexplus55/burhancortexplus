@@ -276,7 +276,7 @@ export default async function FounderCockpitPage({
               </span>
             </div>
             <div className="adm-stat">
-              <span className="adm-stat-label">Gerçek harcanabilir net kâr</span>
+              <span className="adm-stat-label">Tahmini harcanabilir tutar</span>
               <span
                 className={`adm-stat-value${finance.spendableNetKurus < 0 ? " adm-kokpit-negative" : ""}`}
               >
@@ -285,7 +285,7 @@ export default async function FounderCockpitPage({
                   : formatTry(finance.spendableNetKurus)}
               </span>
               <span className="adm-stat-hint">
-                Komisyon, yurt dışı faturalar ve vergi kasası düşüldükten sonra
+                Komisyon, kayıtlı yurt dışı faturaları ve tahmini vergiler düşüldü. Diğer giderler hariç.
               </span>
             </div>
           </>
@@ -486,7 +486,7 @@ export default async function FounderCockpitPage({
               strong
             />
             <FinanceRow
-              label="Gerçek harcanabilir net kâr"
+              label="Tahmini harcanabilir tutar"
               value={
                 finance.spendableNetKurus < 0
                   ? `−${formatTry(-finance.spendableNetKurus)}`

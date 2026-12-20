@@ -62,7 +62,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         href: "/admin",
         label: "Ana Kokpit",
         icon: LayoutDashboard,
-        blurb: "Bütün iş tek ekranda: kayıt ve aktif öğrenci, ücretsizden ücretliye dönüşüm, OpenAI gideri ile gelir ve kâr marjı, karantinadaki sorular ve hata bildirimleri.",
+        blurb: "Kayıtlar, aktif öğrenciler, ücretli pakete geçişler, net tahsilat, OpenAI gideri, karantinadaki sorular ve hata bildirimleri.",
       },
       {
         href: "/admin/kokpit",
@@ -75,7 +75,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         href: "/admin/maliyetler",
         label: "Birim Ekonomisi & Maliyetler",
         icon: TrendingUp,
-        blurb: "Bugün, son 7 ve son 30 gün: PayTR tahsilatı ve iadeler, modele göre OpenAI gideri, net kâr ve marj; günlük harcama sigortası.",
+        blurb: "Bugün, son 7 gün ve son 30 gün için PayTR tahsilatı, iadeler, tahmini OpenAI gideri ve bu giderden sonra kalan tutar.",
       },
       {
         href: "/admin/ai-kullanimi",
