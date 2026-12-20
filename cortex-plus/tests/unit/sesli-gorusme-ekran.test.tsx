@@ -176,6 +176,13 @@ describe("tam ekran görüşme ekranı", () => {
     expect(document.documentElement.classList.contains("cx-call-open")).toBe(true);
   });
 
+  it("ilk cümleyi sesi beklerken gösterir", () => {
+    const answerPreview = "Yağmur, buluttaki su damlaları büyüyüp düşünce oluşur.";
+    renderCall(fakeTutor("thinking", { answerPreview }));
+    expect(screen.getByText(answerPreview)).toBeTruthy();
+    expect(screen.getByText("Ses hazırlanıyor")).toBeTruthy();
+  });
+
   it("düşünüyor: halka keser", () => {
     const thinking = fakeTutor("thinking");
     renderCall(thinking);
@@ -209,6 +216,7 @@ type Stream = { send: (event: VoiceTurnEvent) => void; close: () => void; form: 
 
 function harness(options: { streaming?: boolean } = {}) {
   let now = 1_000;
+  const preview = vi.fn();
   const streams: Stream[] = [];
   const encoder = new TextEncoder();
   const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
@@ -269,6 +277,7 @@ function harness(options: { streaming?: boolean } = {}) {
     streamAudio: true,
     callbacks: {
       status: (status) => statuses.push(status),
+      preview,
       transcript: (update) => {
         if (update.role === "user" && update.final) users.push(update.text);
       },
@@ -287,6 +296,7 @@ function harness(options: { streaming?: boolean } = {}) {
   const segment = (endedAt: number): CapturedSegment => ({ wav: new Uint8Array(64), startedAt: endedAt - 500, endedAt, durationMs: 500, source: "vad" });
   return {
     conversation,
+    preview,
     streams,
     fetchMock,
     plays,
@@ -369,6 +379,20 @@ describe("akışlı ilk cümle sesi", () => {
     await h.tick();
     expect(h.statuses.at(-1)).toBe("listening");
     expect(h.streams).toHaveLength(1);
+  });
+
+  it("ses öncesindeki cümle kesilince silinir ve söylenmiş gibi kaydedilmez", async () => {
+    const h = harness({ streaming: true });
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1000));
+    await h.tick();
+    h.streams[0]!.send({ t: "sentence", index: 0, text: "İlk açıklama." });
+    h.streams[0]!.send({ t: "sentence", index: 1, text: "İkinci açıklama." });
+    await h.tick();
+    expect(h.preview).toHaveBeenLastCalledWith("İlk açıklama.");
+    h.conversation.interruptNow();
+    expect(h.preview).toHaveBeenLastCalledWith(null);
+    expect(h.conversation.transcriptForEnd().turns).toEqual([]);
   });
 
   it("çalıcı akışı destekliyorsa istek stream=1 taşır; parçalar tek akışa eklenir, bitiş işaretinde kapanır", async () => {

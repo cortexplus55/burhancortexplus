@@ -198,6 +198,8 @@ export type VoiceTurnEvent =
   | { t: "audio"; index: number; audio?: string; mime?: string; failed?: boolean; streamed?: boolean }
   /** Akışlı seslendirme (11 Aralık 2026, T-3): ilk cümlenin bir ses parçası (base64 ham PCM, 16 bit, 24 kHz, tek kanal). */
   | { t: "audio_chunk"; index: number; pcm: string }
+  /** Yalnız Opus desteğini doğrulayan tarayıcıda, her paket 20 ms tek kanaldır. */
+  | { t: "opus"; index: number; packets: string[] }
   | { t: "card"; card: Omit<BoardCard, "id"> }
   | { t: "timing"; timing: VoiceTurnTiming }
   | { t: "done"; text: string }

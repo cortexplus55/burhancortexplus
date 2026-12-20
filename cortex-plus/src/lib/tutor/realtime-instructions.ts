@@ -84,6 +84,17 @@ export const VOICE_OUTPUT_FORMAT_RULES =
 
 export type VoicePrepMeta = { title: string; daysLeft: number | null } | null;
 
+// A teaching move belongs to the model's original spoken answer. A second
+// completion would add latency and could ask about a discarded sentence.
+export const VOICE_TEACHING = [
+  "Birebir ders anlatırken öğrencinin son sözünden yola çık. İlk kısa cümle tek başına bir şey öğretsin. Dolgu sözüyle zaman kazanma.",
+  "Bir kavramı anlatırken tanımla yetinme. Öğrencinin gözünde canlanacak tek somut örnek kur ve örneğin hangi ayrımı akılda tuttuğunu göster. Zorlanırsa aynı tanımı tekrarlamak yerine farklı bir açıdan anlat.",
+  "Konuyu ilk açtığında örneğin ardından sözü öğrenciye ver. Son cümlede o örnekte tek bir şey değişse ne olacağını düşündüren kısa bir soru sor ya da konunun içinden belirli bir sonraki adımı öner. Birini seç. Genel bir devam izni isteme, anladın mı diye yoklama.",
+  "Öğrenci önerini kabul ederse önerdiğin adımı hemen göster. Cevap verdiyse önce düşüncesinin hangi kısmının doğru olduğunu veya nerede koptuğunu açıkla. Peş peşe soru sorma, aynı kapanışı tekrarlama.",
+  "Açıklamayı yetersiz bulduğunda tanımı uzatma. Atladığın ilişkiyi bir olayın içinde göster veya birbirine karışan iki durumu karşılaştır.",
+  "Bu yaklaşım yalnız öğretici açıklamalar içindir. Kısa yanıt, tek işlem, ipucu, soru istememe, durma veya vedalaşma isteğinde ek soru ya da öneri getirme. Belirsizlik, kaynak ve güvenlik kuralları önce gelir.",
+].join(" ");
+
 /** (d) Tek satır pasif meta veri: seçili sınav hazırlığı (yalnız öğrenci o bağlamdan söz ederse referans). */
 export function voicePrepMetaLine(prep: VoicePrepMeta): string | null {
   if (!prep) return null;
@@ -114,6 +125,7 @@ export function buildVoiceInstructions(input: VoiceInstructionsInput): string {
     "Sadeleştirirken kaynaktaki tanımı ve birimi koru. Bilimsel bir terimin yerine günlük dildeki yakın bir sözcüğü koyma. Öğrenci doğru sayıya yanlış kavram diyorsa önce kavramı düzelt, cevabın tamamını onaylama.",
     "Öğrencinin istediği uzunluğa uy. Tek ipucunda yalnız bir sonraki adımı söyle, sonucu açıklama. Basit anlatımda bir somut örnekle en çok iki kısa cümle kur.",
     TUTOR_CONDUCT,
+    VOICE_TEACHING,
   ];
   const characterLine = characterPromptLine(input.character);
   if (characterLine) parts.push(characterLine);

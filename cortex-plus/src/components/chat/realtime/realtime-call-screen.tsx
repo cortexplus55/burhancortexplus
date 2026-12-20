@@ -206,7 +206,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
       node.scrollTop = savedScroll.current;
       savedScroll.current = null;
     } else if (following.current) node.scrollTop = node.scrollHeight;
-  }, [lines, open, card, sound]);
+  }, [lines, open, card, sound, tutor.answerPreview]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -297,7 +297,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
     mode === "thinking"
       ? tutor.researching
         ? CALL_COPY.researching
-        : CALL_COPY.thinking
+        : tutor.answerPreview ? "Ses hazırlanıyor" : CALL_COPY.thinking
       : mode === "connecting"
         ? CALL_COPY.connecting
         : unavailable ? "Ses alınamıyor" : heard ? "Seni duyuyorum" : CALL_COPY.listening;
@@ -404,6 +404,12 @@ export function RealtimeCallScreen(props: CallScreenProps) {
               </div>
             );
           })}
+          {mode === "thinking" && tutor.answerPreview && (
+            <div className="cx-call-line" data-speaker="assistant" data-voice-preview="">
+              <span className="cx-call-tag">{props.characterName}</span>
+              <p>{tutor.answerPreview}</p>
+            </div>
+          )}
           {heard && (
             <div className="cx-call-line cx-call-capturing" data-speaker="user">
               <span className="cx-call-tag">Sen</span>

@@ -2,7 +2,7 @@ import "server-only";
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIVE_MODELS, liveModel } from "@/lib/ai/model-retirement";
-import { speakText, speechModel } from "@/lib/ai/speech";
+import { speakText, speechModel, type SpeakInput } from "@/lib/ai/speech";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 import { searchDocumentChunks } from "@/lib/rag/pipeline";
 import { verbalizeAcademicTextForTurkishSpeech } from "@/lib/speech/academic-to-turkish-speech";
@@ -43,12 +43,14 @@ export function speakableText(text: string): string {
 export async function synthesizeVoiceSentence(
   _client: OpenAI,
   input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal; onChunk?: (pcm24k: Buffer) => void },
+  prepared?: SpeakInput["prepared"],
 ): Promise<{ audio: Buffer; chars: number; mime: string; usage: { model: string; tokensIn: number; tokensOut: number }[] }> {
   const character = teacherCharacterByVoice(input.voice);
   if (character.voice !== input.voice) throw new Error("unknown_tutor_voice");
   const spoken = speakableText(input.text);
   if (!spoken) throw new Error("tts_empty");
   const result = await speakText({
+    ...(prepared ? { prepared } : {}),
     text: spoken,
     voice: input.voice,
     // Öğretmen karakterinin tonu (10 Aralık 2026); `marin` (Bilge) bugünkü tonla birebir.

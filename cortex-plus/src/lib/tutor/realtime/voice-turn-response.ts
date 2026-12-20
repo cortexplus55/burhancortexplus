@@ -5,6 +5,7 @@ import type { RealtimeSessionState } from "@/lib/tutor/realtime/store";
 import { normalizeTurnSpeed } from "@/lib/tutor/realtime/voice-prefs";
 import { runVoiceTurn, type VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
 import { imageDataUrl, type VoiceTurnRequest } from "@/lib/tutor/realtime/voice-turn-request";
+import { voiceDelivery } from "./voice-delivery";
 
 /*
   Tur ucunun akışı (4 Aralık 2026): oturum denetiminden geçmiş sözü `runVoiceTurn`'e verir, olayları NDJSON satırı olarak
@@ -55,6 +56,7 @@ export async function voiceTurnStream(input: {
         controller.close();
         return;
       }
+      const delivery = voiceDelivery(body.opus === true, write);
       void runVoiceTurn(
         {
           kind: body.kind,
@@ -74,8 +76,9 @@ export async function voiceTurnStream(input: {
           afterHoldMs: body.afterHoldMs,
           stream: body.stream,
         },
-        deps,
-        write,
+        // Avoid generating a full-size filler clip for a compact stream.
+        body.opus ? { ...deps, filler: async () => null } : deps,
+        delivery.send,
         abort.signal,
       )
         .catch((error) => {
@@ -84,6 +87,7 @@ export async function voiceTurnStream(input: {
           write({ t: "error", code: "llm_failed", message: VOICE_TURN_ERROR_MESSAGE.llm_failed, stage: "llm" });
         })
         .finally(() => {
+          delivery.close();
           input.requestSignal.removeEventListener("abort", cancel);
           finished();
           if (open) {
@@ -104,7 +108,7 @@ export async function voiceTurnStream(input: {
     status: 200,
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "private, no-store",
+      "Cache-Control": "private, no-store, no-transform",
       "X-Accel-Buffering": "no",
     },
   });

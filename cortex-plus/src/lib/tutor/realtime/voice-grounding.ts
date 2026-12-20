@@ -32,6 +32,11 @@ export function directVoiceExplanation(text: string, lastAnswer?: string): boole
   // Tek bir anlam sorusu. Ek bir soru, koşul veya sayı varsa araç açık kalır.
   if (!/[.?!;]\s*\S/u.test(text) &&
       /^(?:\p{L}+ ){1,8}ne (?:demek|anlama gelir)(?: (?:onu )?(?:söyle|anlat|açıkla|söyler misin))?(?: lütfen)?$/u.test(request)) return true;
+  // Kısa konu anlatımı. Tarih, koşul, birden çok istek ve doğrulama
+  // gerektiren bilgiler için araştırma yolu açık kalır.
+  if (!/[.?!;,]\s*\S/u.test(text) &&
+      !/(?:^| )(?:son|yeni|güncel|şimdiki|hangi|sonuç|gelişme|değişikli|eğer|veya|ve |tarih|kaç |kim |neden |ne zaman)/u.test(request) &&
+      /^(?:bana )?(?:\p{L}+ ){1,6}(?:anlat|açıkla|anlatır mısın|açıklar mısın)(?: lütfen)?$/u.test(request)) return true;
   if (!lastAnswer) return false;
   if (/^(?:(?:tamam|peki|hadi|şimdi|buna|bir) )*(?:devam et|devam edelim|örnek ver|tekrar anlat|daha basit anlat|bu kadar mı)$/u.test(request)) return true;
   // Öğrenci öğretmenin az önce sunduğu seçeneklerden birini tekrar etti.

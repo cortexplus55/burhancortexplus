@@ -28,7 +28,18 @@ describe("Öğrencinin isteğini yazılı ve sesli derste aynı anlama", () => {
       instructions: "Ders", seedHistory: [], userText: message,
       history: history.map(({ role, content }) => ({ role, text: content })),
     });
-    expect(voice[0].content).toContain(chat?.instruction);
+    const spoken = readTeacherDialogue(message, history, "voice");
+    expect(spoken?.cue).toBe(expected);
+    expect(voice[0].content).toContain(spoken?.instruction);
+    if (expected === "explain" && message === "Basıncı açıklar mısın?") {
+      // Öğrenci anlatım istedi. Sesli derste örneğin ardından yol göster,
+      // yazılı yanıtta ek soru sormama tercihine dokunma.
+      expect(chat?.instruction).toContain("Yeni soru ekleme");
+      expect(voice[0].content).toContain("bir sonraki adımı öner");
+      expect(voice[0].content).not.toContain("Yeni soru ekleme");
+    } else {
+      expect(spoken?.instruction).toBe(chat?.instruction);
+    }
     expect(voice.at(-1)).toEqual({ role: "user", content: message });
   });
 
