@@ -36,6 +36,27 @@ function microphone(rate = 48_000) {
 }
 
 describe("Bilge mikrofonu", () => {
+  it("açılışta otomatik kazançla sönen fan sesi kayıt başlatmaz, ilk kısık sözü bekletmez", () => {
+    const idle = microphone();
+    // Chromium'un sanal mikrofonundan ölçülen fan ve klavye sesinin
+    // ortalama / tepe düzeyleri. Ham ses yerine benzer bir dalga üret.
+    const envelope = [[294, 2204], [972, 2227], [1099, 2173], [1027, 1998],
+      [981, 1922], [880, 1725], [736, 1565], [615, 1329], [495, 1016], [355, 870]];
+    for (const [i, [rms, top]] of envelope.entries()) {
+      const frame = Float32Array.from({ length: 2048 }, (_, j) =>
+        (rms! / 100_000) * Math.SQRT2 * Math.sin(2 * Math.PI * j / 128));
+      frame[0] = top! / 100_000;
+      idle.core.process(frame, (i + 1) * 2048 / 48);
+    }
+    expect(idle.starts).toHaveLength(0);
+    expect(idle.live).toHaveLength(0);
+
+    const early = microphone();
+    early.play([0.0003, 0.0024, 0.0036, 0.0021], 0.17);
+    expect(early.starts).toHaveLength(1);
+    expect(early.starts[0]).toBeLessThan(45);
+  });
+
   it.each([16_000, 44_100, 48_000])("%i Hz: kısık, kısa yanıtın başı ve sonu tek kayıtta", rate => {
     const mic = microphone(rate);
     mic.play([0], 0.6);

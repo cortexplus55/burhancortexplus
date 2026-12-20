@@ -161,7 +161,7 @@ export class CaptureCore {
     }
     this.ring.push(frame);
     while (this.ring.length && this.ring[0]!.end < now - RING_MS) this.ring.shift();
-    const event = this.vad.frame(rms, durationMs, now, { echo: this.echo });
+    const event = this.vad.frame(rms, durationMs, now, { echo: this.echo, samples });
     if (this.segment) this.segment.push(frame);
     if (event?.type === "start") {
       // Baş payı: sözün başlangıcından 450 ms öncesinden itibaren arabellek kayda girer.

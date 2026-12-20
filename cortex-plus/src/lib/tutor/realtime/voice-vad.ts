@@ -48,6 +48,8 @@ export class EnergyVad {
   private voicedMs = 0;
   private loudCandidateMs = 0;
   private wasEcho = false;
+  private previousPeak = 0;
+  private calibrated = false;
   private silenceMs = 0;
   private lastVoiceAt = 0;
   private strongMs = 0;
@@ -83,6 +85,7 @@ export class EnergyVad {
   private clearCandidate(): void {
     this.voicedMs = 0;
     this.loudCandidateMs = 0;
+    this.previousPeak = 0;
     this.gapMs = 0;
     this.varied = false;
   }
@@ -93,6 +96,7 @@ export class EnergyVad {
     this.silenceMs = 0;
     this.steadyMs = 0;
     this.level = 0;
+    this.calibrated = false;
     this.noise = ECHO_FLOOR / VAD_NOISE_FACTOR;
   }
 
@@ -109,7 +113,7 @@ export class EnergyVad {
   }
 
   /** Bir ses karesi: `rms` 0-1, `durationMs` karenin süresi, `now` karenin bittiği an. */
-  frame(rms: number, durationMs: number, now: number, options: { echo?: boolean } = {}): VadEvent | null {
+  frame(rms: number, durationMs: number, now: number, options: { echo?: boolean; samples?: Float32Array } = {}): VadEvent | null {
     const echo = Boolean(options.echo);
     // Hoparlörden kalan bir aday, öğretmen susunca düşük eşiği kullanamasın.
     if (!this.speaking && this.wasEcho !== echo) this.clearCandidate();
@@ -120,13 +124,23 @@ export class EnergyVad {
     if (!this.speaking) {
       if (!steady && rms >= threshold) {
         if (!this.voicedMs) this.onset = now - durationMs;
-        else if (this.steadyMs <= durationMs) this.varied = true;
+        // Açılışta tarayıcının otomatik kazancı kısılırken fanın ortalama
+        // enerjisi değişse de tepeleri yalnız küçülür. Bir hece yükselirse
+        // normal süresinde başlat, ilk sesi bekleme süresiyle engelleme.
+        if (!this.calibrated && !echo && options.samples) {
+          let peak = 0;
+          for (const s of options.samples) peak = Math.max(peak, Math.abs(s));
+          const distinctPeak = peak >= ECHO_FLOOR && peak > 2.5 * rms;
+          if (this.previousPeak && (peak > this.previousPeak * 1.15 || distinctPeak)) this.varied = true;
+          this.previousPeak = peak;
+        } else if (this.voicedMs && this.steadyMs <= durationMs) this.varied = true;
         this.voicedMs += durationMs;
         if (echo && rms >= threshold * 2) this.loudCandidateMs += durationMs;
         this.gapMs = 0;
         const needed = echo ? ECHO_MIN_SPEECH_MS : (this.config.minSpeechMs ?? VAD_MIN_SPEECH_MS);
         if (this.voicedMs >= needed && (this.varied || rms >= 0.075)) {
           this.speaking = true;
+          this.calibrated = true;
           this.strongMs = 0;
           this.quietMs = 0;
           this.quietFloor = 0;
@@ -144,6 +158,7 @@ export class EnergyVad {
       if (steady || this.gapMs > (strongInterruption ? INTERRUPT_GAP_MS : MAX_GAP_MS)) this.clearCandidate();
       // Ani yükseliş yerine sessiz aralıklardan öğren. Gürültü azaldığında hızlıca yeniden duyarlı ol.
       if (!echo && !this.voicedMs) {
+        if (steady) this.calibrated = true;
         const weight = rms < this.noise ? 0.3 : steady ? 0.2 : 0.035;
         this.noise += (Math.min(rms, 0.03) - this.noise) * weight;
       }
