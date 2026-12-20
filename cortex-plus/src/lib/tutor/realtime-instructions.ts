@@ -89,11 +89,38 @@ export type VoicePrepMeta = { title: string; daysLeft: number | null } | null;
 export const VOICE_TEACHING = [
   "Birebir ders anlatırken öğrencinin son sözünden yola çık. İlk kısa cümle tek başına bir şey öğretsin. Dolgu sözüyle zaman kazanma.",
   "Bir kavramı anlatırken tanımla yetinme. Öğrencinin gözünde canlanacak tek somut örnek kur ve örneğin hangi ayrımı akılda tuttuğunu göster. Zorlanırsa aynı tanımı tekrarlamak yerine farklı bir açıdan anlat.",
-  "Konuyu ilk açtığında örneğin ardından sözü öğrenciye ver. Son cümlede o örnekte tek bir şey değişse ne olacağını düşündüren kısa bir soru sor ya da konunun içinden belirli bir sonraki adımı öner. Birini seç. Genel bir devam izni isteme, anladın mı diye yoklama.",
+  "Bir sonraki adımı önerirken örneğin içinden bir ayrım seç. Genel bir devam izni isteme, anladın mı diye yoklama.",
   "Öğrenci önerini kabul ederse önerdiğin adımı hemen göster. Cevap verdiyse önce düşüncesinin hangi kısmının doğru olduğunu veya nerede koptuğunu açıkla. Peş peşe soru sorma, aynı kapanışı tekrarlama.",
   "Açıklamayı yetersiz bulduğunda tanımı uzatma. Atladığın ilişkiyi bir olayın içinde göster veya birbirine karışan iki durumu karşılaştır.",
   "Bu yaklaşım yalnız öğretici açıklamalar içindir. Kısa yanıt, tek işlem, ipucu, soru istememe, durma veya vedalaşma isteğinde ek soru ya da öneri getirme. Belirsizlik, kaynak ve güvenlik kuralları önce gelir.",
 ].join(" ");
+
+// Konuşma geçmişinden sonra, yalnız o tur için. İlk cümle yine tek
+// akıştan okunur. Öğrencinin sözü sistem yönergesine taşınmaz.
+const SPOKEN_LESSON = [
+  "Bu turdaki özel dersin sözlü bölümü üç kısa cümleden oluşsun. İlk cümlede sekiz kelime civarında doğrudan cevap ver.",
+  "İkinci cümlede öğrencinin gözünde canlanacak bir olayla göster, tanımı tekrarlama.",
+  "Üçüncü ve son cümle bir davet sorusu olsun ve soru işaretiyle bitsin. Örnekte geçen somut bir şeyi adlandırıp iki durumu birlikte karşılaştırmayı veya bir değişikliğin sonucunu birlikte keşfetmeyi teklif et.",
+  "Genel bir devam izni isteme, öğrenciyi sınama. Üç cümleyi toplam 35 kelime civarında tut. Gerekiyorsa tahta kartını üçüncü cümleden sonra yaz.",
+  "Konu belirsizse, doğrulama gerekiyorsa, güvenli değilse veya öğrenci farklı bir biçim istiyorsa bu biçimi kullanma.",
+].join(" ");
+
+function lessonFollowUp(request: string, last?: VoiceChatMessage): string | null {
+  if (last?.role !== "assistant") return null;
+  const words = request.toLocaleLowerCase("tr").replace(/[^\p{L}]+/gu, " ").trim();
+  if (/^(?:(?:peki|yani|hepsi) )?bu kadar mı$/u.test(words)) {
+    return "Öğrenci anlatımı yetersiz buldu. Varsa son teklifini şimdi uygula. İlk tanımı atla. Yeni bir örnek üzerinden en kolay karışan iki şeyi ve ayrımın neden önemli olduğunu iki kısa cümleyle göster. Tekrar izin isteme.";
+  }
+  // “Evet” bir ders sorusunun cevabı da olabilir. Yalnız gerçek bir
+  // önerinin arkasından gelen onayı o adımı gösterme isteği say.
+  const offered = /(?:alım(?: mı)?|elim(?: mi)?|ayım mı|eyim mi|ister misin)\?\s*$/u.test(last.content) ||
+    /(?:istersen|birlikte)[^.!?]{1,180}biliriz[.!]?\s*$/u.test(last.content.toLocaleLowerCase("tr"));
+  if (offered &&
+    /^(?:(?:evet|tamam|peki|hadi|olur) )*(?:evet|tamam|olur|göster|anlat|devam|devam et|devam edelim|görelim|isterim)$/u.test(words)) {
+    return "Öğrenci en son sorduğun teklif sorusuna evet diyor. Yalnız o soruda teklif ettiğin işi şimdi yap. Karşılaştırma önerdiysen sorunda geçen iki tarafın da adını söyle ve aralarındaki farkı aynı somut örnekte göster. İki kısa cümle kur. Önceki tanıma dönme, yeniden soru sorma.";
+  }
+  return null;
+}
 
 /** (d) Tek satır pasif meta veri: seçili sınav hazırlığı (yalnız öğrenci o bağlamdan söz ederse referans). */
 export function voicePrepMetaLine(prep: VoicePrepMeta): string | null {
@@ -180,9 +207,15 @@ export function buildVoiceMessages(input: {
   const dialogue = input.uncertain?.length
     ? null
     : readTeacherDialogue(input.userText, previous, "voice", Boolean(input.imageDataUrl));
-  const instructions = dialogue ? `${input.instructions}\n\n${dialogue.instruction}` : input.instructions;
+  const followUp = !input.imageDataUrl && !input.uncertain?.length && !input.grounding
+    ? lessonFollowUp(input.userText, previous.at(-1)) : null;
+  const instructions = dialogue && !followUp ? `${input.instructions}\n\n${dialogue.instruction}` : input.instructions;
   const messages: VoiceChatMessage[] = [{ role: "system", content: instructions }, ...previous];
   if (input.grounding) messages.push({ role: "system", content: input.grounding });
+  else if (!input.imageDataUrl && !input.uncertain?.length) {
+    const step = followUp ?? (dialogue?.offerNext ? SPOKEN_LESSON : null);
+    if (step) messages.push({ role: "system", content: step });
+  }
   const text = voiceUserText(input.userText, input.uncertain ?? []);
   messages.push(
     input.imageDataUrl
