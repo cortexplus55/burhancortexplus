@@ -38,6 +38,12 @@ const historySchema = z
   .array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(VOICE_HISTORY_TURN_CHARS * 2) }))
   .max(VOICE_HISTORY_TURNS * 2);
 const priorSchema = z.array(z.string().max(2000)).max(VOICE_AUDIO_PARTS_MAX);
+export const liveSpeechSchema = z.object({
+  sessionId: z.string().uuid(),
+  history: historySchema,
+  speed: z.number().min(0.5).max(1.5),
+  opus: z.boolean(),
+}).strict();
 export const TEACHER_RECENT_MAX_CHARS = 2400;
 const timingSchema = z.record(z.string(), z.union([z.number(), z.string(), z.null()])).optional();
 

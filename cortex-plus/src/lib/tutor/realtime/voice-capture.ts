@@ -27,6 +27,7 @@ export type CapturedSegment = {
 
 export type CaptureCallbacks = {
   onSpeechStart: (at: number) => void;
+  onSpeechAudio?: (pcm: Uint8Array, quietMs: number) => void;
   onSegment: (segment: CapturedSegment) => void;
   /** Bas-konuş çok kısa basıldı (yanlışlıkla dokunuş): kayıt atıldı. */
   onDiscard?: () => void;
@@ -166,8 +167,10 @@ export class CaptureCore {
       this.segment = this.ring.filter((entry) => entry.end > from);
       this.segmentStart = event.at;
       this.callbacks.onSpeechStart(event.at);
+      this.sendLive(this.segment, 0);
       return;
     }
+    if (this.segment && !event) this.sendLive([frame], this.vad.pauseMs);
     if (event?.type === "end" && this.segment) {
       const keepUntil = event.lastVoiceAt + TRAILING_KEEP_MS;
       const frames = this.segment.filter((entry) => entry.start <= keepUntil);
@@ -182,6 +185,12 @@ export class CaptureCore {
       this.vad.reset();
       this.emit(frames, this.segmentStart, now, "vad");
     }
+  }
+
+  private sendLive(frames: Frame[], pauseMs: number): void {
+    if (!this.callbacks.onSpeechAudio) return;
+    const pcm = encodeWav(frames.map(entry => entry.samples), this.sampleRate, 24_000);
+    this.callbacks.onSpeechAudio(pcm.subarray(44), pauseMs);
   }
 
   /** Son heceyi beklerken ses kareleri durursa zamanlayıcı da kaydı tamamlayabilir. */
