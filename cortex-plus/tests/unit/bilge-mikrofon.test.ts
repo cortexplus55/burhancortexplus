@@ -36,6 +36,68 @@ function microphone(rate = 48_000) {
 }
 
 describe("Bilge mikrofonu", () => {
+  function syllable(rate: number, gain: number) {
+    return Float32Array.from({ length: Math.round(rate * 0.04) }, (_, j) => {
+      const angle = 2 * Math.PI * 150 * j / rate;
+      return gain * (Math.cos(angle) + Math.cos(2 * angle) + Math.cos(3 * angle) + Math.cos(4 * angle));
+    });
+  }
+
+  it.each([16_000, 44_100, 48_000])("%i Hz küçük genlik değişimini yakalar, sabit armonik sesi reddeder", rate => {
+    const soft = microphone(rate);
+    const hum = microphone(rate);
+    for (let i = 0; i < 45; i++) {
+      soft.core.process(syllable(rate, i >= 8 ? 0 : i % 2 ? 0.0011 : 0.001), (i + 1) * 40);
+      hum.core.process(syllable(rate, i >= 8 ? 0 : 0.001), (i + 1) * 40);
+    }
+    expect(soft.starts).toEqual([0]);
+    expect(soft.turns).toHaveLength(1);
+    expect(hum.starts).toHaveLength(0);
+    expect(hum.live).toHaveLength(0);
+  });
+
+  it("sözün iki ucundaki kısık heceyi akışta ve WAV'da tutar", () => {
+    const rate = 16_000;
+    const live: Uint8Array[] = [];
+    const turns: CapturedSegment[] = [];
+    const mic = new CaptureCore(rate, {
+      onSpeechStart: () => undefined,
+      onSpeechAudio: bytes => live.push(bytes),
+      onSegment: part => turns.push(part),
+    });
+    // İlk 600 ms'deki hece tek başına kayıt başlatamaz. Son heceye kadar da kısa bir durak var.
+    for (let i = 0; i < 72; i++) {
+      const gain = i < 8 || (i >= 31 && i < 34) ? 0.00072 : i >= 15 && i < 22 ? (i % 2 ? 0.014 : 0.02) : 0;
+      mic.process(syllable(rate, gain), (i + 1) * 40);
+      if (i === 14) expect(live).toHaveLength(0);
+    }
+    expect(turns).toHaveLength(1);
+    const audio = turns[0]!.wav.subarray(44);
+    expect(peak(audio.subarray(0, 40 * 32))).toBeGreaterThan(0);
+    expect(peak(audio.subarray(31 * 40 * 32, 34 * 40 * 32))).toBeGreaterThan(0);
+    expect(peak(live[0]!.subarray(0, 40 * 48))).toBeGreaterThan(0);
+  });
+
+  it("mikrofon kapanmadan önceki ve hoparlörden gelen zayıf sesi ön paya eklemez", () => {
+    for (const mode of ["mute", "echo"]) {
+      const mic = microphone(16_000);
+      mic.core.setEcho(mode === "echo");
+      for (let i = 0; i < 56; i++) {
+        if (i === 7) {
+          mic.core.setEcho(false);
+          if (mode === "mute") {
+            mic.core.setMuted(true);
+            mic.core.setMuted(false);
+          }
+        }
+        const gain = i < 7 ? 0.00072 : i >= 20 && i < 26 ? (i % 2 ? 0.016 : 0.022) : 0;
+        mic.core.process(syllable(16_000, gain), (i + 1) * 40);
+      }
+      expect(mic.turns).toHaveLength(1);
+      expect(peak(mic.turns[0]!.wav.subarray(44, 44 + 160 * 32))).toBe(0);
+    }
+  });
+
   it.each([16_000, 44_100, 48_000])("%i Hz açılışında ilk kısık heceyi yakalar, tıkırtıyı ve yankıyı reddeder", rate => {
     const mic = microphone(rate);
     const echo = microphone(rate);
@@ -45,10 +107,7 @@ describe("Bilge mikrofonu", () => {
     // Sessiz ön bölüm yok. Aynı temel frekanstaki harmoniklerle birlikte hece yükseliyor.
     for (let i = 0; i < 40; i++) {
       const gain = i < 7 ? [0.001, 0.0014, 0.0011][i % 3]! : 0;
-      const frame = Float32Array.from({ length }, (_, j) => {
-        const angle = 2 * Math.PI * 150 * j / rate;
-        return gain * (Math.cos(angle) + Math.cos(2 * angle) + Math.cos(3 * angle) + Math.cos(4 * angle));
-      });
+      const frame = syllable(rate, gain);
       // 40 ms sınırını aşan bir tık ve sürekli arka plan tonu.
       const tap = Float32Array.from({ length }, (_, j) => {
         const t = i * 0.04 + j / rate;

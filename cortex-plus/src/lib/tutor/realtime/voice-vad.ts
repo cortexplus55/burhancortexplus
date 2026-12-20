@@ -37,6 +37,26 @@ export const ECHO_GUARD_MAX = 2.25;
 
 export type VadEvent = { type: "start"; at: number } | { type: "end"; at: number; lastVoiceAt: number };
 
+/** Tepe genliği ve yaklaşık 1/16000 sn aralıklı örneklerin fark enerjisi. */
+function frameShape(samples: Float32Array, durationMs: number) {
+  const lag = Math.max(1, Math.round((samples.length * 1000) / (durationMs * WAV_SAMPLE_RATE)));
+  let peak = 0;
+  let changes = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const value = samples[i]!;
+    peak = Math.max(peak, Math.abs(value));
+    if (i >= lag) changes += (value - samples[i - lag]!) ** 2;
+  }
+  return { peak, changes };
+}
+
+/** Yalnızca doğrulanmış sözün kenarında, düşük sesli heceyi korumak için. */
+export function hasSpeechEdge(samples: Float32Array, rms: number, durationMs: number): boolean {
+  if (rms < VAD_MIN_RMS / 2) return false;
+  const { peak, changes } = frameShape(samples, durationMs);
+  return peak > rms * 2.2 && peak < rms * 7 && changes < samples.length * (rms * 0.6) ** 2;
+}
+
 export class EnergyVad {
   private noise = ECHO_FLOOR / VAD_NOISE_FACTOR;
   private level = 0;
@@ -52,6 +72,7 @@ export class EnergyVad {
   private calibrated = false;
   private silenceMs = 0;
   private lastVoiceAt = 0;
+  private lastClearVoiceAt = 0;
   private strongMs = 0;
   private quietMs = 0;
   private quietFloor = 0;
@@ -120,25 +141,25 @@ export class EnergyVad {
    * farkın enerjisini ölç. Ses örneği saklanmaz, ilk hece atlanmaz.
    */
   private measureOnset(samples: Float32Array, rms: number, durationMs: number, threshold: number): boolean {
-    const lag = Math.max(1, Math.round((samples.length * 1000) / (durationMs * WAV_SAMPLE_RATE)));
-    let peak = 0;
-    let changes = 0;
-    for (let i = 0; i < samples.length; i++) {
-      const value = samples[i]!;
-      peak = Math.max(peak, Math.abs(value));
-      if (i >= lag) changes += (value - samples[i - lag]!) ** 2;
-    }
+    const { peak, changes } = frameShape(samples, durationMs);
     const smooth = changes < samples.length * (0.6 * rms) ** 2;
-    // İlk söz oda ölçümünden önce başlayabilir. Eksik ilk kareyi ve
-    // tekdüze uğultuyu ayır. Eşiğin altındaki her kare için ayrı ayrı
-    // konuşmaya özgü belirgin bir tepe ve düşük değişim enerjisi iste.
-    if (rms < threshold) {
-      const tonal = changes < samples.length * (0.25 * rms) ** 2;
-      if (changes > samples.length * (0.45 * rms) ** 2 || peak <= (tonal ? 2.5 : 3) * rms) return false;
+    // Sözün ilk karesinde güçlü tepe iste. Aday başladıktan sonra
+    // hecenin zayıf devamında da aynı eşiği aramak ilk sözü silebilir.
+    const tonal = changes < samples.length * (0.25 * rms) ** 2;
+    const quiet = rms < threshold;
+    const strongPeak = 2.5 * rms;
+    const holdRatio = 0.9;
+    if (quiet) {
+      const tonalPeak = this.previousPeak ? strongPeak * holdRatio : strongPeak;
+      if (changes > samples.length * (0.45 * rms) ** 2 || peak <= (tonal ? tonalPeak : 3 * rms)) return false;
       if (rmsOf(samples.subarray(0, samples.length / 8)) < 0.1 * rms) return false;
     }
     const distinctPeak = peak >= ECHO_FLOOR && peak > 2.75 * rms;
-    if (smooth && this.previousPeak && (peak > this.previousPeak * 1.15 || distinctPeak)) this.varied = true;
+    // Tek tık ya da sönmekte olan dip sesi yetmez. Kısık hecenin
+    // belirgin tepesi bir önceki değerin en az %90'ını korumalı.
+    const changed = this.steadyMs <= durationMs || Math.abs(peak - this.previousPeak) > 0.05 * this.previousPeak;
+    const sustained = quiet && tonal && changed && peak > strongPeak && peak >= this.previousPeak * holdRatio;
+    if (smooth && this.previousPeak && (peak > this.previousPeak * 1.15 || distinctPeak || sustained)) this.varied = true;
     this.previousPeak = peak;
     return true;
   }
@@ -171,6 +192,7 @@ export class EnergyVad {
           this.quietMs = 0;
           this.quietFloor = 0;
           this.silenceMs = 0;
+          this.lastClearVoiceAt = now;
           this.lastVoiceAt = now;
           this.clearCandidate();
           return { type: "start", at: this.onset };
@@ -203,6 +225,17 @@ export class EnergyVad {
       if (rms >= Math.max(0.012, threshold * 2)) this.strongMs += durationMs;
       this.quietMs = 0;
       this.silenceMs = 0;
+      this.lastClearVoiceAt = now;
+      this.lastVoiceAt = now;
+      return null;
+    }
+    // Tam sessizlik beklenirken duyulan son zayıf heceyi kayda al.
+    // Tek başına bu hece, normal sessizlik sınırını en fazla 300 ms uzatabilir.
+    const softLimit = (this.config.silenceMs ?? VAD_SILENCE_MS) + 300;
+    if (!steady && !echo && this.strongMs < 400 && rms >= VAD_MIN_RMS * VAD_HOLD_RATIO &&
+        options.samples && now - this.lastClearVoiceAt < softLimit &&
+        hasSpeechEdge(options.samples, rms, durationMs)) {
+      this.silenceMs = 0;
       this.lastVoiceAt = now;
       return null;
     }
@@ -214,7 +247,8 @@ export class EnergyVad {
     this.quietMs = rms < ROOM_FLOOR ? this.quietMs + durationMs : 0;
     const strongEnd = !echo && this.strongMs >= 400 && this.quietMs >= STEADY_MS;
     const endMs = strongEnd ? STRONG_END_MS : clearEnd ? CLEAR_END_MS : VAD_SILENCE_MS;
-    if (this.silenceMs >= (this.config.silenceMs ?? endMs)) {
+    if (this.silenceMs >= (this.config.silenceMs ?? endMs) ||
+        (this.lastVoiceAt > this.lastClearVoiceAt && now - this.lastClearVoiceAt >= softLimit)) {
       this.speaking = false;
       if (!echo) this.noise = Math.max(this.noise, Math.min(ROOM_FLOOR, this.quietFloor));
       this.silenceMs = 0;

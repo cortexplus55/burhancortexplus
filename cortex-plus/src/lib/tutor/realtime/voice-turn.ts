@@ -443,7 +443,10 @@ export async function runVoiceTurn(
     await finish(spoken.join(" "));
     return;
   }
-  const selection = source && plan.documents ? selectSpokenNotes(userText, source, previous?.text) : null;
+  const last = input.history.at(-1) ?? input.seedHistory.at(-1);
+  const lastReply = !input.imageDataUrl && last?.role === "assistant" && input.history.at(-2) === previous
+    ? last.text : undefined;
+  const selection = source && plan.documents ? selectSpokenNotes(userText, source, previous?.text, lastReply) : null;
   if (selection?.clarification) {
     speak(selection.clarification);
     await finish(spoken.join(" "));
@@ -480,7 +483,6 @@ export async function runVoiceTurn(
   }
 
   /* --- 3. Cevap (akış) + 4. cümle cümle seslendirme --------------------------------------------------------------- */
-  const last = input.history.at(-1) ?? input.seedHistory.at(-1);
   const directExplanation = !input.imageDataUrl && !grounding &&
     directVoiceExplanation(userText, last?.role === "assistant" ? last.text : undefined);
   // Kaynağı daraltınca önceki dosyanın sayıları yeni alıntının yanına taşınmasın.

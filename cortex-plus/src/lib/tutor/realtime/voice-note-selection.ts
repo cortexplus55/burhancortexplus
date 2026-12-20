@@ -27,6 +27,8 @@ export function onlySpokenNotes(text: string): boolean {
 const MISSING_NAME = "Hangi belgeyi kastettiğini doğrulayamadım. Dosyanın tam adını söyler misin?";
 const NEED_NAME = "Birden fazla belge var. Hangisini kullanayım? Dosyanın adını söyler misin?";
 const EXTENSION = /\.(pdf|docx?|pptx?|txt)$/iu;
+// Yalnız doğrudan dosya adını izleyen ret bir kaynağı dışlar.
+const REJECTED_FILE = /^(?:(?:yi|yı|i|ı|den|ten|dosyasını|dosyası|belgesini|belgesi) )?(?:değil(?! mi(?: |$))|kullanma|hariç|yerine)(?: |$)/u;
 const FILE_WORD = /(?:^| )(?:(pdf|docx?|pptx?|txt)(?:te|de|ten|den|inde|indeki|e|i)?|dosyası(?:na|nı|nda|ndaki|ndan|nın)?|belgesi(?:ne|ni|nde|ndeki|nden|nin)?)(?= |$)/gu;
 
 /**
@@ -40,15 +42,41 @@ type NoteSelection = {
   clarification?: string;
 };
 
-export function selectSpokenNotes(text: string, source: VoiceSource, previous?: string): NoteSelection {
+export function selectSpokenNotes(text: string, source: VoiceSource, previous?: string, lastReply?: string): NoteSelection {
   const ids = source.documentIds;
   const positive = requestedFiles(text);
   const request = fileWords(positive);
   const named = new Set<string>();
+  const rejected = new Set<string>();
   const files = ids.map(id => {
     const name = source.documentNames?.[id] ?? "";
     return { id, stem: fileWords(name.replace(EXTENSION, "")), extension: name.match(EXTENSION)?.[1]?.toLowerCase() };
   });
+  // Yalnız az önce gerçekten dosya adı sorulduysa “A” gibi bir yanıt
+  // önceki soruyu tamamlar. Yeni bir soruya eski dosya ve sayılar taşınmaz.
+  if (previous && (lastReply === NEED_NAME || lastReply === MISSING_NAME) &&
+      selectSpokenNotes(previous, source).clarification === lastReply) {
+    const labels = request.split(" değil ");
+    const matchName = (label: string) => {
+      const answer = label.replace(/^(?:sadece|yalnızca) /u, "").replace(/ (?:kullan|olsun|seç)$/u, "")
+        .replace(/ (?:yi|yı|yu|yü|dosyası|belgesi|dosyasını|belgesini)$/u, "");
+      return files.filter(file => file.stem && (answer === file.stem ||
+        (file.extension && answer === file.stem + " " + file.extension)));
+    };
+    const matches = matchName(labels.at(-1)!);
+    if (matches.length > 1) return { ids: [], clarification: NEED_NAME };
+    if (matches.length === 1) {
+      const id = matches[0]!.id;
+      if (labels.length > 1) {
+        const excluded = matchName(labels[0]!);
+        if (labels.length !== 2 || excluded.length !== 1 || excluded[0]!.id === id) {
+          return { ids: [], clarification: MISSING_NAME };
+        }
+      }
+      return { ids: [id], named: true, followUp: true };
+    }
+    if (labels.every(label => !label.includes(" "))) return { ids: [], clarification: MISSING_NAME };
+  }
   const explicitFiles = positive.match(/[^\s.]+\.(?:pdf|docx?|pptx?|txt)(?!\p{L})/giu) ?? [];
   let matchedFiles = 0;
   for (const ref of request.matchAll(FILE_WORD)) {
@@ -64,10 +92,15 @@ export function selectSpokenNotes(text: string, source: VoiceSource, previous?: 
       continue;
     }
     if (candidates.length > 1) return { ids: [], clarification: NEED_NAME };
-    named.add(candidates[0]!.id);
+    const tail = request.slice(ref.index + ref[0].length).trimStart();
+    if (REJECTED_FILE.test(tail)) rejected.add(candidates[0]!.id);
+    else named.add(candidates[0]!.id);
     if (ref[1]) matchedFiles++;
   }
   if (matchedFiles < explicitFiles.length) return { ids: [], clarification: MISSING_NAME };
+  if (rejected.size && (!named.size || [...rejected].some(id => named.has(id)))) {
+    return { ids: [], clarification: MISSING_NAME };
+  }
   if (named.size) return { ids: [...named], named: true };
   // Sadece devam sorusunda ve hemen önceki öğrenci sözündeki tek, açık adla daralt.
   // Öğretmenin tahmini, kart başlığı veya eski bir soru dosya seçemez.

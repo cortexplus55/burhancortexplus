@@ -307,3 +307,79 @@ it("kimliği belli ama erişilemeyen hazırlık belgeleri sessizce genel bilgiye
   }
   expect(h.charge).not.toHaveBeenCalled();
 });
+
+it.each(["live", "file"] as const)("dosya adı yanıtı yalnız hemen önce netleştirilen soruyu tamamlar (%s)", async via => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.source_document_ids = [A, B];
+  const state = await h.start({ prepId: prepA, sourceMode: "mixed" });
+  const ask = "Yalnızca bu PDF’te deneyde kaç mililitre su var?";
+  const pending = await h.turn(state, via, ask);
+  expect(pending.reply).toContain("Dosyanın adını");
+  expect(pending.request).toBeUndefined();
+  const history = [
+    { role: "user", text: "B.pdf kaç ml?" },
+    { role: "assistant", text: "B.pdf içinde 48 ml var." },
+    { role: "user", text: ask },
+    { role: "assistant", text: pending.reply! },
+  ] as const;
+  for (const name of ["A.pdf", "A PDF", "A dosyası", "A", "A.pdf’yi", "A.pdf’yi kullan.", "B değil A"]) {
+    const result = await h.turn(state, via, name, [...history]);
+    expect(h.rpc).toHaveBeenCalledExactlyOnceWith("match_document_chunks", expect.objectContaining({ p_document_id: A }));
+    expect(result.prompt, name).toContain(ask);
+    expect(JSON.stringify(embedding.mock.calls)).toContain(ask);
+    expect(result.prompt).toContain("Yalnızca bu alıntılara dayan.");
+    expect(result.prompt).toContain("12 ml");
+    expect(result.prompt).not.toMatch(/48 ml|B\.pdf|Dosyanın adını/);
+    expect(result.card?.match?.name).toBe("A.pdf");
+    expect(result.web).not.toHaveBeenCalled();
+  }
+  const reverse = await h.turn(state, via, "A değil B", [...history]);
+  expect(reverse.prompt).toContain(ask);
+  expect(reverse.prompt).toContain("48 ml");
+  expect(reverse.prompt).not.toContain("12 ml");
+  expect(reverse.card?.match?.name).toBe("B.pdf");
+  for (const name of ["C", "C.pdf", "A.pdf veya C.pdf", "A değil A", "A değil C", "B değil A değil B"]) {
+    const unknown = await h.turn(state, via, name, [...history]);
+    expect(unknown.request, name).toBeUndefined();
+    expect(unknown.reply).toContain("adını");
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(unknown.web).not.toHaveBeenCalled();
+  }
+  const newQuestion = await h.turn(state, via, "A.pdf dosyasını özetle.", [...history]);
+  expect(newQuestion.prompt).not.toMatch(/kaç mililitre|48 ml|B\.pdf/);
+  for (const other of [
+    [...history.slice(0, 3), { role: "assistant" as const, text: "Başka bir soru sor." }],
+    [...history.slice(0, 2), history[3]],
+    [...history, { role: "assistant" as const, text: history[3].text }],
+  ]) {
+    const fresh = await h.turn(state, via, "A.pdf", other);
+    expect(fresh.prompt).toContain("12 ml");
+    expect(fresh.prompt).not.toMatch(/kaç mililitre|B\.pdf|48 ml/);
+  }
+});
+
+it.each(["live", "file"] as const)("açıkça dışlanan dosya aranmaz, belirsiz düzeltmede ad sorulur (%s)", async via => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.source_document_ids = [A, B];
+  const state = await h.start({ prepId: prepA, sourceMode: "mixed" });
+  for (const question of [
+    "B.pdf değil, A.pdf’ye göre kaç ml?",
+    "Yalnızca A.pdf'ye göre, B.pdf'yi kullanma. Kaç ml?",
+    "B.pdf'yi hariç tutup sadece A.pdf'ye göre deneyde kaç ml su var?",
+    "B PDF dosyasını değil A PDF dosyasını kullan.",
+  ]) {
+    const result = await h.turn(state, via, question);
+    expect(h.rpc, question).toHaveBeenCalledExactlyOnceWith("match_document_chunks", expect.objectContaining({ p_document_id: A }));
+    expect(result.prompt).toContain("12 ml");
+    expect(result.prompt).not.toContain("48 ml");
+    expect(result.card?.match?.name).toBe("A.pdf");
+    expect(result.web).not.toHaveBeenCalled();
+  }
+  for (const text of ["B.pdf'yi kullanma.", "B.pdf değil C.pdf’ye göre kaç ml?", "A.pdf değil A.pdf."]) {
+    const ambiguous = await h.turn(state, via, text);
+    expect(ambiguous.request, text).toBeUndefined();
+    expect(ambiguous.reply).toContain("adını");
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(ambiguous.web).not.toHaveBeenCalled();
+  }
+});
