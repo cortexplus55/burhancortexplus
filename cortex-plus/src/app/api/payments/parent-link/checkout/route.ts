@@ -65,6 +65,7 @@ export async function POST(request: Request) {
     failUrl: `${origin}/odeme/veli/basarisiz?token=${encodeURIComponent(parsed.data.token)}`,
     actorId: verified.claims.studentId,
     via: "parent_link",
+    parentLinkNonce: verified.claims.nonce,
     // Veli hesapsız: okuma kaydı hesaba yazılmaz (okuyan öğrenci değil), yalnız denetim kaydına girer.
     legalRead: { evidence: parsed.data.legalEvidence ?? null, remembered: false },
   });

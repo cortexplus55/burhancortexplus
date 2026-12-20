@@ -1,5 +1,6 @@
 import { ParentPayShell } from "@/components/billing/veli/parent-pay-shell";
 import { ParentPayConfirm } from "@/components/billing/veli/parent-pay-confirm";
+import { parseOrderId } from "@/lib/payments/activation";
 import { verifyParentPayToken } from "@/lib/payments/parent-link";
 import { parentLinkPlanName } from "@/lib/payments/parent-link-plan";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -9,14 +10,18 @@ export const dynamic = "force-dynamic";
 
 /**
  * PayTR'nin başarılı dönüş adresi (Faz 5 §2). Ödemenin asıl onayı PayTR geri çağrısıdır; bu ekran o onayı yoklar ve
- * gelince veliye "Ödemeniz onaylandı" der. Süresi geçmiş bağlantıda da teşekkür ekranı açılır (ödeme olmuş olabilir).
+ * gelince veliye "Ödemeniz onaylandı" der. Geçersiz bağlantı veya siparişte ödeme sonucu varsayılmaz.
  */
-export default async function VeliOdemeTamamPage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
+export default async function VeliOdemeTamamPage({ params, searchParams }: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ siparis?: string | string[] }>;
+}) {
+  const [{ token }, { siparis }] = await Promise.all([params, searchParams]);
+  const orderId = parseOrderId(siparis);
   const verified = verifyParentPayToken(token);
   let studentFirst = "Öğrenci";
-  let planName = "Plus";
-  if (verified.ok) {
+  let planName: string | null = null;
+  if (verified.ok && orderId) {
     const service = createServiceClient();
     const [{ data: plan }, { data: student }] = await Promise.all([
       service.from("plans").select("name, billing_period, tier").eq("id", verified.claims.planId).maybeSingle(),
@@ -27,7 +32,7 @@ export default async function VeliOdemeTamamPage({ params }: { params: Promise<{
   }
   return (
     <ParentPayShell>
-      <ParentPayConfirm token={verified.ok ? token : null} studentFirst={studentFirst} planName={planName} />
+      <ParentPayConfirm orderId={orderId} token={verified.ok ? token : null} studentFirst={studentFirst} planName={planName} />
     </ParentPayShell>
   );
 }

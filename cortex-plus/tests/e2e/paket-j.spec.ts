@@ -87,13 +87,17 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
   test("ödeme dönüşü: bekliyor → onay gelince paket hazır", async ({ page }) => {
     let polls = 0;
     await page.route("**/api/payments/status**", (route) => {
+      const orderId = "cp" + "a".repeat(28);
+      expect(new URL(route.request().url()).searchParams.get("siparis")).toBe(orderId);
       polls += 1;
-      return route.fulfill(
-        json(polls < 3 ? { plus: false, payment: { status: "pending" } } : { plus: true, badge: "Plus", payment: { status: "paid" } }),
-      );
+      return route.fulfill(json({
+        plus: true, badge: "Plus",
+        payment: { orderId, status: polls < 3 ? "pending" : "paid", forChild: false },
+        purchase: { kind: "subscription", label: "Plus", credits: 600 },
+      }));
     });
     await page.goto("/e2e/odeme");
-    await expect(page.getByText(/🎉 Ödemen alındı/)).toBeVisible();
+    await expect(page.getByText(/Banka onayı bekleniyor/)).toBeVisible();
     await expect(page.getByText("Plus paketin hazır! 🎉")).toBeVisible({ timeout: 15_000 });
     expect(polls).toBeGreaterThanOrEqual(3);
   });

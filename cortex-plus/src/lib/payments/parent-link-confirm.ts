@@ -29,7 +29,8 @@ export async function confirmParentLinkPayment(service: SupabaseClient, merchant
     .eq("entity_id", merchantOid)
     .limit(1)
     .maybeSingle();
-  if ((audit?.metadata as { via?: string } | null)?.via !== "parent_link") return false;
+  const metadata = audit?.metadata as { via?: string; parent_link_nonce?: string } | null;
+  if (metadata?.via !== "parent_link") return false;
 
   const { data } = await service
     .from("payments")
@@ -39,13 +40,18 @@ export async function confirmParentLinkPayment(service: SupabaseClient, merchant
   const row = data as PaymentRow | null;
   if (!row?.user_id || row.status !== "paid") return false;
 
-  await service
-    .from("parent_payment_requests")
-    .update({ status: "paid", resolved_at: new Date().toISOString() })
-    .eq("student_id", row.user_id)
-    .eq("plan_id", row.plan_id ?? "")
-    .eq("status", "pending")
-    .eq("message", "link");
+  // Eski bağlantılarda UUID bulunmaz. Ödeme ve bildirim çalışır, ilgisiz bekleyen istekler açık kalır.
+  const requestId = metadata.parent_link_nonce;
+  if (requestId && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+    await service
+      .from("parent_payment_requests")
+      .update({ status: "paid", resolved_at: new Date().toISOString() })
+      .eq("id", requestId)
+      .eq("student_id", row.user_id)
+      .eq("plan_id", row.plan_id ?? "")
+      .eq("status", "pending")
+      .eq("message", "link");
+  }
 
   await notifyInApp(service, {
     kind: "payment",

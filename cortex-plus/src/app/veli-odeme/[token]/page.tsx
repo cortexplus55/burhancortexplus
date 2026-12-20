@@ -102,7 +102,7 @@ export default async function VeliOdemePage({ params }: { params: Promise<{ toke
       </section>
 
       {isPaytrConfigured() ? (
-        <ParentPayForm token={token} studentName={studentFirst} planName={planName} priceLabel={priceLabel} />
+        <ParentPayForm key={verified.claims.nonce} token={token} studentName={studentFirst} planName={planName} priceLabel={priceLabel} />
       ) : (
         <ParentPayNotice tone="warn" title="Ödeme şu an kapalı" body="Ödeme altyapısı şu an kapalı. Daha sonra yeniden deneyin." />
       )}

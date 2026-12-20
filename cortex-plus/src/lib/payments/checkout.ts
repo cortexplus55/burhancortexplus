@@ -32,6 +32,8 @@ export type CheckoutInput = {
   /** Denetim kaydı: kim başlattı ve nasıl. */
   actorId: string;
   via: "self" | "parent_account" | "parent_link";
+  /** Yalnız imzası doğrulanmış veli bağlantısının kimliği. Belirtecin kendisi kaydedilmez. */
+  parentLinkNonce?: string;
   /**
    * Sözleşmelerin okunduğunun izi (7 Kasım 2026): bu satın almada açılıp sonuna kadar okunduysa kanıt, bu sürüm
    * daha önce okunduysa `remembered`. Denetim kaydına girer.
@@ -57,6 +59,8 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
     return { ok: false, status: 500, error: "Ödeme şu an başlatılamıyor. Biraz sonra yeniden dene." };
   }
   const merchantOid = generateMerchantOid();
+  const okUrl = new URL(input.okUrl);
+  okUrl.searchParams.set("siparis", merchantOid);
   const { error: insertError } = await service.from("payments").insert({
     user_id: input.userId,
     beneficiary_user_id: input.beneficiaryId,
@@ -74,7 +78,7 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
     userIp: input.userIp,
     userName: input.userName,
     productName: input.productName,
-    okUrl: input.okUrl,
+    okUrl: okUrl.toString(),
     failUrl: input.failUrl,
     ...(guard ? { testMode } : {}),
   });
@@ -104,6 +108,7 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
         amount_try: input.plan.price_try,
         beneficiary: input.beneficiaryId,
         via: input.via,
+        ...(input.via === "parent_link" ? { parent_link_nonce: input.parentLinkNonce } : {}),
         /*
           Sözleşmenin kurulduğunun kanıtı. Banka ya da tüketici itirazında sorulan şey tam olarak bu:
           "tüketici sözleşmeyi ne zaman kabul etti?" Kaydı ödeme başlarken tutuyoruz çünkü onay o anda alınıyor.

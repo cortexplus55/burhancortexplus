@@ -30,7 +30,9 @@ export const ACTIVATION_RETURN_PATH = "/odeme/basarili";
 export type PaymentRowStatus = "pending" | "paid" | "failed" | "refunded";
 
 /** Ödemenin türü (3 Aralık 2026, Merkezi Kredi): paket (Paket Kredisi) ya da tek seferlik Ek Kredi. */
-export type PurchaseInfo = { kind: "subscription" | "topup"; credits: number | null };
+export type PurchaseInfo =
+  | { kind: "subscription"; credits: number | null; label: string }
+  | { kind: "topup"; credits: number | null };
 
 /** `GET /api/payments/status` cevabı. */
 export type ActivationStatus = {
@@ -38,72 +40,37 @@ export type ActivationStatus = {
   plus: boolean;
   plan: string | null;
   badge: "Plus" | "Sigma" | null;
-  /** Son iki saatte başlatılan ödemelerin özeti; hiç yoksa `null`. */
-  payment: { status: PaymentRowStatus } | null;
-  /** Bu dönüşün ödemesinin türü (son ödenen, yoksa en yeni satırın planı); okunamazsa yok. */
-  purchase?: PurchaseInfo | null;
+  /** Yalnız oturum sahibinin sorguladığı sipariş. Üyelik bilgisi ödeme kanıtı değildir. */
+  payment: { orderId: string; status: PaymentRowStatus; forChild: boolean } | null;
+  purchase: PurchaseInfo | null;
 };
 
-type PaymentRow = { status?: string | null; created_at?: string | null; plan_id?: string | null };
-
-/** Durumun hangi ödeme satırına baktığı: son iki saatte ödenen, yoksa en yeni satır. */
-export function relevantPaymentRow<T extends PaymentRow>(rows: readonly T[] | null | undefined, nowMs: number): T | null {
-  const since = nowMs - RECENT_PAYMENT_WINDOW_MS;
-  const recent = (rows ?? [])
-    .filter((row) => {
-      const at = row.created_at ? Date.parse(row.created_at) : Number.NaN;
-      return Number.isFinite(at) && at >= since;
-    })
-    .sort((a, b) => Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? ""));
-  return recent.find((row) => row.status === "paid") ?? recent[0] ?? null;
+/** PayTR için generateMerchantOid ile üretilen biçim. Eksik ve tekrarlı parametreler geçersiz. */
+export function parseOrderId(value: unknown): string | null {
+  return typeof value === "string" && /^cp[0-9a-f]{28}$/.test(value) ? value : null;
 }
 
-/** Ödeme dönüşü ekranının sorgusu: `tur=ek-kredi`, `miktar=`, `donus=` (güvenli iç yol). */
-export function activationParams(input: { tur?: string | null; miktar?: string | null }): PurchaseInfo | null {
-  if (input.tur !== "ek-kredi") return null;
-  const credits = Number(input.miktar);
-  return { kind: "topup", credits: Number.isFinite(credits) && credits > 0 ? Math.trunc(credits) : null };
-}
+export type PaymentRow = {
+  merchant_oid: string;
+  status: string;
+  beneficiary_user_id: string | null;
+  created_at: string;
+  plan_id: string | null;
+};
 
-function asStatus(value: string | null | undefined): PaymentRowStatus {
-  return value === "paid" || value === "failed" || value === "refunded" ? value : "pending";
-}
-
-/**
- * Son iki saatin ödemeleri tek duruma iner. Biri ödendiyse "paid": öğrenci iki ödeme penceresi açıp
- * birinde ödediyse en yeni satır hâlâ "pending" olabilir; o yüzden yalnız en yeniye bakılmaz.
- */
-export function recentPaymentStatus(
-  rows: readonly PaymentRow[] | null | undefined,
+/** Kullanıcıya göre süzülen tek satırda sipariş, zaman aralığı ve durum birlikte doğrulanır. */
+export function matchedPayment(
+  row: PaymentRow | null,
+  orderId: string | null,
+  userId: string,
   nowMs: number,
 ): ActivationStatus["payment"] {
-  const since = nowMs - RECENT_PAYMENT_WINDOW_MS;
-  const recent = (rows ?? [])
-    .filter((row) => {
-      const at = row.created_at ? Date.parse(row.created_at) : Number.NaN;
-      return Number.isFinite(at) && at >= since;
-    })
-    .sort((a, b) => Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? ""));
-  if (recent.length === 0) return null;
-  if (recent.some((row) => row.status === "paid")) return { status: "paid" };
-  return { status: asStatus(recent[0].status) };
-}
-
-/**
- * Plus tanımlandı mı. Asıl kanıt ödeme satırının "paid" olması: bildirim satırı ve aboneliği aynı
- * işlemde yazıyor. Yalnız "Plus açık mı"ya bakmak iki yerde yanılırdı: süresi bitmemiş Plus'ını erken
- * uzatan öğrenci bildirim gelmeden "hazır" görürdü; kurucunun "Ücretsiz gibi gör" önizlemesi ise
- * ödeme geçse de hep ücretsiz okurdu. Son iki saatte ödeme yoksa (sayfa doğrudan açıldı) plan
- * belirler. Çocuğu için ödeyen hesapta yalnız ödeme satırı: Plus o hesaba değil öğrenciye açılır.
- */
-export function isPlusActivated(
-  status: Pick<ActivationStatus, "plus" | "payment"> | null | undefined,
-  options: { forChild?: boolean } = {},
-): boolean {
-  if (!status) return false;
-  if (status.payment?.status === "paid") return true;
-  if (options.forChild) return false;
-  return status.payment === null && status.plus === true;
+  if (!row || !orderId || row.merchant_oid !== orderId) return null;
+  const age = nowMs - Date.parse(row.created_at);
+  if (!Number.isFinite(age) || age < 0 || age > RECENT_PAYMENT_WINDOW_MS) return null;
+  const status = row.status;
+  if (status !== "paid" && status !== "failed" && status !== "refunded" && status !== "pending") return null;
+  return { orderId, status, forChild: !!row.beneficiary_user_id && row.beneficiary_user_id !== userId };
 }
 
 /** Oturumu düşen öğrencinin giriş bağlantısı: girişten sonra aynı ekrana döner. */

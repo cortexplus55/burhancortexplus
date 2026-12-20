@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useParentPaymentStatus } from "@/components/billing/use-parent-payment-status";
+import { ParentPaymentUnverified } from "@/components/billing/veli/parent-pay-shell";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { PARENT_PAY_COPY, parentPaidLine } from "@/lib/payments/parent-pay-copy";
 
@@ -12,8 +14,17 @@ const WINDOW_MS = 120_000;
  * Velinin onay ekranı (Faz 5 §2). PayTR dönüş sayfası iFrame'in içinde açılırsa üst pencereye taşınır. Bağlantının
  * ödemesi geri çağrıyla "paid" olunca "Ödemeniz onaylandı" der; aynı anda öğrenciye bildirim düşer.
  */
-export function ParentPayConfirm({ token, studentFirst, planName }: { token: string | null; studentFirst: string; planName: string }) {
-  const [state, setState] = useState<"waiting" | "paid" | "slow">(token ? "waiting" : "paid");
+export function ParentPayConfirm({ token, orderId, studentFirst, planName }: {
+  token: string | null;
+  orderId: string | null;
+  studentFirst: string;
+  planName: string | null;
+}) {
+  const state = useParentPaymentStatus(
+    token && orderId ? { scope: "order", token, siparis: orderId } : null,
+    POLL_MS,
+    WINDOW_MS,
+  );
 
   useEffect(() => {
     try {
@@ -23,40 +34,14 @@ export function ParentPayConfirm({ token, studentFirst, planName }: { token: str
     }
   }, []);
 
-  useEffect(() => {
-    if (!token || state !== "waiting") return;
-    const started = Date.now();
-    let stopped = false;
-    async function tick() {
-      if (stopped) return;
-      try {
-        const res = await fetch(`/api/billing/parent-link/status?token=${encodeURIComponent(token as string)}`, { cache: "no-store" });
-        const body = (await res.json().catch(() => ({}))) as { paid?: boolean };
-        if (body.paid) {
-          setState("paid");
-          return;
-        }
-      } catch {
-        /* sıradaki yoklama dener */
-      }
-      if (Date.now() - started > WINDOW_MS) {
-        setState("slow");
-        return;
-      }
-      setTimeout(() => void tick(), POLL_MS);
-    }
-    void tick();
-    return () => {
-      stopped = true;
-    };
-  }, [token, state]);
+  if (state === "unverified") return <ParentPaymentUnverified />;
 
   if (state === "paid") {
     return (
       <section className="vo-card vo-notice vo-notice--ok" role="status" data-testid="veli-paid">
         <CheckCircle2 className="vo-confirm-icon" aria-hidden />
         <h1 className="vo-notice-title">{PARENT_PAY_COPY.paidTitle}</h1>
-        <p className="vo-notice-body">{parentPaidLine(studentFirst, planName)}</p>
+        <p className="vo-notice-body">{planName ? parentPaidLine(studentFirst, planName) : "Paket öğrencinin hesabına tanımlandı."}</p>
         <p className="vo-muted">{PARENT_PAY_COPY.assurance}.</p>
       </section>
     );
