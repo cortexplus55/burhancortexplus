@@ -24,6 +24,7 @@ import {
 import { X } from "lucide-react";
 import { splitTutorChrome } from "@/lib/learning/tutor-reply";
 import { CortexMark } from "@/components/brand/cortex-mark";
+import "@/styles/exam-voice-session.css";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 
 /** `source`: sunucunun bastığı kaynak işareti; modele geri gönderilmez, seslendirilmez. */
@@ -68,6 +69,12 @@ function VoiceSession({
     "Bitir"e basabiliyordu. Yazılan metin sesle aynı yoldan eğitmene gider.
   */
   const [typed, setTyped] = useState("");
+  const [pendingAnswer, setPendingAnswer] = useState("");
+  const [interim, setInterim] = useState("");
+  const [recording, setRecording] = useState(false);
+  const meterRef = useRef<HTMLMeterElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const followLog = useRef(true);
   const recRef = useRef<Recorder | null>(null);
   const voiceRef = useRef<{ stop: () => void } | null>(null);
   const browserRecRef = useRef<ReturnType<typeof createRecognizer>>(null);
@@ -83,6 +90,11 @@ function VoiceSession({
   const speechAbort = useRef<AbortController | null>(null);
   const speakGen = useRef(0);
   const [endOpen, setEndOpen] = useState(false);
+
+  useEffect(() => {
+    const node = logRef.current;
+    if (node && followLog.current) node.scrollTop = node.scrollHeight;
+  }, [messages, pendingAnswer, interim, phase]);
 
   const cutSpeech = useCallback(() => {
     speakGen.current += 1;
@@ -101,6 +113,8 @@ function VoiceSession({
     recRef.current = null;
     recorder?.cancel();
     setPhase("idle");
+    setInterim("");
+    setRecording(false);
     setCaption("");
   }, []);
 
@@ -125,6 +139,7 @@ function VoiceSession({
       const draft = draftInFlight.current;
       if (draft) setTyped(value => value || draft);
       draftInFlight.current = "";
+      setPendingAnswer("");
       cutSpeech();
       setCaption("Durduruldu.");
     };
@@ -160,8 +175,11 @@ function VoiceSession({
     const controller = new AbortController();
     turnAbort.current = controller;
     draftInFlight.current = userLine ?? "";
+    setPendingAnswer(userLine ?? "");
+    setInterim("");
     const current = () => turnAbort.current === controller && !stopped.current;
     const restore = (message: string) => {
+      setPendingAnswer("");
       setPhase("idle");
       setCaption(message);
       if (userLine) setTyped(draft => draft || userLine);
@@ -236,6 +254,7 @@ function VoiceSession({
       if (turnAbort.current === controller) {
         turnAbort.current = null;
         draftInFlight.current = "";
+        setPendingAnswer("");
       }
     }
   }
@@ -313,13 +332,16 @@ function VoiceSession({
     browserRecRef.current = rec;
     setPhase("listening");
     setCaption("Seni dinliyorum…");
+    let partial = "";
     rec.onresult = (event) => {
       if (!current()) return;
       const last = event.results[event.results.length - 1];
-      const transcript = last?.[0]?.transcript?.trim() ?? "";
-      if (transcript) setCaption(transcript);
+      const transcript = Array.from(event.results, result => result?.[0]?.transcript?.trim() ?? "").filter(Boolean).join(" ");
+      partial = transcript;
+      setInterim(transcript);
       if (((last as { isFinal?: boolean })?.isFinal ?? true) && transcript) {
         browserRecRef.current = null;
+        setInterim("");
         try { rec.stop(); } catch { /* Tanıma zaten durdu. */ }
         void turn(history, transcript);
       }
@@ -328,6 +350,9 @@ function VoiceSession({
       if (!current()) return;
       browserRecRef.current = null;
       setPhase("idle");
+      // Kesinleşmeyen metni otomatik göndermeden, varsa kullanıcının taslağını koru.
+      setInterim("");
+      if (partial) setTyped(value => value || partial.slice(0, 1200));
       setCaption("Mikrofon durdu. Tekrar konuş veya yazarak sür.");
     };
     rec.onerror = rec.onend = idle;
@@ -358,9 +383,12 @@ function VoiceSession({
 
     recRef.current?.cancel();
     setPhase("listening");
-    setCaption("Seni dinliyorum…");
+    setCaption("Mikrofon açılıyor…");
 
     const recorder = await startRecording({
+      onLevel: level => {
+        if (gen === speakGen.current && meterRef.current) meterRef.current.value = Math.min(1, level * 24);
+      },
       onAutoStop: () => {
         if (gen === speakGen.current) void finishListening(history);
       },
@@ -375,6 +403,8 @@ function VoiceSession({
       return;
     }
     recRef.current = recorder;
+    setRecording(true);
+    setCaption("Seni dinliyorum…");
   }
 
   async function finishListening(history: Msg[]) {
@@ -393,6 +423,7 @@ function VoiceSession({
     recRef.current = null;
 
     setPhase("thinking");
+    setRecording(false);
     setCaption("Anlıyorum…");
     const blob = await recorder.stop().catch(() => null);
     if (speechEnded() || gen !== speakGen.current) return;
@@ -414,7 +445,6 @@ function VoiceSession({
       return;
     }
 
-    setCaption(text);
     void turn(history, text);
   }
 
@@ -428,6 +458,7 @@ function VoiceSession({
     const draft = draftInFlight.current;
     if (draft) setTyped(value => value || draft);
     draftInFlight.current = "";
+    setPendingAnswer("");
     turnAbort.current?.abort();
     turnAbort.current = null;
     stopped.current = true;
@@ -479,33 +510,78 @@ function VoiceSession({
     onFinish(messages.filter((message) => message.role === "user").length, messages);
   }
 
+  const status = (
+    <div className="cp-voice-status">
+      {phase === "listening" && recording ? (
+        <meter key={phase} ref={meterRef} min={0} max={1} aria-label="Mikrofon seviyesi" />
+      ) : (
+        <span className={`cp-tutor-orb ${phase === "speaking" ? "is-talk" : ""} ${phase === "listening" ? "is-listen" : ""}`} aria-hidden />
+      )}
+      <p role="status" className={kind === "oral" ? "cp-oral-status" : "cp-tutor-caption"}>
+        {kind === "oral" && phase !== "idle" && caption !== "Mikrofon açılıyor…" && caption !== "Anlıyorum…"
+          ? oralLiveStatus(phase, caption) : safety ?? (caption || "Sınav duraklatıldı")}
+      </p>
+    </div>
+  );
+
+  const transcript = (
+    <div
+      className="cp-tutor-log cp-voice-history"
+      ref={logRef}
+      role="log"
+      aria-label="Konuşma geçmişi"
+      tabIndex={0}
+      onScroll={event => {
+        const node = event.currentTarget;
+        followLog.current = node.scrollHeight - node.scrollTop - node.clientHeight < 20;
+      }}
+    >
+      {messages.map((message, index) => {
+        const cite = message.source ? splitTutorChrome(message.source).citations[0] : undefined;
+        return (
+          <p
+            key={`${message.role}-${index}`}
+            className={message.role === "user" ? "cp-exam-intake-user" : "cp-exam-intake-ai"}
+          >
+            <span className="cp-voice-speaker">{message.role === "user" ? "Sen" : "Öğretmen"}</span>
+            {message.content}
+            {cite ? (
+              <ExternalAnchor href={cite.href} className="cp-tutor-cite">
+                {` ${cite.documentName}${cite.pageNumber != null ? ` · s. ${cite.pageNumber}` : ""}`}
+              </ExternalAnchor>
+            ) : null}
+          </p>
+        );
+      })}
+      {pendingAnswer || interim ? (
+        <p className="cp-exam-intake-user" aria-live="off">
+          <span className="cp-voice-speaker">{pendingAnswer ? "Sen" : "Sen · Algılanıyor"}</span>
+          {pendingAnswer || interim}
+        </p>
+      ) : null}
+    </div>
+  );
+
   if (kind === "oral") {
-    const fallback = phase === "idle" && caption.startsWith("Ses kesildi") ? messages.at(-1)?.content : null;
     return (
       <section className="cp-oral cp-oral-live">
         <header className="cp-oral-bar">
-          <span />
+          <span aria-hidden><CortexMark size={20} /></span>
           <p>Sözlü Deneme Sınavı</p>
           <button type="button" className="cp-oral-icon" aria-label="Kapat" onClick={openEndDialog}>
             <X className="h-4 w-4" />
           </button>
         </header>
-        <div className="cp-oral-live-stage">
-          <p className="cp-oral-brand">
-            <CortexMark size={26} />
-            <span>
-              Cortex <span className="cp-oral-brand-plus">Plus</span>
-            </span>
-          </p>
-          <div
-            className={`cp-tutor-orb cp-oral-orb ${phase === "speaking" ? "is-talk" : ""} ${phase === "listening" ? "is-listen" : ""}`}
-            aria-hidden
-          />
-          <p className="cp-oral-status">{safety ?? fallback ?? oralLiveStatus(phase, caption)}</p>
+        <div className="cp-oral-live-stage cp-voice-stage">
+          {status}
+          {transcript}
           {phase === "listening" ? (
             <button type="button" className="cp-oral-textbtn" onClick={() => void finishListening(messages)}>
               Bitirdim
             </button>
+          ) : null}
+          {phase === "speaking" && !complete ? (
+            <button type="button" className="cp-oral-textbtn" onClick={stopAll}>Durdur</button>
           ) : null}
           {phase === "idle" && !complete ? (
             <button
@@ -557,31 +633,9 @@ function VoiceSession({
   }
 
   return (
-    <section className="cp-tutor">
-      <div
-        className={`cp-tutor-orb ${phase === "speaking" ? "is-talk" : ""} ${phase === "listening" ? "is-listen" : ""}`}
-        aria-hidden
-      />
-      <p className="cp-tutor-caption">{caption}</p>
-
-      <div className="cp-tutor-log">
-        {messages.map((message, index) => {
-          const cite = message.source ? splitTutorChrome(message.source).citations[0] : undefined;
-          return (
-            <p
-              key={`${message.role}-${index}`}
-              className={message.role === "user" ? "cp-exam-intake-user" : "cp-exam-intake-ai"}
-            >
-              {message.content}
-              {cite ? (
-                <ExternalAnchor href={cite.href} className="cp-tutor-cite">
-                  {` ${cite.documentName}${cite.pageNumber != null ? ` · s. ${cite.pageNumber}` : ""}`}
-                </ExternalAnchor>
-              ) : null}
-            </p>
-          );
-        })}
-      </div>
+    <section className="cp-tutor cp-voice-stage">
+      {status}
+      {transcript}
 
       <div className="cp-tutor-actions">
         {phase === "listening" ? (

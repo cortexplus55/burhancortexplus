@@ -139,7 +139,7 @@ for (const size of [
       const ring = call.locator(".cx-call-ring");
       await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBeLessThanOrEqual(24);
       const interrupt = call.getByRole("button", { name: "Sözünü kes" });
-      await expect(interrupt).toHaveAttribute("aria-disabled", "true");
+      await expect(interrupt).toBeHidden();
       // Alt gezinme gizli, sayfa yana taşmıyor, düğmeler en az 44 px.
       await noOverflow(page);
       await callTargets(page);
@@ -149,19 +149,24 @@ for (const size of [
       mocks.holdNext();
       expect(await speak(page, 700)).toBe(true);
       await expect(call.locator(".cx-call-headline")).toHaveText("Düşünüyorum", { timeout: 10_000 });
+      expect(mocks.turns.at(-1)?.audioParts).toBe(1);
       await shot(page, `sesli-gorusme-${size.width}x${size.height}-dusunuyor`);
 
       // Anlatıyor: küçük halka, söz, tahta kartı, çipler.
       mocks.release();
       await expect(call.locator(".cx-call-headline")).toContainText("anlatıyor", { timeout: 10_000 });
-      await expect(call.locator(".cx-call-board")).toHaveCount(0);
-      await call.getByRole("button", { name: /Tahtayı aç/ }).click();
+      await expect(call.locator(".cx-call-board")).toBeVisible();
+      await expect(call.getByRole("button", { name: "Tahtayı kapat" })).toHaveAttribute("aria-expanded", "true");
       await expect(call.locator(".cx-call-board-kicker")).toHaveText("TAHTA · ÖZET");
       await expect(call.locator(".cx-call-board-list li")).toHaveCount(3);
       await expect(call.locator(".cx-call-board")).not.toContainText("$");
       await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBeLessThanOrEqual(24);
       await expect(call.getByRole("button", { name: "Örnek ver" })).toBeVisible();
-      await expect(call.locator(".cx-call-transcript")).toContainText(HEARD);
+      const transcript = call.locator(".cx-call-transcript");
+      await expect(transcript).toContainText(HEARD);
+      await expect(transcript).toContainText(GREETING);
+      await expect.poll(() => transcript.evaluate((log) => log.clientHeight)).toBeGreaterThan(110);
+      await expect.poll(() => transcript.evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight)).toBeLessThan(12);
       await page.waitForTimeout(450);
       await noOverflow(page);
       await callTargets(page);

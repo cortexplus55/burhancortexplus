@@ -35,3 +35,49 @@ it("kayıt açılamazsa alınmış mikrofonu serbest bırakır", async () => {
   expect(await startRecording()).toBeNull();
   expect(stop).toHaveBeenCalledTimes(1);
 });
+
+it("sabit gürültü kaydı bitirmez, kısık konuşma ve sessizlik sonunda tek duruş bildirir", async () => {
+  const track = { stop: vi.fn() };
+  let level = 0, now = 0;
+  let tick = () => {};
+  class Media {
+    state = "recording";
+    start() {}
+    stop() { this.state = "inactive"; }
+  }
+  const resume = vi.fn(async () => {});
+  class Context {
+    state = "suspended";
+    resume = resume;
+    close = async () => {};
+    createMediaStreamSource = () => ({ connect() {}, disconnect() {} });
+    createAnalyser = () => ({ getFloatTimeDomainData: (buffer: Float32Array) => buffer.fill(level) });
+  }
+  vi.stubGlobal("window", { MediaRecorder: Media, AudioContext: Context, setTimeout, clearTimeout });
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
+  vi.stubGlobal("MediaRecorder", Media);
+  vi.stubGlobal("performance", { now: () => now });
+  vi.stubGlobal("requestAnimationFrame", (next: () => void) => { tick = next; return 1; });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  const onAutoStop = vi.fn();
+  const recording = await startRecording({ onAutoStop });
+  expect(recording).toBeTruthy();
+  expect(resume).toHaveBeenCalledTimes(1);
+  const frames = (count: number, rms: (i: number) => number) => {
+    for (let i = 0; i < count; i++) {
+      level = rms(i);
+      now += 20;
+      tick();
+    }
+  };
+  frames(80, () => 0.018);
+  frames(120, () => 0);
+  expect(onAutoStop).not.toHaveBeenCalled();
+  frames(25, i => i % 2 ? 0.006 : 0.011);
+  frames(24, () => 0);
+  expect(onAutoStop).not.toHaveBeenCalled();
+  frames(75, () => 0);
+  expect(onAutoStop).toHaveBeenCalledTimes(1);
+  recording?.cancel();
+  expect(track.stop).toHaveBeenCalledTimes(1);
+});

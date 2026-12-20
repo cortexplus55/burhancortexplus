@@ -1,3 +1,5 @@
+import { EnergyVad, rmsOf } from "@/lib/tutor/realtime/voice-vad";
+
 /**
  * Sözlü sınav için mikrofon kaydı.
  *
@@ -62,7 +64,9 @@ export async function startRecording(
 
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
   } catch {
     return null;
   }
@@ -80,6 +84,8 @@ export async function startRecording(
     };
     audioContext = new (window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+    // Bazı mobil tarayıcılarda izin penceresi sırasında ses bağlamı askıya alınır.
+    if (audioContext.state === "suspended") void audioContext.resume().catch(() => undefined);
     source = audioContext.createMediaStreamSource(stream);
     analyser = audioContext.createAnalyser();
     analyser.fftSize = 1024;
@@ -93,20 +99,35 @@ export async function startRecording(
   const mimeType = recorder.mimeType || pickMimeType();
   const buffer = new Float32Array(analyser.fftSize);
 
+  // Özel sabit eşik kullanan çağrılar eski davranışını korur. Otomatik kayıtlarda
+  // sesli öğretmenin gürültüye uyarlanan başlangıç ve bitiş kararını paylaş.
+  const detector = onAutoStop && options.threshold === undefined && options.minSpeechMs === undefined
+    ? new EnergyVad({ silenceMs: options.silenceMs })
+    : null;
+  let previous = performance.now();
   let speechAt = 0;
   let quietSince = 0;
   let frame = 0;
   let finished = false;
 
   // Arka planda animasyon kareleri durabilir. Kayıt sınırı ekrana bağlı kalmasın.
-  const limit = window.setTimeout(() => {
+  const endInput = () => {
     if (finished) return;
     finished = true;
     onAutoStop?.();
     if (recorder.state !== "inactive") cleanup();
-  }, maxMs);
+  };
+  const limit = window.setTimeout(endInput, maxMs);
+  // Kulaklık çıkarıldığında veya mikrofon izni kaldırıldığında 60 saniye bekleme.
+  const tracks = stream.getTracks();
+  for (const track of tracks) track.addEventListener?.("ended", endInput);
+
+  let cleaned = false;
 
   function cleanup() {
+    if (cleaned) return;
+    cleaned = true;
+    for (const track of tracks) track.removeEventListener?.("ended", endInput);
     window.clearTimeout(limit);
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -122,13 +143,25 @@ export async function startRecording(
   function tick() {
     if (finished) return;
     analyser.getFloatTimeDomainData(buffer);
-    let sum = 0;
-    for (let i = 0; i < buffer.length; i += 1) sum += buffer[i] * buffer[i];
-    const level = Math.sqrt(sum / buffer.length);
+    const level = rmsOf(buffer);
     onLevel?.(level);
 
-    const now = Date.now();
-    if (level > threshold) {
+    const now = performance.now();
+    // Uzun bir arayüz duraklaması tek kareyi konuşma ya da sessizlik saymasın.
+    const duration = Math.min(50, Math.max(1, now - previous));
+    previous = now;
+    if (!onAutoStop) {
+      // Elle bitirilen sözlü cevapta sessizlik olunca ölçer çalışmaya devam eder.
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    if (detector) {
+      if (detector.frame(level, duration, now)?.type === "end") {
+        finished = true;
+        onAutoStop();
+        return;
+      }
+    } else if (level > threshold) {
       if (!speechAt) speechAt = now;
       quietSince = 0;
     } else if (speechAt && now - speechAt > minSpeechMs) {

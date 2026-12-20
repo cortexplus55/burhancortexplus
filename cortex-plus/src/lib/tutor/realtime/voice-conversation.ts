@@ -14,6 +14,7 @@ import {
   type VoiceTurnKind,
   type VoiceTurnTiming,
 } from "@/lib/tutor/realtime/config";
+import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { SpeechPacer } from "@/lib/tutor/realtime/speech-pacer";
 import type { CapturedSegment } from "@/lib/tutor/realtime/voice-capture";
 import {
@@ -67,13 +68,20 @@ type Reply = {
 
 type Part = { text: string | null; wav: Uint8Array | null };
 
-type Pending = { userTurnId: string; parts: Part[]; lastSpeechEnd: number };
+type Pending = {
+  userTurnId: string;
+  parts: Part[];
+  lastSpeechEnd: number;
+  deckOperationId?: string;
+  deckUncertain?: boolean;
+};
 
 type Active = {
   controller: AbortController;
   kind: VoiceTurnKind;
   reply: Reply;
   userTurnId: string | null;
+  deckMessage?: string;
   audioStarted: boolean;
   done: boolean;
   speechEndAt: number;
@@ -96,6 +104,7 @@ export type VoiceConversationCallbacks = {
   /** Öğrencinin satırı (öğretmeninki `drain` ile, sesle eşzamanlı). */
   transcript: (update: TranscriptUpdate) => void;
   card: (card: BoardCard) => void;
+  deckRequest?: (request: DeckRequest) => void;
   researching: (on: boolean) => void;
   retrying: (on: boolean) => void;
   notice: (text: string | null) => void;
@@ -490,6 +499,10 @@ export class VoiceConversation {
     }
     const history = this.historyFor([active.userTurnId, imageTurnId ?? null, reply.id]);
     const parts = pending?.parts ?? [];
+    // Aynı öğrenci sözündeki tüm ağ denemeleri ve birleşen parçalar tek işlem kimliği kullanır.
+    if (kind === "speech" && !attach && pending && this.options.callbacks.deckRequest) {
+      pending.deckOperationId ??= globalThis.crypto?.randomUUID?.();
+    }
     const clientTiming = this.lastTiming;
     this.lastTiming = null;
     const speed = this.options.speed();
@@ -498,6 +511,10 @@ export class VoiceConversation {
       form.set("sessionId", this.options.sessionId);
       form.set("kind", kind);
       form.set("speed", String(speed));
+      if (!attach && pending?.deckOperationId) {
+        form.set("deckOperationId", pending.deckOperationId);
+        if (pending.deckUncertain) form.set("priorDeckUncertain", "1");
+      }
       if (this.options.streamAudio && this.options.sink.playStream) form.set("stream", "1");
       form.set("history", JSON.stringify(history));
       form.set("priorText", JSON.stringify(parts.filter((part) => part.text !== null).map((part) => part.text)));
@@ -676,7 +693,19 @@ export class VoiceConversation {
         // Birleşen sözlerin metni artık biliniyor: sonraki birleşmede ses yeniden gönderilmez.
         if (this.pending && this.pending.userTurnId === active.userTurnId) {
           this.pending.parts = event.text.trim() ? [{ text: event.text.trim(), wav: null }] : [];
+          this.pending.deckUncertain ||= Boolean(event.deckUncertain || event.uncertain.length);
+          if (this.pending.deckOperationId && !this.pending.deckUncertain) active.deckMessage = event.text.trim();
         }
+        break;
+      }
+      case "deck_request": {
+        const pending = this.pending;
+        if (!pending?.deckOperationId || pending.userTurnId !== active.userTurnId || pending.deckUncertain ||
+            event.request?.operationId !== pending.deckOperationId || !active.deckMessage ||
+            event.request.message !== active.deckMessage || !Array.isArray(event.request.history)) break;
+        // İşlemi devretmeden sözü kapat. Yinelenen olay ya da hemen sonraki söz aynı isteği tekrar etmez.
+        this.pending = null;
+        this.options.callbacks.deckRequest?.(event.request);
         break;
       }
       case "status":

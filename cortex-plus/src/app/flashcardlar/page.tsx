@@ -15,7 +15,7 @@ export default async function FlashcardlarPage() {
 
   const { data: sets } = await supabase
     .from("flashcard_sets")
-    .select("id, title, created_at, flashcards(id, front_text, back_text, sort_order)")
+    .select("id, title, created_at, flashcards!inner(id, front_text, back_text, sort_order)")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(20);

@@ -105,7 +105,7 @@ export async function voiceEntry(context, page, denied) {
       await page.evaluate(() => { window.__phase = "first"; });
       await speakTurkish(page);
       await page.locator(".cx-call-words-read").filter({ hasText: "Ben Duru" }).waitFor();
-      await button(/Kaynağı ve tahtayı gör/).waitFor();
+      await button("Tahtayı kapat").waitFor();
       await controls();
       await shot("01");
       console.log("transcript clearance", await page.evaluate(() => {
@@ -123,6 +123,7 @@ export async function voiceEntry(context, page, denied) {
       await page.locator(".cx-call-last-answer").filter({ hasText: answer }).waitFor();
       await compareOutput(page);
       const count = turns.length;
+      await button("Tahtayı kapat").click();
       const source = button(/Kaynağı ve tahtayı gör/);
       await source.click();
       await page.getByText("Eşleşen belge · Biyoloji ders notu · s. 3").waitFor();
@@ -140,9 +141,9 @@ export async function voiceEntry(context, page, denied) {
       await page.evaluate(() => { window.__phase = "example"; });
       await button("Örnek ver").click();
       const topic = button(/Tahtayı aç/).filter({ hasText: "Mitoz örneği" });
-      await topic.waitFor();
+      await page.locator(".cx-call-board-title").filter({ hasText: "Mitoz örneği" }).waitFor();
       await page.waitForFunction(() => window.__output.example?.frames.length > 10);
-      await topic.click();
+
       await page.locator('.cx-call[data-state="speaking"] .cx-call-board').waitFor();
       assert.equal(await page.locator(".cx-call-match").count(), 0);
       await controls();

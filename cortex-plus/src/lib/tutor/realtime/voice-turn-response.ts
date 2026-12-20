@@ -58,6 +58,8 @@ export async function voiceTurnStream(input: {
       void runVoiceTurn(
         {
           kind: body.kind,
+          deckOperationId: body.deckOperationId,
+          priorDeckUncertain: body.priorDeckUncertain,
           audioParts: body.audioParts,
           priorText: body.priorText,
           imageDataUrl: image,

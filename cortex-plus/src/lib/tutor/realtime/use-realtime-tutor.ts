@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { encodeImage } from "@/lib/upload/compress-image";
 import {
   REALTIME_DEFAULT_SPEED,
@@ -104,6 +105,7 @@ export type UseRealtimeTutorOptions = {
   endpoint?: string;
   onTranscript?: (turn: TranscriptUpdate) => void;
   onBoardCard?: (card: BoardCard) => void;
+  onDeckRequest?: (request: DeckRequest) => void;
   onEnded?: (result: RealtimeEndResult) => void;
   /** Tur ölçümleri (söz bitişi → ilk ses; sunucu aşamaları). */
   onTiming?: (timing: ClientTiming) => void;
@@ -178,6 +180,10 @@ export type RealtimeTutorController = {
   releaseTalk: () => void;
   /** Anlık ses düzeyleri (0-1): mikrofon ve öğretmen. Küre her karede okur. */
   readLevels: () => { input: number; output: number };
+  /** Sessizlik, yakalanan söz ve kesilmiş ses yolu birbirinden ayrı gösterilir. */
+  getListeningState?: () => "quiet" | "speech" | "unavailable";
+  /** Mobil tarayıcı dokunuş isterse mevcut ses bağlamını uyandırır. */
+  retryMicrophone?: () => void;
   /**
    * Halkaya dokunma (11 Aralık 2026): öğretmen konuşuyor ya da düşünüyorsa araya girme yoklamasız kesinleşir, hafif
    * titreşim. Öğretmen cevap vermiyorsa false.
@@ -209,6 +215,25 @@ const KEEPALIVE_LIMIT = 60_000;
 /** Bağlantı bildirimi düşerse yeniden deneme (sunucu bekçisi 15 sn içinde bildirim görmezse oturumu kapatır). */
 const CONNECTED_RETRY_MS = 1_500;
 const CONNECTED_TRIES = 4;
+const FRAME_STALL_MS = 2_000;
+const MIC_RECOVERY_MS = 8_000;
+
+// Safari, kesinti sırasında "interrupted" da döndürebilir. Kullanıcı dokunana kadar
+// sonuçlanmayan resume() yüzünden açılış ekranını veya ücreti bekletmeyelim.
+async function wakeMicrophone(context: AudioContext): Promise<void> {
+  if (context.state === "running" || context.state === "closed") return;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      context.resume(),
+      new Promise<void>((resolve) => { timeout = setTimeout(resolve, FRAME_STALL_MS); }),
+    ]);
+  } catch {
+    // Karar, promise sonucuna göre değil, bağlamın gerçekten çalışmasına göre verilir.
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 function browserDeps(): RealtimeClientDeps {
   return {
@@ -343,6 +368,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   const micRef = useRef<MediaStream | null>(null);
+  const contextRef = useRef<AudioContext | null>(null);
+  const enabledAtRef = useRef<number | null>(null);
+  const interruptedAtRef = useRef<number | null>(null);
   const captureRef = useRef<VoiceCapture | null>(null);
   const conversationRef = useRef<VoiceConversation | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -391,6 +419,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   const teardownMedia = () => {
+    contextRef.current = null;
+    enabledAtRef.current = null;
+    interruptedAtRef.current = null;
     captureRef.current?.close();
     captureRef.current = null;
     micRef.current?.getTracks().forEach((track) => track.stop());
@@ -419,6 +450,61 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     const track = micRef.current?.getAudioTracks()[0];
     if (!track) return;
     track.enabled = connectedRef.current && (pttRef.current ? pttHoldRef.current : !mutedRef.current);
+    enabledAtRef.current = track.enabled ? (enabledAtRef.current ?? deps().now()) : null;
+  };
+
+  // Sessiz bir odada bile Web Audio düzenli kare üretir. Sesin genliğine bakarak
+  // kesinti kararı vermek sessizce düşünen öğrencinin oturumunu kapatırdı.
+  const micFault = (): "lost" | "paused" | null => {
+    const track = micRef.current?.getAudioTracks()[0];
+    const context = contextRef.current;
+    if (!track || track.readyState === "ended" || context?.state === "closed") return "lost";
+    if (enabledAtRef.current === null) return null;
+    if (track.muted || !track.enabled || (context && context.state !== "running")) return "paused";
+    const frameAt = captureRef.current?.core.lastFrameAt;
+    const latest = Math.max(enabledAtRef.current, frameAt ?? enabledAtRef.current);
+    return context && deps().now() - latest > FRAME_STALL_MS ? "paused" : null;
+  };
+
+  const getListeningState: NonNullable<RealtimeTutorController["getListeningState"]> = () => {
+    if (!activeRef.current || !connectedRef.current || (!pttRef.current && mutedRef.current) || micFault()) return "unavailable";
+    return captureRef.current?.core.speaking ? "speech" : "quiet";
+  };
+
+  const retryMicrophone = () => {
+    const context = contextRef.current;
+    if (!context || !activeRef.current || !connectedRef.current || finishingRef.current || enabledAtRef.current === null) return;
+    void wakeMicrophone(context);
+  };
+
+  const checkMicrophone = (now: number) => {
+    const fault = micFault();
+    if (!fault) {
+      interruptedAtRef.current = null;
+      return true;
+    }
+    if (fault === "lost" || now - (interruptedAtRef.current ?? now) >= MIC_RECOVERY_MS) {
+      void finishRef.current("error", { code: "mic_missing" });
+      return false;
+    }
+    if (interruptedAtRef.current === null) {
+      interruptedAtRef.current = now;
+      // Kesintinin iki yanını tek bir öğrenci sözü olarak birleştirme.
+      const core = captureRef.current?.core;
+      const discard = core?.speaking;
+      core?.setMuted(true);
+      if (discard) conversationRef.current?.discardSpeech();
+      retryMicrophone();
+      if (pttRef.current) {
+        pttHoldRef.current = false;
+        setTalkHeld(false);
+        if (pttOffRef.current) clearTimeout(pttOffRef.current);
+        pttOffRef.current = null;
+        applyMic();
+      }
+      core?.setMuted(!pttRef.current && mutedRef.current);
+    }
+    return true;
   };
 
   /** Sunucunun bildirdiği bakiye: kalan süre buradan; kredi göstergesi de aynı değere çekilir. */
@@ -457,6 +543,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const runTick = async (minute: number) => {
     const session = sessionRef.current;
     if (!session || finishingRef.current) return;
+    if (micFault()) return finishRef.current("error", { code: "mic_missing" });
     try {
       const response = await deps().fetch(`${endpoint}/tick`, {
         method: "POST",
@@ -498,6 +585,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       const live = sessionRef.current;
       if (!live || live.connectedAt === null) return;
       const now = deps().now();
+      if (!checkMicrophone(now)) return;
       const seconds = Math.floor((now - live.connectedAt) / 1000);
       setElapsed((current) => (current === seconds ? current : seconds));
       if (live.giftSeconds !== null) {
@@ -532,6 +620,25 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     if (!session || connectedRef.current || finishingRef.current) return;
     for (let attempt = 0; attempt < CONNECTED_TRIES; attempt += 1) {
       if (finishingRef.current || sessionRef.current !== session) return;
+      const context = contextRef.current;
+      if (context && context.state !== "running") await wakeMicrophone(context);
+      if (finishingRef.current || sessionRef.current !== session) return;
+      // "running" tek başına yeterli değil. Henüz ücret başlamadan, ses saklamayan
+      // kapalı yakalayıcıya sessiz de olsa kare geldiğini kontrol et.
+      const streamReady = () => {
+        if (micFault() || micRef.current?.getAudioTracks()[0]?.muted) return false;
+        if (!context) return true;
+        const at = captureRef.current?.core.lastFrameAt;
+        return context.state === "running" && at != null && deps().now() - at <= FRAME_STALL_MS;
+      };
+      for (let waited = 0; !streamReady() && context?.state === "running" && waited < FRAME_STALL_MS; waited += 40) {
+        if (micFault() === "lost") break;
+        await deps().sleep(40);
+        if (finishingRef.current || sessionRef.current !== session) return;
+      }
+      if (!streamReady()) {
+        return finishRef.current("error", { code: "mic_missing" });
+      }
       try {
         const response = await deps().fetch(`${endpoint}/connected`, {
           method: "POST",
@@ -555,6 +662,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           noteBalance(data.balance);
           setElapsed(0);
           touchActivity();
+          if (micFault() === "lost") return finishRef.current("error", { code: "mic_missing" });
           // The greeting drives thinking → speaking → listening. Never
           // present listening before the first response starts.
           startClock();
@@ -627,9 +735,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       setMessage(REALTIME_IDLE_ENDED);
       setLiveStatus("ended");
     } else {
-      const next = problemForEnd(reason);
+      const next = opts.code === "mic_missing" ? "mic_missing" : problemForEnd(reason);
       setProblem(next);
-      setMessage(next === "network" ? NETWORK_MESSAGE : REFUSAL_MESSAGE[endMessageCode(reason, opts.code)]);
+      setMessage(next === "mic_missing" ? MIC_MISSING_MESSAGE :
+        next === "network" ? NETWORK_MESSAGE : REFUSAL_MESSAGE[endMessageCode(reason, opts.code)]);
       setLiveStatus("error");
     }
     let conversationId: string | null = optionsRef.current.conversationId ?? null;
@@ -728,6 +837,11 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       return;
     }
     micRef.current = mic;
+    const track = mic.getAudioTracks()[0];
+    if (!track || track.readyState === "ended") {
+      fail("mic_missing", MIC_MISSING_MESSAGE);
+      return;
+    }
 
     // Söz yakalayıcı oturumdan önce kurulur: kurulamazsa sunucuda oturum açılmaz (0 Kredi). Oturum hazır olmadan
     // (ilk dakika bildirilmeden) gelen söz işlenmez: tur ucu onu reddederdi.
@@ -751,7 +865,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     };
     let capture: VoiceCapture | null = null;
     try {
-      capture = d.createCapture({ context: d.createAudioContext(), stream: mic, callbacks, now: d.now });
+      contextRef.current = d.createAudioContext();
+      capture = d.createCapture({ context: contextRef.current, stream: mic, callbacks, now: d.now });
     } catch {
       capture = null;
     }
@@ -844,6 +959,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           setCards((current) => [...current, card]);
           optionsRef.current.onBoardCard?.(card);
         },
+        deckRequest: optionsRef.current.onDeckRequest
+          ? (request) => optionsRef.current.onDeckRequest?.(request)
+          : undefined,
         researching: (on) => setResearching(on),
         retrying: (on) => {
           reconnectingRef.current = on;
@@ -886,6 +1004,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     // Yarım söz atıldıysa konuşma yöneticisi de bırakır (bekletilen öğretmen sürdürür).
     if (midSpeech && mutedRef.current) conversationRef.current?.discardSpeech();
     applyMic();
+    if (!mutedRef.current) retryMicrophone();
   };
 
   /** Sessizlik uyarısında "Devam et": sayaç sıfırlanır, uyarı kalkar. */
@@ -917,6 +1036,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     // Kip değişince yarım söz atılır: konuşma yöneticisi de bırakır (bekletilen öğretmen sürdürür).
     if (midSpeech) conversationRef.current?.discardSpeech();
     applyMic();
+    if (!on) retryMicrophone();
   };
 
   /** Bas-konuş: basınca öğretmen hemen susar, kayıt başlar. */
@@ -929,6 +1049,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     pttHoldRef.current = true;
     setTalkHeld(true);
     applyMic();
+    retryMicrophone();
     capture.core.pressStart(deps().now());
     // Kaybolan pointerup olayı mikrofonu sınırsız süre açık tutmasın.
     pttOffRef.current = setTimeout(() => {
@@ -1018,13 +1139,18 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
 
   // Sayfa kapanırken ya da bileşen kalkarken oturum kapanır (sunucu ayrıca bekçiyle kapatır).
   useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") retryMicrophone();
+    };
     const onHide = () => {
       // Also cancel in-flight microphone permission and /create on bfcache entry.
       if (activeRef.current) void finishRef.current("user");
     };
     window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (activeRef.current) {
         if (sessionRef.current) void finishRef.current("user");
         else {
@@ -1071,6 +1197,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     holdToTalk,
     releaseTalk,
     readLevels,
+    getListeningState,
+    retryMicrophone,
     interrupt,
     sendText,
   };

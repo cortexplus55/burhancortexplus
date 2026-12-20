@@ -1,3 +1,4 @@
+import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { LIVE_VOICE_BILLING } from "@/lib/credits/config";
 import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
 
@@ -172,6 +173,8 @@ export type VoiceTurnEvent =
       t: "stt";
       text: string;
       uncertain: string[];
+      /** Birleşen sözde önceki parçanın belirsizliği de korunur. */
+      deckUncertain?: true;
       model: string;
       fallback: boolean;
       /**
@@ -180,6 +183,8 @@ export type VoiceTurnEvent =
        */
       ignored?: "echo" | "noise";
     }
+  /** Yalnız öğrencinin açık isteğiyle, destekleyen istemciye bir kez iletilir. */
+  | { t: "deck_request"; request: DeckRequest }
   /** Öğretmen araştırıyor (belge ya da web). */
   | { t: "status"; status: "researching" | "answering" }
   /** Bekleme cümlesi ("Bir bakayım."): yalnız ses, geçmişe girmez. */

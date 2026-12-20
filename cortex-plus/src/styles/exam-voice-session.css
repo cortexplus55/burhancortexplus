@@ -1,0 +1,50 @@
+/* Sözlü ders ve soru-cevap için mevcut konuşma balonlarını aynı ekranda tut. */
+.cp-oral-live-stage.cp-voice-stage,
+.cp-tutor.cp-voice-stage {
+  min-width: 0;
+  justify-content: flex-start;
+  gap: .625rem;
+  padding-block: .5rem;
+}
+.cp-voice-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  min-height: 2.75rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.cp-voice-status > p { margin: 0; }
+.cp-voice-status > meter { width: 3.25rem; height: 1rem; flex: none; }
+.cp-voice-stage .cp-voice-status > .cp-tutor-orb {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  box-shadow: 0 0 .5rem #7d8cff55;
+}
+.cp-voice-stage .cp-voice-history {
+  text-align: start;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  max-height: 48vh;
+  max-height: clamp(7rem, 100dvh - 24rem, 34rem);
+  scrollbar-width: thin;
+}
+.cp-voice-history > p {
+  flex: none;
+  max-width: 94%;
+  white-space: pre-wrap;
+  margin-block: 0;
+}
+.cp-voice-history .cp-voice-speaker {
+  display: block;
+  margin-bottom: .25rem;
+  font-size: .8125rem;
+  font-weight: 600;
+  color: var(--cp-muted);
+}
+.cp-voice-stage .cp-oral-textbtn { min-height: 44px; padding-inline: .75rem; }
+.cp-voice-stage .cp-tutor-typed { margin-top: 0; }
+.cp-voice-stage .cp-tutor-typed input { font-size: 1rem; }

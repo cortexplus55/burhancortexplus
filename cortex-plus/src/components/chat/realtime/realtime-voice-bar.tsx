@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, ty
 import { createPortal } from "react-dom";
 import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+import type { DeckRequest } from "@/lib/tutor/deck-types";
+import { CREDIT_COSTS } from "@/lib/credits/config";
 import { RealtimeCallScreen } from "@/components/chat/realtime/realtime-call-screen";
 import { useNativeApp } from "@/lib/platform/use-native-app";
 import {
@@ -78,8 +80,13 @@ import "@/styles/realtime-voice.css";
 */
 
 export type RealtimeVoiceBarProps = {
+  onDeckRequest?: (request: DeckRequest) => void;
+  deckPanel?: ReactNode;
+  deckShortcut?: ReactNode;
   /** Display the server-selected voice for an isolated lesson. Never write an account preference. */
   lessonVoice?: RealtimeVoiceId;
+  /** Ekrandaki yazılı konuşma, yeniden modele yollanmaz. */
+  previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
   conversationId?: string | null;
   prepId?: string | null;
   onTranscript: (turn: TranscriptUpdate) => void;
@@ -275,6 +282,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [continuedConversation, setContinuedConversation] = useState<string | null>(null);
 
   const tutor = useRealtimeTutor({
+    onDeckRequest: props.onDeckRequest,
     conversationId: continuedConversation ?? props.conversationId ?? null,
     prepId: props.prepId ?? null,
     endpoint: props.endpoint,
@@ -283,7 +291,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
       props.onTranscript(turn);
     },
-    onBoardCard: props.onBoardCard,
+    onBoardCard: (card) => {
+      setCall((current) => ({ ...current, lines: { ...current.lines, currentCard: card } }));
+      props.onBoardCard?.(card);
+    },
     voice: chosenVoice,
     onSessionVoice: setSessionVoice,
     speed: prefs.speed,
@@ -302,6 +313,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const narrow = useNarrowScreen();
   const fullscreenCapable = props.fullscreen ?? (nativeApp || narrow);
   const [expanded, setExpanded] = useState(true);
+  const [closedBoard, setClosedBoard] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const typeRef = useRef<HTMLInputElement>(null);
@@ -371,7 +383,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     );
   };
 
-  const write = props.onContinueWriting ? () => report({
+  const write = props.onContinueWriting ? () => report(lastResultRef.current ?? {
     conversationId: continuedConversation ?? props.conversationId ?? null,
     seconds: 0,
     reason: tutor.problem ?? "closed",
@@ -383,6 +395,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setNotice(null);
     setTyping(false);
     setExpanded(true);
+    setClosedBoard(null);
     setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
     setSessionVoice(chosenVoice);
@@ -399,7 +412,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const sendTyped = () => {
     const text = typed.trim();
     if (!text) return;
-    if (tutor.sendText(text)) setTyped("");
+    if (tutor.sendText(text)) {
+      setTyped("");
+      setTyping(false);
+      if (fullscreenCapable) setExpanded(true);
+    }
   };
 
   const openTyping = () => {
@@ -524,6 +541,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         clockLine=""
         notice={null}
         idleWarning={false}
+        previousMessages={props.previousMessages}
         lines={EMPTY_CALL_LINES}
         card={null}
         settings={settings}
@@ -533,7 +551,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         onPhoto={() => pickImage(fileRef.current)}
         preview={{
           cost: props.gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
-          detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." : props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.",
+          detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." :
+            (props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.") +
+            (props.onDeckRequest && !unlimited ? ` İstediğin her kart seti ayrıca ${CREDIT_COSTS.flashcards} Kredi.` : ""),
           selection,
           onStart: () => restart({ gift: props.gift ?? null }),
         }}
@@ -549,7 +569,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       notice={callNotice}
       idleWarning={live && tutor.idleWarning}
       lines={call.lines}
-      card={tutor.cards[tutor.cards.length - 1] ?? null}
+      card={call.lines.currentCard ?? null}
+      previousMessages={props.previousMessages}
+      boardPreference={{ closed: closedBoard, setClosed: setClosedBoard }}
+      deckPanel={props.deckPanel}
+      deckShortcut={props.deckShortcut}
       settings={settings}
       onMinimize={() => setExpanded(false)}
       onType={openTyping}
@@ -567,6 +591,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       aria-label="Canlı sesli ders"
     >
       {callScreen}
+      {!showCall ? (props.deckShortcut ?? props.deckPanel) : null}
       {info && props.infoTarget ? createPortal(info, props.infoTarget) : info}
       {showBoard && tutor.cards.length ? (
         <div className="cx-rv-board" aria-label="Tahta">

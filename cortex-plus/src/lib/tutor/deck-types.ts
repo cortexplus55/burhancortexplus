@@ -1,0 +1,18 @@
+export type DeckRequest = {
+  operationId: string;
+  message: string;
+  history: { role: "user" | "assistant"; text: string }[];
+};
+
+export type TeacherDeckData = {
+  kind: "true_false" | "flashcards";
+  topic: string;
+  setId: string;
+  credits: number;
+  cards: { front: string; back: string; correct?: boolean }[];
+};
+
+export type DeckState =
+  | { status: "loading"; kind: TeacherDeckData["kind"]; count: number; topic: string }
+  | { status: "error"; message: string }
+  | { status: "ready"; deck: TeacherDeckData };

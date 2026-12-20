@@ -1,4 +1,4 @@
-import type { BoardCard } from "@/lib/tutor/realtime/config";
+import { TRANSCRIPT_MAX_TURNS, type BoardCard } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { formatElapsed } from "@/lib/tutor/realtime/session-info";
 import { voiceGiftClock } from "@/lib/tutor/realtime/voice-gift-rules";
@@ -78,6 +78,8 @@ export function boardItems(card: BoardCard): string[] {
 export type CallLines = {
   /** Yalnız bu görüşmenin son satırları. Kapatılırken kaydedilen metni değiştirmez. */
   recent?: TranscriptUpdate[];
+  /** Sadece son soruya ait kart. Yeni söz kabul edilir edilmez eski kart ayrılır. */
+  currentCard?: BoardCard;
   /** Öğrencinin önceki sözü (ikincil renkte) ve son sözü (beyaz). */
   previousUser: string | null;
   lastUser: string | null;
@@ -98,12 +100,19 @@ export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, user
     if (index < 0) recent.push(update);
     else recent[index] = update;
   } else if (update.final && index >= 0) recent.splice(index, 1);
-  lines = { ...lines, recent: recent.slice(-24) };
+  if (update.role === "user" && update.final && (index < 0 || !update.text.trim() || lines.lastUser !== update.text.trim())) {
+    lines = { ...lines, currentCard: undefined };
+  }
+  lines = { ...lines, recent: recent.slice(-TRANSCRIPT_MAX_TURNS) };
   if (update.role === "user") {
     const text = update.text.trim();
     if (!text) {
       if (!update.final) return { lines, userIds };
-      return { lines, userIds: userIds.filter((id) => id !== update.id) };
+      const users = recent.filter((turn) => turn.role === "user").slice(-2);
+      return {
+        lines: { ...lines, lastUser: users.at(-1)?.text ?? null, previousUser: users.at(-2)?.text ?? null },
+        userIds: users.map((turn) => turn.id),
+      };
     }
     if (userIds[userIds.length - 1] === update.id) return { lines: { ...lines, lastUser: text }, userIds };
     const nextIds = [...userIds.filter((id) => id !== update.id), update.id].slice(-2);
