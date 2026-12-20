@@ -190,7 +190,9 @@ export async function saveVoiceConversation(
     const base = (input.now ?? Date.now()) - input.messages.length * 10;
     // Hazırlıksız PDF görüşmesinin de sınırını sakla. Bu bir seçim kaydıdır, bir
     // sayfanın gerçekten alıntılandığı iddiası değildir. Kaynak kimlikleri oturumdan gelir.
-    const citations = input.source?.documentIds.map(documentId => ({ kind: "voice_source", documentId }));
+    const citations = input.source?.documentIds.map(documentId => ({
+      kind: "voice_source", documentId, prepId: input.prepId, sourceMode: input.source?.mode,
+    }));
     const rows = input.messages.map((message, index) => ({
       ...(citations?.length ? { citations } : {}),
       conversation_id: conversationId,

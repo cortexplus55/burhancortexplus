@@ -54,7 +54,7 @@ function fixture() {
       { id: prepB, user_id: userId, title: "Deney B", document_id: A, source_document_ids: [B, B, foreign, removed] },
     ],
     documents: [A, B, foreign, removed].map(id => ({
-      id, user_id: id === foreign ? other : userId, status: "completed", deleted_at: id === removed ? "2020-01-01" : null,
+      id, file_name: id === A ? "A.pdf" : "B.pdf", user_id: id === foreign ? other : userId, status: "completed", deleted_at: id === removed ? "2020-01-01" : null,
     })),
     conversations: [{ id: conversationId, user_id: userId }],
     tutor_conversation_preps: [{ conversation_id: conversationId, user_id: userId, prep_id: prepA }],
@@ -81,7 +81,8 @@ function fixture() {
     if (!row.ok || !row.value) throw new Error("no session");
     return { ...row.value, connectedAt: Date.now(), minutes: [{ minute: 1, key: "offline", charged: 1, settle: "charged" }] } as RealtimeSessionState;
   }
-  async function turn(state: RealtimeSessionState, via: "live" | "file", text = question) {
+  async function turn(state: RealtimeSessionState, via: "live" | "file", text = question,
+    history: { role: "user" | "assistant"; text: string }[] = []) {
     completion.mockClear();
     embedding.mockClear();
     rpc.mockClear();
@@ -101,7 +102,7 @@ function fixture() {
         transcribe: () => ({ result: Promise.resolve(speech), push: vi.fn(), finish: vi.fn() }),
       });
       peer.emit("message", Buffer.from(state.id), false);
-      peer.emit("message", Buffer.from(JSON.stringify({ sessionId: state.id, speed: 1, opus: false, history: [] })), false);
+      peer.emit("message", Buffer.from(JSON.stringify({ sessionId: state.id, speed: 1, opus: false, history })), false);
       peer.emit("message", Buffer.alloc(4800), true);
       peer.emit("message", Buffer.from("seal"), false);
       await done;
@@ -109,7 +110,7 @@ function fixture() {
       const res = await voiceTurnStream({
         ...engine, state, requestSignal: new AbortController().signal,
         body: { sessionId: state.id, kind: "speech", audioParts: [new File(["test"], "x.wav")],
-          priorText: [], history: [], image: null, speed: 1, clientTiming: null, afterHoldMs: null, teacherRecent: null, stream: false },
+          priorText: [], history, image: null, speed: 1, clientTiming: null, afterHoldMs: null, teacherRecent: null, stream: false },
       });
       for (const line of (await res.text()).trim().split("\n")) events.push(JSON.parse(line));
     }
@@ -227,4 +228,82 @@ it("hazırlıksız PDF geçmişinden Genel’e kaynak taşınmaz, sıradan sohbe
   expect((await h.save(general.id, "Hacim, cismin kapladığı yerdir.")).body).toMatchObject({ saved: true, conversationId });
   const continued = await h.start({ sourceMode: "general", conversationId });
   expect(continued.seedHistory).toEqual([{ role: "assistant", text: "Hacim, cismin kapladığı yerdir." }]);
+});
+
+it.each(["live", "file"] as const)("aynı hazırlıktaki iki PDF’de ad, takip sorusu ve karşılaştırma (%s)", async via => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.source_document_ids = [A, B];
+  const named = "Yalnızca A.pdf dosyasına göre deneyde kaç mililitre su var?";
+  const previous = [{ role: "user", text: "B.pdf kaç ml?" }, { role: "assistant", text: "B.pdf içinde 48 ml var." }] as const;
+  for (const sourceMode of ["mixed", "only"]) {
+    const state = await h.start({ prepId: prepA, sourceMode, conversationId });
+    const a = await h.turn(state, via, named, [...previous]);
+    expect(h.rpc).toHaveBeenCalledExactlyOnceWith("match_document_chunks", expect.objectContaining({ p_document_id: A }));
+    expect(a.prompt).toContain("12 ml");
+    expect(a.prompt).not.toMatch(/48 ml|B\.pdf/);
+    expect(a.prompt).toContain("Yalnızca bu alıntılara dayan.");
+    expect(a.card?.match).toEqual({ name: "A.pdf", page: 1 });
+    const follow = await h.turn(state, via, "Peki kaç ml?", [
+      ...previous, { role: "user", text: named }, { role: "assistant", text: "Deneydeki su miktarını mı soruyorsun?" },
+    ]);
+    expect(follow.prompt).toContain("12 ml");
+    expect(follow.prompt).toContain("Yalnızca bu alıntılara dayan.");
+    expect(follow.prompt).not.toMatch(/48 ml|B\.pdf/);
+    expect(follow.card?.match?.name).toEqual("A.pdf");
+    expect(follow.web).not.toHaveBeenCalled();
+    const b = await h.turn(state, via, "Notlarımdan bağımsız, sadece B.pdf'ye göre deneyde kaç ml var?");
+    expect(b.prompt).toContain("48 ml");
+    expect(b.prompt).not.toContain("12 ml");
+    expect(b.card?.match?.name).toEqual("B.pdf");
+    for (const question of ["A.pdf ve B.pdf dosyalarını karşılaştır.", "Deneyde kaç mililitre su var?"]) {
+      const both = await h.turn(state, via, question);
+      expect(both.prompt).toContain("12 ml");
+      expect(both.prompt).toContain("48 ml");
+      expect(both.prompt).toContain("Çelişki varsa tekini seçme");
+      expect(both.card).toBeDefined();
+      expect(both.card?.match).toBeUndefined();
+    }
+  }
+});
+
+it.each(["live", "file"] as const)("belirsiz ad, aynı ad veya kapsam dışı dosya adına tahmin yapılmaz (%s)", async via => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.source_document_ids = [A, B];
+  const state = await h.start({ prepId: prepA, sourceMode: "mixed" });
+  for (const text of ["Bu PDF'te bugün ne yazıyor?", "Yalnızca C.pdf üzerinden güncel bilgiyi doğrula.", "AB.pdf dosyasını özetle.", "Deney-A.pdf dosyasını özetle.", "A.pdf ve C.pdf belgelerini karşılaştır."]) {
+    const result = await h.turn(state, via, text);
+    expect(result.reply).toContain("adını");
+    expect(result.request).toBeUndefined();
+    expect(result.web).not.toHaveBeenCalled();
+    expect(embedding).not.toHaveBeenCalled();
+  }
+  h.db.tables.documents![1]!.file_name = "A.pdf";
+  const duplicate = await h.turn(await h.start({ prepId: prepA, sourceMode: "only" }), via, "A.pdf'e göre hacim kaç?");
+  expect(duplicate.request).toBeUndefined();
+  expect(duplicate.reply).toContain("Birden fazla");
+  expect(h.rpc).not.toHaveBeenCalled();
+});
+
+it("bağımsız açıklama, not puanı ve dosya kavramı bir belge seçtirmez, eski sayıları taşımaz", async () => {
+  const h = fixture();
+  for (const input of [{ sourceMode: "general" }, { sourceMode: "mixed", prepId: prepA }]) {
+    const state = await h.start({ ...input, conversationId });
+    for (const question of ["Notlarımdan bağımsız genel olarak hacim nedir?", "Belgemden bağımsız olarak hacmi anlat.", "A.pdf'den bağımsız hacmi anlat.", "PDF nedir?", "Dosya nedir?", "Belgesel nedir?", "Sunum nasıl hazırlanır?", "Notum 45, sınav ortalamam kaç?"]) {
+      const res = await h.turn(state, "file", question);
+      expect(res.request, question).toBeDefined();
+      expect(res.prompt, question).not.toMatch(/12 ml|48 ml/);
+      expect(h.rpc).not.toHaveBeenCalled();
+    }
+  }
+});
+
+it("kimliği belli ama erişilemeyen hazırlık belgeleri sessizce genel bilgiye düşmez", async () => {
+  const h = fixture();
+  for (const ids of [[foreign], [removed], [randomUUID()], [foreign, removed]]) {
+    h.db.tables.exam_preps![0]!.source_document_ids = ids;
+    expect(await h.create({ prepId: prepA, sourceMode: "mixed" })).toMatchObject({
+      status: 409, body: { code: "source_unavailable" },
+    });
+  }
+  expect(h.charge).not.toHaveBeenCalled();
 });

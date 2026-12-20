@@ -479,7 +479,7 @@ export async function createVoiceSession(
     return refusal(503, "failed");
   }
   // Yanlış seçimde çalışan oturumu kapatma, hediye ya da ücretli dakika başlatma.
-  if ((prepId && context.prepId !== prepId) ||
+  if (context.source?.unavailable || (prepId && context.prepId !== prepId) ||
       (documentId && !context.source?.documentIds.includes(documentId)) ||
       (body.sourceMode === "only" && !context.source?.documentIds.length)) {
     return refusal(409, "source_unavailable");

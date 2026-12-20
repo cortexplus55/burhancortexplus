@@ -180,17 +180,20 @@ describe("ses çubuğu", () => {
   });
 
   it("dakika bağlantıdan sayılır: 60. saniyede /tick ile sonraki dakika", async () => {
+    // Gerçek zamanla ilerleme, yoğun çalışanlarda bekleme süresini dakikaya ekler.
+    vi.useFakeTimers({ shouldAdvanceTime: false });
     const view = makeVoiceClient();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
-    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/connected"))).toBe(true));
+    await flush();
+    expect(view.calls.some((call) => call.url.endsWith("/connected"))).toBe(true);
     // Öğrenci konuşurken dakikalar geçer (sessizlik sayacı işlemez).
     act(() => view.capture().callbacks.onSpeechStart(view.clock.now));
-    view.clock.now = 59_000;
-    await flush(59_000);
+    view.clock.now = 59_999;
+    await flush(59_999);
     expect(view.calls.some((call) => call.url.endsWith("/tick"))).toBe(false);
     view.clock.now = 60_000;
-    await flush(1_000);
-    await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/tick"))).toBe(true));
+    await flush(1);
+    expect(view.calls.filter((call) => call.url.endsWith("/tick"))).toHaveLength(1);
     expect(view.calls.find((call) => call.url.endsWith("/tick"))!.body).toMatchObject({ sessionId: "s-1", minute: 2 });
   });
 

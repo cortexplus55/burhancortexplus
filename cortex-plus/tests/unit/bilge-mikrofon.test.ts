@@ -36,6 +36,31 @@ function microphone(rate = 48_000) {
 }
 
 describe("Bilge mikrofonu", () => {
+  it.each([16_000, 44_100, 48_000])("%i Hz açılışında dalgalı hışırtı ve azalan uğultu söz sayılmaz", rate => {
+    const hiss = microphone(rate);
+    const fan = microphone(rate);
+    const length = Math.round(0.042 * rate);
+    let seed = 5;
+    for (const [index, level] of [0.02, 0.03, 0.02, 0.035, 0.021, 0.032, 0.024, 0.02].entries()) {
+      // Tekrarlanabilir geniş bantlı hışırtı. Tepeler yükselse de konuşma yok.
+      const noise = Float32Array.from({ length }, () => {
+        seed = (seed * 16807) % 2147483647;
+        return level * (2 * seed / 2147483647 - 1);
+      });
+      hiss.core.process(noise, (index + 1) * 42);
+    }
+    // İlk kare kısmi, ardından sabit bir uğultu ve otomatik kazancın düşüşü.
+    const levels = [0.0003, 0.024, 0.024, 0.024, 0.024, 0.024, 0.019, 0.015, 0.011, 0.009, 0.007, 0.004];
+    for (const [index, level] of levels.entries()) {
+      const frame = Float32Array.from({ length }, (_, j) => level * Math.sin(2 * Math.PI * 170 * j / rate));
+      fan.core.process(frame, (index + 1) * 42);
+    }
+    for (const mic of [hiss, fan]) {
+      expect(mic.starts).toHaveLength(0);
+      expect(mic.live).toHaveLength(0);
+    }
+  });
+
   it("açılışta otomatik kazançla sönen fan sesi kayıt başlatmaz, ilk kısık sözü bekletmez", () => {
     const idle = microphone();
     // Chromium'un sanal mikrofonundan ölçülen fan ve klavye sesinin

@@ -112,6 +112,28 @@ export class EnergyVad {
     return this.steadyMs >= STEADY_MS && this.level < 0.075;
   }
 
+  /**
+   * Açılışta otomatik kazanç fan sesini kısarken enerji değişebilir. Bir
+   * hece yükseliyorsa veya belirgin bir tepesi varsa beklemeden kabul et.
+   * Hışırtı ve kısa tıklamalarda komşu örnekler konuşmaya göre daha
+   * hızlı değişir. Aygıt hızından bağımsız olarak yaklaşık 1/16000 sn'lik
+   * farkın enerjisini ölç. Ses örneği saklanmaz, ilk hece atlanmaz.
+   */
+  private measureOnset(samples: Float32Array, rms: number, durationMs: number): void {
+    const lag = Math.max(1, Math.round((samples.length * 1000) / (durationMs * WAV_SAMPLE_RATE)));
+    let peak = 0;
+    let changes = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const value = samples[i]!;
+      peak = Math.max(peak, Math.abs(value));
+      if (i >= lag) changes += (value - samples[i - lag]!) ** 2;
+    }
+    const smooth = changes < samples.length * (0.6 * rms) ** 2;
+    const distinctPeak = peak >= ECHO_FLOOR && peak > 2.75 * rms;
+    if (smooth && this.previousPeak && (peak > this.previousPeak * 1.15 || distinctPeak)) this.varied = true;
+    this.previousPeak = peak;
+  }
+
   /** Bir ses karesi: `rms` 0-1, `durationMs` karenin süresi, `now` karenin bittiği an. */
   frame(rms: number, durationMs: number, now: number, options: { echo?: boolean; samples?: Float32Array } = {}): VadEvent | null {
     const echo = Boolean(options.echo);
@@ -124,15 +146,8 @@ export class EnergyVad {
     if (!this.speaking) {
       if (!steady && rms >= threshold) {
         if (!this.voicedMs) this.onset = now - durationMs;
-        // Açılışta tarayıcının otomatik kazancı kısılırken fanın ortalama
-        // enerjisi değişse de tepeleri yalnız küçülür. Bir hece yükselirse
-        // normal süresinde başlat, ilk sesi bekleme süresiyle engelleme.
         if (!this.calibrated && !echo && options.samples) {
-          let peak = 0;
-          for (const s of options.samples) peak = Math.max(peak, Math.abs(s));
-          const distinctPeak = peak >= ECHO_FLOOR && peak > 2.5 * rms;
-          if (this.previousPeak && (peak > this.previousPeak * 1.15 || distinctPeak)) this.varied = true;
-          this.previousPeak = peak;
+          this.measureOnset(options.samples, rms, durationMs);
         } else if (this.voicedMs && this.steadyMs <= durationMs) this.varied = true;
         this.voicedMs += durationMs;
         if (echo && rms >= threshold * 2) this.loudCandidateMs += durationMs;
@@ -158,7 +173,11 @@ export class EnergyVad {
       if (steady || this.gapMs > (strongInterruption ? INTERRUPT_GAP_MS : MAX_GAP_MS)) this.clearCandidate();
       // Ani yükseliş yerine sessiz aralıklardan öğren. Gürültü azaldığında hızlıca yeniden duyarlı ol.
       if (!echo && !this.voicedMs) {
-        if (steady) this.calibrated = true;
+        // Yüksek başlayıp sönen fanın ilk sabit kısmı sessizlik değildir.
+        if (!this.calibrated && steady && rms < threshold) {
+          this.noise = Math.max(this.noise, rms);
+          this.calibrated = true;
+        }
         const weight = rms < this.noise ? 0.3 : steady ? 0.2 : 0.035;
         this.noise += (Math.min(rms, 0.03) - this.noise) * weight;
       }

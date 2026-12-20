@@ -8,6 +8,10 @@ import type { VoiceSourceMode } from "./config";
 export type VoiceSource = {
   mode: VoiceSourceMode;
   documentIds: string[];
+  /** Yalnız doğrulanan adlar. Tek dosyadan söz edilince tahmin yerine tam eşleme yapılır. */
+  documentNames?: Record<string, string>;
+  /** Gerçekten belgesiz bir hazırlıkla, belgelerine erişilemeyeni ayırır. */
+  unavailable?: true;
 };
 
 export type VoiceSourceSelection = {
@@ -33,16 +37,19 @@ export async function resolveVoiceSource(
     sourceDocumentIds: Array.isArray(ownedPrep?.source_document_ids) ? ownedPrep.source_document_ids : [],
   });
   const selected = selection.documentId;
-  if (selected && selection.prepId && !prepIds.includes(selected)) return empty;
+  if (selected && selection.prepId && !prepIds.includes(selected)) return { ...empty, unavailable: true };
   const ids = selected ? [selected] : prepIds;
   if (!ids.length) return empty;
 
   // Hazırlık öğrencinin olsa da silinmiş, bekleyen ya da başka hesaba ait bir belgeyi alma.
-  const { data, error } = await service.from("documents").select("id")
+  const { data, error } = await service.from("documents").select("id, file_name")
     .eq("user_id", userId).is("deleted_at", null).eq("status", "completed").in("id", ids);
-  if (error || !Array.isArray(data)) return empty;
-  const owned = new Set(data.map(row => String(row.id)));
-  return { ...empty, documentIds: ids.filter(id => owned.has(id)) };
+  if (error || !Array.isArray(data)) return { ...empty, unavailable: true };
+  const owned = new Map(data.map(row => [String(row.id), String(row.file_name ?? "")]));
+  const documentIds = ids.filter(id => owned.has(id));
+  if (!documentIds.length) return { ...empty, unavailable: true };
+  const documentNames = Object.fromEntries(documentIds.map(id => [id, owned.get(id)!.split(/[\\/]/).pop() ?? ""]));
+  return { mode, documentIds, documentNames };
 }
 
 /** Eski hazırlıktan gelen alıntıları yeni konuşmanın bilgisi gibi kullanma. */

@@ -9,6 +9,7 @@
 */
 
 import { VoiceOutputLevel } from "./voice-level";
+import { encodeWav } from "./voice-vad";
 
 export type AudioClip = { data: Uint8Array; mime: string };
 
@@ -361,12 +362,45 @@ let streamHeld = false;
 
 type Controls = Pick<PlaybackSink, "pause" | "resume">;
 
-function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: Controls): () => void {
-  const context = streamContext();
-  if (!context) {
+// Bazı WebView'lar mikrofon bağlamını açar, ikinci bağlamı reddeder. Mikrofonu
+// duraklatmadan, eldeki cümleyi tek WAV olarak çal. Sunucudan tekrar ses isteme.
+function bufferedPlayback(stream: PcmStream, handlers: PlaybackHandlers, controls: Controls, media: PlaybackSink): () => void {
+  if (!audioElement()) {
     handlers.onError();
     return () => undefined;
   }
+  let held = false;
+  let stop: (() => void) | undefined;
+  const detach = () => {
+    stream.listen(null);
+    controls.pause = controls.resume = undefined;
+  };
+  const flush = () => {
+    if (!stream.ended || held) return;
+    detach();
+    if (stream.failed || !stream.samples) return handlers.onError();
+    const level = new VoiceOutputLevel(stream.sampleRate);
+    const parts = stream.take().map(part => {
+      const samples = new Float32Array(part.length);
+      level.write(part, samples);
+      return samples;
+    });
+    const data = encodeWav(parts, stream.sampleRate, stream.sampleRate);
+    stop = media.play({ data, mime: "audio/wav" }, 1, handlers);
+  };
+  controls.pause = () => { held = true; };
+  controls.resume = () => { held = false; flush(); };
+  stream.listen(flush);
+  flush();
+  return () => { if (stop) stop(); else detach(); };
+}
+
+function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: Controls, media: PlaybackSink): () => void {
+  const context = streamContext();
+  if (!context || !context.createBuffer || !context.createBufferSource) {
+    return bufferedPlayback(stream, handlers, controls, media);
+  }
+  let stopBackup: (() => void) | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
   const sources = new Set<AudioBufferSourceNode>();
@@ -442,15 +476,22 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
   // Tarayıcı sesi engellediyse altyazı ilerlemesin ve sonraki cümle kilitlenmesin.
   const begin = (resume: boolean) => {
     const current = ++attempt;
+    const blocked = () => {
+      if (stopped || finished || current !== attempt) return;
+      // Başlamış bir cümleyi baştan çalmak öğrencinin aynı sözü iki kez duymasına yol açar.
+      if (started) return fail();
+      stop();
+      stopBackup = bufferedPlayback(stream, handlers, controls, media);
+    };
     const ready = () => {
       if (stopped || finished || current !== attempt) return;
+      if (context.state !== "running") return blocked();
       clearTimeout(deadline);
       active = true;
       stream.listen(play);
       play();
     };
     if (!resume && context.state === "running") return ready();
-    const blocked = () => { if (current === attempt) fail(); };
     deadline = setTimeout(blocked, 2500);
     try { void context.resume().then(ready, blocked); } catch { blocked(); }
   };
@@ -470,7 +511,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
     begin(true);
   };
   begin(false);
-  return stop;
+  return () => { if (stopBackup) stopBackup(); else stop(); };
 }
 
 /** Only the exact mono PCM16 envelope emitted by wavFromPcm16.
@@ -497,16 +538,26 @@ export function storedWavStream({ data, mime }: AudioClip) {
 
 export function elementSink(): PlaybackSink {
   const controls: Controls = {};
-  const playStream = (stream: PcmStream, handlers: PlaybackHandlers) => playPcmStream(stream, handlers, controls);
+  const media = mediaSink(controls);
+  const playStream = (stream: PcmStream, handlers: PlaybackHandlers) => playPcmStream(stream, handlers, controls, media);
+  return {
+    ...media,
+    ...(streamPlaybackSupported() ? { playStream } : {}),
+    play: (clip, rate, handlers) => {
+      const stream = rate === 1 ? storedWavStream(clip) : null;
+      if (!stream) return media.play(clip, rate, handlers);
+      return playbackContext?.state === "running"
+        ? playStream(stream, handlers)
+        : bufferedPlayback(stream, handlers, controls, media);
+    },
+  };
+}
+
+function mediaSink(controls: Controls): PlaybackSink {
   return {
     pause: () => controls.pause?.(),
     resume: () => controls.resume?.(),
-    ...(streamPlaybackSupported() ? { playStream } : {}),
     play: (clip, rate, handlers) => {
-      if (rate === 1 && playbackContext?.state === "running") {
-        const stream = storedWavStream(clip);
-        if (stream) return playStream(stream, handlers);
-      }
       const audio = audioElement();
       if (!audio) {
         handlers.onError();

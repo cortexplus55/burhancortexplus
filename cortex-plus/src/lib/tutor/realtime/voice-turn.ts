@@ -1,5 +1,6 @@
 import { unclearDeckRequest, deckIssue, readDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
 import type { VoiceSource } from "./voice-source";
+import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
 import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
 import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
 import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
@@ -433,16 +434,23 @@ export async function runVoiceTurn(
   };
   const plan = planGrounding({ text: userText, uncertain });
   const { source } = input;
-  const notesOnly = source?.mode === "only";
   const askedForNotes = plan.documents;
-  if (notesOnly || (source?.mode === "mixed" && source.documentIds.length &&
+  const requireNotes = source?.mode === "only" || Boolean(source && askedForNotes && onlySpokenNotes(userText));
+  if (requireNotes || (source?.mode === "mixed" && source.documentIds.length &&
       !input.imageDataUrl && asksSelectedNotes(userText))) plan.documents = true;
   if (source && plan.documents && (source.mode === "general" || !source.documentIds.length)) {
     speak("Bu görüşmede bir belge seçili değil. Notunu seçip tekrar sorabilir misin?");
     await finish(spoken.join(" "));
     return;
   }
-  if (notesOnly || (source && askedForNotes && asksSelectedNotes(userText))) plan.web = false;
+  const selection = source && plan.documents ? selectSpokenNotes(userText, source, previous?.text) : null;
+  if (selection?.clarification) {
+    speak(selection.clarification);
+    await finish(spoken.join(" "));
+    return;
+  }
+  const notesOnly = requireNotes || Boolean(selection?.followUp && previous && onlySpokenNotes(previous.text));
+  if (notesOnly || selection?.named || (source && askedForNotes && asksSelectedNotes(userText))) plan.web = false;
   let grounding: GroundingResult | null = null;
   if (plan.documents || plan.web) {
     startResearch();
@@ -450,7 +458,9 @@ export async function runVoiceTurn(
     grounding = await runGrounding(plan, {
       now: deps.now,
       searchWeb: deps.searchWeb,
-      searchDocuments: (query, abort) => deps.searchDocuments(query, abort, source?.documentIds),
+      searchDocuments: (query, abort) => deps.searchDocuments(
+        selection?.followUp && previous ? previous.text + " " + query : query, abort, selection?.ids,
+      ),
     }, { query: userText, signal, timeoutMs: deps.groundingTimeoutMs });
     timing.groundingMs = deps.now() - groundStarted;
     if (grounding.documents.length) timing.grounded.push("documents");
@@ -460,7 +470,9 @@ export async function runVoiceTurn(
     send({ t: "status", status: "answering" });
     // Eşleşme yoksa modelin hafızasından, web'den veya başka bir nottan
     // cevap üretip bunu belgeye atfetmesine fırsat verme.
-    if (source && (notesOnly || askedForNotes) && !grounding.documents.length) {
+    const missingNamed = selection?.named && selection.ids.some(id =>
+      !grounding?.documents.some(doc => doc.documentId === id));
+    if (source && (missingNamed || ((notesOnly || askedForNotes) && !grounding.documents.length))) {
       speak("Seçtiğin kaynakta bunu doğrulayamadım. İlgili sayfayı söyler misin?");
       await finish(spoken.join(" "));
       return;
@@ -471,12 +483,15 @@ export async function runVoiceTurn(
   const last = input.history.at(-1) ?? input.seedHistory.at(-1);
   const directExplanation = !input.imageDataUrl && !grounding &&
     directVoiceExplanation(userText, last?.role === "assistant" ? last.text : undefined);
+  // Kaynağı daraltınca önceki dosyanın sayıları yeni alıntının yanına taşınmasın.
+  const isolate = selection?.named || (source?.mode === "mixed" && !plan.documents &&
+    (independentVoiceQuestion(userText) || /genel olarak|genel bilgi/iu.test(userText)));
   const messages = buildVoiceMessages({
     instructions: directExplanation
       ? input.instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
       : input.instructions,
-    seedHistory: input.seedHistory,
-    history: input.history,
+    seedHistory: isolate ? [] : input.seedHistory,
+    history: selection?.followUp && previous ? [previous] : isolate ? [] : input.history,
     userText,
     uncertain,
     imageDataUrl: input.imageDataUrl,
@@ -533,7 +548,9 @@ export async function runVoiceTurn(
         field.replace(/^\$|\$$/gu, "").split(/\n|(?<=[.!?;])\s+/u).some(part => checkSpokenClaim(part).text !== part))) continue;
       // A match is not proof that every statement in the answer is supported.
       // No model-supplied filenames or page guesses. Never expose snippets or links.
-      const doc = grounding?.documents[0];
+      // Birden çok dosya geldiğinde tek eşleşmeyi tüm cevabın kaynağı gibi gösterme.
+      const docs = grounding?.documents ?? [];
+      const doc = new Set(docs.map(item => item.documentId ?? item.documentName)).size === 1 ? docs[0] : undefined;
       const name = doc?.documentName.split(/[\\/]/).pop()?.replace(/[\p{C}]/gu, "").trim().slice(0, 80);
       const page = doc?.pageNumber;
       if (name && !impersonates(name, character)) {

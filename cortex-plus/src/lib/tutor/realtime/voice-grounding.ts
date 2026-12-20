@@ -1,3 +1,4 @@
+import { independentVoiceQuestion } from "./voice-note-selection";
 import { VOICE_GROUNDING_TIMEOUT_MS } from "@/lib/tutor/realtime/config";
 
 /*
@@ -51,7 +52,7 @@ export function directVoiceExplanation(text: string, lastAnswer?: string): boole
 
 /** Öğrencinin kendi materyaline gönderme (belge, not, dosya, sayfa). */
 const MATERIAL_CUE = new RegExp(
-  `${START}(belge(m|ler|lerim|mde|mdeki|deki|de|yi)?|dosya(m|mda|daki|yı)?|not(um|uma|umda|umdan|umdaki|umun|umu|larım|larıma|larımı|larımda|larımdan|larımdaki|larımın|larda|lardaki|ta|taki|tan)(?![\\p{L}])|ders not(u|ları|larımda)|pdf|slayt(lar|ta|taki)?|sunum(da|daki)?|yüklediğim|yüklediğin|kitabımda|kitaptaki|föy(de|deki)?|sayfa \\d+|\\d+\\. sayfa)`,
+  `${START}(belge(m|ler|lerim|mde|mdeki|deki|de|yi|me|mden|si|sine|sinde|sindeki|leri|lerini|lerden|lerde)?(?![\\p{L}])|dosya(m|mda|mdan|ma|daki|yı|lar|ları|larım|larında|larını|sı|sında|sına|sındaki)?(?![\\p{L}])|not(um|uma|umda|umdan|umdaki|umun|umu|larım|larıma|larımı|larımda|larımdan|larımdaki|larımın|larda|lardaki|ta|taki|tan)(?![\\p{L}])|ders not(u|ları|larımda)|pdf|docx|pptx|txt|slayt(lar|ta|taki)?|sunum(da|daki)?|yüklediğim|yüklediğin|kitabımda|kitaptaki|föy(de|deki)?|sayfa \\d+|\\d+\\. sayfa)`,
   "iu",
 );
 
@@ -65,7 +66,7 @@ const VERIFY_CUE = new RegExp(
 export function planGrounding(input: { text: string; uncertain: readonly string[] }): GroundingPlan {
   const text = input.text.trim();
   const reasons: string[] = [];
-  const documents = MATERIAL_CUE.test(text);
+  const documents = !independentVoiceQuestion(text) && MATERIAL_CUE.test(text);
   if (documents) reasons.push("material");
   const uncertain = input.uncertain.filter((word) => word.trim());
   if (uncertain.length) reasons.push("uncertain");
@@ -87,7 +88,7 @@ export function planGrounding(input: { text: string; uncertain: readonly string[
  */
 export function asksSelectedNotes(text: string): boolean {
   const request = words(text);
-  if (!request || /^(?:hocam |bilge )?(?:selam|merhaba|günaydın|iyi akşamlar|nasılsın|sağ ol|teşekkürler|teşekkür ederim|görüşürüz|hoşça kal|tamam|anladım|evet|hayır|peki|olur)(?: hocam| bilge)?$/u.test(request)) return false;
+  if (!request || independentVoiceQuestion(text) || /^(?:hocam |bilge )?(?:selam|merhaba|günaydın|iyi akşamlar|nasılsın|sağ ol|teşekkürler|teşekkür ederim|görüşürüz|hoşça kal|tamam|anladım|evet|hayır|peki|olur)(?: hocam| bilge)?$/u.test(request)) return false;
   return !/(?:^| )(?:genel bilgi(?:den|yle|lerle|lerine göre)?|genel olarak|web(?:de|den| de| den)?|internet(?:te|ten)?|çevrim içi|notlarımdan bağımsız|belgemden bağımsız)(?: |$)/u.test(request);
 }
 
@@ -104,7 +105,7 @@ export function webQueryFor(text: string, uncertain: readonly string[]): string 
   );
 }
 
-export type DocumentSnippet = { documentName: string; pageNumber: number | null; content: string };
+export type DocumentSnippet = { documentId?: string; documentName: string; pageNumber: number | null; content: string };
 export type WebFinding = { text: string };
 
 export type GroundingResult = {
@@ -188,6 +189,9 @@ export function groundingBlock(result: GroundingResult | null, notesOnly = false
     for (const item of result.documents) {
       const page = item.pageNumber ? `, s. ${item.pageNumber}` : "";
       lines.push(`- [${clip(item.documentName, 80)}${page}] ${item.content}`);
+    }
+    if (new Set(result.documents.map(doc => doc.documentId ?? doc.documentName)).size > 1) {
+      lines.push("Farklı dosyalardaki bilgileri birbirine karıştırma. Her bulgunun hangi dosyadan geldiğini belirt. Çelişki varsa tekini seçme, farkı söyle.");
     }
     lines.push(notesOnly
       ? "Yalnızca bu alıntılara dayan. Sohbet geçmişi kanıt değildir. Genel bilgi ekleme. Yanıt yoksa doğrulayamadığını söyle ve ilgili sayfayı sor."

@@ -96,7 +96,8 @@ export async function searchVoiceDocuments(
     limit: 4, perDocument: 4, minSimilarity: 0.3,
   });
   return matches.filter(match => documentIds.includes(match.documentId)).map(match => ({
-    documentName: match.documentName.split(/[\/]/).pop() || "Belge",
+    documentId: match.documentId,
+    documentName: match.documentName.split(/[\\/]/).pop() || "Belge",
     pageNumber: match.pageNumber,
     content: match.content,
   }));

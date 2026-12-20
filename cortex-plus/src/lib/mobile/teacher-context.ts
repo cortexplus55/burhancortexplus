@@ -35,15 +35,17 @@ export function teacherContextOptions(
 }
 
 /**
- * Mesajın bağlamı: elle verilen bağlam önce (karşılama kartı, materyal), sonra öğrencinin şeritte seçtiği; "Genel"
+ * Doğrudan seçili belgeye hazırlık karışmaz. Diğer mesajlarda elle verilen bağlam önce (karşılama kartı, materyal), sonra öğrencinin şeritte seçtiği; "Genel"
  * seçildiyse yok. Şerit hiç değişmediyse bugünkü kural (ana ekranın seçimi, yoksa en son çalışılan hazırlık).
  */
 export function resolveContextPrepId(input: {
   explicit?: string | null;
+  documentId?: string;
   general: boolean;
   cockpit: string | null;
   fallback: string | null;
 }): string | undefined {
+  if (input.documentId) return undefined;
   if (input.explicit) return input.explicit;
   if (input.general) return undefined;
   return input.cockpit ?? input.fallback ?? undefined;
@@ -57,12 +59,13 @@ export function resolveVoiceSource(input: {
   contextPrepId?: string;
   contextTitle?: string | null;
   documentId?: string;
+  documentTitle?: string;
   documentsOnly: boolean;
 }): { prepId: string | null; documentId: string | null; sourceMode: VoiceSourceMode; sourceLabel: string } {
   const documentId = input.documentId || null;
   const prepId = input.prepId || (documentId ? null : input.contextPrepId ?? null);
   const sourceMode = input.documentsOnly ? "only" : documentId || prepId ? "mixed" : "general";
-  const sourceLabel = documentId ? "Seçili belge"
+  const sourceLabel = documentId ? input.documentTitle?.trim() || "Seçili belge"
     : prepId ? input.contextTitle?.trim() || "Seçili hazırlık"
     : input.documentsOnly ? "Yalnızca belgem" : GENERAL_CONTEXT_LABEL;
   return { prepId, documentId, sourceMode, sourceLabel };
