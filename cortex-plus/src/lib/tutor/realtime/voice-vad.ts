@@ -119,7 +119,7 @@ export class EnergyVad {
    * hızlı değişir. Aygıt hızından bağımsız olarak yaklaşık 1/16000 sn'lik
    * farkın enerjisini ölç. Ses örneği saklanmaz, ilk hece atlanmaz.
    */
-  private measureOnset(samples: Float32Array, rms: number, durationMs: number): void {
+  private measureOnset(samples: Float32Array, rms: number, durationMs: number, threshold: number): boolean {
     const lag = Math.max(1, Math.round((samples.length * 1000) / (durationMs * WAV_SAMPLE_RATE)));
     let peak = 0;
     let changes = 0;
@@ -129,9 +129,18 @@ export class EnergyVad {
       if (i >= lag) changes += (value - samples[i - lag]!) ** 2;
     }
     const smooth = changes < samples.length * (0.6 * rms) ** 2;
+    // İlk söz oda ölçümünden önce başlayabilir. Eksik ilk kareyi ve
+    // tekdüze uğultuyu ayır. Eşiğin altındaki her kare için ayrı ayrı
+    // konuşmaya özgü belirgin bir tepe ve düşük değişim enerjisi iste.
+    if (rms < threshold) {
+      const tonal = changes < samples.length * (0.25 * rms) ** 2;
+      if (changes > samples.length * (0.45 * rms) ** 2 || peak <= (tonal ? 2.5 : 3) * rms) return false;
+      if (rmsOf(samples.subarray(0, samples.length / 8)) < 0.1 * rms) return false;
+    }
     const distinctPeak = peak >= ECHO_FLOOR && peak > 2.75 * rms;
     if (smooth && this.previousPeak && (peak > this.previousPeak * 1.15 || distinctPeak)) this.varied = true;
     this.previousPeak = peak;
+    return true;
   }
 
   /** Bir ses karesi: `rms` 0-1, `durationMs` karenin süresi, `now` karenin bittiği an. */
@@ -144,11 +153,13 @@ export class EnergyVad {
     const steady = this.measure(rms, durationMs);
     const threshold = this.threshold(echo);
     if (!this.speaking) {
-      if (!steady && rms >= threshold) {
+      const opening = !this.calibrated && !echo && options.samples;
+      const voiced = !steady && rms >= VAD_MIN_RMS && (opening
+        ? this.measureOnset(opening, rms, durationMs, threshold)
+        : rms >= threshold);
+      if (voiced) {
         if (!this.voicedMs) this.onset = now - durationMs;
-        if (!this.calibrated && !echo && options.samples) {
-          this.measureOnset(options.samples, rms, durationMs);
-        } else if (this.voicedMs && this.steadyMs <= durationMs) this.varied = true;
+        if (!opening && this.voicedMs && this.steadyMs <= durationMs) this.varied = true;
         this.voicedMs += durationMs;
         if (echo && rms >= threshold * 2) this.loudCandidateMs += durationMs;
         this.gapMs = 0;

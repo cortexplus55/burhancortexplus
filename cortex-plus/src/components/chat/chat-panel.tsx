@@ -2083,8 +2083,8 @@ function ChatPanelSession({
      */
     options?: { contextPrepId?: string; welcomeAnswer?: boolean; singleImage?: boolean },
   ) {
-    if (!text.trim() || (loading && !allowWhileLoading)) return;
     if (documentUnavailable && !imageDocumentId) return;
+    if (!text.trim() || (loading && !allowWhileLoading)) return;
     // Aynı anda ikinci istek yok (öneri çipine çift tık, art arda Enter): kilit istek bitince ya da hata olunca açılır.
     if (!sendLock.tryAcquire()) return;
     // Öğretmen v3: "Yanıtları sesli oku" açıksa ses öğesi gönderim dokunuşunda açılır (iOS kendiliğinden okumaya izin versin).

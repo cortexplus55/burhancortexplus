@@ -36,6 +36,36 @@ function microphone(rate = 48_000) {
 }
 
 describe("Bilge mikrofonu", () => {
+  it.each([16_000, 44_100, 48_000])("%i Hz açılışında ilk kısık heceyi yakalar, tıkırtıyı ve yankıyı reddeder", rate => {
+    const mic = microphone(rate);
+    const echo = microphone(rate);
+    const click = microphone(rate);
+    echo.core.setEcho(true);
+    const length = Math.round(rate * 0.04);
+    // Sessiz ön bölüm yok. Aynı temel frekanstaki harmoniklerle birlikte hece yükseliyor.
+    for (let i = 0; i < 40; i++) {
+      const gain = i < 7 ? [0.001, 0.0014, 0.0011][i % 3]! : 0;
+      const frame = Float32Array.from({ length }, (_, j) => {
+        const angle = 2 * Math.PI * 150 * j / rate;
+        return gain * (Math.cos(angle) + Math.cos(2 * angle) + Math.cos(3 * angle) + Math.cos(4 * angle));
+      });
+      // 40 ms sınırını aşan bir tık ve sürekli arka plan tonu.
+      const tap = Float32Array.from({ length }, (_, j) => {
+        const t = i * 0.04 + j / rate;
+        const transient = t >= 0.037 && t < 0.045 ? 0.005 * Math.sin(2 * Math.PI * 480 * t) : 0;
+        return transient + 0.002 * Math.sin(2 * Math.PI * 120 * t);
+      });
+      mic.core.process(frame, (i + 1) * 40);
+      echo.core.process(frame, (i + 1) * 40);
+      click.core.process(tap, (i + 1) * 40);
+    }
+    expect(mic.starts).toEqual([0]);
+    expect(mic.turns).toHaveLength(1);
+    expect(mic.live.length).toBeGreaterThan(0);
+    expect(echo.starts).toHaveLength(0);
+    expect(click.starts).toHaveLength(0);
+  });
+
   it.each([16_000, 44_100, 48_000])("%i Hz açılışında dalgalı hışırtı ve azalan uğultu söz sayılmaz", rate => {
     const hiss = microphone(rate);
     const fan = microphone(rate);
