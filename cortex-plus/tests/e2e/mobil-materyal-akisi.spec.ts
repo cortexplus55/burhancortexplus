@@ -212,3 +212,33 @@ test.describe("PR-6 '+' sayfası: uygulamada akış, web'de bugünkü stüdyo", 
     });
   });
 });
+
+test.describe("dar ekranda öğretmenle sesli ve yazılı iletişim", () => {
+  test.use({
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1 CortexPlusApp/1 (ios)",
+    viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, colorScheme: "dark",
+  });
+
+  test("320 pikselde dosya ipucu kesilmez, yazı temizlenince konuşma düğmesi geri gelir", async ({ page }) => {
+    await prepare(page);
+    await open(page, "/e2e/mobil/ogretmen");
+    const box = page.locator("textarea.cx-v3-input");
+    const talk = page.locator('.cx-v3-action[data-mode="talk"]');
+    await expect(talk).toBeVisible({ timeout: 30_000 });
+    await expect(box).toHaveAttribute("placeholder", /fotoğraf.+PDF/);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await expect.poll(() => box.evaluate(input => {
+      const style = getComputedStyle(input);
+      const usable = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+      return usable >= ctx.measureText("Sorunu yaz,").width && input.scrollHeight <= input.clientHeight + 1;
+    })).toBe(true);
+    expect(await talk.evaluate(button => button.clientHeight >= 44 && button.scrollWidth <= button.clientWidth + 1)).toBe(true);
+    await box.fill("Başka bir örnek verir misin?");
+    await expect(page.locator('.cx-v3-action[data-mode="send"]')).toBeVisible();
+    await expect(box).toHaveValue("Başka bir örnek verir misin?");
+    await box.fill("");
+    await expect(talk).toBeVisible();
+  });
+});
