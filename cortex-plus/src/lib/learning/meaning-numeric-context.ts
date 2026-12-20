@@ -52,8 +52,7 @@ function mapClaim(claim: string, key: RegExpMatchArray, question: string) {
   return !!amount && (lengths.get(amount[2]) ?? amount[2]) === to && cardinal(amount[1]) === Number(expected);
 }
 
-// undefined leaves every other exercise with the existing scoring guard.
-export function numericContextApproval(answer: string, point: string, question: string, student: string): boolean | undefined {
+function pairApproval(answer: string, point: string, question: string, student: string): boolean | undefined {
   const key = clean(point), q = clean(question);
   const scale = key.match(/^(\d+) (mm|cm|m|km) (gerçekte|arazide|haritada|planda) (\d+) (mm|cm|m|km)$/u);
   const group = key.match(/^(?:toplam (\d+) kişi|(?:birleşik|genel|yeni) ortalama (\d+) puan)$/u);
@@ -71,10 +70,59 @@ export function numericContextApproval(answer: string, point: string, question: 
     parts.filter(part => Number.isFinite(groupValue(part, role, q))).length === 1;
 }
 
+// A replacement describes two ordered, positive durations. Bind both units
+// and the possessive noun, not just whichever number can be read as a digit.
+function duration(phrase: string) {
+  const value = phrase === "yarım" ? "0.5" : spokenNumber(phrase).replace(",", ".");
+  return /^\d{1,6}(?:\.\d{1,6})?$/u.test(value) ? Number(value) : NaN;
+}
+
+function changedDuration(a: string, key: RegExpMatchArray, question: string) {
+  const [, owner, before, unit, after, direction] = key;
+  const claim = a.match(/^her (\p{L}{3,}) (?:artık |şimdi )?(.{1,64}?) (\p{L}+) yerine (.{1,64}?) \3 (?:sürer|sürüyor)$/u);
+  const words = " " + question.replace(/[.,;:!?]/gu, " ") + " ";
+  if (!claim || claim[3] !== unit || !words.includes(" bir " + owner + " süresi ")) return false;
+  const noun = claim[1];
+  const suffix = /[aeıioöuü]$/u.test(noun) ? /^n[ıiuü]n$/u : /^[ıiuü]n$/u;
+  if (!owner.startsWith(noun) || !suffix.test(owner.slice(noun.length))) return false;
+  const old = duration(before), now = duration(after);
+  return old > 0 && now > 0 && old !== now && (now < old) === /^(?:iner|düşer)$/u.test(direction) &&
+    duration(claim[2]) === old && duration(claim[4]) === now;
+}
+
+// Keep the count in a mixed word/digit rubric. "N köşeye toplam X derece"
+// gives a sum over N angles, not X degrees at each vertex.
+function angleSum(a: string, key: RegExpMatchArray, question: string) {
+  const asked = question.match(/(?:^| )(?:diğer|kalan) ([\p{L}\d]+) (?:iç )?açının (?:ölçüleri )?toplamı(?: |[?.]|$)/u);
+  const claim = a.match(/^(?:(?:diğer|kalan) )?([\p{L}\d]+) (?:köşeye|açıya) toplam(?:da)? (.+?) derece (?:düşer|düşüyor)$/u);
+  const count = cardinal(key[1]);
+  return !!asked && !!claim && count > 1 && cardinal(asked[1]) === count &&
+    cardinal(claim[1]) === count && cardinal(claim[2]) === Number(key[2]);
+}
+
+// These paraphrases require the reader's independent evidence. They cannot
+// establish an answer locally by combining fragments from two different items.
+export function numericContextApproval(answer: string, point: string, question: string, student: string): boolean | undefined {
+  const a = clean(answer);
+  const time = a.includes(" yerine ") &&
+    clean(point).match(/^bir (\p{L}+) süresi (\d+(?:[.,]\d+)?) (milisaniye|saniye|dakika|saat)(?:den|dan|ten) (\d+(?:[.,]\d+)?) \3(?:ye|ya|e) (iner|düşer|çıkar|yükselir)$/u);
+  const total = /(?:köşeye|açıya) /u.test(a) &&
+    clean(point).match(/^(?:diğer|kalan) ([\p{L}\d]+) (?:iç )?açının (?:ölçüleri )?toplamı (\d+) derece(?:dir)?$/u);
+  if (!time && !total) return pairApproval(answer, point, question, student);
+  if (student.length > 480 || /[?？]/u.test(student)) return false;
+  const sentences = clean(student).split(/[.;] /u);
+  const parts = sentences.length > 1 ? sentences : clauses(student);
+  if (parts.length > 2 || parts.filter(p => p === a).length !== 1 ||
+      parts.some(p => /(?:^| )(?:değil\p{L}*|yanlış\p{L}*|hayır)(?:[ ,!]|$)/u.test(p))) return false;
+  const other = parts.find(p => p !== a) ?? "";
+  if ((time ? /(?:^| )(?:milisaniye|saniye|saat|dakika)/u : /(?:^| )derece/u).test(other)) return false;
+  return time ? changedDuration(a, time, clean(question)) : !!total && angleSum(a, total, clean(question));
+}
+
 export function provesNumericPair(text: string, points: string[], prompt: string) {
   if (points.length !== 2 || text.length > 480 || clean(points[0]) === clean(points[1])) return false;
   const parts = clauses(text);
   if (parts.length !== 2 || parts[0] === parts[1]) return false;
-  return [0, 1].some(i => numericContextApproval(parts[i], points[0], prompt, text) === true &&
-    numericContextApproval(parts[1 - i], points[1], prompt, text) === true);
+  return [0, 1].some(i => pairApproval(parts[i], points[0], prompt, text) === true &&
+    pairApproval(parts[1 - i], points[1], prompt, text) === true);
 }

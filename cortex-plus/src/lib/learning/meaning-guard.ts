@@ -267,7 +267,16 @@ export function safeApproval(answer: string, point: string, question = "", conte
   const direction = (terms: string[]) => terms.flatMap(term =>
     /^(?:artar|artıyor|yükselir|yükseliyor|artış|increases?|increasing|rises?|rising|higher)$/u.test(term) ? [1] :
     /^(?:azalır|azalıyor|düşer|düşüyor|azalma|düşüş|decreases?|decreasing|falls?|falling|lower)$/u.test(term) ? [-1] : []);
-  const left = direction(k), right = direction(g);
+  // "Birim başına daha çok nesne düşer" bir paylaştırma ifadesidir.
+  // Artış/azalışı "düşer" değil, aynı birime bağlanan karşılaştırma belirler.
+  const share = /^(?:her (\p{L}{2,}?)y?[ae]|(?:her )?(\p{L}+) başına) daha (çok|fazla|az) (\p{L}+) düşer$/u.exec(g.join(" "));
+  const left = direction(k);
+  let right = direction(g);
+  if (share && left.length === 1) {
+    const per = (share[1] || share[2]) + " başına " + share[4];
+    if (!context || !containsEvidence(question.toLocaleLowerCase("tr"), per)) return false;
+    right = [share[3] === "az" ? -1 : 1];
+  }
   if (left.length === 1 && right.length === 1 && left[0] !== right[0]) return false;
   // A written measure is also binding. Plain noun phrases such as "bir örnek"
   // cannot introduce an extra required number.

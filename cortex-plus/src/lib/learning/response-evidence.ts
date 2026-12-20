@@ -1,3 +1,4 @@
+import { compactClaims } from "./compact-claims";
 import { provesPolarityPair } from "./meaning-polarity";
 import { statementForms } from "./statement-forms";
 import { requestsSkip } from "./turn-intent";
@@ -29,6 +30,48 @@ export function asksForSupport(text: string): boolean {
   const s = normalize(text);
   return /[?？]/u.test(s) ||
     /(?:^|\s)(?:bilmiyorum|anlamadım|anlamıyorum|anlayamadım|anlayamıyorum|tekrar açıkla|bana anlat|açıklar mısın|tekrar anlat|nasıl başlarım|nereden başlayayım|çözemedim|yapamadım|yardımcı olur musun|çözümü söyleme|cevabı verme|cevabı söyleme|anlatır mısın|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|[iı] don't (?:know|understand)|[iı] do not (?:know|understand)|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
+}
+
+// Bir sınıfa üyeliğin ne doğrulanabildiği ne de dışlanabildiği soruluyorsa
+// "olabilir" kanıtın parçasıdır. İki yön, özne ve üst sınıf birlikte doğrulanır.
+function provesUncertainty(text: string, points: string[], source: string): boolean {
+  if (points.length !== 2 || text.length > 300) return false;
+  const keys = points.map(p => normalize(p).replace(/[.]$/u, ""));
+  const subject = keys.map(p => /^(\p{L}{2,}) olduğu (?:da )?kesin değildir$/u.exec(p)?.[1]).find(Boolean);
+  if (!subject || !keys.some(p => p === subject + " olmadığı da kesin değildir" || p === subject + " olmadığı kesin değildir")) return false;
+  const claim = /^(\p{L}+) (?:de|da) olabilir[,;] başka bir (\p{L}+) (?:de|da)(?: olabilir)?[.;] (?:iki|her iki) yönde de kesin (?:karar veremem|karar verilemez|konuşamam)[.]?$/u.exec(normalize(text));
+  if (!claim || claim[1] !== subject || claim[2] === subject) return false;
+  const facts = normalize(source).split(/[.!;]+/u).map(s => s.trim());
+  return facts.includes("bir " + claim[2] + " " + subject + " olabilir") &&
+    facts.some(f => f === subject + " dışındaki bir tür de olabilir" || f === "başka bir " + claim[2] + " de olabilir");
+}
+
+// Tek bir tam cümleyi kendi ölçütüne bağla. Açıklamada başka bir iddia
+// varsa ya da iki ölçüt aynı ifadeye uyuyorsa bu yoldan puan çıkarma.
+function partialStatement(text: string, points: string[], prompt: string) {
+  if (points.length !== 2 || text.length > 180) return;
+  const clause = (v: string) => normalize(v).replace(/[.]$/u, "");
+  const given = clause(text);
+  const keys = points.map(clause);
+  const subject = /^(\p{L}+) olduğuna emin olamam$/u.exec(given)?.[1];
+  const matched = keys.map(key => {
+    if (subject && keys.includes(subject + " olmadığı da kesin değildir")) return key === subject + " olduğu kesin değildir";
+    if (!/(?: değişmez| sabit kalır)$/u.test(key)) return false;
+    const noun = key.replace(/ (?:değişmez|sabit kalır)$/u, "");
+    if (/^gerçek (?:uzaklık|mesafe)$/u.test(noun)) {
+      return /(?:harita|ölçek|kroki)/u.test(normalize(prompt)) &&
+        /^(?:arazi üzerindeki|arazideki|gerçek) (?:mesafe|uzaklık) (?:değişmez|aynı kalır|sabit kalır)$/u.test(given);
+    }
+    const range = /^(\p{L}+) açıklığı$/u.exec(noun);
+    if (range) {
+      const extremes = /^en (?:yüksek|büyük) ve en (?:düşük|küçük) (\p{L}+) arasındaki fark (?:korunur|sabit kalır|değişmez)$/u.exec(given);
+      return extremes?.[1] === range[1];
+    }
+    const size = /^(\p{L}{3,}) boyutu$/u.exec(noun);
+    const same = /^(\p{L}{3,}?)n?[ıiuü]n boyutu (?:aynı|sabit)$/u.exec(given);
+    return !!size && same?.[1] === size[1];
+  });
+  if (matched.filter(Boolean).length === 1) return matched;
 }
 
 export function needsClarification(text: string): boolean {
@@ -292,7 +335,13 @@ export function explainEvidence(
   if (/^(?:seçerim|seçiyorum|seçtim|derim)$/u.test(input.at(-1) ?? "")) input.pop();
   const empty = points.map(() => false);
   const unclear = { kind: "clarify" as const, matched: empty };
-  if (!input.length || !points.length || points.length > 4 || needsClarification(text)) return unclear;
+  if (!input.length || !points.length || points.length > 4) return unclear;
+  if (needsClarification(text)) {
+    if (!rubric?.misconceptions?.length && provesUncertainty(text, points, explanation)) {
+      return { kind: "correct" as const, matched: [true, true] };
+    }
+    return unclear;
+  }
   const independent = points.length > 1 && input.length <= 48 &&
     !input.some(t => connectors.has(t) && t !== "ve" && t !== "and") ? points.map(words) : null;
   const canonical = points.map((p, i) => {
@@ -328,7 +377,10 @@ export function explainEvidence(
     if (conflict) return unclear;
     return { kind: "incorrect" as const, point: wrong.point, matched: empty };
   }
-  if (provesDerivation(text, points, prompt) || provesPolarityPair(text, points, prompt, explanation)) return { kind: "correct" as const, matched: points.map(() => true) };
+  if (provesDerivation(text, points, prompt) || provesPolarityPair(text, points, prompt, explanation) ||
+      compactClaims(text, points, prompt)) {
+    return { kind: "correct" as const, matched: points.map(() => true) };
+  }
   if (points.length === 1 && localEquivalent(input, words(points[0]), words(prompt))) {
     return { kind: "correct" as const, matched: [true] };
   }
@@ -356,6 +408,8 @@ export function explainEvidence(
   }
   const final = states.get(input.length);
   if (!final?.size) {
+    const partial = partialStatement(text, points, prompt);
+    if (partial) return { kind: "clarify" as const, matched: partial };
     // Yalnız tek ve açıkça ters bir iddiada yanlış kararı ver.
     // Soru kökünden türetilen biçimler ve birden çok yargı bu kararı veremez.
     if (!rubric?.misconceptions && points.length === 1 && contradicts(input, words(points[0]))) {

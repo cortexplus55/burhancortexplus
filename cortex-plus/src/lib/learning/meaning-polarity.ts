@@ -17,11 +17,41 @@ function belongsTo(owner: string, noun: string) {
     : /^(?:[ıiuü]n)?[ıiuü]n$/u.test(suffix);
 }
 
-function unchanged(a: string, key: string) {
+// "Aynı uzunlukta" iki parçanın birbirine eşitliği de olabilir. Önceki
+// değere gönderme, parçanın sahibi ve ölçülen özellik birlikte aranır.
+function unchanged(a: string, key: string, prompt: string) {
+  const size = /^(\p{L}{3,}) boyutu değişm(?:ez|iyor)$/u.exec(key);
+  if (size) {
+    const result = /^(\p{L}+) (?:boyutu|büyüklüğü) (?:yine )?(?:aynı|sabit) kal(?:ır|ıyor)$/u.exec(a);
+    return !!result && belongsTo(size[1], result[1]);
+  }
+  const lengths = /^(\p{L}{3,}) uzunlukları değişm(?:ez|iyor)$/u.exec(key);
+  if (lengths) {
+    const item = /^(?:bir )?(\p{L}{3,})[ıiuü] /u.exec(normalize(prompt));
+    const result = /^(\p{L}+) (\p{L}+)l(?:arı|eri) (?:yine|hâlâ) aynı uzunlukta$/u.exec(a);
+    return !!item && !!result && belongsTo(item[1], result[1]) && lengths[1] === result[2];
+  }
+  // Birim süredeki sayı korunmalı. Başka bir makine veya başka bir zaman
+  // birimi için söylenen sayı bu yargıyı kanıtlamaz.
+  const rate = /^((?:saniye|dakika|saat)[dt][ae])ki (\p{L}{3,}) sayısı değişm(?:ez|iyor)$/u.exec(key);
+  if (rate) {
+    const result = /^(\p{L}{3,}) (?:bir )?(\p{L}+) (?:yine|hâlâ) aynı sayıda (\p{L}+) (?:yapar|yapıyor)$/u.exec(a);
+    const actor = /(?:^| )sabit sayıda (\p{L}+) yapan (?:bir )?(\p{L}+)[dt][ae] /u.exec(normalize(prompt));
+    return !!result && !!actor && actor[1] === rate[2] && actor[2] === result[1] &&
+      rate[1] === result[2] && rate[2] === result[3];
+  }
   const value = /^(\p{L}{3,})( değeri)? (?:değişmez|değişmiyor)$/u.exec(key);
   if (!value) return false;
   const direct = /^(\p{L}{3,})(?: (?:göstergesi|göstergesindeki sayı|göstergesinde sayı))? (?:hep )?(?:aynı kalır|aynı kalıyor|sabit kalır|sabit kalıyor|aynıdır|aynı sayıda duruyor|aynı değeri gösterir)$/u.exec(a);
   return !!direct && (value[2] ? belongsTo(direct[1], value[1]) : direct[1] === value[1]);
+}
+
+// "Aynı değil" ancak aynı çoğul özne için "farklı" demektir.
+function comparison(a: string, key: string) {
+  const subject = /^(\p{L}{3,}l[ae]r) farklı(?:dır)?$/u.exec(key)?.[1];
+  if (!subject) return;
+  const claim = /^(\p{L}+l[ae]r)[ıi]?(?: d[ae])? (?:aynı|eşit)( değil(?:dir)?)?$/u.exec(a);
+  if (claim && claim[1] === subject) return !!claim[2];
 }
 
 const boundedIncrease = /^(\p{L}{3,}) (?:artar|artıyor|büyür) (?:ama|fakat|ancak) ([\p{L}\d]+) katına (?:çıkmaz|ulaşmaz)$/u;
@@ -51,7 +81,8 @@ function stopped(a: string, key: string, prompt: string, source: string) {
 }
 
 function samePolarity(a: string, key: string, prompt: string, source: string) {
-  return unchanged(a, key) || belowMultiple(a, key) || stopped(a, key, prompt, source);
+  return unchanged(a, key, prompt) || comparison(a, key) === true ||
+    belowMultiple(a, key) || stopped(a, key, prompt, source);
 }
 
 export function sameTurkishPolarity(answer: string, point: string, question: string, ctx: Evidence): boolean {
@@ -68,6 +99,10 @@ export function sameTurkishPolarity(answer: string, point: string, question: str
 
 export function contradictsTurkishPolarity(answer: string, point: string): boolean {
   const a = clause(answer), key = clause(point);
+  if (comparison(a, key) === false) return true;
+  // "Değişmez" ve "aynı kalmaz" iki olumsuz yüklem olsa da birbirine terstir.
+  if (/ değişm(?:ez|iyor)$/u.test(key) &&
+      / (?:aynı sayıda \p{L}+ yapm(?:az|ıyor)|(?:aynı|sabit) kalm(?:az|ıyor)|aynı(?: \p{L}+)? değil(?:dir)?)$/u.test(a)) return true;
   const keep = ongoingProcess.exec(key);
   if (keep && a.startsWith(keep[1] + " ") &&
       / (?:durur|kesilir|biter|sona erer|yapmayı (?:da )?bırakır|bırakılır)$/u.test(a)) return true;
@@ -81,8 +116,35 @@ export function contradictsTurkishPolarity(answer: string, point: string): boole
   return false;
 }
 
-function companion(a: string, key: string, source: string) {
+function companion(a: string, key: string, source: string, prompt: string) {
   if (a === key && /^\p{L}{3,}(?: \p{L}{2,})+$/u.test(a)) return true;
+  const shift = /^her (\p{L}{3,}) (?:aynı|eşit) miktarda (sağa|sola|yukarı|aşağı) kayar$/u.exec(key);
+  if (shift) {
+    const motion = /^her (?:bir )?(\p{L}+) (\p{L}+) (?:eşit|aynı) (?:mesafe|miktar) (?:gidiyor|gider|kayar|kayıyor)$/u.exec(a);
+    return !!motion && shift[1] === motion[1] && shift[2] === motion[2];
+  }
+  const half = /^(\p{L}{3,}m[ae]) süresi yarıya (?:iner|düşer)$/u.exec(key);
+  if (half) {
+    const task = /^(\p{L}+)k için (?:öncekinden|eskisinden) yarı kadar süre (?:gerekir|gerekiyor)$/u.exec(a);
+    return !!task && task[1] === half[1];
+  }
+  const duration = /^toplam süre ([\p{L}\d]+) katına (?:çıkar|yükselir)$/u.exec(key);
+  if (duration) {
+    const task = /^(\p{L}+) bitmesi ([\p{L}\d]+) (?:misli|kat) uzun (?:sürer|sürüyor)$/u.exec(a);
+    const work = /(?:^| )(\p{L}+) yükü /u.exec(normalize(prompt));
+    return !!task && !!work && belongsTo(work[1], task[1]) && factor(duration[1]) >= 2 &&
+      factor(duration[1]) === factor(task[2]);
+  }
+  // İtmenin hangi kuvvet olduğu iki cismin de bulunduğu ortam ve
+  // kaynaktaki eşitlikten doğrulanmalı. Ağırlıklar için kullanılamaz.
+  const force = /^(kaldırma|itme) kuvvetleri (?:eşit(?:tir)?|aynı(?:dır)?)$/u.exec(key);
+  if (force) {
+    const push = /^(?:ikisini de|her ikisini de) (su|sıvı) (?:aynı|eşit) kuvvetle (?:iter|itiyor)$/u.exec(a);
+    const medium = /^aynı (sıvı|su)ya (?:tamamen )?batırılan (?:\p{L}+ ){0,4}iki (?:katı )?cisim/u.exec(normalize(prompt));
+    const evidence = /(?:^| )(sıvı|su) aynı olduğundan (\p{L}+) kuvveti eşit(?:tir)?(?:[,.;!]|$)/u.exec(normalize(source));
+    return !!push && !!medium && !!evidence && evidence[2] === force[1] && medium[1] === evidence[1] &&
+      (medium[1] === "sıvı" || push[1] === medium[1]);
+  }
   const ongoing = ongoingProcess.exec(key);
   if (ongoing && a.startsWith(ongoing[1] + " ") &&
       /^(?:yapmayı )?(?:sürdürür|sürdürüyor|sürer|devam eder|devam ediyor)$/u.test(a.slice(ongoing[1].length + 1))) return true;
@@ -99,7 +161,7 @@ function companion(a: string, key: string, source: string) {
 // özneyi, farklı koşulu veya üçüncü bir savı sessizce atlama.
 export function provesPolarityPair(text: string, points: string[], prompt: string, explanation: string): boolean {
   if (points.length !== 2 || text.length > 480 || /[?？]/u.test(text)) return false;
-  if (!points.some(p => /(?:değişmez|değişmiyor|durur|kesilir|sona erer|çıkmaz|ulaşmaz)[.!]?$/u.test(p.trim()))) return false;
+  if (!points.some(p => /(?:değişmez|değişmiyor|farklı(?:dır)?|durur|kesilir|sona erer|çıkmaz|ulaşmaz)[.!]?$/u.test(p.trim()))) return false;
   const keys = points.map(clause);
   if (keys[0] === keys[1]) return false;
   const input = clause(text);
@@ -108,7 +170,7 @@ export function provesPolarityPair(text: string, points: string[], prompt: strin
     const right = input.slice(link.index + link[0].length);
     if (!left || !right || left === right) continue;
     for (const [a, b] of [[left, right], [right, left]]) {
-      if (keys.some((key, i) => samePolarity(a, key, prompt, explanation) && companion(b, keys[1 - i], explanation))) return true;
+      if (keys.some((key, i) => samePolarity(a, key, prompt, explanation) && companion(b, keys[1 - i], explanation, prompt))) return true;
     }
   }
   return false;

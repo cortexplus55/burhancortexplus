@@ -454,7 +454,8 @@ export function gradeSectionCheck(
   if ((check.type === "numerical" || check.type === "explain") && requestsSkip(text)) {
     return { ...clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin."), clarification: "skip" };
   }
-  if ((check.type === "numerical" || check.type === "explain") && needsClarification(text)) {
+  // Açıklamanın belirsizliği, sorunun kendi ölçütleriyle explainEvidence içinde değerlendirilir.
+  if (check.type === "numerical" && needsClarification(text)) {
     return clarify("Bunu puanlamadım. " + followUp(check.prompt, check.type));
   }
   if (check.type === "numerical") {
@@ -478,6 +479,7 @@ export function gradeSectionCheck(
     const evidence = explainEvidence(text, points, check.prompt, check.explanation, rubric ?? (alternatives ? { alternatives } : undefined));
     const count = evidence.matched.filter(Boolean).length;
     if (evidence.kind === "clarify") {
+      if (needsClarification(text)) return clarify("Bunu puanlamadım. " + followUp(check.prompt, "explain"));
       if (count) return { ...clarify(partialFollowUp(check.prompt, text, points.length)), clarification: "partial" };
       return clarify("Henüz puanlamadım. " + followUp(check.prompt, "explain"));
     }
