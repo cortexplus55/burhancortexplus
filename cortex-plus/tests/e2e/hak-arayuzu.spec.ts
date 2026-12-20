@@ -148,6 +148,13 @@ for (const size of WIDTHS) {
       await noOverflow(page);
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
+      await expect(usage).toBeFocused();
+      if (!mobile) {
+        await expect(page.locator(".cx-pp-panel")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".cx-pp-panel")).toBeHidden();
+        await expect(page.getByRole("button", { name: /^Profil/ })).toBeFocused();
+      }
     });
 
     test("Sınav Haftası, Sigma ve Kurucu: işaret ve teklif yok", async ({ page }) => {

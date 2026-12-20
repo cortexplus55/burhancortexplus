@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { PDFDict, PDFDocument, PDFName, StandardFonts, rgb } from "pdf-lib";
 
@@ -52,14 +53,22 @@ export async function lessonPdf(source: Source, name: string): Promise<Buffer> {
       break;
     case "03-isik-ve-fotosentez-tarama.pdf": {
       // Render the same note as an image only. A blank page would also give no_text.
-      const { createCanvas } = await import("@napi-rs/canvas");
+      const { createCanvas, GlobalFonts } = await import("@napi-rs/canvas");
+      // Headless runners can have no default fonts. Use the Turkish glyphs shipped with PDF.js.
+      const fontPath = createRequire(import.meta.url).resolve("pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf");
+      const face = GlobalFonts.registerFromPath(fontPath, "LessonScan");
+      if (!face) throw new Error("Tarama için PDF.js yazı tipi yüklenemedi.");
       const canvas = createCanvas(1100, 320);
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "white";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = "black";
-      ctx.font = "24px sans-serif";
-      light.forEach((line, i) => ctx.fillText(line, 20, 40 + i*40));
+      ctx.font = "24px LessonScan";
+      try {
+        light.forEach((line, i) => ctx.fillText(line, 20, 40 + i*40));
+      } finally {
+        GlobalFonts.remove(face);
+      }
       if (!ctx.getImageData(0, 0, canvas.width, canvas.height).data.some(value => value < 128)) {
         throw new Error("Tarama örneği boş kaldı.");
       }

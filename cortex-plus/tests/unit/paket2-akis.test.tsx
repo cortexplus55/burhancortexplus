@@ -270,6 +270,25 @@ describe("useDismiss", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("Esc her basışta yalnız üst pencereyi kapatır ve odağı bir basamak geri verir", () => {
+    render(<><DismissHarness /><DismissHarness /></>);
+    const [profile, quota] = screen.getAllByRole("button", { name: "Aç" });
+    profile.focus();
+    fireEvent.click(profile);
+    const panel = screen.getByRole("dialog");
+    quota.focus();
+    fireEvent.click(quota);
+    expect(screen.getAllByRole("dialog")).toHaveLength(2);
+    fireEvent.keyDown(window, { key: "Escape", isComposing: true });
+    expect(screen.getAllByRole("dialog")).toHaveLength(2);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBe(panel);
+    expect(document.activeElement).toBe(quota);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(profile);
+  });
+
   it("kapalıyken Esc bir şey çağırmaz", () => {
     const onClose = vi.fn();
     function Closed() {
