@@ -41,6 +41,18 @@ it("ilk cümle sonraki WAV'ın önünde gelir, ses kuyruğu kısa parçalarla ve
   }
 });
 
+it("yalnız ilk paketin sessiz başını kısaltır, ünsüzün baş payı ve sonraki durak korunur", () => {
+  const events: VoiceTurnEvent[] = [];
+  const out = voiceDelivery(true, e => events.push(e));
+  const data = Buffer.concat([Buffer.alloc(480 * 48), tone().subarray(0, 120 * 48)]);
+  for (let i = 0; i < 2; i++) out.send({ t: "audio_chunk", index: 0, pcm: data.toString("base64") });
+  out.send({ t: "audio", index: 0, streamed: true });
+  out.close();
+  const frames = events.flatMap(e => e.t === "opus" ? e.packets : []);
+  // 80 + 120 ms baş, 600 ms ikinci parça ve 20 ms kodlayıcı sonu.
+  expect(frames).toHaveLength(41);
+});
+
 it("eski oynatıcıda küçük PCM parçaları aynı sesi verir, başarısız ilk cümle diğerlerini kilitlemez", () => {
   const events: VoiceTurnEvent[] = [];
   const out = voiceDelivery(false, e => events.push(e));

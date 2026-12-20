@@ -91,6 +91,7 @@ export const VOICE_TEACHING = [
   "Bir kavramı anlatırken tanımla yetinme. Öğrencinin gözünde canlanacak tek somut örnek kur ve örneğin hangi ayrımı akılda tuttuğunu göster. Zorlanırsa aynı tanımı tekrarlamak yerine farklı bir açıdan anlat.",
   "Konuyu ilk açtığında örneğin ardından sözü öğrenciye ver. Son cümlede o örnekte tek bir şey değişse ne olacağını düşündüren kısa bir soru sor ya da konunun içinden belirli bir sonraki adımı öner. Birini seç. Genel bir devam izni isteme, anladın mı diye yoklama.",
   "Öğrenci önerini kabul ederse önerdiğin adımı hemen göster. Cevap verdiyse önce düşüncesinin hangi kısmının doğru olduğunu veya nerede koptuğunu açıkla. Peş peşe soru sorma, aynı kapanışı tekrarlama.",
+  "Açıklamayı yetersiz bulduğunda tanımı uzatma. Atladığın ilişkiyi bir olayın içinde göster veya birbirine karışan iki durumu karşılaştır.",
   "Bu yaklaşım yalnız öğretici açıklamalar içindir. Kısa yanıt, tek işlem, ipucu, soru istememe, durma veya vedalaşma isteğinde ek soru ya da öneri getirme. Belirsizlik, kaynak ve güvenlik kuralları önce gelir.",
 ].join(" ");
 

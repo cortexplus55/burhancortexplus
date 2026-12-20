@@ -430,6 +430,8 @@ describe("tur: yazıya döküm → cevap → cümle cümle ses", () => {
   it.each([
     ["Peki, şimdi bana izdüşüm ne demek onu söyle.", ""],
     ["İvme ne anlama gelir?", ""],
+    ["Bana yasama organını anlat.", ""],
+    ["Bana buharlaşma ile kaynama arasındaki farkı anlat.", ""],
     ["İkinci işlemdeki fark.", "İlk adımı mı, ikinci işlemdeki farkı mı anlatalım?"],
     ["Buna bir örnek ver.", "Konuyu biraz daha açalım mı?"],
   ])("sade tanım ve önceki açıklamanın devamı tek çağrıda gelir (%s)", async (text, previous) => {
@@ -442,7 +444,7 @@ describe("tur: yazıya döküm → cevap → cümle cümle ses", () => {
     expect(events.at(-1)?.t).toBe("done");
   });
 
-  it.each(["Güncel mevzuatta bu ifade ne demek?", "İzdüşüm ne demek, kaynak göster."])(
+  it.each(["Güncel mevzuatta bu ifade ne demek?", "İzdüşüm ne demek, kaynak göster.", "Bana güncel mevzuatı anlat."])(
     "doğrulama gereken tanımda web araması korunur (%s)", async (text) => {
       const h = turnHarness();
       await run(h, baseInput({ audioParts: [], priorText: [text] }));

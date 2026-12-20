@@ -6,6 +6,15 @@ type Write = (event: VoiceTurnEvent) => void;
 type SentenceAudio = Extract<VoiceTurnEvent, { t: "audio" }>;
 const BITRATE = 24_000;
 
+// Only shorten a near-silent prefix on the first 24 kHz block. Leave
+// 80 ms before even a quiet consonant. Never trim pauses inside speech.
+function firstSpeechBlock(pcm: Buffer) {
+  const keep = 80 * 24;
+  let at = 0;
+  while (at < keep + 400 * 24 && at * 2 + 1 < pcm.length && Math.abs(pcm.readInt16LE(at * 2)) <= 32) at++;
+  return at > keep ? pcm.subarray((at - keep) * 2) : pcm;
+}
+
 // One encoder per sentence. Bound the first line of NDJSON even if the
 // provider sends a whole second of audio in a single message.
 class SpeechEncoder {
@@ -112,7 +121,8 @@ export function voiceDelivery(requested: boolean, output: Write) {
   };
   const send: Write = event => {
     if (event.t === "audio_chunk") {
-      const data = Buffer.from(event.pcm, "base64");
+      const raw = Buffer.from(event.pcm, "base64");
+      const data = requested && event.index === 0 && firstWriteMs === null ? firstSpeechBlock(raw) : raw;
       if (opus && !current) current = encoder(event.index, 24_000);
       if (current) return current.push(data);
       for (let i = 0; i < data.length; i += 1920) {
