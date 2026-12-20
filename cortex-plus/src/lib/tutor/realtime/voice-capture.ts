@@ -214,6 +214,8 @@ export class CaptureCore {
     if (this.segment && now - this.segmentStart > CAPTURE_MAX_SEGMENT_MS) {
       const frames = this.segment;
       this.segment = null;
+      // Gönderilen son hece, sonraki parçanın başına tekrar eklenmesin.
+      this.ring = [];
       this.vad.reset();
       this.emit(frames, this.segmentStart, now, "vad");
     }

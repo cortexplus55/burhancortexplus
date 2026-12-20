@@ -78,6 +78,29 @@ describe("Bilge mikrofonu", () => {
     expect(peak(live[0]!.subarray(0, 40 * 48))).toBeGreaterThan(0);
   });
 
+  it("45 saniyeyi aşan sözde ilk parçanın sonunu yeniden göndermez", () => {
+    const rate = 16_000;
+    const turns: CapturedSegment[] = [];
+    let sent = 0;
+    const mic = new CaptureCore(rate, {
+      onSpeechStart: () => undefined,
+      onSpeechAudio: bytes => { sent += bytes.byteLength; },
+      onSegment: part => turns.push(part),
+    });
+    const frames = [syllable(rate, 0.016), syllable(rate, 0.025)];
+    const duration = 46_000;
+    for (let t = 0; t < duration; t += 40) mic.process(frames[(t / 40) % 2]!, t + 40);
+    // 24 kHz akışta her örnek tam bir kez yer almalı.
+    expect(sent / 48).toBe(duration);
+    const silence = syllable(rate, 0);
+    for (let t = duration; t < duration + 1800; t += 40) mic.process(silence, t + 40);
+    expect(turns).toHaveLength(2);
+    // 16 kHz dosyalarda yalnızca son sessizlik payı kalır.
+    const recorded = turns.reduce((ms, part) => ms + (part.wav.byteLength - 44) / 32, 0);
+    expect(recorded).toBeGreaterThanOrEqual(duration);
+    expect(recorded).toBeLessThanOrEqual(duration + 340);
+  });
+
   it("mikrofon kapanmadan önceki ve hoparlörden gelen zayıf sesi ön paya eklemez", () => {
     for (const mode of ["mute", "echo"]) {
       const mic = microphone(16_000);
