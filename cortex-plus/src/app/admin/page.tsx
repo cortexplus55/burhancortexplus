@@ -17,7 +17,8 @@ import { loadCockpit } from "@/lib/admin/cockpit";
 import { loadGrowthFunnel } from "@/lib/admin/funnel";
 import { loadVoiceCockpit } from "@/lib/admin/voice-cockpit";
 import { loadStoreTrialCockpit } from "@/lib/admin/store-trial-cockpit";
-import { spendKurus, WINDOW_KEYS, WINDOW_LABEL, type WindowCounts } from "@/lib/admin/cockpit-math";
+import { completeSpendUsd, formatUsd } from "@/lib/admin/finance-math";
+import { WINDOW_KEYS, WINDOW_LABEL, type WindowCounts } from "@/lib/admin/cockpit-math";
 import { formatDate, formatNumber, formatTry } from "@/lib/format";
 import { reportReasonLabel, type ReportReason } from "@/lib/learning/question-report/copy";
 import { statusLabel as rawStatusLabel } from "@/lib/admin/status-labels";
@@ -26,21 +27,13 @@ export const metadata = { title: "Yönetim · Ana Kokpit" };
 /** "Reddet ve yeniden ürettir" bir model çağrısı yapar (~20 sn); Hobby planının tavanı. */
 export const maxDuration = 60;
 
-function usd(value: number): string {
-  return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function pct(value: number | null): string {
-  return value == null ? "—" : `%${value}`;
-}
-
-function CountRow({ label, counts, format = formatNumber }: { label: string; counts: WindowCounts; format?: (value: number) => string }) {
+function CountRow({ label, counts, format = formatNumber }: { label: string; counts: WindowCounts | undefined; format?: (value: number) => string }) {
   return (
     <tr>
       <td>{label}</td>
       {WINDOW_KEYS.map((key) => (
         <td key={key} className="adm-num">
-          {format(counts[key])}
+          {counts ? format(counts[key]) : "—"}
         </td>
       ))}
     </tr>
@@ -67,17 +60,22 @@ export default async function AdminPage() {
   ]);
 
   const { growth, conversions, economics, reports, quarantine, superseded, breaker, failed } = cockpit;
-  const spendTodayKurus = spendKurus(economics.spendToday?.usd ?? null, economics.usdTry.rate);
-  const spendMonthKurus = spendKurus(economics.spendMonth?.usd ?? null, economics.usdTry.rate);
+  const { collection, spendToday, spendMonth } = economics;
+  const todayUsd = completeSpendUsd(spendToday);
+  const monthUsd = completeSpendUsd(spendMonth);
 
   const stats = [
     { label: "Bugün yeni kayıt", value: formatNumber(growth.signups.today), hint: `Toplam ${formatNumber(growth.totalUsers)} kullanıcı · son 7 günde ${formatNumber(growth.signups.week)}` },
     { label: "Bugün aktif öğrenci", value: formatNumber(growth.activeStudents.today), hint: `Son 30 günde ${formatNumber(growth.activeStudents.month)} farklı öğrenci etkinlik açtı` },
-    { label: "Son 30 gün gelir", value: formatTry(conversions.revenueKurus.month), hint: `Bugün ${formatTry(conversions.revenueKurus.today)} · ${formatNumber(conversions.paid.month)} başarılı ödeme` },
+    {
+      label: "Son 30 gün net tahsilat",
+      value: collection ? formatTry(collection.netKurus.month) : "—",
+      hint: collection ? `Bugün ${formatTry(collection.netKurus.today)} · iadeler düşüldü` : "Tahsilat veya iade verisi eksik",
+    },
     {
       label: "Bugün OpenAI gideri",
-      value: economics.spendToday ? usd(economics.spendToday.usd) : "okunamadı",
-      hint: economics.spendMonth ? `Son 30 gün ${usd(economics.spendMonth.usd)} · ${formatNumber(economics.spendMonth.calls)} çağrı` : "Son 30 gün okunamadı",
+      value: todayUsd == null ? "—" : formatUsd(todayUsd),
+      hint: monthUsd == null ? "Son 30 günün gider verisi eksik" : `Son 30 gün ${formatUsd(monthUsd)} · ${formatNumber(spendMonth?.calls ?? 0)} çağrı`,
     },
   ];
 
@@ -104,17 +102,17 @@ export default async function AdminPage() {
         </div>
       ) : null}
 
-      <AdminCard title="Büyüme ve dönüşüm" desc="Üç pencere aynı sorgudan; Türkiye günüyle. Dönüşüm = başarılı ödeme; 'ilk kez ödeyen' ücretsizden ücretliye geçiştir." bodyless>
+      <AdminCard title="Büyüme ve dönüşüm" desc="Dönüşümde yalnızca Ödendi durumundaki işlemler sayılır. Net tahsilatta iadeler kaydedildikleri gün düşülür. Günler Türkiye saatine göredir." bodyless>
         <AdminTableFrame columns={["Ölçü", ...WINDOW_KEYS.map((key) => WINDOW_LABEL[key])]}>
           <CountRow label="Yeni kayıt" counts={growth.signups} />
           <CountRow label="Aktif öğrenci (etkinlik açan)" counts={growth.activeStudents} />
-          <CountRow label="Başarılı ödeme" counts={conversions.paid} />
-          <CountRow label="İlk kez ödeyen (ücretsiz → ücretli)" counts={conversions.firstTime} />
-          {conversions.byPlan.map((plan) => (
+          <CountRow label="Başarılı ödeme" counts={conversions?.paid} />
+          <CountRow label="İlk kez ödeyen (ücretsiz → ücretli)" counts={failed.includes("önceki ödemeler") ? undefined : conversions?.firstTime} />
+          {conversions?.byPlan.map((plan) => (
             <CountRow key={plan.slug} label={`· ${plan.label}`} counts={plan.counts} />
           ))}
-          <CountRow label="Veli ödemesi (velime ödeme bağlantısı ya da veli hesabı)" counts={conversions.parentLink} />
-          <CountRow label="Gelir" counts={conversions.revenueKurus} format={formatTry} />
+          <CountRow label="Veli ödemesi (velime ödeme bağlantısı ya da veli hesabı)" counts={failed.includes("veli ödemesi kaydı") ? undefined : conversions?.parentLink} />
+          <CountRow label="Net tahsilat" counts={collection?.netKurus} format={formatTry} />
         </AdminTableFrame>
       </AdminCard>
 
@@ -125,50 +123,23 @@ export default async function AdminPage() {
       <StoreTrialCard trial={storeTrial} />
 
       <AdminCard
-        title="Birim ekonomisi (kâr / zarar)"
-        desc="OpenAI gideri kullanım kayıtları ve model fiyat tablosundan hesaplanır; gelir başarılı ödemelerden. Marj için kur gerekir."
+        title="Tahsilat ve OpenAI gideri"
+        desc="Net tahsilat, alınan ödemelerden iadeler düşülerek hesaplanır. OpenAI gideri kullanım kayıtlarına göre tahmin edilir."
         actions={isFounder ? <FxRateForm current={economics.usdTry.rate} isDefault={economics.usdTry.source === "default"} /> : undefined}
         bodyless
       >
-        <AdminTableFrame columns={["", "Bugün", "Son 30 gün"]}>
-          <tr>
-            <td>OpenAI gideri</td>
-            <td className="adm-num">{economics.spendToday ? usd(economics.spendToday.usd) : "—"}</td>
-            <td className="adm-num">{economics.spendMonth ? usd(economics.spendMonth.usd) : "—"}</td>
-          </tr>
-          <tr>
-            <td>Gider (TL, kurla)</td>
-            <td className="adm-num">{spendTodayKurus == null ? "—" : formatTry(spendTodayKurus)}</td>
-            <td className="adm-num">{spendMonthKurus == null ? "—" : formatTry(spendMonthKurus)}</td>
-          </tr>
-          <tr>
-            <td>Gelir (TL)</td>
-            <td className="adm-num">{formatTry(conversions.revenueKurus.today)}</td>
-            <td className="adm-num">{formatTry(conversions.revenueKurus.month)}</td>
-          </tr>
-          <tr>
-            <td>Net kâr marjı</td>
-            <td className="adm-num">{pct(economics.marginToday)}</td>
-            <td className="adm-num">{pct(economics.marginMonth)}</td>
-          </tr>
-          {economics.spendMonth?.byModel.slice(0, 4).map((model) => (
-            <tr key={model.model}>
-              <td className="text-[var(--adm-muted)]">· {model.model}</td>
-              <td className="adm-num text-[var(--adm-muted)]">{formatNumber(economics.spendToday?.byModel.find((row) => row.model === model.model)?.calls ?? 0)} çağrı</td>
-              <td className="adm-num text-[var(--adm-muted)]">{usd(model.usd)} · {formatNumber(model.calls)} çağrı</td>
-            </tr>
-          ))}
-        </AdminTableFrame>
-        {economics.usdTry.source === "default" ? (
-          <p className="px-5 py-3 text-xs text-[var(--adm-muted)]">
-            Kur girilmedi: marj varsayılan 1 USD = {economics.usdTry.rate} TL ile hesaplanıyor. Güncel kuru yukarıdaki kutuya yazınca bu satır kalkar.
-          </p>
-        ) : null}
-        {economics.spendMonth?.unpricedCalls ? (
-          <p className="px-5 py-3 text-xs text-[var(--adm-muted)]">
-            {formatNumber(economics.spendMonth.unpricedCalls)} çağrının modeli fiyat tablosunda yok; gider o kadar eksik. <Link href="/admin/maliyetler" className="underline">Maliyetler</Link>
-          </p>
-        ) : null}
+        <div className="space-y-2 px-5 py-3 text-xs text-[var(--adm-muted)]">
+          <Link href="/admin/maliyetler" className="adm-btn">
+            Tahsilat, iade ve gider dökümü
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </Link>
+          {economics.usdTry.source === "default" ? (
+            <p>Güncel kur girilmedi. Dolar giderleri için 1 USD = {economics.usdTry.rate} TL kullanılıyor.</p>
+          ) : null}
+          {spendMonth?.unpricedCalls || spendToday?.unpricedCalls ? (
+            <p>Fiyatı bilinmeyen çağrıların bulunduğu dönemlerin toplam OpenAI gideri gösterilmiyor.</p>
+          ) : null}
+        </div>
         <div className="border-t border-[var(--adm-line)] px-5 py-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium">Günlük harcama sigortası</span>
@@ -181,7 +152,7 @@ export default async function AdminPage() {
             )}
             {breaker ? (
               <span className="text-xs text-[var(--adm-muted)]">
-                Bugün {usd(breaker.spentUsd ?? 0)} / tavan {usd(breaker.cap.capUsd)} · tavan aşılınca ücretsiz hesapların model çağrısı durur, hazır müfredat ve Plus sürer
+                Bugün {breaker.spentUsd == null || spendToday?.unpricedCalls ? "—" : formatUsd(breaker.spentUsd)} / tavan {formatUsd(breaker.cap.capUsd)} · tavan aşılınca ücretsiz hesapların model çağrısı durur, hazır müfredat ve Plus sürer
               </span>
             ) : null}
           </div>

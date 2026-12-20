@@ -221,8 +221,8 @@ export default async function FounderCockpitPage({
       ) : null}
       {failed.length ? (
         <AdminNote tone="warn">
-          Şu kaynaklar okunamadı, ilgili satırlar eksik olabilir:{" "}
-          {failed.join(", ")}.
+          Okunamayan kaynaklar: {failed.join(", ")}. Eksik dönemlerin finansal
+          toplamları ve vergi tahminleri gizlendi.
         </AdminNote>
       ) : null}
 
@@ -249,43 +249,47 @@ export default async function FounderCockpitPage({
       </section>
 
       <div className="adm-stats">
-        <div className="adm-stat">
-          <span className="adm-stat-label">
-            Brüt ciro · {periodLabelOf(month)}
-          </span>
-          <span className="adm-stat-value">
-            {formatTry(finance.grossKurus)}
-          </span>
-          <span className="adm-stat-hint">
-            {formatNumber(finance.paymentCount)} ödeme, KDV dahil
-            {finance.refundKurus
-              ? ` · iade −${formatTry(finance.refundKurus)}`
-              : ""}
-          </span>
-        </div>
-        <div className="adm-stat">
-          <span className="adm-stat-label">Vergi kasasına ayır</span>
-          <span className="adm-stat-value">
-            {formatTry(finance.taxVaultKurus)}
-          </span>
-          <span className="adm-stat-hint">
-            1 No.lu KDV + 2 No.lu KDV +{" "}
-            {finance.incomeTaxLabel.toLocaleLowerCase("tr")}
-          </span>
-        </div>
-        <div className="adm-stat">
-          <span className="adm-stat-label">Gerçek harcanabilir net kâr</span>
-          <span
-            className={`adm-stat-value${finance.spendableNetKurus < 0 ? " adm-kokpit-negative" : ""}`}
-          >
-            {finance.spendableNetKurus < 0
-              ? `−${formatTry(-finance.spendableNetKurus)}`
-              : formatTry(finance.spendableNetKurus)}
-          </span>
-          <span className="adm-stat-hint">
-            Komisyon, yurt dışı faturalar ve vergi kasası düşüldükten sonra
-          </span>
-        </div>
+        {finance ? (
+          <>
+            <div className="adm-stat">
+              <span className="adm-stat-label">
+                Brüt ciro · {periodLabelOf(month)}
+              </span>
+              <span className="adm-stat-value">
+                {formatTry(finance.grossKurus)}
+              </span>
+              <span className="adm-stat-hint">
+                {formatNumber(finance.paymentCount)} ödeme, KDV dahil
+                {finance.refundKurus
+                  ? ` · iade −${formatTry(finance.refundKurus)}`
+                  : ""}
+              </span>
+            </div>
+            <div className="adm-stat">
+              <span className="adm-stat-label">Vergi kasasına ayır</span>
+              <span className="adm-stat-value">
+                {formatTry(finance.taxVaultKurus)}
+              </span>
+              <span className="adm-stat-hint">
+                1 No.lu KDV + 2 No.lu KDV +{" "}
+                {finance.incomeTaxLabel.toLocaleLowerCase("tr")}
+              </span>
+            </div>
+            <div className="adm-stat">
+              <span className="adm-stat-label">Gerçek harcanabilir net kâr</span>
+              <span
+                className={`adm-stat-value${finance.spendableNetKurus < 0 ? " adm-kokpit-negative" : ""}`}
+              >
+                {finance.spendableNetKurus < 0
+                  ? `−${formatTry(-finance.spendableNetKurus)}`
+                  : formatTry(finance.spendableNetKurus)}
+              </span>
+              <span className="adm-stat-hint">
+                Komisyon, yurt dışı faturalar ve vergi kasası düşüldükten sonra
+              </span>
+            </div>
+          </>
+        ) : null}
         <div className="adm-stat" data-level={budget.level}>
           <span className="adm-stat-label">Bugünkü OpenAI harcaması</span>
           <span className="adm-stat-value">
@@ -388,106 +392,112 @@ export default async function FounderCockpitPage({
         actions={
           <>
             <MonthPicker month={month} options={monthOptions(currentMonth)} />
-            <a
-              className="adm-btn adm-kokpit-csv"
-              href={`/api/admin/kokpit/export?month=${encodeURIComponent(month)}`}
-            >
-              Mali müşavir paketi (CSV)
-            </a>
+            {finance ? (
+              <a
+                className="adm-btn adm-kokpit-csv"
+                href={`/api/admin/kokpit/export?month=${encodeURIComponent(month)}`}
+              >
+                Mali müşavir paketi (CSV)
+              </a>
+            ) : null}
           </>
         }
         bodyless
       >
-        <AdminTableFrame columns={["Kalem", "Tutar"]}>
-          <FinanceRow
-            label="Brüt tahsilat (KDV dahil)"
-            value={formatTry(finance.grossKurus)}
-            hint={`${formatNumber(finance.paymentCount)} ödeme`}
-          />
-          <FinanceRow
-            label="İadeler"
-            value={
-              finance.refundKurus
-                ? `−${formatTry(finance.refundKurus)}`
-                : formatTry(0)
-            }
-          />
-          <FinanceRow
-            label="Net tahsilat"
-            value={formatTry(finance.netCollectedKurus)}
-            strong
-          />
-          <FinanceRow
-            label="KDV hariç net satış"
-            value={formatTry(finance.netSalesKurus)}
-          />
-          <FinanceRow
-            label="Satışlardaki KDV (hesaplanan)"
-            value={formatTry(finance.outputVatKurus)}
-          />
-          <FinanceRow
-            label="PayTR komisyonu"
-            value={formatTry(finance.commissionKurus)}
-            hint={`Komisyon faturasının KDV'si: ${formatTry(finance.commissionVatKurus)} (indirilir)`}
-          />
-          <FinanceRow
-            label="Yurt dışı API ve bulut giderleri"
-            value={formatTry(finance.foreignKurus)}
-            hint={`${formatUsd(finance.foreignUsd)} · ${bundle.expenses.length} fatura · kur 1 USD = ${settings.usdTryRate.toLocaleString("tr-TR")} TL`}
-          />
-          {bundle.liveOpenAiUsd != null ? (
+        {finance ? (
+          <AdminTableFrame columns={["Kalem", "Tutar"]}>
             <FinanceRow
-              label="Bu ayın canlı OpenAI kullanımı"
-              value={formatUsd(bundle.liveOpenAiUsd)}
-              hint="OpenAI faturası girilene kadar planlama için; hesaba katılmaz."
+              label="Brüt tahsilat (KDV dahil)"
+              value={formatTry(finance.grossKurus)}
+              hint={`${formatNumber(finance.paymentCount)} ödeme`}
             />
-          ) : null}
-          <FinanceRow
-            label="2 No.lu KDV (sorumlu sıfatıyla)"
-            value={formatTry(finance.kdv2Kurus)}
-          />
-          <FinanceRow
-            label="İndirilecek KDV"
-            value={formatTry(finance.deductibleVatKurus)}
-            hint="2 No.lu KDV + komisyon KDV'si"
-          />
-          <FinanceRow
-            label="1 No.lu KDV (ödenecek)"
-            value={formatTry(finance.kdv1PayableKurus)}
-            hint={
-              finance.vatCarryForwardKurus
-                ? `Sonraki aya devreden KDV: ${formatTry(finance.vatCarryForwardKurus)}`
-                : undefined
-            }
-          />
-          <FinanceRow
-            label="Vergi öncesi kâr"
-            value={
-              finance.profitBeforeTaxKurus < 0
-                ? `−${formatTry(-finance.profitBeforeTaxKurus)}`
-                : formatTry(finance.profitBeforeTaxKurus)
-            }
-          />
-          <FinanceRow
-            label={finance.incomeTaxLabel}
-            value={formatTry(finance.incomeTaxKurus)}
-            hint={`Oran %${Math.round(finance.incomeTaxRate * 100)}; zarar ayında 0`}
-          />
-          <FinanceRow
-            label="Vergi kasasına ayır"
-            value={formatTry(finance.taxVaultKurus)}
-            strong
-          />
-          <FinanceRow
-            label="Gerçek harcanabilir net kâr"
-            value={
-              finance.spendableNetKurus < 0
-                ? `−${formatTry(-finance.spendableNetKurus)}`
-                : formatTry(finance.spendableNetKurus)
-            }
-            strong
-          />
-        </AdminTableFrame>
+            <FinanceRow
+              label="İadeler"
+              value={
+                finance.refundKurus
+                  ? `−${formatTry(finance.refundKurus)}`
+                  : formatTry(0)
+              }
+            />
+            <FinanceRow
+              label="Net tahsilat"
+              value={formatTry(finance.netCollectedKurus)}
+              strong
+            />
+            <FinanceRow
+              label="KDV hariç net satış"
+              value={formatTry(finance.netSalesKurus)}
+            />
+            <FinanceRow
+              label="Satışlardaki KDV (hesaplanan)"
+              value={formatTry(finance.outputVatKurus)}
+            />
+            <FinanceRow
+              label="PayTR komisyonu"
+              value={formatTry(finance.commissionKurus)}
+              hint={`Komisyon faturasının KDV'si: ${formatTry(finance.commissionVatKurus)} (indirilir)`}
+            />
+            <FinanceRow
+              label="Yurt dışı API ve bulut giderleri"
+              value={formatTry(finance.foreignKurus)}
+              hint={`${formatUsd(finance.foreignUsd)} · ${bundle.expenses.length} fatura · kur 1 USD = ${settings.usdTryRate.toLocaleString("tr-TR")} TL`}
+            />
+            {bundle.liveOpenAiUsd != null ? (
+              <FinanceRow
+                label="Bu ayın canlı OpenAI kullanımı"
+                value={formatUsd(bundle.liveOpenAiUsd)}
+                hint="OpenAI faturası girilene kadar planlama için; hesaba katılmaz."
+              />
+            ) : null}
+            <FinanceRow
+              label="2 No.lu KDV (sorumlu sıfatıyla)"
+              value={formatTry(finance.kdv2Kurus)}
+            />
+            <FinanceRow
+              label="İndirilecek KDV"
+              value={formatTry(finance.deductibleVatKurus)}
+              hint="2 No.lu KDV + komisyon KDV'si"
+            />
+            <FinanceRow
+              label="1 No.lu KDV (ödenecek)"
+              value={formatTry(finance.kdv1PayableKurus)}
+              hint={
+                finance.vatCarryForwardKurus
+                  ? `Sonraki aya devreden KDV: ${formatTry(finance.vatCarryForwardKurus)}`
+                  : undefined
+              }
+            />
+            <FinanceRow
+              label="Vergi öncesi kâr"
+              value={
+                finance.profitBeforeTaxKurus < 0
+                  ? `−${formatTry(-finance.profitBeforeTaxKurus)}`
+                  : formatTry(finance.profitBeforeTaxKurus)
+              }
+            />
+            <FinanceRow
+              label={finance.incomeTaxLabel}
+              value={formatTry(finance.incomeTaxKurus)}
+              hint={`Oran %${Math.round(finance.incomeTaxRate * 100)}; zarar ayında 0`}
+            />
+            <FinanceRow
+              label="Vergi kasasına ayır"
+              value={formatTry(finance.taxVaultKurus)}
+              strong
+            />
+            <FinanceRow
+              label="Gerçek harcanabilir net kâr"
+              value={
+                finance.spendableNetKurus < 0
+                  ? `−${formatTry(-finance.spendableNetKurus)}`
+                  : formatTry(finance.spendableNetKurus)
+              }
+              strong
+            />
+          </AdminTableFrame>
+        ) : (
+          <AdminNote tone="warn">Bu ayın verileri eksik. Döküm ve CSV için yeniden dene.</AdminNote>
+        )}
       </AdminCard>
 
       <AdminCard
