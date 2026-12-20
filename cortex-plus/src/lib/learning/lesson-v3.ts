@@ -357,12 +357,14 @@ export function lessonFactText(lesson: Pick<LessonV3Object, "screens" | "summary
  * Kayıttaki görsel sahne de okunurken denetlenir: dersin doğrulanmış içeriği ya da kaynak düzeltmesiyle çelişen
  * sahne düşer (ders sahnesiz açılır). Yeni üretimde aynı denetim yayımdan önce çalışır.
  */
-export function dropContradictingScenes<T extends Pick<LessonV3Object, "screens" | "summary" | "sourceCorrectionWarning">>(lesson: T): T {
+export function dropContradictingScenes<T extends Pick<LessonV3Object, "screens" | "summary" | "sourceCorrectionWarning" | "academicDomain"> & { title?: string }>(lesson: T): T {
   if (!lesson.screens.some((screen) => screen.blocks.some((block) => block.type === "visual_scene"))) return lesson;
   const context = { lessonText: lessonFactText(lesson), sourceCorrection: lesson.sourceCorrectionWarning ?? null };
   let changed = false;
   const screens = lesson.screens.map((screen) => {
-    const blocks = screen.blocks.filter((block) => block.type !== "visual_scene" || checkSceneRelations(block.scene, context).ok);
+    const blocks = screen.blocks.filter((block) => block.type !== "visual_scene" || checkSceneRelations(block.scene, {
+      ...context, domain: lesson.academicDomain ?? block.academicDomain, subject: [lesson.title, screen.concept, screen.heading].join(" "),
+    }).ok);
     if (blocks.length === screen.blocks.length) return screen;
     changed = true;
     return { ...screen, blocks };

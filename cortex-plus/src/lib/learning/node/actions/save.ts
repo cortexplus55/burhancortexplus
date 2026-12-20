@@ -17,18 +17,23 @@ export async function saveAction(context: NodeContext): Promise<NextResponse> {
     return errorResponse(400, "invalid_input");
   }
   // Kilitli sorunun cevabı değişmez (sürüm denetimi araya giren yazımı zaten reddeder).
-  const { data: current } = await service
+  const { data: current, error: lookupError } = await service
     .from("exam_prep_node_attempts")
     .select("answers")
     .eq("id", attemptId)
     .eq("user_id", userId)
+    .eq("node_id", context.nodeId)
+    .eq("exam_prep_id", context.prepId)
     .maybeSingle();
+  if (lookupError || !current) return errorResponse(503, "attempt_lookup_failed");
+  const answers = { ...applyAnswerLocks((current?.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}) };
+  delete answers.__lessonMeaningV1;
   const saved = await saveAnswersRpc(service, {
     userId,
     attemptId,
     generationId,
     expectedVersion: contentVersion,
-    answers: applyAnswerLocks((current?.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}),
+    answers,
     cursorIndex: parsed.data.cursorIndex,
   });
   if (!saved.ok) {

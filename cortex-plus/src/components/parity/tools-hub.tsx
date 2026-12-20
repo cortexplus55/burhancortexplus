@@ -128,12 +128,15 @@ function ToolsTabs({ studios, tools }: { studios: ReactNode; tools: ReactNode })
 }
 
 export function ToolsHub({
+  lesson,
   deck,
   gated = false,
   cram = null,
   studioHrefs = {},
   tabs = false,
 }: {
+  lesson?: { title: string; page: number; evidence: string; reason?: string; href: string;
+    card?: { prompt: string; solution: string } } | null;
   deck?: { dueCount: number; total: number };
   gated?: boolean;
   /** Son hazırlığın sınav sabahı kâğıdı (15 Kasım 2026); hazırlık yoksa kart yok. */
@@ -162,6 +165,31 @@ export function ToolsHub({
       title="Bugün nasıl çalışmak istersin?"
       lead="Bir stüdyo seç; konunu yaz ya da belgeni seç, saniyeler içinde hazır."
     >
+      {lesson && <a href={lesson.href} className="tools-deck" data-study-lesson>
+        <span className="tools-deck-text">
+          <strong>{lesson.title} · s.&nbsp;{lesson.page}</strong>
+          <span>{lesson.evidence}</span>
+          <span>{lesson.reason}</span>
+        </span>
+        <span className="tools-deck-go">Derse dön</span>
+      </a>}
+      {lesson?.card && (
+        <section className="tools-deck" data-study-card aria-label="Dersin bilgi kartı">
+          <div className="tools-deck-text">
+            <strong>Bilgi kartı · s. {lesson.page}</strong>
+            <p>{lesson.card.prompt}</p>
+            <details onToggle={event => {
+              // Keep the revealed solution above the fixed mobile composer.
+              const panel = event.currentTarget;
+              if (panel.open) panel.closest("[data-study-card]")?.scrollIntoView({block: "center", behavior: "instant"});
+            }}>
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold">Kartın çözümü</summary>
+              <p>{lesson.card.solution}</p>
+            </details>
+            <span>Bu tekrar ilerlemeni veya sonucunu değiştirmez.</span>
+          </div>
+        </section>
+      )}
 
       {tabs ? (
         <ToolsTabs

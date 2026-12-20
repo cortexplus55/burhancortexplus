@@ -50,6 +50,7 @@ export class CaptureCore {
   private held = false;
   private tailUntil: number | null = null;
   private pttStart = 0;
+  private pttAudible = false;
   private readonly vad = new EnergyVad();
   private level = 0;
 
@@ -90,7 +91,10 @@ export class CaptureCore {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (muted && this.mode === "vad") {
+    if (muted) {
+      this.level = 0;
+      this.held = false;
+      this.tailUntil = null;
       this.segment = null;
       this.ring = [];
       this.vad.reset();
@@ -99,7 +103,9 @@ export class CaptureCore {
 
   /** Bas-konuş: basıldı. Kayıt bu kareden başlar (öncesi yok). */
   pressStart(now: number): void {
-    if (this.mode !== "ptt") return;
+    if (this.mode !== "ptt" || this.muted || this.held) return;
+    this.finishPress(now);
+    this.pttAudible = false;
     this.held = true;
     this.tailUntil = null;
     this.pttStart = now;
@@ -121,7 +127,11 @@ export class CaptureCore {
     const rms = this.muted ? 0 : rmsOf(samples);
     this.level = Math.min(1, rms * 3.2);
     if (this.mode === "ptt") {
-      this.processPtt(frame, now);
+      if (this.muted || (!this.held && this.tailUntil === null)) return;
+      // Tam sessizlikte ses tanımaya sahte bir söz göndermeyelim.
+      if (rms > 0.0001) this.pttAudible = true;
+      this.segment?.push(frame);
+      if (this.tailUntil !== null && now >= this.tailUntil) this.finishPress(now);
       return;
     }
     if (this.muted) return;
@@ -153,20 +163,18 @@ export class CaptureCore {
     }
   }
 
-  private processPtt(frame: Frame, now: number): void {
-    if (!this.held && this.tailUntil === null) return;
-    this.segment?.push(frame);
-    if (this.tailUntil !== null && now >= this.tailUntil) {
-      const frames = this.segment ?? [];
-      const pressed = this.tailUntil - VOICE_PTT_TAIL_MS - this.pttStart;
-      this.segment = null;
-      this.tailUntil = null;
-      if (pressed < REALTIME_PTT_MIN_MS || !frames.length) {
-        this.callbacks.onDiscard?.();
-        return;
-      }
-      this.emit(frames, this.segmentStart, now, "ptt");
+  /** Son heceyi beklerken ses kareleri durursa zamanlayıcı da kaydı tamamlayabilir. */
+  finishPress(now: number): void {
+    if (this.tailUntil === null) return;
+    const frames = this.segment ?? [];
+    const pressed = this.tailUntil - VOICE_PTT_TAIL_MS - this.pttStart;
+    this.segment = null;
+    this.tailUntil = null;
+    if (pressed < REALTIME_PTT_MIN_MS || !frames.length || !this.pttAudible) {
+      this.callbacks.onDiscard?.();
+      return;
     }
+    this.emit(frames, this.segmentStart, now, "ptt");
   }
 
   private emit(frames: Frame[], startedAt: number, endedAt: number, source: "vad" | "ptt"): void {

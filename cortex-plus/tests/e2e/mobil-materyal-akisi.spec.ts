@@ -212,3 +212,74 @@ test.describe("PR-6 '+' sayfası: uygulamada akış, web'de bugünkü stüdyo", 
     });
   });
 });
+
+test.describe("dar ekranda öğretmenle sesli ve yazılı iletişim", () => {
+  test.use({
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1 CortexPlusApp/1 (ios)",
+    viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, colorScheme: "dark",
+  });
+
+  test("öğretmen üst çubuğunda sayaçlar ve bildirim çanı dar ekranda kesilmez", async ({ page }) => {
+    await prepare(page);
+    await open(page, "/e2e/mobil/ogretmen");
+    const header = page.locator("header.cx-home-top");
+    const bell = header.locator(".cx-bell-btn");
+    await expect(bell).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(async () => { await document.fonts.ready; });
+    for (const width of [390, 380, 379, 360, 320]) {
+      await page.setViewportSize({ width, height: 568 });
+      // Kabuk taşmayı gizliyor. Sayfanın scrollWidth değeri ve toBeVisible tek başına yeterli değil.
+      await expect.poll(() => header.evaluate((top) => {
+        const logo = top.querySelector(".cx-home-logo")!;
+        const streak = top.querySelector(".cx-home-streak")!;
+        const credits = top.querySelector(".cx-home-credits")!;
+        const button = top.querySelector(".cx-bell-btn")!;
+        const values = [streak.querySelector("span")!, credits.querySelector(".cx-home-credits-num")!];
+        const original = values.map(node => node.textContent);
+        const fits = () => {
+          const boxes = [logo, streak, credits, button].map(node => node.getBoundingClientRect());
+          const ring = boxes[3];
+          const hit = document.elementFromPoint(ring.right - 6, ring.top + ring.height / 2);
+          return button.contains(hit) && ring.right + 4 <= document.documentElement.clientWidth &&
+            boxes.every((box, i) => box.left >= 0 && box.width >= 44 && box.height >= 44 &&
+              boxes.slice(0, i).every(other => other.right <= box.left || other.bottom <= box.top ||
+                other.left >= box.right || other.top >= box.bottom));
+        };
+        if (!fits()) return "normal sayaçlar";
+        try {
+          values[0].textContent = "365";
+          values[1].textContent = "1200";
+          return fits() ? "tamam" : "uzun sayaçlar";
+        } finally {
+          values.forEach((node, i) => { node.textContent = original[i]; });
+        }
+      }), { message: `${width} px üst çubuk` }).toBe("tamam");
+    }
+    await bell.tap();
+    await expect(bell).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".cx-bell-panel")).toBeVisible();
+  });
+
+  test("320 pikselde dosya ipucu kesilmez, yazı temizlenince konuşma düğmesi geri gelir", async ({ page }) => {
+    await prepare(page);
+    await open(page, "/e2e/mobil/ogretmen");
+    const box = page.locator("textarea.cx-v3-input");
+    const talk = page.locator('.cx-v3-action[data-mode="talk"]');
+    await expect(talk).toBeVisible({ timeout: 30_000 });
+    await expect(box).toHaveAttribute("placeholder", /fotoğraf.+PDF/);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await expect.poll(() => box.evaluate(input => {
+      const style = getComputedStyle(input);
+      const usable = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+      return usable >= ctx.measureText("Sorunu yaz,").width && input.scrollHeight <= input.clientHeight + 1;
+    })).toBe(true);
+    expect(await talk.evaluate(button => button.clientHeight >= 44 && button.scrollWidth <= button.clientWidth + 1)).toBe(true);
+    await box.fill("Başka bir örnek verir misin?");
+    await expect(page.locator('.cx-v3-action[data-mode="send"]')).toBeVisible();
+    await expect(box).toHaveValue("Başka bir örnek verir misin?");
+    await box.fill("");
+    await expect(talk).toBeVisible();
+  });
+});

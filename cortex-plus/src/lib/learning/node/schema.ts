@@ -28,6 +28,11 @@ export const bodySchema = z.object({
   /** `answer-check`: yenilenen sayfada kilitli soruların anahtarını geri al. */
   revealIndexes: z.array(z.number().int().min(0).max(199)).max(60).optional(),
   /** Tek kontrol notlandırma: bölüm indeksi + yanıt. */
+  lessonTurn: z.object({
+    action: z.enum(["next", "submit", "board", "help", "defer", "teacher"]),
+    teacher: z.enum(["auto", "aras", "bilge", "duru"]).optional(),
+    revision: z.number().int().min(0).max(32),
+  }).strict().optional(),
   sectionIndex: z.number().int().min(0).optional(),
   /** primary = bölüm sorusu; retry = sunucunun kurduğu tekrar varyantı. */
   variant: z.enum(["primary", "retry"]).optional().default("primary"),

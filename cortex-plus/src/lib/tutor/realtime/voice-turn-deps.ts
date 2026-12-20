@@ -41,6 +41,7 @@ export function voiceTurnDeps(
   const rows: UsageRow[] = [];
   const log = (event: string, data: Record<string, unknown>) => console.info(event, data);
   const deps: VoiceTurnDeps = {
+    verifiedOpenAI: /^https:\/\/api\.openai\.com\/v1\/?$/.test(client.baseURL),
     now: () => Date.now(),
     stt: (file, signal) => transcribeVoice(client, file, { signal, log }),
     llm: (input) => streamVoiceAnswer(client, { ...input, messages: input.messages as never }),

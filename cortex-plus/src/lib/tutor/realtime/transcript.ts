@@ -1,3 +1,5 @@
+import type { TeacherCharacterId } from "@/lib/teacher/characters";
+import { safeTutorText } from "@/lib/teacher/tutor-behavior";
 import {
   BOARD_CARD_MAX,
   TRANSCRIPT_MAX_CHARS,
@@ -65,7 +67,7 @@ export function sanitizeCards(raw: unknown): (Omit<BoardCard, "id"> & { afterTur
  * Satırlar + kartlar → kaydedilecek mesajlar. `rawTurns` ham dizi (kartın `afterTurn`'ü onu gösterir); kart bir öğrenci
  * satırını gösteriyorsa ardından gelen ilk öğretmen mesajına, o da yoksa sona yeni bir öğretmen mesajı olarak eklenir.
  */
-export function composeSavedTurns(rawTurns: unknown, rawCards: unknown): SavedTurn[] {
+export function composeSavedTurns(rawTurns: unknown, rawCards: unknown, selected?: TeacherCharacterId): SavedTurn[] {
   const source = Array.isArray(rawTurns) ? rawTurns.slice(0, TRANSCRIPT_MAX_TURNS) : [];
   const cards = sanitizeCards(rawCards);
   const messages: SavedTurn[] = [];
@@ -114,6 +116,9 @@ export function composeSavedTurns(rawTurns: unknown, rawCards: unknown): SavedTu
     const last = messages[messages.length - 1];
     if (last?.role === "assistant") last.content = `${last.content}\n\n${pending.join("\n\n")}`;
     else if (messages.length) messages.push({ role: "assistant", content: pending.join("\n\n") });
+  }
+  for (const message of messages) {
+    if (message.role === "assistant") message.content = safeTutorText(message.content, selected);
   }
   return messages;
 }

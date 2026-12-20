@@ -1,0 +1,74 @@
+.photo {
+  min-height: 100dvh;
+  color: #f7f7ff;
+  background: radial-gradient(ellipse at 70% 4%, #382f6c, transparent 52%), #101127;
+  font: 1.05rem/1.55 var(--font-ui, system-ui), sans-serif;
+  --cp-bg: #101127;
+  --cp-text: #f7f7ff;
+  --cp-muted: #c6c8e7;
+}
+.photo-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  width: min(100%, 38rem);
+  min-height: 100dvh;
+  margin: auto;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.2rem 0;
+  overflow-wrap: anywhere;
+}
+.photo-page header, .photo .als-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem;
+  color: #dcd7ff;
+  font-size: .9rem;
+}
+.photo h1 { font-size: clamp(1.5rem, 6vw, 2.15rem); font-weight: 700; line-height: 1.25; text-wrap: balance; }
+.photo-page p { color: #d7d9f7; }
+.photo .photo-source, .photo .photo-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  font-size: .92rem;
+  color: #7df0db;
+  text-decoration: underline;
+  text-underline-offset: .22rem;
+}
+.photo .photo-link { justify-content: center; padding: .5rem .8rem; border-radius: 1rem; background: #143e49; }
+.photo-leaf { width: 100%; max-height: 24dvh; margin-top: 4dvh; }
+.photo-tag { color: #86f3de; font-weight: 700; }
+.photo textarea, .photo blockquote, .photo details {
+  font-size: 1rem;
+  border-radius: 1rem;
+  border: 1px solid #74769a;
+  padding: 1rem;
+  color: #fff;
+  background: #1a1d3a;
+  resize: vertical;
+}
+.photo :focus-visible { outline: 3px solid #73f5e1; outline-offset: 3px; }
+.photo-page footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 1rem 0 calc(1rem + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #101127 24%);
+}
+.photo .photo-cta, .photo .als-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  width: 100%;
+  border-radius: 1rem;
+  color: white;
+  background: linear-gradient(115deg, #5643d1, #773bc5);
+  font-weight: 700;
+}
+.photo .photo-cta:disabled { background: #3f425e; color: #cacbe0; }
+.photo-board[open] { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; padding: 0; background: #101127; }
+body:has(.photo-board[open]) { overflow: hidden; }
+.photo .als > .als-cta { position: sticky; bottom: max(1rem, env(safe-area-inset-bottom)); margin-top: auto; }

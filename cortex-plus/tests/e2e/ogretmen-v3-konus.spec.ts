@@ -66,6 +66,10 @@ for (const width of [390, 1280]) {
     });
     await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
     await page.getByRole("button", { name: "Konuş" }).click();
+    const preview = page.getByRole("dialog", { name: "Sesli öğretmen" });
+    await expect(preview.getByText("Mikrofon kapalı")).toBeVisible();
+    expect(ended.turns.length).toBe(0);
+    await preview.getByRole("button", { name: "Konuşmaya başla" }).click();
     if (width < 768) {
       // T-3 (11 Aralık 2026): telefonda görüşme tam ekran açılır; "Sohbete küçült" ekranı kapatır, görüşme sürer.
       const call = page.getByRole("dialog", { name: "Sesli görüşme" });
@@ -171,6 +175,11 @@ for (const width of [390, 1280]) {
     const talk = page.getByRole("button", { name: "Konuş" });
     await expect(talk).toBeVisible();
     await talk.click();
+    const preview = page.getByRole("dialog", { name: "Sesli öğretmen" });
+    await expect(preview.getByText("Görüşme ücreti")).toBeVisible();
+    expect(sessionRequests).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as { __mic: number }).__mic)).toBe(0);
+    await preview.getByRole("button", { name: "Konuşmaya başla" }).click();
     await expect(page.locator("section.cx-rv")).toHaveCount(1);
     await expect(page.getByText("Sesli ders için kredin yetmiyor")).toBeVisible();
     await expect(page.getByText(/Canlı sesli öğretmen Plus'ta\./)).toHaveCount(0);

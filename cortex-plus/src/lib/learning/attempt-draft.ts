@@ -4,7 +4,7 @@
  * Neden: cevaplar yalnız bellekte (`answersRef`) duruyordu. Kayıt isteği askıda kalıp sayfa
  * yenilenince oturum sunucunun son bildiği sorudan açılıyor, aradaki cevaplar gidiyordu
  * ("2-5. cevaplar kaydedilmedi"). Artık her cevap `localStorage`'a yazılır
- * (`cp:attempt:<attemptId>`), sunucu kaydı onaylanınca taslak silinir ya da `savedAt` ilerler.
+ * (`cp:attempt:<attemptId>`), sunucu kaydı onaylanınca yalnız eşleşen taslak silinir.
  * Açılışta sunucu kaydı taslaktan eskiyse taslaktaki anahtarlar sunucununkilerin üstüne yazılır
  * ve hemen kaydedilir; öğrenciye "Kaydedilmemiş cevapların geri yüklendi" denir.
  *
@@ -20,6 +20,9 @@ export const DRAFT_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
 export type AttemptDraft = {
   v: 1;
+  generationId?: string;
+  baseVersion?: number;
+  baseAnswers?: Record<string, unknown>;
   answers: Record<string, unknown>;
   cursor: number;
   /** Son yerel düzenleme (tarayıcı saati, ms). */
@@ -68,6 +71,9 @@ export function readAttemptDraft(
     }
     return {
       v: 1,
+      generationId: typeof parsed.generationId === "string" ? parsed.generationId : undefined,
+      baseVersion: typeof parsed.baseVersion === "number" ? parsed.baseVersion : undefined,
+      baseAnswers: parsed.baseAnswers && typeof parsed.baseAnswers === "object" ? parsed.baseAnswers : undefined,
       answers: withoutMeta(parsed.answers as Record<string, unknown>),
       cursor: typeof parsed.cursor === "number" && parsed.cursor >= 0 ? parsed.cursor : 0,
       updatedAt: parsed.updatedAt,
@@ -79,23 +85,26 @@ export function readAttemptDraft(
 }
 
 /**
- * Taslağı yazar; `savedAt` verilmezse öncekini korur (yeni düzenleme onayı silmez).
+ * Yeni düzenleme, aynı milisaniyedeki önceki onaydan bağımsızdır.
  * Yazılamazsa (dolu depo, gizli pencere) sessizce null döner.
  */
 export function writeAttemptDraft(
   storage: DraftStorage | null | undefined,
   attemptId: string,
-  input: { answers: Record<string, unknown>; cursor: number; now?: number; savedAt?: number | null },
+  input: { answers: Record<string, unknown>; cursor: number; generationId?: string; baseVersion?: number; baseAnswers?: Record<string, unknown>; now?: number; savedAt?: number | null },
 ): AttemptDraft | null {
   if (!storage || !attemptId) return null;
   const now = input.now ?? Date.now();
-  const previous = readAttemptDraft(storage, attemptId, now);
+
   const draft: AttemptDraft = {
     v: 1,
+    generationId: input.generationId,
+    baseVersion: input.baseVersion,
+    baseAnswers: input.baseAnswers && withoutMeta(input.baseAnswers),
     answers: withoutMeta(input.answers),
     cursor: Math.max(0, input.cursor),
     updatedAt: now,
-    savedAt: input.savedAt === undefined ? (previous?.savedAt ?? null) : input.savedAt,
+    savedAt: input.savedAt ?? null,
   };
   try {
     storage.setItem(attemptDraftKey(attemptId), JSON.stringify(draft));
@@ -123,16 +132,24 @@ export function markAttemptDraftSaved(
   attemptId: string,
   savedAnswers: Record<string, unknown>,
   savedAt = Date.now(),
+  receipt?: { cursor: number; generationId: string; version: number },
 ): void {
   if (!storage || !attemptId) return;
   const draft = readAttemptDraft(storage, attemptId, savedAt);
   if (!draft) return;
-  if (!diffAnswerKeys(draft.answers, savedAnswers).length) {
+  if (receipt && draft.generationId && draft.generationId !== receipt.generationId) return;
+  if (receipt && draft.baseVersion != null && draft.baseVersion >= receipt.version) return;
+  if ((!receipt || draft.cursor === receipt.cursor) && !diffAnswerKeys(draft.answers, savedAnswers).length
+    && !diffAnswerKeys(savedAnswers, draft.answers).length) {
     clearAttemptDraft(storage, attemptId);
     return;
   }
+  // Önceki isteğin onayı daha yeni taslağı kaydedilmiş sayamaz.
+  if (!receipt) return;
   try {
-    storage.setItem(attemptDraftKey(attemptId), JSON.stringify({ ...draft, savedAt }));
+    storage.setItem(attemptDraftKey(attemptId), JSON.stringify({
+      ...draft, savedAt: null, baseVersion: receipt.version, baseAnswers: withoutMeta(savedAnswers),
+    }));
   } catch {
     // Yazılamadıysa eski taslak durur; bir sonraki onayda yine denenir.
   }
@@ -188,12 +205,18 @@ export function draftOutranksServer(
  * anahtarlardır (boşsa sunucu kaydı aynen kalır).
  */
 export function mergeDraftIntoServer(
-  server: { answers: Record<string, unknown>; cursor: number; updatedAt?: string | null },
+  server: { answers: Record<string, unknown>; cursor: number; updatedAt?: string | null; generationId?: string; version?: number },
   draft: AttemptDraft | null | undefined,
 ): { answers: Record<string, unknown>; cursor: number; restored: string[] } {
   const base = { answers: { ...server.answers }, cursor: Math.max(0, server.cursor), restored: [] as string[] };
-  if (!draft || !draftHasUnsaved(draft) || !draftOutranksServer(draft, server.updatedAt)) return base;
-  const restored = diffAnswerKeys(draft.answers, server.answers);
+  if (!draft || !draftHasUnsaved(draft)) return base;
+  if (draft.generationId && draft.generationId !== server.generationId) return base;
+  const versioned = draft.baseVersion != null && server.version != null && draft.baseAnswers;
+  if (!versioned && !draftOutranksServer(draft, server.updatedAt)) return base;
+  const changed = versioned ? diffAnswerKeys(draft.answers, draft.baseAnswers) : Object.keys(draft.answers);
+  const restored = diffAnswerKeys(draft.answers, server.answers).filter((key) =>
+    changed.includes(key) && (!versioned || sameValue(server.answers[key], draft.baseAnswers?.[key])),
+  );
   // Cevaplar aynı, yalnız soru ilerlemiş (31 Ekim 2026): kaldığı soru taslaktan; sunucu kaydı
   // "Sonraki soru"dan sonraki kısa beklemede yenilenen sayfaya yetişmemiş olabilir.
   if (!restored.length) return { ...base, cursor: Math.max(base.cursor, draft.cursor) };

@@ -50,6 +50,59 @@ async function theme(page: Page, value: "dark" | "light") {
 
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+test.describe("dar ekranda soru araçları", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const width of [320, 360, 390]) {
+    test(`altı araç kaydırmadan kullanılabiliyor · ${width} px`, { tag: ["@public"] }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 568 });
+      await page.addInitScript(() => localStorage.setItem("cortex-gamification-v1", "1"));
+      await page.goto("/e2e/ana-ekran");
+      const box = page.locator(".cp-sor-composer-box");
+      const text = box.getByRole("textbox", { name: "Mesajın" });
+      await expect(box.locator(".cp-sor-composer-tools .cp-sor-tool")).toHaveCount(6, { timeout: 30_000 });
+      await page.evaluate(async () => { await document.fonts.ready; });
+      // Playwright, tap öncesi gizli düğmeyi kaydırarak görünür kılabilir. Önce ilk yerleşimi ölç.
+      const check = async () => {
+        await expect.poll(() => box.evaluate(form => {
+          const row = form.querySelector(".cp-sor-composer-tools")!;
+          if (row.scrollWidth > row.clientWidth || row.scrollLeft !== 0) return "yatay kaydırma";
+          const buttons = [...form.querySelectorAll(".cp-sor-tool, .cp-send")];
+          const bounds = form.getBoundingClientRect();
+          const field = form.querySelector("textarea")!.getBoundingClientRect();
+          for (const button of buttons) {
+            const r = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (r.width < 44 || r.height < 44 || r.left < bounds.left || r.right > bounds.right ||
+              r.bottom > bounds.bottom || r.top < bounds.top || !button.contains(hit) ||
+              (r.top < field.bottom && r.bottom > field.top && r.left < field.right && r.right > field.left)) {
+              return button.getAttribute("aria-label") ?? "düğme";
+            }
+          }
+          return "tamam";
+        })).toBe("tamam");
+      };
+      await check();
+      const height = (await box.boundingBox())!.height;
+      for (const [button, menu] of [["Yanıt modu seç", "Yanıt modu"], ["Ruh hali ve ayarlar", "Bugünkü ruh hali"]]) {
+        await box.getByRole("button", { name: button }).tap();
+        const opened = box.getByRole("menu", { name: menu });
+        await expect(opened).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press("Escape");
+        await expect(opened).toHaveCount(0);
+      }
+      await text.fill("Neden?");
+      await expect(box.getByRole("button", { name: "Gönder" })).toBeVisible();
+      // Klavye açıkken kalan dar alanı taklit et. Gönder yeni satır oluşturmamalı.
+      await page.setViewportSize({ width, height: 320 });
+      await check();
+      expect((await box.boundingBox())!.height).toBeLessThanOrEqual(height + 1);
+      await text.fill("");
+      await expect(box.locator(".cp-send")).toHaveCount(0);
+      await check();
+    });
+  }
+});
+
 for (const mode of ["dark", "light"] as const) {
   for (const width of [390, 1280] as const) {
     const tag = `${mode}-${width}`;
@@ -171,19 +224,31 @@ for (const mode of ["dark", "light"] as const) {
   }
 }
 
-test("Öğretmen v3: yanıt üretilirken yalnız ■ (Konuş yazısı yok)", { tag: ["@public"] }, async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/teacher/conversations", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify({ groups: [] }) }),
-  );
-  await page.route("**/api/ai/chat", () => new Promise(() => {}));
-  await page.goto("/e2e/ana-ekran?durum=sohbet&ogretmen=v2");
-  await expect(page.locator(".cx-v3-thread")).toBeVisible({ timeout: 30_000 });
-  const action = page.locator(".cx-v3-action");
-  await page.locator(".cx-v3-input").fill("Türev nedir?");
-  await page.locator(".cx-v3-input").press("Enter");
-  await expect(action).toHaveAttribute("data-mode", "stop");
-  await expect(action).not.toContainText("Konuş");
-  expect(await action.locator(":scope > span").count()).toBe(1);
-  await page.screenshot({ path: "test-results/sor-v3-durdur-390.png" });
-});
+for (const entry of ["yapıştır", "hızlı yaz"]) {
+  test(`Öğretmen v3: yanıt üretilirken yalnız ■ (Konuş yazısı yok) · ${entry}`, { tag: ["@public"] }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/api/teacher/conversations", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify({ groups: [] }) }),
+    );
+    const submitted: string[] = [];
+    await page.route("**/api/ai/chat", route => {
+      submitted.push(route.request().postDataJSON().message);
+      return new Promise<void>(() => {});
+    });
+    await page.goto("/e2e/ana-ekran?durum=sohbet&ogretmen=v2");
+    await expect(page.locator(".cx-v3-thread")).toBeVisible({ timeout: 30_000 });
+    const action = page.locator(".cx-v3-action");
+    const box = page.locator(".cx-v3-input");
+    if (entry === "yapıştır") await box.fill("Türev nedir?");
+    else await box.pressSequentially("Türev nedir?");
+    await box.press("Enter");
+    // Önceki durumun değişmesini beklemeden, ekrandaki ilk düzenlenebilir anda Enter.
+    await expect(action).toHaveAttribute("data-mode", "stop");
+    await box.press("Enter");
+    await expect(box).toHaveValue("");
+    await expect.poll(() => submitted).toEqual(["Türev nedir?"]);
+    await expect(action).not.toContainText("Konuş");
+    expect(await action.locator(":scope > span").count()).toBe(1);
+    await page.screenshot({ path: `test-results/sor-v3-durdur-390-${entry}.png` });
+  });
+}

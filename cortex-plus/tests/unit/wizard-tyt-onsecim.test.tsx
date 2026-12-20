@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { listProgramSummaries, getProgram, programSources } from "@/lib/curriculum/registry";
 
 vi.mock("server-only", () => ({}));
@@ -20,7 +20,7 @@ import { ExamCreateWizard } from "@/components/parity/exam-create-wizard";
 
 beforeEach(() => {
   localStorage.clear();
-  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (url.endsWith("/api/curriculum")) return json({ programs: listProgramSummaries() });
@@ -30,7 +30,13 @@ beforeEach(() => {
       return json({ program, sources: programSources(program) });
     }
     return json({});
-  }) as typeof fetch;
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("sihirbaz: sınav türü profil sınıfını yener", () => {
@@ -52,4 +58,21 @@ describe("sihirbaz: sınav türü profil sınıfını yener", () => {
     fireEvent.click(screen.getByTestId("official-other-levels"));
     expect(screen.getByRole("radio", { name: "10. sınıf" }).getAttribute("aria-checked")).toBe("false");
   });
+});
+
+it.each([400, 1700])("yerel kayıt sonrası %i ms anında çıkışta bir sunucu kaydı kalır", async (elapsed) => {
+  vi.useFakeTimers();
+  const panel = render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  fireEvent.click(within(screen.getByRole("group", { name: "Sınav türü" })).getByRole("button", { name: "TYT" }));
+  fireEvent.click(screen.getAllByRole("button", { name: /^Matematik$/ })[0]!);
+  const writes = () => vi.mocked(globalThis.fetch).mock.calls.filter(
+    ([url, init]) => String(url).endsWith("/api/learning/exam-prep/draft") && init?.method === "PUT",
+  );
+  await act(async () => { await vi.advanceTimersByTimeAsync(elapsed); });
+  expect(writes()).toHaveLength(elapsed < 1500 ? 0 : 1);
+  panel.unmount();
+  expect(writes()).toHaveLength(1);
+  expect(JSON.parse(String(writes()[0]![1]?.body)).draft.subject).toBe("Matematik");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(writes()).toHaveLength(1);
 });

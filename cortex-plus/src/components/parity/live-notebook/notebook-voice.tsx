@@ -5,18 +5,31 @@ import { flushSync } from "react-dom";
 import { LoaderCircle, Pause, Play, Square, Volume2 } from "lucide-react";
 import type { NarrationTrack } from "./live-engine";
 import { planNotebookVoice } from "./voice-plan";
-import { createVoicePlayer, type VoiceRate } from "./voice-player";
+import { createVoicePlayer, isLocalTurkishVoice, type VoiceRate } from "./voice-player";
 
 const unavailable = () => false;
 function subscribe(notify: () => void) {
-  const synth = window.speechSynthesis;
-  synth?.addEventListener?.("voiceschanged", notify);
-  return () => synth?.removeEventListener?.("voiceschanged", notify);
+  let synth: SpeechSynthesis;
+  try {
+    synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance === "undefined") return () => {};
+    synth.addEventListener?.("voiceschanged", notify);
+  } catch { return () => {}; }
+  // Bazı cihazlar ses listesini sonradan doldurur ancak olay göndermez.
+  // İlk açılışta bir kez daha bak. Ayarlardan döndüğünde de listeyi yenile.
+  const timer = localVoice() ? undefined : window.setTimeout(notify, 1_200);
+  const refresh = () => { if (!document.hidden) notify(); };
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", refresh);
+    synth.removeEventListener?.("voiceschanged", notify);
+  };
 }
 function localVoice() {
   try {
     return typeof SpeechSynthesisUtterance !== "undefined" &&
-      !!window.speechSynthesis?.getVoices().some(v => v.localService && /^tr(?:-|$)/i.test(v.lang));
+      !!window.speechSynthesis?.getVoices().some(isLocalTurkishVoice);
   } catch { return false; }
 }
 const noSubscription = () => () => {};
@@ -46,7 +59,13 @@ export function useNotebookVoice(
 
   useLayoutEffect(() => {
     if (!enabled) return;
-    function hide() { if (document.hidden) stop(); }
+    function hide() {
+      // Ekran kilidi/uygulama değişiminde son sözcüğü koru, kendiliğinden başlatma.
+      if (document.hidden && session.current) {
+        session.current.player.pause();
+        setStatus("paused");
+      }
+    }
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", stop);
     return () => {

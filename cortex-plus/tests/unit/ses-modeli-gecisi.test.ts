@@ -271,6 +271,30 @@ describe("speech.ts: yedek model ve birebir okuma", () => {
     return { speech: await import("@/lib/ai/speech"), missing };
   }
 
+  it.each(["cedar", "marin", "coral"])("ilk bayttan önceki yedek ses, ton ve hızı korur • %s", async (voice) => {
+    const { teacherCharacterByVoice } = await import("@/lib/teacher/characters");
+    const instructions = teacherCharacterByVoice(voice).speechInstructions;
+    const speak = vi.fn().mockRejectedValueOnce(Object.assign(new Error("model_not_found"), { status: 404 }))
+      .mockResolvedValue({ pcm: Buffer.alloc(4800), transcript: "Devam.", usage: { textIn: 1, audioOut: 2, textOut: 0 } });
+    const { speech } = await loadSpeech(speak);
+    await speech.speakText({ text: "Devam.", voice, speed: 1.15, instructions });
+    expect(speak).toHaveBeenCalledTimes(2);
+    for (const [args] of speak.mock.calls) expect(args).toMatchObject({ voice, style: instructions, speed: 1.15 });
+  });
+
+  it("ses başladıktan sonra yedek modelle aynı cümleyi ikinci kez başlatmaz", async () => {
+    const speak = vi.fn(async (input: { onAudioDelta?: (b: Buffer) => void }) => {
+      input.onAudioDelta?.(Buffer.from([1, 2]));
+      throw Object.assign(new Error("model_not_found"), { status: 404 });
+    });
+    const { speech } = await loadSpeech(speak);
+    const onAudioChunk = vi.fn();
+    await expect(speech.speakText({ text: "Devam.", voice: "cedar", instructions: "net", onAudioChunk }))
+      .rejects.toThrow();
+    expect(onAudioChunk).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(1);
+  });
+
   it("asıl model 'kapatıldı' derse aynı istek bir kez yedek modelle, kurucuya uyarı", async () => {
     const { RealtimeSpeechError } = await vi.importActual<typeof import("@/lib/ai/realtime-speech")>("@/lib/ai/realtime-speech");
     const speak = vi.fn(async (input: { model: string }) => {

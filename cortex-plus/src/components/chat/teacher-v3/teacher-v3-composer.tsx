@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode, RefObject } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { VOICE_BETA, VOICE_BETA_LABEL } from "@/lib/tutor/realtime/call-screen";
 import { ArrowUp, Loader2, Square } from "lucide-react";
 import { TeacherV3PlusMenu, type PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
@@ -68,6 +68,32 @@ export function TeacherV3Composer({
   quota?: ReactNode;
   onFocus?: () => void;
 }) {
+  // İlk çizimde ek parçalar yüklenirken React eski denetimli değeri geri
+  // yazabiliyor. Taslağı tarayıcıda tut, dikte/temizleme gibi dış değişiklikleri eşle.
+  const submitWhenReady = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const box = textareaRef.current;
+    if (box && box.value !== value) box.value = value;
+  }, [textareaRef, value]);
+  useLayoutEffect(() => {
+    const expected = submitWhenReady.current;
+    if (expected === null || (!loading && expected !== value && textareaRef.current?.value === expected)) return;
+    submitWhenReady.current = null;
+    if (!loading && hasPayload && value === expected) onSubmit();
+  }, [value, loading, hasPayload, onSubmit, textareaRef]);
+
+  function submitDraft() {
+    const draft = textareaRef.current?.value ?? value;
+    if (loading) return;
+    // Aynı kilitli gönderim yolunu yalnız tam yazı üst bileşene ulaşınca çağır.
+    if (draft !== value) {
+      submitWhenReady.current = draft;
+      return;
+    }
+    submitWhenReady.current = null;
+    if (hasPayload) onSubmit();
+  }
+
   const dictating = mic.listening || mic.transcribing;
   const mode: "stop" | "send" | "talk" | "dictate" = loading
     ? "stop"
@@ -92,7 +118,7 @@ export function TeacherV3Composer({
       data-dictating={dictating || undefined}
       onSubmit={(event) => {
         event.preventDefault();
-        if (mode === "send" && hasPayload) onSubmit();
+        if (mode === "send") submitDraft();
       }}
     >
       {preview}
@@ -102,16 +128,19 @@ export function TeacherV3Composer({
         <textarea
           ref={textareaRef}
           className="cx-v3-input"
-          value={value}
+          defaultValue={value}
           rows={1}
           placeholder={placeholder}
           aria-label="Mesajın"
           onFocus={onFocus}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            submitWhenReady.current = null;
+            onChange(event.target.value);
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
-              if (!loading && hasPayload) onSubmit();
+              if (!event.repeat) submitDraft();
             }
           }}
         />
@@ -128,7 +157,7 @@ export function TeacherV3Composer({
               onStop();
             } else if (mode === "talk") {
               event.preventDefault();
-              onLiveTalk?.();
+              if (!textareaRef.current?.value.trim()) onLiveTalk?.();
             } else if (mode === "dictate") {
               event.preventDefault();
               mic.onToggle();

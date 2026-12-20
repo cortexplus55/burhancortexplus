@@ -4,7 +4,7 @@ import { answerEvents, fakeMicInit, greetingEvents, ndjson, parseTurn, speak, ty
 /*
   Tam ekran sesli görüşme (11 Aralık 2026, T-3), /e2e/sesli-gorusme fikstüründe. Mikrofon sahte osilatör, uçlar
   `page.route` ile karşılanır (OpenAI ve veritabanı yok). Telefonda (360×800, 390×844, uygulama kimliğiyle): dinliyor,
-  düşünüyor ve anlatıyor ekranları (görüntüleri), halkaya dokunma sözü keser, çipler öğrencinin sözü olarak gider,
+  düşünüyor ve anlatıyor ekranları (görüntüleri), kesme düğmesi öğretmeni durdurur, çipler öğrencinin sözü olarak gider,
   küçült / geri dön görüşmeyi kesmez, Bitir konuşmayı kaydeder. Hediye: süre dolunca temiz bitiş ve "Devam et" kredili
   yeni oturum açar (kesinti onaysız başlamaz). Masaüstünde tam ekran yok.
 */
@@ -127,7 +127,7 @@ for (const size of [
   test.describe(`tam ekran görüşme ${size.width}×${size.height}`, () => {
     test.use({ viewport: size, userAgent: APP_UA, hasTouch: true });
 
-    test("dinliyor, düşünüyor, anlatıyor; halkaya dokun sözü keser; çip; küçült ve Bitir @public", async ({ page }) => {
+    test("dinliyor, düşünüyor, anlatıyor; kesme düğmesi sözü keser; çip; küçült ve Bitir @public", async ({ page }) => {
       const mocks = (await setup(page)) as Setup & { holdNext: () => void };
       await page.goto("/e2e/sesli-gorusme?baslat=0");
       await page.getByRole("button", { name: "Konuşmaya başla" }).click();
@@ -137,9 +137,9 @@ for (const size of [
       await expect(call.locator("[data-call-clock]")).toHaveText(/^\d\d:\d\d · KALAN \d+ DK$/);
       await expect(call.locator(".cx-call-beta")).toHaveText("BETA");
       const ring = call.locator(".cx-call-ring");
-      // Selamdan sonra halka 72 px'ten 208 px'e büyür (380 ms); geçiş bitince ölçülür.
-      await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBe(208);
-      await expect(ring).toHaveAttribute("aria-label", "Sözünü kes");
+      await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBeLessThanOrEqual(24);
+      const interrupt = call.getByRole("button", { name: "Sözünü kes" });
+      await expect(interrupt).toHaveAttribute("aria-disabled", "true");
       // Alt gezinme gizli, sayfa yana taşmıyor, düğmeler en az 44 px.
       await noOverflow(page);
       await callTargets(page);
@@ -151,22 +151,25 @@ for (const size of [
       await expect(call.locator(".cx-call-headline")).toHaveText("Düşünüyorum", { timeout: 10_000 });
       await shot(page, `sesli-gorusme-${size.width}x${size.height}-dusunuyor`);
 
-      // Anlatıyor: halka 72 px sol üstte, söz, tahta kartı, çipler.
+      // Anlatıyor: küçük halka, söz, tahta kartı, çipler.
       mocks.release();
-      await expect(call.locator(".cx-call-speak-kicker")).toHaveText("ANLATIYOR", { timeout: 10_000 });
+      await expect(call.locator(".cx-call-headline")).toContainText("anlatıyor", { timeout: 10_000 });
+      await expect(call.locator(".cx-call-board")).toHaveCount(0);
+      await call.getByRole("button", { name: /Tahtayı aç/ }).click();
       await expect(call.locator(".cx-call-board-kicker")).toHaveText("TAHTA · ÖZET");
       await expect(call.locator(".cx-call-board-list li")).toHaveCount(3);
       await expect(call.locator(".cx-call-board")).not.toContainText("$");
-      await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBe(72);
+      await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBeLessThanOrEqual(24);
       await expect(call.getByRole("button", { name: "Örnek ver" })).toBeVisible();
-      await expect(call.locator(".cx-call-caption")).toHaveCount(0);
+      await expect(call.locator(".cx-call-transcript")).toContainText(HEARD);
       await page.waitForTimeout(450);
       await noOverflow(page);
       await callTargets(page);
       await shot(page, `sesli-gorusme-${size.width}x${size.height}-anlatiyor`);
 
-      // Halkaya dokun: söz kesilir, dinlemeye döner.
-      await ring.click();
+      await page.keyboard.press("Escape");
+      await expect(call.locator(".cx-call-board")).toHaveCount(0);
+      await interrupt.click();
       await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum");
 
       // Çip öğrencinin sözü olarak gider (ses yok, metin var).

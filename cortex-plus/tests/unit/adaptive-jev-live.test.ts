@@ -1,21 +1,16 @@
 /**
- * Live Jev contract test — skipped unless RUN_JEV_LIVE=1 and a credential exists.
+ * Live Jev contract test — skipped unless RUN_JEV_LIVE=1.
+ * Explicit runs require a usable TypeSafe key, Gateway key or Vercel OIDC token.
  * Does not print API keys.
  *
  * bash: RUN_JEV_LIVE=1 npm run test:jev-live
  * PowerShell: $env:RUN_JEV_LIVE='1'; npm run test:jev-live
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const hasCredential = Boolean(
-  process.env.TYPESAFE_API_KEY?.trim() ||
-    process.env.AI_GATEWAY_API_KEY?.trim(),
-);
-const runLive =
-  process.env.RUN_JEV_LIVE === "1" && hasCredential;
-
-describe.skipIf(!runLive)("Jev live contract", () => {
+// Model list + two decisions + negative case can take up to 75s before imports.
+describe.skipIf(process.env.RUN_JEV_LIVE !== "1")("Jev live contract", { timeout: 120_000 }, () => {
   it("lists models, calls SystemOne with default questions, normalizes", async () => {
     const { callJevSystemOne, defaultJevQuestions, listJevModels } =
       await import("@/lib/adaptive/jev/client");
@@ -27,10 +22,8 @@ describe.skipIf(!runLive)("Jev live contract", () => {
     );
 
     const models = await listJevModels({ timeoutMs: 20_000 });
-    expect(models.ok).toBe(true);
-    if (models.ok) {
-      expect(models.names.length).toBeGreaterThan(0);
-    }
+    if (!models.ok) throw new Error(`Jev model list failed: ${models.error}`);
+    expect(models.names.length).toBeGreaterThan(0);
 
     const allowed = [
       "teach",
@@ -87,61 +80,51 @@ describe.skipIf(!runLive)("Jev live contract", () => {
     };
 
     const questions = defaultJevQuestions([...allowed]);
-    const weak = await callJevSystemOne({
-      state: weakState,
-      questions,
-      timeoutMs: 20_000,
-    });
-    expect(weak.ok).toBe(true);
-    if (!weak.ok) return;
+    for (const [scenario, state] of [["weak", weakState], ["strong", strongState]] as const) {
+      const response = await callJevSystemOne({ state, questions, timeoutMs: 20_000 });
+      if (!response.ok) throw new Error(`Jev ${scenario} failed: ${response.error}`);
+      expect(response.access).toBe(models.access);
+      expect(response.usage.inputTokens).toBeGreaterThan(0);
+      expect(typeof response.model).toBe("string");
+      expect(response.model.trim().length).toBeGreaterThan(0);
 
-    expect(weak.usage.inputTokens).toBeGreaterThan(0);
-    expect(typeof weak.model).toBe("string");
-    expect(weak.model.length).toBeGreaterThan(0);
+      const { answers } = response.raw as { answers: Record<string, { type: string }> };
+      for (const [key, question] of Object.entries(questions)) {
+        expect(answers[key]?.type).toBe(question.type);
+      }
 
-    const answers = (weak.raw as { answers: Record<string, { type: string }> })
-      .answers;
-    for (const key of Object.keys(questions)) {
-      expect(answers[key]?.type).toBe(questions[key].type);
-    }
-
-    const normalized = normalizeJevAnswers(weak.raw, {
-      allowedActions: [...allowed],
-      provider: "jev",
-      latencyMs: weak.latencyMs,
-    });
-    expect(normalized.ok).toBe(true);
-    if (normalized.ok) {
+      const normalized = normalizeJevAnswers(response.raw, {
+        allowedActions: [...allowed],
+        provider: "jev",
+        latencyMs: response.latencyMs,
+      });
+      if (!normalized.ok) throw new Error(`Jev ${scenario} normalization: ${normalized.detail}`);
       expect(allowed).toContain(normalized.result.action);
       expect(normalized.result.confidence).toBeGreaterThanOrEqual(0);
       expect(normalized.result.confidence).toBeLessThanOrEqual(1);
-    }
 
-    const cost = estimateTokenCostUsd(
-      weak.model,
-      weak.usage.inputTokens,
-      weak.usage.outputTokens,
-    );
-    console.info(
-      `[jev-live] weak latency=${weak.latencyMs}ms model=${weak.model} tokensIn=${weak.usage.inputTokens} estUsd=${cost.toFixed(6)} action=${normalized.ok ? normalized.result.action : "?"}`,
-    );
-
-    const strong = await callJevSystemOne({
-      state: strongState,
-      questions,
-      timeoutMs: 20_000,
-    });
-    expect(strong.ok).toBe(true);
-    if (strong.ok) {
-      const n2 = normalizeJevAnswers(strong.raw, {
-        allowedActions: [...allowed],
-        provider: "jev",
-        latencyMs: strong.latencyMs,
-      });
+      const cost = estimateTokenCostUsd(
+        response.model,
+        response.usage.inputTokens,
+        response.usage.outputTokens,
+      );
       console.info(
-        `[jev-live] strong action=${n2.ok ? n2.result.action : "?"} weakAction=${normalized.ok ? normalized.result.action : "?"} (no hard assert on action)`,
+        `[jev-live] ${scenario} latency=${response.latencyMs}ms model=${response.model} tokensIn=${response.usage.inputTokens} estUsd=${cost.toFixed(6)} action=${normalized.result.action}`,
       );
     }
+
+    // Resolve the same provider as the client, including Gateway OIDC when needed.
+    const { env } = await import("@/lib/env");
+    const { resolveJevCredential } = await import("@/lib/adaptive/jev/access");
+    const credential = await resolveJevCredential({
+      mode: models.access,
+      typesafeKey: env.TYPESAFE_API_KEY,
+      gatewayKey: env.AI_GATEWAY_API_KEY,
+      baseUrlOverride: env.JEV_BASE_URL,
+      modelOverride: "definitely-not-a-real-jev-model-xyz",
+    });
+    if (!credential.access) throw new Error("Jev negative case requires a credential");
+    expect(credential.access).toBe(models.access);
 
     // Invalid model → invalid_request, no retry
     const bad = await callJevSystemOne({
@@ -154,38 +137,41 @@ describe.skipIf(!runLive)("Jev live contract", () => {
         },
       },
       timeoutMs: 15_000,
-      credential: {
-        access: models.ok && models.access === "gateway" ? "gateway" : "typesafe",
-        apiKey:
-          process.env.TYPESAFE_API_KEY?.trim() ||
-          process.env.AI_GATEWAY_API_KEY?.trim() ||
-          "",
-        baseUrl:
-          models.ok && models.access === "gateway"
-            ? "https://ai-gateway.vercel.sh/typesafe"
-            : "https://api.typesafe.ai",
-        model: "definitely-not-a-real-jev-model-xyz",
-        source: "typesafe_key",
-      },
+      credential,
     });
     expect(bad.ok).toBe(false);
     if (!bad.ok) {
       expect(bad.error).toBe("invalid_request");
       expect(bad.attempts).toBe(1);
+      expect(bad.retryable).toBe(false);
     }
   });
 });
 
 // Dinamik import tüm paket koşarken 5 sn varsayılanını aşıyordu.
 describe("Jev client without credential", { timeout: 30_000 }, () => {
-  it("returns missing_credential when no key", async () => {
-    if (hasCredential) {
-      expect(true).toBe(true);
-      return;
-    }
-    const { callJevSystemOne, defaultJevQuestions } = await import(
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("returns missing_credential without sending any request", async () => {
+    // Force direct mode so a signed-in runner cannot silently fall back to OIDC.
+    vi.stubEnv("JEV_ACCESS", "typesafe");
+    vi.stubEnv("TYPESAFE_API_KEY", undefined);
+    vi.stubEnv("AI_GATEWAY_API_KEY", undefined);
+    vi.stubEnv("VERCEL_OIDC_TOKEN", undefined);
+    let requests = 0;
+    vi.stubGlobal("fetch", async () => {
+      requests++;
+      throw new Error("No request allowed without credentials");
+    });
+    vi.resetModules();
+    const { callJevSystemOne, defaultJevQuestions, listJevModels } = await import(
       "@/lib/adaptive/jev/client"
     );
+    expect(await listJevModels()).toEqual({ ok: false, error: "missing_credential" });
     const r = await callJevSystemOne({
       state: {
         student: {
@@ -210,7 +196,12 @@ describe("Jev client without credential", { timeout: 30_000 }, () => {
       },
       questions: defaultJevQuestions(["practice", "teach"]),
     });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toBe("missing_credential");
+    expect(r).toMatchObject({
+      ok: false,
+      error: "missing_credential",
+      attempts: 0,
+      retryable: false,
+    });
+    expect(requests).toBe(0);
   });
 });

@@ -115,6 +115,7 @@ export type TrackingPersisted = {
   openMisconceptions: number;
   /** Yüzdelerin hesaplandığı formülün sürümü (`MASTERY_FORMULA_VERSION`); eski kayıtta yok. */
   formula?: number;
+  verifiedScope?: true;
 };
 
 /**
@@ -155,6 +156,7 @@ export function extractAnswerEvidence(input: {
   const hints = input.hintsUsed ?? parseHintsUsed(input.answers);
   const out: AnswerEvidenceDraft[] = [];
 
+  if (input.kind === "final_check" && (data.freshFinal !== true || data.reviewed === true)) return [];
   if (data.type === "quiz") {
     const questions =
       (data.questions as (QuizQuestion & {
@@ -765,6 +767,7 @@ export function computeExamReadiness(input: {
   topics: TopicMasterySnapshot[];
   /** Planned topic keys from schedule / topic map; unlisted evidence still counts. */
   plannedTopicKeys?: string[];
+  verifiedExamTopics?: readonly string[] | null;
   /**
    * Konu anahtarı → adım kapsamı (`topicStepShares`). Kayıtlara yazılır (`withStepCoverage`); hazırlık konu
    * hâkimiyetlerinin ortalamasıdır (29 Kasım 2026, P0): 20 konudan biri %60 ise hazırlık %3.
@@ -854,15 +857,21 @@ export function computeExamReadiness(input: {
 
   // Hazırsın: bütün planlı konular "Öğrendin" (Faz 4) ve ortalama hedefi geçmiş. Deneme, çalışılmamış konuyu 0'dan
   // çıkarmaz.
+  const scope = new Set((input.verifiedExamTopics ?? []).map(normalizeTopicKey));
+  const sufficientScope = scope.size > 1 && !scope.has("genel")
+    && scope.size === new Set(planned).size && planned.every((key) => scope.has(key))
+    && misconceptionsKnown && input.openMisconceptions === 0
+    && planned.every((key) => byKey.get(key)?.policy?.delayedTransfer === true);
   const claimFullyReady =
-    unmeasured === 0 && learnedAll && readyForTarget({ mockScorePct: null, overallPct: pct, targetScore: target });
+    sufficientScope && unmeasured === 0 && learnedAll && readyForTarget({ mockScorePct: null, overallPct: pct, targetScore: target });
 
   if (!claimFullyReady && pct >= 100) {
     pct = 99;
   }
 
   let label = "Hazırlık tahmini oluşuyor";
-  if (claimFullyReady) label = "Hedefini geçtin";
+  if (!sufficientScope) label = "Çalışılan konuların özeti. Sınav tahmini için kanıt yetersiz.";
+  else if (claimFullyReady) label = "Hedefini geçtin";
   else if (pct >= 80) label = "İyi gidiyorsun; eksikler var";
   else if (pct >= 50) label = "Orta hazırlık — zayıf konulara dön";
   else if (pct > 0) label = "Hazırlık henüz düşük";
@@ -946,6 +955,7 @@ export function buildLearningIndicators(input: {
   nodes: { kind: PlanNodeKind; status: NodeStatus }[];
   topics: TopicMasterySnapshot[];
   plannedTopicKeys?: string[];
+  verifiedExamTopics?: readonly string[] | null;
   /** Konu anahtarı → adım kapsamı (`topicStepShares`, `topic-step-coverage.ts`); konu yüzdeleri bununla çarpılır. */
   topicStepCoverage?: Record<string, number>;
   skipKinds?: ReadonlySet<string>;
@@ -963,6 +973,7 @@ export function buildLearningIndicators(input: {
     programPct: programProgress.pct,
     topics: topicMastery.topics,
     plannedTopicKeys: input.plannedTopicKeys,
+    verifiedExamTopics: input.verifiedExamTopics,
     mockScorePct: input.mockScorePct,
     targetScore: input.targetScore,
     openMisconceptions: input.openMisconceptions,
@@ -982,6 +993,7 @@ export function toPersistedTracking(
     topicMasteryPct: indicators.topicMastery.pct,
     examReadinessPct: indicators.examReadiness.pct,
     claimFullyReady: indicators.examReadiness.claimFullyReady,
+    ...(indicators.examReadiness.claimFullyReady ? { verifiedScope: true as const } : {}),
     measuredTopicCount: indicators.topicMastery.measuredCount,
     unmeasuredTopicCount: indicators.topicMastery.unmeasuredCount,
     openMisconceptions: indicators.examReadiness.components.openMisconceptions,
@@ -1000,7 +1012,8 @@ export function parsePersistedTracking(raw: unknown): TrackingPersisted | null {
     topicMasteryPct:
       o.topicMasteryPct == null ? null : Number(o.topicMasteryPct),
     examReadinessPct: Number(o.examReadinessPct ?? 0),
-    claimFullyReady: Boolean(o.claimFullyReady),
+    claimFullyReady: o.verifiedScope === true && o.claimFullyReady === true,
+    ...(o.verifiedScope === true ? { verifiedScope: true as const } : {}),
     measuredTopicCount: Number(o.measuredTopicCount ?? 0),
     unmeasuredTopicCount: Number(o.unmeasuredTopicCount ?? 0),
     openMisconceptions: Number(o.openMisconceptions ?? 0),

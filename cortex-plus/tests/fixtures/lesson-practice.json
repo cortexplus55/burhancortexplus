@@ -1,0 +1,394 @@
+[
+  {
+    "conceptId": "pigment-light",
+    "concept": "Klorofil ve ışık",
+    "version": 1,
+    "page": 1,
+    "file": "fotosentez-ders-notu.pdf",
+    "sourceHref": "/ornek/fotosentez-ders-notu.pdf",
+    "board": {
+      "title": "Yaprak neden yeşil görünür?",
+      "steps": [
+        {
+          "type": "say",
+          "text": "Güneş altında yeşil görünen bir yaprak düşün. Yaprak, üzerine düşen ışığın hepsini aynı biçimde geri göndermez."
+        },
+        {
+          "type": "draw",
+          "id": "leaf",
+          "asset": "leaf",
+          "params": {
+            "sun": true,
+            "arrows": false
+          }
+        },
+        {
+          "type": "say",
+          "text": "Beyaz ışık, farklı renklerin bir karışımıdır. Şimdi yalnız kırmızı, mavi ve yeşil bileşenlerini izleyelim."
+        },
+        {
+          "type": "write",
+          "text": "Beyaz ışık → yaprak",
+          "color": "cyan"
+        },
+        {
+          "type": "say",
+          "text": "Önce kırmızı ve maviyi düşün. Yaprağın içindeki klorofil bu iki rengin büyük bölümünü soğurur. Bu ışık gözümüze geri dönmez."
+        },
+        {
+          "type": "write",
+          "text": "Kırmızı ve mavi soğurulur",
+          "color": "cyan"
+        },
+        {
+          "type": "say",
+          "text": "Yeşil ışığın ise daha büyük bir bölümü yapraktan yansır. Yansıyan ışığın bir kısmı gözümüze ulaşır."
+        },
+        {
+          "type": "write",
+          "text": "Yeşil göze yansır",
+          "color": "green"
+        },
+        {
+          "type": "say",
+          "text": "Bu yüzden beyaz ışık altında yaprağı yeşil görürüz. Soğurulan renklerle gözümüze ulaşan rengi birbirinden ayır."
+        },
+        {
+          "type": "highlight",
+          "target": "leaf",
+          "anchor": "leaf",
+          "color": "green",
+          "style": "circle"
+        }
+      ]
+    },
+    "repairs": [
+      {
+        "text": "Yaprağa düşen ışığın soğurulan bölümü geri dönmez. Kırmızı ve mavi büyük ölçüde soğurulur.",
+        "board": {
+          "title": "Soğurulma",
+          "steps": [
+            {
+              "type": "say",
+              "text": "Önce kırmızı ve maviyi düşün. Yaprağın içindeki klorofil bu iki rengin büyük bölümünü soğurur. Bu ışık gözümüze geri dönmez."
+            },
+            {
+              "type": "draw",
+              "id": "leaf",
+              "asset": "leaf",
+              "params": {
+                "sun": true,
+                "arrows": false
+              }
+            },
+            {
+              "type": "write",
+              "text": "Kırmızı ve mavi soğurulur",
+              "color": "cyan"
+            }
+          ]
+        }
+      },
+      {
+        "text": "Göze yalnız geri dönen ışık gelir. Daha az ışık dönerse yaprak daha koyu görünür.",
+        "board": {
+          "title": "Yansıma",
+          "steps": [
+            {
+              "type": "say",
+              "text": "Yeşil ışığın ise daha büyük bir bölümü yapraktan yansır. Yansıyan ışığın bir kısmı gözümüze ulaşır."
+            },
+            {
+              "type": "draw",
+              "id": "leaf",
+              "asset": "leaf",
+              "params": {
+                "sun": true,
+                "arrows": false
+              }
+            },
+            {
+              "type": "write",
+              "text": "Yansıyan ışık → göz",
+              "color": "green"
+            }
+          ]
+        }
+      }
+    ],
+    "apply": {
+      "check": {
+        "type": "explain",
+        "prompt": "Yaprağı yalnız kırmızı ışıkta aydınlatınca neden daha koyu görürüz?",
+        "expectedPoints": [
+          "kırmızı ışık soğurulur",
+          "az ışık yansır"
+        ],
+        "explanation": "Klorofil bu rengi soğurur. Göze az ışık ulaşır."
+      },
+      "alternatives": [
+        [
+          "kırmızı ışığı soğurur",
+          "kırmızı ışığın çoğunu soğurur",
+          "kırmızı ışığın çoğu soğurulur",
+          "kırmızı soğurulur",
+          "kırmızı ışık emilir"
+        ],
+        [
+          "göze az ışık ulaşır",
+          "az ışık döner",
+          "az yansır",
+          "daha az yansır",
+          "az ışık geri döner",
+          "az ışık göze ulaşır",
+          "göze daha az ışık gelir"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "kırmızı ışık yansır",
+          "point": 0
+        },
+        {
+          "phrase": "kırmızı yansır",
+          "point": 0
+        },
+        {
+          "phrase": "yeşil soğurulur",
+          "point": 0
+        },
+        {
+          "phrase": "çok ışık yansır",
+          "point": 1
+        },
+        {
+          "phrase": "çok ışık döner",
+          "point": 1
+        },
+        {
+          "phrase": "göze fazla ışık ulaşır",
+          "point": 1
+        }
+      ]
+    },
+    "retry": {
+      "check": {
+        "type": "explain",
+        "prompt": "Bir serada sadece mavi lamba yanıyor. Yaprağa bakan kameraya ne kadar ışık döner? Neden?",
+        "expectedPoints": [
+          "mavi ışık soğurulur",
+          "az ışık yansır"
+        ],
+        "explanation": "Klorofil bu rengi soğurur. Göze az ışık ulaşır."
+      },
+      "alternatives": [
+        [
+          "mavi ışığı soğurur",
+          "mavi ışığın çoğunu soğurur",
+          "mavi ışığın çoğu soğurulur",
+          "mavi soğurulur",
+          "mavi ışık emilir"
+        ],
+        [
+          "göze az ışık ulaşır",
+          "az ışık döner",
+          "az yansır",
+          "daha az yansır",
+          "az ışık geri döner",
+          "az ışık göze ulaşır",
+          "göze daha az ışık gelir"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "mavi ışık yansır",
+          "point": 0
+        },
+        {
+          "phrase": "mavi yansır",
+          "point": 0
+        },
+        {
+          "phrase": "yeşil soğurulur",
+          "point": 0
+        },
+        {
+          "phrase": "çok ışık yansır",
+          "point": 1
+        },
+        {
+          "phrase": "çok ışık döner",
+          "point": 1
+        },
+        {
+          "phrase": "göze fazla ışık ulaşır",
+          "point": 1
+        }
+      ]
+    },
+    "transfer": {
+      "check": {
+        "type": "explain",
+        "prompt": "Beyaz ışıkta yapraktan dönen ışığı ölçüyorsun. Kırmızı ve yeşil filtrelerden hangisiyle sinyal daha güçlü olur? Neden?",
+        "expectedPoints": [
+          "yeşil filtre",
+          "yeşil daha çok yansır"
+        ],
+        "explanation": "Yeşil filtre daha güçlü sinyal verir. Yaprak yeşili daha çok yansıtır."
+      },
+      "alternatives": [
+        [
+          "yeşil filtreyle",
+          "yeşil filtreden"
+        ],
+        [
+          "yeşil ışık daha çok yansır",
+          "yeşili daha çok yansıtır",
+          "yeşil daha fazla yansır"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "kırmızı filtre",
+          "point": 0
+        },
+        {
+          "phrase": "yeşil soğurulur",
+          "point": 1
+        },
+        {
+          "phrase": "kırmızı daha çok yansır",
+          "point": 1
+        }
+      ]
+    }
+  },
+  {
+    "conceptId": "fraction-denominator",
+    "concept": "Kesirlerde payda",
+    "version": 1,
+    "page": 1,
+    "file": "kesirler.pdf",
+    "board": {
+      "title": "Bütünü bölmek",
+      "steps": [
+        {
+          "type": "say",
+          "text": "Bir bütünü dört eş parçaya ayıralım."
+        },
+        {
+          "type": "write",
+          "text": "1 bütün → 4 eş parça",
+          "color": "cyan"
+        }
+      ]
+    },
+    "repairs": [
+      {
+        "text": "Payda seçtiğin parçaları değil, bütündeki bütün eş parçaları sayar."
+      }
+    ],
+    "apply": {
+      "check": {
+        "type": "numerical",
+        "prompt": "Beş eş parçadan ikisi mavi. Payda kaçtır?",
+        "answer": "5",
+        "explanation": "Eş parça sayısı 5 olur."
+      }
+    },
+    "retry": {
+      "check": {
+        "type": "numerical",
+        "prompt": "Bir parkuru dokuz eş bölüme ayırıp altısını koştun. Kesrin paydası nedir?",
+        "answer": "9",
+        "explanation": "Eş parça sayısı 9 olur."
+      }
+    },
+    "transfer": {
+      "check": {
+        "type": "numerical",
+        "prompt": "Bir günü eşit birer saatlik dilimlere ayırıyoruz. Uyuduğun zamanı kesirle yazarken paydaya ne gelir?",
+        "answer": "24",
+        "explanation": "Eş parça sayısı 24 olur."
+      }
+    }
+  },
+  {
+    "conceptId": "primary-source",
+    "concept": "Birinci el kaynak",
+    "version": 1,
+    "page": 1,
+    "file": "tarih.pdf",
+    "repairs": [
+      {
+        "text": "Olayı anlatan kişinin olaya ne zaman ve nasıl tanıklık ettiğine bak."
+      }
+    ],
+    "apply": {
+      "check": {
+        "type": "explain",
+        "prompt": "Bir savaşın askerden kalan mektubu neden birinci el kaynaktır?",
+        "expectedPoints": [
+          "olay sırasında yazılmıştır"
+        ],
+        "explanation": "Askerin mektubu olay sırasında yazılmıştır."
+      },
+      "alternatives": [
+        [
+          "olay sırasında yazıldı",
+          "olaya tanıklık etmiştir"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "sonradan yazıldı",
+          "point": 0
+        }
+      ]
+    },
+    "retry": {
+      "check": {
+        "type": "explain",
+        "prompt": "Bir selden o gün çekilen fotoğraf araştırmacıya ne tür kanıt sunar?",
+        "expectedPoints": [
+          "birinci el kaynak"
+        ],
+        "explanation": "Fotoğraf olaydan kalma birinci el kaynaktır."
+      },
+      "alternatives": [
+        [
+          "birinci el kanıt",
+          "birinci el kaynaktır"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "ikinci el",
+          "point": 0
+        }
+      ]
+    },
+    "transfer": {
+      "check": {
+        "type": "explain",
+        "prompt": "Bir kentin yüz yıl önceki nüfusunu incelerken dönemin sayım defterini niçin kullanırsın?",
+        "expectedPoints": [
+          "döneminde tutulmuştur"
+        ],
+        "explanation": "Sayım defteri kendi döneminde tutulmuştur."
+      },
+      "alternatives": [
+        [
+          "o dönemde tutuldu",
+          "o dönemde tutulmuştur"
+        ]
+      ],
+      "misconceptions": [
+        {
+          "phrase": "yeni bir yorum",
+          "point": 0
+        }
+      ]
+    }
+  }
+]

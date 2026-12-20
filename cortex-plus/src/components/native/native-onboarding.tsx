@@ -139,7 +139,10 @@ const subscribeNever = () => () => undefined;
  * Öğrenci kabuğunda bir kez kurulur; yalnız uygulamada ve ilk açılışta açılır. Açılış bitmiş olsa da ilk açılış
  * akışında seçilen ilk adım hâlâ bekliyorsa (öğrenci "Sonra" dediyse) yalnız o adım açılır.
  */
-export function NativeOnboardingGate({ suppressed = false }: { suppressed?: boolean }) {
+export function NativeOnboardingGate({ suppressed = false, offerGeneralStudy = false }: {
+  suppressed?: boolean;
+  offerGeneralStudy?: boolean;
+}) {
   const [decision, setDecision] = useState<Decision | null>(null);
   const [checked, setChecked] = useState(false);
   // İlk karede (sayfa içi geçişte de) karar gerekip gerekmediği; sunucuda ve hidrasyonda false.
@@ -178,6 +181,7 @@ export function NativeOnboardingGate({ suppressed = false }: { suppressed?: bool
   if (decision) {
     return (
       <NativeOnboarding
+        offerGeneralStudy={offerGeneralStudy}
         steps={decision.steps}
         fallback={decision.fallback}
         initialProfile={decision.profile}
@@ -218,12 +222,14 @@ async function fetchProfile(timeoutMs?: number): Promise<Profile | null> {
 
 export function NativeOnboarding({
   onClose,
+  offerGeneralStudy = false,
   steps,
   fallback = [],
   initialProfile = null,
   initialPermission = "prompt",
 }: {
   onClose: () => void;
+  offerGeneralStudy?: boolean;
   /** Açılacak adımlar (`onboardingSteps`); ilk adım ilk açılır. */
   steps: Step[];
   /** İlk açılışta seçilen adım bu hesaba ait değilse yerine açılacak adımlar. */
@@ -529,9 +535,15 @@ export function NativeOnboarding({
           <section className="cx-nob-step">
             <p className="cx-nob-eyebrow">{greeting}</p>
             <h2 id="cx-nob-title" ref={headingRef} tabIndex={-1} className="cx-nob-title">
-              Hangi sınava hazırlanıyorsun?
+              {offerGeneralStudy ? "Nasıl çalışmak istersin?" : "Hangi sınava hazırlanıyorsun?"}
             </h2>
-            <p className="cx-nob-lead">Öğretmenin anlatımını ve soruların zorluğunu buna göre ayarlarız.</p>
+            {offerGeneralStudy ? (
+              <button type="button" className="cx-nob-secondary min-h-11" disabled={saving} onClick={later}>
+                Sınav seçmeden devam et
+              </button>
+            ) : (
+              <p className="cx-nob-lead">Öğretmenin anlatımını ve soruların zorluğunu buna göre ayarlarız.</p>
+            )}
             <div className="cx-nob-groups" role="radiogroup" aria-label="Seviye">
               {LEVEL_GROUPS.map((item) => (
                 <button

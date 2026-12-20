@@ -9,6 +9,7 @@ import "@/styles/ui-v2-sik.css";
 import { ExamNodeSession } from "@/components/parity/exam-node-session";
 import { poolSliceForTopic } from "@/lib/content-pool/serve";
 import { poolLessonPreview, savedLessonPreview } from "@/lib/content-pool/lesson-preview";
+import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { shouldAutoOpenLesson } from "@/lib/learning/lesson-open";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
@@ -378,6 +379,7 @@ export default async function ExamNodePage({
   timer.mark("resume");
   // "Önceki setler"den açılan set: yalnız listede olan (bu öğrencinin, bu adımın) kimlik; sunucu ayrıca sınar.
   const reviewAttemptId = incele === "1" && typeof set === "string" && previousSets.some((row) => row.id === set) ? set : null;
+  const modalities = parseLearningPreferences(prep.learning_preferences).modalities;
   const initialResume =
     openAttempt && resumeBody && resumeBody.ok === true && (resumeBody.resumed === true || resumeBody.grading === true)
       ? resumeBody
@@ -487,6 +489,7 @@ export default async function ExamNodePage({
         sources={sources}
         oralTopics={oralTopics}
         language={prepLanguage(prep.learning_preferences)}
+        listenFirst={modalities?.length === 1 && modalities[0] === "listening"}
         subject={(prep.exam_type as string | null) ?? null}
         unitTitle={sessionMeta?.unitTitle ?? null}
         stepLabel={stepLabel}

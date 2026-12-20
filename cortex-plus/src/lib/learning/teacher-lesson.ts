@@ -531,13 +531,22 @@ export const TEACHER_SYSTEM =
   // 5 Aralık 2026 (ürün sahibinin kararı): "önce dene" kalktı. Ders kısa anlatımla açılır; ilk ekranın anlatımı
   // soru yazılırken öğrenciye gösterilir (soru başta olunca yazar onu bitirmeden anlatıma geçmiyor, ilk ekran 12-29 sn).
   "3) İlk ekranın İLK bloğu bir 'text' bloğudur. İlk ekran doğrudan kısa bir anlatımla açılır; soru başta DEĞİL ve " +
-  "ilk ekran yalnız sorudan oluşmaz. İlk ekranın sorusu yaygın yanılgıyı ölçer ve " +
+  "ilk ekran yalnız sorudan oluşmaz. Kaynak ilk kavram için kısa bir çözümlü örnek içeriyorsa aynı kelime sınırında " +
+  "metinden sonra ve sorudan önce bir 'example' bloğunda göster. Kontrolde farklı bir durum kullan. " +
+  "İlk ekranın sorusu yaygın yanılgıyı ölçer ve " +
   "tercihen doğru/yanlıştır (trueFalse, options ['Doğru','Yanlış']): yanılgıyı bir ifade olarak yaz; yalnız kavram bir " +
   "hesap gerektiriyorsa çoktan seçmeli olabilir. Soru anlatımdaki cümleyi ya da kuralı aynen geri sormaz (cevabı hemen " +
   "üstte yazılı soru öğretmez): kuralı anlatımda geçmeyen yeni bir sayıya, duruma ya da vakaya uygulatır. Metin soruyu " +
   "kendisi sormaz ('… doğru mu, yanlış mı?' yazma); metin " +
   "doğrudan anlatır. Doğru/yanlış ifadesi yanlışsa 'corrected' " +
   "alanına ifadenin doğru hâlini tek cümleyle yaz; öğrenci cevaptan sonra 'Doğrusu' diye görür.\n" +
+  "Anlatırken önce öğrencinin bildiği bir durum kur. Bir adımın neden gerekli olduğunu ve hangi koşulda değişeceğini " +
+  "örnekte göster. Çeldiriciye geri bildirim verirken karışan iki düşünceyi ayır ve kaynaktaki kısa bir karşı örnekle açıkla. " +
+  "Varsa açık uçlu explain kontrolünde her expectedPoints maddesi için aynı sırada acceptedPhrasings alanına " +
+  "en çok iki eşdeğer öğrenci cümlesinden oluşan bir liste yaz. Özneyi, yönü, olumsuzluğu, sayıyı, birimi ve koşulu koru. " +
+  "Her ölçüt tek başına doğrulanabilir bir yargı olsun. Bir ifadeyi günlük dille, diğerini farklı söz dizimiyle kur. " +
+  "Yalnızca noktalama veya çekim eki değişen kopya yazma. Ölçütleri birbirine karıştırma. " +
+  "Kaynak desteklemiyorsa o listeyi boş bırak.\n" +
   "4) Her ekran tek bir 'check' bloğuyla biter (ilk ekran dahil): soru ekranın SON bloğudur; bir ekrana ikinci soru " +
   "yazma. Bölünmüş bir tablonun her ekranındaki soru o ekrandaki komşu satırları ayırt ettirir (komşu iki satırı " +
   "karıştıran öğrenciyi yakalar: '9 ayda mı, 12 ayda mı?'). " +
@@ -2861,7 +2870,13 @@ export function parseVisualSceneCompletion(
   const scene = parseVisualScene(candidate.scene ?? candidate, archetypeHint);
   if (!scene) return { verdict: "unparsed", lesson: null, archetype: archetypeHint };
   const domainRaw = readAcademicDomain(candidate.academicDomain);
-  // Model arketipi değiştirdiyse disiplin de onunkiyle tutarlı olmalı; değilse kodun disiplini.
+  // A model's mutually consistent label and shape cannot override the identified
+  // discipline. Keep the teaching text when the suggested diagram is incompatible.
+  if (classification.academicDomain !== "general" &&
+    (scene.archetype !== classification.visualArchetype ||
+      (domainRaw && domainRaw !== classification.academicDomain))) {
+    return { verdict: "contradicts", lesson: null, archetype: scene.archetype, domain: classification.academicDomain };
+  }
   const domain =
     domainRaw && DOMAIN_ARCHETYPE[domainRaw] === scene.archetype
       ? domainRaw
@@ -2878,6 +2893,7 @@ export function parseVisualSceneCompletion(
   // Kaynağın hatasını ya da uydurulmuş bir ilişkiyi öğretmesin: dersin doğrulanmış içeriği (kaynak değil) ve kaynak
   // düzeltmesiyle çapraz denetim; çelişkide sahne yayımlanmaz (`relation-check.ts`).
   const relation = checkSceneRelations(scene, {
+    domain, subject: lesson.title,
     lessonText: lessonFactText(lesson),
     sourceCorrection: lessonCorrectionNow(input) ?? lesson.sourceCorrectionWarning ?? null,
   });

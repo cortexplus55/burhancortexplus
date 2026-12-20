@@ -1,0 +1,75 @@
+name: LessonV3 görsel kontrolü
+on:
+  pull_request:
+    paths:
+      - "cortex-plus/src/**"
+      - "cortex-plus/tests/local/**"
+      - "cortex-plus/tests/fixtures/feature-audit/**"
+      - ".github/workflows/lesson-v3.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lesson-v3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      CIRCLE_NODE_TOTAL: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: candidate
+      # Fixed product reference. Never regenerate a golden from the PR.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 1b7004196ab387bb660fe005e0de5dfbc12f40b4
+          path: reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: candidate/cortex-plus/package-lock.json
+      - name: Aynı Chromium ve kişisel verisiz PDF
+        working-directory: candidate/cortex-plus
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          echo "ed6b8c2b4c85f9cfe6b62bf4938dfa8c13ba239c7ca51cf1434c0370b9ae3466  tests/fixtures/feature-audit/Biyoloji-Fotosentez-ve-Solunum.pdf" | sha256sum -c -
+      - name: Sabit referans ve adayın aynı tarihli dersini aç
+        run: |
+          set -eu
+          runner="$PWD/candidate/cortex-plus/tests/local/student-route.mjs"
+          export NEXT_FONT_GOOGLE_MOCKED_RESPONSES="$RUNNER_TEMP/fonts.cjs"
+          echo 'module.exports = new Proxy({}, {get: () => "@font-face { font-family: Local; font-style: normal; font-weight: 400; src: local(Arial); }"})' > "$NEXT_FONT_GOOGLE_MOCKED_RESPONSES"
+          for dir in reference candidate; do
+            (
+              cd "$dir/cortex-plus"
+              if [ "$dir" = reference ]; then npm ci; fi
+              test ! -f .env && test ! -f .env.local && test ! -f .env.production && test ! -f .env.production.local || exit 1
+              (
+                node -e 'require("node:http").createServer((q,r)=>{r.writeHead(200,{"content-type":"application/json"});r.end("[]")}).listen(3177,"127.0.0.1")' &
+                fixture=$!
+                trap 'kill "$fixture" || true' EXIT
+                NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3177 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local-test-only SUPABASE_SECRET_KEY=local-test-only npm run build
+              )
+              CP_CAPTURE="$RUNNER_TEMP/$dir" node --conditions=react-server "$runner" --lesson-control
+            )
+          done
+      - name: PDF ile sınavsız ders ve geri dönüş (kendi referansı yok)
+        working-directory: candidate/cortex-plus
+        run: CP_CAPTURE="$RUNNER_TEMP/student" node --conditions=react-server tests/local/student-route.mjs --upload --release-check
+      - name: Tarihli dersin aynı adımlarında birebir piksel eşleşmesi
+        working-directory: candidate/cortex-plus
+        run: node tests/local/lesson-pixels.mjs "$RUNNER_TEMP/reference" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/diff"
+      - name: Yalnız başarısız denetimin sentetik farkı
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lesson-v3-diff
+          path: ${{ runner.temp }}/diff/*.png
+          if-no-files-found: ignore
+          retention-days: 3

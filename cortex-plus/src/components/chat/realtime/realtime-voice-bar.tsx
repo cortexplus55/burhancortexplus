@@ -17,7 +17,7 @@ import {
   callClockLine,
   type CallLines,
 } from "@/lib/tutor/realtime/call-screen";
-import { VOICE_GIFT_END_COPY, VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
+import { VOICE_GIFT_BADGE, VOICE_GIFT_END_COPY, VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
 import { markVoiceGiftUsed } from "@/lib/tutor/realtime/voice-gift-client";
 import { RealtimeVoiceSettings } from "@/components/chat/realtime/realtime-voice-settings";
 import { getCreditState, subscribeCredits } from "@/lib/credits/wallet-store";
@@ -78,15 +78,21 @@ import "@/styles/realtime-voice.css";
 */
 
 export type RealtimeVoiceBarProps = {
+  /** Display the server-selected voice for an isolated lesson. Never write an account preference. */
+  lessonVoice?: RealtimeVoiceId;
   conversationId?: string | null;
   prepId?: string | null;
   onTranscript: (turn: TranscriptUpdate) => void;
   onEnded: (result: RealtimeEndResult) => void;
+  /** Yalnız yazma alanını geri getirebilen sohbetler için, görüşme başlamadan önce. */
+  onContinueWriting?: (result: RealtimeEndResult) => void;
   onUpgrade?: () => void;
   onBoardCard?: (card: BoardCard) => void;
   showBoard?: boolean;
   /** Takılınca hemen bağlanır (varsayılan). */
   autoStart?: boolean;
+  /** Öğrenci girişinde mikrofon ve ücretli oturum için ayrı bir onay gerekir. */
+  confirmStart?: boolean;
   /** "bottom": ekranın altına yapışık (telefonda yazma alanının yerinde); varsayılan akışın içinde. */
   dock?: "inline" | "bottom";
   endpoint?: string;
@@ -226,7 +232,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [notice, setNotice] = useState<string | null>(null);
   // Ses ayarları bu tarayıcıda (4 Aralık 2026); ses bir sonraki görüşmede, hız ve bas-konuş hemen geçerli.
   const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
-  const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => prefs.voice);
+  const choiceRequest = useRef(0);
+  const [selection, setSelection] = useState<"pending" | "ready" | "failed">("pending");
+  const chosenVoice = props.lessonVoice ?? prefs.voice;
+  const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => chosenVoice);
   const savePrefs = (next: VoicePrefs) => {
     setPrefs(next);
     writeVoicePrefs(next);
@@ -234,19 +243,30 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   // Öğretmen karakteri (10 Aralık 2026): hesaptaki seçim tek kaynak; bu cihazdaki ses ayarı onun yansısı. Açılışta
   // hesaptan tazelenir; Ayarlar'dan ya da başka bir yerden değişince olayla gelir.
   useEffect(() => {
+    if (props.lessonVoice) {
+      setSelection("ready");
+      return;
+    }
     const onCharacter = (event: Event) => {
       const voice = teacherCharacter((event as CustomEvent<unknown>).detail).voice;
       setPrefs((current) => (current.voice === voice ? current : { ...current, voice }));
     };
     window.addEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
-    void loadTeacherCharacter();
-    return () => window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
-  }, []);
+    let active = true;
+    const request = ++choiceRequest.current;
+    void loadTeacherCharacter().then((id) => {
+      if (active && request === choiceRequest.current) setSelection(id ? "ready" : "failed");
+    });
+    return () => {
+      active = false;
+      window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
+    };
+  }, [props.lessonVoice]);
 
-  const report = (result: RealtimeEndResult) => {
+  const report = (result: RealtimeEndResult, finish = onEnded) => {
     if (reportedRef.current) return;
     reportedRef.current = true;
-    onEnded(result);
+    finish(result);
   };
 
   // Tam ekran görüşmenin satırları (öğrencinin son sözleri, öğretmenin sözü); sohbetin akışına giden güncellemelerin aynısı.
@@ -264,7 +284,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       props.onTranscript(turn);
     },
     onBoardCard: props.onBoardCard,
-    voice: prefs.voice,
+    voice: chosenVoice,
+    onSessionVoice: setSessionVoice,
     speed: prefs.speed,
     pushToTalk: prefs.pushToTalk,
     gift: props.gift ?? null,
@@ -288,10 +309,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   // Kurulunca bağlanır. Geliştirme modunda React bileşeni kurup söküp yeniden kurar: söküm oturumu kapatır (kancanın
   // temizliği), yeniden kurulum yeniden başlatır; yarıda kalan ilk başlatma kendi sırasını bilip çekilir.
   useEffect(() => {
-    if (!autoStart) return;
+    if (!autoStart || props.confirmStart) return;
     void tutor.start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStart]);
+  }, [autoStart, props.confirmStart]);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -315,15 +336,19 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     input?.click();
   };
 
-  const settings = (
+  const settings = props.lessonVoice ? null : (
     <RealtimeVoiceSettings
       voice={prefs.voice}
-      sessionVoice={sessionVoice}
+      sessionVoice={tutor.status === "idle" ? prefs.voice : sessionVoice}
       speed={tutor.speed}
       pushToTalk={tutor.pushToTalk}
       onVoice={(voice) => {
         savePrefs({ ...prefs, voice });
-        void saveTeacherCharacter(teacherCharacterByVoice(voice).id);
+        setSelection("pending");
+        const request = ++choiceRequest.current;
+        void saveTeacherCharacter(teacherCharacterByVoice(voice).id).then((ok) => {
+          if (request === choiceRequest.current) setSelection(ok ? "ready" : "failed");
+        });
       }}
       onSpeed={(speed) => {
         tutor.setSpeed(speed);
@@ -346,6 +371,12 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     );
   };
 
+  const write = props.onContinueWriting ? () => report({
+    conversationId: continuedConversation ?? props.conversationId ?? null,
+    seconds: 0,
+    reason: tutor.problem ?? "closed",
+  }, props.onContinueWriting) : undefined;
+
   const restart = (startOptions?: { gift?: boolean | null }) => {
     reportedRef.current = false;
     lastResultRef.current = null;
@@ -354,7 +385,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setExpanded(true);
     setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
-    setSessionVoice(prefs.voice);
+    setSessionVoice(chosenVoice);
     void tutor.start(startOptions);
   };
 
@@ -484,6 +515,31 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   })();
   const callActive =
     tutor.status === "connecting" || tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking";
+  // Preflight is independent of viewport. Resizing may never start playback or recording.
+  if (props.confirmStart && tutor.status === "idle") {
+    return (
+      <RealtimeCallScreen
+        tutor={tutor}
+        characterName={teacherCharacterByVoice(chosenVoice).name}
+        clockLine=""
+        notice={null}
+        idleWarning={false}
+        lines={EMPTY_CALL_LINES}
+        card={null}
+        settings={settings}
+        onMinimize={close}
+        onEnd={close}
+        onType={write ?? close}
+        onPhoto={() => pickImage(fileRef.current)}
+        preview={{
+          cost: props.gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
+          detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." : props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.",
+          selection,
+          onStart: () => restart({ gift: props.gift ?? null }),
+        }}
+      />
+    );
+  }
   const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable);
   const callScreen = showCall ? (
     <RealtimeCallScreen
@@ -562,6 +618,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             <span className="cx-rv-status-text">{statusText}</span>
           </div>
         )}
+        {write && (problem === "mic_missing" || problem === "mic_denied") ? (
+          <button type="button" className="cx-rv-cta cx-brand" onClick={write}>
+            Yazıyla devam et
+          </button>
+        ) : null}
         {notice || tutor.notice ? (
           <p className="cx-rv-notice" role="alert">
             {notice ?? tutor.notice}

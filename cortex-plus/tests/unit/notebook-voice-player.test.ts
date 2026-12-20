@@ -205,3 +205,21 @@ it("iki bölüm arasındaki sessizlikte eski kalemi kaldırır, geciken konuşma
     expect(vi.getTimerCount()).toBe(0);
   }
 });
+
+it("Android yerel ayarını tanır, önceki cümlenin bitişi gecikirse kendi sesini bekler", () => {
+  const { player, queue, synth, onError } = setup([{ ...local, lang: "tr_TR" }]);
+  player.start();
+  expect(queue[0]).toMatchObject({ lang: "tr-TR" });
+  queue[0].onstart!();
+  synth.speaking = true;
+  queue[0].onend!();
+  vi.advanceTimersByTime(80);
+  expect(queue).toHaveLength(1);
+  synth.speaking = false;
+  vi.advanceTimersByTime(40);
+  expect(queue).toHaveLength(2);
+  expect(queue[1].voice).toBe(queue[0].voice);
+  expect(onError).not.toHaveBeenCalled();
+  player.stop();
+  expect(vi.getTimerCount()).toBe(0);
+});

@@ -53,14 +53,17 @@ export type BoardPlayerProps = {
   /** Kalemin yanındaki ad (seçili öğretmen karakteri). */
   teacherName: string;
   /** Ses: tahtanın kimliği ve imzalı belirteç. `null`: ses yok (örnek tahta). */
-  audio: { boardId: string; token: string; endpoint?: string } | null;
+  audio: { boardId: string; token: string; endpoint?: string } | { tracks: Record<string, BoardTrack> } | null;
   closeHref: string;
+  returnLabel?: string;
   /** Hazırlıktan açıldıysa bitince "Tahta notu" kaydı. */
   note?: { boardId: string; prepId: string | null; endpoint?: string } | null;
   /** Bitişte takip sorusu (yeni tahta). Verilmezse giriş alanı yok. */
   onFollowUp?: (question: string) => void;
   /** Kapat düğmesi (verilmezse `closeHref` bağlantısı). */
   onClose?: () => void;
+  onInterrupt?: () => void;
+  suspended?: boolean;
   /** PNG ve hikâye kartı (tarayıcıda tuval). */
   onExport?: (kind: "png" | "story", model: BoardModel, extras: readonly BoardElement[]) => void;
   /** Örnek tahta rozeti. */
@@ -115,7 +118,7 @@ const LETTERS = ["A", "B", "C"];
 /** Öğrenci tahtayı kendisi kaydırınca kalem izlemesinin bekleme süresi. */
 const USER_SCROLL_HOLD_MS = 4_000;
 
-export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFollowUp, onClose, onExport, demo = false, notice = null }: BoardPlayerProps) {
+export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, suspended = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
   const playbackRef = useRef<BoardPlayback | null>(null);
   if (!playbackRef.current) playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
   const playback = playbackRef.current;
@@ -193,7 +196,9 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
 
   useEffect(() => {
     if (!audio) return;
-    const loader = new BoardAudioLoader(model.speech, boardAudioFetcher(audio, model.speech));
+    const loader = new BoardAudioLoader(model.speech, "tracks" in audio
+      ? async (ids) => Object.fromEntries(ids.map((id) => [id, audio.tracks[id] ?? null]))
+      : boardAudioFetcher(audio, model.speech));
     loaderRef.current = loader;
     const off = loader.onReady((id: string, track: BoardTrack | null) => {
       playback.setAudio(id, track?.durationMs ?? null);
@@ -428,6 +433,9 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
 
   // Klavye: boşluk oynat/duraklat (yazı alanında değilken); Escape menüyü kapatır.
   useEffect(() => {
+    // An interrupted board remains mounted so the drawing can resume. It must
+    // not consume tutor keystrokes or restart hidden audio behind the call.
+    if (suspended) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -444,7 +452,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen, togglePlay]);
+  }, [menuOpen, togglePlay, suspended]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -475,7 +483,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
   const ended = ui.status === "ended";
   const paused = ui.status === "paused";
   const soundOn = ui.sound && !soundBlocked;
-  const caption = ended ? BOARD_COPY.endLine : ui.caption;
+  const caption = ended ? (returnLabel ? model.summary.at(-1) : BOARD_COPY.endLine) : ui.caption;
   const label = [model.title, ...model.summary].join(". ");
 
   return (
@@ -485,6 +493,10 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
           <p className="cx-board-title">{BOARD_COPY.title}</p>
           {demo ? <span className="cx-board-badge">{BOARD_COPY.demoKicker}</span> : null}
         </div>
+        {onInterrupt && <button type="button" className="cx-board-ctl cx-board-speed" onClick={() => {
+          if (!paused && !ended) togglePlay();
+          onInterrupt();
+        }}>Araya gir</button>}
         {onClose ? (
           <button type="button" className="cx-board-icon" aria-label={BOARD_COPY.close} onClick={onClose}>
             <X aria-hidden />
@@ -497,6 +509,15 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
       </header>
 
       <div className="cx-board-controls" role="toolbar" aria-label={BOARD_COPY.title}>
+        {/* U4: "Hepsini göster" menüden çıktı, her zaman görünür (yazım sürerken). Dar ekranda yalnız simge. */}
+        {!ended ? (
+          <button type="button" className="cx-board-ctl cx-board-showall" aria-label={BOARD_COPY.showAll} title={BOARD_COPY.showAll} onClick={showAll} data-board-show-all>
+            <SkipForward aria-hidden />
+            <span className="cx-board-ctl-text" aria-hidden>
+              {BOARD_COPY.showAll}
+            </span>
+          </button>
+        ) : null}
         <button type="button" className="cx-board-ctl" aria-label={paused || ended ? BOARD_COPY.play : BOARD_COPY.pause} aria-pressed={!paused && !ended} onClick={togglePlay} data-board-play>
           {paused || ended ? <Play aria-hidden /> : <Pause aria-hidden />}
         </button>
@@ -537,11 +558,6 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
               <button type="button" role="menuitem" onClick={replay} data-board-replay>
                 <RotateCcw aria-hidden /> {BOARD_COPY.replay}
               </button>
-              {!ended ? (
-                <button type="button" role="menuitem" onClick={showAll}>
-                  <SkipForward aria-hidden /> {BOARD_COPY.showAll}
-                </button>
-              ) : null}
               {onExport ? (
                 <>
                   <button
@@ -635,6 +651,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, note, onFoll
           </section>
         ) : ended ? (
           <div className="cx-board-end">
+            {returnLabel && onClose ? <button className="cx-board-ctl" type="button" onClick={onClose}>{returnLabel}</button> : null}
             {noteState === "saved" || noteState === "cram" ? (
               <p className="cx-board-note-chip" role="status">
                 <Check aria-hidden /> {noteState === "cram" ? BOARD_COPY.cramAdded : BOARD_COPY.noteSaved}

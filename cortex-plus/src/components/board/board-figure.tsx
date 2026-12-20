@@ -10,6 +10,8 @@ import { SourcePdfViewer } from "@/components/parity/source-pdf-viewer";
  */
 
 export const FIGURE_LABEL = (page: number) => `📌 Belgedeki Şema — Sayfa ${page}`;
+/** U4: şema açılamazsa boş çerçeve yerine (öğretmen anlatmaya devam eder). */
+export const FIGURE_FALLBACK = (page: number) => `Şema burada açılamadı. Notunun ${page}. sayfasındaki şemaya bakarak takip edebilirsin.`;
 
 type Preview = { kind: "pdf" | "image" | "text"; signedUrl: string | null; text: string | null };
 
@@ -45,7 +47,11 @@ export function BoardFigure({ documentId, page }: { documentId: string | null; p
           <img src={preview.signedUrl} alt={FIGURE_LABEL(page)} />
         ) : preview?.text ? (
           <p className="cx-board-figure-text">{preview.text.slice(0, 600)}</p>
-        ) : failed || !documentId ? null : (
+        ) : failed || !documentId || preview ? (
+          <p className="cx-board-figure-text" data-board-figure-fallback>
+            {FIGURE_FALLBACK(page)}
+          </p>
+        ) : (
           <span className="cx-board-figure-wait" aria-hidden />
         )}
       </div>

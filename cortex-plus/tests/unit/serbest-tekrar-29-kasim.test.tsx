@@ -130,13 +130,14 @@ describe("F5 sonrası kilitli soru takılmaz", () => {
     expect(states[1]).toBe("right");
   });
 
-  it("sunucu kilitleyemezse soru yeniden cevaplanabilir olur (ekran beklemede kalmaz)", async () => {
+  it("sunucu kilitleyemezse cevap korunur ve kontrol yeniden denenebilir", async () => {
     openAfterReload(false);
     await screen.findByText(/Sürtünme kuvveti/);
     await settle();
     expect(screen.queryByText("Kontrol ediliyor…")).toBeNull();
     const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-cx-option]")];
-    expect(buttons.some((button) => !button.disabled)).toBe(true);
+    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(screen.getByRole("button", { name: "Kontrolü yeniden dene" })).toBeTruthy();
   });
 });
 

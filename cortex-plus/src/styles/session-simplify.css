@@ -178,3 +178,10 @@
   color: var(--cx-text-secondary);
   font-size: 0.8125rem;
 }
+
+/* Çerez tercihleri açıkken de testin ana düğmesine ulaşılır. */
+.cp-exam-node:has(.cp-quiz-action-bar) { padding-bottom: var(--cookie-bar-height, 0px); }
+.cp-exam-node .cp-quiz-action-bar { bottom: var(--cookie-bar-height, 0px); }
+:root:has(.cp-exam-node .cp-quiz-action-bar) {
+  scroll-padding-bottom: calc(5rem + var(--cookie-bar-height, 0px) + env(safe-area-inset-bottom, 0px));
+}

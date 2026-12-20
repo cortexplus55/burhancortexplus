@@ -15,7 +15,7 @@ describe("ui.v2.ogretmen", () => {
     expect(chat).toContain('aria-live={followUser ? "off" : "polite"}');
     expect(chat).toContain("if (followUser && !grew) return;");
     expect(chat).toContain('aria-label="Yeni mesaja git"');
-    expect(chat).toContain('setDoneNote("Öğretmen yanıtladı")');
+    expect(chat).toContain('setDoneNote(last.isError ? "Yanıt tamamlanamadı" : "Öğretmen yanıtladı")');
   });
   it("katman yalnız [data-ui~=ogretmen] altında; ham renk ve outline:none yok", () => {
     const css = readFileSync("src/styles/ui-v2-ogretmen.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");

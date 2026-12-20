@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { HER_TUS_PAGES } from "./her-tus-pages";
 
 /*
@@ -9,7 +9,7 @@ import { HER_TUS_PAGES } from "./her-tus-pages";
   iPhone 390×844 ve 320×568 (`CortexPlusApp/1 (ios)`), Android 360×800 (`CortexPlusApp/1 (android)`). Ana ekran ayrıca
   dört plan ve boş durumla çekilir.
 
-  Test KIRMAZ: taşma, 11 px altı yazı, 44 px altı dokunma hedefi ve alttaki sabit öğelerde güvenli alan eksikliği
+  Bilgi amaçlı ölçümler: taşma, 11 px altı yazı, 44 px altı dokunma hedefi ve alttaki sabit öğelerde güvenli alan eksikliği
   ölçülür, `__olcum/*.json` dosyasına yazılır; `scripts/visual-mobile.mjs` hepsini `RAPOR.md`'de toplar. Sert ölçümler
   `mobil-tema-galeri.spec.ts` ve `her-tus.spec.ts`'te. Yalnız `GALERI_YAKALAMA=1` ile koşar (`npm run visual:mobile`);
   ana e2e işinde atlanır.
@@ -176,14 +176,20 @@ test.describe("mobil ekran görüntüsü seti @galeri", () => {
           const name = shotName(route);
           const dir = path.join(OUT_DIR, device.key);
           fs.mkdirSync(dir, { recursive: true });
-          await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: false }).catch(() => undefined);
-          await page.screenshot({ path: path.join(dir, `${name}--tam.png`), fullPage: true }).catch(() => undefined);
+          await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: false });
+          await page.screenshot({ path: path.join(dir, `${name}--tam.png`), fullPage: true });
           const metrics = status && status < 400 ? await measure(page).catch(() => null) : null;
           const native = await page.evaluate(() => document.documentElement.classList.contains("cx-native")).catch(() => false);
           const report = { device: device.key, route, name, status, native, errors, metrics };
           const measureDir = path.join(OUT_DIR, "__olcum");
           fs.mkdirSync(measureDir, { recursive: true });
           fs.writeFileSync(path.join(measureDir, `${device.key}--${name}.json`), JSON.stringify(report, null, 2));
+          expect(errors, route).toEqual([]);
+          expect(status, route).toBe(200);
+          expect(metrics, route).not.toBeNull();
+          if (route === "/e2e/fotosentez") {
+            await expect(page.getByRole("link", { name: "Derse başla" })).toBeVisible();
+          }
         });
       }
     });

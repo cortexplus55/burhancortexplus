@@ -344,7 +344,11 @@ export type RealtimeTickResponse = RealtimeMinuteOk | RealtimeFailure;
 export type RealtimeTranscriptTurn = { role: "user" | "assistant"; text: string };
 
 export type BoardCardKind = "formula" | "concept" | "summary";
-export type BoardCard = { id: string; kind: BoardCardKind; title: string; body: string };
+export type BoardCard = {
+  id: string; kind: BoardCardKind; title: string; body: string;
+  /** Sunucunun bu turda bulduğu eşleşme. Yalnız canlı gösterim, /end kaydına yazılmaz. */
+  match?: { name: string; page: number | null };
+};
 
 /** POST /api/tutor/realtime-session/end gövdesi. */
 export type RealtimeEndBody = {

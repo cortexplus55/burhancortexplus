@@ -18,9 +18,11 @@ export const STREAM_PCM_RATE = 24_000;
  * parçaları alır (`take`) ve değişikliği dinler (`listen`).
  */
 export class PcmStream {
+  constructor(readonly sampleRate: number = STREAM_PCM_RATE) {}
   private parts: Int16Array[] = [];
   private listener: (() => void) | null = null;
   ended = false;
+  failed = false;
   /** Gelen toplam örnek sayısı (ölçüm ve süre için). */
   samples = 0;
 
@@ -31,8 +33,9 @@ export class PcmStream {
     this.listener?.();
   }
 
-  end(): void {
+  end(failed = false): void {
     if (this.ended) return;
+    this.failed = failed;
     this.ended = true;
     this.listener?.();
   }
@@ -234,8 +237,11 @@ export class SentenceAudioQueue {
       onEnd: () => done(false),
       onError: () => done(true),
     };
-    this.stop =
-      clip instanceof PcmStream ? this.sink.playStream!(clip, handlers) : this.sink.play(clip, this.rate, handlers);
+    // Eşzamanlı hata sırasında bir sonraki cümle başlamış olabilir.
+    const stop = clip instanceof PcmStream ? this.sink.playStream!(clip, handlers) : this.sink.play(clip, this.rate, handlers);
+    if (settled) return;
+    if (epoch === this.epoch) this.stop = stop;
+    else stop();
   }
 }
 
@@ -351,28 +357,42 @@ export function streamPlaybackSupported(): boolean {
 /** Akış çalınırken bekletme: bağlam askıya alınır (yalnız bu sesin bağlamı). */
 let streamHeld = false;
 
-function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => void {
+type Controls = Pick<PlaybackSink, "pause" | "resume">;
+
+function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: Controls): () => void {
   const context = streamContext();
   if (!context) {
     handlers.onError();
     return () => undefined;
   }
-  if (context.state === "suspended" && !streamHeld) void context.resume().catch(() => undefined);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let attempt = 0;
   const sources = new Set<AudioBufferSourceNode>();
   let next = 0;
   let started = false;
   let stopped = false;
   let finished = false;
-  const finish = () => {
-    if (finished || stopped || !stream.ended || sources.size) return;
-    finished = true;
+  let active = false;
+  const detach = () => {
+    clearTimeout(deadline);
     stream.listen(null);
-    handlers.onEnd();
+    controls.pause = controls.resume = undefined;
+    if (streamHeld) {
+      streamHeld = false;
+      void context.resume().catch(() => undefined);
+    }
+  };
+  const finish = () => {
+    if (finished || stopped || !active || !stream.ended || sources.size) return;
+    finished = true;
+    detach();
+    if (stream.failed || !started) handlers.onError();
+    else handlers.onEnd();
   };
   const schedule = () => {
-    if (stopped) return;
+    if (stopped || finished || !active) return;
     for (const part of stream.take()) {
-      const buffer = context.createBuffer(1, part.length, STREAM_PCM_RATE);
+      const buffer = context.createBuffer(1, part.length, stream.sampleRate);
       const channel = buffer.getChannelData(0);
       for (let index = 0; index < part.length; index += 1) channel[index] = part[index]! / 32768;
       const source = context.createBufferSource();
@@ -389,16 +409,15 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => voi
       };
       if (!started) {
         started = true;
-        handlers.onStart(null);
+        handlers.onStart(stream.ended ? 1000 * stream.samples / stream.sampleRate : null);
+        if (stopped) return;
       }
     }
     finish();
   };
-  stream.listen(schedule);
-  schedule();
-  return () => {
+  const stop = () => {
+    if (stopped || finished) return;
     stopped = true;
-    stream.listen(null);
     for (const source of sources) {
       try {
         source.onended = null;
@@ -408,39 +427,84 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers): () => voi
       }
     }
     sources.clear();
-    if (streamHeld) {
-      streamHeld = false;
-      void context.resume().catch(() => undefined);
-    }
+    detach();
   };
+  const fail = () => {
+    if (stopped || finished) return;
+    stop();
+    handlers.onError();
+  };
+  const play = () => {
+    try { schedule(); } catch { fail(); }
+  };
+  // Tarayıcı sesi engellediyse altyazı ilerlemesin ve sonraki cümle kilitlenmesin.
+  const begin = (resume: boolean) => {
+    const current = ++attempt;
+    const ready = () => {
+      if (stopped || finished || current !== attempt) return;
+      clearTimeout(deadline);
+      active = true;
+      stream.listen(play);
+      play();
+    };
+    if (!resume && context.state === "running") return ready();
+    const blocked = () => { if (current === attempt) fail(); };
+    deadline = setTimeout(blocked, 2500);
+    try { void context.resume().then(ready, blocked); } catch { blocked(); }
+  };
+  controls.pause = () => {
+    streamHeld = true;
+    active = false;
+    attempt++;
+    clearTimeout(deadline);
+    stream.listen(null);
+    const current = attempt;
+    const failed = () => { if (current === attempt) fail(); };
+    try { void context.suspend().catch(failed); } catch { failed(); }
+  };
+  controls.resume = () => {
+    if (!streamHeld) return;
+    streamHeld = false;
+    begin(true);
+  };
+  begin(false);
+  return stop;
 }
 
-/** Tarayıcının çalıcısı: paylaşılan tek ses öğesi, her cümle bir nesne adresi; akışlı cümle Web Audio ile. */
+/** Only the exact mono PCM16 envelope emitted by wavFromPcm16.
+ * Keep these sentences on the same output as the streaming first sentence,
+ * at the original sample rate and unity gain. Other files use the media element.
+ */
+export function storedWavStream({ data, mime }: AudioClip) {
+  if (mime !== "audio/wav" || data.byteLength <= 44 || data.byteLength % 2) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const word = (offset: number) => view.getUint32(offset, true);
+  const rate = word(24);
+  if (view.getUint32(0) !== 0x52494646 || word(4) !== data.byteLength - 8 ||
+      view.getUint32(8) !== 0x57415645 || view.getUint32(12) !== 0x666d7420 || word(16) !== 16 ||
+      view.getUint16(20, true) !== 1 || view.getUint16(22, true) !== 1 || (rate !== 16_000 && rate !== STREAM_PCM_RATE) ||
+      word(28) !== rate * 2 || view.getUint16(32, true) !== 2 || view.getUint16(34, true) !== 16 ||
+      view.getUint32(36) !== 0x64617461 || word(40) !== data.byteLength - 44) return null;
+  const samples = new Int16Array((data.byteLength - 44) / 2);
+  for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(44 + 2 * i, true);
+  const stream = new PcmStream(rate);
+  stream.push(samples);
+  stream.end();
+  return stream;
+}
+
 export function elementSink(): PlaybackSink {
+  const controls: Controls = {};
+  const playStream = (stream: PcmStream, handlers: PlaybackHandlers) => playPcmStream(stream, handlers, controls);
   return {
-    pause: () => {
-      heldClip = true;
-      try {
-        audioElement()?.pause();
-      } catch {
-        // öğe yok ya da çalmıyor
-      }
-      if (playbackContext && playbackContext.state === "running") {
-        streamHeld = true;
-        void playbackContext.suspend().catch(() => undefined);
-      }
-    },
-    resume: () => {
-      heldClip = false;
-      const audio = audioElement();
-      if (audio && audio.paused && audio.src) void audio.play().catch(() => undefined);
-      if (streamHeld && playbackContext) {
-        streamHeld = false;
-        void playbackContext.resume().catch(() => undefined);
-      }
-    },
-    ...(streamPlaybackSupported() ? { playStream: playPcmStream } : {}),
+    pause: () => controls.pause?.(),
+    resume: () => controls.resume?.(),
+    ...(streamPlaybackSupported() ? { playStream } : {}),
     play: (clip, rate, handlers) => {
+      if (rate === 1 && playbackContext?.state === "running") {
+        const stream = storedWavStream(clip);
+        if (stream) return playStream(stream, handlers);
+      }
       const audio = audioElement();
       if (!audio) {
         handlers.onError();
@@ -449,14 +513,18 @@ export function elementSink(): PlaybackSink {
       const url = URL.createObjectURL(new Blob([clip.data as BlobPart], { type: clip.mime }));
       let stopped = false;
       let started = false;
+      let attempt = 0;
       const cleanup = () => {
+        stopped = true;
+        heldClip = false;
+        controls.pause = controls.resume = undefined;
         audio.onplaying = null;
         audio.onended = null;
         audio.onerror = null;
         URL.revokeObjectURL(url);
       };
       audio.onplaying = () => {
-        if (stopped || started) return;
+        if (stopped || started || heldClip) return;
         started = true;
         const seconds = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null;
         handlers.onStart(seconds ? (seconds * 1000) / (rate || 1) : null);
@@ -473,14 +541,32 @@ export function elementSink(): PlaybackSink {
       };
       audio.src = url;
       audio.playbackRate = rate || 1;
-      void audio.play().catch(() => {
-        if (stopped) return;
-        cleanup();
-        handlers.onError();
-      });
-      return () => {
-        stopped = true;
+      const play = () => {
+        const current = ++attempt;
+        const rejected = () => {
+          // "playing" öncesi duraklatma, eski play() çağrısını geç reddedebilir.
+          if (stopped || heldClip || current !== attempt) return;
+          cleanup();
+          handlers.onError();
+        };
+        try { void audio.play().catch(rejected); } catch { rejected(); }
+      };
+      controls.pause = () => {
+        heldClip = true;
+        try { audio.pause(); } catch {
+          cleanup();
+          handlers.onError();
+        }
+      };
+      controls.resume = () => {
+        if (!heldClip) return;
         heldClip = false;
+        play();
+      };
+      play();
+      return () => {
+        if (stopped) return;
+        stopped = true;
         try {
           audio.pause();
         } catch {

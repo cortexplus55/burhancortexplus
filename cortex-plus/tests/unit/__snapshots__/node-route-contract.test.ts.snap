@@ -625,6 +625,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: sözlü yanıtta
             "knew": 0,
             "miss": 0,
           },
+          "delayedTransfer": false,
           "distinctAttempts": 1,
           "evidenceCount": 1,
           "guidance": null,
@@ -759,8 +760,8 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: sözlü yanıtta
     "db insert exam_prep_answer_evidence payload=[{"user_id":"00000000-0000-4000-8000-00000000aaaa","exam_prep_id":"00000000-0000-4000-8000-0000000000a1","node_id":"00000000-0000-4000-8000-0000000000b1","attempt_id":"00000000-0000-4000-8000-0000000000d1","topic_key":"hücre bölünmesi","learning_objective":null,"question_index":0,"correct":false,"is_first_attempt":true,"hint_assisted":false,"independent_success":false,"wrong_type":"oral_miss","source_kind":"oral","question_preview":"Mitozun evrelerini anlat."}]",
     "db select exam_prep_topic_mastery [topic_key, measured_level, confidence, evidence_count, first_attempt_correct, first_attempt_total, independent_correct, independent_total, last_practiced_at, policy] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1")",
     "db select exam_prep_nodes [id, kind, status, sort_order, session_meta] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") order(sort_order,asc)",
-    "db select exam_prep_answer_evidence [topic_key, source_kind, correct, hint_assisted, is_first_attempt, attempt_id, created_at] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") order(created_at,desc) order(question_index,asc) limit(5000)",
-    "db upsert exam_prep_topic_mastery payload={"user_id":"00000000-0000-4000-8000-00000000aaaa","exam_prep_id":"00000000-0000-4000-8000-0000000000a1","topic_key":"hücre bölünmesi","measured_level":"unmeasured","confidence":0,"evidence_count":1,"first_attempt_correct":0,"first_attempt_total":1,"independent_correct":0,"independent_total":1,"last_practiced_at":"2026-10-30T09:00:00.000Z","policy":{"version":1,"pct":0,"rawPct":0,"measured":false,"evidenceCount":1,"objectiveCount":1,"independentCorrect":0,"distinctAttempts":1,"recentMisses":1,"hintAssisted":0,"cards":{"knew":0,"hard":0,"miss":0},"guidance":null,"steps":{"done":0,"total":2}},"updated_at":"2026-10-30T09:00:00.000Z"}",
+    "db select exam_prep_answer_evidence [topic_key, source_kind, correct, hint_assisted, is_first_attempt, attempt_id, created_at, question_preview] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") order(created_at,desc) order(question_index,asc) limit(5000)",
+    "db upsert exam_prep_topic_mastery payload={"user_id":"00000000-0000-4000-8000-00000000aaaa","exam_prep_id":"00000000-0000-4000-8000-0000000000a1","topic_key":"hücre bölünmesi","measured_level":"unmeasured","confidence":0,"evidence_count":1,"first_attempt_correct":0,"first_attempt_total":1,"independent_correct":0,"independent_total":1,"last_practiced_at":"2026-10-30T09:00:00.000Z","policy":{"version":1,"pct":0,"rawPct":0,"measured":false,"evidenceCount":1,"objectiveCount":1,"independentCorrect":0,"distinctAttempts":1,"delayedTransfer":false,"recentMisses":1,"hintAssisted":0,"cards":{"knew":0,"hard":0,"miss":0},"guidance":null,"steps":{"done":0,"total":2}},"updated_at":"2026-10-30T09:00:00.000Z"}",
     "db select exam_prep_misconceptions [id] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") is(resolved_at,null)",
     "db select exam_preps [learning_tracking] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db update exam_preps eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") payload={"learning_tracking":{"version":1,"updatedAt":"2026-10-30T09:00:00.000Z","programProgressPct":0,"topicMasteryPct":null,"examReadinessPct":0,"claimFullyReady":false,"measuredTopicCount":0,"unmeasuredTopicCount":1,"openMisconceptions":0,"formula":2},"readiness_score":0}",
@@ -1075,6 +1076,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: test notlanır, 
             "knew": 0,
             "miss": 0,
           },
+          "delayedTransfer": false,
           "distinctAttempts": 1,
           "evidenceCount": 2,
           "guidance": null,
@@ -1218,8 +1220,8 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: test notlanır, 
     "db select exam_prep_misconceptions [id, topic_label, attempt_id, created_at] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") is(resolved_at,null) order(created_at,asc) limit(200)",
     "db select exam_prep_topic_mastery [topic_key, measured_level, confidence, evidence_count, first_attempt_correct, first_attempt_total, independent_correct, independent_total, last_practiced_at, policy] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1")",
     "db select exam_prep_nodes [id, kind, status, sort_order, session_meta] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") order(sort_order,asc)",
-    "db select exam_prep_answer_evidence [topic_key, source_kind, correct, hint_assisted, is_first_attempt, attempt_id, created_at] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") order(created_at,desc) order(question_index,asc) limit(5000)",
-    "db upsert exam_prep_topic_mastery payload={"user_id":"00000000-0000-4000-8000-00000000aaaa","exam_prep_id":"00000000-0000-4000-8000-0000000000a1","topic_key":"hücre bölünmesi","measured_level":"unmeasured","confidence":0,"evidence_count":2,"first_attempt_correct":1,"first_attempt_total":2,"independent_correct":1,"independent_total":2,"last_practiced_at":"2026-10-30T09:00:00.000Z","policy":{"version":1,"pct":42,"rawPct":50,"measured":false,"evidenceCount":2,"objectiveCount":2,"independentCorrect":1,"distinctAttempts":1,"recentMisses":1,"hintAssisted":0,"cards":{"knew":0,"hard":0,"miss":0},"guidance":null,"steps":{"done":0,"total":2}},"updated_at":"2026-10-30T09:00:00.000Z"}",
+    "db select exam_prep_answer_evidence [topic_key, source_kind, correct, hint_assisted, is_first_attempt, attempt_id, created_at, question_preview] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") order(created_at,desc) order(question_index,asc) limit(5000)",
+    "db upsert exam_prep_topic_mastery payload={"user_id":"00000000-0000-4000-8000-00000000aaaa","exam_prep_id":"00000000-0000-4000-8000-0000000000a1","topic_key":"hücre bölünmesi","measured_level":"unmeasured","confidence":0,"evidence_count":2,"first_attempt_correct":1,"first_attempt_total":2,"independent_correct":1,"independent_total":2,"last_practiced_at":"2026-10-30T09:00:00.000Z","policy":{"version":1,"pct":42,"rawPct":50,"measured":false,"evidenceCount":2,"objectiveCount":2,"independentCorrect":1,"distinctAttempts":1,"delayedTransfer":false,"recentMisses":1,"hintAssisted":0,"cards":{"knew":0,"hard":0,"miss":0},"guidance":null,"steps":{"done":0,"total":2}},"updated_at":"2026-10-30T09:00:00.000Z"}",
     "db select exam_prep_misconceptions [id] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") is(resolved_at,null)",
     "db select exam_preps [learning_tracking] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db update exam_preps eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") payload={"learning_tracking":{"version":1,"updatedAt":"2026-10-30T09:00:00.000Z","programProgressPct":0,"topicMasteryPct":null,"examReadinessPct":0,"claimFullyReady":false,"measuredTopicCount":0,"unmeasuredTopicCount":1,"openMisconceptions":0,"formula":2},"readiness_score":0}",
@@ -2958,7 +2960,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > resume: açık kayıt, bit
     "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
-    "db select exam_prep_node_attempts [id, status, payload, answers, score, total, generation_id, complete_request_id, content_version, updated_at] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
+    "db select exam_prep_node_attempts [id, status, payload, answers, answer_meta, score, total, generation_id, complete_request_id, content_version, updated_at] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_nodes [id] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") gt(sort_order,1) order(sort_order,asc) limit(1) maybe",
     "db select exam_prep_nodes [session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_preps [document_id] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
@@ -3238,7 +3240,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > resume: açık kayıt, bit
     "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
-    "db select exam_prep_node_attempts [id, status, payload, answers, score, total, generation_id, complete_request_id, content_version, updated_at] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
+    "db select exam_prep_node_attempts [id, status, payload, answers, answer_meta, score, total, generation_id, complete_request_id, content_version, updated_at] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "response 200 {"ok":true,"resumed":false,"found":false}",
   ],
 }
@@ -3585,7 +3587,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > save: cevap kaydı ve eksi
     "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
-    "db select exam_prep_node_attempts [answers] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_prep_node_attempts [answers] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "rpc save_exam_prep_node_answers {"p_user_id":"00000000-0000-4000-8000-00000000aaaa","p_attempt_id":"00000000-0000-4000-8000-0000000000d1","p_generation_id":"00000000-0000-4000-8000-0000000000e1","p_expected_version":1,"p_answers":{"0":["Değişmez"]},"p_cursor_index":1}",
     "response 200 {"ok":true,"contentVersion":2,"generationId":"00000000-0000-4000-8000-0000000000e1"}",
   ],
@@ -9394,7 +9396,7 @@ exports[`yol etkinliği rotası: start × tür > podcast: her pakette kredisiyle
 }
 `;
 
-exports[`yol etkinliği rotası: start × tür > son kontrol konu başına doldurulur; yazılı deneme ve soru-cevap eski motordan 1`] = `
+exports[`yol etkinliği rotası: start × tür > son kontrol yinelenen üretimi puanlamaz; yazılı deneme ve soru-cevap eski motordan 1`] = `
 {
   "json": {
     "answers": {},
@@ -9408,23 +9410,13 @@ exports[`yol etkinliği rotası: start × tür > son kontrol konu başına doldu
     "kind": "final_check",
     "ok": true,
     "payload": {
-      "answerCheck": "server",
-      "questions": [
-        {
-          "multi": false,
-          "options": [
-            "Yarıya iner",
-            "Değişmez",
-            "İki katına çıkar",
-            "Dörde katlanır",
-            "Sıfırlanır",
-          ],
-          "text": "Mitozda kromozom sayısı nasıl değişir?",
-        },
-      ],
-      "teachingStandard": "quiz",
-      "type": "quiz",
-      "uncoveredTopics": [],
+      "locked": false,
+      "message": "Konuları kapsayan yeterli sayıda yeni soru yok. Bu adımı tamamlayabilirsin. Öğrenme puanı verilmez.",
+      "practice": "final_check",
+      "reason": "insufficient_coverage",
+      "scoreMeasured": false,
+      "topics": [],
+      "type": "practice_empty",
     },
     "resumed": false,
     "startedAt": null,
@@ -9506,26 +9498,13 @@ exports[`yol etkinliği rotası: start × tür > son kontrol konu başına doldu
         "mood": "neutral",
         "node_id": "00000000-0000-4000-8000-0000000000b1",
         "payload": {
-          "questions": [
-            {
-              "correct": [
-                "Değişmez",
-              ],
-              "explanation": "Mitozda kromozom sayısı korunur.",
-              "multi": false,
-              "options": [
-                "Yarıya iner",
-                "Değişmez",
-                "İki katına çıkar",
-                "Dörde katlanır",
-                "Sıfırlanır",
-              ],
-              "text": "Mitozda kromozom sayısı nasıl değişir?",
-            },
-          ],
-          "teachingStandard": "quiz",
-          "type": "quiz",
-          "uncoveredTopics": [],
+          "locked": false,
+          "message": "Konuları kapsayan yeterli sayıda yeni soru yok. Bu adımı tamamlayabilirsin. Öğrenme puanı verilmez.",
+          "practice": "final_check",
+          "reason": "insufficient_coverage",
+          "scoreMeasured": false,
+          "topics": [],
+          "type": "practice_empty",
         },
         "status": "active",
         "topic_id": "00000000-0000-4000-8000-0000000000c1",
@@ -9657,18 +9636,18 @@ exports[`yol etkinliği rotası: start × tür > son kontrol konu başına doldu
     "call runTeacherQuiz [{"userId":"00000000-0000-4000-8000-00000000aaaa","actionCode":"PRACTICE_SET_GENERATE","idempotencyKey":"exam_node_slot_00000000-0000-4000-8000-00000000aaaa_00000000-0000-4000-8000-0000000000b1_exam_prep_node_attempts-1","heldReservationId":"reservation-1","topicLabel":"Hücre Bölünmesi","prepTitle":"YKS Biyoloji","pages":[{"page":1,"text":"Mitozda kromozom sayısı korunur."}],"runningHeaders":[],"mode":"document","count":1,"focus":"practice","urgent":true,"previousStems":["Mitozda kromozom sayısı nasıl değişir?"]}]",
     "rpc credit_refund {"p_reservation_id":"reservation-1"}",
     "db update exam_prep_nodes eq(id,"00000000-0000-4000-8000-0000000000b1") payload={"session_meta":{"topicId":"dtn1","topicTitle":"Hücre Bölünmesi","sourcePages":[1,2],"activityMinutes":2}}",
-    "db update exam_prep_node_attempts eq(id,"exam_prep_node_attempts-1") eq(generation_id,"00000000-0000-4000-8000-900000000001") in(status,["creating"]) payload={"payload":{"type":"quiz","questions":[{"text":"Mitozda kromozom sayısı nasıl değişir?","options":["Yarıya iner","Değişmez","İki katına çıkar","Dörde katlanır","Sıfırlanır"],"correct":["Değişmez"],"multi":false,"explanation":"Mitozda kromozom sayısı korunur."}],"teachingStandard":"quiz","uncoveredTopics":[]},"total":1,"status":"active","updated_at":"2026-10-30T09:00:00.000Z"} maybe",
+    "db update exam_prep_node_attempts eq(id,"exam_prep_node_attempts-1") eq(generation_id,"00000000-0000-4000-8000-900000000001") in(status,["creating"]) payload={"payload":{"type":"practice_empty","practice":"final_check","reason":"insufficient_coverage","scoreMeasured":false,"locked":false,"message":"Konuları kapsayan yeterli sayıda yeni soru yok. Bu adımı tamamlayabilirsin. Öğrenme puanı verilmez.","topics":[]},"total":1,"status":"active","updated_at":"2026-10-30T09:00:00.000Z"} maybe",
     "db upsert exam_prep_generation_jobs payload={"user_id":"00000000-0000-4000-8000-00000000aaaa","exam_prep_id":"00000000-0000-4000-8000-0000000000a1","node_id":"00000000-0000-4000-8000-0000000000b1","attempt_id":"exam_prep_node_attempts-1","client_request_id":"00000000-0000-4000-8000-0000000000f1","generation_id":"00000000-0000-4000-8000-900000000001","credit_idempotency_key":"exam_node_slot_00000000-0000-4000-8000-00000000aaaa_00000000-0000-4000-8000-0000000000b1_exam_prep_node_attempts-1","status":"ready","error_code":null,"updated_at":"2026-10-30T09:00:00.000Z"}",
     "db update exam_prep_topics eq(id,"00000000-0000-4000-8000-0000000000c1") payload={"familiarity":"basics"}",
     "db insert study_session_moods payload={"user_id":"00000000-0000-4000-8000-00000000aaaa","exam_prep_id":"00000000-0000-4000-8000-0000000000a1","node_id":"00000000-0000-4000-8000-0000000000b1","mood":"neutral"}",
     "db update exam_prep_nodes eq(id,"00000000-0000-4000-8000-0000000000b1") payload={"status":"ready"}",
     "db select credit_wallets [period_credits, period_expires_at, bonus_topup_credits] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
-    "response 200 {"ok":true,"attemptId":"exam_prep_node_attempts-1","generationId":"00000000-0000-4000-8000-900000000001","clientRequestId":"00000000-0000-4000-8000-0000000000f1","contentVersion":1,"state":"ready","kind":"final_check","title":"Son kontrol","topicLabel":"Hücre Bölünmesi","voiceMode":false,"payload":{"type":"quiz","questions":[{"text":"Mitozda kromozom sayısı nasıl değişir?","options":["Yarıya iner","Değişmez","İki katına çıkar","Dörde katlanır","Sıfırlanır"],"multi":false}],"teachingStandard":"quiz","uncoveredTopics":[],"answerCheck":"server"},"answers":{},"cursorIndex":0,"total":1,"resumed":false,"startedAt":null,"expiresAt":null,"timeLeftSec":900,"balance":500}",
+    "response 200 {"ok":true,"attemptId":"exam_prep_node_attempts-1","generationId":"00000000-0000-4000-8000-900000000001","clientRequestId":"00000000-0000-4000-8000-0000000000f1","contentVersion":1,"state":"ready","kind":"final_check","title":"Son kontrol","topicLabel":"Hücre Bölünmesi","voiceMode":false,"payload":{"type":"practice_empty","practice":"final_check","reason":"insufficient_coverage","scoreMeasured":false,"locked":false,"message":"Konuları kapsayan yeterli sayıda yeni soru yok. Bu adımı tamamlayabilirsin. Öğrenme puanı verilmez.","topics":[]},"answers":{},"cursorIndex":0,"total":1,"resumed":false,"startedAt":null,"expiresAt":null,"timeLeftSec":900,"balance":500}",
   ],
 }
 `;
 
-exports[`yol etkinliği rotası: start × tür > son kontrol konu başına doldurulur; yazılı deneme ve soru-cevap eski motordan 2`] = `
+exports[`yol etkinliği rotası: start × tür > son kontrol yinelenen üretimi puanlamaz; yazılı deneme ve soru-cevap eski motordan 2`] = `
 {
   "json": {
     "answers": {},
@@ -10040,7 +10019,7 @@ exports[`yol etkinliği rotası: start × tür > son kontrol konu başına doldu
 }
 `;
 
-exports[`yol etkinliği rotası: start × tür > son kontrol konu başına doldurulur; yazılı deneme ve soru-cevap eski motordan 3`] = `
+exports[`yol etkinliği rotası: start × tür > son kontrol yinelenen üretimi puanlamaz; yazılı deneme ve soru-cevap eski motordan 3`] = `
 {
   "json": {
     "answers": {},

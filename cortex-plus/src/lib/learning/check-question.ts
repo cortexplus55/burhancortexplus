@@ -6,6 +6,8 @@
  * listesine gömülü yama yok.
  */
 
+import { needsClarification } from "./response-evidence";
+import { decimalKey, parseNumberResponse } from "./number-response";
 import { foldTr } from "@/lib/documents/page-analysis";
 import {
   evaluateArithmetic,
@@ -281,31 +283,34 @@ export function checkExpectedMarker(expected: CheckExpected | null): string {
 export function gradeAgainstExpected(
   student: string,
   expected: CheckExpected,
-): "dogru" | "kismen" | "yanlis" {
-  const foldStudent = foldTr(student);
-  const foldAnswer = foldTr(expected.answer);
-  if (!foldAnswer) return "yanlis";
-  if (foldAnswer.length <= 2) {
-    // Tek harf/kısa sembol: kelime sınırı şart (a ∈ sınırlayıcı olmasın).
-    const bounded = new RegExp(`(?:^|[^a-z0-9])${escapeReg(foldAnswer)}(?:[^a-z0-9]|$)`);
-    if (bounded.test(foldStudent)) return "dogru";
-    return "yanlis";
-  }
-  if (foldStudent.includes(foldAnswer) || foldAnswer.includes(foldStudent.slice(0, 40))) {
-    return "dogru";
-  }
-  if (expected.kind === "limiting" && /hicbiri|neither|eşit oran|tam denk/.test(foldStudent)) {
-    return foldAnswer.includes("hicbiri") ? "dogru" : "yanlis";
-  }
+): "dogru" | "kismen" | "yanlis" | "belirsiz" {
+  if (needsClarification(student)) return "belirsiz";
   if (expected.kind === "arithmetic") {
-    const num = student.match(/(\d+(?:[.,]\d+)?)/);
-    if (num && foldTr(num[1].replace(".", ",")) === foldAnswer) return "dogru";
+    const answer = parseNumberResponse(student, expected.answer, "");
+    if (answer.kind === "clarify" || answer.reasoning) return "belirsiz";
+    const key = decimalKey(expected.answer);
+    const given = decimalKey(answer.value);
+    if (key === null || given === null) return "belirsiz";
+    return given === key ? "dogru" : "yanlis";
   }
-  const parts = foldAnswer.split(/[,\s]+/).filter((part) => part.length > 2);
-  if (parts.some((part) => foldStudent.includes(part)) && parts.length > 1) {
-    return "kismen";
+  // A marker is a narrowly scoped short answer, not permission to grade a whole conversation.
+  // Preserve case in technical symbols. If more than one claim is made, ask the tutor to interpret it.
+  const clean = (s: string) => s.normalize("NFC").replace(/[₀-₉]/gu, d => String("₀₁₂₃₄₅₆₇₈₉".indexOf(d)))
+    .replace(/\s+/gu, " ").trim().replace(/[.!]+$/u, "").trim();
+  const key = clean(expected.answer);
+  const reply = clean(student);
+  if (!key || !reply || expected.kind === "open") return "belirsiz";
+  if (key === reply) return "dogru";
+  if (expected.kind === "limiting") {
+    if (/^(?:hiçbiri|neither|eşit oran|tam denk)$/iu.test(reply)) {
+      return foldTr(key).includes("hicbiri") ? "dogru" : "yanlis";
+    }
+    const claim = reply.replace(/^sınırlayıcı(?: (?:bileşen|madde|reaktif))? +/iu, "")
+      .replace(/ +sınırlayıcı(?:dır)?$/iu, "").replace(/['’](?:dır|dir|dur|dür|tır|tir|tur|tür)$/iu, "");
+    if (claim === key) return "dogru";
+    if (/^(?:[A-Z][a-z]?\d*)+$/u.test(claim)) return "yanlis";
   }
-  return "yanlis";
+  return "belirsiz";
 }
 
 export function stripCheckMarker(content: string): string {

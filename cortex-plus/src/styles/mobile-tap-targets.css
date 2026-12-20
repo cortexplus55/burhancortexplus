@@ -144,6 +144,10 @@
   :root .apg-warmup-tabs button,
   :root .cp-verify-bar-action,
   :root .cp-review-btn,
+  :root .cx-slim-field,
+  :root .cx-list-search input,
+  :root .cp-exam-active-footer .cp-exam-continue,
+  :root .cp-tutor-mode-pill,
   :root .pp-how > summary,
   :root .cp-prep-title-link {
     min-height: 44px;
@@ -195,6 +199,8 @@
   :root .cp-video-icon,
   :root .cp-cal-month button,
   :root .cp-survey-close,
+  :root .cp-pod-x,
+  :root .cp-pod-back,
   :root .cp-sor-tool,
   :root .als-icon,
   :root .cx-slim-icon,
@@ -236,5 +242,44 @@
   :root .apw-cal-day {
     aspect-ratio: auto;
     min-height: 44px;
+  }
+
+  /* Mod düğmesi artık kendi başına 44 px. Eski uzantı yanındaki ders seçiciyi örtmesin. */
+  :root .cp-tutor-mode-pill::after {
+    content: none;
+  }
+
+  /* Çizgiyi 2 px bırakıp kaydırıcının kendisini büyüt. Süre ve oynat tuşları alanın dışında kalır. */
+  :root .cp-pod-track {
+    margin-top: 0.375rem;
+  }
+  :root .cp-pod-track input[type="range"] {
+    display: block;
+    height: 44px;
+    background-size: 100% 2px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  :root .cp-pod-time {
+    margin-top: 0;
+  }
+
+  /* Ses ve titreşim anahtarları 44 × 26 görünür. Saydam kenarlar dokunma alanına dahildir. */
+  :root .cp-feedback-settings .cp-feedback-switch {
+    box-sizing: border-box;
+    height: 44px;
+    border-block: 9px solid transparent;
+    border-radius: 13px / 22px;
+    background-clip: padding-box;
+  }
+  html.cx-native.dark .cp-feedback-switch:checked::after {
+    background: var(--c-on-action);
+  }
+}
+
+/* Sıradaki etkinlik düğmesi alt menünün ve cihazın güvenli alanının üstünde kalır. */
+@media (max-width: 767px) {
+  :root .cp-path-jump {
+    bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px));
   }
 }

@@ -25,7 +25,9 @@ export async function voiceTurnStream(input: {
   if (body.clientTiming) console.info("voice_client_timing", { sessionId: state.id, ...body.clientTiming });
   const image = body.image ? await imageDataUrl(body.image) : null;
   const abort = new AbortController();
-  input.requestSignal.addEventListener("abort", () => abort.abort(), { once: true });
+  const cancel = () => abort.abort();
+  if (input.requestSignal.aborted) cancel();
+  else input.requestSignal.addEventListener("abort", cancel, { once: true });
   const encoder = new TextEncoder();
   let finished: () => void = () => undefined;
   const done = new Promise<void>((resolve) => {
@@ -45,8 +47,14 @@ export async function voiceTurnStream(input: {
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         } catch {
           open = false;
+          cancel();
         }
       };
+      if (abort.signal.aborted) {
+        finished();
+        controller.close();
+        return;
+      }
       void runVoiceTurn(
         {
           kind: body.kind,
@@ -55,7 +63,8 @@ export async function voiceTurnStream(input: {
           imageDataUrl: image,
           history: body.history,
           speed: normalizeTurnSpeed(body.speed),
-          voice: state.voice ?? "marin",
+          // A damaged session can still show text. Never pick a different speaker.
+          voice: state.voice ?? "",
           instructions: state.instructions ?? "",
           seedHistory: state.seedHistory ?? [],
           greeting: state.greeting ?? DEFAULT_VOICE_GREETING,
@@ -68,10 +77,12 @@ export async function voiceTurnStream(input: {
         abort.signal,
       )
         .catch((error) => {
+          if (abort.signal.aborted) return;
           console.warn("voice_turn_crashed", { cause: error instanceof Error ? error.name : "unknown" });
           write({ t: "error", code: "llm_failed", message: VOICE_TURN_ERROR_MESSAGE.llm_failed, stage: "llm" });
         })
         .finally(() => {
+          input.requestSignal.removeEventListener("abort", cancel);
           finished();
           if (open) {
             open = false;

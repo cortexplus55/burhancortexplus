@@ -1,6 +1,18 @@
 # Cortex Plus: proje devir belgesi
 
-**Son güncelleme:** 18 Aralık 2026 (bekleyen göçlerin hepsi canlıda; bayrak kararları) · **main:** `d6e0d1a6`
+## Görsel kabul kuralı · 19 Aralık 2026
+
+Burhan önceden açıkça onaylamadan yeni ekran dili, ayrı ders arayüzü veya alternatif tema eklenmez. Yeni öğrenme
+davranışı mevcut rotalara ve onaylı bileşenlere bağlanır. Öğretmen yüzü, tahta, kartlar, gezinme, düğmeler,
+tipografi, renkler ve yerleşim korunur. Referans, değişiklikler öncesindeki ana dal `1b7004196ab387bb660fe005e0de5dfbc12f40b4`
+(#891, uygulama 0.1.0). Aynı koşullarda 360 ve 390 CSS pikselde gerçek öğrenci yolunu karşılaştırın. Eşi olmayan
+adımı “en yakın ekran” olarak işaretleyin. Görsel farkları ve yeni referansları otomatik onaylamayın. Yeni referans
+için Burhan’ın açık onayı gerekir. İşlev testi, görsel onay ve fiziksel cihaz kabulü ayrı değerlendirilir.
+
+
+**Son güncelleme:** 20 Aralık 2026 (öğretmen, yazılı sohbet ve sesli ders denemesi) · **main:** `9d05e679`
+
+**19 Aralık kapsamı** yalnız geliştirme, test ve inceleme. Birleştirme, canlı yayın, göç, gerçek veri, satın alma ve bayrak değişiklikleri için ayrı onay gerekir. Eski yayın kararları bu çalışmayı kapsamaz.
 
 Bu belge işi devralan kişinin (ya da oturumun) ilk okuyacağı yerdir: proje ne durumda, ne bekliyor, neye onay gerekiyor.
 Kuralların ve geçmiş kararların tamamı `AGENTS.md`'dedir; bu belge onun yerine geçmez, bugünkü durumu özetler.
@@ -17,7 +29,7 @@ Yanlışlar Defteri, tekrar.
 | Katman | Ne |
 |---|---|
 | Uygulama | Next.js (App Router), kök dizin `cortex-plus/` |
-| Veritabanı ve kimlik | Supabase (Postgres 17, satır güvenliği, Auth, Storage); ücretsiz plan |
+| Veritabanı ve kimlik | Supabase (Postgres 17, satır güvenliği, Auth, Storage). Son kayıt ücretsiz, güncel plan teyit bekliyor |
 | Yayın | `main`'e push → GitHub Actions "Canlı yayın (Vercel)" → hazır derleme Vercel'e. CI kırmızıysa yayın çıkmaz |
 | Model | OpenAI (metin, görsel, ses); model adları tek yerde: `src/lib/ai/model-retirement.ts` |
 | Ödeme | Web: PayTR iFrame (otomatik yenileme yok). Mobil: mağaza + RevenueCat (satış anahtarı kapalı) |
@@ -32,6 +44,13 @@ uygulanır (`supabase db push` kullanılmaz).
 
 | PR | Ne | Durum |
 |---|---|---|
+| #902 | #901 üstünde #900 öğretmeni ve #899 Canlı Defter ile ortak deneme | Taslaklar korunur. Gerçek cihaz, ses, görsel kabul ve yayın bekliyor |
+| #900 | Ders ve sohbetlerde atlama, yardım ve kısmi yanıt | Taslak. Anlamsal değerlendirme varsayılan olarak kapalı |
+| #901 | Sınavsız PDF dersinde puansız geri bildirim ve bağımsız tekrar | #896 üzerinde taslak. Yerel deneme komutu `node --conditions=react-server tests/local/student-route.mjs --upload --study-sheet`. Gerçek hizmet ve telefon kabulü bekliyor |
+| #892 | Tarihsiz PDF girişi ve ilk pilot | `3c311cd` CI 50472289792 yeşil |
+| #893 | Tarihli derste örnek, dinleme ve erken Enter | #892 üzerinde `56345de` CI 50477030690 yeşil |
+| #894 | Tek ders, kaynak, tercih, tahta ve günlük uygulama | #893 üzerinde `340cd67` CI 50480888666 yeşil |
+| #894 sonrası | Biyoloji sayfası, yardım sinyali, Stüdyo ve yayın denetimi | Ayrı inceleme. Pilot varsayılan olarak kapalı |
 | #837 | Gece yedeğinin güvenliği (açık anahtarla şifreleme, özel kova) | **Birleşmez**: yedekleme mimarisi kararını bekliyor (Supabase Pro + Supabase ve GitHub dışında bağımsız depo önerildi). Şifreleme kısmı kalır, hedef değişir |
 | #880 | A8 + U4: tahta çapaları (bayrak kapalı), 0,75 hız, şema yedeği | CI yeşil; **en son birleşir**: gerçek telefonda tahta testi bekliyor |
 | #854–#861 | Bağımlılık güncellemeleri (otomatik) | Tek tek değerlendirilecek; büyük sürüm atlamaları ayrı iş |
@@ -56,6 +75,11 @@ hazırlık puanı · #866 P7 sonuç ekranı · #867 P8 paket adları · #868 A7 
 ekranı · #871 paket kartı tasarım belgesi.
 
 ## 4. CI ve test durumu
+
+- #902 devamı. Öğretmen sohbeti ve ders içindeki metin, ses, tahta, ipucu ve geri dönüş yolları birlikte deneniyor. Öğrencinin kendi cümleleriyle verdiği yanıtlar için ölçüt, sayı, birim, yön ve özne korunur. Sesli sınav ile konu anlatımı ayrılır. Kesilen akışlar ve geç gelen yanıtlar için benzetim testleri eklendi. Anlam okuyucusu ve denetim ayarları değişmedi. Gerçek model kalitesi, maliyet, cihaz ve kullanıcı kabulü ayrıca gerekir.
+- 20 Aralık denemesi #902, #901 `5ec1e0c2` ile #900 `30db5647` kaynaklarını aynı sürümde sınar. Tarihli derste geciken notun başka adıma geçmemesi, ağ hatasında taslağın korunması, ekran kilidinden sonra sesin öğrenci isteğiyle sürmesi ve PDF dersinde cihaz sesinin sabit kalması kontrol edilir. Metin, ses ve tahta kesintileri için sentetik testler eklendi. Birkaç niceliğin nasıl değiştiğini soran alıştırmalarda her özne ayrı doğrulanır. PDF alıştırmasında eksik birim ilk denemede puansız sorulur. Ertesi gün ipucu verilmez. Ses düzeyi, öğretmen kimliği, hoparlör ve Bluetooth için iki fiziksel cihazda kabul hâlâ açık. Referanslar ve eşikler değiştirilmez.
+
+- #894 için altı iş geçti. 11.489 birim testi geçti, 6 atlandı. Tarayıcıda 925 geçti, 351 atlandı. Her tuş taramasında 421 geçti. Fiziksel cihaz, mağaza veya sağlayıcı kabulü açık.
 
 - Her PR'da: tip denetimi, lint, birim testleri (vitest), uçtan uca (Playwright), "her tuş" taraması, mobil derleme.
 - Göç dosyası değişince: bütün göçler boş veritabanına uygulanır (`goc-temiz.yml`); #874 ile birlikte geri yükleme
@@ -126,6 +150,8 @@ ayar taşıyanlar `admin_ai_daily_cap`, `admin_usd_try`.
 
 ## 7. Bekleyen cihaz testleri
 
+Önce ayrı uygulama kimliği ve üretime bağlanmayan hedef gerekiyor. Mevcut Capacitor hedefini test paketi diye paylaşmayın. Beş dakikalık kontrol aşağıdaki 19 Aralık belgesinde.
+
 Gerçek telefonda denenmedi (kod ve otomatik testler tamam): öğretmenin yüzü (P5), Sınavlar satır kartları (P6), sonuç
 ekranı (P7), paket adları (P8), kredi ve kullanım ekranı (K2), kısa ilk deneyim (U1), soru çubuğu hareketi (#873),
 Çalışma Stüdyosu (P9), cevap şıkları (P10), deneme sınavı ekranları (P11), sakin hareket (P12), ödeme ekranı (P13),
@@ -147,6 +173,10 @@ Daha önceki liste: `cortex-plus/docs/delivery/CIHAZ-KONTROL-LISTESI.md`.
 | Paket kartlarının yeni tasarımı (9A-2+) | Tasarım belgesi birleşti, kod yazılmadı |
 
 ## 9. Sıradaki işler
+
+19 Aralık için [sıralı kabul listesi](cortex-plus/docs/delivery/19-ARALIK-YAYIN-DENETIMI.md) geçerli. Haftalık mağaza teklifinde otomatik yenileme yazısı ile tek seferlik Go koşulu çelişiyor. Ürün türü, gerçek maliyet, cihaz kabulü ve yedek kurtarma teyit edilmeden yayın kararı verilmedi.
+
+### 17 ve 18 Aralık geçmişi
 
 **Yetki (17 Aralık 19:46, ürün sahibi):** 17 Aralık listesinin tamamı sırayla bitirilip canlıya alınır; tek tek sorulmaz.
 Emniyet sırası değişmez:

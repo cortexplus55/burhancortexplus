@@ -64,12 +64,12 @@ function isBoundary(text: string, index: number): boolean {
 /** Uzun metni sınırın altında, en son virgül / noktalı virgül / iki nokta ya da boşlukta keser. */
 function hardCut(text: string, max: number): number {
   const window = text.slice(0, max);
-  for (const mark of [";", ":", ","]) {
-    const at = window.lastIndexOf(mark);
-    if (at > max * 0.4) return at + 1;
+  // The comma in 1,25 and the colon in 10:30 must travel with both digits.
+  for (let at = window.length - 1; at > max * 0.4; at -= 1) {
+    if (/[,;:]/.test(window[at]!) && /\s/.test(text[at + 1]!)) return at + 1;
   }
   const space = window.lastIndexOf(" ");
-  return space > max * 0.4 ? space + 1 : max;
+  return space > 0 ? space + 1 : max;
 }
 
 const TAHTA_OPEN = "[[";
@@ -92,6 +92,8 @@ export function parseBoardMarkup(inner: string): BoardCardInput | null {
 export function cleanSentence(text: string): string {
   return text
     .replace(/\*\*|__|`/g, "")
+    // A spaced unary minus at the start of an equation is not a bullet.
+    .replace(/^\s*-\s+(?=(?:\d+(?:[.,]\d+)?|\p{L})\s*(?:[+×÷*/=<>−°^]|-\s|$))/u, "−")
     .replace(/^\s*(?:#{1,6}\s+|[-*•]\s+)/, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -173,8 +175,8 @@ export class SpokenTextStream {
     const sentenceEnd = this.sentenceEnd(text);
     // Turun ilk parçası, cümle sonundan önce gelen ilk uygun virgülde kesilir.
     const lead = this.leadCut(text);
-    if (lead !== null && (sentenceEnd === null || lead < sentenceEnd)) return lead;
-    if (sentenceEnd !== null) return sentenceEnd;
+    if (lead !== null && lead <= this.max && (sentenceEnd === null || lead < sentenceEnd)) return lead;
+    if (sentenceEnd !== null && sentenceEnd <= this.max) return sentenceEnd;
     if (text.length > this.max) return hardCut(text, this.max);
     // Akış bitince kalan metni `flush` toplar.
     void final;

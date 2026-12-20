@@ -4,6 +4,9 @@
  * Notlandırma sunucuda yapılır.
  */
 
+import { requestsSkip } from "./turn-intent";
+import { explainEvidence, needsClarification, followUp, partialFollowUp, correctionMessage, type AnswerRubric } from "./response-evidence";
+import { decimalKey, parseNumberResponse, supportedReason, unitKey } from "./number-response";
 import { z } from "zod";
 import type { LessonV2, SectionCheck } from "@/lib/learning/teaching-standards";
 import { reviewGateQuestion } from "@/lib/learning/lesson-chrome";
@@ -23,7 +26,7 @@ export type CheckGradeVariant = "primary" | "retry";
 
 export type PublicSectionCheck = Omit<
   SectionCheck,
-  "answerIndex" | "answer" | "expectedPoints" | "optionWhy" | "whyRight" | "whyWrong" | "explanation"
+  "answerIndex" | "answer" | "expectedPoints" | "acceptedPhrasings" | "optionWhy" | "whyRight" | "whyWrong" | "explanation"
 > & {
   /** Açıklama cevaptan sonra sunucudan gelir; oynatmada yok. */
   explanation?: string;
@@ -322,44 +325,43 @@ function fold(text: string): string {
   return text.toLocaleLowerCase("tr-TR").replace(/\s+/g, " ").trim();
 }
 
-/** Sayısal yanıt: "0,5 mol" ≈ "0.5 mol"; birim yoksa yarım puan. */
+/** Eksik birim işaretini gradeSectionCheck puansız bir tamamlama isteğine çevirir. */
 export function gradeNumericalAnswer(
   given: string,
   expected: string,
 ): { correct: boolean; half?: boolean; message: string } {
-  const want = fold(expected);
-  const got = fold(given);
+  const want = expected.replace(/−/gu, "-").trim();
+  const got = given.replace(/−/gu, "-").trim();
   if (!got) return { correct: false, message: `Doğrusu ${expected}` };
 
   // Üslü cevap: beklenen "8³" iken değeri hesaplayıp "512" yazan öğrenci
   // yanlış sayılıyordu (29 Eylül, canlı ders). İki taraf da hesaplanabiliyorsa
   // değer karşılaştırılır; ikisi de doğru yazımdır.
   if (/[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(`${expected}${given}`)) {
-    const wantValue = powerValue(expected);
-    const gotValue = powerValue(given.trim());
+    const numeric = (s: string) => /^[+-]?\d+(?:[.,]\d+)?$/.test(s) ? Number(s.replace(",", ".")) : powerValue(s);
+    const wantValue = numeric(want);
+    const gotValue = numeric(got);
     if (wantValue != null && gotValue != null) {
       const shown =
         /[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(expected) && Number.isInteger(wantValue) && Math.abs(wantValue) < 1e12
           ? `${expected} = ${wantValue}`
           : expected;
-      const ok = Math.abs(wantValue - gotValue) <= 1e-9 * Math.max(1, Math.abs(wantValue));
+      const ok = Number.isFinite(wantValue) && wantValue === gotValue;
       return { correct: ok, message: ok ? `Doğru — ${shown}` : `Doğrusu ${shown}` };
     }
   }
 
-  const wantNum = want.match(/-?\d+(?:[.,]\d+)?/);
-  const gotNum = got.match(/-?\d+(?:[.,]\d+)?/);
+  const wantNum = want.match(/[+-]?\d+(?:[.,]\d+)?/);
+  const gotNum = got.match(/[+-]?\d+(?:[.,]\d+)?/);
   if (!wantNum || !gotNum) {
     return { correct: got === want, message: got === want ? `Doğru — ${expected}` : `Doğrusu ${expected}` };
   }
-  const a = Number(wantNum[0].replace(",", "."));
-  const b = Number(gotNum[0].replace(",", "."));
-  const scale = Math.max(Math.abs(a), 1);
-  const close = Math.abs(a - b) <= Math.max(1e-9, 0.005 * scale);
+  const key = decimalKey(wantNum[0]);
+  const close = key !== null && key === decimalKey(gotNum[0]);
   if (!close) return { correct: false, message: `Doğrusu ${expected}` };
 
-  const wantUnit = want.replace(wantNum[0], "").replace(/\s+/g, "");
-  const gotUnit = got.replace(gotNum[0], "").replace(/\s+/g, "");
+  const wantUnit = unitKey(want.replace(wantNum[0], ""));
+  const gotUnit = unitKey(got.replace(gotNum[0], ""));
   if (wantUnit && !gotUnit) {
     return {
       correct: false,
@@ -367,7 +369,7 @@ export function gradeNumericalAnswer(
       message: "Sayı doğru, birimi yazmayı unutma.",
     };
   }
-  if (wantUnit && gotUnit && wantUnit !== gotUnit) {
+  if (wantUnit !== gotUnit) {
     return { correct: false, message: `Doğrusu ${expected}` };
   }
   return { correct: true, message: `Doğru — ${expected}` };
@@ -379,30 +381,31 @@ function stemTokens(text: string): string[] {
     .filter((token) => token.length >= 3);
 }
 
+function explanationSummary(count: number, total: number): string {
+  if (count !== total || !total) return `Açıkladığın noktalar (${count}/${total}).`;
+  return total === 1 ? "Ana fikri doğru açıkladın." : `Tüm noktaları açıkladın (${count}/${total}).`;
+}
+
 /** Explain: beklenen noktaların kaçının karşılandığı. */
 export function gradeExplainAnswer(
   given: string,
   points: string[],
 ): { matched: boolean[]; score: number; total: number; summary: string } {
-  const tokens = stemTokens(given);
-  const matched = points.map((point) => {
-    const need = stemTokens(point);
-    if (!need.length) return tokens.length >= 3;
-    const hits = need.filter((stem) =>
-      tokens.some((token) => token === stem || token.startsWith(stem) || stem.startsWith(token)),
-    );
-    return hits.length >= Math.min(2, need.length);
-  });
+  const { matched } = explainEvidence(given, points);
   const score = matched.filter(Boolean).length;
   return {
     matched,
     score,
     total: points.length,
-    summary: `${points.length} noktadan ${score}'sini karşıladın.`,
+    summary: explanationSummary(score, points.length),
   };
 }
 
 export type GradeCheckResult = {
+  /** Ne yanlış ne başarı. Cevabı açıklama, tekrara alma, ilerlemeye yazma. */
+  unmeasured?: true;
+  clarification?: "partial" | "skip";
+  repairPoint?: number;
   correct: boolean;
   half?: boolean;
   message?: string;
@@ -429,6 +432,7 @@ export type GradeCheckResult = {
 export function gradeSectionCheck(
   stored: SectionCheck,
   answer: LessonCheckAnswer,
+  rubric?: AnswerRubric,
 ): GradeCheckResult {
   // Kayıtlı dersin anahtarı açıklamasıyla çelişiyorsa açıklamanın şıkkı notlanır (ekran aynı indeksi görür).
   const check = alignedCheck(stored);
@@ -445,29 +449,58 @@ export function gradeSectionCheck(
     expectedPoints: check.expectedPoints,
   };
 
+  const clarify = (message: string): GradeCheckResult => ({ correct: false, unmeasured: true, message });
+  const text = typeof answer.text === "string" ? answer.text.trim() : "";
+  if ((check.type === "numerical" || check.type === "explain") && requestsSkip(text)) {
+    return { ...clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin."), clarification: "skip" };
+  }
+  // Açıklamanın belirsizliği, sorunun kendi ölçütleriyle explainEvidence içinde değerlendirilir.
+  if (check.type === "numerical" && needsClarification(text)) {
+    return clarify("Bunu puanlamadım. " + followUp(check.prompt, check.type));
+  }
   if (check.type === "numerical") {
-    const graded = gradeNumericalAnswer(answer.text ?? "", check.answer ?? "");
+    const expected = check.answer ?? "";
+    const parsed = parseNumberResponse(text, expected, check.prompt);
+    if (parsed.kind === "clarify") return clarify("Sonucu tek bir değerle, varsa birimiyle yazar mısın?");
+    const graded = gradeNumericalAnswer(parsed.value, expected);
+    if (graded.half) return { ...clarify("Sayı doğru. Sonuca birimini de ekler misin?"), clarification: "partial" };
+    if (graded.correct && parsed.reasoning &&
+        !supportedReason(parsed.reasoning, check.prompt, expected, check.explanation)) {
+      return clarify("Sonucu buldun. Yöntemi henüz doğrulayamadım. Hangi işlemi yaptığını gösterebilir misin?");
+    }
     return { ...base, correct: graded.correct, half: graded.half, message: graded.message };
   }
 
   if (check.type === "explain") {
     const points = check.expectedPoints?.length ? check.expectedPoints : [check.explanation];
-    const graded = gradeExplainAnswer(answer.text ?? "", points);
+    // Only use alternatives from the stored question. Never trust a copy sent in the answer.
+    const alternatives = check.expectedPoints && check.acceptedPhrasings?.length === points.length
+      ? check.acceptedPhrasings : undefined;
+    const evidence = explainEvidence(text, points, check.prompt, check.explanation, rubric ?? (alternatives ? { alternatives } : undefined));
+    const count = evidence.matched.filter(Boolean).length;
+    if (evidence.kind === "clarify") {
+      if (needsClarification(text)) return clarify("Bunu puanlamadım. " + followUp(check.prompt, "explain"));
+      if (count) return { ...clarify(partialFollowUp(check.prompt, text, points.length)), clarification: "partial" };
+      return clarify("Henüz puanlamadım. " + followUp(check.prompt, "explain"));
+    }
+    const correct = evidence.kind === "correct";
     return {
-      ...base,
-      correct: graded.score >= Math.ceil(graded.total * 0.6),
-      message: graded.summary,
-      pointMatches: graded.matched,
-      expectedPoints: points,
+      ...base, correct, expectedPoints: points, pointMatches: evidence.matched,
+      message: correct ? explanationSummary(count, points.length) : correctionMessage(check.explanation, check.whyWrong),
+      ...(evidence.kind === "incorrect" ? { repairPoint: evidence.point } : {}),
     };
   }
 
-  if (typeof answer.pick === "number" && typeof check.answerIndex === "number") {
+  // Geçersiz veya boş seçimle açıklama ve tekrar sorusu açılmaz.
+  const optionCount = check.options?.length ?? (check.type === "trueFalse" ? 2 : 0);
+  if (typeof answer.pick === "number" && Number.isInteger(answer.pick) && answer.pick >= 0 && answer.pick < optionCount &&
+      typeof check.answerIndex === "number" && Number.isInteger(check.answerIndex) &&
+      check.answerIndex >= 0 && check.answerIndex < optionCount) {
     const correct = answer.pick === check.answerIndex;
     return { ...base, correct };
   }
 
-  return { ...base, correct: false };
+  return clarify("Bir seçeneğe dokunup yeniden dener misin?");
 }
 
 /**
@@ -475,6 +508,14 @@ export function gradeSectionCheck(
  * değildir (`measured-score.ts`). Önceden bu durumda `1/1` (eski istemci yolunda bütün sorular doğru: `N/N`)
  * yazılıyordu: zaman aşımına düşüp "Okuduklarımla bitir" diyen öğrenci sonuçta "%100" görüyordu.
  */
+// Only a server-rebuilt map may accompany completed answers. A retry never changes first-pass evidence.
+function recordedGrade(check: SectionCheck, entry: LessonCheckAnswer, answers: Record<string, unknown>, index: number): GradeCheckResult {
+  const grade = gradeSectionCheck(check, entry);
+  if (!grade.unmeasured || grade.clarification || check.type !== "explain" || typeof entry.text !== "string" || !entry.text.trim()) return grade;
+  const verified = (answers.__lessonMeaningV1 as Record<string, unknown> | undefined)?.[index];
+  return typeof verified === "boolean" ? { correct: verified } : grade;
+}
+
 const UNMEASURED_LESSON = { score: 0, total: 0, retried: 0 } as const;
 
 /**
@@ -505,8 +546,9 @@ export function scoreLessonFromAnswers(
       const entry = (rawAnswers as Record<string, LessonCheckAnswer>)[String(index)] ??
         (rawAnswers as Record<string, LessonCheckAnswer>)[index as unknown as string];
       if (!entry) continue;
+      const graded = recordedGrade(check, entry, answers, index);
+      if (graded.unmeasured) continue;
       answered += 1;
-      const graded = gradeSectionCheck(check, entry);
       if (graded.correct || graded.half) score += graded.half ? 0.5 : 1;
     }
     // Hiç soru gösterilmeden biten ders: ölçüm yok (`total: 0`), sahte %100 yok.
@@ -553,7 +595,8 @@ export function lessonCheckResults(
     if (!check) return;
     const entry = (rawAnswers as Record<string, LessonCheckAnswer>)[String(index)];
     if (!entry) return;
-    const graded = gradeSectionCheck(check, entry);
+    const graded = recordedGrade(check, entry, answers, index);
+    if (graded.unmeasured) return;
     out.push({ index, correct: graded.correct === true && !graded.half, prompt: check.prompt });
   });
   return out;
@@ -599,6 +642,6 @@ export function gradeLessonSectionCheck(
   if (!primary) return null;
   const body = section?.body ?? "";
   const result = gradeSectionCheck(resolveCheckForGrade(primary, variant, language, body), answer);
-  if (variant !== "primary") return result;
+  if (variant !== "primary" || result.unmeasured) return result;
   return { ...result, retryCheck: sealSectionCheck(buildLessonRetryCheck(primary, language, body)) };
 }

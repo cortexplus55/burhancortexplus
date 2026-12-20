@@ -1,6 +1,6 @@
 "use client";
 
-import { CONCEPT_STRUCTURE_LABEL, DOMAIN_LABEL, foldTr, type AcademicDomain } from "@/lib/learning/visual-scenes/archetype";
+import { CONCEPT_STRUCTURE_LABEL, DOMAIN_LABEL, type AcademicDomain } from "@/lib/learning/visual-scenes/archetype";
 import {
   isTechnical,
   labelBudget,
@@ -16,6 +16,8 @@ import {
   type TextBox,
   type TextPlacer,
 } from "@/lib/learning/visual-scenes/layout";
+import { causeGraph } from "@/lib/learning/visual-scenes/teaching-graph";
+export { causeGraph } from "@/lib/learning/visual-scenes/teaching-graph";
 import type { ConceptItem, ConceptStructureData } from "@/lib/learning/visual-scenes/schema";
 import { measureText } from "@/lib/learning/visual-scenes/text-fit";
 import { ArrowDefs, SceneBadge, SceneSvg, SceneText, delay, useSceneIds, type SceneCommonProps } from "./scene-kit";
@@ -291,35 +293,6 @@ function layoutTimelineConcept(place: TextPlacer, items: ConceptItem[], area: Re
 }
 
 /* ───────── Neden-sonuç ───────── */
-
-/** Bağın ucu: kimlik, etiket ya da 1'den sıra numarası. */
-function itemIndex(items: ConceptItem[], ref: string): number {
-  const key = foldTr(ref);
-  const byId = items.findIndex((item) => item.id !== undefined && foldTr(item.id) === key);
-  if (byId >= 0) return byId;
-  const byLabel = items.findIndex((item) => foldTr(item.label) === key);
-  if (byLabel >= 0) return byLabel;
-  const n = Number(ref);
-  return Number.isInteger(n) && n >= 1 && n <= items.length ? n - 1 : -1;
-}
-
-/** Bağları çözer ve her öğeye katman verir (en uzun yol); döngüdeki geri bağ atılır. Bağ yoksa sıralı zincir. */
-export function causeGraph(items: ConceptItem[], links: ConceptStructureData["links"]): { layer: number[]; edges: { from: number; to: number; effect: "increase" | "decrease" | null }[] } {
-  let edges = links
-    .map((link) => ({ from: itemIndex(items, link.from), to: itemIndex(items, link.to), effect: link.effect ?? null }))
-    .filter((edge) => edge.from >= 0 && edge.to >= 0 && edge.from !== edge.to);
-  if (!edges.length) edges = items.slice(1).map((_, index) => ({ from: index, to: index + 1, effect: null }));
-  const layer = items.map(() => 0);
-  // Döngüye karşı: kaynaktan büyük sıralı hedefe ya da daha önce görülmemiş bağ (en çok n tur).
-  const kept: typeof edges = [];
-  for (const edge of edges) {
-    const reach = (from: number, target: number, seen = new Set<number>()): boolean =>
-      from === target || kept.some((other) => other.from === from && !seen.has(other.to) && reach(other.to, target, new Set(seen).add(other.to)));
-    if (!reach(edge.to, edge.from)) kept.push(edge);
-  }
-  for (let round = 0; round < items.length; round += 1) for (const edge of kept) layer[edge.to] = Math.max(layer[edge.to]!, layer[edge.from]! + 1);
-  return { layer, edges: kept };
-}
 
 function layoutCause(place: TextPlacer, data: ConceptStructureData, items: ConceptItem[], area: Rect, portrait: boolean, density: number, showDetail: boolean): CauseLayout {
   const graph = causeGraph(items, data.links);

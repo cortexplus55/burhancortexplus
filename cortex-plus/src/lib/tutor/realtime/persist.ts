@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parityGreetingName } from "@/components/parity/app-utils";
+import { uploadRoot } from "@/lib/learning/local-practice/uploads";
+import { tutorCheckpoint } from "@/lib/learning/local-practice/server";
 import { contentModel } from "@/lib/ai/model-router";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
@@ -8,7 +10,7 @@ import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 import { buildVoiceInstructions, voiceGreeting, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import { conversationTitleFrom, type SavedTurn } from "@/lib/tutor/realtime/transcript";
-import type { TeacherCharacterId } from "@/lib/teacher/characters";
+import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { moderationV2Enabled } from "@/lib/ai/student-input-guard";
 
 /*
@@ -86,7 +88,7 @@ export async function loadVoiceContext(
     input.prepId
       ? settle(
           Promise.resolve(
-            service.from("exam_preps").select("id, title, exam_date").eq("id", input.prepId).eq("user_id", userId).maybeSingle(),
+            service.from("exam_preps").select(uploadRoot() ? "id, title, exam_date, exam_type" : "id, title, exam_date").eq("id", input.prepId).eq("user_id", userId).maybeSingle(),
           ).then(({ data }) => data as Row | null),
           null,
           "prep",
@@ -99,6 +101,7 @@ export async function loadVoiceContext(
   ]);
   const conversationId = typeof conversation?.id === "string" ? conversation.id : null;
   const prepId = typeof prep?.id === "string" ? prep.id : null;
+  const checkpoint = prepId ? await settle(tutorCheckpoint(service, userId, prepId), "", "checkpoint") : "";
   const prepTitle = typeof prep?.title === "string" ? prep.title.trim() : "";
 
   const history = conversationId
@@ -121,9 +124,10 @@ export async function loadVoiceContext(
   const turns: VoiceHistoryTurn[] = history
     .filter((row) => row.role === "user" || row.role === "assistant")
     .map((row) => ({ role: row.role as "user" | "assistant", text: String(row.content ?? "") }));
-  const prepMeta = prepId ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
+  const prepMeta = prepId && prep?.exam_type !== "local_general" ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
   return {
     instructions: buildVoiceInstructions({
+      authorizedContext: ["Öğretmen adın " + teacherCharacter(input.character).name + ".", checkpoint].filter(Boolean).join("\n"),
       prep: prepMeta,
       mood: todayMood ? dailyMoodFromStored(todayMood) : null,
       character: input.character ?? null,

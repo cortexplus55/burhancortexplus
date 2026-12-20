@@ -534,6 +534,15 @@ export function ExamCreateWizard({
   const draftHydrated = useRef(false);
   const draftWriteTimer = useRef<number | null>(null);
   const draftPushTimer = useRef<number | null>(null);
+  const pendingPush = useRef<ExamWizardDraft | null>(null);
+
+  const cancelDraftTimers = useCallback(() => {
+    if (draftWriteTimer.current !== null) window.clearTimeout(draftWriteTimer.current);
+    if (draftPushTimer.current !== null) window.clearTimeout(draftPushTimer.current);
+    draftWriteTimer.current = null;
+    draftPushTimer.current = null;
+    pendingPush.current = null;
+  }, []);
 
   const [starting, setStarting] = useState(false);
   /** Aynı anda tek kurulum isteği (çift tıklama ikinci hazırlığı kurmasın). */
@@ -564,8 +573,7 @@ export function ExamCreateWizard({
     // 1 Kasım 2026: "Baştan başla" sonrası bekleyen kayıt zamanlayıcıları eski seçimleri geri yazıyor,
     // geç dönen sunucu taslağı da "Kaldığın yerden devam ediyorsun" bandını geri açıyordu.
     draftResetAt.current = Date.now();
-    if (draftWriteTimer.current) window.clearTimeout(draftWriteTimer.current);
-    if (draftPushTimer.current) window.clearTimeout(draftPushTimer.current);
+    cancelDraftTimers();
     void dropExamWizardDraft();
     clearPendingDocProcess({ surface: "exam-wizard" });
     setStep("subject");
@@ -601,7 +609,7 @@ export function ExamCreateWizard({
     setTitle("");
     setIntakeAlert(null);
     setDraftResumeBanner(false);
-  }, [initialDocumentId]);
+  }, [initialDocumentId, cancelDraftTimers]);
 
   const applyDraft = useCallback((draft: ExamWizardDraft) => {
     // 2 Kasım 2026: boş taslakta (ilk adım, ders yok) "Kaldığın yerden devam ediyorsun" yalan söylüyordu.
@@ -721,7 +729,10 @@ export function ExamCreateWizard({
       writeExamWizardDraft(payload);
       // Sunucu kopyası daha seyrek: her tuşta değil, el durunca. Boş taslak satırı siler.
       if (draftPushTimer.current) window.clearTimeout(draftPushTimer.current);
+      pendingPush.current = payload;
       draftPushTimer.current = window.setTimeout(() => {
+        draftPushTimer.current = null;
+        pendingPush.current = null;
         void pushExamWizardDraft(payload);
       }, 1200);
     }, 300);
@@ -773,16 +784,20 @@ export function ExamCreateWizard({
       .catch(() => {});
   }, [initialDocumentId]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
+      // Son yerel taslağı çıkışta bir kez eşitle. Zamanlayıcı sonraki ekrana taşınmasın.
+      const last = startedDraft(pendingPush.current);
+      cancelDraftTimers();
+      if (last) void pushExamWizardDraft(last);
       if (planTimer.current) window.clearTimeout(planTimer.current);
       if (shapeTimer.current) window.clearTimeout(shapeTimer.current);
       if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
       if (readyTimer.current) window.clearTimeout(readyTimer.current);
-    },
-    [],
-  );
+    };
+  }, [cancelDraftTimers]);
 
   // Taslaktan odak adımına dönülürse ve tek konu varsa doğrudan plan (29 Kasım 2026).
   useEffect(() => {
@@ -1627,7 +1642,10 @@ export function ExamCreateWizard({
         toast.error(payload.error ?? "Plan kurulamadı.");
         return;
       }
-      if (draftPushTimer.current) window.clearTimeout(draftPushTimer.current);
+      // Başarılı kurulumda gecikmiş yerel kayıt veya uzak yanıt taslağı geri getirmesin.
+      draftResetAt.current = Date.now();
+      draftHydrated.current = false;
+      cancelDraftTimers();
       void dropExamWizardDraft();
       // Bekleyen belgeler artık hazırlığın (hazırlık sayfası okutup ekler): sihirbazın yarım kalan kaydı silinir,
       // yoksa bir sonraki kurulum onları kendi materyali sanar.

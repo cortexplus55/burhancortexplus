@@ -1,3 +1,4 @@
+import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
 /**
  * Stage 6 persistence helpers — only called when pdf_learning_v2 is ON.
  */
@@ -47,7 +48,7 @@ export async function loadTopicPolicies(
 ): Promise<Map<string, TopicPolicy>> {
   const { data, error } = await service
     .from("exam_prep_answer_evidence")
-    .select("topic_key, source_kind, correct, hint_assisted, is_first_attempt, attempt_id, created_at")
+    .select("topic_key, source_kind, correct, hint_assisted, is_first_attempt, attempt_id, created_at, question_preview")
     .eq("user_id", input.userId)
     .eq("exam_prep_id", input.prepId)
     .order("created_at", { ascending: false })
@@ -65,6 +66,7 @@ export async function loadTopicPolicies(
     const key = normalizeTopicKey(input.canonicalKey(normalizeTopicKey(String(row.topic_key ?? ""))));
     const list = byTopic.get(key) ?? [];
     list.push({
+      questionPreview: typeof row.question_preview === "string" ? row.question_preview : null,
       sourceKind: String(row.source_kind ?? ""),
       correct: row.correct === true,
       hintAssisted: row.hint_assisted === true,
@@ -113,6 +115,7 @@ export async function recordLearningTrackingAfterComplete(
     topicLabel: string | null;
     sessionObjective: string | null;
     targetScore: number | null;
+    learningPreferences?: unknown;
     /** Sıradaki olarak seçilmeyecek adım türleri (ücretsiz hesapta Plus adımları, `pathSkipKinds`). */
     skipKinds?: ReadonlySet<string>;
     /** Serbest tekrar (29 Kasım 2026): yalnız doğru cevaplar kanıt olur; hâkimiyet düşmez, yalnız yükselebilir. */
@@ -360,6 +363,7 @@ export async function recordLearningTrackingAfterComplete(
   }
 
   const indicators = buildLearningIndicators({
+    verifiedExamTopics: verifiedExamTopics(input.learningPreferences),
     nodes,
     topics: folded,
     plannedTopicKeys,
