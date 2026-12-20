@@ -85,6 +85,13 @@ export const SUBJECT_OPTIONS = [
   { label: "Coğrafya", emoji: "🌍" },
 ];
 
+export const GENERAL_LEARNING_GOAL = "Diğer / konu pekiştirme";
+
+/** Bazı mezuniyet sınavları aynı hedefle kaydedilir. Sınavsız yolda sınıf da boş kalır. */
+export function isGeneralLearning(gradeLevel?: string | null, goalText?: string | null) {
+  return !gradeLevel?.trim() && goalText?.trim() === GENERAL_LEARNING_GOAL;
+}
+
 export const GOAL_OPTIONS = [
   // Sıra ve dil (2 Kasım 2026): okul yolundaki sırayla, kısaltmayı açıklayan sade cümlelerle. Etiketler kayıtlı
   // hedef metni olduğu için aynı kaldı.
@@ -96,7 +103,7 @@ export const GOAL_OPTIONS = [
   { label: "TUS hazırlık", body: "Tıp mezunları için uzmanlık sınavı" },
   // 7 Kasım 2026: üniversite vize-final ayrı hedef (ana sayfanın "Üniversite" sekmesi buraya gelir).
   { label: "Üniversite vize ve final", body: "Hocanın notlarından ve slaytlarından sınava hazırlanıyorum" },
-  { label: "Diğer / konu pekiştirme", body: "Belirli bir sınavım yok, eksiklerimi kapatacağım" },
+  { label: GENERAL_LEARNING_GOAL, body: "Belirli bir sınavım yok, eksiklerimi kapatacağım" },
 ];
 
 export const AVATAR_OPTIONS = [

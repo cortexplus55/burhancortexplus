@@ -1,3 +1,4 @@
+import { isGeneralLearning } from "@/lib/parity/signup";
 /**
  * Mobil uygulamanın açılış akışı, 1. adım: seviye ve sınav (26 Kasım 2026, Aşama 1). Saf.
  *
@@ -128,7 +129,7 @@ export function onboardingKnowsStudent(facts: OnboardingFacts): boolean {
   const profile = facts.profile;
   if (facts.hasFirstRunAnswers) return true;
   if (!profile) return false;
-  return profile.hasPrep === true || Boolean(profile.gradeLevel?.trim() && profile.learningGoal?.trim());
+  return profile.hasPrep === true || isGeneralLearning(profile.gradeLevel, profile.learningGoal) || Boolean(profile.gradeLevel?.trim() && profile.learningGoal?.trim());
 }
 
 export function onboardingSteps(facts: OnboardingFacts): OnboardingStep[] {

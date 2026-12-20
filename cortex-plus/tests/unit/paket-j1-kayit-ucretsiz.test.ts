@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
   process.env.APP_SECRET = "test-secret-for-j1";
   return {
     created: [] as Record<string, unknown>[],
+    sessionId: null as string | null,
     updated: [] as { id: string; attrs: Record<string, unknown> }[],
     users: new Map<string, { id: string; email: string; app_metadata: Record<string, unknown>; user_metadata: Record<string, unknown> }>(),
     aliasTaken: false,
@@ -58,6 +59,7 @@ vi.mock("@/lib/supabase/server", () => {
     },
     rpc: async (name: string) => (name === "email_alias_taken" ? { data: h.aliasTaken, error: null } : { data: null, error: null }),
     auth: {
+      getUser: async () => ({ data: { user: h.sessionId ? { id: h.sessionId } : null } }),
       admin: {
         createUser: async (attrs: Record<string, unknown>) => {
           if (h.createError) return { data: { user: null }, error: h.createError };
@@ -110,6 +112,7 @@ const VALID = {
 };
 
 beforeEach(() => {
+  h.sessionId = null;
   h.created.length = 0;
   h.updated.length = 0;
   h.afterJobs.length = 0;
@@ -164,6 +167,25 @@ describe("#1 hemen gir, içeride onayla", () => {
     const down = await POST(signupRequest(VALID));
     expect(down.status).toBe(503);
     expect(await down.json()).toMatchObject({ fallback: true });
+  });
+
+  it.each(["same", "other", "guest"])("davet yalnız hesabın ilk doğrulamasında ve kendi oturumunda açılır (%s)", async (session) => {
+    const { createPrepInviteToken, prepInviteSignupHref } = await import("@/lib/learning/prep-invite");
+    const invite = createPrepInviteToken("11111111-2222-4333-8444-555555555555")!;
+    const next = new URL(prepInviteSignupHref(invite, "ABC123"), "https://cortexplus.app").searchParams.get("next");
+    const { POST } = await import("@/app/api/auth/signup/route");
+    await POST(signupRequest({ ...VALID, next }));
+    await Promise.all(h.afterJobs.map((job) => job()));
+    const url = new URL(h.mails[0]!.url);
+    expect(url.href).not.toContain(invite);
+    const user = [...h.users.values()][0]!;
+    h.sessionId = session === "same" ? user.id : session === "other" ? "other" : null;
+    const { GET } = await import("@/app/api/auth/eposta-dogrula/route");
+    const verify = async () => (await GET(new Request("https://cortexplus.app/api/auth/eposta-dogrula" + url.search))).headers.get("location");
+    const home = "https://cortexplus.app/ogretmen?eposta=dogrulandi";
+    expect(await verify()).toBe(session === "same" ? "https://cortexplus.app" + next : home);
+    expect(user.app_metadata.email_unverified).toBe(false);
+    expect(await verify()).toBe(home);
   });
 
   it("doğrulama bağlantısı bayrağı kaldırır (öbür alanlar kalır); bozuk bağlantı 'geçersiz'", async () => {

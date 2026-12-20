@@ -551,6 +551,38 @@
 .cpfr .opt.big .tx b {
   font-size: 16.5px;
 }
+.cpfr .goal-options,
+.cpfr .source-options {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 22px;
+}
+/* Beş hedef kısa ekranlarda da aynı yazı boyutuyla seçilebilsin. */
+.cpfr .goal-options {
+  flex: none;
+}
+@media (max-width: 390px), (max-height: 760px) {
+  .cpfr .goal-options .opt.big {
+    gap: 9px;
+    padding-inline: 10px 12px;
+  }
+  .cpfr .goal-options .opt.big .tl {
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+  }
+}
+@media (max-height: 760px) {
+  .cpfr .goal-options {
+    margin-top: 12px;
+    gap: 6px;
+  }
+  .cpfr .goal-options .opt.big {
+    min-height: 64px;
+    padding-block: 6px;
+  }
+}
 .cpfr .tl {
   width: 42px;
   height: 42px;

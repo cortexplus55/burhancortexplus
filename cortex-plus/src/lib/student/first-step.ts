@@ -1,3 +1,4 @@
+import { isGeneralLearning } from "@/lib/parity/signup";
 import { catalogCreateHref, CURRICULUM_LEVELS, curriculumFor, curriculumPick } from "@/lib/learning/exam-catalog";
 
 /**
@@ -12,6 +13,7 @@ import { catalogCreateHref, CURRICULUM_LEVELS, curriculumFor, curriculumPick } f
 export type FirstStepChip = { label: string; href: string };
 
 export type FirstStepPlan = {
+  general?: boolean;
   /** "YKS (TYT-AYT)", "11. sınıf", "KPSS" gibi: başlıkta "… hedefin için". */
   targetLabel: string;
   /** Hazır müfredat kartının gövdesi: öğrencinin düzeyi adıyla. */
@@ -59,6 +61,16 @@ const EXAM_GOALS: { test: RegExp; levelId: string; label: string; href: string; 
 export function firstStepPlan(input: { gradeLevel?: string | null; goalText?: string | null }): FirstStepPlan {
   const grade = (input.gradeLevel ?? "").trim();
   const goal = (input.goalText ?? "").trim();
+
+  if (isGeneralLearning(grade, goal)) {
+    return {
+      general: true,
+      targetLabel: "Genel öğrenme",
+      curriculumBody: "Öğrenmek istediğin konuyu öğretmenine yaz.",
+      curriculumHref: "/ogretmen?gonder=yaz",
+      chips: [],
+    };
+  }
 
   for (const exam of EXAM_GOALS) {
     if (!exam.test.test(goal)) continue;

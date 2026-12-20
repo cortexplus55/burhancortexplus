@@ -20,6 +20,13 @@ export const HOME_SEND_KINDS = ["kamera", "foto", "dosya", "yaz"] as const;
 export type HomeSendKind = (typeof HOME_SEND_KINDS)[number];
 export type HomeSendDetail = { kind: HomeSendKind; arrived?: boolean };
 
+/** Öğretmen bu ekrandaysa yerinde açılır. Dinleyici yoksa çağıran normal bağlantıyı izler. */
+export function openTeacherInput(kind: HomeSendKind): boolean {
+  const event = new CustomEvent<HomeSendDetail>(HOME_SEND_EVENT, { cancelable: true, detail: { kind } });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 export function isHomeSendKind(value: unknown): value is HomeSendKind {
   return typeof value === "string" && (HOME_SEND_KINDS as readonly string[]).includes(value);
 }

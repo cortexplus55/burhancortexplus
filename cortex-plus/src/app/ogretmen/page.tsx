@@ -270,6 +270,7 @@ export default async function OgretmenPage({
       emptyState={
         firstPlan ? (
           <MobileFirstScreen
+            general={firstPlan.general}
             levelLabel={firstPlan.targetLabel}
             curriculumHref={firstPlan.curriculumHref}
             giftGranted={!emailUnverifiedFromMetadata(user.app_metadata)}

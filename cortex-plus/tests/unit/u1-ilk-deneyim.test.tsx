@@ -47,7 +47,7 @@ describe("kısa ilk açılış", () => {
     expect(route).toContain("return await isFeatureEnabled(createServiceClient(), FIRST_RUN_SHORT_FLAG, null);");
     const flow = read("src/components/native/first-run/native-first-run.tsx");
     expect(flow).toContain("setShortFlow(Boolean(config?.firstRunShort));");
-    expect(flow).toContain("const following = shortNextStep(step);");
+    expect(flow).toContain("const following = nextStep(step, latest.current.answers.goal, shortFlowRef.current);");
   });
 });
 

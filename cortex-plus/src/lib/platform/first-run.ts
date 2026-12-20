@@ -1,7 +1,7 @@
 import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, studySlotLabel, type StudyHour } from "@/lib/notifications/schedule";
 import { CREDIT_COSTS, WELCOME_CREDITS, WELCOME_CTA } from "@/lib/credits/config";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
-import { SUBJECT_OPTIONS } from "@/lib/parity/signup";
+import { GENERAL_LEARNING_GOAL, SUBJECT_OPTIONS } from "@/lib/parity/signup";
 import { DEFAULT_TEACHER_CHARACTER, isTeacherCharacterId, teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 
 /**
@@ -72,7 +72,7 @@ export function firstRunStepKey(step: number): keyof typeof STEP | null {
   return entry ? entry[0] : null;
 }
 
-export type GoalId = "okul" | "yks" | "uni" | "akad";
+export type GoalId = "okul" | "yks" | "uni" | "akad" | "genel";
 export type StyleId = "sokr" | "adim" | "dogr";
 export type SourceId = "foto" | "dosya" | "hazir";
 export type Hue = "o" | "m" | "v" | "b" | "c";
@@ -127,6 +127,7 @@ export const GOALS: (Option & { id: GoalId })[] = [
   { id: "yks", title: "YKS & LGS Kampı", hint: "TYT · AYT · LGS", hue: "m" },
   { id: "uni", title: "Üniversite Vize & Final", hint: "Ders slaytların ve çıkmış sorular", hue: "v" },
   { id: "akad", title: "KPSS · TUS · DUS · ALES", hint: "DGS · YDS · dosya yüklemeden başla", hue: "c" },
+  { id: "genel", title: "Bir konu öğrenmek istiyorum", hint: "Sınavsız, kendi hızımda", hue: "b" },
 ];
 
 /** `gradeLevel` yoksa (TYT / AYT: sınıf bilinmiyor) sınıf "Planını kaydet" sayfasında tek soru olarak sorulur (10 Aralık 2026). */
@@ -134,10 +135,10 @@ type Detail = Option & { gradeLevel?: string; learningGoal: string };
 
 const SCHOOL = "Okul sınavları";
 const UNI = { gradeLevel: "Üniversite", learningGoal: "Üniversite vize ve final" };
-const OTHER_GOAL = "Diğer / konu pekiştirme";
 
 /** Her ayrıntı kayıttaki `GRADE_OPTIONS` ve `GOAL_OPTIONS` değerlerine yazılır; yeni alan yok. */
 export const DETAILS: Record<GoalId, Detail[]> = {
+  genel: [],
   okul: ["9", "10", "11", "12"].map((grade) => ({
     id: `s${grade}`,
     title: `${grade}. sınıf`,
@@ -162,14 +163,14 @@ export const DETAILS: Record<GoalId, Detail[]> = {
   akad: [
     { id: "kpss", title: "KPSS", gradeLevel: "Mezun", learningGoal: "KPSS hazırlık" },
     { id: "tus", title: "TUS", gradeLevel: "Mezun", learningGoal: "TUS hazırlık" },
-    { id: "dus", title: "DUS", gradeLevel: "Mezun", learningGoal: OTHER_GOAL },
+    { id: "dus", title: "DUS", gradeLevel: "Mezun", learningGoal: GENERAL_LEARNING_GOAL },
     { id: "ales", title: "ALES", gradeLevel: "Mezun", learningGoal: "ALES hazırlık" },
-    { id: "dgs", title: "DGS", gradeLevel: "Mezun", learningGoal: OTHER_GOAL },
-    { id: "yds", title: "YDS", gradeLevel: "Mezun", learningGoal: OTHER_GOAL },
+    { id: "dgs", title: "DGS", gradeLevel: "Mezun", learningGoal: GENERAL_LEARNING_GOAL },
+    { id: "yds", title: "YDS", gradeLevel: "Mezun", learningGoal: GENERAL_LEARNING_GOAL },
   ],
 };
 
-export const DETAIL_HEADLINE: Record<GoalId, string> = {
+export const DETAIL_HEADLINE: Record<Exclude<GoalId, "genel">, string> = {
   okul: "~Kaçıncı/*sınıftasın?*",
   yks: "~Hangi sınava/*giriyorsun?*",
   uni: "~Hangi/*bölümdesin?*",
@@ -177,7 +178,7 @@ export const DETAIL_HEADLINE: Record<GoalId, string> = {
 };
 
 const DETAIL_SUB_TEXT = "Konuları tam buna göre açarız.";
-export const DETAIL_SUB: Record<GoalId, string> = { okul: DETAIL_SUB_TEXT, yks: DETAIL_SUB_TEXT, uni: DETAIL_SUB_TEXT, akad: DETAIL_SUB_TEXT };
+export const DETAIL_SUB: Record<Exclude<GoalId, "genel">, string> = { okul: DETAIL_SUB_TEXT, yks: DETAIL_SUB_TEXT, uni: DETAIL_SUB_TEXT, akad: DETAIL_SUB_TEXT };
 
 /** `short`: sınav & dersler ekranının hapı (küçük telefonda iki satıra sığsın; tam ad erişilebilir adda). */
 export const EXAM_DATES: (Option & { days: string; short: string })[] = [
@@ -205,6 +206,7 @@ const ACADEMIC_SUBJECTS = list(
 
 /** Dersler hedefe göre (tasarımdaki üç liste): okul ve YKS aynı listeyi görür. */
 export function subjectsFor(goal: GoalId | ""): Option[] {
+  if (goal === "genel") return [];
   if (goal === "uni") return UNI_SUBJECTS;
   if (goal === "akad") return ACADEMIC_SUBJECTS;
   return SCHOOL_SUBJECTS;
@@ -263,7 +265,7 @@ export const SOURCES: (Option & { id: SourceId })[] = [
 export const HEADLINES: Partial<Record<number, string>> = {
   [STEP.welcome]: "~Notunu yükle./Hocan gibi *öğretsin.*",
   [STEP.name]: "~Sana nasıl/hitap *edelim?*",
-  [STEP.goal]: "~Hangi sınava/*hazırlanıyorsun?*",
+  [STEP.goal]: "~Neye/*odaklanalım?*",
   [STEP.focus]: "~Sınavın ne zaman,/hangi ders *zor?*",
   [STEP.demo]: "~Hocanın kuralı/her şeyin *önünde.*",
   [STEP.minutes]: "~Günde ne kadar/*ayırabilirsin?*",
@@ -274,7 +276,7 @@ export const HEADLINES: Partial<Record<number, string>> = {
 
 export const SUBS: Partial<Record<number, string>> = {
   [STEP.name]: "Öğretmenin seni adınla çağıracak.",
-  [STEP.goal]: "Müfredatı ve soru tipini ona göre kurarız.",
+  [STEP.goal]: "Bir konu seçebilir veya sınava hazırlanabilirsin.",
   [STEP.focus]: "Planı kalan güne sığdırır, zor dersi öne alırız.",
   [STEP.minutes]: "Halkayı sürükle. Küçük başla, düzenli gel.",
   [STEP.commit]: "Plan, günün her dakikasını bir işe bağlar.",
@@ -339,6 +341,9 @@ export const COPY = {
   save: "Planımı kaydet",
   sampleLead: "Kaydetmeden önce",
   sampleStrong: "örnek dersi incele",
+  generalSaveTitle: "~Öğrenmeye/*başla.*",
+  generalSaveLabel: "Öğrenmeye başla",
+  generalSaveBody: `Hesabın doğrulanınca ${WELCOME_CREDITS} Kredi Hediye yüklenir. Konunu sen seçersin.`,
   sheetTitle: "~Çalışma planını/*kaydet.*",
   sheetBody: `Planın ve ilerlemen tüm cihazlarında seninle olsun. Hesabın doğrulanınca ${WELCOME_CREDITS} Kredi Hediye yüklenir.`,
   loginTitle: "~Tekrar/*hoş* *geldin.*",
@@ -429,7 +434,7 @@ export function firstName(name: string): string {
 }
 
 export function headlineFor(step: number, answers: FirstRunAnswers): string {
-  if (step === STEP.detail) return DETAIL_HEADLINE[answers.goal || "okul"];
+  if (step === STEP.detail) return answers.goal === "genel" ? "" : DETAIL_HEADLINE[answers.goal || "okul"];
   if (step === STEP.commit) return `~${answers.minutes} dakikanı/boşa *harcatmayız.*`;
   if (step === STEP.ready) {
     const name = firstName(answers.name);
@@ -439,12 +444,13 @@ export function headlineFor(step: number, answers: FirstRunAnswers): string {
 }
 
 export function subFor(step: number, answers: FirstRunAnswers): string {
-  if (step === STEP.detail) return DETAIL_SUB[answers.goal || "okul"];
+  if (step === STEP.detail) return answers.goal === "genel" ? "" : DETAIL_SUB[answers.goal || "okul"];
   return SUBS[step] ?? "";
 }
 
 /** Ana düğme kapalı mı (zorunlu seçim yapılmadıysa). */
 export function nextBlocked(step: number, answers: FirstRunAnswers): boolean {
+  if (answers.goal === "genel" && step > STEP.goal) return false;
   switch (step) {
     case STEP.name:
       return answers.name.trim().length < 2;
@@ -463,12 +469,6 @@ export function nextBlocked(step: number, answers: FirstRunAnswers): boolean {
   }
 }
 
-/** Geri: ilk ekranda ve plan adımında (kurulurken ve hazırken) geri yok; plan hazırda geri çıkış onayını açar. */
-export function previousStep(step: number): number | null {
-  if (step <= STEP.welcome || step >= STEP.ready) return null;
-  return step - 1;
-}
-
 /**
  * U1 (17 Aralık 2026, bayrak `ui.v2.ilkdeneyim`): beş adım (karşılama, ad, hedef, ayrıntı, sınav ve dersler); sonra
  * doğrudan "Planını kaydet". Çıkanların yerini kayıttan sonraki ilk ekran tutar ("Notunu yükle", "Örneği dene", konu
@@ -476,24 +476,48 @@ export function previousStep(step: number): number | null {
  */
 export const FIRST_RUN_SHORT_STEPS: readonly number[] = [STEP.welcome, STEP.name, STEP.goal, STEP.detail, STEP.focus];
 
-/** Kısa akışta sonraki adım; null = kayıt sayfası açılır. */
-export function shortNextStep(step: number): number | null {
-  const index = FIRST_RUN_SHORT_STEPS.indexOf(step);
-  if (index < 0 || index >= FIRST_RUN_SHORT_STEPS.length - 1) return null;
-  return FIRST_RUN_SHORT_STEPS[index + 1]!;
+const FULL_STEPS: readonly number[] = Object.values(STEP);
+const GENERAL_STEPS: readonly number[] = [STEP.welcome, STEP.name, STEP.goal];
+
+/** Sınavsız öğrenci iki sürümde de konusunu kayıt sonrasında seçer. Adım kimlikleri değişmez. */
+export function firstRunSteps(shortFlow: boolean, goal: FirstRunAnswers["goal"] = ""): readonly number[] {
+  if (goal === "genel") return GENERAL_STEPS;
+  return shortFlow ? FIRST_RUN_SHORT_STEPS : FULL_STEPS;
+}
+
+/** Sonraki adım yoksa kayıt sayfası açılır. */
+export function nextStep(step: number, goal: FirstRunAnswers["goal"], shortFlow: boolean): number | null {
+  const steps = firstRunSteps(shortFlow, goal);
+  const index = steps.indexOf(step);
+  return index < 0 ? null : steps[index + 1] ?? null;
+}
+
+export function shortNextStep(step: number, goal: FirstRunAnswers["goal"] = ""): number | null {
+  return nextStep(step, goal, true);
+}
+
+/** Karşılamada geri yok. Plan hazırda geri çıkış onayını açar. */
+export function previousStep(step: number, goal: FirstRunAnswers["goal"] = ""): number | null {
+  if (step === STEP.ready) return null;
+  const steps = firstRunSteps(false, goal);
+  const index = steps.indexOf(step);
+  return index > 0 ? steps[index - 1]! : null;
 }
 
 /** Kısa akışın ilerleme çubuğu: adım başına bir parça. */
-export function shortSegmentFill(step: number): { fills: number[]; name: string; index: number } {
-  const index = Math.max(0, FIRST_RUN_SHORT_STEPS.indexOf(step));
+export function shortSegmentFill(step: number, goal: FirstRunAnswers["goal"] = ""): { fills: number[]; name: string; index: number } {
+  const steps = firstRunSteps(true, goal);
+  const index = Math.max(0, steps.indexOf(step));
+  const current = goal === "genel" && step === STEP.goal ? 100 : 60;
   return {
-    fills: FIRST_RUN_SHORT_STEPS.map((_, i) => (i < index ? 100 : i === index ? 60 : 0)),
-    name: segmentFill(step).name,
+    fills: steps.map((_, i) => (i < index ? 100 : i === index ? current : 0)),
+    name: SEGMENTS.find(({ from, to }) => step >= from && step <= to)?.name ?? "Plan",
     index,
   };
 }
 
-export function segmentFill(step: number): { fills: number[]; name: string } {
+export function segmentFill(step: number, goal: FirstRunAnswers["goal"] = ""): { fills: number[]; name: string } {
+  if (goal === "genel") return shortSegmentFill(step, goal);
   let name = "Plan";
   const fills = SEGMENTS.map((segment) => {
     if (step >= segment.from && step <= segment.to) name = segment.name;
@@ -628,7 +652,7 @@ export function buildItems(minutes: number): { at: number; text: string }[] {
   ];
 }
 
-export const GOAL_SHORT: Record<GoalId, string> = { okul: "Lise", yks: "YKS & LGS", uni: "Üniversite", akad: "Sınav hazırlığı" };
+export const GOAL_SHORT: Record<GoalId, string> = { okul: "Lise", yks: "YKS & LGS", uni: "Üniversite", akad: "Sınav hazırlığı", genel: "Genel öğrenme" };
 
 export function detailOf(answers: FirstRunAnswers): Detail | null {
   if (!answers.goal) return null;
@@ -646,6 +670,7 @@ export function styleOf(answers: FirstRunAnswers) {
 }
 
 export function sourceOf(answers: FirstRunAnswers) {
+  if (answers.goal === "genel") return null;
   return SOURCES.find((source) => source.id === answers.source) ?? null;
 }
 
@@ -654,13 +679,17 @@ export function sourceOf(answers: FirstRunAnswers) {
  * "2–4 hafta" 21, "1–3 ay" 60, "3 aydan sonra" 90). "Henüz belli değil" ya da cevap yoksa null (varsayılan 30 gün).
  * Öğrenci tarih adımında değiştirir; uydurma tarih değil, kendi seçtiği aralığın gün sayısı.
  */
-export function firstRunExamLeadDays(answers: Pick<FirstRunAnswers, "examDate"> | null | undefined): number | null {
+export function firstRunExamLeadDays(
+  answers: { examDate: string; goal?: FirstRunAnswers["goal"] } | null | undefined,
+): number | null {
+  if (answers?.goal === "genel") return null;
   const option = EXAM_DATES.find((item) => item.id === answers?.examDate);
   const days = option ? Number.parseInt(option.days, 10) : Number.NaN;
   return Number.isFinite(days) && days > 0 ? days : null;
 }
 
 export function examDateOf(answers: FirstRunAnswers) {
+  if (answers.goal === "genel") return null;
   return EXAM_DATES.find((item) => item.id === answers.examDate) ?? null;
 }
 
@@ -675,10 +704,11 @@ export function focusCtaLabel(answers: FirstRunAnswers): string {
   return answers.subjects.length ? `${COPY.next} · ${answers.subjects.length} ders` : COPY.next;
 }
 
-/** Hedef değişince ayrıntı ve dersler sıfırlanır (başka hedefin seçenekleri taşınmaz). */
+/** Genel öğrenmede yalnız ad ve hedef sorulur. Önceki sınavın saklı yanıtları yeni kayda taşınmaz. */
 export function withGoal(answers: FirstRunAnswers, goal: GoalId): FirstRunAnswers {
+  if (goal === "genel") return { ...EMPTY_ANSWERS, name: answers.name, goal };
   if (answers.goal === goal) return answers;
-  return { ...answers, goal, detail: "", subjects: [] };
+  return { ...answers, goal, detail: "", grade: "", examDate: "", subjects: [], source: "", demoAnswer: "" };
 }
 
 export function toggled<T extends string>(items: readonly T[], id: T): T[] {
@@ -702,6 +732,7 @@ export const SIGNUP_GRADE_CHOICES = ["11. sınıf", "12. sınıf", "Mezun"] as c
 
 /** Cevaplardan çıkmayan zorunlu kayıt alanı (yoksa null). */
 export function missingSignupField(answers: FirstRunAnswers): "grade" | null {
+  if (answers.goal === "genel") return null;
   return signupPresetFrom(answers).gradeLevel ? null : "grade";
 }
 
@@ -710,10 +741,13 @@ export function missingSignupField(answers: FirstRunAnswers): "grade" | null {
  * soru görünür kalır (seçtiğini görür, değiştirebilir); `missingSignupField` ise yalnız henüz seçilmediyse "grade" der.
  */
 export function signupAsksGrade(answers: FirstRunAnswers): boolean {
-  return !detailOf(answers)?.gradeLevel;
+  return answers.goal !== "genel" && !detailOf(answers)?.gradeLevel;
 }
 
 export function signupPresetFrom(answers: FirstRunAnswers): FirstRunSignupPreset {
+  if (answers.goal === "genel") {
+    return { fullName: answers.name.trim(), learningGoal: GENERAL_LEARNING_GOAL, tutorStyle: styleOf(EMPTY_ANSWERS).tutorStyle };
+  }
   const detail = detailOf(answers);
   const known = new Set(SUBJECT_OPTIONS.map((subject) => subject.label));
   return {
@@ -732,10 +766,12 @@ export function parseAnswers(raw: string | null | undefined): FirstRunAnswers | 
     const value = JSON.parse(raw) as Partial<FirstRunAnswers> | null;
     if (!value || typeof value !== "object") return null;
     const goal = GOALS.some((item) => item.id === value.goal) ? (value.goal as GoalId) : "";
+    const name = typeof value.name === "string" ? value.name.slice(0, 40) : "";
+    if (goal === "genel") return { ...EMPTY_ANSWERS, name, goal };
     const strings = (input: unknown) => (Array.isArray(input) ? input.filter((item): item is string => typeof item === "string").slice(0, 12) : []);
     return {
       ...EMPTY_ANSWERS,
-      name: typeof value.name === "string" ? value.name.slice(0, 40) : "",
+      name,
       goal,
       detail: goal && DETAILS[goal].some((item) => item.id === value.detail) ? String(value.detail) : "",
       examDate: EXAM_DATES.some((item) => item.id === value.examDate) ? String(value.examDate) : "",

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { ArrowRight, X } from "lucide-react";
+import { openTeacherInput } from "@/lib/ui/home-events";
 import { Icon3D } from "@/components/ui/icon-3d";
 import { CortexMark } from "@/components/brand/cortex-mark";
 import { fileFindings, ScanCore, ScanFindings, useScanMoment, type ScanFinding } from "@/components/learning/scan-core";
@@ -71,11 +72,21 @@ export function FirstStepLauncher({
       </div>
 
       <div className="cp-first-step-grid">
-        <UploadDoor />
+        {plan.general ? (
+          <Link
+            className="cp-first-step-card cp-first-step-card--upload"
+            href="/ogretmen?gonder=dosya"
+            onClick={(event) => { if (openTeacherInput("dosya")) event.preventDefault(); }}
+          >
+            <Icon3D name="mufredat" size={44} />
+            <strong>Notunu paylaş</strong>
+            <span>PDF veya defter fotoğrafıyla başlayabilirsin.</span>
+          </Link>
+        ) : <UploadDoor />}
 
         <div className="cp-first-step-card cp-first-step-card--curriculum">
           <Icon3D name="mufredat" size={44} />
-          <strong>⚡ Dosya yüklemeden hazır müfredatla başla</strong>
+          <strong>{plan.general ? "Konunu yaz" : "⚡ Dosya yüklemeden hazır müfredatla başla"}</strong>
           <span>{plan.curriculumBody}</span>
           {plan.chips.length ? (
             <div className="cp-first-step-chips" aria-label="Hızlı ders seçimi">
@@ -86,8 +97,12 @@ export function FirstStepLauncher({
               ))}
             </div>
           ) : null}
-          <Link href={plan.curriculumHref} className="cp-first-step-main">
-            Müfredattan başla <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          <Link
+            href={plan.curriculumHref}
+            className="cp-first-step-main"
+            onClick={(event) => { if (plan.general && openTeacherInput("yaz")) event.preventDefault(); }}
+          >
+            {plan.general ? "Öğretmene sor" : "Müfredattan başla"} <ArrowRight className="h-3.5 w-3.5" aria-hidden />
           </Link>
         </div>
 

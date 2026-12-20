@@ -23,7 +23,8 @@ export async function syncFirstRunAfterLogin(): Promise<void> {
   try {
     if (window.localStorage.getItem(FIRST_RUN_SYNCED_KEY) === "1") return;
     const answers = readFirstRunAnswers();
-    if (!answers) return;
+    // Sınavsız akışta saat ya da karakter sorulmaz. Varsayılanları tercih olarak yazma.
+    if (!answers || answers.goal === "genel") return;
     if (answers.character !== DEFAULT_TEACHER_CHARACTER && !(await saveTeacherCharacter(answers.character))) return;
     const hour = reminderHourFor(answers.startHour);
     if (hour !== null) {
