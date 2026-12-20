@@ -55,6 +55,8 @@ export type VoiceTurnInput = {
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
   audioParts: File[];
+  /** Only a completed server-side transcription, never a client draft. */
+  liveSpeech?: Awaited<ReturnType<VoiceTurnDeps["stt"]>>;
   priorText: string[];
   imageDataUrl: string | null;
   history: VoiceHistoryTurn[];
@@ -244,7 +246,7 @@ export async function runVoiceTurn(
   if (input.kind === "speech") {
     let results: Awaited<ReturnType<VoiceTurnDeps["stt"]>>[];
     try {
-      results = await Promise.all(input.audioParts.map((file) => deps.stt(file, signal)));
+      results = input.liveSpeech ? [input.liveSpeech] : await Promise.all(input.audioParts.map((file) => deps.stt(file, signal)));
     } catch {
       if (!live()) return;
       timing.sttMs = since();
@@ -318,7 +320,8 @@ export async function runVoiceTurn(
   }
 
   /* --- 1b. Kriz denetimi (G3): güvenli cevap seslendirilir; model ve araştırma çağrılmaz -------------------------- */
-  const studentText = input.audioParts.length || input.priorText.length ? userText : "";
+  const hasAudio = Boolean(input.liveSpeech || input.audioParts.length);
+  const studentText = hasAudio || input.priorText.length ? userText : "";
   if (!live()) return;
   let screenFailed = false;
   const screened = deps.screen && studentText ? await deps.screen(studentText).catch(() => {
@@ -368,7 +371,7 @@ export async function runVoiceTurn(
 
   // Yalnız bu turdaki gerçek ses dökümünü doğrula. Donanım, izin veya
   // hoparlör hakkında çıkarım yapma. Ek soru varsa sözün tamamı işlensin.
-  if (input.kind === "speech" && input.audioParts.length && !input.priorText.length &&
+  if (input.kind === "speech" && hasAudio && !input.priorText.length &&
       !input.imageDataUrl && !uncertain.length &&
       isMicrophoneQuestion(userText)) {
     const reply = "Bu mesajın yazıya döküldü. Doğru duyduğumu ekrandaki yazıdan kontrol edebilirsin.";

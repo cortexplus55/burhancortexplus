@@ -81,7 +81,7 @@ const nextConfig: NextConfig = {
     bırakılınca çalışma anında `require` ediliyor. `outputFileTracingIncludes`
     zaten ikiliyi dağıtıma kopyalıyor.
   */
-  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas", "heic-convert", "heic-decode", "libheif-js", "opusscript"],
+  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas", "heic-convert", "heic-decode", "libheif-js", "opusscript", "ws"],
   // Düğüm sayfası sunucuda yalnız "resume" okur; belge işleme ikilileri (canvas/pdfjs/heic) tembel yüklenir ve
   // bu sayfada hiç çağrılmaz. İzlemeye girerse Vercel işlev boyutunu aşıp önizlemeyi düşürüyor.
   outputFileTracingExcludes: {

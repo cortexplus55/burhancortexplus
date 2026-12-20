@@ -70,6 +70,7 @@ export function cspDirectives(options: CspOptions = {}): Record<string, string[]
       "'self'",
       SUPABASE,
       "wss://*.supabase.co",
+      "wss://cortexplus.app",
       POSTHOG,
       POSTHOG_ASSETS,
       "https://*.ingest.sentry.io",

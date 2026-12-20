@@ -21,6 +21,7 @@ export async function postVoiceTurn(input: {
   fetch: typeof fetch;
   url: string;
   body: FormData;
+  prepared?: Response | null;
   signal: AbortSignal;
   onEvent: (event: VoiceTurnEvent) => void;
   onSamples?: (index: number, samples: Int16Array) => void;
@@ -28,7 +29,7 @@ export async function postVoiceTurn(input: {
   if (input.signal.aborted) return { events: 0 };
   if (input.onSamples && input.body.get("stream") === "1" && await acceptsOpus()) input.body.set("codec", "opus");
   if (input.signal.aborted) return { events: 0 };
-  const response = await input.fetch(input.url, { method: "POST", body: input.body, signal: input.signal });
+  const response = input.prepared ?? await input.fetch(input.url, { method: "POST", body: input.body, signal: input.signal });
   if (!response.ok) {
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     const code = typeof data?.code === "string" ? data.code : typeof data?.error === "string" ? data.error : null;

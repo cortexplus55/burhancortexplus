@@ -54,6 +54,11 @@ export class EnergyVad {
     return this.speaking;
   }
 
+  /** A pause can finish a transcription, never the student's turn. */
+  get pauseMs(): number {
+    return this.silenceMs;
+  }
+
   /** Eşik (öğretmen konuşurken yükselir). */
   threshold(echo: boolean): number {
     return Math.max(echo ? ECHO_FLOOR : VAD_MIN_RMS, this.noise * VAD_NOISE_FACTOR) * (echo ? ECHO_FACTOR * this.echoGuard : 1);

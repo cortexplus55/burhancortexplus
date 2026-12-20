@@ -150,6 +150,7 @@ export type RealtimeTutorController = {
   /** Öğretmen bilgiyi doğruluyor (belge ya da web araması). */
   researching: boolean;
   answerPreview?: string | null;
+  hearingPreview?: string | null;
   /** Görüşme sürerken kısa uyarı (söz anlaşılamadı, ses gelmedi …); yeni söz gelince kalkar. */
   notice: string | null;
   /** 45 sn sessizlik: "Hâlâ orada mısın?" uyarısı görünür. */
@@ -344,6 +345,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [reconnecting, setReconnecting] = useState(false);
   const [researching, setResearching] = useState(false);
   const [answerPreview, setAnswerPreview] = useState<string | null>(null);
+  const [hearingPreview, setHearingPreview] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
   const [speed, setSpeedState] = useState(() => normalizeSpeed(options.speed));
@@ -861,6 +863,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         conversationRef.current?.segment(segment);
         thinkingCue();
       },
+      onSpeechAudio: (pcm, quietMs) => {
+        if (ready()) conversationRef.current?.speechAudio(pcm, quietMs);
+      },
       onDiscard: () => {
         if (ready()) conversationRef.current?.discardSpeech();
       },
@@ -944,6 +949,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       now: d.now,
       sink: d.createSink(),
       streamAudio: true,
+      liveInput: endpoint === DEFAULT_REALTIME_ENDPOINT,
       speed: () => speedRef.current,
       boardCardMax: answer.boardCardMax,
       sleep: d.sleep,
@@ -966,6 +972,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           : undefined,
         researching: (on) => setResearching(on),
         preview: setAnswerPreview,
+        hearing: setHearingPreview,
         retrying: (on) => {
           reconnectingRef.current = on;
           setReconnecting(on);
@@ -1182,6 +1189,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     reconnecting,
     researching,
     answerPreview: status === "thinking" && !reconnecting ? answerPreview : null,
+    hearingPreview: status === "listening" && !muted && !reconnecting ? hearingPreview : null,
     notice,
     idleWarning,
     speed,

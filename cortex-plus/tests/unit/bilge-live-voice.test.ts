@@ -1,0 +1,156 @@
+import { EventEmitter } from "node:events";
+import type { WebSocket as Peer } from "ws";
+import { expect, it, vi } from "vitest";
+import { beginListening } from "@/lib/tutor/realtime/live-voice-client";
+import { serveLiveVoice } from "@/lib/tutor/realtime/live-voice-server";
+import { transcribeLive } from "@/lib/tutor/realtime/live-transcription";
+import { CaptureCore } from "@/lib/tutor/realtime/voice-capture";
+import type { VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
+import type { RealtimeSessionState } from "@/lib/tutor/realtime/store";
+
+function socket() {
+  const raw = {
+    readyState: 1, bufferedAmount: 0, send: vi.fn(), close: vi.fn(),
+    onmessage: null as null | ((event: { data: string }) => void),
+    onopen: null as null | (() => void),
+    receive(event: object) { this.onmessage?.({ data: JSON.stringify(event) }); },
+  };
+  return { raw, ws: raw as unknown as WebSocket };
+}
+const options = { sessionId: crypto.randomUUID(), history: [], speed: 1 };
+const pcm = new Uint8Array(4800);
+
+it("mikrofon söz boyunca akarken 300 ms ara turu bitirmez, sessiz mikrofon veri göndermez", () => {
+  const end = vi.fn();
+  const audio = vi.fn();
+  const capture = new CaptureCore(48000, { onSpeechStart: vi.fn(), onSpeechAudio: audio, onSegment: end });
+  let now = 0;
+  function feed(n: number, level: number) {
+    for (let i = 0; i < n; i++) capture.process(new Float32Array(960).fill(level * (1 + (i % 2))), now += 20);
+  }
+  feed(20, 0);
+  expect(audio).not.toHaveBeenCalled();
+  feed(40, 0.09);
+  expect(audio).toHaveBeenCalled();
+  feed(15, 0);
+  expect(end).not.toHaveBeenCalled();
+  feed(45, 0.1);
+  feed(60, 0);
+  expect(end).toHaveBeenCalledTimes(1);
+  expect(end.mock.calls[0][0].durationMs).toBeGreaterThan(1800);
+  audio.mockClear();
+  capture.setMuted(true);
+  feed(20, 0.12);
+  expect(audio).not.toHaveBeenCalled();
+});
+
+it("erken gelen ses bile bekler, öğrenci devam edince eski yanıt tamamen atılır", async () => {
+  const { raw, ws } = socket();
+  const draft = vi.fn();
+  const turn = beginListening(ws, { ...options, draft });
+  await Promise.resolve();
+  for (let i = 0; i < 16; i++) turn.audio(pcm, 0);
+  raw.receive({ t: "draft", text: "Güneş" });
+  expect(draft).toHaveBeenCalledWith("Güneş");
+  turn.audio(pcm, 220);
+  expect(raw.send).toHaveBeenCalledWith("seal");
+  raw.receive({ t: "stt", text: "Güneş" });
+  raw.receive({ t: "audio_chunk", pcm: "AA==" });
+  raw.receive({ t: "done", text: "Erken cevap" });
+  turn.audio(pcm, 0);
+  expect(await turn.response(new AbortController().signal)).toBeNull();
+  expect(draft).toHaveBeenLastCalledWith(null);
+});
+
+it("ilk sözcüğün ardından duraklama, devam eden giriş ve kesin döküm ayrılır", async () => {
+  const { raw, ws } = socket();
+  const turn = beginListening(ws, { ...options, draft: vi.fn() });
+  await Promise.resolve();
+  for (let i = 0; i < 11; i++) turn.audio(pcm, i >= 8 ? 300 : 0);
+  expect(raw.send).not.toHaveBeenCalledWith("seal");
+  for (let i = 0; i < 10; i++) turn.audio(pcm, 0);
+  turn.audio(pcm, 220);
+  raw.receive({ t: "draft", text: "Yarım" });
+  const response = turn.response(new AbortController().signal);
+  raw.receive({ t: "stt", text: "Tam cümle" });
+  raw.receive({ t: "done", text: "Yanıt" });
+  const body = await (await response)?.text();
+  expect(body).toContain("Tam cümle");
+  expect(body).not.toContain("Yarım");
+  expect(raw.send.mock.calls.filter(([data]) => data === "seal")).toHaveLength(1);
+});
+
+it("mikrofon iptalinde bekleyen işlem serbest kalır", async () => {
+  const { raw, ws } = socket();
+  const turn = beginListening(ws, { ...options, draft: vi.fn() });
+  const abort = new AbortController();
+  const pending = turn.response(abort.signal);
+  abort.abort();
+  expect(await pending).toBeNull();
+  expect(raw.close).toHaveBeenCalledTimes(1);
+});
+
+it("canlı dökümde yalnız doğru ses kimliğinin kesin metni geçerlidir", async () => {
+  const { raw, ws } = socket();
+  const draft = vi.fn();
+  const stt = transcribeLive(draft, new AbortController().signal, () => ws);
+  stt.push(Buffer.from(pcm));
+  raw.onopen?.();
+  raw.receive({ type: "session.updated" });
+  raw.receive({ type: "conversation.item.input_audio_transcription.delta", delta: " Bir" });
+  expect(draft).toHaveBeenCalledWith("Bir");
+  stt.finish();
+  raw.receive({ type: "input_audio_buffer.committed", item_id: "ok" });
+  raw.receive({ type: "conversation.item.input_audio_transcription.completed", item_id: "other", transcript: "Başka" });
+  expect(await stt.result).toBeNull();
+  expect(raw.send.mock.calls.map(([s]) => JSON.parse(s).type)).toEqual(["session.update", "input_audio_buffer.append", "input_audio_buffer.commit"]);
+});
+
+it("onaylanmamış oturum mikrofondan gelen veriyi sağlayıcıya aktaramaz", async () => {
+  const peer = Object.assign(new EventEmitter(), { readyState: 1, close: vi.fn() });
+  const transcribe = vi.fn();
+  const engine = vi.fn();
+  const done = serveLiveVoice(peer as unknown as Peer, { session: async () => null, engine, transcribe });
+  peer.emit("message", Buffer.from(options.sessionId), false);
+  peer.emit("message", Buffer.from(JSON.stringify({ ...options, opus: true })), false);
+  peer.emit("message", Buffer.from(pcm), true);
+  await done;
+  expect(peer.close).toHaveBeenCalled();
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(engine).not.toHaveBeenCalled();
+});
+
+it("oturumu tekrar denetler, yalnız tamamlanan sözü denetimden ve ses sırasından geçirir", async () => {
+  const peer = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, close: vi.fn(), send: vi.fn() });
+  const session = vi.fn(async () => ({ connectedAt: Date.now(), minutes: [{}], voice: "marin" } as RealtimeSessionState));
+  const { raw, ws } = socket();
+  const screen = vi.fn(async () => "Güvenli yanıt.");
+  const stt = vi.fn();
+  const llm = vi.fn();
+  const flushUsage = vi.fn(async () => {});
+  const deps = { now: Date.now, screen, stt, llm, tts: async () => ({ audio: Buffer.alloc(100), chars: 14 }),
+    usage: vi.fn(), log: vi.fn() } as unknown as VoiceTurnDeps;
+  const done = serveLiveVoice(peer as unknown as Peer, {
+    session, engine: async () => ({ deps, flushUsage }),
+    transcribe: (partial, signal) => transcribeLive(partial, signal, () => ws),
+  });
+  peer.emit("message", Buffer.from(options.sessionId), false);
+  peer.emit("message", Buffer.from(JSON.stringify({ ...options, opus: false })), false);
+  peer.emit("message", Buffer.from(pcm), true);
+  await vi.waitFor(() => expect(raw.onopen).toBeTypeOf("function"));
+  raw.onopen?.();
+  raw.receive({ type: "session.updated" });
+  raw.receive({ type: "conversation.item.input_audio_transcription.delta", delta: "Taslak" });
+  expect(screen).not.toHaveBeenCalled();
+  expect(peer.send).toHaveBeenCalledTimes(1);
+  peer.emit("message", Buffer.from("seal"), false);
+  raw.receive({ type: "input_audio_buffer.committed", item_id: "one" });
+  raw.receive({ type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Tam metin." });
+  await done;
+  expect(session).toHaveBeenCalledTimes(2);
+  expect(stt).not.toHaveBeenCalled();
+  expect(screen).toHaveBeenCalledWith("Tam metin.");
+  expect(llm).not.toHaveBeenCalled();
+  expect(peer.send.mock.calls.map(([s]) => JSON.parse(s).t)).toEqual(["draft", "stt", "sentence", "audio", "timing", "done"]);
+  expect(flushUsage).toHaveBeenCalledTimes(1);
+});

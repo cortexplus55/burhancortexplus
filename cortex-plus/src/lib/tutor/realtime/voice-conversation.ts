@@ -25,6 +25,7 @@ import {
   type PlaybackSink,
 } from "@/lib/tutor/realtime/voice-playback";
 import { postVoiceTurn, TurnHttpError } from "@/lib/tutor/realtime/voice-turn-client";
+import { beginListening, openListener, type ListeningTurn } from "./live-voice-client";
 import { IMAGE_TURN_TEXT, type ConversationStatus, type TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 
 /*
@@ -119,6 +120,7 @@ export type VoiceConversationCallbacks = {
   timing?: (timing: ClientTiming) => void;
   /** Transient first sentence. Never persist words before playback. */
   preview?: (text: string | null) => void;
+  hearing?: (text: string | null) => void;
 };
 
 export type VoiceConversationOptions = {
@@ -134,6 +136,7 @@ export type VoiceConversationOptions = {
   playbackRate?: () => number;
   /** İlk cümlenin sesi akışla istensin (çalıcı `playStream` destekliyorsa; 11 Aralık 2026). */
   streamAudio?: boolean;
+  liveInput?: boolean;
   boardCardMax?: number;
   sleep?: (ms: number) => Promise<void>;
   callbacks: VoiceConversationCallbacks;
@@ -155,6 +158,8 @@ export class VoiceConversation {
   private held: { at: number; duringPlayback: boolean } | null = null;
   private pending: Pending | null = null;
   private userSpeaking = false;
+  private listener: WebSocket | null = null;
+  private hearing: ListeningTurn | null = null;
   private seq = 0;
   private cardSeq = 0;
   private imagesSent = 0;
@@ -231,6 +236,9 @@ export class VoiceConversation {
     if (this.status === next) return;
     this.status = next;
     this.options.callbacks.status(next);
+    if (next === "listening" && this.options.liveInput && !this.userSpeaking && !this.closed) {
+      if (!this.listener || this.listener.readyState > 1) this.listener = openListener(this.options.endpoint, this.options.sessionId);
+    }
   }
 
   private nextId(prefix: string): string {
@@ -243,6 +251,7 @@ export class VoiceConversation {
   /** Söz başladı (VAD ya da bas-konuşa basış): birleşme ya da araya girme kararı. */
   speechStart(at: number): void {
     if (this.closed) return;
+    this.cancelHearing();
     this.userSpeaking = true;
     // Karar bekleyen yoklama varsa bırakılır: yeni parça öncekilerle birlikte yeniden yoklanır.
     if (this.probe) this.dropProbe();
@@ -266,12 +275,35 @@ export class VoiceConversation {
 
   /** Bas-konuş çok kısa basıldı: söz yok. */
   discardSpeech(): void {
+    this.cancelHearing();
     this.userSpeaking = false;
     if (this.held && !this.probe) {
       this.releaseHold();
       return;
     }
     if (!this.active && !this.queue.playing) this.setStatus("listening");
+  }
+
+  private cancelHearing(): void {
+    this.hearing?.cancel();
+    this.hearing = null;
+  }
+
+  speechAudio(pcm: Uint8Array, quietMs: number): void {
+    // Overlapping speech, echo probes, merged turns and pictures need the
+    // existing full-file context, confidence checks and ordering.
+    if (!this.options.liveInput || !this.userSpeaking || this.closed || this.held || this.pending ||
+        this.active || (this.lastImage && this.imageTurnsLeft > 0)) return;
+    if (!this.hearing) {
+      const peer = this.listener && this.listener.readyState <= 1 ? this.listener : openListener(this.options.endpoint, this.options.sessionId);
+      this.listener = null;
+      if (!peer) return;
+      this.hearing = beginListening(peer, {
+        sessionId: this.options.sessionId, history: this.historyFor([]), speed: this.options.speed(),
+        draft: text => this.options.callbacks.hearing?.(text),
+      });
+    }
+    this.hearing.audio(pcm, quietMs);
   }
 
   /** Öğretmeni olduğu yerde bekletir (ses durur, hiçbir şey atılmaz). */
@@ -370,6 +402,7 @@ export class VoiceConversation {
   /** Fotoğraf: satırda adıyla görünür, öğretmen ona bakarak sürdürür; sonraki birkaç sözde de modele gider. */
   sendImage(image: Blob): "sent" | "limit" {
     if (this.imagesSent >= REALTIME_IMAGE_MAX) return "limit";
+    this.cancelHearing();
     this.imagesSent += 1;
     const id = this.nextId("img");
     this.turns.push({ id, role: "user", text: IMAGE_TURN_TEXT, final: true, image: true });
@@ -406,6 +439,7 @@ export class VoiceConversation {
   sendText(text: string): boolean {
     const clean = text.trim();
     if (this.closed || !clean) return false;
+    this.cancelHearing();
     if (this.active || this.probe || this.held || this.queue.playing) this.cut("barge");
     this.userSpeaking = false;
     const id = this.nextId("u");
@@ -420,6 +454,9 @@ export class VoiceConversation {
   /** Görüşme kapanıyor: süren tur kesilir, söz görünen kelimede donar. */
   close(): void {
     if (this.closed) return;
+    this.cancelHearing();
+    this.listener?.close();
+    this.listener = null;
     this.cut("barge");
     this.closed = true;
     this.pending = null;
@@ -504,6 +541,9 @@ export class VoiceConversation {
     }
     const history = this.historyFor([active.userTurnId, imageTurnId ?? null, reply.id]);
     const parts = pending?.parts ?? [];
+    const hearing = kind === "speech" && !held && !attach && parts.length === 1 && parts[0]?.wav ? this.hearing : null;
+    if (!hearing) this.cancelHearing();
+    this.hearing = null;
     // Aynı öğrenci sözündeki tüm ağ denemeleri ve birleşen parçalar tek işlem kimliği kullanır.
     if (kind === "speech" && !attach && pending && this.options.callbacks.deckRequest) {
       pending.deckOperationId ??= globalThis.crypto?.randomUUID?.();
@@ -545,7 +585,10 @@ export class VoiceConversation {
         else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
       }, 62_000);
       try {
+        const prepared = attempt === 1 && hearing ? await hearing.response(active.controller.signal) : null;
+        if (!this.owns(active) || active.controller.signal.aborted) return;
         await postVoiceTurn({
+          prepared,
           fetch: this.options.fetch,
           url: `${this.options.endpoint}/turn`,
           body: form,
@@ -557,6 +600,9 @@ export class VoiceConversation {
           },
         });
         if (active.controller.signal.aborted) return;
+        // A socket can disappear after the transcript but before an
+        // answer. Replay the same speech only if nothing has been said.
+        if (prepared && !active.done && !active.reply.sentences.length && !active.audioStarted) continue;
         this.options.callbacks.retrying(false);
         break;
       } catch (error) {
