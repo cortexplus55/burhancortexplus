@@ -117,11 +117,23 @@ for (const size of WIDTHS) {
       await expect(field).toHaveValue("Türevin geometrik anlamı nedir?");
     });
 
-    test("Plus %90: Kullanım satırından %90 penceresi, kalan kredi doğru", async ({ page }) => {
-      // Telefonda profil alt sekmede ayrı sayfa (/profil); yan panel ve kapsül masaüstünde.
-      test.skip(size.width < 768, "yan panel masaüstünde");
+    const mobile = size.width < 768;
+    const quotaTitle = mobile
+      ? "Plus %90: mobil profil sekmesi ve profil sayfasında kalan kredi"
+      : "Plus %90: Kullanım satırından %90 penceresi, kalan kredi doğru";
+    test(quotaTitle, async ({ page }) => {
       await open(page, "plan=plus&kota=90&hazirlik=1");
-      await page.getByRole("button", { name: /^Profil/ }).click();
+      if (mobile) {
+        const tab = page.locator("[data-bottom-nav]").getByRole("link", { name: /^Profil, Plus/ });
+        await expect(tab).toBeVisible();
+        await expect(tab).toHaveAttribute("href", "/profil");
+        // /profil oturum gerektirir. Aynı profil kartını ve bakiyeyi veritabanısız fikstürde aç.
+        await page.goto("/e2e/profil?plan=plus&kota=90");
+        await expect(page.locator(".cp-sor-root")).toBeVisible();
+        await noOverflow(page);
+      } else {
+        await page.getByRole("button", { name: /^Profil/ }).click();
+      }
       const usage = page.getByRole("button", { name: /Bu ay %90/ });
       // Yan panel ilk açılışta derlenir; satırın gelmesini bekle (14 Kasım 2026, kararsız koşu).
       await expect(usage).toBeVisible({ timeout: 20_000 });
@@ -133,6 +145,9 @@ for (const size of WIDTHS) {
       // 4 Aralık 2026: pencere kalan krediyi yazar (önce işin kaç kez yapılabileceğini kredi diye yazıyordu: "%98 · 12").
       await expect(dialog).toContainText("60 Kredi kaldı");
       await expect(dialog.locator(".cx-brand")).toHaveAttribute("href", /plan=sigma/);
+      await noOverflow(page);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
     });
 
     test("Sınav Haftası, Sigma ve Kurucu: işaret ve teklif yok", async ({ page }) => {

@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lessonPdf, pdfMode } from "./helpers/lesson-pdfs";
 import { fakeSupabase } from "./helpers/query-recorder";
 import { lessonCharacter, studioLesson, tutorCheckpoint } from "@/lib/learning/local-practice/server";
 import sample from "../fixtures/general-lesson.json";
@@ -216,8 +217,8 @@ it("eşleşen kimlik ve sayfa, değiştirilmiş ders veya sınava çevrilmiş ka
   expect(await lessonCharacter(service,user,p.prepId,{})).toBeNull();
 });
 
-it.runIf(process.env.CP_PDF_CORPUS)("aynı oran kitabında sayfa ve öğrenci sınırı, tekrar ve çakışma", async () => {
-  const bytes = await readFile(join(process.env.CP_PDF_CORPUS!, "02-oran-ve-gundelik-kararlar.pdf"));
+it(`[${pdfMode("CP_PDF_CORPUS")}] aynı oran kitabında sayfa ve öğrenci sınırı, tekrar ve çakışma`, async () => {
+  const bytes = await lessonPdf("CP_PDF_CORPUS", "02-oran-ve-gundelik-kararlar.pdf");
   const upload = (owner: string, key: string, page: number) =>
     saveUpload(owner,key,filename,bytes,{page,level:"unsure"});
   const [a,b] = await Promise.all([upload(user,id,1),upload(user,id,1)]);
@@ -256,8 +257,8 @@ it("testsiz seçim geri açılır, ölçüm eklemez, aynı yükleme kimliğiyle 
   expect(view(p, reopened.state, at + 86400000)).toMatchObject({ phase: "transfer", evidence: "none" });
 });
 
-it.runIf(process.env.CP_PDF_CORPUS)("denetim belgesindeki yanlış, aynı sayfada farklı bir öğreti ve yeni soru getirir", async () => {
-  const bytes = await readFile(join(process.env.CP_PDF_CORPUS!, "01-isik-ve-fotosentez.pdf"));
+it(`[${pdfMode("CP_PDF_CORPUS")}] denetim belgesindeki yanlış, aynı sayfada farklı bir öğreti ve yeni soru getirir`, async () => {
+  const bytes = await lessonPdf("CP_PDF_CORPUS", "01-isik-ve-fotosentez.pdf");
   await saveUpload(user, id, filename, bytes, { page: 1, level: "new" });
   const [p] = await uploadsFor(user);
   const {lesson, prep} = JSON.parse(await readFile(join(root,"uploads",user,id,"lesson.json"),"utf8"));
@@ -312,9 +313,9 @@ it("aynı biyoloji sayfasında hedef ve düzey birlikte etkili, açık öğretme
   }
 }, 20_000);
 
-it.runIf(process.env.CP_FLOW_PDFS)("aynı yeni düzeyinde doğrulanmış işleme Aras, karşılaştırmaya Duru", async () => {
+it(`[${pdfMode("CP_FLOW_PDFS")}] aynı yeni düzeyinde doğrulanmış işleme Aras, karşılaştırmaya Duru`, async () => {
   for (const [file, teacher] of [["06-oran.pdf", "aras"], ["05-kaynaklar.pdf", "duru"]]) {
-    const data = await readFile(join(process.env.CP_FLOW_PDFS!, file));
+    const data = await lessonPdf("CP_FLOW_PDFS", file);
     const prep = await saveUpload(user,randomUUID(),"ders.pdf",data,{level:"new",page:1});
     const p = (await uploadsFor(user)).find(x => x.prepId === prep);
     expect(p?.general?.teacher).toBe(teacher);
@@ -327,8 +328,8 @@ it.runIf(process.env.CP_FLOW_PDFS)("aynı yeni düzeyinde doğrulanmış işleme
   }
 }, 20000);
 
-it.runIf(process.env.CP_FLOW_PDFS)("öğretmen, yardım, yanlış, gecikmeli deneme ve sürüm yalnız aynı kaynakta kalır", async () => {
-  const source = await readFile(join(process.env.CP_FLOW_PDFS!, "01-isik-ve-fotosentez.pdf"));
+it(`[${pdfMode("CP_FLOW_PDFS")}] öğretmen, yardım, yanlış, gecikmeli deneme ve sürüm yalnız aynı kaynakta kalır`, async () => {
+  const source = await lessonPdf("CP_FLOW_PDFS", "01-isik-ve-fotosentez.pdf");
   const selected = { level: "new", page: 1, goal: "use", listen: true } as const;
   const prep = await saveUpload(user,id,filename,source,selected);
   const [p] = await uploadsFor(user);
