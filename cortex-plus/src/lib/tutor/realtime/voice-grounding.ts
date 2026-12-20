@@ -27,14 +27,17 @@ const words = (text: string) => text.toLocaleLowerCase("tr").replace(/[^\p{L}\p{
  * döküm ve güncel bilgi aramaları planGrounding ile önce yapılır. */
 export function directVoiceExplanation(text: string, lastAnswer?: string): boolean {
   if (text.length > 160) return false;
-  const request = words(text);
+  // Döküm aynı onay sözünü "Tamam," ya da "Tamam." diye ayırabiliyor.
+  // Yalnızca baştaki onayı ayır. Tam metin denetim ve kaynak planında kalır.
+  const question = text.trimStart().toLocaleLowerCase("tr").replace(/^(?:tamam|peki|anladım|olur|evet)[.,]\s+/u, "");
+  const request = words(question);
   if (!request || /(?:^| )(?:araştır|ara(?: |$)|web|internet|kaynak|resm[iî]|kontrol et|emin misin|kanıt)/u.test(request)) return false;
   // Tek bir anlam sorusu. Ek bir soru, koşul veya sayı varsa araç açık kalır.
-  if (!/[.?!;]\s*\S/u.test(text) &&
+  if (!/[.?!;]\s*\S/u.test(question) &&
       /^(?:\p{L}+ ){1,8}ne (?:demek|anlama gelir)(?: (?:onu )?(?:söyle|anlat|açıkla|söyler misin))?(?: lütfen)?$/u.test(request)) return true;
   // Kısa konu anlatımı. Tarih, koşul, birden çok istek ve doğrulama
   // gerektiren bilgiler için araştırma yolu açık kalır.
-  if (!/[.?!;,]\s*\S/u.test(text) &&
+  if (!/[.?!;,]\s*\S/u.test(question) &&
       !/(?:^| )(?:son|yeni|güncel|şimdiki|hangi|sonuç|gelişme|değişikli|eğer|veya|ve |tarih|kaç |kim |neden |ne zaman)/u.test(request) &&
       /^(?:bana )?(?:\p{L}+ ){1,6}(?:anlat|açıkla|anlatır mısın|açıklar mısın)(?: lütfen)?$/u.test(request)) return true;
   if (!lastAnswer) return false;
