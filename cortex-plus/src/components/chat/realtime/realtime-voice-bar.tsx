@@ -82,6 +82,7 @@ import "@/styles/realtime-voice.css";
 export type RealtimeVoiceBarProps = {
   onDeckRequest?: (request: DeckRequest) => void;
   deckPanel?: ReactNode;
+  deckShortcut?: ReactNode;
   /** Display the server-selected voice for an isolated lesson. Never write an account preference. */
   lessonVoice?: RealtimeVoiceId;
   /** Ekrandaki yazılı konuşma, yeniden modele yollanmaz. */
@@ -572,6 +573,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       previousMessages={props.previousMessages}
       boardPreference={{ closed: closedBoard, setClosed: setClosedBoard }}
       deckPanel={props.deckPanel}
+      deckShortcut={props.deckShortcut}
       settings={settings}
       onMinimize={() => setExpanded(false)}
       onType={openTyping}
@@ -589,7 +591,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       aria-label="Canlı sesli ders"
     >
       {callScreen}
-      {!showCall ? props.deckPanel : null}
+      {!showCall ? (props.deckShortcut ?? props.deckPanel) : null}
       {info && props.infoTarget ? createPortal(info, props.infoTarget) : info}
       {showBoard && tutor.cards.length ? (
         <div className="cx-rv-board" aria-label="Tahta">

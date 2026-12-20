@@ -102,6 +102,7 @@ import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
 import { unclearDeckRequest, deckIssue, readDeckCommand } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { CREDIT_COSTS } from "@/lib/credits/config";
+import { asksForExplanation } from "@/lib/tutor/realtime/live-board";
 import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
 import {
   appendBoardCard,
@@ -653,6 +654,7 @@ function ChatPanelSession({
   const [liveOn, setLiveOn] = useState(false);
   const decks = useTeacherDeck();
   const [voiceDeck, setVoiceDeck] = useState(false);
+  const [deckMinimized, setDeckMinimized] = useState(false);
   const allowDecks = v3 && audience === "student" && !liveTalkSlot;
   /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
   const [liveInfoSlot, setLiveInfoSlot] = useState<HTMLDivElement | null>(null);
@@ -2144,7 +2146,8 @@ function ChatPanelSession({
           history.push({ role: "user", text: cockpitPrepTitle.slice(0, 300) });
         }
         const original = messages.at(-1)?.deckRequest;
-        const deckRequest: DeckRequest = original?.operationId === operationId
+        const deckRequest: DeckRequest = original && (original.operationId === operationId ||
+          (messages.at(-1)?.isError && original.message === text.trim()))
           ? original : { operationId, message: text.trim(), history };
         setVoiceDeck(false);
         if (imageDocumentId || (useDocuments && documentsOnly)) {
@@ -2301,11 +2304,22 @@ function ChatPanelSession({
     if (loading || sendLock.held) return;
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (!lastUser?.content) return;
-    if (readDeckCommand(displayUserText(lastUser.content)) && !messages.at(-1)?.deckRequest) return;
     const last = messages.at(-1);
-    if (last?.deckRequest && !last.isError) {
-      // Hazır seti yeniden açmak ücretli bir "yeni set" komutu sayılmaz.
-      void decks.start(last.deckRequest);
+    // Eski sesli sohbetin yazıya dökülmüş bir komutunu "yenile" ile tekrar satın alma.
+    if (allowDecks && readDeckCommand(displayUserText(lastUser.content)) && !last?.deckRequest) return;
+    if (last?.deckRequest) {
+      if (decks.state?.status === "loading") return;
+      // Yenileme ilk isteği ve onun işlem kimliğini taşır. Yeni bir sohbet başlatmaz.
+      void decks.start(last.deckRequest).then((result) => {
+        if (!last.isError) return;
+        setMessages((prev) => prev.at(-1) !== last ? prev : [...prev.slice(0, -1), {
+          ...last, isError: result.status === "error",
+          content: result.status === "ready" ? result.deck.cards.length + " kartın hazır." : result.message,
+        }]);
+        if (result.status === "ready" && chatOperationIds.current?.id === last.deckRequest?.operationId) {
+          chatOperationIds.current = null;
+        }
+      });
       return;
     }
     setMessages((prev) => {
@@ -3126,7 +3140,10 @@ function ChatPanelSession({
     const draftDeck = allowDecks && !founder && !liveOn && !loading ? readDeckCommand(input) : null;
     const deckPanel = decks.state && (decks.state.status !== "error" || voiceDeck) ? (
       <>
-        <TeacherDeck state={decks.state} onDismiss={decks.dismiss} />
+        {decks.busyNotice && voiceDeck ? (
+          <p className="cx-deck-price" role="status">İlk set gösteriliyor. İkinci istek başlatılmadı, ek kredi düşmedi.</p>
+        ) : null}
+        <TeacherDeck state={decks.state} onDismiss={liveOn ? () => setDeckMinimized(true) : decks.dismiss} />
         {decks.retry ? (
           <button type="button" className="cx-v3-chip cx-deck-retry" onClick={decks.retry}>Aynı isteği yeniden dene</button>
         ) : null}
@@ -3290,17 +3307,24 @@ function ChatPanelSession({
                   confirmStart
                   onDeckRequest={allowDecks ? (request) => {
                     setVoiceDeck(true);
+                    setDeckMinimized(false);
                     void decks.start(request);
                   } : undefined}
                   deckPanel={voiceDeck ? deckPanel : null}
+                  deckShortcut={voiceDeck && decks.state && deckMinimized ? (
+                    <button type="button" className="cx-deck-retry" onClick={() => setDeckMinimized(false)}>
+                      {decks.state.status === "ready" ? "Kartlara dön" : decks.state.status === "loading"
+                        ? "Kartlar hazırlanıyor…" : "Kart isteğini kontrol et"}
+                    </button>
+                  ) : null}
                   previousMessages={messages.filter((message) => !message.local && !message.isError && message.content.trim()).slice(-6)}
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
                   prepId={cockpitPrepId ?? fallbackPrep?.id ?? null}
                   onTranscript={(turn) => {
-                    if (turn.role === "user" && turn.final && turn.text.trim() && !readDeckCommand(turn.text)) {
-                      setVoiceDeck(false);
+                    if (turn.role === "user" && turn.final && asksForExplanation(turn.text)) {
+                      setDeckMinimized(true);
                     }
                     updateLiveEntries((current) => applyTranscriptUpdate(current, turn));
                   }}

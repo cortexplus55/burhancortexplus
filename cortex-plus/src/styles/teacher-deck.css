@@ -106,3 +106,14 @@
 }
 .cx-deck-retry { min-height: 44px; flex: none; }
 .cx-rv > .cx-teacher-deck { max-height: min(40dvh, 20rem); }
+
+.cx-call-deck:not([hidden]) { display: contents; }
+.cx-call-deck[hidden] { display: none; }
+:is(.cx-call, .cx-rv) .cx-deck-retry {
+  width: 100%;
+  padding: .5rem .75rem;
+  background: var(--call-surface, #202226);
+  color: var(--call-accent, #b8d9ca);
+  border: 1px solid #ffffff24;
+  border-radius: 1rem;
+}

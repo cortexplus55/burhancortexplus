@@ -197,3 +197,13 @@ it("ayırma kimliği olmadan ikinci bir kesintiye veya üretime geçmez", async 
   expect(fake.run).not.toHaveBeenCalled();
   expect(fake.commit).not.toHaveBeenCalled();
 });
+
+it("uzun konuşma başlığını quiz puanlama sınırında tutar, yeniden açarken tam komutu karşılaştırır", async () => {
+  const input = command({ kind: "true_false", topic: "Denizlerde su döngüsü ".repeat(12).trim() });
+  const first = await generate(input);
+  expect(first.ok).toBe(true);
+  expect(table("quizzes")[0]!.title).toBe(input.topic.slice(0, 200));
+  expect(await generate(input)).toMatchObject({ ok: true, deck: { topic: input.topic, credits: 0 } });
+  expect(await generate({ ...input, topic: input.topic + " değişti" })).toMatchObject({ status: 409 });
+  expect(fake.commit).toHaveBeenCalledOnce();
+});

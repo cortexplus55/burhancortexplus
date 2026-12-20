@@ -1,4 +1,5 @@
 import { unclearDeckRequest, deckIssue, readDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
+import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
 import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
 import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
@@ -368,7 +369,7 @@ export async function runVoiceTurn(
   // hoparlör hakkında çıkarım yapma. Ek soru varsa sözün tamamı işlensin.
   if (input.kind === "speech" && input.audioParts.length && !input.priorText.length &&
       !input.imageDataUrl && !uncertain.length &&
-      /^(?:hocam[ ,]+)?(?:sesim geliyor mu|beni duyuyor musun(?:uz)?|mikrofonum çalışıyor mu)[?.! ]*$/u.test(userText.trim().toLocaleLowerCase("tr"))) {
+      isMicrophoneQuestion(userText)) {
     const reply = "Bu mesajın yazıya döküldü. Doğru duyduğumu ekrandaki yazıdan kontrol edebilirsin.";
     for (const part of reply.split(/(?<=\.)\s+/u)) speak(part);
     await finish(reply);

@@ -17,7 +17,7 @@ export default async function QuizlerPage() {
     .from("quizzes")
     // correct_answer bilerek seçilmiyor: notlandırma sunucuda (quiz/grade).
     .select(
-      "id, title, created_at, quiz_questions(id, question_text, options, sort_order)",
+      "id, title, created_at, quiz_questions!inner(id, question_text, options, sort_order)",
     )
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })

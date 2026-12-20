@@ -1,10 +1,16 @@
+import { readDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
 import type { CallLines } from "@/lib/tutor/realtime/call-screen";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 
+export function isMicrophoneQuestion(text: string) {
+  return /^(?:(?:hocam|bilge|aras|duru)[ ,]+)?(?:sesim geliyor mu|beni duyuyor musun(?:uz)?|mikrofonum çalışıyor mu)[?.! ]*$/u.test(text.trim().toLocaleLowerCase("tr"));
+}
+
 // "Merhaba, neden yağmur yağıyor?" bir soru. Tek başına selam, ses kontrolü,
 // kısa onay ve oynatıcı komutları ise ders tahtasını değiştirmemeli.
 export function asksForExplanation(text: string): boolean {
+  if (isMicrophoneQuestion(text) || readDeckCommand(text) || unclearDeckRequest(text)) return false;
   const cue = text.toLocaleLowerCase("tr").normalize("NFC")
     .replace(/^[\s,!.]*(?:(?:bilge|duru|aras|hocam|merhaba|selam|hey|peki|tamam)[\s,!.]+)*/u, "")
     .replace(/[\s.,!?…]+$/u, "").trim();

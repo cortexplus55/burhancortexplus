@@ -37,6 +37,12 @@ function deckId(input: Input, reservationId: string) {
   return uuidFor(JSON.stringify([input.userId, input.operationId, input.kind, input.topic, input.count, input.context]), reservationId);
 }
 
+// QuizRunner puanlamaya kayıtlı başlığı yollar. Konu ve işlem kimliği
+// üretim boyunca tam kalır, yalnız saklanan quiz başlığı 200 karakterle sınırlı.
+function savedTitle(input: Input) {
+  return input.kind === "true_false" ? input.topic.slice(0, 200) : input.topic;
+}
+
 function valid(cards: Cards, input: Input) {
   return cards.length === input.count && cards.every((item) => item.front?.trim() && item.back?.trim())
     && new Set(cards.map((item) => item.front.trim().toLocaleLowerCase("tr"))).size === input.count
@@ -55,7 +61,7 @@ async function replay(service: SupabaseClient, input: Input, key: string): Promi
   const { data: set, error: setError } = await service.from(tf ? "quizzes" : "flashcard_sets")
     .select("id, title").eq("id", setId).eq("user_id", input.userId).maybeSingle();
   if (setError) return failed;
-  if (!set || set.title !== input.topic) return conflict;
+  if (!set || set.title !== savedTitle(input)) return conflict;
   const { data, error: readError } = await service.from(tf ? "quiz_questions" : "flashcards")
     .select(tf ? "question_text, explanation, correct_answer, sort_order" : "front_text, back_text, sort_order")
     .eq(tf ? "quiz_id" : "set_id", setId).order("sort_order");
@@ -131,7 +137,7 @@ async function generate(service: SupabaseClient, input: Input, key: string, rese
 async function save(service: SupabaseClient, input: Input, setId: string, cards: Cards) {
   const tf = input.kind === "true_false";
   const { error } = await service.from(tf ? "quizzes" : "flashcard_sets")
-    .insert({ id: setId, user_id: input.userId, title: input.topic });
+    .insert({ id: setId, user_id: input.userId, title: savedTitle(input) });
   if (error) throw new Error("set_insert");
   // Tek toplu INSERT. Eksik ya da başarısız yazma, teslim edilmiş bir deste sayılmaz.
   const inserted = tf

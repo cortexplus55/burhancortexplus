@@ -238,3 +238,61 @@ test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanı
   expect(requests[0]).toMatchObject({ operationId: expect.any(String), message, history: expect.any(Array) });
   expect(chatCalls).toBe(0);
 });
+
+test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta geri @public", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await setup(page);
+  await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
+  const message = "Doğru yanlış olarak bu konudan bana 5 tane kart oluştur.";
+  const history = [{ role: "user", text: HEARD }, { role: "assistant", text: ANSWER }];
+  const requests: unknown[] = [];
+  let operationId = "";
+  let speech = 0;
+  await page.route("**/api/tutor/realtime-session/turn", async (route) => {
+    if (parseTurn(route).kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
+    speech++;
+    if (speech === 1) return route.fulfill(ndjson(answerEvents(HEARD, ANSWER)));
+    if (speech > 2) return route.fulfill(ndjson(answerEvents("Su zardan nasıl geçer?", "Su osmozla geçebilir.")));
+    const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+    operationId = body.match(/name="deckOperationId"\r\n\r\n([\da-f-]+)/i)?.[1] ?? "";
+    const events = answerEvents(message, "Beş doğru yanlış sorusu istediğini anladım.");
+    events.splice(1, 1, { t: "deck_request", request: { operationId, message, history } });
+    return route.fulfill(ndjson(events));
+  });
+  await page.route("**/api/tutor/study-deck", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: {
+      kind: "true_false", topic: "Hücre zarı", credits: 3, setId: "deck-five",
+      cards: Array.from({ length: 5 }, (_, i) => ({ front: "Zar örneği " + (i + 1), back: "Gerekçe " + (i + 1), correct: i % 2 === 0 })),
+    } });
+  });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  await page.getByRole("button", { name: "Konuş" }).click();
+  await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+  const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+  const bar = page.locator("section.cx-rv");
+  const say = async () => {
+    await expect(bar).toHaveAttribute("data-status", "listening", { timeout: 12_000 });
+    expect(await speak(page)).toBe(true);
+  };
+  await expect(call.getByText(GREETING, { exact: false }).first()).toBeVisible();
+  await say();
+  await expect(call.locator(".cx-call-board-title")).toHaveText(HEARD, { timeout: 12_000 });
+  await say();
+  const deck = call.getByRole("region", { name: "Doğru / Yanlış" });
+  await expect(deck).toContainText("Kart 1 / 5", { timeout: 12_000 });
+  expect(operationId).toHaveLength(36);
+  expect(requests).toEqual([{ operationId, message, history }]);
+  await deck.getByRole("button", { name: "Doğru", exact: true }).click();
+  await deck.getByRole("button", { name: "Sonraki kart" }).click();
+  await expect(deck).toContainText("Kart 2 / 5");
+  await say();
+  await expect(call.locator(".cx-call-board-title")).toHaveText("Su zardan nasıl geçer?", { timeout: 12_000 });
+  await expect(deck).toBeHidden();
+  await call.getByRole("button", { name: "Kartlara dön" }).click();
+  await expect(deck).toContainText("Kart 2 / 5");
+  await expect(deck).toBeVisible();
+  await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
+  await expect(call).toHaveCount(0);
+  expect(requests).toHaveLength(1);
+});

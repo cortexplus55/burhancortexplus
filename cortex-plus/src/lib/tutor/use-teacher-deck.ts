@@ -36,6 +36,7 @@ async function requestDeck(input: DeckRequest, signal: AbortSignal): Promise<Res
 
 export function useTeacherDeck() {
   const [state, setState] = useState<DeckState | null>(null);
+  const [busyNotice, setBusyNotice] = useState(false);
   const [retryInput, setRetryInput] = useState<DeckRequest | null>(null);
   const pending = useRef<AbortController | null>(null);
   const last = useRef(new Map<string, Result>());
@@ -44,13 +45,18 @@ export function useTeacherDeck() {
     pending.current = null;
     setRetryInput(null);
     last.current.clear();
+    setBusyNotice(false);
     setState(null);
   };
   useEffect(() => () => { pending.current?.abort(); }, []);
 
   async function start(input: DeckRequest, signal?: AbortSignal): Promise<Result> {
     const old = last.current.get(input.operationId);
-    if (pending.current) return fail("Önceki kartların henüz hazırlanıyor.");
+    if (pending.current) {
+      setBusyNotice(true);
+      return fail("İlk setin hazırlanıyor. İkinci istek başlatılmadı.");
+    }
+    setBusyNotice(false);
     if (old?.status === "ready") {
       setState(old);
       return old;
@@ -88,7 +94,7 @@ export function useTeacherDeck() {
   }
 
   return {
-    state, start, reset,
+    state, start, reset, busyNotice,
     retry: state?.status === "error" && retryInput ? () => { void start(retryInput); } : undefined,
     dismiss: state?.status === "loading" ? undefined : () => setState(null),
   };

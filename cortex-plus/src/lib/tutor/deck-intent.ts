@@ -18,19 +18,25 @@ function numberWord(word: string): number | null {
 
 const REQUEST = / (?:olustur|hazirla|uret|yap|olusturur musun(?:uz)?|hazirlar misin(?:iz)?|uretir misin(?:iz)?|yapar misin(?:iz)?|(?:olusturabilir|hazirlayabilir|uretebilir|yapabilir) misin(?:iz)?|(?:hazirlamani|olusturmani|uretmeni|yapmani) istiyorum)$/u;
 const FILLER = /^(?:bana|lutfen|bilge|hocam|simdi)$/u;
+// Bir belgenin içeriğine erişim bu komutun kapsamında değil. Aktarılan sözler de emir sayılmaz.
+const EXTERNAL_OR_REPORTED = /(?:^| )(?:pdf|dosya|dokuman|belge|fotograf|gorsel|ekran goruntu|yukledigim|paylastigim|soyledim|soylemistim|soyledi|yazdim|kosul olarak|der ki|diyor ki|demis|demistim)[\p{L}'’]*(?: |$)/u;
+const POST_TOPIC = / (?:bu|su|o|ayni) (?:konudan|konuda|konu uzerinden|dersten)$/u;
 const TF = "dogruyanlis";
 const FORBIDDEN = /(?:^| )(?:iptal|vazgec\p{L}*|dur|bekle|hayir|yok|degil|istem\p{L}*|yapma\p{L}*|olusturma|hazirlama|uretme|asla|sakin|orne\p{L}*|mesela|diyelim|desem|diye|dedi\p{L}*|alinti|nasil|neden|nicin|kac|ne|kadar|ucret\p{L}*|kredi\p{L}*|fiyat\p{L}*|para|eger|belki|veya|yahut|ama|sonra|once|daha|fazla|az|yaklasik|en|mi|mu|tavsiye\p{L}*|yardim\p{L}*|dene|deneme|simdilik|ya|merhaba|selam|arkadas\p{L}*|izinsiz|ucretsiz|sil|vazgectim|hatirlat|demek|diyerek|soz|gec|asil|hic|kimin|kim|hangi|kime|kendi\p{L}*|oyun|odeme\p{L}*|onaysiz|bedava|sansina)(?: |$)/u;
-const DEICTIC = /^(?:(?:bu|su|o|ayni|son|onceki|anlattigin|konustugumuz|isledigimiz) (?:konu|konuyla|ders|baslik|anlatim|metin|konumuz|soru|bolum)|bu|su|o|bunun|bununla|bunlarla|bununla ilgili|bunlarla ilgili|buradan|bundan|konu|konumuz|konustuklarimiz|anlattiklarin)$/u;
+const DEICTIC = /^(?:(?:bu|su|o|ayni|son|onceki|anlattigin|konustugumuz|isledigimiz) (?:konu|konuda|konuyla|ders|baslik|anlatim|metin|konumuz|soru|bolum)|bu|su|o|bunun|bununla|bunlarla|bununla ilgili|bunlarla ilgili|buradan|bundan|konu|konumuz|konustuklarimiz|anlattiklarin)$/u;
 
 /** Konusuz bir emir ile yorumlaması güvenli olmayan bir ön eki ayırt et. */
 function subject(raw: string): string | null | undefined {
   if (!raw || DEICTIC.test(fold(raw))) return null;
-  const qualifier = / (?:konusundan|konusunda|konusu icin|konulu|hakkinda|uzerine|ile ilgili|ilgili|icin|konusuyla ilgili|konusu hakkinda)$|['’]?(?:dan|den|tan|ten)$/u.exec(fold(raw));
+  const qualifier = / (?:konusundan|konusunda|konusu icin|konulu|hakkinda|uzerine|uzerinden|ile ilgili|ilgili|icin|konusuyla ilgili|konusu hakkinda)$|['’]?(?:dan|den|tan|ten)$/u.exec(fold(raw));
   if (!qualifier) return undefined;
   const topic = raw.slice(0, qualifier.index).trim();
   const key = fold(topic);
   if (DEICTIC.test(key)) return null;
+  // “Bu konu” yalnız başına ders bağlamına işaret eder. Önündeki bilinmeyen
+  // sözleri konu başlığına dönüştürüp bir işlem başlatma.
   if (topic.length < 2 || topic.length > 300 || FORBIDDEN.test(key) ||
+      /(?:^| )(?:bu|o|ayni|son|onceki|bana|hocam|peki|bilge|konu|konuda|konudan|dersten|buradan|bundan|bununla)(?: |$)/u.test(key) ||
       /(?:^| )(?:kart\p{L}*|flash\p{L}*|soru\p{L}*|dogruyanlis|yap|olustur|hazirla|uret|ve|deste|adet|tane|toplam|eksik|eksi|arti|yarim|bucuk)(?: |$)/u.test(key)) return undefined;
   return topic;
 }
@@ -40,13 +46,24 @@ export function readDeckCommand(message: string): DeckCommand | null {
   if (typeof message !== "string" || message.length > 480) return null;
   const input = message.normalize("NFC").trim().replace(/[.!?…]+$/u, "");
   if (!input || /[^\p{L}\d ,/'’-]|\d\s*,\s*\d|(?:^|[^\p{L}])['’]|['’](?:$|[^\p{L}])/u.test(input)) return null;
-  const text = input.replace(/do[gğ]ru(?:\s*[-/]\s*|\s+|\s+mu\s+)yanl[iı][sş](?:\s+m[iı])?/giu, TF)
+  const text = input.replace(/do[gğ]ru(?:\s*[-/,]\s*|\s+|\s+mu\s+)yanl[iı][sş](?:\s+m[iı])?/giu, TF)
     .replace(/[, ]+/gu, " ").replace(/benim (?:i|İ)çin/giu, "bana").trim();
   if (/[-/]/u.test(text)) return null;
   // Biçim konu başında da söylenebilir ("doğru yanlış olarak bu konudan ...").
   const words = text.split(" ");
   const keys = words.map(fold);
+  if (EXTERNAL_OR_REPORTED.test(keys.join(" "))) return null;
+  // “Peki” ve “o zaman” sadece isteğin girişinde konuşma kalıbıdır.
+  const opening = keys.findIndex((word) => !FILLER.test(word));
+  if (opening >= 0) {
+    let length = keys[opening] === "peki" ? 1 : 0;
+    if (keys[opening + length] === "o" && keys[opening + length + 1] === "zaman") length += 2;
+    keys.splice(opening, length);
+    words.splice(opening, length);
+  }
   while (FILLER.test(keys.at(-1) ?? "")) keys.pop();
+  const trailing = POST_TOPIC.exec(keys.join(" "));
+  if (trailing) keys.splice(-trailing[0].trim().split(" ").length);
   const command = REQUEST.exec(keys.join(" "));
   if (!command) return null;
   keys.splice(-command[0].trim().split(" ").length);
@@ -93,7 +110,7 @@ export function readDeckCommand(message: string): DeckCommand | null {
   while (first < keys.length && FILLER.test(keys[first]!)) first++;
   while (first < keys.length && FILLER.test(keys.at(-1)!)) keys.pop();
   const raw = words.slice(first, keys.length).join(" ");
-  if (/\d/u.test(raw)) return null;
+  if (/\d/u.test(raw) || (trailing && raw)) return null;
   const topic = subject(raw);
   return topic === undefined ? null : { kind, count, topic };
 }
@@ -102,7 +119,7 @@ export function readDeckCommand(message: string): DeckCommand | null {
 export function unclearDeckRequest(message: string): boolean {
   if (message.length > 480) return false;
   const line = fold(message.trim().replace(/[.!?…]+$/u, "")).replace(/\s+/gu, " ");
-  return REQUEST.test(line) && /(?:^| )(?:kart(?:i|lar|lari)?|flashcards?|dogru[ /-]+yanlis)(?: |$)/u.test(line)
+  return !EXTERNAL_OR_REPORTED.test(line) && REQUEST.test(line) && /(?:^| )(?:kart(?:i|lar|lari)?|flashcards?|dogru[ /-]+yanlis)(?: |$)/u.test(line)
     && !/(?:^| )(?:kredi|iptal|vazgec|dur|sakin|ornegin|istemiyorum|mesela|deme|diye|nasil|neden|kac)(?: |$)/u.test(line);
 }
 
@@ -116,6 +133,8 @@ export function deckIssue(cmd: DeckCommand): string | null {
 
 // Bir selamlaşmayı, arayüz durumunu veya önceki işlemin sonucunu konu sanma.
 const NON_LESSON = /(?:^| )(?:selam\p{L}*|merhaba\p{L}*|tesekkur\p{L}*|sag ol|nasilsin\p{L}*|yardim\p{L}*|bugun ne|hangi konu\p{L}*|ne konus\p{L}*|dinliyorum|evet|hayir|peki|tamam\p{L}*|anladim|anlamadim|tekrar|devam|daha basit|ornek ver|beni yokla|kart\p{L}*|flashcard\p{L}*|dogru yanlis|olustur\p{L}*|hazirla\p{L}*|kredi\p{L}*|mikrofon\p{L}*|sesim|sesin|sesli gorusme|baslayalim|bir sey|sorabilir|konusalim|ne yapabilir\p{L}*|duyuyor\p{L}*|iptal|vazgec\p{L}*|bu konu\p{L}*|bunu|bana ne|ne ogren\p{L}*|bilge|gunaydin|hata|uzgunum|pardon|baglanti|deneyin|belirsiz|seni|benim|adim|bilmiyorum|hazirim|buradayim|harika|guzel|iyiyim|hos geldin|hosca kal|gorusu\p{L}*|iyi gunler|iyi aksamlar|iyi geceler)(?: |$)/u;
+const AUDIO_CHECK = /(?:^| )(?:ses (?:test\p{L}*|kontrol\p{L}*|geliyor|var|yok|denem\p{L}*)|sesini duy\p{L}*|yaziya dokul\p{L}*|ekrandaki yazidan|dogru duydugumu|burada misin|orada misin|beni duy\p{L}*|duyabiliyor\p{L}*|soyledigim kelimeleri|sesimi|alo|deneme deneme)(?: |$)/u;
+const ANSWER_WORD = /^(?:bence|galiba|sanirim|cevap|cevabim|yanit|yanitim|dogru|dogrudur|yanlis|yanlistir|secenek|sik|sikki|sikkini|isaretliyorum|diyorum|olabilir|tane|adet|[a-e])$/u;
 const PROMPT_WORD = /^(?:ne|neden|nasil|hangi|kac|mi|mu|bir|ben|sen|bana|sana|iyi|cok|peki|olur|anlat\p{L}*|acikla\p{L}*|ogret\p{L}*|misin|musun|lutfen|tamam|bilmem|yok|haydi|hadi|soru|dakika|su|bu|o|konu|olsun|dersten|bakalim|hocam|daha|yavas|tekrar|et|anlasildi|ver|ders|yap|simdi|sor|bekle|dur|tamamdir)$/u;
 const TOPIC_CUE = /(?:^| )(?:nedir|neden|nasil|nicin|hangi|kac|ne demek|nelerdir|anlat\p{L}*|acikla\p{L}*|ogret\p{L}*|farki|hakkinda)(?: |$)/u;
 
@@ -129,8 +148,9 @@ export function resolveDeckTopic(
     const text = turn.text.replace(/\s+/gu, " ").trim();
     if (text.length < 3 || /https?:|@|[<>]|\d{7}/iu.test(text) || readDeckCommand(text)) continue;
     const key = fold(text).replace(/[^\p{L}\d]+/gu, " ").trim();
-    if (NON_LESSON.test(key) || subject(key) === null) continue;
+    if (NON_LESSON.test(key) || AUDIO_CHECK.test(key) || /^(?:test|deneme|ses|test test)$/u.test(key) || subject(key) === null) continue;
     const words = key.split(" ");
+    if (words.every((word) => numberWord(word) !== null || ANSWER_WORD.test(word))) continue;
     if (!words.some((word) => /\p{L}{3}/u.test(word) && !PROMPT_WORD.test(word))) continue;
     if (turn.role === "user") {
       if (TOPIC_CUE.test(key) || words.length <= 3 || text.endsWith("?")) return text.slice(0, 300);

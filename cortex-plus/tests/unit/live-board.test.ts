@@ -7,7 +7,7 @@ describe("öğretmen tahtası", () => {
   it.each(["Neden gökyüzü mavi", "Dörtte iki kaç eder?", "Mitozu açıkla", "Merhaba, ses dalgası nedir?", "Örnek ver", "3 + 4", "Bana basıncı anlatır mısın"])("%s sorulunca tahtada başlar", (cue) => {
     expect(asksForExplanation(cue)).toBe(true);
   });
-  it.each(["Merhaba!", "Bilge beni duyuyor musun?", "Sesim geliyor mu?", "Sağ ol", "Dur!", "Tamam", "Nasılsın?", "Devam et"])("%s ifadesi için tahta açılmaz", (cue) => {
+  it.each(["Merhaba!", "Mikrofonum çalışıyor mu?", "Beni duyuyor musunuz?", "5 kart oluşturabilir misin?", "Bilge beni duyuyor musun?", "Sesim geliyor mu?", "Sağ ol", "Dur!", "Tamam", "Nasılsın?", "Devam et"])("%s ifadesi için tahta açılmaz", (cue) => {
     expect(asksForExplanation(cue)).toBe(false);
   });
 

@@ -30,6 +30,7 @@ import "@/styles/realtime-call.css";
 
 export type CallScreenProps = {
   deckPanel?: ReactNode;
+  deckShortcut?: ReactNode;
   preview?: {
     cost: string;
     detail: string;
@@ -171,7 +172,7 @@ function trapFocus(event: KeyboardEvent<HTMLDivElement>) {
 
 export function RealtimeCallScreen(props: CallScreenProps) {
   const { tutor, lines, preview, card } = props;
-  const board = lessonBoard(lines, card);
+  const board = props.deckPanel && !props.deckShortcut ? null : lessonBoard(lines, card);
   const [opened, setOpened] = useState<string | null>(null);
   const [closed, setClosed] = useState<string | null>(null);
   const dismissed = props.boardPreference ? props.boardPreference.closed : closed;
@@ -354,8 +355,11 @@ export function RealtimeCallScreen(props: CallScreenProps) {
       </div>
 
       <div className="cx-call-stage">
-        {props.deckPanel}
-        {board && !props.deckPanel ? (
+        {props.deckShortcut}
+        {props.deckPanel ? (
+          <div className="cx-call-deck" hidden={!!props.deckShortcut}>{props.deckPanel}</div>
+        ) : null}
+        {board ? (
           <div className="cx-call-topic" data-open={open}>
             <button type="button" ref={toggleRef} className="cx-call-toggle"
               aria-expanded={open} onClick={toggleBoard}>

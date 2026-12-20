@@ -97,3 +97,54 @@ it("eksik bir kart isteğinde sayı sorar, örnek ve fiyat sorularını işlem s
     expect(unclearDeckRequest(text)).toBe(false);
   }
 });
+
+it("doğal söz dizimiyle son dersin kartlarını isterken giriş ve kapanışı başlığa katmaz", () => {
+  for (const text of [
+    "Peki bu konudan bana 5 tane kart oluştur",
+    "Bu konuda bana beş tane kart oluştur",
+    "Bu konu üzerinden 5 tane kart oluştur",
+    "Bana 5 tane kart oluştur bu konudan",
+    "Bana 5 kart oluştur, bu konudan lütfen.",
+    "O zaman 5 kart hazırla",
+    "Peki, o zaman bana beş kart hazırlar mısın?",
+  ]) expect(readDeckCommand(text), text).toEqual(here);
+  for (const text of [
+    "Bana doğru, yanlış olarak beş kart hazırla",
+    "Bilge, peki doğru yanlış olarak bu konuda 5 kart hazırla.",
+    "O zaman bana 5 doğru, yanlış kartı hazırla bu konudan.",
+  ]) expect(readDeckCommand(text), text).toEqual({ ...here, kind: "true_false" });
+  expect(readDeckCommand("Peki, DNA’dan 5 kart hazırla")).toEqual({ ...here, topic: "DNA" });
+  expect(readDeckCommand("Su döngüsü hakkında 5 kart oluştur")).toEqual({ ...here, topic: "Su döngüsü" });
+});
+
+it("aktarılan sözü, belirsiz ön eki veya erişemediği belgeyi açık konu saymaz", () => {
+  for (const text of [
+    "Öğretmen der ki bu konudan 5 tane kart oluştur",
+    "Bana bu PDF'ten 5 tane kart oluştur",
+    "Bana PDF’den 5 tane kart oluştur",
+    "Belgeden 5 kart oluştur",
+    "Koşul olarak şunu söyledim bu konudan beş kart hazırla",
+    "Karışık sözler bu konudan 5 kart hazırla",
+    "Birileri bu konu üzerinden 5 kart hazırla",
+    "Karışık sözler bu konu hakkında 5 kart hazırla",
+    "Karışık sözler bu konuda 5 kart hazırla",
+    "Mitozdan 5 kart hazırla bu konudan",
+    "Bu konudan 5 kart hazırla bu konuda",
+  ]) expect(readDeckCommand(text), text).toBeNull();
+});
+
+it("ses denemesi veya kısa cevap ders konusunu değiştirmez", () => {
+  const lesson = user("Mitoz bölünme nasıl gerçekleşir?");
+  const reply = teacher("Bu mesajın yazıya döküldü. Doğru duyduğumu ekrandaki yazıdan kontrol edebilirsin.");
+  const check = [user("Sesim geliyor mu?"), reply];
+  expect(resolveDeckTopic(here, check)).toBeNull();
+  expect(resolveDeckTopic(here, [lesson, ...check])).toBe(lesson.text);
+  for (const text of [
+    "Ses testi", "Ses denemesi", "Ses kontrolü", "Test", "Duyabiliyor musun?", "Sesimi alıyor musun?", "Burada mısın?", "Orada mısın?", "Beni duyabiliyor musun?",
+    "bence doğru", "dört", "yanlış", "teşekkürler", "Cevabım B şıkkı", "Yirmi üç", "Cevap 4",
+  ]) {
+    expect(resolveDeckTopic(here, [user(text)]), text).toBeNull();
+    expect(resolveDeckTopic(here, [lesson, user(text)]), text).toBe(lesson.text);
+  }
+  expect(resolveDeckTopic(here, [user("Doğru orantı nedir?")])).toBe("Doğru orantı nedir?");
+});
