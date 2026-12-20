@@ -464,6 +464,7 @@ export function errorResponse(
     generation_failed: "Hazırlık sürüyor. Yeniden dene.",
     ai_provider_unavailable: PROVIDER_UNAVAILABLE_LINE,
     generation_busy: "Şu an çok yoğun; sıradaydın ama yer açılmadı. Birkaç dakika sonra yeniden dene. Hakkından düşülmedi.",
+    delivery_failed: "Kartlar kaydedilemedi. Lütfen tekrar dene.",
     save_failed: "Değişiklik kaydedilemedi. Lütfen tekrar dene.",
     invalid_input: "Gönderilen bilgiler geçersiz.",
     legal_consent_required:

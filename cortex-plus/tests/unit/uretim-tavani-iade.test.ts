@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /*
   10 Kasım 2026, canlı denetim: ücretsiz hesapta Doğru/Yanlış "Önermeler hazırlanıyor" ekranında kalırken haftalık
   hak içerik gelmeden düştü. İş platform tavanında kesilince iade çalışmıyordu. Kural: iş sert tavanı aşarsa
-  beklenmez, ayırma iade edilir; ek turlar süre bütçesiyle sınırlıdır; sayı dolmazsa eldeki set teslim edilir.
+  beklenmez, ayırma iade edilir; ek turlar süre bütçesiyle sınırlıdır; sayı dolmazsa ayırma iade edilir.
 */
 
 const credits = vi.hoisted(() => ({
@@ -86,17 +86,18 @@ describe("motorun sert tavanı", () => {
 describe("Doğru/Yanlış stüdyosu", () => {
   const route = read("src/app/api/learning/true-false/generate/route.ts");
 
-  it("ek tur süre bütçesiyle sınırlı; sayı dolmazsa eldeki karışık set teslim edilir", () => {
+  it("ek tur süre bütçesiyle sınırlı; yalnız tam ve karışık set teslim edilir", () => {
     expect(route).toContain("tries < 4 && Date.now() - started < TF_EXTRA_ROUND_BUDGET_MS");
-    expect(route).toContain("partial >= trueFalseFloor(count) ? takeMixed(items, partial) : null");
+    expect(route).toContain("const delivered = takeMixed(items, count);");
+    expect(route).not.toContain("trueFalseFloor");
     expect(route).toContain("requested: count");
     expect(route).toContain("export const maxDuration = 300;");
   });
 
-  it("ekran olmayan bir denetimi vaat etmez; eksik seti söyler", () => {
+  it("ekran olmayan bir denetimi vaat etmez ve eksik seti başlatmaz", () => {
     const studio = read("src/components/learning/studio/true-false-studio.tsx");
     expect(studio).not.toContain("ikinci kez denetleniyor");
-    expect(studio).toContain("hazır olanlarla başlıyoruz");
+    expect(studio).not.toContain("hazır olanlarla başlıyoruz");
     expect(read("src/components/learning/studio/flashcard-studio.tsx")).not.toContain("ikinci kez denetleniyor");
   });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useDeckRequest } from "./use-deck-request";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
@@ -79,6 +80,7 @@ export function TrueFalseStudio({
   const [pastSets, setPastSets] = useState<{ id: string; topic: string; items: Item[] }[]>([]);
   const [reopened, setReopened] = useState(false);
   const wait = useStudioWait();
+  const prepareRequest = useDeckRequest();
 
   const item = items[index];
 
@@ -95,7 +97,8 @@ export function TrueFalseStudio({
     return topics ? { topics } : {};
   };
 
-  async function start(topic: string, options: { regenerate?: boolean } = {}) {
+  async function start(topic: string, options: { regenerate?: boolean; retry?: boolean } = {}) {
+    if (wait.running() && !wait.state?.slow) return;
     if (sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
@@ -108,12 +111,7 @@ export function TrueFalseStudio({
     setTopic(topic);
     setPhase("loading");
     const run = wait.begin();
-    const result = await postStudio<{
-      quizId?: string | null;
-      items?: Item[];
-      source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>(
-      "/api/learning/true-false/generate",
+    const request = prepareRequest(
       {
         topic,
         count,
@@ -121,6 +119,15 @@ export function TrueFalseStudio({
         ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },
+      options.retry,
+    );
+    const result = await postStudio<{
+      quizId?: string | null;
+      items?: Item[];
+      source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
+    }>(
+      "/api/learning/true-false/generate",
+      request.body,
       { signal: run.signal },
     );
     if (!wait.isCurrent(run)) return;
@@ -130,18 +137,21 @@ export function TrueFalseStudio({
       setPhase("entry");
       return;
     }
-    if (!result.ok || !result.data.items?.length) {
-      wait.fail(studioFailureMessage(result.ok ? null : result.error));
+    if (!result.ok) {
+      const code = result.code ?? result.error;
+      request.fail(code);
+      wait.fail(studioFailureMessage(code, "önerme"), code, result.refunded);
       return;
     }
+    if (!result.data?.quizId || !Array.isArray(result.data.items) || result.data.items.length !== count) {
+      wait.fail(studioFailureMessage("incomplete_response", "önerme"));
+      return;
+    }
+    request.finish();
     wait.finish();
-    setSetId(result.data.quizId ?? null);
+    setSetId(result.data.quizId);
     setReopened(false);
     setNotice(sourceNotice(result.data.source));
-    // Süre bütçesi dolduysa set eksik gelebilir (10 Kasım 2026): öğrenci beklemek yerine hazır olanla başlar.
-    if (result.data.items.length < count) {
-      toast.info(`${count} önermeden ${result.data.items.length} tanesi hazırlandı; hazır olanlarla başlıyoruz.`);
-    }
     setItems(result.data.items);
     setIndex(0);
     setPicked(null);
@@ -209,7 +219,7 @@ export function TrueFalseStudio({
           topic={topic}
           documentMode={Boolean(sourceDocument)}
           state={wait.state}
-          onRetry={() => void start(topic)}
+          onRetry={() => void start(topic, { retry: true })}
           onBack={() => {
             wait.cancel();
             setPhase("entry");

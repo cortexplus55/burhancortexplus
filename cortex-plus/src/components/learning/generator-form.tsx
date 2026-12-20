@@ -10,6 +10,7 @@ import { CreditGate } from "@/components/paywall/credit-gate";
 import { STUDIO_GENERATION_NAME } from "@/lib/billing/free-reach";
 import { useIsFounder } from "@/lib/student/student-shell-context";
 import { cn } from "@/lib/utils";
+import { deckFailureMessage, useDeckRequest } from "@/components/learning/studio/use-deck-request";
 
 export function GeneratorForm({
   endpoint,
@@ -44,15 +45,19 @@ export function GeneratorForm({
   const [paywall, setPaywall] = useState(false);
 
   const isParity = variant === "parity";
+  const prepareDeck = useDeckRequest();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (loading) return;
     setLoading(true);
     try {
+      const body = buildBody(value, extras);
+      const deck = endpoint === "/api/learning/flashcards/generate" ? prepareDeck(body) : null;
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildBody(value, extras)),
+        body: JSON.stringify(deck?.body ?? body),
       });
 
       if (res.status === 402) {
@@ -62,10 +67,17 @@ export function GeneratorForm({
 
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(payload.error ?? "İşlem tamamlanamadı.");
+        const code = payload.code ?? payload.error;
+        deck?.fail(code);
+        toast.error((deck && deckFailureMessage(code, "kart")) ?? payload.error ?? "İşlem tamamlanamadı.");
         return;
       }
 
+      if (deck && (!payload.setId || !Array.isArray(payload.cards) || payload.cards.length !== body.count)) {
+        toast.error(deckFailureMessage("incomplete_response", "kart"));
+        return;
+      }
+      deck?.finish();
       toast.success("Hazır! İçeriğin kaydedildi.");
       setValue("");
       router.refresh();
