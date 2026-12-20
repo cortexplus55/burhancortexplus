@@ -25,7 +25,6 @@ export const CALL_COPY = {
   thinking: "Düşünüyorum",
   researching: "Araştırıyor",
   speakingKicker: "ANLATIYOR",
-  speakingHint: "Halkaya dokun: sözünü keser",
   interrupt: "Sözünü kes",
   listenHint: "ÖĞRETMEN KONUŞURKEN ARAYA GİREBİLİRSİN",
   connecting: "Bağlanıyor",
@@ -77,6 +76,8 @@ export function boardItems(card: BoardCard): string[] {
 
 /** Görüşmenin görünen sözleri: öğrencinin son iki sözü (altyazı) ve öğretmenin son sözü. */
 export type CallLines = {
+  /** Yalnız bu görüşmenin son satırları. Kapatılırken kaydedilen metni değiştirmez. */
+  recent?: TranscriptUpdate[];
   /** Öğrencinin önceki sözü (ikincil renkte) ve son sözü (beyaz). */
   previousUser: string | null;
   lastUser: string | null;
@@ -91,6 +92,13 @@ export const EMPTY_CALL_LINES: CallLines = { previousUser: null, lastUser: null,
  * öğretmenin aynı kimlikli sözü büyür.
  */
 export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, userIds: string[]): { lines: CallLines; userIds: string[] } {
+  const recent = (lines.recent ?? []).slice();
+  const index = recent.findIndex((line) => line.id === update.id && line.role === update.role);
+  if (update.text.trim() || update.upcoming?.trim()) {
+    if (index < 0) recent.push(update);
+    else recent[index] = update;
+  } else if (update.final && index >= 0) recent.splice(index, 1);
+  lines = { ...lines, recent: recent.slice(-24) };
   if (update.role === "user") {
     const text = update.text.trim();
     if (!text) {

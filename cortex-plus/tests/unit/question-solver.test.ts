@@ -267,7 +267,13 @@ describe("bağlantılar", () => {
     const panel = read("src/components/chat/chat-panel.tsx");
     expect(panel).toContain("await solvePhoto(file,");
     expect(panel).toContain("toChat: true");
-    expect(panel).toContain("if (isImageName(remote.fileName)) activeDocumentId.current = undefined;");
+    // Telefondaki görsel, kalıcı belge yoluna girmeden çözülür. Özetle'de geçici ek
+    // yalnız ait olduğu isteğin sonunda, başka bir sohbete dokunmadan temizlenir.
+    const composer = panel.slice(panel.indexOf("async function sendComposerNow"), panel.indexOf("async function solvePhoto"));
+    expect(composer).toContain("if (remote && isImageName(remote.fileName))");
+    expect(composer).toMatch(/await solvePhoto\(remote, text\);\s*return;\s*}\s*if \(remote\)/);
+    expect(panel).toContain("singleImage: image");
+    expect(panel).toContain("if (current && options?.singleImage && activeDocumentId.current === imageDocumentId) activeDocumentId.current = undefined;");
     expect(panel).not.toContain(`"Fotoğraftaki soruyu adım adım çöz.",\n                    false,`);
   });
 

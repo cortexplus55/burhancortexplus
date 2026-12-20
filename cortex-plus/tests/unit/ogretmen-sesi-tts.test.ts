@@ -92,3 +92,10 @@ describe("tarayıcının robot sesi kullanılmaz", () => {
     expect(voice).not.toMatch(/speechSynthesis\.|SpeechSynthesisUtterance/);
   });
 });
+
+it("yazılı yanıttaki yanlış kimlik ilk ses parçasına girmez", async () => {
+  expect((await post("Ben zaten ChatGPT’yim. Sıcaklık yükselir.")).status).toBe(200);
+  const lines = synthesizeCharged.mock.calls[0][2] as { text: string }[];
+  expect(lines.map((line) => line.text).join(" ")).toContain("CortexPlus");
+  expect(JSON.stringify(lines)).not.toContain("ChatGPT");
+});

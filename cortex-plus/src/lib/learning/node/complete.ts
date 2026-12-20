@@ -4,6 +4,8 @@
  */
 import { applyAnswerLocks } from "@/lib/learning/answer-lock";
 import "server-only";
+import { meaningEnabled, withVerifiedMeanings } from "./meaning";
+import { readLessonV2 } from "@/lib/learning/lesson-v3";
 import { NextResponse } from "next/server";
 import { awardStars } from "@/lib/stars/award";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
@@ -63,11 +65,11 @@ import { requestDeviceHash } from "@/lib/abuse/device-id";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
-  let attemptQuery = service
-    .from("exam_prep_node_attempts")
-    .select(
-      "id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at",
-    )
+  const attempts = service.from("exam_prep_node_attempts");
+  const columns = kind === "lesson" && meaningEnabled(userId)
+    ? attempts.select("id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at, answer_meta")
+    : attempts.select("id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at");
+  let attemptQuery = columns
     .eq("node_id", nodeId)
     .eq("user_id", userId)
     .eq("exam_prep_id", prepId);
@@ -110,13 +112,20 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     );
   }
 
-  const mergedAnswers = teachingV2
+  const submittedAnswers = teachingV2
     ? mergeAnswersForScoring(
         (attempt.answers as Record<string, unknown> | null) ?? {},
         applyAnswerLocks((attempt.answers as Record<string, unknown> | null) ?? {}, parsed.data.answers ?? {}),
       )
     : (parsed.data.answers ?? {});
 
+  const meta = (attempt as { answer_meta?: unknown }).answer_meta;
+  const mergedAnswers = kind === "lesson"
+    ? withVerifiedMeanings(
+        submittedAnswers, meta ? readLessonV2((attempt.payload as { lesson?: unknown } | null)?.lesson) : null,
+        { userId, attemptId: attempt.id, generationId: attempt.generation_id ?? null }, meta,
+      )
+    : submittedAnswers;
   const answersForClaim = teachingV2 ? stripAnswerMeta(mergedAnswers) : mergedAnswers;
 
   /**
@@ -423,6 +432,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
           answers: mergedAnswers,
           topicLabel: doneTopicLabel ?? topicLabel,
           sessionObjective: sessionMeta?.objective ?? null,
+          ...(prep.learning_preferences?.curriculum ? { learningPreferences: prep.learning_preferences } : {}),
           targetScore:
             typeof prep.target_score === "number" ? prep.target_score : null,
           restudy,
@@ -468,7 +478,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
     }
 
     // Havuz konu testi (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na (item_responses + outcome_mastery).
-    if (attempt.status !== "completed") {
+    if (attempt.status !== "completed" && (kind !== "final_check" || (measured && !restudy))) {
       const poolAnswers = poolQuizAnswers(shownPayload, mergedAnswers).filter((answer) => !restudy || answer.correct);
       if (poolAnswers.length) {
         await recordPoolAnswers(service, {

@@ -95,6 +95,7 @@ export async function fillTopicQuestions(
     charge?: boolean;
     documentBacked: boolean;
     previousStems?: string[];
+    acceptSet?: (questions: QuizQuestion[]) => boolean;
   },
 ): Promise<{ ok: true; questions: QuizQuestion[]; missing: string[] } | { ok: false; status: number; error: string; credit?: Partial<CreditShortfall> }> {
   const actionCode = input.actionCode ?? "QUIZ_GENERATE";
@@ -150,7 +151,7 @@ export async function fillTopicQuestions(
     // Her konu en az bir soru aldıysa set tamamdır (29 Kasım 2026): konu başına birden çok soru istenen son kontrolde
     // tek konunun bir sorusu eksik kaldı diye bütün üretim düşüp ücret iade ediliyordu.
     const complete = input.topics.every((topic) => (counts.get(normalizeTopicKey(topic)) ?? 0) >= Math.min(1, input.perTopic));
-    if (!complete) {
+    if (!complete || (input.acceptSet && !input.acceptSet(questions))) {
       if (held) await refundCredits(service, held).catch(() => undefined);
       return { ok: false, status: 503, error: "generation_failed" };
     }

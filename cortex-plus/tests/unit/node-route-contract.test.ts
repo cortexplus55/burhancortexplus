@@ -717,7 +717,7 @@ describe("yol etkinliği rotası: start × tür", () => {
     expect(await run(seed("gaps"), { prepId: PREP, nodeId: NODE, action: "start", clientRequestId: REQ })).toMatchSnapshot();
   });
 
-  it("son kontrol konu başına doldurulur; yazılı deneme ve soru-cevap eski motordan", async () => {
+  it("son kontrol yinelenen üretimi puanlamaz; yazılı deneme ve soru-cevap eski motordan", async () => {
     h.engines.local = () => ({ action: "generate", topics: ["Hücre Bölünmesi"], fill: { seed: [QUIZ_Q1], perTopic: 1, previousStems: [] } });
     expect(await run(seed("final_check", {}, { premium: true }), { prepId: PREP, nodeId: NODE, action: "start", clientRequestId: REQ })).toMatchSnapshot();
     h.timeline.length = 0;

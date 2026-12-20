@@ -61,12 +61,25 @@ export const BOARD_COPY = {
   sharePngName: "cortex-plus-tahta.png",
 } as const;
 
+const boardId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Serbest dönüş URL'si alma. Hazırlığın sahipliği sayfada, düğüm erişimi ders açılırken denetlenir. */
+export function boardExitHref(ownedPrep: string | null, node?: unknown): string {
+  if (!ownedPrep || !boardId.test(ownedPrep)) return "/ogretmen";
+  const path = "/deneme-sinavlari/" + ownedPrep;
+  return typeof node === "string" && boardId.test(node) ? path + "/dugum/" + node : path;
+}
+
 /** Tahta sayfasının adresi (soru ve hazırlık bağlamıyla). */
-export function boardHref(input: { question?: string | null; prepId?: string | null; source?: "cozum" | null } = {}): string {
+export function boardHref(input: { question?: string | null; prepId?: string | null; source?: "cozum" | null; fromPath?: string | null } = {}): string {
   const params = new URLSearchParams();
   const question = input.question?.trim();
   if (question) params.set("soru", question.slice(0, 400));
   if (input.prepId) params.set("hazirlik", input.prepId);
+  const node = input.fromPath?.split("/").at(-1);
+  if (input.prepId && node && boardId.test(node) && boardExitHref(input.prepId, node) === input.fromPath) {
+    params.set("dugum", node);
+  }
   if (input.source) params.set("kaynak", input.source);
   const query = params.toString();
   return query ? `/tahta?${query}` : "/tahta";

@@ -3,6 +3,7 @@
 import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text";
 import { feedback } from "@/lib/feedback/feedback";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
+import { Listen } from "./lesson-listen";
 import { useLocalNotebookVoice, useNotebookVoice } from "./live-notebook/notebook-voice";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -19,7 +20,7 @@ import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line"
 import { lessonSpark } from "@/lib/learning/coach-reactions";
 import { prepStars } from "@/lib/stars/rules";
 import { ComparisonCarousel, ExamTrapCard, FormulaCard, MemoryHookCard } from "@/components/parity/lesson-visual-cards";
-import type { LessonV2 } from "@/lib/learning/teaching-standards";
+import type { LessonV2, SectionCheck } from "@/lib/learning/teaching-standards";
 import { displaySolution, isPromptEcho } from "@/lib/learning/oral-review";
 import { exampleStepRows } from "@/lib/learning/tutor-rhythm";
 import { cleanFeedbackText, feedbackKicker } from "@/lib/learning/feedback-copy";
@@ -63,7 +64,7 @@ import type {
   LessonCheckAnswer,
   PublicSectionCheck,
 } from "@/lib/learning/lesson-play";
-import { planLine, publicLessonV2Schema } from "@/lib/learning/lesson-play";
+import { gradeSectionCheck, planLine, publicLessonV2Schema } from "@/lib/learning/lesson-play";
 import type { PublicLessonBlock, PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import {
   conceptGroups,
@@ -274,7 +275,9 @@ function ReferenceTable({ table }: { table: NonNullable<LessonV2["sections"][num
 function ExampleBlock({
   example,
   topicHint,
+  expand,
 }: {
+  expand?: boolean;
   example: Extract<LessonBlock, { type: "example" }>["example"];
   topicHint: string;
 }) {
@@ -310,7 +313,7 @@ function ExampleBlock({
           </p>
         </>
       ) : null}
-      {shown ? (
+      {shown || expand ? (
         <div className="als-solution">
           <span className="als-tag">Çözüm</span>
           {stepTexts.length ? (
@@ -361,6 +364,7 @@ function LessonBlocks({
   source,
   topicHint,
   idBase,
+  expandExample,
   narrating = false,
   live = false,
 }: {
@@ -370,6 +374,7 @@ function LessonBlocks({
   idBase: string;
   /** Örneği yalnız ses açıkken sözcüklere böl. Sessiz yazımda kart tek parça kalır. */
   narrating?: boolean;
+  expandExample?: boolean;
   /** Canlı Defter: anlatım metni kelime kelime yazılır (kutular tek parça açılır). */
   live?: boolean;
 }) {
@@ -451,7 +456,7 @@ function LessonBlocks({
               </aside>
             );
           case "example":
-            return <LiveWords key={key} on={narrating}><ExampleBlock example={block.example} topicHint={topicHint} /></LiveWords>;
+            return <LiveWords key={key} on={narrating}><ExampleBlock example={block.example} topicHint={topicHint} expand={expandExample} /></LiveWords>;
           case "exam_trap_card":
             return <ExamTrapCard key={key} trap={block.trap} topicHint={topicHint} />;
           case "memory_hook_card":
@@ -551,7 +556,7 @@ const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 export const ADVANCE_UNLOCK_MS = 3000;
 
 /** İlk ekranın sorusu yazılırken (5 Aralık 2026): öğrenci anlatımı okur, soru ekranın sonunda açılır. */
-export const QUESTION_PENDING_LINE = "Bu ekranın sorusu hazırlanıyor; sen anlatımı oku.";
+export const QUESTION_PENDING_LINE = "Kontrol sorusu hazırlanıyor.";
 
 function checkKicker(type: string | undefined): string {
   if (type === "trueFalse") return "DOĞRU MU YANLIŞ MI?";
@@ -1066,7 +1071,40 @@ function LessonClosing({
 /** Bağlantıdaki ad: kâğıdın kendi adı (sayfa başlığıyla aynı aile; "Sınav Sabahı Kağıdı"). */
 const CRAM_SHEET_NAME_TITLE = "Sınav Sabahı Kağıdı";
 
+// Yalnız bu sekmede, etkin denemenin aynı üretimine dönülür. Sunucu bitişte yeniden notlar.
+type LessonPosition = {
+  readingOpener?: boolean;
+  index: number;
+  preface: boolean;
+  missed: number[];
+  lessonAnswers: Record<string, LessonCheckAnswer>;
+  retryAnswers: Record<string, LessonCheckAnswer>;
+  serverRetries: Record<string, PublicSectionCheck>;
+  picked: number | null;
+  written: string;
+  solutionShown: boolean;
+  gradeResult: GradeCheckResult | null;
+};
+
+function readPosition(key?: string): LessonPosition | null {
+  if (!key) return null;
+  try {
+    const row = JSON.parse(sessionStorage.getItem(key) ?? "null") as LessonPosition | null;
+    if (!row || !Number.isSafeInteger(row.index) || row.index < 0 || typeof row.preface !== "boolean" ||
+        typeof row.written !== "string" || typeof row.solutionShown !== "boolean" ||
+        (row.picked !== null && !Number.isSafeInteger(row.picked)) ||
+        !Array.isArray(row.missed) || !row.missed.every(i => Number.isSafeInteger(i) && i >= 0) ||
+        ![row.lessonAnswers, row.retryAnswers, row.serverRetries].every(map => map && typeof map === "object" &&
+          !Array.isArray(map) && Object.entries(map).every(([k,v]) => /^\d+$/.test(k) && v && typeof v === "object")) ||
+        (row.gradeResult !== null && (typeof row.gradeResult?.correct !== "boolean" || row.gradeResult.unmeasured))) return null;
+    return row;
+  } catch { return null; }
+}
+
 export function ExamLessonSteps({
+  positionKey,
+  finishLabel,
+  guided,
   lesson,
   building = false,
   upcoming = [],
@@ -1081,6 +1119,7 @@ export function ExamLessonSteps({
   plannedMinutes = null,
   writingDone = false,
   previewPending = false,
+  listenFirst = false,
   sourceDocs = [],
   noteWarnings = [],
   sourceCorrection = null,
@@ -1088,6 +1127,13 @@ export function ExamLessonSteps({
   live = null,
   stepMotion = false,
 }: {
+  positionKey?: string;
+  finishLabel?: string;
+  /** One authorized screen at a time. The existing practice checkpoint owns the
+   * answer, progression and return address. It has no exam reward or estimate. */
+  guided?: {
+    current: number; total: number; lead: ReactNode; tools: ReactNode; action: ReactNode;
+  };
   lesson: PlayLesson;
   /**
    * Sinematik adım geçişi (5 Aralık 2026): yeni adım ilerleme yönünden kayarak gelir (`useStepEnter`). Yalnız yol
@@ -1143,9 +1189,10 @@ export function ExamLessonSteps({
   writingDone?: boolean;
   /**
    * İlk ekranın anlatımı gösteriliyor, sorusu yazılıyor ya da denetleniyor (5 Aralık 2026, "önce dene" kalktı):
-   * o ekranda "Devam et" yerine bekleme satırı; soru gelince ekranın sonunda açılır.
+   * beklerken çözüm incelenebilir. Notlandırma özgün ekran kimliğinde kalır.
    */
   previewPending?: boolean;
+  listenFirst?: boolean;
   /** Sunucu notlandırması. Yoksa (eski paket) istemci notlar. */
   gradeCheck?: (
     sectionIndex: number,
@@ -1171,7 +1218,8 @@ export function ExamLessonSteps({
   const view = useMemo(() => v3ToV2(play as LessonV3), [play]);
   // Konu başı ve sonu (28 Kasım 2026): dersin kendi verisinden; yazım sürerken gelecek kavramların adı hedef olur.
   const briefOn = Boolean(brief);
-  const briefAuto = brief?.autoOpen ?? false;
+  const [position] = useState(() => building ? null : readPosition(positionKey));
+  const briefAuto = position?.preface ?? brief?.autoOpen ?? false;
   const briefData = useMemo((): LessonBrief | null => {
     if (!briefOn) return null;
     const data = lessonBrief(play as Parameters<typeof lessonBrief>[0]);
@@ -1209,7 +1257,15 @@ export function ExamLessonSteps({
   // "Kaynak notu gör" (29 Kasım 2026): konunun kaynak sayfaları; belgesiz ve hazır müfredat dersinde boş, düğme yok.
   const noteTargets = useMemo(() => sourceNoteTargets(sourceDocs), [sourceDocs]
   );
-  const [index, setIndex] = useState(0);
+  // Ön yayımın giriş kartı son pakette kalkabilir. Öğrencinin okuma
+  // tercihini ekrana bağla, soru konumunu ya da yanıt dizisini değiştirme.
+  const [readingOpener, setReadingOpener] = useState(() => {
+    if (position || !positionKey) return position?.readingOpener === true;
+    try { return sessionStorage.getItem(positionKey + ":opener") === "1"; }
+    catch { return false; }
+  });
+  const [cursor, setIndex] = useState(position?.index ?? 0);
+  const index = readingOpener ? Math.max(0, base.findIndex(s => s.kind === "section" && s.sectionIndex === 0)) : cursor;
   // Sabit üst çubuk içeriği örtmesin: yüksekliği (mobilde iki satır) --als-top-h olarak yayınlanır,
   // adım değişince ders, yeni adımın başı çubuğun hemen altında olacak şekilde yukarı kaydırılır.
   const rootRef = useRef<HTMLElement>(null);
@@ -1230,13 +1286,14 @@ export function ExamLessonSteps({
   useEffect(() => {
     warmMathFonts();
   }, []);
-  const [picked, setPicked] = useState<number | null>(null);
-  const [revealed, setRevealed] = useState(false);
+  const [picked, setPicked] = useState<number | null>(position?.picked ?? null);
+  const [revealed, setRevealed] = useState(Boolean(position?.gradeResult));
+  const [gradeResult, setGradeResult] = useState<GradeCheckResult | null>(position?.gradeResult ?? null);
   // Alt geri bildirim paneli ("Harika! / Devam et") açıklamanın altını örtmesin: yüksekliği --als-fb-h olarak yayınlanır
   // (CSS bu kadar alt boşluk ve kaydırma payı bırakır); cevap açılınca açıklama panelin üstünde kalacak kadar kaydırılır.
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || !revealed) return;
+    if (!root || (!revealed && !gradeResult?.unmeasured)) return;
     const bar = root.querySelector<HTMLElement>(".als-feedback");
     if (!bar) return;
     const publish = () => root.style.setProperty("--als-fb-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
@@ -1249,28 +1306,29 @@ export function ExamLessonSteps({
       const r = target.getBoundingClientRect();
       if (r.bottom > window.innerHeight - bar.getBoundingClientRect().height) target.scrollIntoView({ block: "nearest" });
     }
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(publish);
-    observer.observe(bar);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+    observer?.observe(bar);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       root.style.removeProperty("--als-fb-h");
     };
-  }, [revealed, index]);
-  const [solutionShown, setSolutionShown] = useState(false);
-  const [written, setWritten] = useState("");
+  }, [revealed, gradeResult, index]);
+  const [solutionShown, setSolutionShown] = useState(position?.solutionShown ?? false);
+  const [written, setWritten] = useState(position?.written ?? "");
   const [recallDraft, setRecallDraft] = useState("");
   const [grading, setGrading] = useState(false);
+  // Aynı soruya geri dönülse bile eski isteğin sonucu yeni denemeye ait değildir.
+  const pendingGrade = useRef<symbol | null>(null);
+  useLayoutEffect(() => () => { pendingGrade.current = null; }, []);
   const [advancing, setAdvancing] = useState(false);
   // Kıvılcım girilen adıma bağlı: o adımın başında durur, geri dönülünce görünmez.
   const [spark, setSpark] = useState<{ text: string | null; token: number; forIndex: number }>({ text: null, token: 0, forIndex: -1 });
-  const [gradeResult, setGradeResult] = useState<GradeCheckResult | null>(null);
   /** Yanlış cevaplanan bölümlerin sırası — tekrar kuyruğunu bunlar doğurur. */
-  const [missed, setMissed] = useState<number[]>([]);
-  const [lessonAnswers, setLessonAnswers] = useState<Record<string, LessonCheckAnswer>>({});
-  const [retryAnswers, setRetryAnswers] = useState<Record<string, LessonCheckAnswer>>({});
+  const [missed, setMissed] = useState<number[]>(position?.missed ?? []);
+  const [lessonAnswers, setLessonAnswers] = useState<Record<string, LessonCheckAnswer>>(position?.lessonAnswers ?? {});
+  const [retryAnswers, setRetryAnswers] = useState<Record<string, LessonCheckAnswer>>(position?.retryAnswers ?? {});
   /** grade-check primary yanıtındaki sealed retry — paket önceden taşımaz. */
-  const [serverRetries, setServerRetries] = useState<Record<string, PublicSectionCheck>>({});
+  const [serverRetries, setServerRetries] = useState<Record<string, PublicSectionCheck>>(position?.serverRetries ?? {});
   const [ungradable, setUngradable] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   // "Ders özeti" penceresi: önsöz derste her an yeniden açılır (28 Kasım 2026).
@@ -1365,9 +1423,34 @@ export function ExamLessonSteps({
     ];
   }, [base, missed, view, language, serverRetries, waitingStep, upcoming]);
 
+  useEffect(() => {
+    if (!positionKey || grading || !steps.length) return;
+    if (building) {
+      // Önizlemenin sıra numarası son sürümde değişebilir. Yanıt veya not taşıma.
+      try {
+        if (readingOpener) sessionStorage.setItem(positionKey + ":opener", "1");
+        else sessionStorage.removeItem(positionKey + ":opener");
+      } catch { /* Depolama isteğe bağlı. */ }
+      return;
+    }
+    if (index >= steps.length) {
+      setIndex(steps.length - 1);
+      return;
+    }
+    const snapshot: LessonPosition = {
+      index, readingOpener, preface: briefAuto, missed, lessonAnswers, retryAnswers, serverRetries, picked, written, solutionShown,
+      gradeResult: revealed && !ungradable ? gradeResult : null,
+    };
+    try {
+      sessionStorage.setItem(positionKey, JSON.stringify(snapshot));
+      sessionStorage.removeItem(positionKey + ":opener");
+    } catch { /* Gizli sekmede depolama kapalı olabilir. */ }
+  }, [positionKey, building, grading, steps.length, index, readingOpener, briefAuto, missed, lessonAnswers, retryAnswers,
+      serverRetries, picked, written, solutionShown, revealed, ungradable, gradeResult]);
+
   const counter = lessonStepCounter({ index, writtenSteps: base.length, building, lockedTotal: lockedTotalRef.current });
-  const progressMax = counter.max;
-  const progressNow = counter.now;
+  const progressMax = guided?.total ?? counter.max;
+  const progressNow = guided?.current ?? counter.now;
   const progressRatio = progressNow / progressMax;
 
   const step = steps[Math.min(index, steps.length - 1)];
@@ -1430,17 +1513,33 @@ export function ExamLessonSteps({
   // İlk ekranın sorusu hazırlanıyor (5 Aralık 2026): anlatım okunur, soru gelince ekranın sonunda açılır; ilerlenmez.
   const questionPending = building && previewPending && step.kind === "section" && step.sectionIndex === 0 && !check;
   const beforeCheck = step.kind === "section" ? splitAtCheck(step.blocks).before : [];
+  const inlineExample = beforeCheck.find(b => b.type === "example");
+  // Yalnız yayımlanmış öğretim. "Önce dene" sorusunun arkasını,
+  // bir sonraki kavramı veya bir kontrolün yanıtını öne çekme.
+  const [first, adjacent] = play.screens;
+  const upcomingExample = readingOpener && !inlineExample && !check && adjacent &&
+    adjacent.concept && adjacent.concept === first?.concept &&
+    adjacent.source?.file === first.source?.file && adjacent.source?.page === first.source?.page
+    ? splitAtCheck(adjacent.blocks).before.find(b => b.type === "example") : undefined;
+  const spoken = listenFirst && step.kind === "section" && !step.checkFirst
+    ? (upcomingExample ? [...beforeCheck, upcomingExample] : beforeCheck).flatMap(b => {
+        if (b.type === "text") return [b.text];
+        if (b.type !== "example") return [];
+        return readingOpener ? [b.example.prompt, b.example.solution] : [b.example.prompt];
+      }).join(" ").trim()
+    : "";
   // Yalnız açılmış öğretim. Önce dene sorusunu ve yanıtını asla plana sokma.
   const hasVoiceText = step.kind === "summary" ? !!step.points.length :
     step.kind === "section" && (revealed ? step.blocks : beforeCheck).some(block =>
       block.type === "text" || block.type === "example" ||
       (block.type === "diagram_card" && (block.diagramKind === "timeline" || block.diagramKind === "process_network")));
-  const localVoice = useLocalNotebookVoice(liveTypeable && language === "tr" && hasVoiceText);
+  const localVoice = useLocalNotebookVoice(!guided && !(building && spoken) && liveTypeable && language === "tr" && hasVoiceText);
   const voice = useNotebookVoice(
     localVoice && !briefOpen && !closeConfirmOpen && !grading &&
       !(step.kind === "section" && step.checkFirst && !revealed),
-    [stepKey, live?.autoplay, revealed, "heading" in step ? step.heading : "", step.kind === "section" ? step.body : ""].join(":"),
+    [stepKey, live?.autoplay, revealed, readingOpener, "heading" in step ? step.heading : "", step.kind === "section" ? step.body : ""].join(":"),
     liveWriting.beginNarration,
+    positionKey && !building ? positionKey + ":voice:" + stepKey + (revealed ? ":after" : ":before") : undefined,
   );
   const presentation = check ? checkPresentation(check) : null;
   const tf = check && presentation === "trueFalse" ? trueFalseIndexes(check.options ?? []) : null;
@@ -1458,6 +1557,7 @@ export function ExamLessonSteps({
   const hasVerdict = Boolean(check && revealed && !ungradable && (gradeResult || answerIndex != null));
 
   function resetAnswer() {
+    pendingGrade.current = null;
     setPicked(null);
     setRevealed(false);
     setSolutionShown(false);
@@ -1469,6 +1569,7 @@ export function ExamLessonSteps({
   }
 
   function go(nextIndex: number) {
+    setReadingOpener(false);
     setIndex(nextIndex);
     resetAnswer();
   }
@@ -1486,7 +1587,13 @@ export function ExamLessonSteps({
 
   async function next() {
     // Bekleme kartında ilerlenmez: sıradaki kavram gelince kart onun yerini alır.
-    if (step.kind === "building" || advancing || questionPending) return;
+    if (step.kind === "building" || advancing) return;
+    if (questionPending) {
+      // Bu bir okuma isteği. Bekleyen soru ne cevaplanmış ne de
+      // atlanmış sayılır. Yeni blok gelince çözüm burada açılır.
+      setReadingOpener(true);
+      return;
+    }
     if (last) {
       setAdvancing(true);
       // Kayıt düşerse ya da asılı kalırsa düğme kilitli kalmasın; çift kaydı `finish` kendisi engeller.
@@ -1571,8 +1678,18 @@ export function ExamLessonSteps({
     setMissed((prev) => [...prev, sectionIndex]);
   }
 
+  function editAnswer(value: string) {
+    // Öğrenci metni kendi düzenler. Önceki değerlendirmenin ipucu ve ileri
+    // düğmesi, değişen yanıt henüz gönderilmeden onun sonucu gibi görünmesin.
+    setWritten(value);
+    if (gradeResult?.unmeasured) {
+      setGradeResult(null);
+      setUngradable(false);
+    }
+  }
+
   async function submitCheck(answer: LessonCheckAnswer) {
-    if (!check || revealed || grading) return;
+    if (!check || revealed || grading || pendingGrade.current) return;
     const sectionIndex =
       step.kind === "section"
         ? step.sectionIndex
@@ -1581,12 +1698,11 @@ export function ExamLessonSteps({
           : -1;
     const variant: CheckGradeVariant =
       step.kind === "retry" ? step.variant : "primary";
-    if (step.kind === "section" && sectionIndex >= 0) {
-      setLessonAnswers((prev) => ({ ...prev, [String(sectionIndex)]: answer }));
-    }
-    if (step.kind === "retry" && sectionIndex >= 0) {
-      setRetryAnswers((prev) => ({ ...prev, [String(sectionIndex)]: answer }));
-    }
+    const recordAnswer = () => {
+      if (sectionIndex < 0) return;
+      const save = step.kind === "retry" ? setRetryAnswers : setLessonAnswers;
+      save(prev => ({ ...prev, [String(sectionIndex)]: answer }));
+    };
 
     const hasClientAnswer =
       typeof (check as { answerIndex?: number }).answerIndex === "number" ||
@@ -1595,10 +1711,18 @@ export function ExamLessonSteps({
 
     // Sunucu yolu: hem bölüm hem tekrar. Sızdırılmış pakette answerIndex yok.
     if (gradeCheck && sectionIndex >= 0) {
+      const request = Symbol();
+      pendingGrade.current = request;
       setGrading(true);
+      setUngradable(false);
+      setGradeResult(null);
       try {
         const result = await gradeCheck(sectionIndex, answer, variant);
+        if (pendingGrade.current !== request) return;
+        if (typeof result?.correct !== "boolean") throw new Error("grade_failed");
         setGradeResult(result);
+        if (result.unmeasured) return;
+        recordAnswer();
         // Oyunlaştırma (5 Aralık 2026): doğruda kısa ton, yanlışta tek alçak nota; kısmen doğruda ses yok.
         if (result.correct) feedback("correct");
         else if (!result.half) feedback("wrong");
@@ -1612,12 +1736,15 @@ export function ExamLessonSteps({
           markMissed(sectionIndex);
         }
       } catch {
+        if (pendingGrade.current !== request) return;
+        // Bağlantı hatası yanıt sayılmaz. Taslak düzenlenebilir, çözüm kapalı kalır.
         setUngradable(true);
-        setGradeResult({ correct: false, message: "Notlandırılamadı. Yeniden dene." });
-        setRevealed(true);
-        if (typeof answer.pick === "number") setPicked(answer.pick);
+        setGradeResult({ correct: false, unmeasured: true, message: "Notlandırılamadı. Yeniden dene." });
       } finally {
-        setGrading(false);
+        if (pendingGrade.current === request) {
+          pendingGrade.current = null;
+          setGrading(false);
+        }
       }
       return;
     }
@@ -1633,6 +1760,7 @@ export function ExamLessonSteps({
 
     // Eski paket: cevap istemcide.
     if (typeof answer.pick === "number") {
+      recordAnswer();
       setPicked(answer.pick);
       setRevealed(true);
       feedback(answer.pick === (check as { answerIndex?: number }).answerIndex ? "correct" : "wrong");
@@ -1645,38 +1773,21 @@ export function ExamLessonSteps({
       return;
     }
 
-    if (check.type === "numerical") {
-      const expected = (check as { answer?: string }).answer ?? "";
-      const got = (answer.text ?? "").replace(/\s+/g, "").replace(",", ".").toLocaleLowerCase("tr-TR");
-      const want = expected.replace(/\s+/g, "").replace(",", ".").toLocaleLowerCase("tr-TR");
-      setRevealed(true);
-      const ok = Boolean(got === want || (got && want.startsWith(got)));
-      setGradeResult({
-        correct: ok,
-        answer: expected,
-        explanation: check.explanation,
-        message: ok ? `Doğru — ${expected}` : `Doğrusu ${expected}`,
-      });
-      if (!ok && step.kind === "section") markMissed(step.sectionIndex);
-      return;
-    }
-
+    const local = gradeSectionCheck({ ...check, explanation: check.explanation ?? "" } as SectionCheck, answer);
+    setGradeResult(local);
+    if (local.unmeasured) return;
+    recordAnswer();
     setRevealed(true);
-    setGradeResult({
-      correct: (answer.text ?? "").trim().length >= 10,
-      expectedPoints: (check as { expectedPoints?: string[] }).expectedPoints,
-      explanation: check.explanation,
-    });
-    if ((answer.text ?? "").trim().length < 10 && step.kind === "section") {
-      markMissed(step.sectionIndex);
-    }
+    if (!local.correct && !local.half && step.kind === "section") markMissed(step.sectionIndex);
   }
 
   function pick(optionIndex: number) {
     void submitCheck({ pick: optionIndex });
   }
 
-  const closeControl =
+  const closeControl = guided && closeHref ? (
+    <a className="als-icon" href={closeHref} aria-label="Dersi kapat"><X className="h-4 w-4" aria-hidden /></a>
+  ) :
     onClose || closeHref ? (
       <button type="button" className="als-icon" onClick={requestClose} aria-label="Dersi kapat">
         <X className="h-4 w-4" aria-hidden />
@@ -1686,7 +1797,7 @@ export function ExamLessonSteps({
   const sourcePreview = matchLessonSource(step.kind === "section" ? step.source : undefined, sourceDocs);
   const figureSource = step.kind === "section" ? (figurePlan.get(step.sectionIndex) ?? null) : null;
 
-  const countLabel = progressLabel(
+  const countLabel = guided ? progressNow + " / " + progressMax : progressLabel(
     counter,
     step,
     index - base.length,
@@ -1742,17 +1853,17 @@ export function ExamLessonSteps({
           <p className="als-count" aria-live="polite">
             {/^\d+( \/ \d+)?$/.test(countLabel) ? <span className="als-count-label">Adım </span> : null}
             <span>{countLabel}</span>
-            {readingMinutes != null ? <span className="als-minutes">~{readingMinutes} dk</span> : null}
+            {!guided && readingMinutes != null ? <span className="als-minutes">~{readingMinutes} dk</span> : null}
           </p>
           {voice.controls}
-          <p
+          {!guided && <p
             className="als-stars"
             title={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
             aria-label={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
           >
             <Star className="h-3.5 w-3.5" aria-hidden />
             <span aria-hidden>{lessonStars}</span>
-          </p>
+          </p>}
         </div>
         {closeControl ?? <span className="als-icon als-icon--ghost" aria-hidden />}
       </header>
@@ -1931,7 +2042,7 @@ export function ExamLessonSteps({
               live={liveOn}
             />
           ) : (
-            <h1 className="als-heading">
+            <h1 className="als-heading" aria-live={guided ? "polite" : undefined}>
               <RichBody text={step.heading} topicHint={mathTopicHint} inline />
             </h1>
           )}
@@ -1948,10 +2059,13 @@ export function ExamLessonSteps({
             </>
           ) : null}
 
+          {guided?.lead}
+          {spoken && !localVoice && <Listen key={index} text={spoken} className="als-secondary als-listen" />}
           {/* LessonV3: bloklar dizideki sırayla. "Önce dene"de sorudan sonrakiler, değilse sorudan öncekiler. */}
           {step.kind === "section" ? (
             <LessonBlocks
               blocks={step.checkFirst ? splitAtCheck(step.blocks).after : beforeCheck}
+              expandExample={!!guided || (readingOpener && !step.checkFirst)}
               source={step.source}
               topicHint={mathTopicHint}
               idBase={`als-d-${index}`}
@@ -1960,6 +2074,7 @@ export function ExamLessonSteps({
             />
           ) : null}
 
+          {upcomingExample?.type === "example" && <LiveWords on={voice.active}><ExampleBlock example={upcomingExample.example} topicHint={mathTopicHint} expand /></LiveWords>}
           {step.kind === "example" ? (
             <>
               {step.givens?.length ? (
@@ -2149,9 +2264,11 @@ export function ExamLessonSteps({
                 <input
                   className="als-write"
                   value={written}
-                  onChange={(event) => setWritten(event.target.value)}
+                  onChange={(event) => editAnswer(event.target.value)}
                   disabled={revealed || grading}
-                  inputMode="decimal"
+                  inputMode="text"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   aria-label="Sayısal yanıt"
                   // "ör. 13,6 g" matematik sorusunda birim istiyormuş gibi okunuyordu.
                   placeholder="Sonucu yaz (birimi varsa ekle)"
@@ -2162,7 +2279,7 @@ export function ExamLessonSteps({
               <textarea
                 className="als-write"
                 value={written}
-                onChange={(event) => setWritten(event.target.value)}
+                onChange={(event) => editAnswer(event.target.value)}
                 disabled={revealed || grading}
                 rows={3}
                 aria-label="Kendi cümlen"
@@ -2173,7 +2290,7 @@ export function ExamLessonSteps({
               <button
                 type="submit"
                 className="als-cta als-cta--inline"
-                disabled={written.trim().length < (check.type === "explain" ? 10 : 1) || grading}
+                disabled={!written.trim() || grading}
                 aria-busy={grading}
               >
                 {grading ? "Kontrol ediliyor…" : "Yanıtı kontrol et"}
@@ -2385,12 +2502,15 @@ export function ExamLessonSteps({
         />
       ) : null}
 
-      {revealed && check && ungradable ? (
+      {guided?.tools}
+      {guided ? guided.action : check && (gradeResult?.unmeasured || (revealed && ungradable)) ? (
         <div className="als-feedback" role="status">
           <span>{gradeResult?.message ?? "Notlandırılamadı. Yeniden dene."}</span>
-          <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing} aria-busy={advancing}>
-            {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
-          </button>
+          {!ungradable || revealed ? (
+            <button type="button" className="als-cta als-cta--inline" onClick={next} disabled={advancing || grading} aria-busy={advancing}>
+              {advancing ? "Kaydediliyor…" : "Devam et"} {!advancing ? <CtaArrow direction="enter" /> : null}
+            </button>
+          ) : null}
         </div>
       ) : revealed && check && hasVerdict ? (
         <div className={correct ? "als-feedback is-right" : "als-feedback is-wrong"} role="status">
@@ -2400,10 +2520,19 @@ export function ExamLessonSteps({
           </button>
         </div>
       ) : questionPending ? (
-        <p className="als-question-pending" role="status">
-          <span className="als-question-pending-dots" aria-hidden />
-          {QUESTION_PENDING_LINE}
-        </p>
+        <>
+          <p className="als-question-pending" role="status">
+            <span className="als-question-pending-dots" aria-hidden />
+            {readingOpener && !inlineExample && !upcomingExample
+              ? "Yeni anlatım geldiğinde burada açılacak. Soruyu henüz yanıtlamadın."
+              : QUESTION_PENDING_LINE}
+          </p>
+          {readingOpener ? (
+            <button type="button" className="als-secondary" onClick={() => go(index)}>Anlatıma dön</button>
+          ) : (
+            <button type="button" className="als-cta" onClick={next}>Devam et <CtaArrow direction="enter" /></button>
+          )}
+        </>
       ) : mustAnswer || step.kind === "building" ? null : (
         <button type="button" className="als-cta" onClick={next} disabled={advancing} aria-busy={advancing}>
           {advancing
@@ -2413,7 +2542,7 @@ export function ExamLessonSteps({
               : step.kind === "overview" && prefaceOn
                 ? BRIEF_COPY.start
                 : last
-                  ? "Dersi bitir"
+                  ? finishLabel ?? "Dersi bitir"
                   : "Devam et"}
           {!advancing ? <CtaArrow direction="enter" /> : null}
         </button>

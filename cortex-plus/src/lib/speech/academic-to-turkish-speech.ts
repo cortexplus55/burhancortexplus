@@ -82,6 +82,31 @@ function numberWords(raw: string): string {
   return Number.isInteger(n) && n >= 0 && n < 10000 ? intToWords(n) : raw;
 }
 
+// "12’yi 3’e böl" gibi yönergelerde modelin kesmeyi veya eki yutmasını önle.
+// Ek, son sözcüğün ünlü ve ünsüz uyumuna uymuyorsa tahminde bulunma.
+function inflectedNumbers(text: string): string {
+  return text.replace(
+    /(^|[\s(“"])(0|[1-9]\d{0,3})['’]([a-zçğıöşü]{1,4})(?=$|[\s.,;:!?)”"])/gu,
+    (all, lead: string, digits: string, suffix: string, offset: number) => {
+      // Aralık, kesir ve üslerin arasına boşluk girmiş de olabilir.
+      const before = text.slice(Math.max(0, offset - 24), offset).trimEnd();
+      if (/[+−–—^×*/_%÷-]$/u.test(before) || /(?:\d|\bsf?|\bNo|\bf|\bm)\.$/u.test(before)) return all;
+      const words = intToWords(Number(digits));
+      const last = words.match(/[aeıioöuü]/gu)?.at(-1);
+      if (!last) return all;
+      const low = /[aıou]/u.test(last) ? "a" : "e";
+      const high = /[aı]/u.test(last) ? "ı" : /[ei]/u.test(last) ? "i" : /[ou]/u.test(last) ? "u" : "ü";
+      const vowel = /[aeıioöuü]$/u.test(words);
+      const link = vowel ? "y" : "";
+      const place = (/[fstkçşhp]$/u.test(words) ? "t" : "d") + low;
+      const endings = [link + low, link + high, (vowel ? "n" : "") + high + "n", place, place + "n", link + "l" + low];
+      if (!endings.includes(suffix)) return all;
+      const stem = /^[aeıioöuü]/u.test(suffix) ? words.replace(/dört$/u, "dörd") : words;
+      return lead + stem + suffix;
+    },
+  );
+}
+
 /** Türk okullarındaki harf adları (kimyasal formülde tek harfli element). */
 const LETTER_NAME: Record<string, string> = {
   A: "a", B: "be", C: "ce", D: "de", E: "e", F: "fe", G: "ge", H: "haş", I: "ı", J: "je", K: "ka", L: "le", M: "me",
@@ -282,6 +307,10 @@ function texToSpeech(text: string): string {
     .replace(/\$\$?/g, " ")
     .replace(/\\ce\{([^}]*)\}/g, " $1 ")
     .replace(/\\%/g, "%")
+    // 2\\,(6+4) biçiminde ince boşluk, çarpanın ve parantezin arasındadır.
+    // Virgülü ondalık sanma, aritmetik ifade olmayan paranteze çarpma ekleme.
+    .replace(/(\d)\\[,;!]\s*(?=\(\s*\d+(?:[.,]\d+)?\s*[+−-]\s*\d+(?:[.,]\d+)?\s*\))/gu, "$1 çarpı ")
+    .replace(/\\[,;!]/gu, " ")
     // Türkçe ondalık virgül TeX'te: 9{,}8 → 9,8.
     .replace(/\{,\}/g, ",");
   if (!/\\[a-zA-Z]|[\^_]\{?/.test(out)) return out;
@@ -548,6 +577,7 @@ export function verbalizeAcademicTextForTurkishSpeech(text: string): string {
   // Vurgu ve kalın işaretleri okunmaz (içinde formül olsa da: "==√a·b = √a·√b==" "eşittir eşittir" olmasın).
   out = out.replace(/==/g, " ").replace(/\*\*/g, "");
   out = tablesToSpeech(out);
+  out = inflectedNumbers(out);
   out = texToSpeech(out);
   out = chemistryToSpeech(out);
   out = unitsToSpeech(out);

@@ -544,3 +544,35 @@ describe("saf yardımcılar", () => {
     expect(mistakeErrorLine(0)).toContain("yeniden dene");
   });
 });
+
+describe("Sohbet yanıtı ve bağlantı kesintisi", () => {
+  it("yarım kalan konuşmayı aynı işlemle yineler, kesin yanıttan sonra yeni işlem açar", async () => {
+    const sent: Record<string, unknown>[] = [];
+    mockFetch({
+      "/api/ai/chat": init => {
+        sent.push(JSON.parse(String(init?.body)));
+        if (sent.length === 1) {
+          return new Response("Denetimsiz taslak", { headers: { "X-Chat-Live": "1", "X-Conversation-Id": CONV } });
+        }
+        return chatReply("Su buharlaşır.");
+      },
+    });
+    renderPanel({ teacherV2: true });
+    const submit = async () => {
+      const box = screen.getByPlaceholderText("Sorunu yaz, fotoğraf veya PDF ekle...");
+      fireEvent.change(box, { target: { value: "Su ısınınca ne olur?" } });
+      await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+    };
+    await submit();
+    const retry = await screen.findByRole("button", { name: "Tekrar dene" });
+    expect(screen.queryByText("Denetimsiz taslak")).toBeNull();
+    await act(async () => { fireEvent.click(retry); });
+    await screen.findByText("Su buharlaşır.");
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[0]?.operationId).toBeTruthy();
+    expect(screen.getAllByText("Su ısınınca ne olur?")).toHaveLength(1);
+    await submit();
+    expect(sent[2]?.operationId).not.toBe(sent[1]?.operationId);
+    expect(sent[2]?.conversationId).toBe(CONV);
+  });
+});

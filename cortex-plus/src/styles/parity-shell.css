@@ -13574,6 +13574,73 @@ a.cp-exam-search {
   box-shadow: none !important;
 }
 
+/* Ana ekran ve sohbet: 320 px'te kartın 288 px genişliğine altı araç sığar,
+   yedinci düğme sığmaz. Yeni satır eklemeden mikrofonu ve Gönder'i metnin
+   yanına al. 360 px'ten itibaren boş kutuda mikrofon yine araçlarla yan yana. */
+@media (max-width: 375px) {
+  .cp-sor-composer-box {
+    --cp-tools-margin: -8px;
+  }
+}
+@media (max-width: 479px) {
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-box {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px 4px;
+  }
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-box > :not(textarea) {
+    grid-column: 1 / -1;
+  }
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-toolbar {
+    display: contents;
+  }
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-tools {
+    grid-column: 1 / -1;
+    order: 1;
+    margin-inline: var(--cp-tools-margin, 0px);
+    justify-content: space-between;
+    gap: 0;
+  }
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-voice {
+    align-self: center;
+  }
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-voice .cp-send {
+    width: 44px;
+    height: 44px;
+  }
+  .cp-sor-composer-voice:has(.cx-msg-quota) {
+    display: grid;
+    grid-template-columns: auto auto;
+    row-gap: 0;
+    justify-items: end;
+  }
+  .cp-sor-composer-voice .cx-msg-quota {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+  /* Menü artık formu referans alır. Araçların 44 px kutusu ve alt iç payı açık kalır. */
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-toolbar > .cp-composer-mode-menu {
+    left: 8px;
+    bottom: calc(12px + 44px + 8px);
+    max-width: calc(100% - 16px);
+    max-height: min(55dvh, 22rem);
+    overflow-y: auto;
+  }
+}
+@media (min-width: 360px) and (max-width: 479px) {
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-box:not(:has(.cp-send, .cx-msg-quota)) > textarea {
+    grid-column: 1 / -1;
+  }
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-voice:not(:has(.cp-send, .cx-msg-quota)) {
+    margin-inline-end: var(--cp-tools-margin, 0px);
+  }
+  .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-composer-toolbar:not(:has(.cp-send, .cx-msg-quota)) .cp-sor-composer-tools {
+    grid-column: 1;
+    order: 0;
+    margin-inline-end: 0;
+  }
+}
+
 .cp-sor-subject-wrap {
   position: relative;
   width: max-content;

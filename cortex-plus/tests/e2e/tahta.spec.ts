@@ -53,8 +53,8 @@ for (const width of WIDTHS) {
         await page.waitForTimeout(1500);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         expect(await visibleText(page)).not.toMatch(/[$\\^]|\*\*|==|[A-Za-z]_[A-Za-z0-9]/);
-        await page.locator("[data-board-more]").click();
-        await page.getByRole("menuitem", { name: /Hepsini göster/ }).click();
+        // U4 (17 Aralık 2026): "Hepsini göster" menüde değil, kontrol satırında.
+        await page.locator("[data-board-show-all]").click();
         await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "ended");
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         expect(await visibleText(page)).not.toMatch(/[$\\^]|\*\*|==|[A-Za-z]_[A-Za-z0-9]/);
@@ -113,8 +113,8 @@ test.describe("360 × 640: hiçbir yazı 11 px'in altına inmez", () => {
       await page.waitForTimeout(1200);
       const early = await smallestText(page);
       expect(early.min, early.where).toBeGreaterThanOrEqual(10.95);
-      await page.locator("[data-board-more]").click();
-      await page.getByRole("menuitem", { name: /Hepsini göster/ }).click();
+      // U4 (17 Aralık 2026): "Hepsini göster" menüde değil, kontrol satırında.
+      await page.locator("[data-board-show-all]").click();
       await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "ended");
       await page.waitForTimeout(600);
       const done = await smallestText(page);
@@ -144,8 +144,8 @@ test.describe("kontroller ve Sıra sende (390 px)", () => {
     await page.locator("[data-board-cc]").click();
     await expect(page.locator("[data-board-caption]")).toBeVisible();
 
-    await page.locator("[data-board-more]").click();
-    await page.getByRole("menuitem", { name: /Hepsini göster/ }).click();
+    // U4 (17 Aralık 2026): "Hepsini göster" menüde değil, kontrol satırında.
+    await page.locator("[data-board-show-all]").click();
     await expect(page.locator(".cx-board")).toHaveAttribute("data-status", "ended");
     await page.locator("[data-board-more]").click();
     await page.locator("[data-board-replay]").click();

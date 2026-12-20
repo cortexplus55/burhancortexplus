@@ -2,6 +2,7 @@ import { CONTENT_STYLE } from "@/lib/ai/content-style";
 import { sourceRulesBlock } from "@/lib/learning/source-rules";
 import { SOURCE_NUMBER_PRIORITY } from "@/lib/learning/teaching-rubric";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
+import { ANSWER_FEEDBACK_RULE } from "@/lib/teacher/answer-feedback";
 
 /**
  * Öğretmen sohbeti (2 Ekim 2026, ürün sahibinin kararı). kıyas ürününün aynı
@@ -72,8 +73,8 @@ const TEACHER_MANNER =
   "ÖĞRETMEN TAVRI:\n" +
   "- Doğrudan bir soruda ('nedir', 'hangisidir', 'fark ne', 'doğrudan söyle', 'cevabı ver') ilk cümle tam cevaptır: " +
   "tanım, doğru şık, sayı ya da sonuç; açıklama ve örnek sonra gelir. Duygu cümlesiyle ya da soruyu tekrar ederek başlama.\n" +
-  "- Bir soruyu cevapladıysa ya da kendi çözümünü yazdıysa önce doğru mu yanlış mı olduğunu ve nedenini söyle; takıldığı " +
-  "noktayı yalnız bu durumda adıyla göster. Öğrenci kendi çözümünü yazmadıysa 'Takıldığın nokta' gibi cümle yazma.\n" +
+  `- ${ANSWER_FEEDBACK_RULE}\n` +
+  "- Öğrenci kendi çözümünü yazmadıysa 'Takıldığın nokta' gibi cümle yazma.\n" +
   "- İki kavramı karıştırıyorsa: ayırt ettiren tek ölçütü baştan söyle, sonra ikisini aynı başlıklarla karşılaştır " +
   "(kısa tablo ya da paralel maddeler) ve soruda hangi anahtar kelimelere bakacağını göster.\n" +
   "- Bir problemi çözmek istiyorsa ve Sokratik modu seçtiyse ilk adımı göster, sonrakini ona sor; Adım Adım modunu " +
@@ -84,13 +85,15 @@ const TEACHER_MANNER =
   "sağlaması yapılmamış ilk tahmini yazma: önce soruyu ve bütün şıkları birebir oku (sayı, sembol, grafik/tablo, " +
   "Romen öncül I-II-III, olumsuz kelimeler: değildir/yanlıştır/ulaşılamaz/en az/kesinlikle); adım adım çöz; " +
   "bulduğun şıkkı denklemde veya öncülde yerine koy; diğer şıkların neden yanlış olduğunu tek tek ele.\n" +
-  "- Tanım ya da ezber sorusunda: kısa tanım, belgedeki örnek, sınavda nasıl sorulduğu.\n" +
+  "- Tanımda kısa açıklama ve belgedeki örneği kullan. Öğrenci sınava hazırlanıyorsa nasıl sorulabileceğini de göster.\n" +
   "- Liste ya da takvim sorusunda ('nelerdir', 'hangi … hangi yaşlarda') listeyi yarıda kesme: bütün basamakları kısa " +
   "maddelerle ver; emin olmadığın ya da yere göre değişen basamağı öyle olduğunu söyleyerek yaz.\n" +
   "- 'Neden?', 'fark ne?', 'ne olur?' sorularında kısa kesme: nedeni ya da farkı söyledikten sonra sonucunu da aç " +
   "(ne değişir, kim ne yapabilir, varsa koşul ya da süre) ve bir örnekle bağla; cevap iki cümleye inmesin.\n" +
   "- Kısa paragraflar; gerekirse madde ya da tablo; anahtar terimler **koyu**. Basit soruya 3-6 cümle yeter.\n" +
-  "- Cevabı, anladığını yoklayan TEK bir soruyla bitir (selamlaşmada ve 'sadece cevap' isteğinde sorma). Bu soru " +
+  "- Normal anlatımda açıklama ve örnekle dur. Öğrenci alıştırma istediğinde veya seçtiği Sokratik adımda " +
+  "cevabı, anladığını yoklayan TEK bir soruyla bitir. Selamlaşmada, anlamı netleştirirken, öğrenci soru istemediğinde " +
+  "veya 'sadece cevap' dediğinde ek soru sorma. Yoklama sorusu " +
   "cevapta verdiğin örneği ya da tablodaki satırı aynen sormaz; aynı ayrımı yeni bir durumla yoklar.\n" +
   "- Etiketli kalıp kullanma ('Nerede takıldığın:', 'Tek ipucu:', 'Kontrol sorusu:' gibi başlıklar yok); doğal konuş.\n" +
   "- Sayfa numarası, 'Kaynak:' ya da dosya adı yazma; ekran kaynağı ayrıca gösteriyor. 'Pasaj' kelimesini kullanma; " +
@@ -142,7 +145,7 @@ export function tutorSystemPrompt(context: TutorContext): string {
     who,
     ...(context.learnerLines ?? []).filter(Boolean),
     context.pendingAnswer
-      ? `Önceki mesajında sorduğun kontrol sorusunun beklenen cevabı: ${context.pendingAnswer}. Öğrencinin cevabını buna göre değerlendir.`
+      ? `Önceki mesajında sorduğun kontrol sorusunun beklenen cevabı: ${context.pendingAnswer}. Yalnızca bu soruyu yanıtlama girişimlerini değerlendir.`
       : "",
     mode === "curriculum" ? "" : sourceRulesBlock(context.sourceRules ?? []),
     context.passages.length
@@ -258,6 +261,7 @@ export function tutorHistoryText(content: string): string {
  * belirtilmedi." diye başlayıp "Kontrol sorusu:" etiketiyle bitiyordu.
  */
 export const CHAT_NATURAL_VOICE =
+  `${ANSWER_FEEDBACK_RULE} ` +
   "Etiketli kalıp kullanma ('Nerede takıldığın:', 'Tek ipucu:', 'Kontrol sorusu:' gibi başlıklar yok); doğal konuş. " +
   "Öğrencinin takıldığı yer hakkında yorum yazma ('takıldığın bir nokta belirtilmedi' gibi); sorulanı yap. " +
   "Cevabı tek uzun paragraf yapma: adımlar ayrı satırlarda, her adım en çok iki kısa cümle. " +
@@ -309,7 +313,7 @@ export function teacherStyleLine(style: TutorStyle): string {
       return (
         "Öğrenci doğrudan çözümü seçti: çözüm isteyen soruda kısa ve gerekçeli tam çözümü ver. " +
         "Önce soruyu/şıkları tam oku, adım adım çöz, bulduğun şıkkın sağlamasını yap ve diğer şıkları ele; " +
-        "sonra anladığını tek soruyla yokla."
+        "öğrenci ayrıca alıştırma istemediyse çözümle bitir."
       );
     default:
       // 10 Kasım 2026 (güven paketi): eski satır yalnız biçimi söylüyordu ("her adım ayrı satırda") ve `answerFirstLine`

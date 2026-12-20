@@ -1,0 +1,102 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/learning/exam-prep/voice/route";
+
+const h = vi.hoisted(() => ({
+  prep: "11111111-1111-4111-8111-111111111111", node: "22222222-2222-4222-8222-222222222222",
+  found: true, lang: "tr", screen: vi.fn(), reserve: vi.fn(), model: vi.fn(), commit: vi.fn(), refund: vi.fn(),
+}));
+vi.mock("@/lib/api/guards", () => ({
+  withUser: async () => ({ ok: true, ctx: { userId: "learner", userMetadata: {}, service: {
+    from: (table: string) => ({
+      select() { return this; }, eq() { return this; },
+      async maybeSingle() {
+        if (table === "exam_preps") return { data: { id: h.prep, title: "Ders", learning_preferences: h.lang } };
+        if (table === "exam_prep_nodes") return { data: h.found ? { session_meta: null } : null };
+        throw new Error("Unexpected table " + table);
+      },
+    }),
+  } } }),
+  errorResponse: (status: number, error: string) => Response.json({ error }, { status }),
+  creditRefusalResponse: () => Response.json({}, { status: 402 }),
+}));
+vi.mock("@/lib/env", () => ({ env: { OPENAI_API_KEY: "local-test-only" } }));
+vi.mock("@/lib/ai/student-input-guard", () => ({
+  screenStudentInput: h.screen,
+  blockedInputResponse: () => Response.json({ code: "safety_support", creditsUsed: 0 }, { status: 422 }),
+}));
+vi.mock("@/lib/ai/openai-client", () => ({ openaiClient: () => ({}) }));
+vi.mock("@/lib/ai/model-router", () => ({ contentModel: () => "test" }));
+vi.mock("@/lib/ai/teacher-tutor-run", () => ({ runTeacherTutor: h.model }));
+vi.mock("@/lib/credits/service", () => ({
+  reserveCredits: h.reserve, commitCredits: h.commit, refundCredits: h.refund, recordUsage: vi.fn(),
+}));
+vi.mock("@/lib/documents/teacher-analysis-run", () => ({ loadPrepDocumentIds: async () => [] }));
+vi.mock("@/lib/documents/clean-pages", () => ({}));
+vi.mock("@/lib/learning/studio-teacher-source", () => ({}));
+vi.mock("@/lib/learning/teaching-standards", () => ({ parseSessionMeta: () => null }));
+vi.mock("@/lib/learning/teacher-brain", () => ({ prepLanguage: () => h.lang }));
+vi.mock("@/lib/learning/student-memory", () => ({
+  loadStudentMemory: async () => null, studentMemoryLines: () => [],
+}));
+vi.mock("@/lib/learning/tutor-answer", () => ({}));
+vi.mock("@/lib/learning/tutor-reply", () => ({}));
+vi.mock("@/lib/ai/chat-citations", () => ({}));
+vi.mock("@/lib/learning/oral-exam-chrome", () => ({ oralTeacherStyleLine: () => "" }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.lang = "tr";
+  h.found = true;
+  h.screen.mockResolvedValue({ blocked: false });
+  h.reserve.mockResolvedValue({ ok: true, reservationId: "test" });
+  h.refund.mockResolvedValue(undefined);
+  h.model.mockResolvedValue({ ok: true, content: "Bir örnek üzerinden gidelim." });
+});
+const student = { role: "user", content: "Soru istemiyorum, sadece anlat." };
+const teacher = { role: "assistant", content: "Kesirlerden başlayalım." };
+function submit(messages: unknown[], kind = "qa") {
+  return POST(new Request("https://example.invalid/api/learning/exam-prep/voice", {
+    method: "POST", body: JSON.stringify({ prepId: h.prep, nodeId: h.node, topicLabel: "Kesirler", messages, kind }),
+  }));
+}
+
+it("eksik düğüm, boş öğrenci sözü veya yarım geçmiş kredi harcamaz", async () => {
+  expect((await submit([teacher])).status).toBe(400);
+  expect((await submit([{ ...student, content: "   " }])).status).toBe(400);
+  h.found = false;
+  expect((await submit([student])).status).toBe(404);
+  expect(h.reserve).not.toHaveBeenCalled();
+  expect(h.model).not.toHaveBeenCalled();
+});
+
+it("öğrencinin son sözünü kredi ve modelden önce denetler", async () => {
+  h.screen.mockResolvedValueOnce({ blocked: true, action: "support" });
+  const res = await submit([teacher, student]);
+  expect(res.status).toBe(422);
+  expect(await res.json()).toMatchObject({ creditsUsed: 0 });
+  expect(h.screen.mock.calls[0][1].text).toBe(student.content);
+  expect(h.reserve).not.toHaveBeenCalled();
+  expect(h.model).not.toHaveBeenCalled();
+});
+
+it("ilk karşılamayı korur, öğrenci soru istemediğinde anlatımı seçer", async () => {
+  expect((await submit([])).status).toBe(200);
+  expect(h.model.mock.calls[0][0].message).toContain("merhaba");
+  expect(h.screen).not.toHaveBeenCalled();
+  expect((await submit([teacher, student])).status).toBe(200);
+  const args = h.model.mock.calls[1][0];
+  expect(args.history).toEqual([teacher]);
+  expect(args.message).toBe(student.content);
+  expect(args.turnLines.join(" ")).toContain("takip sorusu ekleme");
+  expect(args.context.learnerLines.join(" ")).not.toContain("bir soru sor ve cevabı bekle");
+  expect(h.commit).toHaveBeenCalledTimes(2);
+});
+
+it("İngilizce ders ile sözlü sınavı ayırır ve duraklama isteğini ekrana taşır", async () => {
+  h.lang = "en";
+  const result = await submit([teacher, { ...student, content: "Pause" }]);
+  expect(await result.json()).toMatchObject({ pause: true });
+  expect(h.model.mock.calls[0][0].context.learnerLines[0]).toContain("VOICE LESSON");
+  await submit([], "oral");
+  expect(h.model.mock.calls[1][0].context.learnerLines[0]).toContain("VOICE ORAL EXAM");
+});

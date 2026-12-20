@@ -3,7 +3,7 @@ import { BoardLauncher } from "@/components/board/board-launcher";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
-import { BOARD_COPY } from "@/lib/board/copy";
+import { BOARD_COPY, boardExitHref } from "@/lib/board/copy";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function TahtaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ soru?: string; hazirlik?: string; kaynak?: string }>;
+  searchParams: Promise<{ soru?: string; hazirlik?: string; dugum?: string; kaynak?: string }>;
 }) {
   const params = await searchParams;
   const { supabase, user } = await requireStudentArea();
@@ -46,7 +46,7 @@ export default async function TahtaPage({
         prepId={prep}
         fromSolution={params.kaynak === "cozum"}
         teacherName={teacherName}
-        closeHref={prep ? `/deneme-sinavlari/${prep}` : "/ogretmen"}
+        closeHref={boardExitHref(prep, params.dugum)}
       />
     </ParitySorShell>
   );

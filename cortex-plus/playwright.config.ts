@@ -19,6 +19,9 @@ const AUTH_FILE = path.join(__dirname, "playwright/.auth/user.json");
 */
 const LIVE_BASE_URL = process.env.E2E_BASE_URL?.trim() || "";
 
+// Geliştirmeye özel örnek yalnız yerel galeri alt koşusunda açılır.
+const devGallery = process.env.GALERI_YAKALAMA === "1" && process.env.GALERI_EKRAN === "/e2e/fotosentez";
+
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
@@ -42,7 +45,7 @@ export default defineConfig({
       Fikstür sayfaları `E2E_FIXTURE`'ı okuduğu için derleme de aşağıdaki ortamla yapılır. Yerelde geliştirme
       sunucusu aynen (sıcak yeniden yükleme).
     */
-    command: process.env.CI ? "npx next build && npx next start -p 3005" : "npx next dev -p 3005",
+    command: process.env.CI && !devGallery ? "npx next build && npx next start -p 3005" : "npx next dev -p 3005",
     url: "http://127.0.0.1:3005",
     reuseExistingServer: !process.env.CI,
     timeout: process.env.CI ? 900000 : 120000,

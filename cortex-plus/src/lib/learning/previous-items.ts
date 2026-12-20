@@ -81,7 +81,25 @@ export function askedItemsFromPayload(payload: Payload): AskedItem[] {
     if (typeof text === "string" && text.trim()) out.push({ text: text.trim(), topic });
   };
   const rows = (list: unknown) => (Array.isArray(list) ? list : []).filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object");
-  if (payload.type === "quiz") {
+  if (payload.type === "lesson") {
+    // V2 bölümleri ve V3 ekranları aynı geçmişe girer. Yeniden ifade edilen
+    // kontrolün kökünü de dışla. Gösterilme bilgisi yoksa temkinli davran.
+    const lesson = (payload.lesson ?? payload) as Record<string, unknown>;
+    const check = (value: unknown) => {
+      if (!value || typeof value !== "object") return;
+      const row = value as Record<string, unknown>;
+      push(row.prompt, tested);
+      push((row.review as { prompt?: unknown } | null)?.prompt, tested);
+    };
+    for (const section of rows(lesson.sections)) {
+      check(section.check);
+      check(section.retryCheck);
+    }
+    for (const screen of rows(lesson.screens)) {
+      for (const block of rows(screen.blocks)) if (block.type === "check") check(block.check);
+    }
+    for (const field of ["findError", "numericalCheck", "infoCheck"]) check(lesson[field]);
+  } else if (payload.type === "quiz") {
     for (const row of rows(payload.questions)) {
       const topic = itemTopic(row, tested);
       push(row.text, topic);
@@ -164,27 +182,33 @@ export async function loadPreviousItems(
   input: {
     userId: string;
     prepId: string;
-    kind: "quiz" | "cards" | "true_false" | "oral";
+    kind: "quiz" | "cards" | "true_false" | "oral" | "final_check";
     excludeNodeId?: string | null;
     topic?: string | null;
     topicId?: string | null;
   },
 ): Promise<string[]> {
+  const final = input.kind === "final_check";
   try {
     let attempts = service
       .from("exam_prep_node_attempts")
-      .select("payload, topic_id")
+      .select("payload, topic_id", final ? { count: "exact" } : {})
       .eq("user_id", input.userId)
       .eq("exam_prep_id", input.prepId)
       .not("payload", "is", null);
-    attempts = attempts.order("created_at", { ascending: false }).limit(30);
+    attempts = attempts.order("created_at", { ascending: false }).limit(final ? 200 : 30);
     const done = await attempts;
+    // Modelin kısa istem listesi karar kaynağı değildir. Kesik okuma da bilinmeyen geçmiş sayılır.
+    if (final && (done.error || !Array.isArray(done.data) || done.count !== done.data.length)) {
+      throw new Error("final_history_unavailable");
+    }
     const rows = (done.data ?? []).map((row) => ({
       payload: row.payload as Payload,
       topicId: typeof (row as { topic_id?: unknown }).topic_id === "string" ? ((row as { topic_id: string }).topic_id) : null,
     }));
-    return collectAskedItems(rows, { topic: input.topic ?? null, topicId: input.topicId ?? null });
-  } catch {
+    return collectAskedItems(rows, { topic: input.topic ?? null, topicId: input.topicId ?? null, limit: final ? Infinity : PREVIOUS_ITEMS_LIMIT });
+  } catch (error) {
+    if (final) throw error;
     return [];
   }
 }

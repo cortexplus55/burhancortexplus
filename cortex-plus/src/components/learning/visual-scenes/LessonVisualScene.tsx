@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { unsupportedTeachingGraph } from "@/lib/learning/visual-scenes/teaching-graph";
 import { sceneArchetypeLabel } from "@/lib/learning/visual-scenes/archetype";
 import { parseVisualScene, readAcademicDomain } from "@/lib/learning/visual-scenes/schema";
 import { visualSceneText } from "@/lib/learning/visual-scenes/prompt";
@@ -35,7 +36,7 @@ export function LessonVisualScene({ block, id }: { block: { scene?: unknown; vis
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  if (!scene) return null;
+  if (!scene || unsupportedTeachingGraph(scene, domain ?? undefined)) return null;
   return (
     <figure ref={ref} className="cp-vs-lesson" aria-label={`${sceneArchetypeLabel(scene)}: ${scene.title}`} data-archetype={scene.archetype} id={id}>
       <div className="cp-vs-lesson-landscape">

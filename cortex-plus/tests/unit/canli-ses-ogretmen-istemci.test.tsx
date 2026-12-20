@@ -38,6 +38,61 @@ describe("ses çubuğu", () => {
     vi.useRealTimers();
   });
 
+  it("Konuş tek başına oturum açmaz, hediye onayı iki tıklamada bile tek istektir", async () => {
+    const view = makeVoiceClient();
+    const ended = vi.fn();
+    const { rerender } = render(<RealtimeVoiceBar confirmStart gift onEnded={ended} onTranscript={vi.fn()} deps={view.deps} />);
+    await flush(50);
+    expect(screen.getByText("İlk 2 dakika hediye")).toBeTruthy();
+    rerender(<RealtimeVoiceBar confirmStart gift fullscreen onEnded={ended} onTranscript={vi.fn()} deps={view.deps} />);
+    expect(view.deps.getUserMedia).not.toHaveBeenCalled();
+    expect(view.calls).toHaveLength(0);
+    const start = screen.getByRole("button", { name: "Konuşmaya başla" });
+    expect(start.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(start);
+    fireEvent.click(start);
+    await flush(100);
+    expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+    expect(view.calls.filter((entry) => entry.body?.gift === true)).toHaveLength(1);
+    expect(view.calls.some((entry) => entry.body?.gift === false)).toBe(false);
+  });
+
+  it("zayıf ağda aynı sözü yeniler, arka plandan dönünce ikinci bağlantı başlatmaz", async () => {
+    const view = makeVoiceClient({ turn: (_req, i) => i === 1 ? "network" : undefined });
+    const ended = vi.fn();
+    render(<RealtimeVoiceBar onEnded={ended} onTranscript={vi.fn()} deps={view.deps} />);
+    await waitFor(() => expect(screen.getByText(STATUS_TEXT.speaking)).toBeTruthy());
+    act(() => view.sink.end());
+    await flush(80);
+    act(() => view.say());
+    await flush(900);
+    expect(view.turns().map((t) => t.kind)).toEqual(["greeting", "speech", "speech"]);
+    act(() => view.sink.end());
+    await flush(50);
+    act(() => window.dispatchEvent(new Event("pagehide")));
+    await flush(10);
+    act(() => window.dispatchEvent(new Event("pageshow")));
+    await flush(10);
+    expect(view.track.stop).toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(view.calls.filter((c) => c.url.endsWith("/connected"))).toHaveLength(1);
+    const end = view.calls.filter((c) => c.url.endsWith("/end"));
+    expect(end).toHaveLength(1);
+    expect((end[0].body?.turns as { role: string }[]).filter((t) => t.role === "user")).toHaveLength(1);
+  });
+
+  it("sayfa kapanırken bekleyen mikrofon izni sonra gelse bile oturum başlatmaz", async () => {
+    const view = makeVoiceClient();
+    let grant!: (mic: MediaStream) => void;
+    const mic = new Promise<MediaStream>((resolve) => { grant = resolve; });
+    render(<RealtimeVoiceBar onEnded={vi.fn()} onTranscript={vi.fn()} deps={{ ...view.deps, getUserMedia: () => mic }} />);
+    act(() => window.dispatchEvent(new Event("pagehide")));
+    grant({ getTracks: () => [view.track] } as unknown as MediaStream);
+    await flush(10);
+    expect(view.track.stop).toHaveBeenCalled();
+    expect(view.calls).toHaveLength(0);
+  });
+
   it("bağlanır, selam sesle gelir, sözü cevaplar, dökümü ve kartı iletir, sustur/aç, Durdur konuşmayı gönderir", async () => {
     const view = makeVoiceClient({
       turn: (request) =>
@@ -188,6 +243,38 @@ describe("ses çubuğu", () => {
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
     expect(await screen.findByText(MIC_DENIED_MESSAGE)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Yeniden dene/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yazıyla devam et" })).toBeNull();
+    expect(view.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["NotFoundError", "mic_missing"],
+    ["NotAllowedError", "mic_denied"],
+  ])("mikrofon hatasından yazıya tek geçişte sesli oturum veya ücret yok · %s", async (micError, reason) => {
+    const view = makeVoiceClient({ micError });
+    const write = vi.fn(), ended = vi.fn(), transcript = vi.fn();
+    render(<RealtimeVoiceBar fullscreen gift conversationId="sohbet" onTranscript={transcript}
+      onContinueWriting={write} onEnded={ended} deps={view.deps} />);
+    const button = await screen.findByRole("button", { name: "Yazıyla devam et" });
+    expect(screen.getByRole("button", { name: "Kapat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(write).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledWith({ conversationId: "sohbet", seconds: 0, reason });
+    expect(ended).not.toHaveBeenCalled();
+    expect(transcript).not.toHaveBeenCalled();
+    expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+    expect(view.calls).toHaveLength(0);
+  });
+
+  it("mikrofon hatasında Kapat, yazıya geçmeyi tetiklemez", async () => {
+    const view = makeVoiceClient({ micError: "NotFoundError" });
+    const write = vi.fn(), ended = vi.fn();
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onContinueWriting={write} onEnded={ended} deps={view.deps} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Kapat" }));
+    expect(ended).toHaveBeenCalledWith({ conversationId: null, seconds: 0, reason: "mic_missing" });
+    expect(write).not.toHaveBeenCalled();
     expect(view.calls).toHaveLength(0);
   });
 

@@ -27,7 +27,9 @@ export function PlusSheet({
   returnFocusRef,
   onNavigate,
   onSend,
+  general,
 }: {
+  general?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lastPrepId: string | null;
@@ -47,7 +49,7 @@ export function PlusSheet({
 
   // Uygulamada (10 Aralık 2026, PR-6) üretim satırları önce "Ne hakkında olsun?" akışını açar.
   const native = useNativeApp();
-  const groups = plusGroups(lastPrepId, { flow: native });
+  const groups = plusGroups(lastPrepId, { flow: native, general });
   const row = (item: PlusItem, featured: boolean, groupId: string) => {
     const SendIcon = groupId === "gonder" ? SEND_ICON[item.id as keyof typeof SEND_ICON] : null;
     const StudioIcon = item.icon ? ICON_3D_LINE[item.icon] : item.id === BOARD_PLUS_ITEM_ID ? Presentation : null;

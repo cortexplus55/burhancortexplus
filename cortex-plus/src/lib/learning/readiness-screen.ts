@@ -128,6 +128,7 @@ export function buildReadinessScreen(input: {
    */
   ranked?: FinalTopicRank[];
   plannedTopics: string[];
+  verifiedExamTopics?: readonly string[] | null;
   mastery: TopicMasterySnapshot[];
   openMissesByTopic: { topic: string; count: number }[];
   /** Bütün açık yanılgılar (liste en yeni 40'ı taşır); verilmezse listeden toplanır. */
@@ -177,14 +178,15 @@ export function buildReadinessScreen(input: {
     };
     const open = misses.get(normalizeTopicKey(label)) ?? 0;
     const view = topicMasteryView(snapshot, target);
+    const provisional = view.badge === "learned" && (!snapshot.policy?.delayedTransfer || open > 0);
     return {
       topic: label,
       state: view.state,
       pct: view.percent,
       detail: detailFor(snapshot, open),
-      badge: view.badge,
-      badgeLabel: view.label,
-      tone: view.tone,
+      badge: provisional ? "developing" : view.badge,
+      badgeLabel: provisional ? "Pekiştir" : view.label,
+      tone: provisional ? "cobalt" : view.tone,
       trap: snapshot.policy?.guidance === "illusion_of_competence",
     };
   });
@@ -195,6 +197,8 @@ export function buildReadinessScreen(input: {
     programPct: program.pct,
     topics: input.mastery,
     plannedTopicKeys: planned,
+    verifiedExamTopics: input.verifiedExamTopics,
+    openMisconceptionsKnown: input.openMisconceptionsTotal != null,
     mockScorePct: input.mockScorePct,
     targetScore: input.targetScore,
     openMisconceptions,
@@ -247,6 +251,15 @@ export function buildReadinessScreen(input: {
     lead = left.length
       ? `${left.join(", ")}. Etkinlik bitirmek tek başına hazır olmak değildir.`
       : verdict.label;
+  }
+
+  if (!ready && (openMisconceptions > 0 || readyTopics.length > 0)) {
+    headline = openMisconceptions === 0 && topics.length === 1 && readyTopics.length
+      ? topics[0]!.topic + " konusunda hedefi geçtin"
+      : "Çalışma özeti";
+    lead = openMisconceptions > 0
+      ? openMisconceptions + " açık yanılgı yeniden kontrol edilmeli."
+      : "Kalıcılığı görmek için başka bir gün yeni sorularla tekrar dene.";
   }
 
   const actions: ReadinessAction[] = [];
@@ -304,7 +317,7 @@ export function buildReadinessScreen(input: {
     trap: trapCount
       ? { count: trapCount, line: REPORT_CARD_COPY.trapLine(trapCount), action: { label: REPORT_CARD_COPY.trapAction, href: targetedHref } }
       : null,
-    net: input.net ?? null,
+    net: ready ? input.net ?? null : null,
     bar,
   };
 }

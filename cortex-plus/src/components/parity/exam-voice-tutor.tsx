@@ -29,7 +29,12 @@ import { ExternalAnchor } from "@/components/ui/external-anchor";
 /** `source`: sunucunun bastığı kaynak işareti; modele geri gönderilmez, seslendirilmez. */
 type Msg = { role: "user" | "assistant"; content: string; source?: string };
 
-export function ExamVoiceTutor({
+/** A new lesson must never inherit the previous learner turn or its microphone. */
+export function ExamVoiceTutor(props: Parameters<typeof VoiceSession>[0]) {
+  return <VoiceSession key={JSON.stringify([props.prepId, props.nodeId, props.kind])} {...props} />;
+}
+
+function VoiceSession({
   prepId,
   nodeId,
   kind,
@@ -70,6 +75,11 @@ export function ExamVoiceTutor({
   const serverVoice = useRef<boolean | null>(null);
   const stopped = useRef(false);
   const paused = useRef(false);
+  const turnAbort = useRef<AbortController | null>(null);
+  const localVoice = useRef<SpeechSynthesisVoice | null>(null);
+  const [safety, setSafety] = useState<string | null>(null);
+  const [complete, setComplete] = useState(false);
+  const draftInFlight = useRef("");
   const speechAbort = useRef<AbortController | null>(null);
   const speakGen = useRef(0);
   const [endOpen, setEndOpen] = useState(false);
@@ -81,8 +91,12 @@ export function ExamVoiceTutor({
     stopSpeech();
     voiceRef.current?.stop();
     voiceRef.current = null;
-    browserRecRef.current?.stop();
+    const recognition = browserRecRef.current;
     browserRecRef.current = null;
+    if (recognition) {
+      recognition.onresult = recognition.onerror = recognition.onend = null;
+      try { recognition.stop(); } catch { /* Oturum zaten bitmiş olabilir. */ }
+    }
     const recorder = recRef.current;
     recRef.current = null;
     recorder?.cancel();
@@ -97,16 +111,31 @@ export function ExamVoiceTutor({
   }, [cutSpeech]);
 
   useEffect(() => {
+    let mounted = true;
     stopped.current = false;
-    void turn([]);
-    return () => {
+    // React'in deneme bağlamasında ilk mesajı iki kez göndermeyelim.
+    queueMicrotask(() => {
+      if (mounted) void turn([]);
+    });
+    const suspend = () => {
+      if (!document.hidden || paused.current || stopped.current) return;
       stopped.current = true;
-      speakGen.current += 1;
-      speechAbort.current?.abort();
-      stopSpeech();
-      voiceRef.current?.stop();
-      browserRecRef.current?.stop();
-      recRef.current?.cancel();
+      turnAbort.current?.abort();
+      turnAbort.current = null;
+      const draft = draftInFlight.current;
+      if (draft) setTyped(value => value || draft);
+      draftInFlight.current = "";
+      cutSpeech();
+      setCaption("Durduruldu.");
+    };
+    document.addEventListener("visibilitychange", suspend);
+    return () => {
+      mounted = false;
+      stopped.current = true;
+      turnAbort.current?.abort();
+      turnAbort.current = null;
+      document.removeEventListener("visibilitychange", suspend);
+      cutSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -118,61 +147,100 @@ export function ExamVoiceTutor({
   }, [kind, openEndDialog]);
 
   async function turn(history: Msg[], userLine?: string) {
-    if (stopped.current || paused.current) return;
+    if (stopped.current || paused.current || complete || turnAbort.current) return;
+    if (userLine && userLine.length > 2000) {
+      setPhase("idle");
+      setCaption("Yanıtı iki kısa parçaya ayırıp tekrar dener misin?");
+      setTyped(userLine);
+      return;
+    }
     const nextHistory = userLine
       ? [...history, { role: "user" as const, content: userLine }]
       : history;
-    if (userLine) setMessages(nextHistory);
+    const controller = new AbortController();
+    turnAbort.current = controller;
+    draftInFlight.current = userLine ?? "";
+    const current = () => turnAbort.current === controller && !stopped.current;
+    const restore = (message: string) => {
+      setPhase("idle");
+      setCaption(message);
+      if (userLine) setTyped(draft => draft || userLine);
+    };
+    const deadline = window.setTimeout(() => {
+      if (!current()) return;
+      turnAbort.current = null;
+      draftInFlight.current = "";
+      controller.abort();
+      restore("Yanıt gecikti. Tekrar deneyebilirsin.");
+    }, 90_000);
+    setSafety(null);
     setPhase("thinking");
     setCaption("Eğitmen düşünüyor…");
     try {
       const res = await fetch("/api/learning/exam-prep/voice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
-          prepId,
-          nodeId,
-          kind,
-          topicLabel,
-          difficulty,
+          prepId, nodeId, kind, topicLabel, difficulty,
           ...(kind === "oral" && teacherStyle ? { teacherStyle } : {}),
-          messages: nextHistory.map(({ role, content }) => ({ role, content })),
+          // Sunucu en fazla 20 mesaj alır. Tam transkript yalnız bu oturumda kalır.
+          messages: nextHistory.slice(-20).map(({ role, content }) => ({ role, content })),
         }),
       });
+      if (!current()) return;
       if (res.status === 402) {
         setPaywall(true);
+        restore("Kullanım hakkı yetersiz.");
+        return;
+      }
+      const payload = await res.json().catch(() => null);
+      if (!current()) return;
+      if (!res.ok && (payload?.code === "safety_support" || payload?.code === "safety_block") &&
+          typeof payload.message === "string" && payload.message.trim()) {
+        // Engellenen içerik sonraki turda geçmiş olarak tekrar gönderilmez.
+        setSafety(payload.message);
+        setCaption(payload.message);
         setPhase("idle");
         return;
       }
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(payload.error ?? "Eğitmen yanıt veremedi.");
-        setPhase("idle");
+      const reply = typeof payload?.reply === "string" ? payload.reply.trim() : "";
+      if (!res.ok || !reply) {
+        const notice = payload?.error === "source_unavailable"
+          ? "Ders kaynağını şu anda açamıyorum. Biraz sonra tekrar dene."
+          : "Eğitmen yanıt veremedi. Tekrar deneyebilirsin.";
+        toast.error(notice);
+        restore(notice);
         return;
       }
-      if (stopped.current) return;
-      const reply = String(payload.reply ?? "");
       const source = typeof payload.source === "string" ? payload.source : undefined;
       const withReply = [...nextHistory, { role: "assistant" as const, content: reply, ...(source ? { source } : {}) }];
       setMessages(withReply);
+      if (payload.done) setComplete(true);
       // Bitirme penceresi açıkken yanıt kayda geçer ama ses başlamaz.
       if (paused.current) return;
       void speak(reply, () => {
-        if (payload.done) {
+        if (payload.done || payload.pause) {
           setPhase("idle");
-          setCaption("Oturum bitti.");
+          setCaption(payload.done ? "Oturum bitti." : "Durduruldu.");
           return;
         }
         void listen(withReply);
       });
     } catch {
+      if (!current()) return;
+      restore("Bağlantı hatası. Tekrar deneyebilirsin.");
       toast.error("Bağlantı hatası.");
-      setPhase("idle");
+    } finally {
+      window.clearTimeout(deadline);
+      if (turnAbort.current === controller) {
+        turnAbort.current = null;
+        draftInFlight.current = "";
+      }
     }
   }
 
-  // Eğitmenin sesi sunucudan geliyor; cihazda Türkçe ses olmaması artık
-  // dersi sessiz bırakmıyor. Sunucu sesi premium — gelmezse tarayıcıya düşüyoruz.
+  // Ses kaynağını oturum boyunca koru. İlk açılışta yerel ses de kullanılabilir.
   function speechEnded() {
     return stopped.current || paused.current;
   }
@@ -188,75 +256,82 @@ export function ExamVoiceTutor({
     speechAbort.current = controller;
     const stale = () => speechEnded() || gen !== speakGen.current;
 
-    const handle = await speakFromServer(
-      text,
-      "ada",
-      () => {
-        voiceRef.current = null;
-        if (!stale()) onEnd();
-      },
-      controller.signal,
-    );
-    if (stale()) {
-      handle?.stop();
-      return;
+    const ended = () => {
+      if (stale()) return;
+      window.clearTimeout(speechDeadline);
+      speakGen.current += 1;
+      voiceRef.current = null;
+      onEnd();
+    };
+    const failed = () => {
+      if (stale()) return;
+      speakGen.current += 1;
+      controller.abort();
+      if (serverVoice.current === false) stopSpeech();
+      voiceRef.current = null;
+      setPhase("idle");
+      setCaption("Ses kesildi. Yazılı yanıtı okuyup devam edebilirsin.");
+    };
+    // Bazı WebView sürümleri ses çıkışı kaybolduğunda ne onend ne de onerror yollar.
+    const speechDeadline = window.setTimeout(failed, 120_000);
+    controller.signal.addEventListener("abort", () => window.clearTimeout(speechDeadline), { once: true });
+    // İlk başarılı kanal sabittir. Sonraki ağ hatası konuşmacıyı değiştirmesin.
+    if (serverVoice.current !== false) {
+      const handle = await speakFromServer(text, "ada", ended, controller.signal, failed).catch(() => null);
+      if (stale()) {
+        handle?.stop();
+        return;
+      }
+      if (handle) {
+        serverVoice.current = true;
+        voiceRef.current = handle;
+        return;
+      }
+      if (serverVoice.current) return failed();
+      serverVoice.current = false;
     }
-    // İlk denemenin sonucu kulakları da belirliyor: sunucu sesi varsa sunucu
-    // çözümlemesi de vardır. Böylece premium bilgisini prop olarak taşımaya
-    // gerek kalmıyor ve iki taraf hep aynı sistemde kalıyor.
-    serverVoice.current = Boolean(handle);
-    if (handle) {
-      voiceRef.current = handle;
-      return;
-    }
-
     speakTurkish(text, {
+      localOnly: true,
+      localVoice,
       cancelled: stale,
-      onEnd: () => {
-        if (!stale()) onEnd();
-      },
-      // Konuşamadıysak da akış tıkanmasın; sıradaki adıma geçiyoruz.
-      onError: () => {
-        if (!stale()) onEnd();
-      },
+      onEnd: ended,
+      onError: failed,
+      onInterrupted: failed,
     });
   }
 
   /** Ücretsiz taraf: tarayıcının kendi tanıma API'si. Bize maliyeti yok. */
   function listenInBrowser(history: Msg[]) {
-    const rec = createRecognizer();
+    let rec: ReturnType<typeof createRecognizer>;
+    try { rec = createRecognizer(); } catch { rec = null; }
     if (!rec) {
       setPhase("idle");
       setCaption("Sesli yanıt bu tarayıcıda yok; yazarak sürebilirsin.");
       return;
     }
-    browserRecRef.current?.stop();
+    const current = () => browserRecRef.current === rec && !speechEnded();
     browserRecRef.current = rec;
     setPhase("listening");
     setCaption("Seni dinliyorum…");
     rec.onresult = (event) => {
+      if (!current()) return;
       const last = event.results[event.results.length - 1];
       const transcript = last?.[0]?.transcript?.trim() ?? "";
       if (transcript) setCaption(transcript);
-      const isFinal =
-        typeof (last as { isFinal?: boolean })?.isFinal === "boolean"
-          ? Boolean((last as { isFinal?: boolean }).isFinal)
-          : transcript.length > 0;
-      if (isFinal && transcript) {
-        rec.stop();
+      if (((last as { isFinal?: boolean })?.isFinal ?? true) && transcript) {
+        browserRecRef.current = null;
+        try { rec.stop(); } catch { /* Tanıma zaten durdu. */ }
         void turn(history, transcript);
       }
     };
-    rec.onerror = () => {
+    const idle = () => {
+      if (!current()) return;
+      browserRecRef.current = null;
       setPhase("idle");
       setCaption("Mikrofon durdu. Tekrar konuş veya yazarak sür.");
     };
-    try {
-      rec.start();
-    } catch {
-      setPhase("idle");
-      setCaption("Mikrofon açılamadı; yazarak sürebilirsin.");
-    }
+    rec.onerror = rec.onend = idle;
+    try { rec.start(); } catch { idle(); }
   }
 
   /**
@@ -264,7 +339,9 @@ export function ExamVoiceTutor({
    * Tarayıcı tanıma API'sinden ayrıldık: o yalnız Chrome'da çalışıyordu.
    */
   async function listen(history: Msg[]) {
-    if (stopped.current || paused.current) return;
+    if (stopped.current || paused.current || complete || turnAbort.current) return;
+    setSafety(null);
+    const gen = ++speakGen.current;
     stopSpeech();
 
     // Sunucu sesi yoksa (ücretsiz kullanıcı) sunucu çözümlemesi de yok.
@@ -284,37 +361,53 @@ export function ExamVoiceTutor({
     setCaption("Seni dinliyorum…");
 
     const recorder = await startRecording({
-      onAutoStop: () => void finishListening(history),
-    });
+      onAutoStop: () => {
+        if (gen === speakGen.current) void finishListening(history);
+      },
+    }).catch(() => null);
+    if (speechEnded() || gen !== speakGen.current) {
+      recorder?.cancel();
+      return;
+    }
     if (!recorder) {
       setPhase("idle");
       setCaption("Mikrofon açılamadı; yazarak da sürebilirsin.");
-      return;
-    }
-    if (stopped.current || paused.current) {
-      recorder.cancel();
       return;
     }
     recRef.current = recorder;
   }
 
   async function finishListening(history: Msg[]) {
+    if (browserRecRef.current) {
+      try { browserRecRef.current.stop(); } catch { cutSpeech(); }
+      return;
+    }
     const recorder = recRef.current;
-    if (!recorder || stopped.current || paused.current) return;
+    if (stopped.current || paused.current) return;
+    if (!recorder) {
+      // Kullanıcı mikrofon izni beklenirken bitirdi. Geç açılan kaydı iptal et.
+      cutSpeech();
+      return;
+    }
+    const gen = ++speakGen.current;
     recRef.current = null;
 
     setPhase("thinking");
     setCaption("Anlıyorum…");
-    const blob = await recorder.stop();
-    if (stopped.current || paused.current) return;
+    const blob = await recorder.stop().catch(() => null);
+    if (speechEnded() || gen !== speakGen.current) return;
     if (!blob) {
       setPhase("idle");
       setCaption("Sesini alamadım. Tekrar dene veya yazarak sür.");
       return;
     }
 
-    const text = await transcribe(blob);
-    if (stopped.current || paused.current) return;
+    const controller = new AbortController();
+    speechAbort.current = controller;
+    const deadline = window.setTimeout(() => controller.abort(), 30_000);
+    const text = await transcribe(blob, controller.signal).catch(() => null);
+    window.clearTimeout(deadline);
+    if (speechEnded() || gen !== speakGen.current) return;
     if (!text) {
       setPhase("idle");
       setCaption("Söylediğini çözemedim. Tekrar dene veya yazarak sür.");
@@ -325,7 +418,18 @@ export function ExamVoiceTutor({
     void turn(history, text);
   }
 
+  function resumeListening() {
+    if (paused.current || complete || turnAbort.current) return;
+    stopped.current = false;
+    void listen(messages);
+  }
+
   function stopAll() {
+    const draft = draftInFlight.current;
+    if (draft) setTyped(value => value || draft);
+    draftInFlight.current = "";
+    turnAbort.current?.abort();
+    turnAbort.current = null;
     stopped.current = true;
     cutSpeech();
     setCaption("Durduruldu.");
@@ -333,7 +437,7 @@ export function ExamVoiceTutor({
 
   function sendTyped() {
     const text = typed.trim();
-    if (!text || phase === "thinking") return;
+    if (!text || text.length > 2000 || phase === "thinking" || paused.current || complete || turnAbort.current) return;
     // "Durdur"dan sonra da yazılabilsin: konuşma kesilir, oturum sürer.
     stopped.current = false;
     paused.current = false;
@@ -359,7 +463,7 @@ export function ExamVoiceTutor({
         autoComplete="off"
         maxLength={1200}
       />
-      <button type="submit" className="cp-exam-continue" disabled={!typed.trim() || phase === "thinking"}>
+      <button type="submit" className="cp-exam-continue" disabled={!typed.trim() || typed.trim().length > 2000 || phase === "thinking" || complete}>
         Gönder
       </button>
     </form>
@@ -367,6 +471,8 @@ export function ExamVoiceTutor({
 
   function confirmEnd() {
     // Bitiş duraklatma değil. Geç gelen sunucu sesi de onEnd de yok sayılır.
+    turnAbort.current?.abort();
+    turnAbort.current = null;
     stopped.current = true;
     paused.current = true;
     cutSpeech();
@@ -374,6 +480,7 @@ export function ExamVoiceTutor({
   }
 
   if (kind === "oral") {
+    const fallback = phase === "idle" && caption.startsWith("Ses kesildi") ? messages.at(-1)?.content : null;
     return (
       <section className="cp-oral cp-oral-live">
         <header className="cp-oral-bar">
@@ -394,25 +501,22 @@ export function ExamVoiceTutor({
             className={`cp-tutor-orb cp-oral-orb ${phase === "speaking" ? "is-talk" : ""} ${phase === "listening" ? "is-listen" : ""}`}
             aria-hidden
           />
-          <p className="cp-oral-status">{oralLiveStatus(phase, caption)}</p>
+          <p className="cp-oral-status">{safety ?? fallback ?? oralLiveStatus(phase, caption)}</p>
           {phase === "listening" ? (
             <button type="button" className="cp-oral-textbtn" onClick={() => void finishListening(messages)}>
               Bitirdim
             </button>
           ) : null}
-          {phase === "idle" ? (
+          {phase === "idle" && !complete ? (
             <button
               type="button"
               className="cp-oral-textbtn"
-              onClick={() => {
-                paused.current = false;
-                void listen(messages);
-              }}
+              onClick={resumeListening}
             >
               Tekrar konuş
             </button>
           ) : null}
-          {phase !== "speaking" ? typedForm : null}
+          {phase !== "speaking" && !complete ? typedForm : null}
         </div>
         <button type="button" className="cp-oral-end" onClick={openEndDialog}>
           Sınavı bitir
@@ -425,6 +529,11 @@ export function ExamVoiceTutor({
               stopped.current = false;
               paused.current = false;
               setEndOpen(false);
+              if (complete || safety) return;
+              if (turnAbort.current) {
+                setPhase("thinking");
+                return;
+              }
               const last = [...messages].reverse().find((message) => message.role === "assistant");
               if (!last?.content) return;
               void speak(last.content, () => {
@@ -493,7 +602,7 @@ export function ExamVoiceTutor({
           <button
             type="button"
             className="cp-exam-continue cp-exam-continue--primary"
-            onClick={() => void listen(messages)}
+            onClick={resumeListening}
           >
             Konuş
           </button>

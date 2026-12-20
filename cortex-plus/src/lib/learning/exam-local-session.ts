@@ -1,4 +1,5 @@
 import "server-only";
+import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
 import { STUDY_TOOL_LOCK_COPY } from "@/lib/learning/study-tools";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
@@ -14,11 +15,12 @@ import {
 } from "@/lib/learning/focused-practice";
 import {
   FINAL_CHECK_LIMIT,
-  FINAL_CHECK_MIN,
-  finalCardTopics,
+  insufficientFinal,
+  validFinalQuestions,
   finalCheckPerTopic,
   finalCheckSelection,
 } from "@/lib/learning/final-block";
+import { nearDuplicate } from "@/lib/learning/item-dedup";
 import { loadPreviousItems } from "@/lib/learning/previous-items";
 import { buildReadinessScreen } from "@/lib/learning/readiness-screen";
 import { examPrepNewMockHref, examPrepRestudyHref, examPrepTargetedReviewHref } from "@/lib/learning/exam-prep-hrefs";
@@ -406,6 +408,7 @@ export async function buildLocalSessionPayload(
     if (openTotal == null) throw new Error("tracking_read_failed");
     // "Hazırsın" önerisi final adımlarıyla aynı seçiciden (Paket I #8): en düşük ölçülen başarı, en çok açık yanlış.
     const screen = buildReadinessScreen({
+      verifiedExamTopics: verifiedExamTopics(input.learningPreferences),
       ranked: rankFinalStepTopics({
         plannedTopics: topicLabels,
         mastery,
@@ -465,73 +468,45 @@ export async function buildLocalSessionPayload(
   // olmayan konu anında üretilir (`fill`).
   if (input.kind === "final_check") {
     const order = [...rankedWeak, ...topicLabels];
-    const pool = [...lessonQuestions, ...missedQuestions].map((question) => rewordPracticeQuestion(question, language));
+    const unavailable = (history = false): LocalSessionPlan => ({ action: "serve", payload: insufficientFinal(history) });
+    if (attemptsRes.error || topicsRes.error || lessonsRes.error || !topicLabels.length) return unavailable(true);
     const seenStems = await loadPreviousItems(service, {
-      userId: input.userId,
-      prepId: input.prepId,
-      kind: "quiz",
-    }).catch(() => [] as string[]);
-    const selection = finalCheckSelection(
-      order.length ? order : [input.prepTitle],
-      pool,
-      FINAL_CHECK_LIMIT,
-      seenStems,
-    );
-    // Hazır soru yalnız her konuyu kapsıyorsa servis edilir (30 Ekim 2026, Paket I #8). Önceden tek hazır soru
-    // bile yetiyordu: havuzda yalnız zayıf iki konunun sorusu olan son kontrol 5 soruyu o iki konudan soruyordu.
-    // Eksik konu varsa hazır sorular tohum olur, eksik konulara konu başına bir soru yazılır.
-    // 29 Kasım 2026 (canlı denetim): her konu kapsansa da set en az FINAL_CHECK_MIN soru olur; tek konulu hazırlık
-    // 1 soruyla bitiyordu. Eksik soru eksik konulara (yoksa bütün konulara) paylaştırılarak üretilir.
-    if (selection.questions.length && !selection.missingTopics.length && !selection.shortBy) {
+      userId: input.userId, prepId: input.prepId, kind: "final_check",
+    }).catch(() => null);
+    if (!seenStems) return unavailable(true);
+
+    // Önce asıl kökü, sonra ekrana çıkacak biçimi denetle. Eski yanlışlar
+    // odaklı pratiğe aittir. Yeniden yazım eski bir ölçümü bağımsız yapmaz.
+    const history = [...seenStems];
+    const fresh: QuizQuestion[] = [];
+    for (const question of lessonQuestions) {
+      const shown = rewordPracticeQuestion(question, language);
+      if (seenStems.some((stem) => nearDuplicate(question.text, stem))) {
+        history.push(shown.text);
+      } else {
+        fresh.push(shown);
+      }
+    }
+    const selection = finalCheckSelection(order, validFinalQuestions(fresh), FINAL_CHECK_LIMIT, history);
+    if (!selection.missingTopics.length && !selection.shortBy) {
       return {
         action: "serve",
-        payload: { type: "quiz", practice: input.kind, reused: true, questions: selection.questions, uncoveredTopics: [] },
+        payload: { type: "quiz", practice: input.kind, questions: selection.questions, uncoveredTopics: [], freshFinal: true },
       };
     }
-    if (selection.questions.length) {
-      const fillTopics = selection.missingTopics.length ? selection.missingTopics : selection.topics;
-      const missingTotal = Math.max(selection.missingTopics.length, selection.shortBy);
-      return {
-        action: "generate",
-        topics: fillTopics,
-        fill: {
-          seed: selection.questions,
-          perTopic: finalCheckPerTopic(missingTotal, fillTopics.length),
-          previousStems: [...seenStems, ...selection.questions.map((question) => question.text)],
-        },
-      };
+    // Eski beşli yedeğin yerine ek üretim isteği başlatma.
+    if (!selection.questions.length && (lessonQuestions.length || missedQuestions.length)) {
+      return unavailable();
     }
-    if (pool.length >= FINAL_CHECK_MIN) {
-      return {
-        action: "serve",
-        payload: {
-          type: "quiz",
-          practice: input.kind,
-          reused: true,
-          questions: pool.slice(0, 5),
-          uncoveredTopics: [],
-        },
-      };
-    }
-    const fallbackTopics = finalCardTopics(
-      topicLabels.map((label) => ({ label, confidence: confidenceFor(mastery, label) })),
-      2,
-    );
-    const fillTopics = selection.missingTopics.length
-      ? selection.missingTopics
-      : fallbackTopics.length
-        ? fallbackTopics
-        : topicLabels.slice(0, 2);
-    // Havuzun konusu tutmayan birkaç sorusu tohum olur; set yine en az FINAL_CHECK_MIN soruya üretimle tamamlanır
-    // (29 Kasım 2026: tek konulu hazırlıkta havuz boşken konu başına 1 soru = 1 soruluk son kontrol).
-    const seed = [...selection.questions, ...pool.slice(0, FINAL_CHECK_MIN - selection.questions.length)];
+    const fillTopics = selection.missingTopics.length ? selection.missingTopics : selection.topics;
+    if (!fillTopics.length) return unavailable();
     return {
       action: "generate",
       topics: fillTopics,
       fill: {
-        seed,
-        perTopic: finalCheckPerTopic(Math.max(fillTopics.length, FINAL_CHECK_MIN - seed.length), fillTopics.length),
-        previousStems: [...seenStems, ...seed.map((question) => question.text)],
+        seed: selection.questions,
+        perTopic: finalCheckPerTopic(Math.max(selection.missingTopics.length, selection.shortBy), fillTopics.length),
+        previousStems: history,
       },
     };
   }

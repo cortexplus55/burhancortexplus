@@ -17,6 +17,11 @@ export function SaveStatus({ life }: { life: NodeLifecycle }) {
     <>
       {/* Kayıt durumu (30 Ekim 2026): "kaydediliyor" yazısı her terminal sonuçta kalkar; düşen
           kaydın düğmesi kilitlenmez. Cevaplar bu arada tarayıcı taslağında. */}
+      {life.resumeFailed ? <div role="alert">
+        Oturum açılamadı. <button type="button" onClick={life.retryResume}>Oturumu yeniden yükle</button>
+      </div> : null}
+      {life.unsavedCount > 0 && !pendingSaves && !saveError && stage === "play" ?
+        <p role="status">Kaydedilmemiş değişiklik var.</p> : null}
       {pendingSaves > 0 && !saveError && stage === "play" ? <p role="status" className="text-sm">Cevapların kaydediliyor…</p> : null}
       {draftRestored > 0 && stage === "play" ? (
         <p role="status" className="text-sm">Kaydedilmemiş cevapların geri yüklendi.</p>

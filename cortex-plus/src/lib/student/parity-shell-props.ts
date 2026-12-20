@@ -8,6 +8,7 @@ import { getUserStreakState } from "@/lib/streak/record-activity";
 import { loadPromoCampaign } from "@/lib/student/promo-campaign";
 import { loadRecentConversations } from "@/lib/student/recent-conversations";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
+import { uploadRoot } from "@/lib/learning/local-practice/uploads";
 import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -86,6 +87,7 @@ export async function loadParityShellProps(
     promo,
     recentConversations,
     // Soru çubuğunun öğretmen adı (11 Aralık 2026): oturum belirtecindeki seçim (ağ isteği yok).
+    generalUpload: !!uploadRoot(),
     teacherCharacterName: teacherCharacter(teacherCharacterFromMetadata(sessionData?.session?.user?.user_metadata)).name,
     planV2,
     usage: usageV2 ? await loadUsageUi(userId, account) : null,

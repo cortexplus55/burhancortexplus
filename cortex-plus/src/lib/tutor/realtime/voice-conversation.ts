@@ -165,6 +165,7 @@ export class VoiceConversation {
       },
       onSkip: (key) => {
         const now = this.options.now();
+        this.pacer.audioStopped(now);
         this.settleSentence(key, now);
         this.pacer.reveal(key, now);
         if (!this.ttsNoticeShown) {
@@ -491,11 +492,12 @@ export class VoiceConversation {
     const parts = pending?.parts ?? [];
     const clientTiming = this.lastTiming;
     this.lastTiming = null;
+    const speed = this.options.speed();
     for (let attempt = 1; attempt <= VOICE_TURN_TRIES; attempt += 1) {
       const form = new FormData();
       form.set("sessionId", this.options.sessionId);
       form.set("kind", kind);
-      form.set("speed", String(this.options.speed()));
+      form.set("speed", String(speed));
       if (this.options.streamAudio && this.options.sink.playStream) form.set("stream", "1");
       form.set("history", JSON.stringify(history));
       form.set("priorText", JSON.stringify(parts.filter((part) => part.text !== null).map((part) => part.text)));
@@ -510,6 +512,16 @@ export class VoiceConversation {
       if (clientTiming && attempt === 1) form.set("clientTiming", JSON.stringify(flattenTiming(clientTiming)));
       active.sentAt = this.options.now();
       let received = 0;
+      // Sunucu turu 60 saniyede keser. Okuma hiç dönmezse aynı sözü ikinci kez
+      // göndermeden öğretmenin ve sessizlik sayacının önünü aç.
+      const timeout = setTimeout(() => {
+        if (active.done || !this.owns(active)) return;
+        active.controller.abort();
+        this.options.callbacks.retrying(false);
+        this.options.callbacks.researching(false);
+        if (this.probe === active) this.resumeAfterProbe(active, "noise");
+        else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
+      }, 62_000);
       try {
         await postVoiceTurn({
           fetch: this.options.fetch,
@@ -521,6 +533,7 @@ export class VoiceConversation {
             this.onEvent(active, event);
           },
         });
+        if (active.controller.signal.aborted) return;
         this.options.callbacks.retrying(false);
         break;
       } catch (error) {
@@ -536,7 +549,10 @@ export class VoiceConversation {
           return;
         }
         // Akış yarıda koptu: gelen kısım kalır (söylenen tekrar edilmesin).
-        if (received > 0) break;
+        if (received > 0) {
+          this.options.callbacks.retrying(false);
+          break;
+        }
         if (attempt < VOICE_TURN_TRIES) {
           this.options.callbacks.retrying(true);
           await (this.options.sleep ?? defaultSleep)(600 * attempt);
@@ -548,12 +564,34 @@ export class VoiceConversation {
         if (this.probe === active) this.resumeAfterProbe(active, "noise");
         else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
         return;
+      } finally {
+        clearTimeout(timeout);
       }
     }
+    // Yoklamanın dökümü gelmeden bağlantı kapandı. Bekleyen öğretmeni bırak.
+    if (this.probe === active) {
+      this.resumeAfterProbe(active, "noise");
+      return;
+    }
     if (this.active !== active) return;
+    // The response can end mid-sentence, even with a clean HTTP EOF. Only
+    // close pending items. Never replay already delivered audio.
+    if (!active.done) {
+      this.options.callbacks.researching(false);
+      this.finishAudio(active);
+      this.options.callbacks.notice(VOICE_TURN_ERROR_MESSAGE.busy);
+    }
     active.done = true;
     active.reply.done = true;
     this.queueIdle();
+  }
+
+  // Sırası gelen metinler eksik ses yüzünden beklemesin. Kuyruk tamamlanmış,
+  // çalan ve sırada bekleyen kayıtları zaten yok sayar.
+  private finishAudio(active: Active): void {
+    for (const stream of active.streams.values()) stream.end(true);
+    active.reply.sentences.forEach((_, index) =>
+      this.queue.push(index, sentenceId(active.reply.id, index), null));
   }
 
   private owns(active: Active): boolean {
@@ -580,6 +618,7 @@ export class VoiceConversation {
   }
 
   private failTurn(active: Active, message: string): void {
+    this.finishAudio(active);
     this.options.callbacks.notice(message);
     active.done = true;
     active.reply.done = true;
@@ -603,7 +642,9 @@ export class VoiceConversation {
   }
 
   private onEvent(active: Active, event: VoiceTurnEvent): void {
+    if (active.done || active.controller.signal.aborted) return;
     if (this.probe === active) {
+      if (event.t === "done") return this.resumeAfterProbe(active, "noise");
       // Yoklama: ilk olay yazıya dökümdür. Söz değilse öğretmen sürdürür; sözse araya girme kesinleşir.
       if (event.t === "stt" && event.ignored) {
         this.resumeAfterProbe(active, event.ignored);
@@ -664,7 +705,7 @@ export class VoiceConversation {
         const stream = active.streams.get(event.index);
         if (stream) {
           // Akışlı cümle: ses zaten parça parça geldi; bu olay bitişi bildirir.
-          stream.end();
+          stream.end(event.failed === true);
           break;
         }
         const id = sentenceId(active.reply.id, event.index);
@@ -686,6 +727,7 @@ export class VoiceConversation {
         this.options.callbacks.timing?.(this.lastTiming);
         break;
       case "done":
+        this.finishAudio(active);
         active.done = true;
         active.reply.done = true;
         this.options.callbacks.researching(false);

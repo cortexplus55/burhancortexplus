@@ -247,7 +247,7 @@ const HISTORY_ORAL = (count: number) => ({
   })),
 });
 
-function resumed(attemptId: string, payload: Body, extra: Body = {}): Reply {
+function resumed(attemptId: string, payload: Body, extra: Body = {}) {
   return {
     data: { ok: true, resumed: true, attemptId, generationId: `${attemptId}-gen`, contentVersion: 1, payload, answers: {}, ...extra },
   };
@@ -339,12 +339,12 @@ describe("(2) doğru/yanlış · Biyoloji: üç yeniden deneme de düşer", () =
     useFakeClock();
     const net = fakeFetch((body, call) => {
       if (body.action === "resume" && body.attemptId) {
-        return { data: { ok: true, active: true, grading: false, attemptId: "bio-2", generationId: "bio-2-gen", contentVersion: 7 } };
+        return { data: { ok: true, active: true, grading: false, attemptId: "bio-2", generationId: "bio-2-gen", answers: { "0": false }, contentVersion: 7 } };
       }
       if (body.action === "resume") return resumed("bio-2", BIOLOGY_TF);
       if (body.action === "save") {
         if (call === 1) return "hang";
-        if (body.contentVersion !== 7) return { status: 409, data: { error: "stale_version" } };
+        if (body.contentVersion !== 7) return { status: 409, data: { code: "stale_version", error: "Kayıt değişti." } };
         return { data: { ok: true, contentVersion: 8 } };
       }
       return { data: {} };
@@ -735,4 +735,43 @@ describe("(5) rota: sözlü bitirme 'grading' döner, notlandırma yanıttan son
     expect(mocks.generate).toHaveBeenCalledTimes(2);
     expect(rpc.mock.calls.filter(([name]) => name === "complete_exam_prep_node")).toHaveLength(1);
   });
+});
+
+it("geç onay, yeni cevap ve yalnız imleç değişimini silmez", () => {
+  const storage = window.localStorage;
+  const receipt = { generationId: "g", version: 2, cursor: 0 };
+  for (const value of ["A", "B"]) {
+    writeAttemptDraft(storage, "race", { generationId: "g", baseVersion: 1, baseAnswers: {}, answers: { "0": value }, cursor: 2 });
+    markAttemptDraftSaved(storage, "race", { "0": "A" }, Date.now(), receipt);
+    const draft = readAttemptDraft(storage, "race");
+    expect(draft?.savedAt).toBeNull();
+    const server = { generationId: "g", version: 2, answers: { "0": "A" }, cursor: 0 };
+    expect(mergeDraftIntoServer(server, draft)).toMatchObject({ answers: { "0": value }, cursor: 2 });
+    expect(mergeDraftIntoServer({ ...server, generationId: "other" }, draft).cursor).toBe(0);
+    expect(mergeDraftIntoServer({ ...server, version: 3, answers: { "0": "C" } }, draft).answers["0"]).toBe("C");
+  }
+});
+
+it("geri dönüşte eski sunucu çizimini kullanmaz, üçüncü soru korunur", async () => {
+  useFakeClock();
+  const quiz = { ...PHYSICS_QUIZ, questions: [...PHYSICS_QUIZ.questions,
+    { text: "Enerji birimi nedir?", options: ["Joule", "Metre"], correct: ["Joule"] }] };
+  const old = resumed("visit", quiz).data;
+  const net = fakeFetch((body) => body.action === "resume"
+    ? resumed("visit", quiz, { cursorIndex: 2, answers: { "0": "Pascal", "1": "Derinliğe" }, contentVersion: 3 })
+    : { data: { ok: true, contentVersion: 4 } });
+  const session = <ExamNodeSession prepId="p-visit" nodeId="n-visit" kind="quiz" prepTitle="Fizik"
+    topicLabel="Akım" resumeEnabled initialResume={old} />;
+  const first = render(session);
+  await tick();
+  expect(screen.getByText("Akım hangi birimle ölçülür?")).toBeTruthy();
+  first.unmount();
+  render(session);
+  await tick();
+  expect(screen.getByText("Enerji birimi nedir?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Joule/ }));
+  fireEvent(window, new Event("pagehide"));
+  await tick();
+  expect(net.of("save")).toMatchObject([{ prepId: "p-visit", nodeId: "n-visit", attemptId: "visit",
+    cursorIndex: 2, contentVersion: 3, answers: { "0": "Pascal", "1": "Derinliğe", "2": "Joule" } }]);
 });

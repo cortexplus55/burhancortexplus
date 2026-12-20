@@ -12,6 +12,11 @@ type VoiceEvents = {
   onError: (reason: string) => void;
 };
 
+// Bazı Android motorları yerel ayarı tr_TR, bazıları tr-TR olarak bildirir.
+export function isLocalTurkishVoice(voice: SpeechSynthesisVoice) {
+  return voice.localService && /^tr(?:[-_]|$)/i.test(voice.lang);
+}
+
 /**
  * Yalnız yerel Türkçe ses. Tek saat cihazın konuşma olaylarıdır. Kelime olayı
  * vermeyen cihazda cümle izlenir. Süre sınırları yalnız arızayı bildirir.
@@ -26,6 +31,7 @@ export function createVoicePlayer(chunks: VoiceChunk[], events: VoiceEvents) {
   let current: SpeechSynthesisUtterance | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let waiting: (() => void) | undefined;
+  let releasedAt = -Infinity;
 
   function clearWait() {
     clearTimeout(timer);
@@ -38,6 +44,7 @@ export function createVoicePlayer(chunks: VoiceChunk[], events: VoiceEvents) {
     const own = current;
     current = null;
     if (!own) return;
+    releasedAt = Date.now();
     own.onstart = own.onboundary = own.onend = own.onerror = null;
     // cancel() tüm sekmenin kuyruğunu etkiler. Yalnız kendi isteğimiz sürerken kullan.
     if (cancel) {
@@ -52,22 +59,23 @@ export function createVoicePlayer(chunks: VoiceChunk[], events: VoiceEvents) {
     events.onError(reason);
   }
 
-  function speak(afterOwnSpeech = false) {
+  function speak(retry = 0) {
     if (state !== "running" || !voice) return;
     const chunk = chunks[index];
     const base = offset;
     if (!chunk?.text.slice(base).trim()) return fail("empty");
     try {
-      // Bazı motorlarda bitiş olayı sırasında speaking henüz sıfırlanmamıştır.
-      // Yalnız kendi bitişimizden sonra bir görev bekle. Başka sesi iptal etme.
-      if (afterOwnSpeech && synth.speaking && !synth.pending && !synth.paused) {
-        timer = setTimeout(() => speak(), 0);
+      // WebView, end veya cancel sonrasında speaking değerini geç sıfırlayabilir.
+      // Yalnız kendi son sesimizin hemen ardından bekle. Başka sesi iptal etme.
+      if (synth.speaking && !synth.pending && !synth.paused &&
+        retry < 9 && Date.now() - releasedAt < 250) {
+        timer = setTimeout(() => speak(retry + 1), retry ? 32 : 0);
         return;
       }
       if (synth.speaking || synth.pending || synth.paused) return fail("busy");
       const utterance = new SpeechSynthesisUtterance(chunk.text.slice(base));
       utterance.voice = voice;
-      utterance.lang = voice.lang;
+      utterance.lang = voice.lang.replace(/_/g, "-");
       utterance.rate = rate;
       let started = false;
       let last = -1;
@@ -111,7 +119,7 @@ export function createVoicePlayer(chunks: VoiceChunk[], events: VoiceEvents) {
         index++;
         if (index < chunks.length) {
           events.onPhraseEnd();
-          return speak(true);
+          return speak();
         }
         state = "done";
         events.onEnd();
@@ -133,7 +141,7 @@ export function createVoicePlayer(chunks: VoiceChunk[], events: VoiceEvents) {
       if (!synth) return fail("unsupported");
       if (voice) return speak();
       const select = () => {
-        const local = synth.getVoices().filter(v => v.localService && /^tr(?:-|$)/i.test(v.lang));
+        const local = synth.getVoices().filter(isLocalTurkishVoice);
         voice = local[pickVoiceFor(local, readLearningPrefs().voice)];
       };
       select();

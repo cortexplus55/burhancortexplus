@@ -1,0 +1,114 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { LIVE_MODELS } from "@/lib/ai/model-retirement";
+
+// Gerçek SDK, multipart, SSE, akışlı PCM, WAV ve NDJSON. Yalnız dış taşıma
+// bellek içinde yanıtlanır. Hiçbir istek gerçek fetch veya WebSocket'e düşmez.
+function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio") {
+  vi.stubEnv("OPENAI_API_KEY", "offline-test-only");
+  vi.stubEnv("OPENAI_BASE_URL", "https://api.openai.com/v1");
+  vi.stubEnv("OPENAI_LOG", "off");
+  vi.stubEnv("OPENAI_FAILOVER", "off");
+  vi.stubEnv("OPENAI_CONTENT_MODEL", LIVE_MODELS.content);
+  vi.stubEnv("OPENAI_TTS_MODEL", LIVE_MODELS.speech);
+  vi.stubEnv("OPENAI_TTS_FALLBACK_MODEL", LIVE_MODELS.speech);
+
+  const spoken: string[] = [];
+  const sockets: { url: string; voice: string; speed: number }[] = [];
+  const uploads: { model: unknown; language: unknown; bytes: number }[] = [];
+  const chats: { model: string; stream: boolean; heard: boolean }[] = [];
+  const first = fault === "wrong-text" ? "Kırk iki değil." : "Kırk iki.";
+  const second = "Sonuç bu.";
+  class Socket {
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    text = "";
+    url: string;
+    constructor(url: string) {
+      this.url = url;
+      queueMicrotask(() => this.onopen?.());
+    }
+    close() {}
+    send(raw: string) {
+      const event = JSON.parse(raw);
+      if (event.type === "session.update") {
+        const { voice, speed } = event.session.audio.output;
+        sockets.push({ url: this.url, voice, speed });
+      } else if (event.type === "conversation.item.create") {
+        this.text = event.item.content[0].text;
+        spoken.push(this.text);
+      } else if (event.type === "response.create") {
+        const emit = (data: object) => this.onmessage?.({ data: JSON.stringify(data) });
+        // İkinci cümleyi sessiz bırakarak yalnız ilk parçayı denetleyen bir testi yakala.
+        const silent = fault === "silent" && spoken.length === 3;
+        // 24 kHz'de 100 Hz kare dalga. Genlik cümleyi tanımlar, iki parça toplam 500 ms.
+        const pcm = Buffer.alloc(12_000);
+        for (let i = 0; !silent && i < pcm.length / 2; i++) {
+          pcm.writeInt16LE((i % 240 < 120 ? 1 : -1) * spoken.length * 1_000, i * 2);
+        }
+        const delta = pcm.toString("base64");
+        emit({ type: "response.output_audio.delta", delta });
+        emit({ type: "response.output_audio.delta", delta });
+        emit({ type: "response.output_audio_transcript.done", transcript: this.text });
+        emit({ type: "response.done", response: { status: "completed", usage: { input_tokens: 8, output_tokens: 16 } } });
+      }
+    }
+  }
+  vi.stubGlobal("WebSocket", Socket);
+  const transport: typeof fetch = async (url, init) => {
+    const request = new Request(url, init);
+    if (request.url === "https://api.openai.com/v1/audio/transcriptions") {
+      const form = await request.formData();
+      const file = form.get("file");
+      if (!(file instanceof File) || file.type !== "audio/wav") throw new Error("wav_missing");
+      uploads.push({ model: form.get("model"), language: form.get("language"), bytes: file.size });
+      const answer = fault === "wrong-audio" ? "Kırk beş." : "42. " + second;
+      return Response.json({ text: uploads.length === 1 ? spoken[0] : answer });
+    }
+    if (request.url === "https://api.openai.com/v1/chat/completions") {
+      const { model, stream, messages } = await request.json();
+      chats.push({ model, stream, heard: JSON.stringify(messages).includes("Yedi kere altı") });
+      const parts = [first + " ", second].map((content) => ({ choices: [{ index: 0, delta: { content } }] }));
+      const usage = { choices: [], usage: { prompt_tokens: 70, completion_tokens: 11, total_tokens: 81 } };
+      const sse = [...parts, usage].map((p) => "data: " + JSON.stringify(p) + "\n\n").join("");
+      return new Response(sse + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+    }
+    throw new Error("unexpected_openai_request");
+  };
+  vi.stubGlobal("fetch", transport);
+  return { sockets, spoken, uploads, chats };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+it("Bilge, iki cümleyi OpenAI istemcisinden alıp sıralı tek WAV olarak doğrular", async () => {
+  const wire = installTransport();
+  const { runBilgeTurn } = await import("../live/bilge-harness");
+  const { summary, wav } = await runBilgeTurn();
+  expect(wire.sockets).toEqual(Array(3).fill({
+    url: "wss://api.openai.com/v1/realtime?model=" + LIVE_MODELS.speech, voice: "marin", speed: 1,
+  }));
+  expect(wire.chats).toEqual([{ model: LIVE_MODELS.content, stream: true, heard: true }]);
+  expect(wire.uploads).toEqual([16_044, 32_044].map((bytes) => ({ model: LIVE_MODELS.transcribe, language: "tr", bytes })));
+  expect(wire.spoken.slice(1)).toEqual(["Kırk iki.", "Sonuç bu."]);
+  expect(summary.overlap).toBe(1);
+  expect(summary.levelsDbfs[0]).toBeCloseTo(-24.29, 1);
+  expect(summary.levelsDbfs[1]).toBeCloseTo(-20.77, 1);
+  expect(summary.firstAudioMs).toBeGreaterThanOrEqual(0);
+  // 16 kHz'e dönüştürülen iki cümlede geçişten uzak birer örnek.
+  expect(wav.readInt16LE(44 + 8_060)).toBe(2_000);
+  expect(wav.readInt16LE(44 + 24_060)).toBe(3_000);
+});
+
+it.each([
+  ["silent", "bilge_silent_audio"],
+  ["wrong-text", "bilge_wrong_answer"],
+  ["wrong-audio", "bilge_wrong_answer"],
+] as const)("Bilge, %s durumunda başarılı sayılmaz", async (fault, reason) => {
+  const wire = installTransport(fault);
+  const { runBilgeTurn } = await import("../live/bilge-harness");
+  await expect(runBilgeTurn()).rejects.toThrow(reason);
+  expect(wire.uploads.length).toBe(fault === "wrong-audio" ? 2 : 1);
+});

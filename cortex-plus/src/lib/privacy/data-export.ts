@@ -1,4 +1,5 @@
 import "server-only";
+import { localDatabase } from "@/lib/learning/local-practice/gate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /*
@@ -27,6 +28,7 @@ export const DATA_EXPORT_SOURCES: Record<string, Source> = {
   hazirlikKonulari: { table: "exam_prep_topics", key: "prep" },
   dersler: { table: "exam_prep_lessons", key: "user_id" },
   etkinlikKayitlari: { table: "exam_prep_node_attempts", key: "user_id" },
+  dersUygulamalari: { table: "lesson_practice_turns", key: "user_id" },
   dersOmurgasi: { table: "prep_lesson_spine", key: "user_id" },
   ogretimHafizasi: { table: "prep_teaching_memory", key: "user_id" },
   belgeler: { table: "documents", key: "user_id" },
@@ -58,7 +60,12 @@ export async function buildDataExport(service: SupabaseClient, userId: string, n
   const bolumler: DataExport["bolumler"] = {};
   for (const [name, source] of Object.entries(DATA_EXPORT_SOURCES)) {
     try {
-      let query = service.from(source.table).select("*").limit(ROW_LIMIT);
+      const practice = source.table === "lesson_practice_turns";
+      if (practice && !localDatabase()) continue;
+      const table = service.from(source.table);
+      let query = (practice
+        ? table.select("exam_prep_id,topic_id,concept_id,phase,answer_kind,correct,occurred_at,due_at")
+        : table.select("*")).limit(ROW_LIMIT);
       if (source.key === "prep") {
         if (!prepIds.length) {
           bolumler[name] = [];

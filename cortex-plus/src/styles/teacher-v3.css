@@ -1431,6 +1431,12 @@ html:has(.cx-v3-thread) body {
   background: transparent;
   color: var(--cx-text-secondary);
 }
+.cx-v3-preview[data-lesson-pdf] {
+  max-height: min(32dvh, 15rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cx-v3-preview[data-lesson-pdf] .cx-v3-file button { min-width: 44px; min-height: 44px; }
 .cx-v3-photo-intents {
   display: flex;
   flex-wrap: wrap;
@@ -1905,4 +1911,22 @@ html:has(.cx-v3-thread) body {
   display: grid;
   gap: 12px;
   margin-top: 12px;
+}
+
+/* Dar telefonlarda boş yazı alanının dört satırına dosya yönlendirmesi
+   de sığsın. Yazı boyutu, ekleme ve konuşma düğmelerinin yüksekliği korunur. */
+@media (max-width: 359px) {
+  .cx-v3-line:has(.cx-v3-action[data-mode="talk"]) {
+    gap: 2px;
+  }
+  .cx-v3-line:has(.cx-v3-action[data-mode="talk"]) .cx-v3-input {
+    padding-inline: 2px;
+  }
+  .cx-v3-line .cx-v3-action[data-mode="talk"]:has(.cx-v3-beta) {
+    width: 7rem;
+    padding-inline: 2px;
+  }
+  .cx-v3-action[data-mode="talk"] > .cx-v3-action-talk {
+    gap: 4px;
+  }
 }

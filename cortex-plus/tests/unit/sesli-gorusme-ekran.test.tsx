@@ -18,7 +18,7 @@ import type { RealtimeTutorController } from "@/lib/tutor/realtime/use-realtime-
 import { RealtimeCallScreen } from "@/components/chat/realtime/realtime-call-screen";
 
 /*
-  T-3 (11 Aralık 2026), istemci: tam ekran görüşmenin saf yardımcıları, halkaya dokunma (yalnız öğretmen konuşurken ya
+  Tam ekran görüşmenin saf yardımcıları, sözünü kesme (yalnız öğretmen konuşurken ya
   da düşünürken; Space / Enter), çiplerin öğrencinin sözü olarak gitmesi, araya girmenin yoklamasız kesinleşmesi ve ilk
   cümle sesinin akışla çalınması.
 */
@@ -93,13 +93,63 @@ function renderCall(tutor: RealtimeTutorController, extra: Partial<Parameters<ty
 }
 
 describe("tam ekran görüşme ekranı", () => {
+  it("önizlemede ücret ve öğretmen görünür, mikrofon açılmaz ve yazıya dönülebilir", () => {
+    const start = vi.fn();
+    const h = renderCall(fakeTutor("idle"), { preview: { cost: "15 kredi / dk", detail: "Başlamadan kredi düşmez.", selection: "ready", onStart: start } });
+    expect(screen.getByText("Bilge ile konuş")).toBeTruthy();
+    expect(screen.getByText("15 kredi / dk")).toBeTruthy();
+    expect(screen.getByText("Mikrofon kapalı")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Yazıyla devam et" }));
+    expect(h.onType).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("tahtayı açıp Esc ile kapatırken örneği, odağı ve okunmamış metni korur", () => {
+    const tutor = fakeTutor("speaking");
+    const handlers = renderCall(tutor, { card: {
+      id: "a", kind: "summary", title: "Pisagor", body: "Kenarlar\nHipotenüs",
+      match: { name: "Matematik", page: 7 },
+    } });
+    const toggle = screen.getByRole("button", { name: /Kaynağı ve tahtayı gör/ });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    const line = screen.getByText("Dik üçgende");
+    fireEvent.click(toggle);
+    expect(screen.getByText("Eşleşen belge · Matematik · s. 7")).toBeTruthy();
+    expect(screen.getByText("kareler toplamı")).toBeTruthy();
+    fireEvent.keyDown(toggle, { key: "Escape" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+    expect(screen.getByText("Dik üçgende")).toBe(line);
+    expect(handlers.onMinimize).not.toHaveBeenCalled();
+    expect(tutor.interrupt).not.toHaveBeenCalled();
+    expect(tutor.sendText).not.toHaveBeenCalled();
+  });
+
+  it("belge eşleşmesi yoksa yalnız konu adı görünür ve sayfa uydurulmaz", () => {
+    renderCall(fakeTutor("listening"), { card: { id: "x", kind: "concept", title: "Kronoloji", body: "Önce ve sonra" } });
+    fireEvent.click(screen.getByRole("button", { name: /Tahtayı aç/ }));
+    expect(screen.getByText("Önce ve sonra")).toBeTruthy();
+    expect(screen.queryByText(/Eşleşen belge/)).toBeNull();
+  });
+
+  it("son satırları tutar, aynı söz büyür, geri alınan ara söz görünmez", () => {
+    const original = { role: "assistant" as const, text: "Mitoz", id: "reply", final: false };
+    let state = applyCallUpdate(EMPTY_CALL_LINES, original, []);
+    state = applyCallUpdate(state.lines, { ...original, text: "Mitoz iki hücre verir.", final: true }, []);
+    state = applyCallUpdate(state.lines, { ...original, role: "user", id: "echo" }, []);
+    state = applyCallUpdate(state.lines, { ...original, role: "user", id: "echo", text: "", final: true }, state.userIds);
+    expect(state.lines.recent?.map((turn) => turn.text)).toEqual(["Mitoz iki hücre verir."]);
+    for (let i = 0; i < 32; i++) state = applyCallUpdate(state.lines, { ...original, id: String(i) }, []);
+    expect(state.lines.recent).toHaveLength(24);
+  });
+
   it("anlatıyor: halkaya dokunmak sözü keser; Space ve Enter da keser; çip öğrencinin sözü olarak gider", () => {
     const tutor = fakeTutor("speaking");
     renderCall(tutor);
     const dialog = screen.getByRole("dialog", { name: CALL_COPY.dialog });
     expect(dialog.getAttribute("data-state")).toBe("speaking");
     expect(screen.getByText("BETA")).toBeTruthy();
-    expect(screen.getByText(CALL_COPY.speakingHint)).toBeTruthy();
+    expect(screen.getByText("Bilge anlatıyor")).toBeTruthy();
     const ring = screen.getByRole("button", { name: CALL_COPY.interrupt });
     expect(ring.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(ring);
@@ -286,6 +336,26 @@ describe("halkaya dokunma ve çip (konuşma yöneticisi)", () => {
 });
 
 describe("akışlı ilk cümle sesi", () => {
+  it("paket kaybı sonrası kapanış işareti gelmese bile tek PCM akışı kapanır", async () => {
+    const h = harness({ streaming: true });
+    h.conversation.speechStart(500);
+    h.conversation.segment(h.segment(1_000));
+    await h.tick();
+    const wire = h.streams[0]!;
+    wire.send({ t: "sentence", index: 0, text: "İlk ipucu." });
+    wire.send({ t: "audio_chunk", index: 0, pcm: b64("ab") });
+    wire.send({ t: "sentence", index: 1, text: "Şimdi yeni bir örnek." });
+    await h.tick();
+    h.streamed[0].handlers.onStart(null);
+    wire.close();
+    await h.tick();
+    expect(h.streamed[0].stream.ended).toBe(true);
+    h.streamed[0].handlers.onEnd();
+    await h.tick();
+    expect(h.statuses.at(-1)).toBe("listening");
+    expect(h.streams).toHaveLength(1);
+  });
+
   it("çalıcı akışı destekliyorsa istek stream=1 taşır; parçalar tek akışa eklenir, bitiş işaretinde kapanır", async () => {
     const h = harness({ streaming: true });
     h.conversation.speechStart(500);

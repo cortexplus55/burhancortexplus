@@ -23,7 +23,8 @@ function learned(key: string, now: Date): TopicMasterySnapshot {
     hintAssisted: false,
     isFirstAttempt: true,
     attemptId,
-    createdAt: at,
+    questionPreview: sourceKind === "lesson_check" ? "İlk örnek" : "Yeni bir uygulama",
+    createdAt: sourceKind === "lesson_check" ? new Date(Date.parse(at) - 86_400_000).toISOString() : at,
   });
   const rows = [row("lesson_check", `${key}-lc`), row("lesson_check", `${key}-lc`), row("quiz", `${key}-q`), row("quiz", `${key}-q`), row("quiz", `${key}-q`)];
   const policy = computeTopicPolicy(rows, now);
@@ -46,7 +47,10 @@ export default async function E2eHazirsinPage() {
   if (!e2eFixturesEnabled()) notFound();
   const now = new Date();
   const screen = buildReadinessScreen({
+    // This positive fixture describes a fully verified synthetic syllabus.
     plannedTopics: TOPICS,
+    verifiedExamTopics: TOPICS,
+    openMisconceptionsTotal: 0,
     mastery: TOPICS.map((topic) => learned(topic, now)),
     openMissesByTopic: [],
     mockScorePct: 92,

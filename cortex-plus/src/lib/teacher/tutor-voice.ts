@@ -1,5 +1,6 @@
 "use client";
 
+import { readTeacherCharacterMirror } from "@/lib/teacher/character-client";
 import { splitForFastStart } from "@/lib/speech/tutor-speech-lines";
 
 /*
@@ -22,9 +23,11 @@ const ENDPOINT = "/api/tutor/tts";
 const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
 const MEMORY_LIMIT = 24;
 
-const memory = new Map<string, Part[]>();
+// Sunucu imzalı bağlantıları 60 dakika geçerli. Uzun açık kalan derste süre dolmadan yenile.
+const CACHE_MS = 50 * 60 * 1000;
+const memory = new Map<string, { parts: Part[]; expires: number }>();
 let element: HTMLAudioElement | null = null;
-let session = 0;
+let active: AbortController | null = null;
 
 function audioElement(): HTMLAudioElement | null {
   if (typeof window === "undefined" || typeof Audio === "undefined") return null;
@@ -38,7 +41,7 @@ function audioElement(): HTMLAudioElement | null {
 /** Dokunuş anında çağrılır: paylaşılan ses öğesini sessizce açar (iOS'ta kendiliğinden okuma için). */
 export function primeTutorVoice(): void {
   const audio = audioElement();
-  if (!audio || !audio.paused) return;
+  if (active || !audio || !audio.paused) return;
   try {
     audio.src = SILENT_WAV;
     void audio.play().catch(() => undefined);
@@ -49,7 +52,8 @@ export function primeTutorVoice(): void {
 
 /** Çalan sesi durdurur (yeni mesaj, sayfadan çıkış, ikinci 🔊). */
 export function stopTutorVoice(): void {
-  session += 1;
+  active?.abort();
+  active = null;
   if (element) {
     element.onended = null;
     element.onerror = null;
@@ -59,18 +63,20 @@ export function stopTutorVoice(): void {
 
 function remember(text: string, parts: Part[]) {
   if (memory.size >= MEMORY_LIMIT) memory.delete(memory.keys().next().value as string);
-  memory.set(text, parts);
+  memory.set(text, { parts, expires: Date.now() + CACHE_MS });
 }
 
-async function fetchParts(text: string): Promise<Part[] | TutorVoiceProblem> {
+async function fetchParts(text: string, signal: AbortSignal): Promise<Part[] | TutorVoiceProblem> {
   try {
     const response = await fetch(ENDPOINT, {
       method: "POST",
+      signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     });
     const data = (await response.json().catch(() => null)) as { parts?: Part[]; code?: string } | null;
-    if (response.ok && Array.isArray(data?.parts) && data.parts.length) return data.parts;
+    if (response.ok && Array.isArray(data?.parts) && data.parts.length &&
+        data.parts.every((part) => typeof part?.url === "string" && part.url.trim())) return data.parts;
     const code = data?.code;
     // Merkezi Kredi (3 Aralık 2026): 402 = kredi yetmiyor (INSUFFICIENT_CREDITS); sesin Plus kilidi yok.
     if (response.status === 402 && (code === "INSUFFICIENT_CREDITS" || code === "insufficient_credits")) return "insufficient_credits";
@@ -81,95 +87,101 @@ async function fetchParts(text: string): Promise<Part[] | TutorVoiceProblem> {
   }
 }
 
-/**
- * Metni öğretmen sesiyle okur. `onEnd` ses bitince ya da durdurulunca bir kez; `onProblem` ses alınamazsa (ilk parça
- * gelmeden) bir kez. Dönüş: durdurma işlevi.
- */
+/** Okuma yarım kaldığında başarı bildirme. Önceki oynatıcının geç gelen olaylarını yok say. */
 export function playTutorVoice(
   text: string,
   handlers: { onStart?: () => void; onEnd: () => void; onProblem: (problem: TutorVoiceProblem) => void },
 ): () => void {
   stopTutorVoice();
-  const mine = ++session;
   const audio = audioElement();
   const clean = text.trim();
-  let finished = false;
-  const finish = () => {
-    if (finished) return;
-    finished = true;
-    handlers.onEnd();
-  };
   if (!audio || !clean) {
-    finish();
+    handlers.onProblem("unavailable");
     return () => undefined;
   }
 
+  const controller = new AbortController();
+  active = controller;
+  const current = () => active === controller;
+  const key = readTeacherCharacterMirror() + "|" + clean;
   const queue: Part[] = [];
   let playing = false;
+  let started = false;
   let tailDone = false;
-  const collected: Part[] = [];
+  let tailProblem: TutorVoiceProblem | undefined;
+
+  const finish = (problem?: TutorVoiceProblem) => {
+    if (!current()) return;
+    stopTutorVoice();
+    if (problem) {
+      memory.delete(key);
+      handlers.onProblem(problem);
+    } else {
+      handlers.onEnd();
+    }
+  };
 
   const playNext = () => {
-    if (session !== mine) return finish();
+    if (!current() || playing) return;
     const next = queue.shift();
     if (!next) {
-      playing = false;
-      if (tailDone) finish();
+      if (tailDone) finish(tailProblem);
       return;
     }
     playing = true;
-    audio.onended = playNext;
-    audio.onerror = playNext;
-    audio.src = next.url;
-    void audio.play().catch(() => {
-      // Tarayıcı kendiliğinden çalmayı engelledi (dokunuş yok): sessizce bitir.
-      if (session === mine) finish();
-    });
-  };
-
-  const enqueue = (parts: Part[]) => {
-    if (session !== mine) return;
-    queue.push(...parts);
-    collected.push(...parts);
-    if (!playing) {
+    if (!started) {
+      started = true;
       handlers.onStart?.();
-      playNext();
+      if (!current()) return;
+    }
+    // Aynı parça hem error/ended hem Promise sonucu üretebilir. Yalnız ilk bildirim geçerli.
+    let settled = false;
+    const settle = (failed: boolean) => {
+      if (settled || !current()) return;
+      settled = true;
+      playing = false;
+      if (failed) finish("unavailable");
+      else playNext();
+    };
+    audio.onended = () => settle(false);
+    audio.onerror = () => settle(true);
+    try {
+      audio.src = next.url;
+      void audio.play().catch(() => settle(true));
+    } catch {
+      settle(true);
     }
   };
 
-  const cached = memory.get(clean);
-  if (cached) {
+  const cached = memory.get(key);
+  if (cached && cached.expires > Date.now()) {
     tailDone = true;
-    enqueue(cached);
+    queue.push(...cached.parts);
+    playNext();
   } else {
     const [head, tail] = splitForFastStart(clean);
-    const headRequest = fetchParts(head || clean);
-    const tailRequest = tail ? fetchParts(tail) : Promise.resolve([] as Part[]);
-    void headRequest.then(async (first) => {
-      if (session !== mine) return;
-      if (typeof first === "string") {
-        if (!finished) {
-          finished = true;
-          handlers.onProblem(first);
-        }
-        return;
-      }
-      enqueue(first);
+    const firstRequest = fetchParts(head || clean, controller.signal);
+    const tailRequest = tail ? fetchParts(tail, controller.signal) : Promise.resolve([] as Part[]);
+    void firstRequest.then(async (first) => {
+      if (!current()) return;
+      if (typeof first === "string") return finish(first);
+      queue.push(...first);
+      playNext();
       const rest = await tailRequest;
-      if (session !== mine) return;
+      if (!current()) return;
       tailDone = true;
-      if (typeof rest !== "string") {
-        if (rest.length) enqueue(rest);
-        remember(clean, [...collected]);
+      if (typeof rest === "string") {
+        // Başlangıç oynasın, sonrasında eksik kalan yanıt için uyarı ver.
+        tailProblem = rest;
+      } else {
+        queue.push(...rest);
+        remember(key, [...first, ...rest]);
       }
-      if (!playing && !queue.length) finish();
+      playNext();
     });
   }
 
-  return () => {
-    if (session === mine) stopTutorVoice();
-    finish();
-  };
+  return () => finish();
 }
 
 /** Test kancası: bellekteki parçaları ve oturumu sıfırlar. */

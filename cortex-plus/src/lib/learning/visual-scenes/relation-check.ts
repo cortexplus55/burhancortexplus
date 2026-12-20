@@ -11,6 +11,8 @@
  * Çelişkide sahne yayımlanmaz (ders sahnesiz kalır); kayıttaki eski sahne de okunurken düşer.
  */
 import { allCorrections, correctionKey, repeatsSourceError, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
+import { unsupportedTeachingGraph } from "./teaching-graph";
+import type { AcademicDomain } from "./archetype";
 import type { VisualScene } from "./schema";
 import { visualSceneStrings } from "./prompt";
 import { sentenceRelation, sentences, type Quantity, type Relation } from "@/lib/learning/relation-text";
@@ -115,6 +117,8 @@ export function sceneRelationClaims(scene: VisualScene): SceneRelationClaim[] {
 export type RelationContext = {
   /** Dersin doğrulanmış metni (ekranlar, formül kartları, özet). Kaynak belge değil. */
   lessonText: string;
+  domain?: AcademicDomain;
+  subject?: string;
   sourceCorrection?: SourceCorrectionWarning | null;
 };
 
@@ -122,6 +126,9 @@ export type RelationVerdict = { ok: true } | { ok: false; reason: string };
 
 /** Sahne dersin doğrulanmış içeriği ve kaynak düzeltmesiyle tutarlı mı. */
 export function checkSceneRelations(scene: VisualScene, context: RelationContext): RelationVerdict {
+  if (unsupportedTeachingGraph(scene, context.domain, (context.subject ?? "") + " " + context.lessonText)) {
+    return { ok: false, reason: "konu veya bağlantılar bu yönlü grafiği desteklemiyor" };
+  }
   const { labels, prose, symbols } = visualSceneStrings(scene);
   const sceneText = [...labels, ...prose, ...symbols].join("\n");
   const correction = context.sourceCorrection ?? null;

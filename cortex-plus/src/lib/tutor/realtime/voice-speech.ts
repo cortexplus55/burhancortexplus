@@ -44,13 +44,15 @@ export async function synthesizeVoiceSentence(
   _client: OpenAI,
   input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal; onChunk?: (pcm24k: Buffer) => void },
 ): Promise<{ audio: Buffer; chars: number; mime: string; usage: { model: string; tokensIn: number; tokensOut: number }[] }> {
+  const character = teacherCharacterByVoice(input.voice);
+  if (character.voice !== input.voice) throw new Error("unknown_tutor_voice");
   const spoken = speakableText(input.text);
   if (!spoken) throw new Error("tts_empty");
   const result = await speakText({
     text: spoken,
     voice: input.voice,
     // Öğretmen karakterinin tonu (10 Aralık 2026); `marin` (Bilge) bugünkü tonla birebir.
-    instructions: teacherCharacterByVoice(input.voice).speechInstructions,
+    instructions: character.speechInstructions,
     speed: input.speed,
     timeoutMs: VOICE_TTS_TIMEOUT_MS,
     signal: input.signal,

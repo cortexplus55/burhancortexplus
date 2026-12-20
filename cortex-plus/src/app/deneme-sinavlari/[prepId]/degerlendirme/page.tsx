@@ -1,3 +1,4 @@
+import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
 import { notFound, redirect } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { ExamPrepAssessment } from "@/components/parity/exam-prep-assessment";
@@ -55,7 +56,7 @@ export default async function ExamPrepAssessmentPage({
   const { data: prep } = await supabase
     .from("exam_preps")
     .select(
-      "id, title, exam_type, exam_date, active_topic_id, intro_completed_at, intro_deferred_at, target_score",
+      "id, title, exam_type, exam_date, active_topic_id, intro_completed_at, intro_deferred_at, target_score, learning_preferences",
     )
     .eq("id", prepId)
     .eq("user_id", user.id)
@@ -153,6 +154,7 @@ export default async function ExamPrepAssessmentPage({
     nodes,
     topics,
     plannedTopicKeys,
+    verifiedExamTopics: verifiedExamTopics(prep.learning_preferences),
     topicStepCoverage: stepShares,
     skipKinds,
     mockScorePct,

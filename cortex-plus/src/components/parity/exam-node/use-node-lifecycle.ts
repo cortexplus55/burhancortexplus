@@ -77,6 +77,8 @@ export function learningSurface(kind: PlanNodeKind): LearningSurface {
 
 export type Difficulty = "kolay" | "orta" | "ileri";
 
+type PracticeView = import("@/lib/learning/local-practice/types").PracticeView;
+
 export type Payload = {
   type?: string;
   title?: string;
@@ -193,6 +195,8 @@ export function browserStorage(): Storage | null {
 
 /** Sıradaki kayıt işi: en son cevap kümesi; arada gelenler buna katlanır (coalesce). */
 export type SaveJob = {
+  attempt: string;
+  generation: string;
   answers: Record<string, unknown>;
   cursor: number;
   settlers: { resolve: () => void; reject: (error: unknown) => void }[];
@@ -201,6 +205,8 @@ export type SaveJob = {
 
 /** `ExamNodeSession` özellikleri. */
 export type ExamNodeSessionProps = {
+  /** Yalnız yerel E2E oynatıcısı. Kayıt ve bitiş gerçek uçlara gitmez. */
+  preview?: { toolbar?: React.ReactNode; finish: () => void; close: () => void };
   /** Kavram birimli derste dersin kendi adı; kurulum ekranları bunu gösterir. */
   unitTitle?: string | null;
   /**
@@ -280,6 +286,7 @@ export type ExamNodeSessionProps = {
   oralTopics?: OralTopicRow[];
   /** Hazırlık dili — ders sonu tekrarı bu dilde kurulur. */
   language?: "tr" | "en";
+  listenFirst?: boolean;
   /** Hazırlığın dersi ("Matematik"); Aktivitelerim'deki en sevilen dersler. */
   subject?: string | null;
   /** Hazırlığın materyalleri — çalışma ekranında "N kaynak". */
@@ -325,6 +332,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     stepLabel = null,
   } = props;
   const router = useRouter();
+  const preview = process.env.NODE_ENV === "development" ? props.preview : undefined;
+  const endpoint = preview ? "/api/e2e/fotosentez" : NODE_URL;
   const isAdmin = useIsFounder();
   // `Aç ({X} Kredi)` (3 Aralık 2026): yoldan açılan adım doğrudan üretilir; kayıtlı içerik ve tekrar kendi yolundan.
   const autoStartNow = autoStart && !reviewSaved && !replayLesson && !rewriteLesson && !nodeDone && kind !== "oral" && kind !== "readiness" && kind !== "written_exam";
@@ -413,7 +422,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   useLearningTimer(
     learningSurface(kind),
     subject,
-    stage === "play" || stage === "oral-review",
+    !preview && (stage === "play" || stage === "oral-review"),
   );
   // Aşinalık kurulumdan geldiyse zorluk da ondan başlar; önceden yazılan test bu zorlukla yazıldı.
   const [difficulty, setDifficulty] = useState<Difficulty>(
@@ -458,6 +467,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   /** Kalıcı iş düştü: motor krediyi iade etti ("Kredin iade edildi"). */
   const [backgroundFailed, setBackgroundFailed] = useState(false);
   const isPremiumAccount = shellAccount?.isPremium ?? false;
+  const [practice, setPractice] = useState<PracticeView | null>(null);
   const [payload, setPayload] = useState<Payload>({});
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [generationId, setGenerationId] = useState<string | null>(null);
@@ -618,6 +628,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   // özelliklerini yeniler; `openAttempt` (açık oturum var mı) ve bitmiş dersin düz adresinde `reviewSaved` değişince
   // bu etki yeniden koşuyor, "Tekrar incele" sonunda ders sonuç ekranı yerine 1. adımdan yeniden açılıyordu. Yarıda
   // kesilen açılış (bağımlılık açılış sürerken değişti) yeniden koşabilir; tamamlanan açılış bir daha koşmaz.
+  // Next geri/ileri önbelleği ilk açılışın eski sunucu yanıtını geri verebilir.
+  const visitKey = "cp:visit:" + prepId + ":" + nodeId;
+  const [resumeFailed, setResumeFailed] = useState(false);
+  const [resumeRetry, setResumeRetry] = useState(0);
   const openedForRef = useRef<string | null>(null);
   useEffect(() => {
     if (!resumeEnabled) return;
@@ -627,7 +641,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     let cancelled = false;
     let settled = false;
     void (async () => {
-        if (!openAttempt) {
+      let revisit = false;
+      try { revisit = !!sessionStorage.getItem(visitKey); } catch { /* Depolama kapalı. */ }
+      if (!openAttempt && !revisit) {
         // Açık oturum yok: doğrudan açılış (tekrar isteği de burada başlar).
         if (reviewSaved || (kind === "lesson" && replayLesson)) {
           setStage("setup");
@@ -640,9 +656,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       }
       try {
         // Sunucu çizimi kaydı zaten okuduysa ikinci istek yok (3 Kasım 2026: ayrı resume POST'u ~1-2 sn ekliyordu).
-        const res = initialResume
+        const res = initialResume && ((!revisit && !resumeRetry) || (preview && kind === "lesson"))
           ? { ok: true, json: async () => initialResume }
-          : await fetch("/api/learning/exam-prep/node", {
+          : await fetch(endpoint, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ prepId, nodeId, action: "resume", lessonFormat: 3 }),
@@ -650,7 +666,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const data: any = await res.json().catch(() => ({}));
         if (cancelled) return;
-        if (res.ok && data.resumed && data.attemptId && data.payload) {
+        if (!res.ok) throw new Error("resume_failed");
+        if (data.resumed && data.attemptId && data.payload) {
           applyStartPayload(data);
           setStartedBefore(true);
           setPlayStartedAt(Date.now());
@@ -667,7 +684,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
           return;
         }
         if (kind === "written_exam") {
-          const reviewRes = await fetch("/api/learning/exam-prep/node", {
+          const reviewRes = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ prepId, nodeId, action: "review", lessonFormat: 3 }),
@@ -685,7 +702,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
           }
         }
       } catch {
-        // Fall through to normal setup.
+        if (!cancelled) setResumeFailed(true);
+        return;
       }
       if (!cancelled) {
         if (reviewSaved) {
@@ -711,7 +729,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     };
     // start her render'da yeni; yalnız açılışta, kayıtlı oturum yoksa bir kez.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeEnabled, openAttempt, prepId, nodeId, kind, signalStage, replayLesson, reviewSaved]);
+  }, [resumeEnabled, openAttempt, prepId, nodeId, kind, signalStage, replayLesson, reviewSaved, resumeRetry]);
 
   // Özellik kapalıyken de kayıtlı içerik açılsın; kurulum kartı üretim başlatmasın. Yine düğüm başına bir kez: ders
   // bitince bitmiş dersin düz adresi `reviewSaved` olur, sonuç ekranı kayıtlı derse dönmesin.
@@ -739,7 +757,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     const jobId = `node:${nodeId}`;
     const tick = async () => {
       try {
-        const res = await fetch("/api/learning/exam-prep/node", {
+        const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prepId, nodeId, action: "resume", attemptId: backgroundWait.attemptId, lessonFormat: 3 }),
@@ -843,7 +861,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       polls += 1;
       try {
         const res = await fetchWithRetry(
-          NODE_URL,
+          endpoint,
           jsonPost({ prepId, nodeId, action: "resume", attemptId, lessonFormat: 3 }),
           { timeoutMs: SAVE_TIMEOUT_MS, retryDelaysMs: [] },
         );
@@ -926,6 +944,26 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     [],
   );
 
+  useEffect(() => {
+    if (stage !== "play" || !attemptId) return;
+    const flush = () => {
+      if (saveDebounceRef.current) void persistAnswers(answersRef.current, saveCursorRef.current).catch(() => undefined);
+    };
+    const hide = () => { if (document.visibilityState === "hidden") flush(); };
+    const retry = () => {
+      if (saveError && !saveRef.current.running) void persistAnswers(answersRef.current, saveCursorRef.current).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("online", retry);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", retry);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, attemptId, saveError]);
+
   // Testte kaldığı soru (31 Ekim 2026): "Sonraki soru" yalnız ekranı değiştiriyordu, kayıt ancak yeni
   // cevapla gidiyordu; yenilenen test cevaplanmış önceki soruda açılıyordu. Soru ilerleyince taslak
   // hemen, sunucu kısa beklemeyle aynı cevaplar ve yeni soruyla yazılır.
@@ -977,6 +1015,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   }
 
   function applyStartPayload(data: {
+    practice?: PracticeView;
     attemptId?: string;
     generationId?: string;
     clientRequestId?: string;
@@ -992,6 +1031,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     /** Sunucunun bu oturum için seçtiği konu. */
     topicLabel?: string | null;
   }) {
+    if (data.attemptId && resumeEnabled && !reviewSaved && (data.payload?.type === "quiz" || data.payload?.type === "lesson")) {
+      try { sessionStorage.setItem(visitKey, data.attemptId); } catch { /* İsteğe bağlı. */ }
+    }
+    setPractice(data.practice ?? null);
     setPayload(data.payload ?? {});
     // Sorulan konu: içeriğin taşıdığı ad (`testedTopic`), yoksa sunucunun döndürdüğü etiket. Yalnız konuya
     // yönelen hazırlık geneli adımda; konuya bağlı adım kendi konusunu zaten gösteriyor.
@@ -1018,7 +1061,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     // Sunucu kaydı taslaktan eskiyse taslağın anahtarları üstün gelir ve hemen kaydedilir.
     if (resumeEnabled && data.attemptId) {
       const merged = mergeDraftIntoServer(
-        { answers: serverAnswers, cursor: nextCursor, updatedAt: data.updatedAt ?? null },
+        { answers: serverAnswers, cursor: nextCursor, updatedAt: data.updatedAt ?? null, generationId: data.generationId, version: ver },
         readAttemptDraft(browserStorage(), data.attemptId),
       );
       if (merged.restored.length) {
@@ -1033,13 +1076,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     }
     saveCursorRef.current = nextCursor;
     saveUncertainRef.current = false;
-    if (data.answers && typeof data.answers === "object") {
-      setAnswers(nextAnswers);
-      answersRef.current = nextAnswers;
-    } else if (nextAnswers !== serverAnswers) {
-      setAnswers(nextAnswers);
-      answersRef.current = nextAnswers;
-    }
+    setAnswers(nextAnswers);
+    answersRef.current = nextAnswers;
     refreshUnsaved(nextAnswers);
     revealedRef.current = new Set(lockedKeys(nextAnswers));
     // Önceki bir oturumda kilitlenmiş sorular (28 Kasım 2026, P0): kaldığı yerden açılan testte bu soru eski sonucuyla
@@ -1059,10 +1097,15 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         void revealCheckedAnswers(data.attemptId, reveal.map(Number), { answers: nextAnswers, questions });
       }
     }
-    if (typeof data.cursorIndex === "number" || nextAnswers !== serverAnswers || cursorFromDraft) {
+    if (data.payload?.type === "quiz") {
+      const last = Math.max(0, (data.payload.questions?.length ?? 1) - 1);
+      nextCursor = Number.isSafeInteger(nextCursor) ? Math.max(0, Math.min(last, nextCursor)) : 0;
+      saveCursorRef.current = nextCursor;
+      setIndex(nextCursor);
+    } else if (typeof data.cursorIndex === "number" || nextAnswers !== serverAnswers) {
       setIndex((current) => Math.max(current, nextCursor));
     }
-    if (nextAnswers !== serverAnswers) {
+    if (nextAnswers !== serverAnswers || cursorFromDraft) {
       void persistAnswers(nextAnswers, nextCursor).catch(() => undefined);
     }
     if (typeof data.voiceMode === "boolean") setVoiceMode(data.voiceMode);
@@ -1103,7 +1146,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   function scheduleSave(nextAnswers: Record<string, unknown>, cursor: number, delayMs = SAVE_DEBOUNCE_MS) {
     if (!savesEnabled()) return;
     saveCursorRef.current = Math.max(saveCursorRef.current, cursor);
-    writeAttemptDraft(browserStorage(), attemptIdRef.current as string, { answers: nextAnswers, cursor: saveCursorRef.current });
+    writeAttemptDraft(browserStorage(), attemptIdRef.current as string, {
+      answers: nextAnswers, cursor: saveCursorRef.current, generationId: generationIdRef.current ?? undefined,
+      baseVersion: contentVersionRef.current, baseAnswers: savedAnswersRef.current,
+    });
     refreshUnsaved(nextAnswers);
     cancelSaveDebounce();
     saveDebounceRef.current = setTimeout(() => {
@@ -1124,12 +1170,18 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     save429TimerRef.current = null;
     return new Promise<void>((resolve, reject) => {
       const state = saveRef.current;
+      const attempt = attemptIdRef.current!;
+      const generation = generationIdRef.current!;
+      if (state.queued && (state.queued.attempt !== attempt || state.queued.generation !== generation)) {
+        state.queued.settlers.forEach((settler) => settler.reject(new Error("stale_generation")));
+        state.queued = null;
+      }
       if (state.queued) {
         state.queued.answers = nextAnswers;
         state.queued.cursor = Math.max(state.queued.cursor, cursor);
         state.queued.settlers.push({ resolve, reject });
       } else {
-        state.queued = { answers: nextAnswers, cursor, settlers: [{ resolve, reject }] };
+        state.queued = { attempt, generation, answers: nextAnswers, cursor, settlers: [{ resolve, reject }] };
       }
       if (state.running && state.active && Date.now() - state.startedAt > SAVE_SUPERSEDE_AFTER_MS) {
         state.active.abort();
@@ -1152,12 +1204,14 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     try {
       await sendSave(job, controller.signal);
       job.settlers.forEach((settler) => settler.resolve());
-      if (!saveRef.current.queued) {
+      if (job.attempt === attemptIdRef.current && !saveRef.current.queued) {
         setSaveError(null);
         refreshUnsaved();
       }
     } catch (error) {
-      if (controller.signal.aborted && saveRef.current.queued) {
+      if (job.attempt !== attemptIdRef.current || job.generation !== generationIdRef.current) {
+        job.settlers.forEach((settler) => settler.reject(error));
+      } else if (controller.signal.aborted && saveRef.current.queued) {
         // Yenisiyle değiştirildi: bu işi bekleyenler en son kümenin sonucunu alır.
         saveRef.current.queued.settlers.push(...job.settlers);
       } else if (controller.signal.aborted) {
@@ -1190,14 +1244,17 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       return "Bu ders başka bir sekmede değişti. Devam etmeden sayfayı yenile.";
     }
     if (status === 429) return "Kayıt şu an yoğun. Cevapların bu cihazda saklı, birazdan yeniden gönderilir.";
-    return "Cevapların kaydedilemedi. Cevapların bu cihazda saklı; bağlantını kontrol edip kaydı yeniden dene.";
+    const draft = readAttemptDraft(browserStorage(), attemptIdRef.current ?? "");
+    const retained = draft && !diffAnswerKeys(answersRef.current, draft.answers).length;
+    return "Cevapların kaydedilemedi. " + (retained ? "Cevapların bu cihazda saklı. " : "") +
+      "Bağlantını kontrol edip kaydı yeniden dene.";
   }
 
   /** Sunucudaki güncel sürüm (yoklama). "closed": kayıt bitmiş ya da notlanıyor. */
-  async function readAttemptVersion(signal: AbortSignal): Promise<number | "closed" | null> {
+  async function readAttemptVersion(signal: AbortSignal, job: SaveJob): Promise<number | "closed" | null> {
     try {
       const res = await fetchWithRetry(
-        NODE_URL,
+        endpoint,
         jsonPost({ prepId, nodeId, action: "resume", attemptId: attemptIdRef.current, lessonFormat: 3 }),
         { timeoutMs: SAVE_TIMEOUT_MS, retryDelaysMs: [], signal },
       );
@@ -1205,6 +1262,14 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       if (!res.ok) return null;
       if (data.completed === true || data.grading === true) return "closed";
       if (data.active !== true || data.generationId !== generationIdRef.current) return null;
+      if (data.attemptId !== job.attempt || data.generationId !== job.generation) return null;
+      // Yanıtı kaybolan isteği yalnız sunucuda çelişen yeni cevap yoksa yinele.
+      if (!data.answers || typeof data.answers !== "object") return null;
+      const remote = data.answers as Record<string, unknown>;
+      const changed = new Set(diffAnswerKeys(remote, savedAnswersRef.current));
+      if (diffAnswerKeys(remote, job.answers).some((key) => changed.has(key))) return null;
+      if (diffAnswerKeys(savedAnswersRef.current, remote).some((key) => !(key in remote))) return null;
+      if (typeof data.cursorIndex === "number" && data.cursorIndex > job.cursor) return null;
       return typeof data.contentVersion === "number" ? data.contentVersion : null;
     } catch {
       return null;
@@ -1212,15 +1277,15 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   }
 
   async function sendSave(job: SaveJob, signal: AbortSignal): Promise<void> {
-    const attempt = attemptIdRef.current;
-    const generation = generationIdRef.current;
-    if (!attempt || !generation) return;
+    const { attempt, generation } = job;
+    const current = () => attempt === attemptIdRef.current && generation === generationIdRef.current;
+    if (!current()) throw new Error("stale_generation");
     for (let round = 0; ; round += 1) {
       let retried = false;
       let res: Response;
       try {
         res = await fetchWithRetry(
-          NODE_URL,
+          endpoint,
           jsonPost({
             prepId,
             nodeId,
@@ -1248,24 +1313,28 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
           { code: isTransportFailure(error) ? "transport" : "superseded" },
         );
       }
+      if (!current() || signal.aborted) throw new Error("stale_generation");
       if (retried) saveUncertainRef.current = true;
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!current() || signal.aborted) throw new Error("stale_generation");
       if (res.ok && typeof data.contentVersion === "number") {
+        if (data.contentVersion < contentVersionRef.current) return;
         contentVersionRef.current = data.contentVersion;
         setContentVersion(data.contentVersion);
         saveUncertainRef.current = false;
         savedAnswersRef.current = job.answers;
-        markAttemptDraftSaved(browserStorage(), attempt, job.answers);
+        markAttemptDraftSaved(browserStorage(), attempt, job.answers, Date.now(), { cursor: job.cursor, generationId: generation, version: data.contentVersion });
         return;
       }
       // Hız sınırının gövdesi kod değil cümle taşır; durumdan okunur.
-      const code = res.status === 429 ? "http_429" : typeof data.error === "string" ? data.error : null;
+      const code = res.status === 429 ? "http_429" : typeof data.code === "string" ? data.code : typeof data.error === "string" ? data.error : null;
       // Kayıt kapandı (bitirme aldı ya da notlanıyor): cevaplar bitirmeyle gitti, hata değil.
-      if (code === "attempt_not_active") return;
+      if (code === "attempt_not_active" && completeInFlight.current) return;
       // Düşen kendi isteğimiz sunucuya ulaşmışsa sürüm ilerlemiştir: güncel sürümle bir kez daha.
-      // Belirsiz istek yokken gelen sürüm hatası gerçekten başka sekmedir.
-      if (code === "stale_version" && round === 0 && saveUncertainRef.current) {
-        const fresh = await readAttemptVersion(signal);
+      // Soru kilidi de sürümü ilerletir. Çelişen başka sekmenin cevabı üzerine yazılmaz.
+      if (code === "stale_version" && round === 0 && (saveUncertainRef.current || kind === "quiz" || kind === "qa" || kind === "true_false")) {
+        const fresh = await readAttemptVersion(signal, job);
+        if (!current() || signal.aborted) throw new Error("stale_generation");
         if (fresh === "closed") return;
         if (typeof fresh === "number") {
           contentVersionRef.current = fresh;
@@ -1369,7 +1438,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       const reqId = resumeEnabled ? getOrCreateClientRequestId() : undefined;
       if (reqId) setClientRequestId(reqId);
       const requestStartedAt = performance.now();
-      const res = await fetch("/api/learning/exam-prep/node", {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1503,7 +1572,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
 
   async function resumeAfterLostStart(): Promise<boolean> {
     try {
-      const res = await fetch("/api/learning/exam-prep/node", {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prepId, nodeId, action: "resume", lessonFormat: 3 }),
@@ -1539,6 +1608,20 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   function applyComplete(data: Record<string, unknown>, moveStage: boolean) {
     // İlerleme önbelleği (1 Aralık 2026): bitişin her yolu (yanıt, yoklama, yeniden dene) buradan geçer; hazırlık
     // sayfası ve /ilerleme açılırken bayat çizimi sunucudan yeniler. Ardındaki `router.refresh()` önbelleği boşaltır.
+    try {
+      if (sessionStorage.getItem(visitKey) === attemptIdRef.current) sessionStorage.removeItem(visitKey);
+      if (attemptIdRef.current && generationIdRef.current) {
+        const id = attemptIdRef.current + ":" + generationIdRef.current;
+        sessionStorage.removeItem("cp:lesson:" + id);
+        const key = "cp:lesson:v1:" + id;
+        sessionStorage.removeItem(key);
+        sessionStorage.removeItem(key + ":opener");
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const item = sessionStorage.key(i);
+          if (item?.startsWith(key + ":voice:")) sessionStorage.removeItem(item);
+        }
+      }
+    } catch { /* Depolama kapalı. */ }
     markProgressStale(prepId);
     clearClientRequestId();
     setSaveError(null);
@@ -1592,7 +1675,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     }
     try {
       const res = await fetchWithRetry(
-        NODE_URL,
+        endpoint,
         jsonPost({
           prepId,
           nodeId,
@@ -1654,6 +1737,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   }
 
   async function finish(nextAnswers?: Record<string, unknown>) {
+    if (preview) return preview.finish();
     // Bitirme sürerken "Sınavı bitir": bekleme ekranına geçilir, süren istek sonucu getirir.
     if (completeInFlight.current) {
       if (stage === "play") enterGradingWait(true);
@@ -1728,6 +1812,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
    * kaçı yalnız bu cihazda. Öğrenci yine de çıkabilir; taslak geri dönüşte yüklenir.
    */
   function requestExit() {
+    if (preview) return preview.close();
     const home = `/deneme-sinavlari/${prepId}`;
     if (stage === "play" && savesEnabled() && diffAnswerKeys(answersRef.current, savedAnswersRef.current).length) {
       setExitPrompt(true);
@@ -1738,7 +1823,10 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
 
   /** "Kontrol et": soru kilitlenir; kilit cevap kümesiyle kaydedilir, yenilemede açıklama açık gelir. */
   function lockAnswer(key: string) {
-    if (revealedRef.current.has(key)) return;
+    if (revealedRef.current.has(key)) {
+      if (answerCheckError) void checkAnswerOnServer(Number(key), answersRef.current[key]);
+      return;
+    }
     revealedRef.current.add(key);
     updateAnswer(ANSWER_LOCK_KEY, [...revealedRef.current]);
     // Faz 2 (madde 7.3): anahtar pakette yok; cevap sunucuda kilitlenir ve bu sorunun anahtarı o an gelir.
@@ -1748,20 +1836,28 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   const [answerCheckError, setAnswerCheckError] = useState<string | null>(null);
 
   async function postAnswerCheck(body: Record<string, unknown>) {
-    const res = await fetch("/api/learning/exam-prep/node", {
+    const forAttempt = attemptIdRef.current;
+    const version = contentVersionRef.current;
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prepId, nodeId, attemptId: attemptIdRef.current, action: "answer-check", ...body }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
+      contentVersion?: number;
       question?: Record<string, unknown>;
       item?: Record<string, unknown>;
       answer?: unknown;
       revealed?: Record<string, Record<string, unknown>>;
       error?: string;
     };
-    if (!res.ok || !data.ok) throw new Error(data.error ?? "answer_check_failed");
+    if (!res.ok || !data.ok || forAttempt !== attemptIdRef.current) throw new Error(data.error ?? "answer_check_failed");
+    // Yalnız bizim yazdığımız tek sürümü benimse. Diğer farklarda kayıt yolu cevapları karşılaştırır.
+    if (data.contentVersion === version + 1 && contentVersionRef.current === version) {
+      contentVersionRef.current = data.contentVersion;
+      setContentVersion(data.contentVersion);
+    }
     return data;
   }
 
@@ -1846,7 +1942,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       revealed = data.revealed ?? {};
       if (Object.keys(revealed).length) mergeAnswerKeys(revealed);
     } catch {
-      // Açıklamalar gelmezse soru yine çözülür; not sunucuda.
+      if (attemptIdRef.current === forAttempt) setAnswerCheckError("Cevabın kontrol edilemedi.");
       return;
     }
     // 29 Kasım 2026 (canlı denetim, serbest tekrar): cevaplanıp "Kontrol et"e basılan soruda sayfa yenilenince tarayıcı
@@ -1864,21 +1960,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         const answerKey = data.question ?? data.item;
         if (answerKey) mergeAnswerKeys({ [key]: answerKey });
       } catch {
-        unlockQuestion(key);
+        if (attemptIdRef.current === forAttempt) setAnswerCheckError("Cevabın kontrol edilemedi.");
       }
     }
-  }
-
-  /** Kilidi sunucuda tutmayan soru yeniden cevaplanabilir olur (anahtar beklenip ekran takılmasın). */
-  function unlockQuestion(key: string) {
-    if (!revealedRef.current.has(key) && answersRef.current[key] === undefined) return;
-    revealedRef.current.delete(key);
-    restoredLocksRef.current.delete(key);
-    const next = { ...answersRef.current };
-    delete next[key];
-    next[ANSWER_LOCK_KEY] = [...revealedRef.current];
-    answersRef.current = next;
-    setAnswers(next);
   }
 
   /** D/Y: önerme seçilince cevap sunucuda kilitlenir, doğrusu gelince kart açılır. */
@@ -2021,13 +2105,19 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     if (!lessonBuilding || !attemptId) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // Tek bir yanıtsız okuma sonraki kavramları süresiz engellemesin.
+    let reading: AbortController | undefined;
     // Değişmeyen cevapla ekran yeniden çizilmesin.
     let last = "";
     let polls = 0;
     const poll = async () => {
       polls += 1;
+      const controller = new AbortController();
+      reading = controller;
+      const timeout = setTimeout(() => controller.abort(), 8_000);
       try {
-        const res = await fetch("/api/learning/exam-prep/node", {
+        const res = await fetch(endpoint, {
+          signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prepId, nodeId, attemptId, action: "progress", lessonFormat: 3 }),
@@ -2042,16 +2132,19 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
           if (data.payload.building !== true) return;
         }
       } catch {
-        // Bağlantı anlık koptu: bir sonraki turda yeniden sorulur.
+        // Yalnız ilerleme okuması yinelenir. Başlatma ve puanlama burada çalışmaz.
+      } finally {
+        clearTimeout(timeout);
       }
       if (!stopped) timer = setTimeout(poll, lessonProgressDelay(polls));
     };
     timer = setTimeout(poll, lessonProgressDelay(0));
     return () => {
       stopped = true;
+      reading?.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [lessonBuilding, attemptId, prepId, nodeId]);
+  }, [lessonBuilding, attemptId, prepId, nodeId, endpoint]);
 
   const quizBuilding = payload.type === "quiz" && payload.building === true;
   useEffect(() => {
@@ -2061,7 +2154,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     let last = "";
     const poll = async () => {
       try {
-        const res = await fetch("/api/learning/exam-prep/node", {
+        const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prepId, nodeId, attemptId, action: "progress", lessonFormat: 3 }),
@@ -2102,7 +2195,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [quizBuilding, attemptId, prepId, nodeId]);
+  }, [quizBuilding, attemptId, prepId, nodeId, endpoint]);
   const cardIndex = cardRepeat ? (cardRepeat.list[cardRepeat.pos] ?? index) : index;
   const cardsPlaying = stage === "play" && payload.type === "cards" && !cardOffer;
   const coachItem =
@@ -2240,7 +2333,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
 
   /** Ders içi tek soru sunucuda notlanır (`action: "grade-check"`); cevap anahtarı istemciye notlanmadan gitmez. */
   async function gradeLessonCheck(sectionIndex: number, answer: LessonCheckAnswer, variant: CheckGradeVariant = "primary") {
-    const res = await fetch("/api/learning/exam-prep/node", {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2248,6 +2341,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         nodeId,
         attemptId,
         action: "grade-check",
+        generationId: generationId ?? undefined,
         sectionIndex,
         variant,
         checkAnswer: answer,
@@ -2257,8 +2351,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       ok?: boolean;
       error?: string;
     };
-    if (!res.ok) {
-      throw new Error(data.error ?? "grade_failed");
+    if (!res.ok || data?.ok !== true || typeof data.correct !== "boolean") {
+      throw new Error(data?.error ?? "grade_failed");
     }
     return data;
   }
@@ -2322,7 +2416,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       while (!stopped && Date.now() - startedAt < 90_000) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         if (stopped) return;
-        const res = await fetch(NODE_URL, jsonPost({ prepId, nodeId, attemptId, action: "progress" })).catch(() => null);
+        const res = await fetch(endpoint, jsonPost({ prepId, nodeId, attemptId, action: "progress" })).catch(() => null);
         const data = (res && res.ok ? await res.json().catch(() => ({})) : {}) as { payload?: Payload };
         if (data.payload && oralPendingTarget(data.payload as Record<string, unknown>) === null) {
           if (!stopped) setPayload(data.payload);
@@ -2346,7 +2440,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     if (!podcastCheckPending(payload) || !attemptId) return void finish();
     setLoading(true);
     void awaitPodcastCheck(async () => {
-      const res = await fetch(NODE_URL, jsonPost({ prepId, nodeId, attemptId, action: "progress", lessonFormat: 3 }));
+      const res = await fetch(endpoint, jsonPost({ prepId, nodeId, attemptId, action: "progress", lessonFormat: 3 }));
       const data = (await res.json().catch(() => ({}))) as { payload?: Payload };
       return res.ok && data.payload ? data.payload : null;
     }).then((ready) => {
@@ -2358,6 +2452,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   }
 
   return {
+    preview,
+    practice,
     gradeLessonCheck,
     reexplainStep,
     reexplainBadge,
@@ -2439,6 +2535,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     payload,
     setPayload,
     attemptId,
+    generationId,
     index,
     setIndex,
     tutorMessages,
@@ -2488,6 +2585,13 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     restoredLocksRef,
     lockAnswer,
     saveCursorRef,
+    resumeFailed,
+    retryResume: () => {
+      openedForRef.current = null;
+      setResumeFailed(false);
+      setResumeRetry((value) => value + 1);
+    },
+    unsavedCount,
     pendingSaves,
     saveError,
     draftRestored,

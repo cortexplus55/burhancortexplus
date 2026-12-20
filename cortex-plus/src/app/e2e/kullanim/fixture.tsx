@@ -62,7 +62,7 @@ function OpenPlanSheet({ auto }: { auto: boolean }) {
     open();
   });
   return auto ? null : (
-    <button type="button" data-her-tus="iskele" onClick={open}>
+    <button type="button" className="cp-tap" data-her-tus="iskele" onClick={open}>
       Yükseltme penceresini aç
     </button>
   );
@@ -78,7 +78,7 @@ function OpenShortfall({ auto }: { auto: boolean }) {
     open();
   });
   return auto ? null : (
-    <button type="button" data-her-tus="iskele" onClick={open}>
+    <button type="button" className="cp-tap" data-her-tus="iskele" onClick={open}>
       Kredi yetmedi penceresini aç
     </button>
   );
