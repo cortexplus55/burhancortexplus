@@ -29,6 +29,8 @@ const misunderstanding = /\b(?:yanlis anladin(?:iz)?|beni anlamadin(?:iz)?|degil
 const hint = /\b(?:(?:cevabi|cozumu|sonucu|yaniti|dogru sikki) (?:verme|soyleme|gosterme|yazma|anlatma|aciklama|vermeden|soylemeden|gostermeden|aciklamadan|anlatmadan)|ipucu (?:daha )?(?:ver|(?:verir|verebilir) misin(?:iz)?|versene|istiyorum|alabilir miyim|lutfen)|(?:sadece|yalnizca) (?:bir )?ipucu$|(?:give me|just) a hint|dont tell me the answer)\b/u;
 const hintOnly = /^(?:(?:lutfen|bana|sadece|yalnizca|tek|bir?|kucuk|kisa|biraz|daha|hocam|baska|a) )*(?:ipucu|hint)(?: lutfen| hocam| daha)?$/u;
 const teach = /\b(?:(?:anlat|acikla|ogret|ozetle)|(?:anlatir|anlatabilir|aciklar|aciklayabilir|ogretir|ogretebilir|ozetler|ozetleyebilir) misin(?:iz)?)(?: lutfen| hocam)?$/u;
+const definition = /\b(?:ne demek|ne anlama gelir|nedir)(?: (?:onu )?(?:soyle|soyler misin))?(?: lutfen| hocam)?$/u;
+const limited = /\b(?:kisaca|kisa|ozet\w*|(?:tek(?: bir)?|bir) cumle\w*|sadece|yalnizca|ornek verme\w*|(?:oneri|ornek|soru|sorular) istemiyorum|detay\w*|ayrintili|tekrarla|cevir|aynen|anlatma|sorma)\b/u;
 const help = /^(?:(?:hocam|lutfen|bana|biraz|simdi|bu soruda|burada) )*(?:yardim|yardim et|yardim (?:eder|edebilir) misin|yardimci (?:olur|olabilir) misin|nereden baslamaliyim|nasil baslayacagim|nereden baslayacagimi bilmiyorum)(?: hocam| lutfen)?$/u;
 const board = /\b(?:(?:tahtada|tahtaya)(?: \w+){0,3} (?:goster|ciz|anlat|yaz|ornekle|acikla|ipucu (?:daha )?ver)(?:(?:ir|er|ar|r|y?abilir|y?ebilir) misin(?:iz)?|sana|sene)?|tahtayi kullan(?:(?:ir|abilir) misin)?|cizerek anlat(?:(?:ir|abilir) misin)?|on the board)\b/gu;
 // "Tahtada göster, soru istemiyorum" iki ayrı tercih. Olumlu fiilin
@@ -94,7 +96,7 @@ const guidance = {
 } as const;
 
 type Cue = keyof typeof guidance;
-export type DialogueTurn = { cue: Cue; instruction: string };
+export type DialogueTurn = { cue: Cue; instruction: string; offerNext?: true };
 
 export function readTeacherDialogue(message: string, history: readonly Turn[], medium: Medium = "text", currentTask = false): DialogueTurn | null {
   // Sohbetin eklediği ders etiketi bir "Dur" veya "İpucu" isteğini gizlemesin.
@@ -144,17 +146,19 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   } else if (clarify.test(text) || (hasContext && detail.test(text)) || (referent.test(text) && /\b(?:nasil|neden|acar misin|acikla\w*|anlat\w*|anlam\w*)\b/u.test(text))) {
     cue = hasContext ? "clarify" : "missing";
   } else if (onBoard) cue = "board";
-  else if (noQuestions || declineBoard || oneStep || teach.test(text)) cue = "explain";
+  else if (noQuestions || declineBoard || oneStep || teach.test(text) || (medium === "voice" && definition.test(text))) cue = "explain";
   else return null;
 
   // Eski tercih yeni bir öğrenci yanıtını yardım talebine çevirmesin.
   const noBoard = declineBoard || (boardChoice === undefined && cue !== "topic" && lastChoice(prior, board, excludeBoard) === false);
   const avoidQuiz = noQuestions || (quizChoice === undefined && cue !== "topic" && lastChoice(prior, askQuiz, noQuiz) === false);
   const canShow = cue === "simpler" || cue === "retry" || cue === "board" || (cue === "repair" && onBoard);
+  const offerNext = medium === "voice" && cue === "explain" && !currentTask && !avoidQuiz && !oneStep &&
+    !limited.test(text) && (teach.test(text) || definition.test(text));
   const instruction = [
     "Bu turda puan verme. Güvenlik ve kaynak kurallarını koru.",
     cue === "explain" && oneStep ? ""
-      : cue === "explain" && medium === "voice" && !avoidQuiz
+      : offerNext
         ? "Önce temel fikri ve nedenini açıkla. Tek somut örneğin ardından konunun içinden bir sonraki adımı öner."
         : guidance[cue],
     cue === "hint" && misunderstanding.test(text) ? guidance.repair : "",
@@ -172,5 +176,5 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
     canShow && !oneStep && medium === "text" && !noBoard && (onBoard || cue === "retry")
       ? "İki kısa satırla veya küçük bir tabloyla somutlaştır. Araç açtığını iddia etme." : "",
   ].filter(Boolean).join(" ");
-  return { cue, instruction };
+  return { cue, instruction, ...(offerNext ? { offerNext: true } : {}) };
 }
