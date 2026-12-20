@@ -64,6 +64,9 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
     try {
       const at = Date.now();
       transcriber.finish();
+      // Overlap the output socket handshake with recognition and access
+      // revalidation. No text or audio generation until after screening.
+      deps.prepareVoice?.(signal);
       const [speech, current] = await Promise.all([transcriber.result, ctx.session(request.sessionId)]);
       if (signal.aborted || !speech || !current) return;
       // Commands with a credit impact still need the file recognizer's

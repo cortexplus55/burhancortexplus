@@ -95,6 +95,7 @@ const nextConfig: NextConfig = {
   },
   outputFileTracingIncludes: {
     "/api/tutor/realtime-session/turn": ["./node_modules/opusscript/**/*"],
+    "/api/tutor/realtime-session/listen": ["./node_modules/opusscript/**/*"],
     // Resmî müfredat kayıt defteri çalışma anında fs ile okunur (src/lib/curriculum/registry.ts).
     "/**": ["./src/lib/curriculum/registry.json"],
     "/api/documents/process": [

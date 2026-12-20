@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import type { WebSocket as Peer } from "ws";
 import { expect, it, vi } from "vitest";
 import { beginListening } from "@/lib/tutor/realtime/live-voice-client";
@@ -20,6 +21,49 @@ function socket() {
 }
 const options = { sessionId: crypto.randomUUID(), history: [], speed: 1 };
 const pcm = new Uint8Array(4800);
+
+it.each(["listen", "turn"])("%s sunucu paketi Opus kodlayıcının WASM dosyasını da içerir", path => {
+  const config = readFileSync("next.config.ts", "utf8");
+  expect(config).toContain(`"/api/tutor/realtime-session/${path}": ["./node_modules/opusscript/**/*"]`);
+});
+
+it("selamlama çalarken yalnız kimlikle hazırlık yapar, henüz ses ve geçmiş göndermez", async () => {
+  const sent = vi.fn();
+  const closed = vi.fn();
+  const opened = vi.fn();
+  const status = vi.fn();
+  vi.stubGlobal("location", new URL("https://test.invalid/"));
+  vi.stubGlobal("WebSocket", class {
+    readyState = 1;
+    send = sent;
+    close = closed;
+    addEventListener(name: string, callback: () => void) {
+      if (name === "open") { opened(); queueMicrotask(callback); }
+    }
+  });
+  const chat = new VoiceConversation({
+    sessionId: options.sessionId, endpoint: "/test", speed: () => 1, liveInput: true,
+    sleep: async () => {}, now: Date.now,
+    sink: { play: (_, __, events) => { events.onStart(4000); return () => {}; } },
+    fetch: async () => new Response([
+      { t: "sentence", index: 0, text: "Merhaba." },
+      { t: "audio", index: 0, audio: "AA==" },
+      { t: "done", text: "Merhaba." },
+    ].map(e => JSON.stringify(e)).join("\n") + "\n"),
+    callbacks: { status, transcript() {}, card() {}, researching() {}, retrying() {}, echo() {}, wake() {}, fatal() {}, notice() {} },
+  });
+  try {
+    chat.greet();
+    await vi.waitFor(() => expect(sent).toHaveBeenCalled());
+    expect(status).toHaveBeenLastCalledWith("speaking");
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls).toEqual([[options.sessionId]]);
+  } finally {
+    chat.close();
+    vi.unstubAllGlobals();
+  }
+  expect(closed).toHaveBeenCalledTimes(1);
+});
 
 it.each([880, 1350, 1490])("hazır yanıt %i ms düşünme arasında başlamaz, iki söz tek tur olur", async pause => {
   let now = 600;
@@ -174,10 +218,11 @@ it("oturumu tekrar denetler, yalnız tamamlanan sözü denetimden ve ses sıras�
   const session = vi.fn(async () => ({ connectedAt: Date.now(), minutes: [{}], voice: "marin" } as RealtimeSessionState));
   const { raw, ws } = socket();
   const screen = vi.fn(async () => "Güvenli yanıt.");
+  const prepareVoice = vi.fn();
   const stt = vi.fn();
   const llm = vi.fn();
   const flushUsage = vi.fn(async () => {});
-  const deps = { now: Date.now, screen, stt, llm, tts: async () => ({ audio: Buffer.alloc(100), chars: 14 }),
+  const deps = { now: Date.now, screen, prepareVoice, stt, llm, tts: async () => ({ audio: Buffer.alloc(100), chars: 14 }),
     usage: vi.fn(), log: vi.fn() } as unknown as VoiceTurnDeps;
   const done = serveLiveVoice(peer as unknown as Peer, {
     session, engine: async () => ({ deps, flushUsage }),
@@ -192,7 +237,10 @@ it("oturumu tekrar denetler, yalnız tamamlanan sözü denetimden ve ses sıras�
   raw.receive({ type: "conversation.item.input_audio_transcription.delta", delta: "Taslak" });
   expect(screen).not.toHaveBeenCalled();
   expect(peer.send).toHaveBeenCalledTimes(1);
+  expect(prepareVoice).not.toHaveBeenCalled();
   peer.emit("message", Buffer.from("seal"), false);
+  expect(prepareVoice).toHaveBeenCalledTimes(1);
+  expect(llm).not.toHaveBeenCalled();
   raw.receive({ type: "input_audio_buffer.committed", item_id: "one" });
   raw.receive({ type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Tam metin." });
   await done;

@@ -43,6 +43,7 @@ export function voiceTurnDeps(
   let prepared: ReturnType<typeof prepareSpeech>;
   const log = (event: string, data: Record<string, unknown>) => console.info(event, data);
   const deps: VoiceTurnDeps = {
+    prepareVoice: signal => { prepared ??= prepareSpeech(signal); },
     verifiedOpenAI: /^https:\/\/api\.openai\.com\/v1\/?$/.test(client.baseURL),
     now: () => Date.now(),
     stt: (file, signal) => transcribeVoice(client, file, { signal, log }),
