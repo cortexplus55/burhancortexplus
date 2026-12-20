@@ -4,7 +4,7 @@ import { duringChat, INCOMPLETE_REPLY, readChatReply } from "@/lib/chat/read-cha
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
 import { ONE_MOVE_MAX_CHIPS } from "@/lib/ai/teacher-v2";
 import { useCallback, useContext, useRef, useState, useEffect, type ComponentProps } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useLearningTimer } from "@/components/learning/use-learning-timer";
 import { isProblemQuestion, solvedLabel } from "@/lib/learning/solved-card";
 import {
@@ -634,6 +634,8 @@ function ChatPanelSession({
   /** Öğretmen v3: o an sesli okunan yanıtın sırası (🔊 ve kendiliğinden okuma aynı ses). */
   const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
   const speakTokenRef = useRef(0);
+  const stopReadingRef = useRef<(() => void) | null>(null);
+  const completedReadRef = useRef<{ content: string; id?: string } | null>(null);
   /** Öğretmen v3: sohbetten çıkarken açılan ders sonu özeti ve ardından yapılacak çıkış. */
   const [recap, setRecap] = useState<{ items: string[]; kind: "back" | "new" } | null>(null);
   /**
@@ -2202,7 +2204,9 @@ function ChatPanelSession({
       // İlk iletinin kimliğini de kesin yanıttan önce değiştirme. Yarım kalan ilk tur aynı istekle yinelenir.
       const savedConversation = trailer?.conversationId || newConversation;
       if (savedConversation) conversationId.current = savedConversation;
-      renderReply(assistant, trailer?.messageId || messageId);
+      const replyId = trailer?.messageId || messageId;
+      renderReply(assistant, replyId);
+      if (v3) completedReadRef.current = { content: assistant, id: replyId };
       chatOperationIds.current = null;
       completed = true;
       // kıyas ürünü gibi: hesap sorusunda cevabın üstünde çözüm süresi.
@@ -2454,6 +2458,8 @@ function ChatPanelSession({
 
   function stopSpeaking() {
     speakTokenRef.current += 1;
+    completedReadRef.current = null;
+    stopReadingRef.current = null;
     stopSpeech();
     stopTutorVoice();
     setSpeakingIndex(null);
@@ -2478,10 +2484,14 @@ function ChatPanelSession({
     if (!text) return;
     const token = speakTokenRef.current;
     setSpeakingIndex(index);
-    const done = () => setSpeakingIndex((current) => (current === index && speakTokenRef.current === token ? null : current));
-    playTutorVoice(text, {
+    const done = () => {
+      if (speakTokenRef.current !== token) return;
+      setSpeakingIndex((current) => (current === index && speakTokenRef.current === token ? null : current));
+    };
+    stopReadingRef.current = playTutorVoice(text, {
       onEnd: done,
       onProblem: (problem) => {
+        if (speakTokenRef.current !== token) return;
         done();
         voiceProblem(problem);
       },
@@ -2507,24 +2517,29 @@ function ChatPanelSession({
     });
   }
 
-  // Yanıtları sesli oku: akış bitince yeni yanıt kendiliğinden okunur (eski mesajlar okunmaz).
-  const v3WasLoadingRef = useRef(false);
+  // Yükleme bittiğinde yalnızca bu turda kesinleşmiş yanıtı bir kez oku.
+  // Başarısız dosya yüklemesi de loading değerini değiştirir, yeni yanıt üretmez.
   useEffect(() => {
-    const was = v3WasLoadingRef.current;
-    v3WasLoadingRef.current = loading;
-    if (!v3 || !was || loading || !autoSpeak) return;
+    if (loading || !completedReadRef.current) return;
+    const reply = completedReadRef.current;
+    completedReadRef.current = null;
+    if (!v3 || !autoSpeak || liveOn || liveTalkSlot || listening || transcribing) return;
     const index = messages.length - 1;
     const last = messages[index];
-    if (!last || last.role !== "assistant" || last.isError || last.local || !last.streamed || !last.content.trim()) return;
+    if (!last || last.role !== "assistant" || last.isError || last.local || !last.streamed ||
+        last.id !== reply.id || last.content !== reply.content || !last.content.trim()) return;
     speakReply(index, last.content);
-    // Tetikleyici yalnız akışın bitişi.
+    // Yeni bir mesaj veya yükleme durumu dışında tekrar okumayı tetikleme.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
+  }, [loading, messages]);
 
   // Sayfadan çıkınca okunan ses durur.
   useEffect(
     () => () => {
       speakTokenRef.current += 1;
+      completedReadRef.current = null;
+      stopReadingRef.current?.();
+      stopReadingRef.current = null;
     },
     [],
   );
@@ -2581,6 +2596,15 @@ function ChatPanelSession({
     liveEntriesRef.current = [];
     setLiveEntries([]);
     setLiveOn(false);
+  }
+
+  function continueWriting(result: RealtimeEndResult) {
+    // Telefonda klavye için yazma alanı aynı dokunuşta yeniden kurulup odaklanmalı.
+    flushSync(() => {
+      if (!prepV3 && !messages.length && !liveEntriesRef.current.length) openWelcome();
+      endLiveTalk(result);
+    });
+    composerRef.current?.focus();
   }
 
   /** Sohbetten çıkış: öğretici yanıt varsa önce "Bugün öğrendiklerin" (madde yoksa doğrudan çıkış). */
@@ -2773,6 +2797,7 @@ function ChatPanelSession({
       return;
     }
     if (listening || transcribing) return;
+    if (v3) stopSpeaking();
 
     const recognizer = createRecognizer();
     if (recognizer) {
@@ -3195,6 +3220,7 @@ function ChatPanelSession({
                   onTranscript={(turn) => updateLiveEntries((current) => applyTranscriptUpdate(current, turn))}
                   onBoardCard={(card) => updateLiveEntries((current) => appendBoardCard(current, card))}
                   onEnded={endLiveTalk}
+                  onContinueWriting={continueWriting}
                   onUpgrade={() => {
                     // Yetersiz kredi penceresi (kredi göstergesi ve paketler orada).
                     setPaywallCode("INSUFFICIENT_CREDITS");

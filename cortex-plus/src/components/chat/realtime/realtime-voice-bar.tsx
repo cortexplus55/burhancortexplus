@@ -84,6 +84,8 @@ export type RealtimeVoiceBarProps = {
   prepId?: string | null;
   onTranscript: (turn: TranscriptUpdate) => void;
   onEnded: (result: RealtimeEndResult) => void;
+  /** Yalnız yazma alanını geri getirebilen sohbetler için, görüşme başlamadan önce. */
+  onContinueWriting?: (result: RealtimeEndResult) => void;
   onUpgrade?: () => void;
   onBoardCard?: (card: BoardCard) => void;
   showBoard?: boolean;
@@ -261,10 +263,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     };
   }, [props.lessonVoice]);
 
-  const report = (result: RealtimeEndResult) => {
+  const report = (result: RealtimeEndResult, finish = onEnded) => {
     if (reportedRef.current) return;
     reportedRef.current = true;
-    onEnded(result);
+    finish(result);
   };
 
   // Tam ekran görüşmenin satırları (öğrencinin son sözleri, öğretmenin sözü); sohbetin akışına giden güncellemelerin aynısı.
@@ -368,6 +370,12 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       },
     );
   };
+
+  const write = props.onContinueWriting ? () => report({
+    conversationId: continuedConversation ?? props.conversationId ?? null,
+    seconds: 0,
+    reason: tutor.problem ?? "closed",
+  }, props.onContinueWriting) : undefined;
 
   const restart = (startOptions?: { gift?: boolean | null }) => {
     reportedRef.current = false;
@@ -521,7 +529,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         settings={settings}
         onMinimize={close}
         onEnd={close}
-        onType={close}
+        onType={write ?? close}
         onPhoto={() => pickImage(fileRef.current)}
         preview={{
           cost: props.gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
@@ -610,6 +618,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             <span className="cx-rv-status-text">{statusText}</span>
           </div>
         )}
+        {write && (problem === "mic_missing" || problem === "mic_denied") ? (
+          <button type="button" className="cx-rv-cta cx-brand" onClick={write}>
+            Yazıyla devam et
+          </button>
+        ) : null}
         {notice || tutor.notice ? (
           <p className="cx-rv-notice" role="alert">
             {notice ?? tutor.notice}

@@ -243,6 +243,38 @@ describe("ses çubuğu", () => {
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
     expect(await screen.findByText(MIC_DENIED_MESSAGE)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Yeniden dene/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yazıyla devam et" })).toBeNull();
+    expect(view.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["NotFoundError", "mic_missing"],
+    ["NotAllowedError", "mic_denied"],
+  ])("mikrofon hatasından yazıya tek geçişte sesli oturum veya ücret yok · %s", async (micError, reason) => {
+    const view = makeVoiceClient({ micError });
+    const write = vi.fn(), ended = vi.fn(), transcript = vi.fn();
+    render(<RealtimeVoiceBar fullscreen gift conversationId="sohbet" onTranscript={transcript}
+      onContinueWriting={write} onEnded={ended} deps={view.deps} />);
+    const button = await screen.findByRole("button", { name: "Yazıyla devam et" });
+    expect(screen.getByRole("button", { name: "Kapat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(write).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledWith({ conversationId: "sohbet", seconds: 0, reason });
+    expect(ended).not.toHaveBeenCalled();
+    expect(transcript).not.toHaveBeenCalled();
+    expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+    expect(view.calls).toHaveLength(0);
+  });
+
+  it("mikrofon hatasında Kapat, yazıya geçmeyi tetiklemez", async () => {
+    const view = makeVoiceClient({ micError: "NotFoundError" });
+    const write = vi.fn(), ended = vi.fn();
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onContinueWriting={write} onEnded={ended} deps={view.deps} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Kapat" }));
+    expect(ended).toHaveBeenCalledWith({ conversationId: null, seconds: 0, reason: "mic_missing" });
+    expect(write).not.toHaveBeenCalled();
     expect(view.calls).toHaveLength(0);
   });
 
