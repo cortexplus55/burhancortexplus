@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { rateLimitBackend, redisPipeline } from "@/lib/rate-limit";
+import type { VoiceSource } from "./voice-source";
 import type { MinuteCharge } from "@/lib/tutor/realtime/billing";
 import {
   REALTIME_MAX_SESSION_SECONDS,
@@ -44,6 +45,7 @@ export type RealtimeSessionState = {
   endReason: RealtimeEndReason | null;
   conversationId: string | null;
   prepId: string | null;
+  source?: VoiceSource;
   /** Yazı tabanlı ses motoru (4 Aralık 2026): "text". Yoksa yayın anında açık kalan eski oturum: tur ucu onu işlemez. */
   engine?: "text";
   /** Sistem yönergesi (oturum açılırken bir kez kurulur; turda yeniden okunmaz). */

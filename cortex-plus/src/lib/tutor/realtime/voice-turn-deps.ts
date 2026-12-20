@@ -61,7 +61,9 @@ export function voiceTurnDeps(
           },
         }),
     filler: (input) => fillerAudio(client, input),
-    searchDocuments: (query) => (options.documents === false ? Promise.resolve([]) : searchVoiceDocuments(service, userId, query)),
+    searchDocuments: (query, signal, ids) => options.documents === false || signal.aborted
+      ? Promise.resolve([])
+      : searchVoiceDocuments(service, userId, query, ids),
     searchWeb: (query, signal) =>
       searchVoiceWeb(client, {
         query: options.topicOnlySearch ? topicOnlyQuery(query) : query,

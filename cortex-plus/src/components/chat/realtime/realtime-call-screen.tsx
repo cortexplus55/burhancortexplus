@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AudioLines, BookOpen, Camera, ChevronDown, ChevronRight, Keyboard, Mic, MicOff, Pause, PhoneOff, X } from "lucide-react";
+import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
+import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
 import { lessonBoard, type LessonBoard } from "@/lib/tutor/realtime/live-board";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
 import {
@@ -35,10 +37,13 @@ export type CallScreenProps = {
     cost: string;
     detail: string;
     selection: "pending" | "ready" | "failed";
+    selectionNote?: string | null;
     onStart: () => void;
   };
   tutor: RealtimeTutorController;
   characterName: string;
+  teacherFace?: boolean;
+  sourceLabel?: string | null;
   clockLine: string;
   /** Üst satırın altındaki tek satır (yeniden bağlanma, sessizlik, son 15 sn, kısa uyarı). */
   notice: string | null;
@@ -66,14 +71,25 @@ function callMode(tutor: RealtimeTutorController): CallMode {
   return "listening";
 }
 
+/** Seçim oturuma aittir. Yanıtta gerçekten eşleşen belge ayrıca tahtada gösterilir. */
+function CallSource({ label }: { label?: string | null }) {
+  if (!label?.trim()) return null;
+  return (
+    <div className="cx-call-source">
+      <BookOpen size={14} aria-hidden="true" />
+      <span title={label}>Kaynak · {label}</span>
+    </div>
+  );
+}
+
 /** Gerçek mikrofon düzeyine tepki veren çubuklar (hareket azaltmada sabit). */
-function MicBars({ readLevels, active }: { readLevels: () => { input: number; output: number }; active: boolean }) {
+function MicBars({ readLevels }: { readLevels: () => { input: number; output: number } }) {
   const ref = useRef<HTMLDivElement>(null);
   const readRef = useRef(readLevels);
   readRef.current = readLevels;
   useEffect(() => {
     const node = ref.current;
-    if (!node || typeof window === "undefined" || !active) return;
+    if (!node || typeof window === "undefined") return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const bars = Array.from(node.children) as HTMLElement[];
     let frame = 0;
@@ -94,7 +110,7 @@ function MicBars({ readLevels, active }: { readLevels: () => { input: number; ou
       cancelAnimationFrame(frame);
       bars.forEach((bar) => (bar.style.transform = ""));
     };
-  }, [active]);
+  }, []);
   return (
     <div ref={ref} className="cx-call-bars" aria-hidden="true">
       {Array.from({ length: 7 }, (_, index) => (
@@ -146,7 +162,6 @@ function BoardPanel({ card }: { card: BoardCard }) {
           <RichBody text={card.body} inline />
         </p>
       )}
-      {card.match ? <p className="cx-call-match">Eşleşen belge · {card.match.name}{card.match.page ? " · s. " + card.match.page : ""}</p> : null}
     </aside>
   );
 }
@@ -189,6 +204,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
     return () => window.clearInterval(id);
   }, [tutor.status, tutor.muted, tutor.reconnecting]);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const matchId = useId();
   const transcript = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const savedScroll = useRef<number | null>(null);
@@ -250,6 +266,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
 
   const previous = props.previousMessages ?? [];
   const latest = previous.at(-1);
+  const character = props.teacherFace && TEACHER_CHARACTERS.find((entry) => entry.name === props.characterName);
   if (preview) {
     return typeof document === "undefined" ? null : createPortal(
       <div className="cx-call" data-state="preview" role="dialog" aria-modal="true" aria-label="Sesli öğretmen" onKeyDown={onKeyDown}>
@@ -261,24 +278,25 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <div className="cx-call-settings">{props.settings}</div>
         </header>
         <div className="cx-call-preview">
-          <AudioLines size={28} aria-hidden="true" />
+          {character && preview.selection !== "pending" ? <TeacherFace character={character} size="lg" /> : <AudioLines size={28} aria-hidden="true" />}
           <p className="cx-call-tag">Mikrofon kapalı</p>
           <h2>{preview.selection === "pending" ? "Öğretmen seçimi yükleniyor" : props.characterName + " ile konuş"}</h2>
-          <p>{preview.selection === "failed" ? "Hesap seçimi doğrulanamadı. Bağlandığında öğretmen değişebilir." :
-            "İstediğin konuyu sorabilir veya kaldığın dersten devam edebilirsin."}</p>
+          <p>{preview.selection === "failed" ? "Hesap seçimi doğrulanamadı. Ses eşleşmezse görüşme başlamaz." :
+            (preview.selection === "ready" && preview.selectionNote) || "İstediğin konuyu sorabilir veya kaldığın dersten devam edebilirsin."}</p>
+          <CallSource label={props.sourceLabel} />
           {latest && (
             <div className="cx-call-context">
               <span className="cx-call-tag">Kaldığın yer</span>
               <p>{latest.content}</p>
             </div>
           )}
+        </div>
+        <footer className="cx-call-confirm">
           <div className="cx-call-cost">
             <div><strong>Görüşme ücreti</strong><small>{preview.detail}</small></div>
             <span>{preview.cost}</span>
           </div>
           <small>Söylediklerin yazıya çevrilip sohbetine kaydedilir.</small>
-        </div>
-        <footer className="cx-call-confirm">
           <button type="button" disabled={preview.selection === "pending"} onClick={preview.onStart}>
             <AudioLines size={18} aria-hidden="true" /> Konuşmaya başla
           </button>
@@ -292,12 +310,18 @@ export function RealtimeCallScreen(props: CallScreenProps) {
     ...(lines.teacher ? [{ ...lines.teacher, role: "assistant" }] : []),
   ];
   const unavailable = mode === "listening" && !tutor.muted && sound === "unavailable";
-  const heard = mode === "listening" && !tutor.muted && sound === "speech";
+  const listening = mode === "listening" && !tutor.muted && !unavailable && (!tutor.pushToTalk || tutor.talkHeld);
+  const hearing = listening ? tutor.hearingPreview?.trim() : null;
+  const heard = listening && (sound === "speech" || !!hearing);
+  const replying = lines.recent?.at(-1);
+  // Ses parçaları arasında yeniden beklenirse ilk cümleyi ikinci bir balon olarak ekleme.
+  const previewText = mode === "thinking" && !(replying?.role === "assistant" && !replying.final)
+    ? tutor.answerPreview : null;
   const headline =
     mode === "thinking"
       ? tutor.researching
         ? CALL_COPY.researching
-        : tutor.answerPreview ? "Ses hazırlanıyor" : CALL_COPY.thinking
+        : previewText ? "Ses hazırlanıyor" : CALL_COPY.thinking
       : mode === "connecting"
         ? CALL_COPY.connecting
         : unavailable ? "Ses alınamıyor" : heard ? "Seni duyuyorum" : CALL_COPY.listening;
@@ -310,12 +334,14 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         </button>
         <div className="cx-call-who">
           <p className="cx-call-name">
+            {character ? <TeacherFace character={character} /> : null}
             {props.characterName}
             {VOICE_BETA ? <span className="cx-call-beta">{VOICE_BETA_LABEL}</span> : null}
           </p>
           <p className="cx-call-clock" data-call-clock="">
             {props.clockLine}
           </p>
+          <CallSource label={props.sourceLabel} />
         </div>
         <div className="cx-call-settings">{props.settings}</div>
       </header>
@@ -338,11 +364,11 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         <span className="cx-call-tag cx-call-headline" role="status">
           {mode === "speaking" ? props.characterName + " anlatıyor" :
             mode === "listening" && tutor.muted ? "Mikrofon kapalı" :
-              mode === "listening" && tutor.pushToTalk && !tutor.talkHeld ? CALL_COPY.micHold : headline}
+              !unavailable && mode === "listening" && tutor.pushToTalk && !tutor.talkHeld ? CALL_COPY.micHold : headline}
         </span>
         {unavailable && tutor.retryMicrophone ? (
           <button type="button" className="cx-call-notice-action" onClick={tutor.retryMicrophone}>Yeniden bağla</button>
-        ) : mode === "listening" ? <MicBars readLevels={tutor.readLevels} active={!tutor.muted} /> : null}
+        ) : listening ? <MicBars readLevels={tutor.readLevels} /> : null}
         <button
           type="button" className="cx-call-interrupt"
           aria-label={CALL_COPY.interrupt}
@@ -362,10 +388,16 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         {board ? (
           <div className="cx-call-topic" data-open={open}>
             <button type="button" ref={toggleRef} className="cx-call-toggle"
-              aria-expanded={open} onClick={toggleBoard}>
+              aria-expanded={open} aria-label={open ? "Tahtayı kapat" : undefined}
+              aria-describedby={open && card?.match ? matchId : undefined} onClick={toggleBoard}>
               <BookOpen size={18} aria-hidden="true" />
               <span>
                 <strong>{open ? "Tahtayı kapat" : card?.match ? "Kaynağı ve tahtayı gör" : "Tahtayı aç"}</strong>
+                {open && card?.match ? (
+                  <small className="cx-call-match" id={matchId} title={card.match.name}>
+                    <span>Eşleşen belge · {card.match.name}</span>{card.match.page ? " · s. " + card.match.page : ""}
+                  </small>
+                ) : null}
                 {!open ? <small>{card?.match ? card.match.name + (card.match.page ? " · s. " + card.match.page : "") : card?.title ?? board.question}</small> : null}
               </span>
               {open ? <X size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
@@ -399,30 +431,24 @@ export function RealtimeCallScreen(props: CallScreenProps) {
                 <span className="cx-call-tag">{user ? "Sen" : props.characterName}</span>
                 <p className={last ? "cx-call-words" + (mode === "listening" ? " cx-call-last-answer" : "") : undefined}>
                   <span className={last ? "cx-call-words-read" : undefined}>{line.text}</span>
-                  {line.upcoming ? <span className="cx-call-words-next"> {line.upcoming}</span> : null}
+                  {line.upcoming ? <span className="cx-call-words-next" aria-hidden="true"> {line.upcoming}</span> : null}
                 </p>
               </div>
             );
           })}
-          {mode === "listening" && tutor.hearingPreview && (
-            <div className="cx-call-line" data-speaker="user" data-live-hearing="" aria-live="off">
-              <span className="cx-call-tag">Sen · Dinliyorum</span>
-              <p>{tutor.hearingPreview}</p>
+          {heard && (
+            <div className={hearing ? "cx-call-line" : "cx-call-line cx-call-capturing"} data-speaker="user" data-live-hearing={hearing ? "" : undefined} aria-live="off">
+              <span className="cx-call-tag">Sen · Canlı</span>
+              <p>{hearing || (tutor.pushToTalk ? "Bitirince bırak" : "Konuşuyorsun…")}</p>
             </div>
           )}
-          {mode === "thinking" && tutor.answerPreview && (
+          {previewText && (
             <div className="cx-call-line" data-speaker="assistant" data-voice-preview="">
               <span className="cx-call-tag">{props.characterName}</span>
-              <p>{tutor.answerPreview}</p>
+              <p>{previewText}</p>
             </div>
           )}
-          {heard && (
-            <div className="cx-call-line cx-call-capturing" data-speaker="user">
-              <span className="cx-call-tag">Sen</span>
-              <p>{tutor.pushToTalk ? "Bitirince bırak" : "Konuşuyorsun…"}</p>
-            </div>
-          )}
-          {!rows.length && !heard && mode === "listening" && !tutor.muted && !unavailable && (
+          {!rows.length && !heard && listening && (
             <p className="cx-call-guide">Konunu sor. Konuşma burada, açıklama tahtada görünecek.</p>
           )}
         </div>

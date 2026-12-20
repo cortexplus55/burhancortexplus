@@ -83,7 +83,7 @@ import {
   useSelectedCockpitPrepTitle,
 } from "@/components/parity/home-selection";
 import { TeacherContextStrip } from "@/components/mobile/teacher-context-strip";
-import { resolveContextPrepId, teacherContextOptions } from "@/lib/mobile/teacher-context";
+import { resolveContextPrepId, resolveVoiceSource, teacherContextOptions } from "@/lib/mobile/teacher-context";
 import { BOARD_COPY, boardHref } from "@/lib/board/copy";
 import { primeBoardAudio } from "@/lib/board/audio-loader";
 import { useNativeApp } from "@/lib/platform/use-native-app";
@@ -598,6 +598,15 @@ function ChatPanelSession({
    */
   const prepV3 = teacherV2 && teacherFace && Boolean(prepId);
   const v3 = (v2Main || prepV3) && !examChrome;
+  const sourceContext = {
+    general: contextGeneral,
+    cockpit: cockpitPrepId,
+    fallback: v3 ? (fallbackPrep?.id ?? null) : null,
+  };
+  const selectedPrepId = prepId ?? resolveContextPrepId(sourceContext);
+  const selectedPrepTitle = !selectedPrepId ? null
+    : selectedPrepId === cockpitPrepId ? cockpitPrepTitle
+    : selectedPrepId === fallbackPrep?.id ? fallbackPrep.title : null;
   const teacherCharacterInfo = teacherCharacter(teacherCharacterId);
   const realtimeParts = useRealtimeParts();
   // "İlk 2 dakika hediye" rozeti (11 Aralık 2026, T-3): yalnız öğretmen v3'te sorulur; hak yoksa ya da okunamazsa yok.
@@ -651,7 +660,8 @@ function ChatPanelSession({
    * kartları akışa canlı düşer (`liveEntries`). Oturum bitince sunucu konuşmayı sohbete yazar; aynı satırlar burada da
    * mesaja dönüşür (sayfa yenilenmez).
    */
-  const [liveOn, setLiveOn] = useState(false);
+  const [liveSource, setLiveSource] = useState<ReturnType<typeof resolveVoiceSource> | null>(null);
+  const liveOn = liveSource !== null;
   const decks = useTeacherDeck();
   const [voiceDeck, setVoiceDeck] = useState(false);
   const [deckMinimized, setDeckMinimized] = useState(false);
@@ -2060,7 +2070,10 @@ function ChatPanelSession({
     if (v3 && autoSpeak) primeTutorVoice();
     const typed = typedRef.current;
     typedRef.current = null;
-    if (imageDocumentId) activeDocumentId.current = imageDocumentId;
+    if (imageDocumentId) {
+      activeDocumentId.current = imageDocumentId;
+      if (v3 && !options?.singleImage) setUseDocuments(true);
+    }
     // Öğretmen v3: karşılama ekrandayken giden ilk mesaj öğrencinin nasıl öğrendiğini anlattığı turdur.
     const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (messages.length > 0 && messages.every((item) => item.local)));
     if (v3) stopSpeaking();
@@ -2093,12 +2106,7 @@ function ChatPanelSession({
     if (v3) setWaitStartedAt(startedAt);
     // Öğretmen v3: karşılama, ana ekranda seçim yokken en son çalışılan hazırlığı anar; aynı hazırlık bağlam olarak gider
     // (sahipliği sunucu doğrular).
-    const contextPrepId = resolveContextPrepId({
-      explicit: options?.contextPrepId,
-      general: contextGeneral,
-      cockpit: cockpitPrepId,
-      fallback: v3 ? (fallbackPrep?.id ?? null) : null,
-    });
+    const contextPrepId = resolveContextPrepId({ ...sourceContext, explicit: options?.contextPrepId });
     // Yüklemeden hemen sonra React henüz çizmemiş olabilir. İlk istek de yeniden deneme
     // gibi yükleme sırasında seçilen belge kipini taşımalı.
     const documentMode = options?.uploadedDocument && imageDocumentId
@@ -2469,7 +2477,7 @@ function ChatPanelSession({
     return () => window.removeEventListener(HOME_VOICE_EVENT, onVoice);
     // Dış ses düğmesi de güncel yazma ve görüşme durumunu görmeli.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [v3, loading, liveOn]);
+  }, [v3, loading, liveOn, prepId, selectedPrepId, selectedPrepTitle, useDocuments, documentsOnly]);
 
   // "+" sayfasının "Öğretmenine gönder" satırları (10 Aralık 2026, PR-4B): aynı dokunuşta kamera ya da galeri açılır;
   // başka sayfadan gelindiyse (dokunuş yok) dosya penceresi açılır. "Soru yaz" öğretmenin ilk sözünü açar.
@@ -2651,7 +2659,13 @@ function ChatPanelSession({
     liveEntriesRef.current = [];
     setLiveEntries([]);
     setVoiceDeck(false);
-    setLiveOn(true);
+    setLiveSource(resolveVoiceSource({
+      prepId,
+      contextPrepId: selectedPrepId,
+      contextTitle: selectedPrepTitle,
+      documentId: useDocuments ? activeDocumentId.current : undefined,
+      documentsOnly: useDocuments && documentsOnly,
+    }));
   }
 
   /** Sesli ders bitti: kaydedilen konuşma sohbetin mesajlarına eklenir, yazma kapsülü geri gelir. */
@@ -2669,7 +2683,7 @@ function ChatPanelSession({
     setVoiceRecap(result.conversationId && last ? { conversationId: result.conversationId, lastContent: last.content } : null);
     liveEntriesRef.current = [];
     setLiveEntries([]);
-    setLiveOn(false);
+    setLiveSource(null);
   }
 
   function continueWriting(result: RealtimeEndResult) {
@@ -2690,7 +2704,7 @@ function ChatPanelSession({
     if (liveOn) {
       liveEntriesRef.current = [];
       setLiveEntries([]);
-      setLiveOn(false);
+      setLiveSource(null);
     }
     const complete = loading && sendLock.held && messages.at(-1)?.role === "assistant" ? messages.slice(0, -1) : messages;
     const replies = [...complete, ...live]
@@ -2996,14 +3010,8 @@ function ChatPanelSession({
    * taşınır (tahta sayfası, 5 Kredi düğmede yazılı). Seçili hazırlık varsa tahta öğrencinin notuna dayanır.
    */
   function openBoard(question?: string) {
-    const prepId =
-      resolveContextPrepId({
-        general: contextGeneral,
-        cockpit: cockpitPrepId,
-        fallback: v3 ? (fallbackPrep?.id ?? null) : null,
-      }) ?? null;
     primeBoardAudio();
-    router.push(boardHref({ question: (question ?? input).trim() || null, prepId, fromPath: pathname }));
+    router.push(boardHref({ question: (question ?? input).trim() || null, prepId: selectedPrepId ?? null, fromPath: pathname }));
   }
   const boardChip =
     !pendingFile && !pendingRemote && input.trim().length >= 2 && !loading ? (
@@ -3132,7 +3140,7 @@ function ChatPanelSession({
   */
   if (v3Thread) {
     const welcomeOpen = !loading && liveEntries.length === 0 && messages.length > 0 && messages.every((item) => item.local);
-    const contextOptions = nativeApp ? teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null) : [];
+    const contextOptions = nativeApp && !prepId ? teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null) : [];
     const lastIndex = messages.length - 1;
     // Çok sorulu sayfada sıradaki soru öğrenci balonu olmadan istenir: çözüm beklenirken de bekleme satırı görünür.
     const pendingRow = loading && decks.state?.status !== "loading" && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
@@ -3193,7 +3201,7 @@ function ChatPanelSession({
                 <TeacherV3Welcome
                   firstName={studentFirstName}
                   minimal={nativeApp}
-                  prepTitle={cockpitPrepTitle ?? fallbackPrep?.title ?? null}
+                  prepTitle={selectedPrepTitle}
                   disabled={loading || liveOn}
                   onPick={(text) => void send(text, false, undefined, false, { welcomeAnswer: true })}
                   onResume={resumeFrom}
@@ -3278,8 +3286,12 @@ function ChatPanelSession({
             {nativeApp && welcomeOpen && !liveOn && !liveTalkSlot && contextOptions.length ? (
               <TeacherContextStrip
                 options={contextOptions}
-                selectedId={contextGeneral ? null : (cockpitPrepId ?? fallbackPrep?.id ?? null)}
+                selectedId={selectedPrepId ?? null}
                 onSelect={(prepId) => {
+                  // Şeritten seçilen yeni kaynak, önceki belgenin kilidini taşımamalı.
+                  activeDocumentId.current = undefined;
+                  setUseDocuments(false);
+                  setDocumentsOnly(false);
                   if (prepId === null) {
                     setContextGeneral(true);
                     return;
@@ -3321,7 +3333,8 @@ function ChatPanelSession({
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
-                  prepId={cockpitPrepId ?? fallbackPrep?.id ?? null}
+                  {...liveSource}
+                  teacherFace={teacherFace}
                   onTranscript={(turn) => {
                     if (turn.role === "user" && turn.final && asksForExplanation(turn.text)) {
                       setDeckMinimized(true);

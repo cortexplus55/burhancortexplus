@@ -13,11 +13,15 @@ export const VAD_MIN_SPEECH_MS = 100;
 /** Öğretmen konuşurken söz ancak bu kadar sürerse başlar. */
 export const ECHO_MIN_SPEECH_MS = 220;
 export const ECHO_FACTOR = 2.5;
-export const VAD_MIN_RMS = 0.0032;
+export const VAD_MIN_RMS = 0.0012;
 export const VAD_NOISE_FACTOR = 2.1;
+/** Sessiz bir odada kısık ses için de ortamın en az üç katı sinyal iste. */
+const QUIET_NOISE_FACTOR = 3;
+const ROOM_FLOOR = 0.0032;
 /** Öğretmenin sesinin sızdığı hoparlörlerde sessiz oda eşiğine kadar inmeyiz. */
 const ECHO_FLOOR = 0.006;
 const MAX_GAP_MS = 65;
+const INTERRUPT_GAP_MS = 100;
 const STEADY_MS = 180;
 const CLEAR_END_MS = 880;
 const STRONG_END_MS = 600;
@@ -42,10 +46,13 @@ export class EnergyVad {
   private varied = false;
   private speaking = false;
   private voicedMs = 0;
+  private loudCandidateMs = 0;
+  private wasEcho = false;
   private silenceMs = 0;
   private lastVoiceAt = 0;
   private strongMs = 0;
   private quietMs = 0;
+  private quietFloor = 0;
   private echoGuard = 1;
 
   constructor(private readonly config: { silenceMs?: number; minSpeechMs?: number } = {}) {}
@@ -61,7 +68,10 @@ export class EnergyVad {
 
   /** Eşik (öğretmen konuşurken yükselir). */
   threshold(echo: boolean): number {
-    return Math.max(echo ? ECHO_FLOOR : VAD_MIN_RMS, this.noise * VAD_NOISE_FACTOR) * (echo ? ECHO_FACTOR * this.echoGuard : 1);
+    const room = this.noise * VAD_NOISE_FACTOR;
+    if (echo) return Math.max(ECHO_FLOOR, room) * ECHO_FACTOR * this.echoGuard;
+    // Yalnız taban gürültüsü yeterince düşükken eşiği indir.
+    return Math.max(VAD_MIN_RMS, Math.min(ROOM_FLOOR, this.noise * QUIET_NOISE_FACTOR), room);
   }
 
   /** Öğretmen boşuna bekletildi: yankı eşiği bir basamak yükselir. */
@@ -72,6 +82,7 @@ export class EnergyVad {
 
   private clearCandidate(): void {
     this.voicedMs = 0;
+    this.loudCandidateMs = 0;
     this.gapMs = 0;
     this.varied = false;
   }
@@ -100,6 +111,10 @@ export class EnergyVad {
   /** Bir ses karesi: `rms` 0-1, `durationMs` karenin süresi, `now` karenin bittiği an. */
   frame(rms: number, durationMs: number, now: number, options: { echo?: boolean } = {}): VadEvent | null {
     const echo = Boolean(options.echo);
+    // Hoparlörden kalan bir aday, öğretmen susunca düşük eşiği kullanamasın.
+    if (!this.speaking && this.wasEcho !== echo) this.clearCandidate();
+    this.wasEcho = echo;
+    if (!this.steadyMs && !echo) this.noise = Math.min(this.noise, rms);
     const steady = this.measure(rms, durationMs);
     const threshold = this.threshold(echo);
     if (!this.speaking) {
@@ -107,12 +122,14 @@ export class EnergyVad {
         if (!this.voicedMs) this.onset = now - durationMs;
         else if (this.steadyMs <= durationMs) this.varied = true;
         this.voicedMs += durationMs;
+        if (echo && rms >= threshold * 2) this.loudCandidateMs += durationMs;
         this.gapMs = 0;
         const needed = echo ? ECHO_MIN_SPEECH_MS : (this.config.minSpeechMs ?? VAD_MIN_SPEECH_MS);
         if (this.voicedMs >= needed && (this.varied || rms >= 0.075)) {
           this.speaking = true;
           this.strongMs = 0;
           this.quietMs = 0;
+          this.quietFloor = 0;
           this.silenceMs = 0;
           this.lastVoiceAt = now;
           this.clearCandidate();
@@ -121,7 +138,10 @@ export class EnergyVad {
         return null;
       }
       this.gapMs += durationMs;
-      if (steady || this.gapMs > MAX_GAP_MS) this.clearCandidate();
+      // 48 kHz'de iki karelik (85 ms) hece arası, belirgin bir araya girişi
+      // sıfırlamasın. Aranın kendisi gereken 220 ms sese dahil değildir.
+      const strongInterruption = echo && this.varied && this.loudCandidateMs >= VAD_MIN_SPEECH_MS;
+      if (steady || this.gapMs > (strongInterruption ? INTERRUPT_GAP_MS : MAX_GAP_MS)) this.clearCandidate();
       // Ani yükseliş yerine sessiz aralıklardan öğren. Gürültü azaldığında hızlıca yeniden duyarlı ol.
       if (!echo && !this.voicedMs) {
         const weight = rms < this.noise ? 0.3 : steady ? 0.2 : 0.035;
@@ -129,7 +149,12 @@ export class EnergyVad {
       }
       return null;
     }
-    if (!steady && rms >= threshold * VAD_HOLD_RATIO) {
+    // Konuşma sırasında klima açılırsa hafif dalgalanan dip sesi kaydı
+    // açık tutmasın. Dip tahmini yavaş yükselir, aralarda hemen düşer.
+    this.quietFloor = Math.min(rms, this.quietFloor + (durationMs * ROOM_FLOOR) / VAD_SILENCE_MS);
+    const floor = this.strongMs >= 400 ? ROOM_FLOOR : Math.min(ROOM_FLOOR, this.quietFloor * QUIET_NOISE_FACTOR);
+    const hold = Math.max(floor, threshold);
+    if (!steady && rms >= hold * VAD_HOLD_RATIO) {
       if (rms >= Math.max(0.012, threshold * 2)) this.strongMs += durationMs;
       this.quietMs = 0;
       this.silenceMs = 0;
@@ -138,14 +163,15 @@ export class EnergyVad {
     }
     this.silenceMs += durationMs;
     // Uzun cümle açıkça sessizlikle bittiyse daha erken teslim et. Kısa yanıtta ve gürültüde düşünme payını koru.
-    const clearEnd = this.lastVoiceAt - this.onset > 1500 && this.level < VAD_MIN_RMS && this.steadyMs >= STEADY_MS;
+    const clearEnd = this.lastVoiceAt - this.onset > 1500 && this.level < ROOM_FLOOR && this.steadyMs >= STEADY_MS;
     // Net bir sözün ardından düşük oda sesi dalgalansa da bekleme. Kısık
     // heceler ve kısa yanıtlar için eski düşünme payı, yankıda eski eşik kalır.
-    this.quietMs = rms < VAD_MIN_RMS ? this.quietMs + durationMs : 0;
+    this.quietMs = rms < ROOM_FLOOR ? this.quietMs + durationMs : 0;
     const strongEnd = !echo && this.strongMs >= 400 && this.quietMs >= STEADY_MS;
     const endMs = strongEnd ? STRONG_END_MS : clearEnd ? CLEAR_END_MS : VAD_SILENCE_MS;
     if (this.silenceMs >= (this.config.silenceMs ?? endMs)) {
       this.speaking = false;
+      if (!echo) this.noise = Math.max(this.noise, Math.min(ROOM_FLOOR, this.quietFloor));
       this.silenceMs = 0;
       return { type: "end", at: now, lastVoiceAt: this.lastVoiceAt };
     }

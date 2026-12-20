@@ -8,6 +8,8 @@
   sayılır (dönem sayacı). Saf: çalma işi `PlaybackSink`'e verilir (tarayıcıda tek HTMLAudioElement, testte sahte).
 */
 
+import { VoiceOutputLevel } from "./voice-level";
+
 export type AudioClip = { data: Uint8Array; mime: string };
 
 /** Akışlı sesin örnek hızı (sunucu Realtime'ın ham PCM'ini olduğu gibi gönderir). */
@@ -368,6 +370,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
   const sources = new Set<AudioBufferSourceNode>();
+  const level = new VoiceOutputLevel(stream.sampleRate);
   let next = 0;
   let started = false;
   let stopped = false;
@@ -393,8 +396,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
     if (stopped || finished || !active) return;
     for (const part of stream.take()) {
       const buffer = context.createBuffer(1, part.length, stream.sampleRate);
-      const channel = buffer.getChannelData(0);
-      for (let index = 0; index < part.length; index += 1) channel[index] = part[index]! / 32768;
+      level.write(part, buffer.getChannelData(0));
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
@@ -473,7 +475,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
 
 /** Only the exact mono PCM16 envelope emitted by wavFromPcm16.
  * Keep these sentences on the same output as the streaming first sentence,
- * at the original sample rate and unity gain. Other files use the media element.
+ * at the original sample rate, with the same level correction. Other files use the media element.
  */
 export function storedWavStream({ data, mime }: AudioClip) {
   if (mime !== "audio/wav" || data.byteLength <= 44 || data.byteLength % 2) return null;

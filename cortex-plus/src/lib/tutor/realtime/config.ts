@@ -30,6 +30,9 @@ import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
  */
 export const REALTIME_VOICE = "marin";
 
+export const VOICE_SOURCE_MODES = ["general", "mixed", "only"] as const;
+export type VoiceSourceMode = (typeof VOICE_SOURCE_MODES)[number];
+
 /**
  * Öğrencinin seçebildiği öğretmenler (10 Aralık 2026, PR-3): 4 Aralık'ın "Kadın Hoca / Erkek Hoca" seçimi öğretmen
  * karakterlerine döndü (Aras, Bilge, Duru; `characters.ts`). Her karakterin tek sesi var; ses oturum boyunca aynı kalır
@@ -309,6 +312,7 @@ export type RealtimeRefusal =
   | "busy"
   | "unavailable"
   | "session_gone"
+  | "source_unavailable"
   | "failed"
   /** Öğrenci hediyeyle başlamak istedi ama hak yok (kullanılmış, tavan doldu, kapalı): kredili yol açık. */
   | "gift_unavailable"
@@ -399,6 +403,7 @@ export const REFUSAL_MESSAGE: Record<RealtimeFailureCode, string> & {
   busy: "Şu an bağlantı kurulamadı. Birkaç saniye sonra yeniden dene.",
   unavailable: "Canlı sesli öğretmen şu an kullanılamıyor.",
   session_gone: "Bu sesli ders sona erdi.",
+  source_unavailable: "Seçtiğin kaynağa erişemedim. Belgeni yeniden seç veya Genel’e geç.",
   failed: "Eğitmene bağlanılamadı. Yeniden dene.",
   gift_unavailable: "Hediye görüşme hakkın şu an yok. Kredinle hemen konuşabilirsin.",
   gift_over: "Hediye süren bitti. Konuştuklarınız sohbete kaydedildi.",

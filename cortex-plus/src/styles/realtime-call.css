@@ -72,6 +72,42 @@ html.cx-call-open .cx-tabbar {
   min-width: 0;
 }
 
+/* Sesli oturum, öğretmen sohbeti stilinin yüklenmediği rotalarda da açılabilir. */
+.cx-call .cx-tface {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--call-bg);
+  background: linear-gradient(135deg, var(--tface-from), var(--tface-to));
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.cx-call .cx-tface[data-size="lg"] { width: 48px; height: 48px; font-size: 20px; }
+
+.cx-call-source {
+  max-width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: .8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--call-accent);
+}
+.cx-call-source svg { flex: none; }
+.cx-call-source span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cx-call-preview .cx-call-source {
+  margin-top: 0;
+  font-size: .9375rem;
+}
+.cx-call-preview .cx-call-source span { white-space: normal; overflow-wrap: anywhere; }
+
 .cx-call-name {
   margin: 0;
   font-size: 16px;
@@ -179,7 +215,7 @@ html.cx-call-open .cx-tabbar {
   font-weight: 600;
 }
 
-.cx-call-preview small, .cx-call-toggle small {
+.cx-call-confirm small, .cx-call-toggle small {
   display: block;
   color: #c7c1bf;
   font-size: .78rem;
@@ -201,7 +237,8 @@ html.cx-call-open .cx-tabbar {
 
 .cx-call strong { font-weight: 600; }
 .cx-call-cost > span { font: 500 .8125rem/1.4 var(--call-label); max-width: 45%; text-align: end; }
-.cx-call-confirm { border-top: var(--call-stroke); padding-top: .75rem; }
+.cx-call-confirm { flex: none; }
+.cx-call-confirm > small { text-align: center; margin: .75rem 0; }
 .cx-call-confirm button, .cx-call-interrupt {
   min-height: var(--call-target);
   display: flex;
@@ -215,7 +252,7 @@ html.cx-call-open .cx-tabbar {
   color: #c7c1bf;
 }
 .cx-call-confirm button { width: 100%; }
-.cx-call-confirm button:first-child {
+.cx-call-confirm button:first-of-type {
   background: var(--call-text);
   color: var(--call-bg);
   min-height: 3.5rem;
@@ -256,6 +293,7 @@ html.cx-call-open .cx-tabbar {
 }
 .cx-call-status .cx-call-ring { width: 1rem; }
 .cx-call-status[data-heard="true"] .cx-call-headline,
+.cx-call-status[data-heard="true"] .cx-call-bars,
 .cx-call-capturing p { color: var(--call-accent); }
 .cx-call-status .cx-call-bars { margin-left: auto; flex: none; }
 .cx-call-status .cx-call-notice-action { margin-left: auto; }
@@ -354,7 +392,7 @@ html.cx-call-open .cx-tabbar {
   width: 2px;
   height: 24px;
   border-radius: 3px;
-  background: var(--call-text);
+  background: currentColor;
   transform: scaleY(0.18);
   transform-origin: center;
 }
@@ -371,20 +409,32 @@ html.cx-call-open .cx-tabbar {
 }
 .cx-call-line {
   width: fit-content;
-  max-width: 94%;
-  padding: .75rem .9375rem;
+  max-width: 92%;
+  padding: .6875rem .9375rem;
   border-radius: var(--call-radius) var(--call-radius) var(--call-radius) .5rem;
-  background: #171515;
+  background: var(--call-surface-2);
   overflow-wrap: anywhere;
 }
+.cx-call-line .cx-call-tag { display: block; color: var(--call-accent); }
 .cx-call-line + .cx-call-line { margin-top: .75rem; }
 .cx-call-line[data-speaker="user"] {
   margin-left: auto;
   border-radius: var(--call-radius) var(--call-radius) .5rem var(--call-radius);
-  background: var(--call-glass);
+  background: #2b2541;
 }
+.cx-call-line[data-speaker="user"] .cx-call-tag { color: #d6c9ff; }
+.cx-call-line[data-live-hearing] { box-shadow: inset 0 0 0 1px #a995ee77; }
 .cx-call-line p { margin: .25rem 0 0; font-size: 1rem; line-height: 1.45; white-space: pre-wrap; }
-.cx-call-words-next { color: var(--call-text-3); }
+/* Kuyruktaki uzun metnin sonuna değil, duyulan sözün sonuna yakın kal.
+   Sonraki sözler okundukça üstteki beyaz metne taşınır. */
+.cx-call-words-next {
+  color: var(--call-text-3);
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: .875rem;
+}
 .cx-call-topic { flex: none; }
 .cx-call-toggle { min-height: var(--call-target); }
 .cx-call-toggle > span { flex: 1; min-width: 0; }
@@ -392,7 +442,7 @@ html.cx-call-open .cx-tabbar {
 .cx-call-topic[data-open="true"] {
   display: flex;
   flex-direction: column;
-  max-height: min(45%, 36dvh);
+  max-height: min(42%, 36dvh);
   min-height: 6rem;
   border-radius: var(--call-radius);
   background: radial-gradient(#ffffff0b .0625rem, transparent .0625rem) 0 0/.8rem .8rem, linear-gradient(160deg,#202722,#121612);
@@ -412,13 +462,14 @@ html.cx-call-open .cx-tabbar {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.cx-call-match {
-  margin: .75rem 0 0;
-  padding-top: .625rem;
-  border-top: var(--call-stroke);
+.cx-call-toggle .cx-call-match {
+  display: flex;
+  margin-top: 2px;
   color: var(--call-accent);
-  font: 400 .75rem/1.5 var(--call-label);
+  font-size: .8125rem;
+  font-weight: 400;
 }
+.cx-call-match > span { overflow: hidden; text-overflow: ellipsis; padding-right: .25em; }
 .cx-call-board-kicker {
   margin: 0 0 6px;
   font-family: var(--call-label);
@@ -608,9 +659,20 @@ ol.cx-call-board-list { list-style: decimal; }
 }
 
 @media (max-height: 650px) {
+  .cx-call-preview { gap: .625rem; padding-block: .625rem; }
+  .cx-call-confirm > small { margin-block: .5rem; }
   .cx-call-stage { padding-block: .375rem; gap: .375rem; }
   .cx-call-action .cx-call-action-btn { width: 48px; height: 48px; }
   .cx-call-status, .cx-call-top { min-height: var(--call-target); }
+  .cx-call-status { padding-bottom: .25rem; }
+  .cx-call-line { padding: .5rem .8125rem; }
+  .cx-call-line + .cx-call-line { margin-top: .5rem; }
+  .cx-call-topic[data-open="true"] { max-height: min(42%, calc(100% - 14.75rem)); }
+  .cx-call-topic[data-open="true"] .cx-call-toggle { padding-block: .25rem; }
+  .cx-call-board { padding-bottom: .5rem; }
+  .cx-call-board-title { font-size: 1rem; margin-bottom: .25rem; }
+  .cx-call-board-kicker { margin-bottom: .125rem; }
+  .cx-call-board-list { gap: 0; }
 }
 @media (max-height: 480px) {
   .cx-call { overflow: auto; }

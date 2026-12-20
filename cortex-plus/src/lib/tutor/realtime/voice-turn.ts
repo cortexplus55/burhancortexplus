@@ -1,4 +1,5 @@
 import { unclearDeckRequest, deckIssue, readDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
+import type { VoiceSource } from "./voice-source";
 import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
 import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
 import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
@@ -21,6 +22,7 @@ import {
 import { classifyHeard, type HeardVerdict } from "@/lib/tutor/realtime/listen-guard";
 import { SpokenTextStream } from "@/lib/tutor/realtime/spoken-text";
 import {
+  asksSelectedNotes,
   directVoiceExplanation,
   groundingBlock,
   planGrounding,
@@ -52,6 +54,7 @@ import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from
 
 export type VoiceTurnInput = {
   kind: VoiceTurnKind;
+  source?: VoiceSource;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
   audioParts: File[];
@@ -108,7 +111,7 @@ export type VoiceTurnDeps = {
     usage?: { model: string; tokensIn: number; tokensOut: number }[];
   }>;
   filler: (input: { text: string; voice: RealtimeVoiceId; speed: number }) => Promise<string | null>;
-  searchDocuments: (query: string, signal: AbortSignal) => Promise<DocumentSnippet[]>;
+  searchDocuments: (query: string, signal: AbortSignal, documentIds?: string[]) => Promise<DocumentSnippet[]>;
   searchWeb: (query: string, signal: AbortSignal) => Promise<WebFinding | null>;
   ttsModel: string;
   /** Gider satırı (kredi düşmez; yanıttan sonra yazılır). */
@@ -429,17 +432,39 @@ export async function runVoiceTurn(
       .catch(() => undefined);
   };
   const plan = planGrounding({ text: userText, uncertain });
+  const { source } = input;
+  const notesOnly = source?.mode === "only";
+  const askedForNotes = plan.documents;
+  if (notesOnly || (source?.mode === "mixed" && source.documentIds.length &&
+      !input.imageDataUrl && asksSelectedNotes(userText))) plan.documents = true;
+  if (source && plan.documents && (source.mode === "general" || !source.documentIds.length)) {
+    speak("Bu görüşmede bir belge seçili değil. Notunu seçip tekrar sorabilir misin?");
+    await finish(spoken.join(" "));
+    return;
+  }
+  if (notesOnly || (source && askedForNotes && asksSelectedNotes(userText))) plan.web = false;
   let grounding: GroundingResult | null = null;
   if (plan.documents || plan.web) {
     startResearch();
     const groundStarted = deps.now();
-    grounding = await runGrounding(plan, deps, { query: userText, signal, timeoutMs: deps.groundingTimeoutMs });
+    grounding = await runGrounding(plan, {
+      now: deps.now,
+      searchWeb: deps.searchWeb,
+      searchDocuments: (query, abort) => deps.searchDocuments(query, abort, source?.documentIds),
+    }, { query: userText, signal, timeoutMs: deps.groundingTimeoutMs });
     timing.groundingMs = deps.now() - groundStarted;
     if (grounding.documents.length) timing.grounded.push("documents");
     if (grounding.web) timing.grounded.push("web");
     if (grounding.web) deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
     if (!live()) return;
     send({ t: "status", status: "answering" });
+    // Eşleşme yoksa modelin hafızasından, web'den veya başka bir nottan
+    // cevap üretip bunu belgeye atfetmesine fırsat verme.
+    if (source && (notesOnly || askedForNotes) && !grounding.documents.length) {
+      speak("Seçtiğin kaynakta bunu doğrulayamadım. İlgili sayfayı söyler misin?");
+      await finish(spoken.join(" "));
+      return;
+    }
   }
 
   /* --- 3. Cevap (akış) + 4. cümle cümle seslendirme --------------------------------------------------------------- */
@@ -455,7 +480,7 @@ export async function runVoiceTurn(
     userText,
     uncertain,
     imageDataUrl: input.imageDataUrl,
-    grounding: groundingBlock(grounding),
+    grounding: groundingBlock(grounding, notesOnly),
   });
   const stream = new SpokenTextStream();
   const held: string[] = [];
@@ -542,7 +567,7 @@ export async function runVoiceTurn(
   };
 
   // Önceden web'e bakılmadıysa öğretmen tanımadığı terim için aracı çağırabilir.
-  const toolsAllowed = !plan.web && !directExplanation;
+  const toolsAllowed = !plan.web && !directExplanation && !plan.documents && !notesOnly;
   let answered = false;
   for (let attempt = 1; attempt <= 2 && !answered; attempt += 1) {
     try {

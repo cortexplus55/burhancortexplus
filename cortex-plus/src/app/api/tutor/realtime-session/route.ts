@@ -31,7 +31,16 @@ export async function POST(request: Request) {
   }
   // A stale device mirror cannot override the authenticated account. Preserve
   // legacy voice-only preferences until the student saves a character.
-  const selected = await lessonCharacter(service, userId, parsed.data.prepId, guard.ctx.userMetadata);
+  const prepId = parsed.data.sourceMode === "general" ? null : parsed.data.prepId;
+  const selected = await lessonCharacter(service, userId, prepId, guard.ctx.userMetadata);
   const voice = selected ? teacherCharacter(selected).voice : realtimeVoice(parsed.data.voice);
+  // Seçim başka bir cihazda değiştiyse önizlemedeki öğretmenin yerine başkasını başlatma.
+  // Oturum (dolayısıyla sayaç, hediye veya kredi) açılmadan yeni seçimi göster.
+  if (parsed.data.requireVoiceMatch && parsed.data.voice !== voice) {
+    return NextResponse.json(
+      { ok: false, code: "voice_changed", voice, message: "Öğretmen seçimin değişti. Başlamadan önce tekrar kontrol et." },
+      { status: 409, headers: NO_STORE },
+    );
+  }
   return outcomeResponse(await createVoiceSession(service, routeDeps(), { userId, body: { ...parsed.data, voice } }));
 }

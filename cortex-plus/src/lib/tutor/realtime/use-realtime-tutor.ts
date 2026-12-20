@@ -10,6 +10,7 @@ import {
   REALTIME_IDLE_WARN_SECONDS,
   REALTIME_IMAGE_MAX,
   REALTIME_SPEED_VALUES,
+  REALTIME_VOICE_IDS,
   REALTIME_WARN_SECONDS,
   REFUSAL_MESSAGE,
   VOICE_IMAGE_MAX_BYTES,
@@ -22,6 +23,7 @@ import {
   type RealtimeFailureCode,
   type RealtimeTickResponse,
   type RealtimeVoiceId,
+  type VoiceSourceMode,
 } from "@/lib/tutor/realtime/config";
 import { CAPTURE_MAX_SEGMENT_MS, createBrowserCapture, type CaptureCallbacks, type VoiceCapture } from "@/lib/tutor/realtime/voice-capture";
 import { VoiceConversation, type ClientTiming } from "@/lib/tutor/realtime/voice-conversation";
@@ -101,6 +103,10 @@ export type RealtimeClientDeps = {
 export type UseRealtimeTutorOptions = {
   conversationId?: string | null;
   prepId?: string | null;
+  documentId?: string | null;
+  sourceMode?: VoiceSourceMode;
+  /** Yalnız öğretmen onay ekranı bulunan girişlerde. */
+  onVoiceChanged?: (voice: RealtimeVoiceId) => void;
   /** Uçların kökü (fikstürde başka bir uç). */
   endpoint?: string;
   onTranscript?: (turn: TranscriptUpdate) => void;
@@ -169,7 +175,7 @@ export type RealtimeTutorController = {
   giftEnding: boolean;
   /** Görüşme nasıl bitti (son bitiş). Hediye süresi bitince "gift". */
   endReason: RealtimeEndReason | null;
-  start: (options?: { gift?: boolean | null }) => Promise<void>;
+  start: (options?: { gift?: boolean | null; conversationId?: string }) => Promise<void>;
   stop: () => void;
   toggleMute: () => void;
   sendImage: (file: File) => Promise<RealtimeImageResult>;
@@ -788,9 +794,12 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setLiveStatus("error");
   };
 
-  const start = async (startOptions: { gift?: boolean | null } = {}) => {
+  const start = async (startOptions: { gift?: boolean | null; conversationId?: string } = {}) => {
     if (activeRef.current) return;
     const d = deps();
+    // Mikrofon izni beklenirken tercih veya ana ekran değişse bile onaylanan sesi ve kaynağı gönder.
+    const { prepId, documentId, sourceMode, voice, onVoiceChanged } = optionsRef.current;
+    const conversationId = startOptions.conversationId ?? optionsRef.current.conversationId;
     const gift = startOptions.gift !== undefined ? startOptions.gift : (optionsRef.current.gift ?? null);
     // Dokunuşla başladıysa ses öğesi ve bağlam şimdi açılır (iOS ilk sesi ancak dokunuşla çalar).
     d.prime();
@@ -893,14 +902,18 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          conversationId: optionsRef.current.conversationId ?? null,
-          prepId: optionsRef.current.prepId ?? null,
-          ...(optionsRef.current.voice ? { voice: optionsRef.current.voice } : {}),
+          conversationId: conversationId ?? null,
+          prepId: prepId ?? null,
+          ...(documentId ? { documentId } : {}),
+          ...(sourceMode ? { sourceMode } : {}),
+          ...(voice ? { voice } : {}),
+          ...(onVoiceChanged && voice ? { requireVoiceMatch: true } : {}),
           speed: speedRef.current,
           ...(gift === true || gift === false ? { gift } : {}),
         }),
       });
-      const data = (await response.json().catch(() => null)) as VoiceCreateResponse | null;
+      const data = (await response.json().catch(() => null)) as VoiceCreateResponse
+        | { ok: false; code: "voice_changed"; voice: string; message: string } | null;
       if (!alive()) {
         // Bağlanırken vazgeçti ama sunucu oturumu açtı: hemen kapat (bağlantı bildirilmedi, kredi düşmedi).
         if (data?.ok) {
@@ -913,6 +926,18 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
             })
             .catch(() => undefined);
         }
+        return;
+      }
+      if (data && !data.ok && data.code === "voice_changed") {
+        if (response.status !== 409 || !onVoiceChanged || !REALTIME_VOICE_IDS.includes(data.voice)) {
+          fail("failed", REFUSAL_MESSAGE.failed);
+          return;
+        }
+        clearTimers();
+        teardownMedia();
+        activeRef.current = false;
+        onVoiceChanged(data.voice);
+        setLiveStatus("idle");
         return;
       }
       if (!data || !data.ok) {

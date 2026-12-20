@@ -1,0 +1,230 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import type { WebSocket as Peer } from "ws";
+import { PDFDocument } from "pdf-lib";
+import { beforeAll, expect, it, vi } from "vitest";
+import { extractText } from "@/lib/documents/extract-text";
+import { makeFakeDb } from "./helpers/fake-supabase";
+import { createVoiceSession, defaultRealtimeDeps, endRealtimeSession, voiceCreateBodySchema } from "@/lib/tutor/realtime/session";
+import { memoryStore, type RealtimeSessionState } from "@/lib/tutor/realtime/store";
+import { voiceTurnDeps } from "@/lib/tutor/realtime/voice-turn-deps";
+import { voiceTurnStream } from "@/lib/tutor/realtime/voice-turn-response";
+import { serveLiveVoice } from "@/lib/tutor/realtime/live-voice-server";
+import type { VoiceTurnEvent } from "@/lib/tutor/realtime/config";
+
+// Gerçek PDF okuyucu, oturum, iki taşıma yolu, gömme bağdaştırıcısı ve model istek gövdesi.
+// Sınırdaki taklitler ses tanıma, dış model, veritabanı/RPC ve seslendirme.
+const { completion, embedding } = vi.hoisted(() => ({
+  completion: vi.fn<(input: { messages: unknown[]; tools?: unknown[] }) => Promise<unknown[]>>(async () => [
+    { choices: [{ delta: { content: "Örnek yanıt.\n[[tahta|concept|Deney|Ölçüm]]" } }] },
+  ]),
+  embedding: vi.fn(async () => ({ data: [{ index: 0, embedding: [1] }] })),
+}));
+vi.mock("next/server", async (original) => ({ ...await original<typeof import("next/server")>(), after: vi.fn() }));
+vi.mock("@/lib/env", async original => {
+  const actual = await original<typeof import("@/lib/env")>();
+  return { ...actual, env: { ...actual.env, OPENAI_API_KEY: "offline" } };
+});
+vi.mock("@/lib/ai/openai-client", () => ({
+  openaiClient: () => ({ baseURL: "offline", embeddings: { create: embedding }, chat: { completions: { create: completion } } }),
+}));
+vi.mock("@/lib/ai/speech", async original => ({
+  ...await original<typeof import("@/lib/ai/speech")>(), prepareSpeech: vi.fn(),
+}));
+
+const userId = randomUUID(), other = randomUUID(), prepA = randomUUID(), prepB = randomUUID();
+const A = randomUUID(), B = randomUUID(), foreign = randomUUID(), removed = randomUUID();
+const conversationId = randomUUID();
+const question = "Notuma göre deneyde kaç mililitre su var?";
+const pages = new Map<string, string>();
+beforeAll(async () => {
+  for (const [id, ml] of [[A, 12], [B, 48]] as const) {
+    const pdf = await PDFDocument.create();
+    pdf.addPage().drawText("Deneyde " + ml + " ml su var.", { x: 60, y: 500 });
+    const read = await extractText(Buffer.from(await pdf.save()), "application/pdf");
+    expect(read.pages).toEqual(["Deneyde " + ml + " ml su var."]);
+    pages.set(id, read.pages[0]!);
+  }
+});
+
+function fixture() {
+  const { client, db } = makeFakeDb({
+    exam_preps: [
+      { id: prepA, user_id: userId, title: "Deney A", document_id: A },
+      { id: prepB, user_id: userId, title: "Deney B", document_id: A, source_document_ids: [B, B, foreign, removed] },
+    ],
+    documents: [A, B, foreign, removed].map(id => ({
+      id, user_id: id === foreign ? other : userId, status: "completed", deleted_at: id === removed ? "2020-01-01" : null,
+    })),
+    conversations: [{ id: conversationId, user_id: userId }],
+    tutor_conversation_preps: [{ conversation_id: conversationId, user_id: userId, prep_id: prepA }],
+    messages: [{ conversation_id: conversationId, user_id: userId, role: "assistant", content: "A notunda 12 ml.", citations: [{ documentId: A }] }],
+  });
+  const rpc = vi.fn(async (_name: string, input: { p_user_id: string; p_document_id: string | null }) => ({
+    data: [B, A].filter(id => !input.p_document_id || id === input.p_document_id).map(id => ({
+      document_id: id, file_name: id === A ? "A.pdf" : "B.pdf",
+      page_number: 1, content: pages.get(id), similarity: id === A ? 0.86 : 0.9,
+    })), error: null,
+  }));
+  const service = { ...client, rpc };
+  const store = memoryStore();
+  const charge = vi.fn();
+  const config = defaultRealtimeDeps({
+    store, apiKey: "offline", gift: undefined, schedule: vi.fn(), charge,
+    access: async () => ({ kind: "paid" }), balance: async () => 80,
+  });
+  const create = (body: object) => createVoiceSession(service, config, { userId, body: voiceCreateBodySchema.parse(body) });
+  async function start(body: object) {
+    const result = await create(body);
+    if (!result.body.ok) throw new Error(result.body.code);
+    const row = await store.get(result.body.sessionId);
+    if (!row.ok || !row.value) throw new Error("no session");
+    return { ...row.value, connectedAt: Date.now(), minutes: [{ minute: 1, key: "offline", charged: 1, settle: "charged" }] } as RealtimeSessionState;
+  }
+  async function turn(state: RealtimeSessionState, via: "live" | "file", text = question) {
+    completion.mockClear();
+    embedding.mockClear();
+    rpc.mockClear();
+    const speech = { text, uncertain: [], seconds: 2, confidence: 1, fallback: false, model: "offline" };
+    const engine = voiceTurnDeps(service, userId, { screen: false, record: async () => {} });
+    const web = vi.fn(async () => ({ text: "Başka bir değer" }));
+    Object.assign(engine.deps, {
+      stt: async () => speech, tts: async () => ({ audio: Buffer.alloc(50), chars: 12 }),
+      searchWeb: web, log: vi.fn(), prepareVoice: undefined, filler: async () => null,
+    });
+    const events: VoiceTurnEvent[] = [];
+    if (via === "live") {
+      const peer = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0,
+        close: vi.fn(), send: (s: string) => events.push(JSON.parse(s)) });
+      const done = serveLiveVoice(peer as unknown as Peer, {
+        session: async () => state, engine: async () => engine,
+        transcribe: () => ({ result: Promise.resolve(speech), push: vi.fn(), finish: vi.fn() }),
+      });
+      peer.emit("message", Buffer.from(state.id), false);
+      peer.emit("message", Buffer.from(JSON.stringify({ sessionId: state.id, speed: 1, opus: false, history: [] })), false);
+      peer.emit("message", Buffer.alloc(4800), true);
+      peer.emit("message", Buffer.from("seal"), false);
+      await done;
+    } else {
+      const res = await voiceTurnStream({
+        ...engine, state, requestSignal: new AbortController().signal,
+        body: { sessionId: state.id, kind: "speech", audioParts: [new File(["test"], "x.wav")],
+          priorText: [], history: [], image: null, speed: 1, clientTiming: null, afterHoldMs: null, teacherRecent: null, stream: false },
+      });
+      for (const line of (await res.text()).trim().split("\n")) events.push(JSON.parse(line));
+    }
+    const request = completion.mock.calls[0]?.[0];
+    const prompt = JSON.stringify(request?.messages ?? []);
+    const card = events.find(event => event.t === "card")?.card;
+    const reply = events.find(event => event.t === "done")?.text;
+    return { prompt, request, card, reply, web };
+  }
+  const save = (sessionId: string, text: string) => endRealtimeSession(service, config, {
+    userId, body: { sessionId, reason: "user", connected: true, turns: [{ role: "assistant", text }] },
+  });
+  return { db, create, start, turn, charge, rpc, save };
+}
+
+it.each(["live", "file"] as const)("aynı öğrencinin A → Genel → B geçişinde yalnız o not model isteğine girer (%s)", async via => {
+  const h = fixture();
+  const a = await h.turn(await h.start({ prepId: prepA, sourceMode: "mixed", conversationId }), via);
+  expect(h.rpc).toHaveBeenCalledExactlyOnceWith("match_document_chunks", expect.objectContaining({ p_user_id: userId, p_document_id: A }));
+  expect(a.prompt).toContain("Deneyde 12 ml su var.");
+  expect(a.prompt).not.toContain("48 ml");
+  expect(a.card?.match).toEqual({ name: "A.pdf", page: 1 });
+  const general = await h.start({ prepId: prepA, documentId: A, sourceMode: "general", conversationId });
+  const missing = await h.turn(general, via);
+  expect(missing.reply).toContain("belge seçili değil");
+  expect(missing.request).toBeUndefined();
+  expect(embedding).not.toHaveBeenCalled();
+  const broad = await h.turn(general, via, "Hacim nedir?");
+  expect(broad.request).toBeDefined();
+  expect(broad.prompt).not.toMatch(/12 ml|48 ml|Deney A|Deney B/);
+  expect(h.rpc).not.toHaveBeenCalled();
+  const b = await h.turn(await h.start({ prepId: prepB, sourceMode: "mixed", conversationId }), via);
+  expect(h.rpc).toHaveBeenCalledExactlyOnceWith("match_document_chunks", expect.objectContaining({ p_user_id: userId, p_document_id: B }));
+  expect(b.prompt).toContain("Deneyde 48 ml su var.");
+  expect(b.prompt).not.toMatch(/12 ml|Deney A/);
+  expect(b.card?.match).toEqual({ name: "B.pdf", page: 1 });
+});
+
+it.each(["live", "file"] as const)("yalnız belgem modunda dosya dışı sonuç, eşleşmeme ve web (%s)", async via => {
+  const h = fixture();
+  const state = await h.start({ documentId: B, sourceMode: "only", conversationId });
+  const scoped = await h.turn(state, via, "Bugün deneyde kaç mililitre su var?");
+  expect(scoped.web).not.toHaveBeenCalled();
+  expect(scoped.request?.tools).toBeUndefined();
+  expect(scoped.prompt).toContain("Yalnızca bu alıntılara dayan.");
+  expect(scoped.prompt).toContain("48 ml");
+  expect(scoped.prompt).not.toContain("12 ml");
+  completion.mockResolvedValueOnce([{ choices: [{ delta: {
+    tool_calls: [{ index: 0, function: { name: "arastir", arguments: "{}" } }],
+  } }] }]);
+  const attempted = await h.turn(state, via, "Web üzerinden araştır.");
+  expect(attempted.web).not.toHaveBeenCalled();
+  expect(completion).toHaveBeenCalledTimes(1);
+  h.rpc.mockResolvedValueOnce({ data: [], error: null });
+  const empty = await h.turn(state, via);
+  expect(empty.reply).toContain("doğrulayamadım");
+  expect(empty.request).toBeUndefined();
+  h.rpc.mockResolvedValueOnce({ data: [{ document_id: A, file_name: "A.pdf", page_number: 1, content: pages.get(A), similarity: 1 }], error: null });
+  const stray = await h.turn(state, via);
+  expect(stray.request).toBeUndefined();
+  expect(stray.card).toBeUndefined();
+  expect(stray.reply).toContain("doğrulayamadım");
+});
+
+it("hazırlıktaki belirli bir dosya seçilince diğer dosyalar aranmaz", async () => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.source_document_ids = [A, B];
+  const a = await h.turn(await h.start({ prepId: prepA, documentId: B, sourceMode: "mixed" }), "file", "Deneyde kaç mililitre su var?");
+  expect(a.prompt).toContain("48 ml");
+  expect(a.prompt).not.toContain("12 ml");
+  expect(h.rpc).toHaveBeenCalledTimes(1);
+});
+
+it("yabancı, silinmiş, hazırlık dışı, eksik ve işlenmekte olan kaynağa ücretli görüşme açılmaz", async () => {
+  const h = fixture();
+  h.db.tables.documents![0]!.status = "processing";
+  for (const body of [{ documentId: foreign }, { documentId: removed }, { prepId: prepA, documentId: B }, { prepId: other }, {}, { documentId: A }]) {
+    expect(await h.create({ ...body, sourceMode: "only" })).toMatchObject({ status: 409, body: { code: "source_unavailable", message: expect.stringContaining("kaynağa") } });
+  }
+  expect(h.charge).not.toHaveBeenCalled();
+});
+
+it("hazırlıkta not yoksa hesabın başka dosyalarını aramaz, genel soruları engellemez", async () => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.document_id = null;
+  const state = await h.start({ prepId: prepA, sourceMode: "mixed" });
+  expect((await h.turn(state, "file")).reply).toContain("belge seçili değil");
+  expect(h.rpc).not.toHaveBeenCalled();
+  expect((await h.turn(state, "file", "Hacim nedir?")).request).toBeDefined();
+  expect(h.rpc).not.toHaveBeenCalled();
+});
+
+it.each(["live", "file"] as const)("hazırlıktan sorulan yalın soruda da doğru PDF aranır (%s)", async via => {
+  const h = fixture();
+  const state = await h.start({ prepId: prepA, sourceMode: "mixed" });
+  const answer = await h.turn(state, via, "Deneyde kaç mililitre su var?");
+  expect(answer.prompt).toContain("Deneyde 12 ml su var.");
+  expect(answer.prompt).not.toContain("48 ml");
+  expect(answer.card?.match).toEqual({ name: "A.pdf", page: 1 });
+  for (const text of ["Sesim geliyor mu?", "Genel olarak hacim nedir?", "Web'den araştır.", "Teşekkür ederim.", "Dur."]) {
+    await h.turn(state, via, text);
+    expect(h.rpc).not.toHaveBeenCalled();
+  }
+});
+
+it("hazırlıksız PDF geçmişinden Genel’e kaynak taşınmaz, sıradan sohbet sürdürülebilir", async () => {
+  const h = fixture();
+  h.db.tables.tutor_conversation_preps = [];
+  h.db.tables.messages = [];
+  const a = await h.start({ documentId: A, sourceMode: "mixed", conversationId });
+  expect((await h.save(a.id, "Deneyde 12 ml su var.")).body).toMatchObject({ saved: true, conversationId });
+  const general = await h.start({ sourceMode: "general", conversationId });
+  expect(general.seedHistory).toEqual([]);
+  expect((await h.turn(general, "file", "Hacim nedir?")).prompt).not.toContain("12 ml");
+  expect((await h.save(general.id, "Hacim, cismin kapladığı yerdir.")).body).toMatchObject({ saved: true, conversationId });
+  const continued = await h.start({ sourceMode: "general", conversationId });
+  expect(continued.seedHistory).toEqual([{ role: "assistant", text: "Hacim, cismin kapladığı yerdir." }]);
+});

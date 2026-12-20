@@ -69,6 +69,18 @@ describe("canlı ses uçlarının kapısı", () => {
         expect(state.voice).toBe(expected);
       }
     });
+  it("öğrencinin onayladığı ses hesaptakinden farklıysa oturum veya hediye açmadan seçim yenilenir", async () => {
+    state.character = "bilge";
+    const stale = await createPOST(request({ voice: "cedar", requireVoiceMatch: true, gift: true }));
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ ok: false, code: "voice_changed", voice: "marin" });
+    expect(state.created).toBe(0);
+    const confirmed = await createPOST(request({ voice: "marin", requireVoiceMatch: true, gift: true }));
+    expect(confirmed.status).toBe(200);
+    expect(state.created).toBe(1);
+    expect(state.voice).toBe("marin");
+  });
+
   it("oturum yoksa 401", async () => {
     state.signedIn = false;
     expect((await createPOST(request({}))).status).toBe(401);

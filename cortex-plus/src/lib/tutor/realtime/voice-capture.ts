@@ -40,6 +40,7 @@ export const CAPTURE_MAX_SEGMENT_MS = 45_000;
 /** Sondaki sessizlikten kayda kalan pay. */
 const TRAILING_KEEP_MS = 300;
 const RING_MS = VAD_PREFIX_MS + ECHO_MIN_SPEECH_MS + 100;
+const MAX_MIC_GAIN = 8;
 
 export class CaptureCore {
   mode: "vad" | "ptt" = "vad";
@@ -53,6 +54,7 @@ export class CaptureCore {
   private pttStart = 0;
   private pttAudible = false;
   private readonly vad = new EnergyVad();
+  private liveGain = MAX_MIC_GAIN;
   private level = 0;
   private frameTime: number | null = null;
 
@@ -166,6 +168,7 @@ export class CaptureCore {
       const from = event.at - VAD_PREFIX_MS;
       this.segment = this.ring.filter((entry) => entry.end > from);
       this.segmentStart = event.at;
+      this.liveGain = MAX_MIC_GAIN;
       this.callbacks.onSpeechStart(event.at);
       this.sendLive(this.segment, 0);
       return;
@@ -190,6 +193,9 @@ export class CaptureCore {
   private sendLive(frames: Frame[], pauseMs: number): void {
     if (!this.callbacks.onSpeechAudio) return;
     const pcm = encodeWav(frames.map(entry => entry.samples), this.sampleRate, 24_000);
+    // Akış da son WAV gibi kısık sözü yükseltir. Kazanç söz boyunca yalnız
+    // azalabilir, hece aralarında gürültüyü tekrar yükseltmez. VAD ham sesi ölçer.
+    this.liveGain = liftQuietWav(pcm, this.liveGain);
     this.callbacks.onSpeechAudio(pcm.subarray(44), pauseMs);
   }
 
@@ -215,19 +221,21 @@ export class CaptureCore {
   }
 }
 
-/** Yalnız gönderilecek PCM verisini yükselt. Tek kazanç tüm söze uygulanır, tepe değeri aşılmaz. */
-function liftQuietWav(wav: Uint8Array): void {
+/** Yalnız gönderilecek PCM verisini yükselt. Tüm paket için tek, tepeyle sınırlı kazanç. */
+function liftQuietWav(wav: Uint8Array, maxGain = MAX_MIC_GAIN): number {
+  if (maxGain <= 1) return 1;
   const pcm = new DataView(wav.buffer, wav.byteOffset + 44, wav.byteLength - 44);
   let peak = 0;
   for (let i = 0; i < pcm.byteLength; i += 2) {
     peak = Math.max(peak, Math.abs(pcm.getInt16(i, true)));
-    if (peak >= 14_000) return;
+    if (peak >= 14_000) return 1;
   }
-  if (!peak) return;
-  const gain = Math.min(8, 14_000 / peak);
+  if (!peak) return maxGain;
+  const gain = Math.min(maxGain, 14_000 / peak);
   for (let i = 0; i < pcm.byteLength; i += 2) {
     pcm.setInt16(i, Math.round(pcm.getInt16(i, true) * gain), true);
   }
+  return gain;
 }
 
 export type VoiceCapture = {

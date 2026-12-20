@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { ChatPanel } from "@/components/chat/chat-panel";
+import { loadRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
+import { RealtimeVoiceBar } from "@/components/chat/realtime/realtime-voice-bar";
+import { HomeSelectionContext } from "@/components/parity/home-selection";
+import type { CockpitPrep } from "@/lib/learning/home-cockpit-model";
+import { resolveVoiceSource } from "@/lib/mobile/teacher-context";
+import { useRealtimeTutor, type UseRealtimeTutorOptions } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { VOICE_PREFS_KEY } from "@/lib/tutor/realtime/voice-prefs";
+import { HOME_VOICE_EVENT } from "@/lib/ui/home-events";
+import { makeVoiceClient } from "./helpers/voice-client";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/ogretmen", useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
+vi.mock("@/lib/platform/use-native-app", () => ({ useNativeApp: () => true }));
+
+// Yalnız cihaz ve uçlar sahte. Gerçek seçim şeridi → ChatPanel → sesli görüşme → oturum isteği.
+let client: ReturnType<typeof makeVoiceClient>;
+vi.mock("@/lib/tutor/realtime/use-realtime-tutor", async (original) => {
+  const real = await original<typeof import("@/lib/tutor/realtime/use-realtime-tutor")>();
+  return { ...real, useRealtimeTutor: (options: UseRealtimeTutorOptions) =>
+    real.useRealtimeTutor({ ...options, deps: options.deps ?? client.deps }) };
+});
+
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const PDF = "33333333-3333-4333-8333-333333333333";
+const preps = [A, B].map((id, index) => ({
+  id, title: index ? "Deney B" : "Deney A", topics: [], currentTopic: 0,
+})) as unknown as CockpitPrep[];
+
+function MobileChat({ pdf }: { pdf?: string }) {
+  const [prepIndex, selectPrep] = useState(0);
+  return (
+    <HomeSelectionContext.Provider value={{ preps, prepIndex, topicIndex: 0, selectPrep, selectTopic: vi.fn() }}>
+      <ChatPanel variant="parity" composerMode="parity" hasDocuments teacherV2 teacherFace
+        startGreeting="Merhaba!" initialDocumentId={pdf} fallbackPrep={{ id: A, title: "Deney A" }} />
+    </HomeSelectionContext.Provider>
+  );
+}
+
+beforeAll(async () => {
+  await loadRealtimeParts();
+}, 60_000);
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
+  window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  window.localStorage.clear();
+  window.localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify({ voice: "cedar", speed: 1 }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async input =>
+    String(input).includes("/api/teacher/character")
+      ? Response.json({ character: "bilge" }) : Response.json({}, { status: 404 }));
+  client = makeVoiceClient();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+it.each([
+  ["Genel", null, "general"],
+  ["Deney B", B, "mixed"],
+  ["Deney A", A, "mixed"],
+] as const)("mobil mikrofon güncel seçimi kullanır • %s", async (label, prepId, sourceMode) => {
+  render(<MobileChat />);
+  fireEvent.click(screen.getByRole("button", { name: "Başla" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Bağlam: Deney A/ }));
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(label) }));
+  fireEvent(window, new Event(HOME_VOICE_EVENT, { cancelable: true }));
+  await screen.findByText("Bilge ile konuş");
+  expect(client.deps.getUserMedia).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Konuşmaya başla" }));
+  await waitFor(() => expect(client.calls[0]?.body).toMatchObject({
+    prepId, sourceMode, voice: "marin", requireVoiceMatch: true,
+  }));
+  expect(client.calls[0].body).not.toHaveProperty("documentId");
+});
+
+it("doğrudan açılan PDF'ye son çalışılan hazırlık karışmaz", async () => {
+  render(<MobileChat pdf={PDF} />);
+  fireEvent(window, new Event(HOME_VOICE_EVENT, { cancelable: true }));
+  await screen.findByText("Bilge ile konuş");
+  fireEvent.click(screen.getByRole("button", { name: "Konuşmaya başla" }));
+  await waitFor(() => expect(client.calls[0]?.body).toMatchObject({ prepId: null, documentId: PDF, sourceMode: "mixed" }));
+});
+
+it("sabit hazırlığın kendi kaynağı, yalnızca belge kilidi ve genel başlangıç birbirinden ayrılır", () => {
+  expect(resolveVoiceSource({ prepId: B, contextPrepId: A, documentId: PDF, documentsOnly: true }))
+    .toMatchObject({ prepId: B, documentId: PDF, sourceMode: "only" });
+  expect(resolveVoiceSource({ documentsOnly: false })).toEqual({
+    prepId: null, documentId: null, sourceMode: "general", sourceLabel: "Genel",
+  });
+});
+
+it("mikrofon izni beklenirken ses, sohbet ve kaynak değişmez", async () => {
+  const permission = Promise.withResolvers<MediaStream>();
+  const deps = { ...client.deps, getUserMedia: () => permission.promise };
+  const { result, rerender } = renderHook((p: UseRealtimeTutorOptions) => useRealtimeTutor({ ...p, deps }), {
+    initialProps: { prepId: A, voice: "marin", conversationId: B, sourceMode: "mixed" } as UseRealtimeTutorOptions,
+  });
+  let starting!: Promise<void>;
+  act(() => { starting = result.current.start(); });
+  rerender({ prepId: B, voice: "cedar", conversationId: null, sourceMode: "only", documentId: PDF });
+  await act(async () => {
+    permission.resolve(await client.deps.getUserMedia!({ audio: true }));
+    await starting;
+  });
+  expect(client.calls[0].body).toMatchObject({ prepId: A, voice: "marin", conversationId: B, sourceMode: "mixed" });
+  expect(client.calls[0].body).not.toHaveProperty("documentId");
+});
+
+it("hesap seçimi değişmişse mikrofon kapanır, ücret başlamaz, yeni öğretmeni yeniden onaylatır", async () => {
+  client = makeVoiceClient({ createStatus: 409, create: { ok: false, code: "voice_changed", voice: "coral" } });
+  render(<RealtimeVoiceBar confirmStart fullscreen onTranscript={vi.fn()} onEnded={vi.fn()} />);
+  await screen.findByText("Bilge ile konuş");
+  fireEvent.click(screen.getByRole("button", { name: "Konuşmaya başla" }));
+  await screen.findByText("Duru ile konuş");
+  expect(client.calls).toHaveLength(1);
+  expect(client.track.stop).toHaveBeenCalledOnce();
+  expect(client.captures[0].closed).toBe(true);
+  expect(screen.getByText(/Kredi düşmedi/)).toBeTruthy();
+});
