@@ -81,7 +81,7 @@ const nextConfig: NextConfig = {
     bırakılınca çalışma anında `require` ediliyor. `outputFileTracingIncludes`
     zaten ikiliyi dağıtıma kopyalıyor.
   */
-  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas", "heic-convert", "heic-decode", "libheif-js"],
+  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas", "heic-convert", "heic-decode", "libheif-js", "opusscript"],
   // Düğüm sayfası sunucuda yalnız "resume" okur; belge işleme ikilileri (canvas/pdfjs/heic) tembel yüklenir ve
   // bu sayfada hiç çağrılmaz. İzlemeye girerse Vercel işlev boyutunu aşıp önizlemeyi düşürüyor.
   outputFileTracingExcludes: {
@@ -94,6 +94,7 @@ const nextConfig: NextConfig = {
     ],
   },
   outputFileTracingIncludes: {
+    "/api/tutor/realtime-session/turn": ["./node_modules/opusscript/**/*"],
     // Resmî müfredat kayıt defteri çalışma anında fs ile okunur (src/lib/curriculum/registry.ts).
     "/**": ["./src/lib/curriculum/registry.json"],
     "/api/documents/process": [

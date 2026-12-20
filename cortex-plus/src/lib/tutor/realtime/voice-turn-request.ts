@@ -56,6 +56,7 @@ export type VoiceTurnRequest = {
   afterHoldMs: number | null;
   /** İstemci akışlı sesi çalabiliyor ("stream" = "1"). */
   stream: boolean;
+  opus?: boolean;
 };
 
 function json(raw: FormDataEntryValue | null): unknown {
@@ -119,6 +120,7 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
       teacherRecent,
       afterHoldMs,
       stream: form.get("stream") === "1",
+      ...(form.get("stream") === "1" && form.get("codec") === "opus" ? { opus: true } : {}),
     },
   };
 }

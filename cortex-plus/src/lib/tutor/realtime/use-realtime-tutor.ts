@@ -149,6 +149,7 @@ export type RealtimeTutorController = {
   reconnecting: boolean;
   /** Öğretmen bilgiyi doğruluyor (belge ya da web araması). */
   researching: boolean;
+  answerPreview?: string | null;
   /** Görüşme sürerken kısa uyarı (söz anlaşılamadı, ses gelmedi …); yeni söz gelince kalkar. */
   notice: string | null;
   /** 45 sn sessizlik: "Hâlâ orada mısın?" uyarısı görünür. */
@@ -342,6 +343,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [cards, setCards] = useState<BoardCard[]>([]);
   const [reconnecting, setReconnecting] = useState(false);
   const [researching, setResearching] = useState(false);
+  const [answerPreview, setAnswerPreview] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
   const [speed, setSpeedState] = useState(() => normalizeSpeed(options.speed));
@@ -963,6 +965,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           ? (request) => optionsRef.current.onDeckRequest?.(request)
           : undefined,
         researching: (on) => setResearching(on),
+        preview: setAnswerPreview,
         retrying: (on) => {
           reconnectingRef.current = on;
           setReconnecting(on);
@@ -1178,6 +1181,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     cards,
     reconnecting,
     researching,
+    answerPreview: status === "thinking" && !reconnecting ? answerPreview : null,
     notice,
     idleWarning,
     speed,

@@ -1,4 +1,5 @@
 import "server-only";
+import { prepareSpeech } from "@/lib/ai/speech";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { recordUsage } from "@/lib/credits/service";
@@ -39,13 +40,17 @@ export function voiceTurnDeps(
   const apiKey = process.env.OPENAI_API_KEY;
   const client = openaiClient({ apiKey, maxRetries: 0 });
   const rows: UsageRow[] = [];
+  let prepared: ReturnType<typeof prepareSpeech>;
   const log = (event: string, data: Record<string, unknown>) => console.info(event, data);
   const deps: VoiceTurnDeps = {
     verifiedOpenAI: /^https:\/\/api\.openai\.com\/v1\/?$/.test(client.baseURL),
     now: () => Date.now(),
     stt: (file, signal) => transcribeVoice(client, file, { signal, log }),
-    llm: (input) => streamVoiceAnswer(client, { ...input, messages: input.messages as never }),
-    tts: (input) => synthesizeVoiceSentence(client, input),
+    llm: (input) => {
+      prepared ??= prepareSpeech(input.signal);
+      return streamVoiceAnswer(client, { ...input, messages: input.messages as never });
+    },
+    tts: (input) => synthesizeVoiceSentence(client, input, prepared),
     ...(options.screen === false
       ? {}
       : {
@@ -67,6 +72,7 @@ export function voiceTurnDeps(
     log,
   };
   const flushUsage = async () => {
+    prepared?.close();
     for (const row of rows.splice(0)) {
       if (row.tokensIn <= 0 && row.tokensOut <= 0) continue;
       try {

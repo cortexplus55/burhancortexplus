@@ -1,4 +1,5 @@
 import type { VoiceTurnEvent } from "@/lib/tutor/realtime/config";
+import { acceptsOpus, openOpus } from "./voice-opus-client";
 
 /*
   Tur ucunun istemcisi (4 Aralık 2026): multipart gövdeyi gönderir, NDJSON akışını satır satır okur ve her olayı geldiği
@@ -22,7 +23,10 @@ export async function postVoiceTurn(input: {
   body: FormData;
   signal: AbortSignal;
   onEvent: (event: VoiceTurnEvent) => void;
+  onSamples?: (index: number, samples: Int16Array) => void;
 }): Promise<{ events: number }> {
+  if (input.signal.aborted) return { events: 0 };
+  if (input.onSamples && input.body.get("stream") === "1" && await acceptsOpus()) input.body.set("codec", "opus");
   if (input.signal.aborted) return { events: 0 };
   const response = await input.fetch(input.url, { method: "POST", body: input.body, signal: input.signal });
   if (!response.ok) {
@@ -32,7 +36,8 @@ export async function postVoiceTurn(input: {
   }
   let events = 0;
   let terminal = false;
-  const handle = (line: string) => {
+  let opus: ReturnType<typeof openOpus> | undefined;
+  const handle = async (line: string) => {
     if (input.signal.aborted || terminal) return;
     const text = line.trim();
     if (!text) return;
@@ -45,13 +50,29 @@ export async function postVoiceTurn(input: {
     if (parsed && typeof parsed === "object" && typeof (parsed as { t?: unknown }).t === "string") {
       events += 1;
       const event = parsed as VoiceTurnEvent;
+      if (event.t === "opus") {
+        opus ??= openOpus(samples => {
+          if (!input.signal.aborted) input.onSamples?.(event.index, samples);
+        });
+        opus.push(event.packets);
+        return;
+      }
+      if (event.t === "audio" && opus) {
+        if (!await opus.finish()) event.failed = true;
+        opus = undefined;
+        if (input.signal.aborted) return;
+      }
       terminal = event.t === "done" || event.t === "error";
       input.onEvent(event);
     }
   };
   const body = response.body;
   if (!body) {
-    for (const line of (await response.text()).split("\n")) handle(line);
+    try {
+      for (const line of (await response.text()).split("\n")) await handle(line);
+    } finally {
+      opus?.close();
+    }
     return { events };
   }
   const reader = body.getReader();
@@ -67,16 +88,17 @@ export async function postVoiceTurn(input: {
       buffer += decoder.decode(value, { stream: true });
       let newline = buffer.indexOf("\n");
       while (newline !== -1 && !terminal && !input.signal.aborted) {
-        handle(buffer.slice(0, newline));
+        await handle(buffer.slice(0, newline));
         buffer = buffer.slice(newline + 1);
         newline = buffer.indexOf("\n");
       }
     }
     buffer += decoder.decode();
-    if (buffer.trim()) handle(buffer);
+    if (buffer.trim()) await handle(buffer);
     return { events };
   } finally {
     input.signal.removeEventListener("abort", cancel);
+    opus?.close();
     if (terminal || input.signal.aborted) cancel();
     reader.releaseLock();
   }

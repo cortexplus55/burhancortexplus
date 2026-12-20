@@ -640,7 +640,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         ) : (
           <div className="cx-rv-status" aria-live="polite">
             <span className="cx-rv-status-dot" aria-hidden="true" />
-            <span className="cx-rv-status-text">{statusText}</span>
+            <span className="cx-rv-status-text">{tutor.answerPreview || statusText}</span>
           </div>
         )}
         {write && (problem === "mic_missing" || problem === "mic_denied") ? (

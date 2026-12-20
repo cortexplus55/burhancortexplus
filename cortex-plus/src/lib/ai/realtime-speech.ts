@@ -38,6 +38,7 @@ export type RealtimeSpeechInput = {
   onAudioDelta?: (pcm: Buffer) => void;
   /** Test ve yerel ölçüm için WebSocket kurucusu (varsayılan: Node 22'nin yerleşik WebSocket'i). */
   socketFactory?: (url: string, init: { headers: Record<string, string> }) => RealtimeSocketLike;
+  prepared?: PreparedSpeech;
 };
 
 export type RealtimeSpeechUsage = {
@@ -162,6 +163,57 @@ function providerError(event: { error?: { code?: string; message?: string; type?
   return new RealtimeSpeechError("provider_error", message || code || "provider_error");
 }
 
+export type PreparedSpeech = {
+  take: (model: string) => { socket: RealtimeSocketLike; opened: boolean } | undefined;
+  close: () => void;
+};
+
+/** One turn, one connection. Only the handshake overlaps text generation.
+ * No prompt, audio or generation command goes out until speakWithRealtime. */
+export function prepareSpeechSocket(
+  model: string, apiKey: string, signal: AbortSignal,
+  factory: NonNullable<RealtimeSpeechInput["socketFactory"]> = defaultSocketFactory,
+): PreparedSpeech | undefined {
+  if (signal.aborted) return;
+  let socket: RealtimeSocketLike;
+  try {
+    socket = factory(`${REALTIME_URL}?model=${encodeURIComponent(model)}`, { headers: { Authorization: `Bearer ${apiKey}` } });
+  } catch { return; }
+  let available = true;
+  let opened = socket.readyState === 1;
+  socket.onopen = () => { opened = true; };
+  const detach = () => {
+    available = false;
+    clearTimeout(timer);
+    signal.removeEventListener("abort", close);
+  };
+  const close = () => {
+    if (!available) return;
+    detach();
+    try { socket.close(1000, "unused"); } catch { /* already closed */ }
+  };
+  const timer = setTimeout(close, 8000);
+  signal.addEventListener("abort", close, { once: true });
+  socket.onerror = close;
+  socket.onclose = close;
+  socket.onmessage = event => {
+    // The initial session.created event is informational. Never swallow
+    // a provider error on a connection that will be used for speech.
+    try {
+      if (JSON.parse(textOf(event.data) || "{}").type === "error") close();
+    } catch { close(); }
+  };
+  return {
+    take(requested) {
+      if (!available) return;
+      if (requested !== model || socket.readyState > 1) { close(); return; }
+      detach();
+      return { socket, opened };
+    },
+    close,
+  };
+}
+
 /** Tek metni Realtime ile seslendirir; ham PCM (16 bit, 24 kHz, tek kanal) ve modelin dökümü döner. */
 export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeSpeechResult> {
   return new Promise((resolve, reject) => {
@@ -170,9 +222,10 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
       return;
     }
     const url = `${REALTIME_URL}?model=${encodeURIComponent(input.model)}`;
+    const prepared = input.prepared?.take(input.model);
     let socket: RealtimeSocketLike;
     try {
-      socket = (input.socketFactory ?? defaultSocketFactory)(url, {
+      socket = prepared?.socket ?? (input.socketFactory ?? defaultSocketFactory)(url, {
         headers: { Authorization: `Bearer ${input.apiKey}` },
       });
     } catch (error) {
@@ -202,7 +255,10 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
     input.signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => finish({ ok: false, error: new RealtimeSpeechError("timeout") }), input.timeoutMs);
 
-    socket.onopen = () => {
+    let sent = false;
+    const sendSpeech = () => {
+      if (settled || sent) return;
+      sent = true;
       try {
         for (const event of realtimeSpeechEvents(input)) socket.send(JSON.stringify(event));
       } catch (error) {
@@ -210,6 +266,7 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
       }
     };
 
+    socket.onopen = sendSpeech;
     socket.onmessage = (message) => {
       const raw = textOf(message.data);
       if (!raw) return;
@@ -271,6 +328,7 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
           : new RealtimeSpeechError("connection", reason || `closed_${event?.code ?? "?"}`),
       });
     };
+    if (prepared?.opened) sendSpeech();
   });
 }
 

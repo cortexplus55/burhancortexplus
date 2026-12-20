@@ -117,6 +117,8 @@ export type VoiceConversationCallbacks = {
   /** Söz açılmayı bekliyor: kanca çizim döngüsünü başlatsın. */
   wake: () => void;
   timing?: (timing: ClientTiming) => void;
+  /** Transient first sentence. Never persist words before playback. */
+  preview?: (text: string | null) => void;
 };
 
 export type VoiceConversationOptions = {
@@ -223,6 +225,9 @@ export class VoiceConversation {
   }
 
   private setStatus(next: ConversationStatus): void {
+    const preview = next === "thinking" && !this.held && this.active?.kind !== "greeting"
+      ? this.active?.reply.sentences[0] : null;
+    this.options.callbacks.preview?.(preview || null);
     if (this.status === next) return;
     this.status = next;
     this.options.callbacks.status(next);
@@ -545,6 +550,7 @@ export class VoiceConversation {
           url: `${this.options.endpoint}/turn`,
           body: form,
           signal: active.controller.signal,
+          onSamples: (index, samples) => this.onEvent(active, { t: "samples", index, samples }),
           onEvent: (event) => {
             received += 1;
             this.onEvent(active, event);
@@ -658,7 +664,7 @@ export class VoiceConversation {
     this.options.callbacks.transcript({ id, role: "user", text: "", final: true });
   }
 
-  private onEvent(active: Active, event: VoiceTurnEvent): void {
+  private onEvent(active: Active, event: VoiceTurnEvent | { t: "samples"; index: number; samples: Int16Array }): void {
     if (active.done || active.controller.signal.aborted) return;
     if (this.probe === active) {
       if (event.t === "done") return this.resumeAfterProbe(active, "noise");
@@ -716,18 +722,22 @@ export class VoiceConversation {
         break;
       case "sentence": {
         active.reply.sentences[event.index] = event.text;
+        if (event.index === 0 && active.kind !== "greeting" && !this.held && !active.audioStarted) {
+          this.options.callbacks.preview?.(event.text);
+        }
         // Kesinleşme sesin sonunda (`settleSentence`): ses gecikse de metin sesten önce açılmaz.
         this.pacer.text({ id: sentenceId(active.reply.id, event.index), role: "assistant", text: event.text, final: false }, now);
         break;
       }
+      case "samples":
       case "audio_chunk": {
         let stream = active.streams.get(event.index);
         if (!stream) {
-          stream = new PcmStream();
+          stream = new PcmStream(event.t === "samples" ? 48_000 : undefined);
           active.streams.set(event.index, stream);
           this.queue.pushStream(event.index, sentenceId(active.reply.id, event.index), stream);
         }
-        stream.push(pcm16FromBase64(event.pcm));
+        stream.push(event.t === "samples" ? event.samples : pcm16FromBase64(event.pcm));
         break;
       }
       case "audio": {

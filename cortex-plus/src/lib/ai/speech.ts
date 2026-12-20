@@ -5,6 +5,8 @@ import { openaiClient } from "@/lib/ai/openai-client";
 import { isRealtimeModel } from "@/lib/ai/model-retirement";
 import {
   REALTIME_PCM_RATE,
+  prepareSpeechSocket,
+  type PreparedSpeech,
   RealtimeSpeechError,
   pcm16DurationMs,
   resamplePcm16,
@@ -152,7 +154,14 @@ function realtimeUsageRows(model: string, usage: RealtimeSpeechUsage): SpeechUsa
   ];
 }
 
+export function prepareSpeech(signal: AbortSignal) {
+  const model = speechModel();
+  if (!env.OPENAI_API_KEY || !isRealtimeModel(model)) return;
+  return prepareSpeechSocket(model, env.OPENAI_API_KEY, signal);
+}
+
 export type SpeakInput = {
+  prepared?: PreparedSpeech;
   text: string;
   voice: string;
   /** Ton talimatı. */
@@ -185,6 +194,7 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
         speed: input.speed,
         timeoutMs,
         signal: input.signal,
+        ...(input.prepared ? { prepared: input.prepared } : {}),
         ...(streaming ? { onAudioDelta: input.onAudioChunk } : {}),
       });
       usage.push(...realtimeUsageRows(model, result.usage));

@@ -153,7 +153,10 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   const canShow = cue === "simpler" || cue === "retry" || cue === "board" || (cue === "repair" && onBoard);
   const instruction = [
     "Bu turda puan verme. Güvenlik ve kaynak kurallarını koru.",
-    cue === "explain" && oneStep ? "" : guidance[cue],
+    cue === "explain" && oneStep ? ""
+      : cue === "explain" && medium === "voice" && !avoidQuiz
+        ? "Önce temel fikri ve nedenini açıkla. Tek somut örneğin ardından konunun içinden bir sonraki adımı öner."
+        : guidance[cue],
     cue === "hint" && misunderstanding.test(text) ? guidance.repair : "",
     cue === "hint" && onBoard && medium === "voice"
       ? "Tahta kartı destekleniyorsa ve kart hakkın varsa tahta kartında yalnız ipucunu göster. Çözümü ve sonucu gizle." : "",
