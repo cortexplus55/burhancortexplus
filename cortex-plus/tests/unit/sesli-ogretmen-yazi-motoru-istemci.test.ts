@@ -376,6 +376,65 @@ describe("konuşma yöneticisi", () => {
     expect(JSON.parse(String(g.streams[1]!.form.get("history")))).toEqual([{ role: "user", text: "Birinci soru" }]);
   });
 
+  it.each(["stt_empty", "stt_failed", "noise", "discard"] as const)(
+    "ilk sesten önce %s, hazırlanan cevabı silmez ve yeniden ürettirmez", async (why) => {
+      const h = harness();
+      h.conversation.speechStart(500);
+      h.conversation.segment(h.segment(1_000));
+      const first = h.streams[0]!;
+      first.send({ t: "stt", text: "Örneği açıklar mısın?", uncertain: [], model: "m", fallback: false });
+      first.send({ t: "sentence", index: 0, text: "İlk adım." });
+      await h.tick();
+      h.clock.now = 3_000;
+      h.conversation.speechStart(3_000);
+      expect(first.signal.aborted).toBe(false);
+      if (why !== "discard") h.conversation.segment(h.segment(3_500));
+      first.send({ t: "audio", index: 0, audio: b64("ilk"), mime: "audio/wav" });
+      first.send({ t: "done", text: "İlk adım." });
+      await h.tick();
+      expect(h.plays).toHaveLength(0);
+      if (why === "discard") h.conversation.discardSpeech();
+      else {
+        const probe = h.streams[1]!;
+        expect(probe.form.has("teacherRecent")).toBe(false);
+        expect(probe.form.has("afterHoldMs")).toBe(false);
+        if (why !== "stt_failed") probe.send({ t: "stt", text: "", uncertain: [], model: "m", fallback: false,
+          ...(why === "noise" ? { ignored: "noise" as const } : {}) });
+        if (why !== "noise") probe.send({ t: "error", code: why, stage: "stt", message: "Ses yok" });
+      }
+      await h.tick();
+      expect(h.conversation.holding).toBe(false);
+      expect(h.plays.map(p => p.key)).toEqual(["ilk"]);
+      expect(h.fetchMock).toHaveBeenCalledTimes(why === "discard" ? 1 : 2);
+      expect(h.notices.filter(Boolean)).toEqual([]);
+      h.plays[0]!.handlers.onStart(500);
+      h.clock.now += 600;
+      h.plays[0]!.handlers.onEnd();
+      h.assistant();
+      expect(h.conversation.transcriptForEnd().turns).toEqual([
+        { role: "user", text: "Örneği açıklar mısın?" }, { role: "assistant", text: "İlk adım." },
+      ]);
+      expect(h.conversation.busy).toBe(false);
+    },
+  );
+
+  it("ilk sesten önce gerçek bir yeni söz, yalnız döküm gelince eski cevabı keser", async () => {
+    const h = harness();
+    h.conversation.sendText("Bir örnek ver");
+    const first = h.streams[0]!;
+    h.conversation.speechStart(3_000);
+    h.conversation.segment(h.segment(3_600));
+    expect(first.signal.aborted).toBe(false);
+    const next = h.streams[1]!;
+    next.send({ t: "stt", text: "Vazgeçtim", uncertain: [], model: "m", fallback: false });
+    next.send({ t: "done", text: "" });
+    await h.tick();
+    expect(first.signal.aborted).toBe(true);
+    expect(h.user.at(-1)?.text).toBe("Vazgeçtim");
+    expect(h.plays).toHaveLength(0);
+    expect(h.conversation.busy).toBe(false);
+  });
+
   it("araya girme: model ve ses isteği AbortController ile kesilir, ses kuyruğu boşalır, söz okunan kelimede donar", async () => {
     const h = harness();
     h.conversation.speechStart(500);

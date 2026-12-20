@@ -44,6 +44,19 @@ it("kısık heceler arasındaki kısa düşüşü aşar, başı ve sonu tek par�
   expect(peak(c.turns[0]!)).toBeLessThan(4000);
 });
 
+it("net sözden sonra düşük, değişken oda sesinde 600 ms içinde gönderir, kısa duraksamayı bölmez", () => {
+  const c = capture();
+  c.tones([0.045, 0.07], 40);
+  c.tones([0.001, 0.002], 25);
+  expect(c.turns).toHaveLength(0);
+  c.tones([0.03, 0.05], 15);
+  const end = c.time();
+  c.tones([0.001, 0.002], 30);
+  expect(c.turns).toHaveLength(1);
+  expect(c.turns[0]!.endedAt).toBe(end);
+  expect(c.starts).toHaveLength(1);
+});
+
 it("sabit uğultu ve tek tık konuşma başlatmaz, uğultudaki sesi alır ve zamanında sonlandırır", () => {
   const c = capture();
   const click = new Float32Array(2048);

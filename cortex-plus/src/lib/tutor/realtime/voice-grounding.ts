@@ -21,6 +21,26 @@ export type GroundingPlan = { documents: boolean; web: boolean; webQuery: string
  */
 const START = "(?<![\\p{L}\\p{N}])";
 
+const words = (text: string) => text.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Yalnız modelin isteğe bağlı ikinci aramasını sınırlar. Belge, belirsiz
+ * döküm ve güncel bilgi aramaları planGrounding ile önce yapılır. */
+export function directVoiceExplanation(text: string, lastAnswer?: string): boolean {
+  if (text.length > 160) return false;
+  const request = words(text);
+  if (!request || /(?:^| )(?:araştır|ara(?: |$)|web|internet|kaynak|resm[iî]|kontrol et|emin misin|kanıt)/u.test(request)) return false;
+  // Tek bir anlam sorusu. Ek bir soru, koşul veya sayı varsa araç açık kalır.
+  if (!/[.?!;]\s*\S/u.test(text) &&
+      /^(?:\p{L}+ ){1,8}ne (?:demek|anlama gelir)(?: (?:onu )?(?:söyle|anlat|açıkla|söyler misin))?(?: lütfen)?$/u.test(request)) return true;
+  if (!lastAnswer) return false;
+  if (/^(?:(?:tamam|peki|hadi|şimdi|buna|bir) )*(?:devam et|devam edelim|örnek ver|tekrar anlat|daha basit anlat|bu kadar mı)$/u.test(request)) return true;
+  // Öğrenci öğretmenin az önce sunduğu seçeneklerden birini tekrar etti.
+  // Son kelimenin belirtme eki öğretmenin sorusunda kalabilir.
+  if (!lastAnswer.trimEnd().endsWith("?") || !/^(?:\p{L}+ ){1,6}\p{L}{3,}$/u.test(request)) return false;
+  const answer = " " + words(lastAnswer) + " ";
+  return ["", "ı", "i", "u", "ü", "yı", "yi", "yu", "yü"].some(suffix => answer.includes(" " + request + suffix + " "));
+}
+
 /** Öğrencinin kendi materyaline gönderme (belge, not, dosya, sayfa). */
 const MATERIAL_CUE = new RegExp(
   `${START}(belge(m|ler|lerim|mde|mdeki|deki|de|yi)?|dosya(m|mda|daki|yı)?|not(um|umda|umdaki|larım|larımda|larımdaki|larda|lardaki)(?![\\p{L}])|ders not(u|ları|larımda)|pdf|slayt(lar|ta|taki)?|sunum(da|daki)?|yüklediğim|yüklediğin|kitabımda|kitaptaki|föy(de|deki)?|sayfa \\d+|\\d+\\. sayfa)`,

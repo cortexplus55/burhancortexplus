@@ -150,7 +150,7 @@ export class VoiceConversation {
   /** Öğretmen bekletilirken gönderilen söz: yazıya dökülene kadar karar yok (yankı mı, gerçek söz mü). */
   private probe: Active | null = null;
   /** Öğretmen bekletiliyor (ses durdu, kesilmedi). */
-  private held: { at: number } | null = null;
+  private held: { at: number; duringPlayback: boolean } | null = null;
   private pending: Pending | null = null;
   private userSpeaking = false;
   private seq = 0;
@@ -249,13 +249,11 @@ export class VoiceConversation {
         !active.audioStarted && pending !== null && (unknownText || at - pending.lastSpeechEnd <= VOICE_MERGE_GAP_MS);
       if (merge) {
         this.cut("merge");
-      } else if (active.audioStarted || this.queue.playing) {
-        // Öğretmen konuşuyor: kesme, beklet. Karar söz yazıya dökülünce verilir.
-        this.pending = null;
-        this.hold();
       } else {
-        this.cut("barge");
+        // İlk ses gelmeden de cevabı koru. Mikrofonun tetiklenmesi tek başına
+        // araya girme değildir. Yeni söz doğrulanana kadar üretim devam eder.
         this.pending = null;
+        this.hold(active.audioStarted || this.queue.playing);
       }
     }
     this.setStatus("listening");
@@ -272,9 +270,9 @@ export class VoiceConversation {
   }
 
   /** Öğretmeni olduğu yerde bekletir (ses durur, hiçbir şey atılmaz). */
-  private hold(): void {
+  private hold(duringPlayback: boolean): void {
     const now = this.options.now();
-    this.held = { at: now };
+    this.held = { at: now, duringPlayback };
     this.queue.hold();
     this.pacer.pause(now);
     this.options.callbacks.echo(false);
@@ -314,9 +312,10 @@ export class VoiceConversation {
     this.dropProbe();
     if (probe.userTurnId) this.dropEmptyUserTurn(probe.userTurnId);
     this.pending = null;
-    this.options.callbacks.researching(false);
+    // Yoklama başlamadan önceki arama hâlâ sürüyor olabilir. Durumu
+    // asıl turun status/done olayı kapatır.
     this.options.callbacks.retrying(false);
-    this.options.callbacks.falseTrigger?.(why);
+    if (this.held?.duringPlayback) this.options.callbacks.falseTrigger?.(why);
     this.releaseHold();
   }
 
@@ -490,8 +489,9 @@ export class VoiceConversation {
       this.options.callbacks.notice(null);
     }
     this.setStatus("thinking");
-    const teacherRecent = held ? this.teacherRecentText() : "";
-    const afterHoldMs = held && pending ? Math.max(0, pending.lastSpeechEnd - held.at) : null;
+    // Henüz çalınmamış bir cümle yankı karşılaştırmasına giremez.
+    const teacherRecent = held?.duringPlayback ? this.teacherRecentText() : "";
+    const afterHoldMs = held?.duringPlayback && pending ? Math.max(0, pending.lastSpeechEnd - held.at) : null;
     let attach: Blob | null = image;
     if (!attach && kind === "speech" && this.lastImage && this.imageTurnsLeft > 0) {
       attach = this.lastImage;

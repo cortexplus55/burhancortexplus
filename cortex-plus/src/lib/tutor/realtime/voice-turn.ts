@@ -21,6 +21,7 @@ import {
 import { classifyHeard, type HeardVerdict } from "@/lib/tutor/realtime/listen-guard";
 import { SpokenTextStream } from "@/lib/tutor/realtime/spoken-text";
 import {
+  directVoiceExplanation,
   groundingBlock,
   planGrounding,
   runGrounding,
@@ -438,8 +439,13 @@ export async function runVoiceTurn(
   }
 
   /* --- 3. Cevap (akış) + 4. cümle cümle seslendirme --------------------------------------------------------------- */
+  const last = input.history.at(-1) ?? input.seedHistory.at(-1);
+  const directExplanation = !input.imageDataUrl && !grounding &&
+    directVoiceExplanation(userText, last?.role === "assistant" ? last.text : undefined);
   const messages = buildVoiceMessages({
-    instructions: input.instructions,
+    instructions: directExplanation
+      ? input.instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
+      : input.instructions,
     seedHistory: input.seedHistory,
     history: input.history,
     userText,
@@ -532,13 +538,13 @@ export async function runVoiceTurn(
   };
 
   // Önceden web'e bakılmadıysa öğretmen tanımadığı terim için aracı çağırabilir.
-  const toolsAllowed = !plan.web;
+  const toolsAllowed = !plan.web && !directExplanation;
   let answered = false;
   for (let attempt = 1; attempt <= 2 && !answered; attempt += 1) {
     try {
       const call = await ask(messages, toolsAllowed);
       if (!live()) return;
-      if (call && call.name === RESEARCH_TOOL && !gotText) {
+      if (toolsAllowed && call && call.name === RESEARCH_TOOL && !gotText) {
         startResearch();
         let query = userText;
         try {
