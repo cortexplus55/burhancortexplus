@@ -26,6 +26,7 @@ import {
 } from "@/lib/tutor/realtime/voice-playback";
 import { postVoiceTurn, TurnHttpError } from "@/lib/tutor/realtime/voice-turn-client";
 import { beginListening, openListener, type ListeningTurn } from "./live-voice-client";
+import { VAD_MIN_SPEECH_MS } from "./voice-vad";
 import { IMAGE_TURN_TEXT, type ConversationStatus, type TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 
 /*
@@ -391,7 +392,7 @@ export class VoiceConversation {
     }
     pending.parts.push({ text: null, wav: segment.wav });
     pending.lastSpeechEnd = segment.endedAt;
-    void this.runTurn("speech", pending, null);
+    void this.runTurn("speech", pending, null, undefined, segment.source === "vad");
   }
 
   /** Açılış selamı (modelsiz; sesle). */
@@ -503,7 +504,7 @@ export class VoiceConversation {
       }));
   }
 
-  private async runTurn(kind: VoiceTurnKind, pending: Pending | null, image: Blob | null, imageTurnId?: string): Promise<void> {
+  private async runTurn(kind: VoiceTurnKind, pending: Pending | null, image: Blob | null, imageTurnId?: string, handsFree = false): Promise<void> {
     if (this.closed) return;
     const reply: Reply = { id: this.nextId("a"), sentences: [], done: false, frozen: false, discarded: false, shown: null };
     this.replies.set(reply.id, reply);
@@ -589,6 +590,16 @@ export class VoiceConversation {
         if (!this.owns(active) || active.controller.signal.aborted) return;
         await postVoiceTurn({
           prepared,
+          // Race server work against the merge window. Even a ready answer
+          // must not start during a hesitation. Keep listening long enough
+          // to detect a syllable that starts at the very end of the gap.
+          beforeRead: this.options.liveInput && handsFree && !held ? async () => {
+            // HTTP has already succeeded. An intentional listening pause
+            // should never be displayed as a network outage.
+            if (attempt > 1 && this.owns(active)) this.options.callbacks.retrying(false);
+            const left = active.speechEndAt + VOICE_MERGE_GAP_MS + VAD_MIN_SPEECH_MS - this.options.now();
+            if (left > 0) await (this.options.sleep ?? defaultSleep)(left);
+          } : undefined,
           fetch: this.options.fetch,
           url: `${this.options.endpoint}/turn`,
           body: form,

@@ -22,6 +22,7 @@ export async function postVoiceTurn(input: {
   url: string;
   body: FormData;
   prepared?: Response | null;
+  beforeRead?: () => Promise<void>;
   signal: AbortSignal;
   onEvent: (event: VoiceTurnEvent) => void;
   onSamples?: (index: number, samples: Int16Array) => void;
@@ -34,6 +35,13 @@ export async function postVoiceTurn(input: {
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     const code = typeof data?.code === "string" ? data.code : typeof data?.error === "string" ? data.error : null;
     throw new TurnHttpError(response.status, code, data);
+  }
+  if (input.beforeRead) {
+    await input.beforeRead();
+    if (input.signal.aborted) {
+      await response.body?.cancel().catch(() => undefined);
+      return { events: 0 };
+    }
   }
   let events = 0;
   let terminal = false;

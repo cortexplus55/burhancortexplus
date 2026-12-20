@@ -5,6 +5,7 @@ import { beginListening } from "@/lib/tutor/realtime/live-voice-client";
 import { serveLiveVoice } from "@/lib/tutor/realtime/live-voice-server";
 import { transcribeLive } from "@/lib/tutor/realtime/live-transcription";
 import { CaptureCore } from "@/lib/tutor/realtime/voice-capture";
+import { VoiceConversation } from "@/lib/tutor/realtime/voice-conversation";
 import type { VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
 import type { RealtimeSessionState } from "@/lib/tutor/realtime/store";
 
@@ -19,6 +20,54 @@ function socket() {
 }
 const options = { sessionId: crypto.randomUUID(), history: [], speed: 1 };
 const pcm = new Uint8Array(4800);
+
+it.each([880, 1350, 1490])("hazır yanıt %i ms düşünme arasında başlamaz, iki söz tek tur olur", async pause => {
+  let now = 600;
+  const play = vi.fn();
+  const transcript = vi.fn();
+  const sleep = vi.fn((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+  const parts: number[] = [];
+  const chat = new VoiceConversation({
+    sessionId: options.sessionId, endpoint: "/test", speed: () => 1, liveInput: true, sleep, now: () => now,
+    sink: { play: (...args) => { play(); args[2].onStart(500); return () => {}; } },
+    fetch: async (_, init) => {
+      const n = (init!.body as FormData).getAll("audio").length;
+      parts.push(n);
+      const events = [
+        { t: "stt", text: n === 1 ? "Yarım" : "Tam söz", uncertain: [] },
+        { t: "sentence", index: 0, text: "Yanıt." },
+        { t: "audio", index: 0, audio: "AA==" },
+        { t: "done", text: "Yanıt." },
+      ];
+      return new Response(events.map(e => JSON.stringify(e)).join("\n") + "\n");
+    },
+    callbacks: { status() {}, transcript, card() {}, researching() {}, retrying() {}, echo() {}, wake() {}, fatal() {}, notice() {} },
+  });
+  vi.useFakeTimers();
+  try {
+    const segment = { startedAt: -1000, endedAt: 0, durationMs: 1000, source: "vad" as const, wav: pcm };
+    chat.speechStart(segment.startedAt);
+    chat.segment(segment);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(parts).toEqual([1]);
+    expect(sleep).toHaveBeenCalledWith(1000);
+    now = pause + 100;
+    await vi.advanceTimersByTimeAsync(now - 600);
+    expect(play).not.toHaveBeenCalled();
+    expect(transcript).not.toHaveBeenCalled();
+    chat.speechStart(pause);
+    now = pause + 1400;
+    chat.segment({ ...segment, startedAt: pause, endedAt: now - 600 });
+    await vi.advanceTimersByTimeAsync(1650);
+    expect(parts).toEqual([1, 2]);
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(transcript).toHaveBeenCalledTimes(1);
+    expect(transcript).toHaveBeenCalledWith(expect.objectContaining({ text: "Tam söz" }));
+  } finally {
+    chat.close();
+    vi.useRealTimers();
+  }
+});
 
 it("mikrofon söz boyunca akarken 300 ms ara turu bitirmez, sessiz mikrofon veri göndermez", () => {
   const end = vi.fn();
