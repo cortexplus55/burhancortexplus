@@ -115,6 +115,28 @@ export function readDeckCommand(message: string): DeckCommand | null {
   return topic === undefined ? null : { kind, count, topic };
 }
 
+/** Yalnız açık "bu PDF'den" isteği. Adet, kart türü ve fiil aynı sıkı denetimden geçer.
+ * Belge adı veya konu tahmini yok. Dosya kimliği ayrıca doğrulanmalıdır. */
+export function readPdfDeckCommand(message: string): DeckCommand | null {
+  if (typeof message !== "string" || message.length > 480) return null;
+  const line = fold(message.normalize("NFC").trim());
+  const match = /^(?:(?:bana|lutfen|bilge|hocam|simdi|peki)[ ,]+)*bu +pdf['’ ]?(?:den|ten) +(.+)$/u.exec(line);
+  if (!match) return null;
+  const command = readDeckCommand("Bu konudan " + match[1]);
+  return command?.topic === null ? command : null;
+}
+
+// Yalnız netleştirme ve güvenli ses doğrulaması için. Tek başına ücretli işlem başlatamaz.
+export function asksForPdfDeck(message: string): boolean {
+  if (message.length > 480) return false;
+  if (readPdfDeckCommand(message)) return true;
+  const line = fold(message.normalize("NFC").trim().replace(/[.!?…]+$/u, "")).replace(/[, ]+/gu, " ");
+  return /(?:^|[ .])pdf(?:['’]?\p{L}*)?(?: |$)/u.test(line) && REQUEST.test(line) &&
+    /(?:^| )(?:kart(?:i|lar|lari)?|flashcards?|dogru[ /-]+yanlis)(?: |$)/u.test(line);
+}
+
+export const PDF_DECK_QUESTION = "Tek bir PDF seçip kaç kart istediğini söyler misin?";
+
 // Yalnızca açıklama istemek için kullanılır. Bu yol asla üretim başlatmaz.
 export function unclearDeckRequest(message: string): boolean {
   if (message.length > 480) return false;
@@ -146,7 +168,7 @@ export function resolveDeckTopic(
   let explanation: string | null = null;
   for (const turn of history.slice(-8).reverse()) {
     const text = turn.text.replace(/\s+/gu, " ").trim();
-    if (text.length < 3 || /https?:|@|[<>]|\d{7}/iu.test(text) || readDeckCommand(text)) continue;
+    if (text.length < 3 || /https?:|@|[<>]|\d{7}/iu.test(text) || readDeckCommand(text) || asksForPdfDeck(text)) continue;
     const key = fold(text).replace(/[^\p{L}\d]+/gu, " ").trim();
     if (NON_LESSON.test(key) || AUDIO_CHECK.test(key) || /^(?:test|deneme|ses|test test)$/u.test(key) || subject(key) === null) continue;
     const words = key.split(" ");

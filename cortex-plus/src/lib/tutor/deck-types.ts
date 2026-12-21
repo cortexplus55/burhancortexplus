@@ -2,6 +2,8 @@ export type DeckRequest = {
   operationId: string;
   message: string;
   history: { role: "user" | "assistant"; text: string }[];
+  documentId?: string;
+  prepId?: string;
 };
 
 export type TeacherDeckData = {

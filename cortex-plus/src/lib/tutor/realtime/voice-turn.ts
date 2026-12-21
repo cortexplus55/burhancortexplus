@@ -1,4 +1,6 @@
-import { unclearDeckRequest, deckIssue, readDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
+import {
+  asksForPdfDeck, deckIssue, PDF_DECK_QUESTION, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
+} from "@/lib/tutor/deck-intent";
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
 import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
@@ -56,6 +58,7 @@ import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from
 export type VoiceTurnInput = {
   kind: VoiceTurnKind;
   source?: VoiceSource;
+  prepId?: string | null;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
   audioParts: File[];
@@ -346,24 +349,35 @@ export async function runVoiceTurn(
   if (!live()) return;
   // İstemci desteği açıkça bildirir. Modelin cevabı ve geçmiş tek başına işlem başlatamaz.
   if (input.kind === "speech" && input.deckOperationId && !input.imageDataUrl) {
-    const command = readDeckCommand(userText);
-    if (!command && unclearDeckRequest(userText)) {
-      const question = "Kartları hangi konuda ve kaç tane hazırlayayım? İstersen doğru yanlış olarak da isteyebilirsin.";
+    const pdf = readPdfDeckCommand(userText);
+    const command = pdf ?? readDeckCommand(userText);
+    const unclearPdf = !command && asksForPdfDeck(userText);
+    if (!command && (unclearPdf || unclearDeckRequest(userText))) {
+      const question = unclearPdf ? PDF_DECK_QUESTION
+        : "Kartları hangi konuda ve kaç tane hazırlayayım? İstersen doğru yanlış olarak da isteyebilirsin.";
       speak(question);
       await finish(question);
       return;
     }
     if (command) {
-      const history = [...input.seedHistory, ...input.history].slice(-8)
+      // Dosya adı, hazırlık ve kimlik yalnız oturumdan gelir. Öğrenciye ait
+      // tek PDF yoksa önceki konudan veya listedeki ilk belgeden kart üretme.
+      const source = input.source;
+      const documentId = pdf && source && source.mode !== "general" && !source.unavailable &&
+        source.documentIds.length === 1 ? source.documentIds[0] : undefined;
+      const selected = documentId && /\.pdf$/iu.test(source?.documentNames?.[documentId] ?? "")
+        ? { documentId, ...(input.prepId ? { prepId: input.prepId } : {}) } : null;
+      const history = pdf ? [] : [...input.seedHistory, ...input.history].slice(-8)
         .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
+      const missingSource = pdf ? (selected ? null : PDF_DECK_QUESTION)
+        : resolveDeckTopic(command, history) ? null : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?";
       const clarification = screenFailed
         ? "İsteğini şu an kontrol edemedim. Biraz sonra tekrar dener misin?"
         : deckUncertain
           ? "Tam duyamadım. Konuyu, kart türünü ve sayısını tekrar söyler misin?"
-          : deckIssue(command) ?? (resolveDeckTopic(command, history) ? null
-            : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?");
+          : deckIssue(command) ?? missingSource;
       if (!clarification) {
-        send({ t: "deck_request", request: { operationId: input.deckOperationId, message: userText, history } });
+        send({ t: "deck_request", request: { operationId: input.deckOperationId, message: userText, history, ...selected } });
       }
       const reply = clarification ?? (command.kind === "true_false"
         ? `${command.count} doğru yanlış sorusu istediğini anladım.`
