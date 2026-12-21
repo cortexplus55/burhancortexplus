@@ -58,7 +58,7 @@
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .cpfr .hw {
   font-family: var(--fr-hand);
@@ -1818,7 +1818,7 @@
 }
 .cpfr .cs .cp-age-legend {
   margin: 0 0 8px;
-  font: 500 10.5px var(--fr-mono);
+  font: 500 11px var(--fr-mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: #8f8f99;

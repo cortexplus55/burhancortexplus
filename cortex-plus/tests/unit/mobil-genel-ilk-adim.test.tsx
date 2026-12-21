@@ -74,6 +74,18 @@ describe("sınavsız öğrencinin ilk dersi", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("YDS hesabına önceki öğrencinin DUS dersleri taşınmaz", () => {
+    localStorage.setItem(FIRST_RUN_ANSWERS_KEY, JSON.stringify({
+      ...EMPTY_ANSWERS, name: "Ece", goal: "akad", detail: "dus", subjects: ["Klinik Bilimler"],
+    }));
+    const goal = "YDS hazırlık";
+    const exam = firstStepPlan({ goalText: goal });
+    const { container } = render(<MobileFirstScreen learningGoal={goal} suggestions={exam.chips.map(chip => chip.label)}
+      levelLabel={exam.targetLabel} curriculumHref={exam.curriculumHref} giftGranted extras />);
+    expect(container.textContent).not.toMatch(/DUS|Klinik Bilimler|Genel Yetenek/);
+    expect(screen.getByRole("button", { name: "İngilizce" })).toBeTruthy();
+  });
+
   it("sohbet bağlı değilse mevcut öğretmen adresini kullanır", () => {
     render(<MobileFirstScreen general levelLabel={plan.targetLabel} curriculumHref={plan.curriculumHref} giftGranted />);
     expect(screen.getByRole("link", { name: /Konunu yaz/ }).getAttribute("href")).toBe("/ogretmen?gonder=yaz");

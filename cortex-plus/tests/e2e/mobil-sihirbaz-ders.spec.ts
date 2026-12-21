@@ -7,10 +7,11 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
   test.describe(`Mobil hazırlık · ${width} px`, () => {
     test.use({
       viewport: { width, height }, userAgent: width === 360 ? ANDROID : IOS,
-      hasTouch: true, isMobile: true, colorScheme: "dark", reducedMotion: "reduce",
+      hasTouch: true, isMobile: true, colorScheme: "dark",
     });
 
     test("sınavlar menünün üstünde, ders adları tam ve son ders seçilebilir", { tag: "@public" }, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.addInitScript(() => {
         localStorage.setItem("cp.native.onboarding.done", "1");
         localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
@@ -48,6 +49,9 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
       const next = page.locator(".apw-when > .apw-cta");
       await expect(next).toBeInViewport();
       expect(await next.evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+      const day = page.locator(".apw-date-tile");
+      await expect(day).toBeVisible();
+      expect(await day.evaluate((node) => getComputedStyle(node).color === getComputedStyle(node).backgroundColor)).toBe(false);
     });
   });
 }

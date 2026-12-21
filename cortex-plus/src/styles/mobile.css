@@ -2228,11 +2228,14 @@ html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
     padding-block: 8px;
   }
 }
-@media (max-height: 700px) and (max-width: 767px) {
+/* Tam kabukta Geçmiş satırını ve krediyi sabit Bilge çubuğundan ayrı tut. */
+@media (max-width: 410px) and (max-height: 850px), (max-width: 767px) and (max-height: 700px) {
   .cxm-first-title {
     margin-top: 0;
-    font-size: 26px;
+    font-size: clamp(23px, 7.1vw, 28px);
   }
+}
+@media (max-height: 700px) and (max-width: 767px) {
   .cxm-first-sub {
     font-size: 14px;
   }
@@ -2260,6 +2263,20 @@ html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
   }
 }
 
+/* Geçmiş düğmesi de varken en kısa telefonda başlığa tek satırlık alan aç.
+   Büyük yazı tercihinde başlık kesilmeden alt satıra geçebilir. */
+@media (max-width: 370px) and (max-height: 600px) {
+  .cxm-first {
+    gap: 8px;
+  }
+  .cxm-first-card {
+    padding-block: 8px;
+  }
+  .cxm-first-actions {
+    margin-top: 4px;
+  }
+}
+
 /* Uygulamanın ana ekran üst satırı (T-1): "Merhaba {Ad}" 22/700; seri, kredi ve çan 40 px yüksek, yüzey-1. */
 @media (max-width: 767px) {
   html.cx-native .cp-sor-root:has(.cxm-home-stage) .cx-home-greeting {
@@ -2272,6 +2289,13 @@ html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
     border: 0;
     background: var(--cx-bg-1);
     box-shadow: none;
+  }
+  html.cx-native .cp-sor-root:has(.cxm-first) .cx-home-greeting {
+    font-size: clamp(17px, 5.5vw, 22px);
+  }
+  html.cx-native .cp-sor-root:has(.cxm-first) .cx-home-actions :is(.cx-home-streak, .cx-home-credits, .cx-bell-btn) {
+    min-height: 44px;
+    height: 44px;
   }
 }
 .cxm-hometop {

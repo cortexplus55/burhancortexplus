@@ -49,12 +49,15 @@ export function topicSetupHref(topic: string): string | null {
 }
 
 /** Hazır çipler: ilk açılışta seçilen dersler, yoksa hedefin dersleri (en çok 6). */
-export function topicChips(answers: Pick<FirstRunAnswers, "goal" | "subjects"> | null): string[] {
-  const options = subjectsFor(answers?.goal ?? "");
+export function topicChips(
+  answers: (Pick<FirstRunAnswers, "goal" | "subjects"> & Partial<Pick<FirstRunAnswers, "detail">>) | null,
+  suggestions?: string[],
+): string[] {
+  const options = subjectsFor(answers?.goal ?? "", answers?.detail);
   const chosen = (answers?.subjects ?? [])
     .map((id) => options.find((option) => option.id === id)?.title ?? null)
     .filter((title): title is string => Boolean(title));
-  const list = chosen.length ? chosen : options.map((option) => option.title);
+  const list = chosen.length ? chosen : suggestions?.length ? suggestions : options.map((option) => option.title);
   return [...new Set(list)].slice(0, 6);
 }
 

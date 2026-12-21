@@ -204,7 +204,7 @@ describe("akışın cevapları → kayıt yükü", async () => {
       role: "student",
       fullName: "Ece",
       gradeLevel: "12. sınıf",
-      learningGoal: "YKS hazırlık",
+      learningGoal: "YKS · TYT",
       tutorStyle: "step_by_step",
       referralCode: "ABC123",
       consentAcceptedAt: "2026-12-10T10:02:00.000Z",

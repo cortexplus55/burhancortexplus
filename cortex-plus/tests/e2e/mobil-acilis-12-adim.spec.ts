@@ -59,9 +59,10 @@ async function checkScreen(page: Page, info: TestInfo, label: string) {
 }
 
 test.describe("küçük telefonda hedef seçimi", () => {
-  test.use({ userAgent: APP_IOS, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  test.use({ userAgent: APP_IOS, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
 
   test("beş hedef kaydırmadan görünür, genel öğrenme doğrudan onayları açar", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/kayit");
     const flow = page.locator(".cpfr");
     await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
@@ -79,6 +80,17 @@ test.describe("küçük telefonda hedef seçimi", () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.locator('[data-row="grade"]')).toHaveCount(0);
     await expect(sheet.locator('[data-row="age"]')).toBeVisible();
+    // Yaş simgesinin etrafındaki kart da dokunmayı kabul etmeli.
+    const choices = sheet.locator(".cp-age-choice");
+    expect(await choices.count()).toBeGreaterThanOrEqual(2);
+    for (const choice of await choices.all()) {
+      const box = await choice.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    const adult = choices.filter({ hasText: "18 yaşında ya da büyüğüm" });
+    await adult.locator("span").tap();
+    await expect(adult.locator("input")).toBeChecked();
   });
 });
 

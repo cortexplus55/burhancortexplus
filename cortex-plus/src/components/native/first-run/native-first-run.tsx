@@ -1026,7 +1026,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 className={`opt tile tall e${on ? " on" : ""}`}
                 aria-pressed={on}
                 style={delay(240 + index * 55)}
-                onClick={() => pick({ detail: item.id })}
+                onClick={() => pick({ detail: item.id, subjects: on ? answers.subjects : [] })}
               >
                 <span className="tx">
                   <b>{item.title}</b>
@@ -1091,7 +1091,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             </span>
           </div>
           <div className="pills">
-            {subjectsFor(answers.goal).map((item) => {
+            {subjectsFor(answers.goal, answers.detail).map((item) => {
               const on = answers.subjects.includes(item.id);
               return (
                 <button key={item.id} type="button" className={`chip pk${on ? " on" : ""}`} aria-pressed={on} onClick={() => pick({ subjects: toggled(answers.subjects, item.id) })}>

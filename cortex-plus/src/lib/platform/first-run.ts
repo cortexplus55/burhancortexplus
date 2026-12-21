@@ -1,7 +1,8 @@
 import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, studySlotLabel, type StudyHour } from "@/lib/notifications/schedule";
 import { CREDIT_COSTS, WELCOME_CREDITS, WELCOME_CTA } from "@/lib/credits/config";
+import { CURRICULUM_LEVELS } from "@/lib/learning/exam-catalog";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
-import { AYT_GOALS, GENERAL_LEARNING_GOAL, SUBJECT_OPTIONS } from "@/lib/parity/signup";
+import { AYT_GOALS, GENERAL_LEARNING_GOAL, SUBJECT_OPTIONS, TYT_GOAL } from "@/lib/parity/signup";
 import { DEFAULT_TEACHER_CHARACTER, isTeacherCharacterId, teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 
 /**
@@ -146,7 +147,7 @@ export const DETAILS: Record<GoalId, Detail[]> = {
     learningGoal: SCHOOL,
   })),
   yks: [
-    { id: "tyt", title: "TYT", learningGoal: "YKS hazırlık" },
+    TYT_GOAL,
     ...AYT_GOALS,
     { id: "lgs", title: "LGS", gradeLevel: "8. sınıf", learningGoal: "LGS hazırlık" },
   ],
@@ -202,11 +203,16 @@ const ACADEMIC_SUBJECTS = list(
   "Diğer",
 );
 
-/** Dersler hedefe göre (tasarımdaki üç liste): okul ve YKS aynı listeyi görür. */
-export function subjectsFor(goal: GoalId | ""): Option[] {
+/** Akademik sınav seçildiyse dersleri o sınavın mevcut müfredatından al. */
+export function subjectsFor(goal: GoalId | "", detail?: string): Option[] {
   if (goal === "genel") return [];
   if (goal === "uni") return UNI_SUBJECTS;
-  if (goal === "akad") return ACADEMIC_SUBJECTS;
+  if (goal === "akad") {
+    const subjects = DETAILS.akad.some(item => item.id === detail)
+      ? CURRICULUM_LEVELS.find(level => level.id === detail)?.subjects
+      : undefined;
+    return subjects?.length ? list(...subjects, "Diğer") : ACADEMIC_SUBJECTS;
+  }
   return SCHOOL_SUBJECTS;
 }
 

@@ -474,7 +474,7 @@ export function AnaEkranFixture({
         preps={homePrepsFromCockpit(cockpit, cockpit.length ? "biyoloji" : null)}
         lastPrepId={cockpit.length ? "biyoloji" : null}
         characterName="Bilge"
-        emptyState={<MobileFirstScreen general={plan.general} levelLabel={plan.targetLabel} curriculumHref={plan.curriculumHref} giftGranted extras={firstExtras} />}
+        emptyState={<MobileFirstScreen general={plan.general} learningGoal={goalText} suggestions={plan.chips.map(chip => chip.label)} levelLabel={plan.targetLabel} curriculumHref={plan.curriculumHref} giftGranted extras={firstExtras} />}
       />
     ) : undefined;
   const v3Messages = welcome ? V3_WELCOME : followUps ? V3_FOLLOW_MESSAGES : cards ? V3_CARDS_MESSAGES : null;

@@ -336,7 +336,20 @@ for (const [width, height] of [[320, 568], [360, 640], [360, 800], [390, 844], [
           await expect(controls.first()).toContainText("Konunu yaz");
           await controls.first().tap();
           await expect(page.locator("[data-mobile-home]")).toHaveCount(0);
-          await expect(page.locator(".cp-sor-composer-zone")).toBeVisible();
+          const message = page.locator(".cx-v3[data-welcome]").getByRole("textbox", { name: "Mesajın" });
+          await expect(message).toBeInViewport();
+          const sent: Record<string, unknown>[] = [];
+          await page.route("**/api/ai/chat", async (route) => {
+            sent.push(route.request().postDataJSON());
+            await route.fulfill({ contentType: "text/plain; charset=utf-8", body: "Bitkiler ışık enerjisiyle besin üretir." });
+          });
+          await message.fill("Fotosentez");
+          await page.locator(".cx-v3[data-welcome]").getByRole("button", { name: "Gönder" }).tap();
+          await expect(page.getByText("Bitkiler ışık enerjisiyle besin üretir.").first()).toBeVisible();
+          expect(sent).toHaveLength(1);
+          expect(sent[0].message).toBe("Fotosentez");
+          expect(sent[0]).not.toHaveProperty("welcomeAnswer");
+          expect(sent[0]).not.toHaveProperty("contextPrepId");
         } else {
           await expect(first.getByRole("link", { name: /müfredat/i })).toBeVisible();
         }

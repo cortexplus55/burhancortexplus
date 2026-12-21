@@ -140,7 +140,7 @@ describe("kurallar (saf)", async () => {
     }
     const preset = fr.signupPresetFrom({ ...fr.EMPTY_ANSWERS, name: " elif ", goal: "okul", detail: "s12", subjects: ["Anatomi", "Fizik"], style: "sokr" });
     expect(preset).toEqual({ fullName: "elif", gradeLevel: "12. sınıf", learningGoal: "Okul sınavları", focusSubject: "Fizik", tutorStyle: "hints_first" });
-    expect(fr.signupPresetFrom({ ...fr.EMPTY_ANSWERS, goal: "yks", detail: "tyt" })).toMatchObject({ gradeLevel: undefined, learningGoal: "YKS hazırlık" });
+    expect(fr.signupPresetFrom({ ...fr.EMPTY_ANSWERS, goal: "yks", detail: "tyt" })).toMatchObject({ gradeLevel: undefined, learningGoal: "YKS · TYT" });
     expect(fr.signupPresetFrom({ ...fr.EMPTY_ANSWERS, goal: "yks", detail: "lgs" })).toMatchObject({ gradeLevel: "8. sınıf", learningGoal: "LGS hazırlık" });
     expect(fr.STYLES.map((style) => style.tutorStyle)).toEqual(["hints_first", "step_by_step", "direct_solve"]);
   });
@@ -687,7 +687,7 @@ describe("ekran", async () => {
     expect(oauth.start).toHaveBeenCalledWith("google", "/kayit/tamamla");
     expect(JSON.parse(window.localStorage.getItem("cortex-signup-payload") ?? "{}")).toMatchObject({
       gradeLevel: "12. sınıf",
-      learningGoal: "YKS hazırlık",
+      learningGoal: "YKS · TYT",
     });
   });
 

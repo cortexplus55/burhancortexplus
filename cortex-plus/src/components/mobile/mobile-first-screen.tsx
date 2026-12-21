@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { BookOpenCheck, Camera, ChevronRight, PenLine, ScanLine, Zap } from "lucide-react";
-import { FIRST_RUN_ANSWERS_KEY, parseAnswers } from "@/lib/platform/first-run";
+import { FIRST_RUN_ANSWERS_KEY, detailOf, parseAnswers } from "@/lib/platform/first-run";
 import { GUEST_DOCUMENT_NEXT, holdGuestDocuments } from "@/lib/documents/guest-handoff";
 import { DOCUMENT_UPLOAD_ACCEPT } from "@/lib/documents/upload-accept";
 import { openTeacherInput } from "@/lib/ui/home-events";
@@ -34,12 +34,16 @@ export function MobileFirstScreen({
   curriculumHref,
   giftGranted,
   general = false,
+  learningGoal,
+  suggestions,
   extras = false,
 }: {
   levelLabel: string;
   curriculumHref: string;
   giftGranted: boolean;
   general?: boolean;
+  learningGoal?: string | null;
+  suggestions?: string[];
   /** U1 (bayrak ui.v2.ilkdeneyim): konu kutusu, ders çipleri, fotoğraf ipucu ve "Örneği dene". */
   extras?: boolean;
 }) {
@@ -47,14 +51,15 @@ export function MobileFirstScreen({
   const raw = useSyncExternalStore(noSubscribe, readAnswersRaw, () => null);
   const answers = raw ? parseAnswers(raw) : null;
   // Hesaptaki hedef öncelikli. Aynı telefonu kullanan başka öğrencinin sınavını veya konu çiplerini gösterme.
-  const examAnswers = general || answers?.goal === "genel" ? null : answers;
+  const sameGoal = !learningGoal || (answers && detailOf(answers)?.learningGoal === learningGoal);
+  const examAnswers = general || answers?.goal === "genel" || !sameGoal ? null : answers;
   const subline = general ? FIRST_SCREEN_COPY.generalInvite : firstScreenSubline(examAnswers);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("");
   const topicRef = useRef<HTMLInputElement | null>(null);
-  const chips = extras && !general ? topicChips(examAnswers) : [];
+  const chips = extras && !general ? topicChips(examAnswers, suggestions) : [];
   const chooseNote = (kind: "dosya" | "kamera") => {
     if (general) {
       if (!openTeacherInput(kind)) router.push(`/ogretmen?gonder=${kind}`);
