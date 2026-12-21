@@ -25,23 +25,48 @@ on:
 permissions:
   contents: read
 
+# Geç biten eski bir CI, sırada bekleyen yeni main yayınını düşürmesin.
 concurrency:
   group: vercel-deploy-production
-  cancel-in-progress: false
+  queue: max
 
 jobs:
-  deploy:
+  preflight:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_sha == github.sha &&
         github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      sha: ${{ steps.current.outputs.sha }}
+    steps:
+      - name: Sıra geldiğinde main hâlâ bu sürümde mi
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          [[ "$latest" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main değişti, eski sürüm atlandı."
+            exit 0
+          fi
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: preflight
+    if: needs.preflight.outputs.sha == github.sha
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: Production
     outputs:
       url: ${{ steps.deploy.outputs.url }}
+      published: ${{ steps.deploy.outputs.published }}
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -63,7 +88,7 @@ jobs:
       # workflow_run'da CI'ın denediği commit'i al (sonradan main'e gelen başka bir commit değil).
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.preflight.outputs.sha }}
           persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -106,17 +131,35 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: vercel build --prod --token="$VERCEL_TOKEN"
 
+      - name: Derlemeden sonra main ve derlenen sürümü doğrula
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          [[ "$latest" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Derleme sırasında main değişti, yayın atlandı."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
       - name: Hazır çıktıyı yayınla
         id: deploy
+        if: steps.verify.outputs.ready == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           url="$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
           echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "published=true" >> "$GITHUB_OUTPUT"
           echo "Yayın: $url"
 
       # Yayın sonrası: canlı adres yeni sürümü veriyor ve cron'lar yerinde mi.
       - name: Canlı denetim
+        if: steps.deploy.outputs.published == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
@@ -134,4 +177,5 @@ jobs:
   smoke:
     needs: deploy
     uses: ./.github/workflows/canli-duman.yml
+    if: needs.deploy.outputs.published == 'true'
     secrets: inherit

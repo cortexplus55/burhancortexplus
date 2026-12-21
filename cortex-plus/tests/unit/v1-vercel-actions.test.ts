@@ -57,9 +57,29 @@ describe("V1 yayın iş akışı", () => {
     expect(DEPLOY).toMatch(/SUPABASE_SECRET_KEY GitHub'da yok[^\n]*\n\s*exit 0/);
   });
 
-  it("aynı anda tek yayın; duman testi yayının son adımı", () => {
-    expect(DEPLOY).toMatch(/concurrency:\s*\n\s*group: vercel-deploy-production\s*\n\s*cancel-in-progress: false/);
+  it("geç biten CI sırada bekleyen main yayınını iptal edemez", () => {
+    expect(DEPLOY).toMatch(/^concurrency:\s+group: vercel-deploy-production\s+queue: max$/m);
+    expect(DEPLOY).not.toContain("cancel-in-progress: true");
+    const [preflight, deploy] = DEPLOY.split(/^  deploy:$/m);
+    expect(preflight).toContain("github.event_name == 'workflow_dispatch'");
+    expect(preflight).toContain("github.event.workflow_run.head_sha == github.sha");
+    expect(preflight).toContain("git/ref/heads/main");
+    expect(preflight).toContain('[[ "$latest" != "$GITHUB_SHA" ]]');
+    expect(preflight).not.toMatch(/secrets\.|environment: Production/);
+    expect(deploy).toContain("needs: preflight");
+    expect(deploy).toContain("if: needs.preflight.outputs.sha == github.sha");
+    expect(deploy).toContain("ref: ${{ needs.preflight.outputs.sha }}");
+  });
+
+  it("derlemeden sonra main değişirse yayın, canlı denetim ve duman testi atlanır", () => {
+    const verify = DEPLOY.slice(DEPLOY.indexOf("vercel build --prod"), DEPLOY.indexOf("vercel deploy --prebuilt"));
+    expect(verify).toContain('[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]');
+    expect(verify).toContain("git/ref/heads/main");
+    expect(verify).toContain('[[ "$latest" != "$GITHUB_SHA" ]]');
+    expect(verify).toContain("if: steps.verify.outputs.ready == 'true'");
+    expect(DEPLOY).toContain("if: steps.deploy.outputs.published == 'true'");
     expect(DEPLOY).toMatch(/smoke:\s*\n\s*needs: deploy\s*\n\s*uses: \.\/\.github\/workflows\/canli-duman\.yml/);
+    expect(DEPLOY).toContain("if: needs.deploy.outputs.published == 'true'");
     expect(SMOKE).toContain("workflow_call:");
     expect(SMOKE).toContain("github.event_name == 'workflow_run'");
   });
