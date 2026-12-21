@@ -1,9 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyRevenueCatEvent, storedEventPayload } from "@/lib/billing/revenuecat-apply";
-import { parseRevenueCatBody, planRevenueCatEvent } from "@/lib/billing/revenuecat-webhook";
+import { parseRevenueCatBody, planRevenueCatEvent, storePayloadHash } from "@/lib/billing/revenuecat-webhook";
 
 vi.mock("@/lib/audit", () => ({ auditLog: vi.fn() }));
-vi.mock("@/lib/credits/referral-v2", () => ({ revertReferralPayment: vi.fn() }));
+vi.mock("@/lib/credits/referral-v2", () => ({ awardReferralPayment: vi.fn(), revertReferralPayment: vi.fn() }));
+
+beforeEach(() => vi.stubEnv("VERCEL_ENV", "production"));
+afterEach(() => vi.unstubAllEnvs());
 
 const user = "6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f";
 const plan = "plus-aylik";
@@ -32,18 +35,22 @@ function fixture() {
   };
   const payment = { id: "p", merchant_oid: order, user_id: user, beneficiary_user_id: user, plan_id: "plan", status: "paid", amount_try: 59900 };
   const grant = { user_id: user, entry_type: "period_grant", idempotency_key: "paytr:" + order, created_at: sub.current_period_start,
-    metadata: { payment_id: "p", merchant_oid: order, plan, expires_at: until } };
-  const sale = { merchant_oid: order, status: "success", processed_at: sub.current_period_start,
+    amount: 600, metadata: { payment_id: "p", merchant_oid: order, plan, beneficiary: user, expires_at: until } };
+  const sale = { merchant_oid: order, status: "success", processed_at: sub.current_period_start as string | null,
+    payload_hash: storePayloadHash("evt-RENEWAL"),
     raw_payload: storedEventPayload(event("RENEWAL")) };
-  const trial = { order_id: order, user_id: user, original_transaction_id: "GPA.12", plan_slug: plan,
+  const trial = { order_id: order, user_id: user, original_transaction_id: "GPA.12", plan_slug: plan, started_at: new Date().toISOString(),
     subscription_applied: true, ends_at: until, converted_at: null, cancelled_at: null };
+  const proof = { actor_id: user, entity_type: "payment", entity_id: "GPA.12..0", action: "subscription.store_trial_started",
+    metadata: { ...storedEventPayload(event("INITIAL_PURCHASE", { period_type: "TRIAL" })), slug: plan, order,
+      ends_at: until, subscription: "trial" } as Row };
   const rows: Record<string, Row[]> = {
     subscriptions: [sub], plans: [{ id: "plan", slug: plan, price_try: 59900 }],
-    payments: [payment], credit_ledger: [grant], payment_webhook_events: [sale], store_trials: [],
+    payments: [payment], credit_ledger: [grant], payment_webhook_events: [sale], store_trials: [], audit_logs: [],
   };
-  const hooks = { failTable: "", race: false, guard: true, refund: { ok: true } as Row | null };
+  const hooks = { failTable: "", race: false, guard: true, result: { ok: true } as Row | null };
   const rpc = vi.fn(async (_name: string, args: Row) => ({
-    data: args.p_source === "schema_probe" ? { ok: false, error: "missing_args", period_guard: hooks.guard } : hooks.refund,
+    data: args.p_source === "schema_probe" ? { ok: false, error: "missing_args", period_guard: hooks.guard } : hooks.result,
     error: null,
   }));
   const db = {
@@ -60,6 +67,13 @@ function fixture() {
         return { data: result[0] ?? null, error: null };
       }
       const query = {
+        // Sipariş zaten var. ignoreDuplicates yeni satır döndürmez.
+        upsert() { return { select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }; },
+        async insert(row: Row) {
+          if (hooks.failTable === table) return { error: { code: "503" } };
+          rows[table].push(row);
+          return { error: null };
+        },
         select() { return query; }, update(value: Row) { patch = value; return query; },
         eq(k: string, v: unknown) { filters.push(row => row[k] === v); return query; },
         is(k: string, v: unknown) { return query.eq(k, v); },
@@ -77,8 +91,60 @@ function fixture() {
     const evt = event(type, extra);
     return applyRevenueCatEvent(db as never, evt, planRevenueCatEvent(evt, now));
   }
-  return { sub, rows, grant, sale, trial, payment, hooks, rpc, apply };
+  return { sub, rows, grant, sale, trial, proof, payment, hooks, rpc, apply };
 }
+
+describe("Mağaza siparişi tekrar geldiğinde", () => {
+  const price = { price_in_purchased_currency: 9, currency: "TRY", commission_percentage: 0.1, tax_percentage: 0.1 };
+  it.each(["işlem", "mağaza", "ortam", "asıl işlem", "hesap", "plan", "hak sahibi", "eski fiş", "olay", "kredi", "tutar", "başarısız"])(
+    "%s eşleşmiyorsa para ve teslim değişmez, inceleme kaydı yazılır", async field => {
+      const { apply, sale, grant, rows, payment, rpc } = fixture();
+      if (field === "işlem") sale.raw_payload.transaction_id = "GPA-120";
+      if (field === "mağaza") sale.raw_payload.store = "APP_STORE";
+      if (field === "ortam") sale.raw_payload.environment = "SANDBOX";
+      if (field === "asıl işlem") sale.raw_payload.original_transaction_id = "other";
+      if (field === "hesap") payment.user_id = "other";
+      if (field === "plan") payment.plan_id = "other";
+      if (field === "hak sahibi") payment.beneficiary_user_id = "other";
+      if (field === "eski fiş") { payment.status = "pending"; rows.payment_webhook_events = []; }
+      if (field === "olay") sale.payload_hash = storePayloadHash("other");
+      if (field === "kredi") grant.metadata.payment_id = "other";
+      if (field === "tutar") grant.amount = 599;
+      if (field === "başarısız") payment.status = "failed";
+      const before = { ...payment };
+      expect((await apply("RENEWAL", price)).detail).toBe("purchase_review");
+      expect(payment).toEqual(before);
+      expect(rpc).not.toHaveBeenCalled();
+      expect(rows.audit_logs).toEqual([expect.objectContaining({ action: "payment.store_purchase_review", entity_id: order })]);
+    });
+
+  it("aynı işlem yeni bildirim kimliğiyle geldiğinde yeniden teslim etmez ve neti değiştirmez", async () => {
+    const { apply, payment, rpc } = fixture();
+    const before = { ...payment };
+    expect((await apply("RENEWAL", { ...price, id: "farklı" })).detail).toBe("already_processed");
+    payment.status = "refunded";
+    expect((await apply("RENEWAL", price)).detail).toBe("already_refunded");
+    expect(payment).toEqual({ ...before, status: "refunded" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("yarıda kalan onayı yalnız özgün fiş sürdürebilir", async () => {
+    const { apply, payment, sale, hooks, rpc } = fixture();
+    payment.status = "pending";
+    sale.processed_at = null;
+    hooks.result = { result: "completed", payment_id: payment.id, payer_id: user, beneficiary_id: user };
+    expect((await apply("RENEWAL", { id: "başka" })).detail).toBe("purchase_review");
+    expect(rpc).not.toHaveBeenCalled();
+    expect((await apply("RENEWAL")).detail).toBe("completed");
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+  it("işlem kimliği yerine olay kimliğiyle tahsilat yapmaz, inceleme yazılamazsa tekrar dener", async () => {
+    const { apply, hooks, rpc } = fixture();
+    expect((await apply("RENEWAL", { transaction_id: null })).detail).toBe("purchase_review");
+    hooks.failTable = "audit_logs";
+    expect((await apply("RENEWAL", { transaction_id: null })).status).toBe("retry");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
 
 describe("Mağaza işlemine ait dönem", () => {
   it("aynı işlemin iptalini geri alır, geçerli bitişi işler", async () => {
@@ -137,8 +203,68 @@ describe("Mağaza işlemine ait dönem", () => {
     expect(sub.cancel_at_period_end).toBe(false);
   });
 
+  it.each(["CANCELLATION", "UNCANCELLATION", "EXPIRATION"])("deneme için belge ve olayın mağazası uyuşmalı • %s", async type => {
+    const { apply, sub, rows, trial, proof } = fixture();
+    sub.trial_until = until;
+    sub.cancel_at_period_end = type === "UNCANCELLATION";
+    rows.store_trials.push(trial);
+    rows.audit_logs.push(proof);
+    const original = { ...sub };
+    for (const extra of [{ store: "APP_STORE" }, { environment: "SANDBOX" }, { transaction_id: "GPA-120" }, { product_id: "plus_monthly:other" }]) {
+      expect((await apply(type, { period_type: "TRIAL", ...extra })).status).not.toBe("processed");
+      expect(sub).toEqual(original);
+    }
+    expect((await apply(type, { period_type: "TRIAL", product_id: "plus_monthly" })).status).toBe("processed");
+  });
+
+  it("deneme belgesi gecikince işlem ertelenir, belge daha sonra doğrulanır", async () => {
+    const { apply, sub, rows, trial, proof } = fixture();
+    sub.trial_until = until;
+    rows.store_trials.push(trial);
+    const args = { period_type: "TRIAL" };
+    expect((await apply("CANCELLATION", args)).status).toBe("retry");
+    expect(sub.cancel_at_period_end).toBe(false);
+    rows.audit_logs.push(proof);
+    expect((await apply("CANCELLATION", args)).status).toBe("processed");
+  });
+
+  it("ilk denemeyi kaydeder, aynı sipariş başka mağazadan gelirse belgeyi değiştirmez", async () => {
+    const { apply, hooks, rows, trial } = fixture();
+    rows.store_trials.push(trial);
+    hooks.result = { ok: true, subscription: "trial", credited: true };
+    const args = { period_type: "TRIAL" };
+    expect((await apply("INITIAL_PURCHASE", args)).detail).toBe("trial_started");
+    expect(rows.audit_logs).toHaveLength(1);
+    hooks.result = { ok: true, already_processed: true };
+    expect((await apply("INITIAL_PURCHASE", args)).detail).toBe("already_processed");
+    expect((await apply("INITIAL_PURCHASE", { ...args, store: "APP_STORE" })).status).toBe("ignored");
+    expect(rows.audit_logs).toHaveLength(1);
+  });
+
+  it("belge yazılamazsa başarı dönmez, eski belgesiz denemeyi sonradan gelen olaya bağlamaz", async () => {
+    const { apply, hooks, rows, trial } = fixture();
+    rows.store_trials.push(trial);
+    hooks.result = { ok: true, subscription: "trial" };
+    hooks.failTable = "audit_logs";
+    const args = { period_type: "TRIAL" };
+    expect((await apply("INITIAL_PURCHASE", args)).status).toBe("retry");
+    hooks.failTable = "";
+    hooks.result = { ok: true, already_processed: true };
+    trial.started_at = "2020-01-01T00:00:00Z";
+    expect((await apply("INITIAL_PURCHASE", args)).detail).toBe("trial_receipt_review");
+    expect(rows.audit_logs.some(r => r.action === "subscription.store_trial_started")).toBe(false);
+  });
+
+  it("ücretli Google Play ürününde temel kimlik kabul edilir, farklı plan eki kabul edilmez", async () => {
+    const { apply } = fixture();
+    expect((await apply("CANCELLATION", { product_id: "plus_monthly:other" })).status).toBe("ignored");
+    expect((await apply("CANCELLATION", { product_id: "plus_monthly" })).status).toBe("processed");
+    expect((await apply("REFUND", { product_id: "plus_monthly" })).detail).toBe("refunded");
+  });
+
   it("geçerli deneme kapanır ve ilk hesap dışındaki işaretler korunur", async () => {
-    const { apply, sub, rows, trial } = fixture();
+    const { apply, sub, rows, trial, proof } = fixture();
+    rows.audit_logs.push(proof);
     sub.trial_until = until;
     const other = { ...trial, user_id: "başka", order_id: "RCOTHER" };
     rows.store_trials.push(trial, other);
@@ -190,7 +316,7 @@ describe("Hangi ödeme iade edilebilir?", () => {
   it("koruma varsa eski ödeme kaydedilir, güncel krediden kesilmez", async () => {
     const { apply, sub, grant, payment, hooks, rpc } = fixture();
     grant.idempotency_key = "paytr:RCGPA121";
-    hooks.refund = { ok: true, skip_subscription: true, reversed: 0 };
+    hooks.result = { ok: true, skip_subscription: true, reversed: 0 };
     expect((await apply("REFUND")).detail).toBe("refunded");
     payment.status = "refunded";
     expect((await apply("REFUND")).detail).toBe("already_applied");
@@ -202,12 +328,12 @@ describe("Hangi ödeme iade edilebilir?", () => {
   });
   it("kontrolden sonra yazımda sipariş bekliyorsa yeniden denenir", async () => {
     const { apply, hooks } = fixture();
-    hooks.refund = { ok: false, error: "payment_not_paid" };
+    hooks.result = { ok: false, error: "payment_not_paid" };
     expect((await apply("REFUND")).status).toBe("retry");
   });
   it("boş işlem yanıtı iade kabul edilmez", async () => {
     const { apply, hooks } = fixture();
-    hooks.refund = null;
+    hooks.result = null;
     expect((await apply("REFUND")).status).toBe("retry");
   });
   it("bekleyen ödeme anında iade RPC'sine gönderilmez", async () => {

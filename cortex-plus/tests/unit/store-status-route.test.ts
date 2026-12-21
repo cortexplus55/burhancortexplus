@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/payments/store-status/route";
 import { storeOrderId } from "@/lib/billing/revenuecat-webhook";
 
@@ -37,7 +37,10 @@ const from = vi.fn((table: string) => {
   return query;
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 beforeEach(() => {
+  vi.stubEnv("VERCEL_ENV", "production");
   vi.clearAllMocks();
   failure = "";
   mocks.guard.mockResolvedValue({ ok: true, ctx: { userId: user, service: { from } } });
@@ -45,12 +48,13 @@ beforeEach(() => {
   db.payments = [{ user_id: user, beneficiary_user_id: user, id: "p", plan_id: "plan", plans: { slug },
     merchant_oid: order, status: "paid", created_at: now, refunds: [] }];
   db.payment_webhook_events = [{ merchant_oid: order, processed_at: now, status: "success",
-    raw_payload: { provider: "revenuecat", transaction_id: tx, store: "PLAY_STORE", product_id: product + ":aylik" } }];
+    raw_payload: { provider: "revenuecat", environment: "PRODUCTION", transaction_id: tx, store: "PLAY_STORE", product_id: product + ":aylik" } }];
   db.credit_ledger = [{ user_id: user, idempotency_key: "paytr:" + order, entry_type: "period_grant",
     metadata: { payment_id: "p", plan: slug, expires_at: end }, amount: 600, delta: 0 }];
   db.subscriptions = [{ user_id: user, id: "sub", plan_id: "plan", plans: { slug }, current_period_end: end,
     status: "active", trial_until: null, cancel_at_period_end: false }];
   db.store_trials = [];
+  db.audit_logs = [];
 });
 
 function request(body: unknown = { productId: product, transactionId: tx }, platform = "android") {
@@ -74,6 +78,11 @@ function trial() {
   db.store_trials = [{ user_id: user, order_id: order, original_transaction_id: tx, plan_slug: slug,
     started_at: now, ends_at: end, subscription_applied: true, converted_at: null, cancelled_at: null }];
   db.subscriptions[0].trial_until = end;
+  db.audit_logs = [{ actor_id: user, entity_type: "payment", entity_id: tx, action: "subscription.store_trial_started",
+    metadata: { provider: "revenuecat", event_id: "trial-start", type: "INITIAL_PURCHASE", environment: "PRODUCTION",
+      store: "PLAY_STORE", product_id: product + ":aylik", transaction_id: tx, original_transaction_id: tx,
+      slug, order, ends_at: end, subscription: "trial" } }];
+
 }
 
 it("aynı işlem, aynı öğrenci ve tam dönem hakkı doğrulanır, sıfır bakiye farkı engel değildir", async () => {
@@ -89,7 +98,7 @@ it("App Store Ek Kredi için doğru hesaba tam miktarda süresiz hak yazılmalı
   const key = storeOrderId(body.transactionId);
   Object.assign(db.payments[0], { plans: { slug: "ek-kredi-200" }, merchant_oid: key });
   Object.assign(db.payment_webhook_events[0], { merchant_oid: key, raw_payload: {
-    provider: "revenuecat", transaction_id: body.transactionId, product_id: body.productId, store: "APP_STORE",
+    provider: "revenuecat", environment: "PRODUCTION", transaction_id: body.transactionId, product_id: body.productId, store: "APP_STORE",
   } });
   const grant = db.credit_ledger[0];
   Object.assign(grant, { idempotency_key: "paytr:" + key, entry_type: "topup_grant",
@@ -149,6 +158,41 @@ it.each([{ user_id: "other" }, { plan_slug: "sigma-aylik" }, { order_id: "other"
     expect(await status()).toEqual({ state: "pending" });
   },
 );
+
+it.each(["SANDBOX", "INVALID", null, undefined])("canlı ortamda %s fişi teslim veya iade kanıtı olmaz", async environment => {
+  (db.payment_webhook_events[0].raw_payload as Row).environment = environment;
+  expect(await status()).toEqual({ state: "pending" });
+  db.payments[0].status = "refunded";
+  expect(await status()).toEqual({ state: "pending" });
+});
+
+it("asıl işlemle mağazanın güncel işlem kimliği farklı olabilir, her ikisi ayrı karşılaştırılır", async () => {
+  trial();
+  db.store_trials[0].original_transaction_id = "original";
+  (db.audit_logs[0].metadata as Row).original_transaction_id = "original";
+  expect(await status()).toEqual({ state: "trial" });
+  expect(await status(undefined, "ios")).toEqual({ state: "pending" });
+  expect(await status({ transactionId: tx, productId: product + ":weekly" })).toEqual({ state: "pending" });
+  db.audit_logs = [];
+  expect(await status()).toEqual({ state: "pending" });
+});
+
+it.each([{ environment: "SANDBOX" }, { store: "APP_STORE" }, { provider: "other" }, { slug: "sigma-aylik" },
+  { transaction_id: tx.replace(".", "-") }, { original_transaction_id: "other" }, { order: "RC2" }, { ends_at: stale },
+  { product_id: "sigma_monthly" }, { subscription: "kept" }, { type: "RENEWAL" }])(
+  "deneme belgesi eşleşmelidir • %j", async change => {
+    trial();
+    Object.assign(db.audit_logs[0].metadata as Row, change);
+    expect(await status()).toEqual({ state: "pending" });
+  });
+
+it("başka hesapta açılan deneme ya da eksik belge doğrulanmaz", async () => {
+  trial();
+  db.audit_logs[0].actor_id = "other";
+  expect(await status()).toEqual({ state: "pending" });
+  db.audit_logs = [];
+  expect(await status()).toEqual({ state: "pending" });
+});
 
 it("okuma hatasında başarı ya da başka bir satın alma sonucu dönmez", async () => {
   for (failure of Object.keys(db)) {

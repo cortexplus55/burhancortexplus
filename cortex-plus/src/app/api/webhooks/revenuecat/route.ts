@@ -3,9 +3,8 @@ import { logSecurityEvent } from "@/lib/security/security-event";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { applyRevenueCatEvent } from "@/lib/billing/revenuecat-apply";
 import { parseRevenueCatBody, planRevenueCatEvent, revenueCatAuthorized, storeUserId } from "@/lib/billing/revenuecat-webhook";
-import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { acceptsStoreEnvironment } from "@/lib/billing/store-environment";
 import { auditLog } from "@/lib/audit";
-import { PAYMENT_GUARD_FLAG, REVENUECAT_ALLOW_SANDBOX_ENV, revenueCatSandboxBlocked } from "@/lib/payments/payment-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -35,32 +34,15 @@ export async function POST(request: Request) {
   const plan = planRevenueCatEvent(event);
   const service = createServiceClient();
 
-  // G2 (17 Aralık 2026, bayrak `payment_guard_v2`): canlıda SANDBOX olayı kredi, abonelik ve davet ödülü vermez; yalnız
-  // kaydedilir. Bilinçli test için REVENUECAT_ALLOW_SANDBOX=1.
-  if (String(event.environment ?? "").toUpperCase() === "SANDBOX") {
-    const userId = storeUserId(event);
-    const guard = await isFeatureEnabled(service, PAYMENT_GUARD_FLAG, userId).catch(() => false);
-    if (
-      revenueCatSandboxBlocked({
-        guard,
-        vercelEnv: process.env.VERCEL_ENV,
-        environment: event.environment,
-        allowSandbox: process.env[REVENUECAT_ALLOW_SANDBOX_ENV],
-      })
-    ) {
-      try {
-        await auditLog(service, {
-          actorId: userId,
-          action: "payment.store_sandbox_ignored",
-          entityType: "store_event",
-          entityId: event.id,
-          metadata: { type: event.type, product: event.product_id ?? null },
-        });
-      } catch {
-        /* kayıt düşse de uygulanmaz */
-      }
-      return NextResponse.json({ ok: true, status: "ignored", detail: "sandbox_in_production" });
-    }
+  if (event.type === "TEST") return NextResponse.json({ ok: true, status: "ignored", detail: "test" });
+  if (!acceptsStoreEnvironment(event.environment) || (event.store !== "PLAY_STORE" && event.store !== "APP_STORE")) {
+    const sandbox = event.environment === "SANDBOX";
+    await auditLog(service, {
+      actorId: storeUserId(event), action: sandbox ? "payment.store_sandbox_ignored" : "payment.store_environment_ignored",
+      entityType: "store_event", entityId: event.id,
+      metadata: { type: event.type, product: event.product_id ?? null },
+    }).catch(() => undefined);
+    return NextResponse.json({ ok: true, status: "ignored", detail: sandbox ? "sandbox_in_production" : "invalid_environment_or_store" });
   }
 
   const outcome = await applyRevenueCatEvent(service, event, plan);

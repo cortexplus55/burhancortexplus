@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withUser, type ApiContext } from "@/lib/api/guards";
 import { storeOrderId, storeProductFor } from "@/lib/billing/revenuecat-webhook";
 import { storeBillingFor } from "@/lib/billing/store-billing-config";
-import { storeKindOf } from "@/lib/billing/store-subscription";
+import { matchesStoreReceipt, trialReceipt } from "@/lib/billing/store-receipt";
 import { planCredits, STORE_TRIAL_PLAN_SLUG, TOPUP_PACKS } from "@/lib/credits/config";
 import { RECENT_PAYMENT_WINDOW_MS } from "@/lib/payments/activation";
 import { nativePlatformFromUserAgent, type NativePlatform } from "@/lib/platform/native-ua";
@@ -15,6 +15,7 @@ const schema = z.object({
 
 type State = "pending" | "subscription" | "credits" | "trial" | "refunded";
 type Input = z.infer<typeof schema>;
+type Identity = Input & { store: string };
 
 function reply(state: State, status = 200) {
   return NextResponse.json({ state }, { status, headers: { "Cache-Control": "no-store" } });
@@ -22,14 +23,19 @@ function reply(state: State, status = 200) {
 
 // start_store_trial bir ödeme açmaz. Hesabın eski denemesi veya kaydedilip plana
 // uygulanmayan bir bildirim, bu siparişin hakkının açıldığını göstermez.
-async function trialState({ service, userId }: ApiContext, transactionId: string, order: string, since: string) {
+async function trialState({ service, userId }: ApiContext, identity: Identity, order: string, since: string) {
   const trial = await service.from("store_trials")
     .select("original_transaction_id, ends_at")
     .eq("user_id", userId).eq("order_id", order).eq("plan_slug", STORE_TRIAL_PLAN_SLUG)
     .eq("subscription_applied", true).is("converted_at", null).is("cancelled_at", null)
     .gte("started_at", since).gt("ends_at", new Date().toISOString()).maybeSingle();
   if (trial.error) return reply("pending", 503);
-  if (trial.data?.original_transaction_id !== transactionId) return reply("pending");
+  if (!trial.data) return reply("pending");
+  const proof = await trialReceipt(service, {
+    ...identity, userId, order, slug: STORE_TRIAL_PLAN_SLUG,
+    originalId: trial.data.original_transaction_id, endsAt: trial.data.ends_at,
+  });
+  if (proof !== "match") return reply("pending", proof === "error" ? 503 : 200);
   const sub = await service.from("subscriptions").select("id, plans!inner(slug)")
     .eq("user_id", userId).eq("plans.slug", STORE_TRIAL_PLAN_SLUG).eq("status", "active")
     .eq("cancel_at_period_end", false).eq("trial_until", trial.data.ends_at)
@@ -40,6 +46,7 @@ async function trialState({ service, userId }: ApiContext, transactionId: string
 
 async function readStatus(ctx: ApiContext, platform: NativePlatform, { productId, transactionId }: Input) {
   const { service, userId } = ctx;
+  const identity = { productId, transactionId, store: platform === "android" ? "PLAY_STORE" : "APP_STORE" };
   const product = storeProductFor(productId);
   const order = storeOrderId(transactionId);
   if (!product || !order) return reply("pending");
@@ -50,7 +57,7 @@ async function readStatus(ctx: ApiContext, platform: NativePlatform, { productId
   if (payment.error) return reply("pending", 503);
   const row = payment.data;
   if (!row) {
-    return product.slug === STORE_TRIAL_PLAN_SLUG ? trialState(ctx, transactionId, order, since) : reply("pending");
+    return product.slug === STORE_TRIAL_PLAN_SLUG ? trialState(ctx, identity, order, since) : reply("pending");
   }
   if (row.status !== "paid" && row.status !== "refunded") return reply("pending");
 
@@ -59,11 +66,7 @@ async function readStatus(ctx: ApiContext, platform: NativePlatform, { productId
   const webhook = await service.from("payment_webhook_events").select("raw_payload")
     .eq("merchant_oid", order).eq("status", "success").not("processed_at", "is", null).maybeSingle();
   if (webhook.error) return reply("pending", 503);
-  const event = webhook.data?.raw_payload;
-  if (event?.provider !== "revenuecat" || event.transaction_id !== transactionId ||
-      storeKindOf(event.store) !== (platform === "android" ? "play_store" : "app_store") ||
-      typeof event.product_id !== "string" || storeProductFor(event.product_id)?.slug !== product.slug ||
-      (productId.includes(":") && event.product_id !== productId)) return reply("pending");
+  if (!matchesStoreReceipt(webhook.data?.raw_payload, identity)) return reply("pending");
   if (row.status === "refunded") return reply("refunded");
   if (row.refunds.length) return reply("pending");
 
