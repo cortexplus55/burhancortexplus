@@ -106,12 +106,24 @@ export const WEB_GOAL_OPTIONS = [
   { label: GENERAL_LEARNING_GOAL, body: "Belirli bir sınavım yok, eksiklerimi kapatacağım" },
 ];
 
-/** Uygulamaya özgü üç sınavı kayıt ve geri yükleme sırasında ayrı sakla. */
+/** Yeni mobil kayıtta puan türünü var olan hedef metninde tut. Eski "YKS hazırlık" tek başına alan bildirmez. */
+export const AYT_GOALS = [
+  { id: "say", title: "AYT Sayısal", learningGoal: "YKS · AYT Sayısal" },
+  { id: "ea", title: "AYT Eşit Ağırlık", learningGoal: "YKS · AYT Eşit Ağırlık" },
+  { id: "soz", title: "AYT Sözel", learningGoal: "YKS · AYT Sözel" },
+] as const;
+
+export function aytGoalFor(goal: string | null | undefined) {
+  return AYT_GOALS.find(item => item.learningGoal === goal?.trim());
+}
+
+/** Uygulamaya özgü hedefleri kayıt ve geri yükleme sırasında ayrı sakla. */
 export const GOAL_OPTIONS = [
   ...WEB_GOAL_OPTIONS,
   { label: "DUS hazırlık", body: "Diş hekimliğinde uzmanlık sınavı" },
   { label: "DGS hazırlık", body: "Dikey geçiş sınavı" },
   { label: "YDS hazırlık", body: "Yabancı dil sınavı" },
+  ...AYT_GOALS.map(item => ({ label: item.learningGoal, body: item.title })),
 ];
 
 export const AVATAR_OPTIONS = [

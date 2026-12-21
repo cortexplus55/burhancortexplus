@@ -1,4 +1,5 @@
-import { isGeneralLearning } from "@/lib/parity/signup";
+import { AYT_SUBJECTS, subjectKeysForAlan } from "@/lib/curriculum/yks-alan";
+import { aytGoalFor, isGeneralLearning } from "@/lib/parity/signup";
 import { catalogCreateHref, CURRICULUM_LEVELS, curriculumFor, curriculumPick } from "@/lib/learning/exam-catalog";
 
 /**
@@ -75,8 +76,17 @@ export function firstStepPlan(input: { gradeLevel?: string | null; goalText?: st
     };
   }
 
-  for (const exam of EXAM_GOALS) {
-    if (!exam.test.test(goal)) continue;
+  const ayt = aytGoalFor(goal);
+  const aytKeys = ayt ? subjectKeysForAlan(ayt.id) : [];
+  const exam = ayt
+    ? {
+        levelId: "ayt",
+        label: ayt.title,
+        href: `/deneme-sinavlari/resmi/kurulum?sinav=yks&alan=${ayt.id}`,
+        chips: AYT_SUBJECTS.filter(subject => aytKeys.includes(subject.key)).map(subject => subject.label.replace(/^AYT /, "")),
+      }
+    : EXAM_GOALS.find(item => item.test.test(goal));
+  if (exam) {
     const known = subjectsOf(exam.levelId);
     const chips = levelChips(exam.levelId, exam.chips.filter((subject) => known.includes(subject)));
     return {

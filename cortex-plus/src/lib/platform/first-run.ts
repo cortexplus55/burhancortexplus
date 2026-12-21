@@ -1,7 +1,7 @@
 import { DEFAULT_STUDY_HOUR, STUDY_SLOTS, studySlotLabel, type StudyHour } from "@/lib/notifications/schedule";
 import { CREDIT_COSTS, WELCOME_CREDITS, WELCOME_CTA } from "@/lib/credits/config";
 import type { TutorStyle } from "@/lib/learning/tutor-style";
-import { GENERAL_LEARNING_GOAL, SUBJECT_OPTIONS } from "@/lib/parity/signup";
+import { AYT_GOALS, GENERAL_LEARNING_GOAL, SUBJECT_OPTIONS } from "@/lib/parity/signup";
 import { DEFAULT_TEACHER_CHARACTER, isTeacherCharacterId, teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 
 /**
@@ -147,9 +147,7 @@ export const DETAILS: Record<GoalId, Detail[]> = {
   })),
   yks: [
     { id: "tyt", title: "TYT", learningGoal: "YKS hazırlık" },
-    { id: "say", title: "AYT Sayısal", learningGoal: "YKS hazırlık" },
-    { id: "ea", title: "AYT Eşit Ağırlık", learningGoal: "YKS hazırlık" },
-    { id: "soz", title: "AYT Sözel", learningGoal: "YKS hazırlık" },
+    ...AYT_GOALS,
     { id: "lgs", title: "LGS", gradeLevel: "8. sınıf", learningGoal: "LGS hazırlık" },
   ],
   uni: [
