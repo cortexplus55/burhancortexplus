@@ -21,6 +21,7 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "CortexDevicePlugin"
     public let jsName = "CortexDevice"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "openAppSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "biometricStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "biometricVerify", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestReview", returnType: CAPPluginReturnPromise),
@@ -43,6 +44,18 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
     /// Süren yerel Apple girişi (10 Aralık 2026, G-2). Sistem sayfası kapanana kadar çağrı ve denetleyici tutulur.
     private var appleCall: CAPPluginCall?
     private var appleController: ASAuthorizationController?
+
+    @objc func openAppSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let url = URL(string: UIApplication.openSettingsURLString) else {
+                call.reject("Ayarlar açılamadı.")
+                return
+            }
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if opened { call.resolve() } else { call.reject("Ayarlar açılamadı.") }
+            }
+        }
+    }
 
     @objc func biometricStatus(_ call: CAPPluginCall) {
         let biometricContext = LAContext()

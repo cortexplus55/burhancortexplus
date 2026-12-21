@@ -53,6 +53,8 @@ export type AppleSignInResult = {
 type ListenerHandle = { remove: () => Promise<void> };
 
 export type CortexDevicePlugin = {
+  /** Yalnız Cortex Plus'ın sistem ayarlarını açar. İzinleri değiştirmez. */
+  openAppSettings?(): Promise<void>;
   biometricStatus(): Promise<BiometricStatus>;
   biometricVerify(options: { title?: string; reason?: string; cancelTitle?: string }): Promise<VerifyOutcome>;
   requestReview(): Promise<{ requested: boolean }>;
@@ -105,10 +107,10 @@ export function withoutThen<T extends object>(plugin: T): T {
  * `plugin.yöntem` her zaman doludur; gerçek liste yerel köprünün eklenti başlıklarındadır
  * (`window.Capacitor.PluginHeaders`). Liste okunamazsa `true` (eski davranış: çağrı denenir, düşerse hata söylenir).
  */
-export function nativePluginHasMethod(method: string, pluginName: string = CORTEX_DEVICE_PLUGIN): boolean {
+export function nativePluginHasMethod(method: string, pluginName: string = CORTEX_DEVICE_PLUGIN, fallback = true): boolean {
   if (typeof window === "undefined") return false;
   const headers = (window as unknown as { Capacitor?: { PluginHeaders?: unknown } }).Capacitor?.PluginHeaders;
-  if (!Array.isArray(headers)) return true;
+  if (!Array.isArray(headers)) return fallback;
   const plugin = headers.find((entry) => (entry as { name?: unknown })?.name === pluginName) as
     | { methods?: { name?: unknown }[] }
     | undefined;

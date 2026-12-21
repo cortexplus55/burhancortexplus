@@ -60,6 +60,24 @@ public class CortexDevicePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        FragmentActivity activity = getActivity();
+        if (activity == null) {
+            call.reject("Ayarlar açılamadı.");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Uri app = Uri.fromParts("package", activity.getPackageName(), null);
+                activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app));
+                call.resolve();
+            } catch (RuntimeException unavailable) {
+                call.reject("Ayarlar açılamadı.");
+            }
+        });
+    }
+
+    @PluginMethod
     public void biometricStatus(PluginCall call) {
         BiometricManager manager = BiometricManager.from(getContext());
         boolean biometric =
