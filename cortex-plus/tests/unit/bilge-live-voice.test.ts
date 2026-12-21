@@ -4,7 +4,7 @@ import type { WebSocket as Peer } from "ws";
 import { expect, it, vi } from "vitest";
 import { beginListening } from "@/lib/tutor/realtime/live-voice-client";
 import { serveLiveVoice } from "@/lib/tutor/realtime/live-voice-server";
-import { transcribeLive } from "@/lib/tutor/realtime/live-transcription";
+import { LIVE_STT, PCM_BYTES_PER_SECOND, transcribeLive } from "@/lib/tutor/realtime/live-transcription";
 import { CaptureCore } from "@/lib/tutor/realtime/voice-capture";
 import { VoiceConversation } from "@/lib/tutor/realtime/voice-conversation";
 import type { VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
@@ -230,7 +230,7 @@ it("oturumu tekrar denetler, yalnız tamamlanan sözü denetimden ve ses sıras�
   });
   peer.emit("message", Buffer.from(options.sessionId), false);
   peer.emit("message", Buffer.from(JSON.stringify({ ...options, opus: false })), false);
-  peer.emit("message", Buffer.from(pcm), true);
+  peer.emit("message", Buffer.alloc(PCM_BYTES_PER_SECOND), true);
   await vi.waitFor(() => expect(raw.onopen).toBeTypeOf("function"));
   raw.onopen?.();
   raw.receive({ type: "session.updated" });
@@ -246,6 +246,7 @@ it("oturumu tekrar denetler, yalnız tamamlanan sözü denetimden ve ses sıras�
   await done;
   expect(session).toHaveBeenCalledTimes(2);
   expect(stt).not.toHaveBeenCalled();
+  expect(deps.usage).toHaveBeenCalledWith({ kind: "stt", model: LIVE_STT, tokensIn: 3, tokensOut: 0 });
   expect(screen).toHaveBeenCalledWith("Tam metin.");
   expect(llm).not.toHaveBeenCalled();
   expect(peer.send.mock.calls.map(([s]) => JSON.parse(s).t)).toEqual(["draft", "stt", "sentence", "audio", "timing", "done"]);
@@ -264,7 +265,7 @@ it("PDF kart komutunun ücret kararını canlı taslakla almaz, dosya doğrulama
   });
   peer.emit("message", Buffer.from(options.sessionId), false);
   peer.emit("message", Buffer.from(JSON.stringify({ ...options, opus: false })), false);
-  peer.emit("message", Buffer.from(pcm), true);
+  peer.emit("message", Buffer.alloc(PCM_BYTES_PER_SECOND), true);
   await vi.waitFor(() => expect(raw.onopen).toBeTypeOf("function"));
   raw.onopen?.();
   raw.receive({ type: "session.updated" });
@@ -273,6 +274,7 @@ it("PDF kart komutunun ücret kararını canlı taslakla almaz, dosya doğrulama
   raw.receive({ type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Bu PDF’den 5 kart hazırla." });
   await done;
   expect(screen).not.toHaveBeenCalled();
+  expect(deps.usage).toHaveBeenCalledWith({ kind: "stt", model: LIVE_STT, tokensIn: 3, tokensOut: 0 });
   expect(peer.send).not.toHaveBeenCalled();
   expect(peer.close).toHaveBeenCalled();
 });

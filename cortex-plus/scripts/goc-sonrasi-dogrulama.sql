@@ -1,5 +1,5 @@
 -- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
--- Bekleyen 16 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- Bekleyen 17 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
 -- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
 -- Aynı dosya her PR'da sentetik provada koşar: göçlerden sonra bütün satırlar `tamam` değilse CI düşer.
 -- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
@@ -101,7 +101,10 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
          AND has_function_privilege('service_role', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
-         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2, NULL)
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2, NULL),
+  (29, '17 canli_yazi_maliyeti', 'canlı yazıya dökümün giriş fiyatı tanımlı',
+     (SELECT count(*) FROM public.ai_model_prices
+        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

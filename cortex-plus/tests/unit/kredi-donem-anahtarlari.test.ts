@@ -140,13 +140,28 @@ describe("aynı gün veya aynı bitiş saati olan iki hesap", () => {
   });
 
   it("salt okunur doğrulama eski anahtarları ayırt eder ve tarayıcı yetkisini denetler", async () => {
-    // Diğer göçlerin nesneleri katalogda aranıyor. Doğrudan sayıma giren iki tablo yeterli.
+    // Diğer göçlerin nesneleri katalogda aranıyor. Fiyat ve vektör sayımı için de geçici tablolar gerekiyor.
     await db.exec(`
       CREATE SCHEMA supabase_migrations;
       CREATE TABLE supabase_migrations.schema_migrations (version text);
       CREATE TABLE public.document_embeddings (id uuid);
+      CREATE TABLE public.ai_model_prices (
+        model text PRIMARY KEY, input_per_1k numeric(12,6), output_per_1k numeric(12,6)
+      );
     `);
     const sql = readFileSync("scripts/goc-sonrasi-dogrulama.sql", "utf8");
+    const priceStatus = async () => {
+      const result = await db.exec(sql);
+      return result.flatMap(r => r.rows).find(r => r.goc === "17 canli_yazi_maliyeti")?.durum;
+    };
+    expect(await priceStatus()).toBe("EKSIK");
+    const price = migration("20261221150000_canli_yazi_maliyeti");
+    await db.exec(price);
+    expect(await priceStatus()).toBe("tamam");
+    await db.exec("UPDATE public.ai_model_prices SET input_per_1k=1.5 WHERE model='gpt-live-transcribe'");
+    await db.exec(price);
+    const saved = await db.query("SELECT input_per_1k::text AS cost FROM public.ai_model_prices");
+    expect(saved.rows).toEqual([{ cost: "1.500000" }]);
     const checks = async () => {
       const result = await db.exec(sql);
       return result.flatMap(r => r.rows).filter(r => r.goc === "16 kredi_donem_anahtarlari").map(r => r.durum);
