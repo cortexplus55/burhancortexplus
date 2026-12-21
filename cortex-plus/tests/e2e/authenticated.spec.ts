@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { expectStudentHeader } from "./student-header";
 
 /**
  * Oturumlu smoke — `auth.setup.ts` + storageState.
@@ -30,8 +31,7 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
     await expect(page).not.toHaveURL(/\/giris/);
 
     // 13 Kasım 2026 (kabuk): bütün öğrenci sayfalarında ana ekranın üst çubuğu.
-    const header = page.locator("header.cx-home-top");
-    await expect(header).toBeVisible();
+    await expectStudentHeader(page);
     await expect(
       page.getByRole("link", { name: "Cortex Plus Ana Sayfa" }),
     ).toBeVisible();
@@ -51,9 +51,11 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
     await expect(currentTab).toHaveText("Ana Sayfa");
     await expect(currentTab).toHaveClass(/cx-glass/);
     await page.goto("/deneme-sinavlari");
+    await expectStudentHeader(page);
     await expect(currentTab).toHaveText("Sınavlar");
     await expect(currentTab).toHaveClass(/cx-glass/);
     await page.goto("/ogretmen");
+    await expectStudentHeader(page);
 
     // Ücretsiz: Satın al; kurucu: Kurucu etiketi; abone: çip yok (kıyas ürünü gibi),
     // üst çubukta seri duruyor. Kredi sayısı hiçbir kademede yazılmıyor.
@@ -81,7 +83,7 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
     };
     const tap = async (name: string) => {
       const started = Date.now();
-      await page.locator("header.cx-home-top").getByRole("link", { name, exact: true }).first().click();
+      await page.locator("header.cx-home-top").getByRole("link", { name, exact: true }).click();
       await expect(anyTab(name)).toHaveCount(1, { timeout: 5_000 });
       const feedbackMs = Date.now() - started;
       await expect(realTab(name)).toHaveCount(1, { timeout: 15_000 });
@@ -90,6 +92,7 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
     };
 
     await page.goto("/ogretmen");
+    await expectStudentHeader(page);
     await skeletonGone("/ogretmen");
     const first = await tap("Sınavlar");
     const home = await tap("Ana Sayfa");
@@ -159,13 +162,13 @@ test.describe("authenticated student hub", { tag: ["@auth"] }, () => {
       */
       // 13 Kasım 2026 (kabuk): fiyat sayfası tam ekran odak görünümü; üst çubuk yerine tek cam kapat.
       const chromeSelector = path === "/pay" ? "a.cx-shell-close" : "header.cx-home-top";
-      await expect(page.locator(chromeSelector).first(), `${path} üst çubuk yok`).toBeAttached({ timeout: 15_000 });
       /*
         Anında iskelet (4 Aralık 2026) de aynı üst çubuğu çizer; "çubuk var" tek başına sayfanın geldiğini söylemez.
         4 Eylül 2026'da içerik gizli kutuda kalmış, ekranda yalnız iskelet durmuştu: iskelet 15 sn'de kalkmalı.
       */
       await expect(page.locator("[data-shell-skeleton]"), `${path} iskelette kaldı`).toHaveCount(0, { timeout: 15_000 });
       await expect(page.locator('main[aria-busy="true"]'), `${path} içerik gelmedi`).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.locator(chromeSelector), `${path} tek üst çubuk`).toHaveCount(1, { timeout: 15_000 });
       const fit = await page.evaluate((selector) => {
         const root = document.documentElement;
         const header = document.querySelector(selector);

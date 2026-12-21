@@ -2,6 +2,7 @@ import { test as setup, expect } from "@playwright/test";
 import fs from "fs";
 import path from "path";
 import { CONSENT_COOKIE } from "./consent-cookie";
+import { expectStudentHeader } from "./student-header";
 
 /**
  * Oturum bir kez alınır, `playwright/.auth/user.json` olarak saklanır.
@@ -74,9 +75,7 @@ setup("authenticate", async ({ page }) => {
   if (new URL(page.url()).pathname.startsWith("/onboarding")) {
     throw new Error("Test hesabı kurulumu (onboarding) bitirmemiş: hesapla bir kez girip kurulumu tamamlayın.");
   }
-  await expect(page.locator("header.cx-home-top")).toBeVisible({
-    timeout: 30_000,
-  });
+  await expectStudentHeader(page, 30_000);
 
   /*
     Uyum paketi (7 Kasım 2026): test hesabı bugünkü metinleri onaylamamışsa onay kapısı her sayfayı örter. Test
