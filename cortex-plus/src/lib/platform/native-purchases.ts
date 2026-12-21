@@ -11,7 +11,7 @@ import { trialDaysFromIntro, trialDaysFromPhase } from "@/lib/billing/store-tria
  */
 
 export type StorePurchaseKind = "subscription" | "consumable";
-export type StorePurchaseOutcome = { transactionId: string | null } | "cancelled" | "unavailable" | "failed";
+export type StorePurchaseOutcome = { transactionId: string | null } | "cancelled" | "unavailable" | "owned" | "failed";
 
 let configuredFor: string | null = null;
 
@@ -56,7 +56,10 @@ export async function buyStoreProduct(productId: string, kind: StorePurchaseKind
       const { code, userCancelled } = (error as { code?: unknown; userCancelled?: boolean } | null) ?? {};
       if (userCancelled || code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return "cancelled";
       if (typeof code === "string") {
-        if (code === PURCHASES_ERROR_CODE.PRODUCT_NOT_AVAILABLE_FOR_PURCHASE_ERROR) return "unavailable";
+        if (code === PURCHASES_ERROR_CODE.PRODUCT_NOT_AVAILABLE_FOR_PURCHASE_ERROR ||
+            code === PURCHASES_ERROR_CODE.UNSUPPORTED_ERROR) return "unavailable";
+        // Var olan abonelik yeni bir sipariş değildir. Ek Kredi henüz teslim edilmemiş olabilir.
+        if (kind === "subscription" && code === PURCHASES_ERROR_CODE.PRODUCT_ALREADY_PURCHASED_ERROR) return "owned";
         if (code === PURCHASES_ERROR_CODE.PURCHASE_NOT_ALLOWED_ERROR ||
             code === PURCHASES_ERROR_CODE.PURCHASE_INVALID_ERROR || code === PURCHASES_ERROR_CODE.INELIGIBLE_ERROR ||
             code === PURCHASES_ERROR_CODE.INSUFFICIENT_PERMISSIONS_ERROR) return "failed";
@@ -163,6 +166,7 @@ export const STORE_PURCHASE_COPY = {
   pending: "Mağaza işlemi henüz hesabında görünmüyor.",
   trialDone: "Plus denemen açıldı. İyi çalışmalar!",
   cancelled: "Satın alma iptal edildi.",
+  owned: "Mağazada bu abonelik zaten var. Satın Alımları Geri Yükle seçeneğini kullan.",
   unavailable: "Bu ürün şu an mağazada görünmüyor. Biraz sonra yeniden dene.",
   failed:
     "Satın alma doğrulanamadı. Tekrar denemeden önce mağazadaki satın alma geçmişini kontrol et.",

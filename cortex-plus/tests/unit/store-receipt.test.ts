@@ -11,6 +11,7 @@ vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: store,
   PURCHASES_ERROR_CODE: {
     PURCHASE_CANCELLED_ERROR: "1", PAYMENT_PENDING_ERROR: "20", NETWORK_ERROR: "10", PURCHASE_NOT_ALLOWED_ERROR: "3",
+    PRODUCT_ALREADY_PURCHASED_ERROR: "6", UNSUPPORTED_ERROR: "24",
   },
   PRODUCT_CATEGORY: { SUBSCRIPTION: "subscription", NON_SUBSCRIPTION: "consumable" },
 }));
@@ -75,4 +76,12 @@ it("mağaza açılmadan ürün sorgusu başarısızsa yeni deneme engellenmez", 
   store.getProducts.mockRejectedValueOnce(new Error("offline"));
   expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("failed");
   expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("desteklenmeyen işlem ve mevcut abonelik, numarasız Ek Kredi siparişinden ayrılır", async () => {
+  store.purchaseStoreProduct.mockRejectedValueOnce({ code: "24" }).mockRejectedValue({ code: "6" });
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("unavailable");
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("owned");
+  store.getProducts.mockResolvedValue({ products: [{ identifier: "ek_kredi_200" }] });
+  expect(await buyStoreProduct("ek_kredi_200", "consumable")).toEqual({ transactionId: null });
 });

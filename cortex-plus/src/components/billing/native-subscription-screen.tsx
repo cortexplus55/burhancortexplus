@@ -22,7 +22,6 @@ import { TRIAL_CTA, isStoreTrialPlan, offersStoreTrial, trialPriceLine } from "@
 import { PLAN_CREDIT_GRANTS } from "@/lib/credits/config";
 import { formatNumber } from "@/lib/format";
 import {
-  STORE_PURCHASE_COPY,
   ensureStorePurchases,
   storePriceStrings,
   storeTrialDays,
@@ -198,13 +197,14 @@ export function NativeSubscriptionScreen({
             {pendingLabel ? <strong>{pendingLabel} · </strong> : null}
             {pending.transactionId
               ? "Ödemeyi tekrarlamadan aynı işlemi kontrol edebilirsin."
-              : STORE_PURCHASE_COPY.failed}
+              : "İşlem numarası alınamadı. Yeniden ödeme yapmadan önce mağazadaki satın alma geçmişini kontrol et."}
             {pending.transactionId ? (
               <button type="button" className="cx-store-restore" disabled={!!buying || restoring}
                 onClick={() => void buy(pending.productId, pending.kind)}>
                 {buying ? "Kontrol ediliyor…" : "Tekrar kontrol et"}
               </button>
             ) : null}
+            <Link href="/destek?konu=odeme" prefetch={false} className="cx-store-manage">Ödeme desteği al</Link>
           </div>
         ) : null}
         <button type="button" className="cx-store-restore" onClick={() => void restore()} disabled={restoring || !!buying}>

@@ -109,8 +109,8 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
         const outcome = ready ? await buyStoreProduct(productId, kind) : "unavailable";
         if (typeof outcome === "string") {
           if (task.signal.aborted) return false;
-          if (outcome === "cancelled") toast(STORE_PURCHASE_COPY.cancelled);
-          else toast.error(outcome === "unavailable" ? STORE_PURCHASE_COPY.unavailable : STORE_PURCHASE_COPY.failed);
+          if (outcome === "cancelled" || outcome === "owned") toast(STORE_PURCHASE_COPY[outcome]);
+          else toast.error(STORE_PURCHASE_COPY[outcome]);
           return false;
         }
         // Kapanmış ekranın mesajını bastır ama mağazanın sonradan döndürdüğü işlemi koru.

@@ -248,11 +248,24 @@ it("numarasız bekleyen işlem ekrandan çıkışta yeni satın almaya dönüşm
   first.unmount();
   const next = mount();
   expect(next.queryByText("Tekrar kontrol et")).toBeNull();
+  expect(next.getByRole("link", { name: "Ödeme desteği al" }).getAttribute("href")).toBe("/destek?konu=odeme");
   expect(next.container.querySelector("[data-product]")?.hasAttribute("disabled")).toBe(true);
   await act(async () => { fireEvent.click(next.container.querySelector("[data-product]")!); });
   expect(h.buy).toHaveBeenCalledOnce();
   expect(h.status).not.toHaveBeenCalled();
   expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("mevcut abonelik için geri yükleme önerir ve Ek Kredi seçimini engellemez", async () => {
+  h.buy.mockResolvedValueOnce("owned").mockResolvedValueOnce("cancelled");
+  const view = await start("buy");
+  expect(h.toast).toHaveBeenCalledWith(STORE_PURCHASE_COPY.owned);
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.status).not.toHaveBeenCalled();
+  const topup = view.container.querySelector<HTMLButtonElement>("[data-product]")!;
+  expect(topup.disabled).toBe(false);
+  await act(async () => { fireEvent.click(topup); });
+  expect(h.buy).toHaveBeenLastCalledWith("ek_kredi_200", "consumable");
 });
 
 it.each(["cancelled", "unavailable", "failed"])("kesin sonuçta kilit kalkar · %s", async result => {

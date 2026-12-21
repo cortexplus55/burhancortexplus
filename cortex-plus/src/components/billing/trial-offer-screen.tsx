@@ -117,6 +117,7 @@ export function TrialOfferScreen({
           {continueWithCreditsLabel(balance)}
         </button>
         <nav className="cx-trial-links" aria-label="Satın alma ve hukuki metinler">
+          {pending ? <Link href="/destek?konu=odeme" prefetch={false} onClick={onClose}>Ödeme desteği al</Link> : null}
           <button type="button" onClick={onRestore} disabled={restoring || busy}>
             {restoring ? "Kontrol ediliyor…" : "Satın alımları geri yükle"}
           </button>
