@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { isNativeApp, useNetworkStatus } from "@/lib/platform/native";
 import { appUrlPath } from "@/lib/platform/native-links";
-import { consumeAuthReturn } from "@/lib/platform/native-auth";
+import { consumeAuthReturn, consumeLaunchInvite } from "@/lib/platform/native-auth";
 import { BACK_EXIT_HINT, decideBack } from "@/lib/platform/native-back";
 import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { NativePullRefresh } from "@/components/native/native-pull-refresh";
@@ -77,19 +77,26 @@ export function NativeBootstrap() {
             toast(BACK_EXIT_HINT, { duration: 2000 });
           }
         });
+        let openedByEvent = false;
         const open = await App.addListener("appUrlOpen", ({ url }) => {
+          if (!active) return;
           const path = appUrlPath(url);
           if (!path) return;
+          openedByEvent = true;
           if (path.startsWith("/auth/")) {
             const auth = consumeAuthReturn(url);
             if (auth) window.location.assign(auth);
           } else navigate(path);
         });
-        // Soğuk açılış: uygulama Google / Apple dönüşüyle başlatıldıysa olay dinleyiciden önce gelmiş olabilir.
+        // Soğuk açılışta sağlayıcı dönüşü veya hazırlık daveti dinleyiciden önce gelmiş olabilir.
         try {
           const launch = await App.getLaunchUrl();
-          const auth = consumeAuthReturn(launch?.url);
-          if (auth && active) window.location.assign(auth);
+          if (active) {
+            const auth = consumeAuthReturn(launch?.url);
+            const invite = consumeLaunchInvite(launch?.url, openedByEvent);
+            if (auth) window.location.assign(auth);
+            else if (invite) navigate(invite);
+          }
         } catch {
           /* açılış adresi okunamazsa olay dinleyicisi yeter */
         }

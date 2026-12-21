@@ -1,3 +1,4 @@
+import { prepInviteReturnPath } from "@/lib/learning/prep-invite-return";
 import { REFERRAL_SESSION_KEY } from "@/lib/credits/referral-capture";
 import { AVATAR_OPTIONS, SIGNUP_NEXT_KEY, SIGNUP_STORAGE_KEY, type SignupPayload, type TutorStyle } from "@/lib/parity/signup";
 import type { AgeDeclaration } from "@/lib/legal/consent-evidence";
@@ -38,7 +39,7 @@ export function firstRunSignupPayload(
 }
 
 /** \`/api/auth/signup\` gövdesi (web sihirbazıyla aynı alanlar). */
-export function firstRunEmailSignupBody(payload: SignupPayload, email: string, password: string): EmailSignupBody {
+export function firstRunEmailSignupBody(payload: SignupPayload, email: string, password: string, next?: string): EmailSignupBody {
   return {
     email: email.trim(),
     password,
@@ -51,6 +52,7 @@ export function firstRunEmailSignupBody(payload: SignupPayload, email: string, p
     consentEvidence: payload.consentEvidence,
     ageDeclaration: payload.ageDeclaration,
     referralCode: payload.referralCode,
+    next: prepInviteReturnPath(next),
     termsAccepted: payload.termsAccepted === true,
     kvkkAccepted: payload.kvkkAccepted === true,
     ageConfirmed: payload.ageConfirmed === true,
@@ -67,11 +69,20 @@ export function readReferralCode(): string | undefined {
   }
 }
 
-/** Yükü dönüş için bırakır (Apple / Google'da \`/kayit/tamamla\` okur); açık bir \`next\` yok. */
-export function stashSignupPayload(payload: SignupPayload): void {
+/** Önceki kullanıcının taslağından hedef alınmaz. Yalnız bu açılıştaki tek bir davet geçerlidir. */
+export function readFirstRunInvite(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const targets = new URLSearchParams(window.location.search).getAll("next");
+  return targets.length === 1 ? prepInviteReturnPath(targets[0]) : undefined;
+}
+
+/** Apple / Google dönüşünde /kayit/tamamla okur. Davet, hesap yükü ile birlikte yenilenir. */
+export function stashSignupPayload(payload: SignupPayload, next?: string): void {
   try {
-    window.localStorage.setItem(SIGNUP_STORAGE_KEY, JSON.stringify(payload));
+    const invite = prepInviteReturnPath(next);
     window.localStorage.removeItem(SIGNUP_NEXT_KEY);
+    window.localStorage.setItem(SIGNUP_STORAGE_KEY, JSON.stringify(payload));
+    if (invite) window.localStorage.setItem(SIGNUP_NEXT_KEY, invite);
   } catch {
     /* depo kapalıysa dönüşte kurulum sayfası profili sorar */
   }

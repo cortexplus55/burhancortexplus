@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
-import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_PARAM, isHomeSendKind, type HomeSendKind } from "@/lib/ui/home-events";
+import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_PARAM, isHomeSendKind, openTeacherInput, type HomeSendKind } from "@/lib/ui/home-events";
 import { PlusSheet } from "@/components/mobile/plus-sheet";
 import { AskBar } from "@/components/mobile/ask-bar";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
@@ -250,9 +250,7 @@ export function ParitySorShell({
    * dokunuşta açılır (dosya seçici dokunuş ister); değilse bağlantı `/ogretmen?gonder=` adresine gider.
    */
   const sendToTeacher = (kind: HomeSendKind, event: React.MouseEvent<HTMLAnchorElement>) => {
-    const send = new CustomEvent(HOME_SEND_EVENT, { cancelable: true, detail: { kind } });
-    window.dispatchEvent(send);
-    if (send.defaultPrevented) event.preventDefault();
+    if (openTeacherInput(kind)) event.preventDefault();
   };
   const [streakCount, setStreakCount] = useState(streak);
   const [freezeState, setFreezeState] = useState<StreakFreezeBadgeState | null>(streakFreeze ?? null);

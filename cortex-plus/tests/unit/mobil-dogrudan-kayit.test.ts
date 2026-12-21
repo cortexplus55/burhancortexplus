@@ -62,8 +62,8 @@ describe("onay kuralı tek yerde", async () => {
     expect(flow).toContain("signupConsentIssue(");
     expect(flow).toContain("createEmailAccount(");
     // 10 Aralık 2026: Apple / Google ortak bileşenden; kayıtta dönüş `/kayit/tamamla`, onaylar ve yük önce.
-    expect(flow).toContain('next={ui.sheet === "login" ? "/ogretmen" : "/kayit/tamamla"}');
-    expect(flow).toContain('prepare={ui.sheet === "login" ? undefined : () => prepareSignup() !== null}');
+    expect(flow).toContain('next={ui.sheet === "login" ? invite ?? "/ogretmen" : "/kayit/tamamla"}');
+    expect(flow).toContain('prepare={ui.sheet === "login" ? prepareLogin : () => prepareSignup() !== null}');
     expect(read("src/app/kayit/tamamla/finalizer.tsx")).toContain("completeSignupWithRetry(");
   });
 });
@@ -153,6 +153,45 @@ describe("akışın cevapları → kayıt yükü", async () => {
     // Saklı cevaplarda bilinmeyen sınıf atılır.
     expect(fr.parseAnswers(JSON.stringify({ ...base, grade: "99. sınıf" }))?.grade).toBe("");
     expect(fr.parseAnswers(JSON.stringify({ ...base, grade: "12. sınıf" }))?.grade).toBe("12. sınıf");
+  });
+
+  it("soğuk açılışta yalnız uygulama adresinden gelen davet bir kez işlenir", async () => {
+    const { consumeLaunchInvite } = await import("@/lib/platform/native-auth");
+    const path = "/hazirlik-davet/sinif.11111111-2222-4333-8444-555555555555.1893456000000." + "a".repeat(43);
+    const url = "https://cortexplus.app" + path;
+    const key = "cp.native.invite-launched";
+    try {
+      expect(consumeLaunchInvite("https://elsewhere.test" + path, false)).toBeNull();
+      expect(consumeLaunchInvite("https://cortexplus.app/pay", false)).toBeNull();
+      expect(consumeLaunchInvite(url, false)).toBe(path);
+      expect(window.sessionStorage.getItem(key)).toBe("1");
+      expect(consumeLaunchInvite(url, false)).toBeNull();
+      window.sessionStorage.removeItem(key);
+      expect(consumeLaunchInvite(url, true)).toBeNull();
+      expect(consumeLaunchInvite(url, false)).toBeNull();
+    } finally {
+      window.sessionStorage.removeItem(key);
+    }
+  });
+
+  it("davet dönüşünde başka bir yol, ikinci next ve eski hesap hedefi taşınmaz", () => {
+    const path = "/hazirlik-davet/sinif.11111111-2222-4333-8444-555555555555.1893456000000." + "a".repeat(43);
+    const payload = { role: "student" as const, fullName: "Ece" };
+    try {
+      for (const unsafe of ["//other.test", "/%252fother.test", "/pay", path + "/..", path + "?next=/pay", "/hazirlik-davet/bozuk"]) {
+        window.history.replaceState(null, "", "/kayit?next=" + encodeURIComponent(unsafe));
+        expect(kayit.readFirstRunInvite()).toBeUndefined();
+        expect(kayit.firstRunEmailSignupBody(payload, "a@example.test", "test", unsafe).next).toBeUndefined();
+        window.localStorage.setItem("cortex-signup-next", path);
+        kayit.stashSignupPayload(payload, unsafe);
+        expect(window.localStorage.getItem("cortex-signup-next")).toBeNull();
+      }
+      window.history.replaceState(null, "", "/kayit?next=" + encodeURIComponent(path) + "&next=/pay");
+      expect(kayit.readFirstRunInvite()).toBeUndefined();
+    } finally {
+      window.history.replaceState(null, "", "/");
+      kayit.clearSignupPayload();
+    }
   });
 
   it("yük web sihirbazının biçiminde; e-posta gövdesi aynı alanlardan", () => {

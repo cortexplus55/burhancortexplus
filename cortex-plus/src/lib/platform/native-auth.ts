@@ -1,3 +1,4 @@
+import { prepInviteReturnPath } from "@/lib/learning/prep-invite-return";
 import { createClient } from "@/lib/supabase/client";
 import { cortexDevice, nativePluginHasMethod } from "@/lib/platform/native-device";
 import { appUrlPath } from "@/lib/platform/native-links";
@@ -56,6 +57,23 @@ export function consumeAuthReturn(url: string | null | undefined): string | null
     /* depolama kapalıysa yine işlenir */
   }
   return path;
+}
+
+/**
+ * İlk davet dinleyiciden önce gelmiş olabilir. Yeniden yüklemede aynı açılış adresi bir daha
+ * uygulanmaz. İmzalı davetin kendisi yerine yalnız bu oturumda ele alındığı saklanır.
+ */
+export function consumeLaunchInvite(url: string | null | undefined, deliveredByEvent: boolean): string | null {
+  const invite = prepInviteReturnPath(appUrlPath(url)?.split(/[?#]/, 1)[0]);
+  if (!invite) return null;
+  try {
+    const key = "cp.native.invite-launched";
+    if (window.sessionStorage.getItem(key) === "1") return null;
+    window.sessionStorage.setItem(key, "1");
+  } catch {
+    /* Depo kapalı olsa da ilk davet açılabilir. */
+  }
+  return deliveredByEvent ? null : invite;
 }
 
 /** `link: true` (G-3): oturum açıkken sağlayıcıyı bu hesaba bağlar (`linkIdentity`); dönüş aynı yoldan. */
