@@ -16,7 +16,7 @@ import {
   storeUserId,
   type RevenueCatEvent,
 } from "@/lib/billing/revenuecat-webhook";
-import { applyRevenueCatEvent } from "@/lib/billing/revenuecat-apply";
+import { applyRevenueCatEvent, storedEventPayload } from "@/lib/billing/revenuecat-apply";
 import { storeBillingFor, storeBillingSwitchOn } from "@/lib/billing/store-billing-config";
 import { buildMobileConfig, MAINTENANCE_DEFAULT_MESSAGE } from "@/lib/platform/mobile-config";
 import { ANDROID_APP_LINK_PREFIXES, appleAppSiteAssociation, appleTeamId, WEB_ONLY_LINK_PATTERNS } from "@/lib/platform/universal-links";
@@ -149,24 +149,44 @@ function fakeService(options: {
   updateError?: boolean;
 }) {
   const calls: Call[] = [];
+  const periodEnd = "2026-12-31T12:00:00Z";
+  const sale = event({ type: "INITIAL_PURCHASE" });
+  const order = storeOrderId(sale.transaction_id);
   const service = {
     from(table: string) {
       const chain = {
         select: (...args: unknown[]) => (calls.push({ table, op: "select", args }), chain),
         eq: (...args: unknown[]) => (calls.push({ table, op: "eq", args }), chain),
         gt: (...args: unknown[]) => (calls.push({ table, op: "gt", args }), chain),
+        order: () => chain,
+        limit: () => chain,
         maybeSingle: async () => {
           if (table === "plans") return options.planError ? { data: null, error: { message: "x" } } : { data: options.plan ?? null, error: null };
-          if (table === "payments") return { data: options.payment ?? null, error: null };
+          if (table === "payments") return { data: options.payment
+            ? { ...options.payment, beneficiary_user_id: options.payment.user_id, status: "paid", plan_id: options.plan?.id } : null, error: null };
+          if (table === "payment_webhook_events") return { data: {
+            raw_payload: storedEventPayload(sale), processed_at: "2026-12-01T12:00:00Z", payload_hash: storePayloadHash(sale.id),
+          }, error: null };
+          if (table === "subscriptions") return { data: {
+            id: "sub-1", current_period_end: periodEnd, updated_at: "2026-12-01T12:00:00Z",
+          }, error: null };
+          if (table === "credit_ledger") return { data: {
+            idempotency_key: `paytr:${order}`, amount: 600,
+            metadata: { merchant_oid: order, plan: "plus-aylik", beneficiary: USER, payment_id: options.payment?.id, expires_at: periodEnd },
+          }, error: null };
           return { data: null, error: null };
         },
-        upsert: async (...args: unknown[]) => {
+        upsert: (...args: unknown[]) => {
           calls.push({ table, op: "upsert", args });
-          return { error: options.upsertError ?? null };
+          return { select: () => ({ maybeSingle: async () => ({
+            data: { id: table === "payments" ? "pay-1" : "receipt-1" }, error: options.upsertError ?? null,
+          }) }) };
         },
         update: (...args: unknown[]) => {
           calls.push({ table, op: "update", args });
           const tail = {
+            select: () => tail,
+            maybeSingle: async () => ({ data: { id: "sub-1" }, error: options.updateError ? { message: "x" } : null }),
             eq: (...eqArgs: unknown[]) => (calls.push({ table, op: "eq", args: eqArgs }), tail),
             gt: (...gtArgs: unknown[]) => (calls.push({ table, op: "gt", args: gtArgs }), tail),
             then: (resolve: (value: { error: unknown }) => void) => resolve({ error: options.updateError ? { message: "x" } : null }),
@@ -182,7 +202,13 @@ function fakeService(options: {
     },
     async rpc(name: string, args: unknown) {
       calls.push({ op: `rpc:${name}`, args: [args] });
-      if (name === "finalize_paytr_payment") return { data: options.finalize?.data ?? { result: "completed" }, error: options.finalize?.error ?? null };
+      if (name === "finalize_paytr_payment") return {
+        data: options.finalize?.data ?? { result: "completed", payment_id: "pay-1", payer_id: USER, beneficiary_id: USER },
+        error: options.finalize?.error ?? null,
+      };
+      if (name === "apply_payment_refund" && (args as { p_source?: string }).p_source === "schema_probe") {
+        return { data: { ok: false, error: "missing_args", period_guard: true }, error: null };
+      }
       if (name === "apply_payment_refund") return { data: options.refund?.data ?? { ok: true }, error: options.refund?.error ?? null };
       return { data: null, error: null };
     },
@@ -191,6 +217,8 @@ function fakeService(options: {
 }
 
 describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
+  beforeEach(() => vi.stubEnv("VERCEL_ENV", "production"));
+  afterEach(() => vi.unstubAllEnvs());
   it("satın alma: ödeme satırı sipariş numarasıyla bir kez, sonra finalize_paytr_payment (kredi ve plan SQL'de)", async () => {
     const { service, calls } = fakeService({ plan: { id: "plan-1", price_try: 59900 } });
     const evt = event({ type: "INITIAL_PURCHASE" });
@@ -209,7 +237,10 @@ describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
   });
 
   it("aynı bildirim ikinci kez: SQL 'zaten işlendi' der, ikinci kredi yok", async () => {
-    const { service } = fakeService({ plan: { id: "plan-1", price_try: 59900 }, finalize: { data: { result: "already_processed" } } });
+    const { service } = fakeService({
+      plan: { id: "plan-1", price_try: 59900 }, payment: { id: "pay-1", user_id: USER, amount_try: 59900 },
+      finalize: { data: { result: "already_processed" } },
+    });
     const evt = event({ type: "INITIAL_PURCHASE" });
     expect(await applyRevenueCatEvent(service, evt, planRevenueCatEvent(evt))).toMatchObject({ status: "processed", detail: "already_processed" });
   });
@@ -228,9 +259,14 @@ describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
 
   it("iade: apply_payment_refund aynı ödeme satırından, tam tutarla; başka hesabın ödemesine dokunmaz", async () => {
     const evt = event({ type: "CANCELLATION", cancel_reason: "CUSTOMER_SUPPORT" });
-    const ok = fakeService({ payment: { id: "pay-1", user_id: USER, amount_try: 59900 } });
+    const ok = fakeService({
+      plan: { id: "plan-1", price_try: 59900 }, payment: { id: "pay-1", user_id: USER, amount_try: 59900 },
+    });
     expect(await applyRevenueCatEvent(ok.service, evt, planRevenueCatEvent(evt))).toMatchObject({ status: "processed", detail: "refunded" });
-    expect(ok.calls.find((call) => call.op === "rpc:apply_payment_refund")?.args[0]).toEqual({
+    const refundCalls = ok.calls.filter(call => call.op === "rpc:apply_payment_refund");
+    expect(refundCalls).toHaveLength(2);
+    expect(refundCalls[0]?.args[0]).toMatchObject({ p_source: "schema_probe", p_payment_id: null });
+    expect(refundCalls[1]?.args[0]).toEqual({
       p_payment_id: "pay-1", p_refund_kurus: 59900, p_provider_ref: "rc:evt-1", p_source: "revenuecat", p_actor_id: null,
       p_note: "Mağaza iadesi (App Store / Google Play)",
     });
@@ -242,7 +278,9 @@ describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
 
   it("öğrenci yenilemeyi kapatınca dönem sonunda biter işareti; geri açınca kalkar", async () => {
     const evt = event({ type: "CANCELLATION", cancel_reason: "UNSUBSCRIBE" });
-    const { service, calls } = fakeService({ plan: { id: "plan-1", price_try: 59900 } });
+    const { service, calls } = fakeService({
+      plan: { id: "plan-1", price_try: 59900 }, payment: { id: "pay-1", user_id: USER, amount_try: 59900 },
+    });
     expect(await applyRevenueCatEvent(service, evt, planRevenueCatEvent(evt))).toMatchObject({ status: "processed", detail: "cancel" });
     const update = calls.find((call) => call.op === "update" && call.table === "subscriptions");
     expect(update?.args[0]).toMatchObject({ cancel_at_period_end: true });
@@ -283,7 +321,8 @@ describe("webhook ucu", () => {
   it("geçici veritabanı hatası 500 (RevenueCat yeniden gönderir)", async () => {
     process.env.REVENUECAT_WEBHOOK_SECRET = "sir";
     vi.doMock("@/lib/supabase/server", () => ({ createServiceClient: () => fakeService({ planError: true }).service }));
-    const response = await post({ event: { id: "b", type: "INITIAL_PURCHASE", app_user_id: USER, product_id: "plus_monthly", transaction_id: "1" } }, "Bearer sir");
+    vi.stubEnv("VERCEL_ENV", "production");
+    const response = await post({ event: { id: "b", environment: "PRODUCTION", store: "APP_STORE", type: "INITIAL_PURCHASE", app_user_id: USER, product_id: "plus_monthly", transaction_id: "1" } }, "Bearer sir");
     expect(response.status).toBe(500);
   });
 });

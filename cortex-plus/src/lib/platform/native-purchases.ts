@@ -11,7 +11,7 @@ import { trialDaysFromIntro, trialDaysFromPhase } from "@/lib/billing/store-tria
  */
 
 export type StorePurchaseKind = "subscription" | "consumable";
-export type StorePurchaseOutcome = "purchased" | "cancelled" | "unavailable" | "failed";
+export type StorePurchaseOutcome = { transactionId: string | null } | "cancelled" | "unavailable" | "owned" | "failed";
 
 let configuredFor: string | null = null;
 
@@ -40,16 +40,40 @@ export function matchesStoreProduct(identifier: string, productId: string): bool
 
 export async function buyStoreProduct(productId: string, kind: StorePurchaseKind): Promise<StorePurchaseOutcome> {
   if (!configuredFor) return "unavailable";
+  const account = configuredFor;
   try {
-    const { Purchases, PRODUCT_CATEGORY } = await plugin();
+    const { Purchases, PRODUCT_CATEGORY, PURCHASES_ERROR_CODE } = await plugin();
     const { products } = await Purchases.getProducts({
       productIdentifiers: [productId],
       type: kind === "subscription" ? PRODUCT_CATEGORY.SUBSCRIPTION : PRODUCT_CATEGORY.NON_SUBSCRIPTION,
     });
     const product = products.find((item) => matchesStoreProduct(item.identifier, productId));
-    if (!product) return "unavailable";
-    await Purchases.purchaseStoreProduct({ product });
-    return "purchased";
+    if (!product || configuredFor !== account) return "unavailable";
+    let result;
+    try {
+      result = await Purchases.purchaseStoreProduct({ product });
+    } catch (error) {
+      const { code, userCancelled } = (error as { code?: unknown; userCancelled?: boolean } | null) ?? {};
+      if (userCancelled || code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return "cancelled";
+      if (typeof code === "string") {
+        if (code === PURCHASES_ERROR_CODE.PRODUCT_NOT_AVAILABLE_FOR_PURCHASE_ERROR ||
+            code === PURCHASES_ERROR_CODE.UNSUPPORTED_ERROR) return "unavailable";
+        // Var olan abonelik yeni bir sipariş değildir. Ek Kredi henüz teslim edilmemiş olabilir.
+        if (kind === "subscription" && code === PURCHASES_ERROR_CODE.PRODUCT_ALREADY_PURCHASED_ERROR) return "owned";
+        if (code === PURCHASES_ERROR_CODE.PURCHASE_NOT_ALLOWED_ERROR ||
+            code === PURCHASES_ERROR_CODE.PURCHASE_INVALID_ERROR || code === PURCHASES_ERROR_CODE.INELIGIBLE_ERROR ||
+            code === PURCHASES_ERROR_CODE.INSUFFICIENT_PERMISSIONS_ERROR) return "failed";
+      }
+      // PAYMENT_PENDING_ERROR veya mağaza çağrısı sırasında kopan bağlantı kesin ret değildir.
+      return { transactionId: null };
+    }
+    // Yalnız mağaza işlem numarasını al. Makbuz, token ve müşteri bilgilerini sunucuya taşıma.
+    const tx = result?.transaction;
+    const id = tx?.transactionIdentifier;
+    return {
+      transactionId: typeof id === "string" && id.trim() && matchesStoreProduct(tx.productIdentifier ?? "", productId)
+        ? id : null,
+    };
   } catch (error) {
     if (error && typeof error === "object" && (error as { userCancelled?: boolean | null }).userCancelled) return "cancelled";
     return "failed";
@@ -110,12 +134,13 @@ export async function storePriceStrings(
 }
 
 /** Mağazadaki satın alımları RevenueCat'e yeniden bildirir; sonucu sunucu okur (`restoreAccountPurchases`). */
-export async function restoreStorePurchases(): Promise<boolean> {
+export async function restoreStorePurchases(): Promise<boolean | "empty"> {
   if (!configuredFor) return false;
   try {
     const { Purchases } = await plugin();
-    await Purchases.restorePurchases();
-    return true;
+    const { customerInfo } = await Purchases.restorePurchases();
+    if (!Array.isArray(customerInfo?.activeSubscriptions)) return false;
+    return customerInfo.activeSubscriptions.length ? true : "empty";
   } catch {
     return false;
   }
@@ -135,13 +160,14 @@ export async function logOutStorePurchases(): Promise<void> {
 }
 
 export const STORE_PURCHASE_COPY = {
-  processing: "Satın alma alındı; hesabına işleniyor…",
+  processing: "Satın alman kontrol ediliyor…",
   subscriptionDone: "Planın açıldı. İyi çalışmalar!",
   creditsDone: "Ek Kredi hesabına eklendi.",
-  pending: "Satın alma alındı. Mağaza onayı birkaç dakika sürebilir; planın kendiliğinden açılacak.",
+  pending: "Mağaza işlemi henüz hesabında görünmüyor.",
   trialDone: "Plus denemen açıldı. İyi çalışmalar!",
-  cancelled: "Satın alma iptal edildi; ücret alınmadı.",
+  cancelled: "Satın alma iptal edildi.",
+  owned: "Mağazada bu abonelik zaten var. Satın Alımları Geri Yükle seçeneğini kullan.",
   unavailable: "Bu ürün şu an mağazada görünmüyor. Biraz sonra yeniden dene.",
   failed:
-    "Satın alma tamamlanamadı. Mağaza ücret aldıysa hakkın birkaç dakika içinde kendiliğinden açılır; açılmazsa «Satın Alımları Geri Yükle»ye dokun.",
+    "Satın alma doğrulanamadı. Tekrar denemeden önce mağazadaki satın alma geçmişini kontrol et.",
 } as const;

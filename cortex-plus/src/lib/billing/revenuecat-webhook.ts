@@ -35,6 +35,7 @@ export type RevenueCatEvent = {
   transaction_id: string | null;
   original_transaction_id: string | null;
   expiration_at_ms: number | null;
+  event_timestamp_ms?: number | null;
   environment: string | null;
   store: string | null;
   cancel_reason: string | null;
@@ -121,6 +122,7 @@ export function parseRevenueCatBody(body: unknown): RevenueCatEvent | null {
     transaction_id: text(event.transaction_id),
     original_transaction_id: text(event.original_transaction_id),
     expiration_at_ms: expiration,
+    event_timestamp_ms: finite(event.event_timestamp_ms),
     environment: text(event.environment),
     store: text(event.store),
     cancel_reason: text(event.cancel_reason)?.toUpperCase() ?? null,

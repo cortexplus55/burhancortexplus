@@ -340,6 +340,7 @@ describe("işlem kayıtları", () => {
 
   it("şablonla kurulan eylemlerin bütün değerleri etiketli", () => {
     for (const action of [
+      "payment.store_refund_review", "subscription.store_trial_review",
       "teacher.application.approved", "teacher.application.rejected",
       "admin_gate.passed", "admin_gate.wrong", "admin_gate.locked", "admin_gate.misconfigured",
       "subscription.cancelled", "subscription.resumed", "free_preview_on", "free_preview_off",

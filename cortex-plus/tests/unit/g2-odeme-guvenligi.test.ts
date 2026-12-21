@@ -4,7 +4,6 @@ import {
   liveTestModeBlocked,
   paytrHoldReason,
   resolvePaytrTestMode,
-  revenueCatSandboxBlocked,
 } from "@/lib/payments/payment-guard";
 
 const state = vi.hoisted(() => ({
@@ -75,14 +74,7 @@ describe("saf kararlar", () => {
     expect(paytrHoldReason({ ...base, paidKurus: null })).toBe("amount_mismatch");
   });
 
-  it("RevenueCat SANDBOX canlıda uygulanmaz; istisna anahtarıyla uygulanır", () => {
-    const base = { guard: true, vercelEnv: "production", environment: "SANDBOX", allowSandbox: undefined };
-    expect(revenueCatSandboxBlocked(base)).toBe(true);
-    expect(revenueCatSandboxBlocked({ ...base, allowSandbox: "1" })).toBe(false);
-    expect(revenueCatSandboxBlocked({ ...base, environment: "PRODUCTION" })).toBe(false);
-    expect(revenueCatSandboxBlocked({ ...base, guard: false })).toBe(false);
-    expect(revenueCatSandboxBlocked({ ...base, vercelEnv: "preview" })).toBe(false);
-  });
+
 });
 
 function paytrRequest(fields: Record<string, string>) {
@@ -196,7 +188,7 @@ describe("PayTR bildirimi", () => {
 });
 
 describe("RevenueCat bildirimi", () => {
-  function rcRequest(environment: string) {
+  function rcRequest(environment?: string, store = "PLAY_STORE") {
     return new Request("https://cortexplus.app/api/webhooks/revenuecat", {
       method: "POST",
       headers: { authorization: "Bearer sir", "content-type": "application/json" },
@@ -207,7 +199,7 @@ describe("RevenueCat bildirimi", () => {
           app_user_id: "11111111-1111-4111-8111-111111111111",
           product_id: "plus_monthly",
           transaction_id: "tx1",
-          environment,
+          environment, store,
           period_type: "NORMAL",
         },
       }),
@@ -226,16 +218,46 @@ describe("RevenueCat bildirimi", () => {
     expect(state.auditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "payment.store_sandbox_ignored" }));
   });
 
-  it("bayrak kapalıyken SANDBOX bugünkü gibi uygulanır; istisna anahtarı da uygulatır", async () => {
+  it.each(["SANDBOX", "UNKNOWN", "sandbox", "", undefined])(
+    "canlıda %s bildirimi istisna veya bayrakla geçirilemez", async environment => {
+      vi.stubEnv("REVENUECAT_WEBHOOK_SECRET", "sir");
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("REVENUECAT_ALLOW_SANDBOX", "1");
+      const { POST } = await import("@/app/api/webhooks/revenuecat/route");
+      for (const flag of [false, true]) {
+        state.flag = flag;
+        expect((await POST(rcRequest(environment))).status).toBe(200);
+      }
+      expect(state.apply).not.toHaveBeenCalled();
+    },
+  );
+
+  it("canlıda yalnız iki desteklenen mağaza uygulanır", async () => {
     vi.stubEnv("REVENUECAT_WEBHOOK_SECRET", "sir");
     vi.stubEnv("VERCEL_ENV", "production");
     const { POST } = await import("@/app/api/webhooks/revenuecat/route");
+    for (const store of ["", "TEST_STORE", "STRIPE", "MAC_APP_STORE"]) await POST(rcRequest("PRODUCTION", store));
+    expect(state.apply).not.toHaveBeenCalled();
+    for (const store of ["APP_STORE", "PLAY_STORE"]) await POST(rcRequest("PRODUCTION", store));
+    expect(state.apply).toHaveBeenCalledTimes(2);
+  });
+
+  it("önizlemede SANDBOX için ayrı doğrulanmış veritabanı gerekir", async () => {
+    vi.stubEnv("REVENUECAT_WEBHOOK_SECRET", "sir");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("REVENUECAT_ALLOW_SANDBOX", "1");
+    const { POST } = await import("@/app/api/webhooks/revenuecat/route");
+    const { EXPECTED_SUPABASE_PROJECT_REF: live } = await import("@/lib/supabase/config-check");
+    vi.stubEnv("REVENUECAT_SANDBOX_PROJECT_REF", live);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://" + live + ".supabase.co");
+    await POST(rcRequest("SANDBOX"));
+    vi.stubEnv("REVENUECAT_SANDBOX_PROJECT_REF", "x".repeat(20));
+    await POST(rcRequest("SANDBOX"));
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://" + "x".repeat(20) + ".supabase.co");
+    await POST(rcRequest("PRODUCTION"));
+    expect(state.apply).not.toHaveBeenCalled();
     await POST(rcRequest("SANDBOX"));
     expect(state.apply).toHaveBeenCalledTimes(1);
-    state.flag = true;
-    vi.stubEnv("REVENUECAT_ALLOW_SANDBOX", "1");
-    await POST(rcRequest("SANDBOX"));
-    expect(state.apply).toHaveBeenCalledTimes(2);
   });
 });
 

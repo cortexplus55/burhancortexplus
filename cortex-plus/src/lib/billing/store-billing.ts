@@ -38,14 +38,14 @@ export async function restoreAccountPurchases(fetcher: typeof fetch = fetch): Pr
       const plan = typeof body.badge === "string" && body.badge ? body.badge : typeof body.plan === "string" ? body.plan : "Plus";
       return { kind: "active", plan };
     }
-    return { kind: "none" };
+    return body.plus === false ? { kind: "none" } : { kind: "failed" };
   } catch {
     return { kind: "failed" };
   }
 }
 
 export function restoreMessage(outcome: RestoreOutcome): string {
-  if (outcome.kind === "active") return `Satın alımların geri yüklendi: hesabında ${outcome.plan} açık.`;
+  if (outcome.kind === "active") return `Hesabında ${outcome.plan} açık.`;
   if (outcome.kind === "none") return "Bu hesapta geri yüklenecek etkin bir abonelik bulunamadı.";
   return "Satın alımlar şu an kontrol edilemedi. Bağlantını kontrol edip yeniden dene.";
 }
