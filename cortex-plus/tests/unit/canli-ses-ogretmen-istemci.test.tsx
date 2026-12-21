@@ -6,6 +6,7 @@ import { RealtimeVoiceBar, STATUS_TEXT, CREDIT_INVITE_TITLE } from "@/components
 import { LOW_CREDIT_WARNING, REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
 import { MIC_DENIED_MESSAGE } from "@/lib/tutor/realtime/use-realtime-tutor";
 import { makeVoiceClient, speechReply } from "./helpers/voice-client";
+import * as device from "@/lib/platform/native-device";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -263,10 +264,45 @@ describe("ses çubuğu", () => {
     expect(message.textContent).toContain(path);
     expect(message.textContent).toContain("Cortex Plus");
     expect(message.textContent).not.toMatch(/adres çubuğu|tarayıcı/i);
+    expect(screen.queryByRole("button", { name: "Uygulama ayarlarını aç" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
     await screen.findByText(/^Mikrofon izni verilmedi/);
     expect(view.deps.getUserMedia).toHaveBeenCalledTimes(2);
     expect(view.calls).toHaveLength(0);
+  });
+
+  it.each(["android", "ios"])("%s izin reddinde ayarları yalnız dokunuşla açar, görüşme başlatmaz", async platform => {
+    const openAppSettings = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("blocked"));
+    const bridge = vi.spyOn(device, "cortexDevice").mockResolvedValue({ openAppSettings } as unknown as device.CortexDevicePlugin);
+    vi.stubGlobal("Capacitor", {
+      isNativePlatform: () => true, getPlatform: () => platform,
+      PluginHeaders: [{ name: "CortexDevice", methods: [{ name: "openAppSettings" }] }],
+    });
+    try {
+      const view = makeVoiceClient({ micError: "NotAllowedError" });
+      render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} onContinueWriting={vi.fn()} deps={view.deps} />);
+      const settings = await screen.findByRole("button", { name: "Uygulama ayarlarını aç" });
+      expect(openAppSettings).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.click(settings); });
+      expect(openAppSettings).toHaveBeenCalledOnce();
+      await act(async () => { fireEvent.click(settings); });
+      expect(await screen.findByText(/Ayarlar açılamadı/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Yazıyla devam et" })).toBeTruthy();
+      expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+      expect(view.calls).toHaveLength(0);
+    } finally {
+      bridge.mockRestore();
+    }
+  });
+
+  it("ayar köprüsü yalnız Cortex Plus için kayıtlıdır", () => {
+    const java = readFileSync("android/app/src/main/java/app/cortexplus/mobile/CortexDevicePlugin.java", "utf8");
+    const swift = readFileSync("ios/App/App/CortexDevicePlugin.swift", "utf8");
+    expect(java).toContain("public void openAppSettings(PluginCall call)");
+    expect(java).toContain('Uri.fromParts("package", activity.getPackageName(), null)');
+    expect(java).toContain("Settings.ACTION_APPLICATION_DETAILS_SETTINGS");
+    expect(swift).toContain('CAPPluginMethod(name: "openAppSettings"');
+    expect(swift).toContain("UIApplication.openSettingsURLString");
   });
 
   it.each([
@@ -275,7 +311,10 @@ describe("ses çubuğu", () => {
     ["permissionsPolicy", "android"],
     ["featurePolicy", "ios"],
   ])("%s mikrofonu engelliyorsa %s izinlerini değiştirmeyi önermez", async (key, platform) => {
-    if (platform !== "web") vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => platform });
+    if (platform !== "web") vi.stubGlobal("Capacitor", {
+      isNativePlatform: () => true, getPlatform: () => platform,
+      PluginHeaders: [{ name: "CortexDevice", methods: [{ name: "openAppSettings" }] }],
+    });
     const allowsFeature = vi.fn(() => false);
     Object.defineProperty(document, key, { configurable: true, value: { allowsFeature } });
     try {
@@ -283,6 +322,7 @@ describe("ses çubuğu", () => {
       render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
       const message = await screen.findByText(/Bu sayfanın mikrofon erişimi kapalı/);
       expect(message.textContent).not.toMatch(/Ayarlar|site izinleri/i);
+      expect(screen.queryByRole("button", { name: "Uygulama ayarlarını aç" })).toBeNull();
       expect(allowsFeature).toHaveBeenCalledWith("microphone");
       expect(view.calls).toHaveLength(0);
     } finally {

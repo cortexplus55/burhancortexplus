@@ -9,6 +9,7 @@ import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { CREDIT_COSTS } from "@/lib/credits/config";
 import { RealtimeCallScreen } from "@/components/chat/realtime/realtime-call-screen";
 import { useNativeApp } from "@/lib/platform/use-native-app";
+import { CORTEX_DEVICE_PLUGIN, cortexDevice, nativePluginHasMethod } from "@/lib/platform/native-device";
 import {
   CALL_COPY,
   CALL_FULLSCREEN_MAX_WIDTH,
@@ -46,6 +47,7 @@ import {
   type SessionBadgeStatus,
 } from "@/lib/tutor/realtime/session-info";
 import {
+  MIC_POLICY_MESSAGE,
   useRealtimeTutor,
   type RealtimeClientDeps,
   type RealtimeEndResult,
@@ -470,6 +472,17 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
   // Hediye hakkı yoksa (gift_unavailable) kendi penceresi çizilir; çubuğun hata satırı ve düğmeleri çizilmez.
   const problem = tutor.status === "error" && tutor.problem !== "gift_unavailable" ? tutor.problem : null;
+  const showSettings = nativeApp && problem === "mic_denied" && tutor.message !== MIC_POLICY_MESSAGE &&
+    nativePluginHasMethod("openAppSettings", CORTEX_DEVICE_PLUGIN, false);
+  const openSettings = async () => {
+    try {
+      const device = await cortexDevice();
+      if (!device?.openAppSettings) throw new Error("unavailable");
+      await device.openAppSettings();
+    } catch {
+      setNotice("Ayarlar açılamadı. Yukarıdaki adımları kullanabilirsin.");
+    }
+  };
   const action = problem ? PROBLEM_ACTION[problem] : null;
 
   // Kalan süre: bağlanmadan cüzdanın toplamı, bağlandıktan sonra sunucunun her dakika bildirdiği bakiye.
@@ -667,6 +680,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             <span className="cx-rv-status-text">{tutor.answerPreview || statusText}</span>
           </div>
         )}
+        {showSettings ? (
+          <button type="button" className="cx-rv-cta" onClick={openSettings}>
+            Uygulama ayarlarını aç
+          </button>
+        ) : null}
         {write && (problem === "mic_missing" || problem === "mic_denied") ? (
           <button type="button" className="cx-rv-cta cx-brand" onClick={write}>
             Yazıyla devam et

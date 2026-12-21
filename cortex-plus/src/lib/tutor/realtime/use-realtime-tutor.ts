@@ -313,6 +313,7 @@ function mediaProblem(error: unknown): RealtimeTutorProblem {
 
 export const MIC_DENIED_MESSAGE =
   "Mikrofon izni verilmedi. Tarayıcının site izinlerinden mikrofonu açıp yeniden dene.";
+export const MIC_POLICY_MESSAGE = "Mikrofon izni verilmedi. Bu sayfanın mikrofon erişimi kapalı.";
 
 function micDeniedMessage(): string {
   // Uygulama içindeki web görünümü de sayfa kısıtlamasına tabidir.
@@ -322,7 +323,7 @@ function micDeniedMessage(): string {
     try {
       const policy = doc.permissionsPolicy ?? doc.featurePolicy;
       if (policy && (!policy.features || policy.features().includes("microphone")) && policy.allowsFeature("microphone") === false) {
-        return "Mikrofon izni verilmedi. Bu sayfanın mikrofon erişimi kapalı.";
+        return MIC_POLICY_MESSAGE;
       }
     } catch {
       // Politika okunamıyorsa platformun izin yardımını göster.
