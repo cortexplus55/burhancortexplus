@@ -21,7 +21,7 @@ import { autoRange, curvePaths, makeScale } from "@/lib/lab/plot";
  * bekliyor. İkisi de yazılıyor.
  */
 
-const round = (v: number) => Math.round(v * 100000) / 100000;
+const round = (v: number) => Number(v.toFixed(5));
 
 export function IntegralHesaplayici() {
   const [src, setSrc] = useState("x^2");
@@ -37,41 +37,44 @@ export function IntegralHesaplayici() {
   const value = useMemo(() => (f ? integrate(f, a, b, 400) : NaN), [f, a, b]);
   // İşaretli integral ile gerçek alan farklı; ikisini de veriyoruz.
   const area = useMemo(
-    () => (f ? integrate((x) => Math.abs(f(x)), lo, hi, 400) : NaN),
-    [f, lo, hi],
+    () => (f && Number.isFinite(value) ? integrate((x) => Math.abs(f(x)), lo, hi, 400) : NaN),
+    [f, lo, hi, value],
   );
 
+  const reliable = Number.isFinite(value) && Number.isFinite(area);
   const range = useMemo(
-    () => (f ? autoRange(f, lo - 0.2, hi + 0.2) : { yMin: -1, yMax: 1 }),
-    [f, lo, hi],
+    () => (f && reliable ? autoRange(f, lo - 0.2, hi + 0.2) : { yMin: -1, yMax: 1 }),
+    [f, lo, hi, reliable],
   );
   const scale = makeScale(lo - 0.2, hi + 0.2, range.yMin, range.yMax, 460, 260, 30);
   const paths = useMemo(
     () =>
-      f ? curvePaths(f, scale, lo - 0.2, hi + 0.2, range.yMin, range.yMax) : [],
-    [f, scale, lo, hi, range],
+      f && reliable ? curvePaths(f, scale, lo - 0.2, hi + 0.2, range.yMin, range.yMax) : [],
+    [f, scale, lo, hi, range, reliable],
   );
 
   const fill = useMemo(() => {
-    if (!f || hi <= lo) return "";
+    if (!f || !reliable || hi <= lo) return "";
     const pts: string[] = [`M${scale.px(lo)},${scale.py(0)}`];
     for (let i = 0; i <= 120; i++) {
       const x = lo + ((hi - lo) * i) / 120;
       const y = f(x);
-      pts.push(`L${scale.px(x)},${scale.py(Number.isFinite(y) ? y : 0)}`);
+      if (!Number.isFinite(y)) return "";
+      pts.push(`L${scale.px(x)},${scale.py(y)}`);
     }
     pts.push(`L${scale.px(hi)},${scale.py(0)} Z`);
     return pts.join(" ");
-  }, [f, lo, hi, scale]);
+  }, [f, lo, hi, scale, reliable]);
+  const showResult = reliable && (hi === lo || fill !== "");
 
   return (
     <ToolShell
       title="İntegral hesaplayıcı"
       subject="Matematik"
-      summary="Belirli integrali hesapla; eğri altındaki alanı ve işaretini gör."
+      summary="Belirli integrali sayısal olarak hesapla. Eğri altındaki alanı ve işaretini gör."
       inputs={
         <>
-          <ToolField label="Fonksiyon f(x)" hint="Örnek: x^2, sin(x), 1/x, e^x">
+          <ToolField label="Fonksiyon f(x)" hint="x^2, sin(x), 1/x veya e^x deneyebilirsin.">
             <input
               className="tool-input tool-input--mono"
               value={src}
@@ -94,6 +97,14 @@ export function IntegralHesaplayici() {
               Bu ifadeyi çözemedim. x^2, sin(x), 1/x gibi yazabilirsin.
             </span>
           </>
+        ) : !showResult ? (
+          <>
+            <span className="tool-result-label">Güvenilir sonuç yok</span>
+            <strong className="tool-result-value tool-result-value--error">—</strong>
+            <span className="tool-result-note">
+              Fonksiyon bu aralıkta tanımsız olabilir veya hesap yeterince hassas olmayabilir. Sınırları kontrol et.
+            </span>
+          </>
         ) : (
           <>
             <span className="tool-result-label">
@@ -104,14 +115,14 @@ export function IntegralHesaplayici() {
               {flipped
                 ? "Sınırlar ters olduğu için sonuç işaret değiştirdi."
                 : Math.abs(value - area) > 1e-6
-                  ? "Eğrinin bir kısmı eksenin altında; işaretli integral alandan farklı."
-                  : "Eğri tamamen eksenin üstünde; integral doğrudan alanı veriyor."}
+                  ? "Eğrinin bir kısmı eksenin altında olduğu için işaretli integral alandan farklı."
+                  : "İşaretli integral ve alan yaklaşık olarak eşit."}
             </span>
           </>
         )
       }
     >
-      {f ? (
+      {showResult ? (
         <>
           <ToolSteps
             rows={[
@@ -121,7 +132,7 @@ export function IntegralHesaplayici() {
               { label: "Aralık genişliği", value: String(round(hi - lo)) },
               {
                 label: "Ortalama değer",
-                value: hi > lo ? String(round(value / (hi - lo))) : "—",
+                value: hi > lo ? String(round(value / (b - a))) : "—",
               },
             ]}
           />

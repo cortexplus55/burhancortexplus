@@ -24,7 +24,11 @@ export type PrepMockResult = {
 type ExamRow = { id: string; title: string | null };
 type AttemptRow = { exam_id: string; score: number | string | null; completed_at: string | null };
 
-const clampPct = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
+/** Postgres numeric notu sayı veya metin gelebilir. Boş not, sıfır puan değildir. */
+export function readMockScore(value: unknown): number | null {
+  const score = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof score === "number" && score >= 0 && score <= 100 ? score : null;
+}
 
 /** Saf birleştirici: deneme başına en son notlanan çözüm, yeniden eskiye. */
 export function mockResultsFromRows(input: {
@@ -34,22 +38,24 @@ export function mockResultsFromRows(input: {
   questionCounts?: Map<string, number>;
 }): PrepMockResult[] {
   const examById = new Map(input.exams.map((exam) => [exam.id, exam]));
-  const latest = new Map<string, AttemptRow>();
+  const latest = new Map<string, { score: number; completed_at: string }>();
   for (const attempt of input.attempts) {
     if (!attempt.completed_at || !examById.has(attempt.exam_id)) continue;
-    const score = Number(attempt.score);
-    if (!Number.isFinite(score)) continue;
+    const score = readMockScore(attempt.score);
+    if (score == null) continue;
     const seen = latest.get(attempt.exam_id);
-    if (!seen || Date.parse(attempt.completed_at) > Date.parse(seen.completed_at ?? "")) latest.set(attempt.exam_id, attempt);
+    if (!seen || Date.parse(attempt.completed_at) > Date.parse(seen.completed_at)) {
+      latest.set(attempt.exam_id, { score, completed_at: attempt.completed_at });
+    }
   }
-  return [...latest.values()]
-    .map((attempt) => ({
-      examId: attempt.exam_id,
-      title: examById.get(attempt.exam_id)?.title?.trim() || "Yazılı deneme",
-      pct: clampPct(Number(attempt.score)),
-      date: attempt.completed_at as string,
-      questions: input.questionCounts?.get(attempt.exam_id) ?? null,
-      href: `/deneme-sinavlari/${input.prepId}/deneme/${attempt.exam_id}/incele`,
+  return [...latest]
+    .map(([examId, attempt]) => ({
+      examId,
+      title: examById.get(examId)?.title?.trim() || "Yazılı deneme",
+      pct: Math.round(attempt.score),
+      date: attempt.completed_at,
+      questions: input.questionCounts?.get(examId) ?? null,
+      href: `/deneme-sinavlari/${input.prepId}/deneme/${examId}/incele`,
     }))
     .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
@@ -76,7 +82,11 @@ export async function loadPrepMockResults(db: SupabaseClient, userId: string, pr
         .eq("user_id", userId)
         .in("exam_id", ids)
         .not("completed_at", "is", null)
+        .not("score", "is", null)
+        .gte("score", 0)
+        .lte("score", 100)
         .order("completed_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(200),
       db.from("practice_exam_questions").select("exam_id").in("exam_id", ids).limit(4000),
     ]);

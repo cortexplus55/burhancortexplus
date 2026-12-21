@@ -104,6 +104,11 @@ export function PrepReviewSession({
       <X className="h-5 w-5" aria-hidden />
     </Link>
   );
+  const notebook = practice && !embedded ? (
+    <Link href="/yanlislarim" prefetch={false} className="cp-review-btn">
+      Tüm yanlışlarımı gör
+    </Link>
+  ) : null;
   const rootClass = embedded ? "cp-review cp-review--embedded" : "cp-review";
 
   if (embedded && (!items.length || finished)) {
@@ -136,6 +141,7 @@ export function PrepReviewSession({
             <Link href={home} className={items.length && left > 0 ? "cp-review-btn" : "cp-review-btn cp-review-btn--primary"}>
               {PREP_REVIEW_COPY.back}
             </Link>
+            {notebook}
           </div>
         </section>
       </div>
@@ -363,6 +369,7 @@ export function PrepReviewSession({
           />
         )}
       </div>
+      {notebook ? <div className="cp-review-actions">{notebook}</div> : null}
     </div>
   );
 }

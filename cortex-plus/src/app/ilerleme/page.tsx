@@ -19,8 +19,8 @@ import { PrepForecastChart } from "@/components/parity/prep-forecast-chart";
 import { IlerlemeNetSection } from "@/components/level-check/ilerleme-net";
 import { loadPrepNet } from "@/lib/mastery-map/net-load";
 import { createServiceClient } from "@/lib/supabase/server";
-import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 import { loadNearestPrepInsights } from "@/lib/learning/prep-insights-load";
+import { readMockScore } from "@/lib/learning/prep-mock-results";
 import { todayKey } from "@/lib/learning/daily-drill";
 import { normalizeLearningRows, type LearningTimeRow } from "@/lib/learning/learning-time";
 import { loadStudentMemory, type StudentMemory } from "@/lib/learning/student-memory";
@@ -93,9 +93,15 @@ export default async function IlerlemePage() {
         .from("practice_exam_attempts")
         .select("score")
         .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
+        // Taslaklar ve notsuz kayıtlar son on denemenin yerini almasın.
+        .not("completed_at", "is", null)
+        .not("score", "is", null)
+        .gte("score", 0)
+        .lte("score", 100)
+        .order("completed_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(10),
-      { data: [] },
+      { data: null },
     ),
     settle<RowsResult<{ topic_label: unknown; severity: unknown; source: unknown }>>(
       "weak_topics",
@@ -149,11 +155,12 @@ export default async function IlerlemePage() {
     .filter((stamp) => stamp && !Number.isNaN(Date.parse(stamp)));
 
   const scores = (attempts.data ?? [])
-    .map((row) => Number(row?.score ?? 0))
-    .filter((score) => Number.isFinite(score) && score > 0);
+    .map((row) => readMockScore(row?.score))
+    .filter((score) => score != null);
   const average = scores.length
     ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length)
     : null;
+  const missingAverage = attempts.data == null ? "Yüklenemedi" : "Ölçülmedi";
 
   const stats = [
     {
@@ -165,8 +172,7 @@ export default async function IlerlemePage() {
     { label: "Kart seti", value: flashcards.count ?? 0, href: "/flashcardlar" },
     {
       label: "Deneme ortalaması",
-      value: average ?? 0,
-      suffix: average ? "/100" : "",
+      value: average == null ? missingAverage : `${formatNumber(average)}/100`,
       href: "/deneme-sinavlari",
     },
   ];
@@ -230,7 +236,9 @@ export default async function IlerlemePage() {
             variant="parity"
             icon={TrendingUp}
             title="Henüz ilerleme verin yok"
-            description="Sohbet, quiz veya deneme ile çalışmaya başladığında özet burada görünür."
+            description={attempts.data == null
+              ? "Deneme sonuçların yüklenemedi. Sayfayı yenileyerek tekrar deneyebilirsin."
+              : "Deneme ortalaman henüz ölçülmedi. Sohbet, test veya denemeyle başladığında özetin burada görünür."}
             actionHref="/deneme-sinavlari"
             actionLabel="Deneme çöz"
           />
@@ -254,8 +262,7 @@ export default async function IlerlemePage() {
               >
                 <p className="text-xs text-[var(--cs-muted)]">{stat.label}</p>
                 <p className="mt-1 text-2xl font-semibold text-[var(--cs-text)]">
-                  {formatNumber(stat.value)}
-                  {stat.suffix ?? ""}
+                  {typeof stat.value === "number" ? formatNumber(stat.value) : stat.value}
                 </p>
                 <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[var(--cx-text-brand)]">
                   Detaya git

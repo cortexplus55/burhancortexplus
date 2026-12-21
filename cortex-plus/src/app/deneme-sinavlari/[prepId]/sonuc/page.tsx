@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { readMockScore } from "@/lib/learning/prep-mock-results";
 import { mockElapsedLabel } from "@/lib/learning/mock-exam/time-limit";
 import { notFound } from "next/navigation";
 import { ArrowRight, BookOpen, ListChecks, RotateCcw } from "lucide-react";
@@ -48,59 +49,63 @@ export default async function ExamPrepSonucPage({
 
   type AttemptRow = {
     id: string;
-    score: number | null;
+    score: number | string | null;
     analysis: string | null;
     topic_report: unknown;
     exam_id: string;
     completed_at?: string | null;
     duration_seconds?: number | null;
+    practice_exams: { started_at: string | null };
   };
 
-  let attempt: AttemptRow | null = null;
-
-  if (query.examId) {
-    const { data } = await supabase
-      .from("practice_exam_attempts")
-      .select("id, score, analysis, topic_report, exam_id, completed_at, duration_seconds")
-      .eq("exam_id", query.examId)
-      .eq("user_id", user.id)
-      .not("completed_at", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    attempt = (data as AttemptRow | null) ?? null;
+  // Önce öğrencinin bu hazırlığa bağlı sınavlarını süz. Başka bir deneme
+  // açıkça istenmişse onu son denemeyle değiştirme.
+  const attempts = supabase
+    .from("practice_exam_attempts")
+    .select("id, score, analysis, topic_report, exam_id, completed_at, duration_seconds, practice_exams!inner(started_at)")
+    .eq("user_id", user.id)
+    .eq("practice_exams.user_id", user.id)
+    .eq("practice_exams.exam_prep_id", prepId)
+    .not("completed_at", "is", null);
+  if (query.examId !== undefined) {
+    attempts.eq("exam_id", query.examId);
+  } else {
+    attempts.not("score", "is", null).gte("score", 0).lte("score", 100);
   }
-
-  if (!attempt) {
-    const { data } = await supabase
-      .from("practice_exam_attempts")
-      .select("id, score, analysis, topic_report, exam_id, completed_at, duration_seconds")
-      .eq("user_id", user.id)
-      .not("completed_at", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    // prep'e bağlı son deneme
-    if (data) {
-      const { data: exam } = await supabase
-        .from("practice_exams")
-        .select("id")
-        .eq("id", data.exam_id)
-        .eq("exam_prep_id", prepId)
-        .maybeSingle();
-      if (exam) attempt = data as AttemptRow;
-    }
-  }
+  const { data: attempt, error } = await attempts
+    .order("completed_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle<AttemptRow>();
 
   // ?score= yok sayılır — yalnız DB
-  const scoreNum = attempt?.score != null ? Number(attempt.score) : null;
+  const scoreNum = attempt ? readMockScore(attempt.score) : null;
+  if (error || !attempt || scoreNum == null) {
+    const message = error
+      ? "Deneme sonucu şu anda yüklenemiyor."
+      : !attempt && query.examId !== undefined
+        ? "Bu deneme bulunamadı."
+        : "Ölçülmedi. Henüz bir puan yok.";
+    return (
+      <ParitySorShell {...shell}>
+        <div className="mx-auto max-w-xl px-4 py-16 text-center">
+          <p className="text-[color:var(--cp-muted)]">{message}</p>
+          <Link href={`/deneme-sinavlari/${prepId}`} className="mt-4 inline-flex items-center gap-1 text-sm text-action">
+            <CtaArrow direction="back" />
+            Çalışma yoluna dön
+          </Link>
+        </div>
+      </ParitySorShell>
+    );
+  }
+
   const target = prep.target_score != null ? Number(prep.target_score) : null;
-  const band = scoreBandLabel(scoreNum ?? 0, target);
+  const band = scoreBandLabel(scoreNum, target);
 
   let topicReport: MockTopicReportRow[] = [];
-  if (Array.isArray(attempt?.topic_report)) {
-    topicReport = attempt!.topic_report as MockTopicReportRow[];
-  } else if (attempt?.analysis) {
+  if (Array.isArray(attempt.topic_report)) {
+    topicReport = attempt.topic_report as MockTopicReportRow[];
+  } else if (attempt.analysis) {
     try {
       const parsed = JSON.parse(attempt.analysis) as { topicReport?: MockTopicReportRow[] };
       if (Array.isArray(parsed.topicReport)) topicReport = parsed.topicReport;
@@ -109,27 +114,10 @@ export default async function ExamPrepSonucPage({
     }
   }
 
-  const { data: examRow } = attempt?.exam_id
-    ? await supabase
-        .from("practice_exams")
-        .select("id, duration_minutes, started_at, deadline_at")
-        .eq("id", attempt.exam_id)
-        .maybeSingle()
-    : { data: null };
-
-  const { count: reviewCount } = attempt
-    ? await supabase
-        .from("practice_exam_item_reviews")
-        .select("id", { count: "exact", head: true })
-        .eq("attempt_id", attempt.id)
-    : { count: 0 };
-
-  const { data: reviews } = attempt
-    ? await supabase
-        .from("practice_exam_item_reviews")
-        .select("question_id, is_correct, verdict")
-        .eq("attempt_id", attempt.id)
-    : { data: [] };
+  const { data: reviews, count: reviewCount } = await supabase
+    .from("practice_exam_item_reviews")
+    .select("question_id, is_correct, verdict", { count: "exact" })
+    .eq("attempt_id", attempt.id);
   // Soru sırası yalnız yeni görünümde (soru başına çubuk); bayrak kapalıyken sorgu yok.
   const { data: questionOrder } =
     deneme && attempt?.exam_id
@@ -146,20 +134,6 @@ export default async function ExamPrepSonucPage({
     report: topicReport,
     wrongCount: Math.max(0, wrong),
   });
-
-  if (!attempt) {
-    return (
-      <ParitySorShell {...shell}>
-        <div className="mx-auto max-w-xl px-4 py-16 text-center">
-          <p className="text-[color:var(--cp-muted)]">Bu deneme bulunamadı.</p>
-          <Link href={`/deneme-sinavlari/${prepId}`} className="mt-4 inline-flex items-center gap-1 text-sm text-action">
-            <CtaArrow direction="back" />
-            Çalışma yoluna dön
-          </Link>
-        </div>
-      </ParitySorShell>
-    );
-  }
 
   const ringColor =
     band.tone === "success"
@@ -186,7 +160,7 @@ export default async function ExamPrepSonucPage({
           {deneme ? (
             <ExamResultV2
               prepId={prepId}
-              examId={attempt.exam_id as string}
+              examId={attempt.exam_id}
               title={`${prep.title} · yazılı deneme`}
               score={scoreNum}
               bar={examResultBar(
@@ -221,12 +195,12 @@ export default async function ExamPrepSonucPage({
                   strokeWidth="8"
                   strokeLinecap="round"
                   strokeDasharray={`${2 * Math.PI * 52}`}
-                  strokeDashoffset={`${2 * Math.PI * 52 * (1 - Math.min(100, scoreNum ?? 0) / 100)}`}
+                  strokeDashoffset={`${2 * Math.PI * 52 * (1 - Math.min(100, scoreNum) / 100)}`}
                   style={{ transition: "stroke-dashoffset 600ms var(--pm-ease, ease)" }}
                 />
               </svg>
               <div>
-                <div className="text-5xl font-bold tabular-nums">{scoreNum ?? "—"}</div>
+                <div className="text-5xl font-bold tabular-nums">{scoreNum}</div>
                 <div className="text-sm text-[color:var(--cp-muted)]">/ 100 puan</div>
               </div>
             </div>
@@ -252,7 +226,7 @@ export default async function ExamPrepSonucPage({
               [
                 "Harcanan süre",
                 mockElapsedLabel(
-                  examRow?.started_at as string | null | undefined,
+                  attempt.practice_exams.started_at,
                   attempt.completed_at,
                   attempt.duration_seconds ?? null,
                 ),
@@ -293,7 +267,7 @@ export default async function ExamPrepSonucPage({
                           {row.correct}/{row.total} · %{row.percent}
                         </span>
                         <Link
-                          href={`/deneme-sinavlari/${prepId}/deneme/${attempt!.exam_id}/incele?topic=${encodeURIComponent(row.topicLabel)}`}
+                          href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele?topic=${encodeURIComponent(row.topicLabel)}`}
                           className="exam-result-topic-link text-[color:var(--cp-muted)]"
                           aria-label={`${row.topicLabel} incele`}
                         >

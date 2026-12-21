@@ -2,10 +2,19 @@ import { describe, expect, it } from "vitest";
 import { parabolaAt, quadrantOf, scoreCellPlacement, trigAt } from "@/lib/lab/simulations";
 
 describe("simülasyon matematiği", () => {
-  it("90° sin 1, cos ~0, 2. bölge", () => {
-    const t = trigAt(90);
-    expect(t.sin).toBeCloseTo(1, 5);
-    expect(t.cos).toBeCloseTo(0, 5);
+  it.each([
+    [0, 1, 0, 0], [90, 0, 1, null], [180, -1, 0, 0], [270, 0, -1, null],
+    [360, 1, 0, 0], [-90, 0, -1, null], [450, 0, 1, null],
+  ] as const)("%i° eksen üzerindedir, bir bölgeye girmez", (deg, cos, sin, tan) => {
+    expect(quadrantOf(deg)).toBeNull();
+    expect(trigAt(deg)).toMatchObject({ quadrant: null, cos, sin, tan });
+  });
+
+  it("eksene komşu açıların iki tarafını ayırır", () => {
+    for (const [deg, left, right] of [[0, 4, 1], [90, 1, 2], [180, 2, 3], [270, 3, 4], [360, 4, 1]] as const) {
+      expect(quadrantOf(deg - 0.001)).toBe(left);
+      expect(quadrantOf(deg + 0.001)).toBe(right);
+    }
     expect(quadrantOf(120)).toBe(2);
   });
 

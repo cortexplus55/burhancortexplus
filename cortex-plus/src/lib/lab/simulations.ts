@@ -5,31 +5,28 @@ export function degToRad(deg: number): number {
 }
 
 export function wrapDegrees(deg: number): number {
-  const n = ((deg % 360) + 360) % 360;
-  return n === 0 && deg < 0 ? 0 : n;
+  const n = deg % 360;
+  return n === 0 ? 0 : n < 0 ? n + 360 : n;
 }
 
-export function quadrantOf(deg: number): 1 | 2 | 3 | 4 {
+export function quadrantOf(deg: number): 1 | 2 | 3 | 4 | null {
   const d = wrapDegrees(deg);
+  if (!Number.isFinite(d) || d % 90 === 0) return null;
   if (d < 90) return 1;
   if (d < 180) return 2;
   if (d < 270) return 3;
   return 4;
 }
 
-export function quadrantSigns(q: 1 | 2 | 3 | 4): { sin: "+" | "-"; cos: "+" | "-"; tan: "+" | "-" } {
-  if (q === 1) return { sin: "+", cos: "+", tan: "+" };
-  if (q === 2) return { sin: "+", cos: "-", tan: "-" };
-  if (q === 3) return { sin: "-", cos: "-", tan: "+" };
-  return { sin: "-", cos: "+", tan: "-" };
-}
-
-export function trigAt(deg: number): { sin: number; cos: number; tan: number | null; rad: number; quadrant: 1 | 2 | 3 | 4 } {
-  const rad = degToRad(deg);
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const tan = Math.abs(cos) < 1e-10 ? null : sin / cos;
-  return { sin, cos, tan, rad, quadrant: quadrantOf(deg) };
+export function trigAt(deg: number) {
+  const d = wrapDegrees(deg);
+  const rad = degToRad(d);
+  // Eksenlerde yuvarlama hatasına göre işaret verme. Hemen yanındaki açıyı
+  // da eksene yuvarlama, tanjant yalnızca y ekseninde tanımsızdır.
+  const cos = d === 90 || d === 270 ? 0 : Math.cos(rad);
+  const sin = d === 0 || d === 180 ? 0 : Math.sin(rad);
+  const tan = cos === 0 ? null : sin === 0 ? 0 : sin / cos;
+  return { sin, cos, tan, rad: degToRad(deg), quadrant: quadrantOf(deg) };
 }
 
 export function parabolaAt(a: number, b: number, c: number): {
