@@ -37,11 +37,11 @@ export async function postStudio<T>(
 ): Promise<
   | { paywall: true; code?: string }
   | { ok: true; data: T }
-  | { ok: false; error: string }
+  | { ok: false; error: string; code?: string; refunded?: boolean }
 > {
   try {
     // Üretim düşünce bir kez kendiliğinden yeniden (19 Ekim 2026, "üretilemedi" görülmesin).
-    const { res, data: payload } = await postJsonWithRetry<T & { error?: string; code?: string }>(url, () => body, {
+    const { res, data: payload } = await postJsonWithRetry<T & { error?: string; code?: string; refunded?: boolean }>(url, () => body, {
       signal: options.signal,
     });
     /*
@@ -51,7 +51,7 @@ export async function postStudio<T>(
       kullanıcıya "kredin yetmiyor" denirdi — kredi alsa da açılmayan bir kapı.
     */
     if (res.status === 402) return { paywall: true, code: payload.code };
-    if (!res.ok) return { ok: false, error: payload.error ?? "İşlem tamamlanamadı." };
+    if (!res.ok) return { ok: false, code: payload.code, refunded: payload.refunded === true, error: payload.error ?? "İşlem tamamlanamadı." };
     onGenerationSucceeded();
     // Araçlar'ın her çıktısı aynı süzgeçten (29 Ekim 2026): kart, önerme, sözlü ve podcast metni.
     return { ok: true, data: studentOutputPayload(payload) };

@@ -71,6 +71,7 @@ export type GenerationWaitCardProps = {
   reviewPrepId?: string | null;
   /** Hata: kart hata ekranına döner. */
   failed?: string | null;
+  failedTitle?: string;
   /** Hata kredi iadesiyle bittiyse "Kredin iade edildi." */
   refunded?: boolean;
   /** Ek durum notu (ör. üretim yuvaları dolu: "sıradasın"). */
@@ -111,6 +112,7 @@ export function GenerationWaitCard({
   slow,
   warnSlow = true,
   failed = null,
+  failedTitle = GENERATION_WAIT_COPY.failedTitle,
   refunded = false,
   note = null,
   stepsSlot,
@@ -146,7 +148,7 @@ export function GenerationWaitCard({
   if (failed) {
     return (
       <div className={cn("gw-card gw-card--failed", className)} role="alert">
-        <Heading className="gw-title">{GENERATION_WAIT_COPY.failedTitle}</Heading>
+        <Heading className="gw-title">{failedTitle}</Heading>
         <p className="gw-lead">{failed}</p>
         {refunded ? <p className="gw-refund">{GENERATION_WAIT_COPY.refunded}</p> : null}
         <div className="gw-actions">

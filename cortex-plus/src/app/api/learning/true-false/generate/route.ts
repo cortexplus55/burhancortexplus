@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
-import { runWithTeacherModel } from "@/lib/learning/teacher-engine-run";
+import { runStudioDeck } from "@/lib/learning/studio-deck";
 import { teacherTrueFalseLoop, type TrueFalseItem } from "@/lib/learning/teacher-practice";
 import { sameTrueFalseFact } from "@/lib/learning/true-false-quality";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
@@ -25,15 +25,11 @@ function takeMixed(items: TrueFalseItem[], count: number): TrueFalseItem[] | nul
   return picked.length === count ? picked : null;
 }
 
-/** Ek turların süre bütçesi: bu süreden sonra yeni tur başlamaz, eldeki set teslim edilir. */
+/** Ek turların süre bütçesi: bu süreden sonra yeni tur başlamaz. */
 const TF_EXTRA_ROUND_BUDGET_MS = 75_000;
 
-/** Eksik teslimin tabanı: istenenin yarısı, en az dört önerme. */
-function trueFalseFloor(count: number): number {
-  return Math.max(4, Math.ceil(count / 2));
-}
-
 const bodySchema = z.object({
+  requestId: z.string().uuid().optional(),
   topic: z.string().min(3).max(300),
   /** Öğrenci 8 / 12 / 16 seçer (19 Ekim 2026; önce hep 8). */
   count: z.number().int().min(4).max(20).default(8),
@@ -75,12 +71,11 @@ export async function POST(request: Request) {
     ? await loadStudioPreviousQuestions(service, { userId, kind: "quiz", setIds: parsedBody.data.previousSetIds })
     : [];
 
-  const outcome = await runWithTeacherModel(service, {
-    userId,
+  const outcome = await runStudioDeck(service, {
+    userId, topic, topics, count, documentId,
+    requestId: parsedBody.data.requestId,
+    previousSetIds: parsedBody.data.previousSetIds,
     actionCode: "TRUE_FALSE_GENERATE",
-    idempotencyKey: `studio-tf:${userId}:${crypto.randomUUID()}`,
-    label: "studio_true_false",
-    topic,
     work: async (ask, started) => {
       const run = (want: number) => teacherTrueFalseLoop(
         ask,
@@ -109,49 +104,29 @@ export async function POST(request: Request) {
           items = [...items, item];
         }
       }
-      // İstek düşmez (19 Ekim 2026): sayı dolmadıysa eldeki karışık set teslim edilir (en az yarısı ve dört önerme).
-      const partial = Math.min(items.length, count);
-      const delivered = takeMixed(items, count) ?? (partial >= trueFalseFloor(count) ? takeMixed(items, partial) : null);
+      const delivered = takeMixed(items, count);
       const log = { kept: delivered?.length ?? items.length, rejected: loop.rejected.length, rounds: loop.rounds, mixed: Boolean(delivered), tries };
       return delivered
-        ? { ok: true as const, result: delivered, log }
+        ? { ok: true as const, result: delivered.map((item) => ({
+            front: item.text, back: item.explanation, correct: item.correct, correctedStatement: item.correctedStatement,
+          })), log }
         : { ok: false as const, reasons: loop.rejected.slice(0, 4).map((row) => row.problems[0] ?? "sorun"), log };
     },
   });
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
-
-  const title = topic;
-  const { data: quiz } = await service
-    .from("quizzes")
-    .insert({ user_id: userId, title, ...(documentId ? { document_id: documentId } : {}) })
-    .select("id")
-    .single();
-
-  if (quiz) {
-    await service.from("quiz_questions").insert(
-      outcome.result.map((item, index) => ({
-        quiz_id: quiz.id,
-        question_text: item.text,
-        options: ["Doğru", "Yanlış"],
-        correct_answer: item.correct ? "Doğru" : "Yanlış",
-        explanation: item.explanation || null,
-        sort_order: index,
-      })),
-    );
-  }
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, "extra" in outcome ? outcome.extra : {});
 
   return NextResponse.json({
-    quizId: quiz?.id ?? null,
-    title,
+    quizId: outcome.setId,
+    title: topic,
     requested: count,
     source: documentId
       ? { kind: "document", documentId, fileName: source.fileName, wholeDocument: source.wholeDocument, matched: source.matched }
       : { kind: "topic" },
-    items: outcome.result.map((item, index) => ({
-      id: `${quiz?.id ?? "tf"}-${index}`,
-      text: item.text,
+    items: outcome.cards.map((item, index) => ({
+      id: `${outcome.setId}-${index}`,
+      text: item.front,
       correct: item.correct,
-      explanation: item.explanation,
+      explanation: item.back,
       correctedStatement: item.correctedStatement,
     })),
   });
