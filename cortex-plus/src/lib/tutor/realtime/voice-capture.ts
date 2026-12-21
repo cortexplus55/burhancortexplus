@@ -1,12 +1,12 @@
 import { REALTIME_PTT_MIN_MS, VOICE_PTT_TAIL_MS } from "@/lib/tutor/realtime/config";
-import { ECHO_MIN_SPEECH_MS, EnergyVad, encodeWav, rmsOf, VAD_PREFIX_MS } from "@/lib/tutor/realtime/voice-vad";
+import { ECHO_MIN_SPEECH_MS, EnergyVad, encodeWav, hasSpeechEdge, rmsOf, VAD_PREFIX_MS } from "@/lib/tutor/realtime/voice-vad";
 
 /*
   Mikrofondan söz yakalama (4 Aralık 2026, yazı tabanlı ses motoru). Mikrofon her zaman yankı giderme, gürültü
   bastırma ve otomatik kazançla açılır (`MIC_CONSTRAINTS`).
 
-  Serbest konuşma ("vad"): istemcinin VAD'ı sözü bulur; söz başlayınca öncesindeki 450 ms (baş payı) da kayda girer,
-  en çok 1100 ms sessizlikte söz biter (sondaki sessizlik kırpılır) ve 16 kHz WAV olarak çağırana verilir. Öğretmen konuşurken
+  Serbest konuşma ("vad"): söz algılanınca önceki 450 ms de kayda girer. Sınırda hece varsa bu pay en çok 1 saniyedir.
+  Sessizlikte söz tamamlanır ve sonundaki sessizlik kırpılarak 16 kHz WAV oluşturulur. Öğretmen konuşurken
   (`setEcho(true)`) eşik yükselir: hoparlör sesi sözü tetiklemez; gerçek söz tetikler ve öğretmen susturulur.
 
   Bas-Konuş ("ptt"): tuşa basılı değilken HİÇBİR kare saklanmaz (halka arabelleği de yok; çağıran mikrofon izini de
@@ -33,13 +33,33 @@ export type CaptureCallbacks = {
   onDiscard?: () => void;
 };
 
-type Frame = { samples: Float32Array; start: number; end: number };
+type Frame = { samples: Float32Array; start: number; end: number; echo: boolean };
 
 /** Bir söz en çok bu kadar sürer (uzun konuşma parça parça gönderilir). */
 export const CAPTURE_MAX_SEGMENT_MS = 45_000;
 /** Sondaki sessizlikten kayda kalan pay. */
 const TRAILING_KEEP_MS = 300;
-const RING_MS = VAD_PREFIX_MS + ECHO_MIN_SPEECH_MS + 100;
+const MAX_LEAD_MS = 1_000;
+const RING_MS = MAX_LEAD_MS + ECHO_MIN_SPEECH_MS + 100;
+
+function captureStart(ring: Frame[], start: number): number {
+  const normal = start - VAD_PREFIX_MS;
+  // Sınırdaki ilk heceye de aynı baş payını tanı. Önceki sözün,
+  // öğretmen sesinin veya kapalı mikrofonun gerisine geçme.
+  let from = normal;
+  for (let i = ring.length - 1; i >= 0; i--) {
+    const frame = ring[i]!;
+    if (frame.echo) return Math.max(from, Math.min(normal, frame.end));
+    if (frame.end < start - MAX_LEAD_MS) break;
+    if (frame.start > normal + 250 || frame.end < normal - 350) continue;
+    if (hasSpeechEdge(frame.samples, rmsOf(frame.samples), frame.end - frame.start)) {
+      from = Math.max(start - MAX_LEAD_MS, Math.min(from, frame.start - VAD_PREFIX_MS));
+    }
+  }
+  return from;
+}
+
+const MAX_MIC_GAIN = 8;
 
 export class CaptureCore {
   mode: "vad" | "ptt" = "vad";
@@ -53,6 +73,7 @@ export class CaptureCore {
   private pttStart = 0;
   private pttAudible = false;
   private readonly vad = new EnergyVad();
+  private liveGain = MAX_MIC_GAIN;
   private level = 0;
   private frameTime: number | null = null;
 
@@ -146,7 +167,7 @@ export class CaptureCore {
   private processFrame(samples: Float32Array, now: number): void {
     if (this.muted) return;
     const durationMs = (samples.length / this.sampleRate) * 1000;
-    const frame: Frame = { samples, start: now - durationMs, end: now };
+    const frame: Frame = { samples, start: now - durationMs, end: now, echo: this.echo };
     const rms = rmsOf(samples);
     this.level = Math.min(1, Math.sqrt(rms * 4));
     if (this.mode === "ptt") {
@@ -159,20 +180,31 @@ export class CaptureCore {
     }
     this.ring.push(frame);
     while (this.ring.length && this.ring[0]!.end < now - RING_MS) this.ring.shift();
-    const event = this.vad.frame(rms, durationMs, now, { echo: this.echo });
+    const event = this.vad.frame(rms, durationMs, now, { echo: this.echo, samples });
     if (this.segment) this.segment.push(frame);
     if (event?.type === "start") {
-      // Baş payı: sözün başlangıcından 450 ms öncesinden itibaren arabellek kayda girer.
-      const from = event.at - VAD_PREFIX_MS;
+      // Araya girerken hoparlörden gelen sesi fazladan alma.
+      const from = this.echo ? event.at - VAD_PREFIX_MS : captureStart(this.ring, event.at);
       this.segment = this.ring.filter((entry) => entry.end > from);
       this.segmentStart = event.at;
+      this.liveGain = MAX_MIC_GAIN;
       this.callbacks.onSpeechStart(event.at);
       this.sendLive(this.segment, 0);
       return;
     }
     if (this.segment && !event) this.sendLive([frame], this.vad.pauseMs);
     if (event?.type === "end" && this.segment) {
-      const keepUntil = event.lastVoiceAt + TRAILING_KEEP_MS;
+      let keepUntil = event.lastVoiceAt + TRAILING_KEEP_MS;
+      // Canlı akışa ulaşan zayıf son heceyi dosya yedeğinden kırpma.
+      // Sadece zaten alınan ses incelenir, ek bekleme yok.
+      for (let i = this.segment.length - 1; i >= 0; i--) {
+        const tail = this.segment[i]!;
+        if (tail.start <= keepUntil - 150 || tail.echo) break;
+        if (hasSpeechEdge(tail.samples, rmsOf(tail.samples), tail.end - tail.start)) {
+          keepUntil = tail.end + TRAILING_KEEP_MS;
+          break;
+        }
+      }
       const frames = this.segment.filter((entry) => entry.start <= keepUntil);
       this.segment = null;
       this.ring = [];
@@ -182,6 +214,8 @@ export class CaptureCore {
     if (this.segment && now - this.segmentStart > CAPTURE_MAX_SEGMENT_MS) {
       const frames = this.segment;
       this.segment = null;
+      // Gönderilen son hece, sonraki parçanın başına tekrar eklenmesin.
+      this.ring = [];
       this.vad.reset();
       this.emit(frames, this.segmentStart, now, "vad");
     }
@@ -190,6 +224,9 @@ export class CaptureCore {
   private sendLive(frames: Frame[], pauseMs: number): void {
     if (!this.callbacks.onSpeechAudio) return;
     const pcm = encodeWav(frames.map(entry => entry.samples), this.sampleRate, 24_000);
+    // Akış da son WAV gibi kısık sözü yükseltir. Kazanç söz boyunca yalnız
+    // azalabilir, hece aralarında gürültüyü tekrar yükseltmez. VAD ham sesi ölçer.
+    this.liveGain = liftQuietWav(pcm, this.liveGain);
     this.callbacks.onSpeechAudio(pcm.subarray(44), pauseMs);
   }
 
@@ -215,19 +252,21 @@ export class CaptureCore {
   }
 }
 
-/** Yalnız gönderilecek PCM verisini yükselt. Tek kazanç tüm söze uygulanır, tepe değeri aşılmaz. */
-function liftQuietWav(wav: Uint8Array): void {
+/** Yalnız gönderilecek PCM verisini yükselt. Tüm paket için tek, tepeyle sınırlı kazanç. */
+function liftQuietWav(wav: Uint8Array, maxGain = MAX_MIC_GAIN): number {
+  if (maxGain <= 1) return 1;
   const pcm = new DataView(wav.buffer, wav.byteOffset + 44, wav.byteLength - 44);
   let peak = 0;
   for (let i = 0; i < pcm.byteLength; i += 2) {
     peak = Math.max(peak, Math.abs(pcm.getInt16(i, true)));
-    if (peak >= 14_000) return;
+    if (peak >= 14_000) return 1;
   }
-  if (!peak) return;
-  const gain = Math.min(8, 14_000 / peak);
+  if (!peak) return maxGain;
+  const gain = Math.min(maxGain, 14_000 / peak);
   for (let i = 0; i < pcm.byteLength; i += 2) {
     pcm.setInt16(i, Math.round(pcm.getInt16(i, true) * gain), true);
   }
+  return gain;
 }
 
 export type VoiceCapture = {

@@ -1,4 +1,6 @@
 import { unclearDeckRequest, deckIssue, readDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
+import type { VoiceSource } from "./voice-source";
+import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
 import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
 import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
 import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
@@ -21,6 +23,7 @@ import {
 import { classifyHeard, type HeardVerdict } from "@/lib/tutor/realtime/listen-guard";
 import { SpokenTextStream } from "@/lib/tutor/realtime/spoken-text";
 import {
+  asksSelectedNotes,
   directVoiceExplanation,
   groundingBlock,
   planGrounding,
@@ -52,6 +55,7 @@ import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from
 
 export type VoiceTurnInput = {
   kind: VoiceTurnKind;
+  source?: VoiceSource;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
   audioParts: File[];
@@ -108,7 +112,7 @@ export type VoiceTurnDeps = {
     usage?: { model: string; tokensIn: number; tokensOut: number }[];
   }>;
   filler: (input: { text: string; voice: RealtimeVoiceId; speed: number }) => Promise<string | null>;
-  searchDocuments: (query: string, signal: AbortSignal) => Promise<DocumentSnippet[]>;
+  searchDocuments: (query: string, signal: AbortSignal, documentIds?: string[]) => Promise<DocumentSnippet[]>;
   searchWeb: (query: string, signal: AbortSignal) => Promise<WebFinding | null>;
   ttsModel: string;
   /** Gider satırı (kredi düşmez; yanıttan sonra yazılır). */
@@ -429,33 +433,71 @@ export async function runVoiceTurn(
       .catch(() => undefined);
   };
   const plan = planGrounding({ text: userText, uncertain });
+  const { source } = input;
+  const askedForNotes = plan.documents;
+  const requireNotes = source?.mode === "only" || Boolean(source && askedForNotes && onlySpokenNotes(userText));
+  if (requireNotes || (source?.mode === "mixed" && source.documentIds.length &&
+      !input.imageDataUrl && asksSelectedNotes(userText))) plan.documents = true;
+  if (source && plan.documents && (source.mode === "general" || !source.documentIds.length)) {
+    speak("Bu görüşmede bir belge seçili değil. Notunu seçip tekrar sorabilir misin?");
+    await finish(spoken.join(" "));
+    return;
+  }
+  const last = input.history.at(-1) ?? input.seedHistory.at(-1);
+  const lastReply = !input.imageDataUrl && last?.role === "assistant" && input.history.at(-2) === previous
+    ? last.text : undefined;
+  const selection = source && plan.documents ? selectSpokenNotes(userText, source, previous?.text, lastReply) : null;
+  if (selection?.clarification) {
+    speak(selection.clarification);
+    await finish(spoken.join(" "));
+    return;
+  }
+  const notesOnly = requireNotes || Boolean(selection?.followUp && previous && onlySpokenNotes(previous.text));
+  if (notesOnly || selection?.named || (source && askedForNotes && asksSelectedNotes(userText))) plan.web = false;
   let grounding: GroundingResult | null = null;
   if (plan.documents || plan.web) {
     startResearch();
     const groundStarted = deps.now();
-    grounding = await runGrounding(plan, deps, { query: userText, signal, timeoutMs: deps.groundingTimeoutMs });
+    grounding = await runGrounding(plan, {
+      now: deps.now,
+      searchWeb: deps.searchWeb,
+      searchDocuments: (query, abort) => deps.searchDocuments(
+        selection?.followUp && previous ? previous.text + " " + query : query, abort, selection?.ids,
+      ),
+    }, { query: userText, signal, timeoutMs: deps.groundingTimeoutMs });
     timing.groundingMs = deps.now() - groundStarted;
     if (grounding.documents.length) timing.grounded.push("documents");
     if (grounding.web) timing.grounded.push("web");
     if (grounding.web) deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
     if (!live()) return;
     send({ t: "status", status: "answering" });
+    // Eşleşme yoksa modelin hafızasından, web'den veya başka bir nottan
+    // cevap üretip bunu belgeye atfetmesine fırsat verme.
+    const missingNamed = selection?.named && selection.ids.some(id =>
+      !grounding?.documents.some(doc => doc.documentId === id));
+    if (source && (missingNamed || ((notesOnly || askedForNotes) && !grounding.documents.length))) {
+      speak("Seçtiğin kaynakta bunu doğrulayamadım. İlgili sayfayı söyler misin?");
+      await finish(spoken.join(" "));
+      return;
+    }
   }
 
   /* --- 3. Cevap (akış) + 4. cümle cümle seslendirme --------------------------------------------------------------- */
-  const last = input.history.at(-1) ?? input.seedHistory.at(-1);
   const directExplanation = !input.imageDataUrl && !grounding &&
     directVoiceExplanation(userText, last?.role === "assistant" ? last.text : undefined);
+  // Kaynağı daraltınca önceki dosyanın sayıları yeni alıntının yanına taşınmasın.
+  const isolate = selection?.named || (source?.mode === "mixed" && !plan.documents &&
+    (independentVoiceQuestion(userText) || /genel olarak|genel bilgi/iu.test(userText)));
   const messages = buildVoiceMessages({
     instructions: directExplanation
       ? input.instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
       : input.instructions,
-    seedHistory: input.seedHistory,
-    history: input.history,
+    seedHistory: isolate ? [] : input.seedHistory,
+    history: selection?.followUp && previous ? [previous] : isolate ? [] : input.history,
     userText,
     uncertain,
     imageDataUrl: input.imageDataUrl,
-    grounding: groundingBlock(grounding),
+    grounding: groundingBlock(grounding, notesOnly),
   });
   const stream = new SpokenTextStream();
   const held: string[] = [];
@@ -508,7 +550,9 @@ export async function runVoiceTurn(
         field.replace(/^\$|\$$/gu, "").split(/\n|(?<=[.!?;])\s+/u).some(part => checkSpokenClaim(part).text !== part))) continue;
       // A match is not proof that every statement in the answer is supported.
       // No model-supplied filenames or page guesses. Never expose snippets or links.
-      const doc = grounding?.documents[0];
+      // Birden çok dosya geldiğinde tek eşleşmeyi tüm cevabın kaynağı gibi gösterme.
+      const docs = grounding?.documents ?? [];
+      const doc = new Set(docs.map(item => item.documentId ?? item.documentName)).size === 1 ? docs[0] : undefined;
       const name = doc?.documentName.split(/[\\/]/).pop()?.replace(/[\p{C}]/gu, "").trim().slice(0, 80);
       const page = doc?.pageNumber;
       if (name && !impersonates(name, character)) {
@@ -542,7 +586,7 @@ export async function runVoiceTurn(
   };
 
   // Önceden web'e bakılmadıysa öğretmen tanımadığı terim için aracı çağırabilir.
-  const toolsAllowed = !plan.web && !directExplanation;
+  const toolsAllowed = !plan.web && !directExplanation && !plan.documents && !notesOnly;
   let answered = false;
   for (let attempt = 1; attempt <= 2 && !answered; attempt += 1) {
     try {

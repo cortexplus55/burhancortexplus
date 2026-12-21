@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIVE_MODELS, liveModel } from "@/lib/ai/model-retirement";
 import { speakText, speechModel, type SpeakInput } from "@/lib/ai/speech";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
-import { searchDocumentChunks } from "@/lib/rag/pipeline";
+import { searchDocumentChunksAcross } from "@/lib/rag/pipeline";
 import { verbalizeAcademicTextForTurkishSpeech } from "@/lib/speech/academic-to-turkish-speech";
 import { VOICE_TTS_FORMAT, type RealtimeVoiceId } from "@/lib/tutor/realtime/config";
 import type { DocumentSnippet, WebFinding } from "@/lib/tutor/realtime/voice-grounding";
@@ -84,14 +84,23 @@ export function fillerAudio(
   return memo;
 }
 
-/** Öğrencinin kendi belgelerinde arama (mevcut RAG; sahiplik `match_document_chunks`'ta öğrenci kimliğiyle). */
+/** Yalnız oturumdaki dosyalar. RPC her dosyanın sahipliğini ve silinme durumunu yeniden denetler. */
 export async function searchVoiceDocuments(
   service: SupabaseClient,
   userId: string,
   query: string,
+  documentIds: string[] = [],
 ): Promise<DocumentSnippet[]> {
-  const matches = await searchDocumentChunks(service, userId, query, 4, { minSimilarity: 0.3 });
-  return matches.map((match) => ({ documentName: match.documentName, pageNumber: match.pageNumber, content: match.content }));
+  if (!documentIds.length) return [];
+  const matches = await searchDocumentChunksAcross(service, userId, query, documentIds, {
+    limit: 4, perDocument: 4, minSimilarity: 0.3,
+  });
+  return matches.filter(match => documentIds.includes(match.documentId)).map(match => ({
+    documentId: match.documentId,
+    documentName: match.documentName.split(/[\\/]/).pop() || "Belge",
+    pageNumber: match.pageNumber,
+    content: match.content,
+  }));
 }
 
 /*

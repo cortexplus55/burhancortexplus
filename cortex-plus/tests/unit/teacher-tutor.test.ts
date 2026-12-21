@@ -208,7 +208,8 @@ describe("sohbet uç noktası öğretmen yolunu kullanır", () => {
   it("hazırlık sohbeti belgeyle ve 'Belgem + genel bilgi' moduyla açılır", () => {
     const panel = readFileSync("src/components/chat/chat-panel.tsx", "utf8");
     expect(panel).toContain("useState(Boolean(initialDocumentId) || Boolean(prepId))");
-    expect(panel).toContain("const [documentsOnly, setDocumentsOnly] = useState(false);");
+    expect(panel).toContain("initialDocumentsOnly = false");
+    expect(panel).toContain("useState(Boolean(initialDocumentId && initialDocumentsOnly))");
     expect(tutorSystemPrompt({ passages: [], mode: "mixed" })).toContain("'Genel bilgiden:'");
     expect(tutorVerifySystem("mixed")).toContain("'Genel bilgiden:' paragrafında yanlış bilgi");
   });

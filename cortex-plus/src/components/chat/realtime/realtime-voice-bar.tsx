@@ -32,6 +32,7 @@ import {
   VOICE_RESEARCHING_TEXT,
   type BoardCard,
   type RealtimeVoiceId,
+  type VoiceSourceMode,
 } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { readVoicePrefs, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
@@ -89,6 +90,10 @@ export type RealtimeVoiceBarProps = {
   previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
   conversationId?: string | null;
   prepId?: string | null;
+  documentId?: string | null;
+  sourceMode?: VoiceSourceMode;
+  sourceLabel?: string | null;
+  teacherFace?: boolean;
   onTranscript: (turn: TranscriptUpdate) => void;
   onEnded: (result: RealtimeEndResult) => void;
   /** Yalnız yazma alanını geri getirebilen sohbetler için, görüşme başlamadan önce. */
@@ -241,6 +246,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
   const choiceRequest = useRef(0);
   const [selection, setSelection] = useState<"pending" | "ready" | "failed">("pending");
+  const [selectionNote, setSelectionNote] = useState<string | null>(null);
   const chosenVoice = props.lessonVoice ?? prefs.voice;
   const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => chosenVoice);
   const savePrefs = (next: VoicePrefs) => {
@@ -280,11 +286,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [call, setCall] = useState<{ lines: CallLines; userIds: string[] }>({ lines: EMPTY_CALL_LINES, userIds: [] });
   // Hediye bittikten sonraki "Devam et" aynı sohbette sürer (kaydedilen konuşmanın kimliği).
   const [continuedConversation, setContinuedConversation] = useState<string | null>(null);
+  const [paidContinuation, setPaidContinuation] = useState(false);
+  const gift = paidContinuation ? false : (props.gift ?? null);
 
   const tutor = useRealtimeTutor({
     onDeckRequest: props.onDeckRequest,
     conversationId: continuedConversation ?? props.conversationId ?? null,
     prepId: props.prepId ?? null,
+    documentId: props.documentId,
+    sourceMode: props.sourceMode,
     endpoint: props.endpoint,
     deps: props.deps,
     onTranscript: (turn) => {
@@ -296,10 +306,16 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       props.onBoardCard?.(card);
     },
     voice: chosenVoice,
+    onVoiceChanged: props.confirmStart && !props.lessonVoice ? (voice) => {
+      // Sunucu, yeni tercihi oturum açmadan bildirdi. Hesaba geri yazma.
+      setPrefs((current) => ({ ...current, voice }));
+      setSelection("ready");
+      setSelectionNote("Öğretmen seçimin değişti. Sesi kontrol edip tekrar başla. Kredi düşmedi.");
+    } : undefined,
     onSessionVoice: setSessionVoice,
     speed: prefs.speed,
     pushToTalk: prefs.pushToTalk,
-    gift: props.gift ?? null,
+    gift,
     onEnded: (result) => {
       lastResultRef.current = result;
       if (result.reason === "gift") markVoiceGiftUsed();
@@ -355,6 +371,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       speed={tutor.speed}
       pushToTalk={tutor.pushToTalk}
       onVoice={(voice) => {
+        setSelectionNote(null);
         savePrefs({ ...prefs, voice });
         setSelection("pending");
         const request = ++choiceRequest.current;
@@ -389,10 +406,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     reason: tutor.problem ?? "closed",
   }, props.onContinueWriting) : undefined;
 
-  const restart = (startOptions?: { gift?: boolean | null }) => {
+  const restart = (startOptions?: { gift?: boolean | null; conversationId?: string }) => {
     reportedRef.current = false;
     lastResultRef.current = null;
     setNotice(null);
+    setSelectionNote(null);
     setTyping(false);
     setExpanded(true);
     setClosedBoard(null);
@@ -406,7 +424,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const continuePaid = () => {
     const savedId = lastResultRef.current?.conversationId ?? null;
     if (savedId) setContinuedConversation(savedId);
-    restart({ gift: false });
+    setPaidContinuation(true);
+    restart({ gift: false, conversationId: savedId ?? undefined });
   };
 
   const sendTyped = () => {
@@ -538,6 +557,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       <RealtimeCallScreen
         tutor={tutor}
         characterName={teacherCharacterByVoice(chosenVoice).name}
+        sourceLabel={props.sourceLabel}
+        teacherFace={props.teacherFace}
         clockLine=""
         notice={null}
         idleWarning={false}
@@ -550,12 +571,13 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         onType={write ?? close}
         onPhoto={() => pickImage(fileRef.current)}
         preview={{
-          cost: props.gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
+          cost: gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
           detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." :
-            (props.gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.") +
+            (gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.") +
             (props.onDeckRequest && !unlimited ? ` İstediğin her kart seti ayrıca ${CREDIT_COSTS.flashcards} Kredi.` : ""),
           selection,
-          onStart: () => restart({ gift: props.gift ?? null }),
+          selectionNote,
+          onStart: () => restart({ gift }),
         }}
       />
     );
@@ -565,6 +587,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     <RealtimeCallScreen
       tutor={tutor}
       characterName={teacherCharacterByVoice(sessionVoice).name}
+      sourceLabel={props.sourceLabel}
+      teacherFace={props.teacherFace}
       clockLine={callClockLine({ elapsed: tutor.elapsed, unlimited, remainingMinutes, giftSeconds: tutor.giftSeconds })}
       notice={callNotice}
       idleWarning={live && tutor.idleWarning}

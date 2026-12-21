@@ -83,7 +83,7 @@ import {
   useSelectedCockpitPrepTitle,
 } from "@/components/parity/home-selection";
 import { TeacherContextStrip } from "@/components/mobile/teacher-context-strip";
-import { resolveContextPrepId, teacherContextOptions } from "@/lib/mobile/teacher-context";
+import { resolveContextPrepId, resolveVoiceSource, teacherContextOptions } from "@/lib/mobile/teacher-context";
 import { BOARD_COPY, boardHref } from "@/lib/board/copy";
 import { primeBoardAudio } from "@/lib/board/audio-loader";
 import { useNativeApp } from "@/lib/platform/use-native-app";
@@ -419,6 +419,9 @@ const SUBJECTS = [
 function ChatPanelSession({
   initialConversationId,
   initialDocumentId,
+  initialDocumentTitle,
+  initialDocumentsOnly = false,
+  initialDocumentUnavailable = false,
   initialMessages = [],
   hasDocuments,
   variant = "default",
@@ -493,6 +496,9 @@ function ChatPanelSession({
   mobileHome?: React.ReactNode;
   initialConversationId?: string;
   initialDocumentId?: string;
+  initialDocumentTitle?: string;
+  initialDocumentsOnly?: boolean;
+  initialDocumentUnavailable?: boolean;
   initialMessages?: Message[];
   hasDocuments: boolean;
   variant?: "default" | "parity";
@@ -569,7 +575,9 @@ function ChatPanelSession({
   const nativeApp = useNativeApp();
   const homeSelection = useContext(HomeSelectionContext);
   const selectCockpitPrep = useSelectCockpitPrep();
-  const [contextGeneral, setContextGeneral] = useState(false);
+  // Eski sohbete veya doğrudan açılan belgeye son çalışılan hazırlık karışmasın.
+  const [contextGeneral, setContextGeneral] = useState(Boolean(initialConversationId || initialDocumentId || initialDocumentUnavailable));
+  const [documentUnavailable, setDocumentUnavailable] = useState(initialDocumentUnavailable);
   // Kurucuda kota ve mesaj başı maliyet satırı yok: hiçbir mesaj kredi düşürmüyor.
   const founder = shellAccount?.isAdmin === true;
   const allowAdvanced = shellAccount?.audience === "sigma";
@@ -598,6 +606,15 @@ function ChatPanelSession({
    */
   const prepV3 = teacherV2 && teacherFace && Boolean(prepId);
   const v3 = (v2Main || prepV3) && !examChrome;
+  const sourceContext = {
+    general: contextGeneral,
+    cockpit: cockpitPrepId,
+    fallback: v3 ? (fallbackPrep?.id ?? null) : null,
+  };
+  const selectedPrepId = prepId ?? resolveContextPrepId(sourceContext);
+  const selectedPrepTitle = !selectedPrepId ? null
+    : selectedPrepId === cockpitPrepId ? cockpitPrepTitle
+    : selectedPrepId === fallbackPrep?.id ? fallbackPrep.title : null;
   const teacherCharacterInfo = teacherCharacter(teacherCharacterId);
   const realtimeParts = useRealtimeParts();
   // "İlk 2 dakika hediye" rozeti (11 Aralık 2026, T-3): yalnız öğretmen v3'te sorulur; hak yoksa ya da okunamazsa yok.
@@ -651,7 +668,8 @@ function ChatPanelSession({
    * kartları akışa canlı düşer (`liveEntries`). Oturum bitince sunucu konuşmayı sohbete yazar; aynı satırlar burada da
    * mesaja dönüşür (sayfa yenilenmez).
    */
-  const [liveOn, setLiveOn] = useState(false);
+  const [liveSource, setLiveSource] = useState<ReturnType<typeof resolveVoiceSource> | null>(null);
+  const liveOn = liveSource !== null;
   const decks = useTeacherDeck();
   const [voiceDeck, setVoiceDeck] = useState(false);
   const [deckMinimized, setDeckMinimized] = useState(false);
@@ -703,7 +721,7 @@ function ChatPanelSession({
    * bilgiyi "Genel bilgiden:" diye ayrı paragrafta verir. Önceki varsayılan
    * (2 Ekim) Yalnızca Belgem'di; canlıda üç sorudan ikisi cevapsız kaldı.
    */
-  const [documentsOnly, setDocumentsOnly] = useState(false);
+  const [documentsOnly, setDocumentsOnly] = useState(Boolean(initialDocumentId && initialDocumentsOnly));
   const [status, setStatus] = useState<string | null>(null);
   const conversationId = useRef<string | undefined>(initialConversationId);
   const activeDocumentId = useRef<string | undefined>(initialDocumentId);
@@ -1166,7 +1184,7 @@ function ChatPanelSession({
       const prompt = file.type.startsWith("image/")
         ? "Fotoğraftaki soruyu adım adım çöz."
         : "Yüklediğim dosyayı özetle ve sorularımı yanıtlamaya hazır ol.";
-      await send(prompt, false, docId ?? undefined, true, { uploadedDocument: true });
+      await send(prompt, false, docId ?? undefined, true);
     } catch (error) {
       if (generation !== chatGeneration.current) return;
       toast.error(
@@ -1370,6 +1388,14 @@ function ChatPanelSession({
     el.setSelectionRange(pos, pos);
   }
 
+  function chooseGeneral() {
+    activeDocumentId.current = undefined;
+    setUseDocuments(false);
+    setDocumentsOnly(false);
+    setContextGeneral(true);
+    setDocumentUnavailable(false);
+  }
+
   function resetParityThread() {
     chatGeneration.current += 1;
     abortRef.current?.abort();
@@ -1385,12 +1411,15 @@ function ChatPanelSession({
     setSolveStage(null);
     spokenIndexRef.current = -1;
     activeDocumentId.current = undefined;
+    setUseDocuments(Boolean(prepId));
+    setDocumentsOnly(false);
+    setDocumentUnavailable(false);
     setMessages([]);
     conversationId.current = undefined;
     clearPending();
     setInput("");
     setStatus(null);
-    if (typeof window !== "undefined" && window.location.search.includes("sohbet")) {
+    if (typeof window !== "undefined" && /[?&](sohbet|belge)=/.test(window.location.search)) {
       window.history.replaceState({}, "", "/ogretmen");
     }
   }
@@ -1412,6 +1441,7 @@ function ChatPanelSession({
     const text = input.trim();
     // Boş ya da yalnız boşluk: hiçbir şey olmaz (30 Kasım 2026 stres testi). Önce "Bugün ne çalışıyoruz?" penceresi
     // açılıyordu; Enter'a yanlışlıkla basan öğrenci yazdığı yerden koparılıyordu. Pencere "Başla" düğmesinde duruyor.
+    if (documentUnavailable && !file && !remote) return;
     if (!file && !remote && !text) {
       if (input) setInput("");
       return;
@@ -1491,7 +1521,7 @@ function ChatPanelSession({
       try {
         const docId = await uploadAttachment(file);
         if (generation !== chatGeneration.current) return;
-        await send(prompt, false, docId ?? undefined, true, { uploadedDocument: true });
+        await send(prompt, false, docId ?? undefined, true);
       } catch (error) {
         if (generation !== chatGeneration.current) return;
         setInput((draft) => draft || text);
@@ -1907,7 +1937,7 @@ function ChatPanelSession({
     }
     // Numaralı soru ayrılamadı: belge sohbete gider, öğretmen dosyadan çözer.
     await send("Bu dosyadaki soruları sırayla çöz.", false, documentId ?? undefined, true, {
-      welcomeAnswer: false, uploadedDocument: source instanceof File,
+      welcomeAnswer: false,
     });
   }
 
@@ -1972,7 +2002,7 @@ function ChatPanelSession({
       const documentId = remote?.documentId ?? (file ? await uploadAttachment(file) : null);
       if (generation !== chatGeneration.current) return;
       await send(prompt, false, documentId ?? undefined, true, {
-        welcomeAnswer: false, uploadedDocument: Boolean(file && !image), singleImage: image,
+        welcomeAnswer: false, singleImage: image,
       });
     } catch (error) {
       if (generation !== chatGeneration.current) return;
@@ -2051,8 +2081,9 @@ function ChatPanelSession({
      * `contextPrepId`: ilk mesaj bir hazırlığın bağlamında gider (seçim sonraki çizimde gelir). `welcomeAnswer`
      * (öğretmen v3): karşılamadan sonraki ilk mesaj; verilmezse karşılama ekrandayken kendiliğinden true.
      */
-    options?: { contextPrepId?: string; welcomeAnswer?: boolean; uploadedDocument?: boolean; singleImage?: boolean },
+    options?: { contextPrepId?: string; welcomeAnswer?: boolean; singleImage?: boolean },
   ) {
+    if (documentUnavailable && !imageDocumentId) return;
     if (!text.trim() || (loading && !allowWhileLoading)) return;
     // Aynı anda ikinci istek yok (öneri çipine çift tık, art arda Enter): kilit istek bitince ya da hata olunca açılır.
     if (!sendLock.tryAcquire()) return;
@@ -2060,13 +2091,21 @@ function ChatPanelSession({
     if (v3 && autoSpeak) primeTutorVoice();
     const typed = typedRef.current;
     typedRef.current = null;
-    if (imageDocumentId) activeDocumentId.current = imageDocumentId;
+    // Tek seferlik fotoğraf yalnız bu isteğe aittir; açık belgeyi ve kilidini değiştirmez.
+    const requestDocumentId = imageDocumentId ?? activeDocumentId.current;
+    if (imageDocumentId && !options?.singleImage) {
+      activeDocumentId.current = imageDocumentId;
+      setUseDocuments(true);
+      setDocumentsOnly(false);
+      setContextGeneral(true);
+      setDocumentUnavailable(false);
+    }
     // Öğretmen v3: karşılama ekrandayken giden ilk mesaj öğrencinin nasıl öğrendiğini anlattığı turdur.
     const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (messages.length > 0 && messages.every((item) => item.local)));
     if (v3) stopSpeaking();
     // Belgeyle konuşurken ders etiketi eklenmez: konu belgeden belli.
     const prefixed =
-      variant === "parity" && showSubjectPicker && subject && !activeDocumentId.current
+      variant === "parity" && showSubjectPicker && subject && !activeDocumentId.current && !options?.singleImage
         ? `[${subject}] ${text.trim()}`
         : text.trim();
     setLoading(true);
@@ -2094,15 +2133,12 @@ function ChatPanelSession({
     // Öğretmen v3: karşılama, ana ekranda seçim yokken en son çalışılan hazırlığı anar; aynı hazırlık bağlam olarak gider
     // (sahipliği sunucu doğrular).
     const contextPrepId = resolveContextPrepId({
-      explicit: options?.contextPrepId,
-      general: contextGeneral,
-      cockpit: cockpitPrepId,
-      fallback: v3 ? (fallbackPrep?.id ?? null) : null,
+      ...sourceContext, explicit: options?.contextPrepId, documentId: requestDocumentId,
     });
     // Yüklemeden hemen sonra React henüz çizmemiş olabilir. İlk istek de yeniden deneme
     // gibi yükleme sırasında seçilen belge kipini taşımalı.
-    const documentMode = options?.uploadedDocument && imageDocumentId
-      ? { useDocuments: true, documentsOnly: false }
+    const documentMode = imageDocumentId
+      ? { useDocuments: !options?.singleImage, documentsOnly: false }
       : { useDocuments, documentsOnly };
     try {
       const { useDocuments, documentsOnly } = documentMode;
@@ -2113,7 +2149,7 @@ function ChatPanelSession({
         useDocuments,
         documentsOnly: useDocuments ? documentsOnly : false,
         audience,
-        imageDocumentId: activeDocumentId.current,
+        imageDocumentId: requestDocumentId,
         prepId,
         contextPrepId: prepId ? undefined : (contextPrepId ?? undefined),
         mood: chatMood === DEFAULT_MOOD ? undefined : chatMood,
@@ -2289,7 +2325,6 @@ function ChatPanelSession({
     } finally {
       window.clearTimeout(deadline);
       const current = isCurrent();
-      if (current && options?.singleImage && activeDocumentId.current === imageDocumentId) activeDocumentId.current = undefined;
       if (current) abortRef.current = null;
       if (current) setLoading(false);
       sendLock.release();
@@ -2337,7 +2372,7 @@ function ChatPanelSession({
     const relabels = variant === "parity" && showSubjectPicker && Boolean(subject) && !activeDocumentId.current;
     const pending = chatOperationIds.current;
     const retry = pending?.message === lastUser.content ? pending : null;
-    const image = activeDocumentId.current ? undefined : retry?.singleImageId;
+    const image = retry?.singleImageId;
     void send(relabels && !image ? displayUserText(lastUser.content) : lastUser.content,
       retry?.advanced ?? false, image, false, retry ? {
         welcomeAnswer: retry.welcomeAnswer, contextPrepId: retry.contextPrepId, singleImage: Boolean(image),
@@ -2469,7 +2504,7 @@ function ChatPanelSession({
     return () => window.removeEventListener(HOME_VOICE_EVENT, onVoice);
     // Dış ses düğmesi de güncel yazma ve görüşme durumunu görmeli.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [v3, loading, liveOn]);
+  }, [v3, loading, liveOn, prepId, selectedPrepId, selectedPrepTitle, useDocuments, documentsOnly, documentUnavailable, initialDocumentTitle, pendingFile, pendingRemote, attaching]);
 
   // "+" sayfasının "Öğretmenine gönder" satırları (10 Aralık 2026, PR-4B): aynı dokunuşta kamera ya da galeri açılır;
   // başka sayfadan gelindiyse (dokunuş yok) dosya penceresi açılır. "Soru yaz" öğretmenin ilk sözünü açar.
@@ -2644,14 +2679,23 @@ function ChatPanelSession({
    * açılışta 402 `INSUFFICIENT_CREDITS` verir (kredi düşmez), çubuk "Kredi al" der; o düğme yetersiz kredi penceresini açar.
    */
   function startLiveTalk() {
-    if (loading || liveOn || sendLock.held) return;
+    if (loading || liveOn || sendLock.held || documentUnavailable) return;
+    // Henüz gönderilmemiş ek varken dışarıdan gelen mikrofon olayı eski kaynakla görüşme açmasın.
+    if (pendingFile || pendingRemote || attaching > 0) return;
     stopSpeaking();
     // İlk ses hazırlığı açık onay dokunuşunda, useRealtimeTutor.start içinde yapılır.
     void loadRealtimeParts().catch(() => undefined);
     liveEntriesRef.current = [];
     setLiveEntries([]);
     setVoiceDeck(false);
-    setLiveOn(true);
+    setLiveSource(resolveVoiceSource({
+      prepId,
+      contextPrepId: selectedPrepId,
+      contextTitle: selectedPrepTitle,
+      documentId: useDocuments ? activeDocumentId.current : undefined,
+      documentTitle: activeDocumentId.current === initialDocumentId ? initialDocumentTitle : undefined,
+      documentsOnly: useDocuments && documentsOnly,
+    }));
   }
 
   /** Sesli ders bitti: kaydedilen konuşma sohbetin mesajlarına eklenir, yazma kapsülü geri gelir. */
@@ -2669,7 +2713,7 @@ function ChatPanelSession({
     setVoiceRecap(result.conversationId && last ? { conversationId: result.conversationId, lastContent: last.content } : null);
     liveEntriesRef.current = [];
     setLiveEntries([]);
-    setLiveOn(false);
+    setLiveSource(null);
   }
 
   function continueWriting(result: RealtimeEndResult) {
@@ -2690,7 +2734,7 @@ function ChatPanelSession({
     if (liveOn) {
       liveEntriesRef.current = [];
       setLiveEntries([]);
-      setLiveOn(false);
+      setLiveSource(null);
     }
     const complete = loading && sendLock.held && messages.at(-1)?.role === "assistant" ? messages.slice(0, -1) : messages;
     const replies = [...complete, ...live]
@@ -2920,6 +2964,12 @@ function ChatPanelSession({
    * değil. Üç durum: yalnızca belgem, belgem + genel bilgi, genel sohbet.
    */
   const showSourceMode = hasDocuments || Boolean(initialDocumentId);
+  const documentNotice = documentUnavailable ? (
+    <div className="flex flex-wrap items-center justify-center gap-2 p-2 text-sm" role="alert">
+      <span>Seçtiğin belgeye erişemedim. Yeni bir belge ekle veya Genel’e geç.</span>
+      <Button type="button" size="sm" variant="secondary" onClick={chooseGeneral}>Genel’e geç</Button>
+    </div>
+  ) : null;
   function renderSourceMode(compact = false) {
     if (!showSourceMode) return null;
     const on = "rounded-full bg-action/20 px-3 py-1 font-semibold text-amber-100";
@@ -2968,7 +3018,7 @@ function ChatPanelSession({
           }
           aria-pressed={!useDocuments}
           aria-label="Genel sohbet"
-          onClick={() => setUseDocuments(false)}
+          onClick={chooseGeneral}
         >
           <span className="cp-source-full" aria-hidden>Genel sohbet</span>
           <span className="cp-source-short" aria-hidden>🌐 Genel</span>
@@ -2996,14 +3046,8 @@ function ChatPanelSession({
    * taşınır (tahta sayfası, 5 Kredi düğmede yazılı). Seçili hazırlık varsa tahta öğrencinin notuna dayanır.
    */
   function openBoard(question?: string) {
-    const prepId =
-      resolveContextPrepId({
-        general: contextGeneral,
-        cockpit: cockpitPrepId,
-        fallback: v3 ? (fallbackPrep?.id ?? null) : null,
-      }) ?? null;
     primeBoardAudio();
-    router.push(boardHref({ question: (question ?? input).trim() || null, prepId, fromPath: pathname }));
+    router.push(boardHref({ question: (question ?? input).trim() || null, prepId: selectedPrepId ?? null, fromPath: pathname }));
   }
   const boardChip =
     !pendingFile && !pendingRemote && input.trim().length >= 2 && !loading ? (
@@ -3132,7 +3176,13 @@ function ChatPanelSession({
   */
   if (v3Thread) {
     const welcomeOpen = !loading && liveEntries.length === 0 && messages.length > 0 && messages.every((item) => item.local);
-    const contextOptions = nativeApp ? teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null) : [];
+    const contextOptions = nativeApp && !prepId ? teacherContextOptions(homeSelection?.preps ?? [], fallbackPrep ?? null) : [];
+    const hasSelectedDocument = nativeApp && !prepId && useDocuments && Boolean(activeDocumentId.current);
+    if (hasSelectedDocument) contextOptions.unshift({
+      id: "document",
+      title: (activeDocumentId.current === initialDocumentId && initialDocumentTitle) || "Seçili belge",
+      detail: null,
+    });
     const lastIndex = messages.length - 1;
     // Çok sorulu sayfada sıradaki soru öğrenci balonu olmadan istenir: çözüm beklenirken de bekleme satırı görünür.
     const pendingRow = loading && decks.state?.status !== "loading" && (messages.length === 0 || messages[lastIndex]?.role === "user" || solveStage !== null);
@@ -3193,7 +3243,7 @@ function ChatPanelSession({
                 <TeacherV3Welcome
                   firstName={studentFirstName}
                   minimal={nativeApp}
-                  prepTitle={cockpitPrepTitle ?? fallbackPrep?.title ?? null}
+                  prepTitle={selectedPrepTitle}
                   disabled={loading || liveOn}
                   onPick={(text) => void send(text, false, undefined, false, { welcomeAnswer: true })}
                   onResume={resumeFrom}
@@ -3275,15 +3325,16 @@ function ChatPanelSession({
             </button>
           ) : null}
           <div ref={v3DockRef} className="cx-v3-dock">
+            {documentNotice}
             {nativeApp && welcomeOpen && !liveOn && !liveTalkSlot && contextOptions.length ? (
               <TeacherContextStrip
                 options={contextOptions}
-                selectedId={contextGeneral ? null : (cockpitPrepId ?? fallbackPrep?.id ?? null)}
+                selectedId={hasSelectedDocument ? "document" : selectedPrepId ?? null}
                 onSelect={(prepId) => {
-                  if (prepId === null) {
-                    setContextGeneral(true);
-                    return;
-                  }
+                  if (prepId === "document") return;
+                  // Şeritten seçilen yeni kaynak, önceki belgenin kilidini taşımamalı.
+                  chooseGeneral();
+                  if (prepId === null) return;
                   setContextGeneral(false);
                   selectCockpitPrep(prepId);
                 }}
@@ -3321,7 +3372,8 @@ function ChatPanelSession({
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
-                  prepId={cockpitPrepId ?? fallbackPrep?.id ?? null}
+                  {...liveSource}
+                  teacherFace={teacherFace}
                   onTranscript={(turn) => {
                     if (turn.role === "user" && turn.final && asksForExplanation(turn.text)) {
                       setDeckMinimized(true);
@@ -3407,6 +3459,7 @@ function ChatPanelSession({
     return (
       <>
         <div ref={viewRef} className={cn("cp-sor-view", examChrome && "cp-exam-chat", v2Main && "cx-teacher-v2")}>
+          {documentNotice}
           {showParityThread && !examChrome ? (
             <div className="cp-thread-bar">
               <button type="button" onClick={resetParityThread}>
@@ -3828,8 +3881,9 @@ function ChatPanelSession({
                     value={!useDocuments ? "general" : documentsOnly ? "only" : "mixed"}
                     disabled={loading}
                     onChange={(next) => {
-                      setUseDocuments(next !== "general");
-                      if (next !== "general") setDocumentsOnly(next === "only");
+                      if (next === "general") return chooseGeneral();
+                      setUseDocuments(true);
+                      setDocumentsOnly(next === "only");
                     }}
                   />
                 ) : null}
@@ -4379,6 +4433,7 @@ function ChatPanelSession({
           isMinimalSor && "cs-sor-view cs-sor-view--shell gap-0 pb-0",
         )}
       >
+        {documentNotice}
         {!isParity ? (
           <div className="flex flex-wrap gap-2">
             {quickActions.filter((action) => action.advanced !== true || allowAdvanced).map((action) => (
@@ -4401,7 +4456,7 @@ function ChatPanelSession({
             <label className="flex items-center gap-2">
               <Checkbox
                 checked={useDocuments}
-                onCheckedChange={(value) => setUseDocuments(value === true)}
+                onCheckedChange={(value) => value === true ? setUseDocuments(true) : chooseGeneral()}
               />
               Yüklediğim dokümanları kaynak olarak kullan
             </label>
@@ -4779,7 +4834,7 @@ function ChatPanelSession({
                     file.type.startsWith("image/")
                       ? "Bu görseldeki soruyu veya konuyu adım adım çöz ve açıkla."
                       : "Yüklediğim dosyayı özetle ve sorularımı yanıtlamaya hazır ol.";
-                  await send(prompt, false, docId ?? undefined, true, { uploadedDocument: true });
+                  await send(prompt, false, docId ?? undefined, true);
                 } catch (error) {
                   if (generation !== chatGeneration.current) return;
                   toast.error(
@@ -4907,5 +4962,6 @@ function ChatPanelSession({
  * ayrışır. Konuşma kimliği değişince oturum baştan kurulur.
  */
 export function ChatPanel(props: ComponentProps<typeof ChatPanelSession>) {
-  return <ChatPanelSession key={props.initialConversationId ?? "new"} {...props} />;
+  const key = [props.initialConversationId, props.initialDocumentId, props.initialDocumentUnavailable].join(":");
+  return <ChatPanelSession key={key} {...props} />;
 }

@@ -153,7 +153,7 @@ import { createChatDraft } from "@/lib/ai/chat-draft";
 import { logOpsEvent } from "@/lib/observability/ops-log";
 import { pickStudyTopics } from "@/lib/learning/diagnostic";
 import { recordLessonTiming } from "@/lib/admin/beta-metrics";
-import { chatRequestHash, chatResultResponse, prepareChatOperation, streamedChatResultResponse, type SavedChatResult } from "@/lib/ai/chat-operation";
+import { chatRequestHash, chatResultResponse, prepareChatOperation, streamedChatResultResponse, visibleChatResult, withTypedSource } from "@/lib/ai/chat-operation";
 import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
 import { OFF_TOPIC_BRIEF_RULE, TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
 import { MODERATION_V2_FLAG } from "@/lib/ai/student-input-guard";
@@ -1276,14 +1276,18 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     content = safeTutorText(content, characterId);
     if (direct?.remaining) content = direct.reply + "\n\n" + content;
     if (request.signal.aborted) throw new Error("request_cancelled");
-    const { data: saved, error: saveError } = await service.rpc("complete_chat_operation", {
+    const storedCitations = withTypedSource(citations, {
+      documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict,
+    });
+    const { data: stored, error: saveError } = await service.rpc("complete_chat_operation", {
       p_user_id: userId, p_operation_id: operationId, p_reservation_id: reservationId,
-      p_user_message: message, p_content: content, p_citations: citations, p_model: model,
+      p_user_message: message, p_content: content, p_citations: storedCitations, p_model: model,
       p_charge: charge, p_tokens_in: tokensIn, p_tokens_out: tokensOut,
     });
-    if (saveError || !saved) throw new Error("chat_settlement_failed");
+    if (saveError || !stored) throw new Error("chat_settlement_failed");
     // The RPC is atomic: on an ambiguous network failure, retry reads its result.
     reservationId = null;
+    const saved = visibleChatResult(stored);
     if (rest.prepId && gradedForStore) {
       await recordChatMisconception(service, {
         userId,
@@ -1308,7 +1312,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       );
     }
     // Yeni sohbet: kıyas ürünü gibi kısa başlık + emoji, cevap gittikten sonra.
-    const savedConversationId = (saved as SavedChatResult).conversationId;
+    const savedConversationId = saved.conversationId;
     if (!rest.conversationId && savedConversationId) {
       // Başlık modeline takip soruları işareti gitmez (yalnız teacher.v2 ana sohbetinde bulunur).
       const titleAnswer = v2MainChat ? extractFollowUps(content).body : content;
@@ -1375,7 +1379,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       });
     }
     if (live.started) {
-      const result = saved as SavedChatResult;
+      const result = saved;
       live.finish({
         content: result.content,
         conversationId: result.conversationId,
@@ -1399,8 +1403,8 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       return new Response(null, { status: 204 });
     }
     const response = rest.prepId
-      ? streamedChatResultResponse(saved as SavedChatResult, strict)
-      : chatResultResponse(saved as SavedChatResult, strict);
+      ? streamedChatResultResponse(saved, strict)
+      : chatResultResponse(saved, strict);
     // Ölçüm (t260u): Server-Timing + lesson_timings kind='chat' (ilk kelime = kayıt anı; yanıt kayıttan sonra akar).
     const serverTiming = timings.map(([name, ms]) => `${name};dur=${ms}`).join(", ");
     try { response.headers.set("Server-Timing", serverTiming); } catch { /* değişmez başlık */ }

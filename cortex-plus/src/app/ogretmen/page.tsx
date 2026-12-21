@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { ChatPanel } from "@/components/chat/chat-panel";
+import { loadTeacherDocument } from "@/lib/tutor/teacher-document";
 import { STUDIO_EXAM_TYPE } from "@/lib/learning/studio-exam";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import {
@@ -114,6 +115,7 @@ export default async function OgretmenPage({
           .select("id")
           .eq("id", params.sohbet!)
           .eq("user_id", user.id)
+          .is("deleted_at", null)
           .maybeSingle()
       : Promise.resolve({ data: null }),
     // Dost katmanı (8 Kasım 2026): selamın altındaki satır ve öğretmenin ilk sözü gerçek sinyallerden (ruh hali, seri,
@@ -148,20 +150,25 @@ export default async function OgretmenPage({
   const withPreps = !hasConversation && (prepCount ?? 0) > 0;
 
   // İkinci tur: yalnız ilk turun sonucuna bağlı okumalar, birlikte.
+  // Son tur önce gelir. Aynı işlemde yazılan iki mesajın zamanı eşittir, seçim asistan satırındadır.
   const [rows, skipKinds] = await Promise.all([
     conversation
       ? feedbackOn
         ? supabase
             .from("messages")
-            .select("id, role, content, rating")
+            .select("id, role, content, rating, citations")
             .eq("conversation_id", conversation.id)
-            .order("created_at")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false })
+            .order("role")
             .then(({ data }) => data)
         : supabase
             .from("messages")
-            .select("id, role, content")
+            .select("id, role, content, citations")
             .eq("conversation_id", conversation.id)
-            .order("created_at")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false })
+            .order("role")
             .then(({ data }) => data)
       : Promise.resolve(null),
     // Ana ekran öğretmenle sohbet alanıdır (8 Kasım 2026, ürün sahibi): selam, Başla ve hiç hazırlığı olmayan öğrenciye
@@ -177,6 +184,7 @@ export default async function OgretmenPage({
     // İki ayrı sorgu, çünkü sütun listesi tip düzeyinde sabit olmak zorunda.
     initialMessages = ((rows ?? []) as { id: string; role: string; content: string; rating?: number | null }[])
       .filter((row) => row.role === "user" || row.role === "assistant")
+      .reverse()
       .map((row) => ({
         role: row.role as "user" | "assistant",
         content: row.content as string,
@@ -218,9 +226,10 @@ export default async function OgretmenPage({
   // P4 (12 Aralık 2026): telefon tarayıcısında da aynı ana ekran, `ui.v2.mobilWeb` arkasında (varsayılan kapalı).
   const native =
     nativeApp || (!hasConversation && (await readPhoneWebRequest()) && (await uiV2("mobilWeb", user.id)));
-  const [cockpit, lastStudiedId] = await Promise.all([
+  const [cockpit, lastStudiedId, document] = await Promise.all([
     withPreps ? loadHomeCockpit(supabase, user.id, skipKinds).catch(() => []) : Promise.resolve([]),
     native && withPreps ? loadLastStudiedPrepId(supabase, user.id) : Promise.resolve(null),
+    loadTeacherDocument(supabase, user.id, params.belge, rows?.[0]).catch(() => ({ status: "unavailable" as const })),
   ]);
   const continueStep =
     withPreps && cockpit.length === 0
@@ -299,7 +308,10 @@ export default async function OgretmenPage({
         showSubjectPicker
         placeholder="Sor, konuş veya dosya gönder"
         initialConversationId={conversationId}
-        initialDocumentId={params.belge}
+        initialDocumentId={document?.status === "selected" ? document.documentId : undefined}
+        initialDocumentTitle={document?.status === "selected" ? document.documentTitle : undefined}
+        initialDocumentsOnly={document?.status === "selected" && document.documentsOnly}
+        initialDocumentUnavailable={document?.status === "unavailable"}
         initialMessages={initialMessages}
         hasDocuments={(count ?? 0) > 0}
         chatCreditCost={chatCost ?? undefined}

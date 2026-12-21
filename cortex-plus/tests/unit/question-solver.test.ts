@@ -267,13 +267,13 @@ describe("bağlantılar", () => {
     const panel = read("src/components/chat/chat-panel.tsx");
     expect(panel).toContain("await solvePhoto(file,");
     expect(panel).toContain("toChat: true");
-    // Telefondaki görsel, kalıcı belge yoluna girmeden çözülür. Özetle'de geçici ek
-    // yalnız ait olduğu isteğin sonunda, başka bir sohbete dokunmadan temizlenir.
+    // Özetle'de tek seferlik fotoğraf açık belgenin kimliğini değiştiremez.
     const composer = panel.slice(panel.indexOf("async function sendComposerNow"), panel.indexOf("async function solvePhoto"));
     expect(composer).toContain("if (remote && isImageName(remote.fileName))");
     expect(composer).toMatch(/await solvePhoto\(remote, text\);\s*return;\s*}\s*if \(remote\)/);
     expect(panel).toContain("singleImage: image");
-    expect(panel).toContain("if (current && options?.singleImage && activeDocumentId.current === imageDocumentId) activeDocumentId.current = undefined;");
+    expect(panel).toContain("const requestDocumentId = imageDocumentId ?? activeDocumentId.current;");
+    expect(panel).toMatch(/if \(imageDocumentId && !options\?\.singleImage\) \{\s*activeDocumentId\.current = imageDocumentId;/);
     expect(panel).not.toContain(`"Fotoğraftaki soruyu adım adım çöz.",\n                    false,`);
   });
 

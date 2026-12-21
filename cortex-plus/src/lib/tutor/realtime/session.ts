@@ -29,6 +29,7 @@ import {
   REALTIME_TICK_LEAD_SECONDS,
   REALTIME_VOICE_IDS,
   REALTIME_WARN_SECONDS,
+  VOICE_SOURCE_MODES,
   REFUSAL_MESSAGE,
   TRANSCRIPT_MAX_TURNS,
   insufficientVoiceMessage,
@@ -407,6 +408,9 @@ async function closePrevious(service: SupabaseClient, deps: RealtimeDeps, userId
 export const voiceCreateBodySchema = z.object({
   conversationId: z.string().uuid().nullish(),
   prepId: z.string().uuid().nullish(),
+  documentId: z.string().uuid().nullish(),
+  sourceMode: z.enum(VOICE_SOURCE_MODES).optional(),
+  requireVoiceMatch: z.boolean().optional(),
   /** Öğretmen karakterinin sesi (yalnız karakter sesleri; 10 Aralık 2026); görüşme boyunca aynı. */
   voice: z.enum(REALTIME_VOICE_IDS).optional(),
   /** Başlangıç konuşma hızı (her tur kendi hızını gönderir). */
@@ -459,24 +463,28 @@ export async function createVoiceSession(
     const balance = await deps.balance(service, userId);
     if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
   }
-  // Yönergenin okumaları önceki oturum kapanırken paralel başlar (açılış gecikmesi kısalsın).
   const voice = realtimeVoice(body.voice);
-  const contextWork: Promise<VoiceContext> = deps.loadContext(service, userId, {
-    conversationId: body.conversationId ?? null,
-    prepId: body.prepId ?? null,
-    // Öğretmen karakteri sesinden (her karakterin tek sesi; 10 Aralık 2026): yönergeye üslup satırı.
-    character: teacherCharacterByVoice(voice).id,
-  });
-  if (!(await closePrevious(service, deps, userId))) {
-    void contextWork.catch(() => undefined);
-    return refusal(503, "busy");
-  }
+  const prepId = body.sourceMode === "general" ? null : body.prepId ?? null;
+  const documentId = body.sourceMode === "general" ? null : body.documentId ?? null;
   let context: VoiceContext;
   try {
-    context = await contextWork;
+    context = await deps.loadContext(service, userId, {
+      conversationId: body.conversationId ?? null,
+      prepId,
+      ...(documentId ? { documentId } : {}),
+      ...(body.sourceMode ? { sourceMode: body.sourceMode } : {}),
+      character: teacherCharacterByVoice(voice).id,
+    });
   } catch {
     return refusal(503, "failed");
   }
+  // Yanlış seçimde çalışan oturumu kapatma, hediye ya da ücretli dakika başlatma.
+  if (context.source?.unavailable || (prepId && context.prepId !== prepId) ||
+      (documentId && !context.source?.documentIds.includes(documentId)) ||
+      (body.sourceMode === "only" && !context.source?.documentIds.length)) {
+    return refusal(409, "source_unavailable");
+  }
+  if (!(await closePrevious(service, deps, userId))) return refusal(503, "busy");
   const sessionId = deps.newId();
   const state: RealtimeSessionState = {
     id: sessionId,
@@ -495,6 +503,7 @@ export async function createVoiceSession(
     endReason: null,
     conversationId: context.conversationId,
     prepId: context.prepId,
+    source: context.source,
     ...(access === "gift" ? { gift: { claimed: false, released: false } } : {}),
     saved: false,
     savedConversationId: null,
@@ -716,6 +725,7 @@ export async function endRealtimeSession(
             userId,
             conversationId: state.conversationId,
             prepId: state.prepId,
+            source: state.source,
             messages,
             now,
           });

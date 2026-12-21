@@ -8,6 +8,29 @@ export type SavedChatResult = {
   creditsUsed: number; citations: ChatCitation[]; model: string;
 };
 
+type TypedSource = {
+  kind: "typed_source";
+  documentId: string;
+  prepId: null;
+  sourceMode: "mixed" | "only";
+};
+
+/** Yalnız kullanıcı tarafından doğrudan eklenen, sunucuda okunmuş belgenin seçimi.
+ * Görsel, hazırlık ve otomatik arama sonucu sesli görüşme için seçim oluşturmaz. */
+export function withTypedSource(citations: ChatCitation[], input: {
+  documentAttached: boolean; documentId?: string; prepId?: string; strict: boolean;
+}): (ChatCitation | TypedSource)[] {
+  if (!input.documentAttached || input.prepId || !input.documentId) return citations;
+  return [...citations, {
+    kind: "typed_source", documentId: input.documentId, prepId: null, sourceMode: input.strict ? "only" : "mixed",
+  }];
+}
+
+/** Hem ilk yanıtta hem de atomik kaydın tekrarında kaynak sayısı yalnız gerçek alıntılardır. */
+export function visibleChatResult(stored: Omit<SavedChatResult, "citations"> & { citations: (ChatCitation | TypedSource)[] }): SavedChatResult {
+  return { ...stored, citations: stored.citations.filter((entry): entry is ChatCitation => !("kind" in entry)) };
+}
+
 export function chatRequestHash(request: unknown) {
   return createHash("sha256").update(JSON.stringify(request)).digest("hex");
 }
@@ -30,7 +53,7 @@ export async function prepareChatOperation(service: SupabaseClient, input: {
     .eq("id", input.operationId).eq("user_id", input.userId).maybeSingle();
   if (readError || !op) return { ok: false, status: 503, error: "İşleme şu an erişilemiyor." };
   if (op.request_hash !== input.requestHash) return { ok: false, status: 409, error: "Bu işlem kimliği başka bir soru için kullanılmış." };
-  return { ok: true, result: op.result as SavedChatResult | null };
+  return { ok: true, result: op.result ? visibleChatResult(op.result) : null };
 }
 
 export function chatResultResponse(result: SavedChatResult, documentsOnly: boolean) {

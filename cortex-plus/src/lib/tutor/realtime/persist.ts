@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parityGreetingName } from "@/components/parity/app-utils";
+import { resolveVoiceSource, sameVoiceConversation, type VoiceSource, type VoiceSourceSelection } from "./voice-source";
 import { uploadRoot } from "@/lib/learning/local-practice/uploads";
 import { tutorCheckpoint } from "@/lib/learning/local-practice/server";
 import { contentModel } from "@/lib/ai/model-router";
@@ -34,6 +35,7 @@ export type VoiceContext = {
   conversationId: string | null;
   /** Öğrencinin kendi hazırlığı; değilse null. */
   prepId: string | null;
+  source?: VoiceSource;
   /** Sohbetin kayıtlı son mesajları (modele geçmiş mesaj olarak). */
   seedHistory: VoiceHistoryTurn[];
   /** Açılış selamı (modelsiz). */
@@ -61,7 +63,7 @@ function daysLeft(examDate: unknown, now: Date): number | null {
 export async function loadVoiceContext(
   service: SupabaseClient,
   userId: string,
-  input: { conversationId: string | null; prepId: string | null; now?: Date; character?: TeacherCharacterId | null },
+  input: VoiceSourceSelection & { conversationId: string | null; now?: Date; character?: TeacherCharacterId | null },
 ): Promise<VoiceContext> {
   const now = input.now ?? new Date();
   const [profile, conversation, prep, todayMood, moderationV2] = await Promise.all([
@@ -85,10 +87,12 @@ export async function loadVoiceContext(
           "conversation",
         )
       : Promise.resolve(null),
-    input.prepId
+    input.prepId && input.sourceMode !== "general"
       ? settle(
           Promise.resolve(
-            service.from("exam_preps").select(uploadRoot() ? "id, title, exam_date, exam_type" : "id, title, exam_date").eq("id", input.prepId).eq("user_id", userId).maybeSingle(),
+            service.from("exam_preps")
+              .select(uploadRoot() ? "id, title, exam_date, exam_type, document_id, source_document_ids" : "id, title, exam_date, document_id, source_document_ids")
+              .eq("id", input.prepId).eq("user_id", userId).maybeSingle(),
           ).then(({ data }) => data as Row | null),
           null,
           "prep",
@@ -99,17 +103,22 @@ export async function loadVoiceContext(
     // G3 (bayrak moderation_v2): kriz satırında 183, ders dışı istekte kısa cevap. Okunamazsa kapalı.
     settle(moderationV2Enabled(service, userId), false, "moderation"),
   ]);
-  const conversationId = typeof conversation?.id === "string" ? conversation.id : null;
+  const ownedConversation = typeof conversation?.id === "string" ? conversation.id : null;
   const prepId = typeof prep?.id === "string" ? prep.id : null;
-  const checkpoint = prepId ? await settle(tutorCheckpoint(service, userId, prepId), "", "checkpoint") : "";
+  const [source, samePrep, checkpoint] = await Promise.all([
+    resolveVoiceSource(service, userId, input, prep),
+    ownedConversation ? settle(sameVoiceConversation(service, userId, ownedConversation, prepId), false, "conversation_prep") : false,
+    prepId ? settle(tutorCheckpoint(service, userId, prepId), "", "checkpoint") : "",
+  ]);
+  const conversationId = samePrep ? ownedConversation : null;
   const prepTitle = typeof prep?.title === "string" ? prep.title.trim() : "";
 
-  const history = conversationId
+  const history = conversationId && source.mode !== "only" && !input.documentId
     ? await settle(
         Promise.resolve(
           service
             .from("messages")
-            .select("role, content")
+            .select("role, content, citations")
             .eq("conversation_id", conversationId)
             .eq("user_id", userId)
             .order("created_at", { ascending: false })
@@ -121,7 +130,10 @@ export async function loadVoiceContext(
     : [];
 
   const greeting = parityGreetingName(typeof profile?.full_name === "string" ? profile.full_name : null);
-  const turns: VoiceHistoryTurn[] = history
+  // Sohbetin son bağı aynı kalsa bile daha önceki satırlar başka bir PDF’den gelebilir.
+  const lastOtherNote = history.findLastIndex(row => Array.isArray(row.citations) &&
+    row.citations.some(cite => !source.documentIds.includes(cite?.documentId)));
+  const turns: VoiceHistoryTurn[] = history.slice(lastOtherNote + 1)
     .filter((row) => row.role === "user" || row.role === "assistant")
     .map((row) => ({ role: row.role as "user" | "assistant", text: String(row.content ?? "") }));
   const prepMeta = prepId && prep?.exam_type !== "local_general" ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
@@ -135,6 +147,7 @@ export async function loadVoiceContext(
     }),
     conversationId,
     prepId,
+    source,
     seedHistory: turns.filter((turn) => turn.text.trim()),
     greeting: voiceGreeting(greeting === "Merhaba" ? null : greeting),
   };
@@ -147,7 +160,7 @@ export async function loadVoiceContext(
  */
 export async function saveVoiceConversation(
   service: SupabaseClient,
-  input: { userId: string; conversationId: string | null; prepId: string | null; messages: SavedTurn[]; now?: number },
+  input: { userId: string; conversationId: string | null; prepId: string | null; source?: VoiceSource; messages: SavedTurn[]; now?: number },
 ): Promise<string | null> {
   if (!input.messages.length) return null;
   try {
@@ -175,7 +188,13 @@ export async function saveVoiceConversation(
       conversationId = String((data as Row).id);
     }
     const base = (input.now ?? Date.now()) - input.messages.length * 10;
+    // Hazırlıksız PDF görüşmesinin de sınırını sakla. Bu bir seçim kaydıdır, bir
+    // sayfanın gerçekten alıntılandığı iddiası değildir. Kaynak kimlikleri oturumdan gelir.
+    const citations = input.source?.documentIds.map(documentId => ({
+      kind: "voice_source", documentId, prepId: input.prepId, sourceMode: input.source?.mode,
+    }));
     const rows = input.messages.map((message, index) => ({
+      ...(citations?.length ? { citations } : {}),
       conversation_id: conversationId,
       user_id: input.userId,
       role: message.role,
