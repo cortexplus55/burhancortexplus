@@ -1,3 +1,4 @@
+import { isGeneralLearning } from "@/lib/parity/signup";
 import { catalogCreateHref, CURRICULUM_LEVELS, curriculumFor, curriculumPick } from "@/lib/learning/exam-catalog";
 
 /**
@@ -12,6 +13,7 @@ import { catalogCreateHref, CURRICULUM_LEVELS, curriculumFor, curriculumPick } f
 export type FirstStepChip = { label: string; href: string };
 
 export type FirstStepPlan = {
+  general?: boolean;
   /** "YKS (TYT-AYT)", "11. sınıf", "KPSS" gibi: başlıkta "… hedefin için". */
   targetLabel: string;
   /** Hazır müfredat kartının gövdesi: öğrencinin düzeyi adıyla. */
@@ -54,11 +56,24 @@ const EXAM_GOALS: { test: RegExp; levelId: string; label: string; href: string; 
   { test: /^KPSS/i, levelId: "kpss", label: "KPSS", href: "/deneme-sinavlari/resmi/kurulum?sinav=kpss", chips: ["Türkçe", "Matematik", "Tarih", "Vatandaşlık"] },
   { test: /^ALES/i, levelId: "ales", label: "ALES", href: "/deneme-sinavlari/resmi/kurulum?sinav=ales", chips: ["Sayısal", "Sözel"] },
   { test: /^TUS/i, levelId: "tus", label: "TUS", href: "/deneme-sinavlari/resmi/kurulum?sinav=tus", chips: ["Anatomi", "Fizyoloji", "Dahiliye", "Pediatri"] },
+  { test: /^DUS/i, levelId: "dus", label: "DUS", href: "/deneme-sinavlari/resmi/kurulum?sinav=dus", chips: ["Temel Bilimler", "Klinik Bilimler"] },
+  { test: /^DGS/i, levelId: "dgs", label: "DGS", href: "/deneme-sinavlari/resmi/kurulum?sinav=dgs", chips: ["Sayısal", "Sözel"] },
+  { test: /^YDS/i, levelId: "yds", label: "YDS", href: "/deneme-sinavlari/resmi/kurulum?sinav=yds", chips: ["İngilizce", "Almanca", "Fransızca"] },
 ];
 
 export function firstStepPlan(input: { gradeLevel?: string | null; goalText?: string | null }): FirstStepPlan {
   const grade = (input.gradeLevel ?? "").trim();
   const goal = (input.goalText ?? "").trim();
+
+  if (isGeneralLearning(grade, goal)) {
+    return {
+      general: true,
+      targetLabel: "Genel öğrenme",
+      curriculumBody: "Öğrenmek istediğin konuyu öğretmenine yaz.",
+      curriculumHref: "/ogretmen?gonder=yaz",
+      chips: [],
+    };
+  }
 
   for (const exam of EXAM_GOALS) {
     if (!exam.test.test(goal)) continue;

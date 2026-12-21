@@ -145,7 +145,8 @@ describe("araç kurulumu", () => {
     const calls: unknown[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
       calls.push(JSON.parse(String(init?.body ?? "{}")));
-      return new Response(JSON.stringify({ title: "t", cards: [{ id: "c", front: "Ön", back: "Arka" }] }), { status: 200 });
+      const cards = Array.from({ length: 20 }, (_, i) => ({ id: `c${i}`, front: "Ön", back: "Arka" }));
+      return new Response(JSON.stringify({ setId: "set", title: "t", cards }), { status: 200 });
     }));
     const { FlashcardStudio } = await import("@/components/learning/studio/flashcard-studio");
     render(

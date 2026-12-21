@@ -7,6 +7,7 @@ import { BookOpenCheck, Camera, ChevronRight, ScanLine, Zap } from "lucide-react
 import { FIRST_RUN_ANSWERS_KEY, parseAnswers } from "@/lib/platform/first-run";
 import { GUEST_DOCUMENT_NEXT, holdGuestDocuments } from "@/lib/documents/guest-handoff";
 import { DOCUMENT_UPLOAD_ACCEPT } from "@/lib/documents/upload-accept";
+import { openTeacherInput } from "@/lib/ui/home-events";
 import { FIRST_STEP_SOLVE_HREF } from "@/lib/student/first-step";
 import { FIRST_SCREEN_COPY, curriculumBody, firstScreenCreditLine, firstScreenSubline, FIRST_SCREEN_EXTRAS, SAMPLE_BOARD_HREF, SAMPLE_LESSON_HREF, topicChips, topicSetupHref } from "@/lib/mobile/first-screen";
 
@@ -31,23 +32,35 @@ export function MobileFirstScreen({
   levelLabel,
   curriculumHref,
   giftGranted,
+  general = false,
   extras = false,
 }: {
   levelLabel: string;
   curriculumHref: string;
   giftGranted: boolean;
+  general?: boolean;
   /** U1 (bayrak ui.v2.ilkdeneyim): konu kutusu, ders çipleri, fotoğraf ipucu ve "Örneği dene". */
   extras?: boolean;
 }) {
   const router = useRouter();
   const raw = useSyncExternalStore(noSubscribe, readAnswersRaw, () => null);
-  const subline = firstScreenSubline(raw ? parseAnswers(raw) : null);
+  const answers = raw ? parseAnswers(raw) : null;
+  // Hesaptaki hedef öncelikli. Aynı telefonu kullanan başka öğrencinin sınavını veya konu çiplerini gösterme.
+  const examAnswers = general || answers?.goal === "genel" ? null : answers;
+  const subline = general ? FIRST_SCREEN_COPY.generalInvite : firstScreenSubline(examAnswers);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("");
   const topicRef = useRef<HTMLInputElement | null>(null);
-  const chips = extras ? topicChips(raw ? parseAnswers(raw) : null) : [];
+  const chips = extras && !general ? topicChips(examAnswers) : [];
+  const chooseNote = (kind: "dosya" | "kamera") => {
+    if (general) {
+      if (!openTeacherInput(kind)) router.push(`/ogretmen?gonder=${kind}`);
+    } else {
+      (kind === "dosya" ? fileRef : cameraRef).current?.click();
+    }
+  };
   const startTopic = () => {
     const href = topicSetupHref(topic);
     if (href) router.push(href);
@@ -77,14 +90,14 @@ export function MobileFirstScreen({
       <div className="cxm-first-card">
         <span className="cxm-first-glow" aria-hidden />
         <span className="cxm-first-ring" aria-hidden />
-        <strong className="cxm-first-card-title">{FIRST_SCREEN_COPY.noteTitle}</strong>
-        <span className="cxm-first-card-body">{FIRST_SCREEN_COPY.noteBody}</span>
+        <strong className="cxm-first-card-title">{general ? "Notunu paylaş" : FIRST_SCREEN_COPY.noteTitle}</strong>
+        <span className="cxm-first-card-body">{general ? "PDF veya defter fotoğrafıyla başlayabilirsin" : FIRST_SCREEN_COPY.noteBody}</span>
         <div className="cxm-first-actions">
-          <button type="button" className="cxm-first-pick" disabled={busy} onClick={() => fileRef.current?.click()}>
+          <button type="button" className="cxm-first-pick" disabled={busy} onClick={() => chooseNote("dosya")}>
             <ScanLine aria-hidden />
             {FIRST_SCREEN_COPY.pick}
           </button>
-          <button type="button" className="cxm-first-camera" disabled={busy} onClick={() => cameraRef.current?.click()}>
+          <button type="button" className="cxm-first-camera" disabled={busy} onClick={() => chooseNote("kamera")}>
             <Camera aria-hidden />
             {FIRST_SCREEN_COPY.camera}
           </button>
@@ -112,7 +125,7 @@ export function MobileFirstScreen({
         {extras ? <span className="cxm-first-tip">{FIRST_SCREEN_EXTRAS.photoTip}</span> : null}
       </div>
 
-      {extras ? (
+      {extras && !general ? (
         <form
           className="cxm-first-topic"
           onSubmit={(event) => {
@@ -160,13 +173,19 @@ export function MobileFirstScreen({
       ) : null}
 
       <div className="cxm-first-rows">
-        <Link href={curriculumHref} className="cxm-first-row">
+        <Link
+          href={curriculumHref}
+          className="cxm-first-row"
+          onClick={(event) => {
+            if (general && openTeacherInput("yaz")) event.preventDefault();
+          }}
+        >
           <span className="cxm-first-row-icon" aria-hidden>
             <BookOpenCheck />
           </span>
           <span className="cxm-first-row-text">
-            <strong>{FIRST_SCREEN_COPY.curriculumTitle}</strong>
-            <span>{curriculumBody(levelLabel)}</span>
+            <strong>{general ? "Konunu yaz" : FIRST_SCREEN_COPY.curriculumTitle}</strong>
+            <span>{general ? "Öğretmeninle bir örnek üzerinden ilerle" : curriculumBody(levelLabel)}</span>
           </span>
           <ChevronRight className="cxm-first-row-go" aria-hidden />
         </Link>

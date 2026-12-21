@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useDeckRequest } from "./use-deck-request";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { toast } from "sonner";
 import {
@@ -43,6 +44,7 @@ const CARD_COUNTS = [
 ] as const;
 
 export function FlashcardStudio({
+  userId,
   creditCost,
   initialTopic = "",
   initialTopics = [],
@@ -51,6 +53,7 @@ export function FlashcardStudio({
   conversation = null,
   autoStart = false,
 }: {
+  userId?: string;
   creditCost: number | null;
   initialTopic?: string;
   /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
@@ -83,6 +86,7 @@ export function FlashcardStudio({
   const [pastSets, setPastSets] = useState<{ id: string; title: string; cards: Card[] }[]>([]);
   const [reopened, setReopened] = useState(false);
   const wait = useStudioWait();
+  const prepareRequest = useDeckRequest(userId, "cards");
 
   const card = cards[index];
 
@@ -100,7 +104,8 @@ export function FlashcardStudio({
     return topics ? { topics } : {};
   };
 
-  async function start(topic: string, options: { regenerate?: boolean } = {}) {
+  async function start(topic: string, options: { regenerate?: boolean; retry?: boolean } = {}) {
+    if (wait.running() && !wait.state?.slow) return;
     if (!conversation && sourceMode === "document" && !sourceDocument) {
       toast.error(documentId ? "Belgen hâlâ hazırlanıyor; biter bitmez başlatabilirsin." : "Önce bir belge seç ya da yükle.");
       return;
@@ -112,13 +117,7 @@ export function FlashcardStudio({
     setTopic(topic);
     setPhase("loading");
     const run = wait.begin();
-    const result = await postStudio<{
-      setId?: string;
-      title?: string;
-      cards?: Card[];
-      source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>(
-      "/api/learning/flashcards/generate",
+    const request = prepareRequest(
       {
         topic,
         count,
@@ -126,6 +125,16 @@ export function FlashcardStudio({
         ...(conversation ? { conversationId: conversation.id } : sourceDocument ? { documentId: sourceDocument.id } : {}),
         ...(previousSetIds.length ? { previousSetIds } : {}),
       },
+      options.retry,
+    );
+    const result = await postStudio<{
+      setId?: string;
+      title?: string;
+      cards?: Card[];
+      source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
+    }>(
+      "/api/learning/flashcards/generate",
+      request.body,
       { signal: run.signal },
     );
     // Yeniden denenen, zaman sınırına takılan ya da bırakılan isteğin cevabı ekranı değiştirmez.
@@ -136,12 +145,19 @@ export function FlashcardStudio({
       setPhase("entry");
       return;
     }
-    if (!result.ok || !result.data.cards?.length) {
-      wait.fail(studioFailureMessage(result.ok ? null : result.error));
+    if (!result.ok) {
+      const code = result.code ?? result.error;
+      request.fail(code);
+      wait.fail(studioFailureMessage(code, "kart"), code, result.refunded);
       return;
     }
+    if (!result.data?.setId || !Array.isArray(result.data.cards) || result.data.cards.length !== count) {
+      wait.fail(studioFailureMessage("incomplete_response", "kart"));
+      return;
+    }
+    request.finish();
     wait.finish();
-    setSetId(result.data.setId ?? null);
+    setSetId(result.data.setId);
     setReopened(false);
     setTitle(result.data.title ?? topic);
     setNotice(sourceNotice(result.data.source));
@@ -204,7 +220,7 @@ export function FlashcardStudio({
           topic={topic}
           documentMode={Boolean(sourceDocument)}
           state={wait.state}
-          onRetry={() => void start(topic)}
+          onRetry={() => void start(topic, { retry: true })}
           onBack={() => {
             wait.cancel();
             setPhase("entry");

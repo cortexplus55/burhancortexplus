@@ -12,6 +12,7 @@ export const FIRST_SCREEN_COPY = {
   titleEmphasis: "birlikte",
   titleAfter: " kuralım.",
   invite: "Notunu ver, çalışma yolun çıksın.",
+  generalInvite: "Öğrenmek istediğin konuyu yaz veya notunu öğretmeninle paylaş.",
   noteTitle: "Notunu yükle",
   noteBody: "PDF, slayt, Word ya da defter fotoğrafı",
   pick: "Not seç",
@@ -100,6 +101,7 @@ export function firstRunExamSpan(examDate: string | null | undefined): string | 
  * ikisi de yoksa yalnız ikinci cümle.
  */
 export function firstScreenSubline(answers: Pick<FirstRunAnswers, "goal" | "detail" | "examDate"> | null): string {
+  if (answers?.goal === "genel") return FIRST_SCREEN_COPY.generalInvite;
   const goal = firstRunGoalLabel(answers);
   const span = firstRunExamSpan(answers?.examDate);
   const when = span === null ? null : span === "bu hafta" ? "sınavın bu hafta" : `sınavına ${span} var`;

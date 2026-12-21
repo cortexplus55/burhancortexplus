@@ -25,7 +25,7 @@ export default async function FlashcardStudioPage({
   const initialTopics = readStudioTopics(params.topics);
   return (
     <FlashcardStudio
-      creditCost={creditCost}
+      userId={user.id} creditCost={creditCost}
       // Birden çok konu (10 Aralık 2026, "Ne hakkında olsun?"): `?topics=A&topics=B`; kutuda listenin adı görünür.
       initialTopic={initialTopics.length ? topicsDisplayLabel(initialTopics) : (params.topic ?? "")}
       initialTopics={initialTopics}

@@ -9,7 +9,7 @@ import { PromoRedeem } from "@/components/billing/promo-redeem";
 import { requireUser } from "@/lib/auth/session";
 import { getSubscriptionBadge } from "@/lib/student/subscription-badge";
 import { getUserEntitlements } from "@/lib/billing/entitlements";
-import { isPaytrConfigured } from "@/lib/payments/paytr";
+import { paytrCheckoutMode } from "@/lib/payments/paytr";
 import Link from "next/link";
 import { getStudentAccountContext } from "@/lib/student/account-context";
 import { FounderBadge } from "@/components/student/founder-chip";
@@ -113,7 +113,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           headingLevel={founder ? "h2" : "h1"}
           currentBadge={currentBadge}
           currentPlanSlug={entitlements.planSlug}
-          checkoutEnabled={isPaytrConfigured()}
+          checkoutEnabled={paytrCheckoutMode() !== null}
           twoToneHeading={odemeV2}
         />
       </div>

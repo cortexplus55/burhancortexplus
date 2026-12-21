@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { resolvePaytrTestMode } from "@/lib/payments/payment-guard";
+import { liveTestModeBlocked, resolvePaytrTestMode, type PaytrTestMode } from "@/lib/payments/payment-guard";
 import { z } from "zod";
 
 export type PaytrTokenInput = {
@@ -59,23 +59,16 @@ export function isPaytrConfigured() {
   return Boolean(config.merchantId && config.merchantKey && config.merchantSalt);
 }
 
+/** Ödeme ekranları ve sipariş başlangıcı aynı ortam ve anahtar denetiminden geçer. */
+export function paytrCheckoutMode(): PaytrTestMode | null {
+  if (!isPaytrConfigured()) return null;
+  const { testMode } = paytrConfig();
+  return liveTestModeBlocked({ vercelEnv: process.env.VERCEL_ENV, testMode }) ? null : testMode;
+}
+
 export type PaytrMode = "unconfigured" | "test" | "live";
 
-/**
- * Ödeme altyapısının GERÇEKTEN hangi kipte olduğu.
- *
- * `isPaytrConfigured()` yalnızca üç anahtarın dolu olup olmadığına bakıyor ve
- * bu, yönetim panelinde yanıltıcı bir yeşil üretiyordu: anahtarlar girildiği
- * anda "PayTR kurulu" yazıyor, fiyat sayfasındaki buton "Yakında"dan "Satın
- * al"a dönüyor — ama `PAYTR_TEST_MODE` varsayılanı "1" olduğu için hiçbir
- * ödemede gerçek para çekilmiyor.
- *
- * Yani kurulumu yapan kişi ödeme almaya başladığını sanıyor. Hata sessiz:
- * akış baştan sona çalışıyor, kredi bile yükleniyor, yalnızca para gelmiyor.
- *
- * Varsayılanın "1" olması doğru — canlıya geçmek açık bir karar olmalı, kaza
- * olmamalı. Eksik olan şey o kararın GÖRÜNMESİYDİ.
- */
+/** Yönetim ekranları için yapılandırılan kip. Satın alma için paytrCheckoutMode kullanılır. */
 export function paytrMode(): PaytrMode {
   if (!isPaytrConfigured()) return "unconfigured";
   return paytrConfig().testMode === "0" ? "live" : "test";

@@ -34,7 +34,9 @@ vi.mock("@/lib/tutor/realtime/session", async (importOriginal) => {
 import { POST as createPOST } from "@/app/api/tutor/realtime-session/route";
 import { POST as tickPOST } from "@/app/api/tutor/realtime-session/tick/route";
 import { POST as endPOST } from "@/app/api/tutor/realtime-session/end/route";
-import { POST as connectedPOST } from "@/app/api/tutor/realtime-session/connected/route";
+import { watchdogDueMs } from "@/lib/tutor/realtime/billing";
+import { VOICE_GIFT_MINUTES } from "@/lib/tutor/realtime/voice-gift-rules";
+import { maxDuration as connectedMaxDuration, POST as connectedPOST } from "@/app/api/tutor/realtime-session/connected/route";
 import { POST as turnPOST } from "@/app/api/tutor/realtime-session/turn/route";
 
 const request = (body: unknown) =>
@@ -128,7 +130,9 @@ describe("canlı ses uçlarının kapısı", () => {
     expect(create).toContain('scope: "tutor-realtime-session", limit: 6');
     expect(create).toContain("export const maxDuration = 120;");
     expect(readFileSync("src/app/api/tutor/realtime-session/tick/route.ts", "utf8")).toContain("export const maxDuration = 120;");
-    expect(readFileSync("src/app/api/tutor/realtime-session/connected/route.ts", "utf8")).toContain("export const maxDuration = 120;");
+    // /connected yanıtından sonra çalışan bekçi iki dakikalık hediyeyi de kapatabilmeli.
+    const giftDueMs = watchdogDueMs({ startedAt: 0, connectedAt: 0, minutes: VOICE_GIFT_MINUTES });
+    expect(connectedMaxDuration * 1_000).toBeGreaterThan(giftDueMs);
     const turn = readFileSync("src/app/api/tutor/realtime-session/turn/route.ts", "utf8");
     expect(turn).toContain('scope: "tutor-realtime-turn", limit: 40');
     expect(turn).toContain("export const maxDuration = 60;");

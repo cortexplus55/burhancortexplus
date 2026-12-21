@@ -35,7 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   AVATAR_OPTIONS,
-  GOAL_OPTIONS,
+  WEB_GOAL_OPTIONS as GOAL_OPTIONS,
   GRADE_OPTIONS,
   SIGNUP_NEXT_KEY,
   SIGNUP_STORAGE_KEY,

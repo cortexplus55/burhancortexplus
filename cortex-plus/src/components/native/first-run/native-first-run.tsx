@@ -21,6 +21,7 @@ import {
   clearSignupPayload,
   firstRunEmailSignupBody,
   firstRunSignupPayload,
+  readFirstRunInvite,
   readReferralCode,
   stashSignupPayload,
 } from "@/lib/platform/first-run-signup";
@@ -40,12 +41,11 @@ import {
   MINUTES_MIN,
   MINUTES_STEP,
   SKIPPABLE,
-  FIRST_RUN_SHORT_STEPS,
-  shortNextStep,
+  firstRunSteps,
+  nextStep,
   shortSegmentFill,
   SOURCES,
   STEP,
-  STEP_COUNT,
   firstRunStepKey,
   WIPE_INTO,
   buildItems,
@@ -81,6 +81,7 @@ import {
 import {
   announceFirstRunDone,
   clearFirstRunAnswers,
+  clearFirstRunStart,
   markFirstRunSeen,
   saveFirstRunAnswers,
   saveFirstRunStart,
@@ -93,8 +94,9 @@ import { CHARACTER_SAMPLE_QUESTION, TEACHER_CHARACTERS, teacherCharacter, type T
 import "@/styles/first-run.css";
 
 /**
- * Mobil uygulamanın ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026): karşılamadan "Planımı kaydet"e
- * 12 adım. Yalnız uygulamada, oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez
+ * Mobil uygulamanın ilk açılış akışı (v2: 6 Aralık 2026; 12 adım: 10 Aralık 2026).
+ * Sınav hedeflerinde 5 veya 12 adım. Genel öğrenmede iki akış da hedef seçiminden kayda geçer.
+ * Yalnız uygulamada, oturumsuz `/kayit` ve `/giris` üstünde, cihaz başına bir kez
  * (`native-first-run-gate.tsx`). Görünüm, yazı tipleri, süreler ve eğriler onaylanan kurdele tasarımından; kurallar
  * ve metinler `first-run.ts`'te (saf).
  *
@@ -169,7 +171,7 @@ const DIAL_LENGTH = 2 * Math.PI * 104;
 const RING_LENGTH = 2 * Math.PI * 86;
 const WEEK_DAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 const WEEK_COLORS = ["#FFA45C", "#F77A72", "#F0508A", "#C56BD0", "#A78BFA", "#6FA4F8", "#38BDF8"];
-const GOAL_ICON: Record<GoalId, IconName> = { okul: "okul", yks: "yks", uni: "uni", akad: "akad" };
+const GOAL_ICON: Record<GoalId, IconName> = { okul: "okul", yks: "yks", uni: "uni", akad: "akad", genel: "anla" };
 
 const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
 
@@ -230,6 +232,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const oauth = oauthProviders.length > 0;
   const [authBusy, setAuthBusy] = useState(false);
   const login = usePasswordSignIn();
+  const invite = readFirstRunInvite();
+  const createdEmail = useRef<string | null>(null);
   // 10. adım: öğretmen karakteri (10 Aralık 2026, PR-3). Ses kendiliğinden çalmaz; kaydırınca ya da adımdan çıkınca durur.
   const sample = useCharacterSample();
   const carouselRef = useRef<HTMLDivElement | null>(null);
@@ -283,7 +287,11 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     void loadMobileConfig().then((config) => {
       if (!active) return;
       setAppleNative(Boolean(config?.appleNative));
-      setShortFlow(Boolean(config?.firstRunShort));
+      // Geç gelen ayar, uzun akışta sınav adımını geçmiş öğrenciyi birden kayda atmasın.
+      const current = latest.current.ui.step;
+      if (current < STEP.focus || (current === STEP.focus && !busy.current)) {
+        setShortFlow(Boolean(config?.firstRunShort));
+      }
       setUnder13Gate(Boolean(config?.ageUnder13Gate));
       setOauthProviders(
         signInProviders({
@@ -432,21 +440,12 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   const forward = useCallback((event?: { currentTarget: EventTarget | null }) => {
     const { step } = latest.current.ui;
-    if (step === STEP.ready) {
+    const following = nextStep(step, latest.current.answers.goal, shortFlowRef.current);
+    if (following === null) {
       openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
       return;
     }
-    if (shortFlowRef.current) {
-      const following = shortNextStep(step);
-      if (following === null) {
-        openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
-        return;
-      }
-      go(following, "f", WIPE_INTO.includes(following));
-      return;
-    }
-    const next = step + 1;
-    go(next, "f", WIPE_INTO.includes(next));
+    go(following, "f", WIPE_INTO.includes(following));
   }, [go, openSheet]);
 
   const back = useCallback((): boolean => {
@@ -469,7 +468,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       if (phase === "plan") openSheet("exit");
       return true;
     }
-    const previous = previousStep(step);
+    const previous = previousStep(step, latest.current.answers.goal);
     if (previous === null) return false;
     go(previous, "b");
     return true;
@@ -600,13 +599,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     if (!requireSignupReady()) return null;
     const saved = latest.current.answers;
     saveFirstRunAnswers(saved);
-    if (saved.source) saveFirstRunStart(saved.source);
+    // Davetle gelen kişi önce paylaşılan hazırlığı görür. Sonraki açılışta kamera veya dosya seçici açılmaz.
+    if (saved.source && !invite) saveFirstRunStart(saved.source);
+    else clearFirstRunStart();
     const payload = firstRunSignupPayload(saved, { age: ageDeclarationOf(age), kvkk, terms }, { referralCode: readReferralCode() });
-    stashSignupPayload(payload);
+    createdEmail.current = null;
+    stashSignupPayload(payload, invite);
     return payload;
   };
 
-  /** E-postayla kayıt: sayfanın içinde biter; sihirbaz açılmaz. Hesap açılınca öğrenci doğrudan ana ekrana düşer. */
+  /** E-postayla kayıt: sayfanın içinde biter; sihirbaz açılmaz. Hesap açılınca açık davet hedefi korunur. */
   const emailSignUp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (signupBusy) return;
@@ -627,8 +629,9 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     setSignupBusy(true);
     setSignupError("");
     void triggerHaptic("light");
-    const result = await createEmailAccount(firstRunEmailSignupBody(payload, signupEmail, signupPassword));
+    const result = await createEmailAccount(firstRunEmailSignupBody(payload, signupEmail, signupPassword, invite));
     if (result.kind === "error") {
+      clearSignupPayload();
       setSignupBusy(false);
       setSignupError(result.message);
       void triggerHaptic("warning");
@@ -636,6 +639,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     }
     if (result.kind === "created") {
       setSignupBusy(false);
+      createdEmail.current = signupEmail.trim().toLowerCase();
       login.setEmail(signupEmail.trim());
       patch({ sheet: "email" });
       say(COPY.accountCreatedLogin);
@@ -648,7 +652,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     onClose();
     if (done.ok) {
       clearSignupPayload();
-      router.replace(guestHandoffTarget(done.redirectTo, { explicitNext: false }));
+      router.replace(guestHandoffTarget(invite ?? done.redirectTo, { explicitNext: Boolean(invite) }));
       router.refresh();
       return;
     }
@@ -656,7 +660,14 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     router.push("/kayit/tamamla");
   };
 
-  /** E-postayla giriş: web giriş sayfasıyla aynı mantık; başarıda akış kapanır ve ana ekran açılır. */
+  const prepareLogin = () => {
+    createdEmail.current = null;
+    clearSignupPayload();
+    if (invite) clearFirstRunStart();
+    return true;
+  };
+
+  /** E-postayla giriş: açık davet varsa ona, yoksa olağan giriş hedefine dönülür. */
   const emailSignIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (login.loading) return;
@@ -670,7 +681,13 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     markFirstRunSeen();
     announceFirstRunDone();
     onClose();
-    router.push(guestHandoffTarget("/ogretmen", { explicitNext: false }));
+    // Otomatik giriş başarısız olduysa taslak yalnız yeni oluşturulan hesapta tamamlanır.
+    if (createdEmail.current === login.email.trim().toLowerCase()) {
+      router.push("/kayit/tamamla");
+      return;
+    }
+    prepareLogin();
+    router.push(guestHandoffTarget(invite ?? "/ogretmen", { explicitNext: Boolean(invite) }));
     router.refresh();
   };
 
@@ -796,8 +813,12 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const name = firstName(answers.name);
   const building = step === STEP.ready && ui.phase === "build";
   const scene = step === STEP.welcome ? "a-hero" : building ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
-  const segments = shortFlow ? shortSegmentFill(step) : segmentFill(step);
-  const progressLabel = shortFlow ? `adım ${shortSegmentFill(step).index + 1} / ${FIRST_RUN_SHORT_STEPS.length}` : `adım ${step + 1} / ${STEP_COUNT}`;
+  const general = answers.goal === "genel";
+  const steps = firstRunSteps(shortFlow, answers.goal);
+  const stepIndex = Math.max(0, steps.indexOf(step));
+  const segments = shortFlow ? shortSegmentFill(step, answers.goal) : segmentFill(step, answers.goal);
+  const progressLabel = `adım ${stepIndex + 1} / ${steps.length}`;
+  const progress = Math.round(segments.fills.reduce((sum, fill) => sum + fill, 0) / segments.fills.length);
   const showTop = step >= STEP.name && !building;
   const showBottom = step !== STEP.commit && !building;
   const blocked = nextBlocked(step, answers);
@@ -925,7 +946,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
         </p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 22 }}>
+        <div className={step === STEP.goal ? "goal-options" : "source-options"}>
           {step === STEP.goal
             ? GOALS.map((item, index) => {
                 const on = answers.goal === item.id;
@@ -937,6 +958,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     aria-pressed={on}
                     style={delay(240 + index * 55)}
                     onClick={() => {
+                      if (busy.current) return;
                       void triggerHaptic("light");
                       setAnswers((current) => withGoal(current, item.id));
                     }}
@@ -1557,7 +1579,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           <button type="button" className="ib" aria-label={COPY.back} onClick={() => void back()}>
             <Icon name={platform === "android" ? "backAndroid" : "backIos"} size={20} width={2.2} />
           </button>
-          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}, ${progressLabel}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.min(step, STEP.source) / STEP.source) * 100)}>
+          <div style={{ flex: 1, display: "flex", gap: 5 }} role="progressbar" aria-label={`Kurulum ilerlemesi: ${segments.name}, ${progressLabel}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
             {segments.fills.map((fill, index) => (
               <div key={index} className="sg">
                 <i style={{ width: `${fill}%` }} />
@@ -1672,7 +1694,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             data-sheet={ui.sheet}
             role="dialog"
             aria-modal="true"
-            aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : COPY.saveLabel}
+            aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : general ? COPY.generalSaveLabel : COPY.saveLabel}
             aria-busy={signupBusy || undefined}
           >
             <div className="grip" />
@@ -1852,18 +1874,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
-                <SheetTitle source={ui.sheet === "login" ? COPY.loginTitle : COPY.sheetTitle} padded animate />
+                <SheetTitle source={ui.sheet === "login" ? COPY.loginTitle : general ? COPY.generalSaveTitle : COPY.sheetTitle} padded animate />
                 <p className="sub" style={{ fontSize: 14 }}>
-                  {ui.sheet === "login" ? COPY.loginBody : COPY.sheetBody}
+                  {ui.sheet === "login" ? COPY.loginBody : general ? COPY.generalSaveBody : COPY.sheetBody}
                 </p>
                 {ui.sheet === "save" ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 18, background: "#151519", padding: "10px 12px", marginTop: 16 }}>
                     <Initial name={name} size={38} />
                     <span className="tx">
                       <b style={{ fontSize: 14.5 }}>{name || "Senin planın"}</b>
-                      <i>
-                        {answers.minutes} {COPY.perDay} · {slot.title} · {character.name}
-                      </i>
+                      <i>{general ? profileLine(answers) : `${answers.minutes} ${COPY.perDay} · ${slot.title} · ${character.name}`}</i>
                     </span>
                   </div>
                 ) : null}
@@ -1924,14 +1944,14 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   </div>
                 ) : null}
                 <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 16 }}>
-                  {/* Apple / Google: ortak bileşen. Girişte dönüş ana ekrana; kayıtta onaylar ve yük önce, dönüş
+                  {/* Apple / Google: ortak bileşen. Girişte dönüş davet veya ana ekrana; kayıtta onaylar ve yük önce, dönüş
                       `/kayit/tamamla` (web'deki kayıtla aynı yol). */}
                   <SocialSignInButtons
                     variant="first-run"
                     providers={oauthProviders}
                     appleNative={appleNative}
-                    next={ui.sheet === "login" ? "/ogretmen" : "/kayit/tamamla"}
-                    prepare={ui.sheet === "login" ? undefined : () => prepareSignup() !== null}
+                    next={ui.sheet === "login" ? invite ?? "/ogretmen" : "/kayit/tamamla"}
+                    prepare={ui.sheet === "login" ? prepareLogin : () => prepareSignup() !== null}
                     onBusyChange={setAuthBusy}
                     onStart={() => void triggerHaptic("light")}
                   />

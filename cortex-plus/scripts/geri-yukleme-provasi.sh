@@ -210,6 +210,14 @@ uygulanan=0
 for dosya in $(ls supabase/migrations/*.sql | sort); do
   surum="$(basename "$dosya" | cut -d_ -f1)"
   [ "$surum" \> "$PROVA_SON_GOC" ] || continue
+  if [ "$surum" = "20261221143000" ] && [ "${PROVA_GERI_AL:-0}" = "1" ]; then
+    # Günlük kredi işlevi 5. göçte oluştu. İki işlevi de değişmeden hemen önce kaydet.
+    sql <<'SQL'
+INSERT INTO prova.sabit VALUES
+  ('credit_expire_period', pg_get_functiondef('public.credit_expire_period(uuid)'::regprocedure)),
+  ('grant_free_daily_credits', pg_get_functiondef('public.grant_free_daily_credits(uuid,text,integer,timestamptz)'::regprocedure));
+SQL
+  fi
   baslangic=$(date +%s)
   if ! psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -f "$dosya" > /tmp/prova-goc.log 2>&1; then
     echo "::error::Göç düştü: $(basename "$dosya")"; tail -15 /tmp/prova-goc.log; exit 1
@@ -218,7 +226,7 @@ for dosya in $(ls supabase/migrations/*.sql | sort); do
   uygulanan=$((uygulanan + 1))
 done
 echo "Uygulanan göç: $uygulanan"
-[ "$uygulanan" -ge 15 ] || { echo "::error::Beklenen en az 15 göç uygulanmadı."; exit 1; }
+[ "$uygulanan" -ge 17 ] || { echo "::error::Beklenen en az 17 göç uygulanmadı."; exit 1; }
 
 adim "6/7 Göç sonrası doğrulama"
 sql <<'SQL'
@@ -326,6 +334,19 @@ SQL
   grep -v 'Bu dosya bütün olarak çalıştırılmaz' "$birlesik" > /tmp/prova-geri.sql
   sed -n '1,/^-- >>> 7) /p' /tmp/prova-geri.sql > /tmp/prova-geri-a.sql
   sed -n '/^-- >>> 7) /,$p' /tmp/prova-geri.sql > /tmp/prova-geri-b.sql
+  # Önce ikisini birlikte doğrula. 5. göç geri alınınca günlük kredi işlevi kaldırılacak.
+  sql -f supabase/rollback/20261221_kredi_donem_anahtarlari_geri_al.sql
+  sql <<'SQL'
+DO $$
+BEGIN
+  IF pg_get_functiondef('public.credit_expire_period(uuid)'::regprocedure)
+       IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'credit_expire_period')
+     OR pg_get_functiondef('public.grant_free_daily_credits(uuid,text,integer,timestamptz)'::regprocedure)
+       IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'grant_free_daily_credits') THEN
+    RAISE EXCEPTION 'Dönem kapatma veya günlük kredi işlevi eski gövdesine dönmedi';
+  END IF;
+END $$;
+SQL
   for parca in supabase/rollback/20261220_veli_odeme_istegi_geri_al.sql \
     supabase/rollback/20261220_kismi_iade_kredi_geri_al.sql \
     /tmp/prova-geri-a.sql supabase/rollback/20261217_v2_rls_geri_al.sql /tmp/prova-geri-b.sql; do
@@ -361,6 +382,11 @@ BEGIN
   IF n > 0 THEN RAISE EXCEPTION 'geri almadan sonra vector ya da pg_trgm public şemasında değil'; END IF;
   IF pg_get_functiondef('public.exam_path_insert_after(uuid,integer,text,text,integer,jsonb)'::regprocedure) LIKE '%FOR UPDATE%' THEN
     RAISE EXCEPTION 'yol ekleme işlevi eski gövdesine dönmedi';
+  END IF;
+  IF pg_get_functiondef('public.credit_expire_period(uuid)'::regprocedure)
+       IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'credit_expire_period')
+     OR to_regprocedure('public.grant_free_daily_credits(uuid,text,integer,timestamptz)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Tüm göçler geri alındıktan sonra kredi işlevleri başlangıç durumunda değil';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'exam_prep_nodes' AND column_name = 'step_key') THEN
     RAISE EXCEPTION 'step_key sütunu duruyor';

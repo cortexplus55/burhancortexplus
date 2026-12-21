@@ -28,7 +28,7 @@ export default async function FlashcardlarPage() {
           title="Yeni kart seti üret"
           description="Konu yaz, AI senin için çift yönlü kartlar hazırlasın."
         >
-          <FlashcardGeneratePanel creditCost={cost} />
+          <FlashcardGeneratePanel userId={user.id} creditCost={cost} />
         </SectionCard>
 
         {/* Merkezi Kredi kural D (3 Aralık 2026): kayıtlı desteyi açmak ve çalışmak 0 Kredi. */}

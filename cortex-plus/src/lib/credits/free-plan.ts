@@ -56,7 +56,7 @@ export type DailyGrant = { granted: number; reason?: string };
 
 /**
  * Bugünün 5 kredisi (cüzdan ucunun tembel çağrısı; asla atmaz). Kapılar: bayrak, paket yok, cihaz ve kayıt elemesi,
- * IP başına günlük sınır. Aynı gün ikinci çağrı yazmaz (SQL anahtarı `free_daily:<gün>`).
+ * IP başına günlük sınır. Aynı gün ikinci çağrı yazmaz (SQL anahtarı `free_daily:<hesap>:<gün>`).
  */
 export async function ensureFreeDailyCredits(
   service: SupabaseClient,

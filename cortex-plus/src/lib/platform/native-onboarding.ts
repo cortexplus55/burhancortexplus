@@ -1,3 +1,4 @@
+import { isGeneralLearning } from "@/lib/parity/signup";
 /**
  * Mobil uygulamanın açılış akışı, 1. adım: seviye ve sınav (26 Kasım 2026, Aşama 1). Saf.
  *
@@ -62,6 +63,9 @@ export const LEVEL_GROUPS: readonly LevelGroup[] = [
       { id: "kpss", label: "KPSS", gradeLevel: "Mezun", learningGoal: "KPSS hazırlık" },
       { id: "ales", label: "ALES", gradeLevel: "Mezun", learningGoal: "ALES hazırlık" },
       { id: "tus", label: "TUS", gradeLevel: "Mezun", learningGoal: "TUS hazırlık" },
+      { id: "dus", label: "DUS", gradeLevel: "Mezun", learningGoal: "DUS hazırlık" },
+      { id: "dgs", label: "DGS", gradeLevel: "Mezun", learningGoal: "DGS hazırlık" },
+      { id: "yds", label: "YDS", gradeLevel: "Mezun", learningGoal: "YDS hazırlık" },
     ],
   },
 ];
@@ -128,7 +132,7 @@ export function onboardingKnowsStudent(facts: OnboardingFacts): boolean {
   const profile = facts.profile;
   if (facts.hasFirstRunAnswers) return true;
   if (!profile) return false;
-  return profile.hasPrep === true || Boolean(profile.gradeLevel?.trim() && profile.learningGoal?.trim());
+  return profile.hasPrep === true || isGeneralLearning(profile.gradeLevel, profile.learningGoal) || Boolean(profile.gradeLevel?.trim() && profile.learningGoal?.trim());
 }
 
 export function onboardingSteps(facts: OnboardingFacts): OnboardingStep[] {

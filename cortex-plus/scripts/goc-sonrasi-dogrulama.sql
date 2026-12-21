@@ -1,5 +1,5 @@
 -- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
--- Bekleyen 15 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- Bekleyen 17 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
 -- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
 -- Aynı dosya her PR'da sentetik provada koşar: göçlerden sonra bütün satırlar `tamam` değilse CI düşer.
 -- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
@@ -23,9 +23,6 @@ eklenti(ad, sema) AS (
 ),
 satir(sira, goc, kontrol, tamam, deger) AS (
   VALUES
-  (30, '17 canli_yazi_maliyeti', 'canlı yazıya dökümün giriş fiyatı tanımlı',
-     (SELECT count(*) FROM public.ai_model_prices
-        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL),
   (0, '00 kayıt', 'bekleyen göçlerden kayıtlı olan',
      true, (SELECT count(*)::text FROM supabase_migrations.schema_migrations WHERE version > '20261211180000')),
   (1, '01 prep_jobs', 'tablo var, satır güvenliği açık',
@@ -88,7 +85,26 @@ satir(sira, goc, kontrol, tamam, deger) AS (
        AND strpos(govde, 'r.parent_id = v_payment.user_id') > 0
        AND strpos(govde, 'r.plan_id = v_payment.plan_id') > 0
        AND strpos(govde, 'r.created_at <= v_payment.created_at') > 0
-       AND strpos(govde, '(SELECT count(*) FROM candidates) = 1') > 0), NULL)
+       AND strpos(govde, '(SELECT count(*) FROM candidates) = 1') > 0), NULL),
+  (26, '16 kredi_donem_anahtarlari', 'dönem bitiş anahtarı hesap ve bitiş zamanını içeriyor',
+     EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.credit_expire_period(uuid)')
+       AND strpos(p.prosrc, '''period_expire:'' || p_user_id::text || '':'' || to_char(w.period_expires_at') > 0), NULL),
+  (27, '16 kredi_donem_anahtarlari', 'günlük kredi hesap ve güne özgü, eski hak tekrar verilmiyor',
+     EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.grant_free_daily_credits(uuid,text,integer,timestamptz)')
+       AND strpos(p.prosrc, '''free_daily:'' || p_user_id::text || '':'' || COALESCE(p_day,') > 0
+       AND strpos(p.prosrc, 'v_legacy_key text := ''free_daily:'' || COALESCE(p_day,') > 0
+       AND strpos(p.prosrc, 'user_id = p_user_id AND idempotency_key IN (v_legacy_key, v_key)') > 0), NULL),
+  (28, '16 kredi_donem_anahtarlari', 'iki işlev hizmet rolüne açık, tarayıcı rollerine kapalı',
+     (SELECT count(*) FROM pg_proc p
+       WHERE p.oid IN (to_regprocedure('public.credit_expire_period(uuid)'),
+                       to_regprocedure('public.grant_free_daily_credits(uuid,text,integer,timestamptz)'))
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2, NULL),
+  (29, '17 canli_yazi_maliyeti', 'canlı yazıya dökümün giriş fiyatı tanımlı',
+     (SELECT count(*) FROM public.ai_model_prices
+        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

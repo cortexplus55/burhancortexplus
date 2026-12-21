@@ -2,8 +2,8 @@ import { errorResponse } from "@/lib/api/guards";
 import { outcomeResponse, readJson, realtimeGuard, routeDeps } from "@/lib/tutor/realtime/route-guard";
 import { connectRealtimeSession, connectedBodySchema } from "@/lib/tutor/realtime/session";
 
-/** Bekçi (yanıttan sonra) ilk dakikanın bitiminden 15 sn sonrasına kadar uyur. */
-export const maxDuration = 120;
+/** Yanıttan sonraki bekçi ücretli görüşmede 75 sn, iki dakikalık hediyede 135 sn bekler. */
+export const maxDuration = 180;
 
 /**
  * Oturum hazır (Merkezi Kredi, 3 Aralık 2026): istemci mikrofon izni ve söz yakalayıcı kurulunca bildirir;

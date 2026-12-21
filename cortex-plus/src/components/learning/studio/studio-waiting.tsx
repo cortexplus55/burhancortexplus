@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GenerationWaitCard, generationWaitStage, generationWaitStages } from "@/components/learning/generation-wait-card";
+import { deckFailureMessage } from "./use-deck-request";
 import type { FeatureKey } from "@/lib/credits/config";
 
 /*
@@ -40,7 +41,7 @@ export function studioWaitStage(elapsedMs: number, feature?: FeatureKey | null):
   return generationWaitStage(elapsedMs, feature);
 }
 
-export type StudioWaitState = { startedAt: number; slow: boolean; failed: string | null };
+export type StudioWaitState = { startedAt: number; slow: boolean; failed: string | null; failedTitle?: string; refunded?: boolean };
 export type StudioRun = { id: number; signal: AbortSignal };
 
 /**
@@ -81,9 +82,10 @@ export function useStudioWait(options: { slowMs?: number; timeoutMs?: number } =
   const isCurrent = useCallback((run: StudioRun) => idRef.current === run.id && !run.signal.aborted, []);
 
   const fail = useCallback(
-    (message: string) => {
+    (message: string, code?: string, refunded?: boolean) => {
       clear();
-      setState((prev) => ({ startedAt: prev?.startedAt ?? Date.now(), slow: prev?.slow ?? false, failed: message }));
+      const failedTitle = code === "operation_in_progress" ? "Hazırlık sürüyor" : undefined;
+      setState((prev) => ({ startedAt: prev?.startedAt ?? Date.now(), slow: prev?.slow ?? false, failed: message, failedTitle, refunded }));
     },
     [clear],
   );
@@ -108,11 +110,14 @@ export function useStudioWait(options: { slowMs?: number; timeoutMs?: number } =
     [],
   );
 
-  return { state, begin, isCurrent, fail, finish, cancel };
+  const running = () => Boolean(runRef.current && !runRef.current.controller.signal.aborted);
+  return { state, begin, isCurrent, fail, finish, cancel, running };
 }
 
 /** Sunucunun hata kodu → öğrencinin göreceği cümle. */
-export function studioFailureMessage(error: string | null | undefined): string {
+export function studioFailureMessage(error: string | null | undefined, kind?: "kart" | "önerme"): string {
+  const message = kind && deckFailureMessage(error ?? undefined, kind);
+  if (message) return message;
   if (error === "document_not_ready") return STUDIO_WAIT_COPY.notReady;
   if (error === "conversation_not_ready") return STUDIO_WAIT_COPY.conversationTooShort;
   if (error === "Bağlantı hatası.") return STUDIO_WAIT_COPY.connection;
@@ -150,6 +155,8 @@ export function StudioWaiting({
       startedAt={state?.startedAt ?? null}
       slow={state?.slow ?? false}
       failed={state?.failed ?? null}
+      failedTitle={state?.failedTitle}
+      refunded={state?.refunded}
       onRetry={onRetry}
       onBack={onBack}
     />

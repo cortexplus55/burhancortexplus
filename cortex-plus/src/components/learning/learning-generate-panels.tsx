@@ -17,10 +17,11 @@ export function QuizGeneratePanel({ creditCost }: { creditCost: number | null })
   );
 }
 
-export function FlashcardGeneratePanel({ creditCost }: { creditCost: number | null }) {
+export function FlashcardGeneratePanel({ creditCost, userId }: { creditCost: number | null; userId?: string }) {
   return (
     <GeneratorForm
       variant="parity"
+      userId={userId}
       endpoint="/api/learning/flashcards/generate"
       fieldLabel="Konu"
       placeholder="Örn. Türev kuralları"
