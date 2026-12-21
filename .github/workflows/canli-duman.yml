@@ -48,7 +48,7 @@ jobs:
         run: |
           if [ -n "$E2E_USER_EMAIL" ] && [ -n "$E2E_USER_PASSWORD" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "E2E_USER_* sırları yok; atlandı."; fi
         working-directory: .
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.creds.outputs.ok == '1'
       - uses: actions/setup-node@v4
         if: steps.creds.outputs.ok == '1'
