@@ -27,16 +27,54 @@ async function browserMic() {
     },
     createGain: () => ({ ...node(), gain: { value: 1 } }),
   } as unknown as AudioContext;
-  const frame = () => processors.at(-1)!.onaudioprocess!({
-    inputBuffer: { getChannelData: () => new Float32Array(2048) },
+  const frame = (level = 0) => processors.at(-1)!.onaudioprocess!({
+    inputBuffer: { getChannelData: () => new Float32Array(2048).fill(level) },
   } as unknown as AudioProcessingEvent);
   const createCapture: CaptureFactory = ({ stream, callbacks, now }) => createBrowserCapture(context, stream, callbacks, now);
   const deps = { ...view.deps, createCapture, createAudioContext: () => context, sleep: async () => frame() };
   const { result } = renderHook(() => useRealtimeTutor({ deps }));
   await act(async () => { await result.current.start(); });
   act(() => view.sink.end());
-  return { view, result, processors, createSource, frame };
+  return { view, result, processors, createSource, frame, context };
 }
+
+it("mobil ses bağlamı uyandığında kareler dönmediyse aynı girişe bir kez yeniden bağlanır", async () => {
+  const { view, result, processors, context, frame } = await browserMic();
+  Object.assign(context, { state: "interrupted" });
+  view.clock.now = 2_100;
+  await act(async () => { vi.advanceTimersByTime(250); });
+  expect(context.resume).toHaveBeenCalledOnce();
+  expect(processors).toHaveLength(1);
+  Object.assign(context, { state: "running" });
+  act(() => { vi.advanceTimersByTime(500); });
+  expect(processors).toHaveLength(2);
+  expect(result.current.getListeningState?.()).toBe("unavailable");
+  act(frame);
+  expect(result.current.getListeningState?.()).toBe("quiet");
+  expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+  expect(view.calls.filter(c => c.url.endsWith("/connected"))).toHaveLength(1);
+  expect(view.track.stop).not.toHaveBeenCalled();
+});
+
+it("bas-konuşun son hecesi beklenirken yazıyla araya girilirse yalnız yazılı soru gider", async () => {
+  const { view, result, frame } = await browserMic();
+  act(() => result.current.setPushToTalk(true));
+  act(() => result.current.holdToTalk());
+  view.clock.now = 450;
+  act(() => {
+    frame(0.12);
+    result.current.releaseTalk();
+  });
+  await act(async () => {
+    expect(result.current.sendText("Örnek ver")).toBe(true);
+  });
+  expect(view.track.enabled).toBe(false);
+  expect(result.current.talkHeld).toBe(false);
+  view.clock.now = 800;
+  await act(async () => { vi.advanceTimersByTime(400); });
+  expect(view.turns().map(t => [t.kind, t.audio])).toEqual([["greeting", 0], ["speech", 0]]);
+  expect(view.turns()[1]!.priorText).toEqual(["Örnek ver"]);
+});
 
 it("çalışır görünen ses yolu takılınca aynı mikrofonu bağlar ve yeni kareyi bekler", async () => {
   const { view, result, processors, createSource, frame } = await browserMic();
@@ -232,6 +270,21 @@ it("kesintiyi, sessizliği ve sözü ayırır, aynı bağlantıda döner ve kapa
   act(() => result.current.retryMicrophone?.());
   expect(audio.resume).toHaveBeenCalledTimes(2);
   expect(state()).toBe("unavailable");
+});
+
+it("ilk ses başlamadan mikrofon biterse duyulmamış cümle hata mesajını örtmez", async () => {
+  vi.useFakeTimers();
+  const { view, track, result, start } = microphone();
+  await start();
+  act(() => view.sink.end());
+  view.sink.autoStart = false;
+  await act(async () => { view.say(); });
+  expect(result.current.answerPreview).toBe("Öğretmenin cevabı.");
+  track.readyState = "ended";
+  await act(async () => { vi.advanceTimersByTime(250); });
+  expect(result.current.problem).toBe("mic_missing");
+  expect(result.current.answerPreview).toBeNull();
+  expect(view.calls.filter(c => c.url.endsWith("/end"))).toHaveLength(1);
 });
 
 it("geçici kesintiyi kendisi düzeltir, kalıcı kesintide yeni dakika başlatmadan kapanır", async () => {

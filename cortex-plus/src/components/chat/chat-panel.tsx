@@ -66,6 +66,7 @@ import {
   transcribe,
   type Recorder,
 } from "@/lib/learning/voice-recorder";
+import { SHARE_DRAFT_EVENT } from "@/lib/platform/native-share-inbox";
 import { subscribeComposerAttach } from "@/lib/student/composer-bridge";
 import { StartHub } from "@/components/parity/start-hub";
 import { SubjectModal } from "@/components/parity/subject-modal";
@@ -2520,6 +2521,21 @@ function ChatPanelSession({
     // Dış ses düğmesi de güncel yazma ve görüşme durumunu görmeli.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v3, loading, liveOn, prepId, selectedPrepId, selectedPrepTitle, useDocuments, documentsOnly, documentUnavailable, initialDocumentTitle, pendingFile, pendingRemote, attaching]);
+
+  // Paylaşım yalnız taslağa eklenir. Devam eden konuşmayı veya seçili dosyayı değiştirme.
+  useEffect(() => {
+    if (!isParitySor || examChrome || loading || liveOn || listening || transcribing || attaching || pendingFile || pendingRemote) return;
+    const receive = (event: Event) => {
+      const file = (event as CustomEvent<File>).detail;
+      if (event.defaultPrevented || !(file instanceof File)) return;
+      attachPending(file);
+      event.preventDefault();
+    };
+    window.addEventListener(SHARE_DRAFT_EVENT, receive);
+    return () => window.removeEventListener(SHARE_DRAFT_EVENT, receive);
+    // attachPending yalnız mevcut önizlemeyi okur, kalanları setter ile günceller.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isParitySor, examChrome, loading, liveOn, listening, transcribing, attaching, pendingFile, pendingRemote, pendingPreview]);
 
   // "+" sayfasının "Öğretmenine gönder" satırları (10 Aralık 2026, PR-4B): aynı dokunuşta kamera ya da galeri açılır;
   // başka sayfadan gelindiyse (dokunuş yok) dosya penceresi açılır. "Soru yaz" öğretmenin ilk sözünü açar.

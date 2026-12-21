@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  buyStoreProduct, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases,
+  buyStoreProduct, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases, storePriceStrings,
 } from "@/lib/platform/native-purchases";
 
 const store = vi.hoisted(() => ({
@@ -17,11 +17,20 @@ vi.mock("@revenuecat/purchases-capacitor", () => ({
 }));
 vi.mock("@/lib/platform/native", () => ({ isNativeApp: () => true }));
 
+const monthly = {
+  identifier: "plus_monthly:aylik", priceString: "₺599", productCategory: "SUBSCRIPTION",
+  productType: "AUTO_RENEWABLE_SUBSCRIPTION", subscriptionPeriod: "P1M",
+};
+const pass = {
+  identifier: "sinav_haftasi", priceString: "₺349", productCategory: "NON_SUBSCRIPTION",
+  productType: "CONSUMABLE", subscriptionPeriod: null,
+};
+
 beforeEach(async () => {
   vi.resetAllMocks();
   await logOutStorePurchases();
   await ensureStorePurchases("sample", "student");
-  store.getProducts.mockResolvedValue({ products: [{ identifier: "plus_monthly:aylik" }] });
+  store.getProducts.mockResolvedValue({ products: [monthly] });
 });
 
 it.each(["GPA.3312-4455-6677-88990", "2000000123456789"])("yalnızca ilgili ürünün ham işlem kimliğini geçirir · %s", async id => {
@@ -46,7 +55,7 @@ it.each([
 it("ürünü okurken çıkış yapılırsa ödeme ekranı açılmaz", async () => {
   store.getProducts.mockImplementationOnce(async () => {
     await logOutStorePurchases();
-    return { products: [{ identifier: "plus_monthly" }] };
+    return { products: [monthly] };
   });
   expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("unavailable");
   expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
@@ -82,6 +91,55 @@ it("desteklenmeyen işlem ve mevcut abonelik, numarasız Ek Kredi siparişinden 
   store.purchaseStoreProduct.mockRejectedValueOnce({ code: "24" }).mockRejectedValue({ code: "6" });
   expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("unavailable");
   expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("owned");
-  store.getProducts.mockResolvedValue({ products: [{ identifier: "ek_kredi_200" }] });
+  store.getProducts.mockResolvedValue({ products: [{ ...pass, identifier: "ek_kredi_200" }] });
   expect(await buyStoreProduct("ek_kredi_200", "consumable")).toEqual({ transactionId: null });
+});
+
+it.each(["CONSUMABLE", "NON_RENEWABLE_SUBSCRIPTION"])("Go yalnızca doğrulanmış tek seferlik ürünle açılır · %s", async productType => {
+  const product = { ...pass, productType };
+  store.getProducts.mockResolvedValue({ products: [product] });
+  store.purchaseStoreProduct.mockResolvedValue({
+    transaction: { transactionIdentifier: "order1", productIdentifier: pass.identifier },
+  });
+  expect(await storePriceStrings([{ productId: pass.identifier, kind: "pass" }])).toEqual({ sinav_haftasi: "₺349" });
+  expect(await buyStoreProduct(pass.identifier, "pass")).toEqual({ transactionId: "order1" });
+  expect(store.getProducts).toHaveBeenLastCalledWith({ type: "consumable", productIdentifiers: [pass.identifier] });
+  expect(store.purchaseStoreProduct).toHaveBeenCalledOnce();
+  expect(store.purchaseStoreProduct).toHaveBeenCalledWith({ product });
+});
+
+it.each([
+  { productCategory: "SUBSCRIPTION" }, { productCategory: null }, { productType: "UNKNOWN" },
+  { productType: "AUTO_RENEWABLE_SUBSCRIPTION" }, { productType: "NON_CONSUMABLE" }, { subscriptionPeriod: "P1W" },
+  { identifier: "sinav_haftasi:haftalik" }, { defaultOption: {} }, { priceString: "" },
+])("mağaza türü veya fiyatı doğrulanamayan Go ücret alınmadan durur · %j", async change => {
+  store.getProducts.mockResolvedValue({ products: [{ ...pass, ...change }] });
+  expect(await storePriceStrings([{ productId: pass.identifier, kind: "pass" }])).toEqual({});
+  expect(await buyStoreProduct(pass.identifier, "pass")).toBe("unavailable");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("yanlış türde çağrı ve değişen mağaza ürünü ödeme başlatamaz", async () => {
+  expect(await buyStoreProduct(pass.identifier, "subscription")).toBe("unavailable");
+  expect(await buyStoreProduct(pass.identifier, "consumable")).toBe("unavailable");
+  expect(await buyStoreProduct("plus_monthly", "pass")).toBe("unavailable");
+  expect(store.getProducts).not.toHaveBeenCalled();
+  store.getProducts.mockResolvedValueOnce({ products: [pass] })
+    .mockResolvedValueOnce({ products: [{ ...monthly, identifier: pass.identifier }] })
+    .mockResolvedValueOnce({ products: [{ ...monthly, subscriptionPeriod: "P1Y" }] });
+  expect(await storePriceStrings([{ productId: pass.identifier, kind: "pass" }])).toEqual({ sinav_haftasi: "₺349" });
+  expect(await buyStoreProduct(pass.identifier, "pass")).toBe("unavailable");
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("unavailable");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("geri yükleme yalnız en son Go işlemini denetler, Ek Kredi veya eski fiş yeni hak sayılmaz", async () => {
+  const go = { productIdentifier: pass.identifier, transactionIdentifier: "latest", purchaseDate: new Date().toISOString(), purchaseToken: "private" };
+  const old = { ...go, transactionIdentifier: "old", purchaseDate: new Date(Date.now() - 8 * 86_400_000).toISOString() };
+  const credits = { ...go, productIdentifier: "ek_kredi_200" };
+  store.restorePurchases.mockResolvedValueOnce({ customerInfo: { activeSubscriptions: [], nonSubscriptionTransactions: [go, old, credits] } })
+    .mockResolvedValueOnce({ customerInfo: { activeSubscriptions: [], nonSubscriptionTransactions: [old, credits] } });
+  expect(await restoreStorePurchases()).toEqual({ passTransaction: "latest" });
+  expect(await restoreStorePurchases()).toBe("empty");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
 });

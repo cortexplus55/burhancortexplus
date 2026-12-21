@@ -19,6 +19,7 @@ import { useIsFounder, useStudentShellAccount } from "@/lib/student/student-shel
 import { creditGateCopy } from "@/lib/billing/free-reach";
 import { announceStarsEarned } from "@/lib/stars/events";
 import type { CoachMessage } from "@/components/parity/exam-node-coach";
+import type { RevisitItem } from "@/lib/learning/lesson-revisit";
 import { readPlayLessonV3 } from "@/lib/learning/lesson-play-v3";
 import type { CheckGradeVariant, GradeCheckResult, LessonCheckAnswer } from "@/lib/learning/lesson-play";
 import { awaitPodcastCheck, podcastCheckPending } from "@/lib/learning/podcast-check";
@@ -487,6 +488,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   const [cardRepeat, setCardRepeat] = useState<{ list: number[]; pos: number; known: number[] } | null>(null);
   /** Kart sonucu "Bildiğin kartlar N/M" — kayıttaki puan katılım puanı. */
   const [cardSummary, setCardSummary] = useState<{ known: number; partial: number; total: number; repeated: number } | null>(null);
+  const [lessonRevisitItems, setLessonRevisitItems] = useState<RevisitItem[]>([]);
   const [score, setScore] = useState({ score: 0, total: 1, retried: 0 });
   /** Bu etkinlikle kazanılan yıldız (kıyas ürünü: sonuç ekranında "+17 yıldız"). */
   const [starsEarned, setStarsEarned] = useState(0);
@@ -1036,6 +1038,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     }
     setPractice(data.practice ?? null);
     setPayload(data.payload ?? {});
+    setLessonRevisitItems([]);
     // Sorulan konu: içeriğin taşıdığı ad (`testedTopic`), yoksa sunucunun döndürdüğü etiket. Yalnız konuya
     // yönelen hazırlık geneli adımda; konuya bağlı adım kendi konusunu zaten gösteriyor.
     if (PREP_WIDE_TARGET_KINDS.has(kind) && !requestedTopic) {
@@ -2616,6 +2619,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     cards,
     chapters,
     structuredLesson,
+    lessonRevisitItems,
+    setLessonRevisitItems,
     lessonBuilding,
     quizBuilding,
     cardIndex,

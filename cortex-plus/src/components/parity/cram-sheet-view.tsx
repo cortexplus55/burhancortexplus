@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Copy, FileText, Moon, Share2 } from "lucide-react";
+import { OfflineSave } from "@/components/native/offline-study";
 import { CramPrintButton } from "@/components/parity/cram-print-button";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
@@ -162,6 +163,17 @@ export function CramSheetView({
         {sheet.empty || preview ? null : (
           <div className="cp-cram-actions">
             <CramPrintButton />
+            <OfflineSave entry={{
+              kind: "summary",
+              title: prepTitle,
+              lines: [
+                ...formulas.map((row) => [row.topic, row.title, row.text].filter(Boolean).join(" · ")),
+                ...teacherRules,
+                ...sheet.sections.flatMap((section) => section.items.map((item) =>
+                  [section.topic, item.title, item.text].filter(Boolean).join(" · "))),
+                ...sheet.weakSpots.map((spot) => [spot.topic, spot.text].filter(Boolean).join(" · ")),
+              ],
+            }} />
             {share ? (
               <>
                 <ExternalAnchor href={share.whatsappHref} className="cp-cram-share">

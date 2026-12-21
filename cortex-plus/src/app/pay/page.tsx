@@ -1,3 +1,4 @@
+import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import { AppShell } from "@/components/layout/app-shell";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
@@ -18,6 +19,7 @@ import { nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
 import { storeBillingFor } from "@/lib/billing/store-billing-config";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
 import {
+  GO_PASS,
   STORE_CONSUMABLES,
   STORE_PRODUCTS,
   storeConsumableOffers,
@@ -47,7 +49,8 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           platform={nativePlatform}
           offers={storeOffersFromPlans(planRows.data)}
           consumables={storeConsumableOffers(planRows.data)}
-          currentPlan={entitlements.isPremium ? (entitlements.badge ?? entitlements.planName ?? "Plus") : null}
+          currentPlan={!entitlements.isPremium ? null : entitlements.planSlug === GO_PASS.slug
+            ? PLAN_DISPLAY_NAMES.week : (entitlements.badge ?? entitlements.planName ?? "Plus")}
           founder={account?.isAdmin === true}
           billing={storeBillingFor(nativePlatform)}
           userId={user.id}

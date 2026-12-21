@@ -109,6 +109,13 @@ jobs:
           codesign --verify --strict "$appex"
           codesign -d --entitlements :- "$appex" | grep -q "group.app.cortexplus.mobile"
 
+      - name: Paylaşım uzantısı imzalı ve ortak klasöre erişebiliyor mu?
+        run: |
+          extension="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/PlugIns/CortexShareExtension.appex"
+          test -d "$extension"
+          codesign --verify --strict "$extension"
+          codesign -d --entitlements :- "$extension" | grep -Fq "group.app.cortexplus.mobile"
+
       - name: Dışa aktarma ayarı
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF

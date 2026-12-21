@@ -53,6 +53,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
+import { suggestSavedLesson } from "@/lib/learning/lesson-revisit";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import {
   PLAN_NODE_META,
@@ -640,6 +641,8 @@ export function ExamPrepHome({
   );
   /** Sıradaki kart Aç / Atla gösterir: konu seçilmiş, tanı beklemiyor, sıradaki etkin adım (tanı ya da konu sayfası değil). */
   const stepAction = Boolean(nextNode && activeId && nextNode.id === activeId && hasTopic && !needsIntro);
+  const revisitId = stepAction && nextNode && !openedIds.has(nextNode.id)
+    ? suggestSavedLesson(nodes, nextNode, lastResult) : null;
   const nextMinutes = nextNode
     ? activityDurationMinutes(nextNode.kind, { known: nextNode.sessionMeta?.activityMinutes })
     : LESSON_MIN_MINUTES;
@@ -1157,6 +1160,14 @@ export function ExamPrepHome({
               <span>~{nextMinutes} dk</span>
               <span aria-hidden>·</span>
               <StarsBadge stars={nextStars} />
+            </p>
+          ) : null}
+          {revisitId && lastResult ? (
+            <p className="cp-path-next-note">
+              Bu konudaki son etkinliğinde doğruluğun %{lastResult.pct}. Önce anlatıma dönebilirsin.
+              <Link prefetch={false} className="inline-flex min-h-11 items-center underline" href={examPrepSavedReviewHref(prepId, revisitId)}>
+                Dersi tekrar incele · 0 Kredi
+              </Link>
             </p>
           ) : null}
           <NextCardActions

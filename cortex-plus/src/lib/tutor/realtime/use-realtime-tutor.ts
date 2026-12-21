@@ -516,6 +516,21 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     return captureRef.current?.core.speaking ? "speech" : "quiet";
   };
 
+  // Kesilen sözün sonu daha sonra ayrı bir istek olarak gitmesin. Bas-konuşta
+  // bırakma zamanlayıcısını da kaldır, mikrofon ancak yeni basışla açılabilir.
+  const resetCapture = () => {
+    const core = captureRef.current?.core;
+    core?.setMuted(true);
+    if (pttRef.current) {
+      pttHoldRef.current = false;
+      setTalkHeld(false);
+      if (pttOffRef.current) clearTimeout(pttOffRef.current);
+      pttOffRef.current = null;
+      applyMic();
+    }
+    core?.setMuted(!pttRef.current && mutedRef.current);
+  };
+
   const checkMicrophone = (now: number, retry = false) => {
     const fault = micFault();
     if (!fault) {
@@ -531,28 +546,20 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     if (first) {
       interruptedAtRef.current = now;
       // Kesintinin iki yanını tek bir öğrenci sözü olarak birleştirme.
-      const core = captureRef.current?.core;
-      const discard = core?.speaking;
-      core?.setMuted(true);
+      const discard = captureRef.current?.core.speaking;
+      resetCapture();
       if (discard) conversationRef.current?.discardSpeech();
-      if (pttRef.current) {
-        pttHoldRef.current = false;
-        setTalkHeld(false);
-        if (pttOffRef.current) clearTimeout(pttOffRef.current);
-        pttOffRef.current = null;
-        applyMic();
-      }
-      core?.setMuted(!pttRef.current && mutedRef.current);
     }
     const context = contextRef.current;
-    if (context && (first || retry)) {
-      if (context.state !== "running") {
-        void wakeMicrophone(context);
-      } else if (reattachedAtRef.current === null || now - reattachedAtRef.current >= FRAME_STALL_MS) {
-        // Aynı izni ve oturumu koru. Yeni kare gelene dek arızayı ve zaman sınırını sıfırlama.
-        reattachedAtRef.current = now;
-        try { captureRef.current?.reconnect?.(); } catch { /* Eski bağlantı hâlâ dinleniyor. */ }
-      }
+    const track = micRef.current?.getAudioTracks()[0];
+    if (context && context.state !== "running") {
+      if (first || retry) void wakeMicrophone(context);
+    } else if (context && track?.enabled && !track.muted &&
+      (reattachedAtRef.current === null || (retry && now - reattachedAtRef.current >= FRAME_STALL_MS))) {
+      // Mobilde resume() başarılı olsa bile kare akışı dönmeyebilir. Aynı izinli
+      // izi bir kez yeniden bağla. İlk kesintinin zaman sınırı aynen kalır.
+      reattachedAtRef.current = now;
+      try { captureRef.current?.reconnect?.(); } catch { /* Eski bağlantı hâlâ dinleniyor. */ }
     }
     return true;
   };
@@ -767,6 +774,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     activeRef.current = false;
     reconnectingRef.current = false;
     pttHoldRef.current = false;
+    // Okunmamış ilk cümle ve geçici mikrofon yazısı hata mesajını örtmesin.
+    setAnswerPreview(null);
+    setHearingPreview(null);
     setReconnecting(false);
     setResearching(false);
     setIdleWarning(false);
@@ -1208,6 +1218,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     deps().prime();
     const sent = conversation.sendText(text);
     if (sent) {
+      // Çip veya yazılı soru bekleyen mikrofon sözünün yerine geçti.
+      if (captureRef.current?.core.speaking) resetCapture();
       touchActivity();
       thinkingCue();
       pump();

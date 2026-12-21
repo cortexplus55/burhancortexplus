@@ -61,7 +61,17 @@ export function validReminderItems(plan: unknown, now: number): LocalReminderIte
   });
 }
 
+let session = 0;
+let replan = false;
+
 export async function clearLocalReminders(): Promise<void> {
+  session += 1;
+  replan = false;
+  lastSync = 0;
+  await removePlannedReminders();
+}
+
+async function removePlannedReminders(): Promise<void> {
   const api = await localNotifications();
   if (!api) return;
   try {
@@ -79,7 +89,11 @@ let running: Promise<void> | null = null;
 /** Planı sunucudan alıp telefona kurar. `force` olmadan yarım saatte bir. Hiçbir zaman atmaz. */
 export function syncLocalReminders(force = false): Promise<void> {
   if (!isNativeApp()) return Promise.resolve();
-  if (running) return running;
+  if (running) {
+    if (force) replan = true;
+    return running;
+  }
+  const startedIn = session;
   if (!force && Date.now() - lastSync < SYNC_INTERVAL_MS) return Promise.resolve();
   running = (async () => {
     const api = await localNotifications();
@@ -93,6 +107,7 @@ export function syncLocalReminders(force = false): Promise<void> {
     let plan: unknown = null;
     try {
       const response = await fetch("/api/app/reminders", { credentials: "same-origin", cache: "no-store" });
+      if (session !== startedIn) return;
       if (response.status === 401) {
         await clearLocalReminders();
         // Özel hatırlatıcılar da (L-5): oturum yoksa aynı telefonda başka öğrenci görmesin.
@@ -105,8 +120,9 @@ export function syncLocalReminders(force = false): Promise<void> {
     } catch {
       return;
     }
+    if (session !== startedIn) return;
     lastSync = Date.now();
-    await clearLocalReminders();
+    await removePlannedReminders();
     const items = validReminderItems(plan, Date.now());
     if (!items.length) return;
     try {
@@ -120,6 +136,7 @@ export function syncLocalReminders(force = false): Promise<void> {
       /* iOS'ta kanal yok; Android'de varsayılan kanala düşer */
     }
     try {
+      if (session !== startedIn) return;
       await api.schedule({
         notifications: items.map((item) => ({
           id: item.id,
@@ -139,6 +156,10 @@ export function syncLocalReminders(force = false): Promise<void> {
     }
   })().finally(() => {
     running = null;
+    if (replan) {
+      replan = false;
+      void syncLocalReminders(true);
+    }
   });
   return running;
 }

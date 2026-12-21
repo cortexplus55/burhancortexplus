@@ -30,7 +30,7 @@ describe("uygulamanın abonelik ekranı", async () => {
     { slug: "plus-yillik", price_try: 499900, active: true },
   ]);
 
-  it("yalnız mağazada satılan üç abonelik, ürün kimlikleriyle; fiyatsız ürün listeye girmez", () => {
+  it("yalnız mağazada satılan üç paket, ürün kimlikleriyle; fiyatsız ürün listeye girmez", () => {
     expect(offers.map((offer) => offer.productId)).toEqual(["sinav_haftasi", "plus_monthly", "sigma_monthly"]);
     expect(STORE_PRODUCTS.map((product) => product.slug)).not.toContain("plus-yillik");
     expect(storeOffersFromPlans([{ slug: "plus-aylik", price_try: null }])).toEqual([]);
@@ -39,8 +39,9 @@ describe("uygulamanın abonelik ekranı", async () => {
   it("plan adı, dönem, fiyat, otomatik yenileme, 24 saat, geri yükleme ve iki hukuki bağlantı var; PayTR ve veli yok", () => {
     render(<NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} />);
     const text = document.body.textContent ?? "";
-    for (const name of ["Sınav Haftası", "Plus", "Sigma"]) expect(text).toContain(name);
-    expect(text).toMatch(/haftalık otomatik yenilenir/);
+    for (const name of ["Go", "Plus", "Sigma"]) expect(text).toContain(name);
+    expect(text).not.toMatch(/haftalık otomatik yenilenir/);
+    expect(screen.getByRole("radio", { name: /Go/ }).textContent).toContain("7 gün · tek seferlik, yenilenmez");
     expect(text).toMatch(/aylık otomatik yenilenir/);
     expect(text).toMatch(/₺599/);
     expect(text).toMatch(/en az 24 saat önce iptal edilmezse/);
@@ -74,8 +75,8 @@ describe("uygulamanın abonelik ekranı", async () => {
 
   it("plan seçimi düğmenin yazısını değiştirir", () => {
     render(<NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} />);
-    fireEvent.click(screen.getByRole("radio", { name: /Sınav Haftası/ }));
-    expect(screen.getByRole("button", { name: /Sınav Haftası · ₺349 \/ hafta ile başla/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /Go/ }));
+    expect(screen.getByRole("button", { name: /Go · ₺349 · tek seferlik/ })).toBeTruthy();
   });
 
   it("geri yükleme hesabın planını sunucudan okur", async () => {

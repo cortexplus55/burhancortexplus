@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="./offline-study.css" />
     <title>Bağlantı koptu · Cortex Plus</title>
     <style>
       :root {
@@ -53,6 +54,7 @@
         font-size: 16px;
         font-weight: 600;
       }
+      #study { background: #1c1c20; border: 1px solid #ffffff30; }
       button:focus-visible {
         outline: 2px solid #22d3ee;
         outline-offset: 3px;
@@ -64,11 +66,54 @@
       <h1>Bağlantı koptu</h1>
       <p>Cortex Plus internete ulaşamadı. Wi-Fi ya da mobil verini kontrol edip yeniden dene.</p>
       <button type="button" id="retry">Tekrar dene</button>
+      <button type="button" id="study" hidden>Çevrimdışı çalış</button>
     </main>
     <script>
-      document.getElementById("retry").addEventListener("click", function () {
-        window.location.href = "https://cortexplus.app/ogretmen";
-      });
+      // Açılışta ağ henüz hazır olmayabilir. Bağlantı gelirse bir kez kendiliğinden
+      // dön. Çalışma açıldıysa, çevrimdışı kalma tercihini kesintiye uğratma.
+      (function () {
+        const retry = document.getElementById("retry");
+        const study = document.getElementById("study");
+        const lastAttempt = "cp.offline.retryAt";
+        let stopped = false;
+        function reconnect(manual) {
+          if (stopped || document.querySelector("dialog[open]")) return;
+          if (!manual && (document.hidden || !navigator.onLine)) return;
+          try {
+            const now = Date.now();
+            // Sunucu kapalı ise hata sayfası ile uygulama arasında döngüye girme.
+            if (!manual && now - Number(sessionStorage.getItem(lastAttempt)) < 60000) return;
+            sessionStorage.setItem(lastAttempt, String(now));
+          } catch {
+            if (!manual) return;
+          }
+          stopped = true;
+          window.location.replace("https://cortexplus.app/ogretmen");
+        }
+        study.addEventListener("click", function () { stopped = true; });
+        retry.addEventListener("click", function () { stopped = false; reconnect(true); });
+        window.addEventListener("online", function () { reconnect(false); });
+        window.setTimeout(function () { reconnect(false); }, 8000);
+      })();
+    </script>
+    <script type="module">
+      import { openOfflineStudy, offlineSnapshot } from "./offline-study.js";
+      const study = document.getElementById("study");
+      // iOS'ta yerel dosya da Preferences köprüsüne ulaşır. Android'de hata
+      // sayfası köprüsüzdür, yerel dinleyiciden yalnız şifreli kopyayı alır.
+      if (window.Capacitor?.nativePromise) {
+        offlineSnapshot().then((snapshot) => {
+          if (!snapshot) return;
+          study.hidden = false;
+          study.onclick = () => openOfflineStudy({ snapshot });
+        }).catch(() => {});
+      } else {
+        window.addEventListener("message", (event) => {
+          if (event.source || typeof event.data !== "string" || !event.data.startsWith("v1.")) return;
+          study.hidden = false;
+          study.onclick = () => openOfflineStudy({ snapshot: event.data });
+        });
+      }
     </script>
   </body>
 </html>

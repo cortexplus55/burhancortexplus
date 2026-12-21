@@ -2,10 +2,8 @@ import type { NativePlatform } from "@/lib/platform/native-ua";
 import { TOPUP_PACKS } from "@/lib/credits/config";
 
 /**
- * Mobil uygulamada satılan abonelikler (26 Kasım 2026, mağaza uyumluluğu). Uygulama içinde yalnız App Store ve Google
- * Play'in otomatik yenilenen aboneliği satılır (ürün sahibinin kararı, `docs/delivery/MOBIL-UYGULAMA.md`). Plan satırı
- * (`plans.slug`) web'deki planın kendisidir; mağaza ürün kimliği bu tabloda tek yerde. Mağaza panelinde (App Store
- * Connect ve Google Play Console) ürünler bu kimliklerle açılır, fiyat aynı plan satırının fiyatıyla girilir.
+ * Dönem süresi ödeme yöntemi değildir. Go yedi günlük tek seferlik erişim sağlar.
+ * Aylık planlar mağaza aboneliğidir. Kimlikler, fiyatlar ve kredi hakları aynı kalır.
  *
  * Saf: sunucu sayfası ve tarayıcı bileşeni aynı listeyi okur.
  */
@@ -24,8 +22,16 @@ export type StoreProduct = {
   periodDays: number;
 };
 
+export const GO_PASS = { slug: "plus-haftalik", productId: "sinav_haftasi", label: "Sınav Haftası", period: "weekly", periodDays: 7 } as const;
+
+/** Eski haftalık abonelikler aynı ürün kimliğini taşıyabilir. Asıl satış fişi belirleyicidir. */
+export function isGoPassReceipt(raw: unknown): boolean {
+  const sale = raw as { product_id?: unknown; type?: unknown } | null;
+  return sale?.product_id === GO_PASS.productId && sale.type === "NON_RENEWING_PURCHASE";
+}
+
 export const STORE_PRODUCTS: readonly StoreProduct[] = [
-  { slug: "plus-haftalik", productId: "sinav_haftasi", label: "Sınav Haftası", period: "weekly", periodDays: 7 },
+  GO_PASS,
   { slug: "plus-aylik", productId: "plus_monthly", label: "Plus", period: "monthly", periodDays: 30 },
   { slug: "sigma-aylik", productId: "sigma_monthly", label: "Sigma", period: "monthly", periodDays: 30 },
 ] as const;
@@ -51,6 +57,15 @@ export const STORE_CONSUMABLES: readonly StoreConsumable[] = TOPUP_PACKS.map((pa
   label: pack.name,
   credits: pack.credits,
 }));
+
+export type StorePurchaseKind = "pass" | "subscription" | "consumable";
+
+/** Satışa konu olan temel kimlikler. İstemci bir kimliği farklı türde satın alamaz. */
+export function storePurchaseKind(productId: string): StorePurchaseKind | null {
+  if (productId === GO_PASS.productId) return "pass";
+  if (STORE_PRODUCTS.some(product => product.productId === productId)) return "subscription";
+  return STORE_CONSUMABLES.some(product => product.productId === productId) ? "consumable" : null;
+}
 
 /** Mağaza planı satırı: ürün kimliği + veritabanındaki fiyat (kuruş). Fiyatı okunamayan ürün listeye girmez. */
 export type StorePlanOffer = StoreProduct & { priceKurus: number; description: string | null };
@@ -117,7 +132,8 @@ export function storeRenewalTerms(platform: NativePlatform): string[] {
   const store = storeName(platform);
   return [
     `Ödeme, satın almayı onayladığında ${storeAccountName(platform)} üzerinden alınır.`,
-    "Abonelik, dönem bitiminden en az 24 saat önce iptal edilmezse aynı süre ve aynı fiyatla otomatik olarak yenilenir; yenileme ücreti dönemin bitişinden önceki 24 saat içinde alınır.",
+    "Go yedi gün geçerlidir. Tek seferliktir ve otomatik yenilenmez.",
+    "Aylık abonelik, dönem bitiminden en az 24 saat önce iptal edilmezse aynı süre ve aynı fiyatla otomatik olarak yenilenir. Yenileme ücreti dönemin bitişinden önceki 24 saat içinde alınır.",
     `Otomatik yenilemeyi ${store} abonelik ayarlarından istediğin an kapatabilirsin; iptal, içinde bulunduğun dönemin sonunda geçerli olur ve o güne kadar planın açık kalır.`,
     `Hesabını silmek ${store} aboneliğini kendiliğinden iptal etmez; aboneliği ${store} ayarlarından ayrıca iptal etmelisin.`,
   ];

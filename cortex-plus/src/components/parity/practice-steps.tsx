@@ -14,6 +14,7 @@ import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import type { InlineBoard, PracticeView } from "@/lib/learning/local-practice/types";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { NODE_URL } from "./exam-node/use-node-lifecycle";
+import { LessonRevisit } from "./lesson-revisit";
 import { ExamLessonSteps } from "./exam-lesson-steps";
 import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
 import { CtaArrow } from "@/components/ui/cta-arrow";
@@ -358,7 +359,14 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
             </button>}
           {(step.prompt || result) && <div className="als-toolbar !mt-3">{options}</div>}
           {step.general && result && intro?.type === "text" && example?.type === "example" && (
-            <details>
+            step.uploaded && !step.deferred && step.outcomes && Object.keys(step.outcomes).length ? (
+              <LessonRevisit items={[{
+                title: step.concept, prompt: "", text: intro.text, example: example.example,
+                status: step.evidence === "after_repair" ? "recovered" :
+                  step.evidence === "initial" || step.evidence === "delayed" ? "correct" : "review",
+                reason: step.feedback ?? "",
+              }]} />
+            ) : <details>
               <summary className="als-secondary !min-h-11">Dersi yeniden oku</summary>
               <p>{intro.text}</p><p>{example.example.prompt}</p><p>{example.example.solution}</p>
             </details>

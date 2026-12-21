@@ -1,4 +1,5 @@
 import { Layers } from "lucide-react";
+import { OfflineOpen } from "@/components/native/offline-study";
 import { AppShell } from "@/components/layout/app-shell";
 import { FlashcardGeneratePanel } from "@/components/learning/learning-generate-panels";
 import { FlashcardLibrary } from "@/components/learning/flashcard-deck";
@@ -23,6 +24,7 @@ export default async function FlashcardlarPage() {
   return (
     <AppShell title="Çalışma Kartlarım">
       <div className="space-y-6">
+        <OfflineOpen />
         <SectionCard
           variant="parity"
           title="Yeni kart seti üret"

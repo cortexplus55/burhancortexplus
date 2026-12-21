@@ -88,6 +88,7 @@ import {
 } from "@/lib/platform/first-run-storage";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
+import { FirstLessonPreview } from "@/components/native/first-run/first-lesson-preview";
 import { CharacterRibbon, FirstRunRibbon } from "@/components/native/first-run/ribbon";
 import { useCharacterSample } from "@/components/teacher/use-character-sample";
 import { CHARACTER_SAMPLE_QUESTION, TEACHER_CHARACTERS, teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
@@ -121,7 +122,7 @@ import "@/styles/first-run.css";
  * ister (`usePasswordSignIn`, web giriş sayfasıyla ortak); klavye açılınca alan ve düğme görünür kalır.
  */
 
-type Sheet = "" | "save" | "login" | "exit" | "email" | "signup";
+type Sheet = "" | "preview" | "save" | "login" | "exit" | "email" | "signup";
 /** Kayıt sayfasında eksik olan ilk şey: tek soru (sınıf) ya da onaylardan biri. */
 type SignupGap = SignupConsentKey | "grade";
 const UNREAD: ReadGateChange = { checked: false, evidence: null };
@@ -863,6 +864,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-mark.png" alt="" width={38} height={38} style={{ display: "block" }} />
           <span style={{ fontWeight: 700, fontSize: 17, letterSpacing: "-.02em" }}>{COPY.brand}</span>
+          <button
+            type="button"
+            className="fr-preview-link"
+            aria-haspopup="dialog"
+            aria-label="Örnek ders · 30 saniye"
+            onClick={event => openSheet("preview", event.currentTarget)}
+          >
+            <Icon name="izle" size={17} color="#c4b5fd" />
+            Örnek ders
+          </button>
         </div>
         <div style={{ flex: 1, minHeight: 250, position: "relative", marginTop: 10 }} aria-hidden="true">
           <div className="e" style={{ ...delay(250), position: "absolute", left: 0, top: "5%", width: "64%" }}>
@@ -1708,11 +1719,21 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             data-sheet={ui.sheet}
             role="dialog"
             aria-modal="true"
-            aria-label={ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : general ? COPY.generalSaveLabel : COPY.saveLabel}
+            aria-label={ui.sheet === "preview" ? "Örnek ders" : ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : general ? COPY.generalSaveLabel : COPY.saveLabel}
             aria-busy={signupBusy || undefined}
           >
             <div className="grip" />
-            {ui.sheet === "exit" ? (
+            {ui.sheet === "preview" ? (
+              <>
+                <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
+                  <Icon name="cross" size={16} width={2.4} />
+                </button>
+                <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
+                  patch({ sheet: "" });
+                  forward();
+                }} />
+              </>
+            ) : ui.sheet === "exit" ? (
               <>
                 <SheetTitle source={COPY.exitTitle} />
                 <p className="sub" style={{ fontSize: 14 }}>

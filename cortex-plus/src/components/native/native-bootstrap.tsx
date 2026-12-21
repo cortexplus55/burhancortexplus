@@ -1,7 +1,11 @@
 "use client";
 
+import { DECK_CHANGED } from "@/lib/mobile/review-changed";
+import { consumeWidgetLaunch } from "@/lib/platform/widget-launch";
+import { NativeShareInbox } from "@/components/native/native-share-inbox";
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
+import { bindOfflineOwner } from "../../../mobile/www/offline-study.js";
 import { toast } from "sonner";
 import { isNativeApp, useNetworkStatus } from "@/lib/platform/native";
 import { appUrlPath } from "@/lib/platform/native-links";
@@ -45,6 +49,69 @@ import "@/styles/native-app.css";
  */
 export function NativeBootstrap() {
   const router = useRouter();
+  const path = usePathname();
+  const authScreen = path === "/giris" || path === "/kayit" || path?.startsWith("/auth/");
+
+  // Kök düzen oturum geçişlerinde de kalır. Giriş ekranında eski hesabı
+  // ayır, kopyayı koru. Yeni hesabı yalnız doğrulanmış Auth yanıtıyla bağla.
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    if (authScreen) {
+      void bindOfflineOwner(null);
+      return;
+    }
+    let active = true;
+    let release: (() => void) | undefined;
+    void import("@/lib/supabase/client").then(({ createClient }) => {
+      if (!active) return;
+      const { auth } = createClient();
+      let version = 0;
+      let knownId: string | null = null;
+      let retry = false;
+      const verify = () => {
+        const request = ++version;
+        retry = false;
+        // Supabase’in oturum dinleyicisi kendi kilidini bıraktıktan sonra doğrula.
+        window.setTimeout(() => {
+          if (!active || request !== version) return;
+          void auth.getUser().then(async ({ data: result, error }) => {
+            if (!active || request !== version) return;
+            knownId = result.user?.id ?? null;
+            if (!knownId && error?.status !== 401 && error?.status !== 403) {
+              // Geçici ağ hatası çıkış değildir. Paketli okuyucunun son onaylı
+              // hesaba salt okunur erişimini koru, bağlantı gelince yeniden dene.
+              retry = true;
+              return;
+            }
+            await bindOfflineOwner(knownId);
+          }).catch(() => {
+            if (request === version) { knownId = null; retry = true; }
+          });
+        }, 0);
+      };
+      const online = () => { if (retry) verify(); };
+      const { data } = auth.onAuthStateChange((event, session) => {
+        if (!active) return;
+        if (!session) {
+          ++version;
+          knownId = null;
+          retry = event === "INITIAL_SESSION" && !navigator.onLine;
+          if (!retry) void bindOfflineOwner(null);
+          return;
+        }
+        if (event !== "INITIAL_SESSION" && session.user.id === knownId) return;
+        if (knownId) void bindOfflineOwner(null);
+        knownId = session.user.id;
+        verify();
+      });
+      window.addEventListener("online", online);
+      release = () => {
+        window.removeEventListener("online", online);
+        data.subscription.unsubscribe();
+      };
+    }).catch(() => undefined);
+    return () => { active = false; release?.(); };
+  }, [authScreen]);
 
   useEffect(() => {
     if (!isNativeApp()) return;
@@ -94,8 +161,10 @@ export function NativeBootstrap() {
           if (active) {
             const auth = consumeAuthReturn(launch?.url);
             const invite = consumeLaunchInvite(launch?.url, openedByEvent);
+            const widget = consumeWidgetLaunch(launch?.url, openedByEvent);
             if (auth) window.location.assign(auth);
             else if (invite) navigate(invite);
+            else if (widget) navigate(widget);
           }
         } catch {
           /* açılış adresi okunamazsa olay dinleyicisi yeter */
@@ -140,6 +209,19 @@ export function NativeBootstrap() {
     cleanups.push(() => window.removeEventListener(REMINDERS_CHANGED_EVENT, onRemindersChanged));
 
     // Bir etkinlik bitince (yıldız kazanıldı) widget'ın serisi, noktası ve sıradaki adımı hemen tazelenir.
+    let reviewTimer: number | undefined;
+    const refreshReview = () => {
+      window.clearTimeout(reviewTimer);
+      reviewTimer = window.setTimeout(() => {
+        void syncLocalReminders(true);
+        void syncWidget({ force: true });
+      }, 800);
+    };
+    window.addEventListener(DECK_CHANGED, refreshReview);
+    cleanups.push(() => {
+      window.clearTimeout(reviewTimer);
+      window.removeEventListener(DECK_CHANGED, refreshReview);
+    });
     const onActivity = () => void syncWidget({ force: true });
     window.addEventListener(STARS_CHANGED_EVENT, onActivity);
     cleanups.push(() => window.removeEventListener(STARS_CHANGED_EVENT, onActivity));
@@ -155,6 +237,7 @@ export function NativeBootstrap() {
       <NativeOfflineLayer />
       <NativePullRefresh />
       <NativeFirstRunGate />
+      <NativeShareInbox />
       <NativeUpdateGate />
       <NativeLockGate />
     </>

@@ -1,3 +1,5 @@
+import type { PurchasesStoreProduct } from "@revenuecat/purchases-capacitor";
+import { GO_PASS, storePurchaseKind, type StorePurchaseKind } from "@/lib/billing/store-products";
 import { isNativeApp } from "@/lib/platform/native";
 import { trialDaysFromIntro, trialDaysFromPhase } from "@/lib/billing/store-trial";
 
@@ -10,7 +12,7 @@ import { trialDaysFromIntro, trialDaysFromPhase } from "@/lib/billing/store-tria
  * sonuç yalnız ekranın ne diyeceğini belirler.
  */
 
-export type StorePurchaseKind = "subscription" | "consumable";
+export type { StorePurchaseKind };
 export type StorePurchaseOutcome = { transactionId: string | null } | "cancelled" | "unavailable" | "owned" | "failed";
 
 let configuredFor: string | null = null;
@@ -38,8 +40,27 @@ export function matchesStoreProduct(identifier: string, productId: string): bool
   return identifier === productId || identifier.startsWith(`${productId}:`);
 }
 
+// iOS getProducts çağrısındaki tür filtresini dikkate almaz. Gerçek mağaza
+// ürününü hem fiyatı gösterirken hem satın alma penceresini açmadan hemen önce doğrula.
+function verifiedProduct(products: PurchasesStoreProduct[], productId: string, kind: StorePurchaseKind) {
+  if (storePurchaseKind(productId) !== kind) return;
+  const matches = products.filter(p => matchesStoreProduct(p.identifier, productId));
+  if (matches.length !== 1) return;
+  const product = matches[0];
+  if (!product.priceString?.trim() || product.installmentsInfo || product.defaultOption?.installmentsInfo) return;
+  if (kind === "subscription") {
+    if (product.productCategory !== "SUBSCRIPTION" || product.productType !== "AUTO_RENEWABLE_SUBSCRIPTION" ||
+        product.subscriptionPeriod !== "P1M" || product.defaultOption?.isPrepaid) return;
+  } else {
+    if (product.identifier !== productId || product.productCategory !== "NON_SUBSCRIPTION" ||
+        product.subscriptionPeriod != null || product.defaultOption || product.subscriptionOptions?.length) return;
+    if (product.productType !== "CONSUMABLE" && !(kind === "pass" && product.productType === "NON_RENEWABLE_SUBSCRIPTION")) return;
+  }
+  return product;
+}
+
 export async function buyStoreProduct(productId: string, kind: StorePurchaseKind): Promise<StorePurchaseOutcome> {
-  if (!configuredFor) return "unavailable";
+  if (!configuredFor || storePurchaseKind(productId) !== kind) return "unavailable";
   const account = configuredFor;
   try {
     const { Purchases, PRODUCT_CATEGORY, PURCHASES_ERROR_CODE } = await plugin();
@@ -47,7 +68,7 @@ export async function buyStoreProduct(productId: string, kind: StorePurchaseKind
       productIdentifiers: [productId],
       type: kind === "subscription" ? PRODUCT_CATEGORY.SUBSCRIPTION : PRODUCT_CATEGORY.NON_SUBSCRIPTION,
     });
-    const product = products.find((item) => matchesStoreProduct(item.identifier, productId));
+    const product = verifiedProduct(products, productId, kind);
     if (!product || configuredFor !== account) return "unavailable";
     let result;
     try {
@@ -91,7 +112,7 @@ export async function storeTrialDays(productId: string): Promise<number | null> 
   try {
     const { Purchases, PRODUCT_CATEGORY, INTRO_ELIGIBILITY_STATUS } = await plugin();
     const { products } = await Purchases.getProducts({ productIdentifiers: [productId], type: PRODUCT_CATEGORY.SUBSCRIPTION });
-    const product = products.find((item) => matchesStoreProduct(item.identifier, productId));
+    const product = verifiedProduct(products, productId, "subscription");
     if (!product) return null;
     const playDays = trialDaysFromPhase(product.defaultOption?.freePhase?.billingPeriod);
     if (playDays) return playDays;
@@ -115,7 +136,7 @@ export async function storePriceStrings(
   try {
     const { Purchases, PRODUCT_CATEGORY } = await plugin();
     const out: Record<string, string> = {};
-    for (const kind of ["subscription", "consumable"] as const) {
+    for (const kind of ["pass", "subscription", "consumable"] as const) {
       const wanted = items.filter((item) => item.kind === kind).map((item) => item.productId);
       if (!wanted.length) continue;
       const { products } = await Purchases.getProducts({
@@ -123,7 +144,7 @@ export async function storePriceStrings(
         type: kind === "subscription" ? PRODUCT_CATEGORY.SUBSCRIPTION : PRODUCT_CATEGORY.NON_SUBSCRIPTION,
       });
       for (const productId of wanted) {
-        const product = products.find((item) => matchesStoreProduct(item.identifier, productId));
+        const product = verifiedProduct(products, productId, kind);
         if (product?.priceString) out[productId] = product.priceString;
       }
     }
@@ -134,13 +155,24 @@ export async function storePriceStrings(
 }
 
 /** Mağazadaki satın alımları RevenueCat'e yeniden bildirir; sonucu sunucu okur (`restoreAccountPurchases`). */
-export async function restoreStorePurchases(): Promise<boolean | "empty"> {
+export async function restoreStorePurchases(): Promise<boolean | "empty" | { passTransaction: string }> {
   if (!configuredFor) return false;
   try {
     const { Purchases } = await plugin();
+    const account = configuredFor;
+    if (!account) return false;
     const { customerInfo } = await Purchases.restorePurchases();
-    if (!Array.isArray(customerInfo?.activeSubscriptions)) return false;
-    return customerInfo.activeSubscriptions.length ? true : "empty";
+    if (configuredFor !== account || !Array.isArray(customerInfo?.activeSubscriptions)) return false;
+    if (customerInfo.activeSubscriptions.length) return true;
+    // Go etkin abonelikler arasında yer almaz. Son işlemi yalnız sunucu
+    // doğrulayabilir. Ek Kredi geçmişi veya süresi bitmiş Go hak açamaz.
+    const pass = customerInfo.nonSubscriptionTransactions?.filter(tx =>
+      tx.productIdentifier === GO_PASS.productId && tx.transactionIdentifier?.trim() && Number.isFinite(Date.parse(tx.purchaseDate))
+    ).sort((a, b) => Date.parse(b.purchaseDate) - Date.parse(a.purchaseDate))[0];
+    if (pass && Date.parse(pass.purchaseDate) > Date.now() - GO_PASS.periodDays * 86_400_000) {
+      return { passTransaction: pass.transactionIdentifier };
+    }
+    return "empty";
   } catch {
     return false;
   }
@@ -161,6 +193,7 @@ export async function logOutStorePurchases(): Promise<void> {
 
 export const STORE_PURCHASE_COPY = {
   processing: "Satın alman kontrol ediliyor…",
+  passDone: "Go paketin açıldı. Yedi gün geçerli ve otomatik yenilenmez.",
   subscriptionDone: "Planın açıldı. İyi çalışmalar!",
   creditsDone: "Ek Kredi hesabına eklendi.",
   pending: "Mağaza işlemi henüz hesabında görünmüyor.",

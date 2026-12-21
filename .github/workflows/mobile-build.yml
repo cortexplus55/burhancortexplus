@@ -8,6 +8,7 @@ name: Mobil derleme
 on:
   pull_request:
     paths:
+      - "cortex-plus/scripts/mobile/**"
       - "cortex-plus/android/**"
       - "cortex-plus/ios/**"
       - "cortex-plus/mobile/**"
@@ -18,6 +19,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "cortex-plus/scripts/mobile/**"
       - "cortex-plus/android/**"
       - "cortex-plus/ios/**"
       - "cortex-plus/mobile/**"
@@ -71,6 +73,19 @@ jobs:
             cortex-plus/android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
+      - name: Temiz android simülatöründe açılış
+        timeout-minutes: 12
+        run: |
+          test -c /dev/kvm
+          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+          bash scripts/mobile/boot-check.sh android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ilk-acilis-android
+          path: ${{ runner.temp }}/mobile-boot/*.png
+          if-no-files-found: warn
+          retention-days: 7
 
   ios:
     runs-on: macos-15
@@ -87,7 +102,7 @@ jobs:
         run: npx cap sync ios
       - name: Simülatör için derle (imzasız)
         run: |
-          xcodebuild \
+          xcodebuild -quiet \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Debug \
@@ -98,3 +113,14 @@ jobs:
             build
       - name: Ana ekran widget'ı uygulamaya gömüldü mü?
         run: test -d ios/build/Build/Products/Debug-iphonesimulator/App.app/PlugIns/CortexWidgetExtension.appex
+      - name: Temiz ios simülatöründe açılış
+        timeout-minutes: 18
+        run: |
+          bash scripts/mobile/boot-check.sh ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ilk-acilis-ios
+          path: ${{ runner.temp }}/mobile-boot/*.png
+          if-no-files-found: warn
+          retention-days: 7

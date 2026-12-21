@@ -223,3 +223,22 @@
 :root:not(.dark) .rd-warn {
   color: #b91c1c;
 }
+
+@media (max-width: 480px) {
+  .rd { padding: 1rem 1rem calc(9rem + env(safe-area-inset-bottom, 0px)); }
+  .rd-card, .rd-front, .rd-back, .rd-back-text { min-width: 0; overflow-wrap: anywhere; }
+  .rd-grade { gap: 0.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rd-grade-btn { padding-inline: 0.5rem; }
+  .rd-actions { width: 100%; }
+  .rd-actions :is(.rd-primary, .rd-secondary) { width: 100%; }
+  .rd-primary, .rd-secondary, .rd-grade-btn { touch-action: manipulation; scroll-margin-block-end: 9rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-calm]) .cp-sor-root:not([data-calm]) .rd :is(.rd-grade-btn, .rd-reveal):active {
+    scale: 0.98;
+    transition: scale 90ms ease-out;
+  }
+  html:not([data-calm]) .cp-sor-root:not([data-calm]) .rd-empty[data-finished] h1 {
+    animation: rd-in 220ms ease-out both;
+  }
+}

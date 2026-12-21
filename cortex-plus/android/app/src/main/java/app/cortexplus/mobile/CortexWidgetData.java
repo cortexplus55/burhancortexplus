@@ -20,7 +20,12 @@ final class CortexWidgetData {
     static final String KEY = "data";
     static final TimeZone ISTANBUL = TimeZone.getTimeZone("Europe/Istanbul");
 
+    final String reviewDueOn;
     final String prepId;
+
+    boolean reviewReady(String today) {
+        return prepId == null && reviewDueOn != null && reviewDueOn.compareTo(today) <= 0;
+    }
     final String prepTitle;
     final String examDate;
     final int streak;
@@ -31,6 +36,7 @@ final class CortexWidgetData {
     final String weekStart;
 
     private CortexWidgetData(JSONObject json) {
+        reviewDueOn = day(json, "reviewDueOn");
         prepId = text(json, "prepId", 64);
         prepTitle = text(json, "prepTitle", 80);
         examDate = day(json, "examDate");

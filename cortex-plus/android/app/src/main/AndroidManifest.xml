@@ -26,6 +26,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Tek belge, yalnızca gönderenin geçici okuma izniyle. Depolama izni istenmez. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/webp" />
+            </intent-filter>
+
             <!-- Uygulama bağlantıları (4 Aralık 2026): davet (?ref=), sınıf paylaşımı ve QR bağlantıları uygulama yüklüyse
                  uygulamada açılır. Doğrulama /.well-known/assetlinks.json ile (ANDROID_CERT_FINGERPRINTS). Liste
                  src/lib/platform/universal-links.ts → ANDROID_APP_LINK_PREFIXES ile aynı (bekçi tutar). -->

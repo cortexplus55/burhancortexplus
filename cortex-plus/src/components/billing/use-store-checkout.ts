@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { restoreAccountPurchases, restoreMessage, type RestoreOutcome } from "@/lib/billing/store-billing";
+import { GO_PASS } from "@/lib/billing/store-products";
 import { refreshCredits } from "@/lib/credits/wallet-store";
 import {
   buyStoreProduct, ensureStorePurchases, restoreStorePurchases, STORE_PURCHASE_COPY,
@@ -11,15 +12,15 @@ import {
 } from "@/lib/platform/native-purchases";
 
 type Order = { userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null };
-type Confirmation = "credits" | "subscription" | "trial" | "refunded" | "pending";
+type Confirmation = "pass" | "credits" | "subscription" | "trial" | "refunded" | "pending";
 const POLL_MS = 2500;
 const TRIES = 8;
 
 // Bildirim gecikirse bakiye ya da önceki abonelik yeni siparişi doğrulayamaz.
-async function confirm(order: Order, signal: AbortSignal): Promise<Confirmation> {
+async function confirm(order: Order, signal: AbortSignal, attempts = TRIES): Promise<Confirmation> {
   const { productId, transactionId, kind } = order;
   if (!transactionId) return "pending";
-  for (let attempt = 0; attempt < TRIES; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (signal.aborted) break;
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -34,26 +35,35 @@ async function confirm(order: Order, signal: AbortSignal): Promise<Confirmation>
       if ([400, 401, 403, 404, 429].includes(response.status)) break;
       const state = response.ok ? (await response.json())?.state : null;
       if (state === "refunded") return state;
-      if (kind === "consumable" ? state === "credits" : state === "trial" || state === "subscription") return state;
+      if (kind === "pass" && state === "pass") return state;
+      if (kind === "consumable" && state === "credits") return state;
+      if (kind === "subscription" && (state === "trial" || state === "subscription")) return state;
     } catch {
       // Geçici bir ağ hatası yeni bir satın alma başlatmaz.
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener("abort", abort);
     }
-    if (attempt + 1 < TRIES && !signal.aborted) {
+    if (attempt + 1 < attempts && !signal.aborted) {
       await new Promise(resolve => setTimeout(resolve, Math.max(0, POLL_MS - (Date.now() - started))));
     }
   }
   return "pending";
 }
 
-async function restorePlan(apiKey: string | null, userId: string | null): Promise<RestoreOutcome> {
+async function restorePlan(apiKey: string | null, userId: string | null, signal: AbortSignal): Promise<RestoreOutcome> {
   if (apiKey && userId) {
     if (!(await ensureStorePurchases(apiKey, userId))) return { kind: "failed" };
     const restored = await restoreStorePurchases();
     if (restored === "empty") return { kind: "none" };
-    if (!restored) return { kind: "failed" };
+    if (!restored || signal.aborted) return { kind: "failed" };
+    if (typeof restored === "object") {
+      const state = await confirm({
+        productId: GO_PASS.productId, kind: "pass", transactionId: restored.passTransaction, userId,
+      }, signal, 1);
+      if (state === "pass") return { kind: "active", plan: "Go" };
+      return state === "refunded" ? { kind: "none" } : { kind: "failed" };
+    }
   }
   // Satış kapalıyken yalnızca hesabın mevcut durumunu bildir.
   return restoreAccountPurchases();
@@ -129,7 +139,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
         toast("Bu işlem iade edilmiş.");
         return false;
       }
-      toast.success(state === "credits" ? STORE_PURCHASE_COPY.creditsDone :
+      toast.success(state === "pass" ? STORE_PURCHASE_COPY.passDone : state === "credits" ? STORE_PURCHASE_COPY.creditsDone :
         state === "trial" ? STORE_PURCHASE_COPY.trialDone : STORE_PURCHASE_COPY.subscriptionDone);
       void refreshCredits({ force: true });
       router.refresh();
@@ -146,7 +156,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
     lock.current = task;
     update(userId, { ...checkout, restoring: true });
     try {
-      const result = await restorePlan(apiKey, userId);
+      const result = await restorePlan(apiKey, userId, task.signal);
       if (task.signal.aborted) return false;
       const message = restoreMessage(result);
       if (result.kind === "failed") toast.error(message);

@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Uygulamanın kendi eklentisi (kilit, mağaza değerlendirmesi, ders sesi denetimleri) köprüden önce kaydedilir.
         registerPlugin(CortexDevicePlugin.class);
+        registerPlugin(CortexSharePlugin.class);
         super.onCreate(savedInstanceState);
+        bridge.setWebViewClient(new OfflineStudyClient(bridge));
     }
 }

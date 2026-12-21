@@ -1,3 +1,4 @@
+import { nextGeneralReview } from "@/lib/mobile/next-general-review";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/api/guards";
 import { loadWidgetPayload } from "@/lib/mobile/widget-load";
@@ -11,5 +12,9 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const { supabase, userId } = guard.ctx;
   const payload = await loadWidgetPayload(supabase, userId);
+  if (!payload.prepId) {
+    const due = await nextGeneralReview(guard.ctx.service, userId);
+    if (due) payload.reviewDueOn = due;
+  }
   return NextResponse.json(payload, { headers: { "Cache-Control": "no-store" } });
 }

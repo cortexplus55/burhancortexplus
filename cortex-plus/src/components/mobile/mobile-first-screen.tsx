@@ -112,11 +112,13 @@ export function MobileFirstScreen({
         </Link>
       ) : null}
 
-      <div className="cxm-first-card">
+      <div className="cxm-first-card" aria-busy={busy}>
         <span className="cxm-first-glow" aria-hidden />
         <span className="cxm-first-ring" aria-hidden />
         <strong className="cxm-first-card-title">{general ? "Notunu paylaş" : FIRST_SCREEN_COPY.noteTitle}</strong>
-        <span className="cxm-first-card-body">{general ? "PDF veya defter fotoğrafı" : FIRST_SCREEN_COPY.noteBody}</span>
+        <span className="cxm-first-card-body" role="status">
+          {busy ? "Notun hazırlanıyor…" : general ? "PDF veya defter fotoğrafı" : FIRST_SCREEN_COPY.noteBody}
+        </span>
         <div className="cxm-first-actions">
           <button type="button" className="cxm-first-pick" disabled={busy} onClick={() => chooseNote("dosya")}>
             <ScanLine aria-hidden />

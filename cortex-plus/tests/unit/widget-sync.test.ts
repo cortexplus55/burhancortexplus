@@ -68,6 +68,18 @@ describe("widget eşitlemesi", () => {
     expect(state.device?.setWidgetData).toHaveBeenCalledWith(expect.objectContaining({ prepTitle: "Fizik", streak: 2 }));
   });
 
+  it("çıkıştan sonra biten istek eski öğrenci bilgisini geri yazamaz", async () => {
+    const { syncWidget, clearWidget } = await import("@/lib/platform/native-widget");
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    const started = syncWidget({ force: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await clearWidget();
+    finish(respond(200, PAYLOAD));
+    await started;
+    expect(state.device?.setWidgetData).not.toHaveBeenCalled();
+  });
+
   it("oturum düştüyse (401) yerel veri silinir", async () => {
     fetchMock.mockResolvedValueOnce(respond(401, { error: "unauthorized" }));
     const { syncWidget } = await import("@/lib/platform/native-widget");

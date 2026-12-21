@@ -1,3 +1,4 @@
+import { nextGeneralReview } from "@/lib/mobile/next-general-review";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/api/guards";
 import { istanbulDay } from "@/lib/istanbul-day";
@@ -47,6 +48,7 @@ export async function GET(request: Request) {
       prep: prep ? { id: prep.id, title: prep.title, examDate: prep.exam_date } : null,
       studiedToday: last ? istanbulDay(new Date(last)) === today : false,
       classEves,
+      reviewDueOn: !prep && preferences.inAppNotifications ? await nextGeneralReview(service, userId) : null,
     });
     return NextResponse.json(plan, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

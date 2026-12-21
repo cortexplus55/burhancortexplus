@@ -214,3 +214,26 @@ it("kapalı platform, eksik oturum ve bozuk ya da yetki taşıyan girdi sipariş
   expect((await request()).status).toBe(401);
   expect(from).not.toHaveBeenCalled();
 });
+
+it.each(["android", "ios"])("Go için yalnız yedi gün içindeki eşleşen etkin dönem fişi onaylanır · %s", async platform => {
+  const body = { productId: "sinav_haftasi", transactionId: tx };
+  const sale = {
+    provider: "revenuecat", environment: "PRODUCTION", transaction_id: tx, product_id: body.productId,
+    store: platform === "android" ? "PLAY_STORE" : "APP_STORE", type: "NON_RENEWING_PURCHASE",
+  };
+  db.payment_webhook_events[0].raw_payload = sale;
+  Object.assign(db.payments[0], { plans: { slug: "plus-haftalik" }, created_at: stale });
+  Object.assign(db.credit_ledger[0], { amount: 350, metadata: { payment_id: "p", plan: "plus-haftalik", expires_at: end } });
+  expect(await status(body, platform)).toEqual({ state: "pass" });
+  sale.type = "RENEWAL";
+  expect(await status(body, platform)).toEqual({ state: "pending" });
+  sale.type = "NON_RENEWING_PURCHASE";
+  db.subscriptions[0].current_period_end = stale;
+  expect(await status(body, platform)).toEqual({ state: "pending" });
+  db.payments[0].status = "refunded";
+  expect(await status(body, platform)).toEqual({ state: "refunded" });
+  db.payments[0].status = "paid";
+  db.subscriptions[0].current_period_end = end;
+  db.payments[0].created_at = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  expect(await status(body, platform)).toEqual({ state: "pending" });
+});

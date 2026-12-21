@@ -177,7 +177,11 @@ test.describe("Mağaza uyumluluğu", { tag: ["@public"] }, () => {
     test("mağaza abonelik ekranı: plan, dönem, fiyat, 24 saat, geri yükleme, iki hukuki bağlantı", async ({ page }) => {
       await page.goto("/e2e/magaza?platform=android");
       const text = await visibleText(page);
-      expect(text).toMatch(/Sınav Haftası/);
+      const pass = page.getByRole("radio", { name: /Go/ });
+      await expect(pass).toContainText("7 gün · tek seferlik, yenilenmez");
+      await expect(pass).not.toContainText("otomatik yenilenir");
+      await pass.click();
+      await expect(page.getByRole("button", { name: /Go · .*tek seferlik/ })).toBeDisabled();
       expect(text).toMatch(/aylık otomatik yenilenir/);
       expect(text).toMatch(/en az 24 saat önce iptal edilmezse/);
       await expect(page.getByRole("button", { name: "Satın Alımları Geri Yükle" })).toBeVisible();

@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { resultMood } from "@/lib/learning/result-mood";
 import { unmeasuredResultLine } from "@/lib/learning/node-result";
 import { measuredPct, UNMEASURED_NOTE } from "@/lib/learning/measured-score";
+import { LessonRevisit } from "@/components/parity/lesson-revisit";
 import { LessonRatingCard } from "@/components/parity/lesson-rating-card";
 import { LevelSuggestCard } from "@/components/parity/level-suggest-card";
 import { InstallAppCard } from "@/components/pwa/install-app-card";
@@ -195,6 +196,9 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                   </li>
                 ))}
             </ul>
+          ) : null}
+          {payload.type === "lesson" && score.total > 0 && life.lessonRevisitItems?.length ? (
+            <LessonRevisit items={life.lessonRevisitItems} language={life.language} />
           ) : null}
           {resumeEnabled && (score.retried > 0 || (score.total > 0 && score.score < score.total)) ? (
             <div className="cp-exam-retry-card">
