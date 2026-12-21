@@ -180,6 +180,7 @@ export type PaytrRefundInput = {
 
 export type PaytrRefundResult = {
   ok: boolean;
+  failure?: "not_sent" | "rejected" | "uncertain";
   status: string;
   errMsg?: string;
   raw: unknown;
@@ -197,6 +198,7 @@ export async function requestPaytrRefund(
   if (!isPaytrConfigured()) {
     return {
       ok: false,
+      failure: "not_sent",
       status: "error",
       errMsg: "PayTR yapılandırılmamış (merchant kimlik bilgileri eksik).",
       raw: null,
@@ -224,11 +226,13 @@ export async function requestPaytrRefund(
   }
 
   let raw: unknown = null;
+  let httpOk: boolean;
   try {
     const response = await fetch(
       "https://www.paytr.com/odeme/iade",
       paytrFetchInit(body),
     );
+    httpOk = response.ok;
     const text = await response.text();
     try {
       raw = JSON.parse(text);
@@ -238,6 +242,7 @@ export async function requestPaytrRefund(
   } catch (error) {
     return {
       ok: false,
+      failure: "uncertain",
       status: "error",
       errMsg:
         error instanceof Error
@@ -247,23 +252,27 @@ export async function requestPaytrRefund(
     };
   }
 
-  const status =
-    raw && typeof raw === "object" && "status" in raw
-      ? String((raw as { status: unknown }).status ?? "")
-      : "";
-  const errMsg =
-    raw && typeof raw === "object" && "err_msg" in raw
-      ? String((raw as { err_msg: unknown }).err_msg ?? "")
-      : undefined;
-
-  if (status === "success") {
-    return { ok: true, status, raw };
+  // PayTR bazı yanıtlarda sipariş bilgilerini döndürmez. Dönen hiçbir alan
+  // istekle çelişmemeli. Ağ geçidi hataları ve eksik yanıtlar kesin ret sayılmaz.
+  const reply = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const amount = reply.return_amount;
+  const matches = httpOk &&
+    (reply.merchant_oid === undefined || reply.merchant_oid === input.merchantOid) &&
+    (reply.reference_no === undefined || reply.reference_no === input.referenceNo) &&
+    (amount === undefined || ((typeof amount === "string" || typeof amount === "number") &&
+      /^\d+(?:[.,]\d{1,2})?$/.test(String(amount)) &&
+      parsePaytrTryToKurus(amount) === parsePaytrTryToKurus(returnAmount)));
+  if (matches && reply.status === "success") {
+    return { ok: true, status: "success", raw };
   }
-
+  if (matches && reply.status === "error" && typeof reply.err_msg === "string" && reply.err_msg.trim()) {
+    return { ok: false, failure: "rejected", status: "error", errMsg: reply.err_msg, raw };
+  }
   return {
     ok: false,
-    status: status || "error",
-    errMsg: errMsg || "PayTR iade reddedildi.",
+    failure: "uncertain",
+    status: "error",
+    errMsg: "PayTR iade sonucu doğrulanamadı.",
     raw,
   };
 }

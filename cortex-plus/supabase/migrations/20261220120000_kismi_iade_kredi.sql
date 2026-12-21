@@ -1,4 +1,5 @@
 -- Kısmi iadelerin kredi payını toplam tutardan hesaplar. Yalnız işlevi ve yetkilerini yeniler.
+-- Siparişin teslim edildiği dönem kanıtlanamadığında para iadesi kaydedilir, diğer dönemler korunur.
 -- Geçmiş kayıtlar değişmez. Geri alma dosyası supabase/rollback/20261220_kismi_iade_kredi_geri_al.sql.
 begin;
 
@@ -45,9 +46,16 @@ DECLARE
   v_idempotency_key text;
   v_plan_name text;
   v_grant_type text;
+  v_grant_meta jsonb;
+  v_grant_created timestamptz;
+  v_grant_end timestamptz;
   v_pool_available integer := 0;
   v_total_before integer := 0;
 BEGIN
+  -- Eski göçü veriye dokunmadan ayırmak için mevcut boş denetim çağrısı.
+  IF p_source = 'schema_probe' AND p_payment_id IS NULL AND p_refund_kurus IS NULL AND p_provider_ref IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'missing_args', 'period_guard', true);
+  END IF;
   IF p_payment_id IS NULL OR p_provider_ref IS NULL OR length(trim(p_provider_ref)) = 0 THEN
     RETURN jsonb_build_object('ok', false, 'error', 'missing_args');
   END IF;
@@ -55,13 +63,21 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'invalid_amount');
   END IF;
 
-  SELECT * INTO v_payment FROM public.payments WHERE id = p_payment_id FOR UPDATE;
+  -- Onay işleviyle aynı kilit sırası. Onay sürüyorsa önce onun son durumunu oku.
+  SELECT merchant_oid INTO v_merchant_oid FROM public.payments WHERE id = p_payment_id;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'payment_not_found');
   END IF;
-
-  v_merchant_oid := v_payment.merchant_oid;
-  PERFORM pg_advisory_xact_lock(hashtext(COALESCE(v_merchant_oid, p_payment_id::text)));
+  PERFORM pg_advisory_xact_lock(hashtext(v_merchant_oid));
+  SELECT * INTO v_payment FROM public.payments
+   WHERE id = p_payment_id AND merchant_oid = v_merchant_oid FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'payment_not_found');
+  END IF;
+  IF v_payment.status IS NULL OR v_payment.status NOT IN ('paid', 'refunded') THEN
+    -- Henüz teslim yok. Aynı referansla onaydan sonra yeniden denenebilmeli.
+    RETURN jsonb_build_object('ok', false, 'error', 'payment_not_paid');
+  END IF;
 
   -- jsonb operatörleri (LIKE '"ref":"' ASLA — jsonb::text boşluklu render eder)
   IF EXISTS (
@@ -93,7 +109,8 @@ BEGIN
   -- Merkezi Kredi: ödemenin yazdığı kredi `paytr:<sipariş>` anahtarlı hak satırından (Paket Kredisi ya da Ek Kredi);
   -- geri alınacak havuz satırın türünden. Göçten önceki ödemelerde `pay_<sipariş>` satın alma satırı; havuz planın
   -- türünden (abonelik Paket Kredisi, değilse Ek Kredi).
-  SELECT COALESCE(amount, delta, 0), entry_type INTO v_purchased, v_grant_type
+  SELECT COALESCE(amount, delta, 0), entry_type, metadata, created_at
+    INTO v_purchased, v_grant_type, v_grant_meta, v_grant_created
     FROM public.credit_ledger
    WHERE user_id = v_beneficiary
      AND idempotency_key = 'paytr:' || v_merchant_oid
@@ -152,17 +169,49 @@ BEGIN
       ELSE v_already_reversed + v_already_unrecovered END
   );
 
+  -- Abonelik satırı yenilemede yeniden kullanılır. Sipariş, hak sahibi, plan ve
+  -- bitiş birlikte eşleşmeli. Güncel satın alma da önce aboneliği, sonra cüzdanı kilitler.
+  IF v_is_subscription AND v_touch_subscription AND v_grant_type = 'period_grant'
+     AND v_grant_meta->>'payment_id' = p_payment_id::text
+     AND v_grant_meta->>'merchant_oid' = v_merchant_oid
+     AND v_grant_meta->>'beneficiary' = v_beneficiary::text
+     AND v_grant_meta->>'plan' = v_plan.slug THEN
+    BEGIN
+      v_grant_end := (v_grant_meta->>'expires_at')::timestamptz;
+    EXCEPTION WHEN data_exception THEN
+      v_grant_end := NULL;
+    END;
+    SELECT id, current_period_end INTO v_sub_id, v_sub_end
+      FROM public.subscriptions
+     WHERE user_id = v_beneficiary AND status = 'active'
+       AND plan_id = v_payment.plan_id
+       AND current_period_end = v_grant_end AND current_period_end > now()
+     FOR UPDATE;
+  END IF;
+
   SELECT * INTO v_wallet
     FROM public.credit_wallets
    WHERE user_id = v_beneficiary
    FOR UPDATE;
 
+  IF v_is_subscription OR v_grant_type = 'period_grant' THEN
+    -- Cüzdanın havuzunu daha yeni bir hak (promosyon dahil) değiştirmişse
+    -- aynı bitiş tarihine denk gelse bile önceki siparişten kesinti yapılamaz.
+    v_touch_subscription := v_sub_id IS NOT NULL
+      AND v_wallet.period_expires_at IS NOT DISTINCT FROM v_sub_end
+      AND NOT EXISTS (
+        SELECT 1 FROM public.credit_ledger
+         WHERE user_id = v_beneficiary AND entry_type = 'period_grant'
+           AND created_at >= v_grant_created
+           AND idempotency_key IS DISTINCT FROM 'paytr:' || v_merchant_oid
+      );
+  END IF;
+
   -- Geri alma yalnız ödemenin yazdığı havuzdan: Paket Kredisi (süresi dolmamışsa) ya da Ek Kredi. Harcanmış kısım
   -- geri alınamaz (`unrecovered`); bakiye eksiye düşmez.
   v_pool_available := CASE
-    WHEN v_grant_type = 'period_grant' THEN
-      CASE WHEN v_wallet.period_expires_at IS NOT NULL AND v_wallet.period_expires_at > now()
-        THEN GREATEST(COALESCE(v_wallet.period_credits, 0), 0) ELSE 0 END
+    WHEN v_is_subscription OR v_grant_type = 'period_grant' THEN
+      CASE WHEN v_touch_subscription THEN GREATEST(COALESCE(v_wallet.period_credits, 0), 0) ELSE 0 END
     ELSE GREATEST(COALESCE(v_wallet.bonus_topup_credits, 0), 0)
   END;
   v_total_before := GREATEST(COALESCE(v_wallet.period_credits, 0), 0) + GREATEST(COALESCE(v_wallet.bonus_topup_credits, 0), 0);
@@ -170,20 +219,11 @@ BEGIN
   v_unrecovered := v_to_reverse - v_reversed;
 
   IF v_is_subscription AND v_is_full AND v_touch_subscription THEN
-    SELECT id, current_period_end INTO v_sub_id, v_sub_end
-      FROM public.subscriptions
-     WHERE user_id = v_beneficiary AND status = 'active'
-     ORDER BY current_period_end DESC NULLS LAST
-     LIMIT 1
-     FOR UPDATE;
-
-    IF v_sub_id IS NOT NULL THEN
-      v_new_end := COALESCE(v_sub_end, now()) - make_interval(days => v_period_days);
-      IF v_new_end <= now() THEN
-        v_cancel_sub := true;
-      ELSE
-        v_shrink_end := v_new_end;
-      END IF;
+    v_new_end := v_sub_end - make_interval(days => v_period_days);
+    IF v_new_end <= now() THEN
+      v_cancel_sub := true;
+    ELSE
+      v_shrink_end := v_new_end;
     END IF;
   END IF;
 
@@ -212,34 +252,30 @@ BEGIN
     'skip_subscription', NOT v_touch_subscription
   );
 
-  IF p_pending_refund_id IS NOT NULL THEN
+  -- Kimliği verilmiş kilit yalnız o ödeme ve referans için tamamlanabilir.
+  SELECT id INTO v_refund_id
+    FROM public.refunds r
+   WHERE r.payment_id = p_payment_id
+     AND (p_pending_refund_id IS NULL OR r.id = p_pending_refund_id)
+     AND r.reason LIKE '{%'
+     AND r.reason::jsonb->>'kind' = 'payment_refund'
+     AND r.reason::jsonb->>'ref' = p_provider_ref
+     AND r.reason::jsonb->>'state' IN ('pending', 'applying')
+   ORDER BY created_at ASC
+   LIMIT 1 FOR UPDATE;
+  IF v_refund_id IS NOT NULL THEN
     UPDATE public.refunds
-       SET amount_try = v_refund_kurus,
-           reason = v_reason::text
-     WHERE id = p_pending_refund_id
-     RETURNING id INTO v_refund_id;
-  END IF;
-
-  IF v_refund_id IS NULL THEN
-    -- Aynı ref applying ise onu kullan
-    SELECT id INTO v_refund_id
-      FROM public.refunds r
-     WHERE r.payment_id = p_payment_id
-       AND r.reason LIKE '{%'
-       AND (r.reason::jsonb->>'ref') = p_provider_ref
-       AND (r.reason::jsonb->>'state') IN ('pending', 'applying')
-     ORDER BY created_at ASC
-     LIMIT 1;
-
-    IF v_refund_id IS NOT NULL THEN
-      UPDATE public.refunds
-         SET amount_try = v_refund_kurus, reason = v_reason::text
-       WHERE id = v_refund_id;
-    ELSE
-      INSERT INTO public.refunds (payment_id, amount_try, reason)
-      VALUES (p_payment_id, v_refund_kurus, v_reason::text)
-      RETURNING id INTO v_refund_id;
+       SET amount_try = v_refund_kurus, reason = v_reason::text
+     WHERE id = v_refund_id AND amount_try = p_refund_kurus;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'pending_refund_mismatch');
     END IF;
+  ELSIF p_pending_refund_id IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'pending_refund_mismatch');
+  ELSE
+    INSERT INTO public.refunds (payment_id, amount_try, reason)
+    VALUES (p_payment_id, v_refund_kurus, v_reason::text)
+    RETURNING id INTO v_refund_id;
   END IF;
 
   IF v_reversed > 0 THEN
@@ -337,6 +373,7 @@ BEGIN
     'is_full', v_is_full,
     'cancel_subscription', v_cancel_sub,
     'shrink_period_end', v_shrink_end,
+    'skip_subscription', NOT v_touch_subscription,
     'message', 'İade işlendi.'
   );
 END;

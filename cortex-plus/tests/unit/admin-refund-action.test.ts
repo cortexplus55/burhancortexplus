@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
 
@@ -14,7 +14,6 @@ const db = vi.hoisted(() => ({
   user: null as { id: string } | null,
   adminRow: null as { role: string } | null,
   creditFailOnce: false,
-  __subUpdateError: undefined as string | undefined,
 }));
 
 function matches(row: Row, filters: [string, unknown][]) {
@@ -81,17 +80,12 @@ function tableApi(name: keyof typeof db) {
         }
         if (op === "update" && writePayload) {
           const rows = db[name] as Row[];
-          let error: { message: string } | null = null;
           for (let i = 0; i < rows.length; i++) {
             if (matches(rows[i], filters)) {
-              if (name === "subscriptions" && db.__subUpdateError) {
-                error = { message: db.__subUpdateError };
-                break;
-              }
               rows[i] = { ...rows[i], ...writePayload };
             }
           }
-          resolve({ data: null, error });
+          resolve({ data: null, error: null });
           return;
         }
         const rows = (db[name] as Row[]).filter((r) => matches(r, filters));
@@ -135,6 +129,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+vi.mock("@/lib/auth/session-context", () => ({ invalidateSessionUserContext: vi.fn() }));
+vi.mock("@/lib/credits/referral-v2", () => ({ revertReferralPayment: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ auditLog: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/email/smtp", () => ({ verifySmtpConnection: vi.fn() }));
@@ -166,51 +162,45 @@ function resetDb() {
   db.credit_wallets = [];
   db.subscriptions = [];
   db.notifications = [];
-  db.__subUpdateError = undefined;
   db.creditFailOnce = false;
   db.rpc.mockReset();
-  db.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
-    if (name === "apply_payment_refund") {
-      return {
-        data: null,
-        error: { code: "42883", message: "function does not exist" },
-      };
+  // Taklit yalnız bu testlerdeki eski Ek Kredi siparişini ve dönem kesilmeyen
+  // geçmiş kayıtları modeller. Gerçek dönem hesabı SQL testleriyle doğrulanır.
+  db.rpc.mockImplementation(async (name: string, args: Row) => {
+    if (name !== "apply_payment_refund") throw new Error(name);
+    if (args.p_source === "schema_probe") {
+      return { data: { ok: false, error: "missing_args", period_guard: true }, error: null };
     }
-    // Merkezi Kredi (3 Aralık 2026): yedek yol `deduct_user_credits` ile keser (önce Paket Kredisi, sonra Ek Kredi);
-    // sahte cüzdan iki havuzu ve toplamın aynası `balance`'ı tutar.
-    if (name === "deduct_user_credits") {
-      if (db.creditFailOnce) {
-        db.creditFailOnce = false;
-        return { data: null, error: { message: "insufficient_credits:1:0" } };
-      }
-      const key = String(args.p_idempotency_key);
-      const existing = db.credit_ledger.find((r) => r.idempotency_key === key);
-      if (existing) return { data: { ok: true, already_processed: true }, error: null };
-      const wallet = db.credit_wallets.find((w) => w.user_id === args.p_user_id);
-      if (!wallet) return { data: null, error: { message: "wallet_not_found" } };
-      const amount = Number(args.p_amount);
-      const period = Number(wallet.period_credits ?? 0);
-      const bonus = Number(wallet.bonus_topup_credits ?? 0);
-      if (amount > period + bonus) return { data: null, error: { message: `insufficient_credits:${amount}:${period + bonus}` } };
-      const fromPeriod = Math.min(period, amount);
-      const nextPeriod = period - fromPeriod;
-      const nextBonus = bonus - (amount - fromPeriod);
-      wallet.period_credits = nextPeriod;
-      wallet.bonus_topup_credits = nextBonus;
-      wallet.balance = nextPeriod + nextBonus;
-      db.credit_ledger.push({
-        id: `led-${db.credit_ledger.length}`,
-        user_id: args.p_user_id,
-        delta: -amount,
-        balance_after: wallet.balance,
-        entry_type: "debit",
-        feature_key: args.p_feature_key,
-        idempotency_key: key,
-        metadata: args.p_metadata,
-      });
-      return { data: { ok: true, balance: wallet.balance }, error: null };
+    const payment = db.payments.find(p => p.id === args.p_payment_id)!;
+    const wallet = db.credit_wallets.find(w => w.user_id === payment.beneficiary_user_id)!;
+    const lock = db.refunds.find(r => r.id === args.p_pending_refund_id);
+    if (args.p_pending_refund_id && (!lock || lock.payment_id !== payment.id ||
+        lock.amount_try !== args.p_refund_kurus || JSON.parse(String(lock.reason)).ref !== args.p_provider_ref)) {
+      return { data: { ok: false, error: "pending_refund_mismatch" }, error: null };
     }
-    return { data: null, error: null };
+    if (db.creditFailOnce) {
+      db.creditFailOnce = false;
+      return { data: null, error: { message: "credit_adjust_balance" } };
+    }
+    const purchased = db.credit_ledger.find(r => r.idempotency_key === "pay_" + payment.merchant_oid);
+    const amount = Number(args.p_refund_kurus);
+    const toReverse = Math.floor(Number(purchased?.delta ?? 0) * amount / Number(payment.amount_try));
+    const reversed = Math.min(toReverse, Number(wallet.bonus_topup_credits ?? 0));
+    const isFull = amount === payment.amount_try;
+    if (reversed > 0) {
+      wallet.bonus_topup_credits = Number(wallet.bonus_topup_credits) - reversed;
+      wallet.balance = Number(wallet.balance) - reversed;
+      db.credit_ledger.push({ user_id: wallet.user_id, delta: -reversed, entry_type: "adjustment",
+        idempotency_key: "payment_refund:" + payment.merchant_oid + ":" + (isFull ? "full" : args.p_provider_ref) });
+    }
+    if (isFull) payment.status = "refunded";
+    const refund: Row = lock ?? { id: "ref-" + db.refunds.length, payment_id: payment.id, amount_try: amount };
+    const result = { ok: true, refund_id: refund.id, reversed, unrecovered: toReverse - reversed, to_reverse: toReverse,
+      is_full: isFull, cancel_subscription: false, shrink_period_end: null, skip_subscription: true };
+    refund.reason = JSON.stringify({ ...result, state: "applied", kind: "payment_refund", source: args.p_source,
+      payment_id: payment.id, merchant_oid: payment.merchant_oid, ref: args.p_provider_ref });
+    if (!lock) db.refunds.push(refund);
+    return { data: result, error: null };
   });
 }
 
@@ -320,7 +310,7 @@ const {
   recordExternalRefund,
   reconcilePaymentWithPaytr,
 } = await import("@/app/admin/actions");
-const { applyPaymentRefund } = await import("@/lib/payments/refund");
+const { applyPaymentRefund, previewPaymentRefund } = await import("@/lib/payments/refund");
 const { createServiceClient } = await import("@/lib/supabase/server");
 
 beforeEach(() => {
@@ -334,6 +324,10 @@ beforeEach(() => {
 describe("B1 resume after partial failure", () => {
   it("kredi adımı bir kez düşerse applied yazılmaz; retry tamamlar", async () => {
     seedCreditPack(150);
+    // Eski sürümden yarım kalan kayıt. SQL hatasında işlem tümüyle geri alınır.
+    db.refunds.push({ id: "ref-old", payment_id: PAYMENT_ID, amount_try: 15000, created_at: "2026-01-01T00:00:00Z",
+      reason: JSON.stringify({ kind: "payment_refund", state: "applying", ref: "ref-b1", payment_id: PAYMENT_ID,
+        merchant_oid: "cpcreditpack01", source: "admin" }) });
     db.creditFailOnce = true;
     const service = createServiceClient();
 
@@ -345,7 +339,7 @@ describe("B1 resume after partial failure", () => {
       actorId: ACTOR_ID,
     });
     expect(first.ok).toBe(false);
-    expect(first.errorStep).toBe("credit_adjust_balance");
+    expect(first.errorStep).toBe("rpc");
     expect(appliedRefundCount()).toBe(0);
     expect(applyingRefundCount()).toBe(1);
     expect(db.credit_wallets[0].balance).toBe(150);
@@ -430,23 +424,74 @@ describe("B5 legacy refunded payment", () => {
     expect(db.credit_wallets[0].free_allowance_remaining).toBe(400);
   });
 
-  it("Plus→Sigma sonrası eski ödeme iadesi hâlâ aktif aboneliği geri alır", async () => {
-    seedPlusPaymentActiveSigma({ paymentStatus: "paid" });
-    const service = createServiceClient();
-    const result = await applyPaymentRefund(service, {
-      paymentId: PAYMENT_ID,
-      refundKurus: 59900,
-      source: "admin",
-      providerRef: "plus-old",
-      actorId: ACTOR_ID,
-    });
-    expect(result.ok).toBe(true);
-    expect(result.cancelSubscription).toBe(true);
-    expect(db.subscriptions[0].status).toBe("cancelled");
+  it("eski Plus iadesi yeni Sigma dönemini ve bakiyesini korur, güvenli SQL yoksa PayTR çağrılmaz", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+      db.rpc.mockResolvedValue({ data: null, error: { code: "42883", message: "function does not exist" } });
+      const oldEnd = "2026-12-01T10:00:00Z";
+      const newEnd = "2027-01-01T10:00:00Z";
+      seedPlusPaymentActiveSigma({ paymentStatus: "paid", periodEnd: newEnd });
+      db.plans[0].slug = "plus-aylik";
+      db.plans.push({ id: "plan-sigma", slug: "sigma-aylik", tier: "sigma", is_premium: true, period_days: 30 });
+      db.payments[0].created_at = "2026-11-01T10:00:00Z";
+      db.payments.push({ ...db.payments[0], id: "sigma-new", plan_id: "plan-sigma", amount_try: 199900,
+        merchant_oid: "cpsigmanew", created_at: "2026-12-02T10:00:00Z" });
+      db.credit_ledger = db.payments.map((row, i) => ({
+        id: "ledger-" + i, user_id: USER_ID, entry_type: "period_grant", amount: i ? 2200 : 600,
+        created_at: row.created_at, idempotency_key: "paytr:" + row.merchant_oid,
+        metadata: { payment_id: row.id, beneficiary: USER_ID, merchant_oid: row.merchant_oid,
+          plan: db.plans[i].slug, expires_at: i ? newEnd : oldEnd },
+      }));
+      Object.assign(db.credit_wallets[0], { period_credits: 1800, period_expires_at: newEnd, bonus_topup_credits: 50, balance: 1850 });
+      const service = createServiceClient();
+      const preview = await previewPaymentRefund(service, PAYMENT_ID, 59900);
+      expect(preview).toMatchObject({ ok: true, touchSubscription: false, availableBalance: 0,
+        plan: { reversed: 0, unrecovered: 600, skipSubscription: true, cancelSubscription: false, shrinkPeriodEnd: null } });
+      expect((await markPaymentRefunded(PAYMENT_ID)).ok).toBe(false);
+      expect(paytr.requestPaytrRefund).not.toHaveBeenCalled();
+      const result = await applyPaymentRefund(service, {
+        paymentId: PAYMENT_ID, refundKurus: 59900, source: "admin", providerRef: "plus-old", actorId: ACTOR_ID,
+      });
+      expect(result).toMatchObject({ ok: false, errorStep: "refund_guard" });
+      expect(db.subscriptions[0]).toMatchObject({ status: "active", plan_id: "plan-sigma", current_period_end: newEnd });
+      expect(db.credit_wallets[0]).toMatchObject({ period_credits: 1800, bonus_topup_credits: 50, balance: 1850 });
+      expect(db.refunds).toHaveLength(0);
+      expect(db.payments.map(row => row.status)).toEqual(["paid", "paid"]);
+      expect(db.credit_ledger).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
 describe("markPaymentRefunded locks", () => {
+  it("eski Ek Kredi siparişinde de dönem kontrolü yoksa PayTR ve genel kredi kesintisi kapalıdır", async () => {
+    seedCreditPack(150);
+    db.rpc.mockResolvedValue({ data: null, error: { code: "42883", message: "function does not exist" } });
+    expect((await markPaymentRefunded(PAYMENT_ID)).ok).toBe(false);
+    expect(paytr.requestPaytrRefund).not.toHaveBeenCalled();
+    expect(db.refunds).toHaveLength(0);
+    expect(db.credit_wallets[0].balance).toBe(150);
+    expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(["apply_payment_refund"]);
+  });
+
+  it("PayTR dönüşünde SQL kaybolursa kilit korunur ve ikinci kez para gönderilmez", async () => {
+    seedCreditPack(150);
+    paytr.requestPaytrRefund.mockImplementationOnce(async () => {
+      db.rpc.mockResolvedValue({ data: null, error: { code: "42883", message: "function does not exist" } });
+      return { ok: true, status: "success", raw: {} };
+    });
+    expect(await markPaymentRefunded(PAYMENT_ID)).toMatchObject({ ok: false, errorStep: "refund_guard" });
+    expect((await markPaymentRefunded(PAYMENT_ID)).ok).toBe(false);
+    expect(paytr.requestPaytrRefund).toHaveBeenCalledTimes(1);
+    expect(db.credit_wallets[0].balance).toBe(150);
+    expect(db.payments[0].status).toBe("paid");
+    expect(db.refunds).toHaveLength(1);
+    expect(JSON.parse(String(db.refunds[0].reason)).state).toBe("pending");
+    expect(db.rpc.mock.calls.map(([, args]) => args.p_source)).toEqual(["schema_probe", "schema_probe"]);
+  });
+
   it("T9: Promise.all çift çağrı → PayTR en fazla 1 (gerçek yarış)", async () => {
     seedCreditPack(150);
     paytr.requestPaytrRefund.mockImplementation(
@@ -464,23 +509,67 @@ describe("markPaymentRefunded locks", () => {
       markPaymentRefunded(PAYMENT_ID),
     ]);
 
-    expect(paytr.requestPaytrRefund.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(paytr.requestPaytrRefund).toHaveBeenCalledTimes(1);
     const oks = results.filter((r) => r.ok).length;
-    expect(oks).toBeLessThanOrEqual(1);
+    expect(oks).toBe(1);
   });
 
-  it("T10: PayTR başarısız → defter değişmez", async () => {
-    seedCreditPack(150);
-    paytr.requestPaytrRefund.mockResolvedValue({
-      ok: false,
-      status: "error",
-      errMsg: "test mode",
-      raw: {},
+  describe("PayTR yanıtı ve iade kilidi", () => {
+    beforeEach(async () => {
+      seedCreditPack(150);
+      vi.stubEnv("PAYTR_MERCHANT_ID", "test");
+      vi.stubEnv("PAYTR_MERCHANT_KEY", "test");
+      vi.stubEnv("PAYTR_MERCHANT_SALT", "test");
+      vi.stubGlobal("fetch", vi.fn());
+      const actual = await vi.importActual<typeof import("@/lib/payments/paytr")>("@/lib/payments/paytr");
+      paytr.requestPaytrRefund.mockImplementation(actual.requestPaytrRefund);
     });
-    const result = await markPaymentRefunded(PAYMENT_ID);
-    expect(result.ok).toBe(false);
-    expect(db.credit_wallets[0].balance).toBe(150);
-    expect(db.payments[0].status).toBe("paid");
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    it.each([
+      ["zaman aşımı", null, 200],
+      ["bozuk yanıt", "<error>", 200],
+      ["eksik durum", "{}", 200],
+      ["geçici hata", '{"status":"error","err_msg":"gateway"}', 502],
+      ["belirsiz ret", '{"status":"error"}', 200],
+      ["farklı referans", '{"status":"success","reference_no":"other"}', 200],
+      ["başka isteğin reddi", '{"status":"error","err_msg":"ret","reference_no":"other"}', 200],
+      ["farklı sipariş", '{"status":"success","merchant_oid":"other"}', 200],
+      ["farklı tutar", '{"status":"success","return_amount":"149.99"}', 200],
+    ] as const)("teyitsiz iade tekrar gönderilmez • %s", async (_, body, status) => {
+      if (body === null) vi.mocked(fetch).mockRejectedValue(new Error("timeout"));
+      else vi.mocked(fetch).mockResolvedValue(new Response(body, { status }));
+      expect(await markPaymentRefunded(PAYMENT_ID)).toMatchObject({
+        ok: false, errorStep: "paytr_uncertain", error: expect.stringContaining("PayTR'den kontrol et"),
+      });
+      expect((await markPaymentRefunded(PAYMENT_ID)).ok).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(db.refunds).toHaveLength(1);
+      expect(JSON.parse(String(db.refunds[0].reason)).state).toBe("pending");
+      expect(db.credit_wallets[0].balance).toBe(150);
+      expect(db.payments[0].status).toBe("paid");
+    });
+
+    it.each(["kesin ret", "gönderilmedi"])("T10 kilit kalkar, defter değişmez • %s", async reason => {
+      if (reason === "gönderilmedi") vi.stubEnv("PAYTR_MERCHANT_ID", "");
+      vi.mocked(fetch).mockResolvedValue(new Response('{"status":"error","err_msg":"test mode"}'));
+      expect((await markPaymentRefunded(PAYMENT_ID)).ok).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(reason === "gönderilmedi" ? 0 : 1);
+      expect(JSON.parse(String(db.refunds[0].reason)).state).toBe("failed");
+      expect(db.credit_wallets[0].balance).toBe(150);
+      expect(db.payments[0].status).toBe("paid");
+      vi.stubEnv("PAYTR_MERCHANT_ID", "test");
+      vi.mocked(fetch).mockImplementation(async (_, init) => {
+        const sent = new URLSearchParams(String(init?.body));
+        return Response.json({ status: "success", merchant_oid: sent.get("merchant_oid"),
+          reference_no: sent.get("reference_no"), return_amount: sent.get("return_amount") });
+      });
+      expect((await markPaymentRefunded(PAYMENT_ID)).ok).toBe(true);
+      expect(appliedRefundCount()).toBe(1);
+    });
   });
 
   it("geçersiz tutar reddedilir", async () => {
@@ -520,18 +609,8 @@ describe("idempotency + errors", () => {
 
   it("T15 wallet_not_found → applied yazılmaz", async () => {
     seedCreditPack(150);
-    db.rpc.mockImplementation(async (name: string) => {
-      if (name === "apply_payment_refund") {
-        return {
-          data: null,
-          error: { code: "42883", message: "does not exist" },
-        };
-      }
-      if (name === "deduct_user_credits") {
-        return { data: null, error: { message: "wallet_not_found" } };
-      }
-      return { data: null, error: null };
-    });
+    db.rpc.mockResolvedValueOnce({ data: { ok: false, error: "missing_args", period_guard: true }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: "wallet_not_found" } });
     const service = createServiceClient();
     const result = await applyPaymentRefund(service, {
       paymentId: PAYMENT_ID,
@@ -541,9 +620,11 @@ describe("idempotency + errors", () => {
       actorId: ACTOR_ID,
     });
     expect(result.ok).toBe(false);
-    expect(result.partialFailure).toBe(true);
+    expect(result.errorStep).toBe("rpc");
     expect(appliedRefundCount()).toBe(0);
-    expect(applyingRefundCount()).toBe(1);
+    expect(applyingRefundCount()).toBe(0);
+    expect(db.credit_wallets[0].balance).toBe(150);
+    expect(db.payments[0].status).toBe("paid");
   });
 });
 

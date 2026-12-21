@@ -485,9 +485,17 @@ export async function markPaymentRefunded(
     merchantOid: ctx.merchantOid,
     returnAmountTry: refundKurus / 100,
     referenceNo: providerRef,
-  });
+  }).catch(() => null);
 
-  if (!paytr.ok) {
+  if (!paytr || !paytr.ok) {
+    if (paytr?.failure !== "rejected" && paytr?.failure !== "not_sent") {
+      return {
+        ok: false,
+        error: "İadenin sonucu henüz doğrulanamadı. Yeniden iade göndermeyin. Mutabakat için “PayTR'den kontrol et” seçeneğini kullanın.",
+        errorStep: "paytr_uncertain",
+        partialFailure: true,
+      };
+    }
     await markPendingRefundFailed(
       service,
       lock.refundId,
