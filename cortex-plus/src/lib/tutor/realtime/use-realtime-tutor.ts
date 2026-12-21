@@ -304,11 +304,18 @@ function endMessageCode(reason: RealtimeEndReason, code: string | undefined): Re
   return "failed";
 }
 
-function mediaProblem(error: unknown): RealtimeTutorProblem {
+function mediaProblem(error: unknown): [kind: RealtimeTutorProblem, message: string] {
   const name = (error as { name?: unknown })?.name;
-  if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") return "mic_denied";
-  if (name === "NotFoundError" || name === "OverconstrainedError" || name === "NotReadableError") return "mic_missing";
-  return "failed";
+  if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") {
+    return ["mic_denied", micDeniedMessage()];
+  }
+  if (name === "NotSupportedError") {
+    return ["mic_missing", "Bu tarayıcıda mikrofon açılamadı. Başka bir tarayıcıda deneyebilirsin."];
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError" || name === "NotReadableError") {
+    return ["mic_missing", MIC_MISSING_MESSAGE];
+  }
+  return ["failed", REFUSAL_MESSAGE.failed];
 }
 
 export const MIC_DENIED_MESSAGE =
@@ -881,8 +888,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       mic = await d.getUserMedia(MIC_CONSTRAINTS);
     } catch (error) {
       if (!alive()) return;
-      const kind = mediaProblem(error);
-      fail(kind, kind === "mic_denied" ? micDeniedMessage() : kind === "mic_missing" ? MIC_MISSING_MESSAGE : REFUSAL_MESSAGE.failed);
+      fail(...mediaProblem(error));
       return;
     }
     if (!alive()) {
