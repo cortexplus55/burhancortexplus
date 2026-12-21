@@ -14,7 +14,7 @@ import { createClient } from "@/lib/supabase/client";
 import { applySignupReferral, recordConsentFromAccount, triggerWelcomeEmail } from "@/app/kayit/actions";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import {
-  GOAL_OPTIONS,
+  WEB_GOAL_OPTIONS as GOAL_OPTIONS,
   GRADE_OPTIONS,
   SUBJECT_OPTIONS,
   TUTOR_STYLE_OPTIONS,

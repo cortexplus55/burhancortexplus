@@ -163,10 +163,10 @@ export const DETAILS: Record<GoalId, Detail[]> = {
   akad: [
     { id: "kpss", title: "KPSS", gradeLevel: "Mezun", learningGoal: "KPSS hazırlık" },
     { id: "tus", title: "TUS", gradeLevel: "Mezun", learningGoal: "TUS hazırlık" },
-    { id: "dus", title: "DUS", gradeLevel: "Mezun", learningGoal: GENERAL_LEARNING_GOAL },
+    { id: "dus", title: "DUS", gradeLevel: "Mezun", learningGoal: "DUS hazırlık" },
     { id: "ales", title: "ALES", gradeLevel: "Mezun", learningGoal: "ALES hazırlık" },
-    { id: "dgs", title: "DGS", gradeLevel: "Mezun", learningGoal: GENERAL_LEARNING_GOAL },
-    { id: "yds", title: "YDS", gradeLevel: "Mezun", learningGoal: GENERAL_LEARNING_GOAL },
+    { id: "dgs", title: "DGS", gradeLevel: "Mezun", learningGoal: "DGS hazırlık" },
+    { id: "yds", title: "YDS", gradeLevel: "Mezun", learningGoal: "YDS hazırlık" },
   ],
 };
 

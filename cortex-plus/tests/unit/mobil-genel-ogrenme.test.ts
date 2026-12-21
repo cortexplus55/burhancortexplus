@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { preselectLevel, resolveLevelChoice } from "@/lib/platform/native-onboarding";
+import { firstStepPlan } from "@/lib/student/first-step";
 import { GOAL_OPTIONS, isGeneralLearning } from "@/lib/parity/signup";
 import {
   DETAILS, EMPTY_ANSWERS, FIRST_RUN_SHORT_STEPS, GOALS, STEP, examDateOf, firstRunExamLeadDays, firstRunSteps,
@@ -44,12 +46,20 @@ describe("mobil ilk açılış · sınavsız genel öğrenme", () => {
     expect(signupPresetFrom(exam)).toMatchObject({ gradeLevel: "12. sınıf", learningGoal: "YKS hazırlık" });
   });
 
-  it("aynı kayıt etiketini kullanan DUS, DGS ve YDS hedeflerini sınavsız saymaz", () => {
+  it("DUS, DGS ve YDS kendi kurulumuna, genel öğrenme öğretmene gider", () => {
     const free = signupPresetFrom(general);
     expect(isGeneralLearning(free.gradeLevel, free.learningGoal)).toBe(true);
+    expect(firstStepPlan({ gradeLevel: free.gradeLevel, goalText: free.learningGoal }).curriculumHref).toBe("/ogretmen?gonder=yaz");
     for (const detail of ["dus", "dgs", "yds"]) {
       const preset = signupPresetFrom({ ...EMPTY_ANSWERS, goal: "akad", detail });
-      expect(preset.learningGoal).toBe(free.learningGoal);
+      expect(preset.learningGoal).toBe(`${detail.toUpperCase()} hazırlık`);
+      expect(GOAL_OPTIONS.map(goal => goal.label)).toContain(preset.learningGoal);
+      expect(preselectLevel(preset.gradeLevel, preset.learningGoal)).toEqual({ groupId: "uzmanlik", choiceId: detail });
+      expect(resolveLevelChoice("uzmanlik", detail)?.learningGoal).toBe(preset.learningGoal);
+      const plan = firstStepPlan({ gradeLevel: preset.gradeLevel, goalText: preset.learningGoal });
+      expect(plan.curriculumHref).toBe(`/deneme-sinavlari/resmi/kurulum?sinav=${detail}`);
+      expect(plan.targetLabel).toBe(detail.toUpperCase());
+      expect(plan.chips.length).toBeGreaterThan(0);
       expect(preset.gradeLevel).toBe("Mezun");
       expect(isGeneralLearning(preset.gradeLevel, preset.learningGoal)).toBe(false);
     }

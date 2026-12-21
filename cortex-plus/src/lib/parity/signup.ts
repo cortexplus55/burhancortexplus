@@ -87,12 +87,12 @@ export const SUBJECT_OPTIONS = [
 
 export const GENERAL_LEARNING_GOAL = "Diğer / konu pekiştirme";
 
-/** Bazı mezuniyet sınavları aynı hedefle kaydedilir. Sınavsız yolda sınıf da boş kalır. */
+/** Eski kayıtlarda bazı mezuniyet sınavları aynı hedefe sahip. Sınavsız yolda sınıf da boş kalır. */
 export function isGeneralLearning(gradeLevel?: string | null, goalText?: string | null) {
   return !gradeLevel?.trim() && goalText?.trim() === GENERAL_LEARNING_GOAL;
 }
 
-export const GOAL_OPTIONS = [
+export const WEB_GOAL_OPTIONS = [
   // Sıra ve dil (2 Kasım 2026): okul yolundaki sırayla, kısaltmayı açıklayan sade cümlelerle. Etiketler kayıtlı
   // hedef metni olduğu için aynı kaldı.
   { label: "Okul sınavları", body: "Okuldaki yazılılara hazırlanıyorum" },
@@ -104,6 +104,14 @@ export const GOAL_OPTIONS = [
   // 7 Kasım 2026: üniversite vize-final ayrı hedef (ana sayfanın "Üniversite" sekmesi buraya gelir).
   { label: "Üniversite vize ve final", body: "Hocanın notlarından ve slaytlarından sınava hazırlanıyorum" },
   { label: GENERAL_LEARNING_GOAL, body: "Belirli bir sınavım yok, eksiklerimi kapatacağım" },
+];
+
+/** Uygulamaya özgü üç sınavı kayıt ve geri yükleme sırasında ayrı sakla. */
+export const GOAL_OPTIONS = [
+  ...WEB_GOAL_OPTIONS,
+  { label: "DUS hazırlık", body: "Diş hekimliğinde uzmanlık sınavı" },
+  { label: "DGS hazırlık", body: "Dikey geçiş sınavı" },
+  { label: "YDS hazırlık", body: "Yabancı dil sınavı" },
 ];
 
 export const AVATAR_OPTIONS = [

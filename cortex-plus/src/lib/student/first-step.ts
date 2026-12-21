@@ -56,6 +56,9 @@ const EXAM_GOALS: { test: RegExp; levelId: string; label: string; href: string; 
   { test: /^KPSS/i, levelId: "kpss", label: "KPSS", href: "/deneme-sinavlari/resmi/kurulum?sinav=kpss", chips: ["Türkçe", "Matematik", "Tarih", "Vatandaşlık"] },
   { test: /^ALES/i, levelId: "ales", label: "ALES", href: "/deneme-sinavlari/resmi/kurulum?sinav=ales", chips: ["Sayısal", "Sözel"] },
   { test: /^TUS/i, levelId: "tus", label: "TUS", href: "/deneme-sinavlari/resmi/kurulum?sinav=tus", chips: ["Anatomi", "Fizyoloji", "Dahiliye", "Pediatri"] },
+  { test: /^DUS/i, levelId: "dus", label: "DUS", href: "/deneme-sinavlari/resmi/kurulum?sinav=dus", chips: ["Temel Bilimler", "Klinik Bilimler"] },
+  { test: /^DGS/i, levelId: "dgs", label: "DGS", href: "/deneme-sinavlari/resmi/kurulum?sinav=dgs", chips: ["Sayısal", "Sözel"] },
+  { test: /^YDS/i, levelId: "yds", label: "YDS", href: "/deneme-sinavlari/resmi/kurulum?sinav=yds", chips: ["İngilizce", "Almanca", "Fransızca"] },
 ];
 
 export function firstStepPlan(input: { gradeLevel?: string | null; goalText?: string | null }): FirstStepPlan {
