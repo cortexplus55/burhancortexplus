@@ -30,7 +30,7 @@ import { VoiceConversation, type ClientTiming } from "@/lib/tutor/realtime/voice
 import { elementSink, primeVoiceEngine, sharedAudioContext, type PlaybackSink } from "@/lib/tutor/realtime/voice-playback";
 import { feedback } from "@/lib/feedback/feedback";
 import { readFeedbackPrefs } from "@/lib/feedback/prefs";
-import { isNativeApp, triggerHaptic } from "@/lib/platform/native";
+import { getNativePlatform, isNativeApp, triggerHaptic } from "@/lib/platform/native";
 import { VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import type { VoiceCreateResponse } from "@/lib/tutor/realtime/session";
@@ -312,7 +312,31 @@ function mediaProblem(error: unknown): RealtimeTutorProblem {
 }
 
 export const MIC_DENIED_MESSAGE =
-  "Mikrofon izni verilmedi. Adres çubuğundaki kilit simgesinden mikrofona izin ver, sonra yeniden dene.";
+  "Mikrofon izni verilmedi. Tarayıcının site izinlerinden mikrofonu açıp yeniden dene.";
+
+function micDeniedMessage(): string {
+  const platform = getNativePlatform();
+  if (platform === "android") {
+    return "Mikrofon izni verilmedi. Ayarlar > Uygulamalar > Cortex Plus > İzinler bölümünden mikrofonu aç.";
+  }
+  if (platform === "ios") {
+    return "Mikrofon izni verilmedi. Ayarlar > Gizlilik ve Güvenlik > Mikrofon bölümünden Cortex Plus’ı aç.";
+  }
+  // Sayfa kısıtlamasını kullanıcı izniyle karıştırma. Bazı tarayıcılarda bu sorgu desteklenmez.
+  if (typeof document !== "undefined") {
+    type Policy = { allowsFeature(feature: string): boolean };
+    const doc = document as Document & { permissionsPolicy?: Policy; featurePolicy?: Policy };
+    try {
+      if ((doc.permissionsPolicy ?? doc.featurePolicy)?.allowsFeature("microphone") === false) {
+        return "Mikrofon izni verilmedi. Bu sayfanın mikrofon erişimi kapalı.";
+      }
+    } catch {
+      // Politika okunamıyorsa standart site izni yardımını göster.
+    }
+  }
+  return MIC_DENIED_MESSAGE;
+}
+
 export const MIC_MISSING_MESSAGE = "Mikrofon bulunamadı ya da başka bir uygulama kullanıyor. Kontrol edip yeniden dene.";
 export const NETWORK_MESSAGE = "Bağlantı koptu. Son sözler kaydedilmemiş olabilir. Sohbeti kontrol edip yeniden başlayabilirsin.";
 
@@ -842,7 +866,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     } catch (error) {
       if (!alive()) return;
       const kind = mediaProblem(error);
-      fail(kind, kind === "mic_denied" ? MIC_DENIED_MESSAGE : kind === "mic_missing" ? MIC_MISSING_MESSAGE : REFUSAL_MESSAGE.failed);
+      fail(kind, kind === "mic_denied" ? micDeniedMessage() : kind === "mic_missing" ? MIC_MISSING_MESSAGE : REFUSAL_MESSAGE.failed);
       return;
     }
     if (!alive()) {

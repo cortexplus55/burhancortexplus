@@ -35,6 +35,7 @@ describe("ses çubuğu", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -245,9 +246,41 @@ describe("ses çubuğu", () => {
     const view = makeVoiceClient({ micError: "NotAllowedError" });
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
     expect(await screen.findByText(MIC_DENIED_MESSAGE)).toBeTruthy();
+    expect(MIC_DENIED_MESSAGE).toContain("site izinlerinden");
     expect(screen.getByRole("button", { name: /Yeniden dene/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Yazıyla devam et" })).toBeNull();
     expect(view.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["android", "Ayarlar > Uygulamalar > Cortex Plus > İzinler"],
+    ["ios", "Ayarlar > Gizlilik ve Güvenlik > Mikrofon"],
+  ])("%s uygulamasında mikrofon izni için telefon ayarlarını gösterir", async (platform, path) => {
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => platform });
+    const view = makeVoiceClient({ micError: "NotAllowedError" });
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
+    const message = await screen.findByText(/^Mikrofon izni verilmedi/);
+    expect(message.textContent).toContain(path);
+    expect(message.textContent).toContain("Cortex Plus");
+    expect(message.textContent).not.toMatch(/adres çubuğu|tarayıcı/i);
+    fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
+    await screen.findByText(/^Mikrofon izni verilmedi/);
+    expect(view.deps.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(view.calls).toHaveLength(0);
+  });
+
+  it.each(["permissionsPolicy", "featurePolicy"])("%s mikrofonu engelliyorsa site izni istemez", async key => {
+    const allowsFeature = vi.fn(() => false);
+    Object.defineProperty(document, key, { configurable: true, value: { allowsFeature } });
+    try {
+      const view = makeVoiceClient({ micError: "NotAllowedError" });
+      render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
+      expect(await screen.findByText(/Bu sayfanın mikrofon erişimi kapalı/)).toBeTruthy();
+      expect(allowsFeature).toHaveBeenCalledWith("microphone");
+      expect(view.calls).toHaveLength(0);
+    } finally {
+      Reflect.deleteProperty(document, key);
+    }
   });
 
   it.each([
