@@ -99,7 +99,7 @@ import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcom
 import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { TeacherDeck } from "@/components/chat/realtime/teacher-deck";
 import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
-import { asksForPdfDeck, deckIssue, PDF_DECK_QUESTION, readDeckCommand, readPdfDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
+import { asksForPdfDeck, deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { CREDIT_COSTS } from "@/lib/credits/config";
 import { asksForExplanation } from "@/lib/tutor/realtime/live-board";
@@ -725,6 +725,7 @@ function ChatPanelSession({
   const [status, setStatus] = useState<string | null>(null);
   const conversationId = useRef<string | undefined>(initialConversationId);
   const activeDocumentId = useRef<string | undefined>(initialDocumentId);
+  const activeDocumentTitle = useRef(initialDocumentTitle);
   /** Yüklenen ek sayısı: yükleme sürerken ekran kararmasın (31 Ekim 2026). */
   const [attaching, setAttaching] = useState(0);
   useScreenAwake(attaching > 0);
@@ -1390,6 +1391,7 @@ function ChatPanelSession({
 
   function chooseGeneral() {
     activeDocumentId.current = undefined;
+    activeDocumentTitle.current = undefined;
     setUseDocuments(false);
     setDocumentsOnly(false);
     setContextGeneral(true);
@@ -1411,6 +1413,7 @@ function ChatPanelSession({
     setSolveStage(null);
     spokenIndexRef.current = -1;
     activeDocumentId.current = undefined;
+    activeDocumentTitle.current = undefined;
     setUseDocuments(Boolean(prepId));
     setDocumentsOnly(false);
     setDocumentUnavailable(false);
@@ -1452,7 +1455,7 @@ function ChatPanelSession({
     if (v3 && (file || remote) && text) {
       // PDF komutu yanlışlıkla ücretli fotoğraf çözümüne gitmesin.
       if (allowDecks && asksForPdfDeck(text) && !/\.pdf$/iu.test(file?.name ?? remote?.fileName ?? "")) {
-        toast.info(PDF_DECK_QUESTION);
+        toast.info(pdfDeckQuestion(readPdfDeckCommand(text)));
         return;
       }
       if (lessonPathRequested(text) || (generalUpload && /\.pdf$/i.test(file?.name ?? remote?.fileName ?? "") &&
@@ -2100,6 +2103,7 @@ function ChatPanelSession({
     const requestDocumentId = imageDocumentId ?? activeDocumentId.current;
     if (imageDocumentId && !options?.singleImage) {
       activeDocumentId.current = imageDocumentId;
+      activeDocumentTitle.current = pendingRemote?.documentId === imageDocumentId ? pendingRemote.fileName : pendingFile?.name;
       setUseDocuments(true);
       setDocumentsOnly(false);
       setContextGeneral(true);
@@ -2175,7 +2179,7 @@ function ChatPanelSession({
       const needsPdf = allowDecks && !pdfId && asksForPdfDeck(text);
       if (needsPdf || (allowDecks && !deckCommand && unclearDeckRequest(text))) {
         setMessages((prev) => [...prev, { role: "assistant",
-          content: needsPdf ? PDF_DECK_QUESTION :
+          content: needsPdf ? pdfDeckQuestion(pdfDeck) :
             "Konuyu, kart türünü ve tek bir sayı yazar mısın? Örneğin “Fotosentezden 5 doğru yanlış kartı oluştur”." }]);
         chatOperationIds.current = null;
         completed = true;
@@ -3201,7 +3205,9 @@ function ChatPanelSession({
     const showDeckHint = allowDecks && !founder && !liveOn && !loading;
     const draftPdf = showDeckHint ? readPdfDeckCommand(input) : null;
     const draftDeck = draftPdf ?? (showDeckHint ? readDeckCommand(input) : null);
-    const needsPdf = draftPdf && !(useDocuments && activeDocumentId.current) && !pendingFile && !pendingRemote;
+    const pdfTitle = draftPdf ? pendingFile?.name ?? pendingRemote?.fileName ??
+      (useDocuments && activeDocumentId.current ? activeDocumentTitle.current : undefined) : undefined;
+    const needsPdf = draftPdf && (pdfTitle ? !/\.pdf$/iu.test(pdfTitle) : !(useDocuments && activeDocumentId.current));
     const deckPanel = decks.state && (decks.state.status !== "error" || voiceDeck) ? (
       <>
         {decks.busyNotice && voiceDeck ? (
@@ -3357,7 +3363,10 @@ function ChatPanelSession({
             {liveTalkSlot || liveOn ? null : dossierAnchor}
             {draftDeck ? (
               <div className="cx-deck-price" role="status">
-                {needsPdf ? PDF_DECK_QUESTION :
+                {pdfTitle && !needsPdf ? (
+                  <><bdi className="inline-block max-w-[36vw] truncate align-bottom" title={pdfTitle}>{pdfTitle}</bdi>{" · "}</>
+                ) : null}
+                {needsPdf ? pdfDeckQuestion(draftPdf) :
                   deckIssue(draftDeck) ?? `${draftDeck.count} kartlık set · ${CREDIT_COSTS[draftDeck.kind]} Kredi`}
               </div>
             ) : null}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { deckIssue, PDF_DECK_QUESTION, readDeckCommand, readPdfDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
+import { deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
 import type { DeckRequest, DeckState, TeacherDeckData } from "@/lib/tutor/deck-types";
 
 type Result = Extract<DeckState, { status: "error" | "ready" }>;
@@ -66,7 +66,7 @@ export function useTeacherDeck() {
     const issue = command ? deckIssue(command) : "Kart sayısını ve konuyu söyler misin?";
     const topic = pdf ? (input.documentId ? "Seçili PDF" : null) : command && resolveDeckTopic(command, input.history);
     if (!command || issue || !topic) {
-      const result = fail(issue ?? (pdf ? PDF_DECK_QUESTION : "Hangi konudan kart hazırlayayım?"));
+      const result = fail(issue ?? (pdf ? pdfDeckQuestion(pdf) : "Hangi konudan kart hazırlayayım?"));
       setRetryInput(null);
       setState(result);
       return result;

@@ -135,7 +135,10 @@ export function asksForPdfDeck(message: string): boolean {
     /(?:^| )(?:kart(?:i|lar|lari)?|flashcards?|dogru[ /-]+yanlis)(?: |$)/u.test(line);
 }
 
-export const PDF_DECK_QUESTION = "Tek bir PDF seçip kaç kart istediğini söyler misin?";
+export function pdfDeckQuestion(command: DeckCommand | null) {
+  if (!command) return "Tek bir PDF seçip kaç kart istediğini söyler misin?";
+  return deckIssue(command) ?? `${command.count} kart için bir PDF seçer misin?`;
+}
 
 // Yalnızca açıklama istemek için kullanılır. Bu yol asla üretim başlatmaz.
 export function unclearDeckRequest(message: string): boolean {

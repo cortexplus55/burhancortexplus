@@ -207,10 +207,10 @@ it("hazırlığın seçili PDF'si ile çift Enter tek istek ve ekranda beş kart
         cards: Array.from({ length: 5 }, (_, i) => ({ front: "Deney " + (i + 1), back: "Ölçüm " + i })),
       }))
     : original(path, init));
-  render(panel({ initialDocumentId: PDF, prepId: PREP }));
+  render(panel({ initialDocumentId: PDF, initialDocumentTitle: "Ders.pdf", prepId: PREP }));
   const box = screen.getByRole("textbox");
   fireEvent.change(box, { target: { value: "Bu PDF’den 5 kart hazırla" } });
-  expect(screen.getByText(/5 kartlık set/)).toBeTruthy();
+  expect(screen.getByText(/5 kartlık set/).textContent).toContain("Ders.pdf · 5 kartlık set");
   fireEvent.keyDown(box, { key: "Enter" });
   fireEvent.keyDown(box, { key: "Enter" });
   await screen.findByText("5 bilgi kartın hazır.");
@@ -224,7 +224,7 @@ it.each(["Bu PDF’den 5 kart hazırla", "Bu PDF’den 5 veya 7 kart hazırla", 
   "açık PDF veya tek bir sayı yoksa soru sorar, sohbete ücretli geçiş yok · %s", async text => {
     render(panel());
     orderCards(text);
-    await screen.findByText(/PDF.*seç.*\?/);
+    await screen.findByText(text === "Bu PDF’den 5 kart hazırla" ? "5 kart için bir PDF seçer misin?" : /PDF.*seç.*\?/);
     expect(typed).toHaveLength(0);
     expect(orders()).toHaveLength(0);
   },

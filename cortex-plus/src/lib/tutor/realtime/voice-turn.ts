@@ -1,5 +1,5 @@
 import {
-  asksForPdfDeck, deckIssue, PDF_DECK_QUESTION, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
+  asksForPdfDeck, deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
 } from "@/lib/tutor/deck-intent";
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
@@ -353,7 +353,7 @@ export async function runVoiceTurn(
     const command = pdf ?? readDeckCommand(userText);
     const unclearPdf = !command && asksForPdfDeck(userText);
     if (!command && (unclearPdf || unclearDeckRequest(userText))) {
-      const question = unclearPdf ? PDF_DECK_QUESTION
+      const question = unclearPdf ? pdfDeckQuestion(null)
         : "Kartları hangi konuda ve kaç tane hazırlayayım? İstersen doğru yanlış olarak da isteyebilirsin.";
       speak(question);
       await finish(question);
@@ -369,7 +369,7 @@ export async function runVoiceTurn(
         ? { documentId, ...(input.prepId ? { prepId: input.prepId } : {}) } : null;
       const history = pdf ? [] : [...input.seedHistory, ...input.history].slice(-8)
         .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
-      const missingSource = pdf ? (selected ? null : PDF_DECK_QUESTION)
+      const missingSource = pdf ? (selected ? null : pdfDeckQuestion(pdf))
         : resolveDeckTopic(command, history) ? null : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?";
       const clarification = screenFailed
         ? "İsteğini şu an kontrol edemedim. Biraz sonra tekrar dener misin?"
