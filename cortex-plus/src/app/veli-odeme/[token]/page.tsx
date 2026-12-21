@@ -1,7 +1,7 @@
 import { ParentPayShell, ParentPayNotice } from "@/components/billing/veli/parent-pay-shell";
 import { ParentPayForm } from "@/components/billing/parent-pay-form";
 import { formatTryWhole } from "@/lib/format";
-import { isPaytrConfigured } from "@/lib/payments/paytr";
+import { paytrCheckoutMode } from "@/lib/payments/paytr";
 import { maskEmail, PARENT_LINK_EXPIRED_TEXT, verifyParentPayToken } from "@/lib/payments/parent-link";
 import { parentPackageLabel, parentLinkPlanName } from "@/lib/payments/parent-link-plan";
 import { PARENT_PAY_COPY } from "@/lib/payments/parent-pay-copy";
@@ -101,7 +101,7 @@ export default async function VeliOdemePage({ params }: { params: Promise<{ toke
         </ul>
       </section>
 
-      {isPaytrConfigured() ? (
+      {paytrCheckoutMode() !== null ? (
         <ParentPayForm key={verified.claims.nonce} token={token} studentName={studentFirst} planName={planName} priceLabel={priceLabel} />
       ) : (
         <ParentPayNotice tone="warn" title="Ödeme şu an kapalı" body="Ödeme altyapısı şu an kapalı. Daha sonra yeniden deneyin." />

@@ -2,19 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { isPaytrConfigured, paytrConfig, paytrMode } from "@/lib/payments/paytr";
 
-/*
-  Bu testler sessiz bir hatanın bekçisi.
-
-  `isPaytrConfigured()` yalnızca üç anahtarın dolu olup olmadığına bakıyor.
-  Anahtarlar girildiği an yönetim panelinde "PayTR: Tanımlı" yazıyor ve fiyat
-  sayfasındaki buton "Yakında"dan "Satın al"a dönüyor. Ama PAYTR_TEST_MODE
-  varsayılanı "1": ödeme akışı baştan sona çalışıyor, krediler bile
-  yükleniyor, yalnızca PARA GELMİYOR.
-
-  Yani kurulumu yapan kişi ödeme almaya başladığını sanıyor. Varsayılanın
-  test olması doğru — canlıya geçmek açık bir karar olmalı, kaza olmamalı.
-  Eksik olan şey o kararın GÖRÜNMESİYDİ.
-*/
+// Yönetimde yapılandırılan kip görünür. Satın alma ayrıca ortamla uyumlu bir kip gerektirir.
 
 const KEYS = {
   PAYTR_MERCHANT_ID: "123456",
@@ -104,6 +92,7 @@ describe("yönetim paneli kipi gösteriyor", () => {
   it("test kipi uyarısı var ve paranın çekilmediğini söylüyor", () => {
     expect(page).toContain('mode === "test"');
     expect(page).toContain("gerçek para çekilmiyor");
+    expect(page).toContain("canlı sitede ödeme başlatılamaz");
   });
 
   it("canlıya geçme yolunu yazıyor", () => {
@@ -112,6 +101,7 @@ describe("yönetim paneli kipi gösteriyor", () => {
 
   it("canlı kip de ayrıca belirtiliyor", () => {
     expect(page).toContain('mode === "live"');
+    expect(page).toContain("önizlemede ödeme kapalıdır");
   });
 });
 

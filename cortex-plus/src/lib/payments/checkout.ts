@@ -1,12 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isPaytrConfigured, buildPaytrToken, generateMerchantOid, paytrFetchInit } from "@/lib/payments/paytr";
+import { paytrCheckoutMode, buildPaytrToken, generateMerchantOid, paytrFetchInit } from "@/lib/payments/paytr";
 import { auditLog } from "@/lib/audit";
 import { validReadEvidence, type ReadEvidence } from "@/lib/legal/consent-evidence";
 import { PERFORMANCE_CONSENT_TEXT } from "@/lib/legal/texts";
 import { PARENT_PERFORMANCE_CONSENT_TEXT } from "@/lib/payments/parent-pay-copy";
 import { SALES_DOCS } from "@/lib/legal/versions";
 import * as Sentry from "@sentry/nextjs";
-import { liveTestModeBlocked, resolvePaytrTestMode } from "@/lib/payments/payment-guard";
 
 /**
  * PayTR iFrame oturumu (29 Ekim 2026'da `create-token` rotasından çıkarıldı). İki çağıran:
@@ -45,9 +44,8 @@ export type CheckoutResult =
   | { ok: false; status: 500 | 502; error: string };
 
 export async function createPaytrCheckout(service: SupabaseClient, input: CheckoutInput): Promise<CheckoutResult> {
-  const testMode = resolvePaytrTestMode(process.env.PAYTR_TEST_MODE);
-  if (!isPaytrConfigured() || !Number.isSafeInteger(input.plan.price_try) || input.plan.price_try <= 0 ||
-      liveTestModeBlocked({ vercelEnv: process.env.VERCEL_ENV, testMode })) {
+  const testMode = paytrCheckoutMode();
+  if (testMode === null || !Number.isSafeInteger(input.plan.price_try) || input.plan.price_try <= 0) {
     try {
       Sentry.captureMessage("paytr_checkout_configuration_blocked", { level: "error", tags: { area: "payment" } });
     } catch {
