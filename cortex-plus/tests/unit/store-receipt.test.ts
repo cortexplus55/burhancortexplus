@@ -1,0 +1,65 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import {
+  buyStoreProduct, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases,
+} from "@/lib/platform/native-purchases";
+
+const store = vi.hoisted(() => ({
+  isConfigured: vi.fn(async () => ({ isConfigured: false })),
+  configure: vi.fn(), purchaseStoreProduct: vi.fn(), getProducts: vi.fn(), restorePurchases: vi.fn(),
+}));
+vi.mock("@revenuecat/purchases-capacitor", () => ({
+  Purchases: store,
+  PURCHASES_ERROR_CODE: { PURCHASE_CANCELLED_ERROR: "1", PAYMENT_PENDING_ERROR: "20" },
+  PRODUCT_CATEGORY: { SUBSCRIPTION: "subscription", NON_SUBSCRIPTION: "consumable" },
+}));
+vi.mock("@/lib/platform/native", () => ({ isNativeApp: () => true }));
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  await logOutStorePurchases();
+  await ensureStorePurchases("sample", "student");
+  store.getProducts.mockResolvedValue({ products: [{ identifier: "plus_monthly:aylik" }] });
+});
+
+it.each(["GPA.3312-4455-6677-88990", "2000000123456789"])("yalnızca ilgili ürünün ham işlem kimliğini geçirir · %s", async id => {
+  store.purchaseStoreProduct.mockResolvedValue({
+    transaction: { transactionIdentifier: id, productIdentifier: "plus_monthly:aylik",
+      purchaseToken: "not-sent", originalJson: "not-sent", signature: "not-sent" },
+    customerInfo: { originalAppUserId: "not-sent" },
+  });
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toEqual({ transactionId: id });
+});
+
+it.each([
+  { transactionIdentifier: "A1", productIdentifier: "sigma_monthly" },
+  { transactionIdentifier: "", productIdentifier: "plus_monthly" },
+  { purchaseToken: "other", productIdentifier: "plus_monthly" },
+  null,
+])("bozuk veya başka ürünün makbuzu teslimi açamaz · %#", async transaction => {
+  store.purchaseStoreProduct.mockResolvedValue({ transaction });
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toEqual({ transactionId: null });
+});
+
+it("ürünü okurken çıkış yapılırsa ödeme ekranı açılmaz", async () => {
+  store.getProducts.mockImplementationOnce(async () => {
+    await logOutStorePurchases();
+    return { products: [{ identifier: "plus_monthly" }] };
+  });
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("unavailable");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("mağaza iptalini, onay bekleyen işlemi ve ağ hatasını ayırır", async () => {
+  store.purchaseStoreProduct.mockRejectedValueOnce({ code: "1" }).mockRejectedValueOnce({ userCancelled: true })
+    .mockRejectedValueOnce({ code: "20" }).mockRejectedValueOnce(new Error("offline"));
+  for (const outcome of ["cancelled", "cancelled", { transactionId: null }, "failed"]) {
+    expect(await buyStoreProduct("plus_monthly", "subscription")).toEqual(outcome);
+  }
+});
+
+it("mağazaya ulaşamamak, boş hesap ve bulunan abonelik ayrılır", async () => {
+  store.restorePurchases.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ customerInfo: { activeSubscriptions: [] } })
+    .mockResolvedValueOnce({ customerInfo: { activeSubscriptions: ["plus_monthly"] } });
+  for (const result of [false, false, "empty", true]) expect(await restoreStorePurchases()).toBe(result);
+});

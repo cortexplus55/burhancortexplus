@@ -24,6 +24,7 @@ export function TrialOfferScreen({
   days = STORE_TRIAL_DAYS,
   balance,
   busy = false,
+  pending,
   restoring = false,
   onStart,
   onContinue,
@@ -37,6 +38,7 @@ export function TrialOfferScreen({
   /** Öğrencinin bugünkü kredisi (ikinci düğmenin yazısı); bilinmiyorsa null. */
   balance: number | null;
   busy?: boolean;
+  pending?: "retry" | "unknown";
   restoring?: boolean;
   onStart: () => void;
   onContinue: () => void;
@@ -106,14 +108,16 @@ export function TrialOfferScreen({
           <p className="cx-trial-card-title">{card.title}</p>
           <p className="cx-trial-card-body">{card.body}</p>
         </div>
-        <button type="button" className="cx-trial-start" onClick={onStart} disabled={busy} aria-busy={busy || undefined}>
-          {busy ? "Mağaza açılıyor…" : TRIAL_CTA}
+        <button type="button" className="cx-trial-start" onClick={onStart} disabled={busy || restoring || pending === "unknown"} aria-busy={busy || undefined}>
+          {pending === "unknown" ? "Satın alma doğrulanamadı" : pending === "retry"
+            ? busy ? "Kontrol ediliyor…" : "Tekrar kontrol et"
+            : busy ? "Mağaza açılıyor…" : TRIAL_CTA}
         </button>
         <button type="button" className="cx-trial-continue" onClick={onContinue}>
           {continueWithCreditsLabel(balance)}
         </button>
         <nav className="cx-trial-links" aria-label="Satın alma ve hukuki metinler">
-          <button type="button" onClick={onRestore} disabled={restoring}>
+          <button type="button" onClick={onRestore} disabled={restoring || busy}>
             {restoring ? "Kontrol ediliyor…" : "Satın alımları geri yükle"}
           </button>
           <Link href="/kullanim-kosullari" onClick={onClose}>

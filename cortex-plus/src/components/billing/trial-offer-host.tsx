@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ComponentType } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { toast } from "sonner";
-import { restoreAccountPurchases, restoreMessage } from "@/lib/billing/store-billing";
+import { usePathname } from "next/navigation";
+import { useStoreCheckout } from "./use-store-checkout";
 import { offersStoreTrial, trialOfferPathAllowed, trialOfferSeenKey } from "@/lib/billing/store-trial";
 import {
   closeTrialOffer,
@@ -12,12 +11,9 @@ import {
   useTrialOffer,
   type TrialOfferInfo,
 } from "@/lib/billing/trial-offer-store";
-import { refreshCredits, useCreditWallet } from "@/lib/credits/wallet-store";
+import { useCreditWallet } from "@/lib/credits/wallet-store";
 import {
-  STORE_PURCHASE_COPY,
-  buyStoreProduct,
   ensureStorePurchases,
-  restoreStorePurchases,
   storeTrialDays,
 } from "@/lib/platform/native-purchases";
 import { useNativeApp } from "@/lib/platform/use-native-app";
@@ -34,11 +30,7 @@ import type { TrialOfferScreen as TrialOfferScreenType } from "@/components/bill
  * Ekran ilk açılışta düz `import()` ile yüklenir (Suspense yok); web paketine yük bindirmez.
  */
 
-const ACTIVATION_POLL_MS = 2500;
-const ACTIVATION_TRIES = 8;
 const ONBOARDING_DONE_KEY = "cp.native.onboarding.done";
-
-const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 type OfferBody = {
   offer?: { productId: string; priceKurus: number; days: number; credits: number } | null;
@@ -66,15 +58,12 @@ function writeFlag(key: string) {
 export function TrialOfferHost() {
   const native = useNativeApp();
   const pathname = usePathname();
-  const router = useRouter();
   const offer = useTrialOffer();
+  const { buy, restore, buying, restoring, pending } = useStoreCheckout(offer.info?.apiKey ?? null, offer.info?.userId ?? null);
   const wallet = useCreditWallet();
   const autoRef = useRef(false);
   const autoShownRef = useRef(false);
   const [Screen, setScreen] = useState<ComponentType<Parameters<typeof TrialOfferScreenType>[0]> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [restoring, setRestoring] = useState(false);
-
   useEffect(() => {
     if (!native) return;
     let cancelled = false;
@@ -132,58 +121,10 @@ export function TrialOfferHost() {
     };
   }, [offer.open, Screen]);
 
-  async function start(info: TrialOfferInfo) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (!(await ensureStorePurchases(info.apiKey, info.userId))) {
-        toast.error(STORE_PURCHASE_COPY.unavailable);
-        return;
-      }
-      const outcome = await buyStoreProduct(info.productId, "subscription");
-      if (outcome === "cancelled") {
-        toast(STORE_PURCHASE_COPY.cancelled);
-        return;
-      }
-      if (outcome !== "purchased") {
-        toast.error(outcome === "unavailable" ? STORE_PURCHASE_COPY.unavailable : STORE_PURCHASE_COPY.failed);
-        return;
-      }
-      toast(STORE_PURCHASE_COPY.processing);
-      for (let attempt = 0; attempt < ACTIVATION_TRIES; attempt += 1) {
-        await wait(ACTIVATION_POLL_MS);
-        const status = await restoreAccountPurchases();
-        if (status.kind === "active") {
-          toast.success(STORE_PURCHASE_COPY.trialDone);
-          await refreshCredits({ force: true });
-          setTrialOfferInfo(null);
-          closeTrialOffer();
-          router.refresh();
-          return;
-        }
-      }
-      toast(STORE_PURCHASE_COPY.pending);
+  async function finish(operation: Promise<boolean>) {
+    if (await operation) {
+      setTrialOfferInfo(null);
       closeTrialOffer();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function restore(info: TrialOfferInfo) {
-    if (restoring) return;
-    setRestoring(true);
-    try {
-      if (await ensureStorePurchases(info.apiKey, info.userId)) await restoreStorePurchases();
-      const outcome = await restoreAccountPurchases();
-      if (outcome.kind === "failed") toast.error(restoreMessage(outcome));
-      else toast.success(restoreMessage(outcome));
-      if (outcome.kind === "active") {
-        setTrialOfferInfo(null);
-        closeTrialOffer();
-        router.refresh();
-      }
-    } finally {
-      setRestoring(false);
     }
   }
 
@@ -195,11 +136,12 @@ export function TrialOfferHost() {
       days={info.days}
       start={new Date()}
       balance={wallet.summary?.totalCredits ?? null}
-      busy={busy}
+      busy={!!buying}
+      pending={pending ? (pending.transactionId ? "retry" : "unknown") : undefined}
       restoring={restoring}
-      onStart={() => void start(info)}
+      onStart={() => void finish(buy(info.productId, "subscription"))}
       onContinue={closeTrialOffer}
-      onRestore={() => void restore(info)}
+      onRestore={() => void finish(restore())}
       onClose={closeTrialOffer}
     />
   );

@@ -27,7 +27,7 @@ export function operationOverCap(costTl: number, credits: number): boolean {
 
 /** Paket başına aylık tavan (TL). Ücretsiz ve plansız hesap `free`. */
 export const MONTHLY_COST_CAP_TL = {
-  "sinav-haftasi": 110,
+  "plus-haftalik": 110,
   "plus-aylik": 200,
   "sigma-aylik": 700,
   store_trial: 25,
@@ -39,7 +39,9 @@ const MAX_ROWS = 5000;
 
 export function monthlyCapFor(planSlug: string | null | undefined, trial: boolean): number {
   if (trial) return MONTHLY_COST_CAP_TL.store_trial;
-  if (planSlug && planSlug in MONTHLY_COST_CAP_TL) return MONTHLY_COST_CAP_TL[planSlug as CapPlan];
+  // Güncel plan plus-haftalik. Önceki adı kullanan raporlar aynı sınırda kalır.
+  const slug = planSlug === "sinav-haftasi" ? "plus-haftalik" : planSlug;
+  if (slug && Object.hasOwn(MONTHLY_COST_CAP_TL, slug)) return MONTHLY_COST_CAP_TL[slug as CapPlan];
   return MONTHLY_COST_CAP_TL.free;
 }
 

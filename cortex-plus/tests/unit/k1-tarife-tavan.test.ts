@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   flag: false,
-  rpc: vi.fn(async (_name: string, _args?: Record<string, unknown>) => ({ data: null as unknown, error: null as unknown })),
+  rpc: vi.fn<(name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>>(),
   usage: [] as { model: string; tokens_in: number; tokens_out: number }[],
   subscription: null as Record<string, unknown> | null,
   premium: false,
@@ -144,12 +144,24 @@ describe("kredi ayırma", () => {
 describe("aylık maliyet tavanı", () => {
   it("tavanlar paketlere göre", () => {
     expect(monthlyCapFor("sinav-haftasi", false)).toBe(110);
+    expect(monthlyCapFor("plus-haftalik", false)).toBe(110);
+    expect(monthlyCapFor("plus-haftalik", true)).toBe(25);
+    expect(monthlyCapFor("toString", false)).toBe(10);
     expect(monthlyCapFor("plus-aylik", false)).toBe(200);
     expect(monthlyCapFor("sigma-aylik", false)).toBe(700);
     expect(monthlyCapFor("plus-aylik", true)).toBe(25);
     expect(monthlyCapFor(null, false)).toBe(10);
     expect(operationOverCap(3.1, 6)).toBe(true);
     expect(operationOverCap(2.9, 6)).toBe(false);
+  });
+
+  it("haftalık paketin kendi döneminde 110 TL sınırı uygulanır", async () => {
+    state.flag = true;
+    state.subscription = { current_period_start: "2026-12-01T00:00:00Z", current_period_end: "2099-01-01T00:00:00Z", plans: { slug: "plus-haftalik" } };
+    state.usage = [{ model: "m", tokens_in: 0, tokens_out: 50_000 }]; // 60 TL
+    expect(await canIssuePrefetch(service(), "u1")).toBe(true);
+    state.usage = [{ model: "m", tokens_in: 0, tokens_out: 100_000 }]; // 120 TL
+    expect(await canIssuePrefetch(service(), "u1")).toBe(false);
   });
 
   it("bayrak kapalıyken her zaman izin; açıkken tavan dolunca önden hazırlama durur", async () => {

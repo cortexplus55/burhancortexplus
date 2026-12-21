@@ -16,7 +16,7 @@ import {
   storeUserId,
   type RevenueCatEvent,
 } from "@/lib/billing/revenuecat-webhook";
-import { applyRevenueCatEvent } from "@/lib/billing/revenuecat-apply";
+import { applyRevenueCatEvent, storedEventPayload } from "@/lib/billing/revenuecat-apply";
 import { storeBillingFor, storeBillingSwitchOn } from "@/lib/billing/store-billing-config";
 import { buildMobileConfig, MAINTENANCE_DEFAULT_MESSAGE } from "@/lib/platform/mobile-config";
 import { ANDROID_APP_LINK_PREFIXES, appleAppSiteAssociation, appleTeamId, WEB_ONLY_LINK_PATTERNS } from "@/lib/platform/universal-links";
@@ -149,15 +149,31 @@ function fakeService(options: {
   updateError?: boolean;
 }) {
   const calls: Call[] = [];
+  const periodEnd = "2026-12-31T12:00:00Z";
+  const sale = event({ type: "INITIAL_PURCHASE" });
+  const order = storeOrderId(sale.transaction_id);
   const service = {
     from(table: string) {
       const chain = {
         select: (...args: unknown[]) => (calls.push({ table, op: "select", args }), chain),
         eq: (...args: unknown[]) => (calls.push({ table, op: "eq", args }), chain),
         gt: (...args: unknown[]) => (calls.push({ table, op: "gt", args }), chain),
+        order: () => chain,
+        limit: () => chain,
         maybeSingle: async () => {
           if (table === "plans") return options.planError ? { data: null, error: { message: "x" } } : { data: options.plan ?? null, error: null };
-          if (table === "payments") return { data: options.payment ?? null, error: null };
+          if (table === "payments") return { data: options.payment
+            ? { ...options.payment, status: "paid", plan_id: options.plan?.id } : null, error: null };
+          if (table === "payment_webhook_events") return { data: {
+            raw_payload: storedEventPayload(sale), processed_at: "2026-12-01T12:00:00Z",
+          }, error: null };
+          if (table === "subscriptions") return { data: {
+            id: "sub-1", current_period_end: periodEnd, updated_at: "2026-12-01T12:00:00Z",
+          }, error: null };
+          if (table === "credit_ledger") return { data: {
+            idempotency_key: `paytr:${order}`,
+            metadata: { merchant_oid: order, plan: "plus-aylik", payment_id: options.payment?.id, expires_at: periodEnd },
+          }, error: null };
           return { data: null, error: null };
         },
         upsert: async (...args: unknown[]) => {
@@ -167,6 +183,8 @@ function fakeService(options: {
         update: (...args: unknown[]) => {
           calls.push({ table, op: "update", args });
           const tail = {
+            select: () => tail,
+            maybeSingle: async () => ({ data: { id: "sub-1" }, error: options.updateError ? { message: "x" } : null }),
             eq: (...eqArgs: unknown[]) => (calls.push({ table, op: "eq", args: eqArgs }), tail),
             gt: (...gtArgs: unknown[]) => (calls.push({ table, op: "gt", args: gtArgs }), tail),
             then: (resolve: (value: { error: unknown }) => void) => resolve({ error: options.updateError ? { message: "x" } : null }),
@@ -183,6 +201,9 @@ function fakeService(options: {
     async rpc(name: string, args: unknown) {
       calls.push({ op: `rpc:${name}`, args: [args] });
       if (name === "finalize_paytr_payment") return { data: options.finalize?.data ?? { result: "completed" }, error: options.finalize?.error ?? null };
+      if (name === "apply_payment_refund" && (args as { p_source?: string }).p_source === "schema_probe") {
+        return { data: { ok: false, error: "missing_args", period_guard: true }, error: null };
+      }
       if (name === "apply_payment_refund") return { data: options.refund?.data ?? { ok: true }, error: options.refund?.error ?? null };
       return { data: null, error: null };
     },
@@ -228,9 +249,14 @@ describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
 
   it("iade: apply_payment_refund aynı ödeme satırından, tam tutarla; başka hesabın ödemesine dokunmaz", async () => {
     const evt = event({ type: "CANCELLATION", cancel_reason: "CUSTOMER_SUPPORT" });
-    const ok = fakeService({ payment: { id: "pay-1", user_id: USER, amount_try: 59900 } });
+    const ok = fakeService({
+      plan: { id: "plan-1", price_try: 59900 }, payment: { id: "pay-1", user_id: USER, amount_try: 59900 },
+    });
     expect(await applyRevenueCatEvent(ok.service, evt, planRevenueCatEvent(evt))).toMatchObject({ status: "processed", detail: "refunded" });
-    expect(ok.calls.find((call) => call.op === "rpc:apply_payment_refund")?.args[0]).toEqual({
+    const refundCalls = ok.calls.filter(call => call.op === "rpc:apply_payment_refund");
+    expect(refundCalls).toHaveLength(2);
+    expect(refundCalls[0]?.args[0]).toMatchObject({ p_source: "schema_probe", p_payment_id: null });
+    expect(refundCalls[1]?.args[0]).toEqual({
       p_payment_id: "pay-1", p_refund_kurus: 59900, p_provider_ref: "rc:evt-1", p_source: "revenuecat", p_actor_id: null,
       p_note: "Mağaza iadesi (App Store / Google Play)",
     });
@@ -242,7 +268,9 @@ describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
 
   it("öğrenci yenilemeyi kapatınca dönem sonunda biter işareti; geri açınca kalkar", async () => {
     const evt = event({ type: "CANCELLATION", cancel_reason: "UNSUBSCRIBE" });
-    const { service, calls } = fakeService({ plan: { id: "plan-1", price_try: 59900 } });
+    const { service, calls } = fakeService({
+      plan: { id: "plan-1", price_try: 59900 }, payment: { id: "pay-1", user_id: USER, amount_try: 59900 },
+    });
     expect(await applyRevenueCatEvent(service, evt, planRevenueCatEvent(evt))).toMatchObject({ status: "processed", detail: "cancel" });
     const update = calls.find((call) => call.op === "update" && call.table === "subscriptions");
     expect(update?.args[0]).toMatchObject({ cancel_at_period_end: true });
