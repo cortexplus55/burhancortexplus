@@ -61,3 +61,18 @@ it("yeni sohbet açıldığında önceki sonucun gelmesi ekranı değiştirmez",
   expect(result.current.state).toBeNull();
   expect(result.current.retry).toBeUndefined();
 });
+
+it("PDF komutu belge kimliği olmadan geçmişe düşmez, belgeyle tek set teslim eder", async () => {
+  const fetch = vi.fn().mockResolvedValue(ok({ ...resultDeck, kind: "flashcards" }));
+  vi.stubGlobal("fetch", fetch);
+  const { result } = renderHook(() => useTeacherDeck());
+  const command = { ...input, message: "Bu PDF’den 5 kart hazırla" };
+  await act(async () => { await result.current.start(command); });
+  expect(fetch).not.toHaveBeenCalled();
+  const fromPdf = { ...command, history: [], documentId: "535a5261-5476-4cf7-8493-7049deea3bb3" };
+  await act(async () => { await result.current.start(fromPdf); });
+  expect(result.current.state?.status).toBe("ready");
+  await act(async () => { await result.current.start(fromPdf); });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual(fromPdf);
+});

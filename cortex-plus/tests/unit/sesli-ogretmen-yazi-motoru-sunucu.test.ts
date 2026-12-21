@@ -291,6 +291,42 @@ describe("sesli kart isteği", () => {
   const message = "Fotosentez için 5 kart hazırla.";
   const audio = (text: string) => [new File([text], "komut.wav", { type: "audio/wav" })];
 
+  it("PDF kartlarına önceki dersin metnini katmadan tek doğrulanmış dosyayı iletir", async () => {
+    const documentId = "00000000-0000-4000-8000-000000000005";
+    const prepId = "00000000-0000-4000-8000-000000000006";
+    const text = "Bu PDF’den 5 kart hazırla.";
+    const h = turnHarness();
+    const events = await run(h, baseInput({
+      deckOperationId, audioParts: audio(text), prepId,
+      history: [{ role: "user", text: "Başka derste fotosentezi anlat" }],
+      source: { mode: "only", documentIds: [documentId], documentNames: { [documentId]: "Ders.PDF" } },
+    }));
+    expect(events.filter(e => e.t === "deck_request")).toEqual([{ t: "deck_request", request: {
+      operationId: deckOperationId, message: text, documentId, prepId, history: [],
+    } }]);
+    expect(h.llmCalls).toHaveLength(0);
+    expect(h.searchDocuments).not.toHaveBeenCalled();
+    expect(h.searchWeb).not.toHaveBeenCalled();
+  });
+
+  it("sesli PDF komutunda belirsiz ses, dosya veya adet sohbet ya da deste başlatmaz", async () => {
+    const pdf = { mode: "mixed" as const, documentIds: ["a"], documentNames: { a: "Ders.pdf" } };
+    const text = "Bu PDF’den 5 kart hazırla.";
+    for (const input of [
+      { source: undefined }, { source: { ...pdf, unavailable: true as const } },
+      { source: { ...pdf, documentIds: ["a", "b"] } }, { source: { ...pdf, mode: "general" as const } },
+      { source: { ...pdf, documentNames: { a: "Ders.txt" } } },
+      { source: pdf, priorDeckUncertain: true }, { source: pdf, audioParts: audio("Bu PDF’den 2 kart hazırla") },
+      { source: pdf, audioParts: audio("Bu PDF’den 5 veya 8 kart hazırla") },
+    ]) {
+      const h = turnHarness();
+      const events = await run(h, baseInput({ deckOperationId, audioParts: audio(text), ...input }));
+      expect(events.some(e => e.t === "deck_request")).toBe(false);
+      expect(h.llmCalls).toHaveLength(0);
+      expect(h.ttsCalls.join(" ")).toMatch(/\?/);
+    }
+  });
+
   it.each([message, "Fotosentez için 6 doğru yanlış sorusu hazırla", "5 kart oluştur"])(
     "öğrencinin açık isteği bir kez ekrana aktarılır, öğretmen yalnız onay verir: %s", async (text) => {
       const h = turnHarness();

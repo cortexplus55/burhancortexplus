@@ -162,3 +162,70 @@ it("tek seferlik fotoğraf kendi isteğiyle sınırlı kalır, sesli ders öncek
   expect(typed[0]).toMatchObject({ imageDocumentId: PDF, useDocuments: true, documentsOnly: true });
   expect(await call("Ders.pdf")).toMatchObject({ documentId: PDF, sourceMode: "only", prepId: null });
 });
+
+function orderCards(message = "Bu PDF’den 5 kart hazırla") {
+  const textbox = screen.getByRole("textbox");
+  fireEvent.change(textbox, { target: { value: message } });
+  fireEvent.keyDown(textbox, { key: "Enter" });
+}
+
+const orders = () => vi.mocked(globalThis.fetch).mock.calls
+  .filter(([path]) => path === "/api/tutor/study-deck")
+  .map(([, init]) => JSON.parse(String(init?.body)));
+
+it.each([true, false])("seçili PDF'den kart isteği ayrı bir sohbet ücreti veya eski bağlam taşımaz · yalnız %s", async only => {
+  render(panel({ initialDocumentId: PDF, initialDocumentsOnly: only }));
+  orderCards();
+  await waitFor(() => expect(orders()).toHaveLength(1));
+  expect(orders()[0]).toEqual({
+    message: "Bu PDF’den 5 kart hazırla", history: [], documentId: PDF, operationId: expect.any(String),
+  });
+  expect(typed).toHaveLength(0);
+  await screen.findByText(/Sonuç doğrulanamadı/);
+  orderCards();
+  await waitFor(() => expect(orders()).toHaveLength(2));
+  expect(orders()[1]).toEqual(orders()[0]);
+});
+
+it("aynı mesaj yeni ekle gönderilince eski PDF ve işlem kullanılmaz", async () => {
+  render(panel({ initialDocumentId: PDF }));
+  orderCards();
+  await screen.findByText(/Sonuç doğrulanamadı/);
+  act(() => dispatchComposerAttach({ type: "remote", doc: { documentId: NEW, fileName: "Yeni.pdf" } }));
+  orderCards();
+  await waitFor(() => expect(orders()).toHaveLength(2));
+  expect(orders()[1]).toMatchObject({ documentId: NEW, history: [] });
+  expect(orders()[1].operationId).not.toBe(orders()[0].operationId);
+  expect(typed).toHaveLength(0);
+});
+
+it("hazırlığın seçili PDF'si ile çift Enter tek istek ve ekranda beş kart verir", async () => {
+  const original = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  vi.mocked(globalThis.fetch).mockImplementation((path, init) => path === "/api/tutor/study-deck"
+    ? Promise.resolve(Response.json({
+        kind: "flashcards", setId: NEW, topic: "Ders.pdf", credits: 3,
+        cards: Array.from({ length: 5 }, (_, i) => ({ front: "Deney " + (i + 1), back: "Ölçüm " + i })),
+      }))
+    : original(path, init));
+  render(panel({ initialDocumentId: PDF, initialDocumentTitle: "Ders.pdf", prepId: PREP }));
+  const box = screen.getByRole("textbox");
+  fireEvent.change(box, { target: { value: "Bu PDF’den 5 kart hazırla" } });
+  expect(screen.getByText(/5 kartlık set/).textContent).toContain("Ders.pdf · 5 kartlık set");
+  fireEvent.keyDown(box, { key: "Enter" });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await screen.findByText("5 bilgi kartın hazır.");
+  expect(screen.getByText("Deney 1")).toBeTruthy();
+  expect(orders()).toEqual([{ message: "Bu PDF’den 5 kart hazırla", documentId: PDF, prepId: PREP,
+    operationId: expect.any(String), history: [] }]);
+  expect(typed).toHaveLength(0);
+});
+
+it.each(["Bu PDF’den 5 kart hazırla", "Bu PDF’den 5 veya 7 kart hazırla", "A.pdf’den 5 kart hazırla"])(
+  "açık PDF veya tek bir sayı yoksa soru sorar, sohbete ücretli geçiş yok · %s", async text => {
+    render(panel());
+    orderCards(text);
+    await screen.findByText(text === "Bu PDF’den 5 kart hazırla" ? "5 kart için bir PDF seçer misin?" : /PDF.*seç.*\?/);
+    expect(typed).toHaveLength(0);
+    expect(orders()).toHaveLength(0);
+  },
+);

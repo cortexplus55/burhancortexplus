@@ -10,6 +10,7 @@ import { teacherTrueFalseLoop, trueFalseFrameFull, type TrueFalseItem } from "@/
 import { sameTrueFalseFact } from "@/lib/learning/true-false-quality";
 import { CONVERSATION_SOURCE_MAX_CHARS, CONVERSATION_SOURCE_MIN_TEACHER_CHARS } from "@/lib/tutor/realtime/conversation-source";
 import type { TeacherDeckData } from "@/lib/tutor/deck-types";
+import type { DeckPdf } from "@/lib/tutor/deck-pdf";
 
 type Input = {
   userId: string;
@@ -19,6 +20,8 @@ type Input = {
   count: number;
   /** Filtrelenmiş sohbet bağlamı. Buradan belge veya hesap kimliği okunmaz. */
   context: string;
+  /** Yalnız sunucunun okuyup doğruladığı tek PDF. Geçmişle birleştirilemez. */
+  pdf?: DeckPdf;
   signal: AbortSignal;
 };
 type Cards = TeacherDeckData["cards"];
@@ -34,7 +37,10 @@ function action(kind: Input["kind"]) {
 // Tek işlem anahtarını farklı içerikle kullanmak yeni bir kesinti başlatmamalı.
 // Sunucunun ayırma kimliği, sıfır ücretli kurucu dahil, her başarılı denemede tekildir.
 function deckId(input: Input, reservationId: string) {
-  return uuidFor(JSON.stringify([input.userId, input.operationId, input.kind, input.topic, input.count, input.context]), reservationId);
+  const identity = [input.userId, input.operationId, input.kind, input.topic, input.count, input.context];
+  // Aynı adlı dosyalar da ayrıdır. Eski konu destelerinin anahtarı değişmez.
+  if (input.pdf) identity.push(input.pdf.documentId);
+  return uuidFor(JSON.stringify(identity), reservationId);
 }
 
 // QuizRunner puanlamaya kayıtlı başlığı yollar. Konu ve işlem kimliği
@@ -58,8 +64,10 @@ async function replay(service: SupabaseClient, input: Input, key: string): Promi
   if (reservation.action_code !== action(input.kind)) return conflict;
   const setId = deckId(input, reservation.id);
   const tf = input.kind === "true_false";
-  const { data: set, error: setError } = await service.from(tf ? "quizzes" : "flashcard_sets")
-    .select("id, title").eq("id", setId).eq("user_id", input.userId).maybeSingle();
+  const lookup = service.from(tf ? "quizzes" : "flashcard_sets")
+    .select("id, title").eq("id", setId).eq("user_id", input.userId);
+  if (input.pdf) lookup.eq("document_id", input.pdf.documentId);
+  const { data: set, error: setError } = await lookup.maybeSingle();
   if (setError) return failed;
   if (!set || set.title !== savedTitle(input)) return conflict;
   const { data, error: readError } = await service.from(tf ? "quiz_questions" : "flashcards")
@@ -80,13 +88,15 @@ async function replay(service: SupabaseClient, input: Input, key: string): Promi
 
 // Modelin zaman aşımı veya kendi yeniden denemesi yazma işlemini başlatamaz.
 async function generate(service: SupabaseClient, input: Input, key: string, reservationId: string) {
-  const { count, topic, context, signal } = input;
+  const { count, context, signal, pdf } = input;
+  // Dosya adı model yönergesine ve üretim günlüğüne taşınmaz.
+  const topic = pdf ? "Seçili PDF" : input.topic;
   const source = {
     topicLabel: topic,
     prepTitle: topic,
-    mode: context ? "document" as const : "topic" as const,
+    mode: pdf || context ? "document" as const : "topic" as const,
     delimitSource: true,
-    pages: context ? [{ page: 1, text: context }] : [],
+    pages: pdf?.pages ?? (context ? [{ page: 1, text: context }] : []),
   };
   const cards: TeacherCard[] = [];
   const statements: TrueFalseItem[] = [];
@@ -134,21 +144,52 @@ async function generate(service: SupabaseClient, input: Input, key: string, rese
   }
 }
 
+async function reservationStatus(service: SupabaseClient, userId: string, id: string) {
+  const check = await service.from("credit_reservations").select("status")
+    .eq("id", id).eq("user_id", userId).maybeSingle();
+  return check.error ? null : check.data?.status;
+}
+
+async function removeDraft(service: SupabaseClient, input: Input, setId: string) {
+  // Bu denemede açılan destenin kimliği ayırma kaydına özgüdür.
+  const cleanup = await service.from(input.kind === "true_false" ? "quizzes" : "flashcard_sets")
+    .delete().eq("id", setId).eq("user_id", input.userId);
+  if (cleanup.error) console.error("teacher_deck_cleanup_failed", { code: cleanup.error.code });
+}
+
 async function save(service: SupabaseClient, input: Input, setId: string, cards: Cards) {
   const tf = input.kind === "true_false";
-  const { error } = await service.from(tf ? "quizzes" : "flashcard_sets")
-    .insert({ id: setId, user_id: input.userId, title: savedTitle(input) });
+  const parent = tf ? "quizzes" : "flashcard_sets";
+  const { error } = await service.from(parent)
+    .insert({
+      id: setId, user_id: input.userId, title: savedTitle(input),
+      ...(input.pdf ? { document_id: input.pdf.documentId } : {}),
+    });
   if (error) throw new Error("set_insert");
-  // Tek toplu INSERT. Eksik ya da başarısız yazma, teslim edilmiş bir deste sayılmaz.
-  const inserted = tf
-    ? await service.from("quiz_questions").insert(cards.map((card, sort_order) => ({
-        quiz_id: setId, question_text: card.front, explanation: card.back, sort_order,
-        options: ["Doğru", "Yanlış"], correct_answer: card.correct ? "Doğru" : "Yanlış",
-      }))).select("id")
-    : await service.from("flashcards").insert(cards.map((card, sort_order) => ({
-        set_id: setId, front_text: card.front, back_text: card.back, sort_order,
-      }))).select("id");
-  if (inserted.error || inserted.data?.length !== input.count) throw new Error("cards_insert");
+  try {
+    // Toplu yazımın döndürdüğü satırlar sırayla gelmek zorunda değil.
+    const inserted = tf
+      ? await service.from("quiz_questions").insert(cards.map((card, sort_order) => ({
+          quiz_id: setId, question_text: card.front, explanation: card.back, sort_order,
+          options: ["Doğru", "Yanlış"], correct_answer: card.correct ? "Doğru" : "Yanlış",
+        }))).select("quiz_id, sort_order, question_text, explanation, correct_answer")
+      : await service.from("flashcards").insert(cards.map((card, sort_order) => ({
+          set_id: setId, front_text: card.front, back_text: card.back, sort_order,
+        }))).select("set_id, sort_order, front_text, back_text");
+    if (inserted.error || inserted.data?.length !== input.count) throw new Error("cards_insert");
+    const rows = new Map(inserted.data.map(row => [row.sort_order, row]));
+    if (!cards.every((card, index) => {
+      const row = rows.get(index);
+      if (!row) return false;
+      return "quiz_id" in row
+        ? tf && row.quiz_id === setId && row.question_text === card.front && row.explanation === card.back
+          && row.correct_answer === (card.correct ? "Doğru" : "Yanlış")
+        : !tf && row.set_id === setId && row.front_text === card.front && row.back_text === card.back;
+    })) throw new Error("cards_mismatch");
+  } catch (failure) {
+    await removeDraft(service, input, setId);
+    throw failure;
+  }
 }
 
 export async function createTeacherDeck(service: SupabaseClient, request: Input): Promise<Result> {
@@ -158,10 +199,15 @@ export async function createTeacherDeck(service: SupabaseClient, request: Input)
       !Number.isInteger(count) || count < 4 || count > (kind === "true_false" ? 20 : 25)) {
     return { ok: false, status: 400, error: "invalid_input" };
   }
+  if (request.pdf && (!request.pdf.documentId || !request.pdf.pages.length || request.context)) {
+    return { ok: false, status: 422, error: "deck_document_unreadable" };
+  }
   const context = request.context.trim().slice(0, CONVERSATION_SOURCE_MAX_CHARS);
   const input = { ...request, topic, context: context.length >= CONVERSATION_SOURCE_MIN_TEACHER_CHARS ? context : "" };
   const key = `teacher-deck:${userId}:${input.operationId}`;
   let held: string | undefined;
+  let savedSetId: string | undefined;
+  let failure = failed;
   try {
     signal.throwIfAborted();
     const existing = await replay(service, input, key);
@@ -184,18 +230,36 @@ export async function createTeacherDeck(service: SupabaseClient, request: Input)
     held = charge.reservationId;
     signal.throwIfAborted();
     const generated = await generate(service, input, key, held);
-    if (!generated.ok) return { ok: false, status: generated.status, error: generated.error };
-    signal.throwIfAborted();
-    if (!valid(generated.result, input)) return failed;
-    const setId = deckId(input, held);
-    await save(service, input, setId, generated.result);
-    // Deste tamamen yazıldıktan sonra bağlantı kopsa da tekrar aynı sonucu alabilmeli.
-    await commitCredits(service, held);
-    held = undefined;
-    return { ok: true, deck: { setId, topic, kind, credits: charge.cost, cards: generated.result } };
+    if (!generated.ok) {
+      failure = { ok: false, status: generated.status, error: generated.error };
+    } else if (valid(generated.result, input)) {
+      signal.throwIfAborted();
+      const setId = deckId(input, held);
+      await save(service, input, setId, generated.result);
+      savedSetId = setId;
+      // Deste tamamen yazıldıktan sonra bağlantı kopsa da tekrar aynı sonucu alabilmeli.
+      await commitCredits(service, held);
+      if (await reservationStatus(service, userId, held) === "committed") {
+        return { ok: true, deck: { setId, topic, kind, credits: charge.cost, cards: generated.result } };
+      }
+    }
   } catch {
-    return signal.aborted ? { ok: false, status: 409, error: "cancelled" } : failed;
-  } finally {
-    if (held) await refundCredits(service, held).catch(() => undefined);
+    if (signal.aborted) failure = { ok: false, status: 409, error: "cancelled" };
   }
+  if (!held) return failure;
+  // Kayıp kesinleştirme yanıtında iade sessizce boşa düşebilir. Aynı işlemle yeniden kontrol et.
+  try {
+    await refundCredits(service, held);
+  } catch {
+    // İade yanıtı da kaybolabilir. Aşağıda kalıcı durumu denetle.
+  }
+  try {
+    if (await reservationStatus(service, userId, held) === "refunded") {
+      if (savedSetId) await removeDraft(service, input, savedSetId);
+      return failure;
+    }
+  } catch {
+    // Beklemedeki işlem kapanmadan ikinci bir tahsilat yapılmaz.
+  }
+  return { ok: false, status: 409, error: "operation_in_progress" };
 }

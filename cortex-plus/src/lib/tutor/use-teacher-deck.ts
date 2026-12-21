@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { deckIssue, readDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
+import { deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
 import type { DeckRequest, DeckState, TeacherDeckData } from "@/lib/tutor/deck-types";
 
 type Result = Extract<DeckState, { status: "error" | "ready" }>;
@@ -25,7 +25,7 @@ async function requestDeck(input: DeckRequest, signal: AbortSignal): Promise<Res
     return fail(uncertain);
   }
   const deck = data as TeacherDeckData;
-  const command = readDeckCommand(input.message);
+  const command = readPdfDeckCommand(input.message) ?? readDeckCommand(input.message);
   if (!command || !deck?.setId || deck.kind !== command.kind || !Number.isFinite(deck.credits) ||
     !Array.isArray(deck.cards) || deck.cards.length !== command.count ||
     !deck.cards.every((c) => c.front?.trim() && c.back?.trim() && (deck.kind !== "true_false" || typeof c.correct === "boolean"))) {
@@ -61,11 +61,12 @@ export function useTeacherDeck() {
       setState(old);
       return old;
     }
-    const command = readDeckCommand(input.message);
+    const pdf = readPdfDeckCommand(input.message);
+    const command = pdf ?? readDeckCommand(input.message);
     const issue = command ? deckIssue(command) : "Kart sayısını ve konuyu söyler misin?";
-    const topic = command && resolveDeckTopic(command, input.history);
+    const topic = pdf ? (input.documentId ? "Seçili PDF" : null) : command && resolveDeckTopic(command, input.history);
     if (!command || issue || !topic) {
-      const result = fail(issue ?? "Hangi konudan kart hazırlayayım?");
+      const result = fail(issue ?? (pdf ? pdfDeckQuestion(pdf) : "Hangi konudan kart hazırlayayım?"));
       setRetryInput(null);
       setState(result);
       return result;

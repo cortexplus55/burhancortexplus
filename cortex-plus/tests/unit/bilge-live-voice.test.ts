@@ -251,3 +251,28 @@ it("oturumu tekrar denetler, yalnız tamamlanan sözü denetimden ve ses sıras�
   expect(peer.send.mock.calls.map(([s]) => JSON.parse(s).t)).toEqual(["draft", "stt", "sentence", "audio", "timing", "done"]);
   expect(flushUsage).toHaveBeenCalledTimes(1);
 });
+
+it("PDF kart komutunun ücret kararını canlı taslakla almaz, dosya doğrulamasına bırakır", async () => {
+  const peer = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, close: vi.fn(), send: vi.fn() });
+  const { raw, ws } = socket();
+  const session = async () => ({ connectedAt: Date.now(), minutes: [{}], voice: "marin" } as RealtimeSessionState);
+  const screen = vi.fn(async () => "Açıklama.");
+  const deps = { now: Date.now, screen, usage: vi.fn(), log: vi.fn() } as unknown as VoiceTurnDeps;
+  const done = serveLiveVoice(peer as unknown as Peer, {
+    session, engine: async () => ({ deps, flushUsage: async () => {} }),
+    transcribe: (partial, signal) => transcribeLive(partial, signal, () => ws),
+  });
+  peer.emit("message", Buffer.from(options.sessionId), false);
+  peer.emit("message", Buffer.from(JSON.stringify({ ...options, opus: false })), false);
+  peer.emit("message", Buffer.from(pcm), true);
+  await vi.waitFor(() => expect(raw.onopen).toBeTypeOf("function"));
+  raw.onopen?.();
+  raw.receive({ type: "session.updated" });
+  peer.emit("message", Buffer.from("seal"), false);
+  raw.receive({ type: "input_audio_buffer.committed", item_id: "one" });
+  raw.receive({ type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Bu PDF’den 5 kart hazırla." });
+  await done;
+  expect(screen).not.toHaveBeenCalled();
+  expect(peer.send).not.toHaveBeenCalled();
+  expect(peer.close).toHaveBeenCalled();
+});
