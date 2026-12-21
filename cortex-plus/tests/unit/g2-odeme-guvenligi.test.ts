@@ -134,10 +134,11 @@ describe("PayTR bildirimi", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it.each([{}, { test_mode: "0" }])("sağlayıcıda doğrulanan tutar geçer (%j)", async fields => {
+  const validFields: Record<string, string>[] = [{}, { test_mode: "0" }];
+  it.each(validFields)("sağlayıcıda doğrulanan tutar geçer (%j)", async fields => {
     vi.stubEnv("VERCEL_ENV", "production");
     const { POST } = await import("@/app/api/payments/paytr/callback/route");
-    expect((await POST(paytrRequest(fields as Record<string, string>))).status).toBe(200);
+    expect((await POST(paytrRequest(fields))).status).toBe(200);
     expect(state.query).toHaveBeenCalledWith("cp" + "a".repeat(28));
     expect(state.rpc).toHaveBeenCalledWith("finalize_paytr_payment", expect.anything());
   });
@@ -176,12 +177,13 @@ describe("PayTR bildirimi", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it.each([{ total_amount: "59900.0" }, { total_amount: "6e4" }, { total_amount: "9007199254740993" },
+  const invalidFields: Record<string, string>[] = [{ total_amount: "59900.0" }, { total_amount: "6e4" }, { total_amount: "9007199254740993" },
     { status: "other" }, { payment_amount: "59899" }, { currency: "USD" }, { test_mode: "?" },
-    { merchant_oid: "RC123" }])("geçersiz bilgi hak yazmaz (%j)", async fields => {
+    { merchant_oid: "RC123" }];
+  it.each(invalidFields)("geçersiz bilgi hak yazmaz (%j)", async fields => {
     vi.stubEnv("VERCEL_ENV", "production");
     const { POST } = await import("@/app/api/payments/paytr/callback/route");
-    await POST(paytrRequest(fields as Record<string, string>));
+    await POST(paytrRequest(fields));
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
