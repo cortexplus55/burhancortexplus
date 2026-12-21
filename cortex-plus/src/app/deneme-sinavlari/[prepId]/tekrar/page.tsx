@@ -10,8 +10,6 @@ import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-sik.css";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 import { loadDueReviewItems, loadTargetedReviewItems } from "@/lib/learning/review-items-store";
-import { MistakeNotebookView } from "@/components/parity/mistake-notebook-view";
-import { loadOpenMistakes, toClientGroups } from "@/lib/learning/mistake-notebook";
 import { MASTERY_ROW_COLUMNS, masterySnapshotFromRow, targetedReviewTopics } from "@/lib/learning/learning-tracking";
 
 export const metadata = { title: "Bugünkü tekrar" };
@@ -51,8 +49,8 @@ export default async function PrepDueReviewPage({
 
   if (!(await isFeatureEnabled(service, SPACED_REVIEW_FLAG))) redirect(examPrepHomeHref(prepId));
 
-  // Faz 4 — ücretsiz hedefli tekrar ("Eksik & Tuzak Soruları Çalış", "Hatalarımı Şimdi Kapat"): Zayıf / Gelişiyor /
-  // tuzak konuların kayıtlı soruları (günü gelmemiş olsalar da) ve aynı konuların Yanlışlar Defteri soruları.
+  // Genel defterin satırlarında hazırlık kimliği yok. İki belgenin konu adı
+  // aynı olabilir. Bu oturuma yalnız hazırlığın kendi tekrarları girer.
   if (hedef === "1") {
     const [{ data: topicRows }, { data: masteryRows }] = await Promise.all([
       service.from("exam_prep_topics").select("label").eq("exam_prep_id", prepId),
@@ -64,27 +62,19 @@ export default async function PrepDueReviewPage({
       ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow),
       typeof prep.target_score === "number" ? prep.target_score : null,
     );
-    const [targeted, mistakeGroups] = await Promise.all([
-      loadTargetedReviewItems(service, { userId: user.id, prepId, topicLabels: targets, limit: 20 }),
-      loadOpenMistakes(supabase, user.id),
-    ]);
-    const wanted = new Set(targets.map((label) => label.toLocaleLowerCase("tr-TR")));
-    const mistakes = mistakeGroups.filter((group) => wanted.has(group.label.toLocaleLowerCase("tr-TR")));
+    const targeted = await loadTargetedReviewItems(service, { userId: user.id, prepId, topicLabels: targets, limit: 20 });
     return (
       <ParitySorShell {...shell} chrome="session">
         <UiScope keys={sikKeys}>
-        <PrepReviewSession
-          key={`hedef:${targeted.items.map((item) => item.id).join(":")}`}
-          prepId={prepId}
-          prepTitle={(prep.title as string | null) ?? (prep.exam_type as string | null) ?? "Sınav hazırlığı"}
-          items={targeted.items}
-          total={targeted.total}
-          practice
-        />
+          <PrepReviewSession
+            key={`hedef:${prepId}:${targeted.items.map((item) => item.id).join(":")}`}
+            prepId={prepId}
+            prepTitle={(prep.title as string | null) ?? (prep.exam_type as string | null) ?? "Sınav hazırlığı"}
+            items={targeted.items}
+            total={targeted.total}
+            practice
+          />
         </UiScope>
-        {mistakes.length ? (
-          <MistakeNotebookView groups={toClientGroups(mistakes)} masteredCount={0} />
-        ) : null}
       </ParitySorShell>
     );
   }

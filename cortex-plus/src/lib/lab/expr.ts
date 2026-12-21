@@ -263,13 +263,61 @@ export function derivative(f: Expr, x: number, order: 1 | 2 = 1): number {
   return (f(x + h) - 2 * f(x) + f(x - h)) / (h * h);
 }
 
-/** Belirli integral — Simpson kuralı, çift sayıda aralıkla. */
+/**
+ * Uyarlamalı Simpson. Tek bir örnek ızgarası kutbu atlayabilir. Hata her
+ * parçada ayrı ölçülür, zıt işaretli hatalar toplamda birbirini gizlemez.
+ * Sonlu bir örneklem sürekliliği kanıtlamaz. Tanımsız bir noktada veya
+ * işlem sınırında hâlâ yakınsama yoksa arayüze güvenilmez bir sayı verme.
+ */
 export function integrate(f: Expr, a: number, b: number, n = 200): number {
-  const steps = n % 2 === 0 ? n : n + 1;
-  const h = (b - a) / steps;
-  let sum = f(a) + f(b);
-  for (let i = 1; i < steps; i++) {
-    sum += f(a + i * h) * (i % 2 === 0 ? 2 : 4);
+  if (!Number.isFinite(b - a) || !Number.isSafeInteger(n) || n < 1) return NaN;
+  if (a === b) return Number.isFinite(f(a)) ? 0 : NaN;
+  if (a > b) return -integrate(f, b, a, n);
+
+  const panels = Math.ceil(n / 2);
+  // Her tuş vuruşunda çalışıyor. Sonsuz bölünmeyi ve çok pahalı ifadeleri sınırla.
+  let budget = 16_384;
+  if (panels > budget) return NaN;
+  function refine(left: number, right: number, y0: number, y1: number, y2: number, depth: number): number {
+    if (--budget < 0) return NaN;
+    const span = right - left;
+    const mid = left + span / 2;
+    const coarse = (span / 6) * (y0 + 4 * y1 + y2);
+    if (!Number.isFinite(coarse) || mid === left || mid === right) return NaN;
+    const q1 = f(left + span / 4);
+    const q3 = f(right - span / 4);
+    const first = (span / 12) * (y0 + 4 * q1 + y1);
+    const second = (span / 12) * (y1 + 4 * q3 + y2);
+    const fine = first + second;
+    if (!Number.isFinite(fine)) return NaN;
+
+    const correction = (fine - coarse) / 15;
+    const tolerance = 1e-7 * (1 / panels + Math.abs(first) + Math.abs(second));
+    if (Math.abs(correction) <= tolerance) {
+      // İki Simpson toplamı sık salınımlarda yanlışlıkla uyuşabilir.
+      // Farklı iki noktadaki Gauss tahmini de aynı büyüklükte olmalı.
+      const offset = span / Math.sqrt(12);
+      const gauss = (span / 2) * (f(mid - offset) + f(mid + offset));
+      if (!Number.isFinite(gauss)) return NaN;
+      if (Math.abs(gauss - fine) <= 20 * tolerance) return fine + correction;
+    }
+    if (depth === 0) return NaN;
+    const leftValue = refine(left, mid, y0, q1, y1, depth - 1);
+    if (!Number.isFinite(leftValue)) return NaN;
+    return leftValue + refine(mid, right, y1, q3, y2, depth - 1);
   }
-  return (sum * h) / 3;
+
+  let sum = 0;
+  let left = a;
+  let y0 = f(a);
+  for (let i = 1; i <= panels; i++) {
+    // Eşit adımlarda periyodik fonksiyonun hep aynı fazına denk gelme riskini azalt.
+    const right = i === panels ? b : a + (b - a) * ((1 - Math.cos(Math.PI * i / panels)) / 2);
+    const y2 = f(right);
+    sum += refine(left, right, y0, f(left + (right - left) / 2), y2, 32);
+    if (!Number.isFinite(sum)) return NaN;
+    left = right;
+    y0 = y2;
+  }
+  return sum;
 }

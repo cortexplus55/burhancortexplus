@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { ToolField, ToolNumber, ToolShell } from "@/components/lab/tool-shell";
-import { degToRad, quadrantSigns, trigAt, wrapDegrees } from "@/lib/lab/simulations";
+import { trigAt, wrapDegrees } from "@/lib/lab/simulations";
 import "@/styles/sim-lab.css";
 
 const SIZE = 320;
@@ -11,10 +11,16 @@ const CX = SIZE / 2;
 const CY = SIZE / 2;
 const R = 118;
 
+function signed(value: number) {
+  const rounded = value.toFixed(3);
+  if (Number(rounded) === 0) return "0.000";
+  return value > 0 ? "+" + rounded : rounded;
+}
+
 export function BirimCemberLab() {
   const [deg, setDeg] = useState(45);
   const t = useMemo(() => trigAt(deg), [deg]);
-  const signs = quadrantSigns(t.quadrant);
+  const axis = t.sin === 0 ? "x ekseni" : "y ekseni";
   const x = CX + R * t.cos;
   const y = CY - R * t.sin;
 
@@ -22,7 +28,7 @@ export function BirimCemberLab() {
     const box = event.currentTarget.getBoundingClientRect();
     const px = event.clientX - box.left - box.width / 2;
     const py = -(event.clientY - box.top - box.height / 2);
-    setDeg(wrapDegrees((Math.atan2(py, px) * 180) / Math.PI));
+    setDeg(Math.round(wrapDegrees((Math.atan2(py, px) * 180) / Math.PI) * 10) / 10);
   }
 
   return (
@@ -32,40 +38,41 @@ export function BirimCemberLab() {
       summary="Açıyı sürgüyle veya çember üzerinde sürükleyerek sin, cos, tan uzunluklarını ve bölge işaretlerini canlı gör."
       inputs={
         <>
-          <ToolField label="Açı (θ)" hint={`${wrapDegrees(deg).toFixed(1)}°  ·  ${t.rad.toFixed(3)} rad`}>
+          <ToolField label="Açı (θ)" hint={`${deg.toFixed(1)}°  ·  ${t.rad.toFixed(3)} rad`}>
             <input
               type="range"
               min={0}
               max={360}
-              step={1}
-              value={wrapDegrees(deg)}
+              step={0.1}
+              value={deg}
               onChange={(e) => setDeg(Number(e.target.value))}
               aria-label="Açı"
             />
-            <ToolNumber label="Derece" value={Number(wrapDegrees(deg).toFixed(0))} onChange={setDeg} min={0} max={360} />
+            <ToolNumber
+              label="Derece"
+              step={0.1}
+              value={deg}
+              onChange={(n) => setDeg(n === 360 ? 360 : wrapDegrees(n))}
+              min={0}
+              max={360}
+            />
           </ToolField>
           <dl className="sim-stats">
             <div>
               <dt>sin θ</dt>
-              <dd>
-                {signs.sin}
-                {Math.abs(t.sin).toFixed(3)}
-              </dd>
+              <dd>{signed(t.sin)}</dd>
             </div>
             <div>
               <dt>cos θ</dt>
-              <dd>
-                {signs.cos}
-                {Math.abs(t.cos).toFixed(3)}
-              </dd>
+              <dd>{signed(t.cos)}</dd>
             </div>
             <div>
               <dt>tan θ</dt>
-              <dd>{t.tan == null ? "tanımsız" : `${signs.tan}${Math.abs(t.tan).toFixed(3)}`}</dd>
+              <dd>{t.tan == null ? "tanımsız" : signed(t.tan)}</dd>
             </div>
             <div>
-              <dt>Bölge</dt>
-              <dd>{t.quadrant}. bölge</dd>
+              <dt>{t.quadrant === null ? "Konum" : "Bölge"}</dt>
+              <dd>{t.quadrant === null ? axis : `${t.quadrant}. bölge`}</dd>
             </div>
           </dl>
         </>
@@ -107,7 +114,7 @@ export function BirimCemberLab() {
             ) : null}
             <line x1={CX} y1={CY} x2={x} y2={y} className="sim-radius" />
             <path
-              d={`M ${CX + 28} ${CY} A 28 28 0 ${wrapDegrees(deg) > 180 ? 1 : 0} 0 ${CX + 28 * Math.cos(degToRad(deg))} ${CY - 28 * Math.sin(degToRad(deg))}`}
+              d={`M ${CX + 28} ${CY} A 28 28 0 ${deg > 180 ? 1 : 0} 0 ${CX + 28 * t.cos} ${CY - 28 * t.sin}`}
               className="sim-arc"
             />
             <motion.circle cx={x} cy={y} r={8} className="sim-dot" layout />
