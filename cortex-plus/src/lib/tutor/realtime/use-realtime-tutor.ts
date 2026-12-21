@@ -190,7 +190,7 @@ export type RealtimeTutorController = {
   readLevels: () => { input: number; output: number };
   /** Sessizlik, yakalanan söz ve kesilmiş ses yolu birbirinden ayrı gösterilir. */
   getListeningState?: () => "quiet" | "speech" | "unavailable";
-  /** Mobil tarayıcı dokunuş isterse mevcut ses bağlamını uyandırır. */
+  /** Askıdaki bağlamı uyandırır veya takılan ses yolunu aynı akışla yeniden kurar. */
   retryMicrophone?: () => void;
   /**
    * Halkaya dokunma (11 Aralık 2026): öğretmen konuşuyor ya da düşünüyorsa araya girme yoklamasız kesinleşir, hafif
@@ -315,24 +315,25 @@ export const MIC_DENIED_MESSAGE =
   "Mikrofon izni verilmedi. Tarayıcının site izinlerinden mikrofonu açıp yeniden dene.";
 
 function micDeniedMessage(): string {
+  // Uygulama içindeki web görünümü de sayfa kısıtlamasına tabidir.
+  if (typeof document !== "undefined") {
+    type Policy = { features?(): string[]; allowsFeature(feature: string): boolean };
+    const doc = document as Document & { permissionsPolicy?: Policy; featurePolicy?: Policy };
+    try {
+      const policy = doc.permissionsPolicy ?? doc.featurePolicy;
+      if (policy && (!policy.features || policy.features().includes("microphone")) && policy.allowsFeature("microphone") === false) {
+        return "Mikrofon izni verilmedi. Bu sayfanın mikrofon erişimi kapalı.";
+      }
+    } catch {
+      // Politika okunamıyorsa platformun izin yardımını göster.
+    }
+  }
   const platform = getNativePlatform();
   if (platform === "android") {
     return "Mikrofon izni verilmedi. Ayarlar > Uygulamalar > Cortex Plus > İzinler bölümünden mikrofonu aç.";
   }
   if (platform === "ios") {
     return "Mikrofon izni verilmedi. Ayarlar > Gizlilik ve Güvenlik > Mikrofon bölümünden Cortex Plus’ı aç.";
-  }
-  // Sayfa kısıtlamasını kullanıcı izniyle karıştırma. Bazı tarayıcılarda bu sorgu desteklenmez.
-  if (typeof document !== "undefined") {
-    type Policy = { allowsFeature(feature: string): boolean };
-    const doc = document as Document & { permissionsPolicy?: Policy; featurePolicy?: Policy };
-    try {
-      if ((doc.permissionsPolicy ?? doc.featurePolicy)?.allowsFeature("microphone") === false) {
-        return "Mikrofon izni verilmedi. Bu sayfanın mikrofon erişimi kapalı.";
-      }
-    } catch {
-      // Politika okunamıyorsa standart site izni yardımını göster.
-    }
   }
   return MIC_DENIED_MESSAGE;
 }
@@ -405,6 +406,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const contextRef = useRef<AudioContext | null>(null);
   const enabledAtRef = useRef<number | null>(null);
   const interruptedAtRef = useRef<number | null>(null);
+  const reattachedAtRef = useRef<number | null>(null);
   const captureRef = useRef<VoiceCapture | null>(null);
   const conversationRef = useRef<VoiceConversation | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -456,6 +458,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     contextRef.current = null;
     enabledAtRef.current = null;
     interruptedAtRef.current = null;
+    reattachedAtRef.current = null;
     captureRef.current?.close();
     captureRef.current = null;
     micRef.current?.getTracks().forEach((track) => track.stop());
@@ -505,30 +508,25 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     return captureRef.current?.core.speaking ? "speech" : "quiet";
   };
 
-  const retryMicrophone = () => {
-    const context = contextRef.current;
-    if (!context || !activeRef.current || !connectedRef.current || finishingRef.current || enabledAtRef.current === null) return;
-    void wakeMicrophone(context);
-  };
-
-  const checkMicrophone = (now: number) => {
+  const checkMicrophone = (now: number, retry = false) => {
     const fault = micFault();
     if (!fault) {
       interruptedAtRef.current = null;
+      reattachedAtRef.current = null;
       return true;
     }
     if (fault === "lost" || now - (interruptedAtRef.current ?? now) >= MIC_RECOVERY_MS) {
       void finishRef.current("error", { code: "mic_missing" });
       return false;
     }
-    if (interruptedAtRef.current === null) {
+    const first = interruptedAtRef.current === null;
+    if (first) {
       interruptedAtRef.current = now;
       // Kesintinin iki yanını tek bir öğrenci sözü olarak birleştirme.
       const core = captureRef.current?.core;
       const discard = core?.speaking;
       core?.setMuted(true);
       if (discard) conversationRef.current?.discardSpeech();
-      retryMicrophone();
       if (pttRef.current) {
         pttHoldRef.current = false;
         setTalkHeld(false);
@@ -538,7 +536,24 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       }
       core?.setMuted(!pttRef.current && mutedRef.current);
     }
+    const context = contextRef.current;
+    if (context && (first || retry)) {
+      if (context.state !== "running") {
+        void wakeMicrophone(context);
+      } else if (reattachedAtRef.current === null || now - reattachedAtRef.current >= FRAME_STALL_MS) {
+        // Aynı izni ve oturumu koru. Yeni kare gelene dek arızayı ve zaman sınırını sıfırlama.
+        reattachedAtRef.current = now;
+        try { captureRef.current?.reconnect?.(); } catch { /* Eski bağlantı hâlâ dinleniyor. */ }
+      }
+    }
     return true;
+  };
+
+  const retryMicrophone = () => {
+    const context = contextRef.current;
+    if (!context || !activeRef.current || !connectedRef.current || finishingRef.current || enabledAtRef.current === null) return;
+    if (context.state !== "running") void wakeMicrophone(context);
+    else if (micFault() === "paused") checkMicrophone(deps().now(), true);
   };
 
   /** Sunucunun bildirdiği bakiye: kalan süre buradan; kredi göstergesi de aynı değere çekilir. */
@@ -1109,6 +1124,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setTalkHeld(true);
     applyMic();
     retryMicrophone();
+    // Kesinti denetimi basışı iptal etmişse yarım söz başlatma.
+    if (!pttHoldRef.current || captureRef.current !== capture) return;
     capture.core.pressStart(deps().now());
     // Kaybolan pointerup olayı mikrofonu sınırsız süre açık tutmasın.
     pttOffRef.current = setTimeout(() => {

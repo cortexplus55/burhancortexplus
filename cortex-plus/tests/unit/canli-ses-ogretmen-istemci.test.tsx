@@ -269,17 +269,37 @@ describe("ses çubuğu", () => {
     expect(view.calls).toHaveLength(0);
   });
 
-  it.each(["permissionsPolicy", "featurePolicy"])("%s mikrofonu engelliyorsa site izni istemez", async key => {
+  it.each([
+    ["permissionsPolicy", "web"],
+    ["featurePolicy", "web"],
+    ["permissionsPolicy", "android"],
+    ["featurePolicy", "ios"],
+  ])("%s mikrofonu engelliyorsa %s izinlerini değiştirmeyi önermez", async (key, platform) => {
+    if (platform !== "web") vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => platform });
     const allowsFeature = vi.fn(() => false);
     Object.defineProperty(document, key, { configurable: true, value: { allowsFeature } });
     try {
       const view = makeVoiceClient({ micError: "NotAllowedError" });
       render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
-      expect(await screen.findByText(/Bu sayfanın mikrofon erişimi kapalı/)).toBeTruthy();
+      const message = await screen.findByText(/Bu sayfanın mikrofon erişimi kapalı/);
+      expect(message.textContent).not.toMatch(/Ayarlar|site izinleri/i);
       expect(allowsFeature).toHaveBeenCalledWith("microphone");
       expect(view.calls).toHaveLength(0);
     } finally {
       Reflect.deleteProperty(document, key);
+    }
+  });
+
+  it("mikrofon kuralını tanımayan tarayıcının false yanıtını sayfa engeli saymaz", async () => {
+    const policy = { features: () => ["camera"], allowsFeature: () => false };
+    Object.defineProperty(document, "featurePolicy", { configurable: true, value: policy });
+    try {
+      const view = makeVoiceClient({ micError: "NotAllowedError" });
+      render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
+      expect(await screen.findByText(MIC_DENIED_MESSAGE)).toBeTruthy();
+      expect(view.calls).toHaveLength(0);
+    } finally {
+      Reflect.deleteProperty(document, "featurePolicy");
     }
   });
 

@@ -2,11 +2,111 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useRealtimeTutor, type CaptureFactory } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { createBrowserCapture } from "@/lib/tutor/realtime/voice-capture";
 import { makeVoiceClient } from "./helpers/voice-client";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+// Gerçek Web Audio bağdaştırıcısını kullan. Yalnız ses kartını ve saatini taklit et.
+async function browserMic() {
+  vi.useFakeTimers();
+  const view = makeVoiceClient();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  const processors: Array<ReturnType<typeof node> & { onaudioprocess: ((event: AudioProcessingEvent) => void) | null }> = [];
+  const createSource = vi.fn(node);
+  const context = {
+    sampleRate: 16_000, state: "running", destination: node(), resume: vi.fn(),
+    createMediaStreamSource: createSource,
+    createScriptProcessor: () => {
+      const processor = { ...node(), onaudioprocess: null };
+      processors.push(processor);
+      return processor;
+    },
+    createGain: () => ({ ...node(), gain: { value: 1 } }),
+  } as unknown as AudioContext;
+  const frame = () => processors.at(-1)!.onaudioprocess!({
+    inputBuffer: { getChannelData: () => new Float32Array(2048) },
+  } as unknown as AudioProcessingEvent);
+  const createCapture: CaptureFactory = ({ stream, callbacks, now }) => createBrowserCapture(context, stream, callbacks, now);
+  const deps = { ...view.deps, createCapture, createAudioContext: () => context, sleep: async () => frame() };
+  const { result } = renderHook(() => useRealtimeTutor({ deps }));
+  await act(async () => { await result.current.start(); });
+  act(() => view.sink.end());
+  return { view, result, processors, createSource, frame };
+}
+
+it("çalışır görünen ses yolu takılınca aynı mikrofonu bağlar ve yeni kareyi bekler", async () => {
+  const { view, result, processors, createSource, frame } = await browserMic();
+  const retry = () => result.current.retryMicrophone?.();
+  const old = processors[0]!.onaudioprocess!;
+  act(retry);
+  expect(processors).toHaveLength(1);
+  view.clock.now = 2_100;
+  expect(result.current.getListeningState?.()).toBe("unavailable");
+  act(() => { retry(); retry(); });
+  expect(processors).toHaveLength(2);
+  expect(processors[0]!.disconnect).toHaveBeenCalledOnce();
+  expect(processors[0]!.onaudioprocess).toBeNull();
+  expect(createSource.mock.calls[1]).toEqual(createSource.mock.calls[0]);
+  // Kuyrukta kalmış eski bir olay yeni bağlantının kanıtı değildir.
+  old({ inputBuffer: { getChannelData: () => new Float32Array(2048) } } as unknown as AudioProcessingEvent);
+  expect(result.current.getListeningState?.()).toBe("unavailable");
+  act(frame);
+  expect(result.current.getListeningState?.()).toBe("quiet");
+  expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+  expect(view.calls.filter(c => c.url.endsWith("/connected"))).toHaveLength(1);
+  expect(view.turns().map(t => t.kind)).toEqual(["greeting"]);
+  expect(result.current.paidMinutes).toBe(1);
+  act(() => result.current.stop());
+  act(retry);
+  expect(processors).toHaveLength(2);
+  expect(processors[1]!.disconnect).toHaveBeenCalledOnce();
+  expect(view.track.stop).toHaveBeenCalledOnce();
+});
+
+it("otomatik onarım başarısız olursa eski ses yolunu korur ve süreyi uzatmaz", async () => {
+  const { view, result, processors, createSource } = await browserMic();
+  createSource.mockImplementationOnce(() => { throw new Error("meşgul"); });
+  view.clock.now = 2_100;
+  act(() => { vi.advanceTimersByTime(250); });
+  expect(createSource).toHaveBeenCalledTimes(2);
+  expect(processors[0]!.disconnect).not.toHaveBeenCalled();
+  expect(result.current.getListeningState?.()).toBe("unavailable");
+  view.clock.now = 4_300;
+  act(() => result.current.retryMicrophone?.());
+  expect(processors).toHaveLength(2);
+  view.clock.now = 10_200;
+  await act(async () => { vi.advanceTimersByTime(250); });
+  expect(result.current.problem).toBe("mic_missing");
+  expect(view.calls.filter(c => c.url.endsWith("/end"))).toHaveLength(1);
+  expect(view.calls.some(c => c.url.endsWith("/tick"))).toBe(false);
+  expect(view.track.stop).toHaveBeenCalledOnce();
+});
+
+it("sessize alınmış veya bas-konuşta bekleyen mikrofonu yeniden bağlamaz", async () => {
+  const { view, result, processors } = await browserMic();
+  act(() => result.current.toggleMute());
+  view.clock.now = 2_500;
+  act(() => result.current.retryMicrophone?.());
+  act(() => result.current.setPushToTalk(true));
+  view.clock.now = 5_000;
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(view.track.enabled).toBe(false);
+  expect(processors).toHaveLength(1);
+  expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+});
+
+it("bas-konuşa dokunurken cihaz sesi kesilirse yarım bir söz yollamaz", async () => {
+  const { view, result } = await browserMic();
+  act(() => result.current.setPushToTalk(true));
+  Object.assign(view.track, { muted: true });
+  act(() => result.current.holdToTalk());
+  expect(result.current.talkHeld).toBe(false);
+  expect(view.track.enabled).toBe(false);
+  expect(view.turns().map(t => t.kind)).toEqual(["greeting"]);
 });
 
 function microphone(initial = "running", frames = true) {

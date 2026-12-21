@@ -271,6 +271,8 @@ function liftQuietWav(wav: Uint8Array, maxGain = MAX_MIC_GAIN): number {
 
 export type VoiceCapture = {
   core: CaptureCore;
+  /** Mevcut izinli akışı aynı çekirdeğe yeniden bağlar. */
+  reconnect?: () => void;
   close: () => void;
 };
 
@@ -282,27 +284,45 @@ export function createBrowserCapture(
   now: () => number,
 ): VoiceCapture {
   const core = new CaptureCore(context.sampleRate, callbacks);
-  const source = context.createMediaStreamSource(stream);
-  const processor = context.createScriptProcessor(2048, 1, 1);
-  const silent = context.createGain();
-  silent.gain.value = 0;
-  processor.onaudioprocess = (event) => {
-    core.process(new Float32Array(event.inputBuffer.getChannelData(0)), now());
-  };
-  source.connect(processor);
-  processor.connect(silent);
-  silent.connect(context.destination);
+  function connect() {
+    const source = context.createMediaStreamSource(stream);
+    const processor = context.createScriptProcessor(2048, 1, 1);
+    const silent = context.createGain();
+    silent.gain.value = 0;
+    let active = true;
+    const disconnect = () => {
+      active = false;
+      processor.onaudioprocess = null;
+      for (const node of [source, processor, silent]) {
+        try { node.disconnect(); } catch { /* zaten kapalı */ }
+      }
+    };
+    processor.onaudioprocess = (event) => {
+      if (active) core.process(new Float32Array(event.inputBuffer.getChannelData(0)), now());
+    };
+    try {
+      source.connect(processor);
+      processor.connect(silent);
+      silent.connect(context.destination);
+      return disconnect;
+    } catch (error) {
+      disconnect();
+      throw error;
+    }
+  }
+  let disconnect: (() => void) | null = connect();
   return {
     core,
+    reconnect: () => {
+      if (!disconnect) return;
+      // Yeni yol kurulamazsa kendiliğinden düzelebilecek eski yolu koparma.
+      const next = connect();
+      disconnect();
+      disconnect = next;
+    },
     close: () => {
-      processor.onaudioprocess = null;
-      try {
-        source.disconnect();
-        processor.disconnect();
-        silent.disconnect();
-      } catch {
-        // kapanmış
-      }
+      disconnect?.();
+      disconnect = null;
     },
   };
 }
