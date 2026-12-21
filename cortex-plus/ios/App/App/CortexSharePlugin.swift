@@ -31,7 +31,8 @@ public class CortexSharePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func peek(_ call: CAPPluginCall) {
         withPending(call) { item in
             guard let item = item else { call.resolve(); return }
-            call.resolve(["id": item.id, "mime": item.mime, "size": item.size])
+            let remaining = Int(max(0, item.expiresAt - ShareInbox.now))
+            call.resolve(["id": item.id, "mime": item.mime, "size": item.size, "remainingMs": remaining])
         }
     }
 

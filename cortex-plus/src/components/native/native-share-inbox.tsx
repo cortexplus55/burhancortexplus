@@ -23,6 +23,7 @@ export function NativeShareInbox() {
   const [notice, setNotice] = useState("");
   const reading = useRef<AbortController | null>(null);
   const selected = useRef<string | null>(null);
+  const refresh = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     if (!isNativeApp()) return;
@@ -48,12 +49,19 @@ export function NativeShareInbox() {
         const raw = await bridge.peek().catch(() => null);
         if (!active || request !== version) return;
         const next = sharedItem(raw);
-        if (next?.id !== selected.current) {
-          window.clearTimeout(expiry);
-          if (next) expiry = window.setTimeout(() => void check(), 600_000);
+        window.clearTimeout(expiry);
+        if (next) {
+          // Süre ilk görüntülemede başlamaz. Kalan süreyi vermeyen eski sürümlerde
+          // yalnızca bekleyen bir dosya varken geçerliliğini yeniden sor.
+          expiry = window.setTimeout(() => {
+            if (!active || selected.current !== next.id) return;
+            if (next.remainingMs !== undefined) change(null);
+            void check();
+          }, next.remainingMs ?? 30_000);
         }
         change(next);
       };
+      refresh.current = check;
       const logout = (event: Event) => {
         if (!(event.target instanceof HTMLFormElement) || new URL(event.target.action).pathname !== "/api/auth/signout") return;
         ++version;
@@ -88,6 +96,7 @@ export function NativeShareInbox() {
     }).catch(() => undefined);
     return () => {
       active = false;
+      refresh.current = null;
       window.clearTimeout(expiry);
       reading.current?.abort();
       stop.forEach((off) => off());
@@ -125,7 +134,10 @@ export function NativeShareInbox() {
       }
       dismiss();
     } catch {
-      if (!controller.signal.aborted) setNotice("Dosya açılamadı. Kaynak uygulamadan yeniden paylaşabilirsin.");
+      if (!controller.signal.aborted) {
+        setNotice("Dosya açılamadı. Kaynak uygulamadan yeniden paylaşabilirsin.");
+        await refresh.current?.();
+      }
     } finally {
       if (reading.current === controller) {
         reading.current = null;

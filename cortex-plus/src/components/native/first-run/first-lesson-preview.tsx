@@ -11,7 +11,7 @@ const LESSON = [
     speech: "Her kutunun kütlesi bir kilogram. Notta yer çekimi ivmesini on aldığımız için her kutunun ağırlığı on newton.",
   },
   {
-    text: "Beş kutu birlikte 5 kg. Ağırlığı bulmak için kütleyi yer çekimi ivmesiyle çarpıyoruz.",
+    text: "Beş kutunun kütlesi 5 kg. Ağırlık için 5 ile 10’u çarpıyoruz. Sonuç 50 N.",
     speech: "Beş kutu birlikte beş kilogram. Ağırlığı bulmak için kütleyi yer çekimi ivmesiyle çarpıyoruz. Beş çarpı on, elli newton.",
   },
   {
@@ -91,7 +91,7 @@ export function FirstLessonPreview({ onContinue, closing }: { onContinue: () => 
             <span key={i} style={{ animationDelay: `${i * 85}ms` }}>{step === 0 ? "1 kg" : "10 N"}</span>
           ))}
         </div>
-        <div key={caption} className="e">
+        <div className="fr-preview-result">
           {step === 0 ? "1 × 10" : question ? "3 × 10" : "5 × 10"} ={" "}
           <span className="mk">{step === 0 ? "10 N" : !question ? "50 N" : correct ? "30 N" : "? N"}</span>
         </div>

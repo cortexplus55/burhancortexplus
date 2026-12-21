@@ -74,13 +74,16 @@
       });
     </script>
     <script type="module">
-      import { openOfflineStudy } from "./offline-study.js";
+      import { openOfflineStudy, offlineSnapshot } from "./offline-study.js";
       const study = document.getElementById("study");
       // iOS'ta yerel dosya da Preferences köprüsüne ulaşır. Android'de hata
       // sayfası köprüsüzdür, yerel dinleyiciden yalnız şifreli kopyayı alır.
       if (window.Capacitor?.nativePromise) {
-        study.hidden = false;
-        study.onclick = () => openOfflineStudy();
+        offlineSnapshot().then((snapshot) => {
+          if (!snapshot) return;
+          study.hidden = false;
+          study.onclick = () => openOfflineStudy({ snapshot });
+        }).catch(() => {});
       } else {
         window.addEventListener("message", (event) => {
           if (event.source || typeof event.data !== "string" || !event.data.startsWith("v1.")) return;

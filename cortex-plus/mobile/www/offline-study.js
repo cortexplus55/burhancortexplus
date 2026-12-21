@@ -90,11 +90,11 @@ export async function decryptStudy(envelope, password) {
 
 // Yalnız cihazdaki köprü. Web'deki Preferences yedeğine veya localStorage'a yazma.
 // İnternet kesildikten sonra çalışması için sonradan yüklenecek JS parçası yok.
-async function preferences(method, value) {
+async function preferences(method, key, value) {
   const cap = window.Capacitor;
   if (!cap?.nativePromise) throw new Error(STORAGE_ERROR);
   try {
-    const options = value === undefined ? { key: STORAGE_KEY } : { key: STORAGE_KEY, value };
+    const options = value === undefined ? { key } : { key, value };
     return await cap.nativePromise("Preferences", method, options);
   } catch {
     throw new Error(STORAGE_ERROR);
@@ -103,11 +103,45 @@ async function preferences(method, value) {
 
 let closeReader;
 let sequence = 0;
-export async function clearOfflineStudy() {
-  sequence++;
+let identityVersion = 0;
+let activeKey = null;
+const OWNER_KEY = STORAGE_KEY + ".owner";
+
+// Sadece giriş yapmış hesabın alanı açılsın. Oturum düşünce önceki
+// şifreli kayıt kalır, giriş ekranında kimse o kaydı açamaz veya sıfırlayamaz.
+export async function bindOfflineOwner(userId) {
+  const version = ++identityVersion;
+  const previous = activeKey;
+  activeKey = null;
   closeReader?.();
-  // Çıkış, eklenti henüz hazır olmasa da tamamlanabilmeli.
-  await preferences("remove").catch(() => undefined);
+  if (!userId) {
+    await preferences("remove", OWNER_KEY).catch(() => undefined);
+    return;
+  }
+  const data = new TextEncoder().encode("cp.offline.owner:" + userId);
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  if (version !== identityVersion) return;
+  const owner = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  const key = STORAGE_KEY + "." + owner;
+  if (key !== previous) await preferences("set", OWNER_KEY, owner);
+  if (version === identityVersion) activeKey = key;
+}
+
+// Yalnız paketteki ilk açılış sayfası son doğrulanmış hesabın kopyasını
+// okuyabilir. Buradan kaydetme, silme ve parola sıfırlama yapılamaz.
+export async function offlineSnapshot() {
+  const owner = (await preferences("get", OWNER_KEY)).value;
+  if (typeof owner !== "string" || !/^[a-f0-9]{64}$/.test(owner)) return null;
+  return (await preferences("get", STORAGE_KEY + "." + owner)).value;
+}
+
+export async function clearOfflineStudy() {
+  const key = activeKey;
+  activeKey = null;
+  ++identityVersion;
+  closeReader?.();
+  // Çıkışta yalnız açık hesabı temizle. Başka hesaba ait kayıtları arama.
+  if (key) await Promise.all([preferences("remove", key), preferences("remove", OWNER_KEY)]).catch(() => undefined);
 }
 
 function node(tag, text, cls) {
@@ -142,6 +176,7 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
   const ticket = ++sequence;
   const active = () => sequence === ticket;
   const readOnly = snapshot !== undefined;
+  const key = activeKey;
   let items = [];
   let password = "";
   let busy = false;
@@ -216,7 +251,7 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
     if (readOnly) return;
     const value = next.length ? await encryptStudy(next, password) : undefined;
     if (!active()) return;
-    await preferences(value ? "set" : "remove", value);
+    await preferences(value ? "set" : "remove", key, value);
     items = next;
     if (!next.length) password = "";
   }
@@ -327,7 +362,8 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
   }
 
   void run(async () => {
-    const value = readOnly ? snapshot : (await preferences("get")).value;
+    if (!readOnly && !key) throw new Error("Çevrimdışı kayıtların için önce hesabına giriş yap.");
+    const value = readOnly ? snapshot : (await preferences("get", key)).value;
     if (!active()) return;
     if (!window.crypto?.subtle) throw new Error("Bu cihaz şifreli kaydı açamıyor.");
     login(value);

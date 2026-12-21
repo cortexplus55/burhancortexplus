@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { clearOfflineStudy } from "../../../mobile/www/offline-study.js";
 import { toast } from "sonner";
 import { requestDataDeletion } from "@/app/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -21,6 +22,7 @@ export function DataDeletionButton() {
     startTransition(async () => {
       const result = await requestDataDeletion();
       if (result.ok) {
+        await clearOfflineStudy();
         toast.success(result.status === "completed" ? ACCOUNT_DELETION_COPY.done : ACCOUNT_DELETION_COPY.queued);
         window.location.href = "/";
         return;

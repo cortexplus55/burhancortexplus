@@ -14,7 +14,7 @@ const TYPES = {
   "image/webp": "webp",
 } as const;
 type ShareMime = keyof typeof TYPES;
-export type ShareItem = { id: string; mime: ShareMime; size: number };
+export type ShareItem = { id: string; mime: ShareMime; size: number; remainingMs?: number };
 
 export type ShareBridge = {
   peek(): Promise<unknown>;
@@ -38,12 +38,14 @@ export function shareBridge(): Promise<ShareBridge | null> {
 /** Kaynak uygulamanın ad, yol ve bağlantıları asla web katmanına taşınmaz. */
 export function sharedItem(value: unknown): ShareItem | null {
   if (!value || typeof value !== "object") return null;
-  const { id, mime, size } = value as Partial<ShareItem>;
+  const { id, mime, size, remainingMs } = value as Partial<ShareItem>;
   if (typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
   if (typeof mime !== "string" || !Object.hasOwn(TYPES, mime)) return null;
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 12) return null;
   if (size > (mime === "application/pdf" ? LARGE_UPLOAD_MAX_BYTES : SMALL_UPLOAD_MAX_BYTES)) return null;
-  return { id, mime, size };
+  if (remainingMs === undefined) return { id, mime, size };
+  if (!Number.isSafeInteger(remainingMs) || remainingMs <= 0 || remainingMs > 600_000) return null;
+  return { id, mime, size, remainingMs };
 }
 
 function matches(type: ShareMime, binary: string) {

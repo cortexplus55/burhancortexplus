@@ -102,7 +102,7 @@ jobs:
         run: npx cap sync ios
       - name: Simülatör için derle (imzasız)
         run: |
-          xcodebuild \
+          xcodebuild -quiet \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Debug \
@@ -114,7 +114,7 @@ jobs:
       - name: Ana ekran widget'ı uygulamaya gömüldü mü?
         run: test -d ios/build/Build/Products/Debug-iphonesimulator/App.app/PlugIns/CortexWidgetExtension.appex
       - name: Temiz ios simülatöründe açılış
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           bash scripts/mobile/boot-check.sh ios
       - uses: actions/upload-artifact@v4

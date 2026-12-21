@@ -5,6 +5,29 @@ cd "$(dirname "$0")/../.."
 app=app.cortexplus.mobile
 out="${RUNNER_TEMP:-$PWD}/mobile-boot"
 mkdir -p "$out"
+# Ağ ve soğuk simülatör gecikmesini izleyip önceki boş kareyi de tanı için sakla.
+check_screen() {
+  local name="$1" started="$2" file="$out/$1.png" attempt status
+  for ((attempt=1; attempt<=10; attempt++)); do
+    if [[ "$name" == android-* ]]; then
+      adb shell pidof "$app" >/dev/null
+      adb exec-out screencap -p > "$file"
+    else
+      xcrun simctl io "$device" screenshot "$file"
+    fi
+    echo "$name: $((SECONDS-started)) sn"
+    if node scripts/mobile/check-cover.cjs "$file"; then
+      return 0
+    else
+      status=$?
+      if [[ "$status" != 1 ]]; then return "$status"; fi
+    fi
+    if [[ "$attempt" == 1 ]]; then cp "$file" "$out/$name-initial.png"; fi
+    sleep 4
+  done
+  echo "::error::Karşılama görünmedi ($name)"
+  return 1
+}
 case "${1:?android veya ios gerekli}" in
   android)
     sdk="${ANDROID_HOME:?Android SDK gerekli}"
@@ -55,16 +78,18 @@ case "${1:?android veya ios gerekli}" in
     adb shell wm size 720x1600
     adb shell wm density 320
     adb install android/app/build/outputs/apk/debug/app-debug.apk
+    started=$SECONDS
     adb shell am start -W -n "$app/.MainActivity"
-    sleep 16
+    sleep 8
     adb shell pidof "$app"
-    adb exec-out screencap -p >"$out/android-start.png"
+    check_screen android-start "$started"
     adb shell input keyevent KEYCODE_HOME
     sleep 2
+    started=$SECONDS
     adb shell am start -W -n "$app/.MainActivity"
     sleep 5
     adb shell pidof "$app"
-    adb exec-out screencap -p >"$out/android-resume.png"
+    check_screen android-resume "$started"
     ;;
   ios)
     product=ios/build/Build/Products/Debug-iphonesimulator/App.app
@@ -77,14 +102,16 @@ case "${1:?android veya ios gerekli}" in
     trap 'xcrun simctl shutdown "$device" || true; xcrun simctl delete "$device" || true' EXIT
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" "$product"
+    started=$SECONDS
     pid=$(xcrun simctl launch "$device" "$app" | awk 'END{print $NF}')
-    sleep 16
+    sleep 8
     [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" || exit 1
-    xcrun simctl io "$device" screenshot "$out/ios-start.png"
+    check_screen ios-start "$started"
     xcrun simctl terminate "$device" "$app"
+    started=$SECONDS
     xcrun simctl launch "$device" "$app"
     sleep 8
-    xcrun simctl io "$device" screenshot "$out/ios-reopen.png"
+    check_screen ios-reopen "$started"
     ;;
   *) exit 2 ;;
 esac

@@ -1,6 +1,7 @@
 package app.cortexplus.mobile;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.webkit.WebMessage;
 import android.webkit.WebResourceRequest;
@@ -48,9 +49,10 @@ final class OfflineStudyClient extends BridgeWebViewClient {
         // Hata sayfası eklenti köprüsü almıyor. Yalnız yerel sayfaya, hedef
         // köken kısıtıyla, şifreli kayıt. Java arayüzü eklemiyoruz.
         if (!LOCAL_PAGE.equals(url) || !LOCAL_PAGE.equals(view.getUrl())) return;
-        String encrypted = view.getContext()
-            .getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
-            .getString(STORAGE_KEY, null);
+        SharedPreferences storage = view.getContext().getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
+        String owner = storage.getString(STORAGE_KEY + ".owner", null);
+        if (owner == null || !owner.matches("[a-f0-9]{64}")) return;
+        String encrypted = storage.getString(STORAGE_KEY + "." + owner, null);
         if (encrypted == null || encrypted.length() > 165000 || !encrypted.startsWith("v1.")) return;
         view.postWebMessage(new WebMessage(encrypted), LOCAL_ORIGIN);
     }

@@ -198,6 +198,9 @@ async function signupGallery(page: Page, device: Device, goal: "genel" | "sinav"
     await expect(preview).toBeVisible();
     await shot("ornek-anlatim");
     await preview.getByRole("button", { name: "Hesabı göster" }).click();
+    const result = preview.locator(".fr-preview-result");
+    await expect(result).toHaveText("5 × 10 = 50 N");
+    await expect(result).toHaveCSS("opacity", "1");
     await shot("ornek-tahta");
     await preview.getByRole("button", { name: "Şimdi ben deneyeyim" }).click();
     await shot("ornek-kontrol");
@@ -235,6 +238,13 @@ async function signupGallery(page: Page, device: Device, goal: "genel" | "sinav"
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-row="grade"]')).toHaveCount(goal === "genel" ? 0 : 1);
   for (const key of ["age", "kvkk", "terms"]) await expect(sheet.locator(`[data-row="${key}"]`)).toBeVisible();
+  // Daire 18px. Metni de içeren etiketin tamamı dokunma hedefidir.
+  const ageChoices = sheet.locator("label.cp-age-choice");
+  expect(await ageChoices.count()).toBeGreaterThanOrEqual(2);
+  for (const choice of await ageChoices.all()) {
+    const target = await choice.boundingBox();
+    expect(target && Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+  }
   await shot(`${goal}-form`);
   // Sabit panelin iç kaydırmasını fullPage yakalamaz. Düğmeye kadar kaydır, başvuruyu gönderme.
   const email = sheet.getByRole("button", { name: "E-posta ile devam et" });

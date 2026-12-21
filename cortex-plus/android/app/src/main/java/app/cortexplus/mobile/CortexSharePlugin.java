@@ -153,6 +153,7 @@ public final class CortexSharePlugin extends Plugin {
                 result.put("id", id);
                 result.put("mime", mime);
                 result.put("size", file.length());
+                result.put("remainingMs", Math.max(0L, expiry - SystemClock.elapsedRealtime()));
             }
             call.resolve(result);
         });

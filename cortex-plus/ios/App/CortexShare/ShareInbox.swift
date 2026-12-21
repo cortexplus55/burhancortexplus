@@ -6,6 +6,9 @@ struct ShareInbox {
     let id: String
     let mime: String
     let size: Int
+    let expiresAt: Int64
+
+    static let lifetime: Int64 = 600_000
 
     static let pdfLimit = 50 * 1024 * 1024
     static let photoLimit = 15 * 1024 * 1024
@@ -32,7 +35,7 @@ struct ShareInbox {
             let parts = url.lastPathComponent.split(separator: ".")
             let types = ["pdf": "application/pdf", "jpg": "image/jpeg"]
             guard current == nil, parts.count == 3,
-                let created = Int64(parts[0]), (0..<600_000).contains(now - created),
+                let created = Int64(parts[0]), (0..<lifetime).contains(now - created),
                 let uuid = UUID(uuidString: String(parts[1])), let type = types[url.pathExtension],
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0,
                 size <= (type == "application/pdf" ? pdfLimit : photoLimit)
@@ -40,7 +43,7 @@ struct ShareInbox {
                 try? fm.removeItem(at: url)
                 continue
             }
-            current = ShareInbox(file: url, id: uuid.uuidString, mime: type, size: size)
+            current = ShareInbox(file: url, id: uuid.uuidString, mime: type, size: size, expiresAt: created + lifetime)
         }
         return current
     }

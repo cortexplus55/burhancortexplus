@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   SHARE_DRAFT_EVENT, sharedDraft, sharedItem, type ShareItem,
 } from "@/lib/platform/native-share-inbox";
@@ -39,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   document.documentElement.classList.remove("cx-locked");
@@ -48,6 +49,7 @@ describe("paylaşılan belge yalnızca yerel taslağa girer", () => {
   it("kimlik, biçim ve gerçek dosya boyutu denetlenir", () => {
     expect(sharedItem({ ...item, name: "başka.pdf", path: "/test" })).toEqual(item);
     for (const change of [
+      { remainingMs: 0 }, { remainingMs: 600_001 }, { remainingMs: NaN },
       { id: "../file" }, { mime: "text/html" }, { mime: "image/svg+xml" }, { mime: "toString" },
       { size: 0 }, { size: NaN }, { size: 1.5 }, { size: 50 * 1024 * 1024 + 1 },
       { size: 15 * 1024 * 1024 + 1, mime: "image/jpeg" },
@@ -125,6 +127,29 @@ describe("paylaşılan belge yalnızca yerel taslağa girer", () => {
     expect(mocks.bridge.read).not.toHaveBeenCalled();
   });
 
+  it("dokuzuncu dakikada ilk kez görülen paylaşımın yalnız bir dakikası kalır", async () => {
+    vi.useFakeTimers();
+    mocks.bridge.peek.mockResolvedValue({ ...item, remainingMs: 60_000 });
+    await act(async () => { render(<NativeShareInbox />); });
+    expect(screen.getByText("Taslakta önizle")).toBeTruthy();
+    mocks.bridge.peek.mockResolvedValue(null);
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+    expect(screen.getByText("Taslakta önizle")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.queryByText("Taslakta önizle")).toBeNull();
+    expect(mocks.bridge.read).not.toHaveBeenCalled();
+  });
+
+  it("eski köprü okuma sırasında süresi dolan dosyayı yeniden denetleyip gizler", async () => {
+    render(<NativeShareInbox />);
+    const button = await screen.findByText("Taslakta önizle");
+    mocks.bridge.peek.mockResolvedValue(null);
+    mocks.bridge.read.mockRejectedValueOnce(new Error("expired"));
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByText("Taslakta önizle")).toBeNull());
+    expect(mocks.bridge.discard).not.toHaveBeenCalled();
+  });
+
   it("web tarayıcısında köprü çalışmaz", () => {
     mocks.native = false;
     render(<NativeShareInbox />);
@@ -142,6 +167,7 @@ describe("yerel paylaşım hedefleri", () => {
     expect(entry).toContain("FLAG_GRANT_READ_URI_PERMISSION");
     expect(entry).toContain("checkUriPermission");
     expect(entry).toContain("SystemClock.elapsedRealtime()");
+    expect(entry).toContain('result.put("remainingMs"');
     expect(read("android/app/src/main/java/app/cortexplus/mobile/MainActivity.java")).toContain("registerPlugin(CortexSharePlugin.class)");
   });
 
@@ -158,6 +184,7 @@ describe("yerel paylaşım hedefleri", () => {
     expect(project.match(/PRODUCT_BUNDLE_IDENTIFIER = app\.cortexplus\.mobile\.share;/g)).toHaveLength(2);
     expect(project.match(/ShareInbox.swift in Sources \*\//g)).toHaveLength(4);
     expect(project).toContain("CortexSharePlugin.swift in Sources");
+    expect(read("ios/App/App/CortexSharePlugin.swift")).toContain('"remainingMs": remaining');
     expect(ext).not.toMatch(/UIApplication|URLSession|URLRequest/);
     expect(ext).toContain("completeFileProtection");
   });

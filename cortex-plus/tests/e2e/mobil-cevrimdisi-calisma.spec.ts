@@ -15,10 +15,10 @@ async function localPages(page: Page) {
     if (location.search !== "?bridge") return;
     Object.assign(window, { Capacitor: {
       async nativePromise(plugin: string, operation: string, options: {key: string; value?: string}) {
-        if (plugin !== "Preferences" || options.key !== "cp.study.offline.v1") throw Error("Beklenmeyen çağrı");
-        if (operation === "set") sessionStorage.setItem("cipher", options.value!);
-        if (operation === "remove") sessionStorage.removeItem("cipher");
-        return { value: sessionStorage.getItem("cipher") };
+        if (plugin !== "Preferences" || !/^cp\.study\.offline\.v1\.(owner|[a-f0-9]{64})$/.test(options.key)) throw Error("Beklenmeyen çağrı");
+        if (operation === "set") sessionStorage.setItem(options.key, options.value!);
+        if (operation === "remove") sessionStorage.removeItem(options.key);
+        return { value: sessionStorage.getItem(options.key) };
       },
     } });
   });
@@ -30,7 +30,8 @@ test("Çevrimdışı kayıtlar · parolayla kaydet, bağlantısız aç, kartı �
   await localPages(page);
   await context.setOffline(true);
   await page.evaluate(async (src) => {
-    const { openOfflineStudy } = await import(src);
+    const { openOfflineStudy, bindOfflineOwner } = await import(src);
+    await bindOfflineOwner("student-a");
     openOfflineStudy({ entry: { kind: "cards", title: "Tekrar", cards: [
       { front: "Ön yüz", back: "Arka yüz" }, { front: "Son soru", back: "Son yanıt" },
     ] } });
@@ -40,7 +41,21 @@ test("Çevrimdışı kayıtlar · parolayla kaydet, bağlantısız aç, kartı �
   await page.getByRole("button", { name: "Telefona kaydet" }).click();
   await expect(page.getByText("Telefona kaydedildi.")).toBeVisible();
   await page.getByRole("button", { name: "Kapat" }).click();
-  await page.getByRole("button", { name: "Çevrimdışı çalış" }).click();
+  // A'nın oturumu form dışından kapanırsa B'ye sıfırlama düğmesi ya da A'nın kaydı gelmez.
+  await page.evaluate(async (src) => {
+    const { bindOfflineOwner, openOfflineStudy } = await import(src);
+    await bindOfflineOwner(null);
+    await bindOfflineOwner("student-b");
+    openOfflineStudy({ entry: { kind: "summary", title: "Yeni çalışma", lines: ["Yeni"] } });
+  }, "./offline-study.js");
+  await expect(page.getByLabel("Yeni çevrimdışı parola")).toBeVisible();
+  await expect(page.getByText("Parolamı unuttum")).toHaveCount(0);
+  await page.evaluate(async (src) => {
+    const { clearOfflineStudy, bindOfflineOwner, openOfflineStudy } = await import(src);
+    await clearOfflineStudy();
+    await bindOfflineOwner("student-a");
+    openOfflineStudy();
+  }, "./offline-study.js");
   await page.getByPlaceholder("Çevrimdışı parola", { exact: true }).fill(phrase);
   await page.getByRole("button", { name: "Kayıtlarımı aç" }).click();
   await page.getByText("2 kart · Tekrar").click();
@@ -51,14 +66,14 @@ test("Çevrimdışı kayıtlar · parolayla kaydet, bağlantısız aç, kartı �
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Çevrimdışı çalış" }).click();
+  await page.evaluate(async (src) => { (await import(src)).openOfflineStudy(); }, "./offline-study.js");
   await expect(page.getByText("2 kart · Tekrar")).toHaveCount(0);
   await page.getByPlaceholder("Çevrimdışı parola", { exact: true }).fill(phrase);
   await page.getByRole("button", { name: "Kayıtlarımı aç" }).click();
   await page.getByRole("button", { name: "Sil · Tekrar" }).click();
   await page.getByRole("button", { name: "Evet, sil" }).click();
   await expect(page.getByText("Telefondaki kopya silindi.")).toBeVisible();
-  expect(await page.evaluate(() => sessionStorage.getItem("cipher"))).toBeNull();
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual(["cp.study.offline.v1.owner"]);
 });
 
 test("Android köprüsüz açılış · yalnız şifreli özet gelir ve içerik metin olarak gösterilir", async ({ page, context }) => {
