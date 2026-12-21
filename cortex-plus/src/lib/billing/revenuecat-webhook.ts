@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { STORE_CONSUMABLES, STORE_PRODUCTS } from "@/lib/billing/store-products";
+import { isGoPassReceipt, STORE_CONSUMABLES, STORE_PRODUCTS, type StorePurchaseKind } from "@/lib/billing/store-products";
 import { STORE_TRIAL_DAYS, STORE_TRIAL_PLAN_SLUG } from "@/lib/credits/config";
 
 /**
@@ -51,7 +51,7 @@ export type RevenueCatEvent = {
   tax_percentage?: number | null;
 };
 
-export type StoreProductKind = "subscription" | "consumable";
+export type StoreProductKind = StorePurchaseKind;
 
 export type StoreEventPlan =
   | { kind: "ignore"; reason: string }
@@ -145,11 +145,15 @@ export function storeUserId(event: RevenueCatEvent): string | null {
 }
 
 /** Google Play abonelik kimliği `plus_monthly:aylik` gibi temel plan ekiyle gelir; ek atılır. */
-export function storeProductFor(productId: string | null | undefined): { slug: string; kind: StoreProductKind } | null {
+export function storeProductFor(productId: string | null | undefined, eventType?: unknown): { slug: string; kind: StoreProductKind } | null {
   const id = productId?.split(":")[0]?.trim();
   if (!id) return null;
   const subscription = STORE_PRODUCTS.find((product) => product.productId === id);
-  if (subscription) return { slug: subscription.slug, kind: "subscription" };
+  // Aynı kimlikle gelen eski abonelik bildirimlerini ve iadelerini koru.
+  if (subscription) return {
+    slug: subscription.slug,
+    kind: isGoPassReceipt({ product_id: productId, type: eventType }) ? "pass" : "subscription",
+  };
   const consumable = STORE_CONSUMABLES.find((product) => product.productId === id);
   if (consumable) return { slug: consumable.slug, kind: "consumable" };
   return null;
@@ -168,7 +172,7 @@ export function storePayloadHash(eventId: string): string {
 
 export function planRevenueCatEvent(event: RevenueCatEvent, now: number = Date.now()): StoreEventPlan {
   if (event.type === "TEST") return { kind: "ignore", reason: "test" };
-  const product = storeProductFor(event.product_id);
+  const product = storeProductFor(event.product_id, event.type);
   const userId = storeUserId(event);
 
   if (PURCHASE_TYPES.has(event.type)) {

@@ -1,0 +1,25 @@
+.cx-share-inbox {
+  position: fixed;
+  z-index: 142;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  inset-inline: 12px;
+  margin-inline: auto;
+  max-width: 380px;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 14px 16px;
+  border: 1px solid var(--cx-border-subtle, #393840);
+  border-radius: var(--cx-radius-xl, 28px);
+  background: var(--cx-bg-1, #16151a);
+  color: var(--cx-text-primary, #fff);
+  font-size: 15px;
+  line-height: 1.35;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 28%);
+}
+.cx-share-inbox p { margin: 3px 0 0; color: var(--cx-text-secondary, #c3c2ce); font-size: 13px; }
+.cx-share-inbox button { min-height: 44px; border-radius: 999px; font-weight: 600; }
+.cx-share-dismiss { display: grid; place-items: center; width: 44px; }
+.cx-share-open { grid-column: 1 / -1; background: #fff; color: #101014; }
+.cx-share-open:disabled { opacity: .7; }

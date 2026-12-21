@@ -4,15 +4,22 @@
  */
 
 let handler: (() => boolean) | null = null;
+let overlay: (() => boolean) | null = null;
+
+/** Açık ekranın geri davranışını değiştirmeden, üstteki geçici paneli önce kapat. */
+export function interceptNativeOverlay(next: () => boolean): () => void {
+  overlay = next;
+  return () => { if (overlay === next) overlay = null; };
+}
 
 export function setNativeBackHandler(next: (() => boolean) | null): void {
   handler = next;
 }
 
 export function runNativeBackHandler(): boolean {
-  if (!handler) return false;
   try {
-    return handler();
+    if (overlay?.()) return true;
+    return handler?.() ?? false;
   } catch {
     return false;
   }

@@ -20,6 +20,7 @@ import {
   type StudioDocument,
   type StudioSourceMode,
 } from "@/components/learning/studio/studio-setup";
+import { OfflineSave } from "@/components/native/offline-study";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
   EXPLAIN_TOO_SHORT_MESSAGE,
@@ -263,6 +264,10 @@ export function ExplainStudio({
           <p className="text-sm leading-relaxed text-[var(--cs-muted)]">
             <RichBody text={review.summary} inline />
           </p>
+
+          {review.summary.trim() ? (
+            <OfflineSave entry={{ kind: "summary", title: topic || "Anlatım özeti", lines: [review.summary] }} />
+          ) : null}
 
           {review.gaps.length ? (
             <section>

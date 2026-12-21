@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser, type ApiContext } from "@/lib/api/guards";
 import { storeOrderId, storeProductFor } from "@/lib/billing/revenuecat-webhook";
+import { GO_PASS, isGoPassReceipt } from "@/lib/billing/store-products";
 import { storeBillingFor } from "@/lib/billing/store-billing-config";
 import { matchesStoreReceipt, trialReceipt } from "@/lib/billing/store-receipt";
 import { planCredits, STORE_TRIAL_PLAN_SLUG, TOPUP_PACKS } from "@/lib/credits/config";
@@ -13,7 +14,7 @@ const schema = z.object({
   transactionId: z.string().max(128).regex(/^[A-Za-z0-9._-]+$/),
 }).strict();
 
-type State = "pending" | "subscription" | "credits" | "trial" | "refunded";
+type State = "pass" | "pending" | "subscription" | "credits" | "trial" | "refunded";
 type Input = z.infer<typeof schema>;
 type Identity = Input & { store: string };
 
@@ -50,7 +51,10 @@ async function readStatus(ctx: ApiContext, platform: NativePlatform, { productId
   const product = storeProductFor(productId);
   const order = storeOrderId(transactionId);
   if (!product || !order) return reply("pending");
-  const since = new Date(Date.now() - RECENT_PAYMENT_WINDOW_MS).toISOString();
+  // Go geri yüklemesinde iki saatten eski bir işlem de geçerli olabilir.
+  // Yalnız tam eşleşen fiş, kredi ve hâlâ etkin olan aynı dönem kabul edilir.
+  const pass = productId === GO_PASS.productId;
+  const since = new Date(Date.now() - (pass ? GO_PASS.periodDays * 86_400_000 : RECENT_PAYMENT_WINDOW_MS)).toISOString();
   const payment = await service.from("payments").select("id, plan_id, status, plans!inner(slug), refunds(id)")
     .eq("user_id", userId).eq("beneficiary_user_id", userId).eq("merchant_oid", order)
     .eq("plans.slug", product.slug).gte("created_at", since).maybeSingle();
@@ -69,6 +73,7 @@ async function readStatus(ctx: ApiContext, platform: NativePlatform, { productId
   if (!matchesStoreReceipt(webhook.data?.raw_payload, identity)) return reply("pending");
   if (row.status === "refunded") return reply("refunded");
   if (row.refunds.length) return reply("pending");
+  if (pass && !isGoPassReceipt(webhook.data?.raw_payload)) return reply("pending");
 
   // finalize_paytr_payment hak satırını siparişle birlikte yazar. Kredi farkı sıfır
   // olabilen dönem yenilemelerinde de teslim edilen miktar "amount" sütunundadır.
@@ -88,7 +93,7 @@ async function readStatus(ctx: ApiContext, platform: NativePlatform, { productId
     .eq("plan_id", row.plan_id).eq("status", "active").eq("cancel_at_period_end", false)
     .eq("current_period_end", meta.expires_at).maybeSingle();
   if (sub.error) return reply("pending", 503);
-  return reply(sub.data ? "subscription" : "pending");
+  return reply(sub.data ? (pass ? "pass" : "subscription") : "pending");
 }
 
 export async function POST(request: Request) {

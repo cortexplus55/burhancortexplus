@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { notifyReviewChanged } from "@/lib/mobile/review-changed";
 import { BookmarkPlus, Check, Sparkles } from "lucide-react";
 import { Markdown } from "@/components/markdown";
 import "@/styles/chat-teaching.css";
@@ -32,6 +33,7 @@ export function RememberCard({ items }: { items: string[] }) {
         setMessage(data.error ?? "Şu an eklenemedi; biraz sonra yeniden dene.");
         return;
       }
+      if (data.added) notifyReviewChanged();
       setState("done");
       setMessage(
         (data.added ?? 0) > 0

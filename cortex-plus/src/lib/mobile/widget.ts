@@ -15,6 +15,7 @@ export const WIDGET_PAYLOAD_VERSION = 1;
 /** Uygulamanın widget'a yazdığı veri. Alan adları yerel kodla aynı (Android SharedPreferences, iOS App Group). */
 export type WidgetPayload = {
   v: typeof WIDGET_PAYLOAD_VERSION;
+  reviewDueOn?: string;
   prepId: string | null;
   prepTitle: string | null;
   /** "YYYY-MM-DD"; sınavı geçmiş ya da tarihsiz hazırlıkta null. */
@@ -112,6 +113,7 @@ export function normalizeWidgetPayload(input: unknown): WidgetPayload | null {
     prepId: typeof raw.prepId === "string" && /^[0-9a-f-]{8,64}$/i.test(raw.prepId) ? raw.prepId : null,
     prepTitle: text(raw.prepTitle, 80),
     examDate: day(raw.examDate),
+    ...(day(raw.reviewDueOn) ? { reviewDueOn: day(raw.reviewDueOn)! } : {}),
     streak: Number.isFinite(streak) && streak > 0 ? Math.min(9999, Math.floor(streak)) : 0,
     lastActiveDay: day(raw.lastActiveDay),
     nextStepTitle: text(raw.nextStepTitle, 90),
@@ -130,6 +132,7 @@ export type WidgetView =
   | { kind: "signedOut" }
   | {
       kind: "ready";
+      reviewReady?: boolean;
       prepId: string | null;
       prepTitle: string | null;
       /** Sınava kalan gün; sınav yoksa (ya da geçtiyse) null. 0 = bugün. */
@@ -147,6 +150,7 @@ export type WidgetView =
 /** Widget bugün ne çizer? Yerel kodun karar tablosu; `today` telefonun İstanbul günü. */
 export function widgetView(payload: WidgetPayload | null, today: string): WidgetView {
   if (!payload) return { kind: "signedOut" };
+  const review = !payload.prepId && !!payload.reviewDueOn && payload.reviewDueOn <= today;
   const yesterday = addDays(today, -1);
   const studiedToday = payload.lastActiveDay === today;
   const streak = payload.lastActiveDay === today || payload.lastActiveDay === yesterday ? payload.streak : 0;
@@ -162,8 +166,9 @@ export function widgetView(payload: WidgetPayload | null, today: string): Widget
     daysLeft: left != null && left >= 0 ? left : null,
     studiedToday,
     streak,
-    nextStepTitle: payload.nextStepTitle,
-    nextStepMeta: payload.nextStepMeta,
+    ...(review ? { reviewReady: true } : {}),
+    nextStepTitle: review ? "Tekrar zamanı" : payload.nextStepTitle,
+    nextStepMeta: review ? "Kartlarını aç" : payload.nextStepMeta,
     weekDots,
     todayIndex,
   };
@@ -171,6 +176,7 @@ export function widgetView(payload: WidgetPayload | null, today: string): Widget
 
 /** Widget'a dokununca açılan uygulama yolu: hazırlık varsa onun sayfası, yoksa ana ekran. */
 export function widgetPath(view: WidgetView): string {
+  if (view.kind === "ready" && view.reviewReady) return "/tekrar";
   return view.kind === "ready" && view.prepId ? `/deneme-sinavlari/${view.prepId}` : "/ogretmen";
 }
 

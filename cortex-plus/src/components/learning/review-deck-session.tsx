@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { triggerHaptic } from "@/lib/platform/native";
+import { notifyReviewChanged } from "@/lib/mobile/review-changed";
 import { ArrowRight, Check, RotateCcw, X } from "lucide-react";
 import { Icon3D } from "@/components/ui/icon-3d";
 import { Markdown } from "@/components/markdown";
@@ -31,6 +33,7 @@ export function ReviewDeckSession({
 
   async function answer(knew: boolean) {
     if (!card) return;
+    if (index === cards.length - 1) void triggerHaptic("success");
     if (knew) setKnewCount((count) => count + 1);
     setRevealed(false);
     setIndex((value) => value + 1);
@@ -41,6 +44,7 @@ export function ReviewDeckSession({
         body: JSON.stringify({ cardId: card.id, knew }),
       });
       if (!res.ok) setFailedSaves((count) => count + 1);
+      else notifyReviewChanged();
     } catch {
       setFailedSaves((count) => count + 1);
     }
@@ -69,7 +73,7 @@ export function ReviewDeckSession({
   if (!card) {
     return (
       <div className="rd">
-        <div className="rd-empty">
+        <div className="rd-empty" data-finished role="status">
           <Icon3D name="yildiz" size={88} />
           <h1>Bu tur bitti</h1>
           <p>
@@ -134,7 +138,10 @@ export function ReviewDeckSession({
           </button>
         </div>
       ) : (
-        <button type="button" className="rd-primary rd-reveal" onClick={() => setRevealed(true)}>
+        <button type="button" className="rd-primary rd-reveal" onClick={() => {
+          void triggerHaptic("light");
+          setRevealed(true);
+        }}>
           Cevabı göster
         </button>
       )}

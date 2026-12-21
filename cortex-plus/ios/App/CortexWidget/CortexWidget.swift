@@ -37,6 +37,7 @@ enum CortexWidgetCopy {
 // MARK: - Veri
 
 struct CortexWidgetPayload: Decodable {
+    let reviewDueOn: String?
     let prepId: String?
     let prepTitle: String?
     let examDate: String?
@@ -48,7 +49,7 @@ struct CortexWidgetPayload: Decodable {
     let weekStart: String
 
     private enum Keys: String, CodingKey {
-        case prepId, prepTitle, examDate, streak, lastActiveDay, nextStepTitle, nextStepMeta, weekDots, weekStart
+        case reviewDueOn, prepId, prepTitle, examDate, streak, lastActiveDay, nextStepTitle, nextStepMeta, weekDots, weekStart
     }
 
     init(from decoder: Decoder) throws {
@@ -64,6 +65,7 @@ struct CortexWidgetPayload: Decodable {
             }
             return raw
         }
+        reviewDueOn = day(.reviewDueOn)
         prepId = text(.prepId, 64)
         prepTitle = text(.prepTitle, 80)
         examDate = day(.examDate)
@@ -185,7 +187,11 @@ struct CortexWidgetState {
         } else {
             daysLeft = nil
         }
-        if let title = payload.nextStepTitle {
+        let review = payload.prepId == nil && (payload.reviewDueOn.map { $0 <= today } ?? false)
+        if review {
+            nextTitle = "Tekrar zamanı"
+            nextMeta = "Kartlarını aç"
+        } else if let title = payload.nextStepTitle {
             nextTitle = title
             nextMeta = payload.nextStepMeta ?? ""
         } else if payload.prepId != nil {
@@ -199,7 +205,9 @@ struct CortexWidgetState {
         if studied { week[todayIndex] = true }
         dots = week
         // Dokununca o hazırlık (uygulamanın bağlantı yolu, appUrlPath aynı adresi okur).
-        if let prep = payload.prepId {
+        if review {
+            url = URL(string: "app.cortexplus.mobile://tekrar")
+        } else if let prep = payload.prepId {
             url = URL(string: "app.cortexplus.mobile://deneme-sinavlari/\(prep)")
         } else {
             url = URL(string: "app.cortexplus.mobile://ogretmen")

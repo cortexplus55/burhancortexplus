@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OfflineOpen } from "./offline-study";
 import { WifiOff } from "lucide-react";
 import { triggerHaptic } from "@/lib/platform/native";
 
@@ -29,9 +30,10 @@ export function OfflineBar() {
   }
 
   return (
-    <div className="cx-offline-bar" role="alert" data-offline-bar>
+    <div className="cx-offline-bar cp-off-options" role="alert" data-offline-bar>
       <WifiOff className="cx-offline-icon" aria-hidden />
       <span className="cx-offline-text">Bağlantı koptu — tekrar dene</span>
+      <OfflineOpen />
       <button type="button" className="cx-offline-retry" onClick={() => void retry()} disabled={checking}>
         {checking ? "Deneniyor…" : "Tekrar dene"}
       </button>

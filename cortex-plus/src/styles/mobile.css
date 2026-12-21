@@ -2416,3 +2416,36 @@ html:not(.cx-native) .cxm-askbar[data-placement="shell"] {
   font-size: 13px;
   font-weight: 500;
 }
+
+/* Dokunuş ilk karede görünür. Görünümde yer ayırmaz ve kaydırmayı engellemez. */
+@media (max-width: 767px) {
+  .cxm-first :is(button, a), .cxm-continue, .cxm-strip-box {
+    touch-action: manipulation;
+  }
+
+  .cxm-first :is(button, a):focus-visible,
+  .cxm-continue:focus-visible, .cxm-strip-box:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  .cxm-first-card[aria-busy="true"] .cxm-first-actions {
+    opacity: 0.7;
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  html:not([data-calm]) .cp-sor-root:not([data-calm]) :is(.cxm-first-row, .cxm-first-camera, .cxm-first-pick, .cxm-continue):active {
+    scale: 0.982;
+    transition: scale 90ms ease-out;
+  }
+
+  html:not([data-calm]) .cp-sor-root:not([data-calm]) .cxm-focus[data-switched] h2 {
+    animation: cxm-change-focus 180ms var(--cx-ease-settle, ease-out);
+  }
+}
+
+@keyframes cxm-change-focus {
+  from { transform: translateY(4px); opacity: 0.72; }
+  to { transform: none; opacity: 1; }
+}

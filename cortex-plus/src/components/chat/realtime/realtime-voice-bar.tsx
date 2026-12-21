@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
@@ -98,7 +98,7 @@ export type RealtimeVoiceBarProps = {
   teacherFace?: boolean;
   onTranscript: (turn: TranscriptUpdate) => void;
   onEnded: (result: RealtimeEndResult) => void;
-  /** Yalnız yazma alanını geri getirebilen sohbetler için, görüşme başlamadan önce. */
+  /** Yazma alanını geri getirebilen sohbetlerde önizleme veya bağlantı hatasından dönüş. */
   onContinueWriting?: (result: RealtimeEndResult) => void;
   onUpgrade?: () => void;
   onBoardCard?: (card: BoardCard) => void;
@@ -441,9 +441,12 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   };
 
   const openTyping = () => {
-    setExpanded(false);
-    setTyping(true);
-    window.setTimeout(() => typeRef.current?.focus(), 0);
+    // iOS klavyeyi yalnızca "Yazı" dokunuşunun içinde odaklanınca açar.
+    flushSync(() => {
+      setExpanded(false);
+      setTyping(true);
+    });
+    typeRef.current?.focus();
   };
 
   const upgrade = () => {
@@ -685,7 +688,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             Uygulama ayarlarını aç
           </button>
         ) : null}
-        {write && (problem === "mic_missing" || problem === "mic_denied") ? (
+        {write && (problem === "mic_missing" || problem === "mic_denied" || problem === "network" || problem === "failed") ? (
           <button type="button" className="cx-rv-cta cx-brand" onClick={write}>
             Yazıyla devam et
           </button>

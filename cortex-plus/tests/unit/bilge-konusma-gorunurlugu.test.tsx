@@ -29,6 +29,45 @@ function call(tutor: Partial<RealtimeTutorController>, props: Partial<CallScreen
 }
 
 describe("sesli görüşme dökümü", () => {
+  it("ilk genel görüşmede örnek soru verir, eski konuşmayı veya seçili kaynağı gölgelemez", () => {
+    const preview = {
+      selection: "ready" as const, cost: "15 kredi / dk", detail: "Başlamadan kredi düşmez.", onStart: vi.fn(),
+    };
+    const initial = { preview, sourceLabel: "Genel" };
+    const { rerender } = render(call({ status: "idle" }, initial));
+    expect(screen.getByText(/Fotosentezi günlük hayattan/)).toBeTruthy();
+    rerender(call({ status: "idle" }, { ...initial, previousMessages: [{ role: "user", content: question }] }));
+    expect(screen.queryByText(/Fotosentezi günlük hayattan/)).toBeNull();
+    expect(screen.getByText(question)).toBeTruthy();
+    rerender(call({ status: "idle" }, { ...initial, sourceLabel: "Fizik" }));
+    expect(screen.queryByText(/Fotosentezi günlük hayattan/)).toBeNull();
+    expect(preview.onStart).not.toHaveBeenCalled();
+  });
+
+  it("tahta duyulan adımı izler, öğrenci yukarı kaydırınca okuduğu satırda kalır", () => {
+    const { rerender } = render(call({ status: "thinking" }, { lines: ask.lines }));
+    const panel = screen.getByRole("complementary", { name: "Ders tahtası" });
+    Object.defineProperties(panel, { scrollHeight: { value: 400 }, clientHeight: { value: 100 } });
+    rerender(call({ status: "speaking" }, { lines: answer }));
+    expect(panel.scrollTop).toBeGreaterThan(0);
+    expect(panel.textContent).not.toContain(teacher.upcoming);
+    panel.scrollTop = 40;
+    fireEvent.scroll(panel);
+    const next = applyCallUpdate(answer, { ...teacher, text: reply + " " + teacher.upcoming, upcoming: "" }, ask.userIds);
+    rerender(call({ status: "speaking" }, { lines: next.lines }));
+    expect(panel.scrollTop).toBe(40);
+    expect(panel.textContent).toContain(teacher.upcoming);
+  });
+
+  it("kesme tuşunu basılı tutmak yeni sözü bir daha kesmez", () => {
+    const interrupt = vi.fn();
+    render(call({ status: "speaking", interrupt }));
+    const stop = screen.getByRole("button", { name: "Sözünü kes" });
+    fireEvent.keyDown(stop, { key: "Enter" });
+    fireEvent.keyDown(stop, { key: "Enter", repeat: true });
+    expect(interrupt).toHaveBeenCalledOnce();
+  });
+
   it("ses algılama, canlı metin ve kesinleşen söz aynı öğrencinin tek balonunda kalır", () => {
     const speaking = { getListeningState: () => "speech" as const };
     const { rerender } = render(call(speaking));

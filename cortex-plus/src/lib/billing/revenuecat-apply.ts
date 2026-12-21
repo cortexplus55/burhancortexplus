@@ -135,7 +135,7 @@ async function storeSale(service: SupabaseClient, event: RevenueCatEvent, userId
     .select("raw_payload, processed_at, payload_hash").eq("merchant_oid", orderId).eq("status", "success").maybeSingle();
   if (receiptError) return { status: "retry", detail: "receipt_read_failed" };
   const raw = receipt?.raw_payload;
-  const product = storeProductFor(typeof raw?.product_id === "string" ? raw.product_id : null);
+  const product = storeProductFor(typeof raw?.product_id === "string" ? raw.product_id : null, raw?.type);
   if (!receipt || (!pending && !receipt.processed_at) || !product ||
       !matchesStoreReceipt(raw, { productId: event.product_id, transactionId: event.transaction_id,
         store: event.store, environment: event.environment }) ||
@@ -177,10 +177,10 @@ async function existingPurchase(service: SupabaseClient, event: RevenueCatEvent,
   if (payment.status === "refunded") return { status: "processed", detail: "already_refunded", userId: plan.userId };
   const { data, error } = await service.from("credit_ledger").select("amount, metadata")
     .eq("user_id", plan.userId).eq("idempotency_key", `paytr:${plan.orderId}`)
-    .eq("entry_type", plan.productKind === "subscription" ? "period_grant" : "topup_grant").maybeSingle();
+    .eq("entry_type", plan.productKind !== "consumable" ? "period_grant" : "topup_grant").maybeSingle();
   if (error) return { status: "retry", detail: "grant_read_failed" };
   const meta = data?.metadata;
-  const expected = plan.productKind === "subscription" ? planCredits(plan.slug) : TOPUP_PACKS.find(p => p.slug === plan.slug)?.credits;
+  const expected = plan.productKind !== "consumable" ? planCredits(plan.slug) : TOPUP_PACKS.find(p => p.slug === plan.slug)?.credits;
   if (!expected || data?.amount !== expected || meta?.payment_id !== payment.id || meta.merchant_oid !== plan.orderId ||
       meta.beneficiary !== plan.userId || meta.plan !== plan.slug) {
     return purchaseReview(service, event, plan, "grant_mismatch");
@@ -366,7 +366,7 @@ export async function applyRevenueCatEvent(
     const target = await planIdFor(service, product.slug);
     if (target === "error") return { status: "retry", detail: "plan_read_failed" };
     if (!target || target.id !== payment.plan_id) return { status: "ignored", detail: "plan_mismatch" };
-    if (product.kind === "subscription") {
+    if (product.kind !== "consumable") {
       // Okuma ile iade arasında yeni bir dönem başlayabilir. Yalnız dönem sahipliğini kilit altında
       // sınayan SQL, eski iadeyi güncel paketten düşmeden kaydedebilir. Boş çağrı ödeme içermez.
       const { data, error } = await service.rpc("apply_payment_refund", {
@@ -425,6 +425,9 @@ export async function applyRevenueCatEvent(
   } else {
     const sale = await storeSale(service, event, plan.userId, orderId);
     if ("status" in sale) return sale;
+    // İade yukarıda özgün siparişle ele alındı. Tek seferlik Go satışına
+    // abonelik iptali, yeniden açma veya erken sona erme uygulanamaz.
+    if (sale.product.kind === "pass") return { status: "ignored", detail: "not_subscription" };
     if (sale.payment.status !== "paid" || sale.product.slug !== plan.slug || sale.payment.plan_id !== target.id) {
       return { status: "ignored", detail: "payment_mismatch" };
     }

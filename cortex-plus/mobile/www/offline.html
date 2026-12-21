@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="./offline-study.css" />
     <title>Bağlantı koptu · Cortex Plus</title>
     <style>
       :root {
@@ -53,6 +54,7 @@
         font-size: 16px;
         font-weight: 600;
       }
+      #study { background: #1c1c20; border: 1px solid #ffffff30; }
       button:focus-visible {
         outline: 2px solid #22d3ee;
         outline-offset: 3px;
@@ -64,11 +66,28 @@
       <h1>Bağlantı koptu</h1>
       <p>Cortex Plus internete ulaşamadı. Wi-Fi ya da mobil verini kontrol edip yeniden dene.</p>
       <button type="button" id="retry">Tekrar dene</button>
+      <button type="button" id="study" hidden>Çevrimdışı çalış</button>
     </main>
     <script>
       document.getElementById("retry").addEventListener("click", function () {
         window.location.href = "https://cortexplus.app/ogretmen";
       });
+    </script>
+    <script type="module">
+      import { openOfflineStudy } from "./offline-study.js";
+      const study = document.getElementById("study");
+      // iOS'ta yerel dosya da Preferences köprüsüne ulaşır. Android'de hata
+      // sayfası köprüsüzdür, yerel dinleyiciden yalnız şifreli kopyayı alır.
+      if (window.Capacitor?.nativePromise) {
+        study.hidden = false;
+        study.onclick = () => openOfflineStudy();
+      } else {
+        window.addEventListener("message", (event) => {
+          if (event.source || typeof event.data !== "string" || !event.data.startsWith("v1.")) return;
+          study.hidden = false;
+          study.onclick = () => openOfflineStudy({ snapshot: event.data });
+        });
+      }
     </script>
   </body>
 </html>

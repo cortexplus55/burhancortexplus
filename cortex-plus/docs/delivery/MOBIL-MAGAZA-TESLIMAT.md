@@ -39,16 +39,15 @@ değişkenidir ya da yerel imzalama anahtarıdır.
 
 | Ürün kimliği | Tür | Fiyat | Ne verir |
 |---|---|---|---|
-| `sinav_haftasi` | Otomatik yenilenen abonelik, **haftalık** | ₺349 | 350 Paket Kredisi / 7 gün |
+| `sinav_haftasi` | **Go**, tek seferlik, otomatik yenilenmez | ₺349 | 350 Paket Kredisi / 7 gün |
 | `plus_monthly` | Otomatik yenilenen abonelik, **aylık** | ₺599 | 600 Paket Kredisi / ay |
 | `sigma_monthly` | Otomatik yenilenen abonelik, **aylık** | ₺1.999 | 2.200 Paket Kredisi / ay |
 | `ek_kredi_200` | Tüketilebilir (Consumable / uygulama içi ürün) | ₺199 | 200 Ek Kredi (süresiz) |
 | `ek_kredi_600` | Tüketilebilir | ₺599 | 600 Ek Kredi (süresiz) |
 
-- **Google Play:** abonelikler "Abonelikler" altında; her birine bir temel plan (ör. `aylik`, `haftalik`, otomatik
-  yenilenen). Kimlik `plus_monthly:aylik` gibi gelir; sunucu eki atar.
-- **App Store:** üç abonelik **tek abonelik grubunda** ("Cortex Plus"), seviye sırası Sigma > Plus > Sınav Haftası
-  (yükseltme/düşürme Apple'ın kuralıyla). Ek Kredi "Consumable".
+- **Google Play** tarafında Go için tek seferlik, yeniden satın alınabilen ürün kullanılır. İki aylık aboneliğin her biri için aylık bir temel plan tanımlanır. Kimlik örneği `plus_monthly:aylik`.
+- **App Store** tarafında Go yedi günlük, yenilenmeyen bir üründür. Aylık abonelikler aynı grupta, Ek Kredi ise tüketilebilir ürün olarak tanımlanır.
+- **Go ürün türü** her iki mağazada da doğrulanmalıdır. Uygulama yalnızca `NON_SUBSCRIPTION` kategorisindeki `CONSUMABLE` veya `NON_RENEWABLE_SUBSCRIPTION` türünü kabul eder. Eski kimlik yalnızca yenilenen bir aboneliğe bağlıysa bu ürünle ödeme başlatılmaz. Mevcut satın alma geçmişini veya eski hakları değiştirmeden eşlemeyi doğrulayın.
 - **RevenueCat:** iki mağazayı bağla; ürünleri içe aktar; entitlement gerekmez (plan ve kredi sunucuda yazılıyor).
   Webhook adresi: `https://cortexplus.app/api/webhooks/revenuecat`, Authorization header = `REVENUECAT_WEBHOOK_SECRET`.
 - Mağazalardaki fiyat ve açıklama web planlarıyla aynı tutulur (`plans` tablosu). Mağaza payı (%15–30) mağazadan
@@ -139,6 +138,8 @@ Apple / Google kayıt yükünü bırakır ve `/kayit/tamamla` dönüşüyle aç�
 
 ## 7a. Sandbox doğrulama listesi (satın alma açılmadan önce, cihazda)
 
+Deneme bildirimlerini üretimden ayrı bir Supabase projesine yönlendirin. Test ortamında `REVENUECAT_ALLOW_SANDBOX=1`, `REVENUECAT_SANDBOX_PROJECT_REF` ve bu kimliğe ait `NEXT_PUBLIC_SUPABASE_URL` birlikte doğrulanır. Üretim sunucusu `SANDBOX` işlemlerini kabul etmez.
+
 Her satır App Store Sandbox ve Google Play lisans test hesabıyla, **cihazda** yeşil olmadan `MOBILE_STORE_BILLING`
 açılmaz. Kanıt: `/admin` kokpit (Mağaza denemesi kartı, ödemeler), `/admin/kullanicilar/<hesap>` (abonelik, cüzdan,
 işlem geçmişinde `subscription.store_*` / `payment.store_*`), RevenueCat panelindeki olay geçmişi.
@@ -151,7 +152,10 @@ işlem geçmişinde `subscription.store_*` / `payment.store_*`), RevenueCat pane
 | 4 | Denemeden ücretliye geçiş (Sandbox'ta hızlı yenileme) | `payments`'ta `RC…` satırı, **600 Paket Kredisi** (60'ın üstüne değil, yenilenir), kokpitte "Ücretliye geçen" +1; "ücretsize dönersin" bildirimi **gitmez** |
 | 5 | Bitişten ~24 saat önce | Uygulama içi + telefon bildirimi ve e-posta "Plus denemen yarın bitiyor" (gece 22:00–08:00 değil), bir kez |
 | 6 | İkinci bir deneme (aynı hesap, mağaza yeniden sunarsa) | Abonelik açılır, deneme kredisi **yazılmaz** (hesap başına bir kez) |
-| 7 | Sınav Haftası satın alma | 350 Paket Kredisi, `RC…` ödeme satırı |
+| 7 | Go satın alma | `NON_RENEWING_PURCHASE` bildirimiyle tek `RC…` işlemi ve 350 Paket Kredisi. Yedi gün sonunda otomatik ücret alınmaz. |
+| 7a | Go için yanlış ürün türü veya eksik mağaza fiyatı | İşlem düğmesi kapalı kalır. Satın alma penceresi açılmaz. |
+| 7b | Etkin Go satın alımını geri yükleme | Yalnız aynı hesabın eşleşen işlem, fiş, dönem ve kredi kaydı onaylanır. Yeni kredi yazılmaz. |
+| 7c | Go iadesi ve aynı bildirimin tekrarı | Aynı işlem için yalnız bir iade uygulanır. Yeni dönemin hakları korunur. |
 | 8 | Sigma satın alma | 2.200 Paket Kredisi |
 | 9 | Ek Kredi 200 ve 600 | Ek Kredi'ye 200 / 600 (süresiz), Paket Kredisi değişmez |
 | 10 | "Satın Alımları Geri Yükle" (yeni kurulum / başka cihaz) | Planı olan hesapta "geri yüklendi", olmayanda "bulunamadı" |

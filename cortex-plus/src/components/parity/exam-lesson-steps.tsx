@@ -4,6 +4,9 @@ import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text"
 import { feedback } from "@/lib/feedback/feedback";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
 import { Listen } from "./lesson-listen";
+import { LessonRevisit } from "./lesson-revisit";
+import { OfflineSave } from "@/components/native/offline-study";
+import { lessonRevisit, markRevisit, type RevisitItem, type RevisitMarks } from "@/lib/learning/lesson-revisit";
 import { useLocalNotebookVoice, useNotebookVoice } from "./live-notebook/notebook-voice";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1073,6 +1076,7 @@ const CRAM_SHEET_NAME_TITLE = "Sınav Sabahı Kağıdı";
 
 // Yalnız bu sekmede, etkin denemenin aynı üretimine dönülür. Sunucu bitişte yeniden notlar.
 type LessonPosition = {
+  revisit?: RevisitMarks;
   readingOpener?: boolean;
   index: number;
   preface: boolean;
@@ -1103,6 +1107,7 @@ function readPosition(key?: string): LessonPosition | null {
 
 export function ExamLessonSteps({
   positionKey,
+  onRevisit,
   finishLabel,
   guided,
   lesson,
@@ -1128,6 +1133,8 @@ export function ExamLessonSteps({
   stepMotion = false,
 }: {
   positionKey?: string;
+  /** Yalnız ders yolunda. Kapanış önerisi aynı oturumda kalır, puanlamaya eklenmez. */
+  onRevisit?: (items: RevisitItem[]) => void;
   finishLabel?: string;
   /** One authorized screen at a time. The existing practice checkpoint owns the
    * answer, progression and return address. It has no exam reward or estimate. */
@@ -1323,6 +1330,7 @@ export function ExamLessonSteps({
   const [advancing, setAdvancing] = useState(false);
   // Kıvılcım girilen adıma bağlı: o adımın başında durur, geri dönülünce görünmez.
   const [spark, setSpark] = useState<{ text: string | null; token: number; forIndex: number }>({ text: null, token: 0, forIndex: -1 });
+  const [revisit, setRevisit] = useState<RevisitMarks>(position?.revisit ?? {});
   /** Yanlış cevaplanan bölümlerin sırası — tekrar kuyruğunu bunlar doğurur. */
   const [missed, setMissed] = useState<number[]>(position?.missed ?? []);
   const [lessonAnswers, setLessonAnswers] = useState<Record<string, LessonCheckAnswer>>(position?.lessonAnswers ?? {});
@@ -1438,14 +1446,14 @@ export function ExamLessonSteps({
       return;
     }
     const snapshot: LessonPosition = {
-      index, readingOpener, preface: briefAuto, missed, lessonAnswers, retryAnswers, serverRetries, picked, written, solutionShown,
+      index, readingOpener, preface: briefAuto, revisit, missed, lessonAnswers, retryAnswers, serverRetries, picked, written, solutionShown,
       gradeResult: revealed && !ungradable ? gradeResult : null,
     };
     try {
       sessionStorage.setItem(positionKey, JSON.stringify(snapshot));
       sessionStorage.removeItem(positionKey + ":opener");
     } catch { /* Gizli sekmede depolama kapalı olabilir. */ }
-  }, [positionKey, building, grading, steps.length, index, readingOpener, briefAuto, missed, lessonAnswers, retryAnswers,
+  }, [positionKey, building, grading, steps.length, index, readingOpener, briefAuto, revisit, missed, lessonAnswers, retryAnswers,
       serverRetries, picked, written, solutionShown, revealed, ungradable, gradeResult]);
 
   const counter = lessonStepCounter({ index, writtenSteps: base.length, building, lockedTotal: lockedTotalRef.current });
@@ -1455,6 +1463,12 @@ export function ExamLessonSteps({
 
   const step = steps[Math.min(index, steps.length - 1)];
   const last = index >= steps.length - 1;
+  // Aynı kavramın yalnızca açılmış anlatımını ve örneğini kullan. Yarım kalan
+  // adımın kontrolü, notu ve sırası bu kısa okuma sırasında değişmez.
+  const recap = useMemo(
+    () => onRevisit && !guided && !building ? lessonRevisit(play, revisit) : [],
+    [onRevisit, guided, building, play, revisit],
+  );
   // Canlı Defter: anlatım ve kapanış adımları yazılır; önsöz, tekrar kapısı ve bekleme kartı yazılmaz.
   const liveTypeable = liveOn && (step.kind === "section" || step.kind === "summary");
   // Yeni sayfayı yazım kancasından önce hizala. Bekleme kartı aynı sıra numarasında
@@ -1585,6 +1599,22 @@ export function ExamLessonSteps({
     if (text) setSpark((previous) => ({ text, token: previous.token + 1, forIndex: nextIndex }));
   }
 
+  async function finishLesson() {
+    if (advancing || grading) return;
+    setAdvancing(true);
+    // Kayıt düşerse ya da asılı kalırsa düğme kilitli kalmasın; çift kaydı `finish` kendisi engeller.
+    const unlock = window.setTimeout(() => setAdvancing(false), ADVANCE_UNLOCK_MS);
+    try {
+      onRevisit?.(recap);
+      await onFinish?.(missed, lessonAnswers, retryAnswers);
+    } catch {
+      // Hata bildirimi `onFinish`in işi; burada yalnız kilit açılır.
+    } finally {
+      window.clearTimeout(unlock);
+      setAdvancing(false);
+    }
+  }
+
   async function next() {
     // Bekleme kartında ilerlenmez: sıradaki kavram gelince kart onun yerini alır.
     if (step.kind === "building" || advancing) return;
@@ -1594,20 +1624,7 @@ export function ExamLessonSteps({
       setReadingOpener(true);
       return;
     }
-    if (last) {
-      setAdvancing(true);
-      // Kayıt düşerse ya da asılı kalırsa düğme kilitli kalmasın; çift kaydı `finish` kendisi engeller.
-      const unlock = window.setTimeout(() => setAdvancing(false), ADVANCE_UNLOCK_MS);
-      try {
-        await onFinish?.(missed, lessonAnswers, retryAnswers);
-      } catch {
-        // Hata bildirimi `onFinish`in işi; burada yalnız kilit açılır.
-      } finally {
-        window.clearTimeout(unlock);
-        setAdvancing(false);
-      }
-      return;
-    }
+    if (last) return finishLesson();
     sparkFor(step, index + 1);
     go(index + 1);
   }
@@ -1723,6 +1740,9 @@ export function ExamLessonSteps({
         setGradeResult(result);
         if (result.unmeasured) return;
         recordAnswer();
+        if (onRevisit && rawCheck) {
+          setRevisit(prev => markRevisit(prev, sectionIndex, rawCheck.prompt, result, step.kind === "retry"));
+        }
         // Oyunlaştırma (5 Aralık 2026): doğruda kısa ton, yanlışta tek alçak nota; kısmen doğruda ses yok.
         if (result.correct) feedback("correct");
         else if (!result.half) feedback("wrong");
@@ -1927,6 +1947,7 @@ export function ExamLessonSteps({
                 headingLevel={2}
                 live={liveOn}
               />
+              {recap.length > 0 && (!check || hasVerdict) ? <LessonRevisit items={recap} language={language} /> : null}
             </div>
             <div className="als-dialog-foot">
               <button type="button" className="als-cta" onClick={() => setBriefOpen(false)}>
@@ -2217,6 +2238,9 @@ export function ExamLessonSteps({
                   </ul>
                 </LiveWords>
               ) : null}
+              {!guided && !building && step.points.length > 0 ? (
+                <OfflineSave entry={{ kind: "summary", title: play.title, lines: step.points }} />
+              ) : null}
               {step.next.length ? (
                 <>
                   {step.points.length ? (
@@ -2502,6 +2526,9 @@ export function ExamLessonSteps({
         />
       ) : null}
 
+      {recap.length > 0 && (step.kind === "review-gate" || (step.kind === "summary" && !missed.length)) ? (
+        <LessonRevisit items={recap} language={language} />
+      ) : null}
       {guided?.tools}
       {guided ? guided.action : check && (gradeResult?.unmeasured || (revealed && ungradable)) ? (
         <div className="als-feedback" role="status">
@@ -2547,6 +2574,12 @@ export function ExamLessonSteps({
           {!advancing ? <CtaArrow direction="enter" /> : null}
         </button>
       )}
+
+      {step.kind === "review-gate" && onRevisit && onFinish && !guided && !building ? (
+        <button type="button" className="als-secondary !min-h-11" disabled={advancing} onClick={finishLesson}>
+          Tekrar sorularını çözmeden bitir
+        </button>
+      ) : null}
 
       {last && "qualityReport" in lesson && Array.isArray(lesson.qualityReport) && lesson.qualityReport.length ? (
         <details className="als-quality">

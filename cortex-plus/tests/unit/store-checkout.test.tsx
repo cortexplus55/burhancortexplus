@@ -8,7 +8,7 @@ import { storeConsumableOffers, storeOffersFromPlans } from "@/lib/billing/store
 import { STORE_PURCHASE_COPY } from "@/lib/platform/native-purchases";
 
 const h = vi.hoisted(() => ({
-  buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
+  buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
@@ -17,7 +17,7 @@ vi.mock("@/lib/credits/wallet-store", () => ({ refreshCredits: h.credit }));
 vi.mock("@/lib/platform/native-purchases", async original => ({
   ...await original<typeof import("@/lib/platform/native-purchases")>(),
   ensureStorePurchases: h.ensure, buyStoreProduct: h.buy, restoreStorePurchases: h.restore,
-  storePriceStrings: async () => ({}), storeTrialDays: async () => 3,
+  storePriceStrings: h.prices, storeTrialDays: async () => 3,
 }));
 
 const offers = storeOffersFromPlans([{ slug: "plus-aylik", price_try: 59900, active: true }]);
@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", request);
   h.buy.mockResolvedValue({ transactionId });
   h.ensure.mockResolvedValue(true);
+  h.prices.mockResolvedValue({});
   h.restore.mockResolvedValue(true);
   h.credit.mockResolvedValue(undefined);
   h.status.mockImplementation(() => Response.json({ state: "pending" }));
@@ -306,4 +307,47 @@ it("işlem kimliği cihaz deposuna veya sunucu çıktısına taşınmaz", async 
   } finally {
     write.mockRestore();
   }
+});
+
+const go = storeOffersFromPlans([{ slug: "plus-haftalik", price_try: 34900, active: true }]);
+
+it.each(["ios", "android"] as const)("Go yalnız tek seferlik yerel fiyat ve doğrulanmış teslimle açılır · %s", async platform => {
+  h.prices.mockResolvedValue({ sinav_haftasi: "₺349,99" });
+  h.status.mockResolvedValueOnce(Response.json({ state: "subscription" }))
+    .mockResolvedValueOnce(Response.json({ state: "pass" }));
+  const view = render(<NativeSubscriptionScreen platform={platform} offers={go} currentPlan={null}
+    billing={{ live: true, apiKey: "test" }} userId={student} />);
+  expect(view.container.querySelector(".cx-store-buy")!.hasAttribute("disabled")).toBe(true);
+  await advance(0);
+  const button = view.getByRole("button", { name: "Go · ₺349,99 · tek seferlik" });
+  await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+  expect(h.prices).toHaveBeenCalledWith([{ productId: "sinav_haftasi", kind: "pass" }]);
+  expect(h.buy).toHaveBeenCalledWith("sinav_haftasi", "pass");
+  expect(h.buy).toHaveBeenCalledTimes(1);
+  expect(h.toast.success).not.toHaveBeenCalled();
+  await advance();
+  expect(h.toast.success).toHaveBeenCalledWith(STORE_PURCHASE_COPY.passDone);
+  expect(h.credit).toHaveBeenCalledOnce();
+});
+
+it.each([null, "Go"])("Go fiyatı eksikse veya başka paket açıksa satın alma başlamaz · %s", async currentPlan => {
+  if (currentPlan) h.prices.mockResolvedValue({ sinav_haftasi: "₺349" });
+  const view = render(<NativeSubscriptionScreen platform="ios" offers={go} currentPlan={currentPlan}
+    billing={{ live: true, apiKey: "test" }} userId={student} />);
+  await advance(0);
+  const button = view.container.querySelector(".cx-store-buy")!;
+  expect(button.hasAttribute("disabled")).toBe(true);
+  await act(async () => { fireEvent.click(button); });
+  expect(h.buy).not.toHaveBeenCalled();
+});
+
+it.each(["pass", "subscription", "credits", "refunded", "pending"])("Go geri yüklemesi hesap bakiyesini teslim saymaz · %s", async state => {
+  h.restore.mockResolvedValueOnce({ passTransaction: transactionId });
+  h.status.mockResolvedValueOnce(Response.json({ state }));
+  await start("restore", null);
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(h.status).toHaveBeenCalledWith({ productId: "sinav_haftasi", transactionId });
+  expect(h.status).toHaveBeenCalledTimes(1);
+  expect(h.toast.success).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
+  expect(h.credit).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
 });

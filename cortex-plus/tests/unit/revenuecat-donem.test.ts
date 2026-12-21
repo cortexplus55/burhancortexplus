@@ -364,3 +364,49 @@ describe("Hangi ödeme iade edilebilir?", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
+
+describe("Go tek seferlik dönem hakkı", () => {
+  const product_id = "sinav_haftasi";
+  function goSale() {
+    const f = fixture();
+    f.rows.plans[0].slug = "plus-haftalik";
+    f.grant.amount = 350;
+    f.grant.metadata.plan = "plus-haftalik";
+    f.payment.amount_try = 34900;
+    const original = event("NON_RENEWING_PURCHASE", { product_id });
+    f.sale.raw_payload = storedEventPayload(original);
+    f.sale.payload_hash = storePayloadHash(original.id);
+    return f;
+  }
+  it("deneme değildir, Ek Kredi yerine dönem hakkı olarak yalnızca bir kez işlenir", async () => {
+    const { apply, rpc } = goSale();
+    expect(planRevenueCatEvent(event("NON_RENEWING_PURCHASE", { product_id }))).toMatchObject({
+      kind: "purchase", slug: "plus-haftalik", productKind: "pass",
+    });
+    expect((await apply("NON_RENEWING_PURCHASE", { product_id })).detail).toBe("already_processed");
+    expect((await apply("NON_RENEWING_PURCHASE", { product_id, id: "resend" })).detail).toBe("already_processed");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("abonelik olayları Go süresini kesmez, yalnız asıl satışın korumalı iadesi bir kez uygulanır", async () => {
+    const { apply, sub, rpc, payment } = goSale();
+    for (const type of ["CANCELLATION", "UNCANCELLATION", "EXPIRATION"]) {
+      expect((await apply(type, { product_id, expiration_at_ms: Date.parse(until) })).detail).toBe("not_subscription");
+    }
+    expect(sub.cancel_at_period_end).toBe(false);
+    expect(sub.current_period_end).toBe(until);
+    expect((await apply("CANCELLATION", { product_id, cancel_reason: "CUSTOMER_SUPPORT" })).detail).toBe("refunded");
+    payment.status = "refunded";
+    expect((await apply("REFUND", { product_id })).detail).toBe("already_applied");
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenNthCalledWith(1, "apply_payment_refund", expect.objectContaining({ p_source: "schema_probe" }));
+    expect(rpc).toHaveBeenNthCalledWith(2, "apply_payment_refund", expect.objectContaining({ p_payment_id: "p", p_refund_kurus: 34900 }));
+  });
+
+  it("aynı kimlikteki önceki haftalık abonelikleri işlem türüyle korur", async () => {
+    const { sale, apply, sub } = goSale();
+    sale.raw_payload = storedEventPayload(event("INITIAL_PURCHASE", { product_id }));
+    expect((await apply("CANCELLATION", { product_id })).detail).toBe("cancel");
+    expect(sub.cancel_at_period_end).toBe(true);
+  });
+});

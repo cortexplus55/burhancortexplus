@@ -8,7 +8,7 @@ import { weekdayOf, type Weekday } from "@/lib/schedule/weekly-schedule";
   planı yeniden kurar (`src/lib/platform/native-reminders.ts`).
 
   Kurallar:
-  - "Uygulama içi bildirimler" kapalıysa ya da bitmemiş yolu olan hazırlık yoksa hatırlatma yok.
+  - "Uygulama içi bildirimler" kapalıysa ya da hazırlık, ders akşamı ve bekleyen tekrar yoksa hatırlatma yok.
   - Bugün çalışmışsa ya da bugünün saati geçtiyse ilk hatırlatma yarın.
   - Sınav günü ve sonrası hatırlatma yok; sınavdan önceki son 30 gün sınava kalan gün sayısıyla.
   - Saatler Türkiye saatiyle (UTC+3, yaz saati yok).
@@ -49,6 +49,7 @@ export type LocalReminderInput = {
   prep: { id: string; title: string | null; examDate: string | null } | null;
   studiedToday: boolean;
   classEves?: readonly ClassEve[];
+  reviewDueOn?: string | null;
 };
 
 const GENERAL_LINES: readonly { title: string; body: (prep: string) => string }[] = [
@@ -126,7 +127,7 @@ export function classEveMessage(day: string, classEves: readonly ClassEve[]): { 
 
 export function buildLocalReminderPlan(input: LocalReminderInput): LocalReminderPlan {
   const classEves = input.classEves ?? [];
-  if (!input.inAppNotifications || (!input.prep && !classEves.length)) return { enabled: false, items: [] };
+  if (!input.inAppNotifications || (!input.prep && !classEves.length && !input.reviewDueOn)) return { enabled: false, items: [] };
   const slot = STUDY_SLOTS.find((item) => item.hour === input.studyHour) ?? STUDY_SLOTS[1];
   const today = istanbulClock(input.now).day;
   const hh = String(slot.hour).padStart(2, "0");
@@ -142,8 +143,17 @@ export function buildLocalReminderPlan(input: LocalReminderInput): LocalReminder
       items.push({ id: LOCAL_REMINDER_ID_BASE + index, at: at.toISOString(), title: eve.title, body: eve.body, path: eve.path });
       continue;
     }
-    if (!input.prep) continue;
     if (index === 0 && input.studiedToday) continue;
+    if (!input.prep) {
+      // Sınavsız öğrenciye gerçek bir tekrarı geldiğinde tek hatırlatma. Ders akşamıyla çakışmaz.
+      if (input.reviewDueOn && day >= input.reviewDueOn && !items.some((item) => item.path === "/tekrar")) {
+        items.push({
+          id: LOCAL_REMINDER_ID_BASE + index, at: at.toISOString(),
+          title: "Tekrar zamanı", body: "Kartların hazır. Kısa bir tekrar yapalım mı?", path: "/tekrar",
+        });
+      }
+      continue;
+    }
     const message = localReminderMessage(day, input.prep.examDate, input.prep.title, index);
     // Sınav günü ve sonrası çalışma hatırlatması yok (ders akşamları kendi hazırlığının tarihine bakar).
     if (!message) continue;

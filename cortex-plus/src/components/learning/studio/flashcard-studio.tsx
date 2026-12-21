@@ -1,5 +1,6 @@
 "use client";
 
+import { OfflineSave } from "@/components/native/offline-study";
 import { useState } from "react";
 import { useDeckRequest } from "./use-deck-request";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
@@ -313,6 +314,9 @@ export function FlashcardStudio({
         onOpenChange={setPaywall}
         returnPath="/studio/flashcard"
       />
+      {(phase === "play" || phase === "results") && cards.length ? (
+        <OfflineSave entry={{ kind: "cards", title: title || "Çalışma kartları", cards }} />
+      ) : null}
     </StudioFrame>
   );
 }

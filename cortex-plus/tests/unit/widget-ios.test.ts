@@ -99,7 +99,8 @@ describe("iOS widget: Xcode projesi ve CI", () => {
     expect(configs.match(/CODE_SIGN_ENTITLEMENTS = CortexWidget\/CortexWidget\.entitlements;/g)?.length).toBe(2);
     expect(configs.match(/INFOPLIST_FILE = CortexWidget\/Info\.plist;/g)?.length).toBe(2);
     expect(configs).not.toMatch(/TARGETED_DEVICE_FAMILY = "?1,2"?;/);
-    expect(configs.match(/TARGETED_DEVICE_FAMILY = 1;/g)?.length).toBe(4);
+    // Ana uygulama, widget ve paylaşım uzantısının Debug ile Release ayarları.
+    expect(configs.match(/TARGETED_DEVICE_FAMILY = 1;/g)?.length).toBe(6);
   });
 
   it("uygulama uzantıyı derler ve gömer (Embed Foundation Extensions, hedef bağımlılığı)", () => {

@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { ExamLessonSteps } from "@/components/parity/exam-lesson-steps";
+import { LessonRevisit } from "@/components/parity/lesson-revisit";
+import { lessonRevisit, markRevisit, suggestSavedLesson, type RevisitMarks } from "@/lib/learning/lesson-revisit";
+import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
+
+afterEach(() => { cleanup(); sessionStorage.clear(); });
+
+const prompt = "Dört eş parçadan biri boyanırsa payda kaçtır?";
+const question = { type: "check", check: { type: "mcq", prompt, options: ["Dört", "Bir"] } } as const;
+const text = "Payda, bütünün kaç eş parçaya bölündüğünü gösterir.";
+const answer = "Bütün dört eş parçaya bölündüğü için payda dörttür.";
+const example = { prompt: "İki eş parçada payda kaçtır?", solution: "İki eş parça olduğundan payda ikidir." };
+const group = { heading: "Eş parçalar", concept: "Payda", source: { file: "not.pdf", page: 1 } };
+const lesson: PublicLessonV3 = { format: 3, title: "Kesirler", screens: [
+  { ...group, blocks: [{ type: "text", text }] },
+  { ...group, blocks: [{ type: "example", example }] },
+  { ...group, blocks: [{ type: "check", check: { ...question.check, options: [...question.check.options] } }] },
+] };
+const initial: RevisitMarks = markRevisit({}, 2, prompt, { correct: true, explanation: answer }, false);
+
+it("yalnız ölçülmüş kavramın önce gördüğü aynı kaynaklı anlatımını bulur", () => {
+  expect(lessonRevisit(lesson, initial)).toEqual([{ title: "Payda", prompt, status: "correct", text, example, reason: answer }]);
+  expect(lessonRevisit(lesson, {})).toEqual([]);
+  expect(lessonRevisit(lesson, markRevisit({}, 2, "Farklı bir soru", { correct: true }, false))).toEqual([]);
+  for (const other of [{ concept: "Başka kavram" }, { source: { file: "başka.pdf", page: 1 } }, { source: { file: "not.pdf", page: 2 } }]) {
+    const screens = [...lesson.screens];
+    screens[1] = { ...screens[1], ...other };
+    expect(lessonRevisit({ ...lesson, screens }, initial)[0]).toMatchObject({ text: "", example: undefined });
+  }
+});
+
+it("henüz açılmayan sorunun ardındaki metni ve sonraki örneği çekmez", () => {
+  const screens = [...lesson.screens];
+  screens[1] = { ...screens[1], blocks: [...screens[2].blocks, { type: "text", text: "Kapalı anlatım" }] };
+  screens.push(lesson.screens[1]);
+  expect(lessonRevisit({ ...lesson, screens }, initial)[0]).toMatchObject({ text, example: undefined });
+});
+
+it("ölçülmemiş cevap puan veya öneri üretmez, tekrarda ilk sorunun gerekçesi korunur", () => {
+  const missed = markRevisit({}, 2, prompt, { correct: false, explanation: answer }, false);
+  expect(markRevisit(missed, 2, prompt, { correct: false, unmeasured: true }, false)).toBe(missed);
+  expect(markRevisit({}, 2, prompt, { correct: true }, true)).toEqual({});
+  const repaired = markRevisit(missed, 2, "Tekrar sorusu", { correct: true, explanation: "Tekrar açıklaması" }, true);
+  expect(lessonRevisit(lesson, repaired)[0]).toMatchObject({ status: "recovered", reason: answer, prompt });
+});
+
+it("zorlanılan kavram ilk sıradadır, doğru yanıta da aynı yerden dönülebilir", () => {
+  const screens = [...lesson.screens, { ...lesson.screens[2], concept: "Pay" }];
+  const data = markRevisit(initial, 3, prompt, { correct: false, explanation: "İki kavramı ayır." }, false);
+  render(<LessonRevisit items={lessonRevisit({ ...lesson, screens }, data)} />);
+  fireEvent.click(screen.getByText("Zorlandığım yere dön"));
+  expect(screen.getByText(/Bu noktada zorlandın/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Yalnız bu ekranda" } });
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: 1 } });
+  expect(screen.getByText(/Emin değilsen/)).toBeTruthy();
+  expect(screen.queryByDisplayValue("Yalnız bu ekranda")).toBeNull();
+  expect(sessionStorage.length).toBe(0);
+  expect(screen.getByText(example.solution)).toBeTruthy();
+  fireEvent.click(screen.getByText("Tekrarı kapat"));
+  expect(screen.queryByText(example.solution)).toBeNull();
+});
+
+function mount(correct: boolean) {
+  const onFinish = vi.fn();
+  const onRevisit = vi.fn();
+  const grade = vi.fn().mockResolvedValue({ correct, explanation: answer });
+  const props = { lesson, onFinish, onRevisit, gradeCheck: grade, positionKey: "lesson:active" };
+  const { unmount } = render(<ExamLessonSteps {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+  expect(screen.queryByText(/emin değilim/i)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: correct ? /Dört/ : /Bir/ }));
+  return { onFinish, onRevisit, grade, props, unmount };
+}
+
+it("doğru ama emin değilim akışı tekrar notlandırma ve yeni kredi isteği yapmaz", async () => {
+  const { grade, onRevisit, onFinish, props, unmount } = mount(true);
+  await screen.findByText(/Harika/);
+  unmount();
+  render(<ExamLessonSteps {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+  await waitFor(() => expect(onRevisit).toHaveBeenCalledWith(lessonRevisit(lesson, initial)));
+  expect(onFinish).toHaveBeenCalledWith([], { 2: { pick: 0 } }, {});
+  render(<LessonRevisit items={onRevisit.mock.calls[0][0]} />);
+  fireEvent.click(screen.getByText("Doğru yaptım ama emin değilim"));
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getByText(example.solution)).toBeTruthy();
+  expect(grade).toHaveBeenCalledTimes(1);
+});
+
+it("tekrar kapısında anlatımı seçmek ilk yanlışı silmez ve tekrar yanıtı uydurmaz", async () => {
+  const { grade, onFinish } = mount(false);
+  await screen.findByText(/Yanlış/);
+  fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+  fireEvent.click(screen.getByText("Zorlandığım yere dön"));
+  expect(screen.getByText(example.solution)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Başla/ })).toBeTruthy();
+  fireEvent.click(screen.getByText("Tekrar sorularını çözmeden bitir"));
+  await waitFor(() => expect(onFinish).toHaveBeenCalledWith([2], { 2: { pick: 1 } }, {}));
+  expect(grade).toHaveBeenCalledTimes(1);
+});
+
+it("yeni test öncesi aynı konudan bitirilmiş son dersi seçer, ölçümsüz veya kilitli dersi önermez", () => {
+  const sessionMeta = { topicId: "kesirler" };
+  const intro = { id: "i", kind: "lesson", sortOrder: 1, status: "done", sessionMeta };
+  const more = { ...intro, id: "m", sortOrder: 2 };
+  const prior = { ...intro, id: "p", kind: "quiz", sortOrder: 3 };
+  const next = { ...prior, id: "n", sortOrder: 4, status: "ready" };
+  const nodes = [more, intro, prior, next];
+  const last = { nodeId: "p", pct: 60 };
+  expect(suggestSavedLesson(nodes, next, last)).toBe("m");
+  expect(suggestSavedLesson(nodes, next, { ...last, pct: 0 })).toBe("m");
+  for (const pct of [null, 75, 100, -1, NaN]) {
+    expect(suggestSavedLesson(nodes, next, { ...last, pct })).toBeNull();
+  }
+  for (const partial of [{ planLocked: true }, { status: "skipped" }, { status: "locked" }, { sessionMeta: { topicId: "farklı" } }]) {
+    expect(suggestSavedLesson([{ ...intro, ...partial }, prior], next, last)).toBeNull();
+  }
+  expect(suggestSavedLesson(nodes, { ...next, kind: "lesson" }, last)).toBeNull();
+  expect(suggestSavedLesson(nodes, { ...next, sessionMeta: { topicId: "" } }, last)).toBeNull();
+  expect(suggestSavedLesson(nodes, { ...next, planLocked: true }, last)).toBeNull();
+});

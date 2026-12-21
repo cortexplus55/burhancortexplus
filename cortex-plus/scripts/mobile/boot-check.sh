@@ -13,13 +13,32 @@ case "${1:?android veya ios gerekli}" in
     # Bu komutların tamamı yalnızca GitHub'ın tek kullanımlık emülatörüne uygulanır.
     image='system-images;android-35;google_apis;x86_64'
     sdkmanager "$image" "emulator" "platform-tools" >/dev/null
-    echo no | avdmanager create avd -n "$avd" -k "$image"
-    emulator -avd "$avd" -port 5580 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none >"$RUNNER_TEMP/emulator.log" 2>&1 &
-    emulator_pid=$!
-    export ANDROID_SERIAL=emulator-5580
-    trap 'adb emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true; avdmanager delete avd -n "$avd" >/dev/null || true' EXIT
-    timeout 120 adb wait-for-device
-    timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+    avdmanager create avd -n "$avd" -k "$image" --device pixel_6 <<<"no"
+    emulator -accel-check
+    export ANDROID_SERIAL=emulator-5554
+    adb start-server
+    log="$out/../emulator.log"
+    trap 'adb emu kill >/dev/null 2>&1 || true; avdmanager delete avd -n "$avd" >/dev/null || true' EXIT
+    # Yeni SDK yazılım motorunu kendi seçer. Eski sürümler için ikinci sürücüyle tekrar dene.
+    for gpu in software swiftshader_indirect; do
+      emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu "$gpu" -cores 2 -memory 2048 -no-snapshot-save >"$log" 2>&1 &
+      emulator_pid=$!
+      for ((i=0; i<100; i++)); do
+        kill -0 "$emulator_pid" 2>/dev/null || break
+        if [[ "$(timeout 6 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
+          ready=yes
+          break
+        fi
+        sleep 2
+      done
+      if [[ ${ready:-no} == yes ]]; then break; fi
+      tail -60 "$log"
+      adb devices
+      df -h "$HOME"
+      kill "$emulator_pid" 2>/dev/null || true
+      wait "$emulator_pid" || true
+    done
+    test "${ready:-no}" == yes
     adb shell input keyevent 82
     adb shell wm size 720x1600
     adb shell wm density 320

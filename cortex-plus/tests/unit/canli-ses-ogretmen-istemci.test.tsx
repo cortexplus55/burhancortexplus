@@ -376,17 +376,45 @@ describe("ses çubuğu", () => {
     expect(view.calls).toHaveLength(0);
   });
 
-  it("oturum sunucuda bittiyse (söz 409 session_gone) görüşme kapanır, konuşma yine gönderilir ve söylenir", async () => {
+  it("sesli oturum açılamadığında aynı sohbetten yazıyla devam edilebilir", async () => {
+    const view = makeVoiceClient({ create: { ok: false, code: "failed", message: "Bağlantı kurulamadı." }, createStatus: 503 });
+    const write = vi.fn(), ended = vi.fn();
+    render(<RealtimeVoiceBar fullscreen conversationId="sohbet" onTranscript={vi.fn()}
+      onContinueWriting={write} onEnded={ended} deps={view.deps} />);
+    const button = await screen.findByRole("button", { name: "Yazıyla devam et" });
+    expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
+    fireEvent.click(button);
+    expect(write).toHaveBeenCalledWith({ conversationId: "sohbet", seconds: 0, reason: "failed" });
+    expect(ended).not.toHaveBeenCalled();
+    expect(view.track.stop).toHaveBeenCalledOnce();
+    expect(view.calls).toHaveLength(1);
+  });
+
+  it("tam ekranda Yazı dokunuşuyla aynı anda yazma alanına geçer, yeni oturum açmaz", async () => {
+    const view = makeVoiceClient();
+    render(<RealtimeVoiceBar fullscreen onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
+    await waitFor(() => expect(view.turns()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Yazarak sor" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Yazarak sor" }));
+    expect(view.calls.filter(c => c.url.endsWith("/connected"))).toHaveLength(1);
+    expect(view.calls.some(c => c.url.endsWith("/end"))).toBe(false);
+  });
+
+  it("oturum sunucuda bittiyse (söz 409 session_gone) görüşme kapanır, kaydedilen sohbetten yazıyla devam edilir", async () => {
     const view = makeVoiceClient({
       turn: (request) => (request.kind === "greeting" ? undefined : { status: 409, body: { ok: false, code: "session_gone", message: "x" } }),
     });
-    const onEnded = vi.fn();
-    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={view.deps} />);
+    const onEnded = vi.fn(), write = vi.fn();
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} onContinueWriting={write} deps={view.deps} />);
     await waitFor(() => expect(view.turns()).toHaveLength(1));
     act(() => view.say());
     await waitFor(() => expect(view.calls.some((call) => call.url.endsWith("/end"))).toBe(true));
     expect(view.calls.find((call) => call.url.endsWith("/end"))!.body).toMatchObject({ reason: "watchdog" });
     expect(await screen.findByText(/Bağlantı koptu/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Yazıyla devam et" }));
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "conv-9", reason: "watchdog" }));
+    expect(view.calls.filter(c => c.url.endsWith("/end"))).toHaveLength(1);
+    expect(onEnded).not.toHaveBeenCalled();
   });
 
   it("dokunma hedefleri ≥ 44 px, Durdur 52 px; hareket azaltmada küre sabit", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { OfflineSave } from "@/components/native/offline-study";
 import { Button } from "@/components/ui/button";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { CtaArrow } from "@/components/ui/cta-arrow";
@@ -203,6 +204,7 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
           </button>
         ) : null}
         <FlashcardDeck title={open.title} cards={open.cards} />
+        <OfflineSave entry={{ kind: "cards", title: open.title, cards: open.cards }} />
       </div>
     );
   }

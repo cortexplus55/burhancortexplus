@@ -1,5 +1,8 @@
 "use client";
 
+import { DECK_CHANGED } from "@/lib/mobile/review-changed";
+import { consumeWidgetLaunch } from "@/lib/platform/widget-launch";
+import { NativeShareInbox } from "@/components/native/native-share-inbox";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -94,8 +97,10 @@ export function NativeBootstrap() {
           if (active) {
             const auth = consumeAuthReturn(launch?.url);
             const invite = consumeLaunchInvite(launch?.url, openedByEvent);
+            const widget = consumeWidgetLaunch(launch?.url, openedByEvent);
             if (auth) window.location.assign(auth);
             else if (invite) navigate(invite);
+            else if (widget) navigate(widget);
           }
         } catch {
           /* açılış adresi okunamazsa olay dinleyicisi yeter */
@@ -140,6 +145,19 @@ export function NativeBootstrap() {
     cleanups.push(() => window.removeEventListener(REMINDERS_CHANGED_EVENT, onRemindersChanged));
 
     // Bir etkinlik bitince (yıldız kazanıldı) widget'ın serisi, noktası ve sıradaki adımı hemen tazelenir.
+    let reviewTimer: number | undefined;
+    const refreshReview = () => {
+      window.clearTimeout(reviewTimer);
+      reviewTimer = window.setTimeout(() => {
+        void syncLocalReminders(true);
+        void syncWidget({ force: true });
+      }, 800);
+    };
+    window.addEventListener(DECK_CHANGED, refreshReview);
+    cleanups.push(() => {
+      window.clearTimeout(reviewTimer);
+      window.removeEventListener(DECK_CHANGED, refreshReview);
+    });
     const onActivity = () => void syncWidget({ force: true });
     window.addEventListener(STARS_CHANGED_EVENT, onActivity);
     cleanups.push(() => window.removeEventListener(STARS_CHANGED_EVENT, onActivity));
@@ -155,6 +173,7 @@ export function NativeBootstrap() {
       <NativeOfflineLayer />
       <NativePullRefresh />
       <NativeFirstRunGate />
+      <NativeShareInbox />
       <NativeUpdateGate />
       <NativeLockGate />
     </>

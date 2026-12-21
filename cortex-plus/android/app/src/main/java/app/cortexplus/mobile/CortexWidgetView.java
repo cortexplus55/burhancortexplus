@@ -169,7 +169,10 @@ final class CortexWidgetView {
 
         String nextTitle;
         String nextMeta;
-        if (data.nextStepTitle != null) {
+        if (data.reviewReady(today)) {
+            nextTitle = "Tekrar zamanı";
+            nextMeta = "Kartlarını aç";
+        } else if (data.nextStepTitle != null) {
             nextTitle = data.nextStepTitle;
             nextMeta = data.nextStepMeta != null ? data.nextStepMeta : "";
         } else if (data.prepId != null) {
@@ -254,7 +257,8 @@ final class CortexWidgetView {
     private static PendingIntent openIntent(Context context, CortexWidgetData data, int widgetId) {
         Intent intent;
         if (data != null) {
-            String path = data.prepId != null ? "/deneme-sinavlari/" + data.prepId : "/ogretmen";
+            String path = data.reviewReady(CortexWidgetData.today()) ? "/tekrar"
+                : data.prepId != null ? "/deneme-sinavlari/" + data.prepId : "/ogretmen";
             intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://cortexplus.app" + path), context, MainActivity.class);
         } else {
             intent = new Intent(context, MainActivity.class);

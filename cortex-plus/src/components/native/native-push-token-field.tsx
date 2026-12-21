@@ -6,6 +6,7 @@ import { storedPushToken } from "@/lib/platform/native-push";
 import { clearLocalReminders } from "@/lib/platform/native-reminders";
 import { clearCustomReminders } from "@/lib/platform/native-custom-reminders";
 import { logOutStorePurchases } from "@/lib/platform/native-purchases";
+import { clearOfflineStudy } from "../../../mobile/www/offline-study.js";
 import { clearWidget } from "@/lib/platform/native-widget";
 
 /**
@@ -40,6 +41,7 @@ export function NativePushTokenField() {
       void clearCustomReminders();
       // Ana ekran widget'ının verisi de (L-6): çıkıştan sonra widget "Cortex Plus'ı aç" der.
       void clearWidget();
+      void clearOfflineStudy();
       void logOutStorePurchases();
     };
     form.addEventListener("submit", clear);

@@ -56,6 +56,7 @@ export function LessonPlay({ life, listenFirst }: { life: NodeLifecycle; listenF
             plannedMinutes={activityMinutes}
             language={language}
             gradeCheck={attemptId ? gradeLessonCheck : undefined}
+            onRevisit={!life.preview && attemptId ? life.setLessonRevisitItems : undefined}
             onReexplain={reexplainStep}
             reexplainBadge={reexplainBadge}
             onFinish={(missed, lessonAnswers, retryAnswers) => {

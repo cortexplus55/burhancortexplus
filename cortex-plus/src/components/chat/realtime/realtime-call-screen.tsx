@@ -6,6 +6,7 @@ import { AudioLines, BookOpen, Camera, ChevronDown, ChevronRight, Keyboard, Mic,
 import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
+import { GENERAL_CONTEXT_LABEL } from "@/lib/mobile/teacher-context";
 import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
 import { lessonBoard, type LessonBoard } from "@/lib/tutor/realtime/live-board";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
@@ -123,9 +124,20 @@ function MicBars({ readLevels }: { readLevels: () => { input: number; output: nu
 // Tahta yanıt metninden önce, söz kabul edildiğinde açılır. Model kart üretmezse
 // öğretmenin gerçekten seslendirdiği adımlar tahtada kalır.
 function SpokenBoard({ board, waiting }: { board: LessonBoard; waiting: boolean }) {
+  // Soru uzunsa ilk adım ekranın altında kalabilir. Yalnızca seslendirilen
+  // adımları izle, öğrenci yukarı kaydırdıysa okuduğu yeri değiştirme.
+  const panel = useRef<HTMLElement>(null);
+  const follow = useRef(true);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (node && board.spoken && follow.current) node.scrollTop = node.scrollHeight;
+  }, [board.spoken]);
   const pieces = board.spoken.split(/(?<=[.!?])\s+/u).filter(Boolean);
   return (
-    <aside className="cx-call-board" aria-label="Ders tahtası" tabIndex={0}>
+    <aside className="cx-call-board" aria-label="Ders tahtası" tabIndex={0} ref={panel}
+      onScroll={({ currentTarget: node }) => {
+        follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 12;
+      }}>
       <p className="cx-call-board-kicker">TAHTA · SORU</p>
       <p className="cx-call-board-title">{board.question}</p>
       {pieces.length ? (
@@ -260,7 +272,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   const ringKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
-      if (canInterrupt) tutor.interrupt();
+      if (!event.repeat && canInterrupt) tutor.interrupt();
     }
   };
 
@@ -268,6 +280,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   const latest = previous.at(-1);
   const character = props.teacherFace && TEACHER_CHARACTERS.find((entry) => entry.name === props.characterName);
   if (preview) {
+    const firstQuestion = preview.selection === "ready" && !latest && props.sourceLabel === GENERAL_CONTEXT_LABEL;
     return typeof document === "undefined" ? null : createPortal(
       <div className="cx-call" data-state="preview" role="dialog" aria-modal="true" aria-label="Sesli öğretmen" onKeyDown={onKeyDown}>
         <header className="cx-call-top">
@@ -282,7 +295,9 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <p className="cx-call-tag">Mikrofon kapalı</p>
           <h2>{preview.selection === "pending" ? "Öğretmen seçimi yükleniyor" : props.characterName + " ile konuş"}</h2>
           <p>{preview.selection === "failed" ? "Hesap seçimi doğrulanamadı. Ses eşleşmezse görüşme başlamaz." :
-            (preview.selection === "ready" && preview.selectionNote) || "İstediğin konuyu sorabilir veya kaldığın dersten devam edebilirsin."}</p>
+            (preview.selection === "ready" && preview.selectionNote) ||
+            (firstQuestion ? "Örneğin “Fotosentezi günlük hayattan bir örnekle anlat” diyebilirsin." :
+              "İstediğin konuyu sorabilir veya kaldığın dersten devam edebilirsin.")}</p>
           <CallSource label={props.sourceLabel} />
           {latest && (
             <div className="cx-call-context">

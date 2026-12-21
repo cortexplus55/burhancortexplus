@@ -1,0 +1,57 @@
+package app.cortexplus.mobile;
+
+import android.content.Context;
+import android.net.Uri;
+import android.webkit.WebMessage;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+
+import com.getcapacitor.Bridge;
+import com.getcapacitor.BridgeWebViewClient;
+
+import java.io.IOException;
+
+/**
+ * Android'de server.url ayarlıyken Capacitor yalnız hata HTML'ini yerelden
+ * sunuyor. İki sabit eşlikçi dosya da paketten gelir. Diğer istekler ve tüm
+ * gezinme, hata ve yönlendirme kararları Capacitor'da kalır.
+ */
+final class OfflineStudyClient extends BridgeWebViewClient {
+    private static final Uri LOCAL_ORIGIN = Uri.parse("https://localhost");
+    private static final String LOCAL_PAGE = "https://localhost/offline.html";
+    private static final String STORAGE_KEY = "cp.study.offline.v1";
+
+    OfflineStudyClient(Bridge bridge) {
+        super(bridge);
+    }
+
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        String url = request.getUrl().toString();
+        boolean css = "https://localhost/offline-study.css".equals(url);
+        if (!css && !"https://localhost/offline-study.js".equals(url)) {
+            return super.shouldInterceptRequest(view, request);
+        }
+        String mime = css ? "text/css" : "application/javascript";
+        String path = css ? "public/offline-study.css" : "public/offline-study.js";
+        try {
+            return new WebResourceResponse(mime, "UTF-8", view.getContext().getAssets().open(path));
+        } catch (IOException unavailable) {
+            return new WebResourceResponse(mime, "UTF-8", null);
+        }
+    }
+
+    @Override
+    public void onPageFinished(WebView view, String url) {
+        super.onPageFinished(view, url);
+        // Hata sayfası eklenti köprüsü almıyor. Yalnız yerel sayfaya, hedef
+        // köken kısıtıyla, şifreli kayıt. Java arayüzü eklemiyoruz.
+        if (!LOCAL_PAGE.equals(url) || !LOCAL_PAGE.equals(view.getUrl())) return;
+        String encrypted = view.getContext()
+            .getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
+            .getString(STORAGE_KEY, null);
+        if (encrypted == null || encrypted.length() > 165000 || !encrypted.startsWith("v1.")) return;
+        view.postWebMessage(new WebMessage(encrypted), LOCAL_ORIGIN);
+    }
+}

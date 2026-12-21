@@ -1,3 +1,4 @@
+import { isGoPassReceipt } from "@/lib/billing/store-products";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
@@ -99,6 +100,7 @@ export async function loadStoreSubscriptionFor(service: SupabaseClient, userId: 
       .limit(1)
       .maybeSingle();
     const payload = (data as { raw_payload?: { store?: unknown } } | null)?.raw_payload;
+    if (isGoPassReceipt(payload)) return null;
     return { store: storeKindOf(payload?.store) };
   } catch {
     return { store: "unknown" };

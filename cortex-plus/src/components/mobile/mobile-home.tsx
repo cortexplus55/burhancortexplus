@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useContext, useId, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, Plus } from "lucide-react";
+import { triggerHaptic } from "@/lib/platform/native";
 import { AskBar } from "@/components/mobile/ask-bar";
 import { HomeSelectionContext } from "@/components/parity/home-selection";
 import {
@@ -55,7 +56,12 @@ export function MobileHome({
   );
   const prep = preps.find((row) => row.prepId === selectedId) ?? preps[0] ?? null;
 
+  const [switched, setSwitched] = useState(false);
   const select = (prepId: string) => {
+    if (prepId !== prep?.prepId) {
+      setSwitched(true);
+      void triggerHaptic("selection");
+    }
     setSelectedId(prepId);
     setFocusPrepCookieClient(prepId);
     const index = selection?.preps.findIndex((row) => row.id === prepId) ?? -1;
@@ -68,7 +74,7 @@ export function MobileHome({
         {prep ? (
           <>
             <ExamStrip items={items} selectedId={prep.prepId} onSelect={select} />
-            <PrepFocus prep={prep} />
+            <PrepFocus prep={prep} switched={switched} />
           </>
         ) : (
           (emptyState ?? null)
@@ -161,20 +167,20 @@ function ReadinessRing({ percent }: { percent: number }) {
   );
 }
 
-function PrepFocus({ prep }: { prep: HomePrep }) {
+function PrepFocus({ prep, switched }: { prep: HomePrep; switched: boolean }) {
   const title = twoToneTitle(prep.title);
   const [first] = prep.steps;
   const target = first?.href ?? prep.href ?? `/deneme-sinavlari/${prep.prepId}`;
   const percent = ringPercent(prep.readinessPct);
   return (
-    <section className="cxm-focus" aria-label={prep.title}>
+    <section className="cxm-focus" data-switched={switched || undefined} aria-label={prep.title}>
       <ReadinessRing percent={percent} />
       {percent === 0 ? (
         <p className="cxm-focus-hint">{EMPTY_RING_LINE}</p>
       ) : prep.subject ? (
         <p className="cxm-focus-label">{prep.subject}</p>
       ) : null}
-      <h2 className="cxm-focus-title">
+      <h2 key={prep.prepId} className="cxm-focus-title" aria-live="polite" aria-atomic="true">
         {title.muted ? <span className="cxm-focus-muted">{title.muted} </span> : null}
         {title.rest}
       </h2>
