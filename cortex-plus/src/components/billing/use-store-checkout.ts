@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { restoreAccountPurchases, restoreMessage, type RestoreOutcome } from "@/lib/billing/store-billing";
@@ -59,47 +59,72 @@ async function restorePlan(apiKey: string | null, userId: string | null): Promis
   return restoreAccountPurchases();
 }
 
-// Abonelik, deneme ve Ek Kredi aynı denetimi kullanır. İşlem kimliği ekrandan ayrılınca silinir.
+// Deneme teklifi ve mağaza aynı kullanıcı için tek işlem paylaşır. Ekran değişse de
+// işlem bu sayfanın belleğinde kalır. Fişi cihaza yazma, sunucuda oturumlar arasında paylaşma.
+type Checkout = { buying: string | null; restoring: boolean; pending: Order | null };
+const idle: Checkout = { buying: null, restoring: false, pending: null };
+const sessions = new Map<string | null, Checkout>();
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function current(userId: string | null) {
+  return sessions.get(userId) ?? idle;
+}
+
+function update(userId: string | null, checkout: Checkout) {
+  if (checkout.buying || checkout.restoring || checkout.pending) sessions.set(userId, checkout);
+  else sessions.delete(userId);
+  for (const notify of listeners) notify();
+}
+
 export function useStoreCheckout(apiKey: string | null, userId: string | null) {
   const router = useRouter();
   const lock = useRef<AbortController | null>(null);
-  const [active, setActive] = useState<{ userId: string | null; productId: string | null } | null>(null);
-  const buying = active?.userId === userId ? active.productId : null;
-  const restoring = active?.userId === userId && active.productId === null;
-  const [waiting, setWaiting] = useState<Order | null>(null);
-  const pending = waiting?.userId === userId ? waiting : null;
+  const checkout = useSyncExternalStore(subscribe, () => current(userId), () => idle);
+  const { buying, restoring, pending } = checkout;
+  // Eski bir "Tekrar kontrol et" olayı, başka ekranda sonuçlanan işlemden sonra satın alma başlatamaz.
+  function occupied() {
+    return checkout !== current(userId) || !!buying || restoring;
+  }
   useEffect(() => () => {
     lock.current?.abort();
     lock.current = null;
   }, [userId]);
 
   async function buy(productId: string, kind: StorePurchaseKind): Promise<boolean> {
-    if (!apiKey || !userId || lock.current || (pending && pending.productId !== productId)) return false;
+    if (!apiKey || !userId || occupied()) return false;
+    if (pending && (pending.productId !== productId || pending.kind !== kind || !pending.transactionId)) return false;
     const task = new AbortController();
     lock.current = task;
-    setActive({ userId, productId });
+    update(userId, { ...checkout, buying: productId });
+    let order = pending;
     try {
-      let order = pending;
       if (!order) {
         const ready = await ensureStorePurchases(apiKey, userId);
         if (task.signal.aborted) return false;
         const outcome = ready ? await buyStoreProduct(productId, kind) : "unavailable";
-        if (task.signal.aborted) return false;
         if (typeof outcome === "string") {
+          if (task.signal.aborted) return false;
           if (outcome === "cancelled") toast(STORE_PURCHASE_COPY.cancelled);
           else toast.error(outcome === "unavailable" ? STORE_PURCHASE_COPY.unavailable : STORE_PURCHASE_COPY.failed);
           return false;
         }
+        // Kapanmış ekranın mesajını bastır ama mağazanın sonradan döndürdüğü işlemi koru.
         order = { productId, kind, userId, transactionId: outcome.transactionId };
+        if (task.signal.aborted) return false;
       }
       toast(STORE_PURCHASE_COPY.processing);
       const state = await confirm(order, task.signal);
       if (task.signal.aborted) return false;
-      setWaiting(state === "pending" ? order : null);
       if (state === "pending") {
         toast(order.transactionId ? STORE_PURCHASE_COPY.pending : "Mağaza işlem numarası alınamadı.");
         return false;
       }
+      order = null;
       if (state === "refunded") {
         toast("Bu işlem iade edilmiş.");
         return false;
@@ -110,36 +135,33 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
       router.refresh();
       return true;
     } finally {
-      if (lock.current === task) {
-        lock.current = null;
-        setActive(null);
-      }
+      if (lock.current === task) lock.current = null;
+      update(userId, { ...idle, pending: order });
     }
   }
 
   async function restore(): Promise<boolean> {
-    if (lock.current) return false;
+    if (occupied()) return false;
     const task = new AbortController();
     lock.current = task;
-    setActive({ userId, productId: null });
+    update(userId, { ...checkout, restoring: true });
     try {
       const result = await restorePlan(apiKey, userId);
       if (task.signal.aborted) return false;
       const message = restoreMessage(result);
       if (result.kind === "failed") toast.error(message);
+      else if (result.kind === "active" && pending) toast(message + " Bekleyen siparişin henüz doğrulanmadı.");
       else if (result.kind === "active") toast.success(message);
       else toast(message);
       if (result.kind === "active") {
         void refreshCredits({ force: true });
         router.refresh();
-        return true;
+        return !pending;
       }
       return false;
     } finally {
-      if (lock.current === task) {
-        lock.current = null;
-        setActive(null);
-      }
+      if (lock.current === task) lock.current = null;
+      update(userId, checkout);
     }
   }
   return { buy, restore, buying, restoring, pending };

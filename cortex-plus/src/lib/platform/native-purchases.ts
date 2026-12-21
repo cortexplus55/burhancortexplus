@@ -49,14 +49,21 @@ export async function buyStoreProduct(productId: string, kind: StorePurchaseKind
     });
     const product = products.find((item) => matchesStoreProduct(item.identifier, productId));
     if (!product || configuredFor !== account) return "unavailable";
-    const result = await Purchases.purchaseStoreProduct({ product }).catch((error: unknown) => {
-      const code = (error as { code?: unknown } | null)?.code;
-      if (code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return "cancelled" as const;
-      if (code === PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR) return "pending" as const;
-      throw error;
-    });
-    if (result === "cancelled") return "cancelled";
-    if (result === "pending") return { transactionId: null };
+    let result;
+    try {
+      result = await Purchases.purchaseStoreProduct({ product });
+    } catch (error) {
+      const { code, userCancelled } = (error as { code?: unknown; userCancelled?: boolean } | null) ?? {};
+      if (userCancelled || code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return "cancelled";
+      if (typeof code === "string") {
+        if (code === PURCHASES_ERROR_CODE.PRODUCT_NOT_AVAILABLE_FOR_PURCHASE_ERROR) return "unavailable";
+        if (code === PURCHASES_ERROR_CODE.PURCHASE_NOT_ALLOWED_ERROR ||
+            code === PURCHASES_ERROR_CODE.PURCHASE_INVALID_ERROR || code === PURCHASES_ERROR_CODE.INELIGIBLE_ERROR ||
+            code === PURCHASES_ERROR_CODE.INSUFFICIENT_PERMISSIONS_ERROR) return "failed";
+      }
+      // PAYMENT_PENDING_ERROR veya mağaza çağrısı sırasında kopan bağlantı kesin ret değildir.
+      return { transactionId: null };
+    }
     // Yalnız mağaza işlem numarasını al. Makbuz, token ve müşteri bilgilerini sunucuya taşıma.
     const tx = result?.transaction;
     const id = tx?.transactionIdentifier;

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useStoreCheckout } from "@/components/billing/use-store-checkout";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
 import { storeConsumableOffers, storeOffersFromPlans } from "@/lib/billing/store-products";
 import { STORE_PURCHASE_COPY } from "@/lib/platform/native-purchases";
@@ -26,7 +28,10 @@ const request = vi.fn(async (url: string, options?: RequestInit) => {
   if (url === "/api/payments/store-status") return h.status(JSON.parse(String(options?.body)));
   throw new Error("Beklenmedik ağ isteği");
 });
+let student: string;
+let account = 0;
 beforeEach(() => {
+  student = `student-${++account}`;
   vi.useFakeTimers();
   vi.resetAllMocks();
   vi.stubGlobal("fetch", request);
@@ -41,9 +46,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+function mount(currentPlan: string | null = "Sigma", userId = student) {
+  return render(<NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables}
+    billing={{ live: true, apiKey: "test" }} userId={userId} currentPlan={currentPlan} />);
+}
 async function start(which: "buy" | "topup" | "restore", currentPlan: string | null = "Sigma") {
-  const view = render(<NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables}
-    billing={{ live: true, apiKey: "test" }} userId="student" currentPlan={currentPlan} />);
+  const view = mount(currentPlan);
   const selector = which === "buy" ? ".cx-store-buy" : which === "restore" ? ".cx-store-actions .cx-store-restore" : "[data-product]";
   await act(async () => { fireEvent.click(view.container.querySelector(selector)!); });
   return view;
@@ -153,7 +161,7 @@ it("boş mağaza hesabında eski web planı geri yüklemeye dönüşmez", async 
 });
 it("aynı düğmeye arka arkaya dokunmak tek bir mağaza işlemi başlatır", async () => {
   const view = render(<NativeSubscriptionScreen platform="ios" offers={offers} consumables={consumables}
-    billing={{ live: true, apiKey: "test" }} userId="student" currentPlan={null} />);
+    billing={{ live: true, apiKey: "test" }} userId={student} currentPlan={null} />);
   const el = view.container.querySelector(".cx-store-buy")!;
   await act(async () => { fireEvent.click(el); fireEvent.click(el); });
   await advance();
@@ -161,4 +169,128 @@ it("aynı düğmeye arka arkaya dokunmak tek bir mağaza işlemi başlatır", as
   expect(h.status).toHaveBeenCalledTimes(8);
   expect(request.mock.calls.every(([url, opts]) => url === "/api/payments/store-status" &&
     opts?.method === "POST" && opts?.cache === "no-store")).toBe(true);
+});
+
+it.each(["buy", "topup"] as const)("bağlantı kesilip ekran yeniden açılınca tek sipariş kalır · %s", async which => {
+  h.status.mockRejectedValue(new Error("offline"));
+  const first = await start(which);
+  await advance();
+  first.unmount();
+  const next = mount();
+  const productId = which === "buy" ? "plus_monthly" : "ek_kredi_200";
+  expect(next.container.querySelector(".cx-store-buy")?.hasAttribute("disabled")).toBe(true);
+  expect(next.container.querySelector("[data-product]")?.hasAttribute("disabled")).toBe(true);
+  h.status.mockResolvedValueOnce(Response.json({ state: which === "buy" ? "subscription" : "credits" }));
+  fireEvent.click(next.getByRole("button", { name: "Tekrar kontrol et" }));
+  await advance();
+  expect(h.status).toHaveBeenLastCalledWith({ productId, transactionId });
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.toast.success).toHaveBeenCalledOnce();
+  expect(next.queryByText("Tekrar kontrol et")).toBeNull();
+});
+
+it("mağaza yanıtı ekran kapandıktan sonra gelse de fiş kaybolmaz", async () => {
+  let finish!: (result: { transactionId: string }) => void;
+  h.buy.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const first = await start("topup");
+  first.unmount();
+  const next = mount();
+  expect(next.container.querySelector("[data-product]")?.hasAttribute("disabled")).toBe(true);
+  await act(async () => { finish({ transactionId }); });
+  expect(h.status).not.toHaveBeenCalled();
+  expect(h.toast.success).not.toHaveBeenCalled();
+  h.status.mockResolvedValueOnce(Response.json({ state: "credits" }));
+  fireEvent.click(next.getByRole("button", { name: "Tekrar kontrol et" }));
+  await advance();
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.status).toHaveBeenCalledWith({ productId: "ek_kredi_200", transactionId });
+  expect(h.toast.success).toHaveBeenCalledWith(STORE_PURCHASE_COPY.creditsDone);
+});
+
+it("sorgu yarıda kesilirse bekleyen işlem yalnız sahibine görünür", async () => {
+  const first = await start("buy");
+  first.unmount();
+  await advance();
+  const other = mount(null, "other");
+  expect(other.queryByText("Tekrar kontrol et")).toBeNull();
+  expect(other.container.querySelector(".cx-store-buy")?.hasAttribute("disabled")).toBe(false);
+  other.unmount();
+  const next = mount();
+  expect(next.getByRole("button", { name: "Tekrar kontrol et" })).toBeTruthy();
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("deneme ve abonelik ekranı aynı anda yalnız bir işlem başlatır", async () => {
+  const plan = renderHook(() => useStoreCheckout("test", student));
+  const trial = renderHook(() => useStoreCheckout("test", student));
+  h.status.mockResolvedValueOnce(Response.json({ state: "pending" }, { status: 429 }));
+  await act(async () => {
+    const first = plan.result.current.buy("plus_monthly", "subscription");
+    const second = trial.result.current.buy("plus_monthly", "subscription");
+    await vi.advanceTimersByTimeAsync(25_000);
+    await Promise.all([first, second]);
+  });
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(trial.result.current.pending?.transactionId).toBe(transactionId);
+  const staleRetry = trial.result.current.buy;
+  h.status.mockResolvedValueOnce(Response.json({ state: "trial" }));
+  await act(async () => { await plan.result.current.buy("plus_monthly", "subscription"); });
+  await act(async () => { await staleRetry("plus_monthly", "subscription"); });
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.toast.success).toHaveBeenCalledOnce();
+  expect(trial.result.current.pending).toBeNull();
+});
+
+it("numarasız bekleyen işlem ekrandan çıkışta yeni satın almaya dönüşmez", async () => {
+  h.buy.mockResolvedValueOnce({ transactionId: null });
+  const first = await start("topup");
+  first.unmount();
+  const next = mount();
+  expect(next.queryByText("Tekrar kontrol et")).toBeNull();
+  expect(next.container.querySelector("[data-product]")?.hasAttribute("disabled")).toBe(true);
+  await act(async () => { fireEvent.click(next.container.querySelector("[data-product]")!); });
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.status).not.toHaveBeenCalled();
+  expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it.each(["cancelled", "unavailable", "failed"])("kesin sonuçta kilit kalkar · %s", async result => {
+  h.buy.mockResolvedValueOnce(result).mockResolvedValueOnce("cancelled");
+  const first = await start("buy");
+  first.unmount();
+  const next = mount();
+  await act(async () => { fireEvent.click(next.container.querySelector(".cx-store-buy")!); });
+  expect(h.buy).toHaveBeenCalledTimes(2);
+  expect(h.status).not.toHaveBeenCalled();
+  expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("eski bir planı geri yüklemek bekleyen teslimi onaylamaz veya silmez", async () => {
+  h.status.mockResolvedValueOnce(Response.json({ state: "pending" }, { status: 429 }));
+  const first = await start("topup");
+  const restore = first.container.querySelector(".cx-store-actions > .cx-store-restore")!;
+  await act(async () => { fireEvent.click(restore); });
+  expect(h.restore).toHaveBeenCalledOnce();
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast).toHaveBeenCalledWith(expect.stringContaining("Bekleyen siparişin henüz doğrulanmadı."));
+  expect(first.getByRole("button", { name: "Tekrar kontrol et" })).toBeTruthy();
+  expect(h.buy).toHaveBeenCalledOnce();
+});
+
+it("işlem kimliği cihaz deposuna veya sunucu çıktısına taşınmaz", async () => {
+  const write = vi.spyOn(Storage.prototype, "setItem");
+  try {
+    h.status.mockResolvedValueOnce(Response.json({ state: "pending" }, { status: 429 }));
+    const first = await start("buy");
+    first.unmount();
+    const html = renderToStaticMarkup(<NativeSubscriptionScreen platform="android" offers={offers}
+      billing={{ live: true, apiKey: "test" }} userId={student} currentPlan="Sigma" />);
+    expect(html).not.toContain("Tekrar kontrol et");
+    expect(html).not.toContain(transactionId);
+    expect(write).not.toHaveBeenCalled();
+    expect(mount().getByRole("button", { name: "Tekrar kontrol et" })).toBeTruthy();
+  } finally {
+    write.mockRestore();
+  }
 });

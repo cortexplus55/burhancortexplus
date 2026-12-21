@@ -9,7 +9,9 @@ const store = vi.hoisted(() => ({
 }));
 vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: store,
-  PURCHASES_ERROR_CODE: { PURCHASE_CANCELLED_ERROR: "1", PAYMENT_PENDING_ERROR: "20" },
+  PURCHASES_ERROR_CODE: {
+    PURCHASE_CANCELLED_ERROR: "1", PAYMENT_PENDING_ERROR: "20", NETWORK_ERROR: "10", PURCHASE_NOT_ALLOWED_ERROR: "3",
+  },
   PRODUCT_CATEGORY: { SUBSCRIPTION: "subscription", NON_SUBSCRIPTION: "consumable" },
 }));
 vi.mock("@/lib/platform/native", () => ({ isNativeApp: () => true }));
@@ -49,9 +51,9 @@ it("ürünü okurken çıkış yapılırsa ödeme ekranı açılmaz", async () =
   expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
 });
 
-it("mağaza iptalini, onay bekleyen işlemi ve ağ hatasını ayırır", async () => {
+it("mağaza iptalini, onay bekleyen işlemi ve kesin reddi ayırır", async () => {
   store.purchaseStoreProduct.mockRejectedValueOnce({ code: "1" }).mockRejectedValueOnce({ userCancelled: true })
-    .mockRejectedValueOnce({ code: "20" }).mockRejectedValueOnce(new Error("offline"));
+    .mockRejectedValueOnce({ code: "20" }).mockRejectedValueOnce({ code: "3" });
   for (const outcome of ["cancelled", "cancelled", { transactionId: null }, "failed"]) {
     expect(await buyStoreProduct("plus_monthly", "subscription")).toEqual(outcome);
   }
@@ -62,4 +64,15 @@ it("mağazaya ulaşamamak, boş hesap ve bulunan abonelik ayrılır", async () =
     .mockResolvedValueOnce({ customerInfo: { activeSubscriptions: [] } })
     .mockResolvedValueOnce({ customerInfo: { activeSubscriptions: ["plus_monthly"] } });
   for (const result of [false, false, "empty", true]) expect(await restoreStorePurchases()).toBe(result);
+});
+
+it.each([{ code: "10" }, new Error("offline")])("satın alma çağrısı sırasında kopan bağlantı kesin ret değildir · %#", async error => {
+  store.purchaseStoreProduct.mockRejectedValueOnce(error);
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toEqual({ transactionId: null });
+});
+
+it("mağaza açılmadan ürün sorgusu başarısızsa yeni deneme engellenmez", async () => {
+  store.getProducts.mockRejectedValueOnce(new Error("offline"));
+  expect(await buyStoreProduct("plus_monthly", "subscription")).toBe("failed");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
 });
