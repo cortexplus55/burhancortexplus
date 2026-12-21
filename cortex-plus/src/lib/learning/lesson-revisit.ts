@@ -1,5 +1,5 @@
 import type { GradeCheckResult } from "./lesson-play";
-import type { PublicLessonV3 } from "./lesson-play-v3";
+import type { PublicLessonBlock, PublicLessonV3 } from "./lesson-play-v3";
 import { screenConcept } from "./lesson-v3";
 import { stripInlineSourceLine } from "./lesson-source";
 import { READY_SCORE } from "./topic-state";
@@ -12,7 +12,7 @@ export type RevisitMarks = Record<string, RevisitMark>;
 export type RevisitItem = RevisitMark & {
   title: string;
   text: string;
-  example?: { prompt: string; solution: string };
+  example?: Extract<PublicLessonBlock, { type: "example" }>["example"];
 };
 
 export function markRevisit(
@@ -53,7 +53,7 @@ export function lessonRevisit(lesson: PublicLessonV3, marks: RevisitMarks): Revi
         if (block.type === "check" && i !== index && marks[i]?.prompt !== block.check.prompt) break;
         if (!text && block.type === "text") text = stripInlineSourceLine(block.text).body.trim();
         if (!example && block.type === "example" && block.example.prompt && block.example.solution) {
-          example = { prompt: block.example.prompt, solution: block.example.solution };
+          example = block.example;
         }
       }
     }

@@ -191,7 +191,23 @@ async function signupGallery(page: Page, device: Device, goal: "genel" | "sinav"
   };
 
   await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
-  if (goal === "genel") await shot("01-karsilama");
+  if (goal === "genel") {
+    await shot("01-karsilama");
+    const preview = flow.getByRole("dialog", { name: "Örnek ders" });
+    await flow.getByRole("button", { name: /Örnek ders/ }).click();
+    await expect(preview).toBeVisible();
+    await shot("ornek-anlatim");
+    await preview.getByRole("button", { name: "Hesabı göster" }).click();
+    await shot("ornek-tahta");
+    await preview.getByRole("button", { name: "Şimdi ben deneyeyim" }).click();
+    await shot("ornek-kontrol");
+    await preview.getByRole("button", { name: "13 N" }).click();
+    await shot("ornek-ipucu");
+    await preview.getByRole("button", { name: "30 N" }).click();
+    await shot("ornek-sonuc");
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+  }
   await next.click();
   await flow.getByLabel("Adın").fill("Deniz");
   await expect(flow.getByRole("progressbar")).toHaveAccessibleName(/adım 2 \/ 5/);

@@ -39,6 +39,21 @@ it("henüz açılmayan sorunun ardındaki metni ve sonraki örneği çekmez", ()
   expect(lessonRevisit({ ...lesson, screens }, initial)[0]).toMatchObject({ text, example: undefined });
 });
 
+it("örneğin tahta adımları ve gerekçeleri özgün sırasını korur", () => {
+  const screens = [...lesson.screens];
+  const board = { ...example, steps: ["Eş parçaları say.", "Paydaya iki yaz."], reasons: ["Bütünün kaç parçadan oluştuğunu arıyoruz.", "İki eş parça var."] };
+  screens[1] = { ...group, blocks: [{ type: "example", example: board }] };
+  render(<LessonRevisit items={lessonRevisit({ ...lesson, screens }, initial)} />);
+  fireEvent.click(screen.getByText("Doğru yaptım ama emin değilim"));
+  const rows = screen.getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  rows.forEach((row, i) => {
+    expect(row.textContent).toContain(board.steps[i]);
+    expect(row.textContent).toContain(board.reasons[i]);
+  });
+  expect(screen.queryByText(example.solution)).toBeNull();
+});
+
 it("ölçülmemiş cevap puan veya öneri üretmez, tekrarda ilk sorunun gerekçesi korunur", () => {
   const missed = markRevisit({}, 2, prompt, { correct: false, explanation: answer }, false);
   expect(markRevisit(missed, 2, prompt, { correct: false, unmeasured: true }, false)).toBe(missed);

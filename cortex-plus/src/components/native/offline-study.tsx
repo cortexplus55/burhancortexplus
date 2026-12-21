@@ -7,9 +7,8 @@ import { openOfflineStudy, type OfflineEntry } from "../../../mobile/www/offline
 import "../../../mobile/www/offline-study.css";
 
 function open(entry?: OfflineEntry) {
-  let release: (() => void) | undefined;
-  const close = openOfflineStudy({ entry, onClose: () => release?.() });
-  release = interceptNativeOverlay(() => {
+  const close = openOfflineStudy({ entry, onClose: () => release() });
+  const release = interceptNativeOverlay(() => {
     close();
     return true;
   });

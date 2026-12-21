@@ -9,11 +9,23 @@ case "${1:?android veya ios gerekli}" in
   android)
     sdk="${ANDROID_HOME:?Android SDK gerekli}"
     export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
-    avd="CortexCi_$$"
+    avd="cortex_ci_$$"
+    export ANDROID_USER_HOME="$RUNNER_TEMP/cortex-android"
+    export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+    export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+    mkdir -p "$ANDROID_AVD_HOME"
     # Bu komutların tamamı yalnızca GitHub'ın tek kullanımlık emülatörüne uygulanır.
     image='system-images;android-35;google_apis;x86_64'
     sdkmanager "$image" "emulator" "platform-tools" >/dev/null
-    avdmanager create avd -n "$avd" -k "$image" --device pixel_6 <<<"no"
+    device_dir="$ANDROID_AVD_HOME/$avd.avd"
+    avdmanager create avd -n "$avd" -k "$image" --device pixel_6 --path "$device_dir" <<<"no"
+    test -s "$device_dir/config.ini"
+    # Komut satırı araçları ve emülatör farklı varsayılan dizinler seçebiliyor.
+    # Bağlantı dosyası yalnız bu işin geçici dizininde ve yalnız bu cihaz için.
+    if [[ ! -s "$ANDROID_AVD_HOME/$avd.ini" ]]; then
+      printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$device_dir" > "$ANDROID_AVD_HOME/$avd.ini"
+    fi
+    emulator -list-avds | grep -Fx "$avd"
     emulator -accel-check
     export ANDROID_SERIAL=emulator-5554
     adb start-server
@@ -57,6 +69,8 @@ case "${1:?android veya ios gerekli}" in
   ios)
     product=ios/build/Build/Products/Debug-iphonesimulator/App.app
     test -d "$product/PlugIns/CortexWidgetExtension.appex"
+    test -d "$product/PlugIns/CortexShareExtension.appex"
+    test -s "$product/public/offline-study.js"
     # Ev sahibi makinenin açık simülatörünü kullanmadan ayrı bir test cihazı oluştur.
     runtime=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys; print(max((v for v in json.load(sys.stdin)["runtimes"] if ".iOS-" in v["identifier"] and v.get("isAvailable")), key=lambda v:tuple(map(int,v["version"].split("."))))["identifier"])')
     device=$(xcrun simctl create "CortexCi-$$" com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { academicPlainText } from "@/lib/learning/academic-text";
+import { exampleStepRows } from "@/lib/learning/tutor-rhythm";
 import type { RevisitItem } from "@/lib/learning/lesson-revisit";
 import { RichBody } from "./lesson-rich-text";
 import { Listen } from "./lesson-listen";
@@ -18,6 +19,7 @@ export function LessonRevisit({ items, language = "tr" }: { items: RevisitItem[]
   const [selection, select] = useState<number | null>(null);
   const item = selection === null ? null : items[selection];
   if (!items.length) return null;
+  const rows = item?.example ? exampleStepRows(item.example) : [];
   const needsSupport = items[0].status === "review" || items[0].status === "partial";
   return (
     <section className="mt-3 mb-3 min-w-0 text-left [overflow-wrap:anywhere]" aria-label="Dersine dön">
@@ -58,7 +60,19 @@ export function LessonRevisit({ items, language = "tr" }: { items: RevisitItem[]
               <div className="als-solution">
                 <span className="als-tag">Dersindeki örnek</span>
                 <p><RichBody text={item.example.prompt} topicHint={item.title} inline /></p>
-                <div><RichBody text={item.example.solution} topicHint={item.title} /></div>
+                {rows.length ? (
+                  <ol className="als-list als-board-steps">
+                    {rows.map((row, index) => (
+                      <li key={index}>
+                        {index + 1}. <RichBody text={row.text} topicHint={item.title} />
+                        {row.reason && <span className="als-board-why">
+                          <span className="als-board-why-tag">Neden?</span> <RichBody text={row.reason} topicHint={item.title} />
+                        </span>}
+                      </li>
+                    ))}
+                  </ol>
+                ) : <div><RichBody text={item.example.solution} topicHint={item.title} /></div>}
+                {item.example.result && <p><strong>Sonuç</strong> <RichBody text={item.example.result} topicHint={item.title} inline /></p>}
               </div>
             )}
             {item.reason && item.reason !== item.text && (
