@@ -165,27 +165,17 @@ export default async function AdminSistemPage() {
         eksik görünüyorsa ayar sunucuda (Vercel) tanımlanmalı.
       </AdminNote>
 
-      {/*
-        Ödeme kipi kendi uyarısını hak ediyor.
-
-        Üç anahtar girildiği an tablo "PayTR: Tanımlı" diyor ve fiyat
-        sayfasındaki buton "Satın al"a dönüyor. Ama PAYTR_TEST_MODE varsayılanı
-        "1": akış baştan sona çalışıyor, kredi bile yükleniyor, yalnızca PARA
-        GELMİYOR. Kurulumu yapan kişi ödeme almaya başladığını sanıyor ve hata
-        sessiz kalıyor.
-      */}
       {mode === "test" ? (
         <AdminNote tone="warn">
-          PayTR <strong>TEST kipinde</strong>. Ödeme akışı baştan sona
-          çalışıyor ve krediler yükleniyor, ama{" "}
-          <strong>gerçek para çekilmiyor</strong>. Canlıya geçmek için Vercel&apos;de{" "}
+          PayTR <strong>TEST kipinde</strong>. Bu ayarla canlı sitede ödeme başlatılamaz.
+          Test işlemlerinde <strong>gerçek para çekilmiyor</strong>. Canlıya geçmek için Vercel&apos;de{" "}
           <code>PAYTR_TEST_MODE=0</code> tanımlayıp yeniden dağıtın.
         </AdminNote>
       ) : null}
 
       {mode === "live" ? (
         <AdminNote tone="info">
-          PayTR <strong>canlı kipte</strong> — ödemeler gerçek karttan çekilir.
+          PayTR <strong>canlı kipte</strong>. Gerçek kartla ödeme yalnızca canlı sitede başlatılabilir. Bu ayarla önizlemede ödeme kapalıdır.
         </AdminNote>
       ) : null}
 

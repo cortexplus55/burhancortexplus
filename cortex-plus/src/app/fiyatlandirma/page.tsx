@@ -4,7 +4,7 @@ import { PricingAdvantageStrip } from "@/components/marketing/advantage-sections
 import { AnswerFaqSection } from "@/components/marketing/answer-faq-section";
 import { SubscriptionCards } from "@/components/parity/subscription-cards";
 import { createClient } from "@/lib/supabase/server";
-import { isPaytrConfigured } from "@/lib/payments/paytr";
+import { paytrCheckoutMode } from "@/lib/payments/paytr";
 import { WELCOME_GIFT_SENTENCE } from "@/lib/billing/free-tier-copy";
 import { CreditCostTable } from "@/components/marketing/credit-cost-table";
 import { storeOffersFromPlans } from "@/lib/billing/store-products";
@@ -76,7 +76,7 @@ export default async function FiyatlandirmaPage() {
     plans = [];
   }
 
-  const checkoutEnabled = isPaytrConfigured();
+  const checkoutEnabled = paytrCheckoutMode() !== null;
   // Yapılandırılmış verideki teklifler kartlarla aynı satırlardan (27 Kasım 2026, GEO): fiyat sabit yazılmaz.
   const offers = storeOffersFromPlans(plans);
 
