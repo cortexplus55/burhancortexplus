@@ -1,5 +1,5 @@
 import { AYT_SUBJECTS, subjectKeysForAlan } from "@/lib/curriculum/yks-alan";
-import { aytGoalFor, isGeneralLearning } from "@/lib/parity/signup";
+import { aytGoalFor, isGeneralLearning, TYT_GOAL } from "@/lib/parity/signup";
 import { catalogCreateHref, CURRICULUM_LEVELS, curriculumFor, curriculumPick } from "@/lib/learning/exam-catalog";
 
 /**
@@ -87,11 +87,12 @@ export function firstStepPlan(input: { gradeLevel?: string | null; goalText?: st
       }
     : EXAM_GOALS.find(item => item.test.test(goal));
   if (exam) {
+    const targetLabel = goal === TYT_GOAL.learningGoal ? TYT_GOAL.title : exam.label;
     const known = subjectsOf(exam.levelId);
     const chips = levelChips(exam.levelId, exam.chips.filter((subject) => known.includes(subject)));
     return {
-      targetLabel: exam.label,
-      curriculumBody: `Elinde not olmasına gerek yok: ${exam.label} müfredatından dersini seç; konular hazır çıkar, ilk dersin saniyeler içinde açılır.`,
+      targetLabel,
+      curriculumBody: `Elinde not olmasına gerek yok: ${targetLabel} müfredatından dersini seç; konular hazır çıkar, ilk dersin saniyeler içinde açılır.`,
       curriculumHref: exam.href,
       chips,
     };

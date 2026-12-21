@@ -58,7 +58,7 @@
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .cpfr .hw {
   font-family: var(--fr-hand);
@@ -581,6 +581,30 @@
   .cpfr .goal-options .opt.big {
     min-height: 64px;
     padding-block: 6px;
+  }
+}
+/* Kısa ekranlarda son hedefi de ilk görünümde tut. Yazılar büyütüldüğünde liste kaydırılabilir. */
+@media (max-height: 650px), (max-width: 355px) and (max-height: 700px) {
+  .cpfr .scr.goal-screen {
+    padding: 6px 12px 0;
+  }
+  .cpfr .goal-screen .h1 {
+    align-items: baseline;
+  }
+  .cpfr .goal-screen .h1 .br {
+    display: none;
+  }
+  .cpfr .goal-screen .sub {
+    margin-top: 4px;
+  }
+  .cpfr .goal-options {
+    margin-top: 8px;
+    gap: 5px;
+  }
+  .cpfr .goal-options .opt.big {
+    min-height: clamp(50px, 20vh - 64px, 64px);
+    padding: 4px 10px;
+    gap: 7px;
   }
 }
 .cpfr .tl {
@@ -1453,6 +1477,9 @@
 .cpfr .bot {
   padding-bottom: var(--fr-bot);
 }
+.cpfr .bot.name-actions {
+  margin-bottom: var(--fr-kb, 0px);
+}
 .cpfr .nobot {
   height: var(--fr-bot);
   flex: none;
@@ -1791,7 +1818,7 @@
 }
 .cpfr .cs .cp-age-legend {
   margin: 0 0 8px;
-  font: 500 10.5px var(--fr-mono);
+  font: 500 11px var(--fr-mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: #8f8f99;

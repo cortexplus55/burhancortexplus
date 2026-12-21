@@ -107,6 +107,7 @@ export const WEB_GOAL_OPTIONS = [
 ];
 
 /** Yeni mobil kayıtta puan türünü var olan hedef metninde tut. Eski "YKS hazırlık" tek başına alan bildirmez. */
+export const TYT_GOAL = { id: "tyt", title: "TYT", learningGoal: "YKS · TYT" } as const;
 export const AYT_GOALS = [
   { id: "say", title: "AYT Sayısal", learningGoal: "YKS · AYT Sayısal" },
   { id: "ea", title: "AYT Eşit Ağırlık", learningGoal: "YKS · AYT Eşit Ağırlık" },
@@ -123,7 +124,7 @@ export const GOAL_OPTIONS = [
   { label: "DUS hazırlık", body: "Diş hekimliğinde uzmanlık sınavı" },
   { label: "DGS hazırlık", body: "Dikey geçiş sınavı" },
   { label: "YDS hazırlık", body: "Yabancı dil sınavı" },
-  ...AYT_GOALS.map(item => ({ label: item.learningGoal, body: item.title })),
+  ...[TYT_GOAL, ...AYT_GOALS].map(item => ({ label: item.learningGoal, body: item.title })),
 ];
 
 export const AVATAR_OPTIONS = [

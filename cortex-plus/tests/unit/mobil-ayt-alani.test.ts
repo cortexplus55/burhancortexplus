@@ -42,10 +42,26 @@ describe("mobil kayıttan resmî kuruluma AYT alanı", () => {
     expect(officialSetupHrefForTrack("yks", goal)).toBe(setup);
   });
 
-  it("eski YKS kaydı, yeni TYT ve alanı bilinmeyen AYT için varsayılanlar korunur", () => {
-    const { learningGoal } = signupPresetFrom({ ...base, detail: "tyt" });
-    expect(learningGoal).toBe("YKS hazırlık");
+  it("mobilde seçilen TYT hem ilk derste hem sihirbazda hazır gelir", () => {
+    const answers = { ...base, detail: "tyt" };
+    const payload = firstRunSignupPayload(answers, { age: null, terms: read, kvkk: read });
+    const { learningGoal } = signupPresetFrom(answers);
+    expect(learningGoal).toBe("YKS · TYT");
+    expect(firstRunEmailSignupBody(payload, "test@example.invalid", "test").learningGoal).toBe(learningGoal);
+    expect(GOAL_OPTIONS.map(item => item.label)).toContain(learningGoal);
+    expect(WEB_GOAL_OPTIONS.map(item => item.label)).not.toContain(learningGoal);
+    expect(examTrackForGoal(learningGoal)).toBe("tyt");
+    expect(detectTargetExam(learningGoal)).toBe("YKS");
+    const plan = firstStepPlan({ goalText: learningGoal });
+    expect(plan.targetLabel).toBe("TYT");
+    expect(plan.curriculumHref).toBe(`${setup}&alan=tyt`);
+    expect(officialSetupHrefForTrack(examTrackForGoal(learningGoal), learningGoal)).toBe(plan.curriculumHref);
+  });
+
+  it("eski YKS kaydı ve alanı bilinmeyen AYT için varsayılanlar korunur", () => {
+    const learningGoal = "YKS hazırlık";
     expect(examTrackForGoal(learningGoal)).toBe("yks");
+    expect(officialSetupHrefForTrack(examTrackForGoal(learningGoal), learningGoal)).toBe(setup);
     expect(WEB_GOAL_OPTIONS.map(item => item.label)).toContain(learningGoal);
     expect(firstStepPlan({ goalText: learningGoal }).curriculumHref).toBe(`${setup}&alan=tyt`);
     expect(officialSetupHrefForTrack("ayt", "YKS · AYT bilinmiyor")).toBe(setup);

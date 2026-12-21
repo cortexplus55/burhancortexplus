@@ -307,3 +307,53 @@ test.describe("web'de", () => {
     });
   }
 });
+
+for (const [width, height] of [[320, 568], [360, 640], [360, 800], [390, 844], [430, 932]]) {
+  test.describe(`ilk derse erişim ${width}×${height}`, () => {
+    test.use({ userAgent: APP_ANDROID, viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme: "dark" });
+
+    for (const general of [true, false]) {
+      test(`${general ? "genel" : "sınav"} başlangıcında soru çubuğu ilk eylemleri örtmez`, async ({ page }) => {
+        await prepare(page);
+        await page.goto(`/e2e/ana-ekran?mobil=1&ogretmen=v2${general ? "&hedef=genel" : ""}`);
+        await ready(page);
+        const first = page.locator("[data-mobile-first-screen]");
+        await expect(first).toBeVisible();
+        const controls = first.locator(":scope > .cxm-first-row, .cxm-first-actions button");
+        await expect(controls).toHaveCount(general ? 3 : 2);
+        const blocked = await controls.evaluateAll((nodes) => {
+          const bar = document.querySelector(".cxm-askbar")!.getBoundingClientRect();
+          return nodes.filter((node) => {
+            const r = node.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2);
+            return r.top < 0 || r.bottom > bar.top || r.width < 44 || r.height < 44 ||
+              node.scrollWidth > node.clientWidth || !node.contains(hit);
+          }).map((node) => node.textContent);
+        });
+        expect(blocked).toEqual([]);
+        if (general) {
+          await expect(first).not.toContainText(/YKS|Müfredat/i);
+          await expect(controls.first()).toContainText("Konunu yaz");
+          await controls.first().tap();
+          await expect(page.locator("[data-mobile-home]")).toHaveCount(0);
+          const message = page.locator(".cx-v3[data-welcome]").getByRole("textbox", { name: "Mesajın" });
+          await expect(message).toBeInViewport();
+          const sent: Record<string, unknown>[] = [];
+          await page.route("**/api/ai/chat", async (route) => {
+            sent.push(route.request().postDataJSON());
+            await route.fulfill({ contentType: "text/plain; charset=utf-8", body: "Bitkiler ışık enerjisiyle besin üretir." });
+          });
+          await message.fill("Fotosentez");
+          await page.locator(".cx-v3[data-welcome]").getByRole("button", { name: "Gönder" }).tap();
+          await expect(page.getByText("Bitkiler ışık enerjisiyle besin üretir.").first()).toBeVisible();
+          expect(sent).toHaveLength(1);
+          expect(sent[0].message).toBe("Fotosentez");
+          expect(sent[0]).not.toHaveProperty("welcomeAnswer");
+          expect(sent[0]).not.toHaveProperty("contextPrepId");
+        } else {
+          await expect(first.getByRole("link", { name: /müfredat/i })).toBeVisible();
+        }
+      });
+    }
+  });
+}

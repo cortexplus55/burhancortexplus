@@ -183,6 +183,12 @@ function reducedMotion(): boolean {
   }
 }
 
+function nextOnEnter(event: KeyboardEvent<HTMLInputElement>, next: () => void) {
+  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+  event.preventDefault();
+  if (!event.repeat && event.currentTarget.reportValidity()) next();
+}
+
 function Headline({ source, size, id }: { source: string; size?: number; id?: string }) {
   const ref = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
@@ -252,6 +258,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [signupError, setSignupError] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
   const sheetOpener = useRef<HTMLElement | null>(null);
   const platform = getNativePlatform() === "android" ? "android" : "ios";
 
@@ -526,18 +533,22 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       if (opener && opener.isConnected) opener.focus({ preventScroll: true });
       return;
     }
+    if (sheetRef.current) sheetRef.current.scrollTop = 0;
     const target = ui.sheet === "email" ? sheetRef.current?.querySelector<HTMLInputElement>("input[type=email]") : sheetRef.current;
     target?.focus({ preventScroll: true });
   }, [ui.sheet]);
 
   // Klavye açılınca sayfa klavyenin üstünde kalır (iOS görünür alanı küçültür; Android'de sayfa zaten küçülür).
+  const watchKeyboard = sheetOpen || ui.step === STEP.name;
   useEffect(() => {
     const root = rootRef.current;
     const viewport = typeof window !== "undefined" ? window.visualViewport : null;
-    if (!sheetOpen || !root || !viewport) return;
+    if (!watchKeyboard || !root || !viewport) return;
     const place = () => {
       const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
       root.style.setProperty("--fr-kb", `${Math.round(covered)}px`);
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && root.contains(field)) field.scrollIntoView?.({ block: "nearest" });
     };
     place();
     viewport.addEventListener("resize", place);
@@ -547,7 +558,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       viewport.removeEventListener("scroll", place);
       root.style.removeProperty("--fr-kb");
     };
-  }, [sheetOpen]);
+  }, [watchKeyboard]);
 
   const finish = useCallback(
     (to: "/ornek" | "/sifremi-unuttum") => {
@@ -919,6 +930,9 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             placeholder={COPY.namePlaceholder}
             value={answers.name}
             onChange={(event) => answer({ name: event.target.value })}
+            onKeyDown={(event) => nextOnEnter(event, () => {
+              if (!blocked) forward();
+            })}
             autoComplete="given-name"
             enterKeyHint="next"
             maxLength={18}
@@ -941,7 +955,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     );
   } else if (step === STEP.goal || step === STEP.source) {
     screen = (
-      <div className="scr">
+      <div className={step === STEP.goal ? "scr goal-screen" : "scr"}>
         <Headline source={headlineFor(step, answers)} id="cpfr-title" />
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
@@ -1012,7 +1026,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 className={`opt tile tall e${on ? " on" : ""}`}
                 aria-pressed={on}
                 style={delay(240 + index * 55)}
-                onClick={() => pick({ detail: item.id })}
+                onClick={() => pick({ detail: item.id, subjects: on ? answers.subjects : [] })}
               >
                 <span className="tx">
                   <b>{item.title}</b>
@@ -1077,7 +1091,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             </span>
           </div>
           <div className="pills">
-            {subjectsFor(answers.goal).map((item) => {
+            {subjectsFor(answers.goal, answers.detail).map((item) => {
               const on = answers.subjects.includes(item.id);
               return (
                 <button key={item.id} type="button" className={`chip pk${on ? " on" : ""}`} aria-pressed={on} onClick={() => pick({ subjects: toggled(answers.subjects, item.id) })}>
@@ -1643,7 +1657,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
       {showBottom ? (
-        <div className="bot" inert={sheetOpen || undefined}>
+        <div className={step === STEP.name ? "bot name-actions" : "bot"} inert={sheetOpen || undefined}>
           <div style={{ display: "flex", gap: 8 }}>
             {SKIPPABLE.includes(step) ? (
               <button type="button" className="gh" onClick={forward}>
@@ -1745,6 +1759,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                       enterKeyHint="next"
                       value={signupEmail}
                       onChange={(event) => setSignupEmail(event.target.value)}
+                      onKeyDown={(event) => nextOnEnter(event, () => passwordRef.current?.focus())}
                       aria-invalid={signupError ? true : undefined}
                     />
                   </label>
@@ -1755,6 +1770,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     <span className="pw">
                       <input
                         id="cpfr-signup-password"
+                        ref={passwordRef}
                         className="fi"
                         type={signupShow ? "text" : "password"}
                         autoComplete="new-password"
@@ -1811,6 +1827,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                       enterKeyHint="next"
                       value={login.email}
                       onChange={(event) => login.setEmail(event.target.value)}
+                      onKeyDown={(event) => nextOnEnter(event, () => passwordRef.current?.focus())}
                       aria-invalid={login.error ? true : undefined}
                     />
                   </label>
@@ -1821,6 +1838,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     <span className="pw">
                       <input
                         id="cpfr-login-password"
+                        ref={passwordRef}
                         className="fi"
                         type={login.showPassword ? "text" : "password"}
                         autoComplete="current-password"

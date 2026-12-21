@@ -72,17 +72,7 @@ export function FirstStepLauncher({
       </div>
 
       <div className="cp-first-step-grid">
-        {plan.general ? (
-          <Link
-            className="cp-first-step-card cp-first-step-card--upload"
-            href="/ogretmen?gonder=dosya"
-            onClick={(event) => { if (openTeacherInput("dosya")) event.preventDefault(); }}
-          >
-            <Icon3D name="mufredat" size={44} />
-            <strong>Notunu paylaş</strong>
-            <span>PDF veya defter fotoğrafıyla başlayabilirsin.</span>
-          </Link>
-        ) : <UploadDoor />}
+        {!plan.general ? <UploadDoor /> : null}
 
         <div className="cp-first-step-card cp-first-step-card--curriculum">
           <Icon3D name="mufredat" size={44} />
@@ -105,6 +95,18 @@ export function FirstStepLauncher({
             {plan.general ? "Öğretmene sor" : "Müfredattan başla"} <ArrowRight className="h-3.5 w-3.5" aria-hidden />
           </Link>
         </div>
+
+        {plan.general ? (
+          <Link
+            className="cp-first-step-card cp-first-step-card--upload"
+            href="/ogretmen?gonder=dosya"
+            onClick={(event) => { if (openTeacherInput("dosya")) event.preventDefault(); }}
+          >
+            <Icon3D name="mufredat" size={44} />
+            <strong>Notunu paylaş</strong>
+            <span>PDF veya defter fotoğrafıyla başlayabilirsin.</span>
+          </Link>
+        ) : null}
 
         <Link href={FIRST_STEP_SOLVE_HREF} className="cp-first-step-card">
           <Icon3D name="alistirma" size={44} />

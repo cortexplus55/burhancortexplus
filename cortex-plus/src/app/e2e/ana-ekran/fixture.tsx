@@ -8,6 +8,8 @@ import { ParitySorShell } from "@/components/parity/sor-shell";
 import { MobileHome } from "@/components/mobile/mobile-home";
 import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { homePrepsFromCockpit } from "@/lib/mobile/home";
+import { GENERAL_LEARNING_GOAL } from "@/lib/parity/signup";
+import { firstStepPlan } from "@/lib/student/first-step";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
 import { HomeCockpit, HomeSelectionProvider, HomeToolsTray } from "@/components/parity/home-cockpit";
 import { InviteStrip } from "@/components/growth/invite-strip";
@@ -410,12 +412,14 @@ export function AnaEkranFixture({
   moodBubble = false,
   mobile = false,
   firstExtras = false,
+  general = false,
   planV2 = false,
 }: {
   /** `?mobil=1`: uygulamadaki mobil ana ekran (10 Aralık 2026, PR-4B; sayfa bunu yalnız uygulamada çizer). */
   mobile?: boolean;
   /** U1 (`&ilk=v2`): ilk ekranın ekleri (bayrak ui.v2.ilkdeneyim). */
   firstExtras?: boolean;
+  general?: boolean;
   /** P8 (`&ad=v2`): paket adları Go, Pro, Elite ve üst çubuk (bayrak ui.v2.plan). */
   planV2?: boolean;
   /** `?ruh=1`: günlük ruh hali baloncuğu (bugün sorulmadı; 30 Kasım 2026). */
@@ -457,8 +461,11 @@ export function AnaEkranFixture({
 }) {
   // 13 Kasım 2026: hazırlığı olanda boş ana ekran beş parça (canlıdaki `/ogretmen` gibi).
   const cockpit = hasPrep ? fixtureCockpit({ fresh: freshPrep, manyTopics, lockAfterFirst: rights === "kullanildi" || rights === "bitti" }) : [];
+  const gradeLevel = general ? null : "12. sınıf";
+  const goalText = general ? GENERAL_LEARNING_GOAL : "YKS hazırlık";
+  const plan = firstStepPlan({ gradeLevel, goalText });
   const heroFooter = conversation || hasPrep ? undefined : (
-    <FirstStepLauncher firstName="Öğrenci" gradeLevel="12. sınıf" goalText="YKS hazırlık" />
+    <FirstStepLauncher firstName="Öğrenci" gradeLevel={gradeLevel} goalText={goalText} />
   );
   const [talking, setTalking] = useState(false);
   const mobileHome =
@@ -467,7 +474,7 @@ export function AnaEkranFixture({
         preps={homePrepsFromCockpit(cockpit, cockpit.length ? "biyoloji" : null)}
         lastPrepId={cockpit.length ? "biyoloji" : null}
         characterName="Bilge"
-        emptyState={<MobileFirstScreen levelLabel="YKS (TYT-AYT)" curriculumHref="/deneme-sinavlari/resmi/kurulum?sinav=yks&alan=tyt" giftGranted extras={firstExtras} />}
+        emptyState={<MobileFirstScreen general={plan.general} learningGoal={goalText} suggestions={plan.chips.map(chip => chip.label)} levelLabel={plan.targetLabel} curriculumHref={plan.curriculumHref} giftGranted extras={firstExtras} />}
       />
     ) : undefined;
   const v3Messages = welcome ? V3_WELCOME : followUps ? V3_FOLLOW_MESSAGES : cards ? V3_CARDS_MESSAGES : null;

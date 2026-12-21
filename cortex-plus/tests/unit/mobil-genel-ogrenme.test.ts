@@ -43,7 +43,18 @@ describe("mobil ilk açılış · sınavsız genel öğrenme", () => {
     }
     expect(missingSignupField({ ...exam, grade: "" })).toBe("grade");
     expect(firstRunExamLeadDays(exam)).toBe(21);
-    expect(signupPresetFrom(exam)).toMatchObject({ gradeLevel: "12. sınıf", learningGoal: "YKS hazırlık" });
+    expect(signupPresetFrom(exam)).toMatchObject({ gradeLevel: "12. sınıf", learningGoal: "YKS · TYT" });
+  });
+
+  it.each([
+    ["yds", "İngilizce", "Genel Yetenek"],
+    ["dgs", "Sayısal", "Klinik Bilimler"],
+    ["dus", "Klinik Bilimler", "İngilizce"],
+    ["tus", "Anatomi", "Eğitim Bilimleri"],
+  ])("odak listesinde yalnızca %s dersleri vardır", (detail, expected, foreign) => {
+    const names = subjectsFor("akad", detail).map(item => item.title);
+    expect(names).toContain(expected);
+    expect(names).not.toContain(foreign);
   });
 
   it("DUS, DGS ve YDS kendi kurulumuna, genel öğrenme öğretmene gider", () => {

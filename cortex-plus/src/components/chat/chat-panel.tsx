@@ -2087,7 +2087,7 @@ function ChatPanelSession({
     allowWhileLoading = false,
     /**
      * `contextPrepId`: ilk mesaj bir hazırlığın bağlamında gider (seçim sonraki çizimde gelir). `welcomeAnswer`
-     * (öğretmen v3): karşılamadan sonraki ilk mesaj; verilmezse karşılama ekrandayken kendiliğinden true.
+     * (öğretmen v3): öğrenme tercihi sorusuna verilen yanıt. Mobil karşılama yalnızca konu ister.
      */
     options?: { contextPrepId?: string; welcomeAnswer?: boolean; singleImage?: boolean },
   ) {
@@ -2109,8 +2109,8 @@ function ChatPanelSession({
       setContextGeneral(true);
       setDocumentUnavailable(false);
     }
-    // Öğretmen v3: karşılama ekrandayken giden ilk mesaj öğrencinin nasıl öğrendiğini anlattığı turdur.
-    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (messages.length > 0 && messages.every((item) => item.local)));
+    // Mobil karşılama öğrenme tarzı sormaz. “Fotosentez” gibi yalın konu adını da normal ders isteği olarak gönder.
+    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (!nativeApp && messages.length > 0 && messages.every((item) => item.local)));
     if (v3) stopSpeaking();
     // Belgeyle konuşurken ders etiketi eklenmez: konu belgeden belli.
     const prefixed =

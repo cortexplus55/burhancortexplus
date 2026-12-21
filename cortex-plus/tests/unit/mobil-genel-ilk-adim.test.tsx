@@ -66,11 +66,24 @@ describe("sınavsız öğrencinin ilk dersi", () => {
     );
     expect(container.textContent).not.toMatch(/Lise|TYT|YKS|sınavın|Hazır müfredat|bu hafta/i);
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(container.querySelector("a, button")).toBe(screen.getByRole("link", { name: /Konunu yaz/ }));
     fireEvent.click(screen.getByRole("link", { name: /Konunu yaz/ }));
     fireEvent.click(screen.getByRole("button", { name: "Not seç" }));
     fireEvent.click(screen.getByRole("button", { name: "Fotoğraf çek" }));
     expect(handoffs).toEqual(["yaz", "dosya", "kamera"]);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("YDS hesabına önceki öğrencinin DUS dersleri taşınmaz", () => {
+    localStorage.setItem(FIRST_RUN_ANSWERS_KEY, JSON.stringify({
+      ...EMPTY_ANSWERS, name: "Ece", goal: "akad", detail: "dus", subjects: ["Klinik Bilimler"],
+    }));
+    const goal = "YDS hazırlık";
+    const exam = firstStepPlan({ goalText: goal });
+    const { container } = render(<MobileFirstScreen learningGoal={goal} suggestions={exam.chips.map(chip => chip.label)}
+      levelLabel={exam.targetLabel} curriculumHref={exam.curriculumHref} giftGranted extras />);
+    expect(container.textContent).not.toMatch(/DUS|Klinik Bilimler|Genel Yetenek/);
+    expect(screen.getByRole("button", { name: "İngilizce" })).toBeTruthy();
   });
 
   it("sohbet bağlı değilse mevcut öğretmen adresini kullanır", () => {
@@ -84,6 +97,7 @@ describe("sınavsız öğrencinin ilk dersi", () => {
     window.addEventListener(HOME_SEND_EVENT, onSend);
     const { container } = render(<FirstStepLauncher firstName="Ada" gradeLevel={null} goalText={GENERAL_LEARNING_GOAL} />);
     expect(container.textContent).not.toMatch(/Lise|YKS|Müfredattan başla/i);
+    expect(container.querySelector("a")).toBe(screen.getByRole("link", { name: /Öğretmene sor/ }));
     fireEvent.click(screen.getByRole("link", { name: /Öğretmene sor/ }));
     fireEvent.click(screen.getByRole("link", { name: /Notunu paylaş/ }));
     expect(handoffs).toEqual(["yaz", "dosya"]);

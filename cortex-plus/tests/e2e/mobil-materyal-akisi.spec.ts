@@ -260,7 +260,24 @@ test.describe("dar ekranda öğretmenle sesli ve yazılı iletişim", () => {
     await expect(page.locator(".cx-bell-panel")).toBeVisible();
   });
 
-  test("320 pikselde dosya ipucu kesilmez, yazı temizlenince konuşma düğmesi geri gelir", async ({ page }) => {
+  test("Bilge karşılama ekranında hazırlık seçimi ve ilk mesaj aynı anda erişilebilir", async ({ page }) => {
+    await prepare(page);
+    await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&hazirlik=1&konus=1");
+    await expect(page.locator("[data-native-onboarding-cover]")).toHaveCount(0, { timeout: 30_000 });
+    const welcome = page.locator(".cx-v3[data-welcome]");
+    const box = welcome.getByRole("textbox", { name: "Mesajın" });
+    await expect(welcome.getByRole("heading", { name: /Selam/ })).toBeInViewport();
+    await expect(welcome.locator(".cx-v3-ai-notice")).toBeInViewport({ ratio: 1 });
+    await expect(welcome.getByRole("button", { name: /Bağlam:/ })).toBeInViewport({ ratio: 1 });
+    await expect(welcome.getByRole("button", { name: "Konuş" })).toBeInViewport({ ratio: 1 });
+    await expect(box).toBeInViewport({ ratio: 1 });
+    await box.tap();
+    await expect(box).toBeFocused();
+    await box.fill("İlk konuyu anlatır mısın?");
+    await expect(welcome.getByRole("button", { name: "Gönder" })).toBeInViewport({ ratio: 1 });
+  });
+
+  test("dosya ipucu dar ekranda kesilmez, yazı temizlenince konuşma düğmesi geri gelir", async ({ page }) => {
     await prepare(page);
     await open(page, "/e2e/mobil/ogretmen");
     const box = page.locator("textarea.cx-v3-input");
@@ -268,14 +285,22 @@ test.describe("dar ekranda öğretmenle sesli ve yazılı iletişim", () => {
     await expect(talk).toBeVisible({ timeout: 30_000 });
     await expect(box).toHaveAttribute("placeholder", /fotoğraf.+PDF/);
     await page.evaluate(async () => { await document.fonts.ready; });
-    await expect.poll(() => box.evaluate(input => {
-      const style = getComputedStyle(input);
-      const usable = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const ctx = document.createElement("canvas").getContext("2d")!;
-      ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
-      return usable >= ctx.measureText("Sorunu yaz,").width && input.scrollHeight <= input.clientHeight + 1;
-    })).toBe(true);
-    expect(await talk.evaluate(button => button.clientHeight >= 44 && button.scrollWidth <= button.clientWidth + 1)).toBe(true);
+    for (const width of [430, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: 568 });
+      await expect.poll(() => box.evaluate((input, maxLines) => {
+        const style = getComputedStyle(input);
+        const usable = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const height = input.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+        return usable >= ctx.measureText("Sorunu yaz,").width && input.scrollHeight <= input.clientHeight + 1 &&
+          height <= maxLines * parseFloat(style.lineHeight) + 1;
+      }, width < 390 ? 3 : 2), { message: `${width} px dosya ipucu` }).toBe(true);
+      await expect.poll(() => talk.evaluate(button => button.clientHeight >= 44 && button.scrollWidth <= button.clientWidth + 1)).toBe(true);
+      await checkLayout(page, ".cx-v3-line");
+    }
+    await box.tap();
+    await expect(box).toBeFocused();
     await box.fill("Başka bir örnek verir misin?");
     await expect(page.locator('.cx-v3-action[data-mode="send"]')).toBeVisible();
     await expect(box).toHaveValue("Başka bir örnek verir misin?");

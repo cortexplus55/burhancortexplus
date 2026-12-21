@@ -280,6 +280,8 @@ export default async function OgretmenPage({
         firstPlan ? (
           <MobileFirstScreen
             general={firstPlan.general}
+            learningGoal={goalText}
+            suggestions={firstPlan.chips.map(chip => chip.label)}
             levelLabel={firstPlan.targetLabel}
             curriculumHref={firstPlan.curriculumHref}
             giftGranted={!emailUnverifiedFromMetadata(user.app_metadata)}
