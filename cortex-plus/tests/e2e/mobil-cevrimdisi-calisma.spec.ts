@@ -92,4 +92,26 @@ test("Android köprüsüz açılış · yalnız şifreli özet gelir ve içerik 
   await page.getByText("Özet · Tekrar").click();
   await expect(page.getByText("<em>Bir</em>")).toBeVisible();
   await expect(page.locator("dialog em")).toHaveCount(0);
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("<em>Bir</em>")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("cp.offline.retryAt"))).toBeNull();
+});
+
+test("Bağlantı dönünce uygulamayı bir kez aç, bağlantı hatasında döngüye girme", async ({ page }) => {
+  await localPages(page);
+  let requests = 0;
+  await page.route("https://cortexplus.app/ogretmen", async route => {
+    requests++;
+    await route.fulfill({ contentType: "text/html", body: "<main>Derslerim</main>" });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("Derslerim")).toBeVisible();
+  await page.goto("https://localhost/offline.html?bridge");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByRole("button", { name: "Tekrar dene" })).toBeVisible();
+  expect(requests).toBe(1);
+  await page.getByRole("button", { name: "Tekrar dene" }).click();
+  await expect(page.getByText("Derslerim")).toBeVisible();
+  expect(requests).toBe(2);
 });

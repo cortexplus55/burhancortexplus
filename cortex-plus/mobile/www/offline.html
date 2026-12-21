@@ -69,9 +69,32 @@
       <button type="button" id="study" hidden>Çevrimdışı çalış</button>
     </main>
     <script>
-      document.getElementById("retry").addEventListener("click", function () {
-        window.location.href = "https://cortexplus.app/ogretmen";
-      });
+      // Açılışta ağ henüz hazır olmayabilir. Bağlantı gelirse bir kez kendiliğinden
+      // dön. Çalışma açıldıysa, çevrimdışı kalma tercihini kesintiye uğratma.
+      (function () {
+        const retry = document.getElementById("retry");
+        const study = document.getElementById("study");
+        const lastAttempt = "cp.offline.retryAt";
+        let stopped = false;
+        function reconnect(manual) {
+          if (stopped || document.querySelector("dialog[open]")) return;
+          if (!manual && (document.hidden || !navigator.onLine)) return;
+          try {
+            const now = Date.now();
+            // Sunucu kapalı ise hata sayfası ile uygulama arasında döngüye girme.
+            if (!manual && now - Number(sessionStorage.getItem(lastAttempt)) < 60000) return;
+            sessionStorage.setItem(lastAttempt, String(now));
+          } catch {
+            if (!manual) return;
+          }
+          stopped = true;
+          window.location.replace("https://cortexplus.app/ogretmen");
+        }
+        study.addEventListener("click", function () { stopped = true; });
+        retry.addEventListener("click", function () { stopped = false; reconnect(true); });
+        window.addEventListener("online", function () { reconnect(false); });
+        window.setTimeout(function () { reconnect(false); }, 8000);
+      })();
     </script>
     <script type="module">
       import { openOfflineStudy, offlineSnapshot } from "./offline-study.js";

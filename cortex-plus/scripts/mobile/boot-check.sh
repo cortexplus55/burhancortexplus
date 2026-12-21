@@ -25,6 +25,9 @@ check_screen() {
     if [[ "$attempt" == 1 ]]; then cp "$file" "$out/$name-initial.png"; fi
     sleep 4
   done
+  if [[ "$name" == android-* ]]; then
+    adb logcat -d -s CortexStart:W | tail -20
+  fi
   echo "::error::Karşılama görünmedi ($name)"
   return 1
 }
@@ -78,6 +81,18 @@ case "${1:?android veya ios gerekli}" in
     adb shell wm size 720x1600
     adb shell wm density 320
     adb install android/app/build/outputs/apk/debug/app-debug.apk
+    # sys.boot_completed, DNS ve ağın kullanılabilir olduğunu göstermez.
+    # Üretim ekranı için yalnız emülatörün kendi aktif ağını bekle.
+    for ((attempt=1; attempt<=20; attempt++)); do
+      if adb shell dumpsys connectivity | grep -E 'Capabilities: .*VALIDATED' > /dev/null; then
+        echo "Emülatör ağı hazır ($attempt)"
+        break
+      fi
+      sleep 2
+    done
+    if ((attempt > 20)); then
+      echo "::warning::Emülatör ağı zamanında doğrulanmadı"
+    fi
     started=$SECONDS
     adb shell am start -W -n "$app/.MainActivity"
     sleep 8

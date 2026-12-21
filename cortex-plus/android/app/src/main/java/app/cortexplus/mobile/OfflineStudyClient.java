@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.webkit.WebMessage;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -41,6 +42,27 @@ final class OfflineStudyClient extends BridgeWebViewClient {
         } catch (IOException unavailable) {
             return new WebResourceResponse(mime, "UTF-8", null);
         }
+    }
+
+    // Yalnız hata ayıklama paketinde ve yalnız sayısal hata kodu.
+    // Öğrencinin adresini, istek gövdesini veya sunucu yanıtını kaydetme.
+    private static void recordCode(WebView view, WebResourceRequest request, String kind, int code) {
+        if (request.isForMainFrame() &&
+            (view.getContext().getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            android.util.Log.w("CortexStart", kind + " " + code);
+        }
+    }
+
+    @Override
+    public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+        recordCode(view, request, "WebView", error.getErrorCode());
+        super.onReceivedError(view, request, error);
+    }
+
+    @Override
+    public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse error) {
+        recordCode(view, request, "HTTP", error.getStatusCode());
+        super.onReceivedHttpError(view, request, error);
     }
 
     @Override
