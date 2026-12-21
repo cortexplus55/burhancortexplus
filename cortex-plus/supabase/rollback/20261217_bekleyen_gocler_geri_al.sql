@@ -2,8 +2,13 @@
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
--- Sıra: son uygulanandan ilke doğru (15 → 1). Bölümler birbirinden bağımsızdır; tek bağımlılık notlarda yazılı.
+-- Sıra: son uygulanandan ilke doğru (16 → 1). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 16) 20261221143000_kredi_donem_anahtarlari
+-- Önce free_daily_credits bayrağını kapatın. 20261221_kredi_donem_anahtarlari_geri_al.sql dosyasını
+-- tek başına, 5. bölümden önce çalıştırın. Dönem kapatma ve günlük kredi işlevleri eski anahtarlarına döner.
+-- Cüzdanlar ve defter korunur. Eski sürümde hesaplar arası çakışma ve aynı gün yeniden hak verme riski var.
 
 -- ── 15) 20261220121000_veli_odeme_istegi
 -- Ayrı işlem olarak 20261220_veli_odeme_istegi_geri_al.sql dosyasını çalıştırın.
