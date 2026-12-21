@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { priceForModel, usageCostUsd } from "@/lib/billing/model-price";
+import { LIVE_STT } from "@/lib/tutor/realtime/live-transcription";
 import { env } from "@/lib/env";
 import { EMBEDDING_MODEL } from "@/lib/rag/pipeline";
 
@@ -25,6 +27,7 @@ const MIGRATIONS = [
   "20261121170000_realtime_voice_minute.sql",
   "20261121230000_gpt4o_transcribe_price.sql",
   "20261210125000_model_gecisi_fiyatlari.sql",
+  "20261221150000_canli_yazi_maliyeti.sql",
 ].map((file) => path.resolve(__dirname, "../../supabase/migrations", file));
 
 function pricedModels(): Map<string, { input: number; output: number }> {
@@ -42,8 +45,15 @@ describe("ai_model_prices tohumu", () => {
   const priced = pricedModels();
 
   it("bütün satırları okuyabiliyor (luna, Realtime, model geçişi dahil)", () => {
-    // 8 ilk tohum + 6 Realtime + gpt-4o-transcribe + 4 model geçişi (10 Aralık 2026).
-    expect(priced.size).toBe(19);
+    // 8 ilk tohum + 6 Realtime + gpt-4o-transcribe + 4 model geçişi + canlı yazıya döküm.
+    expect(priced.size).toBe(20);
+  });
+
+  it("bir dakikalık canlı yazıya döküm 180 süre birimiyle ayrı fiyatlanır", () => {
+    const live = priceForModel(LIVE_STT, priced);
+    expect(usageCostUsd(live, 180, 0)).toBe(0.017);
+    expect(usageCostUsd(live, 90, 0)).toBe(0.0085);
+    expect(usageCostUsd(priced.get("gpt-transcribe")!, 180, 0)).toBe(0.0045);
   });
 
   it.each([
