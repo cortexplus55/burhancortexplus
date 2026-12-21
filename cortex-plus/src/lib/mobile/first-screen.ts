@@ -12,7 +12,7 @@ export const FIRST_SCREEN_COPY = {
   titleEmphasis: "birlikte",
   titleAfter: " kuralım.",
   invite: "Notunu ver, çalışma yolun çıksın.",
-  generalInvite: "Öğrenmek istediğin konuyu yaz veya notunu öğretmeninle paylaş.",
+  generalInvite: "Bugün ne öğrenmek istiyorsun?",
   noteTitle: "Notunu yükle",
   noteBody: "PDF, slayt, Word ya da defter fotoğrafı",
   pick: "Not seç",

@@ -1913,18 +1913,33 @@ html:has(.cx-v3-thread) body {
   margin-top: 12px;
 }
 
-/* Dar telefonlarda boş yazı alanının dört satırına dosya yönlendirmesi
-   de sığsın. Yazı boyutu, ekleme ve konuşma düğmelerinin yüksekliği korunur. */
-@media (max-width: 359px) {
+/* Ana ekrandaki dış kapsayıcı zaten iki yanda boşluk bırakıyor.
+   İpucuna yer açarken yazı boyutunu ve dokunma alanlarını koru. */
+@media (max-width: 420px) {
+  /* Kısa ekranda selamın çevresindeki boşluk küçülsün, üstteki
+     yapay zekâ açıklaması sohbetin dışına itilmesin. */
+  .cx-v3-col:has(> .cxm-hello) {
+    height: 100%;
+    justify-content: safe flex-end;
+  }
+  .cx-v3-col > .cx-v3-welcome.cxm-hello {
+    flex: 0 1 46vh;
+    min-height: min-content;
+  }
+  .cx-v3-home-dock {
+    padding-inline: 0;
+  }
   .cx-v3-line:has(.cx-v3-action[data-mode="talk"]) {
     gap: 2px;
+    align-items: center;
   }
   .cx-v3-line:has(.cx-v3-action[data-mode="talk"]) .cx-v3-input {
     padding-inline: 2px;
   }
   .cx-v3-line .cx-v3-action[data-mode="talk"]:has(.cx-v3-beta) {
-    width: 7rem;
-    padding-inline: 2px;
+    width: 6.5rem;
+    min-width: max-content;
+    padding-inline: 6px;
   }
   .cx-v3-action[data-mode="talk"] > .cx-v3-action-talk {
     gap: 4px;

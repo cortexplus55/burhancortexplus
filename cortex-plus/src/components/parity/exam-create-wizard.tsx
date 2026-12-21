@@ -463,6 +463,7 @@ export function ExamCreateWizard({
    */
   const intakeRef = useRef<{ key: string; state: "running" | "done" | "failed" } | null>(null);
   const stepRef = useRef<Step>("subject");
+  const wizardRef = useRef<HTMLDivElement>(null);
   /** Belge kümesi denetimi (Paket I): sürüm ve ilgisiz belge notu, materyal adımından çıkarken bir kez. */
   const [materialNotes, setMaterialNotes] = useState<MaterialNotes | null>(null);
   const [checkingMaterials, setCheckingMaterials] = useState(false);
@@ -1109,6 +1110,11 @@ export function ExamCreateWizard({
   const documentKey = documentIds.join(",");
 
   useEffect(() => {
+    // Listenin sonundaki bir dersten geçince yeni adım takvimin ortasında açılmasın.
+    const wizard = wizardRef.current;
+    if (stepRef.current !== step && wizard && wizard.getBoundingClientRect().top < 0) {
+      wizard.scrollIntoView({ block: "start", behavior: "instant" });
+    }
     stepRef.current = step;
   }, [step]);
 
@@ -1775,7 +1781,7 @@ export function ExamCreateWizard({
   }
 
   return (
-    <div className="apw">
+    <div className="apw" ref={wizardRef}>
       <WizardHeader
         order={STEP_ORDER}
         current={planning ? "plan" : progressStep}

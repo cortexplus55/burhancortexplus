@@ -66,6 +66,7 @@ describe("sınavsız öğrencinin ilk dersi", () => {
     );
     expect(container.textContent).not.toMatch(/Lise|TYT|YKS|sınavın|Hazır müfredat|bu hafta/i);
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(container.querySelector("a, button")).toBe(screen.getByRole("link", { name: /Konunu yaz/ }));
     fireEvent.click(screen.getByRole("link", { name: /Konunu yaz/ }));
     fireEvent.click(screen.getByRole("button", { name: "Not seç" }));
     fireEvent.click(screen.getByRole("button", { name: "Fotoğraf çek" }));
@@ -84,6 +85,7 @@ describe("sınavsız öğrencinin ilk dersi", () => {
     window.addEventListener(HOME_SEND_EVENT, onSend);
     const { container } = render(<FirstStepLauncher firstName="Ada" gradeLevel={null} goalText={GENERAL_LEARNING_GOAL} />);
     expect(container.textContent).not.toMatch(/Lise|YKS|Müfredattan başla/i);
+    expect(container.querySelector("a")).toBe(screen.getByRole("link", { name: /Öğretmene sor/ }));
     fireEvent.click(screen.getByRole("link", { name: /Öğretmene sor/ }));
     fireEvent.click(screen.getByRole("link", { name: /Notunu paylaş/ }));
     expect(handoffs).toEqual(["yaz", "dosya"]);

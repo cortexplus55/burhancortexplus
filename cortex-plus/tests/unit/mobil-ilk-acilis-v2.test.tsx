@@ -333,6 +333,32 @@ describe("ekran", async () => {
     }
   }
 
+  it("klavyenin İleri tuşu adı doğrular ve görünür alan ayarı hedef ekranına taşınmaz", async () => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+    vi.stubGlobal("visualViewport", viewport);
+    render(<NativeFirstRun onClose={vi.fn()} />);
+    await flush();
+    next();
+    const input = screen.getByLabelText(fr.COPY.nameLabel);
+    const root = input.closest<HTMLElement>(".cpfr")!;
+    viewport.height -= 240;
+    viewport.offsetTop = 20;
+    viewport.dispatchEvent(new Event("resize"));
+    expect(root.style.getPropertyValue("--fr-kb")).toBe("220px");
+    fireEvent.change(input, { target: { value: "D" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    tick(1200);
+    expect(stepOf()).toBe(fr.STEP.name);
+    fireEvent.change(input, { target: { value: "Deniz" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    tick(1200);
+    expect(stepOf()).toBe(fr.STEP.name);
+    fireEvent.keyDown(input, { key: "Enter" });
+    tick(1200);
+    expect(stepOf()).toBe(fr.STEP.goal);
+    expect(root.style.getPropertyValue("--fr-kb")).toBe("");
+  });
+
   it.each([true, false])("sınavsız hedef doğrudan onaylara gider ve sınıf sormaz (kısa akış %s)", async (short) => {
     mobile.firstRunShort = short;
     if (short) window.history.replaceState(null, "", inviteSignup);
@@ -572,10 +598,14 @@ describe("ekran", async () => {
     expect(screen.queryByRole("button", { name: fr.COPY.createAccount })).toBeNull();
     expect(sheet.querySelector('[data-row="age"]')?.hasAttribute("data-missing")).toBe(true);
     await giveConsent();
+    sheet.scrollTop = 180;
     choose(fr.COPY.withEmail);
+    expect(sheet.scrollTop).toBe(0);
     const email = screen.getByLabelText(fr.COPY.emailLabel);
     const password = screen.getByLabelText(fr.COPY.passwordLabel);
     fireEvent.change(email, { target: { value: "elif@example.com" } });
+    fireEvent.keyDown(email, { key: "Enter" });
+    expect(document.activeElement).toBe(password);
     // Zayıf şifre: istek atılmaz, alanın altında söylenir.
     fireEvent.change(password, { target: { value: "kisa" } });
     fireEvent.click(screen.getByRole("button", { name: fr.COPY.createAccount }));

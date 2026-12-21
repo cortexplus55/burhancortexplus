@@ -1,13 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { buildMobileConfig } from "../../src/lib/platform/mobile-config";
 import { HER_TUS_PAGES } from "./her-tus-pages";
 
 /*
   Mobil ekran görüntüsü seti (12 Aralık 2026, denetim planı P0). Uygulamanın bütün örnek ekranlarını (`HER_TUS_PAGES`:
   `/e2e/*` fikstürleri ve `/e2e/mobil/*` galerisi) uygulama kimliğiyle telefonda göründüğü gibi çeker:
   iPhone 390×844 ve 320×568 (`CortexPlusApp/1 (ios)`), Android 360×800 (`CortexPlusApp/1 (android)`). Ana ekran ayrıca
-  dört plan ve boş durumla çekilir.
+  dört plan ve boş durumla çekilir. /kayit için gerçek ilk açılış, kısa ayarla iki hedefte de kayıt formuna kadar
+  yürünür. Rapordaki # ekleri aynı sayfanın adımlarını belirtir. Kayıt gönderilmez.
 
   Bilgi amaçlı ölçümler: taşma, 11 px altı yazı, 44 px altı dokunma hedefi ve alttaki sabit öğelerde güvenli alan eksikliği
   ölçülür, `__olcum/*.json` dosyasına yazılır; `scripts/visual-mobile.mjs` hepsini `RAPOR.md`'de toplar. Sert ölçümler
@@ -33,6 +35,9 @@ const GALLERY_DEVICES: Device[] = [
 
 /** Ana ekranın plan ve boş durum çeşitleri (uygulama kimliğiyle). */
 const PLAN_PAGES = [
+  "/e2e/ana-ekran?mobil=1&hedef=genel&ogretmen=v2",
+  "/e2e/ana-ekran?mobil=1&ogretmen=v2",
+  "/e2e/ana-ekran?ogretmen=v2&durum=karsilama&hazirlik=1&konus=1",
   "/e2e/ana-ekran?plan=ucretsiz",
   "/e2e/ana-ekran?plan=plus",
   "/e2e/ana-ekran?plan=sigma",
@@ -49,6 +54,7 @@ const GALLERY_CAPTURE_PAGES: string[] = [...new Set([...HER_TUS_PAGES, ...PLAN_P
 
 /** Dosya adı: `/e2e/mobil/ana-ekran?durum=bos` → `mobil-ana-ekran--durum-bos`. */
 function shotName(route: string): string {
+  if (route.startsWith("/kayit#")) return route.slice(1).replace("#", "--");
   const [pathname, query = ""] = route.replace(/^\/e2e\//, "").split("?");
   const base = pathname.replace(/\//g, "-");
   const q = query.replace(/[=&]/g, "-").replace(/[^a-z0-9-]/gi, "");
@@ -149,6 +155,79 @@ async function measure(page: Page) {
   });
 }
 
+async function capture(page: Page, device: Device, route: string, status: number, errors: string[]) {
+  const name = shotName(route);
+  const dir = path.join(OUT_DIR, device.key);
+  fs.mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: false });
+  await page.screenshot({ path: path.join(dir, `${name}--tam.png`), fullPage: true });
+  const metrics = status && status < 400 ? await measure(page).catch(() => null) : null;
+  const native = await page.evaluate(() => document.documentElement.classList.contains("cx-native")).catch(() => false);
+  const report = { device: device.key, route, name, status, native, errors, metrics };
+  const measureDir = path.join(OUT_DIR, "__olcum");
+  fs.mkdirSync(measureDir, { recursive: true });
+  fs.writeFileSync(path.join(measureDir, `${device.key}--${name}.json`), JSON.stringify(report, null, 2));
+  expect(errors, route).toEqual([]);
+  expect(status, route).toBe(200);
+  expect(metrics, route).not.toBeNull();
+}
+
+/** İlk açılışta "görüldü" anahtarı yazılmaz. API'ler, ölçüm ve hesap işlemleri yerel tarayıcıda kalır. */
+async function signupGallery(page: Page, device: Device, goal: "genel" | "sinav") {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockApi(page);
+  const platform = device.ua === UA_ANDROID ? "android" : "ios";
+  const config = buildMobileConfig(platform, null, {}, null, { firstRunShort: true });
+  await page.route("**/api/mobile/config**", (route) => route.fulfill({ json: config }));
+  await page.route("**/api/app/first-run-metric", (route) => route.fulfill({ status: 204 }));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message.slice(0, 200)));
+  const response = await page.goto("/kayit", { waitUntil: "load", timeout: 60_000 });
+  const flow = page.locator(".cpfr");
+  const next = flow.locator(".bot .cta");
+  const shot = async (label: string) => {
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await capture(page, device, `/kayit#${label}`, response?.status() ?? 0, errors);
+  };
+
+  await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+  if (goal === "genel") await shot("01-karsilama");
+  await next.click();
+  await flow.getByLabel("Adın").fill("Deniz");
+  await expect(flow.getByRole("progressbar")).toHaveAccessibleName(/adım 2 \/ 5/);
+  if (goal === "genel") await shot("02-ad");
+  await next.click();
+  await expect(flow).toHaveAttribute("data-step", "2");
+  if (goal === "genel") await shot("03-hedef");
+  const choice = flow.getByRole("button", { name: goal === "genel" ? /Bir konu öğrenmek istiyorum/ : /YKS & LGS/ });
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+  await shot(`${goal}-hedef`);
+  await next.click();
+
+  if (goal === "sinav") {
+    await flow.getByRole("button", { name: "TYT", exact: true }).click();
+    await shot("sinav-tyt");
+    await next.click();
+    await flow.getByRole("button", { name: "1–3 ay içinde" }).click();
+    await flow.getByRole("button", { name: "Fizik", exact: true }).click();
+    await shot("sinav-odak");
+    await next.click();
+  }
+
+  const sheet = flow.getByRole("dialog", { name: goal === "genel" ? "Öğrenmeye başla" : "Planını kaydet" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-row="grade"]')).toHaveCount(goal === "genel" ? 0 : 1);
+  for (const key of ["age", "kvkk", "terms"]) await expect(sheet.locator(`[data-row="${key}"]`)).toBeVisible();
+  await shot(`${goal}-form`);
+  // Sabit panelin iç kaydırmasını fullPage yakalamaz. Düğmeye kadar kaydır, başvuruyu gönderme.
+  const email = sheet.getByRole("button", { name: "E-posta ile devam et" });
+  const scrollable = await sheet.evaluate((node) => node.scrollHeight > node.clientHeight);
+  if (scrollable) await email.scrollIntoViewIfNeeded();
+  await expect(email).toBeInViewport({ ratio: 0.99 });
+  if (scrollable) await shot(`${goal}-form-alt`);
+}
+
 test.describe("mobil ekran görüntüsü seti @galeri", () => {
   test.skip(!ENABLED, "GALERI_YAKALAMA=1 ile koşar (npm run visual:mobile)");
 
@@ -156,6 +235,15 @@ test.describe("mobil ekran görüntüsü seti @galeri", () => {
   for (const device of GALLERY_DEVICES) {
     test.describe(device.key, () => {
       test.use({ viewport: device.viewport, userAgent: device.ua, hasTouch: true, isMobile: true, colorScheme: "dark" });
+
+      if ("/kayit".startsWith(ONLY)) {
+        for (const goal of ["genel", "sinav"] as const) {
+          test(`${device.key} /kayit ${goal}`, async ({ page }) => {
+            test.setTimeout(90_000);
+            await signupGallery(page, device, goal);
+          });
+        }
+      }
 
       for (const route of pages) {
         test(`${device.key} ${route}`, async ({ page }) => {
@@ -173,20 +261,7 @@ test.describe("mobil ekran görüntüsü seti @galeri", () => {
           } catch (error) {
             errors.push(`açılmadı: ${(error as Error).message.slice(0, 160)}`);
           }
-          const name = shotName(route);
-          const dir = path.join(OUT_DIR, device.key);
-          fs.mkdirSync(dir, { recursive: true });
-          await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: false });
-          await page.screenshot({ path: path.join(dir, `${name}--tam.png`), fullPage: true });
-          const metrics = status && status < 400 ? await measure(page).catch(() => null) : null;
-          const native = await page.evaluate(() => document.documentElement.classList.contains("cx-native")).catch(() => false);
-          const report = { device: device.key, route, name, status, native, errors, metrics };
-          const measureDir = path.join(OUT_DIR, "__olcum");
-          fs.mkdirSync(measureDir, { recursive: true });
-          fs.writeFileSync(path.join(measureDir, `${device.key}--${name}.json`), JSON.stringify(report, null, 2));
-          expect(errors, route).toEqual([]);
-          expect(status, route).toBe(200);
-          expect(metrics, route).not.toBeNull();
+          await capture(page, device, route, status, errors);
           if (route === "/e2e/fotosentez") {
             await expect(page.getByRole("link", { name: "Derse başla" })).toBeVisible();
           }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { BookOpenCheck, Camera, ChevronRight, ScanLine, Zap } from "lucide-react";
+import { BookOpenCheck, Camera, ChevronRight, PenLine, ScanLine, Zap } from "lucide-react";
 import { FIRST_RUN_ANSWERS_KEY, parseAnswers } from "@/lib/platform/first-run";
 import { GUEST_DOCUMENT_NEXT, holdGuestDocuments } from "@/lib/documents/guest-handoff";
 import { DOCUMENT_UPLOAD_ACCEPT } from "@/lib/documents/upload-accept";
@@ -15,7 +15,8 @@ import { FIRST_SCREEN_COPY, curriculumBody, firstScreenCreditLine, firstScreenSu
  * Yeni öğrencinin ilk ekranı (10 Aralık 2026, T-1; mobil ana ekran, hiç hazırlığı yok). H1 "İlk dersini *birlikte*
  * kuralım.", ilk açılış cevaplarından tek satır, büyük "Notunu yükle" kartı ("Not seç" / "Fotoğraf çek"), iki satır kart
  * (hazır müfredat, tek soru çöz) ve kredi satırı. Seçilen dosya ya da fotoğraf sunucuya burada gitmez: cihazda bekletilir
- * ve kurulumun materyal adımına taşınır (evrensel yükleme motoru orada; belge kredisi orada düşer). Emoji yok.
+ * ve kurulumun materyal adımına taşınır. Sınavsız öğrenci önce “Konunu yaz”ı görür. Bu yolda hem konu hem de
+ * dosya ve kamera aynı öğretmen sohbetine bağlanır.
  */
 
 /** İlk açılış cevaplarının ham kaydı; sunucuda ve hidrasyonda null (ekran yalnız ikinci cümleyle başlar). */
@@ -87,11 +88,30 @@ export function MobileFirstScreen({
       </h2>
       <p className="cxm-first-sub">{subline}</p>
 
+      {general ? (
+        <Link
+          href={curriculumHref}
+          className="cxm-first-row"
+          onClick={(event) => {
+            if (openTeacherInput("yaz")) event.preventDefault();
+          }}
+        >
+          <span className="cxm-first-row-icon" aria-hidden>
+            <PenLine />
+          </span>
+          <span className="cxm-first-row-text">
+            <strong>Konunu yaz</strong>
+            <span>Bir örnekle başla</span>
+          </span>
+          <ChevronRight className="cxm-first-row-go" aria-hidden />
+        </Link>
+      ) : null}
+
       <div className="cxm-first-card">
         <span className="cxm-first-glow" aria-hidden />
         <span className="cxm-first-ring" aria-hidden />
         <strong className="cxm-first-card-title">{general ? "Notunu paylaş" : FIRST_SCREEN_COPY.noteTitle}</strong>
-        <span className="cxm-first-card-body">{general ? "PDF veya defter fotoğrafıyla başlayabilirsin" : FIRST_SCREEN_COPY.noteBody}</span>
+        <span className="cxm-first-card-body">{general ? "PDF veya defter fotoğrafı" : FIRST_SCREEN_COPY.noteBody}</span>
         <div className="cxm-first-actions">
           <button type="button" className="cxm-first-pick" disabled={busy} onClick={() => chooseNote("dosya")}>
             <ScanLine aria-hidden />
@@ -173,22 +193,18 @@ export function MobileFirstScreen({
       ) : null}
 
       <div className="cxm-first-rows">
-        <Link
-          href={curriculumHref}
-          className="cxm-first-row"
-          onClick={(event) => {
-            if (general && openTeacherInput("yaz")) event.preventDefault();
-          }}
-        >
-          <span className="cxm-first-row-icon" aria-hidden>
-            <BookOpenCheck />
-          </span>
-          <span className="cxm-first-row-text">
-            <strong>{general ? "Konunu yaz" : FIRST_SCREEN_COPY.curriculumTitle}</strong>
-            <span>{general ? "Öğretmeninle bir örnek üzerinden ilerle" : curriculumBody(levelLabel)}</span>
-          </span>
-          <ChevronRight className="cxm-first-row-go" aria-hidden />
-        </Link>
+        {!general ? (
+          <Link href={curriculumHref} className="cxm-first-row">
+            <span className="cxm-first-row-icon" aria-hidden>
+              <BookOpenCheck />
+            </span>
+            <span className="cxm-first-row-text">
+              <strong>{FIRST_SCREEN_COPY.curriculumTitle}</strong>
+              <span>{curriculumBody(levelLabel)}</span>
+            </span>
+            <ChevronRight className="cxm-first-row-go" aria-hidden />
+          </Link>
+        ) : null}
         <Link href={FIRST_STEP_SOLVE_HREF} className="cxm-first-row">
           <span className="cxm-first-row-icon" aria-hidden>
             <Camera />

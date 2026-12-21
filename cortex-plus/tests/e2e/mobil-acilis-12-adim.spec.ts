@@ -58,6 +58,30 @@ async function checkScreen(page: Page, info: TestInfo, label: string) {
   if (report.ctaBottom) expect(report.ctaBottom, `${label}: ana düğme ekranda`).toBeLessThanOrEqual(report.height);
 }
 
+test.describe("küçük telefonda hedef seçimi", () => {
+  test.use({ userAgent: APP_IOS, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+  test("beş hedef kaydırmadan görünür, genel öğrenme doğrudan onayları açar", async ({ page }) => {
+    await page.goto("/kayit");
+    const flow = page.locator(".cpfr");
+    await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; } .cpfr { --fr-top: 31px; }" });
+    await stepIs(page, 1, () => flow.locator(".bot .cta").tap());
+    await flow.getByLabel("Adın").fill("Deniz");
+    await stepIs(page, 2, () => flow.getByLabel("Adın").press("Enter"));
+    await page.evaluate(() => document.fonts.ready);
+    const options = flow.locator(".goal-options button");
+    await expect(options).toHaveCount(5);
+    for (const option of await options.all()) await expect(option).toBeInViewport({ ratio: 1 });
+    await flow.getByRole("button", { name: /Bir konu öğrenmek istiyorum/ }).tap();
+    await flow.locator(".bot .cta").tap();
+    const sheet = flow.getByRole("dialog", { name: "Öğrenmeye başla" });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('[data-row="grade"]')).toHaveCount(0);
+    await expect(sheet.locator('[data-row="age"]')).toBeVisible();
+  });
+});
+
 for (const viewport of [
   { width: 375, height: 667 },
   { width: 390, height: 844 },
