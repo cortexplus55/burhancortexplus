@@ -138,4 +138,25 @@ describe("aynı gün veya aynı bitiş saati olan iki hesap", () => {
     expect(await definitions()).toEqual(updated);
     expect(await records()).toEqual(originalData);
   });
+
+  it("salt okunur doğrulama eski anahtarları ayırt eder ve tarayıcı yetkisini denetler", async () => {
+    // Diğer göçlerin nesneleri katalogda aranıyor. Doğrudan sayıma giren iki tablo yeterli.
+    await db.exec(`
+      CREATE SCHEMA supabase_migrations;
+      CREATE TABLE supabase_migrations.schema_migrations (version text);
+      CREATE TABLE public.document_embeddings (id uuid);
+    `);
+    const sql = readFileSync("scripts/goc-sonrasi-dogrulama.sql", "utf8");
+    const checks = async () => {
+      const result = await db.exec(sql);
+      return result.flatMap(r => r.rows).filter(r => r.goc === "16 kredi_donem_anahtarlari").map(r => r.durum);
+    };
+    expect(await checks()).toEqual(["tamam", "tamam", "tamam"]);
+    await db.exec("GRANT EXECUTE ON FUNCTION public.credit_expire_period(uuid) TO authenticated;");
+    expect(await checks()).toEqual(["tamam", "tamam", "EKSIK"]);
+    await db.exec(rollback);
+    expect(await checks()).toEqual(["EKSIK", "EKSIK", "tamam"]);
+    await db.exec(fix);
+    expect(await checks()).toEqual(["tamam", "tamam", "tamam"]);
+  });
 });
