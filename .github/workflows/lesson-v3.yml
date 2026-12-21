@@ -18,12 +18,12 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
       CIRCLE_NODE_TOTAL: "2"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           path: candidate
       # Fixed product reference. Never regenerate a golden from the PR.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: 1b7004196ab387bb660fe005e0de5dfbc12f40b4
