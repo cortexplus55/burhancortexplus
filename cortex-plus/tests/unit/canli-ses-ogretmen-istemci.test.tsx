@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RealtimeVoiceBar, STATUS_TEXT, CREDIT_INVITE_TITLE } from "@/components/chat/realtime/realtime-voice-bar";
 import { LOW_CREDIT_WARNING, REFUSAL_MESSAGE } from "@/lib/tutor/realtime/config";
-import { MIC_DENIED_MESSAGE } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { MIC_DENIED_MESSAGE, MIC_MISSING_MESSAGE } from "@/lib/tutor/realtime/use-realtime-tutor";
 import { makeVoiceClient, speechReply } from "./helpers/voice-client";
 import * as device from "@/lib/platform/native-device";
 
@@ -344,14 +344,16 @@ describe("ses çubuğu", () => {
   });
 
   it.each([
-    ["NotFoundError", "mic_missing"],
-    ["NotAllowedError", "mic_denied"],
-  ])("mikrofon hatasından yazıya tek geçişte sesli oturum veya ücret yok · %s", async (micError, reason) => {
+    ["NotFoundError", "mic_missing", MIC_MISSING_MESSAGE],
+    ["NotSupportedError", "mic_missing", "Bu tarayıcıda mikrofon açılamadı. Başka bir tarayıcıda deneyebilirsin."],
+    ["NotAllowedError", "mic_denied", MIC_DENIED_MESSAGE],
+  ])("mikrofon hatasından yazıya tek geçişte sesli oturum veya ücret yok · %s", async (micError, reason, message) => {
     const view = makeVoiceClient({ micError });
     const write = vi.fn(), ended = vi.fn(), transcript = vi.fn();
     render(<RealtimeVoiceBar fullscreen gift conversationId="sohbet" onTranscript={transcript}
       onContinueWriting={write} onEnded={ended} deps={view.deps} />);
     const button = await screen.findByRole("button", { name: "Yazıyla devam et" });
+    expect(screen.getByText(message)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Kapat" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
     fireEvent.click(button);
