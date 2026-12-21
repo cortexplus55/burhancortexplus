@@ -1,13 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildPaytrToken, generateMerchantOid, paytrFetchInit } from "@/lib/payments/paytr";
+import { isPaytrConfigured, buildPaytrToken, generateMerchantOid, paytrFetchInit } from "@/lib/payments/paytr";
 import { auditLog } from "@/lib/audit";
 import { validReadEvidence, type ReadEvidence } from "@/lib/legal/consent-evidence";
 import { PERFORMANCE_CONSENT_TEXT } from "@/lib/legal/texts";
 import { PARENT_PERFORMANCE_CONSENT_TEXT } from "@/lib/payments/parent-pay-copy";
 import { SALES_DOCS } from "@/lib/legal/versions";
 import * as Sentry from "@sentry/nextjs";
-import { isFeatureEnabled } from "@/lib/admin/feature-flags";
-import { liveTestModeBlocked, PAYMENT_GUARD_FLAG, resolvePaytrTestMode } from "@/lib/payments/payment-guard";
+import { liveTestModeBlocked, resolvePaytrTestMode } from "@/lib/payments/payment-guard";
 
 /**
  * PayTR iFrame oturumu (29 Ekim 2026'da `create-token` rotasından çıkarıldı). İki çağıran:
@@ -32,6 +31,8 @@ export type CheckoutInput = {
   /** Denetim kaydı: kim başlattı ve nasıl. */
   actorId: string;
   via: "self" | "parent_account" | "parent_link";
+  /** Yalnız imzası doğrulanmış veli bağlantısının kimliği. Belirtecin kendisi kaydedilmez. */
+  parentLinkNonce?: string;
   /**
    * Sözleşmelerin okunduğunun izi (7 Kasım 2026): bu satın almada açılıp sonuna kadar okunduysa kanıt, bu sürüm
    * daha önce okunduysa `remembered`. Denetim kaydına girer.
@@ -44,19 +45,20 @@ export type CheckoutResult =
   | { ok: false; status: 500 | 502; error: string };
 
 export async function createPaytrCheckout(service: SupabaseClient, input: CheckoutInput): Promise<CheckoutResult> {
-  // G2 (17 Aralık 2026, bayrak `payment_guard_v2`): varsayılan test modu "0"; canlıda test modu açıksa ödeme başlamaz.
-  const guard = await isFeatureEnabled(service, PAYMENT_GUARD_FLAG, input.actorId).catch(() => false);
-  const testMode = resolvePaytrTestMode(process.env.PAYTR_TEST_MODE, guard);
-  if (liveTestModeBlocked({ guard, vercelEnv: process.env.VERCEL_ENV, testMode })) {
+  const testMode = resolvePaytrTestMode(process.env.PAYTR_TEST_MODE);
+  if (!isPaytrConfigured() || !Number.isSafeInteger(input.plan.price_try) || input.plan.price_try <= 0 ||
+      liveTestModeBlocked({ vercelEnv: process.env.VERCEL_ENV, testMode })) {
     try {
-      Sentry.captureMessage("paytr_test_mode_in_production", { level: "error", tags: { area: "payment", flag: PAYMENT_GUARD_FLAG } });
+      Sentry.captureMessage("paytr_checkout_configuration_blocked", { level: "error", tags: { area: "payment" } });
     } catch {
       /* görünürlük akışı bozmaz */
     }
-    console.error("paytr_test_mode_in_production");
+    console.error("paytr_checkout_configuration_blocked");
     return { ok: false, status: 500, error: "Ödeme şu an başlatılamıyor. Biraz sonra yeniden dene." };
   }
   const merchantOid = generateMerchantOid();
+  const okUrl = new URL(input.okUrl);
+  okUrl.searchParams.set("siparis", merchantOid);
   const { error: insertError } = await service.from("payments").insert({
     user_id: input.userId,
     beneficiary_user_id: input.beneficiaryId,
@@ -74,9 +76,9 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
     userIp: input.userIp,
     userName: input.userName,
     productName: input.productName,
-    okUrl: input.okUrl,
+    okUrl: okUrl.toString(),
     failUrl: input.failUrl,
-    ...(guard ? { testMode } : {}),
+    testMode,
   });
 
   const markFailed = () => service.from("payments").update({ status: "failed" }).eq("merchant_oid", merchantOid);
@@ -104,6 +106,7 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
         amount_try: input.plan.price_try,
         beneficiary: input.beneficiaryId,
         via: input.via,
+        ...(input.via === "parent_link" ? { parent_link_nonce: input.parentLinkNonce } : {}),
         /*
           Sözleşmenin kurulduğunun kanıtı. Banka ya da tüketici itirazında sorulan şey tam olarak bu:
           "tüketici sözleşmeyi ne zaman kabul etti?" Kaydı ödeme başlarken tutuyoruz çünkü onay o anda alınıyor.

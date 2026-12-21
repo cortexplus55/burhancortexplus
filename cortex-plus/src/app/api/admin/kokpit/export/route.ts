@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     return jsonError(400, "invalid_month", "Ay YYYY-AA biçiminde olmalı.");
   const { settings } = await loadCockpitSettings(guard.service);
   const bundle = await loadMonthBundle(guard.service, month, settings);
-  if (bundle.failed.length)
+  if (!bundle.finance || bundle.failed.length)
     return jsonError(
       503,
       "source_failed",

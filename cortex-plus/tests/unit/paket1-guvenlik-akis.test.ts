@@ -64,6 +64,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -161,13 +162,15 @@ describe("velime ödeme linki: APP_SECRET zorunlu", () => {
 describe("PayTR bildirimi: yan işler 'OK'u engellemez, eksik tutar alarm verir", () => {
   function paymentsTable(amount: number) {
     return {
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { amount_try: amount }, error: null }) }) }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { amount_try: amount, status: "pending" }, error: null }) }) }),
     };
   }
 
   function callbackRequest(totalAmount: string) {
     const form = new FormData();
-    form.set("merchant_oid", "CP123");
+    form.set("merchant_oid", "cp" + "a".repeat(28));
+    form.set("currency", "TL");
+    form.set("payment_amount", "10000");
     form.set("status", "success");
     form.set("total_amount", totalAmount);
     form.set("hash", "h");
@@ -188,18 +191,17 @@ describe("PayTR bildirimi: yan işler 'OK'u engellemez, eksik tutar alarm verir"
     expect(errors).toHaveBeenCalledWith("paytr_callback_stars_failed", expect.anything());
   });
 
-  it("bildirilen tutar kayıttakinden azsa paytr_amount_mismatch yazılır, kesinleşme durmaz", async () => {
-    state.rpc.mockResolvedValue({ data: { result: "completed", payer_id: "p1" }, error: null });
+  it("eksik ödeme kredi yazmadan incelemeye düşer", async () => {
     state.from.mockImplementation(() => paymentsTable(10_000));
-    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { POST } = await import("@/app/api/payments/paytr/callback/route");
     const response = await POST(callbackRequest("5000"));
     expect(await response.text()).toBe("OK");
-    expect(state.rpc).toHaveBeenCalledWith("finalize_paytr_payment", expect.anything());
-    expect(errors).toHaveBeenCalledWith("paytr_amount_mismatch", { merchantOid: "CP123", expected: 10_000, paid: 5000 });
+    expect(state.rpc).not.toHaveBeenCalled();
     expect(state.auditLog).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ action: "payment.amount_mismatch", metadata: { expected_kurus: 10_000, paid_kurus: 5000 } }),
+      expect.objectContaining({ action: "payment.held_for_review", metadata: {
+        reason: "amount_mismatch", expected_kurus: 10_000, paid_kurus: 5000,
+      } }),
     );
   });
 
@@ -210,9 +212,11 @@ describe("PayTR bildirimi: yan işler 'OK'u engellemez, eksik tutar alarm verir"
     const { POST } = await import("@/app/api/payments/paytr/callback/route");
     await POST(callbackRequest("10450"));
     expect(errors).not.toHaveBeenCalledWith("paytr_amount_mismatch", expect.anything());
+    expect(state.rpc).toHaveBeenCalledWith("finalize_paytr_payment", expect.anything());
   });
 
   it("veritabanı hatası yine RETRY (500)", async () => {
+    state.from.mockImplementation(() => paymentsTable(10_000));
     state.rpc.mockResolvedValue({ data: null, error: { message: "db" } });
     const { POST } = await import("@/app/api/payments/paytr/callback/route");
     expect((await POST(callbackRequest("10000"))).status).toBe(500);
@@ -222,6 +226,8 @@ describe("PayTR bildirimi: yan işler 'OK'u engellemez, eksik tutar alarm verir"
 describe("PayTR token isteği süre sınırıyla", () => {
   it("get-token fetch'i paytrFetchInit'in sinyalini taşır", async () => {
     const { createPaytrCheckout } = await import("@/lib/payments/checkout");
+    for (const key of ["PAYTR_MERCHANT_KEY", "PAYTR_MERCHANT_ID", "PAYTR_MERCHANT_SALT"]) vi.stubEnv(key, "demo");
+    vi.stubEnv("PAYTR_TEST_MODE", "1");
     const { PAYTR_FETCH_TIMEOUT_MS } = await import("@/lib/payments/paytr");
     expect(PAYTR_FETCH_TIMEOUT_MS).toBe(20_000);
     state.from.mockImplementation(() => ({

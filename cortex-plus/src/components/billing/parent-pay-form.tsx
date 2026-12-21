@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { parseOrderId } from "@/lib/payments/activation";
+import { useParentPaymentStatus } from "@/components/billing/use-parent-payment-status";
 import { CheckCircle2, Lock } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ReadGate, type ReadGateChange } from "@/components/legal/read-gate";
@@ -22,26 +24,8 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
   const [performance, setPerformance] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [iframeUrl, setIframeUrl] = useState<string | null>(null);
-  const [paid, setPaid] = useState(false);
-
-  useEffect(() => {
-    if (!iframeUrl || paid) return;
-    let stopped = false;
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/billing/parent-link/status?token=${encodeURIComponent(token)}`, { cache: "no-store" });
-        const body = (await res.json().catch(() => ({}))) as { paid?: boolean };
-        if (!stopped && body.paid) setPaid(true);
-      } catch {
-        /* sıradaki yoklama dener */
-      }
-    }, POLL_MS);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [iframeUrl, paid, token]);
+  const [checkout, setCheckout] = useState<{ iframeUrl: string; orderId: string } | null>(null);
+  const status = useParentPaymentStatus(checkout && { scope: "order", token, siparis: checkout.orderId }, POLL_MS);
 
   async function start() {
     if (!accepted) {
@@ -67,8 +51,9 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
           ...(legalRead.evidence ? { legalEvidence: legalRead.evidence } : {}),
         }),
       });
-      const payload = (await res.json().catch(() => ({}))) as { iframeUrl?: string; error?: string };
-      if (!res.ok || !payload.iframeUrl) {
+      const payload = (await res.json().catch(() => ({}))) as { iframeUrl?: string; merchantOid?: string; error?: string };
+      const orderId = parseOrderId(payload.merchantOid);
+      if (!res.ok || !payload.iframeUrl || !orderId) {
         setError(
           res.status === 410
             ? "Bu ödeme bağlantısının süresi dolmuş, öğrencinizden yeni link isteyebilirsiniz"
@@ -78,7 +63,7 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
         );
         return;
       }
-      setIframeUrl(payload.iframeUrl);
+      setCheckout({ iframeUrl: payload.iframeUrl, orderId });
     } catch {
       setError("Bağlantı hatası. Yeniden deneyin.");
     } finally {
@@ -86,7 +71,7 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
     }
   }
 
-  if (paid) {
+  if (status === "paid") {
     return (
       <section className="vo-card vo-notice vo-notice--ok" role="status" data-testid="veli-paid">
         <CheckCircle2 className="vo-confirm-icon" aria-hidden />
@@ -96,13 +81,16 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
     );
   }
 
-  if (iframeUrl) {
+  if (checkout) {
     return (
       <section className="vo-card vo-iframe-card" aria-label="PayTR güvenli ödeme">
         <p className="vo-iframe-note">
           <Lock className="h-4 w-4" aria-hidden /> Güvenli ödeme sayfası PayTR tarafından sunulur; kart bilgileri bize gelmez.
         </p>
-        <iframe src={iframeUrl} title="PayTR güvenli ödeme" className="vo-iframe" allow="payment" />
+        {status === "unverified" ? (
+          <p role="alert" className="vo-error">Ödeme durumunu doğrulayamadık. Tekrar ödemeden önce banka hareketlerinizi kontrol edin.</p>
+        ) : null}
+        <iframe src={checkout.iframeUrl} title="PayTR güvenli ödeme" className="vo-iframe" allow="payment" />
       </section>
     );
   }

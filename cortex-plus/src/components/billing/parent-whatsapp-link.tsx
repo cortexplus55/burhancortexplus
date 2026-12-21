@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Copy, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
+import { useParentPaymentStatus } from "@/components/billing/use-parent-payment-status";
 import { formatTryWhole } from "@/lib/format";
 import {
   PARENT_WHATSAPP_BUTTON,
@@ -16,9 +17,9 @@ import "@/styles/veli-whatsapp.css";
 
 export type ParentLinkChoice = { key: "plus" | "week" | "sigma"; planId: string; name: string; priceKurus: number };
 
-type LinkPayload = { url: string; expiresAt: string; shareText: string; whatsappUrl: string; planName: string; priceLabel: string };
+type LinkPayload = { token: string; url: string; expiresAt: string; shareText: string; whatsappUrl: string; planName: string; priceLabel: string };
 
-/** Öğrenci tarafı onay yoklaması: bağlantı açıkken 5 sn'de bir, en çok 15 dk (`/api/payments/status`, dakikada 60). */
+/** Öğrenci tarafı onay yoklaması: bağlantı açıkken 5 sn'de bir, en çok 15 dk. */
 const POLL_MS = 5000;
 const POLL_WINDOW_MS = 15 * 60 * 1000;
 
@@ -45,31 +46,12 @@ export function ParentWhatsAppLink({
   );
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<LinkPayload | null>(null);
-  const [paid, setPaid] = useState<string | null>(null);
+  const status = useParentPaymentStatus(link && { scope: "link", token: link.token }, POLL_MS, POLL_WINDOW_MS);
   const rootRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (autoOpen) rootRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [autoOpen]);
-
-  useEffect(() => {
-    if (!link || paid) return;
-    const started = Date.now();
-    const timer = setInterval(async () => {
-      if (Date.now() - started > POLL_WINDOW_MS) {
-        clearInterval(timer);
-        return;
-      }
-      try {
-        const res = await fetch("/api/payments/status", { cache: "no-store" });
-        const body = (await res.json().catch(() => ({}))) as { plus?: boolean; payment?: { status?: string } | null };
-        if (body.plus && body.payment?.status === "paid") setPaid(link.planName);
-      } catch {
-        /* sıradaki yoklama dener */
-      }
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [link, paid]);
 
   if (!choices.length) return null;
   const choice = choices.find((item) => item.key === picked) ?? choices[0]!;
@@ -83,7 +65,7 @@ export function ParentWhatsAppLink({
         body: JSON.stringify({ planId: choice.planId }),
       });
       const payload = (await res.json().catch(() => ({}))) as LinkPayload & { error?: string };
-      if (!res.ok || !payload.url) {
+      if (!res.ok || !payload.url || !payload.token) {
         toast.error(payload.error && payload.error !== "not_found" ? payload.error : "Bağlantı üretilemedi.");
         return;
       }
@@ -118,12 +100,12 @@ export function ParentWhatsAppLink({
     await copy();
   }
 
-  if (paid) {
+  if (status === "paid" && link) {
     return (
       <section className="cp-veli-wa cp-veli-wa--paid" role="status" data-testid="veli-wa-paid" ref={rootRef}>
         <CheckCircle2 className="cp-veli-wa-paid-icon" aria-hidden />
         <p className="cp-veli-wa-title">{PARENT_WHATSAPP_PAID}</p>
-        <p className="cp-veli-wa-hint">{paid} paketin hesabına tanımlandı. Hazırlığına kaldığın yerden devam edebilirsin.</p>
+        <p className="cp-veli-wa-hint">{link.planName} paketin hesabına tanımlandı. Hazırlığına kaldığın yerden devam edebilirsin.</p>
         <Link href="/ogretmen" className="cp-veli-wa-back">
           Hazırlığıma dön
         </Link>
@@ -140,6 +122,7 @@ export function ParentWhatsAppLink({
               key={item.key}
               type="button"
               role="radio"
+              disabled={busy}
               aria-checked={item.key === picked}
               className="cp-veli-wa-choice"
               data-active={item.key === picked ? "true" : undefined}
@@ -158,12 +141,14 @@ export function ParentWhatsAppLink({
         <Link href={PARENT_WHATSAPP_GUEST_HREF} className="cp-veli-wa-btn" data-testid="veli-wa-button">
           {PARENT_WHATSAPP_BUTTON}
         </Link>
-      ) : link ? null : (
+      ) : link && status !== "unverified" ? null : (
         <button type="button" className="cp-veli-wa-btn" data-testid="veli-wa-button" disabled={busy} onClick={() => void create()}>
           {busy ? "Bağlantı hazırlanıyor…" : PARENT_WHATSAPP_BUTTON}
         </button>
       )}
-      {link ? (
+      {link && status === "unverified" ? (
+        <p className="cp-veli-wa-hint" role="alert">Bağlantı artık geçerli değil. Yeni bir bağlantı oluşturabilirsin.</p>
+      ) : link ? (
         <div className="cp-veli-wa-ready" data-testid="veli-wa-ready">
           <p className="cp-veli-wa-title">Velin için güvenli ödeme linki hazır</p>
           <p className="cp-veli-wa-hint">

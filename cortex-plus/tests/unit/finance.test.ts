@@ -290,6 +290,8 @@ describe("mali müşavir paketi (CSV)", () => {
     expect(lines).toContain("Brüt ciro (KDV dahil);1797,00");
     // 99.833 − 5.301 − 200.000 kuruş
     expect(lines).toContain("Vergi öncesi kâr;-1054,68");
+    expect(lines.some((line) => line.startsWith("Tahmini harcanabilir tutar;"))).toBe(true);
+    expect(csv).not.toContain("Gerçek harcanabilir net kâr");
   });
 
   it("satışlar Türkiye saatiyle, KDV ayrık; kişisel veri yok", () => {

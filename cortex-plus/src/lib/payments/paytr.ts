@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { resolvePaytrTestMode } from "@/lib/payments/payment-guard";
 import { z } from "zod";
 
 export type PaytrTokenInput = {
@@ -11,7 +12,7 @@ export type PaytrTokenInput = {
   productName: string;
   okUrl: string;
   failUrl: string;
-  /** G2: bayrak açıkken çağıran hesaplar (`resolvePaytrTestMode`); verilmezse ortam ayarı (bugünkü kural). */
+  /** Ödeme başlatılırken doğrulanan kip. */
   testMode?: "0" | "1";
 };
 
@@ -42,7 +43,7 @@ export function paytrConfig() {
     merchantKey: envOr("PAYTR_MERCHANT_KEY", ""),
     merchantSalt: envOr("PAYTR_MERCHANT_SALT", ""),
     // Varsayılan TEST. Canlıya geçmek açık bir karar olmalı, kaza olmamalı.
-    testMode: envOr("PAYTR_TEST_MODE", "1"),
+    testMode: resolvePaytrTestMode(process.env.PAYTR_TEST_MODE),
     // Ayrıntılı hata dökümü geliştirmede işe yarıyor, üretimde gereksiz.
     debugOn: envOr(
       "PAYTR_DEBUG_ON",
@@ -180,6 +181,7 @@ export type PaytrRefundInput = {
 
 export type PaytrRefundResult = {
   ok: boolean;
+  failure?: "not_sent" | "rejected" | "uncertain";
   status: string;
   errMsg?: string;
   raw: unknown;
@@ -197,6 +199,7 @@ export async function requestPaytrRefund(
   if (!isPaytrConfigured()) {
     return {
       ok: false,
+      failure: "not_sent",
       status: "error",
       errMsg: "PayTR yapılandırılmamış (merchant kimlik bilgileri eksik).",
       raw: null,
@@ -224,11 +227,13 @@ export async function requestPaytrRefund(
   }
 
   let raw: unknown = null;
+  let httpOk: boolean;
   try {
     const response = await fetch(
       "https://www.paytr.com/odeme/iade",
       paytrFetchInit(body),
     );
+    httpOk = response.ok;
     const text = await response.text();
     try {
       raw = JSON.parse(text);
@@ -238,6 +243,7 @@ export async function requestPaytrRefund(
   } catch (error) {
     return {
       ok: false,
+      failure: "uncertain",
       status: "error",
       errMsg:
         error instanceof Error
@@ -247,23 +253,27 @@ export async function requestPaytrRefund(
     };
   }
 
-  const status =
-    raw && typeof raw === "object" && "status" in raw
-      ? String((raw as { status: unknown }).status ?? "")
-      : "";
-  const errMsg =
-    raw && typeof raw === "object" && "err_msg" in raw
-      ? String((raw as { err_msg: unknown }).err_msg ?? "")
-      : undefined;
-
-  if (status === "success") {
-    return { ok: true, status, raw };
+  // PayTR bazı yanıtlarda sipariş bilgilerini döndürmez. Dönen hiçbir alan
+  // istekle çelişmemeli. Ağ geçidi hataları ve eksik yanıtlar kesin ret sayılmaz.
+  const reply = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const amount = reply.return_amount;
+  const matches = httpOk &&
+    (reply.merchant_oid === undefined || reply.merchant_oid === input.merchantOid) &&
+    (reply.reference_no === undefined || reply.reference_no === input.referenceNo) &&
+    (amount === undefined || ((typeof amount === "string" || typeof amount === "number") &&
+      /^\d+(?:[.,]\d{1,2})?$/.test(String(amount)) &&
+      parsePaytrTryToKurus(amount) === parsePaytrTryToKurus(returnAmount)));
+  if (matches && reply.status === "success") {
+    return { ok: true, status: "success", raw };
   }
-
+  if (matches && reply.status === "error" && typeof reply.err_msg === "string" && reply.err_msg.trim()) {
+    return { ok: false, failure: "rejected", status: "error", errMsg: reply.err_msg, raw };
+  }
   return {
     ok: false,
-    status: status || "error",
-    errMsg: errMsg || "PayTR iade reddedildi.",
+    failure: "uncertain",
+    status: "error",
+    errMsg: "PayTR iade sonucu doğrulanamadı.",
     raw,
   };
 }
@@ -292,6 +302,8 @@ const paytrReturnItemSchema = z
 const paytrStatusSchema = z
   .object({
     status: z.string(),
+    merchant_oid: z.string().optional(),
+    test_mode: z.union([z.literal("0"), z.literal("1"), z.literal(0), z.literal(1)]).optional(),
     payment_amount: z.union([z.string(), z.number()]).optional(),
     payment_total: z.union([z.string(), z.number()]).optional(),
     payment_date: z.union([z.string(), z.number()]).optional(),
@@ -313,6 +325,7 @@ export type PaytrStatusResult = {
   ok: boolean;
   status: string;
   errMsg?: string;
+  testMode?: "0" | "1";
   paymentAmount?: string;
   paymentTotal?: string;
   currency?: string;
@@ -325,18 +338,23 @@ export type PaytrStatusResult = {
  * "10,8" / "10.80" / 10.8 / "1.234,56" (TR binlik) kabul.
  */
 export function parsePaytrTryToKurus(value: string | number | undefined): number {
-  if (value == null) return 0;
-  let s = String(value).trim().replace(/\s/g, "");
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    // 1.234,56 → 1234.56
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  }
-  const n = Number(s);
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return Math.round(n * 100);
+  if (typeof value !== "string" && typeof value !== "number") return 0;
+  const raw = String(value).trim();
+  // Geçersiz rakam grupları, bilimsel gösterim ve kuruş altı değerler yuvarlanmaz.
+  if (!/^(?:\d+(?:[.,]\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2})$/.test(raw)) return 0;
+  const amount = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw;
+  const [whole, fraction = ""] = amount.split(".");
+  const kurus = Number(whole + fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(kurus) ? kurus : 0;
+}
+
+/** Yalnız sağlayıcının canlı, TL cinsinden ve doğru tutarlı olarak doğruladığı ödeme. */
+export function isVerifiedPaytrPayment(status: PaytrStatusResult, expectedKurus: number): boolean {
+  return status.ok === true && status.status === "success" && status.testMode === "0" &&
+    (status.currency === "TRY" || status.currency === "TL") &&
+    Number.isSafeInteger(expectedKurus) && expectedKurus > 0 &&
+    parsePaytrTryToKurus(status.paymentAmount) === expectedKurus &&
+    parsePaytrTryToKurus(status.paymentTotal) >= expectedKurus;
 }
 
 export function buildPaytrStatusToken(merchantOid: string): string {
@@ -387,6 +405,9 @@ export async function queryPaytrStatus(
       "https://www.paytr.com/odeme/durum-sorgu",
       paytrFetchInit(body),
     );
+    if (!response.ok) {
+      return { ok: false, status: "error", errMsg: "PayTR durum sorgusu doğrulanamadı.", returns: [], raw: null };
+    }
     const text = await response.text();
     try {
       raw = JSON.parse(text);
@@ -428,21 +449,33 @@ export async function queryPaytrStatus(
     };
   }
 
-  const returns: PaytrStatusReturn[] = (data.returns ?? []).map((item) => {
-    const amountRaw = item.return_amount ?? item.amount;
+  const inconsistent = {
+    ok: false, status: "error", errMsg: "PayTR sipariş veya iade bilgileri doğrulanamadı.", returns: [], raw,
+  };
+  if (data.merchant_oid !== undefined && data.merchant_oid !== merchantOid) return inconsistent;
+  const returns: PaytrStatusReturn[] = [];
+  const seen = new Set<string>();
+  for (const item of data.returns ?? []) {
+    if ((item.status !== undefined && item.status !== "success") ||
+        (item.return_status !== undefined && item.return_status !== "success")) return inconsistent;
+    const amount = parsePaytrTryToKurus(item.return_amount ?? item.amount);
+    if (!amount || (item.amount != null && amount !== parsePaytrTryToKurus(item.amount))) return inconsistent;
     const dateRaw = item.return_date ?? item.date;
-    const refRaw = item.reference_no ?? item.return_ref_num;
-    return {
-      returnAmountTry: parsePaytrTryToKurus(amountRaw) / 100,
+    // return_ref_num banka alanıdır. İade talebinin kimliği yalnız reference_no.
+    const ref = item.reference_no != null ? String(item.reference_no) : undefined;
+    if (ref && seen.has(ref)) return inconsistent;
+    if (ref) seen.add(ref);
+    returns.push({
+      returnAmountTry: amount / 100,
       returnDate: dateRaw != null ? String(dateRaw) : undefined,
-      referenceNo: refRaw != null && String(refRaw).trim() ? String(refRaw) : undefined,
+      referenceNo: ref || undefined,
       raw: item as Record<string, unknown>,
-    };
-  });
-
+    });
+  }
   return {
     ok: true,
     status: "success",
+    testMode: data.test_mode == null ? undefined : data.test_mode === 0 || data.test_mode === "0" ? "0" : "1",
     paymentAmount:
       data.payment_amount != null ? String(data.payment_amount) : undefined,
     paymentTotal:

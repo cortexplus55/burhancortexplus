@@ -18,7 +18,7 @@ export default async function AdminOdemelerPage({
 }: {
   searchParams?: SearchParams;
 }) {
-  const admin = await requireAdminPage();
+  await requireAdminPage();
   const service = createServiceClient();
   const params = searchParams ? await searchParams : {};
   const onlyRefunds = params.filtre === "iadeler";
@@ -34,7 +34,7 @@ export default async function AdminOdemelerPage({
         .limit(50),
       service
         .from("payment_webhook_events")
-        .select("merchant_oid, status, created_at")
+        .select("merchant_oid, status, created_at, processed_at")
         .order("created_at", { ascending: false })
         .limit(20),
       service
@@ -99,7 +99,7 @@ export default async function AdminOdemelerPage({
     { paid: 0, refunded: 0 },
   );
 
-  // G2 (17 Aralık 2026): incelemedeki ödemeler (`payment_guard_v2` açıkken kredi verilmeden bekleyenler).
+  // G2 (17 Aralık 2026): incelemedeki ödemeler (kredi verilmeden bekleyenler).
   const { data: heldRows } = await service
     .from("audit_logs")
     .select("entity_id, metadata, created_at")
@@ -122,7 +122,7 @@ export default async function AdminOdemelerPage({
   return (
     <AdminShell href="/admin/odemeler">
       {held.length ? (
-        <AdminCard title="İncelemedeki ödemeler" desc="Kredi verilmeden bekliyor. Önce PayTR'de sorgula, sonra onayla ya da iade et." bodyless>
+        <AdminCard title="İncelemedeki ödemeler" desc="PayTR’den durumu kontrol et. Haklar yalnız doğrulanmış ödeme bildirimiyle açılır." bodyless>
           <AdminTableFrame columns={["Zaman", "Sipariş", "Neden", "Tutar", ""]}>
             {held.map((row) => {
               const meta = (row.metadata ?? {}) as { reason?: PaytrHoldReason; expected_kurus?: number | null; paid_kurus?: number | null };
@@ -136,7 +136,7 @@ export default async function AdminOdemelerPage({
                     {typeof meta.expected_kurus === "number" ? ` / ${formatTry(meta.expected_kurus)}` : ""}
                   </td>
                   <td>
-                    <HeldPaymentActions merchantOid={row.entity_id as string} canApprove={admin.role === "founder"} />
+                    <HeldPaymentActions merchantOid={row.entity_id as string} />
                   </td>
                 </tr>
               );
@@ -275,7 +275,9 @@ export default async function AdminOdemelerPage({
               <tr key={`${event.merchant_oid}-${index}`}>
                 <td className="text-xs">{event.merchant_oid}</td>
                 <td>
-                  <AdminBadge tone={event.status === "success" ? "ok" : "bad"}>{webhookStatusLabel(event.status)}</AdminBadge>
+                  {event.processed_at ? (
+                    <AdminBadge tone={event.status === "success" ? "ok" : "bad"}>{webhookStatusLabel(event.status)}</AdminBadge>
+                  ) : <span>İşleniyor</span>}
                 </td>
                 <td className="adm-num text-xs text-[var(--adm-muted)]">
                   {formatDate(event.created_at)}

@@ -66,3 +66,14 @@ export function ParentPayNotice({
     </section>
   );
 }
+
+export function ParentPaymentUnverified() {
+  return (
+    <ParentPayNotice
+      tone="warn"
+      title="Ödeme durumu doğrulanamadı"
+      body="Tekrar ödeme yapmadan önce banka hareketlerinizi kontrol edin. Yardım için bizimle iletişime geçebilirsiniz."
+      testId="veli-unverified"
+    />
+  );
+}

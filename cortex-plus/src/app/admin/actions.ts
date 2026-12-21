@@ -10,7 +10,7 @@ import { activeRolesOf, adminTeamChangeProblem } from "@/lib/admin/admin-team";
 import { auditLog } from "@/lib/audit";
 import { adminCreditMove } from "@/lib/credits/admin-adjust";
 import { verifySmtpConnection } from "@/lib/email/smtp";
-import { requestPaytrRefund, queryPaytrStatus } from "@/lib/payments/paytr";
+import { isVerifiedPaytrPayment, parsePaytrTryToKurus, requestPaytrRefund, queryPaytrStatus } from "@/lib/payments/paytr";
 import {
   applyPaymentRefund,
   generateRefundProviderRef,
@@ -485,9 +485,17 @@ export async function markPaymentRefunded(
     merchantOid: ctx.merchantOid,
     returnAmountTry: refundKurus / 100,
     referenceNo: providerRef,
-  });
+  }).catch(() => null);
 
-  if (!paytr.ok) {
+  if (!paytr || !paytr.ok) {
+    if (paytr?.failure !== "rejected" && paytr?.failure !== "not_sent") {
+      return {
+        ok: false,
+        error: "İadenin sonucu henüz doğrulanamadı. Yeniden iade göndermeyin. Mutabakat için “PayTR'den kontrol et” seçeneğini kullanın.",
+        errorStep: "paytr_uncertain",
+        partialFailure: true,
+      };
+    }
     await markPendingRefundFailed(
       service,
       lock.refundId,
@@ -657,18 +665,41 @@ export async function reconcilePaymentWithPaytr(paymentId: string) {
     };
   }
 
+  const unverified = {
+    ok: false,
+    error: "PayTR siparişi veya iadesi kayıtla eşleşmedi. İade kaydı değiştirilmedi. PayTR panelinden kontrol edin.",
+  };
+  if (!isVerifiedPaytrPayment(status, ctx.paidKurus)) return unverified;
+
   const paytrTotalKurus = status.returns.reduce(
-    (sum, row) => sum + Math.round(row.returnAmountTry * 100),
+    (sum, row) => sum + parsePaytrTryToKurus(row.returnAmountTry),
     0,
   );
 
-  // Taze context (pending expiry sonrası)
+  // Durum sorgusu sürerken ilk istek tamamlanmış veya yeni iade açılmış olabilir.
   const fresh = await loadRefundContext(service, parsed.data);
   if (!fresh.ok) return fresh;
   const already = fresh.context.alreadyRefundedKurus;
   const delta = paytrTotalKurus - already;
 
-  if (delta <= 0) {
+  const pending = fresh.context.pendingRefund;
+  if (fresh.context.merchantOid !== ctx.merchantOid || fresh.context.paidKurus !== ctx.paidKurus ||
+      fresh.context.beneficiaryId !== ctx.beneficiaryId || paytrTotalKurus > ctx.paidKurus || delta < 0) {
+    return unverified;
+  }
+  // Açık iade yalnız aynı siparişin tek, birebir doğrulanan satırıyla kapatılır.
+  // Toplam farkı tek başına hangi talebin sonuçlandığını kanıtlamaz.
+  if (pending) {
+    const matching = status.returns.filter(row => row.referenceNo === pending.reason.ref);
+    if (ctx.pendingRefund?.id !== pending.id || fresh.context.inProgressByRef.size !== 1 ||
+        fresh.context.appliedRefs.has(pending.reason.ref) || matching.length !== 1 ||
+        pending.amountKurus !== delta || parsePaytrTryToKurus(matching[0].returnAmountTry) !== delta) {
+      return unverified;
+    }
+  } else if (ctx.pendingRefund && delta > 0) {
+    return unverified;
+  }
+  if (delta === 0) {
     return {
       ok: true,
       message:
@@ -682,12 +713,13 @@ export async function reconcilePaymentWithPaytr(paymentId: string) {
     };
   }
 
-  const providerRef = reconcileDeltaRef(ctx.merchantOid, paytrTotalKurus);
+  const providerRef = pending?.reason.ref ?? reconcileDeltaRef(ctx.merchantOid, paytrTotalKurus);
   const applied = await applyPaymentRefund(service, {
     paymentId: parsed.data,
     refundKurus: delta,
     source: "reconcile",
     providerRef,
+    pendingRefundId: pending?.id,
     actorId,
     note: `PayTR mutabakatı: toplam ${paytrTotalKurus} kuruş, delta ${delta}`,
   });

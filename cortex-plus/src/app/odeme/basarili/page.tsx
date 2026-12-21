@@ -1,31 +1,22 @@
 import { ParityMarketingPage } from "@/components/parity/marketing";
 import { PaymentActivation } from "@/components/billing/payment-activation";
 import { createClient } from "@/lib/supabase/server";
-import { APP_HOME_PATH, activationParams } from "@/lib/payments/activation";
+import { APP_HOME_PATH, parseOrderId } from "@/lib/payments/activation";
 import { paymentReturnPath } from "@/lib/payments/purchasable";
 
-export const metadata = { title: "Ödeme alındı" };
-// Oturum çerezi ve `?kaynak=` okunuyor; sayfa her istekte çizilir (Suspense sınırı yok).
+export const metadata = { title: "Ödeme durumu" };
+// Oturum çerezi ve sipariş numarası okunuyor; sayfa her istekte çizilir (Suspense sınırı yok).
 export const dynamic = "force-dynamic";
 
-/**
- * PayTR'nin başarılı ödeme dönüşü (31 Ekim 2026). Plus'ı açan sunucu bildirimi 5-15 sn sonra
- * gelebildiği için sayfa düz bir "Ödeme alındı" kartı değil: durumu yoklayan ekran
- * (`PaymentActivation`). Oturum telefonda düştüyse yoklama başlamaz, giriş bağlantısı çıkar.
- * Hesapsız velinin bağlantıyla ödemesi kendi sayfalarında (`/odeme/veli/...`), buraya gelmez.
- *
- * 3 Aralık 2026 (Merkezi Kredi): Ek Kredi de aynı ekrandan doğrulanır (`tur=ek-kredi`, `miktar=`); `donus=` (güvenli iç
- * yol) varsa onay gelince öğrenci çalıştığı sayfaya döner.
- */
+/** Tutar, ürün, alıcı ve onay sunucudan gelir. Adres yalnız siparişi ve güvenli dönüş yolunu taşır. */
 export default async function OdemeBasariliPage({
   searchParams,
 }: {
-  searchParams: Promise<{ kaynak?: string; tur?: string; miktar?: string; donus?: string }>;
+  searchParams: Promise<{ siparis?: string | string[]; donus?: string | string[] }>;
 }) {
-  const { kaynak, tur, miktar, donus } = await searchParams;
-  const forChild = kaynak === "veli";
-  const purchase = activationParams({ tur: tur ?? null, miktar: miktar ?? null });
-  const back = paymentReturnPath(donus ?? null);
+  const { siparis, donus } = await searchParams;
+  const orderId = parseOrderId(siparis);
+  const back = paymentReturnPath(typeof donus === "string" ? donus : null);
 
   let signedIn = false;
   try {
@@ -37,11 +28,7 @@ export default async function OdemeBasariliPage({
   }
 
   const query = new URLSearchParams();
-  if (forChild) query.set("kaynak", "veli");
-  if (purchase) {
-    query.set("tur", "ek-kredi");
-    if (purchase.credits) query.set("miktar", String(purchase.credits));
-  }
+  if (orderId) query.set("siparis", orderId);
   if (back) query.set("donus", back);
   const self = query.toString() ? `/odeme/basarili?${query.toString()}` : "/odeme/basarili";
 
@@ -49,8 +36,7 @@ export default async function OdemeBasariliPage({
     <ParityMarketingPage variant="auth">
       <PaymentActivation
         signedIn={signedIn}
-        forChild={forChild}
-        purchase={purchase}
+        orderId={orderId}
         homeHref={back ?? APP_HOME_PATH}
         returnPath={self}
       />

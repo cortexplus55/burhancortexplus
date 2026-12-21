@@ -1,22 +1,12 @@
-import { CheckCircle2 } from "lucide-react";
-import { MarketingPage } from "@/components/layout/marketing-page";
-import { ResultCard } from "@/components/marketing/result-card";
+import { ParentPayShell, ParentPaymentUnverified } from "@/components/billing/veli/parent-pay-shell";
 
-export const metadata = { title: "Ödeme alındı" };
+export const metadata = { title: "Ödeme durumu" };
 
-/** Velinin ödemesi tamamlandı: veli hesap sahibi değil, öğrenci sayfalarına yönlendirilmez. */
+/** Eski dönüş adresi sipariş veya imzalı bağlantı içermediğinden onay gösteremez. */
 export default function ParentPayThanksPage() {
   return (
-    <MarketingPage variant="auth" title="Ödeme alındı, teşekkürler" description="Paket birkaç saniye içinde öğrencinin hesabına işlenir.">
-      <ResultCard
-        icon={CheckCircle2}
-        tone="success"
-        detail="Makbuz e-postanıza gelir. Öğrenci uygulamayı açtığında Plus hakkını hemen görür; görünmezse sayfayı bir kez yenilemesi yeter."
-        primaryHref="/"
-        primaryLabel="Cortex Plus'ı tanı"
-        secondaryHref="/fiyatlandirma"
-        secondaryLabel="Planları gör"
-      />
-    </MarketingPage>
+    <ParentPayShell>
+      <ParentPaymentUnverified />
+    </ParentPayShell>
   );
 }

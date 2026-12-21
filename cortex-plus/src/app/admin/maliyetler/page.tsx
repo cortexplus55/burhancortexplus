@@ -7,7 +7,7 @@ import { requireAdminPage } from "@/lib/auth/admin-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 import { loadFinanceReport } from "@/lib/admin/finance";
 import { WINDOW_KEYS, WINDOW_LABEL, spendKurus, type WindowCounts, type WindowKey } from "@/lib/admin/cockpit-math";
-import { formatMargin, formatUsd, modelLabel } from "@/lib/admin/finance-math";
+import { completeSpendUsd, formatMargin, formatUsd, modelLabel } from "@/lib/admin/finance-math";
 import { DEFAULT_DAILY_SPEND_CAP_USD } from "@/lib/billing/spend-breaker-copy";
 import { formatNumber, formatTry } from "@/lib/format";
 
@@ -37,7 +37,8 @@ function tryOrDash(value: number | null): string {
   return value == null ? "—" : formatTry(value);
 }
 
-function counts(values: WindowCounts, format: (value: number) => string): Record<WindowKey, string> {
+function counts(values: WindowCounts | undefined, format: (value: number) => string): Record<WindowKey, string> {
+  if (!values) return { today: "—", week: "—", month: "—" };
   return mapWindows((key) => values[key], format);
 }
 
@@ -56,21 +57,21 @@ export default async function AdminMaliyetlerPage() {
       ) : null}
 
       <AdminCard
-        title="Canlı kâr / zarar"
-        desc="Türkiye günüyle üç pencere. Tahsilat PayTR'den başarıyla alınan ödemeler; iade, iadenin yapıldığı güne yazılır. Gider OpenAI çağrılarının jeton sayısı × model fiyatıdır (tahmin, fatura değil); TL karşılığı aşağıdaki kurla."
+        title="Tahsilat ve OpenAI gideri"
+        desc="Tahsilat PayTR üzerinden alınan ödemeleri kapsar. İadeler kaydedildikleri gün düşülür. OpenAI gideri kullanım kayıtlarına ve model fiyatlarına göre tahmin edilir."
         actions={isFounder ? <FxRateForm current={usdTry.rate} isDefault={usdTry.source === "default"} /> : undefined}
         bodyless
       >
         <AdminTableFrame columns={["", ...WINDOW_COLUMNS]}>
-          <Row label="PayTR tahsilatı" values={counts(collection.grossKurus, formatTry)} />
-          <Row label="· Ödeme adedi" values={counts(collection.paidCount, formatNumber)} muted />
-          <Row label="İade edilen" values={counts(collection.refundKurus, (value) => (value ? `−${formatTry(value)}` : formatTry(0)))} />
-          <Row label="· İade adedi" values={counts(collection.refundCount, formatNumber)} muted />
-          <Row label="Net gelir" values={counts(collection.netKurus, formatTry)} strong />
-          <Row label="OpenAI gideri ($)" values={mapWindows((key) => spend[key]?.usd ?? null, (value) => (value == null ? "okunamadı" : formatUsd(value)))} />
+          <Row label="PayTR tahsilatı" values={counts(collection?.grossKurus, formatTry)} />
+          <Row label="· Ödeme adedi" values={counts(collection?.paidCount, formatNumber)} muted />
+          <Row label="İade edilen" values={counts(collection?.refundKurus, (value) => (value ? `−${formatTry(value)}` : formatTry(0)))} />
+          <Row label="· İade adedi" values={counts(collection?.refundCount, formatNumber)} muted />
+          <Row label="Net tahsilat" values={counts(collection?.netKurus, formatTry)} strong />
+          <Row label="OpenAI gideri ($)" values={mapWindows((key) => completeSpendUsd(spend[key]), (value) => (value == null ? "—" : formatUsd(value)))} />
           <Row label="OpenAI gideri (TL)" values={mapWindows((key) => pnl[key].spendKurus, tryOrDash)} />
-          <Row label="Net kâr" values={mapWindows((key) => pnl[key].profitKurus, tryOrDash)} strong />
-          <Row label="Kâr marjı" values={mapWindows((key) => pnl[key].marginPct, formatMargin)} strong />
+          <Row label="OpenAI giderinden sonra kalan" values={mapWindows((key) => pnl[key].profitKurus, tryOrDash)} strong />
+          <Row label="Kalanın net tahsilata oranı" values={mapWindows((key) => pnl[key].marginPct, formatMargin)} strong />
         </AdminTableFrame>
         <div className="space-y-1 px-5 py-3 text-xs text-[var(--adm-muted)]">
           <p>
@@ -78,7 +79,11 @@ export default async function AdminMaliyetlerPage() {
             {usdTry.source === "default" ? " (varsayılan; kurucu güncel kuru girince kalkar)" : " (kurucunun girdiği)"}.
             {isFounder ? "" : " Kuru ve harcama tavanını yalnız kurucu değiştirir."}
           </p>
-          <p>PayTR komisyonu ve vergiler düşülmedi. Gelir yoksa marj hesaplanamaz (—).</p>
+          <p>Yalnızca OpenAI gideri düşüldü. PayTR komisyonu, vergiler ve diğer giderler hesaba katılmadı.</p>
+          <p>Net tahsilat sıfır veya negatifse oran hesaplanmaz.</p>
+          {WINDOW_KEYS.some((key) => spend[key]?.unpricedCalls) ? (
+            <p>Fiyatı bilinmeyen çağrıların bulunduğu dönemlerde toplam gider, kalan tutar ve oran gösterilmiyor.</p>
+          ) : null}
         </div>
       </AdminCard>
 
@@ -97,8 +102,8 @@ export default async function AdminMaliyetlerPage() {
             )}
             {breaker ? (
               <span className="text-[var(--adm-muted)]">
-                Bugün {breaker.spentUsd == null ? "okunamadı" : formatUsd(breaker.spentUsd)} / tavan {formatUsd(breaker.cap.capUsd)}
-                {breaker.spentUsd != null && breaker.cap.capUsd > 0
+                Bugün {breaker.spentUsd == null || spend.today?.unpricedCalls ? "—" : formatUsd(breaker.spentUsd)} / tavan {formatUsd(breaker.cap.capUsd)}
+                {breaker.spentUsd != null && !spend.today?.unpricedCalls && breaker.cap.capUsd > 0
                   ? ` · %${Math.min(999, Math.round((breaker.spentUsd / breaker.cap.capUsd) * 100))} doldu`
                   : ""}
                 {(() => {
@@ -124,11 +129,11 @@ export default async function AdminMaliyetlerPage() {
             {models.map((row) => (
               <tr key={row.model}>
                 <td className="font-medium">{row.label}</td>
-                <td className="adm-num">{formatUsd(row.usd.today)}</td>
-                <td className="adm-num">{formatUsd(row.usd.week)}</td>
-                <td className="adm-num">{formatUsd(row.usd.month)}</td>
-                <td className="adm-num">{tryOrDash(spendKurus(row.usd.month, usdTry.rate))}</td>
-                <td className="adm-num">{formatNumber(row.calls.month)}</td>
+                <td className="adm-num">{spend.today ? formatUsd(row.usd.today) : "—"}</td>
+                <td className="adm-num">{spend.week ? formatUsd(row.usd.week) : "—"}</td>
+                <td className="adm-num">{spend.month ? formatUsd(row.usd.month) : "—"}</td>
+                <td className="adm-num">{spend.month ? tryOrDash(spendKurus(row.usd.month, usdTry.rate)) : "—"}</td>
+                <td className="adm-num">{spend.month ? formatNumber(row.calls.month) : "—"}</td>
               </tr>
             ))}
           </AdminTableFrame>
@@ -140,8 +145,7 @@ export default async function AdminMaliyetlerPage() {
         {unpricedModels.length ? (
           <p className="border-t border-[var(--adm-line)] px-5 py-3 text-xs text-[var(--adm-muted)]">
             Fiyatı tanımsız {formatNumber(unpricedModels.length)} model ({unpricedModels.map(modelLabel).join(", ")}) ·{" "}
-            {formatNumber(unpricedCalls)} çağrı toplama katılmadı; gerçek gider gösterilenden yüksek olabilir. Fiyat, model
-            fiyat tablosuna girilince hesaba katılır. <Link href="/admin/ai-kullanimi" className="underline">AI kullanımı</Link>
+            {formatNumber(unpricedCalls)} çağrı için fiyat bilgisi eksik. Model dökümünde yalnız fiyatı bilinen çağrılar yer alır. <Link href="/admin/ai-kullanimi" className="underline">AI kullanımı</Link>
           </p>
         ) : null}
       </AdminCard>

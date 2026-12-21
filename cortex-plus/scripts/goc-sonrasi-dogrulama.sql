@@ -1,7 +1,7 @@
 -- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
--- Bekleyen 12 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- Bekleyen 15 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
 -- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
--- Aynı dosya her PR'da sentetik provada koşar: 11 göçten sonra bütün satırlar `tamam` değilse CI düşer.
+-- Aynı dosya her PR'da sentetik provada koşar: göçlerden sonra bütün satırlar `tamam` değilse CI düşer.
 -- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
 BEGIN TRANSACTION READ ONLY;
 WITH
@@ -75,7 +75,17 @@ satir(sira, goc, kontrol, tamam, deger) AS (
   (22, '12 first_run_metric_web', 'platform kısıtında web var',
      EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'first_run_metric_daily_platform_check' AND pg_get_constraintdef(oid) LIKE '%web%'), NULL),
   (23, '13 payments_net_amount', 'payments.net_amount_try sütunu var',
-     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'net_amount_try'), NULL)
+     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'net_amount_try'), NULL),
+  (24, '14 kismi_iade_kredi', 'iade birikimli hesaplanıyor ve harcanmış pay yeniden düşülmüyor',
+     EXISTS (SELECT 1 FROM islev WHERE ad = 'apply_payment_refund'
+       AND strpos(govde, 'v_purchased::numeric * (v_already_refunded + v_refund_kurus)') > 0
+       AND strpos(govde, 'v_already_reversed + v_already_unrecovered') > 0), NULL),
+  (25, '15 veli_odeme_istegi', 'yalnız bir uygun doğrudan veli talebi sonuçlanıyor',
+     EXISTS (SELECT 1 FROM islev WHERE ad = 'finalize_paytr_payment'
+       AND strpos(govde, 'r.parent_id = v_payment.user_id') > 0
+       AND strpos(govde, 'r.plan_id = v_payment.plan_id') > 0
+       AND strpos(govde, 'r.created_at <= v_payment.created_at') > 0
+       AND strpos(govde, '(SELECT count(*) FROM candidates) = 1') > 0), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

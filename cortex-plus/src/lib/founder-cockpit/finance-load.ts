@@ -1,8 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAiSpend } from "@/lib/admin/ops-gauges";
-import { missingRelation } from "@/lib/learning/missing-column";
-import { parseRefundReason } from "@/lib/payments/refund";
+import { readFinanceRows, readRefundRows } from "@/lib/admin/finance-rows";
 import {
   computeMonthFinance,
   monthRangeUtc,
@@ -28,7 +27,8 @@ export type SaleRow = {
 
 export type MonthBundle = {
   month: string;
-  finance: MonthFinance;
+  /** Eksik kaynaktan kâr veya vergi tahmini üretilmez. */
+  finance: MonthFinance | null;
   expenses: CloudExpense[];
   sales: SaleRow[];
   refunds: { createdAt: string; amountKurus: number }[];
@@ -39,36 +39,34 @@ export type MonthBundle = {
   failed: string[];
 };
 
-const ROW_LIMIT = 5000;
-const REFUND_UNSETTLED = new Set(["failed", "pending", "applying"]);
 type Row = Record<string, unknown>;
 
-async function settle<T>(
-  label: string,
+/** Ay dışında da hiçbir iade satırı bulunmayan eski ödemeleri ayır. */
+async function legacyRefunds(
+  service: SupabaseClient,
   failed: string[],
-  run: () => PromiseLike<{
-    data: T | null;
-    error: { message?: string; code?: string } | null;
-  }>,
-  fallback: T,
-  onMissing?: () => void,
-): Promise<T> {
-  try {
-    const { data, error } = await run();
-    if (!error) return data ?? fallback;
-    if (missingRelation(error)) onMissing?.();
-    else {
-      console.warn("founder_cockpit_source_failed", {
-        label,
-        cause: String(error.message ?? "").slice(0, 160),
-      });
-      failed.push(label);
-    }
-    return fallback;
-  } catch {
-    failed.push(label);
-    return fallback;
+  payments: Row[],
+  linked: Set<string>,
+): Promise<Row[]> {
+  const candidates = payments.filter(
+    (row) => row.status === "refunded" && !linked.has(String(row.id)),
+  );
+  // UUID listesinin sorgu adresi sınırını aşmasını önle.
+  const batchSize = 100;
+  for (let i = 0; i < candidates.length; i += batchSize) {
+    const ids = candidates.slice(i, i + batchSize).map((row) => String(row.id));
+    const history = await readFinanceRows("iade geçmişi", failed, (from, to) =>
+      service
+        .from("refunds")
+        .select("payment_id", { count: "exact" })
+        .in("payment_id", ids)
+        .order("id")
+        .range(from, to),
+    );
+    if (failed.length) return [];
+    for (const row of history) linked.add(String(row.payment_id));
   }
+  return candidates.filter((row) => !linked.has(String(row.id)));
 }
 
 export function expenseFromRow(row: Row): CloudExpense {
@@ -103,49 +101,32 @@ export async function loadMonthBundle(
   let expensesTableMissing = false;
 
   const [payments, refunds, plans, expenseRows] = await Promise.all([
-    settle<Row[]>(
-      "ödemeler",
-      failed,
-      () =>
-        service
-          .from("payments")
-          .select("id, merchant_oid, plan_id, amount_try, status, created_at")
-          .in("status", ["paid", "refunded"])
-          .gte("created_at", startIso)
-          .lt("created_at", endIso)
-          .order("created_at")
-          .limit(ROW_LIMIT),
-      [],
+    readFinanceRows("ödemeler", failed, (from, to) =>
+      service
+        .from("payments")
+        .select("id, merchant_oid, plan_id, amount_try, status, created_at", { count: "exact" })
+        .in("status", ["paid", "refunded"])
+        .gte("created_at", startIso)
+        .lt("created_at", endIso)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
     ),
-    settle<Row[]>(
-      "iadeler",
-      failed,
-      () =>
-        service
-          .from("refunds")
-          .select("payment_id, amount_try, reason, created_at")
-          .gte("created_at", startIso)
-          .lt("created_at", endIso)
-          .limit(ROW_LIMIT),
-      [],
+    readRefundRows(service, failed, startIso, endIso),
+    readFinanceRows("paketler", failed, (from, to) =>
+      service.from("plans").select("id, name", { count: "exact" }).order("id").range(from, to),
     ),
-    settle<Row[]>(
-      "paketler",
-      failed,
-      () => service.from("plans").select("id, name").limit(200),
-      [],
-    ),
-    settle<Row[]>(
+    readFinanceRows(
       "yurt dışı faturalar",
       failed,
-      () =>
+      (from, to) =>
         service
           .from("founder_cloud_expenses")
-          .select("*")
+          .select("*", { count: "exact" })
           .eq("period_month", month)
           .order("created_at")
-          .limit(500),
-      [],
+          .order("id")
+          .range(from, to),
       () => {
         expensesTableMissing = true;
       },
@@ -163,31 +144,22 @@ export async function loadMonthBundle(
     amountKurus: Math.max(0, Math.round(Number(row.amount_try ?? 0))),
   }));
 
-  // İade: yapılmış iade satırları; satırı olmayan "iade edildi" ödemeler (Birim Ekonomisi ile aynı kural).
-  const settledRefunds = refunds.filter((row) => {
-    const state = parseRefundReason(
-      typeof row.reason === "string" ? row.reason : null,
-    )?.state;
-    return !state || !REFUND_UNSETTLED.has(state);
-  });
-  const withRow = new Set(
-    settledRefunds.map((row) => String(row.payment_id ?? "")),
-  );
+  // Bekleyen ve başarısız kayıtlar da ödemenin eski, kayıtsız bir iade olmadığını gösterir.
+  const legacy = failed.length
+    ? []
+    : await legacyRefunds(
+        service,
+        failed,
+        payments,
+        new Set(refunds.map((row) => row.payment_id)),
+      );
   const refundList = [
-    ...settledRefunds.map((row) => ({
-      createdAt: String(row.created_at ?? ""),
-      amountKurus: Math.max(0, Math.round(Number(row.amount_try ?? 0))),
-    })),
-    ...payments
-      .filter(
-        (row) =>
-          row.status === "refunded" && !withRow.has(String(row.id ?? "")),
-      )
-      .map((row) => ({
-        createdAt: String(row.created_at ?? ""),
-        amountKurus: Math.max(0, Math.round(Number(row.amount_try ?? 0))),
-      })),
-  ];
+    ...refunds.filter((row) => row.settled),
+    ...legacy,
+  ].map((row) => ({
+    createdAt: String(row.created_at ?? ""),
+    amountKurus: Math.max(0, Math.round(Number(row.amount_try ?? 0))),
+  }));
 
   const expenses = expenseRows.map(expenseFromRow);
   const hasOpenAiInvoice = expenses.some((item) => item.vendor === "OpenAI");
@@ -200,7 +172,7 @@ export async function loadMonthBundle(
     if (spend) liveOpenAiUsd = Math.round(spend.usd * 100) / 100;
   }
 
-  const finance = computeMonthFinance({
+  const finance = failed.length ? null : computeMonthFinance({
     grossKurus: sales.reduce((sum, row) => sum + row.amountKurus, 0),
     refundKurus: refundList.reduce((sum, row) => sum + row.amountKurus, 0),
     paymentCount: sales.length,

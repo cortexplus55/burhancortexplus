@@ -205,7 +205,7 @@ for dosya in $(ls supabase/migrations/*.sql | sort); do
   uygulanan=$((uygulanan + 1))
 done
 echo "Uygulanan göç: $uygulanan"
-[ "$uygulanan" -ge 13 ] || { echo "::error::Beklenen en az 13 göç uygulanmadı."; exit 1; }
+[ "$uygulanan" -ge 15 ] || { echo "::error::Beklenen en az 15 göç uygulanmadı."; exit 1; }
 
 adim "6/7 Göç sonrası doğrulama"
 sql <<'SQL'
@@ -284,7 +284,9 @@ say "SELECT 'sarılmamış auth çağrısı kalan politika: ' || count(*) FROM p
 # Canlıda her göçten sonra çalıştırılacak doğrulama dosyası burada da koşar: bütün satırlar "tamam" olmalı.
 dogrulama="scripts/goc-sonrasi-dogrulama.sql"
 [ -f "$dogrulama" ] || { echo "::error::$dogrulama bulunamadı."; exit 1; }
-eksik="$(psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -At -F ' · ' -f "$dogrulama" | grep ' · EKSIK' || true)"
+sonuc="$(psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -At -F ' · ' -f "$dogrulama")" || { echo "::error::Göç sonrası doğrulama sorgusu çalışmadı."; exit 1; }
+[ -n "$sonuc" ] || { echo "::error::Göç sonrası doğrulama boş döndü."; exit 1; }
+eksik="$(printf '%s\n' "$sonuc" | grep ' · EKSIK' || true)"
 if [ -n "$eksik" ]; then echo "::error::Göç sonrası doğrulama tutmadı:"; echo "$eksik"; exit 1; fi
 echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
 
@@ -296,7 +298,9 @@ if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
   grep -v 'Bu dosya bütün olarak çalıştırılmaz' "$birlesik" > /tmp/prova-geri.sql
   sed -n '1,/^-- >>> 7) /p' /tmp/prova-geri.sql > /tmp/prova-geri-a.sql
   sed -n '/^-- >>> 7) /,$p' /tmp/prova-geri.sql > /tmp/prova-geri-b.sql
-  for parca in /tmp/prova-geri-a.sql supabase/rollback/20261217_v2_rls_geri_al.sql /tmp/prova-geri-b.sql; do
+  for parca in supabase/rollback/20261220_veli_odeme_istegi_geri_al.sql \
+    supabase/rollback/20261220_kismi_iade_kredi_geri_al.sql \
+    /tmp/prova-geri-a.sql supabase/rollback/20261217_v2_rls_geri_al.sql /tmp/prova-geri-b.sql; do
     if ! psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -q -X -f "$parca" > /tmp/prova-goc.log 2>&1; then
       echo "::error::Geri alma düştü: $(basename "$parca")"; tail -15 /tmp/prova-goc.log; exit 1
     fi

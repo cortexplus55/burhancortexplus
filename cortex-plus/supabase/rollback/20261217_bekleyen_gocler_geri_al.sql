@@ -2,8 +2,16 @@
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
--- Sıra: son uygulanandan ilke doğru (13 → 1). Bölümler birbirinden bağımsızdır; tek bağımlılık notlarda yazılı.
+-- Sıra: son uygulanandan ilke doğru (15 → 1). Bölümler birbirinden bağımsızdır; tek bağımlılık notlarda yazılı.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 15) 20261220121000_veli_odeme_istegi
+-- Ayrı işlem olarak 20261220_veli_odeme_istegi_geri_al.sql dosyasını çalıştırın.
+-- Önceki işlev, öğrencinin tüm bekleyen veli taleplerini kapatabilir. Geçmiş talepler değişmez.
+
+-- ── 14) 20261220120000_kismi_iade_kredi
+-- Ayrı işlem olarak 20261220_kismi_iade_kredi_geri_al.sql dosyasını çalıştırın.
+-- Önceki işlev her kısmi iadeyi ayrı yuvarlar. Geçmiş iadeler ve cüzdan hareketleri değişmez.
 
 -- ── 13) 20261217200000_payments_net_amount ──────────────────────────────
 -- Veri kaybı: mağaza satın almalarının net tutarı (liste fiyatı amount_try'da kalır). Kod sütunsuz çalışır.

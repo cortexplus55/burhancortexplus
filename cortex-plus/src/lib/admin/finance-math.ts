@@ -1,10 +1,4 @@
-/*
-  Gelir ve maliyet sayfasının saf hesapları (6 Kasım 2026): PayTR tahsilatı, iade, OpenAI gideri, net kâr ve marj.
-  Pencereler (Bugün / Son 7 gün / Son 30 gün, Türkiye günü), kur ve marj formülü kokpitle aynı kaynaktan
-  (`cockpit-math.ts`); burada yalnız kokpitte olmayan kısım var: iadenin ayrı sayılması, net kâr ve model dökümü.
-  Veritabanı yok; `finance.ts` yükler.
-*/
-
+/** Tahsilat ve iadeler, Türkiye gününe göre üç dönem. Maliyet hesabı yalnız fiyatı bilinen OpenAI kullanımını kapsar. */
 import type { AiSpend } from "@/lib/admin/ops-gauges";
 import {
   emptyCounts,
@@ -46,7 +40,7 @@ export function collectionByWindow(payments: readonly FinancePayment[], refunds:
   const paidCount = sumByWindow(collected.map((row) => ({ at: row.created_at, value: 1 })), windows);
 
   const settled = refunds.filter((row) => row.settled);
-  const withRefundRow = new Set(settled.map((row) => row.payment_id));
+  const withRefundRow = new Set(refunds.map((row) => row.payment_id));
   const refundEntries = [
     ...settled.map((row) => ({ at: row.created_at, value: row.amount_try ?? 0 })),
     ...payments
@@ -64,19 +58,23 @@ export function collectionByWindow(payments: readonly FinancePayment[], refunds:
 export type ProfitLoss = {
   /** OpenAI giderinin TL karşılığı (kuruş); gider okunamadıysa null. */
   spendKurus: number | null;
-  /** Net gelir − gider (kuruş); gider okunamadıysa null. */
+  /** Net tahsilat − OpenAI gideri (kuruş). Diğer giderler hariç. */
   profitKurus: number | null;
-  /** Net kâr marjı (%); gelir yoksa ya da gider okunamadıysa null. */
+  /** Kalan tutarın pozitif net tahsilata oranı (%). */
   marginPct: number | null;
 };
 
-/** Net kâr ve marj: kokpitin formülüyle (`marginPct`, `spendKurus`), net gelir üzerinden. */
-export function profitLoss(input: { netKurus: number; spendUsd: number | null; usdTry: number }): ProfitLoss {
+/** Fiyatı olmayan bir çağrı bile varsa toplam gider ve kalan tutar bilinmiyor. */
+export function completeSpendUsd(spend: AiSpend | null): number | null {
+  return spend && !spend.unpricedCalls && Number.isFinite(spend.usd) ? spend.usd : null;
+}
+
+export function profitLoss(input: { netKurus: number | null; spendUsd: number | null; usdTry: number }): ProfitLoss {
   const cost = spendKurus(input.spendUsd, input.usdTry);
   return {
     spendKurus: cost,
-    profitKurus: cost == null ? null : input.netKurus - cost,
-    marginPct: marginPct(input.netKurus, input.spendUsd, input.usdTry),
+    profitKurus: cost == null || input.netKurus == null ? null : input.netKurus - cost,
+    marginPct: input.netKurus == null ? null : marginPct(input.netKurus, input.spendUsd, input.usdTry),
   };
 }
 

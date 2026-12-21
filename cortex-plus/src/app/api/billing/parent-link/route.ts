@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
@@ -40,7 +41,9 @@ export async function POST(request: Request) {
   if (!plan || !isParentLinkPlan(plan)) return errorResponse(404, "not_found");
 
   const now = Date.now();
-  const token = createParentPayToken({ studentId: userId, planId: plan.id as string }, now);
+  // İmzalı bağlantının kimliği ile ödeme isteğini bire bir eşleştir.
+  const requestId = randomUUID();
+  const token = createParentPayToken({ studentId: userId, planId: plan.id as string }, now, requestId);
   if (!token) return NextResponse.json({ error: "Bağlantı imzası için anahtar tanımlı değil." }, { status: 503 });
 
   const url = parentPayUrl(token, appOrigin());
@@ -49,7 +52,7 @@ export async function POST(request: Request) {
 
   await service
     .from("parent_payment_requests")
-    .insert({ student_id: userId, plan_id: plan.id, status: "pending", message: "link" })
+    .insert({ id: requestId, student_id: userId, plan_id: plan.id, status: "pending", message: "link" })
     .then(undefined, () => undefined);
 
   return NextResponse.json({

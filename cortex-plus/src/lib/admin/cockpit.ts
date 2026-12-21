@@ -3,6 +3,8 @@ import { loadUsdTryRate } from "@/lib/founder-cockpit/settings";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAiSpend, type AiSpend } from "@/lib/admin/ops-gauges";
 import { spendBreakerState, type BreakerState } from "@/lib/billing/spend-breaker";
+import { readRollingCollection } from "@/lib/admin/finance-rows";
+import type { Collection } from "@/lib/admin/finance-math";
 import { missingRelation } from "@/lib/learning/missing-column";
 import {
   cockpitWindows,
@@ -11,7 +13,6 @@ import {
   distinctByWindow,
   effectiveUsdTry,
   FX_FLAG,
-  marginPct,
   PARENT_PAYMENT_VIAS,
   quarantineRow,
   reportRow,
@@ -39,14 +40,13 @@ export type CockpitEconomics = {
   spendMonth: AiSpend | null;
   /** Bayraktaki kur ya da varsayılan (`source` ekranda yazılır). */
   usdTry: UsdTry;
-  marginToday: number | null;
-  marginMonth: number | null;
+  collection: Collection | null;
 };
 
 export type Cockpit = {
   windows: Windows;
   growth: { signups: WindowCounts; activeStudents: WindowCounts; totalUsers: number };
-  conversions: ConversionStats;
+  conversions: ConversionStats | null;
   economics: CockpitEconomics;
   reports: ReportRow[];
   quarantine: QuarantineRow[];
@@ -89,7 +89,7 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
   const windows = cockpitWindows(now);
   const failed: string[] = [];
 
-  const [profiles, totalUsers, attempts, payments, plans, fx, spendToday, spendMonth, reportRows, quarantineRows, supersededRows, parentAudits] = await Promise.all([
+  const [profiles, totalUsers, attempts, { payments, collection }, plans, fx, spendToday, spendMonth, reportRows, quarantineRows, supersededRows, parentAudits] = await Promise.all([
     settle<Row[]>("kayıtlar", failed, () => service.from("profiles").select("id, created_at").gte("created_at", windows.month).limit(ROW_LIMIT), []),
     settle<number | null>(
       "toplam kullanıcı",
@@ -106,17 +106,7 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
       () => service.from("exam_prep_node_attempts").select("user_id, updated_at").gte("updated_at", windows.month).limit(ROW_LIMIT),
       [],
     ),
-    settle<Row[]>(
-      "ödemeler",
-      failed,
-      () =>
-        service
-          .from("payments")
-          .select("merchant_oid, user_id, beneficiary_user_id, plan_id, amount_try, status, created_at")
-          .gte("created_at", windows.month)
-          .limit(ROW_LIMIT),
-      [],
-    ),
+    readRollingCollection(service, windows, failed, true),
     settle<Row[]>("planlar", failed, () => service.from("plans").select("id, slug, name"), []),
     settle<Row | null>("kur", failed, () => service.from("feature_flags").select("metadata").eq("key", FX_FLAG).maybeSingle(), null),
     readAiSpend(service, windows.today).catch(() => null),
@@ -213,7 +203,10 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
   const earlierPayers = new Set(earlier.map((row) => String(row.beneficiary_user_id ?? row.user_id ?? "")));
   const planRows = plans.map((row): PlanRow => ({ id: String(row.id ?? ""), slug: String(row.slug ?? ""), name: String(row.name ?? "") }));
   const parentOids = parentAudits ? new Set(parentAudits.map((row) => String(row.entity_id ?? "")).filter(Boolean)) : null;
-  const conversions = conversionStats(paymentRows, planRows, earlierPayers, windows, parentOids);
+  const conversions = failed.includes("ödemeler")
+    ? null
+    : conversionStats(paymentRows, planRows, earlierPayers, windows, parentOids);
+  if (!spendToday || !spendMonth) failed.push("OpenAI gideri");
 
   // Kur tek kaynak: Kurucu Kokpiti ayarı (26 Kasım 2026); yoksa eski bayrak.
   const usdTry = effectiveUsdTry(fx?.metadata, await loadUsdTryRate(service));
@@ -221,8 +214,7 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
     spendToday,
     spendMonth,
     usdTry,
-    marginToday: marginPct(conversions.revenueKurus.today, spendToday?.usd ?? null, usdTry.rate),
-    marginMonth: marginPct(conversions.revenueKurus.month, spendMonth?.usd ?? null, usdTry.rate),
+    collection,
   };
 
   // Sigorta durumu taze okunur (önbellek atlanır): kurucu kokpitte o anki gideri ve tavanı görsün.

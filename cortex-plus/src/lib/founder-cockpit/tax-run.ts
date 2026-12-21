@@ -47,16 +47,17 @@ export function estimateFor(
   settings: CockpitSettings,
 ): TaxEstimate {
   const bundle = bundles.get(item.period);
+  const incomplete = { amountText: null, note: "Dönem verileri eksik olduğu için tahmin gösterilemiyor." };
   switch (item.kind) {
     case "kdv2":
-      return bundle
+      return bundle?.finance
         ? {
             amountText: formatTry(bundle.finance.kdv2Kurus),
             note: `${bundle.expenses.filter((row) => row.kdv2).length} yurt dışı fatura üzerinden.`,
           }
-        : { amountText: null, note: null };
+        : incomplete;
     case "kdv1":
-      if (!bundle) return { amountText: null, note: null };
+      if (!bundle?.finance) return incomplete;
       return {
         amountText: formatTry(bundle.finance.kdv1PayableKurus),
         note:
@@ -65,7 +66,8 @@ export function estimateFor(
             : null,
       };
     case "invoice_collect": {
-      const expenses = bundle?.expenses ?? [];
+      if (!bundle || bundle.failed.includes("yurt dışı faturalar")) return incomplete;
+      const expenses = bundle.expenses;
       const sent = expenses.filter((row) => row.sentToAccountant).length;
       return {
         amountText: null,
@@ -79,11 +81,13 @@ export function estimateFor(
       };
     case "gecici_vergi": {
       const months = quarterMonths(item.period);
-      const profit = months.reduce(
-        (sum, month) =>
-          sum + (bundles.get(month)?.finance.profitBeforeTaxKurus ?? 0),
-        0,
-      );
+      if (!months.length) return incomplete;
+      let profit = 0;
+      for (const month of months) {
+        const finance = bundles.get(month)?.finance;
+        if (!finance) return incomplete;
+        profit += finance.profitBeforeTaxKurus;
+      }
       const rate = provisionalTaxRate(settings);
       const amount = profit > 0 ? Math.round(profit * rate) : 0;
       return {

@@ -23,6 +23,8 @@ import type { Action } from "@/lib/entitlements/types";
 const read = (path: string) => readFileSync(path, "utf8");
 const migration = (name: string) => read(`supabase/migrations/${name}.sql`);
 const MERKEZI = "20261203120000_merkezi_kredi_sistemi";
+const PARTIAL_REFUND = "20261220120000_kismi_iade_kredi";
+const PARENT_MATCH = "20261220121000_veli_odeme_istegi";
 
 const plusUser = "11111111-1111-4111-8111-111111111111";
 const weekUser = "22222222-2222-4222-8222-222222222222";
@@ -43,9 +45,20 @@ const SIGMA = "aaaaaaaa-0000-4000-8000-000000000003";
 
 describe("merkezi kredi göçü (PGlite)", () => {
   const db = new PGlite();
+  const callback = async () => (await db.query<{ definition: string; acl: string }>(
+    `SELECT pg_get_functiondef(oid) AS definition, proacl::text AS acl FROM pg_proc
+     WHERE oid = 'public.finalize_paytr_payment(text,text,text,jsonb)'::regprocedure`,
+  )).rows[0]!;
+  let previousCallback: Awaited<ReturnType<typeof callback>>;
+  const refundFunction = async () => (await db.query<{ definition: string; acl: string }>(
+    `SELECT pg_get_functiondef(oid) AS definition, proacl::text AS acl FROM pg_proc
+     WHERE oid = 'public.apply_payment_refund(uuid,integer,text,text,uuid,text,uuid)'::regprocedure`,
+  )).rows[0]!;
+  let previousRefund: Awaited<ReturnType<typeof refundFunction>>;
 
   beforeAll(async () => {
     const initial = read("supabase/migrations/20250825120000_init.sql");
+    const requests = migration("20250826120000_schools_streaks_payment_requests");
     const tables = initial
       .slice(initial.indexOf("CREATE TABLE public.credit_wallets"), initial.indexOf("CREATE TABLE public.payments"))
       .replace(/ REFERENCES public.profiles\(id\) ON DELETE CASCADE/g, "");
@@ -63,14 +76,14 @@ describe("merkezi kredi göçü (PGlite)", () => {
         trial_until timestamptz, updated_at timestamptz DEFAULT now());
       CREATE TABLE payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, beneficiary_user_id uuid,
         plan_id uuid, merchant_oid text UNIQUE, amount_try integer, status text DEFAULT 'pending',
-        updated_at timestamptz DEFAULT now());
+        created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
       CREATE TABLE payment_webhook_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), merchant_oid text,
         payload_hash text UNIQUE, status text, raw_payload jsonb DEFAULT '{}', processed_at timestamptz,
         created_at timestamptz DEFAULT now());
       CREATE TABLE notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, title text, body text);
       CREATE TABLE refunds(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payment_id uuid, amount_try integer, reason text,
         created_at timestamptz DEFAULT now());
-      CREATE TABLE parent_payment_requests(student_id uuid, status text, resolved_at timestamptz);
+      ${requests.slice(requests.indexOf("CREATE TABLE public.parent_payment_requests"), requests.indexOf("ALTER TABLE public.parent_payment_requests"))}
       CREATE TABLE user_roles(user_id uuid NOT NULL, role text NOT NULL, revoked_at timestamptz);
       CREATE TABLE promo_codes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), code text, plus_days integer,
         credit_amount integer, redemption_count integer DEFAULT 0);
@@ -105,6 +118,10 @@ describe("merkezi kredi göçü (PGlite)", () => {
       INSERT INTO admin_free_preview(user_id) VALUES ('${previewer}');`);
     const sql = migration(MERKEZI);
     await db.exec(sql);
+    previousRefund = await refundFunction();
+    await db.exec(migration(PARTIAL_REFUND));
+    previousCallback = await callback();
+    await db.exec(migration(PARENT_MATCH));
   }, 120_000);
   afterAll(() => db.close());
 
@@ -134,6 +151,8 @@ describe("merkezi kredi göçü (PGlite)", () => {
   it("göç idempotent: ikinci çalıştırma hiçbir kullanıcıya ikinci kez kredi yazmaz", async () => {
     const before = await Promise.all([plusUser, weekUser, sigmaUser, freeVerified].map(async (u) => [await wallet(u), await ledgerCount(u)]));
     await db.exec(migration(MERKEZI));
+    await db.exec(migration(PARTIAL_REFUND));
+    await db.exec(migration(PARENT_MATCH));
     const after = await Promise.all([plusUser, weekUser, sigmaUser, freeVerified].map(async (u) => [await wallet(u), await ledgerCount(u)]));
     expect(after).toEqual(before);
   });
@@ -263,6 +282,59 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect((await wallet(buyer)).period_credits).toBe(600);
   });
 
+  it.each([0, 1, 2])("velinin ödemesi yalnız tek bir uygun isteği kapatır (aday sayısı %i)", async count => {
+    const oid = `parent-${count}`;
+    const student = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
+    await db.query("INSERT INTO credit_wallets(user_id) VALUES ($1)", [student]);
+    const matches = await db.query<{ id: string }>(
+      `INSERT INTO parent_payment_requests(student_id, parent_id, plan_id, created_at)
+       SELECT $1, $2, $3, now() - interval '5 minutes' FROM generate_series(1, $4::int) RETURNING id`,
+      [student, buyer, PLUS, count],
+    );
+    // Aynı öğrenciye ait başka veli, plan, bağlantı, sonradan gelen istek ve iptal edilmiş istek korunur.
+    const other = await db.query<{ id: string; status: string }>(
+      `INSERT INTO parent_payment_requests(student_id, parent_id, plan_id, message, status, created_at) VALUES
+       ($1, $2, $3, 'link', 'pending', now() - interval '5 minutes'),
+       ($1, $2, $3, NULL, 'pending', now()),
+       ($1, $2, $3, NULL, 'cancelled', now() - interval '5 minutes'),
+       ($1, NULL, $3, NULL, 'pending', now() - interval '5 minutes'),
+       ($1, $4, $3, NULL, 'pending', now() - interval '5 minutes'),
+       ($1, $2, $5, NULL, 'pending', now() - interval '5 minutes'),
+       ($6, $2, $3, NULL, 'pending', now() - interval '5 minutes') RETURNING id, status`,
+      [student, buyer, PLUS, freeVerified, WEEK, weekUser],
+    );
+    await db.query(
+      `INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try, created_at)
+       VALUES ($1, $2, $3, $4, 59900, now() - interval '1 minute')`, [buyer, student, PLUS, oid],
+    );
+    const finalize = (hash: string) => json("finalize_paytr_payment($1, $2, 'success')", [oid, hash]);
+    expect(await finalize(oid)).toMatchObject({ result: "completed", beneficiary_id: student, payer_id: buyer });
+    expect(await finalize(oid + "-again")).toMatchObject({ result: "already_processed" });
+    expect((await wallet(student)).period_credits).toBe(600);
+    expect(await ledgerCount(student)).toBe(1);
+
+    const expected = [...other.rows, ...matches.rows.map(({ id }) => ({ id, status: count === 1 ? "paid" : "pending" }))];
+    const result = await db.query<{ id: string; status: string; resolved: boolean }>(
+      "SELECT id, status, resolved_at IS NOT NULL AS resolved FROM parent_payment_requests WHERE id = ANY($1::uuid[])",
+      [expected.map(row => row.id)],
+    );
+    expect(result.rows).toHaveLength(expected.length);
+    for (const row of expected) expect(result.rows).toContainEqual({ ...row, resolved: row.status === "paid" });
+  });
+
+  it("veli eşleştirmesinin geri alımı ilk işlevi ve yetkilerini birebir geri getirir", async () => {
+    const current = await callback();
+    expect(current.acl).toBe(previousCallback.acl);
+    expect(current.definition).not.toBe(previousCallback.definition);
+    try {
+      await db.exec(read("supabase/rollback/20261220_veli_odeme_istegi_geri_al.sql"));
+      expect(await callback()).toEqual(previousCallback);
+    } finally {
+      await db.exec(migration(PARENT_MATCH));
+    }
+    expect(await callback()).toEqual(current);
+  });
+
   it("ödeme iadesi krediyi ödemenin havuzundan geri alır; aynı iade ikinci kez işlemez; tam abonelik iadesi paketi bitirir", async () => {
     const pay = async (oid: string) =>
       (await db.query<{ id: string }>("SELECT id FROM payments WHERE merchant_oid = $1", [oid])).rows[0]!.id;
@@ -286,6 +358,190 @@ describe("merkezi kredi göçü (PGlite)", () => {
       [buyer],
     );
     expect(ended.rows[0]).toEqual({ past: true, status: "cancelled" });
+  });
+
+  it.each([0, 180])("199 TL iki parçada iade edilir, tekrarda bakiye değişmez (harcanan %i)", async (spent) => {
+    const oid = `split-${spent}`;
+    const user = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
+    await db.query("INSERT INTO credit_wallets(user_id) VALUES ($1)", [user]);
+    const payment = await db.query<{ id: string }>(
+      "INSERT INTO payments(user_id, plan_id, merchant_oid, amount_try) SELECT $1, id, $2, 19900 FROM plans WHERE slug = 'ek-kredi-200' RETURNING id",
+      [user, oid],
+    );
+    const finalize = (hash: string) => json("finalize_paytr_payment($1, $2, 'success')", [oid, hash]);
+    const refund = (amount: number, ref: string) =>
+      json("apply_payment_refund($1, $2, $3, 'admin')", [payment.rows[0]!.id, amount, ref]);
+
+    expect(await finalize(oid)).toMatchObject({ result: "completed", credits: 200 });
+    expect(await finalize(oid)).toMatchObject({ result: "already_processed" });
+    if (spent) await deduct(user, spent, oid);
+    expect(await refund(6600, "r1")).toMatchObject({ to_reverse: 66, reversed: spent ? 20 : 66, unrecovered: spent ? 46 : 0 });
+    expect(await refund(6600, "r1")).toMatchObject({ noop: true });
+    if (spent) await json("grant_topup_credits($1, 200, 'test:reload', '{}'::jsonb)", [user]);
+    expect(await refund(13300, "r2")).toMatchObject({ is_full: true, to_reverse: 134, reversed: 134, unrecovered: 0 });
+    expect(await refund(13300, "r2")).toMatchObject({ noop: true });
+    expect(await finalize(oid + "-retry")).toMatchObject({ result: "already_processed" });
+    expect((await wallet(user)).bonus_topup_credits).toBe(spent ? 66 : 0);
+    const records = await db.query(
+      `SELECT p.status, count(r.id)::int AS refunds, sum(r.amount_try)::int AS total
+         FROM payments p JOIN refunds r ON r.payment_id = p.id WHERE p.merchant_oid = $1 GROUP BY p.status`,
+      [oid],
+    );
+    expect(records.rows).toEqual([{ status: "refunded", refunds: 2, total: 19900 }]);
+  });
+
+  describe("ödeme ile teslim edilen dönem eşleşmesi", () => {
+    async function newAccount() {
+      const account = await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id");
+      const user = account.rows[0]!.id;
+      await db.query("INSERT INTO credit_wallets(user_id) VALUES ($1)", [user]);
+      return user;
+    }
+    async function order(user: string, slug = "plus-aylik", payer = user) {
+      const row = (await db.query<{ id: string; merchant_oid: string }>(
+        `INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try)
+         SELECT $1, $2, id, gen_random_uuid()::text, price_try FROM plans WHERE slug = $3 RETURNING id, merchant_oid`,
+        [payer, user, slug],
+      )).rows[0]!;
+      return {
+        ...row,
+        pay: () => json("finalize_paytr_payment($1, $2, 'success')", [row.merchant_oid, "event-" + row.id]),
+        refund: (amount = 59900, ref = "refund", pendingId?: string) =>
+          json("apply_payment_refund($1, $2, $3, 'revenuecat', NULL, NULL, $4)", [row.id, amount, ref, pendingId ?? null]),
+      };
+    }
+    async function snapshot(user: string) {
+      const sub = await db.query("SELECT status, plan_id, current_period_end::text FROM subscriptions WHERE user_id = $1", [user]);
+      return { subscriptions: sub.rows, wallet: await wallet(user), ledger: await ledgerCount(user) };
+    }
+
+    it("geri alma işlevi ve yetkileri geri getirir, boş denetim sürümü ayırır", async () => {
+      const current = await refundFunction();
+      const probe = () => json("apply_payment_refund(NULL, NULL, NULL, 'schema_probe')", []);
+      expect(current.acl).toBe(previousRefund.acl);
+      expect(current.definition).not.toBe(previousRefund.definition);
+      expect(await probe()).toMatchObject({ ok: false, error: "missing_args", period_guard: true });
+      try {
+        await db.exec(read("supabase/rollback/20261220_kismi_iade_kredi_geri_al.sql"));
+        expect(await refundFunction()).toEqual(previousRefund);
+        expect(await probe()).not.toHaveProperty("period_guard");
+      } finally {
+        await db.exec(migration(PARTIAL_REFUND));
+      }
+      expect(await refundFunction()).toEqual(current);
+    });
+
+    it.each(["sigma-aylik", "plus-aylik"])("bitmiş Plus iadesi yeni %s dönemine dokunmaz", async slug => {
+      const user = await newAccount();
+      const old = await order(user);
+      await old.pay();
+      await db.query("UPDATE subscriptions SET status = 'cancelled', current_period_end = now() - interval '1 day' WHERE user_id = $1", [user]);
+      await db.query("UPDATE credit_wallets SET period_expires_at = now() - interval '1 day' WHERE user_id = $1", [user]);
+      const current = await order(user, slug);
+      await current.pay();
+      const before = await snapshot(user);
+      const refund = await old.refund();
+      expect(await snapshot(user)).toEqual(before);
+      expect(refund).toMatchObject({ ok: true, is_full: true, reversed: 0, unrecovered: 600, cancel_subscription: false, shrink_period_end: null });
+      expect(await old.refund()).toMatchObject({ ok: true, noop: true });
+      expect(await snapshot(user)).toEqual(before);
+    });
+
+    it("aynı paketin yenilenmesinden sonra önceki siparişin iki parçalı iadesi", async () => {
+      const user = await newAccount();
+      const first = await order(user);
+      await first.pay();
+      await (await order(user)).pay();
+      const before = await snapshot(user);
+      expect(await first.refund(29950, "half")).toMatchObject({ ok: true, reversed: 0, unrecovered: 300, is_full: false });
+      expect(await first.refund(29950, "rest")).toMatchObject({ ok: true, reversed: 0, unrecovered: 300, is_full: true });
+      expect(await snapshot(user)).toEqual(before);
+    });
+
+    it.each(["payment_id", "expires_at", "beneficiary", "merchant_oid", "plan"])(
+      "ödeme kaydının %s kanıtı bozuksa kesinti ve dönem değişikliği olmaz", async key => {
+        const user = await newAccount();
+        const sale = await order(user);
+        await sale.pay();
+        await db.query(
+          "UPDATE credit_ledger SET metadata = metadata || jsonb_build_object($2::text, 'invalid') WHERE user_id = $1",
+          [user, key],
+        );
+        const before = await snapshot(user);
+        expect(await sale.refund()).toMatchObject({ ok: true, reversed: 0, skip_subscription: true });
+        expect(await snapshot(user)).toEqual(before);
+      },
+    );
+
+    it("aynı bitiş zamanında yeni bir hak yüklenirse eski ödeme onu geri alamaz", async () => {
+      const user = await newAccount();
+      const sale = await order(user);
+      await sale.pay();
+      await json("grant_period_credits($1, 350, (SELECT period_expires_at FROM credit_wallets WHERE user_id = $1), 'promo', '{}'::jsonb)", [user]);
+      const before = await snapshot(user);
+      expect(await sale.refund()).toMatchObject({ ok: true, reversed: 0, skip_subscription: true });
+      expect(await snapshot(user)).toEqual(before);
+    });
+
+    it("veli ödemesinde yalnız öğrencinin eşleşen güncel döneminden keser", async () => {
+      const student = await newAccount();
+      const parent = await newAccount();
+      const sale = await order(student, "plus-aylik", parent);
+      await sale.pay();
+      const before = await wallet(parent);
+      expect(await sale.refund(29950, "half")).toMatchObject({ ok: true, reversed: 300, is_full: false });
+      expect((await wallet(student)).period_credits).toBe(300);
+      expect(await sale.refund(29950, "rest")).toMatchObject({ ok: true, reversed: 300, cancel_subscription: true });
+      expect((await wallet(student)).period_credits).toBe(0);
+      expect(await wallet(parent)).toEqual(before);
+    });
+
+    it("iade edilmiş görünen siparişin eksik geçmişi tamamlanırken aboneliğe tekrar dokunulmaz", async () => {
+      const user = await newAccount();
+      const sale = await order(user);
+      await sale.pay();
+      expect(await sale.refund(29950, "half")).toMatchObject({ ok: true, reversed: 300, is_full: false });
+      await db.query("UPDATE payments SET status = 'refunded' WHERE id = $1", [sale.id]);
+      const before = await snapshot(user);
+      expect(await sale.refund(29950, "rest")).toMatchObject({
+        ok: true, is_full: true, reversed: 0, unrecovered: 300, cancel_subscription: false, skip_subscription: true,
+      });
+      expect(await sale.refund(29950, "rest")).toMatchObject({ ok: true, noop: true });
+      expect(await snapshot(user)).toEqual(before);
+    });
+
+    it("bekleyen siparişe gelen iade, ödeme onayından sonra aynı kimlikle uygulanabilir", async () => {
+      const user = await newAccount();
+      const sale = await order(user);
+      const early = await sale.refund();
+      const count = await db.query("SELECT id FROM refunds WHERE payment_id = $1", [sale.id]);
+      await sale.pay();
+      const accepted = await sale.refund();
+      expect((await wallet(user)).period_credits).toBe(0);
+      expect(early).toMatchObject({ ok: false, error: "payment_not_paid" });
+      expect(count.rows).toHaveLength(0);
+      expect(accepted).toMatchObject({ ok: true, reversed: 600, cancel_subscription: true });
+      expect(await sale.refund()).toMatchObject({ ok: true, noop: true });
+    });
+
+    it("başka siparişin bekleyen iadesini veya başka bir referansı kullanmaz", async () => {
+      const user = await newAccount();
+      const a = await order(user);
+      const b = await order(user);
+      await a.pay();
+      await b.pay();
+      const pending = (await db.query<{ id: string }>(
+        "INSERT INTO refunds(payment_id, amount_try, reason) VALUES ($1, 59900, $2) RETURNING id",
+        [b.id, JSON.stringify({ kind: "payment_refund", state: "pending", ref: "held", payment_id: b.id })],
+      )).rows[0]!.id;
+      const before = await snapshot(user);
+      expect(await a.refund(59900, "held", pending)).toMatchObject({ ok: false, error: "pending_refund_mismatch" });
+      expect(await b.refund(100, "held", pending)).toMatchObject({ ok: false, error: "pending_refund_mismatch" });
+      expect(await b.refund(59900, "other", pending)).toMatchObject({ ok: false, error: "pending_refund_mismatch" });
+      expect(await snapshot(user)).toEqual(before);
+      expect(await b.refund(59900, "held", pending)).toMatchObject({ ok: true, refund_id: pending, reversed: 600 });
+      expect(await b.refund(59900, "held", pending)).toMatchObject({ ok: true, noop: true });
+    });
   });
 
   it("planlar ve Ek Kredi paketleri kodla aynı; eski paketler satıştan kalktı", async () => {

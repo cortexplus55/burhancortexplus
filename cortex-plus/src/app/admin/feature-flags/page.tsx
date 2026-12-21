@@ -126,12 +126,6 @@ const KNOWN = [
       "Açıkken (öğrencinin hesabında) her adım bitince ve deneme notlanınca hazırlığın her ünitesi için 0-100 puan, durum (Başlanmadı, Çalışılıyor, Hazır; hazır eşiği 75) ve açık zayıf noktalar hesaplanıp kaydedilir. Ekranlar bugünkü ölçüyü göstermeye devam eder; günlük bakım turu eski ve yeni ölçünün farkını günlüğe yazar. Model çağrısı ve kredi yok.",
   },
   {
-    key: "payment_guard_v2",
-    label: "Ödeme güvenliği (G2)",
-    description:
-      "Açıkken: ödeme ayarında test modu tanımsızsa canlı sayılır; canlıda test modu açıksa ödeme başlamaz; canlıda test ödemesi ve fiyattan az ödenen tutar kredi ve davet ödülü vermez, Ödemeler sayfasında incelemeye düşer; mağaza test (SANDBOX) olayları canlıda uygulanmaz. Açmadan önce canlıdaki ödeme test modu ayarının 0 olduğundan emin ol. Kapatırsan bugünkü davranış.",
-  },
-  {
     key: "moderation_v2",
     label: "Denetim her yolda (G3)",
     description:
