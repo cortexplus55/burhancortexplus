@@ -1,6 +1,11 @@
 -- Bekleyen göçlerin geri alma bölümleri (17 Aralık 2026). GÖÇ DEĞİL. Yalnız gerekirse, SQL ekranında, yalnız ilgili
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
+-- 17) 20261221150000_canli_yazi_maliyeti
+-- Önceden bir fiyat tanımlıysa hiçbir işlem yapmayın. Yalnız bu göçün eklediği ve sonradan değişmemiş
+-- fiyat için, önceki yokluğu yedekten kontrol edip onay aldıktan sonra aşağıdaki bölümü tek başına kullanın.
+-- DELETE FROM public.ai_model_prices WHERE model = 'gpt-live-transcribe'
+--   AND input_per_1k = 0.094444 AND output_per_1k = 0;
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
 -- Sıra: son uygulanandan ilke doğru (15 → 1). Bölümler birbirinden bağımsızdır; tek bağımlılık notlarda yazılı.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;

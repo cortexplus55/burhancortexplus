@@ -149,9 +149,15 @@ RESET client_min_messages;
 CREATE SCHEMA IF NOT EXISTS prova;
 CREATE TABLE IF NOT EXISTS prova.olcum (asama text, kim text, tablo text, sonuc text);
 CREATE TABLE IF NOT EXISTS prova.sabit (ad text PRIMARY KEY, deger text);
+-- Özel fiyat varsa aynen korunmalı. Geri almada yalnız provanın kendi eklediği kayıt silinir.
+INSERT INTO prova.sabit VALUES ('canli_yazi_once',
+  (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE model = 'gpt-live-transcribe'))
+ON CONFLICT (ad) DO UPDATE SET deger = EXCLUDED.deger;
 -- Her kimlik × satır güvenliği açık her tablo: görünen satır sayısı ya da hata kodu. Kimlik etiketi kişisel veri taşımaz.
 CREATE OR REPLACE FUNCTION prova.cek(p_asama text) RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE u record; t record; n text;
+  yeni_fiyat boolean := p_asama = 'sonra' AND EXISTS
+    (SELECT 1 FROM prova.sabit WHERE ad = 'canli_yazi_once' AND deger IS NULL);
 BEGIN
   FOR u IN
     SELECT 'ziyaretci' AS kim, NULL::uuid AS id, 'anon' AS rol
@@ -173,6 +179,13 @@ BEGIN
         PERFORM set_config('request.jwt.claim.sub', coalesce(u.id::text, ''), true);
         EXECUTE format('SET LOCAL ROLE %I', u.rol);
         EXECUTE format('SELECT count(*)::text FROM public.%I', t.relname) INTO n;
+        -- Eski satırlara erişimi aynı ölçmek için yalnız doğrulanan yeni satırı sayımdan ayır.
+        IF t.relname = 'ai_model_prices' AND yeni_fiyat THEN
+          IF NOT EXISTS (SELECT 1 FROM public.ai_model_prices
+                          WHERE model = 'gpt-live-transcribe' AND input_per_1k = 0.094444 AND output_per_1k = 0)
+          THEN RAISE EXCEPTION 'Yeni model fiyatı görünmüyor'; END IF;
+          n := (n::bigint - 1)::text;
+        END IF;
         RESET ROLE;
       EXCEPTION WHEN OTHERS THEN
         RESET ROLE;
@@ -213,6 +226,11 @@ DO $$ BEGIN PERFORM prova.cek('sonra'); END $$;
 DO $$
 DECLARE n bigint; v text; r record; pid uuid; sonra_sira integer; yeni uuid; m record; onceki integer;
 BEGIN
+  IF EXISTS (SELECT 1 FROM prova.sabit WHERE ad = 'canli_yazi_once' AND deger IS NOT NULL
+             AND deger IS DISTINCT FROM (SELECT to_jsonb(p)::text FROM public.ai_model_prices p
+                                         WHERE model = 'gpt-live-transcribe')) THEN
+    RAISE EXCEPTION 'Önceden kayıtlı canlı yazı fiyatı değişti';
+  END IF;
   -- a) Erişim: göçten önce var olan her tablo × kimlik için görünen satır sayısı aynı.
   SELECT count(*) INTO n FROM prova.olcum a JOIN prova.olcum b ON b.kim = a.kim AND b.tablo = a.tablo
    WHERE a.asama = 'once' AND b.asama = 'sonra' AND a.sonuc IS DISTINCT FROM b.sonuc;
@@ -292,6 +310,16 @@ echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
 
 if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
   adim "Geri alma provası (bekleyen göçler sondan başa)"
+  sql <<'SQL'
+DELETE FROM public.ai_model_prices
+ WHERE model = 'gpt-live-transcribe' AND input_per_1k = 0.094444 AND output_per_1k = 0
+   AND EXISTS (SELECT 1 FROM prova.sabit WHERE ad = 'canli_yazi_once' AND deger IS NULL);
+DO $$ BEGIN
+  IF (SELECT deger FROM prova.sabit WHERE ad = 'canli_yazi_once') IS DISTINCT FROM
+     (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE model = 'gpt-live-transcribe')
+  THEN RAISE EXCEPTION 'Canlı yazı fiyatı eski durumuna dönmedi'; END IF;
+END $$;
+SQL
   birlesik="supabase/rollback/20261217_bekleyen_gocler_geri_al.sql"
   grep -q '^-- >>> 7) ' "$birlesik" || { echo "::error::Geri alma dosyasında 7. göçün işareti yok."; exit 1; }
   # Dosyanın "bütün olarak çalıştırma" kilidi yalnız bu geçici kopyada kaldırılır.

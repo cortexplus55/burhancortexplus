@@ -147,8 +147,15 @@ describe("göç sonrası doğrulama dosyası", () => {
     expect(pending.length).toBeGreaterThanOrEqual(11);
     for (let i = 1; i <= 15; i += 1) expect(sql, `göç ${i}`).toContain(`'${String(i).padStart(2, "0")} `);
     for (const name of pending) expect(sql, name).toContain(name.slice(15, -4).replace(/_hizlandirma$/, ""));
-    // Uygulama tablolarından yalnız sayım: tek doğrudan okuma vektör sayısı.
-    expect(statements.match(/FROM public\.[a-z_]+/g)).toEqual(["FROM public.document_embeddings"]);
+    // Uygulama tablolarından yalnız iki sayım döner. Modelin fiyatı veya müşteri verisi döndürülmez.
+    expect(statements.match(/FROM public\.[a-z_]+/g)).toEqual([
+      "FROM public.ai_model_prices", "FROM public.document_embeddings",
+    ]);
+    expect(statements).toContain("SELECT count(*) FROM public.ai_model_prices");
+    expect(statements).toContain("model = 'gpt-live-transcribe' AND input_per_1k > 0");
+    const prova = read("scripts/geri-yukleme-provasi.sh");
+    expect(prova).toContain("Önceden kayıtlı canlı yazı fiyatı değişti");
+    expect(prova).toContain("Canlı yazı fiyatı eski durumuna dönmedi");
   });
 
   it("provanın bir adımı: bir satır tamam değilse prova düşer", () => {

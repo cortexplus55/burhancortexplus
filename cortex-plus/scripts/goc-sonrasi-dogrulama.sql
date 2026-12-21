@@ -23,6 +23,9 @@ eklenti(ad, sema) AS (
 ),
 satir(sira, goc, kontrol, tamam, deger) AS (
   VALUES
+  (30, '17 canli_yazi_maliyeti', 'canlı yazıya dökümün giriş fiyatı tanımlı',
+     (SELECT count(*) FROM public.ai_model_prices
+        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL),
   (0, '00 kayıt', 'bekleyen göçlerden kayıtlı olan',
      true, (SELECT count(*)::text FROM supabase_migrations.schema_migrations WHERE version > '20261211180000')),
   (1, '01 prep_jobs', 'tablo var, satır güvenliği açık',
