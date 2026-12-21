@@ -167,3 +167,48 @@ describe("Stüdyo teslimi", () => {
     expect(bodies[1]).toEqual(bodies[0]);
   });
 });
+
+describe("Stüdyo · ekrandan ayrılma", () => {
+  it("aynı öğrenci geri dönünce kesilen kart isteğini sürdürür, diğer hesaba aktarmaz", async () => {
+    const bodies = requests(new Error("offline"), cards(), cards(), cards());
+    const first = render(<FlashcardStudio userId="a" creditCost={3} initialTopic="Hücre" />);
+    click("Desteyi aç");
+    await screen.findByText(/Bağlantı koptu/);
+    first.unmount();
+    for (const userId of ["b", "a", "a"]) {
+      const next = render(<FlashcardStudio userId={userId} creditCost={3} initialTopic="Hücre" />);
+      click("Desteyi aç");
+      await screen.findByText("Kart 0");
+      next.unmount();
+    }
+    expect(bodies[1].requestId).not.toBe(bodies[0].requestId);
+    expect(bodies[2]).toEqual(bodies[0]);
+    expect(bodies[3].requestId).not.toBe(bodies[0].requestId);
+    expect(bodies[0]).not.toHaveProperty("userId");
+  });
+
+  it("önerme ekranı yeniden açılınca kimliği korur", async () => {
+    const bodies = requests(new Error("offline"), quiz());
+    const first = render(<TrueFalseStudio userId="a" creditCost={3} initialTopic="Hücre" />);
+    click("Turu başlat");
+    await screen.findByText(/Bağlantı koptu/);
+    first.unmount();
+    render(<TrueFalseStudio userId="a" creditCost={3} initialTopic="Hücre" />);
+    click("Turu başlat");
+    await screen.findByText("Önerme 0");
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
+  it("kart stüdyosundan kitaplığa dönerken aynı ücretli isteğe devam eder", async () => {
+    const bodies = requests(new Error("offline"), cards());
+    const first = render(<FlashcardStudio userId="a" creditCost={3} initialTopic="Basınç" />);
+    click("Desteyi aç");
+    await screen.findByText(/Bağlantı koptu/);
+    first.unmount();
+    render(<FlashcardGeneratePanel userId="a" creditCost={3} />);
+    fireEvent.change(screen.getByLabelText("Konu"), { target: { value: "Basınç" } });
+    click("Kart üret");
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+});

@@ -14,6 +14,7 @@ import { deckFailureMessage, useDeckRequest } from "@/components/learning/studio
 
 export function GeneratorForm({
   endpoint,
+  userId,
   fieldLabel,
   placeholder,
   submitLabel,
@@ -24,6 +25,7 @@ export function GeneratorForm({
   variant = "default",
 }: {
   endpoint: string;
+  userId?: string;
   fieldLabel: string;
   placeholder: string;
   submitLabel: string;
@@ -45,7 +47,7 @@ export function GeneratorForm({
   const [paywall, setPaywall] = useState(false);
 
   const isParity = variant === "parity";
-  const prepareDeck = useDeckRequest();
+  const prepareDeck = useDeckRequest(userId);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

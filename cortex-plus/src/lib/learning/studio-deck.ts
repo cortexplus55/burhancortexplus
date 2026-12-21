@@ -79,7 +79,7 @@ export async function runStudioDeck(service: SupabaseClient, input: Input) {
     if (existing) return existing;
   }
 
-  let saved: Delivery | undefined;
+  let saved: { delivery: Delivery; reservationId: string } | undefined;
   const outcome = await runWithTeacherModel<Card[]>(service, {
     userId, actionCode, topic, idempotencyKey: key, work: input.work,
     label: tf ? "studio_true_false" : "studio_cards",
@@ -116,18 +116,36 @@ export async function runStudioDeck(service: SupabaseClient, input: Input) {
           }
           if (expected.correctedStatement) row.correctedStatement = expected.correctedStatement;
         }
-        saved = verified;
+        saved = { delivery: verified, reservationId };
       } catch (failure) {
-        // Sadece bu denemede eklendiği doğrulanan yeni başlık. Kesinleştirme başladıktan sonra silme yok.
+        // Sadece bu denemede eklendiği doğrulanan yeni başlık.
         const cleanup = await service.from(parent).delete().eq("id", setId).eq("user_id", userId);
         if (cleanup.error) console.error("studio_deck_cleanup_failed", { setId, code: cleanup.error.code });
         throw failure;
       }
     },
   });
+  if (saved) {
+    // credit_commit, daha önce iade edilen işlemde de hatasız döner. Belirsizlikte
+    // içeriği koru. Yalnız bu denemenin iadesi doğrulanırsa yeni taslağı kaldır.
+    try {
+      const check = await service.from("credit_reservations").select("status")
+        .eq("id", saved.reservationId).eq("user_id", userId).eq("action_code", actionCode).maybeSingle();
+      if (check.error) return pending;
+      if (check.data?.status === "refunded") {
+        const cleanup = await service.from(parent).delete().eq("id", saved.delivery.setId).eq("user_id", userId);
+        if (cleanup.error) console.error("studio_deck_cleanup_failed", { setId: saved.delivery.setId, code: cleanup.error.code });
+        return { ok: false, status: 503, error: "delivery_failed",
+          extra: saved.delivery.creditsUsed > 0 ? { refunded: true } : {} } as const;
+      }
+      if (check.data?.status !== "committed") return pending;
+    } catch {
+      return pending;
+    }
+  }
   if (!outcome.ok) {
     if (outcome.error === "operation_completed") return await replay() ?? conflict;
     return { ...outcome, extra: { ...outcome.credit, ...(outcome.refunded ? { refunded: true } : {}) } };
   }
-  return saved ?? pending;
+  return saved?.delivery ?? pending;
 }

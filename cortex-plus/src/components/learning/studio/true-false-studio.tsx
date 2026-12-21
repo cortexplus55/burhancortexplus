@@ -43,6 +43,7 @@ const ITEM_COUNTS = [
 ] as const;
 
 export function TrueFalseStudio({
+  userId,
   creditCost,
   initialTopic = "",
   initialTopics = [],
@@ -50,6 +51,7 @@ export function TrueFalseStudio({
   initialDocumentId = null,
   autoStart = false,
 }: {
+  userId?: string;
   creditCost: number | null;
   initialTopic?: string;
   /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
@@ -80,7 +82,7 @@ export function TrueFalseStudio({
   const [pastSets, setPastSets] = useState<{ id: string; topic: string; items: Item[] }[]>([]);
   const [reopened, setReopened] = useState(false);
   const wait = useStudioWait();
-  const prepareRequest = useDeckRequest();
+  const prepareRequest = useDeckRequest(userId, "tf");
 
   const item = items[index];
 

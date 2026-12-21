@@ -44,6 +44,7 @@ const CARD_COUNTS = [
 ] as const;
 
 export function FlashcardStudio({
+  userId,
   creditCost,
   initialTopic = "",
   initialTopics = [],
@@ -52,6 +53,7 @@ export function FlashcardStudio({
   conversation = null,
   autoStart = false,
 }: {
+  userId?: string;
   creditCost: number | null;
   initialTopic?: string;
   /** Birden çok konu (10 Aralık 2026): `?topics=` ile açılınca liste; konu kutusu değişmediyse uca gider. */
@@ -84,7 +86,7 @@ export function FlashcardStudio({
   const [pastSets, setPastSets] = useState<{ id: string; title: string; cards: Card[] }[]>([]);
   const [reopened, setReopened] = useState(false);
   const wait = useStudioWait();
-  const prepareRequest = useDeckRequest();
+  const prepareRequest = useDeckRequest(userId, "cards");
 
   const card = cards[index];
 

@@ -3,25 +3,31 @@
 import { useRef } from "react";
 import { requestAccountRefresh } from "@/lib/credits/spendable";
 
-/** Aynı ekranda yanıt kaybolsa da aynı işi sor. Konu ve belge bilgileri tarayıcıya yazılmaz. */
-export function useDeckRequest() {
-  const pending = useRef(new Map<string, string>());
-  const last = useRef<Record<string, unknown> | null>(null);
+// Sayfa içi geçişlerde aynı hesabın bekleyen talebini sürdür. Cihaza kayıt yok.
+const pendingByAccount = new Map<string, string>();
+
+export function useDeckRequest(userId?: string, kind: "cards" | "tf" = "cards") {
+  const local = useRef(new Map<string, string>());
+  const last = useRef<{ userId?: string; body: Record<string, unknown> } | null>(null);
 
   return (input: Record<string, unknown>, retry = false) => {
     // “Yeni Kartlarla Üret” yeniden denenirken previousSetIds dahil ilk gövdeyi koru.
-    const body = retry && last.current ? last.current : input;
-    last.current = body;
-    const key = JSON.stringify(body);
-    const requestId = pending.current.get(key) ?? crypto.randomUUID();
-    pending.current.set(key, requestId);
+    const body = retry && last.current && last.current.userId === userId ? last.current.body : input;
+    last.current = { userId, body };
+    const pending = userId && typeof window !== "undefined" ? pendingByAccount : local.current;
+    const key = JSON.stringify([userId, kind, body]);
+    const requestId = pending.get(key) ?? crypto.randomUUID();
+    pending.set(key, requestId);
+    const finish = () => {
+      if (pending.get(key) === requestId) pending.delete(key);
+    };
     return {
       body: { ...body, requestId },
-      finish: () => pending.current.delete(key),
+      finish,
       fail(code: string | undefined) {
         // Bağlantı hatası, bekleyen iş veya belirsiz yanıt yeni bir kesintiye dönüşmemeli.
         if (code === "delivery_failed" || code === "generation_failed") {
-          pending.current.delete(key);
+          finish();
           requestAccountRefresh();
         }
       },

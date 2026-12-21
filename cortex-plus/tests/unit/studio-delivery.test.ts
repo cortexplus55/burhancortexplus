@@ -220,3 +220,39 @@ describe("Stüdyo · kalıcı teslim başına tek ücret", () => {
     expect(fake.commit).toHaveBeenCalledOnce();
   });
 });
+
+describe("Stüdyo · kesinleştirme mutabakatı", () => {
+  it.each(["cards", "statements"])("%s iade edilmiş işlemde başarı göstermez ve yalnız yeni taslağı siler", async kind => {
+    const parent = kind === "cards" ? "flashcard_sets" : "quizzes";
+    const prior = { id: randomUUID(), user_id: userId };
+    tables[parent].push(prior);
+    fake.commit.mockImplementationOnce(async (_, id: string) => {
+      // credit_commit, beklemeyen rezervasyonda hata vermeden döner.
+      tables.credit_reservations.find(r => r.id === id)!.status = "refunded";
+    });
+    expect(await send(kind === "cards" ? cards : statements, 8)).toMatchObject({
+      status: 503, body: { code: "delivery_failed", refunded: true },
+    });
+    expect(tables[parent]).toEqual([prior]);
+    expect(fake.refund).not.toHaveBeenCalled();
+  });
+
+  it("kesinleştirme öncesi kopmuş bağlantıda doğrulanmış iadenin taslağı kalmaz", async () => {
+    fake.commit.mockRejectedValueOnce(new Error("request_did_not_arrive"));
+    const result = await send(cards, 5);
+    expect(tables.flashcard_sets).toHaveLength(0);
+    expect(result).toMatchObject({ status: 503, body: { code: "delivery_failed", refunded: true } });
+    expect(fake.refund).toHaveBeenCalledOnce();
+    expect((await send(cards, 5)).status).toBe(200);
+    expect(tables.flashcard_sets).toHaveLength(1);
+  });
+
+  it("kesinleşme ispatlanamıyorsa yeniden üretim, yanlış başarı veya taslak silme yapılmaz", async () => {
+    fake.commit.mockResolvedValueOnce(undefined);
+    expect(await send(cards, 5)).toMatchObject({ status: 409, body: { code: "operation_in_progress" } });
+    expect(tables.flashcard_sets).toHaveLength(1);
+    expect(fake.refund).not.toHaveBeenCalled();
+    expect((await send(cards, 5)).status).toBe(409);
+    expect(fake.cards).toHaveBeenCalledOnce();
+  });
+});
