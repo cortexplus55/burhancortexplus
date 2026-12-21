@@ -1732,6 +1732,7 @@ export function ExamCreateWizard({
   const busy = planning || step === "building" || step === "shaping";
   const answered = (at: Step) => stepIndex > STEP_ORDER.indexOf(at);
   const trackLabel = EXAM_TRACKS.find((t) => t.id === examTrack)?.label ?? null;
+  const setupHref = officialSetupHrefForTrack(examTrack, profileGoal);
   const daysToExam = examDate ? daysBetweenIso(isoOf(new Date()), examDate) : null;
   const ticketRows: TicketRow[] = [
     { key: "exam", label: "Sınav", value: trackLabel, step: "subject" },
@@ -1853,11 +1854,11 @@ export function ExamCreateWizard({
               </button>
             ))}
           </div>
-          {officialSetupHrefForTrack(examTrack) ? (
+          {setupHref ? (
             <a
               className="apw-official-entry"
               data-testid="official-setup-entry"
-              href={officialSetupHrefForTrack(examTrack) ?? undefined}
+              href={setupHref}
             >
               <span className="apw-official-entry-icon" aria-hidden>
                 <BookOpen className="h-5 w-5" />

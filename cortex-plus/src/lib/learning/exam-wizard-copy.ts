@@ -1,3 +1,4 @@
+import { aytGoalFor } from "@/lib/parity/signup";
 import type { StudyModality } from "@/lib/learning/exam-prep-ui-path";
 
 /**
@@ -45,10 +46,14 @@ export function examTrackForGoal(goal: string | null | undefined): ExamTrackId |
  * Belge sormayan resmî müfredat kurulumu (2 Kasım 2026): TUS/DUS/KPSS/ALES/DGS/YDS çipinde ders listesi boş kalıyor,
  * öğrenci yalnızca "özel ders ekle" görüyordu. Bu adres ders → konu → tarih akışını doğrudan açar.
  */
-export function officialSetupHrefForTrack(track: string | null | undefined): string | null {
+export function officialSetupHrefForTrack(track: string | null | undefined, goal?: string | null): string | null {
   const base = "/deneme-sinavlari/resmi/kurulum?sinav=";
   if (track === "tyt") return `${base}yks&alan=tyt`;
-  if (track === "ayt" || track === "yks") return `${base}yks`;
+  if (track === "ayt") {
+    const ayt = aytGoalFor(goal);
+    return ayt ? `${base}yks&alan=${ayt.id}` : `${base}yks`;
+  }
+  if (track === "yks") return `${base}yks`;
   if (track && ["lgs", "kpss", "ales", "dgs", "yds", "tus", "dus"].includes(track)) return `${base}${track}`;
   return null;
 }
