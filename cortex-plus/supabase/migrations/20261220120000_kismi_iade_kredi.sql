@@ -148,8 +148,8 @@ BEGIN
     INTO v_already_refunded, v_already_reversed, v_already_unrecovered
     FROM applied;
 
-  -- B5: eski refunded + refunds yok → aboneliğe dokunma
-  IF v_payment.status = 'refunded' AND v_already_refunded = 0 THEN
+  -- Önceden iade edilmiş siparişin geçmişi eksik olsa da aboneliği yeniden düşürme.
+  IF v_payment.status = 'refunded' THEN
     v_touch_subscription := false;
   END IF;
 

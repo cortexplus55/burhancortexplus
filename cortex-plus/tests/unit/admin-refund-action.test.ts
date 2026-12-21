@@ -367,6 +367,7 @@ describe("B2/B3 reconcile by amount delta", () => {
     paytr.queryPaytrStatus.mockResolvedValue({
       ok: true,
       status: "success",
+      paymentAmount: "150,00", paymentTotal: "150,00", currency: "TL", testMode: "0",
       returns: [{ returnAmountTry: 50, referenceNo: undefined, raw: {} }],
       raw: {},
     });
@@ -393,6 +394,7 @@ describe("B2/B3 reconcile by amount delta", () => {
     paytr.queryPaytrStatus.mockResolvedValue({
       ok: true,
       status: "success",
+      paymentAmount: "150,00", paymentTotal: "150,00", currency: "TL", testMode: "0",
       returns: [{ returnAmountTry: 75, referenceNo: undefined, raw: {} }],
       raw: {},
     });
@@ -403,6 +405,98 @@ describe("B2/B3 reconcile by amount delta", () => {
     expect(appliedRefundCount()).toBe(1);
     expect(db.credit_wallets[0].balance).toBe(75);
     expect(db.payments[0].status).toBe("paid");
+  });
+});
+
+describe("PayTR kısmi iade mutabakatı", () => {
+  const reply = { status: "success", merchant_oid: "cpcreditpack01", currency: "TRY",
+    payment_amount: "150,00", payment_total: "150.00", test_mode: "0" };
+  let reference: string;
+  let pendingId: unknown;
+
+  beforeEach(async () => {
+    seedCreditPack(150);
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("PAYTR_MERCHANT_ID", "test");
+    vi.stubEnv("PAYTR_MERCHANT_KEY", "test");
+    vi.stubEnv("PAYTR_MERCHANT_SALT", "test");
+    vi.stubGlobal("fetch", vi.fn());
+    const actual = await vi.importActual<typeof import("@/lib/payments/paytr")>("@/lib/payments/paytr");
+    paytr.queryPaytrStatus.mockImplementation(actual.queryPaytrStatus);
+    paytr.requestPaytrRefund.mockResolvedValue({ ok: false, failure: "uncertain", status: "error" });
+    expect(await markPaymentRefunded(PAYMENT_ID, 3000)).toMatchObject({ ok: false, errorStep: "paytr_uncertain" });
+    reference = JSON.parse(String(db.refunds[0].reason)).ref;
+    pendingId = db.refunds[0].id;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("doğru referans ve tutar eski kilidi kapatır, tekrar saymaz, sonraki kısmi iadeyi açar", async () => {
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ ...reply,
+      returns: [{ reference_no: reference, return_amount: "30,00", return_ref_num: "bank" }] }));
+    expect(await reconcilePaymentWithPaytr(PAYMENT_ID)).toMatchObject({ ok: true, appliedCount: 1, deltaKurus: 3000 });
+    expect(db.rpc).toHaveBeenLastCalledWith("apply_payment_refund", expect.objectContaining({
+      p_provider_ref: reference, p_pending_refund_id: pendingId, p_refund_kurus: 3000,
+    }));
+    expect(db.refunds).toHaveLength(1);
+    expect(appliedRefundCount()).toBe(1);
+    expect(await reconcilePaymentWithPaytr(PAYMENT_ID)).toMatchObject({ ok: true, appliedCount: 0 });
+    expect(db.credit_wallets[0].balance).toBe(120);
+    expect(paytr.requestPaytrRefund).toHaveBeenCalledTimes(1);
+    paytr.requestPaytrRefund.mockResolvedValue({ ok: true, status: "success", raw: {} });
+    expect((await markPaymentRefunded(PAYMENT_ID, 2000)).ok).toBe(true);
+    expect(db.credit_wallets[0].balance).toBe(100);
+  });
+
+  it("eski kısmi iade tutarını yeniden kesmeden, sadece yeni kilidi kapatır", async () => {
+    db.refunds.push({ id: "prior", payment_id: PAYMENT_ID, amount_try: 1000, created_at: "2026-01-01T00:00:00Z",
+      reason: JSON.stringify({ kind: "payment_refund", state: "applied", ref: "prior", payment_id: PAYMENT_ID,
+        merchant_oid: "cpcreditpack01", source: "admin", reversed: 10, unrecovered: 0, to_reverse: 10 }) });
+    Object.assign(db.credit_wallets[0], { balance: 140, bonus_topup_credits: 140 });
+    vi.mocked(fetch).mockResolvedValue(Response.json({ ...reply, payment_total: "160", test_mode: 0,
+      returns: [{ reference_no: "prior", return_amount: "10,00" }, { reference_no: reference, return_amount: 30 }] }));
+    expect(await reconcilePaymentWithPaytr(PAYMENT_ID)).toMatchObject({
+      ok: true, appliedCount: 1, paytrTotalKurus: 4000, alreadyRefundedKurus: 1000, deltaKurus: 3000,
+    });
+    expect(db.refunds).toHaveLength(2);
+    expect(appliedRefundCount()).toBe(2);
+    expect(db.credit_wallets[0].balance).toBe(110);
+  });
+
+  it.each([
+    ["referans yok", () => ({ returns: [{ return_amount: 30 }] })],
+    ["banka numarası", () => ({ returns: [{ return_amount: 30, return_ref_num: reference }] })],
+    ["başka iade", () => ({ returns: [{ return_amount: 30, reference_no: "other" }] })],
+    ["tekrar", () => ({ returns: [15, 15].map(return_amount => ({ return_amount, reference_no: reference })) })],
+    ["farklı tutar", () => ({ returns: [{ return_amount: 31, reference_no: reference }] })],
+    ["bozuk tutar", () => ({ returns: [{ return_amount: "3e1", reference_no: reference }] })],
+    ["çelişkili tutar", () => ({ returns: [{ return_amount: 30, amount: 25, reference_no: reference }] })],
+    ["fazladan işlem", () => ({ returns: [{ return_amount: 30, reference_no: reference }, { return_amount: 1 }] })],
+    ["işlemsiz kayıt", () => ({ returns: [] })],
+    ["onaysız iade", () => ({ returns: [{ return_amount: 30, reference_no: reference, status: "pending" }] })],
+    ["sipariş uyuşmazlığı", () => ({ merchant_oid: "other" })],
+    ["sipariş fiyatı", () => ({ payment_amount: 180 })],
+    ["bilimsel gösterim", () => ({ payment_amount: "1.5e2" })],
+    ["hatalı binlik ayraç", () => ({ payment_amount: "1.50,00" })],
+    ["kuruş altı tutar", () => ({ payment_amount: "150.001" })],
+    ["eksik tahsilat", () => ({ payment_total: 149.99 })],
+    ["döviz", () => ({ currency: "EUR" })],
+    ["test tahsilatı", () => ({ test_mode: "1" })],
+    ["bilinmeyen kip", () => ({ test_mode: undefined })],
+    ["HTTP hatası", () => ({})],
+  ] as const)("belirsizse kilit ve bakiye korunur • %s", async (label, patch) => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({
+      ...reply, returns: [{ return_amount: 30, reference_no: reference }], ...patch(),
+    }, { status: label === "HTTP hatası" ? 502 : 200 }));
+    expect((await reconcilePaymentWithPaytr(PAYMENT_ID)).ok).toBe(false);
+    expect(db.refunds).toHaveLength(1);
+    expect(JSON.parse(String(db.refunds[0].reason)).state).toBe("pending");
+    expect(db.credit_wallets[0].balance).toBe(150);
+    expect(paytr.requestPaytrRefund).toHaveBeenCalledTimes(1);
+    expect(db.rpc.mock.calls.map(([, args]) => args.p_source)).toEqual(["schema_probe"]);
   });
 });
 

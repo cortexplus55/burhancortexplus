@@ -1,80 +1,51 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { z } from "zod";
-import { checkFounderActor, requireAdminActor } from "@/lib/auth/admin-actor";
+import { requireAdminActor } from "@/lib/auth/admin-actor";
 import { createServiceClient } from "@/lib/supabase/server";
 import { auditLog } from "@/lib/audit";
-import { queryPaytrStatus } from "@/lib/payments/paytr";
-
-/*
-  İncelemedeki ödemeler (G2, 17 Aralık 2026). `payment_guard_v2` açıkken canlıda test ödemesi ya da fiyattan az ödenen
-  tutar kredi vermeden beklemede kalır (`payment.held_for_review`). Burada:
-  - PayTR'deki gerçek durumu yeniden sorgula (yönetici; hiçbir şey yazmaz, denetim kaydı düşer),
-  - onayla (yalnız kurucu): saklanan bildirimle `finalize_paytr_payment` çağrılır, kredi bugünkü yoldan yazılır.
-*/
+import { formatTry } from "@/lib/format";
+import { parseOrderId } from "@/lib/payments/activation";
+import { isVerifiedPaytrPayment, queryPaytrStatus } from "@/lib/payments/paytr";
 
 type Result = { ok: true; message: string } | { ok: false; error: string };
 
-const oidSchema = z.object({ merchantOid: z.string().trim().min(6).max(64).regex(/^[A-Za-z0-9]+$/) });
-
+// Denetim kaydı imzalı bildirim yerine geçmez. Hakları yalnız PayTR bildirim yolu tanımlar.
 export async function recheckPaytrPayment(input: { merchantOid: string }): Promise<Result> {
   const actorId = await requireAdminActor();
   if (!actorId) return { ok: false, error: "Yetkisiz işlem." };
-  const parsed = oidSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Geçersiz sipariş numarası." };
-  const result = await queryPaytrStatus(parsed.data.merchantOid);
+  const merchantOid = parseOrderId(input?.merchantOid);
+  if (!merchantOid) return { ok: false, error: "Geçersiz sipariş numarası." };
+
   const service = createServiceClient();
+  const { data: payment, error } = await service
+    .from("payments")
+    .select("amount_try")
+    .eq("merchant_oid", merchantOid)
+    .eq("status", "pending")
+    .maybeSingle();
+  if (error || !payment || !Number.isSafeInteger(payment.amount_try) || payment.amount_try <= 0) {
+    return { ok: false, error: "Bekleyen sipariş ve tutarı doğrulanamadı. Sayfayı yenileyin." };
+  }
+
+  const result = await queryPaytrStatus(merchantOid);
+  const verified = isVerifiedPaytrPayment(result, payment.amount_try) && result.returns.length === 0;
   await auditLog(service, {
     actorId,
     action: "payment.paytr_status_checked",
     entityType: "payment",
-    entityId: parsed.data.merchantOid,
-    metadata: { status: result.status, payment_amount: result.paymentAmount ?? null },
+    entityId: merchantOid,
+    metadata: { status: result.status, payment_amount: result.paymentAmount ?? null, verified },
   }).catch(() => undefined);
-  if (result.status === "error") return { ok: false, error: result.errMsg ?? "PayTR sorgusu başarısız." };
+
+  if (!verified) {
+    if (result.testMode === "1") return { ok: false, error: "Bu bir test ödemesi. Kredi verilmez." };
+    if (result.returns.length) return { ok: false, error: "PayTR’de bu sipariş için iade var. İade kaydını inceleyin." };
+    if (!result.ok) return { ok: false, error: "PayTR ödemeyi doğrulayamadı. Kredi verilmedi." };
+    return { ok: false, error: `PayTR’de ${formatTry(payment.amount_try)} tutarındaki sipariş için gerçek ödeme doğrulanamadı. Kredi verilmedi.` };
+  }
+
   return {
     ok: true,
-    message: result.ok
-      ? `PayTR: ödeme alınmış (${result.paymentTotal ?? result.paymentAmount ?? "?"} TL).`
-      : `PayTR: ödeme alınmamış (${result.status}${result.errMsg ? `: ${result.errMsg}` : ""}).`,
+    message: `${formatTry(payment.amount_try)} tutarındaki sipariş doğrulandı. PayTR’den bildirimi yeniden göndermesini isteyin. İmzalı bildirim doğrulanınca haklar otomatik tanımlanır.`,
   };
-}
-
-export async function approveHeldPayment(input: { merchantOid: string }): Promise<Result> {
-  const founder = await checkFounderActor();
-  if (!founder.ok) return { ok: false, error: founder.error };
-  const parsed = oidSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Geçersiz sipariş numarası." };
-  const service = createServiceClient();
-
-  const { data: held } = await service
-    .from("audit_logs")
-    .select("metadata")
-    .eq("action", "payment.held_for_review")
-    .eq("entity_id", parsed.data.merchantOid)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const meta = (held?.metadata ?? null) as { payload_hash?: unknown; raw_payload?: unknown } | null;
-  if (!meta || typeof meta.payload_hash !== "string" || !meta.raw_payload || typeof meta.raw_payload !== "object") {
-    return { ok: false, error: "Bu sipariş için saklanmış bildirim yok." };
-  }
-  const { data, error } = await service.rpc("finalize_paytr_payment", {
-    p_merchant_oid: parsed.data.merchantOid,
-    p_payload_hash: meta.payload_hash,
-    p_status: "success",
-    p_raw_payload: meta.raw_payload,
-  });
-  if (error) return { ok: false, error: "Ödeme onaylanamadı." };
-  const result = (data ?? {}) as { result?: string; credits?: number };
-  await auditLog(service, {
-    actorId: founder.userId,
-    action: "payment.review_approved",
-    entityType: "payment",
-    entityId: parsed.data.merchantOid,
-    metadata: { result: result.result ?? null, credits: result.credits ?? 0 },
-  }).catch(() => undefined);
-  revalidatePath("/admin/odemeler");
-  return { ok: true, message: result.result === "completed" ? "Ödeme onaylandı; hak tanımlandı." : `Sonuç: ${result.result ?? "bilinmiyor"}.` };
 }

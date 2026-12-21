@@ -29,13 +29,15 @@ export async function auditLog(
     entityType?: string;
     entityId?: string;
     metadata?: Record<string, unknown>;
+    requireWrite?: boolean;
   },
 ) {
-  await service.from("audit_logs").insert({
+  const result = await service.from("audit_logs").insert({
     actor_id: params.actorId ?? null,
     action: params.action,
     entity_type: params.entityType ?? null,
     entity_id: params.entityId ?? null,
     metadata: redact(params.metadata ?? {}),
   });
+  if (params.requireWrite && (!result || result.error)) throw new Error("audit_write_failed");
 }

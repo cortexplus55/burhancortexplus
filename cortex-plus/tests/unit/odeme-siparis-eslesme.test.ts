@@ -184,3 +184,13 @@ describe("PayTR dönüşü yalnız başlatılan siparişi gösterir", () => {
     expect(reads).toHaveLength(0);
   });
 });
+
+describe("canlı ödeme başlangıcı", () => {
+  it.each(["", "1", "evet", undefined])("açık canlı ayarı yoksa %s sipariş ve ödeme açılmaz", async mode => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("PAYTR_TEST_MODE", mode);
+    await expect(checkout(small)).rejects.toThrow();
+    expect(forms).toHaveLength(0);
+    expect(payments).toHaveLength(0);
+  });
+});

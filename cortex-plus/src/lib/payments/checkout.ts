@@ -1,13 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildPaytrToken, generateMerchantOid, paytrFetchInit } from "@/lib/payments/paytr";
+import { isPaytrConfigured, buildPaytrToken, generateMerchantOid, paytrFetchInit } from "@/lib/payments/paytr";
 import { auditLog } from "@/lib/audit";
 import { validReadEvidence, type ReadEvidence } from "@/lib/legal/consent-evidence";
 import { PERFORMANCE_CONSENT_TEXT } from "@/lib/legal/texts";
 import { PARENT_PERFORMANCE_CONSENT_TEXT } from "@/lib/payments/parent-pay-copy";
 import { SALES_DOCS } from "@/lib/legal/versions";
 import * as Sentry from "@sentry/nextjs";
-import { isFeatureEnabled } from "@/lib/admin/feature-flags";
-import { liveTestModeBlocked, PAYMENT_GUARD_FLAG, resolvePaytrTestMode } from "@/lib/payments/payment-guard";
+import { liveTestModeBlocked, resolvePaytrTestMode } from "@/lib/payments/payment-guard";
 
 /**
  * PayTR iFrame oturumu (29 Ekim 2026'da `create-token` rotasından çıkarıldı). İki çağıran:
@@ -46,16 +45,15 @@ export type CheckoutResult =
   | { ok: false; status: 500 | 502; error: string };
 
 export async function createPaytrCheckout(service: SupabaseClient, input: CheckoutInput): Promise<CheckoutResult> {
-  // G2 (17 Aralık 2026, bayrak `payment_guard_v2`): varsayılan test modu "0"; canlıda test modu açıksa ödeme başlamaz.
-  const guard = await isFeatureEnabled(service, PAYMENT_GUARD_FLAG, input.actorId).catch(() => false);
-  const testMode = resolvePaytrTestMode(process.env.PAYTR_TEST_MODE, guard);
-  if (liveTestModeBlocked({ guard, vercelEnv: process.env.VERCEL_ENV, testMode })) {
+  const testMode = resolvePaytrTestMode(process.env.PAYTR_TEST_MODE);
+  if (!isPaytrConfigured() || !Number.isSafeInteger(input.plan.price_try) || input.plan.price_try <= 0 ||
+      liveTestModeBlocked({ vercelEnv: process.env.VERCEL_ENV, testMode })) {
     try {
-      Sentry.captureMessage("paytr_test_mode_in_production", { level: "error", tags: { area: "payment", flag: PAYMENT_GUARD_FLAG } });
+      Sentry.captureMessage("paytr_checkout_configuration_blocked", { level: "error", tags: { area: "payment" } });
     } catch {
       /* görünürlük akışı bozmaz */
     }
-    console.error("paytr_test_mode_in_production");
+    console.error("paytr_checkout_configuration_blocked");
     return { ok: false, status: 500, error: "Ödeme şu an başlatılamıyor. Biraz sonra yeniden dene." };
   }
   const merchantOid = generateMerchantOid();
@@ -80,7 +78,7 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
     productName: input.productName,
     okUrl: okUrl.toString(),
     failUrl: input.failUrl,
-    ...(guard ? { testMode } : {}),
+    testMode,
   });
 
   const markFailed = () => service.from("payments").update({ status: "failed" }).eq("merchant_oid", merchantOid);

@@ -496,6 +496,20 @@ describe("merkezi kredi göçü (PGlite)", () => {
       expect(await wallet(parent)).toEqual(before);
     });
 
+    it("iade edilmiş görünen siparişin eksik geçmişi tamamlanırken aboneliğe tekrar dokunulmaz", async () => {
+      const user = await newAccount();
+      const sale = await order(user);
+      await sale.pay();
+      expect(await sale.refund(29950, "half")).toMatchObject({ ok: true, reversed: 300, is_full: false });
+      await db.query("UPDATE payments SET status = 'refunded' WHERE id = $1", [sale.id]);
+      const before = await snapshot(user);
+      expect(await sale.refund(29950, "rest")).toMatchObject({
+        ok: true, is_full: true, reversed: 0, unrecovered: 300, cancel_subscription: false, skip_subscription: true,
+      });
+      expect(await sale.refund(29950, "rest")).toMatchObject({ ok: true, noop: true });
+      expect(await snapshot(user)).toEqual(before);
+    });
+
     it("bekleyen siparişe gelen iade, ödeme onayından sonra aynı kimlikle uygulanabilir", async () => {
       const user = await newAccount();
       const sale = await order(user);

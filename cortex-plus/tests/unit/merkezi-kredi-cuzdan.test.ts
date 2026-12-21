@@ -299,7 +299,9 @@ describe("GET /api/credits/wallet", () => {
 describe("PayTR bildirimi: finalize bir kez, sonuç işlenir (tekillik SQL'de)", () => {
   function callback(status = "success") {
     const form = new FormData();
-    form.set("merchant_oid", "CPTOPUP1");
+    form.set("merchant_oid", "cp" + "a".repeat(28));
+    form.set("currency", "TL");
+    form.set("payment_amount", "19900");
     form.set("status", status);
     form.set("total_amount", "19900");
     form.set("hash", "imza");
@@ -313,7 +315,7 @@ describe("PayTR bildirimi: finalize bir kez, sonuç işlenir (tekillik SQL'de)",
         rpc.push({ name, args });
         return results.shift() ?? { data: { result: "already_processed" }, error: null };
       },
-      from: () => chain(() => ({ data: { amount_try: 19900 }, error: null }), () => undefined),
+      from: () => chain(() => ({ data: { amount_try: 19900, status: "pending" }, error: null }), () => undefined),
       calls: rpc,
     };
   }
@@ -327,7 +329,7 @@ describe("PayTR bildirimi: finalize bir kez, sonuç işlenir (tekillik SQL'de)",
     expect(first.status).toBe(200);
     expect(await first.text()).toBe("OK");
     expect(db.calls).toHaveLength(1);
-    expect(db.calls[0]).toMatchObject({ name: "finalize_paytr_payment", args: { p_merchant_oid: "CPTOPUP1", p_status: "success" } });
+    expect(db.calls[0]).toMatchObject({ name: "finalize_paytr_payment", args: { p_merchant_oid: "cp" + "a".repeat(28), p_status: "success" } });
     expect(h.audit.filter((entry) => entry.action === "payment.completed")).toHaveLength(1);
     expect(h.invalidated).toContain(UID);
     const sideEffects = h.after;
