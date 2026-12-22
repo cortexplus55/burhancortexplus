@@ -1700,6 +1700,19 @@ html.cx-native .cx-skel--web {
     --cxm-ring: 184px;
   }
 }
+/* Kısa telefonlarda sabit soru çubuğunun üstünde “Devam et” için yer aç.
+   700 px ve altında mevcut kompakt düzen devralır. */
+@media (max-width: 767px) and (min-height: 701px) and (max-height: 780px) {
+  html.cx-native .cxm-home[data-state="prep"] {
+    gap: 6px;
+  }
+  html.cx-native .cxm-home[data-state="prep"] .cxm-focus {
+    gap: 4px;
+  }
+  html.cx-native .cxm-home[data-state="prep"] :is(.cxm-ring, .cxm-focus-label, .cxm-facts) {
+    margin-block: 0;
+  }
+}
 @media (max-height: 700px) {
   .cxm-home {
     --cxm-ring: 132px;
