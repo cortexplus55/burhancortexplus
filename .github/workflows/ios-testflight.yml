@@ -39,7 +39,7 @@ defaults:
 
 jobs:
   archive:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     environment: ios-testflight-20261222
     timeout-minutes: 60
     env:
