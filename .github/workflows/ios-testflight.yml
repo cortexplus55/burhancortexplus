@@ -1,17 +1,10 @@
 name: iOS TestFlight
 
-# Yedek akış denemesi. Cihaz gerektiren geliştirme profilini kullanmadan arşivle.
-# Yalnızca Apple imzalı dağıtım IPA'sı doğrulandığında yükle.
-# İmzasız arşivden otomatik dışa aktarma Apple hesabı ve Xcode sürümüyle henüz denenmedi.
-# Yalnız elle başlatılır (Actions → "iOS TestFlight" → Run workflow): her koşu ücretli macOS dakikası harcar.
-#
-# Gerekli ortam sırları (Settings → Environments → ios-testflight-20261222):
-#   ASC_KEY_ID      App Store Connect → Users and Access → Integrations → App Store Connect API → anahtar kimliği
-#   ASC_ISSUER_ID   Aynı sayfanın üstündeki "Issuer ID"
-#   ASC_KEY_P8      İndirilen AuthKey_<kimlik>.p8 dosyasının TÜM metni (-----BEGIN PRIVATE KEY----- dahil)
-#   APPLE_TEAM_ID   Apple Developer → Membership → Team ID (10 karakter)
-# Anahtarın rolü "App Manager" ya da "Admin" olmalı (sertifika ve profil oluşturabilmesi için).
-# Hiçbir değer depoya yazılmaz.
+# Üç hedef için Apple Distribution kimliği ve App Store Connect dağıtım profilleri kullanılır.
+# Kimlik ve profil oluşturmaz. TestFlight'a gönderimden önce son IPA'yı denetler.
+# Ortam sırları: APPLE_TEAM_ID, IOS_DISTRIBUTION_P12_BASE64, IOS_DISTRIBUTION_P12_PASSWORD,
+# IOS_PROFILE_APP_BASE64, IOS_PROFILE_WIDGET_BASE64, IOS_PROFILE_SHARE_BASE64.
+# Yükleme için ayrıca ASC_KEY_ID, ASC_ISSUER_ID ve ASC_KEY_P8 gerekir.
 
 on:
   workflow_dispatch:
@@ -43,31 +36,38 @@ jobs:
     environment: ios-testflight-20261222
     timeout-minutes: 60
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
-      - name: Sırlar tanımlı mı?
+      - name: Sürüm ve gerekli ortam sırlarını kontrol et
         working-directory: .
         env:
-          HAS_ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 != '' }}
           RELEASE_VERSION: ${{ inputs.version }}
+          UPLOAD: ${{ inputs.upload }}
+          HAS_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID != '' }}
+          HAS_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID != '' }}
+          HAS_ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 != '' }}
+          HAS_IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 != '' }}
+          HAS_IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD != '' }}
+          HAS_IOS_PROFILE_APP_BASE64: ${{ secrets.IOS_PROFILE_APP_BASE64 != '' }}
+          HAS_IOS_PROFILE_WIDGET_BASE64: ${{ secrets.IOS_PROFILE_WIDGET_BASE64 != '' }}
+          HAS_IOS_PROFILE_SHARE_BASE64: ${{ secrets.IOS_PROFILE_SHARE_BASE64 != '' }}
         run: |
+          set -euo pipefail
           if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+([.][0-9]+){1,2}$ ]]; then
             echo "::error::Geçersiz sürüm. Örnek: 1.0 veya 1.0.1"
             exit 1
           fi
-          missing=""
-          for name in ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
-            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::Apple ekip kimliği geçersiz"; exit 1; }
+          required=(IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD IOS_PROFILE_APP_BASE64 IOS_PROFILE_WIDGET_BASE64 IOS_PROFILE_SHARE_BASE64)
+          if [[ "$UPLOAD" == true ]]; then required+=(ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8); fi
+          for name in "${required[@]}"; do
+            status="HAS_$name"
+            [[ "${!status}" == true ]] || { echo "::error::Eksik ortam sırrı $name"; exit 1; }
           done
-          if [ "$HAS_ASC_KEY_P8" != "true" ]; then missing="$missing ASC_KEY_P8"; fi
-          if [ -n "$missing" ]; then
-            echo "::error::Eksik ortam sırları:$missing (ayrıntı: bu dosyanın başındaki açıklama)"
-            exit 1
-          fi
 
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -77,6 +77,10 @@ jobs:
 
       - name: Kurulu Xcode sürümünü doğrula
         run: |
+          if [[ -d /Applications/Xcode_26.6.app/Contents/Developer ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
@@ -85,84 +89,193 @@ jobs:
       - name: Yerel projeyi eşitle
         run: npx cap sync ios
 
-      - name: İmzayı dağıtım adımına bırakarak iOS arşivini hazırla
+      - name: Apple Distribution kimliğini ve üç App Store Connect profilini yükle
         env:
           RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          xcodebuild -quiet archive \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            MARKETING_VERSION="$RELEASE_VERSION" \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
-          app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
-          test -d "$app/PlugIns/CortexWidgetExtension.appex"
-          test -d "$app/PlugIns/CortexShareExtension.appex"
-
-      - name: Dağıtım için üç hedefin yetki bildirimlerini arşive ekle
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          IOS_PROFILE_APP_BASE64: ${{ secrets.IOS_PROFILE_APP_BASE64 }}
+          IOS_PROFILE_WIDGET_BASE64: ${{ secrets.IOS_PROFILE_WIDGET_BASE64 }}
+          IOS_PROFILE_SHARE_BASE64: ${{ secrets.IOS_PROFILE_SHARE_BASE64 }}
         run: |
           set -euo pipefail
+          python3 -I - <<'PY'
+          import base64
+          import datetime
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import plistlib
+          import re
+          import secrets
+          import shlex
+          import subprocess
+
+          def require(ok, label):
+              if not ok:
+                  raise SystemExit("::error::" + label)
+
+          def security(stage, *args):
+              # Do not let a CalledProcessError print command arguments or passwords.
+              result = subprocess.run(["/usr/bin/security", *args], capture_output=True)
+              require(result.returncode == 0, stage + " (security " + str(result.returncode) + ")")
+              return result.stdout
+
+          def decode(raw):
+              try:
+                  data = base64.b64decode("".join(raw.split()), validate=True)
+              except ValueError:
+                  raise SystemExit("::error::Geçersiz base64 girdisi") from None
+              require(data, "Dosya boş")
+              return data
+
+          def check_profile(profile, identifier, team, fingerprint):
+              label = identifier + " için "
+              grants = profile["Entitlements"]
+              uuid = profile["UUID"]
+              require(re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", uuid), label + "profil UUID")
+              now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+              require(profile["ExpirationDate"] > now, label + "profilin süresi geçmiş")
+              require("iOS" in profile["Platform"] and team in profile["TeamIdentifier"], label + "profil ekibi veya platformu")
+              require(not profile.get("ProvisionsAllDevices") and "ProvisionedDevices" not in profile
+                      and not grants.get("get-task-allow"), label + "App Store dağıtım profili gerekli")
+              require(grants["com.apple.developer.team-identifier"] == team, label + "imza ekibi")
+              require(grants["application-identifier"] in [p + "." + identifier for p in profile["ApplicationIdentifierPrefix"]],
+                      label + "farklı paket kimliği")
+              certs = profile["DeveloperCertificates"]
+              require(len(certs) == 1 and hashlib.sha1(certs[0]).hexdigest().upper() == fingerprint,
+                      label + "dağıtım sertifikası ile profil uyuşmuyor")
+              require("group.app.cortexplus.mobile" in grants.get("com.apple.security.application-groups", []), label + "App Group eksik")
+              if identifier == "app.cortexplus.mobile":
+                  require(grants.get("aps-environment") == "production", "Push dağıtım yetkisi eksik")
+                  require(grants.get("com.apple.developer.associated-domains"), "Associated Domains eksik")
+                  require(grants.get("com.apple.developer.applesignin"), "Apple ile giriş yetkisi eksik")
+              return uuid
+
+          def configure(text, profiles, team, version, build):
+              # Only these Release sections are writable. Do not override SwiftPM build settings.
+              targets = {
+                  "504EC3181FED79650016851F": ("app.cortexplus.mobile", "App/App.Release.entitlements"),
+                  "C0E7B2522F0B00000000B052": ("app.cortexplus.mobile.widget", "CortexWidget/CortexWidget.entitlements"),
+                  "C0E7C2522F0B00000000B052": ("app.cortexplus.mobile.share", "CortexShare/CortexShare.entitlements"),
+              }
+              require(re.fullmatch(r"[A-Z0-9]{10}", team) and re.fullmatch(r"\d+(?:\.\d+){1,2}", version) and build.isdigit(),
+                      "Ekip veya sürüm bilgisi geçersiz")
+              require(set(profiles) == {value[0] for value in targets.values()}, "Beklenmeyen imza hedefi")
+              for cfg, (bundle, entitlements) in targets.items():
+                  marker = "\t\t" + cfg + " /* Release */ = {\n"
+                  require(text.count(marker) == 1, bundle + " Release yapılandırması değişmiş")
+                  head, body = text.split(marker)
+                  block, end, tail = body.partition("\n\t\t};")
+                  require(end and "isa = XCBuildConfiguration;" in block and "name = Release;" in block and
+                          "PRODUCT_BUNDLE_IDENTIFIER = " + bundle + ";" in block and
+                          "CODE_SIGN_ENTITLEMENTS = " + entitlements + ";" in block, bundle + " hedef eşleşmesi")
+                  require(not any(k in block for k in ("PROVISIONING_PROFILE", "CODE_SIGN_IDENTITY", "DEVELOPMENT_TEAM")),
+                          bundle + " mevcut imza ayarıyla çakışıyor")
+                  settings = [
+                      "CODE_SIGN_STYLE = Manual;",
+                      'CODE_SIGN_IDENTITY = "Apple Distribution";',
+                      'DEVELOPMENT_TEAM = "' + team + '";',
+                      'PROVISIONING_PROFILE_SPECIFIER = "' + profiles[bundle] + '";',
+                  ]
+                  for before, after in [
+                      ("CODE_SIGN_STYLE = Automatic;", "\n\t\t\t\t".join(settings)),
+                      ("MARKETING_VERSION = 1.0;", "MARKETING_VERSION = " + version + ";"),
+                      ("CURRENT_PROJECT_VERSION = 1;", "CURRENT_PROJECT_VERSION = " + build + ";"),
+                  ]:
+                      require(block.count(before) == 1, bundle + " Release ayarı beklenenden farklı")
+                      block = block.replace(before, after)
+                  text = head + marker + block + end + tail
+              return text
+
+          def install():
+              os.umask(0o077)
+              team = os.environ["APPLE_TEAM_ID"]
+              base = "app.cortexplus.mobile"
+              key_data = decode(os.environ.pop("IOS_DISTRIBUTION_P12_BASE64"))
+              p12_password = os.environ.pop("IOS_DISTRIBUTION_P12_PASSWORD")
+              require(p12_password, "PKCS#12 parolası eksik")
+              payloads = {base + suffix: decode(os.environ.pop("IOS_PROFILE_" + key + "_BASE64"))
+                          for key, suffix in (("APP", ""), ("WIDGET", ".widget"), ("SHARE", ".share"))}
+              # All child processes start after the five secrets have been removed from their environment.
+              root = Path(os.environ["RUNNER_TEMP"]) / "ios-manual-sign"
+              root.mkdir(mode=0o700)
+              kc = str(root / "temporary.keychain-db")
+              previous = shlex.split(security("Anahtarlık listesi okunamadı", "list-keychains", "-d", "user").decode())
+              require(previous, "Geri yüklenecek anahtarlık listesi alınamadı")
+              (root / "keychains.json").write_text(json.dumps(previous))
+              password = secrets.token_urlsafe(36)
+              security("Geçici anahtarlık oluşturulamadı", "create-keychain", "-p", password, kc)
+              security("Anahtarlık açılamadı", "unlock-keychain", "-p", password, kc)
+              security("Anahtarlık süresi ayarlanamadı", "set-keychain-settings", "-lut", "3600", kc)
+              p12 = root / "distribution.p12"
+              try:
+                  p12.write_bytes(key_data)
+                  security("PKCS#12 anahtarı içe aktarılamadı", "import", str(p12), "-k", kc,
+                           "-f", "pkcs12", "-P", p12_password, "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
+              finally:
+                  p12.unlink(missing_ok=True)
+              del key_data, p12_password
+              security("İmzalama aracı anahtara erişemedi", "set-key-partition-list", "-S",
+                       "apple-tool:,apple:,codesign:", "-s", "-k", password, kc)
+              del password
+              security("Anahtarlık eklenemedi", "list-keychains", "-d", "user", "-s", kc, *previous)
+              identities = security("Dağıtım kimliği okunamadı", "find-identity", "-v", "-p", "codesigning", kc).decode()
+              matches = re.findall(r'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"Apple Distribution: .+ \(([A-Z0-9]{10})\)"', identities, re.M)
+              require(len(matches) == 1 and matches[0][1] == team, "PKCS#12 içinde bu ekip için tek geçerli Apple Distribution kimliği gerekli")
+              fingerprint = matches[0][0].upper()
+              profiles = {}
+              for identifier, data in payloads.items():
+                  f = root / (identifier + ".mobileprovision")
+                  f.write_bytes(data)
+                  profile = plistlib.loads(security(identifier + " profili okunamadı", "cms", "-D", "-i", str(f)))
+                  profiles[identifier] = check_profile(profile, identifier, team, fingerprint)
+              require(len(set(profiles.values())) == 3, "Üç ayrı profil gerekli")
+              project = Path("ios/App/App.xcodeproj/project.pbxproj")
+              original = project.read_text()
+              patched = configure(original, profiles, team, os.environ["RELEASE_VERSION"], os.environ["GITHUB_RUN_NUMBER"])
+              # Use links with exclusive creation. Cleanup removes our links only.
+              install_to = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+              install_to.mkdir(parents=True, exist_ok=True)
+              (root / "profiles.json").write_text(json.dumps(profiles))
+              for identifier, uuid in profiles.items():
+                  src = root / (identifier + ".mobileprovision")
+                  dest = install_to / (uuid + ".mobileprovision")
+                  require(not dest.exists() and not dest.is_symlink(), "Aynı UUID ile profil zaten var")
+                  os.link(src, dest)
+              (root / "original.pbxproj").write_text(original)
+              project.write_text(patched)
+              (root / "ExportOptions.plist").write_bytes(plistlib.dumps({
+                  "method": "app-store-connect", "destination": "export", "signingStyle": "manual",
+                  "teamID": team, "signingCertificate": fingerprint, "provisioningProfiles": profiles,
+                  "manageAppVersionAndBuildNumber": False, "uploadSymbols": True,
+              }))
+              print("Apple Distribution kimliği ve üç dağıtım profili eşleşti.")
+
+          install()
+          PY
+
+      - name: Yalnızca uygulama ve uzantılarının Release ayarlarıyla arşivle
+        run: |
+          set -euo pipefail
+          /usr/bin/plutil -lint ios/App/App.xcodeproj/project.pbxproj
+          xcodebuild -quiet archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/App.xcarchive"
           app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
-          # Geliştirme profili olmadan derlenen arşivde Xcode'un dağıtımda koruyacağı
-          # yetkileri kaydet. Yalnız Apple dağıtım imzası doğrulanan IPA gönderilir.
-          stage_entitlements() {
-            local path="$1" source="$2" bundle="$3" staged="$RUNNER_TEMP/$3.plist"
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$path/Info.plist")" = "$bundle"
-            cp "$source" "$staged"
-            /usr/libexec/PlistBuddy -c "Add :application-identifier string $APPLE_TEAM_ID.$bundle" "$staged"
-            /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $APPLE_TEAM_ID" "$staged"
-            /usr/bin/codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements "$staged" "$path"
-          }
-          find "$app" -type d -name '*.framework' -exec /usr/bin/codesign --force --sign - --timestamp=none {} \;
-          stage_entitlements "$app/PlugIns/CortexShareExtension.appex" ios/App/CortexShare/CortexShare.entitlements app.cortexplus.mobile.share
-          stage_entitlements "$app/PlugIns/CortexWidgetExtension.appex" ios/App/CortexWidget/CortexWidget.entitlements app.cortexplus.mobile.widget
-          stage_entitlements "$app" ios/App/App/App.Release.entitlements app.cortexplus.mobile
+          for product in "$app" "$app/PlugIns/CortexWidgetExtension.appex" "$app/PlugIns/CortexShareExtension.appex"; do
+            codesign --verify --strict "$product"
+          done
 
-      - name: Dışa aktarma ayarı
-        run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>destination</key><string>export</string>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-            <key>uploadSymbols</key><true/>
-          </dict>
-          </plist>
-          EOF
-
-      - name: App Store Connect anahtarını yaz
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          umask 077
-          test -n "$ASC_KEY_P8"
-          key_material="$ASC_KEY_P8"
-          unset ASC_KEY_P8
-          mkdir "$RUNNER_TEMP/private_keys"
-          key_path="$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8"
-          printf '%s\n' "$key_material" > "$key_path"
-          unset key_material
-          chmod 600 "$key_path"
-
-      - name: Apple ile otomatik dağıtım imzası al ve IPA oluştur
+      - name: App Store dağıtım profilleriyle IPA oluştur
         run: |
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -exportOptionsPlist "$RUNNER_TEMP/ios-manual-sign/ExportOptions.plist"
 
       - name: Gönderilecek IPA için üç hedefin imzalarını ve dağıtım izinlerini denetle
         env:
@@ -173,8 +286,10 @@ jobs:
           [[ ${#ipas[@]} -eq 1 && -s "${ipas[0]}" ]]
           mkdir "$RUNNER_TEMP/inspect-ipa"
           ditto -x -k "${ipas[0]}" "$RUNNER_TEMP/inspect-ipa"
-          python3 - <<'PY'
+          python3 -I - <<'PY'
           import os
+          import json
+          import tempfile
           import pathlib
           import plistlib
           import subprocess
@@ -187,6 +302,8 @@ jobs:
               return plistlib.loads(subprocess.check_output(command))
 
           root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "inspect-ipa" / "Payload"
+          signed = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ios-manual-sign"
+          expected = json.loads((signed / "profiles.json").read_text())
           app, = root.glob("*.app")
           team = os.environ["APPLE_TEAM_ID"]
           bundle = "app.cortexplus.mobile"
@@ -205,8 +322,16 @@ jobs:
               expect(info["CFBundleIdentifier"] == identifier, identifier + " paket kimliği")
               expect(info["CFBundleShortVersionString"] == os.environ["RELEASE_VERSION"], identifier + " sürüm")
               expect(info["CFBundleVersion"] == os.environ["GITHUB_RUN_NUMBER"], identifier + " derleme numarası")
-              ent = apple_plist("codesign", "-d", "--entitlements", ":-", str(path))
+              ent = apple_plist("codesign", "-d", "--entitlements", "-", "--xml", str(path))
               profile = apple_plist("security", "cms", "-D", "-i", str(path / "embedded.mobileprovision"))
+              expect(profile["UUID"] == expected[identifier], identifier + " profil UUID eşleşmedi")
+              expect((path / "embedded.mobileprovision").read_bytes() == (signed / (identifier + ".mobileprovision")).read_bytes(),
+                     identifier + " yüklenen profilden farklı profil kullanılmış")
+              with tempfile.TemporaryDirectory() as cert_dir:
+                  subprocess.run(["codesign", "-d", "--extract-certificates", str(path)], cwd=cert_dir,
+                                 capture_output=True, check=True)
+                  expect((pathlib.Path(cert_dir) / "codesign0").read_bytes() == profile["DeveloperCertificates"][0],
+                         identifier + " imzalı paketin sertifikası farklı")
               grants = profile["Entitlements"]
               expect("ProvisionedDevices" not in profile and not profile.get("ProvisionsAllDevices"), identifier + " profil türü")
               expect(team in profile["TeamIdentifier"], identifier + " profil ekibi")
@@ -223,21 +348,87 @@ jobs:
               print(identifier + " dağıtım imzası ve profil denetimi geçti.")
           PY
 
-      - name: Doğrulanmış IPA'yı Apple'a ilet
-        if: ${{ inputs.upload }}
+      - name: İmza kimliğini, geçici profilleri ve proje değişikliklerini temizle
+        if: always()
+        working-directory: cortex-plus
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "ios-manual-sign"
+          if not root.is_dir() or root.is_symlink():
+              raise SystemExit(0)
+          failed = []
+          def clean(label, fn):
+              try:
+                  fn()
+              except Exception:
+                  failed.append(label)
+
+          def security(*args):
+              subprocess.run(["/usr/bin/security", *args], check=True, capture_output=True)
+
+          project = Path("ios/App/App.xcodeproj/project.pbxproj")
+          backup = root / "original.pbxproj"
+          if backup.is_file():
+              clean("proje", lambda: shutil.copyfile(backup, project))
+
+          def remove_profiles():
+              installed = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+              for bundle, uuid in json.loads((root / "profiles.json").read_text()).items():
+                  src = root / (bundle + ".mobileprovision")
+                  dest = installed / (uuid + ".mobileprovision")
+                  if dest.is_file() and not dest.is_symlink() and dest.samefile(src):
+                      dest.unlink()
+
+          if (root / "profiles.json").is_file():
+              clean("profiller", remove_profiles)
+          if (root / "keychains.json").is_file():
+              clean("anahtarlık listesi", lambda: security("list-keychains", "-d", "user", "-s",
+                    *json.loads((root / "keychains.json").read_text())))
+          kc = root / "temporary.keychain-db"
+          if kc.exists():
+              clean("anahtarlık", lambda: security("delete-keychain", str(kc)))
+          clean("geçici dosyalar", lambda: shutil.rmtree(root))
+          if failed:
+              raise SystemExit("::error::Temizleme hatası " + ", ".join(failed))
+          PY
+
+      - name: Doğrulanmış IPA'yı önce Apple'a doğrulat ve sonra TestFlight'a gönder
+        if: ${{ success() && inputs.upload }}
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
+          umask 077
+          test -n "$ASC_KEY_P8"
+          [[ "$ASC_KEY_ID" =~ ^[A-Za-z0-9]+$ ]]
+          key_material="$ASC_KEY_P8"
+          unset ASC_KEY_P8
           cd "$RUNNER_TEMP"
           export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/private_keys"
+          mkdir "$API_PRIVATE_KEYS_DIR"
+          key_path="$API_PRIVATE_KEYS_DIR/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$key_path"' EXIT
+          printf '%s\n' "$key_material" > "$key_path"
+          unset key_material
+          chmod 600 "$key_path"
           ipas=("$RUNNER_TEMP/export/"*.ipa)
           [[ ${#ipas[@]} -eq 1 && -s "${ipas[0]}" ]]
           args=(-f "${ipas[0]}" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
           xcrun altool --validate-app "${args[@]}"
           xcrun altool --upload-app "${args[@]}"
 
-      - name: Anahtarı sil
+      - name: Yükleme anahtarını ve geçici arşivi temizle
         if: always()
-        run: rm -rf "${RUNNER_TEMP:?}/private_keys" "$RUNNER_TEMP/inspect-ipa"
+        working-directory: .
+        run: rm -rf "${RUNNER_TEMP:?}/private_keys" "$RUNNER_TEMP/inspect-ipa" "$RUNNER_TEMP/App.xcarchive"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.upload }}
