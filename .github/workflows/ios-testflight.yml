@@ -6,7 +6,7 @@ name: iOS TestFlight
 #
 # Yalnız elle başlatılır (Actions → "iOS TestFlight" → Run workflow): her koşu ücretli macOS dakikası harcar.
 #
-# Gerekli repo sırları (Settings → Secrets and variables → Actions):
+# Gerekli ortam sırları (Settings → Environments → ios-testflight-20261222):
 #   ASC_KEY_ID      App Store Connect → Users and Access → Integrations → App Store Connect API → anahtar kimliği
 #   ASC_ISSUER_ID   Aynı sayfanın üstündeki "Issuer ID"
 #   ASC_KEY_P8      İndirilen AuthKey_<kimlik>.p8 dosyasının TÜM metni (-----BEGIN PRIVATE KEY----- dahil)
@@ -41,22 +41,30 @@ defaults:
 jobs:
   archive:
     runs-on: macos-15
+    environment: ios-testflight-20261222
     timeout-minutes: 60
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - name: Sırlar tanımlı mı?
         working-directory: .
+        env:
+          HAS_ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 != '' }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+([.][0-9]+){1,2}$ ]]; then
+            echo "::error::Geçersiz sürüm. Örnek: 1.0 veya 1.0.1"
+            exit 1
+          fi
           missing=""
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+          for name in ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
+          if [ "$HAS_ASC_KEY_P8" != "true" ]; then missing="$missing ASC_KEY_P8"; fi
           if [ -n "$missing" ]; then
-            echo "::error::Eksik repo sırları:$missing (ayrıntı: bu dosyanın başındaki açıklama)"
+            echo "::error::Eksik ortam sırları:$missing (ayrıntı: bu dosyanın başındaki açıklama)"
             exit 1
           fi
 
@@ -79,12 +87,22 @@ jobs:
         run: npx cap sync ios
 
       - name: App Store Connect anahtarını yaz
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          mkdir -p "$RUNNER_TEMP/asc"
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
-          chmod 600 "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          umask 077
+          test -n "$ASC_KEY_P8"
+          key_material="$ASC_KEY_P8"
+          unset ASC_KEY_P8
+          mkdir "$RUNNER_TEMP/asc"
+          key_path="$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$key_material" > "$key_path"
+          unset key_material
+          chmod 600 "$key_path"
 
       - name: Arşivle (imzalı)
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           xcodebuild archive \
             -project ios/App/App.xcodeproj \
@@ -97,7 +115,7 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            MARKETING_VERSION="${{ inputs.version }}" \
+            MARKETING_VERSION="$RELEASE_VERSION" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}"
 
       # Ana ekran widget'ı (L-6B): uzantı uygulamayla aynı otomatik imzayla imzalanır (paket kimliği
