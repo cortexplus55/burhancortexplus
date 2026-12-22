@@ -29,6 +29,7 @@ vi.mock("@/lib/platform/native-purchases", async (importOriginal) => {
   return {
     ...actual,
     ensureStorePurchases: purchases.ensure,
+    storePriceStrings: async () => ({ plus_monthly: "₺599", ek_kredi_600: "₺599" }),
     buyStoreProduct: purchases.buy,
     restoreStorePurchases: purchases.restore,
   };
@@ -64,7 +65,7 @@ describe("abonelik ekranı: mağaza satın alması", async () => {
 
   it("kapalıyken düğmeler kapalı ve nedeni yazılı; planların Paket Kredisi görünür", () => {
     render(<NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables} currentPlan={null} />);
-    expect(screen.getByRole("button", { name: /Plus · ₺599/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /Pro · ₺599/ }).hasAttribute("disabled")).toBe(true);
     const text = document.body.textContent ?? "";
     expect(text).toContain("350 Paket Kredisi");
     expect(text).toContain("600 Paket Kredisi");
@@ -83,21 +84,21 @@ describe("abonelik ekranı: mağaza satın alması", async () => {
         userId="user-1"
       />,
     );
-    const buy = screen.getByRole("button", { name: /Plus · ₺599/ });
+    const buy = await screen.findByRole("button", { name: /Pro · ₺599/ });
     expect(buy.hasAttribute("disabled")).toBe(false);
     fireEvent.click(buy);
-    await waitFor(() => expect(purchases.buy).toHaveBeenCalledWith("plus_monthly", "subscription"));
+    await waitFor(() => expect(purchases.buy).toHaveBeenCalledWith("plus_monthly", "subscription", { priceString: "₺599", trial: false }));
     expect(purchases.ensure).toHaveBeenCalledWith("appl_test", "user-1");
     await waitFor(() => expect(screen.getByRole("button", { name: /600 Ek Kredi/ }).hasAttribute("disabled")).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: /600 Ek Kredi/ }));
-    await waitFor(() => expect(purchases.buy).toHaveBeenCalledWith("ek_kredi_600", "consumable"));
+    await waitFor(() => expect(purchases.buy).toHaveBeenCalledWith("ek_kredi_600", "consumable", { priceString: "₺599" }));
   });
 
   it("kurucu hesabında satın alma kapalı", () => {
     render(
       <NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} founder billing={{ live: true, apiKey: "k" }} userId="u" />,
     );
-    expect(screen.getByRole("button", { name: /Plus · ₺599/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /Pro · ₺599/ }).hasAttribute("disabled")).toBe(true);
   });
 });
 

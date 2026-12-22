@@ -1,7 +1,8 @@
+import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import type { PurchasesStoreProduct } from "@revenuecat/purchases-capacitor";
 import { GO_PASS, storePurchaseKind, type StorePurchaseKind } from "@/lib/billing/store-products";
 import { isNativeApp } from "@/lib/platform/native";
-import { trialDaysFromIntro, trialDaysFromPhase } from "@/lib/billing/store-trial";
+import { offersStoreTrial, trialDaysFromIntro, trialDaysFromPhase } from "@/lib/billing/store-trial";
 
 /**
  * Mağaza satın alması (4 Aralık 2026, RevenueCat). Yalnız uygulamada ve satın alma açıkken (`storeBillingFor`)
@@ -59,7 +60,11 @@ function verifiedProduct(products: PurchasesStoreProduct[], productId: string, k
   return product;
 }
 
-export async function buyStoreProduct(productId: string, kind: StorePurchaseKind): Promise<StorePurchaseOutcome> {
+export type StoreQuote = { priceString: string; trial?: boolean };
+
+export async function buyStoreProduct(
+  productId: string, kind: StorePurchaseKind, quote?: StoreQuote,
+): Promise<StorePurchaseOutcome> {
   if (!configuredFor || storePurchaseKind(productId) !== kind) return "unavailable";
   const account = configuredFor;
   try {
@@ -70,6 +75,11 @@ export async function buyStoreProduct(productId: string, kind: StorePurchaseKind
     });
     const product = verifiedProduct(products, productId, kind);
     if (!product || configuredFor !== account) return "unavailable";
+    // Ekran açıldıktan sonra fiyat veya deneme uygunluğu değişmiş olabilir.
+    if (quote && quote.priceString !== product.priceString) return "unavailable";
+    if (quote?.trial && (kind !== "subscription" || !offersStoreTrial(await trialDaysFor(product)) || configuredFor !== account)) {
+      return "unavailable";
+    }
     let result;
     try {
       result = await Purchases.purchaseStoreProduct({ product });
@@ -101,25 +111,27 @@ export async function buyStoreProduct(productId: string, kind: StorePurchaseKind
   }
 }
 
-/**
- * Mağaza bu hesaba ücretsiz deneme sunuyor mu (L-2, 11 Aralık 2026)? Sunuyorsa denemenin gün sayısı, bilinmiyorsa ya da
- * sunmuyorsa null: ekran o zaman "ücretsiz" kelimesini yazmaz. Google Play yalnız hesabın uygun olduğu teklifleri döndürür
- * (varsayılan teklifin ücretsiz evresi); App Store'da tanıtım fiyatı 0 olmalı ve hesap uygun olmalı (bilinmiyorsa uygun
- * sayılmaz).
- */
-export async function storeTrialDays(productId: string): Promise<number | null> {
-  if (!configuredFor) return null;
+/** Play varsayılan ücretsiz evreyi, Apple yalnız uygun öğrenciye sunulan ücretsiz tanıtımı kullanır. */
+async function trialDaysFor(product: PurchasesStoreProduct): Promise<number | null> {
+  const playDays = trialDaysFromPhase(product.defaultOption?.freePhase?.billingPeriod);
+  if (playDays) return playDays;
+  const introDays = trialDaysFromIntro(product.introPrice);
+  if (!introDays) return null;
+  const { Purchases, INTRO_ELIGIBILITY_STATUS } = await plugin();
+  const eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({ productIdentifiers: [product.identifier] });
+  return eligibility[product.identifier]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE ? introDays : null;
+}
+
+/** Süre ve deneme sonrası yerel fiyat aynı mağaza ürününe ve aynı hesaba ait olmalı. */
+export async function storeTrialQuote(productId: string, userId: string): Promise<{ days: number; priceString: string } | null> {
+  if (!userId || configuredFor !== userId) return null;
   try {
-    const { Purchases, PRODUCT_CATEGORY, INTRO_ELIGIBILITY_STATUS } = await plugin();
+    const { Purchases, PRODUCT_CATEGORY } = await plugin();
     const { products } = await Purchases.getProducts({ productIdentifiers: [productId], type: PRODUCT_CATEGORY.SUBSCRIPTION });
     const product = verifiedProduct(products, productId, "subscription");
     if (!product) return null;
-    const playDays = trialDaysFromPhase(product.defaultOption?.freePhase?.billingPeriod);
-    if (playDays) return playDays;
-    const introDays = trialDaysFromIntro(product.introPrice);
-    if (!introDays) return null;
-    const eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({ productIdentifiers: [product.identifier] });
-    return eligibility[product.identifier]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE ? introDays : null;
+    const days = await trialDaysFor(product);
+    return days && configuredFor === userId ? { days, priceString: product.priceString } : null;
   } catch {
     return null;
   }
@@ -127,12 +139,13 @@ export async function storeTrialDays(productId: string): Promise<number | null> 
 
 /**
  * G4 (17 Aralık 2026, App Store 3.1.2): ürünlerin fiyatı mağazanın kendi metniyle (RevenueCat `priceString`, öğrencinin
- * mağaza ülkesi ve para birimiyle). Mağazaya ulaşılamazsa boş: ekran veritabanındaki fiyatı gösterir.
+ * mağaza ülkesi ve para birimiyle). Mağazaya ulaşılamazsa boş döner ve satın alma düğmesi kapalı kalır.
  */
 export async function storePriceStrings(
   items: ReadonlyArray<{ productId: string; kind: StorePurchaseKind }>,
 ): Promise<Record<string, string>> {
-  if (!configuredFor || !items.length) return {};
+  const account = configuredFor;
+  if (!account || !items.length) return {};
   try {
     const { Purchases, PRODUCT_CATEGORY } = await plugin();
     const out: Record<string, string> = {};
@@ -148,7 +161,7 @@ export async function storePriceStrings(
         if (product?.priceString) out[productId] = product.priceString;
       }
     }
-    return out;
+    return configuredFor === account ? out : {};
   } catch {
     return {};
   }
@@ -193,11 +206,11 @@ export async function logOutStorePurchases(): Promise<void> {
 
 export const STORE_PURCHASE_COPY = {
   processing: "Satın alman kontrol ediliyor…",
-  passDone: "Go paketin açıldı. Yedi gün geçerli ve otomatik yenilenmez.",
+  passDone: `${PLAN_DISPLAY_NAMES.week} paketin açıldı. Yedi gün geçerli ve otomatik yenilenmez.`,
   subscriptionDone: "Planın açıldı. İyi çalışmalar!",
   creditsDone: "Ek Kredi hesabına eklendi.",
   pending: "Mağaza işlemi henüz hesabında görünmüyor.",
-  trialDone: "Plus denemen açıldı. İyi çalışmalar!",
+  trialDone: `${PLAN_DISPLAY_NAMES.plus} denemen açıldı. İyi çalışmalar!`,
   cancelled: "Satın alma iptal edildi.",
   owned: "Mağazada bu abonelik zaten var. Satın Alımları Geri Yükle seçeneğini kullan.",
   unavailable: "Bu ürün şu an mağazada görünmüyor. Biraz sonra yeniden dene.",

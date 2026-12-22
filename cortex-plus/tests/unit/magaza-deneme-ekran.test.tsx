@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 /*
-  Mağaza denemesi, ekranlar (11 Aralık 2026, L-2): deneme teklifi ekranı (onaylı tasarım), abonelik ekranındaki Plus
+  Mağaza denemesi, ekranlar (11 Aralık 2026, L-2): deneme teklifi ekranı (onaylı tasarım), abonelik ekranındaki Pro
   kartı ("ücretsiz" yalnız mağaza sunuyorsa) ve "Yetersiz Kredi" penceresindeki teklif düğmesi. Kurallar
   `magaza-deneme.test.ts`'te.
 */
@@ -12,6 +12,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("deneme teklifi ekranı", async () => {
@@ -29,7 +31,9 @@ describe("deneme teklifi ekranı", async () => {
   it("başlık, üç durak gerçek tarihleriyle, fiyat kartı, iki düğme ve üç bağlantı", () => {
     const p = props();
     render(<TrialOfferScreen {...p} />);
-    const dialog = screen.getByRole("dialog", { name: /3 gün ücretsiz Plus\. Sürpriz yok\./ });
+    const dialog = screen.getByRole("dialog", { name: /3 gün ücretsiz Pro\. Sürpriz yok\./ });
+    expect(dialog.textContent).toContain("Pro açılır");
+    expect(dialog.textContent).not.toMatch(/Plus|Sigma|Sınav Haftası/);
     expect(dialog.querySelector("h1 em")?.textContent).toBe("Sürpriz yok.");
     expect([...dialog.querySelectorAll(".cx-trial-when")].map((node) => node.textContent)).toEqual([
       "BUGÜN · 11 ARA",
@@ -46,6 +50,15 @@ describe("deneme teklifi ekranı", async () => {
     // Önceden seçili kutu ya da geri sayım yok.
     expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
     expect(dialog.textContent).not.toMatch(/\d+:\d{2}|son \d+ saat|kaçırma/i);
+  });
+
+  it("deneme kartında ve bitiş satırında aynı mağaza fiyatı gösterilir, iptal süresi çelişmez", () => {
+    render(<TrialOfferScreen {...props()} storePrice="€14,99" />);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector('[data-stop="end"]')?.textContent).toContain("€14,99 / ay");
+    expect(dialog.querySelector(".cx-trial-card-title")?.textContent).toContain("€14,99 / ay");
+    expect(dialog.textContent).toContain("en az 24 saat önce");
+    expect(dialog.textContent).not.toMatch(/₺599|o güne kadar iptal/);
   });
 
   it("odak kapat düğmesinde açılır; Esc ve kapat kapatır; düğmeler çağıranın işini yapar", () => {
@@ -80,7 +93,7 @@ describe("abonelik ekranı: 'ücretsiz' yalnız sunulan denemede", async () => {
   const live = { live: true, apiKey: "test" };
   const user = "00000000-0000-4000-8000-000000000001";
 
-  it("mağaza denemeyi sunuyorsa Plus kartında '3 gün ücretsiz dene' ve hemen altında fiyat ve iptal kuralı; düğme aynı söz", () => {
+  it("mağaza denemeyi sunuyorsa Pro kartında '3 gün ücretsiz dene' ve hemen altında fiyat ve iptal kuralı; düğme aynı söz", () => {
     render(<NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} billing={live} userId={user} trialDaysPreview={3} />);
     expect(screen.getByTestId("store-trial").textContent).toBe("3 gün ücretsiz dene");
     expect(screen.getByText("Sonra ₺599 / ay. Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.")).toBeTruthy();
@@ -115,7 +128,7 @@ describe("Yetersiz Kredi penceresinden teklif", async () => {
     first.unmount();
 
     act(() => {
-      store.setTrialOfferInfo({ productId: "plus_monthly", priceKurus: 59900, days: 3, credits: 60, apiKey: "k", userId: "u" });
+      store.setTrialOfferInfo({ productId: "plus_monthly", priceKurus: 59900, storePrice: "₺649,99", days: 3, credits: 60, apiKey: "k", userId: "u" });
     });
     render(<InsufficientCreditsDialog shortfall={{ required: 5, available: 1, deficit: 4 }} onClose={onClose} />);
     fireEvent.click(screen.getByTestId("credit-trial-offer"));
@@ -123,4 +136,27 @@ describe("Yetersiz Kredi penceresinden teklif", async () => {
     expect(store.getTrialOfferState()).toMatchObject({ open: true, source: "credits" });
     act(() => store.resetTrialOfferStore());
   });
+});
+
+it("deneme penceresi mağazanın yerel teklifini kullanır ve kapanan oturumun bilgisini saklamaz", async () => {
+  const native = await import("@/lib/platform/use-native-app");
+  const purchases = await import("@/lib/platform/native-purchases");
+  const offers = await import("@/lib/billing/trial-offer-store");
+  const { TrialOfferHost } = await import("@/components/billing/trial-offer-host");
+  vi.spyOn(native, "useNativeApp").mockReturnValue(true);
+  vi.spyOn(purchases, "ensureStorePurchases").mockResolvedValue(true);
+  vi.spyOn(purchases, "storeTrialQuote").mockResolvedValue({ days: 3, priceString: "€14,99" });
+  const buy = vi.spyOn(purchases, "buyStoreProduct").mockResolvedValue("cancelled");
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    offer: { productId: "plus_monthly", priceKurus: 59900, days: 3, credits: 60 },
+    apiKey: "test", userId: "student", auto: false,
+  })));
+  const host = render(<TrialOfferHost />);
+  await waitFor(() => expect(offers.getTrialOfferState().info?.storePrice).toBe("€14,99"));
+  act(() => { offers.openTrialOffer("credits"); });
+  expect(await screen.findByText("3 gün ücretsiz, sonra €14,99 / ay")).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "3 gün ücretsiz dene" })); });
+  expect(buy).toHaveBeenCalledWith("plus_monthly", "subscription", { priceString: "€14,99", trial: true });
+  host.unmount();
+  expect(offers.getTrialOfferState()).toMatchObject({ info: null, open: false });
 });

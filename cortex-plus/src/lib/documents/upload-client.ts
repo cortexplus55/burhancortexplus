@@ -39,6 +39,21 @@ function responseError(body: Record<string, unknown>, fallback: string, status: 
   return new UploadError(typeof body.error === "string" ? body.error : fallback, status);
 }
 
+/** Supabase, FormData içindeki File için contentType seçeneği yerine File.type kullanır.
+ * Telefon türü boş ya da genel bildirdiğinde sunucunun seçtiği türü, aynı baytlarla gönder. */
+export async function sendPreparedFile(file: File, path: string, token: string, mimeType: string): Promise<string | null> {
+  try {
+    const body = file.type === mimeType ? file : new File([file], file.name, { type: mimeType, lastModified: file.lastModified });
+    const { error } = await createClient().storage.from("documents").uploadToSignedUrl(path, token, body, {
+      contentType: mimeType,
+      upsert: false,
+    });
+    return error?.message ?? null;
+  } catch {
+    return "Dosya deposuna bağlantı kurulamadı.";
+  }
+}
+
 /**
  * Browser bytes go straight to the private bucket; Next only signs and verifies.
  * Fotoğraf önce cihazda küçültülür (tek küçültücü `@/lib/upload/compress-image`: 1600 piksel, JPEG %82).
@@ -70,17 +85,7 @@ export async function uploadDocumentFile(original: File): Promise<{ documentId: 
     throw new UploadError("Yükleme bağlantısı alınamadı.", 502);
   }
 
-  const storage = createClient().storage.from("documents");
-  let uploadError: string | null = null;
-  try {
-    const { error } = await storage.uploadToSignedUrl(prepared.path, prepared.token, file, {
-      contentType: prepared.mimeType,
-      upsert: false,
-    });
-    uploadError = error?.message ?? null;
-  } catch {
-    uploadError = "Dosya deposuna bağlantı kurulamadı.";
-  }
+  const uploadError = await sendPreparedFile(file, prepared.path, prepared.token, prepared.mimeType);
 
   const abortPending = async () => {
     await fetch("/api/documents/upload/abort", {
@@ -103,8 +108,9 @@ export async function uploadDocumentFile(original: File): Promise<{ documentId: 
     throw new UploadError(uploadError ?? "Yükleme sırasında bağlantı koptu.", 0);
   }
   const completeBody = await responseBody(completeResponse);
-  if (completeResponse.ok) return { documentId: prepared.documentId };
+  if (completeResponse.ok && completeBody.documentId === prepared.documentId) return { documentId: prepared.documentId };
   await abortPending();
+  if (completeResponse.ok) throw new UploadError("Dosya doğrulanamadı. Yeniden yükle.", 422);
   // Depoya yazılamadıysa (ağ) yeniden denemek işe yarar; doğrulama reddi (422) yaramaz.
   throw responseError(completeBody, uploadError ?? "Dosya doğrulanamadı. Yeniden yükle.", uploadError ? 0 : completeResponse.status);
 }

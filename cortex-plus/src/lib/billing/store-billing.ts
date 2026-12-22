@@ -1,3 +1,5 @@
+import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
+
 /**
  * Mağaza satın almasının durumu (26 Kasım 2026, mağaza uyumluluğu). Uygulama içi satın alma Aşama 2'de açılır:
  * RevenueCat bağlantısı ve sunucunun mağaza bildirimini işleyen ucu (`/api/webhooks/revenuecat`) ayrı PR'da gelir,
@@ -35,7 +37,9 @@ export async function restoreAccountPurchases(fetcher: typeof fetch = fetch): Pr
     if (!response.ok) return { kind: "failed" };
     const body = (await response.json()) as StatusBody;
     if (body.plus === true) {
-      const plan = typeof body.badge === "string" && body.badge ? body.badge : typeof body.plan === "string" ? body.plan : "Plus";
+      // Go da eski sistemde Plus rozeti taşır. Özgün haftalık adı rozete ezdirme.
+      const plan = body.plan === "Sınav Haftası" ? body.plan :
+        typeof body.badge === "string" && body.badge ? body.badge : typeof body.plan === "string" ? body.plan : "Plus";
       return { kind: "active", plan };
     }
     return body.plus === false ? { kind: "none" } : { kind: "failed" };
@@ -44,8 +48,16 @@ export async function restoreAccountPurchases(fetcher: typeof fetch = fetch): Pr
   }
 }
 
+/** Sunucu ve eski sürümlerden gelen adları yalnız mağaza arayüzünde güncelle. */
+export function storePlanName(name: string): string {
+  if (name === "Sınav Haftası") return PLAN_DISPLAY_NAMES.week;
+  if (name === "Plus") return PLAN_DISPLAY_NAMES.plus;
+  if (name === "Sigma") return PLAN_DISPLAY_NAMES.sigma;
+  return name;
+}
+
 export function restoreMessage(outcome: RestoreOutcome): string {
-  if (outcome.kind === "active") return `Hesabında ${outcome.plan} açık.`;
+  if (outcome.kind === "active") return `Hesabında ${storePlanName(outcome.plan)} açık.`;
   if (outcome.kind === "none") return "Bu hesapta geri yüklenecek etkin bir abonelik bulunamadı.";
   return "Satın alımlar şu an kontrol edilemedi. Bağlantını kontrol edip yeniden dene.";
 }

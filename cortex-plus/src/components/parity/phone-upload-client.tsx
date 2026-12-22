@@ -3,14 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { compressImageForUpload } from "@/lib/upload/compress-image";
-import { UploadError } from "@/lib/documents/upload-client";
+import { sendPreparedFile, UploadError } from "@/lib/documents/upload-client";
 import { useUniversalDocumentUpload } from "@/lib/documents/use-universal-upload";
 import { photoSetProgressLine } from "@/lib/learning/exam-wizard-copy";
 import { PhotoQualityPrompt } from "@/components/parity/photo-quality-prompt";
 import { CameraCaptureInput, PhotoPageTray } from "@/components/parity/photo-page-tray";
 import { TRAY_COPY, photoOnlySelection } from "@/lib/upload/photo-tray";
 import { usePhotoTray } from "@/lib/upload/use-photo-tray";
-import { createClient } from "@/lib/supabase/client";
 import "@/styles/parity-shell.css";
 
 /** Telefondan aynı anda kaç dosya gönderilir: mobil ağı boğmadan sırayı hızlandırır. */
@@ -124,17 +123,8 @@ export function PhoneUploadClient({
     if (!prepareRes.ok || !prepared.documentId || !prepared.path || !prepared.token || !prepared.mimeType) {
       throw new UploadError(prepared.error ?? "Gönderilemedi.", prepareRes.status);
     }
-    let storageError = false;
-    try {
-      const { error } = await createClient().storage.from("documents").uploadToSignedUrl(prepared.path, prepared.token, file, {
-        contentType: prepared.mimeType,
-        upsert: false,
-      });
-      storageError = Boolean(error);
-    } catch {
-      storageError = true;
-    }
-    if (storageError) throw new UploadError("Dosya deposuna gönderilemedi.", 0);
+    // Depo yanıtı kaybolmuş olabilir. Dosyayı yeniden göndermeden önce sunucudan doğrula.
+    const storageError = await sendPreparedFile(file, prepared.path, prepared.token, prepared.mimeType);
     let completeRes: Response;
     try {
       completeRes = await fetch(`/api/uploads/phone/${token}/complete`, {
@@ -145,13 +135,15 @@ export function PhoneUploadClient({
     } catch {
       throw new UploadError("Bağlantı koptu.", 0);
     }
-    const completed = (await completeRes.json().catch(() => ({}))) as { fileName?: string; error?: string };
-    if (completeRes.ok) {
+    const completed = (await completeRes.json().catch(() => ({}))) as { documentId?: string; fileName?: string; error?: string };
+    if (completeRes.ok && completed?.documentId === prepared.documentId) {
       setSent((current) => [...current, completed.fileName ?? file.name]);
       return { documentId: prepared.documentId };
     }
-    if (completed.error === "expired" || completed.error === "used") throw closed(completed.error);
-    throw new UploadError(completed.error ?? "Gönderilemedi.", completeRes.status);
+    if (completeRes.ok) throw new UploadError("Dosya doğrulanamadı. Yeniden yükle.", 422);
+    if (completed?.error === "expired" || completed?.error === "used") throw closed(completed.error);
+    if (storageError && completeRes.status === 422) throw new UploadError("Dosya deposuna gönderilemedi.", 0);
+    throw new UploadError(completed?.error ?? "Gönderilemedi.", completeRes.status);
   }
 
   /*

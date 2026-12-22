@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined
 vi.mock("@/lib/platform/native-purchases", async (orig) => ({
   ...(await orig<typeof import("@/lib/platform/native-purchases")>()),
   ensureStorePurchases: async () => true,
-  storeTrialDays: async () => null,
+  storeTrialQuote: async () => null,
   storePriceStrings: async () => ({ plus_monthly: "₺649,99", ek_kredi_200: "₺219,99" }),
 }));
 

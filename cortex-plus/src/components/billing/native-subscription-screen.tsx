@@ -17,6 +17,7 @@ import {
 import {
   STORE_BILLING_CLOSED_NOTE,
   STORE_BILLING_LIVE,
+  storePlanName,
 } from "@/lib/billing/store-billing";
 import type { StoreBillingConfig } from "@/lib/billing/store-billing-config";
 import { TRIAL_CTA, isStoreTrialPlan, offersStoreTrial, trialPriceLine } from "@/lib/billing/store-trial";
@@ -26,7 +27,7 @@ import { formatNumber } from "@/lib/format";
 import {
   ensureStorePurchases,
   storePriceStrings,
-  storeTrialDays,
+  storeTrialQuote,
 } from "@/lib/platform/native-purchases";
 import type { NativePlatform } from "@/lib/platform/native-ua";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
@@ -52,16 +53,7 @@ function offerKind(offer: StorePlanOffer) {
   return offer.productId === GO_PASS.productId ? "pass" as const : "subscription" as const;
 }
 
-export function NativeSubscriptionScreen({
-  platform,
-  offers,
-  currentPlan,
-  founder = false,
-  consumables = [],
-  billing = { live: STORE_BILLING_LIVE, apiKey: null },
-  userId = null,
-  trialDaysPreview = null,
-}: {
+type SubscriptionProps = {
   platform: NativePlatform;
   offers: StorePlanOffer[];
   /** Süresiz Ek Kredi (tüketilebilir ürün; 3 Aralık 2026). Mağaza satışı açılana kadar düğme kapalı. */
@@ -75,7 +67,25 @@ export function NativeSubscriptionScreen({
   userId?: string | null;
   /** Yalnız örnek ekran: mağazanın sunduğu deneme günü (gerçekte cihaz mağazaya sorar). */
   trialDaysPreview?: number | null;
-}) {
+};
+
+/** Hesap veya erişim durumu değişince eski mağazanın fiyatını ve deneme sözünü bir kare bile gösterme. */
+export function NativeSubscriptionScreen(props: SubscriptionProps) {
+  const session = JSON.stringify([props.platform, props.userId, props.currentPlan, props.founder,
+    props.billing?.live, props.billing?.apiKey, props.trialDaysPreview]);
+  return <StoreSession key={session} {...props} />;
+}
+
+function StoreSession({
+  platform,
+  offers,
+  currentPlan,
+  founder = false,
+  consumables = [],
+  billing = { live: STORE_BILLING_LIVE, apiKey: null },
+  userId = null,
+  trialDaysPreview = null,
+}: SubscriptionProps) {
   const [selected, setSelected] = useState(offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
   const { buy, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId);
@@ -86,46 +96,46 @@ export function NativeSubscriptionScreen({
   const passSelected = chosen && offerKind(chosen) === "pass";
   const trialOffer = offers.find((offer) => isStoreTrialPlan(offer.slug)) ?? null;
   const [trialDays, setTrialDays] = useState<number | null>(trialDaysPreview);
-  // G4 (App Store 3.1.2): satın alma açıkken fiyat mağazanın kendi metninden; gelmezse veritabanındaki fiyat.
-  const [storePrices, setStorePrices] = useState<Record<string, string>>({});
-  const priceOf = (productId: string, priceKurus: number) => storePrices[productId] ?? formatTryWhole(priceKurus);
-  // Go mevcut dönemin kredisini ezmemeli. Satış için mağazanın doğruladığı
-  // tek seferlik ürün ve yerel fiyatı gerekir. Kapalı mağazada yalnız bilgi göster.
-  const passBlocked = passSelected && live && (!!currentPlan || !storePrices[GO_PASS.productId]);
+  const [storePrices, setStorePrices] = useState<Record<string, string> | null>(null);
+  const showStorePrices = live && !founder && trialDaysPreview === null;
+  const priceOf = (id: string, priceKurus: number) => storePrices?.[id] ||
+    (showStorePrices ? (storePrices ? "Fiyat alınamadı" : "…") : formatTryWhole(priceKurus));
+  const hasPrice = (id: string) => Boolean(storePrices?.[id]);
+  const passBlocked = live && passSelected && !!currentPlan;
+  const priceMissing = chosen && showStorePrices && !hasPrice(chosen.productId);
   const productKey = [...offers.map((offer) => offer.productId), ...consumables.map((item) => item.productId)].join(",");
-  // Ücretsiz deneme (L-2): yalnız satın alma açıkken, planı olmayan hesapta ve mağaza bu hesaba gerçekten sunuyorsa.
-  // Bilinmiyorsa "ücretsiz" kelimesi yazılmaz.
   const trial = live && !founder && !currentPlan && offersStoreTrial(trialDays) ? trialOffer : null;
 
   useEffect(() => {
-    if (!live || founder || currentPlan || !trialOffer || !billing.apiKey || !userId || trialDaysPreview !== null) return;
+    if (!live || founder || !billing.apiKey || !userId) return;
     let cancelled = false;
     void (async () => {
-      if (!(await ensureStorePurchases(billing.apiKey!, userId))) return;
-      const days = await storeTrialDays(trialOffer.productId);
-      if (!cancelled) setTrialDays(days);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [live, founder, currentPlan, trialOffer, billing.apiKey, userId, trialDaysPreview]);
-
-  useEffect(() => {
-    if (!live || !billing.apiKey || !userId) return;
-    let cancelled = false;
-    void (async () => {
-      if (!(await ensureStorePurchases(billing.apiKey!, userId))) return;
-      const prices = await storePriceStrings([
-        ...offers.map((offer) => ({ productId: offer.productId, kind: offerKind(offer) })),
-        ...consumables.map((item) => ({ productId: item.productId, kind: "consumable" as const })),
+      const ready = await ensureStorePurchases(billing.apiKey!, userId);
+      if (cancelled) return;
+      if (!ready) {
+        setStorePrices({});
+        if (trialDaysPreview === null) setTrialDays(null);
+        return;
+      }
+      const [prices, quote] = await Promise.all([
+        storePriceStrings([
+          ...offers.map((offer) => ({ productId: offer.productId, kind: offerKind(offer) })),
+          ...consumables.map((item) => ({ productId: item.productId, kind: "consumable" as const })),
+        ]),
+        !currentPlan && trialOffer && trialDaysPreview === null
+          ? storeTrialQuote(trialOffer.productId, userId) : null,
       ]);
-      if (!cancelled) setStorePrices(prices);
+      if (cancelled) return;
+      setStorePrices(prices);
+      if (trialDaysPreview === null) {
+        setTrialDays(quote && trialOffer && prices[trialOffer.productId] === quote.priceString ? quote.days : null);
+      }
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ürün listesi anahtarla izlenir (her çizimde yeni dizi gelse de bir kez)
-  }, [live, billing.apiKey, userId, productKey]);
+  }, [live, founder, currentPlan, billing.apiKey, userId, productKey, trialDaysPreview]);
 
   return (
     <section className="cx-store" aria-labelledby="cx-store-title">
@@ -135,7 +145,7 @@ export function NativeSubscriptionScreen({
           {founder
             ? "Kurucu hesabında bütün özellikler açık; ödeme gerekmez."
             : currentPlan
-              ? `Şu anki planın: ${currentPlan}`
+              ? `Şu anki planın: ${storePlanName(currentPlan)}`
               : "Şu anki planın: Ücretsiz"}
         </p>
       </header>
@@ -156,7 +166,7 @@ export function NativeSubscriptionScreen({
                 onClick={() => setSelected(offer.slug)}
               >
                 <span className="cx-store-plan-main">
-                  <span className="cx-store-plan-name">{pass ? PLAN_DISPLAY_NAMES.week : offer.label}</span>
+                  <span className="cx-store-plan-name">{pass ? PLAN_DISPLAY_NAMES.week : storePlanName(offer.label)}</span>
                   <span className="cx-store-plan-period">
                     {planCreditsLine(offer.slug)}
                     {offer.periodDays} gün · {pass ? "tek seferlik, yenilenmez" : `${storePeriodWord(offer.period)} otomatik yenilenir`}
@@ -166,13 +176,13 @@ export function NativeSubscriptionScreen({
                       <span className="cx-store-plan-trial" data-testid="store-trial">
                         {TRIAL_CTA}
                       </span>
-                      <span className="cx-store-plan-trial-terms">{trialPriceLine(offer.priceKurus, storePrices[offer.productId])}</span>
+                      <span className="cx-store-plan-trial-terms">{trialPriceLine(offer.priceKurus, storePrices?.[offer.productId])}</span>
                     </>
                   ) : null}
                 </span>
                 <span className="cx-store-plan-price">
                   {priceOf(offer.productId, offer.priceKurus)}
-                  {!pass ? <span className="cx-store-plan-unit"> / {storePeriodUnit(offer.period)}</span> : null}
+                  {!pass && (!showStorePrices || hasPrice(offer.productId)) ? <span className="cx-store-plan-unit"> / {storePeriodUnit(offer.period)}</span> : null}
                 </span>
               </button>
             );
@@ -186,21 +196,23 @@ export function NativeSubscriptionScreen({
         <button
           type="button"
           className="cx-store-buy"
-          disabled={!live || !chosen || !!passBlocked || founder || buying !== null || restoring || !!pending}
+          disabled={!live || !chosen || !!passBlocked || !!priceMissing || founder || buying !== null || restoring || !!pending}
           aria-busy={buying === chosen?.productId || undefined}
           aria-describedby={live ? undefined : "cx-store-closed"}
-          onClick={() => chosen && !passBlocked && void buy(chosen.productId, offerKind(chosen))}
+          onClick={() => chosen && !passBlocked && storePrices?.[chosen.productId] && void buy(chosen.productId, offerKind(chosen), {
+            priceString: storePrices[chosen.productId], trial: trial?.slug === chosen.slug,
+          })}
         >
           {!pending && buying && buying === chosen?.productId
             ? "Mağaza açılıyor…"
+            : passBlocked ? "Etkin planın var"
+            : priceMissing ? storePrices ? "Mağaza fiyatı alınamadı" : "Mağaza fiyatı yükleniyor…"
             : passSelected
-              ? passBlocked
-                ? currentPlan ? "Etkin planın var" : "Go şu an satın alınamıyor"
-                : `Go · ${priceOf(chosen.productId, chosen.priceKurus)} · tek seferlik`
+              ? `${PLAN_DISPLAY_NAMES.week} · ${priceOf(chosen.productId, chosen.priceKurus)} · tek seferlik`
             : chosen
               ? trial && trial.slug === chosen.slug
                 ? TRIAL_CTA
-                : `${chosen.label} · ${priceOf(chosen.productId, chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
+                : `${storePlanName(chosen.label)} · ${priceOf(chosen.productId, chosen.priceKurus)} / ${storePeriodUnit(chosen.period)} ile başla`
               : "Plan seç"}
         </button>
         {live ? null : (
@@ -210,7 +222,7 @@ export function NativeSubscriptionScreen({
         )}
         {pending ? (
           <div className="cx-store-note" role="status">
-            {pendingLabel ? <strong>{pendingLabel} · </strong> : null}
+            {pendingLabel ? <strong>{storePlanName(pendingLabel)} · </strong> : null}
             {pending.transactionId
               ? "Ödemeyi tekrarlamadan aynı işlemi kontrol edebilirsin."
               : "İşlem numarası alınamadı. Yeniden ödeme yapmadan önce mağazadaki satın alma geçmişini kontrol et."}
@@ -237,11 +249,11 @@ export function NativeSubscriptionScreen({
                 <button
                   type="button"
                   className="cx-store-restore"
-                  disabled={!live || founder || buying !== null || restoring || !!pending}
+                  disabled={!live || founder || !hasPrice(item.productId) || buying !== null || restoring || !!pending}
                   aria-busy={buying === item.productId || undefined}
                   aria-describedby={live ? undefined : "cx-store-closed"}
                   data-product={item.productId}
-                  onClick={() => void buy(item.productId, "consumable")}
+                  onClick={() => storePrices?.[item.productId] && void buy(item.productId, "consumable", { priceString: storePrices[item.productId] })}
                 >
                   {item.label} · {priceOf(item.productId, item.priceKurus)} (tek seferlik)
                 </button>

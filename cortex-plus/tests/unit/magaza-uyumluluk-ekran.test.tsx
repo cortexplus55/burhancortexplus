@@ -39,7 +39,8 @@ describe("uygulamanın abonelik ekranı", async () => {
   it("plan adı, dönem, fiyat, otomatik yenileme, 24 saat, geri yükleme ve iki hukuki bağlantı var; PayTR ve veli yok", () => {
     render(<NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} />);
     const text = document.body.textContent ?? "";
-    for (const name of ["Go", "Plus", "Sigma"]) expect(text).toContain(name);
+    expect([...document.querySelectorAll(".cx-store-plan-name")].map(el => el.textContent)).toEqual(["Go", "Pro", "Elite"]);
+    expect(text).not.toMatch(/Sınav Haftası|Plus|Sigma/);
     expect(text).not.toMatch(/haftalık otomatik yenilenir/);
     expect(screen.getByRole("radio", { name: /Go/ }).textContent).toContain("7 gün · tek seferlik, yenilenmez");
     expect(text).toMatch(/aylık otomatik yenilenir/);
@@ -61,7 +62,7 @@ describe("uygulamanın abonelik ekranı", async () => {
     expect(screen.getByRole("link", { name: /Google Play aboneliklerini yönet/ }).getAttribute("href")).toBe(
       "https://play.google.com/store/account/subscriptions?package=app.cortexplus.mobile",
     );
-    expect(screen.getByTestId("store-current-plan").textContent).toContain("Plus");
+    expect(screen.getByTestId("store-current-plan").textContent).toContain("Pro");
     expect(storeRenewalTerms("android").join(" ")).toMatch(/Google Play hesabın üzerinden/);
   });
 
@@ -83,7 +84,10 @@ describe("uygulamanın abonelik ekranı", async () => {
     const active = await restoreAccountPurchases((async () =>
       new Response(JSON.stringify({ plus: true, badge: "Sigma" }), { status: 200 })) as typeof fetch);
     expect(active).toEqual({ kind: "active", plan: "Sigma" });
-    expect(restoreMessage(active)).toMatch(/Sigma açık/);
+    expect(restoreMessage(active)).toMatch(/Elite açık/);
+    const pass = await restoreAccountPurchases((async () =>
+      Response.json({ plus: true, badge: "Plus", plan: "Sınav Haftası" })) as typeof fetch);
+    expect(restoreMessage(pass)).toMatch(/Go açık/);
     const none = await restoreAccountPurchases((async () =>
       new Response(JSON.stringify({ plus: false }), { status: 200 })) as typeof fetch);
     expect(restoreMessage(none)).toMatch(/bulunamadı/);

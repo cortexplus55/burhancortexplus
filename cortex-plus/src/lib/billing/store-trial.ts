@@ -1,3 +1,4 @@
+import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import { STORE_TRIAL_DAYS, STORE_TRIAL_PLAN_SLUG, WELCOME_CREDITS, storeTrialCredits } from "@/lib/credits/config";
 import { formatTryWhole } from "@/lib/format";
 
@@ -71,7 +72,7 @@ export type TrialStop = { key: "today" | "reminder" | "end"; label: string; date
  * Deneme teklifinin zaman çizgisi: bugün başlar, bitişten bir gün önce hatırlatırız, son gün biter. Gün etiketleri
  * başlangıçtan sayılır ("2. GÜN" başlangıçtan 2 gün sonra, hatırlatma bitişten ~24 saat önce), yanlarında gerçek tarih.
  */
-export function trialTimeline(start: Date, priceKurus: number, days: number = STORE_TRIAL_DAYS): TrialStop[] {
+export function trialTimeline(start: Date, priceKurus: number, days: number = STORE_TRIAL_DAYS, storePrice?: string): TrialStop[] {
   const reminderDay = Math.max(1, days - 1);
   const at = (offset: number) => trialDateLabel(new Date(start.getTime() + offset * DAY_MS));
   return [
@@ -79,7 +80,7 @@ export function trialTimeline(start: Date, priceKurus: number, days: number = ST
       key: "today",
       label: "BUGÜN",
       date: at(0),
-      title: "Plus açılır",
+      title: `${PLAN_DISPLAY_NAMES.plus} açılır`,
       body: `${storeTrialCredits(days)} Paket Kredisi hesabına gelir; her özellik kredinle açık.`,
     },
     {
@@ -94,7 +95,7 @@ export function trialTimeline(start: Date, priceKurus: number, days: number = ST
       label: `${days}. GÜN`,
       date: at(days),
       title: "Deneme biter",
-      body: `Devam edersen ${formatTryWhole(priceKurus)} / ay başlar. İstemezsen o güne kadar iptal et; ücret alınmaz.`,
+      body: `İptal etmezsen aylık aboneliğin ${storePrice || formatTryWhole(priceKurus)} / ay üzerinden otomatik başlar.`,
     },
   ];
 }
@@ -108,14 +109,14 @@ export function trialPriceLine(priceKurus: number, storePrice?: string | null): 
 }
 
 /** Teklif ekranının fiyat kartı. */
-export function trialPriceCard(priceKurus: number): { title: string; body: string } {
+export function trialPriceCard(priceKurus: number, storePrice?: string): { title: string; body: string } {
   return {
-    title: `${STORE_TRIAL_DAYS} gün ücretsiz, sonra ${formatTryWhole(priceKurus)} / ay`,
+    title: `${STORE_TRIAL_DAYS} gün ücretsiz, sonra ${storePrice || formatTryWhole(priceKurus)} / ay`,
     body: "Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.",
   };
 }
 
-export const TRIAL_OFFER_TITLE = { lead: `${STORE_TRIAL_DAYS} gün ücretsiz Plus.`, accent: "Sürpriz yok." } as const;
+export const TRIAL_OFFER_TITLE = { lead: `${STORE_TRIAL_DAYS} gün ücretsiz ${PLAN_DISPLAY_NAMES.plus}.`, accent: "Sürpriz yok." } as const;
 
 /**
  * İkinci düğme: krediyle devam. Bakiye biliniyorsa onu yazar (kayıttan hemen sonra hoş geldin hediyesi kadardır); bilinmiyorsa

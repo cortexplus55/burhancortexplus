@@ -77,18 +77,36 @@ describe("mağaza metinleri", () => {
     }
   });
 
+  it("satış kapalıyken herkese açık tanıtım ücret veya deneme vaat etmez", () => {
+    const live = ["play-kisa", "ios-tanitim", "aciklama", "yenilikler"].map((key) => BLOCKS[key]).join(" ");
+    expect(live).not.toMatch(/ücretsiz dene|Paket Kredisi|otomatik yenilenir|[0-9] TL|₺/i);
+    expect(BLOCKS.aciklama).toContain("BİR KONUYU ÖĞREN");
+    expect(BLOCKS.aciklama).toContain("SINAVA HAZIRLAN");
+    expect(BLOCKS["ios-tanitim"]).toContain("sınav tarihi seçmeden");
+    expect(Buffer.byteLength(BLOCKS["ios-anahtar-a"]!, "utf8")).toBeLessThanOrEqual(100);
+  });
+
+  it("Go tek seferliktir, aylık mağaza aboneliklerinden ayrıdır", () => {
+    const go = BLOCKS.abonelik!.split("\n").find((line) => line.startsWith("Go (sinav_haftasi)"));
+    expect(go).toContain("7 gün geçerli tek seferlik");
+    expect(go).toContain("Otomatik yenilenmez");
+    expect(go).not.toMatch(/otomatik yenilenir/i);
+    expect(BLOCKS.abonelik).toContain("Pro (plus_monthly)");
+    expect(BLOCKS.abonelik).toContain("Elite (sigma_monthly)");
+  });
+
   it("fiyat, kredi, deneme ve hediye sayıları koddaki tek kaynakla aynı", () => {
     const all = `${BLOCKS.aciklama}\n${BLOCKS.abonelik}`;
     for (const plan of PLAN_CREDIT_GRANTS) {
-      expect(BLOCKS.aciklama).toContain(`${plan.credits.toLocaleString("tr-TR")} Paket Kredisi`);
+      expect(BLOCKS.abonelik).toContain(`${plan.credits.toLocaleString("tr-TR")} Paket Kredisi`);
       expect(BLOCKS.abonelik).toContain(`${plan.priceTry.toLocaleString("tr-TR")} TL`);
     }
     expect(all).toContain(`${STORE_TRIAL_DAYS} gün ücretsiz deneme`);
     expect(BLOCKS.abonelik).toContain(`deneme boyunca ${storeTrialCredits()} Paket Kredisi`);
-    expect(BLOCKS.aciklama).toContain(`${WELCOME_CREDITS} Kredi Hediye`);
+    expect(BLOCKS.abonelik).toContain(`${WELCOME_CREDITS} Kredi Hediye`);
     // Otomatik yenileme ve 24 saat kuralı, iptal yeri, Gizlilik ve Koşullar bağlantıları.
-    expect(BLOCKS.aciklama).toMatch(/otomatik yenilenir/);
-    expect(BLOCKS.aciklama).toMatch(/24 saat/);
+    expect(BLOCKS.abonelik).toMatch(/Pro ve Elite mağaza abonelikleri otomatik yenilenir/);
+    expect(BLOCKS.abonelik).toMatch(/24 saat/);
     expect(BLOCKS.aciklama).toContain("https://cortexplus.app/gizlilik");
     expect(BLOCKS.aciklama).toContain("https://cortexplus.app/kullanim-kosullari");
   });
