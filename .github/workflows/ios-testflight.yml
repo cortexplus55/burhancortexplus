@@ -40,7 +40,7 @@ defaults:
 
 jobs:
   archive:
-    runs-on: macos-15
+    runs-on: macos-26
     environment: ios-testflight-20261222
     timeout-minutes: 60
     env:
@@ -76,10 +76,10 @@ jobs:
           cache: npm
           cache-dependency-path: cortex-plus/package-lock.json
 
-      - name: En yeni kararlı Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      - name: Kurulu kararlı Xcode sürümünü doğrula
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - run: npm ci
 
