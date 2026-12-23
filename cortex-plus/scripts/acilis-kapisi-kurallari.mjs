@@ -18,11 +18,12 @@ export const CHECKPOINT_DETAIL =
 /**
  * Son 24 saatte tamamlanmış yedek var mı. İki kaynak: Supabase'in günlük yedekleri (Pro; Management API) ve
  * GitHub'daki gece yedeği (iş başarılı VE yedek dosyası yüklenmiş; sırlar yokken iş "başarılı" biter ama dosya
- * bırakmaz). Biri yetmesi yeter. Hiçbir kaynak okunamadıysa ölçülemedi.
+ * bırakmaz). G1 (17 Aralık 2026) sonrası yedek özel kovaya gider; iş yüklemeyi doğrulamadan yeşil bitemez, bu yüzden
+ * `stored` işaretli başarılı iş yedek sayılır. Biri yetmesi yeter. Hiçbir kaynak okunamadıysa ölçülemedi.
  *
  * @param {{
  *   supabase?: { backups?: Array<{ status?: string; inserted_at?: string }> } | null;
- *   github?: { runs?: Array<{ conclusion?: string | null; created_at?: string; artifacts?: number }> } | null;
+ *   github?: { runs?: Array<{ conclusion?: string | null; created_at?: string; artifacts?: number; stored?: boolean }> } | null;
  * }} [sources]
  * @param {Date} [now]
  */
@@ -41,7 +42,7 @@ export function backupVerdict({ supabase = null, github = null } = {}, now = new
     read.push("GitHub gece yedeği");
     for (const run of github.runs) {
       const at = Date.parse(run?.created_at ?? "");
-      if (Number.isFinite(at) && run?.conclusion === "success" && run?.artifacts > 0) {
+      if (Number.isFinite(at) && run?.conclusion === "success" && (run?.artifacts > 0 || run?.stored === true)) {
         found.push({ source: "GitHub gece yedeği", at });
       }
     }

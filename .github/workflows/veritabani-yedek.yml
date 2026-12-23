@@ -1,14 +1,15 @@
 # Gece veritabanı yedeği (Supabase ücretsiz planda otomatik yedek yok).
 #
-# Her gece 03:00 (İstanbul) canlı veritabanının pg_dump'ını alır, içeriğini doğrular, AES-256 ile
-# şifreler, şifreyi açma provası yapar ve 14 gün saklanan bir Actions dosyası (artifact) olarak bırakır.
-# Şifresiz döküm hiçbir yere yüklenmez; bağlantı adresi günlüğe yazılmaz.
+# Her gece 03:00 (İstanbul) canlı veritabanının pg_dump'ını alır, içeriğini doğrular, AÇIK ANAHTARLA (age)
+# şifreler, şifreyi açma provası yapar ve Supabase Storage'daki ÖZEL `db-backups` kovasına yükler (14 gün).
+# G1 (17 Aralık 2026): repo herkese açık olduğu için yedek artık Actions dosyası (artifact) olarak bırakılmaz.
+# Koşucuda yalnız açık anahtar durur; yedeği açan gizli anahtar yalnız ürün sahibinde.
+# Şifresiz döküm hiçbir yere yüklenmez; bağlantı adresi ve anahtar günlüğe yazılmaz.
 #
 # Gereken depo sırları (Settings → Secrets and variables → Actions):
-#   SUPABASE_DB_URL     Supabase → Connect → Session pooler bağlantı adresi (şifreli)
-#   BACKUP_PASSPHRASE   Yedeği açacak uzun parola (yalnız ürün sahibinde)
-# Sırlardan biri yoksa iş KIRMIZI düşer (11 Aralık 2026: eskiden "başarılı" bitip yedek almadan
-# atlıyordu; ilk zamanlanmış çalışma böyle geçti ve kimse fark etmedi). Kırmızı iş GitHub'dan e-posta gönderir.
+#   SUPABASE_DB_URL       Supabase → Connect → Session pooler bağlantı adresi (şifreli)
+#   SUPABASE_BACKUP_KEY   Supabase → Project Settings → API Keys → secret key (yalnız Storage'a yükleme için)
+# Sırlardan biri yoksa iş KIRMIZI düşer (sessiz atlama yok). Kırmızı iş GitHub'dan e-posta gönderir.
 #
 # Geri yükleme ve prova: docs/ops/veritabani-yedek.md
 
@@ -26,6 +27,13 @@ concurrency:
   group: veritabani-yedek
   cancel-in-progress: false
 
+env:
+  # Açık anahtar (gizli değil). Gizli karşılığı ürün sahibinin parola yöneticisinde.
+  BACKUP_AGE_RECIPIENT: age1hg26kq89hrwlrmyf82d72kkul076mnr6qs7dcm3a8h6pcskc0ges7vrtq4
+  SUPABASE_URL: https://dgjfyewgrukglsehyntc.supabase.co
+  BACKUP_BUCKET: db-backups
+  BACKUP_RETENTION_DAYS: "14"
+
 jobs:
   yedek:
     runs-on: ubuntu-latest
@@ -34,15 +42,21 @@ jobs:
       - name: Sır var mı
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          STORAGE_KEY: ${{ secrets.SUPABASE_BACKUP_KEY }}
         run: |
           missing=""
           [ -n "$DB_URL" ] || missing="$missing SUPABASE_DB_URL"
-          [ -n "$PASSPHRASE" ] || missing="$missing BACKUP_PASSPHRASE"
+          [ -n "$STORAGE_KEY" ] || missing="$missing SUPABASE_BACKUP_KEY"
           if [ -n "$missing" ]; then
             echo "::error::Depo sırrı eksik:$missing. Yedek ALINMADI (docs/ops/veritabani-yedek.md → Kurulum)."
             exit 1
           fi
+
+      - name: age kur
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          age --version
 
       - name: Sunucu sürümü
         id: ver
@@ -62,7 +76,6 @@ jobs:
       - name: Döküm, doğrulama, şifreleme ve açma provası
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
           PG_MAJOR: ${{ steps.ver.outputs.major }}
         run: |
           set -euo pipefail
@@ -94,14 +107,14 @@ jobs:
           echo "İçerik doğrulandı: $(grep -c 'TABLE DATA' yedek/liste.txt) tablo verisi."
           rm -f yedek/liste.txt
 
-          printf '%s' "$PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
-            --passphrase-fd 0 --symmetric --cipher-algo AES256 \
-            --output "yedek/cortex-${stamp}.dump.gpg" yedek/cortex.dump
-
-          # Açma provası: şifreli dosya aynı parolayla açılıp dökümün birebir aynısını vermeli.
+          # Açma provası: dosya ürün sahibinin açık anahtarına VE yalnız bu koşucuda yaşayan geçici bir anahtara
+          # şifrelenir; geçici anahtarla açılan dosya dökümün birebir aynısı olmalı. Geçici anahtar iş bitince silinir.
+          age-keygen -o yedek/prova.key 2>/dev/null
+          prova="$(age-keygen -y yedek/prova.key)"
+          age -r "$BACKUP_AGE_RECIPIENT" -r "$prova" -o "yedek/cortex-${stamp}.dump.age" yedek/cortex.dump
           original="$(sha256sum yedek/cortex.dump | cut -d' ' -f1)"
-          opened="$(printf '%s' "$PASSPHRASE" | gpg --batch --quiet --pinentry-mode loopback \
-            --passphrase-fd 0 --decrypt "yedek/cortex-${stamp}.dump.gpg" | sha256sum | cut -d' ' -f1)"
+          opened="$(age -d -i yedek/prova.key "yedek/cortex-${stamp}.dump.age" | sha256sum | cut -d' ' -f1)"
+          shred -u yedek/prova.key
           if [ "$original" != "$opened" ]; then
             echo "::error::Açma provası tutmadı; yedek düştü sayıldı."
             exit 1
@@ -109,17 +122,58 @@ jobs:
           echo "Açma provası geçti."
 
           shred -u yedek/cortex.dump
-          sha256sum "yedek/cortex-${stamp}.dump.gpg" | sed 's#yedek/##' > "yedek/cortex-${stamp}.sha256"
+          sha256sum "yedek/cortex-${stamp}.dump.age" | sed 's#yedek/##' > "yedek/cortex-${stamp}.sha256"
           echo "STAMP=${stamp}" >> "$GITHUB_ENV"
-          echo "Şifreli yedek hazır: $(du -h yedek/cortex-${stamp}.dump.gpg | cut -f1)"
+          echo "Şifreli yedek hazır: $(du -h yedek/cortex-${stamp}.dump.age | cut -f1)"
 
-      - name: Yedeği sakla
-        uses: actions/upload-artifact@v4
-        with:
-          name: veritabani-yedek-${{ env.STAMP }}
-          path: |
-            yedek/*.dump.gpg
-            yedek/*.sha256
-          retention-days: 14
-          if-no-files-found: error
-          compression-level: 0
+      - name: Özel kovaya yükle ve eskileri temizle
+        env:
+          STORAGE_KEY: ${{ secrets.SUPABASE_BACKUP_KEY }}
+        run: |
+          set -euo pipefail
+          # Yeni gizli anahtarlar (sb_secret_…) yalnız apikey başlığıyla; eski JWT anahtarı ikisiyle.
+          auth=(-H "apikey: ${STORAGE_KEY}")
+          case "$STORAGE_KEY" in eyJ*) auth+=(-H "Authorization: Bearer ${STORAGE_KEY}") ;; esac
+          base="${SUPABASE_URL}/storage/v1"
+
+          # Kova yoksa ÖZEL olarak kurulur (public:false). Varsa 400/409 döner; sorun değil.
+          code="$(curl -sS -o /tmp/kova.json -w '%{http_code}' "${auth[@]}" -H "Content-Type: application/json" \
+            -X POST "${base}/bucket" -d "{\"id\":\"${BACKUP_BUCKET}\",\"name\":\"${BACKUP_BUCKET}\",\"public\":false}")"
+          case "$code" in 200|201|400|409) ;; *) echo "::error::Kova kurulamadı (HTTP $code)."; exit 1 ;; esac
+          # Kova herkese açıksa yükleme yapılmaz.
+          public="$(curl -sS "${auth[@]}" "${base}/bucket/${BACKUP_BUCKET}" | jq -r '.public')"
+          if [ "$public" != "false" ]; then
+            echo "::error::'${BACKUP_BUCKET}' kovası özel değil (public=$public); yedek YÜKLENMEDİ."
+            exit 1
+          fi
+
+          for file in "cortex-${STAMP}.dump.age" "cortex-${STAMP}.sha256"; do
+            code="$(curl -sS -o /tmp/yukle.json -w '%{http_code}' "${auth[@]}" \
+              -H "Content-Type: application/octet-stream" -H "x-upsert: false" \
+              -X POST "${base}/object/${BACKUP_BUCKET}/${file}" --data-binary "@yedek/${file}")"
+            if [ "$code" != "200" ]; then
+              echo "::error::Yükleme düştü: ${file} (HTTP $code)."
+              exit 1
+            fi
+          done
+
+          # Doğrulama: kovadaki dosyanın boyutu yereldekiyle aynı.
+          local_size="$(stat -c %s "yedek/cortex-${STAMP}.dump.age")"
+          curl -sS "${auth[@]}" -H "Content-Type: application/json" -X POST "${base}/object/list/${BACKUP_BUCKET}" \
+            -d '{"prefix":"","limit":1000,"sortBy":{"column":"created_at","order":"asc"}}' > /tmp/liste.json
+          remote_size="$(jq -r --arg n "cortex-${STAMP}.dump.age" '.[] | select(.name==$n) | .metadata.size' /tmp/liste.json)"
+          if [ "$remote_size" != "$local_size" ]; then
+            echo "::error::Kovadaki yedek boyutu tutmuyor (yerel $local_size, kova ${remote_size:-yok})."
+            exit 1
+          fi
+          echo "Yedek kovada: cortex-${STAMP}.dump.age ($local_size bayt)."
+
+          # Saklama: 14 günden eski dosyalar silinir.
+          cutoff="$(date -u -d "-${BACKUP_RETENTION_DAYS} days" +%Y-%m-%dT%H:%M:%S)"
+          old="$(jq -c --arg c "$cutoff" '[.[] | select(.name != null and .created_at != null and .created_at < $c) | .name]' /tmp/liste.json)"
+          if [ "$old" != "[]" ]; then
+            curl -sS -o /dev/null "${auth[@]}" -H "Content-Type: application/json" \
+              -X DELETE "${base}/object/${BACKUP_BUCKET}" -d "{\"prefixes\":${old}}"
+            echo "Eski yedek silindi: $(jq 'length' <<<"$old") dosya."
+          fi
+          shred -u "yedek/cortex-${STAMP}.dump.age"
