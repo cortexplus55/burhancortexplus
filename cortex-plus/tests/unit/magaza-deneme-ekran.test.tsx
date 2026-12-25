@@ -93,6 +93,23 @@ describe("abonelik ekranı: 'ücretsiz' yalnız sunulan denemede", async () => {
   const live = { live: true, apiKey: "test" };
   const user = "00000000-0000-4000-8000-000000000001";
 
+  it.each([0, 3])("önizleme (%i gün) yanıt verir, mağazaya bağlanmaz ve işlem başlatmaz", async (days) => {
+    const purchases = await import("@/lib/platform/native-purchases");
+    const { toast } = await import("sonner");
+    const ensure = vi.spyOn(purchases, "ensureStorePurchases").mockResolvedValue(true);
+    const buy = vi.spyOn(purchases, "buyStoreProduct").mockResolvedValue("cancelled");
+    const restore = vi.spyOn(purchases, "restoreStorePurchases").mockResolvedValue("empty");
+    const feedback = vi.spyOn(toast, "error").mockReturnValue("preview");
+    render(<NativeSubscriptionScreen platform="android" offers={offers} currentPlan={null} billing={live} userId={user} trialDaysPreview={days} />);
+    fireEvent.click(screen.getByRole("button", { name: days ? "3 gün ücretsiz dene" : /Pro .*ile başla/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Satın Alımları Geri Yükle" }));
+    expect(feedback).toHaveBeenCalledTimes(2);
+    expect(feedback).toHaveBeenCalledWith(purchases.STORE_PURCHASE_COPY.unavailable);
+    expect(ensure).not.toHaveBeenCalled();
+    expect(buy).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
   it("mağaza denemeyi sunuyorsa Pro kartında '3 gün ücretsiz dene' ve hemen altında fiyat ve iptal kuralı; düğme aynı söz", () => {
     render(<NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} billing={live} userId={user} trialDaysPreview={3} />);
     expect(screen.getByTestId("store-trial").textContent).toBe("3 gün ücretsiz dene");

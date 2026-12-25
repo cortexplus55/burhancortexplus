@@ -69,6 +69,9 @@ for (const viewport of [
       await expect(page.getByTestId("store-trial")).toHaveText("3 gün ücretsiz dene");
       await expect(page.getByText("Sonra ₺599 / ay. Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.")).toBeVisible();
       await page.screenshot({ path: `test-results/magaza-deneme-${viewport.width}.png`, fullPage: false });
+      const unavailable = page.getByText("Bu ürün şu an mağazada görünmüyor. Biraz sonra yeniden dene.", { exact: true });
+      await page.getByRole("button", { name: "3 gün ücretsiz dene" }).click();
+      await expect(unavailable).toBeVisible();
       await open(page, "/e2e/magaza?deneme=0");
       const text = await page.locator(".cx-store").evaluate((node) => {
         const clone = node.cloneNode(true) as HTMLElement;
@@ -76,6 +79,8 @@ for (const viewport of [
         return clone.textContent ?? "";
       });
       expect(text).not.toMatch(/ücretsiz/i);
+      await page.getByRole("button", { name: /Pro .*ile başla/ }).click();
+      await expect(unavailable).toBeVisible();
     });
   });
 }

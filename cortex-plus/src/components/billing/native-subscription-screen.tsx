@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { useStoreCheckout } from "./use-store-checkout";
 import { formatTryWhole } from "@/lib/format";
 import {
@@ -25,6 +26,7 @@ import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import { PLAN_CREDIT_GRANTS } from "@/lib/credits/config";
 import { formatNumber } from "@/lib/format";
 import {
+  STORE_PURCHASE_COPY,
   ensureStorePurchases,
   storePriceStrings,
   storeTrialQuote,
@@ -88,7 +90,9 @@ function StoreSession({
 }: SubscriptionProps) {
   const [selected, setSelected] = useState(offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
-  const { buy, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId);
+  const preview = trialDaysPreview !== null;
+  const showStorePrices = live && !founder && !preview;
+  const { buy, restore, buying, restoring, pending } = useStoreCheckout(showStorePrices ? billing.apiKey : null, userId);
   const pendingLabel = pending && (pending.kind === "pass" ? PLAN_DISPLAY_NAMES.week :
     [...offers, ...consumables].find(item => item.productId === pending.productId)?.label);
   const store = storeName(platform);
@@ -97,7 +101,6 @@ function StoreSession({
   const trialOffer = offers.find((offer) => isStoreTrialPlan(offer.slug)) ?? null;
   const [trialDays, setTrialDays] = useState<number | null>(trialDaysPreview);
   const [storePrices, setStorePrices] = useState<Record<string, string> | null>(null);
-  const showStorePrices = live && !founder && trialDaysPreview === null;
   const priceOf = (id: string, priceKurus: number) => storePrices?.[id] ||
     (showStorePrices ? (storePrices ? "Fiyat alınamadı" : "…") : formatTryWhole(priceKurus));
   const hasPrice = (id: string) => Boolean(storePrices?.[id]);
@@ -107,14 +110,14 @@ function StoreSession({
   const trial = live && !founder && !currentPlan && offersStoreTrial(trialDays) ? trialOffer : null;
 
   useEffect(() => {
-    if (!live || founder || !billing.apiKey || !userId) return;
+    if (!showStorePrices || !billing.apiKey || !userId) return;
     let cancelled = false;
     void (async () => {
       const ready = await ensureStorePurchases(billing.apiKey!, userId);
       if (cancelled) return;
       if (!ready) {
         setStorePrices({});
-        if (trialDaysPreview === null) setTrialDays(null);
+        setTrialDays(null);
         return;
       }
       const [prices, quote] = await Promise.all([
@@ -122,20 +125,28 @@ function StoreSession({
           ...offers.map((offer) => ({ productId: offer.productId, kind: offerKind(offer) })),
           ...consumables.map((item) => ({ productId: item.productId, kind: "consumable" as const })),
         ]),
-        !currentPlan && trialOffer && trialDaysPreview === null
+        !currentPlan && trialOffer
           ? storeTrialQuote(trialOffer.productId, userId) : null,
       ]);
       if (cancelled) return;
       setStorePrices(prices);
-      if (trialDaysPreview === null) {
-        setTrialDays(quote && trialOffer && prices[trialOffer.productId] === quote.priceString ? quote.days : null);
-      }
+      setTrialDays(quote && trialOffer && prices[trialOffer.productId] === quote.priceString ? quote.days : null);
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ürün listesi anahtarla izlenir (her çizimde yeni dizi gelse de bir kez)
-  }, [live, founder, currentPlan, billing.apiKey, userId, productKey, trialDaysPreview]);
+  }, [showStorePrices, currentPlan, billing.apiKey, userId, productKey]);
+
+  function startPurchase() {
+    if (!chosen || passBlocked) return;
+    const priceString = storePrices?.[chosen.productId];
+    if (preview || !priceString) {
+      toast.error(STORE_PURCHASE_COPY.unavailable);
+      return;
+    }
+    void buy(chosen.productId, offerKind(chosen), { priceString, trial: trial?.slug === chosen.slug });
+  }
 
   return (
     <section className="cx-store" aria-labelledby="cx-store-title">
@@ -199,9 +210,7 @@ function StoreSession({
           disabled={!live || !chosen || !!passBlocked || !!priceMissing || founder || buying !== null || restoring || !!pending}
           aria-busy={buying === chosen?.productId || undefined}
           aria-describedby={live ? undefined : "cx-store-closed"}
-          onClick={() => chosen && !passBlocked && storePrices?.[chosen.productId] && void buy(chosen.productId, offerKind(chosen), {
-            priceString: storePrices[chosen.productId], trial: trial?.slug === chosen.slug,
-          })}
+          onClick={startPurchase}
         >
           {!pending && buying && buying === chosen?.productId
             ? "Mağaza açılıyor…"
@@ -235,7 +244,10 @@ function StoreSession({
             <Link href="/destek?konu=odeme" prefetch={false} className="cx-store-manage">Ödeme desteği al</Link>
           </div>
         ) : null}
-        <button type="button" className="cx-store-restore" onClick={() => void restore()} disabled={restoring || !!buying}>
+        <button type="button" className="cx-store-restore" onClick={() => {
+          if (preview) toast.error(STORE_PURCHASE_COPY.unavailable);
+          else void restore();
+        }} disabled={restoring || !!buying}>
           {restoring ? "Kontrol ediliyor…" : "Satın Alımları Geri Yükle"}
         </button>
       </div>
