@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined
 vi.mock("@/lib/platform/native-purchases", async (orig) => ({
   ...(await orig<typeof import("@/lib/platform/native-purchases")>()),
   ensureStorePurchases: async () => true,
-  storeTrialDays: async () => null,
+  storeTrialQuote: async () => null,
   storePriceStrings: async () => ({ plus_monthly: "₺649,99", ek_kredi_200: "₺219,99" }),
 }));
 
@@ -84,13 +84,14 @@ describe("mağaza fiyatı (App Store 3.1.2)", () => {
         currentPlan={null}
         billing={{ live: true, apiKey: "test" }}
         userId="00000000-0000-4000-8000-000000000001"
-        trialDaysPreview={0}
       />,
     );
     await waitFor(() => expect(screen.getAllByText(/₺649,99/).length).toBeGreaterThan(0));
+    expect(screen.getByRole("button", { name: /Pro .*649,99.*ile başla/ })).toBeTruthy();
+    expect(screen.queryByTestId("store-trial")).toBeNull();
     expect(screen.getByText(/200 Ek Kredi · ₺219,99/)).toBeTruthy();
     unmount();
-    render(<NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} trialDaysPreview={0} />);
+    render(<NativeSubscriptionScreen platform="ios" offers={offers} currentPlan={null} />);
     expect(screen.queryByText(/₺649,99/)).toBeNull();
     expect(screen.getAllByText(/599/).length).toBeGreaterThan(0);
   });

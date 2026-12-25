@@ -531,6 +531,12 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     core?.setMuted(!pttRef.current && mutedRef.current);
   };
 
+  const discardCapture = () => {
+    const speaking = captureRef.current?.core.speaking;
+    resetCapture();
+    if (speaking) conversationRef.current?.discardSpeech();
+  };
+
   const checkMicrophone = (now: number, retry = false) => {
     const fault = micFault();
     if (!fault) {
@@ -543,13 +549,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       return false;
     }
     const first = interruptedAtRef.current === null;
-    if (first) {
-      interruptedAtRef.current = now;
-      // Kesintinin iki yanını tek bir öğrenci sözü olarak birleştirme.
-      const discard = captureRef.current?.core.speaking;
-      resetCapture();
-      if (discard) conversationRef.current?.discardSpeech();
-    }
+    if (first) interruptedAtRef.current = now;
+    // Aynı kesintide yeniden basılsa bile yarım kayıt başka söze karışmasın.
+    if (first || pttHoldRef.current) discardCapture();
     const context = contextRef.current;
     const track = micRef.current?.getAudioTracks()[0];
     if (context && context.state !== "running") {
@@ -1134,6 +1136,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const holdToTalk = () => {
     const capture = captureRef.current;
     if (!pttRef.current || pttHoldRef.current || !capture || finishingRef.current || !connectedRef.current) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     deps().prime();
     if (pttOffRef.current) clearTimeout(pttOffRef.current);
     pttOffRef.current = null;
@@ -1236,6 +1239,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === "visible") retryMicrophone();
+      // Uygulama değişince parmağın kalktığı olay gelmeyebilir. Bas-konuşu
+      // son hece beklenirken de hemen kapat, dönüşte yeni bir basış bekle.
+      else if (pttRef.current && (pttHoldRef.current || pttOffRef.current !== null)) discardCapture();
     };
     const onHide = () => {
       // Also cancel in-flight microphone permission and /create on bfcache entry.

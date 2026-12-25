@@ -8,7 +8,7 @@ import { storeConsumableOffers, storeOffersFromPlans } from "@/lib/billing/store
 import { STORE_PURCHASE_COPY } from "@/lib/platform/native-purchases";
 
 const h = vi.hoisted(() => ({
-  buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
+  buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), quote: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
@@ -17,7 +17,7 @@ vi.mock("@/lib/credits/wallet-store", () => ({ refreshCredits: h.credit }));
 vi.mock("@/lib/platform/native-purchases", async original => ({
   ...await original<typeof import("@/lib/platform/native-purchases")>(),
   ensureStorePurchases: h.ensure, buyStoreProduct: h.buy, restoreStorePurchases: h.restore,
-  storePriceStrings: h.prices, storeTrialDays: async () => 3,
+  storePriceStrings: h.prices, storeTrialQuote: h.quote,
 }));
 
 const offers = storeOffersFromPlans([{ slug: "plus-aylik", price_try: 59900, active: true }]);
@@ -37,7 +37,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", request);
   h.buy.mockResolvedValue({ transactionId });
   h.ensure.mockResolvedValue(true);
-  h.prices.mockResolvedValue({});
+  h.prices.mockResolvedValue({ plus_monthly: "₺649,99", ek_kredi_200: "₺199" });
+  h.quote.mockResolvedValue({ days: 3, priceString: "₺649,99" });
   h.restore.mockResolvedValue(true);
   h.credit.mockResolvedValue(undefined);
   h.status.mockImplementation(() => Response.json({ state: "pending" }));
@@ -53,6 +54,7 @@ function mount(currentPlan: string | null = "Sigma", userId = student) {
 }
 async function start(which: "buy" | "topup" | "restore", currentPlan: string | null = "Sigma") {
   const view = mount(currentPlan);
+  await advance(0);
   const selector = which === "buy" ? ".cx-store-buy" : which === "restore" ? ".cx-store-actions .cx-store-restore" : "[data-product]";
   await act(async () => { fireEvent.click(view.container.querySelector(selector)!); });
   return view;
@@ -67,6 +69,8 @@ it("geciken sipariş önceki Sigma ile açılmaz, düğme tahsilat yerine aynı 
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(h.status).toHaveBeenCalledWith({ productId: "plus_monthly", transactionId });
   expect(h.status).toHaveBeenCalledTimes(8);
+  expect(view.getByRole("status").textContent).toContain("Pro · ");
+  expect(view.container.textContent).not.toMatch(/Plus|Sigma|Sınav Haftası/);
   h.status.mockResolvedValueOnce(Response.json({ state: "subscription" }));
   fireEvent.click(view.getByRole("button", { name: /Tekrar kontrol et/ }));
   await advance();
@@ -130,7 +134,7 @@ it("doğrulanmış geri yüklemede etkin planı gösterir", async () => {
   await start("restore");
   await advance();
   expect(h.restore).toHaveBeenCalledOnce();
-  expect(h.toast.success).toHaveBeenCalledWith(expect.stringContaining("Sigma"));
+  expect(h.toast.success).toHaveBeenCalledWith(expect.stringContaining("Elite"));
 });
 it("işlem sürerken ikinci satın alma ve geri yükleme kapalıdır", async () => {
   const view = await start("buy");
@@ -163,6 +167,7 @@ it("boş mağaza hesabında eski web planı geri yüklemeye dönüşmez", async 
 it("aynı düğmeye arka arkaya dokunmak tek bir mağaza işlemi başlatır", async () => {
   const view = render(<NativeSubscriptionScreen platform="ios" offers={offers} consumables={consumables}
     billing={{ live: true, apiKey: "test" }} userId={student} currentPlan={null} />);
+  await advance(0);
   const el = view.container.querySelector(".cx-store-buy")!;
   await act(async () => { fireEvent.click(el); fireEvent.click(el); });
   await advance();
@@ -213,6 +218,7 @@ it("sorgu yarıda kesilirse bekleyen işlem yalnız sahibine görünür", async 
   first.unmount();
   await advance();
   const other = mount(null, "other");
+  await advance(0);
   expect(other.queryByText("Tekrar kontrol et")).toBeNull();
   expect(other.container.querySelector(".cx-store-buy")?.hasAttribute("disabled")).toBe(false);
   other.unmount();
@@ -266,7 +272,7 @@ it("mevcut abonelik için geri yükleme önerir ve Ek Kredi seçimini engellemez
   const topup = view.container.querySelector<HTMLButtonElement>("[data-product]")!;
   expect(topup.disabled).toBe(false);
   await act(async () => { fireEvent.click(topup); });
-  expect(h.buy).toHaveBeenLastCalledWith("ek_kredi_200", "consumable");
+  expect(h.buy).toHaveBeenLastCalledWith("ek_kredi_200", "consumable", { priceString: "₺199" });
 });
 
 it.each(["cancelled", "unavailable", "failed"])("kesin sonuçta kilit kalkar · %s", async result => {
@@ -274,6 +280,7 @@ it.each(["cancelled", "unavailable", "failed"])("kesin sonuçta kilit kalkar · 
   const first = await start("buy");
   first.unmount();
   const next = mount();
+  await advance(0);
   await act(async () => { fireEvent.click(next.container.querySelector(".cx-store-buy")!); });
   expect(h.buy).toHaveBeenCalledTimes(2);
   expect(h.status).not.toHaveBeenCalled();
@@ -322,7 +329,7 @@ it.each(["ios", "android"] as const)("Go yalnız tek seferlik yerel fiyat ve do�
   const button = view.getByRole("button", { name: "Go · ₺349,99 · tek seferlik" });
   await act(async () => { fireEvent.click(button); fireEvent.click(button); });
   expect(h.prices).toHaveBeenCalledWith([{ productId: "sinav_haftasi", kind: "pass" }]);
-  expect(h.buy).toHaveBeenCalledWith("sinav_haftasi", "pass");
+  expect(h.buy).toHaveBeenCalledWith("sinav_haftasi", "pass", { priceString: "₺349,99", trial: false });
   expect(h.buy).toHaveBeenCalledTimes(1);
   expect(h.toast.success).not.toHaveBeenCalled();
   await advance();
@@ -350,4 +357,42 @@ it.each(["pass", "subscription", "credits", "refunded", "pending"])("Go geri yü
   expect(h.status).toHaveBeenCalledTimes(1);
   expect(h.toast.success).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
   expect(h.credit).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
+});
+
+it.each(["ios", "android"] as const)("mağaza fiyatı doğrulanmadan abonelik ve Ek Kredi satılamaz · %s", async platform => {
+  h.prices.mockResolvedValue({});
+  const view = render(<NativeSubscriptionScreen platform={platform} offers={offers} consumables={consumables}
+    billing={{ live: true, apiKey: "test" }} userId={student} currentPlan={null} />);
+  const purchase = view.container.querySelector<HTMLButtonElement>(".cx-store-buy")!;
+  const topup = view.container.querySelector<HTMLButtonElement>("[data-product]")!;
+  expect(purchase.disabled && topup.disabled).toBe(true);
+  await advance(0);
+  expect(purchase.disabled && topup.disabled).toBe(true);
+  expect(view.container.textContent).not.toMatch(/₺599|₺199|ücretsiz dene/);
+  fireEvent.click(purchase);
+  fireEvent.click(topup);
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(view.getByRole("button", { name: "Satın Alımları Geri Yükle" }).hasAttribute("disabled")).toBe(false);
+});
+
+it("diğer hesap önceki fiyatı ve deneme hakkını devralmaz", async () => {
+  const view = mount(null);
+  await advance(0);
+  expect(view.getByTestId("store-trial").textContent).toContain("ücretsiz dene");
+  expect(view.container.textContent).toContain("₺649,99");
+  h.ensure.mockResolvedValue(false);
+  view.rerender(<NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables}
+    billing={{ live: true, apiKey: "test" }} userId="other" currentPlan={null} />);
+  expect(view.container.textContent).not.toMatch(/₺649,99|ücretsiz dene/);
+  await advance(0);
+  expect(view.container.textContent).not.toMatch(/₺649,99|ücretsiz dene/);
+  expect(view.container.querySelector<HTMLButtonElement>(".cx-store-buy")!.disabled).toBe(true);
+});
+
+it("denemeyi yalnız aynı yerel fiyat için sunar", async () => {
+  h.quote.mockResolvedValue({ days: 3, priceString: "€19,99" });
+  const view = mount(null);
+  await advance(0);
+  expect(view.queryByTestId("store-trial")).toBeNull();
+  expect(view.container.textContent).toContain("₺649,99");
 });

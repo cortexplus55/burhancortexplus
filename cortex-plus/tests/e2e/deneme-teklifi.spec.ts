@@ -22,7 +22,7 @@ for (const viewport of [
 
     test("tasarımın ölçüleri: başlık, üç durak, 54 px birincil, 48 px ikincil, 44 px kapat ve bağlantılar; taşma yok", async ({ page }) => {
       await open(page, "/e2e/deneme-teklifi");
-      const dialog = page.getByRole("dialog", { name: /3 gün ücretsiz Plus/ });
+      const dialog = page.getByRole("dialog", { name: /3 gün ücretsiz Pro/ });
       await expect(dialog).toBeVisible();
       await expect(page.locator(".cx-trial-when")).toHaveText(["BUGÜN · 11 ARA", "2. GÜN · 13 ARA", "3. GÜN · 14 ARA"]);
       const title = await page.locator(".cx-trial-title").evaluate((node) => {
@@ -63,11 +63,15 @@ for (const viewport of [
       await expect(page.getByTestId("trial-offer-closed")).toBeVisible();
     });
 
-    test("abonelik ekranı: deneme sunuluyorsa Plus kartında söz ve fiyat; sunulmuyorsa 'ücretsiz' yok", async ({ page }) => {
+    test("abonelik ekranı: deneme sunuluyorsa Pro kartında söz ve fiyat; sunulmuyorsa 'ücretsiz' yok", async ({ page }) => {
       await open(page, "/e2e/magaza?deneme=1");
+      await expect(page.locator(".cx-store-plan-name")).toHaveText(["Go", "Pro", "Elite"]);
       await expect(page.getByTestId("store-trial")).toHaveText("3 gün ücretsiz dene");
       await expect(page.getByText("Sonra ₺599 / ay. Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.")).toBeVisible();
       await page.screenshot({ path: `test-results/magaza-deneme-${viewport.width}.png`, fullPage: false });
+      const unavailable = page.getByText("Bu ürün şu an mağazada görünmüyor. Biraz sonra yeniden dene.", { exact: true });
+      await page.getByRole("button", { name: "3 gün ücretsiz dene" }).click();
+      await expect(unavailable).toBeVisible();
       await open(page, "/e2e/magaza?deneme=0");
       const text = await page.locator(".cx-store").evaluate((node) => {
         const clone = node.cloneNode(true) as HTMLElement;
@@ -75,6 +79,8 @@ for (const viewport of [
         return clone.textContent ?? "";
       });
       expect(text).not.toMatch(/ücretsiz/i);
+      await page.getByRole("button", { name: /Pro .*ile başla/ }).click();
+      await expect(unavailable).toBeVisible();
     });
   });
 }

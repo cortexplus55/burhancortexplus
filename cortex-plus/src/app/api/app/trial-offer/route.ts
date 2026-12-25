@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  * Deneme teklifi ekranının sunucu tarafı (11 Aralık 2026, L-2). Yalnız okur. Teklif ancak uygulamada, mağaza satışı
  * açıkken (`storeBillingFor`), kurucu değilken ve hesabın süren bir Plus/Sigma'sı (deneme dahil) yokken döner. Fiyat
  * `plans` satırından. `auto`: hesap yeni ve daha önce mağaza denemesi almamış (teklif kayıttan sonra bir kez kendiliğinden
- * açılabilir). Mağazanın hesap için denemeyi gerçekten sunup sunmadığına cihaz karar verir (`storeTrialDays`).
+ * açılabilir). Mağazanın hesap için denemeyi gerçekten sunup sunmadığına cihaz karar verir (`storeTrialQuote`).
  */
 export async function GET(request: Request) {
   const guard = await withUser(request, { scope: "app-trial-offer", limit: 20 });

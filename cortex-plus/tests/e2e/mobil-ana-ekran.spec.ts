@@ -66,6 +66,26 @@ async function loadedMobileFonts(page: Page) {
 
 const RING_SIZE: Record<string, number> = { "360x800": 184, "375x667": 132, "390x844": 212 };
 
+test.describe("hazırlık ana ekranında ilk görünüm", () => {
+  test.use({ userAgent: APP_ANDROID, hasTouch: true, isMobile: true });
+
+  for (const size of [{ width: 360, height: 740 }, { width: 412, height: 732 }, { width: 390, height: 844 }]) {
+    test(`Devam et kaydırmadan soru çubuğunun üstünde kalır (${size.width}×${size.height})`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await prepare(page);
+      await page.goto("/e2e/ana-ekran?mobil=1&hazirlik=1");
+      await ready(page);
+      const link = page.getByRole("link", { name: "Devam et", exact: true });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      const button = await link.boundingBox();
+      const ask = await page.locator(".cxm-askbar").boundingBox();
+      expect(button!.height).toBeGreaterThanOrEqual(54);
+      expect(button!.y + button!.height).toBeLessThanOrEqual(ask!.y);
+      await link.tap({ trial: true });
+    });
+  }
+});
+
 for (const size of [
   { width: 360, height: 800 },
   { width: 375, height: 667 },

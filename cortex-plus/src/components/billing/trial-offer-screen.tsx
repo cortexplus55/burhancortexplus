@@ -15,11 +15,12 @@ import "@/styles/trial-offer.css";
 
 /**
  * Deneme teklifi ekranı (11 Aralık 2026, L-2; onaylı tasarım). Yalnız çizer: satın alma, geri yükleme ve kapatma
- * çağıranın (`TrialOfferHost`, fikstür). Sayılar ve fiyat sabitlerden / `plans` satırından gelir; geri sayım, sahte
+ * çağıranın (`TrialOfferHost`, fikstür). Fiyat mağazadan, yalnız örnek ekranda plan satırından gelir. Geri sayım, sahte
  * aciliyet ya da önceden seçili kutu yok. Esc ve kapat düğmesi kapatır; odak içeride döner.
  */
 export function TrialOfferScreen({
   priceKurus,
+  storePrice,
   start,
   days = STORE_TRIAL_DAYS,
   balance,
@@ -32,6 +33,7 @@ export function TrialOfferScreen({
   onClose,
 }: {
   priceKurus: number;
+  storePrice?: string;
   /** Zaman çizgisinin "bugün"ü (gerçek tarihler bundan). */
   start: Date;
   days?: number;
@@ -48,8 +50,8 @@ export function TrialOfferScreen({
   const titleId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const stops = trialTimeline(start, priceKurus, days);
-  const card = trialPriceCard(priceKurus);
+  const stops = trialTimeline(start, priceKurus, days, storePrice);
+  const card = trialPriceCard(priceKurus, storePrice);
 
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });

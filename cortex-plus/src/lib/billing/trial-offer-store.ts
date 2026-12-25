@@ -10,6 +10,7 @@ import { useSyncExternalStore } from "react";
 export type TrialOfferInfo = {
   productId: string;
   priceKurus: number;
+  storePrice: string;
   days: number;
   credits: number;
   apiKey: string;
@@ -40,7 +41,7 @@ export function getTrialOfferState(): TrialOfferState {
 
 /** Mağaza denemeyi bu hesaba sunuyor (ya da artık sunmuyor: `null`). */
 export function setTrialOfferInfo(info: TrialOfferInfo | null) {
-  set({ ...state, info, open: info ? state.open : false });
+  set(info ? { ...state, info } : EMPTY);
 }
 
 /** Teklif açılır; sunulmuyorsa hiçbir şey olmaz. */

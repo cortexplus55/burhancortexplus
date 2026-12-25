@@ -1,10 +1,12 @@
-# Mağaza metinleri — 11 Aralık 2026 (L-7)
+# Cortex Plus mağaza metinleri · 22 Aralık 2026
 
-App Store Connect ve Google Play Console'a girilecek metinler. **Her söz bugün çalışan bir özellikten**; kredi, fiyat ve
-süre dışında sayı yok; yorum, puan, kullanıcı sayısı ve başka uygulama adı yok. Görünür metinde "yapay zekâ" ve "AI"
-geçmez; yalnız iOS anahtar kelime alanı için iki seçenek var (bölüm 4), karar ürün sahibinde. Sesli öğretmen her
-yerde **Beta** diye anılır. Fiyatlar `plans` tablosuyla ve `PLAN_CREDIT_GRANTS` ile aynı; değişirse bu belge de değişir.
-Bekçi: `tests/unit/magaza-metinleri.test.ts` (yasak ifadeler, uzunluk sınırları, fiyat ve kredi eşleşmesi).
+Türkçe App Store ve Google Play taslakları. Satışlar kapalı olduğu sürece ilk üç bölümdeki metinler kullanılır.
+Mağaza ürünleri, deneme ve fiyat bilgileri yalnızca 6. bölümdeki hazırlık notlarında yer alır.
+Mağaza teklifi ve fiyat doğrulanmadan satış veya deneme vaadi yayımlanmaz.
+
+Herkese açık destek sayfası [İletişim](https://cortexplus.app/iletisim), yardım sayfası [Yardım](https://cortexplus.app/yardim).
+[Hesap ve veri silme](https://cortexplus.app/hesap-silme) bağlantısı oturum gerektirmez.
+Hesap içi destek formu için kullanılan /destek adresi giriş istediğinden mağazanın destek alanında kullanılmaz.
 
 Sınırlar (mağazaların kendi alan sınırları): App Store ad 30, alt başlık 30, tanıtım metni 170, açıklama 4.000,
 anahtar kelimeler 100 karakter; Google Play başlık 30, kısa açıklama 80, tam açıklama 4.000 karakter.
@@ -16,86 +18,52 @@ Cortex Plus
 <!-- /magaza -->
 
 <!-- magaza:ios-alt-baslik -->
-Notundan kişisel çalışma yolu
+Ders, sınav ve tekrar kartları
 <!-- /magaza -->
 
 <!-- magaza:play-baslik -->
-Cortex Plus: Sınav Hazırlığı
+Cortex Plus: Sınav Hazırlık
 <!-- /magaza -->
 
 ## 2. Kısa metinler
 
 <!-- magaza:ios-tanitim -->
-Notunu yükle, sınav tarihini seç: dersin, testin, kartların ve günlük çalışma yolun hazır. Takıldığın yerde öğretmenine sor.
+Kendi notlarından çalış, takıldığın adımı Bilge’ye sor. Bir konuyu merak ettiğinde sınav tarihi seçmeden de başlayabilirsin.
 <!-- /magaza -->
 
 <!-- magaza:play-kisa -->
-Notunu yükle; ders, test, kart ve günlük çalışma yolun hazır olsun.
+Bir konu seç ya da PDF yükle. Bilge ile öğren, kartlarla tekrar et.
 <!-- /magaza -->
 
 ## 3. Tam açıklama (iki mağazada aynı)
 
 <!-- magaza:aciklama -->
-Cortex Plus, kendi ders notundan ya da resmî müfredattan sana özel bir çalışma yolu kurar. PDF, slayt, Word belgesi ya da defterinin fotoğrafını yükle, sınav tarihini seç; dersler, konu testleri, kartlar ve günlük plan notuna sadık kalarak hazırlanır.
+Bir konuyu anlamak için nereden başlayacağını bilmiyorsan Bilge’ye sor. İster tek bir kavramı öğren, ister bir sınava hazırlan. Cortex Plus’ta nasıl çalışacağını sen seçersin.
 
-NASIL ÇALIŞIR
-• Notunu yükle ya da hazır müfredattan başla.
-• Sınav tarihini ve günlük çalışma süreni seç.
-• Yolundaki sıradaki adımı aç: ders, test, kart, doğru/yanlış.
-• Yanlışların Yanlışlar Defteri'ne düşer, tekrar günü gelince yeniden sorulur.
+BİR KONUYU ÖĞREN
+Merak ettiğin bir konuyu yaz. Canlı Defter’de anlatımı ve örnekleri adım adım takip et. Bir adım kafana yatmadığında farklı bir anlatım iste. Sesli öğretmen (Beta) ile konuşarak da çalışabilirsin.
 
-DERS
-• Canlı Defter: anlatım kelime kelime yazılır, kilit bilgi fosforlu kalemle işaretlenir.
-• Formül kartı, sınav tuzağı ve hafıza çivisi kutuları.
-• Anlamadığın adımda "Farklı anlat".
+KENDİ NOTLARINDAN ÇALIŞ
+PDF’ini yükle veya notlarının fotoğrafını ekle. Konuyu kendi kaynağından çalış, kısa sorularla ne kadar anladığını kontrol et. Önemli bilgileri kartlarla tekrar et.
 
-TEST VE KOÇ
-• Konu testinde her şıkkın neden doğru ya da yanlış olduğu ayrı anlatılır.
-• "İki şık arasında kaldım": cevabı söylemeden iki şıkkın farkını hatırlatır.
-• Eğitmene Sor: soruya özel sohbet, ipucu ve örnekle.
+SINAVA HAZIRLAN
+Hedefini ve sınav tarihini seç. Çalışma yolundan sıradaki dersine geç. Bir soruda takılırsan çözüm adımlarını incele. Yanlışlar Defteri’nden zorlandığın konulara geri dön.
 
-SORU ÇÖZ
-• Sorunun fotoğrafını çek; çözüm adım adım gelir.
-• Kendi çözümünü yükle; hangi satırda hata yaptığını gösterir.
+KALDIĞIN YERDEN DEVAM ET
+Dersini dinlemek istediğinde konunu podcast olarak aç. Sınavdan önce son tekrar için önemli bilgileri Sınav Sabahı Kâğıdı’nda gözden geçir.
 
-SESLİ ÖĞRETMEN (BETA)
-• Öğretmeninle konuşarak çalış; söylediklerin ve tahtaya yazdıkları sohbete kaydedilir.
-• İlk sesli görüşmende 2 dakika hediye (doğrulanmış hesapta bir kez).
+Bazı özellikler için hesap, internet bağlantısı ve kredi gerekir. Üretilen yanıtlar hata içerebilir. Önemli bilgileri ders kaynaklarınla karşılaştır.
 
-DİNLE VE TEKRAR ET
-• Konunu iki sesli podcast olarak dinle.
-• Sınav Radyosu: hazır podcast'lerin arka arkaya çalar, kilit ekranından yönetilir.
-• Sınav Sabahı Kâğıdı: formüller, sınav tuzakları ve yanıldığın noktalar tek sayfada.
-
-PLAN VE HATIRLATMA
-• Takvimim: ders programının fotoğrafını çek ya da elle gir; ders bir hazırlığınla eşleşirse önceki akşam hatırlatılır.
-• Kendi hatırlatıcılarını kur.
-• Ana ekran widget'ı: sınavına kalan gün, serin ve sıradaki adımın.
-
-KİMLER İÇİN
-LGS, YKS (TYT ve AYT), KPSS, ALES, DGS, YDS, TUS ve DUS'a hazırlanan; lise yazılısına ya da üniversitede vize ve finale çalışan öğrenciler.
-
-KREDİ VE PAKETLER
-• E-postanı doğrulayınca 25 Kredi Hediye.
-• Her özellik kredinle açık; hiçbir özellik pakete kilitli değil. Ne kaç kredi tutar uygulamada yazar.
-• Sınav Haftası: 7 gün, 350 Paket Kredisi.
-• Plus: aylık, 600 Paket Kredisi.
-• Sigma: aylık, 2.200 Paket Kredisi.
-• Ek Kredi süresizdir; Paket Kredisi dönem sonunda yenilenir.
-
-ABONELİK
-Abonelikler otomatik yenilenir; dönem bitmeden en az 24 saat önce mağaza ayarlarından kapatılmazsa ücret mağaza hesabından alınır. Plus aylıkta ilk kez abone olana 3 gün ücretsiz deneme; deneme bitmeden kapatılırsa ücret alınmaz. Aboneliği mağaza ayarlarından yönetebilir ve kapatabilirsin.
-
-Gizlilik Politikası: https://cortexplus.app/gizlilik
-Kullanım Koşulları: https://cortexplus.app/kullanim-kosullari
+Gizlilik politikası https://cortexplus.app/gizlilik
+Kullanım koşulları https://cortexplus.app/kullanim-kosullari
 <!-- /magaza -->
 
-## 4. iOS anahtar kelimeler (100 karakter; karar ürün sahibinde)
+## 4. iOS anahtar kelimeleri (taslakta A seçildi)
 
 Seçenek A (görünür metinle aynı dil, "yapay zekâ" yok):
 
 <!-- magaza:ios-anahtar-a -->
-lgs,yks,tyt,ayt,kpss,ders notu,sınav,test,soru çöz,özel ders,podcast,flashcard,çalışma planı
+pdf,not,öğrenme,soru çözümü,yks,tyt,ayt,lgs,kpss,tus,podcast,çalışma planı
 <!-- /magaza -->
 
 Seçenek B (arama için "yapay zeka" sözcüğüyle; yalnız bu alanda, görünmez):
@@ -107,16 +75,19 @@ yapay zeka,lgs,yks,tyt,ayt,kpss,ders notu,sınav,soru çöz,özel ders,podcast,�
 ## 5. Yenilikler (1.0)
 
 <!-- magaza:yenilikler -->
-İlk sürüm. Notundan çalışma yolu, Canlı Defter dersleri, konu testleri ve kartlar, fotoğraftan soru çözümü, sesli öğretmen (Beta), Sınav Radyosu, ders programından hatırlatma ve ana ekran widget'ı.
+İlk dersi kayıt olmadan dene. Bilge ile konuş, notlarından çalış ve kaldığın adıma geri dön.
 <!-- /magaza -->
 
-## 6. Abonelik ürünlerinin açıklaması (mağazadaki ürün adı ve açıklaması)
+## 6. Satış açılışı için iç kontrol metni
+
+Bu alan genel mağaza açıklamasına eklenmez. Fiyatlar Türkiye için plan değerleridir. Satış açıldığında ilgili mağazadaki ürün ve fiyat doğrulanır.
 
 <!-- magaza:abonelik -->
-Sınav Haftası (sinav_haftasi): 7 gün, 349 TL. Her dönem 350 Paket Kredisi. Otomatik yenilenir.
-Plus (plus_monthly): aylık, 599 TL. Her dönem 600 Paket Kredisi. İlk kez başlatana 3 gün ücretsiz deneme; deneme boyunca 60 Paket Kredisi. Otomatik yenilenir.
-Sigma (sigma_monthly): aylık, 1.999 TL. Her dönem 2.200 Paket Kredisi. Otomatik yenilenir.
-Yenileme dönem bitmeden en az 24 saat önce mağaza ayarlarından kapatılabilir. Ödeme ve iade mağazanın kendi kurallarıyla.
+Doğrulanmış ve uygun hesaplara bir kez 25 Kredi Hediye.
+Go (sinav_haftasi) 7 gün geçerli tek seferlik bir alımdır. 349 TL karşılığında 350 Paket Kredisi sağlar. Otomatik yenilenmez.
+Pro (plus_monthly) aylık 599 TL karşılığında 600 Paket Kredisi sağlar. Mağaza uygunluk bildirirse 3 gün ücretsiz deneme sunulur, deneme boyunca 60 Paket Kredisi verilir.
+Elite (sigma_monthly) aylık 1.999 TL karşılığında 2.200 Paket Kredisi sağlar.
+Pro ve Elite mağaza abonelikleri otomatik yenilenir. Yenilemeyi dönem veya deneme bitmeden en az 24 saat önce mağaza ayarlarından kapatabilirsin. Ödeme ekranındaki güncel mağaza fiyatı geçerlidir.
 <!-- /magaza -->
 
 ## 7. Önizleme videosu (20–30 sn) çekim senaryosu

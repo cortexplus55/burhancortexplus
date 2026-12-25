@@ -1,14 +1,15 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  buyStoreProduct, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases, storePriceStrings,
+  buyStoreProduct, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases, storePriceStrings, storeTrialQuote,
 } from "@/lib/platform/native-purchases";
 
 const store = vi.hoisted(() => ({
   isConfigured: vi.fn(async () => ({ isConfigured: false })),
-  configure: vi.fn(), purchaseStoreProduct: vi.fn(), getProducts: vi.fn(), restorePurchases: vi.fn(),
+  configure: vi.fn(), checkTrialOrIntroductoryPriceEligibility: vi.fn(), purchaseStoreProduct: vi.fn(), getProducts: vi.fn(), restorePurchases: vi.fn(),
 }));
 vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: store,
+  INTRO_ELIGIBILITY_STATUS: { INTRO_ELIGIBILITY_STATUS_ELIGIBLE: 2 },
   PURCHASES_ERROR_CODE: {
     PURCHASE_CANCELLED_ERROR: "1", PAYMENT_PENDING_ERROR: "20", NETWORK_ERROR: "10", PURCHASE_NOT_ALLOWED_ERROR: "3",
     PRODUCT_ALREADY_PURCHASED_ERROR: "6", UNSUPPORTED_ERROR: "24",
@@ -141,5 +142,29 @@ it("geri yükleme yalnız en son Go işlemini denetler, Ek Kredi veya eski fiş 
     .mockResolvedValueOnce({ customerInfo: { activeSubscriptions: [], nonSubscriptionTransactions: [old, credits] } });
   expect(await restoreStorePurchases()).toEqual({ passTransaction: "latest" });
   expect(await restoreStorePurchases()).toBe("empty");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("ekranda gösterilen fiyat değiştiyse mağaza ödeme penceresi açılmaz", async () => {
+  expect(await buyStoreProduct("plus_monthly", "subscription", { priceString: "₺549" })).toBe("unavailable");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("Play deneme süresi ve yerel fiyat aynı üründen gelir, teklif kalktıysa işlem başlamaz", async () => {
+  const freePhase = { billingPeriod: { unit: "DAY", value: 3 } };
+  store.getProducts.mockResolvedValueOnce({ products: [{ ...monthly, defaultOption: { freePhase } }] });
+  expect(await storeTrialQuote("plus_monthly", "student")).toEqual({ days: 3, priceString: "₺599" });
+  expect(await buyStoreProduct("plus_monthly", "subscription", { priceString: "₺599", trial: true })).toBe("unavailable");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("Apple hesabı veya deneme uygunluğu değiştiğinde eski teklif satın alınamaz", async () => {
+  const introPrice = { price: 0, periodUnit: "DAY", periodNumberOfUnits: 3, cycles: 1 };
+  store.getProducts.mockResolvedValue({ products: [{ ...monthly, identifier: "plus_monthly", priceString: "€14,99", introPrice }] });
+  store.checkTrialOrIntroductoryPriceEligibility.mockResolvedValueOnce({ plus_monthly: { status: 2 } })
+    .mockResolvedValueOnce({ plus_monthly: { status: 1 } });
+  expect(await storeTrialQuote("plus_monthly", "other")).toBeNull();
+  expect(await storeTrialQuote("plus_monthly", "student")).toEqual({ days: 3, priceString: "€14,99" });
+  expect(await buyStoreProduct("plus_monthly", "subscription", { priceString: "€14,99", trial: true })).toBe("unavailable");
   expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
 });

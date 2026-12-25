@@ -4,11 +4,12 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { restoreAccountPurchases, restoreMessage, type RestoreOutcome } from "@/lib/billing/store-billing";
+import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import { GO_PASS } from "@/lib/billing/store-products";
 import { refreshCredits } from "@/lib/credits/wallet-store";
 import {
   buyStoreProduct, ensureStorePurchases, restoreStorePurchases, STORE_PURCHASE_COPY,
-  type StorePurchaseKind,
+  type StorePurchaseKind, type StoreQuote,
 } from "@/lib/platform/native-purchases";
 
 type Order = { userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null };
@@ -61,7 +62,7 @@ async function restorePlan(apiKey: string | null, userId: string | null, signal:
       const state = await confirm({
         productId: GO_PASS.productId, kind: "pass", transactionId: restored.passTransaction, userId,
       }, signal, 1);
-      if (state === "pass") return { kind: "active", plan: "Go" };
+      if (state === "pass") return { kind: "active", plan: PLAN_DISPLAY_NAMES.week };
       return state === "refunded" ? { kind: "none" } : { kind: "failed" };
     }
   }
@@ -105,7 +106,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
     lock.current = null;
   }, [userId]);
 
-  async function buy(productId: string, kind: StorePurchaseKind): Promise<boolean> {
+  async function buy(productId: string, kind: StorePurchaseKind, quote?: StoreQuote): Promise<boolean> {
     if (!apiKey || !userId || occupied()) return false;
     if (pending && (pending.productId !== productId || pending.kind !== kind || !pending.transactionId)) return false;
     const task = new AbortController();
@@ -116,7 +117,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
       if (!order) {
         const ready = await ensureStorePurchases(apiKey, userId);
         if (task.signal.aborted) return false;
-        const outcome = ready ? await buyStoreProduct(productId, kind) : "unavailable";
+        const outcome = ready ? await buyStoreProduct(productId, kind, quote) : "unavailable";
         if (typeof outcome === "string") {
           if (task.signal.aborted) return false;
           if (outcome === "cancelled" || outcome === "owned") toast(STORE_PURCHASE_COPY[outcome]);

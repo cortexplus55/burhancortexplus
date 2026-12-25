@@ -17,6 +17,32 @@ afterEach(() => {
 });
 
 describe("private signed document upload", () => {
+  it.each(["", "application/octet-stream", "application/pdf"])("uses the prepared PDF type for multipart uploads (%s)", async (type) => {
+    const original = new File(["%PDF-1.7 sample"], "Öğrenci.PDF", { type, lastModified: 123 });
+    storageUpload.mockResolvedValue({ error: null });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/prepare")
+      ? response(200, { documentId: "doc", path: "user/doc/Ogrenci.PDF", token: "token", mimeType: "application/pdf" })
+      : response(200, { documentId: "doc" })));
+    await uploadDocumentFile(original);
+    const uploaded = storageUpload.mock.calls[0][2] as File;
+    expect(uploaded.type).toBe("application/pdf");
+    expect(uploaded.name).toBe(original.name);
+    expect(uploaded.size).toBe(original.size);
+    expect(uploaded.lastModified).toBe(original.lastModified);
+    expect(original.type).toBe(type);
+    if (type === "application/pdf") expect(uploaded).toBe(original);
+  });
+
+  it.each([{}, { documentId: "wrong" }])("rejects success without confirmation for the same document (%j)", async (body) => {
+    storageUpload.mockResolvedValue({ error: null });
+    const post = vi.fn(async (url: string) => url.endsWith("/prepare")
+      ? response(200, { documentId: "doc", path: "user/doc/note.pdf", token: "token", mimeType: "application/pdf" })
+      : response(200, body));
+    vi.stubGlobal("fetch", post);
+    await expect(uploadDocumentFile(new File(["%PDF-1.7 sample"], "note.pdf"))).rejects.toMatchObject({ retryable: false });
+    expect(post.mock.calls.map(([url]) => url)).toContain("/api/documents/upload/abort");
+  });
+
   it("sends the file to Storage and only metadata to Next, then confirms its real size", async () => {
     const calls: string[] = [];
     storageUpload.mockImplementation(async (path: string, token: string, file: File) => {

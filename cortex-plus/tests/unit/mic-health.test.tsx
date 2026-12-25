@@ -306,3 +306,59 @@ it("geçici kesintiyi kendisi düzeltir, kalıcı kesintide yeni dakika başlatm
   expect(view.calls.some(c => c.url.endsWith("/tick"))).toBe(false);
   expect(track.stop).toHaveBeenCalledTimes(1);
 });
+
+it.each(["basılı", "son hece"])("uygulama arka plana geçince yarım bas-konuş kaydı gönderilmez (%s)", async phase => {
+  const { view, result, frame } = await browserMic();
+  const state = vi.spyOn(document, "visibilityState", "get");
+  try {
+    act(() => result.current.setPushToTalk(true));
+    act(() => result.current.holdToTalk());
+    view.clock.now = 500;
+    act(() => {
+      frame(0.12);
+      if (phase === "son hece") result.current.releaseTalk();
+    });
+    expect(view.track.enabled).toBe(true);
+
+    state.mockReturnValue("hidden");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(view.track.enabled).toBe(false);
+    expect(result.current.talkHeld).toBe(false);
+    view.clock.now = 900;
+    await act(async () => {
+      result.current.releaseTalk();
+      result.current.holdToTalk();
+      frame(0.12);
+      vi.advanceTimersByTime(400);
+    });
+    expect(view.track.enabled).toBe(false);
+    state.mockReturnValue("visible");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(view.track.enabled).toBe(false);
+    expect(view.turns().map(t => t.kind)).toEqual(["greeting"]);
+
+    // Dönüşte yalnız yeni basışı işle, mevcut görüşmenin dakikasını yeniden başlatma.
+    act(() => result.current.holdToTalk());
+    view.clock.now = 1_400;
+    await act(async () => {
+      frame(0.12);
+      result.current.releaseTalk();
+      vi.advanceTimersByTime(400);
+    });
+    expect(view.track.enabled).toBe(false);
+    expect(view.turns().map(t => t.kind)).toEqual(["greeting", "speech"]);
+    expect(view.calls.filter(c => c.url.endsWith("/connected"))).toHaveLength(1);
+  } finally {
+    state.mockRestore();
+  }
+});
+
+it("mikrofon kesikken peş peşe basışlar kaydı yeniden açmaz", async () => {
+  const { view, result } = await browserMic();
+  act(() => result.current.setPushToTalk(true));
+  Object.assign(view.track, { muted: true });
+  act(() => { result.current.holdToTalk(); result.current.holdToTalk(); });
+  expect(result.current.talkHeld).toBe(false);
+  expect(view.track.enabled).toBe(false);
+  expect(view.turns().map(t => t.kind)).toEqual(["greeting"]);
+});
